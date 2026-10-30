@@ -13,6 +13,7 @@
 - The user performs the whole-epic acceptance on UM760 after delivery, testing the entire epic at once. Do not mark the epic accepted or close it; pause at the epic boundary with a short handoff: current-machine evidence plus the UM760 checks the user should run for the whole epic.
 - When a ticket text still names UM760, treat the per-ticket part as current-machine/best-effort; reserve the UM760 wording for the user's whole-epic acceptance.
 - Whole-epic acceptance on UM760 runs through the `fp-acceptance` skill: it prepares `epic-<slug>-um760-acceptance.md` and leads the session; the retro's machine verdict is not the user's acceptance, and only the user's "accepted" lets Sofia close the epic.
+- While the scheduled task `MediaStation-PauseMeasure` exists (`tools/pause-measure.ps1`, the multi-hour Netflix pause measurement), a live browser check waits until `%LOCALAPPDATA%\MediaStation\pause-measure\foreground.lock` is gone or names a dead `pid`: the runner holds that file while it needs the foreground. The measurement also occupies one of the 2 screens of the Netflix plan.
 
 ## Agent tooling (BMad)
 

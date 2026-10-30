@@ -599,3 +599,19 @@ source_spec: `plan-dw-dw-game-only-tile-ok-start.md`
 severity: low
 reason: `{ "apps": [] }` passes config validation. `applyFocusRequest` then leaves zone `tiles` with `focusedAppId: null`, while EXPERIENCE.md and DESIGN.md say focus stays on the tab of an empty state. It predates this change and OK has nothing to start, so only the visible focus is missing; Up still reaches the tabs. The fix would be to set zone `tabs` when there is no tile.
 status: open
+
+### DW-64: The AGENTS.md foreground.lock rule is one-way, has no wait limit, and ignores pid reuse.
+origin: spec-deferred 8ee3df10f156
+location: AGENTS.md:16
+source_spec: `tickets/epic-netflix-dpad/tickets/spike-start-wielogodzinnego-pomiaru-pauzy-netflixa-plan.md`
+severity: low
+reason: Only the runner writes the lock and it is free during a hold. Get-ForegroundLockState also treats a pid started after startedAt as dead, while the rule names only a dead pid, so a simple reader could wait on a stale lock. The epic's rule that limit during the measurement means not applicable is not in the line.
+status: open
+
+### DW-65: The AGENTS.md line says the measurement occupies a screen for as long as the task exists.
+origin: spec-deferred d906ef865962
+location: AGENTS.md:16
+source_spec: `tickets/epic-netflix-dpad/tickets/spike-start-wielogodzinnego-pomiaru-pauzy-netflixa-plan.md`
+severity: low
+reason: Invoke-Install registers a one-shot task and nothing unregisters it before entry 24, so the sentence stays true on paper after the end row. The lock is gone by then, so no check blocks; only the sentence misleads.
+status: open
