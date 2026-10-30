@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading.Tasks;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Logging;
+
+namespace MediaStation.App.Hosts.Browser;
+
+internal sealed partial class BrowserHost
+{
+    /// <summary>
+    /// Zdarzenia tylko z bieżącej sesji CDP: zdarzenie podmienionej albo zamkniętej sesji nie wysyła nic na nowej
+    /// i nie loguje <c>hello</c>.
+    /// </summary>
+    private void OnCdpEvent(Session session, CdpSession cdp, string method, JsonElement parameters)
+    {
+        if (!session.IsCurrent(cdp))
+        {
+            return;
+        }
+
+        switch (method)
+        {
+            case "Page.frameNavigated":
+                // Tylko binding: skrypt PageRuntime jest zarejestrowany raz na sesję CDP (InstallAsync).
+                if (IsMainFrame(parameters))
+                {
+                    _ = RefreshBindingAsync(session, cdp);
+                }
+
+                break;
+
+            case "Runtime.bindingCalled":
+                OnBindingCalled(session, parameters);
+                break;
+        }
+    }
+
+    /// <summary>Główna ramka to ramka bez <c>parentId</c>; nawigacja iframe nie odświeża bindingu.</summary>
+    private static bool IsMainFrame(JsonElement parameters) =>
+        parameters.ValueKind == JsonValueKind.Object
+        && parameters.TryGetProperty("frame", out var frame)
+        && frame.ValueKind == JsonValueKind.Object
+        && !frame.TryGetProperty("parentId", out _);
+
+    private async Task RefreshBindingAsync(Session session, CdpSession cdp)
+    {
+        try
+        {
+            await cdp.SendAsync("Runtime.addBinding", new Dictionary<string, object?> { ["name"] = PageProtocol.BindingName }).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Zamknięta albo podmieniona sesja to nie błąd odświeżenia: jej zerwaniem zajmuje się reconnect.
+            if (session.IsCurrent(cdp) && !cdp.Closed.IsCompleted)
+            {
+                _log.Warn(Src, "bindingRefreshFailed", new Dictionary<string, object?>
+                {
+                    ["appId"] = session.AppId,
+                    ["reason"] = ex.Message,
+                });
+            }
+        }
+    }
+
+    private void OnBindingCalled(Session session, JsonElement parameters)
+    {
+        string? name = null;
+        string? payload = null;
+        if (parameters.ValueKind == JsonValueKind.Object)
+        {
+            if (parameters.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String)
+            {
+                name = n.GetString();
+            }
+
+            if (parameters.TryGetProperty("payload", out var p) && p.ValueKind == JsonValueKind.String)
+            {
+                payload = p.GetString();
+            }
+        }
+
+        if (!string.Equals(name, PageProtocol.BindingName, StringComparison.Ordinal))
+        {
+            RejectPageMessage(session, "binding");
+            return;
+        }
+
+        var parsed = PageProtocol.Parse(payload);
+        if (parsed is { Reason: "version", Version: { } version })
+        {
+            RejectPageVersion(session, version);
+            return;
+        }
+
+        if (parsed.Hello is not { } hello)
+        {
+            RejectPageMessage(session, parsed.Reason ?? "unparsable");
+            return;
+        }
+
+        _log.Info(Src, "pageHello", new Dictionary<string, object?>
+        {
+            ["appId"] = session.AppId,
+            ["service"] = hello.Service,
+            ["driverVersion"] = hello.DriverVersion,
+            ["webdriver"] = hello.Webdriver,
+        });
+    }
+
+    private void RejectPageMessage(Session session, string reason) =>
+        _log.Warn(Src, "pageMessageRejected", new Dictionary<string, object?>
+        {
+            ["appId"] = session.AppId,
+            ["reason"] = reason,
+        });
+
+    /// <summary>
+    /// Koperta z innym major <c>v</c> (AD-7, DW-54): każda daje wpis w logu, a <see cref="PageVersionRejected"/> idzie
+    /// najwyżej raz na sesję i tylko z sesji zarejestrowanej dla aplikacji, która nie jest zamykana. Stan kafelka
+    /// ustala Orchestrator (AD-4).
+    /// </summary>
+    private void RejectPageVersion(Session session, int version)
+    {
+        _log.Warn(Src, "pageMessageRejected", new Dictionary<string, object?>
+        {
+            ["appId"] = session.AppId,
+            ["reason"] = "version",
+            ["v"] = version,
+        });
+
+        bool registered;
+        lock (_gate)
+        {
+            registered = _sessions.TryGetValue(session.AppId, out var current) && ReferenceEquals(current, session);
+        }
+
+        if (registered && session.TryMarkVersionRejected())
+        {
+            _post(new PageVersionRejected(session.AppId, version));
+        }
+    }
+}

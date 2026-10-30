@@ -534,7 +534,7 @@ resolution: odbiór epiki na UM760 (`epic-browserhost-um760-acceptance.md`, S7 r
 
 ### DW-56: A main-frame navigation during a CDP outage leaves the new document without PageRuntime: the init script died with the old session, and reconnect neither reloads nor evaluates, so the bridge stays
 origin: spec-deferred e8d39e94e10a
-location: src/MediaStation.App/Hosts/Browser/BrowserHost.cs (ReconnectAsync, TryReconnectOnceAsync)
+location: src/MediaStation.App/Hosts/Browser/BrowserHost.Reconnect.cs (ReconnectAsync, TryReconnectOnceAsync)
 source_spec: `tickets/epic-browserhost/tickets/story-binding-po-nawigacji-i-reconnect-cdp-plan.md`
 severity: medium
 reason: Real, not caused by this change: before 6.3 a drop lost binding and script for good. Recovery would need `Page.reload` or `Runtime.evaluate`, both excluded by AD-1 and this story's Never list, or a `hello` watchdog after `cdpReconnected` that turns a silent page into `CdpLost`/Failed. Netflix is a single-page app, so main-frame navigations are rare and the window can be long. Settle as a product decision: either a post-reconnect hello watchdog (needs a page message on the new session, see the item above) or an AD-1 amendment allowing one reload after reconnect.
@@ -614,4 +614,12 @@ location: AGENTS.md:16
 source_spec: `tickets/epic-netflix-dpad/tickets/spike-start-wielogodzinnego-pomiaru-pauzy-netflixa-plan.md`
 severity: low
 reason: Invoke-Install registers a one-shot task and nothing unregisters it before entry 24, so the sentence stays true on paper after the end row. The lock is gone by then, so no check blocks; only the sentence misleads.
+status: open
+
+### DW-66: Żaden komentarz pod Hosts/Browser nie podaje kolejności blokad host → sesja, a dwa pola `_gate` leżą teraz w osobnych plikach.
+origin: spec-deferred 5436c1ffbea8
+location: src/MediaStation.App/Hosts/Browser/BrowserHost.Stop.cs (StopCoreAsync, WatchExit)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-browserhost-i-jego-testy-w-plikach-tematycznych-plan.md`
+severity: low
+reason: `BrowserHost.Session.cs` mówi o `_gate` sesji, a `BrowserHost.Stop.cs` w „Flaga pod `_gate`” o `_gate` hosta. Oba pola i ta sama nazwa były przed podziałem, ale podział rozdziela je na pliki. Story zabrania zmiany tej kolejności, a plan zmian treści komentarzy, więc dopisanie reguły to osobna praca, najlepiej przed rozszerzeniem tego kodu w epic-netflix-dpad.
 status: open

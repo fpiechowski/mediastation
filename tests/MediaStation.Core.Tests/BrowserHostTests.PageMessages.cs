@@ -1,0 +1,276 @@
+using System.Text.Json;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Logging;
+
+namespace MediaStation.Core.Tests;
+
+public partial class BrowserHostTests
+{
+    // ── Page protocol i manifest (Core) ───────────────────────────────────────
+
+    [Fact]
+    public void Hello_envelope_v1_is_parsed()
+    {
+        var parsed = PageProtocol.Parse("""{ "v": 1, "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": null, "webdriver": false } }""");
+
+        Assert.Equal(new PageHello("netflix", null, false), parsed.Hello);
+        Assert.Null(parsed.Reason);
+    }
+
+    [Theory]
+    [InlineData("""{ "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "envelope")]
+    [InlineData("""{ "v": "1", "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "envelope")]
+    [InlineData("""{ "v": 1.5, "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "envelope")]
+    [InlineData("""{ "v": null, "type": "hello", "id": null, "payload": null }""", "envelope")]
+    [InlineData("""{ "v": 1, "id": null, "payload": null }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "", "id": null, "payload": null }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": 3, "id": null, "payload": null }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "hello", "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "hello", "id": "", "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "hello", "id": 7, "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "hello", "id": null }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": {} }""", "type")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": "x" }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "hello", "id": "7", "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "id")]
+    [InlineData("""{ "v": 1, "type": "hello", "id": "7", "payload": "x" }""", "id")]
+    [InlineData("""{ "v": 1, "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": "0" } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "hello", "id": null, "payload": "x" }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "hello", "id": null, "payload": null }""", "payload")]
+    [InlineData("junk", "unparsable")]
+    [InlineData("[1]", "unparsable")]
+    [InlineData("", "unparsable")]
+    [InlineData("   ", "unparsable")]
+    public void Bad_page_messages_are_rejected_with_a_reason(string json, string reason)
+    {
+        var parsed = PageProtocol.Parse(json);
+
+        Assert.Null(parsed.Hello);
+        Assert.Equal(reason, parsed.Reason);
+        Assert.Null(parsed.Version);
+    }
+
+    // `version` wygrywa z każdą inną wadą koperty, bo strona innej wersji może mieć inny kształt.
+    [Theory]
+    [InlineData("""{ "v": 2, "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", 2)]
+    [InlineData("""{ "v": 2 }""", 2)]
+    [InlineData("""{ "v": 0, "type": "", "id": 5 }""", 0)]
+    [InlineData("""{ "v": -3, "type": "hello", "id": null, "payload": null }""", -3)]
+    public void Other_integer_major_version_is_rejected_as_version_with_the_value(string json, int version)
+    {
+        var parsed = PageProtocol.Parse(json);
+
+        Assert.Null(parsed.Hello);
+        Assert.Equal("version", parsed.Reason);
+        Assert.Equal(version, parsed.Version);
+    }
+
+    [Fact]
+    public void Page_envelope_record_carries_every_field()
+    {
+        using var document = JsonDocument.Parse("""{ "handled": true }""");
+        var envelope = new PageEnvelope(1, "backResult", "7", document.RootElement.Clone());
+
+        Assert.Equal(1, envelope.V);
+        Assert.Equal("backResult", envelope.Type);
+        Assert.Equal("7", envelope.Id);
+        Assert.True(envelope.Payload.GetProperty("handled").GetBoolean());
+    }
+
+    [Fact]
+    public void Manifest_is_parsed()
+    {
+        var parsed = DriverManifest.Parse(ManifestJson, "netflix");
+
+        Assert.Null(parsed.Reason);
+        Assert.Equal("netflix", parsed.Manifest!.Service);
+        Assert.Equal(["https://www.netflix.com/*"], parsed.Manifest.Matches);
+        Assert.Equal(StartUrl, parsed.Manifest.StartUrl);
+        Assert.Equal("0.0.0", parsed.Manifest.DriverVersion);
+    }
+
+    [Theory]
+    [InlineData("""{ "service": "prime", "matches": ["https://a.example/*"], "startUrl": "https://a.example/", "driverVersion": "1" }""", "różni się")]
+    [InlineData("""{ "service": "netflix", "matches": ["https://a.example/*"], "startUrl": "http://a.example/", "driverVersion": "1" }""", "https")]
+    [InlineData("""{ "service": "netflix", "matches": ["https://a.example/*"], "startUrl": "/browse", "driverVersion": "1" }""", "https")]
+    [InlineData("""{ "service": "netflix", "matches": ["https://a.example/*"], "startUrl": "https://a.example/" }""", "driverVersion")]
+    [InlineData("""{ "service": "netflix", "matches": ["https://a.example/*"], "startUrl": "https://a.example/", "driverVersion": "1", "x": 1 }""", "nieznane pole")]
+    [InlineData("""{ "service": "netflix", "matches": [], "startUrl": "https://a.example/", "driverVersion": "1" }""", "nie może być puste")]
+    [InlineData("""{ "service": "netflix", "startUrl": "https://a.example/", "driverVersion": "1" }""", "matches")]
+    [InlineData("junk", "JSON")]
+    public void Bad_manifest_is_rejected(string json, string reasonPart)
+    {
+        var parsed = DriverManifest.Parse(json, "netflix");
+
+        Assert.Null(parsed.Manifest);
+        Assert.Contains(reasonPart, parsed.Reason, StringComparison.Ordinal);
+    }
+
+    // Manifesty kopiowane do page\drivers\<service>\ muszą przejść ten sam ścisły odczyt co przy starcie.
+    [Fact]
+    public void Shipped_driver_manifests_parse_under_their_folder_name()
+    {
+        var drivers = Path.Combine(RepoRoot(), "web", "page", "drivers");
+        var manifests = Directory.EnumerateFiles(drivers, "manifest.json", SearchOption.AllDirectories).ToList();
+
+        Assert.Contains(manifests, f => Path.GetFileName(Path.GetDirectoryName(f)) == "netflix");
+        foreach (var file in manifests)
+        {
+            var service = Path.GetFileName(Path.GetDirectoryName(file))!;
+            var parsed = DriverManifest.Parse(File.ReadAllText(file), service);
+            Assert.True(parsed.Manifest is not null, $"{file}: {parsed.Reason}");
+        }
+    }
+
+    [Fact]
+    public async Task Hello_from_the_page_is_logged_with_webdriver()
+    {
+        using var h = new Harness();
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        h.Transport.PushBinding("__msBridge", """{"v":1,"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0.0.0","webdriver":false}}""");
+        var hello = await h.WaitLog("pageHello");
+
+        Assert.Equal(LogLevel.Info, hello.Level);
+        Assert.Equal("browser", hello.Src);
+        Assert.Equal(AppId, hello.Data!["appId"]);
+        Assert.Equal("netflix", hello.Data["service"]);
+        Assert.Equal("0.0.0", hello.Data["driverVersion"]);
+        Assert.False((bool)hello.Data["webdriver"]!);
+    }
+
+    [Theory]
+    [InlineData("__msBridge", """{"v":1,"type":"playback","id":null,"payload":{}}""", "type")]
+    [InlineData("__msBridge", """{"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0","webdriver":false}}""", "envelope")]
+    [InlineData("__msBridge", """{"v":1,"type":"hello","id":"7","payload":{"service":"netflix","driverVersion":"0","webdriver":false}}""", "id")]
+    [InlineData("__msBridge", "junk", "unparsable")]
+    [InlineData("__other", """{"v":1,"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0","webdriver":false}}""", "binding")]
+    public async Task Bad_page_message_is_logged_as_rejected_and_the_session_continues(string binding, string payload, string reason)
+    {
+        using var h = new Harness();
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        h.Transport.PushBinding(binding, payload);
+        var rejected = await h.WaitLog("pageMessageRejected");
+        h.Transport.PushBinding("__msBridge", """{"v":1,"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0","webdriver":false}}""");
+        await h.WaitLog("pageHello");
+
+        Assert.Equal(LogLevel.Warn, rejected.Level);
+        Assert.Equal(AppId, rejected.Data!["appId"]);
+        Assert.Equal(reason, rejected.Data["reason"]);
+        Assert.Equal(2, h.Posted.Count);
+    }
+
+    // AD-7, DW-54: każda koperta z innym major `v` to wpis w logu, a fakt dla Orchestratora idzie raz na sesję.
+    [Fact]
+    public async Task Other_major_version_twice_logs_twice_and_posts_page_version_rejected_once()
+    {
+        using var h = new Harness();
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        h.Transport.PushBinding("__msBridge", HelloV2);
+        h.Transport.PushBinding("__msBridge", """{"v":2,"type":"screen","id":null,"payload":null}""");
+        await Eventually(() => h.Log.Entries.Count(e => e.Msg == "pageMessageRejected") == 2);
+        h.Transport.PushBinding("__msBridge", """{"v":1,"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0","webdriver":false}}""");
+        await h.WaitLog("pageHello");
+
+        var rejected = h.Log.Entries.Where(e => e.Msg == "pageMessageRejected").ToArray();
+        Assert.All(rejected, entry =>
+        {
+            Assert.Equal(LogLevel.Warn, entry.Level);
+            Assert.Equal("browser", entry.Src);
+            Assert.Equal(AppId, entry.Data!["appId"]);
+            Assert.Equal("version", entry.Data["reason"]);
+            Assert.Equal(2, entry.Data["v"]);
+        });
+        Assert.Equal(
+            [new AppWindowAttached(AppId, 0x1234, 4242), new CommandCompleted(7), new PageVersionRejected(AppId, 2)],
+            h.Posted);
+    }
+
+    [Fact]
+    public async Task Page_version_rejected_while_foreground_fails_the_tile_and_home_still_shows_the_shell()
+    {
+        var (orchestrator, _) = OrchestratorTestSupport.Started();
+        OrchestratorTestSupport.Foreground(orchestrator, AppId);
+        using var h = new Harness();
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        h.Transport.PushBinding("__msBridge", HelloV2);
+        await h.WaitPosted(3);
+        var failed = orchestrator.Handle(Assert.IsType<PageVersionRejected>(h.Posted[2]));
+
+        Assert.Equal(AppLifecycleState.Failed, OrchestratorTestSupport.StateOf(failed.Snapshot!, AppId));
+        Assert.Contains(failed.Commands, command => command is ShowShell);
+        var home = orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
+        Assert.Contains(home.Commands, command => command is ShowShell);
+        Assert.Equal(AppLifecycleState.Failed, OrchestratorTestSupport.StateOf(home.Snapshot!, AppId));
+    }
+
+    [Fact]
+    public async Task Binding_is_re_added_only_after_main_frame_navigation()
+    {
+        using var h = new Harness();
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        h.Transport.Push("""{"method":"Page.frameNavigated","params":{"frame":{"id":"child","parentId":"main","url":"https://x/"},"type":"Navigation"}}""");
+        h.Transport.Push("""{"method":"Page.frameNavigated","params":{"frame":{"id":"main","url":"https://www.netflix.com/browse"},"type":"Navigation"}}""");
+        await Eventually(() => h.Transport.Methods().Length == 6);
+        await Task.Delay(100, Ct);
+
+        Assert.Equal([.. StartSetup, "Runtime.addBinding"], h.Transport.Methods());
+        Assert.DoesNotContain("Runtime.enable", h.Transport.Methods());
+    }
+
+    [Fact]
+    public async Task Failed_binding_refresh_is_only_a_warning()
+    {
+        using var h = new Harness();
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        h.Transport.FailMethod = "Runtime.addBinding";
+        h.Transport.Push("""{"method":"Page.frameNavigated","params":{"frame":{"id":"main","url":"https://x/"}}}""");
+        var warn = await h.WaitLog("bindingRefreshFailed");
+
+        Assert.Equal(LogLevel.Warn, warn.Level);
+        Assert.Equal(2, h.Posted.Count);
+    }
+
+    [Fact]
+    public async Task Each_main_frame_navigation_re_adds_only_the_binding_and_never_the_script()
+    {
+        using var h = new Harness();
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        h.Transport.Push("""{"method":"Page.frameNavigated","params":{"frame":{"id":"main","url":"https://www.netflix.com/browse"}}}""");
+        h.Transport.Push("""{"method":"Page.frameNavigated","params":{"frame":{"id":"main","url":"https://www.netflix.com/title/1"}}}""");
+        await Eventually(() => h.Transport.Methods().Length == 7);
+        await Task.Delay(100, Ct);
+
+        Assert.Equal([.. StartSetup, "Runtime.addBinding", "Runtime.addBinding"], h.Transport.Methods());
+    }
+
+    [Fact]
+    public async Task Binding_refresh_cut_by_a_closing_socket_is_silent()
+    {
+        using var h = new Harness();
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        h.Transport.HoldMethod = "Runtime.addBinding";
+        h.Transport.Push("""{"method":"Page.frameNavigated","params":{"frame":{"id":"main","url":"https://x/"}}}""");
+        await Eventually(() => h.Transport.Methods().Length == 6);
+        h.Transport.Close();
+        await h.WaitLog("cdpClosed");
+        await Task.Delay(100, Ct);
+
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "bindingRefreshFailed");
+    }
+}
