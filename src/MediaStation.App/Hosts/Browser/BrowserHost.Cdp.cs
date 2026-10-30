@@ -1,0 +1,199 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Logging;
+
+namespace MediaStation.App.Hosts.Browser;
+
+internal sealed partial class BrowserHost
+{
+    private async Task ConnectCdpAsync(
+        StartApp command,
+        WebApp app,
+        DriverManifest manifest,
+        string initScript,
+        Session session,
+        CancellationToken token)
+    {
+        ICdpTransport? transport = null;
+        try
+        {
+            transport = await _connect(app.CdpPort, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            transport = null;
+        }
+
+        if (transport is null)
+        {
+            CdpFailed(command, app, session, "notConnected", null);
+            return;
+        }
+
+        // Cel strony zapamiętany dla reconnectu (story 6.3): tylko adres loopback portu aplikacji.
+        session.Endpoint = CdpTargets.LoopbackWebSocket(transport.Endpoint.OriginalString, app.CdpPort);
+
+        var cdp = CreateCdp(session, transport);
+        if (!session.TryAttach(cdp))
+        {
+            cdp.Dispose();
+            CdpFailed(command, app, session, "notConnected", null);
+            return;
+        }
+
+        cdp.Start();
+        try
+        {
+            await InstallAsync(cdp, initScript, token).ConfigureAwait(false);
+
+            // Tylko przy starcie (reconnect używa samego InstallAsync); upływ terminu CDP idzie ścieżką setupFailed.
+            var confirmed = await ConfirmVersionAsync(cdp, app, session, token).ConfigureAwait(false);
+
+            // Odpowiedź na Page.navigate przychodzi dopiero po commicie nawigacji (sieć), więc nie liczy się do terminu
+            // CDP: wolna sieć nie zamienia działającego CDP w CdpUnavailable. Czekanie przerywa tylko Stop albo wyjście.
+            var navigated = await cdp.SendAsync("Page.navigate", new Dictionary<string, object?> { ["url"] = manifest.StartUrl }, session.StopToken).ConfigureAwait(false);
+
+            var url = BrowserLaunch.SafeDiagnosticUrl(manifest.StartUrl);
+            if (navigated.ValueKind == JsonValueKind.Object
+                && navigated.TryGetProperty("errorText", out var errorText)
+                && errorText.ValueKind == JsonValueKind.String
+                && !string.IsNullOrEmpty(errorText.GetString()))
+            {
+                _log.Warn(Src, "pageNavigateFailed", new Dictionary<string, object?>
+                {
+                    ["appId"] = app.Id,
+                    ["url"] = url,
+                    ["errorText"] = errorText.GetString(),
+                });
+            }
+
+            _log.Info(Src, "cdpConnected", new Dictionary<string, object?>
+            {
+                ["appId"] = app.Id,
+                ["cdpPort"] = app.CdpPort,
+                ["url"] = url,
+                ["driverVersion"] = manifest.DriverVersion,
+                ["browserVersion"] = BrowserVersion.Format(confirmed),
+            });
+        }
+        catch (Exception ex) when (ex is CdpException or OperationCanceledException)
+        {
+            session.Detach(cdp);
+            cdp.Dispose();
+            CdpFailed(command, app, session, "setupFailed", ex.Message);
+            return;
+        }
+
+        // Reconnect dotyczy tylko sesji po zakończonym starcie: zamknięcie w trakcie setupu to ścieżka CdpUnavailable.
+        // Od teraz sesja jest gotowa, więc RenewSession może ją odświeżyć.
+        session.MarkReady(initScript);
+        _post(new CommandCompleted(command.CmdId));
+        WatchCdp(session, app, initScript, cdp);
+    }
+
+    /// <summary>
+    /// Binding, <c>Page.enable</c> i skrypt PageRuntime na świeżej sesji CDP (start i reconnect). Bez
+    /// <c>Runtime.enable</c> (AD-1): binding działa bez niego, ale nie przechodzi na nowy dokument, więc ponawiamy go
+    /// po każdej nawigacji głównej ramki (<see cref="OnCdpEvent"/>). Skrypt rejestrujemy raz na sesję CDP: żyje tyle co
+    /// ona, a ponowna rejestracja przy nawigacji uruchomiłaby PageRuntime dwa razy w jednym dokumencie.
+    /// </summary>
+    private static async Task InstallAsync(CdpSession cdp, string initScript, CancellationToken token)
+    {
+        await cdp.SendAsync("Runtime.addBinding", new Dictionary<string, object?> { ["name"] = PageProtocol.BindingName }, token).ConfigureAwait(false);
+        await cdp.SendAsync("Page.enable", null, token).ConfigureAwait(false);
+        await cdp.SendAsync("Page.addScriptToEvaluateOnNewDocument", new Dictionary<string, object?> { ["source"] = initScript }, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>Browser.getVersion</c> potwierdza wersję odczytaną przed startem (AD-13) i zwraca wersję z <c>product</c> albo
+    /// <c>null</c>. Różnica daje <c>browserVersionMismatch</c>, a odpowiedź z błędem albo nieczytelny <c>product</c> daje
+    /// <c>browserVersionUnconfirmed</c>; start i tak się kończy. Anulowanie (termin CDP, Stop) przechodzi dalej.
+    /// </summary>
+    private async Task<Version?> ConfirmVersionAsync(CdpSession cdp, WebApp app, Session session, CancellationToken token)
+    {
+        JsonElement reply;
+        try
+        {
+            reply = await cdp.SendAsync("Browser.getVersion", null, token).ConfigureAwait(false);
+        }
+        catch (CdpException ex)
+        {
+            VersionUnconfirmed(app, ex.Message);
+            return null;
+        }
+
+        var product = reply.ValueKind == JsonValueKind.Object
+            && reply.TryGetProperty("product", out var p)
+            && p.ValueKind == JsonValueKind.String
+                ? p.GetString()
+                : null;
+        var actual = BrowserVersion.FromProduct(product);
+        if (actual is null)
+        {
+            VersionUnconfirmed(app, "unparsableProduct");
+            return null;
+        }
+
+        if (BrowserVersion.Changed(session.BrowserVersion, actual))
+        {
+            _log.Warn(Src, "browserVersionMismatch", new Dictionary<string, object?>
+            {
+                ["appId"] = app.Id,
+                ["expected"] = BrowserVersion.Format(session.BrowserVersion),
+                ["actual"] = BrowserVersion.Format(actual),
+            });
+        }
+
+        return actual;
+    }
+
+    private void VersionUnconfirmed(WebApp app, string reason) =>
+        _log.Warn(Src, "browserVersionUnconfirmed", new Dictionary<string, object?>
+        {
+            ["appId"] = app.Id,
+            ["reason"] = reason,
+        });
+
+    /// <summary>Sesja CDP, której zdarzenia mają skutek tylko wtedy, gdy jest bieżącym kanałem sesji aplikacji.</summary>
+    private CdpSession CreateCdp(Session session, ICdpTransport transport)
+    {
+        CdpSession? cdp = null;
+        cdp = new CdpSession(transport, (method, parameters) => OnCdpEvent(session, cdp!, method, parameters));
+        return cdp;
+    }
+
+    private void CdpFailed(StartApp command, WebApp app, Session session, string reason, string? detail)
+    {
+        if (session.StopRequested)
+        {
+            FailStart(command, "stoppedDuringStart");
+            return;
+        }
+
+        if (session.Stopping)
+        {
+            // Proces zakończył się w trakcie łączenia: ProcessExited już poszło, więc bez drugiego ostrzeżenia.
+            _log.Info(Src, "cdpAbandoned", new Dictionary<string, object?> { ["appId"] = app.Id, ["reason"] = "processExited" });
+            _post(new CommandFailed(command.CmdId, ErrorCode.Unexpected));
+            return;
+        }
+
+        // Proces zostaje: o Failed i zamknięciu decyduje Orchestrator (AD-4). Wersja to FileVersion sprzed startu (AD-13).
+        _log.Warn(Src, "cdpUnavailable", new Dictionary<string, object?>
+        {
+            ["cmdId"] = command.CmdId,
+            ["appId"] = app.Id,
+            ["cdpPort"] = app.CdpPort,
+            ["timeoutSeconds"] = _cdpConnectTimeout.TotalSeconds,
+            ["reason"] = reason,
+            ["detail"] = detail,
+            ["browserVersion"] = BrowserVersion.Format(session.BrowserVersion),
+        });
+        _post(new CommandFailed(command.CmdId, ErrorCode.CdpUnavailable));
+    }
+}

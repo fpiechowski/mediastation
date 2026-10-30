@@ -1,0 +1,295 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using MediaStation.App.Platform.Window;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Logging;
+
+namespace MediaStation.App.Hosts.Browser;
+
+internal sealed partial class BrowserHost
+{
+    /// <summary>Czeka na ostatnią sondę aplikacji; zadanie sondy nigdy nie kończy się wyjątkiem.</summary>
+    private async Task AwaitProbeAsync(string appId)
+    {
+        Task? probe;
+        lock (_gate)
+        {
+            _probes.TryGetValue(appId, out probe);
+        }
+
+        if (probe is not null)
+        {
+            await probe.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Start po sondzie, która adoptowała gotową sesję (bieżący kanał CDP, żywy korzeń): to samo okno i korzeń jeszcze
+    /// raz plus <see cref="CommandCompleted"/>, bez kontroli, stopu i startu. Orchestrator stosuje pierwszy z dwóch
+    /// <see cref="AppWindowAttached"/> i ignoruje drugi, więc kolejność nie zmienia jego stanu.
+    /// </summary>
+    private bool TryReuseAdopted(StartApp command, WebApp app)
+    {
+        Session? session;
+        lock (_gate)
+        {
+            _sessions.TryGetValue(app.Id, out session);
+        }
+
+        if (session is not { Adopted: true, Ready: true, Stopping: false }
+            || !session.HasChannel
+            || session.Process is not { HasExited: false } process)
+        {
+            return false;
+        }
+
+        _log.Info(Src, "startReusedAdopted", new Dictionary<string, object?>
+        {
+            ["appId"] = app.Id,
+            ["rootPid"] = process.Id,
+        });
+        _post(new AppWindowAttached(app.Id, session.Hwnd, process.Id));
+        _post(new CommandCompleted(command.CmdId));
+        return true;
+    }
+
+    /// <summary>
+    /// Sonda: pierwszy korzeń z profilem aplikacji (bez <c> --type=</c>) z oknem przeglądarki zostaje adoptowany, o ile
+    /// aplikacja nie ma sesji. Host niczego nie uruchamia ani nie zabija; okno i dźwięk to adopcja Orchestratora
+    /// (wyciszenie, minimalizacja, shell; AD-5). Każda sonda kończy się jednym wpisem <c>probeExisting</c>.
+    /// </summary>
+    private async Task ProbeCoreAsync(ProbeExisting command)
+    {
+        var outcome = "notRunning";
+        int? rootPid = null;
+        try
+        {
+            if (!_apps.TryGetValue(command.AppId, out var app))
+            {
+                outcome = "unknownApp";
+                return;
+            }
+
+            if (HasSession(app.Id))
+            {
+                outcome = "sessionExists";
+                return;
+            }
+
+            var profileDir = Path.Combine(_profilesDir, app.Id);
+            IBrowserProcess? process = null;
+            WindowInfo? window = null;
+            string? rootLine = null;
+            foreach (var (pid, line) in _commandLines())
+            {
+                if (!BrowserLaunch.CommandLineMatchesProfile(line, profileDir) || !BrowserLaunch.IsBrowserRoot(line))
+                {
+                    continue;
+                }
+
+                if (_findWindow(pid) is not { } found)
+                {
+                    outcome = "noWindow";
+                    continue;
+                }
+
+                // Korzeń zniknął między odczytem linii poleceń a otwarciem: nie ma czego adoptować.
+                if (_openProcess(pid) is { } opened)
+                {
+                    process = opened;
+                    window = found;
+                    rootLine = line;
+                    break;
+                }
+            }
+
+            if (process is null || window is null || rootLine is null)
+            {
+                return;
+            }
+
+            var session = new Session(app.Id, adopted: true) { Process = process, Hwnd = window.Hwnd };
+            lock (_gate)
+            {
+                if (_sessions.ContainsKey(app.Id))
+                {
+                    outcome = "sessionExists";
+                    return;
+                }
+
+                _sessions[app.Id] = session;
+                _exitsReported.Remove(app.Id);
+            }
+
+            outcome = "adopted";
+            rootPid = process.Id;
+            _log.Info(Src, "appAdopted", new Dictionary<string, object?>
+            {
+                ["appId"] = app.Id,
+                ["rootPid"] = process.Id,
+                ["hwnd"] = window.Hwnd,
+                ["class"] = window.ClassName,
+            });
+            _post(new AppWindowAttached(app.Id, window.Hwnd, process.Id));
+            WatchExit(session, process);
+
+            await AdoptCdpAsync(app, session, rootLine).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Nieudana sonda (np. WMI) to nie „nic do adopcji”: wpis końcowy mówi failed.
+            outcome = "failed";
+            _log.Error(Src, "browserProbeFailed", ex, new Dictionary<string, object?> { ["appId"] = command.AppId });
+        }
+        finally
+        {
+            var data = new Dictionary<string, object?>
+            {
+                ["appId"] = command.AppId,
+                ["outcome"] = outcome,
+            };
+            if (rootPid is not null)
+            {
+                data["rootPid"] = rootPid;
+            }
+
+            _log.Info(Src, "probeExisting", data);
+        }
+    }
+
+    private bool HasSession(string appId)
+    {
+        lock (_gate)
+        {
+            return _sessions.ContainsKey(appId);
+        }
+    }
+
+    /// <summary>
+    /// CDP po adopcji: tylko gdy korzeń ma port aplikacji, w terminie <c>cdpConnectTimeout</c> połączonym z tokenem
+    /// stopu sesji, z samym <see cref="InstallAsync"/> (bez <c>Page.navigate</c> i odczytu wersji, AD-13). Sukces czyni
+    /// sesję gotową i obserwowaną jak po starcie; porażka przy żywym korzeniu daje <c>cdpUnavailable</c> i
+    /// <see cref="CdpLost"/>, a sesja zostaje dla Close/Restart.
+    /// </summary>
+    private async Task AdoptCdpAsync(WebApp app, Session session, string rootLine)
+    {
+        var assets = LoadPageAssets(app);
+        if (assets.InitScript is not { } initScript)
+        {
+            AdoptedCdpFailed(app, session, assets.Reason ?? "pageAssetInvalid", assets.File, assets.Detail);
+            return;
+        }
+
+        if (!BrowserLaunch.HasDebuggingPort(rootLine, app.CdpPort))
+        {
+            AdoptedCdpFailed(app, session, "portMismatch", null, null);
+            return;
+        }
+
+        using var deadline = new CancellationTokenSource(_cdpConnectTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, session.StopToken);
+        var token = linked.Token;
+
+        ICdpTransport? transport;
+        try
+        {
+            transport = await _connect(app.CdpPort, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            transport = null;
+        }
+
+        if (transport is null)
+        {
+            AdoptedCdpFailed(app, session, "notConnected", null, null);
+            return;
+        }
+
+        // Pierwszy cel strony z /json/list konektora (jak przy starcie) zostaje celem reconnectu i odświeżenia.
+        session.Endpoint = CdpTargets.LoopbackWebSocket(transport.Endpoint.OriginalString, app.CdpPort);
+
+        var cdp = CreateCdp(session, transport);
+        if (!session.TryAttach(cdp))
+        {
+            cdp.Dispose();
+            AdoptedCdpFailed(app, session, "notConnected", null, null);
+            return;
+        }
+
+        cdp.Start();
+        try
+        {
+            // Strona już działa: bez Page.navigate i bez Browser.getVersion („nie przy adopcji”, AD-13).
+            await InstallAsync(cdp, initScript, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is CdpException or OperationCanceledException)
+        {
+            session.Detach(cdp);
+            cdp.Dispose();
+            AdoptedCdpFailed(app, session, "setupFailed", null, ex.Message);
+            return;
+        }
+
+        if (!session.IsCurrent(cdp))
+        {
+            // Stop albo wyjście procesu w trakcie setupu: kanał zabrał Stop, nic więcej nie idzie.
+            session.Detach(cdp);
+            cdp.Dispose();
+            AdoptedCdpFailed(app, session, "setupFailed", null, "stopping");
+            return;
+        }
+
+        _log.Info(Src, "cdpConnected", new Dictionary<string, object?>
+        {
+            ["appId"] = app.Id,
+            ["cdpPort"] = app.CdpPort,
+            ["adopted"] = true,
+        });
+        session.MarkReady(initScript);
+        WatchCdp(session, app, initScript, cdp);
+    }
+
+    /// <summary>
+    /// Adopcja bez CDP: przy żywym korzeniu i bez Stopu <c>cdpUnavailable</c> i jeden <see cref="CdpLost"/> (AD-10);
+    /// po Stopie albo wyjściu procesu tylko wpis informacyjny, bo te ścieżki raportują same.
+    /// </summary>
+    private void AdoptedCdpFailed(WebApp app, Session session, string reason, string? file, string? detail)
+    {
+        var exited = session.Process is not { HasExited: false };
+        if (session.Stopping || session.StopToken.IsCancellationRequested || exited)
+        {
+            _log.Info(Src, "cdpAbandoned", new Dictionary<string, object?>
+            {
+                ["appId"] = app.Id,
+                ["reason"] = exited ? "processExited" : "stopped",
+                ["adopted"] = true,
+            });
+            return;
+        }
+
+        var data = new Dictionary<string, object?>
+        {
+            ["appId"] = app.Id,
+            ["cdpPort"] = app.CdpPort,
+            ["reason"] = reason,
+            ["adopted"] = true,
+        };
+        if (file is not null)
+        {
+            data["file"] = file;
+        }
+
+        if (detail is not null)
+        {
+            data["detail"] = detail;
+        }
+
+        _log.Warn(Src, "cdpUnavailable", data);
+        _post(new CdpLost(app.Id));
+    }
+}
