@@ -1,9 +1,9 @@
 // ServiceDriver Netflixa (AD-6): selektory, budowa rzędów i rozpoznawanie ekranów; ruch i ring należą do silnika PageRuntime.
-// Rzędy to rzędy strony albo, przy otwartym modalu, wyłącznie rzędy modalu z przyciskami akcji na pierwszym miejscu.
-// OK klika element z fokusem. Nagłówek, wyszukiwarka, profile, `limit`, `error`, `back` i `/watch` należą do kolejnych wpisów.
+// Rzędy to nagłówek, propozycje, rzędy karuzeli i wiersze wyników albo, przy otwartym modalu, wyłącznie rzędy modalu z przyciskami akcji na pierwszym miejscu.
+// OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Profile, `limit`, `error`, `back`, `/watch` i wpisywanie należą do kolejnych wpisów.
 import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { ServiceDriver } from '../../runtime/driver';
-import type { FocusRow } from '../../runtime/focus';
+import type { FocusEngine, FocusRow } from '../../runtime/focus';
 
 const ROW = '[data-uia^="carousel-row-section"]';
 const CARD = 'a[data-uia$="-card"]';
@@ -13,7 +13,14 @@ const CONTENT = '[data-uia="dropdown-toggle"], [data-uia="titleCard--container"]
 const CARD_ITEM = '[data-uia="titleCard--container"]';
 const OPEN_TOGGLE = '[data-uia="dropdown-toggle"][aria-expanded="true"]';
 const MENU_ITEM = 'ul[data-uia="dropdown-menu"] li[data-uia="dropdown-menu-item"]';
-// Elementy treści modalu w jednym wierszu różnią się w pionie o mniej niż to.
+const NAV = '[data-uia="navigation"]';
+const ICON = '[data-uia="navigation+actions+search+icon"]';
+const FIELD = 'input[data-uia="navigation+actions+search+input"]';
+// Lista dozwolona: logo, dzwonek, profil dzieci, menu profilu i `submit` otwierają popupy bez celów albo dublują inne (pomiar).
+const HEADER_ITEMS = `a[data-uia^="nav-"], ${ICON}, ${FIELD}`;
+const SUGGESTION = 'a[data-uia="search-suggestion-item-link"]';
+const GALLERY = '[data-uia="gallery"]';
+// Elementy treści modalu i karty wyników w jednym wierszu różnią się w pionie o mniej niż to.
 const SAME_LINE_PX = 8;
 
 // Pomiar z 2026-10-31 (plan wpisu 8): `.error-page` i widoki błędu nie występują na zdrowych ekranach, a `[class*="error"]`
@@ -53,7 +60,20 @@ function pathOf(location: { readonly pathname: string }): string {
   return location.pathname.replace(LANGUAGE_PREFIX, '') || '/';
 }
 
-function pageRows(document: Document): FocusRow[] {
+/** Elementy o tym samym `top` z tolerancją `SAME_LINE_PX`, po jednym rzędzie na wiersz, od góry. */
+function lineRows(elements: Iterable<HTMLElement>): FocusRow[] {
+  const lines: Array<{ top: number; items: HTMLElement[] }> = [];
+  for (const item of elements) {
+    const { top } = item.getBoundingClientRect();
+    const line = lines.find((candidate) => Math.abs(candidate.top - top) <= SAME_LINE_PX);
+    if (line) line.items.push(item);
+    else lines.push({ top, items: [item] });
+  }
+  lines.sort((a, b) => a.top - b.top);
+  return lines.map(({ items }) => ({ key: items[0]!, items }));
+}
+
+function carouselRows(document: Document): FocusRow[] {
   return Array.from(document.querySelectorAll(ROW), (section) => ({
     key: section,
     items: Array.from(section.querySelectorAll<HTMLElement>(CARD)),
@@ -67,6 +87,30 @@ function pageRows(document: Document): FocusRow[] {
   }));
 }
 
+function headerRows(document: Document): FocusRow[] {
+  const nav = document.querySelector(NAV);
+  if (nav === null) return [];
+  // Ukryte pole albo ukryta ikona zachowują rozmiar, więc `isInView` silnika ich nie odsieje (pomiar).
+  const items = Array.from(nav.querySelectorAll<HTMLElement>(HEADER_ITEMS)).filter((item) => document.defaultView?.getComputedStyle(item).visibility !== 'hidden');
+  return [{ key: nav, items }];
+}
+
+/** Bez ringu na liście silnik bierze najnowszą kotwicę albo pierwszy widoczny cel, więc pierwszy klawisz trafia w karty, a bez nich w propozycje i nagłówek. */
+function pageRows(document: Document, ringed: HTMLElement | null): FocusRow[] {
+  const header = headerRows(document);
+  const suggestions = lineRows(document.querySelectorAll<HTMLElement>(SUGGESTION));
+  const carousels = carouselRows(document);
+  const results = lineRows(document.querySelectorAll<HTMLElement>(`${GALLERY} ${CARD}`));
+  const rows = [...header, ...suggestions, ...carousels, ...results];
+  return ringed !== null && rows.some((row) => row.items.includes(ringed)) ? rows : [...carousels, ...results, ...suggestions, ...header];
+}
+
+/** Ring opuścił pole z fokusem DOM, więc pole ma go oddać; ring stojący na polu zostawia go w spokoju. */
+function releaseField(document: Document, focus: FocusEngine): void {
+  const active = document.activeElement as HTMLElement | null;
+  if (active?.matches(FIELD) && focus.current() !== active) active.blur();
+}
+
 function modalRows(modal: Element): FocusRow[] {
   // Otwarte menu sezonów: toggle i pod nim pozycje, po jednej w rzędzie. Toggle to wyjście bez wyboru, bo OK na nim zamyka menu.
   // `set` przewija listę, gdy się nie mieści.
@@ -75,20 +119,13 @@ function modalRows(modal: Element): FocusRow[] {
 
   const actions = Array.from(modal.querySelectorAll<HTMLElement>(ACTIONS)).filter((action) => action.closest(CARD_ITEM) === null);
 
-  const lines: Array<{ top: number; items: HTMLElement[] }> = [];
-  for (const item of modal.querySelectorAll<HTMLElement>(CONTENT)) {
-    const { top } = item.getBoundingClientRect();
-    const line = lines.find((candidate) => Math.abs(candidate.top - top) <= SAME_LINE_PX);
-    if (line) line.items.push(item);
-    else lines.push({ top, items: [item] });
-  }
-  lines.sort((a, b) => a.top - b.top);
-
-  return [{ key: modal, items: actions }, ...lines.map(({ items }) => ({ key: items[0]!, items }))];
+  return [{ key: modal, items: actions }, ...lineRows(modal.querySelectorAll<HTMLElement>(CONTENT))];
 }
 
 // Karta kliknięta przez OK: po zamknięciu modalu ring wraca na nią, a nie na początek strony.
 let clicked: HTMLElement | null = null;
+// Każdy dokument ma własny bundle, więc to pierwszy `screen` tego dokumentu.
+let firstScreen = true;
 
 export const netflixDriver: ServiceDriver = {
   // Pierwsze dopasowanie wygrywa. Tekst `body` czytamy tylko na `/watch` bez `video`, czyli w ładowaniu i na ekranie, którego
@@ -120,11 +157,18 @@ export const netflixDriver: ServiceDriver = {
     const focused = modal && ringed && !modal.contains(ringed) ? null : ringed;
 
     if (key === 'ok' && focused !== null) {
+      if (focused.matches(FIELD)) {
+        if (document.activeElement !== focused) focused.focus();
+        return;
+      }
       const toggle = focused.matches(MENU_ITEM) ? modal?.querySelector<HTMLElement>(OPEN_TOGGLE) : null;
+      const field = focused.matches(ICON) ? document.querySelector<HTMLElement>(FIELD) : null;
       focused.click();
       // Klik zamyka menu, a ring ma zostać przy nim, a nie zacząć od początku modalu.
       if (toggle) focus.set(toggle);
-      if (modal) return;
+      // Po kliku ikony Netflix sam odsłania pole i daje mu fokus (pomiar), a gdy nie da, kolejne OK wchodzi w pole.
+      if (field) focus.set(field);
+      if (modal || !focused.matches(CARD)) return;
       clicked = focused;
       // Modal pojawia się później i przykrywa kartę, a ring nie może zostać pod nim do czasu `onScreen`.
       focus.set(null);
@@ -136,15 +180,25 @@ export const netflixDriver: ServiceDriver = {
       clicked = null;
       if (focused === null && remembered !== null && focus.isInView(remembered)) {
         focus.set(remembered);
+        releaseField(document, focus);
         return;
       }
     }
 
     // OK bez fokusu to wejście jak strzałka, bez kliku: `move` bez ringu na liście tylko stawia ring.
-    focus.move(modal ? modalRows(modal) : pageRows(document), key === 'ok' ? 'up' : key);
+    focus.move(modal ? modalRows(modal) : pageRows(document, focused), key === 'ok' ? 'up' : key);
+    releaseField(document, focus);
   },
 
   onScreen({ name }, { document, focus }) {
+    // Świeży dokument `/search` Netflix sam fokusuje pole (pomiar), a pilot ma wtedy wejść klawiszem. Zmiana z `browse` na `search`
+    // w trakcie wpisywania nie jest pierwszym ekranem, więc pole tam zostaje.
+    if (firstScreen && name === 'search') {
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.matches(FIELD)) active.blur();
+    }
+    firstScreen = false;
+
     const modal = document.querySelector(MODAL);
     if (modal) {
       const ringed = focus.current();

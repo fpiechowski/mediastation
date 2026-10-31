@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
-    Story 7.7 and 7.9 check (AD-6, AD-7, AD-8): arrows move the injected focus ring over the rows and cards of /browse on Netflix,
-    scroll the carousel, stay inside an open modal, raw keys do nothing, the idle cursor hides and the physical mouse still
-    works, live on this machine, on a copy of the Netflix profile.
+    Story 7.7, 7.9 and 7.10 check (AD-6, AD-7, AD-8): arrows move the injected focus ring over the rows and cards of /browse on
+    Netflix, scroll the carousel, stay inside an open modal, reach the header, the search field and the results of /search, raw
+    keys do nothing, the idle cursor hides and the physical mouse still works, live on this machine, on a copy of the Netflix
+    profile.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. The published app is copied to %TEMP% and runs a throwaway web tile `netflix-dpad-check`
@@ -10,12 +11,13 @@
     without caches. The copy and the install copy are deleted and the real `apps.json` is put back in `finally`. The harness
     stays off. While `foreground.lock` of the pause measurement names a live process the script waits.
 
-    The check is strictly separate from the product: CDP connections with `Runtime.evaluate` and, for the raw keys of steps 6
-    and 7 only, `Input.dispatchKeyEvent`; never `Runtime.enable`. Keys of the remote are injected with `keybd_event`, using the
+    The check is strictly separate from the product: CDP connections with `Runtime.evaluate`, for the raw keys of steps 6
+    and 7 only `Input.dispatchKeyEvent`, and for the probe of step 10 only `Input.insertText` and `Page.navigate`; never
+    `Runtime.enable`. Keys of the remote are injected with `keybd_event`, using the
     codes of the user's `input.json`. The mouse is `SetCursorPos` and `mouse_event`. Picking a profile on the gate is a click of
     this probe, in the copy only; the product never picks one. The check starts no title and never clicks `add-to-my-list` or a
-    rating; the detail modal plays its own preview while open. Titles, profile names and addresses are not read into
-    `measurements.jsonl`; the screenshots show them, so they stay outside the repo.
+    rating; the detail modal plays its own preview while open. Titles, profile names, addresses and the typed letter are not read
+    into `measurements.jsonl`; the screenshots show them, so they stay outside the repo.
 
       1. Start: OK on the tile, `pageHello {service: netflix, webdriver: false}`. Gate: up to 8 clicks, 8 s apart. A login form
          or the limit screen ends the run with code 2, and so do no cards after 60 s, or no row with a right button.
@@ -41,7 +43,23 @@
       8. Cursor: `GetCursorInfo.hCursor` is 0 after 4 s still, not 0 300 ms after a 5 px `mouse_event`, 0 again 4 s later.
       9. Mouse: with the cursor hidden `mouse_event` clicks the ringed card: within 8 s `jbv` and the modal. Screenshot `mouse.png`.
          The probe closes the modal.
-     10. Home: foreground>background. No `[MediaStation]` page entry, `keydown` 0, `navigator.webdriver` false, no warn or error
+     10. Header and search, each key with one ring. The page's `focusin` counter is asserted on the keys of a to d, of f up to the
+         OK on a result, and of g. No header target or no card in `gallery` is code 2. Before each `Page.navigate` the page's
+         `[MediaStation]` entries and `keydown` are read, because the new document resets the recorder.
+         a. up until the ring is on a `nav-*` link, whole inside the sticky header. Screenshot `ring-header.png`. No `focusin`.
+         b. right up to the search icon. Screenshot `ring-search-icon.png`. No `focusin`, the same `activeElement`.
+         c. OK: within 1 s the field is visible with the ring and DOM focus, `focusin` +1. Screenshot `ring-search-field.png`.
+         d. down: the field has no focus, the ring left the header. up back onto it: no `focusin`, no focus. OK: focus, `focusin` +1.
+         e. Probe: `Input.insertText` of one letter. Within 8 s /search with cards in `gallery`, and `pageScreen` search.
+         f. down to a card of `gallery`, the focus leaves the field on the way and the ring stops on the suggestions when the page
+            has them. Along the line, a line down, back, a line up.
+            Screenshot `ring-results.png`. OK: within 8 s the modal with the ring on `play-button`. right to
+            `previewModal-closebtn` and OK: 1 s later the ring is on that card without a key, on /search, with no /watch.
+         g. On the same /search: up until the ring is on the field, with no `focusin` and no field focus. OK: field focus, `focusin` +1.
+         h. Probe: `Page.navigate` to /search with the same letter, a new document, the recorder installed again. 3 s after its first
+            `pageScreen` the field has no focus and there is no ring; the first down sets the ring on the first card of
+            `gallery`. Then back to /browse.
+     11. Home: foreground>background. No `[MediaStation]` page entry, `keydown` 0, `navigator.webdriver` false, no warn or error
          in the log except `appIconMissing`.
 
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\netflix-dpad-evidence-<ts>`.
@@ -77,6 +95,10 @@ $CarouselSteps = 8
 # Time for the carousel's animation to end, on top of its measured ~810 ms.
 $SettleMs = 1200
 $CursorHiddenSeconds = 4
+# Any letter gives results; it stays out of the evidence.
+$ProbeLetter = 'a'
+$IconUia = 'navigation+actions+search+icon'
+$FieldUia = 'navigation+actions+search+input'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
 # tools/pause-measure.ps1: the same caches stay out of a profile copy.
@@ -392,6 +414,32 @@ function Send-TrustedKey {
     }
 }
 
+function Invoke-ProbeCommand {
+    # One CDP command of the probe over its own connection: Input.insertText and Page.navigate. The product sends neither.
+    param([string]$Method, [hashtable]$Parameters)
+    $cts = New-Object System.Threading.CancellationTokenSource 10000
+    $socket = $null
+    try {
+        $socket = Open-CdpSocket -Token $cts.Token
+        $request = @{ id = 1; method = $Method; params = $Parameters } | ConvertTo-Json -Compress -Depth 5
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($request)
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).GetAwaiter().GetResult()
+        $buffer = New-Object byte[] 65536
+        $answer = New-Object System.Text.StringBuilder
+        do {
+            $received = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $cts.Token).GetAwaiter().GetResult()
+            [void]$answer.Append([System.Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count))
+        } while (-not $received.EndOfMessage)
+        $reply = $answer.ToString() | ConvertFrom-Json
+        # Only the method: the parameters hold the typed letter or an address.
+        if ($null -ne $reply.error) { throw "$Method failed" }
+    }
+    finally {
+        if ($null -ne $socket) { $socket.Abort(); $socket.Dispose() }
+        $cts.Dispose()
+    }
+}
+
 # Facts of the screen; the same selectors and rules as tools/pause-measure.ps1 (Get-ScreenFromFacts). Only the verdict leaves this script.
 $ScreenFactsExpression = @'
 (function () {
@@ -456,7 +504,7 @@ function Wait-Browse {
 # The recorder lives on the wrapper of console.info, so the check adds no key to window. Alt is the check's own tap in Set-Front;
 # Shift is the control key of the raw key step. Element references for comparing stay there too, so no title leaves the page.
 function Install-Recorder {
-    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msControl=0;f.msRing=null;f.msMark=null;f.msPage=[];console.info=f;window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt')f.msKeydown++;},true);return 'installed';})()"
+    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msControl=0;f.msFocusin=0;f.msRing=null;f.msMark=null;f.msPage=[];console.info=f;window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt')f.msKeydown++;},true);window.addEventListener('focusin',()=>{f.msFocusin++;},true);return 'installed';})()"
 }
 
 function Get-PageFacts {
@@ -493,6 +541,21 @@ $StateTemplate = @'
   rec.msRing = el;
   const box = el ? el.getBoundingClientRect() : null;
   const side = (name) => { const b = row ? row.querySelector('[data-uia="carousel-hawkins-' + name + '-button"]') : null; return b ? b.getBoundingClientRect().width : null; };
+  const nav = document.querySelector('[data-uia="navigation"]');
+  const navBox = nav ? nav.getBoundingClientRect() : null;
+  const field = document.querySelector('input[data-uia="navigation+actions+search+input"]');
+  const icon = document.querySelector('[data-uia="navigation+actions+search+icon"]');
+  const shown = (e) => !!e && getComputedStyle(e).visibility !== 'hidden';
+  const gallery = [...document.querySelectorAll('[data-uia="gallery"] ' + CARD)];
+  const lines = [];
+  for (const card of gallery) {
+    const top = card.getBoundingClientRect().top;
+    const line = lines.find((l) => Math.abs(l.top - top) <= 8);
+    if (line) line.cards.push(card); else lines.push({ top: top, cards: [card] });
+  }
+  lines.sort((a, b) => a.top - b.top);
+  const lineIndex = el ? lines.findIndex((l) => l.cards.includes(el)) : -1;
+  const hit = box ? document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2) : null;
   return JSON.stringify({
     ringCount: ringed.length,
     foreignShadow: foreign,
@@ -517,6 +580,22 @@ $StateTemplate = @'
     scrollY: scrollY,
     scrollWidth: document.documentElement.scrollWidth,
     active: document.activeElement ? document.activeElement.localName : null,
+    activeIsField: !!field && document.activeElement === field,
+    focusin: rec.msFocusin,
+    fieldVisible: shown(field),
+    iconVisible: shown(icon),
+    inNav: !!(el && nav && nav.contains(el)),
+    ringInsideNav: !!(box && navBox && box.top - 8 >= navBox.top && box.bottom + 8 <= navBox.bottom && box.left - 8 >= 0 && box.right + 8 <= innerWidth),
+    ringOnTop: !!(el && hit && (el === hit || el.contains(hit))),
+    inSuggestions: !!el && el.matches('a[data-uia="search-suggestion-item-link"]'),
+    suggestions: [...document.querySelectorAll('a[data-uia="search-suggestion-item-link"]')].filter((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; }).length,
+    inGallery: lineIndex >= 0,
+    line: lineIndex,
+    column: lineIndex < 0 ? -1 : lines[lineIndex].cards.indexOf(el),
+    lineLength: lineIndex < 0 ? 0 : lines[lineIndex].cards.length,
+    galleryCards: gallery.length,
+    galleryLines: lines.length,
+    onSearch: /^(\/[a-z]{2}(-[a-z]{2})?)?\/search(\/|$)/i.test(location.pathname),
     transform: el ? getComputedStyle(el).transform : null,
     radius: el ? getComputedStyle(el).borderRadius : null,
     rects: list.map((c) => { const b = c.getBoundingClientRect(); return { x: b.x, w: b.width, h: b.height }; })
@@ -570,6 +649,11 @@ $ActionsExpression = @'
 
 $HasToggleExpression = "!!document.querySelector('[data-uia=""modal-motion-container-DETAIL_MODAL""] [data-uia=""dropdown-toggle""]')"
 $MenuFactsExpression = "JSON.stringify({expanded:!!document.querySelector('[data-uia=""dropdown-toggle""][aria-expanded=""true""]'),items:document.querySelectorAll('ul[data-uia=""dropdown-menu""] li[data-uia=""dropdown-menu-item""]').length})"
+
+$HeaderFactsExpression = "JSON.stringify({links:document.querySelectorAll('[data-uia=""navigation""] a[data-uia^=""nav-""]').length,icon:!!document.querySelector('[data-uia=""navigation+actions+search+icon""]'),field:!!document.querySelector('input[data-uia=""navigation+actions+search+input""]')})"
+# Built on the page, so the address stays out of this script's output.
+$SearchUrlExpression = "location.origin+'/search?q=$ProbeLetter'"
+$BrowseUrlExpression = "location.origin+'/browse'"
 
 $CloseModalExpression = "(()=>{const b=document.querySelector('[data-uia=""previewModal-closebtn""]');if(b)b.click();return !!b;})()"
 
@@ -640,6 +724,35 @@ function Assert-Ring {
     if ($State.foreignShadow -ne 0) { Problem "${Step}: $($State.foreignShadow) cards with another inline box-shadow" }
     if ([string]::IsNullOrEmpty($State.radius) -or $State.radius -eq '0px') { Problem "${Step}: radius is '$($State.radius)'" }
     if ([string]$State.uia -like '*-card' -and $State.transform -ne 'none') { Problem "${Step}: transform is $($State.transform)" }
+}
+
+function Assert-OneDelivered {
+    # After a press that does not go through Press-Arrow: exactly one new pageActionDelivered with this key.
+    param($App, [string]$Key, [int]$Before, [string]$Step)
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Count -App $App -Msg 'pageActionDelivered') -gt $Before })) { Problem "${Step}: no pageActionDelivered within 5 s" }
+    $new = @(Get-RunEntries -ProcessId $App.Id -Msg 'pageActionDelivered' | Select-Object -Skip $Before)
+    if ($new.Count -ne 1 -or $new[0].data.key -ne $Key) { Problem "${Step}: pageActionDelivered x$($new.Count)" }
+}
+
+function Assert-Focusin {
+    param([object]$State, [int]$Expected, [string]$Step)
+    if ($State.focusin -ne $Expected) { Problem "${Step}: page focusin count is $($State.focusin), expected $Expected" }
+}
+
+function Assert-PageSilent {
+    # A new document resets the recorder, so its counters are read before each one.
+    param([string]$Step)
+    $facts = Get-PageFacts
+    if ($facts.entries -ne 0) { Problem "${Step}: console.info got [MediaStation] x$($facts.entries)" }
+    if ($facts.keydown -ne 0) { Problem "${Step}: the page saw keydown x$($facts.keydown)" }
+}
+
+function Wait-NewDocument {
+    # Page.navigate has answered: waits for a document without the recorder and installs it there.
+    param([string]$Step)
+    $fresh = Wait-For -Seconds 20 -Condition { try { (Get-PageFacts).recorder -eq $false } catch { $false } }
+    if (-not $fresh) { throw "${Step}: no new document within 20 s" }
+    [void](Install-Recorder)
 }
 
 function Get-RowRects {
@@ -1107,8 +1220,234 @@ try {
         if (-not (Wait-For -Seconds 8 -Condition { -not (Get-State).modal })) { Problem 'mouse: the modal did not close within 8 s' }
     }
 
-    # 10. Home and the page's silence.
-    Note '=== 10. Home ==='
+    # 10. Header, search field and results.
+    Note '=== 10. header and search ==='
+    # The field takes keys that the rest of the page never sees, so the page's silence up to here is read now.
+    Assert-PageSilent -Step 'before-search'
+    $header = (Invoke-PageEvaluate -Expression $HeaderFactsExpression) | ConvertFrom-Json
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'header-facts'; header = $header })
+    if ($header.links -lt 1 -or $header.icon -ne $true -or $header.field -ne $true) { Stop-NotApplicable "no targets in the header: links $($header.links), icon $($header.icon), field $($header.field)" }
+    # Step 9 left the cursor over a card, and a card under the cursor opens Netflix's hover preview over its neighbours.
+    [void]$native::SetCursorPos($rect.Left + 2, $rect.Top + 2)
+    Start-Sleep -Milliseconds 500
+
+    # a. Up to the header.
+    $rowsFacts = (Invoke-PageEvaluate -Expression $TargetRowExpression) | ConvertFrom-Json
+    $state = Get-State
+    $focusin = [int]$state.focusin
+    $guard = 0
+    while (($state.inNav -ne $true -or $state.ringCount -ne 1) -and $guard -lt ([int]$rowsFacts.rows + 3)) {
+        $state = Press-Arrow -App $app -Key 'up'
+        Assert-Ring -State $state -Step ('header-up-{0}' -f $guard)
+        Assert-Focusin -State $state -Expected $focusin -Step ('header-up-{0}' -f $guard)
+        $guard++
+    }
+    if ($state.inNav -ne $true) { throw "header: the ring is not in the header after $guard x up, on $($state.uia)" }
+    if ([string]$state.uia -notlike 'nav-*') { Problem "header: the ring came in on $($state.uia), expected a nav-* link" }
+    if ($state.ringInsideNav -ne $true) { Problem 'header: the ring does not fit inside the sticky header' }
+    if ($state.ringOnTop -ne $true) { Problem 'header: another element covers the ringed link' }
+    Save-Evidence -Stage 'ring-header' -Window $window
+
+    # b. Right to the icon.
+    [void](Invoke-PageEvaluate -Expression $PageSnapshotExpression)
+    $guard = 0
+    while ($state.uia -cne $IconUia -and $guard -lt 10) {
+        $state = Press-Arrow -App $app -Key 'right'
+        Assert-Ring -State $state -Step ('header-right-{0}' -f $guard)
+        Assert-Focusin -State $state -Expected $focusin -Step ('header-right-{0}' -f $guard)
+        if ($state.inNav -ne $true) { Problem "header-right-${guard}: the ring left the header for $($state.uia)" }
+        $guard++
+    }
+    if ($state.uia -cne $IconUia) { throw "header: the ring did not reach the search icon, it is on $($state.uia), so OK is not pressed" }
+    if ($state.ringInsideNav -ne $true) { Problem 'search icon: the ring does not fit inside the sticky header' }
+    if ($state.fieldVisible -eq $true) { Problem 'search icon: the field is visible next to the icon' }
+    if (((Invoke-PageEvaluate -Expression $PageSnapshotSameExpression) | ConvertFrom-Json).sameActive -ne $true) { Problem 'search icon: activeElement changed under the ring' }
+    Save-Evidence -Stage 'ring-search-icon' -Window $window
+
+    # c. OK on the icon: Netflix itself gives the field its focus.
+    $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+    Note 'injected ok on the search icon'
+    $okAt = [System.Diagnostics.Stopwatch]::StartNew()
+    Send-Key -Vk $vks['ok']
+    $entered = Wait-For -Seconds 1 -Condition { $probe = Get-State; $probe.fieldVisible -eq $true -and $probe.uia -ceq $FieldUia -and $probe.activeIsField -eq $true }
+    $fieldMs = $okAt.ElapsedMilliseconds
+    Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'search-icon-ok'
+    $state = Get-State
+    Assert-Ring -State $state -Step 'search-icon-ok'
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'search-icon-ok'; entered = $entered; ms = $fieldMs })
+    if (-not $entered) { Problem "search icon: within 1 s no visible field with the ring and focus: visible $($state.fieldVisible), ring $($state.uia), focus $($state.activeIsField)" }
+    $focusin++
+    Assert-Focusin -State $state -Expected $focusin -Step 'search-icon-ok'
+    if ($state.ringInsideNav -ne $true) { Problem 'search field: the ring does not fit inside the sticky header' }
+    if ($state.iconVisible -eq $true) { Problem 'search field: the icon is visible next to the open field' }
+    Save-Evidence -Stage 'ring-search-field' -Window $window
+
+    # d. Out of the field and back in.
+    $state = Press-Arrow -App $app -Key 'down'
+    Assert-Ring -State $state -Step 'field-down'
+    if ($state.activeIsField -eq $true) { Problem 'field-down: the field still has focus' }
+    if ($state.inNav -eq $true) { Problem "field-down: the ring is still in the header, on $($state.uia)" }
+    Assert-Focusin -State $state -Expected $focusin -Step 'field-down'
+    $state = Press-Arrow -App $app -Key 'up'
+    Assert-Ring -State $state -Step 'field-up'
+    $guard = 0
+    while ($state.uia -cne $FieldUia -and $guard -lt 10) {
+        $state = Press-Arrow -App $app -Key 'right'
+        Assert-Ring -State $state -Step ('field-right-{0}' -f $guard)
+        $guard++
+    }
+    if ($state.uia -cne $FieldUia) { throw "field: the ring did not come back to the field, it is on $($state.uia)" }
+    if ($state.activeIsField -eq $true) { Problem 'field-up: a ring on the field gave it focus' }
+    Assert-Focusin -State $state -Expected $focusin -Step 'field-up'
+    $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+    Note 'injected ok on the search field'
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 1 -Condition { (Get-State).activeIsField -eq $true })) { Problem 'field-ok: OK on the field gave it no focus within 1 s' }
+    Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'field-ok'
+    $state = Get-State
+    Assert-Ring -State $state -Step 'field-ok'
+    $focusin++
+    Assert-Focusin -State $state -Expected $focusin -Step 'field-ok'
+
+    # e. The probe types, as the OSK of a later epic will. One letter, which stays out of the evidence.
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    Note 'probe: one letter into the field'
+    Invoke-ProbeCommand -Method 'Input.insertText' -Parameters @{ text = $ProbeLetter }
+    $results = Wait-For -Seconds 8 -Condition { $probe = Get-State; $probe.onSearch -eq $true -and $probe.galleryCards -gt 0 }
+    $state = Get-State
+    # No cards says nothing about the driver, but cards on /search without its screen do.
+    $searchScreen = $results -and (Wait-For -Seconds 8 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'pageScreen' | Select-Object -Skip $screensBefore | Where-Object { $_.data.name -ceq 'search' }).Count -ge 1 })
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'typed'; results = $results; pageScreenSearch = $searchScreen; onSearch = $state.onSearch; galleryCards = $state.galleryCards; galleryLines = $state.galleryLines })
+    if (-not $results) { Stop-NotApplicable "no results after typing within 8 s: on /search $($state.onSearch), $($state.galleryCards) cards" }
+    if (-not $searchScreen) { Problem 'typed: cards on /search, but no pageScreen search within 8 s' }
+    if ($state.galleryLines -lt 2) { Stop-NotApplicable "the results have $($state.galleryLines) line, so the walk between lines cannot run" }
+
+    # f. Over the suggestions into the results.
+    $suggestionsOnPage = [int]$state.suggestions
+    $stoppedOnSuggestions = $false
+    $guard = 0
+    while ($state.inGallery -ne $true -and $guard -lt 4) {
+        $state = Press-Arrow -App $app -Key 'down'
+        Assert-Ring -State $state -Step ('results-down-{0}' -f $guard)
+        Assert-Focusin -State $state -Expected $focusin -Step ('results-down-{0}' -f $guard)
+        if ($state.activeIsField -eq $true) { Problem "results-down-${guard}: the field still has focus" }
+        if ($state.inSuggestions -eq $true) { $stoppedOnSuggestions = $true }
+        $guard++
+    }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'results-suggestions'; suggestions = $suggestionsOnPage; stopped = $stoppedOnSuggestions })
+    if ($suggestionsOnPage -gt 0 -and -not $stoppedOnSuggestions) { Problem "results: the page has $suggestionsOnPage suggestions, but the ring did not stop on them on the way down" }
+    if ($state.inGallery -ne $true) { throw "results: the ring is not on a card of gallery, it is on $($state.uia)" }
+    $column = [int]$state.column
+    $line = [int]$state.line
+    # The ring comes in below the field, near the end of the line, so the walk goes the way that has a card.
+    $along = if ($column -ge ([int]$state.lineLength - 1)) { 'left' } else { 'right' }
+    $back = if ($along -eq 'right') { 'left' } else { 'right' }
+    $alongDelta = if ($along -eq 'right') { 1 } else { -1 }
+    $state = Press-Arrow -App $app -Key $along
+    Assert-Ring -State $state -Step 'results-along'
+    Assert-Focusin -State $state -Expected $focusin -Step 'results-along'
+    if ($state.line -ne $line -or $state.column -ne ($column + $alongDelta)) { Problem "results-along: line $($state.line), column $($state.column), expected line $line, column $($column + $alongDelta)" }
+    $state = Press-Arrow -App $app -Key 'down'
+    Assert-Ring -State $state -Step 'results-line-down'
+    Assert-Focusin -State $state -Expected $focusin -Step 'results-line-down'
+    if ($state.line -ne ($line + 1) -or $state.column -ne ($column + $alongDelta)) { Problem "results-line-down: line $($state.line), column $($state.column), expected line $($line + 1), column $($column + $alongDelta)" }
+    $state = Press-Arrow -App $app -Key $back
+    Assert-Ring -State $state -Step 'results-back'
+    Assert-Focusin -State $state -Expected $focusin -Step 'results-back'
+    if ($state.line -ne ($line + 1) -or $state.column -ne $column) { Problem "results-back: line $($state.line), column $($state.column), expected line $($line + 1), column $column" }
+    $state = Press-Arrow -App $app -Key 'up'
+    Assert-Ring -State $state -Step 'results-line-up'
+    Assert-Focusin -State $state -Expected $focusin -Step 'results-line-up'
+    if ($state.line -ne $line -or $state.column -ne $column) { Problem "results-line-up: line $($state.line), column $($state.column), expected line $line, column $column" }
+    if ($state.onScreen -ne $true) { Problem 'results-line-up: the ring is not on the screen' }
+    Save-Evidence -Stage 'ring-results' -Window $window
+
+    if ((Invoke-PageEvaluate -Expression $MarkExpression) -ne $true) { throw 'results: no card with the ring to mark, so OK is not pressed' }
+    $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+    Note 'injected ok on a result'
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 8 -Condition { $probe = Get-State; $probe.modal -eq $true -and $probe.uia -ceq 'play-button' })) { throw 'result-ok: no modal with the ring on play-button within 8 s' }
+    Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'result-ok'
+    $state = Get-State
+    Assert-Ring -State $state -Step 'result-modal'
+    if ($state.inModal -ne $true) { Problem 'result-modal: the ring is not in the modal' }
+    if ($state.watch -eq $true) { throw 'result-ok: a title started' }
+    $guard = 0
+    while ($state.uia -cne 'previewModal-closebtn' -and $guard -lt 8) {
+        $state = Press-Arrow -App $app -Key 'right'
+        Assert-Ring -State $state -Step ('result-close-right-{0}' -f $guard)
+        if ($state.inModal -ne $true) { throw "result-close: the ring left the modal for $($state.uia), so OK is not pressed" }
+        $guard++
+    }
+    if ($state.uia -cne 'previewModal-closebtn') { throw "result-close: the ring is on $($state.uia), so OK is not pressed" }
+    $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+    Note 'injected ok on the close button'
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 8 -Condition { -not (Get-State).modal })) { Problem 'result-close: OK on the close button did not close the modal within 8 s' }
+    Start-Sleep -Seconds 1
+    Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'result-closed'
+    $state = Get-State
+    Assert-Ring -State $state -Step 'result-closed'
+    if ($state.isMark -ne $true) { Problem 'result-closed: without a key the ring is not on the clicked result' }
+    if ($state.onSearch -ne $true) { Problem 'result-closed: the page is not /search any more' }
+    if ($state.watch -eq $true) { throw 'result-closed: a title started' }
+
+    # g. Into the field on the real /search. The modal can move the page's focus, so the counter starts here.
+    $focusin = [int]$state.focusin
+    $guard = 0
+    while ($state.inNav -ne $true -and $guard -lt ([int]$state.line + 4)) {
+        $state = Press-Arrow -App $app -Key 'up'
+        Assert-Ring -State $state -Step ('search-field-up-{0}' -f $guard)
+        Assert-Focusin -State $state -Expected $focusin -Step ('search-field-up-{0}' -f $guard)
+        $guard++
+    }
+    $guard = 0
+    while ($state.uia -cne $FieldUia -and $guard -lt 10) {
+        $state = Press-Arrow -App $app -Key 'right'
+        Assert-Ring -State $state -Step ('search-field-right-{0}' -f $guard)
+        Assert-Focusin -State $state -Expected $focusin -Step ('search-field-right-{0}' -f $guard)
+        $guard++
+    }
+    if ($state.uia -cne $FieldUia) { throw "search-field: the ring did not reach the field, it is on $($state.uia), so OK is not pressed" }
+    if ($state.activeIsField -eq $true) { Problem 'search-field: a ring on the field gave it focus' }
+    $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+    Note 'injected ok on the search field on /search'
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 1 -Condition { (Get-State).activeIsField -eq $true })) { Problem 'search-field-ok: OK on the field gave it no focus within 1 s' }
+    Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'search-field-ok'
+    $state = Get-State
+    Assert-Ring -State $state -Step 'search-field-ok'
+    $focusin++
+    Assert-Focusin -State $state -Expected $focusin -Step 'search-field-ok'
+
+    # h. A new document on /search: Netflix focuses the field by itself and the driver takes that back.
+    Assert-PageSilent -Step 'before-fresh-search'
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    Note 'probe: a new document on /search'
+    Invoke-ProbeCommand -Method 'Page.navigate' -Parameters @{ url = (Invoke-PageEvaluate -Expression $SearchUrlExpression) }
+    Wait-NewDocument -Step 'fresh-search'
+    if (-not (Wait-For -Seconds 20 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'pageScreen' | Select-Object -Skip $screensBefore | Where-Object { $_.data.name -ceq 'search' }).Count -ge 1 })) { throw 'fresh-search: no pageScreen search within 20 s' }
+    Start-Sleep -Seconds 3
+    $state = Get-State
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'fresh-search'; activeIsField = $state.activeIsField; ringCount = $state.ringCount; focusin = $state.focusin; galleryCards = $state.galleryCards })
+    Note ("fresh /search after 3 s: field focus {0}, rings {1}, focusin since the recorder {2}, cards {3}" -f $state.activeIsField, $state.ringCount, $state.focusin, $state.galleryCards)
+    if ($state.activeIsField -eq $true) { Problem 'fresh-search: the field has focus 3 s after the first pageScreen, without a key' }
+    if ($state.ringCount -ne 0) { Problem "fresh-search: $($state.ringCount) rings without a key" }
+    if ($state.galleryCards -lt 1) { Stop-NotApplicable 'no results on the new /search document' }
+    $state = Press-Arrow -App $app -Key 'down'
+    Assert-Ring -State $state -Step 'fresh-search-down'
+    if ($state.line -ne 0 -or $state.column -ne 0) { Problem "fresh-search-down: the first key put the ring on line $($state.line), column $($state.column), expected the first result" }
+    if ($state.activeIsField -eq $true) { Problem 'fresh-search-down: the field has focus' }
+
+    # Back to a page of cards, which Home expects.
+    Assert-PageSilent -Step 'before-back-to-browse'
+    Note 'probe: back to /browse'
+    Invoke-ProbeCommand -Method 'Page.navigate' -Parameters @{ url = (Invoke-PageEvaluate -Expression $BrowseUrlExpression) }
+    Wait-NewDocument -Step 'back-to-browse'
+    [void](Wait-Browse)
+
+    # 11. Home and the page's silence.
+    Note '=== 11. Home ==='
     $changesMark = Get-Count -App $app -Msg 'appStateChanged'
     Note 'injected home'
     Send-Key -Vk $vks['home']
@@ -1167,5 +1506,5 @@ if ($script:notApplicable.Length -gt 0) {
     exit 2
 }
 
-Write-Host 'VERDICT PASS: the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, and the page saw no [MediaStation] entry and no keydown.' -ForegroundColor Green
+Write-Host 'VERDICT PASS: the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, and the page saw no [MediaStation] entry and no keydown on any of its documents up to each navigation.' -ForegroundColor Green
 exit 0

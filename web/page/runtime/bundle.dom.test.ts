@@ -125,6 +125,50 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(Object.keys(win).sort()).toEqual(keys);
   });
 
+  it('ring na polu wyszukiwania nie daje focusin, a OK daje jeden, bez nowych kluczy window', () => {
+    const { win, ringed } = loadPage();
+    const doc = win.document;
+    const icon = doc.querySelector('[data-uia="navigation+actions+search+icon"]');
+    const field = doc.querySelector('[data-uia="navigation+actions+search+input"]');
+    const place = (element: { getBoundingClientRect: unknown; scrollIntoView: unknown }, left: number, width: number) => {
+      element.getBoundingClientRect = () => ({ left, right: left + width, width, top: 20 });
+      element.scrollIntoView = () => {};
+    };
+    [...doc.querySelectorAll('a[data-uia^="nav-"]')].forEach((link: never, index: number) => place(link, 160 + index * 116, 115));
+    place(icon, 1579, 40);
+    place(field, 1219, 400);
+    field.style.visibility = 'hidden';
+    // Netflix tu nie daje fokusu, więc jedyny `focusin` pochodzi od OK na polu.
+    icon.addEventListener('click', () => {
+      icon.style.visibility = 'hidden';
+      field.style.visibility = 'visible';
+    });
+    let focusins = 0;
+    doc.addEventListener('focusin', () => focusins++);
+    const ring = () => ringed().concat([...doc.querySelectorAll('[data-uia^="nav"]')].filter((element: HTMLElement) => element.style.getPropertyValue('box-shadow') !== ''));
+
+    win.eval(initScript(bundle));
+    const keys = Object.keys(win).sort();
+
+    const send = (id: string, key: string) => expect(win.eval(expressionFor(id, key))).toBe('handled');
+    send('f-1', 'down');
+    send('f-2', 'up');
+    for (let i = 0; i < 8; i++) send(`f-r${i}`, 'right');
+    expect(ring()).toEqual([icon]);
+    expect(focusins).toBe(0);
+
+    send('f-3', 'ok');
+    expect(ring()).toEqual([field]);
+    expect(focusins).toBe(0);
+    expect(doc.activeElement).toBe(doc.body);
+
+    send('f-4', 'ok');
+    expect(ring()).toEqual([field]);
+    expect(focusins).toBe(1);
+    expect(doc.activeElement).toBe(field);
+    expect(Object.keys(win).sort()).toEqual(keys);
+  });
+
   it.each(['mousemove', 'mousedown', 'click', 'wheel'])('mysz nie jest połykana: %s dochodzi do strony, defaultPrevented false', (type) => {
     const { win } = loadPage();
 
@@ -202,6 +246,7 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(bundle).toContain('carousel-row-section');
     expect(bundle).toContain('profile-gate-screen');
     expect(bundle).toContain('add-to-my-list');
+    expect(bundle).toContain('search-suggestion-item-link');
     expect(bundle).not.toContain('__msDeliver');
     expect(bundle).not.toContain('browse-page-sections');
     expect(bundle).not.toContain('Tytuł');

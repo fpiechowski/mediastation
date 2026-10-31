@@ -96,6 +96,7 @@ describe('driver netflix na fixture /browse', () => {
   });
 
   it('góra w pierwszym i dół w ostatnim rzędzie: ring stoi, handled', () => {
+    document.querySelector('[data-uia="navigation"]')!.remove();
     const first = cardsOf(rows()[0]!)[0];
     const last = cardsOf(rows()[2]!)[0];
     press('up');
@@ -366,6 +367,7 @@ describe('driver netflix na fixture /browse', () => {
   });
 
   it('żaden rząd nie ma widocznej karty: ring zdjęty', () => {
+    document.querySelector('[data-uia="navigation"]')!.remove();
     press('up');
     for (const card of allCards()) hide(card, { left: 0, right: 0, width: 0 });
 
