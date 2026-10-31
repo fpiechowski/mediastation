@@ -26,6 +26,7 @@ internal sealed partial class BrowserHost
                 // Tylko binding: skrypt PageRuntime jest zarejestrowany raz na sesję CDP (InstallAsync).
                 if (IsMainFrame(parameters))
                 {
+                    session.NoteNavigated(cdp, FrameLoaderId(parameters));
                     _ = RefreshBindingAsync(session, cdp);
                 }
 
@@ -107,6 +108,7 @@ internal sealed partial class BrowserHost
             ["driverVersion"] = hello.DriverVersion,
             ["webdriver"] = hello.Webdriver,
         });
+        session.PageAnswered();
     }
 
     private void RejectPageMessage(Session session, string reason) =>
@@ -129,6 +131,9 @@ internal sealed partial class BrowserHost
             ["reason"] = "version",
             ["v"] = version,
         });
+
+        // Strona się odezwała: czekanie po reloadzie się kończy, a o awarii decyduje PageVersionRejected.
+        session.PageAnswered();
 
         bool registered;
         lock (_gate)

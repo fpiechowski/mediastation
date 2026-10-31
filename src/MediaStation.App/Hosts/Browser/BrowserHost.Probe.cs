@@ -171,9 +171,10 @@ internal sealed partial class BrowserHost
 
     /// <summary>
     /// CDP po adopcji: tylko gdy korzeń ma port aplikacji, w terminie <c>cdpConnectTimeout</c> połączonym z tokenem
-    /// stopu sesji, z samym <see cref="InstallAsync"/> (bez <c>Page.navigate</c> i odczytu wersji, AD-13). Sukces czyni
-    /// sesję gotową i obserwowaną jak po starcie; porażka przy żywym korzeniu daje <c>cdpUnavailable</c> i
-    /// <see cref="CdpLost"/>, a sesja zostaje dla Close/Restart.
+    /// stopu sesji, z <see cref="InstallAsync"/> i odczytem drzewa ramek (bez <c>Page.navigate</c> i odczytu wersji, AD-13).
+    /// Sukces czyni sesję gotową i obserwowaną jak po starcie; porażka przy żywym korzeniu daje <c>cdpUnavailable</c> i
+    /// <see cref="CdpLost"/>, a sesja zostaje dla Close/Restart. Drzewo ramek daje tylko odniesienie do następnego
+    /// porównania, bez reloadu, więc jego błąd to wpis <c>frameTreeUnread</c> i dalej gotowa sesja (AD-10).
     /// </summary>
     private async Task AdoptCdpAsync(WebApp app, Session session, string rootLine)
     {
@@ -222,10 +223,25 @@ internal sealed partial class BrowserHost
         }
 
         cdp.Start();
+        string? loaderId = null;
         try
         {
             // Strona już działa: bez Page.navigate i bez Browser.getVersion („nie przy adopcji”, AD-13).
             await InstallAsync(cdp, initScript, token).ConfigureAwait(false);
+            session.MarkInstalled(cdp);
+            try
+            {
+                loaderId = await ReadFrameLoaderIdAsync(cdp, token).ConfigureAwait(false);
+            }
+            catch (CdpException ex)
+            {
+                // Zdrowa przejęta strona nie przechodzi w Failed; zostaje przypadek pierwszego odnowienia bez odniesienia.
+                _log.Warn(Src, "frameTreeUnread", new Dictionary<string, object?>
+                {
+                    ["appId"] = app.Id,
+                    ["reason"] = ex.Message,
+                });
+            }
         }
         catch (Exception ex) when (ex is CdpException or OperationCanceledException)
         {
@@ -242,6 +258,12 @@ internal sealed partial class BrowserHost
             cdp.Dispose();
             AdoptedCdpFailed(app, session, "setupFailed", null, "stopping");
             return;
+        }
+
+        // Tylko zapis odniesienia: adopcja nigdy nie przeładowuje, więc wynik porównania nie ma znaczenia (AD-1).
+        if (loaderId is not null)
+        {
+            _ = session.CheckDocument(loaderId);
         }
 
         _log.Info(Src, "cdpConnected", new Dictionary<string, object?>

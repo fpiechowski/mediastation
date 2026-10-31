@@ -59,6 +59,7 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.cs" Link="App\BrowserHost.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Launch.cs" Link="App\BrowserHost.Launch.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Cdp.cs" Link="App\BrowserHost.Cdp.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Document.cs" Link="App\BrowserHost.Document.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.PageMessages.cs" Link="App\BrowserHost.PageMessages.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Reconnect.cs" Link="App\BrowserHost.Reconnect.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Probe.cs" Link="App\BrowserHost.Probe.cs" />

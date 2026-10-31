@@ -49,8 +49,8 @@ public partial class BrowserHostTests
         Assert.Equal([closedAt.AddMilliseconds(250), closedAt.AddMilliseconds(750)], h.ReconnectAt);
         Assert.All(h.ReconnectEndpoints, endpoint => Assert.Equal(h.Transport.Endpoint, endpoint));
 
-        // Dokładnie trzy wywołania setupu na nowej sesji: bez Page.navigate, bez Runtime.enable, nic z przerwy.
-        Assert.Equal(["Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument"], second.Methods());
+        // Setup i odczyt drzewa na nowej sesji: bez Page.navigate, bez Runtime.enable, bez Page.reload, nic z przerwy.
+        Assert.Equal(ReconnectSetup, second.Methods());
         Assert.Equal("__msBridge", second.Sent[0].GetProperty("params").GetProperty("name").GetString());
         Assert.StartsWith(WrappedRuntime, second.Sent[2].GetProperty("params").GetProperty("source").GetString(), StringComparison.Ordinal);
         Assert.Equal(StartSetup, h.Transport.Methods());
@@ -62,8 +62,8 @@ public partial class BrowserHostTests
         second.Push("""{"method":"Page.frameNavigated","params":{"frame":{"id":"main","url":"https://www.netflix.com/browse"}}}""");
         second.PushBinding("__msBridge", """{"v":1,"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0.0.0","webdriver":false}}""");
         await h.WaitLog("pageHello");
-        await Eventually(() => second.Methods().Length == 4);
-        Assert.Equal("Runtime.addBinding", second.Methods()[3]);
+        await Eventually(() => second.Methods().Length == 5);
+        Assert.Equal("Runtime.addBinding", second.Methods()[4]);
     }
 
     [Fact]
@@ -109,9 +109,10 @@ public partial class BrowserHostTests
     [InlineData("Runtime.addBinding")]
     [InlineData("Page.enable")]
     [InlineData("Page.addScriptToEvaluateOnNewDocument")]
+    [InlineData("Page.getFrameTree")]
     public async Task Setup_failure_on_reconnect_disposes_the_transport_and_keeps_trying(string failMethod)
     {
-        string[] setup = ["Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument"];
+        var setup = ReconnectSetup;
         using var h = new Harness();
         var failing = new FakeTransport { FailMethod = failMethod };
         var good = new FakeTransport();
@@ -128,7 +129,7 @@ public partial class BrowserHostTests
 
         Assert.Equal(setup[..(Array.IndexOf(setup, failMethod) + 1)], failing.Methods());
         Assert.Equal(2, reconnected.Data!["attempts"]);
-        Assert.Equal(["Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument"], good.Methods());
+        Assert.Equal(ReconnectSetup, good.Methods());
         Assert.Equal(2, h.Posted.Count);
     }
 
@@ -304,11 +305,11 @@ public partial class BrowserHostTests
 
         held.ReleaseHeld();
         await h.WaitLog("cdpReconnected");
-        await Eventually(() => held.Methods().Length == 4);
+        await Eventually(() => held.Methods().Length == 5);
 
         var methods = held.Methods();
         Assert.Equal(["Runtime.addBinding", "Page.enable"], methods[..2]);
-        Assert.Equal(["Page.addScriptToEvaluateOnNewDocument", "Runtime.addBinding"], methods[2..].Order(StringComparer.Ordinal));
+        Assert.Equal(["Page.addScriptToEvaluateOnNewDocument", "Page.getFrameTree", "Runtime.addBinding"], methods[2..].Order(StringComparer.Ordinal));
         Assert.Equal(2, h.Posted.Count);
     }
 
@@ -408,7 +409,7 @@ public partial class BrowserHostTests
         await Eventually(() => h.Log.Entries.Count(e => e.Msg == "cdpReconnected") == 2);
 
         Assert.True(second.Disposed);
-        Assert.Equal(["Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument"], third.Methods());
+        Assert.Equal(ReconnectSetup, third.Methods());
         Assert.Equal([h.Transport.Endpoint, h.Transport.Endpoint], h.ReconnectEndpoints);
         Assert.Equal(2, h.Log.Entries.Count(e => e.Msg == "cdpClosed"));
         Assert.Equal(2, h.Posted.Count);

@@ -63,6 +63,11 @@ internal interface IBrowserProcessLauncher
 /// (<see cref="BrowserLaunch.BuildInitScript"/>). Kopertę strony z innym major <c>v</c> loguje jako
 /// <c>pageMessageRejected</c> z <c>reason: version</c> i raportuje <see cref="PageVersionRejected"/> najwyżej raz na
 /// sesję (tylko bieżącą i niezamykaną), a Orchestrator oznacza kafelek stanem <c>Failed</c> jak po <see cref="CdpLost"/>.
+/// Story 7.3 (AD-1, AD-10, DW-56): po reconnekcie i przy adopcji host czyta <c>Page.getFrameTree</c> po rejestracji
+/// skryptu i pamięta <c>loaderId</c> ostatniego dokumentu ze skryptem. Inny dokument po reconnekcie dostaje jeden
+/// <c>Page.reload</c> bez UI, a brak <c>hello</c> w <c>cdpReconnectTimeout</c> od reloadu daje <c>cdpLost</c> i
+/// <see cref="CdpLost"/>, czyli <c>Failed</c> i J4. Ten sam dokument nie jest ruszany, a adopcja i pierwszy reconnect bez
+/// znanego dokumentu tylko zapisują odniesienie.
 /// Sam nigdy nie pokazuje, nie wynosi i nie minimalizuje okien (AD-14, AD-15). Metody portu tylko zlecają pracę
 /// w tle i nie rzucają przez granicę portu (AD-4).
 /// </summary>

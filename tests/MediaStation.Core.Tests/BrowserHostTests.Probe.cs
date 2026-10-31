@@ -39,7 +39,7 @@ public partial class BrowserHostTests
         Assert.Equal("adopted", probe.Data!["outcome"]);
         Assert.Equal(Harness.OrphanPid, probe.Data["rootPid"]);
         Assert.Equal([OrphanAttached], h.Posted);
-        Assert.Equal(InstallSetup, h.Transport.Methods());
+        Assert.Equal(ReconnectSetup, h.Transport.Methods());
         Assert.Equal("__msBridge", h.Transport.Sent[0].GetProperty("params").GetProperty("name").GetString());
         Assert.StartsWith(WrappedRuntime, h.Transport.Sent[2].GetProperty("params").GetProperty("source").GetString(), StringComparison.Ordinal);
         Assert.Equal(9222, h.ConnectedPort);
@@ -69,8 +69,8 @@ public partial class BrowserHostTests
         h.Transport.Push(MainFrameNavigated);
         h.Transport.PushBinding("__msBridge", HelloPayload);
         await h.WaitLog("pageHello");
-        await Eventually(() => h.Transport.Methods().Length == 4);
-        Assert.Equal("Runtime.addBinding", h.Transport.Methods()[3]);
+        await Eventually(() => h.Transport.Methods().Length == 5);
+        Assert.Equal("Runtime.addBinding", h.Transport.Methods()[4]);
     }
 
     [Theory]
@@ -349,7 +349,7 @@ public partial class BrowserHostTests
         Assert.Equal("cdpClosed", reconnected.Data!["trigger"]);
         Assert.Equal(1, reconnected.Data["attempts"]);
         Assert.Equal([h.Transport.Endpoint], h.ReconnectEndpoints);
-        Assert.Equal(InstallSetup, second.Methods());
+        Assert.Equal(ReconnectSetup, second.Methods());
         Assert.Equal([OrphanAttached], h.Posted);
     }
 
@@ -418,7 +418,7 @@ public partial class BrowserHostTests
         Assert.Empty(h.Launcher.Starts);
         Assert.Empty(h.ProfileChecks);
         Assert.Empty(h.PortChecks);
-        Assert.Equal(InstallSetup, h.Transport.Methods());
+        Assert.Equal(ReconnectSetup, h.Transport.Methods());
         var reused = Assert.Single(h.Log.Entries, e => e.Msg == "startReusedAdopted");
         Assert.Equal(AppId, reused.Data!["appId"]);
         Assert.Equal(Harness.OrphanPid, reused.Data["rootPid"]);

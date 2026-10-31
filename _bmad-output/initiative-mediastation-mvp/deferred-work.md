@@ -541,7 +541,8 @@ reason: Real, not caused by this change: before 6.3 a drop lost binding and scri
 decision: 2026-10-30 Cichy reload po dowodzie: po reconnekcie host porównuje `loaderId` głównej ramki; inny dokument dostaje jeden `Page.reload`, a brak `hello` lub błąd daje `CdpLost` (AD-1, AD-10; `1baa513`). Użytkownik wybrał, kod do zbudowania.
 owner: epic-netflix-dpad, wpis 3 (dawna story backlogu 22), warunek wejścia, decyzja użytkownika 2026-10-30
 ticket: `_bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokumentu-w-przerwie-cdp-odzyskuje-most.md`
-status: open
+status: done 2026-10-31
+resolution: story 7.3: `BrowserHost.Document.cs` i odniesienie `loaderId` w `BrowserHost.Session.cs`; po reconnekcie host czyta `Page.getFrameTree`, inny dokument dostaje jeden `Page.reload`, a brak `hello` w `cdpReconnectTimeout` daje `CdpLost`. Testy `Document_*` w `BrowserHostTests.DocumentReload.cs` przechodzą (UM760, 2026-10-31); dowody żywe i pomiar Netflixa są w planie story.
 
 ### DW-57: A browser root that holds the app profile but has no browser window (for example Edge kept alive in background mode) is not adopted, so a later start fails with ProfileInUse, and Close or Restart
 origin: spec-deferred ed39a55fa93c
@@ -622,4 +623,44 @@ location: src/MediaStation.App/Hosts/Browser/BrowserHost.Stop.cs (StopCoreAsync,
 source_spec: `tickets/epic-netflix-dpad/tickets/story-browserhost-i-jego-testy-w-plikach-tematycznych-plan.md`
 severity: low
 reason: `BrowserHost.Session.cs` mówi o `_gate` sesji, a `BrowserHost.Stop.cs` w „Flaga pod `_gate`” o `_gate` hosta. Oba pola i ta sama nazwa były przed podziałem, ale podział rozdziela je na pliki. Story zabrania zmiany tej kolejności, a plan zmian treści komentarzy, więc dopisanie reguły to osobna praca, najlepiej przed rozszerzeniem tego kodu w epic-netflix-dpad.
+status: open
+
+### DW-67: Cichy reload na `/watch` w `Background` wznawia odcinek w ukrytym oknie, cofa go o ok. 30 s, a żaden krok nie zatrzymuje go po reloadzie.
+origin: spec-deferred 4b6cb1db4fe4
+location: src/MediaStation.App/Hosts/Browser/BrowserHost.Document.cs (ReloadReplacedDocumentAsync)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokumentu-w-przerwie-cdp-odzyskuje-most-plan.md`
+severity: medium
+reason: Sonda z kryterium 6 (UM760, Edge 156.0.4314.50, okno zminimalizowane, pauza `video.pause()`, jeden tytuł, dwa ważne przebiegi): `paused: false` po 5 s, pozycja rośnie do 60 s przy `visibilityState: hidden`, a po reloadzie jest o 30,3 s wcześniej niż przed nim. R7 i AD-5 każą zastać odcinek na pauzie. Krok `pause` z wpisu 17 działa przy opuszczaniu aplikacji, więc po wybudzeniu z podmienionym dokumentem odcinek gra do powrotu, a kafelek pokazuje „W tle · wstrzymane”. Notes story mówią, że wynik nie zmienia zachowania w tej story; decyzja należy do wpisu 17 albo odbioru epiki.
+status: open
+
+### DW-68: `Stale_session_traffic_after_replacement_is_ignored` czasem pada pod obciążeniem, przez wyścig zegara testu z rejestracją `Task.Delay`.
+origin: spec-deferred b79e503272c2
+location: tests/MediaStation.Core.Tests/BrowserHostTests.Session.cs:104
+source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokumentu-w-przerwie-cdp-odzyskuje-most-plan.md`
+severity: low
+reason: Sprzed tej story: na `baseline_revision` 4 porażki na 736 uruchomień, na kodzie story 1 na 960, przy 16 procesach naraz (UM760). Pada w `StepToAttempt` zaraz po `Eventually(() => stale.Disposed)`: pętla mogła już policzyć przerwę, ale nie zarejestrowała `Task.Delay`, a zegar testu w tym czasie idzie naprzód, więc timer wypada później. Ten sam układ ma `Setup_failure_on_reconnect_disposes_the_transport_and_keeps_trying`. Jeden przebieg `dotnet test` na tej story dał 1 porażkę, której nazwy nie zapisano; kolejne 5 przebiegów przeszło, więc jej związek z tym testem jest prawdopodobny, ale niepotwierdzony.
+status: open
+
+### DW-69: Krok `pause` z wpisu 17 na wybudzeniu idzie „po odnowieniu sesji”, a przy podmienionym dokumencie odnowienie kończy się przed reloadem, o którym host nie wysyła żadnego faktu.
+origin: spec-deferred f3423559916c
+location: tickets/epic-netflix-dpad/tickets/tickets.toml (wpis 17); src/MediaStation.App/Hosts/Browser/BrowserHost.Reconnect.cs (ReconnectAsync)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokumentu-w-przerwie-cdp-odzyskuje-most-plan.md`
+severity: medium
+reason: `tickets.toml`, wpis 17: przy wybudzeniu `pause` idzie po odnowieniu sesji. `ReconnectAsync` loguje `cdpReconnected`, a dopiero potem `cdpDocumentReplaced` i `Page.reload`; story zabrania nowego Event, więc Orchestrator nie wie o reloadzie ani o `hello`. Taki `pause` może trafić w dokument bez PageRuntime albo w dokument, który zaraz zniknie, a wtedy zmierzone wznowienie po reloadzie zostaje. Wpis 17 jeszcze nie istnieje w kodzie, więc to prognoza. Jego `references` i `verify` nie mówią o tej kolejności, a DW-67 opisuje krok `pause` tylko jako działający przy opuszczaniu aplikacji. Wpis 17 musi rozstrzygnąć tę kolejność.
+status: open
+
+### DW-70: Odbiór epic-netflix-dpad ma sprawdzić na żywo to, co w story 7.3 pokrywają tylko testy jednostkowe albo czego pomiar nie objął.
+origin: spec-deferred 2b30a4669dae
+location: tickets/epic-netflix-dpad/epic-netflix-dpad.md (Notes, odbiór)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokumentu-w-przerwie-cdp-odzyskuje-most-plan.md`
+severity: low
+reason: Do planu odbioru: reguła audio przy reloadzie w `Background` (sonda miała `--mute-audio`), reload w `Foreground`, reset TCP z podmianą dokumentu, `reloadFailed` na prawdziwej odpowiedzi CDP oraz brak reloadu przy adopcji (faza `adopt` w e2e nie sprawdza `pageReloaded`). Dotąd stały tylko w planie story, a `fp-acceptance` buduje scenariusze z pliku epiki, retrospektywy i otwartych wpisów rejestru, które odsyłają do odbioru.
+status: open
+
+### DW-71: Dokumentacja `CdpLost` mówi o nieudanym reconnecie, a fakt idzie też po udanym reconnecie bez `hello`.
+origin: spec-deferred 7abc5106fc3d
+location: src/MediaStation.Core/Contracts/Messages.cs:81-84
+source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokumentu-w-przerwie-cdp-odzyskuje-most-plan.md`
+severity: low
+reason: `Messages.cs:81-84` mówi, że połączenie nie wróciło i że fakt idzie po nieudanym reconnecie. `ReloadReplacedDocumentAsync` zgłasza `CdpLost` po udanym reconnecie, gdy po reloadzie nie ma `hello`. Intent story zabrania zmian w `src/MediaStation.Core`, więc komentarz czeka na najbliższą zmianę tego pliku.
 status: open
