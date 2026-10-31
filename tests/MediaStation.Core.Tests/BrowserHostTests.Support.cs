@@ -13,6 +13,22 @@ namespace MediaStation.Core.Tests;
 
 public partial class BrowserHostTests
 {
+    /// <summary>Zegar testu, który pamięta chwile zarejestrowanych timerów, żeby krok zegara nie wyprzedził <c>Task.Delay</c> pętli.</summary>
+    private sealed class TimerRecordingTime(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        private readonly ConcurrentDictionary<DateTimeOffset, byte> _due = new();
+
+        public bool HasTimerDueAt(DateTimeOffset at) => _due.ContainsKey(at);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var due = GetUtcNow() + dueTime;
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            _due[due] = 0;
+            return timer;
+        }
+    }
+
     private sealed class Harness : IDisposable
     {
         public static readonly DateTimeOffset T0 = new(2026, 10, 29, 12, 0, 0, TimeSpan.Zero);
@@ -160,7 +176,7 @@ public partial class BrowserHostTests
 
         public IReadOnlyList<string> VersionReads => _versionReads.ToArray();
 
-        public FakeTimeProvider Time { get; } = new(T0);
+        public TimerRecordingTime Time { get; } = new(T0);
 
         public RecordingLog Log { get; } = new();
 
@@ -356,9 +372,12 @@ public partial class BrowserHostTests
         /// <summary>Zabicie drzewa nie kończy korzenia od razu (wyjście dopiero przez <see cref="Exit"/>).</summary>
         public volatile bool IgnoreKill;
 
+        /// <summary>Proces już nie żyje, ale watcher wyjścia jeszcze tego nie widział (okno tuż przed <see cref="ProcessExited"/>).</summary>
+        public volatile bool ExitedUnseen;
+
         public int Id => id;
 
-        public bool HasExited => _exited.Task.IsCompleted;
+        public bool HasExited => ExitedUnseen || _exited.Task.IsCompleted;
 
         public int? ExitCode => HasExited ? _exitCode : null;
 
@@ -427,6 +446,12 @@ public partial class BrowserHostTests
 
         public volatile string NavigateResult = "{\"frameId\":\"F1\",\"loaderId\":\"L1\"}";
 
+        /// <summary><c>loaderId</c> głównej ramki w odpowiedzi na <c>Page.getFrameTree</c>, ustalany w chwili wysłania żądania.</summary>
+        public volatile string FrameLoaderId = "L1";
+
+        /// <summary>Cały wynik <c>Page.getFrameTree</c> (zły kształt odpowiedzi) zamiast drzewa z <see cref="FrameLoaderId"/>.</summary>
+        public volatile string? FrameTreeResult;
+
         /// <summary>Wynik <c>Browser.getVersion</c> (jak z Edge 156 na UM760).</summary>
         public volatile string VersionResult = "{\"protocolVersion\":\"1.3\",\"product\":\"Edg/" + CurrentVersion + "\",\"revision\":\"@x\",\"userAgent\":\"Mozilla/5.0\",\"jsVersion\":\"15.6\"}";
 
@@ -462,7 +487,9 @@ public partial class BrowserHostTests
                     ? "\"result\":" + NavigateResult
                     : method == "Browser.getVersion"
                         ? "\"result\":" + VersionResult
-                        : "\"result\":{}";
+                        : method == "Page.getFrameTree"
+                            ? "\"result\":" + (FrameTreeResult ?? "{\"frameTree\":{\"frame\":{\"id\":\"main\",\"loaderId\":\"" + FrameLoaderId + "\",\"url\":\"https://www.netflix.com/browse\"}}}")
+                            : "\"result\":{}";
             var response = "{\"id\":" + id + "," + reply + "}";
             if (method == HoldMethod)
             {

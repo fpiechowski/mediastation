@@ -51,7 +51,10 @@ internal sealed partial class BrowserHost
         {
             await InstallAsync(cdp, initScript, token).ConfigureAwait(false);
 
-            // Tylko przy starcie (reconnect używa samego InstallAsync); upływ terminu CDP idzie ścieżką setupFailed.
+            // Skrypt jest na kanale, więc nawigacja startowa ustawia odniesienie dokumentu.
+            session.MarkInstalled(cdp);
+
+            // Tylko przy starcie (reconnect i adopcja nie czytają wersji); upływ terminu CDP idzie ścieżką setupFailed.
             var confirmed = await ConfirmVersionAsync(cdp, app, session, token).ConfigureAwait(false);
 
             // Odpowiedź na Page.navigate przychodzi dopiero po commicie nawigacji (sieć), więc nie liczy się do terminu

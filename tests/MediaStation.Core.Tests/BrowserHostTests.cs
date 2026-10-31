@@ -41,7 +41,7 @@ public partial class BrowserHostTests
     private static readonly string ProfileDir = Path.Combine(ProfilesDir, AppId);
     private static readonly string LastVersionPath = Path.Combine(ProfileDir, "Last Version");
 
-    /// <summary>Metody CDP pierwszego setupu w kolejności (start); reconnect wysyła tylko trzy pierwsze.</summary>
+    /// <summary>Metody CDP pierwszego setupu w kolejności (start); reconnect i adopcja wysyłają <see cref="ReconnectSetup"/>.</summary>
     private static readonly string[] StartSetup =
         ["Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Browser.getVersion", "Page.navigate"];
 
@@ -70,12 +70,14 @@ public partial class BrowserHostTests
     }
 
     /// <summary>
-    /// Przesuwa zegar tuż przed <paramref name="offsetMs"/> od zamknięcia (próba jeszcze nie może paść), potem dokładnie
-    /// na tę chwilę i czeka na próbę numer <paramref name="attempt"/>.
+    /// Czeka, aż pętla zarejestruje timer na <paramref name="offsetMs"/> od zamknięcia, bo wcześniejszy krok zegara opóźniłby
+    /// ten timer (DW-68). Potem przesuwa zegar tuż przed tę chwilę (próba jeszcze nie może paść), dokładnie na nią i czeka
+    /// na próbę numer <paramref name="attempt"/>.
     /// </summary>
     private static async Task StepToAttempt(Harness h, DateTimeOffset closedAt, int offsetMs, int attempt)
     {
         var target = closedAt.AddMilliseconds(offsetMs);
+        await Eventually(() => h.Time.HasTimerDueAt(target));
         h.Time.Advance(target - TimeSpan.FromMilliseconds(1) - h.Time.GetUtcNow());
         await Task.Delay(30, Ct);
         Assert.Equal(attempt - 1, h.ReconnectAttempts);
@@ -108,12 +110,19 @@ public partial class BrowserHostTests
         Assert.True(h.Process.HasExited);
     }
 
-    /// <summary>Jedyne wywołania CDP po adopcji i na odświeżonej albo odzyskanej sesji.</summary>
+    /// <summary>Wspólna instalacja bindingu i skryptu (<c>InstallAsync</c>).</summary>
     private static readonly string[] InstallSetup = ["Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument"];
+
+    /// <summary>Jedyne wywołania CDP po adopcji i na odświeżonej albo odzyskanej sesji, gdy dokument się nie zmienił.</summary>
+    private static readonly string[] ReconnectSetup = [.. InstallSetup, "Page.getFrameTree"];
 
     private const string HelloPayload = """{"v":1,"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0.0.0","webdriver":false}}""";
 
     private const string MainFrameNavigated = """{"method":"Page.frameNavigated","params":{"frame":{"id":"main","url":"https://www.netflix.com/browse"}}}""";
+
+    /// <summary>Nawigacja głównej ramki, która zatwierdziła dokument <paramref name="loaderId"/>.</summary>
+    private static string NavigatedTo(string loaderId) =>
+        """{"method":"Page.frameNavigated","params":{"frame":{"id":"main","loaderId":"LOADER","url":"https://www.netflix.com/browse"}}}""".Replace("LOADER", loaderId, StringComparison.Ordinal);
 
     private static readonly AppWindowAttached OrphanAttached = new(AppId, Harness.OrphanHwnd, Harness.OrphanPid);
 

@@ -74,7 +74,8 @@ internal sealed partial class BrowserHost
     /// Close/Restart z AppMenu zatrzymały drzewo. <paramref name="trigger"/> (<c>cdpClosed</c> albo <c>renewSession</c>)
     /// trafia do <c>cdpReconnected</c> i <c>cdpLost</c>. Flaga <see cref="Session.Reconnecting"/> jest ustawiona przed
     /// startem pętli i zdejmowana na jej końcu (przy sukcesie przed obserwacją nowego kanału, którego zamknięcie zaczyna
-    /// własną pętlę).
+    /// własną pętlę). Inny dokument na udanej próbie daje po obserwacji kanału <c>cdpDocumentReplaced</c> i
+    /// <see cref="ReloadReplacedDocumentAsync"/>; flaga jest wtedy zdjęta, więc Renew w czasie czekania działa normalnie.
     /// </summary>
     private async Task ReconnectAsync(Session session, WebApp app, string initScript, long closedAt, CancellationTokenSource deadline, string trigger)
     {
@@ -100,7 +101,7 @@ internal sealed partial class BrowserHost
                         token.ThrowIfCancellationRequested();
                         previous = _time.GetTimestamp();
                         attempts++;
-                        if (await TryReconnectOnceAsync(session, initScript, token).ConfigureAwait(false) is { } cdp)
+                        if (await TryReconnectOnceAsync(session, initScript, token).ConfigureAwait(false) is { } reconnected)
                         {
                             // Flaga zdjęta przed wpisem: kolejne odświeżenie po `cdpReconnected` nie trafi w `reconnecting`.
                             reconnecting = false;
@@ -112,7 +113,17 @@ internal sealed partial class BrowserHost
                                 ["elapsedMs"] = (long)_time.GetElapsedTime(closedAt).TotalMilliseconds,
                                 ["trigger"] = trigger,
                             });
-                            WatchCdp(session, app, initScript, cdp);
+                            WatchCdp(session, app, initScript, reconnected.Cdp);
+                            if (reconnected.DocumentReplaced)
+                            {
+                                _log.Info(Src, "cdpDocumentReplaced", new Dictionary<string, object?>
+                                {
+                                    ["appId"] = session.AppId,
+                                    ["trigger"] = trigger,
+                                });
+                                await ReloadReplacedDocumentAsync(session, reconnected.Cdp, trigger).ConfigureAwait(false);
+                            }
+
                             return;
                         }
                     }
@@ -155,10 +166,11 @@ internal sealed partial class BrowserHost
     }
 
     /// <summary>
-    /// Jedna próba: transport do zapamiętanego celu i setup na nowej sesji; zwraca zainstalowaną bieżącą sesję albo
-    /// <c>null</c>. Transport, który przyjdzie po terminie, Stopie albo wyjściu procesu, jest zwalniany bez skutku.
+    /// Jedna próba: transport do zapamiętanego celu, setup na nowej sesji i odczyt drzewa ramek; zwraca zainstalowaną
+    /// bieżącą sesję z informacją, czy to inny dokument niż odniesienie, albo <c>null</c>. Transport, który przyjdzie po
+    /// terminie, Stopie albo wyjściu procesu, jest zwalniany bez skutku. Błąd odczytu drzewa to nieudana próba.
     /// </summary>
-    private async Task<CdpSession?> TryReconnectOnceAsync(Session session, string initScript, CancellationToken token)
+    private async Task<(CdpSession Cdp, bool DocumentReplaced)?> TryReconnectOnceAsync(Session session, string initScript, CancellationToken token)
     {
         if (session.Endpoint is not { } endpoint)
         {
@@ -196,10 +208,14 @@ internal sealed partial class BrowserHost
         }
 
         cdp.Start();
+        string loaderId;
         try
         {
-            // Tylko trzy wywołania setupu: bez Page.navigate (strona już jest) i bez powtarzania czegokolwiek z przerwy.
+            // Setup i odczyt drzewa, bez Page.navigate (strona już jest) i bez powtarzania czegokolwiek z przerwy. Odczyt
+            // po rejestracji skryptu (AD-10): dokument załadowany po niej ma PageRuntime, a wcześniejszy pokaże inny loaderId.
             await InstallAsync(cdp, initScript, token).ConfigureAwait(false);
+            session.MarkInstalled(cdp);
+            loaderId = await ReadFrameLoaderIdAsync(cdp, token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is CdpException or OperationCanceledException)
         {
@@ -217,7 +233,7 @@ internal sealed partial class BrowserHost
             return null;
         }
 
-        return cdp;
+        return (cdp, session.CheckDocument(loaderId));
     }
 
     /// <summary>Wywołanie seamu reconnectu, które nigdy nie rzuca: wyjątek albo anulowanie to nieudana próba.</summary>

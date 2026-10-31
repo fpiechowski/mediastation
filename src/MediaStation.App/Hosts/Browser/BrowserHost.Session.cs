@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using MediaStation.Core.Contracts;
 
 namespace MediaStation.App.Hosts.Browser;
@@ -21,6 +22,19 @@ internal sealed partial class BrowserHost
 
         /// <summary>Watcher zgłosił wyjście procesu sesji (<see cref="ProcessExited"/>); ustawiane pod <see cref="_gate"/>.</summary>
         private volatile bool _exitReported;
+
+        /// <summary>
+        /// Odniesienie: <c>loaderId</c> ostatniego dokumentu, o którym wiadomo, że ma skrypt PageRuntime; pod
+        /// <see cref="_gate"/>. Przesuwa je tylko <see cref="NoteNavigated"/>, a odczyt drzewa ramek zapisuje je tylko przy
+        /// <c>null</c>, więc po wykryciu podmiany stoi aż do <c>Page.frameNavigated</c> z reloadu.
+        /// </summary>
+        private string? _documentLoaderId;
+
+        /// <summary>Skrypt jest zarejestrowany na bieżącym kanale; pod <see cref="_gate"/>, zerowane w <see cref="TryAttach"/>.</summary>
+        private bool _scriptInstalled;
+
+        /// <summary>Trwające czekanie na odpowiedź strony po reloadzie; pod <see cref="_gate"/>.</summary>
+        private TaskCompletionSource? _pageAnswer;
 
         public string AppId { get; } = appId;
 
@@ -144,7 +158,73 @@ internal sealed partial class BrowserHost
                 }
 
                 _cdp = cdp;
+                _scriptInstalled = false;
                 return true;
+            }
+        }
+
+        /// <summary>Skrypt zarejestrowany na <paramref name="cdp"/>: od teraz jego nawigacje dają dokumenty ze skryptem.</summary>
+        public void MarkInstalled(CdpSession cdp)
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_cdp, cdp))
+                {
+                    _scriptInstalled = true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Nawigacja głównej ramki przesuwa odniesienie tylko na bieżącym kanale po <see cref="MarkInstalled"/>: dokument
+        /// zatwierdzony przed rejestracją skryptu nie ma PageRuntime.
+        /// </summary>
+        public void NoteNavigated(CdpSession cdp, string? loaderId)
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_cdp, cdp) && _scriptInstalled && !string.IsNullOrEmpty(loaderId))
+                {
+                    _documentLoaderId = loaderId;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Porównuje dokument z drzewa ramek z odniesieniem; <c>true</c>, gdy to inny dokument. Bez odniesienia (adopcja,
+        /// pierwszy reconnect bez znanego dokumentu) zapisuje je i zwraca <c>false</c>.
+        /// </summary>
+        public bool CheckDocument(string loaderId)
+        {
+            lock (_gate)
+            {
+                if (_documentLoaderId is null)
+                {
+                    _documentLoaderId = loaderId;
+                    return false;
+                }
+
+                return !string.Equals(_documentLoaderId, loaderId, StringComparison.Ordinal);
+            }
+        }
+
+        /// <summary>Uzbraja czekanie na odpowiedź strony; zadanie kończy <see cref="PageAnswered"/>.</summary>
+        public Task ExpectHello()
+        {
+            lock (_gate)
+            {
+                _pageAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                return _pageAnswer.Task;
+            }
+        }
+
+        /// <summary>Strona odpowiedziała na bieżącym kanale (<c>hello</c> albo koperta z innym major <c>v</c>): koniec czekania.</summary>
+        public void PageAnswered()
+        {
+            lock (_gate)
+            {
+                _pageAnswer?.TrySetResult();
+                _pageAnswer = null;
             }
         }
 

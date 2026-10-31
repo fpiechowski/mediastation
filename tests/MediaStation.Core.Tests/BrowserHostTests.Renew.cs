@@ -57,7 +57,7 @@ public partial class BrowserHostTests
         await Eventually(() => h.Log.Entries.Count(e => e.Msg == "cdpReconnected") == reconnectsBefore + 1);
 
         Assert.Equal("renewSession", h.Log.Entries.Last(e => e.Msg == "cdpReconnected").Data!["trigger"]);
-        Assert.Equal(InstallSetup, next.Methods());
+        Assert.Equal(ReconnectSetup, next.Methods());
         Assert.All(h.ReconnectEndpoints, endpoint => Assert.Equal(h.Transport.Endpoint, endpoint));
         Assert.Equal([OrphanAttached], h.Posted);
     }
@@ -87,8 +87,8 @@ public partial class BrowserHostTests
         Assert.Equal(750L, reconnected.Data["elapsedMs"]);
         Assert.Equal([renewedAt.AddMilliseconds(250), renewedAt.AddMilliseconds(750)], h.ReconnectAt);
         Assert.All(h.ReconnectEndpoints, endpoint => Assert.Equal(h.Transport.Endpoint, endpoint));
-        Assert.Equal(InstallSetup, second.Methods());
-        Assert.Equal(InstallSetup, h.Transport.Methods());
+        Assert.Equal(ReconnectSetup, second.Methods());
+        Assert.Equal(ReconnectSetup, h.Transport.Methods());
         Assert.Equal([OrphanAttached], h.Posted);
 
         // Zamknięty stary kanał nie zaczyna drugiej pętli (Detach zwraca dla niego false).
@@ -99,7 +99,7 @@ public partial class BrowserHostTests
         second.Push(MainFrameNavigated);
         second.PushBinding("__msBridge", HelloPayload);
         await h.WaitLog("pageHello");
-        await Eventually(() => second.Methods().Length == 4);
+        await Eventually(() => second.Methods().Length == 5);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public partial class BrowserHostTests
 
         Assert.Equal("renewSession", reconnected.Data!["trigger"]);
         Assert.Equal(StartSetup, h.Transport.Methods());
-        Assert.Equal(InstallSetup, second.Methods());
+        Assert.Equal(ReconnectSetup, second.Methods());
         Assert.Equal(2, h.Posted.Count);
     }
 

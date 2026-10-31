@@ -114,7 +114,7 @@ public partial class BrowserHostTests
         await Task.Delay(200, Ct);
 
         Assert.Equal(["Runtime.addBinding", "Page.enable"], stale.Methods());
-        Assert.Equal(["Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument"], current.Methods());
+        Assert.Equal(ReconnectSetup, current.Methods());
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageHello" or "pageMessageRejected" or "bindingRefreshFailed");
         Assert.Equal(2, h.Posted.Count);
         stale.Close();
@@ -145,7 +145,7 @@ public partial class BrowserHostTests
         await Task.Delay(200, Ct);
 
         Assert.Equal(StartSetup, h.Transport.Methods());
-        Assert.Equal(InstallSetup, second.Methods());
+        Assert.Equal(ReconnectSetup, second.Methods());
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageHello" or "pageMessageRejected" or "bindingRefreshFailed" or "cdpClosed");
         Assert.Equal(2, h.Posted.Count);
         h.Transport.Close();
