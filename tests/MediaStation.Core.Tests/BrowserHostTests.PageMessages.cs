@@ -66,6 +66,21 @@ public partial class BrowserHostTests
     [InlineData("""{ "v": 1, "type": "playback", "id": null, "payload": {} }""", "type")]
     [InlineData("""{ "v": 1, "type": "Screen", "id": null, "payload": { "name": "browse", "root": true } }""", "type")]
     [InlineData("""{ "v": 1, "type": "screen", "id": "x" }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": "b", "payload": { "handled": "x" } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": "b", "payload": { "handled": 1 } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": "b", "payload": { "handled": null } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": "b", "payload": { "Handled": true } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": "b", "payload": {} }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": "b", "payload": null }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": "b", "payload": true }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": null, "payload": { "handled": true } }""", "id")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": null, "payload": "x" }""", "id")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": "", "payload": { "handled": true } }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": 7, "payload": { "handled": true } }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "backResult", "payload": { "handled": true } }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "backResult", "id": "b" }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "BackResult", "id": "b", "payload": { "handled": true } }""", "type")]
+    [InlineData("""{ "v": 1, "type": "back", "id": "b", "payload": null }""", "type")]
     [InlineData("""{ "v": 1, "type": "screen", "id": "7", "payload": { "name": "browse", "root": true } }""", "id")]
     [InlineData("""{ "v": 1, "type": "screen", "id": "7", "payload": "x" }""", "id")]
     [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": {} }""", "payload")]
@@ -99,8 +114,46 @@ public partial class BrowserHostTests
 
         Assert.Null(parsed.Hello);
         Assert.Null(parsed.Screen);
+        Assert.Null(parsed.BackResult);
+        Assert.Null(parsed.Id);
         Assert.Equal(reason, parsed.Reason);
         Assert.Null(parsed.Version);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Back_result_envelope_v1_is_parsed_with_its_id(bool handled)
+    {
+        var parsed = PageProtocol.Parse($$"""{ "v": 1, "type": "backResult", "id": "x-b7", "payload": { "handled": {{(handled ? "true" : "false")}}, "extra": 1 } }""");
+
+        Assert.Equal(new PageBackResult(handled), parsed.BackResult);
+        Assert.Equal("x-b7", parsed.Id);
+        Assert.Null(parsed.Hello);
+        Assert.Null(parsed.Screen);
+        Assert.Null(parsed.Reason);
+    }
+
+    [Theory]
+    [InlineData("""{ "v": 1, "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": null, "webdriver": false } }""")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": "browse", "root": true } }""")]
+    public void Hello_and_screen_have_no_id_and_no_back_result(string json)
+    {
+        var parsed = PageProtocol.Parse(json);
+
+        Assert.Null(parsed.Id);
+        Assert.Null(parsed.BackResult);
+        Assert.Null(parsed.Reason);
+    }
+
+    [Fact]
+    public void Back_result_of_another_major_version_is_rejected_as_version()
+    {
+        var parsed = PageProtocol.Parse("""{ "v": 2, "type": "backResult", "id": "x", "payload": { "handled": true } }""");
+
+        Assert.Equal("version", parsed.Reason);
+        Assert.Equal(2, parsed.Version);
+        Assert.Null(parsed.BackResult);
     }
 
     // `version` wygrywa z każdą inną wadą koperty, bo strona innej wersji może mieć inny kształt.

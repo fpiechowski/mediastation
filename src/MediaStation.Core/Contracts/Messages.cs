@@ -15,9 +15,9 @@ public abstract record Intent : IOrchestratorMessage;
 /// <summary>
 /// Baza komend z Orchestratora do wykonawców (AD-4). Każda komenda ma <see cref="CmdId"/>,
 /// a wykonawca odpowiada <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>.
-/// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/> i <see cref="SendPageAction"/>: wszystkie są
-/// fire-and-forget, a cisza hosta jest poprawną odpowiedzią (sonda bez żywej aplikacji, odświeżenie sesji bez wyniku,
-/// akcja strony z wynikiem tylko w logu).
+/// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/> i <see cref="SendPageBack"/>:
+/// wszystkie są fire-and-forget, a cisza hosta jest poprawną odpowiedzią (sonda bez żywej aplikacji, odświeżenie sesji bez wyniku,
+/// akcja strony z wynikiem tylko w logu, Back z odpowiedzią strony jako osobnym <see cref="PageBackAnswered"/>).
 /// </summary>
 /// <param name="CmdId">Identyfikator komendy nadawany przez Orchestrator; zawsze pierwsze pole payloadu.</param>
 public abstract record Command([property: JsonPropertyOrder(-1)] long CmdId);
@@ -93,6 +93,14 @@ public sealed record CdpLost(string AppId) : Event;
 /// </summary>
 /// <param name="Version">Odrzucony <c>v</c> z koperty strony.</param>
 public sealed record PageVersionRejected(string AppId, int Version) : Event;
+
+/// <summary>
+/// Strona odpowiedziała <c>backResult</c> na <see cref="SendPageBack"/> o tym <see cref="CmdId"/> (AD-4, AD-7). Decyzję podejmuje
+/// Orchestrator: odpowiedź na inne niż czekające Back, także spóźniona, niczego nie zmienia.
+/// </summary>
+/// <param name="CmdId">Korelacja z <see cref="SendPageBack"/>.</param>
+/// <param name="Handled"><c>false</c> tylko na ekranie <c>root</c>: wyjście na ekran główny.</param>
+public sealed record PageBackAnswered(string AppId, long CmdId, bool Handled) : Event;
 
 /// <summary>
 /// Termin timera zaplanowanego przez Orchestrator (<see cref="ScheduleTimer"/>) minął. Timer jest jednorazowy,

@@ -3,14 +3,15 @@
 // własną kolejkę i własne `hello`. Przywrócenie z bfcache (`pageshow` z `persisted: true`) nie uruchamia skryptu
 // ponownie, dlatego ten sam runtime wysyła wtedy `hello` jeszcze raz.
 // Transport host → page (AD-7): listener zdarzenia o nazwie z configu, w domknięciu bundla, bez nowego globala.
-// `action` idzie do ServiceDrivera wybranego po `config.service`. Przy starcie idzie tylko referencja `document` z przekazanego
+// `action` i `back` idą do ServiceDrivera wybranego po `config.service`. Przy starcie idzie tylko referencja `document` z przekazanego
 // okna, a treść DOM i `innerWidth` czyta akcja albo sprawdzenie ekranu, bo skrypt startowy biegnie przed `documentElement`.
 // Ekran (AD-7): po `hello` usługa z driverem dostaje obserwator (screen.ts), a powrót z bfcache wysyła bieżący ekran jeszcze raz.
 // Usługa z driverem połyka surowe klawisze nawigacji (raw-keys.ts). Kursor w bezruchu chowa każda usługa poza `pointer: allowed` (idle-cursor.ts).
 import type { PageAction } from '../../contracts/generated/page-action';
+import type { PageBackResult } from '../../contracts/generated/page-back-result';
 import type { PageHello } from '../../contracts/generated/page-hello';
 import { createBridge, type PageBridge } from './bridge';
-import type { ServiceDriver } from './driver';
+import type { DriverApi, ServiceDriver } from './driver';
 import type { DeliverResult } from './envelope';
 import { createFocusEngine, type FocusWindow } from './focus';
 import { hideIdleCursor, type IdleCursorWindow } from './idle-cursor';
@@ -30,6 +31,8 @@ export interface PageConfig {
 /** Część `window`, której używa runtime; testy podstawiają fałszywe okno. */
 export interface PageWindow extends ScreenWindow, FocusWindow, IdleCursorWindow {
   readonly document: Document;
+  readonly history: DriverApi['history'];
+  readonly location: ScreenWindow['location'] & { assign(path: string): void };
   readonly top: unknown;
   readonly navigator: { readonly webdriver?: boolean };
   readonly console: { info(message: string): void };
@@ -53,6 +56,19 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   // `hasOwn`, bo `constructor` w `config.service` to nie driver.
   const driver = Object.hasOwn(drivers, config.service) ? drivers[config.service] : undefined;
   const focus = createFocusEngine(win);
+  // Gettery, bo skrypt startowy biegnie przed stroną, a DOM czyta dopiero akcja albo sprawdzenie ekranu.
+  const api: DriverApi = {
+    get document() {
+      return win.document;
+    },
+    focus,
+    get history() {
+      return win.history;
+    },
+    navigate(path) {
+      win.location.assign(path);
+    },
+  };
   let screens: ScreenWatch | null = null;
 
   const hello = (): void => {
@@ -88,13 +104,23 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
       win.console.info(`[MediaStation] action ${key}`);
       return;
     }
-    driver.onAction(key as PageAction['key'], { document: win.document, focus });
+    driver.onAction(key as PageAction['key'], api);
+  });
+
+  // Wyjątek drivera rzuca dalej, więc `deliver` odpowiada `error` bez `backResult`, a wyjście daje termin w Core. Usługa bez drivera nie ma czego cofać.
+  bridge.receive('back', (_payload, reply) => {
+    if (driver === undefined) {
+      win.console.info('[MediaStation] back');
+      reply('backResult', { handled: false } satisfies PageBackResult);
+      return;
+    }
+    reply('backResult', { handled: driver.onBack(api) } satisfies PageBackResult);
   });
 
   if (driver !== undefined) ignoreRawKeys(win, () => driver.passesRawKeys({ document: win.document, location: win.location }));
   if (config.pointer !== 'allowed') hideIdleCursor(win);
 
   hello();
-  if (driver !== undefined) screens = watchScreens(win, driver, focus, (screen) => bridge.send('screen', screen));
+  if (driver !== undefined) screens = watchScreens(win, driver, api, (screen) => bridge.send('screen', screen));
   return { bridge, deliver };
 }

@@ -96,6 +96,97 @@ public class OrchestratorLoopTests
             published.ElementAt(1).Apps.Single(app => app.AppId == "netflix").State);
     }
 
+    /// <summary>Netflix na pierwszym planie i Back wysłany do strony: <c>cmdId</c> i <c>timerId</c> terminu.</summary>
+    private static (long CmdId, long TimerId) StartBack(OrchestratorLoop loop, ConcurrentQueue<ShellSnapshot> published, ConcurrentQueue<Command> dispatched)
+    {
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+        loop.Post(new LaunchApp("netflix"));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        WaitFor(() => published.Any(snapshot => snapshot.Apps.Single(app => app.AppId == "netflix").State == AppLifecycleState.Foreground));
+
+        loop.Post(new Action(ActionKind.Back, ActionPhase.Press, ActionSource.Remote, 1));
+        WaitFor(() => dispatched.Any(command => command is ScheduleTimer { Owner: "back" }));
+        return (dispatched.OfType<SendPageBack>().Single().CmdId, dispatched.OfType<ScheduleTimer>().Single(timer => timer.Owner == "back").TimerId);
+    }
+
+    [Theory]
+    [InlineData(true, "handled")]
+    [InlineData(false, "notHandled")]
+    public void Page_back_answered_logs_back_resolved_with_the_outcome_in_camel_case(bool handled, string outcome)
+    {
+        var log = new RecordingLog();
+        using var loop = CreateLoop(out var published, out var dispatched, log);
+        var (cmdId, _) = StartBack(loop, published, dispatched);
+
+        loop.Post(new PageBackAnswered("netflix", cmdId, handled));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "backResolved"));
+
+        var entry = Assert.Single(log.Entries, candidate => candidate.Msg == "backResolved");
+        Assert.Equal(LogLevel.Info, entry.Level);
+        Assert.Equal("orchestrator", entry.Src);
+        Assert.Equal("netflix", entry.Data!["appId"]);
+        Assert.Equal(cmdId, entry.Data["cmdId"]);
+        Assert.Equal(outcome, entry.Data["outcome"]);
+        Assert.Equal(3, entry.Data.Count);
+        Assert.DoesNotContain(log.Entries, candidate => candidate.Msg == "backTimeout");
+    }
+
+    [Fact]
+    public void Back_deadline_logs_one_back_timeout_warning_and_a_late_answer_logs_stale_answer_with_no_state_change()
+    {
+        var log = new RecordingLog();
+        using var loop = CreateLoop(out var published, out var dispatched, log);
+        var (cmdId, timerId) = StartBack(loop, published, dispatched);
+
+        loop.Post(new TimerElapsed(timerId));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "backTimeout"));
+        var changes = log.Entries.Count(entry => entry.Msg == "appStateChanged");
+
+        loop.Post(new PageBackAnswered("netflix", cmdId, true));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "backResolved"));
+
+        var timeout = Assert.Single(log.Entries, entry => entry.Msg == "backTimeout");
+        Assert.Equal(LogLevel.Warn, timeout.Level);
+        Assert.Equal("netflix", timeout.Data!["appId"]);
+        Assert.Equal(cmdId, timeout.Data["cmdId"]);
+        Assert.Equal(2, timeout.Data.Count);
+
+        var stale = Assert.Single(log.Entries, entry => entry.Msg == "backResolved");
+        Assert.Equal(LogLevel.Info, stale.Level);
+        Assert.Equal("staleAnswer", stale.Data!["outcome"]);
+        Assert.Equal(changes, log.Entries.Count(entry => entry.Msg == "appStateChanged"));
+    }
+
+    [Fact]
+    public void Back_exit_publishes_the_home_action_after_its_snapshot()
+    {
+        var order = new ConcurrentQueue<string>();
+        var dispatched = new ConcurrentQueue<Command>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0)),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    dispatched.Enqueue(command);
+                }
+            },
+            snapshot => order.Enqueue("snapshot:" + snapshot.Apps.Single(app => app.AppId == "netflix").State),
+            action => order.Enqueue("action:" + action.Kind),
+            new NullLog());
+        loop.Start();
+        loop.Post(new LaunchApp("netflix"));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new Action(ActionKind.Back, ActionPhase.Press, ActionSource.Remote, 1));
+        WaitFor(() => dispatched.Any(command => command is SendPageBack));
+
+        loop.Post(new PageBackAnswered("netflix", dispatched.OfType<SendPageBack>().Single().CmdId, false));
+        WaitFor(() => order.Contains("action:Home"));
+
+        Assert.Equal(["snapshot:Background", "action:Home"], order.TakeLast(2));
+    }
+
     [Fact]
     public void Command_failed_with_unknown_cmd_id_logs_warn_and_does_not_change_rev()
     {
@@ -1245,6 +1336,10 @@ public class OrchestratorLoopTests
         public void SendAction(SendPageAction command)
         {
         }
+
+        public void SendBack(SendPageBack command)
+        {
+        }
     }
 
     /// <summary>Host odpowiadający na sondę <c>AppWindowAttached</c>: tak wygląda żywe okno po restarcie.</summary>
@@ -1274,6 +1369,10 @@ public class OrchestratorLoopTests
         }
 
         public void SendAction(SendPageAction command)
+        {
+        }
+
+        public void SendBack(SendPageBack command)
         {
         }
     }

@@ -45,6 +45,14 @@ function expressionFor(id: string, key: string): string {
   return upExpression.replace('t-1', id).replace('\\u0022up\\u0022', `\\u0022${key}\\u0022`);
 }
 
+// Wyrażenie hosta dla `back`: ten sam kształt, a `payload` to `null`.
+function backExpressionFor(id: string): string {
+  return upExpression
+    .replace('t-1', id)
+    .replace('\\u0022action\\u0022', '\\u0022back\\u0022')
+    .replace('{\\u0022key\\u0022:\\u0022up\\u0022}', 'null');
+}
+
 const windows: Array<{ close(): void }> = [];
 
 afterEach(() => {
@@ -278,6 +286,50 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(JSON.stringify(sent)).not.toContain('profile-selector+tile-');
     expect(doc.querySelectorAll('*').length).toBe(nodes);
     expect(Object.keys(win).sort()).toEqual(keys);
+  });
+
+  it('`back` z wyrażenia hosta na `browse`: `backResult {handled:false}` z tym samym `id`, bez kliku i bez nowych kluczy window', async () => {
+    const { win, cards, sent } = loadPage();
+
+    win.eval(initScript(bundle));
+    const keys = Object.keys(win).sort();
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ v: 1, type: 'screen', id: null, payload: { name: 'browse', root: true } }), { timeout: 2000, interval: 20 });
+
+    expect(win.eval(backExpressionFor('h-b1'))).toBe('handled');
+
+    expect(sent.at(-1)).toEqual({ v: 1, type: 'backResult', id: 'h-b1', payload: { handled: false } });
+    expect(cards.map((card) => card.clicks ?? 0)).toEqual(cards.map(() => 0));
+    expect(Object.keys(win).sort()).toEqual(keys);
+  });
+
+  it('`back` przy otwartym modalu: klik zamknięcia i `backResult {handled:true}`', async () => {
+    const { win, sent } = loadPage();
+    const modal = win.document.createElement('div');
+    modal.setAttribute('data-uia', 'modal-motion-container-DETAIL_MODAL');
+    const close = win.document.createElement('button');
+    close.setAttribute('data-uia', 'previewModal-closebtn');
+    modal.append(close);
+    win.document.body.append(modal);
+    let closes = 0;
+    close.addEventListener('click', () => closes++);
+
+    win.eval(initScript(bundle));
+
+    expect(win.eval(backExpressionFor('h-b2'))).toBe('handled');
+
+    expect(closes).toBe(1);
+    expect(sent.at(-1)).toEqual({ v: 1, type: 'backResult', id: 'h-b2', payload: { handled: true } });
+  });
+
+  it('`back` w usłudze bez drivera: wpis w konsoli i `backResult {handled:false}`', () => {
+    const { win, info, sent } = loadPage();
+
+    win.eval(initScript(bundle, { service: 'browserhost-sample' }));
+
+    expect(win.eval(backExpressionFor('h-b3'))).toBe('handled');
+
+    expect(info).toEqual(['[MediaStation] back']);
+    expect(sent.at(-1)).toEqual({ v: 1, type: 'backResult', id: 'h-b3', payload: { handled: false } });
   });
 
   it('plik ma selektor drivera i nie ma treści fixture’a', () => {

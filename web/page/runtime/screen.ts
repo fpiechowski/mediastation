@@ -2,8 +2,7 @@
 // `name` + `root` i wtedy woła `onScreen` drivera. Runtime nie zna nazw ekranów poza fallbackiem: selektory ma driver.
 // Bez `attributes` i `characterData`, żeby napisy i pasek postępu nie budziły sprawdzenia częściej, niż muszą.
 import type { PageScreen } from '../../contracts/generated/page-screen';
-import type { ScreenContext, ServiceDriver } from './driver';
-import type { FocusEngine } from './focus';
+import type { DriverApi, ScreenContext, ServiceDriver } from './driver';
 
 /** Mutacje z tego okna dają jedno sprawdzenie. */
 export const SCREEN_CHECK_MS = 100;
@@ -23,7 +22,7 @@ export interface ScreenWatch {
   resend(): void;
 }
 
-export function watchScreens(win: ScreenWindow, driver: ServiceDriver, focus: FocusEngine, send: (screen: PageScreen) => void): ScreenWatch {
+export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: DriverApi, send: (screen: PageScreen) => void): ScreenWatch {
   let last: PageScreen | null = null;
   let checkTimer: ReturnType<typeof setTimeout> | null = null;
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
@@ -43,7 +42,7 @@ export function watchScreens(win: ScreenWindow, driver: ServiceDriver, focus: Fo
     send(screen);
     // Wyjątek drivera nie może zatrzymać obserwatora.
     try {
-      driver.onScreen(screen, { document: win.document, focus });
+      driver.onScreen(screen, api);
     } catch {
       // Następna zmiana ekranu albo klawisz próbuje od nowa.
     }

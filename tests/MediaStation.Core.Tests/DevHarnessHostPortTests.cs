@@ -25,6 +25,18 @@ public class DevHarnessHostPortTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public void Send_back_publishes_nothing_and_logs_nothing()
+    {
+        var h = new Harness();
+
+        var exception = Record.Exception(() => h.Port.SendBack(new SendPageBack(5, AppId)));
+
+        Assert.Null(exception);
+        Assert.Empty(h.Posted);
+        Assert.Empty(h.Log.Entries);
+    }
+
+    [Fact]
     public async Task Stop_after_a_reported_exit_sends_only_command_completed()
     {
         var h = new Harness();

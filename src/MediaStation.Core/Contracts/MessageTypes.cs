@@ -25,6 +25,7 @@ public static class MessageTypes
         typeof(ProbeExisting),
         typeof(RenewSession),
         typeof(SendPageAction),
+        typeof(SendPageBack),
         typeof(ActivateWindow),
         typeof(MinimizeWindow),
         typeof(ShowShell),
@@ -42,6 +43,7 @@ public static class MessageTypes
         typeof(ProcessExited),
         typeof(CdpLost),
         typeof(PageVersionRejected),
+        typeof(PageBackAnswered),
         typeof(TimerElapsed),
         typeof(ForegroundChanged),
     ];

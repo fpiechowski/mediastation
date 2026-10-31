@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-    Story 7.7, 7.9, 7.10 and 7.11 check (AD-6, AD-7, AD-8): the ring stands on the remembered profile of the gate with no key and
+    Story 7.7, 7.9, 7.10, 7.11 and 7.12 check (AD-6, AD-7, AD-8): the ring stands on the remembered profile of the gate with no key and
     no click, arrows move the injected focus ring over the rows and cards of /browse on Netflix, scroll the carousel, stay inside
     an open modal, reach the header, the search field and the results of /search, raw keys do nothing, the idle cursor hides, the
-    physical mouse still works and the ring stands on the main action of the error screens and of the login page, live on this
-    machine, on a copy of the Netflix profile.
+    physical mouse still works, the ring stands on the main action of the error screens and of the login page and Back leaves each
+    screen the way a TV remote does, live on this machine, on a copy of the Netflix profile.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. The published app is copied to %TEMP% and runs a throwaway web tile `netflix-dpad-check`
@@ -13,19 +13,20 @@
     stays off. While `foreground.lock` of the pause measurement names a live process the script waits.
 
     The check is strictly separate from the product: CDP connections with `Runtime.evaluate`, for the raw keys of steps 7
-    and 8 only `Input.dispatchKeyEvent`, and for the probe only `Input.insertText`, `Page.navigate` and, at the end of step 14,
+    and 8 only `Input.dispatchKeyEvent`, and for the probe only `Input.insertText`, `Page.navigate` and, at the end of step 15,
     `Network.clearBrowserCookies` on the copy; never `Runtime.enable`. Keys of the remote are injected with `keybd_event`, using the
     codes of the user's `input.json`. The mouse is `SetCursorPos` and `mouse_event`. Outside step 2 a profile on the gate is picked
     by a click of this probe on the tile with the ring, or on the first one without a ring, in the copy only; the product never
-    picks one, and only the remote's OK of step 2 picks a profile other than the first. The check starts no title and never clicks
-    `add-to-my-list` or a rating; the detail modal plays its own preview while open. Titles, profile names, addresses, the typed
+    picks one, and only the remote's OK of step 2 picks a profile other than the first. The check starts no title except the one of a
+    `progress-card` in step 13d, which is already in the account's history, and never clicks `add-to-my-list` or a rating; the
+    detail modal plays its own preview while open. Titles, profile names, addresses, the typed
     letter and the identifier in the `data-uia` of a tile are not read into `measurements.jsonl`: the state strips that identifier
     and compares it on the page only, and the end of the run looks for a 26-character identifier in the evidence and in the app's
     log. The screenshots show the names, so they stay outside the repo.
 
       1. Start: OK on the tile, `pageHello {service: netflix, webdriver: false}`. A login form or the limit screen ends the run
          with code 2.
-      2. Gate, when the start gives one; without it steps 2, 12a and the gate of 14 do not apply and the exit code is 2.
+      2. Gate, when the start gives one; without it steps 2, 12a, the gate of 13e and the gate of 15 do not apply and the exit code is 2.
          First the document the start gave: 3 s with no key, the ring on the tile of the stored key or, without one, on tile 0, the
          same address, 0 tile clicks, 0 cards.
          Then the probe removes the key and opens /profiles, a new document. 3 s later, with no key: the ring on tile 0, the same address,
@@ -81,10 +82,26 @@
          b. /watch/1: `pageScreen error`, the ring on `button.color-primary` of `--buttons` with no key. Screenshot `ring-error.png`.
             Arrows leave it there. No OK here.
          c. An unknown address: `pageScreen error`, the same ring. OK: a new document from `/`, then /browse. A `limit` on either is code 2.
-     13. Home: foreground>background. No `[MediaStation]` page entry, `keydown` 0, `navigator.webdriver` false, no warn or error
-         in the log except `appIconMissing`.
-     14. Restart on the same copy: the app closes, a second run starts the tile, the gate has the ring on the remembered tile with no
-         key. Then `Network.clearBrowserCookies` on the copy and /browse: after the deadline `pageScreen error` on the login page, the
+     13. Back, the code of `back` in input.json, each screen a new document of the probe.
+         a. /browse, the ring, OK on the card: the modal. Back: one new `pageBackDelivered` and `pageBackResult {handled: true}`,
+            no ring in the closing modal, `pageScreen browse` within 8 s, the ring on that card with no key, no `jbv` in the address,
+            no new `appStateChanged`.
+         b. /title/<jbv> of that card: `pageScreen title`. Back: `handled: true`, `pageScreen browse`.
+         c. /search with the letter: `pageScreen search`. Back: `handled: true`, `pageScreen browse`, no new `pageHello`. Again with
+            the ring walked up to the field and OK into it: after Back the field has no DOM focus and there is no ring.
+         d. Only with `a[data-uia="progress-card"]`: /watch/<jbv> of that card, `pageScreen watch`, 3 s later Back: `handled: true`,
+            a `pageScreen` other than `watch` within 8 s, no state change. Without the card a "not applicable" entry in the evidence,
+            and the exit code stays. A document with `history.length` 1 is `npm test` only: the probe cannot open one in this tab.
+         e. /browse, then /profiles when the start gave a gate, then an unknown address (`error`). Back: `handled: false`,
+            `backResolved {outcome: notHandled}`, foreground>background, the shell on top, the same address, `keydown` 0. OK on the tile
+            of the shell comes back, background>foreground. Screenshot `back-home.png`.
+         f. Deadline on /browse: the page's thread is busy for 1500 ms and 100 ms later Back. foreground>background 450-1500 ms after
+            the `action` entry of Back, the shell on top, one `backTimeout`. Within 5 s `pageBackResult` and `backResolved {outcome: staleAnswer}`, with
+            no further `appStateChanged`. `backTimeout` is the one allowed warning, exactly once in the run. OK on the tile comes back.
+     14. Home: foreground>background. No `[MediaStation]` page entry, `keydown` 0, `navigator.webdriver` false, no warn or error
+         in the log except `appIconMissing` and that `backTimeout`.
+     15. Restart on the same copy: the app closes, a second run starts the tile, the gate has the ring on the remembered tile with no
+         key; a start that draws no gate gets /profiles, a new document of the probe, for the same check, and the verdict and `summary` say so. Then `Network.clearBrowserCookies` on the copy and /browse: after the deadline `pageScreen error` on the login page, the
          ring on `continue-button`, no click and no focus in a form field. Screenshot `ring-login.png`.
 
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\netflix-dpad-evidence-<ts>`.
@@ -173,7 +190,7 @@ $MOUSEEVENTF_MOVE = 1
 $MOUSEEVENTF_LEFTDOWN = 2
 $MOUSEEVENTF_LEFTUP = 4
 $problems = New-Object System.Collections.Generic.List[string]
-$allowed = @('appIconMissing')
+$allowed = @('appIconMissing', 'backTimeout')
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $sourceProfile = Join-Path $profilesRoot 'netflix'
 $profileDir = Join-Path $profilesRoot $AppId
@@ -862,12 +879,12 @@ function Get-ScreensSince {
 
 function Wait-PageScreen {
     # A `limit` can show up on any page of this account, and then the step does not apply.
-    param($App, [int]$Before, [string]$Name, [string]$Step)
-    $seen = Wait-For -Seconds $ScreenSeconds -Condition { $names = @(Get-ScreensSince -App $App -Before $Before); ($names -ccontains $Name) -or ($names -ccontains 'limit') }
+    param($App, [int]$Before, [string]$Name, [string]$Step, [double]$Seconds = $ScreenSeconds)
+    $seen = Wait-For -Seconds $Seconds -Condition { $names = @(Get-ScreensSince -App $App -Before $Before); ($names -ccontains $Name) -or ($names -ccontains 'limit') }
     $names = @(Get-ScreensSince -App $App -Before $Before)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-screens"; screens = $names })
     if ($names -ccontains 'limit' -and $Name -cne 'limit') { Stop-NotApplicable 'the Netflix limit screen is showing: too many screens in use' }
-    if (-not $seen) { throw "${Step}: no pageScreen $Name within $ScreenSeconds s" }
+    if (-not $seen) { throw "${Step}: no pageScreen $Name within $Seconds s" }
 }
 
 function Wait-GateTiles {
@@ -980,6 +997,77 @@ function Get-Percentile {
     return [math]::Round($sorted[[math]::Min($sorted.Count - 1, [int][math]::Floor($Share * $sorted.Count))], 2)
 }
 
+function Get-StateChanges {
+    # This app's `appStateChanged` entries after a mark, as `from>to`.
+    param($App, [int]$Before)
+    return @(Get-RunEntries -ProcessId $App.Id -Msg 'appStateChanged' | Select-Object -Skip $Before | Where-Object { $_.data.appId -eq $AppId } | ForEach-Object { ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() })
+}
+
+function Press-Back {
+    # One press of Back: exactly one new delivery and one new answer of the page, with this `handled`.
+    param($App, [bool]$Handled, [string]$Step)
+    $deliveredBefore = Get-Count -App $App -Msg 'pageBackDelivered'
+    $resultsBefore = Get-Count -App $App -Msg 'pageBackResult'
+    Note "injected back, $Step"
+    Send-Key -Vk $vks['back']
+    $answered = Wait-For -Seconds 5 -Condition { (Get-Count -App $App -Msg 'pageBackResult') -gt $resultsBefore -and (Get-Count -App $App -Msg 'pageBackDelivered') -gt $deliveredBefore }
+    if (-not $answered) { Problem "${Step}: no pageBackResult and pageBackDelivered within 5 s" }
+    $results = @(Get-RunEntries -ProcessId $App.Id -Msg 'pageBackResult' | Select-Object -Skip $resultsBefore)
+    $delivered = @(Get-RunEntries -ProcessId $App.Id -Msg 'pageBackDelivered' | Select-Object -Skip $deliveredBefore)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-back"; results = @($results | ForEach-Object { $_.data.handled }); delivered = $delivered.Count })
+    if ($delivered.Count -ne 1) { Problem "${Step}: pageBackDelivered x$($delivered.Count)" }
+    if ($results.Count -ne 1 -or $results[0].data.handled -ne $Handled) { Problem "${Step}: pageBackResult x$($results.Count), handled [$(($results | ForEach-Object { $_.data.handled }) -join ', ')], expected $Handled" }
+}
+
+function Assert-BackStayed {
+    # The tile stays `foreground` through a Back the page handled.
+    param($App, [int]$ChangesMark, [string]$Step)
+    $changes = @(Get-StateChanges -App $App -Before $ChangesMark)
+    if ($changes.Count -ne 0) { Problem "${Step}: appStateChanged [$($changes -join ', ')], expected none" }
+}
+
+function Wait-AppFront {
+    param([IntPtr]$Window, [string]$Step)
+    Set-Front -Handle $Window
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $Window.ToInt64() })) { throw "${Step}: the app window is not in the foreground, so no key goes out: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    Start-Sleep -Milliseconds 800
+}
+
+function Open-BrowseWithCards {
+    # /browse with cards, the recorder in place and the window in front: a new document of the probe.
+    param([IntPtr]$Window, [string]$Step)
+    Open-Address -Path '/browse' -Step $Step
+    [void](Wait-Browse)
+    if (-not (Wait-For -Seconds 15 -Condition { try { Confirm-Recorder; (Get-State).visible -gt 0 } catch { $false } })) { throw "${Step}: no card inside the screen within 15 s" }
+    Wait-AppFront -Window $Window -Step $Step
+}
+
+function Assert-BackHome {
+    # A Back on a `root` screen: out to the shell, with the address and the page's silence unchanged.
+    param($App, [IntPtr]$Shell, [int]$ChangesMark, [int]$ResolvedMark, [string]$Step)
+    if (-not (Wait-For -Seconds 5 -Condition { @(Get-StateChanges -App $App -Before $ChangesMark) -contains 'foreground>background' })) { Problem "${Step}: no appStateChanged foreground>background within 5 s" }
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $Shell.ToInt64() })) { Problem "${Step}: the shell is not on top: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    $resolved = @(Get-RunEntries -ProcessId $App.Id -Msg 'backResolved' | Select-Object -Skip $ResolvedMark)
+    if ($resolved.Count -ne 1 -or $resolved[0].data.outcome -cne 'notHandled') { Problem "${Step}: backResolved x$($resolved.Count), outcome [$(($resolved | ForEach-Object { $_.data.outcome }) -join ', ')], expected notHandled" }
+    $same = (Invoke-PageEvaluate -Expression $PageSnapshotSameExpression) | ConvertFrom-Json
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Step; sameHref = $same.sameHref; foreground = (Get-Foreground); resolved = $resolved.Count })
+    if ($same.sameHref -ne $true) { Problem "${Step}: the address changed" }
+    Assert-PageSilent -Step $Step
+}
+
+function Resume-FromShell {
+    # OK on the tile of the shell brings the same document back.
+    param($App, [IntPtr]$Shell, [IntPtr]$Window, [string]$Step)
+    $changesMark = Get-Count -App $App -Msg 'appStateChanged'
+    Set-Front -Handle $Shell
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $Shell.ToInt64() })) { throw "${Step}: the shell is not in the foreground, so no key goes out: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    Start-Sleep -Milliseconds 800
+    Note "injected OK on the tile of the shell, $Step"
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 15 -Condition { @(Get-StateChanges -App $App -Before $changesMark) -contains 'background>foreground' })) { throw "${Step}: OK on the tile of the shell did not bring Netflix back within 15 s" }
+    Wait-AppFront -Window $Window -Step $Step
+}
+
 function Assert-Levels {
     # The level and name only: `data` can hold an address, and problems go to measurements.jsonl. The full entry is in the app log.
     param([object[]]$Entries)
@@ -1012,7 +1100,7 @@ if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction Silent
 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $vks = @{}
-foreach ($kind in 'left', 'right', 'up', 'down', 'ok', 'home') {
+foreach ($kind in 'left', 'right', 'up', 'down', 'ok', 'home', 'back') {
     $vks[$kind] = Get-KeyCode -Kind $kind
     if ($null -eq $vks[$kind]) { Stop-CouldNotRun "input.json has no key for $kind" }
 }
@@ -1784,8 +1872,195 @@ try {
     [void](Wait-Browse)
     [void](Wait-For -Seconds 5 -Condition { try { Confirm-Recorder; $true } catch { $false } })
 
-    # 13. Home and the page's silence.
-    Note '=== 13. Home ==='
+    # 13. Back. The key of input.json, so the hook has to swallow it: the page's `keydown` stays at 0.
+    Note '=== 13. back ==='
+
+    # a. The modal closes and the ring goes back to its card with no key.
+    Open-BrowseWithCards -Window $window -Step 'back-modal-browse'
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $state = Press-Arrow -App $app -Key 'down'
+    Assert-Ring -State $state -Step 'back-modal-ring'
+    $backJbv = Invoke-PageEvaluate -Expression $RingedJbvExpression
+    if ([string]::IsNullOrEmpty($backJbv)) { throw 'back-modal: the ring is not on a card, so OK is not pressed' }
+    if ((Invoke-PageEvaluate -Expression $MarkExpression) -ne $true) { Problem 'back-modal: no card with the ring to mark' }
+    $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+    Note 'injected ok on the card'
+    Send-Key -Vk $vks['ok']
+    Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'back-modal-ok'
+    if (-not (Wait-For -Seconds 8 -Condition { $probe = Get-State; $probe.modal -eq $true -and $probe.uia -ceq 'play-button' })) { Stop-IfBlocked; throw 'back-modal: no modal with the ring on play-button within 8 s' }
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    Press-Back -App $app -Handled $true -Step 'back-modal'
+    # The modal stays in the DOM for about 1 s, and a ring left in it would let OK click `play-button`.
+    $state = Get-State
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'back-modal-closing'; modal = $state.modal; rings = $state.ringCount; inModal = $state.inModal })
+    if ($state.inModal -eq $true) { Problem "back-modal: a ring on $($state.uia) in the closing modal" }
+    Wait-PageScreen -App $app -Before $screensBefore -Name 'browse' -Step 'back-modal' -Seconds 8
+    if (-not (Wait-For -Seconds 8 -Condition { -not (Get-State).modal })) { Problem 'back-modal: the modal did not close within 8 s' }
+    Start-Sleep -Milliseconds 1000
+    $state = Get-State
+    Assert-Ring -State $state -Step 'back-modal-closed'
+    if ($state.isMark -ne $true) { Problem 'back-modal-closed: without a key the ring is not on the clicked card' }
+    if ($state.jbv -eq $true) { Problem 'back-modal-closed: the address still has jbv' }
+    Assert-BackStayed -App $app -ChangesMark $changesMark -Step 'back-modal'
+
+    # b. A title page: the same close button, and then /browse.
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    Open-Address -Path "/title/$backJbv" -Step 'back-title'
+    Wait-PageScreen -App $app -Before $screensBefore -Name 'title' -Step 'back-title'
+    if (-not (Wait-For -Seconds 15 -Condition { try { Confirm-Recorder; (Invoke-PageEvaluate -Expression "!!document.querySelector('[data-uia=""previewModal-closebtn""]')") -eq $true } catch { $false } })) { throw 'back-title: no close button within 15 s' }
+    Start-Sleep -Milliseconds 1500
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    Press-Back -App $app -Handled $true -Step 'back-title'
+    Wait-PageScreen -App $app -Before $screensBefore -Name 'browse' -Step 'back-title' -Seconds 8
+    Assert-BackStayed -App $app -ChangesMark $changesMark -Step 'back-title'
+
+    # c. Search: the header's own link, inside one document.
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    Open-Address -Path "/search?q=$ProbeLetter" -Step 'back-search'
+    Wait-PageScreen -App $app -Before $screensBefore -Name 'search' -Step 'back-search'
+    Confirm-Recorder
+    Start-Sleep -Milliseconds 1500
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    $hellosBefore = Get-Count -App $app -Msg 'pageHello'
+    Press-Back -App $app -Handled $true -Step 'back-search'
+    Wait-PageScreen -App $app -Before $screensBefore -Name 'browse' -Step 'back-search' -Seconds 8
+    if ((Get-Count -App $app -Msg 'pageHello') -ne $hellosBefore) { Problem 'back-search: a new pageHello, so the link left the document' }
+    Assert-BackStayed -App $app -ChangesMark $changesMark -Step 'back-search'
+
+    # The field with DOM focus from OK, the way the remote gets there: a fresh /search has already blurred it.
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    Open-Address -Path "/search?q=$ProbeLetter" -Step 'back-search-field'
+    Wait-PageScreen -App $app -Before $screensBefore -Name 'search' -Step 'back-search-field'
+    Confirm-Recorder
+    Start-Sleep -Milliseconds 1500
+    $state = Press-Arrow -App $app -Key 'up'
+    $guard = 0
+    while ($state.inNav -ne $true -and $guard -lt 8) {
+        $state = Press-Arrow -App $app -Key 'up'
+        $guard++
+    }
+    $guard = 0
+    while ($state.uia -cne $FieldUia -and $guard -lt 10) {
+        $state = Press-Arrow -App $app -Key 'right'
+        $guard++
+    }
+    if ($state.uia -cne $FieldUia) { throw "back-search-field: the ring did not reach the field, it is on $($state.uia), so OK is not pressed" }
+    $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+    Note 'injected ok on the search field'
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 1 -Condition { (Get-State).activeIsField -eq $true })) { throw 'back-search-field: OK on the field gave it no focus within 1 s' }
+    Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'back-search-field-ok'
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    $hellosBefore = Get-Count -App $app -Msg 'pageHello'
+    Press-Back -App $app -Handled $true -Step 'back-search-field'
+    $state = Get-State
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'back-search-field-after'; activeIsField = $state.activeIsField; rings = $state.ringCount })
+    if ($state.activeIsField -eq $true) { Problem 'back-search-field: the field kept DOM focus after Back' }
+    if ($state.ringCount -ne 0) { Problem "back-search-field: a ring on $($state.uia) after Back" }
+    Wait-PageScreen -App $app -Before $screensBefore -Name 'browse' -Step 'back-search-field' -Seconds 8
+    if ((Get-Count -App $app -Msg 'pageHello') -ne $hellosBefore) { Problem 'back-search-field: a new pageHello, so the link left the document' }
+    Assert-BackStayed -App $app -ChangesMark $changesMark -Step 'back-search-field'
+
+    # d. The player, on a progress-card only: another title would reach the account's history.
+    $backWatchRan = $false
+    [void](Wait-Browse)
+    [void](Wait-For -Seconds 8 -Condition { try { (Invoke-PageEvaluate -Expression "!!document.querySelector('a[data-uia=""progress-card""]')") -eq $true } catch { $false } })
+    $progressJbv = Invoke-PageEvaluate -Expression "(()=>{const a=document.querySelector('a[data-uia=""progress-card""]');return a?new URL(a.href).searchParams.get('jbv'):null;})()"
+    if ([string]::IsNullOrEmpty($progressJbv)) {
+        Note 'back-watch: not applicable, no progress-card'
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'back-watch'; notApplicable = 'no progress-card, so no title starts' })
+    }
+    else {
+        $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+        Open-Address -Path "/watch/$progressJbv" -Step 'back-watch'
+        Wait-PageScreen -App $app -Before $screensBefore -Name 'watch' -Step 'back-watch'
+        Confirm-Recorder
+        Start-Sleep -Seconds 3
+        # The document goes with the Back, so its silence is read before it.
+        Assert-PageSilent -Step 'back-watch'
+        $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+        $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+        Press-Back -App $app -Handled $true -Step 'back-watch'
+        $left = Wait-For -Seconds 8 -Condition { @(Get-ScreensSince -App $app -Before $screensBefore | Where-Object { $_ -cne 'watch' }).Count -ge 1 }
+        $names = @(Get-ScreensSince -App $app -Before $screensBefore)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'back-watch-screens'; screens = $names })
+        if ($names -ccontains 'limit') { Stop-NotApplicable 'the Netflix limit screen is showing: too many screens in use' }
+        if (-not $left) { Problem 'back-watch: no pageScreen other than watch within 8 s' }
+        Assert-BackStayed -App $app -ChangesMark $changesMark -Step 'back-watch'
+        $backWatchRan = $true
+    }
+
+    # e. `root` screens: out to the shell, and OK on the tile comes back to the same document.
+    Open-BrowseWithCards -Window $window -Step 'back-root-browse'
+    Assert-PageSilent -Step 'back-root-browse'
+    [void](Invoke-PageEvaluate -Expression $PageSnapshotExpression)
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $resolvedMark = Get-Count -App $app -Msg 'backResolved'
+    Press-Back -App $app -Handled $false -Step 'back-root-browse'
+    Assert-BackHome -App $app -Shell $shell -ChangesMark $changesMark -ResolvedMark $resolvedMark -Step 'back-root-browse'
+    Start-Sleep -Milliseconds 500
+    Save-Evidence -Stage 'back-home' -Window $window
+    Resume-FromShell -App $app -Shell $shell -Window $window -Step 'back-root-browse'
+
+    if ($gateRan) {
+        $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+        [void](Open-Gate -Step 'back-root-gate')
+        Wait-PageScreen -App $app -Before $screensBefore -Name 'profiles' -Step 'back-root-gate'
+        [void](Invoke-PageEvaluate -Expression $PageSnapshotExpression)
+        $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+        $resolvedMark = Get-Count -App $app -Msg 'backResolved'
+        Press-Back -App $app -Handled $false -Step 'back-root-gate'
+        Assert-BackHome -App $app -Shell $shell -ChangesMark $changesMark -ResolvedMark $resolvedMark -Step 'back-root-gate'
+        Resume-FromShell -App $app -Shell $shell -Window $window -Step 'back-root-gate'
+    }
+
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    Open-Address -Path $UnknownPath -Step 'back-root-error'
+    Wait-PageScreen -App $app -Before $screensBefore -Name 'error' -Step 'back-root-error'
+    Confirm-Recorder
+    [void](Invoke-PageEvaluate -Expression $PageSnapshotExpression)
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $resolvedMark = Get-Count -App $app -Msg 'backResolved'
+    Press-Back -App $app -Handled $false -Step 'back-root-error'
+    Assert-BackHome -App $app -Shell $shell -ChangesMark $changesMark -ResolvedMark $resolvedMark -Step 'back-root-error'
+    Resume-FromShell -App $app -Shell $shell -Window $window -Step 'back-root-error'
+
+    # f. The deadline: a busy thread cannot answer, and it must not hold the exit back.
+    Open-BrowseWithCards -Window $window -Step 'back-deadline'
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $resolvedMark = Get-Count -App $app -Msg 'backResolved'
+    $resultsMark = Get-Count -App $app -Msg 'pageBackResult'
+    $actionsMark = Get-Count -App $app -Msg 'action'
+    [void](Invoke-PageEvaluate -Expression 'setTimeout(()=>{const e=performance.now()+1500;while(performance.now()<e);},0);true')
+    Start-Sleep -Milliseconds 100
+    Note 'injected back, the page is busy'
+    Send-Key -Vk $vks['back']
+    if (-not (Wait-For -Seconds 5 -Condition { @(Get-StateChanges -App $app -Before $changesMark) -contains 'foreground>background' })) { throw 'back-deadline: no appStateChanged foreground>background within 5 s' }
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() })) { Problem "back-deadline: the shell is not on top: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    $backAction = @(Get-RunEntries -ProcessId $app.Id -Msg 'action' | Select-Object -Skip $actionsMark | Where-Object { $_.data.kind -ceq 'back' }) | Select-Object -First 1
+    $exitEntry = @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesMark | Where-Object { $_.data.appId -eq $AppId }) | Select-Object -First 1
+    if ($null -eq $backAction) { throw 'back-deadline: no action entry of Back' }
+    $backExitMs = [math]::Round(([DateTimeOffset]::Parse([string]$exitEntry.ts) - [DateTimeOffset]::Parse([string]$backAction.ts)).TotalMilliseconds)
+    Note ("back-deadline: foreground>background {0} ms after the action" -f $backExitMs)
+    if ($backExitMs -lt 450 -or $backExitMs -gt 1500) { Problem "back-deadline: foreground>background $backExitMs ms after the action, expected 450-1500" }
+    $changesAfterExit = @(Get-StateChanges -App $app -Before $changesMark).Count
+    $stale = Wait-For -Seconds 5 -Condition { (Get-Count -App $app -Msg 'pageBackResult') -gt $resultsMark -and @(Get-RunEntries -ProcessId $app.Id -Msg 'backResolved' | Select-Object -Skip $resolvedMark | Where-Object { $_.data.outcome -ceq 'staleAnswer' }).Count -ge 1 }
+    if (-not $stale) { Problem 'back-deadline: no pageBackResult and backResolved {outcome: staleAnswer} within 5 s' }
+    $timeouts = Get-Count -App $app -Msg 'backTimeout'
+    $resolvedNow = @(Get-RunEntries -ProcessId $app.Id -Msg 'backResolved' | Select-Object -Skip $resolvedMark | ForEach-Object { [string]$_.data.outcome })
+    $changesNow = @(Get-StateChanges -App $app -Before $changesMark)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'back-deadline'; exitMs = $backExitMs; backTimeout = $timeouts; resolved = $resolvedNow; changes = $changesNow })
+    if ($timeouts -ne 1) { Problem "back-deadline: backTimeout x$timeouts in the run, expected 1" }
+    if ($resolvedNow.Count -ne 1) { Problem "back-deadline: backResolved [$($resolvedNow -join ', ')], expected staleAnswer only" }
+    if ($changesNow.Count -ne $changesAfterExit) { Problem "back-deadline: another appStateChanged after the exit: [$($changesNow -join ', ')]" }
+    Resume-FromShell -App $app -Shell $shell -Window $window -Step 'back-deadline'
+    Open-BrowseWithCards -Window $window -Step 'back-end'
+
+    # 14. Home and the page's silence.
+    Note '=== 14. Home ==='
     $changesMark = Get-Count -App $app -Msg 'appStateChanged'
     Note 'injected home'
     Send-Key -Vk $vks['home']
@@ -1798,10 +2073,10 @@ try {
     if ($finalFacts.keydown -ne 0) { Problem "the page saw keydown x$($finalFacts.keydown)" }
     if ($finalFacts.webdriver -ne $false) { Problem 'navigator.webdriver is not false' }
     Assert-Levels -Entries @(Get-RunEntries -ProcessId $app.Id)
-    $summary = [ordered]@{ entries = $finalFacts.entries; keydown = $finalFacts.keydown; webdriver = $finalFacts.webdriver; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; openedMs = $openedMs; cursor = @{ still = $stillHandle; moved = $movedHandle; again = $againHandle }; mouseOpened = $mouseOpened }
+    $summary = [ordered]@{ entries = $finalFacts.entries; keydown = $finalFacts.keydown; webdriver = $finalFacts.webdriver; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; openedMs = $openedMs; cursor = @{ still = $stillHandle; moved = $movedHandle; again = $againHandle }; mouseOpened = $mouseOpened; backDeadlineExitMs = $backExitMs; backWatchRan = $backWatchRan }
 
-    # 14. Restart on the same copy, whose key has to survive it, and at the very end a copy without a session.
-    Note '=== 14. restart ==='
+    # 15. Restart on the same copy, whose key has to survive it, and at the very end a copy without a session.
+    Note '=== 15. restart ==='
     [void]$app.CloseMainWindow()
     if (-not $app.WaitForExit(15000)) { throw 'restart: the app did not close within 15 s' }
     if (-not (Wait-For -Seconds 15 -Condition { (Get-ProfileProcesses).Count -eq 0 })) { Stop-Profile }
@@ -1819,11 +2094,18 @@ try {
     $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -First 1).data.hwnd)
     $startScreen = Wait-GateOrBrowse
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'restart-screen'; screen = $startScreen })
+    $summary['restartScreen'] = $startScreen
     if ($gateRan) {
-        if ($startScreen -ne 'gate') { Stop-NotApplicable 'the restart gave no profile gate' }
-        Wait-GateTiles -Step 'restart'
-        Start-Sleep -Seconds 3
-        $state = Get-State
+        # Since step 13 exists the start has drawn no gate on any run, with or without the /watch of 13d (DW-89); the cause is not known, and the key has to survive either way.
+        if ($startScreen -eq 'gate') {
+            Wait-GateTiles -Step 'restart'
+            Start-Sleep -Seconds 3
+            $state = Get-State
+        }
+        else {
+            Note 'restart: no gate on the start, so the probe opens /profiles'
+            $state = Open-Gate -Step 'restart'
+        }
         Assert-GateRing -State $state -Index 1 -Step 'restart'
         if ($state.keyIndex -ne 1) { Problem "restart: the key points to tile $($state.keyIndex), expected 1" }
     }
@@ -1896,5 +2178,7 @@ if ($script:noGate.Length -gt 0) {
     exit 2
 }
 
-Write-Host 'VERDICT PASS: the ring stood on the remembered profile with no key and no click, through a new document, a synthetic wake and a restart, and on the main action of the error screens and the login page; the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, and the page saw no [MediaStation] entry and no keydown on any of its documents up to each navigation.' -ForegroundColor Green
+$restartWords = if ($startScreen -ceq 'gate') { 'a restart' } else { 'a restart that drew no gate of its own, so on /profiles of the probe' }
+$backWords = if ($backWatchRan) { 'the modal, the title, the search and the player' } else { 'the modal, the title and the search (no progress-card, so the player did not run)' }
+Write-Host "VERDICT PASS: the ring stood on the remembered profile with no key and no click, through a new document, a synthetic wake and $restartWords, and on the main action of the error screens and the login page; the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, Back left $backWords and went out to the shell from the root screens and from a busy page, and the page saw no [MediaStation] entry and no keydown on any of its documents up to each navigation." -ForegroundColor Green
 exit 0

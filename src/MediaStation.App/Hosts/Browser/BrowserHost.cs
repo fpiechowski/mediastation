@@ -71,6 +71,8 @@ internal interface IBrowserProcessLauncher
 /// Story 7.6 (AD-1, AD-7): <see cref="SendPageAction"/> idzie do strony jednym <c>Runtime.evaluate</c> ze zdarzeniem
 /// <c>__msDeliver</c>. Host nie czeka na stronę, niczego nie buforuje ani nie ponawia po przerwie CDP, a wynik zostaje w
 /// logu: <c>pageActionDelivered</c> albo <c>pageActionDropped</c> z powodem. Kod jest w <c>BrowserHost.Transport.cs</c>.
+/// Story 7.12 (AD-7): <see cref="SendPageBack"/> idzie tą samą drogą z <c>id</c> <c>{prefiks}-b{cmdId}</c>, a <c>backResult</c> z tym
+/// prefiksem wraca do Orchestratora jako <see cref="PageBackAnswered"/>; o wyjściu na ekran główny decyduje Orchestrator.
 /// Sam nigdy nie pokazuje, nie wynosi i nie minimalizuje okien (AD-14, AD-15). Metody portu tylko zlecają pracę
 /// w tle i nie rzucają przez granicę portu (AD-4).
 /// </summary>

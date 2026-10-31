@@ -8,7 +8,7 @@ namespace MediaStation.App.Orchestrator;
 
 /// <summary>
 /// Jedno wyjście Orchestratora do wykonawców (decyzja epiki): <see cref="StartApp"/>, <see cref="StopApp"/>,
-/// <see cref="ProbeExisting"/>, <see cref="RenewSession"/> i <see cref="SendPageAction"/> trafiają do hosta wybranego po <see cref="AppType"/>
+/// <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/> i <see cref="SendPageBack"/> trafiają do hosta wybranego po <see cref="AppType"/>
 /// z mapy <c>appId → AppType</c> z configu, komendy okienkowe do <see cref="IWindowManagerPort"/>, komendy audio do <see cref="IAudioRouterPort"/>, komendy timerów
 /// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, a <see cref="SetInputRouting"/>
 /// do <see cref="IInputRoutingPort"/>. Komenda bez portu i komenda dla nieznanej aplikacji kończą się wpisem
@@ -97,6 +97,13 @@ public sealed class CommandRouter
                     if (TryGetHost(send.CmdId, send.AppId, out var sendHost))
                     {
                         sendHost.SendAction(send);
+                    }
+
+                    break;
+                case SendPageBack back:
+                    if (TryGetHost(back.CmdId, back.AppId, out var backHost))
+                    {
+                        backHost.SendBack(back);
                     }
 
                     break;

@@ -13,6 +13,7 @@ interface FakeWindow extends PageWindow {
   pageshow: PageShow[];
   delivers: Deliver[];
   info: string[];
+  assigned: string[];
   listening: Array<{ type: string; options: unknown; listener: (event: object) => void }>;
 }
 
@@ -21,12 +22,14 @@ function fakeWindow(webdriver: unknown = false, inFrame = false): FakeWindow {
   const delivers: Deliver[] = [];
   const info: string[] = [];
   const listening: FakeWindow['listening'] = [];
+  const assigned: string[] = [];
   const win: FakeWindow = {
     top: null,
     navigator: { webdriver } as { webdriver?: boolean },
     console: { info: (message: string) => info.push(message) },
     document: {} as Document,
-    location: { pathname: '/browse' },
+    location: { pathname: '/browse', assign: (path: string) => assigned.push(path) },
+    history: { length: 1, back: () => {} },
     MutationObserver: class {
       observe() {}
     } as unknown as typeof MutationObserver,
@@ -37,6 +40,7 @@ function fakeWindow(webdriver: unknown = false, inFrame = false): FakeWindow {
     delivers,
     info,
     listening,
+    assigned,
     addEventListener(type: string, listener: (event: never) => void, options?: unknown) {
       if (type === 'pageshow') pageshow.push(listener as PageShow);
       if (type === config.deliverEvent) delivers.push(listener as Deliver);
@@ -264,7 +268,7 @@ describe('PageRuntime: transport i handler action', () => {
 
 describe('PageRuntime: wybór drivera', () => {
   const action = (id: string, payload: unknown) => JSON.stringify({ v: 1, type: 'action', id, payload });
-  const driverWith = (onAction: ServiceDriver['onAction']): ServiceDriver => ({ onAction, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false });
+  const driverWith = (onAction: ServiceDriver['onAction']): ServiceDriver => ({ onAction, onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false });
 
   it.each(['up', 'down', 'left', 'right', 'ok'])('action %s idzie do drivera usługi, a console.info milczy', (key) => {
     const win = fakeWindow();
@@ -343,11 +347,109 @@ describe('PageRuntime: wybór drivera', () => {
   });
 });
 
+describe('PageRuntime: handler back', () => {
+  const back = (id: string, payload: unknown = null) => JSON.stringify({ v: 1, type: 'back', id, payload });
+  const driverWith = (onBack: ServiceDriver['onBack']): ServiceDriver => ({ onAction: () => {}, onBack, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false });
+
+  it.each([true, false])('driver odpowiada %s: jedno backResult z tym samym id, a w konsoli nic', (handled) => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    const onBack = vi.fn<ServiceDriver['onBack']>(() => handled);
+    const runtime = start(config, win, { netflix: driverWith(onBack) })!;
+
+    expect(runtime.deliver(back('b-1'))).toBe('handled');
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(parsed(binding)[1]).toEqual({ v: 1, type: 'backResult', id: 'b-1', payload: { handled } });
+    expect(binding).toHaveBeenCalledTimes(2);
+    expect(win.info).toEqual([]);
+  });
+
+  it.each(['browserhost-sample', 'constructor', '__proto__'])('usługa %s bez drivera: wpis w konsoli i handled:false', (service) => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    const runtime = start({ ...config, service }, win)!;
+
+    expect(runtime.deliver(back('b-1'))).toBe('handled');
+
+    expect(win.info).toEqual(['[MediaStation] back']);
+    expect(parsed(binding)[1]).toEqual({ v: 1, type: 'backResult', id: 'b-1', payload: { handled: false } });
+  });
+
+  it('wyjątek drivera daje error bez backResult, a następny Back działa', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    const onBack = vi.fn<ServiceDriver['onBack']>(() => true).mockImplementationOnce(() => {
+      throw new Error('driver');
+    });
+    const runtime = start(config, win, { netflix: driverWith(onBack) })!;
+
+    expect(runtime.deliver(back('b-1'))).toBe('error');
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello']);
+
+    expect(runtime.deliver(back('b-2'))).toBe('handled');
+    expect(parsed(binding)[1]).toEqual({ v: 1, type: 'backResult', id: 'b-2', payload: { handled: true } });
+  });
+
+  it('ten sam id drugi raz: duplicate i bez drugiej odpowiedzi', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    const runtime = start(config, win, { netflix: driverWith(() => true) })!;
+
+    runtime.deliver(back('b-1'));
+    expect(runtime.deliver(back('b-1'))).toBe('duplicate');
+
+    expect(binding).toHaveBeenCalledTimes(2);
+  });
+
+  it('API drivera: `navigate` idzie do location.assign okna, `history` to historia okna, a `document` jest czytany w chwili użycia', () => {
+    const win = fakeWindow();
+    const document = {} as Document;
+    const seen: unknown[] = [];
+    const runtime = start(config, win, {
+      netflix: driverWith((api) => {
+        api.navigate('/browse');
+        seen.push(api.history, api.document);
+        return true;
+      }),
+    })!;
+    (win as { document: Document }).document = document;
+
+    runtime.deliver(back('b-1'));
+
+    expect(win.assigned).toEqual(['/browse']);
+    expect(seen[0]).toBe(win.history);
+    expect(seen[1]).toBe(document);
+  });
+
+  it('Back dostaje to samo API co `action`', () => {
+    const win = fakeWindow();
+    const apis: unknown[] = [];
+    const runtime = start(config, win, {
+      netflix: {
+        onAction: (_key, api) => apis.push(api),
+        onBack: (api) => {
+          apis.push(api);
+          return true;
+        },
+        recognizeScreen: () => null,
+        onScreen: () => {},
+        passesRawKeys: () => false,
+      },
+    })!;
+
+    runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up' } }));
+    runtime.deliver(back('b-1'));
+
+    expect(apis[0]).toBe(apis[1]);
+  });
+});
+
 describe('PageRuntime: surowe klawisze i kursor', () => {
   const KEY_EVENTS = ['keydown', 'keypress', 'keyup'];
   const POINTER_EVENTS = ['mousemove', 'mousedown', 'wheel'];
   const listening = (win: FakeWindow, types: string[]) => win.listening.filter(({ type }) => types.includes(type)).map(({ type }) => type);
-  const driver = (passesRawKeys: ServiceDriver['passesRawKeys'] = () => false): ServiceDriver => ({ onAction: () => {}, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys });
+  const driver = (passesRawKeys: ServiceDriver['passesRawKeys'] = () => false): ServiceDriver => ({ onAction: () => {}, onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys });
 
   class FakeSheet {
     disabled = false;

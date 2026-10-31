@@ -15,10 +15,17 @@ public sealed partial class Orchestrator
     /// (<c>press</c>/<c>repeat</c>), Ok (<c>press</c>/<c>long</c>) i Back (<c>press</c>). W trybie <c>app</c>/<c>osk</c>
     /// wejście należy do aplikacji, więc <see cref="OrchestratorResult.Actions"/> zostaje puste. W trybie <c>app</c> z
     /// aplikacją <c>web</c> na pierwszym planie strzałki (<c>press</c>/<c>repeat</c>) i Ok (<c>press</c>) idą do strony jako
-    /// <see cref="SendPageAction"/> (AD-7), bez snapshotu; <c>Back</c> i <c>Keyboard</c> do strony nie idą.
+    /// <see cref="SendPageAction"/> (AD-7), bez snapshotu; <c>Back</c> (<c>press</c>) idzie według <see cref="OnBackPress"/>, a <c>Keyboard</c> do strony nie idzie.
     /// </summary>
     private OrchestratorResult OnAction(ActionMessage action)
     {
+        if (action is { Kind: ActionKind.Back, Phase: ActionPhase.Press }
+            && _mode == InputMode.App
+            && _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground) is { } foreground)
+        {
+            return OnBackPress(action, foreground);
+        }
+
         if (_mode == InputMode.App
             && PageKeyOf(action) is { } key
             && _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground) is { Type: AppType.Web } app)
@@ -52,6 +59,87 @@ public sealed partial class Orchestrator
     };
 
     /// <summary>
+    /// Back w trybie <c>app</c> (AD-7): strona dostaje <see cref="SendPageBack"/>, a Orchestrator nie czeka, tylko planuje termin
+    /// <see cref="BackPolicy.PageAnswerTimeout"/>. Bez snapshotu i Actions. Back w trakcie czekania niczego nie zmienia, więc zawieszona
+    /// strona nie odsunie wyjścia.
+    /// </summary>
+    private OrchestratorResult OnBackPress(ActionMessage press, AppState app)
+    {
+        if (BackPolicy.OnPress(app.Type, _back?.CmdId) != BackDecision.SendToPage)
+        {
+            return OrchestratorResult.None;
+        }
+
+        var send = new SendPageBack(NextCmdId(), app.AppId);
+        var timerId = ++_timerId;
+        _back = new PendingBack(send.CmdId, app.AppId, timerId, _transitionId, press);
+        return new OrchestratorResult([send, new ScheduleTimer(NextCmdId(), timerId, BackTimerOwner, _time.GetUtcNow() + BackPolicy.PageAnswerTimeout)], null);
+    }
+
+    /// <summary>
+    /// Odpowiedź strony na Back (AD-7): <c>cmdId</c> albo <c>appId</c> inne niż czekające to stara odpowiedź, tylko ślad w logu.
+    /// <c>handled:true</c> kończy czekanie bez zmiany stanu, a <c>handled:false</c> wychodzi na ekran główny.
+    /// </summary>
+    private OrchestratorResult OnBackAnswered(PageBackAnswered answered)
+    {
+        var pending = _back is { } current && current.AppId == answered.AppId ? current : null;
+        switch (BackPolicy.OnAnswer(pending?.CmdId, answered.CmdId, answered.Handled))
+        {
+            case BackDecision.Stay:
+                _back = null;
+                return new OrchestratorResult([new CancelTimer(NextCmdId(), pending!.TimerId)], null)
+                {
+                    BackResolved = new BackResolved(pending.AppId, pending.CmdId, BackOutcome.Handled),
+                };
+            case BackDecision.ExitToHome:
+                return ExitBackToHome(pending!, BackOutcome.NotHandled, cancelDeadline: true);
+            default:
+                return OrchestratorResult.None with { BackResolved = new BackResolved(answered.AppId, answered.CmdId, BackOutcome.StaleAnswer) };
+        }
+    }
+
+    /// <summary>
+    /// Wyjście Back: ten sam kod co Home z pierwszego planu (<see cref="LeaveForeground"/>), a Shell dostaje Action <c>home</c>,
+    /// więc otwarte AppMenu się zamyka (AD-8). Termin, który sam wywołał wyjście, nie ma czego anulować.
+    /// </summary>
+    private OrchestratorResult ExitBackToHome(PendingBack pending, BackOutcome outcome, bool cancelDeadline)
+    {
+        _back = null;
+        var commands = new List<Command>();
+        if (cancelDeadline)
+        {
+            commands.Add(new CancelTimer(NextCmdId(), pending.TimerId));
+        }
+
+        NextTransitionId();
+        var left = LeaveForeground(_appsById[pending.AppId]);
+        commands.AddRange(left.Commands);
+        return left with
+        {
+            Commands = commands,
+            Actions = [pending.Press with { Kind = ActionKind.Home }],
+            BackResolved = new BackResolved(pending.AppId, pending.CmdId, outcome),
+        };
+    }
+
+    /// <summary>
+    /// Domknięcie czekania (AD-7): każda inna decyzja o pierwszym planie albo opuszczenie aplikacji (Home, crash, <see cref="CdpLost"/>,
+    /// wybudzenie, przełączenie z zewnątrz) anuluje termin, bez drugiego Home. Dzięki temu te ścieżki nie muszą wiedzieć o Back,
+    /// a późna odpowiedź i spóźniony timer nic nie robią.
+    /// </summary>
+    private OrchestratorResult CloseAbandonedBack(OrchestratorResult result)
+    {
+        if (_back is not { } pending
+            || (_transitionId == pending.TransitionId && _mode == InputMode.App && _appsById[pending.AppId].State == AppLifecycleState.Foreground))
+        {
+            return result;
+        }
+
+        _back = null;
+        return result with { Commands = [.. result.Commands, new CancelTimer(NextCmdId(), pending.TimerId)] };
+    }
+
+    /// <summary>
     /// Home z pierwszego planu: aplikacja schodzi do <c>Background</c>, shell wraca na wierzch, a InputHub
     /// dostaje tryb <c>shell</c>. Kolejność komend jest istotna (AD-5/AD-15): najpierw <see cref="MuteProcessTree"/>, potem minimalizacja,
     /// potem <see cref="ShowShell"/>, na końcu routing; bez znanego <c>hwnd</c> pomijamy tylko minimalizację (DW-42).
@@ -76,17 +164,7 @@ public sealed partial class Orchestrator
         var app = _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground);
         if (app is not null)
         {
-            app.State = AppLifecycleState.Background;
-            var foregroundCommands = new List<Command> { new MuteProcessTree(NextCmdId(), app.RootPid) };
-            // Bez znanego hwnd nie ma czego minimalizować, ale shell i routing wracają tak samo (DW-42).
-            if (app.Hwnd is { } hwnd)
-            {
-                foregroundCommands.Add(new MinimizeWindow(NextCmdId(), hwnd));
-            }
-
-            foregroundCommands.Add(new ShowShell(NextCmdId()));
-            foregroundCommands.Add(Route(InputMode.Shell, null, PointerPolicy.Blocked));
-            return new OrchestratorResult(foregroundCommands, Snapshot());
+            return LeaveForeground(app);
         }
 
         if (_apps.Exists(candidate => candidate.State == AppLifecycleState.Starting))
@@ -106,6 +184,25 @@ public sealed partial class Orchestrator
         }
 
         commands.Add(new ShowShell(NextCmdId()));
+        return new OrchestratorResult(commands, Snapshot());
+    }
+
+    /// <summary>
+    /// Aplikacja z pierwszego planu schodzi do <c>Background</c>, a shell wraca na wierzch: wyciszenie, minimalizacja, <see cref="ShowShell"/>,
+    /// routing <c>shell</c>. Wspólne dla Home i wyjścia Back; <c>transitionId</c> podbija wołający. Krok <c>pause</c> dochodzi tutaj (wpis 17).
+    /// </summary>
+    private OrchestratorResult LeaveForeground(AppState app)
+    {
+        app.State = AppLifecycleState.Background;
+        var commands = new List<Command> { new MuteProcessTree(NextCmdId(), app.RootPid) };
+        // Bez znanego hwnd nie ma czego minimalizować, ale shell i routing wracają tak samo (DW-42).
+        if (app.Hwnd is { } hwnd)
+        {
+            commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
+        }
+
+        commands.Add(new ShowShell(NextCmdId()));
+        commands.Add(Route(InputMode.Shell, null, PointerPolicy.Blocked));
         return new OrchestratorResult(commands, Snapshot());
     }
 }

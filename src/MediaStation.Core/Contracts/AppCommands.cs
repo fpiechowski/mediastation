@@ -37,6 +37,13 @@ public sealed record RenewSession(long CmdId, string AppId) : Command(CmdId);
 public sealed record SendPageAction(long CmdId, string AppId, PageActionKey Key) : Command(CmdId);
 
 /// <summary>
+/// Komenda dostarczenia Back do strony aplikacji <c>web</c> na pierwszym planie (AD-7, AD-8), fire-and-forget jak
+/// <see cref="SendPageAction"/>: wynik dostarczenia zostaje w logu hosta, a o wyjściu decyduje <see cref="PageBackAnswered"/>
+/// z tym samym <see cref="Command.CmdId"/> albo termin w Orchestratorze.
+/// </summary>
+public sealed record SendPageBack(long CmdId, string AppId) : Command(CmdId);
+
+/// <summary>
 /// Baza komend WindowManagera, jedynego kodu zmieniającego widoczność, Z-order i foreground okien (AD-15).
 /// </summary>
 public abstract record WindowCommand(long CmdId) : Command(CmdId);

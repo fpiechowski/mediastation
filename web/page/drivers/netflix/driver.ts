@@ -1,7 +1,8 @@
 // ServiceDriver Netflixa (AD-6): selektory, budowa rzędów i rozpoznawanie ekranów; ruch i ring należą do silnika PageRuntime.
 // Rzędy to nagłówek, propozycje, rzędy karuzeli i wiersze wyników albo, przy otwartym modalu, wyłącznie rzędy modalu z przyciskami akcji na pierwszym miejscu.
 // OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
-// `back`, `/watch` i wpisywanie należą do kolejnych wpisów.
+// Back: `root` odpowiada `false` i wychodzi na Home, a reszta sama wraca: modal i `title` zamyka przycisk karty, `search` link `nav-home`, a `watch` historia.
+// `/watch` i wpisywanie należą do kolejnych wpisów.
 import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { ServiceDriver } from '../../runtime/driver';
 import type { FocusEngine, FocusRow } from '../../runtime/focus';
@@ -9,7 +10,8 @@ import type { FocusEngine, FocusRow } from '../../runtime/focus';
 const ROW = '[data-uia^="carousel-row-section"]';
 const CARD = 'a[data-uia$="-card"]';
 const MODAL = '[data-uia="modal-motion-container-DETAIL_MODAL"]';
-const ACTIONS = '[data-uia="play-button"], [data-uia="add-to-my-list"], [data-uia="thumbs-rate-button"], [data-uia^="audio-toggle"], [data-uia="previewModal-closebtn"]';
+const CLOSE = '[data-uia="previewModal-closebtn"]';
+const ACTIONS = `[data-uia="play-button"], [data-uia="add-to-my-list"], [data-uia="thumbs-rate-button"], [data-uia^="audio-toggle"], ${CLOSE}`;
 const CONTENT = '[data-uia="dropdown-toggle"], [data-uia="titleCard--container"]:not([tabindex="-1"]), [data-uia="section-expand"]';
 const CARD_ITEM = '[data-uia="titleCard--container"]';
 const OPEN_TOGGLE = '[data-uia="dropdown-toggle"][aria-expanded="true"]';
@@ -321,6 +323,38 @@ export const netflixDriver: ServiceDriver = {
       focus.set(clicked);
       clicked = null;
     }
+  },
+
+  // Nierozpoznany dokument przed pierwszym `screen` też wychodzi, poza adresem `/watch`: ekran bez nazwy nie ma czego cofać.
+  // Modal znika z DOM ok. 1 s po kliku (pomiar), więc ring schodzi z niego od razu: OK nie kliknie `play-button` znikającej karty, a `onScreen` `browse` wraca na kartę.
+  // `title` przechodzi przez `modal`, a `onScreen` stawia tam ring z powrotem; `/title` otwiera tylko adres, nie pilot.
+  onBack({ document, focus, history, navigate }) {
+    let name = netflixDriver.recognizeScreen({ document, location: document.location })?.name;
+    // `/watch` przed `WATCH_VIEW`: tytuł się ładuje, a `root` zostawiłby go za shellem. Zgłoszony `error` albo `limit` dalej wychodzi.
+    if (name === undefined && WATCH_PATH.test(pathOf(document.location)) && reported !== 'error' && reported !== 'limit') name = 'watch';
+    name ??= reported ?? 'error';
+    if (SCREENS[name].root) return false;
+    if (name === 'watch') {
+      // Bez historii `back()` nic by nie zrobił, a strona i tak odpowiedziałaby `handled`.
+      if (history.length <= 1) navigate('/browse');
+      else history.back();
+      return true;
+    }
+    if (name === 'search') {
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.matches(FIELD)) active.blur();
+      focus.set(null);
+      clicked = null;
+      const home = document.querySelector<HTMLElement>(MEMBER_PAGE);
+      if (home) home.click();
+      else navigate('/browse');
+      return true;
+    }
+    focus.set(null);
+    const close = document.querySelector<HTMLElement>(CLOSE);
+    if (close) close.click();
+    else navigate('/browse');
+    return true;
   },
 
   // Prawdziwy obszar `/watch` należy do wpisu 13, a tu ma zostać nietknięty.
