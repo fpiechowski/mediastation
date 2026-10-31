@@ -95,6 +95,18 @@ internal sealed partial class BrowserHost
             return;
         }
 
+        // Bez PageAnswered: `screen` może przyjść ze starego dokumentu, a czekanie po reloadzie kończy dopiero `hello` nowego.
+        if (parsed.Screen is { } screen)
+        {
+            _log.Info(Src, "pageScreen", new Dictionary<string, object?>
+            {
+                ["appId"] = session.AppId,
+                ["name"] = JsonNamingPolicy.CamelCase.ConvertName(screen.Name.ToString()),
+                ["root"] = screen.Root,
+            });
+            return;
+        }
+
         if (parsed.Hello is not { } hello)
         {
             RejectPageMessage(session, parsed.Reason ?? "unparsable");

@@ -1,0 +1,187 @@
+// Oczyszcza zrzut strony Netflixa na fixture DOM (AD-13, CAP-8): repo jest publiczne, a zrzut ma dane konta.
+// Lista dozwolona, a nie usuwanie: nowy dokument buduje się z elementów wybranych ze zrzutu, a dzieci wybranych elementów
+// przechodzą do najbliższego wybranego przodka. Tekst, klasy, identyfikatory i adresy nie przechodzą nigdy.
+// Wynik musi przejść strażnika `web/page/drivers/netflix/fixture-guard.ts` (`npm test`).
+//   node scripts/sanitize-fixture.mjs --in <zrzut.html> --out <fixture.html> --screen <ekran> [--date RRRR-MM-DD]
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+
+export const KEPT_UIA = new Set([
+  'navigation',
+  'navigation+group+items',
+  'nav-home',
+  'nav-series',
+  'navigation+actions+search+icon',
+  'navigation+actions+search+input+container',
+  'navigation+actions+search+input',
+  'home-page',
+  'browse-page-sections',
+  'carousel-scroller',
+  'carousel-hawkins-left-button',
+  'carousel-hawkins-right-button',
+  'modal-motion-container-DETAIL_MODAL',
+  'previewModal-closebtn',
+  'play-button',
+  'profile-gate-screen',
+  'profile-selector',
+  'profile-selector+add',
+  'profile-gate-screen+manage',
+  'search-page',
+  'gallery',
+  'watch-video',
+  'watch-video-loading-view',
+  'nfplayer-exit',
+  'player',
+  'video-canvas',
+  'timeline',
+  'field-userLoginId',
+  'field-password',
+  'continue-button',
+]);
+
+const ROW = /^carousel-row-section-\d{1,4}$/;
+// Przyciski odtwarzacza z pomiaru; inny sufiks mógłby nieść nazwę, więc wypada.
+export const CONTROLS = new Set(['control-nav-back', 'control-flag', 'control-play-pause-pause', 'control-play-pause-play', 'control-back10', 'control-forward10', 'control-volume-medium', 'control-audio-subtitle', 'control-speed', 'control-fullscreen-enter']);
+const TILE_PREFIX = 'profile-selector+tile-';
+
+// Rodzaje kart z pomiaru. Nieznany sufiks `-card` mógłby nieść nazwę, więc karta zostaje, a jej rodzaj nie.
+export const CARD_KINDS = new Set(['progress-card', 'standard-card', 'episodic-card', 'ranked-card', 'cloud-game-card']);
+const DEFAULT_CARD = 'standard-card';
+
+const MAX_ROWS = 3;
+const MAX_CARDS = 8;
+const MAX_TILES = 4;
+
+// Te same zamknięte zbiory co w strażniku; `sanitize-fixture.test.ts` pilnuje, że wynik i każda wartość z list tego pliku go przechodzą.
+const CLOSED_ATTRIBUTES = {
+  role: new Set(['button', 'dialog', 'link']),
+  type: new Set(['button', 'text', 'password', 'submit']),
+  tabindex: new Set(['-1', '0']),
+  'aria-hidden': new Set(['true', 'false']),
+  'aria-modal': new Set(['true', 'false']),
+};
+
+function keptKind(uia) {
+  if (KEPT_UIA.has(uia)) return 'plain';
+  if (ROW.test(uia)) return 'row';
+  if (uia.endsWith('-card')) return 'card';
+  if (uia.startsWith(TILE_PREFIX)) return 'tile';
+  if (CONTROLS.has(uia)) return 'plain';
+  return null;
+}
+
+/** Zrzut na tekst fixture'a; `window` daje tylko parser (jsdom w CLI i w teście). */
+export function sanitizeFixture(window, html, { screen, date }) {
+  if (!/^[a-z]+$/.test(screen)) throw new Error(`sanitize-fixture: zły ekran ${screen}`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`sanitize-fixture: zła data ${date}`);
+
+  const source = new window.DOMParser().parseFromString(html, 'text/html');
+  const counts = { row: 0, tile: 0, title: 0, button: 0, watch: 0 };
+  // Karty liczone osobno w każdym wierszu i galerii; karta poza nimi liczy się do wspólnego kubełka dokumentu.
+  const cardsIn = new Map();
+
+  const cardKept = (element) => {
+    const home = element.closest('[data-uia^="carousel-row-section-"], [data-uia="gallery"]') ?? source;
+    const seen = cardsIn.get(home) ?? 0;
+    cardsIn.set(home, seen + 1);
+    return seen < MAX_CARDS;
+  };
+
+  const copyOf = (element, uia, kind) => {
+    const copy = source.createElement(element.localName);
+    let finalUia = uia;
+    if (kind === 'tile') finalUia = TILE_PREFIX;
+    if (kind === 'card' && !CARD_KINDS.has(uia)) finalUia = DEFAULT_CARD;
+    copy.setAttribute('data-uia', finalUia);
+
+    for (const [name, allowed] of Object.entries(CLOSED_ATTRIBUTES)) {
+      const value = element.getAttribute(name);
+      if (value !== null && allowed.has(value)) copy.setAttribute(name, value);
+    }
+
+    if (kind === 'card') {
+      counts.title += 1;
+      copy.setAttribute('href', `/browse?jbv=${counts.title}`);
+      copy.setAttribute('aria-label', `Tytuł ${counts.title}`);
+    } else if (kind === 'row') {
+      copy.setAttribute('aria-label', `Wiersz ${counts.row}`);
+    } else if (kind === 'tile') {
+      copy.setAttribute('aria-label', `Profil ${counts.tile}`);
+    } else {
+      if (uia === 'play-button') {
+        counts.watch += 1;
+        copy.setAttribute('href', `/watch/${counts.watch}`);
+      }
+      if (element.hasAttribute('aria-label')) {
+        counts.button += 1;
+        copy.setAttribute('aria-label', `Przycisk ${counts.button}`);
+      }
+    }
+    return copy;
+  };
+
+  const walk = (element, parent) => {
+    let target = parent;
+    if (element.namespaceURI === HTML_NAMESPACE) {
+      const uia = element.getAttribute('data-uia');
+      const kind = uia === null ? null : keptKind(uia);
+      if (kind === 'row' && ++counts.row > MAX_ROWS) return;
+      if (kind === 'tile' && ++counts.tile > MAX_TILES) return;
+      if (kind === 'card' && !cardKept(element)) return;
+      if (kind !== null) {
+        target = copyOf(element, uia, kind);
+        parent.append(target);
+      } else if (element.localName === 'video') {
+        target = source.createElement('video');
+        parent.append(target);
+      }
+    }
+    for (const child of element.children) walk(child, target);
+  };
+
+  const root = source.createElement('body');
+  for (const child of source.documentElement.children) walk(child, root);
+
+  const body = [...root.children].map((child) => render(child, 1)).join('\n');
+  return `<!-- Zrzut oczyszczony: ${screen}, ${date}. -->\n<!doctype html>\n<html lang="pl">\n<body>\n${body}\n</body>\n</html>\n`;
+}
+
+/** Jeden element w wierszu, z wcięciem, żeby wynik dało się przejrzeć przed wpisaniem do repo. */
+function render(element, depth) {
+  const pad = '  '.repeat(depth);
+  const shell = element.cloneNode(false).outerHTML;
+  if (element.children.length === 0) return pad + shell;
+
+  const close = `</${element.localName}>`;
+  const open = shell.slice(0, -close.length);
+  return `${pad}${open}\n${[...element.children].map((child) => render(child, depth + 1)).join('\n')}\n${pad}${close}`;
+}
+
+function parseArgs(argv) {
+  const known = new Set(['--in', '--out', '--screen', '--date']);
+  const args = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    if (!known.has(argv[i]) || argv[i + 1] === undefined) {
+      console.error(`sanitize-fixture: zły argument ${argv[i]} (dozwolone: --in, --out, --screen, --date)`);
+      process.exit(2);
+    }
+    args[argv[i].slice(2)] = argv[i + 1];
+  }
+  if (!args.in || !args.out || !args.screen) {
+    console.error('sanitize-fixture: wymagane --in, --out i --screen');
+    process.exit(2);
+  }
+  return args;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = parseArgs(process.argv.slice(2));
+  const { JSDOM } = await import('jsdom');
+  const date = args.date ?? new Date().toISOString().slice(0, 10);
+  const fixture = sanitizeFixture(new JSDOM('').window, readFileSync(args.in, 'utf8'), { screen: args.screen, date });
+  writeFileSync(args.out, fixture, 'utf8');
+  console.log(`sanitize-fixture: ${args.screen} -> ${args.out}`);
+}

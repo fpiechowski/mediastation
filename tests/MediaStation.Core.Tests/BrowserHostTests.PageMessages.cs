@@ -19,6 +19,39 @@ public partial class BrowserHostTests
     }
 
     [Theory]
+    [InlineData("profiles", PageScreenName.Profiles, true)]
+    [InlineData("browse", PageScreenName.Browse, true)]
+    [InlineData("modal", PageScreenName.Modal, false)]
+    [InlineData("title", PageScreenName.Title, false)]
+    [InlineData("search", PageScreenName.Search, false)]
+    [InlineData("watch", PageScreenName.Watch, false)]
+    [InlineData("limit", PageScreenName.Limit, true)]
+    [InlineData("error", PageScreenName.Error, true)]
+    public void Screen_envelope_v1_is_parsed(string name, PageScreenName expected, bool root)
+    {
+        var parsed = PageProtocol.Parse($$"""{ "v": 1, "type": "screen", "id": null, "payload": { "name": "{{name}}", "root": {{(root ? "true" : "false")}} } }""");
+
+        Assert.Equal(new PageScreen(expected, root), parsed.Screen);
+        Assert.Null(parsed.Hello);
+        Assert.Null(parsed.Reason);
+    }
+
+    // Dodatkowe pola payloadu są wstecznie zgodne (AD-7), jak w innych kontraktach.
+    [Fact]
+    public void Screen_payload_ignores_extra_fields()
+    {
+        var parsed = PageProtocol.Parse("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": "watch", "root": false, "x": 1 } }""");
+
+        Assert.Equal(new PageScreen(PageScreenName.Watch, false), parsed.Screen);
+    }
+
+    [Fact]
+    public void Hello_result_has_no_screen()
+    {
+        Assert.Null(PageProtocol.Parse("""{ "v": 1, "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": null, "webdriver": false } }""").Screen);
+    }
+
+    [Theory]
     [InlineData("""{ "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "envelope")]
     [InlineData("""{ "v": "1", "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "envelope")]
     [InlineData("""{ "v": 1.5, "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "envelope")]
@@ -30,8 +63,27 @@ public partial class BrowserHostTests
     [InlineData("""{ "v": 1, "type": "hello", "id": "", "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "envelope")]
     [InlineData("""{ "v": 1, "type": "hello", "id": 7, "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "envelope")]
     [InlineData("""{ "v": 1, "type": "hello", "id": null }""", "envelope")]
-    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": {} }""", "type")]
+    [InlineData("""{ "v": 1, "type": "playback", "id": null, "payload": {} }""", "type")]
+    [InlineData("""{ "v": 1, "type": "Screen", "id": null, "payload": { "name": "browse", "root": true } }""", "type")]
     [InlineData("""{ "v": 1, "type": "screen", "id": "x" }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": "7", "payload": { "name": "browse", "root": true } }""", "id")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": "7", "payload": "x" }""", "id")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": {} }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": null }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": "browse" }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": [] }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": "other", "root": true } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": "Browse", "root": true } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": "browse,error", "root": true } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": 1, "root": true } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": null, "root": true } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "root": true } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": "browse" } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": "browse", "root": "x" } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": "browse", "root": 1 } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": "browse", "root": null } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "Name": "browse", "Root": true } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": { "name": "browse", "name": "error", "root": true } }""", "payload")]
     [InlineData("""{ "v": 1, "type": "hello", "id": "7", "payload": { "service": "netflix", "driverVersion": "0", "webdriver": false } }""", "id")]
     [InlineData("""{ "v": 1, "type": "hello", "id": "7", "payload": "x" }""", "id")]
     [InlineData("""{ "v": 1, "type": "hello", "id": null, "payload": { "service": "netflix", "driverVersion": "0" } }""", "payload")]
@@ -46,6 +98,7 @@ public partial class BrowserHostTests
         var parsed = PageProtocol.Parse(json);
 
         Assert.Null(parsed.Hello);
+        Assert.Null(parsed.Screen);
         Assert.Equal(reason, parsed.Reason);
         Assert.Null(parsed.Version);
     }
@@ -141,6 +194,36 @@ public partial class BrowserHostTests
     }
 
     [Theory]
+    [InlineData("browse", true)]
+    [InlineData("watch", false)]
+    public async Task Screen_from_the_page_is_logged_with_the_protocol_name_and_root(string name, bool root)
+    {
+        using var h = new Harness();
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        h.Transport.PushBinding("__msBridge", $$$"""{"v":1,"type":"screen","id":null,"payload":{"name":"{{{name}}}","root":{{{(root ? "true" : "false")}}}}}""");
+        var screen = await h.WaitLog("pageScreen");
+
+        Assert.Equal(LogLevel.Info, screen.Level);
+        Assert.Equal("browser", screen.Src);
+        Assert.Equal(AppId, screen.Data!["appId"]);
+        Assert.Equal(name, screen.Data["name"]);
+        Assert.Equal(root, screen.Data["root"]);
+        Assert.Equal(3, screen.Data.Count);
+
+        // Tylko log: strona nie dokłada Orchestratorowi żadnego faktu.
+        Assert.Equal(2, h.Posted.Count);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageMessageRejected");
+    }
+
+    [Theory]
+    [InlineData("__msBridge", """{"v":1,"type":"screen","id":null,"payload":{"name":"other","root":true}}""", "payload")]
+    [InlineData("__msBridge", """{"v":1,"type":"screen","id":null,"payload":{"name":"Browse","root":true}}""", "payload")]
+    [InlineData("__msBridge", """{"v":1,"type":"screen","id":null,"payload":{"name":"browse"}}""", "payload")]
+    [InlineData("__msBridge", """{"v":1,"type":"screen","id":null,"payload":{"name":"browse","root":"x"}}""", "payload")]
+    [InlineData("__msBridge", """{"v":1,"type":"screen","id":null,"payload":null}""", "payload")]
+    [InlineData("__msBridge", """{"v":1,"type":"screen","id":"7","payload":{"name":"browse","root":true}}""", "id")]
     [InlineData("__msBridge", """{"v":1,"type":"playback","id":null,"payload":{}}""", "type")]
     [InlineData("__msBridge", """{"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0","webdriver":false}}""", "envelope")]
     [InlineData("__msBridge", """{"v":1,"type":"hello","id":"7","payload":{"service":"netflix","driverVersion":"0","webdriver":false}}""", "id")]

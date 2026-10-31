@@ -3,14 +3,16 @@
 // własną kolejkę i własne `hello`. Przywrócenie z bfcache (`pageshow` z `persisted: true`) nie uruchamia skryptu
 // ponownie, dlatego ten sam runtime wysyła wtedy `hello` jeszcze raz.
 // Transport host → page (AD-7): listener zdarzenia o nazwie z configu, w domknięciu bundla, bez nowego globala.
-// `action` idzie do ServiceDrivera wybranego po `config.service`. DOM jest czytany z przekazanego okna i dopiero przy akcji,
-// bo skrypt startowy biegnie przed `documentElement`.
+// `action` idzie do ServiceDrivera wybranego po `config.service`. Przy starcie idzie tylko referencja `document` z przekazanego
+// okna, a treść DOM i `innerWidth` czyta akcja albo sprawdzenie ekranu, bo skrypt startowy biegnie przed `documentElement`.
+// Ekran (AD-7): po `hello` usługa z driverem dostaje obserwator (screen.ts), a powrót z bfcache wysyła bieżący ekran jeszcze raz.
 import type { PageAction } from '../../contracts/generated/page-action';
 import type { PageHello } from '../../contracts/generated/page-hello';
 import { createBridge, type PageBridge } from './bridge';
 import type { ServiceDriver } from './driver';
 import type { DeliverResult } from './envelope';
 import { createFocusEngine } from './focus';
+import { watchScreens, type ScreenWatch, type ScreenWindow } from './screen';
 
 /** Config od hosta (`BrowserLaunch.BuildInitScript`): binding, zdarzenie transportu, serwis i wersja drivera z manifestu. */
 export interface PageConfig {
@@ -21,11 +23,10 @@ export interface PageConfig {
 }
 
 /** Część `window`, której używa runtime; testy podstawiają fałszywe okno. */
-export interface PageWindow {
+export interface PageWindow extends ScreenWindow {
   readonly top: unknown;
   readonly navigator: { readonly webdriver?: boolean };
   readonly console: { info(message: string): void };
-  readonly document: Document;
   readonly innerWidth: number;
   getComputedStyle(element: Element): CSSStyleDeclaration;
   addEventListener(type: 'pageshow', listener: (event: { readonly persisted: boolean }) => void): void;
@@ -48,6 +49,7 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   // `hasOwn`, bo `constructor` w `config.service` to nie driver.
   const driver = Object.hasOwn(drivers, config.service) ? drivers[config.service] : undefined;
   const focus = createFocusEngine(win);
+  let screens: ScreenWatch | null = null;
 
   const hello = (): void => {
     const payload: PageHello = {
@@ -62,6 +64,7 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     if (event.persisted !== true) return;
     restartWaiting();
     hello();
+    screens?.resend();
   });
 
   // Wynik wraca w `detail`, a host czyta go jako wartość `Runtime.evaluate`. Zdarzenie bez `detail` to nie transport.
@@ -85,5 +88,6 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   });
 
   hello();
+  if (driver !== undefined) screens = watchScreens(win, driver, (screen) => bridge.send('screen', screen));
   return { bridge, deliver };
 }

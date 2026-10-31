@@ -755,3 +755,31 @@ location: web/page/drivers/netflix/fixture-guard.ts:10,15; wpis 8
 source_spec: `tickets/epic-netflix-dpad/tickets/story-tracer-d-pad-przesuwa-fokus-po-browse-a-ok-otwiera-karte-plan.md`
 reason: `STRUCTURAL_ATTRIBUTES` przepuszcza każdą wartość tych atrybutów, o ile nie pasuje do wzorca surowego tekstu, a `ALLOWED_HREF` przyjmuje np. `/tytul-filmu`. Nie wiadomo, czy zrzut Netflixa ma tam tytuł albo nazwę profilu. Rozstrzyga przegląd pierwszego zrzutu we wpisie 8.
 status: open
+
+### DW-84: Zmiana ekranu bez mutacji `childList` (sam adres, klasa albo tekst w miejscu) nie budzi sprawdzenia, więc host może zachować stary ekran, a `error` może nie przejść w `limit`.
+origin: spec-deferred e6b8cce9ac5f
+location: web/page/runtime/screen.ts:69
+source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-netflixa-na-oczyszczonych-fixture-a-plan.md`
+reason: Obserwator ma tylko `childList` i `subtree`. Żaden zmierzony przejazd tego nie pokazał, a kontrola obejmuje też zmiany w jednym dokumencie. Rozstrzyga log `pageScreen` z odbioru epiki, w tym prawdziwy ekran `limit`.
+status: open
+
+### DW-85: Na `/watch/1` po `error` strona zgłasza jeszcze raz `watch`, czyli `root` zmienia się z `true` na `false`, a przyczyna nie jest ustalona.
+origin: spec-deferred d6b8024c412f
+location: web/page/drivers/netflix/driver.ts (recognizeScreen); tools/check-netflix-screens.ps1 (watch-bad-id); wpis 12
+source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-netflixa-na-oczyszczonych-fixture-a-plan.md`
+reason: Sekwencja żywej kontroli ma `watch`, `error`, `watch`, a kontrola toleruje dokładnie ten wpis. Możliwe, że to zejście widoku błędu przy nawigacji sondy. Rozstrzyga odtworzenie bez `location.assign`, najlepiej przy regule Back we wpisie 12, bo tam `root` decyduje o wyjściu.
+status: open
+
+### DW-86: Prawdziwy ekran `limit` nie jest zmierzony, więc limit w trakcie gry przy obecnym `video` i bez znanej klasy błędu da `watch`, a inne zdanie da `error`.
+origin: spec-deferred 5fba90f9d2b6
+location: web/page/drivers/netflix/driver.ts:21,62; web/page/drivers/netflix/fixtures/limit.html
+source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-netflixa-na-oczyszczonych-fixture-a-plan.md`
+reason: `limit.html` i zdania limitu są odtworzeniem z S2, S4 i wzorca runnera. Kontrola zapisuje `limit: nie dotyczy`. Rozstrzyga prawdziwy ekran `limit` w odbiorze epiki.
+status: open
+
+### DW-87: Zmierzony jest tylko pierwszy z 4 profili konta, więc profil lądujący na innej ścieżce, np. dziecięcy, dałby `null`, a po 10 s `error`, root, na zdrowej stronie.
+origin: spec-deferred 129a4d45ef02
+location: web/page/drivers/netflix/driver.ts (BROWSE_PATH); tools/check-netflix-screens.ps1 (Wait-Browse); tools/netflix-dump-screens.mjs (capture)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-netflixa-na-oczyszczonych-fixture-a-plan.md`
+reason: Oba narzędzia klikają pierwszy kafelek, a `BROWSE_PATH` zna tylko `/browse`, `/latest` i `/games`. Nie wiadomo, czy inny profil ląduje poza nimi. Rozstrzyga odczyt `pageScreen` po wyborze pozostałych profili w odbiorze epiki; tu bez pomiaru, bo wybór innego profilu może zmienić ostatnio używany profil konta.
+status: open

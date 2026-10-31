@@ -1,0 +1,205 @@
+// @vitest-environment jsdom
+// Plik jest poza `tsc` (tsconfig.json: exclude), bo importuje skrypt `.mjs` bez deklaracji typów. Treści „z konta” są tu zmyślone.
+import { describe, expect, it } from 'vitest';
+import { CARD_KINDS, CONTROLS, KEPT_UIA, sanitizeFixture } from '../../../scripts/sanitize-fixture.mjs';
+import { netflixDriver } from './driver';
+import { findForbidden } from './fixture-guard';
+
+const TITLE = 'Tajny Film Zeta';
+const PROFILE = 'Ania Kowalska';
+const VIDEO_ID = '81234567';
+const PROFILE_ID = 'QWERTYUIOPASDFGH';
+const SECRETS = [TITLE, PROFILE, VIDEO_ID, PROFILE_ID, 'Tajny', 'Kowalska', 'sekret'];
+
+// Każdy atrybut i każdy tekst niesie sekret, także na elementach, które zostają.
+const everywhere = `class="${TITLE}" id="${TITLE}" title="${TITLE}" alt="${TITLE}" aria-labelledby="${TITLE}" aria-description="${TITLE}" data-x="${TITLE}" name="${TITLE}" value="${TITLE}" placeholder="${TITLE}" dir="${TITLE}" lang="${TITLE}" src="https://sekret.test/${VIDEO_ID}" srcset="${TITLE}" style="color: red" poster="${TITLE}" onclick="${TITLE}"`;
+
+const dump = `<!doctype html>
+<html lang="en-PL" class="${TITLE}">
+<head><title>${TITLE}</title><meta name="x" content="${TITLE}"><style>.a { content: '${TITLE}'; }</style><script data-uia="https://sekret.test/${VIDEO_ID}">var a = '${TITLE}';</script></head>
+<body class="${TITLE}" style="overflow: hidden">
+  <!-- ${TITLE} -->
+  <nav data-uia="navigation" ${everywhere}>${TITLE}
+    <a data-uia="nav-home" href="/browse?sekret=${VIDEO_ID}" aria-label="${TITLE}" ${everywhere}>${TITLE}</a>
+    <a data-uia="navigation+profile-menu+switch-profile-${PROFILE_ID}" href="/account/profile/transfer/${PROFILE_ID}">${PROFILE}</a>
+    <a data-uia="${TITLE} footer-link" href="/${TITLE}">${TITLE}</a>
+  </nav>
+  <div data-uia="profile-gate-screen">
+    <div data-uia="profile-selector">
+      <button data-uia="profile-selector+tile-${PROFILE_ID}" aria-label="${PROFILE}" type="button" tabindex="0">${PROFILE}</button>
+      <button data-uia="profile-selector+tile-B" aria-label="${PROFILE}">${PROFILE}</button>
+      <button data-uia="profile-selector+tile-C" aria-label="${PROFILE}">${PROFILE}</button>
+      <button data-uia="profile-selector+tile-D" aria-label="${PROFILE}">${PROFILE}</button>
+      <button data-uia="profile-selector+tile-E" aria-label="${PROFILE}">${PROFILE}</button>
+    </div>
+  </div>
+  <div class="wrapper">
+    <div data-uia="browse-page-sections">
+      ${[1, 2, 3, 4]
+        .map(
+          (row) => `<section data-uia="carousel-row-section-${row}" aria-labelledby="${TITLE}"><h2>${TITLE}</h2>
+            <div data-uia="carousel-scroller"><button data-uia="carousel-hawkins-left-button" aria-label="${TITLE}" tabindex="-1" type="${TITLE}"></button>
+            ${Array.from({ length: 10 }, () => `<div class="${TITLE}"><a data-uia="standard-card" href="/title/${VIDEO_ID}" aria-label="${TITLE}" tabindex="0" ${everywhere}>${TITLE}<img alt="${TITLE}" src="https://sekret.test/a.png"></a></div>`).join('')}
+            </div></section>`,
+        )
+        .join('')}
+    </div>
+  </div>
+  <section data-uia="gallery">
+    ${Array.from({ length: 10 }, () => `<a data-uia="cloud-game-card" href="/search?q=${TITLE}&jbv=${VIDEO_ID}" aria-label="${TITLE}"></a>`).join('')}
+    <a data-uia="${TITLE}-card" href="/title/${VIDEO_ID}" aria-label="${TITLE}"></a>
+  </section>
+  <div data-uia="modal-motion-container-DETAIL_MODAL" role="dialog" aria-modal="true" aria-labelledby="${TITLE}" tabindex="-1">
+    <a data-uia="play-button" href="/watch/${VIDEO_ID}" aria-label="${TITLE}" role="${TITLE}">${TITLE}</a>
+    <span data-uia="previewModal-closebtn" role="button" aria-label="${TITLE}" title="${TITLE}"></span>
+    <p data-uia="preview-modal-synopsis">${TITLE}</p>
+  </div>
+  <div data-uia="watch-video"><div data-uia="control-play-pause-pause" aria-label="${TITLE}"><svg data-uia="control-play-pause-pause"><title>${TITLE}</title></svg></div><video src="https://sekret.test/${VIDEO_ID}" aria-label="${TITLE}" poster="${TITLE}"></video></div>
+  <input data-uia="field-userLoginId" type="email" value="osoba@sekret.test" name="${TITLE}">
+  <input data-uia="field-password" type="password" value="${TITLE}">
+  <iframe src="https://sekret.test/"></iframe>
+</body>
+</html>`;
+
+const sanitize = (html: string = dump) => sanitizeFixture(window, html, { screen: 'browse', date: '2026-10-31' });
+const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
+
+describe('sanitizeFixture', () => {
+  it('wynik nie ma żadnego ciągu ze zrzutu i przechodzi strażnika', () => {
+    const fixture = sanitize();
+
+    for (const secret of SECRETS) expect(fixture).not.toContain(secret);
+    expect(findForbidden(fixture)).toEqual([]);
+  });
+
+  it('pierwszy węzeł to komentarz ze znacznikiem, a html ma lang="pl"', () => {
+    const document = parse(sanitize());
+
+    expect(document.firstChild?.nodeType).toBe(Node.COMMENT_NODE);
+    expect(document.firstChild?.nodeValue?.trim()).toBe('Zrzut oczyszczony: browse, 2026-10-31.');
+    expect(document.documentElement.getAttribute('lang')).toBe('pl');
+    expect(document.documentElement.getAttributeNames()).toEqual(['lang']);
+    expect(document.compatMode).toBe('CSS1Compat');
+  });
+
+  it('tekst wypada w całości', () => {
+    expect(parse(sanitize()).documentElement.textContent?.trim()).toBe('');
+  });
+
+  it('elementy spoza listy wypadają, a ich wybrane dzieci idą do najbliższego wybranego przodka', () => {
+    const document = parse(sanitize());
+
+    expect(document.querySelector('.wrapper, img, h2, iframe, svg, script, style, meta, title, p')).toBeNull();
+    const card = document.querySelector('a[data-uia="standard-card"]')!;
+    expect(card.parentElement?.getAttribute('data-uia')).toBe('carousel-scroller');
+    expect(document.querySelector('[data-uia="browse-page-sections"]')!.parentElement?.localName).toBe('body');
+  });
+
+  it('data-uia spoza listy wypada, także z sufiksem profilu i z tytułem', () => {
+    const values = [...parse(sanitize()).querySelectorAll('[data-uia]')].map((element) => element.getAttribute('data-uia'));
+
+    expect(values).not.toContain('preview-modal-synopsis');
+    expect(values.filter((value) => value!.includes('switch-profile') || value!.includes('footer-link'))).toEqual([]);
+  });
+
+  it('limity: 3 wiersze, 8 kart w wierszu, 8 kart galerii, 4 kafelki', () => {
+    const document = parse(sanitize());
+
+    const rows = [...document.querySelectorAll('[data-uia^="carousel-row-section-"]')];
+    expect(rows.map((row) => row.getAttribute('data-uia'))).toEqual(['carousel-row-section-1', 'carousel-row-section-2', 'carousel-row-section-3']);
+    for (const row of rows) expect(row.querySelectorAll('a[data-uia$="-card"]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-uia="gallery"] a[data-uia$="-card"]')).toHaveLength(8);
+    expect(document.querySelectorAll('button[data-uia^="profile-selector+tile-"]')).toHaveLength(4);
+  });
+
+  it('kafelek traci identyfikator i dostaje numer', () => {
+    const tiles = [...parse(sanitize()).querySelectorAll('button[data-uia^="profile-selector+tile-"]')];
+
+    expect(tiles.map((tile) => tile.getAttribute('data-uia'))).toEqual(Array(4).fill('profile-selector+tile-'));
+    expect(tiles.map((tile) => tile.getAttribute('aria-label'))).toEqual(['Profil 1', 'Profil 2', 'Profil 3', 'Profil 4']);
+  });
+
+  it('karta dostaje kolejny numer zamiast id, a przycisk odtwarzania /watch/<n>', () => {
+    const document = parse(sanitize());
+    const cards = [...document.querySelectorAll('[data-uia^="carousel-row-section-"] a[data-uia$="-card"]')];
+
+    expect(cards.slice(0, 3).map((card) => card.getAttribute('href'))).toEqual(['/browse?jbv=1', '/browse?jbv=2', '/browse?jbv=3']);
+    expect(cards.slice(0, 3).map((card) => card.getAttribute('aria-label'))).toEqual(['Tytuł 1', 'Tytuł 2', 'Tytuł 3']);
+    expect(document.querySelector('[data-uia="play-button"]')!.getAttribute('href')).toBe('/watch/1');
+  });
+
+  it('inne elementy nie mają href, a etykiety to Wiersz i Przycisk', () => {
+    const document = parse(sanitize());
+
+    expect(document.querySelector('[data-uia="nav-home"]')!.hasAttribute('href')).toBe(false);
+    expect(document.querySelector('[data-uia="carousel-row-section-2"]')!.getAttribute('aria-label')).toBe('Wiersz 2');
+    expect(document.querySelector('[data-uia="previewModal-closebtn"]')!.getAttribute('aria-label')).toMatch(/^Przycisk \d+$/);
+    expect(document.querySelector('[data-uia="nav-home"]')!.getAttribute('aria-label')).toMatch(/^Przycisk \d+$/);
+  });
+
+  it('nieznany rodzaj karty traci nazwę, a karta zostaje', () => {
+    const html = `<a data-uia="tajny-film-card" aria-label="${TITLE}"></a><a data-uia="ranked-card"></a>`;
+    const cards = [...parse(sanitize(html)).querySelectorAll('a')];
+
+    expect(cards.map((card) => card.getAttribute('data-uia'))).toEqual(['standard-card', 'ranked-card']);
+  });
+
+  it('przycisk odtwarzacza spoza zmierzonej listy wypada', () => {
+    const fixture = sanitize('<button data-uia="control-tajny-film"></button><button data-uia="control-play-pause-play"></button>');
+    const values = [...parse(fixture).querySelectorAll('[data-uia]')].map((element) => element.getAttribute('data-uia'));
+
+    expect(values).toEqual(['control-play-pause-play']);
+    expect(findForbidden(fixture)).toEqual([]);
+  });
+
+  it('atrybuty budowy tylko z zamkniętych zbiorów', () => {
+    const document = parse(sanitize());
+    const modal = document.querySelector('[data-uia="modal-motion-container-DETAIL_MODAL"]')!;
+
+    expect(modal.getAttributeNames().sort()).toEqual(['aria-modal', 'data-uia', 'role', 'tabindex']);
+    expect(document.querySelector('[data-uia="play-button"]')!.hasAttribute('role')).toBe(false);
+    expect(document.querySelector('[data-uia="carousel-hawkins-left-button"]')!.hasAttribute('type')).toBe(false);
+    expect(document.querySelector('[data-uia="field-userLoginId"]')!.getAttributeNames()).toEqual(['data-uia']);
+    expect(document.querySelector('[data-uia="field-password"]')!.getAttribute('type')).toBe('password');
+    expect(document.querySelector('[data-uia="field-password"]')!.hasAttribute('value')).toBe(false);
+  });
+
+  it('video zostaje bez atrybutów', () => {
+    const video = parse(sanitize()).querySelector('video')!;
+
+    expect(video.parentElement?.getAttribute('data-uia')).toBe('watch-video');
+    expect(video.getAttributeNames()).toEqual([]);
+  });
+
+  // Fixture regenerowany po zmianie DOM (AD-13) ma dać ten sam ekran, więc tu idzie świeży wynik oczyszczania, a nie plik z dysku.
+  it.each([
+    ['profiles', '/browse', '<div data-uia="profile-gate-screen"><div data-uia="profile-selector"><button data-uia="profile-selector+tile-A"></button></div></div>', { name: 'profiles', root: true }],
+    ['browse', '/browse', '<a data-uia="nav-home" href="/x"></a><div data-uia="browse-page-sections"></div>', { name: 'browse', root: true }],
+    ['modal', '/browse', '<a data-uia="nav-home"></a><div data-uia="modal-motion-container-DETAIL_MODAL"></div>', { name: 'modal', root: false }],
+    ['title', '/title/1', '<a data-uia="nav-home"></a><div data-uia="modal-motion-container-DETAIL_MODAL"></div>', { name: 'title', root: false }],
+    ['search', '/search', '<a data-uia="nav-home"></a><div data-uia="search-page"></div>', { name: 'search', root: false }],
+    ['watch', '/watch/1', '<div data-uia="watch-video"><video></video></div>', { name: 'watch', root: false }],
+  ])('driver rozpoznaje %s po oczyszczeniu', (_screen, pathname, html, expected) => {
+    expect(netflixDriver.recognizeScreen({ document: parse(sanitize(html)), location: { pathname } })).toEqual(expected);
+  });
+
+  it('logowanie po oczyszczeniu to nadal brak rozpoznania', () => {
+    const html = '<input data-uia="field-userLoginId"><input data-uia="field-password"><button data-uia="continue-button"></button>';
+    expect(netflixDriver.recognizeScreen({ document: parse(sanitize(html)), location: { pathname: '/login' } })).toBeNull();
+  });
+
+  // Listy są dwie, tu i w strażniku: wartość, którą zostawia oczyszczanie, a strażnik zna tylko ze świeżego zrzutu, też ma przejść.
+  it.each([...KEPT_UIA, ...CONTROLS, ...CARD_KINDS, 'carousel-row-section-1', 'profile-selector+tile-A'])('strażnik przyjmuje wartość, którą zostawia oczyszczanie: %s', (uia) => {
+    const fixture = sanitize(`<div data-uia="${uia}"></div>`);
+
+    expect(parse(fixture).querySelector('[data-uia]')).not.toBeNull();
+    expect(findForbidden(fixture)).toEqual([]);
+  });
+
+  it.each([
+    [{ screen: 'Tajny Film', date: '2026-10-31' }],
+    [{ screen: 'browse', date: 'Tajny Film' }],
+  ])('zły ekran albo data nie trafiają do komentarza: %j', (options) => {
+    expect(() => sanitizeFixture(window, '<div></div>', options)).toThrow();
+  });
+});

@@ -38,6 +38,12 @@ function fakeWindow(): Record<string, unknown> {
   const win: Record<string, unknown> = {
     navigator: { webdriver: false },
     addEventListener: () => {},
+    // `service: netflix` ma driver, więc runtime startuje obserwator ekranów; rozpoznawanie sprawdza bundle.dom.test.ts.
+    document: {},
+    location: { pathname: '/browse' },
+    MutationObserver: class {
+      observe() {}
+    },
   };
   win.top = win;
   return win;
@@ -55,6 +61,11 @@ function eventWindow() {
     navigator: { webdriver: false },
     console: { info: (message: string) => info.push(message) },
     __msBridge: () => {},
+    document: {},
+    location: { pathname: '/browse' },
+    MutationObserver: class {
+      observe() {}
+    },
   }) as EventTarget & Record<string, unknown>;
   win.top = win;
   return { win, info };

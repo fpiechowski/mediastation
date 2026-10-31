@@ -407,6 +407,25 @@ public partial class BrowserHostTests
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageHello");
     }
 
+    // `screen` może przyjść ze starego dokumentu, więc czekanie kończy dopiero `hello` nowego.
+    [Fact]
+    public async Task Document_screen_during_the_wait_is_logged_and_does_not_end_it()
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameLoaderId = "L2" };
+        h.Reconnects.Enqueue(next);
+        await StartOnDocument(h);
+        var reloadAt = await ReconnectAndReload(h, h.Transport, next);
+        await h.WaitLog("pageReloaded");
+
+        next.PushBinding("__msBridge", """{"v":1,"type":"screen","id":null,"payload":{"name":"browse","root":true}}""");
+        await h.WaitLog("pageScreen");
+
+        var lost = await AssertLostExactlyAtTheDeadline(h, reloadAt, posted: 2);
+        Assert.Equal("helloTimeout", lost.Data!["reason"]);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageHello" or "pageMessageRejected");
+    }
+
     // ── Inne zakończenia czekania ─────────────────────────────────────────────
 
     [Theory]
