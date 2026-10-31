@@ -3,10 +3,14 @@
 // własną kolejkę i własne `hello`. Przywrócenie z bfcache (`pageshow` z `persisted: true`) nie uruchamia skryptu
 // ponownie, dlatego ten sam runtime wysyła wtedy `hello` jeszcze raz.
 // Transport host → page (AD-7): listener zdarzenia o nazwie z configu, w domknięciu bundla, bez nowego globala.
+// `action` idzie do ServiceDrivera wybranego po `config.service`. DOM jest czytany z przekazanego okna i dopiero przy akcji,
+// bo skrypt startowy biegnie przed `documentElement`.
 import type { PageAction } from '../../contracts/generated/page-action';
 import type { PageHello } from '../../contracts/generated/page-hello';
 import { createBridge, type PageBridge } from './bridge';
+import type { ServiceDriver } from './driver';
 import type { DeliverResult } from './envelope';
+import { createFocusEngine } from './focus';
 
 /** Config od hosta (`BrowserLaunch.BuildInitScript`): binding, zdarzenie transportu, serwis i wersja drivera z manifestu. */
 export interface PageConfig {
@@ -21,6 +25,9 @@ export interface PageWindow {
   readonly top: unknown;
   readonly navigator: { readonly webdriver?: boolean };
   readonly console: { info(message: string): void };
+  readonly document: Document;
+  readonly innerWidth: number;
+  getComputedStyle(element: Element): CSSStyleDeclaration;
   addEventListener(type: 'pageshow', listener: (event: { readonly persisted: boolean }) => void): void;
   addEventListener(type: string, listener: (event: object) => void): void;
 }
@@ -34,10 +41,13 @@ export interface PageRuntime {
 const ACTION_KEYS: Record<PageAction['key'], true> = { up: true, down: true, left: true, right: true, ok: true };
 
 /** Uruchamia runtime w głównej ramce; w iframe zwraca `null` i nie wysyła niczego. */
-export function start(config: PageConfig, win: PageWindow): PageRuntime | null {
+export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Record<string, ServiceDriver>> = {}): PageRuntime | null {
   if (win !== win.top) return null;
 
   const { bridge, deliver, restartWaiting } = createBridge(win, config.binding);
+  // `hasOwn`, bo `constructor` w `config.service` to nie driver.
+  const driver = Object.hasOwn(drivers, config.service) ? drivers[config.service] : undefined;
+  const focus = createFocusEngine(win);
 
   const hello = (): void => {
     const payload: PageHello = {
@@ -62,12 +72,16 @@ export function start(config: PageConfig, win: PageWindow): PageRuntime | null {
     message.result = deliver(message.json);
   });
 
-  // Handler wpisu 6 tylko loguje na stronie. Zły payload rzuca, więc `deliver` odpowiada `error`.
+  // Zły payload i wyjątek drivera rzucają, więc `deliver` odpowiada `error`. Usługa bez drivera tylko loguje na stronie.
   bridge.receive('action', (payload) => {
     const key = (payload as Partial<PageAction> | null)?.key;
     // `typeof`, bo `hasOwn` zamienia klucz na string, a `['up']` nie jest klawiszem; `hasOwn`, bo `constructor` też nie.
     if (typeof key !== 'string' || !Object.hasOwn(ACTION_KEYS, key)) throw new Error('action: zły payload');
-    win.console.info(`[MediaStation] action ${key}`);
+    if (driver === undefined) {
+      win.console.info(`[MediaStation] action ${key}`);
+      return;
+    }
+    driver.onAction(key as PageAction['key'], { document: win.document, viewportWidth: () => win.innerWidth, focus });
   });
 
   hello();

@@ -726,3 +726,32 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-action-z-pilota-dociera-do
 severity: low
 reason: Widać go na `visible.png` z `browserhost-action-evidence-20261031-111140`, na wielojęzycznej stronie `example.com`, bez wpływu na dostarczenie `action`. Dotyczy flag i profilu przeglądarki, nie tej zmiany; znalezione przy ocenie zrzutu, nie przez soczewkę. Nie sprawdzono, czy dymek może pojawić się na Netfliksie i czy pilot może go wtedy zamknąć. Sprawdza to odbiór epiki.
 status: open
+
+### DW-80: Rozjazd wersji Vitest: `web/package.json` ma 5.0.4, a Stack 5.0.5, i nie ma tego w ledgerze.
+origin: spec-deferred d9af26ccb48c
+location: web/package.json; architecture-mediastation/architecture-mediastation.md, Stack
+source_spec: `tickets/epic-netflix-dpad/tickets/story-tracer-d-pad-przesuwa-fokus-po-browse-a-ok-otwiera-karte-plan.md`
+severity: low
+reason: Memlog epiki zostawił to dla sweepu, ale `deferred-work.md` nie ma takiego wpisu, więc sweep może tego nie podjąć. Istniało przed tą zmianą.
+status: open
+
+### DW-81: Zastój wątku strony na `/watch` nadal nie jest zmierzony, więc akcje z trzymanej strzałki mogą tam wykonać się naraz.
+origin: spec-deferred b3157638cbe5
+location: src/MediaStation.App/Hosts/Browser/BrowserHost.Transport.cs (DeliverActionAsync); wpis 13
+source_spec: `tickets/epic-netflix-dpad/tickets/story-tracer-d-pad-przesuwa-fokus-po-browse-a-ok-otwiera-karte-plan.md`
+reason: Pozycja przeniesiona z wpisu 6. Na `/browse` RTT w czterech przebiegach to p50 1,7-2,4 ms i max 2,75-150 ms, a dostarczenia kończą się przed puszczeniem klawisza. Wpis 7 nie odtwarza tytułu, żeby nie zapisywać historii konta. Rozstrzyga pomiar RTT przy trzymanej strzałce na `/watch` we wpisie 13.
+status: open
+
+### DW-82: Strażnik fixture'ów zwalnia z listy dozwolonej `class`, `id` i dalszy ciąg komentarza po znaczniku, a nie spotkał jeszcze prawdziwego zrzutu.
+origin: spec-deferred a2b0a490175c
+location: web/page/drivers/netflix/fixture-guard.ts; wpis 8
+source_spec: `tickets/epic-netflix-dpad/tickets/story-tracer-d-pad-przesuwa-fokus-po-browse-a-ok-otwiera-karte-plan.md`
+reason: Tytuł w `id` albo w komentarzu po `Odtworzone ręcznie` przejdzie, o ile nie pasuje do wzorca surowego tekstu. Nie wiadomo, czy zrzut Netflixa ma tam taką treść. Rozstrzyga przegląd pierwszego zrzutu we wpisie 8; wtedy też okaże się, czy lista atrybutów i wzorzec `href` nie są za ciasne.
+status: open
+
+### DW-83: Strażnik fixture'ów nie sprawdza też wartości `data-uia`, `aria-labelledby`, `role`, `type`, `lang`, `tabindex`, `aria-hidden` i `aria-modal`, a `href` przyjmuje dowolną ścieżkę małymi literami. DW-82
+origin: spec-deferred d8a3ce0f3532
+location: web/page/drivers/netflix/fixture-guard.ts:10,15; wpis 8
+source_spec: `tickets/epic-netflix-dpad/tickets/story-tracer-d-pad-przesuwa-fokus-po-browse-a-ok-otwiera-karte-plan.md`
+reason: `STRUCTURAL_ATTRIBUTES` przepuszcza każdą wartość tych atrybutów, o ile nie pasuje do wzorca surowego tekstu, a `ALLOWED_HREF` przyjmuje np. `/tytul-filmu`. Nie wiadomo, czy zrzut Netflixa ma tam tytuł albo nazwę profilu. Rozstrzyga przegląd pierwszego zrzutu we wpisie 8.
+status: open

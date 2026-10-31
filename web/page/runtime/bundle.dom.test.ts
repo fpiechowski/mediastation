@@ -1,0 +1,111 @@
+// Artefakt AD-6 na DOM: prawdziwy build esbuild wykonany w oknie jsdom z fixture'em Netflixa, jak robi to host
+// (BrowserLaunch.BuildInitScript). Plik jest poza `tsc` (tsconfig.json: exclude), bo potrzebuje API Node i `jsdom` bez typów.
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const script = fileURLToPath(new URL('../../scripts/build-page.mjs', import.meta.url));
+const fixturePath = fileURLToPath(new URL('../drivers/netflix/fixtures/browse.html', import.meta.url));
+// Wyrażenie hosta dla `id: t-1`, `key: up`; ten sam plik czyta BrowserHostTests.Transport.cs.
+const expressionPath = fileURLToPath(new URL('../../../tools/fixtures/page-deliver-expression.txt', import.meta.url));
+
+let dir = '';
+let bundle = '';
+let html = '';
+let upExpression = '';
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'ms-page-bundle-dom-'));
+  const outfile = join(dir, 'runtime.js');
+  execFileSync(process.execPath, [script, '--outfile', outfile], { stdio: 'pipe' });
+  bundle = readFileSync(outfile, 'utf8');
+  html = readFileSync(fixturePath, 'utf8');
+  upExpression = readFileSync(expressionPath, 'utf8').trim();
+}, 60_000);
+
+afterAll(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+});
+
+const config = { binding: '__msBridge', deliverEvent: '__msDeliver', service: 'netflix', driverVersion: '0.0.0' };
+
+function initScript(file: string): string {
+  return `(function (__msPageConfig) {\n${file}\n})(${JSON.stringify(config)});`;
+}
+
+// Te same znaki co w pliku wyrażenia: cudzysłowy JSON jako \u0022, żeby wyrażenie było literałem JS.
+function expressionFor(id: string, key: string): string {
+  return upExpression.replace('t-1', id).replace('\\u0022up\\u0022', `\\u0022${key}\\u0022`);
+}
+
+function loadPage() {
+  const dom = new JSDOM(html, { url: 'https://www.netflix.com/browse', runScripts: 'outside-only' });
+  const win = dom.window;
+  win.innerWidth = 1920;
+  const info: string[] = [];
+  win.console.info = (message: string) => info.push(message);
+  win.__msBridge = () => {};
+
+  for (const row of win.document.querySelectorAll('section')) {
+    [...row.querySelectorAll('a')].forEach((card: { getBoundingClientRect: unknown; scrollIntoView: unknown }, index: number) => {
+      const left = 60 + index * 256;
+      card.getBoundingClientRect = () => ({ left, right: left + 248, width: 248 });
+      card.scrollIntoView = () => {};
+    });
+  }
+
+  const cards = [...win.document.querySelectorAll('a[data-uia$="-card"]')] as Array<HTMLElement & { clicks?: number }>;
+  for (const card of cards) {
+    card.addEventListener('click', (event: Event) => {
+      event.preventDefault();
+      card.clicks = (card.clicks ?? 0) + 1;
+    });
+  }
+
+  const ringed = () => cards.filter((card) => card.style.getPropertyValue('box-shadow') !== '');
+  return { win, cards, ringed, info };
+}
+
+describe('page bundle na oknie jsdom z fixture’em', () => {
+  it('ring po up z wyrażenia hosta, ruch po right, klik po ok, bez nowych kluczy window', () => {
+    const { win, cards, ringed, info } = loadPage();
+
+    win.eval(initScript(bundle));
+    const keys = Object.keys(win).sort();
+
+    expect(win.eval(upExpression)).toBe('handled');
+    expect(ringed()).toEqual([cards[0]]);
+
+    expect(win.eval(expressionFor('t-2', 'right'))).toBe('handled');
+    expect(ringed()).toEqual([cards[1]]);
+    expect(cards[0]!.style.getPropertyValue('box-shadow')).toBe('');
+
+    expect(win.eval(expressionFor('t-3', 'ok'))).toBe('handled');
+    expect(cards.map((card) => card.clicks ?? 0)).toEqual(cards.map((_, index) => (index === 1 ? 1 : 0)));
+
+    expect(info).toEqual([]);
+    expect(Object.keys(win).sort()).toEqual(keys);
+    expect(keys).not.toContain('__msDeliver');
+  });
+
+  it('start bez akcji nie dotyka strony', () => {
+    const { win, ringed } = loadPage();
+    const before = win.document.documentElement.outerHTML;
+
+    win.eval(initScript(bundle));
+
+    expect(ringed()).toEqual([]);
+    expect(win.document.documentElement.outerHTML).toBe(before);
+  });
+
+  it('plik ma selektor drivera i nie ma treści fixture’a', () => {
+    expect(bundle).toContain('carousel-row-section');
+    expect(bundle).not.toContain('browse-page-sections');
+    expect(bundle).not.toContain('Tytuł');
+    expect(bundle).not.toContain('findForbidden');
+  });
+});
