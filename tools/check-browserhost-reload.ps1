@@ -277,7 +277,7 @@ function Send-PageEvaluate {
 
 function Invoke-PageEvaluate {
     # One short-lived CDP connection and one Runtime.evaluate; the reply with id 1 is the only message without Runtime.enable.
-    # A tool of this check, not the product: src never calls Runtime.evaluate.
+    # This connection is the tool's own; the product's only Runtime.evaluate is the AD-7 transport in BrowserHost.Transport.cs.
     param([string]$Expression)
     $cts = New-Object System.Threading.CancellationTokenSource 10000
     $socket = $null

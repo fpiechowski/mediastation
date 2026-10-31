@@ -1,8 +1,7 @@
 // Most PageRuntime ↔ host (AD-6, AD-7), niezależny od transportu.
 // Page → host: koperty czekają w kolejce FIFO, dopóki binding hosta (`Runtime.addBinding`, ponawiany po nawigacji
-// głównej ramki) nie stanie się funkcją. Host → page: `deliver(json)` z dowolnego transportu (dokłada go
-// epic-netflix-dpad); tu jest tylko kontrakt strony: walidacja, duplikaty, jeden handler na `type`
-// i odrzucanie spóźnionych odpowiedzi.
+// głównej ramki) nie stanie się funkcją. Host → page: `deliver(json)` woła listener transportu z runtime.ts (AD-7);
+// tu jest tylko kontrakt strony: walidacja, duplikaty, jeden handler na `type` i odrzucanie spóźnionych odpowiedzi.
 import { envelope, parseInbound, type DeliverResult } from './envelope';
 
 /** Limit kolejki wychodzącej; przy pełnej kolejce wypada najstarsza koperta. */

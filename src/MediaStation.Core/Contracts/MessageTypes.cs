@@ -24,6 +24,7 @@ public static class MessageTypes
         typeof(StopApp),
         typeof(ProbeExisting),
         typeof(RenewSession),
+        typeof(SendPageAction),
         typeof(ActivateWindow),
         typeof(MinimizeWindow),
         typeof(ShowShell),

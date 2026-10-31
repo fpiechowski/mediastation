@@ -13,10 +13,19 @@ public sealed partial class Orchestrator
     /// Action z InputHub: Home jest obsługiwany jak dotąd (<see cref="OnHome"/>) i zawsze trafia też do Shell,
     /// także gdy nic nie zmienił. Pozostałe Actions Shell dostaje tylko w trybie <c>shell</c> (AD-8): strzałki
     /// (<c>press</c>/<c>repeat</c>), Ok (<c>press</c>/<c>long</c>) i Back (<c>press</c>). W trybie <c>app</c>/<c>osk</c>
-    /// wejście należy do aplikacji, więc <see cref="OrchestratorResult.Actions"/> zostaje puste.
+    /// wejście należy do aplikacji, więc <see cref="OrchestratorResult.Actions"/> zostaje puste. W trybie <c>app</c> z
+    /// aplikacją <c>web</c> na pierwszym planie strzałki (<c>press</c>/<c>repeat</c>) i Ok (<c>press</c>) idą do strony jako
+    /// <see cref="SendPageAction"/> (AD-7), bez snapshotu; <c>Back</c> i <c>Keyboard</c> do strony nie idą.
     /// </summary>
     private OrchestratorResult OnAction(ActionMessage action)
     {
+        if (_mode == InputMode.App
+            && PageKeyOf(action) is { } key
+            && _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground) is { Type: AppType.Web } app)
+        {
+            return new OrchestratorResult([new SendPageAction(NextCmdId(), app.AppId, key)], null);
+        }
+
         var result = OnHome(action);
         var forward = action.Kind == ActionKind.Home || (_mode == InputMode.Shell && IsShellAction(action));
         return forward ? result with { Actions = [action] } : result;
@@ -29,6 +38,17 @@ public sealed partial class Orchestrator
         ActionKind.Ok => action.Phase is ActionPhase.Press or ActionPhase.Long,
         ActionKind.Back => action.Phase == ActionPhase.Press,
         _ => false,
+    };
+
+    /// <summary>Klawisz strony dla Action albo <c>null</c>, gdy ta Action nie idzie do strony (AD-8).</summary>
+    private static PageActionKey? PageKeyOf(ActionMessage action) => (action.Kind, action.Phase) switch
+    {
+        (ActionKind.Up, ActionPhase.Press or ActionPhase.Repeat) => PageActionKey.Up,
+        (ActionKind.Down, ActionPhase.Press or ActionPhase.Repeat) => PageActionKey.Down,
+        (ActionKind.Left, ActionPhase.Press or ActionPhase.Repeat) => PageActionKey.Left,
+        (ActionKind.Right, ActionPhase.Press or ActionPhase.Repeat) => PageActionKey.Right,
+        (ActionKind.Ok, ActionPhase.Press) => PageActionKey.Ok,
+        _ => null,
     };
 
     /// <summary>

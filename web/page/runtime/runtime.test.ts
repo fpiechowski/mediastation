@@ -3,22 +3,31 @@ import { start, type PageConfig, type PageWindow } from './runtime';
 
 type Binding = (json: string) => void;
 type PageShow = (event: { readonly persisted: boolean }) => void;
+type Deliver = (event: object) => void;
 
-const config: PageConfig = { binding: '__msBridge', service: 'netflix', driverVersion: '0.0.0' };
+const config: PageConfig = { binding: '__msBridge', deliverEvent: '__msDeliver', service: 'netflix', driverVersion: '0.0.0' };
 
 interface FakeWindow extends PageWindow {
   [key: string]: unknown;
   pageshow: PageShow[];
+  delivers: Deliver[];
+  info: string[];
 }
 
 function fakeWindow(webdriver: unknown = false, inFrame = false): FakeWindow {
   const pageshow: PageShow[] = [];
+  const delivers: Deliver[] = [];
+  const info: string[] = [];
   const win: FakeWindow = {
     top: null,
     navigator: { webdriver } as { webdriver?: boolean },
+    console: { info: (message: string) => info.push(message) },
     pageshow,
-    addEventListener(type: string, listener: PageShow) {
-      if (type === 'pageshow') pageshow.push(listener);
+    delivers,
+    info,
+    addEventListener(type: string, listener: (event: never) => void) {
+      if (type === 'pageshow') pageshow.push(listener as PageShow);
+      if (type === config.deliverEvent) delivers.push(listener as Deliver);
     },
   };
   (win as { top: unknown }).top = inFrame ? {} : win;
@@ -89,6 +98,7 @@ describe('PageRuntime.start', () => {
 
     expect(binding).not.toHaveBeenCalled();
     expect(win.pageshow).toHaveLength(0);
+    expect(win.delivers).toHaveLength(0);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -157,5 +167,81 @@ describe('PageRuntime.start', () => {
 
     expect(runtime.deliver('{"v":1,"type":"back","id":"7","payload":null}')).toBe('handled');
     expect(parsed(binding)[1]).toEqual({ v: 1, type: 'backResult', id: '7', payload: { handled: true } });
+  });
+});
+
+describe('PageRuntime: transport i handler action', () => {
+  const action = (id: string, payload: unknown) => JSON.stringify({ v: 1, type: 'action', id, payload });
+
+  it.each(['up', 'down', 'left', 'right', 'ok'])('action %s daje handled i wpis w konsoli', (key) => {
+    const win = fakeWindow();
+    const runtime = start(config, win)!;
+
+    expect(runtime.deliver(action('a', { key }))).toBe('handled');
+    expect(win.info).toEqual([`[MediaStation] action ${key}`]);
+  });
+
+  it.each([[null], [{}], [{ key: 'back' }], [{ key: 1 }], ['up'], [[]], [{ key: 'constructor' }], [{ key: 'toString' }], [{ key: '__proto__' }], [{ key: ['up'] }]])('zły payload %j daje error i brak wpisu', (payload) => {
+    const win = fakeWindow();
+    const runtime = start(config, win)!;
+
+    expect(runtime.deliver(action('a', payload))).toBe('error');
+    expect(win.info).toEqual([]);
+  });
+
+  it('console.info jest czytane w chwili wywołania, więc podmiana na stronie działa', () => {
+    const win = fakeWindow();
+    const runtime = start(config, win)!;
+    const late: string[] = [];
+    (win as { console: unknown }).console = { info: (message: string) => late.push(message) };
+
+    expect(runtime.deliver(action('a', { key: 'ok' }))).toBe('handled');
+    expect(late).toEqual(['[MediaStation] action ok']);
+    expect(win.info).toEqual([]);
+  });
+
+  it('listener zapisuje wynik deliver w detail', () => {
+    const win = fakeWindow();
+    start(config, win);
+    const detail = { json: action('a', { key: 'up' }), result: null as unknown };
+
+    win.delivers[0]!({ detail });
+
+    expect(detail.result).toBe('handled');
+    expect(win.info).toEqual(['[MediaStation] action up']);
+  });
+
+  it('listener przekazuje też wynik odrzucenia', () => {
+    const win = fakeWindow();
+    start(config, win);
+    const detail = { json: action('a', { key: 'up' }), result: null as unknown };
+    const again = { json: detail.json, result: null as unknown };
+    const invalid = { json: { v: 1 }, result: null as unknown };
+
+    win.delivers[0]!({ detail });
+    win.delivers[0]!({ detail: again });
+    win.delivers[0]!({ detail: invalid });
+
+    expect(again.result).toBe('duplicate');
+    expect(invalid.result).toBe('invalid');
+    expect(win.info).toHaveLength(1);
+  });
+
+  it.each([[{}], [{ detail: undefined }], [{ detail: null }], [{ detail: 5 }], [{ detail: 'x' }]])(
+    'zdarzenie %j nic nie robi i nie rzuca',
+    (event) => {
+      const win = fakeWindow();
+      start(config, win);
+
+      expect(() => win.delivers[0]!(event)).not.toThrow();
+      expect(win.info).toEqual([]);
+    },
+  );
+
+  it('nazwa zdarzenia pochodzi z configu', () => {
+    const win = fakeWindow();
+    start({ ...config, deliverEvent: 'inne' }, win);
+
+    expect(win.delivers).toHaveLength(0);
   });
 });

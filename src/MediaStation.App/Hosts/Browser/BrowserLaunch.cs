@@ -200,17 +200,20 @@ internal static class BrowserLaunch
     /// Skrypt <c>Page.addScriptToEvaluateOnNewDocument</c>: bundle IIFE z <c>runtime.js</c> dosłownie, owinięty w funkcję
     /// z configiem JSON jako parametrem, <c>(function (__msPageConfig) {\n&lt;plik&gt;\n})(&lt;config&gt;);</c> (AD-6).
     /// Plik nie jest zmieniany: końcowy średnik albo komentarz <c>//</c> w poprawionym ręcznie pliku zostaje bezpieczny,
-    /// bo przed zamknięciem funkcji jest nowa linia. Strona nie dostaje globalnej nazwy poza bindingiem hosta.
+    /// bo przed zamknięciem funkcji jest nowa linia. Strona nie dostaje globalnej nazwy poza bindingiem hosta, a nazwa
+    /// zdarzenia transportu <paramref name="deliverEvent"/> (AD-7) dochodzi w configu i zostaje w domknięciu bundla.
     /// </summary>
-    public static string BuildInitScript(string runtimeSource, string binding, string service, string? driverVersion)
+    public static string BuildInitScript(string runtimeSource, string binding, string deliverEvent, string service, string? driverVersion)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeSource);
         ArgumentException.ThrowIfNullOrWhiteSpace(binding);
+        ArgumentException.ThrowIfNullOrWhiteSpace(deliverEvent);
         ArgumentException.ThrowIfNullOrWhiteSpace(service);
 
         var config = JsonSerializer.Serialize(new Dictionary<string, string?>
         {
             ["binding"] = binding,
+            ["deliverEvent"] = deliverEvent,
             ["service"] = service,
             ["driverVersion"] = driverVersion,
         });

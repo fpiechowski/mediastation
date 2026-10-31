@@ -15,8 +15,9 @@ public abstract record Intent : IOrchestratorMessage;
 /// <summary>
 /// Baza komend z Orchestratora do wykonawców (AD-4). Każda komenda ma <see cref="CmdId"/>,
 /// a wykonawca odpowiada <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>.
-/// Wyjątkami są <see cref="ProbeExisting"/> i <see cref="RenewSession"/>: obie są fire-and-forget,
-/// a cisza hosta jest poprawną odpowiedzią (sonda bez żywej aplikacji, odświeżenie sesji bez wyniku).
+/// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/> i <see cref="SendPageAction"/>: wszystkie są
+/// fire-and-forget, a cisza hosta jest poprawną odpowiedzią (sonda bez żywej aplikacji, odświeżenie sesji bez wyniku,
+/// akcja strony z wynikiem tylko w logu).
 /// </summary>
 /// <param name="CmdId">Identyfikator komendy nadawany przez Orchestrator; zawsze pierwsze pole payloadu.</param>
 public abstract record Command([property: JsonPropertyOrder(-1)] long CmdId);

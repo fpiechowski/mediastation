@@ -463,7 +463,6 @@ public partial class BrowserHostTests
     [InlineData("--remote-allow-origins")]
     [InlineData("\"--remote-debugging-address")]
     [InlineData("\"--enable-automation")]
-    [InlineData("\"Runtime.evaluate\"")]
     public void Forbidden_cdp_literal_is_absent_from_app_sources(string literal)
     {
         var src = Path.Combine(RepoRoot(), "src");
@@ -474,5 +473,23 @@ public partial class BrowserHostTests
             .ToList();
 
         Assert.Empty(offenders);
+    }
+
+    // AD-1: `Runtime.evaluate` tylko jako transport AD-7, jedno wyrażenie w jednym pliku hosta.
+    [Fact]
+    public void Runtime_evaluate_literal_is_in_exactly_one_app_source_file_exactly_once()
+    {
+        const string literal = "\"Runtime.evaluate\"";
+        var src = Path.Combine(RepoRoot(), "src");
+        var hits = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Select(f => (File: f, Count: File.ReadAllText(f).Split(literal).Length - 1))
+            .Where(hit => hit.Count > 0)
+            .ToList();
+
+        var (file, count) = Assert.Single(hits);
+        Assert.Equal("BrowserHost.Transport.cs", Path.GetFileName(file));
+        Assert.Equal(1, count);
     }
 }

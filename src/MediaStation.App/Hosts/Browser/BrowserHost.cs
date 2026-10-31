@@ -68,6 +68,9 @@ internal interface IBrowserProcessLauncher
 /// <c>Page.reload</c> bez UI, a brak <c>hello</c> w <c>cdpReconnectTimeout</c> od reloadu daje <c>cdpLost</c> i
 /// <see cref="CdpLost"/>, czyli <c>Failed</c> i J4. Ten sam dokument nie jest ruszany, a adopcja i pierwszy reconnect bez
 /// znanego dokumentu tylko zapisują odniesienie.
+/// Story 7.6 (AD-1, AD-7): <see cref="SendPageAction"/> idzie do strony jednym <c>Runtime.evaluate</c> ze zdarzeniem
+/// <c>__msDeliver</c>. Host nie czeka na stronę, niczego nie buforuje ani nie ponawia po przerwie CDP, a wynik zostaje w
+/// logu: <c>pageActionDelivered</c> albo <c>pageActionDropped</c> z powodem. Kod jest w <c>BrowserHost.Transport.cs</c>.
 /// Sam nigdy nie pokazuje, nie wynosi i nie minimalizuje okien (AD-14, AD-15). Metody portu tylko zlecają pracę
 /// w tle i nie rzucają przez granicę portu (AD-4).
 /// </summary>

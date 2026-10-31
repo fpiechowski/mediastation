@@ -704,3 +704,25 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-dev-harness-przestaje-uruc
 severity: low
 reason: UM760 ma 3840x2160 przy skali 200%, a proces skryptu widzi 1920x1080: `re-entry-3.png` pokazuje przyciętą stronę, choć Win32 zgłasza okno `0,0,1920,1080` pokrywające monitor. Plik z pierwszego przebiegu tracera (`browserhost-tracer-evidence-20261029-152754`) ma ten sam rozmiar, więc nie jest to skutek tej story. Werdykty opierają się na geometrii z Win32, nie na zrzucie, ale zrzut nie dowodzi, że prawa i dolna część ekranu są poprawne.
 status: open
+
+### DW-77: Po zastoju wątku strony wszystkie czekające `Runtime.evaluate` wykonują się naraz, więc trzymana strzałka może po wpisie 7 przeskoczyć fokus.
+origin: spec-deferred b17229162fe6
+location: src/MediaStation.App/Hosts/Browser/BrowserHost.Transport.cs (DeliverActionAsync); wpis 7
+source_spec: `tickets/epic-netflix-dpad/tickets/story-action-z-pilota-dociera-do-strony-transportem-host-strona-plan.md`
+reason: Żywa kontrola dała ok. 6 powtórzeń na sekundę, host nie ogranicza akcji w locie, a `PageAction` nie ma czasu, po którym strona odrzuciłaby starą akcję. Dziś handler tylko loguje, więc nikt tego nie zobaczy. Nie wiadomo, czy Netflix zatrzymuje wątek na tyle długo: zastój 2 s zmierzono tylko lokalnie, na stronie testowej. Rozstrzyga pomiar RTT `evaluate` przy trzymanej strzałce na `/browse` i `/watch` we wpisie 7 oraz obserwacja, czy fokus przeskakuje po puszczeniu klawisza.
+status: open
+
+### DW-78: `console.info('[MediaStation] action <key>')` pokazuje skryptom strony nazwę produktu i każde naciśnięcie, a żaden wpis nie każe tego usunąć.
+origin: spec-deferred a06d83edfdec
+location: web/page/runtime/runtime.ts (handler action); wpis 7
+source_spec: `tickets/epic-netflix-dpad/tickets/story-action-z-pilota-dociera-do-strony-transportem-host-strona-plan.md`
+reason: AD-1 i AD-7 ograniczają ślad na stronie, a skrypt owijający `console.info` zobaczy ten wiersz; sama kontrola tej story właśnie tak go czyta. Wiersz wynika z logującego handlera z ticketu i z macierzy planu. Wpis 7 przekazuje `action` driverowi, ale jego tekst nie mówi o usunięciu wiersza, a od tego wiersza zależą asercje `tools/check-browserhost-action.ps1`. Nie wiadomo, czy Netflix zbiera konsolę. Rozstrzyga decyzja we wpisie 7: usunąć wiersz i dać kontroli inny dowód albo sprawdzić, czy strona owija `console.info`.
+status: open
+
+### DW-79: Edge na świeżym profilu pokazuje w kiosku dymek „Przetłumacz stronę”, który zasłania róg strony.
+origin: spec-deferred ac59dbd95d57
+location: src/MediaStation.App/Hosts/Browser/BrowserLaunch.cs (flagi AD-1)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-action-z-pilota-dociera-do-strony-transportem-host-strona-plan.md`
+severity: low
+reason: Widać go na `visible.png` z `browserhost-action-evidence-20261031-111140`, na wielojęzycznej stronie `example.com`, bez wpływu na dostarczenie `action`. Dotyczy flag i profilu przeglądarki, nie tej zmiany; znalezione przy ocenie zrzutu, nie przez soczewkę. Nie sprawdzono, czy dymek może pojawić się na Netfliksie i czy pilot może go wtedy zamknąć. Sprawdza to odbiór epiki.
+status: open
