@@ -13,12 +13,14 @@ interface FakeWindow extends PageWindow {
   pageshow: PageShow[];
   delivers: Deliver[];
   info: string[];
+  listening: Array<{ type: string; options: unknown; listener: (event: object) => void }>;
 }
 
 function fakeWindow(webdriver: unknown = false, inFrame = false): FakeWindow {
   const pageshow: PageShow[] = [];
   const delivers: Deliver[] = [];
   const info: string[] = [];
+  const listening: FakeWindow['listening'] = [];
   const win: FakeWindow = {
     top: null,
     navigator: { webdriver } as { webdriver?: boolean },
@@ -29,13 +31,16 @@ function fakeWindow(webdriver: unknown = false, inFrame = false): FakeWindow {
       observe() {}
     } as unknown as typeof MutationObserver,
     innerWidth: 1920,
+    performance: { now: () => 0 },
     getComputedStyle: () => ({}) as CSSStyleDeclaration,
     pageshow,
     delivers,
     info,
-    addEventListener(type: string, listener: (event: never) => void) {
+    listening,
+    addEventListener(type: string, listener: (event: never) => void, options?: unknown) {
       if (type === 'pageshow') pageshow.push(listener as PageShow);
       if (type === config.deliverEvent) delivers.push(listener as Deliver);
+      listening.push({ type, options, listener: listener as (event: object) => void });
     },
   };
   (win as { top: unknown }).top = inFrame ? {} : win;
@@ -259,7 +264,7 @@ describe('PageRuntime: transport i handler action', () => {
 
 describe('PageRuntime: wybór drivera', () => {
   const action = (id: string, payload: unknown) => JSON.stringify({ v: 1, type: 'action', id, payload });
-  const driverWith = (onAction: ServiceDriver['onAction']): ServiceDriver => ({ onAction, recognizeScreen: () => null });
+  const driverWith = (onAction: ServiceDriver['onAction']): ServiceDriver => ({ onAction, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false });
 
   it.each(['up', 'down', 'left', 'right', 'ok'])('action %s idzie do drivera usługi, a console.info milczy', (key) => {
     const win = fakeWindow();
@@ -307,7 +312,7 @@ describe('PageRuntime: wybór drivera', () => {
     expect(onAction).not.toHaveBeenCalled();
   });
 
-  it('przy starcie podaje tylko referencję document, a treść DOM i innerWidth czyta akcja albo sprawdzenie ekranu, z przekazanego okna', () => {
+  it('przy starcie podaje tylko referencję document, a treść DOM czyta akcja albo sprawdzenie ekranu, z przekazanego okna', () => {
     const win = fakeWindow();
     const reads: string[] = [];
     const document = {} as Document;
@@ -326,13 +331,95 @@ describe('PageRuntime: wybór drivera', () => {
     const seen: unknown[] = [];
     const runtime = start(config, win, {
       netflix: driverWith((_key, api) => {
-        seen.push(api.document, api.viewportWidth());
+        seen.push(api.document, 'viewportWidth' in api);
       }),
     })!;
 
     expect(reads).toEqual(['document']);
     runtime.deliver(action('a', { key: 'up' }));
 
-    expect(seen).toEqual([document, 1280]);
+    expect(seen).toEqual([document, false]);
+    expect(reads).not.toContain('innerWidth');
+  });
+});
+
+describe('PageRuntime: surowe klawisze i kursor', () => {
+  const KEY_EVENTS = ['keydown', 'keypress', 'keyup'];
+  const POINTER_EVENTS = ['mousemove', 'mousedown', 'wheel'];
+  const listening = (win: FakeWindow, types: string[]) => win.listening.filter(({ type }) => types.includes(type)).map(({ type }) => type);
+  const driver = (passesRawKeys: ServiceDriver['passesRawKeys'] = () => false): ServiceDriver => ({ onAction: () => {}, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys });
+
+  class FakeSheet {
+    disabled = false;
+    replaceSync() {}
+  }
+
+  function withSheets(win: FakeWindow): FakeWindow {
+    (win as { CSSStyleSheet: unknown }).CSSStyleSheet = FakeSheet;
+    win.document.adoptedStyleSheets = [];
+    return win;
+  }
+
+  it('usługa z driverem połyka klawisze w capture i pyta driver o bieżący ekran', () => {
+    const win = fakeWindow();
+    const passesRawKeys = vi.fn<ServiceDriver['passesRawKeys']>(() => false);
+    start(config, win, { netflix: driver(passesRawKeys) });
+
+    expect(listening(win, KEY_EVENTS)).toEqual(KEY_EVENTS);
+    const handler = win.listening.find(({ type }) => type === 'keydown')!;
+    expect(handler.options).toBe(true);
+    const preventDefault = vi.fn();
+    handler.listener({ key: 'ArrowDown', target: null, preventDefault, stopImmediatePropagation: () => {} });
+
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(passesRawKeys).toHaveBeenCalledExactlyOnceWith({ document: win.document, location: win.location });
+  });
+
+  it('usługa bez drivera: klawisze bez nasłuchu', () => {
+    const win = fakeWindow();
+    start({ ...config, service: 'browserhost-sample' }, win, { netflix: driver() });
+
+    expect(listening(win, KEY_EVENTS)).toEqual([]);
+  });
+
+  it.each([
+    ['z driverem', 'netflix'],
+    ['bez drivera', 'browserhost-sample'],
+  ])('pointer blocked %s: kursor schowany', (_name, service) => {
+    const win = withSheets(fakeWindow());
+    start({ ...config, service, pointer: 'blocked' }, win, { netflix: driver() });
+
+    expect(listening(win, POINTER_EVENTS)).toEqual(POINTER_EVENTS);
+    expect(win.document.adoptedStyleSheets).toHaveLength(1);
+  });
+
+  it('pointer brak w configu: jak blocked', () => {
+    const win = withSheets(fakeWindow());
+    start(config, win, { netflix: driver() });
+
+    expect(win.document.adoptedStyleSheets).toHaveLength(1);
+  });
+
+  it('pointer allowed: bez arkusza i bez nasłuchu', () => {
+    const win = withSheets(fakeWindow());
+    start({ ...config, pointer: 'allowed' }, win, { netflix: driver() });
+
+    expect(listening(win, POINTER_EVENTS)).toEqual([]);
+    expect(win.document.adoptedStyleSheets).toEqual([]);
+  });
+
+  it('brak CSSStyleSheet: runtime i action działają dalej', () => {
+    const win = fakeWindow();
+    const runtime = start({ ...config, service: 'browserhost-sample' }, win)!;
+
+    expect(runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up' } }))).toBe('handled');
+    expect(win.info).toEqual(['[MediaStation] action up']);
+  });
+
+  it('iframe: bez nasłuchu klawiszy i wskaźnika', () => {
+    const win = withSheets(fakeWindow(false, true));
+    start(config, win, { netflix: driver() });
+
+    expect(win.listening).toEqual([]);
   });
 });

@@ -171,7 +171,7 @@ internal sealed partial class BrowserHost
             return new PageAssets(null, null, "pageAssetInvalid", manifestPath, parsed.Reason);
         }
 
-        var initScript = BrowserLaunch.BuildInitScript(runtime, PageProtocol.BindingName, PageProtocol.DeliverEventName, app.Service, manifest.DriverVersion);
+        var initScript = BrowserLaunch.BuildInitScript(runtime, PageProtocol.BindingName, PageProtocol.DeliverEventName, app.Service, manifest.DriverVersion, app.Pointer);
         return new PageAssets(initScript, manifest, null, null, null);
     }
 

@@ -23,12 +23,13 @@
       5. /search?q=a: `search`, root false. Click `nav-home`: `browse`. Inside that document the search icon and a typed value:
          `search`, then `nav-home`: `browse`.
       6. Only with a `progress-card`: /watch/<jbv>: `watch`, root false, `visibilityState` and the `video` element are recorded,
-         after 3 s /browse. Then inside one document the card, the modal's play button: `watch`, `history.back()`: `browse` for
-         a moment, then `modal`, and its close button: `browse`. Without the card: not applicable, and no title starts.
+         after 3 s /browse. Then inside one document the card, the modal's play button: `watch`, `history.back()`: `modal`, in
+         some runs after `browse` for a moment, and its close button: `browse`. Without the card: not applicable, and no title starts.
       7. /watch/1: `error`, root true. Back to /browse. /definitely-not-a-page: `error`, root true. Back to /browse.
       8. `Network.clearBrowserCookies` on this copy, /browse: `error`, root true, about 10 s after `pageHello`, on the login page.
       9. Home: foreground>background. The full sequence of name and root goes to `measurements.jsonl`. It must equal the expected
-         entries exactly, with one tolerance: `watch`, root false, directly next to the `error` of /watch/1. No document logs
+         entries exactly, with two tolerances: `watch`, root false, directly next to the `error` of /watch/1, and the optional
+         `browse` of step `watch-history-back`, which may be missing but not replaced by anything else. No document logs
          the same screen twice in a row (a new document starts over, so `pageHello` separates), `pageMessageRejected` 0,
          `webdriver` false, no warn or error in the log except `appIconMissing`. `limit` is not applicable, because it cannot
          be triggered without supervision; the whole-epic acceptance checks it. A real `limit` during any wait ends the run
@@ -435,12 +436,14 @@ function Click-AndWait {
 }
 
 function Get-SequenceMismatch {
-    # Empty when the log equals the expected entries. One tolerance: `watch`, root false, directly next to the `error` of
-    # step `watch-bad-id`, because that document shows its loading view before the error and again as it goes away.
+    # Empty when the log equals the expected entries. Two tolerances: `watch`, root false, directly next to the `error` of
+    # step `watch-bad-id`, because that document shows its loading view before the error and again as it goes away; and an
+    # entry marked `optional`, which may be missing but may not be replaced by anything other than the entry after it.
     param([object[]]$Actual, [object[]]$Wanted)
     $at = 0
     $isExtraWatch = { param($Index) $Index -lt $Actual.Count -and $Actual[$Index].name -ceq 'watch' -and $Actual[$Index].root -eq $false }
     foreach ($want in $Wanted) {
+        if ($want.optional -eq $true -and ($at -ge $Actual.Count -or $Actual[$at].name -cne $want.name -or $Actual[$at].root -ne $want.root)) { continue }
         $tolerant = $want.step -ceq 'watch-bad-id'
         if ($tolerant -and (& $isExtraWatch $at)) { $at++ }
         if ($at -ge $Actual.Count) { return "step $($want.step): no entry, expected $($want.name)/$($want.root)" }
@@ -625,10 +628,11 @@ try {
         Start-Sleep -Milliseconds 1500
         Click-AndWait -App $app -Step 'watch-played' -Selector '[data-uia="modal-motion-container-DETAIL_MODAL"] [data-uia="play-button"]' -Name 'watch' -Root $false
         Start-Sleep -Seconds 3
-        # Back goes to the entry with ?jbv=: the page draws /browse first and its modal right after, so `browse` comes between (measured).
+        # Back goes to the entry with ?jbv=: the page ends on its modal. /browse between them lasts 162-193 ms when it is drawn, and
+        # some runs report no `browse` at all (measured on the baseline bundle too), so only `modal` is waited for.
         $mark = @(Get-ScreenEntries -App $app).Count
         [void](Invoke-PageEvaluate -Expression 'history.back()')
-        Wait-Screen -App $app -Step 'watch-history-back' -Name 'browse' -Root $true -Mark $mark
+        $expected.Add([ordered]@{ step = 'watch-history-back'; name = 'browse'; root = $true; optional = $true })
         Wait-Screen -App $app -Step 'watch-history-modal' -Name 'modal' -Root $false -Mark $mark
         Start-Sleep -Milliseconds 1500
         Click-AndWait -App $app -Step 'watch-modal-closed' -Selector $closeSelector -Name 'browse' -Root $true

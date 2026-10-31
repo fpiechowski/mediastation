@@ -1,11 +1,20 @@
-// ServiceDriver Netflixa (AD-6): selektory, mapa klawiszy `/browse` i rozpoznawanie ekranów; ring rysuje silnik PageRuntime.
-// Lewo i prawo chodzą po widocznych kartach jednego rzędu, a OK klika kartę z fokusem. Reszta należy do kolejnych wpisów.
+// ServiceDriver Netflixa (AD-6): selektory, budowa rzędów i rozpoznawanie ekranów; ruch i ring należą do silnika PageRuntime.
+// Rzędy to rzędy strony albo, przy otwartym modalu, wyłącznie rzędy modalu z przyciskami akcji na pierwszym miejscu.
+// OK klika element z fokusem. Nagłówek, wyszukiwarka, profile, `limit`, `error`, `back` i `/watch` należą do kolejnych wpisów.
 import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { ServiceDriver } from '../../runtime/driver';
+import type { FocusRow } from '../../runtime/focus';
 
 const ROW = '[data-uia^="carousel-row-section"]';
 const CARD = 'a[data-uia$="-card"]';
 const MODAL = '[data-uia="modal-motion-container-DETAIL_MODAL"]';
+const ACTIONS = '[data-uia="play-button"], [data-uia="add-to-my-list"], [data-uia="thumbs-rate-button"], [data-uia^="audio-toggle"], [data-uia="previewModal-closebtn"]';
+const CONTENT = '[data-uia="dropdown-toggle"], [data-uia="titleCard--container"]:not([tabindex="-1"]), [data-uia="section-expand"]';
+const CARD_ITEM = '[data-uia="titleCard--container"]';
+const OPEN_TOGGLE = '[data-uia="dropdown-toggle"][aria-expanded="true"]';
+const MENU_ITEM = 'ul[data-uia="dropdown-menu"] li[data-uia="dropdown-menu-item"]';
+// Elementy treści modalu w jednym wierszu różnią się w pionie o mniej niż to.
+const SAME_LINE_PX = 8;
 
 // Pomiar z 2026-10-31 (plan wpisu 8): `.error-page` i widoki błędu nie występują na zdrowych ekranach, a `[class*="error"]`
 // złapałby `grecaptcha-error` na logowaniu. `navigation` jest też na bramce, więc stronę członka odróżnia tylko `nav-home`.
@@ -40,30 +49,52 @@ function pageText(node: Node): string {
   return Array.from(node.childNodes, (child) => pageText(child)).join('');
 }
 
-/** Karta w całości w poziomie na ekranie; pionu nie sprawdzamy, bo `set` przewija wiersz do środka. */
-function visibleCards(row: Element, viewportWidth: number): HTMLElement[] {
-  return Array.from(row.querySelectorAll<HTMLElement>(CARD)).filter((card) => {
-    const { left, right, width } = card.getBoundingClientRect();
-    return width > 0 && left >= 0 && right <= viewportWidth;
-  });
+function pathOf(location: { readonly pathname: string }): string {
+  return location.pathname.replace(LANGUAGE_PREFIX, '') || '/';
 }
 
-function firstRowWithCards(document: Document, viewportWidth: number): HTMLElement[] {
-  for (const row of document.querySelectorAll(ROW)) {
-    const cards = visibleCards(row, viewportWidth);
-    if (cards.length > 0) return cards;
+function pageRows(document: Document): FocusRow[] {
+  return Array.from(document.querySelectorAll(ROW), (section) => ({
+    key: section,
+    items: Array.from(section.querySelectorAll<HTMLElement>(CARD)),
+    // Karuzela to `transform` na przodku, więc działa tylko klik przycisku, także przy `opacity: 0` (pomiar).
+    page(delta: -1 | 1) {
+      const button = section.querySelector<HTMLElement>(`[data-uia="carousel-hawkins-${delta > 0 ? 'right' : 'left'}-button"]`);
+      if (button === null || button.getBoundingClientRect().width <= 0) return false;
+      button.click();
+      return true;
+    },
+  }));
+}
+
+function modalRows(modal: Element): FocusRow[] {
+  // Otwarte menu sezonów: toggle i pod nim pozycje, po jednej w rzędzie. Toggle to wyjście bez wyboru, bo OK na nim zamyka menu.
+  // `set` przewija listę, gdy się nie mieści.
+  const toggle = modal.querySelector<HTMLElement>(OPEN_TOGGLE);
+  if (toggle) return [toggle, ...modal.querySelectorAll<HTMLElement>(MENU_ITEM)].map((item) => ({ key: item, items: [item] }));
+
+  const actions = Array.from(modal.querySelectorAll<HTMLElement>(ACTIONS)).filter((action) => action.closest(CARD_ITEM) === null);
+
+  const lines: Array<{ top: number; items: HTMLElement[] }> = [];
+  for (const item of modal.querySelectorAll<HTMLElement>(CONTENT)) {
+    const { top } = item.getBoundingClientRect();
+    const line = lines.find((candidate) => Math.abs(candidate.top - top) <= SAME_LINE_PX);
+    if (line) line.items.push(item);
+    else lines.push({ top, items: [item] });
   }
-  return [];
+  lines.sort((a, b) => a.top - b.top);
+
+  return [{ key: modal, items: actions }, ...lines.map(({ items }) => ({ key: items[0]!, items }))];
 }
 
-// Karta kliknięta przez OK: pierwszy klawisz po zamknięciu modalu wraca na nią, a nie na początek strony.
+// Karta kliknięta przez OK: po zamknięciu modalu ring wraca na nią, a nie na początek strony.
 let clicked: HTMLElement | null = null;
 
 export const netflixDriver: ServiceDriver = {
   // Pierwsze dopasowanie wygrywa. Tekst `body` czytamy tylko na `/watch` bez `video`, czyli w ładowaniu i na ekranie, którego
   // struktury nie znamy: tytuł ze zdaniem limitu może dać chwilowe `limit`, które znika po starcie `video`.
   recognizeScreen({ document, location }) {
-    const path = location.pathname.replace(LANGUAGE_PREFIX, '') || '/';
+    const path = pathOf(location);
     const onWatch = WATCH_PATH.test(path);
 
     const error = document.querySelector(ERROR);
@@ -82,33 +113,53 @@ export const netflixDriver: ServiceDriver = {
     return null;
   },
 
-  onAction(key, { document, viewportWidth, focus }) {
-    if (document.querySelector(MODAL)) {
-      focus.set(null);
-      return;
-    }
+  onAction(key, { document, focus }) {
+    const modal = document.querySelector(MODAL);
+    const ringed = focus.current();
+    // Ring pod modalem się nie liczy: OK nie kliknie karty, której użytkownik już nie widzi.
+    const focused = modal && ringed && !modal.contains(ringed) ? null : ringed;
 
-    const focused = focus.current();
     if (key === 'ok' && focused !== null) {
+      const toggle = focused.matches(MENU_ITEM) ? modal?.querySelector<HTMLElement>(OPEN_TOGGLE) : null;
       focused.click();
+      // Klik zamyka menu, a ring ma zostać przy nim, a nie zacząć od początku modalu.
+      if (toggle) focus.set(toggle);
+      if (modal) return;
       clicked = focused;
-      // Modal pojawia się później i przykrywa kartę, a ring nie może zostać pod nim do następnego klawisza.
+      // Modal pojawia się później i przykrywa kartę, a ring nie może zostać pod nim do czasu `onScreen`.
       focus.set(null);
       return;
     }
 
-    const remembered = clicked;
-    clicked = null;
-    if (focused === null && remembered?.isConnected) {
-      const home = remembered.closest(ROW);
-      if (home && visibleCards(home, viewportWidth()).includes(remembered)) {
+    if (!modal) {
+      const remembered = clicked;
+      clicked = null;
+      if (focused === null && remembered !== null && focus.isInView(remembered)) {
         focus.set(remembered);
         return;
       }
     }
 
-    const row = focused?.closest(ROW);
-    const targets = row ? visibleCards(row, viewportWidth()) : firstRowWithCards(document, viewportWidth());
-    focus.step(targets, key === 'right' ? 1 : key === 'left' ? -1 : 0);
+    // OK bez fokusu to wejście jak strzałka, bez kliku: `move` bez ringu na liście tylko stawia ring.
+    focus.move(modal ? modalRows(modal) : pageRows(document), key === 'ok' ? 'up' : key);
+  },
+
+  onScreen({ name }, { document, focus }) {
+    const modal = document.querySelector(MODAL);
+    if (modal) {
+      const ringed = focus.current();
+      if ((name === 'modal' || name === 'title') && !(ringed && modal.contains(ringed))) focus.move(modalRows(modal), 'up');
+      return;
+    }
+
+    if ((name === 'browse' || name === 'search') && focus.current() === null && clicked !== null && focus.isInView(clicked)) {
+      focus.set(clicked);
+      clicked = null;
+    }
+  },
+
+  // Prawdziwy obszar `/watch` należy do wpisu 13, a tu ma zostać nietknięty.
+  passesRawKeys({ location }) {
+    return WATCH_PATH.test(pathOf(location));
   },
 };

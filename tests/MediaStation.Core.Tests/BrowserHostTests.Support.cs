@@ -48,7 +48,8 @@ public partial class BrowserHostTests
             Func<BrowserKind, string?>? resolve = null,
             Func<int, WindowInfo?>? findWindow = null,
             Func<int, CancellationToken, Task<ICdpTransport?>>? connect = null,
-            Func<Uri, CancellationToken, Task<ICdpTransport?>>? reconnect = null)
+            Func<Uri, CancellationToken, Task<ICdpTransport?>>? reconnect = null,
+            WebApp? app = null)
         {
             Files[RuntimePath] = "(config) => {}";
             Files[ManifestPath] = ManifestJson;
@@ -62,7 +63,7 @@ public partial class BrowserHostTests
                     BeforePost?.Invoke(message);
                     _posted.Enqueue(message);
                 },
-                [Netflix],
+                [app ?? Netflix],
                 ProfilesDir,
                 PageDir,
                 TimeSpan.FromSeconds(15),

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PageScreen } from '../../contracts/generated/page-screen';
 import type { ServiceDriver } from './driver';
+import type { FocusEngine } from './focus';
 import { start, type PageConfig, type PageWindow } from './runtime';
 import { SCREEN_CHECK_MS, UNRECOGNIZED_AFTER_MS, watchScreens, type ScreenWindow } from './screen';
 
@@ -32,12 +33,15 @@ function fakeWindow(): ScreenWindow {
   };
 }
 
+const focus = {} as FocusEngine;
+
 function setUp(initial: PageScreen | null = null) {
   const recognize = vi.fn<ServiceDriver['recognizeScreen']>(() => initial);
+  const onScreen = vi.fn<ServiceDriver['onScreen']>();
   const sent: PageScreen[] = [];
   const win = fakeWindow();
-  const watch = watchScreens(win, { onAction: () => {}, recognizeScreen: recognize }, (screen) => sent.push(screen));
-  return { recognize, sent, watch, win };
+  const watch = watchScreens(win, { onAction: () => {}, recognizeScreen: recognize, onScreen, passesRawKeys: () => false }, focus, (screen) => sent.push(screen));
+  return { recognize, onScreen, sent, watch, win };
 }
 
 beforeEach(() => {
@@ -63,6 +67,40 @@ describe('watchScreens', () => {
     vi.advanceTimersByTime(1);
     expect(recognize).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([BROWSE]);
+  });
+
+  it('onScreen po wysyłce, tylko przy zmianie pary, z dokumentem i silnikiem fokusu', () => {
+    const { recognize, onScreen, sent, win } = setUp(BROWSE);
+    const order: string[] = [];
+    onScreen.mockImplementation((screen) => {
+      order.push(`onScreen ${screen.name}, wysłane ${sent.length}`);
+    });
+
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    recognize.mockReturnValue(WATCH);
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    expect(order).toEqual(['onScreen browse, wysłane 1', 'onScreen watch, wysłane 2']);
+    expect(onScreen.mock.calls[0]![1].document).toBe(win.document);
+    expect(onScreen.mock.calls[0]![1].focus).toBe(focus);
+  });
+
+  it('wyjątek onScreen nie zatrzymuje obserwatora, a kolejna zmiana ekranu idzie', () => {
+    const { recognize, onScreen, sent } = setUp(BROWSE);
+    onScreen.mockImplementationOnce(() => {
+      throw new Error('driver');
+    });
+
+    expect(() => vi.advanceTimersByTime(SCREEN_CHECK_MS)).not.toThrow();
+    recognize.mockReturnValue(WATCH);
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    expect(sent).toEqual([BROWSE, WATCH]);
+    expect(onScreen).toHaveBeenCalledTimes(2);
   });
 
   it('driver dostaje dokument i location z okna', () => {
@@ -232,13 +270,14 @@ describe('watchScreens', () => {
     expect(sent).toEqual([ERROR, BROWSE]);
   });
 
-  it('resend zapomina parę i od razu wysyła bieżący ekran', () => {
-    const { sent, watch } = setUp(BROWSE);
+  it('resend zapomina parę, od razu wysyła bieżący ekran i woła onScreen z tą samą parą', () => {
+    const { onScreen, sent, watch } = setUp(BROWSE);
     vi.advanceTimersByTime(SCREEN_CHECK_MS);
 
     watch.resend();
 
     expect(sent).toEqual([BROWSE, BROWSE]);
+    expect(onScreen).toHaveBeenCalledTimes(2);
   });
 
   it('resend bez rozpoznania nie wysyła nic od razu i zaczyna czekanie', () => {
@@ -267,6 +306,7 @@ describe('PageRuntime.start z obserwatorem', () => {
       navigator: { webdriver: false },
       console: { info: () => {} },
       innerWidth: 1920,
+      performance: { now: () => 0 },
       getComputedStyle: () => ({}) as CSSStyleDeclaration,
       __msBridge: binding,
       top: null as unknown,
@@ -284,7 +324,7 @@ describe('PageRuntime.start z obserwatorem', () => {
       return envelope;
     });
 
-  const driverOf = (screen: PageScreen | null): ServiceDriver => ({ onAction: vi.fn(), recognizeScreen: vi.fn(() => screen) });
+  const driverOf = (screen: PageScreen | null): ServiceDriver => ({ onAction: vi.fn(), recognizeScreen: vi.fn(() => screen), onScreen: vi.fn(), passesRawKeys: () => false });
 
   it('screen idzie po hello tego dokumentu, w kopercie v1 z id null', () => {
     const { win, binding } = pageWindow();
@@ -361,6 +401,8 @@ describe('PageRuntime.start z obserwatorem', () => {
         recognizeScreen: () => {
           throw new Error('driver');
         },
+        onScreen: () => {},
+        passesRawKeys: () => false,
       },
     })!;
 

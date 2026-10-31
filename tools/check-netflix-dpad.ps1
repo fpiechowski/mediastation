@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
-    Story 7.7 check (AD-6, AD-7): arrows move the injected focus ring over the cards of one /browse row on Netflix, and OK
-    opens the card, live on this machine, on a copy of the Netflix profile.
+    Story 7.7 and 7.9 check (AD-6, AD-7, AD-8): arrows move the injected focus ring over the rows and cards of /browse on Netflix,
+    scroll the carousel, stay inside an open modal, raw keys do nothing, the idle cursor hides and the physical mouse still
+    works, live on this machine, on a copy of the Netflix profile.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. The published app is copied to %TEMP% and runs a throwaway web tile `netflix-dpad-check`
@@ -9,24 +10,38 @@
     without caches. The copy and the install copy are deleted and the real `apps.json` is put back in `finally`. The harness
     stays off. While `foreground.lock` of the pause measurement names a live process the script waits.
 
-    The check is strictly separate from the product: CDP connections with `Runtime.evaluate` only, never `Runtime.enable`.
-    Keys are injected with `keybd_event`, using the codes of the user's `input.json`. Picking a profile on the gate is a click
-    of this probe, in the copy only; the product never picks one. The check starts no title itself; the detail modal plays its
-    own preview while open. Titles, profile names and addresses are not read into `measurements.jsonl`; the screenshots show
-    them, so they stay outside the repo.
+    The check is strictly separate from the product: CDP connections with `Runtime.evaluate` and, for the raw keys of steps 6
+    and 7 only, `Input.dispatchKeyEvent`; never `Runtime.enable`. Keys of the remote are injected with `keybd_event`, using the
+    codes of the user's `input.json`. The mouse is `SetCursorPos` and `mouse_event`. Picking a profile on the gate is a click of
+    this probe, in the copy only; the product never picks one. The check starts no title and never clicks `add-to-my-list` or a
+    rating; the detail modal plays its own preview while open. Titles, profile names and addresses are not read into
+    `measurements.jsonl`; the screenshots show them, so they stay outside the repo.
 
       1. Start: OK on the tile, `pageHello {service: netflix, webdriver: false}`. Gate: up to 8 clicks, 8 s apart. A login form
-         or the limit screen ends the run with code 2, and so do no cards after 60 s.
-      2. Recorder on the wrapper of `console.info` (no new global) and `keydown` counter.
-      3. right: ring on index 0, screenshot `ring.png`. right: index 1, which needs 2 visible cards. left: index 0. Each: one new
-         `pageActionDelivered {key}`, one card with the ring, the same row, the size and x of the row's cards unchanged,
-         `transform: none`.
-      4. Held right: repeats match `pageActionDelivered`, the index does not move after 500 ms from the release. Meanwhile the
-         RTT of `evaluate` is sampled every 100 ms over its own connection, and the delay of the last `pageActionDelivered`
-         after the release comes from the `ts` field of the log.
-      5. OK: one new `pageActionDelivered {ok}`, within 8 s `jbv` in `location.search` and the detail modal in the DOM, no ring.
-         Screenshot `opened.png`. right with the modal: no ring. The probe closes the modal, right: the ring is back on the clicked card.
-      6. Home: foreground>background. No `[MediaStation]` page entry, `keydown` 0, `navigator.webdriver` false, no warn or error
+         or the limit screen ends the run with code 2, and so do no cards after 60 s, or no row with a right button.
+      2. Recorder on the wrapper of `console.info` (no new global) and `keydown` counter. No ring before a key.
+      3. Rows: the first arrow sets the ring on the first row. down to the first row with a right button, up one, down back. Each
+         step: one new `pageActionDelivered {key}`, the ring one row further, x close to the previous one, the same size and x of
+         the row's cards. Screenshot `ring-row.png`.
+      4. Carousel: 8 x right, each one card further in the DOM, the left button appears, on screen after 1200 ms. 8 x left back to
+         the previous page, on screen after 1200 ms.
+      5. Held right for at least 3 s: repeats match `pageActionDelivered`, one ring, on screen 1200 ms after the release, in the
+         same row, further than the eighth card, `scrollWidth` unchanged, no move after 500 ms from the release. Meanwhile the RTT
+         of `evaluate` is sampled every 100 ms over its own connection.
+      6. Modal: OK, after 2 s the ring is on `play-button`. right over the actions up to `previewModal-closebtn`, left back, down
+         into the content (`scrollY` changes, element on screen), up back; after every key one ring, in the modal. Screenshots
+         `ring-modal.png`, `ring-modal-content.png`. With a `dropdown-toggle`: OK opens the season menu, down and up return to
+         the toggle and OK closes it without a choice; opened again, down puts the ring on a `dropdown-menu-item` (screenshot
+         `ring-season-item.png`), OK picks it, the menu is gone, the ring is on the toggle, no title starts. The probe's trusted
+         `Escape` and `ArrowDown` change nothing, as do `scrollY`, `activeElement` and the address. right to
+         `previewModal-closebtn` and OK close the modal: 1 s later the ring is
+         on the clicked card, without another key. OK is pressed only on the toggle, a menu item and the close button.
+      7. Raw keys on /browse: trusted `ArrowDown`, `Tab`, `Enter` leave `scrollY`, `activeElement` and the address unchanged and
+         the page's `keydown` counter at 0, while a control `Shift` reaches it, which proves these keys arrive.
+      8. Cursor: `GetCursorInfo.hCursor` is 0 after 4 s still, not 0 300 ms after a 5 px `mouse_event`, 0 again 4 s later.
+      9. Mouse: with the cursor hidden `mouse_event` clicks the ringed card: within 8 s `jbv` and the modal. Screenshot `mouse.png`.
+         The probe closes the modal.
+     10. Home: foreground>background. No `[MediaStation]` page entry, `keydown` 0, `navigator.webdriver` false, no warn or error
          in the log except `appIconMissing`.
 
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\netflix-dpad-evidence-<ts>`.
@@ -55,6 +70,13 @@ $Browser = 'edge'
 $CdpPort = 9238
 $GateClicks = 8
 $GateClickSeconds = 8
+# Half of the step between cards with a margin, so a neighbouring row's nearest card can differ by this much in x.
+$RowStepToleranceX = 150
+# More than the 7 cards of a measured page, so the ring crosses the edge once.
+$CarouselSteps = 8
+# Time for the carousel's animation to end, on top of its measured ~810 ms.
+$SettleMs = 1200
+$CursorHiddenSeconds = 4
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
 # tools/pause-measure.ps1: the same caches stay out of a profile copy.
@@ -75,6 +97,13 @@ if (-not ('NetflixDpad.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+[StructLayout(LayoutKind.Sequential)] public struct CURSORINFO { public int cbSize; public int flags; public IntPtr hCursor; public POINT ptScreenPos; }
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+[DllImport("user32.dll")] public static extern bool GetCursorInfo(ref CURSORINFO info);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
 '@
 }
 
@@ -82,6 +111,9 @@ $native = [NetflixDpad.Native]
 # Physical pixels: without DPI awareness a scaled TV output gives logical metrics and the screenshot shows only a corner.
 [void]$native::SetProcessDPIAware()
 $SW_RESTORE = 9
+$MOUSEEVENTF_MOVE = 1
+$MOUSEEVENTF_LEFTDOWN = 2
+$MOUSEEVENTF_LEFTUP = 4
 $problems = New-Object System.Collections.Generic.List[string]
 $allowed = @('appIconMissing')
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
@@ -329,6 +361,37 @@ function Invoke-PageEvaluate {
     }
 }
 
+function Send-TrustedKey {
+    # A trusted key of the probe through its own CDP connection, the way a keyboard would reach the page; the product never does this.
+    param([string]$Key, [int]$Vk, [string]$Text = '')
+    $cts = New-Object System.Threading.CancellationTokenSource 10000
+    $socket = $null
+    try {
+        $socket = Open-CdpSocket -Token $cts.Token
+        $id = 1
+        foreach ($type in 'keyDown', 'keyUp') {
+            $parameters = @{ type = $type; key = $Key; code = $Key; windowsVirtualKeyCode = $Vk; nativeVirtualKeyCode = $Vk }
+            if ($type -eq 'keyDown' -and $Text.Length -gt 0) { $parameters.text = $Text }
+            $request = @{ id = $id; method = 'Input.dispatchKeyEvent'; params = $parameters } | ConvertTo-Json -Compress -Depth 5
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($request)
+            [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).GetAwaiter().GetResult()
+            $buffer = New-Object byte[] 65536
+            $answer = New-Object System.Text.StringBuilder
+            do {
+                $received = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $cts.Token).GetAwaiter().GetResult()
+                [void]$answer.Append([System.Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count))
+            } while (-not $received.EndOfMessage)
+            $reply = $answer.ToString() | ConvertFrom-Json
+            if ($null -ne $reply.error) { throw "Input.dispatchKeyEvent failed: $($reply.error.message)" }
+            $id++
+        }
+    }
+    finally {
+        if ($null -ne $socket) { $socket.Abort(); $socket.Dispose() }
+        $cts.Dispose()
+    }
+}
+
 # Facts of the screen; the same selectors and rules as tools/pause-measure.ps1 (Get-ScreenFromFacts). Only the verdict leaves this script.
 $ScreenFactsExpression = @'
 (function () {
@@ -390,42 +453,144 @@ function Wait-Browse {
     Stop-NotApplicable "no cards within ${CardsSeconds}s (last screen: $last)"
 }
 
-# The recorder lives on the wrapper of console.info, so the check adds no key to window. Alt is the check's own tap in Set-Front.
+# The recorder lives on the wrapper of console.info, so the check adds no key to window. Alt is the check's own tap in Set-Front;
+# Shift is the control key of the raw key step. Element references for comparing stay there too, so no title leaves the page.
 function Install-Recorder {
-    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;console.info=f;window.addEventListener('keydown',(e)=>{if(e.key!=='Alt')f.msKeydown++;},true);return 'installed';})()"
+    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msControl=0;f.msRing=null;f.msMark=null;f.msPage=[];console.info=f;window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt')f.msKeydown++;},true);return 'installed';})()"
 }
 
 function Get-PageFacts {
-    return (Invoke-PageEvaluate -Expression "JSON.stringify({entries:(console.info.msEntries||[]).filter((e)=>String(e).startsWith('[MediaStation]')).length,keydown:console.info.msKeydown,visibility:document.visibilityState,webdriver:navigator.webdriver,recorder:Array.isArray(console.info.msEntries)})") | ConvertFrom-Json
+    return (Invoke-PageEvaluate -Expression "JSON.stringify({entries:(console.info.msEntries||[]).filter((e)=>String(e).startsWith('[MediaStation]')).length,keydown:console.info.msKeydown,control:console.info.msControl,visibility:document.visibilityState,webdriver:navigator.webdriver,recorder:Array.isArray(console.info.msEntries)})") | ConvertFrom-Json
 }
 
-# State of the ring: numbers and the row's data-uia, no title. The token goes through a detached element, because the browser
-# serializes the value itself. `rects` holds the visible cards of the row with the ring, or of the first row when there is no ring.
+# State of the ring: numbers and data-uia, no title. The token goes through a detached element, because the browser serializes
+# the value itself. `rects` holds the visible cards of the row with the ring, or of the first row with cards when there is no ring.
+# Indexes in the DOM shift when the carousel adds cards on both sides, so `fromLast` and `fromMark` are distances counted in the
+# DOM of this moment, from the ring of the previous state and from the marked card.
 $StateTemplate = @'
 (() => {
   const CARD = 'a[data-uia$="-card"]', ROW = '[data-uia^="carousel-row-section"]';
   const probe = document.createElement('div');
   probe.style.setProperty('box-shadow', '__RING__');
   const want = probe.style.getPropertyValue('box-shadow');
-  const cards = [...document.querySelectorAll(CARD)];
-  const ringed = cards.filter((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important');
-  const foreign = cards.filter((c) => c.style.getPropertyValue('box-shadow') !== '' && !ringed.includes(c)).length;
+  const ringed = [...document.querySelectorAll('[style*="box-shadow"]')].filter((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important');
+  const foreign = [...document.querySelectorAll(CARD)].filter((c) => c.style.getPropertyValue('box-shadow') !== '' && !ringed.includes(c)).length;
   const visible = (row) => [...row.querySelectorAll(CARD)].filter((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; });
+  const rows = [...document.querySelectorAll(ROW)];
   const el = ringed[0] || null;
-  const row = el ? el.closest(ROW) : [...document.querySelectorAll(ROW)].find((r) => visible(r).length > 0) || null;
+  const modal = document.querySelector('[data-uia="modal-motion-container-DETAIL_MODAL"]');
+  const row = el ? el.closest(ROW) : rows.find((r) => visible(r).length > 0) || null;
   const list = row ? visible(row) : [];
+  const all = row ? [...row.querySelectorAll(CARD)] : [];
+  const at = el ? all.indexOf(el) : -1;
+  const rec = console.info;
+  const distance = (from) => { const i = from ? all.indexOf(from) : -1; return at < 0 || i < 0 ? null : at - i; };
+  const fromLast = distance(rec.msRing);
+  const fromMark = distance(rec.msMark);
+  const inMarkedPage = !!el && (rec.msPage || []).includes(el);
+  const isMark = !!el && el === rec.msMark;
+  const markConnected = !!rec.msMark && rec.msMark.isConnected;
+  rec.msRing = el;
+  const box = el ? el.getBoundingClientRect() : null;
+  const side = (name) => { const b = row ? row.querySelector('[data-uia="carousel-hawkins-' + name + '-button"]') : null; return b ? b.getBoundingClientRect().width : null; };
   return JSON.stringify({
     ringCount: ringed.length,
     foreignShadow: foreign,
-    modal: !!document.querySelector('[data-uia="modal-motion-container-DETAIL_MODAL"]'),
+    modal: !!modal,
+    inModal: !!(el && modal && modal.contains(el)),
+    uia: el ? el.getAttribute('data-uia') : null,
     jbv: new URLSearchParams(location.search).has('jbv'),
+    watch: /\/watch(\/|$)/i.test(location.pathname),
     row: row ? row.getAttribute('data-uia') : null,
+    rowIndex: row ? rows.indexOf(row) : -1,
     visible: list.length,
     index: el ? list.indexOf(el) : -1,
+    fromLast: fromLast,
+    fromMark: fromMark,
+    isMark: isMark,
+    markConnected: markConnected,
+    inMarkedPage: inMarkedPage,
+    leftWidth: side('left'),
+    rightWidth: side('right'),
+    middleX: box ? (box.left + box.right) / 2 : null,
+    onScreen: !!box && box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.bottom > 0 && box.top < innerHeight,
+    scrollY: scrollY,
+    scrollWidth: document.documentElement.scrollWidth,
+    active: document.activeElement ? document.activeElement.localName : null,
     transform: el ? getComputedStyle(el).transform : null,
     radius: el ? getComputedStyle(el).borderRadius : null,
     rects: list.map((c) => { const b = c.getBoundingClientRect(); return { x: b.x, w: b.width, h: b.height }; })
   });
+})()
+'@
+
+# Marks the ringed card and the visible cards of its row for later comparing, in the recorder only.
+$MarkTemplate = @'
+(() => {
+  const CARD = 'a[data-uia$="-card"]', ROW = '[data-uia^="carousel-row-section"]';
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const el = [...document.querySelectorAll(CARD)].find((c) => c.style.getPropertyValue('box-shadow') === want) || null;
+  const row = el ? el.closest(ROW) : null;
+  console.info.msMark = el;
+  console.info.msPage = row ? [...row.querySelectorAll(CARD)].filter((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; }) : [];
+  return !!el;
+})()
+'@
+
+# Where the arrows go: the first row whose right button has a width.
+$TargetRowExpression = @'
+(() => {
+  const rows = [...document.querySelectorAll('[data-uia^="carousel-row-section"]')];
+  const index = rows.findIndex((r) => { const b = r.querySelector('[data-uia="carousel-hawkins-right-button"]'); return !!b && b.getBoundingClientRect().width > 0; });
+  return JSON.stringify({ index: index, row: index < 0 ? null : rows[index].getAttribute('data-uia'), rows: rows.length });
+})()
+'@
+
+# Size and x of the visible cards of one row, ring or no ring.
+$RowRectsTemplate = @'
+(() => {
+  const row = document.querySelector('[data-uia="__ROW__"]');
+  if (!row) return '[]';
+  const list = [...row.querySelectorAll('a[data-uia$="-card"]')].filter((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; });
+  return JSON.stringify(list.map((c) => { const b = c.getBoundingClientRect(); return { x: b.x, w: b.width, h: b.height }; }));
+})()
+'@
+
+# The expected order of the modal's actions, read from the DOM, because a title can lack the rating or the list button.
+$ActionsExpression = @'
+(() => {
+  const modal = document.querySelector('[data-uia="modal-motion-container-DETAIL_MODAL"]');
+  if (!modal) return '[]';
+  const actions = [...modal.querySelectorAll('[data-uia="play-button"], [data-uia="add-to-my-list"], [data-uia="thumbs-rate-button"], [data-uia^="audio-toggle"], [data-uia="previewModal-closebtn"]')];
+  return JSON.stringify(actions.filter((a) => { const b = a.getBoundingClientRect(); return !a.closest('[data-uia="titleCard--container"]') && b.width > 0 && b.left >= 0 && b.right <= innerWidth; }).map((a) => a.getAttribute('data-uia')));
+})()
+'@
+
+$HasToggleExpression = "!!document.querySelector('[data-uia=""modal-motion-container-DETAIL_MODAL""] [data-uia=""dropdown-toggle""]')"
+$MenuFactsExpression = "JSON.stringify({expanded:!!document.querySelector('[data-uia=""dropdown-toggle""][aria-expanded=""true""]'),items:document.querySelectorAll('ul[data-uia=""dropdown-menu""] li[data-uia=""dropdown-menu-item""]').length})"
+
+$CloseModalExpression = "(()=>{const b=document.querySelector('[data-uia=""previewModal-closebtn""]');if(b)b.click();return !!b;})()"
+
+# Raw keys compare the very same active element and address on the page; only the verdict leaves it.
+$PageSnapshotExpression = "(()=>{console.info.msActive=document.activeElement;console.info.msHref=location.href;return scrollY;})()"
+$PageSnapshotSameExpression = "JSON.stringify({scrollY:scrollY,sameActive:document.activeElement===console.info.msActive,sameHref:location.href===console.info.msHref})"
+
+# The middle of the ringed card, or of the first visible card of the first row that has one, in CSS pixels.
+$MouseTargetTemplate = @'
+(() => {
+  const CARD = 'a[data-uia$="-card"]', ROW = '[data-uia^="carousel-row-section"]';
+  const inX = (c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; };
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const ringed = [...document.querySelectorAll(CARD)].find((c) => c.style.getPropertyValue('box-shadow') === want);
+  let card = ringed && inX(ringed) ? ringed : null;
+  if (!card) { for (const row of document.querySelectorAll(ROW)) { card = [...row.querySelectorAll(CARD)].find(inX) || null; if (card) break; } }
+  if (!card) return 'null';
+  const b = card.getBoundingClientRect();
+  return JSON.stringify({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2, dpr: devicePixelRatio });
 })()
 '@
 
@@ -467,16 +632,44 @@ function Press-Arrow {
 }
 
 function Assert-Ring {
-    param([object]$State, [string]$Step, [int]$Index, [string]$Row, [object[]]$Rects)
-    Note ("{0}: rings {1}, index {2}/{3}, row {4}, transform {5}, radius {6}" -f $Step, $State.ringCount, $State.index, $State.visible, $State.row, $State.transform, $State.radius)
+    # One ring, the token untouched and, on a card, no transform and a radius.
+    param([object]$State, [string]$Step)
+    Note ("{0}: rings {1}, {2}, index {3}/{4}, row {5}, fromLast {6}, scrollY {7}, on screen {8}" -f $Step, $State.ringCount, $State.uia, $State.index, $State.visible, $State.rowIndex, $State.fromLast, $State.scrollY, $State.onScreen)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Step; state = $State })
-    if ($State.ringCount -ne 1) { Problem "${Step}: $($State.ringCount) cards with the ring, expected 1" }
+    if ($State.ringCount -ne 1) { Problem "${Step}: $($State.ringCount) elements with the ring, expected 1" }
     if ($State.foreignShadow -ne 0) { Problem "${Step}: $($State.foreignShadow) cards with another inline box-shadow" }
-    if ($State.index -ne $Index) { Problem "${Step}: ring on index $($State.index), expected $Index" }
-    if ($State.row -cne $Row) { Problem "${Step}: ring in row $($State.row), expected $Row" }
-    if ($State.transform -ne 'none') { Problem "${Step}: transform is $($State.transform)" }
     if ([string]::IsNullOrEmpty($State.radius) -or $State.radius -eq '0px') { Problem "${Step}: radius is '$($State.radius)'" }
-    if (-not (Test-SameRects -Before $Rects -After $State.rects)) { Problem "${Step}: the size or x of the row's cards changed" }
+    if ([string]$State.uia -like '*-card' -and $State.transform -ne 'none') { Problem "${Step}: transform is $($State.transform)" }
+}
+
+function Get-RowRects {
+    param([string]$Row)
+    # Through a variable: Windows PowerShell's ConvertFrom-Json puts a JSON array in the pipeline as one object.
+    $rects = (Invoke-PageEvaluate -Expression $RowRectsTemplate.Replace('__ROW__', $Row)) | ConvertFrom-Json
+    return $rects
+}
+
+function Step-Row {
+    # One press of up or down from the row $From, whose cards must keep their size and x; returns the state after it.
+    param($App, [string]$Key, [object]$From, [string]$Step)
+    $rowIndexes = (Invoke-PageEvaluate -Expression "JSON.stringify([...document.querySelectorAll('[data-uia^=""carousel-row-section""]')].map((r)=>r.getAttribute('data-uia')))") | ConvertFrom-Json
+    $delta = if ($Key -eq 'down') { 1 } else { -1 }
+    $nextRow = [string]$rowIndexes[$From.rowIndex + $delta]
+    $before = Get-RowRects -Row $nextRow
+    $state = Press-Arrow -App $App -Key $Key
+    Assert-Ring -State $state -Step $Step
+    if ($state.rowIndex -ne ($From.rowIndex + $delta)) { Problem "${Step}: ring in row $($state.rowIndex), expected $($From.rowIndex + $delta)" }
+    if ($null -ne $state.middleX -and [math]::Abs([double]$state.middleX - [double]$From.middleX) -gt $RowStepToleranceX) { Problem "${Step}: x moved from $($From.middleX) to $($state.middleX)" }
+    if (-not (Test-SameRects -Before $before -After $state.rects)) { Problem "${Step}: the size or x of the row's cards changed" }
+    if ($state.onScreen -ne $true) { Problem "${Step}: the ring is not on the screen" }
+    return $state
+}
+
+function Get-CursorHandle {
+    $info = New-Object 'NetflixDpad.Native+CURSORINFO'
+    $info.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf($info)
+    if (-not $native::GetCursorInfo([ref]$info)) { throw 'GetCursorInfo failed' }
+    return $info.hCursor.ToInt64()
 }
 
 function Get-KeyCode {
@@ -517,6 +710,8 @@ $ringMatch = [regex]::Match((Get-Content -LiteralPath $focusSource -Raw -Encodin
 if (-not $ringMatch.Success) { Stop-CouldNotRun "no FOCUS_RING in $focusSource" }
 $StateExpression = $StateTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 $RingedJbvExpression = $RingedJbvTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
+$MarkExpression = $MarkTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
+$MouseTargetExpression = $MouseTargetTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 # The wait can be long, so the checks of what it may overwrite come after it.
 Wait-ForegroundLock
 if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" }
@@ -527,15 +722,9 @@ if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction Silent
 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $vks = @{}
-foreach ($kind in 'left', 'right', 'ok', 'home') {
+foreach ($kind in 'left', 'right', 'up', 'down', 'ok', 'home') {
     $vks[$kind] = Get-KeyCode -Kind $kind
     if ($null -eq $vks[$kind]) { Stop-CouldNotRun "input.json has no key for $kind" }
-}
-$repeatDelayMs = 400
-$repeatIntervalMs = 120
-if ($null -ne $inputConfig.timing) {
-    if ($null -ne $inputConfig.timing.repeatDelayMs) { $repeatDelayMs = [int]$inputConfig.timing.repeatDelayMs }
-    if ($null -ne $inputConfig.timing.repeatIntervalMs) { $repeatIntervalMs = [int]$inputConfig.timing.repeatIntervalMs }
 }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
@@ -594,21 +783,66 @@ try {
     $baseline = Get-State
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'baseline'; state = $baseline })
     if ($baseline.ringCount -ne 0) { Problem "a ring before any key: $($baseline.ringCount)" }
-    if ($baseline.visible -lt 2) { Stop-NotApplicable "the first row has $($baseline.visible) visible card: left and right need 2" }
+    $target = (Invoke-PageEvaluate -Expression $TargetRowExpression) | ConvertFrom-Json
+    Note ("target row {0} of {1}: {2}" -f $target.index, $target.rows, $target.row)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'target-row'; target = $target })
+    if ($target.index -lt 0) { Stop-NotApplicable 'no row with a right button of a width above 0' }
 
-    # 3. Arrows.
-    Note '=== 3. right, right, left ==='
-    $row = [string]$baseline.row
-    Assert-Ring -State (Press-Arrow -App $app -Key 'right') -Step 'right-1' -Index 0 -Row $row -Rects $baseline.rects
-    Save-Evidence -Stage 'ring' -Window $window
-    Assert-Ring -State (Press-Arrow -App $app -Key 'right') -Step 'right-2' -Index 1 -Row $row -Rects $baseline.rects
-    Assert-Ring -State (Press-Arrow -App $app -Key 'left') -Step 'left' -Index 0 -Row $row -Rects $baseline.rects
+    # 3. Rows.
+    Note '=== 3. rows ==='
+    $state = Press-Arrow -App $app -Key 'down'
+    Assert-Ring -State $state -Step 'enter'
+    if ($state.rowIndex -ne $baseline.rowIndex -or $state.index -ne 0) { Problem "enter: the first arrow set the ring on row $($state.rowIndex), index $($state.index), expected row $($baseline.rowIndex), index 0" }
+    $guard = 0
+    while ($state.rowIndex -lt $target.index -and $guard -lt 20) {
+        $state = Step-Row -App $app -Key 'down' -From $state -Step ('down-to-target-{0}' -f $guard)
+        $guard++
+    }
+    if ($state.rowIndex -ne $target.index) { throw "the ring did not reach the target row: row $($state.rowIndex), expected $($target.index)" }
+    # From the first row there is no up, so the walk goes the other way.
+    $away = if ($target.index -gt 0) { 'up' } else { 'down' }
+    $back = if ($away -eq 'up') { 'down' } else { 'up' }
+    $state = Step-Row -App $app -Key $away -From $state -Step 'row-away'
+    $state = Step-Row -App $app -Key $back -From $state -Step 'row-back'
+    if ($state.rowIndex -ne $target.index) { Problem "row-back: ring in row $($state.rowIndex), expected $($target.index)" }
+    Save-Evidence -Stage 'ring-row' -Window $window
 
-    # 4. Held arrow, with the RTT of evaluate over its own connection.
-    Note '=== 4. held right ==='
+    # 4. Carousel.
+    Note '=== 4. carousel ==='
+    if ((Invoke-PageEvaluate -Expression $MarkExpression) -ne $true) { Problem 'mark: no card with the ring to mark' }
+    $state = Get-State
+    for ($i = 1; $i -le $CarouselSteps; $i++) {
+        $state = Press-Arrow -App $app -Key 'right'
+        Assert-Ring -State $state -Step ('right-{0}' -f $i)
+        if ($state.rowIndex -ne $target.index) { Problem "right-${i}: ring in row $($state.rowIndex), expected $($target.index)" }
+        if ($state.fromLast -ne 1) { Problem "right-${i}: the ring moved $($state.fromLast) cards in the DOM, expected 1" }
+    }
+    Start-Sleep -Milliseconds $SettleMs
+    $state = Get-State
+    Assert-Ring -State $state -Step 'right-settled'
+    if ($state.onScreen -ne $true) { Problem "right-settled: the ring is not on the screen $SettleMs ms after the last key" }
+    if ($state.fromLast -ne 0) { Problem "right-settled: the ring moved by itself, $($state.fromLast) cards" }
+    if (-not ([double]$state.leftWidth -gt 0)) { Problem "right-settled: the left button has width $($state.leftWidth) after the carousel moved" }
+    if ($state.inMarkedPage -eq $true) { Problem 'right-settled: the ring is still on the first page of the row' }
+    for ($i = 1; $i -le $CarouselSteps; $i++) {
+        $state = Press-Arrow -App $app -Key 'left'
+        Assert-Ring -State $state -Step ('left-{0}' -f $i)
+        if ($state.rowIndex -ne $target.index) { Problem "left-${i}: ring in row $($state.rowIndex), expected $($target.index)" }
+        if ($state.fromLast -ne -1) { Problem "left-${i}: the ring moved $($state.fromLast) cards in the DOM, expected -1" }
+    }
+    Start-Sleep -Milliseconds $SettleMs
+    $state = Get-State
+    Assert-Ring -State $state -Step 'left-settled'
+    if ($state.onScreen -ne $true) { Problem "left-settled: the ring is not on the screen $SettleMs ms after the last key" }
+    if ($state.inMarkedPage -ne $true) { Problem 'left-settled: the ring is not back on the first page of the row' }
+
+    # 5. Held arrow, with the RTT of evaluate over its own connection.
+    Note '=== 5. held right ==='
+    if ((Invoke-PageEvaluate -Expression $MarkExpression) -ne $true) { Problem 'mark: no card with the ring to mark' }
+    $heldFrom = Get-State
     $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
     $repeatsBefore = @(Get-RunEntries -ProcessId $app.Id -Msg 'action' | Where-Object { $_.data.phase -eq 'repeat' }).Count
-    $holdMs = $repeatDelayMs + (4 * $repeatIntervalMs) + 150
+    $holdMs = 3100
     $samples = New-Object System.Collections.Generic.List[double]
     $cts = New-Object System.Threading.CancellationTokenSource 30000
     $rttSocket = Open-CdpSocket -Token $cts.Token
@@ -634,7 +868,7 @@ try {
     }
     Start-Sleep -Milliseconds 500
     $at500 = Get-State
-    Start-Sleep -Milliseconds 1000
+    Start-Sleep -Milliseconds ($SettleMs - 500)
     $later = Get-State
     $newDelivered = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageActionDelivered' | Select-Object -Skip $deliveredBefore)
     $repeats = @(Get-RunEntries -ProcessId $app.Id -Msg 'action' | Where-Object { $_.data.phase -eq 'repeat' }).Count - $repeatsBefore
@@ -643,16 +877,25 @@ try {
         $lastDelayMs = [math]::Round(([DateTimeOffset]::Parse([string]$newDelivered[-1].ts, [Globalization.CultureInfo]::InvariantCulture) - $released).TotalMilliseconds, 1)
     }
     $rtt = [ordered]@{ samples = $samples.Count; p50Ms = (Get-Percentile -Values $samples.ToArray() -Share 0.5); maxMs = if ($samples.Count -gt 0) { [math]::Round(($samples | Measure-Object -Maximum).Maximum, 2) } else { $null } }
-    Note ("held {0} ms: repeat actions {1}, pageActionDelivered {2}, index {3} -> {4}, RTT p50 {5} ms, max {6} ms over {7}, last delivered {8} ms after the release" -f $holdMs, $repeats, $newDelivered.Count, $at500.index, $later.index, $rtt.p50Ms, $rtt.maxMs, $rtt.samples, $lastDelayMs)
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'held'; holdMs = $holdMs; repeats = $repeats; delivered = $newDelivered.Count; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; indexAt500 = $at500.index; indexLater = $later.index })
+    Note ("held {0} ms: repeat actions {1}, pageActionDelivered {2}, cards from the start {3}, moved after 500 ms {4}, RTT p50 {5} ms, max {6} ms over {7}, last delivered {8} ms after the release" -f $holdMs, $repeats, $newDelivered.Count, $later.fromMark, $later.fromLast, $rtt.p50Ms, $rtt.maxMs, $rtt.samples, $lastDelayMs)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'held'; holdMs = $holdMs; repeats = $repeats; delivered = $newDelivered.Count; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; fromMark = $later.fromMark; movedAfter500 = $later.fromLast; state = $later })
     if ($repeats -lt 1) { Problem 'held arrow: no action {phase: repeat} in the log' }
     if ($newDelivered.Count -ne (1 + $repeats)) { Problem "held arrow: pageActionDelivered x$($newDelivered.Count), expected one press and $repeats repeats" }
     if (@($newDelivered | Where-Object { $_.data.key -ne 'right' }).Count -gt 0) { Problem 'held arrow: pageActionDelivered with another key' }
-    if ($at500.index -ne $later.index) { Problem "held arrow: the index moved after the release, $($at500.index) -> $($later.index)" }
-    if ($later.ringCount -ne 1) { Problem "held arrow: $($later.ringCount) cards with the ring" }
+    if ($later.fromLast -ne 0) { Problem "held arrow: the ring moved after 500 ms from the release, $($later.fromLast) cards" }
+    if ($later.ringCount -ne 1) { Problem "held arrow: $($later.ringCount) elements with the ring" }
+    if ($later.onScreen -ne $true) { Problem "held arrow: the ring is not on the screen $SettleMs ms after the release" }
+    if ($later.rowIndex -ne $target.index) { Problem "held arrow: ring in row $($later.rowIndex), expected $($target.index)" }
+    if ($later.isMark -eq $true) { Problem 'held arrow: the ring is still on the marked card' }
+    # No distance only when a page turn took the marked card out of the DOM, which is further than eight cards anyway.
+    if ($null -ne $later.fromMark) {
+        if ($later.fromMark -lt 8) { Problem "held arrow: the ring is only $($later.fromMark) cards further" }
+    }
+    elseif ($later.markConnected -ne $false) { Problem 'held arrow: the marked card is still in the DOM, but the distance to it is unknown' }
+    if ($later.scrollWidth -ne $heldFrom.scrollWidth) { Problem "held arrow: scrollWidth changed from $($heldFrom.scrollWidth) to $($later.scrollWidth)" }
 
-    # 5. OK and the modal.
-    Note '=== 5. OK ==='
+    # 6. OK and the modal.
+    Note '=== 6. modal ==='
     $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
     $ringedJbv = Invoke-PageEvaluate -Expression $RingedJbvExpression
     if ([string]::IsNullOrEmpty($ringedJbv)) { Problem 'ok: the ringed card has no jbv in its href' }
@@ -663,33 +906,209 @@ try {
     $openedMs = $okAt.ElapsedMilliseconds
     $newDelivered = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageActionDelivered' | Select-Object -Skip $deliveredBefore)
     if ($newDelivered.Count -ne 1 -or $newDelivered[0].data.key -ne 'ok') { Problem "ok: pageActionDelivered x$($newDelivered.Count)" }
-    $state = Get-State
-    Note ("ok: opened {0} after {1} ms, jbv {2}, modal {3}, rings {4}" -f $opened, $openedMs, $state.jbv, $state.modal, $state.ringCount)
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'ok'; opened = $opened; openedMs = $openedMs; jbv = $state.jbv; modal = $state.modal; ringCount = $state.ringCount })
-    if (-not $opened) { Problem 'ok: no jbv in location.search and detail modal within 8 s' }
-    elseif ((Invoke-PageEvaluate -Expression $OpenedJbvExpression) -cne $ringedJbv) { Problem 'ok: the jbv in location.search is not the one of the ringed card' }
-    if ($state.ringCount -ne 0) { Problem "ok: $($state.ringCount) cards with the ring under the modal" }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'ok'; opened = $opened; openedMs = $openedMs })
+    if (-not $opened) { throw 'ok: no jbv in location.search and detail modal within 8 s' }
+    if ((Invoke-PageEvaluate -Expression $OpenedJbvExpression) -cne $ringedJbv) { Problem 'ok: the jbv in location.search is not the one of the ringed card' }
+    $wait = 2000 - $okAt.ElapsedMilliseconds
+    if ($wait -gt 0) { Start-Sleep -Milliseconds $wait }
     # The modal fades in; right after it enters the DOM the screenshot shows little of it.
-    Start-Sleep -Milliseconds 1500
-    Save-Evidence -Stage 'opened' -Window $window
+    Start-Sleep -Milliseconds 1000
+    $state = Get-State
+    Assert-Ring -State $state -Step 'modal-opened'
+    if ($state.uia -cne 'play-button' -or $state.inModal -ne $true) { Problem "modal-opened: the ring is on $($state.uia), in the modal $($state.inModal), expected play-button in the modal" }
+    Save-Evidence -Stage 'ring-modal' -Window $window
 
+    # Through a variable: Windows PowerShell's ConvertFrom-Json puts a JSON array in the pipeline as one object.
+    $actionList = (Invoke-PageEvaluate -Expression $ActionsExpression) | ConvertFrom-Json
+    $actions = @($actionList)
+    Note ("actions: {0}" -f ($actions -join ', '))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'modal-actions'; actions = $actions })
+    if ($actions.Count -lt 2 -or [string]$actions[0] -cne 'play-button' -or [string]$actions[-1] -cne 'previewModal-closebtn') { Problem "modal: the action row is [$($actions -join ', ')]" }
+    for ($i = 1; $i -lt $actions.Count; $i++) {
+        $state = Press-Arrow -App $app -Key 'right'
+        Assert-Ring -State $state -Step ('modal-right-{0}' -f $i)
+        if ($state.uia -cne [string]$actions[$i] -or $state.inModal -ne $true) { Problem "modal-right-${i}: the ring is on $($state.uia), in the modal $($state.inModal), expected $($actions[$i])" }
+    }
     $state = Press-Arrow -App $app -Key 'right'
-    Note ("right with the modal: rings {0}, modal {1}" -f $state.ringCount, $state.modal)
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'right-modal'; ringCount = $state.ringCount; modal = $state.modal })
-    if ($state.ringCount -ne 0) { Problem "right with the modal: $($state.ringCount) cards with the ring" }
-    if ($state.modal -ne $true) { Problem 'right with the modal: the modal is gone' }
+    Assert-Ring -State $state -Step 'modal-right-edge'
+    if ($state.uia -cne [string]$actions[-1] -or $state.inModal -ne $true) { Problem "modal-right-edge: the ring is on $($state.uia), in the modal $($state.inModal), expected $($actions[-1])" }
+    for ($i = $actions.Count - 2; $i -ge 0; $i--) {
+        $state = Press-Arrow -App $app -Key 'left'
+        Assert-Ring -State $state -Step ('modal-left-{0}' -f $i)
+        if ($state.uia -cne [string]$actions[$i] -or $state.inModal -ne $true) { Problem "modal-left-${i}: the ring is on $($state.uia), in the modal $($state.inModal), expected $($actions[$i])" }
+    }
+    $beforeDown = $state
+    $state = Press-Arrow -App $app -Key 'down'
+    Assert-Ring -State $state -Step 'modal-down'
+    if ($state.inModal -ne $true) { Problem 'modal-down: the ring left the modal' }
+    if (@('titleCard--container', 'dropdown-toggle', 'section-expand') -cnotcontains [string]$state.uia) { Problem "modal-down: the ring is on $($state.uia)" }
+    if ($state.scrollY -eq $beforeDown.scrollY) { Problem "modal-down: scrollY stayed at $($state.scrollY)" }
+    if ($state.onScreen -ne $true) { Problem 'modal-down: the element is not on the screen' }
+    Save-Evidence -Stage 'ring-modal-content' -Window $window
 
-    if ((Invoke-PageEvaluate -Expression "(()=>{const b=document.querySelector('[data-uia=""previewModal-closebtn""]');if(b)b.click();return !!b;})()") -ne $true) { Problem 'no close button on the modal' }
-    if (-not (Wait-For -Seconds 8 -Condition { -not (Get-State).modal })) { Problem 'the modal did not close within 8 s' }
+    # The season menu of a series. OK only on the toggle and on a menu item, which starts no title.
+    if ((Invoke-PageEvaluate -Expression $HasToggleExpression) -eq $true) {
+        if ($state.uia -cne 'dropdown-toggle') { Problem "season menu: down put the ring on $($state.uia), not on the toggle, so the step did not run" }
+        else {
+            $state = Press-Arrow -App $app -Key 'ok'
+            Assert-Ring -State $state -Step 'season-toggle-ok'
+            if ($state.inModal -ne $true) { Problem 'season menu: OK on the toggle took the ring out of the modal' }
+            $menuOpen = Wait-For -Seconds 3 -Condition { $menu = (Invoke-PageEvaluate -Expression $MenuFactsExpression) | ConvertFrom-Json; $menu.expanded -and $menu.items -gt 0 }
+            if (-not $menuOpen) { Problem 'season menu: OK on the toggle did not open it within 3 s' }
+            else {
+                # Out without a choice: down, up back to the toggle, OK closes it and no season changes.
+                $state = Press-Arrow -App $app -Key 'down'
+                Assert-Ring -State $state -Step 'season-exit-item'
+                if ($state.uia -cne 'dropdown-menu-item' -or $state.inModal -ne $true) { throw "season menu: the ring is on $($state.uia), in the modal $($state.inModal), so OK is not pressed" }
+                $state = Press-Arrow -App $app -Key 'up'
+                Assert-Ring -State $state -Step 'season-exit-toggle'
+                if ($state.uia -cne 'dropdown-toggle' -or $state.inModal -ne $true) { throw "season menu: up put the ring on $($state.uia), in the modal $($state.inModal), so OK is not pressed" }
+                $state = Press-Arrow -App $app -Key 'ok'
+                $menuClosed = Wait-For -Seconds 3 -Condition { $menu = (Invoke-PageEvaluate -Expression $MenuFactsExpression) | ConvertFrom-Json; -not $menu.expanded -and $menu.items -eq 0 }
+                $state = Get-State
+                Assert-Ring -State $state -Step 'season-exit-closed'
+                if (-not $menuClosed) { Problem 'season menu: OK on the open toggle did not close it within 3 s' }
+                if ($state.uia -cne 'dropdown-toggle' -or $state.inModal -ne $true) { Problem "season menu: after closing the ring is on $($state.uia), in the modal $($state.inModal), expected the toggle" }
+
+                # Opened again, and this time a season is picked.
+                $state = Press-Arrow -App $app -Key 'ok'
+                $menuOpen = Wait-For -Seconds 3 -Condition { $menu = (Invoke-PageEvaluate -Expression $MenuFactsExpression) | ConvertFrom-Json; $menu.expanded -and $menu.items -gt 0 }
+                if (-not $menuOpen) { throw 'season menu: OK on the toggle did not open it again within 3 s' }
+                $state = Press-Arrow -App $app -Key 'down'
+                Assert-Ring -State $state -Step 'season-item'
+                if ($state.uia -cne 'dropdown-menu-item' -or $state.inModal -ne $true) { throw "season menu: the ring is on $($state.uia), in the modal $($state.inModal), so OK is not pressed" }
+                Save-Evidence -Stage 'ring-season-item' -Window $window
+                $state = Press-Arrow -App $app -Key 'ok'
+                $menuGone = Wait-For -Seconds 3 -Condition { $menu = (Invoke-PageEvaluate -Expression $MenuFactsExpression) | ConvertFrom-Json; -not $menu.expanded -and $menu.items -eq 0 }
+                $state = Get-State
+                Assert-Ring -State $state -Step 'season-picked'
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'season-menu'; opened = $menuOpen; closedWithoutChoice = $menuClosed; closed = $menuGone; uia = $state.uia; watch = $state.watch })
+                if (-not $menuGone) { Problem 'season menu: the menu is still there 3 s after OK on an item' }
+                if ($state.uia -cne 'dropdown-toggle' -or $state.inModal -ne $true) { Problem "season menu: after OK the ring is on $($state.uia), in the modal $($state.inModal), expected the toggle" }
+                if ($state.watch -eq $true) { throw 'season menu: a title started' }
+            }
+        }
+    }
+    else { Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'season-menu'; notApplicable = 'no dropdown-toggle in this modal' }) }
+
+    $state = Press-Arrow -App $app -Key 'up'
+    Assert-Ring -State $state -Step 'modal-up'
+    if ($state.inModal -ne $true -or $actions -cnotcontains [string]$state.uia) { Problem "modal-up: the ring is on $($state.uia), in the modal $($state.inModal), expected an action" }
+
+    # The probe's own trusted keys with the modal open.
+    $beforeRaw = Get-State
+    [void](Invoke-PageEvaluate -Expression $PageSnapshotExpression)
+    Note 'trusted Escape and ArrowDown'
+    Send-TrustedKey -Key 'Escape' -Vk 27
+    Send-TrustedKey -Key 'ArrowDown' -Vk 40
     Start-Sleep -Milliseconds 500
-    $state = Press-Arrow -App $app -Key 'right'
-    Note ("right after the modal: rings {0}, index {1}, row {2}" -f $state.ringCount, $state.index, $state.row)
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'right-after-modal'; state = $state })
-    if ($state.ringCount -ne 1) { Problem "right after the modal: $($state.ringCount) cards with the ring, expected 1" }
-    if ((Invoke-PageEvaluate -Expression $RingedJbvExpression) -cne $ringedJbv) { Problem 'right after the modal: the ring is not on the clicked card' }
+    $afterRaw = Get-State
+    $sameRaw = (Invoke-PageEvaluate -Expression $PageSnapshotSameExpression) | ConvertFrom-Json
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'raw-keys-modal'; modal = $afterRaw.modal; scrollYBefore = $beforeRaw.scrollY; scrollYAfter = $afterRaw.scrollY; sameActive = $sameRaw.sameActive; sameHref = $sameRaw.sameHref; ringCount = $afterRaw.ringCount; uia = $afterRaw.uia })
+    if ($afterRaw.modal -ne $true) { throw 'raw keys: the modal closed' }
+    if ($afterRaw.scrollY -ne $beforeRaw.scrollY) { Problem "raw keys: scrollY moved from $($beforeRaw.scrollY) to $($afterRaw.scrollY) with the modal open" }
+    if ($sameRaw.sameActive -ne $true) { Problem 'raw keys: activeElement changed with the modal open' }
+    if ($sameRaw.sameHref -ne $true) { Problem 'raw keys: the address changed with the modal open' }
+    if ($afterRaw.uia -cne $beforeRaw.uia) { Problem "raw keys: the ring moved from $($beforeRaw.uia) to $($afterRaw.uia)" }
 
-    # 6. Home and the page's silence.
-    Note '=== 6. Home ==='
+    # Closed by the D-pad, which is also the one live OK on a modal action. Never OK anywhere else on this row.
+    $state = $afterRaw
+    $guard = 0
+    while ($state.uia -cne 'previewModal-closebtn' -and $guard -lt $actions.Count) {
+        $state = Press-Arrow -App $app -Key 'right'
+        Assert-Ring -State $state -Step ('modal-close-right-{0}' -f $guard)
+        if ($state.inModal -ne $true) { throw "modal-close: the ring left the modal for $($state.uia), so OK is not pressed" }
+        $guard++
+    }
+    if ($state.uia -cne 'previewModal-closebtn') { throw "modal-close: the ring is on $($state.uia), so OK is not pressed" }
+    $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+    Note 'injected ok on the close button'
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Count -App $app -Msg 'pageActionDelivered') -gt $deliveredBefore })) { Problem 'modal-close: no pageActionDelivered within 5 s' }
+    if (-not (Wait-For -Seconds 8 -Condition { -not (Get-State).modal })) { Problem 'modal-close: OK on the close button did not close the modal within 8 s' }
+    Start-Sleep -Seconds 1
+    $state = Get-State
+    Assert-Ring -State $state -Step 'modal-closed'
+    if ((Invoke-PageEvaluate -Expression $RingedJbvExpression) -cne $ringedJbv) { Problem 'modal-closed: without a key the ring is not on the clicked card' }
+    if ((Get-Count -App $app -Msg 'pageActionDelivered') -ne ($deliveredBefore + 1)) { Problem 'modal-closed: another key went out after OK, so this proves nothing' }
+
+    # 7. Raw keys on /browse.
+    Note '=== 7. raw keys ==='
+    $keydownBefore = (Get-PageFacts).keydown
+    $scrollBefore = Invoke-PageEvaluate -Expression $PageSnapshotExpression
+    Send-TrustedKey -Key 'ArrowDown' -Vk 40
+    Send-TrustedKey -Key 'Tab' -Vk 9
+    Send-TrustedKey -Key 'Enter' -Vk 13 -Text "`r"
+    Start-Sleep -Milliseconds 500
+    $same = (Invoke-PageEvaluate -Expression $PageSnapshotSameExpression) | ConvertFrom-Json
+    $controlBefore = (Get-PageFacts).control
+    Send-TrustedKey -Key 'Shift' -Vk 16
+    Start-Sleep -Milliseconds 100
+    $rawFacts = Get-PageFacts
+    $rawKeydown = $rawFacts.keydown - $keydownBefore
+    Note ("raw keys: page keydown {0}, control keydown {1}, scrollY {2} -> {3}, same active element {4}, same address {5}" -f $rawKeydown, ($rawFacts.control - $controlBefore), $scrollBefore, $same.scrollY, $same.sameActive, $same.sameHref)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'raw-keys-browse'; keydown = $rawKeydown; control = ($rawFacts.control - $controlBefore); scrollYBefore = $scrollBefore; scrollYAfter = $same.scrollY; sameActive = $same.sameActive; sameHref = $same.sameHref })
+    if ($rawKeydown -ne 0) { Problem "raw keys: the page saw keydown x$rawKeydown" }
+    if (($rawFacts.control - $controlBefore) -lt 1) { Problem 'raw keys: the control Shift did not reach the page, so the probe keys prove nothing' }
+    if ($same.scrollY -ne $scrollBefore) { Problem "raw keys: scrollY moved from $scrollBefore to $($same.scrollY)" }
+    if ($same.sameActive -ne $true) { Problem 'raw keys: activeElement changed' }
+    if ($same.sameHref -ne $true) { Problem 'raw keys: the address changed' }
+
+    # 8. Idle cursor.
+    Note '=== 8. cursor ==='
+    $rect = New-Object 'NetflixDpad.Native+RECT'
+    if (-not $native::GetWindowRect($window, [ref]$rect)) { throw 'GetWindowRect failed' }
+    [void]$native::SetCursorPos([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2))
+    Start-Sleep -Seconds $CursorHiddenSeconds
+    $stillHandle = Get-CursorHandle
+    $native::mouse_event($MOUSEEVENTF_MOVE, 5, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+    $movedHandle = Get-CursorHandle
+    Start-Sleep -Seconds $CursorHiddenSeconds
+    $againHandle = Get-CursorHandle
+    Note ("cursor: still {0}, after a move {1}, still again {2}" -f $stillHandle, $movedHandle, $againHandle)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor'; still = $stillHandle; moved = $movedHandle; again = $againHandle })
+    if ($stillHandle -ne 0) { Problem "cursor: hCursor is $stillHandle after $CursorHiddenSeconds s still, expected 0" }
+    if ($movedHandle -eq 0) { Problem 'cursor: hCursor is 0 right after a move' }
+    if ($againHandle -ne 0) { Problem "cursor: hCursor is $againHandle $CursorHiddenSeconds s after the move, expected 0" }
+
+    # 9. The physical mouse. Parked first: step 8 left a real move over a card, which opens Netflix's hover preview over its neighbours.
+    Note '=== 9. mouse ==='
+    [void]$native::SetCursorPos($rect.Left + 2, $rect.Top + 2)
+    Start-Sleep -Seconds $CursorHiddenSeconds
+    $parkedHandle = Get-CursorHandle
+    if ($parkedHandle -ne 0) { Problem "mouse: the cursor is not hidden before the click, hCursor $parkedHandle" }
+    $mouseTarget = (Invoke-PageEvaluate -Expression $MouseTargetExpression) | ConvertFrom-Json
+    if ($null -eq $mouseTarget) { throw 'mouse: no card inside the screen to click' }
+    [void]$native::SetCursorPos($rect.Left + [int]([double]$mouseTarget.x * [double]$mouseTarget.dpr), $rect.Top + [int]([double]$mouseTarget.y * [double]$mouseTarget.dpr))
+    Start-Sleep -Milliseconds 120
+    $native::mouse_event($MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 40
+    $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+    $mouseOpened = Wait-For -Seconds 8 -Condition { $state = Get-State; $state.jbv -and $state.modal }
+    $state = Get-State
+    Note ("mouse: opened {0}, watch {1}" -f $mouseOpened, $state.watch)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'mouse'; parked = $parkedHandle; opened = $mouseOpened; watch = $state.watch })
+    if (-not $mouseOpened) { Problem 'mouse: no jbv in location.search and detail modal within 8 s of the click' }
+    if ($state.watch -eq $true) { throw 'mouse: the click started a title' }
+    Start-Sleep -Milliseconds 1500
+    if ($mouseOpened) {
+        $state = Get-State
+        Assert-Ring -State $state -Step 'mouse-opened'
+        if ($state.uia -cne 'play-button' -or $state.inModal -ne $true) { Problem "mouse-opened: the ring is on $($state.uia), in the modal $($state.inModal), expected play-button in the modal" }
+    }
+    # A real click also gives the card DOM focus, which the product never does: the page's own style of it can show under the modal.
+    $activeStyle = (Invoke-PageEvaluate -Expression "(()=>{const a=document.activeElement,c=getComputedStyle(a);return JSON.stringify({tag:a.localName,focusVisible:a.matches(':focus-visible'),outline:c.outlineStyle,inlineShadow:a.style.getPropertyValue('box-shadow')!==''});})()") | ConvertFrom-Json
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'mouse-active'; active = $activeStyle })
+    Note ("mouse: active {0}, focus-visible {1}, outline {2}, inline shadow {3}" -f $activeStyle.tag, $activeStyle.focusVisible, $activeStyle.outline, $activeStyle.inlineShadow)
+    Save-Evidence -Stage 'mouse' -Window $window
+    if ($mouseOpened) {
+        if ((Invoke-PageEvaluate -Expression $CloseModalExpression) -ne $true) { Problem 'mouse: no close button on the modal' }
+        if (-not (Wait-For -Seconds 8 -Condition { -not (Get-State).modal })) { Problem 'mouse: the modal did not close within 8 s' }
+    }
+
+    # 10. Home and the page's silence.
+    Note '=== 10. Home ==='
     $changesMark = Get-Count -App $app -Msg 'appStateChanged'
     Note 'injected home'
     Send-Key -Vk $vks['home']
@@ -702,7 +1121,7 @@ try {
     if ($finalFacts.keydown -ne 0) { Problem "the page saw keydown x$($finalFacts.keydown)" }
     if ($finalFacts.webdriver -ne $false) { Problem 'navigator.webdriver is not false' }
     Assert-Levels -Entries @(Get-RunEntries -ProcessId $app.Id)
-    $summary = [ordered]@{ entries = $finalFacts.entries; keydown = $finalFacts.keydown; webdriver = $finalFacts.webdriver; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; openedMs = $openedMs }
+    $summary = [ordered]@{ entries = $finalFacts.entries; keydown = $finalFacts.keydown; webdriver = $finalFacts.webdriver; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; openedMs = $openedMs; cursor = @{ still = $stillHandle; moved = $movedHandle; again = $againHandle }; mouseOpened = $mouseOpened }
 }
 catch {
     if ($script:notApplicable.Length -eq 0) { $problems.Add('run aborted: ' + $_.Exception.Message) }
@@ -748,5 +1167,5 @@ if ($script:notApplicable.Length -gt 0) {
     exit 2
 }
 
-Write-Host 'VERDICT PASS: the ring moved over the cards of one /browse row, a held arrow matched its deliveries, OK opened the card, the ring came back to the clicked card after the modal, and the page saw no [MediaStation] entry and no keydown.' -ForegroundColor Green
+Write-Host 'VERDICT PASS: the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, and the page saw no [MediaStation] entry and no keydown.' -ForegroundColor Green
 exit 0

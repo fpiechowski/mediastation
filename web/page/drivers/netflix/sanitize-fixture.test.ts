@@ -112,6 +112,36 @@ describe('sanitizeFixture', () => {
     expect(document.querySelectorAll('button[data-uia^="profile-selector+tile-"]')).toHaveLength(4);
   });
 
+  it('limit obejmuje też titleCard--container, liczone w modalu, i ucina karty razem z ich zawartością', () => {
+    const titleCard = '<div data-uia="titleCard--container" role="button" tabindex="0"><button data-uia="add-to-my-list"></button></div>';
+    const html = `<div data-uia="modal-motion-container-DETAIL_MODAL">${titleCard.repeat(12)}<button data-uia="section-expand"></button></div>`;
+    const document = parse(sanitize(html));
+
+    expect(document.querySelectorAll('[data-uia="titleCard--container"]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-uia="add-to-my-list"]')).toHaveLength(8);
+    expect(document.querySelector('[data-uia="section-expand"]')).not.toBeNull();
+  });
+
+  it('modal ma własny kubełek kart: samotne karty poza wierszem go nie zjadają', () => {
+    const titleCard = '<div data-uia="titleCard--container"></div>';
+    const loneCards = '<a data-uia="standard-card"></a>'.repeat(10);
+    const document = parse(sanitize(`${loneCards}<div data-uia="modal-motion-container-DETAIL_MODAL">${titleCard.repeat(9)}</div>`));
+
+    expect(document.querySelectorAll('a[data-uia="standard-card"]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-uia="titleCard--container"]')).toHaveLength(8);
+  });
+
+  it('menu sezonów przechodzi z otwartym stanem: `aria-expanded` i role menu, a strażnik je przyjmuje', () => {
+    const html = '<div data-uia="modal-motion-container-DETAIL_MODAL"><button data-uia="dropdown-toggle" aria-expanded="true"></button><ul data-uia="dropdown-menu" role="menu"><li data-uia="dropdown-menu-item" role="menuitem" tabindex="0"></li></ul></div>';
+    const output = sanitize(html);
+    const document = parse(output);
+
+    expect(document.querySelector('[data-uia="dropdown-toggle"]')!.getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('[data-uia="dropdown-menu"]')!.getAttribute('role')).toBe('menu');
+    expect(document.querySelector('[data-uia="dropdown-menu-item"]')!.getAttribute('role')).toBe('menuitem');
+    expect(findForbidden(output)).toEqual([]);
+  });
+
   it('kafelek traci identyfikator i dostaje numer', () => {
     const tiles = [...parse(sanitize()).querySelectorAll('button[data-uia^="profile-selector+tile-"]')];
 
