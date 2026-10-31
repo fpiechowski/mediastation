@@ -560,7 +560,8 @@ severity: low
 reason: Pre-existing, not caused by this change. StopApp handling in DevHarnessHostPort.cs (~L141) posts ProcessExited unconditionally, and its watcher (~L432) posts its own. The dev harness is opt-in (MEDIASTATION_DEV_HARNESS=1), and the accepted epic-5 checks use it, so 6.8 left it unchanged. Fix by mirroring the BrowserHost rule: one exit report per process, with Stop posting only CommandCompleted after a watcher report.
 note: 2026-10-30 Odbiór epic-browserhost przeszedł bez harnessu (`devHarnessEnabled:0`), więc gałąź `web` harnessu nie jest już potrzebna do odbioru Netflixa; `moonlight` nadal z niej korzysta do czasu epic-moonlight-native. Przed naprawą tego wpisu rozważyć wycofanie gałęzi `web` zamiast jej poprawiania.
 owner: epic-netflix-dpad, wpis 5 (wycofanie gałęzi `web` i jedno wyjście na proces), decyzja inception 2026-10-30
-status: open
+status: done 2026-10-31
+resolution: story 7.5: gałąź `web` harnessu wycofana (`HostSelection`: `web` zawsze BrowserHost, harness tylko `moonlight`), a `DevHarnessHostPort` ma regułę jednego wyjścia z BrowserHosta: Stop po raporcie watchera loguje `exitAlreadyReported` i wysyła samo `CommandCompleted`. Testy `DevHarnessHostPortTests` i `HostSelectionTests` przechodzą (UM760, 2026-10-31); dowody żywe są w planie story.
 
 ### DW-59: Verify full display frequency/bits and visual black/static absence on a host where EnumDisplaySettings is available during whole-epic UM760 acceptance.
 origin: migrated from legacy ledger ("n/a"), 2026-10-30; source plan `_bmad-output/initiative-mediastation-mvp/tickets/epic-windows-audio/tickets/bug-uruchomienie-netflixa-przez-kafelek-wywoluje-cykliczne-zaniki-obrazu-plan.md`
@@ -686,4 +687,20 @@ origin: spec-deferred a5df4f3cdcf9
 location: architecture-mediastation.md AD-7 (wiersz `pause`), AD-14; wpis 17
 source_spec: `tickets/epic-netflix-dpad/tickets/spike-transport-host-strona-bez-runtime-enable-plan.md`
 reason: AD-7: bez `<video>` strona odpowiada `paused:true, position:null`, a AD-14 wtedy zamyka potwierdzenie, więc Home tuż po OK na karcie kończy sekwencję przed powstaniem odtwarzacza. Reload w ukrytym oknie wznowił odcinek (AD-10, „Wyjątek od AD-5”), a `video.play()` działa w `hidden`, ale start zwykłej nawigacji na `/watch` w `hidden` nie jest zmierzony. Jeśli wideo wystartuje, odcinek gra wyciszony w `Background` i zajmuje ekran planu, wbrew R7. Rozstrzyga sprawdzenie: Home w trakcie ładowania `/watch`, potem odczyt `video.paused` po pojawieniu się odtwarzacza. To samo dotyczy przejściowej adopcji z AD-10: `pause` dostaje `null`, a sekwencja idzie dalej.
+status: open
+
+### DW-75: Przebieg S10 `tools/check-home-s10.ps1` z `-InjectHome` nie może przejść na celu `edge`, a skrypt o tym nie uprzedza.
+origin: spec-deferred 05962647b972
+location: tools/check-home-s10.ps1 (Targets, Measure-Press)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-dev-harness-przestaje-uruchamiac-aplikacje-web-i-raportuje-j-plan.md`
+severity: medium
+reason: `-InjectHome -Targets edge` daje `shell hung: 0/4` i `edge press N: no action`, a `shell on top: 4/4`, także na `b041c5d` sprzed tej story (`0/1`). W logu jest `foregroundGate {managed:false}`: bramka AD-8 (`4ac49cf`, story 3.16) nie zamienia klawisza z klawiatury nad obcym oknem w `action home`, a `-InjectHome` to `VK_HOME` przez `SendInput`. `InputPolicy` wyjmuje spod bramki tylko Home z urządzenia `remote`, więc prawdziwego przypadku „fokus ukradło inne okno” ze Success signal nie da się tu sprawdzić bez pilota. Domyślne `-Targets` zawierają też `moonlight` i `desktop` nad obcymi oknami; tych przebiegów S10 nie uruchamiano. Do decyzji: przepisać te cele na urządzenie `remote` albo je usunąć; do czasu decyzji następny czytelnik uzna tę porażkę za regresję. Home z pilota nad obcym oknem sprawdza odbiór epiki na UM760.
+status: open
+
+### DW-76: Zrzuty `Save-Evidence` w `check-browserhost-*` łapią przy skalowaniu 200% tylko lewą górną ćwiartkę ekranu.
+origin: spec-deferred ad1965d819c9
+location: tools/check-browserhost-tracer.ps1 (Save-Evidence)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-dev-harness-przestaje-uruchamiac-aplikacje-web-i-raportuje-j-plan.md`
+severity: low
+reason: UM760 ma 3840x2160 przy skali 200%, a proces skryptu widzi 1920x1080: `re-entry-3.png` pokazuje przyciętą stronę, choć Win32 zgłasza okno `0,0,1920,1080` pokrywające monitor. Plik z pierwszego przebiegu tracera (`browserhost-tracer-evidence-20261029-152754`) ma ten sam rozmiar, więc nie jest to skutek tej story. Werdykty opierają się na geometrii z Win32, nie na zrzucie, ale zrzut nie dowodzi, że prawa i dolna część ekranu są poprawne.
 status: open

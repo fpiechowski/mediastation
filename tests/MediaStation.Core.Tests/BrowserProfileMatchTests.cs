@@ -1,11 +1,11 @@
 using MediaStation.App.Hosts.Browser;
-using MediaStation.App.Hosts.DevHarness;
+using MediaStation.Core.Config;
 
 namespace MediaStation.Core.Tests;
 
 /// <summary>
-/// Czyste dopasowanie procesów przeglądarki do profilu i portu CDP (story 6.5, <see cref="BrowserLaunch"/>): wspólne dla
-/// adopcji BrowserHosta i dev harnessu, którego wrappery dają ten sam wynik.
+/// Czyste decyzje startu przeglądarki (<see cref="BrowserLaunch"/>): dopasowanie procesów do profilu i portu CDP dla adopcji
+/// BrowserHosta (story 6.5), kandydaci na plik wykonywalny i bezpieczny adres w diagnostyce.
 /// </summary>
 public class BrowserProfileMatchTests
 {
@@ -16,6 +16,7 @@ public class BrowserProfileMatchTests
     [InlineData(@"""C:\Edge\msedge.exe"" ""--user-data-dir=C:\d\profiles\netflix"" about:blank", true)]
     [InlineData(@"""C:\Edge\msedge.exe"" --user-data-dir=""C:\d\profiles\netflix"" about:blank", true)]
     [InlineData(@"msedge.exe --user-data-dir=c:\D\PROFILES\NETFLIX x", true)]
+    [InlineData(@"msedge.exe --user-data-dir=c:\D\PROFILES\netflix\ x", true)]
     [InlineData(@"msedge.exe --USER-DATA-DIR=C:\d\profiles\netflix x", true)]
     [InlineData(@"msedge.exe --user-data-dir=C:\d\profiles\netflix\ x", true)]
     [InlineData(@"msedge.exe --user-data-dir=C:\d\profiles\netflix/ x", true)]
@@ -37,7 +38,6 @@ public class BrowserProfileMatchTests
     {
         Assert.Equal(expected, BrowserLaunch.CommandLineMatchesProfile(commandLine, Profile));
         Assert.Equal(expected, BrowserLaunch.CommandLineMatchesProfile(commandLine, Profile + @"\"));
-        Assert.Equal(expected, HarnessBrowser.CommandLineMatchesProfile(commandLine, Profile));
     }
 
     [Theory]
@@ -62,7 +62,35 @@ public class BrowserProfileMatchTests
         ];
 
         Assert.Equal([2, 5, 1], BrowserLaunch.MatchingRoots(lines, @"C:\p\a"));
-        Assert.Equal([2, 5, 1], HarnessBrowser.MatchingRoots(lines, @"C:\p\a"));
+    }
+
+    [Theory]
+    [InlineData("about:blank", "about:blank")]
+    [InlineData("https://example.test/path?secret=x", "https://example.test/path")]
+    [InlineData("https://alice:secret@example.test/path?secret=x", "https://example.test/path")]
+    [InlineData("https://netflix.example/watch?token=secret#play", "https://netflix.example/watch")]
+    [InlineData("data:text/html,secret", "<redacted-url>")]
+    public void Safe_diagnostic_url_keeps_destination_without_query(string input, string expected) =>
+        Assert.Equal(expected, BrowserLaunch.SafeDiagnosticUrl(input));
+
+    [Fact]
+    public void Edge_and_chrome_candidates_differ_and_skip_missing_roots()
+    {
+        var edge = BrowserLaunch.ExecutableCandidates(BrowserKind.Edge, @"C:\PF", @"C:\PF86", null);
+        var chrome = BrowserLaunch.ExecutableCandidates(BrowserKind.Chrome, @"C:\PF", @"C:\PF86", @"C:\Local");
+
+        Assert.Equal([@"C:\PF86\Microsoft\Edge\Application\msedge.exe", @"C:\PF\Microsoft\Edge\Application\msedge.exe"], edge);
+        Assert.Equal(3, chrome.Count);
+        Assert.All(chrome, path => Assert.EndsWith(@"Google\Chrome\Application\chrome.exe", path));
+    }
+
+    [Fact]
+    public void Resolve_returns_first_existing_candidate_or_null()
+    {
+        string[] candidates = ["a.exe", "b.exe", "c.exe"];
+
+        Assert.Equal("b.exe", BrowserLaunch.ResolveExecutable(candidates, path => path != "a.exe"));
+        Assert.Null(BrowserLaunch.ResolveExecutable(candidates, _ => false));
     }
 
     [Theory]

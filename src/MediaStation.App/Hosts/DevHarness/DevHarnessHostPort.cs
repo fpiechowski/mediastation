@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaStation.App.Hosts.Browser;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -14,11 +15,13 @@ using MediaStation.Core.Ports;
 namespace MediaStation.App.Hosts.DevHarness;
 
 /// <summary>
-/// Host aplikacji <c>web</c> i <c>moonlight</c> tylko dla dev harnessu (<c>MEDIASTATION_DEV_HARNESS=1</c>): uruchamia
-/// Edge/Chrome z osobnym profilem albo <c>Moonlight.exe stream</c>, znajduje okno główne w drzewie procesów i raportuje <see cref="AppWindowAttached"/>, a przy
-/// zamknięciu procesu <see cref="ProcessExited"/>. Harness sam nie wynosi okna na wierzch (AD-14/15): robi to
-/// WindowManager po komendzie Orchestratora. Bez portu CDP. Praca idzie na zadaniach w tle, więc metody portu
-/// nie blokują pętli Orchestratora; żaden wyjątek nie przechodzi przez granicę portu (AD-4).
+/// Host aplikacji <c>moonlight</c> tylko dla dev harnessu (<c>MEDIASTATION_DEV_HARNESS=1</c>, do epic-moonlight-native):
+/// uruchamia <c>Moonlight.exe stream</c>, znajduje okno strumienia w drzewie procesów i raportuje <see cref="AppWindowAttached"/>,
+/// a przy zamknięciu procesu <see cref="ProcessExited"/>. Aplikacje <c>web</c> mają zawsze BrowserHost (<see cref="HostSelection"/>).
+/// Harness sam nie wynosi okna na wierzch (AD-14/15): robi to WindowManager po komendzie Orchestratora. Praca idzie na
+/// zadaniach w tle, więc metody portu nie blokują pętli Orchestratora; żaden wyjątek nie przechodzi przez granicę portu (AD-4).
+/// <see cref="ProcessExited"/> idzie najwyżej raz na uruchomiony albo adoptowany proces (DW-58, reguła DW-3 z BrowserHosta):
+/// Stop po wyjściu zgłoszonym już przez watcher loguje <c>exitAlreadyReported</c> i wysyła tylko <see cref="CommandCompleted"/>.
 /// </summary>
 internal sealed class DevHarnessHostPort : IAppHostPort
 {
@@ -31,22 +34,29 @@ internal sealed class DevHarnessHostPort : IAppHostPort
 
     private readonly ILog _log;
     private readonly Action<IOrchestratorMessage> _post;
-    private readonly IReadOnlyDictionary<string, AppEntry> _apps;
+    private readonly IReadOnlyDictionary<string, MoonlightApp> _apps;
     private readonly IWindowApi _windows;
     private readonly Func<IReadOnlyList<KeyValuePair<int, int>>> _processParents;
     private readonly Func<IReadOnlyList<KeyValuePair<int, string>>> _commandLines;
-    private readonly string _profilesDir;
+    private readonly Func<ProcessStartInfo, IBrowserProcess?> _startProcess;
+    private readonly Func<int, IBrowserProcess?> _openProcess;
+    private readonly Func<string?> _moonlightExe;
     private readonly object _gate = new();
     private readonly Dictionary<string, Session> _sessions = new(StringComparer.Ordinal);
+
+    /// <summary>Aplikacje, których wyjście zgłosił watcher, a które nie dostały jeszcze Stopu ani nowej sesji.</summary>
+    private readonly HashSet<string> _exitsReported = new(StringComparer.Ordinal);
 
     internal DevHarnessHostPort(
         ILog log,
         Action<IOrchestratorMessage> post,
-        IReadOnlyDictionary<string, AppEntry> apps,
+        IReadOnlyDictionary<string, MoonlightApp> apps,
         IWindowApi windows,
         Func<IReadOnlyList<KeyValuePair<int, int>>> processParents,
         Func<IReadOnlyList<KeyValuePair<int, string>>> commandLines,
-        string profilesDir)
+        Func<ProcessStartInfo, IBrowserProcess?> startProcess,
+        Func<int, IBrowserProcess?> openProcess,
+        Func<string?> moonlightExe)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(post);
@@ -54,7 +64,9 @@ internal sealed class DevHarnessHostPort : IAppHostPort
         ArgumentNullException.ThrowIfNull(windows);
         ArgumentNullException.ThrowIfNull(processParents);
         ArgumentNullException.ThrowIfNull(commandLines);
-        ArgumentException.ThrowIfNullOrWhiteSpace(profilesDir);
+        ArgumentNullException.ThrowIfNull(startProcess);
+        ArgumentNullException.ThrowIfNull(openProcess);
+        ArgumentNullException.ThrowIfNull(moonlightExe);
 
         _log = log;
         _post = post;
@@ -62,17 +74,19 @@ internal sealed class DevHarnessHostPort : IAppHostPort
         _windows = windows;
         _processParents = processParents;
         _commandLines = commandLines;
-        _profilesDir = profilesDir;
+        _startProcess = startProcess;
+        _openProcess = openProcess;
+        _moonlightExe = moonlightExe;
     }
 
-    /// <summary>Uruchamia przeglądarkę i w tle czeka na jej okno; wynik wraca jako Event z tym samym <c>cmdId</c>.</summary>
+    /// <summary>Uruchamia Moonlight i w tle czeka na okno strumienia; wynik wraca jako Event z tym samym <c>cmdId</c>.</summary>
     public void Start(StartApp command)
     {
         ArgumentNullException.ThrowIfNull(command);
 
         try
         {
-            _ = Task.Run(() => StartCore(command));
+            _ = Task.Run(() => StartCoreAsync(command));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -81,8 +95,8 @@ internal sealed class DevHarnessHostPort : IAppHostPort
     }
 
     /// <summary>
-    /// Zamyka aplikację (łagodnie, potem drzewo procesów) w tle i potwierdza <see cref="ProcessExited"/> oraz
-    /// <see cref="CommandCompleted"/>; brak sesji to też sukces (nie ma czego zamykać).
+    /// Zamyka aplikację (łagodnie, potem drzewo procesów) w tle i potwierdza <see cref="CommandCompleted"/>, a przed nim
+    /// <see cref="ProcessExited"/>, jeśli watcher nie zgłosił już tego wyjścia; brak sesji to też sukces (nie ma czego zamykać).
     /// </summary>
     public void Stop(StopApp command)
     {
@@ -90,7 +104,7 @@ internal sealed class DevHarnessHostPort : IAppHostPort
 
         try
         {
-            _ = Task.Run(() => StopCore(command));
+            _ = Task.Run(() => StopCoreAsync(command));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -99,9 +113,8 @@ internal sealed class DevHarnessHostPort : IAppHostPort
     }
 
     /// <summary>
-    /// Podpina żywe okno przeglądarki z profilem <c>profiles\&lt;appId&gt;</c> (własna sesja albo proces z linii poleceń,
-    /// np. po restarcie MediaStation) i raportuje <see cref="AppWindowAttached"/>; bez takiego okna milczy.
-    /// Wyszukiwanie jest wolne, więc idzie poza pętlą Orchestratora.
+    /// Podpina żywe okno strumienia (własna sesja albo proces z linii poleceń, np. po restarcie MediaStation) i raportuje
+    /// <see cref="AppWindowAttached"/>; bez takiego okna milczy. Wyszukiwanie jest wolne, więc idzie poza pętlą Orchestratora.
     /// </summary>
     public void Probe(ProbeExisting command)
     {
@@ -123,22 +136,42 @@ internal sealed class DevHarnessHostPort : IAppHostPort
         ArgumentNullException.ThrowIfNull(command);
     }
 
-    private void StopCore(StopApp command)
+    private async Task StopCoreAsync(StopApp command)
     {
         try
         {
             Session? session;
+            bool exitReported;
             lock (_gate)
             {
                 _sessions.Remove(command.AppId, out session);
+                exitReported = _exitsReported.Remove(command.AppId);
             }
 
             if (session is not null)
             {
-                StopSession(session);
+                await StopSessionAsync(session).ConfigureAwait(false);
             }
 
-            _post(new ProcessExited(command.AppId));
+            // DW-58: watcher ustawia flagę i wysyła fakt w jednej sekcji pod `_gate`, a po `Stopping` już milczy. Widziana
+            // flaga znaczy więc, że fakt jest w kolejce przed CommandCompleted, a jej brak, że wyślemy go tylko tutaj.
+            lock (_gate)
+            {
+                exitReported |= session?.ExitReported == true;
+                if (exitReported)
+                {
+                    _log.Info(Src, "exitAlreadyReported", new Dictionary<string, object?>
+                    {
+                        ["appId"] = command.AppId,
+                        ["cmdId"] = command.CmdId,
+                    });
+                }
+                else
+                {
+                    _post(new ProcessExited(command.AppId));
+                }
+            }
+
             _post(new CommandCompleted(command.CmdId));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -160,8 +193,7 @@ internal sealed class DevHarnessHostPort : IAppHostPort
             if (session is not null)
             {
                 // Własna sesja: albo startuje (Process jeszcze pusty i Start sam zaraportuje okno), albo żyje.
-                if (session.Process is { } own && !own.HasExited
-                    && FindWindow(own.Id, HarnessLaunch.WindowClassOf(_apps.GetValueOrDefault(command.AppId))) is { } ownWindow)
+                if (session.Process is { } own && !own.HasExited && FindWindow(own.Id) is { } ownWindow)
                 {
                     _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id));
                 }
@@ -174,34 +206,14 @@ internal sealed class DevHarnessHostPort : IAppHostPort
                 return;
             }
 
-            var roots = HarnessLaunch.MatchingRootsFor(entry, _commandLines(), _profilesDir);
-            var windowClass = HarnessLaunch.WindowClassOf(entry);
-            HarnessBrowser.WebLaunch? probeLaunch = null;
-            if (entry is WebApp web)
+            foreach (var pid in HarnessMoonlight.MatchingRoots(_commandLines(), entry.Host, entry.App))
             {
-                var exe = HarnessBrowser.ResolveExecutable(HarnessBrowser.ExecutableCandidates(
-                    web.Browser,
-                    Environment.GetEnvironmentVariable("ProgramFiles"),
-                    Environment.GetEnvironmentVariable("ProgramFiles(x86)"),
-                    Environment.GetEnvironmentVariable("LocalAppData")), File.Exists);
-                if (exe is not null)
-                {
-                    probeLaunch = HarnessBrowser.BuildLaunch(exe, Path.Combine(_profilesDir, entry.Id),
-                        HarnessBrowser.ResolveUrl(Environment.GetEnvironmentVariable(HarnessBrowser.UrlEnvVarName)));
-                }
-            }
-            foreach (var pid in roots)
-            {
-                if (FindWindow(pid, windowClass) is not { } window)
+                if (FindWindow(pid) is not { } window || _openProcess(pid) is not { } process)
                 {
                     continue;
                 }
 
-                if (probeLaunch is not null)
-                {
-                    LaunchWebHandoff(entry.Id, probeLaunch);
-                }
-                var adopted = new Session { Process = Process.GetProcessById(pid) };
+                var adopted = new Session { Process = process };
                 lock (_gate)
                 {
                     if (_sessions.ContainsKey(command.AppId))
@@ -209,6 +221,8 @@ internal sealed class DevHarnessHostPort : IAppHostPort
                         return;
                     }
 
+                    // Nowy proces sesji: stary raport wyjścia nie może uciszyć jego ProcessExited.
+                    _exitsReported.Remove(command.AppId);
                     _sessions[command.AppId] = adopted;
                 }
 
@@ -219,7 +233,7 @@ internal sealed class DevHarnessHostPort : IAppHostPort
                     ["rootPid"] = pid,
                 });
                 _post(new AppWindowAttached(command.AppId, window.Hwnd, pid));
-                WatchExit(command.AppId, adopted);
+                WatchExit(command.AppId, adopted, process);
                 return;
             }
         }
@@ -229,7 +243,7 @@ internal sealed class DevHarnessHostPort : IAppHostPort
         }
     }
 
-    private void StartCore(StartApp command)
+    private async Task StartCoreAsync(StartApp command)
     {
         try
         {
@@ -239,56 +253,14 @@ internal sealed class DevHarnessHostPort : IAppHostPort
                 return;
             }
 
-            string? exe;
-            string[] launchArgs;
-            HarnessBrowser.WebLaunch? webLaunch = null;
-            HarnessMoonlight.MoonlightLaunch? moonLaunch = null;
-            switch (app)
+            if (_moonlightExe() is not { } exe)
             {
-                case WebApp web:
-                    var candidates = HarnessBrowser.ExecutableCandidates(
-                        web.Browser,
-                        Environment.GetEnvironmentVariable("ProgramFiles"),
-                        Environment.GetEnvironmentVariable("ProgramFiles(x86)"),
-                        Environment.GetEnvironmentVariable("LocalAppData"));
-                    exe = HarnessBrowser.ResolveExecutable(candidates, File.Exists);
-                    if (exe is null)
-                    {
-                        FailWith(command, "browserNotFound");
-                        return;
-                    }
-
-                    var url = HarnessBrowser.ResolveUrl(Environment.GetEnvironmentVariable(HarnessBrowser.UrlEnvVarName));
-                    webLaunch = HarnessBrowser.BuildLaunch(exe, Path.Combine(_profilesDir, app.Id), url);
-                    launchArgs = [.. webLaunch.Arguments];
-                    break;
-                case MoonlightApp moon:
-                    exe = HarnessMoonlight.ResolveExecutable(
-                        Environment.GetEnvironmentVariable(HarnessMoonlight.ExeEnvVarName),
-                        File.Exists);
-                    if (exe is null)
-                    {
-                        FailWith(command, "moonlightNotFound");
-                        return;
-                    }
-
-                    var envNames = Environment.GetEnvironmentVariables().Keys.Cast<string>().ToList();
-                    moonLaunch = HarnessMoonlight.BuildLaunch(exe, moon.Host, moon.App, envNames);
-                    launchArgs = [.. moonLaunch.Args];
-                    break;
-                default:
-                    FailWith(command, "unknownApp");
-                    return;
-            }
-
-            var windowClass = HarnessLaunch.WindowClassOf(app);
-
-            // Działająca instancja profilu przeglądarki (bez własnej sesji) jest adoptowana zamiast drugiego startu:
-            // drugi msedge.exe na tym samym profilu tylko przekazuje żądanie i kończy się.
-            if (webLaunch is not null && TryAdoptRunningProfile(command, app, windowClass, webLaunch))
-            {
+                FailWith(command, "moonlightNotFound");
                 return;
             }
+
+            var envNames = Environment.GetEnvironmentVariables().Keys.Cast<string>().ToList();
+            var launch = HarnessMoonlight.BuildLaunch(exe, app.Host, app.App, envNames);
 
             // Sesja jest zarejestrowana przed startem procesu, więc Stop z luki nie ginie; drugi start tej samej
             // aplikacji najpierw zamyka poprzednią sesję, zamiast ją osierocić.
@@ -297,29 +269,37 @@ internal sealed class DevHarnessHostPort : IAppHostPort
             lock (_gate)
             {
                 _sessions.Remove(app.Id, out previous);
+
+                // W tej samej sekcji co zdjęcie: wyjście starego procesu po tym miejscu nie może wysłać ProcessExited
+                // w trakcie nowego `Starting`, bo Orchestrator przeszedłby w `Failed`.
+                if (previous is not null)
+                {
+                    previous.Stopping = true;
+                    previous.StopRequested = true;
+                }
+
+                // Nowy proces sesji: stary raport wyjścia nie może uciszyć jego ProcessExited.
+                _exitsReported.Remove(app.Id);
                 _sessions[app.Id] = session;
             }
 
             if (previous is not null)
             {
-                StopSession(previous);
+                await StopSessionAsync(previous).ConfigureAwait(false);
             }
 
             var info = new ProcessStartInfo(exe) { UseShellExecute = false };
-            foreach (var arg in launchArgs)
+            foreach (var arg in launch.Args)
             {
                 info.ArgumentList.Add(arg);
             }
 
-            if (moonLaunch is not null)
-            {
-                HarnessMoonlight.Apply(info, moonLaunch);
-            }
+            HarnessMoonlight.Apply(info, launch);
 
-            Process? started = null;
+            IBrowserProcess? started = null;
             try
             {
-                started = Process.Start(info);
+                started = _startProcess(info);
             }
             finally
             {
@@ -337,62 +317,32 @@ internal sealed class DevHarnessHostPort : IAppHostPort
 
             session.Process = started;
 
-            if (moonLaunch is not null)
+            _log.Info(Src, "appLaunch", new Dictionary<string, object?>
             {
-                _log.Info(Src, "appLaunch", new Dictionary<string, object?>
-                {
-                    ["appId"] = app.Id,
-                    ["commandLine"] = $"\"{exe}\" {string.Join(' ', launchArgs)}",
-                    ["args"] = launchArgs,
-                    ["workingDirectory"] = info.WorkingDirectory,
-                    ["removedEnvironment"] = moonLaunch.EnvironmentToRemove,
-                    ["environment"] = HarnessMoonlight.DescribeEnvironment(
-                        info.Environment.Select(kv => new KeyValuePair<string, string?>(kv.Key, kv.Value))),
-                    ["pid"] = started.Id,
-                });
-                LogStage(app.Id, "started", started, windowClass);
-            }
-            else
-            {
-                _log.Info(Src, "appLaunch", new Dictionary<string, object?>
-                {
-                    ["appId"] = app.Id,
-                    ["commandLine"] = $"\"{exe}\" {string.Join(' ', webLaunch?.DiagnosticArguments ?? launchArgs)}",
-                    ["args"] = webLaunch?.DiagnosticArguments ?? launchArgs,
-                    ["workingDirectory"] = info.WorkingDirectory,
-                    ["url"] = webLaunch?.DiagnosticUrl,
-                    ["pid"] = started.Id,
-                });
-            }
+                ["appId"] = app.Id,
+                ["commandLine"] = $"\"{exe}\" {string.Join(' ', launch.Args)}",
+                ["args"] = launch.Args,
+                ["workingDirectory"] = info.WorkingDirectory,
+                ["removedEnvironment"] = launch.EnvironmentToRemove,
+                ["environment"] = HarnessMoonlight.DescribeEnvironment(
+                    info.Environment.Select(kv => new KeyValuePair<string, string?>(kv.Key, kv.Value))),
+                ["pid"] = started.Id,
+            });
+            LogStage(app.Id, "started", started);
 
-            var hit = session.Stopping ? null : WaitForWindow(session, app, windowClass);
-            if (hit is null || session.Stopping)
+            var window = session.Stopping ? null : WaitForWindow(session, started);
+            if (window is null || session.Stopping)
             {
                 // Sesję zdejmujemy tylko własną (reference): nowszy start mógł już wpisać następną.
                 Unregister(app.Id, session);
                 var stoppedFromOutside = session.StopRequested;
-                if (moonLaunch is not null && !stoppedFromOutside)
+                if (!stoppedFromOutside)
                 {
-                    LogStage(app.Id, "windowTimeout", started, windowClass);
-                }
-                else if (app is WebApp && !stoppedFromOutside)
-                {
-                    var exitCode = ExitCodeOf(started);
-                    LogStage(
-                        app.Id,
-                        "windowTimeout",
-                        started,
-                        windowClass,
-                        HarnessLaunch.WebFailedStage(exitCode is not null, exitCode ?? 0),
-                        exitCode,
-                        webLaunch?.DiagnosticUrl,
-                        webLaunch?.DiagnosticArguments,
-                        webLaunch is null ? null : $"\"{webLaunch.Executable}\" {string.Join(' ', webLaunch.DiagnosticArguments)}",
-                        info.WorkingDirectory);
+                    LogStage(app.Id, "windowTimeout", started);
                 }
 
                 session.Stopping = true;
-                Kill(session.Process ?? started);
+                started.KillTree();
                 FailWith(command, stoppedFromOutside ? "stoppedDuringStart" : "windowTimeout");
                 return;
             }
@@ -400,14 +350,14 @@ internal sealed class DevHarnessHostPort : IAppHostPort
             _log.Info(Src, "appWindowAttached", new Dictionary<string, object?>
             {
                 ["appId"] = app.Id,
-                ["hwnd"] = hit.Window.Hwnd,
-                ["class"] = hit.Window.ClassName,
-                ["rootPid"] = hit.RootPid,
+                ["hwnd"] = window.Hwnd,
+                ["class"] = window.ClassName,
+                ["rootPid"] = started.Id,
             });
-            _post(new AppWindowAttached(app.Id, hit.Window.Hwnd, hit.RootPid));
+            _post(new AppWindowAttached(app.Id, window.Hwnd, started.Id));
             _post(new CommandCompleted(command.CmdId));
 
-            WatchExit(app.Id, session);
+            WatchExit(app.Id, session, started);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -415,21 +365,33 @@ internal sealed class DevHarnessHostPort : IAppHostPort
         }
     }
 
-    private void WatchExit(string appId, Session session)
+    private void WatchExit(string appId, Session session, IBrowserProcess process)
     {
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
             try
             {
-                session.Process!.WaitForExit();
-                if (session.Stopping)
-                {
-                    return;
-                }
+                await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
 
-                Unregister(appId, session);
-                _log.Info(Src, "processExited", new Dictionary<string, object?> { ["appId"] = appId });
-                _post(new ProcessExited(appId));
+                // DW-58: decyzja, flaga, wyrejestrowanie i ProcessExited w jednej sekcji pod `_gate` (reguła DW-3 z
+                // BrowserHosta). `_post` tylko wkłada do kolejki pętli, więc nie blokuje pod zamkiem.
+                lock (_gate)
+                {
+                    if (session.Stopping)
+                    {
+                        return;
+                    }
+
+                    session.ExitReported = true;
+                    if (_sessions.TryGetValue(appId, out var current) && ReferenceEquals(current, session))
+                    {
+                        _sessions.Remove(appId);
+                        _exitsReported.Add(appId);
+                    }
+
+                    _log.Info(Src, "processExited", new Dictionary<string, object?> { ["appId"] = appId });
+                    _post(new ProcessExited(appId));
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -438,169 +400,17 @@ internal sealed class DevHarnessHostPort : IAppHostPort
         });
     }
 
-    /// <summary>
-    /// Czeka na okno. Launcher przeglądarki zakończony kodem 0 to możliwe przekazanie żądania instancji profilu:
-    /// wtedy szukamy też w pozostałych procesach profilu i przepinamy <see cref="Session.Process"/> na ten, który
-    /// ma okno. Zwraca okno i PID korzenia, w którym je znaleziono.
-    /// </summary>
-    private WindowHit? WaitForWindow(Session session, AppEntry app, string? windowClass)
+    /// <summary>Czeka na okno strumienia w drzewie procesu; wyjście procesu albo zatrzymanie sesji przerywa czekanie od razu.</summary>
+    private WindowInfo? WaitForWindow(Session session, IBrowserProcess process)
     {
-        var launcher = session.Process!;
         var clock = Stopwatch.StartNew();
-        var found = HarnessLaunch.FindWindow(
-            app,
-            () => FindWindow(launcher.Id, windowClass) is { } own ? new WindowHit(own, launcher.Id) : null,
-            () => ExitCodeOf(launcher),
-            () =>
-            {
-                foreach (var pid in HarnessLaunch.MatchingRootsFor(app, _commandLines(), _profilesDir))
-                {
-                    if (pid != launcher.Id && FindWindow(pid, windowClass) is { } other)
-                    {
-                        return new WindowHit(other, pid);
-                    }
-                }
-
-                return null;
-            },
+        return HarnessWait.FindWindow(
+            () => FindWindow(process.Id),
+            () => process.HasExited,
             () => session.Stopping,
             () => Thread.Sleep(PollInterval),
             () => clock.Elapsed,
             WindowTimeout);
-
-        if (found is not null && found.RootPid != launcher.Id)
-        {
-            try
-            {
-                session.Process = Process.GetProcessById(found.RootPid);
-            }
-            catch (ArgumentException)
-            {
-                // Korzeń z oknem zniknął między wykryciem a pobraniem uchwytu: start się nie udał.
-                return null;
-            }
-        }
-
-        return found;
-    }
-
-    private static int? ExitCodeOf(Process process)
-    {
-        try
-        {
-            return process.HasExited ? process.ExitCode : null;
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Adoptuje działającą instancję profilu przeglądarki z oknem, jeśli nie ma własnej sesji. Zwraca <c>true</c>,
-    /// gdy sesja została wpisana i okno zaraportowane (bez uruchamiania nowego procesu).
-    /// </summary>
-    private bool TryAdoptRunningProfile(StartApp command, AppEntry app, string? windowClass, HarnessBrowser.WebLaunch launch)
-    {
-        lock (_gate)
-        {
-            if (_sessions.ContainsKey(app.Id))
-            {
-                return false;
-            }
-        }
-
-        var roots = HarnessLaunch.MatchingRootsFor(app, _commandLines(), _profilesDir);
-        if (roots.Count == 0)
-        {
-            return false;
-        }
-
-        foreach (var pid in roots)
-        {
-            if (FindWindow(pid, windowClass) is not { } window)
-            {
-                continue;
-            }
-
-            LaunchWebHandoff(app.Id, launch);
-            Process process;
-            try
-            {
-                process = Process.GetProcessById(pid);
-            }
-            catch (ArgumentException)
-            {
-                continue;
-            }
-
-            var adopted = new Session { Process = process };
-            lock (_gate)
-            {
-                if (_sessions.ContainsKey(app.Id))
-                {
-                    return false;
-                }
-
-                _sessions[app.Id] = adopted;
-            }
-
-            _log.Info(Src, "appWindowAttached", new Dictionary<string, object?>
-            {
-                ["appId"] = app.Id,
-                ["hwnd"] = window.Hwnd,
-                ["class"] = window.ClassName,
-                ["rootPid"] = pid,
-                ["adopted"] = true,
-            });
-            _post(new AppWindowAttached(app.Id, window.Hwnd, pid));
-            _post(new CommandCompleted(command.CmdId));
-            WatchExit(app.Id, adopted);
-            return true;
-        }
-
-        return false;
-    }
-
-    private void LaunchWebHandoff(string appId, HarnessBrowser.WebLaunch launch)
-    {
-        var commandLine = $"\"{launch.Executable}\" {string.Join(' ', launch.DiagnosticArguments)}";
-        try
-        {
-            var info = new ProcessStartInfo(launch.Executable) { UseShellExecute = false };
-            foreach (var arg in launch.Arguments) info.ArgumentList.Add(arg);
-            var process = Process.Start(info);
-            _log.Info(Src, "appLaunch", new Dictionary<string, object?>
-            {
-                ["appId"] = appId, ["commandLine"] = commandLine,
-                ["args"] = launch.DiagnosticArguments, ["workingDirectory"] = info.WorkingDirectory,
-                ["url"] = launch.DiagnosticUrl, ["pid"] = process?.Id, ["handoff"] = true,
-            });
-            if (process is not null)
-            {
-                LogStage(appId, "handoff", process, HarnessLaunch.WindowClassOf(_apps.GetValueOrDefault(appId)),
-                    url: launch.DiagnosticUrl, args: launch.DiagnosticArguments, commandLine: commandLine,
-                    workingDirectory: info.WorkingDirectory);
-            }
-            else
-            {
-                _log.Warn(Src, "appLaunchStage", new Dictionary<string, object?>
-                {
-                    ["appId"] = appId, ["stage"] = "navigation", ["reason"] = "processStartReturnedNull",
-                    ["pid"] = null, ["url"] = launch.DiagnosticUrl, ["commandLine"] = commandLine,
-                    ["args"] = launch.DiagnosticArguments, ["workingDirectory"] = info.WorkingDirectory,
-                });
-            }
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            _log.Warn(Src, "appLaunchStage", new Dictionary<string, object?>
-            {
-                ["appId"] = appId, ["stage"] = "navigation", ["reason"] = ex.GetType().Name, ["pid"] = null,
-                ["url"] = launch.DiagnosticUrl, ["commandLine"] = commandLine,
-                ["args"] = launch.DiagnosticArguments, ["workingDirectory"] = null,
-            });
-        }
     }
 
     private static IReadOnlyList<string> ReadMoonlightLogLines()
@@ -646,43 +456,18 @@ internal sealed class DevHarnessHostPort : IAppHostPort
         }
     }
 
-    private void LogStage(string appId, string stage, Process process, string? windowClass, string? failedStage = null, int? exitCode = null, string? url = null, IReadOnlyList<string>? args = null, string? commandLine = null, string? workingDirectory = null)
+    private void LogStage(string appId, string stage, IBrowserProcess process)
     {
         try
         {
-            var exited = false;
-            try
-            {
-                exited = process.HasExited;
-            }
-            catch (InvalidOperationException)
-            {
-                exited = true;
-            }
-
             var data = new Dictionary<string, object?>
             {
                 ["appId"] = appId,
                 ["stage"] = stage,
                 ["pid"] = process.Id,
-                ["exited"] = exited,
-                ["expectedWindowClass"] = windowClass,
+                ["exited"] = process.HasExited,
+                ["expectedWindowClass"] = HarnessMoonlight.StreamWindowClass,
             };
-            if (failedStage is not null)
-            {
-                data["failedStage"] = failedStage;
-                data["exitCode"] = exitCode;
-            }
-            if (url is not null)
-            {
-                data["url"] = url;
-            }
-            if (args is not null)
-            {
-                data["args"] = args;
-                data["commandLine"] = commandLine;
-                data["workingDirectory"] = workingDirectory;
-            }
 
             if (stage == "windowTimeout")
             {
@@ -692,13 +477,11 @@ internal sealed class DevHarnessHostPort : IAppHostPort
                     .Where(w => tree.Contains(w.Pid))
                     .Select(w => $"hwnd={w.Hwnd} pid={w.Pid} class={w.ClassName} title=\"{TitleOf(w.Hwnd)}\" visible={w.Visible} owner={w.HasOwner}")
                     .ToList();
-                if (failedStage is null)
+                foreach (var (key, value) in HarnessMoonlight.TimeoutDiagnostics(snapshot, tree, HarnessMoonlight.StreamWindowClass, ReadMoonlightLogLines()))
                 {
-                    foreach (var (key, value) in HarnessMoonlight.TimeoutDiagnostics(snapshot, tree, windowClass, ReadMoonlightLogLines()))
-                    {
-                        data[key] = value;
-                    }
+                    data[key] = value;
                 }
+
                 _log.Warn(Src, "appLaunchStage", data);
             }
             else
@@ -712,12 +495,11 @@ internal sealed class DevHarnessHostPort : IAppHostPort
         }
     }
 
-    private WindowInfo? FindWindow(int rootPid, string? windowClass)
+    private WindowInfo? FindWindow(int rootPid)
     {
         var tree = WindowTreePicker.Descendants(rootPid, _processParents());
-        return WindowTreePicker.Pick(_windows.EnumerateTopLevel(), tree, windowClass);
+        return WindowTreePicker.Pick(_windows.EnumerateTopLevel(), tree, HarnessMoonlight.StreamWindowClass);
     }
-
 
     private void Unregister(string appId, Session session)
     {
@@ -731,38 +513,35 @@ internal sealed class DevHarnessHostPort : IAppHostPort
     }
 
     /// <summary>Łagodne zamknięcie okna głównego (do 3 s), potem zabicie całego drzewa procesów.</summary>
-    private static void StopSession(Session session)
+    private async Task StopSessionAsync(Session session)
     {
-        session.Stopping = true;
-        session.StopRequested = true;
+        // Pod `_gate`, bo watcher decyduje o raporcie w sekcji pod tym samym zamkiem: po tym miejscu już milczy.
+        lock (_gate)
+        {
+            session.Stopping = true;
+            session.StopRequested = true;
+        }
+
         if (session.Process is not { } process)
         {
             return;
         }
 
-        try
+        process.CloseMainWindow();
+        using (var grace = new CancellationTokenSource(GracefulCloseTimeout))
         {
-            process.CloseMainWindow();
-            process.WaitForExit(GracefulCloseTimeout);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // Proces już zakończony albo bez okna: przechodzimy do zabicia drzewa.
+            try
+            {
+                await process.WaitForExitAsync(grace.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // Okno nie zamknęło się w 3 s albo procesu nie da się obserwować: zostaje zabicie drzewa, bo sesja jest
+                // już zdjęta, a watcher wyciszony.
+            }
         }
 
-        Kill(process);
-    }
-
-    private static void Kill(Process process)
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // Proces już zakończony: stop jest idempotentny.
-        }
+        process.KillTree();
     }
 
     private void FailWith(StartApp command, string reason)
@@ -782,16 +561,17 @@ internal sealed class DevHarnessHostPort : IAppHostPort
         _post(new CommandFailed(command.CmdId, ErrorCode.Unexpected));
     }
 
-    private sealed record WindowHit(WindowInfo Window, int RootPid);
-
     private sealed class Session
     {
-        public volatile Process? Process;
+        public volatile IBrowserProcess? Process;
 
         /// <summary>Sesja jest zamykana (Stop, ponowny start albo timeout): watcher nie raportuje <see cref="ProcessExited"/>.</summary>
         public volatile bool Stopping;
 
         /// <summary>Zamknięcie zażądane z zewnątrz (Stop albo ponowny start), a nie z timeoutu okna.</summary>
         public volatile bool StopRequested;
+
+        /// <summary>Watcher zgłosił wyjście tego procesu; czytane i ustawiane pod <c>_gate</c>.</summary>
+        public bool ExitReported;
     }
 }

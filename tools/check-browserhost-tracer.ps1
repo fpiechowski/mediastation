@@ -12,7 +12,10 @@
          `--remote-allow-origins`;
       3. (story 6.6) injects F5 into the foreground Edge: a new `pageHello` (fresh PageRuntime of the new document)
          must arrive within 15 s;
-      4. injects Home: the MediaStation shell must be foreground, the Edge window IsIconic and IsWindowVisible (no SW_HIDE).
+      4. injects Home: the MediaStation shell must be foreground, the Edge window IsIconic and IsWindowVisible (no SW_HIDE);
+      5. re-entry, 3 cycles: shell to the front, injected OK, a new `windowCommand` ActivateWindow; the window must be
+         foreground, not iconic, with the geometry of the after-start record and covering its monitor (`re-entry` records in
+         `measurements.jsonl`); then injected Home: minimized and visible again.
     Before the start it checks that the published `page\runtime.js` begins with the esbuild bundle banner and records
     its SHA256. Screenshots after start and after Home plus `measurements.jsonl` go to
     `logs\browserhost-tracer-evidence-<ts>`.
@@ -23,14 +26,22 @@
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
     exist and every `pageHello` must carry this service. The e2e suite (`check-browserhost-e2e.ps1`) passes its test-only sample driver here.
 
+.PARAMETER Category
+    The `category` of the generated tile (default `video`). With `game` or `audio` the config has no Video tile, so the
+    run also proves that the start focus reaches the only tile: otherwise OK starts nothing (DW-48).
+
 .PARAMETER EvidenceDir
     The evidence folder (default `logs\browserhost-tracer-evidence-<ts>`).
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-tracer.ps1
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-tracer.ps1 -AppId restore-game -Category game
 #>
 param(
     [string]$AppId = 'netflix',
+    [ValidateSet('video', 'audio', 'game', IgnoreCase = $false)][string]$Category = 'video',
     [ValidateRange(9220, 9239)][int]$CdpPort = 9222,
     [string]$MediaStation = '',
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
@@ -150,8 +161,8 @@ function Get-Geometry {
 }
 
 function Save-Evidence {
-    param([string]$Stage, [IntPtr]$Window, [hashtable]$Extra = @{})
-    $png = Join-Path $evidenceDir ('{0}.png' -f $Stage)
+    param([string]$Stage, [IntPtr]$Window, [hashtable]$Extra = @{}, [string]$Shot = $Stage)
+    $png = Join-Path $evidenceDir ('{0}.png' -f $Shot)
     try {
         Add-Type -AssemblyName System.Drawing -ErrorAction Stop
         $left = $native::GetSystemMetrics(76); $top = $native::GetSystemMetrics(77)
@@ -194,16 +205,15 @@ if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -De
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 # Story 6.6: the published page\runtime.js is the esbuild IIFE bundle (banner on line 1); its hash identifies the run.
 $bannerOk = $runtimeFirstLine -eq $runtimeBanner
-Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'runtime'; path = $runtimePath; firstLine = $runtimeFirstLine; bannerOk = $bannerOk; sha256 = $runtimeHash; bytes = (Get-Item -LiteralPath $runtimePath).Length })
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'runtime'; category = $Category; path = $runtimePath; firstLine = $runtimeFirstLine; bannerOk = $bannerOk; sha256 = $runtimeHash; bytes = (Get-Item -LiteralPath $runtimePath).Length })
 Note ("page\runtime.js sha256={0} banner={1}" -f $runtimeHash, $bannerOk)
 if (-not $bannerOk) { $problems.Add("published page\runtime.js does not start with the banner '$runtimeBanner' (first line: '$runtimeFirstLine')") }
-$tile = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'Netflix'; icon = "$AppId.png"; service = $Service; browser = 'edge'; cdpPort = $CdpPort }
+$tile = [ordered]@{ type = 'web'; id = $AppId; category = $Category; title = 'Netflix'; icon = "$AppId.png"; service = $Service; browser = 'edge'; cdpPort = $CdpPort }
 $app = $null
 try {
     Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
     Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
-    Remove-Item Env:\MEDIASTATION_HARNESS_URL -ErrorAction SilentlyContinue
 
     $app = Start-Process -FilePath $MediaStation -PassThru
     Note ("MediaStation pid {0}" -f $app.Id)
@@ -306,6 +316,33 @@ try {
     if (-not $shellOnTop -or $afterHome.foreground.pid -ne $app.Id) { $problems.Add('shell is not foreground after Home') }
     if (-not ($afterHome.iconic -and $afterHome.visible)) { $problems.Add('Edge window is not minimized and visible after Home') }
 
+    # Re-entry through the tile: the same window comes back on top with the geometry it had after the start, every time.
+    for ($cycle = 1; $cycle -le 3; $cycle++) {
+        $label = "re-entry $cycle"
+        $activateBefore = @(Get-RunEntries -ProcessId $app.Id -Msg 'windowCommand' | Where-Object { $_.data.type -eq 'ActivateWindow' }).Count
+        Set-Front -Handle $shell
+        Start-Sleep -Milliseconds 800
+        Send-Key -Vk 0x0D
+        $activated = Wait-For -Seconds 10 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'windowCommand' | Where-Object { $_.data.type -eq 'ActivateWindow' }).Count -gt $activateBefore }
+        $back = Wait-For -Seconds 10 -Condition { $native::GetForegroundWindow() -eq $window -and -not $native::IsIconic($window) }
+        Start-Sleep -Seconds 2
+        $entry = Save-Evidence -Stage 're-entry' -Shot "re-entry-$cycle" -Window $window -Extra @{ cycle = $cycle }
+        Note ("{0}: OK -> logged={1} onTop={2} covers={3} iconic={4}" -f $label, $activated, $back, $entry.geometry.coversMonitor, $entry.iconic)
+        if (-not $activated) { $problems.Add("${label}: no ActivateWindow in the log") }
+        if (-not $back -or $native::GetForegroundWindow() -ne $window -or $entry.iconic) { $problems.Add("${label}: Edge window is not foreground and restored") }
+        if (-not $entry.geometry.coversMonitor) { $problems.Add("${label}: Edge window does not cover its monitor") }
+        foreach ($edge in @('left', 'top', 'right', 'bottom', 'monitorLeft', 'monitorTop', 'monitorRight', 'monitorBottom')) {
+            if ($entry.geometry[$edge] -ne $start.geometry[$edge]) { $problems.Add("${label}: geometry $edge is $($entry.geometry[$edge]), after start it was $($start.geometry[$edge])") }
+        }
+
+        Send-Key -Vk 0x24 -Extended $true
+        $hidden = Wait-For -Seconds 10 -Condition { $native::IsIconic($window) -and (Get-ForegroundPid).pid -eq $app.Id }
+        Start-Sleep -Seconds 1
+        Note ("{0}: Home -> shellOnTop+iconic={1} iconic={2} visible={3}" -f $label, $hidden, $native::IsIconic($window), $native::IsWindowVisible($window))
+        if (-not $hidden) { $problems.Add("${label}: shell not foreground with the Edge window minimized after Home") }
+        if (-not ($native::IsIconic($window) -and $native::IsWindowVisible($window))) { $problems.Add("${label}: Edge window is not minimized and visible after Home") }
+    }
+
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     $badLevel = @($entries | Where-Object { $_.level -in @('warn', 'error') -and $allowedWarnings -notcontains $_.msg })
     foreach ($entry in $badLevel) { $problems.Add("log $($entry.level): $($entry.msg) $($entry.data | ConvertTo-Json -Compress -Depth 4)") }
@@ -332,4 +369,4 @@ if ($problems.Count -gt 0) {
     exit 1
 }
 
-Write-Host 'PASS: BrowserHost starts Edge in kiosk with loopback CDP, the bundled PageRuntime says hello (webdriver=false) and again after F5, Home minimizes without SW_HIDE.' -ForegroundColor Green
+Write-Host "PASS: BrowserHost starts Edge in kiosk with loopback CDP, the bundled PageRuntime says hello (webdriver=false) and again after F5, Home minimizes without SW_HIDE. Category: $Category." -ForegroundColor Green

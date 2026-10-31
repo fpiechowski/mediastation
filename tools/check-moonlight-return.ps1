@@ -12,7 +12,7 @@
 
     The verdict is the application log (`windowCommand` MinimizeWindow/ShowShell after Home and ActivateWindow after
     OK, all `completed`; `appWindowAttached` exactly once; no `warn`/`error` except `appIconMissing` and
-    `devHarnessEnabled`; no `processExited`) and the Moonlight client log (`%TEMP%\Moonlight-*.log`, flushed when the
+    `devHarnessEnabled`; `devHarnessEnabled` exactly once with `type=Moonlight`; no `processExited`) and the Moonlight client log (`%TEMP%\Moonlight-*.log`, flushed when the
     client closes): one RTSP handshake, one "Starting input stream..." and a non-zero incoming and rendering frame
     rate, i.e. the connection went through the input stream establishment and was not restarted. The screenshots
     (-ShotsDir) are extra evidence; they can match when the host desktop is static.
@@ -292,7 +292,10 @@ try {
     $badLevel = @($entries | Where-Object { $_.level -in @('warn', 'error') -and $allowedWarnings -notcontains $_.msg })
     $attachedCount = @($entries | Where-Object { $_.msg -eq 'appWindowAttached' }).Count
     $exited = @($entries | Where-Object { $_.msg -eq 'processExited' }).Count
-    Note ('log: appWindowAttached={0} processExited={1} windowCommandNotCompleted={2} warnOrError={3}' -f $attachedCount, $exited, $badWindow.Count, $badLevel.Count)
+    $harness = @($entries | Where-Object { $_.msg -eq 'devHarnessEnabled' })
+    Note ('log: appWindowAttached={0} processExited={1} windowCommandNotCompleted={2} warnOrError={3} devHarnessEnabled={4}' -f $attachedCount, $exited, $badWindow.Count, $badLevel.Count, (@($harness | ForEach-Object { $_.data.type }) -join ','))
+    # The harness serves only Moonlight: `web` always goes through BrowserHost, so one entry of that type is the whole story.
+    if ($harness.Count -ne 1 -or $harness[0].data.type -ne 'Moonlight') { $problems.Add("devHarnessEnabled entries: $(@($harness | ForEach-Object { $_.data.type }) -join ','), expected exactly one of type Moonlight") }
     if ($attachedCount -ne 1) { $problems.Add("appWindowAttached x$attachedCount, expected 1") }
     if ($exited -ne 0) { $problems.Add("processExited x$exited, expected 0") }
     if ($badWindow.Count -gt 0) { $problems.Add("$($badWindow.Count) windowCommand entries not completed") }

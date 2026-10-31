@@ -237,12 +237,12 @@ public static class CompositionRoot
         }
 
         // Adaptery „brak hosta” odpowiadają w kolejce pętli, a pętla powstaje po routerze, więc delegat czyta ją leniwie.
-        var hosts = new Dictionary<AppType, IAppHostPort>
-        {
-            [AppType.Web] = CreateWebHost(log, config, time, message => postsTo?.Post(message)),
-            [AppType.Moonlight] = CreateHarnessHost(log, config, AppType.Moonlight, message => postsTo?.Post(message)),
-            [AppType.Native] = new MissingHostPort(log, message => postsTo?.Post(message)),
-        };
+        Action<IOrchestratorMessage> post = message => postsTo?.Post(message);
+        var hosts = HostSelection.BuildHosts<IAppHostPort>(
+            Environment.GetEnvironmentVariable(HostSelection.DevHarnessEnvVar),
+            () => CreateWebHost(log, config, time, post),
+            () => CreateHarnessHost(log, config, post),
+            () => new MissingHostPort(log, post));
 
         // Scheduler timerów liczy termin na tym samym zegarze co log i power; publikuje do kolejki pętli leniwie,
         // bo pętla powstaje po routerze.
@@ -351,17 +351,12 @@ public static class CompositionRoot
     }
 
     /// <summary>
-    /// Host aplikacji <c>web</c>: z <c>MEDIASTATION_DEV_HARNESS=1</c> dalej dev harness (jawny opt-in, epika 5),
-    /// w przeciwnym razie <see cref="BrowserHost"/> (AD-1): Edge/Chrome z CDP na loopbacku, zasoby strony z
-    /// <c>page\</c> obok exe czytane przy każdym starcie (AD-13).
+    /// Host aplikacji <c>web</c>, także z <c>MEDIASTATION_DEV_HARNESS=1</c> (<see cref="HostSelection"/>):
+    /// <see cref="BrowserHost"/> (AD-1), czyli Edge/Chrome z CDP na loopbacku i zasoby strony z <c>page\</c> obok exe
+    /// czytane przy każdym starcie (AD-13).
     /// </summary>
     private static IAppHostPort CreateWebHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
     {
-        if (HarnessBrowser.IsEnabled(Environment.GetEnvironmentVariable(HarnessBrowser.EnvVarName)))
-        {
-            return CreateHarnessHost(log, config, AppType.Web, post);
-        }
-
         var apps = config.Apps.Apps.OfType<WebApp>().ToList();
         log.Info(Src, "browserHostEnabled", new Dictionary<string, object?> { ["apps"] = apps.Count });
         return new BrowserHost(
@@ -388,27 +383,11 @@ public static class CompositionRoot
             time);
     }
 
-    /// <summary>
-    /// Host aplikacji <paramref name="type"/> (<c>web</c> albo <c>moonlight</c>): z <c>MEDIASTATION_DEV_HARNESS=1</c>
-    /// dev harness (Edge/Chrome z osobnym profilem albo Moonlight, bez CDP), w przeciwnym razie adapter „brak hosta”.
-    /// </summary>
-    private static IAppHostPort CreateHarnessHost(ILog log, LoadedConfig config, AppType type, Action<IOrchestratorMessage> post)
+    /// <summary>Dev harness aplikacji <c>moonlight</c> (<c>Moonlight.exe stream</c>, bez CDP) z <c>MEDIASTATION_DEV_HARNESS=1</c>.</summary>
+    private static IAppHostPort CreateHarnessHost(ILog log, LoadedConfig config, Action<IOrchestratorMessage> post)
     {
-        if (!HarnessBrowser.IsEnabled(Environment.GetEnvironmentVariable(HarnessBrowser.EnvVarName)))
-        {
-            return new MissingHostPort(log, post);
-        }
-
-        var apps = new Dictionary<string, AppEntry>(StringComparer.Ordinal);
-        foreach (var entry in config.Apps.Apps)
-        {
-            if (AppEntry.AppTypeOf(entry) == type)
-            {
-                apps.Add(entry.Id, entry);
-            }
-        }
-
-        log.Warn(Src, "devHarnessEnabled", new Dictionary<string, object?> { ["type"] = type.ToString(), ["apps"] = apps.Count });
+        var apps = config.Apps.Apps.OfType<MoonlightApp>().ToDictionary(app => app.Id, StringComparer.Ordinal);
+        log.Warn(Src, "devHarnessEnabled", new Dictionary<string, object?> { ["type"] = AppType.Moonlight.ToString(), ["apps"] = apps.Count });
         return new DevHarnessHostPort(
             log,
             post,
@@ -416,7 +395,9 @@ public static class CompositionRoot
             new Win32WindowApi(),
             Win32ProcessSnapshot.ParentMap,
             ProcessCommandLines.HarnessApps,
-            Path.Combine(DataRoot, "profiles"));
+            info => System.Diagnostics.Process.Start(info) is { } process ? new ProcessBrowserProcess(process) : null,
+            BrowserPlatform.OpenProcess,
+            () => HarnessMoonlight.ResolveExecutable(Environment.GetEnvironmentVariable(HarnessMoonlight.ExeEnvVarName), File.Exists));
     }
 
     private static void AttachLifecycleLogging(Application app, ILog log, DispatcherExceptionLog dispatcherExceptions)
