@@ -664,3 +664,26 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokume
 severity: low
 reason: `Messages.cs:81-84` mówi, że połączenie nie wróciło i że fakt idzie po nieudanym reconnecie. `ReloadReplacedDocumentAsync` zgłasza `CdpLost` po udanym reconnecie, gdy po reloadzie nie ma `hello`. Intent story zabrania zmian w `src/MediaStation.Core`, więc komentarz czeka na najbliższą zmianę tego pliku.
 status: open
+
+### DW-72: Pytania stroną przy adopcji i jednego `Page.reload` na `null` (AD-10 „Adopcja”) nie buduje żaden wpis epiki.
+origin: spec-deferred 9266edcab7e4
+location: architecture-mediastation.md AD-10 (Adopcja); wskazanie: wpis 17 albo nowy wpis przed nim, bo wpis 6 dostarcza tylko `action`, a sweep (wpis 25) nie zmienia zachowania
+source_spec: `tickets/epic-netflix-dpad/tickets/spike-transport-host-strona-bez-runtime-enable-plan.md`
+severity: medium
+reason: Sonda rozstrzygnęła regułę 6 na Netfliksie (`handled`, `null`, nawigacja bez `null`), więc wiersz Deferred o dokumencie przy adopcji zniknął, a AD-10 i AD-1 opisują zachowanie, którego kod jeszcze nie ma. Do tego czasu zostaje dzisiejsze ryzyko: okno to czas restartu, ratunek to AppMenu. Dowód o nawigacji jest wąski: po 3 próby na nawigację, bez zapisu, który dokument odpowiedział, tylko `/browse` i okno widoczne, a kosztowny przypadek to `/watch` w `Background`, gdzie reload wznawia odcinek. Budowa tego pytania ma to sprawdzić.
+status: open
+
+### DW-73: Odbiór epic-netflix-dpad ma sprawdzić na żywo to, czego spike transportu nie zmierzył, a co memlog odsyła do odbioru.
+origin: spec-deferred 0ba2f8b61753
+location: tickets/epic-netflix-dpad/epic-netflix-dpad.md (Notes, odbiór); architecture-mediastation/.memlog.md, wpisy `(question)` z 2026-10-31
+source_spec: `tickets/epic-netflix-dpad/tickets/spike-transport-host-strona-bez-runtime-enable-plan.md`
+severity: low
+reason: `fp-acceptance` buduje scenariusze z pliku epiki, retrospektywy i otwartych wpisów rejestru, które odsyłają do odbioru (DW-70), a te pytania są tylko w `.memlog.md`, więc do odbioru by nie trafiły. Do planu odbioru: pierwszy komunikat na nietkniętą stronę po długim ukryciu (sonda najpierw czytała stan strony), godziny w `Background` z usypianiem kart i zamrażaniem strony (pomiar kończy się na 6 min 15 s) oraz intensywne dławienie timerów, które nie wystąpiło.
+status: open
+
+### DW-74: `pause` w czasie ładowania `/watch` dostaje `paused:true`, a nic nie pauzuje wideo, które pojawi się później.
+origin: spec-deferred a5df4f3cdcf9
+location: architecture-mediastation.md AD-7 (wiersz `pause`), AD-14; wpis 17
+source_spec: `tickets/epic-netflix-dpad/tickets/spike-transport-host-strona-bez-runtime-enable-plan.md`
+reason: AD-7: bez `<video>` strona odpowiada `paused:true, position:null`, a AD-14 wtedy zamyka potwierdzenie, więc Home tuż po OK na karcie kończy sekwencję przed powstaniem odtwarzacza. Reload w ukrytym oknie wznowił odcinek (AD-10, „Wyjątek od AD-5”), a `video.play()` działa w `hidden`, ale start zwykłej nawigacji na `/watch` w `hidden` nie jest zmierzony. Jeśli wideo wystartuje, odcinek gra wyciszony w `Background` i zajmuje ekran planu, wbrew R7. Rozstrzyga sprawdzenie: Home w trakcie ładowania `/watch`, potem odczyt `video.paused` po pojawieniu się odtwarzacza. To samo dotyczy przejściowej adopcji z AD-10: `pause` dostaje `null`, a sekwencja idzie dalej.
+status: open
