@@ -1,8 +1,9 @@
-// Obserwator ekranów PageRuntime (AD-6, AD-7): pyta ServiceDriver, jaki to ekran, i wysyła `screen` przy zmianie pary
-// `name` + `root`. Runtime nie zna nazw ekranów poza fallbackiem: selektory ma driver. Bez `attributes` i `characterData`,
-// żeby napisy i pasek postępu nie budziły sprawdzenia częściej, niż muszą.
+// Obserwator ekranów PageRuntime (AD-6, AD-7): pyta ServiceDriver, jaki to ekran, wysyła `screen` przy zmianie pary
+// `name` + `root` i wtedy woła `onScreen` drivera. Runtime nie zna nazw ekranów poza fallbackiem: selektory ma driver.
+// Bez `attributes` i `characterData`, żeby napisy i pasek postępu nie budziły sprawdzenia częściej, niż muszą.
 import type { PageScreen } from '../../contracts/generated/page-screen';
 import type { ScreenContext, ServiceDriver } from './driver';
+import type { FocusEngine } from './focus';
 
 /** Mutacje z tego okna dają jedno sprawdzenie. */
 export const SCREEN_CHECK_MS = 100;
@@ -22,7 +23,7 @@ export interface ScreenWatch {
   resend(): void;
 }
 
-export function watchScreens(win: ScreenWindow, driver: ServiceDriver, send: (screen: PageScreen) => void): ScreenWatch {
+export function watchScreens(win: ScreenWindow, driver: ServiceDriver, focus: FocusEngine, send: (screen: PageScreen) => void): ScreenWatch {
   let last: PageScreen | null = null;
   let checkTimer: ReturnType<typeof setTimeout> | null = null;
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
@@ -40,6 +41,12 @@ export function watchScreens(win: ScreenWindow, driver: ServiceDriver, send: (sc
     if (last !== null && last.name === screen.name && last.root === screen.root) return;
     last = screen;
     send(screen);
+    // Wyjątek drivera nie może zatrzymać obserwatora.
+    try {
+      driver.onScreen(screen, { document: win.document, focus });
+    } catch {
+      // Następna zmiana ekranu albo klawisz próbuje od nowa.
+    }
   };
 
   const check = (): void => {

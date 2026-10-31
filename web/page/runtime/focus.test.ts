@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import rawDesign from '../../../_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md?raw';
-import { createFocusEngine, FOCUS_RADIUS_FALLBACK, FOCUS_RING } from './focus';
+import { createFocusEngine, FOCUS_RADIUS_FALLBACK, FOCUS_RING, PAGE_MS, type FocusRow, type FocusWindow } from './focus';
 
 // Checkout na Windows ma CRLF.
 const design = rawDesign.replaceAll('\r\n', '\n');
@@ -17,6 +17,13 @@ function card(style = ''): HTMLElement {
 }
 
 const ring = (element: HTMLElement) => element.style.getPropertyValue('box-shadow');
+
+/** Okno z podanym promieniem; reszta jak w przeglądarce, ale bez czytania czegokolwiek przy tworzeniu silnika. */
+const withRadius = (borderRadius: string): FocusWindow => ({
+  getComputedStyle: () => ({ borderRadius }) as CSSStyleDeclaration,
+  innerWidth: 1920,
+  performance: { now: () => 0 },
+});
 
 beforeEach(() => {
   document.body.replaceChildren();
@@ -41,10 +48,11 @@ describe('wartości ringu zgodne z DESIGN.md', () => {
 
 describe('createFocusEngine', () => {
   it('nic nie czyta przy tworzeniu', () => {
-    const getComputedStyle = vi.fn();
-    createFocusEngine({ getComputedStyle });
+    const read = vi.fn();
+    const win = new Proxy({}, { get: read }) as FocusWindow;
+    createFocusEngine(win);
 
-    expect(getComputedStyle).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('set rysuje ring z important i przewija do środka', () => {
@@ -119,7 +127,7 @@ describe('createFocusEngine', () => {
   });
 
   it('bez fallbacku zejście nie rusza inline border-top-left-radius', () => {
-    const engine = createFocusEngine({ getComputedStyle: () => ({ borderRadius: '7px 0px 0px' }) as CSSStyleDeclaration });
+    const engine = createFocusEngine(withRadius('7px 0px 0px'));
     const element = card('border-top-left-radius: 7px');
     // jsdom nie kasuje dłuższej właściwości przy usuwaniu skrótu, a przeglądarka tak, więc test pilnuje samego usunięcia.
     const remove = vi.spyOn(element.style, 'removeProperty');
@@ -132,7 +140,7 @@ describe('createFocusEngine', () => {
   });
 
   it('zerowy tylko pierwszy róg: bez fallbacku, a zejście nie rusza inline border-top-right-radius', () => {
-    const engine = createFocusEngine({ getComputedStyle: () => ({ borderRadius: '0px 7px 0px 0px' }) as CSSStyleDeclaration });
+    const engine = createFocusEngine(withRadius('0px 7px 0px 0px'));
     const element = card('border-top-right-radius: 7px');
     const remove = vi.spyOn(element.style, 'removeProperty');
 
@@ -145,7 +153,7 @@ describe('createFocusEngine', () => {
   });
 
   it('wszystkie rogi zerowe w zapisie wieloczłonowym: fallback', () => {
-    const engine = createFocusEngine({ getComputedStyle: () => ({ borderRadius: '0px 0% / 0px' }) as CSSStyleDeclaration });
+    const engine = createFocusEngine(withRadius('0px 0% / 0px'));
     const element = card();
 
     engine.set(element);
@@ -165,12 +173,22 @@ describe('createFocusEngine', () => {
   });
 
   it('promień bierze z getComputedStyle, a nie ze stylu inline', () => {
-    const engine = createFocusEngine({ getComputedStyle: () => ({ borderRadius: '12px' }) as CSSStyleDeclaration });
+    const engine = createFocusEngine(withRadius('12px'));
     const element = card();
 
     engine.set(element);
 
     expect(element.style.borderRadius).toBe('');
+  });
+
+  it('ring zmienia tylko box-shadow i promień: bez skali i bez zmiany rozmiaru', () => {
+    const engine = createFocusEngine(window);
+    const element = card();
+
+    engine.set(element);
+
+    expect([...element.style].filter((name) => name !== 'box-shadow' && !name.includes('radius'))).toEqual([]);
+    expect(ring(element)).not.toContain('scale');
   });
 
   it('układ: te same węzły, brak transform, brak fokusu DOM', () => {
@@ -202,63 +220,490 @@ describe('createFocusEngine', () => {
     expect(engine.current()).toBe(next);
   });
 
-  describe('step', () => {
-    it('bez bieżącego stawia pierwszy cel bez przesunięcia', () => {
-      const engine = createFocusEngine(window);
-      const targets = [card(), card()];
+  describe('move', () => {
+    const WIDTH = 248;
+    const STEP = 256;
+    let now = 0;
+    const win: FocusWindow = { getComputedStyle: () => ({ borderRadius: '4px' }) as CSSStyleDeclaration, innerWidth: 1920, performance: { now: () => now } };
 
-      engine.step(targets, 1);
-
-      expect(engine.current()).toBe(targets[0]);
-    });
-
-    it('bieżący spoza listy: pierwszy cel', () => {
-      const engine = createFocusEngine(window);
-      const targets = [card(), card()];
-
-      engine.set(card());
-      engine.step(targets, -1);
-
-      expect(engine.current()).toBe(targets[0]);
-    });
-
-    it('chodzi o delta i staje na krawędziach bez przewijania', () => {
-      const engine = createFocusEngine(window);
-      const targets = [card(), card()];
-
-      engine.step(targets, 0);
-      engine.step(targets, -1);
-      expect(engine.current()).toBe(targets[0]);
-      engine.step(targets, 1);
-      expect(engine.current()).toBe(targets[1]);
-      scroll.mockClear();
-      engine.step(targets, 1);
-
-      expect(engine.current()).toBe(targets[1]);
-      expect(scroll).not.toHaveBeenCalled();
-    });
-
-    it('delta 0 z bieżącym na liście nic nie zmienia', () => {
-      const engine = createFocusEngine(window);
-      const targets = [card(), card()];
-
-      engine.set(targets[1]!);
-      scroll.mockClear();
-      engine.step(targets, 0);
-
-      expect(engine.current()).toBe(targets[1]);
-      expect(scroll).not.toHaveBeenCalled();
-    });
-
-    it('pusta lista zdejmuje ring i nie rzuca', () => {
-      const engine = createFocusEngine(window);
+    /** Element o stałej pozycji; `left` zmienia się w teście przez `at`. */
+    function item(left: number): HTMLElement {
       const element = card();
+      at(element, left);
+      return element;
+    }
 
+    function at(element: HTMLElement, left: number, width = WIDTH): void {
+      element.getBoundingClientRect = () => ({ left, right: left + width, width }) as DOMRect;
+    }
+
+    function row(lefts: number[], page?: FocusRow['page']): FocusRow {
+      const key = document.createElement('section');
+      document.body.append(key);
+      return page ? { key, items: lefts.map(item), page } : { key, items: lefts.map(item) };
+    }
+
+    const lefts = (count: number, from = 60) => Array.from({ length: count }, (_, index) => from + index * STEP);
+
+    beforeEach(() => {
+      now = 0;
+    });
+
+    it('bez ringu: pierwszy widoczny w pierwszym rzędzie, który go ma, bez przesunięcia', () => {
+      const engine = createFocusEngine(win);
+      const rows = [row([2000]), row(lefts(2))];
+
+      engine.move(rows, 'right');
+
+      expect(engine.current()).toBe(rows[1]!.items[0]);
+    });
+
+    it('wszystkie rzędy puste: zdejmuje ring i nie rzuca', () => {
+      const engine = createFocusEngine(win);
+      const element = card();
       engine.set(element);
-      engine.step([], 1);
 
+      engine.move([row([2000])], 'down');
       expect(engine.current()).toBeNull();
       expect(ring(element)).toBe('');
+
+      expect(() => engine.move([], 'down')).not.toThrow();
+    });
+
+    it.each([
+      ['down', 1],
+      ['up', 0],
+    ] as const)('%s z pierwszego rzędu: sąsiedni rząd albo stoi na skraju', (key, expected) => {
+      const engine = createFocusEngine(win);
+      const rows = [row(lefts(2)), row(lefts(2))];
+      engine.move(rows, 'up');
+
+      engine.move(rows, key);
+
+      expect(engine.current()).toBe(rows[expected]!.items[0]);
+    });
+
+    it('dół w ostatnim rzędzie: stoi, a przewijania nie ma', () => {
+      const engine = createFocusEngine(win);
+      const rows = [row(lefts(2))];
+      engine.move(rows, 'up');
+      scroll.mockClear();
+
+      engine.move(rows, 'down');
+
+      expect(engine.current()).toBe(rows[0]!.items[0]);
+      expect(scroll).not.toHaveBeenCalled();
+    });
+
+    it('sąsiedni rząd: najbliższy środek x, nie ten sam indeks', () => {
+      const engine = createFocusEngine(win);
+      const rows = [row(lefts(7)), row([300, 800, 1500])];
+      engine.move(rows, 'up');
+      engine.set(rows[0]!.items[3]!);
+
+      engine.move(rows, 'down');
+
+      expect(engine.current()).toBe(rows[1]!.items[1]);
+    });
+
+    it.each(['down', 'up'] as const)('%s pomija rząd bez widocznej karty', (key) => {
+      const engine = createFocusEngine(win);
+      const rows = [row(lefts(2)), row([2000, 2300]), row(lefts(2))];
+      engine.set(rows[key === 'down' ? 0 : 2]!.items[0]!);
+
+      engine.move(rows, key);
+
+      expect(engine.current()).toBe(rows[key === 'down' ? 2 : 0]!.items[0]);
+    });
+
+    it('wszystkie dalsze rzędy bez widocznej karty: stoi', () => {
+      const engine = createFocusEngine(win);
+      const rows = [row(lefts(2)), row([2000]), row([2300])];
+      engine.set(rows[0]!.items[0]!);
+
+      engine.move(rows, 'down');
+
+      expect(engine.current()).toBe(rows[0]!.items[0]);
+    });
+
+    it('prawo na karcie widocznej: ring na niej, bez przycisku', () => {
+      const engine = createFocusEngine(win);
+      const page = vi.fn(() => true);
+      const rows = [row(lefts(8), page)];
+      engine.set(rows[0]!.items[0]!);
+
+      engine.move(rows, 'right');
+
+      expect(engine.current()).toBe(rows[0]!.items[1]);
+      expect(page).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['right', 6, 7, 1],
+      ['left', 1, 0, -1],
+    ] as const)('%s za krawędź: jeden klik przycisku i ring od razu na następnej karcie', (key, from, to, delta) => {
+      const engine = createFocusEngine(win);
+      const page = vi.fn(() => true);
+      const rows = [row(lefts(8, key === 'left' ? -196 : 60), page)];
+      engine.set(rows[0]!.items[from]!);
+
+      engine.move(rows, key);
+
+      expect(engine.current()).toBe(rows[0]!.items[to]);
+      expect(page).toHaveBeenCalledExactlyOnceWith(delta);
+    });
+
+    it('przycisk odmawia: ring stoi', () => {
+      const engine = createFocusEngine(win);
+      const page = vi.fn(() => false);
+      const rows = [row(lefts(8), page)];
+      engine.set(rows[0]!.items[6]!);
+
+      engine.move(rows, 'right');
+
+      expect(engine.current()).toBe(rows[0]!.items[6]);
+      expect(page).toHaveBeenCalledTimes(1);
+    });
+
+    it('brak następnej karty: stoi, bez kliku', () => {
+      const engine = createFocusEngine(win);
+      const page = vi.fn(() => true);
+      const rows = [row(lefts(2), page)];
+      engine.set(rows[0]!.items[1]!);
+
+      engine.move(rows, 'right');
+      engine.set(rows[0]!.items[0]!);
+      engine.move(rows, 'left');
+
+      expect(engine.current()).toBe(rows[0]!.items[0]);
+      expect(page).not.toHaveBeenCalled();
+    });
+
+    it('rząd bez page: krawędź stoi', () => {
+      const engine = createFocusEngine(win);
+      const rows = [row(lefts(8))];
+      engine.set(rows[0]!.items[6]!);
+
+      engine.move(rows, 'right');
+
+      expect(engine.current()).toBe(rows[0]!.items[6]);
+    });
+
+    describe('w trakcie przewijania', () => {
+      function paged(count = 16) {
+        const engine = createFocusEngine(win);
+        const page = vi.fn(() => true);
+        const rows = [row(lefts(count), page)];
+        engine.set(rows[0]!.items[6]!);
+        engine.move(rows, 'right');
+        return { engine, page, rows, items: rows[0]!.items };
+      }
+
+      it('ruch po oknie docelowym, bez drugiego kliku, a na końcu okna ring stoi', () => {
+        const { engine, page, rows, items } = paged();
+        scroll.mockClear();
+
+        // Okno to 7 kart od ósmej, choć żadna z nich nie jest jeszcze na ekranie.
+        for (let index = 8; index <= 13; index++) {
+          now += 100;
+          engine.move(rows, 'right');
+          expect(engine.current()).toBe(items[index]);
+        }
+        now += 100;
+        engine.move(rows, 'right');
+
+        expect(engine.current()).toBe(items[13]);
+        expect(page).toHaveBeenCalledTimes(1);
+      });
+
+      it('lewo z początku okna: stoi, bez kliku', () => {
+        const { engine, page, rows, items } = paged();
+
+        engine.move(rows, 'left');
+
+        expect(engine.current()).toBe(items[7]);
+        expect(page).toHaveBeenCalledTimes(1);
+      });
+
+      it('po terminie liczy się geometria: karta poza ekranem daje następny klik', () => {
+        const { engine, page, rows, items } = paged();
+        items.forEach((element, index) => at(element, 60 + (index - 7) * STEP));
+        now += PAGE_MS - 1;
+        engine.move(rows, 'right');
+        expect(engine.current()).toBe(items[8]);
+
+        now += 1;
+        engine.set(items[13]!);
+        engine.move(rows, 'right');
+
+        expect(engine.current()).toBe(items[14]);
+        expect(page).toHaveBeenCalledTimes(2);
+      });
+
+      it('okno z odłączonym elementem wypada', () => {
+        const { engine, page, rows, items } = paged();
+        items.forEach((element, index) => at(element, 60 + (index - 7) * STEP));
+        const [gone, successor] = [items[13]!, items[14]!];
+        gone.remove();
+        at(successor, 60 + 6 * STEP);
+        engine.set(items[12]!);
+
+        // Karta spoza okna, a ring na nią idzie, bo liczy się już geometria.
+        engine.move([{ ...rows[0]!, items: items.filter((element) => element !== gone) }], 'right');
+
+        expect(engine.current()).toBe(successor);
+        expect(page).toHaveBeenCalledTimes(1);
+      });
+
+      it('okno w lewo ma karty przed bieżącą, nawet gdy jest ich mniej', () => {
+        const engine = createFocusEngine(win);
+        const page = vi.fn(() => true);
+        // Siedem kart na ekranie od czwartej, a przed bieżącą tylko trzy.
+        const rows = [row(lefts(10, 60 - 3 * STEP), page)];
+        const { items } = rows[0]!;
+        engine.set(items[3]!);
+
+        for (const index of [2, 1, 0, 0]) {
+          engine.move(rows, 'left');
+          expect(engine.current()).toBe(items[index]);
+        }
+        expect(page).toHaveBeenCalledExactlyOnceWith(-1);
+      });
+
+      describe.each([-119, -861, -1720])('karuzela w połowie animacji, przesunięcie %i', (shift) => {
+        function animating() {
+          const engine = createFocusEngine(win);
+          const rows = [row(lefts(16), vi.fn(() => true)), row(lefts(7))];
+          const { items } = rows[0]!;
+          engine.set(items[6]!);
+          engine.move(rows, 'right');
+          engine.move(rows, 'right');
+          items.forEach((element, index) => at(element, 60 + index * STEP + shift));
+          return { engine, rows, items, other: rows[1]!.items };
+        }
+
+        it('dół z karty w ruchu: kolumna, na której ta karta stanie', () => {
+          const { engine, rows, items, other } = animating();
+          expect(engine.current()).toBe(items[8]);
+
+          engine.move(rows, 'down');
+
+          expect(engine.current()).toBe(other[1]);
+        });
+
+        it('góra do rzędu w ruchu: karta okna, która stanie w tej kolumnie', () => {
+          const { engine, rows, items, other } = animating();
+          engine.set(other[3]!);
+
+          engine.move(rows, 'up');
+
+          expect(engine.current()).toBe(items[10]);
+        });
+
+        it('kotwica ma miejsce spoczynkowe karty: po jej zniknięciu ta sama kolumna', () => {
+          const { engine, rows, items } = animating();
+          const gone = items[8]!;
+          gone.remove();
+          items.forEach((element, index) => at(element, 60 + (index - 7) * STEP));
+          at(items[9]!, 60 + STEP);
+
+          engine.move([{ ...rows[0]!, items: items.filter((element) => element !== gone) }], 'left');
+
+          expect(engine.current()).toBe(items[9]);
+        });
+      });
+
+      it('okno w lewo: ostatnia karta okna stoi w ostatniej kolumnie, także gdy okno jest krótsze', () => {
+        const engine = createFocusEngine(win);
+        const rows = [row(lefts(10, 60 - 3 * STEP), vi.fn(() => true)), row(lefts(7))];
+        const { items } = rows[0]!;
+        engine.set(items[3]!);
+
+        engine.move(rows, 'left');
+        items.forEach((element, index) => at(element, index * STEP - 500));
+        engine.move(rows, 'down');
+
+        expect(engine.current()).toBe(rows[1]!.items[6]);
+      });
+
+      it('góra i dół działają, a rząd w trakcie przewijania daje karty z okna', () => {
+        const engine = createFocusEngine(win);
+        const page = vi.fn(() => true);
+        const rows = [row(lefts(16), page), row(lefts(2))];
+        engine.set(rows[0]!.items[6]!);
+        engine.move(rows, 'right');
+        const target = rows[0]!.items[7]!;
+
+        engine.move(rows, 'down');
+        expect(rows[1]!.items).toContain(engine.current());
+
+        engine.move(rows, 'up');
+        expect(engine.current()).toBe(target);
+      });
+    });
+
+    describe('kotwica', () => {
+      it('karta wypadła z DOM: najbliżej starego x w tym samym rzędzie, bez przesunięcia', () => {
+        const engine = createFocusEngine(win);
+        const rows = [row(lefts(2)), row(lefts(7))];
+        const { items } = rows[1]!;
+        engine.set(items[2]!);
+        engine.move(rows, 'right');
+        const [gone, successor] = [items[3]!, items[4]!];
+        gone.remove();
+        at(successor, 60 + 3 * STEP);
+
+        engine.move([rows[0]!, { ...rows[1]!, items: items.filter((element) => element !== gone) }], 'left');
+
+        expect(engine.current()).toBe(successor);
+      });
+
+      it('rząd też znikł: pierwszy rząd', () => {
+        const engine = createFocusEngine(win);
+        const rows = [row(lefts(2)), row(lefts(3))];
+        engine.set(rows[1]!.items[1]!);
+        engine.move(rows, 'right');
+        rows[1]!.items[2]!.remove();
+
+        engine.move([rows[0]!], 'down');
+
+        expect(engine.current()).toBe(rows[0]!.items[0]);
+      });
+
+      it('kotwica innego rzędu nie gubi pozycji: po zniknięciu rzędu z ringiem wraca najnowsza wśród podanych', () => {
+        const engine = createFocusEngine(win);
+        const page = [row(lefts(2)), row(lefts(3))];
+        const modal = [row(lefts(2))];
+        engine.set(page[1]!.items[0]!);
+        engine.move(page, 'right');
+        engine.move(modal, 'up');
+        expect(engine.current()).toBe(modal[0]!.items[0]);
+        modal[0]!.items[0]!.remove();
+        modal[0]!.key.remove();
+
+        engine.move(page, 'up');
+
+        expect(engine.current()).toBe(page[1]!.items[1]);
+      });
+
+      it('powrót do wcześniejszego rzędu czyni go najnowszym: po zniknięciu modalu ring wraca do niego, a nie do rzędu odwiedzonego po drodze', () => {
+        const engine = createFocusEngine(win);
+        const page = [row(lefts(3)), row(lefts(3))];
+        const modal = [row(lefts(2))];
+        engine.set(page[0]!.items[0]!);
+        engine.move(page, 'right');
+        engine.move(page, 'down');
+        expect(engine.current()).toBe(page[1]!.items[1]);
+        engine.move(page, 'up');
+        expect(engine.current()).toBe(page[0]!.items[1]);
+        engine.move(modal, 'up');
+        modal[0]!.items[0]!.remove();
+        modal[0]!.key.remove();
+
+        engine.move(page, 'up');
+
+        expect(engine.current()).toBe(page[0]!.items[1]);
+      });
+
+      it('rząd kotwicy bez widocznych kart: pierwszy rząd z widoczną', () => {
+        const engine = createFocusEngine(win);
+        const rows = [row(lefts(2)), row(lefts(3))];
+        const { items } = rows[1]!;
+        engine.set(items[0]!);
+        engine.move(rows, 'right');
+        items.forEach((element) => at(element, 3000));
+        items[1]!.remove();
+
+        engine.move(rows, 'right');
+
+        expect(engine.current()).toBe(rows[0]!.items[0]);
+      });
+
+      it('set nie rusza kotwicy', () => {
+        const engine = createFocusEngine(win);
+        const rows = [row(lefts(2)), row(lefts(3))];
+        engine.set(rows[1]!.items[0]!);
+        engine.move(rows, 'right');
+        const placed = rows[1]!.items[1]!;
+        engine.set(rows[1]!.items[0]!);
+        engine.set(null);
+
+        engine.move(rows, 'down');
+
+        expect(engine.current()).toBe(placed);
+      });
+    });
+
+    describe('ring poza ekranem', () => {
+      it('pierwsza widoczna w jego rzędzie, bez przesunięcia', () => {
+        const engine = createFocusEngine(win);
+        const rows = [row(lefts(2)), row(lefts(8, -1732))];
+        const items = rows[1]!.items;
+        at(items[7]!, 60);
+        engine.set(items[0]!);
+
+        engine.move(rows, 'right');
+
+        expect(engine.current()).toBe(items[7]);
+      });
+
+      it('rząd bez widocznych: pierwszy rząd z widoczną', () => {
+        const engine = createFocusEngine(win);
+        const rows = [row([2000]), row(lefts(2)), row([2000])];
+        engine.set(rows[2]!.items[0]!);
+
+        engine.move(rows, 'up');
+
+        expect(engine.current()).toBe(rows[1]!.items[0]);
+      });
+
+      it('ring spoza listy: pierwszy widoczny, bez kliku', () => {
+        const engine = createFocusEngine(win);
+        const page = vi.fn(() => true);
+        const rows = [row(lefts(2), page)];
+        engine.set(card());
+
+        engine.move(rows, 'right');
+
+        expect(engine.current()).toBe(rows[0]!.items[0]);
+        expect(page).not.toHaveBeenCalled();
+      });
+    });
+
+    it('dokładnie jeden ring po całej serii ruchów', () => {
+      const engine = createFocusEngine(win);
+      const rows = [row(lefts(3)), row(lefts(3))];
+      const all = rows.flatMap((one) => one.items);
+
+      for (const key of ['down', 'right', 'down', 'up', 'left', 'right', 'right', 'right'] as const) {
+        engine.move(rows, key);
+        expect(all.filter((element) => ring(element) !== '')).toEqual([engine.current()]);
+      }
+    });
+  });
+
+  describe('isInView', () => {
+    const win: FocusWindow = { getComputedStyle: () => ({}) as CSSStyleDeclaration, innerWidth: 1000, performance: { now: () => 0 } };
+    const rect = (left: number, width: number) => ({ left, right: left + width, width }) as DOMRect;
+
+    it.each([
+      ['w całości', 0, 1000, true],
+      ['left < 0', -1, 100, false],
+      ['right > innerWidth', 901, 100, false],
+      ['szerokość 0', 10, 0, false],
+    ])('%s', (_name, left, width, expected) => {
+      const element = card();
+      element.getBoundingClientRect = () => rect(left, width);
+
+      expect(createFocusEngine(win).isInView(element)).toBe(expected);
+    });
+
+    it('element odłączony nie jest w widoku', () => {
+      const element = card();
+      element.getBoundingClientRect = () => rect(10, 100);
+      element.remove();
+
+      expect(createFocusEngine(win).isInView(element)).toBe(false);
     });
   });
 });

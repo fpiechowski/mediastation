@@ -32,10 +32,10 @@ public partial class BrowserHostTests
     [Fact]
     public void Init_script_wraps_the_bundle_verbatim_in_a_function_taking_the_json_config()
     {
-        var script = BrowserLaunch.BuildInitScript("// banner\n(() => { go(__msPageConfig); })();\n", "__msBridge", "__msDeliver", "netflix", "0.0.0");
+        var script = BrowserLaunch.BuildInitScript("// banner\n(() => { go(__msPageConfig); })();\n", "__msBridge", "__msDeliver", "netflix", "0.0.0", PointerPolicy.Blocked);
 
         Assert.Equal(
-            "(function (__msPageConfig) {\n// banner\n(() => { go(__msPageConfig); })();\n\n})({\"binding\":\"__msBridge\",\"deliverEvent\":\"__msDeliver\",\"service\":\"netflix\",\"driverVersion\":\"0.0.0\"});",
+            "(function (__msPageConfig) {\n// banner\n(() => { go(__msPageConfig); })();\n\n})({\"binding\":\"__msBridge\",\"deliverEvent\":\"__msDeliver\",\"service\":\"netflix\",\"driverVersion\":\"0.0.0\",\"pointer\":\"blocked\"});",
             script);
         Assert.Equal("__msPageConfig", BrowserLaunch.PageConfigParameter);
     }
@@ -43,9 +43,9 @@ public partial class BrowserHostTests
     [Fact]
     public void Init_script_carries_null_driver_version()
     {
-        var script = BrowserLaunch.BuildInitScript("(() => {})();", "__msBridge", "__msDeliver", "netflix", null);
+        var script = BrowserLaunch.BuildInitScript("(() => {})();", "__msBridge", "__msDeliver", "netflix", null, PointerPolicy.Blocked);
 
-        Assert.EndsWith("\n})({\"binding\":\"__msBridge\",\"deliverEvent\":\"__msDeliver\",\"service\":\"netflix\",\"driverVersion\":null});", script, StringComparison.Ordinal);
+        Assert.EndsWith("\n})({\"binding\":\"__msBridge\",\"deliverEvent\":\"__msDeliver\",\"service\":\"netflix\",\"driverVersion\":null,\"pointer\":\"blocked\"});", script, StringComparison.Ordinal);
     }
 
     // Plik poprawiony ręcznie (hotfix) może kończyć się średnikiem albo komentarzem: zostaje dosłownie, a nowa linia przed
@@ -56,9 +56,20 @@ public partial class BrowserHostTests
     [InlineData("(() => {})(); // x")]
     public void Init_script_keeps_a_trailing_semicolon_or_comment_verbatim(string file)
     {
-        var script = BrowserLaunch.BuildInitScript(file, "__msBridge", "__msDeliver", "netflix", "1");
+        var script = BrowserLaunch.BuildInitScript(file, "__msBridge", "__msDeliver", "netflix", "1", PointerPolicy.Blocked);
 
-        Assert.Equal("(function (__msPageConfig) {\n" + file + "\n})({\"binding\":\"__msBridge\",\"deliverEvent\":\"__msDeliver\",\"service\":\"netflix\",\"driverVersion\":\"1\"});", script);
+        Assert.Equal("(function (__msPageConfig) {\n" + file + "\n})({\"binding\":\"__msBridge\",\"deliverEvent\":\"__msDeliver\",\"service\":\"netflix\",\"driverVersion\":\"1\",\"pointer\":\"blocked\"});", script);
+    }
+
+    // AD-8: `pointer` z apps.json dochodzi do strony, która chowa kursor w bezruchu tylko przy `blocked`.
+    [Theory]
+    [InlineData(PointerPolicy.Blocked, "blocked")]
+    [InlineData(PointerPolicy.Allowed, "allowed")]
+    public void Init_script_carries_the_pointer_policy(PointerPolicy pointer, string expected)
+    {
+        var script = BrowserLaunch.BuildInitScript("(() => {})();", "__msBridge", "__msDeliver", "netflix", "1", pointer);
+
+        Assert.EndsWith($"\"driverVersion\":\"1\",\"pointer\":\"{expected}\"}});", script, StringComparison.Ordinal);
     }
 
     // Zgodność z nazwą w bundlu: main.ts deklaruje parametr, którego host używa w BuildInitScript.
@@ -91,7 +102,7 @@ public partial class BrowserHostTests
         Assert.Equal("__msBridge", h.Transport.Sent[0].GetProperty("params").GetProperty("name").GetString());
         var source = h.Transport.Sent[2].GetProperty("params").GetProperty("source").GetString()!;
         Assert.StartsWith(WrappedRuntime, source, StringComparison.Ordinal);
-        Assert.Contains("\"binding\":\"__msBridge\",\"deliverEvent\":\"__msDeliver\",\"service\":\"netflix\",\"driverVersion\":\"0.0.0\"", source, StringComparison.Ordinal);
+        Assert.Contains("\"binding\":\"__msBridge\",\"deliverEvent\":\"__msDeliver\",\"service\":\"netflix\",\"driverVersion\":\"0.0.0\",\"pointer\":\"blocked\"", source, StringComparison.Ordinal);
         Assert.Equal(StartUrl, h.Transport.Sent[4].GetProperty("params").GetProperty("url").GetString());
         Assert.Equal(9222, h.ConnectedPort);
 
@@ -101,6 +112,18 @@ public partial class BrowserHostTests
         Assert.Contains(h.Log.Entries, e => e.Msg == "appWindowAttached" && Equals(e.Data!["rootPid"], 4242));
         Assert.Contains(h.Log.Entries, e => e.Msg == "cdpConnected");
         Assert.DoesNotContain(h.Log.Entries, e => e.Level is LogLevel.Warn or LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task Pointer_from_the_app_reaches_the_page_config()
+    {
+        using var h = new Harness(app: Netflix with { Pointer = PointerPolicy.Allowed });
+
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        var script = h.Transport.Sent.Single(m => m.GetProperty("method").GetString() == "Page.addScriptToEvaluateOnNewDocument");
+        Assert.Contains("\"pointer\":\"allowed\"", script.GetProperty("params").GetProperty("source").GetString()!, StringComparison.Ordinal);
     }
 
     [Fact]

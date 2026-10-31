@@ -101,6 +101,62 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(keys).not.toContain('__msDeliver');
   });
 
+  it('down idzie do sąsiedniego rzędu, a surowa strzałka nie ma skutku i strona jej nie widzi, bez nowych kluczy window', () => {
+    const { win, ringed, cards } = loadPage();
+
+    win.eval(initScript(bundle));
+    const keys = Object.keys(win).sort();
+
+    expect(win.eval(expressionFor('d-1', 'down'))).toBe('handled');
+    expect(ringed()).toEqual([cards[0]]);
+    expect(win.eval(expressionFor('d-2', 'down'))).toBe('handled');
+    // Dwie karty pierwszego rzędu, a sąsiedni zaczyna się na trzeciej.
+    expect(ringed()).toEqual([cards[2]]);
+
+    const seen: string[] = [];
+    win.addEventListener('keydown', () => seen.push('window'), true);
+    win.document.body.addEventListener('keydown', () => seen.push('body'));
+    const raw = new win.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    win.document.body.dispatchEvent(raw);
+
+    expect(raw.defaultPrevented).toBe(true);
+    expect(seen).toEqual([]);
+    expect(ringed()).toEqual([cards[2]]);
+    expect(Object.keys(win).sort()).toEqual(keys);
+  });
+
+  it.each(['mousemove', 'mousedown', 'click', 'wheel'])('mysz nie jest połykana: %s dochodzi do strony, defaultPrevented false', (type) => {
+    const { win } = loadPage();
+
+    win.eval(initScript(bundle));
+    let seen = 0;
+    win.document.body.addEventListener(type, () => seen++);
+    // Karta bez `href` i bez listenera atrapy: bez nawigacji jsdom po kliku.
+    const card = win.document.createElement('a');
+    card.setAttribute('data-uia', 'standard-card');
+    win.document.querySelector('section').append(card);
+    const event = new win.MouseEvent(type, { bubbles: true, cancelable: true, screenX: 5, screenY: 5 });
+    card.dispatchEvent(event);
+
+    expect(seen).toBe(1);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('usługa bez drivera: surowy klawisz przechodzi, action loguje', () => {
+    const { win, info } = loadPage();
+
+    win.eval(initScript(bundle, { service: 'browserhost-sample' }));
+    const seen: string[] = [];
+    win.addEventListener('keydown', () => seen.push('window'), true);
+    const raw = new win.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    win.document.body.dispatchEvent(raw);
+
+    expect(raw.defaultPrevented).toBe(false);
+    expect(seen).toEqual(['window']);
+    expect(win.eval(upExpression)).toBe('handled');
+    expect(info).toEqual(['[MediaStation] action up']);
+  });
+
   it('start bez akcji nie dotyka strony', () => {
     const { win, ringed } = loadPage();
     const before = win.document.documentElement.outerHTML;
@@ -145,6 +201,7 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
   it('plik ma selektor drivera i nie ma treści fixture’a', () => {
     expect(bundle).toContain('carousel-row-section');
     expect(bundle).toContain('profile-gate-screen');
+    expect(bundle).toContain('add-to-my-list');
     expect(bundle).not.toContain('__msDeliver');
     expect(bundle).not.toContain('browse-page-sections');
     expect(bundle).not.toContain('Tytuł');

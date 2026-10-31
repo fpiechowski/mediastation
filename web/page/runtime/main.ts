@@ -6,7 +6,7 @@ import { start as startRuntime, type PageConfig, type PageWindow } from './runti
 
 declare const __msPageConfig: PageConfig;
 
-// Nie usuwać: BrowserHostTests.Launch.cs:71 wymaga dosłownie wiersza `start(__msPageConfig, window);`.
+// Nie usuwać: `Page_config_parameter_matches_the_bundle_entry` w BrowserHostTests.Launch.cs wymaga dosłownie wiersza `start(__msPageConfig, window);`.
 const start = (config: PageConfig, win: PageWindow) => startRuntime(config, win, { netflix: netflixDriver });
 
 start(__msPageConfig, window);

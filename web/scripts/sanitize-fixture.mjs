@@ -25,6 +25,15 @@ export const KEPT_UIA = new Set([
   'modal-motion-container-DETAIL_MODAL',
   'previewModal-closebtn',
   'play-button',
+  'add-to-my-list',
+  'thumbs-rate-button',
+  'audio-toggle-muted',
+  'audio-toggle-unmuted',
+  'dropdown-toggle',
+  'dropdown-menu',
+  'dropdown-menu-item',
+  'titleCard--container',
+  'section-expand',
   'profile-gate-screen',
   'profile-selector',
   'profile-selector+add',
@@ -57,11 +66,13 @@ const MAX_TILES = 4;
 
 // Te same zamknięte zbiory co w strażniku; `sanitize-fixture.test.ts` pilnuje, że wynik i każda wartość z list tego pliku go przechodzą.
 const CLOSED_ATTRIBUTES = {
-  role: new Set(['button', 'dialog', 'link']),
+  role: new Set(['button', 'dialog', 'link', 'menu', 'menuitem']),
   type: new Set(['button', 'text', 'password', 'submit']),
   tabindex: new Set(['-1', '0']),
   'aria-hidden': new Set(['true', 'false']),
   'aria-modal': new Set(['true', 'false']),
+  // Driver po nim poznaje otwarte menu sezonów.
+  'aria-expanded': new Set(['true', 'false']),
 };
 
 function keptKind(uia) {
@@ -80,11 +91,11 @@ export function sanitizeFixture(window, html, { screen, date }) {
 
   const source = new window.DOMParser().parseFromString(html, 'text/html');
   const counts = { row: 0, tile: 0, title: 0, button: 0, watch: 0 };
-  // Karty liczone osobno w każdym wierszu i galerii; karta poza nimi liczy się do wspólnego kubełka dokumentu.
+  // Karty liczone osobno w każdym wierszu, galerii i modalu; karta poza nimi liczy się do wspólnego kubełka dokumentu.
   const cardsIn = new Map();
 
   const cardKept = (element) => {
-    const home = element.closest('[data-uia^="carousel-row-section-"], [data-uia="gallery"]') ?? source;
+    const home = element.closest('[data-uia^="carousel-row-section-"], [data-uia="gallery"], [data-uia="modal-motion-container-DETAIL_MODAL"]') ?? source;
     const seen = cardsIn.get(home) ?? 0;
     cardsIn.set(home, seen + 1);
     return seen < MAX_CARDS;
@@ -130,7 +141,7 @@ export function sanitizeFixture(window, html, { screen, date }) {
       const kind = uia === null ? null : keptKind(uia);
       if (kind === 'row' && ++counts.row > MAX_ROWS) return;
       if (kind === 'tile' && ++counts.tile > MAX_TILES) return;
-      if (kind === 'card' && !cardKept(element)) return;
+      if ((kind === 'card' || uia === 'titleCard--container') && !cardKept(element)) return;
       if (kind !== null) {
         target = copyOf(element, uia, kind);
         parent.append(target);

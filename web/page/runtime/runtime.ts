@@ -6,12 +6,15 @@
 // `action` idzie do ServiceDrivera wybranego po `config.service`. Przy starcie idzie tylko referencja `document` z przekazanego
 // okna, a treść DOM i `innerWidth` czyta akcja albo sprawdzenie ekranu, bo skrypt startowy biegnie przed `documentElement`.
 // Ekran (AD-7): po `hello` usługa z driverem dostaje obserwator (screen.ts), a powrót z bfcache wysyła bieżący ekran jeszcze raz.
+// Usługa z driverem połyka surowe klawisze nawigacji (raw-keys.ts). Kursor w bezruchu chowa każda usługa poza `pointer: allowed` (idle-cursor.ts).
 import type { PageAction } from '../../contracts/generated/page-action';
 import type { PageHello } from '../../contracts/generated/page-hello';
 import { createBridge, type PageBridge } from './bridge';
 import type { ServiceDriver } from './driver';
 import type { DeliverResult } from './envelope';
-import { createFocusEngine } from './focus';
+import { createFocusEngine, type FocusWindow } from './focus';
+import { hideIdleCursor, type IdleCursorWindow } from './idle-cursor';
+import { ignoreRawKeys } from './raw-keys';
 import { watchScreens, type ScreenWatch, type ScreenWindow } from './screen';
 
 /** Config od hosta (`BrowserLaunch.BuildInitScript`): binding, zdarzenie transportu, serwis i wersja drivera z manifestu. */
@@ -20,17 +23,18 @@ export interface PageConfig {
   deliverEvent: string;
   service: string;
   driverVersion: string | null;
+  /** AD-8, z `apps.json`; każda wartość poza `allowed` chowa kursor w bezruchu. */
+  pointer?: 'blocked' | 'allowed';
 }
 
 /** Część `window`, której używa runtime; testy podstawiają fałszywe okno. */
-export interface PageWindow extends ScreenWindow {
+export interface PageWindow extends ScreenWindow, FocusWindow, IdleCursorWindow {
+  readonly document: Document;
   readonly top: unknown;
   readonly navigator: { readonly webdriver?: boolean };
   readonly console: { info(message: string): void };
-  readonly innerWidth: number;
-  getComputedStyle(element: Element): CSSStyleDeclaration;
   addEventListener(type: 'pageshow', listener: (event: { readonly persisted: boolean }) => void): void;
-  addEventListener(type: string, listener: (event: object) => void): void;
+  addEventListener(type: string, listener: (event: object) => void, options?: boolean | AddEventListenerOptions): void;
 }
 
 export interface PageRuntime {
@@ -84,10 +88,13 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
       win.console.info(`[MediaStation] action ${key}`);
       return;
     }
-    driver.onAction(key as PageAction['key'], { document: win.document, viewportWidth: () => win.innerWidth, focus });
+    driver.onAction(key as PageAction['key'], { document: win.document, focus });
   });
 
+  if (driver !== undefined) ignoreRawKeys(win, () => driver.passesRawKeys({ document: win.document, location: win.location }));
+  if (config.pointer !== 'allowed') hideIdleCursor(win);
+
   hello();
-  if (driver !== undefined) screens = watchScreens(win, driver, (screen) => bridge.send('screen', screen));
+  if (driver !== undefined) screens = watchScreens(win, driver, focus, (screen) => bridge.send('screen', screen));
   return { bridge, deliver };
 }

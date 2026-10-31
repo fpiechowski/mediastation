@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
 
 namespace MediaStation.App.Hosts.Browser;
 
@@ -202,8 +203,9 @@ internal static class BrowserLaunch
     /// Plik nie jest zmieniany: końcowy średnik albo komentarz <c>//</c> w poprawionym ręcznie pliku zostaje bezpieczny,
     /// bo przed zamknięciem funkcji jest nowa linia. Strona nie dostaje globalnej nazwy poza bindingiem hosta, a nazwa
     /// zdarzenia transportu <paramref name="deliverEvent"/> (AD-7) dochodzi w configu i zostaje w domknięciu bundla.
+    /// <paramref name="pointer"/> z <c>apps.json</c> (AD-8) mówi stronie, czy chować kursor w bezruchu.
     /// </summary>
-    public static string BuildInitScript(string runtimeSource, string binding, string deliverEvent, string service, string? driverVersion)
+    public static string BuildInitScript(string runtimeSource, string binding, string deliverEvent, string service, string? driverVersion, PointerPolicy pointer)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeSource);
         ArgumentException.ThrowIfNullOrWhiteSpace(binding);
@@ -216,6 +218,7 @@ internal static class BrowserLaunch
             ["deliverEvent"] = deliverEvent,
             ["service"] = service,
             ["driverVersion"] = driverVersion,
+            ["pointer"] = pointer == PointerPolicy.Allowed ? "allowed" : "blocked",
         });
         return $"(function ({PageConfigParameter}) {{\n{runtimeSource}\n}})({config});";
     }
