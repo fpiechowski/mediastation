@@ -1,0 +1,762 @@
+{
+  "mode": "netflix",
+  "computer": "MEDIASTATION",
+  "board": "F7BSI",
+  "model": "EliteMini Series",
+  "startedAt": "2026-10-31T04:06:35.348Z",
+  "checks": [
+    {
+      "id": "pause-no-video",
+      "candidate": "T1",
+      "pass": true
+    },
+    {
+      "id": "ping-visible",
+      "candidate": "T1",
+      "pass": true,
+      "visibilityState": "visible",
+      "webdriver": false,
+      "iconic": "False"
+    },
+    {
+      "id": "ping-visible",
+      "candidate": "T2",
+      "pass": true,
+      "visibilityState": "visible",
+      "webdriver": false,
+      "iconic": "False"
+    },
+    {
+      "id": "ping-visible",
+      "candidate": "T3",
+      "pass": true,
+      "visibilityState": "visible",
+      "webdriver": false,
+      "iconic": "False"
+    },
+    {
+      "id": "pause-playing-visible",
+      "candidate": "T1",
+      "pass": true,
+      "passed": 5,
+      "runs": 5,
+      "timedOut": 0
+    },
+    {
+      "id": "ping-hidden",
+      "candidate": "T1",
+      "pass": true,
+      "visibilityState": "hidden",
+      "webdriver": false,
+      "iconic": "True"
+    },
+    {
+      "id": "ping-hidden",
+      "candidate": "T2",
+      "pass": true,
+      "visibilityState": "hidden",
+      "webdriver": false,
+      "iconic": "True"
+    },
+    {
+      "id": "ping-hidden",
+      "candidate": "T3",
+      "pass": true,
+      "visibilityState": "hidden",
+      "webdriver": false,
+      "iconic": "True"
+    },
+    {
+      "id": "pause-playing-hidden",
+      "candidate": "T1",
+      "pass": true,
+      "passed": 5,
+      "runs": 5,
+      "timedOut": 0
+    },
+    {
+      "id": "long-hidden-pause",
+      "candidate": "T1",
+      "pass": true,
+      "visibilityState": "hidden",
+      "webdriver": false,
+      "playedThrough": true
+    },
+    {
+      "id": "long-hidden-ping",
+      "candidate": "T1",
+      "pass": true
+    },
+    {
+      "id": "long-hidden-ping",
+      "candidate": "T2",
+      "pass": true
+    },
+    {
+      "id": "long-hidden-ping",
+      "candidate": "T3",
+      "pass": true
+    },
+    {
+      "id": "long-hidden-action",
+      "candidate": "T1",
+      "pass": true
+    },
+    {
+      "id": "reconnect",
+      "candidate": "T1",
+      "pass": true
+    },
+    {
+      "id": "reconnect",
+      "candidate": "T2",
+      "pass": false,
+      "note": "T2 po ponownym Runtime.addBinding"
+    },
+    {
+      "id": "reconnect",
+      "candidate": "T3",
+      "pass": true,
+      "note": "contextId zapamiętany z poprzedniej sesji; adopcja go nie ma",
+      "contextVisibleWithoutMemory": false
+    },
+    {
+      "id": "evaluate-in-navigation",
+      "candidate": "T1",
+      "pass": true,
+      "nullOutcomes": 0
+    },
+    {
+      "id": "document-without-runtime",
+      "candidate": "T1",
+      "pass": true
+    },
+    {
+      "id": "no-new-global-script",
+      "pass": true,
+      "hellos": 15,
+      "nonEmptyDiffs": 0,
+      "webdriverTrue": 0
+    }
+  ],
+  "ping": {
+    "visible": {
+      "iconic": "False",
+      "visibilityState": "visible",
+      "webdriver": false,
+      "T1": {
+        "attempts": 30,
+        "handled": 30,
+        "replied": 30,
+        "outcomes": {
+          "handled": 30
+        },
+        "evaluateMs": {
+          "min": 0.57,
+          "median": 1.35,
+          "max": 2.45
+        },
+        "replyMs": {
+          "min": 0.5,
+          "median": 1.23,
+          "max": 2.35
+        },
+        "firstError": null
+      },
+      "T2": {
+        "attempts": 30,
+        "handled": 30,
+        "replied": 30,
+        "outcomes": {
+          "handled": 30
+        },
+        "evaluateMs": {
+          "min": 0.85,
+          "median": 1,
+          "max": 1.41
+        },
+        "replyMs": {
+          "min": 0.75,
+          "median": 0.9,
+          "max": 1.3
+        },
+        "firstError": null
+      },
+      "T3": {
+        "attempts": 30,
+        "handled": 30,
+        "replied": 30,
+        "outcomes": {
+          "handled": 30
+        },
+        "evaluateMs": {
+          "min": 0.84,
+          "median": 1.1,
+          "max": 3.02
+        },
+        "replyMs": {
+          "min": 0.75,
+          "median": 1,
+          "max": 2.81
+        },
+        "firstError": null
+      }
+    },
+    "hidden": {
+      "iconic": "True",
+      "visibilityState": "hidden",
+      "webdriver": false,
+      "T1": {
+        "attempts": 30,
+        "handled": 30,
+        "replied": 30,
+        "outcomes": {
+          "handled": 30
+        },
+        "evaluateMs": {
+          "min": 0.67,
+          "median": 1.24,
+          "max": 2.9
+        },
+        "replyMs": {
+          "min": 0.58,
+          "median": 1.12,
+          "max": 2.76
+        },
+        "firstError": null
+      },
+      "T2": {
+        "attempts": 30,
+        "handled": 30,
+        "replied": 30,
+        "outcomes": {
+          "handled": 30
+        },
+        "evaluateMs": {
+          "min": 0.68,
+          "median": 1.14,
+          "max": 2.9
+        },
+        "replyMs": {
+          "min": 0.6,
+          "median": 0.99,
+          "max": 2.82
+        },
+        "firstError": null
+      },
+      "T3": {
+        "attempts": 30,
+        "handled": 30,
+        "replied": 30,
+        "outcomes": {
+          "handled": 30
+        },
+        "evaluateMs": {
+          "min": 0.86,
+          "median": 1.09,
+          "max": 2.71
+        },
+        "replyMs": {
+          "min": 0.77,
+          "median": 0.99,
+          "max": 2.61
+        },
+        "firstError": null
+      }
+    }
+  },
+  "pauseRuns": [
+    {
+      "label": "visible-1",
+      "state": "visible",
+      "iconic": "False",
+      "resumedViaForeground": false,
+      "result": "handled",
+      "timedOut": false,
+      "evaluateMs": 0.85,
+      "replyMs": 0.75,
+      "pausedEventMs": 1.6,
+      "paused": true,
+      "position": 1570.570762,
+      "visibilityState": "visible",
+      "webdriver": false,
+      "positionAfter2s": 1570.570762,
+      "stood": true,
+      "pass": true
+    },
+    {
+      "label": "visible-2",
+      "state": "visible",
+      "iconic": "False",
+      "resumedViaForeground": false,
+      "result": "handled",
+      "timedOut": false,
+      "evaluateMs": 1.29,
+      "replyMs": 1.12,
+      "pausedEventMs": 3.4,
+      "paused": true,
+      "position": 1571.616483,
+      "visibilityState": "visible",
+      "webdriver": false,
+      "positionAfter2s": 1571.616483,
+      "stood": true,
+      "pass": true
+    },
+    {
+      "label": "visible-3",
+      "state": "visible",
+      "iconic": "False",
+      "resumedViaForeground": false,
+      "result": "handled",
+      "timedOut": false,
+      "evaluateMs": 1.2,
+      "replyMs": 1.07,
+      "pausedEventMs": 2.5,
+      "paused": true,
+      "position": 1572.662703,
+      "visibilityState": "visible",
+      "webdriver": false,
+      "positionAfter2s": 1572.662703,
+      "stood": true,
+      "pass": true
+    },
+    {
+      "label": "visible-4",
+      "state": "visible",
+      "iconic": "False",
+      "resumedViaForeground": false,
+      "result": "handled",
+      "timedOut": false,
+      "evaluateMs": 2.31,
+      "replyMs": 2.22,
+      "pausedEventMs": 2.5,
+      "paused": true,
+      "position": 1573.681791,
+      "visibilityState": "visible",
+      "webdriver": false,
+      "positionAfter2s": 1573.681791,
+      "stood": true,
+      "pass": true
+    },
+    {
+      "label": "visible-5",
+      "state": "visible",
+      "iconic": "False",
+      "resumedViaForeground": false,
+      "result": "handled",
+      "timedOut": false,
+      "evaluateMs": 0.87,
+      "replyMs": 0.75,
+      "pausedEventMs": 1.3,
+      "paused": true,
+      "position": 1574.725694,
+      "visibilityState": "visible",
+      "webdriver": false,
+      "positionAfter2s": 1574.725694,
+      "stood": true,
+      "pass": true
+    },
+    {
+      "label": "hidden-1",
+      "state": "hidden",
+      "iconic": "True",
+      "resumedViaForeground": false,
+      "result": "handled",
+      "timedOut": false,
+      "evaluateMs": 0.76,
+      "replyMs": 0.67,
+      "pausedEventMs": 1.4,
+      "paused": true,
+      "position": 1579.662085,
+      "visibilityState": "hidden",
+      "webdriver": false,
+      "positionAfter2s": 1579.662085,
+      "stood": true,
+      "pass": true
+    },
+    {
+      "label": "hidden-2",
+      "state": "hidden",
+      "iconic": "True",
+      "resumedViaForeground": false,
+      "result": "handled",
+      "timedOut": false,
+      "evaluateMs": 0.77,
+      "replyMs": 0.68,
+      "pausedEventMs": 1.1,
+      "paused": true,
+      "position": 1580.687941,
+      "visibilityState": "hidden",
+      "webdriver": false,
+      "positionAfter2s": 1580.687941,
+      "stood": true,
+      "pass": true
+    },
+    {
+      "label": "hidden-3",
+      "state": "hidden",
+      "iconic": "True",
+      "resumedViaForeground": false,
+      "result": "handled",
+      "timedOut": false,
+      "evaluateMs": 0.98,
+      "replyMs": 0.89,
+      "pausedEventMs": 1.8,
+      "paused": true,
+      "position": 1581.719937,
+      "visibilityState": "hidden",
+      "webdriver": false,
+      "positionAfter2s": 1581.719937,
+      "stood": true,
+      "pass": true
+    },
+    {
+      "label": "hidden-4",
+      "state": "hidden",
+      "iconic": "True",
+      "resumedViaForeground": false,
+      "result": "handled",
+      "timedOut": false,
+      "evaluateMs": 0.93,
+      "replyMs": 0.81,
+      "pausedEventMs": 2.3,
+      "paused": true,
+      "position": 1582.753835,
+      "visibilityState": "hidden",
+      "webdriver": false,
+      "positionAfter2s": 1582.753835,
+      "stood": true,
+      "pass": true
+    },
+    {
+      "label": "hidden-5",
+      "state": "hidden",
+      "iconic": "True",
+      "resumedViaForeground": false,
+      "result": "handled",
+      "timedOut": false,
+      "evaluateMs": 1.04,
+      "replyMs": 0.96,
+      "pausedEventMs": 1.9,
+      "paused": true,
+      "position": 1583.780708,
+      "visibilityState": "hidden",
+      "webdriver": false,
+      "positionAfter2s": 1583.780708,
+      "stood": true,
+      "pass": true
+    },
+    {
+      "label": "long-hidden",
+      "state": "hidden",
+      "iconic": "True",
+      "resumedViaForeground": false,
+      "result": "handled",
+      "timedOut": false,
+      "evaluateMs": 0.78,
+      "replyMs": 0.71,
+      "pausedEventMs": 1.7,
+      "paused": true,
+      "position": 1966.821823,
+      "visibilityState": "hidden",
+      "webdriver": false,
+      "positionAfter2s": 1966.821823,
+      "stood": true,
+      "pass": true
+    }
+  ],
+  "globals": {
+    "helloCount": 16,
+    "nonEmptyDiffs": [],
+    "webdriverTrue": 0
+  },
+  "edgeArgs": [
+    "--remote-debugging-port=9434",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--autoplay-policy=no-user-gesture-required",
+    "--kiosk",
+    "--mute-audio",
+    "about:blank"
+  ],
+  "product": "Edg/156.0.4314.50",
+  "hellosOnBrowse": true,
+  "browseHadVideo": true,
+  "pauseNoVideo": {
+    "result": "handled",
+    "evaluateMs": 1.08,
+    "replyMs": 0.99,
+    "paused": true,
+    "position": null
+  },
+  "natives": {
+    "dispatchEvent": true,
+    "CustomEvent": true
+  },
+  "longHidden": {
+    "hiddenPlayMs": 375000,
+    "iconic": "True",
+    "notPlayingAtStart": false,
+    "positionMovedSeconds": 375.02,
+    "stillPlaying": true,
+    "timerDelayWhilePlayingMs": 5957.2,
+    "pause": {
+      "pass": true,
+      "evaluateMs": 0.78,
+      "replyMs": 0.71,
+      "pausedEventMs": 1.7,
+      "resumedViaForeground": false
+    },
+    "hiddenPausedMs": 375000,
+    "timerDelayWhilePausedMs": 5938,
+    "visibilityState": "hidden",
+    "webdriver": false,
+    "stayedPaused": true,
+    "pingT1": {
+      "attempts": 5,
+      "handled": 5,
+      "replied": 5,
+      "outcomes": {
+        "handled": 5
+      },
+      "evaluateMs": {
+        "min": 0.73,
+        "median": 1.4,
+        "max": 1.76
+      },
+      "replyMs": {
+        "min": 0.66,
+        "median": 1.31,
+        "max": 1.34
+      },
+      "firstError": null
+    },
+    "pingT2": {
+      "attempts": 5,
+      "handled": 5,
+      "replied": 5,
+      "outcomes": {
+        "handled": 5
+      },
+      "evaluateMs": {
+        "min": 0.87,
+        "median": 1.06,
+        "max": 1.4
+      },
+      "replyMs": {
+        "min": 0.8,
+        "median": 0.97,
+        "max": 1.31
+      },
+      "firstError": null
+    },
+    "pingT3": {
+      "attempts": 5,
+      "handled": 5,
+      "replied": 5,
+      "outcomes": {
+        "handled": 5
+      },
+      "evaluateMs": {
+        "min": 0.91,
+        "median": 1.31,
+        "max": 1.34
+      },
+      "replyMs": {
+        "min": 0.83,
+        "median": 1.23,
+        "max": 1.25
+      },
+      "firstError": null
+    },
+    "action": {
+      "result": "handled",
+      "evaluateMs": 1.45,
+      "replyMs": 1.36
+    }
+  },
+  "reconnect": {
+    "T1": {
+      "attempts": 5,
+      "handled": 5,
+      "replied": 5,
+      "outcomes": {
+        "handled": 5
+      },
+      "evaluateMs": {
+        "min": 0.95,
+        "median": 1.45,
+        "max": 1.67
+      },
+      "replyMs": {
+        "min": 0.87,
+        "median": 1.35,
+        "max": 1.56
+      },
+      "firstError": null
+    },
+    "T2": {
+      "attempts": 5,
+      "handled": 0,
+      "replied": 0,
+      "outcomes": {
+        "exception": 5
+      },
+      "evaluateMs": {
+        "min": 1.34,
+        "median": 1.39,
+        "max": 1.52
+      },
+      "replyMs": null,
+      "firstError": null
+    },
+    "T3WithRememberedContext": {
+      "attempts": 5,
+      "handled": 5,
+      "replied": 5,
+      "outcomes": {
+        "handled": 5
+      },
+      "evaluateMs": {
+        "min": 0.99,
+        "median": 1.44,
+        "max": 1.51
+      },
+      "replyMs": {
+        "min": 0.91,
+        "median": 1.34,
+        "max": 1.4
+      },
+      "firstError": null
+    },
+    "secondHelloOnNewSession": false,
+    "t3ContextVisibleWithoutMemory": false,
+    "visibilityState": "hidden",
+    "webdriver": false
+  },
+  "inNavigation": {
+    "attempts": [
+      {
+        "first": "handled",
+        "outcomes": {
+          "handled": 3
+        },
+        "hello": true
+      },
+      {
+        "first": "handled",
+        "outcomes": {
+          "handled": 3
+        },
+        "hello": true
+      },
+      {
+        "first": "handled",
+        "outcomes": {
+          "handled": 3
+        },
+        "hello": true
+      },
+      {
+        "first": "handled",
+        "outcomes": {
+          "handled": 3
+        },
+        "hello": true
+      },
+      {
+        "first": "handled",
+        "outcomes": {
+          "handled": 3
+        },
+        "hello": true
+      },
+      {
+        "first": "handled",
+        "outcomes": {
+          "handled": 3
+        },
+        "hello": true
+      },
+      {
+        "first": "handled",
+        "outcomes": {
+          "handled": 3
+        },
+        "hello": true
+      },
+      {
+        "first": "handled",
+        "outcomes": {
+          "handled": 3
+        },
+        "hello": true
+      },
+      {
+        "first": "handled",
+        "outcomes": {
+          "handled": 3
+        },
+        "hello": true
+      },
+      {
+        "first": "handled",
+        "outcomes": {
+          "handled": 3
+        },
+        "hello": true
+      }
+    ],
+    "nullOutcomes": 0
+  },
+  "documentWithoutRuntime": {
+    "before": null,
+    "evaluateMs": 2.45,
+    "helloAfterReload": true,
+    "after": {
+      "handled": 1
+    },
+    "replied": 1,
+    "webdriver": false
+  },
+  "decision": {
+    "candidates": {
+      "T1": {
+        "pass": true,
+        "failed": [],
+        "complete": true
+      },
+      "T2": {
+        "pass": false,
+        "failed": [
+          "reconnect"
+        ],
+        "complete": false
+      },
+      "T3": {
+        "pass": true,
+        "failed": [],
+        "complete": true
+      }
+    },
+    "globalsClean": true,
+    "winner": "T1",
+    "pauseRuns": 11,
+    "timedOutRuns": 0,
+    "maxPauseReplyMs": 2.22,
+    "maxReplyMs": 2.82,
+    "threeTimesMaxReplyMs": 8.46,
+    "confirmationMs": 500,
+    "adoptionEvidence": {
+      "healthyHandled": true,
+      "noRuntimeNull": true,
+      "navigationNeverNull": true,
+      "sufficient": true
+    }
+  },
+  "checksFailed": [
+    "reconnect:T2"
+  ],
+  "leftOnBrowse": true,
+  "finishedAt": "2026-10-31T04:22:25.575Z"
+}
