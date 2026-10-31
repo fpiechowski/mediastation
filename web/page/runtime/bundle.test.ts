@@ -61,14 +61,14 @@ function eventWindow() {
 }
 
 describe('page bundle (esbuild IIFE)', () => {
-  it('wyrażenie hosta z fixture’u daje handled i wpis, nie dodaje kluczy do window, a drugi raz daje duplicate', () => {
+  it('wyrażenie hosta z fixture’u na usłudze bez drivera daje handled i wpis, nie dodaje kluczy do window, a drugi raz daje duplicate', () => {
     const { win, info } = eventWindow();
     const expression = readFileSync(fixture, 'utf8').trim();
     const evaluate = new Function('window', `return ${expression};`) as (w: unknown) => unknown;
 
     expect(evaluate(win)).toBeNull();
 
-    run(bundle, win, config);
+    run(bundle, win, { ...config, service: 'browserhost-sample' });
     const keys = Object.keys(win).sort();
 
     expect(evaluate(win)).toBe('handled');
