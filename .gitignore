@@ -18,3 +18,6 @@ __pycache__/
 .bmad-loop/runs/
 .bmad-loop/archive/
 .bmad-loop/cache/
+
+# bmad-loop relay hooks for the codex adapter (per-machine absolute paths, like .claude/)
+.codex/
