@@ -783,3 +783,10 @@ location: web/page/drivers/netflix/driver.ts (BROWSE_PATH); tools/check-netflix-
 source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-netflixa-na-oczyszczonych-fixture-a-plan.md`
 reason: Oba narzędzia klikają pierwszy kafelek, a `BROWSE_PATH` zna tylko `/browse`, `/latest` i `/games`. Nie wiadomo, czy inny profil ląduje poza nimi. Rozstrzyga odczyt `pageScreen` po wyborze pozostałych profili w odbiorze epiki; tu bez pomiaru, bo wybór innego profilu może zmienić ostatnio używany profil konta.
 status: open
+
+### DW-88: OK na kafelku zablokowanym PIN-em może klikać pod nakładką, której pilot nie obsługuje.
+origin: spec-deferred 911c8db24d40
+location: web/page/drivers/netflix/driver.ts:229
+source_spec: `tickets/epic-netflix-dpad/tickets/story-fokus-na-profilu-bez-wyboru-oraz-na-gownej-akcji-limit-i-err-plan.md`
+reason: Ekran zostaje `profiles`, więc jedynymi celami są kafelki. Sonda wybrała kafelek bez PIN, więc nakładki nie widziano. Rozstrzygnie próba na profilu z blokadą przy odbiorze.
+status: open

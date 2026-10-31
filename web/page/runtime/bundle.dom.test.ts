@@ -10,12 +10,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 const script = fileURLToPath(new URL('../../scripts/build-page.mjs', import.meta.url));
 const fixturePath = fileURLToPath(new URL('../drivers/netflix/fixtures/browse.html', import.meta.url));
+const gateFixturePath = fileURLToPath(new URL('../drivers/netflix/fixtures/profiles.html', import.meta.url));
 // Wyrażenie hosta dla `id: t-1`, `key: up`; ten sam plik czyta BrowserHostTests.Transport.cs.
 const expressionPath = fileURLToPath(new URL('../../../tools/fixtures/page-deliver-expression.txt', import.meta.url));
 
 let dir = '';
 let bundle = '';
 let html = '';
+let gateHtml = '';
 let upExpression = '';
 
 beforeAll(() => {
@@ -24,6 +26,7 @@ beforeAll(() => {
   execFileSync(process.execPath, [script, '--outfile', outfile], { stdio: 'pipe' });
   bundle = readFileSync(outfile, 'utf8');
   html = readFileSync(fixturePath, 'utf8');
+  gateHtml = readFileSync(gateFixturePath, 'utf8');
   upExpression = readFileSync(expressionPath, 'utf8').trim();
 }, 60_000);
 
@@ -49,8 +52,8 @@ afterEach(() => {
   for (const win of windows.splice(0)) win.close();
 });
 
-function loadPage() {
-  const dom = new JSDOM(html, { url: 'https://www.netflix.com/browse', runScripts: 'outside-only' });
+function loadPage(page: string = html) {
+  const dom = new JSDOM(page, { url: 'https://www.netflix.com/browse', runScripts: 'outside-only' });
   const win = dom.window;
   windows.push(win);
   win.innerWidth = 1920;
@@ -242,14 +245,52 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(sent.map((message) => message.type)).toEqual(['hello']);
   });
 
+  it('bramka profili: ring na zapamiętanym bez klawisza i bez kliku, OK klika i zapisuje, bez nowych węzłów i kluczy window', async () => {
+    const { win, sent } = loadPage(gateHtml);
+    const doc = win.document;
+    const tiles = [...doc.querySelectorAll('button[data-uia^="profile-selector+tile-"]')] as HTMLElement[];
+    // Fixture ma pusty sufiks, bo strażnik zakazuje identyfikatora w fixture'ach.
+    tiles.forEach((tile, index) => {
+      tile.setAttribute('data-uia', `profile-selector+tile-${index}`);
+      tile.getBoundingClientRect = () => ({ left: 534 + index * 168, right: 694 + index * 168, width: 160, top: 660 }) as DOMRect;
+      tile.scrollIntoView = () => {};
+    });
+    win.localStorage.setItem('ms-netflix-last-profile', 'profile-selector+tile-2');
+    const clicks: unknown[] = [];
+    doc.addEventListener('click', (event: Event) => clicks.push(event.target));
+    const nodes = doc.querySelectorAll('*').length;
+
+    win.eval(initScript(bundle));
+    const keys = Object.keys(win).sort();
+
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ v: 1, type: 'screen', id: null, payload: { name: 'profiles', root: true } }), { timeout: 2000, interval: 20 });
+    const ring = () => tiles.filter((tile) => tile.style.getPropertyValue('box-shadow') !== '');
+    expect(ring()).toEqual([tiles[2]]);
+    expect(clicks).toEqual([]);
+
+    expect(win.eval(expressionFor('g-1', 'left'))).toBe('handled');
+    expect(ring()).toEqual([tiles[1]]);
+    expect(clicks).toEqual([]);
+
+    expect(win.eval(expressionFor('g-2', 'ok'))).toBe('handled');
+    expect(clicks).toEqual([tiles[1]]);
+    expect(win.localStorage.getItem('ms-netflix-last-profile')).toBe('profile-selector+tile-1');
+    expect(JSON.stringify(sent)).not.toContain('profile-selector+tile-');
+    expect(doc.querySelectorAll('*').length).toBe(nodes);
+    expect(Object.keys(win).sort()).toEqual(keys);
+  });
+
   it('plik ma selektor drivera i nie ma treści fixture’a', () => {
     expect(bundle).toContain('carousel-row-section');
     expect(bundle).toContain('profile-gate-screen');
     expect(bundle).toContain('add-to-my-list');
     expect(bundle).toContain('search-suggestion-item-link');
+    expect(bundle).toContain('profile-selector+tile-');
     expect(bundle).not.toContain('__msDeliver');
     expect(bundle).not.toContain('browse-page-sections');
     expect(bundle).not.toContain('Tytuł');
+    expect(bundle).not.toContain('Profil 1');
+    expect(bundle).not.toContain('Akcja 1');
     expect(bundle).not.toContain('findForbidden');
   });
 });

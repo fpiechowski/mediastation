@@ -1,9 +1,10 @@
 <#
 .SYNOPSIS
-    Story 7.7, 7.9 and 7.10 check (AD-6, AD-7, AD-8): arrows move the injected focus ring over the rows and cards of /browse on
-    Netflix, scroll the carousel, stay inside an open modal, reach the header, the search field and the results of /search, raw
-    keys do nothing, the idle cursor hides and the physical mouse still works, live on this machine, on a copy of the Netflix
-    profile.
+    Story 7.7, 7.9, 7.10 and 7.11 check (AD-6, AD-7, AD-8): the ring stands on the remembered profile of the gate with no key and
+    no click, arrows move the injected focus ring over the rows and cards of /browse on Netflix, scroll the carousel, stay inside
+    an open modal, reach the header, the search field and the results of /search, raw keys do nothing, the idle cursor hides, the
+    physical mouse still works and the ring stands on the main action of the error screens and of the login page, live on this
+    machine, on a copy of the Netflix profile.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. The published app is copied to %TEMP% and runs a throwaway web tile `netflix-dpad-check`
@@ -11,26 +12,39 @@
     without caches. The copy and the install copy are deleted and the real `apps.json` is put back in `finally`. The harness
     stays off. While `foreground.lock` of the pause measurement names a live process the script waits.
 
-    The check is strictly separate from the product: CDP connections with `Runtime.evaluate`, for the raw keys of steps 6
-    and 7 only `Input.dispatchKeyEvent`, and for the probe of step 10 only `Input.insertText` and `Page.navigate`; never
-    `Runtime.enable`. Keys of the remote are injected with `keybd_event`, using the
-    codes of the user's `input.json`. The mouse is `SetCursorPos` and `mouse_event`. Picking a profile on the gate is a click of
-    this probe, in the copy only; the product never picks one. The check starts no title and never clicks `add-to-my-list` or a
-    rating; the detail modal plays its own preview while open. Titles, profile names, addresses and the typed letter are not read
-    into `measurements.jsonl`; the screenshots show them, so they stay outside the repo.
+    The check is strictly separate from the product: CDP connections with `Runtime.evaluate`, for the raw keys of steps 7
+    and 8 only `Input.dispatchKeyEvent`, and for the probe only `Input.insertText`, `Page.navigate` and, at the end of step 14,
+    `Network.clearBrowserCookies` on the copy; never `Runtime.enable`. Keys of the remote are injected with `keybd_event`, using the
+    codes of the user's `input.json`. The mouse is `SetCursorPos` and `mouse_event`. Outside step 2 a profile on the gate is picked
+    by a click of this probe on the tile with the ring, or on the first one without a ring, in the copy only; the product never
+    picks one, and only the remote's OK of step 2 picks a profile other than the first. The check starts no title and never clicks
+    `add-to-my-list` or a rating; the detail modal plays its own preview while open. Titles, profile names, addresses, the typed
+    letter and the identifier in the `data-uia` of a tile are not read into `measurements.jsonl`: the state strips that identifier
+    and compares it on the page only, and the end of the run looks for a 26-character identifier in the evidence and in the app's
+    log. The screenshots show the names, so they stay outside the repo.
 
-      1. Start: OK on the tile, `pageHello {service: netflix, webdriver: false}`. Gate: up to 8 clicks, 8 s apart. A login form
-         or the limit screen ends the run with code 2, and so do no cards after 60 s, or no row with a right button.
-      2. Recorder on the wrapper of `console.info` (no new global) and `keydown` counter. No ring before a key.
-      3. Rows: the first arrow sets the ring on the first row. down to the first row with a right button, up one, down back. Each
+      1. Start: OK on the tile, `pageHello {service: netflix, webdriver: false}`. A login form or the limit screen ends the run
+         with code 2.
+      2. Gate, when the start gives one; without it steps 2, 12a and the gate of 14 do not apply and the exit code is 2.
+         First the document the start gave: 3 s with no key, the ring on the tile of the stored key or, without one, on tile 0, the
+         same address, 0 tile clicks, 0 cards.
+         Then the probe removes the key and opens /profiles, a new document. 3 s later, with no key: the ring on tile 0, the same address,
+         0 tile clicks, 0 cards. Screenshot `ring-profile.png`. right along the tiles and left back, the edges stand, down and up
+         stand, `add` and `manage` get no ring. right to tile 1. OK, at most 3 times 8 s apart: /browse. /profiles again: the key
+         points to tile 1 and the ring stands on it. Screenshot `ring-profile-remembered.png`. `inject-power.ps1 -KeepRunning`:
+         code 0, `cdpReconnected {trigger: renewSession}` after its marker, the ring on tile 1, 0 clicks. OK on the shell's tile
+         comes back with the ring on tile 1, and OK gives /browse. A gate with fewer than 2 tiles is code 2.
+      3. To /browse with cards: up to 8 clicks of the probe, 8 s apart; no cards after 60 s, or no row with a right button, is code 2.
+         Recorder on the wrapper of `console.info` (no new global), `keydown` and tile click counters. No ring before a key.
+      4. Rows: the first arrow sets the ring on the first row. down to the first row with a right button, up one, down back. Each
          step: one new `pageActionDelivered {key}`, the ring one row further, x close to the previous one, the same size and x of
          the row's cards. Screenshot `ring-row.png`.
-      4. Carousel: 8 x right, each one card further in the DOM, the left button appears, on screen after 1200 ms. 8 x left back to
+      5. Carousel: 8 x right, each one card further in the DOM, the left button appears, on screen after 1200 ms. 8 x left back to
          the previous page, on screen after 1200 ms.
-      5. Held right for at least 3 s: repeats match `pageActionDelivered`, one ring, on screen 1200 ms after the release, in the
+      6. Held right for at least 3 s: repeats match `pageActionDelivered`, one ring, on screen 1200 ms after the release, in the
          same row, further than the eighth card, `scrollWidth` unchanged, no move after 500 ms from the release. Meanwhile the RTT
          of `evaluate` is sampled every 100 ms over its own connection.
-      6. Modal: OK, after 2 s the ring is on `play-button`. right over the actions up to `previewModal-closebtn`, left back, down
+      7. Modal: OK, after 2 s the ring is on `play-button`. right over the actions up to `previewModal-closebtn`, left back, down
          into the content (`scrollY` changes, element on screen), up back; after every key one ring, in the modal. Screenshots
          `ring-modal.png`, `ring-modal-content.png`. With a `dropdown-toggle`: OK opens the season menu, down and up return to
          the toggle and OK closes it without a choice; opened again, down puts the ring on a `dropdown-menu-item` (screenshot
@@ -38,15 +52,17 @@
          `Escape` and `ArrowDown` change nothing, as do `scrollY`, `activeElement` and the address. right to
          `previewModal-closebtn` and OK close the modal: 1 s later the ring is
          on the clicked card, without another key. OK is pressed only on the toggle, a menu item and the close button.
-      7. Raw keys on /browse: trusted `ArrowDown`, `Tab`, `Enter` leave `scrollY`, `activeElement` and the address unchanged and
+      8. Raw keys on /browse: trusted `ArrowDown`, `Tab`, `Enter` leave `scrollY`, `activeElement` and the address unchanged and
          the page's `keydown` counter at 0, while a control `Shift` reaches it, which proves these keys arrive.
-      8. Cursor: `GetCursorInfo.hCursor` is 0 after 4 s still, not 0 300 ms after a 5 px `mouse_event`, 0 again 4 s later.
-      9. Mouse: with the cursor hidden `mouse_event` clicks the ringed card: within 8 s `jbv` and the modal. Screenshot `mouse.png`.
+      9. Cursor: `GetCursorInfo.hCursor` is 0 after 4 s still, not 0 300 ms after a 5 px `mouse_event`, 0 again 4 s later.
+     10. Mouse: with the cursor hidden `mouse_event` clicks the ringed card: within 8 s `jbv` and the modal. Screenshot `mouse.png`.
          The probe closes the modal.
-     10. Header and search, each key with one ring. The page's `focusin` counter is asserted on the keys of a to d, of f up to the
+     11. Header and search, each key with one ring. The page's `focusin` counter is asserted on the keys of a to d, of f up to the
          OK on a result, and of g. No header target or no card in `gallery` is code 2. Before each `Page.navigate` the page's
          `[MediaStation]` entries and `keydown` are read, because the new document resets the recorder.
-         a. up until the ring is on a `nav-*` link, whole inside the sticky header. Screenshot `ring-header.png`. No `focusin`.
+         a. up until the ring is in the header, then left when the nearest target was the search icon, because the held right of
+            step 6 can end on the last column. On a `nav-*` link, whole inside the sticky header. Screenshot `ring-header.png`.
+            No `focusin`.
          b. right up to the search icon. Screenshot `ring-search-icon.png`. No `focusin`, the same `activeElement`.
          c. OK: within 1 s the field is visible with the ring and DOM focus, `focusin` +1. Screenshot `ring-search-field.png`.
          d. down: the field has no focus, the ring left the header. up back onto it: no `focusin`, no focus. OK: focus, `focusin` +1.
@@ -59,8 +75,17 @@
          h. Probe: `Page.navigate` to /search with the same letter, a new document, the recorder installed again. 3 s after its first
             `pageScreen` the field has no focus and there is no ring; the first down sets the ring on the first card of
             `gallery`. Then back to /browse.
-     11. Home: foreground>background. No `[MediaStation]` page entry, `keydown` 0, `navigator.webdriver` false, no warn or error
+     12. Error screens, each a new document of the probe.
+         a. /profiles: `pageScreen profiles` and the ring on tile 1 with no key. A key that matches no tile: the ring on tile 0; the
+            probe then puts tile 1 back in the key, on the page.
+         b. /watch/1: `pageScreen error`, the ring on `button.color-primary` of `--buttons` with no key. Screenshot `ring-error.png`.
+            Arrows leave it there. No OK here.
+         c. An unknown address: `pageScreen error`, the same ring. OK: a new document from `/`, then /browse. A `limit` on either is code 2.
+     13. Home: foreground>background. No `[MediaStation]` page entry, `keydown` 0, `navigator.webdriver` false, no warn or error
          in the log except `appIconMissing`.
+     14. Restart on the same copy: the app closes, a second run starts the tile, the gate has the ring on the remembered tile with no
+         key. Then `Network.clearBrowserCookies` on the copy and /browse: after the deadline `pageScreen error` on the login page, the
+         ring on `continue-button`, no click and no focus in a form field. Screenshot `ring-login.png`.
 
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\netflix-dpad-evidence-<ts>`.
     Exit code: 0 = PASS, 1 = FAIL, 2 = not applicable, with the reason.
@@ -88,6 +113,17 @@ $Browser = 'edge'
 $CdpPort = 9238
 $GateClicks = 8
 $GateClickSeconds = 8
+# A click right after the gate appears did nothing when measured, so OK gets more than one try.
+$GateOkTries = 3
+$GateOkSeconds = 8
+# Long enough for the 10 s deadline of an unrecognized page.
+$ScreenSeconds = 25
+$TileSelector = 'button[data-uia^="profile-selector+tile-"]'
+$BareTileUia = 'profile-selector+tile-'
+$LastProfileKey = 'ms-netflix-last-profile'
+$UnknownPath = '/mediastation-check-unknown-address'
+# The identifier in the data-uia of a tile, which must leave no trace outside the page.
+$ProfileIdPattern = '(?<![A-Z0-9])[A-Z0-9]{26}(?![A-Z0-9])'
 # Half of the step between cards with a margin, so a neighbouring row's nearest card can differ by this much in x.
 $RowStepToleranceX = 150
 # More than the 7 cards of a measured page, so the ring crosses the edge once.
@@ -153,6 +189,10 @@ $installRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-netfli
 $installApp = Join-Path $installRoot 'app'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $script:notApplicable = ''
+# The run goes on without a gate, so this reason gives code 2 only at the very end, and never hides a problem.
+$script:noGate = ''
+$runIds = New-Object System.Collections.Generic.List[int]
+$injectPower = Join-Path $PSScriptRoot 'inject-power.ps1'
 
 # Guard: this script only ever writes to its own copy of the profile.
 if ((Split-Path -Leaf $profileDir) -ne 'netflix-dpad-check' -or $profileDir -ieq $sourceProfile) { throw "Refusing to use profile $profileDir." }
@@ -317,6 +357,7 @@ function Start-Run {
     # In script scope right away: after a throw below `finally` still has to stop the process, and the path sweep can miss it,
     # because GetTempPath can give an 8.3 path while Process.Path is long.
     $script:app = Start-Process -FilePath $Exe -PassThru
+    $runIds.Add($script:app.Id)
     Note ("MediaStation pid {0}" -f $script:app.Id)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'mediastation-start'; pid = $script:app.Id })
     if (-not (Wait-For -Seconds 30 -Condition { $script:app.Refresh(); $script:app.MainWindowHandle -ne 0 })) { throw 'MediaStation window did not appear within 30s.' }
@@ -474,6 +515,7 @@ function Get-Screen {
 
 function Wait-Browse {
     # To /browse with cards: the gate gets the probe's clicks, because its first click right after it appears did nothing when measured.
+    # On the tile with the ring, because the driver remembers every click of a tile.
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds($CardsSeconds)
     $clicks = 0
     $nextClick = [DateTimeOffset]::UtcNow
@@ -488,7 +530,7 @@ function Wait-Browse {
         if ($last -eq 'browse' -and $facts.cards -gt 0) { Note "browse with $($facts.cards) cards, after $clicks gate clicks"; return $clicks }
         if ($facts.profileButtons -gt 0 -and [DateTimeOffset]::UtcNow -ge $nextClick) {
             if ($clicks -ge $GateClicks) { Stop-NotApplicable "the profile gate is still showing after $GateClicks clicks" }
-            try { [void](Invoke-PageEvaluate -Expression "(()=>{const b=document.querySelector('button[data-uia^=""profile-selector+tile-""]');if(b)b.click();return !!b;})()") }
+            try { [void](Invoke-PageEvaluate -Expression "(()=>{const t=[...document.querySelectorAll('$TileSelector')];const b=t.find((c)=>c.style.getPropertyValue('box-shadow')!=='')||t[0];if(b)b.click();return !!b;})()") }
             catch { $last = 'unread'; Start-Sleep -Seconds 1; continue }
             $clicks++
             Note "gate click $clicks"
@@ -501,17 +543,46 @@ function Wait-Browse {
     Stop-NotApplicable "no cards within ${CardsSeconds}s (last screen: $last)"
 }
 
+function Stop-IfBlocked {
+    # Code 2 when the page says why a step cannot go on; anything else is for the caller.
+    $facts = $null
+    try { $facts = (Invoke-PageEvaluate -Expression $ScreenFactsExpression) | ConvertFrom-Json } catch { $facts = $null }
+    if ($null -eq $facts) { return }
+    $screen = Get-Screen -Facts $facts
+    if ($screen -eq 'limit') { Stop-NotApplicable 'the Netflix limit screen is showing: too many screens in use' }
+    if ($screen -eq 'login') { Stop-NotApplicable 'no Netflix session in profiles\netflix: the copy shows the login page' }
+}
+
+function Wait-GateOrBrowse {
+    # What the start of the tile gives, with no click: `gate` or `browse`. Code 2 for the login form, the limit screen and neither.
+    $last = 'unread'
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($CardsSeconds)
+    while ([DateTimeOffset]::UtcNow -lt $deadline) {
+        $facts = $null
+        try { $facts = (Invoke-PageEvaluate -Expression $ScreenFactsExpression) | ConvertFrom-Json } catch { $facts = $null }
+        if ($null -eq $facts) { $last = 'unread'; Start-Sleep -Seconds 1; continue }
+        $last = Get-Screen -Facts $facts
+        if ($last -eq 'limit') { Stop-NotApplicable 'the Netflix limit screen is showing: too many screens in use' }
+        if ($last -eq 'login') { Stop-NotApplicable 'no Netflix session in profiles\netflix: the copy shows the login page' }
+        if ($facts.profileButtons -gt 0) { return 'gate' }
+        if ($last -eq 'browse' -and $facts.cards -gt 0) { return 'browse' }
+        Start-Sleep -Seconds 1
+    }
+    Stop-NotApplicable "no gate and no cards within ${CardsSeconds}s (last screen: $last)"
+}
+
 # The recorder lives on the wrapper of console.info, so the check adds no key to window. Alt is the check's own tap in Set-Front;
 # Shift is the control key of the raw key step. Element references for comparing stay there too, so no title leaves the page.
 function Install-Recorder {
-    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msControl=0;f.msFocusin=0;f.msRing=null;f.msMark=null;f.msPage=[];console.info=f;window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt')f.msKeydown++;},true);window.addEventListener('focusin',()=>{f.msFocusin++;},true);return 'installed';})()"
+    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msControl=0;f.msFocusin=0;f.msRing=null;f.msMark=null;f.msPage=[];f.msTileClicks=0;console.info=f;window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt')f.msKeydown++;},true);window.addEventListener('focusin',()=>{f.msFocusin++;},true);document.addEventListener('click',(e)=>{if(e.target&&e.target.closest&&e.target.closest('$TileSelector'))f.msTileClicks++;},true);return 'installed';})()"
 }
 
 function Get-PageFacts {
     return (Invoke-PageEvaluate -Expression "JSON.stringify({entries:(console.info.msEntries||[]).filter((e)=>String(e).startsWith('[MediaStation]')).length,keydown:console.info.msKeydown,control:console.info.msControl,visibility:document.visibilityState,webdriver:navigator.webdriver,recorder:Array.isArray(console.info.msEntries)})") | ConvertFrom-Json
 }
 
-# State of the ring: numbers and data-uia, no title. The token goes through a detached element, because the browser serializes
+# State of the ring: numbers and data-uia, no title and no identifier of a profile: `bare` cuts it off, and the key is compared on
+# the page, so only an index leaves it. The token goes through a detached element, because the browser serializes
 # the value itself. `rects` holds the visible cards of the row with the ring, or of the first row with cards when there is no ring.
 # Indexes in the DOM shift when the carousel adds cards on both sides, so `fromLast` and `fromMark` are distances counted in the
 # DOM of this moment, from the ring of the previous state and from the marked card.
@@ -532,6 +603,10 @@ $StateTemplate = @'
   const all = row ? [...row.querySelectorAll(CARD)] : [];
   const at = el ? all.indexOf(el) : -1;
   const rec = console.info;
+  const tiles = [...document.querySelectorAll('button[data-uia^="profile-selector+tile-"]')];
+  const bare = (element) => { const value = element ? element.getAttribute('data-uia') : null; return value && value.startsWith('profile-selector+tile-') ? 'profile-selector+tile-' : value; };
+  const key = localStorage.getItem('__KEY__');
+  const active = document.activeElement;
   const distance = (from) => { const i = from ? all.indexOf(from) : -1; return at < 0 || i < 0 ? null : at - i; };
   const fromLast = distance(rec.msRing);
   const fromMark = distance(rec.msMark);
@@ -561,7 +636,17 @@ $StateTemplate = @'
     foreignShadow: foreign,
     modal: !!modal,
     inModal: !!(el && modal && modal.contains(el)),
-    uia: el ? el.getAttribute('data-uia') : null,
+    uia: bare(el),
+    tileIndex: el ? tiles.indexOf(el) : -1,
+    tileCount: tiles.length,
+    tileClicks: rec.msTileClicks === undefined ? null : rec.msTileClicks,
+    keyStored: key !== null,
+    keyIndex: tiles.findIndex((t) => t.getAttribute('data-uia') === key),
+    activeUia: bare(active),
+    activeInField: !!active && active.matches('input, textarea, select'),
+    cards: document.querySelectorAll(CARD).length,
+    primaryAction: !!el && el.matches('.error-page--content--buttons button.color-primary'),
+    recorder: Array.isArray(rec.msEntries),
     jbv: new URLSearchParams(location.search).has('jbv'),
     watch: /\/watch(\/|$)/i.test(location.pathname),
     row: row ? row.getAttribute('data-uia') : null,
@@ -755,6 +840,98 @@ function Wait-NewDocument {
     [void](Install-Recorder)
 }
 
+function Confirm-Recorder {
+    # A redirect can replace the document right after the recorder went in.
+    if ((Get-PageFacts).recorder -ne $true) { [void](Install-Recorder) }
+}
+
+function Open-Address {
+    # A new document through the probe. The page's silence is read first, because it resets the recorder; without a recorder the
+    # new document could not be told from the old one. The address is built on the page, so it stays out of this script's output.
+    param([string]$Path, [string]$Step)
+    if ((Get-PageFacts).recorder -eq $true) { Assert-PageSilent -Step "before-$Step" } else { [void](Install-Recorder) }
+    Note "probe: new document, $Step"
+    Invoke-ProbeCommand -Method 'Page.navigate' -Parameters @{ url = (Invoke-PageEvaluate -Expression "location.origin+'$Path'") }
+    Wait-NewDocument -Step $Step
+}
+
+function Get-ScreensSince {
+    param($App, [int]$Before)
+    return @(Get-RunEntries -ProcessId $App.Id -Msg 'pageScreen' | Select-Object -Skip $Before | ForEach-Object { [string]$_.data.name })
+}
+
+function Wait-PageScreen {
+    # A `limit` can show up on any page of this account, and then the step does not apply.
+    param($App, [int]$Before, [string]$Name, [string]$Step)
+    $seen = Wait-For -Seconds $ScreenSeconds -Condition { $names = @(Get-ScreensSince -App $App -Before $Before); ($names -ccontains $Name) -or ($names -ccontains 'limit') }
+    $names = @(Get-ScreensSince -App $App -Before $Before)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-screens"; screens = $names })
+    if ($names -ccontains 'limit' -and $Name -cne 'limit') { Stop-NotApplicable 'the Netflix limit screen is showing: too many screens in use' }
+    if (-not $seen) { throw "${Step}: no pageScreen $Name within $ScreenSeconds s" }
+}
+
+function Wait-GateTiles {
+    # The gate with tiles and the recorder in place.
+    param([string]$Step)
+    $found = Wait-For -Seconds 20 -Condition { try { Confirm-Recorder; (Get-State).tileCount -gt 0 } catch { $false } }
+    if ($found) { return }
+    Stop-IfBlocked
+    throw "${Step}: no tiles of the gate within 20 s"
+}
+
+function Open-Gate {
+    # A new document with the gate; returns the state 3 s later, which no key and no click may have changed.
+    param([string]$Step)
+    Open-Address -Path '/profiles' -Step $Step
+    Wait-GateTiles -Step $Step
+    [void](Invoke-PageEvaluate -Expression $PageSnapshotExpression)
+    Start-Sleep -Seconds 3
+    return Get-State
+}
+
+function Assert-GateRing {
+    # The one ring on this tile, with no click of a tile in this document.
+    param([object]$State, [int]$Index, [string]$Step)
+    Assert-Ring -State $State -Step $Step
+    if ($State.tileIndex -ne $Index) { Problem "${Step}: the ring is on tile $($State.tileIndex) of $($State.tileCount), on $($State.uia), expected tile $Index" }
+    if ($State.tileClicks -ne 0) { Problem "${Step}: $($State.tileClicks) tile clicks, expected 0" }
+}
+
+function Invoke-GateOk {
+    # OK on the ringed tile, again when a click did nothing. True once /browse has cards.
+    param($App, [int]$Index, [string]$Step)
+    $browseWithCards = {
+        try { $facts = (Invoke-PageEvaluate -Expression $ScreenFactsExpression) | ConvertFrom-Json; (Get-Screen -Facts $facts) -eq 'browse' -and $facts.cards -gt 0 } catch { $false }
+    }
+    for ($try = 1; $try -le $GateOkTries; $try++) {
+        $state = $null
+        try { $state = Get-State } catch { $state = $null }
+        # The last OK did pick, and only the cards are slower than the wait for them: another OK has nothing to press.
+        if ($try -gt 1 -and ($null -eq $state -or $state.tileCount -eq 0)) {
+            $picked = Wait-For -Seconds $CardsSeconds -Condition $browseWithCards
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Step; try = $try; gateGone = $true; picked = $picked })
+            if (-not $picked) { Stop-IfBlocked }
+            return $picked
+        }
+        if ($state.tileIndex -ne $Index) { throw "${Step}: the ring is on tile $($state.tileIndex), expected $Index, so OK is not pressed" }
+        $deliveredBefore = Get-Count -App $App -Msg 'pageActionDelivered'
+        Note "injected ok on tile $Index, try $try"
+        Send-Key -Vk $vks['ok']
+        Assert-OneDelivered -App $App -Key 'ok' -Before $deliveredBefore -Step $Step
+        $picked = Wait-For -Seconds $GateOkSeconds -Condition $browseWithCards
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Step; try = $try; picked = $picked })
+        if ($picked) { return $true }
+    }
+    Stop-IfBlocked
+    return $false
+}
+
+function Assert-NoProfileId {
+    # Only where it was found: the match itself must not reach the output either.
+    param([string]$Text, [string]$Where)
+    if ($Text -cmatch $ProfileIdPattern) { Problem "${Where}: a 26-character identifier" }
+}
+
 function Get-RowRects {
     param([string]$Row)
     # Through a variable: Windows PowerShell's ConvertFrom-Json puts a JSON array in the pipeline as one object.
@@ -821,7 +998,7 @@ if (-not (Test-Path -LiteralPath $inputPath)) { Stop-CouldNotRun "$inputPath doe
 if (-not (Test-Path -LiteralPath $focusSource)) { Stop-CouldNotRun "$focusSource does not exist" }
 $ringMatch = [regex]::Match((Get-Content -LiteralPath $focusSource -Raw -Encoding UTF8), "FOCUS_RING = '([^']+)'")
 if (-not $ringMatch.Success) { Stop-CouldNotRun "no FOCUS_RING in $focusSource" }
-$StateExpression = $StateTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
+$StateExpression = $StateTemplate.Replace('__RING__', $ringMatch.Groups[1].Value).Replace('__KEY__', $LastProfileKey)
 $RingedJbvExpression = $RingedJbvTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 $MarkExpression = $MarkTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 $MouseTargetExpression = $MouseTargetTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
@@ -876,6 +1053,105 @@ try {
     if (-not (Wait-For -Seconds $HelloSeconds -Condition { (Get-Count -App $app -Msg 'pageHello') -ge 1 })) { Stop-NotApplicable "no pageHello within ${HelloSeconds}s: the page state is unreadable" }
     if (-not (Wait-For -Seconds 15 -Condition { (Get-Count -App $app -Msg 'cdpConnected') -ge 1 })) { Stop-NotApplicable 'no cdpConnected within 15s: the page state is unreadable' }
     $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -First 1).data.hwnd)
+
+    # 2. Gate. Before any click of the probe, which would count as the last profile.
+    Note '=== 2. gate ==='
+    $startScreen = Wait-GateOrBrowse
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'start-screen'; screen = $startScreen })
+    $gateRan = $startScreen -eq 'gate'
+    if (-not $gateRan) {
+        $script:noGate = 'the start gave no profile gate, so the steps of the gate did not run'
+        Note $script:noGate
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'gate'; notApplicable = $script:noGate })
+    }
+    else {
+        Set-Front -Handle $window
+        if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { throw "the app window is not in the foreground, so no key goes out: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+        Start-Sleep -Milliseconds 800
+
+        # The document the tile really gave, before the probe touches anything. The source profile can hold a key from real use.
+        Wait-GateTiles -Step 'gate-start'
+        if (-not (Wait-For -Seconds 5 -Condition { try { Confirm-Recorder; (Get-State).ringCount -ge 1 } catch { $false } })) { Problem 'gate-start: no ring within 5 s of the tiles' }
+        [void](Invoke-PageEvaluate -Expression $PageSnapshotExpression)
+        Start-Sleep -Seconds 3
+        $state = Get-State
+        Assert-GateRing -State $state -Index ([math]::Max([int]$state.keyIndex, 0)) -Step 'gate-start'
+        if ($state.cards -ne 0) { Problem "gate-start: $($state.cards) cards under the gate" }
+        if (((Invoke-PageEvaluate -Expression $PageSnapshotSameExpression) | ConvertFrom-Json).sameHref -ne $true) { Problem 'gate-start: the address changed with no key' }
+
+        # No key, on a page that has never seen it.
+        Note 'probe: the key is removed'
+        [void](Invoke-PageEvaluate -Expression "localStorage.removeItem('$LastProfileKey');true")
+        $state = Open-Gate -Step 'gate-first'
+        Assert-GateRing -State $state -Index 0 -Step 'gate-first'
+        if ($state.keyStored -eq $true) { Problem 'gate-first: the key is back, with no click' }
+        if ($state.cards -ne 0) { Problem "gate-first: $($state.cards) cards under the gate" }
+        if (((Invoke-PageEvaluate -Expression $PageSnapshotSameExpression) | ConvertFrom-Json).sameHref -ne $true) { Problem 'gate-first: the address changed with no key' }
+        Save-Evidence -Stage 'ring-profile' -Window $window
+        $tileCount = [int]$state.tileCount
+        if ($tileCount -lt 2) { Stop-NotApplicable "the gate has $tileCount tile, so there is no other profile to pick" }
+
+        # Along the tiles, and the edges stand: `add` is the next button in this line.
+        for ($i = 1; $i -le $tileCount; $i++) {
+            $state = Press-Arrow -App $app -Key 'right'
+            Assert-GateRing -State $state -Index ([math]::Min($i, $tileCount - 1)) -Step ('gate-right-{0}' -f $i)
+        }
+        for ($i = $tileCount - 2; $i -ge -1; $i--) {
+            $state = Press-Arrow -App $app -Key 'left'
+            Assert-GateRing -State $state -Index ([math]::Max($i, 0)) -Step ('gate-left-{0}' -f $i)
+        }
+        # `manage` is the next button under this line.
+        foreach ($key in 'down', 'up') {
+            $state = Press-Arrow -App $app -Key $key
+            Assert-GateRing -State $state -Index 0 -Step "gate-$key"
+        }
+        $state = Press-Arrow -App $app -Key 'right'
+        Assert-GateRing -State $state -Index 1 -Step 'gate-second'
+
+        if (-not (Invoke-GateOk -App $app -Index 1 -Step 'gate-ok')) { throw "gate-ok: no /browse with cards after $GateOkTries x OK" }
+
+        # Back on the gate: only this document has the tiles the key can be compared with.
+        $state = Open-Gate -Step 'gate-remembered'
+        Assert-GateRing -State $state -Index 1 -Step 'gate-remembered'
+        if ($state.keyIndex -ne 1) { Problem "gate-remembered: the key points to tile $($state.keyIndex), expected 1" }
+        Save-Evidence -Stage 'ring-profile-remembered' -Window $window
+
+        # A synthetic wake with the gate on the screen.
+        $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+        Note 'inject-power -KeepRunning'
+        $injected = & powershell -NoProfile -ExecutionPolicy Bypass -File $injectPower -KeepRunning
+        $injectExit = $LASTEXITCODE
+        $global:LASTEXITCODE = 0
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'inject-power'; exit = $injectExit })
+        if ($injectExit -ne 0) { Problem ("inject-power: exit code {0}: {1}" -f $injectExit, (@($injected | Where-Object { ([string]$_).StartsWith('FAIL') }) -join '; ')) }
+        $reconnected = Wait-For -Seconds 15 -Condition {
+            $run = @(Get-RunEntries -ProcessId $app.Id)
+            $marker = 0..($run.Count - 1) | Where-Object { $run[$_].msg -ceq 'powerSignalInjected' } | Select-Object -First 1
+            $null -ne $marker -and @($run | Select-Object -Skip $marker | Where-Object { $_.msg -ceq 'cdpReconnected' -and $_.data.trigger -ceq 'renewSession' }).Count -ge 1
+        }
+        if (-not $reconnected) { Problem 'wake: no cdpReconnected {trigger: renewSession} after the marker' }
+        $state = Get-State
+        Assert-GateRing -State $state -Index 1 -Step 'gate-woken'
+
+        # The wake went to the shell; its tile brings the same document back.
+        if (@(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesMark | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'foreground>background' }).Count -lt 1) { Problem 'wake: no appStateChanged foreground>background' }
+        $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+        Set-Front -Handle $shell
+        if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() })) { throw "the shell is not in the foreground, so no key goes out: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+        Start-Sleep -Milliseconds 800
+        Note 'injected OK on the tile of the shell'
+        Send-Key -Vk $vks['ok']
+        if (-not (Wait-For -Seconds 15 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesMark | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'background>foreground' }).Count -ge 1 })) { throw 'wake: OK on the tile of the shell did not bring Netflix back within 15 s' }
+        Set-Front -Handle $window
+        if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { throw "the app window is not in the foreground, so no key goes out: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+        Start-Sleep -Milliseconds 800
+        $state = Get-State
+        Assert-GateRing -State $state -Index 1 -Step 'gate-back'
+        if (-not (Invoke-GateOk -App $app -Index 1 -Step 'gate-back-ok')) { throw "gate-back-ok: no /browse with cards after $GateOkTries x OK" }
+    }
+
+    # 3. To /browse, the recorder and the baseline.
+    Note '=== 3. browse and recorder ==='
     $gateClicksUsed = Wait-Browse
     # The gate's click can bring a new document; hello is read after it.
     $hello = Get-RunEntries -ProcessId $app.Id -Msg 'pageHello' | Select-Object -Last 1
@@ -883,9 +1159,9 @@ try {
     if ($hello.data.webdriver -ne $false) { Problem 'pageHello.webdriver is not false' }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'browse'; gateClicks = $gateClicksUsed; pageHello = $hello.data })
 
-    # 2. Recorder and the baseline.
-    Note '=== 2. recorder ==='
     if (-not (Wait-For -Seconds 15 -Condition { try { (Get-State).visible -gt 0 } catch { $false } })) { Stop-NotApplicable 'no card inside the screen, or the page state unreadable, within 15 s' }
+    # A pick of a profile can keep the document, and then the counters so far are read before they start again.
+    if ((Get-PageFacts).recorder -eq $true) { Assert-PageSilent -Step 'after-gate' }
     [void](Install-Recorder)
     Set-Front -Handle $window
     if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { throw "the app window is not in the foreground, so no key goes out: $((Get-Foreground) | ConvertTo-Json -Compress)" }
@@ -901,8 +1177,8 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'target-row'; target = $target })
     if ($target.index -lt 0) { Stop-NotApplicable 'no row with a right button of a width above 0' }
 
-    # 3. Rows.
-    Note '=== 3. rows ==='
+    # 4. Rows.
+    Note '=== 4. rows ==='
     $state = Press-Arrow -App $app -Key 'down'
     Assert-Ring -State $state -Step 'enter'
     if ($state.rowIndex -ne $baseline.rowIndex -or $state.index -ne 0) { Problem "enter: the first arrow set the ring on row $($state.rowIndex), index $($state.index), expected row $($baseline.rowIndex), index 0" }
@@ -920,8 +1196,8 @@ try {
     if ($state.rowIndex -ne $target.index) { Problem "row-back: ring in row $($state.rowIndex), expected $($target.index)" }
     Save-Evidence -Stage 'ring-row' -Window $window
 
-    # 4. Carousel.
-    Note '=== 4. carousel ==='
+    # 5. Carousel.
+    Note '=== 5. carousel ==='
     if ((Invoke-PageEvaluate -Expression $MarkExpression) -ne $true) { Problem 'mark: no card with the ring to mark' }
     $state = Get-State
     for ($i = 1; $i -le $CarouselSteps; $i++) {
@@ -949,8 +1225,8 @@ try {
     if ($state.onScreen -ne $true) { Problem "left-settled: the ring is not on the screen $SettleMs ms after the last key" }
     if ($state.inMarkedPage -ne $true) { Problem 'left-settled: the ring is not back on the first page of the row' }
 
-    # 5. Held arrow, with the RTT of evaluate over its own connection.
-    Note '=== 5. held right ==='
+    # 6. Held arrow, with the RTT of evaluate over its own connection.
+    Note '=== 6. held right ==='
     if ((Invoke-PageEvaluate -Expression $MarkExpression) -ne $true) { Problem 'mark: no card with the ring to mark' }
     $heldFrom = Get-State
     $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
@@ -1007,8 +1283,8 @@ try {
     elseif ($later.markConnected -ne $false) { Problem 'held arrow: the marked card is still in the DOM, but the distance to it is unknown' }
     if ($later.scrollWidth -ne $heldFrom.scrollWidth) { Problem "held arrow: scrollWidth changed from $($heldFrom.scrollWidth) to $($later.scrollWidth)" }
 
-    # 6. OK and the modal.
-    Note '=== 6. modal ==='
+    # 7. OK and the modal.
+    Note '=== 7. modal ==='
     $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
     $ringedJbv = Invoke-PageEvaluate -Expression $RingedJbvExpression
     if ([string]::IsNullOrEmpty($ringedJbv)) { Problem 'ok: the ringed card has no jbv in its href' }
@@ -1145,8 +1421,8 @@ try {
     if ((Invoke-PageEvaluate -Expression $RingedJbvExpression) -cne $ringedJbv) { Problem 'modal-closed: without a key the ring is not on the clicked card' }
     if ((Get-Count -App $app -Msg 'pageActionDelivered') -ne ($deliveredBefore + 1)) { Problem 'modal-closed: another key went out after OK, so this proves nothing' }
 
-    # 7. Raw keys on /browse.
-    Note '=== 7. raw keys ==='
+    # 8. Raw keys on /browse.
+    Note '=== 8. raw keys ==='
     $keydownBefore = (Get-PageFacts).keydown
     $scrollBefore = Invoke-PageEvaluate -Expression $PageSnapshotExpression
     Send-TrustedKey -Key 'ArrowDown' -Vk 40
@@ -1167,8 +1443,8 @@ try {
     if ($same.sameActive -ne $true) { Problem 'raw keys: activeElement changed' }
     if ($same.sameHref -ne $true) { Problem 'raw keys: the address changed' }
 
-    # 8. Idle cursor.
-    Note '=== 8. cursor ==='
+    # 9. Idle cursor.
+    Note '=== 9. cursor ==='
     $rect = New-Object 'NetflixDpad.Native+RECT'
     if (-not $native::GetWindowRect($window, [ref]$rect)) { throw 'GetWindowRect failed' }
     [void]$native::SetCursorPos([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2))
@@ -1185,8 +1461,8 @@ try {
     if ($movedHandle -eq 0) { Problem 'cursor: hCursor is 0 right after a move' }
     if ($againHandle -ne 0) { Problem "cursor: hCursor is $againHandle $CursorHiddenSeconds s after the move, expected 0" }
 
-    # 9. The physical mouse. Parked first: step 8 left a real move over a card, which opens Netflix's hover preview over its neighbours.
-    Note '=== 9. mouse ==='
+    # 10. The physical mouse. Parked first: step 9 left a real move over a card, which opens Netflix's hover preview over its neighbours.
+    Note '=== 10. mouse ==='
     [void]$native::SetCursorPos($rect.Left + 2, $rect.Top + 2)
     Start-Sleep -Seconds $CursorHiddenSeconds
     $parkedHandle = Get-CursorHandle
@@ -1220,14 +1496,14 @@ try {
         if (-not (Wait-For -Seconds 8 -Condition { -not (Get-State).modal })) { Problem 'mouse: the modal did not close within 8 s' }
     }
 
-    # 10. Header, search field and results.
-    Note '=== 10. header and search ==='
+    # 11. Header, search field and results.
+    Note '=== 11. header and search ==='
     # The field takes keys that the rest of the page never sees, so the page's silence up to here is read now.
     Assert-PageSilent -Step 'before-search'
     $header = (Invoke-PageEvaluate -Expression $HeaderFactsExpression) | ConvertFrom-Json
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'header-facts'; header = $header })
     if ($header.links -lt 1 -or $header.icon -ne $true -or $header.field -ne $true) { Stop-NotApplicable "no targets in the header: links $($header.links), icon $($header.icon), field $($header.field)" }
-    # Step 9 left the cursor over a card, and a card under the cursor opens Netflix's hover preview over its neighbours.
+    # Step 10 left the cursor over a card, and a card under the cursor opens Netflix's hover preview over its neighbours.
     [void]$native::SetCursorPos($rect.Left + 2, $rect.Top + 2)
     Start-Sleep -Milliseconds 500
 
@@ -1243,7 +1519,16 @@ try {
         $guard++
     }
     if ($state.inNav -ne $true) { throw "header: the ring is not in the header after $guard x up, on $($state.uia)" }
-    if ([string]$state.uia -notlike 'nav-*') { Problem "header: the ring came in on $($state.uia), expected a nav-* link" }
+    # `up` goes to the nearest x (AD-6), and the column left by the held right depends on the timing of its repeats.
+    $guard = 0
+    while ([string]$state.uia -notlike 'nav-*' -and $guard -lt 3) {
+        $state = Press-Arrow -App $app -Key 'left'
+        Assert-Ring -State $state -Step ('header-left-{0}' -f $guard)
+        Assert-Focusin -State $state -Expected $focusin -Step ('header-left-{0}' -f $guard)
+        if ($state.inNav -ne $true) { Problem "header-left-${guard}: the ring left the header for $($state.uia)" }
+        $guard++
+    }
+    if ([string]$state.uia -notlike 'nav-*') { Problem "header: the ring is on $($state.uia), expected a nav-* link" }
     if ($state.ringInsideNav -ne $true) { Problem 'header: the ring does not fit inside the sticky header' }
     if ($state.ringOnTop -ne $true) { Problem 'header: another element covers the ringed link' }
     Save-Evidence -Stage 'ring-header' -Window $window
@@ -1446,8 +1731,61 @@ try {
     Wait-NewDocument -Step 'back-to-browse'
     [void](Wait-Browse)
 
-    # 11. Home and the page's silence.
-    Note '=== 11. Home ==='
+    # 12. Error screens.
+    Note '=== 12. error screens ==='
+    if ($gateRan) {
+        # a. The gate of a member page after the wake of step 2.
+        $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+        $state = Open-Gate -Step 'gate-member'
+        Wait-PageScreen -App $app -Before $screensBefore -Name 'profiles' -Step 'gate-member'
+        Assert-GateRing -State $state -Index 1 -Step 'gate-member'
+        if ($state.keyIndex -ne 1) { Problem "gate-member: the key points to tile $($state.keyIndex), expected 1" }
+
+        # A profile that is gone. The next document needs the real key again, and only this page can name it.
+        Note 'probe: a key of no tile'
+        [void](Invoke-PageEvaluate -Expression "localStorage.setItem('$LastProfileKey','$($BareTileUia)none');true")
+        $state = Open-Gate -Step 'gate-unknown-key'
+        Assert-GateRing -State $state -Index 0 -Step 'gate-unknown-key'
+        if ($state.keyIndex -ne -1) { Problem "gate-unknown-key: the key points to tile $($state.keyIndex), expected none" }
+        [void](Invoke-PageEvaluate -Expression "(()=>{localStorage.setItem('$LastProfileKey',document.querySelectorAll('$TileSelector')[1].getAttribute('data-uia'));return true;})()")
+    }
+
+    # b. /watch/1: no title has this number. Two actions, and the second one goes out of Netflix, so no OK.
+    Set-Front -Handle $window
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    Open-Address -Path '/watch/1' -Step 'error-watch'
+    Wait-PageScreen -App $app -Before $screensBefore -Name 'error' -Step 'error-watch'
+    if (-not (Wait-For -Seconds 5 -Condition { try { Confirm-Recorder; (Get-State).ringCount -ge 1 } catch { $false } })) { Problem 'error-watch: no ring within 5 s of pageScreen error' }
+    $state = Get-State
+    Assert-Ring -State $state -Step 'error-watch'
+    if ($state.primaryAction -ne $true) { Problem 'error-watch: the ring is not on button.color-primary of --buttons' }
+    if ($state.watch -ne $true) { Problem 'error-watch: the page left /watch' }
+    Save-Evidence -Stage 'ring-error' -Window $window
+    foreach ($key in 'right', 'left', 'up', 'down') {
+        $state = Press-Arrow -App $app -Key $key
+        Assert-Ring -State $state -Step "error-watch-$key"
+        if ($state.primaryAction -ne $true) { Problem "error-watch-${key}: the ring left button.color-primary, for $($state.uia)" }
+    }
+
+    # c. An unknown address: one action, and OK on it goes to `/`.
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    Open-Address -Path $UnknownPath -Step 'error-unknown'
+    Wait-PageScreen -App $app -Before $screensBefore -Name 'error' -Step 'error-unknown'
+    if (-not (Wait-For -Seconds 5 -Condition { try { Confirm-Recorder; (Get-State).ringCount -ge 1 } catch { $false } })) { Problem 'error-unknown: no ring within 5 s of pageScreen error' }
+    $state = Get-State
+    Assert-Ring -State $state -Step 'error-unknown'
+    if ($state.primaryAction -ne $true) { throw 'error-unknown: the ring is not on button.color-primary of --buttons, so OK is not pressed' }
+    Assert-PageSilent -Step 'before-error-ok'
+    $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+    Note 'injected ok on the main action'
+    Send-Key -Vk $vks['ok']
+    Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'error-ok'
+    Wait-NewDocument -Step 'error-ok'
+    [void](Wait-Browse)
+    [void](Wait-For -Seconds 5 -Condition { try { Confirm-Recorder; $true } catch { $false } })
+
+    # 13. Home and the page's silence.
+    Note '=== 13. Home ==='
     $changesMark = Get-Count -App $app -Msg 'appStateChanged'
     Note 'injected home'
     Send-Key -Vk $vks['home']
@@ -1461,6 +1799,50 @@ try {
     if ($finalFacts.webdriver -ne $false) { Problem 'navigator.webdriver is not false' }
     Assert-Levels -Entries @(Get-RunEntries -ProcessId $app.Id)
     $summary = [ordered]@{ entries = $finalFacts.entries; keydown = $finalFacts.keydown; webdriver = $finalFacts.webdriver; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; openedMs = $openedMs; cursor = @{ still = $stillHandle; moved = $movedHandle; again = $againHandle }; mouseOpened = $mouseOpened }
+
+    # 14. Restart on the same copy, whose key has to survive it, and at the very end a copy without a session.
+    Note '=== 14. restart ==='
+    [void]$app.CloseMainWindow()
+    if (-not $app.WaitForExit(15000)) { throw 'restart: the app did not close within 15 s' }
+    if (-not (Wait-For -Seconds 15 -Condition { (Get-ProfileProcesses).Count -eq 0 })) { Stop-Profile }
+    Start-Run -Exe (Join-Path $installApp (Split-Path -Leaf $MediaStation))
+    Start-Sleep -Seconds 2
+    $shell = Get-ShellHandle -App $app
+    Set-Front -Handle $shell
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() })) { throw "restart: the shell is not in the foreground, so no key goes out: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    Start-Sleep -Milliseconds 800
+    Note 'injected OK'
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 30 -Condition { (Get-Count -App $app -Msg 'appWindowAttached') -ge 1 })) { throw 'restart: no appWindowAttached within 30s' }
+    if (-not (Wait-For -Seconds $HelloSeconds -Condition { (Get-Count -App $app -Msg 'pageHello') -ge 1 })) { Stop-NotApplicable "restart: no pageHello within ${HelloSeconds}s" }
+    if (-not (Wait-For -Seconds 15 -Condition { (Get-Count -App $app -Msg 'cdpConnected') -ge 1 })) { Stop-NotApplicable 'restart: no cdpConnected within 15s' }
+    $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -First 1).data.hwnd)
+    $startScreen = Wait-GateOrBrowse
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'restart-screen'; screen = $startScreen })
+    if ($gateRan) {
+        if ($startScreen -ne 'gate') { Stop-NotApplicable 'the restart gave no profile gate' }
+        Wait-GateTiles -Step 'restart'
+        Start-Sleep -Seconds 3
+        $state = Get-State
+        Assert-GateRing -State $state -Index 1 -Step 'restart'
+        if ($state.keyIndex -ne 1) { Problem "restart: the key points to tile $($state.keyIndex), expected 1" }
+    }
+
+    # The copy loses its session, which this check never does to the real profile.
+    if ((Split-Path -Leaf $profileDir) -cne $AppId) { throw "Refusing to clear the cookies of $profileDir." }
+    Note 'probe: the cookies of the copy are cleared'
+    Invoke-ProbeCommand -Method 'Network.clearBrowserCookies' -Parameters @{}
+    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    Open-Address -Path '/browse' -Step 'login'
+    Wait-PageScreen -App $app -Before $screensBefore -Name 'error' -Step 'login'
+    if (-not (Wait-For -Seconds 5 -Condition { try { Confirm-Recorder; (Get-State).ringCount -ge 1 } catch { $false } })) { Problem 'login: no ring within 5 s of pageScreen error' }
+    $state = Get-State
+    Assert-Ring -State $state -Step 'login'
+    if ($state.uia -cne 'continue-button') { Problem "login: the ring is on $($state.uia), expected continue-button" }
+    if ($state.activeInField -eq $true) { Problem "login: the field $($state.activeUia) has focus" }
+    Save-Evidence -Stage 'ring-login' -Window $window
+    Assert-PageSilent -Step 'login'
+    Assert-Levels -Entries @(Get-RunEntries -ProcessId $app.Id)
 }
 catch {
     if ($script:notApplicable.Length -eq 0) { $problems.Add('run aborted: ' + $_.Exception.Message) }
@@ -1491,7 +1873,10 @@ finally {
     }
 }
 
-Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = $script:notApplicable; problems = @($problems); results = $summary })
+foreach ($runId in $runIds) { Assert-NoProfileId -Text (@(Get-RunEntries -ProcessId $runId) | ConvertTo-Json -Compress -Depth 8) -Where "the app log of pid $runId" }
+Assert-NoProfileId -Text ([System.IO.File]::ReadAllText($evidenceJsonl)) -Where 'measurements.jsonl'
+
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = $script:notApplicable; noGate = $script:noGate; problems = @($problems); results = $summary })
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
@@ -1506,5 +1891,10 @@ if ($script:notApplicable.Length -gt 0) {
     exit 2
 }
 
-Write-Host 'VERDICT PASS: the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, and the page saw no [MediaStation] entry and no keydown on any of its documents up to each navigation.' -ForegroundColor Green
+if ($script:noGate.Length -gt 0) {
+    Write-Host ("VERDICT not applicable: {0}; the other steps passed" -f $script:noGate) -ForegroundColor Yellow
+    exit 2
+}
+
+Write-Host 'VERDICT PASS: the ring stood on the remembered profile with no key and no click, through a new document, a synthetic wake and a restart, and on the main action of the error screens and the login page; the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, and the page saw no [MediaStation] entry and no keydown on any of its documents up to each navigation.' -ForegroundColor Green
 exit 0
