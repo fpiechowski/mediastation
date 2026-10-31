@@ -1,0 +1,101 @@
+using MediaStation.App.Hosts;
+using MediaStation.Core.Contracts;
+
+namespace MediaStation.Core.Tests;
+
+/// <summary>Wybór hosta na <see cref="AppType"/>: <c>web</c> zawsze BrowserHost, harness tylko dla <c>moonlight</c> i tylko przy <c>1</c>.</summary>
+public class HostSelectionTests
+{
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData(" 1 ", true)]
+    [InlineData("0", false)]
+    [InlineData("true", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Harness_is_enabled_only_by_one(string? value, bool expected) =>
+        Assert.Equal(expected, HostSelection.IsEnabled(value));
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("0")]
+    [InlineData(null)]
+    public void Web_always_gets_the_browser_host(string? value) =>
+        Assert.Equal(HostChoice.Browser, HostSelection.For(AppType.Web, value));
+
+    [Fact]
+    public void Moonlight_gets_the_harness_with_the_variable() =>
+        Assert.Equal(HostChoice.DevHarness, HostSelection.For(AppType.Moonlight, "1"));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0")]
+    [InlineData("true")]
+    public void Moonlight_without_the_variable_has_no_host(string? value) =>
+        Assert.Equal(HostChoice.Missing, HostSelection.For(AppType.Moonlight, value));
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData(null)]
+    public void Native_has_no_host(string? value) =>
+        Assert.Equal(HostChoice.Missing, HostSelection.For(AppType.Native, value));
+
+    [Fact]
+    public void Build_with_the_variable_maps_every_type_to_its_factory()
+    {
+        var calls = new FactoryCalls();
+
+        var hosts = calls.Build("1");
+
+        Assert.Equal(Enum.GetValues<AppType>().Order(), hosts.Keys.Order());
+        Assert.Equal("browser", hosts[AppType.Web]);
+        Assert.Equal("harness", hosts[AppType.Moonlight]);
+        Assert.Equal("missing", hosts[AppType.Native]);
+        Assert.Equal((1, 1, 1), (calls.Browser, calls.Harness, calls.Missing));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0")]
+    [InlineData("true")]
+    public void Build_without_the_variable_never_calls_the_harness_factory(string? value)
+    {
+        var calls = new FactoryCalls();
+
+        var hosts = calls.Build(value);
+
+        Assert.Equal(Enum.GetValues<AppType>().Order(), hosts.Keys.Order());
+        Assert.Equal("browser", hosts[AppType.Web]);
+        Assert.Equal("missing", hosts[AppType.Moonlight]);
+        Assert.Equal("missing", hosts[AppType.Native]);
+        Assert.Equal((1, 0, 2), (calls.Browser, calls.Harness, calls.Missing));
+    }
+
+    private sealed class FactoryCalls
+    {
+        public int Browser { get; private set; }
+
+        public int Harness { get; private set; }
+
+        public int Missing { get; private set; }
+
+        public IReadOnlyDictionary<AppType, string> Build(string? harnessValue) =>
+            HostSelection.BuildHosts(
+                harnessValue,
+                () =>
+                {
+                    Browser++;
+                    return "browser";
+                },
+                () =>
+                {
+                    Harness++;
+                    return "harness";
+                },
+                () =>
+                {
+                    Missing++;
+                    return "missing";
+                });
+    }
+}

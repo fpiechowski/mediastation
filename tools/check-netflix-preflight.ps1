@@ -6,7 +6,7 @@
     The check succeeds only when the Edge process uses profiles\netflix, its attached
     window is visible, the run log contains appWindowAttached for netflix, the window
     title or launch URL identifies netflix.com, and the operator confirms audible playback.
-    MEDIASTATION_HARNESS_URL and other non-Netflix pages never satisfy the gate.
+    Non-Netflix pages never satisfy the gate.
 
     Use -SelfTest for the regression matrix without touching the desktop.
 #>

@@ -428,7 +428,6 @@ try {
     Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
     Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
-    Remove-Item Env:\MEDIASTATION_HARNESS_URL -ErrorAction SilentlyContinue
     # Start-Run sets it only for MediaStation; the script itself (and the Edge it starts in D) runs without it.
     Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue
     Remove-TestProfile

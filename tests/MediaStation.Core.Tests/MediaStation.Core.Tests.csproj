@@ -70,10 +70,10 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\CdpTargets.cs" Link="App\CdpTargets.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserVersion.cs" Link="App\BrowserVersion.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserPreflight.cs" Link="App\BrowserPreflight.cs" />
-    <Compile Include="..\..\src\MediaStation.App\Hosts\DevHarness\HarnessBrowser.cs" Link="App\HarnessBrowser.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\HostSelection.cs" Link="App\HostSelection.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\DevHarness\DevHarnessHostPort.cs" Link="App\DevHarnessHostPort.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\DevHarness\HarnessMoonlight.cs" Link="App\HarnessMoonlight.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\DevHarness\HarnessWait.cs" Link="App\HarnessWait.cs" />
-    <Compile Include="..\..\src\MediaStation.App\Hosts\DevHarness\HarnessLaunch.cs" Link="App\HarnessLaunch.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellMessageGate.cs" Link="App\ShellMessageGate.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellNavigationPolicy.cs" Link="App\ShellNavigationPolicy.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellOutbox.cs" Link="App\ShellOutbox.cs" />

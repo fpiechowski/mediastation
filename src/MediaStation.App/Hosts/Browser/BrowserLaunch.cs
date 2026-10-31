@@ -7,8 +7,8 @@ using MediaStation.Core.Config;
 namespace MediaStation.App.Hosts.Browser;
 
 /// <summary>
-/// Czyste decyzje startu przeglądarki bez I/O, wspólne dla BrowserHosta i dev harnessu: kandydaci na plik
-/// wykonywalny, argument profilu, linia poleceń AD-1 i skrypt inicjalizujący stronę.
+/// Czyste decyzje startu przeglądarki w BrowserHoście, bez I/O: kandydaci na plik wykonywalny, argument profilu,
+/// linia poleceń AD-1 i skrypt inicjalizujący stronę.
 /// </summary>
 internal static class BrowserLaunch
 {
@@ -25,7 +25,7 @@ internal static class BrowserLaunch
     /// Czy linia poleceń należy do przeglądarki z profilem <paramref name="profileDir"/>: argument
     /// <c>--user-data-dir</c> równy profilowi (z cudzysłowem lub bez, bez rozróżniania wielkości liter i końcowego ukośnika).
     /// Po ścieżce musi być koniec linii albo biały znak; końcowe ukośniki są dozwolone tylko przed nimi, więc podkatalog
-    /// (<c>netflix\child</c>, <c>netflix\..\other</c>) nie pasuje. Wspólne dla adopcji BrowserHosta (story 6.5) i dev harnessu.
+    /// (<c>netflix\child</c>, <c>netflix\..\other</c>) nie pasuje. Służy adopcji BrowserHosta (story 6.5).
     /// </summary>
     public static bool CommandLineMatchesProfile(string? commandLine, string profileDir)
     {
