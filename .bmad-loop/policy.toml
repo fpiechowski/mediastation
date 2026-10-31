@@ -10,7 +10,7 @@ max_dev_attempts = 2
 artifact_file_max_mb = 5    # raw-byte cap for each ignored artifact selected for publication
 artifact_payload_max_mb = 10 # raw-byte cap across all selected ignored publication artifacts
 max_followup_reviews = 1     # additional review rounds granted solely because a finalized (status: done) round still recommended a follow-up; once spent, such a round converges + refiles the recommendation instead of burning another cycle. 0 = never honor a pass's own recommendation
-session_timeout_min = 90
+session_timeout_min = 240
 git_timeout_s = 120          # bound on any single git subprocess; exceeding it pauses/degrades (never crashes the run) — raise on a loaded host or a very large worktree
 teardown_grace_s = 20        # verified teardown: poll a killed session window up to this long, then force-kill its pane pids and re-kill (#157). 0 = single unverified best-effort kill
 stop_without_result_nudges = 1
