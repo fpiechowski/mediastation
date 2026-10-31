@@ -31,6 +31,12 @@ public sealed record ProbeExisting(long CmdId, string AppId) : Command(CmdId);
 public sealed record RenewSession(long CmdId, string AppId) : Command(CmdId);
 
 /// <summary>
+/// Komenda dostarczenia strzałki albo OK do strony aplikacji <c>web</c> na pierwszym planie (AD-7, AD-8), fire-and-forget:
+/// bez <see cref="CommandCompleted"/> i <see cref="CommandFailed"/>, bez bufora i bez ponawiania. Wynik zostaje w logu hosta.
+/// </summary>
+public sealed record SendPageAction(long CmdId, string AppId, PageActionKey Key) : Command(CmdId);
+
+/// <summary>
 /// Baza komend WindowManagera, jedynego kodu zmieniającego widoczność, Z-order i foreground okien (AD-15).
 /// </summary>
 public abstract record WindowCommand(long CmdId) : Command(CmdId);

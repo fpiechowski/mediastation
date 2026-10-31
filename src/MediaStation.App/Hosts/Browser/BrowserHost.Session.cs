@@ -67,6 +67,18 @@ internal sealed partial class BrowserHost
             }
         }
 
+        /// <summary>Bieżący kanał CDP do wysyłki; <c>null</c>, gdy go nie ma albo sesja jest zamykana.</summary>
+        public CdpSession? Channel
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _stopping ? null : _cdp;
+                }
+            }
+        }
+
         /// <summary>Zdejmuje i zwraca bieżący kanał (atomowo); <c>null</c>, gdy go nie ma albo sesja jest zamykana.</summary>
         public CdpSession? DetachCurrent()
         {

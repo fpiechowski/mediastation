@@ -587,10 +587,46 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "timerElapsed", "foregroundChanged"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "timerElapsed", "foregroundChanged"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
+    }
+
+    [Fact]
+    public void Inbound_envelope_has_all_fields_with_enum_payload_in_camel_case()
+    {
+        Assert.Equal(
+            """{"v":1,"type":"action","id":"t-1","payload":{"key":"ok"}}""",
+            PageProtocol.InboundEnvelope(PageProtocol.ActionType, "t-1", new PageAction(PageActionKey.Ok)));
+    }
+
+    [Theory]
+    [InlineData("", "t-1")]
+    [InlineData("action", "")]
+    public void Inbound_envelope_refuses_empty_type_or_id(string type, string id)
+    {
+        Assert.Throws<ArgumentException>(() => PageProtocol.InboundEnvelope(type, id, new PageAction(PageActionKey.Up)));
+    }
+
+    [Fact]
+    public void Send_page_action_command_envelope_round_trips_with_key_in_camel_case()
+    {
+        var command = new SendPageAction(9, "netflix", PageActionKey.Left);
+
+        var json = ContractJson.SerializeEnvelope<Command>(command);
+
+        Assert.Equal("""{"v":1,"type":"sendPageAction","payload":{"cmdId":9,"appId":"netflix","key":"left"}}""", json);
+        Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
+    }
+
+    [Fact]
+    public void Page_action_schema_names_the_key_enum()
+    {
+        var key = Schema("page-action.schema.json")["properties"]!["key"]!;
+
+        Assert.Equal("PageActionKey", key["title"]!.GetValue<string>());
+        Assert.Equal(["up", "down", "left", "right", "ok"], Strings(key["enum"]));
     }
 
     [Fact]
@@ -624,6 +660,7 @@ public class CoreMessageContractTests
                 "minimize-window.schema.json",
                 "mute-process-tree.schema.json",
                 "orchestrator-started.schema.json",
+                "page-action.schema.json",
                 "page-hello.schema.json",
                 "page-version-rejected.schema.json",
                 "probe-existing.schema.json",
@@ -633,6 +670,7 @@ public class CoreMessageContractTests
                 "restart-app.schema.json",
                 "schedule-timer.schema.json",
                 "send-key.schema.json",
+                "send-page-action.schema.json",
                 "set-input-routing.schema.json",
                 "set-managed-windows.schema.json",
                 "settings.schema.json",
@@ -773,6 +811,8 @@ public class CoreMessageContractTests
     [InlineData("stop-app.schema.json", "StopApp", "cmdId,appId")]
     [InlineData("probe-existing.schema.json", "ProbeExisting", "cmdId,appId")]
     [InlineData("renew-session.schema.json", "RenewSession", "cmdId,appId")]
+    [InlineData("send-page-action.schema.json", "SendPageAction", "cmdId,appId,key")]
+    [InlineData("page-action.schema.json", "PageAction", "key")]
     [InlineData("schedule-timer.schema.json", "ScheduleTimer", "cmdId,timerId,owner,due")]
     [InlineData("cancel-timer.schema.json", "CancelTimer", "cmdId,timerId")]
     [InlineData("timer-elapsed.schema.json", "TimerElapsed", "timerId")]

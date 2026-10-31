@@ -18,6 +18,25 @@ public static class PageProtocol
     /// <summary><c>type</c> komunikatu <see cref="PageHello"/>.</summary>
     public const string HelloType = "hello";
 
+    /// <summary><c>type</c> komunikatu host → page <see cref="PageAction"/> (AD-7).</summary>
+    public const string ActionType = "action";
+
+    /// <summary>Nazwa zdarzenia transportu host → page (AD-7); strona dostaje ją w configu, więc nie ma jej w bundlu.</summary>
+    public const string DeliverEventName = "__msDeliver";
+
+    /// <summary>
+    /// Tekst koperty komunikatu host → page (AD-7): <c>{ v, type, id, payload }</c>, każde pole obecne, serializacja
+    /// przez <see cref="ContractJson"/> (camelCase, enumy jako stringi).
+    /// </summary>
+    public static string InboundEnvelope<TPayload>(string type, string id, TPayload payload)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(type);
+        ArgumentException.ThrowIfNullOrEmpty(id);
+
+        var element = JsonSerializer.SerializeToElement(payload, ContractJson.Options);
+        return ContractJson.Serialize(new PageEnvelope(Version, type, id, element));
+    }
+
     /// <summary>
     /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/> albo powód odrzucenia, sprawdzany w kolejności:
     /// <c>unparsable</c> (pusty tekst, zły JSON, nie obiekt); <c>envelope</c> (brak <c>v</c> albo <c>v</c> nie jest liczbą
@@ -131,6 +150,22 @@ public sealed record PageEnvelope(int V, string Type, string? Id, JsonElement Pa
 /// <c>web/contracts/generated/page-hello.ts</c> (AD-16).
 /// </summary>
 public sealed record PageHello(string Service, string? DriverVersion, bool Webdriver);
+
+/// <summary>Przycisk D-pada albo OK niesiony do strony przez <see cref="PageAction"/> (AD-7).</summary>
+public enum PageActionKey
+{
+    Up,
+    Down,
+    Left,
+    Right,
+    Ok,
+}
+
+/// <summary>
+/// Payload <c>action</c> host → page (AD-7), bez odpowiedzi strony. Rekord jest eksportowany do schematu, więc PageRuntime
+/// bierze typ z <c>web/contracts/generated/page-action.ts</c> (AD-16).
+/// </summary>
+public sealed record PageAction(PageActionKey Key);
 
 /// <summary>
 /// Wynik <see cref="PageProtocol.Parse"/>: dokładnie jedno z <see cref="Hello"/> i <see cref="Reason"/> nie jest <c>null</c>.

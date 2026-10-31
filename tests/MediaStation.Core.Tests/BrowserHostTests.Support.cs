@@ -433,7 +433,7 @@ public partial class BrowserHostTests
 
         private readonly Channel<string> _incoming = Channel.CreateUnbounded<string>();
         private readonly ConcurrentQueue<JsonElement> _sent = new();
-        private string? _held;
+        private readonly ConcurrentQueue<string> _held = new();
         private int _delivered;
 
         public volatile string? FailMethod;
@@ -454,6 +454,9 @@ public partial class BrowserHostTests
 
         /// <summary>Wynik <c>Browser.getVersion</c> (jak z Edge 156 na UM760).</summary>
         public volatile string VersionResult = "{\"protocolVersion\":\"1.3\",\"product\":\"Edg/" + CurrentVersion + "\",\"revision\":\"@x\",\"userAgent\":\"Mozilla/5.0\",\"jsVersion\":\"15.6\"}";
+
+        /// <summary>Wynik <c>Runtime.evaluate</c>: domyślnie strona odpowiada <c>handled</c>.</summary>
+        public volatile string EvaluateResult = "{\"result\":{\"type\":\"string\",\"value\":\"handled\"}}";
 
         public Uri Endpoint { get; init; } = new($"ws://127.0.0.1:9222/devtools/page/{TargetId}");
 
@@ -489,11 +492,13 @@ public partial class BrowserHostTests
                         ? "\"result\":" + VersionResult
                         : method == "Page.getFrameTree"
                             ? "\"result\":" + (FrameTreeResult ?? "{\"frameTree\":{\"frame\":{\"id\":\"main\",\"loaderId\":\"" + FrameLoaderId + "\",\"url\":\"https://www.netflix.com/browse\"}}}")
-                            : "\"result\":{}";
+                            : method == "Runtime.evaluate"
+                                ? "\"result\":" + EvaluateResult
+                                : "\"result\":{}";
             var response = "{\"id\":" + id + "," + reply + "}";
             if (method == HoldMethod)
             {
-                Volatile.Write(ref _held, response);
+                _held.Enqueue(response);
             }
             else
             {
@@ -503,10 +508,10 @@ public partial class BrowserHostTests
             return Task.CompletedTask;
         }
 
-        /// <summary>Wysyła wstrzymaną odpowiedź na <see cref="HoldMethod"/>.</summary>
+        /// <summary>Wysyła wstrzymane odpowiedzi na <see cref="HoldMethod"/>, w kolejności żądań.</summary>
         public void ReleaseHeld()
         {
-            if (Interlocked.Exchange(ref _held, null) is { } response)
+            while (_held.TryDequeue(out var response))
             {
                 Push(response);
             }

@@ -101,6 +101,33 @@ public class CommandRouterTests
     }
 
     [Fact]
+    public void Send_page_action_goes_to_host_of_its_app_type()
+    {
+        var (router, hosts, _, _, _, _, _, _) = CreateRouter();
+
+        router.Dispatch([new SendPageAction(1, "netflix", PageActionKey.Up)]);
+
+        Assert.Equal([new SendPageAction(1, "netflix", PageActionKey.Up)], hosts[AppType.Web].Sent);
+        Assert.Empty(hosts[AppType.Native].Sent);
+        Assert.Empty(hosts[AppType.Moonlight].Sent);
+    }
+
+    [Fact]
+    public void Send_page_action_for_unknown_app_logs_warn_without_throwing()
+    {
+        var (router, hosts, _, _, _, _, log, _) = CreateRouter();
+
+        var exception = Record.Exception(() => router.Dispatch([new SendPageAction(15, "nope", PageActionKey.Ok)]));
+
+        Assert.Null(exception);
+        Assert.All(hosts.Values, host => Assert.Empty(host.Sent));
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal(LogLevel.Warn, entry.Level);
+        Assert.Equal("commandForUnknownApp", entry.Msg);
+        Assert.Equal(15L, entry.Data!["cmdId"]);
+    }
+
+    [Fact]
     public void Window_commands_go_to_window_manager()
     {
         var (router, _, window, _, _, _, _, _) = CreateRouter();
@@ -320,6 +347,8 @@ public class CommandRouterTests
 
         public List<RenewSession> Renewed { get; } = [];
 
+        public List<SendPageAction> Sent { get; } = [];
+
         public void Start(StartApp command) => Started.Add(command);
 
         public void Stop(StopApp command) => Stopped.Add(command);
@@ -327,6 +356,8 @@ public class CommandRouterTests
         public void Probe(ProbeExisting command) => Probed.Add(command);
 
         public void Renew(RenewSession command) => Renewed.Add(command);
+
+        public void SendAction(SendPageAction command) => Sent.Add(command);
     }
 
     private sealed class FakeWindowManager : IWindowManagerPort

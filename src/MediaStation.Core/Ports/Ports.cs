@@ -8,9 +8,9 @@ namespace MediaStation.Core.Ports;
 /// <summary>
 /// Port hosta aplikacji jednego <see cref="AppType"/> (AD-4). Orchestrator kieruje tu wyłącznie komendy,
 /// a wynik wraca do jego kolejki jako <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>.
-/// Wyjątkami są sonda <see cref="ProbeExisting"/> i odświeżenie sesji <see cref="RenewSession"/>: żadna nie ma
-/// korelacji wyniku. Sonda albo raportuje <see cref="AppWindowAttached"/>, albo milczy; odświeżenie sesji milczy
-/// zawsze, bo cisza jest poprawną odpowiedzią.
+/// Wyjątkami są sonda <see cref="ProbeExisting"/>, odświeżenie sesji <see cref="RenewSession"/> i akcja strony
+/// <see cref="SendPageAction"/>: żadna nie ma korelacji wyniku. Sonda albo raportuje <see cref="AppWindowAttached"/>, albo
+/// milczy; odświeżenie sesji i akcja strony milczą zawsze, bo cisza jest poprawną odpowiedzią.
 /// Wykonawca nie przepuszcza wyjątku przez granicę portu: każdy błąd raportuje jako Event.
 /// </summary>
 public interface IAppHostPort
@@ -34,6 +34,12 @@ public interface IAppHostPort
     /// a zerwane <c>CDP</c> raportuje osobne <see cref="CdpLost"/>.
     /// </summary>
     void Renew(RenewSession command);
+
+    /// <summary>
+    /// Dostarcza strzałkę albo OK do strony (AD-7), fire-and-forget: nie czeka na stronę, nie blokuje pętli Orchestratora,
+    /// a kolejność wysłania to kolejność komend. Wynik zostaje w logu hosta; bez <see cref="CommandCompleted"/>.
+    /// </summary>
+    void SendAction(SendPageAction command);
 }
 
 /// <summary>

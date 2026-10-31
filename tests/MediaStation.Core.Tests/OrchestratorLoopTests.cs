@@ -1241,6 +1241,10 @@ public class OrchestratorLoopTests
         }
 
         public void Renew(RenewSession command) => Renewed.Add(command);
+
+        public void SendAction(SendPageAction command)
+        {
+        }
     }
 
     /// <summary>Host odpowiadający na sondę <c>AppWindowAttached</c>: tak wygląda żywe okno po restarcie.</summary>
@@ -1266,6 +1270,10 @@ public class OrchestratorLoopTests
         public void Probe(ProbeExisting command) => _post(new AppWindowAttached(command.AppId, _hwnd, 4321));
 
         public void Renew(RenewSession command)
+        {
+        }
+
+        public void SendAction(SendPageAction command)
         {
         }
     }

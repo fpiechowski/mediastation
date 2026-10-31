@@ -43,13 +43,58 @@ function fakeWindow(): Record<string, unknown> {
   return win;
 }
 
-const config = { binding: '__msBridge', service: 'netflix', driverVersion: '0.0.0' };
+const config = { binding: '__msBridge', deliverEvent: '__msDeliver', service: 'netflix', driverVersion: '0.0.0' };
+
+// Wyrażenie hosta dla `id: t-1`, `key: up`; ten sam plik czyta BrowserHostTests.Transport.cs.
+const fixture = fileURLToPath(new URL('../../../tools/fixtures/page-deliver-expression.txt', import.meta.url));
+
+// Okno z prawdziwym EventTarget, żeby wyrażenie przeszło przez dispatchEvent i CustomEvent jak w przeglądarce.
+function eventWindow() {
+  const info: string[] = [];
+  const win = Object.assign(new EventTarget(), {
+    navigator: { webdriver: false },
+    console: { info: (message: string) => info.push(message) },
+    __msBridge: () => {},
+  }) as EventTarget & Record<string, unknown>;
+  win.top = win;
+  return { win, info };
+}
 
 describe('page bundle (esbuild IIFE)', () => {
+  it('wyrażenie hosta z fixture’u daje handled i wpis, nie dodaje kluczy do window, a drugi raz daje duplicate', () => {
+    const { win, info } = eventWindow();
+    const expression = readFileSync(fixture, 'utf8').trim();
+    const evaluate = new Function('window', `return ${expression};`) as (w: unknown) => unknown;
+
+    expect(evaluate(win)).toBeNull();
+
+    run(bundle, win, config);
+    const keys = Object.keys(win).sort();
+
+    expect(evaluate(win)).toBe('handled');
+    expect(info).toEqual(['[MediaStation] action up']);
+    expect(Object.keys(win).sort()).toEqual(keys);
+    expect(keys).not.toContain('__msDeliver');
+
+    expect(evaluate(win)).toBe('duplicate');
+    expect(info).toHaveLength(1);
+  });
+
+  it('zdarzenie bez detail nic nie robi na prawdziwym EventTarget', () => {
+    const { win, info } = eventWindow();
+    run(bundle, win, config);
+
+    expect(() => win.dispatchEvent(new Event('__msDeliver'))).not.toThrow();
+    expect(() => win.dispatchEvent(new CustomEvent('__msDeliver'))).not.toThrow();
+    expect(info).toEqual([]);
+  });
+
   it('zaczyna się od bannera i nie ma importów ani eksportów na najwyższym poziomie', () => {
     expect(bundle.split(/\r?\n/)[0]).toBe(BANNER);
     expect(bundle).not.toMatch(/^\s*(import|export)\b/m);
     expect(bundle).not.toMatch(/^\s*var\s+\w+\s*=\s*\(\(\)\s*=>/m);
+    // AD-7: nazwa zdarzenia dochodzi w configu hosta.
+    expect(bundle).not.toContain('__msDeliver');
   });
 
   it('owinięty jak w hoście wysyła hello do bindingu i nie dodaje kluczy do window', () => {
