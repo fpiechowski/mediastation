@@ -30,6 +30,11 @@ public sealed partial class Orchestrator
             return OnWindowResultTimeout();
         }
 
+        if (_back is { } pending && BackPolicy.OnDeadline(pending.TimerId == elapsed.TimerId) == BackDecision.ExitToHome)
+        {
+            return ExitBackToHome(pending, BackOutcome.Timeout, cancelDeadline: false);
+        }
+
         if (_startTimers.Remove(elapsed.TimerId, out var appId))
         {
             if (!_appsById.TryGetValue(appId, out var app) || app.State != AppLifecycleState.Starting)

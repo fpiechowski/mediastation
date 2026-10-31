@@ -790,3 +790,10 @@ location: web/page/drivers/netflix/driver.ts:229
 source_spec: `tickets/epic-netflix-dpad/tickets/story-fokus-na-profilu-bez-wyboru-oraz-na-gownej-akcji-limit-i-err-plan.md`
 reason: Ekran zostaje `profiles`, więc jedynymi celami są kafelki. Sonda wybrała kafelek bez PIN, więc nakładki nie widziano. Rozstrzygnie próba na profilu z blokadą przy odbiorze.
 status: open
+
+### DW-89: Start po restarcie aplikacji przestał rysować bramkę profili po dodaniu kroku 13 kontroli, a przyczyna jest nieznana.
+origin: spec-deferred dfd742a7b77d
+location: tools/check-netflix-dpad.ps1, krok 15
+source_spec: `tickets/epic-netflix-dpad/tickets/story-back-jak-na-tv-backresult-limit-500-ms-i-wyjscie-na-home-plan.md`
+reason: Pięć przebiegów z krokiem 13 bez bramki przy restarcie, a trzy wcześniejsze bez niego z bramką. Wykonawca wykluczył krok /watch i nowy dokument po ostatnim wyborze profilu. Back nie zapisuje niczego na stronie poza zwykłym kliknięciem, ale regresji nie wykluczono. Rozstrzygnie to przebieg kontroli z wyłączanymi po kolei podkrokami 13a-13f oraz start na UM760 przy odbiorze epiki: czy bramka pojawia się po restarcie po wieczorze z Back. Krok 15 otwiera teraz /profiles sondą, więc nie sprawdza bramki samego startu.
+status: open

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json;
 using System.Threading.Tasks;
 using MediaStation.Core.Contracts;
@@ -107,6 +108,12 @@ internal sealed partial class BrowserHost
             return;
         }
 
+        if (parsed.BackResult is { } back)
+        {
+            OnBackResult(session, parsed.Id!, back);
+            return;
+        }
+
         if (parsed.Hello is not { } hello)
         {
             RejectPageMessage(session, parsed.Reason ?? "unparsable");
@@ -121,6 +128,29 @@ internal sealed partial class BrowserHost
             ["webdriver"] = hello.Webdriver,
         });
         session.PageAnswered();
+    }
+
+    /// <summary>
+    /// Odpowiedź na <c>back</c> (AD-7): <c>id</c> z obcym prefiksem albo bez liczby po <c>-b</c> nie dociera do Orchestratora, który
+    /// ocenia pozostałe. Bez PageAnswered: odpowiedź może przyjść ze starego dokumentu, a czekanie po reloadzie kończy dopiero <c>hello</c> nowego.
+    /// </summary>
+    private void OnBackResult(Session session, string id, PageBackResult back)
+    {
+        var prefix = _messagePrefix + BackIdInfix;
+        if (!id.StartsWith(prefix, StringComparison.Ordinal)
+            || !long.TryParse(id.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var cmdId))
+        {
+            RejectPageMessage(session, "id");
+            return;
+        }
+
+        _log.Info(Src, "pageBackResult", new Dictionary<string, object?>
+        {
+            ["appId"] = session.AppId,
+            ["cmdId"] = cmdId,
+            ["handled"] = back.Handled,
+        });
+        _post(new PageBackAnswered(session.AppId, cmdId, back.Handled));
     }
 
     private void RejectPageMessage(Session session, string reason) =>

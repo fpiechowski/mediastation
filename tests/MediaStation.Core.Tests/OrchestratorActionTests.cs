@@ -173,7 +173,6 @@ public class OrchestratorActionTests
     [InlineData(ActionKind.Ok, ActionPhase.Long)]
     [InlineData(ActionKind.Ok, ActionPhase.Repeat)]
     [InlineData(ActionKind.Left, ActionPhase.Long)]
-    [InlineData(ActionKind.Back, ActionPhase.Press)]
     [InlineData(ActionKind.Back, ActionPhase.Long)]
     [InlineData(ActionKind.Keyboard, ActionPhase.Press)]
     public void Web_foreground_sends_nothing_for_other_actions(ActionKind kind, ActionPhase phase)

@@ -426,6 +426,30 @@ public partial class BrowserHostTests
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageHello" or "pageMessageRejected");
     }
 
+    // `backResult` też może przyjść ze starego dokumentu, więc idzie do Orchestratora, a czekania nie kończy.
+    [Fact]
+    public async Task Document_back_result_during_the_wait_is_logged_and_does_not_end_it()
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameLoaderId = "L2" };
+        h.Reconnects.Enqueue(next);
+        await StartOnDocument(h);
+        h.Host.SendBack(SendBackCommand());
+        await h.WaitLog("pageBackDelivered");
+        var id = IdOf(Assert.Single(Evaluates(h.Transport)));
+        var reloadAt = await ReconnectAndReload(h, h.Transport, next);
+        await h.WaitLog("pageReloaded");
+
+        next.PushBinding("__msBridge", BackResult(id, true));
+        await h.WaitLog("pageBackResult");
+        await h.WaitPosted(3);
+        Assert.Equal(new PageBackAnswered(AppId, 21, true), h.Posted[2]);
+
+        var lost = await AssertLostExactlyAtTheDeadline(h, reloadAt, posted: 3);
+        Assert.Equal("helloTimeout", lost.Data!["reason"]);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageHello" or "pageMessageRejected");
+    }
+
     // ── Inne zakończenia czekania ─────────────────────────────────────────────
 
     [Theory]

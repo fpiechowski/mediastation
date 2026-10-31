@@ -587,7 +587,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "timerElapsed", "foregroundChanged"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "timerElapsed", "foregroundChanged"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -618,6 +618,44 @@ public class CoreMessageContractTests
 
         Assert.Equal("""{"v":1,"type":"sendPageAction","payload":{"cmdId":9,"appId":"netflix","key":"left"}}""", json);
         Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
+    }
+
+    [Fact]
+    public void Inbound_back_envelope_has_a_null_payload_and_every_field()
+    {
+        Assert.Equal(
+            """{"v":1,"type":"back","id":"t-b1","payload":null}""",
+            PageProtocol.InboundEnvelope<object?>(PageProtocol.BackType, "t-b1", null));
+    }
+
+    [Fact]
+    public void Send_page_back_command_envelope_round_trips()
+    {
+        var command = new SendPageBack(9, "netflix");
+
+        var json = ContractJson.SerializeEnvelope<Command>(command);
+
+        Assert.Equal("""{"v":1,"type":"sendPageBack","payload":{"cmdId":9,"appId":"netflix"}}""", json);
+        Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
+    }
+
+    [Fact]
+    public void Page_back_answered_event_envelope_round_trips()
+    {
+        var answered = new PageBackAnswered("netflix", 9, false);
+
+        var json = ContractJson.SerializeEnvelope<Event>(answered);
+
+        Assert.Equal("""{"v":1,"type":"pageBackAnswered","payload":{"appId":"netflix","cmdId":9,"handled":false}}""", json);
+        Assert.Equal(answered, ContractJson.DeserializeEnvelope<Event>(json));
+    }
+
+    [Fact]
+    public void Page_back_result_schema_has_a_boolean_handled()
+    {
+        var schema = Schema("page-back-result.schema.json");
+
+        Assert.Equal("boolean", schema["properties"]!["handled"]!["type"]!.GetValue<string>());
     }
 
     [Fact]
@@ -661,6 +699,8 @@ public class CoreMessageContractTests
                 "mute-process-tree.schema.json",
                 "orchestrator-started.schema.json",
                 "page-action.schema.json",
+                "page-back-answered.schema.json",
+                "page-back-result.schema.json",
                 "page-hello.schema.json",
                 "page-screen.schema.json",
                 "page-version-rejected.schema.json",
@@ -672,6 +712,7 @@ public class CoreMessageContractTests
                 "schedule-timer.schema.json",
                 "send-key.schema.json",
                 "send-page-action.schema.json",
+                "send-page-back.schema.json",
                 "set-input-routing.schema.json",
                 "set-managed-windows.schema.json",
                 "settings.schema.json",
@@ -814,6 +855,9 @@ public class CoreMessageContractTests
     [InlineData("renew-session.schema.json", "RenewSession", "cmdId,appId")]
     [InlineData("send-page-action.schema.json", "SendPageAction", "cmdId,appId,key")]
     [InlineData("page-action.schema.json", "PageAction", "key")]
+    [InlineData("send-page-back.schema.json", "SendPageBack", "cmdId,appId")]
+    [InlineData("page-back-answered.schema.json", "PageBackAnswered", "appId,cmdId,handled")]
+    [InlineData("page-back-result.schema.json", "PageBackResult", "handled")]
     [InlineData("schedule-timer.schema.json", "ScheduleTimer", "cmdId,timerId,owner,due")]
     [InlineData("cancel-timer.schema.json", "CancelTimer", "cmdId,timerId")]
     [InlineData("timer-elapsed.schema.json", "TimerElapsed", "timerId")]

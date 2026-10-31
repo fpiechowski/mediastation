@@ -24,6 +24,12 @@ public static class PageProtocol
     /// <summary><c>type</c> komunikatu host → page <see cref="PageAction"/> (AD-7).</summary>
     public const string ActionType = "action";
 
+    /// <summary><c>type</c> komunikatu host → page bez payloadu, na który strona odpowiada <see cref="BackResultType"/> (AD-7).</summary>
+    public const string BackType = "back";
+
+    /// <summary><c>type</c> odpowiedzi <see cref="PageBackResult"/> na <see cref="BackType"/>, z <c>id</c> tego komunikatu (AD-7).</summary>
+    public const string BackResultType = "backResult";
+
     /// <summary>Nazwa zdarzenia transportu host → page (AD-7); strona dostaje ją w configu, więc nie ma jej w bundlu.</summary>
     public const string DeliverEventName = "__msDeliver";
 
@@ -41,11 +47,12 @@ public static class PageProtocol
     }
 
     /// <summary>
-    /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/>, <see cref="PageScreen"/> albo powód odrzucenia,
-    /// sprawdzany w kolejności: <c>unparsable</c> (pusty tekst, zły JSON, nie obiekt); <c>envelope</c> (brak <c>v</c> albo
-    /// <c>v</c> nie jest liczbą całkowitą); <c>version</c> (całkowite <c>v</c> ≠ 1, z <see cref="PageMessageResult.Version"/>);
-    /// <c>envelope</c> (<c>type</c> nie jest niepustym stringiem, <c>id</c> brak albo nie jest <c>null</c>/niepustym stringiem,
-    /// brak <c>payload</c>); <c>type</c> (inny niż <c>hello</c> i <c>screen</c>); <c>id</c> (niepuste <c>id</c>);
+    /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/>, <see cref="PageScreen"/>, <see cref="PageBackResult"/>
+    /// albo powód odrzucenia, sprawdzany w kolejności: <c>unparsable</c> (pusty tekst, zły JSON, nie obiekt); <c>envelope</c>
+    /// (brak <c>v</c> albo <c>v</c> nie jest liczbą całkowitą); <c>version</c> (całkowite <c>v</c> ≠ 1, z
+    /// <see cref="PageMessageResult.Version"/>); <c>envelope</c> (<c>type</c> nie jest niepustym stringiem, <c>id</c> brak albo
+    /// nie jest <c>null</c>/niepustym stringiem, brak <c>payload</c>); <c>type</c> (inny niż <c>hello</c>, <c>screen</c> i
+    /// <c>backResult</c>); <c>id</c> (niepuste <c>id</c> przy <c>hello</c> i <c>screen</c>, <c>null</c> przy <c>backResult</c>);
     /// <c>payload</c>. Nigdy nie rzuca: zła wiadomość strony to wpis w logu, nie wyjątek.
     /// </summary>
     public static PageMessageResult Parse(string? json)
@@ -80,9 +87,16 @@ public static class PageProtocol
             }
 
             var isScreen = string.Equals(envelope.Type, ScreenType, StringComparison.Ordinal);
-            if (!isScreen && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
+            var isBackResult = string.Equals(envelope.Type, BackResultType, StringComparison.Ordinal);
+            if (!isScreen && !isBackResult && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
             {
                 return PageMessageResult.Rejected("type");
+            }
+
+            // Odpowiedź bez `id` nie ma żądania, do którego by pasowała.
+            if (isBackResult)
+            {
+                return envelope.Id is { } id ? ReadBackResult(envelope.Payload, id) : PageMessageResult.Rejected("id");
             }
 
             // `hello` i `screen` strona wysyła z własnej inicjatywy, więc nie odpowiadają na żadne żądanie hosta.
@@ -128,6 +142,21 @@ public static class PageProtocol
         {
             return payload.Deserialize<PageScreen>(ContractJson.ReadOptions) is { } screen
                 ? new PageMessageResult(null, null, Screen: screen)
+                : PageMessageResult.Rejected("payload");
+        }
+        catch (JsonException)
+        {
+            return PageMessageResult.Rejected("payload");
+        }
+    }
+
+    /// <summary>Payload <c>backResult</c> przez ścisłe <see cref="ContractJson.ReadOptions"/>, z tych samych powodów co <see cref="ReadScreen"/>.</summary>
+    private static PageMessageResult ReadBackResult(JsonElement payload, string id)
+    {
+        try
+        {
+            return payload.Deserialize<PageBackResult>(ContractJson.ReadOptions) is { } result
+                ? new PageMessageResult(null, null, BackResult: result, Id: id)
                 : PageMessageResult.Rejected("payload");
         }
         catch (JsonException)
@@ -214,10 +243,18 @@ public enum PageActionKey
 public sealed record PageAction(PageActionKey Key);
 
 /// <summary>
-/// Wynik <see cref="PageProtocol.Parse"/>: dokładnie jedno z <see cref="Hello"/>, <see cref="Screen"/> i <see cref="Reason"/>
-/// nie jest <c>null</c>. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy powodzie <c>version</c>; w pozostałych <c>null</c>.
+/// Payload <c>backResult</c>, odpowiedź strony na <see cref="PageProtocol.BackType"/> (AD-7). <see cref="Handled"/> to
+/// <c>false</c> wtedy i tylko wtedy, gdy ekran jest <c>root</c>. Rekord jest eksportowany do schematu, więc PageRuntime bierze
+/// typ z <c>web/contracts/generated/page-back-result.ts</c> (AD-16).
 /// </summary>
-public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null)
+public sealed record PageBackResult(bool Handled);
+
+/// <summary>
+/// Wynik <see cref="PageProtocol.Parse"/>: dokładnie jedno z <see cref="Hello"/>, <see cref="Screen"/>, <see cref="BackResult"/>
+/// i <see cref="Reason"/> nie jest <c>null</c>. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy powodzie
+/// <c>version</c>; w pozostałych <c>null</c>. <see cref="Id"/> to <c>id</c> koperty <c>backResult</c>, jedynej odpowiedzi strony.
+/// </summary>
+public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null, PageBackResult? BackResult = null, string? Id = null)
 {
     public static PageMessageResult Rejected(string reason, int? version = null) => new(null, reason, version);
 }

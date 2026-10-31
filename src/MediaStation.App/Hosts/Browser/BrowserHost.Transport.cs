@@ -21,6 +21,9 @@ internal sealed partial class BrowserHost
 
     private long _messageSeq;
 
+    /// <summary>Między prefiksem a <c>cmdId</c> w <c>id</c> koperty <c>back</c> (AD-7).</summary>
+    private const string BackIdInfix = "-b";
+
     /// <summary>
     /// Dostarcza Action do strony (AD-7), fire-and-forget. Wysyłka startuje na wątku wołającego, bez <c>Task.Run</c>, więc
     /// kolejność wysłania jest kolejnością komend; czekanie na stronę idzie już poza tym wątkiem.
@@ -40,6 +43,24 @@ internal sealed partial class BrowserHost
     }
 
     /// <summary>
+    /// Dostarcza Back do strony (AD-7), fire-and-forget jak <see cref="SendAction"/>. Nieudane dostarczenie zostaje w logu bez Eventu,
+    /// a wyjście daje termin w Orchestratorze.
+    /// </summary>
+    public void SendBack(SendPageBack command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        try
+        {
+            _ = DeliverBackAsync(command);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "browserCommandFailed", ex, new Dictionary<string, object?> { ["cmdId"] = command.CmdId });
+        }
+    }
+
+    /// <summary>
     /// Wyrażenie transportu z AD-7. <paramref name="json"/> to tekst koperty, a serializacja daje z niego literał stringu JS
     /// (domyślny enkoder zapisuje cudzysłowy jako sekwencje ucieczki Unicode); obiekt zamiast stringu dałby <c>invalid</c> w <c>parseInbound</c>.
     /// </summary>
@@ -49,40 +70,52 @@ internal sealed partial class BrowserHost
 
     /// <summary>
     /// Jedno <c>Runtime.evaluate</c> na bieżącym kanale sesji (AD-1). Brak kanału to odrzucenie: nic nie czeka na reconnect
-    /// i nic nie jest ponawiane. Zadanie nie kończy się wyjątkiem, bo nikt go nie obserwuje.
+    /// i nic nie jest ponawiane. Zwraca wynik dostarczenia strony albo <c>noSession</c>, <c>noChannel</c>, <c>sendFailed</c>.
     /// </summary>
-    private async Task DeliverActionAsync(SendPageAction command)
+    private async Task<string> DeliverAsync(string appId, Func<string> envelope)
     {
+        Session? session;
+        lock (_gate)
+        {
+            _sessions.TryGetValue(appId, out session);
+        }
+
+        if (session is null)
+        {
+            return "noSession";
+        }
+
+        if (session.Channel is not { } cdp)
+        {
+            return "noChannel";
+        }
+
         try
         {
-            Session? session;
-            lock (_gate)
-            {
-                _sessions.TryGetValue(command.AppId, out session);
-            }
-
-            if (session is null)
-            {
-                DropAction(command, "noSession");
-                return;
-            }
-
-            if (session.Channel is not { } cdp)
-            {
-                DropAction(command, "noChannel");
-                return;
-            }
-
-            var id = $"{_messagePrefix}-{Interlocked.Increment(ref _messageSeq)}";
-            var json = PageProtocol.InboundEnvelope(PageProtocol.ActionType, id, new PageAction(command.Key));
             var reply = await cdp.SendAsync("Runtime.evaluate", new Dictionary<string, object?>
             {
-                ["expression"] = DeliverExpression(json),
+                ["expression"] = DeliverExpression(envelope()),
                 ["returnByValue"] = true,
                 ["silent"] = true,
             }).ConfigureAwait(false);
 
-            var result = ReadDeliverResult(reply);
+            return ReadDeliverResult(reply);
+        }
+        catch (Exception ex) when (ex is CdpException or OperationCanceledException)
+        {
+            // Treść błędu CDP zostaje poza logiem: pochodzi z przeglądarki i może nieść treść strony.
+            return "sendFailed";
+        }
+    }
+
+    /// <summary>Dostarczenie <c>action</c>. Zadanie nie kończy się wyjątkiem, bo nikt go nie obserwuje.</summary>
+    private async Task DeliverActionAsync(SendPageAction command)
+    {
+        try
+        {
+            var result = await DeliverAsync(
+                command.AppId,
+                () => PageProtocol.InboundEnvelope(PageProtocol.ActionType, $"{_messagePrefix}-{Interlocked.Increment(ref _messageSeq)}", new PageAction(command.Key))).ConfigureAwait(false);
             if (result == "handled")
             {
                 _log.Info(Src, "pageActionDelivered", ActionData(command));
@@ -92,14 +125,37 @@ internal sealed partial class BrowserHost
                 DropAction(command, result);
             }
         }
-        catch (Exception ex) when (ex is CdpException or OperationCanceledException)
-        {
-            // Treść błędu CDP zostaje poza logiem: pochodzi z przeglądarki i może nieść treść strony.
-            DropAction(command, "sendFailed");
-        }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _log.Error(Src, "browserCommandFailed", ex, ActionData(command));
+        }
+    }
+
+    /// <summary>
+    /// Dostarczenie <c>back</c>, z <c>id</c> <c>{prefiks}-b{cmdId}</c>, które wraca w <c>backResult</c>. Zadanie nie kończy się wyjątkiem,
+    /// bo nikt go nie obserwuje. Wynik inny niż <c>handled</c> to odrzucenie, a odpowiedź strony nie przyjdzie.
+    /// </summary>
+    private async Task DeliverBackAsync(SendPageBack command)
+    {
+        try
+        {
+            var result = await DeliverAsync(
+                command.AppId,
+                () => PageProtocol.InboundEnvelope<object?>(PageProtocol.BackType, $"{_messagePrefix}{BackIdInfix}{command.CmdId}", null)).ConfigureAwait(false);
+            var data = new Dictionary<string, object?> { ["appId"] = command.AppId, ["cmdId"] = command.CmdId };
+            if (result == "handled")
+            {
+                _log.Info(Src, "pageBackDelivered", data);
+            }
+            else
+            {
+                data["reason"] = result;
+                _log.Warn(Src, "pageBackDropped", data);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "browserCommandFailed", ex, new Dictionary<string, object?> { ["appId"] = command.AppId, ["cmdId"] = command.CmdId });
         }
     }
 

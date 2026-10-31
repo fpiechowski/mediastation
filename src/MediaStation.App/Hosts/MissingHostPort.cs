@@ -12,7 +12,7 @@ namespace MediaStation.App.Hosts;
 /// <c>cmdId</c> (AD-4). <see cref="ProbeExisting"/> jest trzecim no-opem: brak hosta to brak czegokolwiek do
 /// adopcji, więc sonda milczy bez Eventu i bez wpisu logu (cisza jest poprawną odpowiedzią). Czwartym jest
 /// <see cref="RenewSession"/>: bez CDP nie ma sesji do odświeżenia, więc komenda też milczy. Tak samo
-/// <see cref="SendPageAction"/>: Orchestrator wysyła ją tylko do hosta <c>web</c>, a tu nie ma strony.
+/// <see cref="SendPageAction"/> i <see cref="SendPageBack"/>: Orchestrator wysyła je tylko do hosta <c>web</c>, a tu nie ma strony.
 /// Composition root stawia po jednym adapterze na <see cref="AppType"/>, żeby epiki hostów podmieniały osobno.
 /// </summary>
 public sealed class MissingHostPort : IAppHostPort
@@ -80,6 +80,12 @@ public sealed class MissingHostPort : IAppHostPort
 
     /// <summary>Brak hosta to brak strony: komenda milczy jak <see cref="Renew"/>, bez Eventu i bez wpisu logu.</summary>
     public void SendAction(SendPageAction command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
+    /// <summary>Brak hosta to brak strony: komenda milczy jak <see cref="Renew"/>, a wyjście daje termin w Orchestratorze.</summary>
+    public void SendBack(SendPageBack command)
     {
         ArgumentNullException.ThrowIfNull(command);
     }

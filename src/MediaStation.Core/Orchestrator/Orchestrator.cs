@@ -35,10 +35,16 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
 
     /// <summary>Rosnące <c>cmdId</c> komend okiennych uznanych za zgubione po <c>windowResultTimeout</c> (<c>windowResultLost</c> w logu); domyślnie puste.</summary>
     public IReadOnlyList<long> WindowResultsLost { get; init; } = Array.Empty<long>();
+
+    /// <summary>Jak skończyło się czekanie na odpowiedź strony na Back (<c>backResolved</c> albo <c>backTimeout</c> w logu) albo <c>null</c>.</summary>
+    public BackResolved? BackResolved { get; init; }
 }
 
 /// <summary>Przełączenie z zewnątrz (AD-5, AD-15): właściciel okna na wierzchu, <c>appId</c> (tylko dla <c>app</c>) i nowy <c>transitionId</c>.</summary>
 public sealed record ForegroundSwitch(ForegroundOwner Owner, string? AppId, long TransitionId);
+
+/// <summary>Rozstrzygnięcie Back (AD-7): aplikacja, <c>cmdId</c> z <see cref="SendPageBack"/> albo z odpowiedzi strony i wynik.</summary>
+public sealed record BackResolved(string AppId, long CmdId, BackOutcome Outcome);
 
 /// <summary>Intent odrzucony przez Orchestrator: nazwa Intentu, <c>appId</c> i powód do logu <c>intentIgnored</c>.</summary>
 public sealed record IgnoredIntent(string Intent, string AppId, string Reason);
@@ -74,6 +80,10 @@ public sealed partial class Orchestrator
     private readonly TimeSpan _windowResultTimeout;
     private const string ForegroundTimerOwner = "foreground";
     private const string WindowResultTimerOwner = "windowResult";
+    private const string BackTimerOwner = "back";
+
+    // Back czekający na odpowiedź strony albo termin (AD-7). Niepusty znaczy: ta sama decyzja o pierwszym planie, bo `Handle` zeruje go po każdej innej.
+    private PendingBack? _back;
 
     // Ustalenie foreground (AD-15): ostatnia obserwacja, jej timer, komendy okienne bez wyniku (cmdId → transitionId)
     // i termin ich wyników, żywy tylko wtedy, gdy czeka na nie ocena.
@@ -133,13 +143,14 @@ public sealed partial class Orchestrator
             ProcessExited exited => OnProcessExited(exited),
             CdpLost lost => OnLiveFailure(lost.AppId),
             PageVersionRejected rejected => OnLiveFailure(rejected.AppId),
+            PageBackAnswered answered => OnBackAnswered(answered),
             TimerElapsed elapsed => OnTimerElapsed(elapsed),
             CommandCompleted completed => OnCommandCompleted(completed),
             CommandFailed failed => OnCommandFailed(failed),
             ForegroundChanged changed => OnForegroundChanged(changed),
             _ => OrchestratorResult.None,
         });
-        return ApplyForegroundPolicy(result, transitionBefore, windowResult);
+        return ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult);
     }
 
     /// <summary>
@@ -262,4 +273,10 @@ public sealed partial class Orchestrator
     /// a <see cref="TransitionId"/> niesie decyzję o pierwszym planie z chwili <see cref="OnStop"/> (<c>0</c> dla zamknięcia).
     /// </summary>
     private sealed record PendingStop(string AppId, bool Restart, long TransitionId);
+
+    /// <summary>
+    /// Back wysłany do strony: <see cref="CmdId"/> koreluje odpowiedź, <see cref="TimerId"/> to termin, <see cref="TransitionId"/>
+    /// to decyzja o pierwszym planie z chwili wysłania, a <see cref="Press"/> daje Action <c>home</c> dla Shell przy wyjściu.
+    /// </summary>
+    private sealed record PendingBack(long CmdId, string AppId, long TimerId, long TransitionId, ActionMessage Press);
 }

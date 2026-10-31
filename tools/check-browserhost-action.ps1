@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
     Story 7.6 check (AD-1, AD-7, AD-8): arrows and OK from the input path reach the page through the host-to-page transport,
-    with the window visible and minimized, and Back, Keyboard and Home do not, live on this machine.
+    with the window visible and minimized, Keyboard and Home do not, and Back of a service without a driver is logged by the
+    page, answers `handled: false` and goes out to the shell, live on this machine.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. The published app is copied to %TEMP% with the test-only sample driver
@@ -25,8 +26,10 @@
          goes right after `SW_MINIMIZE`, inside `foregroundSettleMs`, while the mode is still `app`, if the foreground is
          then managed. If no variant gives an `action`, the run ends with code 2 and the reason: the transport in that
          state then has only the evidence of the spike's probe.
-      4. Restored window: Back, Keyboard (if `input.json` has the key), Home. `action` entries are in the log, with no new
-         page entries and no new `pageActionDelivered`. After Home the tile goes foreground>background.
+      4. Restored window: Back gives one page entry `[MediaStation] back`, one `pageBackResult {handled: false}`,
+         foreground>background and the shell on top. OK on the tile brings it back. Then, in mode app, Keyboard (if `input.json` has the key) and Home.
+         `action` entries are in the log, with no new `[MediaStation] action` page entries and no new `pageActionDelivered`.
+         After Home the tile goes foreground>background.
 
     A CDP outage has no live step: a wake shows the shell, so an Action does not go to the page then, and a socket reset
     needs UAC. A unit test covers it (BrowserHostTests.Transport.cs).
@@ -295,7 +298,7 @@ function Install-Recorder {
 }
 
 function Get-PageFacts {
-    return (Invoke-PageEvaluate -Expression "JSON.stringify({entries:(console.info.msEntries||[]).filter((e)=>e.startsWith('[MediaStation] action ')),keydown:console.info.msKeydown,visibility:document.visibilityState,webdriver:navigator.webdriver,deliverInWindow:'__msDeliver' in window,recorder:Array.isArray(console.info.msEntries)})") | ConvertFrom-Json
+    return (Invoke-PageEvaluate -Expression "JSON.stringify({entries:(console.info.msEntries||[]).filter((e)=>e.startsWith('[MediaStation] action ')),backEntries:(console.info.msEntries||[]).filter((e)=>e==='[MediaStation] back').length,keydown:console.info.msKeydown,visibility:document.visibilityState,webdriver:navigator.webdriver,deliverInWindow:'__msDeliver' in window,recorder:Array.isArray(console.info.msEntries)})") | ConvertFrom-Json
 }
 
 function Assert-WebdriverFalse {
@@ -506,7 +509,7 @@ try {
     Assert-WebdriverFalse -Facts (Get-PageFacts) -Step 'step 3'
     Restore-Foreground -App $app -Window $window
 
-    # 4. Keys that do not go to the page.
+    # 4. Back goes to the page and, without a driver, out to the shell. Then the keys that do not go to the page.
     Note '=== 4. Back, Keyboard, Home ==='
     $facts = Get-PageFacts
     if ($facts.visibility -ne 'visible') { Problem "step 4: visibilityState is $($facts.visibility), expected visible" }
@@ -514,7 +517,22 @@ try {
     $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
     $actionsBefore = @(Get-RunEntries -ProcessId $app.Id -Msg 'action').Count
     $changesMark = Get-Count -App $app -Msg 'appStateChanged'
-    $silent = @('back')
+    $resultsBefore = Get-Count -App $app -Msg 'pageBackResult'
+    Note 'injected back'
+    Send-Key -Vk $vks['back']
+    if (-not (Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesMark | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'foreground>background' }).Count -ge 1 })) { Problem 'Back: no appStateChanged foreground>background within 5 s' }
+    $shellHandle = Get-ShellHandle -App $app
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $shellHandle.ToInt64() })) { Problem "Back: the shell is not on top: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Count -App $app -Msg 'pageBackResult') -gt $resultsBefore })) { Problem 'Back: no pageBackResult within 5 s' }
+    $backResults = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageBackResult' | Select-Object -Skip $resultsBefore)
+    if ($backResults.Count -ne 1 -or $backResults[0].data.handled -ne $false) { Problem "Back: pageBackResult x$($backResults.Count), handled [$(($backResults | ForEach-Object { $_.data.handled }) -join ', ')], expected False" }
+    $backFacts = Get-PageFacts
+    if (($backFacts.backEntries - $facts.backEntries) -ne 1) { Problem "Back: page entries [MediaStation] back $($facts.backEntries) -> $($backFacts.backEntries), expected one more" }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'back'; results = $backResults.Count; backEntries = $backFacts.backEntries })
+    Restore-Foreground -App $app -Window $window
+
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $silent = @()
     if ($null -ne $vks['keyboard']) { $silent += 'keyboard' } else { Note 'input.json has no Keyboard key: skipped' }
     foreach ($key in $silent) {
         Note "injected $key"
@@ -522,7 +540,7 @@ try {
         Start-Sleep -Milliseconds 500
     }
     $silentFacts = Get-PageFacts
-    if (@($silentFacts.entries).Count -ne $entriesBefore) { Problem "Back or Keyboard reached the page: $(@($silentFacts.entries) -join ' | ')" }
+    if (@($silentFacts.entries).Count -ne $entriesBefore) { Problem "Back or Keyboard gave an action entry on the page: $(@($silentFacts.entries) -join ' | ')" }
     Note 'injected home'
     Send-Key -Vk $vks['home']
     if (-not (Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesMark | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'foreground>background' }).Count -ge 1 })) { Problem 'Home: no appStateChanged foreground>background within 5 s' }
@@ -531,7 +549,7 @@ try {
     $delivered = Get-Count -App $app -Msg 'pageActionDelivered'
     $actionKinds = @(Get-RunEntries -ProcessId $app.Id -Msg 'action' | Select-Object -Skip $actionsBefore | ForEach-Object { [string]$_.data.kind })
     Note ("step 4: action kinds [{0}], page entries {1} -> {2}, pageActionDelivered {3} -> {4}, keydown {5}" -f ($actionKinds -join ', '), $entriesBefore, @($finalFacts.entries).Count, $deliveredBefore, $delivered, $finalFacts.keydown)
-    foreach ($key in @($silent + 'home')) { if ($actionKinds -notcontains $key) { Problem "step 4: no action {kind: $key} in the log" } }
+    foreach ($key in @('back') + $silent + 'home') { if ($actionKinds -notcontains $key) { Problem "step 4: no action {kind: $key} in the log" } }
     if (@($finalFacts.entries).Count -ne $entriesBefore) { Problem "step 4: new page entries: $(@($finalFacts.entries) -join ' | ')" }
     if ($delivered -ne $deliveredBefore) { Problem "step 4: pageActionDelivered $deliveredBefore -> $delivered" }
     if ($finalFacts.keydown -ne 0) { Problem "the page saw keydown x$($finalFacts.keydown)" }
@@ -589,5 +607,5 @@ if (-not $minimizedHit) {
 }
 
 $silentNames = @($silent + 'home') | ForEach-Object { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) }
-Write-Host ('VERDICT PASS: arrows, a held arrow and OK reached the page with the window visible, an arrow reached it minimized, webdriver stayed false, and these did not reach the page: {0}.' -f ($silentNames -join ', ')) -ForegroundColor Green
+Write-Host ('VERDICT PASS: arrows, a held arrow and OK reached the page with the window visible, an arrow reached it minimized, webdriver stayed false, Back answered handled:false and went out to the shell, and these did not reach the page: {0}.' -f ($silentNames -join ', ')) -ForegroundColor Green
 exit 0

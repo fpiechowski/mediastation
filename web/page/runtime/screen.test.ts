@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PageScreen } from '../../contracts/generated/page-screen';
-import type { ServiceDriver } from './driver';
+import type { DriverApi, ServiceDriver } from './driver';
 import type { FocusEngine } from './focus';
 import { start, type PageConfig, type PageWindow } from './runtime';
 import { SCREEN_CHECK_MS, UNRECOGNIZED_AFTER_MS, watchScreens, type ScreenWindow } from './screen';
@@ -40,7 +40,8 @@ function setUp(initial: PageScreen | null = null) {
   const onScreen = vi.fn<ServiceDriver['onScreen']>();
   const sent: PageScreen[] = [];
   const win = fakeWindow();
-  const watch = watchScreens(win, { onAction: () => {}, recognizeScreen: recognize, onScreen, passesRawKeys: () => false }, focus, (screen) => sent.push(screen));
+  const api: DriverApi = { document: win.document, focus, history: { length: 1, back: () => {} }, navigate: () => {} };
+  const watch = watchScreens(win, { onAction: () => {}, onBack: () => true, recognizeScreen: recognize, onScreen, passesRawKeys: () => false }, api, (screen) => sent.push(screen));
   return { recognize, onScreen, sent, watch, win };
 }
 
@@ -324,7 +325,7 @@ describe('PageRuntime.start z obserwatorem', () => {
       return envelope;
     });
 
-  const driverOf = (screen: PageScreen | null): ServiceDriver => ({ onAction: vi.fn(), recognizeScreen: vi.fn(() => screen), onScreen: vi.fn(), passesRawKeys: () => false });
+  const driverOf = (screen: PageScreen | null): ServiceDriver => ({ onAction: vi.fn(), onBack: vi.fn(() => true), recognizeScreen: vi.fn(() => screen), onScreen: vi.fn(), passesRawKeys: () => false });
 
   it('screen idzie po hello tego dokumentu, w kopercie v1 z id null', () => {
     const { win, binding } = pageWindow();
@@ -398,6 +399,7 @@ describe('PageRuntime.start z obserwatorem', () => {
     const runtime = start(config, win, {
       netflix: {
         onAction,
+        onBack: () => true,
         recognizeScreen: () => {
           throw new Error('driver');
         },

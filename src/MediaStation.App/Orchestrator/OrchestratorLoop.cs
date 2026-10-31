@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Threading;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
@@ -256,6 +257,28 @@ public sealed class OrchestratorLoop : IDisposable
                     {
                         ["cmdIds"] = result.WindowResultsLost,
                     });
+                }
+
+                // Rozstrzygnięcie Back (AD-7): termin to ostrzeżenie, bo strona nie odpowiedziała na czas.
+                if (result.BackResolved is { } back)
+                {
+                    if (back.Outcome == BackOutcome.Timeout)
+                    {
+                        _log.Warn(Src, "backTimeout", new Dictionary<string, object?>
+                        {
+                            ["appId"] = back.AppId,
+                            ["cmdId"] = back.CmdId,
+                        });
+                    }
+                    else
+                    {
+                        _log.Info(Src, "backResolved", new Dictionary<string, object?>
+                        {
+                            ["appId"] = back.AppId,
+                            ["cmdId"] = back.CmdId,
+                            ["outcome"] = JsonNamingPolicy.CamelCase.ConvertName(back.Outcome.ToString()),
+                        });
+                    }
                 }
 
                 // Komendy są fire-and-forget (AD-14): dispatcher kieruje je do portów bez czekania na wynik.

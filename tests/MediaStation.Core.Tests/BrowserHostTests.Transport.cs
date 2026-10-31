@@ -52,6 +52,17 @@ public partial class BrowserHostTests
 
     private static string? DropReason(LogEntry entry) => entry.Data!["reason"] as string;
 
+    private static SendPageBack SendBackCommand(long cmdId = 21) => new(cmdId, AppId);
+
+    private static async Task<LogEntry> WaitBackDropped(Harness h, long cmdId)
+    {
+        await Eventually(() => h.Log.Entries.Any(e => e.Msg == "pageBackDropped" && Equals(e.Data!["cmdId"], cmdId)));
+        return h.Log.Entries.First(e => e.Msg == "pageBackDropped" && Equals(e.Data!["cmdId"], cmdId));
+    }
+
+    private static string BackResult(string id, bool handled) =>
+        $$$"""{"v":1,"type":"backResult","id":"{{{id}}}","payload":{"handled":{{{(handled ? "true" : "false")}}}}}""";
+
     // ── Wyrażenie i parametry ─────────────────────────────────────────────────
 
     [Fact]
@@ -377,5 +388,234 @@ public partial class BrowserHostTests
         var dropped = await WaitDropped(h, 21);
         Assert.Equal("exception", DropReason(dropped));
         Assert.DoesNotContain(dropped.Data!.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
+    }
+
+    // ── Back ──────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Back_sends_one_evaluate_with_exact_params_a_null_payload_and_logs_delivered()
+    {
+        using var h = new Harness();
+        await Started(h);
+
+        h.Host.SendBack(SendBackCommand());
+        var delivered = await h.WaitLog("pageBackDelivered");
+
+        var evaluate = Assert.Single(Evaluates(h.Transport));
+        var parameters = evaluate.GetProperty("params");
+        Assert.Equal(
+            ["expression", "returnByValue", "silent"],
+            parameters.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.True(parameters.GetProperty("returnByValue").GetBoolean());
+        Assert.True(parameters.GetProperty("silent").GetBoolean());
+
+        var envelope = EnvelopeOf(evaluate);
+        Assert.Equal(1, envelope.GetProperty("v").GetInt32());
+        Assert.Equal("back", envelope.GetProperty("type").GetString());
+        Assert.Equal(JsonValueKind.Null, envelope.GetProperty("payload").ValueKind);
+        Assert.EndsWith("-b21", envelope.GetProperty("id").GetString(), StringComparison.Ordinal);
+
+        Assert.Equal(LogLevel.Info, delivered.Level);
+        Assert.Equal(AppId, delivered.Data!["appId"]);
+        Assert.Equal(21L, delivered.Data["cmdId"]);
+        Assert.Equal(2, delivered.Data.Count);
+        Assert.DoesNotContain("Runtime.enable", h.Transport.Methods());
+        Assert.Equal(2, h.Posted.Count);
+    }
+
+    [Fact]
+    public async Task Back_id_differs_between_hosts_for_the_same_cmd_id()
+    {
+        using var first = new Harness();
+        using var second = new Harness();
+        await Started(first);
+        await Started(second);
+
+        first.Host.SendBack(SendBackCommand());
+        second.Host.SendBack(SendBackCommand());
+        await Eventually(() => Evaluates(first.Transport).Length == 1 && Evaluates(second.Transport).Length == 1);
+
+        var a = IdOf(Evaluates(first.Transport)[0]);
+        var b = IdOf(Evaluates(second.Transport)[0]);
+        Assert.NotEqual(a, b);
+        Assert.True(a.Length > "-b21".Length + 16, a);
+    }
+
+    [Fact]
+    public async Task Back_is_written_before_the_port_returns_and_a_held_reply_does_not_block_it()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.HoldMethod = EvaluateMethod;
+
+        h.Host.SendBack(SendBackCommand(21));
+        Assert.Single(Evaluates(h.Transport));
+        h.Host.SendBack(SendBackCommand(22));
+        Assert.Equal(2, Evaluates(h.Transport).Length);
+        await Task.Delay(50, Ct);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageBackDelivered" or "pageBackDropped");
+
+        h.Transport.ReleaseHeld();
+        await Eventually(() => h.Log.Entries.Count(e => e.Msg == "pageBackDelivered") == 2);
+    }
+
+    [Fact]
+    public async Task Back_without_a_session_drops_without_throwing_or_an_event()
+    {
+        using var h = new Harness();
+
+        var exception = Record.Exception(() => h.Host.SendBack(SendBackCommand()));
+
+        Assert.Null(exception);
+        var dropped = await WaitBackDropped(h, 21);
+        Assert.Equal("noSession", DropReason(dropped));
+        Assert.Equal(LogLevel.Warn, dropped.Level);
+        Assert.Equal(AppId, dropped.Data!["appId"]);
+        Assert.Empty(h.Posted);
+    }
+
+    [Fact]
+    public async Task Back_in_a_cdp_outage_drops_with_no_channel_and_nothing_goes_after_reconnect()
+    {
+        using var h = new Harness();
+        var second = new FakeTransport();
+        h.Reconnects.Enqueue(second);
+        await Started(h);
+
+        var closedAt = await Drop(h, h.Transport);
+        h.Host.SendBack(SendBackCommand());
+
+        Assert.Equal("noChannel", DropReason(await WaitBackDropped(h, 21)));
+        Assert.Empty(Evaluates(h.Transport));
+
+        await StepToAttempt(h, closedAt, 250, 1);
+        await h.WaitLog("cdpReconnected");
+        await Task.Delay(100, Ct);
+
+        Assert.Equal(ReconnectSetup, second.Methods());
+        Assert.DoesNotContain(h.Posted, m => m is PageBackAnswered);
+    }
+
+    [Fact]
+    public async Task Back_on_a_cdp_error_reply_drops_with_send_failed_without_an_event()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.FailMethod = EvaluateMethod;
+
+        h.Host.SendBack(SendBackCommand());
+
+        Assert.Equal("sendFailed", DropReason(await WaitBackDropped(h, 21)));
+        Assert.Single(Evaluates(h.Transport));
+        Assert.Equal(2, h.Posted.Count);
+    }
+
+    [Fact]
+    public async Task Unmapped_failure_of_back_logs_command_failed_without_throwing()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.SendThrows = new FormatException("x");
+
+        var exception = Record.Exception(() => h.Host.SendBack(SendBackCommand()));
+
+        Assert.Null(exception);
+        var failed = await h.WaitLog("browserCommandFailed");
+        Assert.Equal(21L, failed.Data!["cmdId"]);
+        Assert.Equal(AppId, failed.Data["appId"]);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageBackDropped");
+        h.Transport.SendThrows = null;
+    }
+
+    [Theory]
+    [InlineData("""{"result":{"type":"object","subtype":"null","value":null}}""", "noRuntime")]
+    [InlineData("""{"result":{"type":"string","value":"error"}}""", "error")]
+    [InlineData("""{"result":{"type":"string","value":"unhandled"}}""", "unhandled")]
+    [InlineData("""{"result":{"type":"string","value":"tajna treść strony"}}""", "unexpected")]
+    [InlineData("""{"result":{"type":"object","subtype":"error"},"exceptionDetails":{"text":"tajna"}}""", "exception")]
+    public async Task Back_result_other_than_handled_drops_with_that_reason_without_an_event(string reply, string reason)
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.EvaluateResult = reply;
+
+        h.Host.SendBack(SendBackCommand());
+
+        var dropped = await WaitBackDropped(h, 21);
+        Assert.Equal(reason, DropReason(dropped));
+        Assert.DoesNotContain(dropped.Data!.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
+        Assert.DoesNotContain(h.Posted, m => m is PageBackAnswered);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Back_result_with_the_own_id_logs_and_posts_the_answer_without_page_answered(bool handled)
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Host.SendBack(SendBackCommand());
+        await h.WaitLog("pageBackDelivered");
+        var id = IdOf(Assert.Single(Evaluates(h.Transport)));
+
+        h.Transport.PushBinding("__msBridge", BackResult(id, handled));
+        var result = await h.WaitLog("pageBackResult");
+        await h.WaitPosted(3);
+
+        Assert.Equal(LogLevel.Info, result.Level);
+        Assert.Equal("browser", result.Src);
+        Assert.Equal(AppId, result.Data!["appId"]);
+        Assert.Equal(21L, result.Data["cmdId"]);
+        Assert.Equal(handled, result.Data["handled"]);
+        Assert.Equal(3, result.Data.Count);
+        Assert.Equal(new PageBackAnswered(AppId, 21, handled), h.Posted[2]);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageMessageRejected");
+    }
+
+    // Prefiks poprzedniego uruchomienia, bo dokument przeżywa restart MediaStation; reszta to id, które nic nie koreluje.
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef-b21")]
+    [InlineData("b21")]
+    [InlineData("-b21")]
+    [InlineData("OWN-21")]
+    [InlineData("OWN-b")]
+    [InlineData("OWN-bx")]
+    [InlineData("OWN-b-1")]
+    [InlineData("OWN-b+1")]
+    [InlineData("OWN-b1.5")]
+    [InlineData("OWN-b99999999999999999999")]
+    public async Task Back_result_with_a_foreign_or_malformed_id_is_rejected_and_not_posted(string id)
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Host.SendBack(SendBackCommand());
+        await h.WaitLog("pageBackDelivered");
+        var own = IdOf(Assert.Single(Evaluates(h.Transport)));
+        var prefix = own[..own.LastIndexOf("-b", StringComparison.Ordinal)];
+
+        h.Transport.PushBinding("__msBridge", BackResult(id.Replace("OWN", prefix, StringComparison.Ordinal), true));
+        var rejected = await h.WaitLog("pageMessageRejected");
+
+        Assert.Equal(LogLevel.Warn, rejected.Level);
+        Assert.Equal(AppId, rejected.Data!["appId"]);
+        Assert.Equal("id", rejected.Data["reason"]);
+        Assert.DoesNotContain(h.Posted, m => m is PageBackAnswered);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageBackResult");
+    }
+
+    [Theory]
+    [InlineData("""{"v":1,"type":"backResult","id":null,"payload":{"handled":true}}""", "id")]
+    [InlineData("""{"v":1,"type":"backResult","id":"x","payload":{"handled":"tak"}}""", "payload")]
+    [InlineData("""{"v":1,"type":"backResult","id":"x","payload":null}""", "payload")]
+    public async Task Bad_back_result_envelope_is_rejected_with_the_reason_and_not_posted(string payload, string reason)
+    {
+        using var h = new Harness();
+        await Started(h);
+
+        h.Transport.PushBinding("__msBridge", payload);
+        var rejected = await h.WaitLog("pageMessageRejected");
+
+        Assert.Equal(reason, rejected.Data!["reason"]);
+        Assert.Equal(2, h.Posted.Count);
     }
 }
