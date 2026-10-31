@@ -24,6 +24,10 @@ function fakeWindow(webdriver: unknown = false, inFrame = false): FakeWindow {
     navigator: { webdriver } as { webdriver?: boolean },
     console: { info: (message: string) => info.push(message) },
     document: {} as Document,
+    location: { pathname: '/browse' },
+    MutationObserver: class {
+      observe() {}
+    } as unknown as typeof MutationObserver,
     innerWidth: 1920,
     getComputedStyle: () => ({}) as CSSStyleDeclaration,
     pageshow,
@@ -255,7 +259,7 @@ describe('PageRuntime: transport i handler action', () => {
 
 describe('PageRuntime: wybór drivera', () => {
   const action = (id: string, payload: unknown) => JSON.stringify({ v: 1, type: 'action', id, payload });
-  const driverWith = (onAction: ServiceDriver['onAction']): ServiceDriver => ({ onAction });
+  const driverWith = (onAction: ServiceDriver['onAction']): ServiceDriver => ({ onAction, recognizeScreen: () => null });
 
   it.each(['up', 'down', 'left', 'right', 'ok'])('action %s idzie do drivera usługi, a console.info milczy', (key) => {
     const win = fakeWindow();
@@ -303,7 +307,7 @@ describe('PageRuntime: wybór drivera', () => {
     expect(onAction).not.toHaveBeenCalled();
   });
 
-  it('DOM czyta dopiero przy akcji, z przekazanego okna', () => {
+  it('przy starcie podaje tylko referencję document, a treść DOM i innerWidth czyta akcja albo sprawdzenie ekranu, z przekazanego okna', () => {
     const win = fakeWindow();
     const reads: string[] = [];
     const document = {} as Document;
@@ -326,7 +330,7 @@ describe('PageRuntime: wybór drivera', () => {
       }),
     })!;
 
-    expect(reads).toEqual([]);
+    expect(reads).toEqual(['document']);
     runtime.deliver(action('a', { key: 'up' }));
 
     expect(seen).toEqual([document, 1280]);

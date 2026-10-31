@@ -6,15 +6,102 @@ const FORBIDDEN_ELEMENTS = ['script', 'style', 'noscript', 'iframe', 'object', '
 
 const FORBIDDEN_ATTRIBUTES = ['style', 'src', 'srcset', 'poster'];
 
-// Atrybuty budowy strony; każdy inny niesie tekst, więc musi przejść ALLOWED_TEXT. `href` ma własny wzorzec.
-const STRUCTURAL_ATTRIBUTES = ['data-uia', 'tabindex', 'role', 'aria-hidden', 'aria-modal', 'aria-labelledby', 'type', 'lang', 'class', 'id'];
+// Przegląd zrzutów z 2026-10-31 (DW-82, DW-83): prawdziwy zrzut ma w atrybutach budowy identyfikatory, zdania i adresy, więc
+// każdy z tych atrybutów ma zamknięty zbiór wartości. Atrybut spoza listy niesie tekst, więc musi przejść ALLOWED_TEXT.
+const VALUES = (...values: string[]) => (value: string): boolean => values.includes(value);
+
+const CLASS_TOKENS = [
+  'error-page',
+  'not-found',
+  'player',
+  'watch-video',
+  'watch-video--error-view',
+  'watch-video--loading-view',
+  'nfp-fatal-error-view',
+  'error-page--header',
+  'error-page--logo',
+  'error-page--content',
+  'error-page--content--body',
+  'error-page--content--buttons',
+  'error-page--content--errorCode',
+  'error-page--imageSource',
+  'error-page--requestInfo',
+];
+
+// Zamknięta lista, bo kształt przepuściłby slug tytułu (`prawdziwy-film-card`) i identyfikator (`title-81234567`).
+// To te same wartości, które zostawia `web/scripts/sanitize-fixture.mjs`.
+const UIA_VALUES = [
+  'navigation',
+  'navigation+group+items',
+  'nav-home',
+  'nav-series',
+  'navigation+actions+search+icon',
+  'navigation+actions+search+input+container',
+  'navigation+actions+search+input',
+  'home-page',
+  'browse-page-sections',
+  'carousel-scroller',
+  'carousel-hawkins-left-button',
+  'carousel-hawkins-right-button',
+  'progress-card',
+  'standard-card',
+  'episodic-card',
+  'ranked-card',
+  'cloud-game-card',
+  'modal-motion-container-DETAIL_MODAL',
+  'previewModal-closebtn',
+  'play-button',
+  'profile-gate-screen',
+  'profile-selector',
+  'profile-selector+tile-',
+  'profile-selector+add',
+  'profile-gate-screen+manage',
+  'search-page',
+  'gallery',
+  'watch-video',
+  'watch-video-loading-view',
+  'nfplayer-exit',
+  'player',
+  'video-canvas',
+  'timeline',
+  'control-nav-back',
+  'control-flag',
+  'control-play-pause-pause',
+  'control-play-pause-play',
+  'control-back10',
+  'control-forward10',
+  'control-volume-medium',
+  'control-audio-subtitle',
+  'control-speed',
+  'control-fullscreen-enter',
+  'field-userLoginId',
+  'field-password',
+  'continue-button',
+];
+const UIA_ROW = /^carousel-row-section-\d{1,4}$/;
+
+const ATTRIBUTE_VALUES: Readonly<Record<string, (value: string) => boolean>> = {
+  'data-uia': (value) => UIA_VALUES.includes(value) || UIA_ROW.test(value),
+  class: (value) => value.trim().split(/\s+/).every((token) => CLASS_TOKENS.includes(token)),
+  id: VALUES('appMountPoint'),
+  role: VALUES('button', 'dialog', 'link'),
+  type: VALUES('button', 'text', 'password', 'submit'),
+  lang: VALUES('pl', 'en'),
+  tabindex: VALUES('-1', '0'),
+  'aria-hidden': VALUES('true', 'false'),
+  'aria-modal': VALUES('true', 'false'),
+};
 
 // Numer i `jbv` do 4 cyfr: prawdziwy identyfikator wideo jest dłuższy.
 const ALLOWED_TEXT = /^(Tytuł|Wiersz|Przycisk|Profil|Akcja) \d{1,4}$/;
 
-const ALLOWED_HREF = /^\/[a-z/-]*(\?jbv=\d{1,4})?$/;
+// Zdania limitu to odtworzenie z S2, S4 i wzorca runnera, nie zmierzony tekst Netflixa. Strażnik przyjmuje je jako tekst w każdym fixture'ze; używa ich `limit.html`.
+const LIMIT_SENTENCES = ['Zbyt wiele osób korzysta teraz z Twojego konta.', 'Too many people are using your account right now.'];
 
-const ALLOWED_COMMENT_START = 'Odtworzone ręcznie';
+const ALLOWED_HREF = /^\/(browse|latest|games|search|login|title\/\d{1,4}|watch\/\d{1,4})?(\?(jbv|q)=\d{1,4})?$/;
+
+// `limit` i `error` są tylko ręczne: oczyszczanie usuwa klasy, po których driver rozpoznaje widok błędu.
+const ALLOWED_COMMENTS = [/^Odtworzone ręcznie ze struktury \/(browse|watch|title|search), \d{4}-\d{2}-\d{2}; treść to zastępniki\.$/, /^Zrzut oczyszczony: (profiles|browse|modal|title|search|watch|login), \d{4}-\d{2}-\d{2}\.$/];
 
 // Skan surowego pliku obejmuje też komentarze HTML.
 const FORBIDDEN_RAW: ReadonlyArray<readonly [string, RegExp]> = [
@@ -51,7 +138,9 @@ export function findForbidden(html: string): string[] {
       if (name.startsWith('on') || FORBIDDEN_ATTRIBUTES.includes(name)) violations.push(`atrybut: ${name} w ${tag}`);
       else if (name === 'href') {
         if (!ALLOWED_HREF.test(value)) violations.push(`href spoza wzorca w ${tag}`);
-      } else if (!STRUCTURAL_ATTRIBUTES.includes(name) && !ALLOWED_TEXT.test(value)) violations.push(`treść spoza listy: atrybut ${name} w ${tag}`);
+      } else if (Object.hasOwn(ATTRIBUTE_VALUES, name)) {
+        if (!ATTRIBUTE_VALUES[name]!(value)) violations.push(`wartość spoza listy: atrybut ${name} w ${tag}`);
+      } else if (!ALLOWED_TEXT.test(value)) violations.push(`treść spoza listy: atrybut ${name} w ${tag}`);
     }
   }
 
@@ -59,8 +148,8 @@ export function findForbidden(html: string): string[] {
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     const text = (node.nodeValue ?? '').trim();
     if (node.nodeType === Node.COMMENT_NODE) {
-      if (!text.startsWith(ALLOWED_COMMENT_START)) violations.push('komentarz spoza listy');
-    } else if (text !== '' && !ALLOWED_TEXT.test(text)) {
+      if (!ALLOWED_COMMENTS.some((pattern) => pattern.test(text))) violations.push('komentarz spoza listy');
+    } else if (text !== '' && !ALLOWED_TEXT.test(text) && !LIMIT_SENTENCES.includes(text)) {
       violations.push(`treść spoza listy: tekst w ${node.parentElement?.localName ?? '?'}`);
     }
   }

@@ -1,0 +1,78 @@
+// Obserwator ekranów PageRuntime (AD-6, AD-7): pyta ServiceDriver, jaki to ekran, i wysyła `screen` przy zmianie pary
+// `name` + `root`. Runtime nie zna nazw ekranów poza fallbackiem: selektory ma driver. Bez `attributes` i `characterData`,
+// żeby napisy i pasek postępu nie budziły sprawdzenia częściej, niż muszą.
+import type { PageScreen } from '../../contracts/generated/page-screen';
+import type { ScreenContext, ServiceDriver } from './driver';
+
+/** Mutacje z tego okna dają jedno sprawdzenie. */
+export const SCREEN_CHECK_MS = 100;
+
+/** Po tylu ms nierozpoznany ekran zgłasza się jak `error`; zimny start `/browse` musi zdążyć narysować bramkę. */
+export const UNRECOGNIZED_AFTER_MS = 10_000;
+
+const UNRECOGNIZED: PageScreen = { name: 'error', root: true };
+
+/** Część okna, której używa obserwator. `document` istnieje przed `documentElement`, a skrypt startowy biegnie przed stroną. */
+export interface ScreenWindow extends ScreenContext {
+  readonly MutationObserver: typeof MutationObserver;
+}
+
+export interface ScreenWatch {
+  /** Bfcache: zapomina ostatnią parę i wysyła bieżący ekran jeszcze raz. */
+  resend(): void;
+}
+
+export function watchScreens(win: ScreenWindow, driver: ServiceDriver, send: (screen: PageScreen) => void): ScreenWatch {
+  let last: PageScreen | null = null;
+  let checkTimer: ReturnType<typeof setTimeout> | null = null;
+  let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // Wyjątek drivera to brak rozpoznania, a nie koniec obserwatora: runtime i `action` mają działać dalej.
+  const recognize = (): PageScreen | null => {
+    try {
+      return driver.recognizeScreen({ document: win.document, location: win.location });
+    } catch {
+      return null;
+    }
+  };
+
+  const report = (screen: PageScreen): void => {
+    if (last !== null && last.name === screen.name && last.root === screen.root) return;
+    last = screen;
+    send(screen);
+  };
+
+  const check = (): void => {
+    const screen = recognize();
+    if (screen !== null) {
+      if (deadlineTimer !== null) clearTimeout(deadlineTimer);
+      deadlineTimer = null;
+      report(screen);
+      return;
+    }
+
+    if (deadlineTimer !== null) return;
+    deadlineTimer = setTimeout(() => {
+      deadlineTimer = null;
+      report(recognize() ?? UNRECOGNIZED);
+    }, UNRECOGNIZED_AFTER_MS);
+  };
+
+  const schedule = (): void => {
+    if (checkTimer !== null) return;
+    checkTimer = setTimeout(() => {
+      checkTimer = null;
+      check();
+    }, SCREEN_CHECK_MS);
+  };
+
+  new win.MutationObserver(schedule).observe(win.document, { childList: true, subtree: true });
+  schedule();
+
+  return {
+    resend() {
+      last = null;
+      check();
+    },
+  };
+}

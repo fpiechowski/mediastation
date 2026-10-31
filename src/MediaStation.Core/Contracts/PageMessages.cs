@@ -18,6 +18,9 @@ public static class PageProtocol
     /// <summary><c>type</c> komunikatu <see cref="PageHello"/>.</summary>
     public const string HelloType = "hello";
 
+    /// <summary><c>type</c> komunikatu <see cref="PageScreen"/>.</summary>
+    public const string ScreenType = "screen";
+
     /// <summary><c>type</c> komunikatu host → page <see cref="PageAction"/> (AD-7).</summary>
     public const string ActionType = "action";
 
@@ -38,11 +41,11 @@ public static class PageProtocol
     }
 
     /// <summary>
-    /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/> albo powód odrzucenia, sprawdzany w kolejności:
-    /// <c>unparsable</c> (pusty tekst, zły JSON, nie obiekt); <c>envelope</c> (brak <c>v</c> albo <c>v</c> nie jest liczbą
-    /// całkowitą); <c>version</c> (całkowite <c>v</c> ≠ 1, z <see cref="PageMessageResult.Version"/>); <c>envelope</c>
-    /// (<c>type</c> nie jest niepustym stringiem, <c>id</c> brak albo nie jest <c>null</c>/niepustym stringiem, brak
-    /// <c>payload</c>); <c>type</c> (inny niż <c>hello</c>); <c>id</c> (<c>hello</c> z niepustym <c>id</c>);
+    /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/>, <see cref="PageScreen"/> albo powód odrzucenia,
+    /// sprawdzany w kolejności: <c>unparsable</c> (pusty tekst, zły JSON, nie obiekt); <c>envelope</c> (brak <c>v</c> albo
+    /// <c>v</c> nie jest liczbą całkowitą); <c>version</c> (całkowite <c>v</c> ≠ 1, z <see cref="PageMessageResult.Version"/>);
+    /// <c>envelope</c> (<c>type</c> nie jest niepustym stringiem, <c>id</c> brak albo nie jest <c>null</c>/niepustym stringiem,
+    /// brak <c>payload</c>); <c>type</c> (inny niż <c>hello</c> i <c>screen</c>); <c>id</c> (niepuste <c>id</c>);
     /// <c>payload</c>. Nigdy nie rzuca: zła wiadomość strony to wpis w logu, nie wyjątek.
     /// </summary>
     public static PageMessageResult Parse(string? json)
@@ -76,15 +79,21 @@ public static class PageProtocol
                 return PageMessageResult.Rejected("envelope");
             }
 
-            if (!string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
+            var isScreen = string.Equals(envelope.Type, ScreenType, StringComparison.Ordinal);
+            if (!isScreen && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
             {
                 return PageMessageResult.Rejected("type");
             }
 
-            // `hello` strona wysyła z własnej inicjatywy, więc nie odpowiada na żadne żądanie hosta.
+            // `hello` i `screen` strona wysyła z własnej inicjatywy, więc nie odpowiadają na żadne żądanie hosta.
             if (envelope.Id is not null)
             {
                 return PageMessageResult.Rejected("id");
+            }
+
+            if (isScreen)
+            {
+                return ReadScreen(envelope.Payload);
             }
 
             var payload = envelope.Payload;
@@ -106,6 +115,24 @@ public static class PageProtocol
         catch (JsonException)
         {
             return PageMessageResult.Rejected("unparsable");
+        }
+    }
+
+    /// <summary>
+    /// Payload <c>screen</c> przez ścisłe <see cref="ContractJson.ReadOptions"/>. Wyjątek łapiemy tutaj, bo zewnętrzny
+    /// <c>catch</c> w <see cref="Parse"/> nazwałby zły kształt <c>unparsable</c>.
+    /// </summary>
+    private static PageMessageResult ReadScreen(JsonElement payload)
+    {
+        try
+        {
+            return payload.Deserialize<PageScreen>(ContractJson.ReadOptions) is { } screen
+                ? new PageMessageResult(null, null, Screen: screen)
+                : PageMessageResult.Rejected("payload");
+        }
+        catch (JsonException)
+        {
+            return PageMessageResult.Rejected("payload");
         }
     }
 
@@ -151,6 +178,25 @@ public sealed record PageEnvelope(int V, string Type, string? Id, JsonElement Pa
 /// </summary>
 public sealed record PageHello(string Service, string? DriverVersion, bool Webdriver);
 
+/// <summary>Nazwa ekranu w <see cref="PageScreen"/>, kolejność jak w AD-7.</summary>
+public enum PageScreenName
+{
+    Profiles,
+    Browse,
+    Modal,
+    Title,
+    Search,
+    Watch,
+    Limit,
+    Error,
+}
+
+/// <summary>
+/// <c>screen</c> ze strony (AD-7), po każdej zmianie pary <see cref="Name"/> i <see cref="Root"/>. Rekord jest eksportowany
+/// do schematu, więc PageRuntime bierze typ z <c>web/contracts/generated/page-screen.ts</c> (AD-16).
+/// </summary>
+public sealed record PageScreen(PageScreenName Name, bool Root);
+
 /// <summary>Przycisk D-pada albo OK niesiony do strony przez <see cref="PageAction"/> (AD-7).</summary>
 public enum PageActionKey
 {
@@ -168,10 +214,10 @@ public enum PageActionKey
 public sealed record PageAction(PageActionKey Key);
 
 /// <summary>
-/// Wynik <see cref="PageProtocol.Parse"/>: dokładnie jedno z <see cref="Hello"/> i <see cref="Reason"/> nie jest <c>null</c>.
-/// <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy powodzie <c>version</c>; w pozostałych <c>null</c>.
+/// Wynik <see cref="PageProtocol.Parse"/>: dokładnie jedno z <see cref="Hello"/>, <see cref="Screen"/> i <see cref="Reason"/>
+/// nie jest <c>null</c>. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy powodzie <c>version</c>; w pozostałych <c>null</c>.
 /// </summary>
-public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null)
+public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null)
 {
     public static PageMessageResult Rejected(string reason, int? version = null) => new(null, reason, version);
 }

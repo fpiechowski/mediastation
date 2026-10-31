@@ -662,6 +662,7 @@ public class CoreMessageContractTests
                 "orchestrator-started.schema.json",
                 "page-action.schema.json",
                 "page-hello.schema.json",
+                "page-screen.schema.json",
                 "page-version-rejected.schema.json",
                 "probe-existing.schema.json",
                 "process-exited.schema.json",
@@ -821,6 +822,7 @@ public class CoreMessageContractTests
     [InlineData("cdp-lost.schema.json", "CdpLost", "appId")]
     [InlineData("page-version-rejected.schema.json", "PageVersionRejected", "appId,version")]
     [InlineData("page-hello.schema.json", "PageHello", "service,driverVersion,webdriver")]
+    [InlineData("page-screen.schema.json", "PageScreen", "name,root")]
     [InlineData("foreground-changed.schema.json", "ForegroundChanged", "hwnd,pid")]
     [InlineData("activate-window.schema.json", "ActivateWindow", "cmdId,hwnd")]
     [InlineData("minimize-window.schema.json", "MinimizeWindow", "cmdId,hwnd")]

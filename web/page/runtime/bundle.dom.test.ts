@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const script = fileURLToPath(new URL('../../scripts/build-page.mjs', import.meta.url));
 const fixturePath = fileURLToPath(new URL('../drivers/netflix/fixtures/browse.html', import.meta.url));
@@ -33,8 +33,8 @@ afterAll(() => {
 
 const config = { binding: '__msBridge', deliverEvent: '__msDeliver', service: 'netflix', driverVersion: '0.0.0' };
 
-function initScript(file: string): string {
-  return `(function (__msPageConfig) {\n${file}\n})(${JSON.stringify(config)});`;
+function initScript(file: string, overrides: object = {}): string {
+  return `(function (__msPageConfig) {\n${file}\n})(${JSON.stringify({ ...config, ...overrides })});`;
 }
 
 // Te same znaki co w pliku wyrażenia: cudzysłowy JSON jako \u0022, żeby wyrażenie było literałem JS.
@@ -42,13 +42,22 @@ function expressionFor(id: string, key: string): string {
   return upExpression.replace('t-1', id).replace('\\u0022up\\u0022', `\\u0022${key}\\u0022`);
 }
 
+const windows: Array<{ close(): void }> = [];
+
+afterEach(() => {
+  // Okno jsdom trzyma własne timery obserwatora ekranów.
+  for (const win of windows.splice(0)) win.close();
+});
+
 function loadPage() {
   const dom = new JSDOM(html, { url: 'https://www.netflix.com/browse', runScripts: 'outside-only' });
   const win = dom.window;
+  windows.push(win);
   win.innerWidth = 1920;
   const info: string[] = [];
   win.console.info = (message: string) => info.push(message);
-  win.__msBridge = () => {};
+  const sent: Array<{ type: string; id: unknown; payload: unknown }> = [];
+  win.__msBridge = (json: string) => sent.push(JSON.parse(json));
 
   for (const row of win.document.querySelectorAll('section')) {
     [...row.querySelectorAll('a')].forEach((card: { getBoundingClientRect: unknown; scrollIntoView: unknown }, index: number) => {
@@ -67,7 +76,7 @@ function loadPage() {
   }
 
   const ringed = () => cards.filter((card) => card.style.getPropertyValue('box-shadow') !== '');
-  return { win, cards, ringed, info };
+  return { win, cards, ringed, info, sent };
 }
 
 describe('page bundle na oknie jsdom z fixture’em', () => {
@@ -102,8 +111,41 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(win.document.documentElement.outerHTML).toBe(before);
   });
 
+  it('po starcie idzie hello i browse, a mutacja fixture’a daje screen modal przez binding, bez nowych kluczy window', async () => {
+    const { win, sent } = loadPage();
+
+    win.eval(initScript(bundle));
+    const keys = Object.keys(win).sort();
+
+    await vi.waitFor(() => expect(sent).toHaveLength(2), { timeout: 2000, interval: 20 });
+    expect(sent[0]!.type).toBe('hello');
+    expect(sent[1]).toEqual({ v: 1, type: 'screen', id: null, payload: { name: 'browse', root: true } });
+
+    const modal = win.document.createElement('div');
+    modal.setAttribute('data-uia', 'modal-motion-container-DETAIL_MODAL');
+    win.document.body.append(modal);
+
+    await vi.waitFor(() => expect(sent).toHaveLength(3), { timeout: 2000, interval: 20 });
+    expect(sent[2]).toEqual({ v: 1, type: 'screen', id: null, payload: { name: 'modal', root: false } });
+
+    expect(Object.keys(win).sort()).toEqual(keys);
+    expect(keys).not.toContain('__msDeliver');
+  });
+
+  it('usługa bez drivera na tym samym fixture’ze nie wysyła screen', async () => {
+    const { win, sent } = loadPage();
+
+    win.eval(initScript(bundle, { service: 'browserhost-sample' }));
+    win.document.body.append(win.document.createElement('div'));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(sent.map((message) => message.type)).toEqual(['hello']);
+  });
+
   it('plik ma selektor drivera i nie ma treści fixture’a', () => {
     expect(bundle).toContain('carousel-row-section');
+    expect(bundle).toContain('profile-gate-screen');
+    expect(bundle).not.toContain('__msDeliver');
     expect(bundle).not.toContain('browse-page-sections');
     expect(bundle).not.toContain('Tytuł');
     expect(bundle).not.toContain('findForbidden');

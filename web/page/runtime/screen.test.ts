@@ -1,0 +1,372 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PageScreen } from '../../contracts/generated/page-screen';
+import type { ServiceDriver } from './driver';
+import { start, type PageConfig, type PageWindow } from './runtime';
+import { SCREEN_CHECK_MS, UNRECOGNIZED_AFTER_MS, watchScreens, type ScreenWindow } from './screen';
+
+const BROWSE: PageScreen = { name: 'browse', root: true };
+const WATCH: PageScreen = { name: 'watch', root: false };
+const ERROR: PageScreen = { name: 'error', root: true };
+
+/** Atrapa MutationObserver: test sam decyduje, kiedy strona się zmienia. */
+class FakeObserver {
+  static instances: FakeObserver[] = [];
+  observed: Array<{ target: unknown; options: unknown }> = [];
+
+  constructor(readonly callback: () => void) {
+    FakeObserver.instances.push(this);
+  }
+
+  observe(target: unknown, options: unknown): void {
+    this.observed.push({ target, options });
+  }
+}
+
+const mutate = () => FakeObserver.instances.at(-1)!.callback();
+
+function fakeWindow(): ScreenWindow {
+  return {
+    document: {} as Document,
+    location: { pathname: '/browse' },
+    MutationObserver: FakeObserver as unknown as typeof MutationObserver,
+  };
+}
+
+function setUp(initial: PageScreen | null = null) {
+  const recognize = vi.fn<ServiceDriver['recognizeScreen']>(() => initial);
+  const sent: PageScreen[] = [];
+  const win = fakeWindow();
+  const watch = watchScreens(win, { onAction: () => {}, recognizeScreen: recognize }, (screen) => sent.push(screen));
+  return { recognize, sent, watch, win };
+}
+
+beforeEach(() => {
+  FakeObserver.instances = [];
+  vi.useFakeTimers();
+});
+afterEach(() => vi.useRealTimers());
+
+describe('watchScreens', () => {
+  it('obserwuje dokument: childList i subtree, bez attributes i characterData', () => {
+    const { win } = setUp();
+
+    expect(FakeObserver.instances).toHaveLength(1);
+    expect(FakeObserver.instances[0]!.observed).toEqual([{ target: win.document, options: { childList: true, subtree: true } }]);
+  });
+
+  it('pierwsze sprawdzenie po SCREEN_CHECK_MS od startu, także bez mutacji', () => {
+    const { recognize, sent } = setUp(BROWSE);
+
+    vi.advanceTimersByTime(SCREEN_CHECK_MS - 1);
+    expect(recognize).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(recognize).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([BROWSE]);
+  });
+
+  it('driver dostaje dokument i location z okna', () => {
+    const { recognize, win } = setUp(BROWSE);
+
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    expect(recognize.mock.calls[0]![0].document).toBe(win.document);
+    expect(recognize.mock.calls[0]![0].location).toBe(win.location);
+  });
+
+  it('seria mutacji w 100 ms to jedno sprawdzenie i jeden komunikat', () => {
+    const { recognize, sent } = setUp(BROWSE);
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    recognize.mockClear();
+    recognize.mockReturnValue(WATCH);
+
+    for (let i = 0; i < 50; i++) {
+      mutate();
+      vi.advanceTimersByTime(1);
+    }
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    expect(recognize).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([BROWSE, WATCH]);
+  });
+
+  // Throttle, nie debounce: strona zmieniana częściej niż co 100 ms inaczej nie dostałaby żadnego sprawdzenia ani terminu 10 s.
+  it('mutacje co 50 ms przez 1000 ms: kilka sprawdzeń i zmieniony ekran wysłany w trakcie serii', () => {
+    const { recognize, sent } = setUp(BROWSE);
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    recognize.mockClear();
+    recognize.mockReturnValue(WATCH);
+
+    for (let elapsed = 0; elapsed < 1000; elapsed += 50) {
+      mutate();
+      vi.advanceTimersByTime(50);
+    }
+
+    expect(recognize.mock.calls.length).toBeGreaterThanOrEqual(5);
+    expect(sent).toEqual([BROWSE, WATCH]);
+  });
+
+  it('mutacja bez zmiany ekranu nie wysyła nic', () => {
+    const { recognize, sent } = setUp(BROWSE);
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    expect(recognize).toHaveBeenCalledTimes(3);
+    expect(sent).toEqual([BROWSE]);
+  });
+
+  it('nowy obiekt z tą samą parą to ten sam ekran; sama zmiana root to zmiana', () => {
+    const { recognize, sent } = setUp(BROWSE);
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    recognize.mockReturnValue({ name: 'browse', root: true });
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    expect(sent).toEqual([BROWSE]);
+
+    recognize.mockReturnValue({ name: 'browse', root: false });
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    expect(sent).toEqual([BROWSE, { name: 'browse', root: false }]);
+  });
+
+  it('nierozpoznany ekran: cisza do terminu, a na nim error, root', () => {
+    const { sent } = setUp();
+
+    vi.advanceTimersByTime(SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS - 1);
+    expect(sent).toEqual([]);
+
+    vi.advanceTimersByTime(1);
+    expect(sent).toEqual([ERROR]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('termin to 10 s, a sprawdzenie 100 ms', () => {
+    expect(UNRECOGNIZED_AFTER_MS).toBe(10_000);
+    expect(SCREEN_CHECK_MS).toBe(100);
+  });
+
+  it('kolejne null nie przesuwają terminu', () => {
+    const { sent } = setUp();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    for (let i = 0; i < 9; i++) {
+      vi.advanceTimersByTime(1000);
+      mutate();
+    }
+    vi.advanceTimersByTime(1000);
+
+    expect(sent).toEqual([ERROR]);
+  });
+
+  it('rozpoznanie przed terminem kasuje czekanie', () => {
+    const { recognize, sent } = setUp();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS + 5000);
+
+    recognize.mockReturnValue(BROWSE);
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    expect(vi.getTimerCount()).toBe(0);
+
+    vi.advanceTimersByTime(60_000);
+    expect(sent).toEqual([BROWSE]);
+  });
+
+  it('termin sprawdza jeszcze raz: rozpoznany ekran zamiast error', () => {
+    const { recognize, sent } = setUp();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    recognize.mockReturnValue(BROWSE);
+    vi.advanceTimersByTime(UNRECOGNIZED_AFTER_MS);
+
+    expect(sent).toEqual([BROWSE]);
+  });
+
+  it('po error następny rozpoznany ekran wysyła się od razu po sprawdzeniu, a kolejne null czeka znów pełny termin', () => {
+    const { recognize, sent } = setUp();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS);
+
+    recognize.mockReturnValue(BROWSE);
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    expect(sent).toEqual([ERROR, BROWSE]);
+
+    recognize.mockReturnValue(null);
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS - 1);
+    expect(sent).toEqual([ERROR, BROWSE]);
+
+    vi.advanceTimersByTime(1);
+    expect(sent).toEqual([ERROR, BROWSE, ERROR]);
+  });
+
+  it('dalsze mutacje na nierozpoznanym ekranie nie wysyłają drugiego error', () => {
+    const { sent } = setUp();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS);
+
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS);
+
+    expect(sent).toEqual([ERROR]);
+  });
+
+  it('wyjątek drivera liczy się jak null, a obserwator żyje', () => {
+    const { recognize, sent } = setUp();
+    recognize.mockImplementation(() => {
+      throw new Error('driver');
+    });
+
+    expect(() => vi.advanceTimersByTime(SCREEN_CHECK_MS)).not.toThrow();
+    expect(sent).toEqual([]);
+
+    expect(() => vi.advanceTimersByTime(UNRECOGNIZED_AFTER_MS)).not.toThrow();
+    expect(sent).toEqual([ERROR]);
+
+    recognize.mockImplementation(() => BROWSE);
+    mutate();
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    expect(sent).toEqual([ERROR, BROWSE]);
+  });
+
+  it('resend zapomina parę i od razu wysyła bieżący ekran', () => {
+    const { sent, watch } = setUp(BROWSE);
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    watch.resend();
+
+    expect(sent).toEqual([BROWSE, BROWSE]);
+  });
+
+  it('resend bez rozpoznania nie wysyła nic od razu i zaczyna czekanie', () => {
+    const { recognize, sent, watch } = setUp(BROWSE);
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    recognize.mockReturnValue(null);
+
+    watch.resend();
+    expect(sent).toEqual([BROWSE]);
+
+    vi.advanceTimersByTime(UNRECOGNIZED_AFTER_MS);
+    expect(sent).toEqual([BROWSE, ERROR]);
+  });
+});
+
+describe('PageRuntime.start z obserwatorem', () => {
+  const config: PageConfig = { binding: '__msBridge', deliverEvent: '__msDeliver', service: 'netflix', driverVersion: '0.0.0' };
+
+  type PageShow = (event: { readonly persisted: boolean }) => void;
+
+  function pageWindow() {
+    const pageshow: PageShow[] = [];
+    const binding = vi.fn<(json: string) => void>();
+    const win = {
+      ...fakeWindow(),
+      navigator: { webdriver: false },
+      console: { info: () => {} },
+      innerWidth: 1920,
+      getComputedStyle: () => ({}) as CSSStyleDeclaration,
+      __msBridge: binding,
+      top: null as unknown,
+      addEventListener(type: string, listener: (event: never) => void) {
+        if (type === 'pageshow') pageshow.push(listener as PageShow);
+      },
+    };
+    win.top = win;
+    return { win: win as unknown as PageWindow, binding, pageshow };
+  }
+
+  const messages = (binding: ReturnType<typeof vi.fn<(json: string) => void>>) =>
+    binding.mock.calls.map(([json]) => {
+      const envelope = JSON.parse(json) as { v: number; type: string; id: unknown; payload: unknown };
+      return envelope;
+    });
+
+  const driverOf = (screen: PageScreen | null): ServiceDriver => ({ onAction: vi.fn(), recognizeScreen: vi.fn(() => screen) });
+
+  it('screen idzie po hello tego dokumentu, w kopercie v1 z id null', () => {
+    const { win, binding } = pageWindow();
+    start(config, win, { netflix: driverOf(BROWSE) });
+    expect(messages(binding).map((m) => m.type)).toEqual(['hello']);
+
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    expect(messages(binding).map((m) => m.type)).toEqual(['hello', 'screen']);
+    expect(messages(binding)[1]).toEqual({ v: 1, type: 'screen', id: null, payload: BROWSE });
+  });
+
+  it('screen przed bindingiem czeka w kolejce za hello', () => {
+    const { win, binding } = pageWindow();
+    delete (win as unknown as Record<string, unknown>).__msBridge;
+    start(config, win, { netflix: driverOf(BROWSE) });
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    expect(binding).not.toHaveBeenCalled();
+
+    (win as unknown as Record<string, unknown>).__msBridge = binding;
+    vi.advanceTimersByTime(50);
+
+    expect(messages(binding).map((m) => m.type)).toEqual(['hello', 'screen']);
+  });
+
+  it('usługa bez drivera: bez obserwatora, bez screen i bez timerów', () => {
+    const { win, binding } = pageWindow();
+    start({ ...config, service: 'browserhost-sample' }, win, { netflix: driverOf(BROWSE) });
+
+    expect(FakeObserver.instances).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(60_000);
+    expect(messages(binding).map((m) => m.type)).toEqual(['hello']);
+  });
+
+  it('iframe: bez obserwatora', () => {
+    const { win } = pageWindow();
+    (win as { top: unknown }).top = {};
+
+    expect(start(config, win, { netflix: driverOf(BROWSE) })).toBeNull();
+    expect(FakeObserver.instances).toHaveLength(0);
+  });
+
+  it('bfcache: hello, potem bieżący screen; pageshow bez persisted nic', () => {
+    const { win, binding, pageshow } = pageWindow();
+    start(config, win, { netflix: driverOf(BROWSE) });
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    binding.mockClear();
+
+    pageshow[0]!({ persisted: false });
+    expect(binding).not.toHaveBeenCalled();
+
+    pageshow[0]!({ persisted: true });
+    expect(messages(binding).map((m) => m.type)).toEqual(['hello', 'screen']);
+    expect(messages(binding)[1]!.payload).toEqual(BROWSE);
+  });
+
+  it('usługa bez drivera na bfcache: samo hello', () => {
+    const { win, binding, pageshow } = pageWindow();
+    start({ ...config, service: 'browserhost-sample' }, win);
+    binding.mockClear();
+
+    pageshow[0]!({ persisted: true });
+
+    expect(messages(binding).map((m) => m.type)).toEqual(['hello']);
+  });
+
+  it('wyjątek recognizeScreen nie rusza action', () => {
+    const { win } = pageWindow();
+    const onAction = vi.fn<ServiceDriver['onAction']>();
+    const runtime = start(config, win, {
+      netflix: {
+        onAction,
+        recognizeScreen: () => {
+          throw new Error('driver');
+        },
+      },
+    })!;
+
+    expect(() => vi.advanceTimersByTime(SCREEN_CHECK_MS)).not.toThrow();
+
+    expect(runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up' } }))).toBe('handled');
+    expect(onAction).toHaveBeenCalledTimes(1);
+  });
+});
