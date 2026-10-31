@@ -1,6 +1,7 @@
 // ServiceDriver Netflixa (AD-6): selektory, budowa rzędów i rozpoznawanie ekranów; ruch i ring należą do silnika PageRuntime.
 // Rzędy to nagłówek, propozycje, rzędy karuzeli i wiersze wyników albo, przy otwartym modalu, wyłącznie rzędy modalu z przyciskami akcji na pierwszym miejscu.
-// OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Profile, `limit`, `error`, `back`, `/watch` i wpisywanie należą do kolejnych wpisów.
+// OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
+// `back`, `/watch` i wpisywanie należą do kolejnych wpisów.
 import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { ServiceDriver } from '../../runtime/driver';
 import type { FocusEngine, FocusRow } from '../../runtime/focus';
@@ -22,6 +23,13 @@ const SUGGESTION = 'a[data-uia="search-suggestion-item-link"]';
 const GALLERY = '[data-uia="gallery"]';
 // Elementy treści modalu i karty wyników w jednym wierszu różnią się w pionie o mniej niż to.
 const SAME_LINE_PX = 8;
+
+const TILE = 'button[data-uia^="profile-selector+tile-"]';
+const ERROR_ACTION = '.error-page--content--buttons button';
+const LOGIN_ACTION = 'button[data-uia="continue-button"]';
+const BUTTON = 'button, [role="button"]';
+// `data-uia` kafelka zawiera identyfikator profilu, więc wartość zostaje w `localStorage` strony, a nie idzie do logów ani fixture'ów.
+const LAST_PROFILE_KEY = 'ms-netflix-last-profile';
 
 // Pomiar z 2026-10-31 (plan wpisu 8): `.error-page` i widoki błędu nie występują na zdrowych ekranach, a `[class*="error"]`
 // złapałby `grecaptcha-error` na logowaniu. `navigation` jest też na bramce, więc stronę członka odróżnia tylko `nav-home`.
@@ -126,6 +134,76 @@ function modalRows(modal: Element): FocusRow[] {
 let clicked: HTMLElement | null = null;
 // Każdy dokument ma własny bundle, więc to pierwszy `screen` tego dokumentu.
 let firstScreen = true;
+// Ostatni `screen`: nierozpoznana strona po terminie to `error`, a `recognizeScreen` dalej daje na niej `null`.
+let reported: PageScreen['name'] | null = null;
+let remembering = false;
+
+function lastProfile(document: Document): string | null {
+  try {
+    return document.defaultView?.localStorage.getItem(LAST_PROFILE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Capture na `document`, przed handlerem Netflixa: OK i fizyczna mysz idą tą samą ścieżką. */
+function rememberProfiles(document: Document): void {
+  if (remembering) return;
+  remembering = true;
+  document.addEventListener(
+    'click',
+    (event) => {
+      const tile = (event.target as Partial<Element> | null)?.closest?.(TILE);
+      if (!tile) return;
+      try {
+        document.defaultView?.localStorage.setItem(LAST_PROFILE_KEY, tile.getAttribute('data-uia')!);
+      } catch {
+        // Bez zapisu bramka startuje od pierwszego kafelka.
+      }
+    },
+    true,
+  );
+}
+
+/** Linki nie są główną akcją: logo jest pierwszym `a` w dokumencie. */
+function mainAction(document: Document, focus: FocusEngine): HTMLElement | null {
+  const firstInView = (root: ParentNode, selector: string) => Array.from(root.querySelectorAll<HTMLElement>(selector)).find((item) => focus.isInView(item)) ?? null;
+  const error = document.querySelector(ERROR);
+  if (error) {
+    // Tylko pierwszy: drugi przycisk `--buttons` prowadzi na zewnętrzny adres, więc nie zastępuje głównej akcji poza ekranem.
+    const main = error.querySelector<HTMLElement>(ERROR_ACTION);
+    if (main) return focus.isInView(main) ? main : null;
+    return firstInView(error, BUTTON);
+  }
+  // Strona członka ma w treści `play-video-button`, a klik nie może go trafić.
+  if (document.querySelector(MEMBER_PAGE)) return null;
+  return firstInView(document, LOGIN_ACTION) ?? firstInView(document, BUTTON);
+}
+
+/** Jedyne cele fokusu na tym ekranie albo `null`, gdy ekran ich nie zawęża i działają zwykłe rzędy. */
+function soleTargets(document: Document, focus: FocusEngine): HTMLElement[] | null {
+  const screen = netflixDriver.recognizeScreen({ document, location: document.location })?.name ?? reported;
+  if (screen === 'profiles') {
+    const tiles = Array.from(document.querySelectorAll<HTMLElement>(TILE));
+    return tiles.length > 0 ? tiles : null;
+  }
+  if (screen === 'limit' || screen === 'error') {
+    const main = mainAction(document, focus);
+    return main ? [main] : null;
+  }
+  return null;
+}
+
+function preferred(document: Document, targets: readonly HTMLElement[]): HTMLElement {
+  const remembered = lastProfile(document);
+  return targets.find((target) => target.getAttribute('data-uia') === remembered) ?? targets[0]!;
+}
+
+/** Ring opuszcza pole z fokusem DOM także tutaj, bo inaczej pole zostaje z fokusem i bez ringu. */
+function ringTarget(document: Document, focus: FocusEngine, targets: readonly HTMLElement[]): void {
+  focus.set(preferred(document, targets));
+  releaseField(document, focus);
+}
 
 export const netflixDriver: ServiceDriver = {
   // Pierwsze dopasowanie wygrywa. Tekst `body` czytamy tylko na `/watch` bez `video`, czyli w ładowaniu i na ekranie, którego
@@ -151,6 +229,22 @@ export const netflixDriver: ServiceDriver = {
   },
 
   onAction(key, { document, focus }) {
+    const targets = soleTargets(document, focus);
+    if (targets !== null) {
+      const onTarget = focus.current();
+      // Ring spoza listy tylko wraca na listę: OK nie kliknie elementu, którego użytkownik już nie widzi.
+      if (onTarget === null || !targets.includes(onTarget)) {
+        ringTarget(document, focus, targets);
+        return;
+      }
+      if (key === 'ok') {
+        onTarget.click();
+        return;
+      }
+      focus.move([{ key: targets[0]!.parentElement!, items: targets }], key);
+      return;
+    }
+
     const modal = document.querySelector(MODAL);
     const ringed = focus.current();
     // Ring pod modalem się nie liczy: OK nie kliknie karty, której użytkownik już nie widzi.
@@ -198,6 +292,23 @@ export const netflixDriver: ServiceDriver = {
       if (active?.matches(FIELD)) active.blur();
     }
     firstScreen = false;
+    const previous = reported;
+    reported = name;
+
+    if (name === 'profiles') {
+      rememberProfiles(document);
+      // Karta sprzed bramki należy do strony, której już nie ma, a po wyborze profilu nie ma wracać ring.
+      clicked = null;
+    }
+    const targets = soleTargets(document, focus);
+    if (targets !== null) {
+      const onTarget = focus.current();
+      // Bfcache wysyła `screen` jeszcze raz, a ring przesunięty przez użytkownika ma zostać.
+      if (onTarget === null || !targets.includes(onTarget)) ringTarget(document, focus, targets);
+      return;
+    }
+    // Ring z bramki albo ekranu błędu nie może przejść na następny ekran: OK kliknąłby przycisk odtwarzacza albo treści.
+    if (previous === 'profiles' || previous === 'limit' || previous === 'error') focus.set(null);
 
     const modal = document.querySelector(MODAL);
     if (modal) {

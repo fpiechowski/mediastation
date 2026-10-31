@@ -712,11 +712,13 @@ describe('strona bez kart', () => {
 });
 
 describe('strona bez nagłówka', () => {
-  it('bramka profili: bez wyjątku, handled', async () => {
-    await startOn(profiles, '/browse');
+  it('bramka profili bez kafelków: bez wyjątku, handled, bez ringu i bez kliku', async () => {
+    await startOn(profiles.replace(/<button data-uia="profile-selector\+tile-"[^>]*><\/button>/g, ''), '/browse');
 
     expect(press('down')).toBe('handled');
     expect(press('ok')).toBe('handled');
+    expect(ringed()).toEqual([]);
+    expect(clicks).toEqual([]);
   });
 
   it('rzędy bez `navigation`: ruch po kartach bez wyjątku, góra stoi', async () => {
