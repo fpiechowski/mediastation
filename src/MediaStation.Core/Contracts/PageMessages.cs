@@ -33,6 +33,9 @@ public static class PageProtocol
     /// <summary><c>type</c> prośby strony o zaufany klawisz <see cref="PageTrustedKey"/> (AD-7), bez odpowiedzi.</summary>
     public const string TrustedKeyType = "trustedKey";
 
+    /// <summary><c>type</c> faktu o odtwarzaniu <see cref="PagePlayback"/> (AD-7), bez odpowiedzi.</summary>
+    public const string PlaybackType = "playback";
+
     /// <summary>Nazwa zdarzenia transportu host → page (AD-7); strona dostaje ją w configu, więc nie ma jej w bundlu.</summary>
     public const string DeliverEventName = "__msDeliver";
 
@@ -51,11 +54,11 @@ public static class PageProtocol
 
     /// <summary>
     /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/>, <see cref="PageScreen"/>, <see cref="PageBackResult"/>,
-    /// <see cref="PageTrustedKey"/> albo powód odrzucenia, sprawdzany w kolejności: <c>unparsable</c> (pusty tekst, zły JSON, nie
+    /// <see cref="PageTrustedKey"/>, <see cref="PagePlayback"/> albo powód odrzucenia, sprawdzany w kolejności: <c>unparsable</c> (pusty tekst, zły JSON, nie
     /// obiekt); <c>envelope</c> (brak <c>v</c> albo <c>v</c> nie jest liczbą całkowitą); <c>version</c> (całkowite <c>v</c> ≠ 1, z
     /// <see cref="PageMessageResult.Version"/>); <c>envelope</c> (<c>type</c> nie jest niepustym stringiem, <c>id</c> brak albo
     /// nie jest <c>null</c>/niepustym stringiem, brak <c>payload</c>); <c>type</c> (inny niż <c>hello</c>, <c>screen</c>,
-    /// <c>backResult</c> i <c>trustedKey</c>); <c>id</c> (niepuste <c>id</c> przy <c>hello</c>, <c>screen</c> i <c>trustedKey</c>,
+    /// <c>backResult</c>, <c>trustedKey</c> i <c>playback</c>); <c>id</c> (niepuste <c>id</c> przy <c>hello</c>, <c>screen</c>, <c>trustedKey</c> i <c>playback</c>,
     /// <c>null</c> przy <c>backResult</c>); <c>payload</c>. Nigdy nie rzuca: zła wiadomość strony to wpis w logu, nie wyjątek.
     /// </summary>
     public static PageMessageResult Parse(string? json)
@@ -92,7 +95,8 @@ public static class PageProtocol
             var isScreen = string.Equals(envelope.Type, ScreenType, StringComparison.Ordinal);
             var isBackResult = string.Equals(envelope.Type, BackResultType, StringComparison.Ordinal);
             var isTrustedKey = string.Equals(envelope.Type, TrustedKeyType, StringComparison.Ordinal);
-            if (!isScreen && !isBackResult && !isTrustedKey && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
+            var isPlayback = string.Equals(envelope.Type, PlaybackType, StringComparison.Ordinal);
+            if (!isScreen && !isBackResult && !isTrustedKey && !isPlayback && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
             {
                 return PageMessageResult.Rejected("type");
             }
@@ -103,7 +107,7 @@ public static class PageProtocol
                 return envelope.Id is { } id ? ReadBackResult(envelope.Payload, id) : PageMessageResult.Rejected("id");
             }
 
-            // `hello`, `screen` i `trustedKey` strona wysyła z własnej inicjatywy, więc nie odpowiadają na żadne żądanie hosta.
+            // `hello`, `screen`, `trustedKey` i `playback` strona wysyła z własnej inicjatywy, więc nie odpowiadają na żadne żądanie hosta.
             if (envelope.Id is not null)
             {
                 return PageMessageResult.Rejected("id");
@@ -117,6 +121,11 @@ public static class PageProtocol
             if (isTrustedKey)
             {
                 return ReadTrustedKey(envelope.Payload);
+            }
+
+            if (isPlayback)
+            {
+                return ReadPlayback(envelope.Payload);
             }
 
             var payload = envelope.Payload;
@@ -188,6 +197,40 @@ public static class PageProtocol
             return PageMessageResult.Rejected("payload");
         }
     }
+
+    /// <summary>
+    /// Payload <c>playback</c> przez ścisłe <see cref="ContractJson.ReadOptions"/>, z tych samych powodów co <see cref="ReadScreen"/>.
+    /// Typy i obecność pól sprawdza odczyt, a wartości <see cref="IsValidPlayback"/>.
+    /// </summary>
+    private static PageMessageResult ReadPlayback(JsonElement payload)
+    {
+        try
+        {
+            return payload.Deserialize<PagePlayback>(ContractJson.ReadOptions) is { } playback && IsValidPlayback(playback)
+                ? new PageMessageResult(null, null, Playback: playback)
+                : PageMessageResult.Rejected("payload");
+        }
+        catch (JsonException)
+        {
+            return PageMessageResult.Rejected("payload");
+        }
+    }
+
+    /// <summary>
+    /// Wartości, których typ nie wyklucza, także <c>1e999</c> czytane jako nieskończoność. <see cref="PagePlayback.Duration"/> równe 0
+    /// albo ujemne przechodzi: bramka należy do <c>RatingPolicy</c> (AD-7, AD-12).
+    /// </summary>
+    private static bool IsValidPlayback(PagePlayback playback) =>
+        double.IsFinite(playback.Position) && playback.Position >= 0
+        && double.IsFinite(playback.Duration)
+        && !string.IsNullOrWhiteSpace(playback.VideoId)
+        && !IsBlank(playback.Title)
+        && !IsBlank(playback.SeriesId)
+        && playback.Season is null or >= 1
+        && playback.Episode is null or >= 1;
+
+    /// <summary>Pole opcjonalne ma wartość albo <c>null</c>: pusty tekst to nie brak wartości (AD-7).</summary>
+    private static bool IsBlank(string? value) => value is not null && string.IsNullOrWhiteSpace(value);
 
     /// <summary>
     /// Pola koperty po sprawdzonym <c>v</c> albo <c>null</c>, gdy <c>type</c>, <c>id</c> lub <c>payload</c> mają zły kształt.
@@ -280,12 +323,53 @@ public sealed record PageBackResult(bool Handled);
 /// </summary>
 public sealed record PageTrustedKey(string Key);
 
+/// <summary>Stan odtwarzacza w <see cref="PagePlayback"/>, kolejność jak w AD-7.</summary>
+public enum PagePlaybackState
+{
+    Playing,
+    Paused,
+    Ended,
+    Error,
+}
+
+/// <summary>Rodzaj tytułu w <see cref="PagePlayback"/> (AD-7).</summary>
+public enum PagePlaybackKind
+{
+    Film,
+    Episode,
+}
+
+/// <summary>
+/// <c>playback</c> ze strony (AD-7): stan czyta PageRuntime z <c>&lt;video&gt;</c>, a metadane ServiceDriver. Każde pole jest zawsze
+/// obecne, a brak wartości to <c>null</c>. Rekord jest eksportowany do schematu, więc PageRuntime bierze typ z
+/// <c>web/contracts/generated/page-playback.ts</c> (AD-16).
+/// </summary>
+/// <param name="Position">Sekundy, skończone i ≥ 0.</param>
+/// <param name="Duration">Sekundy, skończone. Nieznane to <c>0</c>, a nie <c>null</c>; bramka <c>duration</c> należy do <c>RatingPolicy</c>.</param>
+/// <param name="Title">Przy <see cref="PagePlaybackKind.Episode"/> tytuł serialu, a nie odcinka (AD-12); niepusty albo <c>null</c>.</param>
+/// <param name="VideoId">Id filmu albo odcinka, niepuste.</param>
+/// <param name="SeriesId">Id serialu; przy filmie <c>null</c>.</param>
+/// <param name="Season">Numer od 1; przy filmie albo bez wiedzy <c>null</c>.</param>
+/// <param name="Episode">Numer od 1; przy filmie albo bez wiedzy <c>null</c>.</param>
+/// <param name="LastInSeason">Ostatni znany odcinek sezonu; przy filmie albo bez wiedzy <c>null</c>.</param>
+public sealed record PagePlayback(
+    PagePlaybackState State,
+    double Position,
+    double Duration,
+    string? Title,
+    PagePlaybackKind Kind,
+    string VideoId,
+    string? SeriesId,
+    int? Season,
+    int? Episode,
+    bool? LastInSeason);
+
 /// <summary>
 /// Wynik <see cref="PageProtocol.Parse"/>: dokładnie jedno z <see cref="Hello"/>, <see cref="Screen"/>, <see cref="BackResult"/>,
-/// <see cref="TrustedKey"/> i <see cref="Reason"/> nie jest <c>null</c>. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy
+/// <see cref="TrustedKey"/>, <see cref="Playback"/> i <see cref="Reason"/> nie jest <c>null</c>. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy
 /// powodzie <c>version</c>; w pozostałych <c>null</c>. <see cref="Id"/> to <c>id</c> koperty <c>backResult</c>, jedynej odpowiedzi strony.
 /// </summary>
-public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null, PageBackResult? BackResult = null, string? Id = null, PageTrustedKey? TrustedKey = null)
+public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null, PageBackResult? BackResult = null, string? Id = null, PageTrustedKey? TrustedKey = null, PagePlayback? Playback = null)
 {
     public static PageMessageResult Rejected(string reason, int? version = null) => new(null, reason, version);
 }

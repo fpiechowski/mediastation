@@ -4,9 +4,10 @@
 // Back: `root` odpowiada `false` i wychodzi na Home, a reszta sama wraca: modal i `title` zamyka przycisk karty, `search` link `nav-home`, a `watch` historia.
 // Na `watch` OK i strzałki w bok to zaufane klawisze odtwarzacza, a reszta klawiszy nic nie robi. Widoczny przycisk pominięcia albo następnego odcinka
 // dostaje ring bez klawisza, a OK klika go zamiast pauzy. `pause` i wpisywanie należą do kolejnych wpisów.
+// Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
 import type { PageAction } from '../../../contracts/generated/page-action';
 import type { PageScreen } from '../../../contracts/generated/page-screen';
-import type { ServiceDriver } from '../../runtime/driver';
+import type { PlaybackInfo, ServiceDriver } from '../../runtime/driver';
 import type { FocusEngine, FocusRow } from '../../runtime/focus';
 
 const ROW = '[data-uia^="carousel-row-section"]';
@@ -43,6 +44,7 @@ const WATCH_VIEW = '[data-uia="watch-video"]';
 const MEMBER_PAGE = 'a[data-uia="nav-home"]';
 const LANGUAGE_PREFIX = /^\/[a-z]{2}(-[a-z]{2})?(?=\/|$)/i;
 const WATCH_PATH = /^\/watch(\/|$)/i;
+const WATCH_ID = /^\/watch\/(\d+)/i;
 const TITLE_PATH = /^\/title(\/|$)/i;
 const SEARCH_PATH = /^\/search(\/|$)/i;
 const BROWSE_PATH = /^\/(browse|latest|games)(\/|$)/i;
@@ -248,6 +250,68 @@ function syncPrompt(document: Document, focus: FocusEngine): HTMLElement | null 
   return prompt;
 }
 
+// Nieudokumentowane API, więc wszystkie pola są niepewne: typy lokalne, bez założeń o kształcie.
+interface PlayerEpisode {
+  readonly id?: unknown;
+  readonly seq?: unknown;
+}
+
+interface PlayerSeason {
+  readonly seq?: unknown;
+  readonly episodes?: readonly PlayerEpisode[];
+}
+
+interface PlayerVideo {
+  readonly type?: unknown;
+  readonly title?: unknown;
+  readonly id?: unknown;
+  readonly currentEpisode?: unknown;
+  readonly seasons?: readonly PlayerSeason[];
+}
+
+interface NetflixWindow {
+  readonly netflix?: {
+    readonly appContext?: {
+      readonly state?: {
+        readonly playerApp?: {
+          getState?(): { readonly videoPlayer?: { readonly videoMetadata?: Readonly<Record<string, { readonly _metadataObject?: { readonly video?: PlayerVideo } }>> } };
+        };
+      };
+    };
+  };
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+/** Identyfikator z modelu to liczba albo tekst; host dostaje tekst. */
+function idOrNull(value: unknown): string | null {
+  return typeof value === 'number' ? String(value) : textOrNull(value);
+}
+
+function seqOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : null;
+}
+
+function listOf<T>(value: readonly T[] | undefined): readonly T[] {
+  return Array.isArray(value) ? (value as readonly T[]) : [];
+}
+
+/** Numery odcinka albo `null`, gdy odcinka nie ma w `seasons` albo jego `seq` jest zły. Model nie mówi o niewyemitowanych, więc `lastInSeason` to ostatni znany. */
+function episodePlace(video: PlayerVideo, videoId: string): Pick<PlaybackInfo, 'season' | 'episode' | 'lastInSeason'> {
+  for (const season of listOf(video.seasons)) {
+    const episodes = listOf(season.episodes);
+    const found = episodes.find((candidate) => String(candidate.id) === videoId);
+    if (found === undefined) continue;
+    const seasonNumber = seqOrNull(season.seq);
+    const episodeNumber = seqOrNull(found.seq);
+    if (seasonNumber === null || episodeNumber === null) break;
+    return { season: seasonNumber, episode: episodeNumber, lastInSeason: episodes.every((other) => (seqOrNull(other.seq) ?? 0) <= episodeNumber) };
+  }
+  return { season: null, episode: null, lastInSeason: null };
+}
+
 export const netflixDriver: ServiceDriver = {
   // Pierwsze dopasowanie wygrywa. Tekst `body` czytamy tylko na `/watch` bez `video`, czyli w ładowaniu i na ekranie, którego
   // struktury nie znamy: tytuł ze zdaniem limitu może dać chwilowe `limit`, które znika po starcie `video`.
@@ -424,5 +488,27 @@ export const netflixDriver: ServiceDriver = {
   // Zaufany klawisz drogi `trustedKey` ma dojść do odtwarzacza, a tutaj nie da się go odróżnić od surowego, więc `/watch` przepuszcza oba.
   passesRawKeys({ location }) {
     return WATCH_PATH.test(pathOf(location));
+  },
+
+  // Model zna tylko `/watch`: podgląd na `/browse` i w modalu ma `<video>`, ale nie jest odtwarzaniem. Inny `type`, np. zwiastun, nie ma znanego `kind`, a `film` zgadnięty przy serialu dałby fałszywy klucz.
+  playbackInfo({ document, location }) {
+    const id = WATCH_ID.exec(pathOf(location))?.[1];
+    if (id === undefined) return null;
+    try {
+      const state = (document.defaultView as NetflixWindow | null)?.netflix?.appContext?.state?.playerApp?.getState?.();
+      const video = state?.videoPlayer?.videoMetadata?.[id]?._metadataObject?.video;
+      if (video === undefined) return null;
+      // Ten sam wynik co `screen`: `limit` z tekstu `body` na `/watch` bez `<video>` nie ma elementu `ERROR`, a fakt nie może zostać na `playing`.
+      const screen = netflixDriver.recognizeScreen({ document, location })?.name;
+      const failed = screen === 'error' || screen === 'limit';
+      const title = textOrNull(video.title);
+      if (video.type === 'movie') return { title, kind: 'film', videoId: id, seriesId: null, season: null, episode: null, lastInSeason: null, failed };
+      if (video.type !== 'show') return null;
+      // Adres `/watch/<jbv>` przed podmianą niesie id serialu, a fakt ma mieć id odcinka.
+      const videoId = idOrNull(video.currentEpisode) ?? id;
+      return { title, kind: 'episode', videoId, seriesId: idOrNull(video.id), ...episodePlace(video, videoId), failed };
+    } catch {
+      return null;
+    }
   },
 };

@@ -108,6 +108,13 @@ internal sealed partial class BrowserHost
             return;
         }
 
+        // Bez PageAnswered, jak `screen`: fakt może przyjść ze starego dokumentu.
+        if (parsed.Playback is { } playback)
+        {
+            OnPlayback(session, playback);
+            return;
+        }
+
         if (parsed.BackResult is { } back)
         {
             OnBackResult(session, parsed.Id!, back);
@@ -135,6 +142,28 @@ internal sealed partial class BrowserHost
             ["webdriver"] = hello.Webdriver,
         });
         session.PageAnswered();
+    }
+
+    /// <summary>
+    /// Fakt <c>playback</c> (AD-7): wpis w logu aplikacji, jedynym miejscu z tytułem i identyfikatorami, a decyzje należą do Orchestratora.
+    /// </summary>
+    private void OnPlayback(Session session, PagePlayback playback)
+    {
+        _log.Info(Src, "pagePlayback", new Dictionary<string, object?>
+        {
+            ["appId"] = session.AppId,
+            ["state"] = JsonNamingPolicy.CamelCase.ConvertName(playback.State.ToString()),
+            ["position"] = playback.Position,
+            ["duration"] = playback.Duration,
+            ["title"] = playback.Title,
+            ["kind"] = JsonNamingPolicy.CamelCase.ConvertName(playback.Kind.ToString()),
+            ["videoId"] = playback.VideoId,
+            ["seriesId"] = playback.SeriesId,
+            ["season"] = playback.Season,
+            ["episode"] = playback.Episode,
+            ["lastInSeason"] = playback.LastInSeason,
+        });
+        _post(new PagePlaybackReported(session.AppId, playback));
     }
 
     /// <summary>

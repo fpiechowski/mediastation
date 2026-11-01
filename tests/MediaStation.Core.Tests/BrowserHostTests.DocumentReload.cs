@@ -385,7 +385,7 @@ public partial class BrowserHostTests
     }
 
     [Theory]
-    [InlineData("__msBridge", """{"v":1,"type":"playback","id":null,"payload":{}}""")]
+    [InlineData("__msBridge", """{"v":1,"type":"bogus","id":null,"payload":{}}""")]
     [InlineData("__msBridge", """{"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0","webdriver":false}}""")]
     [InlineData("__msBridge", """{"v":1,"type":"hello","id":"7","payload":{"service":"netflix","driverVersion":"0","webdriver":false}}""")]
     [InlineData("__msBridge", "junk")]

@@ -857,3 +857,32 @@ location: tools/check-netflix-dpad.ps1, krok 15b
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ok-pomija-czoowke-i-przechodzi-do-nastepnego-odcink-plan.md`
 reason: Sonda na kafelku 0 znalazła `player-skip-intro` przy ok. 125 s, a kontrola na kafelku 1 nie miała go w DOM na żadnym z 23 przewinięć tego samego odcinka. Rozstrzygnie pilot przy odbiorze: odcinek z czołówką, ring bez klawisza, OK przewija za czołówkę.
 status: open
+
+### DW-98: Sezon w trakcie emisji daje `lastInSeason: true` przy ostatnim dostępnym odcinku, więc pod AD-12 może powstać przedwczesna karta.
+origin: spec-deferred 2b9fa24a75c6
+location: web/page/drivers/netflix/driver.ts, `episodePlace`
+source_spec: `tickets/epic-netflix-dpad/tickets/story-fakty-playback-trafiaja-do-orchestratora-w-ksztacie-ad-7-plan.md`
+reason: Model odtwarzacza nie mówi o niewyemitowanych odcinkach, a AD-12 zakłada `null` tylko bez wiedzy. Na żywo `lastInSeason: true` nie wystąpiło, bo żadna karta nie była ostatnim odcinkiem sezonu; pilnuje tego `npm test`.
+status: open
+
+### DW-99: Zmiana lub usunięcie modelu odtwarzacza odcina wszystkie fakty `playback` po cichu, bo bez `kind` nic nie idzie.
+origin: spec-deferred 46d144234d40
+location: web/page/drivers/netflix/driver.ts, `playbackInfo`
+source_spec: `tickets/epic-netflix-dpad/tickets/story-fakty-playback-trafiaja-do-orchestratora-w-ksztacie-ad-7-plan.md`
+severity: medium
+reason: Model to nieudokumentowane API, a fallback z DOM jest zakazany. Zobaczy to tylko `tools/check-netflix-playback.ps1` albo `--smoke`; w logu produktu brak faktu nie zostawia śladu.
+status: open
+
+### DW-100: Końcowy `paused` przy następnym odcinku w tym samym dokumencie może mieć pozycję nowego odcinka, gdy `<video>` wyzeruje się przed zmianą `videoId` w modelu.
+origin: spec-deferred 65cdd5eafbca
+location: web/page/runtime/playback.ts, `check`
+source_spec: `tickets/epic-netflix-dpad/tickets/story-fakty-playback-trafiaja-do-orchestratora-w-ksztacie-ad-7-plan.md`
+reason: `seen` czyta bieżące `<video>` przed porównaniem stanu, a kolejność podmiany adresu, modelu i `currentTime` przy starcie następnego odcinka nie jest zmierzona, bo sam start następnego odcinka należy do odbioru epiki (7.14). Dotyczy tylko jednego faktu; poprzednie fakty `playing` mają właściwą pozycję.
+status: open
+
+### DW-101: Pierwszy fakt następnego odcinka w tym samym dokumencie może nieść pozycję, długość albo `ended` poprzedniego, gdy adres i model zmienią się przed `<video>`.
+origin: spec-deferred fac6e61c3972
+location: web/page/runtime/playback.ts, `check`
+source_spec: `tickets/epic-netflix-dpad/tickets/story-fakty-playback-trafiaja-do-orchestratora-w-ksztacie-ad-7-plan.md`
+reason: `check` po zmianie `videoId` woła `finish()` i czyta `seen` z tego samego `<video>`. Przy takiej kolejności fakt z nowym `videoId` ma starą pozycję przez najwyżej 30 s, a pod AD-12 odcinek z `position/duration >= 0.9` może liczyć się jako obejrzany. Kolejność nie jest zmierzona, a test podmienia element i metadane razem. Rozstrzygnie pierwszy `pagePlayback` po przejściu na następny odcinek w odbiorze epiki: `position` bliskie 0 obala to zgłoszenie.
+status: open

@@ -144,6 +144,8 @@ public sealed partial class Orchestrator
             CdpLost lost => OnLiveFailure(lost.AppId),
             PageVersionRejected rejected => OnLiveFailure(rejected.AppId),
             PageBackAnswered answered => OnBackAnswered(answered),
+            // Sam fakt, bez zmiany stanu (AD-7). Rozszerzą to epic-do-oceny (bufor do `StoreLoaded` i `RatingPolicy`, AD-12) i wpis 21 tego epiku (tytuł na kafelku, R14).
+            PagePlaybackReported => OrchestratorResult.None,
             TimerElapsed elapsed => OnTimerElapsed(elapsed),
             CommandCompleted completed => OnCommandCompleted(completed),
             CommandFailed failed => OnCommandFailed(failed),

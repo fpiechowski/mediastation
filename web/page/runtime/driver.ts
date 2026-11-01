@@ -1,5 +1,6 @@
 // Kontrakt ServiceDrivera (AD-6): driver widzi tylko to API, bez CDP, bez `__ms*` i bez bindingu.
 import type { PageAction } from '../../contracts/generated/page-action';
+import type { PagePlayback } from '../../contracts/generated/page-playback';
 import type { PageScreen } from '../../contracts/generated/page-screen';
 import type { FocusEngine } from './focus';
 
@@ -20,6 +21,9 @@ export interface ScreenContext {
   readonly location: { readonly pathname: string };
 }
 
+/** Co o bieżącym tytule wie driver. `failed`: ekran błędu usługi, którego nie widać w `<video>`. */
+export type PlaybackInfo = Pick<PagePlayback, 'title' | 'kind' | 'videoId' | 'seriesId' | 'season' | 'episode' | 'lastInSeason'> & { failed: boolean };
+
 export interface ServiceDriver {
   onAction(key: PageAction['key'], api: DriverApi): void;
   /** `true`, gdy ekran obsłużył Back; `false` tylko na ekranie `root`. */
@@ -30,6 +34,8 @@ export interface ServiceDriver {
   onScreen(screen: PageScreen, api: DriverApi): void;
   /** Okresowe sprawdzenie zmian bez mutacji `childList`, np. przycisku pokazanego klasą. Bez tej metody runtime nie ma timera. */
   onTick?(api: DriverApi): void;
+  /** Metadane odtwarzanego tytułu albo `null`, gdy nic nie gra albo ich nie znamy: wtedy nie ma faktu `playback`. Bez tej metody runtime nie ma timera. */
+  playbackInfo?(context: ScreenContext): PlaybackInfo | null;
   /** `true`: surowe klawisze nawigacji mają dojść do strony, bo ten ekran obsługuje je sam. */
   passesRawKeys(context: ScreenContext): boolean;
 }
