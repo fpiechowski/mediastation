@@ -209,7 +209,6 @@ public static class ConfigValidation
     // ── Reguły semantyczne ────────────────────────────────────────────────────
 
     // \z, nie $: w .NET `$` pasuje też przed końcowym \n („0x26\n” wywaliłby Convert.ToInt32).
-    private static readonly Regex KebabCase = new(@"^[a-z][a-z0-9]*(-[a-z0-9]+)*\z", RegexOptions.CultureInvariant);
     private static readonly Regex BackPolicy = new(@"^(home|key:[A-Za-z0-9]+)\z", RegexOptions.CultureInvariant);
     private static readonly Regex HidKey = new(@"^0x([0-9A-Fa-f]{1,4}):0x([0-9A-Fa-f]{1,4})\z", RegexOptions.CultureInvariant);
 
@@ -265,7 +264,7 @@ public static class ConfigValidation
             CheckTitleAndIcon(entry, entryPath, errors);
 
             var idPath = JsonErrorPath.Property(entryPath, "id");
-            if (!KebabCase.IsMatch(entry.Id))
+            if (!AppIdRule.IsValid(entry.Id))
             {
                 errors.Add(idPath, $"id {Quote(entry.Id)} nie jest w kebab-case (np. „netflix”, „plex-htpc”)");
             }
@@ -278,7 +277,7 @@ public static class ConfigValidation
             {
                 case WebApp web:
                     // `service` jest segmentem ścieżki `page/drivers/<service>` (AD-6), więc obowiązuje kebab-case jak `id`.
-                    if (!KebabCase.IsMatch(web.Service))
+                    if (!AppIdRule.IsValid(web.Service))
                     {
                         errors.Add(
                             JsonErrorPath.Property(entryPath, "service"),

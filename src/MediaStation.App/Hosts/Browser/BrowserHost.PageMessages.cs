@@ -166,6 +166,7 @@ internal sealed partial class BrowserHost
             ["webdriver"] = hello.Webdriver,
         });
         session.PageAnswered();
+        _post(new PageHelloAccepted(session.AppId, hello));
 
         // Każde przyjęte `hello`, także ze zwykłej nawigacji: `pause` sprzed niej trafiło w stary dokument, a nowy może ruszyć sam. PageRuntime rejestruje handlery przed `hello`.
         ReportSessionReady(session);

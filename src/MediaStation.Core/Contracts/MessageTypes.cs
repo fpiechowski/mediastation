@@ -51,6 +51,7 @@ public static class MessageTypes
         typeof(PageCloseReady),
         typeof(PagePrepareCloseDropped),
         typeof(PageSessionReady),
+        typeof(PageHelloAccepted),
         typeof(PagePlaybackReported),
         typeof(PageTextFocusReported),
         typeof(TimerElapsed),

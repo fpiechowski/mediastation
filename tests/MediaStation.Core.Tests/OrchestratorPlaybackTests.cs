@@ -60,6 +60,24 @@ public class OrchestratorPlaybackTests
         Assert.Null(result.BackResolved);
     }
 
+    // Fakt `PageHelloAccepted` czyta tryb --smoke; tryb główny nie może się od niego zmienić.
+    [Theory]
+    [InlineData("notRunning", AppLifecycleState.NotRunning)]
+    [InlineData("starting", AppLifecycleState.Starting)]
+    [InlineData("foreground", AppLifecycleState.Foreground)]
+    [InlineData("background", AppLifecycleState.Background)]
+    [InlineData("stopping", AppLifecycleState.Stopping)]
+    [InlineData("failed", AppLifecycleState.Failed)]
+    public void Accepted_hello_changes_no_state_and_gives_no_commands(string state, AppLifecycleState expected)
+    {
+        var orchestrator = In(state);
+
+        AssertNone(orchestrator.Handle(new PageHelloAccepted("netflix", new PageHello("netflix", "0.0.0", false))));
+        AssertNone(orchestrator.Handle(new PageHelloAccepted("netflix", new PageHello("plex", "0.0.0", true))));
+
+        Assert.Equal(expected, StateOf(orchestrator.Handle(new OrchestratorStarted()).Snapshot!, "netflix"));
+    }
+
     private static AppSnapshot Netflix(OrchestratorResult result) => Netflix(Assert.IsType<ShellSnapshot>(result.Snapshot));
 
     private static AppSnapshot Netflix(ShellSnapshot snapshot) => snapshot.Apps.Single(app => app.AppId == "netflix");

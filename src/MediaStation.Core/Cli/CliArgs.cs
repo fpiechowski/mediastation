@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MediaStation.Core.Config;
 
 namespace MediaStation.Core.Cli;
 
@@ -19,7 +20,7 @@ public abstract record CliMode
         public override string LogName => "run";
     }
 
-    /// <summary>Smoke test wskazanej aplikacji (AD-13); dziś rozpoznawany, ale nieobsługiwany.</summary>
+    /// <summary>Smoke test wskazanej aplikacji (AD-13); <paramref name="AppId"/> spełnia <see cref="AppIdRule"/>.</summary>
     public sealed record Smoke(string AppId) : CliMode
     {
         public override string LogName => "smoke";
@@ -48,7 +49,8 @@ public abstract record CliParseResult
 /// Czysty parser argumentów CLI (AD-3: bez I/O). Rozpoznaje dokładnie trzy kształty, z rozróżnianiem wielkości liter:
 /// brak argumentów → <see cref="CliMode.Run"/>; <c>--calibrate-input</c> → <see cref="CliMode.CalibrateInput"/>;
 /// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
-/// z polskim powodem; <c>appId</c> nie jest sprawdzany względem <c>apps.json</c>.
+/// z polskim powodem. <c>appId</c> musi spełniać <see cref="AppIdRule"/>, tak jak <c>id</c> w <c>apps.json</c>, więc
+/// <c>--smoke " "</c> nie jest trybem; to, czy taka aplikacja jest w <c>apps.json</c>, sprawdza dopiero tryb Smoke.
 /// </summary>
 public static class CliArgs
 {
@@ -98,6 +100,11 @@ public static class CliArgs
             if (appId[0] == '-')
             {
                 return new CliParseResult.Invalid(AppIdStartsWithDashReason);
+            }
+
+            if (!AppIdRule.IsValid(appId))
+            {
+                return new CliParseResult.Invalid($"appId „{appId}” nie jest w kebab-case (np. „netflix”, „plex-htpc”)");
             }
 
             return args.Count == 2

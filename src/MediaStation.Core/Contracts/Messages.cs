@@ -141,6 +141,12 @@ public sealed record PagePrepareCloseDropped(string AppId, long CmdId, string Re
 public sealed record PageSessionReady(string AppId) : Event;
 
 /// <summary>
+/// Host przyjął <c>hello</c> strony (AD-7), tuż przed <see cref="PageSessionReady"/>. W odróżnieniu od niego nie przychodzi po reconnekcie do tego samego
+/// dokumentu ani po adopcji, więc dowodzi samego <c>hello</c> i niesie jego dane. Czyta go tryb <c>--smoke</c> (AD-13); Orchestrator go ignoruje.
+/// </summary>
+public sealed record PageHelloAccepted(string AppId, PageHello Hello) : Event;
+
+/// <summary>
 /// Strona zgłosiła fakt <c>playback</c> (AD-7), także ze starego dokumentu i z <see cref="PagePlayback.Duration"/> równym 0. Orchestrator
 /// bierze z niego tytuł na kafelek (R14), a stan aplikacji się nie zmienia. <c>RatingPolicy</c> dopisuje epic-do-oceny (AD-12).
 /// </summary>
