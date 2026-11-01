@@ -39,8 +39,9 @@ describe('fixture-guard: każdy HTML pod drivers/ i każdy plik w fixtures/', ()
   });
 
   // Ticket: `limit` i `error` są odtworzone ręcznie i oznaczone w pliku, a reszta to wynik oczyszczania z nazwą swojego ekranu.
+  // Nazwa pliku to ekran, a po myślniku jego stan (`watch-skip-intro`), bo sanitizer przyjmuje jako ekran tylko litery.
   it.each(fixtures)('%s ma w pierwszej linii znacznik pochodzenia', (path) => {
-    const screen = basename(path, '.html');
+    const screen = basename(path, '.html').split('-')[0]!;
     const marker = ['limit', 'error'].includes(screen) ? /^<!-- Odtworzone ręcznie ze struktury / : new RegExp(`^<!-- Zrzut oczyszczony: ${screen}, `);
     expect(readFileSync(join(root, path), 'utf8')).toMatch(marker);
   });

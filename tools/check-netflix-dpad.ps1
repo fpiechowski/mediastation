@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-    Story 7.7, 7.9, 7.10, 7.11, 7.12 and 7.13 check (AD-1, AD-6, AD-7, AD-8): the ring stands on the remembered profile of the gate with no key and
+    Story 7.7, 7.9, 7.10, 7.11, 7.12, 7.13 and 7.14 check (AD-1, AD-6, AD-7, AD-8): the ring stands on the remembered profile of the gate with no key and
     no click, arrows move the injected focus ring over the rows and cards of /browse on Netflix, scroll the carousel, stay inside
     an open modal, reach the header, the search field and the results of /search, raw keys do nothing, the idle cursor hides, the
     physical mouse still works, the ring stands on the main action of the error screens and of the login page, Back leaves each
-    screen the way a TV remote does and on /watch OK pauses and resumes while the side arrows skip 10 s, live on this machine, on a
-    copy of the Netflix profile.
+    screen the way a TV remote does, on /watch OK pauses and resumes while the side arrows skip 10 s, and with -EpisodePrompts OK
+    uses the skip and next-episode buttons of the player, live on this machine, on a copy of the Netflix profile.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. The published app is copied to %TEMP% and runs a throwaway web tile `netflix-dpad-check`
@@ -14,12 +14,13 @@
     stays off. While `foreground.lock` of the pause measurement names a live process the script waits.
 
     The check is strictly separate from the product: CDP connections with `Runtime.evaluate`, for the raw keys of steps 7
-    and 8 only `Input.dispatchKeyEvent`, and for the probe only `Input.insertText`, `Page.navigate` and, at the end of step 16,
-    `Network.clearBrowserCookies` on the copy; never `Runtime.enable`. In step 14g the probe calls `__msBridge` the way a foreign page can. Keys of the remote are injected with `keybd_event`, using the
+    and 8 only `Input.dispatchKeyEvent`, and for the probe only `Input.insertText`, `Page.navigate` and, at the end of step 17,
+    `Network.clearBrowserCookies` on the copy; never `Runtime.enable`. In step 14g the probe calls `__msBridge` the way a foreign page can, and in step 15 the probe alone
+    uses `netflix...seek`, watches the player and clicks `watch-credits-seamless-button`. Keys of the remote are injected with `keybd_event`, using the
     codes of the user's `input.json`. The mouse is `SetCursorPos` and `mouse_event`. Outside step 2 a profile on the gate is picked
     by a click of this probe on the tile with the ring, or on the first one without a ring, in the copy only; the product never
     picks one, and only the remote's OK of step 2 picks a profile other than the first. The check starts no title except the one of a
-    `progress-card`, which is already in the account's history, by address in steps 13d and 14. It never clicks `add-to-my-list` or a rating; the
+    `progress-card`, which is already in the account's history, by address in steps 13d, 14 and 15, and in step 15 the episode of -IntroEpisodeId. It never clicks `add-to-my-list` or a rating; the
     detail modal plays its own preview while open. Titles, profile names, addresses, the typed
     letter and the identifier in the `data-uia` of a tile are not read into `measurements.jsonl`: the state strips that identifier
     and compares it on the page only, and the end of the run looks for a 26-character identifier in the evidence and in the app's
@@ -27,7 +28,7 @@
 
       1. Start: OK on the tile, `pageHello {service: netflix, webdriver: false}`. A login form or the limit screen ends the run
          with code 2.
-      2. Gate, when the start gives one; without it steps 2, 12a, the gate of 13e and the gate of 16 do not apply and the exit code is 2.
+      2. Gate, when the start gives one; without it steps 2, 12a, the gate of 13e and the gate of 17 do not apply and the exit code is 2.
          First the document the start gave: 3 s with no key, the ring on the tile of the stored key or, without one, on tile 0, the
          same address, 0 tile clicks, 0 cards.
          Then the probe removes the key and opens /profiles, a new document. 3 s later, with no key: the ring on tile 0, the same address,
@@ -119,10 +120,36 @@
          g. The probe calls `__msBridge` with `trustedKey {key: Escape}`: `trustedKeyRejected` +1, `keydown` unchanged, no new
             `pageScreen`. `trustedKeyRejected` is an allowed warning, exactly once in the run.
          h. `keydown` equals the `trustedKeyDispatched` of this document. The probe zeroes it, because the player's keys are expected
-            here and step 15 still checks silence, and /browse with cards leaves the player.
-     15. Home: foreground>background. No `[MediaStation]` page entry, `keydown` 0, `navigator.webdriver` false, no warn or error
+            here and step 16 still checks silence, and /browse with cards leaves the player.
+     15. Episode prompts, only with -EpisodePrompts, because the step seeks on the real account; without it a "not applicable" entry
+         in the evidence and the exit code stays. With it, a part that cannot run has its reason in the evidence and in the verdict,
+         and the exit code is 2. It needs a `progress-card` of a series: `control-episodes` or `control-next` in the player after the
+         mouse moves, or `dropdown-toggle` on /title. A film, or no seek API of the player, does not apply. The evidence gets numbers,
+         booleans and the `data-uia` of the buttons; the numbers of the episodes stay in variables, and -IntroEpisodeId comes only from
+         the command line. Run it at most 3 times per implementation: each run moves the account's position by about 22 s.
+         The check runs on the remembered tile of step 2, not necessarily the profile the id of -IntroEpisodeId came from, and that id on
+         an episode with no history in the check's profile adds a continue-watching entry there.
+         a. /watch/<jbv> of the card: the episode from the address and its start position t0.
+         b. Intro, on -IntroEpisodeId or else on the card's episode: seek every 15 s up to 340 s, 2.2 s a step from the landing, up to
+            a visible `player-skip-*`, with a sample of each step in the evidence. None: that part does not apply. Found: within 1 s one
+            ring on it with no key and no click, its coordinates within 1 px before and after the ring. Screenshot
+            `prompt-intro.png`. OK: `pageActionDelivered` +1, `trustedKeyDispatched` +0, `paused` unchanged, `t` grows over the time
+            passed, the button goes. Within 1 s 0 rings. OK: `paused` true, `Space` +1. OK: `paused` false. Back to that episode's
+            start and 22 s of play.
+         c. Next episode, on the card's episode: the probe's capture on `window` stops only clicks on
+            `[data-uia^="next-episode-seamless-button"]`, because otherwise the episode would change on the real account. Seek from
+            d - 300 every 15 s up to the button; its countdown starts the next episode after 5-10 s, even after `video.pause()`, so from
+            there the probe has 4 s. Within 2 s one ring on it with no key, its coordinates within 1 px before and after the ring.
+            Screenshot `prompt-next.png`. OK: 1 caught click, `trustedKeyDispatched` +0, the same address. The probe clicks
+            `watch-credits-seamless-button` in `finally`, and a timer on the page does it at 3.5 s whatever this script is doing.
+            Within 1 s 0 rings. OK: `paused` true. OK: `paused` false.
+         d. Back to t0 and 22 s of play: the same episode in the address and `t` within 30 s of t0, or FAIL saying that the account
+            needs checking. When the next episode did start: back to the card's episode, t0, 22 s of play and a problem saying that
+            the position of the next episode needs checking. Then /browse with cards.
+         No physical remote and no TV here, and the next episode itself does not start: the whole-epic acceptance checks those.
+     16. Home: foreground>background. No `[MediaStation]` page entry, `keydown` 0, `navigator.webdriver` false, no warn or error
          in the log except `appIconMissing`, that `backTimeout` and that `trustedKeyRejected`.
-     16. Restart on the same copy: the app closes, a second run starts the tile, the gate has the ring on the remembered tile with no
+     17. Restart on the same copy: the app closes, a second run starts the tile, the gate has the ring on the remembered tile with no
          key; a start that draws no gate gets /profiles, a new document of the probe, for the same check, and the verdict and `summary` say so. Then `Network.clearBrowserCookies` on the copy and /browse: after the deadline `pageScreen error` on the login page, the
          ring on `continue-button`, no click and no focus in a form field. Screenshot `ring-login.png`.
 
@@ -131,6 +158,9 @@
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1 -EpisodePrompts -IntroEpisodeId <number of an episode with an intro>
 #>
 param(
     [string]$MediaStation = '',
@@ -138,7 +168,9 @@ param(
     [ValidateRange(10, 120)][int]$HelloSeconds = 45,
     [ValidateRange(10, 300)][int]$CardsSeconds = 60,
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
-    [string]$EvidenceDir = ''
+    [string]$EvidenceDir = '',
+    [switch]$EpisodePrompts,
+    [ValidatePattern('^\d*$')][string]$IntroEpisodeId = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -174,6 +206,17 @@ $CursorHiddenSeconds = 4
 $ProbeLetter = 'a'
 $IconUia = 'navigation+actions+search+icon'
 $FieldUia = 'navigation+actions+search+input'
+# Step 15. The product's own selectors, one group of its button each, so the probe can tell them apart and stop only the second one.
+$SkipSelector = '[data-uia^="player-skip-"]'
+$NextSelector = '[data-uia^="next-episode-seamless-button"]'
+$IntroScanStepSeconds = 15
+$IntroScanLastSeconds = 340
+$PromptScanStepWaitSeconds = 2.2
+$NextScanFromEndSeconds = 300
+# The scan stops short of the end: playing past it would start the next episode.
+$NextScanStopFromEndSeconds = 20
+$ReturnPlaySeconds = 22
+$ReturnToleranceSeconds = 30
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
 # tools/pause-measure.ps1: the same caches stay out of a profile copy.
@@ -232,6 +275,9 @@ $script:notApplicable = ''
 $script:noGate = ''
 $runIds = New-Object System.Collections.Generic.List[int]
 $injectPower = Join-Path $PSScriptRoot 'inject-power.ps1'
+
+# Parts of step 15 that could not run: with -EpisodePrompts they give code 2 at the very end, and never hide a problem.
+$promptGaps = New-Object System.Collections.Generic.List[string]
 
 # Guard: this script only ever writes to its own copy of the profile.
 if ((Split-Path -Leaf $profileDir) -ne 'netflix-dpad-check' -or $profileDir -ieq $sourceProfile) { throw "Refusing to use profile $profileDir." }
@@ -816,6 +862,100 @@ $WatchProbeTemplate = @'
 })()
 '@
 
+# Step 15, on the page, because a key press, a log read and a screenshot of this script can take a large part of the 4 s of the
+# next-episode button. The state lives on the wrapper of console.info, so the check adds no key to window, and it holds numbers,
+# booleans and the data-uia of the buttons. It uses the product's rule for visible, so it sees the moment the product can. `before`
+# is the last box with no ring, also of the button still hidden: a tick of the product can come between two ticks of this one.
+# `clicks` counts every click on the group, so an automatic click shows up. Only with __GUARDED__ true: the capture stops the click,
+# and the timer ends the button at 3.5 s through the credits or, without them, with a seek back to __SEEK_MS__.
+$PromptWatchTemplate = @'
+(() => {
+  const f = console.info;
+  if (f.msPromptTimer) clearInterval(f.msPromptTimer);
+  const selector = '__SELECTOR__';
+  const guarded = __GUARDED__;
+  const deadlineMs = 3500;
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const ringed = (e) => e.style.getPropertyValue('box-shadow') === want && e.style.getPropertyPriority('box-shadow') === 'important';
+  const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && getComputedStyle(e).visibility !== 'hidden'; };
+  const buttons = () => { const view = document.querySelector('[data-uia="watch-video"]'); return view ? [...view.querySelectorAll(selector)] : []; };
+  const s = { seenAt: null, uia: null, ringAt: null, ringMs: null, before: null, after: null, clicks: 0, intercepted: 0, interceptedUia: null, creditsAt: null, creditsMs: null, creditsAuto: false, seekAuto: false };
+  f.msPrompt = s;
+  let since = null;
+  let lastCredits = -1000;
+  f.msCredits = (auto) => {
+    const now = performance.now();
+    if (now - lastCredits < 1000) return true;
+    const credits = document.querySelector('[data-uia="watch-credits-seamless-button"]');
+    if (!credits) return false;
+    lastCredits = now;
+    if (s.creditsAt === null) { s.creditsAt = now; s.creditsMs = s.seenAt === null ? null : now - s.seenAt; s.creditsAuto = !!auto; }
+    credits.click();
+    return true;
+  };
+  const seekBack = () => {
+    const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer;
+    const ids = v.getAllPlayerSessionIds();
+    v.getVideoPlayerBySessionId(ids.find((i) => i.indexOf('watch') === 0) || ids[0]).seek(__SEEK_MS__);
+  };
+  f.msPromptTimer = setInterval(() => {
+    const all = buttons();
+    const button = all.find(shown);
+    const now = performance.now();
+    if (!button) {
+      since = null;
+      if (s.ringAt === null && all[0] && all[0].getBoundingClientRect().width > 0) s.before = box(all[0]);
+      return;
+    }
+    if (since === null) since = now;
+    if (s.seenAt === null) { s.seenAt = now; s.uia = button.getAttribute('data-uia'); }
+    if (s.ringAt === null) {
+      if (ringed(button)) { s.ringAt = now; s.ringMs = now - s.seenAt; s.after = box(button); } else s.before = box(button);
+    }
+    if (guarded && now - since >= deadlineMs && !f.msCredits(true)) {
+      try { seekBack(); s.seekAuto = true; since = now; } catch (e) { s.seekAuto = false; }
+    }
+  }, 40);
+  f.msPromptNow = () => {
+    const rings = [...document.querySelectorAll('[style*="box-shadow"]')].filter(ringed);
+    return { now: performance.now(), visible: buttons().some(shown), inDom: buttons().length, rings: rings.length, ringUia: rings.length === 1 ? rings[0].getAttribute('data-uia') : null };
+  };
+  if (!f.msPromptClicks) {
+    f.msPromptClicks = (e) => {
+      const hit = e.target && e.target.closest ? e.target.closest(f.msPromptSelector) : null;
+      if (!hit) return;
+      f.msPrompt.clicks++;
+      if (!f.msPromptGuarded) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      f.msPrompt.intercepted++;
+      f.msPrompt.interceptedUia = hit.getAttribute('data-uia');
+    };
+    window.addEventListener('click', f.msPromptClicks, true);
+  }
+  f.msPromptSelector = selector;
+  f.msPromptGuarded = guarded;
+  return true;
+})()
+'@
+$PromptStateExpression = 'JSON.stringify(console.info.msPrompt?Object.assign({},console.info.msPrompt,console.info.msPromptNow()):null)'
+$SeriesControlsExpression = @'
+[...document.querySelectorAll('[data-uia="control-episodes"], [data-uia="control-next"]')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && getComputedStyle(e).visibility !== 'hidden'; })
+'@
+$PlayerApiExpression = @'
+(() => { try { const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer; return v.getAllPlayerSessionIds().length > 0; } catch (e) { return false; } })()
+'@
+# The probe's own, never the product's: the undocumented player API, as in tools/pause-measure.ps1, in milliseconds.
+$PlayerSeekTemplate = @'
+(() => { try { const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer; const ids = v.getAllPlayerSessionIds(); v.getVideoPlayerBySessionId(ids.find((i) => i.indexOf('watch') === 0) || ids[0]).seek(__MS__); return true; } catch (e) { return false; } })()
+'@
+$EpisodeNumberExpression = "(location.pathname.match(/\/watch\/(\d+)/)||[])[1]||''"
+$VideoDurationExpression = "(()=>{const v=document.querySelector('video');return v?v.duration:null;})()"
+$ProgressCardJbvExpression = "(()=>{const a=document.querySelector('a[data-uia=""progress-card""]');return a?new URL(a.href).searchParams.get('jbv'):null;})()"
+
 # The ringed card's jbv, apart from the state, because the state goes to the evidence and this number names a title: compare only.
 $RingedJbvTemplate = @'
 (() => {
@@ -1136,6 +1276,119 @@ function Press-WatchKey {
     if ($new.Count -ne $expected -or ($expected -eq 1 -and $new[0].data.key -cne $Trusted)) { Problem "${Step}: trustedKeyDispatched x$($new.Count), keys [$(($new | ForEach-Object { $_.data.key }) -join ', ')], expected $expected of '$Trusted'" }
 }
 
+function Get-PromptState { return (Invoke-PageEvaluate -Expression $PromptStateExpression) | ConvertFrom-Json }
+
+function Install-PromptWatch {
+    # A second call on the same document replaces the first: the capture stays one listener.
+    param([string]$Selector, [bool]$Guarded, [double]$SeekBack)
+    $guard = if ($Guarded) { 'true' } else { 'false' }
+    [void](Invoke-PageEvaluate -Expression $PromptWatchExpression.Replace('__SELECTOR__', $Selector).Replace('__GUARDED__', $guard).Replace('__SEEK_MS__', [string][long]($SeekBack * 1000)))
+}
+
+function Invoke-PlayerSeek {
+    param([double]$Seconds)
+    return (Invoke-PageEvaluate -Expression $PlayerSeekTemplate.Replace('__MS__', [string][long]($Seconds * 1000))) -eq $true
+}
+
+function Get-EpisodeNumber { return [string](Invoke-PageEvaluate -Expression $EpisodeNumberExpression) }
+
+function Clear-PageKeydown {
+    # The player's keys are expected on this document, and Open-Address reads its silence.
+    [void](Invoke-PageEvaluate -Expression 'if(Array.isArray(console.info.msEntries))console.info.msKeydown=0;true')
+}
+
+function Open-PromptEpisode {
+    # A new document on /watch, playing, with the window in front; returns its probe. The address stays out of every output.
+    param($App, [IntPtr]$Window, [string]$Path, [string]$Step)
+    Clear-PageKeydown
+    $screensBefore = Get-Count -App $App -Msg 'pageScreen'
+    Open-Address -Path $Path -Step $Step
+    Wait-PageScreen -App $App -Before $screensBefore -Name 'watch' -Step $Step
+    Confirm-Recorder
+    Wait-AppFront -Window $Window -Step $Step
+    $playing = Wait-For -Seconds 30 -Condition { try { Confirm-Recorder; $probe = Get-WatchProbe; $probe.readyState -ge 3 -and $probe.paused -eq $false } catch { $false } }
+    $probe = Get-WatchProbe
+    if (-not $playing) {
+        Stop-IfBlocked
+        throw "${Step}: not playing within 30 s: readyState $($probe.readyState), paused $($probe.paused)"
+    }
+    if (-not (Test-TimeGrows -From ([double]$probe.t) -Seconds 10)) {
+        Stop-IfBlocked
+        throw "${Step}: t stands at $($probe.t)"
+    }
+    return Get-WatchProbe
+}
+
+function Test-SeriesControls {
+    # The player's controls show after the mouse moves; `control-episodes` and `control-next` exist only on a series.
+    param([IntPtr]$Window)
+    $rect = New-Object 'NetflixDpad.Native+RECT'
+    if (-not $native::GetWindowRect($Window, [ref]$rect)) { throw 'prompts: GetWindowRect failed' }
+    [void]$native::SetCursorPos([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2))
+    $found = Wait-For -Seconds 4 -Condition {
+        $native::mouse_event($MOUSEEVENTF_MOVE, 5, 0, 0, [UIntPtr]::Zero)
+        (Invoke-PageEvaluate -Expression $SeriesControlsExpression) -eq $true
+    }
+    [void]$native::SetCursorPos($rect.Left + 2, $rect.Top + 2)
+    return $found
+}
+
+function Wait-PromptSeen {
+    # One step of a scan: the watch on the page reports the button. Without its state the document changed under the scan.
+    param([double]$Seconds, [string]$Step)
+    $seen = Wait-For -Seconds $Seconds -Condition { $null -ne (Get-PromptState).seenAt }
+    if ($null -eq (Get-PromptState)) { throw "${Step}: the document changed during the scan" }
+    return $seen
+}
+
+function Restore-EpisodePosition {
+    # Back to the start position and 22 s of play, so the account keeps it. Runs in `finally`, so a failure here is a problem and not a throw.
+    param($App, [IntPtr]$Window, [string]$Episode, [double]$Start, [string]$Step)
+    try {
+        if ((Get-EpisodeNumber) -cne $Episode) {
+            Problem "${Step}: another episode started, so the position of the next episode on the account needs checking"
+            [void](Open-PromptEpisode -App $App -Window $Window -Path "/watch/$Episode" -Step "$Step-reopen")
+        }
+        if (-not (Invoke-PlayerSeek -Seconds $Start)) { Problem "${Step}: the seek back failed, so the position on the account needs checking"; return }
+        if (-not (Wait-For -Seconds 10 -Condition { Test-Near -Value ([double](Get-WatchProbe).t) -Target $Start -Tolerance 15 })) { Problem "${Step}: t is $((Get-WatchProbe).t) after the seek to $Start, so the position on the account needs checking" }
+        if ((Get-WatchProbe).paused -eq $true) { Send-Key -Vk $vks['ok']; [void](Wait-For -Seconds 3 -Condition { (Get-WatchProbe).paused -eq $false }) }
+        Start-Sleep -Seconds $ReturnPlaySeconds
+        $probe = Get-WatchProbe
+        $offset = [math]::Round([double]$probe.t - $Start, 2)
+        $same = (Get-EpisodeNumber) -ceq $Episode
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Step; start = $Start; probe = $probe; offset = $offset; sameEpisode = $same })
+        Note ("{0}: {1} s from the start after {2} s of play, same episode {3}" -f $Step, $offset, $ReturnPlaySeconds, $same)
+        if (-not $same) { Problem "${Step}: the address is another episode, so the account needs checking" }
+        if ([math]::Abs($offset) -gt $ReturnToleranceSeconds) { Problem "${Step}: $offset s from the start, expected within $ReturnToleranceSeconds, so the account needs checking" }
+        if ($probe.paused -ne $false) { Problem "${Step}: paused after the way back, so the position on the account needs checking" }
+    }
+    catch { Problem "${Step}: the way back failed, so the account needs checking: $($_.Exception.Message)" }
+}
+
+function Assert-PromptBox {
+    # The ring must not move the player: `scrollIntoView` of the ring once moved all of it by 45 px (evidence 20261101-011545).
+    param([object]$State, [string]$Step)
+    if ($null -eq $State.before -or $null -eq $State.after) { Problem "${Step}: no coordinates of the button before and after the ring"; return }
+    foreach ($name in 'x', 'y', 'w', 'h') {
+        if (-not (Test-Near -Value ([double]$State.before.$name) -Target ([double]$State.after.$name) -Tolerance 1)) { Problem "${Step}: $name of the button went from $($State.before.$name) to $($State.after.$name) with the ring" }
+    }
+}
+
+function Assert-PromptEnd {
+    # After OK used the button: 0 rings within 1 s, then OK pauses and resumes again through `Space`.
+    param($App, [string]$Step)
+    if (-not (Wait-For -Seconds 1 -Condition { (Get-WatchProbe).rings -eq 0 })) { Problem "${Step}: $((Get-WatchProbe).rings) rings 1 s after the button went" }
+    $keydownBefore = (Get-WatchProbe).keydown
+    Press-WatchKey -App $App -Key 'ok' -Trusted 'Space' -Step "$Step-pause"
+    if (-not (Wait-For -Seconds 3 -Condition { (Get-WatchProbe).paused -eq $true })) { Problem "${Step}: paused is not true within 3 s of OK" }
+    Press-WatchKey -App $App -Key 'ok' -Trusted 'Space' -Step "$Step-resume"
+    if (-not (Wait-For -Seconds 3 -Condition { (Get-WatchProbe).paused -eq $false })) { Problem "${Step}: paused is not false within 3 s of OK" }
+    $probe = Get-WatchProbe
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-end"; keydownBefore = $keydownBefore; probe = $probe })
+    if ($probe.keydown -ne ($keydownBefore + 2)) { Problem "${Step}: keydown went from $keydownBefore to $($probe.keydown), expected +2" }
+    if ($probe.rings -ne 0) { Problem "${Step}: $($probe.rings) rings after OK" }
+}
+
 function Assert-Levels {
     # The level and name only: `data` can hold an address, and problems go to measurements.jsonl. The full entry is in the app log.
     param([object[]]$Entries)
@@ -1159,6 +1412,7 @@ $RingedJbvExpression = $RingedJbvTemplate.Replace('__RING__', $ringMatch.Groups[
 $MarkExpression = $MarkTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 $MouseTargetExpression = $MouseTargetTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 $WatchProbeExpression = $WatchProbeTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
+$PromptWatchExpression = $PromptWatchTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 # The wait can be long, so the checks of what it may overwrite come after it.
 Wait-ForegroundLock
 if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" }
@@ -2288,7 +2542,7 @@ try {
         if ($after.keydown -ne $before.keydown) { Problem "watch-keys-escape: keydown went from $($before.keydown) to $($after.keydown)" }
         if ((Get-Count -App $app -Msg 'pageScreen') -ne $screensBefore) { Problem 'watch-keys-escape: a new pageScreen' }
 
-        # h. The player's keys are the only ones expected here. Open-Address reads this document's silence, and step 15 reads the next one's.
+        # h. The player's keys are the only ones expected here. Open-Address reads this document's silence, and step 16 reads the next one's.
         $dispatchedHere = (Get-Count -App $app -Msg 'trustedKeyDispatched') - $dispatchedStart
         if ($after.keydown -ne $dispatchedHere) { Problem "watch-keys: the page saw keydown x$($after.keydown) for $dispatchedHere trustedKeyDispatched" }
         [void](Invoke-PageEvaluate -Expression 'console.info.msKeydown=0;true')
@@ -2296,8 +2550,166 @@ try {
         $watchKeysRan = $true
     }
 
-    # 15. Home and the page's silence.
-    Note '=== 15. Home ==='
+    # 15. The prompts of an episode, only on request, because this step seeks on the real account.
+    Note '=== 15. episode prompts ==='
+    $episodePromptsRan = $false
+    $promptResult = [ordered]@{ requested = [bool]$EpisodePrompts; intro = $null; next = $null }
+    if (-not $EpisodePrompts) {
+        Note 'episode-prompts: not applicable, no -EpisodePrompts'
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'episode-prompts'; notApplicable = 'the run has no -EpisodePrompts' })
+    }
+    else {
+        [void](Wait-For -Seconds 8 -Condition { try { (Invoke-PageEvaluate -Expression "!!document.querySelector('a[data-uia=""progress-card""]')") -eq $true } catch { $false } })
+        $promptJbv = Invoke-PageEvaluate -Expression $ProgressCardJbvExpression
+        if ([string]::IsNullOrEmpty($promptJbv)) { $promptGaps.Add('no progress-card, so no title starts') }
+        else {
+            # a. The card's episode and where it stands. A film has neither control, and /title is the second look for a season list.
+            $probe = Open-PromptEpisode -App $app -Window $window -Path "/watch/$promptJbv" -Step 'prompts-open'
+            $cardEpisode = Get-EpisodeNumber
+            $cardStart = [double]$probe.t
+            if ($cardEpisode.Length -eq 0) { throw 'prompts-open: no episode number in the address' }
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'prompts-open'; start = $cardStart; probe = $probe })
+            $isSeries = Test-SeriesControls -Window $window
+            if (-not $isSeries) {
+                $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+                Open-Address -Path "/title/$promptJbv" -Step 'prompts-title'
+                Wait-PageScreen -App $app -Before $screensBefore -Name 'title' -Step 'prompts-title'
+                $isSeries = Wait-For -Seconds 8 -Condition { try { Confirm-Recorder; (Invoke-PageEvaluate -Expression "!!document.querySelector('[data-uia=""dropdown-toggle""]')") -eq $true } catch { $false } }
+                if ($isSeries) { [void](Open-PromptEpisode -App $app -Window $window -Path "/watch/$cardEpisode" -Step 'prompts-reopen') }
+            }
+            if (-not $isSeries) { $promptGaps.Add('the title of the progress-card is not a series') }
+            elseif ((Invoke-PageEvaluate -Expression $PlayerApiExpression) -ne $true) { $promptGaps.Add('the player API for the seek is missing') }
+            else {
+                # b. The intro. The start is read before the first seek, and everything after that seek ends in the way back.
+                $introOnCard = $IntroEpisodeId.Length -eq 0 -or $IntroEpisodeId -ceq $cardEpisode
+                $introEpisode = if ($introOnCard) { $cardEpisode } else { $IntroEpisodeId }
+                $introStart = $cardStart
+                if (-not $introOnCard) { $introStart = [double](Open-PromptEpisode -App $app -Window $window -Path "/watch/$introEpisode" -Step 'prompts-intro-open').t }
+                Install-PromptWatch -Selector $SkipSelector -Guarded $false -SeekBack $introStart
+                try {
+                    $deliveredMark = Get-Count -App $app -Msg 'pageActionDelivered'
+                    $dispatchedMark = Get-Count -App $app -Msg 'trustedKeyDispatched'
+                    $found = $false
+                    # The 2.2 s count from the landing: an episode with nothing buffered can take longer than that to reach the target. The samples say why a scan found nothing.
+                    $scan = New-Object System.Collections.Generic.List[object]
+                    # No capture on this part, so the scan stays out of the credits of a short episode: their countdown would start the next episode. NaN comes back as null.
+                    $introDuration = Invoke-PageEvaluate -Expression $VideoDurationExpression
+                    $durationKnown = $null -ne $introDuration -and [double]$introDuration -gt 0
+                    $scanLast = if ($durationKnown) { [math]::Min($IntroScanLastSeconds, [double]$introDuration - $NextScanStopFromEndSeconds) } else { -1 }
+                    for ($at = 0; $at -le $scanLast -and -not $found; $at += $IntroScanStepSeconds) {
+                        if (-not (Invoke-PlayerSeek -Seconds $at)) { throw 'prompts-intro: the seek failed' }
+                        [void](Wait-For -Seconds 6 -Condition { $landing = Get-WatchProbe; $landing.readyState -ge 3 -and (Test-Near -Value ([double]$landing.t) -Target $at -Tolerance 12) })
+                        $found = Wait-PromptSeen -Seconds $PromptScanStepWaitSeconds -Step 'prompts-intro'
+                        $landing = Get-WatchProbe
+                        $scan.Add([pscustomobject]@{ at = $at; t = $landing.t; readyState = $landing.readyState; inDom = (Get-PromptState).inDom; seen = $found })
+                    }
+                    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'prompt-intro-scan'; duration = $introDuration; scanLast = $scanLast; samples = $scan.ToArray() })
+                    if (-not $found) {
+                        if ($durationKnown) { $promptGaps.Add("no intro button in the first $([math]::Max(0, $scanLast)) s of the episode") }
+                        else { $promptGaps.Add('the duration of the episode is unknown, so the intro scan did not run') }
+                        $promptResult['intro'] = [ordered]@{ ran = $false; steps = $scan.Count }
+                    }
+                    else {
+                        $ringed = Wait-For -Seconds 1.5 -Condition { $null -ne (Get-PromptState).ringAt }
+                        $state = Get-PromptState
+                        Save-Evidence -Stage 'prompt-intro' -Window $window -Extra @{ prompt = $state }
+                        if (-not $ringed) { Problem 'prompts-intro: no ring on the button within 1.5 s' }
+                        elseif ([double]$state.ringMs -gt 1000) { Problem "prompts-intro: the ring came $($state.ringMs) ms after the button, expected within 1000" }
+                        if ($state.rings -ne 1 -or [string]$state.ringUia -notlike 'player-skip-*') { Problem "prompts-intro: rings $($state.rings), on $($state.ringUia), expected 1 on the button" }
+                        if ($state.clicks -ne 0) { Problem "prompts-intro: $($state.clicks) clicks on the button with no OK" }
+                        Assert-PromptBox -State $state -Step 'prompts-intro'
+                        if ((Get-Count -App $app -Msg 'pageActionDelivered') -ne $deliveredMark) { Problem 'prompts-intro: a delivery before OK' }
+                        if ((Get-Count -App $app -Msg 'trustedKeyDispatched') -ne $dispatchedMark) { Problem 'prompts-intro: a trustedKeyDispatched before OK' }
+                        $before = Get-WatchProbe
+                        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                        Press-WatchKey -App $app -Key 'ok' -Step 'prompts-intro-ok'
+                        $skipped = Wait-For -Seconds 5 -Condition { ([double](Get-WatchProbe).t - [double]$before.t - $clock.Elapsed.TotalSeconds) -gt 1 }
+                        $gone = Wait-For -Seconds 5 -Condition { (Get-PromptState).visible -eq $false }
+                        $after = Get-WatchProbe
+                        $state = Get-PromptState
+                        $overPassed = [math]::Round([double]$after.t - [double]$before.t - $clock.Elapsed.TotalSeconds, 2)
+                        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'prompt-intro-ok'; before = $before; after = $after; overPassed = $overPassed; gone = $gone; prompt = $state })
+                        if (-not $skipped) { Problem "prompts-intro-ok: t is $overPassed s over the time passed, expected a skip" }
+                        if (-not $gone) { Problem 'prompts-intro-ok: the button is still there 5 s after the skip' }
+                        if ($after.paused -ne $before.paused) { Problem "prompts-intro-ok: paused went from $($before.paused) to $($after.paused)" }
+                        if ($after.keydown -ne $before.keydown) { Problem "prompts-intro-ok: keydown went from $($before.keydown) to $($after.keydown)" }
+                        if ($state.clicks -ne 1) { Problem "prompts-intro-ok: $($state.clicks) clicks on the button, expected 1" }
+                        Assert-PromptEnd -App $app -Step 'prompts-intro'
+                        $promptResult['intro'] = [ordered]@{ ran = $true; ringMs = $state.ringMs; overPassed = $overPassed }
+                        $episodePromptsRan = $true
+                    }
+                }
+                finally { Restore-EpisodePosition -App $app -Window $window -Episode $introEpisode -Start $introStart -Step 'prompts-intro-return' }
+
+                # c. The next episode. Everything from the first seek on is on the card's episode, under the capture and the timer on the page.
+                $nextRead = [double](Open-PromptEpisode -App $app -Window $window -Path "/watch/$cardEpisode" -Step 'prompts-next-open').t
+                Install-PromptWatch -Selector $NextSelector -Guarded $true -SeekBack $cardStart
+                try {
+                    $deliveredMark = Get-Count -App $app -Msg 'pageActionDelivered'
+                    $dispatchedMark = Get-Count -App $app -Msg 'trustedKeyDispatched'
+                    $keydownMark = (Get-WatchProbe).keydown
+                    $duration = [double](Invoke-PageEvaluate -Expression $VideoDurationExpression)
+                    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'prompts-next-start'; start = $cardStart; readAgain = $nextRead; duration = $duration })
+                    $at = [math]::Max(0, [math]::Floor($duration - $NextScanFromEndSeconds))
+                    $found = $null -ne (Get-PromptState).seenAt
+                    while (-not $found -and $at -le ($duration - $NextScanStopFromEndSeconds)) {
+                        if (-not (Invoke-PlayerSeek -Seconds $at)) { throw 'prompts-next: the seek failed' }
+                        $found = Wait-PromptSeen -Seconds $PromptScanStepWaitSeconds -Step 'prompts-next'
+                        $at += $IntroScanStepSeconds
+                    }
+                    if (-not $found) {
+                        $promptGaps.Add('no next-episode button near the end of the episode')
+                        $promptResult['next'] = [ordered]@{ ran = $false; duration = $duration }
+                    }
+                    else {
+                        # From here the button's 4 s run: no log reads before the credits, only what the page can answer at once.
+                        try {
+                            $ringed = Wait-For -Seconds 2 -Condition { $null -ne (Get-PromptState).ringAt }
+                            $ringState = Get-PromptState
+                            Save-Evidence -Stage 'prompt-next' -Window $window -Extra @{ prompt = $ringState }
+                            Note 'injected ok, prompts-next-ok'
+                            Send-Key -Vk $vks['ok']
+                            [void](Wait-For -Seconds 1 -Condition { (Get-PromptState).intercepted -ge 1 })
+                            $okState = Get-PromptState
+                        }
+                        finally {
+                            try { [void](Invoke-PageEvaluate -Expression 'console.info.msCredits(false)') }
+                            catch { Problem "prompts-next: the probe's click on the credits failed: $($_.Exception.Message)" }
+                        }
+                        [void](Wait-For -Seconds 1 -Condition { (Get-PromptState).visible -eq $false })
+                        $state = Get-PromptState
+                        $sameEpisode = (Get-EpisodeNumber) -ceq $cardEpisode
+                        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'prompt-next-ok'; ring = $ringState; ok = $okState; end = $state; sameEpisode = $sameEpisode })
+                        if (-not $ringed) { Problem 'prompts-next: no ring on the button within 2 s' }
+                        elseif ([double]$ringState.ringMs -gt 2000) { Problem "prompts-next: the ring came $($ringState.ringMs) ms after the button, expected within 2000" }
+                        if ($ringState.rings -ne 1 -or [string]$ringState.ringUia -notlike 'next-episode-seamless-button*') { Problem "prompts-next: rings $($ringState.rings), on $($ringState.ringUia), expected 1 on the button" }
+                        if ($ringState.clicks -ne 0) { Problem "prompts-next: $($ringState.clicks) clicks on the button with no OK" }
+                        Assert-PromptBox -State $ringState -Step 'prompts-next'
+                        if ($okState.intercepted -ne 1 -or [string]$okState.interceptedUia -notlike 'next-episode-seamless-button*') { Problem "prompts-next-ok: $($okState.intercepted) caught clicks, on $($okState.interceptedUia), expected 1 on the button" }
+                        if ($state.creditsAuto -eq $true) { Problem 'prompts-next: the timer on the page had to end the button, so this script was too slow' }
+                        if ($null -eq $state.creditsMs -or [double]$state.creditsMs -gt 4000) { Problem "prompts-next: the credits were clicked $($state.creditsMs) ms after the button, expected within 4000" }
+                        if ($state.visible -ne $false) { Problem 'prompts-next: the button is still there 1 s after the click on the credits' }
+                        if (-not $sameEpisode) { Problem 'prompts-next-ok: the address changed' }
+                        Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredMark -Step 'prompts-next-ok'
+                        if ((Get-Count -App $app -Msg 'trustedKeyDispatched') -ne $dispatchedMark) { Problem 'prompts-next-ok: a trustedKeyDispatched' }
+                        if ((Get-WatchProbe).keydown -ne $keydownMark) { Problem "prompts-next-ok: keydown went from $keydownMark to $((Get-WatchProbe).keydown)" }
+                        Assert-PromptEnd -App $app -Step 'prompts-next'
+                        $promptResult['next'] = [ordered]@{ ran = $true; ringMs = $ringState.ringMs; creditsMs = $state.creditsMs; duration = $duration }
+                        $episodePromptsRan = $true
+                    }
+                }
+                # d. Back to the start of this step: the position read again in c can already hold the seconds played in a and b.
+                finally { Restore-EpisodePosition -App $app -Window $window -Episode $cardEpisode -Start $cardStart -Step 'prompts-next-return' }
+            }
+            Clear-PageKeydown
+            Open-BrowseWithCards -Window $window -Step 'prompts-end'
+        }
+        foreach ($gap in $promptGaps) { Note "episode-prompts: not applicable: $gap" }
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'episode-prompts'; ran = $episodePromptsRan; gaps = @($promptGaps); result = $promptResult })
+    }
+
+    # 16. Home and the page's silence.
+    Note '=== 16. Home ==='
     $changesMark = Get-Count -App $app -Msg 'appStateChanged'
     Note 'injected home'
     Send-Key -Vk $vks['home']
@@ -2314,10 +2726,10 @@ try {
     $rejectedExpected = if ($watchKeysRan) { 1 } else { 0 }
     $rejectedInRun = Get-Count -App $app -Msg 'trustedKeyRejected'
     if ($rejectedInRun -ne $rejectedExpected) { Problem "trustedKeyRejected x$rejectedInRun in the run, expected $rejectedExpected" }
-    $summary = [ordered]@{ entries = $finalFacts.entries; keydown = $finalFacts.keydown; webdriver = $finalFacts.webdriver; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; openedMs = $openedMs; cursor = @{ still = $stillHandle; moved = $movedHandle; again = $againHandle }; mouseOpened = $mouseOpened; backDeadlineExitMs = $backExitMs; backWatchRan = $backWatchRan; watchKeysRan = $watchKeysRan; watchKeys = $watchKeys }
+    $summary = [ordered]@{ entries = $finalFacts.entries; keydown = $finalFacts.keydown; webdriver = $finalFacts.webdriver; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; openedMs = $openedMs; cursor = @{ still = $stillHandle; moved = $movedHandle; again = $againHandle }; mouseOpened = $mouseOpened; backDeadlineExitMs = $backExitMs; backWatchRan = $backWatchRan; watchKeysRan = $watchKeysRan; watchKeys = $watchKeys; episodePromptsRan = $episodePromptsRan; episodePrompts = $promptResult; episodePromptGaps = @($promptGaps) }
 
-    # 16. Restart on the same copy, whose key has to survive it, and at the very end a copy without a session.
-    Note '=== 16. restart ==='
+    # 17. Restart on the same copy, whose key has to survive it, and at the very end a copy without a session.
+    Note '=== 17. restart ==='
     [void]$app.CloseMainWindow()
     if (-not $app.WaitForExit(15000)) { throw 'restart: the app did not close within 15 s' }
     if (-not (Wait-For -Seconds 15 -Condition { (Get-ProfileProcesses).Count -eq 0 })) { Stop-Profile }
@@ -2406,6 +2818,7 @@ Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {
     Write-Host ('VERDICT FAIL ({0} problems)' -f $problems.Count) -ForegroundColor Red
     $problems | ForEach-Object { Write-Host ('  - ' + $_) }
+    $promptGaps | ForEach-Object { Write-Host ('  not applicable: ' + $_) }
     exit 1
 }
 
@@ -2414,13 +2827,15 @@ if ($script:notApplicable.Length -gt 0) {
     exit 2
 }
 
-if ($script:noGate.Length -gt 0) {
-    Write-Host ("VERDICT not applicable: {0}; the other steps passed" -f $script:noGate) -ForegroundColor Yellow
+if ($script:noGate.Length -gt 0 -or $promptGaps.Count -gt 0) {
+    $gapWords = @(@($script:noGate) + @($promptGaps) | Where-Object { $_.Length -gt 0 }) -join '; '
+    Write-Host ("VERDICT not applicable: {0}; the other steps passed" -f $gapWords) -ForegroundColor Yellow
     exit 2
 }
 
+$promptWords = if ($episodePromptsRan) { 'the ring stood on the skip and next-episode buttons with no key, OK used each one with no trusted key and paused again once they were gone, the click on the next episode stopped at the probe, and the account went back to its episode and position' } else { 'the episode prompts did not run (no -EpisodePrompts)' }
 $restartWords = if ($startScreen -ceq 'gate') { 'a restart' } else { 'a restart that drew no gate of its own, so on /profiles of the probe' }
 $watchWords = if ($watchKeysRan) { 'on /watch OK paused and resumed, the side arrows skipped 10 s, a held arrow sent one key per action and skipped at least 3 times, up and down did nothing and the page got no key outside the list' } else { 'the keys on /watch did not run (no progress-card)' }
 $backWords = if ($backWatchRan) { 'the modal, the title, the search and the player' } else { 'the modal, the title and the search (no progress-card, so the player did not run)' }
-Write-Host "VERDICT PASS: the ring stood on the remembered profile with no key and no click, through a new document, a synthetic wake and $restartWords, and on the main action of the error screens and the login page; the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, Back left $backWords and went out to the shell from the root screens and from a busy page, $watchWords, and the page saw no [MediaStation] entry and no keydown outside the player on any of its documents up to each navigation." -ForegroundColor Green
+Write-Host "VERDICT PASS: the ring stood on the remembered profile with no key and no click, through a new document, a synthetic wake and $restartWords, and on the main action of the error screens and the login page; the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, Back left $backWords and went out to the shell from the root screens and from a busy page, $watchWords, $promptWords, and the page saw no [MediaStation] entry and no keydown outside the player on any of its documents up to each navigation." -ForegroundColor Green
 exit 0
