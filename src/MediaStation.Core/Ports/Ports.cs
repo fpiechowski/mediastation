@@ -9,9 +9,9 @@ namespace MediaStation.Core.Ports;
 /// Port hosta aplikacji jednego <see cref="AppType"/> (AD-4). Orchestrator kieruje tu wyłącznie komendy,
 /// a wynik wraca do jego kolejki jako <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>.
 /// Wyjątkami są sonda <see cref="ProbeExisting"/>, odświeżenie sesji <see cref="RenewSession"/> oraz akcja strony
-/// <see cref="SendPageAction"/>, Back <see cref="SendPageBack"/> i pauza <see cref="SendPagePause"/>: żadna nie dostaje tych dwóch Eventów. Sonda albo raportuje
+/// <see cref="SendPageAction"/>, Back <see cref="SendPageBack"/>, pauza <see cref="SendPagePause"/> i przygotowanie zamknięcia <see cref="SendPagePrepareClose"/>: żadna nie dostaje tych dwóch Eventów. Sonda albo raportuje
 /// <see cref="AppWindowAttached"/>, albo milczy; odświeżenie sesji i akcja strony milczą zawsze, bo cisza jest poprawną
-/// odpowiedzią; Back i pauza korelują po <c>cmdId</c> odpowiedź strony (<see cref="PageBackAnswered"/>, <see cref="PagePauseAnswered"/>), a jej brak rozstrzyga termin.
+/// odpowiedzią; Back, pauza i przygotowanie zamknięcia korelują po <c>cmdId</c> odpowiedź strony (<see cref="PageBackAnswered"/>, <see cref="PagePauseAnswered"/>, <see cref="PageCloseReady"/>), a jej brak rozstrzyga termin.
 /// Wykonawca nie przepuszcza wyjątku przez granicę portu: każdy błąd raportuje jako Event.
 /// </summary>
 public interface IAppHostPort
@@ -53,6 +53,12 @@ public interface IAppHostPort
     /// <see cref="PagePauseDropped"/>, a odpowiedź strony jako <see cref="PagePauseAnswered"/>; bez nich resztę opuszczenia daje termin w Orchestratorze.
     /// </summary>
     void SendPause(SendPagePause command);
+
+    /// <summary>
+    /// Dostarcza <c>prepareClose</c> do strony (AD-7, AD-14), fire-and-forget jak <see cref="SendAction"/>. Nieudane dostarczenie host raportuje jako
+    /// <see cref="PagePrepareCloseDropped"/>, a odpowiedź strony jako <see cref="PageCloseReady"/>; bez nich <see cref="StopApp"/> daje termin w Orchestratorze, a host nie czeka.
+    /// </summary>
+    void SendPrepareClose(SendPagePrepareClose command);
 }
 
 /// <summary>

@@ -12,6 +12,8 @@ public sealed partial class Orchestrator
     /// <summary>
     /// Zamknięcie albo restart aplikacji z <c>Background</c> albo <c>Failed</c>: Orchestrator przechodzi w <c>Stopping</c>
     /// i wysyła <c>StopApp</c> z <c>cmdId</c> w korelacji stopu, a na koniec batcha planuje timeout <c>Stopping</c>.
+    /// Aplikacja <c>web</c> dostaje najpierw <see cref="SendPagePrepareClose"/> z terminem, a ten sam <c>StopApp</c> wychodzi po wyniku albo terminie (<see cref="BeginClose"/>);
+    /// korelacja stopu i stan są gotowe od razu, więc <see cref="ProcessExited"/> i timeout <c>Stopping</c> idą tą samą ścieżką.
     /// Restart jest decyzją o pierwszym planie podjętą już tutaj: nowe <c>transitionId</c> powstaje w chwili decyzji
     /// i jedzie w <see cref="PendingStop"/>, więc Home albo wybudzenie w trakcie <c>Stopping</c> wygrywa z restartem.
     /// <c>Failed</c> wychodzi więc wyłącznie przez stop: potwierdzony stop kończy się <c>NotRunning</c> albo nowym
@@ -43,12 +45,20 @@ public sealed partial class Orchestrator
             commands.Add(new UnmuteProcessTree(NextCmdId(), app.RootPid));
         }
 
-        var cmdId = NextCmdId();
+        var stop = new StopApp(NextCmdId(), app.AppId);
         var transitionId = restart ? NextTransitionId() : 0;
         app.LateWindowExpected = false;
         app.State = AppLifecycleState.Stopping;
-        _pendingStops.Add(cmdId, new PendingStop(app.AppId, restart, transitionId));
-        commands.Add(new StopApp(cmdId, app.AppId));
+        _pendingStops.Add(stop.CmdId, new PendingStop(app.AppId, restart, transitionId));
+        if (app.Type == AppType.Web)
+        {
+            commands.AddRange(BeginClose(app, stop));
+        }
+        else
+        {
+            commands.Add(stop);
+        }
+
         commands.Add(ScheduleTimeout(_stopTimers, app.AppId, _stoppingTimeout));
         return new OrchestratorResult(commands, Snapshot());
     }

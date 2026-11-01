@@ -123,4 +123,18 @@ public class MissingHostPortTests
         Assert.Empty(posted);
         Assert.Empty(log.Entries);
     }
+
+    [Fact]
+    public void Send_prepare_close_publishes_nothing_and_logs_nothing()
+    {
+        var log = new RecordingLog();
+        var posted = new List<IOrchestratorMessage>();
+        var port = new MissingHostPort(log, posted.Add);
+
+        var exception = Record.Exception(() => port.SendPrepareClose(new SendPagePrepareClose(5, "netflix")));
+
+        Assert.Null(exception);
+        Assert.Empty(posted);
+        Assert.Empty(log.Entries);
+    }
 }

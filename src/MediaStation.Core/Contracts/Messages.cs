@@ -15,9 +15,9 @@ public abstract record Intent : IOrchestratorMessage;
 /// <summary>
 /// Baza komend z Orchestratora do wykonawców (AD-4). Każda komenda ma <see cref="CmdId"/>,
 /// a wykonawca odpowiada <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>.
-/// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/> i <see cref="SendPagePause"/>:
+/// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/> i <see cref="SendPagePrepareClose"/>:
 /// wszystkie są fire-and-forget, a cisza hosta jest poprawną odpowiedzią (sonda bez żywej aplikacji, odświeżenie sesji bez wyniku,
-/// akcja strony z wynikiem tylko w logu, Back i pauza z odpowiedzią strony jako osobnym <see cref="PageBackAnswered"/> i <see cref="PagePauseAnswered"/>).
+/// akcja strony z wynikiem tylko w logu, Back, pauza i przygotowanie zamknięcia z odpowiedzią strony jako osobnym <see cref="PageBackAnswered"/>, <see cref="PagePauseAnswered"/> i <see cref="PageCloseReady"/>).
 /// </summary>
 /// <param name="CmdId">Identyfikator komendy nadawany przez Orchestrator; zawsze pierwsze pole payloadu.</param>
 public abstract record Command([property: JsonPropertyOrder(-1)] long CmdId);
@@ -41,7 +41,7 @@ public sealed record LaunchApp(string AppId) : Intent;
 
 /// <summary>
 /// Zamknięcie aplikacji z kafelka (AD-16): działa w <c>Background</c> i <c>Failed</c>, gdzie Orchestrator
-/// przechodzi w <c>Stopping</c> i wysyła <c>StopApp</c>.
+/// przechodzi w <c>Stopping</c> i wysyła <c>StopApp</c>, a dla <c>web</c> dopiero po wyniku <see cref="SendPagePrepareClose"/> (AD-14).
 /// </summary>
 public sealed record CloseApp(string AppId) : Intent;
 
@@ -118,6 +118,21 @@ public sealed record PagePauseAnswered(string AppId, long CmdId, bool Paused, do
 /// <param name="CmdId">Korelacja z <see cref="SendPagePause"/>.</param>
 /// <param name="Reason">Wynik dostarczenia, np. <c>noChannel</c> albo <c>sendFailed</c>; nigdy treść strony ani błąd CDP.</param>
 public sealed record PagePauseDropped(string AppId, long CmdId, string Reason) : Event;
+
+/// <summary>
+/// Strona odpowiedziała <c>closeReady</c> na <see cref="SendPagePrepareClose"/> o tym <see cref="CmdId"/> (AD-4, AD-7), zwykle już z nowego dokumentu. Tylko odpowiedź na
+/// czekające zamknięcie wypuszcza <see cref="StopApp"/>; każda inna, także spóźniona, niczego nie zmienia.
+/// </summary>
+/// <param name="CmdId">Korelacja z <see cref="SendPagePrepareClose"/>.</param>
+public sealed record PageCloseReady(string AppId, long CmdId) : Event;
+
+/// <summary>
+/// <see cref="SendPagePrepareClose"/> nie dotarł do strony albo strona go nie obsłużyła (AD-4, AD-14): host raportuje każdy wynik inny niż <c>handled</c>,
+/// bo odpowiedź już nie przyjdzie, więc <see cref="StopApp"/> nie musi czekać na termin.
+/// </summary>
+/// <param name="CmdId">Korelacja z <see cref="SendPagePrepareClose"/>.</param>
+/// <param name="Reason">Wynik dostarczenia, np. <c>noSession</c> albo <c>sendFailed</c>; nigdy treść strony ani błąd CDP.</param>
+public sealed record PagePrepareCloseDropped(string AppId, long CmdId, string Reason) : Event;
 
 /// <summary>
 /// Sesja strony jest gotowa na komunikaty (AD-10, AD-14): host raportuje ją po reconnekcie do tego samego dokumentu, po każdym przyjętym <c>hello</c>,

@@ -84,9 +84,10 @@ public class OrchestratorLifecycleTests
         Assert.Collection(
             close.Commands,
             command => Assert.IsType<UnmuteProcessTree>(command),
-            command => Assert.IsType<StopApp>(command),
+            command => Assert.IsType<SendPagePrepareClose>(command),
+            command => Assert.IsType<ScheduleTimer>(command),
             command => Assert.IsType<ScheduleTimer>(command));
-        var stopped = Assert.IsType<StopApp>(close.Commands[1]);
+        var stopped = Assert.IsType<StopApp>(ConfirmClose(orchestrator, close).Commands[0]);
 
         var completed = orchestrator.Handle(new CommandCompleted(stopped.CmdId));
 
@@ -109,31 +110,32 @@ public class OrchestratorLifecycleTests
         Assert.Collection(
             restart.Commands,
             command => Assert.IsType<UnmuteProcessTree>(command),
-            command => Assert.IsType<StopApp>(command),
+            command => Assert.IsType<SendPagePrepareClose>(command),
+            command => Assert.IsType<ScheduleTimer>(command),
             command => Assert.IsType<ScheduleTimer>(command));
-        var stopped = Assert.IsType<StopApp>(restart.Commands[1]);
+        var stopped = Assert.IsType<StopApp>(ConfirmClose(orchestrator, restart).Commands[0]);
 
         var completed = orchestrator.Handle(new CommandCompleted(stopped.CmdId));
         Assert.Equal(AppLifecycleState.Starting, StateOf(Assert.IsType<ShellSnapshot>(completed.Snapshot), "netflix"));
         Assert.Collection(
             completed.Commands,
-            command => Assert.Equal(new ForgetProcessTree(21, 4321), command),
-            command => Assert.Equal(new StartApp(22, "netflix"), command),
-            command => Assert.Equal(new ScheduleTimer(23, 4, "netflix", T0.AddSeconds(30)), command),
-            command => Assert.Equal(new CancelTimer(24, 3), command),
-            command => AssertManaged(command, 25, 2));
+            command => Assert.Equal(new ForgetProcessTree(24, 4321), command),
+            command => Assert.Equal(new StartApp(25, "netflix"), command),
+            command => Assert.Equal(new ScheduleTimer(26, 5, "netflix", T0.AddSeconds(30)), command),
+            command => Assert.Equal(new CancelTimer(27, 4), command),
+            command => AssertManaged(command, 28, 2));
 
         var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x99, 7));
 
         Assert.Equal(AppLifecycleState.Foreground, StateOf(Assert.IsType<ShellSnapshot>(attached.Snapshot), "netflix"));
         Assert.Collection(
             attached.Commands,
-            command => Assert.Equal(new ActivateWindow(26, 0x99), command),
-            command => Assert.Equal(new UnmuteProcessTree(27, 7), command),
+            command => Assert.Equal(new ActivateWindow(29, 0x99), command),
+            command => Assert.Equal(new UnmuteProcessTree(30, 7), command),
             command => Assert.Equal(
-                new SetInputRouting(28, InputMode.App, AppType.Web, PointerPolicy.Blocked, 4),
+                new SetInputRouting(31, InputMode.App, AppType.Web, PointerPolicy.Blocked, 4),
                 command),
-            command => Assert.Equal(new CancelTimer(29, 4), command),
-            command => AssertManaged(command, 30, 3, (0x99, 7)));
+            command => Assert.Equal(new CancelTimer(32, 5), command),
+            command => AssertManaged(command, 33, 3, (0x99, 7)));
     }
 }

@@ -24,7 +24,7 @@
           starting>foreground; root R4 with R3 gone; `pageHello {webdriver: false}` after R4's `appLaunch`; the
           foreground window belongs to R4's tree and is not iconic; no `>failed` within 5 s. Screenshot.
       P6  Home: foreground>background, the shell foreground, Edge IsIconic and IsWindowVisible. Screenshot.
-    Only `appIconMissing` and `pageMessageRejected {reason: version}` may appear as warn/error. Long-press OK is never
+    Only `appIconMissing`, `pageMessageRejected {reason: version}` and, because a page with v:2 refuses `prepareClose` too, `pagePrepareCloseDropped` and `closeResolved {outcome: dropped}` with `reason: version` may appear as warn/error. Long-press OK is never
     used. Evidence (`measurements.jsonl` with root PIDs and the `appStateChanged` sequence, screenshots) goes to
     `logs\browserhost-restart-evidence-<ts>`. Exit code 0 = PASS.
 
@@ -525,7 +525,7 @@ try {
     # The whole run: only the expected warnings, and the full appStateChanged sequence for the record.
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     foreach ($entry in @($entries | Where-Object { $_.level -in @('warn', 'error') })) {
-        $expected = $entry.msg -eq 'appIconMissing' -or ($entry.msg -eq 'pageMessageRejected' -and $entry.data.reason -eq 'version')
+        $expected = $entry.msg -eq 'appIconMissing' -or ($entry.data.reason -eq 'version' -and @('pageMessageRejected', 'pagePrepareCloseDropped', 'closeResolved') -contains $entry.msg)
         if (-not $expected) { Problem ("unexpected log {0}: {1} {2}" -f $entry.level, $entry.msg, ($entry.data | ConvertTo-Json -Compress -Depth 4)) }
     }
     $all = @(Get-Transitions -App $app -Mark 0)

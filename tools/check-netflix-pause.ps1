@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Story 7.17 and 7.18 check (AD-5, AD-6, AD-7, AD-14): leaving Netflix stops the episode, OK resumes it with `video.play()`, and an error screen on
-    /watch/<id> reloads that address with the episode standing until OK, live on this machine, on a copy of the Netflix profile.
+    Story 7.17, 7.18 and 7.19 check (AD-5, AD-6, AD-7, AD-14): leaving Netflix stops the episode, OK resumes it with `video.play()`, an error screen on
+    /watch/<id> reloads that address with the episode standing until OK, and closing goes through `prepareClose` to /browse, live on this machine, on a copy of the Netflix profile.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. The published app is copied to %TEMP% and runs a throwaway web tile `netflix-pause-check`
@@ -45,13 +45,19 @@
      8e. The same on a hidden page: the probe deletes the marker from `sessionStorage`, Home, the view goes in, one more `pageHello`, the same `history.length`, `pauseResolved {outcome: staleAnswer}`, the samples as in 8c.
          The window stays minimized, with no state change of the tile after the leave. Back from the tile, 5 s of standing, OK resumes.
       9. The way back: Home, `netflix...seek` to the position of step 2 and `video.pause()`. More than 5 s from it is a FAIL saying the account
-         needs checking.
-     10. Log: `pageMessageRejected` 0, `trustedKeyDispatched` only the one of step 5, no warn or error except `appIconMissing` and that timeout.
+         needs checking, and the steps that close do not run: the position has to be back first.
+     9b. Close from /watch (story 7.19): AppMenu on the tile (long OK), Zamknij. In the log, in this order: `pagePrepareCloseDelivered`, a new `pageHello`, `pageScreen`, `pageCloseReady`, `closeResolved {ready}`,
+         stopping>notRunning. Under 3 s from background>stopping to `closeResolved`, a key pressed in that time reaches the input path with the shell on top, the document after the move is at /browse (compared here, never written),
+         and no process of the profile is left.
+     9c. Restart on /browse: OK on the tile, the gate, /browse, Home, AppMenu, Uruchom ponownie. `closeReady` with no new `pageHello` before the stop, and background>stopping, stopping>starting, starting>foreground. No /watch here.
+     9d. Close on a hung page: Home, the page's thread busy for 6 s through a `Runtime.evaluate` nothing waits for, AppMenu, Zamknij. `closeResolved {timeout}` 3 s after the decision, give or take 1 s, and no process of the profile is left.
+     10. Log: `pageMessageRejected` 0, `trustedKeyDispatched` only the one of step 5, no warn or error except `appIconMissing`, that pause timeout, and from step 9d `closeResolved {timeout}` and the late `pagePrepareCloseDropped {sendFailed}` of the delivery the stop ended.
 
     -ReloadWatchSeconds reaches past the page's 30 s hold, so the last 5 s of steps 7, 8, 8c and 8e show a video that nothing holds any more.
 
     A broken CDP on Home is not run here: breaking the socket live needs elevation (tools/check-browserhost-cdp-reset.ps1). `BrowserHostTests.Pause` and
-    `OrchestratorLeaveTests` cover it on the same code. A real sleep, Alt+Tab and the TV belong to the epic's acceptance on UM760.
+    `OrchestratorLeaveTests` cover it on the same code, and `OrchestratorCloseTests` the same on closing. A real sleep, Alt+Tab, the TV, the plan's slot being freed and the sound of the
+    /browse preview before closing belong to the epic's acceptance on UM760.
 
     Evidence goes to `logs\netflix-pause-evidence-<ts>`.
     Exit code: 0 = PASS, 1 = FAIL, 2 = not applicable, with the reason: no card with room, the limit screen, no session, the lock still held.
@@ -93,6 +99,9 @@ $ShellMaxMs = 400
 $HideMarginMs = 400
 # Step 8c: Netflix remembers the position, and the plan of story 7.18 allows this much. More is a problem, not a reason to widen it without an entry in the plan.
 $PageErrorMaxDriftSeconds = 60
+# Steps 9b to 9d: the Orchestrator's deadline for `prepareClose`, and the check's margin around it on a busy machine.
+$CloseDeadlineMs = 3000
+$CloseMarginMs = 1000
 
 function Get-HomeProblems {
     # Step 3. The indexes are positions of the entries after Home in the log; -1 is no entry.
@@ -252,19 +261,59 @@ function Get-RestoreProblems {
     return $found.ToArray()
 }
 
+function Get-CloseProblems {
+    # Steps 9b to 9d. The indexes are positions of the entries after the choice in the AppMenu; -1 is no entry. Milliseconds from the decision; -1 is no entry.
+    param([object]$Step, [ValidateSet('watch', 'restart', 'hung')][string]$Kind)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Step.state -cne 'background>stopping') { $found.Add("close, ${Kind}: state change $($Step.state), expected background>stopping") }
+    if ($Kind -ceq 'hung') {
+        if ($Step.outcome -cne 'timeout') { $found.Add("close, hung: closeResolved outcome $($Step.outcome), expected timeout") }
+        if ($Step.closeMs -lt 0) { $found.Add('close, hung: no closeResolved') }
+        elseif ([math]::Abs([double]$Step.closeMs - $CloseDeadlineMs) -gt $CloseMarginMs) { $found.Add("close, hung: closeResolved $($Step.closeMs) ms after the decision, expected $CloseDeadlineMs give or take $CloseMarginMs") }
+        if ($Step.gone -ne $true) { $found.Add('close, hung: processes of the profile are left') }
+        return $found.ToArray()
+    }
+    if ($Step.outcome -cne 'ready') { $found.Add("close, ${Kind}: closeResolved outcome $($Step.outcome), expected ready") }
+    if ($Kind -ceq 'restart') {
+        if ($Step.readyAt -lt 0) { $found.Add('close, restart: no pageCloseReady') }
+        if ($Step.hellos -ne 0) { $found.Add("close, restart: pageHello +$($Step.hellos) before the stop, expected +0") }
+        if ($Step.changes -cne 'background>stopping stopping>starting starting>foreground') { $found.Add("close, restart: state changes [$($Step.changes)], expected background>stopping stopping>starting starting>foreground") }
+        return $found.ToArray()
+    }
+    $order = @(@('pagePrepareCloseDelivered', $Step.deliveredAt), @('pageHello', $Step.helloAt), @('pageScreen', $Step.screenAt), @('pageCloseReady', $Step.readyAt), @('closeResolved', $Step.resolvedAt), @('stopping>notRunning', $Step.stoppedAt))
+    for ($i = 0; $i -lt $order.Count; $i++) {
+        if ($order[$i][1] -lt 0) { $found.Add("close, watch: no $($order[$i][0])") }
+        elseif ($i -gt 0 -and $order[$i][1] -lt $order[$i - 1][1]) { $found.Add("close, watch: $($order[$i][0]) came before $($order[$i - 1][0])") }
+    }
+    if ($Step.closeMs -lt 0) { $found.Add('close, watch: no time to closeResolved') }
+    elseif ($Step.closeMs -ge $CloseDeadlineMs) { $found.Add("close, watch: closeResolved $($Step.closeMs) ms after the decision, expected under $CloseDeadlineMs") }
+    if ($Step.keyInWait -ne $true) { $found.Add('close, watch: no key reached the input path during the wait') }
+    if ($Step.shellOnTop -ne $true) { $found.Add('close, watch: the shell is not on top during the wait') }
+    if ($Step.onBrowse -ne $true) { $found.Add('close, watch: the document after the move is not at /browse') }
+    if ($Step.gone -ne $true) { $found.Add('close, watch: processes of the profile are left') }
+    return $found.ToArray()
+}
+
 function Get-LogProblems {
-    # Step 10: entries with `level` and `msg`, and `outcome` for `pauseResolved`.
-    param([object[]]$Entries, [bool]$HungRan, [int]$Keys = 0, [int]$ExtraTimeouts = 0)
+    # Step 10: entries with `level` and `msg`, `outcome` for `pauseResolved` and `closeResolved`, and `reason` for `pagePrepareCloseDropped`.
+    param([object[]]$Entries, [bool]$HungRan, [int]$Keys = 0, [int]$ExtraTimeouts = 0, [int]$CloseTimeouts = 0)
     $found = New-Object System.Collections.Generic.List[string]
     $timeouts = 0
     $dispatched = 0
+    $closeTimeoutsSeen = 0
+    $lateDrops = 0
     foreach ($entry in $Entries) {
         if ($entry.msg -ceq 'pageMessageRejected') { $found.Add('log: pageMessageRejected') }
         if ($entry.msg -ceq 'trustedKeyDispatched') { $dispatched++ }
         if (@('warn', 'error') -notcontains $entry.level -or $entry.msg -ceq 'appIconMissing') { continue }
         if ($entry.msg -ceq 'pauseResolved' -and $entry.outcome -ceq 'timeout') { $timeouts++; continue }
+        if ($entry.msg -ceq 'closeResolved' -and $entry.outcome -ceq 'timeout') { $closeTimeoutsSeen++; continue }
+        # The delivery of a hung page hangs too, so the stop after the deadline ends it. The Orchestrator takes that as `staleAnswer`.
+        if ($entry.msg -ceq 'pagePrepareCloseDropped' -and $entry.reason -ceq 'sendFailed') { $lateDrops++; continue }
         $found.Add("log: unexpected $($entry.level) $($entry.msg)")
     }
+    if ($closeTimeoutsSeen -ne $CloseTimeouts) { $found.Add("log: closeResolved timeout x$closeTimeoutsSeen, expected $CloseTimeouts") }
+    if ($lateDrops -gt $CloseTimeouts) { $found.Add("log: pagePrepareCloseDropped sendFailed x$lateDrops, expected at most $CloseTimeouts") }
     if ($dispatched -ne $Keys) { $found.Add("log: trustedKeyDispatched x$dispatched, expected $Keys") }
     $expected = $ExtraTimeouts + $(if ($HungRan) { 1 } else { 0 })
     if ($timeouts -ne $expected) { $found.Add("log: pauseResolved timeout x$timeouts, expected $expected") }
@@ -285,6 +334,9 @@ function Invoke-SelfTest {
     $goodGuard = @{ screens = 1; hellos = 0; stayed = $true; ring = $true; playing = $true }
     $goodHidden = @{ screens = 1; hellos = 1; newDocument = $true; samePath = $true; historyDelta = 0; drift = $null; stale = $true; iconic = $true; stateChanges = 0 }
     $goodLog = @(@{ level = 'info'; msg = 'pauseResolved'; outcome = 'paused' }, @{ level = 'warn'; msg = 'appIconMissing' }, @{ level = 'warn'; msg = 'pauseResolved'; outcome = 'timeout' })
+    $goodClose = @{ state = 'background>stopping'; outcome = 'ready'; deliveredAt = 1; helloAt = 3; screenAt = 4; readyAt = 5; resolvedAt = 6; stoppedAt = 9; closeMs = 1400; keyInWait = $true; shellOnTop = $true; onBrowse = $true; gone = $true }
+    $goodRestart = @{ state = 'background>stopping'; outcome = 'ready'; readyAt = 2; hellos = 0; changes = 'background>stopping stopping>starting starting>foreground' }
+    $goodHungClose = @{ state = 'background>stopping'; outcome = 'timeout'; closeMs = 3010; gone = $true }
     $with = { param($Base, $Name, $Value) $copy = $Base.Clone(); $copy[$Name] = $Value; $copy }
 
     $cases = @(
@@ -361,7 +413,43 @@ function Invoke-SelfTest {
         @{ name = 'restore passes'; expect = 0; run = { Get-RestoreProblems -Step $goodRestore } },
         @{ name = 'restore: far off'; expect = 1; run = { Get-RestoreProblems -Step (& $with $goodRestore 'offset' 9) } },
         @{ name = 'restore: no seek'; expect = 1; run = { Get-RestoreProblems -Step (& $with $goodRestore 'sought' $false) } },
+        @{ name = 'close passes'; expect = 0; run = { Get-CloseProblems -Step $goodClose -Kind 'watch' } },
+        @{ name = 'close: stopped from another state'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'state' 'foreground>stopping') -Kind 'watch' } },
+        @{ name = 'close: the deadline closed it'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'outcome' 'timeout') -Kind 'watch' } },
+        @{ name = 'close: not delivered'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'deliveredAt' ([int]-1)) -Kind 'watch' } },
+        @{ name = 'close: no new document'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'helloAt' ([int]-1)) -Kind 'watch' } },
+        @{ name = 'close: the old document answered'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'readyAt' 2) -Kind 'watch' } },
+        @{ name = 'close: answered before the screen'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'screenAt' 8) -Kind 'watch' } },
+        @{ name = 'close: stopped before the result'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'stoppedAt' 5) -Kind 'watch' } },
+        @{ name = 'close: never stopped'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'stoppedAt' ([int]-1)) -Kind 'watch' } },
+        @{ name = 'close: just under the deadline'; expect = 0; run = { Get-CloseProblems -Step (& $with $goodClose 'closeMs' 2999) -Kind 'watch' } },
+        @{ name = 'close: at the deadline'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'closeMs' 3000) -Kind 'watch' } },
+        @{ name = 'close: no time read'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'closeMs' ([int]-1)) -Kind 'watch' } },
+        @{ name = 'close: the key missed the wait'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'keyInWait' $false) -Kind 'watch' } },
+        @{ name = 'close: the shell not on top'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'shellOnTop' $false) -Kind 'watch' } },
+        @{ name = 'close: not at /browse'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'onBrowse' $false) -Kind 'watch' } },
+        @{ name = 'close: processes left'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodClose 'gone' $false) -Kind 'watch' } },
+        @{ name = 'close restart passes'; expect = 0; run = { Get-CloseProblems -Step $goodRestart -Kind 'restart' } },
+        @{ name = 'close restart: no answer'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodRestart 'readyAt' ([int]-1)) -Kind 'restart' } },
+        @{ name = 'close restart: a new document'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodRestart 'hellos' 1) -Kind 'restart' } },
+        @{ name = 'close restart: did not come back'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodRestart 'changes' 'background>stopping stopping>notRunning') -Kind 'restart' } },
+        @{ name = 'close restart: the deadline'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodRestart 'outcome' 'timeout') -Kind 'restart' } },
+        @{ name = 'close hung passes'; expect = 0; run = { Get-CloseProblems -Step $goodHungClose -Kind 'hung' } },
+        @{ name = 'close hung: the page answered'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodHungClose 'outcome' 'ready') -Kind 'hung' } },
+        @{ name = 'close hung: the low end of the margin'; expect = 0; run = { Get-CloseProblems -Step (& $with $goodHungClose 'closeMs' 2000) -Kind 'hung' } },
+        @{ name = 'close hung: too early'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodHungClose 'closeMs' 1999) -Kind 'hung' } },
+        @{ name = 'close hung: the high end of the margin'; expect = 0; run = { Get-CloseProblems -Step (& $with $goodHungClose 'closeMs' 4000) -Kind 'hung' } },
+        @{ name = 'close hung: too late'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodHungClose 'closeMs' 4001) -Kind 'hung' } },
+        @{ name = 'close hung: no entry'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodHungClose 'closeMs' ([int]-1)) -Kind 'hung' } },
+        @{ name = 'close hung: processes left'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodHungClose 'gone' $false) -Kind 'hung' } },
         @{ name = 'log passes'; expect = 0; run = { Get-LogProblems -Entries $goodLog -HungRan $true } },
+        @{ name = 'log: the close timeout of the hung step'; expect = 0; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'closeResolved'; outcome = 'timeout' })) -HungRan $true -CloseTimeouts 1 } },
+        @{ name = 'log: a close timeout outside that step'; expect = 1; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'closeResolved'; outcome = 'timeout' })) -HungRan $true } },
+        @{ name = 'log: no close timeout from that step'; expect = 1; run = { Get-LogProblems -Entries $goodLog -HungRan $true -CloseTimeouts 1 } },
+        @{ name = 'log: a dropped close'; expect = 1; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'closeResolved'; outcome = 'dropped' })) -HungRan $true } },
+        @{ name = 'log: the late drop of the hung step'; expect = 0; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'closeResolved'; outcome = 'timeout' }, @{ level = 'warn'; msg = 'pagePrepareCloseDropped'; reason = 'sendFailed' })) -HungRan $true -CloseTimeouts 1 } },
+        @{ name = 'log: a late drop with no hung step'; expect = 1; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'pagePrepareCloseDropped'; reason = 'sendFailed' })) -HungRan $true } },
+        @{ name = 'log: another drop reason'; expect = 1; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'closeResolved'; outcome = 'timeout' }, @{ level = 'warn'; msg = 'pagePrepareCloseDropped'; reason = 'noRuntime' })) -HungRan $true -CloseTimeouts 1 } },
         @{ name = 'log: no timeout when the hung page ran'; expect = 1; run = { Get-LogProblems -Entries @($goodLog[0]) -HungRan $true } },
         @{ name = 'log: a timeout when it did not'; expect = 1; run = { Get-LogProblems -Entries $goodLog -HungRan $false } },
         @{ name = 'log: another warning'; expect = 1; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'pagePauseDropped' })) -HungRan $true } },
@@ -397,6 +485,8 @@ $GateClicks = 8
 $GateClickSeconds = 8
 # The hung page: longer than Home plus the deadline, so the answer can only come after it.
 $BusyMs = 2000
+# The hung page on closing: longer than the 3 s deadline of `prepareClose`.
+$CloseBusyMs = 6000
 # Back on the tile this long after Home: the shell is up, and the deadline is still far.
 $ReturnAfterHomeMs = 150
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -452,6 +542,8 @@ $script:toggleRan = $false
 $script:returnRan = $false
 $script:returnTimeouts = 0
 $script:pageErrorRan = $false
+$script:closeHungRan = $false
+$script:restored = $null
 
 # Guard: this script only ever writes to its own copy of the profile.
 function Assert-OwnProfile {
@@ -482,10 +574,10 @@ function Add-Problems { param([string[]]$Found) foreach ($item in @($Found)) { i
 function Test-ExtendedKey { param([int]$Vk) return @(0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) -contains $Vk }
 
 function Send-Key {
-    param([byte]$Vk)
+    param([byte]$Vk, [int]$HoldMs = 60)
     $flags = if (Test-ExtendedKey -Vk $Vk) { 1 } else { 0 }
     $native::keybd_event($Vk, 0, $flags, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 60
+    Start-Sleep -Milliseconds $HoldMs
     $native::keybd_event($Vk, 0, ($flags -bor 2), [UIntPtr]::Zero)
 }
 
@@ -959,8 +1051,8 @@ function Get-StateChange {
 
 function Find-Index {
     # The position of the first entry that fits, or -1. The log order is the order of the writes.
-    param([object[]]$Entries, [scriptblock]$Filter)
-    for ($i = 0; $i -lt $Entries.Count; $i++) {
+    param([object[]]$Entries, [scriptblock]$Filter, [int]$From = 0)
+    for ($i = $From; $i -lt $Entries.Count; $i++) {
         $_entry = $Entries[$i]
         if (& $Filter $_entry) { return $i }
     }
@@ -1013,6 +1105,76 @@ function Restore-Position {
     Note ("restore: sought {0}, {1} s from the start" -f $record.sought, $record.offset)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'restore'; sought = $record.sought; offset = $record.offset })
     Add-Problems (Get-RestoreProblems -Step $record)
+    $script:restored = $record
+}
+
+function Open-TileMenu {
+    # Long OK on the tile with the shell on top, and Zamknij with -OnClose. The screenshot shows the item in focus.
+    param($App, [string]$Stage, [switch]$OnClose)
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() })) { throw "${Stage}: the shell is not on top before the AppMenu: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    Start-Sleep -Milliseconds 300
+    $mark = @(Get-RunEntries -ProcessId $App.Id -Msg 'action').Count
+    Note 'injected long OK on the tile'
+    Send-Key -Vk $vks['ok'] -HoldMs ($LongPressMs + 300)
+    if (-not (Wait-For -Seconds 3 -Condition { @(Get-RunEntries -ProcessId $App.Id -Msg 'action' | Select-Object -Skip $mark | Where-Object { $_.data.kind -ceq 'ok' -and $_.data.phase -ceq 'long' }).Count -ge 1 })) { throw "${Stage}: no action {ok, long}" }
+    Start-Sleep -Milliseconds 500
+    if ($OnClose) {
+        Note 'injected down in the AppMenu'
+        Send-Key -Vk $vks['down']
+        Start-Sleep -Milliseconds 500
+    }
+    Save-Evidence -Stage $Stage -Window $window
+}
+
+function Get-TileChanges {
+    # The state changes of this tile after a log position, as `from>to`, in order.
+    param([object[]]$Entries)
+    return @($Entries | Where-Object { $_.msg -ceq 'appStateChanged' -and $_.data.appId -eq $AppId } | ForEach-Object { '{0}>{1}' -f (Get-StateName $_.data.from), (Get-StateName $_.data.to) })
+}
+
+function Get-StateName {
+    # The log has the state as a camelCase name, or a pascalCase one from an older writer.
+    param([string]$Name)
+    return $Name.Substring(0, 1).ToLowerInvariant() + $Name.Substring(1)
+}
+
+function Get-CloseMs {
+    # Milliseconds from the decision (this tile's first state change after the choice) to `closeResolved`; -1 with no entry.
+    param([object[]]$Entries)
+    $decision = @($Entries | Where-Object { $_.msg -ceq 'appStateChanged' -and $_.data.appId -eq $AppId }) | Select-Object -First 1
+    $resolved = @($Entries | Where-Object { $_.msg -ceq 'closeResolved' }) | Select-Object -First 1
+    if ($null -eq $decision -or $null -eq $resolved) { return -1 }
+    return [math]::Round(((Get-Timestamp $resolved) - (Get-Timestamp $decision)).TotalMilliseconds)
+}
+
+function Wait-BrowseDocument {
+    # The window between the move and the close is short and the path can name a title, so only the comparison leaves here. A failed evaluate during the move is fine.
+    param([double]$Seconds)
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
+        try {
+            if ((Invoke-PageEvaluate -Expression 'location.pathname') -match '^(/[a-zA-Z]{2}(-[a-zA-Z]{2})?)?/browse(/|$)') { return $true }
+        }
+        catch { Note 'path: an evaluate failed during the move' }
+        Start-Sleep -Milliseconds 50
+    }
+    return $false
+}
+
+function Start-BusyPage {
+    # The page's thread busy for $Ms in the evaluate itself, so a throttled timer of the hidden window cannot delay it. Nothing waits for the reply: it comes when the thread is free.
+    param([int]$Ms)
+    $cts = New-Object System.Threading.CancellationTokenSource 10000
+    $socket = New-Object System.Net.WebSockets.ClientWebSocket
+    try {
+        $socket.Options.Proxy = $null
+        [void]$socket.ConnectAsync([Uri](Get-PageWebSocket), $cts.Token).GetAwaiter().GetResult()
+        $request = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = "(()=>{const e=performance.now()+$Ms;while(performance.now()<e);return true;})()"; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($request)
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).GetAwaiter().GetResult()
+        Start-Sleep -Milliseconds 200
+    }
+    finally { $socket.Abort(); $socket.Dispose(); $cts.Dispose() }
 }
 
 # --- Preflight. ---
@@ -1032,10 +1194,11 @@ if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction Silent
 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $vks = @{}
-foreach ($kind in 'ok', 'home') {
+foreach ($kind in 'ok', 'home', 'down', 'right') {
     $vks[$kind] = Get-KeyCode -Kind $kind
     if ($null -eq $vks[$kind]) { Stop-CouldNotRun "input.json has no key for $kind" }
 }
+$LongPressMs = if ($null -ne $inputConfig.timing -and $null -ne $inputConfig.timing.longPressMs) { [int]$inputConfig.timing.longPressMs } else { 600 }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $machine = [ordered]@{ computer = $env:COMPUTERNAME; board = (Get-CimInstance Win32_BaseBoard).Product; model = (Get-CimInstance Win32_ComputerSystem).Model; browser = $Browser }
@@ -1441,14 +1604,145 @@ try {
     Send-Key -Vk $vks['home']
     if (-not (Wait-Hidden -App $app -EntriesMark $entriesMark -ChangesMark $changesMark)) { Problem 'final home: the state change, mute and minimize did not all come within 5 s' }
 
-    $summary = [ordered]@{ home = $homeStep; heldSeconds = $heldFor; samples = $samples.Count; resume = $resumeStep; toggle = $toggleStep; hung = $hungStep; reloadRan = $script:reloadRan; reload = $reloadStep; loadingRan = $script:loadingRan; returnRan = $script:returnRan; returnInWait = $returnStep; pageErrorRan = $script:pageErrorRan; pageError = $pageErrorStep; pageErrorDriftSeconds = $pageErrorStep.drift; pageErrorGuard = $guardStep; pageErrorHidden = $hiddenStep }
+    # 9. The way back, here and not only in `finally`: the steps that close need the position back on the account first.
+    Note '=== 9. the way back ==='
+    Restore-Position -Start $startPosition
+    # The player saves the position while it plays and on the way out, so it gets a moment on the position it went back to.
+    Start-Sleep -Seconds 2
+    $startPosition = $null
+    if (@(Get-RestoreProblems -Step $script:restored).Count -gt 0) { throw 'the position is not back, so the steps that close do not run' }
+
+    # 9b. Close from /watch: the episode stands in the background at its start position.
+    Note '=== 9b. close from /watch ==='
+    Open-TileMenu -App $app -Stage 'close-appmenu' -OnClose
+    $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    Note 'injected OK on Zamknij'
+    Send-Key -Vk $vks['ok']
+    # The intent has to reach the Orchestrator first, and the page cannot be on /browse this soon.
+    Start-Sleep -Milliseconds 250
+    Note 'injected right, during the wait'
+    Send-Key -Vk $vks['right']
+    $shellDuringWait = (Get-Foreground).hwnd -eq $shell.ToInt64()
+    $onBrowse = Wait-BrowseDocument -Seconds 8
+    $closed = Wait-For -Seconds 20 -Condition { @(Get-TileChanges -Entries @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)) -contains 'stopping>notRunning' }
+    $gone = Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses).Count -eq 0 }
+    $after = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)
+    Assert-NoLimit -App $app
+    $changes = @(Get-TileChanges -Entries $after)
+    $helloAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'pageHello' }
+    $resolved = @($after | Where-Object { $_.msg -ceq 'closeResolved' }) | Select-Object -First 1
+    $decision = @($after | Where-Object { $_.msg -ceq 'appStateChanged' -and $_.data.appId -eq $AppId }) | Select-Object -First 1
+    $key = @($after | Where-Object { $_.msg -ceq 'action' -and $_.data.kind -ceq 'right' }) | Select-Object -First 1
+    $closeStep = @{
+        state = if ($changes.Count -ge 1) { $changes[0] } else { '' }
+        outcome = if ($null -ne $resolved) { [string]$resolved.data.outcome } else { '' }
+        deliveredAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'pagePrepareCloseDelivered' }
+        helloAt = $helloAt
+        screenAt = if ($helloAt -ge 0) { Find-Index -Entries $after -From $helloAt -Filter { param($e) $e.msg -ceq 'pageScreen' } } else { -1 }
+        readyAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'pageCloseReady' }
+        resolvedAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'closeResolved' }
+        stoppedAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'appStateChanged' -and $e.data.appId -eq $AppId -and (Get-StateName $e.data.to) -ceq 'notRunning' }
+        closeMs = Get-CloseMs -Entries $after
+        keyInWait = $null -ne $key -and $null -ne $resolved -and $null -ne $decision -and (Get-Timestamp $key) -ge (Get-Timestamp $decision) -and (Get-Timestamp $key) -le (Get-Timestamp $resolved)
+        shellOnTop = $shellDuringWait
+        onBrowse = $onBrowse
+        gone = $gone
+        closed = $closed
+    }
+    Note ("close from /watch: {0}" -f ($closeStep | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'close-watch'; step = $closeStep; changes = $changes })
+    Add-Problems (Get-CloseProblems -Step $closeStep -Kind 'watch')
+    Save-Evidence -Stage 'close-watch' -Window ([IntPtr]::Zero)
+
+    # 9c. Restart on /browse. No /watch here.
+    Note '=== 9c. restart on /browse ==='
+    $hellosMark = Get-Count -App $app -Msg 'pageHello'
+    $attachedMark = Get-Count -App $app -Msg 'appWindowAttached'
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() })) { throw "restart: the shell is not on top before OK: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    Start-Sleep -Milliseconds 500
+    Note 'injected OK on the tile'
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 30 -Condition { (Get-Count -App $app -Msg 'appWindowAttached') -gt $attachedMark })) { throw 'restart: no appWindowAttached within 30 s' }
+    if (-not (Wait-For -Seconds $HelloSeconds -Condition { (Get-Count -App $app -Msg 'pageHello') -gt $hellosMark })) { throw "restart: no pageHello within ${HelloSeconds}s" }
+    $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -Last 1).data.hwnd)
+    Set-Front -Handle $window
+    [void](Wait-Browse)
+    Assert-NoLimit -App $app
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { throw 'restart: the app window is not on top before Home' }
+    $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    Note 'injected home'
+    Send-Key -Vk $vks['home']
+    if (-not (Wait-Hidden -App $app -EntriesMark $entriesMark -ChangesMark $changesMark)) { Problem 'restart: the state change, mute and minimize did not all come within 5 s' }
+    Open-TileMenu -App $app -Stage 'restart-appmenu'
+    $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    Note 'injected OK on Uruchom ponownie'
+    Send-Key -Vk $vks['ok']
+    $back = Wait-For -Seconds 30 -Condition { @(Get-TileChanges -Entries @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)) -contains 'starting>foreground' }
+    if (-not $back) { Note 'restart: no starting>foreground within 30 s' }
+    $after = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)
+    $changes = @(Get-TileChanges -Entries $after)
+    $resolvedAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'closeResolved' }
+    $resolved = if ($resolvedAt -ge 0) { $after[$resolvedAt] } else { $null }
+    $restartStep = @{
+        state = if ($changes.Count -ge 1) { $changes[0] } else { '' }
+        outcome = if ($null -ne $resolved) { [string]$resolved.data.outcome } else { '' }
+        readyAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'pageCloseReady' }
+        hellos = if ($resolvedAt -ge 0) { @($after | Select-Object -First $resolvedAt | Where-Object { $_.msg -ceq 'pageHello' }).Count } else { -1 }
+        changes = ($changes -join ' ')
+        closeMs = Get-CloseMs -Entries $after
+    }
+    Note ("restart on /browse: {0}" -f ($restartStep | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'close-restart'; step = $restartStep })
+    Add-Problems (Get-CloseProblems -Step $restartStep -Kind 'restart')
+    if ($restartStep.changes -cne 'background>stopping stopping>starting starting>foreground') { throw 'restart: the tile did not come back, so the hung page has no live proof' }
+
+    # 9d. Close on a hung page. The restarted app is on top.
+    Note '=== 9d. close on a hung page ==='
+    if (-not (Wait-For -Seconds $HelloSeconds -Condition { @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark | Where-Object { $_.msg -ceq 'pageHello' }).Count -ge 1 })) { throw "hung close: no pageHello within ${HelloSeconds}s" }
+    $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -Last 1).data.hwnd)
+    Set-Front -Handle $window
+    # A page still running its bundle answers `pause` after the deadline (measured: Home 405 ms after `hello`), and that timeout would not be the one this step is about.
+    [void](Wait-Browse)
+    Start-Sleep -Seconds 3
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { throw 'hung close: the app window is not on top before Home' }
+    $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    Note 'injected home'
+    Send-Key -Vk $vks['home']
+    if (-not (Wait-Hidden -App $app -EntriesMark $entriesMark -ChangesMark $changesMark)) { Problem 'hung close: the state change, mute and minimize did not all come within 5 s' }
+    Open-TileMenu -App $app -Stage 'hung-close-appmenu' -OnClose
+    Start-BusyPage -Ms $CloseBusyMs
+    $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    Note 'injected OK on Zamknij, the page is busy'
+    $script:closeHungRan = $true
+    Send-Key -Vk $vks['ok']
+    [void](Wait-For -Seconds 20 -Condition { @(Get-TileChanges -Entries @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)) -contains 'stopping>notRunning' })
+    $gone = Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses).Count -eq 0 }
+    $after = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)
+    $changes = @(Get-TileChanges -Entries $after)
+    $resolved = @($after | Where-Object { $_.msg -ceq 'closeResolved' }) | Select-Object -First 1
+    $hungCloseStep = @{
+        state = if ($changes.Count -ge 1) { $changes[0] } else { '' }
+        outcome = if ($null -ne $resolved) { [string]$resolved.data.outcome } else { '' }
+        closeMs = Get-CloseMs -Entries $after
+        gone = $gone
+        changes = ($changes -join ' ')
+        late = @($after | Where-Object { $_.msg -ceq 'closeResolved' } | Select-Object -Skip 1 | ForEach-Object { [string]$_.data.outcome })
+    }
+    Note ("close on a hung page: {0}" -f ($hungCloseStep | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'close-hung'; busyMs = $CloseBusyMs; step = $hungCloseStep })
+    Add-Problems (Get-CloseProblems -Step $hungCloseStep -Kind 'hung')
+    Save-Evidence -Stage 'close-hung' -Window ([IntPtr]::Zero)
+
+    $summary = [ordered]@{ home = $homeStep; heldSeconds = $heldFor; samples = $samples.Count; resume = $resumeStep; toggle = $toggleStep; hung = $hungStep; reloadRan = $script:reloadRan; reload = $reloadStep; loadingRan = $script:loadingRan; returnRan = $script:returnRan; returnInWait = $returnStep; pageErrorRan = $script:pageErrorRan; pageError = $pageErrorStep; pageErrorDriftSeconds = $pageErrorStep.drift; pageErrorGuard = $guardStep; pageErrorHidden = $hiddenStep; restore = $script:restored; closeWatch = $closeStep; closeRestart = $restartStep; closeHung = $hungCloseStep }
 }
 catch {
     # Stop-NotApplicable leaves through here with its reason; anything else is a failure.
     if (-not $_.Exception.Message.StartsWith('not applicable:')) { $problems.Add('run aborted: ' + $_.Exception.Message) }
 }
 finally {
-    # 9. The way back comes first: after it the app and the copy can go. Failing to close counts, and the profile copy still goes.
+    # 9. A run that stopped before its own way back goes back here first: after it the app and the copy can go. Failing to close counts, and the profile copy still goes.
     if ($null -ne $startPosition) {
         Note '=== 9. the way back ==='
         Restore-Position -Start $startPosition
@@ -1460,11 +1754,11 @@ finally {
     if ($null -ne $app) {
         try {
             $all = @(Get-RunEntries -ProcessId $app.Id)
-            $scored = @($all | ForEach-Object { @{ level = [string]$_.level; msg = [string]$_.msg; outcome = if ($_.msg -ceq 'pauseResolved') { [string]$_.data.outcome } else { '' } } })
+            $scored = @($all | ForEach-Object { @{ level = [string]$_.level; msg = [string]$_.msg; outcome = if ($_.msg -ceq 'pauseResolved' -or $_.msg -ceq 'closeResolved') { [string]$_.data.outcome } else { '' }; reason = if ($_.msg -ceq 'pagePrepareCloseDropped') { [string]$_.data.reason } else { '' } } })
             # A step that did not run has no count to hold, so a run that stopped early is scored by what it says, not by what is missing.
-            if ([string]::IsNullOrEmpty($script:notApplicable)) { Add-Problems (Get-LogProblems -Entries $scored -HungRan $hungRan -Keys $(if ($script:toggleRan) { 1 } else { 0 }) -ExtraTimeouts $script:returnTimeouts) }
+            if ([string]::IsNullOrEmpty($script:notApplicable)) { Add-Problems (Get-LogProblems -Entries $scored -HungRan $hungRan -Keys $(if ($script:toggleRan) { 1 } else { 0 }) -ExtraTimeouts $script:returnTimeouts -CloseTimeouts $(if ($script:closeHungRan) { 1 } else { 0 })) }
             foreach ($entry in @($all | Where-Object { $_.msg -ceq 'pagePlayback' })) { foreach ($value in @($entry.data.title, $entry.data.videoId, $entry.data.seriesId)) { Add-Secret $value } }
-            $counts = [ordered]@{ pauseResolved = @($all | Where-Object { $_.msg -ceq 'pauseResolved' } | ForEach-Object { [string]$_.data.outcome }); pagePauseDelivered = @($all | Where-Object { $_.msg -ceq 'pagePauseDelivered' }).Count; pagePauseResult = @($all | Where-Object { $_.msg -ceq 'pagePauseResult' }).Count; warnings = @($all | Where-Object { $_.level -ceq 'warn' } | ForEach-Object { [string]$_.msg }); errors = @($all | Where-Object { $_.level -ceq 'error' } | ForEach-Object { [string]$_.msg }) }
+            $counts = [ordered]@{ pauseResolved = @($all | Where-Object { $_.msg -ceq 'pauseResolved' } | ForEach-Object { [string]$_.data.outcome }); pagePauseDelivered = @($all | Where-Object { $_.msg -ceq 'pagePauseDelivered' }).Count; pagePauseResult = @($all | Where-Object { $_.msg -ceq 'pagePauseResult' }).Count; closeResolved = @($all | Where-Object { $_.msg -ceq 'closeResolved' } | ForEach-Object { [string]$_.data.outcome }); pageCloseReady = @($all | Where-Object { $_.msg -ceq 'pageCloseReady' }).Count; warnings = @($all | Where-Object { $_.level -ceq 'warn' } | ForEach-Object { [string]$_.msg }); errors = @($all | Where-Object { $_.level -ceq 'error' } | ForEach-Object { [string]$_.msg }) }
             Note ("log: {0}" -f ($counts | ConvertTo-Json -Compress -Depth 4))
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'log'; counts = $counts })
         }
@@ -1533,5 +1827,5 @@ if ($script:notApplicable.Length -gt 0) {
 $reloadWords = if ($script:reloadRan) { 'a silent reload in the background stayed paused after its hello' } else { 'the silent reload did not fall into the window, so DW-67 and DW-69 have no live proof in this run' }
 $loadingWords = if ($script:loadingRan) { 'Home while /watch loaded left nothing playing' } else { 'the video was playable before the key, so DW-74 has no live proof in this run' }
 $returnWords = if ($script:returnRan) { 'a return inside the wait of a hung page ended with the window on top' } else { 'OK missed the wait of a hung page, so the return inside it has no live proof in this run' }
-Write-Host "VERDICT PASS: Home stopped the episode before mute and minimize, it stood for 5 s after the return from the tile, OK resumed it with video.play() and no key, a hung page held neither the shell nor, past the deadline, the rest of the leave, $reloadWords, $loadingWords, and $returnWords. The next OK after a resume stopped the video with one key, and the one after it started it with none. An error screen on /watch reloaded that address with the window on top and the title standing until OK, the same address did not reload again, and the same on a hidden page stood after the return from the tile." -ForegroundColor Green
+Write-Host "VERDICT PASS: Home stopped the episode before mute and minimize, it stood for 5 s after the return from the tile, OK resumed it with video.play() and no key, a hung page held neither the shell nor, past the deadline, the rest of the leave, $reloadWords, $loadingWords, and $returnWords. The next OK after a resume stopped the video with one key, and the one after it started it with none. An error screen on /watch reloaded that address with the window on top and the title standing until OK, the same address did not reload again, and the same on a hidden page stood after the return from the tile. With the position back on the account, Zamknij on /watch went through /browse and closed under 3 s with the shell answering, Uruchom ponownie on /browse answered from the same document and came back, and a hung page closed at the deadline." -ForegroundColor Green
 exit 0

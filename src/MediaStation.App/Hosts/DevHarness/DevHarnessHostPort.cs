@@ -154,6 +154,12 @@ internal sealed class DevHarnessHostPort : IAppHostPort
         ArgumentNullException.ThrowIfNull(command);
     }
 
+    /// <summary>Harness nie ma transportu do strony: milczy jak <see cref="Renew"/>, a <see cref="StopApp"/> daje termin w Orchestratorze.</summary>
+    public void SendPrepareClose(SendPagePrepareClose command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
     private async Task StopCoreAsync(StopApp command)
     {
         try

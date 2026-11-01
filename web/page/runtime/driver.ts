@@ -40,6 +40,8 @@ export interface ServiceDriver {
   playbackInfo?(context: ScreenContext): PlaybackInfo | null;
   /** `true`: to adres odtwarzania, gdzie wideo rusza samo, więc po `pause` runtime je zatrzymuje. Czytane przy każdym sprawdzeniu; poza takim adresem żadne wideo nie jest zatrzymywane. Bez tej metody runtime nie trzyma pauzy. */
   holdsPause?(context: ScreenContext): boolean;
+  /** Dokąd przejść przed zamknięciem aplikacji (`prepareClose`), albo `null`, gdy ten adres już jest bezpieczny i strona odpowiada od razu. Bez tej metody runtime odpowiada od razu. */
+  closePath?(context: ScreenContext): string | null;
   /** `true`: surowe klawisze nawigacji mają dojść do strony, bo ten ekran obsługuje je sam. */
   passesRawKeys(context: ScreenContext): boolean;
 }

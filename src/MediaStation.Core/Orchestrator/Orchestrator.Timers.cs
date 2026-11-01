@@ -35,6 +35,11 @@ public sealed partial class Orchestrator
             return paused;
         }
 
+        if (OnPrepareCloseDeadline(elapsed.TimerId) is { } closing)
+        {
+            return closing;
+        }
+
         if (_back is { } pending && BackPolicy.OnDeadline(pending.TimerId == elapsed.TimerId) == BackDecision.ExitToHome)
         {
             return ExitBackToHome(pending, BackOutcome.Timeout, cancelDeadline: false);

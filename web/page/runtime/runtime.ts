@@ -9,12 +9,14 @@
 // Odtwarzanie (AD-7): driver z `playbackInfo` dostaje obserwator (playback.ts), który wysyła fakty `playback`.
 // `pause` i `resume` (AD-5, AD-7) działają w każdej usłudze, a trzymanie w ładowaniu należy do pause.ts; OK kończy je przed driverem.
 // Dokument po `reloadPaused` drivera uzbraja trzymanie przed `hello` (paused-reload.ts).
+// `prepareClose` (AD-7): driver mówi, dokąd przejść, a `closeReady` z `id` żądania wysyła następny dokument przy pierwszym `screen` (close.ts). Bez przejścia odpowiada ten dokument.
 // Usługa z driverem połyka surowe klawisze nawigacji (raw-keys.ts). Kursor w bezruchu chowa każda usługa poza `pointer: allowed` (idle-cursor.ts).
 import type { PageAction } from '../../contracts/generated/page-action';
 import type { PageBackResult } from '../../contracts/generated/page-back-result';
 import type { PageHello } from '../../contracts/generated/page-hello';
 import type { PageTrustedKey } from '../../contracts/generated/page-trusted-key';
 import { createBridge, type PageBridge } from './bridge';
+import { markClose, takeClose } from './close';
 import type { DriverApi, ServiceDriver } from './driver';
 import type { DeliverResult } from './envelope';
 import { createFocusEngine, type FocusWindow } from './focus';
@@ -87,6 +89,8 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   const pause = createPause(win, driver);
   // Przed `hello` i przed stroną: odtwarzacz nie może ruszyć bez OK także wtedy, gdy host jeszcze nie wie o tym dokumencie.
   if (takePausedReload(win)) pause.hold();
+  // Przed `hello`: znacznik zużywa pierwszy dokument, także gdy ekran nigdy nie zostanie rozpoznany, a zamknięcie da wtedy termin w Core.
+  let closeId = takeClose(win);
 
   const hello = (): void => {
     const payload: PageHello = {
@@ -146,11 +150,35 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     pause.resume();
   });
 
+  // Wyjątek `closePath` rzuca dalej, więc `deliver` odpowiada `error` bez `closeReady`, a stop daje wynik dostarczenia. Usługa bez drivera nie ma dokąd przejść.
+  bridge.receive('prepareClose', (_payload, reply, id) => {
+    const path = driver?.closePath?.({ document: win.document, location: win.location }) ?? null;
+    if (path === null) {
+      reply('closeReady');
+      return;
+    }
+    markClose(win, id);
+    api.navigate(path);
+  });
+
   if (driver !== undefined) ignoreRawKeys(win, () => driver.passesRawKeys({ document: win.document, location: win.location }));
   if (config.pointer !== 'allowed') hideIdleCursor(win);
 
   hello();
-  if (driver !== undefined) screens = watchScreens(win, driver, api, (screen) => bridge.send('screen', screen));
+  if (driver !== undefined) {
+    screens = watchScreens(
+      win,
+      driver,
+      api,
+      (screen) => {
+        bridge.send('screen', screen);
+        if (closeId === null) return;
+        bridge.answer('closeReady', closeId);
+        closeId = null;
+      },
+      () => closeId !== null,
+    );
+  }
   if (driver?.playbackInfo !== undefined) watchPlayback(win, driver, (playback) => bridge.send('playback', playback));
   return { bridge, deliver };
 }

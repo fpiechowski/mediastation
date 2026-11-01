@@ -405,6 +405,80 @@ describe('PageRuntime.start z obserwatorem', () => {
     expect(messages(binding)[1]).toEqual({ v: 1, type: 'screen', id: null, payload: BROWSE });
   });
 
+  describe('znacznik zamknięcia (AD-7)', () => {
+    const withMark = (win: PageWindow) => {
+      const items = new Map([['ms-close-ready', JSON.stringify({ id: 'abc-c20' })]]);
+      Object.assign(win, { sessionStorage: { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value) } });
+    };
+
+    it('`closeReady` idzie zaraz po pierwszym `screen` dokumentu, a kolejne zmiany ekranu go nie powtarzają', () => {
+      const { win, binding } = pageWindow();
+      withMark(win);
+      const driver = driverOf(BROWSE);
+      start(config, win, { netflix: driver });
+
+      vi.advanceTimersByTime(SCREEN_CHECK_MS);
+      expect(messages(binding).map((m) => m.type)).toEqual(['hello', 'screen', 'closeReady']);
+      expect(messages(binding)[2]).toEqual({ v: 1, type: 'closeReady', id: 'abc-c20', payload: null });
+
+      (driver.recognizeScreen as ReturnType<typeof vi.fn>).mockReturnValue(WATCH);
+      mutate();
+      vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+      expect(messages(binding).map((m) => m.type)).toEqual(['hello', 'screen', 'closeReady', 'screen']);
+    });
+
+    it('mutacja sprawdza od razu, bez timera, który w ukrytym oknie budzi się raz na sekundę', () => {
+      const { win, binding } = pageWindow();
+      withMark(win);
+      const driver = driverOf(null);
+      start(config, win, { netflix: driver });
+
+      mutate();
+      expect(messages(binding).map((m) => m.type)).toEqual(['hello']);
+
+      (driver.recognizeScreen as ReturnType<typeof vi.fn>).mockReturnValue(BROWSE);
+      mutate();
+
+      expect(messages(binding).map((m) => m.type)).toEqual(['hello', 'screen', 'closeReady']);
+    });
+
+    it('po odpowiedzi mutacje wracają do jednego sprawdzenia na okno, a dokument bez znacznika nigdy z niego nie wychodzi', () => {
+      const { win, binding } = pageWindow();
+      withMark(win);
+      const driver = driverOf(BROWSE);
+      start(config, win, { netflix: driver });
+      mutate();
+      const calls = (driver.recognizeScreen as ReturnType<typeof vi.fn>).mock.calls.length;
+
+      mutate();
+      mutate();
+      expect(driver.recognizeScreen).toHaveBeenCalledTimes(calls);
+      expect(messages(binding).filter((m) => m.type === 'closeReady')).toHaveLength(1);
+
+      FakeObserver.instances = [];
+      const plain = pageWindow();
+      const plainDriver = driverOf(BROWSE);
+      start(config, plain.win, { netflix: plainDriver });
+      mutate();
+      expect(plainDriver.recognizeScreen).not.toHaveBeenCalled();
+      expect(messages(plain.binding).map((m) => m.type)).toEqual(['hello']);
+    });
+
+    it('bez rozpoznania nic przed regułą 10 s, a późne `error` to wciąż pierwszy `screen`', () => {
+      const { win, binding } = pageWindow();
+      withMark(win);
+      start(config, win, { netflix: driverOf(null) });
+
+      vi.advanceTimersByTime(SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS - 1);
+      expect(messages(binding).map((m) => m.type)).toEqual(['hello']);
+
+      vi.advanceTimersByTime(1);
+      expect(messages(binding).map((m) => m.type)).toEqual(['hello', 'screen', 'closeReady']);
+      expect(messages(binding)[1]!.payload).toEqual(ERROR);
+    });
+  });
+
   it('screen przed bindingiem czeka w kolejce za hello', () => {
     const { win, binding } = pageWindow();
     delete (win as unknown as Record<string, unknown>).__msBridge;

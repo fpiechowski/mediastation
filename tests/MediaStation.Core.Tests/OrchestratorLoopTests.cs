@@ -330,6 +330,8 @@ public class OrchestratorLoopTests
         loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
         loop.Post(new PageVersionRejected("netflix", 2));
         loop.Post(new RestartApp("netflix"));
+        WaitFor(() => dispatched.OfType<SendPagePrepareClose>().Any());
+        loop.Post(new PageCloseReady("netflix", dispatched.OfType<SendPagePrepareClose>().Single().CmdId));
         WaitFor(() => dispatched.OfType<StopApp>().Any());
         loop.Post(new CommandCompleted(dispatched.OfType<StopApp>().Single().CmdId));
         WaitFor(() => dispatched.OfType<StartApp>().Count() == 2);
@@ -631,6 +633,96 @@ public class OrchestratorLoopTests
         WaitFor(() => log.Entries.Any(entry => entry.Msg == "pauseResolved"));
 
         var resolved = Assert.Single(log.Entries, entry => entry.Msg == "pauseResolved");
+        Assert.Equal(LogLevel.Info, resolved.Level);
+        Assert.Equal("staleAnswer", resolved.Data!["outcome"]);
+        Assert.Equal(before, dispatched.Count);
+    }
+
+    /// <summary>Wpis <c>closeResolved</c> poprzedza <c>StopApp</c> tego kroku, a jego poziom mówi, czy strona zawiodła (AD-14).</summary>
+    [Theory]
+    [InlineData("ready", "Info", null)]
+    [InlineData("dropped", "Warn", "noSession")]
+    [InlineData("cdpLost", "Warn", "cdpLost")]
+    [InlineData("timeout", "Warn", null)]
+    public void Close_resolved_is_logged_before_the_stop_with_its_level(string how, string level, string? reason)
+    {
+        var log = new RecordingLog();
+        var dispatched = new ConcurrentQueue<Command>();
+        var entriesAtStop = new ConcurrentQueue<string>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0)),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    if (command is StopApp)
+                    {
+                        foreach (var entry in log.Entries)
+                        {
+                            entriesAtStop.Enqueue(entry.Msg);
+                        }
+                    }
+
+                    dispatched.Enqueue(command);
+                }
+            },
+            _ => { },
+            _ => { },
+            log);
+        loop.Start();
+        loop.Post(new LaunchApp("netflix"));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
+        loop.Post(new CloseApp("netflix"));
+        WaitFor(() => dispatched.OfType<ScheduleTimer>().Any(timer => timer.Owner == "close"));
+        var cmdId = dispatched.OfType<SendPagePrepareClose>().Single().CmdId;
+        var deadline = dispatched.OfType<ScheduleTimer>().Single(timer => timer.Owner == "close").TimerId;
+        Assert.Empty(dispatched.OfType<StopApp>());
+
+        loop.Post(how switch
+        {
+            "ready" => new PageCloseReady("netflix", cmdId),
+            "dropped" => new PagePrepareCloseDropped("netflix", cmdId, "noSession"),
+            "cdpLost" => new CdpLost("netflix"),
+            _ => new TimerElapsed(deadline),
+        });
+        WaitFor(() => dispatched.OfType<StopApp>().Any());
+
+        var resolved = Assert.Single(log.Entries, entry => entry.Msg == "closeResolved");
+        Assert.Equal(level, resolved.Level.ToString());
+        Assert.Equal("orchestrator", resolved.Src);
+        Assert.Equal("netflix", resolved.Data!["appId"]);
+        Assert.Equal(cmdId, resolved.Data["cmdId"]);
+        Assert.Equal(how == "cdpLost" ? "dropped" : how, resolved.Data["outcome"]);
+        Assert.Equal(reason, resolved.Data.TryGetValue("reason", out var logged) ? logged : null);
+        Assert.Contains("closeResolved", entriesAtStop);
+    }
+
+    [Fact]
+    public void Stale_close_answer_is_an_info_entry_without_commands()
+    {
+        var log = new RecordingLog();
+        var dispatched = new ConcurrentQueue<Command>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0)),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    dispatched.Enqueue(command);
+                }
+            },
+            _ => { },
+            _ => { },
+            log);
+        loop.Start();
+        WaitFor(() => dispatched.OfType<ProbeExisting>().Any());
+        var before = dispatched.Count;
+
+        loop.Post(new PageCloseReady("netflix", 99));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "closeResolved"));
+
+        var resolved = Assert.Single(log.Entries, entry => entry.Msg == "closeResolved");
         Assert.Equal(LogLevel.Info, resolved.Level);
         Assert.Equal("staleAnswer", resolved.Data!["outcome"]);
         Assert.Equal(before, dispatched.Count);
@@ -1517,6 +1609,10 @@ public class OrchestratorLoopTests
         public void SendPause(SendPagePause command)
         {
         }
+
+        public void SendPrepareClose(SendPagePrepareClose command)
+        {
+        }
     }
 
     /// <summary>Host odpowiadający na sondę <c>AppWindowAttached</c>: tak wygląda żywe okno po restarcie.</summary>
@@ -1554,6 +1650,10 @@ public class OrchestratorLoopTests
         }
 
         public void SendPause(SendPagePause command)
+        {
+        }
+
+        public void SendPrepareClose(SendPagePrepareClose command)
         {
         }
     }

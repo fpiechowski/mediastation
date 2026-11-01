@@ -19,13 +19,15 @@ export const SEEN_IDS_LIMIT = 64;
 /** Odpowiedź na żądanie hosta; `false`, gdy żądanie jest nieaktualne albo już ma odpowiedź (nic nie idzie). */
 export type Reply = (replyType: string, payload?: unknown) => boolean;
 
-/** Handler komunikatu host → page danego `type`. */
-export type Handler = (payload: unknown, reply: Reply) => void;
+/** Handler komunikatu host → page danego `type`; `id` jest potrzebne, gdy odpowie następny dokument (`answer`). */
+export type Handler = (payload: unknown, reply: Reply, id: string) => void;
 
 /** API mostu dla ServiceDrivera (AD-6): driver nie widzi bindingu ani CDP. */
 export interface PageBridge {
   /** Page → host z `id: null`. */
   send(type: string, payload?: unknown): void;
+  /** Odpowiedź dokumentu, który nie dostał żądania (AD-7): `id` z poprzedniego dokumentu, ta sama kolejka co `send`. */
+  answer(type: string, id: string, payload?: unknown): void;
   /** Jedyny handler dla `type` (zastępuje wcześniejszy); zwraca funkcję wyrejestrowującą. */
   receive(type: string, handler: Handler): () => void;
 }
@@ -99,6 +101,9 @@ export function createBridge(win: BindingHost, bindingName: string): BridgeRunti
     send(type, payload) {
       enqueue(type, null, payload);
     },
+    answer(type, id, payload) {
+      enqueue(type, id, payload);
+    },
     receive(type, handler) {
       handlers.set(type, handler);
       return () => {
@@ -131,7 +136,7 @@ export function createBridge(win: BindingHost, bindingName: string): BridgeRunti
       };
 
       try {
-        handler(payload, reply);
+        handler(payload, reply, id);
       } catch {
         return 'error';
       }

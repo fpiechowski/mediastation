@@ -27,6 +27,9 @@ internal sealed partial class BrowserHost
     /// <summary>Między prefiksem a <c>cmdId</c> w <c>id</c> koperty <c>pause</c> (AD-7).</summary>
     private const string PauseIdInfix = "-p";
 
+    /// <summary>Między prefiksem a <c>cmdId</c> w <c>id</c> koperty <c>prepareClose</c> (AD-7).</summary>
+    private const string CloseIdInfix = "-c";
+
     /// <summary>
     /// Dostarcza Action do strony (AD-7), fire-and-forget. Wysyłka startuje na wątku wołającego, bez <c>Task.Run</c>, więc
     /// kolejność wysłania jest kolejnością komend; czekanie na stronę idzie już poza tym wątkiem.
@@ -74,6 +77,24 @@ internal sealed partial class BrowserHost
         try
         {
             _ = DeliverPauseAsync(command);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "browserCommandFailed", ex, new Dictionary<string, object?> { ["cmdId"] = command.CmdId });
+        }
+    }
+
+    /// <summary>
+    /// Dostarcza <c>prepareClose</c> do strony (AD-7, AD-14), fire-and-forget jak <see cref="SendAction"/>. Nieudane dostarczenie to wpis i
+    /// <see cref="PagePrepareCloseDropped"/>, bo stop nie ma na co czekać; host nie ma własnego terminu, a stop przyjdzie osobną komendą.
+    /// </summary>
+    public void SendPrepareClose(SendPagePrepareClose command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        try
+        {
+            _ = DeliverPrepareCloseAsync(command);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -201,6 +222,35 @@ internal sealed partial class BrowserHost
                 data["reason"] = result;
                 _log.Warn(Src, "pagePauseDropped", data);
                 _post(new PagePauseDropped(command.AppId, command.CmdId, result));
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "browserCommandFailed", ex, new Dictionary<string, object?> { ["appId"] = command.AppId, ["cmdId"] = command.CmdId });
+        }
+    }
+
+    /// <summary>
+    /// Dostarczenie <c>prepareClose</c>, z <c>id</c> <c>{prefiks}-c{cmdId}</c>, które wraca w <c>closeReady</c>. Zadanie nie kończy się wyjątkiem,
+    /// bo nikt go nie obserwuje. Wynik inny niż <c>handled</c> to odrzucenie: odpowiedź strony nie przyjdzie, więc idzie Event z powodem.
+    /// </summary>
+    private async Task DeliverPrepareCloseAsync(SendPagePrepareClose command)
+    {
+        try
+        {
+            var result = await DeliverAsync(
+                command.AppId,
+                () => PageProtocol.InboundEnvelope<object?>(PageProtocol.PrepareCloseType, $"{_messagePrefix}{CloseIdInfix}{command.CmdId}", null)).ConfigureAwait(false);
+            var data = new Dictionary<string, object?> { ["appId"] = command.AppId, ["cmdId"] = command.CmdId };
+            if (result == "handled")
+            {
+                _log.Info(Src, "pagePrepareCloseDelivered", data);
+            }
+            else
+            {
+                data["reason"] = result;
+                _log.Warn(Src, "pagePrepareCloseDropped", data);
+                _post(new PagePrepareCloseDropped(command.AppId, command.CmdId, result));
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

@@ -49,7 +49,11 @@ public sealed partial class Orchestrator
 
             var pending = _pendingStops[cmdId];
             _pendingStops.Remove(cmdId);
-            return OnStopped(pending);
+
+            // Proces zniknął w czekaniu na stronę: nie ma czego zatrzymywać, a późny wynik strony to już tylko `staleAnswer`.
+            var cancelClose = DropClose(app.AppId);
+            var stopped = OnStopped(pending);
+            return cancelClose is null ? stopped : stopped with { Commands = [cancelClose, .. stopped.Commands] };
         }
 
         // Proces z `Failed` (reguła zachowana przy żywym procesie) zginął: reguła znika, stan i widok bez zmian,
@@ -71,13 +75,18 @@ public sealed partial class Orchestrator
     /// Awaria przy żywym procesie (<see cref="CdpLost"/>, AD-10; <see cref="PageVersionRejected"/>, AD-7) liczy się tylko
     /// w żywym cyklu: <c>Starting</c>, <c>Foreground</c> i <c>Background</c> prowadzą w <c>Failed</c>. <c>Stopping</c>
     /// należy do korelacji stopu, a <c>NotRunning</c> i <c>Failed</c> nie mają żywego procesu, którego awarię fakt
-    /// mógłby raportować.
+    /// mógłby raportować. <c>Stopping</c> czekające na stronę wypuszcza stop, bo odpowiedź już nie przyjdzie.
     /// </summary>
     private OrchestratorResult OnLiveFailure(string appId)
     {
         if (!_appsById.TryGetValue(appId, out var app))
         {
             return OrchestratorResult.None;
+        }
+
+        if (_closes.TryGetValue(appId, out var close))
+        {
+            return ReleaseClose(close, CloseOutcome.Dropped, "cdpLost");
         }
 
         return app.State is AppLifecycleState.Starting or AppLifecycleState.Foreground or AppLifecycleState.Background
@@ -136,6 +145,12 @@ public sealed partial class Orchestrator
         if (CancelStartTimeout(app.AppId) is { } cancel)
         {
             commands.Add(cancel);
+        }
+
+        // Timeout `Stopping` w czekaniu na stronę: stop przepadł z korelacją, więc termin nie ma czego wypuszczać.
+        if (DropClose(app.AppId) is { } cancelClose)
+        {
+            commands.Add(cancelClose);
         }
 
         return new OrchestratorResult(commands, Snapshot());

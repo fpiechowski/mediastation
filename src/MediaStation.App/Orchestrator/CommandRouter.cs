@@ -8,7 +8,7 @@ namespace MediaStation.App.Orchestrator;
 
 /// <summary>
 /// Jedno wyjście Orchestratora do wykonawców (decyzja epiki): <see cref="StartApp"/>, <see cref="StopApp"/>,
-/// <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/> i <see cref="SendPagePause"/> trafiają do hosta wybranego po <see cref="AppType"/>
+/// <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/> i <see cref="SendPagePrepareClose"/> trafiają do hosta wybranego po <see cref="AppType"/>
 /// z mapy <c>appId → AppType</c> z configu, komendy okienkowe do <see cref="IWindowManagerPort"/>, komendy audio do <see cref="IAudioRouterPort"/>, komendy timerów
 /// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, a <see cref="SetInputRouting"/>
 /// do <see cref="IInputRoutingPort"/>. Komenda bez portu i komenda dla nieznanej aplikacji kończą się wpisem
@@ -111,6 +111,13 @@ public sealed class CommandRouter
                     if (TryGetHost(pause.CmdId, pause.AppId, out var pauseHost))
                     {
                         pauseHost.SendPause(pause);
+                    }
+
+                    break;
+                case SendPagePrepareClose prepareClose:
+                    if (TryGetHost(prepareClose.CmdId, prepareClose.AppId, out var prepareCloseHost))
+                    {
+                        prepareCloseHost.SendPrepareClose(prepareClose);
                     }
 
                     break;
