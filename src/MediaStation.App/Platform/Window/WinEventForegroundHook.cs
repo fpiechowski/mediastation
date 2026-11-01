@@ -10,15 +10,16 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace MediaStation.App.Platform.Window;
 
 /// <summary>
-/// Hook <c>EVENT_SYSTEM_FOREGROUND</c> (AD-15): każda zmiana okna na pierwszym planie, także po komendzie samego
-/// WindowManagera albo Alt+Tab, trafia do Orchestratora jako <see cref="ForegroundChanged"/> z oknem najwyższego
-/// poziomu (<c>GA_ROOT</c>). Tryb <c>WINEVENT_OUTOFCONTEXT</c> dostarcza callback przez pętlę komunikatów wątku,
-/// który zarejestrował hook, więc tworzy go i zwalnia wyłącznie wątek WindowManagera.
+/// Hook <c>EVENT_SYSTEM_FOREGROUND</c> (AD-15): cienka warstwa Win32 nad <see cref="ForegroundReporter"/>, który decyduje
+/// o raporcie. Zdarzenie to tylko sygnał, bo ostatnie zdarzenie Alt+Tab bywa nieaktualne (przełącznik zadań), a
+/// pierwsze podniesienie okna bywa ciche (DW-61), dlatego raportem jest okno z <c>GetForegroundWindow</c>, a
+/// <see cref="Reconcile"/> łapie zmianę bez zdarzenia. Tryb <c>WINEVENT_OUTOFCONTEXT</c> dostarcza callback przez pętlę
+/// komunikatów wątku, który zarejestrował hook, więc tworzy go i zwalnia wyłącznie wątek WindowManagera.
 /// </summary>
 internal sealed class WinEventForegroundHook : IDisposable
 {
     private readonly ILog _log;
-    private readonly Action<IOrchestratorMessage> _post;
+    private readonly ForegroundReporter _reporter;
 
     // Delegat musi żyć tak długo jak hook: system trzyma na niego wskaźnik.
     private readonly WINEVENTPROC _callback;
@@ -30,7 +31,7 @@ internal sealed class WinEventForegroundHook : IDisposable
         ArgumentNullException.ThrowIfNull(post);
 
         _log = log;
-        _post = post;
+        _reporter = new ForegroundReporter(log, static () => Win32WindowApi.Describe(PInvoke.GetForegroundWindow()), post);
         _callback = OnEvent;
     }
 
@@ -55,18 +56,10 @@ internal sealed class WinEventForegroundHook : IDisposable
     }
 
     /// <summary>Raportuje bieżące okno na wierzchu jako <see cref="ForegroundChanged"/>; nie rzuca (AD-4).</summary>
-    public void ReportCurrent()
-    {
-        try
-        {
-            var window = Win32WindowApi.Describe(PInvoke.GetForegroundWindow());
-            _post(new ForegroundChanged(window.Hwnd, window.Pid));
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            _log.Error(WindowCommandExecutor.Src, "foregroundReportFailed", ex);
-        }
-    }
+    public void ReportCurrent() => _reporter.ReportCurrent();
+
+    /// <summary>Zgłasza okno na wierzchu różne od ostatniego raportu haka lub sondy; nie rzuca (AD-4).</summary>
+    public void Reconcile() => _reporter.Reconcile();
 
     public void Dispose()
     {
@@ -86,8 +79,7 @@ internal sealed class WinEventForegroundHook : IDisposable
                 return;
             }
 
-            var window = Win32WindowApi.Describe(hwnd);
-            _post(new ForegroundChanged(window.Hwnd, window.Pid));
+            _reporter.OnEvent(Win32WindowApi.Describe(hwnd));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

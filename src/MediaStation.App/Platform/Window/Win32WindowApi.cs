@@ -93,7 +93,10 @@ internal sealed class Win32WindowApi : IWindowApi
 
     public ForegroundWindow GetForeground() => Describe(PInvoke.GetForegroundWindow());
 
-    /// <summary>Wspólna definicja obserwacji dla haka i <c>ReportForeground</c>: okno <c>GA_ROOT</c> i PID jego procesu.</summary>
+    /// <summary>
+    /// Opis okna dla obserwacji foreground: okno <c>GA_ROOT</c> i PID jego procesu. Które okno opisać, decyduje wołający:
+    /// <see cref="ForegroundReporter"/> woli <c>GetForegroundWindow</c> od okna ze zdarzenia haka.
+    /// </summary>
     public static unsafe ForegroundWindow Describe(HWND hwnd)
     {
         if (hwnd.IsNull)

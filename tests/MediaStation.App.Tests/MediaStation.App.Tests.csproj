@@ -29,7 +29,8 @@
   <!--
     Harness HWND shimu PowerNotifications (DW-1). App to WinExe z buildem web w targecie MSBuild, więc zamiast
     ProjectReference linkujemy pliki adaptera power, jak w MediaStation.Core.Tests. CsWin32 generuje tu własny
-    PInvoke z NativeMethods.txt (te same symbole co w App plus to, czego potrzebuje okno testowe).
+    PInvoke z NativeMethods.txt (te same symbole co w App plus to, czego potrzebuje okno testowe). Tak samo pliki
+    WindowManagera dla harnessu sondy foreground (DW-61).
   -->
   <ItemGroup>
     <Compile Include="..\MediaStation.Core.Tests\RecordingLog.cs" Link="RecordingLog.cs" />
@@ -39,6 +40,14 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\System\PowerSignalRouter.cs" Link="App\PowerSignalRouter.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\PowerSourcesAttachment.cs" Link="App\PowerSourcesAttachment.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\WakeSignalGate.cs" Link="App\WakeSignalGate.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\KeyInjector.cs" Link="App\KeyInjector.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\ForegroundReporter.cs" Link="App\ForegroundReporter.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\IWindowApi.cs" Link="App\IWindowApi.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\Win32WindowApi.cs" Link="App\Win32WindowApi.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\Win32WindowManagerPort.cs" Link="App\Win32WindowManagerPort.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowCommandExecutor.cs" Link="App\WindowCommandExecutor.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowInfo.cs" Link="App\WindowInfo.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\WinEventForegroundHook.cs" Link="App\WinEventForegroundHook.cs" />
   </ItemGroup>
 
   <ItemGroup>

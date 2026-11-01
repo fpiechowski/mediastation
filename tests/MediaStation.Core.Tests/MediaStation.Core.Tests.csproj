@@ -50,6 +50,7 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Audio\AudioSweepSchedule.cs" Link="App\AudioSweepSchedule.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Audio\IAudioSessionBackend.cs" Link="App\IAudioSessionBackend.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Audio\ProcessTreeMatcher.cs" Link="App\ProcessTreeMatcher.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\ForegroundReporter.cs" Link="App\ForegroundReporter.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\LogWindowManagerPort.cs" Link="App\LogWindowManagerPort.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowInfo.cs" Link="App\WindowInfo.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\IWindowApi.cs" Link="App\IWindowApi.cs" />

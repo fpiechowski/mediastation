@@ -56,9 +56,15 @@ public sealed class OrchestratorLoop : IDisposable
             IsBackground = true,
             Name = "orchestrator",
         };
+
+        // Już w konstruktorze (DW-60): adapter może postować przed Start, a jego komunikat zostaje w kolejce za tym.
+        _queue.Add(new OrchestratorStarted());
     }
 
-    /// <summary>Startuje wątek i wkłada <see cref="OrchestratorStarted"/> jako pierwszy komunikat kolejki.</summary>
+    /// <summary>
+    /// Startuje wątek konsumenta. Pierwszym komunikatem kolejki jest <see cref="OrchestratorStarted"/> włożony przez
+    /// konstruktor, więc komunikaty z <see cref="Post"/> sprzed tego wywołania czekają i go nie wyprzedzają.
+    /// </summary>
     public void Start()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -69,7 +75,6 @@ public sealed class OrchestratorLoop : IDisposable
 
         _started = true;
         _thread.Start();
-        _queue.Add(new OrchestratorStarted());
     }
 
     /// <summary>
@@ -227,7 +232,7 @@ public sealed class OrchestratorLoop : IDisposable
                     LogStateChanges(message, changed);
                 }
 
-                // Zmiana foregroundu to fakt zapisany w logu bez reakcji (AD-8): jedno zdarzenie, jeden wpis.
+                // Obserwacja foregroundu to fakt zapisany w logu (AD-8): jeden komunikat (hak, sonda albo raport), jeden wpis.
                 if (result.Foreground is { } foreground)
                 {
                     _log.Info(Src, "foregroundChanged", new Dictionary<string, object?>
