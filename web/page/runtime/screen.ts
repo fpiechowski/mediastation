@@ -1,6 +1,7 @@
 // Obserwator ekranów PageRuntime (AD-6, AD-7): pyta ServiceDriver, jaki to ekran, wysyła `screen` przy zmianie pary
 // `name` + `root` i wtedy woła `onScreen` drivera. Runtime nie zna nazw ekranów poza fallbackiem: selektory ma driver.
 // Bez `attributes` i `characterData`, żeby napisy i pasek postępu nie budziły sprawdzenia częściej, niż muszą.
+// Zmiany samej klasy driver widzi w `onTick`: interwał ma stały koszt, a obserwator z `attributes` budziłby się z każdą klatką paska postępu.
 import type { PageScreen } from '../../contracts/generated/page-screen';
 import type { DriverApi, ScreenContext, ServiceDriver } from './driver';
 
@@ -9,6 +10,9 @@ export const SCREEN_CHECK_MS = 100;
 
 /** Po tylu ms nierozpoznany ekran zgłasza się jak `error`; zimny start `/browse` musi zdążyć narysować bramkę. */
 export const UNRECOGNIZED_AFTER_MS = 10_000;
+
+/** Co tyle ms `onTick` drivera, który go ma. */
+export const TICK_MS = 250;
 
 const UNRECOGNIZED: PageScreen = { name: 'error', root: true };
 
@@ -74,6 +78,17 @@ export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: Driv
 
   new win.MutationObserver(schedule).observe(win.document, { childList: true, subtree: true });
   schedule();
+
+  if (driver.onTick !== undefined) {
+    setInterval(() => {
+      // Wyjątek drivera nie może zatrzymać timera ani obserwatora.
+      try {
+        driver.onTick!(api);
+      } catch {
+        // Następny tik próbuje od nowa.
+      }
+    }, TICK_MS);
+  }
 
   return {
     resend() {

@@ -2,7 +2,8 @@
 // Rzędy to nagłówek, propozycje, rzędy karuzeli i wiersze wyników albo, przy otwartym modalu, wyłącznie rzędy modalu z przyciskami akcji na pierwszym miejscu.
 // OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
 // Back: `root` odpowiada `false` i wychodzi na Home, a reszta sama wraca: modal i `title` zamyka przycisk karty, `search` link `nav-home`, a `watch` historia.
-// Na `watch` OK i strzałki w bok to zaufane klawisze odtwarzacza, a reszta klawiszy nic nie robi. Pomijanie, `pause` i wpisywanie należą do kolejnych wpisów.
+// Na `watch` OK i strzałki w bok to zaufane klawisze odtwarzacza, a reszta klawiszy nic nie robi. Widoczny przycisk pominięcia albo następnego odcinka
+// dostaje ring bez klawisza, a OK klika go zamiast pauzy. `pause` i wpisywanie należą do kolejnych wpisów.
 import type { PageAction } from '../../../contracts/generated/page-action';
 import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { ServiceDriver } from '../../runtime/driver';
@@ -48,6 +49,8 @@ const BROWSE_PATH = /^\/(browse|latest|games)(\/|$)/i;
 const LIMIT = /too many (people|devices|screens)|more (devices|screens)|in use on (too many|another)|zbyt wiel\p{L}* (os|urządz|ekran)|zbyt dużo (os|urządz|ekran)|limit (ekran|urządze)/iu;
 // Klawisze przepuszczone do odtwarzacza. `Space`, a nie `video.pause()`: ten sam kanał co strzałki.
 const WATCH_KEYS: Partial<Record<PageAction['key'], string>> = { ok: 'Space', left: 'ArrowLeft', right: 'ArrowRight' };
+// Bez `control-next` i `control-episodes`, bo są widoczne przez cały odcinek, i bez `watch-credits-seamless-button`, bo OK ma przejść do następnego odcinka (pomiar).
+const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]';
 
 const SCREENS = {
   profiles: { name: 'profiles', root: true },
@@ -142,6 +145,8 @@ let firstScreen = true;
 // Ostatni `screen`: nierozpoznana strona po terminie to `error`, a `recognizeScreen` dalej daje na niej `null`.
 let reported: PageScreen['name'] | null = null;
 let remembering = false;
+// Przycisk `watch`, na którym ring postawił ten driver: tylko z niego ring schodzi sam.
+let promptRing: HTMLElement | null = null;
 
 function lastProfile(document: Document): string | null {
   try {
@@ -218,6 +223,31 @@ function ringTarget(document: Document, focus: FocusEngine, targets: readonly HT
   releaseField(document, focus);
 }
 
+/** Przycisk siedzi w DOM z `visibility: hidden`, dziedziczonym po kontenerze, zanim się pokaże (pomiar). Przy pokazaniu `opacity: 0` idzie razem z `hidden`, więc jej nie czytamy. */
+function visiblePrompt(document: Document, focus: FocusEngine): HTMLElement | null {
+  const view = document.querySelector(WATCH_VIEW);
+  if (view === null) return null;
+  const shown = (prompt: HTMLElement) => focus.isInView(prompt) && document.defaultView?.getComputedStyle(prompt).visibility !== 'hidden';
+  return Array.from(view.querySelectorAll<HTMLElement>(PROMPTS)).find(shown) ?? null;
+}
+
+/** `set` przewija do środka, a to przesuwało cały odtwarzacz o 45 px (pomiar, dowody 20261101-011545). Przycisk jest już na ekranie, więc na czas `set` jego `scrollIntoView` nic nie robi. */
+function ringInPlace(focus: FocusEngine, prompt: HTMLElement): void {
+  if (focus.current() === prompt) return;
+  prompt.scrollIntoView = () => {};
+  focus.set(prompt);
+  delete (prompt as Partial<HTMLElement>).scrollIntoView;
+}
+
+/** Ring idzie za widocznym przyciskiem; bez przycisku schodzi tylko z tego, który postawił driver. */
+function syncPrompt(document: Document, focus: FocusEngine): HTMLElement | null {
+  const prompt = visiblePrompt(document, focus);
+  if (prompt !== null) ringInPlace(focus, prompt);
+  else if (promptRing !== null && focus.current() === promptRing) focus.set(null);
+  promptRing = prompt;
+  return prompt;
+}
+
 export const netflixDriver: ServiceDriver = {
   // Pierwsze dopasowanie wygrywa. Tekst `body` czytamy tylko na `/watch` bez `video`, czyli w ładowaniu i na ekranie, którego
   // struktury nie znamy: tytuł ze zdaniem limitu może dać chwilowe `limit`, które znika po starcie `video`.
@@ -258,11 +288,18 @@ export const netflixDriver: ServiceDriver = {
       return;
     }
 
-    // Ring zostaje nietknięty: odtwarzacz nie ma fokusu wstrzykniętego.
+    // Poza przyciskiem ring zostaje nietknięty: odtwarzacz nie ma fokusu wstrzykniętego.
     if (screenName(document) === 'watch') {
-      const trusted = WATCH_KEYS[key];
       // Bez widoku odtwarzacza nie ma czego pauzować, a klawisz trafiłby w ładującą się stronę.
-      if (trusted !== undefined && document.querySelector(WATCH_VIEW)) trustedKey(trusted);
+      if (!document.querySelector(WATCH_VIEW)) return;
+      // Stan czytany przy klawiszu, a nie z tiku: OK nie kliknie przycisku, który właśnie zniknął, ani nie zapauzuje przy tym, który właśnie się pokazał.
+      const prompt = syncPrompt(document, focus);
+      if (key === 'ok' && prompt !== null) {
+        prompt.click();
+        return;
+      }
+      const trusted = WATCH_KEYS[key];
+      if (trusted !== undefined) trustedKey(trusted);
       return;
     }
 
@@ -316,6 +353,12 @@ export const netflixDriver: ServiceDriver = {
     const previous = reported;
     reported = name;
 
+    // Tik działa tylko na `watch`, więc po wyjściu nikt inny nie zdejmie ringu z przycisku.
+    if (previous === 'watch' && name !== 'watch') {
+      if (promptRing !== null && focus.current() === promptRing) focus.set(null);
+      promptRing = null;
+    }
+
     if (name === 'profiles') {
       rememberProfiles(document);
       // Karta sprzed bramki należy do strony, której już nie ma, a po wyborze profilu nie ma wracać ring.
@@ -342,6 +385,11 @@ export const netflixDriver: ServiceDriver = {
       focus.set(clicked);
       clicked = null;
     }
+  },
+
+  // Pokazanie przycisku to zmiana klasy kontenera, bez mutacji `childList` (pomiar). Poza `watch` tik kończy się na tym porównaniu.
+  onTick({ document, focus }) {
+    if (reported === 'watch') syncPrompt(document, focus);
   },
 
   // Nierozpoznany dokument przed pierwszym `screen` też wychodzi, poza adresem `/watch`: ekran bez nazwy nie ma czego cofać.

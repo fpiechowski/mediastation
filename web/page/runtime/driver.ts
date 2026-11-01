@@ -3,7 +3,7 @@ import type { PageAction } from '../../contracts/generated/page-action';
 import type { PageScreen } from '../../contracts/generated/page-screen';
 import type { FocusEngine } from './focus';
 
-/** Jedyne API drivera; `document` i `history` są czytane dopiero przy akcji albo zmianie ekranu. */
+/** Jedyne API drivera; `document` i `history` są czytane dopiero przy akcji, zmianie ekranu albo tiku. */
 export interface DriverApi {
   readonly document: Document;
   readonly focus: FocusEngine;
@@ -28,6 +28,8 @@ export interface ServiceDriver {
   recognizeScreen(context: ScreenContext): PageScreen | null;
   /** Po wysłaniu `screen`: przy zmianie pary `name` + `root` i przy powrocie z bfcache, także z tą samą parą. */
   onScreen(screen: PageScreen, api: DriverApi): void;
+  /** Okresowe sprawdzenie zmian bez mutacji `childList`, np. przycisku pokazanego klasą. Bez tej metody runtime nie ma timera. */
+  onTick?(api: DriverApi): void;
   /** `true`: surowe klawisze nawigacji mają dojść do strony, bo ten ekran obsługuje je sam. */
   passesRawKeys(context: ScreenContext): boolean;
 }

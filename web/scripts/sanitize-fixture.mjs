@@ -53,6 +53,11 @@ export const KEPT_UIA = new Set([
   'player',
   'video-canvas',
   'timeline',
+  'player-skip-intro',
+  'next-episode-seamless-button',
+  'next-episode-seamless-button-draining',
+  'watch-credits-seamless-button',
+  'watch-video-player-view-minimized',
   'field-userLoginId',
   'field-password',
   'continue-button',
@@ -60,7 +65,7 @@ export const KEPT_UIA = new Set([
 
 const ROW = /^carousel-row-section-\d{1,4}$/;
 // Przyciski odtwarzacza z pomiaru; inny sufiks mógłby nieść nazwę, więc wypada.
-export const CONTROLS = new Set(['control-nav-back', 'control-flag', 'control-play-pause-pause', 'control-play-pause-play', 'control-back10', 'control-forward10', 'control-volume-medium', 'control-audio-subtitle', 'control-speed', 'control-fullscreen-enter']);
+export const CONTROLS = new Set(['control-nav-back', 'control-flag', 'control-play-pause-pause', 'control-play-pause-play', 'control-back10', 'control-forward10', 'control-volume-medium', 'control-audio-subtitle', 'control-speed', 'control-fullscreen-enter', 'control-next', 'control-episodes']);
 const TILE_PREFIX = 'profile-selector+tile-';
 
 // Rodzaje kart z pomiaru. Nieznany sufiks `-card` mógłby nieść nazwę, więc karta zostaje, a jej rodzaj nie.

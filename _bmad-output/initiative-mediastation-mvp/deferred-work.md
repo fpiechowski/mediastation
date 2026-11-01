@@ -819,3 +819,41 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-klawisze-na-watch-ok-pauzu
 severity: low
 reason: `netflix-dpad-evidence-20261031-235855`: `no cdpReconnected`, choć wpis jest w `mediastation-2026-11-01.jsonl` o 00:00:24, a start procesu w pliku z poprzedniego dnia. Kod sprzed tego ticketu. Fałszywy FAIL raz na dobę przez ok. 8 min.
 status: open
+
+### DW-93: Na `/watch` nie ma drogi z pilota dla innych ekranów przerywających odtwarzanie, np. „Czy nadal oglądasz?” i ekranu po ostatnim odcinku.
+origin: spec-deferred 49bf4e014a15
+location: web/page/drivers/netflix/driver.ts, gałąź `watch`
+source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ok-pomija-czoowke-i-przechodzi-do-nastepnego-odcink-plan.md`
+reason: Ticket nazywa tylko dwa przyciski, a sondy tych ekranów nie widziały. Spec mówi, że D-pad wystarcza do każdej akcji. Rozstrzygnie odbiór albo osobny wpis.
+status: open
+
+### DW-94: Na rzędzie `progress-card` z przyciskiem w prawo ring wychodzi poza ekran po ósmym `right` i wraca do niego dopiero po kilku `left`.
+origin: spec-deferred 1681248fbd4c
+location: web/page/runtime/focus.ts, `sideways` (przypuszczenie); ten plan zabrania zmian w tym pliku
+source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ok-pomija-czoowke-i-przechodzi-do-nastepnego-odcink-plan.md`
+severity: high
+reason: `tools/check-netflix-dpad.ps1`, krok 5, ran on UM760: `right-8` idx -1, `onScreen` false, `left-1` -7 kart, `left-settled` poza ekranem (dowody 20261101-012913, 013950). Bundle z `fa02bc6` oblewa tak samo 5 razy (dowody 20261101-015323), więc kod tego wpisu tego nie powoduje, ale stan konta najpewniej tak: 22 s gry na odcinku `-IntroEpisodeId` mogło dodać wpis „kontynuuj oglądanie”, nie jest to dowiedzione. Rząd 0 z przyciskiem był wcześniej `standard-card` (dowody 20261101-011545). Przyczyna w silniku nie jest potwierdzona. Do czasu naprawy kontrola kończy się kodem 1.
+status: open
+
+### DW-95: Przycisk „Pomiń czołówkę” nie ma dowodu na żywo, a `-IntroEpisodeId` z planowania nie ma go w profilu kontroli.
+origin: spec-deferred 6c5c4c14045f
+location: tools/check-netflix-dpad.ps1, krok 15b
+source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ok-pomija-czoowke-i-przechodzi-do-nastepnego-odcink-plan.md`
+severity: medium
+reason: Dowody 20261101-012913, `prompt-intro-scan`: 23 przewinięcia dotarły do celu, a `inDom` to 0 na każdym. Kontrola po bramce pracuje na kafelku 1, a odcinek startował tam od 0,29 s, nie od ok. 267 s z planowania; różny profil to przypuszczenie. Limit 3 przebiegów jest wyczerpany. Zostają fixture ze zrzutu i testy, a sprawdza to odbiór epiki.
+status: open
+
+### DW-96: Dopóki krok 5 oblewa, kod wyjścia `tools/check-netflix-dpad.ps1` nie pokazuje nowej awarii żadnego kroku, także u kolejnych wpisów tej epiki.
+origin: spec-deferred 8e623316bc10
+location: tools/check-netflix-dpad.ps1, werdykt
+source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ok-pomija-czoowke-i-przechodzi-do-nastepnego-odcink-plan.md`
+severity: high
+reason: Kod 1 z tymi samymi 5 problemami w przebiegach 012913, 013950, 015323 i 022411. Do naprawy kroku 5 trzeba porównywać listę problemów w dowodach, a nie sam kod wyjścia.
+status: open
+
+### DW-97: Przyczyna braku przycisku czołówki w przebiegu kontroli nie jest znana.
+origin: spec-deferred ed7575e5488c
+location: tools/check-netflix-dpad.ps1, krok 15b
+source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ok-pomija-czoowke-i-przechodzi-do-nastepnego-odcink-plan.md`
+reason: Sonda na kafelku 0 znalazła `player-skip-intro` przy ok. 125 s, a kontrola na kafelku 1 nie miała go w DOM na żadnym z 23 przewinięć tego samego odcinka. Rozstrzygnie pilot przy odbiorze: odcinek z czołówką, ring bez klawisza, OK przewija za czołówkę.
+status: open

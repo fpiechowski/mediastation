@@ -3,7 +3,7 @@ import type { PageScreen } from '../../contracts/generated/page-screen';
 import type { DriverApi, ServiceDriver } from './driver';
 import type { FocusEngine } from './focus';
 import { start, type PageConfig, type PageWindow } from './runtime';
-import { SCREEN_CHECK_MS, UNRECOGNIZED_AFTER_MS, watchScreens, type ScreenWindow } from './screen';
+import { SCREEN_CHECK_MS, TICK_MS, UNRECOGNIZED_AFTER_MS, watchScreens, type ScreenWindow } from './screen';
 
 const BROWSE: PageScreen = { name: 'browse', root: true };
 const WATCH: PageScreen = { name: 'watch', root: false };
@@ -35,14 +35,16 @@ function fakeWindow(): ScreenWindow {
 
 const focus = {} as FocusEngine;
 
-function setUp(initial: PageScreen | null = null) {
+function setUp(initial: PageScreen | null = null, onTick?: ServiceDriver['onTick']) {
   const recognize = vi.fn<ServiceDriver['recognizeScreen']>(() => initial);
   const onScreen = vi.fn<ServiceDriver['onScreen']>();
   const sent: PageScreen[] = [];
   const win = fakeWindow();
   const api: DriverApi = { document: win.document, focus, history: { length: 1, back: () => {} }, navigate: () => {}, trustedKey: () => {} };
-  const watch = watchScreens(win, { onAction: () => {}, onBack: () => true, recognizeScreen: recognize, onScreen, passesRawKeys: () => false }, api, (screen) => sent.push(screen));
-  return { recognize, onScreen, sent, watch, win };
+  const driver: ServiceDriver = { onAction: () => {}, onBack: () => true, recognizeScreen: recognize, onScreen, passesRawKeys: () => false };
+  if (onTick !== undefined) driver.onTick = onTick;
+  const watch = watchScreens(win, driver, api, (screen) => sent.push(screen));
+  return { api, recognize, onScreen, sent, watch, win };
 }
 
 beforeEach(() => {
@@ -291,6 +293,71 @@ describe('watchScreens', () => {
 
     vi.advanceTimersByTime(UNRECOGNIZED_AFTER_MS);
     expect(sent).toEqual([BROWSE, ERROR]);
+  });
+});
+
+describe('tik drivera', () => {
+  it('co TICK_MS, z tym samym api, bez dodatkowego sprawdzenia ekranu', () => {
+    const onTick = vi.fn<NonNullable<ServiceDriver['onTick']>>();
+    const { api, recognize } = setUp(BROWSE, onTick);
+
+    vi.advanceTimersByTime(TICK_MS - 1);
+    expect(onTick).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(onTick).toHaveBeenCalledTimes(1);
+    expect(onTick.mock.calls[0]![0]).toBe(api);
+
+    vi.advanceTimersByTime(TICK_MS * 3);
+    expect(onTick).toHaveBeenCalledTimes(4);
+    expect(recognize).toHaveBeenCalledTimes(1);
+  });
+
+  it('TICK_MS to 250', () => {
+    expect(TICK_MS).toBe(250);
+  });
+
+  it('obserwator z onTick ma te same opcje: bez attributes', () => {
+    const { win } = setUp(BROWSE, () => {});
+
+    expect(FakeObserver.instances[0]!.observed).toEqual([{ target: win.document, options: { childList: true, subtree: true } }]);
+  });
+
+  it('wyjątek onTick: kolejny tik biegnie, a `screen` działa', () => {
+    const onTick = vi.fn<NonNullable<ServiceDriver['onTick']>>(() => {
+      throw new Error('driver');
+    });
+    const { recognize, sent } = setUp(BROWSE, onTick);
+
+    expect(() => vi.advanceTimersByTime(TICK_MS * 2)).not.toThrow();
+    expect(onTick).toHaveBeenCalledTimes(2);
+
+    recognize.mockReturnValue(WATCH);
+    mutate();
+    expect(() => vi.advanceTimersByTime(SCREEN_CHECK_MS)).not.toThrow();
+
+    expect(sent).toEqual([BROWSE, WATCH]);
+
+    const calls = onTick.mock.calls.length;
+    vi.advanceTimersByTime(TICK_MS);
+    expect(onTick.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it('driver bez onTick: brak timera', () => {
+    const { sent } = setUp(BROWSE);
+
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    expect(sent).toEqual([BROWSE]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('driver z onTick: jeden timer po sprawdzeniu ekranu', () => {
+    setUp(BROWSE, () => {});
+
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    expect(vi.getTimerCount()).toBe(1);
   });
 });
 
