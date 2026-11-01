@@ -86,6 +86,8 @@ const check = async () => {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // jsdom nie nawiguje, więc znacznik przeładowania przeżyłby do następnego testu i uzbroił trzymanie.
+  window.sessionStorage.clear();
   sent = [];
   delete (window as unknown as Globals).netflix;
   for (const target of [window, document] as unknown as Listening[]) spies.push({ target, spy: vi.spyOn(target, 'addEventListener') as never });

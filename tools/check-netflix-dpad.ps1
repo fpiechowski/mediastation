@@ -81,7 +81,8 @@
      12. Error screens, each a new document of the probe.
          a. /profiles: `pageScreen profiles` and the ring on tile 1 with no key. A key that matches no tile: the ring on tile 0; the
             probe then puts tile 1 back in the key, on the page.
-         b. /watch/1: `pageScreen error`, the ring on `button.color-primary` of `--buttons` with no key. Screenshot `ring-error.png`.
+         b. /watch/1: `pageScreen error`, the driver's reload of that address (story 7.18), a second `pageScreen error` in the new document, and there the ring on
+            `button.color-primary` of `--buttons` with no key. Screenshot `ring-error.png`.
             Arrows leave it there. No OK here.
          c. An unknown address: `pageScreen error`, the same ring. OK: a new document from `/`, then /browse. A `limit` on either is code 2.
      13. Back, the code of `back` in input.json, each screen a new document of the probe.
@@ -2165,8 +2166,13 @@ try {
     # b. /watch/1: no title has this number. Two actions, and the second one goes out of Netflix, so no OK.
     Set-Front -Handle $window
     $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+    $hellosBefore = Get-Count -App $app -Msg 'pageHello'
     Open-Address -Path '/watch/1' -Step 'error-watch'
     Wait-PageScreen -App $app -Before $screensBefore -Name 'error' -Step 'error-watch'
+    # The first document reloads this address (story 7.18) and goes away, so the ring is read in the second one, where the guard keeps the page on the error.
+    $reloaded = Wait-For -Seconds $ScreenSeconds -Condition { @(Get-ScreensSince -App $app -Before $screensBefore | Where-Object { $_ -ceq 'error' }).Count -ge 2 -and (Get-Count -App $app -Msg 'pageHello') -ge ($hellosBefore + 2) }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'error-watch-reload'; reloaded = $reloaded; screens = @(Get-ScreensSince -App $app -Before $screensBefore); hellos = (Get-Count -App $app -Msg 'pageHello') - $hellosBefore })
+    if (-not $reloaded) { Problem 'error-watch: no second pageScreen error and pageHello after the reload' }
     if (-not (Wait-For -Seconds 5 -Condition { try { Confirm-Recorder; (Get-State).ringCount -ge 1 } catch { $false } })) { Problem 'error-watch: no ring within 5 s of pageScreen error' }
     $state = Get-State
     Assert-Ring -State $state -Step 'error-watch'

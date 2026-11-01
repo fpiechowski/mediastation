@@ -158,7 +158,7 @@ Szczegóły:
 | Wylogowany Netflix | Netflix | Ekran logowania Netflixa as-is; klawisz Home ratuje; logowanie to sprawa autora (wariant OSK) |
 | Limit („Too many people…”) | Netflix | Ekran Netflixa bez komunikatu MediaStation; PageRuntime stawia fokus na głównej akcji („Spróbuj ponownie”) |
 | Błąd (`error`) | Netflix | Jak limit: ekran Netflixa as-is, fokus na głównej akcji |
-| `page-error` (np. D7361 po 30 min w tle) | Netflix | Driver robi reload `/watch/<id>`; pozycja zachowana; brak UI MediaStation |
+| `page-error` (np. D7361 po 30 min w tle) | Netflix | Driver robi reload `/watch/<id>`, a odcinek stoi do OK na pozycji pamiętanej przez Netflixa (zmierzone na wstawionym widoku błędu: ok. 6 s wstecz, ran on UM760); może mignąć chwilowy start, a słuch należy do odbioru epiki. Brak UI MediaStation. Drugi błąd tego adresu w ciągu 10 min zostaje na ekranie Netflixa z fokusem na głównej akcji |
 | Czarny ekran z Play po 30 min pauzy | Netflix | OK → `video.play()` |
 | OSK otwarta | Netflix + OSK | Tryb `osk`; fokus systemowy w aplikacji zostaje (NOACTIVATE), ale wizualnie pole ma tylko `input-active` (kursor + linia 2px), a jedyny biały fokus stoi na klawiszu OSK. Ilustracja: [`mockups/key-netflix-search-osk.html`](mockups/key-netflix-search-osk.html) |
 | OSK otwarta | Plex / UI Moonlighta + OSK | Tryb `osk` po przycisku Klawiatura; fokus systemowy zostaje w aplikacji (NOACTIVATE), pole ma własny wskaźnik fokusu aplikacji, a fokus MediaStation stoi na klawiszu OSK. Ten sam panel co nad Netflixem |
@@ -248,7 +248,7 @@ Ilustracja: [`mockups/key-home-game.html`](mockups/key-home-game.html) (zakładk
 5. Zakładka Video, fokus na ostatnim kafelku (Netflix) → OK.
 6. **Kulminacja:** Netflix wraca dokładnie tam, gdzie był — na pauzie; OK wznawia. Nic nie zostało zamknięte.
 
-Awaria: Netflix > 30 min w tle → `page-error` (D7361) → driver przeładowuje `/watch`, pozycja zachowana. Limit ekranów Netflixa (po zamknięciu w trakcie odtwarzania slot jest zajęty jeszcze 1–2 min) → ekran limitu Netflixa, fokus na głównej akcji.
+Awaria: Netflix > 30 min w tle → `page-error` (D7361) → driver przeładowuje `/watch`, odcinek stoi na pozycji pamiętanej przez Netflixa, a OK go wznawia. Limit ekranów Netflixa (po zamknięciu w trakcie odtwarzania slot jest zajęty jeszcze 1–2 min) → ekran limitu Netflixa, fokus na głównej akcji.
 
 ### J3 — Wyszukiwanie przez OSK (Eliza, tytuł z rolek / Filmwebu)
 

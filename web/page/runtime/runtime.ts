@@ -8,6 +8,7 @@
 // Ekran (AD-7): po `hello` usługa z driverem dostaje obserwator (screen.ts), a powrót z bfcache wysyła bieżący ekran jeszcze raz.
 // Odtwarzanie (AD-7): driver z `playbackInfo` dostaje obserwator (playback.ts), który wysyła fakty `playback`.
 // `pause` i `resume` (AD-5, AD-7) działają w każdej usłudze, a trzymanie w ładowaniu należy do pause.ts; OK kończy je przed driverem.
+// Dokument po `reloadPaused` drivera uzbraja trzymanie przed `hello` (paused-reload.ts).
 // Usługa z driverem połyka surowe klawisze nawigacji (raw-keys.ts). Kursor w bezruchu chowa każda usługa poza `pointer: allowed` (idle-cursor.ts).
 import type { PageAction } from '../../contracts/generated/page-action';
 import type { PageBackResult } from '../../contracts/generated/page-back-result';
@@ -19,6 +20,7 @@ import type { DeliverResult } from './envelope';
 import { createFocusEngine, type FocusWindow } from './focus';
 import { hideIdleCursor, type IdleCursorWindow } from './idle-cursor';
 import { createPause } from './pause';
+import { reloadPaused, takePausedReload } from './paused-reload';
 import { watchPlayback } from './playback';
 import { ignoreRawKeys } from './raw-keys';
 import { watchScreens, type ScreenWatch, type ScreenWindow } from './screen';
@@ -37,7 +39,8 @@ export interface PageConfig {
 export interface PageWindow extends ScreenWindow, FocusWindow, IdleCursorWindow {
   readonly document: Document;
   readonly history: DriverApi['history'];
-  readonly location: ScreenWindow['location'] & { assign(path: string): void };
+  readonly location: ScreenWindow['location'] & { assign(path: string): void; replace(path: string): void };
+  readonly sessionStorage?: Pick<Storage, 'getItem' | 'setItem'>;
   readonly top: unknown;
   readonly navigator: { readonly webdriver?: boolean };
   readonly console: { info(message: string): void };
@@ -73,12 +76,17 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     navigate(path) {
       win.location.assign(path);
     },
+    reloadPaused(path) {
+      return reloadPaused(win, path);
+    },
     trustedKey(key) {
       bridge.send('trustedKey', { key } satisfies PageTrustedKey);
     },
   };
   let screens: ScreenWatch | null = null;
   const pause = createPause(win, driver);
+  // Przed `hello` i przed stroną: odtwarzacz nie może ruszyć bez OK także wtedy, gdy host jeszcze nie wie o tym dokumencie.
+  if (takePausedReload(win)) pause.hold();
 
   const hello = (): void => {
     const payload: PageHello = {

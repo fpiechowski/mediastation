@@ -5,6 +5,7 @@
 // Na `watch` OK i strzałki w bok to zaufane klawisze odtwarzacza, a reszta klawiszy nic nie robi. Widoczny przycisk pominięcia albo następnego odcinka
 // dostaje ring bez klawisza, a OK klika go zamiast pauzy. OK na zatrzymanym wideo woła `play()` bez klawisza, a OK na grającym dalej pauzuje klawiszem.
 // Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Wpisywanie należy do kolejnych wpisów.
+// Ekran błędu na `/watch/<id>` przeładowuje ten adres przez `reloadPaused`: ponowne wejście odzyskuje odcinek (pomiar S8), a nowy dokument stoi do OK. Ring na głównej akcji zostaje, bo reload może odmówić.
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
 import type { PageAction } from '../../../contracts/generated/page-action';
 import type { PageScreen } from '../../../contracts/generated/page-screen';
@@ -416,7 +417,7 @@ export const netflixDriver: ServiceDriver = {
     releaseField(document, focus);
   },
 
-  onScreen({ name }, { document, focus }) {
+  onScreen({ name }, { document, focus, reloadPaused }) {
     // Świeży dokument `/search` Netflix sam fokusuje pole (pomiar), a pilot ma wtedy wejść klawiszem. Zmiana z `browse` na `search`
     // w trakcie wpisywania nie jest pierwszym ekranem, więc pole tam zostaje.
     if (firstScreen && name === 'search') {
@@ -426,6 +427,11 @@ export const netflixDriver: ServiceDriver = {
     firstScreen = false;
     const previous = reported;
     reported = name;
+
+    // `error` z terminu nie ma elementu `ERROR` i nie jest ekranem błędu: odtwarzacz może się jeszcze ładować. Ścieżka z prefiksem języka, bo to adres tej strony.
+    if (name === 'error' && WATCH_ID.test(pathOf(document.location)) && netflixDriver.recognizeScreen({ document, location: document.location })?.name === 'error') {
+      reloadPaused(document.location.pathname);
+    }
 
     // Tik działa tylko na `watch`, więc po wyjściu nikt inny nie zdejmie ringu z przycisku.
     if (previous === 'watch' && name !== 'watch') {

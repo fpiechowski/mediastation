@@ -99,6 +99,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   window.innerWidth = 1899;
   document.defaultView!.localStorage.clear();
+  // jsdom nie nawiguje, więc znacznik przeładowania przeżyłby do następnego testu i uzbroił trzymanie.
+  document.defaultView!.sessionStorage.clear();
   clicks = [];
   sent = [];
   document.addEventListener('click', countClick);

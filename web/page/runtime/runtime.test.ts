@@ -14,6 +14,7 @@ interface FakeWindow extends PageWindow {
   delivers: Deliver[];
   info: string[];
   assigned: string[];
+  replaced: string[];
   listening: Array<{ type: string; options: unknown; listener: (event: object) => void }>;
 }
 
@@ -23,12 +24,13 @@ function fakeWindow(webdriver: unknown = false, inFrame = false): FakeWindow {
   const info: string[] = [];
   const listening: FakeWindow['listening'] = [];
   const assigned: string[] = [];
+  const replaced: string[] = [];
   const win: FakeWindow = {
     top: null,
     navigator: { webdriver } as { webdriver?: boolean },
     console: { info: (message: string) => info.push(message) },
     document: {} as Document,
-    location: { pathname: '/browse', assign: (path: string) => assigned.push(path) },
+    location: { pathname: '/browse', assign: (path: string) => assigned.push(path), replace: (path: string) => replaced.push(path) },
     history: { length: 1, back: () => {} },
     MutationObserver: class {
       observe() {}
@@ -41,6 +43,7 @@ function fakeWindow(webdriver: unknown = false, inFrame = false): FakeWindow {
     info,
     listening,
     assigned,
+    replaced,
     addEventListener(type: string, listener: (event: never) => void, options?: unknown) {
       if (type === 'pageshow') pageshow.push(listener as PageShow);
       if (type === config.deliverEvent) delivers.push(listener as Deliver);
@@ -456,6 +459,67 @@ describe('PageRuntime: handler back', () => {
     expect(win.assigned).toEqual(['/browse']);
     expect(seen[0]).toBe(win.history);
     expect(seen[1]).toBe(document);
+  });
+
+  it('API drivera: `reloadPaused` zapisuje w `sessionStorage` okna i idzie do location.replace, a drugi raz odmawia', () => {
+    const win = fakeWindow();
+    const items = new Map<string, string>();
+    (win as { sessionStorage?: unknown }).sessionStorage = { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => items.set(key, value) };
+    const answers: boolean[] = [];
+    const runtime = start(config, win, {
+      netflix: driverWith((api) => {
+        answers.push(api.reloadPaused('/watch/1'));
+        return true;
+      }),
+    })!;
+
+    runtime.deliver(back('b-1'));
+    runtime.deliver(back('b-2'));
+
+    expect(answers).toEqual([true, false]);
+    expect(win.replaced).toEqual(['/watch/1']);
+    expect(win.assigned).toEqual([]);
+  });
+
+  describe('znacznik przeładowania przy starcie', () => {
+    const PENDING = JSON.stringify({ path: '/watch/1', at: 0, pending: true });
+    const holding: ServiceDriver = { onAction: () => {}, onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false, holdsPause: () => true };
+
+    function withMark(inFrame = false) {
+      const win = fakeWindow(false, inFrame);
+      const items = new Map([['ms-paused-reload', PENDING]]);
+      (win as { sessionStorage?: unknown }).sessionStorage = { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => items.set(key, value) };
+      const order: string[] = [];
+      (win as { document: unknown }).document = { addEventListener: (type: string) => order.push(type), querySelectorAll: () => [] };
+      win[config.binding] = (json: string) => order.push((JSON.parse(json) as { type: string }).type);
+      return { win, order, mark: () => items.get('ms-paused-reload') };
+    }
+
+    it('trzymanie uzbrojone przed `hello`, a znacznik zużyty', () => {
+      const { win, order, mark } = withMark();
+
+      start(config, win, { netflix: holding });
+
+      expect(order.slice(0, 3)).toEqual(['play', 'playing', 'hello']);
+      expect(JSON.parse(mark()!)).toEqual({ path: '/watch/1', at: 0, pending: false });
+    });
+
+    it('usługa bez drivera: znacznik zużyty, bez trzymania', () => {
+      const { win, order, mark } = withMark();
+
+      start({ ...config, service: 'plex' }, win, { netflix: holding });
+
+      expect(order).toEqual(['hello']);
+      expect(JSON.parse(mark()!)).toEqual({ path: '/watch/1', at: 0, pending: false });
+    });
+
+    it('iframe nie zużywa znacznika', () => {
+      const { win, mark } = withMark(true);
+
+      expect(start(config, win, { netflix: holding })).toBeNull();
+
+      expect(mark()).toBe(PENDING);
+    });
   });
 
   it('Back dostaje to samo API co `action`', () => {
