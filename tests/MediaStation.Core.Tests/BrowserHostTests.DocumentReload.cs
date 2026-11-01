@@ -347,8 +347,10 @@ public partial class BrowserHostTests
         await h.WaitLog("pageReloadFailed");
         next.PushBinding("__msBridge", HelloPayload);
         await h.WaitLog("pageHello");
+        await h.WaitSessionReady(1);
 
         await AssertQuietAfterMinute(h, posted: 2);
+        Assert.Equal(1, h.SessionReadyCount);
         Assert.False(next.Disposed);
     }
 
@@ -748,12 +750,14 @@ public partial class BrowserHostTests
         Assert.Equal(AppId, unread.Data!["appId"]);
         Assert.Single(h.Log.Entries, e => e.Msg == "cdpConnected");
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "cdpUnavailable");
-        Assert.Equal([OrphanAttached], h.Posted);
+        Assert.Equal([OrphanAttached, new PageSessionReady(AppId)], h.PostedWithSessionReady);
         Assert.Equal(ReconnectSetup, h.Transport.Methods());
 
         // Pierwsze odnowienie bez znanego dokumentu tylko zapisuje odniesienie, a następne porównuje.
         await Reconnect(h, h.Transport, Renewed);
+        await h.WaitSessionReady(2);
         await Task.Delay(100, Ct);
+        Assert.Equal(2, h.SessionReadyCount);
         Assert.Equal(ReconnectSetup, first.Methods());
         await ReconnectAndReload(h, first, other, Renewed);
         Assert.Equal(1, Reloads(other));

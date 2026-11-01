@@ -121,6 +121,12 @@ internal sealed partial class BrowserHost
             return;
         }
 
+        if (parsed.PauseResult is { } pause)
+        {
+            OnPauseResult(session, parsed.Id!, pause);
+            return;
+        }
+
         // Bez PageAnswered, jak `screen`: prośba może przyjść ze starego dokumentu.
         if (parsed.TrustedKey is { } trustedKey)
         {
@@ -142,6 +148,9 @@ internal sealed partial class BrowserHost
             ["webdriver"] = hello.Webdriver,
         });
         session.PageAnswered();
+
+        // Każde przyjęte `hello`, także ze zwykłej nawigacji: `pause` sprzed niej trafiło w stary dokument, a nowy może ruszyć sam. PageRuntime rejestruje handlery przed `hello`.
+        ReportSessionReady(session);
     }
 
     /// <summary>
@@ -189,6 +198,30 @@ internal sealed partial class BrowserHost
         _post(new PageBackAnswered(session.AppId, cmdId, back.Handled));
     }
 
+    /// <summary>
+    /// Odpowiedź na <c>pause</c> (AD-7): <c>id</c> z obcym prefiksem albo bez liczby po <c>-p</c> nie dociera do Orchestratora, który ocenia pozostałe.
+    /// Bez PageAnswered, jak <c>backResult</c>: odpowiedź może przyjść ze starego dokumentu, a czekanie po reloadzie kończy dopiero <c>hello</c> nowego.
+    /// </summary>
+    private void OnPauseResult(Session session, string id, PagePauseResult pause)
+    {
+        var prefix = _messagePrefix + PauseIdInfix;
+        if (!id.StartsWith(prefix, StringComparison.Ordinal)
+            || !long.TryParse(id.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var cmdId))
+        {
+            RejectPageMessage(session, "id");
+            return;
+        }
+
+        _log.Info(Src, "pagePauseResult", new Dictionary<string, object?>
+        {
+            ["appId"] = session.AppId,
+            ["cmdId"] = cmdId,
+            ["paused"] = pause.Paused,
+            ["position"] = pause.Position,
+        });
+        _post(new PagePauseAnswered(session.AppId, cmdId, pause.Paused, pause.Position));
+    }
+
     private void RejectPageMessage(Session session, string reason) =>
         _log.Warn(Src, "pageMessageRejected", new Dictionary<string, object?>
         {
@@ -210,7 +243,7 @@ internal sealed partial class BrowserHost
             ["v"] = version,
         });
 
-        // Strona się odezwała: czekanie po reloadzie się kończy, a o awarii decyduje PageVersionRejected.
+        // Strona się odezwała: czekanie po reloadzie się kończy, a o awarii decyduje PageVersionRejected. Bez PageSessionReady, bo to nie jest przyjęte `hello`.
         session.PageAnswered();
 
         bool registered;

@@ -448,7 +448,7 @@ describe('stan przez prawdziwe `<video>` i driver', () => {
     expect(facts().map((message) => (message.payload as { state: string }).state)).toEqual(['playing', 'paused', 'playing']);
   });
 
-  it('produkt nie steruje odtwarzaniem: bez `play`, `pause` i zapisu `currentTime`', async () => {
+  it('obserwator `playback` nie steruje odtwarzaniem: bez `play`, `pause` i zapisu `currentTime`', async () => {
     load(watchFixture, `/watch/${FILM_ID}`);
     const video = videoElement();
     const play = vi.fn();

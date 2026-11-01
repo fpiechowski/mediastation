@@ -25,6 +25,9 @@ public sealed record Settings
     /// <summary>Czas ustalenia okna na wierzchu po ostatnim <c>ForegroundChanged</c>, w milisekundach; 100–2000 (AD-15).</summary>
     public int ForegroundSettleMs { get; init; } = 300;
 
+    /// <summary>Czas czekania <c>mute</c> i <c>minimize</c> opuszczanej aplikacji <c>web</c> na wynik <c>pause</c> strony, w milisekundach; 100–2000 (AD-14).</summary>
+    public int PauseConfirmMs { get; init; } = 500;
+
     /// <summary>Czas czekania oceny foreground na wyniki komend okiennych, zanim zostaną uznane za zgubione, w sekundach (AD-15).</summary>
     public int WindowResultTimeout { get; init; } = 5;
 

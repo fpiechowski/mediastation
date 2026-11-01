@@ -16,7 +16,8 @@
          `cdpReconnected`, no `processExited`, the browser root still alive; injects Home again: shell foreground
          within 2 s.
     Screenshots before and after the limit plus `measurements.jsonl` go to `logs\browserhost-reconnect-evidence-<ts>`.
-    The verdict also requires no `warn`/`error` in the run except `appIconMissing` and `cdpLost`. MediaStation and
+    The verdict also requires no `warn`/`error` in the run except `appIconMissing`, `cdpLost` and one `pagePauseDropped` with its
+    `pauseResolved {outcome: dropped, reason: noChannel}`, because Home before the limit sends `pause` with no channel (AD-14). MediaStation and
     the Edge tree are closed at the end. Exit code 0 = PASS.
 
     The recovery path (socket drop with the target still there) needs an elevated TCP reset and is covered by the
@@ -70,7 +71,7 @@ $native = [BrowserReconnect.Native]
 # Physical pixels: without DPI awareness a scaled TV output gives logical metrics and the screenshot shows only a corner.
 [void]$native::SetProcessDPIAware()
 $problems = New-Object System.Collections.Generic.List[string]
-$allowedWarnings = @('appIconMissing', 'cdpLost')
+$allowedWarnings = @('appIconMissing', 'cdpLost', 'pagePauseDropped', 'pauseResolved')
 $profileDir = Join-Path $env:LOCALAPPDATA ('MediaStation\profiles\' + $AppId)
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-reconnect-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
@@ -326,6 +327,11 @@ try {
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     $badLevel = @($entries | Where-Object { $_.level -in @('warn', 'error') -and $allowedWarnings -notcontains $_.msg })
     foreach ($entry in $badLevel) { $problems.Add("log $($entry.level): $($entry.msg) $($entry.data | ConvertTo-Json -Compress -Depth 4)") }
+    # Home before the limit, in the outage: the only `pause` of the run, and it has no channel. After the limit the tile is `failed`, so no second one goes.
+    $pauseDrops = @($entries | Where-Object { $_.msg -ceq 'pagePauseDropped' })
+    if ($pauseDrops.Count -ne 1 -or $pauseDrops[0].data.reason -cne 'noChannel') { $problems.Add("pagePauseDropped x$($pauseDrops.Count), expected one with reason noChannel") }
+    $pauseResolved = @($entries | Where-Object { $_.msg -ceq 'pauseResolved' })
+    if ($pauseResolved.Count -ne 1 -or $pauseResolved[0].data.outcome -cne 'dropped') { $problems.Add("pauseResolved x$($pauseResolved.Count), expected one with outcome dropped") }
     $exited = @($entries | Where-Object { $_.msg -eq 'processExited' }).Count
     if ($exited -ne 0) { $problems.Add("processExited x$exited, expected 0") }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'log'; cdpClosed = $cdpClosed; cdpLost = $lost; cdpLostHandled = $handled; cdpLostAfterSeconds = $lostAfter })

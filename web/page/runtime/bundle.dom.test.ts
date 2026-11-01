@@ -344,6 +344,8 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     const keys = Object.keys(win).sort();
     await vi.waitFor(() => expect(sent.at(-1)).toEqual({ v: 1, type: 'screen', id: null, payload: { name: 'watch', root: false } }), { timeout: 2000, interval: 20 });
     const trusted = () => sent.filter((message) => message.type === 'trustedKey');
+    // jsdom daje `paused: true`, a OK → `Space` dotyczy grającego wideo.
+    Object.defineProperty(win.document.querySelector('video'), 'paused', { configurable: true, value: false });
 
     expect(win.eval(expressionFor('w-1', 'ok'))).toBe('handled');
     expect(win.eval(expressionFor('w-2', 'left'))).toBe('handled');
@@ -357,6 +359,27 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
       { v: 1, type: 'trustedKey', id: null, payload: { key: 'ArrowRight' } },
     ]);
     expect(clicks).toEqual([]);
+    expect(Object.keys(win).sort()).toEqual(keys);
+  });
+
+  it('`pause` i OK z wyrażenia hosta na `watch`: `pauseResult` z tym samym `id`, `play()` bez `trustedKey` i bez nowych kluczy window', async () => {
+    const { win, sent } = loadPage(watchHtml, 'https://www.netflix.com/watch/1');
+
+    win.eval(initScript(bundle));
+    const keys = Object.keys(win).sort();
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ v: 1, type: 'screen', id: null, payload: { name: 'watch', root: false } }), { timeout: 2000, interval: 20 });
+    const video = win.document.querySelector('video')!;
+    const play = vi.fn(async () => {});
+    video.play = play;
+    const pause = JSON.stringify({ v: 1, type: 'pause', id: 'p-1', payload: null });
+    const expression = `(()=>{const d={json:${JSON.stringify(pause)},result:null};window.dispatchEvent(new CustomEvent('__msDeliver',{detail:d}));return d.result;})()`;
+
+    expect(win.eval(expression)).toBe('handled');
+    expect(sent.filter((message) => message.type === 'pauseResult')).toEqual([{ v: 1, type: 'pauseResult', id: 'p-1', payload: { paused: true, position: 0 } }]);
+
+    expect(win.eval(expressionFor('w-1', 'ok'))).toBe('handled');
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(sent.filter((message) => message.type === 'trustedKey')).toEqual([]);
     expect(Object.keys(win).sort()).toEqual(keys);
   });
 

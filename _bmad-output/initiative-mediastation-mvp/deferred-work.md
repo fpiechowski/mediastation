@@ -634,7 +634,8 @@ location: src/MediaStation.App/Hosts/Browser/BrowserHost.Document.cs (ReloadRepl
 source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokumentu-w-przerwie-cdp-odzyskuje-most-plan.md`
 severity: medium
 reason: Sonda z kryterium 6 (UM760, Edge 156.0.4314.50, okno zminimalizowane, pauza `video.pause()`, jeden tytuł, dwa ważne przebiegi): `paused: false` po 5 s, pozycja rośnie do 60 s przy `visibilityState: hidden`, a po reloadzie jest o 30,3 s wcześniej niż przed nim. R7 i AD-5 każą zastać odcinek na pauzie. Krok `pause` z wpisu 17 działa przy opuszczaniu aplikacji, więc po wybudzeniu z podmienionym dokumentem odcinek gra do powrotu, a kafelek pokazuje „W tle · wstrzymane”. Notes story mówią, że wynik nie zmienia zachowania w tej story; decyzja należy do wpisu 17 albo odbioru epiki.
-status: open
+status: done 2026-11-01
+resolution: story 7.17: `PageSessionReady` po `hello` dokumentu z reloadu daje `Background` komendę `pause`, a PageRuntime trzyma pauzę przez 30 s od pierwszego wideo, bo `hello` wyprzedza `<video>`. `tools/check-netflix-pause.ps1`, krok 7 (UM760, Edge 156, 2026-11-01, `netflix-pause-evidence-20261101-071615`): reload na `/watch` w `Background` po syntetycznym wybudzeniu daje `cdpDocumentReplaced`, `pageReloaded`, `pageHello`, `pageSessionReady`, `pauseResolved {outcome: staleAnswer}`, przez ostatnie 5 s `paused: true` i stojące `t`, a po powrocie z kafelka 5 s pauzy i wznowienie przez OK. Wideo ruszało na chwilę przed zatrzymaniem (2 próbki co 0,5 s). Prawdziwe uśpienie należy do odbioru epiki na UM760. Testy: `Document_replaced_reports_a_ready_session_only_after_the_hello_of_the_new_document`, `pause.test.ts`.
 
 ### DW-68: `Stale_session_traffic_after_replacement_is_ignored` czasem pada pod obciążeniem, przez wyścig zegara testu z rejestracją `Task.Delay`.
 origin: spec-deferred b79e503272c2
@@ -650,7 +651,8 @@ location: tickets/epic-netflix-dpad/tickets/tickets.toml (wpis 17); src/MediaSta
 source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokumentu-w-przerwie-cdp-odzyskuje-most-plan.md`
 severity: medium
 reason: `tickets.toml`, wpis 17: przy wybudzeniu `pause` idzie po odnowieniu sesji. `ReconnectAsync` loguje `cdpReconnected`, a dopiero potem `cdpDocumentReplaced` i `Page.reload`; story zabrania nowego Event, więc Orchestrator nie wie o reloadzie ani o `hello`. Taki `pause` może trafić w dokument bez PageRuntime albo w dokument, który zaraz zniknie, a wtedy zmierzone wznowienie po reloadzie zostaje. Wpis 17 jeszcze nie istnieje w kodzie, więc to prognoza. Jego `references` i `verify` nie mówią o tej kolejności, a DW-67 opisuje krok `pause` tylko jako działający przy opuszczaniu aplikacji. Wpis 17 musi rozstrzygnąć tę kolejność.
-status: open
+status: done 2026-11-01
+resolution: story 7.17: rozstrzygnięte Eventem `PageSessionReady`, dopuszczonym przez plan wpisu 17. Przy podmienionym dokumencie host wysyła go dopiero po `hello` nowego dokumentu na bieżącym kanale, a bez `hello` nie ma Eventu i jest `CdpLost` jak dotąd. Mutant `PageSessionReady` przed `hello` wywraca 5 testów `Document_*`. Żywy przebieg: `tools/check-netflix-pause.ps1`, krok 7 (UM760, Edge 156, 2026-11-01, `netflix-pause-evidence-20261101-071615`), kolejność `pageHello`, `pageSessionReady`, `pauseResolved` w logu. Przebieg używa syntetycznego wybudzenia; prawdziwe uśpienie należy do odbioru epiki na UM760.
 
 ### DW-70: Odbiór epic-netflix-dpad ma sprawdzić na żywo to, co w story 7.3 pokrywają tylko testy jednostkowe albo czego pomiar nie objął.
 origin: spec-deferred 2b30a4669dae
@@ -689,7 +691,8 @@ origin: spec-deferred a5df4f3cdcf9
 location: architecture-mediastation.md AD-7 (wiersz `pause`), AD-14; wpis 17
 source_spec: `tickets/epic-netflix-dpad/tickets/spike-transport-host-strona-bez-runtime-enable-plan.md`
 reason: AD-7: bez `<video>` strona odpowiada `paused:true, position:null`, a AD-14 wtedy zamyka potwierdzenie, więc Home tuż po OK na karcie kończy sekwencję przed powstaniem odtwarzacza. Reload w ukrytym oknie wznowił odcinek (AD-10, „Wyjątek od AD-5”), a `video.play()` działa w `hidden`, ale start zwykłej nawigacji na `/watch` w `hidden` nie jest zmierzony. Jeśli wideo wystartuje, odcinek gra wyciszony w `Background` i zajmuje ekran planu, wbrew R7. Rozstrzyga sprawdzenie: Home w trakcie ładowania `/watch`, potem odczyt `video.paused` po pojawieniu się odtwarzacza. To samo dotyczy przejściowej adopcji z AD-10: `pause` dostaje `null`, a sekwencja idzie dalej.
-status: open
+status: done 2026-11-01
+resolution: story 7.17: `pause` odpowiada od razu i w usłudze z `holdsPause` zawsze uzbraja trzymanie. Na adresie odtwarzania zatrzymuje każde wideo, które ruszy, przez 30 s od pierwszego wideo, a bez wideo czeka dalej; poza tym adresem niczego nie zatrzymuje i kończy się 30 s po `pause`, a trasę na `/watch` w tym terminie obejmuje. Przypadki z przeglądu (gotowe wideo uruchomione później, następny odcinek, trasa w jednym dokumencie, odtwarzacz po 30 s, wyjście z `/watch`, dwa wideo) pokrywa `pause.test.ts`. `tools/check-netflix-pause.ps1`, krok 8 (UM760, Edge 156, 2026-11-01, `netflix-pause-evidence-20261101-071615`): Home zaraz po `location.assign` na `/watch`, przed `<video>`, daje `pauseResolved {outcome: paused}`. Wideo powstało też w ukrytym oknie i ruszyło na chwilę (2 próbki co 0,5 s), po czym przez ostatnie 5 s stało, a po powrocie z kafelka czekało na OK. Pytanie otwarte z tego wpisu o start nawigacji w `hidden` ma więc odpowiedź: rusza, a trzymanie je zatrzymuje. Adopcja bez pytania stroną idzie po `PageSessionReady`, a dokument bez PageRuntime zostaje przy DW-72.
 
 ### DW-75: Przebieg S10 `tools/check-home-s10.ps1` z `-InjectHome` nie może przejść na celu `edge`, a skrypt o tym nie uprzedza.
 origin: spec-deferred 05962647b972
@@ -895,4 +898,12 @@ location: _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epi
 source_spec: `tickets/epic-netflix-dpad/tickets/story-orchestrator-widzi-pierwszy-plan-od-startu-i-po-podniesieniu-plan.md`
 severity: low
 reason: DW-61 ma `status: done`, a obowiązek stoi tylko w jego `resolution` ("Fizyczny Alt+Tab należy do odbioru epiki na UM760") i w Verification tego planu. `.agents/skills/fp-acceptance/references/prepare.md:15` czyta z ledgera wyłącznie otwarte wpisy, a `epic-netflix-dpad.md` nie ma pozycji o Alt+Tab. Poprawka to nota Deferred w epice albo nowy otwarty wpis ledgera; ta sesja nie pisze do pliku ticketu ani do istniejących wpisów ledgera.
+status: open
+
+### DW-103: Odbiór epiki na UM760 ma sprawdzić na żywo ścieżki pauzy, których ten przebieg nie objął na Netfliksie, a plan odbioru sam ich nie znajdzie.
+origin: spec-deferred 2fbccd1b7702
+location: tools/check-netflix-pause.ps1; web/page/runtime/pause.ts; _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad.md
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kazde-opuszczenie-netflixa-zatrzymuje-odtwarzanie-a-ok-je-wz-plan.md`
+severity: low
+reason: DW-67, DW-69 i DW-74 mają `status: done`, a obowiązek stoi tylko w ich `resolution` i w Verification tego planu, a `fp-acceptance` czyta z ledgera wyłącznie otwarte wpisy. Żywy przebieg `tools/check-netflix-pause.ps1` obejmuje Home, zawieszoną stronę, cichy reload po syntetycznym wybudzeniu i Home w ładowaniu po `location.assign`. Do sprawdzenia: prawdziwe uśpienie z odcinkiem w `Foreground` i w `Background`; fizyczny Alt+Tab z grającego odcinka; adopcja grającej przeglądarki po zabiciu MediaStation; wyjście Back po terminie na zawieszonym `/watch`; zerwane gniazdo CDP na Netfliksie (`check-browserhost-cdp-reset.ps1` wymaga podniesienia uprawnień); Home w odliczaniu następnego odcinka; Home tuż po OK na karcie, także tuż przed zatwierdzeniem nowego dokumentu. Na TV i ze słuchu: czy dźwięk przebija się w chwili między startem wideo a trzymaniem (2 próbki co 0,5 s widziały grające wideo).
 status: open

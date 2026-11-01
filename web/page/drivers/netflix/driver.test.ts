@@ -429,6 +429,18 @@ describe('driver netflix na fixture /browse', () => {
     });
   });
 
+  describe('holdsPause', () => {
+    const holds = (pathname: string) => netflixDriver.holdsPause!({ document, location: { pathname } });
+
+    it.each(['/watch', '/watch/1', '/pl/watch/1', '/en-us/watch/1', '/WATCH/1'])('%s trzyma', (path) => {
+      expect(holds(path)).toBe(true);
+    });
+
+    it.each(['/browse', '/title/1', '/search', '/', '/pl/browse', '/watchlist', '/browse/watch/1'])('%s nie trzyma', (path) => {
+      expect(holds(path)).toBe(false);
+    });
+  });
+
   describe('karuzela: przewijanie przyciskiem', () => {
     const PAGE = 7;
     const SETTLE_MS = 810;

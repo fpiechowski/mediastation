@@ -104,12 +104,12 @@ public class OrchestratorStartupTests
     }
 
     /// <summary>
-    /// Wybudzenie z pierwszego planu chowa aplikację i oddaje shellowi wejście, a na końcu odświeża sesję
-    /// każdej żywej aplikacji webowej. Aplikacja w <c>NotRunning</c> nie dostaje <see cref="RenewSession"/>,
+    /// Wybudzenie z pierwszego planu planuje termin <c>pause</c>, bo wyciszenie i minimalizacja aplikacji webowej czekają na wynik, i oddaje shellowi wejście,
+    /// a na końcu odświeża sesję każdej żywej aplikacji webowej. Aplikacja w <c>NotRunning</c> nie dostaje <see cref="RenewSession"/>,
     /// a Moonlight nie ma sesji CDP do odświeżenia.
     /// </summary>
     [Fact]
-    public void System_resumed_from_foreground_minimizes_shows_shell_routes_shell_and_renews_only_live_web_apps()
+    public void System_resumed_from_foreground_schedules_the_pause_deadline_shows_shell_routes_shell_and_renews_only_live_web_apps()
     {
         var (orchestrator, started) = StartedWith(TwoWebAndMoonlight());
         Background(orchestrator, "moonlight-pc", 0x3C4D);
@@ -119,13 +119,12 @@ public class OrchestratorStartupTests
 
         Assert.Collection(
             result.Commands,
-            command => Assert.Equal(new MuteProcessTree(23, 4321), command),
-            command => Assert.Equal(new MinimizeWindow(24, 0x1A2B), command),
-            command => Assert.Equal(new ShowShell(25), command),
+            command => Assert.Equal(new ScheduleTimer(23, 3, "pause", T0.AddMilliseconds(500)), command),
+            command => Assert.Equal(new ShowShell(26), command),
             command => Assert.Equal(
-                new SetInputRouting(26, InputMode.Shell, null, PointerPolicy.Blocked, 5),
+                new SetInputRouting(27, InputMode.Shell, null, PointerPolicy.Blocked, 5),
                 command),
-            command => Assert.Equal(new RenewSession(27, "netflix"), command));
+            command => Assert.Equal(new RenewSession(28, "netflix"), command));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(started.Rev + 6, snapshot.Rev);
         Assert.Equal(new FocusRequest(FocusRequest.DefaultTarget, 2), snapshot.FocusRequest);
@@ -147,7 +146,7 @@ public class OrchestratorStartupTests
 
         var result = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
 
-        Assert.Equal(new RenewSession(26, "netflix"), Assert.Single(result.Commands));
+        Assert.Equal(new RenewSession(29, "netflix"), Assert.Single(result.Commands));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(new FocusRequest(FocusRequest.DefaultTarget, 2), snapshot.FocusRequest);
         Assert.Equal(AppLifecycleState.Background, StateOf(snapshot, "netflix"));
@@ -170,8 +169,8 @@ public class OrchestratorStartupTests
 
         Assert.Collection(
             result.Commands,
-            command => Assert.Equal(new RenewSession(27, "netflix"), command),
-            command => Assert.Equal(new RenewSession(28, "plex-web"), command));
+            command => Assert.Equal(new RenewSession(33, "netflix"), command),
+            command => Assert.Equal(new RenewSession(34, "plex-web"), command));
     }
 
     /// <summary>

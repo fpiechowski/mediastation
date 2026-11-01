@@ -533,6 +533,8 @@ public static class ConfigValidation
 
     private const int MinForegroundSettleMs = 100;
     private const int MaxForegroundSettleMs = 2000;
+    private const int MinPauseConfirmMs = 100;
+    private const int MaxPauseConfirmMs = 2000;
 
     private static void CheckSettings(Settings settings, FileErrors errors)
     {
@@ -552,6 +554,13 @@ public static class ConfigValidation
             errors.Add(
                 JsonErrorPath.Property("$", "foregroundSettleMs"),
                 $"wartość musi być z zakresu {MinForegroundSettleMs}–{MaxForegroundSettleMs}");
+        }
+
+        if (settings.PauseConfirmMs is < MinPauseConfirmMs or > MaxPauseConfirmMs)
+        {
+            errors.Add(
+                JsonErrorPath.Property("$", "pauseConfirmMs"),
+                $"wartość musi być z zakresu {MinPauseConfirmMs}–{MaxPauseConfirmMs}");
         }
 
         if (settings.CdpConnectTimeout > 0

@@ -125,6 +125,7 @@ public class ConfigValidationTests
         Assert.Equal(15, config.Settings.CdpConnectTimeout);
         Assert.Equal(30, config.Settings.CdpReconnectTimeout);
         Assert.Equal(300, config.Settings.ForegroundSettleMs);
+        Assert.Equal(500, config.Settings.PauseConfirmMs);
         Assert.Equal(5, config.Settings.WindowResultTimeout);
         Assert.Equal("fpiechowski/mediastation", config.Settings.Update.Repo);
     }
@@ -137,7 +138,7 @@ public class ConfigValidationTests
                 Web(extra: """, "pointer": "allowed" """),
                 """{ "type": "moonlight", "id": "pc", "category": "game", "title": "PC", "icon": "i", "host": "h", "app": "a", "back": "home", "pointer": "blocked" }""",
                 """{ "type": "native", "id": "plex", "category": "video", "title": "P", "icon": "i", "exe": "p.exe", "args": ["--tv", "-f"], "back": "key:Escape" }"""),
-            settings: """{ "ratingPendingDays": 3, "startingTimeout": 60, "stoppingTimeout": 50, "cdpConnectTimeout": 20, "cdpReconnectTimeout": 45, "foregroundSettleMs": 500, "windowResultTimeout": 7, "update": { "repo": "someone/fork" } }""");
+            settings: """{ "ratingPendingDays": 3, "startingTimeout": 60, "stoppingTimeout": 50, "cdpConnectTimeout": 20, "cdpReconnectTimeout": 45, "foregroundSettleMs": 500, "pauseConfirmMs": 700, "windowResultTimeout": 7, "update": { "repo": "someone/fork" } }""");
 
         Assert.Equal(PointerPolicy.Allowed, Assert.IsType<WebApp>(config.Apps.Apps[0]).Pointer);
         var moonlight = Assert.IsType<MoonlightApp>(config.Apps.Apps[1]);
@@ -155,6 +156,7 @@ public class ConfigValidationTests
                 CdpConnectTimeout = 20,
                 CdpReconnectTimeout = 45,
                 ForegroundSettleMs = 500,
+                PauseConfirmMs = 700,
                 WindowResultTimeout = 7,
                 Update = new UpdateSettings { Repo = "someone/fork" },
             },
@@ -1087,6 +1089,28 @@ public class ConfigValidationTests
     }
 
     [Theory]
+    [InlineData("100")]
+    [InlineData("2000")]
+    public void Pause_confirm_bounds_are_accepted(string value)
+    {
+        var config = Loaded(settings: $$"""{ "pauseConfirmMs": {{value}} }""");
+
+        Assert.Equal(int.Parse(value), config.Settings.PauseConfirmMs);
+    }
+
+    [Theory]
+    [InlineData("99")]
+    [InlineData("2001")]
+    [InlineData("0")]
+    [InlineData("-500")]
+    public void Pause_confirm_outside_range_is_rejected(string value)
+    {
+        var error = SingleError(settings: $$"""{ "pauseConfirmMs": {{value}} }""");
+
+        Assert.Equal(new ConfigError(SettingsJson, "$.pauseConfirmMs", "wartość musi być z zakresu 100–2000"), error);
+    }
+
+    [Theory]
     [InlineData("startingTimeout")]
     [InlineData("stoppingTimeout")]
     [InlineData("cdpReconnectTimeout")]
@@ -1366,7 +1390,7 @@ public class ConfigValidationTests
         Assert.Null(schema["required"]);
         Assert.False(schema["additionalProperties"]!.GetValue<bool>());
         Assert.Equal(
-            ["ratingPendingDays", "startingTimeout", "stoppingTimeout", "cdpConnectTimeout", "cdpReconnectTimeout", "foregroundSettleMs", "windowResultTimeout", "update"],
+            ["ratingPendingDays", "startingTimeout", "stoppingTimeout", "cdpConnectTimeout", "cdpReconnectTimeout", "foregroundSettleMs", "pauseConfirmMs", "windowResultTimeout", "update"],
             schema["properties"]!.AsObject().Select(p => p.Key));
         Assert.Equal("integer", schema["properties"]!["startingTimeout"]!["type"]!.GetValue<string>());
         Assert.Equal("integer", schema["properties"]!["stoppingTimeout"]!["type"]!.GetValue<string>());

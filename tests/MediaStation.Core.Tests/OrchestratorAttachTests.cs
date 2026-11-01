@@ -11,8 +11,8 @@ public class OrchestratorAttachTests
     // ── Adopcja żywych aplikacji po restarcie ─────────────────────────────────
 
     /// <summary>
-    /// Okno bez wcześniejszego <c>StartApp</c> jest adopcją: minimalizacja, shell na wierzchu i <c>Background</c>
-    /// z zapisanym <c>hwnd</c>. Adopcja nie jest decyzją o pierwszym planie, więc nie rusza fokusu, trybu ani timerów.
+    /// Okno bez wcześniejszego <c>StartApp</c> jest adopcją: termin <c>pause</c>, shell na wierzchu i <c>Background</c>
+    /// z zapisanym <c>hwnd</c>, a wyciszenie i minimalizacja czekają na wynik. Adopcja nie jest decyzją o pierwszym planie, więc nie rusza fokusu ani trybu.
     /// </summary>
     [Fact]
     public void Attached_window_without_start_is_adopted_into_background_and_keeps_shell_on_top()
@@ -23,17 +23,26 @@ public class OrchestratorAttachTests
 
         Assert.Collection(
             result.Commands,
-            command => Assert.Equal(new MuteProcessTree(4, 4321), command),
-            command => Assert.Equal(new MinimizeWindow(5, 0x1A2B), command),
-            command => Assert.Equal(new ShowShell(6), command),
-            command => AssertManaged(command, 7, 1, (0x1A2B, 4321)));
+            command => Assert.Equal(new ScheduleTimer(4, 1, "pause", T0.AddMilliseconds(500)), command),
+            command => Assert.Equal(new ShowShell(7), command),
+            command => AssertManaged(command, 8, 1, (0x1A2B, 4321)));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(started.Rev + 1, snapshot.Rev);
         Assert.Equal(started.FocusRequest, snapshot.FocusRequest);
         Assert.Equal(1, snapshot.FocusRequest!.Seq);
         Assert.Equal(AppLifecycleState.Background, StateOf(snapshot, "netflix"));
         Assert.Equal(AppLifecycleState.NotRunning, StateOf(snapshot, "plex"));
-        Assert.DoesNotContain(result.Commands, command => command is ActivateWindow or SetInputRouting or ScheduleTimer);
+        Assert.DoesNotContain(result.Commands, command => command is ActivateWindow or SetInputRouting or SendPagePause);
+
+        // Sesja jeszcze niegotowa: `pause` idzie po PageSessionReady, a wyciszenie i minimalizacja po wyniku.
+        var ready = orchestrator.Handle(new PageSessionReady("netflix"));
+        Assert.Equal(new SendPagePause(9, "netflix"), Assert.Single(ready.Commands));
+        var rest = orchestrator.Handle(new PagePauseAnswered("netflix", 9, true, 5));
+        Assert.Collection(
+            rest.Commands,
+            command => Assert.Equal(new CancelTimer(10, 1), command),
+            command => Assert.Equal(new MuteProcessTree(5, 4321), command),
+            command => Assert.Equal(new MinimizeWindow(6, 0x1A2B), command));
     }
 
     /// <summary>
@@ -49,12 +58,16 @@ public class OrchestratorAttachTests
 
         var result = orchestrator.Handle(new LaunchApp("netflix"));
 
+        // Powrót przed wynikiem: najpierw reszta adopcji, więc końcowy stan to okno na wierzchu i dźwięk.
         Assert.Collection(
             result.Commands,
-            command => Assert.Equal(new ActivateWindow(8, 0x1A2B), command),
-            command => Assert.Equal(new UnmuteProcessTree(9, 4321), command),
+            command => Assert.Equal(new CancelTimer(9, 1), command),
+            command => Assert.Equal(new MuteProcessTree(5, 4321), command),
+            command => Assert.Equal(new MinimizeWindow(6, 0x1A2B), command),
+            command => Assert.Equal(new ActivateWindow(10, 0x1A2B), command),
+            command => Assert.Equal(new UnmuteProcessTree(11, 4321), command),
             command => Assert.Equal(
-                new SetInputRouting(10, InputMode.App, AppType.Web, PointerPolicy.Blocked, 2),
+                new SetInputRouting(12, InputMode.App, AppType.Web, PointerPolicy.Blocked, 2),
                 command));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(adopted.Rev + 1, snapshot.Rev);
@@ -64,7 +77,7 @@ public class OrchestratorAttachTests
 
     /// <summary>
     /// Dwie adopcje po kolei: każda dostaje <c>MinimizeWindow</c> i <c>ShowShell</c>, bo żadna nie jest aktywna,
-    /// a fokus zostaje domyślny z <c>seq</c> 1.
+    /// a fokus zostaje domyślny z <c>seq</c> 1. Aplikacja <c>web</c> dostaje minimalizację po terminie <c>pause</c>.
     /// </summary>
     [Fact]
     public void Second_adoption_minimizes_both_windows_and_keeps_default_focus()
@@ -76,21 +89,26 @@ public class OrchestratorAttachTests
 
         Assert.Collection(
             first.Commands,
-            command => Assert.Equal(new MuteProcessTree(4, 4321), command),
-            command => Assert.Equal(new MinimizeWindow(5, 0x1A2B), command),
-            command => Assert.Equal(new ShowShell(6), command),
-            command => AssertManaged(command, 7, 1, (0x1A2B, 4321)));
+            command => Assert.Equal(new ScheduleTimer(4, 1, "pause", T0.AddMilliseconds(500)), command),
+            command => Assert.Equal(new ShowShell(7), command),
+            command => AssertManaged(command, 8, 1, (0x1A2B, 4321)));
         Assert.Collection(
             second.Commands,
-            command => Assert.Equal(new MuteProcessTree(8, 24), command),
-            command => Assert.Equal(new MinimizeWindow(9, 0x2B3C), command),
-            command => Assert.Equal(new ShowShell(10), command),
-            command => AssertManaged(command, 11, 2, (0x1A2B, 4321), (0x2B3C, 24)));
+            command => Assert.Equal(new MuteProcessTree(9, 24), command),
+            command => Assert.Equal(new MinimizeWindow(10, 0x2B3C), command),
+            command => Assert.Equal(new ShowShell(11), command),
+            command => AssertManaged(command, 12, 2, (0x1A2B, 4321), (0x2B3C, 24)));
         var snapshot = Assert.IsType<ShellSnapshot>(second.Snapshot);
         Assert.Equal(started.Rev + 2, snapshot.Rev);
         Assert.Equal(new FocusRequest(FocusRequest.DefaultTarget, 1), snapshot.FocusRequest);
         Assert.Equal(AppLifecycleState.Background, StateOf(snapshot, "netflix"));
         Assert.Equal(AppLifecycleState.Background, StateOf(snapshot, "plex"));
+
+        var deadline = orchestrator.Handle(new TimerElapsed(1));
+
+        Assert.Equal<Command[]>(
+            [new MuteProcessTree(5, 4321), new MinimizeWindow(6, 0x1A2B)],
+            deadline.Commands.Where(command => command is not ReportForeground).ToArray());
     }
 
     /// <summary>
@@ -107,15 +125,15 @@ public class OrchestratorAttachTests
         var last = other == "foreground"
             ? Foreground(orchestrator, "plex")
             : Assert.IsType<ShellSnapshot>(orchestrator.Handle(new LaunchApp("plex")).Snapshot);
-        var expectedMinimizeCmdId = other == "foreground" ? 11L : 6L;
+        var expectedTimerCmdId = other == "foreground" ? 11L : 6L;
 
         var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
 
-        Assert.Collection(
-            result.Commands,
-            command => Assert.Equal(new MuteProcessTree(expectedMinimizeCmdId, 4321), command),
-            command => Assert.Equal(new MinimizeWindow(expectedMinimizeCmdId + 1, 0x1A2B), command),
-            command => Assert.IsType<SetManagedWindows>(command));
+        var timer = Assert.IsType<ScheduleTimer>(result.Commands[0]);
+        Assert.Equal(expectedTimerCmdId, timer.CmdId);
+        Assert.Equal("pause", timer.Owner);
+        Assert.IsType<SetManagedWindows>(result.Commands[1]);
+        Assert.Equal(2, result.Commands.Count);
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(last.Rev + 1, snapshot.Rev);
         Assert.Equal(last.FocusRequest, snapshot.FocusRequest);
@@ -123,6 +141,13 @@ public class OrchestratorAttachTests
         Assert.Equal(
             other == "foreground" ? AppLifecycleState.Foreground : AppLifecycleState.Starting,
             StateOf(snapshot, "plex"));
+
+        // Termin bez gotowej sesji: reszta bez `ShowShell`.
+        var rest = orchestrator.Handle(new TimerElapsed(timer.TimerId));
+        Assert.Collection(
+            rest.Commands,
+            command => Assert.Equal(new MuteProcessTree(expectedTimerCmdId + 1, 4321), command),
+            command => Assert.Equal(new MinimizeWindow(expectedTimerCmdId + 2, 0x1A2B), command));
     }
 
     /// <summary>
@@ -163,9 +188,8 @@ public class OrchestratorAttachTests
 
         Assert.Collection(
             adopted.Commands,
-            command => Assert.Equal(new MuteProcessTree(6, 4321), command),
-            command => Assert.Equal(new MinimizeWindow(7, 0x1A2B), command),
-            command => AssertManaged(command, 8, 1, (0x1A2B, 4321)));
+            command => Assert.Equal(new ScheduleTimer(6, 2, "pause", T0.AddMilliseconds(500)), command),
+            command => AssertManaged(command, 9, 1, (0x1A2B, 4321)));
         var afterAdoption = Assert.IsType<ShellSnapshot>(adopted.Snapshot);
         Assert.Equal(AppLifecycleState.Background, StateOf(afterAdoption, "netflix"));
         Assert.Equal(AppLifecycleState.Starting, StateOf(afterAdoption, "plex"));
@@ -175,13 +199,13 @@ public class OrchestratorAttachTests
 
         Assert.Collection(
             attached.Commands,
-            command => Assert.Equal(new ActivateWindow(9, 0x2B3C), command),
-            command => Assert.Equal(new UnmuteProcessTree(10, 24), command),
+            command => Assert.Equal(new ActivateWindow(10, 0x2B3C), command),
+            command => Assert.Equal(new UnmuteProcessTree(11, 24), command),
             command => Assert.Equal(
-                new SetInputRouting(11, InputMode.App, AppType.Native, PointerPolicy.Allowed, 2),
+                new SetInputRouting(12, InputMode.App, AppType.Native, PointerPolicy.Allowed, 2),
                 command),
-            command => Assert.Equal(new CancelTimer(12, 1), command),
-            command => AssertManaged(command, 13, 2, (0x1A2B, 4321), (0x2B3C, 24)));
+            command => Assert.Equal(new CancelTimer(13, 1), command),
+            command => AssertManaged(command, 14, 2, (0x1A2B, 4321), (0x2B3C, 24)));
         var snapshot = Assert.IsType<ShellSnapshot>(attached.Snapshot);
         Assert.Equal(starting.FocusRequest, snapshot.FocusRequest);
         Assert.Equal(AppLifecycleState.Foreground, StateOf(snapshot, "plex"));

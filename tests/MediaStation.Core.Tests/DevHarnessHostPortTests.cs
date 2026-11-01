@@ -37,6 +37,18 @@ public class DevHarnessHostPortTests
     }
 
     [Fact]
+    public void Send_pause_publishes_nothing_and_logs_nothing()
+    {
+        var h = new Harness();
+
+        var exception = Record.Exception(() => h.Port.SendPause(new SendPagePause(5, AppId)));
+
+        Assert.Null(exception);
+        Assert.Empty(h.Posted);
+        Assert.Empty(h.Log.Entries);
+    }
+
+    [Fact]
     public async Task Stop_after_a_reported_exit_sends_only_command_completed()
     {
         var h = new Harness();

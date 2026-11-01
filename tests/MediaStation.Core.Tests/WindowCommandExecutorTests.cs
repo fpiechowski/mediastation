@@ -34,8 +34,19 @@ public class WindowCommandExecutorTests
 
         private bool _restoring;
 
+        /// <summary>Po minimalizacji okno staje się iconic dopiero po tylu odczytach <see cref="IsIconic"/>; <c>null</c> = nigdy.</summary>
+        public int? PollsUntilMinimized { get; set; }
+
+        private bool _minimizing;
+
         public bool IsIconic(long hwnd)
         {
+            if (_minimizing && --PollsUntilMinimized <= 0)
+            {
+                _minimizing = false;
+                Iconic.Add(hwnd);
+            }
+
             if (_restoring && Iconic.Contains(hwnd) && --PollsUntilRestored <= 0)
             {
                 Iconic.Remove(hwnd);
@@ -58,6 +69,11 @@ public class WindowCommandExecutorTests
         {
             Calls.Add($"show:{show}");
             Shows.Add(show);
+            if (show == WindowShow.MinimizeNoActivate && PollsUntilMinimized is not null)
+            {
+                _minimizing = true;
+            }
+
             if (show == WindowShow.Restore)
             {
                 if (PollsUntilRestored is null)
@@ -185,6 +201,53 @@ public class WindowCommandExecutorTests
 
         Assert.Equal(["show:Restore", "foreground", "isChromium", "raise"], rig.Api.Calls);
         Assert.Equal(new CommandCompleted(3), Assert.Single(rig.Posted));
+    }
+
+    [Fact]
+    public void Activate_right_after_minimize_waits_for_the_posted_minimize_and_ends_restored()
+    {
+        var rig = new Rig();
+        rig.Api.PollsUntilMinimized = 3;
+
+        rig.Executor.Execute(new MinimizeWindow(1, 100));
+        rig.Executor.Execute(new ActivateWindow(2, 100));
+
+        Assert.Equal(["show:MinimizeNoActivate", "show:Restore", "foreground", "isChromium", "raise"], rig.Api.Calls);
+        Assert.DoesNotContain(100L, rig.Api.Iconic);
+        Assert.Equal<IOrchestratorMessage[]>([new CommandCompleted(1), new CommandCompleted(2)], rig.Posted.ToArray());
+    }
+
+    [Fact]
+    public void Activate_after_a_minimize_that_never_lands_waits_a_bounded_time_and_takes_the_foreground()
+    {
+        var rig = new Rig();
+        var delays = new List<TimeSpan>();
+        var executor = new WindowCommandExecutor(rig.Api, rig.Log, rig.Posted.Add, () => rig.Shell, delays.Add);
+
+        executor.Execute(new MinimizeWindow(1, 100));
+        executor.Execute(new ActivateWindow(2, 100));
+
+        Assert.Equal(["show:MinimizeNoActivate", "foreground", "isChromium", "raise"], rig.Api.Calls);
+        Assert.Equal(10, delays.Count);
+        Assert.Equal(new CommandCompleted(2), rig.Posted[^1]);
+    }
+
+    [Fact]
+    public void Only_the_activation_right_after_a_minimize_of_the_same_window_waits()
+    {
+        var rig = new Rig();
+        var delays = new List<TimeSpan>();
+        var executor = new WindowCommandExecutor(rig.Api, rig.Log, rig.Posted.Add, () => rig.Shell, delays.Add);
+
+        executor.Execute(new MinimizeWindow(1, 200));
+        executor.Execute(new ActivateWindow(2, 100));
+        Assert.Empty(delays);
+
+        executor.Execute(new ActivateWindow(3, 200));
+        Assert.Equal(10, delays.Count);
+
+        executor.Execute(new ActivateWindow(4, 200));
+        Assert.Equal(10, delays.Count);
     }
 
     [Fact]

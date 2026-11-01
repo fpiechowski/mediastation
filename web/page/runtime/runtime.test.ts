@@ -481,6 +481,94 @@ describe('PageRuntime: handler back', () => {
   });
 });
 
+describe('PageRuntime: handlery `pause` i `resume`', () => {
+  const deliver = (type: string, id: string) => JSON.stringify({ v: 1, type, id, payload: null });
+  const action = (id: string, key: string) => JSON.stringify({ v: 1, type: 'action', id, payload: { key } });
+
+  function withVideo(win: FakeWindow, video: Partial<HTMLVideoElement> | null) {
+    (win as { document: unknown }).document = {
+      querySelector: (selector: string) => (selector === 'video' ? video : null),
+      querySelectorAll: (selector: string) => (selector === 'video' && video !== null ? [video] : []),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    return win;
+  }
+
+  it('usługa bez drivera: `pauseResult` z tym samym `id`, wideo zatrzymane', () => {
+    const video = { paused: false, currentTime: 12.5, readyState: 4, pause: vi.fn(() => void ((video as { paused: boolean }).paused = true)) };
+    const win = withVideo(fakeWindow(), video as unknown as HTMLVideoElement);
+    const binding = attach(win);
+    const runtime = start({ ...config, service: 'browserhost-sample' }, win)!;
+
+    expect(runtime.deliver(deliver('pause', 'p-1'))).toBe('handled');
+
+    expect(video.pause).toHaveBeenCalledTimes(1);
+    expect(parsed(binding)[1]).toEqual({ v: 1, type: 'pauseResult', id: 'p-1', payload: { paused: true, position: 12.5 } });
+  });
+
+  it('wyjątek `<video>`: `error` bez `pauseResult`', () => {
+    const video = {
+      paused: false,
+      currentTime: 1,
+      readyState: 4,
+      pause: () => {
+        throw new Error('video');
+      },
+    };
+    const win = withVideo(fakeWindow(), video as unknown as HTMLVideoElement);
+    const binding = attach(win);
+    const runtime = start(config, win, { netflix: { onAction: () => {}, onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false } })!;
+
+    expect(runtime.deliver(deliver('pause', 'p-1'))).toBe('error');
+
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello']);
+  });
+
+  it('`resume`: `play()`, bez odpowiedzi; bez `<video>` nic', () => {
+    const video = { play: vi.fn(async () => {}) };
+    const win = withVideo(fakeWindow(), video as unknown as HTMLVideoElement);
+    const binding = attach(win);
+    const runtime = start(config, win)!;
+
+    expect(runtime.deliver(deliver('resume', 'r-1'))).toBe('handled');
+    expect(video.play).toHaveBeenCalledTimes(1);
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello']);
+
+    const empty = withVideo(fakeWindow(), null);
+    const noVideo = start(config, empty)!;
+    expect(noVideo.deliver(deliver('resume', 'r-1'))).toBe('handled');
+  });
+
+  it('OK kończy trzymanie przed driverem, a inny klawisz nie', () => {
+    const order: string[] = [];
+    const win = withVideo(fakeWindow(), null);
+    const removed: string[] = [];
+    (win.document as unknown as { removeEventListener: (type: string) => void }).removeEventListener = (type) => {
+      removed.push(type);
+      order.push('release');
+    };
+    const runtime = start(config, win, {
+      netflix: {
+        onAction: (key) => order.push(`driver ${key}`),
+        onBack: () => true,
+        recognizeScreen: () => null,
+        onScreen: () => {},
+        holdsPause: () => true,
+        passesRawKeys: () => false,
+      },
+    })!;
+    runtime.deliver(deliver('pause', 'p-1'));
+
+    runtime.deliver(action('a-1', 'left'));
+    expect(removed).toEqual([]);
+
+    runtime.deliver(action('a-2', 'ok'));
+
+    expect(order).toEqual(['driver left', 'release', 'release', 'driver ok']);
+  });
+});
+
 describe('PageRuntime: surowe klawisze i kursor', () => {
   const KEY_EVENTS = ['keydown', 'keypress', 'keyup'];
   const POINTER_EVENTS = ['mousemove', 'mousedown', 'wheel'];

@@ -15,9 +15,9 @@ public abstract record Intent : IOrchestratorMessage;
 /// <summary>
 /// Baza komend z Orchestratora do wykonawców (AD-4). Każda komenda ma <see cref="CmdId"/>,
 /// a wykonawca odpowiada <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>.
-/// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/> i <see cref="SendPageBack"/>:
+/// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/> i <see cref="SendPagePause"/>:
 /// wszystkie są fire-and-forget, a cisza hosta jest poprawną odpowiedzią (sonda bez żywej aplikacji, odświeżenie sesji bez wyniku,
-/// akcja strony z wynikiem tylko w logu, Back z odpowiedzią strony jako osobnym <see cref="PageBackAnswered"/>).
+/// akcja strony z wynikiem tylko w logu, Back i pauza z odpowiedzią strony jako osobnym <see cref="PageBackAnswered"/> i <see cref="PagePauseAnswered"/>).
 /// </summary>
 /// <param name="CmdId">Identyfikator komendy nadawany przez Orchestrator; zawsze pierwsze pole payloadu.</param>
 public abstract record Command([property: JsonPropertyOrder(-1)] long CmdId);
@@ -101,6 +101,29 @@ public sealed record PageVersionRejected(string AppId, int Version) : Event;
 /// <param name="CmdId">Korelacja z <see cref="SendPageBack"/>.</param>
 /// <param name="Handled"><c>false</c> tylko na ekranie <c>root</c>: wyjście na ekran główny.</param>
 public sealed record PageBackAnswered(string AppId, long CmdId, bool Handled) : Event;
+
+/// <summary>
+/// Strona odpowiedziała <c>pauseResult</c> na <see cref="SendPagePause"/> o tym <see cref="CmdId"/> (AD-4, AD-7). Tylko odpowiedź na czekające
+/// opuszczenie daje jego resztę; każda inna, także spóźniona, niczego nie zmienia.
+/// </summary>
+/// <param name="CmdId">Korelacja z <see cref="SendPagePause"/>.</param>
+/// <param name="Paused"><c>false</c>: odtwarzacz nie zatrzymał się mimo <c>pause()</c>.</param>
+/// <param name="Position">Sekundy, skończone i ≥ 0, albo <c>null</c>, gdy nie ma <c>&lt;video&gt;</c>.</param>
+public sealed record PagePauseAnswered(string AppId, long CmdId, bool Paused, double? Position) : Event;
+
+/// <summary>
+/// <see cref="SendPagePause"/> nie dotarł do strony albo strona go nie obsłużyła (AD-4, AD-14): host raportuje każdy wynik inny niż
+/// <c>handled</c>, bo odpowiedź już nie przyjdzie, więc reszta opuszczenia nie musi czekać na termin.
+/// </summary>
+/// <param name="CmdId">Korelacja z <see cref="SendPagePause"/>.</param>
+/// <param name="Reason">Wynik dostarczenia, np. <c>noChannel</c> albo <c>sendFailed</c>; nigdy treść strony ani błąd CDP.</param>
+public sealed record PagePauseDropped(string AppId, long CmdId, string Reason) : Event;
+
+/// <summary>
+/// Sesja strony jest gotowa na komunikaty (AD-10, AD-14): host raportuje ją po reconnekcie do tego samego dokumentu, po każdym przyjętym <c>hello</c>,
+/// także ze zwykłej nawigacji, i po udanej adopcji CDP. Koperta z innym major <c>v</c> jej nie daje. Aplikacja w <c>Background</c> dostaje wtedy <see cref="SendPagePause"/>, a inne stany nic.
+/// </summary>
+public sealed record PageSessionReady(string AppId) : Event;
 
 /// <summary>
 /// Strona zgłosiła fakt <c>playback</c> (AD-7), także ze starego dokumentu i z <see cref="PagePlayback.Duration"/> równym 0. Orchestrator

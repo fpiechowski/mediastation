@@ -174,7 +174,7 @@ internal sealed partial class BrowserHost
     /// stopu sesji, z <see cref="InstallAsync"/> i odczytem drzewa ramek (bez <c>Page.navigate</c> i odczytu wersji, AD-13).
     /// Sukces czyni sesję gotową i obserwowaną jak po starcie; porażka przy żywym korzeniu daje <c>cdpUnavailable</c> i
     /// <see cref="CdpLost"/>, a sesja zostaje dla Close/Restart. Drzewo ramek daje tylko odniesienie do następnego
-    /// porównania, bez reloadu, więc jego błąd to wpis <c>frameTreeUnread</c> i dalej gotowa sesja (AD-10).
+    /// porównania, bez reloadu, więc jego błąd to wpis <c>frameTreeUnread</c> i dalej gotowa sesja (AD-10). Sukces daje też <see cref="PageSessionReady"/>.
     /// </summary>
     private async Task AdoptCdpAsync(WebApp app, Session session, string rootLine)
     {
@@ -274,6 +274,7 @@ internal sealed partial class BrowserHost
         });
         session.MarkReady(initScript);
         WatchCdp(session, app, initScript, cdp);
+        ReportSessionReady(session);
     }
 
     /// <summary>

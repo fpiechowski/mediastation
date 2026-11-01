@@ -26,6 +26,12 @@ function layout(): void {
   [...document.querySelectorAll('a, button, [role="button"]')].forEach((element, index) => {
     element.getBoundingClientRect = () => rect(20 + (index % 8) * 200, 300, 150, 40);
   });
+  // jsdom daje `paused: true`, a OK → `Space` dotyczy grającego wideo; zatrzymane ma własne przypadki.
+  for (const video of document.querySelectorAll('video')) setPaused(video, false);
+}
+
+function setPaused(video: HTMLVideoElement, paused: boolean): void {
+  Object.defineProperty(video, 'paused', { configurable: true, value: paused });
 }
 
 function load(html: string, path: string): void {
@@ -123,6 +129,132 @@ describe('`watch` z widokiem odtwarzacza', () => {
     expect(trusted()).toEqual([{ v: 1, type: 'trustedKey', id: null, payload: { key: expected } }]);
     expect(clicks).toEqual([]);
     expect(ringed()).toEqual([]);
+  });
+
+  describe('OK na zatrzymanym wideo', () => {
+    const video = () => document.querySelector('video')!;
+
+    it('`play()`, bez `trustedKey`, kliku i ringu', async () => {
+      await startOn(watchFixture, '/watch/1');
+      setPaused(video(), true);
+      const play = vi.spyOn(video(), 'play').mockResolvedValue();
+
+      expect(press('ok')).toBe('handled');
+
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(trusted()).toEqual([]);
+      expect(clicks).toEqual([]);
+      expect(ringed()).toEqual([]);
+    });
+
+    it('odrzucone `play()`: wynik to `handled`, a OK idzie jednym `Space`', async () => {
+      await startOn(watchFixture, '/watch/1');
+      setPaused(video(), true);
+      vi.spyOn(video(), 'play').mockRejectedValue(new Error('NotAllowedError'));
+
+      expect(press('ok')).toBe('handled');
+      expect(trusted()).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(trusted()).toEqual([{ v: 1, type: 'trustedKey', id: null, payload: { key: 'Space' } }]);
+    });
+
+    it('`play()` przerwane przez `pause()`: bez `Space`, bo cofnąłby decyzję użytkownika', async () => {
+      await startOn(watchFixture, '/watch/1');
+      setPaused(video(), true);
+      vi.spyOn(video(), 'play').mockRejectedValue(new DOMException('interrupted', 'AbortError'));
+
+      expect(press('ok')).toBe('handled');
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(trusted()).toEqual([]);
+    });
+
+    it('`ended`: `Space` jak dotąd, bez `play()`', async () => {
+      await startOn(watchFixture, '/watch/1');
+      setPaused(video(), true);
+      Object.defineProperty(video(), 'ended', { configurable: true, value: true });
+      const play = vi.spyOn(video(), 'play').mockResolvedValue();
+
+      press('ok');
+
+      expect(play).not.toHaveBeenCalled();
+      expect(trusted().map((message) => message.payload)).toEqual([{ key: 'Space' }]);
+    });
+
+    it('grające: `Space`, bez `play()`', async () => {
+      await startOn(watchFixture, '/watch/1');
+      const play = vi.spyOn(video(), 'play').mockResolvedValue();
+
+      press('ok');
+
+      expect(play).not.toHaveBeenCalled();
+      expect(trusted().map((message) => message.payload)).toEqual([{ key: 'Space' }]);
+    });
+
+    it.each(['left', 'right'])('%s na pauzie: klawisz jak dotąd, bez `play()`', async (key) => {
+      await startOn(watchFixture, '/watch/1');
+      setPaused(video(), true);
+      const play = vi.spyOn(video(), 'play').mockResolvedValue();
+
+      press(key);
+
+      expect(play).not.toHaveBeenCalled();
+      expect(trusted()).toHaveLength(1);
+    });
+
+    it('bez `<video>` w widoku odtwarzacza: `Space` jak dotąd', async () => {
+      await startOn(watchFixture, '/watch/1');
+      video().remove();
+
+      press('ok');
+
+      expect(trusted().map((message) => message.payload)).toEqual([{ key: 'Space' }]);
+    });
+  });
+
+  describe('`pause` z hosta na `/watch`', () => {
+    const pause = (id: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'pause', id, payload: null }));
+    const answers = () => sent.filter((message) => message.type === 'pauseResult');
+
+    it('wideo jeszcze nie ma: odpowiedź od razu, a wideo, które ruszy, stoi, dopóki OK go nie wznowi', async () => {
+      await startOn(LOADING, '/watch/1');
+
+      expect(pause('p-1')).toBe('handled');
+      expect(answers()).toEqual([{ v: 1, type: 'pauseResult', id: 'p-1', payload: { paused: true, position: null } }]);
+
+      document.body.innerHTML = watchFixture.slice(watchFixture.indexOf('<body>') + 6);
+      const video = document.querySelector('video')!;
+      setPaused(video, false);
+      const stop = vi.spyOn(video, 'pause').mockImplementation(() => setPaused(video, true));
+      video.dispatchEvent(new Event('playing'));
+      expect(stop).toHaveBeenCalledTimes(1);
+
+      await settle();
+      const play = vi.spyOn(video, 'play').mockImplementation(async () => setPaused(video, false));
+      expect(press('ok')).toBe('handled');
+
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(trusted()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('poza `/watch`: `paused: true`, a trzymanie nie rusza podglądu, więc gra dalej', async () => {
+      await startOn(browseFixture, '/browse');
+
+      pause('p-1');
+      expect(answers()[0]!.payload).toEqual({ paused: true, position: null });
+
+      const preview = document.createElement('video');
+      setPaused(preview, false);
+      const stop = vi.spyOn(preview, 'pause');
+      document.body.append(preview);
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(stop).not.toHaveBeenCalled();
+    });
   });
 
   it('adres z prefiksem języka: tak samo', async () => {
