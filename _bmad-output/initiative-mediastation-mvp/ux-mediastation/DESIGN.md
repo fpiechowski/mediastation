@@ -496,7 +496,7 @@ Obrys fokusu przyjmuje promień elementu (`outline-offset: 0`) — w shellu i w 
 |---|---|---|
 | NotRunning | — | — |
 | Starting | `progress_activity` „Uruchamiam…” (ikona statyczna) | „Chwilka…” |
-| Background | `pause` „Wstrzymane” — wyłącznie typ `web` (Netflix) / `volume_off` „Wyciszony” — Moonlight (sesja żyje, nie jest wstrzymana) i aplikacje natywne (`native`, np. Plex). AD-5 pauzuje przy wyjściu tylko `web`; natywna aplikacja gra dalej wyciszona i zminimalizowana | `{components.state-dot}` + „W tle · <tytuł>, wstrzymane” (`web`); „W tle · wstrzymane”, gdy tytuł treści nie jest znany (tytuł dokłada epic-netflix-dpad); „W tle · wyciszony” (Moonlight, `native`) |
+| Background | `pause` „Wstrzymane” — wyłącznie typ `web` (Netflix) / `volume_off` „Wyciszony” — Moonlight (sesja żyje, nie jest wstrzymana) i aplikacje natywne (`native`, np. Plex). AD-5 pauzuje przy wyjściu tylko `web`; natywna aplikacja gra dalej wyciszona i zminimalizowana | `{components.state-dot}` + „W tle · <tytuł>, wstrzymane” (`web`, tytuł z `contentTitle`, epic-netflix-dpad): jedna linia, wielokropek ucina tylko tytuł, a „W tle · ” i „, wstrzymane” są zawsze widoczne; „W tle · wstrzymane”, gdy tytuł treści nie jest znany albo został skasowany; „W tle · wyciszony” (Moonlight, `native`) |
 | Stopping | `close` „Zamykam…” | — |
 | Failed | `error` „Nie odpowiada” | „Coś się zacięło. Wciśnij OK” |
 

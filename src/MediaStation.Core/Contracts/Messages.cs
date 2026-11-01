@@ -142,7 +142,7 @@ public sealed record PageSessionReady(string AppId) : Event;
 
 /// <summary>
 /// Strona zgłosiła fakt <c>playback</c> (AD-7), także ze starego dokumentu i z <see cref="PagePlayback.Duration"/> równym 0. Orchestrator
-/// na razie go nie używa: stan aplikacji się nie zmienia, <c>RatingPolicy</c> dopisuje epic-do-oceny (AD-12), a tytuł na kafelku wpis 21 epic-netflix-dpad (R14).
+/// bierze z niego tytuł na kafelek (R14), a stan aplikacji się nie zmienia. <c>RatingPolicy</c> dopisuje epic-do-oceny (AD-12).
 /// </summary>
 public sealed record PagePlaybackReported(string AppId, PagePlayback Playback) : Event;
 

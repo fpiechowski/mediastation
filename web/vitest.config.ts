@@ -9,6 +9,8 @@ export default defineConfig({
   server: { fs: { allow: ['.', '../_bmad-output/initiative-mediastation-mvp/ux-mediastation'] } },
   test: {
     environment: 'node',
+    // Tile.test.tsx czyta reguły linii kafelka z tokens.css (`?raw`), a Vitest domyślnie podaje każdy CSS jako pusty.
+    css: { include: [/tokens\.css/] },
     include: ['shell/src/**/*.test.{ts,tsx}', 'page/**/*.test.ts'],
   },
 });

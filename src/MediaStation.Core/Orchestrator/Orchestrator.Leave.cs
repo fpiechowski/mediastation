@@ -94,9 +94,15 @@ public sealed partial class Orchestrator
         }
     }
 
-    /// <summary>Odpowiedź strony (AD-7): tylko <c>cmdId</c> czekającego opuszczenia daje resztę, a inne to stara odpowiedź, tylko ślad w logu.</summary>
-    private OrchestratorResult OnPauseAnswered(PagePauseAnswered answered) =>
-        ResolveWaiting(answered.AppId, answered.CmdId, answered.Paused ? PauseOutcome.Paused : PauseOutcome.NotPaused, null);
+    /// <summary>
+    /// Odpowiedź strony (AD-7): tylko <c>cmdId</c> czekającego opuszczenia daje resztę, a inne to stara odpowiedź, tylko ślad w logu.
+    /// <c>Position</c> równe <c>null</c> znaczy brak <c>&lt;video&gt;</c>, także w spóźnionej odpowiedzi: nic nie jest wstrzymane, więc tytuł znika.
+    /// </summary>
+    private OrchestratorResult OnPauseAnswered(PagePauseAnswered answered)
+    {
+        var result = ResolveWaiting(answered.AppId, answered.CmdId, answered.Paused ? PauseOutcome.Paused : PauseOutcome.NotPaused, null);
+        return answered.Position is null && ForgetContentTitle(answered.AppId) ? result with { Snapshot = Snapshot() } : result;
+    }
 
     /// <summary><c>pause</c> nie dotarło do strony: odpowiedź już nie przyjdzie, więc reszta nie czeka na termin. Przerwę CDP domyka potem <see cref="PageSessionReady"/>.</summary>
     private OrchestratorResult OnPauseDropped(PagePauseDropped dropped) =>
@@ -135,14 +141,16 @@ public sealed partial class Orchestrator
     /// <summary>
     /// Gotowa sesja (AD-10, AD-14): jedna reguła dla adopcji, wybudzenia i powrotu CDP, bez rozróżniania wyzwalacza. <c>Background</c> dostaje
     /// <see cref="SendPagePause"/>, inne stany nic. Czekające opuszczenie przyjmuje najnowszy <c>cmdId</c>, bo wcześniejsze <c>pause</c> mogło trafić w dokument sprzed przerwy.
+    /// Nowa sesja kasuje tytuł treści w każdym stanie: strona nie wysyła faktu przy wyjściu z <c>/watch</c> na nowy dokument, a następny fakt przywróci tytuł.
     /// </summary>
     private OrchestratorResult OnPageSessionReady(PageSessionReady ready)
     {
         ForgetTextFocusOfSession(ready.AppId);
+        var titleForgotten = ForgetContentTitle(ready.AppId);
 
         if (!_appsById.TryGetValue(ready.AppId, out var app) || app.State != AppLifecycleState.Background)
         {
-            return OrchestratorResult.None;
+            return titleForgotten ? new OrchestratorResult([], Snapshot()) : OrchestratorResult.None;
         }
 
         var pause = new SendPagePause(NextCmdId(), app.AppId);
@@ -151,7 +159,7 @@ public sealed partial class Orchestrator
             _leaves[app.AppId] = leave with { PauseCmdId = pause.CmdId };
         }
 
-        return new OrchestratorResult([pause], null);
+        return new OrchestratorResult([pause], titleForgotten ? Snapshot() : null);
     }
 
     /// <summary>

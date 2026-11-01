@@ -24,7 +24,8 @@ public enum AppLifecycleState
 /// Kafelek aplikacji w snapshocie; <see cref="AppId"/> jest stabilnym kluczem fokusu UI (AD-16),
 /// a <see cref="Title"/> to podpis kafelka z <c>apps.json</c>. <see cref="Icon"/> to sama nazwa pliku w <c>config/icons/</c>
 /// albo <c>null</c>, gdy App nie znalazł pliku (kafelek pokazuje wtedy sam tytuł); <see cref="Type"/> wybiera wariant
-/// chipa i linii stanu (np. „Wstrzymane” tylko dla <c>web</c>).
+/// chipa i linii stanu (np. „Wstrzymane” tylko dla <c>web</c>). <see cref="ContentTitle"/> to tytuł z ostatniego faktu <c>playback</c> (AD-7, R14)
+/// albo <c>null</c>, gdy go nie ma; wchodzi tylko do linii <c>web</c> w <c>background</c>, a strona go podaje, więc nie trafia do logu pętli.
 /// </summary>
 public sealed record AppSnapshot(
     string AppId,
@@ -32,7 +33,8 @@ public sealed record AppSnapshot(
     AppLifecycleState State,
     string Title,
     string? Icon,
-    AppType Type);
+    AppType Type,
+    string? ContentTitle);
 
 /// <summary>
 /// Żądanie fokusu dla UI (AD-16). <see cref="Target"/> to <see cref="DefaultTarget"/> albo <c>appId</c>;

@@ -204,8 +204,8 @@ public sealed partial class Orchestrator
             PageCloseReady closeReady => OnCloseReady(closeReady),
             PagePrepareCloseDropped closeDropped => OnPrepareCloseDropped(closeDropped),
             PageSessionReady ready => OnPageSessionReady(ready),
-            // Sam fakt, bez zmiany stanu (AD-7). Rozszerzą to epic-do-oceny (bufor do `StoreLoaded` i `RatingPolicy`, AD-12) i wpis 21 tego epiku (tytuł na kafelku, R14).
-            PagePlaybackReported => OrchestratorResult.None,
+            // Bez zmiany stanu, tylko pamięć tytułu (AD-7, R14). Rozszerzy to epic-do-oceny (bufor do `StoreLoaded` i `RatingPolicy`, AD-12).
+            PagePlaybackReported reported => OnPagePlayback(reported),
             PageTextFocusReported textFocus => OnPageTextFocus(textFocus),
             TimerElapsed elapsed => OnTimerElapsed(elapsed),
             CommandCompleted completed => OnCommandCompleted(completed),
@@ -242,7 +242,7 @@ public sealed partial class Orchestrator
         for (var i = 0; i < _apps.Count; i++)
         {
             var app = _apps[i];
-            apps[i] = new AppSnapshot(app.AppId, app.Category, app.State, app.Title, app.Icon, app.Type);
+            apps[i] = new AppSnapshot(app.AppId, app.Category, app.State, app.Title, app.Icon, app.Type, app.ContentTitle);
         }
 
         return new ShellSnapshot(
@@ -312,7 +312,22 @@ public sealed partial class Orchestrator
 
         public PointerPolicy Pointer { get; } = pointer;
 
-        public AppLifecycleState State { get; set; } = AppLifecycleState.NotRunning;
+        /// <summary>Jedyne miejsce reguły tytułu treści: wejście w stan inny niż <c>Foreground</c> i <c>Background</c> go kasuje, więc snapshot tego kroku ma już <c>null</c>.</summary>
+        public AppLifecycleState State
+        {
+            get;
+            set
+            {
+                field = value;
+                if (value is not (AppLifecycleState.Foreground or AppLifecycleState.Background))
+                {
+                    ContentTitle = null;
+                }
+            }
+        } = AppLifecycleState.NotRunning;
+
+        /// <summary>Tytuł z ostatniego faktu <c>playback</c> albo <c>null</c> (AD-7, R14); fakt w <c>Starting</c> go ustawia, a wejście w <c>Foreground</c> zostawia.</summary>
+        public string? ContentTitle { get; set; }
 
         /// <summary>Uchwyt okna z <see cref="AppWindowAttached"/>; <c>null</c> po zamknięciu, restarcie albo wejściu w <c>Failed</c>.</summary>
         public long? Hwnd { get; set; }

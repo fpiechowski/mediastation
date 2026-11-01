@@ -43,7 +43,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const app = { appId: 'netflix', category: 'video', state: 'notRunning', title: 'Netflix', icon: 'netflix.png', type: 'web' };
+    const app = { appId: 'netflix', category: 'video', state: 'notRunning', title: 'Netflix', icon: 'netflix.png', type: 'web', contentTitle: null };
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
@@ -59,6 +59,28 @@ describe('bridge', () => {
     emit(snapshot([{ ...app, icon: 5 }], 4));
     emit(snapshot([{ ...app, icon: undefined }], 5));
     emit(snapshot([{ ...app, type: 'foo' }], 6));
+    expect(onSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('przyjmuje snapshot z contentTitle (string albo null), a odrzuca bez niego lub z innym typem', () => {
+    const { emit } = stubWebview();
+    const onSnapshot = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(onSnapshot, () => {});
+    const app = { appId: 'netflix', category: 'video', state: 'background', title: 'Netflix', icon: null, type: 'web', contentTitle: 'X' };
+    const snapshot = (apps: unknown[], rev: number) => ({
+      v: 1,
+      type: 'snapshot',
+      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null },
+    });
+
+    emit(snapshot([app], 1));
+    emit(snapshot([{ ...app, contentTitle: null }], 2));
+    expect(onSnapshot).toHaveBeenCalledTimes(2);
+
+    const { contentTitle: _contentTitle, ...withoutTitle } = app;
+    emit(snapshot([withoutTitle], 3));
+    emit(snapshot([{ ...app, contentTitle: 5 }], 4));
     expect(onSnapshot).toHaveBeenCalledTimes(2);
   });
 

@@ -172,7 +172,7 @@ internal sealed partial class BrowserHost
     }
 
     /// <summary>
-    /// Fakt <c>playback</c> (AD-7): wpis w logu aplikacji, jedynym miejscu z tytułem i identyfikatorami, a decyzje należą do Orchestratora.
+    /// Fakt <c>playback</c> (AD-7): identyfikatory są tylko w tym wpisie logu, a tytuł też w <see cref="AppSnapshot.ContentTitle"/> dla kafelka; poza <c>pagePlayback</c> tytułu się nie loguje. Decyzje należą do Orchestratora.
     /// </summary>
     private void OnPlayback(Session session, PagePlayback playback)
     {

@@ -11,6 +11,7 @@ const app = (appId: string, category: AppSnapshot['category'], state: AppSnapsho
   title: appId,
   icon: null,
   type: 'web',
+  contentTitle: null,
 });
 
 const DOT = 'tab-running-dot';

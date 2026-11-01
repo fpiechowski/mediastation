@@ -49,9 +49,9 @@
      9b. Close from /watch (story 7.19): AppMenu on the tile (long OK), Zamknij. In the log, in this order: `pagePrepareCloseDelivered`, a new `pageHello`, `pageScreen`, `pageCloseReady`, `closeResolved {ready}`,
          stopping>notRunning. Under 3 s from background>stopping to `closeResolved`, a key pressed in that time reaches the input path with the shell on top, the document after the move is at /browse (compared here, never written),
          and no process of the profile is left.
-     9c. Restart on /browse: OK on the tile, the gate, /browse, Home, AppMenu, Uruchom ponownie. `closeReady` with no new `pageHello` before the stop, and background>stopping, stopping>starting, starting>foreground. No /watch here.
+     9c. Restart on /browse: OK on the tile, the gate, /browse, Home (screenshot `shell-browse.png`, story 7.21), AppMenu, Uruchom ponownie. `closeReady` with no new `pageHello` before the stop, and background>stopping, stopping>starting, starting>foreground. No /watch here.
      9d. Close on a hung page: Home, the page's thread busy for 6 s through a `Runtime.evaluate` nothing waits for, AppMenu, Zamknij. `closeResolved {timeout}` 3 s after the decision, give or take 1 s, and no process of the profile is left.
-     10. Log: `pageMessageRejected` 0, `trustedKeyDispatched` only the one of step 5, no warn or error except `appIconMissing`, that pause timeout, and from step 9d `closeResolved {timeout}` and the late `pagePrepareCloseDropped {sendFailed}` of the delivery the stop ended.
+     10. Log: `pageMessageRejected` 0, `trustedKeyDispatched` only the one of step 5, no warn or error except `appIconMissing`, that pause timeout, and from step 9d `closeResolved {timeout}` and the late `pagePrepareCloseDropped {sendFailed}` of the delivery the stop ended. No entry but `pagePlayback` holds a title in its `data` (story 7.21).
 
     -ReloadWatchSeconds reaches past the page's 30 s hold, so the last 5 s of steps 7, 8, 8c and 8e show a video that nothing holds any more.
 
@@ -320,7 +320,31 @@ function Get-LogProblems {
     return $found.ToArray()
 }
 
+function Get-StringsIn {
+    # Every string inside the `data` of a log entry, however deep. Values, not JSON text, so no escaping hides a title.
+    param([object]$Value)
+    if ($null -eq $Value) { return }
+    if ($Value -is [string]) { return $Value }
+    if ($Value -is [System.Collections.IDictionary]) { foreach ($item in $Value.Values) { Get-StringsIn -Value $item }; return }
+    if ($Value -is [System.Collections.IEnumerable]) { foreach ($item in $Value) { Get-StringsIn -Value $item }; return }
+    if ($Value -is [System.Management.Automation.PSCustomObject]) { foreach ($property in $Value.PSObject.Properties) { Get-StringsIn -Value $property.Value } }
+}
+
+function Get-TitleLeakProblems {
+    # Step 10, story 7.21: entries with `msg` and `data`. The titles come from the `pagePlayback` entries, and no other entry may hold one. A problem names the entry, never the title.
+    param([object[]]$Entries)
+    $found = New-Object System.Collections.Generic.List[string]
+    $titles = @($Entries | Where-Object { $_.msg -ceq 'pagePlayback' -and -not [string]::IsNullOrEmpty([string]$_.data.title) } | ForEach-Object { [string]$_.data.title } | Select-Object -Unique)
+    foreach ($entry in $Entries) {
+        if ($entry.msg -ceq 'pagePlayback') { continue }
+        $strings = @(Get-StringsIn -Value $entry.data)
+        if (@($titles | Where-Object { $title = $_; @($strings | Where-Object { $_.Contains($title) }).Count -gt 0 }).Count -gt 0) { $found.Add("log: a title in $($entry.msg)") }
+    }
+    return $found.ToArray()
+}
+
 function Invoke-SelfTest {
+    $factLog = @(@{ msg = 'pagePlayback'; data = @{ title = 'Secret Show'; state = 'playing' } })
     $goodHome = @{ shellOnTop = $true; state = 'foreground>background'; paused = $true; outcome = 'paused'; resolvedAt = 3; muteAt = 5; minimizeAt = 6 }
     $goodSamples = @(@{ paused = $true; t = 100.0 }, @{ paused = $true; t = 100.0 }, @{ paused = $true; t = 100.1 })
     $goodResume = @{ paused = $false; before = 100.0; after = 103.0; dispatched = 0; delivered = 1 }
@@ -456,7 +480,13 @@ function Invoke-SelfTest {
         @{ name = 'log: a key through the host'; expect = 1; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'info'; msg = 'trustedKeyDispatched' })) -HungRan $true } },
         @{ name = 'log: the key of the toggle'; expect = 0; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'info'; msg = 'trustedKeyDispatched' })) -HungRan $true -Keys 1 } },
         @{ name = 'log: no key when the toggle ran'; expect = 1; run = { Get-LogProblems -Entries $goodLog -HungRan $true -Keys 1 } },
-        @{ name = 'log: the timeout of a return that missed the wait'; expect = 0; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'pauseResolved'; outcome = 'timeout' })) -HungRan $true -ExtraTimeouts 1 } }
+        @{ name = 'log: the timeout of a return that missed the wait'; expect = 0; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'pauseResolved'; outcome = 'timeout' })) -HungRan $true -ExtraTimeouts 1 } },
+        @{ name = 'titles: only in pagePlayback'; expect = 0; run = { Get-TitleLeakProblems -Entries @($factLog + @(@{ msg = 'pagePlaybackHandled'; data = @{ appId = 'a'; state = 'playing' } }, @{ msg = 'start' })) } },
+        @{ name = 'titles: a fact with no title'; expect = 0; run = { Get-TitleLeakProblems -Entries @(@{ msg = 'pagePlayback'; data = @{ title = $null } }, @{ msg = 'pagePlaybackHandled'; data = @{ state = 'playing' } }) } },
+        @{ name = 'titles: in another entry'; expect = 1; run = { Get-TitleLeakProblems -Entries @($factLog + @(@{ msg = 'pagePlaybackHandled'; data = @{ state = 'Secret Show' } })) } },
+        @{ name = 'titles: inside a longer value'; expect = 1; run = { Get-TitleLeakProblems -Entries @($factLog + @(@{ msg = 'snapshotPublished'; data = @{ note = 'W tle: Secret Show, x' } })) } },
+        @{ name = 'titles: deep in parsed JSON'; expect = 1; run = { Get-TitleLeakProblems -Entries @($factLog + @(@{ msg = 'snapshotPublished'; data = ('{"apps":[{"contentTitle":"Secret Show"}]}' | ConvertFrom-Json) })) } },
+        @{ name = 'titles: a problem never prints the title'; expect = 0; run = { @(Get-TitleLeakProblems -Entries @($factLog + @(@{ msg = 'pagePlaybackHandled'; data = @{ state = 'Secret Show' } }))) | Where-Object { $_.Contains('Secret') } } }
     )
 
     $failed = 0
@@ -508,6 +538,7 @@ if (-not ('NetflixPause.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+[DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 [DllImport("user32.dll", SetLastError = true)] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 '@
 }
@@ -1015,6 +1046,8 @@ function Invoke-PageErrorReload {
 function Save-Evidence {
     param([string]$Stage, [IntPtr]$Window, [hashtable]$Extra = @{})
     $png = Join-Path $evidenceDir ('{0}.png' -f $Stage)
+    # Physical pixels for the capture only (-4 = per monitor v2): an unaware process on a 200% screen gets 1920x1080 of 3840x2160, the top left quarter, with no tile line in it (story 7.21).
+    $dpiBefore = $native::SetThreadDpiAwarenessContext([IntPtr](-4))
     try {
         Add-Type -AssemblyName System.Drawing -ErrorAction Stop
         $left = $native::GetSystemMetrics(76); $top = $native::GetSystemMetrics(77)
@@ -1025,6 +1058,7 @@ function Save-Evidence {
         $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
         $graphics.Dispose(); $bitmap.Dispose()
     } catch { $problems.Add("${Stage}: screenshot failed: $($_.Exception.Message)"); $png = $null }
+    finally { [void]$native::SetThreadDpiAwarenessContext($dpiBefore) }
     $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Stage; screenshot = $png; foreground = (Get-Foreground); iconic = $native::IsIconic($Window); visible = $native::IsWindowVisible($Window) }
     foreach ($key in $Extra.Keys) { $record[$key] = $Extra[$key] }
     Add-Jsonl -Record $record
@@ -1668,12 +1702,16 @@ try {
     Set-Front -Handle $window
     [void](Wait-Browse)
     Assert-NoLimit -App $app
+    # As in 9d: a page still running its bundle answers `pause` after the deadline (measured here: Home 2.7 s after `hello`, the answer 1.09 s after Home), and that timeout is not the one of step 6.
+    Start-Sleep -Seconds 3
     if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { throw 'restart: the app window is not on top before Home' }
     $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
     $changesMark = Get-Count -App $app -Msg 'appStateChanged'
     Note 'injected home'
     Send-Key -Vk $vks['home']
     if (-not (Wait-Hidden -App $app -EntriesMark $entriesMark -ChangesMark $changesMark)) { Problem 'restart: the state change, mute and minimize did not all come within 5 s' }
+    # Story 7.21: nothing is paused on /browse, so the tile has no content title. Looked at by a person, like `shell.png`.
+    Save-Evidence -Stage 'shell-browse' -Window $window
     Open-TileMenu -App $app -Stage 'restart-appmenu'
     $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
     Note 'injected OK on Uruchom ponownie'
@@ -1757,6 +1795,7 @@ finally {
             $scored = @($all | ForEach-Object { @{ level = [string]$_.level; msg = [string]$_.msg; outcome = if ($_.msg -ceq 'pauseResolved' -or $_.msg -ceq 'closeResolved') { [string]$_.data.outcome } else { '' }; reason = if ($_.msg -ceq 'pagePrepareCloseDropped') { [string]$_.data.reason } else { '' } } })
             # A step that did not run has no count to hold, so a run that stopped early is scored by what it says, not by what is missing.
             if ([string]::IsNullOrEmpty($script:notApplicable)) { Add-Problems (Get-LogProblems -Entries $scored -HungRan $hungRan -Keys $(if ($script:toggleRan) { 1 } else { 0 }) -ExtraTimeouts $script:returnTimeouts -CloseTimeouts $(if ($script:closeHungRan) { 1 } else { 0 })) }
+            Add-Problems (Get-TitleLeakProblems -Entries $all)
             foreach ($entry in @($all | Where-Object { $_.msg -ceq 'pagePlayback' })) { foreach ($value in @($entry.data.title, $entry.data.videoId, $entry.data.seriesId)) { Add-Secret $value } }
             $counts = [ordered]@{ pauseResolved = @($all | Where-Object { $_.msg -ceq 'pauseResolved' } | ForEach-Object { [string]$_.data.outcome }); pagePauseDelivered = @($all | Where-Object { $_.msg -ceq 'pagePauseDelivered' }).Count; pagePauseResult = @($all | Where-Object { $_.msg -ceq 'pagePauseResult' }).Count; closeResolved = @($all | Where-Object { $_.msg -ceq 'closeResolved' } | ForEach-Object { [string]$_.data.outcome }); pageCloseReady = @($all | Where-Object { $_.msg -ceq 'pageCloseReady' }).Count; warnings = @($all | Where-Object { $_.level -ceq 'warn' } | ForEach-Object { [string]$_.msg }); errors = @($all | Where-Object { $_.level -ceq 'error' } | ForEach-Object { [string]$_.msg }) }
             Note ("log: {0}" -f ($counts | ConvertTo-Json -Compress -Depth 4))
