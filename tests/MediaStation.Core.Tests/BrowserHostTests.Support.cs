@@ -445,6 +445,9 @@ public partial class BrowserHostTests
         /// <summary>Wyjątek rzucany przez wysyłkę (zamknięty socket), zanim cokolwiek zostanie zapisane.</summary>
         public volatile Exception? SendThrows;
 
+        /// <summary>Zapis kończy się dopiero z tym zadaniem (wolny socket), więc <c>_sendGate</c> sesji zostaje zajęty.</summary>
+        public volatile Task? PendingWrite;
+
         public volatile string NavigateResult = "{\"frameId\":\"F1\",\"loaderId\":\"L1\"}";
 
         /// <summary><c>loaderId</c> głównej ramki w odpowiedzi na <c>Page.getFrameTree</c>, ustalany w chwili wysłania żądania.</summary>
@@ -506,7 +509,7 @@ public partial class BrowserHostTests
                 Push(response);
             }
 
-            return Task.CompletedTask;
+            return PendingWrite ?? Task.CompletedTask;
         }
 
         /// <summary>Wysyła wstrzymane odpowiedzi na <see cref="HoldMethod"/>, w kolejności żądań.</summary>

@@ -492,4 +492,22 @@ public partial class BrowserHostTests
         Assert.Equal("BrowserHost.Transport.cs", Path.GetFileName(file));
         Assert.Equal(1, count);
     }
+
+    // AD-1: `Input.dispatchKeyEvent` tylko dla klawiszy z zamkniętej listy, w jednym pliku hosta.
+    [Fact]
+    public void Dispatch_key_literal_is_in_exactly_one_app_source_file_exactly_once()
+    {
+        const string literal = "\"Input.dispatchKeyEvent\"";
+        var src = Path.Combine(RepoRoot(), "src");
+        var hits = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Select(f => (File: f, Count: File.ReadAllText(f).Split(literal).Length - 1))
+            .Where(hit => hit.Count > 0)
+            .ToList();
+
+        var (file, count) = Assert.Single(hits);
+        Assert.Equal("BrowserHost.TrustedKeys.cs", Path.GetFileName(file));
+        Assert.Equal(1, count);
+    }
 }

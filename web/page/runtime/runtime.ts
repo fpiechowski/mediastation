@@ -10,6 +10,7 @@
 import type { PageAction } from '../../contracts/generated/page-action';
 import type { PageBackResult } from '../../contracts/generated/page-back-result';
 import type { PageHello } from '../../contracts/generated/page-hello';
+import type { PageTrustedKey } from '../../contracts/generated/page-trusted-key';
 import { createBridge, type PageBridge } from './bridge';
 import type { DriverApi, ServiceDriver } from './driver';
 import type { DeliverResult } from './envelope';
@@ -67,6 +68,9 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     },
     navigate(path) {
       win.location.assign(path);
+    },
+    trustedKey(key) {
+      bridge.send('trustedKey', { key } satisfies PageTrustedKey);
     },
   };
   let screens: ScreenWatch | null = null;

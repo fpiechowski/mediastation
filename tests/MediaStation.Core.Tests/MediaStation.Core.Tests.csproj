@@ -67,6 +67,7 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Stop.cs" Link="App\BrowserHost.Stop.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Session.cs" Link="App\BrowserHost.Session.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Transport.cs" Link="App\BrowserHost.Transport.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.TrustedKeys.cs" Link="App\BrowserHost.TrustedKeys.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\CdpSession.cs" Link="App\CdpSession.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\CdpTargets.cs" Link="App\CdpTargets.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserVersion.cs" Link="App\BrowserVersion.cs" />

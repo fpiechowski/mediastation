@@ -81,6 +81,19 @@ public partial class BrowserHostTests
     [InlineData("""{ "v": 1, "type": "backResult", "id": "b" }""", "envelope")]
     [InlineData("""{ "v": 1, "type": "BackResult", "id": "b", "payload": { "handled": true } }""", "type")]
     [InlineData("""{ "v": 1, "type": "back", "id": "b", "payload": null }""", "type")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "id": "7", "payload": { "key": "Space" } }""", "id")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "id": "7", "payload": "x" }""", "id")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "id": "", "payload": { "key": "Space" } }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "payload": { "key": "Space" } }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "id": null }""", "envelope")]
+    [InlineData("""{ "v": 1, "type": "TrustedKey", "id": null, "payload": { "key": "Space" } }""", "type")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "id": null, "payload": {} }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "id": null, "payload": { "Key": "Space" } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "id": null, "payload": { "key": 5 } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "id": null, "payload": { "key": null } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "id": null, "payload": { "key": ["Space"] } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "id": null, "payload": null }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "trustedKey", "id": null, "payload": "Space" }""", "payload")]
     [InlineData("""{ "v": 1, "type": "screen", "id": "7", "payload": { "name": "browse", "root": true } }""", "id")]
     [InlineData("""{ "v": 1, "type": "screen", "id": "7", "payload": "x" }""", "id")]
     [InlineData("""{ "v": 1, "type": "screen", "id": null, "payload": {} }""", "payload")]
@@ -115,9 +128,37 @@ public partial class BrowserHostTests
         Assert.Null(parsed.Hello);
         Assert.Null(parsed.Screen);
         Assert.Null(parsed.BackResult);
+        Assert.Null(parsed.TrustedKey);
         Assert.Null(parsed.Id);
         Assert.Equal(reason, parsed.Reason);
         Assert.Null(parsed.Version);
+    }
+
+    // `key` to dowolny string: listę trzyma host, a dodatkowe pola payloadu są wstecznie zgodne (AD-7).
+    [Theory]
+    [InlineData("Space")]
+    [InlineData("Escape")]
+    [InlineData("")]
+    public void Trusted_key_envelope_v1_is_parsed_with_any_string_key(string key)
+    {
+        var parsed = PageProtocol.Parse($$"""{ "v": 1, "type": "trustedKey", "id": null, "payload": { "key": "{{key}}", "extra": 1 } }""");
+
+        Assert.Equal(new PageTrustedKey(key), parsed.TrustedKey);
+        Assert.Null(parsed.Hello);
+        Assert.Null(parsed.Screen);
+        Assert.Null(parsed.BackResult);
+        Assert.Null(parsed.Id);
+        Assert.Null(parsed.Reason);
+    }
+
+    [Fact]
+    public void Trusted_key_of_another_major_version_is_rejected_as_version()
+    {
+        var parsed = PageProtocol.Parse("""{ "v": 2, "type": "trustedKey", "id": null, "payload": { "key": "Space" } }""");
+
+        Assert.Equal("version", parsed.Reason);
+        Assert.Equal(2, parsed.Version);
+        Assert.Null(parsed.TrustedKey);
     }
 
     [Theory]

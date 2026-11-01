@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 const script = fileURLToPath(new URL('../../scripts/build-page.mjs', import.meta.url));
 const fixturePath = fileURLToPath(new URL('../drivers/netflix/fixtures/browse.html', import.meta.url));
 const gateFixturePath = fileURLToPath(new URL('../drivers/netflix/fixtures/profiles.html', import.meta.url));
+const watchFixturePath = fileURLToPath(new URL('../drivers/netflix/fixtures/watch.html', import.meta.url));
 // Wyrażenie hosta dla `id: t-1`, `key: up`; ten sam plik czyta BrowserHostTests.Transport.cs.
 const expressionPath = fileURLToPath(new URL('../../../tools/fixtures/page-deliver-expression.txt', import.meta.url));
 
@@ -18,6 +19,7 @@ let dir = '';
 let bundle = '';
 let html = '';
 let gateHtml = '';
+let watchHtml = '';
 let upExpression = '';
 
 beforeAll(() => {
@@ -27,6 +29,7 @@ beforeAll(() => {
   bundle = readFileSync(outfile, 'utf8');
   html = readFileSync(fixturePath, 'utf8');
   gateHtml = readFileSync(gateFixturePath, 'utf8');
+  watchHtml = readFileSync(watchFixturePath, 'utf8');
   upExpression = readFileSync(expressionPath, 'utf8').trim();
 }, 60_000);
 
@@ -60,8 +63,8 @@ afterEach(() => {
   for (const win of windows.splice(0)) win.close();
 });
 
-function loadPage(page: string = html) {
-  const dom = new JSDOM(page, { url: 'https://www.netflix.com/browse', runScripts: 'outside-only' });
+function loadPage(page: string = html, url = 'https://www.netflix.com/browse') {
+  const dom = new JSDOM(page, { url, runScripts: 'outside-only' });
   const win = dom.window;
   windows.push(win);
   win.innerWidth = 1920;
@@ -330,6 +333,40 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
 
     expect(info).toEqual(['[MediaStation] back']);
     expect(sent.at(-1)).toEqual({ v: 1, type: 'backResult', id: 'h-b3', payload: { handled: false } });
+  });
+
+  it('`action` z wyrażenia hosta na `watch`: `trustedKey` przez binding z `id: null`, góra nic, bez kliku i bez nowych kluczy window', async () => {
+    const { win, sent } = loadPage(watchHtml, 'https://www.netflix.com/watch/1');
+    const clicks: unknown[] = [];
+    win.document.addEventListener('click', (event: Event) => clicks.push(event.target));
+
+    win.eval(initScript(bundle));
+    const keys = Object.keys(win).sort();
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ v: 1, type: 'screen', id: null, payload: { name: 'watch', root: false } }), { timeout: 2000, interval: 20 });
+    const trusted = () => sent.filter((message) => message.type === 'trustedKey');
+
+    expect(win.eval(expressionFor('w-1', 'ok'))).toBe('handled');
+    expect(win.eval(expressionFor('w-2', 'left'))).toBe('handled');
+    expect(win.eval(expressionFor('w-3', 'right'))).toBe('handled');
+    expect(win.eval(expressionFor('w-4', 'up'))).toBe('handled');
+    expect(win.eval(expressionFor('w-5', 'down'))).toBe('handled');
+
+    expect(trusted()).toEqual([
+      { v: 1, type: 'trustedKey', id: null, payload: { key: 'Space' } },
+      { v: 1, type: 'trustedKey', id: null, payload: { key: 'ArrowLeft' } },
+      { v: 1, type: 'trustedKey', id: null, payload: { key: 'ArrowRight' } },
+    ]);
+    expect(clicks).toEqual([]);
+    expect(Object.keys(win).sort()).toEqual(keys);
+  });
+
+  it('na `browse` klawisze nie proszą hosta o nic', () => {
+    const { win, sent } = loadPage();
+
+    win.eval(initScript(bundle));
+    for (const key of ['up', 'left', 'right', 'down']) win.eval(expressionFor(`b-${key}`, key));
+
+    expect(sent.filter((message) => message.type === 'trustedKey')).toEqual([]);
   });
 
   it('plik ma selektor drivera i nie ma treści fixture’a', () => {
