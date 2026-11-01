@@ -147,6 +147,12 @@ public sealed record PageSessionReady(string AppId) : Event;
 public sealed record PagePlaybackReported(string AppId, PagePlayback Playback) : Event;
 
 /// <summary>
+/// Strona zgłosiła fakt <c>textFocus</c> (AD-7, AD-9), bez treści pola. Orchestrator pamięta go tylko dla aplikacji w <c>Foreground</c>, a reszta jest ignorowana;
+/// stan aplikacji, snapshot i komendy się nie zmieniają. Pamięć czyta epic-osk.
+/// </summary>
+public sealed record PageTextFocusReported(string AppId, bool Active) : Event;
+
+/// <summary>
 /// Termin timera zaplanowanego przez Orchestrator (<see cref="ScheduleTimer"/>) minął. Timer jest jednorazowy,
 /// a <see cref="TimerId"/> nieznany albo już anulowany jest ignorowany: nie daje komend ani snapshotu.
 /// </summary>

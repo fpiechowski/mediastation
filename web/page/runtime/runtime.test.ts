@@ -806,6 +806,303 @@ describe('PageRuntime: `prepareClose`', () => {
   });
 });
 
+describe('PageRuntime: `textFocus` i `osk`', () => {
+  const FIELD = { localName: 'input', type: 'text' };
+  const BROWSE = { name: 'browse', root: true } as const;
+
+  function driver(overrides: Partial<ServiceDriver> = {}): ServiceDriver {
+    return { onAction: () => {}, onBack: () => true, recognizeScreen: () => BROWSE, onScreen: () => {}, passesRawKeys: () => false, ...overrides };
+  }
+
+  const fire = (win: FakeWindow, type: string, event: object) => {
+    for (const entry of win.listening) if (entry.type === type) entry.listener(event);
+  };
+  const focusIn = (win: FakeWindow) => fire(win, 'focusin', { target: FIELD });
+  const focusOut = (win: FakeWindow) => fire(win, 'focusout', { target: FIELD, relatedTarget: null });
+  const facts = (binding: ReturnType<typeof attach>) => parsed(binding).filter((message) => message.type === 'textFocus');
+  const osk = (id: string, payload: unknown) => JSON.stringify({ v: 1, type: 'osk', id, payload });
+  const action = (id: string, key = 'up') => JSON.stringify({ v: 1, type: 'action', id, payload: { key } });
+
+  /** Element z prawdziwie zapamiętywanym stylem inline; to okno nie ma DOM. */
+  function fakeElement(extra: object = {}): HTMLElement {
+    const values = new Map<string, string>();
+    const style = {
+      getPropertyValue: (name: string) => values.get(name) ?? '',
+      getPropertyPriority: () => '',
+      setProperty: (name: string, value: string) => values.set(name, value),
+      removeProperty: (name: string) => values.delete(name),
+    };
+    return { ...extra, isConnected: true, scrollIntoView: () => {}, style } as unknown as HTMLElement;
+  }
+
+  /** Okno z polem z fokusem; `getComputedStyle` z promieniem, bo silnik czyta go przy rysowaniu. */
+  function windowWithField() {
+    const win = fakeWindow();
+    const field = fakeElement(FIELD);
+    win.getComputedStyle = () => ({ borderRadius: '4px' }) as CSSStyleDeclaration;
+    (win.document as unknown as { activeElement: unknown }).activeElement = field;
+    return { win, field };
+  }
+
+  const caret = (element: HTMLElement) => element.style.getPropertyValue('caret-color');
+  const shadow = (element: HTMLElement) => element.style.getPropertyValue('box-shadow');
+
+  it('`back` przy otwartej OSK: styl schodzi, `focus.set` w `onBack` rysuje, bez `onOskClosed`', () => {
+    const { win, field } = windowWithField();
+    const ring = fakeElement();
+    const onOskClosed = vi.fn();
+    const onBack = vi.fn<ServiceDriver['onBack']>(({ focus }) => {
+      focus.set(ring);
+      return true;
+    });
+    const runtime = start(config, win, { netflix: driver({ onBack, onOskClosed }) })!;
+    runtime.deliver(osk('a', { active: true }));
+    expect(caret(field)).not.toBe('');
+
+    expect(runtime.deliver(JSON.stringify({ v: 1, type: 'back', id: 'b', payload: null }))).toBe('handled');
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(caret(field)).toBe('');
+    expect(shadow(field)).toBe('');
+    expect(shadow(ring)).not.toBe('');
+    expect(onOskClosed).not.toHaveBeenCalled();
+  });
+
+  it('`pagehide` i `pageshow` z `persisted` przy otwartej OSK: styl zszedł, a ring da się postawić', () => {
+    const { win, field } = windowWithField();
+    const ring = fakeElement();
+    const onOskClosed = vi.fn();
+    const onScreen = vi.fn<ServiceDriver['onScreen']>();
+    const runtime = start(config, win, { netflix: driver({ onScreen, onOskClosed }) })!;
+    vi.advanceTimersByTime(100);
+    const { focus } = onScreen.mock.calls[0]![1];
+    runtime.deliver(osk('a', { active: true }));
+    expect(caret(field)).not.toBe('');
+
+    fire(win, 'pagehide', {});
+    fire(win, 'pageshow', { persisted: true });
+
+    expect(caret(field)).toBe('');
+    expect(shadow(field)).toBe('');
+    focus.set(ring);
+    expect(focus.current()).toBe(ring);
+    expect(shadow(ring)).not.toBe('');
+    expect(onOskClosed).not.toHaveBeenCalled();
+  });
+
+  it('usługa bez drivera: `textFocus` od razu po `hello`, w kopercie z `id: null` i samym `active`', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    start({ ...config, service: 'browserhost-sample' }, win);
+
+    focusIn(win);
+    focusOut(win);
+
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello', 'textFocus', 'textFocus']);
+    expect(facts(binding)).toEqual([
+      { v: 1, type: 'textFocus', id: null, payload: { active: true } },
+      { v: 1, type: 'textFocus', id: null, payload: { active: false } },
+    ]);
+  });
+
+  it('usługa z driverem: wstrzymane do pierwszego `screen`, a `true` idzie po nim', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    start(config, win, { netflix: driver() });
+
+    focusIn(win);
+    expect(facts(binding)).toEqual([]);
+
+    vi.advanceTimersByTime(100);
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello', 'screen', 'textFocus']);
+  });
+
+  it('`blur` z `onScreen` jest przed decyzją: nie idzie nic', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    start(config, win, { netflix: driver({ onScreen: () => focusOut(win) }) });
+
+    focusIn(win);
+    vi.advanceTimersByTime(100);
+
+    expect(facts(binding)).toEqual([]);
+  });
+
+  it('rzucające `onScreen` nie trzyma faktu', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    const onScreen = () => {
+      throw new Error('driver');
+    };
+    start(config, win, { netflix: driver({ onScreen }) });
+
+    focusIn(win);
+    vi.advanceTimersByTime(100);
+
+    expect(facts(binding).map((message) => message.payload)).toEqual([{ active: true }]);
+  });
+
+  it('bez rozpoznania: `true` po fallbacku `error`', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    start(config, win, { netflix: driver({ recognizeScreen: () => null }) });
+
+    focusIn(win);
+    vi.advanceTimersByTime(100);
+    expect(facts(binding)).toEqual([]);
+
+    vi.advanceTimersByTime(10_000);
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello', 'screen', 'textFocus']);
+  });
+
+  it('bfcache: `pagehide` nic nie wysyła, a `pageshow` daje `hello`, ekran i `true` jeszcze raz', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    start(config, win, { netflix: driver() });
+    vi.advanceTimersByTime(100);
+    focusIn(win);
+    binding.mockClear();
+
+    fire(win, 'pagehide', {});
+    expect(binding).not.toHaveBeenCalled();
+
+    fire(win, 'pageshow', { persisted: true });
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello', 'screen', 'textFocus']);
+    expect(facts(binding)[0]!.payload).toEqual({ active: true });
+  });
+
+  it('bfcache w usłudze bez drivera: `hello`, potem `true`', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    start({ ...config, service: 'browserhost-sample' }, win);
+    focusIn(win);
+    binding.mockClear();
+
+    fire(win, 'pagehide', {});
+    fire(win, 'pageshow', { persisted: true });
+
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello', 'textFocus']);
+  });
+
+  it('`pageshow` bez `persisted` nic nie powtarza', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    start({ ...config, service: 'browserhost-sample' }, win);
+    focusIn(win);
+    binding.mockClear();
+
+    fire(win, 'pagehide', {});
+    fire(win, 'pageshow', { persisted: false });
+
+    expect(binding).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['bez `active`', {}],
+    ['null', null],
+    ['`active` null', { active: null }],
+    ['nie bool', { active: 'true' }],
+    ['liczba', { active: 1 }],
+    ['napis', 'x'],
+  ])('zły `osk`: %s to `error` bez zmiany stanu', (_name, payload) => {
+    const onOskClosed = vi.fn();
+    const runtime = start(config, fakeWindow(), { netflix: driver({ onOskClosed }) })!;
+
+    expect(runtime.deliver(osk('a', { active: true }))).toBe('handled');
+    expect(runtime.deliver(osk('b', payload))).toBe('error');
+    expect(onOskClosed).not.toHaveBeenCalled();
+    expect(runtime.deliver(osk('c', { active: false }))).toBe('handled');
+    expect(onOskClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it('powtórzenie: drugi komunikat nic nie zmienia, a driver nie dostaje wywołania', () => {
+    const onOskClosed = vi.fn();
+    const runtime = start(config, fakeWindow(), { netflix: driver({ onOskClosed }) })!;
+
+    expect(runtime.deliver(osk('a', { active: false }))).toBe('handled');
+    expect(onOskClosed).not.toHaveBeenCalled();
+
+    expect(runtime.deliver(osk('b', { active: true }))).toBe('handled');
+    expect(runtime.deliver(osk('c', { active: true }))).toBe('handled');
+    expect(runtime.deliver(osk('d', { active: false }))).toBe('handled');
+    expect(runtime.deliver(osk('e', { active: false }))).toBe('handled');
+    expect(onOskClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it('`osk` nic nie wysyła', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    const runtime = start({ ...config, service: 'browserhost-sample' }, win)!;
+    binding.mockClear();
+
+    runtime.deliver(osk('a', { active: true }));
+    runtime.deliver(osk('b', { active: false }));
+
+    expect(binding).not.toHaveBeenCalled();
+  });
+
+  it('driver dostaje przy zamknięciu to samo API, a ring działa już w `onOskClosed`', () => {
+    const element = fakeElement();
+    const onOskClosed = vi.fn<NonNullable<ServiceDriver['onOskClosed']>>(({ focus }) => focus.set(element));
+    const { win } = windowWithField();
+    const runtime = start(config, win, { netflix: driver({ onOskClosed }) })!;
+
+    runtime.deliver(osk('a', { active: true }));
+    expect(runtime.deliver(osk('b', { active: false }))).toBe('handled');
+
+    expect(onOskClosed.mock.calls[0]![0].document).toBe(win.document);
+    expect(shadow(element)).not.toBe('');
+  });
+
+  it('wyjątek `onOskClosed`: wynik `error`, OSK zamknięta, a powtórka nie woła drivera drugi raz', () => {
+    const onOskClosed = vi.fn(() => {
+      throw new Error('driver');
+    });
+    const runtime = start(config, fakeWindow(), { netflix: driver({ onOskClosed }) })!;
+
+    runtime.deliver(osk('a', { active: true }));
+    expect(runtime.deliver(osk('b', { active: false }))).toBe('error');
+    expect(runtime.deliver(osk('c', { active: false }))).toBe('handled');
+    expect(onOskClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it('driver bez `onOskClosed` i usługa bez drivera: zamknięcie to `handled`', () => {
+    const withDriver = start(config, fakeWindow(), { netflix: driver() })!;
+    const without = start({ ...config, service: 'browserhost-sample' }, fakeWindow())!;
+
+    for (const runtime of [withDriver, without]) {
+      expect(runtime.deliver(osk('a', { active: true }))).toBe('handled');
+      expect(runtime.deliver(osk('b', { active: false }))).toBe('handled');
+    }
+  });
+
+  it('zgubione `osk{false}`: `action` zamyka bez `onOskClosed` i idzie do drivera', () => {
+    const onOskClosed = vi.fn();
+    const onAction = vi.fn();
+    const runtime = start(config, fakeWindow(), { netflix: driver({ onOskClosed, onAction }) })!;
+    runtime.deliver(osk('a', { active: true }));
+
+    expect(runtime.deliver(action('b'))).toBe('handled');
+
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onOskClosed).not.toHaveBeenCalled();
+    // OSK już nie ma, więc spóźnione zamknięcie nic nie robi.
+    expect(runtime.deliver(osk('c', { active: false }))).toBe('handled');
+    expect(onOskClosed).not.toHaveBeenCalled();
+  });
+
+  it('zły `action` przy otwartej OSK nie zamyka jej', () => {
+    const onOskClosed = vi.fn();
+    const runtime = start(config, fakeWindow(), { netflix: driver({ onOskClosed }) })!;
+    runtime.deliver(osk('a', { active: true }));
+
+    expect(runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'b', payload: { key: 'x' } }))).toBe('error');
+    expect(runtime.deliver(osk('c', { active: false }))).toBe('handled');
+
+    expect(onOskClosed).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('PageRuntime: surowe klawisze i kursor', () => {
   const KEY_EVENTS = ['keydown', 'keypress', 'keyup'];
   const POINTER_EVENTS = ['mousemove', 'mousedown', 'wheel'];

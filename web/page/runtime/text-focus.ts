@@ -1,0 +1,123 @@
+// Fokus pola tekstowego i OSK w PageRuntime (AD-6, AD-7, AD-9). Listener capture na `window`, więc strona go nie zatrzyma, a skrypt startowy biegnie przed nią.
+// Host dostaje sam fakt `active`: wartości pola tu nie czytamy. Stan pochodzi z samych zdarzeń, bo DOM nie istnieje przy starcie.
+// Usługa z driverem wstrzymuje fakt do pierwszego `screen`: pierwszy `onScreen` może zdjąć autofokus usługi, a `true` przed tym `blur` otworzyłoby klawiaturę na ułamek sekundy.
+// Przy otwartej OSK pole ma styl `input-active` z DESIGN.md, też inline i bez zmiany układu, a fokus DOM zostaje w polu. Runtime nie zna selektorów, więc pole to każdy `activeElement` z tej listy.
+import { restoreInline, saveInline, type InlineValue } from './focus';
+
+/** `{colors.text}` z `input-active`; zgodność z DESIGN.md pilnuje text-focus.test.ts. */
+export const INPUT_ACTIVE_CARET = '#FFFFFF';
+
+/** Linia 2 px `{colors.text-2}` z `input-active`. Cień wewnętrzny, a nie `border-bottom`, który zmienia układ strony. */
+export const INPUT_ACTIVE_UNDERLINE = 'inset 0 -2px 0 #C4C7CC';
+
+// Longhand, bo usunięcie skrótu `outline` przy przywracaniu skasowałoby inline `outline-color`.
+const INPUT_ACTIVE_STYLE: ReadonlyArray<readonly [name: string, value: string]> = [
+  ['caret-color', INPUT_ACTIVE_CARET],
+  ['box-shadow', INPUT_ACTIVE_UNDERLINE],
+  ['outline-style', 'none'],
+];
+
+// Bez `select` i typów bez wpisywania: inaczej niż w raw-keys.ts, gdzie `select` ma przepuszczać klawisze.
+const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number']);
+
+function isTextInput(target: unknown): target is HTMLElement {
+  const element = target as Partial<HTMLInputElement> | null | undefined;
+  if (element?.isContentEditable === true) return true;
+  if (element?.readOnly === true) return false;
+  return element?.localName === 'textarea' || (element?.localName === 'input' && TEXT_INPUT_TYPES.has(element.type ?? ''));
+}
+
+/** Część `window`, której używa obserwator; `document` czytany dopiero przy `osk` i przy wejściu pola, bo skrypt startowy biegnie przed `documentElement`. */
+export interface TextFocusWindow {
+  readonly document: Document;
+  addEventListener(type: string, listener: (event: object) => void, options?: boolean | AddEventListenerOptions): void;
+}
+
+export interface TextFocusWatch {
+  /** Pierwszy `screen` już jest: fakt może iść. */
+  ready(): void;
+  /** Bfcache: dokument wróci z tym samym fokusem, a host ma go dostać jeszcze raz. Bez wysyłki. */
+  pageHidden(): void;
+  /** Wysyła fakt, gdy host zna inny; po powrocie z bfcache. */
+  flush(): void;
+  /** Otwiera albo zamyka OSK. `changed` woła tylko prawdziwa zmiana, po nadaniu lub zdjęciu stylu; wyjątek idzie dalej, a styl jest już przywrócony. */
+  osk(active: boolean, changed?: () => void): void;
+  isOskOpen(): boolean;
+}
+
+/** @param hold `true`: nic nie idzie do `ready()`. */
+export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => void, hold: boolean): TextFocusWatch {
+  let focused = false;
+  let sent = false;
+  let open = !hold;
+  let oskOpen = false;
+  let styled: { element: HTMLElement; saved: InlineValue[] } | null = null;
+
+  const flush = (): void => {
+    if (!open || focused === sent) return;
+    sent = focused;
+    send(focused);
+  };
+
+  const unstyle = (): void => {
+    if (styled === null) return;
+    restoreInline(styled.element, styled.saved);
+    styled = null;
+  };
+
+  const style = (): void => {
+    const target = win.document.activeElement;
+    if (!isTextInput(target) || styled?.element === target) return;
+    unstyle();
+    styled = { element: target, saved: INPUT_ACTIVE_STYLE.map(([name]) => saveInline(target, name)) };
+    for (const [name, value] of INPUT_ACTIVE_STYLE) target.style.setProperty(name, value, 'important');
+  };
+
+  win.addEventListener(
+    'focusin',
+    (event) => {
+      if (!isTextInput((event as FocusEvent).target)) return;
+      focused = true;
+      flush();
+      if (oskOpen) style();
+    },
+    true,
+  );
+
+  win.addEventListener(
+    'focusout',
+    (event) => {
+      const { target, relatedTarget } = event as FocusEvent;
+      // Pole na pole to jeden fokus: `focusin` nowego pola zaraz przyjdzie, a `false` otwierałoby i zamykało klawiaturę.
+      if (!isTextInput(target) || isTextInput(relatedTarget)) return;
+      focused = false;
+      flush();
+      // Następny `focusin` pola nadaje styl od nowa.
+      if (oskOpen) unstyle();
+    },
+    true,
+  );
+
+  return {
+    ready() {
+      open = true;
+      flush();
+    },
+    pageHidden() {
+      sent = false;
+    },
+    flush,
+    osk(active, changed) {
+      if (active === oskOpen) return;
+      oskOpen = active;
+      if (active) {
+        changed?.();
+        style();
+        return;
+      }
+      unstyle();
+      changed?.();
+    },
+    isOskOpen: () => oskOpen,
+  };
+}

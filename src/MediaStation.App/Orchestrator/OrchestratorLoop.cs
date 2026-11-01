@@ -273,6 +273,17 @@ public sealed class OrchestratorLoop : IDisposable
                     });
                 }
 
+                // Fakt `textFocus` dotarł do Orchestratora (AD-7): bez treści pola, a `ignored` mówi, że aplikacja nie była aktywna.
+                if (result.TextFocus is { } textFocus)
+                {
+                    _log.Info(Src, "pageTextFocusHandled", new Dictionary<string, object?>
+                    {
+                        ["appId"] = textFocus.AppId,
+                        ["active"] = textFocus.Active,
+                        ["ignored"] = textFocus.Ignored,
+                    });
+                }
+
                 // Zmiany stanów aplikacji przed dispatch: `starting` w logu wyprzedza `appLaunch` hosta.
                 // Krok bez snapshotu (fakt albo intencja zignorowane) nie zmienia stanu, więc nie daje wpisu.
                 if (result.Snapshot is { } changed)

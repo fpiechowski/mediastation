@@ -44,4 +44,6 @@ export interface ServiceDriver {
   closePath?(context: ScreenContext): string | null;
   /** `true`: surowe klawisze nawigacji mają dojść do strony, bo ten ekran obsługuje je sam. */
   passesRawKeys(context: ScreenContext): boolean;
+  /** OSK się zamknęła (`osk{active:false}`): fokus DOM zdjęty z pola, a ring przechodzi tam, gdzie usługa ma wyniki. Styl i ring są już przywrócone. Bez tej metody fokus pola zostaje. Zgubione zamknięcie jej nie woła. */
+  onOskClosed?(api: DriverApi): void;
 }

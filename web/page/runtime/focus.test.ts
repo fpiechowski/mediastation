@@ -682,6 +682,92 @@ describe('createFocusEngine', () => {
     });
   });
 
+  describe('suspend', () => {
+    const rect = (left: number, width = 100) => ({ left, right: left + width, width, top: 0, bottom: 10 }) as DOMRect;
+    const placed = (left: number): HTMLElement => {
+      const element = card();
+      element.getBoundingClientRect = () => rect(left);
+      return element;
+    };
+    const win: FocusWindow = { getComputedStyle: () => ({ borderRadius: '4px' }) as CSSStyleDeclaration, innerWidth: 1000, performance: { now: () => 0 } };
+
+    it('zdejmuje ring i przywraca styl sprzed niego', () => {
+      const engine = createFocusEngine(win);
+      const element = card('box-shadow: 1px 1px red !important');
+      const before = ring(element);
+
+      engine.set(element);
+      engine.suspend(true);
+
+      expect(ring(element)).toBe(before);
+      expect(element.style.getPropertyPriority('box-shadow')).toBe('important');
+      expect(engine.current()).toBeNull();
+    });
+
+    it('set i move przy zawieszeniu nic nie rysują, nie przewijają i dają current() null', () => {
+      const engine = createFocusEngine(win);
+      const element = placed(10);
+      const page = vi.fn(() => true);
+      engine.suspend(true);
+
+      engine.set(element);
+      engine.move([{ key: element, items: [element], page }], 'right');
+
+      expect(ring(element)).toBe('');
+      expect(engine.current()).toBeNull();
+      expect(scroll).not.toHaveBeenCalled();
+      expect(page).not.toHaveBeenCalled();
+    });
+
+    it('move przy zawieszeniu nie zmienia kotwicy, do której ring wraca', () => {
+      const engine = createFocusEngine(win);
+      const near = placed(10);
+      const far = placed(800);
+      const row = { key: document.createElement('div'), items: [near, far] };
+      const other = placed(10);
+      const otherRow = { key: document.createElement('div'), items: [other] };
+      engine.set(near);
+      engine.move([row], 'right');
+      expect(engine.current()).toBe(far);
+      engine.set(null);
+
+      engine.suspend(true);
+      engine.move([otherRow], 'up');
+      engine.suspend(false);
+
+      // Najnowsza kotwica to dalej `row` na `x` dalekiej karty.
+      engine.move([otherRow, row], 'up');
+      expect(engine.current()).toBe(far);
+    });
+
+    it('po wznowieniu ring działa, a sam nie wraca', () => {
+      const engine = createFocusEngine(win);
+      const element = placed(10);
+      engine.set(element);
+      engine.suspend(true);
+
+      engine.suspend(false);
+      expect(ring(element)).toBe('');
+      expect(engine.current()).toBeNull();
+
+      engine.set(element);
+      expect(engine.current()).toBe(element);
+      expect(ring(element)).not.toBe('');
+    });
+
+    it('drugie zawieszenie nic nie zmienia', () => {
+      const engine = createFocusEngine(win);
+      engine.suspend(true);
+      engine.suspend(true);
+      engine.suspend(false);
+      const element = placed(10);
+
+      engine.set(element);
+
+      expect(engine.current()).toBe(element);
+    });
+  });
+
   describe('isInView', () => {
     const win: FocusWindow = { getComputedStyle: () => ({}) as CSSStyleDeclaration, innerWidth: 1000, performance: { now: () => 0 } };
     const rect = (left: number, width: number) => ({ left, right: left + width, width }) as DOMRect;

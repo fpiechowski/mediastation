@@ -4,7 +4,7 @@
 // Back: `root` odpowiada `false` i wychodzi na Home, a reszta sama wraca: modal i `title` zamyka przycisk karty, `search` link `nav-home`, a `watch` historia.
 // Na `watch` OK i strzałki w bok to zaufane klawisze odtwarzacza, a reszta klawiszy nic nie robi. Widoczny przycisk pominięcia albo następnego odcinka
 // dostaje ring bez klawisza, a OK klika go zamiast pauzy. OK na zatrzymanym wideo woła `play()` bez klawisza, a OK na grającym dalej pauzuje klawiszem.
-// Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Wpisywanie należy do kolejnych wpisów.
+// Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Po zamknięciu OSK driver zdejmuje fokus z pola i stawia ring na wynikach (`onOskClosed`), a fakt `textFocus`, styl pola i zawieszenie ringu należą do PageRuntime. Samo wpisywanie należy do epic-osk.
 // Ekran błędu na `/watch/<id>` przeładowuje ten adres przez `reloadPaused`: ponowne wejście odzyskuje odcinek (pomiar S8), a nowy dokument stoi do OK. Ring na głównej akcji zostaje, bo reload może odmówić.
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
 // Przed zamknięciem driver mówi tylko, dokąd przejść (`closePath`): zejście z `/watch` trzyma ekran planu krócej (S2, S4), a znacznik i `closeReady` należą do PageRuntime.
@@ -510,6 +510,27 @@ export const netflixDriver: ServiceDriver = {
   // Tylko po adresie: ekran na `/watch` z `error` czy `limit`, `/title`, `/search` i logowanie też wychodzą na `/browse`, a strona z rzędami niczego nie trzyma.
   closePath({ location }) {
     return BROWSE_PATH.test(pathOf(location)) ? null : '/browse';
+  },
+
+  // EXPERIENCE J3: po wpisaniu ring stoi na pierwszym wyniku. `set`, a nie `move`, bo najnowsza kotwica rzędu po ponownym wyszukiwaniu z tą samą kartą trafiłaby w stare `x`.
+  // `blur`, bo inaczej pole zostaje z fokusem, a OK na nim nic nie robi, więc OSK nie otworzy się ponownie. Wyników może jeszcze nie być: ring wraca wtedy zwykłymi rzędami.
+  onOskClosed({ document, focus }) {
+    const targets = soleTargets(document, focus);
+    if (targets !== null) {
+      ringTarget(document, focus, targets);
+      return;
+    }
+    releaseField(document, focus);
+    clicked = null;
+
+    const modal = document.querySelector(MODAL);
+    if (modal) {
+      focus.move(modalRows(modal), 'up');
+      return;
+    }
+    const first = Array.from(document.querySelectorAll<HTMLElement>(`${GALLERY} ${CARD}`)).find((card) => focus.isInView(card));
+    if (first !== undefined) focus.set(first);
+    else focus.move(pageRows(document, null), 'up');
   },
 
   // Zaufany klawisz drogi `trustedKey` ma dojść do odtwarzacza, a tutaj nie da się go odróżnić od surowego, więc `/watch` przepuszcza oba.

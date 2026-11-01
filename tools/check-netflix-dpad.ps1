@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Story 7.7, 7.9, 7.10, 7.11, 7.12, 7.13 and 7.14 check (AD-1, AD-6, AD-7, AD-8): the ring stands on the remembered profile of the gate with no key and
+    Story 7.7, 7.9, 7.10, 7.11, 7.12, 7.13, 7.14 and 7.20 check (AD-1, AD-6, AD-7, AD-8, AD-9): the ring stands on the remembered profile of the gate with no key and
     no click, arrows move the injected focus ring over the rows and cards of /browse on Netflix, scroll the carousel, stay inside
     an open modal, reach the header, the search field and the results of /search, raw keys do nothing, the idle cursor hides, the
     physical mouse still works, the ring stands on the main action of the error screens and of the login page, Back leaves each
@@ -15,7 +15,7 @@
 
     The check is strictly separate from the product: CDP connections with `Runtime.evaluate`, for the raw keys of steps 7
     and 8 only `Input.dispatchKeyEvent`, and for the probe only `Input.insertText`, `Page.navigate` and, at the end of step 17,
-    `Network.clearBrowserCookies` on the copy; never `Runtime.enable`. In step 14g the probe calls `__msBridge` the way a foreign page can, and in step 15 the probe alone
+    `Network.clearBrowserCookies` on the copy; never `Runtime.enable`. In step 11g2 the probe delivers `osk` itself, because nothing in the product sends it before epic-osk. In step 14g the probe calls `__msBridge` the way a foreign page can, and in step 15 the probe alone
     uses `netflix...seek`, watches the player and clicks `watch-credits-seamless-button`. Keys of the remote are injected with `keybd_event`, using the
     codes of the user's `input.json`. The mouse is `SetCursorPos` and `mouse_event`. Outside step 2 a profile on the gate is picked
     by a click of this probe on the tile with the ring, or on the first one without a ring, in the copy only; the product never
@@ -75,6 +75,11 @@
             Screenshot `ring-results.png`. OK: within 8 s the modal with the ring on `play-button`. right to
             `previewModal-closebtn` and OK: 1 s later the ring is on that card without a key, on /search, with no /watch.
          g. On the same /search: up until the ring is on the field, with no `focusin` and no field focus. OK: field focus, `focusin` +1.
+        g2. On that field, with results: the last `pageTextFocus` has `active: true`, each entry only `appId` and `active`, each with its
+            `pageTextFocusHandled {ignored: false}`, and the values alternate. The probe delivers `osk {active: true}` with the host's expression and an id of its own:
+            `handled`. 1 s later no ring, the field keeps DOM focus, its computed `caret-color` and `box-shadow` are the token. Screenshot `osk-input-active.png`.
+            `osk {active: false}`: `handled`, no field focus, the ring on the first card of `gallery`, a new `pageTextFocus {active: false}`. Screenshot
+            `osk-closed-results.png`. The `focusin` counter does not move. No OSK window, remote or TV: those are epic-osk's.
          h. Probe: `Page.navigate` to /search with the same letter, a new document, the recorder installed again. 3 s after its first
             `pageScreen` the field has no focus and there is no ring; the first down sets the ring on the first card of
             `gallery`. Then back to /browse.
@@ -269,6 +274,7 @@ $inputPath = Join-Path $configDir 'input.json'
 $backupPath = $appsPath + '.restore-bak'
 $lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
 $focusSource = Join-Path $repoRoot 'web\page\runtime\focus.ts'
+$textFocusSource = Join-Path $repoRoot 'web\page\runtime\text-focus.ts'
 $installRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-netflix-dpad-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 $installApp = Join-Path $installRoot 'app'
 $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -852,6 +858,40 @@ $MouseTargetTemplate = @'
 
 function Get-State { return (Invoke-PageEvaluate -Expression $StateExpression) | ConvertFrom-Json }
 
+# Step 11g2: only the computed style of the field, no value.
+$FieldStyleExpression = "(()=>{const f=document.querySelector('input[data-uia=`"navigation+actions+search+input`"]');if(!f)return 'null';const c=getComputedStyle(f);return JSON.stringify({caret:c.caretColor,shadow:c.boxShadow,outline:c.outlineStyle});})()"
+
+function Send-PageOsk {
+    # Step 11g2: the host's expression (AD-7), because nothing in the product sends `osk` before epic-osk. The literal is the envelope's text as a JS string.
+    param([string]$Id, [bool]$Active)
+    $text = '{{"v":1,"type":"osk","id":"{0}","payload":{{"active":{1}}}}}' -f $Id, $Active.ToString().ToLowerInvariant()
+    $literal = $text | ConvertTo-Json -Compress
+    return Invoke-PageEvaluate -Expression "(()=>{const d={json:$literal,result:null};window.dispatchEvent(new CustomEvent('__msDeliver',{detail:d}));return d.result;})()"
+}
+
+function Assert-TextFocusEntries {
+    # All the facts of this run so far: the last one has this value, each only `appId` and `active`, each paired with a handled entry that was not ignored, and the values alternate.
+    param($App, [bool]$Active, [string]$Step)
+    $arrived = Wait-For -Seconds 5 -Condition {
+        $facts = @(Get-RunEntries -ProcessId $App.Id -Msg 'pageTextFocus')
+        $facts.Count -gt 0 -and $facts[-1].data.active -eq $Active -and @(Get-RunEntries -ProcessId $App.Id -Msg 'pageTextFocusHandled').Count -eq $facts.Count
+    }
+    $facts = @(Get-RunEntries -ProcessId $App.Id -Msg 'pageTextFocus')
+    $handled = @(Get-RunEntries -ProcessId $App.Id -Msg 'pageTextFocusHandled')
+    Note ("{0}: pageTextFocus x{1} [{2}], handled x{3}, ignored {4}" -f $Step, $facts.Count, (($facts | ForEach-Object { $_.data.active }) -join ', '), $handled.Count, @($handled | Where-Object { $_.data.ignored -eq $true }).Count)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Step; facts = @($facts | ForEach-Object { $_.data.active }); handled = @($handled | ForEach-Object { [ordered]@{ active = $_.data.active; ignored = $_.data.ignored } }) })
+    if (-not $arrived) { Problem "${Step}: within 5 s no pageTextFocus {active: $Active} with its pageTextFocusHandled"; return }
+    for ($i = 0; $i -lt $facts.Count; $i++) {
+        $keys = (@($facts[$i].data.PSObject.Properties.Name) | Sort-Object) -join ','
+        if ($keys -cne 'active,appId') { Problem "${Step}: pageTextFocus $i has the keys $keys" }
+        $handledKeys = (@($handled[$i].data.PSObject.Properties.Name) | Sort-Object) -join ','
+        if ($handledKeys -cne 'active,appId,ignored') { Problem "${Step}: pageTextFocusHandled $i has the keys $handledKeys" }
+        if ($handled[$i].data.active -ne $facts[$i].data.active) { Problem "${Step}: pageTextFocusHandled $i has another value than its fact" }
+        if ($handled[$i].data.ignored -ne $false) { Problem "${Step}: pageTextFocusHandled $i was ignored in the foreground" }
+        if ($i -gt 0 -and $facts[$i].data.active -eq $facts[$i - 1].data.active) { Problem "${Step}: pageTextFocus $i repeats the value of the one before" }
+    }
+}
+
 # The player for step 14: numbers and booleans only, so no title leaves the page.
 $WatchProbeTemplate = @'
 (() => {
@@ -1409,6 +1449,15 @@ if (-not (Test-Path -LiteralPath $inputPath)) { Stop-CouldNotRun "$inputPath doe
 if (-not (Test-Path -LiteralPath $focusSource)) { Stop-CouldNotRun "$focusSource does not exist" }
 $ringMatch = [regex]::Match((Get-Content -LiteralPath $focusSource -Raw -Encoding UTF8), "FOCUS_RING = '([^']+)'")
 if (-not $ringMatch.Success) { Stop-CouldNotRun "no FOCUS_RING in $focusSource" }
+if (-not (Test-Path -LiteralPath $textFocusSource)) { Stop-CouldNotRun "$textFocusSource does not exist" }
+$textFocusText = Get-Content -LiteralPath $textFocusSource -Raw -Encoding UTF8
+$caretMatch = [regex]::Match($textFocusText, "INPUT_ACTIVE_CARET = '#([0-9A-F]{6})'")
+$lineMatch = [regex]::Match($textFocusText, "INPUT_ACTIVE_UNDERLINE = 'inset 0 -2px 0 #([0-9A-F]{6})'")
+if (-not $caretMatch.Success -or -not $lineMatch.Success) { Stop-CouldNotRun "no input-active token in $textFocusSource" }
+# The computed form of the tokens, which is what the browser reports.
+function ConvertTo-Rgb { param([string]$Hex) return 'rgb({0}, {1}, {2})' -f [Convert]::ToInt32($Hex.Substring(0, 2), 16), [Convert]::ToInt32($Hex.Substring(2, 2), 16), [Convert]::ToInt32($Hex.Substring(4, 2), 16) }
+$InputActiveCaret = ConvertTo-Rgb -Hex $caretMatch.Groups[1].Value
+$InputActiveShadow = '{0} 0px -2px 0px 0px inset' -f (ConvertTo-Rgb -Hex $lineMatch.Groups[1].Value)
 $StateExpression = $StateTemplate.Replace('__RING__', $ringMatch.Groups[1].Value).Replace('__KEY__', $LastProfileKey)
 $RingedJbvExpression = $RingedJbvTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 $MarkExpression = $MarkTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
@@ -2117,6 +2166,39 @@ try {
     Assert-Ring -State $state -Step 'search-field-ok'
     $focusin++
     Assert-Focusin -State $state -Expected $focusin -Step 'search-field-ok'
+
+    # g2. textFocus and osk{active}, on the field with DOM focus above the results.
+    Assert-TextFocusEntries -App $app -Active $true -Step 'textfocus-field'
+    $factsBefore = Get-Count -App $app -Msg 'pageTextFocus'
+    $deliveredOpen = Send-PageOsk -Id 'dpad-check-osk-1' -Active $true
+    Start-Sleep -Seconds 1
+    $state = Get-State
+    $fieldStyle = (Invoke-PageEvaluate -Expression $FieldStyleExpression) | ConvertFrom-Json
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'osk-open'; delivered = $deliveredOpen; ringCount = $state.ringCount; activeIsField = $state.activeIsField; focusin = $state.focusin; style = $fieldStyle })
+    Note ("osk active: {0}, rings {1}, field focus {2}, caret {3}, shadow {4}, outline {5}" -f $deliveredOpen, $state.ringCount, $state.activeIsField, $fieldStyle.caret, $fieldStyle.shadow, $fieldStyle.outline)
+    if ($deliveredOpen -cne 'handled') { Problem "osk-open: the delivery gave $deliveredOpen" }
+    if ($state.ringCount -ne 0) { Problem "osk-open: $($state.ringCount) rings with the OSK open" }
+    if ($state.activeIsField -ne $true) { Problem 'osk-open: the field lost its DOM focus' }
+    if ($fieldStyle.caret -cne $InputActiveCaret) { Problem "osk-open: caret-color is $($fieldStyle.caret), expected $InputActiveCaret" }
+    if ($fieldStyle.shadow -cne $InputActiveShadow) { Problem "osk-open: box-shadow is $($fieldStyle.shadow), expected $InputActiveShadow" }
+    if ($fieldStyle.outline -cne 'none') { Problem "osk-open: outline-style is $($fieldStyle.outline)" }
+    Assert-Focusin -State $state -Expected $focusin -Step 'osk-open'
+    if ((Get-Count -App $app -Msg 'pageTextFocus') -ne $factsBefore) { Problem 'osk-open: a new pageTextFocus with the OSK open' }
+    Save-Evidence -Stage 'osk-input-active' -Window $window
+
+    $deliveredClose = Send-PageOsk -Id 'dpad-check-osk-2' -Active $false
+    Start-Sleep -Seconds 1
+    $state = Get-State
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'osk-closed'; delivered = $deliveredClose; state = $state })
+    Note ("osk closed: {0}, ring on line {1}, column {2}, in gallery {3}, field focus {4}" -f $deliveredClose, $state.line, $state.column, $state.inGallery, $state.activeIsField)
+    if ($deliveredClose -cne 'handled') { Problem "osk-closed: the delivery gave $deliveredClose" }
+    Assert-Ring -State $state -Step 'osk-closed'
+    if ($state.inGallery -ne $true -or $state.line -ne 0 -or $state.column -ne 0) { Problem "osk-closed: the ring is on $($state.uia), line $($state.line), column $($state.column), expected the first card of gallery" }
+    if ($state.activeIsField -eq $true) { Problem 'osk-closed: the field still has focus' }
+    Assert-Focusin -State $state -Expected $focusin -Step 'osk-closed'
+    Assert-TextFocusEntries -App $app -Active $false -Step 'textfocus-closed'
+    if ((Get-Count -App $app -Msg 'pageTextFocus') -ne ($factsBefore + 1)) { Problem 'osk-closed: not exactly one new pageTextFocus' }
+    Save-Evidence -Stage 'osk-closed-results' -Window $window
 
     # h. A new document on /search: Netflix focuses the field by itself and the driver takes that back.
     Assert-PageSilent -Step 'before-fresh-search'

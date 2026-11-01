@@ -316,6 +316,39 @@ public class OrchestratorLoopTests
         Assert.Single(published);
     }
 
+    // Tylko `appId`, `active` i `ignored`: treść pola nie dochodzi do Orchestratora.
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    public void Page_text_focus_logs_handled_without_a_snapshot(bool foreground, bool active, bool ignored)
+    {
+        var log = new RecordingLog();
+        using var loop = CreateLoop(out var published, out _, log);
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+
+        if (foreground)
+        {
+            loop.Post(new LaunchApp("netflix"));
+            loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+            WaitFor(() => published.Count >= 3);
+        }
+
+        var publishedBefore = published.Count;
+        loop.Post(new PageTextFocusReported("netflix", active));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "pageTextFocusHandled"));
+
+        var entry = Assert.Single(log.Entries, entry => entry.Msg == "pageTextFocusHandled");
+        Assert.Equal(LogLevel.Info, entry.Level);
+        Assert.Equal("orchestrator", entry.Src);
+        Assert.Equal("netflix", entry.Data!["appId"]);
+        Assert.Equal(active, entry.Data["active"]);
+        Assert.Equal(ignored, entry.Data["ignored"]);
+        Assert.Equal(3, entry.Data.Count);
+        Assert.Equal(publishedBefore, published.Count);
+    }
+
     // ── Story 6.7: appStateChanged ────────────────────────────────────────────
 
     [Fact]

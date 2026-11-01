@@ -2,6 +2,7 @@
 // Zna tylko rzędy i elementy od drivera, a selektorów nie zna. Podświetlenie to inline `box-shadow`, bez nowego węzła,
 // bez `transform` i bez `el.focus()`, więc układ strony się nie zmienia. Zejście z elementu przywraca styl inline.
 // Driver buduje rzędy przy każdej akcji, więc silnik trzyma z DOM tylko element z ringiem, kotwice rzędów i okna przewijania.
+// Przy otwartej OSK silnik jest zawieszony (`suspend`): strona nie rysuje własnego fokusu, skąd by nie przyszła prośba (AD-7, AD-9).
 
 /** `focus-ring-injected.css` z DESIGN.md: `{colors.focus}` i `{colors.focus-halo}`; zgodność pilnuje focus.test.ts. */
 export const FOCUS_RING = '0 0 0 5px #FFFFFF, 0 0 0 8px #0F1012';
@@ -41,10 +42,22 @@ export interface FocusWindow {
   readonly performance: { now(): number };
 }
 
-interface InlineValue {
+export interface InlineValue {
   name: string;
   value: string;
   priority: string;
+}
+
+/** Wartość i priorytet stylu inline przed podmianą. */
+export function saveInline(element: HTMLElement, name: string): InlineValue {
+  return { name, value: element.style.getPropertyValue(name), priority: element.style.getPropertyPriority(name) };
+}
+
+export function restoreInline(element: HTMLElement, saved: readonly InlineValue[]): void {
+  for (const { name, value, priority } of saved) {
+    if (value === '') element.style.removeProperty(name);
+    else element.style.setProperty(name, value, priority);
+  }
 }
 
 function middleOf(element: Element): number {
@@ -52,42 +65,35 @@ function middleOf(element: Element): number {
   return (left + right) / 2;
 }
 
-export function createFocusEngine(win: FocusWindow): FocusEngine {
+export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on: boolean): void } {
   let active: { element: HTMLElement; saved: InlineValue[] } | null = null;
+  let suspended = false;
   // Ostatnie `x` w każdym rzędzie, najnowszy wpis na końcu: rzędy modalu nie mogą zgubić pozycji na stronie.
   const anchors = new Map<Element, number>();
   const pages = new WeakMap<Element, { until: number; targets: readonly HTMLElement[]; slots: readonly number[] }>();
-
-  const save = (element: HTMLElement, name: string): InlineValue => ({
-    name,
-    value: element.style.getPropertyValue(name),
-    priority: element.style.getPropertyPriority(name),
-  });
 
   const release = (): void => {
     if (active === null) return;
     const { element, saved } = active;
     active = null;
-    for (const { name, value, priority } of saved) {
-      if (value === '') element.style.removeProperty(name);
-      else element.style.setProperty(name, value, priority);
-    }
+    restoreInline(element, saved);
   };
 
   const current = (): HTMLElement | null => (active !== null && active.element.isConnected ? active.element : null);
 
   const set = (element: HTMLElement | null): void => {
+    if (suspended) return;
     if (element !== null && active?.element === element) return;
     release();
     if (element === null) return;
 
-    const saved = [save(element, 'box-shadow')];
+    const saved = [saveInline(element, 'box-shadow')];
     const radius = win.getComputedStyle(element).borderRadius;
     element.style.setProperty('box-shadow', FOCUS_RING, 'important');
     // Zapis tylko przy fallbacku: usunięcie skrótu `border-radius` przy zejściu skasowałoby inline `border-top-left-radius`.
     // Wszystkie rogi, bo `parseFloat` czyta tylko pierwszy, a element może mieć `0px 12px 12px 0px`.
     if (radius === '' || radius.split(/[\s/]+/).every((corner) => parseFloat(corner) === 0)) {
-      saved.push(save(element, 'border-radius'));
+      saved.push(saveInline(element, 'border-radius'));
       element.style.setProperty('border-radius', FOCUS_RADIUS_FALLBACK);
     }
     active = { element, saved };
@@ -195,6 +201,8 @@ export function createFocusEngine(win: FocusWindow): FocusEngine {
   };
 
   const move = (rows: readonly FocusRow[], key: FocusMove): void => {
+    // Przed kotwicami: ruch, którego nie widać, nie może zmienić tego, dokąd ring wróci.
+    if (suspended) return;
     const focused = current();
     const index = focused === null ? -1 : rows.findIndex((row) => row.items.includes(focused));
     const row = rows[index];
@@ -208,5 +216,10 @@ export function createFocusEngine(win: FocusWindow): FocusEngine {
     else vertically(rows, index, focused, key === 'up' ? -1 : 1);
   };
 
-  return { current, set, move, isInView };
+  const suspend = (on: boolean): void => {
+    if (on) release();
+    suspended = on;
+  };
+
+  return { current, set, move, isInView, suspend };
 }

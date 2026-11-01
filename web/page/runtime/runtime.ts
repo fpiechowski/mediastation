@@ -11,9 +11,12 @@
 // Dokument po `reloadPaused` drivera uzbraja trzymanie przed `hello` (paused-reload.ts).
 // `prepareClose` (AD-7): driver mówi, dokąd przejść, a `closeReady` z `id` żądania wysyła następny dokument przy pierwszym `screen` (close.ts). Bez przejścia odpowiada ten dokument.
 // Usługa z driverem połyka surowe klawisze nawigacji (raw-keys.ts). Kursor w bezruchu chowa każda usługa poza `pointer: allowed` (idle-cursor.ts).
+// `textFocus` (AD-7) idzie po pierwszym `screen` usługi z driverem, a od razu bez drivera (text-focus.ts). `osk` zawiesza ring i nadaje polu `input-active`, a zamknięcie prosi driver o przejście na wyniki.
 import type { PageAction } from '../../contracts/generated/page-action';
 import type { PageBackResult } from '../../contracts/generated/page-back-result';
 import type { PageHello } from '../../contracts/generated/page-hello';
+import type { PageOsk } from '../../contracts/generated/page-osk';
+import type { PageTextFocus } from '../../contracts/generated/page-text-focus';
 import type { PageTrustedKey } from '../../contracts/generated/page-trusted-key';
 import { createBridge, type PageBridge } from './bridge';
 import { markClose, takeClose } from './close';
@@ -26,6 +29,7 @@ import { reloadPaused, takePausedReload } from './paused-reload';
 import { watchPlayback } from './playback';
 import { ignoreRawKeys } from './raw-keys';
 import { watchScreens, type ScreenWatch, type ScreenWindow } from './screen';
+import { watchTextFocus } from './text-focus';
 
 /** Config od hosta (`BrowserLaunch.BuildInitScript`): binding, zdarzenie transportu, serwis i wersja drivera z manifestu. */
 export interface PageConfig {
@@ -91,6 +95,9 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   if (takePausedReload(win)) pause.hold();
   // Przed `hello`: znacznik zużywa pierwszy dokument, także gdy ekran nigdy nie zostanie rozpoznany, a zamknięcie da wtedy termin w Core.
   let closeId = takeClose(win);
+  const textFocus = watchTextFocus(win, (active) => bridge.send('textFocus', { active } satisfies PageTextFocus), driver !== undefined);
+  // Zgubione `osk{false}`: `action` i `back` nie idą w trybie `osk` (AD-8), a dokument z bfcache nie może wrócić zawieszony, więc OSK już nie ma. Bez przejścia na wyniki.
+  const dropOsk = (): void => textFocus.osk(false, () => focus.suspend(false));
 
   const hello = (): void => {
     const payload: PageHello = {
@@ -106,6 +113,12 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     restartWaiting();
     hello();
     screens?.resend();
+    textFocus.flush();
+  });
+
+  win.addEventListener('pagehide', () => {
+    dropOsk();
+    textFocus.pageHidden();
   });
 
   // Wynik wraca w `detail`, a host czyta go jako wartość `Runtime.evaluate`. Zdarzenie bez `detail` to nie transport.
@@ -121,6 +134,7 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     const key = (payload as Partial<PageAction> | null)?.key;
     // `typeof`, bo `hasOwn` zamienia klucz na string, a `['up']` nie jest klawiszem; `hasOwn`, bo `constructor` też nie.
     if (typeof key !== 'string' || !Object.hasOwn(ACTION_KEYS, key)) throw new Error('action: zły payload');
+    dropOsk();
     if (driver === undefined) {
       win.console.info(`[MediaStation] action ${key}`);
       return;
@@ -132,6 +146,7 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
 
   // Wyjątek drivera rzuca dalej, więc `deliver` odpowiada `error` bez `backResult`, a wyjście daje termin w Core. Usługa bez drivera nie ma czego cofać.
   bridge.receive('back', (_payload, reply) => {
+    dropOsk();
     if (driver === undefined) {
       win.console.info('[MediaStation] back');
       reply('backResult', { handled: false } satisfies PageBackResult);
@@ -143,6 +158,16 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   // Wyjątek `<video>` rzuca dalej, więc `deliver` odpowiada `error` bez `pauseResult`, a resztę opuszczenia daje wynik dostarczenia.
   bridge.receive('pause', (_payload, reply) => {
     reply('pauseResult', pause.pause());
+  });
+
+  // Zły payload i wyjątek drivera rzucają, więc `deliver` odpowiada `error`, a styl i ring są już przywrócone. Powtórzenie nic nie zmienia i nie woła drivera.
+  bridge.receive('osk', (payload) => {
+    const active = (payload as Partial<PageOsk> | null)?.active;
+    if (typeof active !== 'boolean') throw new Error('osk: zły payload');
+    textFocus.osk(active, () => {
+      focus.suspend(active);
+      if (!active) driver?.onOskClosed?.(api);
+    });
   });
 
   // Bez odpowiedzi: Orchestrator nie czeka na wznowienie i go nie wysyła, a komunikat należy do kontroli i kolejnych wpisów.
@@ -177,6 +202,7 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
         closeId = null;
       },
       () => closeId !== null,
+      () => textFocus.ready(),
     );
   }
   if (driver?.playbackInfo !== undefined) watchPlayback(win, driver, (playback) => bridge.send('playback', playback));

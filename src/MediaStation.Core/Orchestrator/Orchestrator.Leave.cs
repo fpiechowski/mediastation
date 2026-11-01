@@ -138,6 +138,8 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnPageSessionReady(PageSessionReady ready)
     {
+        ForgetTextFocusOfSession(ready.AppId);
+
         if (!_appsById.TryGetValue(ready.AppId, out var app) || app.State != AppLifecycleState.Background)
         {
             return OrchestratorResult.None;
