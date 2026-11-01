@@ -347,6 +347,42 @@ describe('PageRuntime: wybór drivera', () => {
   });
 });
 
+describe('PageRuntime: `trustedKey` w API drivera', () => {
+  const pressing = (key: string): ServiceDriver => ({
+    onAction: (_key, api) => api.trustedKey(key),
+    onBack: () => true,
+    recognizeScreen: () => null,
+    onScreen: () => {},
+    passesRawKeys: () => false,
+  });
+  const action = JSON.stringify({ v: 1, type: 'action', id: 'a-1', payload: { key: 'ok' } });
+
+  it('jedna koperta z `id: null`, a wartość bez sprawdzania, bo listę trzyma host', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    const runtime = start(config, win, { netflix: pressing('Escape') })!;
+
+    expect(runtime.deliver(action)).toBe('handled');
+
+    expect(parsed(binding)).toEqual([hello, { v: 1, type: 'trustedKey', id: null, payload: { key: 'Escape' } }]);
+  });
+
+  it('nie używa `this`, więc driver może je wyjąć z API', () => {
+    const win = fakeWindow();
+    const binding = attach(win);
+    const runtime = start(config, win, {
+      netflix: {
+        ...pressing('Space'),
+        onAction: (_key, { trustedKey }) => trustedKey('Space'),
+      },
+    })!;
+
+    runtime.deliver(action);
+
+    expect(parsed(binding)[1]).toEqual({ v: 1, type: 'trustedKey', id: null, payload: { key: 'Space' } });
+  });
+});
+
 describe('PageRuntime: handler back', () => {
   const back = (id: string, payload: unknown = null) => JSON.stringify({ v: 1, type: 'back', id, payload });
   const driverWith = (onBack: ServiceDriver['onBack']): ServiceDriver => ({ onAction: () => {}, onBack, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false });

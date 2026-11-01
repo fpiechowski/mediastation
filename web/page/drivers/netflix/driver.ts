@@ -2,7 +2,8 @@
 // Rzędy to nagłówek, propozycje, rzędy karuzeli i wiersze wyników albo, przy otwartym modalu, wyłącznie rzędy modalu z przyciskami akcji na pierwszym miejscu.
 // OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
 // Back: `root` odpowiada `false` i wychodzi na Home, a reszta sama wraca: modal i `title` zamyka przycisk karty, `search` link `nav-home`, a `watch` historia.
-// `/watch` i wpisywanie należą do kolejnych wpisów.
+// Na `watch` OK i strzałki w bok to zaufane klawisze odtwarzacza, a reszta klawiszy nic nie robi. Pomijanie, `pause` i wpisywanie należą do kolejnych wpisów.
+import type { PageAction } from '../../../contracts/generated/page-action';
 import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { ServiceDriver } from '../../runtime/driver';
 import type { FocusEngine, FocusRow } from '../../runtime/focus';
@@ -45,6 +46,8 @@ const TITLE_PATH = /^\/title(\/|$)/i;
 const SEARCH_PATH = /^\/search(\/|$)/i;
 const BROWSE_PATH = /^\/(browse|latest|games)(\/|$)/i;
 const LIMIT = /too many (people|devices|screens)|more (devices|screens)|in use on (too many|another)|zbyt wiel\p{L}* (os|urządz|ekran)|zbyt dużo (os|urządz|ekran)|limit (ekran|urządze)/iu;
+// Klawisze przepuszczone do odtwarzacza. `Space`, a nie `video.pause()`: ten sam kanał co strzałki.
+const WATCH_KEYS: Partial<Record<PageAction['key'], string>> = { ok: 'Space', left: 'ArrowLeft', right: 'ArrowRight' };
 
 const SCREENS = {
   profiles: { name: 'profiles', root: true },
@@ -196,6 +199,14 @@ function soleTargets(document: Document, focus: FocusEngine): HTMLElement[] | nu
   return null;
 }
 
+/** Ekran to `recognizeScreen`, potem ostatni `screen`, a bez obu `error`. */
+function screenName(document: Document): PageScreen['name'] {
+  const name = netflixDriver.recognizeScreen({ document, location: document.location })?.name;
+  // `/watch` przed `WATCH_VIEW`: tytuł się ładuje, a `root` zostawiłby go za shellem. Zgłoszony `error` albo `limit` dalej wychodzi.
+  if (name === undefined && WATCH_PATH.test(pathOf(document.location)) && reported !== 'error' && reported !== 'limit') return 'watch';
+  return name ?? reported ?? 'error';
+}
+
 function preferred(document: Document, targets: readonly HTMLElement[]): HTMLElement {
   const remembered = lastProfile(document);
   return targets.find((target) => target.getAttribute('data-uia') === remembered) ?? targets[0]!;
@@ -230,7 +241,7 @@ export const netflixDriver: ServiceDriver = {
     return null;
   },
 
-  onAction(key, { document, focus }) {
+  onAction(key, { document, focus, trustedKey }) {
     const targets = soleTargets(document, focus);
     if (targets !== null) {
       const onTarget = focus.current();
@@ -244,6 +255,14 @@ export const netflixDriver: ServiceDriver = {
         return;
       }
       focus.move([{ key: targets[0]!.parentElement!, items: targets }], key);
+      return;
+    }
+
+    // Ring zostaje nietknięty: odtwarzacz nie ma fokusu wstrzykniętego.
+    if (screenName(document) === 'watch') {
+      const trusted = WATCH_KEYS[key];
+      // Bez widoku odtwarzacza nie ma czego pauzować, a klawisz trafiłby w ładującą się stronę.
+      if (trusted !== undefined && document.querySelector(WATCH_VIEW)) trustedKey(trusted);
       return;
     }
 
@@ -329,10 +348,7 @@ export const netflixDriver: ServiceDriver = {
   // Modal znika z DOM ok. 1 s po kliku (pomiar), więc ring schodzi z niego od razu: OK nie kliknie `play-button` znikającej karty, a `onScreen` `browse` wraca na kartę.
   // `title` przechodzi przez `modal`, a `onScreen` stawia tam ring z powrotem; `/title` otwiera tylko adres, nie pilot.
   onBack({ document, focus, history, navigate }) {
-    let name = netflixDriver.recognizeScreen({ document, location: document.location })?.name;
-    // `/watch` przed `WATCH_VIEW`: tytuł się ładuje, a `root` zostawiłby go za shellem. Zgłoszony `error` albo `limit` dalej wychodzi.
-    if (name === undefined && WATCH_PATH.test(pathOf(document.location)) && reported !== 'error' && reported !== 'limit') name = 'watch';
-    name ??= reported ?? 'error';
+    const name = screenName(document);
     if (SCREENS[name].root) return false;
     if (name === 'watch') {
       // Bez historii `back()` nic by nie zrobił, a strona i tak odpowiedziałaby `handled`.
@@ -357,7 +373,7 @@ export const netflixDriver: ServiceDriver = {
     return true;
   },
 
-  // Prawdziwy obszar `/watch` należy do wpisu 13, a tu ma zostać nietknięty.
+  // Zaufany klawisz drogi `trustedKey` ma dojść do odtwarzacza, a tutaj nie da się go odróżnić od surowego, więc `/watch` przepuszcza oba.
   passesRawKeys({ location }) {
     return WATCH_PATH.test(pathOf(location));
   },

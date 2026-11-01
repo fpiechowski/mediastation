@@ -658,6 +658,16 @@ public class CoreMessageContractTests
         Assert.Equal("boolean", schema["properties"]!["handled"]!["type"]!.GetValue<string>());
     }
 
+    // String, a nie enum: klawisz spoza listy przechodzi Parse i dostaje własne odrzucenie w hoście.
+    [Fact]
+    public void Page_trusted_key_schema_has_a_string_key_without_an_enum()
+    {
+        var key = Schema("page-trusted-key.schema.json")["properties"]!["key"]!;
+
+        Assert.Equal("string", key["type"]!.GetValue<string>());
+        Assert.Null(key["enum"]);
+    }
+
     [Fact]
     public void Page_action_schema_names_the_key_enum()
     {
@@ -703,6 +713,7 @@ public class CoreMessageContractTests
                 "page-back-result.schema.json",
                 "page-hello.schema.json",
                 "page-screen.schema.json",
+                "page-trusted-key.schema.json",
                 "page-version-rejected.schema.json",
                 "probe-existing.schema.json",
                 "process-exited.schema.json",
@@ -858,6 +869,7 @@ public class CoreMessageContractTests
     [InlineData("send-page-back.schema.json", "SendPageBack", "cmdId,appId")]
     [InlineData("page-back-answered.schema.json", "PageBackAnswered", "appId,cmdId,handled")]
     [InlineData("page-back-result.schema.json", "PageBackResult", "handled")]
+    [InlineData("page-trusted-key.schema.json", "PageTrustedKey", "key")]
     [InlineData("schedule-timer.schema.json", "ScheduleTimer", "cmdId,timerId,owner,due")]
     [InlineData("cancel-timer.schema.json", "CancelTimer", "cmdId,timerId")]
     [InlineData("timer-elapsed.schema.json", "TimerElapsed", "timerId")]

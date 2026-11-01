@@ -114,6 +114,13 @@ internal sealed partial class BrowserHost
             return;
         }
 
+        // Bez PageAnswered, jak `screen`: prośba może przyjść ze starego dokumentu.
+        if (parsed.TrustedKey is { } trustedKey)
+        {
+            OnTrustedKey(session, trustedKey);
+            return;
+        }
+
         if (parsed.Hello is not { } hello)
         {
             RejectPageMessage(session, parsed.Reason ?? "unparsable");

@@ -797,3 +797,25 @@ location: tools/check-netflix-dpad.ps1, krok 15
 source_spec: `tickets/epic-netflix-dpad/tickets/story-back-jak-na-tv-backresult-limit-500-ms-i-wyjscie-na-home-plan.md`
 reason: Pięć przebiegów z krokiem 13 bez bramki przy restarcie, a trzy wcześniejsze bez niego z bramką. Wykonawca wykluczył krok /watch i nowy dokument po ostatnim wyborze profilu. Back nie zapisuje niczego na stronie poza zwykłym kliknięciem, ale regresji nie wykluczono. Rozstrzygnie to przebieg kontroli z wyłączanymi po kolei podkrokami 13a-13f oraz start na UM760 przy odbiorze epiki: czy bramka pojawia się po restarcie po wieczorze z Back. Krok 15 otwiera teraz /profiles sondą, więc nie sprawdza bramki samego startu.
 status: open
+
+### DW-90: Jeden przebieg kontroli z siedmiu przerwał się w kroku 13b bez `pageScreen browse` w 8 s po Back na `/title`, a przyczyna jest nieznana.
+origin: spec-deferred 70649efd9483
+location: tools/check-netflix-dpad.ps1, krok 13b
+source_spec: `tickets/epic-netflix-dpad/tickets/story-klawisze-na-watch-ok-pauzuje-i-wznawia-strzaki-przewijaja-o-plan.md`
+reason: `netflix-dpad-evidence-20261031-223315`, pusta lista ekranów. Krok 13 się nie zmienił, a kolejne przebiegi przeszły. Rozstrzygnie kolejne wystąpienie z logiem aplikacji albo Back na karcie przy odbiorze na UM760.
+status: open
+
+### DW-91: OK na `play-button` karty tytułu z `progress-card` uruchomiło odcinek od 0, a wejście adresem `/watch/<jbv>` wznawia od zapisanej pozycji.
+origin: spec-deferred 74704f90172c
+location: web/page/drivers/netflix/driver.ts, OK w modalu
+source_spec: `tickets/epic-netflix-dpad/tickets/story-klawisze-na-watch-ok-pauzuje-i-wznawia-strzaki-przewijaja-o-plan.md`
+reason: Jeden przebieg, `netflix-dpad-evidence-20261101-000340`, `watch-keys-a` `t: 0`. Nie wiadomo, czy odcinek miał wcześniej zapisaną pozycję, ani czy to zachowanie Netflixa, czy skutek wcześniejszego kroku kontroli. Rozstrzygnie pilot przy odbiorze: tytuł w trakcie, OK na `play-button`, start od zapisanej pozycji. Gdyby startował od 0, produkt traciłby pozycję na głównej ścieżce.
+status: open
+
+### DW-92: Przebieg kontroli przez północ UTC oblewa krok wybudzenia, bo `Get-RunEntries` czyta tylko najnowszy plik logu.
+origin: spec-deferred 843cee4a1abe
+location: tools/check-netflix-dpad.ps1, Get-RunEntries
+source_spec: `tickets/epic-netflix-dpad/tickets/story-klawisze-na-watch-ok-pauzuje-i-wznawia-strzaki-przewijaja-o-plan.md`
+severity: low
+reason: `netflix-dpad-evidence-20261031-235855`: `no cdpReconnected`, choć wpis jest w `mediastation-2026-11-01.jsonl` o 00:00:24, a start procesu w pliku z poprzedniego dnia. Kod sprzed tego ticketu. Fałszywy FAIL raz na dobę przez ok. 8 min.
+status: open

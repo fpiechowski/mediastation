@@ -10,6 +10,8 @@ export interface DriverApi {
   readonly history: Pick<History, 'length' | 'back'>;
   /** Nowy dokument pod ścieżką z tej samej strony. */
   navigate(path: string): void;
+  /** Prośba o zaufany klawisz; host wykona tylko klawisz z zamkniętej listy (AD-7). */
+  trustedKey(key: string): void;
 }
 
 /** Co driver widzi przy rozpoznawaniu ekranu. */
