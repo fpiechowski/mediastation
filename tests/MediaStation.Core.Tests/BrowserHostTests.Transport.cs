@@ -618,4 +618,265 @@ public partial class BrowserHostTests
         Assert.Equal(reason, rejected.Data!["reason"]);
         Assert.Equal(2, h.Posted.Count);
     }
+
+    // ── Story 7.19: `prepareClose` ────────────────────────────────────────────
+
+    private static SendPagePrepareClose SendPrepareCloseCommand(long cmdId = 21) => new(cmdId, AppId);
+
+    private static async Task<LogEntry> WaitPrepareCloseDropped(Harness h, long cmdId)
+    {
+        await Eventually(() => h.Log.Entries.Any(e => e.Msg == "pagePrepareCloseDropped" && Equals(e.Data!["cmdId"], cmdId)));
+        return h.Log.Entries.First(e => e.Msg == "pagePrepareCloseDropped" && Equals(e.Data!["cmdId"], cmdId));
+    }
+
+    private static string CloseReady(string id) => $$$"""{"v":1,"type":"closeReady","id":"{{{id}}}","payload":null}""";
+
+    [Fact]
+    public async Task Prepare_close_sends_one_evaluate_with_a_null_payload_and_logs_delivered_without_an_event()
+    {
+        using var h = new Harness();
+        await Started(h);
+
+        h.Host.SendPrepareClose(SendPrepareCloseCommand());
+        var delivered = await h.WaitLog("pagePrepareCloseDelivered");
+
+        var envelope = EnvelopeOf(Assert.Single(Evaluates(h.Transport)));
+        Assert.Equal(1, envelope.GetProperty("v").GetInt32());
+        Assert.Equal("prepareClose", envelope.GetProperty("type").GetString());
+        Assert.Equal(JsonValueKind.Null, envelope.GetProperty("payload").ValueKind);
+        Assert.EndsWith("-c21", envelope.GetProperty("id").GetString(), StringComparison.Ordinal);
+        Assert.Equal(LogLevel.Info, delivered.Level);
+        Assert.Equal(AppId, delivered.Data!["appId"]);
+        Assert.Equal(21L, delivered.Data["cmdId"]);
+        Assert.Equal(2, delivered.Data.Count);
+        Assert.DoesNotContain("Runtime.enable", h.Transport.Methods());
+        Assert.Equal(StartSetup.Length + 1, h.Transport.Methods().Count());
+        Assert.Equal(2, h.Posted.Count);
+    }
+
+    /// <summary>Host nie ma własnego terminu: strona bez odpowiedzi nie daje mu powodu ani do Eventu, ani do zamknięcia (AD-14).</summary>
+    [Fact]
+    public async Task Prepare_close_has_no_deadline_in_the_host_and_a_held_reply_blocks_neither_the_port_nor_the_process()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.HoldMethod = EvaluateMethod;
+
+        h.Host.SendPrepareClose(SendPrepareCloseCommand());
+        Assert.Single(Evaluates(h.Transport));
+        h.Time.Advance(TimeSpan.FromSeconds(60));
+        await Task.Delay(100, Ct);
+
+        Assert.Equal(2, h.Posted.Count);
+        Assert.False(h.Process.HasExited);
+        Assert.Equal(0, h.Process.KillCalls);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pagePrepareCloseDelivered" or "pagePrepareCloseDropped");
+
+        h.Transport.ReleaseHeld();
+        await h.WaitLog("pagePrepareCloseDelivered");
+    }
+
+    [Fact]
+    public async Task Prepare_close_without_a_session_drops_with_the_event()
+    {
+        using var h = new Harness();
+
+        var exception = Record.Exception(() => h.Host.SendPrepareClose(SendPrepareCloseCommand()));
+
+        Assert.Null(exception);
+        var dropped = await WaitPrepareCloseDropped(h, 21);
+        Assert.Equal("noSession", DropReason(dropped));
+        Assert.Equal(LogLevel.Warn, dropped.Level);
+        await h.WaitPosted(1);
+        Assert.Equal(new PagePrepareCloseDropped(AppId, 21, "noSession"), Assert.Single(h.Posted));
+    }
+
+    [Fact]
+    public async Task Prepare_close_in_a_cdp_outage_drops_with_no_channel()
+    {
+        using var h = new Harness();
+        h.Reconnects.Enqueue(new FakeTransport());
+        await Started(h);
+        await Drop(h, h.Transport);
+
+        h.Host.SendPrepareClose(SendPrepareCloseCommand());
+
+        Assert.Equal("noChannel", DropReason(await WaitPrepareCloseDropped(h, 21)));
+        await h.WaitPosted(3);
+        Assert.Equal(new PagePrepareCloseDropped(AppId, 21, "noChannel"), h.Posted[2]);
+    }
+
+    [Fact]
+    public async Task Prepare_close_on_a_cdp_error_reply_drops_with_send_failed_and_the_error_stays_out_of_the_log()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.FailMethod = EvaluateMethod;
+
+        h.Host.SendPrepareClose(SendPrepareCloseCommand());
+
+        var dropped = await WaitPrepareCloseDropped(h, 21);
+        Assert.Equal("sendFailed", DropReason(dropped));
+        Assert.Equal(3, dropped.Data!.Count);
+        await h.WaitPosted(3);
+        Assert.Equal(new PagePrepareCloseDropped(AppId, 21, "sendFailed"), h.Posted[2]);
+    }
+
+    [Theory]
+    [InlineData("""{"result":{"type":"object","subtype":"null","value":null}}""", "noRuntime")]
+    [InlineData("""{"result":{"type":"string","value":"error"}}""", "error")]
+    [InlineData("""{"result":{"type":"string","value":"unhandled"}}""", "unhandled")]
+    [InlineData("""{"result":{"type":"string","value":"tajna treść strony"}}""", "unexpected")]
+    [InlineData("""{"result":{"type":"object","subtype":"error"},"exceptionDetails":{"text":"tajna"}}""", "exception")]
+    public async Task Prepare_close_result_other_than_handled_drops_with_that_reason_and_the_event(string reply, string reason)
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.EvaluateResult = reply;
+
+        h.Host.SendPrepareClose(SendPrepareCloseCommand());
+
+        var dropped = await WaitPrepareCloseDropped(h, 21);
+        Assert.Equal(reason, DropReason(dropped));
+        Assert.DoesNotContain(dropped.Data!.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
+        await h.WaitPosted(3);
+        Assert.Equal(new PagePrepareCloseDropped(AppId, 21, reason), h.Posted[2]);
+    }
+
+    [Fact]
+    public async Task Unmapped_failure_of_prepare_close_logs_command_failed_without_throwing()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.SendThrows = new FormatException("x");
+
+        var exception = Record.Exception(() => h.Host.SendPrepareClose(SendPrepareCloseCommand()));
+
+        Assert.Null(exception);
+        var failed = await h.WaitLog("browserCommandFailed");
+        Assert.Equal(21L, failed.Data!["cmdId"]);
+        h.Transport.SendThrows = null;
+    }
+
+    /// <summary>Zawieszona strona: stop po terminie zamyka sesję, a wiszące dostarczenie kończy się zdarzeniem, które Orchestrator oceni jako <c>staleAnswer</c>.</summary>
+    [Fact]
+    public async Task Stop_of_a_hung_page_ends_the_held_delivery_with_send_failed_after_the_stop_started()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.HoldMethod = EvaluateMethod;
+        h.Host.SendPrepareClose(SendPrepareCloseCommand());
+        Assert.Single(Evaluates(h.Transport));
+
+        h.Host.Stop(new StopApp(20, AppId));
+
+        Assert.Equal("sendFailed", DropReason(await WaitPrepareCloseDropped(h, 21)));
+        await Eventually(() => h.Posted.Contains(new PagePrepareCloseDropped(AppId, 21, "sendFailed")));
+    }
+
+    /// <summary>Nowy dokument: <c>hello</c> i <c>screen</c>, a <c>closeReady</c> z <c>id</c> żądania poprzedniego dokumentu idzie za nimi i dochodzi do Orchestratora.</summary>
+    [Fact]
+    public async Task Close_ready_from_the_new_document_logs_and_posts_the_answer_after_its_hello_and_screen()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Host.SendPrepareClose(SendPrepareCloseCommand());
+        await h.WaitLog("pagePrepareCloseDelivered");
+        var id = IdOf(Assert.Single(Evaluates(h.Transport)));
+
+        h.Transport.PushBinding("__msBridge", """{"v":1,"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"1","webdriver":false}}""");
+        h.Transport.PushBinding("__msBridge", """{"v":1,"type":"screen","id":null,"payload":{"name":"browse","root":true}}""");
+        h.Transport.PushBinding("__msBridge", CloseReady(id));
+        var ready = await h.WaitLog("pageCloseReady");
+        await h.WaitPosted(3);
+
+        Assert.Equal(LogLevel.Info, ready.Level);
+        Assert.Equal("browser", ready.Src);
+        Assert.Equal(AppId, ready.Data!["appId"]);
+        Assert.Equal(21L, ready.Data["cmdId"]);
+        Assert.Equal(2, ready.Data.Count);
+        Assert.Equal(new PageCloseReady(AppId, 21), h.Posted[2]);
+        Assert.Equal(
+            ["pagePrepareCloseDelivered", "pageHello", "pageScreen", "pageCloseReady"],
+            h.Log.Entries.Select(e => e.Msg).Where(msg => msg is "pagePrepareCloseDelivered" or "pageHello" or "pageScreen" or "pageCloseReady"));
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageMessageRejected");
+    }
+
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef-c21")]
+    [InlineData("c21")]
+    [InlineData("OWN-21")]
+    [InlineData("OWN-p21")]
+    [InlineData("OWN-c")]
+    [InlineData("OWN-cx")]
+    [InlineData("OWN-c-1")]
+    [InlineData("OWN-c1.5")]
+    [InlineData("OWN-c99999999999999999999")]
+    public async Task Close_ready_with_a_foreign_or_malformed_id_is_rejected_and_not_posted(string id)
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Host.SendPrepareClose(SendPrepareCloseCommand());
+        await h.WaitLog("pagePrepareCloseDelivered");
+        var own = IdOf(Assert.Single(Evaluates(h.Transport)));
+        var prefix = own[..own.LastIndexOf("-c", StringComparison.Ordinal)];
+
+        h.Transport.PushBinding("__msBridge", CloseReady(id.Replace("OWN", prefix, StringComparison.Ordinal)));
+        var rejected = await h.WaitLog("pageMessageRejected");
+
+        Assert.Equal(LogLevel.Warn, rejected.Level);
+        Assert.Equal("id", rejected.Data!["reason"]);
+        Assert.DoesNotContain(h.Posted, m => m is PageCloseReady);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageCloseReady");
+    }
+
+    [Theory]
+    [InlineData("""{"v":1,"type":"closeReady","id":null,"payload":null}""", "id")]
+    [InlineData("""{"v":1,"type":"closeReady","id":"x-c21","payload":{}}""", "payload")]
+    [InlineData("""{"v":1,"type":"closeReady","id":"x-c21","payload":true}""", "payload")]
+    [InlineData("""{"v":1,"type":"closeReady","id":"x-c21","payload":"tak"}""", "payload")]
+    public async Task Bad_close_ready_envelope_is_rejected_with_the_reason_and_not_posted(string payload, string reason)
+    {
+        using var h = new Harness();
+        await Started(h);
+
+        h.Transport.PushBinding("__msBridge", payload);
+        var rejected = await h.WaitLog("pageMessageRejected");
+
+        Assert.Equal(reason, rejected.Data!["reason"]);
+        Assert.DoesNotContain(h.Posted, m => m is PageCloseReady);
+    }
+
+    [Fact]
+    public void Close_ready_envelope_v1_is_parsed_with_its_id()
+    {
+        var parsed = PageProtocol.Parse("""{ "v": 1, "type": "closeReady", "id": "x-c7", "payload": null }""");
+
+        Assert.True(parsed.CloseReady);
+        Assert.Equal("x-c7", parsed.Id);
+        Assert.Null(parsed.Reason);
+        Assert.Null(parsed.Hello);
+    }
+
+    // `closeReady` nie kończy czekania po reloadzie, jak `backResult`: kończy je tylko `hello`.
+    [Fact]
+    public async Task Document_close_ready_during_the_wait_does_not_end_it_and_gives_no_ready_session()
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameLoaderId = "L2" };
+        h.Reconnects.Enqueue(next);
+        await StartOnDocument(h);
+        h.Host.SendPrepareClose(SendPrepareCloseCommand());
+        await h.WaitLog("pagePrepareCloseDelivered");
+        var id = IdOf(Assert.Single(Evaluates(h.Transport)));
+        var reloadAt = await ReconnectAndReload(h, h.Transport, next);
+        await h.WaitLog("pageReloaded");
+
+        next.PushBinding("__msBridge", CloseReady(id));
+        await h.WaitLog("pageCloseReady");
+        await h.WaitPosted(3);
+
+        await AssertLostExactlyAtTheDeadline(h, reloadAt, posted: 3);
+        Assert.Equal(0, h.SessionReadyCount);
+    }
 }

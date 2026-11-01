@@ -633,6 +633,179 @@ describe('PageRuntime: handlery `pause` i `resume`', () => {
   });
 });
 
+describe('PageRuntime: `prepareClose`', () => {
+  const MARK = 'ms-close-ready';
+  const deliverClose = (id: string) => JSON.stringify({ v: 1, type: 'prepareClose', id, payload: null });
+  const driver = (closePath?: ServiceDriver['closePath'], recognize: ServiceDriver['recognizeScreen'] = () => ({ name: 'browse', root: true })): ServiceDriver => ({
+    onAction: () => {},
+    onBack: () => true,
+    recognizeScreen: recognize,
+    onScreen: () => {},
+    passesRawKeys: () => false,
+    ...(closePath === undefined ? {} : { closePath }),
+  });
+  /** Dwa okna tej samej karty: każde `start` to osobny dokument ze wspólnym `sessionStorage`. */
+  function tab() {
+    const items = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+    };
+    return { items, open: () => Object.assign(fakeWindow(), { sessionStorage: storage }) };
+  }
+
+  it('usługa bez drivera: `closeReady` od razu, bez przejścia', () => {
+    const page = tab();
+    const win = page.open();
+    const binding = attach(win);
+    const runtime = start({ ...config, service: 'browserhost-sample' }, win)!;
+
+    expect(runtime.deliver(deliverClose('c-1'))).toBe('handled');
+
+    expect(parsed(binding)[1]).toEqual({ v: 1, type: 'closeReady', id: 'c-1', payload: null });
+    expect(win.assigned).toEqual([]);
+    expect(page.items.size).toBe(0);
+  });
+
+  it.each([
+    ['driver bez `closePath`', undefined],
+    ['`closePath` daje `null`', () => null],
+  ])('%s: `closeReady` od razu z tego dokumentu', (_name, closePath) => {
+    const page = tab();
+    const win = page.open();
+    const binding = attach(win);
+    const runtime = start(config, win, { netflix: driver(closePath) })!;
+
+    expect(runtime.deliver(deliverClose('c-1'))).toBe('handled');
+
+    expect(parsed(binding).at(-1)).toEqual({ v: 1, type: 'closeReady', id: 'c-1', payload: null });
+    expect(win.assigned).toEqual([]);
+    expect(page.items.size).toBe(0);
+  });
+
+  it('wyjątek `closePath`: `error` bez `closeReady` i bez przejścia', () => {
+    const win = tab().open();
+    const binding = attach(win);
+    const runtime = start(config, win, {
+      netflix: driver(() => {
+        throw new Error('driver');
+      }),
+    })!;
+
+    expect(runtime.deliver(deliverClose('c-1'))).toBe('error');
+
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello']);
+    expect(win.assigned).toEqual([]);
+  });
+
+  it('`closePath` dostaje dokument i adres okna', () => {
+    const win = tab().open();
+    attach(win);
+    const closePath = vi.fn<NonNullable<ServiceDriver['closePath']>>(() => null);
+    const runtime = start(config, win, { netflix: driver(closePath) })!;
+
+    runtime.deliver(deliverClose('c-1'));
+
+    expect(closePath.mock.calls[0]![0].document).toBe(win.document);
+    expect(closePath.mock.calls[0]![0].location).toBe(win.location);
+  });
+
+  it('przejście: znacznik przed `assign`, a stary dokument nic nie wysyła', () => {
+    const page = tab();
+    const win = page.open();
+    const binding = attach(win);
+    const seenAtAssign: unknown[] = [];
+    win.location.assign = (path: string) => void seenAtAssign.push(path, page.items.get(MARK));
+    const runtime = start(config, win, { netflix: driver(() => '/browse', () => null) })!;
+
+    expect(runtime.deliver(deliverClose('c-1'))).toBe('handled');
+    vi.advanceTimersByTime(5_000);
+
+    expect(seenAtAssign).toEqual(['/browse', JSON.stringify({ id: 'c-1' })]);
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello']);
+  });
+
+  it('nowy dokument: pierwszy `screen`, po nim `closeReady` raz; następny dokument już nie', () => {
+    const page = tab();
+    const first = start(config, page.open(), { netflix: driver(() => '/browse', () => null) })!;
+    first.deliver(deliverClose('c-1'));
+
+    const second = page.open();
+    const secondBinding = attach(second);
+    start(config, second, { netflix: driver() });
+
+    expect(parsed(secondBinding).map((message) => message.type)).toEqual(['hello']);
+    vi.advanceTimersByTime(100);
+    expect(parsed(secondBinding).slice(1)).toEqual([
+      { v: 1, type: 'screen', id: null, payload: { name: 'browse', root: true } },
+      { v: 1, type: 'closeReady', id: 'c-1', payload: null },
+    ]);
+
+    const third = page.open();
+    const thirdBinding = attach(third);
+    start(config, third, { netflix: driver() });
+    vi.advanceTimersByTime(100);
+    expect(parsed(thirdBinding).map((message) => message.type)).toEqual(['hello', 'screen']);
+  });
+
+  it('znacznik czytany przed `hello`, więc dokument bez `screen` też go zużywa', () => {
+    const page = tab();
+    page.items.set(MARK, JSON.stringify({ id: 'c-1' }));
+    const win = page.open();
+    const seen: Array<{ type: unknown; mark: unknown }> = [];
+    win[config.binding] = (json: string) => void seen.push({ type: (JSON.parse(json) as { type: unknown }).type, mark: page.items.get(MARK) });
+
+    start(config, win, { netflix: driver(undefined, () => null) });
+    vi.advanceTimersByTime(500);
+
+    expect(seen).toEqual([{ type: 'hello', mark: 'null' }]);
+  });
+
+  it.each(['{nie json', 'null', '[]', '7', JSON.stringify({ id: 1 })])('zły znacznik %s: nowy dokument nie odpowiada', (raw) => {
+    const page = tab();
+    page.items.set(MARK, raw);
+    const win = page.open();
+    const binding = attach(win);
+
+    start(config, win, { netflix: driver() });
+    vi.advanceTimersByTime(100);
+
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello', 'screen']);
+  });
+
+  it('`setItem` rzuca: przejście i tak, bez odpowiedzi', () => {
+    const win = Object.assign(fakeWindow(), {
+      sessionStorage: {
+        getItem: () => null,
+        setItem: () => {
+          throw new Error('QuotaExceededError');
+        },
+      },
+    });
+    const binding = attach(win);
+    const runtime = start(config, win, { netflix: driver(() => '/browse', () => null) })!;
+
+    expect(runtime.deliver(deliverClose('c-1'))).toBe('handled');
+
+    expect(win.assigned).toEqual(['/browse']);
+    expect(parsed(binding).map((message) => message.type)).toEqual(['hello']);
+  });
+
+  it('powrót z bfcache nie odpowiada drugi raz', () => {
+    const page = tab();
+    page.items.set(MARK, JSON.stringify({ id: 'c-1' }));
+    const win = page.open();
+    const binding = attach(win);
+    start(config, win, { netflix: driver() });
+    vi.advanceTimersByTime(100);
+
+    win.pageshow[0]!({ persisted: true });
+    vi.advanceTimersByTime(100);
+
+    expect(parsed(binding).filter((message) => message.type === 'closeReady')).toHaveLength(1);
+  });
+});
+
 describe('PageRuntime: surowe klawisze i kursor', () => {
   const KEY_EVENTS = ['keydown', 'keypress', 'keyup'];
   const POINTER_EVENTS = ['mousemove', 'mousedown', 'wheel'];

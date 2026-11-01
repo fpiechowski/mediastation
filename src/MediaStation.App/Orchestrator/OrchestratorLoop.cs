@@ -199,6 +199,30 @@ public sealed class OrchestratorLoop : IDisposable
         }
     }
 
+    /// <summary>Wpis <c>closeResolved</c>: strona nieosiągalna albo bez odpowiedzi to ostrzeżenie, a <c>reason</c> ma tylko przygotowanie niedostarczone.</summary>
+    private void LogCloseResolved(CloseResolved close)
+    {
+        var data = new Dictionary<string, object?>
+        {
+            ["appId"] = close.AppId,
+            ["cmdId"] = close.CmdId,
+            ["outcome"] = JsonNamingPolicy.CamelCase.ConvertName(close.Outcome.ToString()),
+        };
+        if (close.Reason is not null)
+        {
+            data["reason"] = close.Reason;
+        }
+
+        if (close.Outcome is CloseOutcome.Dropped or CloseOutcome.Timeout)
+        {
+            _log.Warn(Src, "closeResolved", data);
+        }
+        else
+        {
+            _log.Info(Src, "closeResolved", data);
+        }
+    }
+
     private void Run()
     {
         foreach (var message in _queue.GetConsumingEnumerable())
@@ -324,6 +348,12 @@ public sealed class OrchestratorLoop : IDisposable
                 if (result.PauseResolved is { } pause)
                 {
                     LogPauseResolved(pause);
+                }
+
+                // Rozstrzygnięcie zamknięcia przed dispatch (AD-14): wpis poprzedza `StopApp` tego kroku w logu.
+                if (result.CloseResolved is { } close)
+                {
+                    LogCloseResolved(close);
                 }
 
                 // Komendy są fire-and-forget (AD-14): dispatcher kieruje je do portów bez czekania na wynik.

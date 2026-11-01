@@ -7,6 +7,7 @@
 // Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Wpisywanie należy do kolejnych wpisów.
 // Ekran błędu na `/watch/<id>` przeładowuje ten adres przez `reloadPaused`: ponowne wejście odzyskuje odcinek (pomiar S8), a nowy dokument stoi do OK. Ring na głównej akcji zostaje, bo reload może odmówić.
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
+// Przed zamknięciem driver mówi tylko, dokąd przejść (`closePath`): zejście z `/watch` trzyma ekran planu krócej (S2, S4), a znacznik i `closeReady` należą do PageRuntime.
 import type { PageAction } from '../../../contracts/generated/page-action';
 import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { PlaybackInfo, ServiceDriver } from '../../runtime/driver';
@@ -504,6 +505,11 @@ export const netflixDriver: ServiceDriver = {
   // `/watch` startuje odtwarzanie sam, także po cichym reloadzie w tle, a podgląd na `/browse` nie jest odtwarzaniem do trzymania.
   holdsPause({ location }) {
     return WATCH_PATH.test(pathOf(location));
+  },
+
+  // Tylko po adresie: ekran na `/watch` z `error` czy `limit`, `/title`, `/search` i logowanie też wychodzą na `/browse`, a strona z rzędami niczego nie trzyma.
+  closePath({ location }) {
+    return BROWSE_PATH.test(pathOf(location)) ? null : '/browse';
   },
 
   // Zaufany klawisz drogi `trustedKey` ma dojść do odtwarzacza, a tutaj nie da się go odróżnić od surowego, więc `/watch` przepuszcza oba.

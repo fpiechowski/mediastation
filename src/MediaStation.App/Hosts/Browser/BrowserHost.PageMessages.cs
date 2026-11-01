@@ -127,6 +127,12 @@ internal sealed partial class BrowserHost
             return;
         }
 
+        if (parsed.CloseReady)
+        {
+            OnCloseReady(session, parsed.Id!);
+            return;
+        }
+
         // Bez PageAnswered, jak `screen`: prośba może przyjść ze starego dokumentu.
         if (parsed.TrustedKey is { } trustedKey)
         {
@@ -220,6 +226,28 @@ internal sealed partial class BrowserHost
             ["position"] = pause.Position,
         });
         _post(new PagePauseAnswered(session.AppId, cmdId, pause.Paused, pause.Position));
+    }
+
+    /// <summary>
+    /// Odpowiedź na <c>prepareClose</c> (AD-7), zwykle z nowego dokumentu: <c>id</c> z obcym prefiksem albo bez liczby po <c>-c</c> nie dociera do Orchestratora, który ocenia pozostałe.
+    /// Bez PageAnswered, jak <c>backResult</c>: czekanie po reloadzie kończy dopiero <c>hello</c>.
+    /// </summary>
+    private void OnCloseReady(Session session, string id)
+    {
+        var prefix = _messagePrefix + CloseIdInfix;
+        if (!id.StartsWith(prefix, StringComparison.Ordinal)
+            || !long.TryParse(id.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var cmdId))
+        {
+            RejectPageMessage(session, "id");
+            return;
+        }
+
+        _log.Info(Src, "pageCloseReady", new Dictionary<string, object?>
+        {
+            ["appId"] = session.AppId,
+            ["cmdId"] = cmdId,
+        });
+        _post(new PageCloseReady(session.AppId, cmdId));
     }
 
     private void RejectPageMessage(Session session, string reason) =>

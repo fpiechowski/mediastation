@@ -587,7 +587,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageSessionReady", "pagePlaybackReported", "timerElapsed", "foregroundChanged"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pagePlaybackReported", "timerElapsed", "foregroundChanged"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -674,6 +674,30 @@ public class CoreMessageContractTests
         Assert.Equal(answered, ContractJson.DeserializeEnvelope<Event>(answeredJson));
         Assert.Equal(dropped, ContractJson.DeserializeEnvelope<Event>(ContractJson.SerializeEnvelope<Event>(dropped)));
         Assert.Equal(ready, ContractJson.DeserializeEnvelope<Event>(ContractJson.SerializeEnvelope<Event>(ready)));
+    }
+
+    [Fact]
+    public void Send_page_prepare_close_command_envelope_round_trips()
+    {
+        var command = new SendPagePrepareClose(9, "netflix");
+
+        var json = ContractJson.SerializeEnvelope<Command>(command);
+
+        Assert.Equal("""{"v":1,"type":"sendPagePrepareClose","payload":{"cmdId":9,"appId":"netflix"}}""", json);
+        Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
+    }
+
+    [Fact]
+    public void Page_close_events_round_trip_with_every_field_present()
+    {
+        var ready = new PageCloseReady("netflix", 9);
+        var dropped = new PagePrepareCloseDropped("netflix", 9, "noSession");
+
+        var readyJson = ContractJson.SerializeEnvelope<Event>(ready);
+
+        Assert.Equal("""{"v":1,"type":"pageCloseReady","payload":{"appId":"netflix","cmdId":9}}""", readyJson);
+        Assert.Equal(ready, ContractJson.DeserializeEnvelope<Event>(readyJson));
+        Assert.Equal(dropped, ContractJson.DeserializeEnvelope<Event>(ContractJson.SerializeEnvelope<Event>(dropped)));
     }
 
     [Fact]
@@ -777,12 +801,14 @@ public class CoreMessageContractTests
                 "page-action.schema.json",
                 "page-back-answered.schema.json",
                 "page-back-result.schema.json",
+                "page-close-ready.schema.json",
                 "page-hello.schema.json",
                 "page-pause-answered.schema.json",
                 "page-pause-dropped.schema.json",
                 "page-pause-result.schema.json",
                 "page-playback-reported.schema.json",
                 "page-playback.schema.json",
+                "page-prepare-close-dropped.schema.json",
                 "page-screen.schema.json",
                 "page-session-ready.schema.json",
                 "page-trusted-key.schema.json",
@@ -797,6 +823,7 @@ public class CoreMessageContractTests
                 "send-page-action.schema.json",
                 "send-page-back.schema.json",
                 "send-page-pause.schema.json",
+                "send-page-prepare-close.schema.json",
                 "set-input-routing.schema.json",
                 "set-managed-windows.schema.json",
                 "settings.schema.json",
@@ -943,6 +970,9 @@ public class CoreMessageContractTests
     [InlineData("page-back-answered.schema.json", "PageBackAnswered", "appId,cmdId,handled")]
     [InlineData("page-back-result.schema.json", "PageBackResult", "handled")]
     [InlineData("send-page-pause.schema.json", "SendPagePause", "cmdId,appId")]
+    [InlineData("send-page-prepare-close.schema.json", "SendPagePrepareClose", "cmdId,appId")]
+    [InlineData("page-close-ready.schema.json", "PageCloseReady", "appId,cmdId")]
+    [InlineData("page-prepare-close-dropped.schema.json", "PagePrepareCloseDropped", "appId,cmdId,reason")]
     [InlineData("page-pause-answered.schema.json", "PagePauseAnswered", "appId,cmdId,paused,position")]
     [InlineData("page-pause-dropped.schema.json", "PagePauseDropped", "appId,cmdId,reason")]
     [InlineData("page-session-ready.schema.json", "PageSessionReady", "appId")]

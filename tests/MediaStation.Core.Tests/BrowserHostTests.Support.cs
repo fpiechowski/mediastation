@@ -252,7 +252,8 @@ public partial class BrowserHostTests
     /// Pompa J4 (story 6.7): prawdziwy Orchestrator i prawdziwy BrowserHost harnessu w jednej pętli testu. Wynik kroku
     /// wysyła <see cref="StartApp"/> i <see cref="StopApp"/> do hosta (pozostałe komendy nie mają tu wykonawcy), a fakty
     /// hosta wracają do Orchestratora w kolejności wysłania. Stan kafelka jest zbierany po każdej zmianie, tak jak
-    /// <c>appStateChanged</c> w pętli App.
+    /// <c>appStateChanged</c> w pętli App. <see cref="SendPagePrepareClose"/> od razu dostaje <see cref="PageCloseReady"/>, bo strona harnessu nie odpowiada,
+    /// a te testy dotyczą stopu; dostarczenie sprawdza <c>BrowserHostTests.Transport</c>.
     /// </summary>
     private sealed class J4Pump(Harness h, CoreOrchestrator? orchestrator = null)
     {
@@ -262,6 +263,9 @@ public partial class BrowserHostTests
         public List<AppLifecycleState> States { get; } = [];
 
         public AppLifecycleState State => States[^1];
+
+        /// <summary>Komendy stopu wysłane do hosta, w kolejności.</summary>
+        public List<StopApp> Stops { get; } = [];
 
         /// <summary>Liczba faktów hosta podanych już Orchestratorowi.</summary>
         public int Fed { get; private set; }
@@ -286,7 +290,11 @@ public partial class BrowserHostTests
                         h.Host.Start(start);
                         break;
                     case StopApp stop:
+                        Stops.Add(stop);
                         h.Host.Stop(stop);
+                        break;
+                    case SendPagePrepareClose prepare:
+                        Handle(new PageCloseReady(prepare.AppId, prepare.CmdId));
                         break;
                 }
             }

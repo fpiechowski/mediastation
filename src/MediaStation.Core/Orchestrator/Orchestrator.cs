@@ -41,6 +41,9 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
 
     /// <summary>Jak skończyło się czekanie na wynik <c>pause</c> strony (<c>pauseResolved</c> w logu) albo <c>null</c>.</summary>
     public PauseResolved? PauseResolved { get; init; }
+
+    /// <summary>Jak skończyło się czekanie na wynik <c>prepareClose</c> strony (<c>closeResolved</c> w logu) albo <c>null</c>.</summary>
+    public CloseResolved? CloseResolved { get; init; }
 }
 
 /// <summary>Przełączenie z zewnątrz (AD-5, AD-15): właściciel okna na wierzchu, <c>appId</c> (tylko dla <c>app</c>) i nowy <c>transitionId</c>.</summary>
@@ -73,6 +76,25 @@ public enum PauseOutcome
 
 /// <summary>Rozstrzygnięcie pauzy (AD-14): aplikacja, <c>cmdId</c> z <see cref="SendPagePause"/> (<c>null</c>, gdy nie poszło), wynik i powód niedostarczenia.</summary>
 public sealed record PauseResolved(string AppId, long? CmdId, PauseOutcome Outcome, string? Reason);
+
+/// <summary>Jak skończyło się czekanie na przygotowanie zamknięcia: <c>outcome</c> we wpisie <c>closeResolved</c> w logu (AD-14).</summary>
+public enum CloseOutcome
+{
+    /// <summary>Strona odpowiedziała <c>closeReady</c>.</summary>
+    Ready,
+
+    /// <summary><c>prepareClose</c> nie dotarło do strony, strona go nie obsłużyła albo CDP padło w czekaniu.</summary>
+    Dropped,
+
+    /// <summary><c>prepareClose</c> poszło, ale odpowiedź nie przyszła w 3 s.</summary>
+    Timeout,
+
+    /// <summary>Wynik, na który nic już nie czeka.</summary>
+    StaleAnswer,
+}
+
+/// <summary>Rozstrzygnięcie przygotowania zamknięcia (AD-14): aplikacja, <c>cmdId</c> z <see cref="SendPagePrepareClose"/>, wynik i powód niedostarczenia.</summary>
+public sealed record CloseResolved(string AppId, long CmdId, CloseOutcome Outcome, string? Reason);
 
 /// <summary>Intent odrzucony przez Orchestrator: nazwa Intentu, <c>appId</c> i powód do logu <c>intentIgnored</c>.</summary>
 public sealed record IgnoredIntent(string Intent, string AppId, string Reason);
@@ -176,6 +198,8 @@ public sealed partial class Orchestrator
             PageBackAnswered answered => OnBackAnswered(answered),
             PagePauseAnswered answered => OnPauseAnswered(answered),
             PagePauseDropped dropped => OnPauseDropped(dropped),
+            PageCloseReady closeReady => OnCloseReady(closeReady),
+            PagePrepareCloseDropped closeDropped => OnPrepareCloseDropped(closeDropped),
             PageSessionReady ready => OnPageSessionReady(ready),
             // Sam fakt, bez zmiany stanu (AD-7). Rozszerzą to epic-do-oceny (bufor do `StoreLoaded` i `RatingPolicy`, AD-12) i wpis 21 tego epiku (tytuł na kafelku, R14).
             PagePlaybackReported => OrchestratorResult.None,

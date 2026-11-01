@@ -26,7 +26,11 @@ export interface ScreenWatch {
   resend(): void;
 }
 
-export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: DriverApi, send: (screen: PageScreen) => void): ScreenWatch {
+/**
+ * @param urgent Czytane przy każdej mutacji: `true`, dopóki dokument czeka z odpowiedzią na pierwszy `screen` (`prepareClose`). Mutacja sprawdza wtedy od razu, bez timera, bo w ukrytym oknie
+ * timery budzą się raz na sekundę (pomiar: `hello` i `screen` razem, 0,7-2,5 s po `domInteractive`), a obserwatora to nie dotyczy. Bez tego zamknięcie z `/watch` stale kończyłoby się terminem.
+ */
+export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: DriverApi, send: (screen: PageScreen) => void, urgent: () => boolean = () => false): ScreenWatch {
   let last: PageScreen | null = null;
   let checkTimer: ReturnType<typeof setTimeout> | null = null;
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
@@ -76,7 +80,10 @@ export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: Driv
     }, SCREEN_CHECK_MS);
   };
 
-  new win.MutationObserver(schedule).observe(win.document, { childList: true, subtree: true });
+  new win.MutationObserver(() => {
+    if (urgent()) check();
+    else schedule();
+  }).observe(win.document, { childList: true, subtree: true });
   schedule();
 
   if (driver.onTick !== undefined) {

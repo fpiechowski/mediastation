@@ -915,3 +915,35 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-page-error-przeadowuje-wat
 severity: low
 reason: Żywa kontrola wstawia widok błędu do zdrowego odtwarzacza, bo prawdziwy D7361 zmierzono tylko po 30 min `SW_HIDE`, a produkt i kontrole go nie używają. Zepsuty stan odtwarzacza i kolejność OK, błąd, drugie OK nie są więc sprawdzone. Produkt może nigdy nie dać D7361 po minimalizacji; wynik wpisu 24 (R12) powie, czy pomiar wielogodzinny go wywołał. Do sprawdzenia: na pierwszym planie ze słuchu, czy dźwięk przebija się po reloadzie (próbki co 0,5 s: 0 z 88 grających, ale drzewo nie jest wtedy wyciszone); po reloadzie w tle powrót z kafelka pokazuje czarny ekran przy stojącym `t` i `readyState` 4, tak samo jak krok 7 z wpisu 17, więc czy widać, że trzeba nacisnąć OK; Back z przeładowanego odcinka otwartego z karty, czyli z adresu z parametrami, wraca na `/browse` bez ponownego startu tytułu (żywo zmierzony tylko `history.length` bez zmian, Back na takim dokumencie nie był naciśnięty).
 status: open
+
+### DW-105: Odbiór epiki na UM760 ma sprawdzić, czy zamknięcie z `/watch` zwalnia slot planu od razu, bez kilkuminutowego trzymania ekranu.
+origin: spec-deferred 9938a79a4e13
+location: tools/check-netflix-pause.ps1; _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad.md
+source_spec: `tickets/epic-netflix-dpad/tickets/story-prepareclose-przechodzi-na-browse-przed-zamknieciem-plan.md`
+severity: low
+reason: S2 i S4 to kilka obserwacji, a pomiar wymagałby trzeciego strumienia na prawdziwym koncie, czego plan zabrania. Żywa kontrola dowodzi kolejności i czasu po stronie MediaStation, a nie stanu slotu po stronie Netflixa.
+status: open
+
+### DW-106: Odbiór epiki na UM760 ma sprawdzić ze słuchu, czy podgląd `/browse` po `unmute` słychać w krótkiej chwili przed zamknięciem.
+origin: spec-deferred 377dd46cfe5e
+location: src/MediaStation.Core/Orchestrator/Orchestrator.Stop.cs
+source_spec: `tickets/epic-netflix-dpad/tickets/story-prepareclose-przechodzi-na-browse-przed-zamknieciem-plan.md`
+severity: low
+reason: `unmute` idzie przed `prepareClose` (AD-5), więc drzewo jest odciszone, gdy `/browse` się ładuje, około 2 s przed końcem procesu. Kontrola bez nadzoru tego nie słyszy.
+status: open
+
+### DW-107: Margines zamknięcia z `/watch` jest wąski: sam pierwszy bajt serwera na `/browse` zajmuje 1,7-2,3 s z 3 s, więc wolniejsza sieć daje `closeResolved {timeout}` zamiast `ready`.
+origin: spec-deferred ec9c847a85b9
+location: src/MediaStation.Core/Orchestrator/Orchestrator.Close.cs; web/page/runtime/screen.ts
+source_spec: `tickets/epic-netflix-dpad/tickets/story-prepareclose-przechodzi-na-browse-przed-zamknieciem-plan.md`
+severity: low
+reason: Pięć próbek, UM760: pierwszy bajt 1662-2315 ms. Dwa pełne przebiegi: `ready` po 2112 i 1964 ms. To dwie próbki z jednej maszyny i jednej sieci. Termin nie psuje zamknięcia: to ostrzeżenie i zwykły stop, ale przeglądarka może zginąć przed zatwierdzeniem nowego dokumentu, czyli bez zejścia z `/watch`, jak przed tym wpisem.
+status: open
+
+### DW-108: `tools/check-browserhost-restart.ps1` uruchomiony z PowerShell 7 pada na `Get-FileHash`, bo Windows PowerShell dziedziczy `PSModulePath`, więc polecenie z planu nie odtwarza przebiegu bez czyszczenia
+origin: spec-deferred 9838ee630973
+location: tools/check-browserhost-restart.ps1
+source_spec: `tickets/epic-netflix-dpad/tickets/story-prepareclose-przechodzi-na-browse-przed-zamknieciem-plan.md`
+severity: low
+reason: Problem istniał przed tym wpisem, a nie powstał przez niego. Przebieg z tego wpisu przeszedł dopiero z czystym `PSModulePath`, tak samo jak `tools/check-browserhost-reload.ps1`.
+status: open

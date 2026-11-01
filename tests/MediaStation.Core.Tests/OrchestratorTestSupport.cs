@@ -96,4 +96,10 @@ internal static class OrchestratorTestSupport
         step.Commands.OfType<SendPagePause>().SingleOrDefault() is { } pause
             ? orchestrator.Handle(new PagePauseAnswered(pause.AppId, pause.CmdId, true, 1))
             : OrchestratorResult.None;
+
+    /// <summary>Strona odpowiada <c>closeReady</c> na <see cref="SendPagePrepareClose"/> z kroku, jeśli w nim był; zwraca krok ze <see cref="StopApp"/>.</summary>
+    internal static OrchestratorResult ConfirmClose(CoreOrchestrator orchestrator, OrchestratorResult step) =>
+        step.Commands.OfType<SendPagePrepareClose>().SingleOrDefault() is { } prepare
+            ? orchestrator.Handle(new PageCloseReady(prepare.AppId, prepare.CmdId))
+            : OrchestratorResult.None;
 }

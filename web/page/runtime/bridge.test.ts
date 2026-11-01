@@ -159,6 +159,39 @@ describe('bridge: komunikaty host → page', () => {
     expect(t.sent()).toEqual([{ v: 1, type: 'closeReady', id: 'c1', payload: null }]);
   });
 
+  it('handler dostaje `id` żądania, a `answer` wysyła je z dokumentu, który go nie dostał', () => {
+    const t = setup();
+    t.attach();
+    const ids: string[] = [];
+    t.bridge.receive('prepareClose', (_payload, _reply, id) => {
+      ids.push(id);
+    });
+
+    t.deliver('{"v":1,"type":"prepareClose","id":"c1","payload":null}');
+    expect(ids).toEqual(['c1']);
+
+    t.bridge.answer('closeReady', 'c0');
+    t.bridge.answer('otherAnswer', 'c2', { ok: true });
+    expect(t.sent()).toEqual([
+      { v: 1, type: 'closeReady', id: 'c0', payload: null },
+      { v: 1, type: 'otherAnswer', id: 'c2', payload: { ok: true } },
+    ]);
+  });
+
+  it('`answer` idzie tą samą kolejką co `send`, w kolejności, także przed bindingiem', () => {
+    const t = setup();
+
+    t.bridge.send('hello');
+    t.bridge.send('screen');
+    t.bridge.answer('closeReady', 'c0');
+    expect(t.binding).not.toHaveBeenCalled();
+
+    t.attach();
+    vi.advanceTimersByTime(RETRY_MS);
+
+    expect(t.sent().map((message) => message.type)).toEqual(['hello', 'screen', 'closeReady']);
+  });
+
   it('spóźniona odpowiedź na żądanie zastąpione nowszym tego samego type nic nie wysyła', () => {
     const t = setup();
     t.attach();
@@ -261,7 +294,7 @@ describe('bridge: komunikaty host → page', () => {
     offFirst();
     expect(t.deliver('{"v":1,"type":"back","id":"1","payload":null}')).toBe('handled');
     expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledWith(null, expect.any(Function));
+    expect(second).toHaveBeenCalledWith(null, expect.any(Function), '1');
 
     offSecond();
     expect(t.deliver('{"v":1,"type":"back","id":"2","payload":null}')).toBe('unhandled');

@@ -229,7 +229,7 @@ public class OrchestratorAttachTests
                 break;
             default:
                 Background(orchestrator, "netflix");
-                Assert.IsType<StopApp>(orchestrator.Handle(new CloseApp("netflix")).Commands[1]);
+                Assert.IsType<SendPagePrepareClose>(orchestrator.Handle(new CloseApp("netflix")).Commands[1]);
                 break;
         }
 
@@ -316,9 +316,10 @@ public class OrchestratorAttachTests
         Assert.Collection(
             restart.Commands,
             command => Assert.Equal(4321, Assert.IsType<UnmuteProcessTree>(command).RootPid),
-            command => Assert.Equal("netflix", Assert.IsType<StopApp>(command).AppId),
+            command => Assert.Equal("netflix", Assert.IsType<SendPagePrepareClose>(command).AppId),
+            command => Assert.IsType<ScheduleTimer>(command),
             command => Assert.IsType<ScheduleTimer>(command));
-        var stop = restart.Commands.OfType<StopApp>().Single();
+        var stop = ConfirmClose(orchestrator, restart).Commands.OfType<StopApp>().Single();
 
         var stopped = orchestrator.Handle(new CommandCompleted(stop.CmdId));
 
@@ -352,7 +353,7 @@ public class OrchestratorAttachTests
                 orchestrator.Handle(new ProcessExited("netflix"));
                 break;
             default:
-                var stop = Assert.Single(orchestrator.Handle(new CloseApp("netflix")).Commands.OfType<StopApp>());
+                var stop = Assert.Single(ConfirmClose(orchestrator, orchestrator.Handle(new CloseApp("netflix"))).Commands.OfType<StopApp>());
                 orchestrator.Handle(new CommandCompleted(stop.CmdId));
                 orchestrator.Handle(new LaunchApp("netflix"));
                 orchestrator.Handle(new CdpLost("netflix"));
@@ -376,7 +377,7 @@ public class OrchestratorAttachTests
         var (orchestrator, _) = Started();
         Background(orchestrator, "netflix");
         var stop = orchestrator.Handle(restart ? new RestartApp("netflix") : new CloseApp("netflix"));
-        var timer = Assert.Single(stop.Commands.OfType<ScheduleTimer>());
+        var timer = Assert.Single(stop.Commands.OfType<ScheduleTimer>(), scheduled => scheduled.Owner == "netflix");
         var failed = Assert.IsType<ShellSnapshot>(orchestrator.Handle(new TimerElapsed(timer.TimerId)).Snapshot);
         Assert.Equal(AppLifecycleState.Failed, StateOf(failed, "netflix"));
 

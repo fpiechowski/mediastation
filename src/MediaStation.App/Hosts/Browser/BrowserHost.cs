@@ -77,6 +77,8 @@ internal interface IBrowserProcessLauncher
 /// czekania po reloadzie, bo fakt może przyjść ze starego dokumentu.
 /// Story 7.17 (AD-5, AD-7, AD-10): <see cref="SendPagePause"/> idzie tą samą drogą z <c>id</c> <c>{prefiks}-p{cmdId}</c>. <c>pauseResult</c> wraca jako <see cref="PagePauseAnswered"/>,
 /// nieudane dostarczenie jako <see cref="PagePauseDropped"/>, a gotowość strony po reconnekcie do tego samego dokumentu, po każdym przyjętym <c>hello</c> i po adopcji jako <see cref="PageSessionReady"/>.
+/// Story 7.19 (AD-7, AD-14): <see cref="SendPagePrepareClose"/> idzie tą samą drogą z <c>id</c> <c>{prefiks}-c{cmdId}</c>. <c>closeReady</c>, zwykle z nowego dokumentu, wraca jako <see cref="PageCloseReady"/>,
+/// a nieudane dostarczenie jako <see cref="PagePrepareCloseDropped"/>. Host nie ma tu terminu i nie czeka na stronę: <see cref="StopApp"/> przychodzi od Orchestratora.
 /// Sam nigdy nie pokazuje, nie wynosi i nie minimalizuje okien (AD-14, AD-15). Metody portu tylko zlecają pracę
 /// w tle i nie rzucają przez granicę portu (AD-4).
 /// </summary>

@@ -27,9 +27,10 @@ public partial class BrowserHostTests
         Assert.Collection(
             restart.Commands,
             command => Assert.Equal(4242, Assert.IsType<UnmuteProcessTree>(command).RootPid),
-            command => Assert.Equal(AppId, Assert.IsType<StopApp>(command).AppId),
+            command => Assert.Equal(AppId, Assert.IsType<SendPagePrepareClose>(command).AppId),
+            command => Assert.IsType<ScheduleTimer>(command),
             command => Assert.IsType<ScheduleTimer>(command));
-        var stop = restart.Commands.OfType<StopApp>().Single();
+        var stop = Assert.Single(pump.Stops);
         var results = await pump.Feed(7);
 
         // Stop hosta: ProcessExited i CommandCompleted; dokładnie jeden StartApp, potem nowy korzeń na pierwszym planie.
@@ -255,8 +256,8 @@ public partial class BrowserHostTests
         await pump.Feed(7);
         await FailLive(h, pump, transports.Last(), "pageVersionRejected");
 
-        var close = pump.Handle(new CloseApp(AppId));
-        var stop = Assert.Single(close.Commands.OfType<StopApp>());
+        pump.Handle(new CloseApp(AppId));
+        var stop = pump.Stops[^1];
         var results = await pump.Feed(10);
 
         Assert.Equal([new ProcessExited(AppId), new CommandCompleted(stop.CmdId)], h.Posted.Skip(8));
@@ -295,7 +296,7 @@ public partial class BrowserHostTests
 
         var restart = pump.Handle(new RestartApp(AppId));
         Assert.Null(restart.IgnoredIntent);
-        var stop = Assert.Single(restart.Commands.OfType<StopApp>());
+        var stop = Assert.Single(pump.Stops);
 
         // Wynik Stopu hosta przed podaniem faktu watchera: dopiero ten fakt zleca hostowi nowy start.
         await h.WaitPosted(4);
@@ -378,9 +379,10 @@ public partial class BrowserHostTests
         Assert.Collection(
             restart.Commands,
             command => Assert.Equal(4242, Assert.IsType<UnmuteProcessTree>(command).RootPid),
-            command => Assert.Equal(AppId, Assert.IsType<StopApp>(command).AppId),
+            command => Assert.Equal(AppId, Assert.IsType<SendPagePrepareClose>(command).AppId),
+            command => Assert.IsType<ScheduleTimer>(command),
             command => Assert.IsType<ScheduleTimer>(command));
-        var stop = restart.Commands.OfType<StopApp>().Single();
+        var stop = Assert.Single(pump.Stops);
         var results = await pump.Feed(6);
 
         var restarted = Assert.Single(results.SelectMany(result => result.Commands).OfType<StartApp>());

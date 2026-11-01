@@ -51,6 +51,13 @@ public sealed record SendPageBack(long CmdId, string AppId) : Command(CmdId);
 public sealed record SendPagePause(long CmdId, string AppId) : Command(CmdId);
 
 /// <summary>
+/// Komenda przejścia strony aplikacji <c>web</c> na bezpieczną stronę przed zamknięciem (AD-7, AD-14), fire-and-forget jak
+/// <see cref="SendPagePause"/>: wynik wraca jako <see cref="PageCloseReady"/> albo <see cref="PagePrepareCloseDropped"/> z tym samym
+/// <see cref="Command.CmdId"/>, a ich brak rozstrzyga termin w Orchestratorze.
+/// </summary>
+public sealed record SendPagePrepareClose(long CmdId, string AppId) : Command(CmdId);
+
+/// <summary>
 /// Baza komend WindowManagera, jedynego kodu zmieniającego widoczność, Z-order i foreground okien (AD-15).
 /// </summary>
 public abstract record WindowCommand(long CmdId) : Command(CmdId);

@@ -36,6 +36,12 @@ public static class PageProtocol
     /// <summary><c>type</c> odpowiedzi <see cref="PagePauseResult"/> na <see cref="PauseType"/>, z <c>id</c> tego komunikatu (AD-7).</summary>
     public const string PauseResultType = "pauseResult";
 
+    /// <summary><c>type</c> komunikatu host → page bez payloadu, na który strona odpowiada <see cref="CloseReadyType"/> (AD-7).</summary>
+    public const string PrepareCloseType = "prepareClose";
+
+    /// <summary><c>type</c> odpowiedzi na <see cref="PrepareCloseType"/>, z <c>id</c> tego komunikatu i <c>payload: null</c>, często z następnego dokumentu (AD-7).</summary>
+    public const string CloseReadyType = "closeReady";
+
     /// <summary><c>type</c> prośby strony o zaufany klawisz <see cref="PageTrustedKey"/> (AD-7), bez odpowiedzi.</summary>
     public const string TrustedKeyType = "trustedKey";
 
@@ -60,12 +66,12 @@ public static class PageProtocol
 
     /// <summary>
     /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/>, <see cref="PageScreen"/>, <see cref="PageBackResult"/>, <see cref="PagePauseResult"/>,
-    /// <see cref="PageTrustedKey"/>, <see cref="PagePlayback"/> albo powód odrzucenia, sprawdzany w kolejności: <c>unparsable</c> (pusty tekst, zły JSON, nie
+    /// <see cref="PageMessageResult.CloseReady"/>, <see cref="PageTrustedKey"/>, <see cref="PagePlayback"/> albo powód odrzucenia, sprawdzany w kolejności: <c>unparsable</c> (pusty tekst, zły JSON, nie
     /// obiekt); <c>envelope</c> (brak <c>v</c> albo <c>v</c> nie jest liczbą całkowitą); <c>version</c> (całkowite <c>v</c> ≠ 1, z
     /// <see cref="PageMessageResult.Version"/>); <c>envelope</c> (<c>type</c> nie jest niepustym stringiem, <c>id</c> brak albo
     /// nie jest <c>null</c>/niepustym stringiem, brak <c>payload</c>); <c>type</c> (inny niż <c>hello</c>, <c>screen</c>,
-    /// <c>backResult</c>, <c>pauseResult</c>, <c>trustedKey</c> i <c>playback</c>); <c>id</c> (niepuste <c>id</c> przy <c>hello</c>, <c>screen</c>, <c>trustedKey</c> i <c>playback</c>,
-    /// <c>null</c> przy <c>backResult</c> i <c>pauseResult</c>); <c>payload</c>. Nigdy nie rzuca: zła wiadomość strony to wpis w logu, nie wyjątek.
+    /// <c>backResult</c>, <c>pauseResult</c>, <c>closeReady</c>, <c>trustedKey</c> i <c>playback</c>); <c>id</c> (niepuste <c>id</c> przy <c>hello</c>, <c>screen</c>, <c>trustedKey</c> i <c>playback</c>,
+    /// <c>null</c> przy <c>backResult</c>, <c>pauseResult</c> i <c>closeReady</c>); <c>payload</c> (przy <c>closeReady</c> wszystko poza <c>null</c>). Nigdy nie rzuca: zła wiadomość strony to wpis w logu, nie wyjątek.
     /// </summary>
     public static PageMessageResult Parse(string? json)
     {
@@ -101,9 +107,10 @@ public static class PageProtocol
             var isScreen = string.Equals(envelope.Type, ScreenType, StringComparison.Ordinal);
             var isBackResult = string.Equals(envelope.Type, BackResultType, StringComparison.Ordinal);
             var isPauseResult = string.Equals(envelope.Type, PauseResultType, StringComparison.Ordinal);
+            var isCloseReady = string.Equals(envelope.Type, CloseReadyType, StringComparison.Ordinal);
             var isTrustedKey = string.Equals(envelope.Type, TrustedKeyType, StringComparison.Ordinal);
             var isPlayback = string.Equals(envelope.Type, PlaybackType, StringComparison.Ordinal);
-            if (!isScreen && !isBackResult && !isPauseResult && !isTrustedKey && !isPlayback && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
+            if (!isScreen && !isBackResult && !isPauseResult && !isCloseReady && !isTrustedKey && !isPlayback && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
             {
                 return PageMessageResult.Rejected("type");
             }
@@ -117,6 +124,18 @@ public static class PageProtocol
             if (isPauseResult)
             {
                 return envelope.Id is { } pauseId ? ReadPauseResult(envelope.Payload, pauseId) : PageMessageResult.Rejected("id");
+            }
+
+            if (isCloseReady)
+            {
+                if (envelope.Id is not { } closeId)
+                {
+                    return PageMessageResult.Rejected("id");
+                }
+
+                return envelope.Payload.ValueKind == JsonValueKind.Null
+                    ? new PageMessageResult(null, null, Id: closeId, CloseReady: true)
+                    : PageMessageResult.Rejected("payload");
             }
 
             // `hello`, `screen`, `trustedKey` i `playback` strona wysyła z własnej inicjatywy, więc nie odpowiadają na żadne żądanie hosta.
@@ -405,10 +424,10 @@ public sealed record PagePlayback(
 
 /// <summary>
 /// Wynik <see cref="PageProtocol.Parse"/>: dokładnie jedno z <see cref="Hello"/>, <see cref="Screen"/>, <see cref="BackResult"/>,
-/// <see cref="PauseResult"/>, <see cref="TrustedKey"/>, <see cref="Playback"/> i <see cref="Reason"/> nie jest <c>null</c>. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy
-/// powodzie <c>version</c>; w pozostałych <c>null</c>. <see cref="Id"/> to <c>id</c> koperty <c>backResult</c> albo <c>pauseResult</c>, jedynych odpowiedzi strony.
+/// <see cref="PauseResult"/>, <see cref="TrustedKey"/>, <see cref="Playback"/> i <see cref="Reason"/> nie jest <c>null</c>, albo <see cref="CloseReady"/> jest <c>true</c>, bo <c>closeReady</c> nie ma payloadu. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy
+/// powodzie <c>version</c>; w pozostałych <c>null</c>. <see cref="Id"/> to <c>id</c> koperty <c>backResult</c>, <c>pauseResult</c> albo <c>closeReady</c>, jedynych odpowiedzi strony.
 /// </summary>
-public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null, PageBackResult? BackResult = null, string? Id = null, PageTrustedKey? TrustedKey = null, PagePlayback? Playback = null, PagePauseResult? PauseResult = null)
+public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null, PageBackResult? BackResult = null, string? Id = null, PageTrustedKey? TrustedKey = null, PagePlayback? Playback = null, PagePauseResult? PauseResult = null, bool CloseReady = false)
 {
     public static PageMessageResult Rejected(string reason, int? version = null) => new(null, reason, version);
 }
