@@ -73,6 +73,8 @@ internal interface IBrowserProcessLauncher
 /// logu: <c>pageActionDelivered</c> albo <c>pageActionDropped</c> z powodem. Kod jest w <c>BrowserHost.Transport.cs</c>.
 /// Story 7.12 (AD-7): <see cref="SendPageBack"/> idzie tą samą drogą z <c>id</c> <c>{prefiks}-b{cmdId}</c>, a <c>backResult</c> z tym
 /// prefiksem wraca do Orchestratora jako <see cref="PageBackAnswered"/>; o wyjściu na ekran główny decyduje Orchestrator.
+/// Story 7.15 (AD-7): <c>playback</c> ze strony to wpis <c>pagePlayback</c> i Event <see cref="PagePlaybackReported"/>, bez kończenia
+/// czekania po reloadzie, bo fakt może przyjść ze starego dokumentu.
 /// Sam nigdy nie pokazuje, nie wynosi i nie minimalizuje okien (AD-14, AD-15). Metody portu tylko zlecają pracę
 /// w tle i nie rzucają przez granicę portu (AD-4).
 /// </summary>

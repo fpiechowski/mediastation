@@ -210,6 +210,16 @@ public sealed class OrchestratorLoop : IDisposable
                     });
                 }
 
+                // Fakt `playback` dotarł do Orchestratora (AD-7): `state` to stan odtwarzacza, bo fakt nie zmienia stanu aplikacji. Bez tytułu i id.
+                if (message is PagePlaybackReported reported)
+                {
+                    _log.Info(Src, "pagePlaybackHandled", new Dictionary<string, object?>
+                    {
+                        ["appId"] = reported.AppId,
+                        ["state"] = JsonNamingPolicy.CamelCase.ConvertName(reported.Playback.State.ToString()),
+                    });
+                }
+
                 // Zmiany stanów aplikacji przed dispatch: `starting` w logu wyprzedza `appLaunch` hosta.
                 // Krok bez snapshotu (fakt albo intencja zignorowane) nie zmienia stanu, więc nie daje wpisu.
                 if (result.Snapshot is { } changed)

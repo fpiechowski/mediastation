@@ -587,7 +587,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "timerElapsed", "foregroundChanged"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePlaybackReported", "timerElapsed", "foregroundChanged"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -658,6 +658,36 @@ public class CoreMessageContractTests
         Assert.Equal("boolean", schema["properties"]!["handled"]!["type"]!.GetValue<string>());
     }
 
+    [Fact]
+    public void Page_playback_reported_event_envelope_round_trips_with_every_field_present()
+    {
+        var reported = new PagePlaybackReported("netflix", new PagePlayback(PagePlaybackState.Playing, 1.5, 0, null, PagePlaybackKind.Film, "1", null, null, null, null));
+
+        var json = ContractJson.SerializeEnvelope<Event>(reported);
+
+        Assert.Equal("""{"v":1,"type":"pagePlaybackReported","payload":{"appId":"netflix","playback":{"state":"playing","position":1.5,"duration":0,"title":null,"kind":"film","videoId":"1","seriesId":null,"season":null,"episode":null,"lastInSeason":null}}}""", json);
+        Assert.Equal(reported, ContractJson.DeserializeEnvelope<Event>(json));
+    }
+
+    [Fact]
+    public void Page_playback_schema_names_its_enums_and_allows_null_only_in_the_optional_fields()
+    {
+        var properties = Schema("page-playback.schema.json")["properties"]!;
+
+        Assert.Equal("PagePlaybackState", properties["state"]!["title"]!.GetValue<string>());
+        Assert.Equal(["playing", "paused", "ended", "error"], Strings(properties["state"]!["enum"]));
+        Assert.Equal("PagePlaybackKind", properties["kind"]!["title"]!.GetValue<string>());
+        Assert.Equal(["film", "episode"], Strings(properties["kind"]!["enum"]));
+        Assert.Equal("number", properties["position"]!["type"]!.GetValue<string>());
+        Assert.Equal("number", properties["duration"]!["type"]!.GetValue<string>());
+        Assert.Equal("string", properties["videoId"]!["type"]!.GetValue<string>());
+        Assert.Equal(["string", "null"], Strings(properties["title"]!["type"]));
+        Assert.Equal(["string", "null"], Strings(properties["seriesId"]!["type"]));
+        Assert.Equal(["integer", "null"], Strings(properties["season"]!["type"]));
+        Assert.Equal(["integer", "null"], Strings(properties["episode"]!["type"]));
+        Assert.Equal(["boolean", "null"], Strings(properties["lastInSeason"]!["type"]));
+    }
+
     // String, a nie enum: klawisz spoza listy przechodzi Parse i dostaje własne odrzucenie w hoście.
     [Fact]
     public void Page_trusted_key_schema_has_a_string_key_without_an_enum()
@@ -712,6 +742,8 @@ public class CoreMessageContractTests
                 "page-back-answered.schema.json",
                 "page-back-result.schema.json",
                 "page-hello.schema.json",
+                "page-playback-reported.schema.json",
+                "page-playback.schema.json",
                 "page-screen.schema.json",
                 "page-trusted-key.schema.json",
                 "page-version-rejected.schema.json",
@@ -870,6 +902,8 @@ public class CoreMessageContractTests
     [InlineData("page-back-answered.schema.json", "PageBackAnswered", "appId,cmdId,handled")]
     [InlineData("page-back-result.schema.json", "PageBackResult", "handled")]
     [InlineData("page-trusted-key.schema.json", "PageTrustedKey", "key")]
+    [InlineData("page-playback.schema.json", "PagePlayback", "state,position,duration,title,kind,videoId,seriesId,season,episode,lastInSeason")]
+    [InlineData("page-playback-reported.schema.json", "PagePlaybackReported", "appId,playback")]
     [InlineData("schedule-timer.schema.json", "ScheduleTimer", "cmdId,timerId,owner,due")]
     [InlineData("cancel-timer.schema.json", "CancelTimer", "cmdId,timerId")]
     [InlineData("timer-elapsed.schema.json", "TimerElapsed", "timerId")]

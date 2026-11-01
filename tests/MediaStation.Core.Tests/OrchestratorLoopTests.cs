@@ -293,6 +293,29 @@ public class OrchestratorLoopTests
         Assert.Single(published);
     }
 
+    // Tytuł i identyfikatory zostają we wpisie hosta; `state` to stan odtwarzacza, bo fakt nie zmienia stanu aplikacji.
+    [Theory]
+    [InlineData("netflix", PagePlaybackState.Paused, "paused")]
+    [InlineData("nie-ma-takiej", PagePlaybackState.Playing, "playing")]
+    public void Page_playback_logs_handled_with_the_player_state_and_without_a_snapshot(string appId, PagePlaybackState state, string expected)
+    {
+        var log = new RecordingLog();
+        using var loop = CreateLoop(out var published, out _, log);
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+
+        loop.Post(new PagePlaybackReported(appId, new PagePlayback(state, 1, 0, "Tytuł", PagePlaybackKind.Episode, "11", "22", 1, 2, false)));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "pagePlaybackHandled"));
+
+        var entry = Assert.Single(log.Entries, entry => entry.Msg == "pagePlaybackHandled");
+        Assert.Equal(LogLevel.Info, entry.Level);
+        Assert.Equal("orchestrator", entry.Src);
+        Assert.Equal(appId, entry.Data!["appId"]);
+        Assert.Equal(expected, entry.Data["state"]);
+        Assert.Equal(2, entry.Data.Count);
+        Assert.Single(published);
+    }
+
     // ── Story 6.7: appStateChanged ────────────────────────────────────────────
 
     [Fact]

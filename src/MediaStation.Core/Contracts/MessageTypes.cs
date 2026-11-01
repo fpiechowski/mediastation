@@ -44,6 +44,7 @@ public static class MessageTypes
         typeof(CdpLost),
         typeof(PageVersionRejected),
         typeof(PageBackAnswered),
+        typeof(PagePlaybackReported),
         typeof(TimerElapsed),
         typeof(ForegroundChanged),
     ];

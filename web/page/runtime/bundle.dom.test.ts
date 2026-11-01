@@ -360,6 +360,30 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(Object.keys(win).sort()).toEqual(keys);
   });
 
+  it('`playback` z prawdziwego bundla: `/watch/1` bez metadanych nie daje faktu, a po pojawieniu się modelu fakt idzie przez binding, bez nowych kluczy window', async () => {
+    const { win, sent } = loadPage(watchHtml, 'https://www.netflix.com/watch/1');
+
+    win.eval(initScript(bundle));
+    const keys = Object.keys(win).sort();
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(sent.filter((message) => message.type === 'playback')).toEqual([]);
+    expect(sent.map((message) => message.type)).toEqual(['hello', 'screen']);
+
+    (win as unknown as Record<string, unknown>).netflix = {
+      appContext: { state: { playerApp: { getState: () => ({ videoPlayer: { videoMetadata: { 1: { _metadataObject: { video: { type: 'movie', title: 'Film', id: 1 } } } } } }) } } },
+    };
+    Object.defineProperty(win.document.querySelector('video'), 'readyState', { value: 4 });
+
+    await vi.waitFor(() => expect(sent.at(-1)!.type).toBe('playback'), { timeout: 3000, interval: 20 });
+    expect(sent.at(-1)).toStrictEqual({
+      v: 1,
+      type: 'playback',
+      id: null,
+      payload: { state: 'paused', position: 0, duration: 0, title: 'Film', kind: 'film', videoId: '1', seriesId: null, season: null, episode: null, lastInSeason: null },
+    });
+    expect(Object.keys(win).filter((key) => key !== 'netflix').sort()).toEqual(keys);
+  });
+
   it('na `browse` klawisze nie proszą hosta o nic', () => {
     const { win, sent } = loadPage();
 

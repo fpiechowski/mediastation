@@ -103,6 +103,12 @@ public sealed record PageVersionRejected(string AppId, int Version) : Event;
 public sealed record PageBackAnswered(string AppId, long CmdId, bool Handled) : Event;
 
 /// <summary>
+/// Strona zgłosiła fakt <c>playback</c> (AD-7), także ze starego dokumentu i z <see cref="PagePlayback.Duration"/> równym 0. Orchestrator
+/// na razie go nie używa: stan aplikacji się nie zmienia, <c>RatingPolicy</c> dopisuje epic-do-oceny (AD-12), a tytuł na kafelku wpis 21 epic-netflix-dpad (R14).
+/// </summary>
+public sealed record PagePlaybackReported(string AppId, PagePlayback Playback) : Event;
+
+/// <summary>
 /// Termin timera zaplanowanego przez Orchestrator (<see cref="ScheduleTimer"/>) minął. Timer jest jednorazowy,
 /// a <see cref="TimerId"/> nieznany albo już anulowany jest ignorowany: nie daje komend ani snapshotu.
 /// </summary>
