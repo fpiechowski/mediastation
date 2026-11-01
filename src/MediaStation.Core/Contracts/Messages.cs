@@ -116,8 +116,9 @@ public sealed record TimerElapsed(long TimerId) : Event;
 
 /// <summary>
 /// Foreground systemu zmienił się na okno <see cref="Hwnd"/> (WindowManager, także bez udziału MediaStation).
-/// WindowManager wysyła je też raz po starcie haka (bieżące okno) i w odpowiedzi na <see cref="ReportForeground"/>.
-/// Orchestrator tylko rozpoznaje właściciela okna do logu i nie zmienia trybu, stanu aplikacji ani dźwięku (AD-8).
+/// WindowManager wysyła je też raz po starcie haka (bieżące okno), w odpowiedzi na <see cref="ReportForeground"/> i z sondy,
+/// gdy okno na wierzchu różni się od ostatniego raportu haka lub sondy, co łapie zmianę bez zdarzenia haka.
+/// Orchestrator od razu rozpoznaje i loguje właściciela okna, a decyzja, która może przełączyć aplikacje, zapada po ustaleniu (AD-8, AD-15).
 /// </summary>
 /// <param name="Hwnd">Uchwyt okna najwyższego poziomu (<c>GA_ROOT</c>); <c>long</c> z tego samego powodu co w <see cref="AppWindowAttached"/>; <c>0</c>, gdy nie ma okna.</param>
 /// <param name="Pid">PID procesu okna odczytany przez WindowManagera (AD-14); <c>0</c>, gdy nie ma okna.</param>

@@ -27,7 +27,9 @@
          then managed. If no variant gives an `action`, the run ends with code 2 and the reason: the transport in that
          state then has only the evidence of the spike's probe.
       4. Restored window: Back gives one page entry `[MediaStation] back`, one `pageBackResult {handled: false}`,
-         foreground>background and the shell on top. OK on the tile brings it back. Then, in mode app, Keyboard (if `input.json` has the key) and Home.
+         foreground>background and the shell on top. OK on the tile brings it back. Alt+Tab (`keybd_event`, the shell is the
+         previous window) gives `foregroundSwitch {owner: shell}`, foreground>background and `GetForegroundWindow` equal to
+         the shell, and OK on the tile brings it back again. Then, in mode app, Keyboard (if `input.json` has the key) and Home.
          `action` entries are in the log, with no new `[MediaStation] action` page entries and no new `pageActionDelivered`.
          After Home the tile goes foreground>background.
 
@@ -125,6 +127,17 @@ function Send-Key {
     Send-KeyDown -Vk $Vk
     Start-Sleep -Milliseconds 60
     Send-KeyUp -Vk $Vk
+}
+
+function Send-AltTab {
+    # Through the real system switcher: Alt held over Tab, then released.
+    $native::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 100
+    $native::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    $native::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 150
+    $native::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
 }
 
 function Set-Front {
@@ -531,6 +544,20 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'back'; results = $backResults.Count; backEntries = $backFacts.backEntries })
     Restore-Foreground -App $app -Window $window
 
+    # Alt+Tab from the tile: Restore-Foreground raised the tile over the shell, so the shell is the previous window. The
+    # path of the external switch (AD-15), on which the pause on a switch depends. OK on the tile restores the state.
+    Note '=== 4. Alt+Tab to the shell ==='
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $switchesBefore = Get-Count -App $app -Msg 'foregroundSwitch'
+    $shellHandle = Get-ShellHandle -App $app
+    Send-AltTab
+    if (-not (Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'foregroundSwitch' | Select-Object -Skip $switchesBefore | Where-Object { $_.data.owner -eq 'shell' }).Count -ge 1 })) { Problem 'Alt+Tab: no foregroundSwitch {owner: shell} within 5 s' }
+    if (-not (Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesMark | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'foreground>background' }).Count -ge 1 })) { Problem 'Alt+Tab: no appStateChanged foreground>background within 5 s' }
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $shellHandle.ToInt64() })) { Problem "Alt+Tab: the shell is not on top: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    Note ("Alt+Tab: foreground {0}, shell {1}" -f ((Get-Foreground) | ConvertTo-Json -Compress), $shellHandle.ToInt64())
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'alt-tab'; foreground = (Get-Foreground); shell = $shellHandle.ToInt64(); switches = @(Get-RunEntries -ProcessId $app.Id -Msg 'foregroundSwitch' | Select-Object -Skip $switchesBefore | ForEach-Object { $_.data }) })
+    Restore-Foreground -App $app -Window $window
+
     $changesMark = Get-Count -App $app -Msg 'appStateChanged'
     $silent = @()
     if ($null -ne $vks['keyboard']) { $silent += 'keyboard' } else { Note 'input.json has no Keyboard key: skipped' }
@@ -607,5 +634,5 @@ if (-not $minimizedHit) {
 }
 
 $silentNames = @($silent + 'home') | ForEach-Object { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) }
-Write-Host ('VERDICT PASS: arrows, a held arrow and OK reached the page with the window visible, an arrow reached it minimized, webdriver stayed false, Back answered handled:false and went out to the shell, and these did not reach the page: {0}.' -f ($silentNames -join ', ')) -ForegroundColor Green
+Write-Host ('VERDICT PASS: arrows, a held arrow and OK reached the page with the window visible, an arrow reached it minimized, webdriver stayed false, Back answered handled:false and went out to the shell, Alt+Tab switched to the shell, and these did not reach the page: {0}.' -f ($silentNames -join ', ')) -ForegroundColor Green
 exit 0

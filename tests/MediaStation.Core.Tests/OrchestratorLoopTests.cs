@@ -1110,6 +1110,43 @@ public class OrchestratorLoopTests
         Assert.Equal(ActionSource.Remote, action.Data["source"]);
     }
 
+    /// <summary>
+    /// DW-60: raport startowy z wątku WindowManagera może przyjść przed <see cref="OrchestratorLoop.Start"/>. Czeka w
+    /// kolejce i nie wyprzedza <see cref="OrchestratorStarted"/>; jedna lista przypina kolejność publikacji i wpisu.
+    /// </summary>
+    [Fact]
+    public void Foreground_report_posted_before_start_is_handled_after_the_first_snapshot()
+    {
+        var order = new ConcurrentQueue<string>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0)),
+            _ => { },
+            snapshot => order.Enqueue("publish:" + snapshot.Rev),
+            _ => { },
+            new OrderLog(order));
+        var reporter = new ForegroundReporter(new NullLog(), () => new ForegroundWindow(0x500, 10), loop.Post);
+
+        reporter.ReportCurrent();
+        Assert.Empty(order);
+
+        loop.Start();
+        WaitFor(() => order.Contains("log:foregroundChanged"));
+
+        Assert.Equal(["publish:1", "log:foregroundChanged"], order.Where(step => step.StartsWith("publish:", StringComparison.Ordinal) || step == "log:foregroundChanged"));
+    }
+
+    [Fact]
+    public void Dispose_without_start_does_not_throw()
+    {
+        var loop = CreateLoop(out var published, out _);
+        loop.Post(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
+
+        var exception = Record.Exception(loop.Dispose);
+
+        Assert.Null(exception);
+        Assert.Empty(published);
+    }
+
     [Fact]
     public void Post_after_dispose_is_a_noop()
     {

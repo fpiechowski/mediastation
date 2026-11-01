@@ -18,6 +18,14 @@ namespace MediaStation.App.Platform.Window;
 /// </summary>
 internal sealed class Win32WindowManagerPort : IWindowManagerPort, IDisposable
 {
+    /// <summary>
+    /// Okres sondy foreground (DW-61). Na bezczynnym wątku WindowManagera i bez blokady oceny cicha zmiana jest oceniona po
+    /// najwyżej tej wartości plus <c>foregroundSettleMs</c>. To nie jest granica ogólna: <c>WM_TIMER</c> czeka na kolejkę
+    /// wątku i <c>Drain</c>, a ocena jest odroczona, gdy komenda okienna nie ma wyniku albo aplikacja jest w <c>Starting</c>.
+    /// Odczyt <c>GetForegroundWindow</c> jest tani, a Home nie czeka na sondę, bo idzie komendami.
+    /// </summary>
+    private const uint ReconcileIntervalMs = 500;
+
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
 
     private readonly ILog _log;
@@ -162,6 +170,7 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IDisposable
     private void Run()
     {
         WinEventForegroundHook? foregroundHook = null;
+        nuint reconcileTimer = 0;
         try
         {
             _threadId = PInvoke.GetCurrentThreadId();
@@ -177,6 +186,13 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IDisposable
             foregroundHook.Start();
             foregroundHook.ReportCurrent();
 
+            // Sonda na wątku haka, więc stan raportu nie wymaga blokad. Bez timera zostaje sam hook.
+            reconcileTimer = PInvoke.SetTimer(default, 0, ReconcileIntervalMs, null);
+            if (reconcileTimer == 0)
+            {
+                _log.Warn(WindowCommandExecutor.Src, "foregroundReconcileTimerFailed");
+            }
+
             while (true)
             {
                 var result = PInvoke.GetMessage(out var message, default, wMsgFilterMin: 0, wMsgFilterMax: 0);
@@ -191,6 +207,12 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IDisposable
                     continue;
                 }
 
+                if (message.message == PInvoke.WM_TIMER && message.hwnd.IsNull)
+                {
+                    foregroundHook.Reconcile();
+                    continue;
+                }
+
                 PInvoke.TranslateMessage(message);
                 PInvoke.DispatchMessage(message);
             }
@@ -201,6 +223,11 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IDisposable
         }
         finally
         {
+            if (reconcileTimer != 0)
+            {
+                PInvoke.KillTimer(default, reconcileTimer);
+            }
+
             foregroundHook?.Dispose();
             _dead = true;
             _ready = false;

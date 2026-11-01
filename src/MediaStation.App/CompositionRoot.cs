@@ -211,8 +211,8 @@ public static class CompositionRoot
         // Bootstrap ma rev 0 i nie jest logowany: pierwszy snapshot z Orchestratora ma rev 1.
         var snapshot = ShellSnapshotFactory.FromConfig(result, rev: 0);
 
-        // Intenty z Shell wpadają do kolejki pętli, która powstaje dopiero po routerze, więc delegat czyta ją leniwie.
-        // Zegar mostu ma skalę Action.TsMono (ms od startu systemu, jak `time` hooka LL), żeby próg świeżości był spójny.
+        // Most powstaje przed odczytem wyniku configu, a pętla po nim, więc tylko ten delegat czyta ją leniwie.
+        // Przy błędzie configu pętli nie ma, a intenty nie mają dokąd iść. Zegar mostu ma skalę Action.TsMono (ms od startu systemu, jak `time` hooka LL), żeby próg świeżości był spójny.
         OrchestratorLoop? postsTo = null;
         var bridge = new ShellBridge(snapshot, log, app.Dispatcher, static () => Environment.TickCount64, intent => postsTo?.Post(intent));
         var window = new ShellWindow(bridge, WebView2UserDataDir, IconsDir, log);
@@ -229,29 +229,6 @@ public static class CompositionRoot
             return;
         }
 
-        // Mapa appId → AppType bierze się z tych samych rekordów apps.json, z których Orchestrator bierze pointer.
-        var appTypes = new Dictionary<string, AppType>(StringComparer.Ordinal);
-        foreach (var entry in config.Apps.Apps)
-        {
-            appTypes.Add(entry.Id, AppEntry.AppTypeOf(entry));
-        }
-
-        // Adaptery „brak hosta” odpowiadają w kolejce pętli, a pętla powstaje po routerze, więc delegat czyta ją leniwie.
-        Action<IOrchestratorMessage> post = message => postsTo?.Post(message);
-        var hosts = HostSelection.BuildHosts<IAppHostPort>(
-            Environment.GetEnvironmentVariable(HostSelection.DevHarnessEnvVar),
-            () => CreateWebHost(log, config, time, post),
-            () => CreateHarnessHost(log, config, post),
-            () => new MissingHostPort(log, post));
-
-        // Scheduler timerów liczy termin na tym samym zegarze co log i power; publikuje do kolejki pętli leniwie,
-        // bo pętla powstaje po routerze.
-        var timers = new TimerScheduler(time, message => postsTo?.Post(message));
-
-        // Jedna kopia routingu dla portu (wątek Orchestratora) i polityki (wątek Input): key-down czyta ją bez
-        // czekania na Orchestrator (AD-8), a port odrzuca `epoch` równy i starszy.
-        var routing = new InputRoutingState();
-
         // Zbiór okien MediaStation dla bramki foreground (AD-8): shell wpisuje się tu sam (Core nie zna jego uchwytu),
         // resztę publikuje Orchestrator komendą `SetManagedWindows`.
         var managedWindows = new ManagedWindows();
@@ -259,20 +236,52 @@ public static class CompositionRoot
         managedWindows.SetShell(shellHwnd);
         log.Info("input", "managedShell", new Dictionary<string, object?> { ["hwnd"] = shellHwnd });
 
+        // Pętla przed adapterami (DW-60): każdy dostaje `loop.Post`, a kolejka przyjmuje komunikaty od konstruktora,
+        // więc adapter nie ma jak zgubić raportu ani wyprzedzić `OrchestratorStarted`. Pętla potrzebuje routera, a router
+        // adapterów, stąd dispatch czyta go leniwie; pierwszy dispatch jest dopiero po `loop.Start()`.
+        CommandRouter? router = null;
+        var loop = new OrchestratorLoop(
+            new CoreOrchestrator(config, time, new Win32ForegroundLookup(managedWindows)),
+            commands => router!.Dispatch(commands),
+            bridge.Publish,
+            bridge.PublishAction,
+            log);
+        postsTo = loop;
+
+        // Mapa appId → AppType bierze się z tych samych rekordów apps.json, z których Orchestrator bierze pointer.
+        var appTypes = new Dictionary<string, AppType>(StringComparer.Ordinal);
+        foreach (var entry in config.Apps.Apps)
+        {
+            appTypes.Add(entry.Id, AppEntry.AppTypeOf(entry));
+        }
+
+        var hosts = HostSelection.BuildHosts<IAppHostPort>(
+            Environment.GetEnvironmentVariable(HostSelection.DevHarnessEnvVar),
+            () => CreateWebHost(log, config, time, loop.Post),
+            () => CreateHarnessHost(log, config, loop.Post),
+            () => new MissingHostPort(log, loop.Post));
+
+        // Scheduler timerów liczy termin na tym samym zegarze co log i power.
+        var timers = new TimerScheduler(time, loop.Post);
+
+        // Jedna kopia routingu dla portu (wątek Orchestratora) i polityki (wątek Input): key-down czyta ją bez
+        // czekania na Orchestrator (AD-8), a port odrzuca `epoch` równy i starszy.
+        var routing = new InputRoutingState();
+
         // Wstrzyknięcia klawiszy idą na własny wątek pompy (AD-14): router tylko kolejkuje, więc pętla Orchestratora
         // nie woła Win32 i Home nie czeka na SendInput. Pompa powstaje przed routerem, a startuje przed pętlą.
         var keyInjection = new KeyInjectionPump(KeyInjector.TrySendKey, log);
 
         // Prawdziwy WindowManager na własnym wątku (AD-15); uchwyt shella znamy po `window.Show()`.
-        var windowManager = new Win32WindowManagerPort(log, message => postsTo?.Post(message));
+        var windowManager = new Win32WindowManagerPort(log, loop.Post);
         windowManager.SetShellHandle(shellHwnd);
         windowManager.Start();
 
         // AudioRouter na własnym wątku MTA (AD-14, AD-15): wycisza drzewo procesów od `rootPid` z komendy.
-        var audioRouter = new Win32AudioRouterPort(log, message => postsTo?.Post(message));
+        var audioRouter = new Win32AudioRouterPort(log, loop.Post);
         audioRouter.Start();
 
-        var router = new CommandRouter(
+        router = new CommandRouter(
             appTypes,
             hosts,
             windowManager,
@@ -284,8 +293,6 @@ public static class CompositionRoot
 
         keyInjection.Start();
 
-        var loop = new OrchestratorLoop(new CoreOrchestrator(config, time, new Win32ForegroundLookup(managedWindows)), router.Dispatch, bridge.Publish, bridge.PublishAction, log);
-        postsTo = loop;
         loop.Start();
 
         PowerSignalReporter? reporter = null;

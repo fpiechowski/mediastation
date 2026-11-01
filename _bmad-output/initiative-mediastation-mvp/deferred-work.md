@@ -577,7 +577,8 @@ source_spec: `plan-dw-dw-orchestrator-window-result-loss.md`
 severity: medium
 reason: CompositionRoot.cs:267 posts through `postsTo?.Post`, :269 starts the thread, :288 assigns `postsTo`, so a report before that line is discarded. Five smoke runs had no startup foregroundChanged, which contradicts the AD-15 startup report. Read from the code; no test confirms the ordering. Pre-existing, not caused by DW-49. Without that report the first evaluation waits for the next real foreground change.
 owner: epic-netflix-dpad, wpis 16, decyzja inception 2026-10-30
-status: open
+status: done 2026-11-01
+resolution: story 7.16: przyczyna potwierdzona sondą na niezmienionym kodzie (start bez wpisu `foregroundChanged`). Pętla powstaje przed adapterami, `OrchestratorStarted` wchodzi do kolejki w jej konstruktorze, a adaptery dostają `loop.Post`; `postsTo?.Post` zostaje tylko w `ShellBridge`. Testy `Foreground_report_posted_before_start_is_handled_after_the_first_snapshot` i `CompositionRootStartupOrderTests` przechodzą, a mutant z `OrchestratorStarted` w `Start` wywraca pierwszy z nich. `tools/check-foreground-report.ps1`: każdy start z obcym oknem na wierzchu ma wpis zgodny z `GetForegroundWindow` (UM760, 2026-11-01; dowody w planie story).
 
 ### DW-61: Raising the shell with SetForegroundWindow changes the foreground without a foregroundChanged for the shell.
 origin: spec-deferred 706c62fba7f2
@@ -585,7 +586,8 @@ location: src/MediaStation.App/Platform/Window/WinEventForegroundHook.cs
 source_spec: `plan-dw-dw-orchestrator-window-result-loss.md`
 reason: Seen in three smoke runs. In the final one (pid 22872) GetForegroundWindow returned the shell after the raise, and foregroundGate at 15:17:18 reported the shell as managed, yet the log has no foregroundChanged for it: the only entries are the helper form at 15:17:15 and a foreign window at 15:17:25 after the form closed. Cause not investigated; the hook code was not changed. Settled by a repeatable run comparing GetForegroundWindow with the hook's entries for each raise, including a real Alt+Tab, since only SetForegroundWindow from a script was seen. Recovery in DW-49 depends on observations, so a missed event delays it.
 owner: epic-netflix-dpad, wpis 16, decyzja inception 2026-10-30
-status: open
+status: done 2026-11-01
+resolution: story 7.16: kod haka niczego nie gubił. Pierwsze podniesienie okna pokazanego w tle nie daje `EVENT_SYSTEM_FOREGROUND` także niezależnemu hookowi (świadek 0), a po Alt+Tab ostatnim zdarzeniem jest przełącznik zadań, choć foreground wskazuje już cel. Mechanizm ciszy jest wnioskowany ze wzorca, wnętrze win32k nie jest potwierdzone. `ForegroundReporter` raportuje `GetForegroundWindow` w chwili callbacku, a sonda 500 ms na wątku WindowManagera zgłasza różnicę. Testy `ForegroundReporterTests` przechodzą, mutanty hwnd zdarzenia i wyłączonej sondy wywracają je oraz żywą kontrolę. `tools/check-foreground-report.ps1`: 5 podniesień, w tym pierwsze ciche shella i nowego okna (świadek 0, wpis jest, shell ma `owner: shell`), oraz 4 Alt+Tab przez `keybd_event`, z wpisem celu mimo późnego zdarzenia przełącznika (UM760, 2026-11-01). `tools/check-browserhost-action.ps1` dowodzi `foregroundSwitch {owner: shell}` po Alt+Tab z kafelka. Ślad cichej zmiany w logu: `foregroundProbeDetected`. Ścieżki dowodów w planie story. Fizyczny Alt+Tab należy do odbioru epiki na UM760.
 
 ### DW-62: Display-state signals seen 2.7 to 9.8 s after the app started were reported as winning systemResumed, and their cause is unknown, so they may be false wakes that this fix does not stop.
 origin: spec-deferred 3341b9a704f6
@@ -885,4 +887,12 @@ origin: spec-deferred fac6e61c3972
 location: web/page/runtime/playback.ts, `check`
 source_spec: `tickets/epic-netflix-dpad/tickets/story-fakty-playback-trafiaja-do-orchestratora-w-ksztacie-ad-7-plan.md`
 reason: `check` po zmianie `videoId` woła `finish()` i czyta `seen` z tego samego `<video>`. Przy takiej kolejności fakt z nowym `videoId` ma starą pozycję przez najwyżej 30 s, a pod AD-12 odcinek z `position/duration >= 0.9` może liczyć się jako obejrzany. Kolejność nie jest zmierzona, a test podmienia element i metadane razem. Rozstrzygnie pierwszy `pagePlayback` po przejściu na następny odcinek w odbiorze epiki: `position` bliskie 0 obala to zgłoszenie.
+status: open
+
+### DW-102: Fizyczny Alt+Tab z kafelka na shell i z powrotem nie ma wpisu, który `fp-acceptance` przeczyta przy przygotowaniu odbioru epiki.
+origin: spec-deferred ff83b8348434
+location: _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad.md
+source_spec: `tickets/epic-netflix-dpad/tickets/story-orchestrator-widzi-pierwszy-plan-od-startu-i-po-podniesieniu-plan.md`
+severity: low
+reason: DW-61 ma `status: done`, a obowiązek stoi tylko w jego `resolution` ("Fizyczny Alt+Tab należy do odbioru epiki na UM760") i w Verification tego planu. `.agents/skills/fp-acceptance/references/prepare.md:15` czyta z ledgera wyłącznie otwarte wpisy, a `epic-netflix-dpad.md` nie ma pozycji o Alt+Tab. Poprawka to nota Deferred w epice albo nowy otwarty wpis ledgera; ta sesja nie pisze do pliku ticketu ani do istniejących wpisów ledgera.
 status: open
