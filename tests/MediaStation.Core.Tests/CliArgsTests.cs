@@ -24,11 +24,24 @@ public class CliArgsTests
     }
 
     [Fact]
-    public void Smoke_keeps_app_id_case_and_inner_dashes()
+    public void Smoke_keeps_inner_dashes_of_app_id()
     {
-        var smoke = Assert.IsType<CliMode.Smoke>(ParsedMode("--smoke", "Netflix-PL"));
+        var smoke = Assert.IsType<CliMode.Smoke>(ParsedMode("--smoke", "plex-htpc"));
 
-        Assert.Equal("Netflix-PL", smoke.AppId);
+        Assert.Equal("plex-htpc", smoke.AppId);
+    }
+
+    [Theory]
+    [InlineData(" ")]
+    [InlineData("a b")]
+    [InlineData("Netflix-PL")]
+    [InlineData("netflix\n")]
+    [InlineData("a--b")]
+    [InlineData("a-")]
+    [InlineData("1a")]
+    public void Smoke_with_app_id_outside_the_rule_is_invalid(string appId)
+    {
+        Assert.Equal($"appId „{appId}” nie jest w kebab-case (np. „netflix”, „plex-htpc”)", InvalidReason("--smoke", appId));
     }
 
     [Fact]

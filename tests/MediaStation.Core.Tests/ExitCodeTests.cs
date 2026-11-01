@@ -12,10 +12,10 @@ public class ExitCodeTests
             ("Ok", 0),
             ("InvalidArguments", 2),
             ("AlreadyRunning", 3),
-            ("Unsupported", 4),
             ("ShellStartFailed", 5),
             ("ConfigInvalid", 6),
             ("InputHubFailed", 7),
+            ("SmokeFailed", 8),
         ];
 
         var actual = Enum.GetValues<ExitCode>()

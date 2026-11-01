@@ -66,16 +66,45 @@ public class StartDecisionTests
     }
 
     [Fact]
-    public void Free_instance_in_smoke_mode_exits_unsupported_with_app_id()
+    public void Free_instance_in_smoke_mode_starts_smoke_with_app_id()
     {
-        var decision = StartDecision.Decide(["--smoke", "netflix"], () => true);
+        var acquireCalls = 0;
+
+        var decision = StartDecision.Decide(["--smoke", "netflix"], () =>
+        {
+            acquireCalls++;
+            return true;
+        });
+
+        Assert.Equal("netflix", Assert.IsType<StartDecision.Smoke>(decision).AppId);
+        Assert.Equal(1, acquireCalls);
+    }
+
+    [Theory]
+    [InlineData(" ", "appId „ ” nie jest w kebab-case (np. „netflix”, „plex-htpc”)")]
+    [InlineData("a b", "appId „a b” nie jest w kebab-case (np. „netflix”, „plex-htpc”)")]
+    [InlineData("Netflix-PL", "appId „Netflix-PL” nie jest w kebab-case (np. „netflix”, „plex-htpc”)")]
+    [InlineData("netflix\n", "appId „netflix\n” nie jest w kebab-case (np. „netflix”, „plex-htpc”)")]
+    [InlineData("a--b", "appId „a--b” nie jest w kebab-case (np. „netflix”, „plex-htpc”)")]
+    [InlineData("a-", "appId „a-” nie jest w kebab-case (np. „netflix”, „plex-htpc”)")]
+    [InlineData("1a", "appId „1a” nie jest w kebab-case (np. „netflix”, „plex-htpc”)")]
+    [InlineData("", "appId nie może być pusty")]
+    [InlineData("-x", "appId nie może zaczynać się od '-'")]
+    public void Bad_smoke_app_id_exits_invalid_without_touching_the_mutex(string appId, string reason)
+    {
+        var acquireCalls = 0;
+
+        var decision = StartDecision.Decide(["--smoke", appId], () =>
+        {
+            acquireCalls++;
+            return true;
+        });
 
         var exit = Assert.IsType<StartDecision.Exit>(decision);
-        Assert.Equal(ExitCode.Unsupported, exit.Code);
-        Assert.Equal(LogLevel.Warn, exit.Level);
-        Assert.Equal("modeUnsupported", exit.Msg);
-        Assert.Equal("smoke", exit.Data["mode"]);
-        Assert.Equal("netflix", exit.Data["appId"]);
+        Assert.Equal(ExitCode.InvalidArguments, exit.Code);
+        Assert.Equal("invalidArguments", exit.Msg);
+        Assert.Equal(reason, exit.Data["reason"]);
+        Assert.Equal(0, acquireCalls);
     }
 
     [Fact]

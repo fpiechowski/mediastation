@@ -24,6 +24,12 @@ public abstract record StartDecision
     /// </summary>
     public sealed record CalibrateInput : StartDecision;
 
+    /// <summary>
+    /// Smoke test aplikacji (AD-13): prawdziwy BrowserHost i driver do <c>hello</c>, bez shella i Orchestratora,
+    /// zakończony wpisem <c>smokeReport</c> i kodem wyjścia.
+    /// </summary>
+    public sealed record Smoke(string AppId) : StartDecision;
+
     /// <summary>Zakończenie procesu z wpisem logu <paramref name="Msg"/> i kodem <paramref name="Code"/>.</summary>
     public sealed record Exit(
         ExitCode Code,
@@ -60,23 +66,14 @@ public abstract record StartDecision
                 new Dictionary<string, object?> { ["mode"] = mode.LogName });
         }
 
-        if (mode is CliMode.Run)
+        // Jawne ramię każdego trybu: nowy tryb bez ramienia nie może po cichu otworzyć shella.
+        return mode switch
         {
-            return new Run();
-        }
-
-        if (mode is CliMode.CalibrateInput)
-        {
-            return new CalibrateInput();
-        }
-
-        var data = new Dictionary<string, object?> { ["mode"] = mode.LogName };
-        if (mode is CliMode.Smoke smoke)
-        {
-            data["appId"] = smoke.AppId;
-        }
-
-        return new Exit(ExitCode.Unsupported, LogLevel.Warn, "modeUnsupported", data);
+            CliMode.Run => new Run(),
+            CliMode.CalibrateInput => new CalibrateInput(),
+            CliMode.Smoke smoke => new Smoke(smoke.AppId),
+            _ => throw new InvalidOperationException($"Tryb {mode.LogName} nie ma decyzji startu."),
+        };
     }
 
     /// <summary>

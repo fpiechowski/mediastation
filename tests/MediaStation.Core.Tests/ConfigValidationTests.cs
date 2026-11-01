@@ -1,5 +1,7 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using MediaStation.Core.Cli;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Input;
@@ -632,6 +634,35 @@ public class ConfigValidationTests
     {
         Loaded(apps: AppsJson(
             $$"""{ "type": "web", "id": "netflix", "category": "video", "title": "T", "icon": "i.png", "service": "{{service}}", "browser": "edge", "cdpPort": 9222 }"""));
+    }
+
+    [Theory]
+    [InlineData("netflix", true)]
+    [InlineData("plex-htpc", true)]
+    [InlineData("moonlight-pc2", true)]
+    [InlineData(" ", false)]
+    [InlineData("a b", false)]
+    [InlineData("Netflix-PL", false)]
+    [InlineData("netflix\n", false)]
+    [InlineData("a--b", false)]
+    [InlineData("a-", false)]
+    [InlineData("1a", false)]
+    [InlineData("-x", false)]
+    [InlineData("", false)]
+    public void The_same_app_id_gets_the_same_verdict_from_the_cli_and_from_apps_json(string id, bool valid)
+    {
+        // JSON przez serializer: surowe „\n” dałoby błąd struktury zamiast werdyktu reguły `id`.
+        var result = Validate(apps: AppsJson(
+            $$"""{ "type": "web", "id": {{JsonSerializer.Serialize(id)}}, "category": "video", "title": "T", "icon": "i.png", "service": "netflix", "browser": "edge", "cdpPort": 9222 }"""));
+        var cli = CliArgs.Parse(["--smoke", id]);
+
+        Assert.Equal(valid, cli is CliParseResult.Parsed);
+        Assert.Equal(valid, result.Config is not null);
+        Assert.Equal(valid, AppIdRule.IsValid(id));
+        if (!valid)
+        {
+            Assert.Equal("$.apps[0].id", Assert.Single(result.Errors).Path);
+        }
     }
 
     [Fact]

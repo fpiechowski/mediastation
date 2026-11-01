@@ -15,6 +15,7 @@ using MediaStation.App.Platform.Input;
 using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
 using MediaStation.App.Shell;
+using MediaStation.App.Smoke;
 using MediaStation.Core.Cli;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -91,6 +92,12 @@ public static class CompositionRoot
             // logu to stop także na ścieżce złego configu i porażki huba.
             var code = StartCalibration(app, log, time);
             app.Shutdown((int)code);
+            return;
+        }
+
+        if (decision is StartDecision.Smoke smoke)
+        {
+            StartSmoke(app, log, time, smoke.AppId);
             return;
         }
 
@@ -201,6 +208,24 @@ public static class CompositionRoot
         {
             hub?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Tryb <c>--smoke</c> (AD-13): prawdziwy BrowserHost bez shella i Orchestratora. Praca idzie w tle, a wątek UI wraca
+    /// do pompy, bo proces bez okna żyje do jawnego <c>Shutdown</c>. Każdy przebieg kończy się jednym wpisem
+    /// <c>smokeReport</c>, a po nim <c>stop</c> z tym samym kodem.
+    /// </summary>
+    private static void StartSmoke(Application app, ILog log, TimeProvider time, string appId)
+    {
+        AttachStopLogging(app, log);
+
+        _ = Task.Run(() => SmokeMode.RunAsync(
+            log,
+            time,
+            appId,
+            () => LoadConfig(log),
+            (config, post) => CreateWebHost(log, config, time, post),
+            code => app.Dispatcher.BeginInvoke(() => app.Shutdown(code))));
     }
 
     /// <summary>Tryb główny: config (I/O tylko w App), walidacja w Core, snapshot i okno shella.</summary>

@@ -77,6 +77,8 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\DevHarness\DevHarnessHostPort.cs" Link="App\DevHarnessHostPort.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\DevHarness\HarnessMoonlight.cs" Link="App\HarnessMoonlight.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\DevHarness\HarnessWait.cs" Link="App\HarnessWait.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Smoke\SmokeMode.cs" Link="App\SmokeMode.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Smoke\SmokeRunner.cs" Link="App\SmokeRunner.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellMessageGate.cs" Link="App\ShellMessageGate.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellNavigationPolicy.cs" Link="App\ShellNavigationPolicy.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellOutbox.cs" Link="App\ShellOutbox.cs" />
