@@ -40,7 +40,7 @@ function setUp(initial: PageScreen | null = null, onTick?: ServiceDriver['onTick
   const onScreen = vi.fn<ServiceDriver['onScreen']>();
   const sent: PageScreen[] = [];
   const win = fakeWindow();
-  const api: DriverApi = { document: win.document, focus, history: { length: 1, back: () => {} }, navigate: () => {}, trustedKey: () => {} };
+  const api: DriverApi = { document: win.document, focus, history: { length: 1, back: () => {} }, navigate: () => {}, reloadPaused: () => false, trustedKey: () => {} };
   const driver: ServiceDriver = { onAction: () => {}, onBack: () => true, recognizeScreen: recognize, onScreen, passesRawKeys: () => false };
   if (onTick !== undefined) driver.onTick = onTick;
   const watch = watchScreens(win, driver, api, (screen) => sent.push(screen));

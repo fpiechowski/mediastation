@@ -77,6 +77,8 @@ function testWindow(): PageWindow {
       return window.location.pathname;
     },
     assign: (path: string) => assign(path),
+    // Reload na ekranie błędu to też nawigacja, więc `expectNoNavigation` ma go widzieć.
+    replace: (path: string) => assign(path),
   };
   const history = {
     get length() {
@@ -132,6 +134,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   window.innerWidth = VIEWPORT;
   document.defaultView!.localStorage.clear();
+  // jsdom nie nawiguje, więc znacznik przeładowania przeżyłby do następnego testu i uzbroił trzymanie.
+  document.defaultView!.sessionStorage.clear();
   clicks = [];
   sent = [];
   historyLength = 2;
@@ -158,6 +162,8 @@ describe('`root`: `handled:false`, bez kliku i nawigacji, ring bez zmian', () =>
     ['limit', limitFixture, '/watch/1'],
     ['error', errorFixture, '/watch/1'],
   ])('%s', async (_name, html, path) => {
+    // Ten adres przeładował się przed chwilą, więc `error` zostaje na stronie; Back przy pierwszym przeładowaniu sprawdza page-error.test.ts.
+    window.sessionStorage.setItem('ms-paused-reload', JSON.stringify({ path, at: Date.now(), pending: false }));
     await startOn(html, path);
     const ring = ringed();
 

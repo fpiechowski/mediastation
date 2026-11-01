@@ -399,6 +399,79 @@ describe('trzymanie poza adresem odtwarzania', () => {
   });
 });
 
+describe('`hold`: dokument po przeładowaniu, bez `pause`', () => {
+  it('usługa bez drivera albo bez `holdsPause`: bez trzymania', () => {
+    const first = fakeWindow();
+    createPause(first.win, undefined).hold();
+    const second = fakeWindow();
+    createPause(second.win, {}).hold();
+
+    expect(first.listening() + second.listening()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('bez `<video>`: czeka dalej, a wideo, które ruszy później, stoi', () => {
+    const page = fakeWindow();
+    createPause(page.win, holds).hold();
+    vi.advanceTimersByTime(PAUSE_HOLD_MS + 60_000);
+    expect(vi.getTimerCount()).toBe(1);
+
+    const video = fakeVideo();
+    page.setVideos(video);
+    page.fire('playing');
+
+    expect(video.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('30 s liczy się od pierwszego wideo, także wideo obecnego od razu', () => {
+    const page = fakeWindow();
+    const video = fakeVideo();
+    page.setVideos(video);
+    createPause(page.win, holds).hold();
+    // Pierwsze sprawdzenie widzi wideo po `PAUSE_CHECK_MS`, więc od niego liczy się termin.
+    vi.advanceTimersByTime(PAUSE_CHECK_MS);
+    expect(video.pause).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(PAUSE_HOLD_MS - PAUSE_CHECK_MS);
+    video.paused = false;
+    page.fire('play');
+    expect(video.pause).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(PAUSE_CHECK_MS);
+    assertReleased(page);
+  });
+
+  it('poza adresem odtwarzania niczego nie zatrzymuje i kończy się po 30 s', () => {
+    const page = fakeWindow('/browse');
+    const preview = fakeVideo();
+    page.setVideos(preview);
+    createPause(page.win, holds).hold();
+
+    page.fire('playing');
+    vi.advanceTimersByTime(PAUSE_HOLD_MS);
+
+    expect(preview.pause).not.toHaveBeenCalled();
+    assertReleased(page);
+  });
+
+  it('`release` i `pagehide` kończą je jak po `pause`, a `pause` w trakcie nie dokłada nasłuchu', () => {
+    const first = fakeWindow();
+    const control = createPause(first.win, holds);
+    control.hold();
+    const listening = first.listening();
+    control.pause();
+    expect(first.listening()).toBe(listening);
+    expect(vi.getTimerCount()).toBe(1);
+    control.release();
+    assertReleased(first);
+
+    const second = fakeWindow();
+    createPause(second.win, holds).hold();
+    second.pagehide();
+    assertReleased(second);
+  });
+});
+
 describe('koniec trzymania', () => {
   it.each([
     ['release', (control: ReturnType<typeof createPause>) => control.release()],

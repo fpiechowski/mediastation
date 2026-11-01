@@ -10,8 +10,8 @@
     stays off. While `foreground.lock` of the pause measurement names a live process the script waits.
 
     The check is strictly separate from the product: CDP connections with `Runtime.evaluate` only, never `Runtime.enable`, and one
-    `Network.clearBrowserCookies` on the copy. Navigation is `location.assign` and clicks of this probe; the product does not
-    navigate. /watch goes only to the title of a `progress-card`, because a new title would enter the account's history.
+    `Network.clearBrowserCookies` on the copy. Navigation is `location.assign` and clicks of this probe; the product navigates
+    only in the reload of step 7. /watch goes only to the title of a `progress-card`, because a new title would enter the account's history.
     Titles, profile names, ids and addresses do not reach `measurements.jsonl`: only the screen name and `root` do.
 
       1. Start: OK on the tile, first `pageHello`, then `profiles`, root true. No gate: the step is not applicable.
@@ -25,10 +25,11 @@
       6. Only with a `progress-card`: /watch/<jbv>: `watch`, root false, `visibilityState` and the `video` element are recorded,
          after 3 s /browse. Then inside one document the card, the modal's play button: `watch`, `history.back()`: `modal`, in
          some runs after `browse` for a moment, and its close button: `browse`. Without the card: not applicable, and no title starts.
-      7. /watch/1: `error`, root true. Back to /browse. /definitely-not-a-page: `error`, root true. Back to /browse.
+      7. /watch/1: `error`, root true, and the driver's reload of that address gives `error` once more in a new document (story 7.18). Back to /browse.
+         /definitely-not-a-page: `error`, root true. Back to /browse.
       8. `Network.clearBrowserCookies` on this copy, /browse: `error`, root true, about 10 s after `pageHello`, on the login page.
       9. Home: foreground>background. The full sequence of name and root goes to `measurements.jsonl`. It must equal the expected
-         entries exactly, with two tolerances: `watch`, root false, directly next to the `error` of /watch/1, and the optional
+         entries exactly, with two tolerances: `watch`, root false, directly next to each `error` of /watch/1, and the optional
          `browse` of step `watch-history-back`, which may be missing but not replaced by anything else. No document logs
          the same screen twice in a row (a new document starts over, so `pageHello` separates), `pageMessageRejected` 0,
          `webdriver` false, no warn or error in the log except `appIconMissing`. `limit` is not applicable, because it cannot
@@ -437,14 +438,14 @@ function Click-AndWait {
 
 function Get-SequenceMismatch {
     # Empty when the log equals the expected entries. Two tolerances: `watch`, root false, directly next to the `error` of
-    # step `watch-bad-id`, because that document shows its loading view before the error and again as it goes away; and an
-    # entry marked `optional`, which may be missing but may not be replaced by anything other than the entry after it.
+    # steps `watch-bad-id` and `watch-bad-id-reloaded`, because each of those documents shows its loading view before the error and again
+    # as it goes away; and an entry marked `optional`, which may be missing but may not be replaced by anything other than the entry after it.
     param([object[]]$Actual, [object[]]$Wanted)
     $at = 0
     $isExtraWatch = { param($Index) $Index -lt $Actual.Count -and $Actual[$Index].name -ceq 'watch' -and $Actual[$Index].root -eq $false }
     foreach ($want in $Wanted) {
         if ($want.optional -eq $true -and ($at -ge $Actual.Count -or $Actual[$at].name -cne $want.name -or $Actual[$at].root -ne $want.root)) { continue }
-        $tolerant = $want.step -ceq 'watch-bad-id'
+        $tolerant = @('watch-bad-id', 'watch-bad-id-reloaded') -ccontains $want.step
         if ($tolerant -and (& $isExtraWatch $at)) { $at++ }
         if ($at -ge $Actual.Count) { return "step $($want.step): no entry, expected $($want.name)/$($want.root)" }
         if ($Actual[$at].name -cne $want.name -or $Actual[$at].root -ne $want.root) { return "step $($want.step): entry $at is $($Actual[$at].name)/$($Actual[$at].root), expected $($want.name)/$($want.root)" }
@@ -645,9 +646,15 @@ try {
         Note 'step 6: not applicable, no progress-card'
     }
 
-    # 7. Real error pages. /browse between them, so the log has no two equal entries in a row even across documents.
+    # 7. Real error pages. /browse between them, so across documents only the reload of /watch/1 repeats an entry.
     Note '=== 7. error pages ==='
+    $mark = @(Get-ScreenEntries -App $app).Count
     Go-AndWait -App $app -Step 'watch-bad-id' -Path '/watch/1' -Name 'error' -Root $true
+    # The error reloads this address (story 7.18). /browse waits for the error of that new document, or two `location.assign` race.
+    $newEntries = @(Get-ScreenEntries -App $app | Select-Object -Skip $mark)
+    $firstError = 0
+    while ($firstError -lt $newEntries.Count -and $newEntries[$firstError].data.name -cne 'error') { $firstError++ }
+    Wait-Screen -App $app -Step 'watch-bad-id-reloaded' -Name 'error' -Root $true -Mark ($mark + $firstError + 1)
     Go-AndWait -App $app -Step 'watch-bad-id-back' -Path '/browse' -Name 'browse' -Root $true
     Go-AndWait -App $app -Step 'unknown-path' -Path '/definitely-not-a-page' -Name 'error' -Root $true
     Go-AndWait -App $app -Step 'unknown-path-back' -Path '/browse' -Name 'browse' -Root $true

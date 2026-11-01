@@ -11,6 +11,8 @@ export interface DriverApi {
   readonly history: Pick<History, 'length' | 'back'>;
   /** Nowy dokument pod ścieżką z tej samej strony. */
   navigate(path: string): void;
+  /** Nowy dokument pod ścieżką. Stoi do OK na pozycji pamiętanej przez usługę tylko w driverze z `holdsPause`, bo bez tej metody runtime nie trzyma. `false` bez przejścia: ten adres przeładował się przed chwilą albo nie ma gdzie zapisać znacznika. */
+  reloadPaused(path: string): boolean;
   /** Prośba o zaufany klawisz; host wykona tylko klawisz z zamkniętej listy (AD-7). */
   trustedKey(key: string): void;
 }

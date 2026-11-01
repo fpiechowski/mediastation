@@ -2,6 +2,7 @@
 // Odpowiedź idzie od razu, a każde `pause` w usłudze z `holdsPause` uzbraja trzymanie: odtwarzacz może ruszyć później, po cichym reloadzie, po wolnym starcie albo jako następny odcinek po odliczaniu.
 // `holdsPause` jest czytane przy każdym sprawdzeniu. Gdy daje `false`, nic nie jest zatrzymywane, więc podgląd na `/browse` gra, a trzymanie kończy się 30 s po `pause`.
 // Na adresie odtwarzania bez wideo trzymanie czeka dalej, a 30 s liczy się od pierwszego wideo. Trzymanie kończy też OK, `resume` i `pagehide`.
+// Trzymanie uzbraja też dokument po przeładowaniu ze znacznikiem (paused-reload.ts), bez `pause` i bez odpowiedzi.
 import type { PagePauseResult } from '../../contracts/generated/page-pause-result';
 import type { ScreenContext, ServiceDriver } from './driver';
 
@@ -22,6 +23,8 @@ export interface PauseWindow extends ScreenContext {
 export interface PauseControl {
   /** Zatrzymuje każde wideo; wyjątek `<video>` rzuca dalej, więc `deliver` odpowiada `error`, bez `pauseResult`. */
   pause(): PagePauseResult;
+  /** Uzbraja trzymanie bez `pause`: 30 s liczy się od pierwszego wideo. Usługa bez `holdsPause` nie trzyma. */
+  hold(): void;
   /** Kończy trzymanie i wznawia wideo; bez `<video>` nic. */
   resume(): void;
   /** Kończy trzymanie bez ruszania wideo: OK ma działać na tym, co widać. */
@@ -97,6 +100,9 @@ export function createPause(win: PauseWindow, driver: Pick<ServiceDriver, 'holds
       if (first === undefined) return { paused: true, position: null };
       const position = first.currentTime;
       return { paused: found.every((video) => video.paused), position: Number.isFinite(position) && position >= 0 ? position : null };
+    },
+    hold() {
+      if (driver?.holdsPause !== undefined) arm(false);
     },
     resume() {
       release();

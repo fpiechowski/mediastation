@@ -114,6 +114,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   window.innerWidth = VIEWPORT;
   document.defaultView!.localStorage.clear();
+  // jsdom nie nawiguje, więc znacznik przeładowania przeżyłby do następnego testu i uzbroił trzymanie.
+  document.defaultView!.sessionStorage.clear();
   clicks = [];
   focusins = [];
   pageErrors = [];

@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Story 7.17 check (AD-5, AD-7, AD-14): leaving Netflix stops the episode, and OK resumes it with `video.play()`, live on this machine,
-    on a copy of the Netflix profile.
+    Story 7.17 and 7.18 check (AD-5, AD-6, AD-7, AD-14): leaving Netflix stops the episode, OK resumes it with `video.play()`, and an error screen on
+    /watch/<id> reloads that address with the episode standing until OK, live on this machine, on a copy of the Netflix profile.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. The published app is copied to %TEMP% and runs a throwaway web tile `netflix-pause-check`
@@ -36,11 +36,19 @@
          `loadingRan` false.
      8b. Back on the tile inside the wait of a hung page: Home, and OK on the tile before the deadline, so the rest of the leave and the activation go out together.
          The window ends on top and not minimized, and the tile does not leave again. An OK that misses the wait leaves `returnRan` false. When the thread is free the video stands, and OK resumes it.
+     8c. An error screen on the playing title (story 7.18), with the app on top: the structure of fixtures/error.html goes into the player, because a real D7361 needs 30 min of
+         SW_HIDE, which this check may not use. First the probe adds `?ms=1` with `history.replaceState` and reads `history.length`, because only an address with parameters tells
+         `location.replace` from `location.assign`. `pageScreen {error}`, a new document, one more `pageHello`, the same pathname (compared here, never written), the same `history.length`, the window on top and not
+         minimized, no state change of the tile. For the last 5 s of -ReloadWatchSeconds nothing plays and `t` stands, no further than 60 s from the position before the error. OK resumes
+         it with no key. How many samples caught it playing is in the evidence; hearing it belongs to the epic's acceptance.
+     8d. The same address again: the view goes in, one more `pageScreen {error}`, 8 s with no new `pageHello`, the page stays on it with the ring on the main action. The probe takes the view out and the video plays on.
+     8e. The same on a hidden page: the probe deletes the marker from `sessionStorage`, Home, the view goes in, one more `pageHello`, the same `history.length`, `pauseResolved {outcome: staleAnswer}`, the samples as in 8c.
+         The window stays minimized, with no state change of the tile after the leave. Back from the tile, 5 s of standing, OK resumes.
       9. The way back: Home, `netflix...seek` to the position of step 2 and `video.pause()`. More than 5 s from it is a FAIL saying the account
          needs checking.
      10. Log: `pageMessageRejected` 0, `trustedKeyDispatched` only the one of step 5, no warn or error except `appIconMissing` and that timeout.
 
-    -ReloadWatchSeconds reaches past the page's 30 s hold, so the last 5 s of steps 7 and 8 show a video that nothing holds any more.
+    -ReloadWatchSeconds reaches past the page's 30 s hold, so the last 5 s of steps 7, 8, 8c and 8e show a video that nothing holds any more.
 
     A broken CDP on Home is not run here: breaking the socket live needs elevation (tools/check-browserhost-cdp-reset.ps1). `BrowserHostTests.Pause` and
     `OrchestratorLeaveTests` cover it on the same code. A real sleep, Alt+Tab and the TV belong to the epic's acceptance on UM760.
@@ -83,6 +91,8 @@ $ConfirmMs = 500
 # The hook, the loop and the executor between the key and the entry, on a machine busy with a player.
 $ShellMaxMs = 400
 $HideMarginMs = 400
+# Step 8c: Netflix remembers the position, and the plan of story 7.18 allows this much. More is a problem, not a reason to widen it without an entry in the plan.
+$PageErrorMaxDriftSeconds = 60
 
 function Get-HomeProblems {
     # Step 3. The indexes are positions of the entries after Home in the log; -1 is no entry.
@@ -184,6 +194,41 @@ function Get-LoadedHoldProblems {
     return $found.ToArray()
 }
 
+function Get-PageErrorProblems {
+    # Steps 8c to 8e. `foreground` and `background` are a reload, `guard` is none. `drift` is the distance in seconds from the position before the error, $null with no video
+    # in the last samples, which only a hidden window may give.
+    param([object]$Step, [ValidateSet('foreground', 'guard', 'background')][string]$Kind)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Kind -ceq 'guard') {
+        if ($Step.screens -ne 1) { $found.Add("page error, guard: pageScreen error +$($Step.screens), expected +1") }
+        if ($Step.hellos -ne 0) { $found.Add("page error, guard: pageHello +$($Step.hellos), expected +0") }
+        if ($Step.stayed -ne $true) { $found.Add('page error, guard: the page did not stay on the error screen') }
+        if ($Step.ring -ne $true) { $found.Add('page error, guard: no ring on the main action') }
+        if ($Step.playing -ne $true) { $found.Add('page error, guard: the video does not play on after the view went away') }
+        return $found.ToArray()
+    }
+    if ($Step.screens -lt 1) { $found.Add("page error, ${Kind}: no pageScreen error") }
+    if ($Step.hellos -ne 1) { $found.Add("page error, ${Kind}: pageHello +$($Step.hellos), expected +1") }
+    if ($Step.newDocument -ne $true) { $found.Add("page error, ${Kind}: no new document") }
+    if ($Step.samePath -ne $true) { $found.Add("page error, ${Kind}: the new document is at another address") }
+    if ($Step.historyDelta -ne 0) { $found.Add("page error, ${Kind}: history.length +$($Step.historyDelta), expected +0") }
+    if ($null -eq $Step.drift) {
+        if ($Kind -ceq 'foreground') { $found.Add('page error, foreground: no video in the last samples') }
+    }
+    elseif ([math]::Abs([double]$Step.drift) -gt $PageErrorMaxDriftSeconds) { $found.Add("page error, ${Kind}: t is $($Step.drift) s from the position before the error, expected at most $PageErrorMaxDriftSeconds") }
+    if ($Kind -ceq 'foreground') {
+        if ($Step.onTop -ne $true) { $found.Add('page error, foreground: the window is not on top') }
+        if ($Step.iconic -ne $false) { $found.Add('page error, foreground: the window is minimized') }
+        if ($Step.stateChanges -ne 0) { $found.Add("page error, foreground: $($Step.stateChanges) state changes of the tile, expected 0") }
+    }
+    else {
+        if ($Step.stale -ne $true) { $found.Add('page error, background: no pauseResolved {outcome: staleAnswer} after the hello') }
+        if ($Step.iconic -ne $true) { $found.Add('page error, background: the window is not minimized') }
+        if ($Step.stateChanges -ne 0) { $found.Add("page error, background: $($Step.stateChanges) state changes of the tile, expected 0") }
+    }
+    return $found.ToArray()
+}
+
 function Get-ReloadProblems {
     # Step 7. The indexes are positions of the entries after the wake; -1 is no entry.
     param([object]$Step)
@@ -236,6 +281,9 @@ function Invoke-SelfTest {
     $goodRestore = @{ sought = $true; offset = 1.5 }
     $goodReload = @{ reloadedAt = 2; helloAt = 4; readyAt = 5; resolvedAt = 8; outcome = 'staleAnswer' }
     $goodLoaded = @(@{ video = $false; paused = $null; t = $null }, @{ video = $true; paused = $true; t = 50.0 }, @{ video = $true; paused = $true; t = 50.1 })
+    $goodPageError = @{ screens = 1; hellos = 1; newDocument = $true; samePath = $true; historyDelta = 0; drift = -12.5; onTop = $true; iconic = $false; stateChanges = 0 }
+    $goodGuard = @{ screens = 1; hellos = 0; stayed = $true; ring = $true; playing = $true }
+    $goodHidden = @{ screens = 1; hellos = 1; newDocument = $true; samePath = $true; historyDelta = 0; drift = $null; stale = $true; iconic = $true; stateChanges = 0 }
     $goodLog = @(@{ level = 'info'; msg = 'pauseResolved'; outcome = 'paused' }, @{ level = 'warn'; msg = 'appIconMissing' }, @{ level = 'warn'; msg = 'pauseResolved'; outcome = 'timeout' })
     $with = { param($Base, $Name, $Value) $copy = $Base.Clone(); $copy[$Name] = $Value; $copy }
 
@@ -282,6 +330,34 @@ function Invoke-SelfTest {
         @{ name = 'loaded: no video at all passes'; expect = 0; run = { Get-LoadedHoldProblems -Samples @($goodLoaded[0], $goodLoaded[0], $goodLoaded[0]) -Step 'reload' } },
         @{ name = 'loaded: playing'; expect = 1; run = { Get-LoadedHoldProblems -Samples @($goodLoaded[0], $goodLoaded[1], @{ video = $true; paused = $false; t = 50.1 }) -Step 'reload' } },
         @{ name = 'loaded: t moves'; expect = 1; run = { Get-LoadedHoldProblems -Samples @($goodLoaded[0], $goodLoaded[1], @{ video = $true; paused = $true; t = 58.0 }) -Step 'reload' } },
+        @{ name = 'page error passes'; expect = 0; run = { Get-PageErrorProblems -Step $goodPageError -Kind 'foreground' } },
+        @{ name = 'page error: no screen'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'screens' 0) -Kind 'foreground' } },
+        @{ name = 'page error: no new hello'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'hellos' 0) -Kind 'foreground' } },
+        @{ name = 'page error: two reloads'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'hellos' 2) -Kind 'foreground' } },
+        @{ name = 'page error: the old document'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'newDocument' $false) -Kind 'foreground' } },
+        @{ name = 'page error: another address'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'samePath' $false) -Kind 'foreground' } },
+        @{ name = 'page error: a new history entry'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'historyDelta' 1) -Kind 'foreground' } },
+        @{ name = 'page error: history not read'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'historyDelta' $null) -Kind 'foreground' } },
+        @{ name = 'page error: the limit of the distance'; expect = 0; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'drift' ([double]-60)) -Kind 'foreground' } },
+        @{ name = 'page error: too far back'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'drift' ([double]-60.5)) -Kind 'foreground' } },
+        @{ name = 'page error: too far ahead'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'drift' ([double]61)) -Kind 'foreground' } },
+        @{ name = 'page error: no video on top'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'drift' $null) -Kind 'foreground' } },
+        @{ name = 'page error: not on top'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'onTop' $false) -Kind 'foreground' } },
+        @{ name = 'page error: minimized'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'iconic' $true) -Kind 'foreground' } },
+        @{ name = 'page error: a state change'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodPageError 'stateChanges' 1) -Kind 'foreground' } },
+        @{ name = 'page error guard passes'; expect = 0; run = { Get-PageErrorProblems -Step $goodGuard -Kind 'guard' } },
+        @{ name = 'page error guard: no screen'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodGuard 'screens' 0) -Kind 'guard' } },
+        @{ name = 'page error guard: it reloaded'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodGuard 'hellos' 1) -Kind 'guard' } },
+        @{ name = 'page error guard: the page left the screen'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodGuard 'stayed' $false) -Kind 'guard' } },
+        @{ name = 'page error guard: no ring'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodGuard 'ring' $false) -Kind 'guard' } },
+        @{ name = 'page error guard: the video stopped'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodGuard 'playing' $false) -Kind 'guard' } },
+        @{ name = 'page error hidden passes, with no video'; expect = 0; run = { Get-PageErrorProblems -Step $goodHidden -Kind 'background' } },
+        @{ name = 'page error hidden: no new hello'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodHidden 'hellos' 0) -Kind 'background' } },
+        @{ name = 'page error hidden: a new history entry'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodHidden 'historyDelta' 1) -Kind 'background' } },
+        @{ name = 'page error hidden: not minimized'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodHidden 'iconic' $false) -Kind 'background' } },
+        @{ name = 'page error hidden: a state change'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodHidden 'stateChanges' 1) -Kind 'background' } },
+        @{ name = 'page error hidden: too far'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodHidden 'drift' ([double]-90)) -Kind 'background' } },
+        @{ name = 'page error hidden: no stale answer'; expect = 1; run = { Get-PageErrorProblems -Step (& $with $goodHidden 'stale' $false) -Kind 'background' } },
         @{ name = 'restore passes'; expect = 0; run = { Get-RestoreProblems -Step $goodRestore } },
         @{ name = 'restore: far off'; expect = 1; run = { Get-RestoreProblems -Step (& $with $goodRestore 'offset' 9) } },
         @{ name = 'restore: no seek'; expect = 1; run = { Get-RestoreProblems -Step (& $with $goodRestore 'sought' $false) } },
@@ -375,6 +451,7 @@ $script:loadingRan = $false
 $script:toggleRan = $false
 $script:returnRan = $false
 $script:returnTimeouts = 0
+$script:pageErrorRan = $false
 
 # Guard: this script only ever writes to its own copy of the profile.
 function Assert-OwnProfile {
@@ -686,6 +763,28 @@ $SeekTemplate = @'
 (() => { try { const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer; const ids = v.getAllPlayerSessionIds(); v.getVideoPlayerBySessionId(ids.find((i) => i.indexOf('watch') === 0) || ids[0]).seek(__MS__); return true; } catch (e) { return false; } })()
 '@
 $PauseExpression = "(()=>{const v=document.querySelector('video');if(v)v.pause();return !!v;})()"
+# The structure of web/page/drivers/netflix/fixtures/error.html with its placeholders, on top of the player. createElement, because Trusted Types can refuse innerHTML on a page.
+$InsertErrorExpression = @'
+(() => {
+  const view = document.querySelector('[data-uia="watch-video"]');
+  if (!view) return false;
+  const make = (tag, className, parent, text) => { const e = document.createElement(tag); if (className) e.className = className; if (text) e.textContent = text; parent.appendChild(e); return e; };
+  const root = make('div', 'watch-video--error-view', view);
+  root.setAttribute('data-ms-check-error', '1');
+  root.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#000;color:#fff';
+  const content = make('div', 'error-page--content', make('div', 'error-page player', root));
+  make('h1', '', content, 'Akcja 3');
+  make('div', 'error-page--content--body', content, 'Akcja 2');
+  const link = make('a', '', make('div', 'error-page--content--buttons', content));
+  link.href = '/';
+  link.tabIndex = -1;
+  make('button', '', link, 'Akcja 1').type = 'button';
+  return true;
+})()
+'@
+$ErrorViewExpression = "JSON.stringify((()=>{const b=document.querySelector('[data-ms-check-error] .error-page--content--buttons button');return {stayed:!!b,ring:!!b&&b.style.getPropertyValue('box-shadow')!==''};})())"
+$RemoveErrorExpression = "(()=>{const e=document.querySelector('[data-ms-check-error]');if(e)e.remove();return !!e;})()"
+$DropReloadMarkExpression = "sessionStorage.removeItem('ms-paused-reload');true"
 $CardsExpression = "JSON.stringify([...document.querySelectorAll('a[data-uia=""progress-card""]')].map((a)=>new URL(a.href).searchParams.get('jbv')).filter(Boolean))"
 
 function Get-Probe { try { return (Invoke-PageEvaluate -Expression $ProbeExpression) | ConvertFrom-Json } catch { return $null } }
@@ -784,6 +883,41 @@ function Test-OkResumes {
     Note ("{0}: {1}" -f $Step, ($resume | ConvertTo-Json -Compress))
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-resume"; step = $resume })
     Add-Problems (Get-ResumeProblems -Step $resume)
+}
+
+function Get-ErrorScreens { param($App) return @(Get-RunEntries -ProcessId $App.Id -Msg 'pageScreen' | Where-Object { $_.data.name -ceq 'error' }).Count }
+
+function Invoke-PageErrorReload {
+    # Steps 8c and 8e: the error view on the title, the new document at the same address, and its samples. Returns what Get-PageErrorProblems scores and the last samples.
+    # The address stays in this function: only the comparison leaves it.
+    param($App, [string]$Step)
+    $before = Get-Probe
+    if ($null -eq $before -or $before.video -ne $true) { throw "${Step}: no video before the error view" }
+    $mark = 'ms' + [Guid]::NewGuid().ToString('N')
+    [void](Invoke-PageEvaluate -Expression "document.documentElement.setAttribute('data-$mark','1');true")
+    $here = Invoke-PageEvaluate -Expression 'location.pathname'
+    Add-Secret $here
+    # A parameter makes the old address differ from the reload's, and only then `location.assign` adds an entry where `location.replace` does not.
+    [void](Invoke-PageEvaluate -Expression "history.replaceState(history.state,'',location.pathname+'?ms=1');true")
+    $historyBefore = [int](Invoke-PageEvaluate -Expression 'history.length')
+    $hellosMark = Get-Count -App $App -Msg 'pageHello'
+    $screensMark = Get-ErrorScreens -App $App
+    if ((Invoke-PageEvaluate -Expression $InsertErrorExpression) -ne $true) { throw "${Step}: no player to put the error view in" }
+    Note "${Step}: the error view went in"
+    [void](Wait-For -Seconds 30 -Condition { (Get-Count -App $App -Msg 'pageHello') -gt $hellosMark })
+    $newDocument = Wait-For -Seconds 15 -Condition { try { (Invoke-PageEvaluate -Expression "!document.documentElement.hasAttribute('data-$mark')") -eq $true } catch { $false } }
+    $there = try { Invoke-PageEvaluate -Expression 'location.pathname' } catch { $null }
+    $historyDelta = try { [int](Invoke-PageEvaluate -Expression 'history.length') - $historyBefore } catch { $null }
+    $all = @(Get-LoadedSamples -Seconds $ReloadWatchSeconds)
+    $last = @($all | Where-Object { $_.s -ge ($ReloadWatchSeconds - $HoldSeconds) })
+    $standing = @($last | Where-Object { $_.video -eq $true })
+    $drift = if ($standing.Count -gt 0) { [math]::Round([double]$standing[$standing.Count - 1].t - [double]$before.t, 2) } else { $null }
+    $caught = @($all | Where-Object { $_.video -eq $true -and $_.paused -eq $false }).Count
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Step; samples = $all; driftSeconds = $drift; caughtPlaying = $caught })
+    return @{
+        last = $last
+        step = @{ screens = (Get-ErrorScreens -App $App) - $screensMark; hellos = (Get-Count -App $App -Msg 'pageHello') - $hellosMark; newDocument = $newDocument; samePath = $there -ceq $here; historyDelta = $historyDelta; drift = $drift; caught = $caught; samples = $all.Count }
+    }
 }
 
 function Save-Evidence {
@@ -1241,6 +1375,65 @@ try {
     Test-OkResumes -App $app -Step 'return-in-wait'
     Assert-NoLimit -App $app
 
+    # 8c. An error screen on the title, with the app on top and playing (story 7.18).
+    Note '=== 8c. an error screen on top ==='
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $pageError = Invoke-PageErrorReload -App $app -Step 'page-error'
+    Assert-NoLimit -App $app
+    $pageErrorStep = $pageError.step
+    $pageErrorStep.onTop = (Get-Foreground).hwnd -eq $window.ToInt64()
+    $pageErrorStep.iconic = [bool]$native::IsIconic($window)
+    $pageErrorStep.stateChanges = (Get-Count -App $app -Msg 'appStateChanged') - $changesMark
+    Note ("page error: {0}" -f ($pageErrorStep | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-error-step'; step = $pageErrorStep })
+    Add-Problems (Get-PageErrorProblems -Step $pageErrorStep -Kind 'foreground')
+    Add-Problems (Get-LoadedHoldProblems -Samples $pageError.last -Step 'page-error')
+    Save-Evidence -Stage 'page-error' -Window $window
+    Test-OkResumes -App $app -Step 'page-error'
+    Assert-NoLimit -App $app
+
+    # 8d. The same address again: the guard holds, and the title plays on when the view goes away.
+    Note '=== 8d. the same address again ==='
+    $hellosMark = Get-Count -App $app -Msg 'pageHello'
+    $screensMark = Get-ErrorScreens -App $app
+    if ((Invoke-PageEvaluate -Expression $InsertErrorExpression) -ne $true) { throw 'page error, guard: no player to put the error view in' }
+    [void](Wait-For -Seconds 10 -Condition { (Get-ErrorScreens -App $app) -gt $screensMark })
+    Start-Sleep -Seconds 8
+    $view = (Invoke-PageEvaluate -Expression $ErrorViewExpression) | ConvertFrom-Json
+    Save-Evidence -Stage 'page-error-guard' -Window $window
+    [void](Invoke-PageEvaluate -Expression $RemoveErrorExpression)
+    $guardBefore = Get-Probe
+    $guardPlaying = Wait-For -Seconds 5 -Condition { $now = Get-Probe; $null -ne $now -and $null -ne $guardBefore -and $now.paused -eq $false -and [double]$now.t -gt ([double]$guardBefore.t + 0.5) }
+    $guardStep = @{ screens = (Get-ErrorScreens -App $app) - $screensMark; hellos = (Get-Count -App $app -Msg 'pageHello') - $hellosMark; stayed = $view.stayed; ring = $view.ring; playing = $guardPlaying }
+    Note ("page error, guard: {0}" -f ($guardStep | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-error-guard-step'; step = $guardStep })
+    Add-Problems (Get-PageErrorProblems -Step $guardStep -Kind 'guard')
+    Assert-NoLimit -App $app
+
+    # 8e. The same on a hidden page. The guard would refuse this address, so the probe deletes the marker first.
+    Note '=== 8e. an error screen on a hidden page ==='
+    [void](Invoke-PageEvaluate -Expression $DropReloadMarkExpression)
+    $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    Note 'injected home'
+    Send-Key -Vk $vks['home']
+    if (-not (Wait-Hidden -App $app -EntriesMark $entriesMark -ChangesMark $changesMark)) { Problem 'page error, background: the state change, mute and minimize did not all come within 5 s' }
+    [void](Wait-For -Seconds 3 -Condition { $now = Get-Probe; $null -ne $now -and $now.paused -eq $true })
+    $hiddenChangesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $pageErrorHidden = Invoke-PageErrorReload -App $app -Step 'page-error-hidden'
+    $hiddenStep = $pageErrorHidden.step
+    $hiddenStep.iconic = [bool]$native::IsIconic($window)
+    $hiddenStep.stateChanges = (Get-Count -App $app -Msg 'appStateChanged') - $hiddenChangesMark
+    Assert-NoLimit -App $app
+    $hiddenStep.stale = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark | Where-Object { $_.msg -ceq 'pauseResolved' -and $_.data.outcome -ceq 'staleAnswer' }).Count -ge 1
+    Note ("page error, background: {0}" -f ($hiddenStep | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-error-hidden-step'; step = $hiddenStep })
+    Add-Problems (Get-PageErrorProblems -Step $hiddenStep -Kind 'background')
+    Add-Problems (Get-LoadedHoldProblems -Samples $pageErrorHidden.last -Step 'page-error-hidden')
+    Test-Standing -App $app -Shell $shell -Window $window -Step 'page-error-hidden'
+    $script:pageErrorRan = $true
+    Assert-NoLimit -App $app
+
     # The way back runs on a tile in the background, like the rest of the leaving.
     $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
     $changesMark = Get-Count -App $app -Msg 'appStateChanged'
@@ -1248,7 +1441,7 @@ try {
     Send-Key -Vk $vks['home']
     if (-not (Wait-Hidden -App $app -EntriesMark $entriesMark -ChangesMark $changesMark)) { Problem 'final home: the state change, mute and minimize did not all come within 5 s' }
 
-    $summary = [ordered]@{ home = $homeStep; heldSeconds = $heldFor; samples = $samples.Count; resume = $resumeStep; toggle = $toggleStep; hung = $hungStep; reloadRan = $script:reloadRan; reload = $reloadStep; loadingRan = $script:loadingRan; returnRan = $script:returnRan; returnInWait = $returnStep }
+    $summary = [ordered]@{ home = $homeStep; heldSeconds = $heldFor; samples = $samples.Count; resume = $resumeStep; toggle = $toggleStep; hung = $hungStep; reloadRan = $script:reloadRan; reload = $reloadStep; loadingRan = $script:loadingRan; returnRan = $script:returnRan; returnInWait = $returnStep; pageErrorRan = $script:pageErrorRan; pageError = $pageErrorStep; pageErrorDriftSeconds = $pageErrorStep.drift; pageErrorGuard = $guardStep; pageErrorHidden = $hiddenStep }
 }
 catch {
     # Stop-NotApplicable leaves through here with its reason; anything else is a failure.
@@ -1340,5 +1533,5 @@ if ($script:notApplicable.Length -gt 0) {
 $reloadWords = if ($script:reloadRan) { 'a silent reload in the background stayed paused after its hello' } else { 'the silent reload did not fall into the window, so DW-67 and DW-69 have no live proof in this run' }
 $loadingWords = if ($script:loadingRan) { 'Home while /watch loaded left nothing playing' } else { 'the video was playable before the key, so DW-74 has no live proof in this run' }
 $returnWords = if ($script:returnRan) { 'a return inside the wait of a hung page ended with the window on top' } else { 'OK missed the wait of a hung page, so the return inside it has no live proof in this run' }
-Write-Host "VERDICT PASS: Home stopped the episode before mute and minimize, it stood for 5 s after the return from the tile, OK resumed it with video.play() and no key, a hung page held neither the shell nor, past the deadline, the rest of the leave, $reloadWords, $loadingWords, and $returnWords. The next OK after a resume stopped the video with one key, and the one after it started it with none." -ForegroundColor Green
+Write-Host "VERDICT PASS: Home stopped the episode before mute and minimize, it stood for 5 s after the return from the tile, OK resumed it with video.play() and no key, a hung page held neither the shell nor, past the deadline, the rest of the leave, $reloadWords, $loadingWords, and $returnWords. The next OK after a resume stopped the video with one key, and the one after it started it with none. An error screen on /watch reloaded that address with the window on top and the title standing until OK, the same address did not reload again, and the same on a hidden page stood after the return from the tile." -ForegroundColor Green
 exit 0
