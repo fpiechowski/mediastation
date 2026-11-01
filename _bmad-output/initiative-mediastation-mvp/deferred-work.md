@@ -947,3 +947,43 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-prepareclose-przechodzi-na
 severity: low
 reason: Problem istniał przed tym wpisem, a nie powstał przez niego. Przebieg z tego wpisu przeszedł dopiero z czystym `PSModulePath`, tak samo jak `tools/check-browserhost-reload.ps1`.
 status: open
+
+### DW-109: Epic-osk ma rozstrzygnąć automatyczną klawiaturę na świeżym `/search?q=` bez OK, bo autofokus Netflixa po pierwszym `screen` daje prawdziwe `textFocus {active:true}`.
+origin: spec-deferred 936b34a5b2f9
+location: web/page/runtime/text-focus.ts; _bmad-output/initiative-mediastation-mvp/tickets/epic-osk/epic-osk.md
+source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-przyjmuje-osk-active-plan.md`
+severity: medium
+reason: Pole naprawdę ma wtedy fokus, a AD-6 zostawia je do pierwszej strzałki. EXPERIENCE podaje jako wyzwalacz OK na polu, a kryterium 1 epic-osk otwiera OSK na `textFocus`. Ta kolejność jest pokryta tylko testami; próbki na żywo miały autofokus przed pierwszym `screen`, bez faktu.
+status: open
+
+### DW-110: Epic-osk ma zmierzyć fokus okna: pole z fokusem, Home, powrót oraz przełączenie z zewnątrz, bo `focusin` w czasie ustalania foreground jest ignorowany i nie wraca.
+origin: spec-deferred 9d32a588538b
+location: src/MediaStation.Core/Orchestrator/Orchestrator.TextFocus.cs; web/page/runtime/text-focus.ts
+source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-przyjmuje-osk-active-plan.md`
+severity: low
+reason: `focusout` przy utracie fokusu przez okno i `focusin` przy powrocie to założenie z zachowania Chromium, niezmierzone w tym wpisie. Przy Alt+Tab aplikacja jest jeszcze w `Background`, więc `true` dostaje `ignored`, a strona go nie powtórzy, bo `sent` już jest `true`. Wtedy `HasTextFocus` to `false` przy polu z fokusem, a OK nic nie robi do wyjścia strzałką. Dziś pole z fokusem bez otwartej OSK jest rzadkie, bo zamknięcie OSK robi `blur`.
+status: open
+
+### DW-111: Odbiór J3 ma sprawdzić zamknięcie OSK zaraz po ostatniej literze, bo ring na starej karcie znika razem z nią, a bez kart wraca na pole.
+origin: spec-deferred 11011c9440f3
+location: web/page/drivers/netflix/driver.ts
+source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-przyjmuje-osk-active-plan.md`
+severity: low
+reason: `onOskClosed` bierze karty z tej chwili, a podmiana kart nie zmienia pary `name` + `root`, więc `onScreen` nie stawia ringu od nowa. Krok 11g2 zamyka nad wynikami już stojącymi, bez wpisywania tuż przed. Następny klawisz stawia ring.
+status: open
+
+### DW-112: Epic-osk ma dodać Command `SendPageOsk` i wysłać `osk{active:true}` jeszcze raz po `PageSessionReady`, gdy OSK jest otwarta.
+origin: spec-deferred 9a7da351348c
+location: _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-przyjmuje-osk-active-plan.md`
+severity: low
+reason: Host nie ma dziś wysyłki `osk`, a dowód na żywo dostarcza go własnym `Runtime.evaluate` kontroli. Nowy dokument przy otwartej OSK startuje bez zawieszenia ringu. Zapisane w AD-9, „Co zostaje dla epic-osk”.
+status: open
+
+### DW-113: Krok logowania `tools/check-netflix-dpad.ps1` raz przerwał przebieg, bo po wyczyszczeniu ciasteczek Netflix pokazał bramkę profili zamiast logowania.
+origin: spec-deferred 8b49feb34754
+location: tools/check-netflix-dpad.ps1
+source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-przyjmuje-osk-active-plan.md`
+severity: low
+reason: Przebieg `netflix-dpad-evidence-20261101-115628`: `pageHello` bez `screen`, po 8 s nowy dokument i `pageScreen profiles`, więc `run aborted: login: no pageScreen error within 25 s`. Następny przebieg `120708` na tym samym kodzie przeszedł ten krok. Przyczyna po stronie Netflixa jest wnioskiem z logu, a nie pomiarem.
+status: open

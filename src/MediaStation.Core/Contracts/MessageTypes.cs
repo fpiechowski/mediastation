@@ -52,6 +52,7 @@ public static class MessageTypes
         typeof(PagePrepareCloseDropped),
         typeof(PageSessionReady),
         typeof(PagePlaybackReported),
+        typeof(PageTextFocusReported),
         typeof(TimerElapsed),
         typeof(ForegroundChanged),
     ];

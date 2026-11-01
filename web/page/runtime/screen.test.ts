@@ -106,6 +106,73 @@ describe('watchScreens', () => {
     expect(onScreen).toHaveBeenCalledTimes(2);
   });
 
+  describe('`after`', () => {
+    function withAfter(initial: PageScreen | null) {
+      const order: string[] = [];
+      const recognize = vi.fn<ServiceDriver['recognizeScreen']>(() => initial);
+      const onScreen = vi.fn<ServiceDriver['onScreen']>((screen) => {
+        order.push(`onScreen ${screen.name}`);
+      });
+      const win = fakeWindow();
+      const api: DriverApi = { document: win.document, focus, history: { length: 1, back: () => {} }, navigate: () => {}, reloadPaused: () => false, trustedKey: () => {} };
+      const driver: ServiceDriver = { onAction: () => {}, onBack: () => true, recognizeScreen: recognize, onScreen, passesRawKeys: () => false };
+      const watch = watchScreens(
+        win,
+        driver,
+        api,
+        (screen) => order.push(`send ${screen.name}`),
+        () => false,
+        () => order.push('after'),
+      );
+      return { order, recognize, onScreen, watch };
+    }
+
+    it('po `send` i `onScreen`, po jednym na zmianę pary', () => {
+      const { order, recognize } = withAfter(BROWSE);
+
+      vi.advanceTimersByTime(SCREEN_CHECK_MS);
+      mutate();
+      vi.advanceTimersByTime(SCREEN_CHECK_MS);
+      expect(order).toEqual(['send browse', 'onScreen browse', 'after']);
+
+      recognize.mockReturnValue(WATCH);
+      mutate();
+      vi.advanceTimersByTime(SCREEN_CHECK_MS);
+      expect(order).toEqual(['send browse', 'onScreen browse', 'after', 'send watch', 'onScreen watch', 'after']);
+    });
+
+    it('także gdy `onScreen` rzucił', () => {
+      const { order, onScreen } = withAfter(BROWSE);
+      onScreen.mockImplementationOnce(() => {
+        throw new Error('driver');
+      });
+
+      vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+      expect(order).toEqual(['send browse', 'after']);
+    });
+
+    it('bez rozpoznania nic, a po terminie fallback `error`', () => {
+      const { order } = withAfter(null);
+
+      vi.advanceTimersByTime(SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS - 1);
+      expect(order).toEqual([]);
+
+      vi.advanceTimersByTime(1);
+      expect(order).toEqual(['send error', 'onScreen error', 'after']);
+    });
+
+    it('`resend` też', () => {
+      const { order, watch } = withAfter(BROWSE);
+      vi.advanceTimersByTime(SCREEN_CHECK_MS);
+      order.length = 0;
+
+      watch.resend();
+
+      expect(order).toEqual(['send browse', 'onScreen browse', 'after']);
+    });
+  });
+
   it('driver dostaje dokument i location z okna', () => {
     const { recognize, win } = setUp(BROWSE);
 

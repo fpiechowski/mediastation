@@ -115,6 +115,18 @@ internal sealed partial class BrowserHost
             return;
         }
 
+        // Bez PageAnswered, jak `screen`: fakt może przyjść ze starego dokumentu. Wpis ma tylko `appId` i `active`, bo treść pola nie wychodzi ze strony.
+        if (parsed.TextFocus is { } textFocus)
+        {
+            _log.Info(Src, "pageTextFocus", new Dictionary<string, object?>
+            {
+                ["appId"] = session.AppId,
+                ["active"] = textFocus.Active,
+            });
+            _post(new PageTextFocusReported(session.AppId, textFocus.Active));
+            return;
+        }
+
         if (parsed.BackResult is { } back)
         {
             OnBackResult(session, parsed.Id!, back);

@@ -44,6 +44,9 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
 
     /// <summary>Jak skończyło się czekanie na wynik <c>prepareClose</c> strony (<c>closeResolved</c> w logu) albo <c>null</c>.</summary>
     public CloseResolved? CloseResolved { get; init; }
+
+    /// <summary>Fakt <c>textFocus</c> i to, czy go zignorowano (<c>pageTextFocusHandled</c> w logu), albo <c>null</c>.</summary>
+    public TextFocusHandled? TextFocus { get; init; }
 }
 
 /// <summary>Przełączenie z zewnątrz (AD-5, AD-15): właściciel okna na wierzchu, <c>appId</c> (tylko dla <c>app</c>) i nowy <c>transitionId</c>.</summary>
@@ -203,6 +206,7 @@ public sealed partial class Orchestrator
             PageSessionReady ready => OnPageSessionReady(ready),
             // Sam fakt, bez zmiany stanu (AD-7). Rozszerzą to epic-do-oceny (bufor do `StoreLoaded` i `RatingPolicy`, AD-12) i wpis 21 tego epiku (tytuł na kafelku, R14).
             PagePlaybackReported => OrchestratorResult.None,
+            PageTextFocusReported textFocus => OnPageTextFocus(textFocus),
             TimerElapsed elapsed => OnTimerElapsed(elapsed),
             CommandCompleted completed => OnCommandCompleted(completed),
             CommandFailed failed => OnCommandFailed(failed),
@@ -214,7 +218,11 @@ public sealed partial class Orchestrator
             result = result with { Commands = [.. leaveCommands, .. result.Commands] };
         }
 
-        return ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult);
+        result = ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult);
+
+        // Po polityce, bo przełączenie z zewnątrz schodzi z `Foreground` dopiero w niej.
+        ForgetTextFocusOutsideForeground();
+        return result;
     }
 
     /// <summary>

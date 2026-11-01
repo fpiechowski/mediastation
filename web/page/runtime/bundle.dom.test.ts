@@ -183,6 +183,38 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(Object.keys(win).sort()).toEqual(keys);
   });
 
+  it('`focusin` pola daje `textFocus` bez treści, `osk` z wyrażenia hosta zawiesza ring i nadaje styl, bez nowych kluczy window', async () => {
+    const { win, sent, ringed, cards } = loadPage();
+    const field = win.document.querySelector('[data-uia="navigation+actions+search+input"]');
+    field.value = 'tajne wyszukiwanie';
+    const oskExpression = (id: string, active: boolean) => upExpression.replace('t-1', id).replace('\\u0022action\\u0022', '\\u0022osk\\u0022').replace('{\\u0022key\\u0022:\\u0022up\\u0022}', `{\\u0022active\\u0022:${active}}`);
+
+    win.eval(initScript(bundle));
+    const keys = Object.keys(win).sort();
+    await vi.waitFor(() => expect(sent.at(-1)!.type).toBe('screen'), { timeout: 2000, interval: 20 });
+
+    field.focus();
+    expect(sent.at(-1)).toEqual({ v: 1, type: 'textFocus', id: null, payload: { active: true } });
+
+    expect(win.eval(oskExpression('o-1', true))).toBe('handled');
+    expect(win.document.activeElement).toBe(field);
+    expect(field.style.getPropertyValue('caret-color')).not.toBe('');
+    expect(field.style.getPropertyValue('box-shadow')).toContain('inset');
+    expect(win.eval(expressionFor('o-2', 'nope'))).toBe('error');
+    expect(ringed()).toEqual([]);
+
+    field.style.visibility = 'visible';
+    expect(win.eval(oskExpression('o-3', false))).toBe('handled');
+    expect(field.style.getPropertyValue('caret-color')).toBe('');
+    expect(win.document.activeElement).toBe(win.document.body);
+    expect(sent.at(-1)).toEqual({ v: 1, type: 'textFocus', id: null, payload: { active: false } });
+    // `browse` nie ma `gallery`, więc ring idzie zwykłymi rzędami na pierwszą kartę.
+    expect(ringed()).toEqual([cards[0]]);
+
+    expect(JSON.stringify(sent)).not.toContain('tajne');
+    expect(Object.keys(win).sort()).toEqual(keys);
+  });
+
   it.each(['mousemove', 'mousedown', 'click', 'wheel'])('mysz nie jest połykana: %s dochodzi do strony, defaultPrevented false', (type) => {
     const { win } = loadPage();
 

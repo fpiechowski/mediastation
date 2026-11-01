@@ -29,8 +29,9 @@ export interface ScreenWatch {
 /**
  * @param urgent Czytane przy każdej mutacji: `true`, dopóki dokument czeka z odpowiedzią na pierwszy `screen` (`prepareClose`). Mutacja sprawdza wtedy od razu, bez timera, bo w ukrytym oknie
  * timery budzą się raz na sekundę (pomiar: `hello` i `screen` razem, 0,7-2,5 s po `domInteractive`), a obserwatora to nie dotyczy. Bez tego zamknięcie z `/watch` stale kończyłoby się terminem.
+ * @param after Po `onScreen`, także gdy rzucił: `send` idzie przed `onScreen`, a `blur` z autofokusu musi być przed decyzją o `textFocus`.
  */
-export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: DriverApi, send: (screen: PageScreen) => void, urgent: () => boolean = () => false): ScreenWatch {
+export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: DriverApi, send: (screen: PageScreen) => void, urgent: () => boolean = () => false, after: () => void = () => {}): ScreenWatch {
   let last: PageScreen | null = null;
   let checkTimer: ReturnType<typeof setTimeout> | null = null;
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
@@ -54,6 +55,7 @@ export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: Driv
     } catch {
       // Następna zmiana ekranu albo klawisz próbuje od nowa.
     }
+    after();
   };
 
   const check = (): void => {

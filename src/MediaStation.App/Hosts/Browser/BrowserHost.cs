@@ -79,6 +79,7 @@ internal interface IBrowserProcessLauncher
 /// nieudane dostarczenie jako <see cref="PagePauseDropped"/>, a gotowość strony po reconnekcie do tego samego dokumentu, po każdym przyjętym <c>hello</c> i po adopcji jako <see cref="PageSessionReady"/>.
 /// Story 7.19 (AD-7, AD-14): <see cref="SendPagePrepareClose"/> idzie tą samą drogą z <c>id</c> <c>{prefiks}-c{cmdId}</c>. <c>closeReady</c>, zwykle z nowego dokumentu, wraca jako <see cref="PageCloseReady"/>,
 /// a nieudane dostarczenie jako <see cref="PagePrepareCloseDropped"/>. Host nie ma tu terminu i nie czeka na stronę: <see cref="StopApp"/> przychodzi od Orchestratora.
+/// Story 7.20 (AD-7, AD-9): <c>textFocus</c> ze strony to wpis <c>pageTextFocus</c> z samym <c>active</c> i Event <see cref="PageTextFocusReported"/>, bez kończenia czekania po reloadzie. Wysyłkę <c>osk</c> dopisuje epic-osk.
 /// Sam nigdy nie pokazuje, nie wynosi i nie minimalizuje okien (AD-14, AD-15). Metody portu tylko zlecają pracę
 /// w tle i nie rzucają przez granicę portu (AD-4).
 /// </summary>

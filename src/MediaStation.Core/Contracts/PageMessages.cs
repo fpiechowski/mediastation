@@ -48,6 +48,12 @@ public static class PageProtocol
     /// <summary><c>type</c> faktu o odtwarzaniu <see cref="PagePlayback"/> (AD-7), bez odpowiedzi.</summary>
     public const string PlaybackType = "playback";
 
+    /// <summary><c>type</c> faktu o fokusie pola tekstowego <see cref="PageTextFocus"/> (AD-7), bez odpowiedzi i bez treści pola.</summary>
+    public const string TextFocusType = "textFocus";
+
+    /// <summary><c>type</c> komunikatu host → page <see cref="PageOsk"/> (AD-7, AD-9), bez odpowiedzi strony.</summary>
+    public const string OskType = "osk";
+
     /// <summary>Nazwa zdarzenia transportu host → page (AD-7); strona dostaje ją w configu, więc nie ma jej w bundlu.</summary>
     public const string DeliverEventName = "__msDeliver";
 
@@ -66,11 +72,11 @@ public static class PageProtocol
 
     /// <summary>
     /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/>, <see cref="PageScreen"/>, <see cref="PageBackResult"/>, <see cref="PagePauseResult"/>,
-    /// <see cref="PageMessageResult.CloseReady"/>, <see cref="PageTrustedKey"/>, <see cref="PagePlayback"/> albo powód odrzucenia, sprawdzany w kolejności: <c>unparsable</c> (pusty tekst, zły JSON, nie
+    /// <see cref="PageMessageResult.CloseReady"/>, <see cref="PageTrustedKey"/>, <see cref="PagePlayback"/>, <see cref="PageTextFocus"/> albo powód odrzucenia, sprawdzany w kolejności: <c>unparsable</c> (pusty tekst, zły JSON, nie
     /// obiekt); <c>envelope</c> (brak <c>v</c> albo <c>v</c> nie jest liczbą całkowitą); <c>version</c> (całkowite <c>v</c> ≠ 1, z
     /// <see cref="PageMessageResult.Version"/>); <c>envelope</c> (<c>type</c> nie jest niepustym stringiem, <c>id</c> brak albo
     /// nie jest <c>null</c>/niepustym stringiem, brak <c>payload</c>); <c>type</c> (inny niż <c>hello</c>, <c>screen</c>,
-    /// <c>backResult</c>, <c>pauseResult</c>, <c>closeReady</c>, <c>trustedKey</c> i <c>playback</c>); <c>id</c> (niepuste <c>id</c> przy <c>hello</c>, <c>screen</c>, <c>trustedKey</c> i <c>playback</c>,
+    /// <c>backResult</c>, <c>pauseResult</c>, <c>closeReady</c>, <c>trustedKey</c>, <c>playback</c> i <c>textFocus</c>); <c>id</c> (niepuste <c>id</c> przy <c>hello</c>, <c>screen</c>, <c>trustedKey</c>, <c>playback</c> i <c>textFocus</c>,
     /// <c>null</c> przy <c>backResult</c>, <c>pauseResult</c> i <c>closeReady</c>); <c>payload</c> (przy <c>closeReady</c> wszystko poza <c>null</c>). Nigdy nie rzuca: zła wiadomość strony to wpis w logu, nie wyjątek.
     /// </summary>
     public static PageMessageResult Parse(string? json)
@@ -110,7 +116,8 @@ public static class PageProtocol
             var isCloseReady = string.Equals(envelope.Type, CloseReadyType, StringComparison.Ordinal);
             var isTrustedKey = string.Equals(envelope.Type, TrustedKeyType, StringComparison.Ordinal);
             var isPlayback = string.Equals(envelope.Type, PlaybackType, StringComparison.Ordinal);
-            if (!isScreen && !isBackResult && !isPauseResult && !isCloseReady && !isTrustedKey && !isPlayback && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
+            var isTextFocus = string.Equals(envelope.Type, TextFocusType, StringComparison.Ordinal);
+            if (!isScreen && !isBackResult && !isPauseResult && !isCloseReady && !isTrustedKey && !isPlayback && !isTextFocus && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
             {
                 return PageMessageResult.Rejected("type");
             }
@@ -138,7 +145,7 @@ public static class PageProtocol
                     : PageMessageResult.Rejected("payload");
             }
 
-            // `hello`, `screen`, `trustedKey` i `playback` strona wysyła z własnej inicjatywy, więc nie odpowiadają na żadne żądanie hosta.
+            // `hello`, `screen`, `trustedKey`, `playback` i `textFocus` strona wysyła z własnej inicjatywy, więc nie odpowiadają na żadne żądanie hosta.
             if (envelope.Id is not null)
             {
                 return PageMessageResult.Rejected("id");
@@ -157,6 +164,11 @@ public static class PageProtocol
             if (isPlayback)
             {
                 return ReadPlayback(envelope.Payload);
+            }
+
+            if (isTextFocus)
+            {
+                return ReadTextFocus(envelope.Payload);
             }
 
             var payload = envelope.Payload;
@@ -240,6 +252,24 @@ public static class PageProtocol
         {
             return payload.Deserialize<PageTrustedKey>(ContractJson.ReadOptions) is { } key
                 ? new PageMessageResult(null, null, TrustedKey: key)
+                : PageMessageResult.Rejected("payload");
+        }
+        catch (JsonException)
+        {
+            return PageMessageResult.Rejected("payload");
+        }
+    }
+
+    /// <summary>
+    /// Payload <c>textFocus</c> przez ścisłe <see cref="ContractJson.ReadOptions"/>, z tych samych powodów co <see cref="ReadScreen"/>.
+    /// Dodatkowe pole przechodzi odczyt i przepada, więc nie dochodzi do Eventu ani do logu.
+    /// </summary>
+    private static PageMessageResult ReadTextFocus(JsonElement payload)
+    {
+        try
+        {
+            return payload.Deserialize<PageTextFocus>(ContractJson.ReadOptions) is { } textFocus
+                ? new PageMessageResult(null, null, TextFocus: textFocus)
                 : PageMessageResult.Rejected("payload");
         }
         catch (JsonException)
@@ -423,11 +453,23 @@ public sealed record PagePlayback(
     bool? LastInSeason);
 
 /// <summary>
+/// <c>textFocus</c> ze strony (AD-7): pole tekstowe ma fokus albo go straciło, wyłącznie ten fakt, bez treści pola. Rekord jest
+/// eksportowany do schematu, więc PageRuntime bierze typ z <c>web/contracts/generated/page-text-focus.ts</c> (AD-16).
+/// </summary>
+public sealed record PageTextFocus(bool Active);
+
+/// <summary>
+/// Payload <c>osk</c> host → page (AD-7, AD-9), przy pokazaniu i schowaniu OSK, bez odpowiedzi strony. Rekord jest eksportowany do
+/// schematu, więc PageRuntime bierze typ z <c>web/contracts/generated/page-osk.ts</c> (AD-16). Komendę wysyłki dopisuje epic-osk.
+/// </summary>
+public sealed record PageOsk(bool Active);
+
+/// <summary>
 /// Wynik <see cref="PageProtocol.Parse"/>: dokładnie jedno z <see cref="Hello"/>, <see cref="Screen"/>, <see cref="BackResult"/>,
-/// <see cref="PauseResult"/>, <see cref="TrustedKey"/>, <see cref="Playback"/> i <see cref="Reason"/> nie jest <c>null</c>, albo <see cref="CloseReady"/> jest <c>true</c>, bo <c>closeReady</c> nie ma payloadu. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy
+/// <see cref="PauseResult"/>, <see cref="TrustedKey"/>, <see cref="Playback"/>, <see cref="TextFocus"/> i <see cref="Reason"/> nie jest <c>null</c>, albo <see cref="CloseReady"/> jest <c>true</c>, bo <c>closeReady</c> nie ma payloadu. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy
 /// powodzie <c>version</c>; w pozostałych <c>null</c>. <see cref="Id"/> to <c>id</c> koperty <c>backResult</c>, <c>pauseResult</c> albo <c>closeReady</c>, jedynych odpowiedzi strony.
 /// </summary>
-public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null, PageBackResult? BackResult = null, string? Id = null, PageTrustedKey? TrustedKey = null, PagePlayback? Playback = null, PagePauseResult? PauseResult = null, bool CloseReady = false)
+public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null, PageBackResult? BackResult = null, string? Id = null, PageTrustedKey? TrustedKey = null, PagePlayback? Playback = null, PagePauseResult? PauseResult = null, bool CloseReady = false, PageTextFocus? TextFocus = null)
 {
     public static PageMessageResult Rejected(string reason, int? version = null) => new(null, reason, version);
 }

@@ -1,0 +1,414 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import rawDesign from '../../../_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md?raw';
+import { INPUT_ACTIVE_CARET, INPUT_ACTIVE_UNDERLINE, watchTextFocus, type TextFocusWindow } from './text-focus';
+
+// Checkout na Windows ma CRLF.
+const design = rawDesign.replaceAll('\r\n', '\n');
+
+const added: Array<[string, (event: object) => void, unknown]> = [];
+const win: TextFocusWindow = {
+  document,
+  addEventListener(type, listener, options) {
+    added.push([type, listener, options]);
+    window.addEventListener(type, listener as EventListener, options as boolean);
+  },
+};
+
+function add(html: string): HTMLElement {
+  const holder = document.createElement('div');
+  holder.innerHTML = html;
+  document.body.append(holder);
+  return holder.firstElementChild as HTMLElement;
+}
+
+function watch(hold = false) {
+  const send = vi.fn<(active: boolean) => void>();
+  return { send, watcher: watchTextFocus(win, send, hold) };
+}
+
+const style = (element: HTMLElement, name: string) => element.style.getPropertyValue(name);
+
+function expectInputActive(element: HTMLElement): void {
+  for (const name of ['caret-color', 'box-shadow', 'outline-style']) expect(element.style.getPropertyPriority(name)).toBe('important');
+  const probe = document.createElement('div');
+  probe.style.setProperty('caret-color', INPUT_ACTIVE_CARET);
+  probe.style.setProperty('box-shadow', INPUT_ACTIVE_UNDERLINE);
+  expect(style(element, 'caret-color')).toBe(probe.style.getPropertyValue('caret-color'));
+  expect(style(element, 'box-shadow')).toBe(probe.style.getPropertyValue('box-shadow'));
+  expect(style(element, 'outline-style')).toBe('none');
+}
+
+function expectPlain(element: HTMLElement): void {
+  for (const name of ['caret-color', 'box-shadow', 'outline-style']) expect(style(element, name)).toBe('');
+}
+
+beforeEach(() => {
+  document.body.replaceChildren();
+});
+
+afterEach(() => {
+  for (const [type, listener, options] of added.splice(0)) window.removeEventListener(type, listener as EventListener, options as boolean);
+});
+
+describe('wartości input-active zgodne z DESIGN.md', () => {
+  const color = (name: string) => new RegExp(`^ +${name}: '?([^'\\n]+?)'?$`, 'm').exec(design)?.[1];
+  const block = /\n {2}input-active:\n([\s\S]*?)\n {2}\S/.exec(design)?.[1] ?? '';
+  const field = (name: string) => new RegExp(`^ +${name}: '?([^'\\n]+?)'?$`, 'm').exec(block)?.[1];
+
+  it('kursor to token caret po podstawieniu koloru', () => {
+    expect(field('caret')).toBe('{colors.text}');
+    expect(INPUT_ACTIVE_CARET).toBe(color('text'));
+  });
+
+  it('linia to 2 px koloru tokenu underline, narysowane cieniem wewnętrznym', () => {
+    expect(field('underline')).toBe('2px solid {colors.text-2}');
+    expect(INPUT_ACTIVE_UNDERLINE).toBe(`inset 0 -2px 0 ${color('text-2')}`);
+  });
+
+  it('token mówi outline none', () => {
+    expect(field('outline')).toBe('none');
+  });
+});
+
+describe('watchTextFocus: fakt', () => {
+  it('nic nie czyta przy starcie i słucha w capture na window', () => {
+    const read = vi.fn();
+    const addEventListener = vi.fn();
+    watchTextFocus(new Proxy({ addEventListener }, { get: (target, key) => (key === 'addEventListener' ? target.addEventListener : read()) }) as unknown as TextFocusWindow, () => {}, false);
+
+    expect(read).not.toHaveBeenCalled();
+    expect(addEventListener.mock.calls.map(([type, , options]) => [type, options])).toEqual([
+      ['focusin', true],
+      ['focusout', true],
+    ]);
+  });
+
+  it('wejście i wyjście z pola to po jednym komunikacie', () => {
+    const { send } = watch();
+    const input = add('<input type="text">');
+
+    input.focus();
+    expect(send.mock.calls).toEqual([[true]]);
+
+    input.blur();
+    expect(send.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('propagacja zatrzymana przez stronę nie ukrywa fokusu', () => {
+    const { send } = watch();
+    const input = add('<input type="text">');
+    input.addEventListener('focusin', (event) => event.stopImmediatePropagation());
+
+    input.focus();
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('pole na pole: bez false i bez drugiego true', () => {
+    const { send } = watch();
+    const first = add('<input type="search">');
+    const second = add('<textarea></textarea>');
+
+    first.focus();
+    second.focus();
+
+    expect(send.mock.calls).toEqual([[true]]);
+
+    second.blur();
+    expect(send.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('z pola na przycisk: false, a przycisk nic nie dokłada', () => {
+    const { send } = watch();
+    const input = add('<input type="text">');
+    const button = add('<button></button>');
+
+    input.focus();
+    button.focus();
+
+    expect(send.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it.each([
+    ['text', '<input type="text">'],
+    ['bez type', '<input>'],
+    ['search', '<input type="search">'],
+    ['email', '<input type="email">'],
+    ['url', '<input type="url">'],
+    ['tel', '<input type="tel">'],
+    ['password', '<input type="password">'],
+    ['number', '<input type="number">'],
+    ['textarea', '<textarea></textarea>'],
+  ])('pole tekstowe: %s', (_name, html) => {
+    const { send } = watch();
+
+    add(html).focus();
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('isContentEditable liczy się jak pole', () => {
+    const { send } = watch();
+    const editable = add('<div tabindex="0"></div>');
+    // jsdom nie ma `isContentEditable`.
+    Object.defineProperty(editable, 'isContentEditable', { value: true });
+
+    editable.focus();
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it.each([
+    ['checkbox', '<input type="checkbox">'],
+    ['button', '<button></button>'],
+    ['input button', '<input type="button">'],
+    ['select', '<select></select>'],
+    ['input readOnly', '<input type="text" readonly>'],
+    ['textarea readOnly', '<textarea readonly></textarea>'],
+    ['link', '<a href="#x"></a>'],
+    ['range', '<input type="range">'],
+  ])('nie pole: %s', (_name, html) => {
+    const { send } = watch();
+    const element = add(html);
+
+    element.focus();
+    expect(document.activeElement).toBe(element);
+    element.blur();
+
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('wartości pola nie czytamy', () => {
+    const { send, watcher } = watch();
+    const input = add('<input type="text">') as HTMLInputElement;
+    const value = vi.fn(() => 'tajne');
+    Object.defineProperty(input, 'value', { get: value });
+
+    input.focus();
+    watcher.osk(true);
+    watcher.osk(false);
+    input.blur();
+
+    expect(value).not.toHaveBeenCalled();
+    expect(send.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('hold: nic do ready(), a ready wysyła stan z tej chwili', () => {
+    const { send, watcher } = watch(true);
+    const input = add('<input type="text">');
+
+    input.focus();
+    expect(send).not.toHaveBeenCalled();
+
+    watcher.ready();
+    expect(send).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('hold: fokus zdjęty przed ready() nie daje niczego', () => {
+    const { send, watcher } = watch(true);
+    const input = add('<input type="text">');
+
+    input.focus();
+    input.blur();
+    watcher.ready();
+
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('ready() drugi raz niczego nie powtarza', () => {
+    const { send, watcher } = watch(true);
+    const input = add('<input type="text">');
+
+    input.focus();
+    watcher.ready();
+    watcher.ready();
+
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('bfcache: pageHidden nic nie wysyła, a flush wysyła true jeszcze raz', () => {
+    const { send, watcher } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    send.mockClear();
+
+    watcher.pageHidden();
+    expect(send).not.toHaveBeenCalled();
+
+    watcher.flush();
+    expect(send).toHaveBeenCalledExactlyOnceWith(true);
+
+    watcher.flush();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('bfcache bez fokusu: flush nic nie wysyła', () => {
+    const { send, watcher } = watch();
+
+    watcher.pageHidden();
+    watcher.flush();
+
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('watchTextFocus: osk', () => {
+  it('pole z fokusem dostaje input-active, fokus zostaje i nie idzie textFocus', () => {
+    const { send, watcher } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    send.mockClear();
+
+    watcher.osk(true);
+
+    expectInputActive(input);
+    expect(document.activeElement).toBe(input);
+    expect(watcher.isOskOpen()).toBe(true);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('zamknięcie przywraca styl co do wartości i priorytetu, bez ruszania innych właściwości', () => {
+    const { watcher } = watch();
+    const input = add('<input type="text" style="box-shadow: 1px 1px red !important; caret-color: blue; outline-color: green; color: red">');
+    input.focus();
+
+    watcher.osk(true);
+    expectInputActive(input);
+    watcher.osk(false);
+
+    expect(input.getAttribute('style')).toContain('color: red');
+    expect(style(input, 'box-shadow')).toBe('1px 1px red');
+    expect(input.style.getPropertyPriority('box-shadow')).toBe('important');
+    expect(style(input, 'caret-color')).toBe('blue');
+    expect(input.style.getPropertyPriority('caret-color')).toBe('');
+    expect(style(input, 'outline-color')).toBe('green');
+    expect(style(input, 'outline-style')).toBe('');
+    expect(watcher.isOskOpen()).toBe(false);
+  });
+
+  it('zamknięcie nie zdejmuje fokusu z pola', () => {
+    const { send, watcher } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    send.mockClear();
+
+    watcher.osk(true);
+    watcher.osk(false);
+
+    expect(document.activeElement).toBe(input);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('bez pola z fokusem: bez stylu, ale OSK liczy się jako otwarta', () => {
+    const { watcher } = watch();
+    const input = add('<input type="text">');
+    const button = add('<button></button>');
+    button.focus();
+
+    watcher.osk(true);
+
+    expect(watcher.isOskOpen()).toBe(true);
+    expectPlain(input);
+    expectPlain(button);
+  });
+
+  it('pole dostaje fokus przy otwartej OSK: styl staje na nim', () => {
+    const { watcher } = watch();
+    const input = add('<input type="text">');
+
+    watcher.osk(true);
+    input.focus();
+
+    expectInputActive(input);
+  });
+
+  it('nowe pole przy otwartej OSK: styl przechodzi, stare pole wraca do stylu sprzed OSK', () => {
+    const { send, watcher } = watch();
+    const first = add('<input type="text" style="box-shadow: 1px 1px red">');
+    const second = add('<input type="search">');
+    first.focus();
+    watcher.osk(true);
+    send.mockClear();
+
+    second.focus();
+
+    expectInputActive(second);
+    expect(style(first, 'box-shadow')).toBe('1px 1px red');
+    expect(style(first, 'caret-color')).toBe('');
+    expect(style(first, 'outline-style')).toBe('');
+    expect(send).not.toHaveBeenCalled();
+
+    watcher.osk(false);
+    expectPlain(second);
+  });
+
+  it('pole traci fokus przy otwartej OSK: styl schodzi, a następny `focusin` pola nadaje go od nowa', () => {
+    const { watcher } = watch();
+    const input = add('<input type="text" style="box-shadow: 1px 1px red">');
+    const button = add('<button></button>');
+    input.focus();
+    watcher.osk(true);
+    expectInputActive(input);
+
+    button.focus();
+
+    expect(style(input, 'box-shadow')).toBe('1px 1px red');
+    expect(style(input, 'caret-color')).toBe('');
+    expect(style(input, 'outline-style')).toBe('');
+    expect(watcher.isOskOpen()).toBe(true);
+
+    input.focus();
+
+    expectInputActive(input);
+  });
+
+  it('powtórzenie niczego nie zmienia i nie woła changed', () => {
+    const { watcher } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    const changed = vi.fn();
+
+    watcher.osk(false, changed);
+    expect(changed).not.toHaveBeenCalled();
+
+    watcher.osk(true, changed);
+    watcher.osk(true, changed);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expectInputActive(input);
+
+    watcher.osk(false, changed);
+    watcher.osk(false, changed);
+    expect(changed).toHaveBeenCalledTimes(2);
+    expectPlain(input);
+  });
+
+  it('otwarcie woła changed przed zapisem stylu: ring zdjęty w changed nie wraca przy zamknięciu', () => {
+    const { watcher } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    input.style.setProperty('box-shadow', 'ring', 'important');
+
+    watcher.osk(true, () => input.style.removeProperty('box-shadow'));
+    watcher.osk(false);
+
+    expect(style(input, 'box-shadow')).toBe('');
+  });
+
+  it('wyjątek w changed przy zamknięciu idzie dalej, a styl jest już przywrócony', () => {
+    const { watcher } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    watcher.osk(true);
+
+    expect(() =>
+      watcher.osk(false, () => {
+        expectPlain(input);
+        throw new Error('driver');
+      }),
+    ).toThrow('driver');
+
+    expectPlain(input);
+    expect(watcher.isOskOpen()).toBe(false);
+  });
+});
