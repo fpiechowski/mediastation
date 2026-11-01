@@ -14,6 +14,8 @@ export interface TileLine {
   text: string;
   /** Kropka `state-dot` przed tekstem (tylko Background). */
   dot: boolean;
+  /** Części `text` przy tytule treści: ucina się tylko `title`, więc `lead` i `tail` są zawsze widoczne. */
+  titled?: { lead: string; title: string; tail: string };
 }
 
 export interface TileStatus {
@@ -23,8 +25,15 @@ export interface TileStatus {
 
 const NONE: TileStatus = { chip: null, line: null };
 
-/** Chip i linia stanu z `state` i `type`; `notRunning` i `foreground` nie mają żadnego z nich. */
-export function tileStatus(app: Pick<AppSnapshot, 'state' | 'type'>): TileStatus {
+/** Linia `web` w tle: z tytułem nazywa wstrzymaną treść (R14), a bez niego zostaje ogólna. */
+function pausedLine(contentTitle: string | null): TileLine {
+  if (contentTitle === null) return { text: 'W tle · wstrzymane', dot: true };
+  const titled = { lead: 'W tle · ', title: contentTitle, tail: ', wstrzymane' };
+  return { text: `${titled.lead}${titled.title}${titled.tail}`, dot: true, titled };
+}
+
+/** Chip i linia stanu ze `state` i `type`; `notRunning` i `foreground` nie mają żadnego z nich. Tytuł treści wchodzi tylko do linii `web` w tle. */
+export function tileStatus(app: Pick<AppSnapshot, 'state' | 'type' | 'contentTitle'>): TileStatus {
   switch (app.state) {
     case 'starting':
       return {
@@ -34,7 +43,7 @@ export function tileStatus(app: Pick<AppSnapshot, 'state' | 'type'>): TileStatus
     case 'background':
       // AD-5 pauzuje przy wyjściu tylko aplikacje `web`; Moonlight i natywne grają dalej, wyciszone.
       return app.type === 'web'
-        ? { chip: { icon: 'pause', label: 'Wstrzymane' }, line: { text: 'W tle · wstrzymane', dot: true } }
+        ? { chip: { icon: 'pause', label: 'Wstrzymane' }, line: pausedLine(app.contentTitle) }
         : { chip: { icon: 'volume_off', label: 'Wyciszony' }, line: { text: 'W tle · wyciszony', dot: true } };
     case 'stopping':
       return { chip: { icon: 'close', label: 'Zamykam…' }, line: null };

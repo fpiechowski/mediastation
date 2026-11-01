@@ -418,6 +418,24 @@ body {
   color: var(--text-2);
 }
 
+/* Linia z tytułem treści zostaje jedną linią: wielokropek bierze tylko tytuł, więc „W tle · ” i „, wstrzymane” są zawsze widoczne. */
+.tile__titled {
+  display: flex;
+  min-width: 0;
+}
+
+.tile__titled-edge {
+  flex: none;
+  white-space: pre;
+}
+
+.tile__title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* components.state-dot */
 .state-dot {
   width: 10px;

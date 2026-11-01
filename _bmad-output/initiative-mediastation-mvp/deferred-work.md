@@ -987,3 +987,59 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-
 severity: low
 reason: Przebieg `netflix-dpad-evidence-20261101-115628`: `pageHello` bez `screen`, po 8 s nowy dokument i `pageScreen profiles`, więc `run aborted: login: no pageScreen error within 25 s`. Następny przebieg `120708` na tym samym kodzie przeszedł ten krok. Przyczyna po stronie Netflixa jest wnioskiem z logu, a nie pomiarem.
 status: open
+
+### DW-114: Zablokowana nawigacja w głównej ramce zostawia `ShellOutbox` w stanie „bez `ready`”, więc shell przestaje przyjmować Actions do restartu.
+origin: spec-deferred 53907a74c06e
+location: src/MediaStation.App/Shell/ShellBridge.cs; src/MediaStation.App/Shell/ShellWindow.xaml.cs
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
+severity: medium
+reason: `ShellBridge.Attach` woła `MarkNavigated` przy każdym `NavigationStarting`, bez patrzenia na `args.Cancel` z `ShellWindow`, a `connectBridge` wysyła `ready` raz, więc strona, która została, nie zgłosi go drugi raz. Wniosek z czytania kodu w `bmad-review` DW-35, nie odtworzono na żywo. Wyzwalaczem może być plik upuszczony na okno; odbiór epiki 4 miał 0× `navigationBlocked`. Test `ShellOutboxTests` sprawdza sam `MarkNavigated`, a nie to podłączenie.
+status: open
+
+### DW-115: Padnięcie procesu WebView2 shella tylko loguje `webViewProcessFailed`: okno zostaje puste, bez `Reload` i bez wyjścia z kodem awarii dla `--supervise`.
+origin: spec-deferred 7e2c94a518f4
+location: src/MediaStation.App/Shell/ShellWindow.xaml.cs
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
+severity: medium
+reason: `OnProcessFailed` nie ma innego skutku, a w `src/MediaStation.App` nie ma żadnego `Reload()`. Wniosek z czytania kodu w `bmad-review` DW-35, bez przebiegu; odbiór epiki 4 miał 0× `webViewProcessFailed`.
+status: open
+
+### DW-116: Most shella ma luki w dowodach i obsłudze błędów: `Flush` bez obsługi wyjątku wysyłki, `snapshotPublished` przy `_webView == null`, `ready` bez wpisu, a nieudane załadowanie shella tylko loguje przy
+origin: spec-deferred 923e796e70fc
+location: src/MediaStation.App/Shell/ShellBridge.cs; src/MediaStation.App/Shell/ShellWindow.xaml.cs
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
+severity: low
+reason: `bmad-review` DW-35, znaleziska 3-5 w Implementation Notes tego planu. Czy martwy WebView2 rzuca z `PostWebMessageAsJson`, nie sprawdzono.
+status: open
+
+### DW-117: `tokens.css` to w ponad 80% style komponentów, ma ok. 60 wartości wpisanych na stałe i nic nie porównuje go z frontmatterem `DESIGN.md`; `.tile__name` nie ma ucięcia długiego tytułu z `apps.json`.
+origin: spec-deferred 2290432cd269
+location: web/shell/src/tokens.css
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
+severity: low
+reason: `bmad-review` DW-35, znaleziska 6-8 i 14 w Implementation Notes tego planu. Ryzyko dotyczy struktury; układ strony głównej działa.
+status: open
+
+### DW-118: Po wyjściu z `/watch` w tym samym dokumencie na `/browse` z podglądem `<video>` kafelek mówi „W tle · <tytuł>, wstrzymane”, choć nic nie jest wstrzymane.
+origin: spec-deferred 4d147db29478
+location: src/MediaStation.Core/Orchestrator/Orchestrator.Leave.cs, `OnPauseAnswered`; web/page/runtime/pause.ts
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
+severity: medium
+reason: Końcowy `paused` niesie ten sam tytuł, a `pauseResult` przy podglądzie ma pozycję (`web/page/runtime/pause.ts:3,:101`), więc żaden z dwóch sygnałów kasowania nie zachodzi. Wniosek z czytania kodu, nie wywołano tego na żywo; częstość zależy od tego, czy `/browse` ma podgląd. Ticket definiuje pole jako tytuł ostatniego faktu, a poprawka wymaga nowego sygnału: przekazania `screen` do Orchestratora, czego AD-7 dziś nie przewiduje, więc to decyzja użytkownika przy odbiorze. Sprawdzenie: `/watch`, Back, Home na UM760.
+status: open
+
+### DW-119: Home tuż po starcie dokumentu daje `pauseResolved {timeout}`, bo strona odpowiada na `pause` po terminie 500 ms.
+origin: spec-deferred deb3ee607685
+location: tools/check-netflix-pause.ps1, krok 9c
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
+severity: low
+reason: Przebieg `netflix-pause-evidence-20261101-123834`, krok 9c: Home 2,7 s po `pageHello`, `pagePauseResult` 1,09 s po Home. Jedna próbka. Shell nie czeka na stronę (AD-14), więc skutkiem jest tylko wpis w logu, a krok 9c ma teraz 3 s przerwy jak 9d, co ten przypadek ukrywa w kontroli.
+status: open
+
+### DW-120: Trzy kontrole robią zrzuty bez świadomości DPI, więc na ekranie 200% mogą zapisać tylko ćwiartkę ekranu.
+origin: spec-deferred abe4a8336905
+location: tools/check-browserhost-errors.ps1; tools/check-browserhost-tracer.ps1; tools/check-moonlight-return.ps1
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
+severity: low
+reason: `tools/check-browserhost-errors.ps1`, `check-browserhost-tracer.ps1` i `check-moonlight-return.ps1` wołają `CopyFromScreen` bez `SetProcessDPIAware` i `SetThreadDpiAwarenessContext` (grep). Skutek zmierzono tylko w `check-netflix-pause.ps1`; tych trzech nie uruchamiano.
+status: open

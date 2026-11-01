@@ -38,7 +38,15 @@ export function Tile({ app, focused }: TileProps) {
         <span className="tile__name">{app.title}</span>
         <span className="tile__line">
           {line?.dot && <span className="state-dot" aria-hidden="true" />}
-          {line?.text}
+          {line?.titled ? (
+            <span className="tile__titled">
+              <span className="tile__titled-edge">{line.titled.lead}</span>
+              <span className="tile__title">{line.titled.title}</span>
+              <span className="tile__titled-edge">{line.titled.tail}</span>
+            </span>
+          ) : (
+            line?.text
+          )}
         </span>
       </div>
     </li>

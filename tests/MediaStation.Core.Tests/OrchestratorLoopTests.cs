@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using MediaStation.App.Hosts;
 using MediaStation.App.Orchestrator;
 using MediaStation.App.Platform.Input;
@@ -314,6 +316,38 @@ public class OrchestratorLoopTests
         Assert.Equal(expected, entry.Data["state"]);
         Assert.Equal(2, entry.Data.Count);
         Assert.Single(published);
+        AssertNoTitleInLog(log);
+    }
+
+    // Snapshot z tytułem idzie do Shell, a log pętli nie ma ani tytułu, ani `appStateChanged`, bo fakt nie zmienia stanu.
+    [Fact]
+    public void Page_playback_publishes_the_title_and_keeps_it_out_of_the_log()
+    {
+        var log = new RecordingLog();
+        using var loop = CreateLoop(out var published, out _, log);
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+        loop.Post(new LaunchApp("netflix"));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        WaitFor(() => published.Count >= 3);
+        var changes = log.Entries.Count(entry => entry.Msg == "appStateChanged");
+        var publishedBefore = published.Count;
+
+        loop.Post(new PagePlaybackReported("netflix", new PagePlayback(PagePlaybackState.Playing, 1, 0, "Tytuł", PagePlaybackKind.Episode, "11", "22", 1, 2, false)));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "pagePlaybackHandled"));
+        WaitFor(() => published.Count > publishedBefore);
+
+        Assert.Equal("Tytuł", published.Last().Apps.Single(app => app.AppId == "netflix").ContentTitle);
+        Assert.Equal(changes, log.Entries.Count(entry => entry.Msg == "appStateChanged"));
+        AssertNoTitleInLog(log);
+    }
+
+    private static void AssertNoTitleInLog(RecordingLog log)
+    {
+        foreach (var entry in log.Entries)
+        {
+            Assert.DoesNotContain("Tytuł", JsonSerializer.Serialize(entry.Data, new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }), StringComparison.Ordinal);
+        }
     }
 
     // Tylko `appId`, `active` i `ignored`: treść pola nie dochodzi do Orchestratora.

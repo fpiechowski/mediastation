@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { AppSnapshot } from '../../contracts/generated/shell-snapshot';
 import { iconUrl, tileStatus } from './tileView';
 
-const status = (state: AppSnapshot['state'], type: AppSnapshot['type'] = 'web') => tileStatus({ state, type });
+const status = (state: AppSnapshot['state'], type: AppSnapshot['type'] = 'web', contentTitle: string | null = null) =>
+  tileStatus({ state, type, contentTitle });
 
 describe('tileStatus', () => {
   it.each(['web', 'moonlight', 'native'] as const)('notRunning i foreground nie mają chipa ani linii (%s)', (type) => {
@@ -24,11 +25,37 @@ describe('tileStatus', () => {
     });
   });
 
+  it('background + web z tytułem: ten sam chip i kropka, linia „W tle · X, wstrzymane” w trzech częściach', () => {
+    expect(status('background', 'web', 'X')).toEqual({
+      chip: { icon: 'pause', label: 'Wstrzymane' },
+      line: {
+        text: 'W tle · X, wstrzymane',
+        dot: true,
+        titled: { lead: 'W tle · ', title: 'X', tail: ', wstrzymane' },
+      },
+    });
+  });
+
+  it('background + web bez tytułu: bez przecinka i bez części', () => {
+    const { line } = status('background', 'web', null);
+
+    expect(line?.text).toBe('W tle · wstrzymane');
+    expect(line?.titled).toBeUndefined();
+  });
+
   it.each(['moonlight', 'native'] as const)('background + %s: volume_off „Wyciszony”, kropka i „W tle · wyciszony”', (type) => {
     expect(status('background', type)).toEqual({
       chip: { icon: 'volume_off', label: 'Wyciszony' },
       line: { text: 'W tle · wyciszony', dot: true },
     });
+  });
+
+  it.each(['moonlight', 'native'] as const)('background + %s z tytułem: tytuł nie wchodzi do linii', (type) => {
+    expect(status('background', type, 'X')).toEqual(status('background', type));
+  });
+
+  it.each(['foreground', 'failed', 'starting', 'stopping', 'notRunning'] as const)('%s z tytułem: linia tego stanu bez tytułu', (state) => {
+    expect(status(state, 'web', 'X')).toEqual(status(state, 'web'));
   });
 
   it.each(['web', 'moonlight', 'native'] as const)('stopping: close „Zamykam…” bez linii (%s)', (type) => {

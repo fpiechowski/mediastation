@@ -49,7 +49,8 @@ function isAppSnapshot(value: unknown): boolean {
     typeof app.title === 'string' &&
     (app.icon === null || typeof app.icon === 'string') &&
     typeof app.type === 'string' &&
-    Object.hasOwn(APP_TYPES, app.type)
+    Object.hasOwn(APP_TYPES, app.type) &&
+    (app.contentTitle === null || typeof app.contentTitle === 'string')
   );
 }
 

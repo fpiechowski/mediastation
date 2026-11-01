@@ -25,6 +25,7 @@ const tile = (
   title: appId.toUpperCase(),
   icon: null,
   type: 'web',
+  contentTitle: null,
 });
 
 const snapshot = (apps: AppTile[], focusRequest: ShellSnapshot['focusRequest'], rev = 1): ShellSnapshot => ({

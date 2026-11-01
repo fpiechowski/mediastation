@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AppSnapshot } from '../../contracts/generated/shell-snapshot';
 import { Tile } from './Tile';
+import tokensCss from './tokens.css?raw';
 
 const app = (overrides: Partial<AppSnapshot> = {}): AppSnapshot => ({
   appId: 'netflix',
@@ -10,10 +11,22 @@ const app = (overrides: Partial<AppSnapshot> = {}): AppSnapshot => ({
   title: 'Netflix',
   icon: 'netflix.png',
   type: 'web',
+  contentTitle: null,
   ...overrides,
 });
 
 const html = (a: AppSnapshot, focused = false) => renderToStaticMarkup(<Tile app={a} focused={focused} />);
+
+/** Blok reguły z `tokens.css`, od selektora do klamry. */
+const rule = (selector: string): string => {
+  const start = tokensCss.indexOf(`\n${selector} {`);
+  expect(start, selector).toBeGreaterThanOrEqual(0);
+  return tokensCss.slice(start, tokensCss.indexOf('}', start));
+};
+
+/** Sam tekst linii stanu, bez znaczników. */
+const lineText = (out: string): string =>
+  (/<span class="tile__line">(.*?)<\/span><\/div><\/li>/s.exec(out)?.[1] ?? '').replace(/<[^>]+>/g, '');
 
 describe('Tile', () => {
   it('z ikoną pokazuje <img> z hosta ikon i nie pokazuje znaku-tytułu', () => {
@@ -44,6 +57,66 @@ describe('Tile', () => {
     expect(out).toContain('Wstrzymane');
     expect(out).toContain('state-dot');
     expect(out).toContain('W tle · wstrzymane');
+  });
+
+  it('background + web z tytułem: chip, kropka i „W tle · X, wstrzymane” z tytułem we własnym spanie', () => {
+    const out = html(app({ state: 'background', contentTitle: 'Tytuł' }));
+
+    expect(out).toContain('Wstrzymane');
+    expect(out).toContain('state-dot');
+    expect(lineText(out)).toBe('W tle · Tytuł, wstrzymane');
+    expect(out).toContain('<span class="tile__title">Tytuł</span>');
+  });
+
+  it('background + web bez tytułu: „W tle · wstrzymane”, bez przecinka i bez spanów tytułu', () => {
+    const out = html(app({ state: 'background' }));
+
+    expect(lineText(out)).toBe('W tle · wstrzymane');
+    expect(out).not.toContain('tile__titled');
+  });
+
+  it.each(['moonlight', 'native'] as const)('background + %s z tytułem: „W tle · wyciszony”', (type) => {
+    const out = html(app({ state: 'background', type, contentTitle: 'Tytuł' }));
+
+    expect(lineText(out)).toBe('W tle · wyciszony');
+    expect(out).not.toContain('Tytuł');
+  });
+
+  it.each([
+    ['foreground', ''],
+    ['failed', 'Coś się zacięło. Wciśnij OK'],
+    ['starting', 'Chwilka…'],
+  ] as const)('%s z tytułem: linia tego stanu bez tytułu', (state, expected) => {
+    const out = html(app({ state, contentTitle: 'Tytuł' }));
+
+    expect(lineText(out)).toBe(expected);
+    expect(out).not.toContain('Tytuł');
+  });
+
+  it('znaczniki w tytule to tekst, nie element', () => {
+    const out = html(app({ state: 'background', contentTitle: '<b>X</b>' }));
+
+    expect(out).not.toContain('<b>');
+    expect(out).toContain('&lt;b&gt;X&lt;/b&gt;');
+  });
+
+  it('długi tytuł nie jest skracany w kodzie: wielokropek daje CSS', () => {
+    const long = 'x'.repeat(120);
+
+    expect(html(app({ state: 'background', contentTitle: long }))).toContain(`<span class="tile__title">${long}</span>`);
+  });
+
+  it('tokens.css: ucina się tylko tytuł, a brzegi linii zostają w całości', () => {
+    expect(rule('.tile__titled')).toContain('display: flex');
+    expect(rule('.tile__titled')).toContain('min-width: 0');
+    const title = rule('.tile__title');
+    expect(title).toContain('overflow: hidden');
+    expect(title).toContain('white-space: nowrap');
+    expect(title).toContain('text-overflow: ellipsis');
+    expect(title).toContain('min-width: 0');
+    const edge = rule('.tile__titled-edge');
+    expect(edge).toContain('flex: none');
+    expect(edge).toContain('white-space: pre');
   });
 
   it('notRunning: bez chipa, fokus dodaje klasę', () => {
