@@ -38,6 +38,9 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
 
     /// <summary>Jak skończyło się czekanie na odpowiedź strony na Back (<c>backResolved</c> albo <c>backTimeout</c> w logu) albo <c>null</c>.</summary>
     public BackResolved? BackResolved { get; init; }
+
+    /// <summary>Jak skończyło się czekanie na wynik <c>pause</c> strony (<c>pauseResolved</c> w logu) albo <c>null</c>.</summary>
+    public PauseResolved? PauseResolved { get; init; }
 }
 
 /// <summary>Przełączenie z zewnątrz (AD-5, AD-15): właściciel okna na wierzchu, <c>appId</c> (tylko dla <c>app</c>) i nowy <c>transitionId</c>.</summary>
@@ -45,6 +48,31 @@ public sealed record ForegroundSwitch(ForegroundOwner Owner, string? AppId, long
 
 /// <summary>Rozstrzygnięcie Back (AD-7): aplikacja, <c>cmdId</c> z <see cref="SendPageBack"/> albo z odpowiedzi strony i wynik.</summary>
 public sealed record BackResolved(string AppId, long CmdId, BackOutcome Outcome);
+
+/// <summary>Jak skończyło się czekanie na pauzę strony: <c>outcome</c> we wpisie <c>pauseResolved</c> w logu (AD-14).</summary>
+public enum PauseOutcome
+{
+    /// <summary>Strona potwierdziła pauzę.</summary>
+    Paused,
+
+    /// <summary>Strona odpowiedziała, że wideo gra mimo <c>pause()</c>.</summary>
+    NotPaused,
+
+    /// <summary><c>pause</c> nie dotarło do strony albo strona go nie obsłużyła.</summary>
+    Dropped,
+
+    /// <summary><c>pause</c> poszło, ale wynik nie przyszedł w <c>pauseConfirmMs</c>.</summary>
+    Timeout,
+
+    /// <summary>Wynik, na który nic już nie czeka.</summary>
+    StaleAnswer,
+
+    /// <summary>Termin minął przed <see cref="PageSessionReady"/>, więc <c>pause</c> jeszcze nie poszło; pójdzie po gotowości sesji.</summary>
+    SessionPending,
+}
+
+/// <summary>Rozstrzygnięcie pauzy (AD-14): aplikacja, <c>cmdId</c> z <see cref="SendPagePause"/> (<c>null</c>, gdy nie poszło), wynik i powód niedostarczenia.</summary>
+public sealed record PauseResolved(string AppId, long? CmdId, PauseOutcome Outcome, string? Reason);
 
 /// <summary>Intent odrzucony przez Orchestrator: nazwa Intentu, <c>appId</c> i powód do logu <c>intentIgnored</c>.</summary>
 public sealed record IgnoredIntent(string Intent, string AppId, string Reason);
@@ -106,6 +134,7 @@ public sealed partial class Orchestrator
         _foreground = foreground;
         _foregroundSettle = TimeSpan.FromMilliseconds(config.Settings.ForegroundSettleMs);
         _windowResultTimeout = TimeSpan.FromSeconds(config.Settings.WindowResultTimeout);
+        _pauseConfirm = TimeSpan.FromMilliseconds(config.Settings.PauseConfirmMs);
         _startingTimeout = TimeSpan.FromSeconds(config.Settings.StartingTimeout);
         _stoppingTimeout = TimeSpan.FromSeconds(config.Settings.StoppingTimeout);
         _apps = new List<AppState>(config.Apps.Apps.Count);
@@ -131,6 +160,7 @@ public sealed partial class Orchestrator
         var transitionBefore = _transitionId;
         _windowsChanged = false;
         var windowResult = TakeWindowResult(message);
+        var leaveCommands = EndLeavesBeforeDecision(message);
         var result = WithManagedWindows(message switch
         {
             OrchestratorStarted => OnOrchestratorStarted(),
@@ -144,6 +174,9 @@ public sealed partial class Orchestrator
             CdpLost lost => OnLiveFailure(lost.AppId),
             PageVersionRejected rejected => OnLiveFailure(rejected.AppId),
             PageBackAnswered answered => OnBackAnswered(answered),
+            PagePauseAnswered answered => OnPauseAnswered(answered),
+            PagePauseDropped dropped => OnPauseDropped(dropped),
+            PageSessionReady ready => OnPageSessionReady(ready),
             // Sam fakt, bez zmiany stanu (AD-7). Rozszerzą to epic-do-oceny (bufor do `StoreLoaded` i `RatingPolicy`, AD-12) i wpis 21 tego epiku (tytuł na kafelku, R14).
             PagePlaybackReported => OrchestratorResult.None,
             TimerElapsed elapsed => OnTimerElapsed(elapsed),
@@ -152,6 +185,11 @@ public sealed partial class Orchestrator
             ForegroundChanged changed => OnForegroundChanged(changed),
             _ => OrchestratorResult.None,
         });
+        if (leaveCommands.Count > 0)
+        {
+            result = result with { Commands = [.. leaveCommands, .. result.Commands] };
+        }
+
         return ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult);
     }
 

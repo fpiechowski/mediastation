@@ -1,0 +1,160 @@
+using System;
+using System.Collections.Generic;
+using MediaStation.Core.Contracts;
+using ActionMessage = MediaStation.Core.Contracts.Action;
+
+namespace MediaStation.Core.Orchestrator;
+
+public sealed partial class Orchestrator
+{
+    private const string PauseTimerOwner = "pause";
+
+    private readonly TimeSpan _pauseConfirm;
+
+    // Opuszczenia aplikacji `web` czekające na wynik `pause` albo termin (AD-5, AD-14). Niepusta mapa blokuje ocenę foreground, bo okno opuszczanej aplikacji jeszcze nie zeszło.
+    private readonly Dictionary<string, PendingLeave> _leaves = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Początek opuszczenia <c>web</c>: komendy, które idą od razu (<see cref="SendPagePause"/>, gdy sesja jest gotowa, i termin <c>pauseConfirmMs</c>).
+    /// <c>mute</c> i <c>minimize</c> powstają tutaj, ale wychodzą dopiero po wyniku albo terminie. Stan i routing wołający zmienia od razu, więc strona nigdy nie opóźnia shella.
+    /// </summary>
+    /// <param name="sendPause"><c>false</c> przy wybudzeniu i adopcji: <c>pause</c> pójdzie po <see cref="PageSessionReady"/>.</param>
+    private List<Command> BeginLeave(AppState app, bool sendPause)
+    {
+        var commands = new List<Command>();
+        long? pauseCmdId = null;
+        if (sendPause)
+        {
+            var pause = new SendPagePause(NextCmdId(), app.AppId);
+            pauseCmdId = pause.CmdId;
+            commands.Add(pause);
+        }
+
+        var timerId = ++_timerId;
+        commands.Add(new ScheduleTimer(NextCmdId(), timerId, PauseTimerOwner, _time.GetUtcNow() + _pauseConfirm));
+        _leaves[app.AppId] = new PendingLeave(app.AppId, pauseCmdId, timerId, HideCommands(app));
+        return commands;
+    }
+
+    /// <summary>Wyciszenie i minimalizacja schodzącej aplikacji; bez znanego <c>hwnd</c> samo wyciszenie (DW-42).</summary>
+    private List<Command> HideCommands(AppState app)
+    {
+        var commands = new List<Command> { new MuteProcessTree(NextCmdId(), app.RootPid) };
+        if (app.Hwnd is { } hwnd)
+        {
+            commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
+        }
+
+        return commands;
+    }
+
+    /// <summary>
+    /// Nowa decyzja kończy czekanie, zanim sama wyda komendy: dzięki temu powrót tej samej aplikacji daje <c>mute</c>, <c>minimize</c>, <c>ActivateWindow</c>,
+    /// <c>unmute</c>, czyli właściwy stan końcowy, bo wykonawca okien czeka z aktywacją na wysłaną minimalizację. Awaria dotyczy tylko swojej aplikacji, a <see cref="ProcessExited"/> kasuje resztę, bo nie ma już czego chować.
+    /// Późny wynik <c>pause</c> daje potem <see cref="PauseOutcome.StaleAnswer"/>.
+    /// </summary>
+    private List<Command> EndLeavesBeforeDecision(IOrchestratorMessage message)
+    {
+        var commands = new List<Command>();
+        if (_leaves.Count == 0)
+        {
+            return commands;
+        }
+
+        switch (message)
+        {
+            case ActionMessage { Kind: ActionKind.Home } or LaunchApp or CloseApp or RestartApp or SystemResumed:
+                foreach (var app in _apps)
+                {
+                    EndLeave(app.AppId, commands);
+                }
+
+                break;
+            case CdpLost lost:
+                EndLeave(lost.AppId, commands);
+                break;
+            case PageVersionRejected rejected:
+                EndLeave(rejected.AppId, commands);
+                break;
+            case ProcessExited exited when _leaves.Remove(exited.AppId, out var leave):
+                commands.Add(new CancelTimer(NextCmdId(), leave.TimerId));
+                break;
+        }
+
+        return commands;
+    }
+
+    /// <summary>Kończy czekanie aplikacji, jeśli trwa: anuluje termin i wypuszcza resztę.</summary>
+    private void EndLeave(string appId, List<Command> commands)
+    {
+        if (_leaves.Remove(appId, out var leave))
+        {
+            commands.Add(new CancelTimer(NextCmdId(), leave.TimerId));
+            commands.AddRange(leave.Tail);
+        }
+    }
+
+    /// <summary>Odpowiedź strony (AD-7): tylko <c>cmdId</c> czekającego opuszczenia daje resztę, a inne to stara odpowiedź, tylko ślad w logu.</summary>
+    private OrchestratorResult OnPauseAnswered(PagePauseAnswered answered) =>
+        ResolveWaiting(answered.AppId, answered.CmdId, answered.Paused ? PauseOutcome.Paused : PauseOutcome.NotPaused, null);
+
+    /// <summary><c>pause</c> nie dotarło do strony: odpowiedź już nie przyjdzie, więc reszta nie czeka na termin. Przerwę CDP domyka potem <see cref="PageSessionReady"/>.</summary>
+    private OrchestratorResult OnPauseDropped(PagePauseDropped dropped) =>
+        ResolveWaiting(dropped.AppId, dropped.CmdId, PauseOutcome.Dropped, dropped.Reason);
+
+    private OrchestratorResult ResolveWaiting(string appId, long cmdId, PauseOutcome outcome, string? reason)
+    {
+        if (!_leaves.TryGetValue(appId, out var leave) || leave.PauseCmdId != cmdId)
+        {
+            return OrchestratorResult.None with { PauseResolved = new PauseResolved(appId, cmdId, PauseOutcome.StaleAnswer, reason) };
+        }
+
+        var commands = new List<Command>();
+        EndLeave(appId, commands);
+        return new OrchestratorResult(commands, null) { PauseResolved = new PauseResolved(appId, cmdId, outcome, reason) };
+    }
+
+    /// <summary>Żywy termin wypuszcza resztę, bo zawieszona strona nie może trzymać dźwięku i okna. Sam termin nie ma czego anulować.</summary>
+    private OrchestratorResult? OnPauseDeadline(long timerId)
+    {
+        foreach (var leave in _leaves.Values)
+        {
+            if (leave.TimerId != timerId)
+            {
+                continue;
+            }
+
+            _leaves.Remove(leave.AppId);
+            var outcome = leave.PauseCmdId is null ? PauseOutcome.SessionPending : PauseOutcome.Timeout;
+            return new OrchestratorResult(leave.Tail, null) { PauseResolved = new PauseResolved(leave.AppId, leave.PauseCmdId, outcome, null) };
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Gotowa sesja (AD-10, AD-14): jedna reguła dla adopcji, wybudzenia i powrotu CDP, bez rozróżniania wyzwalacza. <c>Background</c> dostaje
+    /// <see cref="SendPagePause"/>, inne stany nic. Czekające opuszczenie przyjmuje najnowszy <c>cmdId</c>, bo wcześniejsze <c>pause</c> mogło trafić w dokument sprzed przerwy.
+    /// </summary>
+    private OrchestratorResult OnPageSessionReady(PageSessionReady ready)
+    {
+        if (!_appsById.TryGetValue(ready.AppId, out var app) || app.State != AppLifecycleState.Background)
+        {
+            return OrchestratorResult.None;
+        }
+
+        var pause = new SendPagePause(NextCmdId(), app.AppId);
+        if (_leaves.TryGetValue(app.AppId, out var leave))
+        {
+            _leaves[app.AppId] = leave with { PauseCmdId = pause.CmdId };
+        }
+
+        return new OrchestratorResult([pause], null);
+    }
+
+    /// <summary>
+    /// Opuszczenie <c>web</c> czekające na stronę: <see cref="PauseCmdId"/> koreluje wynik (<c>null</c>, dopóki <c>pause</c> nie poszło), <see cref="TimerId"/> to termin,
+    /// a <see cref="Tail"/> to komendy gotowe w chwili decyzji, które wychodzą po wyniku.
+    /// </summary>
+    private sealed record PendingLeave(string AppId, long? PauseCmdId, long TimerId, IReadOnlyList<Command> Tail);
+}

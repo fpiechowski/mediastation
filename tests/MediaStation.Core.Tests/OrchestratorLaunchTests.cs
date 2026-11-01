@@ -169,10 +169,10 @@ public class OrchestratorLaunchTests
 
         Assert.Collection(
             result.Commands,
-            command => Assert.Equal(new ActivateWindow(15, 0x1A2B), command),
-            command => Assert.Equal(new UnmuteProcessTree(16, 4321), command),
+            command => Assert.Equal(new ActivateWindow(18, 0x1A2B), command),
+            command => Assert.Equal(new UnmuteProcessTree(19, 4321), command),
             command => Assert.Equal(
-                new SetInputRouting(17, InputMode.App, AppType.Web, PointerPolicy.Blocked, 4),
+                new SetInputRouting(20, InputMode.App, AppType.Web, PointerPolicy.Blocked, 4),
                 command));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(background.Rev + 1, snapshot.Rev);

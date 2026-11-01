@@ -41,7 +41,7 @@ internal sealed partial class BrowserHost
     /// może wyprzedzić odpowiedź. Upływ terminu przy żywym procesie i bieżącym kanale zdejmuje kanał i daje
     /// <c>cdpLost</c> oraz jeden <see cref="CdpLost"/>; błąd reloadu czeka do tego samego terminu. Stop, wyjście procesu,
     /// zerwanie i Renew kończą czekanie bez skutku: zerwanie i Renew rozstrzyga następny reconnect. Host nie patrzy na
-    /// stan kafelka, więc <c>Background</c> działa tak samo.
+    /// stan kafelka, więc <c>Background</c> działa tak samo. <c>hello</c> daje <see cref="PageSessionReady"/> jak każde przyjęte <c>hello</c>, a przeładowany odcinek zatrzymuje Orchestrator.
     /// </summary>
     private async Task ReloadReplacedDocumentAsync(Session session, CdpSession cdp, string trigger)
     {

@@ -175,6 +175,30 @@ public sealed class OrchestratorLoop : IDisposable
         }
     }
 
+    /// <summary>Wpis <c>pauseResolved</c>: strona nie zatrzymała się albo nie odpowiedziała to ostrzeżenie, a <c>reason</c> ma tylko pauza niedostarczona.</summary>
+    private void LogPauseResolved(PauseResolved pause)
+    {
+        var data = new Dictionary<string, object?>
+        {
+            ["appId"] = pause.AppId,
+            ["cmdId"] = pause.CmdId,
+            ["outcome"] = JsonNamingPolicy.CamelCase.ConvertName(pause.Outcome.ToString()),
+        };
+        if (pause.Reason is not null)
+        {
+            data["reason"] = pause.Reason;
+        }
+
+        if (pause.Outcome is PauseOutcome.NotPaused or PauseOutcome.Dropped or PauseOutcome.Timeout)
+        {
+            _log.Warn(Src, "pauseResolved", data);
+        }
+        else
+        {
+            _log.Info(Src, "pauseResolved", data);
+        }
+    }
+
     private void Run()
     {
         foreach (var message in _queue.GetConsumingEnumerable())
@@ -294,6 +318,12 @@ public sealed class OrchestratorLoop : IDisposable
                             ["outcome"] = JsonNamingPolicy.CamelCase.ConvertName(back.Outcome.ToString()),
                         });
                     }
+                }
+
+                // Rozstrzygnięcie pauzy przed dispatch (AD-14): wpis poprzedza `mute` i `minimize` tego kroku w logu.
+                if (result.PauseResolved is { } pause)
+                {
+                    LogPauseResolved(pause);
                 }
 
                 // Komendy są fire-and-forget (AD-14): dispatcher kieruje je do portów bez czekania na wynik.

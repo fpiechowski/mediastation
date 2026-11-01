@@ -1,5 +1,6 @@
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Orchestrator;
 using Microsoft.Extensions.Time.Testing;
 using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
 
@@ -81,11 +82,18 @@ internal static class OrchestratorTestSupport
         return Assert.IsType<ShellSnapshot>(orchestrator.Handle(new AppWindowAttached(appId, hwnd, 4321)).Snapshot);
     }
 
-    /// <summary>Aplikacja w <c>Background</c>: <see cref="Foreground"/> i Home.</summary>
+    /// <summary>Aplikacja w <c>Background</c>: <see cref="Foreground"/>, Home i, dla aplikacji <c>web</c>, wynik <c>pause</c> strony, więc nic już nie czeka.</summary>
     internal static ShellSnapshot Background(CoreOrchestrator orchestrator, string appId, long hwnd = 0x1A2B)
     {
         Foreground(orchestrator, appId, hwnd);
-        return Assert.IsType<ShellSnapshot>(orchestrator
-            .Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1)).Snapshot);
+        var home = orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
+        ConfirmPause(orchestrator, home);
+        return Assert.IsType<ShellSnapshot>(home.Snapshot);
     }
+
+    /// <summary>Strona potwierdza <see cref="SendPagePause"/> z kroku, jeśli w nim był; zwraca krok z resztą opuszczenia.</summary>
+    internal static OrchestratorResult ConfirmPause(CoreOrchestrator orchestrator, OrchestratorResult step) =>
+        step.Commands.OfType<SendPagePause>().SingleOrDefault() is { } pause
+            ? orchestrator.Handle(new PagePauseAnswered(pause.AppId, pause.CmdId, true, 1))
+            : OrchestratorResult.None;
 }

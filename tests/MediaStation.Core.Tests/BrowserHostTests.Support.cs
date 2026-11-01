@@ -205,12 +205,21 @@ public partial class BrowserHostTests
         /// <summary>Chwile prób reconnectu na zegarze testu.</summary>
         public IReadOnlyList<DateTimeOffset> ReconnectAt => _reconnectAt.ToArray();
 
-        public IReadOnlyList<IOrchestratorMessage> Posted => _posted.ToArray();
+        /// <summary>Fakty hosta bez <see cref="PageSessionReady"/>, które liczą testy cyklu życia; gotowość sesji sprawdza <see cref="SessionReadyCount"/> i <see cref="PostedWithSessionReady"/>.</summary>
+        public IReadOnlyList<IOrchestratorMessage> Posted => _posted.Where(message => message is not PageSessionReady).ToArray();
+
+        /// <summary>Wszystkie fakty hosta w kolejności wysłania.</summary>
+        public IReadOnlyList<IOrchestratorMessage> PostedWithSessionReady => _posted.ToArray();
+
+        /// <summary>Liczba <see cref="PageSessionReady"/> wysłanych przez hosta.</summary>
+        public int SessionReadyCount => _posted.Count(message => message is PageSessionReady);
 
         /// <summary>Wołane na wątku hosta przed zapisem faktu (np. żeby zatrzymać wysyłkę i zbadać wyścig).</summary>
         public volatile Action<IOrchestratorMessage>? BeforePost;
 
-        public Task WaitPosted(int count) => Eventually(() => _posted.Count >= count);
+        public Task WaitPosted(int count) => Eventually(() => Posted.Count >= count);
+
+        public Task WaitSessionReady(int count) => Eventually(() => SessionReadyCount >= count);
 
         public async Task<LogEntry> WaitLog(string msg)
         {

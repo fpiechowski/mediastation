@@ -75,7 +75,8 @@ internal sealed partial class BrowserHost
     /// trafia do <c>cdpReconnected</c> i <c>cdpLost</c>. Flaga <see cref="Session.Reconnecting"/> jest ustawiona przed
     /// startem pętli i zdejmowana na jej końcu (przy sukcesie przed obserwacją nowego kanału, którego zamknięcie zaczyna
     /// własną pętlę). Inny dokument na udanej próbie daje po obserwacji kanału <c>cdpDocumentReplaced</c> i
-    /// <see cref="ReloadReplacedDocumentAsync"/>; flaga jest wtedy zdjęta, więc Renew w czasie czekania działa normalnie.
+    /// <see cref="ReloadReplacedDocumentAsync"/>; flaga jest wtedy zdjęta, więc Renew w czasie czekania działa normalnie. Ten sam dokument daje od razu
+    /// <see cref="PageSessionReady"/>, a inny dopiero po <c>hello</c>.
     /// </summary>
     private async Task ReconnectAsync(Session session, WebApp app, string initScript, long closedAt, CancellationTokenSource deadline, string trigger)
     {
@@ -123,6 +124,10 @@ internal sealed partial class BrowserHost
                                 });
                                 await ReloadReplacedDocumentAsync(session, reconnected.Cdp, trigger).ConfigureAwait(false);
                             }
+                            else
+                            {
+                                ReportSessionReady(session);
+                            }
 
                             return;
                         }
@@ -163,6 +168,21 @@ internal sealed partial class BrowserHost
                 session.Reconnecting = false;
             }
         }
+    }
+
+    /// <summary>
+    /// Strona jest gotowa na komunikaty (AD-10, AD-14): host podaje sam fakt, a o <c>pause</c> decyduje Orchestrator według stanu aplikacji,
+    /// bez względu na wyzwalacz. Zamknięta albo zamykana sesja niczego nie zgłasza.
+    /// </summary>
+    private void ReportSessionReady(Session session)
+    {
+        if (!session.HasChannel)
+        {
+            return;
+        }
+
+        _log.Info(Src, "pageSessionReady", new Dictionary<string, object?> { ["appId"] = session.AppId });
+        _post(new PageSessionReady(session.AppId));
     }
 
     /// <summary>

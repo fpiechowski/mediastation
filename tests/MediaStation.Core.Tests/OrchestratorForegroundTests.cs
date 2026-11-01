@@ -51,9 +51,17 @@ public class OrchestratorForegroundTests
         return attached;
     }
 
+    /// <summary>Home z wynikiem `pause` strony: komendy obu kroków razem, bo te testy dotyczą oceny foreground, a czekanie ma własne przypadki.</summary>
+    private static OrchestratorResult HomeConfirmed(CoreOrchestrator orchestrator)
+    {
+        var home = orchestrator.Handle(HomeAction());
+        var rest = ConfirmPause(orchestrator, home);
+        return home with { Commands = [.. home.Commands, .. rest.Commands] };
+    }
+
     private static void HomeSettled(CoreOrchestrator orchestrator)
     {
-        CompleteWindowCommands(orchestrator, orchestrator.Handle(HomeAction()));
+        CompleteWindowCommands(orchestrator, HomeConfirmed(orchestrator));
     }
 
     private static long TimerOf(OrchestratorResult result) =>
@@ -69,7 +77,7 @@ public class OrchestratorForegroundTests
     private static ShowShell HomeWithLostShowShell(CoreOrchestrator orchestrator)
     {
         StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
-        var home = orchestrator.Handle(HomeAction());
+        var home = HomeConfirmed(orchestrator);
         orchestrator.Handle(new CommandCompleted(home.Commands.OfType<MinimizeWindow>().Single().CmdId));
         return home.Commands.OfType<ShowShell>().Single();
     }
@@ -78,7 +86,7 @@ public class OrchestratorForegroundTests
     private static ReportForeground PendingReport(CoreOrchestrator orchestrator)
     {
         StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
-        var home = orchestrator.Handle(HomeAction());
+        var home = HomeConfirmed(orchestrator);
         Observe(orchestrator, ShellHwnd, 10, out _);
         var completed = CompleteWindowCommands(orchestrator, home);
         AssertNoDeadline(completed);
@@ -177,7 +185,7 @@ public class OrchestratorForegroundTests
     {
         var orchestrator = NewOrchestrator();
         StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
-        var home = orchestrator.Handle(HomeAction());
+        var home = HomeConfirmed(orchestrator);
         var minimize = home.Commands.OfType<MinimizeWindow>().Single();
         var showShell = home.Commands.OfType<ShowShell>().Single();
         Observe(orchestrator, ShellHwnd, 10, out var timerId);
@@ -201,7 +209,7 @@ public class OrchestratorForegroundTests
     {
         var orchestrator = NewOrchestrator();
         StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
-        var home = orchestrator.Handle(HomeAction());
+        var home = HomeConfirmed(orchestrator);
         Observe(orchestrator, 0x9999, 5, out _);
         var result = CompleteWindowCommands(orchestrator, home);
         var report = Assert.Single(result.Commands.OfType<ReportForeground>());
@@ -257,7 +265,7 @@ public class OrchestratorForegroundTests
     {
         var orchestrator = NewOrchestrator();
         StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
-        var home = orchestrator.Handle(HomeAction());
+        var home = HomeConfirmed(orchestrator);
         var minimize = home.Commands.OfType<MinimizeWindow>().Single();
         var showShell = home.Commands.OfType<ShowShell>().Single();
         Observe(orchestrator, NetflixHwnd, NetflixPid, out var timerId);
@@ -278,7 +286,7 @@ public class OrchestratorForegroundTests
     {
         var orchestrator = NewOrchestrator();
         StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
-        var home = orchestrator.Handle(HomeAction());
+        var home = HomeConfirmed(orchestrator);
         var minimize = home.Commands.OfType<MinimizeWindow>().Single();
         Observe(orchestrator, ShellHwnd, 10, out _);
 
@@ -298,8 +306,9 @@ public class OrchestratorForegroundTests
 
         var commands = result.Commands.ToArray();
         Assert.Equal(3, commands.Length);
-        Assert.Equal(NetflixPid, Assert.IsType<MuteProcessTree>(commands[0]).RootPid);
-        Assert.Equal(NetflixHwnd, Assert.IsType<MinimizeWindow>(commands[1]).Hwnd);
+        var pause = Assert.IsType<SendPagePause>(commands[0]);
+        Assert.Equal("netflix", pause.AppId);
+        Assert.Equal("pause", Assert.IsType<ScheduleTimer>(commands[1]).Owner);
         var routing = Assert.IsType<SetInputRouting>(commands[2]);
         Assert.Equal(InputMode.Shell, routing.Mode);
         Assert.Equal(PointerPolicy.Blocked, routing.Pointer);
@@ -309,6 +318,89 @@ public class OrchestratorForegroundTests
         Assert.Equal(before.FocusRequest, snapshot.FocusRequest);
         Assert.Equal(ForegroundOwner.Shell, result.ForegroundSwitch!.Owner);
         Assert.Null(result.ForegroundSwitch.AppId);
+
+        var rest = orchestrator.Handle(new PagePauseAnswered("netflix", pause.CmdId, true, 1));
+        Assert.Collection(
+            rest.Commands,
+            command => Assert.IsType<CancelTimer>(command),
+            command => Assert.Equal(NetflixPid, Assert.IsType<MuteProcessTree>(command).RootPid),
+            command => Assert.Equal(NetflixHwnd, Assert.IsType<MinimizeWindow>(command).Hwnd));
+        Assert.Null(rest.ForegroundSwitch);
+    }
+
+    /// <summary>Przełączenie z zewnątrz z <c>web</c> na inną aplikację: od razu <c>pause</c>, termin, <c>unmute</c> i routing nowej, a wyciszenie i minimalizacja po wyniku.</summary>
+    [Fact]
+    public void Alt_tab_from_web_to_a_background_app_pauses_at_once_and_hides_after_the_result()
+    {
+        var orchestrator = NewOrchestrator();
+        StartForeground(orchestrator, "plex", PlexHwnd, PlexPid);
+        HomeSettled(orchestrator);
+        StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
+
+        var result = Settle(orchestrator, PlexHwnd, PlexPid);
+
+        Assert.Collection(
+            result.Commands,
+            command => Assert.Equal("netflix", Assert.IsType<SendPagePause>(command).AppId),
+            command => Assert.Equal("pause", Assert.IsType<ScheduleTimer>(command).Owner),
+            command => Assert.Equal(PlexPid, Assert.IsType<UnmuteProcessTree>(command).RootPid),
+            command => Assert.Equal(InputMode.App, Assert.IsType<SetInputRouting>(command).Mode));
+        Assert.Equal(AppLifecycleState.Foreground, StateOf(Snapshot(result), "plex"));
+        Assert.Equal(AppLifecycleState.Background, StateOf(Snapshot(result), "netflix"));
+
+        var rest = orchestrator.Handle(new PagePauseAnswered("netflix", result.Commands.OfType<SendPagePause>().Single().CmdId, true, 1));
+
+        Assert.Collection(
+            rest.Commands,
+            command => Assert.IsType<CancelTimer>(command),
+            command => Assert.Equal(NetflixPid, Assert.IsType<MuteProcessTree>(command).RootPid),
+            command => Assert.Equal(NetflixHwnd, Assert.IsType<MinimizeWindow>(command).Hwnd));
+    }
+
+    /// <summary>
+    /// W czekaniu okno aplikacji jeszcze nie zeszło: obserwacja nie jest oceniana jak przy komendzie okiennej, a po końcu idzie świeży raport.
+    /// Bez tej blokady okno Netflixa wróciłoby jako „przełączenie”.
+    /// </summary>
+    [Fact]
+    public void Observation_while_a_leave_waits_is_not_evaluated_and_is_reported_after_it_ends()
+    {
+        var orchestrator = NewOrchestrator();
+        StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
+        var home = orchestrator.Handle(HomeAction());
+        CompleteWindowCommands(orchestrator, home);
+        var pause = home.Commands.OfType<SendPagePause>().Single();
+
+        Observe(orchestrator, NetflixHwnd, NetflixPid, out var timerId);
+        var settled = orchestrator.Handle(new TimerElapsed(timerId));
+
+        AssertNoEffect(settled);
+        var rest = orchestrator.Handle(new PagePauseAnswered("netflix", pause.CmdId, true, 1));
+        Assert.Empty(rest.Commands.OfType<ReportForeground>());
+
+        var completed = CompleteWindowCommands(orchestrator, rest);
+
+        var report = Assert.Single(completed.Commands.OfType<ReportForeground>());
+        Assert.Null(completed.ForegroundSwitch);
+        Assert.Equal(AppLifecycleState.Background, StateOf(Assert.IsType<ShellSnapshot>(orchestrator.Handle(new OrchestratorStarted()).Snapshot), "netflix"));
+        Assert.True(report.CmdId > pause.CmdId);
+    }
+
+    /// <summary>Wyniki komend okiennych nie wystarczą: raport idzie dopiero po końcu czekania i wynikach jego reszty.</summary>
+    [Fact]
+    public void Observation_after_the_window_results_still_waits_for_the_end_of_the_leave()
+    {
+        var orchestrator = NewOrchestrator();
+        StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
+        var home = orchestrator.Handle(HomeAction());
+        Observe(orchestrator, ShellHwnd, 10, out _);
+
+        var completed = CompleteWindowCommands(orchestrator, home);
+
+        Assert.Empty(completed.Commands.OfType<ReportForeground>());
+        var timer = home.Commands.OfType<ScheduleTimer>().Single(candidate => candidate.Owner == "pause");
+        var rest = orchestrator.Handle(new TimerElapsed(timer.TimerId));
+        Assert.Empty(rest.Commands.OfType<ReportForeground>());
+        Assert.Single(CompleteWindowCommands(orchestrator, rest).Commands.OfType<ReportForeground>());
     }
 
     [Fact]
@@ -386,7 +478,7 @@ public class OrchestratorForegroundTests
         StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
         Observe(orchestrator, ShellHwnd, 10, out var timerId);
 
-        var home = orchestrator.Handle(HomeAction());
+        var home = HomeConfirmed(orchestrator);
         Assert.Contains(home.Commands.OfType<CancelTimer>(), cancel => cancel.TimerId == timerId);
         AssertNoEffect(orchestrator.Handle(new TimerElapsed(timerId)));
 
@@ -401,7 +493,7 @@ public class OrchestratorForegroundTests
     {
         var orchestrator = NewOrchestrator();
         StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
-        var home = orchestrator.Handle(HomeAction());
+        var home = HomeConfirmed(orchestrator);
         orchestrator.Handle(new CommandCompleted(home.Commands.OfType<MinimizeWindow>().Single().CmdId));
 
         // Wynik ShowShell nigdy nie przyjdzie, a użytkownik wraca Alt+Tab do Netflix.
@@ -412,7 +504,7 @@ public class OrchestratorForegroundTests
             AssertNoEffect(orchestrator.Handle(new TimerElapsed(timerId)));
         }
 
-        var next = orchestrator.Handle(HomeAction());
+        var next = HomeConfirmed(orchestrator);
         Assert.Empty(next.Commands.OfType<ReportForeground>());
         var report = Assert.Single(CompleteWindowCommands(orchestrator, next).Commands.OfType<ReportForeground>());
 
@@ -452,7 +544,7 @@ public class OrchestratorForegroundTests
     {
         var orchestrator = NewOrchestrator();
         StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
-        var home = orchestrator.Handle(HomeAction());
+        var home = HomeConfirmed(orchestrator);
         var deadline = DeadlineOf(Observe(orchestrator, NetflixHwnd, NetflixPid, out _));
 
         var lost = orchestrator.Handle(new TimerElapsed(deadline.TimerId));
@@ -629,7 +721,7 @@ public class OrchestratorForegroundTests
     {
         var orchestrator = NewOrchestrator();
         StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
-        var home = orchestrator.Handle(HomeAction());
+        var home = HomeConfirmed(orchestrator);
         var minimize = home.Commands.OfType<MinimizeWindow>().Single();
         var showShell = home.Commands.OfType<ShowShell>().Single();
         var observed = Observe(orchestrator, NetflixHwnd, NetflixPid, out _);
@@ -659,7 +751,7 @@ public class OrchestratorForegroundTests
         HomeWithLostShowShell(orchestrator);
         var old = DeadlineOf(Observe(orchestrator, NetflixHwnd, NetflixPid, out _));
 
-        var next = orchestrator.Handle(HomeAction());
+        var next = HomeConfirmed(orchestrator);
 
         Assert.Contains(next.Commands.OfType<CancelTimer>(), cancel => cancel.TimerId == old.TimerId);
         AssertNoEffect(orchestrator.Handle(new TimerElapsed(old.TimerId)));
@@ -728,7 +820,7 @@ public class OrchestratorForegroundTests
         var launch = orchestrator.Handle(new LaunchApp("netflix"));
         var attached = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid));
         var attachedDone = CompleteWindowCommands(orchestrator, attached);
-        var home = orchestrator.Handle(HomeAction());
+        var home = HomeConfirmed(orchestrator);
         var homeDone = CompleteWindowCommands(orchestrator, home);
 
         Assert.Equal([typeof(StartApp), typeof(ScheduleTimer)], launch.Commands.Select(command => command.GetType()));
@@ -736,7 +828,7 @@ public class OrchestratorForegroundTests
             [typeof(ActivateWindow), typeof(UnmuteProcessTree), typeof(SetInputRouting), typeof(CancelTimer), typeof(SetManagedWindows)],
             attached.Commands.Select(command => command.GetType()));
         Assert.Equal(
-            [typeof(MuteProcessTree), typeof(MinimizeWindow), typeof(ShowShell), typeof(SetInputRouting)],
+            [typeof(SendPagePause), typeof(ScheduleTimer), typeof(ShowShell), typeof(SetInputRouting), typeof(CancelTimer), typeof(MuteProcessTree), typeof(MinimizeWindow)],
             home.Commands.Select(command => command.GetType()));
         Assert.Empty(attachedDone.Commands);
         Assert.Empty(homeDone.Commands);

@@ -1,6 +1,7 @@
 using System.Reflection;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Orchestrator;
 using Microsoft.Extensions.Time.Testing;
 using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
 using static MediaStation.Core.Tests.OrchestratorTestSupport;
@@ -22,17 +23,27 @@ public class OrchestratorHomeTests
 
         Assert.Collection(
             result.Commands,
-            command => Assert.Equal(new MuteProcessTree(11, 4321), command),
-            command => Assert.Equal(new MinimizeWindow(12, 0x1A2B), command),
-            command => Assert.Equal(new ShowShell(13), command),
+            command => Assert.Equal(new SendPagePause(11, "netflix"), command),
+            command => Assert.Equal(new ScheduleTimer(12, 2, "pause", T0.AddMilliseconds(500)), command),
+            command => Assert.Equal(new ShowShell(15), command),
             command => Assert.Equal(
-                new SetInputRouting(14, InputMode.Shell, null, PointerPolicy.Blocked, 3),
+                new SetInputRouting(16, InputMode.Shell, null, PointerPolicy.Blocked, 3),
                 command));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(foreground.Rev + 1, snapshot.Rev);
         Assert.Equal(new FocusRequest(FocusRequest.DefaultTarget, 1), snapshot.FocusRequest);
         Assert.Equal(AppLifecycleState.Background, StateOf(snapshot, "netflix"));
         Assert.Equal(AppLifecycleState.NotRunning, StateOf(snapshot, "plex"));
+
+        var rest = orchestrator.Handle(new PagePauseAnswered("netflix", 11, true, 12.5));
+
+        Assert.Collection(
+            rest.Commands,
+            command => Assert.Equal(new CancelTimer(17, 2), command),
+            command => Assert.Equal(new MuteProcessTree(13, 4321), command),
+            command => Assert.Equal(new MinimizeWindow(14, 0x1A2B), command));
+        Assert.Null(rest.Snapshot);
+        Assert.Equal(new PauseResolved("netflix", 11, PauseOutcome.Paused, null), rest.PauseResolved);
     }
 
     [Fact]
@@ -206,16 +217,24 @@ public class OrchestratorHomeTests
 
         Assert.Collection(
             result.Commands,
-            command => Assert.Equal(new MuteProcessTree(11, 4321), command),
-            command => Assert.Equal(new ShowShell(12), command),
+            command => Assert.Equal(new SendPagePause(11, "netflix"), command),
+            command => Assert.IsType<ScheduleTimer>(command),
+            command => Assert.Equal(new ShowShell(14), command),
             command => Assert.Equal(
-                new SetInputRouting(13, InputMode.Shell, null, PointerPolicy.Blocked, 3),
+                new SetInputRouting(15, InputMode.Shell, null, PointerPolicy.Blocked, 3),
                 command),
             // Zerowanie hwnd w teście zmienia zbiór zarządzanych okien, więc Handle dopisuje jego aktualizację.
-            command => AssertManaged(command, 14, 2));
+            command => AssertManaged(command, 16, 2));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(foreground.Rev + 1, snapshot.Rev);
         Assert.Equal(AppLifecycleState.Background, StateOf(snapshot, "netflix"));
+
+        // Po wyniku tylko wyciszenie: nie ma czego minimalizować (DW-42).
+        var rest = orchestrator.Handle(new PagePauseAnswered("netflix", 11, true, null));
+        Assert.Collection(
+            rest.Commands,
+            command => Assert.IsType<CancelTimer>(command),
+            command => Assert.Equal(new MuteProcessTree(13, 4321), command));
     }
 
     /// <summary>Po Home bez <c>hwnd</c> aplikacja jest w <c>Background</c>, więc kolejny Home tylko potwierdza shell.</summary>
@@ -225,7 +244,7 @@ public class OrchestratorHomeTests
         var (orchestrator, _) = Started();
         Foreground(orchestrator, "netflix");
         ClearHwnd(orchestrator, "netflix");
-        orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 2));
+        ConfirmPause(orchestrator, orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 2)));
 
         var result = orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 3));
 

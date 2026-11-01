@@ -75,6 +75,8 @@ internal interface IBrowserProcessLauncher
 /// prefiksem wraca do Orchestratora jako <see cref="PageBackAnswered"/>; o wyjściu na ekran główny decyduje Orchestrator.
 /// Story 7.15 (AD-7): <c>playback</c> ze strony to wpis <c>pagePlayback</c> i Event <see cref="PagePlaybackReported"/>, bez kończenia
 /// czekania po reloadzie, bo fakt może przyjść ze starego dokumentu.
+/// Story 7.17 (AD-5, AD-7, AD-10): <see cref="SendPagePause"/> idzie tą samą drogą z <c>id</c> <c>{prefiks}-p{cmdId}</c>. <c>pauseResult</c> wraca jako <see cref="PagePauseAnswered"/>,
+/// nieudane dostarczenie jako <see cref="PagePauseDropped"/>, a gotowość strony po reconnekcie do tego samego dokumentu, po każdym przyjętym <c>hello</c> i po adopcji jako <see cref="PageSessionReady"/>.
 /// Sam nigdy nie pokazuje, nie wynosi i nie minimalizuje okien (AD-14, AD-15). Metody portu tylko zlecają pracę
 /// w tle i nie rzucają przez granicę portu (AD-4).
 /// </summary>

@@ -30,6 +30,12 @@ public static class PageProtocol
     /// <summary><c>type</c> odpowiedzi <see cref="PageBackResult"/> na <see cref="BackType"/>, z <c>id</c> tego komunikatu (AD-7).</summary>
     public const string BackResultType = "backResult";
 
+    /// <summary><c>type</c> komunikatu host → page bez payloadu, na który strona odpowiada <see cref="PauseResultType"/> (AD-7).</summary>
+    public const string PauseType = "pause";
+
+    /// <summary><c>type</c> odpowiedzi <see cref="PagePauseResult"/> na <see cref="PauseType"/>, z <c>id</c> tego komunikatu (AD-7).</summary>
+    public const string PauseResultType = "pauseResult";
+
     /// <summary><c>type</c> prośby strony o zaufany klawisz <see cref="PageTrustedKey"/> (AD-7), bez odpowiedzi.</summary>
     public const string TrustedKeyType = "trustedKey";
 
@@ -53,13 +59,13 @@ public static class PageProtocol
     }
 
     /// <summary>
-    /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/>, <see cref="PageScreen"/>, <see cref="PageBackResult"/>,
+    /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/>, <see cref="PageScreen"/>, <see cref="PageBackResult"/>, <see cref="PagePauseResult"/>,
     /// <see cref="PageTrustedKey"/>, <see cref="PagePlayback"/> albo powód odrzucenia, sprawdzany w kolejności: <c>unparsable</c> (pusty tekst, zły JSON, nie
     /// obiekt); <c>envelope</c> (brak <c>v</c> albo <c>v</c> nie jest liczbą całkowitą); <c>version</c> (całkowite <c>v</c> ≠ 1, z
     /// <see cref="PageMessageResult.Version"/>); <c>envelope</c> (<c>type</c> nie jest niepustym stringiem, <c>id</c> brak albo
     /// nie jest <c>null</c>/niepustym stringiem, brak <c>payload</c>); <c>type</c> (inny niż <c>hello</c>, <c>screen</c>,
-    /// <c>backResult</c>, <c>trustedKey</c> i <c>playback</c>); <c>id</c> (niepuste <c>id</c> przy <c>hello</c>, <c>screen</c>, <c>trustedKey</c> i <c>playback</c>,
-    /// <c>null</c> przy <c>backResult</c>); <c>payload</c>. Nigdy nie rzuca: zła wiadomość strony to wpis w logu, nie wyjątek.
+    /// <c>backResult</c>, <c>pauseResult</c>, <c>trustedKey</c> i <c>playback</c>); <c>id</c> (niepuste <c>id</c> przy <c>hello</c>, <c>screen</c>, <c>trustedKey</c> i <c>playback</c>,
+    /// <c>null</c> przy <c>backResult</c> i <c>pauseResult</c>); <c>payload</c>. Nigdy nie rzuca: zła wiadomość strony to wpis w logu, nie wyjątek.
     /// </summary>
     public static PageMessageResult Parse(string? json)
     {
@@ -94,9 +100,10 @@ public static class PageProtocol
 
             var isScreen = string.Equals(envelope.Type, ScreenType, StringComparison.Ordinal);
             var isBackResult = string.Equals(envelope.Type, BackResultType, StringComparison.Ordinal);
+            var isPauseResult = string.Equals(envelope.Type, PauseResultType, StringComparison.Ordinal);
             var isTrustedKey = string.Equals(envelope.Type, TrustedKeyType, StringComparison.Ordinal);
             var isPlayback = string.Equals(envelope.Type, PlaybackType, StringComparison.Ordinal);
-            if (!isScreen && !isBackResult && !isTrustedKey && !isPlayback && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
+            if (!isScreen && !isBackResult && !isPauseResult && !isTrustedKey && !isPlayback && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
             {
                 return PageMessageResult.Rejected("type");
             }
@@ -105,6 +112,11 @@ public static class PageProtocol
             if (isBackResult)
             {
                 return envelope.Id is { } id ? ReadBackResult(envelope.Payload, id) : PageMessageResult.Rejected("id");
+            }
+
+            if (isPauseResult)
+            {
+                return envelope.Id is { } pauseId ? ReadPauseResult(envelope.Payload, pauseId) : PageMessageResult.Rejected("id");
             }
 
             // `hello`, `screen`, `trustedKey` i `playback` strona wysyła z własnej inicjatywy, więc nie odpowiadają na żadne żądanie hosta.
@@ -175,6 +187,25 @@ public static class PageProtocol
         {
             return payload.Deserialize<PageBackResult>(ContractJson.ReadOptions) is { } result
                 ? new PageMessageResult(null, null, BackResult: result, Id: id)
+                : PageMessageResult.Rejected("payload");
+        }
+        catch (JsonException)
+        {
+            return PageMessageResult.Rejected("payload");
+        }
+    }
+
+    /// <summary>
+    /// Payload <c>pauseResult</c> przez ścisłe <see cref="ContractJson.ReadOptions"/>, z tych samych powodów co <see cref="ReadScreen"/>.
+    /// Pozycja jest skończona i ≥ 0 albo <c>null</c>, także przy <c>1e999</c> czytanym jako nieskończoność.
+    /// </summary>
+    private static PageMessageResult ReadPauseResult(JsonElement payload, string id)
+    {
+        try
+        {
+            return payload.Deserialize<PagePauseResult>(ContractJson.ReadOptions) is { } result
+                && (result.Position is null || (double.IsFinite(result.Position.Value) && result.Position.Value >= 0))
+                ? new PageMessageResult(null, null, PauseResult: result, Id: id)
                 : PageMessageResult.Rejected("payload");
         }
         catch (JsonException)
@@ -317,6 +348,14 @@ public sealed record PageAction(PageActionKey Key);
 public sealed record PageBackResult(bool Handled);
 
 /// <summary>
+/// Payload <c>pauseResult</c>, odpowiedź strony na <see cref="PageProtocol.PauseType"/> (AD-7). Oba pola są zawsze obecne. Rekord jest eksportowany do
+/// schematu, więc PageRuntime bierze typ z <c>web/contracts/generated/page-pause-result.ts</c> (AD-16).
+/// </summary>
+/// <param name="Paused"><c>true</c>: wideo stoi albo strona nie ma <c>&lt;video&gt;</c>.</param>
+/// <param name="Position">Sekundy, skończone i ≥ 0, albo <c>null</c>, gdy nie ma <c>&lt;video&gt;</c>.</param>
+public sealed record PagePauseResult(bool Paused, double? Position);
+
+/// <summary>
 /// Payload <c>trustedKey</c>, prośba strony o zaufany klawisz (AD-7). <see cref="Key"/> to string, a nie enum, żeby klawisz spoza
 /// listy przeszedł <see cref="PageProtocol.Parse"/> i dostał własne odrzucenie w hoście, który sam trzyma listę. Rekord jest
 /// eksportowany do schematu, więc PageRuntime bierze typ z <c>web/contracts/generated/page-trusted-key.ts</c> (AD-16).
@@ -366,10 +405,10 @@ public sealed record PagePlayback(
 
 /// <summary>
 /// Wynik <see cref="PageProtocol.Parse"/>: dokładnie jedno z <see cref="Hello"/>, <see cref="Screen"/>, <see cref="BackResult"/>,
-/// <see cref="TrustedKey"/>, <see cref="Playback"/> i <see cref="Reason"/> nie jest <c>null</c>. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy
-/// powodzie <c>version</c>; w pozostałych <c>null</c>. <see cref="Id"/> to <c>id</c> koperty <c>backResult</c>, jedynej odpowiedzi strony.
+/// <see cref="PauseResult"/>, <see cref="TrustedKey"/>, <see cref="Playback"/> i <see cref="Reason"/> nie jest <c>null</c>. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy
+/// powodzie <c>version</c>; w pozostałych <c>null</c>. <see cref="Id"/> to <c>id</c> koperty <c>backResult</c> albo <c>pauseResult</c>, jedynych odpowiedzi strony.
 /// </summary>
-public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null, PageBackResult? BackResult = null, string? Id = null, PageTrustedKey? TrustedKey = null, PagePlayback? Playback = null)
+public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null, PageBackResult? BackResult = null, string? Id = null, PageTrustedKey? TrustedKey = null, PagePlayback? Playback = null, PagePauseResult? PauseResult = null)
 {
     public static PageMessageResult Rejected(string reason, int? version = null) => new(null, reason, version);
 }

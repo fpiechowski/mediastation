@@ -51,8 +51,8 @@ public class OrchestratorBackTests
     {
         Assert.Collection(
             commands,
-            command => Assert.Equal(NetflixPid, Assert.IsType<MuteProcessTree>(command).RootPid),
-            command => Assert.Equal(NetflixHwnd, Assert.IsType<MinimizeWindow>(command).Hwnd),
+            command => Assert.Equal("netflix", Assert.IsType<SendPagePause>(command).AppId),
+            command => Assert.Equal("pause", Assert.IsType<ScheduleTimer>(command).Owner),
             command => Assert.IsType<ShowShell>(command),
             command => Assert.Equal(InputMode.Shell, Assert.IsType<SetInputRouting>(command).Mode));
         Assert.Equal(AppLifecycleState.Background, StateOf(Assert.IsType<ShellSnapshot>(result.Snapshot), "netflix"));
@@ -456,7 +456,7 @@ public class OrchestratorBackTests
 
         Assert.Equal(timerId, Assert.IsType<CancelTimer>(home.Commands[^1]).TimerId);
         Assert.Single(home.Commands.OfType<ShowShell>());
-        Assert.Single(home.Commands.OfType<MuteProcessTree>());
+        Assert.Single(home.Commands.OfType<SendPagePause>());
         Assert.Equal([press], home.Actions);
         Assert.Equal(AppLifecycleState.Background, StateOf(home.Snapshot!, "netflix"));
         Assert.Null(home.BackResolved);

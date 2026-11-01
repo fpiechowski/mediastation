@@ -75,7 +75,7 @@ public class OrchestratorFailureTests
         {
             Assert.Collection(
                 result.Commands,
-                command => Assert.Equal(new ForgetProcessTree(15, 4321), command),
+                command => Assert.Equal(new ForgetProcessTree(18, 4321), command),
                 command => Assert.IsType<SetManagedWindows>(command));
         }
         else
@@ -180,12 +180,12 @@ public class OrchestratorFailureTests
 
         Assert.Empty(ignored.Commands);
         Assert.Null(ignored.Snapshot);
-        var completed = orchestrator.Handle(new CommandCompleted(16));
+        var completed = orchestrator.Handle(new CommandCompleted(19));
         Assert.Collection(
             completed.Commands,
-            command => Assert.Equal(new ForgetProcessTree(18, 4321), command),
-            command => Assert.Equal(new CancelTimer(19, 2), command),
-            command => AssertManaged(command, 20, 2));
+            command => Assert.Equal(new ForgetProcessTree(21, 4321), command),
+            command => Assert.Equal(new CancelTimer(22, 3), command),
+            command => AssertManaged(command, 23, 2));
         var snapshot = Assert.IsType<ShellSnapshot>(completed.Snapshot);
         Assert.Equal(stopping.Rev + 1, snapshot.Rev);
         Assert.Equal(AppLifecycleState.NotRunning, StateOf(snapshot, "netflix"));
@@ -463,13 +463,14 @@ public class OrchestratorFailureTests
         var (orchestrator, _) = Started();
         Foreground(orchestrator, "netflix");
         var home = orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 2));
+        var rest = ConfirmPause(orchestrator, home);
         var closed = orchestrator.Handle(new CloseApp("netflix"));
         var stop = Assert.IsType<StopApp>(closed.Commands[1]);
         var forgotten = orchestrator.Handle(new CommandCompleted(stop.CmdId));
         var forget = Assert.IsType<ForgetProcessTree>(forgotten.Commands[0]);
         var before = Assert.IsType<ShellSnapshot>(orchestrator.Handle(new OrchestratorStarted()).Snapshot);
 
-        foreach (var command in home.Commands.Concat([forget]).Where(command => command is WindowCommand or AudioCommand))
+        foreach (var command in home.Commands.Concat(rest.Commands).Concat([forget]).Where(command => command is WindowCommand or AudioCommand))
         {
             var outcome = orchestrator.Handle(result == "completed"
                 ? new CommandCompleted(command.CmdId)
@@ -495,8 +496,8 @@ public class OrchestratorFailureTests
 
         Assert.Collection(
             close.Commands,
-            command => Assert.Equal(new StopApp(17, "netflix"), command),
-            command => Assert.Equal(new ScheduleTimer(18, 2, "netflix", T0.AddSeconds(45)), command));
+            command => Assert.Equal(new StopApp(20, "netflix"), command),
+            command => Assert.Equal(new ScheduleTimer(21, 3, "netflix", T0.AddSeconds(45)), command));
         var stop = Assert.IsType<StopApp>(close.Commands[0]);
         var stopping = Assert.IsType<ShellSnapshot>(close.Snapshot);
         Assert.Equal(failed.Rev + 1, stopping.Rev);
@@ -504,7 +505,7 @@ public class OrchestratorFailureTests
 
         var completed = orchestrator.Handle(new CommandCompleted(stop.CmdId));
 
-        Assert.Equal(new CancelTimer(19, 2), Assert.Single(completed.Commands));
+        Assert.Equal(new CancelTimer(22, 3), Assert.Single(completed.Commands));
         var snapshot = Assert.IsType<ShellSnapshot>(completed.Snapshot);
         Assert.Equal(stopping.Rev + 1, snapshot.Rev);
         Assert.Equal(AppLifecycleState.NotRunning, StateOf(snapshot, "netflix"));

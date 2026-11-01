@@ -48,6 +48,7 @@ public sealed partial class Orchestrator
     /// okno startujące w trakcie wybudzenia trafi w kompensację z <see cref="OnAppWindowAttached"/>,
     /// a timeout <c>Starting</c> biegnie dalej. Aplikacja z <c>Foreground</c> schodzi do <c>Background</c>
     /// w kolejności Home (AD-5/AD-15): <see cref="MuteProcessTree"/>, <see cref="MinimizeWindow"/>, <see cref="ShowShell"/>, routing <c>shell</c>.
+    /// Aplikacja webowa dostaje od razu termin, <see cref="ShowShell"/> i routing, a wyciszenie i minimalizacja czekają na wynik <c>pause</c>, które pójdzie po <see cref="PageSessionReady"/>.
     /// Na końcu każda aplikacja webowa w <c>Foreground</c> albo <c>Background</c> dostaje fire-and-forget
     /// <see cref="RenewSession"/> w kolejności <c>apps.json</c>: po schowaniu shell ma wrócić na wierzch,
     /// a zminimalizowana przeglądarka nadal potrzebuje świeżej sesji CDP. Gdy nic nie jest w <c>Foreground</c>,
@@ -67,8 +68,17 @@ public sealed partial class Orchestrator
             && foreground.Hwnd is { } hwnd)
         {
             foreground.State = AppLifecycleState.Background;
-            commands.Add(new MuteProcessTree(NextCmdId(), foreground.RootPid));
-            commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
+            if (foreground.Type == AppType.Web)
+            {
+                // Przed uśpieniem sesja mogła paść, więc `pause` czeka na PageSessionReady; termin liczy się od wybudzenia.
+                commands.AddRange(BeginLeave(foreground, sendPause: false));
+            }
+            else
+            {
+                commands.Add(new MuteProcessTree(NextCmdId(), foreground.RootPid));
+                commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
+            }
+
             commands.Add(new ShowShell(NextCmdId()));
             commands.Add(Route(InputMode.Shell, null, PointerPolicy.Blocked));
         }

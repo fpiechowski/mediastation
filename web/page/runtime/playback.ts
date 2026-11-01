@@ -1,7 +1,7 @@
 // Fakty `playback` PageRuntime (AD-6, AD-7): stan, pozycję i długość czyta z `<video>`, a metadane bierze od ServiceDrivera, więc nie zna Netflixa.
 // Fakt idzie przy pierwszym poznanym stanie, przy zmianie `state`, przy zmianie `videoId` i co 30 s w `playing`. Wyjście w `playing` daje końcowy `paused`.
 // Timer obok zdarzeń, bo nasłuch `document` nie widzi `play` ani `playing` przy starcie (pomiar). Wniosek, nie pomiar: `<video>` jest wtedy poza dokumentem.
-// Tylko odczyt: produkt nie woła `play()` ani `pause()` i nie zapisuje `currentTime`.
+// Ten obserwator tylko czyta: `pause()` i `play()` należą do pause.ts i ServiceDrivera, a produkt nie zapisuje `currentTime`.
 import type { PagePlayback } from '../../contracts/generated/page-playback';
 import type { ScreenContext, ServiceDriver } from './driver';
 

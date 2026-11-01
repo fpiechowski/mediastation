@@ -104,21 +104,18 @@ public sealed partial class Orchestrator
     /// <summary>
     /// Adopcja żywej aplikacji po restarcie (AD-10): <c>hwnd</c> trafia do stanu, aplikacja ląduje w <c>Background</c>,
     /// a shell zostaje na ekranie głównym. Adopcja nie jest decyzją o pierwszym planie: nie podbija
-    /// <c>transitionId</c> ani <c>_focusSeq</c>, nie wysyła routingu wejścia i nie rusza timerów. Kolejność jest ta
+    /// <c>transitionId</c> ani <c>_focusSeq</c>, nie wysyła routingu wejścia, a jedyny jej timer to termin <c>pause</c> aplikacji <c>web</c>. Kolejność jest ta
     /// sama co w Home (AD-5/AD-15): najpierw <see cref="MuteProcessTree"/> (zapisuje też sesje wyciszone przez zabity MediaStation w księdze, więc późniejszy <see cref="UnmuteProcessTree"/> je odcisza), potem <see cref="MinimizeWindow"/>, potem <see cref="ShowShell"/> — i tylko
     /// wtedy, gdy inna aplikacja nie jest aktywna, bo sondy są fire-and-forget i odpowiedź hosta może dotrzeć po
-    /// wyborze kafelka.
+    /// wyborze kafelka. Aplikacja <c>web</c> dostaje od razu termin i <see cref="ShowShell"/>, a wyciszenie i minimalizacja czekają na wynik <c>pause</c>, które pójdzie po
+    /// <see cref="PageSessionReady"/>, bo adoptowany odcinek może grać, a strona nie jest jeszcze pod CDP.
     /// </summary>
     private OrchestratorResult OnAdopt(AppState app, long hwnd, int rootPid)
     {
         app.Hwnd = hwnd;
         app.RootPid = rootPid;
         app.State = AppLifecycleState.Background;
-        var commands = new List<Command>
-        {
-            new MuteProcessTree(NextCmdId(), rootPid),
-            new MinimizeWindow(NextCmdId(), hwnd),
-        };
+        var commands = app.Type == AppType.Web ? BeginLeave(app, sendPause: false) : HideCommands(app);
         if (!AnotherAppIsActive(app))
         {
             commands.Add(new ShowShell(NextCmdId()));

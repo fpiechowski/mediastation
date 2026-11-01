@@ -141,8 +141,7 @@ public sealed partial class Orchestrator
 
     /// <summary>
     /// Home z pierwszego planu: aplikacja schodzi do <c>Background</c>, shell wraca na wierzch, a InputHub
-    /// dostaje tryb <c>shell</c>. Kolejność komend jest istotna (AD-5/AD-15): najpierw <see cref="MuteProcessTree"/>, potem minimalizacja,
-    /// potem <see cref="ShowShell"/>, na końcu routing; bez znanego <c>hwnd</c> pomijamy tylko minimalizację (DW-42).
+    /// dostaje tryb <c>shell</c>. Kolejność komend jest istotna (AD-5/AD-15) i należy do <see cref="LeaveForeground"/>.
     /// Fokusu nie zmieniamy — UI sam wraca na ostatni kafelek.
     /// Home w trakcie <c>Starting</c> pokazuje od razu tylko shell: aplikacja zostaje <c>Starting</c> bez fokusu,
     /// bez routingu i bez anulowania timeoutu, a okno, które pojawi się później, dostanie kompensację w
@@ -188,19 +187,14 @@ public sealed partial class Orchestrator
     }
 
     /// <summary>
-    /// Aplikacja z pierwszego planu schodzi do <c>Background</c>, a shell wraca na wierzch: wyciszenie, minimalizacja, <see cref="ShowShell"/>,
-    /// routing <c>shell</c>. Wspólne dla Home i wyjścia Back; <c>transitionId</c> podbija wołający. Krok <c>pause</c> dochodzi tutaj (wpis 17).
+    /// Aplikacja z pierwszego planu schodzi do <c>Background</c>, a shell wraca na wierzch. Wspólne dla Home i wyjścia Back; <c>transitionId</c> podbija wołający.
+    /// Aplikacja <c>web</c> dostaje od razu <c>pause</c>, termin, <see cref="ShowShell"/> i routing <c>shell</c>, a wyciszenie i minimalizacja czekają na wynik (<see cref="BeginLeave"/>).
+    /// Pozostałe typy: wyciszenie, minimalizacja, <see cref="ShowShell"/>, routing. Bez znanego <c>hwnd</c> nie ma tylko minimalizacji (DW-42).
     /// </summary>
     private OrchestratorResult LeaveForeground(AppState app)
     {
         app.State = AppLifecycleState.Background;
-        var commands = new List<Command> { new MuteProcessTree(NextCmdId(), app.RootPid) };
-        // Bez znanego hwnd nie ma czego minimalizować, ale shell i routing wracają tak samo (DW-42).
-        if (app.Hwnd is { } hwnd)
-        {
-            commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
-        }
-
+        var commands = app.Type == AppType.Web ? BeginLeave(app, sendPause: true) : HideCommands(app);
         commands.Add(new ShowShell(NextCmdId()));
         commands.Add(Route(InputMode.Shell, null, PointerPolicy.Blocked));
         return new OrchestratorResult(commands, Snapshot());

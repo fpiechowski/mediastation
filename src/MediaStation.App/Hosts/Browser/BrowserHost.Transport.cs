@@ -24,6 +24,9 @@ internal sealed partial class BrowserHost
     /// <summary>Między prefiksem a <c>cmdId</c> w <c>id</c> koperty <c>back</c> (AD-7).</summary>
     private const string BackIdInfix = "-b";
 
+    /// <summary>Między prefiksem a <c>cmdId</c> w <c>id</c> koperty <c>pause</c> (AD-7).</summary>
+    private const string PauseIdInfix = "-p";
+
     /// <summary>
     /// Dostarcza Action do strony (AD-7), fire-and-forget. Wysyłka startuje na wątku wołającego, bez <c>Task.Run</c>, więc
     /// kolejność wysłania jest kolejnością komend; czekanie na stronę idzie już poza tym wątkiem.
@@ -53,6 +56,24 @@ internal sealed partial class BrowserHost
         try
         {
             _ = DeliverBackAsync(command);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "browserCommandFailed", ex, new Dictionary<string, object?> { ["cmdId"] = command.CmdId });
+        }
+    }
+
+    /// <summary>
+    /// Dostarcza <c>pause</c> do strony (AD-5, AD-7), fire-and-forget jak <see cref="SendAction"/>. Nieudane dostarczenie to wpis i
+    /// <see cref="PagePauseDropped"/>, bo reszta opuszczenia nie ma na co czekać.
+    /// </summary>
+    public void SendPause(SendPagePause command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        try
+        {
+            _ = DeliverPauseAsync(command);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -151,6 +172,35 @@ internal sealed partial class BrowserHost
             {
                 data["reason"] = result;
                 _log.Warn(Src, "pageBackDropped", data);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "browserCommandFailed", ex, new Dictionary<string, object?> { ["appId"] = command.AppId, ["cmdId"] = command.CmdId });
+        }
+    }
+
+    /// <summary>
+    /// Dostarczenie <c>pause</c>, z <c>id</c> <c>{prefiks}-p{cmdId}</c>, które wraca w <c>pauseResult</c>. Zadanie nie kończy się wyjątkiem,
+    /// bo nikt go nie obserwuje. Wynik inny niż <c>handled</c> to odrzucenie: odpowiedź strony nie przyjdzie, więc idzie Event z powodem.
+    /// </summary>
+    private async Task DeliverPauseAsync(SendPagePause command)
+    {
+        try
+        {
+            var result = await DeliverAsync(
+                command.AppId,
+                () => PageProtocol.InboundEnvelope<object?>(PageProtocol.PauseType, $"{_messagePrefix}{PauseIdInfix}{command.CmdId}", null)).ConfigureAwait(false);
+            var data = new Dictionary<string, object?> { ["appId"] = command.AppId, ["cmdId"] = command.CmdId };
+            if (result == "handled")
+            {
+                _log.Info(Src, "pagePauseDelivered", data);
+            }
+            else
+            {
+                data["reason"] = result;
+                _log.Warn(Src, "pagePauseDropped", data);
+                _post(new PagePauseDropped(command.AppId, command.CmdId, result));
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

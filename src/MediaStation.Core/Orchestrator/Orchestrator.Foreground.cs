@@ -41,10 +41,11 @@ public sealed partial class Orchestrator
         return new OrchestratorResult(commands, null) { Foreground = observation };
     }
 
-    /// <summary>Komenda okienna bez wyniku (poza <see cref="ReportForeground"/>) albo aplikacja w <c>Starting</c> blokuje ocenę.</summary>
+    /// <summary>Komenda okienna bez wyniku (poza <see cref="ReportForeground"/>), aplikacja w <c>Starting</c> albo czekające opuszczenie, którego okno jeszcze nie zeszło, blokuje ocenę.</summary>
     private bool IsHardBlocked() =>
         _pendingWindow.Keys.Any(cmdId => !_reportCmds.Contains(cmdId))
-        || _apps.Exists(app => app.State == AppLifecycleState.Starting);
+        || _apps.Exists(app => app.State == AppLifecycleState.Starting)
+        || _leaves.Count > 0;
 
     /// <summary>Anuluje poprzedni timer ustalenia (jeśli żyje) i planuje nowy na <c>foregroundSettleMs</c> od teraz.</summary>
     private void RestartSettleTimer(List<Command> commands)
@@ -118,7 +119,7 @@ public sealed partial class Orchestrator
             _reportNeeded = false;
         }
 
-        if (_reportNeeded && _pendingWindow.Count == 0 && !_apps.Exists(app => app.State == AppLifecycleState.Starting))
+        if (_reportNeeded && _pendingWindow.Count == 0 && _leaves.Count == 0 && !_apps.Exists(app => app.State == AppLifecycleState.Starting))
         {
             var report = new ReportForeground(NextCmdId());
             _pendingWindow[report.CmdId] = _transitionId;
@@ -227,6 +228,7 @@ public sealed partial class Orchestrator
     /// <summary>
     /// Przełączenie z zewnątrz (AD-5): kroki okienne wykonał już użytkownik, więc bez <c>ShowShell</c>,
     /// <c>ActivateWindow</c>, <c>restore</c> i fokusu UI. Echo, okno obce i aplikacja nieaktywna nie zmieniają nic.
+    /// Schodząca aplikacja <c>web</c> dostaje od razu <c>pause</c> i termin, a jej wyciszenie i minimalizacja czekają na wynik (<see cref="BeginLeave"/>).
     /// </summary>
     private OrchestratorResult Decide(ForegroundObservation observation)
     {
@@ -241,11 +243,7 @@ public sealed partial class Orchestrator
         if (previous is not null)
         {
             previous.State = AppLifecycleState.Background;
-            commands.Add(new MuteProcessTree(NextCmdId(), previous.RootPid));
-            if (previous.Hwnd is { } hwnd)
-            {
-                commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
-            }
+            commands.AddRange(previous.Type == AppType.Web ? BeginLeave(previous, sendPause: true) : HideCommands(previous));
         }
 
         if (observation.Owner == ForegroundOwner.Shell)

@@ -99,7 +99,8 @@
             of the shell comes back, background>foreground. Screenshot `back-home.png`.
          f. Deadline on /browse: the page's thread is busy for 1500 ms and 100 ms later Back. foreground>background 450-1500 ms after
             the `action` entry of Back, the shell on top, one `backTimeout`. Within 5 s `pageBackResult` and `backResolved {outcome: staleAnswer}`, with
-            no further `appStateChanged`. `backTimeout` is the one allowed warning, exactly once in the run. OK on the tile comes back.
+            no further `appStateChanged`. `backTimeout` is an allowed warning, exactly once in the run, and so is `pauseResolved {outcome: timeout}`,
+            because the exit sends `pause` to the same busy page. OK on the tile comes back.
      14. Keys on /watch, only with `a[data-uia="progress-card"]`: /watch/<jbv> of that card, `pageScreen watch`. Not through OK on
          `play-button`, because the one run that did started its episode at 0 on the real account (evidence 20261101-000340). Without the
          card a "not applicable" entry in the evidence, the exit code stays, and `summary.watchKeysRan` and the verdict say so. The probe
@@ -112,7 +113,7 @@
             `watch-keys.png`.
          c. Paused, right: within 5 s from + 0.5 < `t` <= from + 10.5. left, from where the right landed: within 5 s
             from - 21 <= `t` <= from - 9.5. `paused` still true. up and down: `t` and `paused` unchanged, no new `trustedKeyDispatched`, 0 rings.
-         d. OK: within 3 s `paused` false, `t` grows.
+         d. OK: within 3 s `paused` false, `t` grows, through `video.play()`: no new `trustedKeyDispatched`, `keydown` unchanged.
          e. Playing, over the time passed: right 0 < over <= 11, left -21 <= over <= -9.
          f. right held for 1200 ms: N new `action` of right, `trustedKeyDispatched {key: ArrowRight}` = N, N >= 4, and at least 3 skips
             counted from the jumps of `t` over the time passed, a jump of more than 10 s counting for more. Then back: left while `t` > t0 + 10 and right while `t` < t0 - 10, t0 being
@@ -148,7 +149,7 @@
             the position of the next episode needs checking. Then /browse with cards.
          No physical remote and no TV here, and the next episode itself does not start: the whole-epic acceptance checks those.
      16. Home: foreground>background. No `[MediaStation]` page entry, `keydown` 0, `navigator.webdriver` false, no warn or error
-         in the log except `appIconMissing`, that `backTimeout` and that `trustedKeyRejected`.
+         in the log except `appIconMissing`, that `backTimeout`, its `pauseResolved {outcome: timeout}` and that `trustedKeyRejected`.
      17. Restart on the same copy: the app closes, a second run starts the tile, the gate has the ring on the remembered tile with no
          key; a start that draws no gate gets /profiles, a new document of the probe, for the same check, and the verdict and `summary` say so. Then `Network.clearBrowserCookies` on the copy and /browse: after the deadline `pageScreen error` on the login page, the
          ring on `continue-button`, no click and no focus in a form field. Screenshot `ring-login.png`.
@@ -255,7 +256,7 @@ $MOUSEEVENTF_MOVE = 1
 $MOUSEEVENTF_LEFTDOWN = 2
 $MOUSEEVENTF_LEFTUP = 4
 $problems = New-Object System.Collections.Generic.List[string]
-$allowed = @('appIconMissing', 'backTimeout', 'trustedKeyRejected')
+$allowed = @('appIconMissing', 'backTimeout', 'trustedKeyRejected', 'pauseResolved')
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $sourceProfile = Join-Path $profilesRoot 'netflix'
 $profileDir = Join-Path $profilesRoot $AppId
@@ -1375,17 +1376,17 @@ function Assert-PromptBox {
 }
 
 function Assert-PromptEnd {
-    # After OK used the button: 0 rings within 1 s, then OK pauses and resumes again through `Space`.
+    # After OK used the button: 0 rings within 1 s, then OK pauses through `Space` and resumes through `video.play()`.
     param($App, [string]$Step)
     if (-not (Wait-For -Seconds 1 -Condition { (Get-WatchProbe).rings -eq 0 })) { Problem "${Step}: $((Get-WatchProbe).rings) rings 1 s after the button went" }
     $keydownBefore = (Get-WatchProbe).keydown
     Press-WatchKey -App $App -Key 'ok' -Trusted 'Space' -Step "$Step-pause"
     if (-not (Wait-For -Seconds 3 -Condition { (Get-WatchProbe).paused -eq $true })) { Problem "${Step}: paused is not true within 3 s of OK" }
-    Press-WatchKey -App $App -Key 'ok' -Trusted 'Space' -Step "$Step-resume"
+    Press-WatchKey -App $App -Key 'ok' -Step "$Step-resume"
     if (-not (Wait-For -Seconds 3 -Condition { (Get-WatchProbe).paused -eq $false })) { Problem "${Step}: paused is not false within 3 s of OK" }
     $probe = Get-WatchProbe
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-end"; keydownBefore = $keydownBefore; probe = $probe })
-    if ($probe.keydown -ne ($keydownBefore + 2)) { Problem "${Step}: keydown went from $keydownBefore to $($probe.keydown), expected +2" }
+    if ($probe.keydown -ne ($keydownBefore + 1)) { Problem "${Step}: keydown went from $keydownBefore to $($probe.keydown), expected +1" }
     if ($probe.rings -ne 0) { Problem "${Step}: $($probe.rings) rings after OK" }
 }
 
@@ -2454,8 +2455,9 @@ try {
 
         # d. OK resumes.
         $before = Get-WatchProbe
-        Press-WatchKey -App $app -Key 'ok' -Trusted 'Space' -Step 'watch-keys-resume'
+        Press-WatchKey -App $app -Key 'ok' -Step 'watch-keys-resume'
         if (-not (Wait-For -Seconds 3 -Condition { (Get-WatchProbe).paused -eq $false })) { Problem 'watch-keys-resume: paused is not false within 3 s of OK' }
+        if ((Get-WatchProbe).keydown -ne $before.keydown) { Problem "watch-keys-resume: keydown went from $($before.keydown) to $((Get-WatchProbe).keydown), expected no key: OK on a paused video is video.play()" }
         if (-not (Test-TimeGrows -From ([double]$before.t) -Seconds 10)) { Problem "watch-keys-resume: t stands at $($before.t)" }
 
         # e. Playing: the jump is what is left over the time passed, with the key-frame bounds of step c.
@@ -2726,6 +2728,9 @@ try {
     $rejectedExpected = if ($watchKeysRan) { 1 } else { 0 }
     $rejectedInRun = Get-Count -App $app -Msg 'trustedKeyRejected'
     if ($rejectedInRun -ne $rejectedExpected) { Problem "trustedKeyRejected x$rejectedInRun in the run, expected $rejectedExpected" }
+    # `$allowed` holds for the whole run too: the only `pauseResolved` warning is the timeout of the busy page in step 13f.
+    $pauseWarnings = @(Get-RunEntries -ProcessId $app.Id -Msg 'pauseResolved' | Where-Object { $_.level -ceq 'warn' } | ForEach-Object { [string]$_.data.outcome })
+    if (($pauseWarnings -join ',') -cne 'timeout') { Problem "pauseResolved warnings [$($pauseWarnings -join ', ')] in the run, expected one timeout" }
     $summary = [ordered]@{ entries = $finalFacts.entries; keydown = $finalFacts.keydown; webdriver = $finalFacts.webdriver; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; openedMs = $openedMs; cursor = @{ still = $stillHandle; moved = $movedHandle; again = $againHandle }; mouseOpened = $mouseOpened; backDeadlineExitMs = $backExitMs; backWatchRan = $backWatchRan; watchKeysRan = $watchKeysRan; watchKeys = $watchKeys; episodePromptsRan = $episodePromptsRan; episodePrompts = $promptResult; episodePromptGaps = @($promptGaps) }
 
     # 17. Restart on the same copy, whose key has to survive it, and at the very end a copy without a session.

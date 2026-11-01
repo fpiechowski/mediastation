@@ -534,8 +534,10 @@ public class OrchestratorLoopTests
         Assert.IsType<long>(entry.Data["transitionId"]);
 
         // Netflix zszedł do tła, a Minimize z przełączenia jeszcze trwa: powrót na wierzch i porażka komendy.
-        loop.Post(new ForegroundChanged(0x1A2B, 4321));
+        AnswerPause(loop, dispatched);
         WaitFor(() => dispatched.OfType<MinimizeWindow>().Any());
+        loop.Post(new ForegroundChanged(0x1A2B, 4321));
+        WaitFor(() => log.Entries.Count(entry => entry.Msg == "foregroundChanged") == 2);
         var minimize = dispatched.OfType<MinimizeWindow>().Last();
         loop.Post(new CommandFailed(minimize.CmdId, ErrorCode.Unexpected));
         WaitFor(() => log.Entries.Any(item => item.Msg == "foregroundTransitionFailed"));
@@ -544,6 +546,94 @@ public class OrchestratorLoopTests
         Assert.Equal(LogLevel.Warn, failed.Level);
         Assert.Equal("app", failed.Data!["owner"]);
         Assert.Equal("netflix", failed.Data["appId"]);
+    }
+
+    /// <summary>Wpis <c>pauseResolved</c> poprzedza wykonanie reszty tego kroku, a jego poziom mówi, czy strona zawiodła (AD-14).</summary>
+    [Theory]
+    [InlineData("paused", "Info")]
+    [InlineData("notPaused", "Warn")]
+    [InlineData("dropped", "Warn")]
+    [InlineData("timeout", "Warn")]
+    [InlineData("sessionPending", "Info")]
+    public void Pause_resolved_is_logged_before_the_rest_of_the_leave_with_its_level(string outcome, string level)
+    {
+        var log = new RecordingLog();
+        var dispatched = new ConcurrentQueue<Command>();
+        var entriesAtMute = new ConcurrentQueue<string>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0)),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    if (command is MuteProcessTree)
+                    {
+                        foreach (var entry in log.Entries)
+                        {
+                            entriesAtMute.Enqueue(entry.Msg);
+                        }
+                    }
+
+                    dispatched.Enqueue(command);
+                }
+            },
+            _ => { },
+            _ => { },
+            log);
+        loop.Start();
+        loop.Post(new LaunchApp("netflix"));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(outcome == "sessionPending" ? new SystemResumed("PBT_APMRESUMEAUTOMATIC") : new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
+        WaitFor(() => dispatched.OfType<ScheduleTimer>().Any(timer => timer.Owner == "pause"));
+        var deadline = dispatched.OfType<ScheduleTimer>().Single(timer => timer.Owner == "pause").TimerId;
+        var cmdId = dispatched.OfType<SendPagePause>().SingleOrDefault()?.CmdId ?? 0;
+
+        loop.Post(outcome switch
+        {
+            "paused" => new PagePauseAnswered("netflix", cmdId, true, 1),
+            "notPaused" => new PagePauseAnswered("netflix", cmdId, false, 1),
+            "dropped" => new PagePauseDropped("netflix", cmdId, "noChannel"),
+            _ => new TimerElapsed(deadline),
+        });
+        WaitFor(() => dispatched.Any(command => command is MinimizeWindow));
+
+        var resolved = Assert.Single(log.Entries, entry => entry.Msg == "pauseResolved");
+        Assert.Equal(level, resolved.Level.ToString());
+        Assert.Equal("netflix", resolved.Data!["appId"]);
+        Assert.Equal(outcome, resolved.Data["outcome"]);
+        Assert.Equal(outcome == "sessionPending" ? null : cmdId, resolved.Data["cmdId"]);
+        Assert.Equal(outcome == "dropped", resolved.Data.ContainsKey("reason"));
+        Assert.Contains("pauseResolved", entriesAtMute);
+    }
+
+    [Fact]
+    public void Stale_pause_answer_is_an_info_entry_without_commands()
+    {
+        var log = new RecordingLog();
+        var dispatched = new ConcurrentQueue<Command>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0)),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    dispatched.Enqueue(command);
+                }
+            },
+            _ => { },
+            _ => { },
+            log);
+        loop.Start();
+        WaitFor(() => dispatched.OfType<ProbeExisting>().Any());
+        var before = dispatched.Count;
+
+        loop.Post(new PagePauseAnswered("netflix", 99, true, 1));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "pauseResolved"));
+
+        var resolved = Assert.Single(log.Entries, entry => entry.Msg == "pauseResolved");
+        Assert.Equal(LogLevel.Info, resolved.Level);
+        Assert.Equal("staleAnswer", resolved.Data!["outcome"]);
+        Assert.Equal(before, dispatched.Count);
     }
 
     /// <summary>
@@ -601,6 +691,8 @@ public class OrchestratorLoopTests
         loop.Post(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
         WaitFor(() => dispatched.OfType<ShowShell>().Any());
         var showShell = dispatched.OfType<ShowShell>().Single();
+        AnswerPause(loop, dispatched);
+        WaitFor(() => dispatched.OfType<MinimizeWindow>().Any());
 
         // Użytkownik wrócił Alt+Tab do Netflix: ocena czeka na wynik ShowShell, który nigdy nie przyjdzie.
         loop.Post(new ForegroundChanged(0x1A2B, 4321));
@@ -647,6 +739,8 @@ public class OrchestratorLoopTests
         loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
         loop.Post(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
         WaitFor(() => dispatched.OfType<ShowShell>().Any());
+        AnswerPause(loop, dispatched);
+        WaitFor(() => dispatched.OfType<MinimizeWindow>().Any());
 
         time.Advance(TimeSpan.FromSeconds(10));
 
@@ -946,12 +1040,17 @@ public class OrchestratorLoopTests
         Assert.Equal(AppLifecycleState.Background, adopted.Apps.Single(app => app.AppId == "netflix").State);
         Assert.Equal(AppLifecycleState.Background, adopted.Apps.Single(app => app.AppId == "moonlight-pc").State);
         Assert.Equal(new FocusRequest(FocusRequest.DefaultTarget, 1), adopted.FocusRequest);
-        Assert.Contains(dispatched, command => command is MinimizeWindow minimize && minimize.Hwnd == 0x1A2B);
         Assert.Contains(dispatched, command => command is MinimizeWindow minimize && minimize.Hwnd == 0x2B3C);
         Assert.Equal(2, dispatched.Count(command => command is ShowShell));
         var startupRouting = Assert.Single(dispatched.OfType<SetInputRouting>());
         Assert.Equal(InputMode.Shell, startupRouting.Mode);
-        Assert.DoesNotContain(dispatched, command => command is ActivateWindow or ScheduleTimer);
+        Assert.DoesNotContain(dispatched, command => command is ActivateWindow);
+
+        // Aplikacja `web` czeka na gotowość sesji; bez niej termin wypuszcza wyciszenie i minimalizację, a `sessionPending` to nie ostrzeżenie.
+        var pauseTimer = Assert.Single(dispatched.OfType<ScheduleTimer>());
+        Assert.Equal("pause", pauseTimer.Owner);
+        loop.Post(new TimerElapsed(pauseTimer.TimerId));
+        WaitFor(() => dispatched.Any(command => command is MinimizeWindow minimize && minimize.Hwnd == 0x1A2B));
         Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);
 
         loop.Post(new LaunchApp("netflix"));
@@ -1025,11 +1124,16 @@ public class OrchestratorLoopTests
         var resumed = published.Last();
         Assert.Equal(AppLifecycleState.Background, resumed.Apps.Single(app => app.AppId == "netflix").State);
         Assert.Equal(new FocusRequest(FocusRequest.DefaultTarget, 2), resumed.FocusRequest);
-        Assert.Contains(dispatched, command => command is MinimizeWindow minimize && minimize.Hwnd == 0x1A2B);
         Assert.Contains(dispatched, command => command is ShowShell);
         Assert.Contains(dispatched, command => command is SetInputRouting { Mode: InputMode.Shell });
-        Assert.Equal(new RenewSession(15, "netflix"), Assert.Single(dispatched.OfType<RenewSession>()));
-        Assert.Equal([new RenewSession(15, "netflix")], web.Renewed);
+        Assert.DoesNotContain(dispatched, command => command is MinimizeWindow);
+        Assert.Equal(new RenewSession(16, "netflix"), Assert.Single(dispatched.OfType<RenewSession>()));
+        Assert.Equal([new RenewSession(16, "netflix")], web.Renewed);
+
+        // Gotowa sesja dostaje `pause`, a wynik daje wyciszenie i minimalizację.
+        loop.Post(new PageSessionReady("netflix"));
+        AnswerPause(loop, dispatched);
+        WaitFor(() => dispatched.Any(command => command is MinimizeWindow minimize && minimize.Hwnd == 0x1A2B));
         Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);
     }
 
@@ -1099,7 +1203,8 @@ public class OrchestratorLoopTests
 
         var afterHome = published.Last();
         Assert.Equal(AppLifecycleState.Background, afterHome.Apps.Single(app => app.AppId == "netflix").State);
-        Assert.Contains(dispatched, command => command is MinimizeWindow minimize && minimize.Hwnd == 0x1A2B);
+        AnswerPause(loop, dispatched);
+        WaitFor(() => dispatched.Any(command => command is MinimizeWindow minimize && minimize.Hwnd == 0x1A2B));
         Assert.Contains(dispatched, command => command is ShowShell);
         Assert.Contains(dispatched, command => command is SetInputRouting { Mode: InputMode.Shell });
         Assert.Equal(new InputRouting(InputMode.Shell, null, PointerPolicy.Blocked, 3), routing.Current);
@@ -1332,6 +1437,14 @@ public class OrchestratorLoopTests
         new InputConfig([], []),
         new Settings());
 
+    /// <summary>Strona odpowiada na <see cref="SendPagePause"/>, który już poszedł: reszta opuszczenia wychodzi w tej samej kolejce.</summary>
+    private static void AnswerPause(OrchestratorLoop loop, ConcurrentQueue<Command> dispatched)
+    {
+        WaitFor(() => dispatched.OfType<SendPagePause>().Any());
+        var pause = dispatched.OfType<SendPagePause>().Last();
+        loop.Post(new PagePauseAnswered(pause.AppId, pause.CmdId, true, 1));
+    }
+
     private static void WaitFor(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);
@@ -1400,6 +1513,10 @@ public class OrchestratorLoopTests
         public void SendBack(SendPageBack command)
         {
         }
+
+        public void SendPause(SendPagePause command)
+        {
+        }
     }
 
     /// <summary>Host odpowiadający na sondę <c>AppWindowAttached</c>: tak wygląda żywe okno po restarcie.</summary>
@@ -1433,6 +1550,10 @@ public class OrchestratorLoopTests
         }
 
         public void SendBack(SendPageBack command)
+        {
+        }
+
+        public void SendPause(SendPagePause command)
         {
         }
     }

@@ -7,6 +7,7 @@
 // okna, a treść DOM i `innerWidth` czyta akcja albo sprawdzenie ekranu, bo skrypt startowy biegnie przed `documentElement`.
 // Ekran (AD-7): po `hello` usługa z driverem dostaje obserwator (screen.ts), a powrót z bfcache wysyła bieżący ekran jeszcze raz.
 // Odtwarzanie (AD-7): driver z `playbackInfo` dostaje obserwator (playback.ts), który wysyła fakty `playback`.
+// `pause` i `resume` (AD-5, AD-7) działają w każdej usłudze, a trzymanie w ładowaniu należy do pause.ts; OK kończy je przed driverem.
 // Usługa z driverem połyka surowe klawisze nawigacji (raw-keys.ts). Kursor w bezruchu chowa każda usługa poza `pointer: allowed` (idle-cursor.ts).
 import type { PageAction } from '../../contracts/generated/page-action';
 import type { PageBackResult } from '../../contracts/generated/page-back-result';
@@ -17,6 +18,7 @@ import type { DriverApi, ServiceDriver } from './driver';
 import type { DeliverResult } from './envelope';
 import { createFocusEngine, type FocusWindow } from './focus';
 import { hideIdleCursor, type IdleCursorWindow } from './idle-cursor';
+import { createPause } from './pause';
 import { watchPlayback } from './playback';
 import { ignoreRawKeys } from './raw-keys';
 import { watchScreens, type ScreenWatch, type ScreenWindow } from './screen';
@@ -76,6 +78,7 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     },
   };
   let screens: ScreenWatch | null = null;
+  const pause = createPause(win, driver);
 
   const hello = (): void => {
     const payload: PageHello = {
@@ -110,6 +113,8 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
       win.console.info(`[MediaStation] action ${key}`);
       return;
     }
+    // Przed driverem: OK ma wznowić, a trzymanie zatrzymałoby wideo zaraz po `play()`.
+    if (key === 'ok') pause.release();
     driver.onAction(key as PageAction['key'], api);
   });
 
@@ -121,6 +126,16 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
       return;
     }
     reply('backResult', { handled: driver.onBack(api) } satisfies PageBackResult);
+  });
+
+  // Wyjątek `<video>` rzuca dalej, więc `deliver` odpowiada `error` bez `pauseResult`, a resztę opuszczenia daje wynik dostarczenia.
+  bridge.receive('pause', (_payload, reply) => {
+    reply('pauseResult', pause.pause());
+  });
+
+  // Bez odpowiedzi: Orchestrator nie czeka na wznowienie i go nie wysyła, a komunikat należy do kontroli i kolejnych wpisów.
+  bridge.receive('resume', () => {
+    pause.resume();
   });
 
   if (driver !== undefined) ignoreRawKeys(win, () => driver.passesRawKeys({ document: win.document, location: win.location }));

@@ -44,6 +44,13 @@ public sealed record SendPageAction(long CmdId, string AppId, PageActionKey Key)
 public sealed record SendPageBack(long CmdId, string AppId) : Command(CmdId);
 
 /// <summary>
+/// Komenda zatrzymania odtwarzania na stronie aplikacji <c>web</c>, którą użytkownik opuszcza (AD-5, AD-7), fire-and-forget jak
+/// <see cref="SendPageBack"/>: wynik wraca jako <see cref="PagePauseAnswered"/> albo <see cref="PagePauseDropped"/> z tym samym
+/// <see cref="Command.CmdId"/>, a ich brak rozstrzyga termin w Orchestratorze.
+/// </summary>
+public sealed record SendPagePause(long CmdId, string AppId) : Command(CmdId);
+
+/// <summary>
 /// Baza komend WindowManagera, jedynego kodu zmieniającego widoczność, Z-order i foreground okien (AD-15).
 /// </summary>
 public abstract record WindowCommand(long CmdId) : Command(CmdId);

@@ -1,0 +1,1344 @@
+<#
+.SYNOPSIS
+    Story 7.17 check (AD-5, AD-7, AD-14): leaving Netflix stops the episode, and OK resumes it with `video.play()`, live on this machine,
+    on a copy of the Netflix profile.
+
+.DESCRIPTION
+    Windows PowerShell, no elevation. The published app is copied to %TEMP% and runs a throwaway web tile `netflix-pause-check`
+    (service netflix, Edge, cdpPort 9235) with its own profile `profiles\netflix-pause-check`, a robocopy of `profiles\netflix` without
+    caches. The copy and the install copy are deleted and the real `apps.json` is put back in `finally`. While `foreground.lock` of the
+    pause measurement names a live process the script waits.
+
+    The check is strictly separate from the product: CDP connections with `Runtime.evaluate` only, never `Runtime.enable`. The probe alone
+    calls `location.assign`, `netflix...seek` and the `video.pause()` of the way back. The account is real, so /watch goes only to a title of a
+    `progress-card` on tile -Tile, with at least -RoomSeconds left, and the title goes back to its start position, so it never gets near the
+    end-of-episode button. Titles and ids stay in variables: `measurements.jsonl` gets numbers, states and verdicts, and the end of the
+    run scans it for every id that was read.
+
+      1. Start: OK on the tile, `pageHello`, the gate through tile -Tile, /browse with cards. A login form or the limit screen is code 2.
+         No `progress-card` with room is code 2.
+      2. The episode plays: `readyState` >= 3, `paused` false, `t` grows. The position read here is the one that goes back at the end.
+      3. Home: the shell on top, `video.paused` true, `pauseResolved {outcome: paused}`, and that entry comes before the execution of
+         `mute` and `minimize` in the log. Screenshot `shell.png`.
+      4. Back from the tile: for 5 s `paused` stays true and `t` stands. Screenshot `paused-player.png`.
+      5. OK: `paused` false and `t` grows, with `trustedKeyDispatched` unchanged. The next OK is the player's own toggle, so `Space` has to stop the video with one
+         `trustedKeyDispatched` although `video.pause()` and `video.play()` came from outside the player, and the OK after it starts the video with no key.
+      6. A hung page: the page's thread is busy, and Home. The shell does not wait for the page: foreground>background and `ShowShell` come
+         well before `pauseConfirmMs`, `mute` and `minimize` come at the latest right after it, with one `pauseResolved {outcome: timeout}`. When the
+         thread is free the late answer is `staleAnswer` and the video stands. The one allowed warning of the run is that timeout.
+      7. A silent reload in `Background` (DW-67, DW-69), with the technique of tools/check-browserhost-reload.ps1: a separate CDP connection reloads the
+         page around a synthetic wake, so the commit falls between the end of the old session and the script of the new one. Asserts: `cdpDocumentReplaced`,
+         `pageReloaded`, `pageHello`, then `pageSessionReady`, then `pauseResolved {outcome: staleAnswer}`, and for the last 5 s of -ReloadWatchSeconds
+         nothing plays and `t` stands. A commit outside the window gives no `cdpDocumentReplaced`, so the pass is repeated, up to -SwapAttempts times, and all of them
+         missing leaves `reloadRan` false in the summary and the verdict, because DW-67 and DW-69 then have no live proof. Back from the tile, 5 s of standing, OK resumes.
+      8. Home while /watch loads (DW-74): `location.assign` to the same title and Home as soon as the new document has no playable video. `pauseResolved {outcome: paused}`,
+         and for the last 5 s of -ReloadWatchSeconds nothing plays. Back from the tile, 5 s of standing, OK resumes. A video that was playable before the key leaves
+         `loadingRan` false.
+     8b. Back on the tile inside the wait of a hung page: Home, and OK on the tile before the deadline, so the rest of the leave and the activation go out together.
+         The window ends on top and not minimized, and the tile does not leave again. An OK that misses the wait leaves `returnRan` false. When the thread is free the video stands, and OK resumes it.
+      9. The way back: Home, `netflix...seek` to the position of step 2 and `video.pause()`. More than 5 s from it is a FAIL saying the account
+         needs checking.
+     10. Log: `pageMessageRejected` 0, `trustedKeyDispatched` only the one of step 5, no warn or error except `appIconMissing` and that timeout.
+
+    -ReloadWatchSeconds reaches past the page's 30 s hold, so the last 5 s of steps 7 and 8 show a video that nothing holds any more.
+
+    A broken CDP on Home is not run here: breaking the socket live needs elevation (tools/check-browserhost-cdp-reset.ps1). `BrowserHostTests.Pause` and
+    `OrchestratorLeaveTests` cover it on the same code. A real sleep, Alt+Tab and the TV belong to the epic's acceptance on UM760.
+
+    Evidence goes to `logs\netflix-pause-evidence-<ts>`.
+    Exit code: 0 = PASS, 1 = FAIL, 2 = not applicable, with the reason: no card with room, the limit screen, no session, the lock still held.
+
+.PARAMETER SelfTest
+    Scores recorded steps with the same functions as the live run, passing and failing ones, with no app and no browser.
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-pause.ps1
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-pause.ps1 -SelfTest
+#>
+param(
+    [switch]$SelfTest,
+    [string]$MediaStation = '',
+    [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
+    [ValidateRange(0, 8)][int]$Tile = 1,
+    [ValidateRange(60, 1200)][int]$RoomSeconds = 300,
+    [ValidateRange(1, 20)][int]$MaxTitles = 6,
+    [ValidateRange(10, 120)][int]$HelloSeconds = 45,
+    [ValidateRange(10, 300)][int]$CardsSeconds = 60,
+    [ValidateRange(10, 120)][int]$PlayingSeconds = 30,
+    [ValidateRange(1, 3)][int]$SwapAttempts = 3,
+    [ValidateRange(6, 60)][int]$ReloadWatchSeconds = 45,
+    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
+    [string]$EvidenceDir = ''
+)
+
+$ErrorActionPreference = 'Stop'
+
+# --- The score of a step: pure, so -SelfTest runs them with no app. Each returns its problems. ---
+$HoldSeconds = 5
+$HoldToleranceSeconds = 0.5
+$RestoreToleranceSeconds = 5
+$ConfirmMs = 500
+# The hook, the loop and the executor between the key and the entry, on a machine busy with a player.
+$ShellMaxMs = 400
+$HideMarginMs = 400
+
+function Get-HomeProblems {
+    # Step 3. The indexes are positions of the entries after Home in the log; -1 is no entry.
+    param([object]$Step)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Step.shellOnTop -ne $true) { $found.Add('home: the shell is not on top') }
+    if ($Step.state -cne 'foreground>background') { $found.Add("home: state change $($Step.state), expected foreground>background") }
+    if ($Step.paused -ne $true) { $found.Add('home: video.paused is not true') }
+    if ($Step.outcome -cne 'paused') { $found.Add("home: pauseResolved outcome $($Step.outcome), expected paused") }
+    if ($Step.resolvedAt -lt 0) { $found.Add('home: no pauseResolved in the log') }
+    if ($Step.muteAt -lt 0) { $found.Add('home: mute was not executed') }
+    elseif ($Step.resolvedAt -gt $Step.muteAt) { $found.Add('home: mute was executed before pauseResolved') }
+    if ($Step.minimizeAt -lt 0) { $found.Add('home: minimize was not executed') }
+    elseif ($Step.resolvedAt -gt $Step.minimizeAt) { $found.Add('home: minimize was executed before pauseResolved') }
+    return $found.ToArray()
+}
+
+function Get-HoldProblems {
+    # Step 4: samples over $HoldSeconds, from the first to the last.
+    param([object[]]$Samples, [double]$Seconds)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Samples.Count -lt 3) { $found.Add("return: $($Samples.Count) samples, expected at least 3"); return $found.ToArray() }
+    if ($Seconds -lt ($HoldSeconds - 0.5)) { $found.Add("return: the samples cover $Seconds s, expected $HoldSeconds") }
+    if (@($Samples | Where-Object { $_.paused -ne $true }).Count -gt 0) { $found.Add('return: paused was not true in every sample') }
+    $times = @($Samples | ForEach-Object { [double]$_.t })
+    $spread = ($times | Measure-Object -Maximum).Maximum - ($times | Measure-Object -Minimum).Minimum
+    if ($spread -gt $HoldToleranceSeconds) { $found.Add("return: t moved by $spread s") }
+    return $found.ToArray()
+}
+
+function Get-ResumeProblems {
+    # Step 5.
+    param([object]$Step)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Step.paused -ne $false) { $found.Add('resume: paused is not false after OK') }
+    if ([double]$Step.after -le ([double]$Step.before + 0.2)) { $found.Add("resume: t went from $($Step.before) to $($Step.after)") }
+    if ($Step.dispatched -ne 0) { $found.Add("resume: trustedKeyDispatched +$($Step.dispatched), expected +0") }
+    if ($Step.delivered -ne 1) { $found.Add("resume: pageActionDelivered +$($Step.delivered), expected +1") }
+    return $found.ToArray()
+}
+
+function Get-ToggleProblems {
+    # Step 5, the two OKs after the one that resumed.
+    param([object]$Step)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Step.stopped -ne $true) { $found.Add('toggle: OK on the playing video did not stop it') }
+    if ($Step.stopKeys -ne 1) { $found.Add("toggle: trustedKeyDispatched +$($Step.stopKeys) on the playing video, expected +1") }
+    if ($Step.started -ne $false) { $found.Add('toggle: the OK after it did not start the video') }
+    if ([double]$Step.after -le ([double]$Step.before + 0.2)) { $found.Add("toggle: t went from $($Step.before) to $($Step.after)") }
+    if ($Step.startKeys -ne 0) { $found.Add("toggle: trustedKeyDispatched +$($Step.startKeys) on the paused video, expected +0") }
+    return $found.ToArray()
+}
+
+function Get-ReturnInWaitProblems {
+    # Step 8b. The indexes are positions of the entries after Home; -1 is no entry.
+    param([object]$Step)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Step.iconic -ne $false) { $found.Add('return in the wait: the window is minimized') }
+    if ($Step.onTop -ne $true) { $found.Add('return in the wait: the window is not on top') }
+    if ($Step.leftAgain -ne 0) { $found.Add("return in the wait: the tile left the foreground $($Step.leftAgain) more times") }
+    if ($Step.minimizeAt -lt 0) { $found.Add('return in the wait: minimize was not executed') }
+    if ($Step.activateAt -lt 0) { $found.Add('return in the wait: activate was not executed') }
+    elseif ($Step.minimizeAt -gt $Step.activateAt) { $found.Add('return in the wait: activate was executed before minimize') }
+    return $found.ToArray()
+}
+
+function Get-HungProblems {
+    # Step 6. Milliseconds from the `action` entry of Home; -1 is no entry.
+    param([object]$Step)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Step.shellMs -lt 0) { $found.Add('hung page: no ShowShell') }
+    elseif ($Step.shellMs -gt $ShellMaxMs) { $found.Add("hung page: ShowShell $($Step.shellMs) ms after Home, expected at most $ShellMaxMs") }
+    if ($Step.stateMs -lt 0) { $found.Add('hung page: no foreground>background') }
+    elseif ($Step.stateMs -gt $ShellMaxMs) { $found.Add("hung page: foreground>background $($Step.stateMs) ms after Home, expected at most $ShellMaxMs") }
+    if ($Step.outcome -cne 'timeout') { $found.Add("hung page: pauseResolved outcome $($Step.outcome), expected timeout") }
+    foreach ($name in 'muteMs', 'minimizeMs') {
+        $value = $Step.$name
+        if ($value -lt 0) { $found.Add("hung page: no $name") }
+        elseif ($value -lt ($ConfirmMs - 50)) { $found.Add("hung page: $name $value is before the deadline of $ConfirmMs ms") }
+        elseif ($value -gt ($ConfirmMs + $HideMarginMs)) { $found.Add("hung page: $name $value is over the deadline of $ConfirmMs ms plus $HideMarginMs") }
+    }
+    if ($Step.stale -ne $true) { $found.Add('hung page: no pauseResolved {outcome: staleAnswer} after the thread was free') }
+    if ($Step.paused -ne $true) { $found.Add('hung page: video.paused is not true after the thread was free') }
+    return $found.ToArray()
+}
+
+function Get-LoadedHoldProblems {
+    # Steps 7 and 8: a video that starts can be caught by a sample for a moment before the hold stops it, so what counts is the last $HoldSeconds.
+    # A sample without `<video>` plays nothing, and a window in `hidden` may never make one.
+    param([object[]]$Samples, [string]$Step)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Samples.Count -lt 3) { $found.Add("${Step}: $($Samples.Count) samples, expected at least 3"); return $found.ToArray() }
+    if (@($Samples | Where-Object { $_.video -eq $true -and $_.paused -ne $true }).Count -gt 0) { $found.Add("${Step}: the video was playing in the last $HoldSeconds s") }
+    $times = @($Samples | Where-Object { $_.video -eq $true } | ForEach-Object { [double]$_.t })
+    if ($times.Count -ge 2) {
+        $spread = ($times | Measure-Object -Maximum).Maximum - ($times | Measure-Object -Minimum).Minimum
+        if ($spread -gt $HoldToleranceSeconds) { $found.Add("${Step}: t moved by $spread s in the last $HoldSeconds s") }
+    }
+    return $found.ToArray()
+}
+
+function Get-ReloadProblems {
+    # Step 7. The indexes are positions of the entries after the wake; -1 is no entry.
+    param([object]$Step)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Step.reloadedAt -lt 0) { $found.Add('reload: no pageReloaded') }
+    if ($Step.helloAt -lt 0) { $found.Add('reload: no pageHello') }
+    if ($Step.readyAt -lt 0) { $found.Add('reload: no pageSessionReady') }
+    elseif ($Step.readyAt -lt $Step.helloAt) { $found.Add('reload: pageSessionReady came before the hello of the new document') }
+    if ($Step.resolvedAt -lt 0) { $found.Add('reload: no pauseResolved after the ready session') }
+    elseif ($Step.resolvedAt -lt $Step.readyAt) { $found.Add('reload: pauseResolved came before the ready session') }
+    if ($Step.outcome -cne 'staleAnswer') { $found.Add("reload: pauseResolved outcome $($Step.outcome), expected staleAnswer") }
+    return $found.ToArray()
+}
+
+function Get-RestoreProblems {
+    # Step 9.
+    param([object]$Step)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Step.sought -ne $true) { $found.Add('restore: the seek failed, so the position on the account needs checking') }
+    elseif ($null -eq $Step.offset -or [math]::Abs([double]$Step.offset) -gt $RestoreToleranceSeconds) { $found.Add("restore: $($Step.offset) s from the start after the seek, so the position on the account needs checking") }
+    return $found.ToArray()
+}
+
+function Get-LogProblems {
+    # Step 10: entries with `level` and `msg`, and `outcome` for `pauseResolved`.
+    param([object[]]$Entries, [bool]$HungRan, [int]$Keys = 0, [int]$ExtraTimeouts = 0)
+    $found = New-Object System.Collections.Generic.List[string]
+    $timeouts = 0
+    $dispatched = 0
+    foreach ($entry in $Entries) {
+        if ($entry.msg -ceq 'pageMessageRejected') { $found.Add('log: pageMessageRejected') }
+        if ($entry.msg -ceq 'trustedKeyDispatched') { $dispatched++ }
+        if (@('warn', 'error') -notcontains $entry.level -or $entry.msg -ceq 'appIconMissing') { continue }
+        if ($entry.msg -ceq 'pauseResolved' -and $entry.outcome -ceq 'timeout') { $timeouts++; continue }
+        $found.Add("log: unexpected $($entry.level) $($entry.msg)")
+    }
+    if ($dispatched -ne $Keys) { $found.Add("log: trustedKeyDispatched x$dispatched, expected $Keys") }
+    $expected = $ExtraTimeouts + $(if ($HungRan) { 1 } else { 0 })
+    if ($timeouts -ne $expected) { $found.Add("log: pauseResolved timeout x$timeouts, expected $expected") }
+    return $found.ToArray()
+}
+
+function Invoke-SelfTest {
+    $goodHome = @{ shellOnTop = $true; state = 'foreground>background'; paused = $true; outcome = 'paused'; resolvedAt = 3; muteAt = 5; minimizeAt = 6 }
+    $goodSamples = @(@{ paused = $true; t = 100.0 }, @{ paused = $true; t = 100.0 }, @{ paused = $true; t = 100.1 })
+    $goodResume = @{ paused = $false; before = 100.0; after = 103.0; dispatched = 0; delivered = 1 }
+    $goodToggle = @{ stopped = $true; stopKeys = 1; started = $false; before = 100.0; after = 102.0; startKeys = 0 }
+    $goodReturn = @{ iconic = $false; onTop = $true; leftAgain = 0; minimizeAt = 3; activateAt = 5 }
+    $goodHung = @{ shellMs = 40; stateMs = 30; outcome = 'timeout'; muteMs = 520; minimizeMs = 530; stale = $true; paused = $true }
+    $goodRestore = @{ sought = $true; offset = 1.5 }
+    $goodReload = @{ reloadedAt = 2; helloAt = 4; readyAt = 5; resolvedAt = 8; outcome = 'staleAnswer' }
+    $goodLoaded = @(@{ video = $false; paused = $null; t = $null }, @{ video = $true; paused = $true; t = 50.0 }, @{ video = $true; paused = $true; t = 50.1 })
+    $goodLog = @(@{ level = 'info'; msg = 'pauseResolved'; outcome = 'paused' }, @{ level = 'warn'; msg = 'appIconMissing' }, @{ level = 'warn'; msg = 'pauseResolved'; outcome = 'timeout' })
+    $with = { param($Base, $Name, $Value) $copy = $Base.Clone(); $copy[$Name] = $Value; $copy }
+
+    $cases = @(
+        @{ name = 'home passes'; expect = 0; run = { Get-HomeProblems -Step $goodHome } },
+        @{ name = 'home: the shell not on top'; expect = 1; run = { Get-HomeProblems -Step (& $with $goodHome 'shellOnTop' $false) } },
+        @{ name = 'home: still playing'; expect = 1; run = { Get-HomeProblems -Step (& $with $goodHome 'paused' $false) } },
+        @{ name = 'home: another outcome'; expect = 1; run = { Get-HomeProblems -Step (& $with $goodHome 'outcome' 'timeout') } },
+        @{ name = 'home: mute before the result'; expect = 1; run = { Get-HomeProblems -Step (& $with $goodHome 'muteAt' 1) } },
+        @{ name = 'home: minimize before the result'; expect = 1; run = { Get-HomeProblems -Step (& $with $goodHome 'minimizeAt' 2) } },
+        @{ name = 'home: no minimize'; expect = 1; run = { Get-HomeProblems -Step (& $with $goodHome 'minimizeAt' -1) } },
+        @{ name = 'return passes'; expect = 0; run = { Get-HoldProblems -Samples $goodSamples -Seconds 5 } },
+        @{ name = 'return: playing in one sample'; expect = 1; run = { Get-HoldProblems -Samples @($goodSamples[0], $goodSamples[1], @{ paused = $false; t = 100.1 }) -Seconds 5 } },
+        @{ name = 'return: t moves'; expect = 1; run = { Get-HoldProblems -Samples @($goodSamples[0], $goodSamples[1], @{ paused = $true; t = 102.0 }) -Seconds 5 } },
+        @{ name = 'return: too few samples'; expect = 1; run = { Get-HoldProblems -Samples @($goodSamples[0]) -Seconds 5 } },
+        @{ name = 'return: too short'; expect = 1; run = { Get-HoldProblems -Samples $goodSamples -Seconds 1 } },
+        @{ name = 'resume passes'; expect = 0; run = { Get-ResumeProblems -Step $goodResume } },
+        @{ name = 'resume: still paused'; expect = 1; run = { Get-ResumeProblems -Step (& $with $goodResume 'paused' $true) } },
+        @{ name = 'resume: t stands'; expect = 1; run = { Get-ResumeProblems -Step (& $with $goodResume 'after' 100.1) } },
+        @{ name = 'resume: through Space'; expect = 1; run = { Get-ResumeProblems -Step (& $with $goodResume 'dispatched' 1) } },
+        @{ name = 'toggle passes'; expect = 0; run = { Get-ToggleProblems -Step $goodToggle } },
+        @{ name = 'toggle: Space did not stop it'; expect = 1; run = { Get-ToggleProblems -Step (& $with $goodToggle 'stopped' $false) } },
+        @{ name = 'toggle: no key on the playing video'; expect = 1; run = { Get-ToggleProblems -Step (& $with $goodToggle 'stopKeys' 0) } },
+        @{ name = 'toggle: the next OK did not start it'; expect = 1; run = { Get-ToggleProblems -Step (& $with $goodToggle 'started' $true) } },
+        @{ name = 'toggle: t stands'; expect = 1; run = { Get-ToggleProblems -Step (& $with $goodToggle 'after' 100.1) } },
+        @{ name = 'toggle: a key on the paused video'; expect = 1; run = { Get-ToggleProblems -Step (& $with $goodToggle 'startKeys' 1) } },
+        @{ name = 'return in the wait passes'; expect = 0; run = { Get-ReturnInWaitProblems -Step $goodReturn } },
+        @{ name = 'return in the wait: minimized'; expect = 1; run = { Get-ReturnInWaitProblems -Step (& $with $goodReturn 'iconic' $true) } },
+        @{ name = 'return in the wait: not on top'; expect = 1; run = { Get-ReturnInWaitProblems -Step (& $with $goodReturn 'onTop' $false) } },
+        @{ name = 'return in the wait: left again'; expect = 1; run = { Get-ReturnInWaitProblems -Step (& $with $goodReturn 'leftAgain' 1) } },
+        @{ name = 'return in the wait: no minimize'; expect = 1; run = { Get-ReturnInWaitProblems -Step (& $with $goodReturn 'minimizeAt' ([int]-1)) } },
+        @{ name = 'return in the wait: activate first'; expect = 1; run = { Get-ReturnInWaitProblems -Step (& $with $goodReturn 'activateAt' 1) } },
+        @{ name = 'hung page passes'; expect = 0; run = { Get-HungProblems -Step $goodHung } },
+        @{ name = 'hung page: the shell waited'; expect = 1; run = { Get-HungProblems -Step (& $with $goodHung 'shellMs' 600) } },
+        @{ name = 'hung page: hidden before the deadline'; expect = 1; run = { Get-HungProblems -Step (& $with $goodHung 'muteMs' 100) } },
+        @{ name = 'hung page: hidden long after the deadline'; expect = 1; run = { Get-HungProblems -Step (& $with $goodHung 'minimizeMs' 2000) } },
+        @{ name = 'hung page: the page answered in time'; expect = 1; run = { Get-HungProblems -Step (& $with $goodHung 'outcome' 'paused') } },
+        @{ name = 'hung page: no stale answer'; expect = 1; run = { Get-HungProblems -Step (& $with $goodHung 'stale' $false) } },
+        @{ name = 'reload passes'; expect = 0; run = { Get-ReloadProblems -Step $goodReload } },
+        @{ name = 'reload: ready before hello'; expect = 1; run = { Get-ReloadProblems -Step (& $with $goodReload 'readyAt' 3) } },
+        @{ name = 'reload: no ready session'; expect = 1; run = { Get-ReloadProblems -Step (& $with $goodReload 'readyAt' -1) } },
+        @{ name = 'reload: another outcome'; expect = 1; run = { Get-ReloadProblems -Step (& $with $goodReload 'outcome' 'dropped') } },
+        @{ name = 'loaded passes, also before the video exists'; expect = 0; run = { Get-LoadedHoldProblems -Samples $goodLoaded -Step 'reload' } },
+        @{ name = 'loaded: no video at all passes'; expect = 0; run = { Get-LoadedHoldProblems -Samples @($goodLoaded[0], $goodLoaded[0], $goodLoaded[0]) -Step 'reload' } },
+        @{ name = 'loaded: playing'; expect = 1; run = { Get-LoadedHoldProblems -Samples @($goodLoaded[0], $goodLoaded[1], @{ video = $true; paused = $false; t = 50.1 }) -Step 'reload' } },
+        @{ name = 'loaded: t moves'; expect = 1; run = { Get-LoadedHoldProblems -Samples @($goodLoaded[0], $goodLoaded[1], @{ video = $true; paused = $true; t = 58.0 }) -Step 'reload' } },
+        @{ name = 'restore passes'; expect = 0; run = { Get-RestoreProblems -Step $goodRestore } },
+        @{ name = 'restore: far off'; expect = 1; run = { Get-RestoreProblems -Step (& $with $goodRestore 'offset' 9) } },
+        @{ name = 'restore: no seek'; expect = 1; run = { Get-RestoreProblems -Step (& $with $goodRestore 'sought' $false) } },
+        @{ name = 'log passes'; expect = 0; run = { Get-LogProblems -Entries $goodLog -HungRan $true } },
+        @{ name = 'log: no timeout when the hung page ran'; expect = 1; run = { Get-LogProblems -Entries @($goodLog[0]) -HungRan $true } },
+        @{ name = 'log: a timeout when it did not'; expect = 1; run = { Get-LogProblems -Entries $goodLog -HungRan $false } },
+        @{ name = 'log: another warning'; expect = 1; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'pagePauseDropped' })) -HungRan $true } },
+        @{ name = 'log: a key through the host'; expect = 1; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'info'; msg = 'trustedKeyDispatched' })) -HungRan $true } },
+        @{ name = 'log: the key of the toggle'; expect = 0; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'info'; msg = 'trustedKeyDispatched' })) -HungRan $true -Keys 1 } },
+        @{ name = 'log: no key when the toggle ran'; expect = 1; run = { Get-LogProblems -Entries $goodLog -HungRan $true -Keys 1 } },
+        @{ name = 'log: the timeout of a return that missed the wait'; expect = 0; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'pauseResolved'; outcome = 'timeout' })) -HungRan $true -ExtraTimeouts 1 } }
+    )
+
+    $failed = 0
+    foreach ($case in $cases) {
+        $problems = @(& $case.run)
+        $ok = if ($case.expect -eq 0) { $problems.Count -eq 0 } else { $problems.Count -ge 1 }
+        if (-not $ok) { $failed++; Write-Host ("FAIL {0}: [{1}]" -f $case.name, ($problems -join '; ')) -ForegroundColor Red }
+        else { Write-Host ("ok   {0}" -f $case.name) }
+    }
+
+    if ($failed -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1}" -f $failed, $cases.Count) -ForegroundColor Red; return 1 }
+    Write-Host ("SELFTEST PASS: {0} cases" -f $cases.Count) -ForegroundColor Green
+    return 0
+}
+
+if ($SelfTest) { exit (Invoke-SelfTest) }
+
+# Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
+$env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
+
+$AppId = 'netflix-pause-check'
+$Service = 'netflix'
+$Browser = 'edge'
+$CdpPort = 9235
+$GateClicks = 8
+$GateClickSeconds = 8
+# The hung page: longer than Home plus the deadline, so the answer can only come after it.
+$BusyMs = 2000
+# Back on the tile this long after Home: the shell is up, and the deadline is still far.
+$ReturnAfterHomeMs = 150
+$repoRoot = Split-Path -Parent $PSScriptRoot
+
+# tools/pause-measure.ps1: the same caches stay out of a profile copy.
+$ExcludedProfileDirs = @('Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache')
+
+if ([string]::IsNullOrWhiteSpace($MediaStation)) {
+    $MediaStation = Join-Path $repoRoot 'src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\MediaStation.exe'
+}
+
+if (-not ('NetflixPause.Native' -as [type])) {
+    Add-Type -Namespace NetflixPause -Name Native -MemberDefinition @'
+[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+[DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+[DllImport("user32.dll", SetLastError = true)] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+'@
+}
+
+$native = [NetflixPause.Native]
+$SW_RESTORE = 9
+$WM_POWERBROADCAST = 0x0218
+$PBT_APMRESUMEAUTOMATIC = 0x0012
+# The product's gate drops a second wake within 5 s.
+$WakeGateSeconds = 6
+# How long before the wake the reload goes out: the server's first byte decides when it commits, and the commit has to fall just after the wake.
+$SwapLeadsMs = @(0, 150, 300)
+$problems = New-Object System.Collections.Generic.List[string]
+$secrets = New-Object System.Collections.Generic.HashSet[string]
+$profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
+$sourceProfile = Join-Path $profilesRoot 'netflix'
+$profileDir = Join-Path $profilesRoot $AppId
+$evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('netflix-pause-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
+$evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
+$configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
+$appsPath = Join-Path $configDir 'apps.json'
+$inputPath = Join-Path $configDir 'input.json'
+$backupPath = $appsPath + '.restore-bak'
+$lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
+$installRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-netflix-pause-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
+$installApp = Join-Path $installRoot 'app'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$script:notApplicable = ''
+$script:reloadRan = $false
+$script:loadingRan = $false
+$script:toggleRan = $false
+$script:returnRan = $false
+$script:returnTimeouts = 0
+
+# Guard: this script only ever writes to its own copy of the profile.
+function Assert-OwnProfile {
+    if ((Split-Path -Leaf $profileDir) -ne 'netflix-pause-check' -or $profileDir -ieq $sourceProfile) { throw "Refusing to use profile $profileDir." }
+}
+Assert-OwnProfile
+
+function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT not applicable: $Reason"; exit 2 }
+
+function Stop-NotApplicable {
+    # Inside the run: `finally` still has to clean up, so this leaves through the catch.
+    param([string]$Reason)
+    $script:notApplicable = $Reason
+    throw "not applicable: $Reason"
+}
+
+function Add-Jsonl {
+    param([object]$Record)
+    [System.IO.File]::AppendAllText($evidenceJsonl, ($Record | ConvertTo-Json -Compress -Depth 8) + "`n", $utf8)
+}
+
+function Note { param([string]$Message) Write-Host ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff'), $Message) }
+
+function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
+
+function Add-Problems { param([string[]]$Found) foreach ($item in @($Found)) { if (-not [string]::IsNullOrEmpty($item)) { Problem $item } } }
+
+function Test-ExtendedKey { param([int]$Vk) return @(0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) -contains $Vk }
+
+function Send-Key {
+    param([byte]$Vk)
+    $flags = if (Test-ExtendedKey -Vk $Vk) { 1 } else { 0 }
+    $native::keybd_event($Vk, 0, $flags, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    $native::keybd_event($Vk, 0, ($flags -bor 2), [UIntPtr]::Zero)
+}
+
+function Set-Front {
+    param([IntPtr]$Handle)
+    if ($native::IsIconic($Handle)) { [void]$native::ShowWindow($Handle, $SW_RESTORE) }
+    # No Alt tap when it is already on top: the tap would reach the page as a key.
+    if ($native::GetForegroundWindow() -eq $Handle) { return }
+    $native::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+    $native::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+    [void]$native::SetForegroundWindow($Handle)
+}
+
+function Wait-For {
+    param([scriptblock]$Condition, [double]$Seconds)
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
+    while ([DateTimeOffset]::UtcNow -lt $deadline) {
+        if (& $Condition) { return $true }
+        Start-Sleep -Milliseconds 100
+    }
+    return [bool](& $Condition)
+}
+
+function Wait-ForegroundLock {
+    # Free when the file is gone or names a dead pid (AGENTS.md); an unreadable file is a writer in progress.
+    $deadline = [DateTimeOffset]::UtcNow.AddMinutes($LockWaitMinutes)
+    $announced = $false
+    while (Test-Path -LiteralPath $lockPath) {
+        $record = $null
+        try { $record = Get-Content -LiteralPath $lockPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $record = $null }
+        if ($null -ne $record -and $null -ne $record.pid -and $null -eq (Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue)) {
+            Note ("foreground.lock names the dead pid {0}" -f $record.pid)
+            return
+        }
+        if (-not $announced) { Note 'foreground.lock is held by the pause measurement; waiting'; $announced = $true }
+        if ([DateTimeOffset]::UtcNow -ge $deadline) { Stop-CouldNotRun "foreground.lock still held after $LockWaitMinutes minutes" }
+        Start-Sleep -Seconds 15
+    }
+}
+
+function Get-RunEntries {
+    param([int]$ProcessId, [string]$Msg = '')
+    $path = Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 1
+    $stream = [System.IO.File]::Open($path.FullName, 'Open', 'Read', 'ReadWrite')
+    try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
+    $lines = $text -split "`n"
+    $startAt = -1
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+        if ($lines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -eq $ProcessId) { $startAt = $i; break }
+    }
+    $entries = @()
+    if ($startAt -ge 0) {
+        for ($i = $startAt; $i -lt $lines.Count; $i++) {
+            if ($i -gt $startAt -and $lines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -ne $ProcessId) { break }
+            if ($lines[$i].Trim().Length -gt 0 -and ($Msg.Length -eq 0 -or $lines[$i].Contains('"msg":"' + $Msg + '"'))) {
+                try { $entries += ($lines[$i] | ConvertFrom-Json) } catch { }
+            }
+        }
+    }
+    return $entries
+}
+
+function Get-Count {
+    param($App, [string]$Msg)
+    return @(Get-RunEntries -ProcessId $App.Id -Msg $Msg).Count
+}
+
+function Get-Foreground {
+    $window = $native::GetForegroundWindow()
+    [uint32]$owner = 0
+    [void]$native::GetWindowThreadProcessId($window, [ref]$owner)
+    return [ordered]@{ hwnd = $window.ToInt64(); pid = [int]$owner }
+}
+
+function Get-BrowserProcesses {
+    return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.CommandLine })
+}
+
+function Test-UsesProfile {
+    # An exact directory: `profiles\netflix` must not match `profiles\netflix-pause-check`.
+    param([string]$CommandLine, [string]$Dir)
+    return $CommandLine.Replace('"', '') -match ('(?i)--user-data-dir=' + [regex]::Escape($Dir) + '(\s|$)')
+}
+
+function Get-ProfileProcesses {
+    return @(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $profileDir })
+}
+
+function Stop-Profile {
+    foreach ($root in @(Get-ProfileProcesses | Where-Object { $_.CommandLine -notmatch '--type=' })) { & { $ErrorActionPreference = 'Continue'; & taskkill.exe /PID $root.ProcessId /T /F 2>&1 | Out-Null } }
+    [void](Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses).Count -eq 0 })
+}
+
+function Remove-TestProfile {
+    Stop-Profile
+    if (Test-Path -LiteralPath $profileDir) {
+        [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $profileDir) })
+        if (Test-Path -LiteralPath $profileDir) { throw "Could not delete $profileDir." }
+    }
+}
+
+function Copy-Profile {
+    $arguments = @($sourceProfile, $profileDir, '/E', '/XJ', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD') + $ExcludedProfileDirs + @('/XF', 'lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket')
+    $null = & robocopy @arguments
+    # Robocopy exit codes below 8 mean success.
+    if ($LASTEXITCODE -ge 8) { throw "robocopy exit code $LASTEXITCODE" }
+    $global:LASTEXITCODE = 0
+}
+
+function Start-Run {
+    param([string]$Exe)
+    # In script scope right away: after a throw below `finally` still has to stop the process, and the path sweep can miss it,
+    # because GetTempPath can give an 8.3 path while Process.Path is long.
+    $script:app = Start-Process -FilePath $Exe -PassThru
+    Note ("MediaStation pid {0}" -f $script:app.Id)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'mediastation-start'; pid = $script:app.Id })
+    if (-not (Wait-For -Seconds 30 -Condition { $script:app.Refresh(); $script:app.MainWindowHandle -ne 0 })) { throw 'MediaStation window did not appear within 30s.' }
+    if (-not (Wait-For -Seconds 30 -Condition { (Get-Count -App $script:app -Msg 'snapshotPublished') -ge 1 })) { throw 'No snapshotPublished within 30s.' }
+    if ((Get-Count -App $script:app -Msg 'browserHostEnabled') -ne 1) { throw 'No browserHostEnabled entry: BrowserHost is not wired.' }
+    if ((Get-Count -App $script:app -Msg 'devHarnessEnabled') -ne 0) { throw 'The dev harness is enabled.' }
+}
+
+function Get-ShellHandle {
+    param($App)
+    $shell = [IntPtr]$App.MainWindowHandle
+    $managed = @(Get-RunEntries -ProcessId $App.Id -Msg 'managedShell') | Select-Object -Last 1
+    if ($null -ne $managed) { $shell = [IntPtr]([int64]$managed.data.hwnd) }
+    return $shell
+}
+
+function Get-PageWebSocket {
+    $client = New-Object System.Net.WebClient
+    $client.Proxy = $null
+    try { $json = $client.DownloadString("http://127.0.0.1:$CdpPort/json/list") } finally { $client.Dispose() }
+    $pages = @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
+    if ($pages.Count -ne 1) { throw "expected one page target on port $CdpPort, found $($pages.Count)" }
+    return [string]$pages[0].webSocketDebuggerUrl
+}
+
+function Invoke-Cdp {
+    # One short-lived CDP connection and one method. A tool of this check, not the product's transport.
+    param([string]$Method, [hashtable]$Parameters = @{})
+    $cts = New-Object System.Threading.CancellationTokenSource 10000
+    $socket = New-Object System.Net.WebSockets.ClientWebSocket
+    try {
+        $socket.Options.Proxy = $null
+        # GetResult on these tasks writes a VoidTaskResult to the pipeline, which would become part of the return value.
+        [void]$socket.ConnectAsync([Uri](Get-PageWebSocket), $cts.Token).GetAwaiter().GetResult()
+        $request = @{ id = 1; method = $Method; params = $Parameters } | ConvertTo-Json -Compress -Depth 5
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($request)
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).GetAwaiter().GetResult()
+        $buffer = New-Object byte[] 65536
+        $text = New-Object System.Text.StringBuilder
+        do {
+            $received = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $cts.Token).GetAwaiter().GetResult()
+            [void]$text.Append([System.Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count))
+        } while (-not $received.EndOfMessage)
+        return $text.ToString() | ConvertFrom-Json
+    }
+    finally {
+        $socket.Abort()
+        $socket.Dispose()
+        $cts.Dispose()
+    }
+}
+
+function Invoke-PageEvaluate {
+    param([string]$Expression)
+    $reply = Invoke-Cdp -Method 'Runtime.evaluate' -Parameters @{ expression = $Expression; returnByValue = $true }
+    if ($null -eq $reply.result -or $null -ne $reply.result.exceptionDetails) { throw 'Runtime.evaluate failed' }
+    return $reply.result.result.value
+}
+
+# Facts of the screen; the same selectors and rules as tools/check-netflix-playback.ps1. Only the verdict leaves this script.
+$ScreenFactsExpression = @'
+(function () {
+  var path = location.pathname.replace(/^\/[a-z]{2}(-[a-z]{2})?(?=\/|$)/i, '') || '/';
+  var gate = ['[data-uia="profile-gate-screen"]', '[data-uia="profile-selector"]', '.profiles-gate-container', '[data-uia="profile-choices-page"]', '.list-profiles', '[data-uia="profile-link"]', 'button[data-uia^="profile-selector+tile-"]'].some(function (s) { return !!document.querySelector(s); });
+  var err = '';
+  var errs = document.querySelectorAll('.nfp-fatal-error-view, .error-page, [data-uia*="error"], [class*="ErrorView"]');
+  for (var i = 0; i < errs.length && !err; i++) { err = (errs[i].innerText || '').trim().slice(0, 400); }
+  return JSON.stringify({
+    path: path,
+    hasProfileGate: gate,
+    profileButtons: document.querySelectorAll('button[data-uia^="profile-selector+tile-"]').length,
+    limitText: err,
+    hasError: err.length > 0,
+    hasLoginForm: !!document.querySelector('input[name="userLoginId"], [data-uia="login-page-container"], [data-uia="header-login-link"], input[data-uia="field-userLoginId"]'),
+    cards: document.querySelectorAll('a[data-uia$="-card"]').length
+  });
+})()
+'@
+
+function Get-Screen {
+    param([object]$Facts)
+    # Escapes, not letters: Windows PowerShell reads this BOM-less file in the ANSI code page, and the Polish words would not match.
+    $limitPattern = '(?i)too many (people|devices|screens)|more (devices|screens)|in use on (too many|another)|zbyt wiel\w* (os|urządz|ekran)|zbyt dużo (os|urządz|ekran)|limit (ekran\w*|urządzeń)'
+    if ([string]$Facts.limitText -match $limitPattern) { return 'limit' }
+    if ([string]$Facts.path -match '(?i)^/login' -or $Facts.hasLoginForm -eq $true) { return 'login' }
+    if ($Facts.hasError -eq $true) { return 'error' }
+    if ($Facts.hasProfileGate -eq $true) { return 'profiles' }
+    if ([string]$Facts.path -match '(?i)^/browse') { return 'browse' }
+    return 'other'
+}
+
+function Get-Facts {
+    try { return (Invoke-PageEvaluate -Expression $ScreenFactsExpression) | ConvertFrom-Json } catch { return $null }
+}
+
+function Stop-IfBlocked {
+    # Code 2 when the page says why a step cannot go on; anything else is for the caller.
+    $facts = Get-Facts
+    if ($null -eq $facts) { return }
+    $screen = Get-Screen -Facts $facts
+    if ($screen -eq 'limit') { Stop-NotApplicable 'the Netflix limit screen is showing: too many screens in use' }
+    if ($screen -eq 'login') { Stop-NotApplicable 'no Netflix session in profiles\netflix: the copy shows the login page' }
+}
+
+function Wait-Browse {
+    # To /browse with cards, on tile -Tile of the gate: its first click right after it appears did nothing when measured.
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($CardsSeconds)
+    $clicks = 0
+    $nextClick = [DateTimeOffset]::UtcNow
+    $last = 'unread'
+    while ([DateTimeOffset]::UtcNow -lt $deadline) {
+        $facts = Get-Facts
+        if ($null -eq $facts) { $last = 'unread'; Start-Sleep -Seconds 1; continue }
+        $last = Get-Screen -Facts $facts
+        if ($last -eq 'limit') { Stop-NotApplicable 'the Netflix limit screen is showing: too many screens in use' }
+        if ($last -eq 'login') { Stop-NotApplicable 'no Netflix session in profiles\netflix: the copy shows the login page' }
+        if ($last -eq 'browse' -and $facts.cards -gt 0) { Note "browse with $($facts.cards) cards, after $clicks gate clicks"; return $clicks }
+        if ($facts.profileButtons -gt 0 -and [DateTimeOffset]::UtcNow -ge $nextClick) {
+            if ($facts.profileButtons -le $Tile) { Stop-NotApplicable "the gate has $($facts.profileButtons) tiles, so no tile $Tile" }
+            if ($clicks -ge $GateClicks) { Stop-NotApplicable "the profile gate is still showing after $GateClicks clicks" }
+            try { [void](Invoke-PageEvaluate -Expression "(()=>{const b=document.querySelectorAll('button[data-uia^=""profile-selector+tile-""]')[$Tile];if(b)b.click();return !!b;})()") }
+            catch { $last = 'unread'; Start-Sleep -Seconds 1; continue }
+            $clicks++
+            Note "gate click $clicks"
+            $nextClick = [DateTimeOffset]::UtcNow.AddSeconds($GateClickSeconds)
+            # Time for the page after the click, on top of the waiting for it.
+            $deadline = [DateTimeOffset]::UtcNow.AddSeconds($CardsSeconds)
+        }
+        Start-Sleep -Seconds 1
+    }
+    Stop-NotApplicable "no cards within ${CardsSeconds}s (last screen: $last)"
+}
+
+function Get-Timestamp { param($Entry) return [DateTimeOffset]::Parse([string]$Entry.ts, [Globalization.CultureInfo]::InvariantCulture) }
+
+function Assert-NoLimit {
+    # A real `limit` is not a failure: the pause measurement can hold the plan's screens.
+    param($App)
+    if (@(Get-RunEntries -ProcessId $App.Id -Msg 'pageScreen' | Where-Object { $_.data.name -ceq 'limit' }).Count -ge 1) { Stop-NotApplicable 'limit was seen: too many screens in use' }
+}
+
+function Add-Secret {
+    param([object]$Value)
+    if ($null -eq $Value) { return }
+    $text = [string]$Value
+    if ($text.Length -ge 3) { [void]$secrets.Add($text) }
+}
+
+# Numbers and booleans only. `prompt`: the product's rule for a visible button, because OK clicks one instead of resuming.
+$ProbeExpression = @'
+(() => {
+  const v = document.querySelector('video');
+  const view = document.querySelector('[data-uia="watch-video"]');
+  const prompts = view ? [...view.querySelectorAll('[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]')] : [];
+  const prompt = prompts.some((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(b).visibility !== 'hidden'; });
+  return JSON.stringify({ video: !!v, paused: v ? v.paused : null, ended: v ? v.ended : null, t: v ? v.currentTime : null, d: v && Number.isFinite(v.duration) ? v.duration : null, readyState: v ? v.readyState : null, visibility: document.visibilityState, prompt: prompt });
+})()
+'@
+# The probe's own, never the product's: the undocumented player API, as in tools/check-netflix-playback.ps1, in milliseconds.
+$SeekTemplate = @'
+(() => { try { const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer; const ids = v.getAllPlayerSessionIds(); v.getVideoPlayerBySessionId(ids.find((i) => i.indexOf('watch') === 0) || ids[0]).seek(__MS__); return true; } catch (e) { return false; } })()
+'@
+$PauseExpression = "(()=>{const v=document.querySelector('video');if(v)v.pause();return !!v;})()"
+$CardsExpression = "JSON.stringify([...document.querySelectorAll('a[data-uia=""progress-card""]')].map((a)=>new URL(a.href).searchParams.get('jbv')).filter(Boolean))"
+
+function Get-Probe { try { return (Invoke-PageEvaluate -Expression $ProbeExpression) | ConvertFrom-Json } catch { return $null } }
+
+function Open-Path {
+    # A failed evaluate during a navigation is fine: the wait decides. The path can name a title, so it is not printed.
+    param([string]$Path)
+    $literal = $Path | ConvertTo-Json -Compress
+    try { [void](Invoke-PageEvaluate -Expression "location.assign($literal)") } catch { Note 'location.assign failed during a navigation' }
+}
+
+function Go-Browse {
+    param($App)
+    Open-Path -Path '/browse'
+    if (-not (Wait-For -Seconds $CardsSeconds -Condition { $facts = Get-Facts; $null -ne $facts -and (Get-Screen -Facts $facts) -eq 'browse' -and $facts.cards -gt 0 })) { Note 'no cards on /browse in time' }
+    Assert-NoLimit -App $App
+}
+
+function Send-Wake {
+    param([IntPtr]$Window)
+    if (-not $native::PostMessage($Window, $WM_POWERBROADCAST, [IntPtr]$PBT_APMRESUMEAUTOMATIC, [IntPtr]::Zero)) { throw "PostMessage(WM_POWERBROADCAST) failed (Win32: $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error()))." }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'synthetic-resume'; hwnd = $Window.ToInt64(); source = 'PBT_APMRESUMEAUTOMATIC'; synthetic = $true })
+}
+
+function Invoke-SwapPass {
+    # One reload around one wake; $true when the commit fell between the end of the old session and the script of the new one.
+    param($App, [IntPtr]$Window, [int]$LeadMs, [int]$Pass)
+    $replacedMark = Get-Count -App $App -Msg 'cdpDocumentReplaced'
+    $reconnects = @(Get-RunEntries -ProcessId $App.Id -Msg 'cdpReconnected' | Where-Object { $_.data.trigger -eq 'renewSession' }).Count
+    $cts = New-Object System.Threading.CancellationTokenSource 10000
+    $socket = New-Object System.Net.WebSockets.ClientWebSocket
+    try {
+        $socket.Options.Proxy = $null
+        [void]$socket.ConnectAsync([Uri](Get-PageWebSocket), $cts.Token).GetAwaiter().GetResult()
+        $request = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = "setTimeout(()=>location.reload(),0);'sent'"; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($request)
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).GetAwaiter().GetResult()
+        # The reply proves the page ran it; closing earlier could drop the command.
+        [void]$socket.ReceiveAsync([ArraySegment[byte]]::new((New-Object byte[] 65536)), $cts.Token).GetAwaiter().GetResult()
+        if ($LeadMs -gt 0) { Start-Sleep -Milliseconds $LeadMs }
+        Send-Wake -Window $Window
+    }
+    finally { $socket.Abort(); $socket.Dispose(); $cts.Dispose() }
+    if (-not (Wait-For -Seconds 35 -Condition { @(Get-RunEntries -ProcessId $App.Id -Msg 'cdpReconnected' | Where-Object { $_.data.trigger -eq 'renewSession' }).Count -gt $reconnects })) { throw 'no cdpReconnected {trigger: renewSession} within 35 s' }
+    $hit = Wait-For -Seconds 2 -Condition { (Get-Count -App $App -Msg 'cdpDocumentReplaced') -gt $replacedMark }
+    Note ("swap pass {0}, reload {1} ms before the wake: hit {2}" -f $Pass, $LeadMs, $hit)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'swap-pass'; pass = $Pass; leadMs = $LeadMs; hit = $hit })
+    return $hit
+}
+
+function Get-LoadedSamples {
+    # Samples over $Seconds, of which the last $HoldSeconds count: a record of each for the evidence, and what was seen.
+    param([int]$Seconds)
+    $all = @()
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
+        $now = Get-Probe
+        if ($null -ne $now) { $all += @{ s = [math]::Round($clock.Elapsed.TotalSeconds, 1); video = $now.video; paused = $now.paused; t = $now.t; readyState = $now.readyState } }
+        Start-Sleep -Milliseconds 500
+    }
+    return $all
+}
+
+function Test-Standing {
+    # 5 s back on the tile with the video standing, and OK resumes it with no key. Returns the problems of both.
+    param($App, [IntPtr]$Shell, [IntPtr]$Window, [string]$Step)
+    $changesMark = Get-Count -App $App -Msg 'appStateChanged'
+    Resume-FromTile -App $App -Shell $Shell -Window $Window -ChangesMark $changesMark
+    $samples = @(Get-LoadedSamples -Seconds $HoldSeconds)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-return"; samples = $samples })
+    Add-Problems (Get-LoadedHoldProblems -Samples $samples -Step "$Step-return")
+    Save-Evidence -Stage "$Step-return" -Window $Window
+    Test-OkResumes -App $App -Step $Step
+}
+
+function Test-OkResumes {
+    # The video stands, and OK resumes it with no key.
+    param($App, [string]$Step)
+
+    # The player can take a moment to make its video after the window shows, and OK is for the video.
+    [void](Wait-For -Seconds 20 -Condition { $now = Get-Probe; $null -ne $now -and $now.video -eq $true -and $now.readyState -ge 2 })
+    $before = Get-Probe
+    if ($null -eq $before -or $before.video -ne $true) { Problem "${Step}: no video to resume 20 s after the return"; return }
+    if ($before.prompt -eq $true) { Stop-NotApplicable 'a skip or next-episode button is showing, so OK would click it instead of resuming' }
+    if ($before.paused -ne $true) { Problem "${Step}: the video plays before OK" }
+    $dispatchedMark = Get-Count -App $App -Msg 'trustedKeyDispatched'
+    $deliveredMark = Get-Count -App $App -Msg 'pageActionDelivered'
+    Note "injected OK, $Step"
+    Send-Key -Vk $vks['ok']
+    [void](Wait-For -Seconds 5 -Condition { $now = Get-Probe; $null -ne $now -and $now.paused -eq $false })
+    [void](Wait-For -Seconds 10 -Condition { $now = Get-Probe; $null -ne $now -and [double]$now.t -gt ([double]$before.t + 0.5) })
+    $resumed = Get-Probe
+    [void](Wait-For -Seconds 3 -Condition { ((Get-Count -App $App -Msg 'pageActionDelivered') - $deliveredMark) -ge 1 })
+    Start-Sleep -Milliseconds 500
+    $resume = @{ paused = $resumed.paused; before = $before.t; after = $resumed.t; dispatched = (Get-Count -App $App -Msg 'trustedKeyDispatched') - $dispatchedMark; delivered = (Get-Count -App $App -Msg 'pageActionDelivered') - $deliveredMark }
+    Note ("{0}: {1}" -f $Step, ($resume | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-resume"; step = $resume })
+    Add-Problems (Get-ResumeProblems -Step $resume)
+}
+
+function Save-Evidence {
+    param([string]$Stage, [IntPtr]$Window, [hashtable]$Extra = @{})
+    $png = Join-Path $evidenceDir ('{0}.png' -f $Stage)
+    try {
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        $left = $native::GetSystemMetrics(76); $top = $native::GetSystemMetrics(77)
+        $width = $native::GetSystemMetrics(78); $height = $native::GetSystemMetrics(79)
+        $bitmap = New-Object System.Drawing.Bitmap($width, $height)
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        $graphics.CopyFromScreen($left, $top, 0, 0, [System.Drawing.Size]::new($width, $height))
+        $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+        $graphics.Dispose(); $bitmap.Dispose()
+    } catch { $problems.Add("${Stage}: screenshot failed: $($_.Exception.Message)"); $png = $null }
+    $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Stage; screenshot = $png; foreground = (Get-Foreground); iconic = $native::IsIconic($Window); visible = $native::IsWindowVisible($Window) }
+    foreach ($key in $Extra.Keys) { $record[$key] = $Extra[$key] }
+    Add-Jsonl -Record $record
+}
+
+function Get-KeyCode {
+    # The code of $Kind in input.json: the keyboard entry ("*") first, because keybd_event has no remote device.
+    param([string]$Kind)
+    foreach ($device in @($inputConfig.devices | Sort-Object { if ($_.signature -eq '*') { 0 } else { 1 } })) {
+        foreach ($property in $device.keys.PSObject.Properties) {
+            if ($property.Value -eq $Kind) { return [byte][Convert]::ToInt32($property.Name, 16) }
+        }
+    }
+    return $null
+}
+
+function Get-StateChange {
+    # The first state change of this tile after $Mark, as `from>to`, or an empty string.
+    param($App, [int]$Mark)
+    $entry = @(Get-RunEntries -ProcessId $App.Id -Msg 'appStateChanged' | Select-Object -Skip $Mark | Where-Object { $_.data.appId -eq $AppId }) | Select-Object -First 1
+    if ($null -eq $entry) { return '' }
+    return ('{0}>{1}' -f $entry.data.from, $entry.data.to).ToLowerInvariant()
+}
+
+function Find-Index {
+    # The position of the first entry that fits, or -1. The log order is the order of the writes.
+    param([object[]]$Entries, [scriptblock]$Filter)
+    for ($i = 0; $i -lt $Entries.Count; $i++) {
+        $_entry = $Entries[$i]
+        if (& $Filter $_entry) { return $i }
+    }
+    return -1
+}
+
+function Test-MuteEntry { param($Entry) return $Entry.msg -ceq 'audioRuleApplied' -and $Entry.data.muted -eq $true }
+
+function Test-MinimizeEntry { param($Entry) return $Entry.msg -ceq 'windowCommand' -and $Entry.data.type -ceq 'MinimizeWindow' }
+
+function Test-ShowShellEntry { param($Entry) return $Entry.msg -ceq 'windowCommand' -and $Entry.data.type -ceq 'ShowShell' }
+
+function Test-ActivateEntry { param($Entry) return $Entry.msg -ceq 'windowCommand' -and $Entry.data.type -ceq 'ActivateWindow' }
+
+function Wait-Hidden {
+    # After Home: the state change and the two executed commands.
+    param($App, [int]$EntriesMark, [int]$ChangesMark, [double]$Seconds = 5)
+    return Wait-For -Seconds $Seconds -Condition {
+        $after = @(Get-RunEntries -ProcessId $App.Id | Select-Object -Skip $EntriesMark)
+        (Get-StateChange -App $App -Mark $ChangesMark) -ceq 'foreground>background' -and (Find-Index -Entries $after -Filter { param($e) Test-MuteEntry $e }) -ge 0 -and (Find-Index -Entries $after -Filter { param($e) Test-MinimizeEntry $e }) -ge 0
+    }
+}
+
+function Resume-FromTile {
+    # OK on the shell, the tile comes back on top.
+    param($App, [IntPtr]$Shell, [IntPtr]$Window, [int]$ChangesMark)
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $Shell.ToInt64() })) { Problem "return: the shell is not on top before OK: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    Start-Sleep -Milliseconds 300
+    Note 'injected OK on the tile'
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 8 -Condition { @(Get-RunEntries -ProcessId $App.Id -Msg 'appStateChanged' | Select-Object -Skip $ChangesMark | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'background>foreground' }).Count -ge 1 })) { throw 'return: no appStateChanged background>foreground within 8 s' }
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $Window.ToInt64() -and -not $native::IsIconic($Window) })) { throw "return: the app window is not on top: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+}
+
+function Restore-Position {
+    # Back to the position read at the start, so the account keeps it. Runs in `finally`, so a failure here is a problem and not a throw.
+    param([double]$Start)
+    $record = @{ sought = $false; offset = $null }
+    try {
+        try { [void](Invoke-PageEvaluate -Expression $PauseExpression) } catch { Note 'restore: the first pause failed' }
+        $record.sought = (Invoke-PageEvaluate -Expression ($SeekTemplate.Replace('__MS__', [string][long]($Start * 1000)))) -eq $true
+        if ($record.sought) {
+            [void](Wait-For -Seconds 10 -Condition { $probe = Get-Probe; $null -ne $probe -and $null -ne $probe.t -and [math]::Abs([double]$probe.t - $Start) -le $RestoreToleranceSeconds })
+            [void](Invoke-PageEvaluate -Expression $PauseExpression)
+            $probe = Get-Probe
+            if ($null -ne $probe -and $null -ne $probe.t) { $record.offset = [math]::Round([double]$probe.t - $Start, 2) }
+        }
+    }
+    catch { Note 'restore: the way back failed' }
+    Note ("restore: sought {0}, {1} s from the start" -f $record.sought, $record.offset)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'restore'; sought = $record.sought; offset = $record.offset })
+    Add-Problems (Get-RestoreProblems -Step $record)
+}
+
+# --- Preflight. ---
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
+$publishDir = Split-Path -Parent $MediaStation
+if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
+if (-not (Test-Path -LiteralPath (Join-Path $publishDir "page\drivers\$Service\manifest.json"))) { Stop-CouldNotRun "the publish has no manifest of the $Service driver" }
+if (-not (Test-Path -LiteralPath $appsPath)) { Stop-CouldNotRun "$appsPath does not exist" }
+if (-not (Test-Path -LiteralPath $inputPath)) { Stop-CouldNotRun "$inputPath does not exist" }
+# The wait can be long, so the checks of what it may overwrite come after it.
+Wait-ForegroundLock
+if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" }
+if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" }
+if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
+
+$inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$vks = @{}
+foreach ($kind in 'ok', 'home') {
+    $vks[$kind] = Get-KeyCode -Kind $kind
+    if ($null -eq $vks[$kind]) { Stop-CouldNotRun "input.json has no key for $kind" }
+}
+
+[void](New-Item -ItemType Directory -Path $evidenceDir -Force)
+$machine = [ordered]@{ computer = $env:COMPUTERNAME; board = (Get-CimInstance Win32_BaseBoard).Product; model = (Get-CimInstance Win32_ComputerSystem).Model; browser = $Browser }
+Note ('machine ' + ($machine | ConvertTo-Json -Compress))
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'machine'; machine = $machine })
+
+$tileEntry = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'Netflix pause check'; icon = 'netflix.png'; service = $Service; browser = $Browser; cdpPort = $CdpPort }
+$app = $null
+$startPosition = $null
+$summary = $null
+$hungRan = $false
+try {
+    Note "install copy $installApp"
+    [void](New-Item -ItemType Directory -Path $installRoot -Force)
+    Copy-Item -LiteralPath $publishDir -Destination $installApp -Recurse -Force
+
+    Remove-TestProfile
+    Note 'copying profiles\netflix'
+    Copy-Profile
+
+    Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
+    Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tileEntry) } | ConvertTo-Json -Depth 5) -Encoding UTF8
+    Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
+    Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue
+
+    # 1. Start.
+    Note '=== 1. start ==='
+    Start-Run -Exe (Join-Path $installApp (Split-Path -Leaf $MediaStation))
+    Start-Sleep -Seconds 2
+    $shell = Get-ShellHandle -App $app
+    Set-Front -Handle $shell
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() })) { throw "the shell is not in the foreground, so no key goes out: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    Start-Sleep -Milliseconds 800
+    Note 'injected OK'
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 30 -Condition { (Get-Count -App $app -Msg 'appWindowAttached') -ge 1 })) { throw 'no appWindowAttached within 30s' }
+    if (-not (Wait-For -Seconds $HelloSeconds -Condition { (Get-Count -App $app -Msg 'pageHello') -ge 1 })) { throw "no pageHello within ${HelloSeconds}s: the bundle or the bridge is broken" }
+    if (-not (Wait-For -Seconds 15 -Condition { (Get-Count -App $app -Msg 'cdpConnected') -ge 1 })) { throw 'no cdpConnected within 15s' }
+    $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -First 1).data.hwnd)
+    Set-Front -Handle $window
+
+    $gateClicksUsed = Wait-Browse
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'browse'; tile = $Tile; gateClicks = $gateClicksUsed })
+    Assert-NoLimit -App $app
+
+    # The rows of cards are drawn after the page.
+    [void](Wait-For -Seconds 15 -Condition { try { [int](Invoke-PageEvaluate -Expression "document.querySelectorAll('a[data-uia=""progress-card""]').length") -ge 1 } catch { $false } })
+    $cards = @((Invoke-PageEvaluate -Expression $CardsExpression) | ConvertFrom-Json | ForEach-Object { $_ } | Select-Object -Unique)
+    foreach ($card in $cards) { Add-Secret $card }
+    Note ("{0} different progress cards" -f $cards.Count)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cards'; progressCards = $cards.Count })
+    if ($cards.Count -eq 0) { Stop-NotApplicable 'no progress-card on /browse, so no title starts' }
+
+    # 2. A title that plays, with room left and a start position that can go back.
+    Note '=== 2. the episode plays ==='
+    $visited = 0
+    foreach ($card in $cards) {
+        if ($visited -ge $MaxTitles) { break }
+        $visited++
+        Open-Path -Path "/watch/$card"
+        $playing = Wait-For -Seconds $PlayingSeconds -Condition { Assert-NoLimit -App $app; $probe = Get-Probe; $null -ne $probe -and $probe.readyState -ge 3 -and $probe.paused -eq $false -and $null -ne $probe.d -and [double]$probe.d -gt 0 }
+        $probe = Get-Probe
+        if (-not $playing -or $null -eq $probe) {
+            Stop-IfBlocked
+            Note ("title {0}: not playing within {1} s" -f $visited, $PlayingSeconds)
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'title'; visited = $visited; playing = $false })
+            try { [void](Invoke-PageEvaluate -Expression $PauseExpression) } catch { Note 'pause failed' }
+            Go-Browse -App $app
+            continue
+        }
+
+        $start = [double]$probe.t
+        $room = [double]$probe.d - $start
+        # A start near 0 on a progress card is a position not read yet, and the way back would send the real account there.
+        $usable = $room -ge $RoomSeconds -and $start -ge 5 -and $probe.prompt -ne $true
+        Note ("title {0}: {1} s left, position known {2}, no button {3}" -f $visited, [math]::Round($room), ($start -ge 5), ($probe.prompt -ne $true))
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'title'; visited = $visited; playing = $true; usable = $usable; roomSeconds = [math]::Round($room); readyState = $probe.readyState })
+        if (-not $usable) {
+            try { [void](Invoke-PageEvaluate -Expression $PauseExpression) } catch { Note 'pause failed' }
+            Go-Browse -App $app
+            continue
+        }
+
+        $startPosition = $start
+        break
+    }
+    if ($null -eq $startPosition) { Stop-NotApplicable "no title with $RoomSeconds s left and a known position among $visited progress cards" }
+    if (-not (Wait-For -Seconds 10 -Condition { $now = Get-Probe; $null -ne $now -and [double]$now.t -gt ($startPosition + 0.2) })) { Stop-IfBlocked; throw 't does not grow while the title plays' }
+    Set-Front -Handle $window
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { throw 'the app window is not on top before Home' }
+
+    # 3. Home.
+    Note '=== 3. Home ==='
+    $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    Note 'injected home'
+    Send-Key -Vk $vks['home']
+    $hidden = Wait-Hidden -App $app -EntriesMark $entriesMark -ChangesMark $changesMark
+    if (-not $hidden) { Note 'home: the state change, mute and minimize did not all come within 5 s' }
+    [void](Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() })
+    [void](Wait-For -Seconds 3 -Condition { $now = Get-Probe; $null -ne $now -and $now.paused -eq $true })
+    $homeProbe = Get-Probe
+    $after = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)
+    $resolved = @($after | Where-Object { $_.msg -ceq 'pauseResolved' }) | Select-Object -First 1
+    $homeStep = @{
+        shellOnTop = (Get-Foreground).hwnd -eq $shell.ToInt64()
+        state = Get-StateChange -App $app -Mark $changesMark
+        paused = if ($null -ne $homeProbe) { $homeProbe.paused } else { $null }
+        outcome = if ($null -ne $resolved) { [string]$resolved.data.outcome } else { '' }
+        resolvedAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'pauseResolved' }
+        muteAt = Find-Index -Entries $after -Filter { param($e) Test-MuteEntry $e }
+        minimizeAt = Find-Index -Entries $after -Filter { param($e) Test-MinimizeEntry $e }
+    }
+    Note ("home: {0}" -f ($homeStep | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'home'; step = $homeStep; visibility = $homeProbe.visibility })
+    Add-Problems (Get-HomeProblems -Step $homeStep)
+    Save-Evidence -Stage 'shell' -Window $window
+
+    # 4. Back from the tile: nothing starts on its own.
+    Note '=== 4. back from the tile ==='
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    Resume-FromTile -App $app -Shell $shell -Window $window -ChangesMark $changesMark
+    $samples = New-Object System.Collections.Generic.List[object]
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt $HoldSeconds) {
+        $now = Get-Probe
+        if ($null -ne $now) { $samples.Add(@{ paused = $now.paused; t = $now.t }) }
+        Start-Sleep -Milliseconds 500
+    }
+    $heldFor = [math]::Round($clock.Elapsed.TotalSeconds, 2)
+    Note ("return: {0} samples over {1} s, t {2} to {3}" -f $samples.Count, $heldFor, $samples[0].t, $samples[$samples.Count - 1].t)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'return'; seconds = $heldFor; samples = $samples.ToArray() })
+    Add-Problems (Get-HoldProblems -Samples $samples.ToArray() -Seconds $heldFor)
+    Save-Evidence -Stage 'paused-player' -Window $window
+
+    # 5. OK resumes.
+    Note '=== 5. OK ==='
+    $before = Get-Probe
+    if ($null -eq $before) { throw 'resume: no probe before OK' }
+    if ($before.prompt -eq $true) { Stop-NotApplicable 'a skip or next-episode button is showing, so OK would click it instead of resuming' }
+    $dispatchedMark = Get-Count -App $app -Msg 'trustedKeyDispatched'
+    $deliveredMark = Get-Count -App $app -Msg 'pageActionDelivered'
+    Note 'injected OK on the paused video'
+    Send-Key -Vk $vks['ok']
+    [void](Wait-For -Seconds 5 -Condition { $now = Get-Probe; $null -ne $now -and $now.paused -eq $false })
+    [void](Wait-For -Seconds 10 -Condition { $now = Get-Probe; $null -ne $now -and [double]$now.t -gt ([double]$before.t + 0.5) })
+    $resumed = Get-Probe
+    # The delivery entry can come after the page acted, and a late key would come with it.
+    [void](Wait-For -Seconds 3 -Condition { ((Get-Count -App $app -Msg 'pageActionDelivered') - $deliveredMark) -ge 1 })
+    Start-Sleep -Milliseconds 500
+    $resumeStep = @{ paused = $resumed.paused; before = $before.t; after = $resumed.t; dispatched = (Get-Count -App $app -Msg 'trustedKeyDispatched') - $dispatchedMark; delivered = (Get-Count -App $app -Msg 'pageActionDelivered') - $deliveredMark }
+    Note ("resume: {0}" -f ($resumeStep | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'resume'; step = $resumeStep })
+    Add-Problems (Get-ResumeProblems -Step $resumeStep)
+    Assert-NoLimit -App $app
+
+    # The next OK is the player's own toggle, and the one after it goes through `video.play()` again.
+    Note '=== 5. the next two OKs ==='
+    $playing = Get-Probe
+    if ($null -eq $playing) { throw 'toggle: no probe before OK' }
+    if ($playing.prompt -eq $true) { Stop-NotApplicable 'a skip or next-episode button is showing, so OK would click it instead of pausing' }
+    $dispatchedMark = Get-Count -App $app -Msg 'trustedKeyDispatched'
+    Note 'injected OK on the playing video'
+    Send-Key -Vk $vks['ok']
+    [void](Wait-For -Seconds 5 -Condition { $now = Get-Probe; $null -ne $now -and $now.paused -eq $true })
+    $stopped = Get-Probe
+    [void](Wait-For -Seconds 3 -Condition { ((Get-Count -App $app -Msg 'trustedKeyDispatched') - $dispatchedMark) -ge 1 })
+    Start-Sleep -Milliseconds 500
+    $stopKeys = (Get-Count -App $app -Msg 'trustedKeyDispatched') - $dispatchedMark
+    $standing = Get-Probe
+    Note 'injected OK on the paused video'
+    Send-Key -Vk $vks['ok']
+    [void](Wait-For -Seconds 5 -Condition { $now = Get-Probe; $null -ne $now -and $now.paused -eq $false })
+    [void](Wait-For -Seconds 10 -Condition { $now = Get-Probe; $null -ne $now -and [double]$now.t -gt ([double]$standing.t + 0.5) })
+    $started = Get-Probe
+    Start-Sleep -Milliseconds 500
+    $toggleStep = @{ stopped = $stopped.paused; stopKeys = $stopKeys; started = $started.paused; before = $standing.t; after = $started.t; startKeys = (Get-Count -App $app -Msg 'trustedKeyDispatched') - $dispatchedMark - $stopKeys }
+    Note ("toggle: {0}" -f ($toggleStep | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'toggle'; step = $toggleStep })
+    Add-Problems (Get-ToggleProblems -Step $toggleStep)
+    $script:toggleRan = $true
+    Assert-NoLimit -App $app
+
+    # 6. A hung page does not hold the shell, and the deadline hides the window.
+    Note '=== 6. a hung page ==='
+    $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    [void](Invoke-PageEvaluate -Expression "setTimeout(()=>{const e=performance.now()+$BusyMs;while(performance.now()<e);},0);true")
+    Start-Sleep -Milliseconds 100
+    Note 'injected home, the page is busy'
+    $hungRan = $true
+    Send-Key -Vk $vks['home']
+    if (-not (Wait-Hidden -App $app -EntriesMark $entriesMark -ChangesMark $changesMark)) { Note 'hung page: the state change, mute and minimize did not all come within 5 s' }
+    $stale = Wait-For -Seconds 8 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'pauseResolved' | Where-Object { $_.data.outcome -ceq 'staleAnswer' }).Count -ge 1 }
+    [void](Wait-For -Seconds 3 -Condition { $now = Get-Probe; $null -ne $now -and $now.paused -eq $true })
+    $hungProbe = Get-Probe
+    $after = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)
+    $homeAction = @($after | Where-Object { $_.msg -ceq 'action' -and $_.data.kind -ceq 'home' }) | Select-Object -First 1
+    if ($null -eq $homeAction) { throw 'hung page: no action entry of Home' }
+    $at = Get-Timestamp $homeAction
+    $since = { param([int]$Index) if ($Index -lt 0) { -1 } else { [math]::Round(((Get-Timestamp $after[$Index]) - $at).TotalMilliseconds) } }
+    $stateEntry = @($after | Where-Object { $_.msg -ceq 'appStateChanged' -and $_.data.appId -eq $AppId }) | Select-Object -First 1
+    $resolved = @($after | Where-Object { $_.msg -ceq 'pauseResolved' }) | Select-Object -First 1
+    $hungStep = @{
+        shellMs = & $since (Find-Index -Entries $after -Filter { param($e) Test-ShowShellEntry $e })
+        stateMs = if ($null -ne $stateEntry) { [math]::Round(((Get-Timestamp $stateEntry) - $at).TotalMilliseconds) } else { -1 }
+        outcome = if ($null -ne $resolved) { [string]$resolved.data.outcome } else { '' }
+        muteMs = & $since (Find-Index -Entries $after -Filter { param($e) Test-MuteEntry $e })
+        minimizeMs = & $since (Find-Index -Entries $after -Filter { param($e) Test-MinimizeEntry $e })
+        stale = $stale
+        paused = if ($null -ne $hungProbe) { $hungProbe.paused } else { $null }
+    }
+    Note ("hung page: {0}" -f ($hungStep | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'hung-page'; busyMs = $BusyMs; step = $hungStep })
+    Add-Problems (Get-HungProblems -Step $hungStep)
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() })) { Problem "hung page: the shell is not on top: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    Assert-NoLimit -App $app
+
+    # 7. A silent reload in the background (DW-67, DW-69).
+    Note '=== 7. a silent reload in the background ==='
+    $msWindow = [IntPtr]$app.MainWindowHandle
+    $reloadStep = $null
+    for ($pass = 1; $pass -le $SwapAttempts -and $null -eq $reloadStep; $pass++) {
+        Start-Sleep -Seconds $WakeGateSeconds
+        $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+        $hellosMark = Get-Count -App $app -Msg 'pageHello'
+        $hit = Invoke-SwapPass -App $app -Window $msWindow -LeadMs $SwapLeadsMs[$pass - 1] -Pass $pass
+        if (-not $hit) {
+            # Not this run's case, so the page gets ready for the next pass: the new document can play on its own.
+            [void](Wait-For -Seconds 8 -Condition { (Get-Count -App $app -Msg 'pageHello') -gt $hellosMark })
+            Start-Sleep -Seconds 2
+            try { [void](Invoke-PageEvaluate -Expression $PauseExpression) } catch { Note 'pause failed' }
+            continue
+        }
+
+        [void](Wait-For -Seconds 30 -Condition { (Get-Count -App $app -Msg 'pageHello') -gt $hellosMark })
+        [void](Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark | Where-Object { $_.msg -ceq 'pauseResolved' }).Count -ge 1 })
+        $all = @(Get-LoadedSamples -Seconds $ReloadWatchSeconds)
+        $after = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)
+        $resolved = @($after | Where-Object { $_.msg -ceq 'pauseResolved' }) | Select-Object -First 1
+        $reloadStep = @{
+            reloadedAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'pageReloaded' }
+            helloAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'pageHello' }
+            readyAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'pageSessionReady' }
+            resolvedAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'pauseResolved' }
+            outcome = if ($null -ne $resolved) { [string]$resolved.data.outcome } else { '' }
+        }
+        $last = @($all | Where-Object { $_.s -ge ($ReloadWatchSeconds - $HoldSeconds) })
+        $seen = @($all | Where-Object { $_.video -eq $true -and $_.paused -eq $false }).Count
+        Note ("reload: {0}, {1} samples, {2} caught playing before the hold stopped them" -f ($reloadStep | ConvertTo-Json -Compress), $all.Count, $seen)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'reload'; step = $reloadStep; samples = $all })
+        Add-Problems (Get-ReloadProblems -Step $reloadStep)
+        Add-Problems (Get-LoadedHoldProblems -Samples $last -Step 'reload')
+        Save-Evidence -Stage 'reload' -Window $window
+        $script:reloadRan = $true
+    }
+    if ($script:reloadRan) { Test-Standing -App $app -Shell $shell -Window $window -Step 'reload' }
+    else {
+        Note 'reload: no pass fell into the window, so DW-67 and DW-69 have no live proof'
+        Test-Standing -App $app -Shell $shell -Window $window -Step 'no-reload'
+    }
+    Assert-NoLimit -App $app
+
+    # 8. Home while /watch loads (DW-74). The app is on top and playing.
+    Note '=== 8. Home while /watch loads ==='
+    $mark = 'ms' + [Guid]::NewGuid().ToString('N')
+    [void](Invoke-PageEvaluate -Expression "document.documentElement.setAttribute('data-$mark','1');true")
+    $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    $here = Invoke-PageEvaluate -Expression 'location.pathname'
+    Add-Secret $here
+    Open-Path -Path $here
+    $loading = Wait-For -Seconds 15 -Condition { try { (Invoke-PageEvaluate -Expression "!document.documentElement.hasAttribute('data-$mark')") -eq $true } catch { $false } }
+    $beforeKey = Get-Probe
+    $playable = $null -ne $beforeKey -and $beforeKey.video -eq $true -and $beforeKey.readyState -ge 2
+    Note ("loading: new document {0}, playable before the key {1}" -f $loading, $playable)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'loading-before'; newDocument = $loading; playable = $playable })
+    Note 'injected home, /watch loads'
+    Send-Key -Vk $vks['home']
+    [void](Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark | Where-Object { $_.msg -ceq 'pauseResolved' }).Count -ge 1 })
+    if ($loading -and -not $playable) {
+        $all = @(Get-LoadedSamples -Seconds $ReloadWatchSeconds)
+        $after = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)
+        # `hello` of the new document can take over the wait from the Home `pause`, so that answer is `staleAnswer` and the first other entry closes the leave.
+        $resolved = @($after | Where-Object { $_.msg -ceq 'pauseResolved' -and $_.data.outcome -cne 'staleAnswer' }) | Select-Object -First 1
+        $outcome = if ($null -ne $resolved) { [string]$resolved.data.outcome } else { '' }
+        $last = @($all | Where-Object { $_.s -ge ($ReloadWatchSeconds - $HoldSeconds) })
+        $seen = @($all | Where-Object { $_.video -eq $true }).Count
+        $caught = @($all | Where-Object { $_.video -eq $true -and $_.paused -eq $false }).Count
+        Note ("loading: outcome {0}, {1} samples with a video in the hidden window, {2} caught playing" -f $outcome, $seen, $caught)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'loading'; outcome = $outcome; samples = $all })
+        if ($outcome -cne 'paused') { Problem "loading: pauseResolved outcome $outcome, expected paused" }
+        Add-Problems (Get-LoadedHoldProblems -Samples $last -Step 'loading')
+        $script:loadingRan = $true
+    }
+    else { Note 'loading: the video was playable before the key, so DW-74 has no live proof in this run' }
+    Test-Standing -App $app -Shell $shell -Window $window -Step 'loading'
+    Assert-NoLimit -App $app
+
+    # 8b. Back on the tile inside the wait of a hung page. The app is on top and playing.
+    Note '=== 8b. back on the tile inside the wait ==='
+    $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    $changes = { param([string]$Change) @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesMark | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -ceq $Change }).Count }
+    [void](Invoke-PageEvaluate -Expression "setTimeout(()=>{const e=performance.now()+$BusyMs;while(performance.now()<e);},0);true")
+    Start-Sleep -Milliseconds 100
+    Note 'injected home, the page is busy, then OK on the tile'
+    Send-Key -Vk $vks['home']
+    Start-Sleep -Milliseconds $ReturnAfterHomeMs
+    Send-Key -Vk $vks['ok']
+    $returned = Wait-For -Seconds 3 -Condition { (& $changes 'background>foreground') -ge 1 }
+    # A minimize that lands after the activation, and the foreground policy after it, need a moment.
+    Start-Sleep -Milliseconds 1500
+    $after = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)
+    $script:returnTimeouts = @($after | Where-Object { $_.msg -ceq 'pauseResolved' -and $_.data.outcome -ceq 'timeout' }).Count
+    $returnStep = @{
+        returned = $returned
+        timeouts = $script:returnTimeouts
+        iconic = [bool]$native::IsIconic($window)
+        onTop = (Get-Foreground).hwnd -eq $window.ToInt64()
+        leftAgain = (& $changes 'foreground>background') - 1
+        minimizeAt = Find-Index -Entries $after -Filter { param($e) Test-MinimizeEntry $e }
+        activateAt = Find-Index -Entries $after -Filter { param($e) Test-ActivateEntry $e }
+    }
+    Note ("return in the wait: {0}" -f ($returnStep | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'return-in-wait'; step = $returnStep })
+    if ($returned) {
+        Add-Problems (Get-ReturnInWaitProblems -Step $returnStep)
+        $script:returnRan = $script:returnTimeouts -eq 0
+        Save-Evidence -Stage 'return-in-wait' -Window $window
+    }
+    else {
+        Note 'return in the wait: OK did not bring the tile back, so this path has no live proof in this run'
+        Resume-FromTile -App $app -Shell $shell -Window $window -ChangesMark $changesMark
+    }
+    # The late `pause` stops the video when the thread is free.
+    [void](Wait-For -Seconds 5 -Condition { $now = Get-Probe; $null -ne $now -and $now.paused -eq $true })
+    Test-OkResumes -App $app -Step 'return-in-wait'
+    Assert-NoLimit -App $app
+
+    # The way back runs on a tile in the background, like the rest of the leaving.
+    $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+    Note 'injected home'
+    Send-Key -Vk $vks['home']
+    if (-not (Wait-Hidden -App $app -EntriesMark $entriesMark -ChangesMark $changesMark)) { Problem 'final home: the state change, mute and minimize did not all come within 5 s' }
+
+    $summary = [ordered]@{ home = $homeStep; heldSeconds = $heldFor; samples = $samples.Count; resume = $resumeStep; toggle = $toggleStep; hung = $hungStep; reloadRan = $script:reloadRan; reload = $reloadStep; loadingRan = $script:loadingRan; returnRan = $script:returnRan; returnInWait = $returnStep }
+}
+catch {
+    # Stop-NotApplicable leaves through here with its reason; anything else is a failure.
+    if (-not $_.Exception.Message.StartsWith('not applicable:')) { $problems.Add('run aborted: ' + $_.Exception.Message) }
+}
+finally {
+    # 9. The way back comes first: after it the app and the copy can go. Failing to close counts, and the profile copy still goes.
+    if ($null -ne $startPosition) {
+        Note '=== 9. the way back ==='
+        Restore-Position -Start $startPosition
+        # The player saves the position while it plays and on the way out, so it gets a moment on the position it went back to.
+        Start-Sleep -Seconds 2
+    }
+
+    # 10. The verdict on the log, with the app still there.
+    if ($null -ne $app) {
+        try {
+            $all = @(Get-RunEntries -ProcessId $app.Id)
+            $scored = @($all | ForEach-Object { @{ level = [string]$_.level; msg = [string]$_.msg; outcome = if ($_.msg -ceq 'pauseResolved') { [string]$_.data.outcome } else { '' } } })
+            # A step that did not run has no count to hold, so a run that stopped early is scored by what it says, not by what is missing.
+            if ([string]::IsNullOrEmpty($script:notApplicable)) { Add-Problems (Get-LogProblems -Entries $scored -HungRan $hungRan -Keys $(if ($script:toggleRan) { 1 } else { 0 }) -ExtraTimeouts $script:returnTimeouts) }
+            foreach ($entry in @($all | Where-Object { $_.msg -ceq 'pagePlayback' })) { foreach ($value in @($entry.data.title, $entry.data.videoId, $entry.data.seriesId)) { Add-Secret $value } }
+            $counts = [ordered]@{ pauseResolved = @($all | Where-Object { $_.msg -ceq 'pauseResolved' } | ForEach-Object { [string]$_.data.outcome }); pagePauseDelivered = @($all | Where-Object { $_.msg -ceq 'pagePauseDelivered' }).Count; pagePauseResult = @($all | Where-Object { $_.msg -ceq 'pagePauseResult' }).Count; warnings = @($all | Where-Object { $_.level -ceq 'warn' } | ForEach-Object { [string]$_.msg }); errors = @($all | Where-Object { $_.level -ceq 'error' } | ForEach-Object { [string]$_.msg }) }
+            Note ("log: {0}" -f ($counts | ConvertTo-Json -Compress -Depth 4))
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'log'; counts = $counts })
+        }
+        catch { $problems.Add('log: ' + $_.Exception.Message) }
+    }
+
+    try {
+        # Its own catch: after a failed close the loop below still stops the app, and the profile copy still goes.
+        try {
+            if ($null -ne $app -and -not $app.HasExited) {
+                [void]$app.CloseMainWindow()
+                if (-not $app.WaitForExit(8000)) { $problems.Add('the app did not close within 8 s'); Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+                elseif ($app.ExitCode -ne 0) { $problems.Add("the app exited with code $($app.ExitCode)") }
+                else { Note 'the app exited with code 0' }
+            }
+        }
+        catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+        foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
+            $path = try { $process.Path } catch { $null }
+            if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+        }
+        Remove-TestProfile
+    }
+    catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+    finally {
+        if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+    }
+    if (Test-Path -LiteralPath $installRoot) {
+        [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
+        if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
+    }
+}
+
+# The scan names no value: the evidence is what must stay free of them, and so does the console.
+function Test-Leak {
+    param([string]$Text)
+    foreach ($secret in $secrets) {
+        $escaped = ($secret | ConvertTo-Json -Compress).Trim('"')
+        if ($Text.Contains($secret) -or $Text.Contains($escaped)) { return $true }
+    }
+    return $false
+}
+
+$summaryRecord = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = $script:notApplicable; problems = @($problems); results = $summary }
+$written = if (Test-Path -LiteralPath $evidenceJsonl) { [System.IO.File]::ReadAllText($evidenceJsonl, $utf8) } else { '' }
+if (Test-Leak -Text ($written + ($summaryRecord | ConvertTo-Json -Compress -Depth 8))) {
+    $problems.Add('measurements.jsonl holds a title or an id that the run read')
+    $summaryRecord.problems = @($problems)
+    $summaryRecord.results = $null
+}
+Add-Jsonl -Record $summaryRecord
+
+Write-Host ''
+Write-Host ('Evidence: ' + $evidenceDir)
+if ($problems.Count -gt 0) {
+    Write-Host ('VERDICT FAIL ({0} problems)' -f $problems.Count) -ForegroundColor Red
+    $problems | ForEach-Object { Write-Host ('  - ' + $_) }
+    exit 1
+}
+
+if ($script:notApplicable.Length -gt 0) {
+    Write-Host ("VERDICT not applicable: {0}" -f $script:notApplicable) -ForegroundColor Yellow
+    exit 2
+}
+
+$reloadWords = if ($script:reloadRan) { 'a silent reload in the background stayed paused after its hello' } else { 'the silent reload did not fall into the window, so DW-67 and DW-69 have no live proof in this run' }
+$loadingWords = if ($script:loadingRan) { 'Home while /watch loaded left nothing playing' } else { 'the video was playable before the key, so DW-74 has no live proof in this run' }
+$returnWords = if ($script:returnRan) { 'a return inside the wait of a hung page ended with the window on top' } else { 'OK missed the wait of a hung page, so the return inside it has no live proof in this run' }
+Write-Host "VERDICT PASS: Home stopped the episode before mute and minimize, it stood for 5 s after the return from the tile, OK resumed it with video.play() and no key, a hung page held neither the shell nor, past the deadline, the rest of the leave, $reloadWords, $loadingWords, and $returnWords. The next OK after a resume stopped the video with one key, and the one after it started it with none." -ForegroundColor Green
+exit 0

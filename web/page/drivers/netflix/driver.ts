@@ -3,7 +3,8 @@
 // OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
 // Back: `root` odpowiada `false` i wychodzi na Home, a reszta sama wraca: modal i `title` zamyka przycisk karty, `search` link `nav-home`, a `watch` historia.
 // Na `watch` OK i strzałki w bok to zaufane klawisze odtwarzacza, a reszta klawiszy nic nie robi. Widoczny przycisk pominięcia albo następnego odcinka
-// dostaje ring bez klawisza, a OK klika go zamiast pauzy. `pause` i wpisywanie należą do kolejnych wpisów.
+// dostaje ring bez klawisza, a OK klika go zamiast pauzy. OK na zatrzymanym wideo woła `play()` bez klawisza, a OK na grającym dalej pauzuje klawiszem.
+// Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Wpisywanie należy do kolejnych wpisów.
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
 import type { PageAction } from '../../../contracts/generated/page-action';
 import type { PageScreen } from '../../../contracts/generated/page-screen';
@@ -362,6 +363,15 @@ export const netflixDriver: ServiceDriver = {
         prompt.click();
         return;
       }
+      const video = document.querySelector('video');
+      if (key === 'ok' && video !== null && video.paused && !video.ended) {
+        // Odrzucone `play()`, np. autoplay bez gestu, nie wychodzi na stronę, a OK idzie klawiszem, bo kolejne OK trafiłoby w tę samą gałąź.
+        // `AbortError` to `play()` przerwane przez `pause()`: drugie OK albo wyjście z aplikacji już zdecydowało, a klawisz cofnąłby tę decyzję.
+        Promise.resolve(video.play()).catch((error: unknown) => {
+          if ((error as { name?: unknown } | null)?.name !== 'AbortError') trustedKey('Space');
+        });
+        return;
+      }
       const trusted = WATCH_KEYS[key];
       if (trusted !== undefined) trustedKey(trusted);
       return;
@@ -483,6 +493,11 @@ export const netflixDriver: ServiceDriver = {
     if (close) close.click();
     else navigate('/browse');
     return true;
+  },
+
+  // `/watch` startuje odtwarzanie sam, także po cichym reloadzie w tle, a podgląd na `/browse` nie jest odtwarzaniem do trzymania.
+  holdsPause({ location }) {
+    return WATCH_PATH.test(pathOf(location));
   },
 
   // Zaufany klawisz drogi `trustedKey` ma dojść do odtwarzacza, a tutaj nie da się go odróżnić od surowego, więc `/watch` przepuszcza oba.

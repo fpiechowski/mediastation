@@ -29,6 +29,7 @@ internal sealed class WindowCommandExecutor
     private readonly Action<IOrchestratorMessage> _post;
     private readonly Func<long?> _shellHwnd;
     private readonly Action<TimeSpan> _delay;
+    private long? _minimizePosted;
 
     public WindowCommandExecutor(
         IWindowApi api,
@@ -119,7 +120,31 @@ internal sealed class WindowCommandExecutor
             return ErrorCode.WindowNotFound;
         }
 
-        return _api.ShowAsync(hwnd, WindowShow.MinimizeNoActivate) ? null : ErrorCode.Unexpected;
+        if (!_api.ShowAsync(hwnd, WindowShow.MinimizeNoActivate))
+        {
+            return ErrorCode.Unexpected;
+        }
+
+        _minimizePosted = hwnd;
+        return null;
+    }
+
+    /// <summary>
+    /// <see cref="IWindowApi.ShowAsync"/> tylko wysyła minimalizację do wątku okna. Tuż po niej okno nie jest jeszcze <c>iconic</c>, więc aktywacja pominęłaby Restore,
+    /// a minimalizacja wylądowałaby po niej i okno zostałoby schowane (20 na 20 prób, ran on UM760). Tak idą reszta opuszczenia i powrót tej samej aplikacji, w jednej partii komend.
+    /// </summary>
+    private void WaitForPostedMinimize(long hwnd)
+    {
+        if (_minimizePosted != hwnd)
+        {
+            return;
+        }
+
+        _minimizePosted = null;
+        for (var i = 0; i < RestorePolls && !_api.IsIconic(hwnd); i++)
+        {
+            _delay(RestorePollInterval);
+        }
     }
 
     private ErrorCode? Activate(long hwnd)
@@ -129,6 +154,7 @@ internal sealed class WindowCommandExecutor
             return ErrorCode.WindowNotFound;
         }
 
+        WaitForPostedMinimize(hwnd);
         if (_api.IsIconic(hwnd))
         {
             if (!_api.ShowAsync(hwnd, WindowShow.Restore))

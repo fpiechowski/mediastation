@@ -100,12 +100,12 @@ public class OrchestratorTimerTests
         Assert.Equal(AppLifecycleState.Stopping, StateOf(stopping, "netflix"));
         time.Advance(TimeSpan.FromSeconds(45));
 
-        var result = orchestrator.Handle(new TimerElapsed(2));
+        var result = orchestrator.Handle(new TimerElapsed(3));
 
         // Drzewo odciszone przed StopApp wraca pod regułę wyciszenia, bo proces żyje.
         Assert.Collection(
             result.Commands,
-            command => Assert.Equal(new MuteProcessTree(18, 4321), command),
+            command => Assert.Equal(new MuteProcessTree(21, 4321), command),
             command => Assert.IsType<SetManagedWindows>(command));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(stopping.Rev + 1, snapshot.Rev);
@@ -121,11 +121,11 @@ public class OrchestratorTimerTests
         var (orchestrator, _) = Started(time);
         Background(orchestrator, "netflix");
         orchestrator.Handle(new CloseApp("netflix"));
-        var stopped = Assert.IsType<ShellSnapshot>(orchestrator.Handle(new CommandCompleted(16)).Snapshot);
+        var stopped = Assert.IsType<ShellSnapshot>(orchestrator.Handle(new CommandCompleted(19)).Snapshot);
         Assert.Equal(AppLifecycleState.NotRunning, StateOf(stopped, "netflix"));
 
         time.Advance(TimeSpan.FromSeconds(45));
-        var late = orchestrator.Handle(new TimerElapsed(2));
+        var late = orchestrator.Handle(new TimerElapsed(3));
 
         Assert.Empty(late.Commands);
         Assert.Null(late.Snapshot);
@@ -145,13 +145,13 @@ public class OrchestratorTimerTests
         Background(orchestrator, "netflix");
         orchestrator.Handle(new CloseApp("netflix"));
         time.Advance(TimeSpan.FromSeconds(45));
-        var failed = Assert.IsType<ShellSnapshot>(orchestrator.Handle(new TimerElapsed(2)).Snapshot);
+        var failed = Assert.IsType<ShellSnapshot>(orchestrator.Handle(new TimerElapsed(3)).Snapshot);
         Assert.Equal(AppLifecycleState.Failed, StateOf(failed, "netflix"));
 
         IOrchestratorMessage message = late switch
         {
-            "completed" => new CommandCompleted(15),
-            "failed" => new CommandFailed(15, ErrorCode.Unexpected),
+            "completed" => new CommandCompleted(18),
+            "failed" => new CommandFailed(18, ErrorCode.Unexpected),
             _ => new ProcessExited("netflix"),
         };
         var result = orchestrator.Handle(message);
@@ -182,32 +182,32 @@ public class OrchestratorTimerTests
         time.Advance(TimeSpan.FromSeconds(45));
         Assert.Equal(
             AppLifecycleState.Failed,
-            StateOf(Assert.IsType<ShellSnapshot>(orchestrator.Handle(new TimerElapsed(2)).Snapshot), "netflix"));
+            StateOf(Assert.IsType<ShellSnapshot>(orchestrator.Handle(new TimerElapsed(3)).Snapshot), "netflix"));
 
         var restart = orchestrator.Handle(new RestartApp("netflix"));
 
         Assert.Collection(
             restart.Commands,
-            command => Assert.Equal(new UnmuteProcessTree(20, 4321), command),
-            command => Assert.Equal(new StopApp(21, "netflix"), command),
-            command => Assert.Equal(new ScheduleTimer(22, 3, "netflix", T0.AddSeconds(90)), command));
+            command => Assert.Equal(new UnmuteProcessTree(23, 4321), command),
+            command => Assert.Equal(new StopApp(24, "netflix"), command),
+            command => Assert.Equal(new ScheduleTimer(25, 4, "netflix", T0.AddSeconds(90)), command));
         Assert.Equal(
             AppLifecycleState.Stopping,
             StateOf(Assert.IsType<ShellSnapshot>(restart.Snapshot), "netflix"));
 
-        var stopped = orchestrator.Handle(new CommandCompleted(21));
+        var stopped = orchestrator.Handle(new CommandCompleted(24));
 
         Assert.Collection(
             stopped.Commands,
-            command => Assert.Equal(new ForgetProcessTree(23, 4321), command),
-            command => Assert.Equal(new StartApp(24, "netflix"), command),
-            command => Assert.Equal(new ScheduleTimer(25, 4, "netflix", T0.AddSeconds(75)), command),
-            command => Assert.Equal(new CancelTimer(26, 3), command));
+            command => Assert.Equal(new ForgetProcessTree(26, 4321), command),
+            command => Assert.Equal(new StartApp(27, "netflix"), command),
+            command => Assert.Equal(new ScheduleTimer(28, 5, "netflix", T0.AddSeconds(75)), command),
+            command => Assert.Equal(new CancelTimer(29, 4), command));
         var starting = Assert.IsType<ShellSnapshot>(stopped.Snapshot);
         Assert.Equal(AppLifecycleState.Starting, StateOf(starting, "netflix"));
 
         // Spóźnione terminy starego i anulowanego stopu nie zmieniają stanu nowego startu.
-        foreach (var staleTimerId in new[] { 2L, 3L })
+        foreach (var staleTimerId in new[] { 3L, 4L })
         {
             var late = orchestrator.Handle(new TimerElapsed(staleTimerId));
             Assert.Empty(late.Commands);

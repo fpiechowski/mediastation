@@ -109,4 +109,18 @@ public class MissingHostPortTests
         Assert.Empty(posted);
         Assert.Empty(log.Entries);
     }
+
+    [Fact]
+    public void Send_pause_publishes_nothing_and_logs_nothing()
+    {
+        var log = new RecordingLog();
+        var posted = new List<IOrchestratorMessage>();
+        var port = new MissingHostPort(log, posted.Add);
+
+        var exception = Record.Exception(() => port.SendPause(new SendPagePause(5, "netflix")));
+
+        Assert.Null(exception);
+        Assert.Empty(posted);
+        Assert.Empty(log.Entries);
+    }
 }

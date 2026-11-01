@@ -37,10 +37,16 @@ function layout(): void {
   });
 }
 
+// jsdom daje `paused: true`, a OK → `Space` dotyczy grającego wideo.
+function markVideosPlaying(): void {
+  for (const video of document.querySelectorAll('video')) Object.defineProperty(video, 'paused', { configurable: true, value: false });
+}
+
 function load(html: string, path: string): void {
   document.documentElement.innerHTML = new DOMParser().parseFromString(html, 'text/html').documentElement.innerHTML;
   window.history.replaceState(null, '', path);
   layout();
+  markVideosPlaying();
 }
 
 // Poprzedni runtime musi zamilknąć, bo okno jest wspólne dla testów.
@@ -221,6 +227,20 @@ describe('OK', () => {
     expect(press('ok')).toBe('handled');
 
     expect(clicks).toEqual([element(selector)]);
+    expect(trusted()).toEqual([]);
+  });
+
+  it.each(PROMPTS)('%s na zatrzymanym wideo: 1 klik w przycisk, bez `play()` i `trustedKey`', async (_name, html, selector) => {
+    await startOn(html, '/watch/1');
+    await tick();
+    const video = document.querySelector('video')!;
+    Object.defineProperty(video, 'paused', { configurable: true, value: true });
+    const play = vi.spyOn(video, 'play').mockResolvedValue();
+
+    press('ok');
+
+    expect(clicks).toEqual([element(selector)]);
+    expect(play).not.toHaveBeenCalled();
     expect(trusted()).toEqual([]);
   });
 
