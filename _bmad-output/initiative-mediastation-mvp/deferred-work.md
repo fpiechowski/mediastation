@@ -1066,3 +1066,19 @@ location: tools/pause-measure.ps1 (results-full.jsonl, 2026-10-30)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-wynik-pomiaru-pauzy-i-fixture-y-nowych-ekranow-bedu-plan.md`
 reason: Both variants of results-full.jsonl paused at about 946 s of a 978.6 s episode, so after the 4 h hold the episode played only about 33 s before it ended, and the +90 s sample saw the end of the episode, not steady playback. The runner sets ES_DISPLAY_REQUIRED (tools/pause-measure.ps1:98), so a hold with the TV or monitor off was never measured. Settled by a multi-hour pause mid-episode on UM760, with the screen allowed to turn off, followed by several minutes of playback after OK (epic acceptance).
 status: open
+
+### DW-124: The rewritten AGENTS.md foreground.lock bullet no longer tells an agent outright that a live browser check waits for the lock, and it is one ~130-word bullet.
+origin: spec-deferred 2d8ed3366a3b
+location: AGENTS.md:16
+source_spec: `tickets/epic-netflix-dpad/tickets/story-refactor-sweep-plan.md`
+severity: low
+reason: The old bullet said "a live browser check waits until ... foreground.lock is gone or names a dead pid". The new one describes the lock and the scripted checks' Wait-ForegroundLock, but a hand-run browser session has no explicit wait rule any more. The rule is dormant while MediaStation-PauseMeasure is not installed (Get-ScheduledTask returns nothing, 2026-11-05). The fix edits an agent-context file, so it is deferred.
+status: open
+
+### DW-125: The AGENTS.md foreground.lock bullet misdescribes two lock cases: check-smoke.ps1 marks the step not applicable rather than stopping as could-not-run, and an unparsable lock file older than 5 s counts
+origin: spec-deferred c8dcfadd44c9
+location: AGENTS.md:16
+source_spec: `tickets/epic-netflix-dpad/tickets/story-refactor-sweep-plan.md`
+severity: low
+reason: tools/check-smoke.ps1:278-291 Get-LiveBlocker returns a blocker string at the deadline, and the callers (L506, L543) turn it into a notApplicable step. tools/pause-measure.ps1:371-375 Get-ForegroundLockState returns 'dead' for a file without JSON that is older than 5 s, a fourth free case the bullet leaves out; the checks treat such a file as held until -LockWaitMinutes runs out. The fix edits an agent-context file, so it is deferred.
+status: open

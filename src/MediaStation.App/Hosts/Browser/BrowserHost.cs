@@ -115,6 +115,13 @@ internal sealed partial class BrowserHost : IAppHostPort
     private readonly Func<IReadOnlyList<KeyValuePair<int, string>>> _commandLines;
     private readonly Func<int, IBrowserProcess?> _openProcess;
     private readonly TimeProvider _time;
+
+    /// <summary>
+    /// <c>_gate</c> hosta: <see cref="_sessions"/>, <see cref="_exitsReported"/> i sondy. Kolejność blokad jest zawsze
+    /// <c>_gate</c> hosta → <c>_gate</c> sesji (<see cref="Session"/>): <see cref="WatchExit"/> woła
+    /// <see cref="Session.TryMarkExited"/> pod tym zamkiem, a sesja nie trzyma odniesienia do hosta, więc nigdy nie bierze
+    /// go pod swoim. Nie wołaj kodu hosta pod <c>_gate</c> sesji.
+    /// </summary>
     private readonly object _gate = new();
     private readonly Dictionary<string, Session> _sessions = new(StringComparer.Ordinal);
 

@@ -50,6 +50,7 @@
     -InjectHome replaces the beep and the wait for a person with a `SendInput` `VK_HOME` (extended key, no
     `dwExtraInfo` marker), so the product sees a real keyboard press.
     -InjectHome only affects the S10 passes; -Restore always injects Home (and OK), with or without the switch.
+    -InjectHome over `edge`, `moonlight` or `desktop` fails by design: the AD-8 gate drops a keyboard Home over a foreign window, so the run notes a warning (DW-75).
 
     -Restore runs the shell-restore pass (no log counting): for each target in -Targets (default
     `edge, chrome, moonlight, desktop`) a fresh MediaStation instance starts with MEDIASTATION_DEV_HARNESS=1 and a
@@ -644,6 +645,27 @@ function Test-Press {
     return [pscustomobject]@{ Ok = $true; Count = 1; Reason = 'ok' }
 }
 
+function Get-InjectHomeWarning {
+    param(
+        [string[]]$Targets,
+        [switch]$InjectHome,
+        [switch]$Restore
+    )
+
+    # DW-75: an injected Home is a keyboard press, and the AD-8 gate drops it over a foreign window, so these S10
+    # presses fail without a product regression. Only the S10 passes; -Restore measures the shell restore instead.
+    if (-not $InjectHome -or $Restore) {
+        return $null
+    }
+
+    $foreign = @($Targets | Where-Object { $_ -in @('edge', 'moonlight', 'desktop') })
+    if ($foreign.Count -eq 0) {
+        return $null
+    }
+
+    return ('warning: -InjectHome over {0}: the AD-8 gate (foregroundGate {{managed:false}}) turns a keyboard Home over a foreign window into no action, so these presses fail without a regression (DW-75); Home from the remote over a foreign window is checked at the UM760 epic acceptance' -f ($foreign -join ', '))
+}
+
 # ---------------------------------------------------------------------------
 # Self-test: score the fixture without hardware
 # ---------------------------------------------------------------------------
@@ -786,6 +808,13 @@ function Invoke-SelfTest {
     & $expect 'explorer window of another class does not pass for desktop' (Test-TargetForeground -Target 'desktop' -ForegroundHandle ([IntPtr]901) -TargetHandle ([IntPtr]902) -ForegroundProcessName 'explorer' -ForegroundClass 'CabinetWClass') $false
     & $expect 'foreign WorkerW does not pass for desktop' (Test-TargetForeground -Target 'desktop' -ForegroundHandle ([IntPtr]901) -TargetHandle ([IntPtr]902) -ForegroundProcessName 'wallpaperapp' -ForegroundClass 'WorkerW') $false
     & $expect 'explorer WorkerW does not pass for edge' (Test-TargetForeground -Target 'edge' -ForegroundHandle ([IntPtr]901) -TargetHandle ([IntPtr]902) -ForegroundProcessName 'explorer' -ForegroundClass 'WorkerW') $false
+
+    # -InjectHome over foreign windows (DW-75): the S10 pass warns, -Restore and the shell targets do not.
+    & $expect 'inject over edge warns about the AD-8 gate' ((Get-InjectHomeWarning -Targets @('edge') -InjectHome) -like 'warning: -InjectHome over edge: the AD-8 gate*') $true
+    & $expect 'inject over the default targets names the three foreign ones' ((Get-InjectHomeWarning -Targets @('shell-hung', 'edge', 'moonlight', 'desktop') -InjectHome) -like 'warning: -InjectHome over edge, moonlight, desktop:*') $true
+    & $expect 'inject over the hung shell only gives no warning' ($null -eq (Get-InjectHomeWarning -Targets @('shell-hung') -InjectHome)) $true
+    & $expect 'restore with inject gives no warning' ($null -eq (Get-InjectHomeWarning -Targets @('edge', 'moonlight', 'desktop') -InjectHome -Restore)) $true
+    & $expect 'no inject gives no warning' ($null -eq (Get-InjectHomeWarning -Targets @('edge', 'moonlight', 'desktop'))) $true
 
     # Target selection from `appWindowAttached` (DW-13/14/15/32): last entry, tree of `rootPid`, ownerless
     # `Chrome_WidgetWin_1`; a foreign msedge, another profile, owned windows and `Chrome_WidgetWin_0` are skipped.
@@ -1650,6 +1679,10 @@ $app = $null
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 Set-Content -LiteralPath $Out -Value '' -Encoding UTF8
 Note ('S10 check: targets={0}; presses={1}; hang={2}s; exe={3}' -f ($Targets -join ','), $Presses, $HangSeconds, $MediaStation)
+$injectWarning = Get-InjectHomeWarning -Targets $Targets -InjectHome:$InjectHome -Restore:$Restore
+if ($null -ne $injectWarning) {
+    Note $injectWarning
+}
 
 try {
     if (-not (Test-Path -LiteralPath $MediaStation)) {
