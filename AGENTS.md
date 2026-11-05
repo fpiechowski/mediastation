@@ -13,7 +13,13 @@
 - The user performs the whole-epic acceptance on UM760 after delivery, testing the entire epic at once. Do not mark the epic accepted or close it; pause at the epic boundary with a short handoff: current-machine evidence plus the UM760 checks the user should run for the whole epic.
 - When a ticket text still names UM760, treat the per-ticket part as current-machine/best-effort; reserve the UM760 wording for the user's whole-epic acceptance.
 - Whole-epic acceptance on UM760 runs through the `fp-acceptance` skill: it prepares `epic-<slug>-um760-acceptance.md` and leads the session; the retro's machine verdict is not the user's acceptance, and only the user's "accepted" lets Sofia close the epic.
+- A live check (`tools/check-*`) with a known red step is excluded from its verdict explicitly: name the step and its DW entry in the plan (e.g. step 5 of `tools/check-netflix-dpad.ps1`, DW-96), so the script's exit code still gates regressions. Do not compare problem lists by hand in each ticket entry.
 - The multi-hour Netflix pause measurement (`tools/pause-measure.ps1`, scheduled task `MediaStation-PauseMeasure`) has not been scheduled since 2026-11-05: 7.24 unregistered the task. When it is installed again, these rules hold. Only the runner writes `%LOCALAPPDATA%\MediaStation\pause-measure\foreground.lock`, and only while it needs the foreground, so the lock is free during the hold. The lock is free when the file is gone, when its `pid` is dead, or when that process started after the lock's `startedAt` (pid reuse; `Get-ForegroundLockState` in `tools/pause-measure.ps1`). The checks' `Wait-ForegroundLock` know only the first two cases and wait at most `-LockWaitMinutes` (240 by default, 30 in `check-smoke.ps1`), then stop as could-not-run. The measurement holds one of the 2 screens of the Netflix plan, so a Netflix `limit` screen during the measurement makes a live check not applicable with that reason, not a failure.
+
+## Web tests
+
+- In the main checkout, run `npm ci` in `web/` after any change to its lockfile; a stale `node_modules` fails `vitest run` on a missing package such as `jsdom`.
+- Run `npm run contracts` before `npm run typecheck`: the generated types are not in the repo, so `typecheck` exits 2 without them. Script names are in `web/package.json`.
 
 ## Agent tooling (BMad)
 
