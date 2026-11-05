@@ -7,6 +7,7 @@
 // okna, a treść DOM i `innerWidth` czyta akcja albo sprawdzenie ekranu, bo skrypt startowy biegnie przed `documentElement`.
 // Ekran (AD-7): po `hello` usługa z driverem dostaje obserwator (screen.ts), a powrót z bfcache wysyła bieżący ekran jeszcze raz.
 // Odtwarzanie (AD-7): driver z `playbackInfo` dostaje obserwator (playback.ts), który wysyła fakty `playback`.
+// Obraz i DRM (AD-7, story 7.23): łatka `createMediaKeys` stoi przed stroną w każdej głównej ramce, a fakty `media` wysyła tylko driver z `playbackInfo` (media.ts).
 // `pause` i `resume` (AD-5, AD-7) działają w każdej usłudze, a trzymanie w ładowaniu należy do pause.ts; OK kończy je przed driverem.
 // Dokument po `reloadPaused` drivera uzbraja trzymanie przed `hello` (paused-reload.ts).
 // `prepareClose` (AD-7): driver mówi, dokąd przejść, a `closeReady` z `id` żądania wysyła następny dokument przy pierwszym `screen` (close.ts). Bez przejścia odpowiada ten dokument.
@@ -24,6 +25,7 @@ import type { DriverApi, ServiceDriver } from './driver';
 import type { DeliverResult } from './envelope';
 import { createFocusEngine, type FocusWindow } from './focus';
 import { hideIdleCursor, type IdleCursorWindow } from './idle-cursor';
+import { trackKeySystems, watchMedia, type MediaKeysWindow } from './media';
 import { createPause } from './pause';
 import { reloadPaused, takePausedReload } from './paused-reload';
 import { watchPlayback } from './playback';
@@ -42,7 +44,7 @@ export interface PageConfig {
 }
 
 /** Część `window`, której używa runtime; testy podstawiają fałszywe okno. */
-export interface PageWindow extends ScreenWindow, FocusWindow, IdleCursorWindow {
+export interface PageWindow extends ScreenWindow, FocusWindow, IdleCursorWindow, MediaKeysWindow {
   readonly document: Document;
   readonly history: DriverApi['history'];
   readonly location: ScreenWindow['location'] & { assign(path: string): void; replace(path: string): void };
@@ -66,6 +68,8 @@ const ACTION_KEYS: Record<PageAction['key'], true> = { up: true, down: true, lef
 export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Record<string, ServiceDriver>> = {}): PageRuntime | null {
   if (win !== win.top) return null;
 
+  // Pierwsza, przed stroną: odtwarzacz tworzy `MediaKeys` zaraz po starcie, a bez łatki ich systemu kluczy już nie poznamy.
+  const keySystemOf = trackKeySystems(win);
   const { bridge, deliver, restartWaiting } = createBridge(win, config.binding);
   // `hasOwn`, bo `constructor` w `config.service` to nie driver.
   const driver = Object.hasOwn(drivers, config.service) ? drivers[config.service] : undefined;
@@ -205,6 +209,10 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
       () => textFocus.ready(),
     );
   }
-  if (driver?.playbackInfo !== undefined) watchPlayback(win, driver, (playback) => bridge.send('playback', playback));
+  if (driver?.playbackInfo !== undefined) {
+    // `media` przed `playback`: przy tym samym zdarzeniu i tiku system kluczy wyprzedza `playback{error}` (błąd DRM w raporcie smoke).
+    watchMedia(win, driver, keySystemOf, (media) => bridge.send('media', media));
+    watchPlayback(win, driver, (playback) => bridge.send('playback', playback));
+  }
   return { bridge, deliver };
 }

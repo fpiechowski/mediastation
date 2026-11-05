@@ -1043,3 +1043,10 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tyt
 severity: low
 reason: `tools/check-browserhost-errors.ps1`, `check-browserhost-tracer.ps1` i `check-moonlight-return.ps1` wołają `CopyFromScreen` bez `SetProcessDPIAware` i `SetThreadDpiAwarenessContext` (grep). Skutek zmierzono tylko w `check-netflix-pause.ps1`; tych trzech nie uruchamiano.
 status: open
+
+### DW-121: Bramka quality w --smoke patrzy tylko na videoHeight >= 1080, więc tytuł panoramiczny przycięty do ok. 1920x800 mógłby dać resolutionTooLow.
+origin: spec-deferred c03a5b000356
+location: src/MediaStation.Core/Smoke/SmokeFlow.cs (CheckWatching, MinHeight)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-smoke-netflix-przechodzi-profil-odtwarzanie-pauze-i-back-plan.md`
+reason: Niesprawdzone. Rozstrzyga pomiar videoWidth/videoHeight tytułu 2.39:1 na Netflixie w Edge na UM760 (czy Netflix koduje pasy w obrazie, czy tnie kadr). PageMedia nie ma width.
+status: open

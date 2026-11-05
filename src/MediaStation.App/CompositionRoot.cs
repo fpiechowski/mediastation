@@ -211,7 +211,7 @@ public static class CompositionRoot
     }
 
     /// <summary>
-    /// Tryb <c>--smoke</c> (AD-13): prawdziwy BrowserHost bez shella i Orchestratora. Praca idzie w tle, a wątek UI wraca
+    /// Tryb <c>--smoke</c> (AD-13): prawdziwy BrowserHost i WindowManager bez shella i Orchestratora. Praca idzie w tle, a wątek UI wraca
     /// do pompy, bo proces bez okna żyje do jawnego <c>Shutdown</c>. Każdy przebieg kończy się jednym wpisem
     /// <c>smokeReport</c>, a po nim <c>stop</c> z tym samym kodem.
     /// </summary>
@@ -225,6 +225,7 @@ public static class CompositionRoot
             appId,
             () => LoadConfig(log),
             (config, post) => CreateWebHost(log, config, time, post),
+            post => SmokeWindowManager.Create(log, post),
             code => app.Dispatcher.BeginInvoke(() => app.Shutdown(code))));
     }
 

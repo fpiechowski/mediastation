@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Story 7.22 check: `MediaStation.exe --smoke <appId>` as a real process, on the Release publish and the real config.
+    Stories 7.22 and 7.23 check: `MediaStation.exe --smoke <appId>` as a real process, on the Release publish and the real config.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. The script only reads `apps.json`, and it needs no key input. Steps:
@@ -10,20 +10,44 @@
          entry the step is skipped with the reason.
       3. While the main instance runs: `--smoke netflix` gives code 3 with `instanceRejected {mode: smoke}` and no browser,
          `--smoke "a b"` still gives code 2 (the mutex is not read for bad arguments), and the instance stays alive.
-      4. After it closes: `--smoke netflix` gives code 0 with `appLaunch`, `appWindowAttached`,
-         `pageHello {service: netflix, webdriver: false}`, `smokeReport {passed: true}` and `stop {exitCode: 0}`, in this
-         order, no process left on `profiles\netflix`, no page action and no `warn` or `error`.
-    The run stops at `hello` and sends no `action`, so it picks no profile and plays nothing on the real account.
+      4. After it closes: -LiveRuns runs of `--smoke netflix` in a row, each with code 0, one `appLaunch` and, in this order,
+         `appWindowAttached`, `pageHello {service: netflix, webdriver: false}`,
+         `pageScreen profiles` (only when the report says `profileGate: shown`), `pageActionDelivered`, `pageScreen watch`,
+         then `pagePlayback playing` and `pageMedia` with `height >= 1080` in either order, `pagePlayback paused`,
+         `pageBackResult {handled: true}`, the last `pageBackResult {handled: false}`, `smokeReport {passed: true}` with a
+         non-empty `keySystem`, `maxHeight >= 1080` and the steps of its `profileGate`, and `stop {exitCode: 0}`; the
+         `appLaunch` is followed by its completed `windowCommand ActivateWindow` (in any order with `pageHello`), no process is left on `profiles\netflix` and there is
+         no `warn` or `error`. A screenshot is taken as soon as the check sees the first `pageScreen watch` of the run (the
+         video area of DRM content may be black).
+    Netflix sometimes skips the profile gate (remembered profile), and the gate comes back unpredictably on Netflix's side:
+    neither a restart alone, nor a session through `/watch` and `prepareClose`, nor a 35 min pause restored it (17 starts,
+    UM760, 2026-11-05). The user decided (2026-11-05) that such a run passes without the `profile` step:
+      - `profileGate: shown`: steps `window,hello,profile,play,quality,pause,back,stop`, `pageScreen profiles` followed by
+        `pageActionDelivered`;
+      - `profileGate: skipped`: steps `window,hello,play,quality,pause,back,stop`.
+    Any other value, or none, in a passed report is a problem. The verdict names the runs without the gate, and when no
+    run had it a remark says that the `profile` step was not checked live; the epic acceptance on UM760 checks it.
+    A run picks the highlighted profile, plays the first card of `/browse` for about a second, pauses it with OK and backs
+    out to `/browse`. The account is real: the position of that title moves by about a second per run.
 
     Steps 3 and 4 need the screen: they wait for `foreground.lock` of the pause measurement to go away or to name a dead
     pid. A lock still held after -LockWaitMinutes, a browser already on `profiles\netflix`, a busy CDP port or a Netflix
-    `limit` screen behind a failed run make them not applicable, with the reason. Steps 1 and 2 still run then.
+    `limit` screen (`failure: limit`) or a missing Netflix session (`failure: errorScreen` with `profileGate: null`) behind a
+    failed run make them not applicable, with the reason, and end the live runs. Steps 1 and 2 still run then.
 
-    Evidence goes to `logs\smoke-evidence-<ts>`: `steps.jsonl` and one log slice per process.
+    Evidence goes to `logs\smoke-evidence-<ts>`: `steps.jsonl` (with `keySystem`, `maxHeight` and `profileGate`, no
+    titles or ids), one log slice per process and `watching-<n>.png` per live run.
     Exit code: 0 = PASS, 1 = FAIL, 2 = not applicable, skipped or could not run, with the reason named in the verdict.
 
 .PARAMETER Publish
     Runs `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained` first.
+
+.PARAMETER LiveRuns
+    Live `--smoke netflix` runs of step 4, one straight after the other (default 2).
+
+.PARAMETER RunSeconds
+    Budget of one `--smoke` process. The longest path is about 289 s: 60 (hello) + 60 (navigation) + 90 (playback) + 9 (pause)
+    + 22 (back) + 3 (prepareClose) + 45 (stop at the `stoppingTimeout` of UM760), hence 360.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish
@@ -34,7 +58,8 @@ param(
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
     [string]$LockPath = (Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'),
     [ValidateRange(0, 1440)][int]$LockWaitMinutes = 30,
-    [ValidateRange(30, 600)][int]$RunSeconds = 150,
+    [ValidateRange(30, 900)][int]$RunSeconds = 360,
+    [ValidateRange(1, 10)][int]$LiveRuns = 2,
     [string]$EvidenceDir = ''
 )
 
@@ -57,8 +82,11 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 
 $failures = New-Object System.Collections.Generic.List[string]
 $notApplicable = New-Object System.Collections.Generic.List[string]
+$remarks = New-Object System.Collections.Generic.List[string]
 $main = $null
 $liveStarted = $false
+$liveGateShown = New-Object System.Collections.Generic.List[string]
+$liveGateSkipped = New-Object System.Collections.Generic.List[string]
 
 function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow; exit 2 }
 
@@ -161,9 +189,16 @@ function Start-App {
 }
 
 function Invoke-App {
-    param([string]$Arguments, [string]$Name)
+    # $While runs every 500 ms with the process while it lives (e.g. a screenshot at a log entry).
+    param([string]$Arguments, [string]$Name, [scriptblock]$While = $null)
     $process = Start-App -Arguments $Arguments
-    $finished = $process.WaitForExit($RunSeconds * 1000)
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($RunSeconds)
+    $finished = $false
+    while (-not $finished -and [DateTimeOffset]::UtcNow -lt $deadline) {
+        $finished = $process.WaitForExit(500)
+        if (-not $finished -and $null -ne $While) { try { & $While $process } catch { Note "while-hook failed: $($_.Exception.Message)" } }
+    }
+    if (-not $finished) { $finished = $process.WaitForExit(0) }
     if (-not $finished) { try { $process.Kill() } catch { } }
     $code = if ($finished) { $process.ExitCode } else { $null }
     Note ("{0} [{1}] -> code {2}" -f $Arguments, $process.Id, $code)
@@ -220,6 +255,26 @@ function Test-Rejected {
     Complete-Step -Name $Name -Found $found -Detail ([ordered]@{ pid = $run.Id; code = $run.Code; report = @($reports | ForEach-Object { $_.data }) })
 }
 
+function Save-Screenshot {
+    # The primary screen as PNG; the video area of DRM content may come out black, the window order still shows.
+    param([string]$Path)
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+    try {
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        try { $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size) } finally { $graphics.Dispose() }
+        $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+    } finally { $bitmap.Dispose() }
+}
+
+function Find-InOrder {
+    # Index of the first entry after $After that matches $Match, or -1.
+    param([object[]]$Entries, [int]$After, [scriptblock]$Match)
+    for ($i = $After + 1; $i -lt $Entries.Count; $i++) { if (& $Match $Entries[$i]) { return $i } }
+    return -1
+}
+
 function Get-LiveBlocker {
     # Free when the lock file is gone or names a dead pid (AGENTS.md); an unreadable file is a writer in progress.
     param([int]$CdpPort)
@@ -241,6 +296,146 @@ function Get-LiveBlocker {
     if ($held.Count -gt 0) { return "a browser already holds $profileDir (pids $($held -join ','))" }
     if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { return "CDP port $CdpPort is already listening" }
     return $null
+}
+
+function Find-FirstWatch {
+    # The first `pageScreen watch` of the run, or -1: a run plays once, with the profile gate or without it.
+    param([object[]]$Entries)
+    return Find-InOrder -Entries $Entries -After -1 -Match { param($e) $e.msg -ceq 'pageScreen' -and $e.data.name -ceq 'watch' }
+}
+
+function Find-Sequence {
+    # Walks $Steps in log order after $After and returns the index of the last match; a missing step is a problem and the
+    # walk goes on from the previous match.
+    param([object[]]$Entries, [int]$After, [object[]]$Steps, [System.Collections.Generic.List[string]]$Found, [string]$Label)
+    $previous = $After
+    foreach ($step in $Steps) {
+        $at = Find-InOrder -Entries $Entries -After $previous -Match $step.match
+        if ($at -lt 0) { $Found.Add("no $($step.name) after the previous step of $Label") } else { $previous = $at }
+    }
+    return $previous
+}
+
+function Test-LiveRun {
+    # One live `--smoke netflix` run as step `live run <n>`; returns $false when the account makes the next run pointless.
+    param([int]$Index)
+    $found = New-Found
+    $screenshot = Join-Path $evidenceDir "watching-$Index.png"
+    $script:shot = $null
+    $script:shotError = $null
+    $liveStartedAt = [DateTimeOffset]::UtcNow
+    $live = Invoke-App -Arguments "--smoke $LiveAppId" -Name "live-$Index" -While {
+        param($process)
+        if ($null -ne $script:shot -or $null -ne $script:shotError) { return }
+        # At once on `pageScreen watch`: pause and Back follow `playing` within ~1 s (UM760, 2026-11-05), so the earlier
+        # 1.5 s delay showed `/browse` again.
+        if ((Find-FirstWatch -Entries @(Get-RunEntries -ProcessId $process.Id)) -ge 0) {
+            try {
+                Save-Screenshot -Path $screenshot
+                $script:shot = $screenshot
+                Note "screenshot while watching: $screenshot"
+            } catch {
+                $script:shotError = $_.Exception.Message
+                Note "screenshot failed: $($script:shotError)"
+            }
+        }
+    }
+    $liveSeconds = [Math]::Round(([DateTimeOffset]::UtcNow - $liveStartedAt).TotalSeconds, 1)
+    $entries = @(Get-RunEntries -ProcessId $live.Id)
+    $reports = @($entries | Where-Object { $_.msg -ceq 'smokeReport' })
+    $report = if ($reports.Count -eq 1) { $reports[0].data } else { $null }
+    $gateValue = if ($null -ne $report) { $report.profileGate } else { $null }
+    $skipped = $gateValue -ceq 'skipped'
+    $naReason = $null
+    if ($live.Code -ne 0 -and $null -ne $report) {
+        if ($report.failure -ceq 'limit') { $naReason = "the Netflix limit screen is showing: code $($live.Code)" }
+        elseif ($report.failure -ceq 'errorScreen' -and $null -eq $gateValue) { $naReason = "no Netflix session (error screen before the profile gate): code $($live.Code)" }
+    }
+    $detail = [ordered]@{ pid = $live.Id; code = $live.Code; seconds = $liveSeconds; keySystem = $report.keySystem; maxHeight = $report.maxHeight; profileGate = $gateValue; report = $report }
+    if ($null -ne $naReason) {
+        Complete-Step -Name "live run $Index" -Found (New-Found) -Status 'notApplicable' -Reason $naReason -Detail $detail
+        return $false
+    }
+
+    Test-Exit -Run $live -Code 0 -Found $found
+
+    # The full pass in log order; every match must come after the previous one. `playing` and `pageMedia` both follow
+    # `watch` in either order (the page sends `media` first on the same check), and `paused` follows the later of them.
+    # Without the gate (`profileGate: skipped`) the pass is the same minus `pageScreen profiles`.
+    # (PowerShell names ignore case: no `$index` here, it would overwrite `$Index`.)
+    $isWatch = { param($e) $e.msg -ceq 'pageScreen' -and $e.data.name -ceq 'watch' }
+    $isProfiles = { param($e) $e.msg -ceq 'pageScreen' -and $e.data.name -ceq 'profiles' }
+    $window = @{ name = 'appWindowAttached'; match = { param($e) $e.msg -ceq 'appWindowAttached' } }
+    $hello = @{ name = 'pageHello {webdriver:false}'; match = { param($e) $e.msg -ceq 'pageHello' -and $e.data.webdriver -eq $false } }
+    $gate = @{ name = 'pageScreen profiles'; match = $isProfiles }
+    $action = @{ name = 'pageActionDelivered'; match = { param($e) $e.msg -ceq 'pageActionDelivered' } }
+    $watch = @{ name = 'pageScreen watch'; match = $isWatch }
+    # `ActivateWindow` runs on the WindowManager thread next to `hello`, so it is checked after `appLaunch` below, not here.
+    $before = if ($skipped) { @($window, $hello, $action, $watch) } else { @($window, $hello, $gate, $action, $watch) }
+    $playing = @(
+        @{ name = 'pagePlayback playing'; match = { param($e) $e.msg -ceq 'pagePlayback' -and $e.data.state -ceq 'playing' } },
+        @{ name = 'pageMedia height>=1080'; match = { param($e) $e.msg -ceq 'pageMedia' -and [int]$e.data.height -ge 1080 } }
+    )
+    $after = @(
+        @{ name = 'pagePlayback paused'; match = { param($e) $e.msg -ceq 'pagePlayback' -and $e.data.state -ceq 'paused' } },
+        @{ name = 'pageBackResult true'; match = { param($e) $e.msg -ceq 'pageBackResult' -and $e.data.handled -eq $true } },
+        @{ name = 'pageBackResult false'; match = { param($e) $e.msg -ceq 'pageBackResult' -and $e.data.handled -eq $false } },
+        @{ name = 'smokeReport'; match = { param($e) $e.msg -ceq 'smokeReport' } },
+        @{ name = 'stop'; match = { param($e) $e.msg -ceq 'stop' } }
+    )
+    $previous = Find-Sequence -Entries $entries -After -1 -Steps $before -Found $found -Label 'the full pass'
+    $watchAt = $previous
+    foreach ($step in $playing) {
+        $at = Find-InOrder -Entries $entries -After $watchAt -Match $step.match
+        if ($at -lt 0) { $found.Add("no $($step.name) after pageScreen watch") } elseif ($at -gt $previous) { $previous = $at }
+    }
+    [void](Find-Sequence -Entries $entries -After $previous -Steps $after -Found $found -Label 'the full pass')
+    $backs = @($entries | Where-Object { $_.msg -ceq 'pageBackResult' })
+    if ($backs.Count -gt 0 -and $backs[-1].data.handled -ne $false) { $found.Add('the last pageBackResult is not handled:false') }
+
+    # One browser per run, and its window comes to the front (AD-15).
+    $launches = @(for ($i = 0; $i -lt $entries.Count; $i++) { if ($entries[$i].msg -ceq 'appLaunch') { $i } })
+    if ($launches.Count -ne 1) { $found.Add("$($launches.Count) appLaunch entries, expected 1") }
+    elseif ((Find-InOrder -Entries $entries -After $launches[0] -Match { param($e) $e.msg -ceq 'windowCommand' -and $e.data.type -ceq 'ActivateWindow' -and $e.data.result -ceq 'completed' }) -lt 0) {
+        $found.Add('no completed windowCommand ActivateWindow after the browser start')
+    }
+
+    $hellos = @($entries | Where-Object { $_.msg -ceq 'pageHello' })
+    foreach ($hello in $hellos) {
+        if ($hello.data.service -cne $LiveAppId) { $found.Add("pageHello service '$($hello.data.service)'") }
+        if ($hello.data.webdriver -ne $false) { $found.Add("pageHello webdriver=$($hello.data.webdriver), expected false") }
+    }
+
+    if ($null -eq $report) { $found.Add("$($reports.Count) smokeReport entries, expected 1") }
+    else {
+        if ($report.passed -ne $true) { $found.Add('smokeReport passed is not true: ' + ($report | ConvertTo-Json -Compress)) }
+        $expectedSteps = if ($skipped) { 'window,hello,play,quality,pause,back,stop' } else { 'window,hello,profile,play,quality,pause,back,stop' }
+        if (@($report.steps) -join ',' -cne $expectedSteps) { $found.Add("smokeReport steps '$(@($report.steps) -join ',')', expected $expectedSteps") }
+        if ([string]::IsNullOrWhiteSpace([string]$report.keySystem)) { $found.Add('smokeReport has no keySystem') }
+        if ($null -eq $report.maxHeight -or [int]$report.maxHeight -lt 1080) { $found.Add("smokeReport maxHeight '$($report.maxHeight)', expected >= 1080") }
+        if ($report.passed -eq $true -and $gateValue -cne 'shown' -and $gateValue -cne 'skipped') { $found.Add("smokeReport profileGate '$gateValue', expected shown or skipped") }
+    }
+    if ($null -eq $script:shot) {
+        if ($null -ne $script:shotError) { $found.Add("the screenshot while watching failed: $($script:shotError)") }
+        elseif ((Find-FirstWatch -Entries $entries) -lt 0) { $found.Add('no screenshot while watching: no pageScreen watch in the run') }
+        else { $found.Add('no screenshot while watching: the process ended before the check saw pageScreen watch') }
+    }
+    foreach ($entry in @($entries | Where-Object { $_.level -in @('warn', 'error') })) {
+        $found.Add("log $($entry.level): $($entry.msg) $($entry.data | ConvertTo-Json -Compress -Depth 4)")
+    }
+
+    if (-not (Wait-For -Seconds 10 -Condition { @(Get-MediaStationBrowsers -Under $profileDir).Count -eq 0 })) {
+        $found.Add("processes left on $profileDir`: $(@(Get-MediaStationBrowsers -Under $profileDir) -join ',')")
+    }
+
+    if ($gateValue -ceq 'shown') { $script:liveGateShown.Add("live run $Index") }
+    elseif ($skipped) { $script:liveGateSkipped.Add("live run $Index") }
+
+    # No titles and no ids: the report and the hello carry none, and the playback entries stay in the log slice only.
+    $detail['hello'] = @($hellos | ForEach-Object { $_.data })
+    $detail['screenshot'] = $script:shot
+    Complete-Step -Name "live run $Index" -Found $found -Detail $detail
+    return $true
 }
 
 function Stop-Main {
@@ -342,53 +537,16 @@ try {
         Save-RunLog -Name 'main-instance' -ProcessId $main.Id
         $main = $null
 
-        # The full pass on the real profile. The pause measurement can take the lock while the main instance runs.
-        $blocker = Get-LiveBlocker -CdpPort ([int]$liveApp.cdpPort)
-        if ($null -ne $blocker) {
-            Complete-Step -Name 'live run' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
-        } else {
-            $found = New-Found
-            $liveStarted = $true
-            $live = Invoke-App -Arguments "--smoke $LiveAppId" -Name 'live'
-            $entries = @(Get-RunEntries -ProcessId $live.Id)
-            $limits = @($entries | Where-Object { $_.msg -ceq 'pageScreen' -and $_.data.name -ceq 'limit' })
-            if ($live.Code -ne 0 -and $limits.Count -gt 0) {
-                Complete-Step -Name 'live run' -Found (New-Found) -Status 'notApplicable' -Reason "the Netflix limit screen is showing: code $($live.Code)"
-            } else {
-                Test-Exit -Run $live -Code 0 -Found $found
-
-                $order = @('appLaunch', 'appWindowAttached', 'pageHello', 'smokeReport', 'stop')
-                $previous = -1
-                foreach ($msg in $order) {
-                    $index = -1
-                    for ($i = $previous + 1; $i -lt $entries.Count; $i++) { if ($entries[$i].msg -ceq $msg) { $index = $i; break } }
-                    if ($index -lt 0) { $found.Add("no $msg after the previous step of: $($order -join ', ')") } else { $previous = $index }
-                }
-
-                $hellos = @($entries | Where-Object { $_.msg -ceq 'pageHello' })
-                foreach ($hello in $hellos) {
-                    if ($hello.data.service -cne $LiveAppId) { $found.Add("pageHello service '$($hello.data.service)'") }
-                    if ($hello.data.webdriver -ne $false) { $found.Add("pageHello webdriver=$($hello.data.webdriver), expected false") }
-                }
-
-                $reports = @($entries | Where-Object { $_.msg -ceq 'smokeReport' })
-                if ($reports.Count -ne 1) { $found.Add("$($reports.Count) smokeReport entries, expected 1") }
-                else {
-                    if ($reports[0].data.passed -ne $true) { $found.Add('smokeReport passed is not true: ' + ($reports[0].data | ConvertTo-Json -Compress)) }
-                    if (@($reports[0].data.steps) -join ',' -cne 'window,hello,stop') { $found.Add("smokeReport steps '$(@($reports[0].data.steps) -join ',')'") }
-                }
-
-                if (@($entries | Where-Object { $_.msg -clike 'pageAction*' }).Count -ne 0) { $found.Add('the run sent a page action') }
-                foreach ($entry in @($entries | Where-Object { $_.level -in @('warn', 'error') })) {
-                    $found.Add("log $($entry.level): $($entry.msg) $($entry.data | ConvertTo-Json -Compress -Depth 4)")
-                }
-
-                if (-not (Wait-For -Seconds 10 -Condition { @(Get-MediaStationBrowsers -Under $profileDir).Count -eq 0 })) {
-                    $found.Add("processes left on $profileDir`: $(@(Get-MediaStationBrowsers -Under $profileDir) -join ',')")
-                }
-
-                Complete-Step -Name 'live run' -Found $found -Detail ([ordered]@{ pid = $live.Id; code = $live.Code; report = @($reports | ForEach-Object { $_.data }); hello = @($hellos | ForEach-Object { $_.data }) })
+        # The full passes on the real profile, one straight after the other. The pause measurement can take the lock while
+        # the main instance or a previous run is on screen, so each run checks the blockers again.
+        for ($n = 1; $n -le $LiveRuns; $n++) {
+            $blocker = Get-LiveBlocker -CdpPort ([int]$liveApp.cdpPort)
+            if ($null -ne $blocker) {
+                Complete-Step -Name "live run $n" -Found (New-Found) -Status 'notApplicable' -Reason $blocker
+                break
             }
+            $liveStarted = $true
+            if (-not (Test-LiveRun -Index $n)) { break }
         }
     }
 }
@@ -402,8 +560,19 @@ finally {
     }
 }
 
+if ($liveStarted) {
+    $gateNote = $null
+    if ($liveGateShown.Count -eq 0 -and $liveGateSkipped.Count -gt 0) {
+        $gateNote = 'the profile step was not checked live: Netflix skipped the gate; the epic acceptance on UM760 checks it'
+        $remarks.Add($gateNote)
+    }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'profile gate'; liveRuns = $LiveRuns; shown = @($liveGateShown); skipped = @($liveGateSkipped); remark = $gateNote })
+    Note ("profile gate shown in: {0}; skipped in: {1}" -f (@($liveGateShown) -join ', '), (@($liveGateSkipped) -join ', '))
+}
+
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
+foreach ($remark in $remarks) { Write-Host ('REMARK: ' + $remark) -ForegroundColor Yellow }
 if ($failures.Count -gt 0) {
     Write-Host ('VERDICT FAIL ({0} problems)' -f $failures.Count) -ForegroundColor Red
     $failures | ForEach-Object { Write-Host ('  - ' + $_) }
@@ -415,4 +584,5 @@ if ($notApplicable.Count -gt 0) {
     exit 2
 }
 
-Write-Host 'VERDICT PASS: --smoke rejects bad arguments before the mutex, respects a live instance, and a run reaches hello, closes the browser and exits 0.' -ForegroundColor Green
+$gateText = if ($liveGateSkipped.Count -gt 0) { " (without the profile gate, which Netflix skipped: $($liveGateSkipped -join ', '); such a run passes without the profile step, which the epic acceptance on UM760 checks)" } else { '' }
+Write-Host ("VERDICT PASS: --smoke rejects bad arguments before the mutex, respects a live instance, and $LiveRuns runs in a row pass the profile gate or its skip, play >= 1080p, pause, back out to browse, close the browser and exit 0" + $gateText + '.') -ForegroundColor Green

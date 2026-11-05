@@ -54,6 +54,8 @@ public static class MessageTypes
         typeof(PageHelloAccepted),
         typeof(PagePlaybackReported),
         typeof(PageTextFocusReported),
+        typeof(PageScreenReported),
+        typeof(PageMediaReported),
         typeof(TimerElapsed),
         typeof(ForegroundChanged),
     ];

@@ -205,11 +205,14 @@ public partial class BrowserHostTests
         /// <summary>Chwile prób reconnectu na zegarze testu.</summary>
         public IReadOnlyList<DateTimeOffset> ReconnectAt => _reconnectAt.ToArray();
 
-        /// <summary>Fakty hosta bez <see cref="PageSessionReady"/> i <see cref="PageHelloAccepted"/>, które liczą testy cyklu życia; gotowość sesji sprawdza <see cref="SessionReadyCount"/> i <see cref="PostedWithSessionReady"/>.</summary>
-        public IReadOnlyList<IOrchestratorMessage> Posted => _posted.Where(message => message is not (PageSessionReady or PageHelloAccepted)).ToArray();
+        /// <summary>
+        /// Fakty hosta bez <see cref="PageSessionReady"/>, <see cref="PageHelloAccepted"/>, <see cref="PageScreenReported"/> i <see cref="PageMediaReported"/>, które liczą testy
+        /// cyklu życia; gotowość sesji sprawdza <see cref="SessionReadyCount"/> i <see cref="PostedWithSessionReady"/>, a fakty trybu <c>--smoke</c> <see cref="PostedAll"/>.
+        /// </summary>
+        public IReadOnlyList<IOrchestratorMessage> Posted => _posted.Where(message => message is not (PageSessionReady or PageHelloAccepted or PageScreenReported or PageMediaReported)).ToArray();
 
-        /// <summary>Fakty hosta bez <see cref="PageHelloAccepted"/>, w kolejności wysłania.</summary>
-        public IReadOnlyList<IOrchestratorMessage> PostedWithSessionReady => _posted.Where(message => message is not PageHelloAccepted).ToArray();
+        /// <summary>Fakty hosta bez <see cref="PageHelloAccepted"/>, <see cref="PageScreenReported"/> i <see cref="PageMediaReported"/>, w kolejności wysłania.</summary>
+        public IReadOnlyList<IOrchestratorMessage> PostedWithSessionReady => _posted.Where(message => message is not (PageHelloAccepted or PageScreenReported or PageMediaReported)).ToArray();
 
         /// <summary>Wszystkie fakty hosta w kolejności wysłania.</summary>
         public IReadOnlyList<IOrchestratorMessage> PostedAll => _posted.ToArray();
