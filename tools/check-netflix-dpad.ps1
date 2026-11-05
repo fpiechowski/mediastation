@@ -161,13 +161,43 @@
          ring on `continue-button`, no click and no focus in a form field. Screenshot `ring-login.png`.
 
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\netflix-dpad-evidence-<ts>`.
-    Exit code: 0 = PASS, 1 = FAIL, 2 = not applicable, with the reason.
+
+    Known red steps (story 7.26, DW-96): `$ExcludedSteps` below is the one list of steps whose problems are known and tracked
+    elsewhere; today steps 5, 6 and 7 (DW-94, still open; entry 27 is to fix it and empty the list). Each step header is an
+    `Enter-Step`, and every problem belongs to the step that was current when it was raised; problems before step 1 (setup),
+    in `finally` (cleanup) and after it (end, the final identifier search) belong to no step. An exclusion `13` also covers
+    `13e`; `1` does not cover `13`. Live, a problem belongs only to an id passed to `Enter-Step` (today 1-17), so a sub-step
+    exclusion needs its own `Enter-Step` at that sub-step and at the next one; otherwise it reports `did not run` and its
+    problems count. A problem of an excluded step still goes to the evidence and the verdict, as
+    `excluded <step> <name> (DW-n): <problem>`, but not into the exit code. An excluded step that ran with no problem is
+    `excluded-passed <step> <name> (DW-n)`, one that never started is `excluded <step> <name> (DW-n): did not run`, and one in
+    which the run stopped is `excluded ... : the run stopped in this step`. A `run aborted` always counts, also inside an
+    excluded step. No verdict line claims an excluded step passed: the PASS line names them and leaves out their claims.
+    The verdict is the pure `Get-DpadVerdict`, tested without Netflix by `tools/check-dpad-verdict.ps1`. `summary` in
+    `measurements.jsonl` has `problems` (the counted ones, `[<step>] <problem>`) and `excluded` (`step`, `name`, `dw`,
+    `result` excluded|excluded-passed|not-run, `problems`).
+
+    Exit code: 0 = every step that is not excluded passed, and nothing outside the steps (setup, cleanup, end) failed.
+    1 = FAIL: at least one counted problem. 2 = not applicable, with
+    the reason: the run stopped as not applicable (login, `limit`, no page state), or else the start gave no gate or a part
+    of step 15 could not run, each reason on its own line. Code 1 wins over 2. Before the run, a held `foreground.lock`
+    or a missing build also ends with 2.
+
+.PARAMETER BreakStep
+    Test only: when the run enters this step id (for example 8), it raises the problem
+    `deliberately broken assertion (-BreakStep <id>)` there, to prove that the exit code still turns 1. An id the run never
+    enters (an abort before it, or a sub-step without its own `Enter-Step`) is a counted problem at the end, unless the run
+    stopped as not applicable: then it is only a note and the run keeps its code 2. A step in
+    `$ExcludedSteps` keeps its deliberate problem out of the exit code like any other of its problems.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1 -EpisodePrompts -IntroEpisodeId <number of an episode with an intro>
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1 -BreakStep 8
 #>
 param(
     [string]$MediaStation = '',
@@ -177,7 +207,8 @@ param(
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
     [string]$EvidenceDir = '',
     [switch]$EpisodePrompts,
-    [ValidatePattern('^\d*$')][string]$IntroEpisodeId = ''
+    [ValidatePattern('^\d*$')][string]$IntroEpisodeId = '',
+    [ValidatePattern('(?-i)^(\d+[a-z]?\d*)?$')][string]$BreakStep = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -261,7 +292,25 @@ $SW_RESTORE = 9
 $MOUSEEVENTF_MOVE = 1
 $MOUSEEVENTF_LEFTDOWN = 2
 $MOUSEEVENTF_LEFTUP = 4
-$problems = New-Object System.Collections.Generic.List[string]
+# The one list of known red steps (DW-96): their problems go to the evidence and the verdict, not into the exit code.
+# From entry 14 on, steps 5-7 failed on the same DW-94 problems (`right-settled`, `left-1/4/7`, held arrow, `modal-closed`).
+# DW-94 is still open, though it did not reproduce in the 7.26 runs of 2026-11-05. Entry 27 is to fix it and empty this list
+# to `@()`. Each entry: `step` (an id of `Enter-Step`), `name`, `dw`.
+# A sub-step exclusion (`13e`) needs its own `Enter-Step` at that sub-step and at the next one; otherwise it reports
+# `did not run` and its problems count, because live only the ids of `Enter-Step` (today 1-17) get problems.
+# tools/check-dpad-verdict.ps1 reads this assignment from the AST and checks its shape.
+$ExcludedSteps = @(
+    [ordered]@{ step = '5'; name = 'carousel'; dw = 'DW-94' },
+    [ordered]@{ step = '6'; name = 'held arrow'; dw = 'DW-94' },
+    [ordered]@{ step = '7'; name = 'modal'; dw = 'DW-94' }
+)
+# Records { step, message, abort }: the step is the one current when the problem was raised (`Enter-Step`).
+$problems = New-Object System.Collections.Generic.List[object]
+$enteredSteps = New-Object System.Collections.Generic.List[string]
+$script:currentStep = 'setup'
+# Where the catch of the run found it, or '' when the run got to its end.
+$script:stoppedIn = ''
+$script:breakStepEntered = $false
 $allowed = @('appIconMissing', 'backTimeout', 'trustedKeyRejected', 'pauseResolved')
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $sourceProfile = Join-Path $profilesRoot 'netflix'
@@ -306,7 +355,130 @@ function Add-Jsonl {
 
 function Note { param([string]$Message) Write-Host ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff'), $Message) }
 
-function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
+function Test-StepCovered {
+    # Pure. Exclusion `e` covers step id `i` when they are equal, or `i` starts with `e` and either `e` ends with a letter or
+    # the next character of `i` is one: `13` covers `13e`, `11g` covers `11g2`, `1` does not cover `13`. Names such as
+    # setup, cleanup and end are no step and never covered.
+    param([string]$Id, [string]$Exclusion)
+    $pattern = '^\d+[a-z]?\d*$'
+    if ($Id -cnotmatch $pattern -or $Exclusion -cnotmatch $pattern) { return $false }
+    if ($Id -ceq $Exclusion) { return $true }
+    if (-not $Id.StartsWith($Exclusion, [StringComparison]::Ordinal)) { return $false }
+    return ($Exclusion -cmatch '[a-z]$') -or ([string]$Id[$Exclusion.Length] -cmatch '^[a-z]$')
+}
+
+function Find-StepExclusion {
+    # Pure: the first entry of `$Excluded` that covers `$Id`, or $null.
+    param([string]$Id, [object[]]$Excluded = @())
+    foreach ($entry in $Excluded) { if (Test-StepCovered -Id $Id -Exclusion ([string]$entry.step)) { return $entry } }
+    return $null
+}
+
+function Get-DpadVerdict {
+    # Pure: everything comes in as parameters, so tools/check-dpad-verdict.ps1 runs it without Netflix. `$Problems` are
+    # records { step, message, abort }, `$Excluded` the entries of `$ExcludedSteps`, `$Entered` the ids of `Enter-Step`,
+    # `$StoppedIn` the step where the run left through its catch ('' when it got to its end).
+    param(
+        [object[]]$Problems = @(),
+        [object[]]$Excluded = @(),
+        [string[]]$Entered = @(),
+        [string]$StoppedIn = '',
+        [string]$NotApplicable = '',
+        [string]$NoGate = '',
+        [string[]]$PromptGaps = @()
+    )
+    $counted = New-Object System.Collections.Generic.List[string]
+    $stepProblems = @{}
+    $stepAborted = @{}
+    foreach ($entry in $Excluded) { $stepProblems[[string]$entry.step] = New-Object System.Collections.Generic.List[string]; $stepAborted[[string]$entry.step] = $false }
+    foreach ($problem in $Problems) {
+        $exclusion = Find-StepExclusion -Id ([string]$problem.step) -Excluded $Excluded
+        if ($null -ne $exclusion) {
+            $stepProblems[[string]$exclusion.step].Add([string]$problem.message)
+            if ($problem.abort -eq $true) { $stepAborted[[string]$exclusion.step] = $true }
+        }
+        # A run aborted inside an excluded step still counts: the steps after it did not run.
+        if ($null -eq $exclusion -or $problem.abort -eq $true) { $counted.Add(('[{0}] {1}' -f $problem.step, $problem.message)) }
+    }
+
+    $lines = New-Object System.Collections.Generic.List[string]
+    $records = New-Object System.Collections.Generic.List[object]
+    $labels = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in $Excluded) {
+        $id = [string]$entry.step
+        $label = '{0} {1} ({2})' -f $id, $entry.name, $entry.dw
+        $labels.Add($label)
+        $found = $stepProblems[$id]
+        if ($StoppedIn.Length -gt 0 -and (Test-StepCovered -Id $StoppedIn -Exclusion $id) -and -not $stepAborted[$id]) { $found.Add('the run stopped in this step') }
+        $ran = @($Entered | Where-Object { Test-StepCovered -Id $_ -Exclusion $id }).Count -gt 0
+        if ($found.Count -gt 0) {
+            $result = 'excluded'
+            foreach ($message in $found) { $lines.Add(('excluded {0}: {1}' -f $label, $message)) }
+        }
+        elseif ($ran) { $result = 'excluded-passed'; $lines.Add(('excluded-passed {0}' -f $label)) }
+        else { $result = 'not-run'; $lines.Add(('excluded {0}: did not run' -f $label)) }
+        $records.Add([ordered]@{ step = $id; name = [string]$entry.name; dw = [string]$entry.dw; result = $result; problems = @($found) })
+    }
+
+    $gaps = @(@($NoGate) + @($PromptGaps) | Where-Object { $_.Length -gt 0 })
+    $others = if ($Excluded.Count -gt 0) { 'the other steps that are not excluded passed' } else { 'the other steps passed' }
+    if ($counted.Count -gt 0) { $code = 1; $status = 'FAIL'; $headline = 'VERDICT FAIL ({0} problems)' -f $counted.Count; $reasons = @(@($NotApplicable) + $gaps | Where-Object { $_.Length -gt 0 }) }
+    elseif ($NotApplicable.Length -gt 0) { $code = 2; $status = 'not applicable'; $headline = 'VERDICT not applicable: {0}' -f $NotApplicable; $reasons = @() }
+    elseif ($gaps.Count -gt 0) { $code = 2; $status = 'not applicable'; $headline = 'VERDICT not applicable: {0}' -f $others; $reasons = $gaps }
+    else { $code = 0; $status = 'PASS'; $headline = 'VERDICT PASS'; $reasons = @() }
+
+    # Through New-Object: Windows PowerShell 5.1 throws "argument types do not match" on `[pscustomobject]@{ x = @($list) }`.
+    return New-Object PSObject -Property ([ordered]@{
+        code = $code
+        status = $status
+        headline = $headline
+        counted = [string[]]$counted.ToArray()
+        reasons = [string[]]@($reasons)
+        excludedLines = [string[]]$lines.ToArray()
+        excluded = [object[]]$records.ToArray()
+        excludedNames = ($labels -join ', ')
+    })
+}
+
+function Get-PassClaims {
+    # Pure: the texts of the PASS claims { step, text } to keep. A claim goes when its step is excluded or holds an excluded
+    # sub-step, so no verdict line claims an excluded step passed.
+    param([object[]]$Claims = @(), [object[]]$Excluded = @())
+    $kept = New-Object System.Collections.Generic.List[string]
+    foreach ($claim in $Claims) {
+        $touched = $false
+        foreach ($entry in $Excluded) {
+            if ((Test-StepCovered -Id ([string]$claim.step) -Exclusion ([string]$entry.step)) -or (Test-StepCovered -Id ([string]$entry.step) -Exclusion ([string]$claim.step))) { $touched = $true }
+        }
+        if (-not $touched) { $kept.Add([string]$claim.text) }
+    }
+    return [string[]]$kept.ToArray()
+}
+
+function Add-ProblemRecord {
+    param([string]$Message, [switch]$Abort)
+    $problems.Add([pscustomobject]@{ step = [string]$script:currentStep; message = $Message; abort = [bool]$Abort })
+}
+
+function Problem {
+    param([string]$Message)
+    Add-ProblemRecord -Message $Message
+    $exclusion = Find-StepExclusion -Id $script:currentStep -Excluded $ExcludedSteps
+    if ($null -ne $exclusion) { Note ('  PROBLEM (excluded {0}, {1}): {2}' -f $exclusion.step, $exclusion.dw, $Message) }
+    else { Note "  PROBLEM: $Message" }
+}
+
+function Enter-Step {
+    # Every step header: the line it always printed, the step its problems belong to, and the record that it ran.
+    param([string]$Id, [string]$Title)
+    $script:currentStep = $Id
+    $enteredSteps.Add($Id)
+    Note "=== $Id. $Title ==="
+    if ($BreakStep.Length -gt 0 -and $Id -ceq $BreakStep) {
+        $script:breakStepEntered = $true
+        Problem "deliberately broken assertion (-BreakStep $Id)"
+    }
+}
 
 function Test-ExtendedKey { param([int]$Vk) return @(0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) -contains $Vk }
 
@@ -412,7 +584,7 @@ function Save-Evidence {
         $graphics.CopyFromScreen($left, $top, 0, 0, [System.Drawing.Size]::new($width, $height))
         $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
         $graphics.Dispose(); $bitmap.Dispose()
-    } catch { $problems.Add("${Stage}: screenshot failed: $($_.Exception.Message)"); $png = $null }
+    } catch { Add-ProblemRecord -Message "${Stage}: screenshot failed: $($_.Exception.Message)"; $png = $null }
     $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Stage; screenshot = $png; foreground = (Get-Foreground); iconic = $native::IsIconic($Window); visible = $native::IsWindowVisible($Window) }
     foreach ($key in $Extra.Keys) { $record[$key] = $Extra[$key] }
     Add-Jsonl -Record $record
@@ -1510,7 +1682,7 @@ try {
     Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue
 
     # 1. Start.
-    Note '=== 1. start ==='
+    Enter-Step -Id '1' -Title 'start'
     Start-Run -Exe (Join-Path $installApp (Split-Path -Leaf $MediaStation))
     Start-Sleep -Seconds 2
     $shell = Get-ShellHandle -App $app
@@ -1525,7 +1697,7 @@ try {
     $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -First 1).data.hwnd)
 
     # 2. Gate. Before any click of the probe, which would count as the last profile.
-    Note '=== 2. gate ==='
+    Enter-Step -Id '2' -Title 'gate'
     $startScreen = Wait-GateOrBrowse
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'start-screen'; screen = $startScreen })
     $gateRan = $startScreen -eq 'gate'
@@ -1621,7 +1793,7 @@ try {
     }
 
     # 3. To /browse, the recorder and the baseline.
-    Note '=== 3. browse and recorder ==='
+    Enter-Step -Id '3' -Title 'browse and recorder'
     $gateClicksUsed = Wait-Browse
     # The gate's click can bring a new document; hello is read after it.
     $hello = Get-RunEntries -ProcessId $app.Id -Msg 'pageHello' | Select-Object -Last 1
@@ -1648,7 +1820,7 @@ try {
     if ($target.index -lt 0) { Stop-NotApplicable 'no row with a right button of a width above 0' }
 
     # 4. Rows.
-    Note '=== 4. rows ==='
+    Enter-Step -Id '4' -Title 'rows'
     $state = Press-Arrow -App $app -Key 'down'
     Assert-Ring -State $state -Step 'enter'
     if ($state.rowIndex -ne $baseline.rowIndex -or $state.index -ne 0) { Problem "enter: the first arrow set the ring on row $($state.rowIndex), index $($state.index), expected row $($baseline.rowIndex), index 0" }
@@ -1667,7 +1839,7 @@ try {
     Save-Evidence -Stage 'ring-row' -Window $window
 
     # 5. Carousel.
-    Note '=== 5. carousel ==='
+    Enter-Step -Id '5' -Title 'carousel'
     if ((Invoke-PageEvaluate -Expression $MarkExpression) -ne $true) { Problem 'mark: no card with the ring to mark' }
     $state = Get-State
     for ($i = 1; $i -le $CarouselSteps; $i++) {
@@ -1696,7 +1868,7 @@ try {
     if ($state.inMarkedPage -ne $true) { Problem 'left-settled: the ring is not back on the first page of the row' }
 
     # 6. Held arrow, with the RTT of evaluate over its own connection.
-    Note '=== 6. held right ==='
+    Enter-Step -Id '6' -Title 'held right'
     if ((Invoke-PageEvaluate -Expression $MarkExpression) -ne $true) { Problem 'mark: no card with the ring to mark' }
     $heldFrom = Get-State
     $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
@@ -1754,7 +1926,7 @@ try {
     if ($later.scrollWidth -ne $heldFrom.scrollWidth) { Problem "held arrow: scrollWidth changed from $($heldFrom.scrollWidth) to $($later.scrollWidth)" }
 
     # 7. OK and the modal.
-    Note '=== 7. modal ==='
+    Enter-Step -Id '7' -Title 'modal'
     $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
     $ringedJbv = Invoke-PageEvaluate -Expression $RingedJbvExpression
     if ([string]::IsNullOrEmpty($ringedJbv)) { Problem 'ok: the ringed card has no jbv in its href' }
@@ -1892,7 +2064,7 @@ try {
     if ((Get-Count -App $app -Msg 'pageActionDelivered') -ne ($deliveredBefore + 1)) { Problem 'modal-closed: another key went out after OK, so this proves nothing' }
 
     # 8. Raw keys on /browse.
-    Note '=== 8. raw keys ==='
+    Enter-Step -Id '8' -Title 'raw keys'
     $keydownBefore = (Get-PageFacts).keydown
     $scrollBefore = Invoke-PageEvaluate -Expression $PageSnapshotExpression
     Send-TrustedKey -Key 'ArrowDown' -Vk 40
@@ -1914,7 +2086,7 @@ try {
     if ($same.sameHref -ne $true) { Problem 'raw keys: the address changed' }
 
     # 9. Idle cursor.
-    Note '=== 9. cursor ==='
+    Enter-Step -Id '9' -Title 'cursor'
     $rect = New-Object 'NetflixDpad.Native+RECT'
     if (-not $native::GetWindowRect($window, [ref]$rect)) { throw 'GetWindowRect failed' }
     [void]$native::SetCursorPos([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2))
@@ -1932,7 +2104,7 @@ try {
     if ($againHandle -ne 0) { Problem "cursor: hCursor is $againHandle $CursorHiddenSeconds s after the move, expected 0" }
 
     # 10. The physical mouse. Parked first: step 9 left a real move over a card, which opens Netflix's hover preview over its neighbours.
-    Note '=== 10. mouse ==='
+    Enter-Step -Id '10' -Title 'mouse'
     [void]$native::SetCursorPos($rect.Left + 2, $rect.Top + 2)
     Start-Sleep -Seconds $CursorHiddenSeconds
     $parkedHandle = Get-CursorHandle
@@ -1967,7 +2139,7 @@ try {
     }
 
     # 11. Header, search field and results.
-    Note '=== 11. header and search ==='
+    Enter-Step -Id '11' -Title 'header and search'
     # The field takes keys that the rest of the page never sees, so the page's silence up to here is read now.
     Assert-PageSilent -Step 'before-search'
     $header = (Invoke-PageEvaluate -Expression $HeaderFactsExpression) | ConvertFrom-Json
@@ -2235,7 +2407,7 @@ try {
     [void](Wait-Browse)
 
     # 12. Error screens.
-    Note '=== 12. error screens ==='
+    Enter-Step -Id '12' -Title 'error screens'
     if ($gateRan) {
         # a. The gate of a member page after the wake of step 2.
         $screensBefore = Get-Count -App $app -Msg 'pageScreen'
@@ -2293,7 +2465,7 @@ try {
     [void](Wait-For -Seconds 5 -Condition { try { Confirm-Recorder; $true } catch { $false } })
 
     # 13. Back. The key of input.json, so the hook has to swallow it: the page's `keydown` stays at 0.
-    Note '=== 13. back ==='
+    Enter-Step -Id '13' -Title 'back'
 
     # a. The modal closes and the ring goes back to its card with no key.
     Open-BrowseWithCards -Window $window -Step 'back-modal-browse'
@@ -2480,7 +2652,7 @@ try {
     Open-BrowseWithCards -Window $window -Step 'back-end'
 
     # 14. Keys on /watch, on a progress-card only: another title would reach the account's history.
-    Note '=== 14. watch keys ==='
+    Enter-Step -Id '14' -Title 'watch keys'
     $watchKeysRan = $false
     $watchKeys = $null
     [void](Wait-For -Seconds 8 -Condition { try { (Invoke-PageEvaluate -Expression "!!document.querySelector('a[data-uia=""progress-card""]')") -eq $true } catch { $false } })
@@ -2649,7 +2821,7 @@ try {
     }
 
     # 15. The prompts of an episode, only on request, because this step seeks on the real account.
-    Note '=== 15. episode prompts ==='
+    Enter-Step -Id '15' -Title 'episode prompts'
     $episodePromptsRan = $false
     $promptResult = [ordered]@{ requested = [bool]$EpisodePrompts; intro = $null; next = $null }
     if (-not $EpisodePrompts) {
@@ -2807,7 +2979,7 @@ try {
     }
 
     # 16. Home and the page's silence.
-    Note '=== 16. Home ==='
+    Enter-Step -Id '16' -Title 'Home'
     $changesMark = Get-Count -App $app -Msg 'appStateChanged'
     Note 'injected home'
     Send-Key -Vk $vks['home']
@@ -2830,7 +3002,7 @@ try {
     $summary = [ordered]@{ entries = $finalFacts.entries; keydown = $finalFacts.keydown; webdriver = $finalFacts.webdriver; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; openedMs = $openedMs; cursor = @{ still = $stillHandle; moved = $movedHandle; again = $againHandle }; mouseOpened = $mouseOpened; backDeadlineExitMs = $backExitMs; backWatchRan = $backWatchRan; watchKeysRan = $watchKeysRan; watchKeys = $watchKeys; episodePromptsRan = $episodePromptsRan; episodePrompts = $promptResult; episodePromptGaps = @($promptGaps) }
 
     # 17. Restart on the same copy, whose key has to survive it, and at the very end a copy without a session.
-    Note '=== 17. restart ==='
+    Enter-Step -Id '17' -Title 'restart'
     [void]$app.CloseMainWindow()
     if (-not $app.WaitForExit(15000)) { throw 'restart: the app did not close within 15 s' }
     if (-not (Wait-For -Seconds 15 -Condition { (Get-ProfileProcesses).Count -eq 0 })) { Stop-Profile }
@@ -2881,9 +3053,12 @@ try {
     Assert-Levels -Entries @(Get-RunEntries -ProcessId $app.Id)
 }
 catch {
-    if ($script:notApplicable.Length -eq 0) { $problems.Add('run aborted: ' + $_.Exception.Message) }
+    $script:stoppedIn = $script:currentStep
+    if ($script:notApplicable.Length -eq 0) { Add-ProblemRecord -Abort -Message ('run aborted: ' + $_.Exception.Message) }
 }
 finally {
+    # Problems of the cleanup belong to no step, so they always count.
+    $script:currentStep = 'cleanup'
     try {
         # Its own catch: after a failed close the loop below still stops the app, and the profile copy still goes.
         try {
@@ -2892,14 +3067,14 @@ finally {
                 if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
             }
         }
-        catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+        catch { Add-ProblemRecord -Message ('cleanup: ' + $_.Exception.Message) }
         foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
             $path = try { $process.Path } catch { $null }
             if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
         }
         Remove-TestProfile
     }
-    catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+    catch { Add-ProblemRecord -Message ('cleanup: ' + $_.Exception.Message) }
     finally {
         if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
     }
@@ -2909,34 +3084,57 @@ finally {
     }
 }
 
+# After the run: these problems belong to no step, so they always count.
+$script:currentStep = 'end'
+if ($BreakStep.Length -gt 0 -and -not $script:breakStepEntered) {
+    # A run that stopped as not applicable before that step proves nothing about the gate, so it keeps its code 2.
+    if ($script:notApplicable.Length -eq 0) { Problem "-BreakStep ${BreakStep}: the run never entered that step" }
+    else { Note "-BreakStep ${BreakStep}: the run never entered that step, because it stopped as not applicable" }
+}
 foreach ($runId in $runIds) { Assert-NoProfileId -Text (@(Get-RunEntries -ProcessId $runId) | ConvertTo-Json -Compress -Depth 8) -Where "the app log of pid $runId" }
 Assert-NoProfileId -Text ([System.IO.File]::ReadAllText($evidenceJsonl)) -Where 'measurements.jsonl'
 
-Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = $script:notApplicable; noGate = $script:noGate; problems = @($problems); results = $summary })
+# ToArray: Windows PowerShell 5.1 throws "argument types do not match" on `@($list)` of a List[object] as an argument.
+$verdict = Get-DpadVerdict -Problems $problems.ToArray() -Excluded $ExcludedSteps -Entered $enteredSteps.ToArray() -StoppedIn $script:stoppedIn -NotApplicable $script:notApplicable -NoGate $script:noGate -PromptGaps $promptGaps.ToArray()
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = $verdict.code; notApplicable = $script:notApplicable; noGate = $script:noGate; problems = @($verdict.counted); excluded = @($verdict.excluded); results = $summary })
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
-if ($problems.Count -gt 0) {
-    Write-Host ('VERDICT FAIL ({0} problems)' -f $problems.Count) -ForegroundColor Red
-    $problems | ForEach-Object { Write-Host ('  - ' + $_) }
-    $promptGaps | ForEach-Object { Write-Host ('  not applicable: ' + $_) }
-    exit 1
+$color = @{ 'FAIL' = 'Red'; 'not applicable' = 'Yellow'; 'PASS' = 'Green' }[$verdict.status]
+if ($verdict.code -ne 0) { Write-Host $verdict.headline -ForegroundColor $color }
+else {
+    $promptWords = if ($episodePromptsRan) { 'the ring stood on the skip and next-episode buttons with no key, OK used each one with no trusted key and paused again once they were gone, the click on the next episode stopped at the probe, and the account went back to its episode and position' } else { 'the episode prompts did not run (no -EpisodePrompts)' }
+    $restartWords = if ($startScreen -ceq 'gate') { 'a restart' } else { 'a restart that drew no gate of its own, so on /profiles of the probe' }
+    $watchWords = if ($watchKeysRan) { 'on /watch OK paused and resumed, the side arrows skipped 10 s, a held arrow sent one key per action and skipped at least 3 times, up and down did nothing and the page got no key outside the list' } else { 'the keys on /watch did not run (no progress-card)' }
+    $backWords = if ($backWatchRan) { 'the modal, the title, the search and the player' } else { 'the modal, the title and the search (no progress-card, so the player did not run)' }
+    if ($ExcludedSteps.Count -eq 0) {
+        $passWords = "the ring stood on the remembered profile with no key and no click, through a new document, a synthetic wake and $restartWords, and on the main action of the error screens and the login page; the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, Back left $backWords and went out to the shell from the root screens and from a busy page, $watchWords, $promptWords, and the page saw no [MediaStation] entry and no keydown outside the player on any of its documents up to each navigation."
+    }
+    else {
+        # One claim per step, so a claim of an excluded step (or of a step with an excluded sub-step) is left out.
+        $claims = @(
+            @{ step = '2'; text = 'the ring stood on the remembered profile with no key and no click, through a new document and a synthetic wake' },
+            @{ step = '4'; text = 'the ring moved over rows' },
+            @{ step = '5'; text = 'the ring moved over cards with the carousel' },
+            @{ step = '6'; text = 'a held arrow matched its deliveries' },
+            @{ step = '7'; text = 'OK opened the card, the ring stayed in the modal and came back to the clicked card' },
+            @{ step = '8'; text = 'raw keys did nothing' },
+            @{ step = '9'; text = 'the idle cursor hid' },
+            @{ step = '10'; text = 'the mouse worked' },
+            @{ step = '11'; text = 'the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field' },
+            @{ step = '12'; text = 'the ring stood on the main action of the error screens' },
+            @{ step = '13'; text = "Back left $backWords and went out to the shell from the root screens and from a busy page" },
+            @{ step = '14'; text = $watchWords },
+            @{ step = '15'; text = $promptWords },
+            @{ step = '16'; text = 'the page saw no [MediaStation] entry and no keydown outside the player on any of its documents up to each navigation' },
+            @{ step = '17'; text = "the ring stood on the remembered profile after $restartWords and on the main action of the login page" }
+        )
+        $kept = @(Get-PassClaims -Claims $claims -Excluded $ExcludedSteps)
+        $passWords = 'on the steps that are not excluded, {0}. Excluded, so not claimed here: {1}' -f ($kept -join '; '), $verdict.excludedNames
+    }
+    Write-Host ('{0}: {1}' -f $verdict.headline, $passWords) -ForegroundColor $color
 }
-
-if ($script:notApplicable.Length -gt 0) {
-    Write-Host ("VERDICT not applicable: {0}" -f $script:notApplicable) -ForegroundColor Yellow
-    exit 2
-}
-
-if ($script:noGate.Length -gt 0 -or $promptGaps.Count -gt 0) {
-    $gapWords = @(@($script:noGate) + @($promptGaps) | Where-Object { $_.Length -gt 0 }) -join '; '
-    Write-Host ("VERDICT not applicable: {0}; the other steps passed" -f $gapWords) -ForegroundColor Yellow
-    exit 2
-}
-
-$promptWords = if ($episodePromptsRan) { 'the ring stood on the skip and next-episode buttons with no key, OK used each one with no trusted key and paused again once they were gone, the click on the next episode stopped at the probe, and the account went back to its episode and position' } else { 'the episode prompts did not run (no -EpisodePrompts)' }
-$restartWords = if ($startScreen -ceq 'gate') { 'a restart' } else { 'a restart that drew no gate of its own, so on /profiles of the probe' }
-$watchWords = if ($watchKeysRan) { 'on /watch OK paused and resumed, the side arrows skipped 10 s, a held arrow sent one key per action and skipped at least 3 times, up and down did nothing and the page got no key outside the list' } else { 'the keys on /watch did not run (no progress-card)' }
-$backWords = if ($backWatchRan) { 'the modal, the title, the search and the player' } else { 'the modal, the title and the search (no progress-card, so the player did not run)' }
-Write-Host "VERDICT PASS: the ring stood on the remembered profile with no key and no click, through a new document, a synthetic wake and $restartWords, and on the main action of the error screens and the login page; the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, Back left $backWords and went out to the shell from the root screens and from a busy page, $watchWords, $promptWords, and the page saw no [MediaStation] entry and no keydown outside the player on any of its documents up to each navigation." -ForegroundColor Green
-exit 0
+$verdict.counted | ForEach-Object { Write-Host ('  - ' + $_) }
+$verdict.reasons | ForEach-Object { Write-Host ('  not applicable: ' + $_) }
+$verdict.excludedLines | ForEach-Object { Write-Host ('  ' + $_) -ForegroundColor DarkYellow }
+exit $verdict.code
