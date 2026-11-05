@@ -1,6 +1,7 @@
 # Configuration of the /delegate skill.
 #
 # adapter: where the delegate's thread lives
+#   nimbalyst    a Nimbalyst session (spawn_session; the handoff comes back with send_prompt)
 #   t3-code      a T3 Code thread (any provider T3 offers: Claude, Codex, ...)
 #   codex-cli    a Codex CLI session (`codex exec`, resumable with `codex resume <id>`)
 #   opencode     an OpenCode session (`opencode run`, resumable with `opencode -s <id>`)
@@ -11,7 +12,7 @@
 # Every field is optional. A field left out falls through: request > matching route > default > any available.
 
 default:
-  adapter: t3-code
+  adapter: nimbalyst
   model: Opus 5.5
   # effort: high
 
@@ -42,6 +43,8 @@ routes:
 
 # Per-adapter launch settings.
 adapters:
+  nimbalyst:
+    placement: child          # child: under this session | beside: next to it (successor) | isolated: top level, own workstream
   codex-cli:
     sandbox: workspace-write   # read-only | workspace-write | danger-full-access
   opencode:

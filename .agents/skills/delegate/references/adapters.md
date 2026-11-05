@@ -2,6 +2,20 @@
 
 How to check, launch and get the handoff back for each adapter. Read only the section of the adapter you resolved.
 
+## nimbalyst
+
+**Available** when the session has the Nimbalyst host tools `spawn_session` and `send_prompt` (in Claude Code `mcp__nimbalyst-host__<name>`, deferred: load them with ToolSearch `select:` first). Use `spawn_session`, not `create_session`: the latter makes a meta-agent worker with a tool scope, not a session the user talks to.
+
+**Ids for the brief**: this session's title is the `name` in the result of `update_session_meta` (any call returns the full metadata). `list_recent_sessions` (`limit: 5`) gives its `sessionId`, the entry marked `[CURRENT]`; if it is not there, search with `query: "<title>"`, `searchField: "title"`.
+
+**Model and effort**: `model` is `provider:model`. For Claude, `claude-code:opus`, `claude-code:sonnet`, `claude-code:haiku` and `claude-code:fable` are the newest model of each family ("Opus 5.5" is `claude-code:opus`, "Sonnet 5.5" `claude-code:sonnet`, "Haiku 5.5" `claude-code:haiku`); versioned ids such as `claude-code:opus-5` pin an older model (the known ones are `migrations.knownClaudeCodeVariants` in `%APPDATA%\@nimbalyst\electron\ai-settings.json`). Codex models are `openai-codex:<Codex model id>` (`openai-codex:gpt-6.1-sol` for "GPT-6.1 Sol"), offered only when `providerSettings.openai-codex.enabled` is true in that file. When the resolved model is this session's own, pass `inheritModel: true` instead of `model`; with no model resolved at all, also pass `inheritModel: true` (otherwise the app's global default model applies). Effort goes to `effortLevel` (`low`, `medium`, `high`, `xhigh`, `max`, `ultra`); Nimbalyst clamps a level above the model's ceiling, so say so when it will (Claude stops at `max`). An omitted `effortLevel` is not inherited from this session: the delegate gets the app-wide default effort, which the report names.
+
+**Launch**: `spawn_session` once per delegate, with `title` (target plus task), `prompt` (the brief) and the model fields above. Leave `notifyOnComplete` false: the handoff comes through the return contract, and a notification on every turn the delegate ends would start a turn here each time. Placement follows `adapters.nimbalyst.placement` in the config: `child` (default; no flag) puts it under this session, sharing its workstream; `beside` passes `besideCaller: true`, for handing off to a successor; `isolated` passes `isolated: true`, a top-level session that commits on its own without this session's workstream. The delegate works in this session's working directory and sees uncommitted files; pass `useWorktree: true` only when the user asks or both sessions will edit code at once (a new worktree gets no uncommitted changes). To reuse an existing session instead, send the brief with `send_prompt` (`sessionId`, `messageKind: "instruction"`).
+
+**Return channel**: the delegate sends its handoff with `send_prompt` to this session (`messageKind: "report"`), which starts a turn here when this session is idle and can be read mid-turn otherwise. Use the Nimbalyst return contract in SKILL.md.
+
+**Report**: the new session's title and `sessionId` from the launch result (and a link, exactly as returned, if it has one); it appears on the Sessions board under this session, beside it, or at the top level, per the placement.
+
 ## t3-code
 
 **Available** when the session has T3 Code's thread tools (`t3_thread_launch`, `t3_thread_send`; in Claude Code `mcp__t3-code__<name>`, often deferred: load them with ToolSearch `select:` first).
