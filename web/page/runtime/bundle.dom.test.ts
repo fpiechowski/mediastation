@@ -439,6 +439,77 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(Object.keys(win).filter((key) => key !== 'netflix').sort()).toEqual(keys);
   });
 
+  it('`media` z prawdziwego bundla: łatka przed stroną zna system kluczy `<video>`, a fakt idzie przez binding, bez nowych kluczy window', async () => {
+    const { win, sent } = loadPage(watchHtml, 'https://www.netflix.com/watch/1');
+    const w = win as unknown as Record<string, unknown>;
+    const mediaKeys = {};
+    class FakeAccess {
+      get keySystem() {
+        return 'com.microsoft.playready.recommendation';
+      }
+
+      createMediaKeys() {
+        return Promise.resolve(mediaKeys);
+      }
+    }
+    w.MediaKeySystemAccess = FakeAccess;
+    const original = FakeAccess.prototype.createMediaKeys;
+
+    win.eval(initScript(bundle));
+    const keys = Object.keys(win).sort();
+    expect(FakeAccess.prototype.createMediaKeys).not.toBe(original);
+
+    // Strona tworzy klucze, podpina je pod `<video>`, a driver poznaje tytuł.
+    const created = await (new FakeAccess().createMediaKeys() as Promise<object>);
+    expect(created).toBe(mediaKeys);
+    const video = win.document.querySelector('video');
+    Object.defineProperty(video, 'mediaKeys', { value: mediaKeys });
+    Object.defineProperty(video, 'videoHeight', { value: 1080 });
+    w.netflix = {
+      appContext: { state: { playerApp: { getState: () => ({ videoPlayer: { videoMetadata: { 1: { _metadataObject: { video: { type: 'movie', title: 'Film', id: 1 } } } } } }) } } },
+    };
+
+    await vi.waitFor(() => expect(sent.some((message) => message.type === 'media')).toBe(true), { timeout: 3000, interval: 20 });
+    expect(sent.filter((message) => message.type === 'media')).toStrictEqual([
+      { v: 1, type: 'media', id: null, payload: { height: 1080, keySystem: 'com.microsoft.playready.recommendation' } },
+    ]);
+    expect(Object.keys(win).filter((key) => key !== 'netflix').sort()).toEqual(keys);
+  });
+
+  it('błąd DRM przed pierwszą klatką z prawdziwego bundla: `media {height: 0, keySystem}` idzie przed `playback{error}`', async () => {
+    const { win, sent } = loadPage(watchHtml, 'https://www.netflix.com/watch/1');
+    const w = win as unknown as Record<string, unknown>;
+    const mediaKeys = {};
+    class FakeAccess {
+      get keySystem() {
+        return 'com.microsoft.playready.recommendation.3000';
+      }
+
+      createMediaKeys() {
+        return Promise.resolve(mediaKeys);
+      }
+    }
+    w.MediaKeySystemAccess = FakeAccess;
+
+    win.eval(initScript(bundle));
+    await (new FakeAccess().createMediaKeys() as Promise<object>);
+    const video = win.document.querySelector('video')!;
+    Object.defineProperty(video, 'mediaKeys', { value: mediaKeys });
+    Object.defineProperty(video, 'videoHeight', { value: 0 });
+    Object.defineProperty(video, 'error', { value: { code: 3, message: 'DRM' } });
+    w.netflix = {
+      appContext: { state: { playerApp: { getState: () => ({ videoPlayer: { videoMetadata: { 1: { _metadataObject: { video: { type: 'movie', title: 'Film', id: 1 } } } } } }) } } },
+    };
+
+    // To samo zdarzenie `error` budzi oba obserwatory; timer nie zdąży między przypisaniem a wysyłką.
+    video.dispatchEvent(new win.Event('error'));
+
+    const facts = sent.filter((message) => message.type === 'media' || message.type === 'playback');
+    expect(facts.map((message) => message.type)).toEqual(['media', 'playback']);
+    expect(facts[0]!.payload).toStrictEqual({ height: 0, keySystem: 'com.microsoft.playready.recommendation.3000' });
+    expect((facts[1]!.payload as { state: string }).state).toBe('error');
+  });
+
   it('na `browse` klawisze nie proszą hosta o nic', () => {
     const { win, sent } = loadPage();
 

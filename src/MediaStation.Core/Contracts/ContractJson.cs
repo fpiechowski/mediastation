@@ -110,7 +110,7 @@ public static class ContractJson
 
     /// <summary>
     /// Schematy wszystkich eksportowanych kontraktów: nazwa pliku (<c>kebab-case.schema.json</c>) → JSON Schema.
-    /// Obejmuje <see cref="ShellSnapshot"/>, <see cref="PageHello"/>, <see cref="PageScreen"/>, <see cref="PageAction"/>, <see cref="PageBackResult"/>, <see cref="PagePauseResult"/>, <see cref="PageTrustedKey"/>, <see cref="PagePlayback"/>, <see cref="PageTextFocus"/> i <see cref="PageOsk"/> (typy PageRuntime, AD-7), każdy rekord
+    /// Obejmuje <see cref="ShellSnapshot"/>, <see cref="PageHello"/>, <see cref="PageScreen"/>, <see cref="PageAction"/>, <see cref="PageBackResult"/>, <see cref="PagePauseResult"/>, <see cref="PageTrustedKey"/>, <see cref="PagePlayback"/>, <see cref="PageTextFocus"/>, <see cref="PageMedia"/> i <see cref="PageOsk"/> (typy PageRuntime, AD-7), każdy rekord
     /// z <see cref="MessageTypes"/> i trzy pliki configu
     /// (<see cref="AppsConfig"/>, <see cref="InputConfig"/>, <see cref="Settings"/>, AD-11); bazy komunikatów
     /// (<see cref="Intent"/>, <see cref="Command"/>, <see cref="Event"/>) nie mają własnego schematu.
@@ -118,7 +118,7 @@ public static class ContractJson
     public static IReadOnlyDictionary<string, string> ExportSchemas()
     {
         var schemas = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var type in (Type[])[typeof(ShellSnapshot), typeof(PageHello), typeof(PageScreen), typeof(PageAction), typeof(PageBackResult), typeof(PagePauseResult), typeof(PageTrustedKey), typeof(PagePlayback), typeof(PageTextFocus), typeof(PageOsk), .. MessageTypes.All, .. ConfigTypes])
+        foreach (var type in (Type[])[typeof(ShellSnapshot), typeof(PageHello), typeof(PageScreen), typeof(PageAction), typeof(PageBackResult), typeof(PagePauseResult), typeof(PageTrustedKey), typeof(PagePlayback), typeof(PageTextFocus), typeof(PageMedia), typeof(PageOsk), .. MessageTypes.All, .. ConfigTypes])
         {
             schemas.Add(SchemaFileName(type), ExportSchema(type).ToJsonString(IndentedOptions));
         }

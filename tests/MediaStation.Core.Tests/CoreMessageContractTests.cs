@@ -587,7 +587,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "timerElapsed", "foregroundChanged"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "timerElapsed", "foregroundChanged"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -751,6 +751,31 @@ public class CoreMessageContractTests
         Assert.Equal(reported, ContractJson.DeserializeEnvelope<Event>(json));
     }
 
+    [Fact]
+    public void Page_screen_and_media_reported_event_envelopes_round_trip_with_every_field_present()
+    {
+        var screen = new PageScreenReported("netflix", new PageScreen(PageScreenName.Watch, false));
+        var media = new PageMediaReported("netflix", new PageMedia(1080, null));
+
+        var screenJson = ContractJson.SerializeEnvelope<Event>(screen);
+        var mediaJson = ContractJson.SerializeEnvelope<Event>(media);
+
+        Assert.Equal("""{"v":1,"type":"pageScreenReported","payload":{"appId":"netflix","screen":{"name":"watch","root":false}}}""", screenJson);
+        Assert.Equal("""{"v":1,"type":"pageMediaReported","payload":{"appId":"netflix","media":{"height":1080,"keySystem":null}}}""", mediaJson);
+        Assert.Equal(screen, ContractJson.DeserializeEnvelope<Event>(screenJson));
+        Assert.Equal(media, ContractJson.DeserializeEnvelope<Event>(mediaJson));
+    }
+
+    [Fact]
+    public void Page_media_schema_has_an_integer_height_and_a_nullable_key_system()
+    {
+        var properties = Schema("page-media.schema.json")["properties"]!.AsObject();
+
+        Assert.Equal(["height", "keySystem"], properties.Select(property => property.Key));
+        Assert.Equal("integer", properties["height"]!["type"]!.GetValue<string>());
+        Assert.Equal(["string", "null"], Strings(properties["keySystem"]!["type"]));
+    }
+
     [Theory]
     [InlineData("page-text-focus.schema.json")]
     [InlineData("page-osk.schema.json")]
@@ -843,6 +868,8 @@ public class CoreMessageContractTests
                 "page-close-ready.schema.json",
                 "page-hello-accepted.schema.json",
                 "page-hello.schema.json",
+                "page-media-reported.schema.json",
+                "page-media.schema.json",
                 "page-osk.schema.json",
                 "page-pause-answered.schema.json",
                 "page-pause-dropped.schema.json",
@@ -850,6 +877,7 @@ public class CoreMessageContractTests
                 "page-playback-reported.schema.json",
                 "page-playback.schema.json",
                 "page-prepare-close-dropped.schema.json",
+                "page-screen-reported.schema.json",
                 "page-screen.schema.json",
                 "page-session-ready.schema.json",
                 "page-text-focus-reported.schema.json",
@@ -1027,6 +1055,9 @@ public class CoreMessageContractTests
     [InlineData("page-text-focus.schema.json", "PageTextFocus", "active")]
     [InlineData("page-osk.schema.json", "PageOsk", "active")]
     [InlineData("page-text-focus-reported.schema.json", "PageTextFocusReported", "appId,active")]
+    [InlineData("page-media.schema.json", "PageMedia", "height,keySystem")]
+    [InlineData("page-media-reported.schema.json", "PageMediaReported", "appId,media")]
+    [InlineData("page-screen-reported.schema.json", "PageScreenReported", "appId,screen")]
     [InlineData("schedule-timer.schema.json", "ScheduleTimer", "cmdId,timerId,owner,due")]
     [InlineData("cancel-timer.schema.json", "CancelTimer", "cmdId,timerId")]
     [InlineData("timer-elapsed.schema.json", "TimerElapsed", "timerId")]

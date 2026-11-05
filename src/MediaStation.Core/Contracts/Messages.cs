@@ -159,6 +159,18 @@ public sealed record PagePlaybackReported(string AppId, PagePlayback Playback) :
 public sealed record PageTextFocusReported(string AppId, bool Active) : Event;
 
 /// <summary>
+/// Strona zgłosiła fakt <c>screen</c> (AD-7) [story 7.23], także ze starego dokumentu. Czyta go tryb <c>--smoke</c> (AD-13), który nawiguje po ekranach;
+/// Orchestrator go ignoruje, więc stan aplikacji, snapshot i komendy się nie zmieniają.
+/// </summary>
+public sealed record PageScreenReported(string AppId, PageScreen Screen) : Event;
+
+/// <summary>
+/// Strona zgłosiła fakt <c>media</c> (AD-7) [story 7.23]: wysokość obrazu i system kluczy, także ze starego dokumentu. Czyta go tryb <c>--smoke</c> (AD-13);
+/// Orchestrator go ignoruje, więc stan aplikacji, snapshot i komendy się nie zmieniają.
+/// </summary>
+public sealed record PageMediaReported(string AppId, PageMedia Media) : Event;
+
+/// <summary>
 /// Termin timera zaplanowanego przez Orchestrator (<see cref="ScheduleTimer"/>) minął. Timer jest jednorazowy,
 /// a <see cref="TimerId"/> nieznany albo już anulowany jest ignorowany: nie daje komend ani snapshotu.
 /// </summary>

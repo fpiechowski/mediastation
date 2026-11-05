@@ -12,7 +12,7 @@ export const PLAYBACK_CHECK_MS = 1000;
 export const PLAYBACK_HEARTBEAT_MS = 30_000;
 
 // Zdarzenia mediów nie bąbelkują, więc nasłuch jest w fazie capture, a `document` istnieje przed `documentElement`.
-const VIDEO_EVENTS = ['play', 'playing', 'pause', 'ended', 'error'] as const;
+export const VIDEO_EVENTS = ['play', 'playing', 'pause', 'ended', 'error'] as const;
 // `readyState` poniżej tego to ładowanie: `paused` nic jeszcze nie mówi o użytkowniku.
 const HAVE_CURRENT_DATA = 2;
 

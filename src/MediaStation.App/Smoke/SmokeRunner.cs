@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -9,54 +10,96 @@ using MediaStation.Core.Smoke;
 namespace MediaStation.App.Smoke;
 
 /// <summary>
-/// Pętla przebiegu <c>--smoke</c> (AD-13): fakty hosta z wątków tła idą kanałem do <see cref="SmokeFlow"/>, a termin ma
-/// każda faza osobno, więc zdarzenie go nie przedłuża. Sam niczego nie decyduje: wykonuje kroki automatu.
+/// Pętla przebiegu <c>--smoke</c> (AD-13): fakty hosta i WindowManagera z wątków tła idą kanałem do <see cref="SmokeFlow"/>, a czas od startu
+/// przebiegu podaje wstrzyknięty <see cref="TimeProvider"/> (AD-14). Automat zwraca termin budzenia, a zdarzenie bez nowego terminu go nie przesuwa.
+/// Sam niczego nie decyduje: wykonuje komendy kroków w kolejności i czeka na fakt albo na termin.
 /// </summary>
-internal sealed class SmokeRunner(SmokeFlow flow, TimeSpan stopTimeout, TimeProvider time)
+internal sealed class SmokeRunner(SmokeFlow flow, TimeProvider time)
 {
     private readonly Channel<IOrchestratorMessage> _inbox = Channel.CreateUnbounded<IOrchestratorMessage>(new UnboundedChannelOptions { SingleReader = true });
 
-    /// <summary>Wkłada fakt hosta do kanału; wołane z dowolnego wątku, także przed <see cref="RunAsync"/>.</summary>
+    /// <summary>Wkłada fakt do kanału; wołane z dowolnego wątku, także przed <see cref="RunAsync"/>.</summary>
     public void Post(IOrchestratorMessage message) => _inbox.Writer.TryWrite(message);
 
     /// <summary>Uruchamia aplikację i wykonuje przebieg do raportu; przeglądarka dostaje stop na każdej ścieżce po starcie.</summary>
-    public async Task<SmokeReport> RunAsync(IAppHostPort host)
+    public async Task<SmokeReport> RunAsync(IAppHostPort host, IWindowManagerPort windowManager)
     {
         ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(windowManager);
 
-        host.Start(flow.Begin());
-        var deadline = new CancellationTokenSource(SmokeFlow.HelloTimeout, time);
+        var started = time.GetTimestamp();
+        TimeSpan Now() => time.GetElapsedTime(started);
+
+        TimeSpan? wakeAt = null;
+        CancellationTokenSource? deadline = null;
         try
         {
+            var step = flow.Begin(Now());
             while (true)
             {
-                SmokeFlowStep step;
-                try
-                {
-                    step = flow.Handle(await _inbox.Reader.ReadAsync(deadline.Token).ConfigureAwait(false));
-                }
-                catch (OperationCanceledException)
-                {
-                    step = flow.DeadlinePassed();
-                }
-
                 if (step.Report is { } report)
                 {
                     return report;
                 }
 
-                if (step.Stop is { } stop)
+                // Termin przed komendami: wynik komendy nie może wyprzedzić swojego terminu.
+                if (step.WakeAt is { } at && (at != wakeAt || deadline!.IsCancellationRequested))
                 {
-                    // Termin przed komendą: wynik stopu nie może wyprzedzić swojego terminu.
-                    deadline.Dispose();
-                    deadline = new CancellationTokenSource(stopTimeout, time);
-                    host.Stop(stop);
+                    deadline?.Dispose();
+                    wakeAt = at;
+                    var delay = at - Now();
+                    deadline = new CancellationTokenSource(delay > TimeSpan.Zero ? delay : TimeSpan.Zero, time);
                 }
+
+                Execute(step.Commands, host, windowManager);
+
+                IOrchestratorMessage? message;
+                try
+                {
+                    message = await _inbox.Reader.ReadAsync(deadline?.Token ?? CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    message = null;
+                }
+
+                step = message is null ? flow.Wake(Now()) : flow.Handle(message, Now());
             }
         }
         finally
         {
-            deadline.Dispose();
+            deadline?.Dispose();
+        }
+    }
+
+    /// <summary>Komendy hosta idą do hosta, okienne do WindowManagera (AD-15); porty nie rzucają.</summary>
+    private static void Execute(IReadOnlyList<Command> commands, IAppHostPort host, IWindowManagerPort windowManager)
+    {
+        foreach (var command in commands)
+        {
+            switch (command)
+            {
+                case StartApp start:
+                    host.Start(start);
+                    break;
+                case StopApp stop:
+                    host.Stop(stop);
+                    break;
+                case SendPageAction action:
+                    host.SendAction(action);
+                    break;
+                case SendPageBack back:
+                    host.SendBack(back);
+                    break;
+                case SendPagePrepareClose prepare:
+                    host.SendPrepareClose(prepare);
+                    break;
+                case WindowCommand window:
+                    windowManager.Execute(window);
+                    break;
+
+                // Automat nie daje innych komend; wyjątek tutaj zostawiłby uruchomioną przeglądarkę bez stopu.
+            }
         }
     }
 }

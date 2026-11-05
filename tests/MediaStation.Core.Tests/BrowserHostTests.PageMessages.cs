@@ -306,9 +306,27 @@ public partial class BrowserHostTests
         Assert.Equal(root, screen.Data["root"]);
         Assert.Equal(3, screen.Data.Count);
 
-        // Tylko log: strona nie dokłada Orchestratorowi żadnego faktu.
+        // Po wpisie fakt dla trybu `--smoke` (story 7.23); fakty cyklu życia się nie zmieniają, a Orchestrator go ignoruje.
+        await Eventually(() => h.PostedAll.Any(message => message is PageScreenReported));
+        Assert.Equal(new PageScreenReported(AppId, new PageScreen(Enum.Parse<PageScreenName>(name, ignoreCase: true), root)), h.PostedAll[^1]);
         Assert.Equal(2, h.Posted.Count);
+        Assert.Equal(0, h.SessionReadyCount);
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageMessageRejected");
+    }
+
+    [Fact]
+    public async Task Bad_screen_posts_no_screen_fact()
+    {
+        using var h = new Harness();
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        h.Transport.PushBinding("__msBridge", """{"v":1,"type":"screen","id":null,"payload":{"name":"other","root":true}}""");
+        await h.WaitLog("pageMessageRejected");
+        h.Transport.PushBinding("__msBridge", HelloPayload);
+        await h.WaitLog("pageHello");
+
+        Assert.DoesNotContain(h.PostedAll, message => message is PageScreenReported);
     }
 
     [Theory]
@@ -449,5 +467,121 @@ public partial class BrowserHostTests
         await Task.Delay(100, Ct);
 
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "bindingRefreshFailed");
+    }
+
+    // ── media [story 7.23] ────────────────────────────────────────────────────
+
+    private static string MediaEnvelope(string payload, string id = "null") => $$"""{"v":1,"type":"media","id":{{id}},"payload":{{payload}}}""";
+
+    [Theory]
+    [InlineData("""{"height":1080,"keySystem":"com.microsoft.playready.recommendation"}""", 1080, "com.microsoft.playready.recommendation")]
+    [InlineData("""{"height":0,"keySystem":null}""", 0, null)]
+    [InlineData("""{"height":2160,"keySystem":"com.widevine.alpha","extra":1}""", 2160, "com.widevine.alpha")]
+    public void Media_is_parsed(string payload, int height, string? keySystem)
+    {
+        var parsed = PageProtocol.Parse(MediaEnvelope(payload));
+
+        Assert.Equal(new PageMedia(height, keySystem), parsed.Media);
+        Assert.Null(parsed.Reason);
+        Assert.Null(parsed.Hello);
+        Assert.Null(parsed.Screen);
+        Assert.Null(parsed.Playback);
+        Assert.Null(parsed.TextFocus);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"x\"")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"height":1080}""")]
+    [InlineData("""{"keySystem":null}""")]
+    [InlineData("""{"height":null,"keySystem":null}""")]
+    [InlineData("""{"height":-1,"keySystem":null}""")]
+    [InlineData("""{"height":1080.5,"keySystem":null}""")]
+    [InlineData("""{"height":720.0,"keySystem":null}""")]
+    [InlineData("""{"height":"1080","keySystem":null}""")]
+    [InlineData("""{"height":1e999,"keySystem":null}""")]
+    [InlineData("""{"height":1080,"keySystem":""}""")]
+    [InlineData("""{"height":1080,"keySystem":"  "}""")]
+    [InlineData("""{"height":1080,"keySystem":5}""")]
+    [InlineData("""{"Height":1080,"keySystem":null}""")]
+    [InlineData("""{"height":1080,"height":720,"keySystem":null}""")]
+    public void Media_payload_that_is_not_the_record_is_rejected(string payload)
+    {
+        var parsed = PageProtocol.Parse(MediaEnvelope(payload));
+
+        Assert.Equal("payload", parsed.Reason);
+        Assert.Null(parsed.Media);
+    }
+
+    [Fact]
+    public void Media_with_an_id_is_rejected_as_id()
+    {
+        Assert.Equal("id", PageProtocol.Parse(MediaEnvelope("""{"height":1080,"keySystem":null}""", "\"7\"")).Reason);
+        Assert.Equal("id", PageProtocol.Parse(MediaEnvelope("\"x\"", "\"7\"")).Reason);
+        Assert.Equal("envelope", PageProtocol.Parse(MediaEnvelope("""{"height":1080,"keySystem":null}""", "\"\"")).Reason);
+        Assert.Equal("type", PageProtocol.Parse("""{"v":1,"type":"Media","id":null,"payload":{"height":1080,"keySystem":null}}""").Reason);
+    }
+
+    [Fact]
+    public async Task Media_fact_is_logged_and_posted_without_ending_anything()
+    {
+        using var h = new Harness();
+        await Started(h);
+
+        h.Transport.PushBinding("__msBridge", MediaEnvelope("""{"height":1080,"keySystem":"com.microsoft.playready.recommendation","x":"tajne"}"""));
+        var entry = await h.WaitLog("pageMedia");
+        await Eventually(() => h.PostedAll.Any(message => message is PageMediaReported));
+
+        Assert.Equal(LogLevel.Info, entry.Level);
+        Assert.Equal("browser", entry.Src);
+        Assert.Equal(["appId", "height", "keySystem"], entry.Data!.Keys);
+        Assert.Equal(AppId, entry.Data["appId"]);
+        Assert.Equal(1080, entry.Data["height"]);
+        Assert.Equal("com.microsoft.playready.recommendation", entry.Data["keySystem"]);
+        Assert.Equal(new PageMediaReported(AppId, new PageMedia(1080, "com.microsoft.playready.recommendation")), h.PostedAll[^1]);
+        Assert.Equal(2, h.Posted.Count);
+        Assert.Equal(0, h.SessionReadyCount);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageMessageRejected");
+    }
+
+    [Theory]
+    [InlineData("""{"height":-1,"keySystem":null}""", "null", "payload")]
+    [InlineData("""{"height":1080,"keySystem":""}""", "null", "payload")]
+    [InlineData("""{"height":1080,"keySystem":null}""", "\"7\"", "id")]
+    public async Task Bad_media_is_rejected_without_an_event(string payload, string id, string reason)
+    {
+        using var h = new Harness();
+        await Started(h);
+
+        h.Transport.PushBinding("__msBridge", MediaEnvelope(payload, id));
+        var rejected = await h.WaitLog("pageMessageRejected");
+        await LoopIsAlive(h);
+
+        Assert.Equal(LogLevel.Warn, rejected.Level);
+        Assert.Equal(reason, rejected.Data!["reason"]);
+        Assert.DoesNotContain(h.PostedAll, message => message is PageMediaReported);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageMedia");
+    }
+
+    // Fakty `screen` i `media` mogą przyjść ze starego dokumentu, więc czekanie po reloadzie kończy dopiero `hello` nowego.
+    [Theory]
+    [InlineData("""{"v":1,"type":"screen","id":null,"payload":{"name":"browse","root":true}}""", "pageScreen")]
+    [InlineData("""{"v":1,"type":"media","id":null,"payload":{"height":1080,"keySystem":null}}""", "pageMedia")]
+    public async Task Screen_and_media_during_the_wait_after_a_reload_do_not_end_it(string payload, string msg)
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameLoaderId = "L2" };
+        h.Reconnects.Enqueue(next);
+        await StartOnDocument(h);
+        var reloadAt = await ReconnectAndReload(h, h.Transport, next);
+        await h.WaitLog("pageReloaded");
+
+        next.PushBinding("__msBridge", payload);
+        await h.WaitLog(msg);
+
+        var lost = await AssertLostExactlyAtTheDeadline(h, reloadAt, posted: h.Posted.Count);
+        Assert.Equal("helloTimeout", lost.Data!["reason"]);
     }
 }

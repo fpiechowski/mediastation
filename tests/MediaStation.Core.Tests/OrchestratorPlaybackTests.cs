@@ -78,6 +78,36 @@ public class OrchestratorPlaybackTests
         Assert.Equal(expected, StateOf(orchestrator.Handle(new OrchestratorStarted()).Snapshot!, "netflix"));
     }
 
+    // Fakty `PageScreenReported` i `PageMediaReported` czyta tryb --smoke (story 7.23); tryb główny nie może się od nich zmienić.
+    [Theory]
+    [InlineData("notRunning", AppLifecycleState.NotRunning)]
+    [InlineData("starting", AppLifecycleState.Starting)]
+    [InlineData("foreground", AppLifecycleState.Foreground)]
+    [InlineData("background", AppLifecycleState.Background)]
+    [InlineData("stopping", AppLifecycleState.Stopping)]
+    [InlineData("failed", AppLifecycleState.Failed)]
+    public void Screen_and_media_facts_change_no_state_and_give_no_commands(string state, AppLifecycleState expected)
+    {
+        var withFacts = In(state);
+        var without = In(state);
+
+        AssertNone(withFacts.Handle(new PageScreenReported("netflix", new PageScreen(PageScreenName.Watch, false))));
+        AssertNone(withFacts.Handle(new PageScreenReported("netflix", new PageScreen(PageScreenName.Limit, true))));
+        AssertNone(withFacts.Handle(new PageScreenReported("plex", new PageScreen(PageScreenName.Browse, true))));
+        AssertNone(withFacts.Handle(new PageMediaReported("netflix", new PageMedia(1080, "com.microsoft.playready.recommendation"))));
+        AssertNone(withFacts.Handle(new PageMediaReported("netflix", new PageMedia(0, null))));
+
+        // Następny krok ma te same komendy z tymi samymi `cmdId` i ten sam snapshot co bez faktów, więc fakty niczego nie dołożyły.
+        var a = without.Handle(new OrchestratorStarted());
+        var b = withFacts.Handle(new OrchestratorStarted());
+        Assert.Equal(a.Commands.Select(ContractJson.SerializeEnvelope), b.Commands.Select(ContractJson.SerializeEnvelope));
+        Assert.Equal(ContractJson.Serialize(a.Snapshot!), ContractJson.Serialize(b.Snapshot!));
+        Assert.Equal(expected, StateOf(b.Snapshot!, "netflix"));
+
+        var next = new SystemResumed("PBT_APMRESUMEAUTOMATIC");
+        Assert.Equal(without.Handle(next).Commands.Select(ContractJson.SerializeEnvelope), withFacts.Handle(next).Commands.Select(ContractJson.SerializeEnvelope));
+    }
+
     private static AppSnapshot Netflix(OrchestratorResult result) => Netflix(Assert.IsType<ShellSnapshot>(result.Snapshot));
 
     private static AppSnapshot Netflix(ShellSnapshot snapshot) => snapshot.Apps.Single(app => app.AppId == "netflix");

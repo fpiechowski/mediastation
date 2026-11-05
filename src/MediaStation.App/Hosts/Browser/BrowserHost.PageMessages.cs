@@ -97,6 +97,7 @@ internal sealed partial class BrowserHost
         }
 
         // Bez PageAnswered: `screen` może przyjść ze starego dokumentu, a czekanie po reloadzie kończy dopiero `hello` nowego.
+        // Fakt po wpisie: czyta go tryb `--smoke` (AD-13), a Orchestrator go ignoruje.
         if (parsed.Screen is { } screen)
         {
             _log.Info(Src, "pageScreen", new Dictionary<string, object?>
@@ -105,6 +106,20 @@ internal sealed partial class BrowserHost
                 ["name"] = JsonNamingPolicy.CamelCase.ConvertName(screen.Name.ToString()),
                 ["root"] = screen.Root,
             });
+            _post(new PageScreenReported(session.AppId, screen));
+            return;
+        }
+
+        // Bez PageAnswered, jak `screen`: fakt może przyjść ze starego dokumentu. Czyta go tryb `--smoke` (AD-13), a Orchestrator go ignoruje.
+        if (parsed.Media is { } media)
+        {
+            _log.Info(Src, "pageMedia", new Dictionary<string, object?>
+            {
+                ["appId"] = session.AppId,
+                ["height"] = media.Height,
+                ["keySystem"] = media.KeySystem,
+            });
+            _post(new PageMediaReported(session.AppId, media));
             return;
         }
 
