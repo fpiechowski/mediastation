@@ -839,7 +839,7 @@ origin: spec-deferred 1681248fbd4c
 location: web/page/runtime/focus.ts, `sideways` (przypuszczenie); ten plan zabrania zmian w tym pliku
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ok-pomija-czoowke-i-przechodzi-do-nastepnego-odcink-plan.md`
 severity: high
-reason: `tools/check-netflix-dpad.ps1`, krok 5, ran on UM760: `right-8` idx -1, `onScreen` false, `left-1` -7 kart, `left-settled` poza ekranem (dowody 20261101-012913, 013950). Bundle z `fa02bc6` oblewa tak samo 5 razy (dowody 20261101-015323), więc kod tego wpisu tego nie powoduje, ale stan konta najpewniej tak: 22 s gry na odcinku `-IntroEpisodeId` mogło dodać wpis „kontynuuj oglądanie”, nie jest to dowiedzione. Rząd 0 z przyciskiem był wcześniej `standard-card` (dowody 20261101-011545). Przyczyna w silniku nie jest potwierdzona. Do czasu naprawy kontrola kończy się kodem 1.
+reason: `tools/check-netflix-dpad.ps1`, krok 5, ran on UM760: `right-8` idx -1, `onScreen` false, `left-1` -7 kart, `left-settled` poza ekranem (dowody 20261101-012913, 013950). Bundle z `fa02bc6` oblewa tak samo 5 razy (dowody 20261101-015323), więc kod tego wpisu tego nie powoduje, ale stan konta najpewniej tak: 22 s gry na odcinku `-IntroEpisodeId` mogło dodać wpis „kontynuuj oglądanie”, nie jest to dowiedzione. Rząd 0 z przyciskiem był wcześniej `standard-card` (dowody 20261101-011545). Przyczyna w silniku nie jest potwierdzona. Do 7.26 kontrola kończyła się przez to kodem 1. Od 7.26 kroki 5–7 są na `$ExcludedSteps` pod DW-94, więc ich problemy nie ustalają już kodu wyjścia; wpis obejmuje też problemy kroków 6 i 7 (przytrzymana strzałka, `modal-closed`). Ran on UM760 2026-11-05, dowody 20261105-215009 i 20261105-220046: kroki 5–7 `excluded-passed`, DW-94 się nie odtworzył.
 status: open
 
 ### DW-95: Przycisk „Pomiń czołówkę” nie ma dowodu na żywo, a `-IntroEpisodeId` z planowania nie ma go w profilu kontroli.
@@ -856,7 +856,8 @@ location: tools/check-netflix-dpad.ps1, werdykt
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ok-pomija-czoowke-i-przechodzi-do-nastepnego-odcink-plan.md`
 severity: high
 reason: Kod 1 z tymi samymi 5 problemami w przebiegach 012913, 013950, 015323 i 022411. Do naprawy kroku 5 trzeba porównywać listę problemów w dowodach, a nie sam kod wyjścia.
-status: open
+status: done 2026-11-05
+resolution: ticket 7.26, exclusion list in tools/check-netflix-dpad.ps1 (`$ExcludedSteps`: steps 5, 6, 7 with DW-94); problems are attributed to their step by `Enter-Step`, an excluded step's problems go to the evidence and the verdict but not into the exit code, and the pure `Get-DpadVerdict` is covered by `tools/check-dpad-verdict.ps1`. Ran on UM760 2026-11-05: `tools/check-dpad-verdict.ps1` exit 0; live run exit 0 (evidence 20261105-215009), live run with `-BreakStep 8` exit 1 (evidence 20261105-220046). DW-94 stays open; entry 27 empties the list.
 
 ### DW-97: Przyczyna braku przycisku czołówki w przebiegu kontroli nie jest znana.
 origin: spec-deferred ed7575e5488c
@@ -1082,4 +1083,19 @@ location: AGENTS.md:16
 source_spec: `tickets/epic-netflix-dpad/tickets/story-refactor-sweep-plan.md`
 severity: low
 reason: tools/check-smoke.ps1:278-291 Get-LiveBlocker returns a blocker string at the deadline, and the callers (L506, L543) turn it into a notApplicable step. tools/pause-measure.ps1:371-375 Get-ForegroundLockState returns 'dead' for a file without JSON that is older than 5 s, a fourth free case the bullet leaves out; the checks treat such a file as held until -LockWaitMinutes runs out. The fix edits an agent-context file, so it is deferred.
+status: open
+
+### DW-126: In one of 66 live runs of tools/check-netflix-dpad.ps1, step 13a let one keydown reach the page (OK on a card, then the Back key of input.json 400 ms later), so the hook did not swallow that key.
+origin: spec-deferred 6034a3f6d613
+location: tools/check-netflix-dpad.ps1, step 13a (Assert-PageSilent before-back-title); product key hook
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kod-wyjscia-kontroli-d-pada-znow-jest-bramka-regresji-z-jawn-plan.md`
+reason: Ran on UM760 2026-11-05, evidence netflix-dpad-evidence-20261105-221850: `[13] before-back-title: the page saw keydown x1`, exit 1. The step logged `injected ok on the card` at 22:26:19.274, `injected back, back-modal` at 22:26:19.682, then the problem at 22:26:21.868. None of the 65 other evidence folders has a "saw keydown" problem. The next two runs on the same code (20261105-222838 with -BreakStep 8, 20261105-223857) had no step-13 problem. This change touches only tools/, so the stray key comes from the product or the environment. It is not reproduced; a repeat of the run would settle the frequency.
+status: open
+
+### DW-127: The AGENTS.md rule on known red steps still gives "step 5 of tools/check-netflix-dpad.ps1, DW-96" as its example of a step named in the plan. The exclusion now lives in the script's `$ExcludedSteps`
+origin: spec-deferred e86528cf575d
+location: AGENTS.md:16
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kod-wyjscia-kontroli-d-pada-znow-jest-bramka-regresji-z-jawn-plan.md`
+severity: low
+reason: AGENTS.md:16, the "Acceptance and verification" bullet: "A live check (`tools/check-*`) with a known red step is excluded from its verdict explicitly: name the step and its DW entry in the plan (e.g. step 5 of `tools/check-netflix-dpad.ps1`, DW-96) ...". Since 7.26, tools/check-netflix-dpad.ps1 holds the one list `$ExcludedSteps` with steps 5, 6 and 7 under DW-94, and DW-96 has status done. An agent that follows the bullet cites a closed DW and step 5 only, and may name the exclusion only in its plan instead of in the list. No open DW entry covers this bullet; DW-122, DW-124 and DW-125 cover the foreground.lock bullet. Found by blind-hunter and intent-alignment in the follow-up review of 7.26 (2026-11-06). The fix edits an agent-context file, so it is deferred.
 status: open
