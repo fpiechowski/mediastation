@@ -678,6 +678,7 @@ source_spec: `tickets/epic-netflix-dpad/tickets/spike-transport-host-strona-bez-
 severity: medium
 reason: Sonda rozstrzygnęła regułę 6 na Netfliksie (`handled`, `null`, nawigacja bez `null`), więc wiersz Deferred o dokumencie przy adopcji zniknął, a AD-10 i AD-1 opisują zachowanie, którego kod jeszcze nie ma. Do tego czasu zostaje dzisiejsze ryzyko: okno to czas restartu, ratunek to AppMenu. Dowód o nawigacji jest wąski: po 3 próby na nawigację, bez zapisu, który dokument odpowiedział, tylko `/browse` i okno widoczne, a kosztowny przypadek to `/watch` w `Background`, gdzie reload wznawia odcinek. Budowa tego pytania ma to sprawdzić.
 status: open
+ticket: `_bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/tickets/tickets.toml`, wpis 32 (decyzja użytkownika 2026-11-05: AD-10 „Adopcja” zostaje i jest do zbudowania; open do zbudowania)
 
 ### DW-73: Odbiór epic-netflix-dpad ma sprawdzić na żywo to, czego spike transportu nie zmierzył, a co memlog odsyła do odbioru.
 origin: spec-deferred 0ba2f8b61753
