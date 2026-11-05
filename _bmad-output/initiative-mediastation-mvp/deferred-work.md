@@ -618,7 +618,8 @@ location: AGENTS.md:16
 source_spec: `tickets/epic-netflix-dpad/tickets/spike-start-wielogodzinnego-pomiaru-pauzy-netflixa-plan.md`
 severity: low
 reason: Invoke-Install registers a one-shot task and nothing unregisters it before entry 24, so the sentence stays true on paper after the end row. The lock is gone by then, so no check blocks; only the sentence misleads.
-status: open
+status: done 2026-11-05
+resolution: story 7.24 unregistered `MediaStation-PauseMeasure` after reading `results-full.jsonl` (ran on UM760, `Get-ScheduledTask 'MediaStation-PauseMeasure*'` returns nothing), so the line's condition "while the scheduled task exists" no longer holds. The line itself stays for DW-64.
 
 ### DW-66: Żaden komentarz pod Hosts/Browser nie podaje kolejności blokad host → sesja, a dwa pola `_gate` leżą teraz w osobnych plikach.
 origin: spec-deferred 5436c1ffbea8
@@ -913,7 +914,7 @@ origin: spec-deferred faa6a0e970fb
 location: tools/check-netflix-pause.ps1; web/page/runtime/paused-reload.ts; _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad.md
 source_spec: `tickets/epic-netflix-dpad/tickets/story-page-error-przeadowuje-watch-id-bez-samodzielnego-wznowienia-plan.md`
 severity: low
-reason: Żywa kontrola wstawia widok błędu do zdrowego odtwarzacza, bo prawdziwy D7361 zmierzono tylko po 30 min `SW_HIDE`, a produkt i kontrole go nie używają. Zepsuty stan odtwarzacza i kolejność OK, błąd, drugie OK nie są więc sprawdzone. Produkt może nigdy nie dać D7361 po minimalizacji; wynik wpisu 24 (R12) powie, czy pomiar wielogodzinny go wywołał. Do sprawdzenia: na pierwszym planie ze słuchu, czy dźwięk przebija się po reloadzie (próbki co 0,5 s: 0 z 88 grających, ale drzewo nie jest wtedy wyciszone); po reloadzie w tle powrót z kafelka pokazuje czarny ekran przy stojącym `t` i `readyState` 4, tak samo jak krok 7 z wpisu 17, więc czy widać, że trzeba nacisnąć OK; Back z przeładowanego odcinka otwartego z karty, czyli z adresu z parametrami, wraca na `/browse` bez ponownego startu tytułu (żywo zmierzony tylko `history.length` bez zmian, Back na takim dokumencie nie był naciśnięty).
+reason: Żywa kontrola wstawia widok błędu do zdrowego odtwarzacza, bo prawdziwy D7361 zmierzono tylko po 30 min `SW_HIDE`, a produkt i kontrole go nie używają. Zepsuty stan odtwarzacza i kolejność OK, błąd, drugie OK nie są więc sprawdzone. Produkt może nigdy nie dać D7361 po minimalizacji: wynik wpisu 24 (R12, ran on UM760) to 240 i 252 min pauzy w zminimalizowanym oknie bez D7361 i bez żadnego ekranu błędu, z wznowieniem bez błędu, więc pomiar wielogodzinny go nie wywołał. Do sprawdzenia: na pierwszym planie ze słuchu, czy dźwięk przebija się po reloadzie (próbki co 0,5 s: 0 z 88 grających, ale drzewo nie jest wtedy wyciszone); po reloadzie w tle powrót z kafelka pokazuje czarny ekran przy stojącym `t` i `readyState` 4, tak samo jak krok 7 z wpisu 17, więc czy widać, że trzeba nacisnąć OK; Back z przeładowanego odcinka otwartego z karty, czyli z adresu z parametrami, wraca na `/browse` bez ponownego startu tytułu (żywo zmierzony tylko `history.length` bez zmian, Back na takim dokumencie nie był naciśnięty).
 status: open
 
 ### DW-105: Odbiór epiki na UM760 ma sprawdzić, czy zamknięcie z `/watch` zwalnia slot planu od razu, bez kilkuminutowego trzymania ekranu.
@@ -1049,4 +1050,19 @@ origin: spec-deferred c03a5b000356
 location: src/MediaStation.Core/Smoke/SmokeFlow.cs (CheckWatching, MinHeight)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-smoke-netflix-przechodzi-profil-odtwarzanie-pauze-i-back-plan.md`
 reason: Niesprawdzone. Rozstrzyga pomiar videoWidth/videoHeight tytułu 2.39:1 na Netflixie w Edge na UM760 (czy Netflix koduje pasy w obrazie, czy tnie kadr). PageMedia nie ma width.
+status: open
+
+### DW-122: The AGENTS.md foreground.lock line still describes the pause-measure task, which entry 24 removed.
+origin: spec-deferred 5879cb037afd
+location: AGENTS.md:16
+source_spec: `tickets/epic-netflix-dpad/tickets/story-wynik-pomiaru-pauzy-i-fixture-y-nowych-ekranow-bedu-plan.md`
+severity: low
+reason: The line starts "While the scheduled task MediaStation-PauseMeasure exists", and the task is gone (Get-ScheduledTask returns nothing, ran on UM760, 2026-11-05), so every later agent reads a rule that cannot apply. Removing the line or marking the measurement finished edits an agent-context file, so it belongs to the sweep together with DW-64.
+status: open
+
+### DW-123: The multi-hour pause is unmeasured mid-episode, with minutes of playback after the resume, and with the display off.
+origin: spec-deferred 4d17b48cfed2
+location: tools/pause-measure.ps1 (results-full.jsonl, 2026-10-30)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-wynik-pomiaru-pauzy-i-fixture-y-nowych-ekranow-bedu-plan.md`
+reason: Both variants of results-full.jsonl paused at about 946 s of a 978.6 s episode, so after the 4 h hold the episode played only about 33 s before it ended, and the +90 s sample saw the end of the episode, not steady playback. The runner sets ES_DISPLAY_REQUIRED (tools/pause-measure.ps1:98), so a hold with the TV or monitor off was never measured. Settled by a multi-hour pause mid-episode on UM760, with the screen allowed to turn off, followed by several minutes of playback after OK (epic acceptance).
 status: open
