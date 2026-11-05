@@ -10,6 +10,12 @@ internal sealed partial class BrowserHost
     private sealed class Session(string appId, bool adopted = false)
     {
         private readonly CancellationTokenSource _stop = new();
+
+        /// <summary>
+        /// <c>_gate</c> sesji, osobny od <c>_gate</c> hosta (<see cref="BrowserHost._gate"/>). Kolejność blokad jest zawsze
+        /// <c>_gate</c> hosta → <c>_gate</c> sesji: host może wołać metody sesji pod swoim zamkiem (watcher wyjścia woła
+        /// <see cref="TryMarkExited"/>), a sesja nie trzyma odniesienia do hosta, więc pod tym zamkiem nie bierze zamka hosta.
+        /// </summary>
         private readonly object _gate = new();
 
         /// <summary>Bieżący kanał CDP; <c>null</c> przed połączeniem, w trakcie zerwania i po porażce setupu.</summary>

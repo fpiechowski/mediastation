@@ -67,6 +67,7 @@ if (-not ('BrowserErrors.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+[DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
 [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
 [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
@@ -180,6 +181,8 @@ function Get-Geometry {
 function Save-Evidence {
     param([string]$Stage, [IntPtr]$Window, [hashtable]$Extra = @{})
     $png = Join-Path $evidenceDir ('{0}.png' -f $Stage)
+    # Physical pixels for the capture only (-4 = per monitor v2), as in check-netflix-pause.ps1: an unaware process on a 200% screen gets the top left quarter (DW-76, DW-120).
+    $dpiBefore = $native::SetThreadDpiAwarenessContext([IntPtr](-4))
     try {
         Add-Type -AssemblyName System.Drawing -ErrorAction Stop
         $left = $native::GetSystemMetrics(76); $top = $native::GetSystemMetrics(77)
@@ -190,6 +193,7 @@ function Save-Evidence {
         $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
         $graphics.Dispose(); $bitmap.Dispose()
     } catch { $problems.Add("${Stage}: screenshot failed: $($_.Exception.Message)"); $png = $null }
+    finally { [void]$native::SetThreadDpiAwarenessContext($dpiBefore) }
     $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Stage; screenshot = $png; geometry = (Get-Geometry -Window $Window); foreground = (Get-ForegroundPid); iconic = $native::IsIconic($Window); visible = $native::IsWindowVisible($Window) }
     foreach ($key in $Extra.Keys) { $record[$key] = $Extra[$key] }
     Add-Jsonl -Record $record

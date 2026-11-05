@@ -157,14 +157,22 @@ function Wait-ForegroundLock {
 }
 
 function Get-RunEntries {
+    # The run's start line is in the newest log file or, after a UTC midnight, in the one before it (DW-92): then the
+    # entries are the older file from the start line on, followed by the whole newest file. At most 2 files are read,
+    # because a check run never spans two midnights.
     param([int]$ProcessId, [string]$Msg = '')
-    $path = Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 1
-    $stream = [System.IO.File]::Open($path.FullName, 'Open', 'Read', 'ReadWrite')
-    try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-    $lines = $text -split "`n"
+    $files = @(Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 2)
+    if ($files.Count -eq 0) { throw "no mediastation-*.jsonl in $LogsDir" }
+    $lines = @()
     $startAt = -1
-    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
-        if ($lines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -eq $ProcessId) { $startAt = $i; break }
+    for ($f = $files.Count - 1; $f -ge 0 -and $startAt -lt 0; $f--) {
+        $stream = [System.IO.File]::Open($files[$f].FullName, 'Open', 'Read', 'ReadWrite')
+        try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
+        $fileLines = $text -split "`n"
+        for ($i = $fileLines.Count - 1; $i -ge 0; $i--) {
+            if ($fileLines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -eq $ProcessId) { $startAt = $i; break }
+        }
+        $lines = @($fileLines) + @($lines)
     }
     $entries = @()
     if ($startAt -ge 0) {

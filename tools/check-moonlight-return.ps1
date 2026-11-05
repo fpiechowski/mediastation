@@ -55,6 +55,7 @@ public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+[DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
@@ -177,13 +178,19 @@ function Save-Shot {
         return 'iconic'
     }
 
-    $rect = New-Object MoonlightReturn.Native+RECT
-    [void]$native::GetWindowRect($Handle, [ref]$rect)
-    $width = [Math]::Max(1, $rect.Right - $rect.Left)
-    $height = [Math]::Max(1, $rect.Bottom - $rect.Top)
-    $full = New-Object System.Drawing.Bitmap $width, $height
-    $graphics = [System.Drawing.Graphics]::FromImage($full)
-    $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $full.Size)
+    # Physical pixels for the rect and the capture only (-4 = per monitor v2), as in check-netflix-pause.ps1: an unaware
+    # process on a 200% screen gets a logical rect and the top left quarter of the window (DW-120).
+    $dpiBefore = $native::SetThreadDpiAwarenessContext([IntPtr](-4))
+    try {
+        $rect = New-Object MoonlightReturn.Native+RECT
+        [void]$native::GetWindowRect($Handle, [ref]$rect)
+        $width = [Math]::Max(1, $rect.Right - $rect.Left)
+        $height = [Math]::Max(1, $rect.Bottom - $rect.Top)
+        $full = New-Object System.Drawing.Bitmap $width, $height
+        $graphics = [System.Drawing.Graphics]::FromImage($full)
+        $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $full.Size)
+    }
+    finally { [void]$native::SetThreadDpiAwarenessContext($dpiBefore) }
     $small = New-Object System.Drawing.Bitmap $full, 480, 270
     $path = Join-Path $ShotsDir ($Name + '.png')
     $small.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)

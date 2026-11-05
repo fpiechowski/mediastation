@@ -21,8 +21,8 @@ internal sealed partial class BrowserHost
                 await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
 
                 // DW-3: wyjście zgłasza ten, kto pierwszy zaznaczy zamykanie; Stop po nim nie wysyła drugiego faktu.
-                // Zajęcie, wyrejestrowanie i ProcessExited w jednej sekcji pod `_gate`: Stop, który widzi zgłoszone
-                // wyjście (wpis albo flagę sesji, oba czytane pod `_gate`), wysyła swój wynik zawsze po tym fakcie.
+                // Zajęcie, wyrejestrowanie i ProcessExited w jednej sekcji pod `_gate` hosta: Stop, który widzi zgłoszone
+                // wyjście (wpis albo flagę sesji, oba czytane pod `_gate` hosta), wysyła swój wynik zawsze po tym fakcie.
                 // `_post` tylko wkłada do kolejki pętli, więc nie blokuje pod zamkiem.
                 CdpSession? cdp;
                 lock (_gate)
@@ -73,7 +73,7 @@ internal sealed partial class BrowserHost
             {
                 await StopSessionAsync(session).ConfigureAwait(false);
 
-                // Flaga pod `_gate`: watcher ustawia ją i wysyła ProcessExited w jednej sekcji, więc widziana flaga
+                // Flaga pod `_gate` hosta: watcher ustawia ją i wysyła ProcessExited w jednej sekcji, więc widziana flaga
                 // znaczy, że fakt już jest w kolejce przed CommandCompleted tego stopu.
                 lock (_gate)
                 {

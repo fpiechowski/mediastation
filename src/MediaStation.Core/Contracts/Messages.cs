@@ -79,8 +79,10 @@ public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid) : E
 public sealed record ProcessExited(string AppId) : Event;
 
 /// <summary>
-/// Połączenie CDP z przeglądarką aplikacji nie wróciło w <c>cdpReconnectTimeout</c> (AD-10): BrowserHost raportuje
-/// fakt po nieudanym reconnecie. W <c>Starting</c>, <c>Foreground</c> i <c>Background</c> Orchestrator przechodzi
+/// Host stracił działający most CDP ze stroną aplikacji albo go nie dostał (AD-10). BrowserHost raportuje fakt
+/// w trzech przypadkach: reconnect nie wrócił w <c>cdpReconnectTimeout</c>; reconnect się udał, ale przeładowany
+/// dokument nie wysłał <c>hello</c> w <c>cdpReconnectTimeout</c> liczonym od reloadu; adopcja nie dostała CDP,
+/// choć korzeń przeglądarki żyje. W <c>Starting</c>, <c>Foreground</c> i <c>Background</c> Orchestrator przechodzi
 /// wtedy w <c>Failed</c>; poza żywym cyklem fakt jest ignorowany.
 /// </summary>
 public sealed record CdpLost(string AppId) : Event;
