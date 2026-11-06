@@ -1,0 +1,28 @@
+# DO NOT EDIT -- overwritten on every update.
+#
+# Customization surface for fp-orchestrator.
+# Team overrides:     {project-root}/_bmad/custom/fp-orchestrator.toml
+# Personal overrides: {project-root}/_bmad/custom/fp-orchestrator.user.toml
+#
+# Merge rules: scalars override, arrays append, tables merge key by key,
+# arrays of tables merge by `code` or `id`.
+
+[workflow]
+
+# Instructions run before activation continues.
+activation_steps_prepend = []
+
+# Instructions run after activation, before the role's reference is read.
+activation_steps_append = []
+
+# Standing context for the whole run: literal sentences, or `file:` paths and
+# globs under {project-root} whose contents are loaded as facts.
+persistent_facts = []
+
+# Folder for delegate briefs too long for a prompt (a /goal prompt stays under 4000 characters).
+# %VAR% expands.
+briefs_folder = '%TEMP%\bmad-briefs'
+
+# Checks the Build lead re-runs in a ticket's worktree before merging it: commands, or a condition
+# and its commands in one sentence. Overrides append.
+merge_checks = []

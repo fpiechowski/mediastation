@@ -24,6 +24,10 @@ default:
 #     model: GPT-6.1 Sol
 #     effort: xhigh
 routes:
+  # The Build lead decides blocked gaps and merges each ticket, so it gets more effort than the default.
+  - phrases: ["fp-orchestrator", "Build lead"]
+    model: Opus 5.5
+    effort: high
   - phrases: ["bmad-loop", "bmad-loop-resolve", "bmad-loop-setup", "bmad-loop-sweep"]
     model: Sonnet 5.5
     effort: high

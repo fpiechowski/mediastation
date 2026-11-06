@@ -1,0 +1,10 @@
+# MediaStation values for fp-orchestrator (team override, tracked).
+
+[workflow]
+
+briefs_folder = '%TEMP%\mediastation-briefs'
+
+merge_checks = [
+  "dotnet test",
+  "When the branch changes web/: in web/, `npm ci` if package-lock.json changed, then `npm run contracts`, `npm run typecheck` and `npm test`.",
+]
