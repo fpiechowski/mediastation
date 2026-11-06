@@ -9,11 +9,27 @@
     `Add-ProblemRecord`, `Problem`, `Enter-Step`, the body of the run's top-level catch, the end-of-run `-BreakStep` check,
     the `$verdict =` call) and the `$ExcludedSteps` assignment out of the script's AST and runs synthetic cases, one per
     row of the story's I/O matrix and a few more, printing PASS/FAIL per case. It also checks that no `Note '=== ` step
-    header is left and that the `Enter-Step -Id` literals are unique, with the whole-step ids exactly 1, 2, 3, ... in
-    order, so a header removed between two steps leaves a gap instead of handing its step's problems to the step before.
+    header is left and that the `Enter-Step -Id` literals are unique, with the whole-step ids exactly 1 to 17 in order,
+    so a header removed between two steps leaves a gap instead of handing its step's problems to the step before, and a
+    removed last step leaves the list short.
     It also checks the shape of the script's list: each entry has a `step` matching `^\d+[a-z]?\d*$`, a non-empty `name`
     and a `dw` matching `^DW-\d+$`, with no step twice; an empty list is allowed. Nothing is started, no Netflix, no app,
     no log.
+
+    Since story 7.31 the script dot-sources its helpers and steps from tools/check-netflix-dpad/, one line per file,
+    `. (Join-Path $dpadDir '<name>')`: the helper files at the top level, the step files inside the try, in step order.
+    This self-test reads those lines from the script's AST, in order, and parses each file. The header and id checks
+    above run over the script and then the files in that order, and `$ExcludedSteps` must have exactly one assignment in
+    all of them together, at the top level of the script. The verdict functions, the catch, the end-of-run statements and
+    the `$verdict =` call still come from the script itself. The case `split-files` checks that every listed file exists
+    and parses; that every listed file and the script itself are ASCII without a BOM and have at most 600 lines; that every
+    *.ps1 in the folder is listed exactly once; that `$dpadFiles` of the missing-file check names the same files in the
+    same order; that the script and the helper files have no `Enter-Step`; that each file's first statement is its
+    guard against being run directly; and that no file has a `return` or `exit` at its own top level, which in a
+    dot-sourced file ends only that file while the run goes on with the next one. The `split-files-*` cases run the same
+    check on a copy of the script and its folder under %TEMP% (deleted afterwards): unchanged it reports nothing, and an
+    unlisted file, a removed guard, two names swapped in `$dpadFiles`, a deleted listed file and a top-level `return` in a
+    step file must each be reported.
 
     The cases use their own exclusion list (steps 5, 6 and 7 with DW-94, the list of story 7.26), so they do not depend on
     what the script's list holds today.
@@ -22,6 +38,7 @@
 
 .PARAMETER BreakCase
     Test only: the name of a case whose expectation is turned wrong, to prove that a failing case gives exit code 1.
+    `split-files` lowers its line limit to 0, so every file is too long.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-dpad-verdict.ps1
@@ -48,10 +65,110 @@ foreach ($name in 'Test-StepCovered', 'Find-StepExclusion', 'Get-DpadVerdict', '
     . ([scriptblock]::Create($fn[0].Extent.Text))
 }
 
-# Only the top-level assignment: the list must be one place in the script.
+# The split files (story 7.31): every `. (Join-Path $dpadDir '<name>')` of the script, in source order. A helper file is
+# dot-sourced at the top level, a step file inside the try; any other dot-source is a problem of `split-files`.
+$dpadDir = Join-Path $PSScriptRoot 'check-netflix-dpad'
+$guardPattern = '^if \(\$MyInvocation\.InvocationName -ne ''\.''\) \{ throw ''{0} is dot-sourced by tools/check-netflix-dpad\.ps1; run that script\.'' \}$'
+function Get-EnterStepCalls([System.Management.Automation.Language.Ast]$Ast) {
+    return @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Enter-Step' }, $true))
+}
+
+function Get-SplitFiles {
+    # The files that the script at $MainPath dot-sources from $Dir, in source order, each parsed ($null ast when it is
+    # missing or does not parse), and the problems found on the way.
+    param([string]$MainPath, [string]$Dir)
+    $mainAst = [System.Management.Automation.Language.Parser]::ParseFile($MainPath, [ref]$null, [ref]$null)
+    $runTry = @($mainAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] -and $_.CatchClauses.Count -eq 1 })
+    $problems = New-Object System.Collections.Generic.List[string]
+    $files = New-Object System.Collections.Generic.List[object]
+    foreach ($dot in @($mainAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.InvocationOperator -eq [System.Management.Automation.Language.TokenKind]::Dot }, $true))) {
+        $name = $null
+        $elements = $dot.CommandElements
+        if ($elements.Count -eq 1 -and $elements[0] -is [System.Management.Automation.Language.ParenExpressionAst] -and $elements[0].Pipeline -is [System.Management.Automation.Language.PipelineAst] -and $elements[0].Pipeline.PipelineElements.Count -eq 1) {
+            $join = $elements[0].Pipeline.PipelineElements[0]
+            if ($join -is [System.Management.Automation.Language.CommandAst] -and $join.GetCommandName() -eq 'Join-Path' -and $join.CommandElements.Count -eq 3 -and $join.CommandElements[1].Extent.Text -ceq '$dpadDir' -and $join.CommandElements[2] -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $join.CommandElements[2].StringConstantType -eq 'SingleQuoted') { $name = $join.CommandElements[2].Value }
+        }
+        if ($null -eq $name) { $problems.Add("line $($dot.Extent.StartLineNumber) dot-sources something other than (Join-Path `$dpadDir '<name>'): $($dot.Extent.Text)"); continue }
+        # Where it stands: a statement of the top level, or of the run's try body; nothing deeper.
+        $statement = $dot.Parent
+        $place = if ($statement.Parent -eq $mainAst.EndBlock) { 'helper' } elseif ($runTry.Count -eq 1 -and $statement.Parent -eq $runTry[0].Body) { 'step' } else { 'elsewhere' }
+        if ($place -eq 'elsewhere') { $problems.Add("line $($dot.Extent.StartLineNumber) dot-sources $name neither at the top level nor in the run's try body") }
+        $path = Join-Path $Dir $name
+        $file = [pscustomobject]@{ name = $name; place = $place; line = $dot.Extent.StartLineNumber; path = $path; ast = $null; text = '' }
+        if (-not (Test-Path -LiteralPath $path)) { $problems.Add("$name is missing") }
+        else {
+            $fileTokens = $null
+            $fileErrors = $null
+            $file.ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$fileTokens, [ref]$fileErrors)
+            $file.text = [IO.File]::ReadAllText($path)
+            if ($fileErrors.Count -gt 0) { $problems.Add("${name}: $($fileErrors.Count) parse errors, the first at line $($fileErrors[0].Extent.StartLineNumber): $($fileErrors[0].Message)"); $file.ast = $null }
+        }
+        $files.Add($file)
+    }
+    # Through New-Object: Windows PowerShell 5.1 throws "argument types do not match" on `[pscustomobject]@{ x = @($list) }`.
+    return New-Object PSObject -Property ([ordered]@{ ast = $mainAst; files = [object[]]$files.ToArray(); problems = [string[]]$problems.ToArray() })
+}
+
+function Get-ShapeProblems {
+    # ASCII, no BOM and at most $LineLimit lines.
+    param([string]$Path, [string]$Label, [int]$LineLimit)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $problems.Add("$Label has a BOM") }
+    $text = [System.Text.Encoding]::GetEncoding(28591).GetString($bytes)
+    if ([regex]::IsMatch($text, '[^\x00-\x7F]')) { $problems.Add("$Label is not ASCII") }
+    $lineCount = @($text -split "`r?`n").Count - [int]($text.EndsWith("`n"))
+    if ($lineCount -gt $LineLimit) { $problems.Add("$Label has $lineCount lines, more than $LineLimit") }
+    return [string[]]$problems.ToArray()
+}
+
+function Get-SplitProblems {
+    # Every problem of the split of the script at $MainPath into $Dir: each listed file exists, parses, is ASCII without a
+    # BOM and has at most $LineLimit lines, and so does the script; the folder holds no file that is not listed, none
+    # twice; `$dpadFiles` of the missing-file check names the same files in the same order; only step files enter a step;
+    # each file's first statement is its guard against being run directly; no file has a top-level return or exit.
+    param([string]$MainPath, [string]$Dir, [int]$LineLimit)
+    $split = Get-SplitFiles -MainPath $MainPath -Dir $Dir
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($p in $split.problems) { $problems.Add($p) }
+    $listed = @($split.files | ForEach-Object { $_.name })
+    if ($listed.Count -eq 0) { $problems.Add('the script dot-sources no file of check-netflix-dpad') }
+    if (Test-Path -LiteralPath $Dir) {
+        $onDisk = @(Get-ChildItem -LiteralPath $Dir -Filter '*.ps1' | ForEach-Object { $_.Name })
+        foreach ($name in $onDisk) { if (@($listed | Where-Object { $_ -ceq $name }).Count -ne 1) { $problems.Add("$name is dot-sourced $(@($listed | Where-Object { $_ -ceq $name }).Count) times, expected once") } }
+    }
+    else { $problems.Add("no folder $Dir") }
+    $listAssignment = @($split.ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$dpadFiles' })
+    if ($listAssignment.Count -ne 1) { $problems.Add("$($listAssignment.Count) top-level assignments of `$dpadFiles, expected 1") }
+    else {
+        $checkedNames = @(& ([scriptblock]::Create($listAssignment[0].Right.Extent.Text)))
+        if (($checkedNames -join ' ') -cne ($listed -join ' ')) { $problems.Add("`$dpadFiles [$($checkedNames -join ' ')] is not the dot-source order [$($listed -join ' ')]") }
+    }
+    if (@(Get-EnterStepCalls $split.ast).Count -gt 0) { $problems.Add("the script itself has $(@(Get-EnterStepCalls $split.ast).Count) Enter-Step call(s)") }
+    foreach ($p in @(Get-ShapeProblems -Path $MainPath -Label (Split-Path -Leaf $MainPath) -LineLimit $LineLimit)) { $problems.Add($p) }
+    foreach ($file in @($split.files | Where-Object { $null -ne $_.ast })) {
+        foreach ($p in @(Get-ShapeProblems -Path $file.path -Label $file.name -LineLimit $LineLimit)) { $problems.Add($p) }
+        if ($file.place -eq 'helper' -and @(Get-EnterStepCalls $file.ast).Count -gt 0) { $problems.Add("the helper file $($file.name) has an Enter-Step call") }
+        $first = @($file.ast.EndBlock.Statements | Select-Object -First 1)
+        if ($first.Count -eq 0 -or $first[0].Extent.Text -cnotmatch ($guardPattern.Replace('{0}', [regex]::Escape($file.name)))) { $problems.Add("the first statement of $($file.name) is not its guard") }
+        # Dot-sourced, a return or exit outside every function and script block ends only this file: the run goes on with
+        # the next file, and the steps after it in this file never run, with no problem.
+        foreach ($stop in @($file.ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ReturnStatementAst] -or $n -is [System.Management.Automation.Language.ExitStatementAst] }, $true))) {
+            $owner = $stop.Parent
+            while ($null -ne $owner -and $owner -isnot [System.Management.Automation.Language.ScriptBlockAst]) { $owner = $owner.Parent }
+            $kind = if ($stop -is [System.Management.Automation.Language.ReturnStatementAst]) { 'return' } else { 'exit' }
+            if ($owner -eq $file.ast) { $problems.Add("$($file.name) line $($stop.Extent.StartLineNumber): $kind at the top level ends only this file, and the run goes on") }
+        }
+    }
+    return [string[]]$problems.ToArray()
+}
+
+$parsedFiles = @((Get-SplitFiles -MainPath $scriptPath -Dir $dpadDir).files | Where-Object { $null -ne $_.ast })
+
+# Only the top-level assignment of the script: the list must be one place in the script and its files.
 $assignments = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq '$ExcludedSteps' })
-$allAssignments = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -match '^\$(script:)?ExcludedSteps$' }, $true))
-if ($assignments.Count -ne 1 -or $allAssignments.Count -ne 1) { Write-Host "FAIL list: $($allAssignments.Count) assignments of `$ExcludedSteps, expected exactly 1 at the top level"; exit 1 }
+$allAssignments = @(@($ast) + @($parsedFiles | ForEach-Object { $_.ast }) | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -match '^\$(script:)?ExcludedSteps$' }, $true) })
+if ($assignments.Count -ne 1 -or $allAssignments.Count -ne 1) { Write-Host "FAIL list: $($allAssignments.Count) assignments of `$ExcludedSteps in the script and its files, expected exactly 1 at the top level of the script"; exit 1 }
 $scriptList = @(& ([scriptblock]::Create($assignments[0].Right.Extent.Text)))
 
 function Report {
@@ -74,19 +191,68 @@ foreach ($entry in $scriptList) {
 }
 Report -Name ('script-list ({0} entries: {1})' -f $scriptList.Count, ((@($scriptList | ForEach-Object { '{0} {1} {2}' -f $_.step, $_.name, $_.dw })) -join ', ')) -Ok $listOk -Detail $listDetail
 
-# Step headers: every one an Enter-Step with its own id, so no step's problems fall to the step before it.
-$scriptText = [IO.File]::ReadAllText($scriptPath)
-$oldHeaders = @([regex]::Matches($scriptText, "Note '=== ")).Count
+# The split files, on the real tree.
+$lineLimit = if ($BreakCase -ceq 'split-files') { 0 } else { 600 }
+$listed = @((Get-SplitFiles -MainPath $scriptPath -Dir $dpadDir).files | ForEach-Object { $_.name })
+$splitProblems = @(Get-SplitProblems -MainPath $scriptPath -Dir $dpadDir -LineLimit $lineLimit)
+Report -Name ('split-files ({0} files: {1})' -f $listed.Count, ($listed -join ' ')) -Ok ($splitProblems.Count -eq 0) -Detail ($splitProblems -join '; ')
+
+# The same check on a temp copy of the script and its folder, each case with one change that it must report. Nothing runs.
+$copyRoot = Join-Path $env:TEMP ('check-dpad-verdict-' + [Guid]::NewGuid().ToString('N'))
+$ascii = New-Object System.Text.ASCIIEncoding
+$copyCases = @(
+    @{ name = 'split-files-copy-unchanged'; want = ''
+        change = { param($Main, $Dir) } },
+    @{ name = 'split-files-unlisted-file'; want = '^steps-99-unlisted\.ps1 is dot-sourced 0 times, expected once$'
+        change = { param($Main, $Dir) [IO.File]::WriteAllText((Join-Path $Dir 'steps-99-unlisted.ps1'), "# listed nowhere`r`n", $ascii) } },
+    @{ name = 'split-files-no-guard'; want = '^the first statement of steps-14-watch-keys\.ps1 is not its guard$'
+        change = { param($Main, $Dir) $p = Join-Path $Dir 'steps-14-watch-keys.ps1'; [IO.File]::WriteAllText($p, ([regex]::Replace([IO.File]::ReadAllText($p), '(?m)^if \(\$MyInvocation\.InvocationName [^\r\n]*\r?\n', '')), $ascii) } },
+    @{ name = 'split-files-list-order'; want = '^\$dpadFiles \[.*steps-15-episode-prompts\.ps1 steps-14-watch-keys\.ps1.*\] is not the dot-source order'
+        change = { param($Main, $Dir) [IO.File]::WriteAllText($Main, [IO.File]::ReadAllText($Main).Replace("'steps-14-watch-keys.ps1', 'steps-15-episode-prompts.ps1'", "'steps-15-episode-prompts.ps1', 'steps-14-watch-keys.ps1'"), $ascii) } },
+    @{ name = 'split-files-listed-file-missing'; want = '^steps-11-search\.ps1 is missing$'
+        change = { param($Main, $Dir) Remove-Item -LiteralPath (Join-Path $Dir 'steps-11-search.ps1') } },
+    @{ name = 'split-files-top-level-return'; want = '^steps-12-13-errors-back\.ps1 line \d+: return at the top level ends only this file, and the run goes on$'
+        change = { param($Main, $Dir) $p = Join-Path $Dir 'steps-12-13-errors-back.ps1'; [IO.File]::WriteAllText($p, [IO.File]::ReadAllText($p) + 'if ($null -eq $app) { return }' + "`r`n", $ascii) } }
+)
+try {
+    $k = 0
+    foreach ($cc in $copyCases) {
+        $k++
+        try {
+            $caseDir = Join-Path $copyRoot ([string]$k)
+            [void](New-Item -ItemType Directory -Path $caseDir -Force)
+            $copyMain = Join-Path $caseDir 'check-netflix-dpad.ps1'
+            $copyDir = Join-Path $caseDir 'check-netflix-dpad'
+            Copy-Item -LiteralPath $scriptPath -Destination $copyMain
+            Copy-Item -LiteralPath $dpadDir -Destination $copyDir -Recurse
+            & $cc.change $copyMain $copyDir
+            $got = @(Get-SplitProblems -MainPath $copyMain -Dir $copyDir -LineLimit 600)
+            $ok = if ($cc.want.Length -eq 0) { $got.Count -eq 0 } else { @($got | Where-Object { $_ -cmatch $cc.want }).Count -eq 1 }
+            $expected = if ($cc.want.Length -eq 0) { 'no problem' } else { "a problem matching '$($cc.want)'" }
+            Report -Name ('case {0}' -f $cc.name) -Ok $ok -Detail "expected $expected, got [$($got -join ' | ')]"
+        }
+        catch { Report -Name ('case {0}' -f $cc.name) -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
+    }
+}
+finally { Remove-Item -LiteralPath $copyRoot -Recurse -Force -ErrorAction SilentlyContinue }
+
+# Step headers: every one an Enter-Step with its own id, so no step's problems fall to the step before it. The script
+# and then its files in dot-source order, which is the order the run enters them.
+$sources = @(@([pscustomobject]@{ name = 'check-netflix-dpad.ps1'; ast = $ast; text = [IO.File]::ReadAllText($scriptPath) }) + $parsedFiles)
+$oldHeaders = 0
+foreach ($source in $sources) { $oldHeaders += @([regex]::Matches($source.text, "Note '=== ")).Count }
 Report -Name 'no-note-headers' -Ok ($oldHeaders -eq 0) -Detail "$oldHeaders Note '=== header(s) left"
-$stepIds = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Enter-Step' }, $true) | ForEach-Object {
+$stepIds = @($sources | ForEach-Object { Get-EnterStepCalls $_.ast } | ForEach-Object {
     $elements = $_.CommandElements
     for ($k = 0; $k -lt $elements.Count - 1; $k++) { if ($elements[$k] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$k].ParameterName -eq 'Id') { $elements[$k + 1].Extent.Text.Trim("'") } }
 })
 $duplicates = @($stepIds | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
-# Whole-step ids in source order are 1..N: a removed header, or one the extraction cannot read, leaves a gap.
+# Whole-step ids in source order are exactly 1..$stepCount, the steps of the script's help: a removed header, or one the
+# extraction cannot read, leaves a gap, and a removed last step a short list. A new step raises $stepCount.
+$stepCount = 17
 $wholeIds = @($stepIds | Where-Object { $_ -cmatch '^\d+$' })
-$inOrder = $wholeIds.Count -gt 0 -and (($wholeIds -join ' ') -ceq ((1..$wholeIds.Count) -join ' '))
-Report -Name ('enter-step-ids ({0}: {1})' -f $stepIds.Count, ($stepIds -join ' ')) -Ok ($stepIds.Count -gt 0 -and $duplicates.Count -eq 0 -and $inOrder) -Detail ("duplicates: " + ($duplicates -join ', ') + "; whole-step ids 1..$($wholeIds.Count) in order: $inOrder")
+$inOrder = ($wholeIds -join ' ') -ceq ((1..$stepCount) -join ' ')
+Report -Name ('enter-step-ids ({0}: {1})' -f $stepIds.Count, ($stepIds -join ' ')) -Ok ($stepIds.Count -gt 0 -and $duplicates.Count -eq 0 -and $inOrder) -Detail ("duplicates: " + ($duplicates -join ', ') + "; whole-step ids 1..$stepCount in order: $inOrder")
 
 # Step id matching.
 $matching = @(
@@ -319,7 +485,7 @@ try {
 }
 catch { Report -Name 'summary-json' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
 
-if ($BreakCase.Length -gt 0 -and @($cases | Where-Object { $_.name -ceq $BreakCase }).Count -eq 0) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
+if ($BreakCase.Length -gt 0 -and $BreakCase -cne 'split-files' -and @($cases | Where-Object { $_.name -ceq $BreakCase }).Count -eq 0) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
 
 if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
 Write-Host 'All verdict cases passed.'

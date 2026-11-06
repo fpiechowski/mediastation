@@ -9,6 +9,10 @@
     shows one minimized WinForms window of its own for the Save-Evidence window case. No app, no browser, no real log and
     no real foreground.lock.
 
+    Here tools/*.ps1 also means every *.ps1 in tools/check-netflix-dpad/, the files that tools/check-netflix-dpad.ps1
+    dot-sources (story 7.31; tools/check-dpad-verdict.ps1 checks that it dot-sources each one); they are named
+    check-netflix-dpad/<name> in the output.
+      - `dpad-files-found`: that folder holds at least one *.ps1, so the cases below do not pass on an empty folder.
       - Every tools/*.ps1 and the module parse without errors in the running edition.
       - No tools/*.ps1 other than the module defines one of the moved names (AST), and the module has no `exit`.
       - Every call of Wait-ForegroundLock in tools/*.ps1 (outside this self-test) stops the run on the returned reason:
@@ -63,7 +67,17 @@ Write-Host ("edition: PowerShell {0} ({1})" -f $PSVersionTable.PSVersion, $PSVer
 $parseErrors = New-Object System.Collections.Generic.List[string]
 $parseSkipped = New-Object System.Collections.Generic.List[string]
 $definers = New-Object System.Collections.Generic.List[string]
-foreach ($file in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1') + @(Get-Item -LiteralPath $modulePath)) {
+# tools/*.ps1, then every *.ps1 of tools/check-netflix-dpad/ (story 7.31), labelled check-netflix-dpad/<name>.
+$dpadDir = Join-Path $PSScriptRoot 'check-netflix-dpad'
+function Get-ToolScripts {
+    $scripts = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' | ForEach-Object { [pscustomobject]@{ FullName = $_.FullName; Name = $_.Name; Extension = $_.Extension } })
+    if (Test-Path -LiteralPath $dpadDir) { $scripts += @(Get-ChildItem -LiteralPath $dpadDir -Filter '*.ps1' | ForEach-Object { [pscustomobject]@{ FullName = $_.FullName; Name = 'check-netflix-dpad/' + $_.Name; Extension = $_.Extension } }) }
+    return $scripts
+}
+$toolScripts = @(Get-ToolScripts)
+$dpadCount = @($toolScripts | Where-Object { $_.Name -like 'check-netflix-dpad/*' }).Count
+Report -Name "dpad-files-found ($dpadCount check-netflix-dpad/*.ps1)" -Ok ($dpadCount -gt 0) -Detail "no *.ps1 in $dpadDir"
+foreach ($file in $toolScripts + @(Get-Item -LiteralPath $modulePath)) {
     $tokens = $null
     $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
@@ -139,7 +153,7 @@ function Get-LooseLockCalls {
 
 $looseLocks = New-Object System.Collections.Generic.List[string]
 $lockCalls = 0
-foreach ($file in Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1') {
+foreach ($file in $toolScripts) {
     # This self-test calls Wait-ForegroundLock to read what it returns, not to guard a run.
     if ($file.Name -eq 'check-checks-module.ps1') { continue }
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
