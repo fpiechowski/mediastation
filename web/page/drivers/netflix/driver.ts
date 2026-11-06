@@ -94,6 +94,114 @@ function lineRows(elements: Iterable<HTMLElement>): FocusRow[] {
   return lines.map(({ items }) => ({ key: items[0]!, items }));
 }
 
+const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?`;
+const LENGTH = new RegExp(`^(${NUMBER})(px|%)?$`, 'i');
+const CALC_TERM = new RegExp(String.raw`^\s*([+-])?\s*(${NUMBER})(px|%)\s*`, 'i');
+const TRANSFORM = /^([a-z0-9]+)\((.*)\)$/i;
+
+/** Długość w px: `px`, `%` szerokości elementu albo `calc()` z samych takich składników; `0` bez jednostki też. Reszta to `null`. */
+function lengthPx(value: string, width: number): number | null {
+  const plain = LENGTH.exec(value);
+  if (plain !== null) {
+    const amount = Number(plain[1]);
+    if (plain[2] === undefined) return amount === 0 ? 0 : null;
+    return plain[2] === '%' ? (amount * width) / 100 : amount;
+  }
+  const calc = /^calc\((.*)\)$/i.exec(value);
+  if (calc === null) return null;
+  let rest = calc[1]!;
+  let total = 0;
+  for (let first = true; rest.trim() !== ''; first = false) {
+    const term = CALC_TERM.exec(rest);
+    // Po pierwszym składniku znak jest działaniem i musi go mieć każdy kolejny.
+    if (term === null || (!first && term[1] === undefined)) return null;
+    const amount = Number(term[2]) * (term[1] === '-' ? -1 : 1);
+    total += term[3] === '%' ? (amount * width) / 100 : amount;
+    rest = rest.slice(term[0].length);
+  }
+  return total;
+}
+
+/**
+ * Przesunięcie w poziomie zapisu `transform` w px, a `width` to szerokość elementu dla `%`. `none` i pusty zapis to 0, `matrix` i
+ * `matrix3d` dają swoje przesunięcie, a `translate`, `translateX` i `translate3d` pierwszy argument. Każdy inny zapis to `null`.
+ */
+export function translateXPx(value: string, width: number): number | null {
+  const text = value.trim();
+  if (text === '' || text === 'none') return 0;
+  const call = TRANSFORM.exec(text);
+  // Nawias w argumentach wolno tylko jako `calc()`: dwie funkcje obok siebie to złożenie, którego nie liczymy.
+  if (call === null || /\)\s*[a-z]/i.test(call[2]!)) return null;
+  const name = call[1]!.toLowerCase();
+  const args = call[2]!.split(',').map((arg) => arg.trim());
+  if (name === 'matrix' || name === 'matrix3d') {
+    const numbers = args.map(Number);
+    if (numbers.length !== (name === 'matrix' ? 6 : 16) || args.some((arg) => arg === '') || numbers.some((number) => !Number.isFinite(number))) return null;
+    return numbers[name === 'matrix' ? 4 : 12]!;
+  }
+  const counts: Record<string, readonly number[]> = { translatex: [1], translate: [1, 2], translate3d: [3] };
+  if (!counts[name]?.includes(args.length)) return null;
+  return lengthPx(args[0]!, width);
+}
+
+// Bez typu `CSSTransition`, bo jsdom go nie ma: animacja przejścia to ta z `transitionProperty`.
+interface MaybeTransition {
+  readonly playState?: unknown;
+  readonly transitionProperty?: unknown;
+  readonly effect?: { readonly target?: unknown } | null;
+}
+
+/** Tor karuzeli: element z kartami w środku; przejście `transform` samej karty (np. powiększenie) nie jest przewijaniem. */
+function isTrack(target: unknown): target is HTMLElement {
+  const element = target as Partial<HTMLElement> | null | undefined;
+  return typeof element?.querySelector === 'function' && typeof element.style?.transform === 'string' && element.querySelector(CARD) !== null;
+}
+
+/**
+ * Reszta drogi przewijania rzędu w px: Netflix przesuwa tor kart przejściem CSS na `transform`, a inline `style.transform`
+ * toru to już wartość końcowa (pomiar z 2026-11-06, zgodność do 0,03 px od pierwszej klatki). `0`, gdy `getAnimations` jest,
+ * a żaden tor z kartami się nie przesuwa (rząd stoi). `null`, gdy nie wiadomo: bez `getAnimations`, z więcej niż jednym
+ * przesuwanym torem, z pustą wartością końcową albo z zapisem, którego nie da się przeliczyć.
+ */
+function carouselTravel(section: Element): number | null {
+  try {
+    const getAnimations = (section as Partial<Pick<Element, 'getAnimations'>>).getAnimations;
+    if (typeof getAnimations !== 'function') return null;
+    const animations: unknown = getAnimations.call(section, { subtree: true });
+    const view = section.ownerDocument.defaultView;
+    if (!Array.isArray(animations) || view === null) return null;
+    const scrolls = (animations as readonly MaybeTransition[]).filter(
+      (animation) => animation.playState === 'running' && animation.transitionProperty === 'transform' && isTrack(animation.effect?.target),
+    );
+    if (scrolls.length === 0) return 0;
+    if (scrolls.length !== 1) return null;
+    const target = scrolls[0]!.effect!.target as HTMLElement;
+    // Pusty zapis inline w trakcie przejścia to nie koniec w 0, tylko koniec, którego nie znamy.
+    if (target.style.transform.trim() === '') return null;
+    const width = target.offsetWidth;
+    const end = translateXPx(target.style.transform, width);
+    const now = translateXPx(view.getComputedStyle(target).transform, width);
+    return end === null || now === null ? null : end - now;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Rząd kołowy (np. 8 tytułów `progress-card`) Netflix po końcu przejścia przestawia bez animacji o cały cykl: element z ringiem
+ * wylatuje poza ekran, a ten sam tytuł (`href`) stoi teraz w innym elemencie (dowody 20261106-004233). Ring idzie za tytułem tylko
+ * w spoczynku (`travel` dokładnie 0) i tylko do jedynej innej karty tego rzędu z tym `href` na ekranie. `set` nie rusza kotwicy.
+ */
+function followTwin(focus: FocusEngine): void {
+  const ringed = focus.current();
+  if (ringed === null || !ringed.matches(CARD) || focus.isInView(ringed)) return;
+  const section = ringed.closest(ROW);
+  const href = ringed.getAttribute('href');
+  if (section === null || href === null || carouselTravel(section) !== 0) return;
+  const twins = Array.from(section.querySelectorAll<HTMLElement>(CARD)).filter((card) => card !== ringed && card.getAttribute('href') === href && focus.isInView(card));
+  if (twins.length === 1) focus.set(twins[0]!);
+}
+
 function carouselRows(document: Document): FocusRow[] {
   return Array.from(document.querySelectorAll(ROW), (section) => ({
     key: section,
@@ -105,6 +213,8 @@ function carouselRows(document: Document): FocusRow[] {
       button.click();
       return true;
     },
+    // Krótki rząd Netflix przesuwa o mniej niż stronę, bo staje na końcu rzędu (DW-94), więc silnik bierze miejsce spoczynku z animacji.
+    travel: () => carouselTravel(section),
   }));
 }
 
@@ -380,6 +490,8 @@ export const netflixDriver: ServiceDriver = {
     }
 
     const modal = document.querySelector(MODAL);
+    // Klawisz po przestawieniu rzędu kołowego rusza od karty z tym samym tytułem na ekranie, a nie od tej, która wyleciała.
+    if (!modal && key !== 'ok') followTwin(focus);
     const ringed = focus.current();
     // Ring pod modalem się nie liczy: OK nie kliknie karty, której użytkownik już nie widzi.
     const focused = modal && ringed && !modal.contains(ringed) ? null : ringed;
@@ -468,9 +580,11 @@ export const netflixDriver: ServiceDriver = {
     }
   },
 
-  // Pokazanie przycisku to zmiana klasy kontenera, bez mutacji `childList` (pomiar). Poza `watch` tik kończy się na tym porównaniu.
+  // Pokazanie przycisku to zmiana klasy kontenera, bez mutacji `childList` (pomiar). Poza `watch` i modalem tik tylko sprawdza,
+  // czy ring nie został na karcie, którą rząd kołowy wyrzucił poza ekran (`followTwin`).
   onTick({ document, focus }) {
     if (reported === 'watch') syncPrompt(document, focus);
+    else if (document.querySelector(MODAL) === null) followTwin(focus);
   },
 
   // Nierozpoznany dokument przed pierwszym `screen` też wychodzi, poza adresem `/watch`: ekran bez nazwy nie ma czego cofać.

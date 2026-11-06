@@ -2,6 +2,7 @@
 // Zna tylko rzędy i elementy od drivera, a selektorów nie zna. Podświetlenie to inline `box-shadow`, bez nowego węzła,
 // bez `transform` i bez `el.focus()`, więc układ strony się nie zmienia. Zejście z elementu przywraca styl inline.
 // Driver buduje rzędy przy każdej akcji, więc silnik trzyma z DOM tylko element z ringiem, kotwice rzędów i okna przewijania.
+// Rząd z `travel` liczy się w geometrii spoczynku: karta jest tam, gdzie stanie po trwającej animacji, a nie tam, gdzie jest teraz.
 // Przy otwartej OSK silnik jest zawieszony (`suspend`): strona nie rysuje własnego fokusu, skąd by nie przyszła prośba (AD-7, AD-9).
 
 /** `focus-ring-injected.css` z DESIGN.md: `{colors.focus}` i `{colors.focus-halo}`; zgodność pilnuje focus.test.ts. */
@@ -22,6 +23,11 @@ export interface FocusRow {
   items: readonly HTMLElement[];
   /** Klik przewijania; `false`, gdy nie ma dokąd. */
   page?(delta: -1 | 1): boolean;
+  /**
+   * Ile px w poziomie karty rzędu jeszcze przejadą do końca trwającej animacji przewijania; `0`, gdy wiadomo, że rząd stoi.
+   * `null`, gdy nie wiadomo: taki rząd liczy się jak rząd bez `travel`. Czytane najwyżej raz na `move`.
+   */
+  travel?(): number | null;
 }
 
 export interface FocusEngine {
@@ -70,7 +76,11 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
   let suspended = false;
   // Ostatnie `x` w każdym rzędzie, najnowszy wpis na końcu: rzędy modalu nie mogą zgubić pozycji na stronie.
   const anchors = new Map<Element, number>();
-  const pages = new WeakMap<Element, { until: number; targets: readonly HTMLElement[]; slots: readonly number[] }>();
+  // Okno przewidziane przy kliku. `ref` to karta, na którą poszedł ring, a `refRest` jej środek spoczynkowy przed klikiem: w rzędzie
+  // z `travel` okno wypada, gdy ten środek się zmienił, bo animacja jest już widoczna albo skończona i liczy się geometria spoczynku.
+  const pages = new WeakMap<Element, { until: number; targets: readonly HTMLElement[]; slots: readonly number[]; ref: HTMLElement; refRest: number }>();
+  // `travel` z bieżącego `move`: w jednej akcji rząd ma jedną geometrię spoczynku.
+  const travels = new Map<Element, number | null>();
 
   const release = (): void => {
     if (active === null) return;
@@ -107,32 +117,58 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
     return width > 0 && left >= 0 && right <= win.innerWidth;
   };
 
-  /** Trwające przewijanie; z odłączonym elementem albo po terminie wypada i liczy się geometria. */
-  const livePage = (key: Element) => {
-    const page = pages.get(key);
+  /** Reszta drogi trwającej animacji rzędu; `null` bez `travel`, gdy nie wiadomo albo z wartością, której nie da się użyć. */
+  const travelOf = (row: FocusRow): number | null => {
+    if (row.travel === undefined) return null;
+    if (!travels.has(row.key)) {
+      const value = row.travel();
+      travels.set(row.key, typeof value === 'number' && Number.isFinite(value) ? value : null);
+    }
+    return travels.get(row.key)!;
+  };
+
+  /** Środek w poziomie tam, gdzie karta stanie po animacji rzędu. */
+  const restMiddle = (row: FocusRow, element: Element): number => middleOf(element) + (travelOf(row) ?? 0);
+
+  /** `isInView` w geometrii spoczynku; bez `travel` to samo co `isInView`. */
+  const onScreenAtRest = (row: FocusRow, element: Element): boolean => {
+    if (!element.isConnected) return false;
+    const shift = travelOf(row) ?? 0;
+    const { left, right, width } = element.getBoundingClientRect();
+    return width > 0 && left + shift >= 0 && right + shift <= win.innerWidth;
+  };
+
+  /**
+   * Trwające przewijanie; z odłączonym elementem albo po terminie wypada i liczy się geometria. Przy znanym `travel` wypada też,
+   * gdy środek spoczynkowy karty z kliku przesunął się o więcej niż 1 px: przewidziane okno trzyma tylko do chwili, w której animację
+   * widać. Nieznany `travel` (`null`) zostawia okno jak w rzędzie bez `travel`.
+   */
+  const livePage = (row: FocusRow) => {
+    const page = pages.get(row.key);
     if (page === undefined) return null;
-    if (win.performance.now() < page.until && page.targets.every((item) => item.isConnected)) return page;
-    pages.delete(key);
+    const timely = win.performance.now() < page.until && page.targets.every((item) => item.isConnected);
+    if (timely && (travelOf(row) === null || Math.abs(restMiddle(row, page.ref) - page.refRest) <= 1)) return page;
+    pages.delete(row.key);
     return null;
   };
 
-  const inView = (row: FocusRow): readonly HTMLElement[] => livePage(row.key)?.targets ?? row.items.filter(isInView);
+  const inView = (row: FocusRow): readonly HTMLElement[] => livePage(row)?.targets ?? row.items.filter((item) => onScreenAtRest(row, item));
 
-  /** Środek w poziomie; karta w oknie docelowym jest w ruchu, więc liczy się miejsce, na którym stanie. */
-  const restX = (key: Element, element: HTMLElement): number => {
-    const page = livePage(key);
+  /** Środek w poziomie; karta w oknie docelowym albo w rzędzie w ruchu jest w drodze, więc liczy się miejsce, na którym stanie. */
+  const restX = (row: FocusRow, element: HTMLElement): number => {
+    const page = livePage(row);
     const slot = page === null ? -1 : page.targets.indexOf(element);
-    return slot < 0 ? middleOf(element) : page!.slots[slot]!;
+    return slot < 0 ? restMiddle(row, element) : page!.slots[slot]!;
   };
 
-  const nearestTo = (key: Element, items: readonly HTMLElement[], x: number): HTMLElement =>
-    items.reduce((best, item) => (Math.abs(restX(key, item) - x) < Math.abs(restX(key, best) - x) ? item : best));
+  const nearestTo = (row: FocusRow, items: readonly HTMLElement[], x: number): HTMLElement =>
+    items.reduce((best, item) => (Math.abs(restX(row, item) - x) < Math.abs(restX(row, best) - x) ? item : best));
 
-  const place = (element: HTMLElement, key: Element): void => {
-    const x = restX(key, element);
+  const place = (element: HTMLElement, row: FocusRow): void => {
+    const x = restX(row, element);
     for (const known of anchors.keys()) if (!known.isConnected) anchors.delete(known);
-    anchors.delete(key);
-    anchors.set(key, x);
+    anchors.delete(row.key);
+    anchors.set(row.key, x);
     set(element);
   };
 
@@ -143,7 +179,7 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
   const enter = (rows: readonly FocusRow[], home: FocusRow | undefined): void => {
     const homeItems = home === undefined ? [] : inView(home);
     if (home !== undefined && homeItems[0] !== undefined) {
-      place(homeItems[0], home.key);
+      place(homeItems[0], home);
       return;
     }
 
@@ -152,14 +188,14 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
     const anchored = rows.find((row) => row.key === newest);
     const anchoredItems = anchored === undefined ? [] : inView(anchored);
     if (anchored !== undefined && anchoredItems.length > 0) {
-      place(nearestTo(anchored.key, anchoredItems, anchors.get(anchored.key)!), anchored.key);
+      place(nearestTo(anchored, anchoredItems, anchors.get(anchored.key)!), anchored);
       return;
     }
 
     for (const row of rows) {
       const first = inView(row)[0];
       if (first !== undefined) {
-        place(first, row.key);
+        place(first, row);
         return;
       }
     }
@@ -173,36 +209,39 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
 
     const visible = inView(row);
     if (visible.includes(next)) {
-      place(next, row.key);
+      place(next, row);
       return;
     }
-    if (livePage(row.key) !== null) return;
+    // Drugi klik tylko wtedy, gdy przewidzianego okna już nie ma. W rzędzie w ruchu okno znika, gdy `livePage` widzi, że środek
+    // spoczynkowy `ref` się przesunął, a to zdarza się tylko przy znanym `travel`; klik w ruchu przestawia wtedy cel Netflixa
+    // o kolejną stronę (pomiar z 2026-11-06).
+    if (livePage(row) !== null) return;
 
     // Przed kliknięciem, bo potem karty są w ruchu. W prawo okno zaczyna się na pierwszym miejscu, w lewo kończy na ostatnim.
-    const rest = visible.map(middleOf);
+    // Miejsca to środki spoczynkowe, bo rząd może być jeszcze w drodze po poprzednim kliku.
+    const rest = visible.map((item) => restMiddle(row, item));
+    const refRest = restMiddle(row, next);
     if (row.page?.(delta) !== true) return;
 
     const targets = delta > 0 ? row.items.slice(index + 1, index + 1 + visible.length) : row.items.slice(Math.max(0, index - visible.length), index);
     const slots = delta > 0 ? rest.slice(0, targets.length) : rest.slice(rest.length - targets.length);
-    pages.set(row.key, { until: win.performance.now() + PAGE_MS, targets, slots });
-    place(next, row.key);
+    pages.set(row.key, { until: win.performance.now() + PAGE_MS, targets, slots, ref: next, refRest });
+    place(next, row);
   };
 
   const vertically = (rows: readonly FocusRow[], from: number, focused: HTMLElement, delta: -1 | 1): void => {
-    const x = restX(rows[from]!.key, focused);
+    const x = restX(rows[from]!, focused);
     for (let index = from + delta; index >= 0 && index < rows.length; index += delta) {
       const row = rows[index]!;
       const items = inView(row);
       if (items.length > 0) {
-        place(nearestTo(row.key, items, x), row.key);
+        place(nearestTo(row, items, x), row);
         return;
       }
     }
   };
 
-  const move = (rows: readonly FocusRow[], key: FocusMove): void => {
-    // Przed kotwicami: ruch, którego nie widać, nie może zmienić tego, dokąd ring wróci.
-    if (suspended) return;
+  const moveOnce = (rows: readonly FocusRow[], key: FocusMove): void => {
     const focused = current();
     const index = focused === null ? -1 : rows.findIndex((row) => row.items.includes(focused));
     const row = rows[index];
@@ -214,6 +253,16 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
     if (key === 'left') sideways(row, focused, -1);
     else if (key === 'right') sideways(row, focused, 1);
     else vertically(rows, index, focused, key === 'up' ? -1 : 1);
+  };
+
+  const move = (rows: readonly FocusRow[], key: FocusMove): void => {
+    // Przed kotwicami: ruch, którego nie widać, nie może zmienić tego, dokąd ring wróci.
+    if (suspended) return;
+    try {
+      moveOnce(rows, key);
+    } finally {
+      travels.clear();
+    }
   };
 
   const suspend = (on: boolean): void => {

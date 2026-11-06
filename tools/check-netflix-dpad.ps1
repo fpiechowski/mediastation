@@ -163,7 +163,8 @@
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\netflix-dpad-evidence-<ts>`.
 
     Known red steps (story 7.26, DW-96): `$ExcludedSteps` below is the one list of steps whose problems are known and tracked
-    elsewhere; today steps 5, 6 and 7 (DW-94, still open; entry 27 is to fix it and empty the list). Each step header is an
+    elsewhere; empty since story 7.27, which fixed DW-94 (steps 5, 6 and 7 count again), and the comment above it says how to
+    add an entry (`step`, `name`, `dw`) for a newly known red step. Each step header is an
     `Enter-Step`, and every problem belongs to the step that was current when it was raised; problems before step 1 (setup),
     in `finally` (cleanup) and after it (end, the final identifier search) belong to no step. An exclusion `13` also covers
     `13e`; `1` does not cover `13`. Live, a problem belongs only to an id passed to `Enter-Step` (today 1-17), so a sub-step
@@ -293,17 +294,14 @@ $MOUSEEVENTF_MOVE = 1
 $MOUSEEVENTF_LEFTDOWN = 2
 $MOUSEEVENTF_LEFTUP = 4
 # The one list of known red steps (DW-96): their problems go to the evidence and the verdict, not into the exit code.
-# From entry 14 on, steps 5-7 failed on the same DW-94 problems (`right-settled`, `left-1/4/7`, held arrow, `modal-closed`).
-# DW-94 is still open, though it did not reproduce in the 7.26 runs of 2026-11-05. Entry 27 is to fix it and empty this list
-# to `@()`. Each entry: `step` (an id of `Enter-Step`), `name`, `dw`.
+# Empty since story 7.27: steps 5-7 were excluded for DW-94 (`right-settled`, `left-1/4/7`, held arrow, `modal-closed` on a
+# short `progress-card` row), which 7.27 fixed in the focus engine, so every step counts again. To add an entry for a newly
+# known red step, name its DW entry in the ledger and in the ticket's plan, and write
+# `[ordered]@{ step = '<id of Enter-Step>'; name = '<short name>'; dw = 'DW-<n>' }` inside `@()`; remove it when the DW is done.
 # A sub-step exclusion (`13e`) needs its own `Enter-Step` at that sub-step and at the next one; otherwise it reports
 # `did not run` and its problems count, because live only the ids of `Enter-Step` (today 1-17) get problems.
 # tools/check-dpad-verdict.ps1 reads this assignment from the AST and checks its shape.
-$ExcludedSteps = @(
-    [ordered]@{ step = '5'; name = 'carousel'; dw = 'DW-94' },
-    [ordered]@{ step = '6'; name = 'held arrow'; dw = 'DW-94' },
-    [ordered]@{ step = '7'; name = 'modal'; dw = 'DW-94' }
-)
+$ExcludedSteps = @()
 # Records { step, message, abort }: the step is the one current when the problem was raised (`Enter-Step`).
 $problems = New-Object System.Collections.Generic.List[object]
 $enteredSteps = New-Object System.Collections.Generic.List[string]

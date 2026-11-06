@@ -542,6 +542,306 @@ describe('createFocusEngine', () => {
       });
     });
 
+    describe('rząd z travel (DW-94)', () => {
+      const DURATION = 750;
+      const COMMIT_MS = 20;
+
+      /**
+       * Karuzela jak Netflix: klik przesuwa tor o najwyżej `perPage` kart, ale nie dalej niż do końca rzędu, a przejście 750 ms
+       * z wygaszeniem rusza dopiero `commitMs` po kliku (React). `travel` to reszta drogi trwającego przejścia, a bez niego `0` (rząd stoi).
+       * `appendOnFirst` kart dochodzi na końcu rzędu przy pierwszym przesunięciu, jak na żywo 2026-11-01 (303 → 311 kart).
+       */
+      function carousel(count: number, perPage: number, { commitMs = COMMIT_MS, appendOnFirst = 0 } = {}) {
+        let from = 0;
+        let to = 0;
+        let start = -Infinity;
+        let appended = false;
+        const pending: Array<{ at: number; to: number }> = [];
+        const items: HTMLElement[] = [];
+        const ease = (progress: number) => 1 - (1 - progress) ** 3;
+        const offsetAt = (time: number) => (time >= start + DURATION ? to : from + (to - from) * ease((time - start) / DURATION));
+        const sync = () => {
+          while (pending[0] !== undefined && pending[0].at <= now) {
+            const commit = pending.shift()!;
+            from = offsetAt(commit.at);
+            to = commit.to;
+            start = commit.at;
+            if (!appended && appendOnFirst > 0) {
+              appended = true;
+              for (let i = 0; i < appendOnFirst; i++) add();
+            }
+          }
+        };
+        const goal = () => pending.at(-1)?.to ?? to;
+        function add(): void {
+          const index = items.length;
+          const element = card();
+          element.getBoundingClientRect = () => {
+            sync();
+            const left = 60 + index * STEP + offsetAt(now);
+            return { left, right: left + WIDTH, width: WIDTH } as DOMRect;
+          };
+          items.push(element);
+        }
+        for (let i = 0; i < count; i++) add();
+
+        const key = document.createElement('section');
+        document.body.append(key);
+        const page = vi.fn((delta: -1 | 1) => {
+          sync();
+          const first = Math.round(-goal() / STEP);
+          const cards = Math.min(perPage, delta > 0 ? items.length - (first + 7) : first);
+          if (cards <= 0) return false;
+          pending.push({ at: now + commitMs, to: goal() - delta * cards * STEP });
+          return true;
+        });
+        const travel = vi.fn(() => {
+          sync();
+          return now < start + DURATION ? to - offsetAt(now) : 0;
+        });
+        const row: FocusRow = { key, items, page, travel };
+        /** Na ekranie w miejscu, w którym stanie po wszystkich klikach. */
+        const restsOnScreen = (element: HTMLElement) => {
+          sync();
+          const left = 60 + items.indexOf(element) * STEP + goal();
+          return element.isConnected && left >= 0 && left + WIDTH <= win.innerWidth;
+        };
+        return { row, items, page, travel, restsOnScreen };
+      }
+
+      /** Ruch o jedną kartę w kolejności DOM albo postój na krawędzi, nigdy skok. */
+      function step(engine: ReturnType<typeof createFocusEngine>, rows: FocusRow[], key: 'left' | 'right', items: readonly HTMLElement[]): number {
+        const before = items.indexOf(engine.current()!);
+        engine.move(rows, key);
+        const moved = items.indexOf(engine.current()!) - before;
+        expect([0, key === 'right' ? 1 : -1]).toContain(moved);
+        return moved;
+      }
+
+      it('pełna strona: ta sama ścieżka co dziś, 8 × prawo po jednej karcie, a w spoczynku ring na ekranie', () => {
+        const engine = createFocusEngine(win);
+        const { row, items, page } = carousel(16, 7);
+        engine.set(items[0]!);
+
+        for (let index = 1; index <= 8; index++) {
+          now += 500;
+          engine.move([row], 'right');
+          expect(engine.current()).toBe(items[index]);
+        }
+        now += 1200;
+
+        expect(page).toHaveBeenCalledExactlyOnceWith(1);
+        expect(engine.isInView(items[8]!)).toBe(true);
+      });
+
+      it('rząd DW-94: 8 kart, klik przesuwa o 1, potem dochodzi 8; prawo-8 klika jeszcze raz, a 8 × lewo wraca na pierwszą stronę', () => {
+        const engine = createFocusEngine(win);
+        const { row, items, page } = carousel(8, 7, { appendOnFirst: 8 });
+        engine.set(items[0]!);
+
+        for (let index = 1; index <= 7; index++) {
+          now += 500;
+          engine.move([row], 'right');
+          expect(engine.current()).toBe(items[index]);
+        }
+        expect(page).toHaveBeenCalledTimes(1);
+        now += 500;
+        engine.move([row], 'right');
+        expect(engine.current()).toBe(items[8]);
+        expect(page).toHaveBeenCalledTimes(2);
+        now += 1200;
+        expect(engine.isInView(items[8]!)).toBe(true);
+
+        for (let index = 7; index >= 0; index--) {
+          now += 500;
+          engine.move([row], 'left');
+          expect(engine.current()).toBe(items[index]);
+        }
+        now += 1200;
+
+        expect(engine.isInView(items[0]!)).toBe(true);
+        expect(page.mock.calls.map(([delta]) => delta)).toEqual([1, 1, -1, -1]);
+      });
+
+      it.each([4, 6])('niepełna strona o %i karty, trzymane prawo: ring zawsze na karcie, która stanie na ekranie', (perPage) => {
+        const engine = createFocusEngine(win);
+        const { row, items, restsOnScreen } = carousel(24, perPage);
+        engine.set(items[0]!);
+
+        for (let i = 0; i < 24; i++) {
+          now += 130;
+          step(engine, [row], 'right', items);
+          expect(restsOnScreen(engine.current()!)).toBe(true);
+        }
+        const released = engine.current()!;
+        now += 1200;
+
+        expect(engine.isInView(released)).toBe(true);
+        expect(items.indexOf(released)).toBeGreaterThanOrEqual(8);
+        expect(engine.current()).toBe(released);
+      });
+
+      it('przed startem animacji: travel 0, rząd stoi, liczy się przewidziane okno', () => {
+        const engine = createFocusEngine(win);
+        const { row, items, page, travel } = carousel(16, 7, { commitMs: 100 });
+        engine.set(items[6]!);
+        engine.move([row], 'right');
+
+        now += 10;
+        engine.move([row], 'right');
+
+        expect(travel).toHaveLastReturnedWith(0);
+        expect(engine.current()).toBe(items[8]);
+        expect(page).toHaveBeenCalledTimes(1);
+      });
+
+      it('przed startem animacji: koniec przewidzianego okna stoi, bez drugiego kliku', () => {
+        const engine = createFocusEngine(win);
+        const { row, items, page } = carousel(16, 7, { commitMs: 100 });
+        engine.set(items[6]!);
+        engine.move([row], 'right');
+
+        for (let i = 0; i < 7; i++) {
+          now += 10;
+          engine.move([row], 'right');
+        }
+
+        expect(engine.current()).toBe(items[13]);
+        expect(page).toHaveBeenCalledTimes(1);
+      });
+
+      it('po animacji: travel 0, rząd przesunięty, liczy się zwykła geometria, także przed terminem okna', () => {
+        const engine = createFocusEngine(win);
+        const { row, items, travel } = carousel(8, 7);
+        const other = [row, { key: document.createElement('section'), items: lefts(7).map(item) }] as FocusRow[];
+        document.body.append(other[1]!.key);
+        engine.set(items[6]!);
+        engine.move(other, 'right');
+        expect(engine.current()).toBe(items[7]);
+
+        now += COMMIT_MS + DURATION + 10;
+        expect(now).toBeLessThan(PAGE_MS);
+        engine.move(other, 'down');
+
+        expect(travel).toHaveLastReturnedWith(0);
+        // Ósma karta stoi w siódmej kolumnie, a nie w pierwszej, jak przewidziało okno.
+        expect(engine.current()).toBe(other[1]!.items[6]);
+      });
+
+      it('w trakcie animacji: następna karta poza spoczynkiem daje jeszcze jeden klik, a ring na niej', () => {
+        const engine = createFocusEngine(win);
+        const { row, items, page, travel, restsOnScreen } = carousel(9, 1);
+        engine.set(items[6]!);
+        engine.move([row], 'right');
+        expect(engine.current()).toBe(items[7]);
+
+        now += 300;
+        engine.move([row], 'right');
+
+        expect(travel.mock.results.at(-1)?.value).toBeTypeOf('number');
+        expect(engine.current()).toBe(items[8]);
+        expect(page).toHaveBeenCalledTimes(2);
+        now += 1200;
+        expect(restsOnScreen(items[8]!)).toBe(true);
+        expect(engine.isInView(items[8]!)).toBe(true);
+      });
+
+      it('w trakcie animacji: klik odmówiony, ring stoi', () => {
+        const engine = createFocusEngine(win);
+        const { row, items, page } = carousel(9, 1);
+        engine.set(items[6]!);
+        engine.move([row], 'right');
+        const refused = vi.fn(() => false);
+
+        now += 300;
+        engine.move([{ ...row, page: refused }], 'right');
+
+        expect(engine.current()).toBe(items[7]);
+        expect(page).toHaveBeenCalledTimes(1);
+        expect(refused).toHaveBeenCalledExactlyOnceWith(1);
+      });
+
+      it('travel czytany dokładnie raz na move, który klika', () => {
+        const engine = createFocusEngine(win);
+        const { row, items, page, travel } = carousel(16, 7);
+        engine.set(items[6]!);
+        travel.mockClear();
+
+        engine.move([row], 'right');
+
+        expect(page).toHaveBeenCalledExactlyOnceWith(1);
+        expect(travel).toHaveBeenCalledTimes(1);
+        expect(engine.current()).toBe(items[7]);
+      });
+
+      describe('góra i dół z rzędem w trakcie animacji', () => {
+        function midway() {
+          const engine = createFocusEngine(win);
+          const moving = carousel(16, 7);
+          const other: FocusRow = { key: document.createElement('section'), items: lefts(7).map(item) };
+          document.body.append(other.key);
+          const rows = [moving.row, other];
+          engine.set(moving.items[6]!);
+          engine.move(rows, 'right');
+          now += COMMIT_MS + 200;
+          return { engine, rows, moving, other };
+        }
+
+        it('dół z karty w ruchu: kolumna, w której ta karta stanie', () => {
+          const { engine, rows, moving, other } = midway();
+          expect(engine.current()).toBe(moving.items[7]);
+
+          engine.move(rows, 'down');
+
+          expect(moving.travel.mock.results.at(-1)?.value).toBeTypeOf('number');
+          expect(moving.travel.mock.results.at(-1)?.value).not.toBe(0);
+          expect(engine.current()).toBe(other.items[0]);
+        });
+
+        it('góra do rzędu w ruchu: karta, która stanie w tej kolumnie', () => {
+          const { engine, rows, moving, other } = midway();
+          engine.set(other.items[0]!);
+
+          engine.move(rows, 'up');
+
+          expect(moving.travel.mock.results.at(-1)?.value).not.toBe(0);
+          expect(engine.current()).toBe(moving.items[7]);
+        });
+      });
+
+      const unknownTravels: ReadonlyArray<readonly [string, FocusRow['travel']]> = [
+        ['bez travel', undefined],
+        ['travel null', () => null],
+        ['travel NaN', () => Number.NaN],
+        ['travel Infinity', () => Number.POSITIVE_INFINITY],
+        ['travel nie liczba', () => 'x' as unknown as number],
+      ];
+      describe.each(unknownTravels)('nieznany ruch (%s): jak rząd bez travel', (_name, travel) => {
+        it('karty w ruchu przed terminem: przewidziane okno zostaje, bez drugiego kliku', () => {
+          const engine = createFocusEngine(win);
+          const page = vi.fn(() => true);
+          const base = row(lefts(16), page);
+          const rows: FocusRow[] = [travel === undefined ? base : { ...base, travel }];
+          const { items } = base;
+          engine.set(items[6]!);
+          engine.move(rows, 'right');
+
+          // Rząd w połowie drogi, a okno dalej mówi, gdzie karty staną.
+          items.forEach((element, index) => at(element, 60 + index * STEP - 861));
+          for (let index = 8; index <= 13; index++) {
+            now += 100;
+            engine.move(rows, 'right');
+            expect(engine.current()).toBe(items[index]);
+          }
+          now += 100;
+          engine.move(rows, 'right');
+
+          expect(engine.current()).toBe(items[13]);
+          expect(page).toHaveBeenCalledTimes(1);
+        });
+      });
+    });
+
     describe('kotwica', () => {
       it('karta wypadła z DOM: najbliżej starego x w tym samym rzędzie, bez przesunięcia', () => {
         const engine = createFocusEngine(win);
