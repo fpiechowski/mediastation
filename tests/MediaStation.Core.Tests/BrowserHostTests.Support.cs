@@ -485,6 +485,15 @@ public partial class BrowserHostTests
         /// <summary>Wynik <c>Runtime.evaluate</c>: domyślnie strona odpowiada <c>handled</c>.</summary>
         public volatile string EvaluateResult = "{\"result\":{\"type\":\"string\",\"value\":\"handled\"}}";
 
+        /// <summary>Wyniki kolejnych <c>Runtime.evaluate</c> przed <see cref="EvaluateResult"/> (np. pytanie adopcji, potem akcja).</summary>
+        public ConcurrentQueue<string> EvaluateResults { get; } = new();
+
+        /// <summary>Odpowiedź tylko na pierwsze <c>Runtime.evaluate</c> czeka na <see cref="ReleaseFirstEvaluate"/>; kolejne idą od razu.</summary>
+        public volatile bool HoldFirstEvaluate;
+
+        private string? _heldEvaluate;
+        private int _evaluates;
+
         public Uri Endpoint { get; init; } = new($"ws://127.0.0.1:9222/devtools/page/{TargetId}");
 
         /// <summary>
@@ -520,10 +529,16 @@ public partial class BrowserHostTests
                         : method == "Page.getFrameTree"
                             ? "\"result\":" + (FrameTreeResult ?? "{\"frameTree\":{\"frame\":{\"id\":\"main\",\"loaderId\":\"" + FrameLoaderId + "\",\"url\":\"https://www.netflix.com/browse\"}}}")
                             : method == "Runtime.evaluate"
-                                ? "\"result\":" + EvaluateResult
+                                ? (EvaluateResults.TryDequeue(out var queued) && queued.StartsWith("\"error\"", StringComparison.Ordinal)
+                                    ? queued
+                                    : "\"result\":" + (queued ?? EvaluateResult))
                                 : "\"result\":{}";
             var response = "{\"id\":" + id + "," + reply + "}";
-            if (method == HoldMethod)
+            if (method == "Runtime.evaluate" && Interlocked.Increment(ref _evaluates) == 1 && HoldFirstEvaluate)
+            {
+                Volatile.Write(ref _heldEvaluate, response);
+            }
+            else if (method == HoldMethod)
             {
                 _held.Enqueue(response);
             }
@@ -539,6 +554,15 @@ public partial class BrowserHostTests
         public void ReleaseHeld()
         {
             while (_held.TryDequeue(out var response))
+            {
+                Push(response);
+            }
+        }
+
+        /// <summary>Wysyła wstrzymaną odpowiedź na pierwsze <c>Runtime.evaluate</c> (<see cref="HoldFirstEvaluate"/>).</summary>
+        public void ReleaseFirstEvaluate()
+        {
+            if (Interlocked.Exchange(ref _heldEvaluate, null) is { } response)
             {
                 Push(response);
             }

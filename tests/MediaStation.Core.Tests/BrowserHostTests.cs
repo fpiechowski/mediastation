@@ -113,8 +113,11 @@ public partial class BrowserHostTests
     /// <summary>Wspólna instalacja bindingu i skryptu (<c>InstallAsync</c>).</summary>
     private static readonly string[] InstallSetup = ["Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument"];
 
-    /// <summary>Jedyne wywołania CDP po adopcji i na odświeżonej albo odzyskanej sesji, gdy dokument się nie zmienił.</summary>
+    /// <summary>Jedyne wywołania CDP na odświeżonej albo odzyskanej sesji, gdy dokument się nie zmienił.</summary>
     private static readonly string[] ReconnectSetup = [.. InstallSetup, "Page.getFrameTree"];
+
+    /// <summary>Wywołania CDP adopcji ze zdrowym dokumentem: setup jak przy reconnekcie i pytanie strony (story 7.32).</summary>
+    private static readonly string[] AdoptSetup = [.. ReconnectSetup, "Runtime.evaluate"];
 
     private const string HelloPayload = """{"v":1,"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0.0.0","webdriver":false}}""";
 
@@ -126,12 +129,20 @@ public partial class BrowserHostTests
 
     private static readonly AppWindowAttached OrphanAttached = new(AppId, Harness.OrphanHwnd, Harness.OrphanPid);
 
-    /// <summary>Sonda z osieroconym korzeniem (profil i port aplikacji, okno); czeka na wpis końca sondy.</summary>
+    /// <summary>
+    /// Sonda z osieroconym korzeniem (profil i port aplikacji, okno); czeka na wpis końca sondy, a po udanym CDP także na
+    /// wynik pytania adopcji (<c>adoptionProbed</c>), które biegnie poza zadaniem sondy.
+    /// </summary>
     private static async Task<FakeProcess> Adopt(Harness h)
     {
         var orphan = h.AddOrphan();
         h.Host.Probe(new ProbeExisting(1, AppId));
         await h.WaitLog("probeExisting");
+        if (h.Log.Entries.Any(e => e.Msg == "cdpConnected"))
+        {
+            await h.WaitLog("adoptionProbed");
+        }
+
         return orphan;
     }
 

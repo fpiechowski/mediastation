@@ -34,7 +34,7 @@ internal sealed partial class BrowserHost
                 break;
 
             case "Runtime.bindingCalled":
-                OnBindingCalled(session, parameters);
+                OnBindingCalled(session, cdp, parameters);
                 break;
         }
     }
@@ -66,7 +66,7 @@ internal sealed partial class BrowserHost
         }
     }
 
-    private void OnBindingCalled(Session session, JsonElement parameters)
+    private void OnBindingCalled(Session session, CdpSession cdp, JsonElement parameters)
     {
         string? name = null;
         string? payload = null;
@@ -181,6 +181,9 @@ internal sealed partial class BrowserHost
             ["webdriver"] = hello.Webdriver,
         });
         session.PageAnswered();
+
+        // Dowód dokumentu z PageRuntime na tym kanale: spóźniony `null` z pytania adopcji nie przeładowuje (AD-10).
+        session.NoteHello(cdp);
         _post(new PageHelloAccepted(session.AppId, hello));
 
         // Każde przyjęte `hello`, także ze zwykłej nawigacji: `pause` sprzed niej trafiło w stary dokument, a nowy może ruszyć sam. PageRuntime rejestruje handlery przed `hello`.

@@ -113,8 +113,9 @@ internal sealed partial class BrowserHost
     /// <summary>
     /// Jedno <c>Runtime.evaluate</c> na bieżącym kanale sesji (AD-1). Brak kanału to odrzucenie: nic nie czeka na reconnect
     /// i nic nie jest ponawiane. Zwraca wynik dostarczenia strony albo <c>noSession</c>, <c>noChannel</c>, <c>sendFailed</c>.
+    /// Z <paramref name="only"/> wysyła tylko na ten kanał: inny bieżący kanał to <c>noChannel</c> (pytanie adopcji, AD-10).
     /// </summary>
-    private async Task<string> DeliverAsync(string appId, Func<string> envelope)
+    private async Task<string> DeliverAsync(string appId, Func<string> envelope, CdpSession? only = null)
     {
         Session? session;
         lock (_gate)
@@ -127,7 +128,7 @@ internal sealed partial class BrowserHost
             return "noSession";
         }
 
-        if (session.Channel is not { } cdp)
+        if (session.Channel is not { } cdp || (only is not null && !ReferenceEquals(cdp, only)))
         {
             return "noChannel";
         }
