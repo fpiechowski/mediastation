@@ -30,8 +30,9 @@
     A run picks the highlighted profile, plays the first card of `/browse` for about a second, pauses it with OK and backs
     out to `/browse`. The account is real: the position of that title moves by about a second per run.
 
-    Steps 3 and 4 need the screen: they wait for `foreground.lock` of the pause measurement to go away or to name a dead
-    pid. A lock still held after -LockWaitMinutes, a browser already on `profiles\netflix`, a busy CDP port or a Netflix
+    Steps 3 and 4 need the screen: they wait for `foreground.lock` of the pause measurement to be free: gone, naming a dead
+    pid or a pid that started after the lock, or an unreadable file older than 5 s (`Wait-ForegroundLock` in
+    `tools/MediaStation.Checks.psm1`). A lock still held after -LockWaitMinutes, a browser already on `profiles\netflix`, a busy CDP port or a Netflix
     `limit` screen (`failure: limit`) or a missing Netflix session (`failure: errorScreen` with `profileGate: null`) behind a
     failed run make them not applicable, with the reason, and end the live runs. Steps 1 and 2 still run then.
 
@@ -64,6 +65,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
@@ -79,6 +81,7 @@ $appsPath = Join-Path $env:LOCALAPPDATA 'MediaStation\config\apps.json'
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('smoke-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
 $stepsJsonl = Join-Path $evidenceDir 'steps.jsonl'
 $utf8 = New-Object System.Text.UTF8Encoding $false
+Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $stepsJsonl -LockPath $LockPath -LockWaitMinutes $LockWaitMinutes
 
 $failures = New-Object System.Collections.Generic.List[string]
 $notApplicable = New-Object System.Collections.Generic.List[string]
@@ -90,14 +93,7 @@ $liveGateSkipped = New-Object System.Collections.Generic.List[string]
 
 function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow; exit 2 }
 
-function Note { param([string]$Message) Write-Host ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff'), $Message) }
-
 function New-Found { return , (New-Object System.Collections.Generic.List[string]) }
-
-function Add-Jsonl {
-    param([object]$Record)
-    [System.IO.File]::AppendAllText($stepsJsonl, ($Record | ConvertTo-Json -Compress -Depth 8) + "`n", $utf8)
-}
 
 function Complete-Step {
     # One record per step: pass, fail, notApplicable or skipped, always with what was seen.
@@ -111,62 +107,9 @@ function Complete-Step {
     if ($Status -eq 'skipped') { $notApplicable.Add("${Name} (skipped): $Reason") }
 }
 
-function Wait-For {
-    param([scriptblock]$Condition, [double]$Seconds)
-    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
-    while ([DateTimeOffset]::UtcNow -lt $deadline) {
-        if (& $Condition) { return $true }
-        Start-Sleep -Milliseconds 200
-    }
-    return [bool](& $Condition)
-}
-
-function Get-RunLines {
-    # The lines from the `start` of this pid to its `stop`; the two newest files, because a run can cross midnight.
-    # The log has no pid and other processes write to the same file: a later `start` is another process, and the next
-    # `stop` is that process's, so a rejected `--smoke` does not end the slice of the main instance. Lines of those
-    # processes stay in the slice, and a process that died without `stop` makes the slice longer, never shorter.
-    param([int]$ProcessId)
-    $files = @(Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 2)
-    $lines = New-Object System.Collections.Generic.List[string]
-    foreach ($file in $files) {
-        $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite')
-        try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-        foreach ($line in ($text -split "`n")) { if ($line.Trim().Length -gt 0) { $lines.Add($line) } }
-    }
-
-    $startAt = -1
-    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
-        if ($lines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -eq $ProcessId) { $startAt = $i; break }
-    }
-    if ($startAt -lt 0) { return @() }
-    $run = New-Object System.Collections.Generic.List[string]
-    $others = 0
-    for ($i = $startAt; $i -lt $lines.Count; $i++) {
-        $run.Add($lines[$i])
-        if ($i -gt $startAt -and $lines[$i].Contains('"msg":"start"')) { $others++ }
-        elseif ($lines[$i].Contains('"msg":"stop"')) {
-            if ($others -eq 0) { break }
-            $others--
-        }
-    }
-    return $run.ToArray()
-}
-
-function Get-RunEntries {
-    param([int]$ProcessId, [string]$Msg = '')
-    $entries = @()
-    foreach ($line in @(Get-RunLines -ProcessId $ProcessId)) {
-        if ($Msg.Length -eq 0 -or $line.Contains('"msg":"' + $Msg + '"')) {
-            try { $entries += ($line | ConvertFrom-Json) } catch { }
-        }
-    }
-    return $entries
-}
-
 function Save-RunLog {
     param([string]$Name, [int]$ProcessId)
-    [System.IO.File]::WriteAllLines((Join-Path $evidenceDir ("run-$Name.jsonl")), [string[]]@(Get-RunLines -ProcessId $ProcessId), $utf8)
+    [System.IO.File]::WriteAllLines((Join-Path $evidenceDir ("run-$Name.jsonl")), [string[]]@(Get-RunEntries -ProcessId $ProcessId -ThroughOtherStarts -Raw), $utf8)
 }
 
 function Get-MediaStationBrowsers {
@@ -210,7 +153,7 @@ function Test-Exit {
     # The code of the process and the `stop` entry with the same code.
     param([object]$Run, [int]$Code, [System.Collections.Generic.List[string]]$Found)
     if ($Run.Code -ne $Code) { $Found.Add("$($Run.Arguments): code '$($Run.Code)', expected $Code") }
-    $stops = @(Get-RunEntries -ProcessId $Run.Id -Msg 'stop')
+    $stops = @(Get-RunEntries -ThroughOtherStarts -ProcessId $Run.Id -Msg 'stop')
     if ($stops.Count -ne 1) { $Found.Add("$($Run.Arguments): $($stops.Count) stop entries, expected 1") }
     elseif ($stops[0].data.exitCode -ne $Code) { $Found.Add("$($Run.Arguments): stop exitCode $($stops[0].data.exitCode), expected $Code") }
 }
@@ -218,7 +161,7 @@ function Test-Exit {
 function Test-NoBrowser {
     param([object]$Run, [object[]]$Before, [System.Collections.Generic.List[string]]$Found)
     foreach ($msg in @('appLaunch', 'browserHostEnabled')) {
-        $count = @(Get-RunEntries -ProcessId $Run.Id -Msg $msg).Count
+        $count = @(Get-RunEntries -ThroughOtherStarts -ProcessId $Run.Id -Msg $msg).Count
         if ($count -ne 0) { $Found.Add("$($Run.Arguments): $msg x$count, expected none") }
     }
     $new = @(Get-MediaStationBrowsers | Where-Object { $Before -notcontains $_ })
@@ -229,11 +172,11 @@ function Test-BadArgument {
     param([string]$Arguments, [string]$Name, [System.Collections.Generic.List[string]]$Found)
     $run = Invoke-App -Arguments $Arguments -Name $Name
     Test-Exit -Run $run -Code 2 -Found $Found
-    $entries = @(Get-RunEntries -ProcessId $run.Id -Msg 'invalidArguments')
+    $entries = @(Get-RunEntries -ThroughOtherStarts -ProcessId $run.Id -Msg 'invalidArguments')
     if ($entries.Count -ne 1) { $Found.Add("${Arguments}: $($entries.Count) invalidArguments entries, expected 1") }
     elseif ([string]$entries[0].data.reason -notmatch 'kebab-case') { $Found.Add("${Arguments}: reason '$($entries[0].data.reason)' does not name kebab-case") }
     foreach ($msg in @('instanceRejected', 'smokeReport')) {
-        $count = @(Get-RunEntries -ProcessId $run.Id -Msg $msg).Count
+        $count = @(Get-RunEntries -ThroughOtherStarts -ProcessId $run.Id -Msg $msg).Count
         if ($count -ne 0) { $Found.Add("${Arguments}: $msg x$count, expected none") }
     }
 }
@@ -245,7 +188,7 @@ function Test-Rejected {
     $run = Invoke-App -Arguments "--smoke $AppId" -Name $RunLog
     Test-Exit -Run $run -Code 8 -Found $found
     Test-NoBrowser -Run $run -Before $before -Found $found
-    $reports = @(Get-RunEntries -ProcessId $run.Id -Msg 'smokeReport')
+    $reports = @(Get-RunEntries -ThroughOtherStarts -ProcessId $run.Id -Msg 'smokeReport')
     if ($reports.Count -ne 1) { $found.Add("$($reports.Count) smokeReport entries, expected 1") }
     else {
         if ($reports[0].data.failure -cne $Failure) { $found.Add("smokeReport failure '$($reports[0].data.failure)', expected $Failure") }
@@ -276,21 +219,10 @@ function Find-InOrder {
 }
 
 function Get-LiveBlocker {
-    # Free when the lock file is gone or names a dead pid (AGENTS.md); an unreadable file is a writer in progress.
+    # The lock wait of the module (AGENTS.md: free when gone, dead, reused or an old unreadable file), then the profile and the port.
     param([int]$CdpPort)
-    $deadline = [DateTimeOffset]::UtcNow.AddMinutes($LockWaitMinutes)
-    $announced = $false
-    while (Test-Path -LiteralPath $LockPath) {
-        $record = $null
-        try { $record = Get-Content -LiteralPath $LockPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $record = $null }
-        if ($null -ne $record -and $null -ne $record.pid -and $null -eq (Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue)) {
-            Note ("foreground.lock names the dead pid {0}" -f $record.pid)
-            break
-        }
-        if ([DateTimeOffset]::UtcNow -ge $deadline) { return "foreground.lock still held after $LockWaitMinutes minutes" }
-        if (-not $announced) { Note 'foreground.lock is held by the pause measurement; waiting'; $announced = $true }
-        Start-Sleep -Seconds 15
-    }
+    $lockReason = Wait-ForegroundLock
+    if ($lockReason) { return $lockReason }
 
     $held = @(Get-MediaStationBrowsers -Under $profileDir)
     if ($held.Count -gt 0) { return "a browser already holds $profileDir (pids $($held -join ','))" }
@@ -329,7 +261,7 @@ function Test-LiveRun {
         if ($null -ne $script:shot -or $null -ne $script:shotError) { return }
         # At once on `pageScreen watch`: pause and Back follow `playing` within ~1 s (UM760, 2026-11-05), so the earlier
         # 1.5 s delay showed `/browse` again.
-        if ((Find-FirstWatch -Entries @(Get-RunEntries -ProcessId $process.Id)) -ge 0) {
+        if ((Find-FirstWatch -Entries @(Get-RunEntries -ThroughOtherStarts -ProcessId $process.Id)) -ge 0) {
             try {
                 Save-Screenshot -Path $screenshot
                 $script:shot = $screenshot
@@ -341,7 +273,7 @@ function Test-LiveRun {
         }
     }
     $liveSeconds = [Math]::Round(([DateTimeOffset]::UtcNow - $liveStartedAt).TotalSeconds, 1)
-    $entries = @(Get-RunEntries -ProcessId $live.Id)
+    $entries = @(Get-RunEntries -ThroughOtherStarts -ProcessId $live.Id)
     $reports = @($entries | Where-Object { $_.msg -ceq 'smokeReport' })
     $report = if ($reports.Count -eq 1) { $reports[0].data } else { $null }
     $gateValue = if ($null -ne $report) { $report.profileGate } else { $null }
@@ -513,16 +445,16 @@ try {
         $found = New-Found
         $main = Start-App -Arguments ''
         Note ("main instance pid {0}" -f $main.Id)
-        if (-not (Wait-For -Seconds 30 -Condition { @(Get-RunEntries -ProcessId $main.Id -Msg 'snapshotPublished').Count -ge 1 })) { throw 'the main instance gave no snapshotPublished within 30s' }
+        if (-not (Wait-For -Seconds 30 -Condition { @(Get-RunEntries -ThroughOtherStarts -ProcessId $main.Id -Msg 'snapshotPublished').Count -ge 1 })) { throw 'the main instance gave no snapshotPublished within 30s' }
 
         $before = @(Get-MediaStationBrowsers)
         $rejected = Invoke-App -Arguments "--smoke $LiveAppId" -Name 'instance-held'
         Test-Exit -Run $rejected -Code 3 -Found $found
         Test-NoBrowser -Run $rejected -Before $before -Found $found
-        $entries = @(Get-RunEntries -ProcessId $rejected.Id -Msg 'instanceRejected')
+        $entries = @(Get-RunEntries -ThroughOtherStarts -ProcessId $rejected.Id -Msg 'instanceRejected')
         if ($entries.Count -ne 1) { $found.Add("$($entries.Count) instanceRejected entries, expected 1") }
         elseif ($entries[0].data.mode -cne 'smoke') { $found.Add("instanceRejected mode '$($entries[0].data.mode)', expected smoke") }
-        if (@(Get-RunEntries -ProcessId $rejected.Id -Msg 'smokeReport').Count -ne 0) { $found.Add('smokeReport after instanceRejected') }
+        if (@(Get-RunEntries -ThroughOtherStarts -ProcessId $rejected.Id -Msg 'smokeReport').Count -ne 0) { $found.Add('smokeReport after instanceRejected') }
 
         # Bad arguments end before the mutex, so a held mutex does not turn code 2 into code 3.
         Test-BadArgument -Arguments '--smoke "a b"' -Name 'bad-with-instance' -Found $found
@@ -530,7 +462,7 @@ try {
         Start-Sleep -Seconds 2
         if ($main.HasExited) { $found.Add("the main instance exited with $($main.ExitCode)") }
         elseif (-not $main.Responding) { $found.Add('the main instance does not respond') }
-        if (@(Get-RunEntries -ProcessId $main.Id -Msg 'appLaunch').Count -ne 0) { $found.Add('the main instance launched an app') }
+        if (@(Get-RunEntries -ThroughOtherStarts -ProcessId $main.Id -Msg 'appLaunch').Count -ne 0) { $found.Add('the main instance launched an app') }
         Complete-Step -Name 'live instance' -Found $found -Detail ([ordered]@{ mainPid = $main.Id; code = $rejected.Code })
 
         Stop-Main

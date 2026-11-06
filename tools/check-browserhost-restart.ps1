@@ -47,6 +47,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP for
 # Get-NetTCPConnection, Microsoft.PowerShell.Utility for Get-FileHash, DW-108).
@@ -90,6 +91,8 @@ $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $profileDir = Join-Path $profilesRoot $AppId
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-restart-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
+Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl `
+    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-Foreground } -Geometry { param($Window) Get-Geometry -Window $Window } -ProfileProcesses { Get-ProfileProcesses }
 $configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
 $appsPath = Join-Path $configDir 'apps.json'
 $backupPath = $appsPath + '.restore-bak'
@@ -100,70 +103,7 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 # Guard: this script only ever touches its own throwaway profile.
 if ($AppId -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-check') { throw "Refusing to use profile $profileDir." }
 
-function Add-Jsonl {
-    param([object]$Record)
-    [System.IO.File]::AppendAllText($evidenceJsonl, ($Record | ConvertTo-Json -Compress -Depth 8) + "`n", $utf8)
-}
-
-function Note { param([string]$Message) Write-Host ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff'), $Message) }
-
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
-
-function Send-Key {
-    param([byte]$Vk, [bool]$Extended = $false)
-    $flags = if ($Extended) { 1 } else { 0 }
-    $native::keybd_event($Vk, 0, $flags, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 60
-    $native::keybd_event($Vk, 0, ($flags -bor 2), [UIntPtr]::Zero)
-}
-
-function Set-Front {
-    param([IntPtr]$Handle)
-    if ($native::IsIconic($Handle)) { [void]$native::ShowWindow($Handle, 9) }
-    $native::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
-    $native::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
-    [void]$native::SetForegroundWindow($Handle)
-}
-
-function Wait-For {
-    param([scriptblock]$Condition, [double]$Seconds)
-    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
-    while ([DateTimeOffset]::UtcNow -lt $deadline) {
-        if (& $Condition) { return $true }
-        Start-Sleep -Milliseconds 100
-    }
-    return [bool](& $Condition)
-}
-
-function Get-RunEntries {
-    # The run's start line is in the newest log file or, after a UTC midnight, in the one before it (DW-92): then the
-    # entries are the older file from the start line on, followed by the whole newest file. At most 2 files are read,
-    # because a check run never spans two midnights.
-    param([int]$ProcessId, [string]$Msg = '')
-    $files = @(Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 2)
-    if ($files.Count -eq 0) { throw "no mediastation-*.jsonl in $LogsDir" }
-    $lines = @()
-    $startAt = -1
-    for ($f = $files.Count - 1; $f -ge 0 -and $startAt -lt 0; $f--) {
-        $stream = [System.IO.File]::Open($files[$f].FullName, 'Open', 'Read', 'ReadWrite')
-        try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-        $fileLines = $text -split "`n"
-        for ($i = $fileLines.Count - 1; $i -ge 0; $i--) {
-            if ($fileLines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -eq $ProcessId) { $startAt = $i; break }
-        }
-        $lines = @($fileLines) + @($lines)
-    }
-    $entries = @()
-    if ($startAt -ge 0) {
-        for ($i = $startAt; $i -lt $lines.Count; $i++) {
-            if ($i -gt $startAt -and $lines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -ne $ProcessId) { break }
-            if ($lines[$i].Trim().Length -gt 0 -and ($Msg.Length -eq 0 -or $lines[$i].Contains('"msg":"' + $Msg + '"'))) {
-                try { $entries += ($lines[$i] | ConvertFrom-Json) } catch { }
-            }
-        }
-    }
-    return $entries
-}
 
 # Phase marker: the number of the run's entries so far; Get-Since returns only what the phase added.
 function Get-Mark { param($App) return @(Get-RunEntries -ProcessId $App.Id).Count }
@@ -212,30 +152,6 @@ function Get-Geometry {
     return [ordered]@{ hwnd = $Window.ToInt64(); left = $rect.left; top = $rect.top; right = $rect.right; bottom = $rect.bottom; coversMonitor = $covers }
 }
 
-function Save-Evidence {
-    param([string]$Stage, [IntPtr]$Window, [hashtable]$Extra = @{})
-    $png = Join-Path $evidenceDir ('{0}.png' -f $Stage)
-    try {
-        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
-        $left = $native::GetSystemMetrics(76); $top = $native::GetSystemMetrics(77)
-        $width = $native::GetSystemMetrics(78); $height = $native::GetSystemMetrics(79)
-        $bitmap = New-Object System.Drawing.Bitmap($width, $height)
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        $graphics.CopyFromScreen($left, $top, 0, 0, [System.Drawing.Size]::new($width, $height))
-        $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
-        $graphics.Dispose(); $bitmap.Dispose()
-    } catch { $problems.Add("${Stage}: screenshot failed: $($_.Exception.Message)"); $png = $null }
-    $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Stage; screenshot = $png; foreground = (Get-Foreground) }
-    if ($Window -ne [IntPtr]::Zero) {
-        $record.iconic = $native::IsIconic($Window)
-        $record.visible = $native::IsWindowVisible($Window)
-        $record.geometry = Get-Geometry -Window $Window
-    }
-    foreach ($key in $Extra.Keys) { $record[$key] = $Extra[$key] }
-    Add-Jsonl -Record $record
-    return $record
-}
-
 function Get-ProfileProcesses {
     return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
         Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$profileDir*" })
@@ -243,11 +159,6 @@ function Get-ProfileProcesses {
 
 function Get-ProfileRoots {
     return @(Get-ProfileProcesses | Where-Object { $_.CommandLine -notmatch ' --type=' } | ForEach-Object { [int]$_.ProcessId } | Sort-Object)
-}
-
-function Stop-Profile {
-    foreach ($root in @(Get-ProfileProcesses | Where-Object { $_.CommandLine -notmatch '--type=' })) { & { $ErrorActionPreference = 'Continue'; & taskkill.exe /PID $root.ProcessId /T /F 2>&1 | Out-Null } }
-    [void](Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses).Count -eq 0 })
 }
 
 function Remove-TestProfile {
@@ -528,7 +439,7 @@ try {
     $shell = Test-ShellForeground -App $app -Seconds 5
     $iconic = Wait-For -Seconds 5 -Condition { $native::IsIconic($window) }
     $transitions = Get-Transitions -App $app -Mark $mark
-    $shot = Save-Evidence -Stage 'p6-home' -Window $window -Extra @{ transitions = $transitions; shellForeground = $shell }
+    $shot = Save-Evidence -PassThru -Stage 'p6-home' -Window $window -Extra @{ transitions = $transitions; shellForeground = $shell }
     Note ("P6: appStateChanged [{0}], shell foreground {1}, iconic {2}, visible {3}" -f ($transitions -join ', '), $shell.ok, $shot.iconic, $shot.visible)
     Assert-Sequence -Phase 'P6' -Transitions $transitions -Expected @('foreground>background')
     if (-not $shell.ok) { Problem 'P6: the shell is not foreground after Home' }

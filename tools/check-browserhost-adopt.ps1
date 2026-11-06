@@ -65,6 +65,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
@@ -108,6 +109,8 @@ $configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
 $appsPath = Join-Path $configDir 'apps.json'
 $backupPath = $appsPath + '.restore-bak'
 $lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
+Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
+    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-Foreground } -ProfileProcesses { Get-ProfileProcesses }
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
 # Guard: this script only ever touches its own throwaway profile.
@@ -115,86 +118,13 @@ if ($AppId -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-che
 
 function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason"; exit 2 }
 
-function Add-Jsonl {
-    param([object]$Record)
-    [System.IO.File]::AppendAllText($evidenceJsonl, ($Record | ConvertTo-Json -Compress -Depth 8) + "`n", $utf8)
-}
-
-function Note { param([string]$Message) Write-Host ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff'), $Message) }
-
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
-
-function Send-Key {
-    param([byte]$Vk, [bool]$Extended = $false)
-    $flags = if ($Extended) { 1 } else { 0 }
-    $native::keybd_event($Vk, 0, $flags, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 60
-    $native::keybd_event($Vk, 0, ($flags -bor 2), [UIntPtr]::Zero)
-}
 
 function Send-Chord {
     param([byte]$Modifier, [byte]$Vk)
     $native::keybd_event($Modifier, 0, 0, [UIntPtr]::Zero)
     Send-Key -Vk $Vk
     $native::keybd_event($Modifier, 0, 2, [UIntPtr]::Zero)
-}
-
-function Set-Front {
-    param([IntPtr]$Handle)
-    if ($native::IsIconic($Handle)) { [void]$native::ShowWindow($Handle, 9) }
-    $native::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
-    $native::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
-    [void]$native::SetForegroundWindow($Handle)
-}
-
-function Wait-For {
-    param([scriptblock]$Condition, [double]$Seconds)
-    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
-    while ([DateTimeOffset]::UtcNow -lt $deadline) {
-        if (& $Condition) { return $true }
-        Start-Sleep -Milliseconds 100
-    }
-    return [bool](& $Condition)
-}
-
-function Wait-ForegroundLock {
-    # Free when the file is gone or names a dead pid (AGENTS.md); an unreadable file is a writer in progress.
-    $deadline = [DateTimeOffset]::UtcNow.AddMinutes($LockWaitMinutes)
-    $announced = $false
-    while (Test-Path -LiteralPath $lockPath) {
-        $record = $null
-        try { $record = Get-Content -LiteralPath $lockPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $record = $null }
-        if ($null -ne $record -and $null -ne $record.pid -and $null -eq (Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue)) {
-            Note ("foreground.lock names the dead pid {0}" -f $record.pid)
-            return
-        }
-        if (-not $announced) { Note 'foreground.lock is held by the pause measurement; waiting'; $announced = $true }
-        if ([DateTimeOffset]::UtcNow -ge $deadline) { Stop-CouldNotRun "foreground.lock still held after $LockWaitMinutes minutes" }
-        Start-Sleep -Seconds 15
-    }
-}
-
-function Get-RunEntries {
-    param([int]$ProcessId, [string]$Msg = '')
-    $path = Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 1
-    $stream = [System.IO.File]::Open($path.FullName, 'Open', 'Read', 'ReadWrite')
-    try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-    $lines = $text -split "`n"
-    $startAt = -1
-    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
-        if ($lines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -eq $ProcessId) { $startAt = $i; break }
-    }
-    $entries = @()
-    if ($startAt -ge 0) {
-        # A killed run has no end marker: stop at the next run's start.
-        for ($i = $startAt; $i -lt $lines.Count; $i++) {
-            if ($i -gt $startAt -and $lines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -ne $ProcessId) { break }
-            if ($lines[$i].Trim().Length -gt 0 -and ($Msg.Length -eq 0 -or $lines[$i].Contains('"msg":"' + $Msg + '"'))) {
-                try { $entries += ($lines[$i] | ConvertFrom-Json) } catch { }
-            }
-        }
-    }
-    return $entries
 }
 
 function Get-Ts {
@@ -210,25 +140,6 @@ function Get-Foreground {
     return [ordered]@{ hwnd = $window.ToInt64(); pid = [int]$owner }
 }
 
-function Save-Evidence {
-    param([string]$Stage, [IntPtr]$Window, [hashtable]$Extra = @{})
-    $png = Join-Path $evidenceDir ('{0}.png' -f $Stage)
-    try {
-        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
-        $left = $native::GetSystemMetrics(76); $top = $native::GetSystemMetrics(77)
-        $width = $native::GetSystemMetrics(78); $height = $native::GetSystemMetrics(79)
-        $bitmap = New-Object System.Drawing.Bitmap($width, $height)
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        $graphics.CopyFromScreen($left, $top, 0, 0, [System.Drawing.Size]::new($width, $height))
-        $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
-        $graphics.Dispose(); $bitmap.Dispose()
-    } catch { $problems.Add("${Stage}: screenshot failed: $($_.Exception.Message)"); $png = $null }
-    $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Stage; screenshot = $png; foreground = (Get-Foreground); iconic = $native::IsIconic($Window); visible = $native::IsWindowVisible($Window) }
-    foreach ($key in $Extra.Keys) { $record[$key] = $Extra[$key] }
-    Add-Jsonl -Record $record
-    return $record
-}
-
 function Get-ProfileProcesses {
     return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
         Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$profileDir*" })
@@ -236,11 +147,6 @@ function Get-ProfileProcesses {
 
 function Get-ProfileRoots {
     return @(Get-ProfileProcesses | Where-Object { $_.CommandLine -notmatch ' --type=' } | ForEach-Object { [int]$_.ProcessId } | Sort-Object)
-}
-
-function Stop-Profile {
-    foreach ($root in @(Get-ProfileProcesses | Where-Object { $_.CommandLine -notmatch '--type=' })) { & { $ErrorActionPreference = 'Continue'; & taskkill.exe /PID $root.ProcessId /T /F 2>&1 | Out-Null } }
-    [void](Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses).Count -eq 0 })
 }
 
 function Remove-TestProfile {
@@ -370,7 +276,8 @@ $edgeExe = @(
 if ($null -eq $edgeExe) { Stop-CouldNotRun 'msedge.exe not found' }
 if (-not (Test-Path -LiteralPath $appsPath)) { Stop-CouldNotRun "$appsPath does not exist" }
 # The wait can be long, so the checks of what it may overwrite come after it.
-Wait-ForegroundLock
+$lockReason = Wait-ForegroundLock
+if ($lockReason) { Stop-CouldNotRun $lockReason }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
@@ -447,7 +354,7 @@ try {
     if ($rootsAfterAdopt.Count -ne 1 -or $rootsAfterAdopt[0] -ne $rootPid) { Problem "profile roots after adoption [$($rootsAfterAdopt -join ',')], expected [$rootPid]" }
     $adoptedWindow = if ($null -ne $adopted) { [IntPtr]([int64]$adopted.data.hwnd) } else { $window }
     [void](Wait-For -Seconds 5 -Condition { $native::IsIconic($adoptedWindow) })
-    $shot = Save-Evidence -Stage 'after-adoption' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; rootsAfterAdopt = $rootsAfterAdopt; shellForeground = $shellAfterAdopt; probe = $probe.data; adopted = $adopted.data; mutes = @($mutes | ForEach-Object { $_.data }); adoptionProbed = @($probed | ForEach-Object { $_.data }); pageReloaded = $reloadsOnAdopt.Count }
+    $shot = Save-Evidence -PassThru -Stage 'after-adoption' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; rootsAfterAdopt = $rootsAfterAdopt; shellForeground = $shellAfterAdopt; probe = $probe.data; adopted = $adopted.data; mutes = @($mutes | ForEach-Object { $_.data }); adoptionProbed = @($probed | ForEach-Object { $_.data }); pageReloaded = $reloadsOnAdopt.Count }
     Note ("after adoption: shell foreground {0} (waited {1} ms), iconic={2} visible={3}, roots [{4}]" -f $shellAfterAdopt.ok, $shellAfterAdopt.waitedMs, $shot.iconic, $shot.visible, ($rootsAfterAdopt -join ','))
     if (-not $shellAfterAdopt.ok) { Problem 'the shell is not foreground within 5 s of the adoption' }
     if (-not ($shot.iconic -and $shot.visible)) { Problem 'adopted Edge window is not IsIconic and IsWindowVisible' }
@@ -469,7 +376,7 @@ try {
     $shellAfterRenew = Test-ShellForeground -App $second -Seconds 2
     $rootsAfterRenew = Get-ProfileRoots
     $lost = @($entries | Where-Object { $_.msg -in @('cdpLost', 'cdpClosed', 'processExited') })
-    $shot = Save-Evidence -Stage 'after-renew' -Window $adoptedWindow -Extra @{ rootsAfterRenew = $rootsAfterRenew; shellForeground = $shellAfterRenew; renew = @($entries | Where-Object { $_.msg -eq 'renewSession' } | ForEach-Object { $_.data }); reconnected = @($entries | Where-Object { $_.msg -eq 'cdpReconnected' } | ForEach-Object { $_.data }) }
+    $shot = Save-Evidence -PassThru -Stage 'after-renew' -Window $adoptedWindow -Extra @{ rootsAfterRenew = $rootsAfterRenew; shellForeground = $shellAfterRenew; renew = @($entries | Where-Object { $_.msg -eq 'renewSession' } | ForEach-Object { $_.data }); reconnected = @($entries | Where-Object { $_.msg -eq 'cdpReconnected' } | ForEach-Object { $_.data }) }
     Note ("after renew: shell foreground {0}, roots [{1}], iconic={2}" -f $shellAfterRenew.ok, ($rootsAfterRenew -join ','), $shot.iconic)
     if ($rootsAfterRenew.Count -ne 1 -or $rootsAfterRenew[0] -ne $rootPid) { Problem "profile roots after renew [$($rootsAfterRenew -join ',')], expected [$rootPid]" }
     if (-not $shellAfterRenew.ok) { Problem 'the shell is not foreground after the synthetic resume' }
@@ -498,7 +405,7 @@ try {
     $hellos = @(Get-RunEntries -ProcessId $second.Id -Msg 'pageHello')
     Note ("pageHello x{0} (before reload {1}) after {2}" -f $hellos.Count, $hellosBefore, $key)
     if (-not $reloaded) { Problem 'no new pageHello after the reload' }
-    $shot = Save-Evidence -Stage 'after-reload' -Window $adoptedWindow -Extra @{ reloadKey = $key; pageHello = @($hellos | ForEach-Object { $_.data }) }
+    $shot = Save-Evidence -PassThru -Stage 'after-reload' -Window $adoptedWindow -Extra @{ reloadKey = $key; pageHello = @($hellos | ForEach-Object { $_.data }) }
     if ($shot.foreground.hwnd -ne $adoptedWindow.ToInt64()) { Problem 'Edge window is not foreground after the reload' }
 
     $entries = @(Get-RunEntries -ProcessId $second.Id)
@@ -568,7 +475,7 @@ try {
     if ($lost3.Count -ne 0) { Problem "third run: cdpLost x$($lost3.Count)" }
     if ($launches3.Count -ne 0) { Problem "third run: appLaunch x$($launches3.Count)" }
     $pauseData = if ($pauseAt -ge 0) { $entries[$pauseAt].data } else { $null }
-    $shot = Save-Evidence -Stage 'after-adoption-reload' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; shellForeground = $shellAfterReload; probe = @($probe3 | ForEach-Object { $_.data }); adoptionProbed = @($probed3 | ForEach-Object { $_.data }); pageReloaded = @($reloaded3 | ForEach-Object { $_.data }); pageHelloAfterReload = ($helloAt -ge 0); pageSessionReadyAfterHello = ($readyAt -ge 0); pageSessionReadyBeforeReload = $readyBeforeReload; pauseResolved = $pauseData; cdpLost = $lost3.Count }
+    $shot = Save-Evidence -PassThru -Stage 'after-adoption-reload' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; shellForeground = $shellAfterReload; probe = @($probe3 | ForEach-Object { $_.data }); adoptionProbed = @($probed3 | ForEach-Object { $_.data }); pageReloaded = @($reloaded3 | ForEach-Object { $_.data }); pageHelloAfterReload = ($helloAt -ge 0); pageSessionReadyAfterHello = ($readyAt -ge 0); pageSessionReadyBeforeReload = $readyBeforeReload; pauseResolved = $pauseData; cdpLost = $lost3.Count }
     Note ("after the adoption's reload: shell foreground {0} (waited {1} ms), iconic={2} visible={3}" -f $shellAfterReload.ok, $shellAfterReload.waitedMs, $shot.iconic, $shot.visible)
     if (-not $shellAfterReload.ok) { Problem 'third run: the shell is not foreground after the adoption' }
     if (-not ($shot.iconic -and $shot.visible)) { Problem 'third run: the adopted Edge window is not IsIconic and IsWindowVisible' }

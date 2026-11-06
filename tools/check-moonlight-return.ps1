@@ -32,6 +32,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+Set-CheckContext -LogsDir $LogsDir
 
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
     $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -78,12 +80,6 @@ $native = [MoonlightReturn.Native]
 $problems = New-Object System.Collections.Generic.List[string]
 $allowedWarnings = @('appIconMissing', 'devHarnessEnabled')
 
-function Note {
-    param([string]$Message)
-
-    Write-Host ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff'), $Message)
-}
-
 function Send-KeyPress {
     param([int]$VirtualKey, [bool]$Extended = $false)
 
@@ -111,57 +107,6 @@ function Get-WindowClass {
     $text = New-Object System.Text.StringBuilder 256
     [void]$native::GetClassNameW($Handle, $text, 256)
     return $text.ToString()
-}
-
-function Wait-For {
-    param([scriptblock]$Condition, [int]$Seconds)
-
-    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
-    while ([DateTimeOffset]::UtcNow -lt $deadline) {
-        if (& $Condition) {
-            return $true
-        }
-
-        Start-Sleep -Milliseconds 200
-    }
-
-    # One last look at the deadline: a slow condition must not turn a late success into a timeout.
-    return [bool](& $Condition)
-}
-
-function Get-RunEntries {
-    # Entries of the process `$ProcessId`: everything after its last `start {pid}` in today's application log.
-    param([int]$ProcessId, [string]$Msg = '')
-
-    $path = Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 1
-    $stream = [System.IO.File]::Open($path.FullName, 'Open', 'Read', 'ReadWrite')
-    try {
-        $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd()
-    }
-    finally {
-        $stream.Dispose()
-    }
-
-    $lines = $text -split "`n"
-    $startAt = -1
-    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
-        if ($lines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -eq $ProcessId) {
-            $startAt = $i
-            break
-        }
-    }
-
-    $entries = @()
-    if ($startAt -ge 0) {
-        for ($i = $startAt; $i -lt $lines.Count; $i++) {
-            # The `msg` prefilter keeps polling cheap: only the wanted lines go through ConvertFrom-Json.
-            if ($lines[$i].Trim().Length -gt 0 -and ($Msg.Length -eq 0 -or $lines[$i].Contains('"msg":"' + $Msg + '"'))) {
-                try { $entries += ($lines[$i] | ConvertFrom-Json) } catch { }
-            }
-        }
-    }
-
-    return $entries
 }
 
 function Get-WindowCommands {

@@ -216,6 +216,7 @@ $ErrorActionPreference = 'Stop'
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 $AppId = 'netflix-dpad-check'
 $Service = 'netflix'
@@ -325,6 +326,8 @@ $textFocusSource = Join-Path $repoRoot 'web\page\runtime\text-focus.ts'
 $installRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-netflix-dpad-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 $installApp = Join-Path $installRoot 'app'
 $utf8 = New-Object System.Text.UTF8Encoding $false
+Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
+    -OnProblem { param($Message) Add-ProblemRecord -Message $Message } -Foreground { Get-Foreground } -ProfileProcesses { Get-ProfileProcesses }
 $script:notApplicable = ''
 # The run goes on without a gate, so this reason gives code 2 only at the very end, and never hides a problem.
 $script:noGate = ''
@@ -345,13 +348,6 @@ function Stop-NotApplicable {
     $script:notApplicable = $Reason
     throw "not applicable: $Reason"
 }
-
-function Add-Jsonl {
-    param([object]$Record)
-    [System.IO.File]::AppendAllText($evidenceJsonl, ($Record | ConvertTo-Json -Compress -Depth 8) + "`n", $utf8)
-}
-
-function Note { param([string]$Message) Write-Host ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff'), $Message) }
 
 function Test-StepCovered {
     # Pure. Exclusion `e` covers step id `i` when they are equal, or `i` starts with `e` and either `e` ends with a letter or
@@ -484,80 +480,6 @@ function Send-KeyDown { param([byte]$Vk) $flags = if (Test-ExtendedKey -Vk $Vk) 
 
 function Send-KeyUp { param([byte]$Vk) $flags = if (Test-ExtendedKey -Vk $Vk) { 1 } else { 0 }; $native::keybd_event($Vk, 0, ($flags -bor 2), [UIntPtr]::Zero) }
 
-function Send-Key {
-    param([byte]$Vk)
-    Send-KeyDown -Vk $Vk
-    Start-Sleep -Milliseconds 60
-    Send-KeyUp -Vk $Vk
-}
-
-function Set-Front {
-    param([IntPtr]$Handle)
-    if ($native::IsIconic($Handle)) { [void]$native::ShowWindow($Handle, $SW_RESTORE) }
-    # No Alt tap when it is already on top: the tap would reach the page as a key.
-    if ($native::GetForegroundWindow() -eq $Handle) { return }
-    $native::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
-    $native::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
-    [void]$native::SetForegroundWindow($Handle)
-}
-
-function Wait-For {
-    param([scriptblock]$Condition, [double]$Seconds)
-    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
-    while ([DateTimeOffset]::UtcNow -lt $deadline) {
-        if (& $Condition) { return $true }
-        Start-Sleep -Milliseconds 100
-    }
-    return [bool](& $Condition)
-}
-
-function Wait-ForegroundLock {
-    # Free when the file is gone or names a dead pid (AGENTS.md); an unreadable file is a writer in progress.
-    $deadline = [DateTimeOffset]::UtcNow.AddMinutes($LockWaitMinutes)
-    $announced = $false
-    while (Test-Path -LiteralPath $lockPath) {
-        $record = $null
-        try { $record = Get-Content -LiteralPath $lockPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $record = $null }
-        if ($null -ne $record -and $null -ne $record.pid -and $null -eq (Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue)) {
-            Note ("foreground.lock names the dead pid {0}" -f $record.pid)
-            return
-        }
-        if (-not $announced) { Note 'foreground.lock is held by the pause measurement; waiting'; $announced = $true }
-        if ([DateTimeOffset]::UtcNow -ge $deadline) { Stop-CouldNotRun "foreground.lock still held after $LockWaitMinutes minutes" }
-        Start-Sleep -Seconds 15
-    }
-}
-
-function Get-RunEntries {
-    # The run's start line is in the newest log file or, after a UTC midnight, in the one before it (DW-92): then the
-    # entries are the older file from the start line on, followed by the whole newest file. At most 2 files are read,
-    # because a check run never spans two midnights.
-    param([int]$ProcessId, [string]$Msg = '')
-    $files = @(Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 2)
-    if ($files.Count -eq 0) { throw "no mediastation-*.jsonl in $LogsDir" }
-    $lines = @()
-    $startAt = -1
-    for ($f = $files.Count - 1; $f -ge 0 -and $startAt -lt 0; $f--) {
-        $stream = [System.IO.File]::Open($files[$f].FullName, 'Open', 'Read', 'ReadWrite')
-        try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-        $fileLines = $text -split "`n"
-        for ($i = $fileLines.Count - 1; $i -ge 0; $i--) {
-            if ($fileLines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -eq $ProcessId) { $startAt = $i; break }
-        }
-        $lines = @($fileLines) + @($lines)
-    }
-    $entries = @()
-    if ($startAt -ge 0) {
-        for ($i = $startAt; $i -lt $lines.Count; $i++) {
-            if ($i -gt $startAt -and $lines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -ne $ProcessId) { break }
-            if ($lines[$i].Trim().Length -gt 0 -and ($Msg.Length -eq 0 -or $lines[$i].Contains('"msg":"' + $Msg + '"'))) {
-                try { $entries += ($lines[$i] | ConvertFrom-Json) } catch { }
-            }
-        }
-    }
-    return $entries
-}
-
 function Get-Count {
     param($App, [string]$Msg)
     return @(Get-RunEntries -ProcessId $App.Id -Msg $Msg).Count
@@ -568,24 +490,6 @@ function Get-Foreground {
     [uint32]$owner = 0
     [void]$native::GetWindowThreadProcessId($window, [ref]$owner)
     return [ordered]@{ hwnd = $window.ToInt64(); pid = [int]$owner }
-}
-
-function Save-Evidence {
-    param([string]$Stage, [IntPtr]$Window, [hashtable]$Extra = @{})
-    $png = Join-Path $evidenceDir ('{0}.png' -f $Stage)
-    try {
-        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
-        $left = $native::GetSystemMetrics(76); $top = $native::GetSystemMetrics(77)
-        $width = $native::GetSystemMetrics(78); $height = $native::GetSystemMetrics(79)
-        $bitmap = New-Object System.Drawing.Bitmap($width, $height)
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        $graphics.CopyFromScreen($left, $top, 0, 0, [System.Drawing.Size]::new($width, $height))
-        $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
-        $graphics.Dispose(); $bitmap.Dispose()
-    } catch { Add-ProblemRecord -Message "${Stage}: screenshot failed: $($_.Exception.Message)"; $png = $null }
-    $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Stage; screenshot = $png; foreground = (Get-Foreground); iconic = $native::IsIconic($Window); visible = $native::IsWindowVisible($Window) }
-    foreach ($key in $Extra.Keys) { $record[$key] = $Extra[$key] }
-    Add-Jsonl -Record $record
 }
 
 function Get-BrowserProcesses {
@@ -600,11 +504,6 @@ function Test-UsesProfile {
 
 function Get-ProfileProcesses {
     return @(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $profileDir })
-}
-
-function Stop-Profile {
-    foreach ($root in @(Get-ProfileProcesses | Where-Object { $_.CommandLine -notmatch '--type=' })) { & { $ErrorActionPreference = 'Continue'; & taskkill.exe /PID $root.ProcessId /T /F 2>&1 | Out-Null } }
-    [void](Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses).Count -eq 0 })
 }
 
 function Remove-TestProfile {
@@ -1643,7 +1542,8 @@ $MouseTargetExpression = $MouseTargetTemplate.Replace('__RING__', $ringMatch.Gro
 $WatchProbeExpression = $WatchProbeTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 $PromptWatchExpression = $PromptWatchTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 # The wait can be long, so the checks of what it may overwrite come after it.
-Wait-ForegroundLock
+$lockReason = Wait-ForegroundLock
+if ($lockReason) { Stop-CouldNotRun $lockReason }
 if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" }
 if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" }
 if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }

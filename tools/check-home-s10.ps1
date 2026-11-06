@@ -97,6 +97,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 $script:TargetsBound = $PSBoundParameters.ContainsKey('Targets')
 
@@ -112,6 +113,7 @@ if ([string]::IsNullOrWhiteSpace($MediaStation)) {
 if ([string]::IsNullOrWhiteSpace($Out)) {
     $Out = Join-Path $LogsDir ('check-home-s10-{0}.log' -f [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 }
+Set-CheckContext -LogsDir $LogsDir -NoteFile $Out
 
 # "edge,moonlight" and @('edge','moonlight') are both accepted.
 $Targets = @($Targets | ForEach-Object { $_ -split ',' } | Where-Object { $_.Trim().Length -gt 0 } | ForEach-Object { $_.Trim() })
@@ -133,13 +135,6 @@ function ConvertTo-Utc {
         $Value,
         [System.Globalization.CultureInfo]::InvariantCulture,
         [System.Globalization.DateTimeStyles]::AssumeUniversal)
-}
-
-function Get-LogPaths {
-    # Daily rotation means a new file; paths are recomputed on every read (also across UTC midnight).
-    return @(Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' -ErrorAction SilentlyContinue |
-        Sort-Object Name |
-        Select-Object -ExpandProperty FullName)
 }
 
 function Read-LogEntries {
@@ -177,33 +172,6 @@ function Read-LogEntries {
     }
 
     return $entries
-}
-
-function Get-RunEntries {
-    param(
-        [int]$ProcessId,
-        [object[]]$Entries = $null
-    )
-
-    $source = $Entries
-    if ($null -eq $source) {
-        $source = @(Read-LogEntries -Path @(Get-LogPaths))
-    }
-
-    # The last `start` of this process marks the beginning of the current run.
-    $startIndex = -1
-    for ($i = 0; $i -lt $source.Count; $i++) {
-        $entry = $source[$i]
-        if ($entry.msg -eq 'start' -and $entry.data.pid -eq $ProcessId) {
-            $startIndex = $i
-        }
-    }
-
-    if ($startIndex -lt 0) {
-        return @()
-    }
-
-    return @($source | Select-Object -Skip ($startIndex + 1))
 }
 
 function Get-HomeActions {
@@ -699,7 +667,8 @@ function Invoke-SelfTest {
         return 1
     }
 
-    $run = @(Get-RunEntries -ProcessId 4242 -Entries $entries)
+    # The run of the module's Get-RunEntries, from the fixture file; it includes the start line.
+    $run = @(Get-RunEntries -ProcessId 4242 -Path @($FixturePath))
     if ($run.Count -eq 0) {
         $problems.Add('fixture has no start entry for pid 4242, so no measurement window can be built')
     }
@@ -923,34 +892,6 @@ function Invoke-SelfTest {
 # ---------------------------------------------------------------------------
 # Live run helpers
 # ---------------------------------------------------------------------------
-
-function Note {
-    param([string]$Message)
-
-    $line = '{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff', [System.Globalization.CultureInfo]::InvariantCulture), $Message
-    Add-Content -LiteralPath $Out -Value $line -Encoding UTF8
-    Write-Host $line
-}
-
-function Wait-For {
-    param(
-        [scriptblock]$Condition,
-        [string]$What,
-        [int]$Seconds = 10
-    )
-
-    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
-    while ([DateTimeOffset]::UtcNow -lt $deadline) {
-        if (& $Condition) {
-            return $true
-        }
-
-        Start-Sleep -Milliseconds 200
-    }
-
-    Write-Host "timeout: $What"
-    return $false
-}
 
 function Set-FrontWindow {
     param([IntPtr]$Handle)

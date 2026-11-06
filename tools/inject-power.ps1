@@ -21,7 +21,9 @@
     stop exit code as a failure.
 
     MediaStation must already be running with a valid config (%LOCALAPPDATA%\MediaStation\config);
-    the script does not start it.
+    the script does not start it. The run is read from all log files (Get-RunEntries of tools/MediaStation.Checks.psm1
+    with -Path), oldest first, so an instance started days ago is still found, and with -ThroughOtherStarts, so a
+    second instance that was started and rejected meanwhile (start, instanceRejected, stop) does not end the run.
 
 .EXAMPLE
     powershell -File tools/inject-power.ps1
@@ -38,6 +40,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+Set-CheckContext -LogsDir $LogsDir
 
 if (-not ('MediaStationPowerInject.Native' -as [type])) {
     Add-Type -Namespace MediaStationPowerInject -Name Native -MemberDefinition @'
@@ -52,26 +56,6 @@ public static extern bool IsWindow(IntPtr hWnd);
 $WM_POWERBROADCAST = 0x0218
 $PBT_APMRESUMEAUTOMATIC = 0x0012
 $PBT_SOURCE = 'PBT_APMRESUMEAUTOMATIC'
-
-function Wait-For {
-    param(
-        [scriptblock]$Condition,
-        [string]$What,
-        [int]$Seconds = 10
-    )
-
-    $deadline = (Get-Date).AddSeconds($Seconds)
-    while ((Get-Date) -lt $deadline) {
-        if (& $Condition) {
-            return $true
-        }
-
-        Start-Sleep -Milliseconds 200
-    }
-
-    Write-Host "timeout: $What"
-    return $false
-}
 
 function Get-CurrentLogPath {
     Join-Path $LogsDir ("mediastation-{0}.jsonl" -f [DateTime]::UtcNow.ToString('yyyy-MM-dd'))
@@ -105,22 +89,6 @@ function Read-LogLines {
     finally {
         $stream.Dispose()
     }
-}
-
-function Read-LogEntries {
-    param([string]$Path)
-
-    $entries = @()
-    foreach ($line in (Read-LogLines $Path)) {
-        try {
-            $entries += ($line | ConvertFrom-Json -ErrorAction Stop)
-        }
-        catch {
-            # Line still being written by the application: skip it and read it on the next attempt.
-        }
-    }
-
-    return $entries
 }
 
 function Append-LogLine {
@@ -159,31 +127,6 @@ function Add-InjectionMarker {
     } | ConvertTo-Json -Compress -Depth 5
 
     Append-LogLine -Path (Get-CurrentLogPath) -Line $line
-}
-
-function Get-RunEntries {
-    param([int]$AppProcessId)
-
-    # Paths are recomputed on every read: the run may cross the UTC day boundary.
-    $entries = @()
-    foreach ($path in (Get-LogPaths)) {
-        $entries += @(Read-LogEntries $path)
-    }
-
-    # The last `start` of this process marks the beginning of the current run.
-    $startIndex = -1
-    for ($i = 0; $i -lt $entries.Count; $i++) {
-        $entry = $entries[$i]
-        if ($entry.msg -eq 'start' -and $entry.data.pid -eq $AppProcessId) {
-            $startIndex = $i
-        }
-    }
-
-    if ($startIndex -lt 0) {
-        return @()
-    }
-
-    return @($entries | Select-Object -Skip ($startIndex + 1))
 }
 
 function Find-App {
@@ -323,7 +266,7 @@ try {
 
     # The first snapshot (rev 1) must exist so the baseline before the first marker is defined.
     if (-not (Wait-For -What 'first snapshotPublished' -Seconds $TimeoutSeconds -Condition {
-                @(Get-RunEntries -AppProcessId $app.Id | Where-Object { $_.msg -eq 'snapshotPublished' }).Count -ge 1
+                @(Get-RunEntries -ProcessId $app.Id -Path @(Get-LogPaths) -ThroughOtherStarts | Where-Object { $_.msg -eq 'snapshotPublished' }).Count -ge 1
             })) {
         throw "No snapshotPublished within ${TimeoutSeconds}s - check that the shell started."
     }
@@ -346,7 +289,7 @@ try {
     Send-SyntheticResume -Index 2
 
     if (-not (Wait-For -What 'two powerSignal' -Seconds 10 -Condition {
-                @(Get-RunEntries -AppProcessId $app.Id | Where-Object { $_.msg -eq 'powerSignal' }).Count -ge 2
+                @(Get-RunEntries -ProcessId $app.Id -Path @(Get-LogPaths) -ThroughOtherStarts | Where-Object { $_.msg -eq 'powerSignal' }).Count -ge 2
             })) {
         $problems.Add('powerSignal: two entries after the first pair did not appear')
     }
@@ -355,14 +298,14 @@ try {
     Send-SyntheticResume -Index 3
 
     if (-not (Wait-For -What 'two systemResumed' -Seconds 15 -Condition {
-                @(Get-RunEntries -AppProcessId $app.Id | Where-Object { $_.msg -eq 'systemResumed' -and $_.data.source -eq $PBT_SOURCE }).Count -ge 2
+                @(Get-RunEntries -ProcessId $app.Id -Path @(Get-LogPaths) -ThroughOtherStarts | Where-Object { $_.msg -eq 'systemResumed' -and $_.data.source -eq $PBT_SOURCE }).Count -ge 2
             })) {
         $problems.Add('systemResumed: two entries from the injected source did not appear')
     }
 
     # -- Assertions ---------------------------------------------------------
 
-    $run = @(Get-RunEntries -AppProcessId $app.Id)
+    $run = @(Get-RunEntries -ProcessId $app.Id -Path @(Get-LogPaths) -ThroughOtherStarts)
     $markers = @($run | Where-Object { $_.msg -eq 'powerSignalInjected' })
     $signals = @($run | Where-Object { $_.msg -eq 'powerSignal' })
 
@@ -446,7 +389,7 @@ finally {
             $app.WaitForExit(5000) | Out-Null
         }
 
-        $stop = @(Get-RunEntries -AppProcessId $app.Id | Where-Object { $_.msg -eq 'stop' }) | Select-Object -Last 1
+        $stop = @(Get-RunEntries -ProcessId $app.Id -Path @(Get-LogPaths) -ThroughOtherStarts | Where-Object { $_.msg -eq 'stop' }) | Select-Object -Last 1
         if ($null -eq $stop) {
             Write-Host 'WARN: no stop entry (process ended through Kill?).'
         }

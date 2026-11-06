@@ -44,6 +44,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
@@ -57,6 +58,7 @@ if ([string]::IsNullOrWhiteSpace($HookProbe)) {
 if ([string]::IsNullOrWhiteSpace($Out)) {
     $Out = Join-Path $LogsDir ('spike-3-11-{0}.md' -f [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 }
+Set-CheckContext -LogsDir $LogsDir -NoteFile $Out
 
 $Variants = @($Variants | ForEach-Object { $_ -split ',' } | Where-Object { $_.Trim().Length -gt 0 } | ForEach-Object { $_.Trim() })
 
@@ -159,24 +161,6 @@ function Get-ActionCount {
         }).Count
 }
 
-function Get-RunEntries {
-    # Entries after the last `start {pid}` of this process.
-    param([object[]]$Entries, [int]$ProcessId)
-
-    $startIndex = -1
-    for ($i = 0; $i -lt $Entries.Count; $i++) {
-        if ($Entries[$i].msg -eq 'start' -and $Entries[$i].data.pid -eq $ProcessId) {
-            $startIndex = $i
-        }
-    }
-
-    if ($startIndex -lt 0) {
-        return @()
-    }
-
-    return @($Entries | Select-Object -Skip ($startIndex + 1))
-}
-
 function Format-Row {
     param(
         [string]$Variant,
@@ -203,7 +187,7 @@ function Invoke-SelfTest {
     $from = $t0.AddSeconds(1)
     $to = $t0.AddSeconds(4)
 
-    $app = @(
+    $appLines = @(
         '{"ts":"2026-10-24T12:00:00.000Z","msg":"start","data":{"pid":7}}',
         '{"ts":"2026-10-24T12:00:00.500Z","msg":"keyEnter","data":{"vk":"0x24","transition":"down"}}',
         '{"ts":"2026-10-24T12:00:02.000Z","msg":"keyEnter","data":{"vk":"0x24","transition":"down"}}',
@@ -211,7 +195,11 @@ function Invoke-SelfTest {
         '{"ts":"2026-10-24T12:00:02.020Z","msg":"action","data":{"kind":"home","phase":"press"}}',
         '{"ts":"2026-10-24T12:00:03.000Z","msg":"keyEnter","data":{"vk":"0x1B","transition":"down"}}',
         '{"ts":"2026-10-24T12:00:05.000Z","msg":"action","data":{"kind":"home","phase":"press"}}'
-    ) | ForEach-Object { $_ | ConvertFrom-Json }
+    )
+    $app = @($appLines | ForEach-Object { $_ | ConvertFrom-Json })
+    # Get-RunEntries of the module reads files: the same lines as a temp mediastation-*.jsonl.
+    $appLog = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-spike-selftest-{0}.jsonl' -f [Guid]::NewGuid().ToString('N'))
+    [System.IO.File]::WriteAllText($appLog, (($appLines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false))
     $probe = @(
         '{"ts":"2026-10-24T12:00:02.000Z","event":"down","vk":36,"injected":true}',
         '{"ts":"2026-10-24T12:00:02.100Z","event":"up","vk":36,"injected":true}'
@@ -230,8 +218,12 @@ function Invoke-SelfTest {
     Expect 'hook down OK (none)' (Get-HookDownCount -Entries $app -Vk 0x0D -From $from -To $to) 0
     Expect 'action home in window' (Get-ActionCount -Entries $app -Kind 'home' -From $from -To $to) 1
     Expect 'probe down' (Get-ProbeDownCount -Entries $probe -Vk 0x24 -From $from -To $to) 1
-    Expect 'run entries after start' @(Get-RunEntries -Entries $app -ProcessId 7).Count 6
-    Expect 'run entries unknown pid' @(Get-RunEntries -Entries $app -ProcessId 8).Count 0
+    try {
+        # The start line is part of the run.
+        Expect 'run entries from start' @(Get-RunEntries -Path @($appLog) -ProcessId 7).Count 7
+        Expect 'run entries unknown pid' @(Get-RunEntries -Path @($appLog) -ProcessId 8).Count 0
+    }
+    finally { Remove-Item -LiteralPath $appLog -Force -ErrorAction SilentlyContinue }
     Expect 'row yes' (Format-Row -Variant 'v' -OnTop 'shell' -Key 'Home' -Down 1 -Actions 1 -NewEdge 0) '| v | shell | Home | tak | 1 | 0 |  |'
     Expect 'row no' (Format-Row -Variant 'v' -OnTop 'shell' -Key 'Home' -Down 0 -Actions 0 -NewEdge 1 -Note 'x') '| v | shell | Home | nie | 0 | 1 | x |'
 
@@ -266,29 +258,6 @@ namespace Spike311 {
 }
 '@
 
-function Note {
-    param([string]$Message)
-
-    Add-Content -LiteralPath $Out -Value $Message -Encoding UTF8
-    Write-Host $Message
-}
-
-function Wait-For {
-    param([scriptblock]$Condition, [string]$What, [int]$Seconds = 10)
-
-    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
-    while ([DateTimeOffset]::UtcNow -lt $deadline) {
-        if (& $Condition) {
-            return $true
-        }
-
-        Start-Sleep -Milliseconds 200
-    }
-
-    Write-Host "timeout: $What"
-    return $false
-}
-
 function Set-FrontWindow {
     param([IntPtr]$Handle)
 
@@ -306,14 +275,6 @@ function Set-FrontWindow {
     [void][Spike311.Native]::SetForegroundWindow($Handle)
     Start-Sleep -Milliseconds 500
     return [Spike311.Native]::GetForegroundWindow() -eq $Handle
-}
-
-function Send-Key {
-    param([int]$Vk)
-
-    [Spike311.Native]::keybd_event([byte]$Vk, 0, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 60
-    [Spike311.Native]::keybd_event([byte]$Vk, 0, 2, [UIntPtr]::Zero)
 }
 
 function Get-EdgeWindowIds {
@@ -382,14 +343,14 @@ function Invoke-MediaStationVariant {
 
         $appPid = $app.Id
         if (-not (Wait-For -What 'snapshotPublished' -Seconds 30 -Condition {
-                    @(Get-RunEntries -Entries (Read-JsonLines -Path (Get-AppLogPaths)) -ProcessId $appPid | Where-Object { $_.msg -eq 'snapshotPublished' }).Count -ge 1
+                    @(Get-RunEntries -ProcessId $appPid | Where-Object { $_.msg -eq 'snapshotPublished' }).Count -ge 1
                 })) {
             Note (Format-Row -Variant $Variant -OnTop 'shell' -Key '*' -Down 0 -Actions 0 -NewEdge 0 -Note 'brak snapshotPublished w 30 s')
             return
         }
 
         Start-Sleep -Seconds 1
-        $run = @(Get-RunEntries -Entries (Read-JsonLines -Path (Get-AppLogPaths)) -ProcessId $appPid)
+        $run = @(Get-RunEntries -ProcessId $appPid)
         $registrationEntries = @($run | Where-Object { $_.msg -eq 'rawInputRegistration' })
         $registration = if ($registrationEntries.Count -gt 0) { $registrationEntries[-1].data } else { $null }
         $hubErrors = @($run | Where-Object { $_.msg -eq 'inputHubError' } | ForEach-Object { $_.data.operation })
@@ -404,7 +365,7 @@ function Invoke-MediaStationVariant {
         $handle = $app.MainWindowHandle
         Invoke-Presses -Variant $Variant -OnTop 'shell MediaStation (WebView2)' -Handle $handle -ReadCounts {
             param($key, $from, $to)
-            $entries = @(Get-RunEntries -Entries (Read-JsonLines -Path (Get-AppLogPaths)) -ProcessId $appPid)
+            $entries = @(Get-RunEntries -ProcessId $appPid)
             return @(
                 (Get-HookDownCount -Entries $entries -Vk $key.Vk -From $from -To $to),
                 (Get-ActionCount -Entries $entries -Kind $key.Kind -From $from -To $to))

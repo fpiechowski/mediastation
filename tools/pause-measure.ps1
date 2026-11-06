@@ -9,6 +9,7 @@
     that runs the copy with -Action Run. Everything the run produces stays outside the repository:
 
       runner\pause-measure.ps1   the copy the task runs
+      runner\MediaStation.Checks.psm1  the shared module of tools/ that the copy imports (the lock state)
       profile\                   copy of profiles\netflix without cache directories, removed at the end of the run
       foreground.lock            exists only while the runner needs the foreground (JSON: pid, variant, phase, startedAt)
       results-<label>.jsonl      one row per event; every variant that starts ends with exactly one phase=result row and every run that passes the mutex ends with a phase=end row
@@ -78,6 +79,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Get-ForegroundLockState and Test-LockOwnerAlive live in the module; -Action Install copies it next to the runner copy.
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 if (-not ('PauseMeasure.Native' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -121,6 +124,7 @@ $ExcludedProfileDirs = @('Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'Daw
 $DataRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure'
 $RunnerDir = Join-Path $DataRoot 'runner'
 $RunnerCopy = Join-Path $RunnerDir 'pause-measure.ps1'
+$RunnerModule = Join-Path $RunnerDir 'MediaStation.Checks.psm1'
 $ProfileCopy = Join-Path $DataRoot 'profile'
 $LockPath = Join-Path $DataRoot 'foreground.lock'
 $SnapshotDir = Join-Path $DataRoot 'snapshots'
@@ -350,34 +354,7 @@ function Get-CdpResult {
     return $Reply.result
 }
 
-# --- Foreground lock. ---
-
-function Test-LockOwnerAlive {
-    # A process started after the lock was written only reuses the pid.
-    param([int]$OwnerPid, [object]$StartedAt)
-    $process = Get-Process -Id $OwnerPid -ErrorAction SilentlyContinue
-    if ($null -eq $process) { return $false }
-    try { return ([DateTimeOffset]$process.StartTime) -le ([DateTimeOffset]$StartedAt) }
-    catch { return $true }
-}
-
-function Get-ForegroundLockState {
-    # free, own, dead or held. A file without JSON is a writer between CreateNew and the write, unless it is old.
-    param([string]$Path, [int]$OwnerPid)
-    if (-not (Test-Path -LiteralPath $Path)) { return 'free' }
-    $record = $null
-    try { $record = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
-    catch { $record = $null }
-    if ($null -eq $record -or $null -eq $record.pid) {
-        try { $age = [DateTime]::UtcNow - (Get-Item -LiteralPath $Path -ErrorAction Stop).LastWriteTimeUtc }
-        catch { return 'free' }
-        if ($age.TotalSeconds -gt 5) { return 'dead' }
-        return 'held'
-    }
-    if ([int]$record.pid -eq $OwnerPid) { return 'own' }
-    if (Test-LockOwnerAlive -OwnerPid ([int]$record.pid) -StartedAt $record.startedAt) { return 'held' }
-    return 'dead'
-}
+# --- Foreground lock (its state: Get-ForegroundLockState in tools/MediaStation.Checks.psm1). ---
 
 function Enter-ForegroundLock {
     # $true once this process holds the lock, $false when a live process does. CreateNew makes the write atomic.
@@ -1136,6 +1113,9 @@ function Invoke-Install {
     }
     [void](New-Item -ItemType Directory -Path $RunnerDir -Force)
     if ($PSCommandPath -ne $RunnerCopy) { Copy-Item -LiteralPath $PSCommandPath -Destination $RunnerCopy -Force }
+    # The copy imports the shared module from its own directory.
+    $moduleSource = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
+    if ($moduleSource -ne $RunnerModule) { Copy-Item -LiteralPath $moduleSource -Destination $RunnerModule -Force }
 
     $spec = Get-TaskSpec -VariantList $variantList -Hold $HoldMinutes -Play $PlaySeconds -Sample $SampleMinutes -Label $RunLabel
     $pwshPath = (Get-Command pwsh.exe).Source
@@ -1438,6 +1418,7 @@ function Invoke-StepSelfTest {
 
     $RunnerDir = Join-Path $Temp 'runner'
     $RunnerCopy = Join-Path $RunnerDir 'pause-measure.ps1'
+    $RunnerModule = Join-Path $RunnerDir 'MediaStation.Checks.psm1'
     $stub = @{}
     $script:StubNow = [DateTimeOffset]::new(2026, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
     $script:ResultsPath = Join-Path $Temp 'steps.jsonl'
@@ -1625,8 +1606,7 @@ function Invoke-StepSelfTest {
         function Copy-Item {
             param([string]$LiteralPath, [string]$Destination)
             $stub.Calls += @('copy')
-            $stub.CopyFrom = $LiteralPath
-            $stub.CopyTo = $Destination
+            $stub.Copies += @("$LiteralPath>$Destination")
         }
         function New-ScheduledTaskAction {
             param([string]$Execute, [string]$Argument, [string]$WorkingDirectory)
@@ -1649,12 +1629,13 @@ function Invoke-StepSelfTest {
         Reset-Step
         $stub.TaskState = 'Ready'
         $code = Invoke-Install | Select-Object -Last 1
-        & $Assert ($code -eq 0 -and ($stub.Calls -join ',') -ceq 'copy,register') 'install: a ready task copies first, then registers'
-        & $Assert ($stub.CopyFrom -ceq $PSCommandPath -and $stub.CopyTo -ceq $RunnerCopy) 'install: this file goes to the runner copy'
+        & $Assert ($code -eq 0 -and ($stub.Calls -join ',') -ceq 'copy,copy,register') 'install: a ready task copies first, then registers'
+        & $Assert (@($stub.Copies)[0] -ceq "$PSCommandPath>$RunnerCopy") 'install: this file goes to the runner copy'
+        & $Assert (@($stub.Copies)[1] -ceq "$(Join-Path $PSScriptRoot 'MediaStation.Checks.psm1')>$RunnerModule") 'install: the shared module goes next to the runner copy'
         & $Assert ($stub.RegisteredAction.Argument.Contains("-File `"$RunnerCopy`"") -and $stub.RegisteredAction.WorkingDirectory -ceq $RunnerDir) 'install: the registered action runs the copy'
         Reset-Step
         $code = Invoke-Install | Select-Object -Last 1
-        & $Assert ($code -eq 0 -and ($stub.Calls -join ',') -ceq 'copy,register') 'install: no task yet copies and registers'
+        & $Assert ($code -eq 0 -and ($stub.Calls -join ',') -ceq 'copy,copy,register') 'install: no task yet copies and registers'
     }
 }
 

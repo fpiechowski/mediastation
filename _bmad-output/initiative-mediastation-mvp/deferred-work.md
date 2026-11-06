@@ -711,7 +711,8 @@ location: tools/check-browserhost-tracer.ps1 (Save-Evidence)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-dev-harness-przestaje-uruchamiac-aplikacje-web-i-raportuje-j-plan.md`
 severity: low
 reason: UM760 ma 3840x2160 przy skali 200%, a proces skryptu widzi 1920x1080: `re-entry-3.png` pokazuje przyciętą stronę, choć Win32 zgłasza okno `0,0,1920,1080` pokrywające monitor. Plik z pierwszego przebiegu tracera (`browserhost-tracer-evidence-20261029-152754`) ma ten sam rozmiar, więc nie jest to skutek tej story. Werdykty opierają się na geometrii z Win32, nie na zrzucie, ale zrzut nie dowodzi, że prawa i dolna część ekranu są poprawne.
-status: open
+status: done 2026-11-06
+resolution: ticket 7.30: `Save-Evidence` lives once, in `tools/MediaStation.Checks.psm1`, and captures with the thread DPI context -4 (per monitor v2) restored in `finally`, for every check that imports it (adopt, action, errors, reconnect, reload, restart, tracer, check-netflix-dpad, check-netflix-pause). Ran on UM760 2026-11-06: `tools/check-checks-module.ps1` exit 0 in Windows PowerShell 5.1 and pwsh 7, its `Save-Evidence` screenshot is 3840x2160 at 200%. Live on UM760 2026-11-06 after a Release publish: check-netflix-dpad exit 0 (netflix-dpad-evidence-20261106-045323, every PNG 3840x2160), check-browserhost-tracer -CdpPort 9230 exit 0 (browserhost-tracer-evidence-20261106-050846, re-entry-3.png 3840x2160), check-browserhost-adopt -CdpPort 9230 exit 0 (browserhost-adopt-evidence-20261106-050936), check-home-s10 -InjectHome -Targets shell-hung exit 0 (check-home-s10-20261106-050742.log); check-smoke live part not applicable (port 9222 held by another app; offline steps pass, smoke-evidence-20261106-045929).
 
 ### DW-77: Po zastoju wątku strony wszystkie czekające `Runtime.evaluate` wykonują się naraz, więc trzymana strzałka może po wpisie 7 przeskoczyć fokus.
 origin: spec-deferred b17229162fe6
@@ -826,7 +827,8 @@ location: tools/check-netflix-dpad.ps1, Get-RunEntries
 source_spec: `tickets/epic-netflix-dpad/tickets/story-klawisze-na-watch-ok-pauzuje-i-wznawia-strzaki-przewijaja-o-plan.md`
 severity: low
 reason: `netflix-dpad-evidence-20261031-235855`: `no cdpReconnected`, choć wpis jest w `mediastation-2026-11-01.jsonl` o 00:00:24, a start procesu w pliku z poprzedniego dnia. Kod sprzed tego ticketu. Fałszywy FAIL raz na dobę przez ok. 8 min.
-status: open
+status: done 2026-11-06
+resolution: ticket 7.30: one `Get-RunEntries` in `tools/MediaStation.Checks.psm1` with the two-file rule of 7.25 for every script (adopt, errors, reconnect, tracer and moonlight read only the newest file before; home-s10 and spike-3-11 now read the newest two instead of all; inject-power, which attaches to a running shell, keeps all files through -Path); check-smoke keeps its rule as `-ThroughOtherStarts`. `tools/check-run-entries.ps1` runs the midnight cases against the module and fails when a `tools/*.ps1` defines its own `Get-RunEntries`. Ran on UM760 2026-11-06: `tools/check-run-entries.ps1` exit 0 in 5.1 and 7. Live on UM760 2026-11-06 after a Release publish: check-netflix-dpad exit 0 (netflix-dpad-evidence-20261106-045323, every PNG 3840x2160), check-browserhost-tracer -CdpPort 9230 exit 0 (browserhost-tracer-evidence-20261106-050846, re-entry-3.png 3840x2160), check-browserhost-adopt -CdpPort 9230 exit 0 (browserhost-adopt-evidence-20261106-050936), check-home-s10 -InjectHome -Targets shell-hung exit 0 (check-home-s10-20261106-050742.log); check-smoke live part not applicable (port 9222 held by another app; offline steps pass, smoke-evidence-20261106-045929).
 
 ### DW-93: Na `/watch` nie ma drogi z pilota dla innych ekranów przerywających odtwarzanie, np. „Czy nadal oglądasz?” i ekranu po ostatnim odcinku.
 origin: spec-deferred 49bf4e014a15
@@ -1049,7 +1051,8 @@ location: tools/check-browserhost-errors.ps1; tools/check-browserhost-tracer.ps1
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
 severity: low
 reason: `tools/check-browserhost-errors.ps1`, `check-browserhost-tracer.ps1` i `check-moonlight-return.ps1` wołają `CopyFromScreen` bez `SetProcessDPIAware` i `SetThreadDpiAwarenessContext` (grep). Skutek zmierzono tylko w `check-netflix-pause.ps1`; tych trzech nie uruchamiano.
-status: open
+status: done 2026-11-06
+resolution: ticket 7.30: errors and tracer take `Save-Evidence` from `tools/MediaStation.Checks.psm1` (DPI context -4 around the capture, restored in `finally`); check-moonlight-return.ps1 keeps its own window capture, which 7.25 already wrapped in the same DPI context. Ran on UM760 2026-11-06: `tools/check-checks-module.ps1` exit 0, the module's screenshot 3840x2160 at 200%. Live on UM760 2026-11-06 after a Release publish: check-netflix-dpad exit 0 (netflix-dpad-evidence-20261106-045323, every PNG 3840x2160), check-browserhost-tracer -CdpPort 9230 exit 0 (browserhost-tracer-evidence-20261106-050846, re-entry-3.png 3840x2160), check-browserhost-adopt -CdpPort 9230 exit 0 (browserhost-adopt-evidence-20261106-050936), check-home-s10 -InjectHome -Targets shell-hung exit 0 (check-home-s10-20261106-050742.log); check-smoke live part not applicable (port 9222 held by another app; offline steps pass, smoke-evidence-20261106-045929).
 
 ### DW-121: Bramka quality w --smoke patrzy tylko na videoHeight >= 1080, więc tytuł panoramiczny przycięty do ok. 1920x800 mógłby dać resolutionTooLow.
 origin: spec-deferred c03a5b000356
@@ -1177,4 +1180,51 @@ location: src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs (ProbeAdoptedD
 source_spec: `tickets/epic-netflix-dpad/tickets/story-adopcja-pyta-strone-i-przeadowuje-dokument-bez-pageruntime-plan.md`
 severity: low
 reason: `AdoptionProbe_answer_on_a_renewed_channel_is_no_channel_without_a_reload_and_the_reconnect_reports_ready` holds `EvaluateNull`, renews before the answer and asserts no reload on either channel and one `PageSessionReady`. The reconnect's `loaderId` comparison (`CheckDocument`) cannot tell that the adoption reference itself is a document without PageRuntime; that limit predates story 7.32, which only narrows it to the window between adoption and the page's answer (normally ~1-2 ms, longer on a busy page thread). A fix needs new session state (an unanswered adoption question carried to the next channel, asked again before `PageSessionReady`), which neither the ticket nor AD-10 specify. Found by blind-hunter and edge-case-hunter, story 7.32 review.
+status: open
+
+### DW-138: Test-LockOwnerAlive treats a pid whose StartTime cannot be read (reused by a protected or other-user process) as alive, so the lock stays held until the timeout.
+origin: spec-deferred 38d950c993a2
+location: tools/MediaStation.Checks.psm1 (Test-LockOwnerAlive)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
+severity: low
+reason: tools/MediaStation.Checks.psm1 Test-LockOwnerAlive returns $true from its catch; Get-Process StartTime throws Access is denied for such processes. Moved verbatim from tools/pause-measure.ps1 (pre-existing); still better than the old copies, which held for any live pid.
+status: open
+
+### DW-139: check-smoke Save-Screenshot is DPI-unaware and captures the top-left quarter of the screen at 200%.
+origin: spec-deferred 727ec7d38c9f
+location: tools/check-smoke.ps1:201
+source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
+severity: low
+reason: tools/check-smoke.ps1:201-205 uses [System.Windows.Forms.Screen]::PrimaryScreen.Bounds without SetProcessDPIAware or a thread DPI context; in this process SystemInformation.VirtualScreen is 1920x1080 on the 3840x2160 UM760 screen. Not Save-Evidence, so outside 7.30.
+status: open
+
+### DW-140: No project rule tells new tools/*.ps1 scripts to import MediaStation.Checks.psm1 instead of copying helpers, or to run check-checks-module.ps1 and check-run-entries.ps1 when tools/ changes.
+origin: spec-deferred e754240e33a0
+location: AGENTS.md
+source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
+severity: low
+reason: AGENTS.md mentions the module only in the foreground-lock sentence; retro A6/F9 shows copies drift when nothing points at the shared place. The fix edits agent context (AGENTS.md).
+status: open
+
+### DW-141: Note with NoteFile writes through Add-Content -Encoding UTF8, so Windows PowerShell 5.1 starts the file with a BOM and pwsh 7 does not.
+origin: spec-deferred b84cb16d606a
+location: tools/MediaStation.Checks.psm1 (Note)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
+severity: low
+reason: tools/MediaStation.Checks.psm1 Note; the same call as the old copies in check-home-s10.ps1 and spike-3-11.ps1 (pre-existing).
+status: open
+
+### DW-142: Merged-rule changes in checks without a live run in 7.30 (browserhost-errors, reconnect, reload, restart, e2e, moonlight-return, foreground-report, netflix-pause, netflix-playback, netflix-screens,
+origin: spec-deferred 058d52926e28
+location: tools/check-*.ps1
+source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
+reason: Changes: Set-Front without an Alt tap over a window already on top, the extended flag in errors, the run cut at another pid's start, two log files, 100 ms polling. Live in 7.30 only check-netflix-dpad, check-browserhost-tracer, check-browserhost-adopt and check-home-s10 -Targets shell-hung (all exit 0). Settled by one live run of each listed check on UM760.
+status: open
+
+### DW-143: check-browserhost-errors, -reconnect, -restart, -tracer, check-home-s10 and check-moonlight-return take the foreground but never wait for foreground.lock, so once the pause measurement is installed
+origin: spec-deferred 60d566b11b6a
+location: tools/check-browserhost-errors.ps1, tools/check-browserhost-reconnect.ps1, tools/check-browserhost-restart.ps1, tools/check-browserhost-tracer.ps1, tools/check-home-s10.ps1,
+source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
+severity: medium
+reason: None of the six scripts calls Wait-ForegroundLock or sets LockPath, at 5a3e673 (0 matches each) and after 7.30; the other foreground checks do (`$lockReason = Wait-ForegroundLock` then `if ($lockReason) { Stop-CouldNotRun $lockReason }`). Pre-existing, not caused by 7.30; AGENTS.md's lock rule speaks of "the checks' Wait-ForegroundLock". The measurement has not been scheduled since 2026-11-05 (7.24). Found by blind-hunter in the 7.30 follow-up review.
 status: open

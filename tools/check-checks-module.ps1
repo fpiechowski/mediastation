@@ -1,0 +1,376 @@
+<#
+.SYNOPSIS
+    Self-test of tools/MediaStation.Checks.psm1 (story 7.30), the one module with the helpers the tools/check-* scripts share.
+
+.DESCRIPTION
+    Prints PASS/FAIL per case. It starts only these processes: one `cmd.exe /c exit` that has exited before it is used
+    (the dead pid of the lock and Stop-Profile cases), one `ping.exe -n 600` as the live lock owner, and one
+    `ping.exe -n 600` as the live root that Stop-Profile kills; each ping still running is killed in `finally`. It also
+    shows one minimized WinForms window of its own for the Save-Evidence window case. No app, no browser, no real log and
+    no real foreground.lock.
+
+      - Every tools/*.ps1 and the module parse without errors in the running edition.
+      - No tools/*.ps1 other than the module defines one of the moved names (AST), and the module has no `exit`.
+      - Every call of Wait-ForegroundLock in tools/*.ps1 (outside this self-test) stops the run on the returned reason:
+        `$r = Wait-ForegroundLock` followed at once by `if ($r) { ... }`, or the call as an if condition, with a body
+        that has Stop-CouldNotRun, return, throw or exit (AST). The rule is also run on seven short sources: the
+        converted shapes pass; a bare call, an unchecked reason and a reason that does not stop fail.
+      - The module imports and exports exactly Set-CheckContext and the 11 helpers.
+      - Get-ForegroundLockState: free, own, dead pid, pid reused after the lock was written, live foreign owner, an empty
+        new file (a writer at work) and an empty file older than 5 s.
+      - Wait-ForegroundLock: free, dead pid, pid reuse, an old empty file and `own` return ''; a held lock with
+        LockWaitMinutes 0 returns the reason; the context keeps LockPath when a later Set-CheckContext sets one key.
+      - Wait-For: the last check after the deadline, and `timeout: <What>` only with -What.
+      - Add-Jsonl: UTF-8 without BOM, under a path with non-ASCII characters.
+      - Note: the timestamped line, and the same line in -NoteFile when it is set.
+      - Save-Evidence without a window: a record with `screenshot` (or the failure through OnProblem), the PNG on disk,
+        `iconic` and `visible` false, no other window fields, and the record returned only with -PassThru. With a
+        minimized window of its own: alive, iconic, visible and the Geometry callback's value for that handle; after the
+        window is destroyed: not alive, not iconic, not visible.
+      - Stop-Profile: a dead root pid does not throw, a live root is gone when it returns, no callback throws.
+
+    Exit code 0 only when every case passes, else 1.
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1
+
+.EXAMPLE
+    pwsh -NoProfile -File tools/check-checks-module.ps1
+#>
+param()
+
+$ErrorActionPreference = 'Stop'
+$modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive')
+$failures = 0
+
+function Report {
+    param([string]$Name, [bool]$Ok, [string]$Detail = '')
+    if ($Ok) { Write-Host ('PASS {0}' -f $Name) }
+    else { $script:failures++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
+}
+
+function Get-HostText {
+    # What a call wrote with Write-Host (stream 6), as lines; always an array, also for one line.
+    param([object[]]$Output)
+    return , [string[]]@($Output | Where-Object { $_ -is [System.Management.Automation.InformationRecord] } | ForEach-Object { [string]$_.MessageData })
+}
+
+Write-Host ("edition: PowerShell {0} ({1})" -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition)
+
+# --- Parse and single source. ---
+
+$parseErrors = New-Object System.Collections.Generic.List[string]
+$parseSkipped = New-Object System.Collections.Generic.List[string]
+$definers = New-Object System.Collections.Generic.List[string]
+foreach ($file in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1') + @(Get-Item -LiteralPath $modulePath)) {
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+    # A script that requires a newer edition (pause-measure.ps1: 7.0, with 7-only literals) is parsed only where it can run.
+    $required = Select-String -LiteralPath $file.FullName -Pattern '^#Requires -Version (\d+)' | Select-Object -First 1
+    if ($null -ne $required -and [int]$required.Matches[0].Groups[1].Value -gt $PSVersionTable.PSVersion.Major) { $parseSkipped.Add($file.Name) }
+    elseif ($errors.Count -gt 0) { $parseErrors.Add(('{0}:{1} {2}' -f $file.Name, $errors[0].Extent.StartLineNumber, $errors[0].Message)) }
+    if ($file.Extension -eq '.ps1') {
+        foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+            if ($moved -contains $fn.Name) { $definers.Add(('{0}:{1} {2}' -f $file.Name, $fn.Extent.StartLineNumber, $fn.Name)) }
+        }
+    }
+    else {
+        $exits = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ExitStatementAst] }, $true))
+        Report -Name 'module-has-no-exit' -Ok ($exits.Count -eq 0) -Detail "$($exits.Count) exit statement(s)"
+    }
+}
+if ($parseSkipped.Count -gt 0) { Write-Host ('info: not parsed in this edition (#Requires a newer one): {0}' -f ($parseSkipped -join ', ')) }
+Report -Name 'parse' -Ok ($parseErrors.Count -eq 0) -Detail ($parseErrors -join '; ')
+Report -Name 'single-source' -Ok ($definers.Count -eq 0) -Detail ("defined outside the module: " + ($definers -join ', '))
+
+# A Wait-ForegroundLock whose reason does not stop the run would carry on while the lock is held. A caller either
+# assigns the reason and tests it in the very next statement, `$r = Wait-ForegroundLock` then `if ($r) { <stop> }`, or
+# calls it as the condition of an if whose body stops; a stop is Stop-CouldNotRun, return, throw or exit.
+function Test-StopsRun {
+    param([System.Management.Automation.Language.Ast]$Body)
+    return @($Body.FindAll({ param($n) ($n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Stop-CouldNotRun') -or $n -is [System.Management.Automation.Language.ReturnStatementAst] -or $n -is [System.Management.Automation.Language.ThrowStatementAst] -or $n -is [System.Management.Automation.Language.ExitStatementAst] }, $true)).Count -gt 0
+}
+
+function Test-ReasonStopsRun {
+    # The statement right after the assignment is an if on the assigned variable whose first body stops the run.
+    param([System.Management.Automation.Language.AssignmentStatementAst]$Assignment)
+    $left = $Assignment.Left
+    if ($left -is [System.Management.Automation.Language.ConvertExpressionAst]) { $left = $left.Child }
+    if ($left -isnot [System.Management.Automation.Language.VariableExpressionAst]) { return $false }
+    $name = $left.VariablePath.UserPath
+    $statements = @($Assignment.Parent.Statements)
+    for ($i = 0; $i -lt $statements.Count - 1; $i++) {
+        if (-not [object]::ReferenceEquals($statements[$i], $Assignment)) { continue }
+        $next = $statements[$i + 1]
+        if ($next -isnot [System.Management.Automation.Language.IfStatementAst]) { return $false }
+        $clause = $next.Clauses[0]
+        $tested = @($clause.Item1.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -eq $name }, $true)).Count -gt 0
+        return ($tested -and (Test-StopsRun -Body $clause.Item2))
+    }
+    return $false
+}
+
+function Get-LooseLockCalls {
+    # file:line of every Wait-ForegroundLock call in $Ast whose reason does not stop the run.
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
+    $loose = New-Object System.Collections.Generic.List[string]
+    foreach ($call in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Wait-ForegroundLock' }, $true)) {
+        $used = $false
+        $node = $call
+        while ($null -ne $node.Parent) {
+            $parent = $node.Parent
+            if ($parent -is [System.Management.Automation.Language.AssignmentStatementAst]) { $used = [object]::ReferenceEquals($parent.Right, $node) -and (Test-ReasonStopsRun -Assignment $parent); break }
+            if ($parent -is [System.Management.Automation.Language.IfStatementAst]) {
+                $clause = @($parent.Clauses | Where-Object { [object]::ReferenceEquals($_.Item1, $node) })
+                $used = $clause.Count -gt 0 -and (Test-StopsRun -Body $clause[0].Item2)
+                break
+            }
+            # @(...) and $(...) hold a statement block that is still an expression; any other block makes it a statement.
+            if ($parent -is [System.Management.Automation.Language.StatementBlockAst] -and -not ($parent.Parent -is [System.Management.Automation.Language.ArrayExpressionAst] -or $parent.Parent -is [System.Management.Automation.Language.SubExpressionAst])) { break }
+            if ($parent -is [System.Management.Automation.Language.NamedBlockAst] -or $parent -is [System.Management.Automation.Language.ScriptBlockAst]) { break }
+            $node = $parent
+        }
+        if (-not $used) { $loose.Add(('{0}:{1}' -f $Label, $call.Extent.StartLineNumber)) }
+    }
+    return $loose.ToArray()
+}
+
+$looseLocks = New-Object System.Collections.Generic.List[string]
+$lockCalls = 0
+foreach ($file in Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1') {
+    # This self-test calls Wait-ForegroundLock to read what it returns, not to guard a run.
+    if ($file.Name -eq 'check-checks-module.ps1') { continue }
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+    $lockCalls += @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Wait-ForegroundLock' }, $true)).Count
+    foreach ($entry in @(Get-LooseLockCalls -Ast $ast -Label $file.Name)) { $looseLocks.Add($entry) }
+}
+Report -Name 'lock-callers' -Ok ($looseLocks.Count -eq 0 -and $lockCalls -gt 0) -Detail ("$lockCalls call(s); not stopping on the reason: " + ($looseLocks -join ', '))
+# The rule itself on short sources: the converted shapes pass; a bare call, an unchecked or a non-stopping reason fail.
+$probe = { param([string]$Source) @(Get-LooseLockCalls -Ast ([System.Management.Automation.Language.Parser]::ParseInput($Source, [ref]$null, [ref]$null)) -Label 'probe').Count }
+$probes = [ordered]@{
+    "`$r = Wait-ForegroundLock`nif (`$r) { Stop-CouldNotRun `$r }" = 0
+    "function F { `$r = Wait-ForegroundLock`n if (`$r) { return `$r } }" = 0
+    "if (Wait-ForegroundLock) { throw 'held' }" = 0
+    "Wait-ForegroundLock`nWrite-Host go" = 1
+    "`$r = Wait-ForegroundLock`nWrite-Host go" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { Write-Host `$r }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$other) { Stop-CouldNotRun `$r }" = 1
+}
+$wrong = @($probes.Keys | Where-Object { (& $probe $_) -ne $probes[$_] } | ForEach-Object { $_ -replace "`n", ' / ' })
+Report -Name 'lock-callers-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+# --- Import. ---
+
+try {
+    Import-Module $modulePath -Force -DisableNameChecking
+    $exported = @((Get-Module MediaStation.Checks).ExportedFunctions.Keys | Sort-Object)
+    $expected = @(@('Set-CheckContext') + $moved | Sort-Object)
+    Report -Name 'import' -Ok (($exported -join ',') -ceq ($expected -join ',')) -Detail ("exports " + ($exported -join ','))
+}
+catch {
+    Report -Name 'import' -Ok $false -Detail $_.Exception.Message
+    Write-Host "FAILED: $failures problem(s)"
+    exit 1
+}
+
+$temp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-' + [char]0x0105 + [char]0x017C + '-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $temp)
+$sleeper = $null
+$liveRoot = $null
+try {
+    # --- The foreground lock. ---
+
+    $lock = Join-Path $temp 'foreground.lock'
+    $finished = New-Object System.Diagnostics.ProcessStartInfo 'cmd.exe', '/c exit'
+    $finished.CreateNoWindow = $true
+    $finished.UseShellExecute = $false
+    $done = [System.Diagnostics.Process]::Start($finished)
+    $done.WaitForExit()
+    $deadPid = $done.Id
+    # ping itself, with its own output pipe: a child of cmd.exe would outlive Kill and hold this script's stdout open.
+    $info = New-Object System.Diagnostics.ProcessStartInfo 'ping.exe', '-n 600 127.0.0.1'
+    $info.CreateNoWindow = $true
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $sleeper = [System.Diagnostics.Process]::Start($info)
+    Start-Sleep -Milliseconds 300
+    $lockOf = { param([int]$OwnerPid, [DateTimeOffset]$StartedAt) [System.IO.File]::WriteAllText($lock, (@{ pid = $OwnerPid; variant = 's8a'; phase = 'open'; startedAt = $StartedAt.ToString('o') } | ConvertTo-Json -Compress)) }
+    $state = { Get-ForegroundLockState -Path $lock -OwnerPid $PID }
+
+    Report -Name 'state-free' -Ok ((& $state) -eq 'free') -Detail (& $state)
+    & $lockOf $PID ([DateTimeOffset]::UtcNow)
+    Report -Name 'state-own' -Ok ((& $state) -eq 'own') -Detail (& $state)
+    & $lockOf $deadPid ([DateTimeOffset]::UtcNow)
+    Report -Name 'state-dead-pid' -Ok ((& $state) -eq 'dead') -Detail (& $state)
+    & $lockOf $sleeper.Id ([DateTimeOffset]::UtcNow)
+    Report -Name 'state-held' -Ok ((& $state) -eq 'held') -Detail (& $state)
+    & $lockOf $sleeper.Id ([DateTimeOffset]::UtcNow.AddHours(-1))
+    Report -Name 'state-pid-reuse' -Ok ((& $state) -eq 'dead') -Detail (& $state)
+    Report -Name 'owner-alive' -Ok ((Test-LockOwnerAlive -OwnerPid $sleeper.Id -StartedAt ([DateTimeOffset]::UtcNow)) -and -not (Test-LockOwnerAlive -OwnerPid $sleeper.Id -StartedAt ([DateTimeOffset]::UtcNow.AddHours(-1))) -and -not (Test-LockOwnerAlive -OwnerPid $deadPid -StartedAt ([DateTimeOffset]::UtcNow))) -Detail 'alive/reused/dead'
+    [System.IO.File]::WriteAllText($lock, '')
+    Report -Name 'state-empty-new' -Ok ((& $state) -eq 'held') -Detail (& $state)
+    (Get-Item -LiteralPath $lock).LastWriteTimeUtc = [DateTime]::UtcNow.AddMinutes(-1)
+    Report -Name 'state-empty-old' -Ok ((& $state) -eq 'dead') -Detail (& $state)
+
+    Set-CheckContext -LockPath $lock -LockWaitMinutes 240
+    Remove-Item -LiteralPath $lock -Force
+    $out = @(Wait-ForegroundLock 6>&1)
+    $result = @($out | Where-Object { $_ -is [string] })
+    Report -Name 'wait-free' -Ok ($result.Count -eq 1 -and $result[0] -eq '') -Detail ($result -join '|')
+    & $lockOf $deadPid ([DateTimeOffset]::UtcNow)
+    $out = @(Wait-ForegroundLock 6>&1)
+    $result = @($out | Where-Object { $_ -is [string] })
+    $text = (Get-HostText $out) -join '|'
+    Report -Name 'wait-dead-pid' -Ok ($result[0] -eq '' -and $text -like "*foreground.lock names the dead pid $deadPid*") -Detail "$($result -join '|') / $text"
+    & $lockOf $sleeper.Id ([DateTimeOffset]::UtcNow.AddHours(-1))
+    $out = @(Wait-ForegroundLock 6>&1)
+    $result = @($out | Where-Object { $_ -is [string] })
+    $text = (Get-HostText $out) -join '|'
+    Report -Name 'wait-pid-reuse' -Ok ($result[0] -eq '' -and $text -like "*$($sleeper.Id)*started after the lock*") -Detail "$($result -join '|') / $text"
+    [System.IO.File]::WriteAllText($lock, '')
+    (Get-Item -LiteralPath $lock).LastWriteTimeUtc = [DateTime]::UtcNow.AddSeconds(-10)
+    $out = @(Wait-ForegroundLock 6>&1)
+    $result = @($out | Where-Object { $_ -is [string] })
+    Report -Name 'wait-empty-old' -Ok ($result[0] -eq '') -Detail ($result -join '|')
+    & $lockOf $PID ([DateTimeOffset]::UtcNow)
+    $out = @(Wait-ForegroundLock 6>&1)
+    $result = @($out | Where-Object { $_ -is [string] })
+    Report -Name 'wait-own' -Ok ($result[0] -eq '' -and (Test-Path -LiteralPath $lock)) -Detail ($result -join '|')
+    & $lockOf $sleeper.Id ([DateTimeOffset]::UtcNow)
+    # Only the one key: LockPath stays from the call before.
+    Set-CheckContext -LockWaitMinutes 0
+    $started = [DateTimeOffset]::UtcNow
+    $out = @(Wait-ForegroundLock 6>&1)
+    $result = @($out | Where-Object { $_ -is [string] })
+    $text = (Get-HostText $out) -join '|'
+    Report -Name 'wait-held' -Ok ($result[0] -eq 'foreground.lock still held after 0 minutes' -and $text -like '*held by the pause measurement; waiting*' -and ([DateTimeOffset]::UtcNow - $started).TotalSeconds -lt 10) -Detail "$($result -join '|') / $text"
+    $result = Wait-ForegroundLock -LockPath (Join-Path $temp 'absent.lock') -LockWaitMinutes 0 6>$null
+    Report -Name 'wait-parameters' -Ok ($result -eq '') -Detail $result
+
+    # --- Wait-For. ---
+
+    $calls = 0
+    $got = Wait-For -Seconds 0 -Condition { $script:calls++; $true }
+    Report -Name 'wait-for-last-check' -Ok ($got -eq $true -and $calls -eq 1) -Detail "got $got after $calls call(s)"
+    $out = @(Wait-For -Seconds 0.2 -Condition { $false } -What 'the thing' 6>&1)
+    $value = @($out | Where-Object { $_ -is [bool] })
+    Report -Name 'wait-for-timeout-what' -Ok ($value.Count -eq 1 -and $value[0] -eq $false -and ((Get-HostText $out) -join '|') -ceq 'timeout: the thing') -Detail ((Get-HostText $out) -join '|')
+    $out = @(Wait-For -Seconds 0.2 -Condition { $false } 6>&1)
+    Report -Name 'wait-for-timeout-silent' -Ok ((Get-HostText $out).Count -eq 0) -Detail ((Get-HostText $out) -join '|')
+    # A condition sees the local variables of the function that called Wait-For, as with the copies before.
+    function Test-CallerScope { $local = 'caller'; return (Wait-For -Seconds 1 -Condition { $local -eq 'caller' }) }
+    Report -Name 'wait-for-caller-scope' -Ok (Test-CallerScope) -Detail 'the condition does not see the local variable of its caller'
+
+    # --- Add-Jsonl. ---
+
+    $jsonl = Join-Path $temp 'measurements.jsonl'
+    $value = 'z' + [char]0x00F3 + [char]0x0142 + 'w'
+    Add-Jsonl -Record ([ordered]@{ stage = 'one'; text = $value }) -Path $jsonl
+    Set-CheckContext -EvidenceJsonl $jsonl
+    Add-Jsonl -Record ([ordered]@{ stage = 'two'; nested = @{ list = @(1, 2) } })
+    $bytes = [System.IO.File]::ReadAllBytes($jsonl)
+    $noBom = -not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+    $rows = @([System.Text.Encoding]::UTF8.GetString($bytes) -split "`n" | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json })
+    Report -Name 'add-jsonl' -Ok ($noBom -and $rows.Count -eq 2 -and $rows[0].text -ceq $value -and $rows[1].stage -ceq 'two' -and @($rows[1].nested.list).Count -eq 2) -Detail "noBom=$noBom rows=$($rows.Count)"
+
+    # --- Note. ---
+
+    $out = @(Note 'plain' 6>&1)
+    Report -Name 'note' -Ok ((Get-HostText $out).Count -eq 1 -and (Get-HostText $out)[0] -cmatch '^\d{2}:\d{2}:\d{2}\.\d{3} plain$') -Detail ((Get-HostText $out) -join '|')
+    $noteFile = Join-Path $temp 'note.log'
+    Set-CheckContext -NoteFile $noteFile
+    $out = @(Note ('with file ' + $value) 6>&1)
+    $line = (Get-HostText $out)[0]
+    $written = @(Get-Content -LiteralPath $noteFile -Encoding UTF8)
+    Report -Name 'note-file' -Ok ($written.Count -eq 1 -and $written[0] -ceq $line -and $line -cmatch ('^\d{2}:\d{2}:\d{2}\.\d{3} with file ' + $value + '$')) -Detail "$line / $($written -join '|')"
+    Set-CheckContext -NoteFile ''
+    [void](Note 'no file again' 6>$null)
+    Report -Name 'note-file-off' -Ok (@(Get-Content -LiteralPath $noteFile -Encoding UTF8).Count -eq 1) -Detail 'the line went to the file after NoteFile was cleared'
+
+    # --- Save-Evidence. ---
+
+    $evidenceDir = Join-Path $temp 'evidence'
+    [void](New-Item -ItemType Directory -Path $evidenceDir)
+    $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
+    $found = New-Object System.Collections.Generic.List[string]
+    Set-CheckContext -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -OnProblem { param($Message) $found.Add($Message) } -Foreground { [ordered]@{ hwnd = 0; pid = $PID } }
+    $returned = @(Save-Evidence -Stage 'no-window' -Extra @{ extra = 'x' })
+    $record = Save-Evidence -Stage 'passthru' -Shot 'passthru-shot' -PassThru
+    $rows = @([System.IO.File]::ReadAllLines($evidenceJsonl) | ForEach-Object { $_ | ConvertFrom-Json })
+    $first = $rows[0]
+    $shotOk = if ($null -ne $first.screenshot) { (Test-Path -LiteralPath $first.screenshot) -and $found.Count -eq 0 } else { $found.Count -eq 2 -and $found[0] -like 'no-window: screenshot failed: *' }
+    Report -Name 'save-evidence-record' -Ok ($rows.Count -eq 2 -and $first.stage -ceq 'no-window' -and $first.extra -ceq 'x' -and $first.foreground.pid -eq $PID -and $shotOk -and $first.iconic -eq $false -and $first.visible -eq $false -and $null -eq $first.PSObject.Properties['browserWindowAlive'] -and $null -eq $first.PSObject.Properties['browserWindow'] -and $null -eq $first.PSObject.Properties['geometry']) -Detail ("rows=$($rows.Count) screenshot=$($first.screenshot) problems=" + ($found -join '|'))
+    Report -Name 'save-evidence-passthru' -Ok ($returned.Count -eq 0 -and $null -ne $record -and $record.stage -ceq 'passthru' -and ($null -eq $record.screenshot -or ([string]$record.screenshot).EndsWith('passthru-shot.png'))) -Detail "without: $($returned.Count) value(s); with: $($record.stage) $($record.screenshot)"
+    if ($null -ne $first.screenshot) {
+        Add-Type -AssemblyName System.Drawing
+        $image = [System.Drawing.Image]::FromFile($first.screenshot)
+        try { $shotWidth = $image.Width; $shotHeight = $image.Height } finally { $image.Dispose() }
+        Write-Host ("info: screenshot {0}x{1} ({2})" -f $shotWidth, $shotHeight, $first.screenshot)
+        # Physical pixels (DW-76, DW-120): the display mode from WMI does not depend on this process's DPI awareness, and
+        # the virtual screen covers every monitor, so a DPI-unaware capture at 200% (a quarter) is smaller than it.
+        $modes = @(Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentHorizontalResolution -gt 0 })
+        if ($modes.Count -eq 0) { Write-Host 'info: no display mode from Win32_VideoController; physical size not checked' }
+        else {
+            $modeWidth = ($modes | Measure-Object -Property CurrentHorizontalResolution -Maximum).Maximum
+            $modeHeight = ($modes | Measure-Object -Property CurrentVerticalResolution -Maximum).Maximum
+            Report -Name 'save-evidence-physical-pixels' -Ok ($shotWidth -ge $modeWidth -and $shotHeight -ge $modeHeight) -Detail "screenshot ${shotWidth}x${shotHeight}, display mode ${modeWidth}x${modeHeight}"
+        }
+    }
+    Set-CheckContext -EvidenceDir (Join-Path $temp 'missing-dir') -EvidenceJsonl $evidenceJsonl
+    $found.Clear()
+    Save-Evidence -Stage 'bad-dir'
+    Report -Name 'save-evidence-on-problem' -Ok ($found.Count -eq 1 -and $found[0] -like 'bad-dir: screenshot failed: *') -Detail ($found -join '|')
+
+    # A real window: a minimized form of this process, then the same handle after the form is gone.
+    Add-Type -AssemblyName System.Windows.Forms
+    $geometrySeen = New-Object System.Collections.Generic.List[object]
+    Set-CheckContext -EvidenceDir $evidenceDir -Geometry { param($Window) $geometrySeen.Add($Window); [ordered]@{ left = 7; coversMonitor = $true } }
+    $form = New-Object System.Windows.Forms.Form
+    $form.ShowInTaskbar = $false
+    $form.WindowState = [System.Windows.Forms.FormWindowState]::Minimized
+    $form.Show()
+    [System.Windows.Forms.Application]::DoEvents()
+    $handle = $form.Handle
+    try { $shown = Save-Evidence -Stage 'window' -Window $handle -PassThru }
+    finally { $form.Dispose() }
+    [System.Windows.Forms.Application]::DoEvents()
+    Report -Name 'save-evidence-window' -Ok ($shown.browserWindowAlive -eq $true -and $shown.iconic -eq $true -and $shown.visible -eq $true -and $shown.browserWindow -eq $handle.ToInt64() -and $shown.geometry.left -eq 7 -and $geometrySeen.Count -eq 1 -and [IntPtr]$geometrySeen[0] -eq $handle) -Detail ("alive=$($shown.browserWindowAlive) iconic=$($shown.iconic) visible=$($shown.visible) geometry=$($shown.geometry.left) callback=" + ($geometrySeen -join ','))
+    $gone = Save-Evidence -Stage 'window-gone' -Window $handle -PassThru
+    Report -Name 'save-evidence-window-gone' -Ok ($gone.browserWindowAlive -eq $false -and $gone.iconic -eq $false -and $gone.visible -eq $false) -Detail "alive=$($gone.browserWindowAlive) iconic=$($gone.iconic) visible=$($gone.visible)"
+
+    # --- Stop-Profile. ---
+
+    $script:profileCalls = 0
+    $roots = @([pscustomobject]@{ ProcessId = $deadPid; CommandLine = 'msedge.exe --user-data-dir=C:\x' })
+    # The first call lists the roots; later ones only those still alive, as a real process list would.
+    $listing = { $script:profileCalls++; if ($script:profileCalls -eq 1) { return $roots }; @($roots | Where-Object { $null -ne (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue) }) }
+    $thrown = $null
+    try { Stop-Profile -ProfileProcesses $listing } catch { $thrown = $_.Exception.Message }
+    Report -Name 'stop-profile-dead-root' -Ok ($null -eq $thrown -and $script:profileCalls -ge 2) -Detail "thrown: $thrown; calls $($script:profileCalls)"
+    $rootInfo = New-Object System.Diagnostics.ProcessStartInfo 'ping.exe', '-n 600 127.0.0.1'
+    $rootInfo.CreateNoWindow = $true
+    $rootInfo.UseShellExecute = $false
+    $rootInfo.RedirectStandardOutput = $true
+    $liveRoot = [System.Diagnostics.Process]::Start($rootInfo)
+    $script:profileCalls = 0
+    $roots = @([pscustomobject]@{ ProcessId = $liveRoot.Id; CommandLine = 'msedge.exe --user-data-dir=C:\x' })
+    Set-CheckContext -ProfileProcesses $listing
+    $thrown = $null
+    try { Stop-Profile } catch { $thrown = $_.Exception.Message }
+    Report -Name 'stop-profile-live-root' -Ok ($null -eq $thrown -and $liveRoot.WaitForExit(0) -and $null -eq (Get-Process -Id $liveRoot.Id -ErrorAction SilentlyContinue)) -Detail "thrown: $thrown; exited $($liveRoot.HasExited)"
+    Set-CheckContext -ProfileProcesses $null
+    $thrown = $null
+    try { Stop-Profile } catch { $thrown = $_.Exception.Message }
+    Report -Name 'stop-profile-no-callback' -Ok ($thrown -like 'Stop-Profile: no ProfileProcesses callback*') -Detail "thrown: $thrown"
+}
+finally {
+    if ($null -ne $sleeper -and -not $sleeper.HasExited) { try { $sleeper.Kill() } catch { } }
+    if ($null -ne $liveRoot -and -not $liveRoot.HasExited) { try { $liveRoot.Kill() } catch { } }
+    Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+if ($failures -gt 0) { Write-Host "FAILED: $failures problem(s)"; exit 1 }
+Write-Host 'All module cases passed.'
+exit 0
