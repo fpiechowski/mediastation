@@ -40,8 +40,18 @@ routes:
   - phrases: ["bmad-architecture", "bmad-ux", "bmad-prd", "bmad-product-brief", "bmad-brief"]
     model: Opus 5.5
     effort: xhigh
-  # Last on purpose: the general BMad help route must not catch the specific bmad-* skills above.
-  - phrases: ["bmad", "bmad help", "pomoc bmad", "co dalej w bmad"]
+  - phrases: ["bmad-retrospective", "retrospective", "retro"]
+    model: Opus 5.5
+    effort: high
+  - phrases: ["bmad-agent-architect", "Winston", "architect", "bmad-forge-idea", "bmad-deep-recon"]
+    model: Opus 5.5
+    effort: xhigh
+  - phrases: ["fp-acceptance", "acceptance", "odbiór"]
+    model: Sonnet 5.5
+    effort: high
+  # Last on purpose, and only for the `bmad` skill itself (help, what's next, setup, the active initiative):
+  # a bmad-* skill without a route above falls through to `default`, never here.
+  - phrases: ["bmad skill", "bmad help", "pomoc bmad", "co dalej w bmad", "active initiative", "aktywna inicjatywa"]
     model: Haiku 5.5
     effort: low
 
