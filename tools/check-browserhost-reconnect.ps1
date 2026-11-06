@@ -46,6 +46,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
     $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -75,64 +76,11 @@ $allowedWarnings = @('appIconMissing', 'cdpLost', 'pagePauseDropped', 'pauseReso
 $profileDir = Join-Path $env:LOCALAPPDATA ('MediaStation\profiles\' + $AppId)
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-reconnect-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
+Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl `
+    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-ForegroundPid } -ProfileProcesses { Get-ProfileProcesses }
 $appsPath = Join-Path (Join-Path $env:LOCALAPPDATA 'MediaStation\config') 'apps.json'
 $backupPath = $appsPath + '.restore-bak'
 $cdpBase = "http://127.0.0.1:$CdpPort"
-
-function Add-Jsonl {
-    param([object]$Record)
-    # UTF-8 without BOM: Add-Content in Windows PowerShell writes ANSI and mangles non-ASCII paths.
-    [System.IO.File]::AppendAllText($evidenceJsonl, ($Record | ConvertTo-Json -Compress -Depth 8) + "`n", (New-Object System.Text.UTF8Encoding $false))
-}
-
-function Note { param([string]$Message) Write-Host ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff'), $Message) }
-
-function Send-Key {
-    param([byte]$Vk, [bool]$Extended = $false)
-    $flags = if ($Extended) { 1 } else { 0 }
-    $native::keybd_event($Vk, 0, $flags, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 60
-    $native::keybd_event($Vk, 0, ($flags -bor 2), [UIntPtr]::Zero)
-}
-
-function Set-Front {
-    param([IntPtr]$Handle)
-    if ($native::IsIconic($Handle)) { [void]$native::ShowWindow($Handle, 9) }
-    $native::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
-    $native::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
-    [void]$native::SetForegroundWindow($Handle)
-}
-
-function Wait-For {
-    param([scriptblock]$Condition, [double]$Seconds)
-    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
-    while ([DateTimeOffset]::UtcNow -lt $deadline) {
-        if (& $Condition) { return $true }
-        Start-Sleep -Milliseconds 100
-    }
-    return [bool](& $Condition)
-}
-
-function Get-RunEntries {
-    param([int]$ProcessId, [string]$Msg = '')
-    $path = Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 1
-    $stream = [System.IO.File]::Open($path.FullName, 'Open', 'Read', 'ReadWrite')
-    try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-    $lines = $text -split "`n"
-    $startAt = -1
-    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
-        if ($lines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -eq $ProcessId) { $startAt = $i; break }
-    }
-    $entries = @()
-    if ($startAt -ge 0) {
-        for ($i = $startAt; $i -lt $lines.Count; $i++) {
-            if ($lines[$i].Trim().Length -gt 0 -and ($Msg.Length -eq 0 -or $lines[$i].Contains('"msg":"' + $Msg + '"'))) {
-                try { $entries += ($lines[$i] | ConvertFrom-Json) } catch { }
-            }
-        }
-    }
-    return $entries
-}
 
 function Get-ForegroundPid {
     $window = $native::GetForegroundWindow()
@@ -141,34 +89,9 @@ function Get-ForegroundPid {
     return [ordered]@{ hwnd = $window.ToInt64(); pid = [int]$owner }
 }
 
-function Save-Evidence {
-    param([string]$Stage, [IntPtr]$Window, [hashtable]$Extra = @{})
-    $png = Join-Path $evidenceDir ('{0}.png' -f $Stage)
-    try {
-        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
-        $left = $native::GetSystemMetrics(76); $top = $native::GetSystemMetrics(77)
-        $width = $native::GetSystemMetrics(78); $height = $native::GetSystemMetrics(79)
-        $bitmap = New-Object System.Drawing.Bitmap($width, $height)
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        $graphics.CopyFromScreen($left, $top, 0, 0, [System.Drawing.Size]::new($width, $height))
-        $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
-        $graphics.Dispose(); $bitmap.Dispose()
-    } catch { $problems.Add("${Stage}: screenshot failed: $($_.Exception.Message)"); $png = $null }
-    $alive = $native::IsWindow($Window)
-    $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Stage; screenshot = $png; foreground = (Get-ForegroundPid); browserWindow = $Window.ToInt64(); browserWindowAlive = $alive; iconic = ($alive -and $native::IsIconic($Window)); visible = ($alive -and $native::IsWindowVisible($Window)) }
-    foreach ($key in $Extra.Keys) { $record[$key] = $Extra[$key] }
-    Add-Jsonl -Record $record
-    return $record
-}
-
 function Get-ProfileProcesses {
     return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
         Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$profileDir*" })
-}
-
-function Stop-Profile {
-    foreach ($root in @(Get-ProfileProcesses | Where-Object { $_.CommandLine -notmatch '--type=' })) { & { $ErrorActionPreference = 'Continue'; & taskkill.exe /PID $root.ProcessId /T /F 2>&1 | Out-Null } }
-    [void](Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses).Count -eq 0 })
 }
 
 function New-CdpClient {
@@ -291,7 +214,7 @@ try {
     $shellBefore = Wait-For -Seconds 2 -Condition { (Get-ForegroundPid).pid -eq $app.Id }
     $shellBeforeMs = [int]([DateTimeOffset]::UtcNow - $homeSent).TotalMilliseconds
     Start-Sleep -Milliseconds 500
-    $before = Save-Evidence -Stage 'before-limit' -Window $window -Extra @{ shellForegroundWithin2s = $shellBefore; shellForegroundMs = $shellBeforeMs }
+    $before = Save-Evidence -PassThru -Stage 'before-limit' -Window $window -Extra @{ shellForegroundWithin2s = $shellBefore; shellForegroundMs = $shellBeforeMs }
     Note ("before limit: shell foreground={0} ({1} ms), foreground pid={2}" -f $shellBefore, $shellBeforeMs, $before.foreground.pid)
     if (-not $shellBefore) { $problems.Add('shell is not foreground within 2 s of Home before the limit') }
 
@@ -310,7 +233,7 @@ try {
     if (-not $rootAlive) { $problems.Add('browser root exited; the check needs a live process') }
 
     Start-Sleep -Seconds 1
-    $limit = Save-Evidence -Stage 'after-limit' -Window $window -Extra @{ cdpLostAfterSeconds = $lostAfter; rootAlive = $rootAlive; handledState = $handled[0].data.state }
+    $limit = Save-Evidence -PassThru -Stage 'after-limit' -Window $window -Extra @{ cdpLostAfterSeconds = $lostAfter; rootAlive = $rootAlive; handledState = $handled[0].data.state }
     Note ("after limit: foreground pid={0} (MediaStation {1}) rootAlive={2}" -f $limit.foreground.pid, $app.Id, $rootAlive)
     if ($limit.foreground.pid -ne $app.Id) { $problems.Add('shell is not foreground after the limit') }
 
@@ -320,7 +243,7 @@ try {
     $shellAfter = Wait-For -Seconds 2 -Condition { (Get-ForegroundPid).pid -eq $app.Id }
     $shellAfterMs = [int]([DateTimeOffset]::UtcNow - $homeSent).TotalMilliseconds
     Start-Sleep -Milliseconds 500
-    $afterHome = Save-Evidence -Stage 'after-limit-home' -Window $window -Extra @{ shellForegroundWithin2s = $shellAfter; shellForegroundMs = $shellAfterMs }
+    $afterHome = Save-Evidence -PassThru -Stage 'after-limit-home' -Window $window -Extra @{ shellForegroundWithin2s = $shellAfter; shellForegroundMs = $shellAfterMs }
     Note ("after limit Home: shell foreground={0} ({1} ms), foreground pid={2}" -f $shellAfter, $shellAfterMs, $afterHome.foreground.pid)
     if (-not $shellAfter) { $problems.Add('shell is not foreground within 2 s of Home after the limit') }
 

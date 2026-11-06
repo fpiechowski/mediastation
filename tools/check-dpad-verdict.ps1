@@ -4,7 +4,8 @@
     explicit list of known red steps.
 
 .DESCRIPTION
-    Takes `Test-StepCovered`, `Find-StepExclusion`, `Get-DpadVerdict`, `Get-PassClaims`, the recording path (`Note`,
+    Takes `Test-StepCovered`, `Find-StepExclusion`, `Get-DpadVerdict`, `Get-PassClaims`, the recording path (`Note` from
+    `tools/MediaStation.Checks.psm1`, as the script imports it,
     `Add-ProblemRecord`, `Problem`, `Enter-Step`, the body of the run's top-level catch, the end-of-run `-BreakStep` check,
     the `$verdict =` call) and the `$ExcludedSteps` assignment out of the script's AST and runs synthetic cases, one per
     row of the story's I/O matrix and a few more, printing PASS/FAIL per case. It also checks that no `Note '=== ` step
@@ -31,6 +32,8 @@
 param([string]$BreakCase = '')
 
 $ErrorActionPreference = 'Stop'
+# Note comes from the module, like in the script; the rest of the recording path from the script's AST.
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 $scriptPath = Join-Path $PSScriptRoot 'check-netflix-dpad.ps1'
 $failures = 0
 
@@ -39,7 +42,7 @@ $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$errors)
 if ($errors.Count -gt 0) { Write-Host "FAIL parse: $($errors.Count) parse errors in check-netflix-dpad.ps1: $($errors[0].Message)"; exit 1 }
 
-foreach ($name in 'Note', 'Test-StepCovered', 'Find-StepExclusion', 'Get-DpadVerdict', 'Get-PassClaims', 'Add-ProblemRecord', 'Problem', 'Enter-Step') {
+foreach ($name in 'Test-StepCovered', 'Find-StepExclusion', 'Get-DpadVerdict', 'Get-PassClaims', 'Add-ProblemRecord', 'Problem', 'Enter-Step') {
     $fn = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true))
     if ($fn.Count -ne 1) { Write-Host "FAIL extract: $($fn.Count) definitions of $name"; exit 1 }
     . ([scriptblock]::Create($fn[0].Extent.Text))

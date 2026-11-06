@@ -93,6 +93,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 $AllPhases = @('tracer', 'reconnect', 'errors', 'adopt', 'restart')
 $AppId = 'browserhost-check'
@@ -106,6 +107,8 @@ $configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
 $appsPath = Join-Path $configDir 'apps.json'
 $appsBackupPath = $appsPath + '.restore-bak'
 $profileDir = Join-Path $env:LOCALAPPDATA ('MediaStation\profiles\' + $AppId)
+# Stop-Profile of the module kills with the same taskkill /T /F under a local 'Continue' as Invoke-TaskKill below.
+Set-CheckContext -LogsDir $logsDir -ProfileProcesses { Get-ProfileProcesses }
 $ts = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
 
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
@@ -127,18 +130,6 @@ $Service = [string]$sample.service
 $StartUrl = [string]$sample.startUrl
 # Guard: the suite never runs on the real Netflix tile, driver or profile.
 if ($AppId -eq 'netflix' -or $Service -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-check') { throw "Refusing to run with appId '$AppId' / service '$Service'." }
-
-function Note { param([string]$Message) Write-Host ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff'), $Message) }
-
-function Wait-For {
-    param([scriptblock]$Condition, [double]$Seconds)
-    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
-    while ([DateTimeOffset]::UtcNow -lt $deadline) {
-        if (& $Condition) { return $true }
-        Start-Sleep -Milliseconds 200
-    }
-    return [bool](& $Condition)
-}
 
 function Write-Jsonl {
     param([string]$Path, [object[]]$Records)
@@ -476,11 +467,6 @@ function Invoke-TaskKill {
     $saved = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try { & taskkill.exe /PID $ProcessId /T /F 2>&1 | Out-Null } catch { } finally { $ErrorActionPreference = $saved }
-}
-
-function Stop-Profile {
-    foreach ($root in @(Get-ProfileProcesses | Where-Object { $_.CommandLine -notmatch '--type=' })) { Invoke-TaskKill -ProcessId $root.ProcessId }
-    [void](Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses).Count -eq 0 })
 }
 
 function Remove-TestProfile {

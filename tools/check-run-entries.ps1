@@ -1,18 +1,23 @@
 <#
 .SYNOPSIS
-    Self-test of the two-file Get-RunEntries (DW-92) in the 8 check scripts that share it.
+    Self-test of the two-file Get-RunEntries (DW-92) of tools/MediaStation.Checks.psm1, which every check script imports.
 
 .DESCRIPTION
-    Takes Get-RunEntries out of each script's AST, runs it on synthetic logs in a temp LogsDir and prints PASS/FAIL
-    per case. The cases cover one day, a run across UTC midnight (start in the older file), a start not logged yet,
-    another process starting later (same file and next file), a single file, three files and pid reuse. The copies
-    must also be identical, so drift between them fails too. Nothing is started and no real log is read.
+    Imports the module, runs Get-RunEntries -LogsDir on synthetic logs in a temp directory and prints PASS/FAIL per case.
+    The cases cover one day, a run across UTC midnight (start in the older file), a start not logged yet, another process
+    starting later (same file and next file), a single file, three files and pid reuse; then -ThroughOtherStarts (a
+    rejected second instance inside the main run does not end it, the run's own `stop` does), -Path (files named by the
+    caller, oldest first), -Raw (lines instead of entries) and the call of the scripts, with LogsDir from Set-CheckContext,
+    also after a later Set-CheckContext of another key. No tools/*.ps1 other than the module may define
+    Get-RunEntries (AST), so a copy cannot drift again, and every Get-RunEntries call in check-smoke.ps1 and
+    inject-power.ps1 carries -ThroughOtherStarts (AST): both read runs that a rejected second instance can cross.
+    Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
 
 .PARAMETER Baseline
-    Optional git revision (for example 0fab374). The same cases then also run against that revision's scripts,
-    for information only: the result does not change the exit code.
+    Optional git revision (for example 0fab374). The default cases then also run against the copies in that revision's
+    scripts (taken out of their AST), for information only: the result does not change the exit code.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-run-entries.ps1
@@ -23,12 +28,15 @@
 param([string]$Baseline = '')
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$scripts = 'check-netflix-dpad', 'check-browserhost-action', 'check-browserhost-reload', 'check-browserhost-restart',
+# The scripts that held the copies before story 7.30; only -Baseline reads them.
+$baselineScripts = 'check-netflix-dpad', 'check-browserhost-action', 'check-browserhost-reload', 'check-browserhost-restart',
     'check-foreground-report', 'check-netflix-pause', 'check-netflix-playback', 'check-netflix-screens'
 
 function L([string]$msg, [int]$procId = 0) {
     if ($msg -eq 'start') { return '{"ts":"2026-11-05T10:00:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"1.0.0","pid":' + $procId + ',"args":[]}}' }
+    if ($msg -eq 'stop') { return '{"ts":"2026-11-05T10:00:00.000Z","level":"info","src":"app","msg":"stop","data":{"exitCode":0}}' }
     return '{"ts":"2026-11-05T10:00:00.000Z","level":"info","src":"browser","msg":"' + $msg + '","data":{"appId":"netflix"}}'
 }
 
@@ -46,52 +54,120 @@ $cases = @(
     @{ name = 'pid-in-both-newest-wins'; files = @(@((L 'start' 100), (L 'old')), @((L 'start' 100), (L 'new'))); msg = ''; expect = 'start,new' }
 )
 
-function Get-FunctionText([string]$Source) {
-    $ast = [System.Management.Automation.Language.Parser]::ParseInput($Source, [ref]$null, [ref]$null)
-    $fn = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-RunEntries' }, $true))
-    if ($fn.Count -ne 1) { return $null }
-    return $fn[0].Extent.Text.Replace("`r`n", "`n")
-}
-
-function Invoke-Cases([string]$Variant, [string]$Script, [string]$FunctionText) {
-    $failed = 0
-    . ([scriptblock]::Create($FunctionText))
-    foreach ($c in $cases) {
-        $LogsDir = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-' + [guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path $LogsDir | Out-Null
-        try {
-            for ($k = 0; $k -lt $c.files.Count; $k++) {
-                $name = 'mediastation-{0:yyyy-MM-dd}.jsonl' -f ([datetime]'2026-10-30').AddDays($k)
-                [IO.File]::WriteAllText((Join-Path $LogsDir $name), ((@($c.files[$k]) -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
-            }
-            try { $got = (@(Get-RunEntries -ProcessId 100 -Msg $c.msg) | ForEach-Object { $_.msg }) -join ',' }
-            catch { $got = 'THROW: ' + $_.Exception.Message }
-            $verdict = if ($got -eq $c.expect) { 'PASS' } else { $failed++; 'FAIL' }
-            Write-Host ('{0} {1,-8} {2,-26} {3,-28} got=[{4}] expect=[{5}]' -f $verdict, $Variant, $Script, $c.name, $got, $c.expect)
-        }
-        finally { Remove-Item -LiteralPath $LogsDir -Recurse -Force }
-    }
-    return $failed
-}
+# -ThroughOtherStarts: check-smoke's rule. A rejected instance (start 200 ... stop) inside the main run does not end it.
+$throughCases = @(
+    @{ name = 'through-rejected-instance'; files = @(, @((L 'start' 100), (L 'snapshotPublished'), (L 'start' 200), (L 'instanceRejected'), (L 'stop'), (L 'appLaunch'), (L 'stop'), (L 'start' 300), (L 'later'))); msg = ''; expect = 'start,snapshotPublished,start,instanceRejected,stop,appLaunch,stop' },
+    @{ name = 'through-rejected-instance-msg'; files = @(, @((L 'start' 100), (L 'start' 200), (L 'stop'), (L 'appLaunch'), (L 'stop'))); msg = 'appLaunch'; expect = 'appLaunch' },
+    @{ name = 'through-own-stop-ends'; files = @(, @((L 'start' 100), (L 'a1'), (L 'stop'), (L 'after'))); msg = ''; expect = 'start,a1,stop' },
+    @{ name = 'through-midnight'; files = @(@((L 'start' 100), (L 'a1')), @((L 'b1'), (L 'stop'), (L 'c1'))); msg = ''; expect = 'start,a1,b1,stop' },
+    @{ name = 'through-no-stop-yet'; files = @(, @((L 'start' 100), (L 'a1'), (L 'start' 200), (L 'z'))); msg = ''; expect = 'start,a1,start,z' }
+)
 
 $failures = 0
-$texts = @{}
-foreach ($s in $scripts) {
-    $text = Get-FunctionText ([IO.File]::ReadAllText((Join-Path $repoRoot "tools\$s.ps1")))
-    if ($null -eq $text) { Write-Host "FAIL ${s}: no single Get-RunEntries"; $failures++; continue }
-    $texts[$s] = $text
-    $failures += Invoke-Cases -Variant 'tree' -Script $s -FunctionText $text
+
+function Report([string]$Variant, [string]$Name, [string]$Got, [string]$Expect) {
+    $verdict = if ($Got -eq $Expect) { 'PASS' } else { $script:failures++; 'FAIL' }
+    Write-Host ('{0} {1,-8} {2,-30} got=[{3}] expect=[{4}]' -f $verdict, $Variant, $Name, $Got, $Expect)
 }
 
-$distinct = @($texts.Values | Sort-Object -Unique)
-if ($distinct.Count -gt 1) { Write-Host "FAIL copies: $($distinct.Count) different Get-RunEntries texts across the 8 scripts"; $failures++ }
-else { Write-Host 'PASS copies: the 8 Get-RunEntries are identical' }
+function New-LogsDir([object[]]$Files) {
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    for ($k = 0; $k -lt $Files.Count; $k++) {
+        $name = 'mediastation-{0:yyyy-MM-dd}.jsonl' -f ([datetime]'2026-10-30').AddDays($k)
+        [IO.File]::WriteAllText((Join-Path $dir $name), ((@($Files[$k]) -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
+    }
+    return $dir
+}
+
+function Invoke-Cases([string]$Variant, [object[]]$CaseList, [scriptblock]$Read) {
+    # $Read gets (LogsDir, Msg) and returns the entries.
+    foreach ($c in $CaseList) {
+        $dir = New-LogsDir -Files $c.files
+        try {
+            try { $got = (@(& $Read $dir $c.msg) | ForEach-Object { $_.msg }) -join ',' }
+            catch { $got = 'THROW: ' + $_.Exception.Message }
+            Report -Variant $Variant -Name $c.name -Got $got -Expect $c.expect
+        }
+        finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+    }
+}
+
+Invoke-Cases -Variant 'module' -CaseList $cases -Read { param($dir, $msg) Get-RunEntries -ProcessId 100 -Msg $msg -LogsDir $dir }
+Invoke-Cases -Variant 'module' -CaseList $throughCases -Read { param($dir, $msg) Get-RunEntries -ProcessId 100 -Msg $msg -LogsDir $dir -ThroughOtherStarts }
+
+# -Path: the caller's files, oldest first, instead of the two newest of a directory.
+$dir = New-LogsDir -Files @(@((L 'start' 100), (L 'a1')), @(, (L 'b1')), @(, (L 'c1')))
+try {
+    $paths = @(Get-ChildItem -LiteralPath $dir -Filter 'mediastation-*.jsonl' | Sort-Object Name | ForEach-Object { $_.FullName })
+    $got = (@(Get-RunEntries -ProcessId 100 -Path $paths) | ForEach-Object { $_.msg }) -join ','
+    Report -Variant 'module' -Name 'path-three-files' -Got $got -Expect 'start,a1,b1,c1'
+    $got = (@(Get-RunEntries -ProcessId 100 -Path @($paths[0])) | ForEach-Object { $_.msg }) -join ','
+    Report -Variant 'module' -Name 'path-one-file' -Got $got -Expect 'start,a1'
+    $got = (@(Get-RunEntries -ProcessId 100 -Path @($paths[1], $paths[2])) | ForEach-Object { $_.msg }) -join ','
+    Report -Variant 'module' -Name 'path-without-start' -Got $got -Expect ''
+}
+finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+
+# -Raw: the lines themselves, with the -Msg filter.
+$dir = New-LogsDir -Files @(, @((L 'start' 100), (L 'a1'), (L 'a2')))
+try {
+    $raw = @(Get-RunEntries -ProcessId 100 -LogsDir $dir -Raw)
+    $ok = $raw.Count -eq 3 -and ($raw | Where-Object { $_ -isnot [string] }).Count -eq 0 -and $raw[0] -ceq (L 'start' 100) -and $raw[2] -ceq (L 'a2')
+    Report -Variant 'module' -Name 'raw-lines' -Got ([string]$ok) -Expect 'True'
+    $raw = @(Get-RunEntries -ProcessId 100 -LogsDir $dir -Raw -Msg 'a1')
+    Report -Variant 'module' -Name 'raw-msg' -Got ($raw -join '|') -Expect (L 'a1')
+}
+finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+
+# The scripts' call: no -LogsDir or -Path, the directory comes from Set-CheckContext, and a later one-key call keeps it.
+$dir = New-LogsDir -Files @(@((L 'start' 100), (L 'a1')), @((L 'b1'), (L 'start' 200), (L 'z')))
+try {
+    Set-CheckContext -LogsDir $dir
+    $got = (@(Get-RunEntries -ProcessId 100) | ForEach-Object { $_.msg }) -join ','
+    Report -Variant 'module' -Name 'context-logsdir' -Got $got -Expect 'start,a1,b1'
+    Set-CheckContext -LockWaitMinutes 1
+    $got = (@(Get-RunEntries -ProcessId 100) | ForEach-Object { $_.msg }) -join ','
+    Report -Variant 'module' -Name 'context-logsdir-after-one-key' -Got $got -Expect 'start,a1,b1'
+}
+finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+
+# Single source: no script defines its own Get-RunEntries any more.
+$definers = New-Object System.Collections.Generic.List[string]
+foreach ($file in Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1') {
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+    $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-RunEntries' }, $true))
+    if ($found.Count -gt 0) { $definers.Add($file.Name) }
+}
+if ($definers.Count -gt 0) { Write-Host "FAIL single-source: Get-RunEntries is defined in $($definers -join ', ')"; $failures++ }
+else { Write-Host 'PASS single-source: no tools/*.ps1 defines Get-RunEntries; the module is the one definition' }
+
+# check-smoke (a rejected second instance inside its runs) and inject-power (attached to a shell that someone may have
+# started again meanwhile) must read through other pids' start...stop; without the switch their run ends at that start.
+$loose = New-Object System.Collections.Generic.List[string]
+foreach ($name in @('check-smoke.ps1', 'inject-power.ps1')) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $name), [ref]$null, [ref]$null)
+    $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Get-RunEntries' }, $true))
+    if ($calls.Count -eq 0) { $loose.Add("${name}: no Get-RunEntries call") }
+    foreach ($call in $calls) {
+        $switch = @($call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -eq 'ThroughOtherStarts' })
+        if ($switch.Count -eq 0) { $loose.Add(('{0}:{1}' -f $name, $call.Extent.StartLineNumber)) }
+    }
+}
+if ($loose.Count -gt 0) { Write-Host "FAIL through-other-starts-callers: without -ThroughOtherStarts: $($loose -join ', ')"; $failures++ }
+else { Write-Host 'PASS through-other-starts-callers: every Get-RunEntries call in check-smoke.ps1 and inject-power.ps1 reads through other starts' }
 
 if ($Baseline.Length -gt 0) {
-    foreach ($s in $scripts) {
+    foreach ($s in $baselineScripts) {
         $source = (git -C $repoRoot show "${Baseline}:tools/$s.ps1") -join "`n"
-        $text = Get-FunctionText $source
-        if ($null -ne $text) { [void](Invoke-Cases -Variant $Baseline -Script $s -FunctionText $text) }
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, [ref]$null)
+        $fn = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-RunEntries' }, $true))
+        if ($fn.Count -ne 1) { Write-Host "$Baseline ${s}: no single Get-RunEntries"; continue }
+        $text = $fn[0].Extent.Text
+        $before = $script:failures
+        # The old copies read $LogsDir from their scope.
+        Invoke-Cases -Variant $Baseline -CaseList $cases -Read ([scriptblock]::Create("param(`$LogsDir, `$msg)`n$text`nGet-RunEntries -ProcessId 100 -Msg `$msg"))
+        $script:failures = $before
     }
     Write-Host "Baseline $Baseline is informational; it does not change the exit code."
 }

@@ -1,0 +1,306 @@
+<#
+    Helpers shared by the tools/check-* scripts (story 7.30): one merged version of each instead of a copy per script.
+
+    Import before the first call to one of these functions:
+
+        Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+    Per-script state comes in once through Set-CheckContext (it merges, so a later call changes one key), through explicit
+    parameters, or through callback scriptblocks; the module never reads a variable of its caller. A callback is a script
+    block of the calling script, so it runs with that script's variables and functions:
+
+        Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath `
+            -LockWaitMinutes $LockWaitMinutes -OnProblem { param($Message) $problems.Add($Message) } `
+            -Foreground { Get-Foreground } -Geometry { param($Window) Get-Geometry -Window $Window } `
+            -ProfileProcesses { Get-ProfileProcesses }
+
+    Windows PowerShell 5.1 and PowerShell 7. Nothing here calls `exit`: Wait-ForegroundLock returns its reason and the caller
+    decides (`$r = Wait-ForegroundLock; if ($r) { Stop-CouldNotRun $r }`).
+#>
+
+# Every caller runs with 'Stop', and a module does not inherit the caller's preference.
+$ErrorActionPreference = 'Stop'
+
+if (-not ('MediaStationChecks.Native' -as [type])) {
+    Add-Type -Namespace MediaStationChecks -Name Native -MemberDefinition @'
+[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+[DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+'@
+}
+
+$script:Native = [MediaStationChecks.Native]
+$script:Utf8 = New-Object System.Text.UTF8Encoding $false
+$script:Context = @{
+    LogsDir = ''
+    EvidenceDir = ''
+    EvidenceJsonl = ''
+    LockPath = (Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock')
+    LockWaitMinutes = 240
+    NoteFile = ''
+    OnProblem = $null
+    Foreground = $null
+    Geometry = $null
+    ProfileProcesses = $null
+}
+
+function Set-CheckContext {
+    # Merges: only the bound parameters change, so a later call can set one key.
+    param(
+        [string]$LogsDir,
+        [string]$EvidenceDir,
+        [string]$EvidenceJsonl,
+        [string]$LockPath,
+        [int]$LockWaitMinutes,
+        [string]$NoteFile,
+        [scriptblock]$OnProblem,
+        [scriptblock]$Foreground,
+        [scriptblock]$Geometry,
+        [scriptblock]$ProfileProcesses
+    )
+    foreach ($key in $PSBoundParameters.Keys) { $script:Context[$key] = $PSBoundParameters[$key] }
+}
+
+function Note {
+    param([string]$Message)
+    $line = '{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff', [System.Globalization.CultureInfo]::InvariantCulture), $Message
+    if (-not [string]::IsNullOrEmpty($script:Context.NoteFile)) { Add-Content -LiteralPath $script:Context.NoteFile -Value $line -Encoding UTF8 }
+    Write-Host $line
+}
+
+function Wait-For {
+    # One last look after the deadline: a slow condition must not turn a late success into a timeout.
+    param([scriptblock]$Condition, [double]$Seconds = 10, [string]$What = '')
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
+    while ([DateTimeOffset]::UtcNow -lt $deadline) {
+        if (& $Condition) { return $true }
+        Start-Sleep -Milliseconds 100
+    }
+    if (& $Condition) { return $true }
+    if ($What.Length -gt 0) { Write-Host "timeout: $What" }
+    return $false
+}
+
+function Read-LogLines {
+    param([string]$Path)
+    $stream = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+    try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
+    return , ([string[]]($text -split "`n"))
+}
+
+function Get-RunEntries {
+    # The run's start line is in the newest log file or, after a UTC midnight, in the one before it (DW-92): then the
+    # entries are the older file from the start line on, followed by the whole newest file. At most 2 files are read,
+    # because a check run never spans two midnights. -Path names the files instead (oldest first).
+    # The run ends at the `start` of another pid: the log has no pid on other lines, and a killed run has no end marker.
+    # -ThroughOtherStarts (check-smoke): the run ends at its own `stop` instead. A later `start` is another process and the
+    # next `stop` is that process's, so a rejected second instance does not end the run; the lines of such a nested
+    # start...stop stay in it, and a process that died without `stop` makes the run longer, never shorter.
+    # -Raw returns the lines instead of parsed entries. The start line is always included.
+    param(
+        [int]$ProcessId,
+        [string]$Msg = '',
+        [string]$LogsDir = '',
+        [string[]]$Path = @(),
+        [switch]$ThroughOtherStarts,
+        [switch]$Raw
+    )
+    if ($Path.Count -gt 0) { $files = @($Path) }
+    else {
+        if ($LogsDir.Length -eq 0) { $LogsDir = [string]$script:Context.LogsDir }
+        $files = @(Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 2 | ForEach-Object { $_.FullName })
+        if ($files.Count -eq 0) { throw "no mediastation-*.jsonl in $LogsDir" }
+    }
+
+    $startPattern = '"msg":"start".*"pid":(\d+)'
+    $lines = @()
+    $startAt = -1
+    for ($f = $files.Count - 1; $f -ge 0 -and $startAt -lt 0; $f--) {
+        $fileLines = Read-LogLines -Path $files[$f]
+        for ($i = $fileLines.Count - 1; $i -ge 0; $i--) {
+            if ($fileLines[$i] -match $startPattern -and [int]$Matches[1] -eq $ProcessId) { $startAt = $i; break }
+        }
+        $lines = @($fileLines) + @($lines)
+    }
+
+    $result = New-Object System.Collections.Generic.List[object]
+    if ($startAt -lt 0) { return $result.ToArray() }
+    $others = 0
+    for ($i = $startAt; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($line.Trim().Length -eq 0) { continue }
+        $ends = $false
+        if ($i -gt $startAt) {
+            if ($ThroughOtherStarts) {
+                if ($line.Contains('"msg":"start"')) { $others++ }
+                elseif ($line.Contains('"msg":"stop"')) {
+                    if ($others -eq 0) { $ends = $true } else { $others-- }
+                }
+            }
+            elseif ($line -match $startPattern -and [int]$Matches[1] -ne $ProcessId) { break }
+        }
+        # The `msg` prefilter keeps polling cheap: only the wanted lines go through ConvertFrom-Json.
+        if ($Msg.Length -eq 0 -or $line.Contains('"msg":"' + $Msg + '"')) {
+            if ($Raw) { $result.Add($line) }
+            else { try { $result.Add(($line | ConvertFrom-Json)) } catch { } }
+        }
+        if ($ends) { break }
+    }
+    return $result.ToArray()
+}
+
+function Add-Jsonl {
+    # UTF-8 without BOM: Add-Content in Windows PowerShell writes ANSI and mangles non-ASCII paths.
+    param([object]$Record, [string]$Path = '')
+    if ($Path.Length -eq 0) { $Path = [string]$script:Context.EvidenceJsonl }
+    [System.IO.File]::AppendAllText($Path, ($Record | ConvertTo-Json -Compress -Depth 8) + "`n", $script:Utf8)
+}
+
+function Test-DefaultExtendedKey {
+    param([int]$Vk)
+    return @(0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) -contains $Vk
+}
+
+function Send-Key {
+    # Without -Extended the navigation keys (PageUp..Down arrow, Insert, Delete) get the extended flag.
+    param([byte]$Vk, [int]$HoldMs = 60, [bool]$Extended = $false)
+    if (-not $PSBoundParameters.ContainsKey('Extended')) { $Extended = Test-DefaultExtendedKey -Vk $Vk }
+    $flags = if ($Extended) { 1 } else { 0 }
+    $script:Native::keybd_event($Vk, 0, $flags, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds $HoldMs
+    $script:Native::keybd_event($Vk, 0, ($flags -bor 2), [UIntPtr]::Zero)
+}
+
+function Set-Front {
+    param([Alias('Hwnd')][IntPtr]$Handle)
+    if ($script:Native::IsIconic($Handle)) { [void]$script:Native::ShowWindow($Handle, 9) }
+    # No Alt tap when it is already on top: the tap would reach the page as a key.
+    if ($script:Native::GetForegroundWindow() -eq $Handle) { return }
+    $script:Native::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+    $script:Native::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+    [void]$script:Native::SetForegroundWindow($Handle)
+}
+
+function Stop-Profile {
+    # Each root of the profile (no --type=) with its tree, then up to 10 s until none is left.
+    param([scriptblock]$ProfileProcesses = $null)
+    if ($null -eq $ProfileProcesses) { $ProfileProcesses = $script:Context.ProfileProcesses }
+    if ($null -eq $ProfileProcesses) { throw 'Stop-Profile: no ProfileProcesses callback (Set-CheckContext -ProfileProcesses).' }
+    foreach ($root in @(& $ProfileProcesses | Where-Object { $_.CommandLine -notmatch '--type=' })) {
+        # Windows PowerShell turns native stderr into a terminating error under 'Stop'; a child that is already exiting
+        # makes taskkill /T print "could not be terminated", which is not a failure here.
+        & {
+            $ErrorActionPreference = 'Continue'
+            try { & taskkill.exe /PID $root.ProcessId /T /F 2>&1 | Out-Null } catch { }
+        }
+    }
+    [void](Wait-For -Seconds 10 -Condition { @(& $ProfileProcesses).Count -eq 0 })
+}
+
+function Save-Evidence {
+    # A screenshot of the whole virtual screen and one record in the evidence file. Physical pixels for the capture only
+    # (-4 = per monitor v2): an unaware process on a 200% screen gets the top left quarter (DW-76, DW-120).
+    param([string]$Stage, [IntPtr]$Window = [IntPtr]::Zero, [hashtable]$Extra = @{}, [string]$Shot = '', [switch]$PassThru)
+    if ($Shot.Length -eq 0) { $Shot = $Stage }
+    $png = Join-Path ([string]$script:Context.EvidenceDir) ('{0}.png' -f $Shot)
+    $dpiBefore = [IntPtr]::Zero
+    try {
+        $dpiBefore = $script:Native::SetThreadDpiAwarenessContext([IntPtr](-4))
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        $left = $script:Native::GetSystemMetrics(76); $top = $script:Native::GetSystemMetrics(77)
+        $width = $script:Native::GetSystemMetrics(78); $height = $script:Native::GetSystemMetrics(79)
+        $bitmap = New-Object System.Drawing.Bitmap($width, $height)
+        try {
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            try { $graphics.CopyFromScreen($left, $top, 0, 0, (New-Object System.Drawing.Size($width, $height))) } finally { $graphics.Dispose() }
+            $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+        }
+        finally { $bitmap.Dispose() }
+    }
+    catch {
+        $message = "${Stage}: screenshot failed: $($_.Exception.Message)"
+        if ($null -ne $script:Context.OnProblem) { & $script:Context.OnProblem $message } else { Note "  PROBLEM: $message" }
+        $png = $null
+    }
+    finally { if ($dpiBefore -ne [IntPtr]::Zero) { [void]$script:Native::SetThreadDpiAwarenessContext($dpiBefore) } }
+
+    $foreground = $null
+    if ($null -ne $script:Context.Foreground) { $foreground = & $script:Context.Foreground }
+    # iconic and visible always (false for a zero or dead window), as most copies wrote them (restart's left them out for
+    # a zero window); the rest only with a window.
+    $alive = ($Window -ne [IntPtr]::Zero) -and $script:Native::IsWindow($Window)
+    $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Stage; screenshot = $png; foreground = $foreground
+        iconic = ($alive -and $script:Native::IsIconic($Window)); visible = ($alive -and $script:Native::IsWindowVisible($Window)) }
+    if ($Window -ne [IntPtr]::Zero) {
+        $record.browserWindow = $Window.ToInt64()
+        $record.browserWindowAlive = $alive
+        if ($null -ne $script:Context.Geometry) { $record.geometry = & $script:Context.Geometry $Window }
+    }
+    foreach ($key in $Extra.Keys) { $record[$key] = $Extra[$key] }
+    Add-Jsonl -Record $record
+    if ($PassThru) { return $record }
+}
+
+function Test-LockOwnerAlive {
+    # A process started after the lock was written only reuses the pid.
+    param([int]$OwnerPid, [object]$StartedAt)
+    $process = Get-Process -Id $OwnerPid -ErrorAction SilentlyContinue
+    if ($null -eq $process) { return $false }
+    try { return ([DateTimeOffset]$process.StartTime) -le ([DateTimeOffset]$StartedAt) }
+    catch { return $true }
+}
+
+function Read-LockRecord {
+    param([string]$Path)
+    try { return (Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop) }
+    catch { return $null }
+}
+
+function Get-ForegroundLockState {
+    # free, own, dead or held. A file without JSON is a writer between CreateNew and the write, unless it is old.
+    param([string]$Path, [int]$OwnerPid)
+    if (-not (Test-Path -LiteralPath $Path)) { return 'free' }
+    $record = Read-LockRecord -Path $Path
+    if ($null -eq $record -or $null -eq $record.pid) {
+        try { $age = [DateTime]::UtcNow - (Get-Item -LiteralPath $Path -ErrorAction Stop).LastWriteTimeUtc }
+        catch { return 'free' }
+        if ($age.TotalSeconds -gt 5) { return 'dead' }
+        return 'held'
+    }
+    if ([int]$record.pid -eq $OwnerPid) { return 'own' }
+    if (Test-LockOwnerAlive -OwnerPid ([int]$record.pid) -StartedAt $record.startedAt) { return 'held' }
+    return 'dead'
+}
+
+function Wait-ForegroundLock {
+    # '' once foreground.lock of the pause measurement is free (AGENTS.md): gone, this process's, naming a dead pid, naming
+    # a pid that started after the lock (reuse), or an unreadable file older than 5 s. While a live process holds it: a note
+    # once, a look every 15 s, and the reason at the deadline. The caller turns the reason into its could-not-run.
+    param([string]$LockPath = '', [int]$LockWaitMinutes = -1)
+    if ($LockPath.Length -eq 0) { $LockPath = [string]$script:Context.LockPath }
+    if ($LockWaitMinutes -lt 0) { $LockWaitMinutes = [int]$script:Context.LockWaitMinutes }
+    $deadline = [DateTimeOffset]::UtcNow.AddMinutes($LockWaitMinutes)
+    $announced = $false
+    while ($true) {
+        $state = Get-ForegroundLockState -Path $LockPath -OwnerPid $PID
+        if ($state -eq 'free' -or $state -eq 'own') { return '' }
+        if ($state -eq 'dead') {
+            $record = Read-LockRecord -Path $LockPath
+            if ($null -eq $record -or $null -eq $record.pid) { Note 'foreground.lock is an unreadable file older than 5 s' }
+            elseif ($null -eq (Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue)) { Note ('foreground.lock names the dead pid {0}' -f $record.pid) }
+            else { Note ('foreground.lock names the dead pid {0}: that process started after the lock' -f $record.pid) }
+            return ''
+        }
+        if (-not $announced) { Note 'foreground.lock is held by the pause measurement; waiting'; $announced = $true }
+        if ([DateTimeOffset]::UtcNow -ge $deadline) { return "foreground.lock still held after $LockWaitMinutes minutes" }
+        Start-Sleep -Seconds 15
+    }
+}
+
+Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive

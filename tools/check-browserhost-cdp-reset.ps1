@@ -54,6 +54,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
@@ -81,8 +82,6 @@ $MIB_TCP_STATE_DELETE_TCB = 12
 $ERROR_NOT_FOUND = 1168
 $ERROR_MR_MID_NOT_FOUND = 317
 $utf8 = New-Object System.Text.UTF8Encoding $false
-
-function Note { param([string]$Message) Write-Host ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff'), $Message) }
 
 function ConvertTo-NetworkPort { param([int]$Value) return [uint32]((($Value -band 0xFF) -shl 8) -bor (($Value -shr 8) -band 0xFF)) }
 
@@ -196,12 +195,8 @@ trap { Write-Host "VERDICT could not run: $($_.Exception.Message)"; exit 2 }
 $cdpBase = "http://127.0.0.1:$Port"
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-cdp-reset-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
+Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl
 $problems = New-Object System.Collections.Generic.List[string]
-
-function Add-Jsonl {
-    param([object]$Record)
-    [System.IO.File]::AppendAllText($evidenceJsonl, ($Record | ConvertTo-Json -Compress -Depth 8) + "`n", $utf8)
-}
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 

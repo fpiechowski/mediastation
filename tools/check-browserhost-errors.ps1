@@ -46,6 +46,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 $AppId = 'browserhost-check'
 $CdpPort = 9237
@@ -83,6 +84,8 @@ $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $profileDir = Join-Path $profilesRoot $AppId
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-errors-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
+Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl `
+    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-ForegroundPid } -Geometry { param($Window) Get-Geometry -Window $Window } -ProfileProcesses { Get-ProfileProcesses }
 $configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
 $appsPath = Join-Path $configDir 'apps.json'
 $backupPath = $appsPath + '.restore-bak'
@@ -91,60 +94,7 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 # Guard: this script only ever touches its own throwaway profile.
 if ($AppId -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-check') { throw "Refusing to use profile $profileDir." }
 
-function Add-Jsonl {
-    param([object]$Record)
-    [System.IO.File]::AppendAllText($evidenceJsonl, ($Record | ConvertTo-Json -Compress -Depth 8) + "`n", $utf8)
-}
-
-function Note { param([string]$Message) Write-Host ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff'), $Message) }
-
 function Problem { param([string]$Scenario, [string]$Message) $problems.Add("${Scenario}: $Message"); Note "  PROBLEM ${Scenario}: $Message" }
-
-function Send-Key {
-    param([byte]$Vk)
-    $native::keybd_event($Vk, 0, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 60
-    $native::keybd_event($Vk, 0, 2, [UIntPtr]::Zero)
-}
-
-function Set-Front {
-    param([IntPtr]$Handle)
-    if ($native::IsIconic($Handle)) { [void]$native::ShowWindow($Handle, 9) }
-    $native::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
-    $native::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
-    [void]$native::SetForegroundWindow($Handle)
-}
-
-function Wait-For {
-    param([scriptblock]$Condition, [int]$Seconds)
-    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
-    while ([DateTimeOffset]::UtcNow -lt $deadline) {
-        if (& $Condition) { return $true }
-        Start-Sleep -Milliseconds 200
-    }
-    return [bool](& $Condition)
-}
-
-function Get-RunEntries {
-    param([int]$ProcessId, [string]$Msg = '')
-    $path = Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 1
-    $stream = [System.IO.File]::Open($path.FullName, 'Open', 'Read', 'ReadWrite')
-    try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-    $lines = $text -split "`n"
-    $startAt = -1
-    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
-        if ($lines[$i] -match '"msg":"start".*"pid":(\d+)' -and [int]$Matches[1] -eq $ProcessId) { $startAt = $i; break }
-    }
-    $entries = @()
-    if ($startAt -ge 0) {
-        for ($i = $startAt; $i -lt $lines.Count; $i++) {
-            if ($lines[$i].Trim().Length -gt 0 -and ($Msg.Length -eq 0 -or $lines[$i].Contains('"msg":"' + $Msg + '"'))) {
-                try { $entries += ($lines[$i] | ConvertFrom-Json) } catch { }
-            }
-        }
-    }
-    return $entries
-}
 
 function Get-Ts {
     param([object]$Entry)
@@ -178,36 +128,9 @@ function Get-Geometry {
     return [ordered]@{ hwnd = $Window.ToInt64(); left = $rect.left; top = $rect.top; right = $rect.right; bottom = $rect.bottom; coversMonitor = $covers }
 }
 
-function Save-Evidence {
-    param([string]$Stage, [IntPtr]$Window, [hashtable]$Extra = @{})
-    $png = Join-Path $evidenceDir ('{0}.png' -f $Stage)
-    # Physical pixels for the capture only (-4 = per monitor v2), as in check-netflix-pause.ps1: an unaware process on a 200% screen gets the top left quarter (DW-76, DW-120).
-    $dpiBefore = $native::SetThreadDpiAwarenessContext([IntPtr](-4))
-    try {
-        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
-        $left = $native::GetSystemMetrics(76); $top = $native::GetSystemMetrics(77)
-        $width = $native::GetSystemMetrics(78); $height = $native::GetSystemMetrics(79)
-        $bitmap = New-Object System.Drawing.Bitmap($width, $height)
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        $graphics.CopyFromScreen($left, $top, 0, 0, [System.Drawing.Size]::new($width, $height))
-        $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
-        $graphics.Dispose(); $bitmap.Dispose()
-    } catch { $problems.Add("${Stage}: screenshot failed: $($_.Exception.Message)"); $png = $null }
-    finally { [void]$native::SetThreadDpiAwarenessContext($dpiBefore) }
-    $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Stage; screenshot = $png; geometry = (Get-Geometry -Window $Window); foreground = (Get-ForegroundPid); iconic = $native::IsIconic($Window); visible = $native::IsWindowVisible($Window) }
-    foreach ($key in $Extra.Keys) { $record[$key] = $Extra[$key] }
-    Add-Jsonl -Record $record
-    return $record
-}
-
 function Get-ProfileProcesses {
     return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
         Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$profileDir*" })
-}
-
-function Stop-Profile {
-    foreach ($root in @(Get-ProfileProcesses | Where-Object { $_.CommandLine -notmatch '--type=' })) { & { $ErrorActionPreference = 'Continue'; & taskkill.exe /PID $root.ProcessId /T /F 2>&1 | Out-Null } }
-    [void](Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses).Count -eq 0 })
 }
 
 function Remove-TestProfile {
@@ -352,7 +275,7 @@ function Invoke-VersionScenario {
             $window = [IntPtr]([int64]$attached.data.hwnd)
             [void](Wait-For -Seconds 10 -Condition { $native::GetForegroundWindow() -eq $window })
             Start-Sleep -Seconds 2
-            $shot = Save-Evidence -Stage "$Scenario-after-start" -Window $window
+            $shot = Save-Evidence -PassThru -Stage "$Scenario-after-start" -Window $window
             Note ("after start: foreground pid={0} covers={1} iconic={2}" -f $shot.foreground.pid, $shot.geometry.coversMonitor, $shot.iconic)
             if ($null -eq $shot.geometry -or -not $shot.geometry.coversMonitor) { Problem $Scenario 'Edge window does not cover its monitor' }
         }
@@ -505,7 +428,7 @@ try {
 
         $rootAlive = $null -ne (Get-Process -Id $rootPid -ErrorAction SilentlyContinue)
         [void](Wait-For -Seconds 5 -Condition { $native::IsIconic($window) })
-        $shell = Save-Evidence -Stage 'E-after-cdp-unavailable' -Window $window -Extra @{ rootPid = $rootPid; rootAlive = $rootAlive }
+        $shell = Save-Evidence -PassThru -Stage 'E-after-cdp-unavailable' -Window $window -Extra @{ rootPid = $rootPid; rootAlive = $rootAlive }
         Note ("after E: rootAlive={0} iconic={1} visible={2} foreground pid={3} (MediaStation {4})" -f $rootAlive, $shell.iconic, $shell.visible, $shell.foreground.pid, $app.Id)
         if (-not $rootAlive) { Problem 'E' "Edge root $rootPid is not alive" }
         if (-not ($shell.iconic -and $shell.visible)) { Problem 'E' 'Edge window is not IsIconic and IsWindowVisible' }
