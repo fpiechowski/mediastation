@@ -2,8 +2,9 @@
 // Rzędy to nagłówek, propozycje, rzędy karuzeli i wiersze wyników albo, przy otwartym modalu, wyłącznie rzędy modalu z przyciskami akcji na pierwszym miejscu.
 // OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
 // Back: `root` odpowiada `false` i wychodzi na Home, a reszta sama wraca: modal i `title` zamyka przycisk karty, `search` link `nav-home`, a `watch` historia.
-// Na `watch` OK i strzałki w bok to zaufane klawisze odtwarzacza, a reszta klawiszy nic nie robi. Widoczny przycisk pominięcia albo następnego odcinka
-// dostaje ring bez klawisza, a OK klika go zamiast pauzy. OK na zatrzymanym wideo woła `play()` bez klawisza, a OK na grającym dalej pauzuje klawiszem.
+// Na `watch` bez przycisku i bez nakładki OK i strzałki w bok to zaufane klawisze odtwarzacza, a reszta klawiszy nic nie robi. Widoczny przycisk pominięcia albo następnego odcinka
+// dostaje ring bez klawisza, a OK klika go zamiast pauzy. Każdy inny pokazany przycisk w `WATCH_VIEW` poza własnymi przyciskami odtwarzacza
+// to nakładka przerywająca odtwarzanie: ring staje na jej głównej akcji, strzałki chodzą po jej przyciskach, a OK klika przycisk z ringiem. OK na zatrzymanym wideo woła `play()` bez klawisza, a OK na grającym dalej pauzuje klawiszem.
 // Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Po zamknięciu OSK driver zdejmuje fokus z pola i stawia ring na wynikach (`onOskClosed`), a fakt `textFocus`, styl pola i zawieszenie ringu należą do PageRuntime. Samo wpisywanie należy do epic-osk.
 // Ekran błędu na `/watch/<id>` przeładowuje ten adres przez `reloadPaused`: ponowne wejście odzyskuje odcinek (pomiar S8), a nowy dokument stoi do OK. Ring na głównej akcji zostaje, bo reload może odmówić.
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
@@ -56,6 +57,12 @@ const LIMIT = /too many (people|devices|screens)|more (devices|screens)|in use o
 const WATCH_KEYS: Partial<Record<PageAction['key'], string>> = { ok: 'Space', left: 'ArrowLeft', right: 'ArrowRight' };
 // Bez `control-next` i `control-episodes`, bo są widoczne przez cały odcinek, i bez `watch-credits-seamless-button`, bo OK ma przejść do następnego odcinka (pomiar).
 const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]';
+// Własne przyciski odtwarzacza ze zrzutów `watch*.html`. Struktury ekranów „Czy nadal oglądasz?” i końca serialu nikt nie zmierzył,
+// więc nakładka to każdy inny pokazany przycisk w `WATCH_VIEW`. Napisy i wyjście są tu, bo przy nich OK ma dalej pauzować (7.14).
+// Pasek kontrolek (`controls-*`) i oś czasu zmierzone na żywo 2026-11-06: suwak `timeline-knob` w `controls-standard` (dowody 20261106-013906).
+const CHROME = `[data-uia^="control-"], [data-uia^="controls-"], [data-uia="timeline"], [data-uia="nfplayer-exit"], ${PROMPTS}, [data-uia="watch-credits-seamless-button"]`;
+// Główna akcja nakładki: pierwszy przycisk z tym słowem w `data-uia`, a bez niego pierwszy przycisk.
+const OVERLAY_MAIN = /continue/i;
 
 const SCREENS = {
   profiles: { name: 'profiles', root: true },
@@ -262,6 +269,8 @@ let reported: PageScreen['name'] | null = null;
 let remembering = false;
 // Przycisk `watch`, na którym ring postawił ten driver: tylko z niego ring schodzi sam.
 let promptRing: HTMLElement | null = null;
+// Przyciski nakładki `watch` z ostatniego odczytu: ring schodzi sam tylko z nich.
+let overlaySeen: readonly HTMLElement[] = [];
 
 function lastProfile(document: Document): string | null {
   try {
@@ -339,19 +348,43 @@ function ringTarget(document: Document, focus: FocusEngine, targets: readonly HT
 }
 
 /** Przycisk siedzi w DOM z `visibility: hidden`, dziedziczonym po kontenerze, zanim się pokaże (pomiar). Przy pokazaniu `opacity: 0` idzie razem z `hidden`, więc jej nie czytamy. */
+function shownOnWatch(document: Document, focus: FocusEngine, button: HTMLElement): boolean {
+  return focus.isInView(button) && document.defaultView?.getComputedStyle(button).visibility !== 'hidden';
+}
+
 function visiblePrompt(document: Document, focus: FocusEngine): HTMLElement | null {
   const view = document.querySelector(WATCH_VIEW);
   if (view === null) return null;
-  const shown = (prompt: HTMLElement) => focus.isInView(prompt) && document.defaultView?.getComputedStyle(prompt).visibility !== 'hidden';
-  return Array.from(view.querySelectorAll<HTMLElement>(PROMPTS)).find(shown) ?? null;
+  return Array.from(view.querySelectorAll<HTMLElement>(PROMPTS)).find((prompt) => shownOnWatch(document, focus, prompt)) ?? null;
 }
 
-/** `set` przewija do środka, a to przesuwało cały odtwarzacz o 45 px (pomiar, dowody 20261101-011545). Przycisk jest już na ekranie, więc na czas `set` jego `scrollIntoView` nic nie robi. */
+/** Pokazane przyciski nakładki w kolejności dokumentu; przycisk w środku przycisku odtwarzacza też jest odtwarzaczem. */
+function overlayButtons(document: Document, focus: FocusEngine): HTMLElement[] {
+  const view = document.querySelector(WATCH_VIEW);
+  if (view === null) return [];
+  return Array.from(view.querySelectorAll<HTMLElement>(BUTTON)).filter((button) => button.closest(CHROME) === null && shownOnWatch(document, focus, button));
+}
+
+function overlayMain(buttons: readonly HTMLElement[]): HTMLElement {
+  return buttons.find((button) => OVERLAY_MAIN.test(button.getAttribute('data-uia') ?? '')) ?? buttons[0]!;
+}
+
+/**
+ * `set` przewija do środka, a to przesuwało cały odtwarzacz o 45 px (pomiar, dowody 20261101-011545). Przyciski są już na ekranie,
+ * więc na czas akcji ich `scrollIntoView` nic nie robi.
+ */
+function withoutScroll(buttons: readonly HTMLElement[], action: () => void): void {
+  for (const button of buttons) button.scrollIntoView = () => {};
+  try {
+    action();
+  } finally {
+    for (const button of buttons) delete (button as Partial<HTMLElement>).scrollIntoView;
+  }
+}
+
 function ringInPlace(focus: FocusEngine, prompt: HTMLElement): void {
   if (focus.current() === prompt) return;
-  prompt.scrollIntoView = () => {};
-  focus.set(prompt);
-  delete (prompt as Partial<HTMLElement>).scrollIntoView;
+  withoutScroll([prompt], () => focus.set(prompt));
 }
 
 /** Ring idzie za widocznym przyciskiem; bez przycisku schodzi tylko z tego, który postawił driver. */
@@ -361,6 +394,26 @@ function syncPrompt(document: Document, focus: FocusEngine): HTMLElement | null 
   else if (promptRing !== null && focus.current() === promptRing) focus.set(null);
   promptRing = prompt;
   return prompt;
+}
+
+/**
+ * Ring na nakładce stoi na jednym z jej przycisków: spoza nich idzie na główną akcję. Bez nakładki schodzi tylko z przycisku,
+ * który był w niej przy ostatnim odczycie, więc ring z innego źródła zostaje.
+ */
+function syncOverlay(document: Document, focus: FocusEngine): readonly HTMLElement[] {
+  const buttons = overlayButtons(document, focus);
+  const ringed = focus.current();
+  if (buttons.length > 0) {
+    if (ringed === null || !buttons.includes(ringed)) ringInPlace(focus, overlayMain(buttons));
+  } else if (ringed !== null && overlaySeen.includes(ringed)) focus.set(null);
+  overlaySeen = buttons;
+  return buttons;
+}
+
+function dropOverlay(focus: FocusEngine): void {
+  const ringed = focus.current();
+  if (ringed !== null && overlaySeen.includes(ringed)) focus.set(null);
+  overlaySeen = [];
 }
 
 // Nieudokumentowane API, więc wszystkie pola są niepewne: typy lokalne, bez założeń o kształcie.
@@ -475,6 +528,17 @@ export const netflixDriver: ServiceDriver = {
         prompt.click();
         return;
       }
+      if (prompt === null) {
+        const before = focus.current();
+        const overlay = syncOverlay(document, focus);
+        if (overlay.length > 0) {
+          // Nakładka może mieć kilka przycisków, więc klawisz spoza nich tylko stawia ring na głównej akcji, a klika dopiero OK z ringiem.
+          if (before === null || !overlay.includes(before)) return;
+          if (key === 'ok') before.click();
+          else withoutScroll(overlay, () => focus.move(lineRows(overlay), key));
+          return;
+        }
+      }
       const video = document.querySelector('video');
       if (key === 'ok' && video !== null && video.paused && !video.ended) {
         // Odrzucone `play()`, np. autoplay bez gestu, nie wychodzi na stronę, a OK idzie klawiszem, bo kolejne OK trafiłoby w tę samą gałąź.
@@ -551,6 +615,8 @@ export const netflixDriver: ServiceDriver = {
       if (promptRing !== null && focus.current() === promptRing) focus.set(null);
       promptRing = null;
     }
+    // Bez warunku na `previous`: klawisz na `/watch` przed pierwszym `screen` `watch` też stawia ring na nakładce (`screenName`).
+    if (name !== 'watch') dropOverlay(focus);
 
     if (name === 'profiles') {
       rememberProfiles(document);
@@ -583,8 +649,10 @@ export const netflixDriver: ServiceDriver = {
   // Pokazanie przycisku to zmiana klasy kontenera, bez mutacji `childList` (pomiar). Poza `watch` i modalem tik tylko sprawdza,
   // czy ring nie został na karcie, którą rząd kołowy wyrzucił poza ekran (`followTwin`).
   onTick({ document, focus }) {
-    if (reported === 'watch') syncPrompt(document, focus);
-    else if (document.querySelector(MODAL) === null) followTwin(focus);
+    // Nakładka po przycisku i po `limit`/`error`: widok błędu w `WATCH_VIEW` przed swoim `screen` to też przyciski spoza odtwarzacza.
+    if (reported === 'watch') {
+      if (syncPrompt(document, focus) === null && soleTargets(document, focus) === null) syncOverlay(document, focus);
+    } else if (document.querySelector(MODAL) === null) followTwin(focus);
   },
 
   // Nierozpoznany dokument przed pierwszym `screen` też wychodzi, poza adresem `/watch`: ekran bez nazwy nie ma czego cofać.

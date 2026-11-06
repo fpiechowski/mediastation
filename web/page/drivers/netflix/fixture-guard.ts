@@ -80,6 +80,9 @@ const UIA_VALUES = [
   'player',
   'video-canvas',
   'timeline',
+  'controls-standard',
+  'timeline-bar',
+  'timeline-knob',
   'control-nav-back',
   'control-flag',
   'control-play-pause-pause',
@@ -97,6 +100,8 @@ const UIA_VALUES = [
   'next-episode-seamless-button-draining',
   'watch-credits-seamless-button',
   'watch-video-player-view-minimized',
+  // Niezmierzone: z ręcznego fixture'a `watch-still-watching.html` (7.28); prawdziwy zrzut musi ją potwierdzić albo usunąć.
+  'interrupt-autoplay-continue',
   'field-userLoginId',
   'field-password',
   'continue-button',

@@ -832,7 +832,8 @@ origin: spec-deferred 49bf4e014a15
 location: web/page/drivers/netflix/driver.ts, gałąź `watch`
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ok-pomija-czoowke-i-przechodzi-do-nastepnego-odcink-plan.md`
 reason: Ticket nazywa tylko dwa przyciski, a sondy tych ekranów nie widziały. Spec mówi, że D-pad wystarcza do każdej akcji. Rozstrzygnie odbiór albo osobny wpis.
-status: open
+status: done 2026-11-06
+resolution: ticket 7.28: ogólna reguła w `driver.ts` bez zmierzonego DOM tych ekranów: każdy pokazany przycisk w `WATCH_VIEW` poza własnymi przyciskami odtwarzacza (`control-*`, `nfplayer-exit`, przyciski z 7.14, napisy) to nakładka; ring staje na jej głównej akcji (`data-uia` z `continue`, inaczej pierwszy przycisk) bez klawisza i bez przewijania, strzałki chodzą po jej przyciskach wierszami, OK klika przycisk z ringiem, Back zostaje Backiem `watch`. Ręczne, oznaczone fixture'y `watch-still-watching.html` i `watch-series-end.html`, testy `watch-interrupt.test.ts` (ran on UM760). Żywe sprawdzenie obu ekranów nie dotyczy, bo żadnego nie da się wywołać bez obsługi; zostaje w odbiorze całego epiku na UM760. Kontrola `tools/check-netflix-dpad.ps1` na kodzie końcowym: kod 0, krok 14 zaliczony (dowody `netflix-dpad-evidence-20261106-020928`). Pierwszy przebieg (`20261106-013906`) oblał krok 14: suwak `timeline-knob` paska kontrolek w `controls-standard` był brany za nakładkę, więc `timeline` i `controls-*` należą teraz do przycisków odtwarzacza (sonda `20261106-015734`).
 
 ### DW-94: Na rzędzie `progress-card` z przyciskiem w prawo ring wychodzi poza ekran po ósmym `right` i wraca do niego dopiero po kilku `left`.
 origin: spec-deferred 1681248fbd4c
@@ -1115,4 +1116,39 @@ location: web/page/drivers/netflix/driver.ts, onScreen first-screen blur on sear
 source_spec: `tickets/epic-netflix-dpad/tickets/story-ring-na-rzedzie-progress-card-zostaje-na-ekranie-przy-krokac-plan.md`
 severity: low
 reason: `[11] fresh-search: the field has focus 3 s after the first pageScreen, without a key` in netflix-dpad-evidence-20261106-003242 (7.27 code) and in 20261031-174157 (older code); not in the other ~70 evidence folders on UM760. 7.27 does not touch that path (driver.ts onScreen `firstScreen && name === 'search'` blurs only a field focused at that moment). A repeat of the check passed (20261106-011155).
+status: open
+
+### DW-130: The overlay's main action falls back to the first button in DOM order when no button has `continue` in its `data-uia`, so a real still-watching dialog that lists its exit first would ring the exit.
+origin: spec-deferred 89ebf0561740
+location: web/page/drivers/netflix/driver.ts, overlayMain, OVERLAY_MAIN
+source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywajace-odtwarzanie-daja-sie-obsuzyc-d-plan.md`
+reason: Review 2026-11-06 (Blind, Edge). The real DOM of the dialog was never measured; `interrupt-autoplay-continue` in the fixture is unmeasured. Settle at the UM760 acceptance: on "Czy nadal oglądasz?", the ring must be on the continue action; if not, record the dialog's button `data-uia` values and order.
+status: open
+
+### DW-131: A non-chrome button shown during playback states not seen in the live run (ads, notices, popups) would be taken for an overlay and turn OK from pause into a click.
+origin: spec-deferred b0472fdd4b78
+location: web/page/drivers/netflix/driver.ts, CHROME, overlayButtons
+source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywajace-odtwarzanie-daja-sie-obsuzyc-d-plan.md`
+reason: Review 2026-11-06 (Edge). The live probe in run 20261106-015734 saw exactly one such button through step 14 (`timeline-knob`, now chrome). Other states are unmeasured. Settle at the acceptance: a whole evening without a ring appearing on the player except on an interruption screen.
+status: open
+
+### DW-132: An interruption screen whose actions are links (`a`) rather than `button`/`[role="button"]` would not be detected.
+origin: spec-deferred 8c906c84c505
+location: web/page/drivers/netflix/driver.ts, overlayButtons (BUTTON)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywajace-odtwarzanie-daja-sie-obsuzyc-d-plan.md`
+reason: Review 2026-11-06 (Edge). Unmeasured DOM. Settle at the UM760 acceptance on both screens.
+status: open
+
+### DW-133: An overlay button hidden by `opacity: 0`, `aria-hidden` or vertical position counts as shown, so the ring could land on an invisible button.
+origin: spec-deferred 08cf77ebb801
+location: web/page/drivers/netflix/driver.ts, shownOnWatch
+source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywajace-odtwarzanie-daja-sie-obsuzyc-d-plan.md`
+reason: Review 2026-11-06 (Edge). The shown test mirrors 7.14's measured prompt rule (`isInView` horizontal plus computed `visibility`); how the overlays hide themselves is unmeasured. Settle at the acceptance: after either screen goes, no ring remains on an invisible element and OK pauses.
+status: open
+
+### DW-134: With an entry-14 prompt (skip intro, next episode) and an interruption overlay shown together, the prompt wins, so OK clicks the prompt and left/right still seek while the overlay is visible.
+origin: spec-deferred 8874d76ae579
+location: web/page/drivers/netflix/driver.ts, onAction watch branch, onTick
+source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywajace-odtwarzanie-daja-sie-obsuzyc-d-plan.md`
+reason: Review 2026-11-06 (Intent). The code does this on purpose (Boundaries: prompt before overlay, keeping R5). Whether Netflix ever shows both together, and whether the user then gets stuck, is unknown. R18 and R5 both apply there. Settle at the acceptance: on "Czy nadal oglądasz?" note whether a skip or next-episode button is visible too and where the ring is.
 status: open
