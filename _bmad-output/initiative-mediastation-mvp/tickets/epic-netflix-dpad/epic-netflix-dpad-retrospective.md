@@ -1,208 +1,236 @@
 ---
 epic: epic-netflix-dpad
-date: 2026-11-05
-verdict: rejected
+date: 2026-11-06
+verdict: accepted-with-open-items
 criteria: declared
 headless: true
 ---
 
 # Retrospektywa: epic-netflix-dpad
 
-Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; `tickets.py`, git, `git_evidence.py`, testy i typecheck uruchomione tu).
+Maszyna: **UM760** (host `MediaStation`, płyta `F7BSI`, model `EliteMini Series`; `tickets.py`, git, `git_evidence.py`, testy, typecheck i samotesty narzędzi uruchomione tu, 2026-11-06).
 
 To jest werdykt maszynowy retrospektywy, nie odbiór użytkownika. Odbiór całej epiki na UM760 prowadzi `fp-acceptance`, a epikę zamyka Sofia dopiero po „accepted” użytkownika (AGENTS.md).
+
+Dokument jest drugą wersją retrospektywy tej epiki. Pierwsza (2026-11-05, 25 wpisów) wydała werdykt **rejected** z powodu F1 (R2 niewykazane na żywo). Wpisy 7.26–7.32 powstały jako remediacja tej wersji; ta wersja uzgadnia jej ustalenia z dowodami po budowie (run `20261105-222716-139f`). Auto-retro tego runa pominęło się z powodem `already-done` (`journal.jsonl`, `retro-auto-skipped`), bo plik retro już istniał, więc retro dla nowych wpisów wykonano ręcznie (`bmad-retrospective -H`).
 
 ## Epic summary
 
 - **Epika:** `epic-netflix-dpad` (id 7, CAP-8), folder `_bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/`.
-- **Tickety:** 25, wszystkie `status: done`, `state: done` (`tickets.py status`). Żaden nie stoi na `built`. `pending_tickets`: pusta lista. Żaden wpis nie ma `hitl = true`.
-- **Run pętli:** `20261030-192216-3b4d` (2026-10-30 – 2026-11-05).
+- **Tickety:** 32, wszystkie `status: done`, `state: done` (`tickets.py status`). Żaden nie stoi na `built`. `pending_tickets`: pusta lista. Żaden wpis nie ma `hitl = true`.
+- **Runy pętli:** `20261030-192216-3b4d` (7.1–7.25, 2026-10-30 – 2026-11-05) i `20261105-222716-139f` (7.26–7.32, 2026-11-05 22:27 – 2026-11-06 08:04). Drugi: 7 done, 0 deferred, 0 escalated, każdy wpis `dev×1`, review osobną sesją przy 7.26, 7.30, 7.31; 45,9 mln ważonych tokenów.
+- Wpisy 7.1–7.25: bez zmian względem pierwszej wersji (tabela zakresów w historii tego pliku, commit `11ff866`).
 
 | Ref | Tytuł (skrót) | Zakres (baseline → koniec) | Commity bez merge'a |
 |---|---|---|---|
-| 7.1 | Start pomiaru pauzy | `075b893..cefed12` | 1 |
-| 7.2 | Podział BrowserHost na pliki | `cefed12..59684f0` | 2 (w tym `.codex/` w `.gitignore`) |
-| 7.3 | Most po podmianie dokumentu (DW-56) | `59684f0..a52d76e` | 1 |
-| 7.4 | Transport bez `Runtime.enable` | `a52d76e..b0b0b20` | 2 (w tym limit sesji 90 → 240) |
-| 7.5 | Harness bez `web` (DW-58) | `b0b0b20..643b71f` | 2 |
-| 7.6 | Action → strona | `643b71f..f59c2a9` | 1 |
-| 7.7 | Tracer D-pad na `/browse` | `f59c2a9..2ccaead` | 1 |
-| 7.8 | Rozpoznanie ekranów | `2ccaead..cc08d34` | 1 |
-| 7.9 | Silnik fokusu | `cc08d34..718f47f` | 1 |
-| 7.10 | Nagłówek, wyszukiwanie, wyniki | `718f47f..363b072` | 1 |
-| 7.11 | Profil bez wyboru, `limit`, `error` | `363b072..e523083` | 1 |
-| 7.12 | Back jak na TV | `e523083..cc8f832` | 1 |
-| 7.13 | Klawisze na `/watch` | `cc8f832..fa02bc6` | 1 |
-| 7.14 | Pominięcie czołówki, następny odcinek | `fa02bc6..60e23fb` | 1 |
-| 7.15 | Fakty `playback` | `60e23fb..897718c` | 1 |
-| 7.16 | Pierwszy plan (DW-60, DW-61) | `897718c..49cf19d` | 1 |
-| 7.17 | Pauza przy każdym opuszczeniu | `49cf19d..460e880` | 1 |
-| 7.18 | `page-error` → reload | `460e880..76a9d18` | 1 |
-| 7.19 | `prepareClose` | `76a9d18..046b943` | 1 |
-| 7.20 | `textFocus` i `osk` | `046b943..5472029` | 1 |
-| 7.21 | Tytuł w kafelku w tle | `5472029..ce1d4ac` | 1 |
-| 7.22 | Tryb `--smoke` | `ce1d4ac..89329eb` | 5 (w tym 3 commity decyzji 7.23 i AGENTS.md) |
-| 7.23 | `--smoke netflix` | `89329eb..ea50279` | 1 |
-| 7.24 | Wynik pomiaru pauzy | `ea50279..0fab374` | 1 |
-| 7.25 | Refactor sweep | `0fab374..debfcd8` (koniec wywnioskowany: `HEAD`) | 1 |
+| 7.26 | Kod wyjścia D-pada jako bramka regresji (DW-96) | `f1713d3..e0b4395` | 1 (`984f40a`) |
+| 7.27 | Ring na rzędzie `progress-card` (DW-94) | `e0b4395..9584fc1` | 1 (`3ed546f`) |
+| 7.28 | Ekrany przerywające na `/watch` (R18, DW-93) | `9584fc1..c495ce1` | 1 (`cddb27d`) |
+| 7.29 | Kafelek po wyjściu z `/watch` (DW-118) | `c495ce1..c6c9ad1` | 1 (`9bf3418`) |
+| 7.32 | Adopcja pyta stronę (AD-10, DW-72) | `c6c9ad1..5a3e673` | 1 (`b233069`) |
+| 7.30 | Wspólny moduł PS dla `tools/check-*` | `5a3e673..f2e8176` | 1 (`371c4ce`) |
+| 7.31 | Rozbicie `check-netflix-dpad.ps1` | `f2e8176..7db84ba` (koniec wywnioskowany: `HEAD`) | 1 (`c91aaf8`) |
 
-Kolejność baseline'ów zgadza się z kolejnością wierszy; każdy baseline to merge poprzedniego wpisu, więc zakresy są rozłączne. Cały zakres `075b893..debfcd8`: 57 commitów, 25 merge'y, `merges_measured` 25 (pełny pomiar), 250 ścieżek; w `src/` i `web/page/` 112 plików, +20 180 / −2 226. Trzy commity decyzji 7.23 leżą w zakresie 7.22, bo powstały między próbami 7.23 na `master`.
+Kolejność budowy to kolejność baseline'ów (7.32 przed 7.30 i 7.31, zgodnie z `after`); każdy baseline to merge poprzedniego wpisu, więc zakresy są rozłączne. `git_evidence.py` dla każdego zakresu: 2 commity, 1 merge, `merges_measured` 1 (pełny pomiar). Cały zakres `f1713d3..7db84ba`: 74 ścieżki; `src/` 7 plików (+160 / −11), `web/page/` 14 (+2 068 / −45), `tests/` 7 (+431 / −12), `tools/` 35 (+4 772 / −4 111), `_bmad-output/` 9 (+2 256 / −12). Sześć commitów między `debfcd8` (koniec 7.25) a `f1713d3` (retro, AGENTS.md, AD-10, wpisy 26–32, delegate) leży poza zakresami wpisów; to praca na `master` między runami.
 
 **Inwentarz dowodów.**
-- Plik epiki, 25 planów (każdy z Verification, Auto Run Result i zapisem review), 2 pliki story (7.2, 7.3), `tickets.toml`: dostępne.
-- `git_evidence.py` dla 25 zakresów i całości: wyniki w scratchpadzie sesji, kod 0.
-- Journal i logi pętli `.bmad-loop/runs/20261030-192216-3b4d/` (`journal.jsonl`, `ATTENTION`): dostępne, użyte do lekcji procesowych.
-- Rejestr `deferred-work.md` (DW-64 … DW-125 powstały lub zmieniły się w tej epice): dostępny.
-- Poprzednia retro: `epic-browserhost/epic-browserhost-retrospective.md`: dostępna.
-- Brak: dowodów żywych kontroli D-pada po 7.20 (ostatni przebieg `check-netflix-dpad.ps1` to `netflix-dpad-evidence-20261101-120708`); retro nie uruchamiała kontroli na prawdziwym koncie Netflixa (zob. Behavior verification).
+- Plik epiki (z Notes zaktualizowanym po pierwszej retro), 7 nowych planów (każdy z Verification, Auto Run Result i Review Triage Log), `tickets.toml`: dostępne. Story files: brak dla 7.26–7.32 (wpisy nie były pulled).
+- `git_evidence.py` dla 7 zakresów: kod 0.
+- Journal i `ATTENTION` runu `20261105-222716-139f` (`.bmad-loop/runs/`): dostępne.
+- Rejestr `deferred-work.md`: DW-126…DW-143 powstały w tym runie; DW-72, 76, 92, 93, 94, 96, 118, 120 zamknięte (`status: done`).
+- Poprzednia retro (`epic-browserhost`): dostępna.
+- Brak: żywych kontroli Netflixa uruchomionych przez tę retro (zob. Behavior verification); logi sesji dev/review poza journalem i planami.
 
 ## Findings
 
-### Spec-to-implementation reconciliation
+### Stan ustaleń pierwszej wersji (F1–F9)
 
-**F1 — R2 nie jest wykazane na żywo: kontrola D-pada oblewa kroki 5–7 od wpisu 14 do końca epiki.** `[high]`
-- Źródła: plan 7.14 (`story-na-watch-ok-pomija-…-plan.md:161,185-186`: kod 1, krok 5, `right-8` idx −1, `onScreen false`); plan 7.20 (`story-strona-zgasza-textfocus-…-plan.md:297,355`: ta sama lista problemów `right-settled`, `left-1`, `left-4`, `left-7`, `held arrow`, 3× `modal-closed` w przebiegach `063307`…`120708`); `deferred-work.md` DW-94 (`high`, open) i DW-96 (`high`, open); plan 7.25 (`story-refactor-sweep-plan.md:64,316`: odrzucone jako „needs a new entry”).
-- R2 wymaga ruchu fokusu po rzędach, także przy trzymanej strzałce, i fokusu nie wychodzącego poza modal; to dokładnie kroki 5–7. Na rzędzie `progress-card` (kontynuuj oglądanie) ring wychodzi poza ekran. Przyczyna nie jest ustalona (DW-94 podejrzewa `sideways` w `web/page/runtime/focus.ts` albo stan konta). Po 7.20 `focus.ts` i driver się nie zmieniły (`git diff --stat 5472029..HEAD -- web/page/runtime/focus.ts web/page/drivers/netflix/` puste), więc ten stan opisuje kod końcowy.
-- Skutek uboczny (DW-96): przez wpisy 7.14–7.20 kod wyjścia kontroli nie mógł pokazać regresji; wpisy porównywały ręcznie listy problemów.
-- Dyspozycja: **fix now** (nowy wpis przed epic-osk). Lekcja: znany czerwony krok żywej kontroli trzeba jawnie wyłączyć z werdyktu z odsyłaczem do DW, żeby kod wyjścia dalej był bramką regresji.
+**F1 — R2 niewykazane na żywo (kroki 5–7 D-pada oblewały). Rozwiązane.**
+- Źródła: DW-94 `done 2026-11-06`, DW-96 `done 2026-11-05`; plan 7.27 (Design Notes: diagnoza w silniku, nie w kontroli; Auto Run Result; Verification evidence); plan 7.26 (Verification evidence).
+- 7.26: kod wyjścia kontroli jest znów bramką. Jedna lista `$ExcludedSteps`, `Enter-Step` przypisuje problem do kroku, wykluczony krok z problemem nie psuje kodu wyjścia (żywe `-BreakStep 5` → exit 0 z linią `excluded 5 carousel (DW-94)`), a `-BreakStep 8` → exit 1. Na żywo osiem przebiegów 7.26.
+- 7.27: przyczyną był silnik, nie kontrola: `sideways` zakładał, że każdy klik przesuwa rząd o 7 kart, a Netflix na krótkim rzędzie przesuwa tylko do końca. Rzędy zgłaszają `travel`, silnik stawia ring wg miejsca, gdzie karty się zatrzymają; kołowy rząd 8 tytułów wymaga `followTwin`. `$ExcludedSteps` jest puste, kroki 5–7 liczą się; żywa kontrola exit 0 (`netflix-dpad-evidence-20261106-011155`), potem exit 0 w 7.28 (`020928`), 7.30 (`045323`), 7.31 (`054558`, `060540`, `062934`).
+- Zastrzeżenie: patrz N1 (DW-128). Kontrola mierzy rząd 0 (długi, `standard-card`), a na rzędzie `progress-card` dowód żywy pochodzi z kopii scratch kontroli (`010158`), gdzie ring jest poprawny, ale metryka kontroli zgłasza 6 fałszywych problemów.
+- Dyspozycja: **accept** (naprawione), z N1 jako otwartym.
 
-**F2 — DW-93: na `/watch` nie ma drogi z pilota przez ekrany przerywające („Czy nadal oglądasz?”, koniec serialu).** `[medium]`
-- Źródło: `deferred-work.md` DW-93 (open); odrzucone w sweepie jako zmiana zachowania (plan 7.25:64).
-- Done when 5 mówi „cały wieczór … D-padem bez trybu myszy”; „Czy nadal oglądasz?” pojawia się właśnie wieczorem. Dyspozycja: **defer** do decyzji użytkownika przed odbiorem (w zakresie Done when 5 albo poza nim).
+**F2 — DW-93, ekrany przerywające na `/watch`. Zbudowane, żywo niezmierzone.** `[medium]`
+- Źródła: plan 7.28 (Design Notes, Verification, Auto Run Result); DW-93 `done 2026-11-06`; DW-130…DW-134 `open`.
+- Reguła jest ogólna (każdy pokazany przycisk w `WATCH_VIEW`, który nie jest chromem odtwarzacza, to nakładka), bo DOM obu ekranów nikt nie zmierzył. Fixture'y są ręczne i tak oznaczone. Żywe sondowanie złapało regresję (`timeline-knob` brany za nakładkę; pierwszy żywy przebieg: 20 problemów w kroku 14), poprawioną przed końcem; końcowy przebieg `020928` exit 0, krok 14 liczy się, 0 ringów podczas gry.
+- „Czy nadal oglądasz?” i ekran po ostatnim odcinku nie dają się wywołać bez nadzoru na prawdziwym koncie (plan 7.28, Verification). Dyspozycja: **defer** do odbioru (DW-130…134).
 
-**F3 — DW-72: AD-10 („Adopcja”) opisuje pytanie stroną i jeden `Page.reload` na `null`, a żaden wpis tego nie zbudował.** `[medium]`
-- Źródło: DW-72 (open), `architecture-mediastation.md:85` (reguła reloadu przy adopcji).
-- Spine opisuje zachowanie, którego kod nie ma. Dyspozycja: **defer**; rekoncyliacja: nowy wpis albo zawężenie AD-10 (Winston).
+**F3 — DW-72, AD-10 „Adopcja”. Rozwiązane.**
+- Źródła: plan 7.32 (Auto Run Result, Verification); DW-72 `done 2026-11-06`; `architecture-mediastation.md:390` (AD-10 „Zbudowane”); `tests/MediaStation.Core.Tests/BrowserHostTests.AdoptionProbe.cs` (24 przypadki).
+- Po adopcji host pyta stronę kopertą `probe` przez istniejące `DeliverAsync` (tylko kanał adopcji, poza zadaniem sondy). `noRuntime` daje jeden `Page.reload`, odpowiedź z listy AD-7 daje gotowość, pozostałe przypadki gotowość bez reloadu. Test strażnika literału `Runtime.evaluate` zielony. Żywe `check-browserhost-adopt.ps1`: exit 0 (`040038`, potem `050936`).
+- Otwarte: DW-137 (low): Renew lub zerwanie CDP w oknie pytania zostawia dokument bez PageRuntime nieprzeładowany; okno zwykle 1–2 ms.
+- Dyspozycja: **accept**; DW-137 **defer**.
 
-**F4 — DW-118: kafelek po wyjściu z `/watch` na `/browse` z podglądem mówi „W tle · <tytuł>, wstrzymane”, choć nic nie jest wstrzymane.** `[medium]`, styk 7.17 × 7.21
-- Sprawdzone w kodzie przez retro: `Orchestrator.Leave.cs:104` kasuje tytuł tylko przy `Position is null`, a `pause.ts:101` zwraca pozycję podglądu, gdy jakiekolwiek `<video>` istnieje. Wniosek z kodu, niewywołany na żywo.
-- To defekt na granicy dwóch ticketów, którego żadna sesja nie widziała w całości. Dyspozycja: **defer** do decyzji użytkownika przy odbiorze (poprawka wymaga nowego sygnału `screen` → Orchestrator, poza AD-7).
+**F4 — DW-118, kafelek „wstrzymane”, gdy nic nie jest wstrzymane. Rozwiązane na trasie, którą zmierzono.** `[medium]`
+- Źródła: plan 7.29; DW-118 `done 2026-11-06`; `web/page/runtime/pause.ts`; AD-7 (wiersz `pause`).
+- `pause()` poza adresem odtwarzania w usłudze z `holdsPause` odpowiada `position: null`, więc Orchestrator zapomina tytuł istniejącą ścieżką; bez nowego sygnału `screen`, bez zmiany C# poza komentarzami. Żywe `check-netflix-pause.ps1`: exit 0, `browseTitleRan: true` (`025242`, `031629`); przebieg-mutant ze starym `pause.ts` exit 1 z dokładnie tym problemem (`025843`).
+- Otwarte: patrz N2 (DW-135, medium) i DW-136 (low, wyścig Home w ciągu ok. 1 s od Back).
+- Dyspozycja: **accept** z N2 jako otwartym.
 
-**F5 — Żywe dowody odesłane do odbioru.** `[medium]`
-- R5: przycisk „Pomiń czołówkę” bez dowodu na żywo (DW-95, DW-97).
-- R1: prawdziwy ekran `limit` niezmierzony (DW-86); zmierzony 1 z 4 profili (DW-87).
-- R11: krok `profile` syntetycznym OK przeszedł na żywo raz (`smoke-evidence-20261105-185028`, run 1); w serii końcowej `190840` oba przebiegi `profileGate: skipped` (plan 7.23, Auto Run Result). Decyzja użytkownika z 2026-11-05 w Notes epiki to dopuszcza.
-- R12: pauza 240 i 252 min trzymała (plan 7.24), ale pod koniec odcinka i z włączonym ekranem (DW-123).
-- DW-89: bramka profili po restarcie przestała się rysować, przyczyna nieznana.
-- Dyspozycja: **defer** do `fp-acceptance` (lista w A5).
+**F5 — Żywe dowody odesłane do odbioru. Bez zmian, lista powiększona (A12).**
 
-**F6 — Plik epiki ma nieaktualne „Open question”.** `[low]`
-- Notes: „pauza wielogodzinna” i „czy kopia profilu odtwarza Netflixa w runnerze wpisu 1”. Obie rozstrzygnął 7.24 (wynik zgodny z AD-5, pełny przebieg 2026-10-30 22:28 – 2026-10-31 06:45 UTC), a plan 7.24 (Ryzyka) zapisuje, że workflow nie pozwolił mu edytować pliku epiki.
-- Dyspozycja: **spec reconciliation** (Sofia).
+**F6 — Nieaktualne „Open question” w pliku epiki. Rozwiązane.** Notes (`epic-netflix-dpad.md:105-111`): „Resolved (2026-11-05, wpis 24)”, decyzja o `profileGate` potwierdzona przez użytkownika po retro, decyzja o opisywaniu stanu konta z góry (A9).
 
-### Architecture delta
+**F7 — Ograniczenia architektury trzymają (pozytyw). Potwierdzone na `HEAD`.** Lista metod CDP w `src/` bez zmian względem pierwszej wersji (`Page.navigate`, `Page.enable`, `Page.addScriptToEvaluateOnNewDocument`, `Page.reload`, `Page.getFrameTree`, `Page.frameNavigated`, `Runtime.addBinding`, `Runtime.bindingCalled`, `Runtime.evaluate`, `Input.dispatchKeyEvent`, `Browser.getVersion`); `Runtime.enable` tylko w `CdpSession.ForbiddenMethods` (`CdpSession.cs:40`) i komentarzach. Pytanie adopcji z 7.32 idzie istniejącym `Runtime.evaluate`; test strażnika zielony (2711/2711). Driver bez `window.__*` (0 trafień w `web/page/drivers` poza testami).
 
-**F7 — Ograniczenia architektury trzymały się przez całą epikę (pozytyw).**
-- Każdy literał metody CDP w `src/` (`Page.enable`, `navigate`, `addScriptToEvaluateOnNewDocument`, `reload`, `getFrameTree`, `Runtime.addBinding`, `evaluate`, `Input.dispatchKeyEvent`, `Browser.getVersion`) jest na liście AD-1 albo w jej poprawkach z tej epiki (`architecture-mediastation.md:83-87`). `Runtime.enable` występuje tylko w strażniku `CdpSession.ForbiddenMethods` (`CdpSession.cs:40`) i w komentarzach.
-- Driver nie używa `window.__*` (grep po `web/page/drivers` bez trafień poza testami); w C# nie ma logiki Netflixa (jedyne trafienie: komentarz o ścieżkach w `BrowserLaunch.cs:29`).
-- Decyzje tej epiki (transport `Runtime.evaluate`, cichy reload z DW-56, zamknięta lista `TrustedKeys`, `reloadPaused`, trzymanie pauzy `holdsPause`, `media`/EME, `profileGate`) są zapisane w spine'ie (AD-1, AD-5, AD-7, AD-10, AD-13).
-- Dyspozycja: accept.
+**F8 — Rozmiar skryptów kontroli. Rozwiązane.** `tools/check-netflix-dpad.ps1` spadł z 3 038 linii do 545 (punkt wejścia) plus `tools/check-netflix-dpad/` (10 plików: `helpers.ps1` 427, `page-expressions.ps1` 325, osiem plików kroków 93–335 linii). Równoważność: harness na `git show f2e8176:tools/check-netflix-dpad.ps1` daje „0 differences” w 5.1 i 7; trzy żywe przebiegi mają identyczne nagłówki kroków i 183 identyczne rekordy `stage` w tej samej kolejności (plan 7.31). Największy plik produktu: `driver.ts` 673 linie (562 w pierwszej wersji; +111 z 7.27 i 7.28).
 
-### God-class / size growth
+**F9 — Wspólny moduł skryptów kontroli. Rozwiązane (A3 epiki 6, A6 tej epiki).** `tools/MediaStation.Checks.psm1` (306 linii) zawiera dziewięć dawnych kopii (`Note`, `Wait-For`, `Get-RunEntries`, `Add-Jsonl`, `Send-Key`, `Set-Front`, `Stop-Profile`, `Save-Evidence`, `Wait-ForegroundLock`) oraz `Get-ForegroundLockState` i `Test-LockOwnerAlive`; 19 skryptów go importuje. `grep "^function (Note|…)" tools/*.ps1`: bez trafień (plan 7.30). DW-76, DW-92 i DW-120 zamknięte z dowodem na żywo (zrzuty 3840×2160). Otwarte: DW-138, 139, 141 (low), DW-142 (żywe przebiegi 11 kontroli po scaleniu reguł), DW-143 (N3).
 
-**F8 — Kod produktu się rozłożył; skrypty kontroli urosły.** `[medium]`
-- Produkt: 7.2 rozdzielił `BrowserHost.cs` (−1 467 net) i `BrowserHostTests.cs` (−3 879 net) na pliki tematyczne; największy plik w `Hosts/Browser` ma dziś 382 linie (`CdpSession.cs`). Orchestrator Core to 18 plików częściowych, razem 2 309 linii. Największy nowy plik Core: `Smoke/SmokeFlow.cs` (740 linii, +740 w epice), driver `web/page/drivers/netflix/driver.ts` 562 linie. Uzasadniony rozmiar; accept.
-- Skrypty: `tools/check-netflix-dpad.ps1` 2 942 linie (+2 942 net), `tools/pause-measure.ps1` 1 918, `tools/check-netflix-pause.ps1` 1 878, `tools/check-home-s10.ps1` 1 832. `check-netflix-dpad.ps1` to dziś jeden skrypt z kilkunastoma krokami i ręcznym werdyktem (F1). Dyspozycja: **defer**, razem z F9.
+### Nowe ustalenia
 
-### Duplication map
+**N1 — Metryka kroków 5–6 kontroli D-pada nie rozumie rzędu kołowego (DW-128).** `[medium]`
+- Źródła: DW-128 (open); plan 7.27 (Residual risks; Verification evidence, `20261106-010158`).
+- Netflix re-bazuje rząd 8 tytułów o jeden cykl; odległość w DOM i tożsamość elementu dają −8. Gdy konto znów ustawi taki rząd jako pierwszy z przyciskiem w prawo (jak 2026-11-01), kroki 5–6 dadzą exit 1 przy poprawnym ringu. Zmiana na odległość po `href` zmienia to, co kontrola dowodzi, więc plan 7.27 zostawił ją do decyzji.
+- Dyspozycja: **defer**, wymaga decyzji (A11).
 
-**F9 — Wspólny moduł skryptów kontroli nie powstał (A3 poprzedniej retro), a duplikacja urosła.** `[medium]`
-- `tools/` nie ma żadnego `*.psm1`. Liczba plików z własną definicją: `Note` 19, `Wait-For` 18, `Get-RunEntries` 17, `Add-Jsonl` 14, `Send-Key` 12, `Set-Front` 12, `Stop-Profile` 12, `Save-Evidence` 9, `Wait-ForegroundLock` 7 (`grep "^function <nazwa>" tools/*.ps1`).
-- Koszt jest już widoczny: 7.25 naprawiał 8 kopii `Get-RunEntries` (DW-92) i dodał `tools/check-run-entries.ps1` tylko po to, żeby testować kopie; DW-76 i DW-120 to ta sama luka DPI w kilku kopiach `Save-Evidence`.
-- Dyspozycja: **defer** → story (powtórzenie A3).
+**N2 — `playbackInfo` zwraca `null` na `/watch` załadowanym z adresu (DW-135).** `[medium]`
+- Źródła: DW-135 (open); plan 7.29 (Residual risks).
+- Na `/watch` otwartym przez `location.assign` brak faktów `playback` i `media`, więc tytuł na kafelku się nie pojawia; na `/watch` wejściu przez `history.pushState` w dokumencie `/browse` klucz pasuje i fakty idą. Nie zmierzono, którą trasą idzie użytkownik D-padem (przycisk `play-button` w modalu, klik karty). Krok 3 kontroli czytający kafelek jest przez to uśpiony; trasę przez D-pad niesie 9c2 jako licznik-odczyt.
+- Dyspozycja: **defer** do odbioru; jeśli trasa D-padem trafia w ten brak, osobny wpis (A12).
+
+**N3 — Sześć kontroli zajmujących pierwszy plan nie czeka na `foreground.lock` (DW-143).** `[medium]`
+- Źródła: DW-143 (open): `check-browserhost-errors/-reconnect/-restart/-tracer`, `check-home-s10`, `check-moonlight-return` (0 wywołań `Wait-ForegroundLock` przy `5a3e673` i po 7.30).
+- Przed odroczeniem: pomiar pauzy jest niezainstalowany od 2026-11-05 (7.24), więc wada jest uśpiona. Przed ponownym zainstalowaniem pomiaru trzeba ją zamknąć.
+- Dyspozycja: **defer** (sweep epic-osk, zgodnie z Notes epiki, linia 111) (A14).
+
+**N4 — Rzadkie zakłócenia żywej kontroli, bez powtórzenia.** `[low]`
+- DW-126: w 1 z 66 przebiegów krok 13a: „the page saw keydown x1” (`netflix-dpad-evidence-20261105-221850`); trzy kolejne przebiegi tego samego kodu bez problemu. Bramka z 7.26 zamieniła nowy problem w exit 1, o co chodziło.
+- DW-129: krok 11, pole wyszukiwania z fokusem 3 s po pierwszym `pageScreen` (`20261106-003242` i starszy `20261031-174157`); 7.27 tej ścieżki nie dotyka.
+- Dyspozycja: **defer**; częstość rozstrzygnie kolejne przebiegi na UM760.
+
+**N5 — Reguła nakładki na `/watch` opiera się na niezmierzonym DOM (DW-130…DW-134).** `[medium]`
+- Źródła: plan 7.28 (Design Notes: „Why chrome is excluded rather than overlays selected”); DW-130…DW-134.
+- Fałszywy pozytyw podczas zwykłego odtwarzania zmieniłby OK z pauzy w klik (DW-131); `timeline-knob` był takim przypadkiem i został uchwycony na żywo. Inne stany (reklamy, powiadomienia) niezmierzone. Rozstrzyga odbiór: cały wieczór bez ringa na odtwarzaczu poza ekranem przerywającym.
+- Dyspozycja: **defer** do odbioru (A12).
+
+**N6 — `followTwin` nie przeszedł przeglądu soczewkami.** `[low]`
+- Źródło: plan 7.27, Auto Run Result: „followTwin came after the review pass … the lenses never saw it”. Pokrywają go Vitest (`focus-progress-row.test.ts`, 619 linii) i żywy przebieg na krótkim rzędzie. Granica z 7.28 w tym samym `driver.ts` jest rozłączna: na `watch` `onTick` woła `syncPrompt`/`soleTargets`/`syncOverlay`, poza nim `followTwin` tylko bez modalu (`driver.ts:651-655`).
+- Dyspozycja: **accept**, z odnotowaniem w A12.
 
 ### Diff-scope review (zawężony)
 
-`bmad-review` nie był uruchomiony na całym diffie (ok. 20 tys. linii w `src/` i `web/page/`, plus ok. 15 tys. w `tools/`). Każdy z 25 planów ma własny zapis review w sesji (lensy blind-hunter, edge-case-hunter, verification-gap, intent-alignment) z Review Triage Log. Retro przejrzała ręcznie granice między ticketami:
-- 7.17 × 7.21 (pauza a tytuł kafelka): potwierdza DW-118 (F4).
-- 7.3 / 7.4 / 7.6 / 7.13 × AD-1 (zamknięta lista CDP): czysto (F7).
-- 7.8–7.14 × AD-6 (driver tylko przez API PageRuntime): czysto (F7).
-- Granice nieprzejrzane: 7.12 × 7.19 (Back na `root` a `prepareClose`), 7.16 × 7.17 (raport pierwszego planu a pauza przy przełączeniu z zewnątrz), 7.18 × 7.3 (reload `page-error` a cichy reload z DW-56; częściowo opisane w DW-69, done). Niesprawdzone, nie czyste.
+`bmad-review` nie był uruchomiony na całym diffie (ok. 2 300 linii w `src/`, `web/page/` i `tests/` oraz ok. 4 800 w `tools/`). Każdy z 7 planów ma własny zapis review (thorough: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 7.26 36 ustaleń (0 high, 3 medium), 7.27 26 (0 high, 4 medium), 7.28 26 (0 high, 0 medium, 6 maybe-false odroczonych do odbioru), 7.29 26 (0 high, 0 medium), 7.32 32 (0 high, 0 medium), 7.30 46 (0 high, 8 medium), 7.31 30 (0 high, 1 medium). Retro przejrzała ręcznie granice między ticketami:
+- 7.27 × 7.28 (`onTick`, `onAction` w jednym `driver.ts`): rozłączne (N6).
+- 7.29 × 7.17/7.21 (pauza a tytuł): naprawione, resztka DW-136 (wyścig), N2.
+- 7.30 × 7.31 (`Enter-Step`, moduł a rozbicie): równoważność 0 różnic; `check-dpad-verdict.ps1` pilnuje listy plików, ids 1..17 i zakazu `return`/`exit` w plikach kroków.
+- 7.32 × AD-1 (lista CDP): czysto (F7).
+- Granice nieprzejrzane: 7.28 × 7.12 (Back na `watch` przy nakładce; plan mówi, że Back zostaje Backiem `watch`), 7.32 × 7.5/7.3 (adopcja a dev harness, cichy reload z DW-56, testowane w `BrowserHostTests.AdoptionProbe.cs`), 7.12 × 7.19 i 7.16 × 7.17 z pierwszej wersji nadal nieprzejrzane. Niesprawdzone, nie czyste.
 
-### Lekcje procesowe (journal i logi runu `20261030-192216-3b4d`)
+### Lekcje procesowe (journal i `ATTENTION` runu `20261105-222716-139f`)
 
-**P1 — Limit tokenów na story nic nie mówi.** 24 zdarzenia `token-budget-exceeded`, przekroczony przy każdym wpisie, od 2,06 mln (7.3) do 11,5 mln (7.17) ważonych tokenów przy limicie 2 mln (`journal.jsonl`, `ATTENTION`). Ostrzeżenie, którego nie da się odróżnić od normy, nie ostrzega.
+**P1 — Limit tokenów na story nadal nic nie mówi.** `token-budget-exceeded` przy wszystkich siedmiu wpisach (od 3,16 mln przy 7.26 do 7,45 mln przy 7.30 ważonych, limit 2 mln), a ostrzeżenie `max_tokens_per_session` (4 mln) padło sześć razy (7.27, 7.29, 7.32, 7.30 dev i review, 7.31). `policy.toml`: `max_tokens_per_story = 2000000` bez zmiany od pierwszej retro (A8).
 
-**P2 — Limit sesji 90 min zabijał sesje.** `dev session timeout` przy 7.1, 7.3, 7.4, 7.5 (`ATTENTION`, 2026-10-30 20:52 – 2026-10-31 07:38), z `rollback-auto` po każdym. Po `b0b0b20` („raise bmad-loop session_timeout_min 90 to 240”) żadnego timeoutu. Zapisane w AGENTS.md („Resuming a `bmad-loop` run”). Zamknięte.
+**P2 — Brak eskalacji i ponowień.** 7 z 7 wpisów `dev×1`; żadnego timeoutu sesji przy `session_timeout_min = 240`; wybór „nowy run zamiast `resume`” zadziałał, bo stary run stoi na `epic-boundary` z werdyktem rejected.
 
-**P3 — 7.23 kosztował trzy eskalacje i jedno zaparkowanie.** Zaparkowanie na limicie tygodniowym (`Enter to confirm · Esc to cancel`), luka intencji przy pominiętej bramce profilu, dwa razy `check-smoke.ps1` kod 1 (`journal.jsonl`, `story-escalated` ×4). Rozwiązało to dopiero zdanie użytkownika z 2026-11-05 w Notes epiki. Lekcja: ticket, który zależy od stanu konta poza kontrolą (bramka profilu), potrzebuje z góry wyniku „stan nieodtwarzalny”.
+**P3 — Auto-retro pomija epikę, która ma już plik retro.** `retro-auto-skipped`, `reason: already-done`. Po odrzuconej retro i wpisach remediacyjnych retro dla nowych wpisów trzeba uruchomić ręcznie; run sam nie odświeży werdyktu, który go wstrzymuje.
 
-**P4 — `review-skipped` przy 17 wpisach.** Osobna sesja review nie ruszyła (`review-not-recommended` ×17), ale każdy plan ma review z sesji dev. Nie jest to luka dowodowa, tylko zapis do odczytania przy kolejnej zmianie progu.
+**P4 — Zdegradowane zamknięcie worktree 7.30.** `worktree-teardown-degraded` (`Permission denied` przy `git worktree remove`; rmtree+prune; katalog `.bmad-loop/runs/20261105-222716-139f/worktrees/7.30` nadal istnieje, jest zignorowany przez git i nie figuruje w `git worktree list`). Nie dotykane przez retro.
 
-**P5 — Główne repo po epice nie przechodzi gołego `npm test`.** W tej retro `npx vitest run` w głównym checkoutcie padł na brak `jsdom` (stary `node_modules` po zmianie lockfile w 7.25), a `npm run typecheck` dał kod 2 bez `npm run contracts` (typy generowane nie są w repo). Po `npm ci` i `npm run contracts` oba przeszły. `[low]`
+**P5 — Żywe kontrole kolidują z innymi aplikacjami użytkownika.** `check-smoke.ps1` w 7.30: exit 2, „CDP port 9222 is already listening” (`Nimbalyst.exe`); `check-browserhost-*` uciekło na port 9230. Smoke więc nie ma żywego przebiegu po 7.24 (R11, Done when 2).
 
 ## Behavior verification
 
-Ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), 2026-11-05, na `HEAD` `debfcd8`:
-- `dotnet test` (Debug): 2 687 / 2 687, 0 pominiętych, kod 0.
-- `web`: `npm ci` kod 0; `npm run contracts` kod 0; `npm run typecheck` kod 0; `npx vitest run`: 39 plików, 1 536 / 1 536, kod 0. `git status` czysty po przebiegu.
+Ran on UM760 (`MediaStation`, `F7BSI`, `EliteMini Series`), 2026-11-06, na `HEAD` `7db84ba`, drzewo czyste:
+- `dotnet build MediaStation.slnx -c Release`: kod 0. `dotnet test --solution MediaStation.slnx -c Release --no-build`: **2 711 / 2 711**, 0 pominiętych, 0 niepowodzeń, kod 0 (pierwsza wersja: 2 687).
+- `web/`: `npm run contracts` kod 0; `npm run typecheck` kod 0; `npx vitest run`: 41 plików, **1 687 / 1 687**, kod 0 (pierwsza wersja: 39 plików, 1 536). `npm ci` pominięte: `web/package.json` i `web/package-lock.json` bez zmian w `f1713d3..HEAD` (`git diff --stat` puste).
+- Samotesty narzędzi, Windows PowerShell 5.1 i pwsh 7, wszystkie kod 0:
+
+| Skrypt | PASS | FAIL |
+|---|---|---|
+| `tools/check-dpad-verdict.ps1` | 53 / 53 | 0 |
+| `tools/check-checks-module.ps1` | 39 / 39 | 0 |
+| `tools/check-run-entries.ps1` | 24 / 24 | 0 |
+
+- Ograniczenia architektury: zob. F7.
+
+Dowody żywe z planów (zebrane przez sesje orkiestrujące tego runu na UM760, nie powtarzane przez retro): `check-netflix-dpad.ps1` exit 0 na kodzie końcowym po 7.31 (`netflix-dpad-evidence-20261106-062934`); `-BreakStep 8` exit 1 (`061050`); `-BreakStep 5` exit 0 przy kroku wykluczonym (`232940`, 7.26, jeszcze przed opróżnieniem listy); `check-netflix-pause.ps1` exit 0 z `browseTitleRan: true` (`031629`) i mutant exit 1 (`025843`); `check-browserhost-adopt.ps1` exit 0 (`040038`, `050936`); `check-browserhost-tracer.ps1` exit 0 (`050846`); `check-home-s10.ps1 -InjectHome -Targets shell-hung` exit 0.
 
 Nieuruchomione przez retro, z powodem:
-- Żywe kontrole Netflixa (`check-smoke.ps1`, `check-netflix-dpad.ps1`, `check-netflix-pause.ps1`) chodzą na prawdziwym koncie i zajmują ekran planu; retro bez nadzoru ich nie uruchamiała. Najświeższe dowody: `check-smoke.ps1 -Publish` kod 0, VERDICT PASS (`smoke-evidence-20261105-190840`, plan 7.23) na kodzie, do którego 7.24 dodał tylko dokumenty, a 7.25 komentarze w `src/` i zmiany w `tools/`; `check-netflix-dpad.ps1` kod 1 z krokami 5–7 (`netflix-dpad-evidence-20261101-120708`, plan 7.20) na kodzie fokusu bez późniejszych zmian.
+- Żywe kontrole Netflixa chodzą na prawdziwym koncie i zajmują ekran planu; retro bez nadzoru ich nie uruchamiała. Kod produktu zmieniony po ostatnich żywych przebiegach `check-netflix-pause.ps1` i `check-smoke.ps1`: 7.32 (`BrowserHost.Probe.cs`, `.Session.cs`, `.PageMessages.cs`, `.Transport.cs`). Ścieżka adopcji nie jest ścieżką tych kontroli (startują świeży proces), ale ich żywy przebieg po 7.32 nie istnieje (A12).
+- Ekrany „Czy nadal oglądasz?” i koniec serialu: nie do wywołania bez nadzoru (plan 7.28).
 - TV, uśpienie, dźwięk, fizyczny pilot: tylko odbiór użytkownika.
 
 ## Previous-retro follow-through
 
-Źródło: `epic-browserhost/epic-browserhost-retrospective.md`, Action items.
+### Z `epic-browserhost` (Action items)
 
 | Pozycja (owner) | Wylądowała? | Dowód |
 |---|---|---|
-| A1 Zamknąć DW-52, 53, 54, 55, 57 (i DW-39) (Sofia) | tak | `deferred-work.md`: wszystkie `status: done 2026-10-30` |
-| A2 Rozdzielić `BrowserHost.cs` i `BrowserHostTests.cs` przed tą epiką (Sofia → dev loop) | tak | wpis 7.2, `cefed12..59684f0`; `BrowserHost.cs` −1 467, `BrowserHostTests.cs` −3 879 net |
-| A3 Wspólny moduł skryptów smoke (Sofia → dev loop) | nie | brak `tools/*.psm1`; duplikacja urosła (F9) |
-| A4 Rozstrzygnąć DW-56 w AD-1/AD-10 (Winston) | tak | `architecture-mediastation.md:85,379` (decyzja 2026-10-30), wpis 7.3, DW-56 `done 2026-10-31` |
-| A5 Odbiór epiki 6 na UM760 przez `fp-acceptance` (użytkownik) | tak | `tickets.py status`: `epic-browserhost` `status: done` |
-| A6 Chronić commity ticketów przed cudzymi plikami (autor loopa) | tak | `ea35207` (`scm.isolation = "worktree"`), reguła w AGENTS.md |
-| A7 Zapisywać koniec zakresu w planie albo journalu (narzędzia loopa) | brak dowodu | plany nadal mają tylko `baseline_revision`; zakresy tej retro dało się odtworzyć, bo każdy baseline to merge poprzedniego wpisu |
-| Lekcja P2: długi run poza powłoką z limitem | tak | AGENTS.md, „Resuming a `bmad-loop` run” (commit w zakresie 7.22) |
+| A3 Wspólny moduł skryptów smoke (Sofia → dev loop) | **tak** (w pierwszej wersji: nie) | `tools/MediaStation.Checks.psm1`, wpis 7.30, `check-checks-module.ps1` 39 PASS |
+| A1, A2, A4, A5, A6, lekcja P2 | tak, bez zmian | zob. pierwsza wersja (`11ff866`) |
+| A7 Zapisywać koniec zakresu w planie albo journalu (narzędzia loopa) | brak dowodu | plany nadal mają tylko `baseline_revision`; zakresy dało się odtworzyć, bo każdy baseline to merge poprzedniego wpisu |
+
+### Z pierwszej wersji tej retro (A1–A10)
+
+| Pozycja (owner) | Wylądowała? | Dowód |
+|---|---|---|
+| A1 Ring `progress-card`, kroki 5–7, kod wyjścia jako bramka (Sofia → dev loop) | tak | wpisy 7.26 i 7.27, DW-94 i DW-96 `done`; zastrzeżenie N1 |
+| A2 Rozstrzygnąć DW-93 (Sofia + użytkownik) | tak | wpis 7.28, R18 w pliku epiki (decyzja użytkownika 2026-11-05), DW-93 `done` |
+| A3 AD-10 a brak implementacji (Winston → Sofia) | tak | wpis 7.32, DW-72 `done`, `architecture-mediastation.md:390` |
+| A4 Zamknąć „Open question”, potwierdzić `profileGate` (Sofia) | tak | `epic-netflix-dpad.md:105-107` |
+| A5 Odbiór na UM760 przez `fp-acceptance` (użytkownik) | nie jeszcze | brak `epic-netflix-dpad-um760-acceptance.md`; poza zakresem tego runu |
+| A6 Wspólny moduł PS i rozbicie `check-netflix-dpad.ps1` (Sofia → dev loop) | tak | wpisy 7.30 i 7.31 (F8, F9) |
+| A7 Jawne wyłączanie znanego czerwonego kroku (`bmad-project-context` / Sofia) | tak | commit `83bca08` (AGENTS.md); mechanizm w skrypcie: `$ExcludedSteps`; przykład w AGENTS.md jest nieaktualny: DW-127 (open) |
+| A8 Skalibrować `max_tokens_per_story` (autor loopa) | nie | `policy.toml:23` bez zmiany; 7 z 7 wpisów przekroczyło limit (P1) |
+| A9 Tickety zależne od stanu konta opisują wynik „stan nieodtwarzalny” (Sofia) | tak | `epic-netflix-dpad.md:109` (decyzja 2026-11-05); 7.28 zapisuje „not applicable” dla ekranów, których nie da się wywołać, bez eskalacji |
+| A10 AGENTS.md: `npm ci` i kolejność `contracts` przed `typecheck` | tak | AGENTS.md, sekcja „Web tests” (`83bca08`) |
 
 ## Action items
 
-Wszystkie to propozycje; nic nie zostało zastosowane.
+Wszystkie to propozycje; nic nie zostało zastosowane. A1–A10 z pierwszej wersji mają stan w tabeli wyżej; pozostają otwarte tylko A5, A8 i część A7.
 
 | ID | Typ | Pozycja | Źródło | Owner |
 |---|---|---|---|---|
-| A1 | Remediation (nowy wpis, przed epic-osk) | Naprawić ruch ringu na rzędzie `progress-card`, trzymaną strzałkę i zamykanie modalu tak, żeby `check-netflix-dpad.ps1` przeszedł kroki 5–7 (DW-94), i przywrócić kodowi wyjścia rolę bramki regresji (DW-96). | F1 | Sofia → dev loop |
-| A2 | Decyzja zakresu | Rozstrzygnąć z użytkownikiem, czy ekrany przerywające na `/watch` (DW-93) należą do Done when 5; jeśli tak, wpis razem z A1. | F2 | Sofia + użytkownik |
-| A3 | Spec reconciliation | AD-10 „Adopcja” a brak implementacji (DW-72): nowy wpis albo zawężenie tekstu AD-10. | F3 | Winston (`bmad-architecture`) → Sofia |
-| A4 | Spec reconciliation | Zamknąć w Notes epiki dwa „Open question” rozstrzygnięte przez 7.24 i potwierdzić decyzję o `profileGate` z 2026-11-05. | F6, F5 | Sofia (`bmad-agent-po`) |
-| A5 | Odbiór (użytkownik) | `fp-acceptance` na UM760 dla całej epiki, z punktami: kroki 5–7 D-pada po A1; Done when 5 na TV (z DW-40, DW-59, bug 23); DW-51; krok `profile` smoke przy pokazanej bramce i DW-89; „Pomiń czołówkę” (DW-95, DW-97); prawdziwe `limit`/`error` (DW-86) i inne profile (DW-87); pauza kilku godzin w środku odcinka przy wygaszonym TV (DW-123); DW-70, DW-73, DW-103–DW-106, DW-111; decyzja o DW-118. | F1–F5 | użytkownik |
-| A6 | Remediation (story) | Wspólny moduł PowerShell dla skryptów `tools/check-*` (`Note`, `Wait-For`, `Get-RunEntries`, `Add-Jsonl`, `Send-Key`, `Set-Front`, `Stop-Profile`, `Save-Evidence`, `Wait-ForegroundLock`) i rozbicie `check-netflix-dpad.ps1` na kroki. Powtórzenie A3 z epiki 6. | F8, F9 | Sofia → dev loop |
-| A7 | Proces | Znany czerwony krok żywej kontroli wyłączać jawnie z werdyktu (nazwany krok + DW), zamiast ręcznie porównywać listy problemów w każdym wpisie. | F1, DW-96 | `bmad-project-context` / Sofia |
-| A8 | Proces | Skalibrować `limits.max_tokens_per_story` do realnego zużycia albo wyłączyć ostrzeżenie (przekroczone przy 24 z 25 wpisów). | P1 | autor loopa |
-| A9 | Proces | Tickety zależne od stanu zewnętrznego konta piszą z góry, co jest wynikiem, gdy stanu nie da się odtworzyć. | P3 | Sofia (slicing) |
-| A10 | Proces | Dopisać do AGENTS.md, że testy `web` w głównym checkoutcie wymagają `npm ci` po zmianie lockfile i `npm run contracts` przed `typecheck`. | P5 | `bmad-project-context` |
+| A5 | Odbiór (użytkownik) | `fp-acceptance` na UM760 dla całej epiki (lista w A12). | F2, F5, N2, N5 | użytkownik |
+| A8 | Proces | Skalibrować `limits.max_tokens_per_story` (i rozważyć `max_tokens_per_session`) do realnego zużycia albo wyłączyć ostrzeżenie: przekroczone przy 31 z 32 wpisów (24 z 25 + 7 z 7). | P1 | autor loopa |
+| A11 | Decyzja | Rozstrzygnąć, jak kroki 5–6 mierzą ruch ringa na rzędzie kołowym (odległość po `href`, DW-128), bo to zmienia, co kontrola dowodzi. | N1 | Sofia + użytkownik |
+| A12 | Odbiór (lista dla `fp-acceptance`) | Poza listą z pierwszej wersji (A5): (1) „Czy nadal oglądasz?” i koniec serialu na żywo, ring na głównej akcji, brak ringa na odtwarzaczu przez cały wieczór, OK pauzuje po zniknięciu nakładki (DW-130…DW-134); (2) trasa D-padem do `/watch` i z powrotem: tytuł na kafelku znika po Back → Home (DW-135, DW-136); (3) żywe `check-smoke.ps1` i `check-netflix-pause.ps1` po 7.32 (port 9222 wolny od innych aplikacji); (4) po jednym żywym przebiegu kontroli, których reguły scalił 7.30 (DW-142); (5) częstość DW-126 i DW-129; (6) `followTwin` na rzędzie kołowym przy fizycznym pilocie (N6). Jeśli (2) pokaże brak tytułu, osobny wpis dla DW-135. | N2, N5, N6, F2, F4 | użytkownik; Sofia (ewentualny wpis) |
+| A13 | Spec reconciliation (agent context) | AGENTS.md: zaktualizować przykład „step 5 … DW-96” (DW-127) i dopisać regułę, że nowe `tools/*.ps1` importują `MediaStation.Checks.psm1`, a zmiana w `tools/` uruchamia `check-checks-module.ps1` i `check-run-entries.ps1` (DW-140). | F9, DW-127, DW-140 | `bmad-project-context` / Sofia |
+| A14 | Remediation (sweep epic-osk) | `Wait-ForegroundLock` w sześciu kontrolach (DW-143) przed ponownym zainstalowaniem pomiaru pauzy; razem z drobnymi DW-137, DW-138, DW-139, DW-141. | N3 | Sofia → dev loop |
+| A15 | Decision records | Zob. sekcja niżej: dwie propozycje ADR (7.27 i 7.28). | 7.27, 7.28 | użytkownik zatwierdza; zapis `bmad-retrospective` interaktywnie |
+| A16 | Proces | Po odrzuconej retro i wpisach remediacyjnych uruchamiać retro dla nowych wpisów ręcznie (`bmad-retrospective -H <epic>`), bo auto-retro pomija epikę z istniejącym plikiem (`already-done`) i werdykt wstrzymujący run się nie odświeża. | P3 | autor loopa / Orchestrator |
+| A17 | Porządek | Usunąć pozostały katalog `.bmad-loop/runs/20261105-222716-139f/worktrees/7.30` (zdegradowane zamknięcie) po zamknięciu runu; git go ignoruje, `git worktree list` go nie wymienia. | P4 | użytkownik |
 
 ## Decision records
 
-Sprawdzone decyzje z planów (transport `Runtime.evaluate` bez `Runtime.enable` w 7.4, cichy reload z DW-56 w 7.3, zamknięta lista `TrustedKeys` w 7.13, trzymanie pauzy `holdsPause` w 7.17, `reloadPaused` w 7.18, łatka EME i komunikat `media` w 7.23, smoke bez kroku `profile` w 7.23). Każda jest trudna do odwrócenia i wynika z kompromisu, ale każda jest już zapisana w spine'ie (AD-1:84-87, AD-5:139, AD-7, AD-10:379, AD-13:469-476), z planem i powodem. Żadna nie przechodzi testu „nic jej jeszcze nie zapisuje”. Nie proponuję rekordów; żaden plik nie został zapisany.
+Sprawdzone decyzje z planów 7.26–7.32 pod kątem testu „trudna do odwrócenia, zaskakująca bez kontekstu, wynik kompromisu, nigdzie jeszcze nie zapisana”. Istniejące ADR: `src/MediaStation.App/Hosts/Browser/adr-browserhost-strips-compat-layer-from-browser-env.md` i `adr-browserhost-profile-lock-and-port-preflight.md`.
+
+Nie przechodzą testu (już zapisane albo odwracalne): pytanie adopcji w 7.32 (AD-10, `architecture-mediastation.md:390`); reguła pozycji `pause()` w 7.29 (AD-7, wiersz `pause`); lista wykluczeń kroków i `Enter-Step` w 7.26 (skrypt i `check-dpad-verdict.ps1`); reguły scalania kopii i DPI-aware `Save-Evidence` w 7.30 oraz bajt-w-bajt rozbicie w 7.31 (odwracalne, pilnowane testem równoważności).
+
+Propozycje (headless: nie zapisano żadnego pliku):
+1. **`adr-netflix-driver-treats-non-chrome-watch-buttons-as-overlay.md`** (obok `web/page/drivers/netflix/`). Plan 7.28, commit `cddb27d`. Kontekst: DOM ekranów „Czy nadal oglądasz?” i końca serialu nie został zmierzony, a sanitizer jest listą dozwolonych. Decyzja: nakładką jest każdy pokazany przycisk w `WATCH_VIEW`, który nie jest chromem odtwarzacza. Dlaczego: Design Notes planu 7.28 („Why chrome is excluded rather than overlays selected”); koszt to ryzyko fałszywego pozytywu zamieniającego OK z pauzy w klik (DW-131), pilnowane krokiem 14 kontroli.
+2. **`adr-focus-engine-places-ring-by-measured-carousel-travel.md`** (obok `web/page/runtime/`). Plan 7.27, commit `3ed546f`. Kontekst: Netflix przesuwa krótki rząd tylko do końca, a rząd 8 tytułów jest kołowy i re-bazuje po animacji. Decyzja: rzędy zgłaszają `travel` (0 = spoczynek, `null` = nieznany), silnik stawia ring wg miejsca zatrzymania, a driver `followTwin` przenosi ring na kartę o tym samym `href`. Dlaczego: Design Notes planu 7.27 (diagnoza z sond na żywo); wiedza o Netflixie zostaje w driverze (AD-6).
 
 ## Acceptance verdict
 
-**rejected** (werdykt maszynowy, kryteria `declared`: Requirements R1–R17 i Done when 1–5 z pliku epiki).
+**accepted-with-open-items** (werdykt maszynowy, kryteria `declared`: Requirements R1–R18 i Done when 1–5 z pliku epiki).
 
-- Wszystkie 25 wpisów skończone; `pending_tickets` puste, więc werdykt nie wynika z niedokończonej pracy.
-- Spełnione w dowodach: R3, R4, R6, R7, R8, R9, R10, R13, R15, R16, R17 (testy jednostkowe i kontrole żywe w planach 7.3–7.21); R11 i Done when 2 (`check-smoke.ps1 -Publish` PASS na UM760, z krokiem `profile` na żywo raz); R12 i Done when 4 (240 i 252 min pauzy, bez change'u do architektury); Done when 1 (Vitest 1 536 / 1 536 na fixture'ach).
-- **Niespełnione: R2.** Własna żywa kontrola epiki dla ruchu fokusu po rzędach, trzymanej strzałki i modalu oblewa kroki 5–7 na końcowym kodzie fokusu, a DW-94 i DW-96 (`high`) są otwarte i sweep odesłał je do nowego wpisu (F1). To otwarty, blokujący finding dla rdzenia CAP-8 i dla Done when 5.
-- Częściowo wykazane, z odesłaniem do odbioru: R1 (prawdziwy `limit`), R5 (czołówka), R14 (DW-118), Done when 3 i 5 (TV, ucho, uśpienie).
+- Wszystkie 32 wpisy skończone; `pending_tickets` puste.
+- **Blokujący finding pierwszej wersji (F1, R2) zamknięty:** `$ExcludedSteps` puste, kroki 5–7 liczą się, żywa kontrola exit 0 na kodzie końcowym po każdym wpisie od 7.27 do 7.31 (F1), a kod wyjścia jest bramką regresji (7.26: `-BreakStep 8` exit 1, nowy problem w kroku 13 dał exit 1 w `221850`). Vitest 1 687 / 1 687, .NET 2 711 / 2 711, samotesty narzędzi w obu edycjach PowerShella zielone na `HEAD`.
+- Spełnione dodatkowo względem pierwszej wersji: R18 w kodzie (7.28), R14 / DW-118 na zmierzonej trasie (7.29), AD-10 zbudowane (7.32), wspólny moduł skryptów (7.30) i podział `check-netflix-dpad.ps1` (7.31).
+- Nadal spełnione z pierwszej wersji: R3, R4, R6–R10, R13, R15–R17; R11 i Done when 2 (`check-smoke.ps1 -Publish` PASS, `smoke-evidence-20261105-190840`, na kodzie sprzed 7.32; zob. P5); R12 i Done when 4; Done when 1.
+- **Otwarte, śledzone (nie blokujące):** N1 (DW-128), N2 (DW-135), N3 (DW-143), N4 (DW-126, DW-129), N5 (DW-130…DW-134), N6, oraz odroczone drobne DW-136…DW-142. Do odbioru na UM760: R1 (prawdziwy `limit`), R5 (czołówka), nakładki na `/watch`, trasa D-padem z kafelkiem, Done when 3 i 5 (TV, ucho, uśpienie) i lista A12.
 
-Decyzja człowieka nadpisuje ten werdykt. Jeśli użytkownik przy odbiorze na UM760 uzna, że kroki 5–7 przechodzą na jego koncie (DW-94 wskazuje możliwy wpływ stanu konta) albo że A1 wolno odroczyć, werdykt może przejść w `accepted-with-open-items`. Bez takiej decyzji epika jest **nieodebrana**.
+Decyzja człowieka nadpisuje ten werdykt. Werdykt nie jest odbiorem: run `20261105-222716-139f` stoi na `epic-boundary` do zamknięcia epiki przez Sofię po „accepted” użytkownika.
 
 ## Open questions
 
-- Czy porażka kroków 5–7 wynika z silnika fokusu, czy ze stanu konta (rząd 0 zmienił się ze `standard-card` w `progress-card` po 22 s gry, DW-94)? Od tego zależy, czy A1 to zmiana w `focus.ts`, czy w kontroli.
-- Czy „Czy nadal oglądasz?” (DW-93) jest częścią „całego wieczoru” z Done when 5?
-- Czy DW-118 (tytuł przy podglądzie) jest do przyjęcia w MVP, czy wymaga sygnału `screen` → Orchestrator (zmiana AD-7)?
-- Czy `profileGate: skipped` jako zaliczony smoke (decyzja z 2026-11-05) zostaje — Sofia ma to potwierdzić przy odbiorze.
+- Czy kroki 5–6 mają mierzyć ruch po `href` na rzędzie kołowym (DW-128), mimo że zmienia to, co kontrola dowodzi?
+- Czy trasa D-padem do `/watch` (przycisk `play-button` w modalu, klik karty) trafia w brak faktów z DW-135, czy w trasę `pushState`, na której tytuł działa?
+- Czy dwie propozycje ADR (A15) mają być zapisane?
+- Czy DW-143 zamykać przed ponownym zainstalowaniem pomiaru pauzy (A14), czy dopiero w sweepie epic-osk?
 
 ## Assumptions
 
-- Epika z wywołania `-H epic-netflix-dpad`, dopasowana po `slug` w `tickets.py status`; folder z `epic_file` dla `find 7.1`.
+- Epika z wywołania `-H epic-netflix-dpad`, dopasowana po `slug` w `tickets.py status`; folder z `epic_file`. Istniejący plik retro załadowany i uzgodniony z bieżącymi dowodami (wersja z 2026-11-05 jest w historii gita, commit `11ff866`).
 - `pending_tickets` puste; żaden wpis nie stoi na `built`.
-- Koniec ostatniego zakresu (7.25) wywnioskowany jako `HEAD` `debfcd8`; po nim nie ma commitów.
-- Werdykt **rejected** wydany bez decyzji człowieka, na podstawie F1 (R2 niewykazane na żywo, DW-94 i DW-96 `high` otwarte).
-- Żywe kontrole Netflixa nieuruchomione przez retro (prawdziwe konto, bez nadzoru); użyte dowody z planów 7.20 i 7.23, przy kodzie bez późniejszych zmian w odpowiednich ścieżkach.
+- Koniec ostatniego zakresu (7.31) wywnioskowany jako `HEAD` `7db84ba`; po nim nie ma commitów. Sześć commitów między `debfcd8` i `f1713d3` uznane za poza zakresami wpisów.
+- Werdykt **accepted-with-open-items** wydany bez decyzji człowieka, na podstawie zamknięcia F1 i braku otwartego blokującego findingu; N1, N2, N3 uznane za nieblokujące, bo dotyczą rzędu, trasy lub stanu (pomiar pauzy niezainstalowany), których bieżąca kontrola ani wymagania epiki nie wykazują jako niespełnione.
+- Żywe kontrole Netflixa nieuruchomione przez retro (prawdziwe konto, bez nadzoru); użyte dowody z planów 7.26–7.32 z 2026-11-06, przy kodzie produktu zmienionym po nich tylko w 7.32 (zob. Behavior verification).
 - `bmad-review` nieuruchomiony na całym diffie; zawężenie opisane w „Diff-scope review”.
 - Faza dyskusji zespołu pominięta (tryb headless).
-- Wszystkie action items A1–A10 i brak rekordów decyzji to propozycje bez zgody użytkownika.
-- `npm ci` i `npm run contracts` w głównym checkoutcie zmieniły tylko pliki ignorowane przez git (`node_modules`, typy generowane).
+- Wszystkie action items i propozycje ADR to propozycje bez zgody użytkownika; żaden plik ADR nie został zapisany.
+- Weryfikacje offline na `HEAD` zmieniły tylko pliki ignorowane przez git (wygenerowane typy, logi w `%LOCALAPPDATA%\MediaStation\retro-verify\`); `git status` czysty po przebiegu.
