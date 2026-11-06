@@ -1,0 +1,325 @@
+# The JS templates and expressions that tools/check-netflix-dpad.ps1 evaluates on the page; it dot-sources this file at the top level.
+if ($MyInvocation.InvocationName -ne '.') { throw 'page-expressions.ps1 is dot-sourced by tools/check-netflix-dpad.ps1; run that script.' }
+
+# Facts of the screen; the same selectors and rules as tools/pause-measure.ps1 (Get-ScreenFromFacts). Only the verdict leaves this script.
+$ScreenFactsExpression = @'
+(function () {
+  var path = location.pathname.replace(/^\/[a-z]{2}(-[a-z]{2})?(?=\/|$)/i, '') || '/';
+  var gate = ['[data-uia="profile-gate-screen"]', '[data-uia="profile-selector"]', '.profiles-gate-container', '[data-uia="profile-choices-page"]', '.list-profiles', '[data-uia="profile-link"]', 'button[data-uia^="profile-selector+tile-"]'].some(function (s) { return !!document.querySelector(s); });
+  var err = '';
+  var errs = document.querySelectorAll('.nfp-fatal-error-view, .error-page, [data-uia*="error"], [class*="ErrorView"]');
+  for (var i = 0; i < errs.length && !err; i++) { err = (errs[i].innerText || '').trim().slice(0, 400); }
+  return JSON.stringify({
+    path: path,
+    hasProfileGate: gate,
+    profileButtons: document.querySelectorAll('button[data-uia^="profile-selector+tile-"]').length,
+    limitText: err,
+    hasError: err.length > 0,
+    hasLoginForm: !!document.querySelector('input[name="userLoginId"], [data-uia="login-page-container"], [data-uia="header-login-link"]'),
+    cards: document.querySelectorAll('a[data-uia$="-card"]').length
+  });
+})()
+'@
+
+# State of the ring: numbers and data-uia, no title and no identifier of a profile: `bare` cuts it off, and the key is compared on
+# the page, so only an index leaves it. The token goes through a detached element, because the browser serializes
+# the value itself. `rects` holds the visible cards of the row with the ring, or of the first row with cards when there is no ring.
+# Indexes in the DOM shift when the carousel adds cards on both sides, so `fromLast` and `fromMark` are distances counted in the
+# DOM of this moment, from the ring of the previous state and from the marked card.
+$StateTemplate = @'
+(() => {
+  const CARD = 'a[data-uia$="-card"]', ROW = '[data-uia^="carousel-row-section"]';
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const ringed = [...document.querySelectorAll('[style*="box-shadow"]')].filter((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important');
+  const foreign = [...document.querySelectorAll(CARD)].filter((c) => c.style.getPropertyValue('box-shadow') !== '' && !ringed.includes(c)).length;
+  const visible = (row) => [...row.querySelectorAll(CARD)].filter((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; });
+  const rows = [...document.querySelectorAll(ROW)];
+  const el = ringed[0] || null;
+  const modal = document.querySelector('[data-uia="modal-motion-container-DETAIL_MODAL"]');
+  const row = el ? el.closest(ROW) : rows.find((r) => visible(r).length > 0) || null;
+  const list = row ? visible(row) : [];
+  const all = row ? [...row.querySelectorAll(CARD)] : [];
+  const at = el ? all.indexOf(el) : -1;
+  const rec = console.info;
+  const tiles = [...document.querySelectorAll('button[data-uia^="profile-selector+tile-"]')];
+  const bare = (element) => { const value = element ? element.getAttribute('data-uia') : null; return value && value.startsWith('profile-selector+tile-') ? 'profile-selector+tile-' : value; };
+  const key = localStorage.getItem('__KEY__');
+  const active = document.activeElement;
+  const distance = (from) => { const i = from ? all.indexOf(from) : -1; return at < 0 || i < 0 ? null : at - i; };
+  const fromLast = distance(rec.msRing);
+  const fromMark = distance(rec.msMark);
+  const inMarkedPage = !!el && (rec.msPage || []).includes(el);
+  const isMark = !!el && el === rec.msMark;
+  const markConnected = !!rec.msMark && rec.msMark.isConnected;
+  rec.msRing = el;
+  const box = el ? el.getBoundingClientRect() : null;
+  const side = (name) => { const b = row ? row.querySelector('[data-uia="carousel-hawkins-' + name + '-button"]') : null; return b ? b.getBoundingClientRect().width : null; };
+  const nav = document.querySelector('[data-uia="navigation"]');
+  const navBox = nav ? nav.getBoundingClientRect() : null;
+  const field = document.querySelector('input[data-uia="navigation+actions+search+input"]');
+  const icon = document.querySelector('[data-uia="navigation+actions+search+icon"]');
+  const shown = (e) => !!e && getComputedStyle(e).visibility !== 'hidden';
+  const gallery = [...document.querySelectorAll('[data-uia="gallery"] ' + CARD)];
+  const lines = [];
+  for (const card of gallery) {
+    const top = card.getBoundingClientRect().top;
+    const line = lines.find((l) => Math.abs(l.top - top) <= 8);
+    if (line) line.cards.push(card); else lines.push({ top: top, cards: [card] });
+  }
+  lines.sort((a, b) => a.top - b.top);
+  const lineIndex = el ? lines.findIndex((l) => l.cards.includes(el)) : -1;
+  const hit = box ? document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2) : null;
+  return JSON.stringify({
+    ringCount: ringed.length,
+    foreignShadow: foreign,
+    modal: !!modal,
+    inModal: !!(el && modal && modal.contains(el)),
+    uia: bare(el),
+    tileIndex: el ? tiles.indexOf(el) : -1,
+    tileCount: tiles.length,
+    tileClicks: rec.msTileClicks === undefined ? null : rec.msTileClicks,
+    keyStored: key !== null,
+    keyIndex: tiles.findIndex((t) => t.getAttribute('data-uia') === key),
+    activeUia: bare(active),
+    activeInField: !!active && active.matches('input, textarea, select'),
+    cards: document.querySelectorAll(CARD).length,
+    primaryAction: !!el && el.matches('.error-page--content--buttons button.color-primary'),
+    recorder: Array.isArray(rec.msEntries),
+    jbv: new URLSearchParams(location.search).has('jbv'),
+    watch: /\/watch(\/|$)/i.test(location.pathname),
+    row: row ? row.getAttribute('data-uia') : null,
+    rowIndex: row ? rows.indexOf(row) : -1,
+    visible: list.length,
+    index: el ? list.indexOf(el) : -1,
+    fromLast: fromLast,
+    fromMark: fromMark,
+    isMark: isMark,
+    markConnected: markConnected,
+    inMarkedPage: inMarkedPage,
+    leftWidth: side('left'),
+    rightWidth: side('right'),
+    middleX: box ? (box.left + box.right) / 2 : null,
+    onScreen: !!box && box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.bottom > 0 && box.top < innerHeight,
+    scrollY: scrollY,
+    scrollWidth: document.documentElement.scrollWidth,
+    active: document.activeElement ? document.activeElement.localName : null,
+    activeIsField: !!field && document.activeElement === field,
+    focusin: rec.msFocusin,
+    fieldVisible: shown(field),
+    iconVisible: shown(icon),
+    inNav: !!(el && nav && nav.contains(el)),
+    ringInsideNav: !!(box && navBox && box.top - 8 >= navBox.top && box.bottom + 8 <= navBox.bottom && box.left - 8 >= 0 && box.right + 8 <= innerWidth),
+    ringOnTop: !!(el && hit && (el === hit || el.contains(hit))),
+    inSuggestions: !!el && el.matches('a[data-uia="search-suggestion-item-link"]'),
+    suggestions: [...document.querySelectorAll('a[data-uia="search-suggestion-item-link"]')].filter((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; }).length,
+    inGallery: lineIndex >= 0,
+    line: lineIndex,
+    column: lineIndex < 0 ? -1 : lines[lineIndex].cards.indexOf(el),
+    lineLength: lineIndex < 0 ? 0 : lines[lineIndex].cards.length,
+    galleryCards: gallery.length,
+    galleryLines: lines.length,
+    onSearch: /^(\/[a-z]{2}(-[a-z]{2})?)?\/search(\/|$)/i.test(location.pathname),
+    transform: el ? getComputedStyle(el).transform : null,
+    radius: el ? getComputedStyle(el).borderRadius : null,
+    rects: list.map((c) => { const b = c.getBoundingClientRect(); return { x: b.x, w: b.width, h: b.height }; })
+  });
+})()
+'@
+
+# Marks the ringed card and the visible cards of its row for later comparing, in the recorder only.
+$MarkTemplate = @'
+(() => {
+  const CARD = 'a[data-uia$="-card"]', ROW = '[data-uia^="carousel-row-section"]';
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const el = [...document.querySelectorAll(CARD)].find((c) => c.style.getPropertyValue('box-shadow') === want) || null;
+  const row = el ? el.closest(ROW) : null;
+  console.info.msMark = el;
+  console.info.msPage = row ? [...row.querySelectorAll(CARD)].filter((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; }) : [];
+  return !!el;
+})()
+'@
+
+# Where the arrows go: the first row whose right button has a width.
+$TargetRowExpression = @'
+(() => {
+  const rows = [...document.querySelectorAll('[data-uia^="carousel-row-section"]')];
+  const index = rows.findIndex((r) => { const b = r.querySelector('[data-uia="carousel-hawkins-right-button"]'); return !!b && b.getBoundingClientRect().width > 0; });
+  return JSON.stringify({ index: index, row: index < 0 ? null : rows[index].getAttribute('data-uia'), rows: rows.length });
+})()
+'@
+
+# Size and x of the visible cards of one row, ring or no ring.
+$RowRectsTemplate = @'
+(() => {
+  const row = document.querySelector('[data-uia="__ROW__"]');
+  if (!row) return '[]';
+  const list = [...row.querySelectorAll('a[data-uia$="-card"]')].filter((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; });
+  return JSON.stringify(list.map((c) => { const b = c.getBoundingClientRect(); return { x: b.x, w: b.width, h: b.height }; }));
+})()
+'@
+
+# The expected order of the modal's actions, read from the DOM, because a title can lack the rating or the list button.
+$ActionsExpression = @'
+(() => {
+  const modal = document.querySelector('[data-uia="modal-motion-container-DETAIL_MODAL"]');
+  if (!modal) return '[]';
+  const actions = [...modal.querySelectorAll('[data-uia="play-button"], [data-uia="add-to-my-list"], [data-uia="thumbs-rate-button"], [data-uia^="audio-toggle"], [data-uia="previewModal-closebtn"]')];
+  return JSON.stringify(actions.filter((a) => { const b = a.getBoundingClientRect(); return !a.closest('[data-uia="titleCard--container"]') && b.width > 0 && b.left >= 0 && b.right <= innerWidth; }).map((a) => a.getAttribute('data-uia')));
+})()
+'@
+
+$HasToggleExpression = "!!document.querySelector('[data-uia=""modal-motion-container-DETAIL_MODAL""] [data-uia=""dropdown-toggle""]')"
+$MenuFactsExpression = "JSON.stringify({expanded:!!document.querySelector('[data-uia=""dropdown-toggle""][aria-expanded=""true""]'),items:document.querySelectorAll('ul[data-uia=""dropdown-menu""] li[data-uia=""dropdown-menu-item""]').length})"
+
+$HeaderFactsExpression = "JSON.stringify({links:document.querySelectorAll('[data-uia=""navigation""] a[data-uia^=""nav-""]').length,icon:!!document.querySelector('[data-uia=""navigation+actions+search+icon""]'),field:!!document.querySelector('input[data-uia=""navigation+actions+search+input""]')})"
+# Built on the page, so the address stays out of this script's output.
+$SearchUrlExpression = "location.origin+'/search?q=$ProbeLetter'"
+$BrowseUrlExpression = "location.origin+'/browse'"
+
+$CloseModalExpression = "(()=>{const b=document.querySelector('[data-uia=""previewModal-closebtn""]');if(b)b.click();return !!b;})()"
+
+# Raw keys compare the very same active element and address on the page; only the verdict leaves it.
+$PageSnapshotExpression = "(()=>{console.info.msActive=document.activeElement;console.info.msHref=location.href;return scrollY;})()"
+$PageSnapshotSameExpression = "JSON.stringify({scrollY:scrollY,sameActive:document.activeElement===console.info.msActive,sameHref:location.href===console.info.msHref})"
+
+# The middle of the ringed card, or of the first visible card of the first row that has one, in CSS pixels.
+$MouseTargetTemplate = @'
+(() => {
+  const CARD = 'a[data-uia$="-card"]', ROW = '[data-uia^="carousel-row-section"]';
+  const inX = (c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; };
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const ringed = [...document.querySelectorAll(CARD)].find((c) => c.style.getPropertyValue('box-shadow') === want);
+  let card = ringed && inX(ringed) ? ringed : null;
+  if (!card) { for (const row of document.querySelectorAll(ROW)) { card = [...row.querySelectorAll(CARD)].find(inX) || null; if (card) break; } }
+  if (!card) return 'null';
+  const b = card.getBoundingClientRect();
+  return JSON.stringify({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2, dpr: devicePixelRatio });
+})()
+'@
+
+# Step 11g2: only the computed style of the field, no value.
+$FieldStyleExpression = "(()=>{const f=document.querySelector('input[data-uia=`"navigation+actions+search+input`"]');if(!f)return 'null';const c=getComputedStyle(f);return JSON.stringify({caret:c.caretColor,shadow:c.boxShadow,outline:c.outlineStyle});})()"
+
+# The player for step 14: numbers and booleans only, so no title leaves the page.
+$WatchProbeTemplate = @'
+(() => {
+  const video = document.querySelector('video');
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const rings = [...document.querySelectorAll('[style*="box-shadow"]')].filter((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important').length;
+  return JSON.stringify({ paused: video ? video.paused : null, t: video ? video.currentTime : null, readyState: video ? video.readyState : null, rings: rings, keydown: console.info.msKeydown });
+})()
+'@
+
+# Step 15, on the page, because a key press, a log read and a screenshot of this script can take a large part of the 4 s of the
+# next-episode button. The state lives on the wrapper of console.info, so the check adds no key to window, and it holds numbers,
+# booleans and the data-uia of the buttons. It uses the product's rule for visible, so it sees the moment the product can. `before`
+# is the last box with no ring, also of the button still hidden: a tick of the product can come between two ticks of this one.
+# `clicks` counts every click on the group, so an automatic click shows up. Only with __GUARDED__ true: the capture stops the click,
+# and the timer ends the button at 3.5 s through the credits or, without them, with a seek back to __SEEK_MS__.
+$PromptWatchTemplate = @'
+(() => {
+  const f = console.info;
+  if (f.msPromptTimer) clearInterval(f.msPromptTimer);
+  const selector = '__SELECTOR__';
+  const guarded = __GUARDED__;
+  const deadlineMs = 3500;
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const ringed = (e) => e.style.getPropertyValue('box-shadow') === want && e.style.getPropertyPriority('box-shadow') === 'important';
+  const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && getComputedStyle(e).visibility !== 'hidden'; };
+  const buttons = () => { const view = document.querySelector('[data-uia="watch-video"]'); return view ? [...view.querySelectorAll(selector)] : []; };
+  const s = { seenAt: null, uia: null, ringAt: null, ringMs: null, before: null, after: null, clicks: 0, intercepted: 0, interceptedUia: null, creditsAt: null, creditsMs: null, creditsAuto: false, seekAuto: false };
+  f.msPrompt = s;
+  let since = null;
+  let lastCredits = -1000;
+  f.msCredits = (auto) => {
+    const now = performance.now();
+    if (now - lastCredits < 1000) return true;
+    const credits = document.querySelector('[data-uia="watch-credits-seamless-button"]');
+    if (!credits) return false;
+    lastCredits = now;
+    if (s.creditsAt === null) { s.creditsAt = now; s.creditsMs = s.seenAt === null ? null : now - s.seenAt; s.creditsAuto = !!auto; }
+    credits.click();
+    return true;
+  };
+  const seekBack = () => {
+    const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer;
+    const ids = v.getAllPlayerSessionIds();
+    v.getVideoPlayerBySessionId(ids.find((i) => i.indexOf('watch') === 0) || ids[0]).seek(__SEEK_MS__);
+  };
+  f.msPromptTimer = setInterval(() => {
+    const all = buttons();
+    const button = all.find(shown);
+    const now = performance.now();
+    if (!button) {
+      since = null;
+      if (s.ringAt === null && all[0] && all[0].getBoundingClientRect().width > 0) s.before = box(all[0]);
+      return;
+    }
+    if (since === null) since = now;
+    if (s.seenAt === null) { s.seenAt = now; s.uia = button.getAttribute('data-uia'); }
+    if (s.ringAt === null) {
+      if (ringed(button)) { s.ringAt = now; s.ringMs = now - s.seenAt; s.after = box(button); } else s.before = box(button);
+    }
+    if (guarded && now - since >= deadlineMs && !f.msCredits(true)) {
+      try { seekBack(); s.seekAuto = true; since = now; } catch (e) { s.seekAuto = false; }
+    }
+  }, 40);
+  f.msPromptNow = () => {
+    const rings = [...document.querySelectorAll('[style*="box-shadow"]')].filter(ringed);
+    return { now: performance.now(), visible: buttons().some(shown), inDom: buttons().length, rings: rings.length, ringUia: rings.length === 1 ? rings[0].getAttribute('data-uia') : null };
+  };
+  if (!f.msPromptClicks) {
+    f.msPromptClicks = (e) => {
+      const hit = e.target && e.target.closest ? e.target.closest(f.msPromptSelector) : null;
+      if (!hit) return;
+      f.msPrompt.clicks++;
+      if (!f.msPromptGuarded) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      f.msPrompt.intercepted++;
+      f.msPrompt.interceptedUia = hit.getAttribute('data-uia');
+    };
+    window.addEventListener('click', f.msPromptClicks, true);
+  }
+  f.msPromptSelector = selector;
+  f.msPromptGuarded = guarded;
+  return true;
+})()
+'@
+$PromptStateExpression = 'JSON.stringify(console.info.msPrompt?Object.assign({},console.info.msPrompt,console.info.msPromptNow()):null)'
+$SeriesControlsExpression = @'
+[...document.querySelectorAll('[data-uia="control-episodes"], [data-uia="control-next"]')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && getComputedStyle(e).visibility !== 'hidden'; })
+'@
+$PlayerApiExpression = @'
+(() => { try { const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer; return v.getAllPlayerSessionIds().length > 0; } catch (e) { return false; } })()
+'@
+# The probe's own, never the product's: the undocumented player API, as in tools/pause-measure.ps1, in milliseconds.
+$PlayerSeekTemplate = @'
+(() => { try { const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer; const ids = v.getAllPlayerSessionIds(); v.getVideoPlayerBySessionId(ids.find((i) => i.indexOf('watch') === 0) || ids[0]).seek(__MS__); return true; } catch (e) { return false; } })()
+'@
+$EpisodeNumberExpression = "(location.pathname.match(/\/watch\/(\d+)/)||[])[1]||''"
+$VideoDurationExpression = "(()=>{const v=document.querySelector('video');return v?v.duration:null;})()"
+$ProgressCardJbvExpression = "(()=>{const a=document.querySelector('a[data-uia=""progress-card""]');return a?new URL(a.href).searchParams.get('jbv'):null;})()"
+
+# The ringed card's jbv, apart from the state, because the state goes to the evidence and this number names a title: compare only.
+$RingedJbvTemplate = @'
+(() => {
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const el = [...document.querySelectorAll('a[data-uia$="-card"]')].find((c) => c.style.getPropertyValue('box-shadow') === want);
+  return el ? new URL(el.href).searchParams.get('jbv') : null;
+})()
+'@
+$OpenedJbvExpression = "new URLSearchParams(location.search).get('jbv')"
