@@ -1,13 +1,17 @@
 <#
 .SYNOPSIS
-    Story 7.17, 7.18 and 7.19 check (AD-5, AD-6, AD-7, AD-14): leaving Netflix stops the episode, OK resumes it with `video.play()`, an error screen on
-    /watch/<id> reloads that address with the episode standing until OK, and closing goes through `prepareClose` to /browse, live on this machine, on a copy of the Netflix profile.
+    Story 7.17, 7.18, 7.19 and 7.29 check (AD-5, AD-6, AD-7, AD-14): leaving Netflix stops the episode, OK resumes it with `video.play()`, an error screen on
+    /watch/<id> reloads that address with the episode standing until OK, closing goes through `prepareClose` to /browse, and the tile names a paused title
+    only while one is paused, live on this machine, on a copy of the Netflix profile.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. The published app is copied to %TEMP% and runs a throwaway web tile `netflix-pause-check`
     (service netflix, Edge, cdpPort 9235) with its own profile `profiles\netflix-pause-check`, a robocopy of `profiles\netflix` without
     caches. The copy and the install copy are deleted and the real `apps.json` is put back in `finally`. While `foreground.lock` of the
     pause measurement names a live process the script waits.
+
+    The Shell is read the way a person sees it (story 7.29): `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9236` is set for the start of
+    the app only, and one `Runtime.evaluate` on the Shell's page gives booleans about this check's tile line, never its text. The tile's Edge must not get that port.
 
     The check is strictly separate from the product: CDP connections with `Runtime.evaluate` only, never `Runtime.enable`. The probe alone
     calls `location.assign`, `netflix...seek` and the `video.pause()` of the way back. The account is real, so /watch goes only to a title of a
@@ -19,7 +23,7 @@
          No `progress-card` with room is code 2.
       2. The episode plays: `readyState` >= 3, `paused` false, `t` grows. The position read here is the one that goes back at the end.
       3. Home: the shell on top, `video.paused` true, `pauseResolved {outcome: paused}`, and that entry comes before the execution of
-         `mute` and `minimize` in the log. Screenshot `shell.png`.
+         `mute` and `minimize` in the log. With a `pagePlayback` with a title before Home, the tile line has a `.tile__title` within 5 s. Screenshot `shell.png`.
       4. Back from the tile: for 5 s `paused` stays true and `t` stands. Screenshot `paused-player.png`.
       5. OK: `paused` false and `t` grows, with `trustedKeyDispatched` unchanged. The next OK is the player's own toggle, so `Space` has to stop the video with one
          `trustedKeyDispatched` although `video.pause()` and `video.play()` came from outside the player, and the OK after it starts the video with no key.
@@ -50,6 +54,11 @@
          stopping>notRunning. Under 3 s from background>stopping to `closeResolved`, a key pressed in that time reaches the input path with the shell on top, the document after the move is at /browse (compared here, never written),
          and no process of the profile is left.
      9c. Restart on /browse: OK on the tile, the gate, /browse, Home (screenshot `shell-browse.png`, story 7.21), AppMenu, Uruchom ponownie. `closeReady` with no new `pageHello` before the stop, and background>stopping, stopping>starting, starting>foreground. No /watch here.
+    9c2. Out of /watch in the same document (story 7.29, DW-118), on the restarted app: the probe routes to the title of step 2 with `history.pushState`
+         and `popstate` (with nothing playing in -PlayingSeconds, `location.assign`), a `pagePlayback` with a title, the position back, Back, /browse in the
+         same document with a preview `<video>`, Home. Within 5 s the tile line is the Background line with no `.tile__title`, `W tle \u00b7 wstrzymane`.
+         Before the position goes back, Home on /watch in the same document has to put the title on the tile (screenshot `shell-watch.png`), so that read is not vacuous.
+         Screenshot `shell-after-watch.png`, then back from the tile. A missing same-document return, title, or preview leaves `browseTitleRan` false with the reason.
      9d. Close on a hung page: Home, the page's thread busy for 6 s through a `Runtime.evaluate` nothing waits for, AppMenu, Zamknij. `closeResolved {timeout}` 3 s after the decision, give or take 1 s, and no process of the profile is left.
      10. Log: `pageMessageRejected` 0, `trustedKeyDispatched` only the one of step 5, no warn or error except `appIconMissing`, that pause timeout, and from step 9d `closeResolved {timeout}` and the late `pagePrepareCloseDropped {sendFailed}` of the delivery the stop ended. No entry but `pagePlayback` holds a title in its `data` (story 7.21).
 
@@ -261,6 +270,37 @@ function Get-RestoreProblems {
     return $found.ToArray()
 }
 
+function Get-ShellTileProblems {
+    # Steps 3 and 9c2 (story 7.29): the booleans of Read-ShellTile for this check's tile. `home` is step 3, where a fact with a title before Home has to put it on the tile,
+    # and `browse` is step 9c2, where nothing is paused after the way out of /watch to /browse, so the line has no title.
+    param([object]$Step, [ValidateSet('home', 'browse')][string]$Kind)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Step.read -ne $true) { $found.Add("shell tile, ${Kind}: the Shell did not answer on port $ShellCdpPort"); return $found.ToArray() }
+    if ($Step.found -ne $true) { $found.Add("shell tile, ${Kind}: the tile of this check is not in the shell"); return $found.ToArray() }
+    if ($Step.background -ne $true) { $found.Add("shell tile, ${Kind}: the line is not the Background line") }
+    if ($Kind -ceq 'home') {
+        if ($Step.titleBefore -eq $true -and $Step.titled -ne $true) { $found.Add('shell tile, home: no content title on the tile after a fact with a title') }
+        return $found.ToArray()
+    }
+    if ($Step.titled -eq $true) { $found.Add('shell tile, browse: a content title on the tile after the way out of /watch, so it says paused with nothing paused') }
+    elseif ($Step.background -eq $true -and $Step.untitled -ne $true) { $found.Add('shell tile, browse: the line is not the one with no title') }
+    return $found.ToArray()
+}
+
+function Get-BrowseTitleGaps {
+    # Step 9c2: why the run is no live proof of DW-118, or nothing. Gaps leave `browseTitleRan` false and do not change the exit code.
+    param([object]$Step)
+    $found = New-Object System.Collections.Generic.List[string]
+    # A broken link ends the list: what comes after it did not run.
+    if ($Step.spa -ne $true) { $found.Add('the open in the same document did not play, so /watch came through location.assign') }
+    if ($Step.usable -ne $true) { $found.Add('no usable start'); return $found.ToArray() }
+    if ($Step.titleBefore -ne $true) { $found.Add('no pagePlayback with a title before Home') }
+    if ($Step.onBrowse -ne $true) { $found.Add('Back did not reach /browse'); return $found.ToArray() }
+    if ($Step.preview -ne $true) { $found.Add('no preview <video> on /browse') }
+    if ($Step.sameDocument -ne $true) { $found.Add('a new document before the answer to pause') }
+    return $found.ToArray()
+}
+
 function Get-CloseProblems {
     # Steps 9b to 9d. The indexes are positions of the entries after the choice in the AppMenu; -1 is no entry. Milliseconds from the decision; -1 is no entry.
     param([object]$Step, [ValidateSet('watch', 'restart', 'hung')][string]$Kind)
@@ -361,6 +401,9 @@ function Invoke-SelfTest {
     $goodClose = @{ state = 'background>stopping'; outcome = 'ready'; deliveredAt = 1; helloAt = 3; screenAt = 4; readyAt = 5; resolvedAt = 6; stoppedAt = 9; closeMs = 1400; keyInWait = $true; shellOnTop = $true; onBrowse = $true; gone = $true }
     $goodRestart = @{ state = 'background>stopping'; outcome = 'ready'; readyAt = 2; hellos = 0; changes = 'background>stopping stopping>starting starting>foreground' }
     $goodHungClose = @{ state = 'background>stopping'; outcome = 'timeout'; closeMs = 3010; gone = $true }
+    $goodTileHome = @{ read = $true; found = $true; background = $true; titled = $true; untitled = $false; titleBefore = $true }
+    $goodTileBrowse = @{ read = $true; found = $true; background = $true; titled = $false; untitled = $true }
+    $goodBrowseTitle = @{ spa = $true; usable = $true; titleBefore = $true; onBrowse = $true; preview = $true; sameDocument = $true }
     $with = { param($Base, $Name, $Value) $copy = $Base.Clone(); $copy[$Name] = $Value; $copy }
 
     $cases = @(
@@ -466,6 +509,26 @@ function Invoke-SelfTest {
         @{ name = 'close hung: too late'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodHungClose 'closeMs' 4001) -Kind 'hung' } },
         @{ name = 'close hung: no entry'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodHungClose 'closeMs' ([int]-1)) -Kind 'hung' } },
         @{ name = 'close hung: processes left'; expect = 1; run = { Get-CloseProblems -Step (& $with $goodHungClose 'gone' $false) -Kind 'hung' } },
+        @{ name = 'shell tile, home passes'; expect = 0; run = { Get-ShellTileProblems -Step $goodTileHome -Kind 'home' } },
+        @{ name = 'shell tile, home: no title after a fact with one'; expect = 1; run = { Get-ShellTileProblems -Step (& $with (& $with $goodTileHome 'titled' $false) 'untitled' $true) -Kind 'home' } },
+        @{ name = 'shell tile, home: no title known before Home'; expect = 0; run = { Get-ShellTileProblems -Step (& $with (& $with $goodTileHome 'titled' $false) 'titleBefore' $false) -Kind 'home' } },
+        @{ name = 'shell tile, home: the Shell did not answer'; expect = 0; run = { $got = @(Get-ShellTileProblems -Step (& $with $goodTileHome 'read' $false) -Kind 'home'); if ($got.Count -ne 1 -or -not $got[0].Contains('did not answer on port')) { "got [$($got -join '; ')]" } } },
+        @{ name = 'shell tile, home: the tile not found'; expect = 1; run = { Get-ShellTileProblems -Step (& $with $goodTileHome 'found' $false) -Kind 'home' } },
+        @{ name = 'shell tile, home: not the Background line'; expect = 1; run = { Get-ShellTileProblems -Step (& $with $goodTileHome 'background' $false) -Kind 'home' } },
+        @{ name = 'shell tile, browse passes'; expect = 0; run = { Get-ShellTileProblems -Step $goodTileBrowse -Kind 'browse' } },
+        @{ name = 'shell tile, browse: a title after the way out of /watch'; expect = 1; run = { Get-ShellTileProblems -Step (& $with (& $with $goodTileBrowse 'titled' $true) 'untitled' $false) -Kind 'browse' } },
+        @{ name = 'shell tile, browse: the tile not found'; expect = 1; run = { Get-ShellTileProblems -Step (& $with $goodTileBrowse 'found' $false) -Kind 'browse' } },
+        @{ name = 'shell tile, browse: not the Background line'; expect = 1; run = { Get-ShellTileProblems -Step (& $with (& $with $goodTileBrowse 'background' $false) 'untitled' $false) -Kind 'browse' } },
+        @{ name = 'shell tile, browse: another line with no title'; expect = 1; run = { Get-ShellTileProblems -Step (& $with $goodTileBrowse 'untitled' $false) -Kind 'browse' } },
+        @{ name = 'browse title: no gaps'; expect = 0; run = { Get-BrowseTitleGaps -Step $goodBrowseTitle } },
+        @{ name = 'browse title: through location.assign'; expect = 1; run = { Get-BrowseTitleGaps -Step (& $with $goodBrowseTitle 'spa' $false) } },
+        @{ name = 'browse title: no usable start'; expect = 1; run = { Get-BrowseTitleGaps -Step (& $with $goodBrowseTitle 'usable' $false) } },
+        @{ name = 'browse title: no title before Home'; expect = 1; run = { Get-BrowseTitleGaps -Step (& $with $goodBrowseTitle 'titleBefore' $false) } },
+        @{ name = 'browse title: Back did not reach /browse'; expect = 1; run = { Get-BrowseTitleGaps -Step (& $with $goodBrowseTitle 'onBrowse' $false) } },
+        @{ name = 'browse title: no preview'; expect = 1; run = { Get-BrowseTitleGaps -Step (& $with $goodBrowseTitle 'preview' $false) } },
+        @{ name = 'browse title: a new document'; expect = 1; run = { Get-BrowseTitleGaps -Step (& $with $goodBrowseTitle 'sameDocument' $false) } },
+        @{ name = 'browse title: no usable start ends the list'; expect = 0; run = { $got = @(Get-BrowseTitleGaps -Step @{ spa = $true; usable = $false; titleBefore = $false; onBrowse = $false; preview = $false; sameDocument = $false }); if ($got.Count -ne 1 -or $got[0] -cne 'no usable start') { "got [$($got -join '; ')]" } } },
+        @{ name = 'browse title: Back that missed /browse ends the list'; expect = 0; run = { $got = @(Get-BrowseTitleGaps -Step (& $with (& $with $goodBrowseTitle 'onBrowse' $false) 'preview' $false)); if ($got.Count -ne 1 -or $got[0] -cne 'Back did not reach /browse') { "got [$($got -join '; ')]" } } },
         @{ name = 'log passes'; expect = 0; run = { Get-LogProblems -Entries $goodLog -HungRan $true } },
         @{ name = 'log: the close timeout of the hung step'; expect = 0; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'closeResolved'; outcome = 'timeout' })) -HungRan $true -CloseTimeouts 1 } },
         @{ name = 'log: a close timeout outside that step'; expect = 1; run = { Get-LogProblems -Entries ($goodLog + @(@{ level = 'warn'; msg = 'closeResolved'; outcome = 'timeout' })) -HungRan $true } },
@@ -511,6 +574,10 @@ $AppId = 'netflix-pause-check'
 $Service = 'netflix'
 $Browser = 'edge'
 $CdpPort = 9235
+# Story 7.29: the Shell's WebView2 takes this port from WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so the check reads the tile line the way a person sees it.
+$ShellCdpPort = 9236
+$ShellArgumentsVariable = 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'
+$ShellHost = 'shell.mediastation.example'
 $GateClicks = 8
 $GateClickSeconds = 8
 # The hung page: longer than Home plus the deadline, so the answer can only come after it.
@@ -575,6 +642,7 @@ $script:returnTimeouts = 0
 $script:pageErrorRan = $false
 $script:closeHungRan = $false
 $script:restored = $null
+$script:browseTitleRan = $false
 
 # Guard: this script only ever writes to its own copy of the profile.
 function Assert-OwnProfile {
@@ -731,6 +799,8 @@ function Start-Run {
     # In script scope right away: after a throw below `finally` still has to stop the process, and the path sweep can miss it,
     # because GetTempPath can give an 8.3 path while Process.Path is long.
     $script:app = Start-Process -FilePath $Exe -PassThru
+    # The app has its copy of the environment now; nothing else this script starts gets the Shell's port.
+    [Environment]::SetEnvironmentVariable($ShellArgumentsVariable, $null)
     Note ("MediaStation pid {0}" -f $script:app.Id)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'mediastation-start'; pid = $script:app.Id })
     if (-not (Wait-For -Seconds 30 -Condition { $script:app.Refresh(); $script:app.MainWindowHandle -ne 0 })) { throw 'MediaStation window did not appear within 30s.' }
@@ -758,13 +828,14 @@ function Get-PageWebSocket {
 
 function Invoke-Cdp {
     # One short-lived CDP connection and one method. A tool of this check, not the product's transport.
-    param([string]$Method, [hashtable]$Parameters = @{})
+    param([string]$Method, [hashtable]$Parameters = @{}, [string]$WebSocket = '')
+    if ([string]::IsNullOrEmpty($WebSocket)) { $WebSocket = Get-PageWebSocket }
     $cts = New-Object System.Threading.CancellationTokenSource 10000
     $socket = New-Object System.Net.WebSockets.ClientWebSocket
     try {
         $socket.Options.Proxy = $null
         # GetResult on these tasks writes a VoidTaskResult to the pipeline, which would become part of the return value.
-        [void]$socket.ConnectAsync([Uri](Get-PageWebSocket), $cts.Token).GetAwaiter().GetResult()
+        [void]$socket.ConnectAsync([Uri]$WebSocket, $cts.Token).GetAwaiter().GetResult()
         $request = @{ id = 1; method = $Method; params = $Parameters } | ConvertTo-Json -Compress -Depth 5
         $bytes = [System.Text.Encoding]::UTF8.GetBytes($request)
         [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).GetAwaiter().GetResult()
@@ -788,6 +859,53 @@ function Invoke-PageEvaluate {
     $reply = Invoke-Cdp -Method 'Runtime.evaluate' -Parameters @{ expression = $Expression; returnByValue = $true }
     if ($null -eq $reply.result -or $null -ne $reply.result.exceptionDetails) { throw 'Runtime.evaluate failed' }
     return $reply.result.result.value
+}
+
+# Story 7.29: booleans only about the tile named __NAME__, never its text. `\u00b7`, because Windows PowerShell reads this BOM-less file in the ANSI code page.
+$ShellTileTemplate = @'
+(() => {
+  const tile = [...document.querySelectorAll('.tile')].find((t) => { const n = t.querySelector('.tile__name'); return !!n && n.textContent === __NAME__; });
+  const line = tile ? tile.querySelector('.tile__line') : null;
+  const text = line ? (line.textContent || '').trim() : '';
+  return JSON.stringify({ found: !!tile, background: text.indexOf('W tle') === 0, titled: !!(line && line.querySelector('.tile__title')), untitled: text === 'W tle \u00b7 wstrzymane' });
+})()
+'@
+
+function Read-ShellTile {
+    # The Shell's page on $ShellCdpPort, one `Runtime.evaluate`, no `Runtime.enable`. $null when the port or the page does not answer.
+    try {
+        $client = New-Object System.Net.WebClient
+        $client.Proxy = $null
+        try { $json = $client.DownloadString("http://127.0.0.1:$ShellCdpPort/json/list") } finally { $client.Dispose() }
+        $page = @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and ([string]$_.url) -match ('^https?://' + [regex]::Escape($ShellHost) + '(/|$)') }) | Select-Object -First 1
+        if ($null -eq $page) { return $null }
+        $expression = $ShellTileTemplate.Replace('__NAME__', ($tileEntry.title | ConvertTo-Json -Compress))
+        $reply = Invoke-Cdp -Method 'Runtime.evaluate' -Parameters @{ expression = $expression; returnByValue = $true } -WebSocket ([string]$page.webSocketDebuggerUrl)
+        if ($null -eq $reply.result -or $null -ne $reply.result.exceptionDetails) { return $null }
+        return [string]$reply.result.result.value | ConvertFrom-Json
+    }
+    catch { return $null }
+}
+
+function Wait-ShellTile {
+    # Up to $Seconds for a read that fits; the last read either way, with `read` false when the Shell never answered.
+    param([scriptblock]$Fits, [double]$Seconds = 5)
+    $last = $null
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
+    do {
+        $now = Read-ShellTile
+        if ($null -ne $now) { $last = $now; if (& $Fits $now) { break } }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTimeOffset]::UtcNow -lt $deadline)
+    if ($null -eq $last) { return @{ read = $false; found = $false; background = $false; titled = $false; untitled = $false } }
+    return @{ read = $true; found = [bool]$last.found; background = [bool]$last.background; titled = [bool]$last.titled; untitled = [bool]$last.untitled }
+}
+
+function Test-TitleInFact {
+    # The last `pagePlayback` among $Entries has a title. Only the boolean leaves here.
+    param([object[]]$Entries)
+    $fact = @($Entries | Where-Object { $_.msg -ceq 'pagePlayback' }) | Select-Object -Last 1
+    return $null -ne $fact -and -not [string]::IsNullOrEmpty([string]$fact.data.title)
 }
 
 # Facts of the screen; the same selectors and rules as tools/check-netflix-playback.ps1. Only the verdict leaves this script.
@@ -886,7 +1004,8 @@ $ProbeExpression = @'
   const view = document.querySelector('[data-uia="watch-video"]');
   const prompts = view ? [...view.querySelectorAll('[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]')] : [];
   const prompt = prompts.some((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(b).visibility !== 'hidden'; });
-  return JSON.stringify({ video: !!v, paused: v ? v.paused : null, ended: v ? v.ended : null, t: v ? v.currentTime : null, d: v && Number.isFinite(v.duration) ? v.duration : null, readyState: v ? v.readyState : null, visibility: document.visibilityState, prompt: prompt });
+  const onWatch = /^(\/[a-z]{2}(-[a-z]{2})?)?\/watch\//i.test(location.pathname);
+  return JSON.stringify({ video: !!v, paused: v ? v.paused : null, ended: v ? v.ended : null, t: v ? v.currentTime : null, d: v && Number.isFinite(v.duration) ? v.duration : null, readyState: v ? v.readyState : null, visibility: document.visibilityState, prompt: prompt, onWatch: onWatch, view: !!view });
 })()
 '@
 # The probe's own, never the product's: the undocumented player API, as in tools/check-netflix-playback.ps1, in milliseconds.
@@ -917,6 +1036,8 @@ $ErrorViewExpression = "JSON.stringify((()=>{const b=document.querySelector('[da
 $RemoveErrorExpression = "(()=>{const e=document.querySelector('[data-ms-check-error]');if(e)e.remove();return !!e;})()"
 $DropReloadMarkExpression = "sessionStorage.removeItem('ms-paused-reload');true"
 $CardsExpression = "JSON.stringify([...document.querySelectorAll('a[data-uia=""progress-card""]')].map((a)=>new URL(a.href).searchParams.get('jbv')).filter(Boolean))"
+# Step 9c2: a route in the same document, as a link in the page makes one. The path names a title, so the expression is never printed.
+$SpaOpenTemplate = "(()=>{history.pushState(null,'',__PATH__);window.dispatchEvent(new PopStateEvent('popstate',{state:null}));return true;})()"
 
 function Get-Probe { try { return (Invoke-PageEvaluate -Expression $ProbeExpression) | ConvertFrom-Json } catch { return $null } }
 
@@ -1233,10 +1354,12 @@ if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.Com
 if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
+if (@(Get-NetTCPConnection -LocalPort $ShellCdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $ShellCdpPort is already listening; free it and retry" }
+if (-not [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($ShellArgumentsVariable))) { Stop-CouldNotRun "$ShellArgumentsVariable is already set; this check sets it for the Shell itself" }
 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $vks = @{}
-foreach ($kind in 'ok', 'home', 'down', 'right') {
+foreach ($kind in 'ok', 'home', 'down', 'right', 'back') {
     $vks[$kind] = Get-KeyCode -Kind $kind
     if ($null -eq $vks[$kind]) { Stop-CouldNotRun "input.json has no key for $kind" }
 }
@@ -1250,6 +1373,11 @@ Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); sta
 $tileEntry = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'Netflix pause check'; icon = 'netflix.png'; service = $Service; browser = $Browser; cdpPort = $CdpPort }
 $app = $null
 $startPosition = $null
+$accountStart = $null
+$chosenCard = $null
+$homeTile = $null
+$browseStep = $null
+$browseGaps = @()
 $summary = $null
 $hungRan = $false
 try {
@@ -1268,6 +1396,8 @@ try {
 
     # 1. Start.
     Note '=== 1. start ==='
+    # Story 7.29: the Shell's WebView2 reads the variable when it makes its environment; Start-Run removes it once the process has its copy.
+    [Environment]::SetEnvironmentVariable($ShellArgumentsVariable, "--remote-debugging-port=$ShellCdpPort")
     Start-Run -Exe (Join-Path $installApp (Split-Path -Leaf $MediaStation))
     Start-Sleep -Seconds 2
     $shell = Get-ShellHandle -App $app
@@ -1281,6 +1411,12 @@ try {
     if (-not (Wait-For -Seconds 15 -Condition { (Get-Count -App $app -Msg 'cdpConnected') -ge 1 })) { throw 'no cdpConnected within 15s' }
     $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -First 1).data.hwnd)
     Set-Front -Handle $window
+    # The tile's Edge inherits the app's environment; the Shell's port in its command line would make this check change the product it checks.
+    $tileHasShellPort = @(Get-ProfileProcesses | Where-Object { $_.CommandLine -match ('--remote-debugging-port=' + $ShellCdpPort + '(\D|$)') }).Count -gt 0
+    $shellAnswers = $null -ne (Read-ShellTile)
+    Note ("shell read: answers {0}, the tile's Edge has the Shell's port {1}" -f $shellAnswers, $tileHasShellPort)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'shell-read'; port = $ShellCdpPort; answers = $shellAnswers; tileHasShellPort = $tileHasShellPort })
+    if ($tileHasShellPort) { Problem "the tile's Edge got --remote-debugging-port=$ShellCdpPort from $ShellArgumentsVariable" }
 
     $gateClicksUsed = Wait-Browse
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'browse'; tile = $Tile; gateClicks = $gateClicksUsed })
@@ -1325,6 +1461,7 @@ try {
         }
 
         $startPosition = $start
+        $chosenCard = $card
         break
     }
     if ($null -eq $startPosition) { Stop-NotApplicable "no title with $RoomSeconds s left and a known position among $visited progress cards" }
@@ -1357,6 +1494,12 @@ try {
     Note ("home: {0}" -f ($homeStep | ConvertTo-Json -Compress))
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'home'; step = $homeStep; visibility = $homeProbe.visibility })
     Add-Problems (Get-HomeProblems -Step $homeStep)
+    # Story 7.29, the counter-case of step 9c2: a fact with a title before Home puts it on the tile, so the read there is not vacuous.
+    $homeTile = Wait-ShellTile -Fits { param($t) $t.titled -eq $true }
+    $homeTile.titleBefore = Test-TitleInFact -Entries @(Get-RunEntries -ProcessId $app.Id | Select-Object -First $entriesMark)
+    Note ("shell tile after Home: {0}" -f ($homeTile | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'shell-tile-home'; tile = $homeTile })
+    Add-Problems (Get-ShellTileProblems -Step $homeTile -Kind 'home')
     Save-Evidence -Stage 'shell' -Window $window
 
     # 4. Back from the tile: nothing starts on its own.
@@ -1651,6 +1794,8 @@ try {
     Restore-Position -Start $startPosition
     # The player saves the position while it plays and on the way out, so it gets a moment on the position it went back to.
     Start-Sleep -Seconds 2
+    # Step 9c2 opens the same title again, and its way back goes to this position too.
+    $accountStart = $startPosition
     $startPosition = $null
     if (@(Get-RestoreProblems -Step $script:restored).Count -gt 0) { throw 'the position is not back, so the steps that close do not run' }
 
@@ -1743,6 +1888,119 @@ try {
     Add-Problems (Get-CloseProblems -Step $restartStep -Kind 'restart')
     if ($restartStep.changes -cne 'background>stopping stopping>starting starting>foreground') { throw 'restart: the tile did not come back, so the hung page has no live proof' }
 
+    # 9c2. Out of /watch to /browse in the same document, then Home (story 7.29, DW-118): the page answers `pause` with no position, so the tile has no title.
+    # On the restarted app, so its history starts at /browse. Its own marks: 9d reads `$entriesMark` of 9c.
+    Note '=== 9c2. /watch, Back and Home on /browse ==='
+    $browseProblemsMark = $problems.Count
+    $browseStep = [ordered]@{ spa = $false; usable = $false; titleBefore = $false; onBrowse = $false; preview = $false; sameDocument = $false; home = $false; backHandled = $null; outcome = ''; watchTile = $null; tile = $null; restore = $null }
+    if (-not (Wait-For -Seconds $HelloSeconds -Condition { @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark | Where-Object { $_.msg -ceq 'pageHello' }).Count -ge 1 })) { throw "browse title: no pageHello within ${HelloSeconds}s" }
+    $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -Last 1).data.hwnd)
+    Set-Front -Handle $window
+    [void](Wait-Browse)
+    Assert-NoLimit -App $app
+    # As in 9c and 9d: a page still running its bundle answers `pause` after the deadline.
+    Start-Sleep -Seconds 3
+    if ($null -eq $chosenCard -or $null -eq $accountStart) { throw 'browse title: no title from step 2' }
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { throw 'browse title: the app window is not on top before the open' }
+    $step9Restored = $script:restored
+    $openMark = @(Get-RunEntries -ProcessId $app.Id).Count
+    $watchPath = '/watch/' + $chosenCard
+    # The player's view too: a route the page did not take leaves /watch in the address over a playing preview of /browse.
+    $playingNow = { Assert-NoLimit -App $app; $now = Get-Probe; $null -ne $now -and $now.onWatch -eq $true -and $now.view -eq $true -and $now.readyState -ge 3 -and $now.paused -eq $false -and $null -ne $now.d -and [double]$now.d -gt 0 }
+    # (1) The probe routes in the same document; with nothing playing, the address as in step 2.
+    try { [void](Invoke-PageEvaluate -Expression ($SpaOpenTemplate.Replace('__PATH__', ($watchPath | ConvertTo-Json -Compress)))) } catch { Note 'browse title: the open in the same document failed' }
+    $browseStep.spa = Wait-For -Seconds $PlayingSeconds -Condition $playingNow
+    $assignPlayed = $false
+    if (-not $browseStep.spa) {
+        Note 'browse title: nothing played after the open in the same document, so location.assign'
+        Open-Path -Path $watchPath
+        $assignPlayed = Wait-For -Seconds $PlayingSeconds -Condition $playingNow
+    }
+    # (2) Anything that played goes back to the account's position, here or in `finally` after a throw.
+    $openProbe = Get-Probe
+    # The waits saw it play, so a probe that fails right now cannot skip the way back.
+    $played = $browseStep.spa -or $assignPlayed -or ($null -ne $openProbe -and $openProbe.onWatch -eq $true -and $openProbe.view -eq $true -and $openProbe.paused -eq $false)
+    if ($played) { $startPosition = $accountStart }
+    $browseStep.usable = $played -and $null -ne $openProbe.t -and [double]$openProbe.t -ge 5 -and $openProbe.prompt -ne $true
+    Note ("browse title: same document {0}, playing {1}, usable {2}" -f $browseStep.spa, $played, $browseStep.usable)
+    if ($browseStep.usable) {
+        # (3) The fact with the title, so the tile has one before Home; then the position goes back before the page leaves /watch.
+        $browseStep.titleBefore = Wait-For -Seconds 35 -Condition { @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $openMark | Where-Object { $_.msg -ceq 'pagePlayback' -and -not [string]::IsNullOrEmpty([string]$_.data.title) }).Count -ge 1 }
+        # The counter-case in the same document, so the read after /browse is not vacuous: Home on /watch keeps the title on the tile.
+        if ($browseStep.titleBefore -and (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) {
+            $watchHomeMark = @(Get-RunEntries -ProcessId $app.Id).Count
+            $watchChangesMark = Get-Count -App $app -Msg 'appStateChanged'
+            Note 'injected home on /watch'
+            Send-Key -Vk $vks['home']
+            if (-not (Wait-Hidden -App $app -EntriesMark $watchHomeMark -ChangesMark $watchChangesMark)) { Problem 'browse title, /watch: the state change, mute and minimize did not all come within 5 s' }
+            $browseStep.watchTile = Wait-ShellTile -Fits { param($t) $t.titled -eq $true }
+            $browseStep.watchTile.titleBefore = $true
+            Note ("browse title: tile after Home on /watch {0}" -f ($browseStep.watchTile | ConvertTo-Json -Compress))
+            Add-Problems (Get-ShellTileProblems -Step $browseStep.watchTile -Kind 'home')
+            Save-Evidence -Stage 'shell-watch' -Window $window
+            Resume-FromTile -App $app -Shell $shell -Window $window -ChangesMark (Get-Count -App $app -Msg 'appStateChanged')
+        }
+        Restore-Position -Start $accountStart
+        $browseStep.restore = $script:restored
+        $script:restored = $step9Restored
+        $startPosition = $null
+        Start-Sleep -Seconds 2
+
+        # (4) Back: the driver's `history.back()` on /watch, then the preview of /browse.
+        $resultsMark = Get-Count -App $app -Msg 'pageBackResult'
+        Note 'injected back on /watch'
+        Send-Key -Vk $vks['back']
+        [void](Wait-For -Seconds 5 -Condition { (Get-Count -App $app -Msg 'pageBackResult') -gt $resultsMark })
+        $backResult = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageBackResult' | Select-Object -Skip $resultsMark) | Select-Object -First 1
+        $browseStep.backHandled = if ($null -ne $backResult) { $backResult.data.handled } else { $null }
+        $browseStep.onBrowse = Wait-BrowseDocument -Seconds 10
+        if ($browseStep.onBrowse) { $browseStep.preview = Wait-For -Seconds 10 -Condition { $now = Get-Probe; $null -ne $now -and $now.video -eq $true -and $now.onWatch -ne $true } }
+        Note ("browse title: back handled {0}, on /browse {1}, preview {2}" -f $browseStep.backHandled, $browseStep.onBrowse, $browseStep.preview)
+        if (-not $browseStep.onBrowse) { Go-Browse -App $app }
+    }
+    else {
+        if ($played) {
+            Restore-Position -Start $accountStart
+            $browseStep.restore = $script:restored
+            $script:restored = $step9Restored
+            $startPosition = $null
+            Start-Sleep -Seconds 2
+        }
+        else { try { [void](Invoke-PageEvaluate -Expression $PauseExpression) } catch { Note 'pause failed' } }
+        Go-Browse -App $app
+    }
+
+    # (5) Home on /browse, with the app on top.
+    if ($browseStep.usable -and (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) {
+        $homeMark = @(Get-RunEntries -ProcessId $app.Id).Count
+        $browseChangesMark = Get-Count -App $app -Msg 'appStateChanged'
+        Note 'injected home on /browse'
+        Send-Key -Vk $vks['home']
+        $browseStep.home = $true
+        if (-not (Wait-Hidden -App $app -EntriesMark $homeMark -ChangesMark $browseChangesMark)) { Problem 'browse title: the state change, mute and minimize did not all come within 5 s' }
+        [void](Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $homeMark | Where-Object { $_.msg -ceq 'pauseResolved' }).Count -ge 1 })
+        $resolved = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $homeMark | Where-Object { $_.msg -ceq 'pauseResolved' }) | Select-Object -First 1
+        $browseStep.outcome = if ($null -ne $resolved) { [string]$resolved.data.outcome } else { '' }
+        if ($browseStep.outcome -cne 'paused') { Problem "browse title: pauseResolved outcome $($browseStep.outcome), expected paused" }
+        $browseStep.tile = Wait-ShellTile -Fits { param($t) $t.untitled -eq $true }
+        Save-Evidence -Stage 'shell-after-watch' -Window $window
+        # The same document from the open to the answer: no `hello` in between, so no `PageSessionReady` took the title away.
+        $fromOpen = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $openMark)
+        $answerAt = Find-Index -Entries $fromOpen -From ($homeMark - $openMark) -Filter { param($e) $e.msg -ceq 'pauseResolved' }
+        $browseStep.sameDocument = $answerAt -ge 0 -and @($fromOpen | Select-Object -First $answerAt | Where-Object { $_.msg -ceq 'pageHello' }).Count -eq 0
+        Note ("browse title: outcome {0}, same document {1}, tile {2}" -f $browseStep.outcome, $browseStep.sameDocument, ($browseStep.tile | ConvertTo-Json -Compress))
+        Add-Problems (Get-ShellTileProblems -Step $browseStep.tile -Kind 'browse')
+        # (6) Back from the tile, so 9d finds the app on top on /browse.
+        Resume-FromTile -App $app -Shell $shell -Window $window -ChangesMark (Get-Count -App $app -Msg 'appStateChanged')
+    }
+    $browseGaps = @(Get-BrowseTitleGaps -Step $browseStep)
+    if (-not $browseStep.home -and $browseStep.usable) { $browseGaps += 'the app window was not on top for Home' }
+    if ($browseStep.titleBefore -and $null -eq $browseStep.watchTile) { $browseGaps += 'no Home on /watch before the way out, so the title on the tile is not shown' }
+    $script:browseTitleRan = $browseStep.home -and $browseGaps.Count -eq 0 -and $problems.Count -eq $browseProblemsMark
+    Note ("browse title: ran {0}, gaps [{1}]" -f $script:browseTitleRan, ($browseGaps -join '; '))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'browse-title'; step = $browseStep; gaps = $browseGaps; ran = $script:browseTitleRan })
+    Assert-NoLimit -App $app
+
     # 9d. Close on a hung page. The restarted app is on top.
     Note '=== 9d. close on a hung page ==='
     if (-not (Wait-For -Seconds $HelloSeconds -Condition { @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark | Where-Object { $_.msg -ceq 'pageHello' }).Count -ge 1 })) { throw "hung close: no pageHello within ${HelloSeconds}s" }
@@ -1781,13 +2039,14 @@ try {
     Add-Problems (Get-CloseProblems -Step $hungCloseStep -Kind 'hung')
     Save-Evidence -Stage 'close-hung' -Window ([IntPtr]::Zero)
 
-    $summary = [ordered]@{ home = $homeStep; heldSeconds = $heldFor; samples = $samples.Count; resume = $resumeStep; toggle = $toggleStep; hung = $hungStep; reloadRan = $script:reloadRan; reload = $reloadStep; loadingRan = $script:loadingRan; returnRan = $script:returnRan; returnInWait = $returnStep; pageErrorRan = $script:pageErrorRan; pageError = $pageErrorStep; pageErrorDriftSeconds = $pageErrorStep.drift; pageErrorGuard = $guardStep; pageErrorHidden = $hiddenStep; restore = $script:restored; closeWatch = $closeStep; closeRestart = $restartStep; closeHung = $hungCloseStep }
+    $summary = [ordered]@{ home = $homeStep; heldSeconds = $heldFor; samples = $samples.Count; resume = $resumeStep; toggle = $toggleStep; hung = $hungStep; reloadRan = $script:reloadRan; reload = $reloadStep; loadingRan = $script:loadingRan; returnRan = $script:returnRan; returnInWait = $returnStep; pageErrorRan = $script:pageErrorRan; pageError = $pageErrorStep; pageErrorDriftSeconds = $pageErrorStep.drift; pageErrorGuard = $guardStep; pageErrorHidden = $hiddenStep; restore = $script:restored; closeWatch = $closeStep; closeRestart = $restartStep; shellTileHome = $homeTile; browseTitleRan = $script:browseTitleRan; browseTitle = $browseStep; browseTitleGaps = $browseGaps; closeHung = $hungCloseStep }
 }
 catch {
     # Stop-NotApplicable leaves through here with its reason; anything else is a failure.
     if (-not $_.Exception.Message.StartsWith('not applicable:')) { $problems.Add('run aborted: ' + $_.Exception.Message) }
 }
 finally {
+    [Environment]::SetEnvironmentVariable($ShellArgumentsVariable, $null)
     # 9. A run that stopped before its own way back goes back here first: after it the app and the copy can go. Failing to close counts, and the profile copy still goes.
     if ($null -ne $startPosition) {
         Note '=== 9. the way back ==='
@@ -1873,6 +2132,7 @@ if ($script:notApplicable.Length -gt 0) {
 
 $reloadWords = if ($script:reloadRan) { 'a silent reload in the background stayed paused after its hello' } else { 'the silent reload did not fall into the window, so DW-67 and DW-69 have no live proof in this run' }
 $loadingWords = if ($script:loadingRan) { 'Home while /watch loaded left nothing playing' } else { 'the video was playable before the key, so DW-74 has no live proof in this run' }
+$browseWords = if ($script:browseTitleRan) { 'In one document, Home on /watch put the content title on the tile, and after Back and Home on /browse with a preview the tile line had none.' } else { "The way out of /watch to /browse has no live proof of DW-118 in this run: $($browseGaps -join '; ')." }
 $returnWords = if ($script:returnRan) { 'a return inside the wait of a hung page ended with the window on top' } else { 'OK missed the wait of a hung page, so the return inside it has no live proof in this run' }
-Write-Host "VERDICT PASS: Home stopped the episode before mute and minimize, it stood for 5 s after the return from the tile, OK resumed it with video.play() and no key, a hung page held neither the shell nor, past the deadline, the rest of the leave, $reloadWords, $loadingWords, and $returnWords. The next OK after a resume stopped the video with one key, and the one after it started it with none. An error screen on /watch reloaded that address with the window on top and the title standing until OK, the same address did not reload again, and the same on a hidden page stood after the return from the tile. With the position back on the account, Zamknij on /watch went through /browse and closed under 3 s with the shell answering, Uruchom ponownie on /browse answered from the same document and came back, and a hung page closed at the deadline." -ForegroundColor Green
+Write-Host "VERDICT PASS: Home stopped the episode before mute and minimize, it stood for 5 s after the return from the tile, OK resumed it with video.play() and no key, a hung page held neither the shell nor, past the deadline, the rest of the leave, $reloadWords, $loadingWords, and $returnWords. The next OK after a resume stopped the video with one key, and the one after it started it with none. An error screen on /watch reloaded that address with the window on top and the title standing until OK, the same address did not reload again, and the same on a hidden page stood after the return from the tile. With the position back on the account, Zamknij on /watch went through /browse and closed under 3 s with the shell answering, Uruchom ponownie on /browse answered from the same document and came back, and a hung page closed at the deadline. $browseWords" -ForegroundColor Green
 exit 0

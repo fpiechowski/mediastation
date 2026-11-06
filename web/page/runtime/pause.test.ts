@@ -167,6 +167,59 @@ describe('pause', () => {
 
     expect(holdsPause).toHaveBeenCalledWith({ document: page.win.document, location: page.win.location });
   });
+
+  it('poza adresem odtwarzania: podgląd stoi, ale `position: null`, bo to nie treść, i trzymanie go potem nie rusza', () => {
+    const page = fakeWindow('/browse');
+    const preview = fakeVideo({ currentTime: 12.5 });
+    page.setVideos(preview);
+
+    expect(createPause(page.win, holds).pause()).toEqual({ paused: true, position: null });
+    expect(preview.pause).toHaveBeenCalledTimes(1);
+
+    preview.paused = false;
+    page.fire('playing');
+    vi.advanceTimersByTime(PAUSE_CHECK_MS);
+    expect(preview.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('poza adresem odtwarzania, podgląd się nie zatrzymał: `paused: false`, `position: null`', () => {
+    const page = fakeWindow('/browse');
+    const preview = fakeVideo({ currentTime: 12.5 });
+    preview.pause.mockImplementation(() => {});
+    page.setVideos(preview);
+
+    expect(createPause(page.win, holds).pause()).toEqual({ paused: false, position: null });
+  });
+
+  it.each([
+    ['bez drivera', undefined],
+    ['bez `holdsPause`', {}],
+  ])('%s: pozycja wideo także poza `/watch`, jak dotąd', (_name, driver) => {
+    const page = fakeWindow('/browse');
+    page.setVideos(fakeVideo({ currentTime: 12.5 }));
+
+    expect(createPause(page.win, driver).pause()).toEqual({ paused: true, position: 12.5 });
+  });
+
+  it('`holdsPause` raz na `pause()`: ta sama odpowiedź uzbraja trzymanie i daje pozycję', () => {
+    const page = fakeWindow();
+    page.setVideos(fakeVideo({ currentTime: 12.5 }));
+    const holdsPause = vi.fn(() => true);
+
+    expect(createPause(page.win, { holdsPause }).pause()).toEqual({ paused: true, position: 12.5 });
+
+    expect(holdsPause).toHaveBeenCalledTimes(1);
+  });
+
+  it('`holdsPause` rzuca przy wideo: wyjątek idzie dalej, więc `deliver` odpowiada `error`', () => {
+    const page = fakeWindow();
+    page.setVideos(fakeVideo());
+    const holdsPause = vi.fn(() => {
+      throw new Error('driver');
+    });
+
+    expect(() => createPause(page.win, { holdsPause }).pause()).toThrow('driver');
+  });
 });
 
 describe('trzymanie na adresie odtwarzania', () => {

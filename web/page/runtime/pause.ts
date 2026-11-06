@@ -3,6 +3,7 @@
 // `holdsPause` jest czytane przy każdym sprawdzeniu. Gdy daje `false`, nic nie jest zatrzymywane, więc podgląd na `/browse` gra, a trzymanie kończy się 30 s po `pause`.
 // Na adresie odtwarzania bez wideo trzymanie czeka dalej, a 30 s liczy się od pierwszego wideo. Trzymanie kończy też OK, `resume` i `pagehide`.
 // Trzymanie uzbraja też dokument po przeładowaniu ze znacznikiem (paused-reload.ts), bez `pause` i bez odpowiedzi.
+// `position` to pozycja treści: `currentTime` pierwszego wideo, gdy usługa nie ma `holdsPause` albo `holdsPause` daje `true`; inaczej `null`, bo poza adresem odtwarzania gra podgląd.
 import type { PagePauseResult } from '../../contracts/generated/page-pause-result';
 import type { ScreenContext, ServiceDriver } from './driver';
 
@@ -21,7 +22,7 @@ export interface PauseWindow extends ScreenContext {
 }
 
 export interface PauseControl {
-  /** Zatrzymuje każde wideo; wyjątek `<video>` rzuca dalej, więc `deliver` odpowiada `error`, bez `pauseResult`. */
+  /** Zatrzymuje każde wideo; poza adresem odtwarzania usługi z `holdsPause` odpowiedź ma `position: null` (pozycja treści tylko na tym adresie). Wyjątek `<video>` rzuca dalej, więc `deliver` odpowiada `error`, bez `pauseResult`. */
   pause(): PagePauseResult;
   /** Uzbraja trzymanie bez `pause`: 30 s liczy się od pierwszego wideo. Usługa bez `holdsPause` nie trzyma. */
   hold(): void;
@@ -93,13 +94,19 @@ export function createPause(win: PauseWindow, driver: Pick<ServiceDriver, 'holds
   return {
     pause() {
       const found = videos();
+      const holding = driver?.holdsPause !== undefined;
+      // `holdsPause` raz: ta sama odpowiedź uzbraja trzymanie i mówi, czy pierwsze wideo to treść.
+      const onAddress = holding && found.length > 0 && onHoldAddress();
       // Najpierw trzymanie: wyjątek `<video>` idzie dalej jako `error`, a sprawdzenie spróbuje od nowa.
-      if (driver?.holdsPause !== undefined) arm(found.length > 0 && onHoldAddress());
+      if (holding) arm(onAddress);
       stopAll(found);
       const first = found[0];
       if (first === undefined) return { paused: true, position: null };
+      const paused = found.every((video) => video.paused);
+      // Poza adresem odtwarzania pierwsze wideo to podgląd, np. na `/browse`, więc bez pozycji: host zapomina wtedy tytuł.
+      if (holding && !onAddress) return { paused, position: null };
       const position = first.currentTime;
-      return { paused: found.every((video) => video.paused), position: Number.isFinite(position) && position >= 0 ? position : null };
+      return { paused, position: Number.isFinite(position) && position >= 0 ? position : null };
     },
     hold() {
       if (driver?.holdsPause !== undefined) arm(false);

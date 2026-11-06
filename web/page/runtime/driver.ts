@@ -38,7 +38,7 @@ export interface ServiceDriver {
   onTick?(api: DriverApi): void;
   /** Metadane odtwarzanego tytułu albo `null`, gdy nic nie gra albo ich nie znamy: wtedy nie ma faktu `playback`. Bez tej metody runtime nie ma timera. */
   playbackInfo?(context: ScreenContext): PlaybackInfo | null;
-  /** `true`: to adres odtwarzania, gdzie wideo rusza samo, więc po `pause` runtime je zatrzymuje. Czytane przy każdym sprawdzeniu; poza takim adresem żadne wideo nie jest zatrzymywane. Bez tej metody runtime nie trzyma pauzy. */
+  /** `true`: to adres odtwarzania, gdzie wideo rusza samo, więc po `pause` runtime je zatrzymuje. Czytane przy każdym sprawdzeniu; poza takim adresem żadne wideo nie jest zatrzymywane, a `pauseResult` ma `position: null` (pozycja treści tylko na tym adresie). Bez tej metody runtime nie trzyma pauzy. */
   holdsPause?(context: ScreenContext): boolean;
   /** Dokąd przejść przed zamknięciem aplikacji (`prepareClose`), albo `null`, gdy ten adres już jest bezpieczny i strona odpowiada od razu. Bez tej metody runtime odpowiada od razu. */
   closePath?(context: ScreenContext): string | null;
