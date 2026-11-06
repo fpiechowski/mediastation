@@ -57,6 +57,12 @@ public static class PageProtocol
     /// <summary><c>type</c> komunikatu host → page <see cref="PageOsk"/> (AD-7, AD-9), bez odpowiedzi strony.</summary>
     public const string OskType = "osk";
 
+    /// <summary>
+    /// <c>type</c> pytania host → page po adopcji (AD-7, AD-10), z <c>payload: null</c>: strona nie ma dla niego handlera i nie
+    /// odpowiada kopertą, więc liczy się sam wynik dostarczenia (<c>unhandled</c> z PageRuntime, <c>null</c> bez niego).
+    /// </summary>
+    public const string ProbeType = "probe";
+
     /// <summary>Nazwa zdarzenia transportu host → page (AD-7); strona dostaje ją w configu, więc nie ma jej w bundlu.</summary>
     public const string DeliverEventName = "__msDeliver";
 

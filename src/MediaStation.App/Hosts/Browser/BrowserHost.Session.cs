@@ -7,6 +7,14 @@ namespace MediaStation.App.Hosts.Browser;
 
 internal sealed partial class BrowserHost
 {
+    /// <summary>Wynik <see cref="Session.DecideAdoptionNull"/> dla odpowiedzi <c>null</c> na pytanie adopcji.</summary>
+    private enum AdoptionNullDecision
+    {
+        NotCurrent,
+        LateNull,
+        Reload,
+    }
+
     private sealed class Session(string appId, bool adopted = false)
     {
         private readonly CancellationTokenSource _stop = new();
@@ -38,6 +46,16 @@ internal sealed partial class BrowserHost
 
         /// <summary>Skrypt jest zarejestrowany na bieżącym kanale; pod <see cref="_gate"/>, zerowane w <see cref="TryAttach"/>.</summary>
         private bool _scriptInstalled;
+
+        /// <summary>
+        /// Od <see cref="MarkInstalled"/> na bieżącym kanale był dokument ze skryptem PageRuntime (nawigacja głównej ramki albo
+        /// przyjęte <c>hello</c>); pod <see cref="_gate"/>, zerowane w <see cref="TryAttach"/>. Spóźniony <c>null</c> z pytania
+        /// adopcji nie przeładowuje wtedy strony (AD-10).
+        /// </summary>
+        private bool _scriptDocumentSeen;
+
+        /// <summary>Pytanie adopcji już przeładowało stronę; pod <see cref="_gate"/>. Najwyżej jeden reload na adopcję.</summary>
+        private bool _adoptionReloaded;
 
         /// <summary>Trwające czekanie na odpowiedź strony po reloadzie; pod <see cref="_gate"/>.</summary>
         private TaskCompletionSource? _pageAnswer;
@@ -177,6 +195,7 @@ internal sealed partial class BrowserHost
 
                 _cdp = cdp;
                 _scriptInstalled = false;
+                _scriptDocumentSeen = false;
                 return true;
             }
         }
@@ -195,16 +214,60 @@ internal sealed partial class BrowserHost
 
         /// <summary>
         /// Nawigacja głównej ramki przesuwa odniesienie tylko na bieżącym kanale po <see cref="MarkInstalled"/>: dokument
-        /// zatwierdzony przed rejestracją skryptu nie ma PageRuntime.
+        /// zatwierdzony przed rejestracją skryptu nie ma PageRuntime. Taka nawigacja jest też dowodem dokumentu ze skryptem
+        /// (<see cref="DecideAdoptionNull"/>), również bez <c>loaderId</c>.
         /// </summary>
         public void NoteNavigated(CdpSession cdp, string? loaderId)
         {
             lock (_gate)
             {
-                if (ReferenceEquals(_cdp, cdp) && _scriptInstalled && !string.IsNullOrEmpty(loaderId))
+                if (!ReferenceEquals(_cdp, cdp) || !_scriptInstalled)
+                {
+                    return;
+                }
+
+                _scriptDocumentSeen = true;
+                if (!string.IsNullOrEmpty(loaderId))
                 {
                     _documentLoaderId = loaderId;
                 }
+            }
+        }
+
+        /// <summary>Przyjęte <c>hello</c> na <paramref name="cdp"/> po <see cref="MarkInstalled"/>: dokument ma PageRuntime.</summary>
+        public void NoteHello(CdpSession cdp)
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_cdp, cdp) && _scriptInstalled)
+                {
+                    _scriptDocumentSeen = true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Rozstrzyga <c>null</c> z pytania adopcji pod jednym <see cref="_gate"/>, więc nawigacja, <c>hello</c>, Stop ani
+        /// Renew nie wejdą między sprawdzenia: inny kanał albo zamykana sesja to <see cref="AdoptionNullDecision.NotCurrent"/>,
+        /// dokument ze skryptem od <see cref="MarkInstalled"/> (albo reload już był) to <see cref="AdoptionNullDecision.LateNull"/>,
+        /// a w przeciwnym razie zajmuje jedyny reload adopcji (<see cref="AdoptionNullDecision.Reload"/>).
+        /// </summary>
+        public AdoptionNullDecision DecideAdoptionNull(CdpSession cdp)
+        {
+            lock (_gate)
+            {
+                if (_stopping || !ReferenceEquals(_cdp, cdp))
+                {
+                    return AdoptionNullDecision.NotCurrent;
+                }
+
+                if (_scriptDocumentSeen || _adoptionReloaded)
+                {
+                    return AdoptionNullDecision.LateNull;
+                }
+
+                _adoptionReloaded = true;
+                return AdoptionNullDecision.Reload;
             }
         }
 

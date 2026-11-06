@@ -712,7 +712,7 @@ public partial class BrowserHostTests
         h.Reconnects.Enqueue(other);
         await Adopt(h);
 
-        Assert.Equal(ReconnectSetup, h.Transport.Methods());
+        Assert.Equal(AdoptSetup, h.Transport.Methods());
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "cdpDocumentReplaced" or "pageReloaded" or "frameTreeUnread");
 
         await Reconnect(h, h.Transport, Renewed);
@@ -751,7 +751,7 @@ public partial class BrowserHostTests
         Assert.Single(h.Log.Entries, e => e.Msg == "cdpConnected");
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "cdpUnavailable");
         Assert.Equal([OrphanAttached, new PageSessionReady(AppId)], h.PostedWithSessionReady);
-        Assert.Equal(ReconnectSetup, h.Transport.Methods());
+        Assert.Equal(AdoptSetup, h.Transport.Methods());
 
         // Pierwsze odnowienie bez znanego dokumentu tylko zapisuje odniesienie, a następne porównuje.
         await Reconnect(h, h.Transport, Renewed);

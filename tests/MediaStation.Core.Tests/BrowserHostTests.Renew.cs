@@ -88,7 +88,7 @@ public partial class BrowserHostTests
         Assert.Equal([renewedAt.AddMilliseconds(250), renewedAt.AddMilliseconds(750)], h.ReconnectAt);
         Assert.All(h.ReconnectEndpoints, endpoint => Assert.Equal(h.Transport.Endpoint, endpoint));
         Assert.Equal(ReconnectSetup, second.Methods());
-        Assert.Equal(ReconnectSetup, h.Transport.Methods());
+        Assert.Equal(AdoptSetup, h.Transport.Methods());
         Assert.Equal([OrphanAttached], h.Posted);
 
         // Zamknięty stary kanał nie zaczyna drugiej pętli (Detach zwraca dla niego false).

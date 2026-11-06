@@ -1,12 +1,15 @@
 <#
 .SYNOPSIS
     Story 6.5 check: after a MediaStation crash BrowserHost adopts the live Edge (ProbeExisting) and a synthetic wake
-    renews its CDP session (RenewSession), live on this machine.
+    renews its CDP session (RenewSession), live on this machine. Story 7.32 (DW-72): the adoption asks the page, and a
+    document loaded while MediaStation was down gets one silent reload.
 
 .DESCRIPTION
     Uses a throwaway web tile `browserhost-check` (service `-Service`, default netflix; cdpPort 9237) with its own profile
     `profiles\browserhost-check`, deleted before and after the run (never `profiles\netflix`). The real `apps.json` is
-    copied and put back in `finally`. The published MediaStation runs with the harness off.
+    copied and put back in `finally`. The published MediaStation runs with the harness off. While `foreground.lock` of the
+    pause measurement names a live process the script waits (at most -LockWaitMinutes), because a live browser check
+    needs the foreground.
 
       1. Start MediaStation, OK on the tile, wait for `pageHello`; Home.
       2. Kill MediaStation (`Stop-Process -Force`); Edge stays alive (no job object). Record the profile's root PIDs.
@@ -14,6 +17,8 @@
          - the profile's browser root set is unchanged (one root, same PID);
          - the new run logs `probeExisting {adopted}`, `appAdopted`, `cdpConnected {adopted: true}` and
            `audioRuleApplied {rootPid, muted: true}` for that root, and no `appLaunch`;
+         - the adoption's question to the page (story 7.32) gives `adoptionProbed {result: unhandled, action: ready}`, and
+           the run has no `pageReloaded` (the document from step 1 has PageRuntime);
          - the Edge window IsIconic and IsWindowVisible;
          - the shell is foreground within 5 s.
          Screenshot `after-adoption.png`.
@@ -22,8 +27,20 @@
          same PID, and the shell still foreground. Screenshot `after-renew.png`.
       5. OK on the tile: the Edge window is foreground; F5 (fallback Ctrl+R) in it gives a new `pageHello` from the
          renewed session.
-      6. Close MediaStation and the profile's browser tree.
-    Evidence (`measurements.jsonl`, screenshots) goes to `logs\browserhost-adopt-evidence-<ts>`. Exit code 0 = PASS.
+      6. Adoption of a document without PageRuntime (story 7.32, DW-72): Home, kill MediaStation again, then the tool's
+         own short CDP connection runs `location.reload()` in the main frame and waits for a new document (another
+         `performance.timeOrigin`); with no MediaStation session attached, that document has no PageRuntime, which the
+         tool records by delivering an empty envelope (`null` result). Start MediaStation and assert in that run's log:
+         `probeExisting {adopted}`, one `adoptionProbed {result: noRuntime, action: reload}`, one
+         `pageReloaded {trigger: adoption}`, after it `pageHello`, then `pageSessionReady` and a `pauseResolved` with a
+         `cmdId`, no `pageSessionReady` before the reload and no `cdpLost`. Screenshot `after-adoption-reload.png` (the
+         shell on top, Edge minimized). Then OK on the tile brings the Edge window to the foreground and a Right arrow
+         gives a new `pageActionDelivered`; screenshot `after-adoption-reload-action.png`.
+      7. Close MediaStation and the profile's browser tree.
+    Warnings and errors fail the run in both adopting runs (steps 3-5 and step 6).
+    Evidence (`measurements.jsonl`, screenshots) goes to `logs\browserhost-adopt-evidence-<ts>`.
+    Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (the pause measurement holds `foreground.lock`, no Edge, port 9237
+    busy, no publish, MediaStation already running).
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
@@ -31,6 +48,9 @@
 
 .PARAMETER EvidenceDir
     The evidence folder (default `logs\browserhost-adopt-evidence-<ts>`).
+
+.PARAMETER LockWaitMinutes
+    How long to wait for a `foreground.lock` held by the pause measurement before stopping as could-not-run (default 240).
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1
@@ -40,10 +60,14 @@ param(
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
     [ValidateRange(10, 120)][int]$HelloSeconds = 45,
     [string]$Service = 'netflix',
-    [string]$EvidenceDir = ''
+    [string]$EvidenceDir = '',
+    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
+$env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
 
 $AppId = 'browserhost-check'
 $CdpPort = 9237
@@ -83,10 +107,13 @@ $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
 $configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
 $appsPath = Join-Path $configDir 'apps.json'
 $backupPath = $appsPath + '.restore-bak'
+$lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
 # Guard: this script only ever touches its own throwaway profile.
 if ($AppId -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-check') { throw "Refusing to use profile $profileDir." }
+
+function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason"; exit 2 }
 
 function Add-Jsonl {
     param([object]$Record)
@@ -128,6 +155,23 @@ function Wait-For {
         Start-Sleep -Milliseconds 100
     }
     return [bool](& $Condition)
+}
+
+function Wait-ForegroundLock {
+    # Free when the file is gone or names a dead pid (AGENTS.md); an unreadable file is a writer in progress.
+    $deadline = [DateTimeOffset]::UtcNow.AddMinutes($LockWaitMinutes)
+    $announced = $false
+    while (Test-Path -LiteralPath $lockPath) {
+        $record = $null
+        try { $record = Get-Content -LiteralPath $lockPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $record = $null }
+        if ($null -ne $record -and $null -ne $record.pid -and $null -eq (Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue)) {
+            Note ("foreground.lock names the dead pid {0}" -f $record.pid)
+            return
+        }
+        if (-not $announced) { Note 'foreground.lock is held by the pause measurement; waiting'; $announced = $true }
+        if ([DateTimeOffset]::UtcNow -ge $deadline) { Stop-CouldNotRun "foreground.lock still held after $LockWaitMinutes minutes" }
+        Start-Sleep -Seconds 15
+    }
 }
 
 function Get-RunEntries {
@@ -254,12 +298,81 @@ function Test-ShellForeground {
     return [ordered]@{ ok = $ok; waitedMs = [int]([DateTimeOffset]::UtcNow - $started).TotalMilliseconds }
 }
 
-if (-not (Test-Path -LiteralPath $MediaStation)) { throw "MediaStation.exe not found: $MediaStation - publish Release first." }
-foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) {
-    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { throw "Publish has no $asset next to MediaStation.exe." }
+function Get-PageWebSocket {
+    $client = New-Object System.Net.WebClient
+    $client.Proxy = $null
+    try { $json = $client.DownloadString("http://127.0.0.1:$CdpPort/json/list") } finally { $client.Dispose() }
+    $pages = @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
+    if ($pages.Count -ne 1) { throw "expected one page target on port $CdpPort, found $($pages.Count)" }
+    return [string]$pages[0].webSocketDebuggerUrl
 }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'MediaStation is already running; close it and retry.' }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { throw "Port $CdpPort is already listening; free it and retry." }
+
+function Invoke-PageEvaluate {
+    # The tool's own short-lived CDP connection and one Runtime.evaluate; the reply with id 1 is the only message without
+    # Runtime.enable. The product's only Runtime.evaluate is the AD-7 transport in BrowserHost.Transport.cs.
+    param([string]$Expression)
+    $cts = New-Object System.Threading.CancellationTokenSource 10000
+    $socket = New-Object System.Net.WebSockets.ClientWebSocket
+    $socket.Options.Proxy = $null
+    try {
+        # GetResult on these tasks writes a VoidTaskResult to the pipeline, which would become part of the return value.
+        [void]$socket.ConnectAsync([Uri](Get-PageWebSocket), $cts.Token).GetAwaiter().GetResult()
+        $request = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $Expression; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($request)
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).GetAwaiter().GetResult()
+        $buffer = New-Object byte[] 65536
+        $text = New-Object System.Text.StringBuilder
+        do {
+            $received = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $cts.Token).GetAwaiter().GetResult()
+            [void]$text.Append([System.Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count))
+        } while (-not $received.EndOfMessage)
+        $reply = $text.ToString() | ConvertFrom-Json
+        if ($null -eq $reply.result -or $null -ne $reply.result.exceptionDetails) { throw ('Runtime.evaluate failed: ' + $text.ToString()) }
+        return $reply.result.result.value
+    }
+    finally {
+        $socket.Abort(); $socket.Dispose()
+        $cts.Dispose()
+    }
+}
+
+function Get-DocumentOrigin {
+    # timeOrigin as a string: a double through ConvertFrom-Json must not lose digits in the comparison.
+    return [string](Invoke-PageEvaluate -Expression 'String(performance.timeOrigin)')
+}
+
+function Test-DocumentHasRuntime {
+    # The AD-7 transport with an empty envelope: PageRuntime answers (`invalid`), a document without it leaves `null`.
+    $value = Invoke-PageEvaluate -Expression "(()=>{const d={json:'{}',result:null};window.dispatchEvent(new CustomEvent('__msDeliver',{detail:d}));return d.result===null?'none':'runtime';})()"
+    return $value -eq 'runtime'
+}
+
+function Get-EntryIndex {
+    # Position of the first entry named $Msg at or after $From that passes $Where; -1 when there is none.
+    param([object[]]$Entries, [string]$Msg, [int]$From = 0, [scriptblock]$Where = { $true })
+    if ($From -lt 0) { return -1 }
+    for ($i = $From; $i -lt $Entries.Count; $i++) {
+        if ($Entries[$i].msg -ceq $Msg -and (& $Where $Entries[$i])) { return $i }
+    }
+    return -1
+}
+
+# --- Preflight: a missing prerequisite is "could not run" (exit 2), not a FAIL. ---
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first" }
+foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) {
+    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { Stop-CouldNotRun "the publish has no $asset next to MediaStation.exe" }
+}
+$edgeExe = @(
+    (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
+    (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'),
+    (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\Application\msedge.exe')
+) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if ($null -eq $edgeExe) { Stop-CouldNotRun 'msedge.exe not found' }
+if (-not (Test-Path -LiteralPath $appsPath)) { Stop-CouldNotRun "$appsPath does not exist" }
+# The wait can be long, so the checks of what it may overwrite come after it.
+Wait-ForegroundLock
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
@@ -270,6 +383,7 @@ Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); sta
 $tile = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'BrowserHost check'; icon = 'netflix.png'; service = $Service; browser = 'edge'; cdpPort = $CdpPort }
 $first = $null
 $second = $null
+$third = $null
 try {
     Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
@@ -317,17 +431,23 @@ try {
     $connected = @($entries | Where-Object { $_.msg -eq 'cdpConnected' })
     $mutes = @($entries | Where-Object { $_.msg -eq 'audioRuleApplied' -and [int]$_.data.rootPid -eq $rootPid -and $_.data.muted -eq $true })
     $launches = @($entries | Where-Object { $_.msg -eq 'appLaunch' })
+    # Story 7.32: the question to the page runs beside the probe, so its entry may come a moment later.
+    [void](Wait-Log -App $second -Msg 'adoptionProbed' -Seconds 15)
+    $probed = @(Get-RunEntries -ProcessId $second.Id -Msg 'adoptionProbed')
+    $reloadsOnAdopt = @(Get-RunEntries -ProcessId $second.Id -Msg 'pageReloaded')
     $rootsAfterAdopt = Get-ProfileRoots
-    foreach ($e in @($probe, $adopted) + $connected) { if ($null -ne $e) { Note ("{0} {1}" -f $e.msg, ($e.data | ConvertTo-Json -Compress)) } }
+    foreach ($e in @($probe, $adopted) + $connected + $probed) { if ($null -ne $e) { Note ("{0} {1}" -f $e.msg, ($e.data | ConvertTo-Json -Compress)) } }
     if ($null -eq $probe -or $probe.data.outcome -ne 'adopted' -or [int]$probe.data.rootPid -ne $rootPid) { Problem "probeExisting is not {adopted, rootPid: $rootPid}" }
     if ($null -eq $adopted -or [int]$adopted.data.rootPid -ne $rootPid) { Problem "appAdopted is not for root $rootPid" }
     if ($connected.Count -ne 1 -or $connected[0].data.adopted -ne $true) { Problem 'expected one cdpConnected {adopted: true}' }
     if ($mutes.Count -lt 1) { Problem "no audioRuleApplied {rootPid: $rootPid, muted: true}" }
     if ($launches.Count -ne 0) { Problem "appLaunch x$($launches.Count) in the adopting run" }
+    if ($probed.Count -ne 1 -or $probed[0].data.result -ne 'unhandled' -or $probed[0].data.action -ne 'ready') { Problem ('expected one adoptionProbed {result: unhandled, action: ready}, got: ' + (@($probed | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+    if ($reloadsOnAdopt.Count -ne 0) { Problem "pageReloaded x$($reloadsOnAdopt.Count) after adopting a document with PageRuntime" }
     if ($rootsAfterAdopt.Count -ne 1 -or $rootsAfterAdopt[0] -ne $rootPid) { Problem "profile roots after adoption [$($rootsAfterAdopt -join ',')], expected [$rootPid]" }
     $adoptedWindow = if ($null -ne $adopted) { [IntPtr]([int64]$adopted.data.hwnd) } else { $window }
     [void](Wait-For -Seconds 5 -Condition { $native::IsIconic($adoptedWindow) })
-    $shot = Save-Evidence -Stage 'after-adoption' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; rootsAfterAdopt = $rootsAfterAdopt; shellForeground = $shellAfterAdopt; probe = $probe.data; adopted = $adopted.data; mutes = @($mutes | ForEach-Object { $_.data }) }
+    $shot = Save-Evidence -Stage 'after-adoption' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; rootsAfterAdopt = $rootsAfterAdopt; shellForeground = $shellAfterAdopt; probe = $probe.data; adopted = $adopted.data; mutes = @($mutes | ForEach-Object { $_.data }); adoptionProbed = @($probed | ForEach-Object { $_.data }); pageReloaded = $reloadsOnAdopt.Count }
     Note ("after adoption: shell foreground {0} (waited {1} ms), iconic={2} visible={3}, roots [{4}]" -f $shellAfterAdopt.ok, $shellAfterAdopt.waitedMs, $shot.iconic, $shot.visible, ($rootsAfterAdopt -join ','))
     if (-not $shellAfterAdopt.ok) { Problem 'the shell is not foreground within 5 s of the adoption' }
     if (-not ($shot.iconic -and $shot.visible)) { Problem 'adopted Edge window is not IsIconic and IsWindowVisible' }
@@ -383,13 +503,100 @@ try {
 
     $entries = @(Get-RunEntries -ProcessId $second.Id)
     Assert-Levels -Stage 'adopting run' -Entries $entries
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; rootPid = $rootPid; launchesInAdoptingRun = @($entries | Where-Object { $_.msg -eq 'appLaunch' }).Count; problems = @($problems) })
+    $launchesInAdoptingRun = @($entries | Where-Object { $_.msg -eq 'appLaunch' }).Count
+    $reloadsInAdoptingRun = @($entries | Where-Object { $_.msg -eq 'pageReloaded' }).Count
+    if ($reloadsInAdoptingRun -ne 0) { Problem "pageReloaded x$reloadsInAdoptingRun in the adopting run (F5 is the page's own reload, not the host's)" }
+
+    # 6. Story 7.32 (DW-72): a document loaded while MediaStation is down has no PageRuntime, and the adoption reloads it.
+    Note '=== 6. adoption of a document without PageRuntime ==='
+    Start-Sleep -Seconds 1
+    Note 'injected Home'
+    Send-Key -Vk 0x24 -Extended $true
+    if (-not (Wait-For -Seconds 5 -Condition { $native::IsIconic($adoptedWindow) })) { Problem 'Edge window not minimized after Home in the adopting run' }
+    Start-Sleep -Seconds 1
+    Stop-Process -Id $second.Id -Force
+    [void]$second.WaitForExit(10000)
+    $second = $null
+    Start-Sleep -Seconds 2
+    $rootsAfterSecondKill = Get-ProfileRoots
+    if ($rootsAfterSecondKill.Count -ne 1 -or $rootsAfterSecondKill[0] -ne $rootPid) { throw "after the second kill the profile roots are [$($rootsAfterSecondKill -join ',')], expected [$rootPid]" }
+    $originBefore = Get-DocumentOrigin
+    Note 'tool CDP: location.reload() in the main frame'
+    # Deferred, so the reply leaves before the navigation starts.
+    [void](Invoke-PageEvaluate -Expression "setTimeout(()=>location.reload(),0); 'sent'")
+    $originAfter = $null
+    $newDocument = Wait-For -Seconds 30 -Condition {
+        try { $script:originAfter = Get-DocumentOrigin } catch { $script:originAfter = $null }
+        $null -ne $script:originAfter -and $script:originAfter -ne $originBefore
+    }
+    if (-not $newDocument) { throw "no new document within 30s after location.reload() (timeOrigin $originBefore -> $originAfter)" }
+    Start-Sleep -Seconds 2
+    $hasRuntime = Test-DocumentHasRuntime
+    Note ("tool reload: timeOrigin {0} -> {1}, PageRuntime in the new document: {2}" -f $originBefore, $originAfter, $hasRuntime)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'tool-reload'; rootPid = $rootPid; timeOriginBefore = $originBefore; timeOriginAfter = $originAfter; documentHasRuntime = $hasRuntime })
+    if ($hasRuntime) { Problem 'the document reloaded by the tool already has PageRuntime, so the adoption has nothing to reload' }
+
+    $third = Start-Run
+    if (-not (Wait-Log -App $third -Msg 'probeExisting' -Seconds 30)) { Problem 'third run: no probeExisting within 30s' }
+    if (-not (Wait-Log -App $third -Msg 'pageReloaded' -Seconds 30)) { Problem 'third run: no pageReloaded within 30s' }
+    if (-not (Wait-Log -App $third -Msg 'pageHello' -Seconds $HelloSeconds)) { Problem "third run: no pageHello within ${HelloSeconds}s" }
+    if (-not (Wait-Log -App $third -Msg 'pauseResolved' -Seconds 30 -Where { $null -ne $_.data.cmdId })) { Problem 'third run: no pauseResolved with a cmdId within 30s' }
+    $shellAfterReload = Test-ShellForeground -App $third -Seconds 5
+    [void](Wait-For -Seconds 5 -Condition { $native::IsIconic($adoptedWindow) })
+    $entries = @(Get-RunEntries -ProcessId $third.Id)
+    $probe3 = @($entries | Where-Object { $_.msg -eq 'probeExisting' })
+    $probed3 = @($entries | Where-Object { $_.msg -eq 'adoptionProbed' })
+    $reloaded3 = @($entries | Where-Object { $_.msg -eq 'pageReloaded' })
+    $lost3 = @($entries | Where-Object { $_.msg -eq 'cdpLost' })
+    $launches3 = @($entries | Where-Object { $_.msg -eq 'appLaunch' })
+    $reloadAt = Get-EntryIndex -Entries $entries -Msg 'pageReloaded' -Where { param($e) $e.data.trigger -eq 'adoption' }
+    # Anchor: the hello wait is armed before Page.reload, so `hello` may be logged before `pageReloaded`; the decision
+    # entry `adoptionProbed {noRuntime, reload}` precedes both.
+    $probedAt = Get-EntryIndex -Entries $entries -Msg 'adoptionProbed' -Where { param($e) $e.data.result -eq 'noRuntime' -and $e.data.action -eq 'reload' }
+    $helloAt = if ($probedAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pageHello' -From ($probedAt + 1) } else { -1 }
+    $readyAt = if ($helloAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pageSessionReady' -From ($helloAt + 1) } else { -1 }
+    $pauseAt = if ($readyAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pauseResolved' -From ($readyAt + 1) -Where { param($e) $null -ne $e.data.cmdId } } else { -1 }
+    $readyBeforeReload = if ($probedAt -ge 0) { @($entries[0..$probedAt] | Where-Object { $_.msg -eq 'pageSessionReady' }).Count } else { -1 }
+    foreach ($e in @($probe3 + $probed3 + $reloaded3 + @($entries | Where-Object { $_.msg -in @('pageHello', 'pageSessionReady', 'pauseResolved') }))) { Note ("{0} {1}" -f $e.msg, ($e.data | ConvertTo-Json -Compress)) }
+    if ($probe3.Count -ne 1 -or $probe3[0].data.outcome -ne 'adopted' -or [int]$probe3[0].data.rootPid -ne $rootPid) { Problem "third run: probeExisting is not {adopted, rootPid: $rootPid}" }
+    if ($probed3.Count -ne 1 -or $probed3[0].data.result -ne 'noRuntime' -or $probed3[0].data.action -ne 'reload') { Problem ('third run: expected one adoptionProbed {result: noRuntime, action: reload}, got: ' + (@($probed3 | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+    if ($reloaded3.Count -ne 1 -or $reloadAt -lt 0) { Problem ('third run: expected one pageReloaded {trigger: adoption}, got: ' + (@($reloaded3 | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+    if ($helloAt -lt 0) { Problem 'third run: no pageHello after adoptionProbed {noRuntime, reload}' }
+    if ($readyAt -lt 0) { Problem 'third run: no pageSessionReady after that pageHello' }
+    if ($readyBeforeReload -ne 0) { Problem "third run: pageSessionReady x$readyBeforeReload before the adoption's reload" }
+    if ($pauseAt -lt 0) { Problem 'third run: no pauseResolved with a cmdId after that pageSessionReady' }
+    if ($lost3.Count -ne 0) { Problem "third run: cdpLost x$($lost3.Count)" }
+    if ($launches3.Count -ne 0) { Problem "third run: appLaunch x$($launches3.Count)" }
+    $pauseData = if ($pauseAt -ge 0) { $entries[$pauseAt].data } else { $null }
+    $shot = Save-Evidence -Stage 'after-adoption-reload' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; shellForeground = $shellAfterReload; probe = @($probe3 | ForEach-Object { $_.data }); adoptionProbed = @($probed3 | ForEach-Object { $_.data }); pageReloaded = @($reloaded3 | ForEach-Object { $_.data }); pageHelloAfterReload = ($helloAt -ge 0); pageSessionReadyAfterHello = ($readyAt -ge 0); pageSessionReadyBeforeReload = $readyBeforeReload; pauseResolved = $pauseData; cdpLost = $lost3.Count }
+    Note ("after the adoption's reload: shell foreground {0} (waited {1} ms), iconic={2} visible={3}" -f $shellAfterReload.ok, $shellAfterReload.waitedMs, $shot.iconic, $shot.visible)
+    if (-not $shellAfterReload.ok) { Problem 'third run: the shell is not foreground after the adoption' }
+    if (-not ($shot.iconic -and $shot.visible)) { Problem 'third run: the adopted Edge window is not IsIconic and IsWindowVisible' }
+
+    # The bridge on the reloaded document: OK brings Edge back and a Right arrow reaches the page.
+    $deliveredBefore = @(Get-RunEntries -ProcessId $third.Id -Msg 'pageActionDelivered').Count
+    Send-Ok -App $third
+    $edgeFront3 = Wait-For -Seconds 10 -Condition { (Get-Foreground).hwnd -eq $adoptedWindow.ToInt64() }
+    Note ("Edge foreground after OK (third run): {0} ({1})" -f $edgeFront3, ((Get-Foreground) | ConvertTo-Json -Compress))
+    if (-not $edgeFront3) { Problem 'third run: Edge window is not foreground after OK on the tile' }
+    Start-Sleep -Seconds 1
+    Note 'injected Right'
+    Send-Key -Vk 0x27 -Extended $true
+    $actionDelivered = Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $third.Id -Msg 'pageActionDelivered').Count -gt $deliveredBefore }
+    $delivered3 = @(Get-RunEntries -ProcessId $third.Id -Msg 'pageActionDelivered' | Select-Object -Skip $deliveredBefore)
+    Note ('pageActionDelivered after Right: ' + (@($delivered3 | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; '))
+    if (-not $actionDelivered) { Problem 'third run: no new pageActionDelivered within 5 s of the Right arrow' }
+    [void](Save-Evidence -Stage 'after-adoption-reload-action' -Window $adoptedWindow -Extra @{ edgeForeground = $edgeFront3; pageActionDelivered = @($delivered3 | ForEach-Object { $_.data }) })
+
+    $entries = @(Get-RunEntries -ProcessId $third.Id)
+    Assert-Levels -Stage 'reloading adoption run' -Entries $entries
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; rootPid = $rootPid; launchesInAdoptingRun = $launchesInAdoptingRun; pageReloadedInAdoptingRun = $reloadsInAdoptingRun; adoptionReloads = $reloaded3.Count; problems = @($problems) })
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    foreach ($app in @($first, $second)) {
+    foreach ($app in @($first, $second, $third)) {
         if ($null -ne $app -and -not $app.HasExited) {
             [void]$app.CloseMainWindow()
             if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
@@ -408,4 +615,5 @@ if ($problems.Count -gt 0) {
     exit 1
 }
 
-Write-Host 'PASS: the live Edge was adopted after a crash without a second launch, a synthetic wake renewed its CDP session, and the bridge said hello after a reload.' -ForegroundColor Green
+Write-Host 'PASS: the live Edge was adopted after a crash without a second launch, a synthetic wake renewed its CDP session, the bridge said hello after a reload, and a document loaded while MediaStation was down got one silent reload from the adoption.' -ForegroundColor Green
+exit 0

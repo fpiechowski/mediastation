@@ -431,7 +431,11 @@ public partial class BrowserHostTests
         var ready = orchestrator.Handle(h.PostedWithSessionReady[1]);
         h.Host.SendPause(Assert.IsType<SendPagePause>(Assert.Single(ready.Commands)));
         await h.WaitLog("pagePauseDelivered");
-        var id = IdOf(Assert.Single(Evaluates(h.Transport)));
+
+        // Pierwsze `evaluate` to pytanie adopcji (story 7.32), drugie to `pause`.
+        var evaluates = Evaluates(h.Transport);
+        Assert.Equal(2, evaluates.Length);
+        var id = IdOf(evaluates[1]);
 
         h.Transport.PushBinding("__msBridge", PauseResult(id));
         await h.WaitLog("pagePauseResult");

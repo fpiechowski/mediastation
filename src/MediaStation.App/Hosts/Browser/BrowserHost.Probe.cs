@@ -174,7 +174,9 @@ internal sealed partial class BrowserHost
     /// stopu sesji, z <see cref="InstallAsync"/> i odczytem drzewa ramek (bez <c>Page.navigate</c> i odczytu wersji, AD-13).
     /// Sukces czyni sesję gotową i obserwowaną jak po starcie; porażka przy żywym korzeniu daje <c>cdpUnavailable</c> i
     /// <see cref="CdpLost"/>, a sesja zostaje dla Close/Restart. Drzewo ramek daje tylko odniesienie do następnego
-    /// porównania, bez reloadu, więc jego błąd to wpis <c>frameTreeUnread</c> i dalej gotowa sesja (AD-10). Sukces daje też <see cref="PageSessionReady"/>.
+    /// porównania, bez reloadu, więc jego błąd to wpis <c>frameTreeUnread</c> i dalej gotowa sesja (AD-10). Po sukcesie
+    /// sesja jest gotowa od razu, a <see cref="PageSessionReady"/> albo reload rozstrzyga pytanie strony
+    /// (<see cref="ProbeAdoptedDocumentAsync"/>), które biegnie poza zadaniem sondy.
     /// </summary>
     private async Task AdoptCdpAsync(WebApp app, Session session, string rootLine)
     {
@@ -260,7 +262,7 @@ internal sealed partial class BrowserHost
             return;
         }
 
-        // Tylko zapis odniesienia: adopcja nigdy nie przeładowuje, więc wynik porównania nie ma znaczenia (AD-1).
+        // Tylko zapis odniesienia: o reloadzie adopcji decyduje pytanie strony, nie porównanie dokumentów (AD-1, AD-10).
         if (loaderId is not null)
         {
             _ = session.CheckDocument(loaderId);
@@ -274,7 +276,81 @@ internal sealed partial class BrowserHost
         });
         session.MarkReady(initScript);
         WatchCdp(session, app, initScript, cdp);
-        ReportSessionReady(session);
+
+        // Fire-and-forget: Start, akcje, reconnect i Stop nie czekają na wątek strony, a host nie ma własnego terminu (AD-10).
+        _ = ProbeAdoptedDocumentAsync(session, cdp);
+    }
+
+    /// <summary>
+    /// Pytanie adopcji (AD-7, AD-10, DW-72): koperta <c>probe</c> przez <see cref="DeliverAsync"/> tylko na kanale adopcji.
+    /// <c>noRuntime</c> (dokument załadowany w przerwie MediaStation, bez skryptu) daje jeden <c>Page.reload</c> z
+    /// <c>trigger: adoption</c>, a gotowość przychodzi dopiero z <c>hello</c>; spóźniony <c>null</c> po nawigacji głównej ramki
+    /// albo przyjętym <c>hello</c> (<c>lateNull</c>) i każdy inny wynik dają <see cref="PageSessionReady"/> bez reloadu.
+    /// Kanał podmieniony albo zamykany w chwili odpowiedzi nie ma skutku: rozstrzyga reconnect albo Stop. Jeden wpis
+    /// <c>adoptionProbed</c> na wynik; zadanie nie kończy się wyjątkiem, bo nikt go nie obserwuje.
+    /// </summary>
+    private async Task ProbeAdoptedDocumentAsync(Session session, CdpSession cdp)
+    {
+        try
+        {
+            var result = await DeliverAsync(
+                session.AppId,
+                () => PageProtocol.InboundEnvelope<object?>(PageProtocol.ProbeType, $"{_messagePrefix}-{Interlocked.Increment(ref _messageSeq)}", null),
+                cdp).ConfigureAwait(false);
+
+            if (result != "noRuntime")
+            {
+                if (!session.IsCurrent(cdp))
+                {
+                    // Bez reloadu i bez gotowości: reconnect wysyła własne PageSessionReady, a po Stopie nic nie idzie.
+                    LogAdoptionProbed(session, "noChannel", "ready");
+                    return;
+                }
+
+                LogAdoptionProbed(session, result, "ready");
+                ReportSessionReady(session);
+                return;
+            }
+
+            // `null` rozstrzyga jedna decyzja sesji pod jej zamkiem: kanał, dowód dokumentu ze skryptem i jedyny reload naraz.
+            switch (session.DecideAdoptionNull(cdp))
+            {
+                case AdoptionNullDecision.NotCurrent:
+                    LogAdoptionProbed(session, "noChannel", "ready");
+                    break;
+                case AdoptionNullDecision.Reload:
+                    LogAdoptionProbed(session, result, "reload");
+                    await ReloadReplacedDocumentAsync(session, cdp, "adoption").ConfigureAwait(false);
+                    break;
+                default:
+                    LogAdoptionProbed(session, result, "lateNull");
+                    ReportSessionReady(session);
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "browserCommandFailed", ex, new Dictionary<string, object?> { ["appId"] = session.AppId });
+        }
+    }
+
+    /// <summary>Wpis wyniku pytania adopcji: <c>Info</c> dla wyników AD-7 i <c>noRuntime</c>, <c>Warn</c> dla braku dowodu.</summary>
+    private void LogAdoptionProbed(Session session, string result, string action)
+    {
+        var data = new Dictionary<string, object?>
+        {
+            ["appId"] = session.AppId,
+            ["result"] = result,
+            ["action"] = action,
+        };
+        if (result == "noRuntime" || DeliverResults.Contains(result))
+        {
+            _log.Info(Src, "adoptionProbed", data);
+        }
+        else
+        {
+            _log.Warn(Src, "adoptionProbed", data);
+        }
     }
 
     /// <summary>
