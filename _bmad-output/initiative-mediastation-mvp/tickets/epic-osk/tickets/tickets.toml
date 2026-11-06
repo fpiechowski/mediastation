@@ -1,0 +1,135 @@
+# On-screen keyboard (OSK) — entries w kolejności budowy. tickets.py reads it.
+# Maszyna inception: UM760 (MEDIASTATION / F7BSI / EliteMini Series), 2026-11-06.
+# 1 spike nakładki; 2 podział InputHub/InputPolicy i 3 Core bez żywej maszyny; tracer 4 po 1 i 3; jeden tor 5 → 6 → 7 → 8 → 9; 10 po 6; 11 sweep.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "Nakładka OSK nad Edge w `--kiosk` i technika rysowania panelu"
+description = "Rozstrzyga Open Question specu „Nakładka OSK nad pełnoekranowym Edge” i część DW-40 o OSK. Prototyp poza produktem (`tools/` albo `probes/`) stawia okno topmost z `WS_EX_NOACTIVATE` nad Edge w `--kiosk` z flagami AD-1 i mierzy: czy okno jest widoczne nad kioskiem i po Home oraz powrocie, czy foreground, `document.hasFocus()` i `activeElement` pola wyszukiwania Netflixa zostają bez zmian, czy `Input.insertText` przy widocznej nakładce wpisuje w pole i zmienia `/search?q=`, czy klik i ruch kursora w nakładce jej nie aktywują, oraz czy `GetWindowRect` nakładki i punkt hooka myszy są w jednej przestrzeni przy skali ekranu UM760. Porównuje dwie techniki panelu w takim oknie: WPF i WebView2 z tokenami `DESIGN.md`. Wynik zapisuje w AD-9: droga (nakładka albo OSK rysowana przez PageRuntime, z tym samym trybem `osk` i Actions) i technika panelu, z pomiarami w planie. Gdy nakładka nie przejdzie, AD-9 nazywa fallback i plan kieruje zmianę do `bmad-architecture`, a wpis 4 buduje fallback."
+verify = "Plan ma pomiary każdego punktu dla obu technik, nazwę wybranej drogi i techniki oraz poprawkę AD-9 w tym samym commicie. Ran on: bieżąca maszyna. Bez zalogowanego Netflixa pomiar pola idzie na lokalnej stronie z polem `input` w tym samym Edge w `--kiosk`, plan to nazywa, a powtórka na Netflixie przechodzi do wpisu 4."
+covers = ["R11"]
+after = ["6.1"]
+hitl = false
+risk = "high"
+references = ["spec-mediastation/spec-mediastation.md, Open Questions (Nakładka OSK nad pełnoekranowym Edge)", "architecture-mediastation/architecture-mediastation.md, AD-1, AD-9 (fallback), AD-15", "deferred-work.md, DW-40, DW-11"]
+
+[[entry]]
+id = 2
+type = "story"
+title = "`InputHub` i `InputPolicy` są podzielone na części tematyczne bez zmiany zachowania"
+description = "Otwierający refactor, DW-25 (decyzja PO 2026-10-30): przed rozszerzeniem przez tę epikę `InputHub` (935 linii) traci polling XInput i pointer z clipem do osobnych klas, a `InputPolicy` (927 linii) mapowanie pada. Te same testy pod tymi samymi nazwami, bez zmiany zachowania i logów. Nie dotyka Orchestratora."
+verify = "`dotnet test` przechodzi z tą samą listą testów co przed zmianą (porównanie w planie), Release ma 0 ostrzeżeń, żaden z plików `InputHub*` i `InputPolicy*` nie przekracza 600 linii, a `tools/check-home-s10.ps1 -InjectHome` na bieżącej maszynie kończy się kodem 0 albo ma nie dotyczy z powodem."
+covers = ["R12"]
+after = []
+hitl = false
+risk = "medium"
+references = ["deferred-work.md, DW-25", "epic-input/epic-input-retrospective.md, A11"]
+
+[[entry]]
+id = 3
+type = "story"
+title = "Orchestrator otwiera i zamyka OSK: `ShowOsk`, `HideOsk`, tryb `osk` i bramka `Keyboard`"
+description = "Core bez okna: rekordy `ShowOsk{ target }` (`web(appId)` albo `foreground`) i `HideOsk` ze schematem i typami TS (AD-16) oraz port OSK z adapterem tylko-log. `textFocus{active:true}` aktywnej aplikacji `web` (`HasTextFocus`, 7.20) otwiera OSK, także bez OK (decyzja DW-109 w Notes). Bramka `Keyboard` według tabeli AD-8 (DW-17): w `app` + `web` tylko przy `textFocus`, w `app` + `moonlight` i `native` zawsze z `target` `foreground`, w `shell` bez `textFocus` Shella nic, w `osk` zamyka. W trybie `osk` strzałki, OK (`press`, `long`) i Back idą do portu OSK, a nie do Shell ani strony; Home zamyka OSK, a potem działa jak zwykle. Pokazanie wysyła `SetInputRouting` z `mode: osk` i `SetManagedWindows` z `oskHwnd`, gdy okno jest znane, a schowanie przywraca tryb sprzed OSK. Wpis 4 podmienia adapter tylko-log na okno."
+verify = "`dotnet test` pokrywa każdy wiersz tabeli AD-8 dla `Keyboard` (z `textFocus` i bez, `web`, `moonlight`, `native`, `shell`, `osk`), otwarcie z `textFocus`, Actions w `osk` do portu OSK i do nikogo innego, Home i Back przy otwartej OSK, `SetInputRouting` przy pokazaniu i schowaniu oraz brak tekstu w każdym logu i rekordzie (rekordy nie mają pola na tekst)."
+covers = ["R1", "R6", "R8"]
+after = ["3.3", "3.5", "7.20"]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-8 (tabela routingu), AD-9, AD-14, AD-16", "deferred-work.md, DW-17, DW-109"]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Tracer: OSK nad wyszukiwarką Netflixa wpisuje litery D-padem"
+description = "Tracer przez każdą warstwę: okno OSK drogą i techniką z wpisu 1 (albo fallback w PageRuntime, jeśli wpis 1 tak zapisał w AD-9) zastępuje adapter tylko-log z wpisu 3; WindowManager pokazuje je i chowa (AD-15), a App zgłasza uchwyt okna Orchestratorowi jako `oskHwnd` dla `SetManagedWindows` (wpis 3). Gdy wpis 1 zapisze w AD-9 fallback w PageRuntime, wpisy 4–7 idą do re-slice przed startem wpisu 4, bo `foreground` dalej potrzebuje okna nakładki (AD-9). Panel ma klawisze liter QWERTY i „Gotowe” z `focus-pill`, a resztę inwentarza dokłada wpis 5. Strzałki przesuwają fokus, OK wstawia literę przez `TextSink` `web` (CDP `Input.insertText` w BrowserHost) bez kolejki Orchestratora. Nowy Command `SendPageOsk` dostarcza stronie `osk{active}` przy pokazaniu i schowaniu (DW-112, część pierwsza), więc pole ma `input-active`, a ring PageRuntime znika. „Gotowe” i Back zamykają OSK, a fokus przechodzi na wyniki (`onOskClosed`, 7.20). Nowa kontrola `tools/check-osk-netflix.ps1` importuje `tools/MediaStation.Checks.psm1`."
+verify = "`dotnet test` pokrywa `TextSink` `web` na fałszywym CDP (`Input.insertText` z znakiem, bez logu treści) i `SendPageOsk`; testy panelu pokrywają ruch fokusu. Na bieżącej maszynie `tools/check-osk-netflix.ps1`: OK na polu wyszukiwania otwiera OSK, foreground i fokus DOM zostają w polu, pole ma `input-active`, kilka liter zmienia `/search?q=`, „Gotowe” zamyka OSK z ringiem na wynikach, a tekst-znacznik nie występuje w logach ani w snapshocie; zrzut ekranu z OSK w dowodach. Bez sesji Netflixa, przy `limit` albo blokadzie foreground: nie dotyczy z powodem, a dowodem są testy i przebieg na lokalnej stronie z polem."
+covers = ["R1", "R2", "R4", "R6", "R7", "R10"]
+after = [1, 3, "5.6", "7.6"]
+hitl = false
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-1, AD-7 (`osk`), AD-9, AD-15", "ux-mediastation/EXPERIENCE.md, J3, Interaction Primitives → OSK", "ux-mediastation/DESIGN.md, `osk-panel`, `osk-key`, `focus-pill`, `input-active`", "ux-mediastation/mockups/key-netflix-search-osk.html"]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Pełny panel OSK: „Usuń”, „Spacja”, „123” i polskie warianty z long OK"
+description = "Dokłada resztę inwentarza z EXPERIENCE i DESIGN: „Usuń” (w `web` CDP `Input.dispatchKeyEvent` Backspace), „Spacja”, „123” z cyframi i `@ . _ -` i powrotem do liter, znacznik wariantów `text-3` na a c e l n o s z. Long OK (`phase: long`) na takim klawiszu otwiera `osk-variants-row` (ą ć ę ł ń ó ś ź ż według litery) bez wstawiania litery bazowej, z fokusem na pierwszym wariancie; OK wstawia wariant i zamyka rząd, Back zamyka rząd bez wstawiania i stawia fokus na klawiszu bazowym, a drugie Back zamyka OSK. Long OK na klawiszu bez wariantów nic nie wstawia."
+verify = "Testy panelu pokrywają inwentarz, przełączenie „123”, rząd wariantów dla każdej z liter, Back w rzędzie i bez niego oraz long OK bez wariantów; `dotnet test` pokrywa Backspace przez `Input.dispatchKeyEvent`. Na bieżącej maszynie rozszerzony `tools/check-osk-netflix.ps1` wpisuje słowo z polskim znakiem przez long OK i „Usuń”, a `/search?q=` ma oczekiwaną wartość; tekst-znacznik dalej nie występuje w logach. Bez sesji Netflixa nie dotyczy z powodem jak we wpisie 4."
+covers = ["R2", "R3", "R6"]
+after = [4]
+hitl = false
+risk = "medium"
+references = ["ux-mediastation/EXPERIENCE.md, Interaction Primitives → OSK (punkty 2–5), tabela Back", "ux-mediastation/DESIGN.md, `osk-key`, `osk-variants-row`, Colors `text-3`", "architecture-mediastation/architecture-mediastation.md, AD-1, AD-8 (long), AD-9"]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Kursor w OSK: ograniczenie do okna, fokus pod kursorem i odporny clip"
+description = "Pokazanie OSK wysyła `clipHwnd` okna OSK (AD-8, 3.8), kursor przenosi jedyny fokus na klawisz pod sobą, a klik albo OK zatwierdza; klik poza OSK jest połykany. DW-22: zdegenerowany `GetWindowRect` (zerowy, zminimalizowany) nie jest przyjmowany jako clip, a clip liczy się od nowa przy przesunięciu, zmianie rozmiaru i aktywacji okna, nie tylko przy zmianie `epoch`. DW-11: plan mierzy `GetProcessDpiAwareness` opublikowanego exe i porównuje prostokąt clipu z punktem hooka przy skali innej niż systemowa; przy rozjeździe exe deklaruje per-monitor DPI awareness w manifeście albo przelicza współrzędne. Zmiana trybu zwalnia clip, jak dziś."
+verify = "`dotnet test` pokrywa odrzucenie zdegenerowanego prostokąta, ponowne liczenie przy przesunięciu i zmianie rozmiaru, zwolnienie przy zmianie trybu i połknięcie kliku poza oknem; testy panelu pokrywają fokus pod kursorem. Na bieżącej maszynie rozszerzony `tools/check-osk-netflix.ps1` z otwartą OSK pokazuje kursor zatrzymany na krawędzi okna OSK i fokus idący za kursorem, a plan ma wynik pomiaru DPI; zmiana skali ekranu, której maszyna nie ma, ma nie dotyczy z powodem."
+covers = ["R5"]
+after = [2, 5, "3.8"]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-8 (clipHwnd, wskaźnik nigdy nie jest połykany)", "ux-mediastation/EXPERIENCE.md, Pointer", "deferred-work.md, DW-11, DW-22"]
+
+[[entry]]
+id = 7
+type = "story"
+title = "`TextSink` `foreground` wpisuje znaki do okna na pierwszym planie przez `SendInput` Unicode"
+description = "Droga `foreground` w `Platform/Input`: każdy znak, w tym polskie warianty, to para `KEYEVENTF_UNICODE` down i up, a „Usuń” to `VK_BACK`, wszystkie ze znacznikiem `dwExtraInfo` z 3.7, więc hook ich nie zamienia w Actions; to pierwsze prawdziwe wywołanie `SendInput` w produkcie i zamyka DW-10. OSK z `target` `foreground` (`Keyboard` w `app` + `moonlight` i `native`, wpis 3) wysyła tą drogą, a po zamknięciu fokus zostaje na polu aplikacji. Sprawdzenie bez dev harnessu (decyzja w Notes): test sam uruchamia Notatnik. `after` na wpis 6, bo oba zmieniają okno OSK (fokus pod kursorem i droga `target`)."
+verify = "Test na bieżącej maszynie uruchamia Notatnik (`Process.Start`), stawia go na pierwszym planie, wpisuje przez prawdziwy `TextSink` `foreground` tekst z „ąćęłńóśźż”, spacją i jednym „Usuń”, odczytuje treść kontrolki (`WM_GETTEXT`) i porównuje; działający hook tego procesu nie daje w tym czasie żadnej Action, a log ma wpis wstrzyknięcia bez treści. `dotnet test` pokrywa wybór `target` dla `moonlight` i `native`. Przycisk Klawiatura nad prawdziwym oknem `moonlight` na bieżącej maszynie albo nie dotyczy z powodem; Plex należy do epic-moonlight-native."
+covers = ["R9", "R8", "R6"]
+after = [5, 6, "3.7"]
+hitl = false
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-8 (znacznik `dwExtraInfo`), AD-9 (`foreground`)", "deferred-work.md, DW-10", "epic-osk/epic-osk.md, Notes (Notatnik)"]
+
+[[entry]]
+id = 8
+type = "story"
+title = "OSK zamyka się przy każdym wyjściu, a nowy dokument dostaje `osk` jeszcze raz"
+description = "Home przy otwartej OSK zamyka ją i pokazuje ekran główny, a przełączenie z zewnątrz na shell albo okno aplikacji zarządzanej (AD-5, 5.9) zaczyna się od `HideOsk` i `osk{active:false}`, więc tekst nie trafi do nowego okna; obce okno niczego nie zmienia. Wyjście, awaria, `Failed` i zamknięcie aplikacji docelowej też zamykają OSK. DW-112, część druga: po `PageSessionReady` aplikacji docelowej przy otwartej OSK host wysyła `osk{active:true}` jeszcze raz, bo nowy dokument startuje bez zawieszenia ringu. Akcja do OSK po jej zamknięciu nie wpisuje niczego."
+verify = "`dotnet test` pokrywa Home, przełączenie z zewnątrz na shell, na aplikację i na obce okno, wyjście, awarię i zamknięcie aplikacji docelowej przy otwartej OSK oraz ponowne `osk` po `PageSessionReady`. Na bieżącej maszynie rozszerzony `tools/check-osk-netflix.ps1`: Home przy otwartej OSK pokazuje ekran główny bez OSK, a reload strony przy otwartej OSK daje drugie `osk{active:true}` i pole w `input-active`; bez sesji Netflixa nie dotyczy z powodem."
+covers = ["R6", "R10"]
+after = [7, "5.9"]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-5 (Przełączenie z zewnątrz), AD-9 („Co zostaje dla epic-osk”), AD-10, AD-15", "ux-mediastation/EXPERIENCE.md, State Patterns (Przełączenie okna poza pilotem), Klawisz Home", "deferred-work.md, DW-112"]
+
+[[entry]]
+id = 9
+type = "story"
+title = "Pole z fokusem po Home, powrocie i Alt+Tab znowu otwiera OSK"
+description = "DW-110: `focusin` w czasie ustalania foreground jest dziś ignorowany i nie wraca, więc po Alt+Tab `HasTextFocus` może być `false` przy polu z fokusem. Plan mierzy na żywo `focusout` i `focusin` Chromium przy Home, powrocie z kafelka i przełączeniu z zewnątrz, a zmiana sprawia, że po aktywacji aplikacji fakt pola z fokusem jest znowu znany (np. strona ponawia `textFocus` po aktywacji albo Orchestrator przyjmuje fakt zgłoszony w trakcie ustalania). DW-109: świeży `/search?q=` z autofokusem otwiera OSK bez OK, zgodnie z decyzją w Notes, z testem kolejności `focusin` po pierwszym `screen`."
+verify = "`npm test` i `dotnet test` pokrywają ponowienie faktu po aktywacji i oba porządki `focusin` względem pierwszego `screen`. Na bieżącej maszynie plan ma pomiar `focusout`/`focusin` dla Home, powrotu i Alt+Tab, a rozszerzony `tools/check-osk-netflix.ps1` po Home i powrocie na pole z fokusem otwiera OSK przyciskiem Klawiatura albo OK; bez sesji Netflixa pomiar idzie na lokalnej stronie z polem, a plan to nazywa."
+covers = ["R1", "R10"]
+after = [8]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-6 (Autofokus Netflixa), AD-7 (`textFocus`), AD-15", "deferred-work.md, DW-109, DW-110"]
+
+[[entry]]
+id = 10
+type = "story"
+title = "Utracony key-up nie zamraża połkniętej strzałki ani long OK"
+description = "DW-6 bez resetu przy ponownej rejestracji hooka (decyzja w Notes): siatka `MaxRepeatHoldMs`, która od retro epiki 3 chroni Home, Back, OK i Keyboard, obejmuje też połkniętą strzałkę z `repeat` w każdym trybie i oczekujący `long` OK (`shell`, `osk`), więc po utraconym key-up (np. blokada sesji w trakcie trzymania) następne naciśnięcie działa, a powtarzanie się kończy. Reset przy ponownej rejestracji hooka zostaje otwarty w ledgerze, bo InputHub nie rejestruje hooka ponownie."
+verify = "`dotnet test` pokrywa strzałkę w `shell`, `app` + `web` i `osk` oraz long OK w `shell` i `osk` bez key-up: po progu powtarzanie ustaje, a następny key-down daje nowe naciśnięcie; istniejące testy siatki przechodzą bez zmian. Ledger DW-6 ma notę o zakresie zamkniętym i otwartym."
+covers = ["R12"]
+after = [2, 6]
+hitl = false
+risk = "low"
+references = ["deferred-work.md, DW-6", "architecture-mediastation/architecture-mediastation.md, AD-8 (timing)"]
+
+[[entry]]
+id = 11
+type = "story"
+title = "Refactor sweep"
+description = "Cleanup po wpisach 1–10, wyłącznie z odroczonych pozycji i findings review, z zamkniętą listą ID ustaloną na początku pracy; do listy wchodzą też odroczenia remediacji epic-netflix-dpad: DW-137, DW-138, DW-139, DW-141 i DW-143 (retro tamtej epiki, A14). Do listy należy też decyzja o wspólnym helperze pompy w tle (DW-25), gdy wpis 7 dał trzecią pompę. Scope wypchnięty z innej story staje się nowym wpisem."
+verify = "Każda pozycja listy ma dowód wykonania albo uzasadnienie odrzucenia; `dotnet test`, `dotnet build` i `npm test` przechodzą bez zmiany zachowania, a `tools/check-osk-netflix.ps1` kończy się kodem 0 na bieżącej maszynie albo ma nie dotyczy z powodem."
+covers = []
+after = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+hitl = false
+risk = "medium"
+references = ["epic-osk/epic-osk.md, Notes", "epic-netflix-dpad/epic-netflix-dpad-retrospective.md, A14", "deferred-work.md, wpisy z `source_spec` tej epiki oraz DW-137, DW-138, DW-139, DW-141, DW-143"]
