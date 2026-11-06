@@ -23,7 +23,7 @@ public sealed partial class Orchestrator
     }
 
     /// <summary>
-    /// Kasuje tytuł, gdy treść mogła się zmienić bez faktu: nowa sesja albo strona bez <c>&lt;video&gt;</c> (AD-7). Linia bez tytułu to bezpieczny kierunek, bo nazywa tylko to, co jest wstrzymane.
+    /// Kasuje tytuł, gdy treść mogła się zmienić bez faktu: nowa sesja albo odpowiedź na <c>pause</c> bez pozycji: strona bez <c>&lt;video&gt;</c> albo poza adresem odtwarzania usługi z <c>holdsPause</c> (AD-7). Linia bez tytułu to bezpieczny kierunek, bo nazywa tylko to, co jest wstrzymane.
     /// Zwraca, czy coś skasował, a więc czy krok potrzebuje snapshotu.
     /// </summary>
     private bool ForgetContentTitle(string appId)

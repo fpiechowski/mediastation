@@ -96,7 +96,7 @@ public sealed partial class Orchestrator
 
     /// <summary>
     /// Odpowiedź strony (AD-7): tylko <c>cmdId</c> czekającego opuszczenia daje resztę, a inne to stara odpowiedź, tylko ślad w logu.
-    /// <c>Position</c> równe <c>null</c> znaczy brak <c>&lt;video&gt;</c>, także w spóźnionej odpowiedzi: nic nie jest wstrzymane, więc tytuł znika.
+    /// <c>Position</c> to pozycja treści. <c>null</c> znaczy brak <c>&lt;video&gt;</c> albo stronę poza adresem odtwarzania usługi z <c>holdsPause</c>, np. podgląd na <c>/browse</c>, także w spóźnionej odpowiedzi: nic nie jest wstrzymane, więc tytuł znika.
     /// </summary>
     private OrchestratorResult OnPauseAnswered(PagePauseAnswered answered)
     {

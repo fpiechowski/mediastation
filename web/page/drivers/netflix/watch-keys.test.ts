@@ -257,6 +257,20 @@ describe('`watch` z widokiem odtwarzacza', () => {
 
       expect(stop).not.toHaveBeenCalled();
     });
+
+    it('na `/browse` z grającym podglądem: podgląd stoi, ale `position: null`, bo to nie treść', async () => {
+      await startOn(browseFixture, '/browse');
+      const preview = document.createElement('video');
+      setPaused(preview, false);
+      Object.defineProperty(preview, 'currentTime', { configurable: true, value: 12.5 });
+      const stop = vi.spyOn(preview, 'pause').mockImplementation(() => setPaused(preview, true));
+      document.body.append(preview);
+
+      pause('p-1');
+
+      expect(answers()).toEqual([{ v: 1, type: 'pauseResult', id: 'p-1', payload: { paused: true, position: null } }]);
+      expect(stop).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('adres z prefiksem języka: tak samo', async () => {

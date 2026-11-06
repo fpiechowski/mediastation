@@ -1031,7 +1031,8 @@ location: src/MediaStation.Core/Orchestrator/Orchestrator.Leave.cs, `OnPauseAnsw
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
 severity: medium
 reason: Końcowy `paused` niesie ten sam tytuł, a `pauseResult` przy podglądzie ma pozycję (`web/page/runtime/pause.ts:3,:101`), więc żaden z dwóch sygnałów kasowania nie zachodzi. Wniosek z czytania kodu, nie wywołano tego na żywo; częstość zależy od tego, czy `/browse` ma podgląd. Ticket definiuje pole jako tytuł ostatniego faktu, a poprawka wymaga nowego sygnału: przekazania `screen` do Orchestratora, czego AD-7 dziś nie przewiduje, więc to decyzja użytkownika przy odbiorze. Sprawdzenie: `/watch`, Back, Home na UM760.
-status: open
+status: done 2026-11-06
+resolution: ticket 7.29, decyzja użytkownika z 2026-11-05 bez sygnału `screen`. W usłudze z `holdsPause` `pause()` poza adresem odtwarzania (`holdsPause` daje `false`) odpowiada `position: null` (`web/page/runtime/pause.ts`), więc `OnPauseAnswered` kasuje tytuł tą samą drogą co bez `<video>`; `paused`, zatrzymanie podglądu i trzymanie bez zmian, runtime bez `holdsPause` jak dotąd. AD-7 ma to zdanie, a ograniczenie zniknęło z punktu „Tytuł na kafelku”. Testy: `pause.test.ts` (pozycja poza adresem, brak `holdsPause`), `watch-keys.test.ts` (prawdziwy driver na `/browse` z podglądem), C# `OrchestratorPlaybackTests` bez zmian. Żywo (ran on UM760): nowy krok 9c2 `tools/check-netflix-pause.ps1` czyta kafelek z Shella przez CDP (port 9236 z `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, same wartości logiczne): w jednym dokumencie Home na `/watch` daje tytuł na kafelku, a Back i Home na `/browse` z podglądem dają „W tle · wstrzymane” bez `.tile__title`; kod 0, `browseTitleRan: true` (dowody `netflix-pause-evidence-20261106-025242`), a z dawnym `pause.ts` kod 1 z tytułem na kafelku (`20261106-025843`). Krok 3 tej kontroli nie miał faktu z tytułem, bo na `/watch` otwartym adresem `playbackInfo` daje `null` (osobny wpis z planu 7.29). Wejście na `/watch` przez kartę albo modal pilotem zostaje w odbiorze epiki na UM760.
 
 ### DW-119: Home tuż po starcie dokumentu daje `pauseResolved {timeout}`, bo strona odpowiada na `pause` po terminie 500 ms.
 origin: spec-deferred deb3ee607685
@@ -1151,4 +1152,20 @@ origin: spec-deferred 8874d76ae579
 location: web/page/drivers/netflix/driver.ts, onAction watch branch, onTick
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywajace-odtwarzanie-daja-sie-obsuzyc-d-plan.md`
 reason: Review 2026-11-06 (Intent). The code does this on purpose (Boundaries: prompt before overlay, keeping R5). Whether Netflix ever shows both together, and whether the user then gets stuck, is unknown. R18 and R5 both apply there. Settle at the acceptance: on "Czy nadal oglądasz?" note whether a skip or next-episode button is visible too and where the ring is.
+status: open
+
+### DW-135: On a `/watch` document loaded from its address (`location.assign`, a reload, a direct link), the Netflix driver's `playbackInfo` gives `null`, so no `playback` and no `media` fact goes and the tile
+origin: spec-deferred 7e5cb3b46ace
+location: web/page/drivers/netflix/driver.ts, playbackInfo (`videoMetadata[id]` with `id` from the address)
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-po-wyjsciu-z-watch-na-browse-nie-mowi-wstrzymane-gdy-plan.md`
+severity: medium
+reason: Ran on UM760 2026-11-06 (story 7.29). In every `tools/check-netflix-pause.ps1` run of the day, steps 2 to 8 (/watch opened with `location.assign`) logged no `pagePlayback` and no `pageMedia`; the log of 2026-11-06 has none before step 9c2, the one of 2026-11-05 has 24 up to 19:09. A read-only probe (booleans only) on that /watch: `netflix.appContext.state.playerApp.getState().videoPlayer.videoMetadata` has 1 entry, but the id in the address is not its key (`idIsKey: false`), so `videoMetadata[id]` is `undefined`. On /watch routed inside the /browse document (step 9c2, `history.pushState` with the same card id) the key matches (`idIsKey: true`, type `show`, a title) and facts came at once. Likely Netflix swaps the address to the episode id while the metadata stays keyed by the requested id. Not fixed here: outside DW-118. How a D-pad user reaches /watch (modal `play-button`, a card click) and whether those routes hit the same miss is not measured.
+status: open
+
+### DW-136: Home within about 1 s of Back from a playing `/watch` can bring the title back: the playback observer's final `paused` fact (with the title) can reach the Orchestrator after the `pauseResult
+origin: spec-deferred ad0253114732
+location: web/page/runtime/playback.ts:48-51; src/MediaStation.Core/Orchestrator/Orchestrator.ContentTitle.cs OnPagePlayback
+source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-po-wyjsciu-z-watch-na-browse-nie-mowi-wstrzymane-gdy-plan.md`
+severity: low
+reason: `web/page/runtime/playback.ts` `finish()` sends `{...last, state: 'paused'}` when `last.state` was `playing`, at the next check (timer `PLAYBACK_CHECK_MS` = 1000 ms; the `pause` event of a removed `<video>` does not reach the capture listener on `document`). `OnPagePlayback` accepts a fact in `Background`, so a fact after the null answer sets `contentTitle` again. Found by the 7.29 review (edge-case lens), not reproduced live: the 9c2 step pauses the video before Back, so it never has a playing `last`. Pre-existing ordering, not caused by 7.29; a fix needs either the runtime to flush the observer before `pauseResult` or the Orchestrator to ignore title facts after a null answer.
 status: open
