@@ -39,7 +39,7 @@ if ($rejectedInRun -ne $rejectedExpected) { Problem "trustedKeyRejected x$reject
 # `$allowed` holds for the whole run too: the only `pauseResolved` warning is the timeout of the busy page in step 13f.
 $pauseWarnings = @(Get-RunEntries -ProcessId $app.Id -Msg 'pauseResolved' | Where-Object { $_.level -ceq 'warn' } | ForEach-Object { [string]$_.data.outcome })
 if (($pauseWarnings -join ',') -cne 'timeout') { Problem "pauseResolved warnings [$($pauseWarnings -join ', ')] in the run, expected one timeout" }
-$summary = [ordered]@{ entries = $finalFacts.entries; keydown = $finalFacts.keydown; webdriver = $finalFacts.webdriver; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; openedMs = $openedMs; cursor = @{ still = $stillHandle; moved = $movedHandle; again = $againHandle }; mouseOpened = $mouseOpened; backDeadlineExitMs = $backExitMs; backWatchRan = $backWatchRan; watchKeysRan = $watchKeysRan; watchKeys = $watchKeys; episodePromptsRan = $episodePromptsRan; episodePrompts = $promptResult; episodePromptGaps = @($promptGaps) }
+$summary = [ordered]@{ entries = $finalFacts.entries; keydown = $finalFacts.keydown; webdriver = $finalFacts.webdriver; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; openedMs = $openedMs; cursor = @{ still = $stillHandle; moved = $movedHandle; again = $againHandle }; mouseOpened = $mouseOpened; backDeadlineExitMs = $backExitMs; backWatchRan = $backWatchRan; watchKeysRan = $watchKeysRan; watchKeysNotApplicable = $watchKeysNotApplicable; watchKeys = $watchKeys; episodePromptsRan = $episodePromptsRan; episodePrompts = $promptResult; episodePromptGaps = @($promptGaps) }
 
 # 17. Restart on the same copy, whose key has to survive it, and at the very end a copy without a session.
 Enter-Step -Id '17' -Title 'restart'

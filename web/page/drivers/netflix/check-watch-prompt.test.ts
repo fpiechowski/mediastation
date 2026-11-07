@@ -1,0 +1,231 @@
+// @vitest-environment jsdom
+// Strażnik przycisków odtwarzacza z kroku 14 `tools/check-netflix-dpad.ps1` (wpis 34) przy regule produktu R5: OK na pokazanym
+// przycisku pominięcia klika go (driver), a strażnik zapisuje to pokazanie i zatrzymuje klik, zanim dojdzie do handlera przycisku.
+// Wyrażenia są czytane z `tools/check-netflix-dpad/page-expressions.ps1`, więc test sprawdza ten sam tekst, który kontrola wysyła na stronę.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import pageExpressions from '../../../../tools/check-netflix-dpad/page-expressions.ps1?raw';
+import type { DriverApi } from '../../runtime/driver';
+import { createFocusEngine } from '../../runtime/focus';
+import { netflixDriver } from './driver';
+import nextFixture from './fixtures/watch-next-episode.html?raw';
+import skipFixture from './fixtures/watch-skip-intro.html?raw';
+import stillWatchingFixture from './fixtures/watch-still-watching.html?raw';
+import watchFixture from './fixtures/watch.html?raw';
+
+const SKIP = '[data-uia="player-skip-intro"]';
+
+/** Treść here-stringu `$Name = @' ... '@` z pliku PowerShella. */
+function hereString(source: string, name: string): string {
+  const match = new RegExp(String.raw`^\$${name} = @'\r?\n([\s\S]*?)\r?\n'@`, 'm').exec(source);
+  if (match === null) throw new Error(`no here-string $${name} in tools/check-netflix-dpad/page-expressions.ps1`);
+  return match[1]!;
+}
+
+const guardExpression = hereString(pageExpressions, 'WatchPromptGuardTemplate');
+const stateExpression = hereString(pageExpressions, 'WatchPromptStateExpression');
+
+interface GuardState {
+  seenAt: number | null;
+  uia: string | null;
+  t: number | null;
+  stopped: number;
+}
+
+// Pośredni `eval`: wyrażenie biegnie w zasięgu globalnym jak `Runtime.evaluate`, z oknem jsdom i fałszywymi timerami.
+const evaluate = (expression: string): unknown => (0, eval)(expression);
+const guardState = () => JSON.parse(evaluate(stateExpression) as string) as GuardState | null;
+
+const rect = (left: number, top: number, width: number, height = 40) => ({ left, right: left + width, top, bottom: top + height, width, height, x: left, y: top }) as DOMRect;
+
+function load(html: string, path: string): void {
+  document.documentElement.innerHTML = new DOMParser().parseFromString(html, 'text/html').documentElement.innerHTML;
+  window.history.replaceState(null, '', path);
+  // Przyciski w ekranie; jsdom nie liczy układu.
+  [...document.querySelectorAll('button, [role="button"]')].forEach((element, index) => {
+    (element as HTMLElement).getBoundingClientRect = () => rect(20 + (index % 8) * 200, 500, 150);
+  });
+}
+
+function driverApi(): DriverApi & { trusted: string[] } {
+  const trusted: string[] = [];
+  return {
+    document,
+    focus: createFocusEngine(window),
+    history: window.history,
+    navigate: () => {},
+    reloadPaused: () => false,
+    trustedKey: (key) => trusted.push(key),
+    trusted,
+  };
+}
+
+type GuardHolder = { msWatchPromptTimer?: ReturnType<typeof setInterval>; msWatchPromptClick?: EventListener; msWatchPrompt?: unknown };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  window.innerWidth = 1899;
+});
+
+afterEach(() => {
+  const holder = console.info as unknown as GuardHolder;
+  if (holder.msWatchPromptTimer !== undefined) clearInterval(holder.msWatchPromptTimer);
+  if (holder.msWatchPromptClick !== undefined) window.removeEventListener('click', holder.msWatchPromptClick, true);
+  delete holder.msWatchPromptTimer;
+  delete holder.msWatchPromptClick;
+  delete holder.msWatchPrompt;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('strażnik przycisków odtwarzacza kroku 14', () => {
+  it('czołówka: OK drivera klika `player-skip-intro`, strażnik ma `uia`, `t` i `stopped` 1, a handler przycisku nie dostał kliku', () => {
+    load(skipFixture, '/watch/1');
+    const video = document.querySelector('video')!;
+    Object.defineProperty(video, 'paused', { configurable: true, value: false });
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 87.13 });
+    const button = document.querySelector<HTMLElement>(SKIP)!;
+    const handler = vi.fn();
+    button.addEventListener('click', handler);
+    const bubbled = vi.fn();
+    document.addEventListener('click', bubbled);
+
+    expect(evaluate(guardExpression)).toBe(true);
+    const api = driverApi();
+    netflixDriver.onAction('ok', api);
+    document.removeEventListener('click', bubbled);
+
+    // Reguła produktu (R5): ring na przycisku i klik w niego zamiast `Space`.
+    expect(api.focus.current()).toBe(button);
+    expect(api.trusted).toEqual([]);
+    // Zasada kontroli: klik zatrzymany w capture na `window`.
+    expect(handler).not.toHaveBeenCalled();
+    expect(bubbled).not.toHaveBeenCalled();
+    const state = guardState()!;
+    expect(state.uia).toBe('player-skip-intro');
+    expect(state.stopped).toBe(1);
+    expect(state.seenAt).not.toBeNull();
+    expect(state.t).toBe(87.13);
+  });
+
+  it('czołówka bez klawisza: interwał zapisuje pokazany przycisk, 0 zatrzymanych klików', () => {
+    load(skipFixture, '/watch/1');
+    evaluate(guardExpression);
+    expect(guardState()!.seenAt).toBeNull();
+
+    vi.advanceTimersByTime(60);
+
+    const state = guardState()!;
+    expect(state.uia).toBe('player-skip-intro');
+    expect(state.seenAt).not.toBeNull();
+    expect(state.stopped).toBe(0);
+  });
+
+  it('ukryty przycisk (`visibility: hidden`): nic nie zapisane', () => {
+    load(skipFixture, '/watch/1');
+    document.querySelector<HTMLElement>(SKIP)!.style.setProperty('visibility', 'hidden');
+    evaluate(guardExpression);
+
+    vi.advanceTimersByTime(200);
+
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0 });
+  });
+
+  it('`watch.html` bez przycisku: OK to `Space`, `seenAt` null, `stopped` 0', () => {
+    load(watchFixture, '/watch/1');
+    const video = document.querySelector('video')!;
+    Object.defineProperty(video, 'paused', { configurable: true, value: false });
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    netflixDriver.onAction('ok', api);
+    vi.advanceTimersByTime(200);
+
+    expect(api.trusted).toEqual(['Space']);
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0 });
+  });
+
+  it('ponowne wywołanie zastępuje poprzedniego strażnika: świeży stan i jeden słuchacz', () => {
+    load(skipFixture, '/watch/1');
+    evaluate(guardExpression);
+    vi.advanceTimersByTime(60);
+    expect(guardState()!.seenAt).not.toBeNull();
+
+    document.querySelector(SKIP)!.remove();
+    evaluate(guardExpression);
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0 });
+
+    const other = document.createElement('button');
+    other.setAttribute('data-uia', 'player-skip-recap');
+    other.getBoundingClientRect = () => rect(2000, 500, 150);
+    document.body.append(other);
+    other.click();
+
+    expect(guardState()!.stopped).toBe(1);
+  });
+
+  it('button out of view: the driver does not take it (OK is `Space`), and a click on it is stopped but not noted', () => {
+    load(skipFixture, '/watch/1');
+    const video = document.querySelector('video')!;
+    Object.defineProperty(video, 'paused', { configurable: true, value: false });
+    const button = document.querySelector<HTMLElement>(SKIP)!;
+    button.getBoundingClientRect = () => rect(2000, 500, 150);
+    const handler = vi.fn();
+    button.addEventListener('click', handler);
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    netflixDriver.onAction('ok', api);
+    vi.advanceTimersByTime(200);
+    expect(api.trusted).toEqual(['Space']);
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0 });
+
+    // A click outside the product rule: the account does not skip, but there is no "not applicable", so the step counts the missing `Space` as a problem.
+    button.click();
+    expect(handler).not.toHaveBeenCalled();
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 1 });
+  });
+
+  it('„Czy nadal oglądasz?” (nakładka, R18): OK drivera klika przycisk nakładki, strażnik go nie widzi i nie zatrzymuje', () => {
+    load(stillWatchingFixture, '/watch/1');
+    const button = document.querySelector<HTMLElement>('[data-uia="interrupt-autoplay-continue"]')!;
+    const handler = vi.fn();
+    button.addEventListener('click', handler);
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    // Pierwszy klawisz stawia ring na głównej akcji, a OK z ringiem ją klika.
+    netflixDriver.onAction('ok', api);
+    netflixDriver.onAction('ok', api);
+    vi.advanceTimersByTime(200);
+
+    expect(api.focus.current()).toBe(button);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0 });
+  });
+
+  it('następny odcinek: strażnik zapisuje `next-episode-seamless-button*` i zatrzymuje jego klik, a klik napisów przechodzi', () => {
+    load(nextFixture, '/watch/1');
+    const next = document.querySelector<HTMLElement>('[data-uia^="next-episode-seamless-button"]')!;
+    const credits = document.querySelector<HTMLElement>('[data-uia="watch-credits-seamless-button"]')!;
+    const nextHandler = vi.fn();
+    const creditsHandler = vi.fn();
+    next.addEventListener('click', nextHandler);
+    credits.addEventListener('click', creditsHandler);
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    netflixDriver.onAction('ok', api);
+    credits.click();
+
+    expect(api.focus.current()).toBe(next);
+    expect(nextHandler).not.toHaveBeenCalled();
+    expect(creditsHandler).toHaveBeenCalledTimes(1);
+    const state = guardState()!;
+    expect(state.uia).toBe('next-episode-seamless-button-draining');
+    expect(state.stopped).toBe(1);
+  });
+
+  it('dokument bez strażnika: stan null', () => {
+    expect(guardState()).toBeNull();
+  });
+});

@@ -4,11 +4,29 @@
 
      14. Keys on /watch, only with `a[data-uia="progress-card"]`: /watch/<jbv> of that card, `pageScreen watch`. Not through OK on
          `play-button`, because the one run that did started its episode at 0 on the real account (evidence 20261101-000340). Without the
-         card a "not applicable" entry in the evidence, the exit code stays, and `summary.watchKeysRan` and the verdict say so. The probe
-         reads only `paused`, `t`, `readyState`, the rings and `keydown`, and the evidence gets numbers and booleans. The step ends
-         within 10 s of where it started, so the position of the account can move by that much.
+         card a "not applicable" entry in the evidence, the exit code stays, and `summary.watchKeysRan`, `summary.watchKeysNotApplicable`
+         and the verdict say so. The probe reads only `paused`, `t`, `readyState`, the rings, `keydown` and the `data-uia` of the
+         player's buttons, and the evidence gets numbers, booleans and those `data-uia`. Before and after each press a `watch-keys-dom`
+         record holds what the driver sees (`prompts`, `overlay`, `controls`, `ring`, `t`, `paused`). The step ends within 10 s of where it
+         started, so the position of the account can move by that much.
          A seek lands on the key frame at or before its target, and key frames can be almost 10 s apart, so a right skip is at most
          about 10 s and a left skip at least about 10 s, up to about 20 s.
+         Right after `pageScreen watch` a guard goes on the page: it notes the first skip or next-episode button (`PROMPTS` of the
+         driver) shown in `watch-video` and stops every click on one, so the account does not skip its intro. Where such a button
+         shows, the ring stands on it and OK clicks it (R5), so the keys measure no pause and no skip any more; step 15 checks that
+         branch. The guard is read before and after each press and before the assertions of each part from a to f: once it saw a
+         button, the rest of the step is not applicable, the problems of the press that showed it do not count (except its
+         delivery to the page, which no button changes), a `watch-keys-not-applicable` entry (`at`, `uia`, `t`, `t0`) goes to the
+         evidence, the arrows bring the position back within 10 s of t0 (the paused position of c, or before c where a started),
+         `keydown` is zeroed and /browse with cards leaves the player. "Not applicable" by itself leaves the exit code unchanged; a
+         way back that ends more than 10 s from t0 is still a problem. A next-episode button gets no way back (`returnSkipped`,
+         with the `exitOffset` from t0 at which the player is left): its countdown starts the next episode within 5-10 s, also
+         when paused. A click on a button of `PROMPTS` that is not shown is stopped but not noted, so the press misses its trusted
+         key as a problem. A ring on a button outside `PROMPTS` (an overlay, R18) is still a problem.
+         A part's own read of the guard is `<press>-assert`, the reads around a press `<press>-before` and `<press>`; a read that
+         fails leaves a `watch-keys-guard-unreadable` record, a guard put in again on a new document a `watch-keys-guard-reinstalled`
+         record, and each way back ends with a `watch-keys-dom` record `<step>-back`. Self-test without Netflix: tools/check-watch-keys-prompt.ps1, next
+         to tools/check-dpad-verdict.ps1; run both after a change of this step.
          a. Within 30 s: `video`, `readyState` >= 3, `paused` false, `t` grows.
          b. OK: within 3 s `paused` true, `trustedKeyDispatched {key: Space}` +1, `keydown` +1. For 2 s `t` stands (0.5 s). Screenshot
             `watch-keys.png`.
@@ -32,15 +50,89 @@ function Get-DispatchedOf {
     return @(Get-RunEntries -ProcessId $App.Id -Msg 'trustedKeyDispatched' | Where-Object { $_.data.key -ceq $Key }).Count
 }
 
+function Save-WatchDom {
+    # AC 1 of story 7.34: what the driver sees at the moment of each press of this step, so a red run names its cause.
+    param([string]$Stage)
+    try { $dom = (Invoke-PageEvaluate -Expression $WatchDomExpression) | ConvertFrom-Json } catch { $dom = "unreadable: $($_.Exception.Message)" }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-dom'; at = $Stage; dom = $dom })
+}
+
+function Assert-NoWatchPrompt {
+    # Throws the marker `watch-prompt:` once the guard saw a button of `PROMPTS`; the catch of the step turns it into "not applicable".
+    # A document without the guard came after it went in (a redirect), so the guard goes in again, with nothing seen.
+    param([string]$Step)
+    try { $state = (Invoke-PageEvaluate -Expression $WatchPromptStateExpression) | ConvertFrom-Json }
+    catch {
+        # Not read is not "no button": the trace says which press went unguarded.
+        Note "watch-keys: the guard could not be read at ${Step}: $($_.Exception.Message)"
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-guard-unreadable'; at = $Step; error = $_.Exception.Message })
+        return
+    }
+    if ($null -eq $state) {
+        Note "watch-keys: no guard on the page at $Step, a new document; the guard goes in again"
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-guard-reinstalled'; at = $Step })
+        [void](Invoke-PageEvaluate -Expression $WatchPromptGuardExpression)
+        return
+    }
+    if ($null -eq $state.seenAt) { return }
+    $script:watchPrompt = [ordered]@{ at = $Step; uia = [string]$state.uia; t = $state.t; stopped = [int]$state.stopped }
+    throw "watch-prompt: $($state.uia) at $Step"
+}
+
+function Press-WatchKeyDom {
+    # Press-WatchKey of helpers.ps1 (step 15 keeps it as it is), with the driver's view of /watch just before and just after the
+    # press, and the guard read before the press and after it, ahead of its own assertion: the problems of a press that showed a
+    # button of `PROMPTS` do not count.
+    param($App, [string]$Key, [string]$Trusted = '', [string]$Step)
+    Save-WatchDom -Stage "$Step-before"
+    Assert-NoWatchPrompt -Step "$Step-before"
+    $deliveredBefore = Get-Count -App $App -Msg 'pageActionDelivered'
+    $dispatchedBefore = Get-Count -App $App -Msg 'trustedKeyDispatched'
+    Note "injected $Key, $Step"
+    Send-Key -Vk $vks[$Key]
+    Assert-OneDelivered -App $App -Key $Key -Before $deliveredBefore -Step $Step
+    if ($Trusted.Length -gt 0) { [void](Wait-For -Seconds 3 -Condition { (Get-Count -App $App -Msg 'trustedKeyDispatched') -gt $dispatchedBefore }) }
+    else { Start-Sleep -Milliseconds 500 }
+    Save-WatchDom -Stage "$Step-after"
+    Assert-NoWatchPrompt -Step $Step
+    $new = @(Get-RunEntries -ProcessId $App.Id -Msg 'trustedKeyDispatched' | Select-Object -Skip $dispatchedBefore)
+    $expected = if ($Trusted.Length -gt 0) { 1 } else { 0 }
+    if ($new.Count -ne $expected -or ($expected -eq 1 -and $new[0].data.key -cne $Trusted)) { Problem "${Step}: trustedKeyDispatched x$($new.Count), keys [$(($new | ForEach-Object { $_.data.key }) -join ', ')], expected $expected of '$Trusted'" }
+}
+
+function Restore-WatchPosition {
+    # Back to $Target in a closed loop, because a left skip can be up to 20 s, so counting the presses does not return to the start:
+    # left while `t` > $Target + 10 and right while `t` < $Target - 10, waiting for each seek, at most 12 presses.
+    param($App, [double]$Target, [string]$Step)
+    $returnMark = Get-Count -App $App -Msg 'trustedKeyDispatched'
+    $presses = 0
+    while ($presses -lt 12) {
+        $now = [double](Get-WatchProbe).t
+        if ($now -gt ($Target + 10)) { $returnKey = 'left' } elseif ($now -lt ($Target - 10)) { $returnKey = 'right' } else { break }
+        Send-Key -Vk $vks[$returnKey]
+        $presses++
+        [void](Wait-For -Seconds 3 -Condition { [math]::Abs([double](Get-WatchProbe).t - $now) -ge 5 })
+    }
+    # A way back into an intro shows a button the problems below would not name.
+    Save-WatchDom -Stage "$Step-back"
+    if (-not (Wait-For -Seconds 5 -Condition { ((Get-Count -App $App -Msg 'trustedKeyDispatched') - $returnMark) -ge $presses })) { Problem "${Step}: fewer than $presses trustedKeyDispatched for the way back within 5 s" }
+    $offset = [math]::Round([double](Get-WatchProbe).t - $Target, 2)
+    if ([math]::Abs($offset) -gt 10) { Problem "${Step}: $offset s from t0 after $presses presses, expected within 10" }
+    return [pscustomobject]@{ presses = $presses; offset = $offset }
+}
+
 # 14. Keys on /watch, on a progress-card only: another title would reach the account's history.
 Enter-Step -Id '14' -Title 'watch keys'
 $watchKeysRan = $false
+$watchKeysNotApplicable = $null
 $watchKeys = $null
+$script:watchPrompt = $null
 [void](Wait-For -Seconds 8 -Condition { try { (Invoke-PageEvaluate -Expression "!!document.querySelector('a[data-uia=""progress-card""]')") -eq $true } catch { $false } })
 $watchJbv = Invoke-PageEvaluate -Expression "(()=>{const a=document.querySelector('a[data-uia=""progress-card""]');return a?new URL(a.href).searchParams.get('jbv'):null;})()"
 if ([string]::IsNullOrEmpty($watchJbv)) {
     Note 'watch-keys: not applicable, no progress-card'
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys'; notApplicable = 'no progress-card, so no title starts' })
+    $watchKeysNotApplicable = 'no progress-card'
 }
 else {
     $screensBefore = Get-Count -App $app -Msg 'pageScreen'
@@ -49,154 +141,201 @@ else {
     Open-Address -Path "/watch/$watchJbv" -Step 'watch-keys'
     Wait-PageScreen -App $app -Before $screensBefore -Name 'watch' -Step 'watch-keys'
     Confirm-Recorder
+    # The guard of the player's buttons, before any key: a skip button shown at the start is noted and its click stopped. After
+    # Confirm-Recorder, because a recorder put in afterwards replaces console.info and would orphan the guard's state.
+    [void](Invoke-PageEvaluate -Expression $WatchPromptGuardExpression)
     Wait-AppFront -Window $window -Step 'watch-keys'
+    $watchStart = $null
+    $t0 = $null
 
-    # a. Playing. Without it the rest measures nothing, and only the state goes to the evidence.
-    $playing = Wait-For -Seconds 30 -Condition { try { Confirm-Recorder; $probe = Get-WatchProbe; $probe.readyState -ge 3 -and $probe.paused -eq $false } catch { $false } }
-    $probe = Get-WatchProbe
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-a'; probe = $probe })
-    if (-not $playing) {
-        Stop-IfBlocked
-        throw "watch-keys-a: not playing within 30 s: readyState $($probe.readyState), paused $($probe.paused)"
-    }
-    if (-not (Test-TimeGrows -From ([double]$probe.t) -Seconds 10)) {
-        Stop-IfBlocked
-        throw "watch-keys-a: t stands at $($probe.t)"
-    }
-    if ($probe.rings -ne 0) { Problem "watch-keys-a: $($probe.rings) rings" }
-
-    # b. OK pauses.
-    $keydownBefore = (Get-WatchProbe).keydown
-    Press-WatchKey -App $app -Key 'ok' -Trusted 'Space' -Step 'watch-keys-pause'
-    if (-not (Wait-For -Seconds 3 -Condition { (Get-WatchProbe).paused -eq $true })) { Problem 'watch-keys-pause: paused is not true within 3 s of OK' }
-    $paused = Get-WatchProbe
-    if ($paused.keydown -ne ($keydownBefore + 1)) { Problem "watch-keys-pause: keydown went from $keydownBefore to $($paused.keydown), expected +1" }
-    if ($paused.rings -ne 0) { Problem "watch-keys-pause: $($paused.rings) rings" }
-    Start-Sleep -Seconds 2
-    $still = Get-WatchProbe
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-pause'; before = $paused; after = $still })
-    if (-not (Test-Near -Value $still.t -Target $paused.t -Tolerance 0.5)) { Problem "watch-keys-pause: t went from $($paused.t) to $($still.t) on pause" }
-    Save-Evidence -Stage 'watch-keys' -Window $window
-
-    # c. Paused: the arrows skip and leave it paused, up and down do nothing.
-    # A seek lands on the key frame at or before its target, so the bounds are not symmetric: a right skip is at most about 10 s,
-    # and a left skip at least about 10 s and, with key frames almost 10 s apart, up to about 20 s. Together they still pin 10 s from both sides.
-    $t0 = [double]$still.t
-    Press-WatchKey -App $app -Key 'right' -Trusted 'ArrowRight' -Step 'watch-keys-paused-right'
-    if (-not (Wait-For -Seconds 5 -Condition { $t = [double](Get-WatchProbe).t; $t -gt ($t0 + 0.5) -and $t -le ($t0 + 10.5) })) { Problem "watch-keys-paused-right: t is $((Get-WatchProbe).t), expected above $($t0 + 0.5) and at most $($t0 + 10.5)" }
-    $skipped = Get-WatchProbe
-    $landed = [double]$skipped.t
-    Press-WatchKey -App $app -Key 'left' -Trusted 'ArrowLeft' -Step 'watch-keys-paused-left'
-    if (-not (Wait-For -Seconds 5 -Condition { $t = [double](Get-WatchProbe).t; $t -le [math]::Max(0.5, $landed - 9.5) -and $t -ge ($landed - 21) })) { Problem "watch-keys-paused-left: t is $((Get-WatchProbe).t), expected from $($landed - 21) to $($landed - 9.5)" }
-    $returnedTo = Get-WatchProbe
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-paused'; t0 = $t0; right = $skipped; left = $returnedTo })
-    if ($skipped.paused -ne $true -or $returnedTo.paused -ne $true) { Problem 'watch-keys-paused: the arrows ended the pause' }
-    foreach ($key in 'up', 'down') {
-        $before = Get-WatchProbe
-        Press-WatchKey -App $app -Key $key -Step "watch-keys-$key"
-        $after = Get-WatchProbe
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "watch-keys-$key"; before = $before; after = $after })
-        if (-not (Test-Near -Value $after.t -Target $before.t -Tolerance 0.5)) { Problem "watch-keys-${key}: t went from $($before.t) to $($after.t)" }
-        if ($after.paused -ne $true) { Problem "watch-keys-${key}: the pause ended" }
-        if ($after.rings -ne 0) { Problem "watch-keys-${key}: $($after.rings) rings" }
-        if ($after.keydown -ne $before.keydown) { Problem "watch-keys-${key}: keydown went from $($before.keydown) to $($after.keydown)" }
-    }
-
-    # d. OK resumes.
-    $before = Get-WatchProbe
-    Press-WatchKey -App $app -Key 'ok' -Step 'watch-keys-resume'
-    if (-not (Wait-For -Seconds 3 -Condition { (Get-WatchProbe).paused -eq $false })) { Problem 'watch-keys-resume: paused is not false within 3 s of OK' }
-    if ((Get-WatchProbe).keydown -ne $before.keydown) { Problem "watch-keys-resume: keydown went from $($before.keydown) to $((Get-WatchProbe).keydown), expected no key: OK on a paused video is video.play()" }
-    if (-not (Test-TimeGrows -From ([double]$before.t) -Seconds 10)) { Problem "watch-keys-resume: t stands at $($before.t)" }
-
-    # e. Playing: the jump is what is left over the time passed, with the key-frame bounds of step c.
-    foreach ($skip in @(@{ key = 'right'; trusted = 'ArrowRight'; bounds = 'above 0 and at most 11' }, @{ key = 'left'; trusted = 'ArrowLeft'; bounds = 'from -21 to -9' })) {
-        $from = [double](Get-WatchProbe).t
-        $clock = [System.Diagnostics.Stopwatch]::StartNew()
-        Press-WatchKey -App $app -Key $skip.key -Trusted $skip.trusted -Step "watch-keys-playing-$($skip.key)"
-        $jumped = Wait-For -Seconds 5 -Condition {
-            $over = [double](Get-WatchProbe).t - $from - $clock.Elapsed.TotalSeconds
-            if ($skip.key -ceq 'right') { $over -gt 0 -and $over -le 11 } else { $over -ge -21 -and ($over -le -9 -or [double](Get-WatchProbe).t -le 0.5 + $clock.Elapsed.TotalSeconds) }
-        }
-        $over = [math]::Round([double](Get-WatchProbe).t - $from - $clock.Elapsed.TotalSeconds, 2)
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "watch-keys-playing-$($skip.key)"; overPassed = $over; jumped = $jumped })
-        if (-not $jumped) { Problem "watch-keys-playing-$($skip.key): $over s over the time passed, expected $($skip.bounds)" }
-    }
-
-    # f. Held right: one key for each action, then back to t0. In `finally`: a key left down would keep repeating.
-    $from = [double](Get-WatchProbe).t
-    $actionsMark = Get-Count -App $app -Msg 'action'
-    $rightMark = Get-DispatchedOf -App $app -Key 'ArrowRight'
-    $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $series = New-Object System.Collections.Generic.List[object]
-    $series.Add([pscustomobject]@{ s = 0; dt = 0 })
-    Note 'injected right, held for 1200 ms'
     try {
-        Send-KeyDown -Vk $vks['right']
-        while ($clock.ElapsedMilliseconds -lt 1200) {
+        # a. Playing. Without it the rest measures nothing, and only the state goes to the evidence.
+        $playing = Wait-For -Seconds 30 -Condition { try { Confirm-Recorder; $probe = Get-WatchProbe; $probe.readyState -ge 3 -and $probe.paused -eq $false } catch { $false } }
+        $probe = Get-WatchProbe
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-a'; probe = $probe })
+        Save-WatchDom -Stage 'watch-keys-a'
+        if (-not $playing) {
+            Stop-IfBlocked
+            throw "watch-keys-a: not playing within 30 s: readyState $($probe.readyState), paused $($probe.paused)"
+        }
+        $watchStart = [double]$probe.t
+        if (-not (Test-TimeGrows -From ([double]$probe.t) -Seconds 10)) {
+            Stop-IfBlocked
+            throw "watch-keys-a: t stands at $($probe.t)"
+        }
+        Assert-NoWatchPrompt -Step 'watch-keys-a'
+        if ($probe.rings -ne 0) { Problem "watch-keys-a: $($probe.rings) rings" }
+
+        # b. OK pauses.
+        $keydownBefore = (Get-WatchProbe).keydown
+        Press-WatchKeyDom -App $app -Key 'ok' -Trusted 'Space' -Step 'watch-keys-pause'
+        $pausedInTime = Wait-For -Seconds 3 -Condition { (Get-WatchProbe).paused -eq $true }
+        $paused = Get-WatchProbe
+        Assert-NoWatchPrompt -Step 'watch-keys-pause-assert'
+        if (-not $pausedInTime) { Problem 'watch-keys-pause: paused is not true within 3 s of OK' }
+        if ($paused.keydown -ne ($keydownBefore + 1)) { Problem "watch-keys-pause: keydown went from $keydownBefore to $($paused.keydown), expected +1" }
+        if ($paused.rings -ne 0) { Problem "watch-keys-pause: $($paused.rings) rings" }
+        Start-Sleep -Seconds 2
+        $still = Get-WatchProbe
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-pause'; before = $paused; after = $still })
+        Assert-NoWatchPrompt -Step 'watch-keys-pause-still'
+        if (-not (Test-Near -Value $still.t -Target $paused.t -Tolerance 0.5)) { Problem "watch-keys-pause: t went from $($paused.t) to $($still.t) on pause" }
+        Save-Evidence -Stage 'watch-keys' -Window $window
+
+        # c. Paused: the arrows skip and leave it paused, up and down do nothing.
+        # A seek lands on the key frame at or before its target, so the bounds are not symmetric: a right skip is at most about 10 s,
+        # and a left skip at least about 10 s and, with key frames almost 10 s apart, up to about 20 s. Together they still pin 10 s from both sides.
+        $t0 = [double]$still.t
+        Press-WatchKeyDom -App $app -Key 'right' -Trusted 'ArrowRight' -Step 'watch-keys-paused-right'
+        $rightInTime = Wait-For -Seconds 5 -Condition { $t = [double](Get-WatchProbe).t; $t -gt ($t0 + 0.5) -and $t -le ($t0 + 10.5) }
+        $skipped = Get-WatchProbe
+        $landed = [double]$skipped.t
+        Assert-NoWatchPrompt -Step 'watch-keys-paused-right-assert'
+        if (-not $rightInTime) { Problem "watch-keys-paused-right: t is $((Get-WatchProbe).t), expected above $($t0 + 0.5) and at most $($t0 + 10.5)" }
+        Press-WatchKeyDom -App $app -Key 'left' -Trusted 'ArrowLeft' -Step 'watch-keys-paused-left'
+        $leftInTime = Wait-For -Seconds 5 -Condition { $t = [double](Get-WatchProbe).t; $t -le [math]::Max(0.5, $landed - 9.5) -and $t -ge ($landed - 21) }
+        $returnedTo = Get-WatchProbe
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-paused'; t0 = $t0; right = $skipped; left = $returnedTo })
+        Assert-NoWatchPrompt -Step 'watch-keys-paused-left-assert'
+        if (-not $leftInTime) { Problem "watch-keys-paused-left: t is $((Get-WatchProbe).t), expected from $($landed - 21) to $($landed - 9.5)" }
+        if ($skipped.paused -ne $true -or $returnedTo.paused -ne $true) { Problem 'watch-keys-paused: the arrows ended the pause' }
+        foreach ($key in 'up', 'down') {
+            $before = Get-WatchProbe
+            Press-WatchKeyDom -App $app -Key $key -Step "watch-keys-$key"
+            $after = Get-WatchProbe
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "watch-keys-$key"; before = $before; after = $after })
+            Assert-NoWatchPrompt -Step "watch-keys-$key-assert"
+            if (-not (Test-Near -Value $after.t -Target $before.t -Tolerance 0.5)) { Problem "watch-keys-${key}: t went from $($before.t) to $($after.t)" }
+            if ($after.paused -ne $true) { Problem "watch-keys-${key}: the pause ended" }
+            if ($after.rings -ne 0) { Problem "watch-keys-${key}: $($after.rings) rings" }
+            if ($after.keydown -ne $before.keydown) { Problem "watch-keys-${key}: keydown went from $($before.keydown) to $($after.keydown)" }
+        }
+
+        # d. OK resumes.
+        $before = Get-WatchProbe
+        Press-WatchKeyDom -App $app -Key 'ok' -Step 'watch-keys-resume'
+        $resumedInTime = Wait-For -Seconds 3 -Condition { (Get-WatchProbe).paused -eq $false }
+        $resumed = Get-WatchProbe
+        $grows = Test-TimeGrows -From ([double]$before.t) -Seconds 10
+        Assert-NoWatchPrompt -Step 'watch-keys-resume-assert'
+        if (-not $resumedInTime) { Problem 'watch-keys-resume: paused is not false within 3 s of OK' }
+        if ($resumed.keydown -ne $before.keydown) { Problem "watch-keys-resume: keydown went from $($before.keydown) to $($resumed.keydown), expected no key: OK on a paused video is video.play()" }
+        if (-not $grows) { Problem "watch-keys-resume: t stands at $($before.t)" }
+
+        # e. Playing: the jump is what is left over the time passed, with the key-frame bounds of step c.
+        foreach ($skip in @(@{ key = 'right'; trusted = 'ArrowRight'; bounds = 'above 0 and at most 11' }, @{ key = 'left'; trusted = 'ArrowLeft'; bounds = 'from -21 to -9' })) {
+            $from = [double](Get-WatchProbe).t
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            Press-WatchKeyDom -App $app -Key $skip.key -Trusted $skip.trusted -Step "watch-keys-playing-$($skip.key)"
+            $jumped = Wait-For -Seconds 5 -Condition {
+                $over = [double](Get-WatchProbe).t - $from - $clock.Elapsed.TotalSeconds
+                if ($skip.key -ceq 'right') { $over -gt 0 -and $over -le 11 } else { $over -ge -21 -and ($over -le -9 -or [double](Get-WatchProbe).t -le 0.5 + $clock.Elapsed.TotalSeconds) }
+            }
+            $over = [math]::Round([double](Get-WatchProbe).t - $from - $clock.Elapsed.TotalSeconds, 2)
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "watch-keys-playing-$($skip.key)"; overPassed = $over; jumped = $jumped })
+            Assert-NoWatchPrompt -Step "watch-keys-playing-$($skip.key)-assert"
+            if (-not $jumped) { Problem "watch-keys-playing-$($skip.key): $over s over the time passed, expected $($skip.bounds)" }
+        }
+
+        # f. Held right: one key for each action, then back to t0. In `finally`: a key left down would keep repeating.
+        $from = [double](Get-WatchProbe).t
+        $actionsMark = Get-Count -App $app -Msg 'action'
+        $rightMark = Get-DispatchedOf -App $app -Key 'ArrowRight'
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $series = New-Object System.Collections.Generic.List[object]
+        $series.Add([pscustomobject]@{ s = 0; dt = 0 })
+        Save-WatchDom -Stage 'watch-keys-held-before'
+        Assert-NoWatchPrompt -Step 'watch-keys-held-before'
+        Note 'injected right, held for 1200 ms'
+        try {
+            Send-KeyDown -Vk $vks['right']
+            while ($clock.ElapsedMilliseconds -lt 1200) {
+                $series.Add([pscustomobject]@{ s = [math]::Round($clock.Elapsed.TotalSeconds, 3); dt = [math]::Round([double](Get-WatchProbe).t - $from, 2) })
+                Start-Sleep -Milliseconds 40
+            }
+        }
+        finally { Send-KeyUp -Vk $vks['right'] }
+        while ($clock.ElapsedMilliseconds -lt 4000) {
             $series.Add([pscustomobject]@{ s = [math]::Round($clock.Elapsed.TotalSeconds, 3); dt = [math]::Round([double](Get-WatchProbe).t - $from, 2) })
-            Start-Sleep -Milliseconds 40
+            Start-Sleep -Milliseconds 80
         }
-    }
-    finally { Send-KeyUp -Vk $vks['right'] }
-    while ($clock.ElapsedMilliseconds -lt 4000) {
-        $series.Add([pscustomobject]@{ s = [math]::Round($clock.Elapsed.TotalSeconds, 3); dt = [math]::Round([double](Get-WatchProbe).t - $from, 2) })
-        Start-Sleep -Milliseconds 80
-    }
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-held-series'; series = $series.ToArray() })
-    $heldActions = @(Get-RunEntries -ProcessId $app.Id -Msg 'action' | Select-Object -Skip $actionsMark | Where-Object { $_.data.kind -ceq 'right' }).Count
-    [void](Wait-For -Seconds 5 -Condition { ((Get-DispatchedOf -App $app -Key 'ArrowRight') - $rightMark) -ge $heldActions })
-    $heldKeys = (Get-DispatchedOf -App $app -Key 'ArrowRight') - $rightMark
-    # The player takes a skip about every 0.6 s of the 8 keys a second it gets. Seconds do not count skips, because a skip lands on the key frame at or
-    # before its target (3.08 to 9.95 s measured), so the jumps of the series do. A jump never exceeds about 10 s per skip, so a merged one counts for more (17.5 s is 2).
-    $heldSkips = 0
-    $previous = $null
-    foreach ($sample in $series) {
-        if ($null -ne $previous) {
-            $jump = ($sample.dt - $previous.dt) - ($sample.s - $previous.s)
-            if ($jump -gt 1) { $heldSkips += [math]::Max(1, [int][math]::Ceiling(($jump - 0.5) / 10)) }
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-held-series'; series = $series.ToArray() })
+        $heldActions = @(Get-RunEntries -ProcessId $app.Id -Msg 'action' | Select-Object -Skip $actionsMark | Where-Object { $_.data.kind -ceq 'right' }).Count
+        [void](Wait-For -Seconds 5 -Condition { ((Get-DispatchedOf -App $app -Key 'ArrowRight') - $rightMark) -ge $heldActions })
+        $heldKeys = (Get-DispatchedOf -App $app -Key 'ArrowRight') - $rightMark
+        # The player takes a skip about every 0.6 s of the 8 keys a second it gets. Seconds do not count skips, because a skip lands on the key frame at or
+        # before its target (3.08 to 9.95 s measured), so the jumps of the series do. A jump never exceeds about 10 s per skip, so a merged one counts for more (17.5 s is 2).
+        $heldSkips = 0
+        $previous = $null
+        foreach ($sample in $series) {
+            if ($null -ne $previous) {
+                $jump = ($sample.dt - $previous.dt) - ($sample.s - $previous.s)
+                if ($jump -gt 1) { $heldSkips += [math]::Max(1, [int][math]::Ceiling(($jump - 0.5) / 10)) }
+            }
+            $previous = $sample
         }
-        $previous = $sample
+        $heldOver = [math]::Round((@($series | ForEach-Object { $_.dt - $_.s }) | Measure-Object -Maximum).Maximum, 2)
+        Assert-NoWatchPrompt -Step 'watch-keys-held'
+        if ($heldActions -lt 4) { Problem "watch-keys-held: $heldActions actions of right, expected at least 4" }
+        if ($heldKeys -ne $heldActions) { Problem "watch-keys-held: trustedKeyDispatched x$heldKeys for $heldActions actions" }
+        if ($heldSkips -lt 3) { Problem "watch-keys-held: $heldSkips skips in the series, at most $heldOver s over the time passed, expected at least 3 skips" }
+        $back = Restore-WatchPosition -App $app -Target $t0 -Step 'watch-keys-held'
+        $watchKeys = [ordered]@{ heldActions = $heldActions; heldKeys = $heldKeys; heldSkips = $heldSkips; heldOverPassed = $heldOver; returnPresses = $back.presses; returnOffset = $back.offset }
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-held'; result = $watchKeys })
+        Note ("held right: {0} actions, {1} trustedKeyDispatched, at most {2} s over the time passed; back in {3} presses, {4} s from t0" -f $heldActions, $heldKeys, $heldOver, $back.presses, $back.offset)
     }
-    $heldOver = [math]::Round((@($series | ForEach-Object { $_.dt - $_.s }) | Measure-Object -Maximum).Maximum, 2)
-    if ($heldActions -lt 4) { Problem "watch-keys-held: $heldActions actions of right, expected at least 4" }
-    if ($heldKeys -ne $heldActions) { Problem "watch-keys-held: trustedKeyDispatched x$heldKeys for $heldActions actions" }
-    if ($heldSkips -lt 3) { Problem "watch-keys-held: $heldSkips skips in the series, at most $heldOver s over the time passed, expected at least 3 skips" }
-    # Back in a closed loop, because a left skip can be up to 20 s, so counting the presses does not return to the start.
-    $returnMark = Get-Count -App $app -Msg 'trustedKeyDispatched'
-    $returnPresses = 0
-    while ($returnPresses -lt 12) {
-        $now = [double](Get-WatchProbe).t
-        if ($now -gt ($t0 + 10)) { $returnKey = 'left' } elseif ($now -lt ($t0 - 10)) { $returnKey = 'right' } else { break }
-        Send-Key -Vk $vks[$returnKey]
-        $returnPresses++
-        [void](Wait-For -Seconds 3 -Condition { [math]::Abs([double](Get-WatchProbe).t - $now) -ge 5 })
+    catch {
+        # Only the guard's marker; anything else, a not applicable of the page among it, is the run's.
+        if ($null -eq $script:watchPrompt -or -not $_.Exception.Message.StartsWith('watch-prompt:', [StringComparison]::Ordinal)) { throw }
+        $seen = $script:watchPrompt
+        # Before c the position to keep is where a found it playing.
+        $reference = if ($null -ne $t0) { $t0 } elseif ($null -ne $watchStart) { $watchStart } else { [double](Get-WatchProbe).t }
+        $seenT = if ($null -eq $seen.t) { 'unknown' } else { [string][math]::Round([double]$seen.t, 2) }
+        $watchKeysNotApplicable = "the player showed $($seen.uia) at $($seen.at) (t $seenT s), where OK goes to that button (R5), whose branch step 15 checks with -EpisodePrompts"
+        Note "watch-keys: not applicable from $($seen.at), $watchKeysNotApplicable; the guard stopped $($seen.stopped) click(s) on it"
+        $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-not-applicable'; at = $seen.at; uia = $seen.uia; t = $seen.t; t0 = $reference; stopped = $seen.stopped; returnPresses = $null; returnOffset = $null; returnSkipped = $null; exitOffset = $null }
+        if ($seen.uia -like 'next-episode-seamless-button*') {
+            # Its countdown starts the next episode within 5-10 s, also when paused (step 15), and the way back can take ~40 s:
+            # the player is left at once, so the account stays on this episode. Where it is left goes to the evidence, not to the
+            # problems: the 10 s bound gives way here to the next episode it would start.
+            $record.returnSkipped = 'next-episode button: its countdown starts the next episode within 5-10 s, so the player is left at once'
+            $exitT = (Get-WatchProbe).t
+            if ($null -ne $exitT) { $record.exitOffset = [math]::Round([double]$exitT - $reference, 2) }
+            Note "watch-keys: no way back, $($record.returnSkipped); left $($record.exitOffset) s from t0"
+        }
+        else {
+            $back = Restore-WatchPosition -App $app -Target $reference -Step 'watch-keys-not-applicable'
+            $record.returnPresses = $back.presses
+            $record.returnOffset = $back.offset
+            Note ("watch-keys: back in {0} presses, {1} s from t0" -f $back.presses, $back.offset)
+        }
+        Add-Jsonl -Record $record
+        # The player's keys are expected on this document, and step 16 reads the silence of the next one.
+        [void](Invoke-PageEvaluate -Expression 'console.info.msKeydown=0;true')
+        Open-BrowseWithCards -Window $window -Step 'watch-keys-end'
+        $watchKeysRan = $false
     }
-    if (-not (Wait-For -Seconds 5 -Condition { ((Get-Count -App $app -Msg 'trustedKeyDispatched') - $returnMark) -ge $returnPresses })) { Problem "watch-keys-held: fewer than $returnPresses trustedKeyDispatched for the way back within 5 s" }
-    $returnOffset = [math]::Round([double](Get-WatchProbe).t - $t0, 2)
-    if ([math]::Abs($returnOffset) -gt 10) { Problem "watch-keys-held: $returnOffset s from t0 after $returnPresses presses, expected within 10" }
-    $watchKeys = [ordered]@{ heldActions = $heldActions; heldKeys = $heldKeys; heldSkips = $heldSkips; heldOverPassed = $heldOver; returnPresses = $returnPresses; returnOffset = $returnOffset }
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-held'; result = $watchKeys })
-    Note ("held right: {0} actions, {1} trustedKeyDispatched, at most {2} s over the time passed; back in {3} presses, {4} s from t0" -f $heldActions, $heldKeys, $heldOver, $returnPresses, $returnOffset)
 
-    # g. The page asks by itself, the way a foreign page can.
-    $before = Get-WatchProbe
-    $screensBefore = Get-Count -App $app -Msg 'pageScreen'
-    $rejectedBefore = Get-Count -App $app -Msg 'trustedKeyRejected'
-    [void](Invoke-PageEvaluate -Expression "window.__msBridge(JSON.stringify({v:1,type:'trustedKey',id:null,payload:{key:'Escape'}}));true")
-    if (-not (Wait-For -Seconds 3 -Condition { (Get-Count -App $app -Msg 'trustedKeyRejected') -gt $rejectedBefore })) { Problem 'watch-keys-escape: no trustedKeyRejected within 3 s' }
-    Start-Sleep -Milliseconds 500
-    $after = Get-WatchProbe
-    $rejected = Get-Count -App $app -Msg 'trustedKeyRejected'
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-escape'; rejected = $rejected; keydownBefore = $before.keydown; keydownAfter = $after.keydown })
-    if ($rejected -ne 1) { Problem "watch-keys-escape: trustedKeyRejected x$rejected in the run, expected 1" }
-    if ($after.keydown -ne $before.keydown) { Problem "watch-keys-escape: keydown went from $($before.keydown) to $($after.keydown)" }
-    if ((Get-Count -App $app -Msg 'pageScreen') -ne $screensBefore) { Problem 'watch-keys-escape: a new pageScreen' }
+    if ($null -eq $watchKeysNotApplicable) {
+        # g. The page asks by itself, the way a foreign page can.
+        $before = Get-WatchProbe
+        $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+        $rejectedBefore = Get-Count -App $app -Msg 'trustedKeyRejected'
+        [void](Invoke-PageEvaluate -Expression "window.__msBridge(JSON.stringify({v:1,type:'trustedKey',id:null,payload:{key:'Escape'}}));true")
+        if (-not (Wait-For -Seconds 3 -Condition { (Get-Count -App $app -Msg 'trustedKeyRejected') -gt $rejectedBefore })) { Problem 'watch-keys-escape: no trustedKeyRejected within 3 s' }
+        Start-Sleep -Milliseconds 500
+        $after = Get-WatchProbe
+        $rejected = Get-Count -App $app -Msg 'trustedKeyRejected'
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-escape'; rejected = $rejected; keydownBefore = $before.keydown; keydownAfter = $after.keydown })
+        if ($rejected -ne 1) { Problem "watch-keys-escape: trustedKeyRejected x$rejected in the run, expected 1" }
+        if ($after.keydown -ne $before.keydown) { Problem "watch-keys-escape: keydown went from $($before.keydown) to $($after.keydown)" }
+        if ((Get-Count -App $app -Msg 'pageScreen') -ne $screensBefore) { Problem 'watch-keys-escape: a new pageScreen' }
 
-    # h. The player's keys are the only ones expected here. Open-Address reads this document's silence, and step 16 reads the next one's.
-    $dispatchedHere = (Get-Count -App $app -Msg 'trustedKeyDispatched') - $dispatchedStart
-    if ($after.keydown -ne $dispatchedHere) { Problem "watch-keys: the page saw keydown x$($after.keydown) for $dispatchedHere trustedKeyDispatched" }
-    [void](Invoke-PageEvaluate -Expression 'console.info.msKeydown=0;true')
-    Open-BrowseWithCards -Window $window -Step 'watch-keys-end'
-    $watchKeysRan = $true
+        # h. The player's keys are the only ones expected here. Open-Address reads this document's silence, and step 16 reads the next one's.
+        $dispatchedHere = (Get-Count -App $app -Msg 'trustedKeyDispatched') - $dispatchedStart
+        if ($after.keydown -ne $dispatchedHere) { Problem "watch-keys: the page saw keydown x$($after.keydown) for $dispatchedHere trustedKeyDispatched" }
+        [void](Invoke-PageEvaluate -Expression 'console.info.msKeydown=0;true')
+        Open-BrowseWithCards -Window $window -Step 'watch-keys-end'
+        $watchKeysRan = $true
+    }
 }

@@ -1245,3 +1245,35 @@ severity: low
 reason: "Outside MediaStation" is supported by trial 2 (Edge alone shows the symptom); only "the hub is the cause" is correlation. The level difference may mean HDCP 1.x through the converter vs 2.x direct; unchecked. A control needs the user at the screen and a restart per cold trial, so it is not worth a session while the direct-HDMI workaround holds. The cold-start variant "symptom on the profiles screen, picture does not return" (2026-11-07 09:59Z) was not reproduced; a repeat with a direct connection reopens 7.33.
 owner: none; only if the symptom returns with the screen on the UM760 HDMI port, or DW-144 becomes a story (the mitigation then needs this control first)
 status: open
+
+### DW-146: Krok 14 `tools/check-netflix-dpad.ps1` czyta strażnika tylko między naciśnięciami, więc przycisk następnego odcinka pokazany w czasie oczekiwań części e i f (do ok. 9 s) albo w drodze powrotnej po przycisku pominięcia może przetrwać swoje odliczanie 5-10 s, zanim krok opuści odtwarzacz.
+origin: przegląd niezależny 7.34, plan `tickets/epic-netflix-dpad/tickets/bug-na-watch-pierwsze-ok-nie-pauzuje-a-strzaki-nie-przewijaja-w-plan.md`, Independent review; 2026-11-07 (auto)
+location: tools/check-netflix-dpad/steps-14-watch-keys.ps1 (części e i f, Restore-WatchPosition, `catch` „nie dotyczy”)
+severity: low
+reason: Strażnik zatrzymuje klik w przycisk, ale nie jego odliczanie. Krok dochodzi do napisów końcowych tylko z `progress-card` najwyżej ok. 50 s przed nimi (przewinięcia przesuwają pozycję do przodu o najwyżej ok. 40 s przed powrotem); we wszystkich dotychczasowych przebiegach `progress-card` był w środku odcinka (t≈3280 s), a przycisk następnego odcinka w kroku 14 nie pokazał się ani razu. Poprawka (czytanie strażnika w długich oczekiwaniach i w drodze powrotnej albo wyjście z odtwarzacza ze strony) dokłada gałęzi do ścieżki, która nie biegła na żywo.
+owner: none; wraca, gdy przebieg kroku 14 pokaże przycisk następnego odcinka (`watch-keys-not-applicable` z `next-episode-seamless-button*`) albo `progress-card` konta stanie blisko napisów
+status: open
+
+### DW-147: Gdy strażnik kroku 14 zobaczy przycisk pominięcia albo następnego odcinka, krok „nie dotyczy” bez względu na to, co produkt robi na OK, więc przebieg bez `-EpisodePrompts` nie sprawdza gałęzi przycisku R5 ani w kroku 14, ani w kroku 15.
+origin: przegląd niezależny 7.34, plan `tickets/epic-netflix-dpad/tickets/bug-na-watch-pierwsze-ok-nie-pauzuje-a-strzaki-nie-przewijaja-w-plan.md`, Independent review; 2026-11-07 (auto)
+location: tools/check-netflix-dpad/steps-14-watch-keys.ps1 (`catch` „nie dotyczy”)
+severity: low
+reason: R5 pilnują testy Vitest produktu (`web/page/drivers/netflix/watch-prompts.test.ts`; `check-watch-prompt.test.ts` puszcza driver na strażnika), a na żywo krok 15 z `-EpisodePrompts`. Werdykt takiego przebiegu mówi to wprost: „the keys on /watch did not run (... whose branch step 15 checks with -EpisodePrompts)” i „the episode prompts did not run (no -EpisodePrompts)”. Sprawdzenie R5 w kroku 14 bez kosztu dla konta jest możliwe (OK przy przycisku pokazanym przed naciśnięciem: `stopped` >= 1, brak nowego `trustedKeyDispatched`, ring na przycisku), ale przycisk może też pokazać się zaraz po poprawnym `Space`, więc reguła potrzebuje najpierw dowodu na żywo o czasach.
+owner: none; decyzja razem z DW-146 albo przy pierwszym „nie dotyczy” kroku 14 na przycisku na żywo
+status: open
+
+### DW-148: Po kliku OK w `player-skip-intro` przy wstrzymanym wideo odtwarzacz Netflixa stał, a 8 `trustedKeyDispatched` trzymanej strzałki dało 0 przewinięć (S3, przebieg 2); nie wiadomo, czy to odtwarzacz Netflixa, czy MediaStation.
+origin: przegląd budowy 7.34 (`deferred` we frontmatter planu), przeniesione tu przez przegląd niezależny 7.34, plan `tickets/epic-netflix-dpad/tickets/bug-na-watch-pierwsze-ok-nie-pauzuje-a-strzaki-nie-przewijaja-w-plan.md`; 2026-11-07 (auto)
+location: web/page/drivers/netflix/driver.ts:526 (gałąź `prompt.click()` OK)
+severity: medium (unverified)
+reason: Dowody `netflix-dpad-evidence-20261106-222235`. Od 7.34 strażnik kroku 14 zatrzymuje ten klik, więc kontrola nie może już tego pokazać. Rozstrzygnie jeden przebieg z pozycją w czołówce: pauza, OK na przycisku pominięcia, potem strzałki. Kontrola sama nie ustawia takiego stanu konta, a przesunięcie prawdziwego konta w czołówkę to decyzja użytkownika.
+owner: none; Build lead albo odbiór epiki na UM760 decyduje, czy puścić ten scenariusz
+status: open
+
+### DW-149: `BrowserHostTests.Smoke_without_watch_fails_at_the_navigation_deadline_and_closes_the_browser` pada w pełnym `dotnet test` na UM760 (`navigationTimeout` zamiast oczekiwanego `errorScreen`), a sam przechodzi.
+origin: przegląd niezależny 7.34, plan `tickets/epic-netflix-dpad/tickets/bug-na-watch-pierwsze-ok-nie-pauzuje-a-strzaki-nie-przewijaja-w-plan.md`, Independent review; 2026-11-07 (auto)
+location: tests/MediaStation.Core.Tests/BrowserHostTests.Smoke.cs:209-230
+severity: medium
+reason: Ran on UM760 2026-11-07 po poprawkach przeglądu 7.34: pełny `dotnet test` miał 1 z 2711 testów czerwony w 3 z 4 przebiegów (pierwszy przeszedł), zawsze ten test; sam z `--filter` 5 z 5 zielonych. C# jest ten sam na gałęzi 7.34, jej merge-base 0ed2f5a i master 9a1bd96 (`git diff --stat` pusty dla `src/` i `tests/`), więc kontrola scalenia `dotnet test` jest czerwona także dla master. Prawdopodobnie wyścig pod obciążeniem: test wstawia wiązanie ekranu `error` i przesuwa sztuczny czas do terminu nawigacji, nie czekając na obsłużenie ekranu, więc termin może wygrać (niepotwierdzone). Nie wynika z 7.34 (tylko `tools/` i `web/`).
+owner: none; Build lead decyduje, czy do poprawki blokuje to scalenia
+status: open
