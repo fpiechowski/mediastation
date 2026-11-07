@@ -568,6 +568,7 @@ origin: migrated from legacy ledger ("n/a"), 2026-10-30; source plan `_bmad-outp
 location: n/a
 reason: Automated smoke on UM760 reports reliable monitor width/height but EnumDisplaySettings frequency/bits are unavailable; visual stability (no black/static flicker when launching Netflix from the tile) remains a manual whole-epic check.
 owner: odbiór epic-netflix-dpad na UM760, decyzja inception 2026-10-30; ten sam objaw co bug 23, od 2026-11-07 wpis 7.33 epic-netflix-dpad
+note: 2026-11-07 (auto), Sofia: 7.33 done (`0ed2f5a`), wynik `Source conflict:` w Notes ticketu 7.33: na monitorze DELL przez hub USB-C (HDMI z konwertera DP Alt Mode) zanik zaczyna się przy włączeniu HDCP przez PlayReady w Edge; ekran wprost na HDMI UM760 bez objawu. Wpis zostaje otwarty: S38 dotyczy TV, a połączenie TV (wprost czy przez hub) nie jest zapisane ani sprawdzone. Kolejny odbiór sprawdza go z obejściem (ekran wprost na HDMI UM760, połączenie zapisane w P0.5); objaw przy połączeniu wprost otwiera 7.33 na nowo.
 status: open
 
 ### DW-60: The startup ReportCurrent from the window-manager thread can be dropped, because the port starts before the loop is assigned to postsTo.
@@ -1227,4 +1228,20 @@ location: tools/check-browserhost-errors.ps1, tools/check-browserhost-reconnect.
 source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
 severity: medium
 reason: None of the six scripts calls Wait-ForegroundLock or sets LockPath, at 5a3e673 (0 matches each) and after 7.30; the other foreground checks do (`$lockReason = Wait-ForegroundLock` then `if ($lockReason) { Stop-CouldNotRun $lockReason }`). Pre-existing, not caused by 7.30; AGENTS.md's lock rule speaks of "the checks' Wait-ForegroundLock". The measurement has not been scheduled since 2026-11-05 (7.24). Found by blind-hunter in the 7.30 follow-up review.
+status: open
+
+### DW-144: After a wake over a USB-C hub with HDMI output, the screen stays dark while Edge holds its HDCP protected output; MediaStation only pauses and minimizes Netflix, so the picture returns only after closing Edge and replugging.
+origin: 7.33 result (bug 23), plan `tickets/epic-netflix-dpad/tickets/bug-ekran-gasnie-z-szumem-po-starcie-netflixa-i-wybudzeniu-plan.md`, "Wynik" and trial 4; 2026-11-07 (auto), Sofia
+location: n/a (product behaviour after `systemResumed`, AD-10)
+severity: low
+reason: Cause is outside MediaStation (HDCP authentication through the hub's DP→HDMI converter), and the user workaround (screen straight on the UM760 HDMI port) avoids it: trial 6 re-authenticated HDCP in about 3.4 s. A product mitigation, e.g. releasing the Edge protected output after `systemResumed` when the picture does not return, would be a product change with no test signal (the host cannot see the picture). Not a backlog ticket while the workaround holds.
+owner: none; decided at the next epic-netflix-dpad acceptance: if the user's TV or monitor must stay on a hub (S38 records the connection), Sofia turns this into a backlog story, otherwise it closes as not needed
+status: open
+
+### DW-145: The 7.33 attribution to the USB-C hub rests on one connection change (hub 4 trials, 3 with the symptom; direct HDMI 2 without), with no A-B-A control back on the hub, no other hub or cable, and an unexplained HDCP level (ProtectionLevel 1 through the hub, 2 direct).
+origin: independent review of 7.33, plan `tickets/epic-netflix-dpad/tickets/bug-ekran-gasnie-z-szumem-po-starcie-netflixa-i-wybudzeniu-plan.md`, Auto Run Result ("Ograniczenia dowodu") and "Wynik"; 2026-11-07 (auto), Sofia
+location: n/a (UM760 with the user at the screen; `tools/bug23-monitor.ps1`, traces in `%LOCALAPPDATA%\MediaStation\bug23\`)
+severity: low
+reason: "Outside MediaStation" is supported by trial 2 (Edge alone shows the symptom); only "the hub is the cause" is correlation. The level difference may mean HDCP 1.x through the converter vs 2.x direct; unchecked. A control needs the user at the screen and a restart per cold trial, so it is not worth a session while the direct-HDMI workaround holds. The cold-start variant "symptom on the profiles screen, picture does not return" (2026-11-07 09:59Z) was not reproduced; a repeat with a direct connection reopens 7.33.
+owner: none; only if the symptom returns with the screen on the UM760 HDMI port, or DW-144 becomes a story (the mitigation then needs this control first)
 status: open
