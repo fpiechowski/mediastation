@@ -8,15 +8,15 @@ Take the epic's tickets in `uv run {project-root}/_bmad/method/scripts/tickets.p
 
 ## Launching a ticket session
 
-1. Write the brief into a file under `{workflow.briefs_folder}`, named after the ticket ref: the activation line "Use the `bmad-build-auto` skill for this task: invoke it before doing anything else, with `<ref>`" (the ref is `<epic id>.<entry id>`, as `tickets.py` prints it); the epic folder and ticket file; the decisions already in the entry's `description`; on a re-drive, the earlier branch and what stopped it; and the `delegate` skill's Nimbalyst return contract naming this session.
+1. Write the brief into a file under `{workflow.briefs_folder}`, named after the ticket ref: the activation line "Use the `bmad-build-auto` skill for this task: invoke it before doing anything else, with `<ref>`" (the ref is `<epic id>.<entry id>`, as `tickets.py` prints it); the epic folder and ticket file; the decisions already in the entry's `description`; on a re-drive, the earlier branch and what stopped it; the stop rule "when `bmad-build-auto` halts, with any status, send the handoff and end your turn: a `blocked` condition is the Build lead's to decide, so do not investigate or work around it yourself"; and the `delegate` skill's Nimbalyst return contract naming this session.
 2. Resolve model and effort with the `delegate` skill's routes (the `bmad-build-auto` route), then `spawn_session` with `useWorktree: true` (its own branch from `master`), title `Build <ref>: <ticket title>`, and this prompt, under 4000 characters because a longer `/goal` is refused:
 
    ```text
-   /goal ticket <ref> is built with bmad-build-auto, its plan has a final status, and the handoff is sent
+   /goal bmad-build-auto has run ticket <ref> to a halt (built, done or blocked) and one handoff with that status is sent
    Brief: <brief file path>. Read it fully before anything else.
    ```
 
-   The goal belongs on the ticket session: it keeps one long unattended build going until its condition holds, while you wait by ending your turn.
+   The goal belongs on the ticket session: it keeps one long unattended build going until its condition holds, while you wait by ending your turn. It names `blocked` as an end on purpose: a goal that reads "built" alone kept the 7.33 session working past its `blocked` handoff, investigating the halt on its own.
 3. Record the session id, its branch and worktree path (from the result, or `list_worktrees`), then `schedule_wakeup` for 2 hours and end your turn.
 
 ## While it runs
@@ -29,15 +29,17 @@ On each wakeup, `get_session_status` on the ticket session:
 
 A `done` handoff from the ticket session goes to "Independent review", not straight to the merge.
 
+A prompt to a session under `/goal` waits behind its current turn, and a goal that is not met keeps that turn going: at 7.33 an instruction sat `pending` while the session worked on. So an instruction that changes a session's work (a re-drive, an unblocking decision, the launch of its review) goes with `send_prompt`, `messageKind: "instruction"` and `interrupt: true`. The queue then delivers its oldest pending prompt, so check `list_queued_prompts` before sending, and after it, that yours is no longer `pending`. A session that has just sent a handoff and ended its turn needs no interrupt.
+
 ## Independent review
 
 A `done` handoff from a ticket session is reviewed once more by a fresh session before you merge it, because the build's own review shares the context that wrote the code. This is the follow-up pass `bmad-loop` ran (`review.enabled`): `bmad-build-auto` given the ticket's plan file, whose status is `built`, re-reviews the change with the thorough lenses and applies, verifies and commits its fixes itself.
 
-1. Write the review brief into `{workflow.briefs_folder}` as `<ref>-review.md`: the activation line "Use the `bmad-build-auto` skill for this task: invoke it before doing anything else, with the plan file `<absolute plan path in the worktree>`"; that this is an independent follow-up review of a finished build, so it trusts nothing in the plan's own review section; and the `delegate` skill's Nimbalyst return contract naming this session.
+1. Write the review brief into `{workflow.briefs_folder}` as `<ref>-review.md`: the activation line "Use the `bmad-build-auto` skill for this task: invoke it before doing anything else, with the plan file `<absolute plan path in the worktree>`"; that this is an independent follow-up review of a finished build, so it trusts nothing in the plan's own review section; the same stop rule as the ticket brief; and the `delegate` skill's Nimbalyst return contract naming this session.
 2. The review must run in the ticket's worktree, and a spawned session inherits the working directory of the session that spawns it. So `send_prompt` the ticket session (`messageKind: "instruction"`): launch with `spawn_session`, without `useWorktree`, a session titled `Review <ref>: <ticket title>` with `model` and `effortLevel` from the `bmad-build-auto` route and this prompt, then end its turn:
 
    ```text
-   /goal plan <plan path> has had an independent follow-up review with bmad-build-auto, its status is final, and the handoff is sent
+   /goal bmad-build-auto has run an independent follow-up review of plan <plan path> to a halt (built, done or blocked) and one handoff with that status is sent
    Brief: <review brief path>. Read it fully before anything else.
    ```
 
