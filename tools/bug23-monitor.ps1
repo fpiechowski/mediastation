@@ -56,7 +56,8 @@
       -Uninstall  One UAC prompt. Stops the agent, cancels WPR, removes the MediaStation-Bug23* tasks; data stays.
       -SelfTest   Offline tests of the evidence logic; exit 0 when all pass.
 
-    Exit codes: 0 done, 1 failure (for -Report: no files of that trial), 2 the trial could not start (reason printed).
+    Exit codes: 0 done, 1 failure (for -Report: no files of that trial), 2 the trial could not start, or for -Install
+    the agent is not ready (reason printed).
     Windows PowerShell 5.1; ASCII only, because Windows PowerShell reads a file without BOM as ANSI.
 
 .EXAMPLE
@@ -117,7 +118,7 @@ $script:EventLogs = @('System', 'Application', 'Microsoft-Windows-DxgKrnl-Admin'
     'Microsoft-Windows-Kernel-PnP/Configuration', 'Microsoft-Windows-Kernel-Power/Thermal-Operational')
 # MediaStation log lines named in the trial summary (windowCommand only with type ActivateWindow).
 $script:KeyMessages = @('start', 'stop', 'appLaunch', 'appWindowAttached', 'pageScreen', 'systemResumed', 'powerSignal')
-$script:OutputTechnology = @{ '-1' = 'other'; '0' = 'hd15'; '4' = 'dvi'; '5' = 'hdmi'; '6' = 'lvds'; '10' = 'dp'; '11' = 'dpEmbedded';
+$script:OutputTechnology = @{ '4294967295' = 'other'; '0' = 'hd15'; '4' = 'dvi'; '5' = 'hdmi'; '6' = 'lvds'; '10' = 'dp'; '11' = 'dpEmbedded';
     '12' = 'udi'; '13' = 'udiEmbedded'; '15' = 'miracast'; '16' = 'indirectWired'; '17' = 'indirectVirtual'; '18' = 'dpTunneled';
     '2147483648' = 'internal' }
 
@@ -1365,6 +1366,8 @@ function Invoke-AgentMode {
                 $command = Read-JsonFile -Path $file.FullName
                 Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
                 if ($null -eq $command) { continue }
+                # The id names the answer file: only the form Invoke-AgentCommand writes, so no path leaves cmd\.
+                if ([string]$command.id -notmatch '^[0-9]{17}-[0-9a-f]{6}$') { Write-AgentLog ("command refused, bad id: {0}" -f $file.Name); continue }
                 $donePath = Join-Path $paths.Cmd ($command.id + '.done.json')
                 Write-AgentLog ("command {0} {1}" -f $command.action, $command.id)
                 switch ([string]$command.action) {
@@ -1379,7 +1382,8 @@ function Invoke-AgentMode {
                     }
                     'wpr-save' {
                         if (-not (Test-WprSavePath -Path ([string]$command.path) -WprDir $paths.Wpr)) { Write-AtomicJson -Path $donePath -Record @{ id = $command.id; ok = $false; output = "refused: the path must be an .etl file in $($paths.Wpr)" } }
-                        elseif (-not $state.wprRunning -or $null -ne $state.save) { Write-AtomicJson -Path $donePath -Record @{ id = $command.id; ok = $false; output = 'WPR is not recording' } }
+                        elseif ($null -ne $state.save) { Write-AtomicJson -Path $donePath -Record @{ id = $command.id; ok = $false; output = 'a save is running' } }
+                        elseif (-not $state.wprRunning) { Write-AtomicJson -Path $donePath -Record @{ id = $command.id; ok = $false; output = 'WPR is not recording' } }
                         else {
                             try { $state.save = @{ id = $command.id; path = [string]$command.path; handle = (Start-WprProcess -Arguments @('-stop', [string]$command.path)) } }
                             catch { Write-AtomicJson -Path $donePath -Record @{ id = $command.id; ok = $false; output = $_.Exception.Message } }
@@ -1519,6 +1523,7 @@ function Stop-FailedTrial {
     if ($Wpr.ok) {
         $cancel = Invoke-AgentCommand -Paths $Paths -Action 'wpr-cancel' -TimeoutSeconds 90
         if ($null -eq $cancel -or -not $cancel.ok) { $Problems.Add('WPR cancel failed') }
+        $script:TrialWprOpen = $false
     }
     Add-Jsonl -Path $Paths.Trials -Record ([ordered]@{ event = 'stop'; number = $TrialNumber; kind = $TrialKind; utc = [DateTimeOffset]::UtcNow.ToString('o'); failed = $Reason; files = [ordered]@{}; problems = @($Problems) })
     Write-Host "TRIAL $TrialNumber could not run: $Reason" -ForegroundColor Yellow
@@ -1549,6 +1554,18 @@ function Connect-HostCdp {
 }
 
 function Invoke-TrialRun {
+    # The WPR session of the trial (in a cold trial the agent started it from the arm file) is cancelled on any exit
+    # that did not save it: a refused start, a failed step, an error or Ctrl+C.
+    param([hashtable]$Paths, [int]$TrialNumber, [string]$Variant, [string]$Start, [string]$TrialKind, [int]$TrialSeconds,
+        [string]$MediaStationExe = '', [string[]]$Extra = @())
+    $script:TrialWprOpen = ($Start -eq 'cold')
+    try { Invoke-TrialSteps @PSBoundParameters }
+    finally {
+        if ($script:TrialWprOpen) { try { [void](Invoke-AgentCommand -Paths $Paths -Action 'wpr-cancel' -TimeoutSeconds 20) } catch { } }
+    }
+}
+
+function Invoke-TrialSteps {
     param([hashtable]$Paths, [int]$TrialNumber, [string]$Variant, [string]$Start, [string]$TrialKind, [int]$TrialSeconds,
         [string]$MediaStationExe = '', [string[]]$Extra = @())
     if ($TrialNumber -le 0) { Write-Host 'TRIAL could not start: -Number n (1 or more) is required' -ForegroundColor Yellow; exit 2 }
@@ -1570,6 +1587,7 @@ function Invoke-TrialRun {
     $wpr = Invoke-AgentCommand -Paths $Paths -Action 'wpr-start' -TimeoutSeconds 60
     if ($null -eq $wpr) { $wpr = [pscustomobject]@{ ok = $false; output = 'no answer from the agent in 60 s' } }
     if (-not $wpr.ok) { $problems.Add("WPR did not start: $($wpr.output)") }
+    else { $script:TrialWprOpen = $true }
     $agentStatus = Read-JsonFile -Path $Paths.Status
 
     $withEdge = @('b', 'c', 'd') -contains $Variant
@@ -1663,7 +1681,7 @@ function Invoke-TrialRun {
         $saved = Invoke-AgentCommand -Paths $Paths -Action 'wpr-save' -Data @{ path = $wprPath } -TimeoutSeconds 900
         if ($null -eq $saved) { $problems.Add('WPR save: no answer from the agent in 900 s') }
         elseif (-not $saved.ok) { $problems.Add("WPR save failed: $($saved.output)") }
-        else { $files.wpr = $wprPath }
+        else { $files.wpr = $wprPath; $script:TrialWprOpen = $false }
     }
 
     if ($null -ne $msProcess) {
@@ -1782,8 +1800,11 @@ function Invoke-InstallMode {
     try {
         foreach ($dir in @($paths.Root, $paths.Cmd, $paths.Wpr)) { [void](New-Item -ItemType Directory -Force -Path $dir) }
         # Admin-only: no inherited ACL from ProgramData (Users may create files there); Administrators and SYSTEM full
-        # control, Users read and execute.
+        # control, Users read and execute. Owner Administrators: a folder a user created first would keep that user's
+        # right to change its ACL.
         [void](New-Item -ItemType Directory -Force -Path $script:BinDir)
+        & icacls.exe $script:InstallDir /setowner '*S-1-5-32-544' /T /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls /setowner on $($script:InstallDir) failed with $LASTEXITCODE" }
         & icacls.exe $script:InstallDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /T /Q | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "icacls on $($script:InstallDir) failed with $LASTEXITCODE" }
         Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $script:BinDir 'bug23-monitor.ps1') -Force

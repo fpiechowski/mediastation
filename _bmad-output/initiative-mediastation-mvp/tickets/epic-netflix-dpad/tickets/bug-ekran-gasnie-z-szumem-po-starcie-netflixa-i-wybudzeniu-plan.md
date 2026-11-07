@@ -12,6 +12,7 @@ review: 'thorough'
 review_source: 'pinned'
 lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
+followup_review_recommended: false
 context: []
 ---
 
@@ -223,6 +224,53 @@ Przegląd 1 (2026-11-07, `bmad-build` krok 4, soczewki blind-hunter, edge-case-h
 
 Poprawki patch: commit `5c4f8ee` (implementer wznowiony). Weryfikacja po poprawkach (ran on UM760, 2026-11-07): `powershell -NoProfile -ExecutionPolicy Bypass -File tools/bug23-monitor.ps1 -SelfTest` exit 0, 97 asercji `ok`; mutacja (usunięte dwie linie przycinania okna) daje 6 × FAIL. Zmiany `-Install`/`-Uninstall`/agenta sprawdzone tylko w self-teście (wymagają podniesienia). Nic nie odroczone do `deferred-work.md`.
 
+### 2026-11-07 — Review pass
+
+Przegląd uzupełniający (`bmad-build-auto`, follow-up pass na planie `built`, ran on UM760: `MEDIASTATION`, `F7BSI`, `EliteMini Series`). Soczewki: blind-hunter, edge-case-hunter, verification-gap, intent-alignment; diff od `baseline_revision` do `f8320b09c2e7377259d3d64f716022dabd1b804e`.
+
+- verdicts: 40 findings — high 0, medium 3, low 34, false 3, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` (blind-hunter) `Invoke-TrialRun`: wyjątek, Ctrl+C albo wyjście po `wpr-start` bez `try/finally` zostawia WPR agenta nagrywający (ok. 1 GB/min) — potwierdzone: między `wpr-start` a `wpr-save` nic nie anuluje sesji poza `Stop-FailedTrial`. Poprawka: `Invoke-TrialRun` to teraz otoczka z `try/finally` wokół `Invoke-TrialSteps`; flaga `$script:TrialWprOpen` (cold od startu, inaczej po udanym `wpr-start`, zerowana po udanym zapisie i w `Stop-FailedTrial`) i `wpr-cancel` w `finally`.
+  - `[low]` `[reject]` (blind-hunter) `Invoke-AgentCommand` po timeoucie zostawia `*.cmd.json`, a stare polecenia wykona następny agent — prawdziwe, ale wymaga agenta, który nie odpowie w 20–60 s i wróci później; usunięcie pliku po timeoucie zepsułoby celowe późne `wpr-cancel` z `Invoke-ColdRun` (komentarz przy nim).
+  - `[low]` `[reject]` (blind-hunter) nieudane `wpr -stop`/`-cancel` i tak ustawia `wprRunning = $false` — w 6 próbach nie wystąpiło; `-Uninstall` anuluje bezwarunkowo i sprawdza `wpr -status`; poprawka wymaga dodatkowego zapytania o stan.
+  - `[low]` `[reject]` (blind-hunter) agent przed pierwszym statusem robi `wpr -cancel` (≤ 30 s) i `wpr -start` (≤ 60 s), a ColdRun czeka 60 s; synchroniczne WPR wstrzymuje heartbeat — zimne próby 1, 2 i 5 dostały `ready` w oknie; poprawka zmienia regułę 60 s z macierzy albo znaczenie `ready`.
+  - `[low]` `[reject]` (blind-hunter) ponowne `-Install` nie przeładowuje działającego agenta (mutex), a plan opisuje taką procedurę — carried: wiersz przeglądu 1 „Ponowne `-Install` przy działającym agencie zostawia stary kod”; część o planie to edycja planu.
+  - `[low]` `[patch]` (blind-hunter) `icacls /inheritance:r /grant:r` nie zmienia właściciela; folder założony wcześniej przez użytkownika zostaje jego (WRITE_DAC) — potwierdzone. Poprawka: `icacls /setowner *S-1-5-32-544 /T /Q` z kontrolą kodu wyjścia przed nadaniem uprawnień.
+  - `[low]` `[reject]` (blind-hunter) kod po `5c4f8ee` nigdy nie działał na żywo; stara kopia w `bug23\bin` zostaje — część pierwsza bez maszyny z użytkownikiem nie do uzupełnienia, zapisana jako ograniczenie w Auto Run Result; stara kopia leży w `bug23\`, które plan zostawia jako dane do ręcznego usunięcia, i żadne zadanie jej nie wskazuje.
+  - `[low]` `[reject]` (blind-hunter) `-Report` podaje tylko ścieżkę ETL, rozstrzygający dowód z czytnika poza repo — carried: wiersz przeglądu 1 „czytnik ETL poza repo”.
+  - `[low]` `[reject]` (blind-hunter) „Wynik” nie tłumaczy zimnego startu z ticketu bez powrotu, zaczętego na ekranie profili, oraz ciemnego ekranu w próbie 4 mimo `ProtectionLevel=1` od 19:18:36Z — pierwsza część prawdziwa (seria nie odtworzyła zimnego startu bez powrotu ani zaniku na `profiles`; plan przypisuje wariant „nie wraca” próbie 4, czyli wybudzeniu), zapisana jako ograniczenie w Auto Run Result; druga nie jest sprzecznością: Edge żądał HDCP przez cały ciemny odcinek, co zgadza się z „ekran ciemny, dopóki Edge żąda HDCP”. Poprawka byłaby edycją planu.
+  - `[low]` `[reject]` (blind-hunter) DW-59 nazwany rozstrzygniętym za wcześnie (S38 na TV, połączenie TV nieznane), los zmiany `6a6504e` z bugu 18 nieomówiony — prawdziwe; decyzja Sofii, poprawka byłaby edycją planu; w handoffie pod Open.
+  - `[low]` `[reject]` (blind-hunter) otwarte follow-upy bez właściciela i wpisu DW (złagodzenie w produkcie, A-B-A, poziom HDCP 1 vs 2, 14 GB ETL) — złagodzenie w produkcie carried (wiersz przeglądu 1 „Brak follow-upu dla wybudzenia w produkcie”); reszta to wpisy rejestru i Notes, które według briefu robi Sofia; w handoffie pod Open.
+  - `[low]` `[reject]` (blind-hunter) `Get-BootInfo` nie sprawdza, że zdarzenie Kernel-Boot 27 jest z bieżącego rozruchu, a ColdRun zapisuje `start = cold` także przy Fast Startup — Kernel-Boot 27 powstaje przy każdym rozruchu, więc najnowsze jest bieżące; rekord `start` niesie `boot.bootTypeName`, więc start z Fast Startup jest widoczny; poprawka dodaje gałąź.
+  - `[low]` `[reject]` (blind-hunter) self-test mapuje `ProfileArgument`/`DebuggingPortArgument` po nazwie, bez treści helperów w `BrowserLaunch.cs` — prawdziwe, ale zmiana formatu tych dwóch helperów jest mało prawdopodobna, a poprawka wymaga parsowania ich ciał.
+  - `[low]` `[reject]` (blind-hunter) pola statusu planu i treść zadań 3–4 nieaktualne — `status: in-review` ustawia ten przegląd (status końcowy zapisuje Finalize); treść zadań to edycja planu, liczby zmieniły Decisions.
+  - `[low]` `[patch]` (blind-hunter) nagłówek mówi „2 = próba nie mogła ruszyć”, a `-Install` też kończy się 2; `wpr-save` w trakcie zapisu odpowiada „WPR is not recording” — potwierdzone. Poprawka: nagłówek wymienia `-Install`; osobna odpowiedź `a save is running`.
+  - `[false]` `[reject]` (blind-hunter) zapasowe ścieżki od `$PSScriptRoot` po cichu zawodzą w kopii z `%ProgramData%` — ColdRun bierze `MediaStation.exe` z pliku uzbrojenia, rozwiązany w repo przy `-ArmCold`; brak manifestu trafia do `problems` z domyślnym `startUrl`, więc nie po cichu.
+  - `[medium]` `[patch]` (edge-case-hunter) to samo co pierwszy wiersz: przerwanie `Invoke-TrialRun` po udanym `wpr-start` — ta sama poprawka (`try/finally`, `$script:TrialWprOpen`).
+  - `[medium]` `[patch]` (edge-case-hunter) zimna próba z gotowym agentem, odrzucona przez warunki wstępne, blokadę albo powtórzony numer, zostawia WPR uruchomiony przez agenta z pliku uzbrojenia — potwierdzone (wyjścia przed `wpr-start`). Ta sama poprawka: w zimnej próbie flaga jest ustawiona od startu. Smoke: odrzucony zimny przebieg kończy się kodem 2 i zostawia `wpr-cancel`.
+  - `[low]` `[patch]` (edge-case-hunter) `id` polecenia z `..\` pozwala podniesionemu agentowi zapisać `*.done.json` poza `cmd\` — potwierdzone (`Join-Path` z `$command.id`). Poprawka: agent przyjmuje tylko `id` w formie z `Invoke-AgentCommand` (`^[0-9]{17}-[0-9a-f]{6}$`), inne odrzuca z wpisem w `agent.log`.
+  - `[low]` `[reject]` (edge-case-hunter) junction w `wpr\` omija tekstowe sprawdzenie `Test-WprSavePath` — prawdziwe, ale wymaga kodu działającego już jako użytkownik, a zadania są wyrejestrowane; poprawka wymaga kontroli punktów ponownej analizy na ścieżce.
+  - `[low]` `[patch]` (edge-case-hunter) właściciel folderu `%ProgramData%\MediaStation-Bug23` — ta sama poprawka co wyżej (`/setowner`).
+  - `[low]` `[reject]` (edge-case-hunter) nieudane `wpr -stop`/`-cancel` zeruje `wprRunning` — jak wyżej.
+  - `[low]` `[reject]` (edge-case-hunter) pozostawiony `*.cmd.json` po timeoucie — jak wyżej.
+  - `[low]` `[reject]` (edge-case-hunter) WPR przed pierwszym statusem przekracza okno 60 s ColdRun — jak wyżej.
+  - `[low]` `[patch]` (edge-case-hunter) `outputTechnology` OTHER to `uint` 4294967295, a klucz `'-1'` nigdy nie pasuje — potwierdzone (`public uint Tech`). Poprawka: klucz `'4294967295' = 'other'`.
+  - `[low]` `[reject]` (edge-case-hunter) treść zadania 1 podaje `-Trial -Kind a-cold`, a skrypt odmawia — carried: wiersz przeglądu 1 „`-Trial -Kind a-cold` w treści zadania odmawia”.
+  - `[low]` `[reject]` (verification-gap, pre-verified) werdykt `-Uninstall` (`wprStatus`) nie ma testu — prawdziwe; regresja wymaga późniejszej edycji tych dwóch linii, a poprawka to wydzielenie helpera z testami; korekta zdania planu „sprawdzone w self-teście” w Auto Run Result.
+  - `[low]` `[reject]` (verification-gap, pre-verified) ścieżki `wpr-cancel` w `Invoke-ColdRun` bez testu — prawdziwe; test w self-teście wymagałby procesu potomnego; w tym przeglądzie oba przebiegi sprawdzone jednorazowym smoke (Auto Run Result).
+  - `[low]` `[reject]` (verification-gap) junction w `wpr\` — jak wyżej.
+  - `[low]` `[patch]` (verification-gap) właściciel folderu instalacji — ta sama poprawka (`/setowner`).
+  - `[low]` `[reject]` (verification-gap) stary `wpr-cancel` z ColdRun skasuje ślad od zalogowania przy następnym uzbrojeniu — jak wyżej (pozostawiony `*.cmd.json`).
+  - `[low]` `[reject]` (intent-alignment) rozstrzygający dowód poza diffem (czytnik TraceEvent) — carried: wiersz przeglądu 1 „czytnik ETL poza repo”.
+  - `[low]` `[reject]` (intent-alignment) wysłane narzędzie to nie to, które dało dowód; self-test nie uruchamia `-Install`, `-Uninstall`, agenta ani ColdRun — prawdziwe, jak wiersz „kod po `5c4f8ee`”; ograniczenie w Auto Run Result.
+  - `[low]` `[reject]` (intent-alignment) wiersze macierzy nigdy nieuruchomione (C, brak `ready`, D bez CDP) — C i D odpadły decyzją użytkownika; uruchomienie wymaga żywej maszyny.
+  - `[low]` `[reject]` (intent-alignment) macierz pisze `-Kind warm`, skrypt przyjmuje `a-warm` — błąd `ValidateSet` podaje poprawne nazwy, zadanie 1 i nagłówek używają `a-warm`; alias wymagałby mapowania.
+  - `[low]` `[reject]` (intent-alignment) wybudzenie przypisane hubowi na jednej próbie na połączenie, bez B przy wybudzeniu — carried: wiersz przeglądu 1 „Przyczyna na n = 1–2”.
+  - `[low]` `[reject]` (intent-alignment) AC 2 niespełnione (próba 3 bez rekordu, próba 4 bez znacznika) — carried: wiersz przeglądu 1 o AC 2.
+  - `[false]` `[reject]` (intent-alignment) reinterpretacja „DP” w Problemie — to sama treść `Source conflict:`, której wymaga kryterium 4; nie zła sytuacja.
+  - `[false]` `[reject]` (intent-alignment) `hitl` sprzeczne z AGENTS.md — carried: wiersz przeglądu 1 (wyjątek z decyzji użytkownika 2026-11-07).
+  - `[low]` `[reject]` (intent-alignment) akapit „Dla Sofii” pomija zmianę liczb kryterium 1, której żądają Decisions — prawdziwe; poprawka byłaby edycją planu; w handoffie pod Open.
+
 ## Design Notes
 
 Monitoring działa osobno od sterowania: WPR i start przy logowaniu potrzebują administratora, a MediaStation i msedge startują bez podniesienia, jak w produkcie; komunikacja przez pliki w `bug23\cmd\`, bez portów. Znaczniki przez `GetAsyncKeyState`, bez przejęcia fokusu: pilot podczas Netflixa działa na stronie, więc nie nadaje się na znacznik (inaczej niż `A wait` w odbiorze). Zimny start to „Uruchom ponownie”, nie „Zamknij” (Fast Startup omija pełny rozruch); próba zapisuje rodzaj startu i stan startup boost.
@@ -235,3 +283,33 @@ Monitoring działa osobno od sterowania: WPR i start przy logowaniu potrzebują 
 
 **Manual checks (if no CLI):**
 - Obserwacje obrazu daje użytkownik przy UM760; agent zapisuje je z fragmentami śladu w tabeli prób.
+
+## Auto Run Result
+
+Przegląd uzupełniający 2026-11-07 (`bmad-build-auto`, follow-up pass, ran on UM760: `MEDIASTATION`, `F7BSI`, `EliteMini Series`), bez żywej maszyny: bez MediaStation, Edge, Netflixa, `-Install`, WPR i restartów.
+
+**Zmiana:** narzędzie diagnostyczne `tools/bug23-monitor.ps1` i plan z serią 6 prób oraz wynikiem `Source conflict:` (HDCP przez konwerter DP→HDMI w hubie USB-C; obejście: ekran wprost na HDMI UM760). Kod produktu bez zmian.
+
+**Pliki:**
+- `tools/bug23-monitor.ps1` -- ten przegląd: `Invoke-TrialRun` jako otoczka z `try/finally`, która anuluje WPR próby przy każdym wyjściu bez zapisu; `-Install` ustawia właściciela folderu instalacji na Administratorów; agent odrzuca `id` polecenia spoza formy `Invoke-AgentCommand`; klucz `other` dla `uint`; nagłówek z kodem 2 dla `-Install`; osobna odpowiedź `a save is running`.
+- `<ten plan>` -- wpis triage, ten wynik, status.
+
+**Przegląd:** 40 uwag (high 0, medium 3, low 34, false 3). Poprawione 5 wpisów: medium 1 (wyciek WPR w `Invoke-TrialRun`, 3 uwagi), low 4 (właściciel folderu, 3 uwagi; `id` polecenia; klucz `other`; kod wyjścia i komunikat). Odroczone: 0. Odrzucone: pozostałe, każda z powodem w „2026-11-07 — Review pass”.
+
+**Rekomendacja kolejnego przeglądu:** `false` (follow-up pass bez poprawki `high`; poprawione: medium 1, low 4).
+
+**Weryfikacja (ran on UM760):**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/bug23-monitor.ps1 -SelfTest` przed poprawkami i po nich: exit 0, 97 asercji `ok`, bez `FAIL`; parser PowerShell: 0 błędów; plik tylko ASCII.
+- `dotnet test` (MediaStation.slnx, kod produktu = `baseline_revision`): 2711 zaliczonych, 0 niezaliczonych.
+- PSScriptAnalyzer: niezainstalowany, nie dotyczy.
+- Semantyka: w Windows PowerShell 5.1 `exit` w funkcji wywołanej z `try` uruchamia `finally` i zachowuje kod wyjścia (skrypt próbny: `finally ran`, exit 2).
+- Smoke offline poprawionych ścieżek zimnych (własny `-Root` w `%TEMP%`, bez agenta, bez WPR i bez startu procesów): `-ColdRun` z uzbrojeniem po ostatnim rozruchu → exit 0, `notStarted` „logon without a restart”, w `cmd\` zostaje `wpr-cancel`; `-ColdRun` po rozruchu ze sztucznym statusem gotowego agenta i powtórzonym numerem → exit 2, plik uzbrojenia `.taken`, a nowe `finally` zostawia `wpr-cancel` (`id` w formie, którą przyjmuje nowa kontrola agenta).
+- Nie sprawdzone tutaj (wymaga podniesienia albo żywej maszyny): `-Install` z `/setowner`, pętla agenta z kontrolą `id` i nową odpowiedzią `wpr-save`, udana próba z zapisem WPR (flaga zerowana po zapisie, bez `wpr-cancel`).
+
+**Ograniczenia dowodu (ocena przeglądu, nie do uzupełnienia bez użytkownika przy ekranie):**
+- Plan opisuje uczciwie małą liczbę prób (hub 4, w tym 3 z objawem; HDMI wprost 2 bez objawu), brak kontroli A-B-A, brak rekordu `trials.jsonl` i WPR próby 3 oraz brak znacznika próby 4. Skrócenie serii to wiążące decyzje użytkownika. Wniosek „przyczyna poza logiką MediaStation” jest uprawniony dla zimnego startu: próba 2 (B, sam Edge) ma ten sam objaw przy pierwszym `OPMSetProtectionLevel`. Przypisanie hubowi stoi na korelacji z jedną zmianą połączenia, bez powrotu na hub; to wskazanie, nie dowód wykluczający.
+- Wariant z ticketu „zimny start, objaw już na ekranie profili, obraz nie wraca” (2026-11-07 09:59Z) nie został odtworzony: w seriach zanik zaczynał się przy `browse`, a „nie wraca” wystąpiło tylko po wybudzeniu (próba 4). „Wynik” utożsamia go z próbą 4; to wnioskowanie, nie obserwacja.
+- Zdanie „Zmiany `-Install`/`-Uninstall`/agenta sprawdzone tylko w self-teście” jest zbyt mocne: self-test nie uruchamia `-Install`, `-Uninstall`, pętli agenta ani `Invoke-ColdRun`; obejmuje z tych zmian tylko `Test-WprSavePath`. Próby 1–6 i sprzątanie 20:32Z szły na kopii sprzed `5c4f8ee`. Kryterium 4 ticketu (sprzątanie) stoi na bezpośrednich odczytach `Get-ScheduledTask` i `wpr -status`, nie na kodzie wyjścia nowej wersji.
+- Rozstrzygający odczyt DxgKrnl/OPM pochodzi z czytnika TraceEvent w `bug23\etlread\` poza repo; z repo nie da się go powtórzyć.
+
+**Ryzyka szczątkowe:** poprawione ścieżki podniesione (`/setowner`, kontrola `id`) sprawdzone tylko przeglądem kodu i parserem; błąd `icacls` kończy `-Install` głośno (`install failed`). DW-59 i obejście nie są sprawdzone na TV (S38); połączenie TV nie jest zapisane.
