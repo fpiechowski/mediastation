@@ -1,0 +1,127 @@
+---
+title: 'Ekran gaśnie z szumem po starcie Netflixa i wybudzeniu: monitoring, serie z użytkownikiem, przyczyna'
+type: 'bugfix'
+ticket: '33'
+created: '2026-11-07'
+status: 'in-progress'
+baseline_revision: 'd66f37e8bae637bc9780564b4349f7286c0fe41c'
+route: 'full'
+route_source: 'auto'
+risk: 'high'
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+context: []
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** Na UM760 po starcie Netflixa z kafelka (najczęściej pierwszym po zimnym starcie systemu) albo po wybudzeniu ekran DELL P2415Q (DP, 3840x2160@60) gaśnie, pokazuje szum i wraca sam albo dopiero po odłączeniu monitora. Log MediaStation i dzienniki Windows nic nie pokazują, więc przyczyna jest nieznana, a odbiór epic-netflix-dpad na tym stoi.
+
+**Approach:** Skrypt diagnostyczny w `tools/` zbiera w tle, poza worktree, dla każdej próby: próbki trybu wyświetlania co 1 s, znaczniki użytkownika, log MediaStation, zdarzenia Windows, log GPU Edge w wariantach B–D i ślad WPR (Decisions). Sesja `hitl` z użytkownikiem przy ekranie prowadzi najpierw serię A (pełny MediaStation: zimne starty po restarcie, potem ciepłe i wybudzenia), a potem rozbiór MediaStation na zimnych startach: B (ta sama linia poleceń Edge ze skryptu), C (B z shellem MediaStation i aktywacją okna jak w produkcie), D (B z podpięciem CDP i skryptem strony). Wariant, w którym objaw się pojawia, wskazuje sprawcę. Wynik to wskazana ścieżka z poprawką i testem albo `Source conflict:` z obejściem (kryteria 1–4 ticketu).
+
+## Boundaries & Constraints
+
+**Always:** Ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`, sprawdzone 2026-11-07). Pliki śladu w `%LOCALAPPDATA%\MediaStation\bug23\`, w planie ścieżki i fragmenty ±10 s. Dodatkowe flagi Edge (`--enable-logging --v=1` i inne) tylko przez parametr skryptu w wariantach B–D. Przed każdym restartem stan serii zapisany w tym planie i scommitowany po ścieżce w gałęzi worktree; użytkownik po restarcie otwiera tę sesję i pisze „wznów”. Każda seria zapowiedziana z góry jedną instrukcją, start na „start” użytkownika, potem czekanie na jego raport. Wszystko zarejestrowane w systemie (zadania Harmonogramu, sesja WPR) usunięte po serii. Netflix: tylko start, wybór profilu i odtwarzanie potrzebne do próby.
+
+**Never:** Zmiana `BrowserLaunch` ani innego kodu produktu przed rozstrzygnięciem przyczyny. Usunięcie `hitl: true`. Zapis do pliku ticketu (dowód i obejście z kryterium 4 idą do planu i handoffu, Notes dopisuje Sofia). Zmiany w 7.34–7.36, merge, push, tag. Przełączanie okien przez użytkownika ani dopytywanie go w trakcie serii.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Próba ciepła | MediaStation działa, Netflix nie; `-Trial -Kind warm -Number n` | `trials.jsonl` ma start i stop próby; podsumowanie próby z wpisami logu MediaStation (`appLaunch`, `appWindowAttached`, `pageScreen`, `ActivateWindow`, `systemResumed`, `powerSignal`), zmianami trybu i znacznikami w jej oknie | Monitoring nie działa: kod 2 z powodem, próba się nie zaczyna |
+| Zimny start | Próba `cold` uzbrojona, restart, logowanie | Monitoring startuje sam po zalogowaniu, a MediaStation dopiero po jego `ready` (≤ 60 s) | Brak `ready`: MediaStation nie startuje, wpis o tym w `trials.jsonl` |
+| Znacznik | Klawisz znacznika wciśnięty przy dowolnym oknie na pierwszym planie | Wpis w `markers.jsonl` z czasem UTC i klawiszem; pierwszy plan się nie zmienia | — |
+| Wariant B | MediaStation zamknięte; `-Kind b` | msedge z `profiles\netflix` i dokładnie argumentami `BuildArguments` (port 9224, `--kiosk`, `InitialUrl`) plus `--log-file` w `bug23` i opcjonalnie `-ExtraEdgeArgs`; bez CDP i bez zmian okien; po próbie info GPU przez CDP | Profil zajęty albo MediaStation działa: kod 2, bez startu |
+| Wariant C | MediaStation działa z shellem na pierwszym planie, Netflix nie; `-Kind c` | Jak B (MediaStation nie adoptuje, bo sonda działa tylko przy jego starcie), potem ta sama sekwencja aktywacji co `WindowCommandExecutor.Activate`: restore, foreground, podniesienie okna kiosku nad pasek zadań; bez CDP | Okno Edge nie pojawi się w 20 s: kod 2, Edge zamknięty |
+| Wariant D | MediaStation zamknięte; `-Kind d` | Jak B, potem podpięcie CDP z metodami hosta (AD-1) i `Page.addScriptToEvaluateOnNewDocument` z `runtime.js` jak `BuildInitScript`, przeładowanie strony; bez zmian okien | CDP niedostępne w 20 s: kod 2, Edge zamknięty |
+| Raport | `-Report -Number n` | Fragmenty ±10 s wokół każdego znacznika ze wszystkich źródeł | Brak plików próby: kod 1 |
+| Sprzątanie | `-Uninstall` | Brak zadań `MediaStation-Bug23*`, `wpr -status` bez sesji | — |
+
+## Decisions (user, 2026-11-07)
+
+- WPR: jedno okno UAC przy `-Install` (i jedno przy `-Uninstall`); zadanie `MediaStation-Bug23Agent` przy logowaniu z najwyższymi uprawnieniami prowadzi WPR (profil `GPU`, tryb pliku) i próbki, sterowane plikami z `bug23\cmd\`; zimne starty mają ślad od zalogowania.
+- Edge startup boost zostaje włączony przez całą serię, jak 2026-11-07; każda próba zapisuje jego stan.
+- Znacznik: Scroll Lock = „zanik teraz”, Pause = „obraz wrócił”; opis słowami w tej rozmowie po próbie.
+- Wybudzenie: użytkownik usypia UM760 (przycisk zasilania albo Start → Uśpij) i budzi pilotem lub klawiaturą po kilkunastu sekundach; skrypt nie usypia systemu.
+- Plan zostaje w całości mimo ok. 3270 tokenów (jeden cel).
+- Rozbiór A–D zamiast serii zwykłego Edge (z `--kiosk` i bez): użytkownik widział zanik tylko przy Netflixie uruchomionym przez MediaStation, a zwykły Edge różni się od niego naraz linią poleceń, CDP, skryptem strony i aktywacją okna. Kryterium 1 ticketu w tej sesji: ≥ 15 prób A (zimne ≥ 5, ciepłe ≥ 10, wybudzenia ≥ 5) i ≥ 15 prób B–D (≥ 5 zimnych na wariant) zamiast ≥ 15 startów Edge bez MediaStation. Kolejność: A, B, potem C i D; objaw już w B wskazuje przyczynę poza logiką MediaStation, a C i D idą wtedy tylko po potwierdzenie. Liczby można zmienić według częstości z A (Assumption ticketu). Dla Sofii: zmianę kryterium 1 zapisać w Notes ticketu.
+
+</frozen-after-approval>
+
+## Code Map
+
+- `src/MediaStation.App/Hosts/Browser/BrowserLaunch.cs:177` -- `BuildArguments`: profil, `--remote-debugging-port`, `--no-first-run`, `--no-default-browser-check`, `--autoplay-policy=no-user-gesture-required`, `--kiosk`, `InitialUrl`; brak furtki na dodatkowe flagi. Tylko do odczytu; skrypt kopiuje tę listę.
+- `src/MediaStation.App/Hosts/Browser/BrowserHost.Launch.cs:100` -- `appLaunch` (`appId`, `commandLine`, `cdpPort`, `pid`), potem `appWindowAttached`; `BrowserHost.PageMessages.cs:103` -- `pageScreen`; `Platform/System/PowerSignalReporter.cs:55` -- `systemResumed`, `powerSignal`.
+- `%LOCALAPPDATA%\MediaStation\logs\mediastation-<data>.jsonl` -- log JSONL (`ts`, `level`, `src`, `msg`, `data`). `config\apps.json` -- kafelek `netflix`, `browser: edge`, `cdpPort` 9224; profil `profiles\netflix`.
+- `tools/MediaStation.Checks.psm1` -- reużyć `Get-RunEntries`, `Add-Jsonl`, `Stop-Profile`, `Wait-ForegroundLock`. Wzór `-SelfTest`: `tools/check-netflix-preflight.ps1`.
+- `src/MediaStation.App/Platform/Window/WindowCommandExecutor.cs:150` -- `Activate`: restore przy zminimalizowanym oknie, `TakeForeground`, potem dla kiosku Chromium `RaiseAsync` nad pasek zadań (`Win32WindowApi.cs`); wariant C odtwarza tę sekwencję w skrypcie. `BrowserLaunch.cs:208` -- `BuildInitScript` (bundle `runtime.js` owinięty configiem) dla wariantu D; `tools/netflix-dump-screens.mjs` -- wzór klienta CDP przez WebSocket w Node.
+- `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs:87` -- sonda adopcji przy starcie MediaStation dopasowuje korzeń msedge po `--user-data-dir`; Edge uruchomiony po starcie MediaStation nie jest adoptowany.
+- `tools/check-smoke.ps1:72` -- `EXE` publishu Release (`src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\MediaStation.exe`), start przez `Process.Start`.
+- Stan UM760 2026-11-07: sesja agenta bez uprawnień administratora (WPR ich wymaga); S0 Modern Standby, Hibernate i Fast Startup dostępne; Edge startup boost aktywny (`msedge --no-startup-window --win-session-start` w Run, 17 procesów msedge); MediaStation bez autostartu; dostawcy ETW `Microsoft-Windows-DxgKrnl`, `-Display`, `-DDisplay` zarejestrowani; 133 GB wolne. `tools/inject-power.ps1` wstrzykuje sygnał do MediaStation, nie usypia systemu.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [x] `tools/bug23-monitor.ps1` -- skrypt z trybami `-Install`, `-Agent` (w tle: próbki trybu co 1 s z `QueryDisplayConfig`/`DisplayConfigGetDeviceInfo` (rozdzielczość, odświeżanie, bpc, HDR, technologia wyjścia) i `WmiMonitorBasicDisplayParams` do `samples-<data>.jsonl`, klawisze znacznika przez `GetAsyncKeyState` do `markers.jsonl`, WPR według Decisions, `ready`), `-Trial -Kind a-cold|a-warm|a-wake|b|c|d -Number n [-Seconds 90] [-ExtraEdgeArgs]`, `-ArmCold -Kind a|b|c|d -Number n` (po zalogowaniu najpierw monitoring, potem MediaStation dla A i C albo sam Edge dla B i D), `-Report -Number n`, `-Uninstall`, `-SelfTest` -- jedno narzędzie dla całej serii, bez przełączania okien.
+- [x] `tools/bug23-monitor.ps1` (`-SelfTest`) -- testy offline: okno ±10 s, parsowanie znaczników i próbek, wykrywanie zmian trybu, argumenty Edge równe `BuildArguments`, skrypt strony równy `BuildInitScript` -- logika dowodu musi być sprawdzona.
+- [ ] `<ten plan>` (Implementation Notes, „Tabela prób”) -- serie z użytkownikiem według Decisions: A (zimne ≥ 5, ciepłe ≥ 10, wybudzenia ≥ 5), potem B, C, D (≥ 5 zimnych każdy); zmiana liczb według częstości z wpisem w Plan Change Log.
+- [ ] `<ten plan>` (Implementation Notes, „Wynik”) -- werdykt kryterium 1; przy przyczynie w MediaStation zadanie poprawki z plikiem produktu i testem .NET (oblewa na `baseline_revision`) w Plan Change Log, potem ≥ 15 startów i wybudzeń bez objawu; poza MediaStation `Source conflict:` z dowodem i obejściem.
+
+**Acceptance Criteria:**
+- Given monitoring działa, when użytkownik wciśnie klawisz znacznika przy Netflixie na pierwszym planie, then `markers.jsonl` ma wpis z czasem, a Netflix zostaje na pierwszym planie.
+- Given seria zakończona, when czyta się tabelę prób, then każda z ≥ 15 prób A i ≥ 15 prób B–D ma rodzaj, wariant, czas, obserwację użytkownika i ścieżki śladu, a każdy zanik fragment ±10 s.
+- Given dowód z serii, when ticket się kończy, then plan wskazuje ścieżkę z poprawką i testem (kryteria 2–3) albo zawiera `Source conflict:` z dowodem i obejściem (kryterium 4).
+- Given seria zakończona, when `-Uninstall`, then `Get-ScheduledTask MediaStation-Bug23*` jest puste, a `wpr -status` nie pokazuje sesji.
+
+## Implementation Notes
+
+Maszyna: ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; komenda z AGENTS.md, 2026-11-07 12:01 czasu lokalnego).
+
+### Narzędzie (zadania 1–2, 2026-11-07)
+
+`tools/bug23-monitor.ps1` (Windows PowerShell 5.1, tylko ASCII) ma tryby `-Install`, `-Agent`, `-Trial -Kind a-warm|a-wake|b|c|d`, `-ArmCold -Kind a|b|c|d` (wewnętrznie `-ColdRun` zadania `MediaStation-Bug23Cold`), `-Report`, `-Uninstall`, `-SelfTest`; opis wariantów i plików w nagłówku skryptu. Wszystko w `%LOCALAPPDATA%\MediaStation\bug23\`. Każda próba zapisuje w `trials.jsonl` rekord `start` (rodzaj, wariant, typ startu, typ rozruchu z Kernel-Boot 27, Fast Startup, stan startup boost, linia poleceń Edge, wynik startu WPR), rekordy `step` (start MediaStation, shell na pierwszym planie, start Edge, okno Edge, aktywacja c, każde wywołanie CDP d, pierwszy plan po 2 s, podsumowanie sesji CDP) i `stop` (pliki, problemy, przy kodzie 2 `failed`). Podsumowanie próby (`trial-<n>-summary.txt`) i `-Report` (`report-<n>.txt`) pokazują kroki, zmiany trybu, kluczowe wpisy logu MediaStation (`appLaunch`, `appWindowAttached`, `pageScreen`, `windowCommand ActivateWindow`, `systemResumed`, `powerSignal`), znaczniki i przy każdym znaczniku fragment ±10 s z próbek, logu MediaStation, zdarzeń Windows, logu Edge, kroków próby i zdarzeń CDP oraz ścieżkę ETL z nazwą znacznika WPR.
+
+Dowód (ran on UM760):
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/bug23-monitor.ps1 -SelfTest` → exit 0, 88 asercji `ok`, w tym: argumenty Edge równe `BuildArguments` wyliczonemu ze źródła `BrowserLaunch.cs` (element po elemencie, z `InitialUrl`), skrypt strony równy złotym napisom `BrowserHostTests.Launch.cs` oraz szablon, kolejność kluczy configu i stałe (`__msPageConfig`, `__msBridge`, `__msDeliver`) zgodne ze źródłami, warunki wstępne wszystkich wariantów, wykrywanie ramki głównej w zdarzeniach CDP, okno ±10 s, parsowanie znaczników i próbek, zmiany trybu, raport z krokami i zdarzeniami CDP.
+- Mutacja: kopia skryptu bez `--kiosk` w kopii `BuildArguments` i ze spacją w nagłówku skryptu strony → 6 × `FAIL`, exit 1.
+- Smoke bez administratora i bez Netflixa (własny `-Root`, profil i port 9299 w `%TEMP%`, `-ExtraEdgeArgs '--headless=new'`, `-StartUrl data:...`, więc bez okna na ekranie): agent `ready` po ok. 1 s, próbka co ok. 1,05 s (`DELL P2415Q|dp|3840x2160|60.00Hz|avail=True|hdr=True/False|bpc=8`, WMI `active=True`); dwa wstrzyknięte Scroll Lock → 2 wpisy `ScrollLock/zanik` w `markers.jsonl`, pierwszy plan ten sam przed i po (hwnd 196992) — kryterium akceptacji 1 na poziomie narzędzia; próba `d`: `Runtime.addBinding`, `Page.enable`, `Page.addScriptToEvaluateOnNewDocument`, `Browser.getVersion` (Edg/157.0.4341.42), `Page.reload` z wynikiem, `Runtime.bindingCalled` (hello PageRuntime, więc skrypt strony działa), 1 odświeżenie bindingu po nawigacji ramki głównej, `trial-<n>-gpu.json` (AMD Radeon 760M, 32.0.32015.7029), Edge zamknięty (0 procesów profilu); próba `b` tak samo bez CDP; zimny przebieg `d` przez `-ColdRun` z uzbrojonym plikiem (`arm-cold.json.taken`, `start cold`); odmowy z kodem 2: `c` bez MediaStation, `a-cold` przez `-Trial`, `a` z `-ExtraEdgeArgs`, powtórzony numer, `-ArmCold -Kind a-warm`, brak zadania Cold; `-Report` próby bez plików → 1, z plikami → 0 z fragmentami ±10 s; `-ArmCold` zapisuje płaską listę `extra`.
+- Nie sprawdzone tutaj, bo wymaga użytkownika albo jego ekranu: WPR (bez administratora `wpr -start GPU -filemode` → `0xc5585011`; agent zadania działa z najwyższymi uprawnieniami), `-Install`/`-Uninstall` (okno UAC na ekranie użytkownika), wykrycie prawdziwego okna kiosku i aktywacja `c` (zabiera pierwszy plan), start MediaStation w `a`/`c`. Pierwsza próba każdego wariantu w serii sprawdza je w krokach `edgeWindow`, `activate` i `wpr`.
+
+### Tabela prób
+
+Serie nie zaczęte (stan 2026-11-07, po zbudowaniu narzędzia). Ta sesja to delegat bez kontaktu z użytkownikiem: `-Install` (UAC), restarty i obserwacje obrazu należą do sesji `hitl` z użytkownikiem przy UM760 według Decisions. Kolejność: `-Install`; A (`-ArmCold -Kind a` + restart ≥ 5, `-Trial -Kind a-warm` ≥ 10, `-Trial -Kind a-wake` ≥ 5); potem `-ArmCold -Kind b` ≥ 5, potem c i d (≥ 5 zimnych każdy); `-Report -Number n` po każdym zaniku; `-Uninstall` na końcu. Numery prób rosną w całej serii (powtórzony numer daje kod 2). Po zmianie skryptu w repo `-Install` jeszcze raz, bo zadania uruchamiają kopię z `bug23\bin`.
+
+| Nr | Rodzaj | Wariant | Start | Czas (UTC) | Obserwacja użytkownika | Ślad (`bug23\`) | Fragment ±10 s |
+|----|--------|---------|-------|------------|------------------------|-----------------|----------------|
+
+### Wynik
+
+Werdykt kryterium 1: brak, serie nie przeprowadzone.
+
+## Plan Change Log
+
+- 2026-11-07 (auto): B, C i D startują Edge z elementami `BuildArguments` w tej samej kolejności (profil, port 9224, `--no-first-run`, `--no-default-browser-check`, `--autoplay-policy=no-user-gesture-required`, `--kiosk`), ale ostatni element to `startUrl` drivera (`https://www.netflix.com/browse` z `page\drivers\netflix\manifest.json` obok `MediaStation.exe`) zamiast `InitialUrl` (`about:blank`); `--log-file` i `-ExtraEdgeArgs` stoją przed adresem. Powód: macierz każe B i C działać bez CDP, a produkt opuszcza `about:blank` tylko przez `Page.navigate` po CDP; okno `--kiosk` nie ma paska adresu, więc B i C zostałyby na pustej stronie bez Netflixa. D to B z metodami hosta i `Page.reload` („przeładowanie strony” z macierzy), więc skrypt strony działa na dokumencie Netflixa. Jedyna różnica linii poleceń wobec A to ten adres; dla A–B znaczy to: A otwiera Netflixa nawigacją CDP, B z linii poleceń.
+- 2026-11-07 (auto): C aktywuje okno z procesu skryptu, a nie z procesu MediaStation, który w produkcie ma pierwszy plan; `SetForegroundWindow` wprost może więc nie przejść i zadziała Alt albo `AttachThreadInput` (ta sama kolejność co `TakeForeground`, Alt ze znacznikiem wstrzyknięcia MediaStation `0x4D530001`). Użyta ścieżka (`direct`, `alt`, `attached`) i pierwszy plan po niej są w kroku `activate`. Oczekiwanie na zminimalizowanie (`WaitForPostedMinimize`) pominięte: skrypt niczego nie minimalizuje.
+- 2026-11-07 (auto): D trzyma jedną sesję CDP przez całą próbę i po każdej nawigacji ramki głównej dodaje binding jeszcze raz, jak host; na wiadomości strony (`Runtime.bindingCalled`) nie odpowiada (host odpowiada przez `__msDeliver`), tylko zapisuje je w `trial-<n>-cdp.jsonl`. Plan żąda podpięcia z metodami hosta i skryptu strony, nie protokołu MediaStation.
+- 2026-11-07 (auto): `-Seconds` liczy się od końca przygotowania próby (start MediaStation i shell w c zimnym, okno Edge, CDP), żeby użytkownik dostał pełny czas; rekord `start` ma czas przed startem procesów.
+- 2026-11-07 (auto): `-StartUrl` (zastępuje `startUrl` drivera) służy tylko do smoke narzędzia z własnym `-Root`, `-ProfileDir` i `-CdpPort`; w seriach nie używać.
+
+## Review Triage Log
+
+## Design Notes
+
+Monitoring działa osobno od sterowania: WPR i start przy logowaniu potrzebują administratora, a MediaStation i msedge startują bez podniesienia, jak w produkcie; komunikacja przez pliki w `bug23\cmd\`, bez portów. Znaczniki przez `GetAsyncKeyState`, bez przejęcia fokusu: pilot podczas Netflixa działa na stronie, więc nie nadaje się na znacznik (inaczej niż `A wait` w odbiorze). Zimny start to „Uruchom ponownie”, nie „Zamknij” (Fast Startup omija pełny rozruch); próba zapisuje rodzaj startu i stan startup boost.
+
+## Verification
+
+**Commands:**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/bug23-monitor.ps1 -SelfTest` -- expected: exit 0
+- `dotnet test` (gdy poprawka zmienia kod) -- expected: nowy test zielony, czerwony na `baseline_revision`
+
+**Manual checks (if no CLI):**
+- Obserwacje obrazu daje użytkownik przy UM760; agent zapisuje je z fragmentami śladu w tabeli prób.
