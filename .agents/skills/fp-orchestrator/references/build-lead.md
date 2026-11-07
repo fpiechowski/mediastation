@@ -4,7 +4,7 @@ One session per epic, delegated by the Orchestrator for step 2. Its outcome: eve
 
 ## One ticket at a time
 
-Take the epic's tickets in `uv run {project-root}/_bmad/method/scripts/tickets.py next <epic folder>` order, the first `ready_to_start` row, and start the next only after the last is merged: one session at a time drives the live machine. A `blocked` row waiting on a ticket of this epic waits its turn; one with a `blocked_reason` or `unknown` is a gap to decide (below). A ticket whose entry or leaf file has `hitl = true`: drop the flag as in `3d9830d`, commit by path, and name it in your handoff.
+Take the epic's tickets in `uv run {project-root}/_bmad/method/scripts/tickets.py next <epic folder>` order, the first `ready_to_start` row, and start the next only after the last is merged: one session at a time drives the live machine. A `blocked` row waiting on a ticket of this epic waits its turn; one with a `blocked_reason` or `unknown` is a gap to decide (below). A ticket whose entry or leaf file has `hitl = true`: when the entry's `description` or the epic's `Notes` record the user's own decision to build it with them (an exception to the `hitl = false` rule of `AGENTS.md`, as 7.33 on 2026-11-07), build it as "A ticket the user builds with you" says; otherwise drop the flag as in `3d9830d`, commit by path, and name it in your handoff.
 
 ## Launching a ticket session
 
@@ -18,6 +18,16 @@ Take the epic's tickets in `uv run {project-root}/_bmad/method/scripts/tickets.p
 
    The goal belongs on the ticket session: it keeps one long unattended build going until its condition holds, while you wait by ending your turn. It names `blocked` as an end on purpose: a goal that reads "built" alone kept the 7.33 session working past its `blocked` handoff, investigating the halt on its own.
 3. Record the session id, its branch and worktree path (from the result, or `list_worktrees`), then `schedule_wakeup` for 2 hours and end your turn.
+
+## A ticket the user builds with you
+
+`bmad-build-auto` excludes a person: its steps run without human interaction and, on the full route, a subagent implements. So a `hitl` ticket the user allowed is built with the interactive `bmad-build` in a worktree session, with the user at its checkpoints.
+
+1. The brief is the ticket brief above with three changes: the activation line names `bmad-build` instead of `bmad-build-auto`; it says the user joins this session and answers the skill's checkpoints, so wait for them rather than deciding a checkpoint yourself; and the stop rule becomes "when the plan reaches a final status, or the user stops the build, send the handoff and end your turn".
+2. `spawn_session` as above (`useWorktree: true`, the `bmad-build` route), titled `Build <ref> (with you): <ticket title>`, with the prompt `Brief: <brief file path>. Read it fully before anything else.` and no `/goal`: a goal pushes a session on whenever its turn ends unmet, which here is every checkpoint, so it would answer for the user.
+3. Send the Orchestrator a report (`send_prompt`, `messageKind: "report"`) with the session's title and id, so it tells the user to join. Until that session hands off, it holds the live machine: start no other session that drives it.
+4. On the wakeups, a session idle at a checkpoint is waiting for the user, not stalled: no nudge, no re-drive.
+5. Its `done` handoff goes to "Independent review" like any other: the review stays an unattended `bmad-build-auto` pass on the plan.
 
 ## While it runs
 
