@@ -36,7 +36,8 @@
       After a trial of b, c or d: SystemInfo.getInfo over CDP to trial-<n>-gpu.json, then the browser is closed.
 
     Modes (one per call):
-      -Install    One UAC prompt. Copies this script and MediaStation.Checks.psm1 to bug23\bin, registers the tasks
+      -Install    One UAC prompt. Copies this script and MediaStation.Checks.psm1 to %ProgramData%\MediaStation-Bug23\bin
+                  (Administrators and SYSTEM may write there, Users only read; -Uninstall removes it), registers the tasks
                   MediaStation-Bug23Agent (at logon, highest privileges: samples, markers, WPR) and
                   MediaStation-Bug23Cold (at logon, normal privileges: runs an armed cold trial), starts the agent and
                   waits for its `ready` (60 s).
@@ -94,6 +95,10 @@ $script:Utf8 = New-Object System.Text.UTF8Encoding $false
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:AgentTask = 'MediaStation-Bug23Agent'
 $script:ColdTask = 'MediaStation-Bug23Cold'
+# The copy the tasks run (the agent task elevated): created by the elevated -Install, writable only by Administrators and
+# SYSTEM, removed by the elevated -Uninstall.
+$script:InstallDir = Join-Path $env:ProgramData 'MediaStation-Bug23'
+$script:BinDir = Join-Path $script:InstallDir 'bin'
 $script:WindowSeconds = 10
 $script:HeartbeatMaxSeconds = 5
 $script:ReadySeconds = 60
@@ -839,6 +844,15 @@ function Test-AgentStatus {
     return ''
 }
 
+function Test-WprSavePath {
+    # The elevated agent writes the trace only to an .etl file inside its wpr folder: the command comes from a folder the
+    # user can write.
+    param([string]$Path, [string]$WprDir)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    try { $full = [System.IO.Path]::GetFullPath($Path); $dir = [System.IO.Path]::GetFullPath($WprDir).TrimEnd('\') + '\' } catch { return $false }
+    return $full.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase) -and $full.EndsWith('.etl', [StringComparison]::OrdinalIgnoreCase) -and $full.Length -gt ($dir.Length + 4)
+}
+
 function Test-UsesProfile {
     # As BrowserLaunch.CommandLineMatchesProfile: quotes ignored, trailing slashes allowed, then end or white space.
     param([string]$CommandLine, [string]$Dir)
@@ -865,7 +879,6 @@ function Get-Paths {
         Root = $Base
         Cmd = (Join-Path $Base 'cmd')
         Wpr = (Join-Path $Base 'wpr')
-        Bin = (Join-Path $Base 'bin')
         Status = (Join-Path $Base 'agent-status.json')
         AgentLog = (Join-Path $Base 'agent.log')
         Markers = (Join-Path $Base 'markers.jsonl')
@@ -1365,7 +1378,8 @@ function Invoke-AgentMode {
                         }
                     }
                     'wpr-save' {
-                        if (-not $state.wprRunning -or $null -ne $state.save) { Write-AtomicJson -Path $donePath -Record @{ id = $command.id; ok = $false; output = 'WPR is not recording' } }
+                        if (-not (Test-WprSavePath -Path ([string]$command.path) -WprDir $paths.Wpr)) { Write-AtomicJson -Path $donePath -Record @{ id = $command.id; ok = $false; output = "refused: the path must be an .etl file in $($paths.Wpr)" } }
+                        elseif (-not $state.wprRunning -or $null -ne $state.save) { Write-AtomicJson -Path $donePath -Record @{ id = $command.id; ok = $false; output = 'WPR is not recording' } }
                         else {
                             try { $state.save = @{ id = $command.id; path = [string]$command.path; handle = (Start-WprProcess -Arguments @('-stop', [string]$command.path)) } }
                             catch { Write-AtomicJson -Path $donePath -Record @{ id = $command.id; ok = $false; output = $_.Exception.Message } }
@@ -1696,6 +1710,8 @@ function Invoke-ColdRun {
     $lastBoot = ConvertTo-UtcTime $boot.lastBootUtc
     if ($null -ne $lastBoot -and $null -ne $armed -and $lastBoot -lt $armed) {
         Add-Jsonl -Path $paths.Trials -Record ([ordered]@{ event = 'notStarted'; number = [int]$arm.number; kind = $kind; utc = [DateTimeOffset]::UtcNow.ToString('o'); reason = 'logon without a restart since arming; still armed' })
+        # The agent started WPR at its start because the arm file exists; no trial will save it.
+        try { [void](Invoke-AgentCommand -Paths $paths -Action 'wpr-cancel' -TimeoutSeconds 20) } catch { }
         exit 0
     }
     # The arm file stays until the agent is ready: the agent starts WPR at its own start when it sees the file.
@@ -1710,7 +1726,11 @@ function Invoke-ColdRun {
     }
     Move-Item -LiteralPath $paths.Arm -Destination ($paths.Arm + '.taken') -Force
     $what = if (@('a', 'c') -contains $variant) { 'MediaStation not started' } else { 'Edge not started' }
-    if ($reason) { Stop-NotStarted -Paths $paths -TrialNumber ([int]$arm.number) -TrialKind $kind -Reason ("no agent ready in {0} s: {1}; {2}" -f $script:ReadySeconds, $reason, $what) }
+    if ($reason) {
+        # Best effort: an agent that comes up late has WPR running from the arm file.
+        try { [void](Invoke-AgentCommand -Paths $paths -Action 'wpr-cancel' -TimeoutSeconds 20) } catch { }
+        Stop-NotStarted -Paths $paths -TrialNumber ([int]$arm.number) -TrialKind $kind -Reason ("no agent ready in {0} s: {1}; {2}" -f $script:ReadySeconds, $reason, $what)
+    }
     Invoke-TrialRun -Paths $paths -TrialNumber ([int]$arm.number) -Variant $variant -Start 'cold' -TrialKind $kind -TrialSeconds ([int]$arm.seconds) -MediaStationExe ([string]$arm.mediaStation) -Extra @($arm.extra | Where-Object { $_ })
 }
 
@@ -1760,10 +1780,15 @@ function Invoke-InstallMode {
         exit 0
     }
     try {
-        foreach ($dir in @($paths.Root, $paths.Cmd, $paths.Wpr, $paths.Bin)) { [void](New-Item -ItemType Directory -Force -Path $dir) }
-        Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $paths.Bin 'bug23-monitor.ps1') -Force
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Destination (Join-Path $paths.Bin 'MediaStation.Checks.psm1') -Force
-        $script = Join-Path $paths.Bin 'bug23-monitor.ps1'
+        foreach ($dir in @($paths.Root, $paths.Cmd, $paths.Wpr)) { [void](New-Item -ItemType Directory -Force -Path $dir) }
+        # Admin-only: no inherited ACL from ProgramData (Users may create files there); Administrators and SYSTEM full
+        # control, Users read and execute.
+        [void](New-Item -ItemType Directory -Force -Path $script:BinDir)
+        & icacls.exe $script:InstallDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /T /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls on $($script:InstallDir) failed with $LASTEXITCODE" }
+        Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $script:BinDir 'bug23-monitor.ps1') -Force
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Destination (Join-Path $script:BinDir 'MediaStation.Checks.psm1') -Force
+        $script = Join-Path $script:BinDir 'bug23-monitor.ps1'
         $user = '{0}\{1}' -f $env:USERDOMAIN, $env:USERNAME
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -StartWhenAvailable
         $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
@@ -1788,6 +1813,7 @@ function Invoke-UninstallMode {
         $left = @(Get-ScheduledTask -TaskName 'MediaStation-Bug23*' -ErrorAction SilentlyContinue | ForEach-Object { $_.TaskName })
         Note ("tasks left: {0}" -f $(if ($left.Count -gt 0) { $left -join ', ' } else { 'none' }))
         Note ("wpr -status: {0}" -f $record.wprStatus)
+        if ([string]$record.wprStatus -notlike '*not recording*') { Write-Host "uninstall incomplete: WPR may still record ($($record.wprStatus))" -ForegroundColor Yellow; exit 1 }
         if ($left.Count -gt 0 -or -not $record.ok) { Write-Host "uninstall incomplete: $($record.error)" -ForegroundColor Yellow; exit 1 }
         exit 0
     }
@@ -1808,6 +1834,7 @@ function Invoke-UninstallMode {
     $cancel = Invoke-Wpr -Arguments @('-cancel') -TimeoutMs 60000
     $wprStatus = Invoke-Wpr -Arguments @('-status') -TimeoutMs 30000
     if (Test-Path -LiteralPath $paths.Arm) { Remove-Item -LiteralPath $paths.Arm -Force -ErrorAction SilentlyContinue }
+    try { if (Test-Path -LiteralPath $script:InstallDir) { Remove-Item -LiteralPath $script:InstallDir -Recurse -Force } } catch { $errors.Add("remove $($script:InstallDir): $($_.Exception.Message)") }
     Write-Result ([ordered]@{ ok = ($errors.Count -eq 0); error = ($errors -join '; '); wprCancel = $cancel.output; wprStatus = $wprStatus.output })
     exit 0
 }
@@ -1974,6 +2001,14 @@ function Invoke-SelfTest {
         & $check 'profile match' (Test-UsesProfile -CommandLine '"msedge.exe" --user-data-dir="C:\p\netflix\" --type=gpu' -Dir 'C:\p\netflix') $true
         & $check 'profile subdirectory' (Test-UsesProfile -CommandLine 'msedge.exe --user-data-dir=C:\p\netflix\child' -Dir 'C:\p\netflix') $false
 
+        # WPR save path of the elevated agent: only an .etl inside its wpr folder.
+        & $check 'wpr path inside' (Test-WprSavePath -Path 'C:\b\wpr\trial-3.etl' -WprDir 'C:\b\wpr') $true
+        & $check 'wpr path elsewhere' (Test-WprSavePath -Path 'C:\Windows\System32\x.etl' -WprDir 'C:\b\wpr') $false
+        & $check 'wpr path climbs out' (Test-WprSavePath -Path 'C:\b\wpr\..\x.etl' -WprDir 'C:\b\wpr') $false
+        & $check 'wpr path sibling prefix' (Test-WprSavePath -Path 'C:\b\wpr2\x.etl' -WprDir 'C:\b\wpr') $false
+        & $check 'wpr path not etl' (Test-WprSavePath -Path 'C:\b\wpr\x.ps1' -WprDir 'C:\b\wpr') $false
+        & $check 'wpr path empty' (Test-WprSavePath -Path '' -WprDir 'C:\b\wpr') $false
+
         # Report: a missing trial is code 1; a trial with a marker gets fragments from every source.
         & $check 'report without files' (Invoke-Report -Paths $paths -TrialNumber 5 -MediaStationLogs $logs 6>$null) 1
         Add-Jsonl -Path $paths.Trials -Record ([ordered]@{ event = 'start'; number = 1; kind = 'd'; variant = 'd'; start = 'cold'; utc = (& $iso 35); computer = 'TEST'; seconds = 20 })
@@ -1982,13 +2017,17 @@ function Invoke-SelfTest {
         Add-Jsonl -Path $paths.Trials -Record ([ordered]@{ event = 'stop'; number = 1; kind = 'd'; utc = (& $iso 55); files = [ordered]@{ events = 'x' }; problems = @() })
         Add-Jsonl -Path (Join-Path $dir 'trial-1-cdp.jsonl') -Record ([ordered]@{ utc = (& $iso 40); method = 'Page.frameNavigated'; mainFrame = $true; detail = '' })
         Add-Jsonl -Path (Join-Path $dir 'trial-1-cdp.jsonl') -Record ([ordered]@{ utc = (& $iso 70); method = 'Runtime.bindingCalled'; mainFrame = $false; detail = '' })
-        Add-Jsonl -Path $paths.Trials -Record ([ordered]@{ event = 'start'; number = 2; kind = 'warm'; utc = (& $iso 300); computer = 'TEST'; seconds = 20 })
+        # Trial 0 ends at +20 s (clips the 30 s lead of trial 1); trial 2 starts at +100 s, inside trial 1's 120 s tail.
+        Add-Jsonl -Path $paths.Trials -Record ([ordered]@{ event = 'start'; number = 0; kind = 'b'; utc = (& $iso 0); computer = 'TEST'; seconds = 10 })
+        Add-Jsonl -Path $paths.Trials -Record ([ordered]@{ event = 'stop'; number = 0; kind = 'b'; utc = (& $iso 20); files = [ordered]@{}; problems = @() })
+        Add-Jsonl -Path $paths.Trials -Record ([ordered]@{ event = 'start'; number = 2; kind = 'a-warm'; utc = (& $iso 100); computer = 'TEST'; seconds = 20 })
+        [System.IO.File]::AppendAllText($paths.Markers, ('{{"utc":"{0}","key":"Pause","meaning":"powrot","source":"GetAsyncKeyState"}}' -f (& $iso 110)) + "`n", $script:Utf8)
         $logLines = @(
             ('{{"ts":"{0}","level":"info","src":"browser","msg":"appLaunch","data":{{"appId":"netflix","pid":11}}}}' -f (& $iso 36)),
             ('{{"ts":"{0}","level":"info","src":"window","msg":"windowCommand","data":{{"type":"ActivateWindow","result":"completed"}}}}' -f (& $iso 40)),
             ('{{"ts":"{0}","level":"info","src":"window","msg":"windowCommand","data":{{"type":"MinimizeWindow"}}}}' -f (& $iso 41)),
             ('{{"ts":"{0}","level":"info","src":"browser","msg":"pageScreen","data":{{"appId":"netflix","name":"profiles"}}}}' -f (& $iso 60)),
-            ('{{"ts":"{0}","level":"info","src":"browser","msg":"pageScreen","data":{{"appId":"netflix","name":"browse"}}}}' -f (& $iso 310)))
+            ('{{"ts":"{0}","level":"info","src":"browser","msg":"pageScreen","data":{{"appId":"netflix","name":"browse"}}}}' -f (& $iso 105)))
         [System.IO.File]::WriteAllText((Join-Path $logs 'mediastation-2026-11-07.jsonl'), (($logLines -join "`n") + "`n"), $script:Utf8)
         $edgeLocal = $t0.AddSeconds(44).ToLocalTime()
         $edgeText = '[1:2:{0}:ERROR:display.cc(1)] display lost' -f $edgeLocal.ToString('MMdd/HHmmss.fff', $script:Inv)
@@ -2011,8 +2050,12 @@ function Invoke-SelfTest {
         & $check 'report leaves out cdp events outside +-10 s' ($text -like '*Runtime.bindingCalled*') $false
         & $check 'report steps near the marker' ($text -like '*trial steps:*10:00:37.000Z edgeStarted*') $true
         $info = Get-Trial -TrialsPath $paths.Trials -TrialNumber 1
-        & $check 'marker window clipped by the next trial' (Format-Utc $info.markerTo) '10:02:55.000Z'
-        & $check 'marker window starts 30 s early' (Format-Utc $info.markerFrom) '10:00:05.000Z'
+        & $check 'marker window clipped by the next trial' (Format-Utc $info.markerTo) '10:01:40.000Z'
+        & $check 'marker window clipped by the previous trial' (Format-Utc $info.markerFrom) '10:00:20.000Z'
+        & $check 'report leaves out the marker of trial 2' ($text -like '*10:01:50*') $false
+        $info2 = Get-Trial -TrialsPath $paths.Trials -TrialNumber 2
+        & $check 'marker window starts 30 s early' (Format-Utc $info2.markerFrom) '10:01:10.000Z'
+        & $check 'marker window of an unfinished trial ends 120 s after its planned end' (Format-Utc $info2.markerTo) '10:04:00.000Z'
     }
     finally {
         $script:EventReader = $null
