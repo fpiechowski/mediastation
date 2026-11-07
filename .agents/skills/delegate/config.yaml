@@ -14,7 +14,7 @@
 default:
   adapter: nimbalyst
   model: Opus 5.5
-  # effort: high
+  effort: medium
 
 # Routes are checked in order; the first whose phrases match the task (by meaning, in any language) wins.
 # A phrase may also be a skill name, e.g. "bmad-code-review".
