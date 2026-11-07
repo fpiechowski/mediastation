@@ -106,7 +106,8 @@ Serie nie zaczęte (stan 2026-11-07, po zbudowaniu narzędzia). Ta sesja to dele
 
 | Nr | Rodzaj | Wariant | Start | Czas (UTC) | Obserwacja użytkownika | Ślad (`bug23\`) | Fragment ±10 s |
 |----|--------|---------|-------|------------|------------------------|-----------------|----------------|
-| 1 | a-cold | A | zimny (Kernel-Boot 27 typ 0, boot 11:26:53Z; startup boost: wpis Run, 1 proces) | 11:27:22–11:30:22 | Po starcie Netflixa ekran zgasł, potem szum, po chwili wrócił sam; raz, potem 3 min odcinka bez objawu. ZANIK 11:27:38.983Z (Scroll Lock) – POWRÓT 11:27:45.625Z (Pause), ok. 6,6 s | `trials.jsonl`, `markers.jsonl`, `samples-20261107.jsonl`, `wpr\trial-1.etl`, `trial-1-mediastation.jsonl`, `trial-1-events.jsonl`, `report-1.txt` | MediaStation: `appLaunch` 11:27:29.215Z, `ActivateWindow completed` 11:27:29.819Z, `cdpConnected` 11:27:32.451Z, `pageScreen profiles` 11:27:32.872Z, OK na profilu 11:27:36.243Z, `pageActionDelivered ok` 11:27:38.642Z, **`pageScreen browse` 11:27:38.713Z**, dalej bez wpisów do 11:27:50.308Z (`action down`); próbki co ok. 1,1 s 11:27:29–11:27:55: bez zmian (`DELL P2415Q|dp|3840x2160|60.00Hz|avail=True|hdr=True/False|bpc=8`, WMI active=True), 0 zmian trybu w całej próbie; Windows: tylko DCOM 10016 (11:27:43.8Z, 11:27:44.5Z) i Edge 256 (GC rozszerzeń); log MediaStation bez warn/error. |
+| 1 | a-cold | A | zimny (Kernel-Boot 27 typ 0, boot 11:26:53Z; startup boost: wpis Run, 1 proces) | 11:27:22–11:30:22 | Po starcie Netflixa ekran zgasł, potem szum, po chwili wrócił sam; raz, potem 3 min odcinka bez objawu. ZANIK 11:27:38.983Z (Scroll Lock) – POWRÓT 11:27:45.625Z (Pause), ok. 6,6 s | `trials.jsonl`, `markers.jsonl`, `samples-20261107.jsonl`, `wpr\trial-1.etl`, `trial-1-mediastation.jsonl`, `trial-1-events.jsonl`, `report-1.txt` | MediaStation: `appLaunch` 11:27:29.215Z, `ActivateWindow completed` 11:27:29.819Z, `cdpConnected` 11:27:32.451Z, `pageScreen profiles` 11:27:32.872Z, OK na profilu 11:27:36.243Z, `pageActionDelivered ok` 11:27:38.642Z, **`pageScreen browse` 11:27:38.713Z**, dalej bez wpisów do 11:27:50.308Z (`action down`); próbki co ok. 1,1 s 11:27:29–11:27:55: bez zmian (`DELL P2415Q|dp|3840x2160|60.00Hz|avail=True|hdr=True/False|bpc=8`, WMI active=True), 0 zmian trybu w całej próbie; Windows: tylko DCOM 10016 (11:27:43.8Z, 11:27:44.5Z) i Edge 256 (GC rozszerzeń); log MediaStation bez warn/error. WPR: pierwsze `OPMSetProtectionLevel HDCP` 11:27:38.528Z (msedge 15548). |
+| 2 | b-cold | B | zimny (Kernel-Boot 27 typ 0, boot 18:55:07Z; startup boost: wpis Run, 1 proces) | 18:55:40–18:58:43 | Ekran na chwilę zgasł i szybko wrócił, tym razem bez szumu (sam czarny ekran, potem Netflix). ZANIK 18:55:49.248Z – POWRÓT 18:55:54.331Z, ok. 5,1 s | `wpr\trial-2.etl`, `trial-2-edge.log`, `trial-2-gpu.json`, `trial-2-events.jsonl`, `report-2.txt`, `etl-trial-2-full.txt` | Edge sam (pid 5768), okno 18:55:41.386Z na pierwszym planie; `OpmCreateProtectedOutput` 18:55:46.4Z, **`OPMSetProtectionLevel HDCP` 18:55:47.977Z**, log Edge PlayReady 3000 18:55:48.716Z; 0 zmian trybu, bez TDR; MediaStation nie działał. |
 
 #### Ślad WPR próby 1 (odczyt 2026-11-07)
 
@@ -120,7 +121,16 @@ Fragment ±10 s wokół ZANIKU 11:27:38.983Z (Microsoft-Windows-DxgKrnl):
 - Drugie włączenie HDCP 11:27:56.470Z (`watch`, odtwarzanie odcinka) bez objawu według użytkownika: łącze było już uwierzytelnione.
 - MediaStation w tym oknie nie wykonuje żadnej operacji okna ani trybu (ostatnia `ActivateWindow` 11:27:29.819Z, 9 s wcześniej); HDCP włącza CDM PlayReady w procesie Edge.
 
-Wstępny wniosek (do potwierdzenia wariantem B): zanik to uwierzytelnianie HDCP na łączu DP przy pierwszym odtworzeniu treści PlayReady od rozruchu (albo od wybudzenia, gdy łącze trenuje się od nowa), nie ścieżka MediaStation. Próba 2 (B, sam Edge) ma ten sam start zwiastuna na `browse`.
+#### Ślad WPR próby 2 (wariant B, sam Edge bez MediaStation)
+
+`bug23\etl-trial-2-full.txt` (`wpr\trial-2.etl`, 2,9 GB, 50 mln zdarzeń), log Edge `bug23\trial-2-edge.log`. Fragment ±10 s wokół ZANIKU 18:55:49.248Z:
+- 18:55:46.418–47.801Z msedge pid 15220 i 15228: `OpmCreateProtectedOutput` na `VidPnTargetId=264` (DELL, DP); 18:55:48.716 lokalnie log Edge: `com.microsoft.playready.recommendation.3000` (cadmium-playercore Netflixa uruchamia PlayReady SL3000).
+- 18:55:47.977Z msedge pid 15228: **`OPMConfigureProtectedOutput` + `OPMSetProtectionLevel ProtectionType=8 (HDCP)`**, pierwsze od rozruchu (boot 18:55:07Z, typ 0 cold); **1,27 s przed Scroll Lock**.
+- Bez zmiany trybu (0 zmian w 176 próbkach), bez TDR, bez zdarzeń Windows poza DCOM 10016; luki VSync tylko do 1,1 s, jak w próbie 1 (DWM wyłącza VSync w bezruchu), nie przerwa wyjścia.
+- Drugie włączenie HDCP 18:56:06.008Z bez objawu.
+- MediaStation nie działał (0 linii logu w oknie próby).
+
+Wniosek po próbach 1 i 2: zanik pojawia się przy pierwszym od rozruchu włączeniu HDCP na wyjściu DP do DELL P2415Q przez CDM PlayReady w Edge, z MediaStation i bez niego, przy tej samej linii poleceń Edge. Ścieżka MediaStation (shell, CDP, skrypt strony, aktywacja okna) nie jest potrzebna do objawu. Pierwotny wstępny wniosek: zanik to uwierzytelnianie HDCP na łączu DP przy pierwszym odtworzeniu treści PlayReady od rozruchu (albo od wybudzenia, gdy łącze trenuje się od nowa), nie ścieżka MediaStation. Próba 2 (B, sam Edge) ma ten sam start zwiastuna na `browse`.
 
 ### Wynik
 
