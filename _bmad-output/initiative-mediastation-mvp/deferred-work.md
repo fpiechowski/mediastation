@@ -567,7 +567,7 @@ resolution: story 7.5: gałąź `web` harnessu wycofana (`HostSelection`: `web` 
 origin: migrated from legacy ledger ("n/a"), 2026-10-30; source plan `_bmad-output/initiative-mediastation-mvp/tickets/epic-windows-audio/tickets/bug-uruchomienie-netflixa-przez-kafelek-wywoluje-cykliczne-zaniki-obrazu-plan.md`
 location: n/a
 reason: Automated smoke on UM760 reports reliable monitor width/height but EnumDisplaySettings frequency/bits are unavailable; visual stability (no black/static flicker when launching Netflix from the tile) remains a manual whole-epic check.
-owner: odbiór epic-netflix-dpad na UM760, decyzja inception 2026-10-30; ten sam objaw co bug 23 (backlog)
+owner: odbiór epic-netflix-dpad na UM760, decyzja inception 2026-10-30; ten sam objaw co bug 23, od 2026-11-07 wpis 7.33 epic-netflix-dpad
 status: open
 
 ### DW-60: The startup ReportCurrent from the window-manager thread can be dropped, because the port starts before the loop is assigned to postsTo.

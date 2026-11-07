@@ -387,3 +387,53 @@ after = [30]
 hitl = false
 risk = "medium"
 references = ["epic-netflix-dpad/epic-netflix-dpad-retrospective.md, F8, A6"]
+
+# Remediacja po przerwanym odbiorze na UM760 (2026-11-07, plan `epic-netflix-dpad-um760-acceptance.md`, przerwanie po S8): bug 23 backlogu → 33 (hitl, decyzja użytkownika), S3 → 34, 35; P0.4 → 36. 33 pierwszy, bo kolejny odbiór na nim stoi; 34 → 35 jeden tor (ta sama kontrola), 36 obok.
+
+[[entry]]
+id = 33
+type = "bug"
+title = "Po starcie Netflixa albo wybudzeniu ekran kilka razy gaśnie i wraca z szumem"
+description = "Dawny bug 23 backlogu (P1), przeniesiony 2026-11-07, bo blokuje kolejny odbiór epiki: przy pierwszym starcie Netflixa po zimnym starcie systemu ekran gaśnie z szumem i wraca dopiero po odłączeniu i podłączeniu monitora. `hitl = true` z decyzji użytkownika (2026-11-07), jedyny wyjątek od AGENTS.md w tej epice: bez użytkownika przy ekranie przyczyny nie da się namierzyć. Treść, plan sesji z monitoringiem (WPR/ETW GPU, tryb ekranu co 1 s, log GPU Edge, serie zimnych i ciepłych startów) i kryteria w pliku buga."
+verify = "Kryteria pliku buga: przyczyna rozstrzygnięta na seriach z UM760 albo `Source conflict:` z obejściem; po poprawce 15 startów i wybudzeń bez zaniku, obserwowane przez użytkownika; test .NET, który oblewa przed poprawką, gdy zmienia się kod MediaStation."
+covers = []
+after = []
+hitl = true
+risk = "high"
+references = ["epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, Wyniki (notatki pod tabelą, przerwanie 2026-11-07)", "deferred-work.md, DW-59", "epic-windows-audio/tickets/bug-uruchomienie-netflixa-przez-kafelek-wywoluje-cykliczne-zaniki-obrazu.md (bug 18, `6a6504e`)"]
+
+[[entry]]
+id = 34
+type = "bug"
+title = "Na `/watch` pierwsze OK nie pauzuje, a strzałki nie przewijają w kroku 14 kontroli D-pada"
+description = "S3 odbioru (2026-11-06, UM760, HEAD 310310c): krok 14 (watch-keys) `tools/check-netflix-dpad.ps1` czerwony w 2/2 przebiegach na końcowym kodzie, choć ten sam kod przechodził go po wpisach 28 i 31, więc to usterka R5 zależna od stanu, a nie rzadkie zakłócenie. Treść, dowody i kryteria w pliku buga."
+verify = "Kryteria pliku buga: przyczyna zapisana w planie, test Vitest albo .NET oblewający przed poprawką, a na bieżącej maszynie 3 kolejne przebiegi kontroli D-pada bez problemu w kroku 14."
+covers = ["R5"]
+after = []
+hitl = false
+risk = "high"
+references = ["epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, Wyniki S3, S3 (rerun 1)", "deferred-work.md, DW-130", "architecture-mediastation/architecture-mediastation.md, AD-7 (`trustedKey`)"]
+
+[[entry]]
+id = 35
+type = "story"
+title = "Kontrola D-pada przechodzi trzy razy z rzędu: rzadkie problemy kroków 5, 6, 11 i 13a są rozstrzygnięte"
+description = "S3 odbioru, drugi przebieg (`%TEMP%\\acc-s3b.log` na UM760, dowód w planie odbioru): poza krokiem 14 (wpis 34) kontrola zgłosiła problemy, których nie było w przebiegu pierwszym, więc jej kod wyjścia nie jest dziś wiarygodną bramką regresji (R2). Krok 5 na krótkim rzędzie `standard-card` (7 kart): przy `right-3` brak elementu z ringiem i ring poza ekranem, potem `left-5`…`left-8` bez ruchu i `left-settled` nie na pierwszej stronie, a `right-settled` widzi lewy przycisk o szerokości 0; to ten sam mechanizm co DW-128 (Netflix przestawia elementy krótkiego rzędu w kółko, zachowując `href`), tym razem na rzędzie 0. Krok 11: pole wyszukiwania z fokusem bez klawisza (DW-129). Do tego DW-126 (krok 13a, jeden `keydown` na stronie, 1 na 66 przebiegów). Decyzja (2026-11-07 (auto), Sofia), rozstrzygająca otwarte pytanie DW-128: odległość ringu w krokach 5 i 6 liczy się po tytule (ta sama karta = ten sam `href`, pozycja w kolejności tytułów rzędu z zawinięciem), a „brak elementu z ringiem” jest problemem tylko wtedy, gdy trwa dłużej niż jedno przestawienie rzędu (okno w planie, z pomiaru); kontrola dowodzi więc tego, co widzi użytkownik: ring na właściwej karcie i na ekranie. Gdy diagnoza pokaże, że ring naprawdę znika (silnik w `web/page/runtime/focus.ts` nie odzyskuje fokusu po przestawieniu rzędu), to usterka produktu: naprawa w silniku z fixture'em i testem Vitest, a nie w kontroli. DW-129: driver ponawia zdjęcie fokusu z pola na pierwszym ekranie `search`, gdy Netflix ustawi go po `onScreen` (okno w planie), albo plan dowodzi, że to usterka kontroli. DW-126: przebiegi tego wpisu dają częstość; bez wystąpienia zostaje otwarty z liczbą przebiegów. Nie zmienia kroku 14 (wpis 34) ani listy kroków. Zamyka DW-128 i DW-129, a DW-126, gdy przyczyna jest znana."
+verify = "`npm test` przechodzi, w tym nowe testy, jeśli zmienia się silnik albo driver; test werdyktu bez Netflixa (`tools/check-dpad-verdict.ps1` albo jego odpowiednik) pokrywa odległość po tytule przy przestawionym rzędzie. Na bieżącej maszynie 3 kolejne pełne przebiegi `tools/check-netflix-dpad.ps1` z pustą listą wyłączeń kończą się kodem 0 (albo kodem 2 z samego `noGate` lub `promptGaps`, decyzja epiki 2026-11-05), a plan ma ścieżki dowodów i liczbę wystąpień problemów kroków 5, 6, 11 i 13a. Gdy żywy przebieg nie może ruszyć (brak sesji Netflixa, `limit`, blokada pomiaru): nie dotyczy z powodem, a 3 przebiegi przechodzą do S3 kolejnego odbioru."
+covers = ["R2"]
+after = [34]
+hitl = false
+risk = "medium"
+references = ["epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, Wyniki S3 (rerun 1)", "deferred-work.md, DW-126, DW-128, DW-129", "ux-mediastation/DESIGN.md, `focus-ring-injected`"]
+
+[[entry]]
+id = 36
+type = "story"
+title = "Domyślny port CDP Netflixa nie koliduje z portem 9222 klienta agenta"
+description = "P0.4 odbioru (2026-11-06, UM760): port 9222 trzyma Nimbalyst (klient agenta, AGENTS.md: Orchestration), więc kafelek `netflix` z 9222 nie wystartowałby przy otwartej sesji agenta (`browserStartFailed {portInUse}`); za zgodą użytkownika kafelek w `apps.json` UM760 przeniesiono na 9224 (kopia `config\\apps.json.pre-acceptance-9222`), a użytkownik chce tej zmiany jako domyślnej (decyzja 2026-11-06). Decyzja (2026-11-07 (auto), Sofia): nowy domyślny port to 9224, bo w odbiorze był wolny i działał na UM760, mieści się w zakresie AD-11 (9220–9239) i nie zajmują go kontrole (9235–9239). Zmiana: kafelek `netflix` w `tools/samples/config/apps.json` i każde inne miejsce w repo, które podaje 9222 jako port kafelka `netflix` (domyślne `-CdpPort` i `-Port` w `tools/check-browserhost-reconnect.ps1`, `tools/check-browserhost-tracer.ps1`, `tools/check-browserhost-cdp-reset.ps1` i wpisy w `tools/check-home-s10.ps1`, dokumentacja i opisy skryptów) oraz zdanie „Edge on port 9222” w AGENTS.md (Sessions) na port z `apps.json`. Test jednostkowy, który przypadkiem używa 9222 jako dowolnego portu (np. kolejność bajtów w `check-browserhost-cdp-reset.ps1`), może zostać. Walidacja configu, zakres AD-11 i zachowanie BrowserHost bez zmian. Konfiguracja UM760 ma już 9224, więc wpis jej nie zmienia; kopia `apps.json.pre-acceptance-9222` zostaje u użytkownika."
+verify = "Wyszukanie `9222` w `src`, `tools`, `web` i dokumentacji nie znajduje portu kafelka `netflix` poza uzasadnionymi w planie wyjątkami; `dotnet test` przechodzi (walidacja przykładowego configu); każdy zmieniony skrypt przechodzi parser PowerShell. Na bieżącej maszynie, przy otwartym Nimbalyst na 9222, `tools/check-browserhost-reconnect.ps1` z domyślnym portem i kafelkiem na 9224 kończy się kodem 0; bez sesji Netflixa albo przy blokadzie pomiaru nie dotyczy z powodem."
+covers = []
+after = []
+hitl = false
+risk = "low"
+references = ["epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, Wyniki P0 (P0.4)", "architecture-mediastation/architecture-mediastation.md, AD-11 (`cdpPort` 9220–9239)"]
