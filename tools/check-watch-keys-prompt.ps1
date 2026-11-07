@@ -13,22 +13,26 @@
     stops the click of OK and the player does nothing. Time does not pass on its own, so the bounds over the time
     passed hold. One case per row of the I/O matrix of the plan and one more:
 
-      no-prompt         a progress-card in the middle of an episode: no problem, `watchKeysRan` true, g and h run.
+      no-prompt         a progress-card in the middle of an episode: no problem, `watchKeysRan` true, g and h run, the way
+                        back ends with a `watch-keys-dom` record.
       prompt-at-start   the guard sees `player-skip-intro` already at part a, with a ring on it: no problem, one
                         `watch-keys-not-applicable` record (at, uia, t, t0), `watchKeysRan` false, the reason names the
                         uia, `msKeydown` zeroed, /browse opened once, g and h not run.
       prompt-midway     S3 run 2: the paused left seeks back into the intro, the button shows and that press sends no
                         trusted key: its problems do not count, not applicable from there, the arrows bring t back
-                        within 10 s of t0.
+                        within 10 s of t0 and a `watch-keys-dom` record ends that way back.
       ring-no-prompt    a ring on a button outside `PROMPTS` after up (an overlay, R18): the problem
                         `watch-keys-up: 1 rings` is still raised and the step runs to its end.
       new-document      a press drops the guard as a new document would: the next read puts it in again, and a later
-                        press that shows the button ends the step as not applicable at that press.
+                        press that shows the button ends the step as not applicable at that press; one
+                        `watch-keys-guard-reinstalled` record names the read.
       next-episode      the next-episode button shows: no way back (`returnPresses` and `returnOffset` null, the record
-                        says why in `returnSkipped`), no key after it, /browse opened once.
+                        says why in `returnSkipped`, `exitOffset` says where the player was left), no key after it,
+                        /browse opened once.
       other-exception   a failure that is not the guard's marker leaves the step as it was thrown.
 
-    Nothing is started: no app, no browser, no log. Exit code 0 only when every case passes, else 1.
+    Every case that leaves the player checks that `keydown` is 0 when /browse opens, because Open-Address reads the
+    silence of the page first. Nothing is started: no app, no browser, no log. Exit code 0 only when every case passes, else 1.
 
 .PARAMETER BreakCase
     Test only: the name of a case whose result is turned wrong, to prove that a failing case gives exit code 1.
@@ -67,7 +71,7 @@ function New-Sim {
         prompt = $null; guard = $false; installs = 0; seenAt = $null; seenT = $null; stopped = 0
         dispatched = New-Object System.Collections.Generic.List[string]
         actions = New-Object System.Collections.Generic.List[string]
-        rejected = 0; screens = 0; presses = @{}; keydownZeroed = 0; browse = New-Object System.Collections.Generic.List[string]
+        rejected = 0; screens = 0; presses = @{}; keydownZeroed = 0; keydownAtBrowse = -1; browse = New-Object System.Collections.Generic.List[string]
         problems = New-Object System.Collections.Generic.List[string]
         records = New-Object System.Collections.Generic.List[object]
         # { param($Sim, $Kind, $N) } before the player handles a press; `$Sim.skip = $true` keeps the player out of it.
@@ -176,7 +180,8 @@ function Confirm-Recorder { }
 function Wait-AppFront { param([IntPtr]$Window, [string]$Step) }
 function Save-Evidence { param([string]$Stage, $Window) }
 function Stop-IfBlocked { }
-function Open-BrowseWithCards { param([IntPtr]$Window, [string]$Step) $script:sim.browse.Add($Step) }
+# The keydown left on the page when /browse opens: Open-Address reads its silence, so it has to be 0 by then.
+function Open-BrowseWithCards { param([IntPtr]$Window, [string]$Step) $script:sim.browse.Add($Step); $script:sim.keydownAtBrowse = $script:sim.keydown }
 
 function Invoke-Step {
     # One run of step 14 over $script:sim: what it left behind, and the message of what it threw.
@@ -193,7 +198,7 @@ function Get-Records { param([string]$Stage) return @($script:sim.records | Wher
 $sim = New-Sim
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), rejected $($sim.rejected)"
-Report -Name 'no-prompt' -Ok ($null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $true -and $null -eq $r.notApplicable -and $sim.rejected -eq 1 -and (Get-Records 'watch-keys-not-applicable').Count -eq 0 -and $sim.keydownZeroed -eq 1 -and $sim.browse.Count -eq 1 -and [math]::Abs($r.watchKeys.returnOffset) -le 10) -Detail $why
+Report -Name 'no-prompt' -Ok ($null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $true -and $null -eq $r.notApplicable -and $sim.rejected -eq 1 -and (Get-Records 'watch-keys-not-applicable').Count -eq 0 -and $sim.keydownZeroed -eq 1 -and $sim.browse.Count -eq 1 -and $sim.keydownAtBrowse -eq 0 -and [math]::Abs($r.watchKeys.returnOffset) -le 10 -and @(Get-Records 'watch-keys-dom' | Where-Object { $_.at -ceq 'watch-keys-held-back' }).Count -eq 1) -Detail $why
 
 # Przycisk przy starcie: the button and a ring on it before any key.
 $sim = New-Sim -T 12
@@ -221,7 +226,8 @@ if ($ok) {
     $seenOff = [math]::Abs([double]$na[0].t - 94.1)
     $ok = $na[0].at -ceq 'watch-keys-paused-left' -and [double]$na[0].t0 -eq 94.1 -and $seenOff -gt 10 -and $na[0].returnPresses -ge 1 -and [math]::Abs($sim.t - 94.1) -le 10 -and [math]::Abs($sim.t - 94.1) -lt $seenOff
 }
-$ok = $ok -and $sim.keydownZeroed -eq 1 -and $sim.browse.Count -eq 1 -and $sim.rejected -eq 0 -and -not $sim.presses.ContainsKey('up')
+$ok = $ok -and $sim.keydownZeroed -eq 1 -and $sim.browse.Count -eq 1 -and $sim.keydownAtBrowse -eq 0 -and $sim.rejected -eq 0 -and -not $sim.presses.ContainsKey('up')
+$ok = $ok -and @(Get-Records 'watch-keys-dom' | Where-Object { $_.at -ceq 'watch-keys-not-applicable-back' }).Count -eq 1
 Report -Name 'prompt-midway' -Ok $ok -Detail $why
 
 # Pierscien bez przycisku: an overlay ring after up, no button of `PROMPTS`.
@@ -243,7 +249,9 @@ $r = Invoke-Step
 $na = @(Get-Records 'watch-keys-not-applicable')
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), installs $($sim.installs), records $($na.Count), at '$(if ($na.Count) { $na[0].at })'"
 $ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $false -and $sim.installs -eq 2 -and $na.Count -eq 1
-if ($ok) { $ok = $na[0].at -ceq 'watch-keys-paused-left' -and $na[0].uia -ceq 'player-skip-intro' -and $sim.browse.Count -eq 1 -and $sim.keydownZeroed -eq 1 }
+if ($ok) { $ok = $na[0].at -ceq 'watch-keys-paused-left' -and $na[0].uia -ceq 'player-skip-intro' -and $sim.browse.Count -eq 1 -and $sim.keydownZeroed -eq 1 -and $sim.keydownAtBrowse -eq 0 }
+$reinstalled = @(Get-Records 'watch-keys-guard-reinstalled')
+$ok = $ok -and $reinstalled.Count -eq 1 -and $reinstalled[0].at -ceq 'watch-keys-paused-right'
 Report -Name 'new-document' -Ok $ok -Detail $why
 
 # The next-episode button: no way back, because its countdown would start the next episode; the player is left at once.
@@ -257,9 +265,9 @@ $na = @(Get-Records 'watch-keys-not-applicable')
 $keysAfter = $sim.actions.Count
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), records $($na.Count), keys $keysAfter, browse $($sim.browse.Count)"
 $ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $false -and $na.Count -eq 1 -and "$($r.notApplicable)" -like '*next-episode-seamless-button-draining*'
-if ($ok) { $ok = $na[0].at -ceq 'watch-keys-paused-left' -and $null -eq $na[0].returnPresses -and $null -eq $na[0].returnOffset -and "$($na[0].returnSkipped)".Length -gt 0 }
+if ($ok) { $ok = $na[0].at -ceq 'watch-keys-paused-left' -and $null -eq $na[0].returnPresses -and $null -eq $na[0].returnOffset -and "$($na[0].returnSkipped)".Length -gt 0 -and [double]$na[0].exitOffset -eq -12 }
 # ok, right, left: no key after the one that showed the button.
-$ok = $ok -and $keysAfter -eq 3 -and $sim.browse.Count -eq 1 -and $sim.browse[0] -ceq 'watch-keys-end' -and $sim.keydownZeroed -eq 1 -and $sim.rejected -eq 0
+$ok = $ok -and $keysAfter -eq 3 -and $sim.browse.Count -eq 1 -and $sim.browse[0] -ceq 'watch-keys-end' -and $sim.keydownZeroed -eq 1 -and $sim.keydownAtBrowse -eq 0 -and $sim.rejected -eq 0
 Report -Name 'next-episode' -Ok $ok -Detail $why
 
 # A failure that is not the marker.

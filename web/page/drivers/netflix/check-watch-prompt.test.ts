@@ -163,6 +163,28 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     expect(guardState()!.stopped).toBe(1);
   });
 
+  it('button out of view: the driver does not take it (OK is `Space`), and a click on it is stopped but not noted', () => {
+    load(skipFixture, '/watch/1');
+    const video = document.querySelector('video')!;
+    Object.defineProperty(video, 'paused', { configurable: true, value: false });
+    const button = document.querySelector<HTMLElement>(SKIP)!;
+    button.getBoundingClientRect = () => rect(2000, 500, 150);
+    const handler = vi.fn();
+    button.addEventListener('click', handler);
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    netflixDriver.onAction('ok', api);
+    vi.advanceTimersByTime(200);
+    expect(api.trusted).toEqual(['Space']);
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0 });
+
+    // A click outside the product rule: the account does not skip, but there is no "not applicable", so the step counts the missing `Space` as a problem.
+    button.click();
+    expect(handler).not.toHaveBeenCalled();
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 1 });
+  });
+
   it('„Czy nadal oglądasz?” (nakładka, R18): OK drivera klika przycisk nakładki, strażnik go nie widzi i nie zatrzymuje', () => {
     load(stillWatchingFixture, '/watch/1');
     const button = document.querySelector<HTMLElement>('[data-uia="interrupt-autoplay-continue"]')!;

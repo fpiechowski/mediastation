@@ -249,7 +249,7 @@ $WatchDomTemplate = @'
 # Step 14 (story 7.34): the guard of the player's buttons. A skip or next-episode button (`PROMPTS` of the driver) that shows in
 # `watch-video` takes the ring and OK clicks it (R5), so the keys of step 14 no longer measure the pause and the skips; step 15
 # checks that branch. The interval notes the first button shown, with the rule for shown of $WatchDomTemplate, and the capture on
-# `window` notes and stops every click on such a button, so the account does not skip its intro: a press can show the button and
+# `window` stops every click on such a button and notes a shown one, so the account does not skip its intro: a press can show the button and
 # click it between two reads of this script (S3, run 1: 0.4 s). The state lives on the wrapper of console.info and holds a time, a
 # position, a count and the data-uia of the button. Evaluating it again replaces the guard of before, with a fresh state.
 $WatchPromptGuardTemplate = @'
@@ -278,7 +278,9 @@ $WatchPromptGuardTemplate = @'
     if (!hit) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    note(hit);
+    // A click on a button the product may not ring (out of view, hidden) is stopped but not noted: the press then misses its
+    // trusted key, a problem of the product rather than "not applicable".
+    if (shown(hit)) note(hit);
     s.stopped++;
   };
   window.addEventListener('click', f.msWatchPromptClick, true);

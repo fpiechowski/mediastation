@@ -58,6 +58,9 @@ deferred:
 - `tools/check-netflix-dpad.ps1:411` -- podstawienie `__RING__`; `:514` `$watchWords`; `$summary` w `steps-16-17-home-restart.ps1:42`; `:36` `$rejectedExpected` zależy od `$watchKeysRan`.
 - `web/page/drivers/netflix/driver.ts:59,63` -- `PROMPTS`, `CHROME`, które kontrola odwzorowuje (tylko do odczytu).
 - `web/page/drivers/netflix/fixtures/watch-skip-intro.html`, `watch.html` -- fixture'y do testu strażnika.
+- `tools/check-watch-keys-prompt.ps1` -- samotest przepływu kroku 14 bez Netfliksa (dodany w budowie, Plan Change Log).
+- `web/vitest.config.ts` -- `server.fs.allow` dla `../tools/check-netflix-dpad` (dodane w budowie, Plan Change Log).
+- `_bmad/custom/fp-orchestrator.toml` -- `merge_checks` dla zmian w `tools/check-netflix-dpad*` (dodane w przeglądzie niezależnym).
 
 ## Tasks & Acceptance
 
@@ -171,7 +174,7 @@ Dlaczego „nie dotyczy”, a nie ocena gałęzi przycisku w kroku 14: OK na prz
 - `cd web; npm run contracts; npm run typecheck; npm test` -- expected: wszystko zielone, nowy test w wyniku.
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-dpad-verdict.ps1` -- expected: kod 0.
 - Parser PowerShell na `tools/check-netflix-dpad.ps1` i `tools/check-netflix-dpad/*.ps1` -- expected: bez błędów.
-- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-watch-keys-prompt.ps1` -- expected: `All watch-keys prompt cases passed.`, kod 0. Wynik 2026-11-07 na UM760: 5/5 PASS, kod 0 (ok. 21 s). Parser na tym pliku, `tools/check-netflix-dpad.ps1` i `tools/check-netflix-dpad/*.ps1`: 0 błędów w PowerShell 5.1 i 7.6; `tools/check-dpad-verdict.ps1` dalej kod 0.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-watch-keys-prompt.ps1` -- expected: `All watch-keys prompt cases passed.`, kod 0. Wynik 2026-11-07 na UM760: 5/5 PASS, kod 0 (ok. 21 s); po przeglądzie koordynatora 7/7, po przeglądzie niezależnym 7/7 (z nowymi asercjami), kod 0. Parser na tym pliku, `tools/check-netflix-dpad.ps1` i `tools/check-netflix-dpad/*.ps1`: 0 błędów w PowerShell 5.1 i 7.6; `tools/check-dpad-verdict.ps1` dalej kod 0.
 - `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained`, potem 3× `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` -- expected: w każdym 0 problemów `[14]`, `watchKeysRan` true albo `watchKeysNotApplicable` z powodem. Ścieżki dowodów i problemy innych kroków trafiają do planu.
 
 ## Auto Run Result
@@ -207,3 +210,42 @@ Dlaczego „nie dotyczy”, a nie ocena gałęzi przycisku w kroku 14: OK na prz
 - The live red state (an intro at the `progress-card` position) was not reproduced, because that would move the real account. In the next acceptance, step 14 in S3 can end as "not applicable" with a reason instead of a measurement (Notes, check beyond the criteria).
 - Deferred item: the player's behaviour after a skip click while paused.
 - A button that shows after a part's guard read and before that part's assertion can still give a problem in that part. The next read catches it.
+
+## Independent review
+
+**2026-11-07, `bmad-review`, pełny przegląd (ran on UM760: `MEDIASTATION`, `F7BSI`, `EliteMini Series`).** Diff gałęzi `ticket/7.34-na-watch-pierwsze-ok-nie-pauzuje-a-strzalki-nie` (`67778f7`) wobec merge-base `0ed2f5a`; soczewki kodu: `adversarial` (A, 16 uwag), `edge-case-hunter` z tym planem jako `claims` (E, 14), `verification-gap` (V, 3). Soczewki redakcyjne nie dotyczą diffu kodu. Razem 33 uwagi: high 0, medium 10, low 23. Triage: patch 16, defer 5 (DW-146, DW-147), reject 12. Do tego DW-148 (przeniesiony `deferred` z frontmattera) i DW-149 (znalezione w weryfikacji). Decyzje (auto), 2026-11-07.
+
+**Patch**
+- `[medium]` `[patch]` E1 + E14 (A15 pokrewne): strażnik zapisywał przy kliku także przycisk niepokazany, więc klik produktu w ukryty albo poza ekranem przycisk dawał „nie dotyczy” zamiast problemu. Teraz `click` zatrzymuje każdy klik w `PROMPTS`, ale zapisuje tylko pokazany; naciśnięcie bez `Space` to wtedy problem kroku. Vitest: nowy przypadek „button out of view” (driver daje `Space`, klik zatrzymany, `seenAt` null, `stopped` 1). Mutacja (bezwarunkowe `note(hit)`) wykłada ten przypadek.
+- `[medium]` `[patch]` A7 + V1: test Vitest czyta `tools/check-netflix-dpad/page-expressions.ps1`, a `merge_checks` puszczały `npm test` tylko przy zmianie `web/`. `_bmad/custom/fp-orchestrator.toml`: nowa kontrola przy zmianie `tools/check-netflix-dpad.ps1` albo `tools/check-netflix-dpad/`.
+- `[medium]` `[patch]` A8 + V2: samotesty `tools/check-watch-keys-prompt.ps1` i `tools/check-dpad-verdict.ps1` nie były w żadnej bramce; ta sama nowa kontrola scalenia (kod 0 każdego). Build lead może tę decyzję odwrócić.
+- `[low]` `[patch]` V3: samotest nie sprawdzał, że `msKeydown` jest zerowane przed `/browse` (`Open-Address` czyta ciszę strony). Zaślepka `Open-BrowseWithCards` zapisuje `keydown` w chwili wejścia; asercja `keydownAtBrowse -eq 0` w `no-prompt`, `prompt-midway`, `new-document`, `next-episode`. Mutacja M3 (zerowanie po `/browse`) wykłada 3 przypadki.
+- `[low]` `[patch]` A11: ponowna instalacja strażnika na nowym dokumencie zostawiała tylko `Note`. Teraz też rekord `watch-keys-guard-reinstalled` (`at`); asercja w `new-document`, mutacja M4 ją wykłada.
+- `[low]` `[patch]` A5: droga powrotna (`Restore-WatchPosition`) mogła wejść w czołówkę bez śladu przyczyny. Na końcu drogi rekord `watch-keys-dom` `<step>-back`; asercje w `no-prompt` (`watch-keys-held-back`) i `prompt-midway` (`watch-keys-not-applicable-back`), mutacja M5 wykłada oba.
+- `[low]` `[patch]` A3: przy przycisku następnego odcinka rekord nie mówił, gdzie konto zostało. Pole `exitOffset` (t − t0 przy wyjściu, bez problemu: granica 10 s ustępuje tu następnemu odcinkowi); asercja `-12` w `next-episode`.
+- `[low]` `[patch]` E10 + A12, E11: nagłówek kroku obiecywał, że problemy naciśnięcia, które pokazało przycisk, się nie liczą, a dostarczenie (`Assert-OneDelivered`) i droga powrotna dalej dają problem. Nagłówek mówi to teraz wprost; zachowanie bez zmian (dostarczenia akcji przycisk nie zmienia, powrót >10 s to zamierzony problem z Always).
+- `[low]` `[patch]` A6: `deferred` z frontmattera (klik w `player-skip-intro` przy pauzie, potem strzałki bez przewinięcia) nie miał wpisu DW, a strażnik już go nie pokaże. DW-148.
+- `[low]` `[patch]` A14: Code Map bez samotestu, `vitest.config.ts` i `merge_checks`; Verification z wynikiem 5/5. Uzupełnione.
+
+**Defer**
+- `[medium]` `[defer]` A4, E3, E4 → DW-146: odliczanie przycisku następnego odcinka może przetrwać przerwy między odczytami strażnika (części e i f, droga powrotna po przycisku pominięcia). Stan (`progress-card` ≤ ok. 50 s przed napisami) nie zaszedł w żadnym przebiegu; poprawka dokłada gałęzi do ścieżki bez przebiegu na żywo.
+- `[medium]` `[defer]` A1, E2 → DW-147: po „nie dotyczy” na przycisku przebieg bez `-EpisodePrompts` nie ocenia gałęzi R5. R5 pilnuje Vitest produktu (`watch-prompts.test.ts`, `check-watch-prompt.test.ts`) i krok 15; reguła w kroku 14 potrzebuje dowodu o czasach (przycisk może się pokazać zaraz po poprawnym `Space`).
+
+**Reject**
+- `[low]` A2: werdykt PASS mówi już oba fakty: „the keys on /watch did not run (… whose branch step 15 checks with -EpisodePrompts)” i „the episode prompts did not run (no -EpisodePrompts)” (`tools/check-netflix-dpad.ps1`, `$watchWords` i `$promptWords`).
+- `[low]` A9: wierność symulacji samotestu bez nazwanego defektu; kolejność odczytu po naciśnięciu pilnuje mutacja M1, a konkretną lukę (V3) poprawiono.
+- `[low]` A10: zatrzymanie kliku w capture na `window` to wzorzec kroku 15 (`$PromptWatchTemplate`), który na żywo zatrzymał klik w przycisk następnego odcinka Netflixa.
+- `[low]` A13: wyłączenie kroku 5 to zmiana listy `$ExcludedSteps` poza krokiem 14 (Never) i należy do wpisu 35; tu krok 5 `left-settled` jest nazwany z DW-128 w dowodach poniżej.
+- `[low]` A16: `fixture-guard.test.ts` skanuje tylko `.html` i pliki w `fixtures/` (sprawdzone), `server.fs.allow` obejmuje tylko `../tools/check-netflix-dpad`, w repo nie ma CI; powiązanie z `tools/` pokrywa nowa kontrola scalenia (A7). Test potrzebuje drivera i fixture'ów, więc zostaje obok nich.
+- `[low]` E5, E12: `console.info` podmienia tylko `Install-Recorder`, a `Confirm-Recorder` woła go tylko bez rejestratora, czyli na nowym dokumencie, gdzie starego strażnika już nie ma (`helpers.ps1:311-314`).
+- `[low]` E6, E7: nieudana instalacja strażnika zatrzymuje przebieg tak samo jak każdy `Get-WatchProbe` kroku; strona, której nie da się odpytać, i tak nie da pomiaru.
+- `[low]` E8: trwałe `seenAt` jest zamierzone: pokazany przycisk mógł już wziąć ring i OK, więc „nie dotyczy” jest ostrożne (Approach).
+- `[low]` E9: pętla powrotu jest przeniesiona bez zmian z części f; gdy pozycji nie da się odczytać, problem „… s from t0” jest właściwym wynikiem.
+- `[low]` E13: komunikaty wyjątków pochodzą z gniazda CDP albo z wyrażenia kontroli, nie z treści strony; reguła dowodów dotyczy treści Netflixa (tytuły, tekst).
+
+**Weryfikacja po poprawkach (UM760)**
+- `tools/check-watch-keys-prompt.ps1`: 7/7 PASS, kod 0. Mutacje M3, M4, M5 (opisane wyżej) dają FAIL, plik przywrócony bajt w bajt (`cmp`).
+- `web/`: `npm run contracts` 0, `npm run typecheck` 0, `npm test` 0: 42 pliki, 1696 testów (`check-watch-prompt.test.ts` 9/9). `package-lock.json` bez zmian, więc bez `npm ci`.
+- `tools/check-dpad-verdict.ps1`: kod 0. Parser na `tools/check-netflix-dpad.ps1`, `tools/check-watch-keys-prompt.ps1` i `tools/check-netflix-dpad/*.ps1` (12 plików): 0 błędów w PowerShell 5.1.26100 i 7.6.9. `fp-orchestrator.toml` czyta się przez `tomllib`.
+- `dotnet test`: czerwony, 1 z 2711 w 3 z 4 pełnych przebiegów, zawsze `BrowserHostTests.Smoke_without_watch_fails_at_the_navigation_deadline_and_closes_the_browser` (`navigationTimeout` zamiast `errorScreen`); sam z `--filter` 5/5 zielony. C# gałęzi jest taki sam jak w `0ed2f5a` i `master` `9a1bd96`, więc to nie skutek 7.34: DW-149, decyzja Build leada.
+- `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained`: kod 0. Jeden pełny przebieg `tools/check-netflix-dpad.ps1`, bo poprawki zmieniają szablon strażnika i drogę powrotną: `netflix-dpad-evidence-20261107-222706`, kod 1 tylko przez `[5] left-settled: the ring is not back on the first page of the row` (krok 5, DW-128, wpis 35; ten sam problem we wszystkich 6 przebiegach budowy). 0 problemów `[14]`, `watchKeysRan` true, `watchKeysNotApplicable` null, start t=3284,63 s, 3 przewinięcia trzymanej strzałki, powrót −0,34 s od t0 po 1 naciśnięciu. 19 rekordów `watch-keys-dom` (18 jak dotąd i nowy `watch-keys-held-back`), wszystkie z `prompts: []` i `overlay: []`; gałąź „nie dotyczy” znów nie zaszła na żywo.

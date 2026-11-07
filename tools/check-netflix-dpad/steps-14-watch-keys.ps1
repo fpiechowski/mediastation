@@ -15,13 +15,17 @@
          driver) shown in `watch-video` and stops every click on one, so the account does not skip its intro. Where such a button
          shows, the ring stands on it and OK clicks it (R5), so the keys measure no pause and no skip any more; step 15 checks that
          branch. The guard is read before and after each press and before the assertions of each part from a to f: once it saw a
-         button, the rest of the step is not applicable, the problems of the press that showed it do not count, a
-         `watch-keys-not-applicable` entry (`at`, `uia`, `t`, `t0`) goes to the evidence, the arrows bring the position back within
-         10 s of t0 (the paused position of c, or before c where a started), `keydown` is zeroed and /browse with cards leaves the
-         player, with the exit code unchanged. A next-episode button gets no way back (`returnSkipped`): its countdown starts the
-         next episode within 5-10 s, also when paused. A ring on a button outside `PROMPTS` (an overlay, R18) is still a problem.
+         button, the rest of the step is not applicable, the problems of the press that showed it do not count (except its
+         delivery to the page, which no button changes), a `watch-keys-not-applicable` entry (`at`, `uia`, `t`, `t0`) goes to the
+         evidence, the arrows bring the position back within 10 s of t0 (the paused position of c, or before c where a started),
+         `keydown` is zeroed and /browse with cards leaves the player. "Not applicable" by itself leaves the exit code unchanged; a
+         way back that ends more than 10 s from t0 is still a problem. A next-episode button gets no way back (`returnSkipped`,
+         with the `exitOffset` from t0 at which the player is left): its countdown starts the next episode within 5-10 s, also
+         when paused. A click on a button of `PROMPTS` that is not shown is stopped but not noted, so the press misses its trusted
+         key as a problem. A ring on a button outside `PROMPTS` (an overlay, R18) is still a problem.
          A part's own read of the guard is `<press>-assert`, the reads around a press `<press>-before` and `<press>`; a read that
-         fails leaves a `watch-keys-guard-unreadable` record. Self-test without Netflix: tools/check-watch-keys-prompt.ps1, next
+         fails leaves a `watch-keys-guard-unreadable` record, a guard put in again on a new document a `watch-keys-guard-reinstalled`
+         record, and each way back ends with a `watch-keys-dom` record `<step>-back`. Self-test without Netflix: tools/check-watch-keys-prompt.ps1, next
          to tools/check-dpad-verdict.ps1; run both after a change of this step.
          a. Within 30 s: `video`, `readyState` >= 3, `paused` false, `t` grows.
          b. OK: within 3 s `paused` true, `trustedKeyDispatched {key: Space}` +1, `keydown` +1. For 2 s `t` stands (0.5 s). Screenshot
@@ -66,6 +70,7 @@ function Assert-NoWatchPrompt {
     }
     if ($null -eq $state) {
         Note "watch-keys: no guard on the page at $Step, a new document; the guard goes in again"
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-guard-reinstalled'; at = $Step })
         [void](Invoke-PageEvaluate -Expression $WatchPromptGuardExpression)
         return
     }
@@ -108,6 +113,8 @@ function Restore-WatchPosition {
         $presses++
         [void](Wait-For -Seconds 3 -Condition { [math]::Abs([double](Get-WatchProbe).t - $now) -ge 5 })
     }
+    # A way back into an intro shows a button the problems below would not name.
+    Save-WatchDom -Stage "$Step-back"
     if (-not (Wait-For -Seconds 5 -Condition { ((Get-Count -App $App -Msg 'trustedKeyDispatched') - $returnMark) -ge $presses })) { Problem "${Step}: fewer than $presses trustedKeyDispatched for the way back within 5 s" }
     $offset = [math]::Round([double](Get-WatchProbe).t - $Target, 2)
     if ([math]::Abs($offset) -gt 10) { Problem "${Step}: $offset s from t0 after $presses presses, expected within 10" }
@@ -286,12 +293,15 @@ else {
         $seenT = if ($null -eq $seen.t) { 'unknown' } else { [string][math]::Round([double]$seen.t, 2) }
         $watchKeysNotApplicable = "the player showed $($seen.uia) at $($seen.at) (t $seenT s), where OK goes to that button (R5), whose branch step 15 checks with -EpisodePrompts"
         Note "watch-keys: not applicable from $($seen.at), $watchKeysNotApplicable; the guard stopped $($seen.stopped) click(s) on it"
-        $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-not-applicable'; at = $seen.at; uia = $seen.uia; t = $seen.t; t0 = $reference; stopped = $seen.stopped; returnPresses = $null; returnOffset = $null; returnSkipped = $null }
+        $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-not-applicable'; at = $seen.at; uia = $seen.uia; t = $seen.t; t0 = $reference; stopped = $seen.stopped; returnPresses = $null; returnOffset = $null; returnSkipped = $null; exitOffset = $null }
         if ($seen.uia -like 'next-episode-seamless-button*') {
             # Its countdown starts the next episode within 5-10 s, also when paused (step 15), and the way back can take ~40 s:
-            # the player is left at once, so the account stays on this episode.
+            # the player is left at once, so the account stays on this episode. Where it is left goes to the evidence, not to the
+            # problems: the 10 s bound gives way here to the next episode it would start.
             $record.returnSkipped = 'next-episode button: its countdown starts the next episode within 5-10 s, so the player is left at once'
-            Note "watch-keys: no way back, $($record.returnSkipped)"
+            $exitT = (Get-WatchProbe).t
+            if ($null -ne $exitT) { $record.exitOffset = [math]::Round([double]$exitT - $reference, 2) }
+            Note "watch-keys: no way back, $($record.returnSkipped); left $($record.exitOffset) s from t0"
         }
         else {
             $back = Restore-WatchPosition -App $app -Target $reference -Step 'watch-keys-not-applicable'
