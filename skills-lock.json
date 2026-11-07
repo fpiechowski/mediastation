@@ -103,24 +103,6 @@
       "skillPath": "skills/bmad-forge-idea/SKILL.md",
       "computedHash": "68521bad42462bb9cd01edf0baafaf7992f10e2f3384c726a85a5114b3d79441"
     },
-    "bmad-loop-resolve": {
-      "source": "bmad-code-org/bmad-loop",
-      "sourceType": "github",
-      "skillPath": "skills/bmad-loop-resolve/SKILL.md",
-      "computedHash": "088aa3c6a1bae4f57b4488b22f99ad7c8eed02074541638da91048a3cc4fc658"
-    },
-    "bmad-loop-setup": {
-      "source": "bmad-code-org/bmad-loop",
-      "sourceType": "github",
-      "skillPath": "skills/bmad-loop-setup/SKILL.md",
-      "computedHash": "1f11c2743acb2ebba53ca4c02aaea568ac54754800b62f78cf0d9440e51b4800"
-    },
-    "bmad-loop-sweep": {
-      "source": "bmad-code-org/bmad-loop",
-      "sourceType": "github",
-      "skillPath": "skills/bmad-loop-sweep/SKILL.md",
-      "computedHash": "a433cc143da98fbbfa61c08347692f82de5483f7f4fbcc44e684ba636f391c9d"
-    },
     "bmad-party-mode": {
       "source": "bmad-code-org/BMAD-METHOD",
       "sourceType": "github",
@@ -180,12 +162,6 @@
       "sourceType": "github",
       "skillPath": "skills/bmad-walkthrough/SKILL.md",
       "computedHash": "acbfb5685d3ca0804d4c284ac76aa5e9961d8d3e75181c0f270173e95ac67444"
-    },
-    "bmod-bmad-loop": {
-      "source": "bmad-code-org/bmad-loop",
-      "sourceType": "github",
-      "skillPath": "skills/bmod-bmad-loop/SKILL.md",
-      "computedHash": "806cf047fda8e0520d4f5a9c8027fd468b7a5097d3c5b46eaee76ee1834959b9"
     },
     "bmod-core-tools": {
       "source": "bmad-code-org/BMAD-METHOD",

@@ -28,9 +28,6 @@ routes:
   - phrases: ["fp-orchestrator", "Build lead"]
     model: Opus 5.5
     effort: high
-  - phrases: ["bmad-loop", "bmad-loop-resolve", "bmad-loop-setup", "bmad-loop-sweep"]
-    model: Sonnet 5.5
-    effort: high
   - phrases: ["bmad-agent-po", "Sofia", "product owner"]
     model: Opus 5.5
     effort: medium

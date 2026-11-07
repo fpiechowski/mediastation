@@ -15,9 +15,6 @@ in-memoria.db
 # Agent tooling: skills live in .agents/skills (tracked); .claude holds per-machine junctions and absolute-path hooks
 .claude/
 __pycache__/
-.bmad-loop/runs/
-.bmad-loop/archive/
-.bmad-loop/cache/
 
-# bmad-loop relay hooks for the codex adapter (per-machine absolute paths, like .claude/)
+# Codex adapter hooks (per-machine absolute paths, like .claude/)
 .codex/
