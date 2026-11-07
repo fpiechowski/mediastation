@@ -67,4 +67,4 @@ Decide the gap yourself (auto mode). When it touches the architecture, a Winston
 
 ## Handing off
 
-When `tickets.py next <epic folder>` lists no open ticket of the epic, send the Orchestrator one handoff through the return contract of your brief: each ticket with its merge SHA (or its drop reason), the `(auto)` decisions taken during the build, the new entries in the initiative's `deferred-work.md` since the epic's build started, and any `hitl` flag you dropped.
+When `tickets.py next <epic folder>` lists no open ticket of the epic, send the Orchestrator one handoff through the return contract of your brief: each ticket with its merge SHA (or its drop reason), the `(auto)` decisions taken during the build with the Sofia or Winston sessions that decided them, the new entries in the initiative's `deferred-work.md` since the epic's build started, and any `hitl` flag you dropped.
