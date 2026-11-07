@@ -1,0 +1,277 @@
+<#
+.SYNOPSIS
+    Self-test of step 14 of tools/check-netflix-dpad.ps1 (story 7.34, entry 34): the PowerShell flow of
+    tools/check-netflix-dpad/steps-14-watch-keys.ps1 around the guard of the player's buttons, without Netflix.
+
+.DESCRIPTION
+    Defines minimal stubs for everything step 14 calls (Enter-Step, Note, Problem, Add-Jsonl, Invoke-PageEvaluate,
+    Get-WatchProbe, Get-Count, Get-RunEntries, the key injection, the navigation helpers, Wait-For, Test-TimeGrows,
+    Test-Near) over a small simulated player, sets the expression variables to tokens the stub of Invoke-PageEvaluate
+    knows, and dot-sources the step file once per case. The simulated player: OK on a playing video sends `Space` and
+    pauses, OK on a paused one plays without a key, the side arrows send their key and seek by a fixed number of seconds
+    per case, up and down do nothing, and every trusted key adds one `keydown`. While a skip button is shown, the guard
+    stops the click of OK and the player does nothing. Time does not pass on its own, so the bounds over the time
+    passed hold. One case per row of the I/O matrix of the plan and one more:
+
+      no-prompt         a progress-card in the middle of an episode: no problem, `watchKeysRan` true, g and h run.
+      prompt-at-start   the guard sees `player-skip-intro` already at part a, with a ring on it: no problem, one
+                        `watch-keys-not-applicable` record (at, uia, t, t0), `watchKeysRan` false, the reason names the
+                        uia, `msKeydown` zeroed, /browse opened once, g and h not run.
+      prompt-midway     S3 run 2: the paused left seeks back into the intro, the button shows and that press sends no
+                        trusted key: its problems do not count, not applicable from there, the arrows bring t back
+                        within 10 s of t0.
+      ring-no-prompt    a ring on a button outside `PROMPTS` after up (an overlay, R18): the problem
+                        `watch-keys-up: 1 rings` is still raised and the step runs to its end.
+      new-document      a press drops the guard as a new document would: the next read puts it in again, and a later
+                        press that shows the button ends the step as not applicable at that press.
+      next-episode      the next-episode button shows: no way back (`returnPresses` and `returnOffset` null, the record
+                        says why in `returnSkipped`), no key after it, /browse opened once.
+      other-exception   a failure that is not the guard's marker leaves the step as it was thrown.
+
+    Nothing is started: no app, no browser, no log. Exit code 0 only when every case passes, else 1.
+
+.PARAMETER BreakCase
+    Test only: the name of a case whose result is turned wrong, to prove that a failing case gives exit code 1.
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-watch-keys-prompt.ps1
+#>
+param([string]$BreakCase = '')
+
+$ErrorActionPreference = 'Stop'
+$stepPath = Join-Path $PSScriptRoot 'check-netflix-dpad\steps-14-watch-keys.ps1'
+$failures = 0
+
+function Report {
+    param([string]$Name, [bool]$Ok, [string]$Detail = '')
+    if ($Name -ceq $BreakCase) { $Ok = -not $Ok; $Detail = "-BreakCase $BreakCase" }
+    if ($Ok) { Write-Host ('PASS {0}' -f $Name) }
+    else { $script:failures++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
+}
+
+# --- The simulated page and app. ---
+$WatchProbeExpression = 'PROBE'
+$WatchDomExpression = 'DOM'
+$WatchPromptGuardExpression = 'GUARD-INSTALL'
+$WatchPromptStateExpression = 'GUARD-STATE'
+$vks = @{ left = 0x25; up = 0x26; right = 0x27; down = 0x28; ok = 0x0D }
+$kindOf = @{}
+foreach ($pair in $vks.GetEnumerator()) { $kindOf[[int]$pair.Value] = $pair.Key }
+$app = [pscustomobject]@{ Id = 4242 }
+$window = [IntPtr]::Zero
+
+function New-Sim {
+    param([double]$T = 3268, [double]$RightSkip = 8, [double]$LeftSkip = -15)
+    return @{
+        t = $T; paused = $false; rings = 0; keydown = 0; rightSkip = $RightSkip; leftSkip = $LeftSkip
+        prompt = $null; guard = $false; installs = 0; seenAt = $null; seenT = $null; stopped = 0
+        dispatched = New-Object System.Collections.Generic.List[string]
+        actions = New-Object System.Collections.Generic.List[string]
+        rejected = 0; screens = 0; presses = @{}; keydownZeroed = 0; browse = New-Object System.Collections.Generic.List[string]
+        problems = New-Object System.Collections.Generic.List[string]
+        records = New-Object System.Collections.Generic.List[object]
+        # { param($Sim, $Kind, $N) } before the player handles a press; `$Sim.skip = $true` keeps the player out of it.
+        onKey = $null; skip = $false; throwOn = ''
+    }
+}
+
+function Show-Prompt {
+    # The button shows; the guard notes it at once when it is in place (its 50 ms interval is shorter than any read here).
+    param($Sim, [string]$Uia = 'player-skip-intro')
+    $Sim.prompt = $Uia
+    if ($Sim.guard -and $null -eq $Sim.seenAt) { $Sim.seenAt = 1.0; $Sim.seenT = $Sim.t }
+}
+
+function Send-Trusted {
+    param($Sim, [string]$Key)
+    $Sim.dispatched.Add($Key)
+    $Sim.keydown++
+}
+
+function Send-SimKey {
+    param([string]$Kind)
+    $s = $script:sim
+    if ($s.throwOn -ceq $Kind) { throw "simulated: the CDP socket closed on $Kind" }
+    $s.presses[$Kind] = 1 + [int]$s.presses[$Kind]
+    $s.actions.Add($Kind)
+    # A ring of an overlay lasts until the next key.
+    $s.rings = 0
+    $s.skip = $false
+    if ($null -ne $s.onKey) { & $s.onKey $s $Kind $s.presses[$Kind] }
+    if ($s.skip) { return }
+    if ($null -ne $s.prompt -and $Kind -ceq 'ok') { $s.stopped++; return }
+    switch ($Kind) {
+        'ok' { if ($s.paused) { $s.paused = $false } else { Send-Trusted $s 'Space'; $s.paused = $true } }
+        'right' { Send-Trusted $s 'ArrowRight'; $s.t += $s.rightSkip }
+        'left' { Send-Trusted $s 'ArrowLeft'; $s.t = [math]::Max(0, $s.t + $s.leftSkip) }
+    }
+}
+
+# --- Stubs of what step 14 calls. ---
+function Enter-Step { param([string]$Id, [string]$Title) }
+function Note { param([string]$Message) }
+function Problem { param([string]$Message) $script:sim.problems.Add($Message) }
+function Add-Jsonl { param($Record) $script:sim.records.Add($Record) }
+function Wait-For {
+    param([scriptblock]$Condition, [double]$Seconds = 10, [string]$What = '')
+    for ($waitTry = 0; $waitTry -lt 4; $waitTry++) { if (& $Condition) { return $true }; Start-Sleep -Milliseconds 5 }
+    return $false
+}
+function Test-Near { param([double]$Value, [double]$Target, [double]$Tolerance) return [math]::Abs($Value - $Target) -le $Tolerance }
+function Test-TimeGrows { param([double]$From, [double]$Seconds = 5) return -not $script:sim.paused }
+function Get-WatchProbe { $s = $script:sim; return [pscustomobject]@{ paused = $s.paused; t = $s.t; readyState = 4; rings = $s.rings; keydown = $s.keydown } }
+function Invoke-PageEvaluate {
+    param([string]$Expression)
+    $s = $script:sim
+    if ($Expression -like '!!*progress-card*') { return $true }
+    if ($Expression -like '*progress-card*searchParams*') { return '81234567' }
+    switch -CaseSensitive ($Expression) {
+        'GUARD-INSTALL' {
+            $s.guard = $true; $s.installs++; $s.seenAt = $null; $s.seenT = $null; $s.stopped = 0
+            if ($null -ne $s.prompt) { Show-Prompt $s $s.prompt }
+            return $true
+        }
+        'GUARD-STATE' {
+            if (-not $s.guard) { return 'null' }
+            return ([ordered]@{ seenAt = $s.seenAt; uia = $(if ($null -eq $s.seenAt) { $null } else { $s.prompt }); t = $s.seenT; stopped = $s.stopped } | ConvertTo-Json -Compress)
+        }
+        'DOM' { return ([ordered]@{ t = $s.t; paused = $s.paused; prompts = @(); overlay = @(); ring = $null } | ConvertTo-Json -Compress) }
+        'console.info.msKeydown=0;true' { $s.keydown = 0; $s.keydownZeroed++; return $true }
+    }
+    if ($Expression -like '*__msBridge*trustedKey*') { $s.rejected++; return $true }
+    throw "unexpected expression: $Expression"
+}
+function Get-Count {
+    param($App, [string]$Msg)
+    $s = $script:sim
+    switch -CaseSensitive ($Msg) {
+        'trustedKeyDispatched' { return $s.dispatched.Count }
+        'action' { return $s.actions.Count }
+        'pageActionDelivered' { return $s.actions.Count }
+        'trustedKeyRejected' { return $s.rejected }
+        'pageScreen' { return $s.screens }
+    }
+    throw "unexpected count: $Msg"
+}
+function Get-RunEntries {
+    param([int]$ProcessId, [string]$Msg)
+    $s = $script:sim
+    if ($Msg -ceq 'trustedKeyDispatched') { return @($s.dispatched | ForEach-Object { [pscustomobject]@{ data = [pscustomobject]@{ key = $_ } } }) }
+    if ($Msg -ceq 'action') { return @($s.actions | ForEach-Object { [pscustomobject]@{ data = [pscustomobject]@{ kind = $_ } } }) }
+    throw "unexpected entries: $Msg"
+}
+function Send-Key { param([int]$Vk) Send-SimKey -Kind $kindOf[$Vk] }
+function Send-KeyDown { param([int]$Vk) $script:sim.held = $kindOf[$Vk] }
+function Send-KeyUp {
+    # 8 actions of the held key, each one key; the player merges them into 3 skips, seen in the series after the release.
+    param([int]$Vk)
+    $s = $script:sim
+    for ($i = 0; $i -lt 8; $i++) { $s.actions.Add($kindOf[$Vk]); Send-Trusted $s 'ArrowRight' }
+    $s.t += 30
+}
+function Assert-OneDelivered { param($App, [string]$Key, [int]$Before, [string]$Step) }
+function Open-Address { param([string]$Path, [string]$Step) }
+function Wait-PageScreen { param($App, [int]$Before, [string]$Name, [string]$Step, [double]$Seconds = 25) }
+function Confirm-Recorder { }
+function Wait-AppFront { param([IntPtr]$Window, [string]$Step) }
+function Save-Evidence { param([string]$Stage, $Window) }
+function Stop-IfBlocked { }
+function Open-BrowseWithCards { param([IntPtr]$Window, [string]$Step) $script:sim.browse.Add($Step) }
+
+function Invoke-Step {
+    # One run of step 14 over $script:sim: what it left behind, and the message of what it threw.
+    $thrown = $null
+    try { . $stepPath } catch { $thrown = $_.Exception.Message }
+    return [pscustomobject]@{ ran = $watchKeysRan; notApplicable = $watchKeysNotApplicable; thrown = $thrown; watchKeys = $watchKeys }
+}
+
+function Get-Records { param([string]$Stage) return @($script:sim.records | Where-Object { $_.stage -ceq $Stage }) }
+
+# --- Cases. ---
+
+# Bez przycisku.
+$sim = New-Sim
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), rejected $($sim.rejected)"
+Report -Name 'no-prompt' -Ok ($null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $true -and $null -eq $r.notApplicable -and $sim.rejected -eq 1 -and (Get-Records 'watch-keys-not-applicable').Count -eq 0 -and $sim.keydownZeroed -eq 1 -and $sim.browse.Count -eq 1 -and [math]::Abs($r.watchKeys.returnOffset) -le 10) -Detail $why
+
+# Przycisk przy starcie: the button and a ring on it before any key.
+$sim = New-Sim -T 12
+Show-Prompt $sim
+$sim.rings = 1
+$r = Invoke-Step
+$na = @(Get-Records 'watch-keys-not-applicable')
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), reason '$($r.notApplicable)', records $($na.Count), keys $($sim.actions.Count), rejected $($sim.rejected), browse [$($sim.browse -join ',')]"
+$ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $false -and $na.Count -eq 1 -and "$($r.notApplicable)" -like '*player-skip-intro*'
+if ($ok) { $ok = $na[0].at -ceq 'watch-keys-a' -and $na[0].uia -ceq 'player-skip-intro' -and [double]$na[0].t -eq 12 -and [double]$na[0].t0 -eq 12 }
+$ok = $ok -and $sim.keydownZeroed -eq 1 -and $sim.keydown -eq 0 -and $sim.browse.Count -eq 1 -and $sim.browse[0] -ceq 'watch-keys-end' -and $sim.rejected -eq 0 -and $sim.actions.Count -eq 0
+Report -Name 'prompt-at-start' -Ok $ok -Detail $why
+
+# Przycisk w trakcie (S3 run 2): the paused left lands 20 s back, in the intro; the button shows and that press sends no key.
+$sim = New-Sim -T 94.1 -LeftSkip -20
+$sim.onKey = {
+    param($Sim, $Kind, $N)
+    if ($Kind -ceq 'left' -and $N -eq 1) { $Sim.t += $Sim.leftSkip; Show-Prompt $Sim; $Sim.skip = $true }
+}
+$r = Invoke-Step
+$na = @(Get-Records 'watch-keys-not-applicable')
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), reason '$($r.notApplicable)', records $($na.Count), t $($sim.t)"
+$ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $false -and $na.Count -eq 1 -and "$($r.notApplicable)" -like '*player-skip-intro*'
+if ($ok) {
+    $seenOff = [math]::Abs([double]$na[0].t - 94.1)
+    $ok = $na[0].at -ceq 'watch-keys-paused-left' -and [double]$na[0].t0 -eq 94.1 -and $seenOff -gt 10 -and $na[0].returnPresses -ge 1 -and [math]::Abs($sim.t - 94.1) -le 10 -and [math]::Abs($sim.t - 94.1) -lt $seenOff
+}
+$ok = $ok -and $sim.keydownZeroed -eq 1 -and $sim.browse.Count -eq 1 -and $sim.rejected -eq 0 -and -not $sim.presses.ContainsKey('up')
+Report -Name 'prompt-midway' -Ok $ok -Detail $why
+
+# Pierscien bez przycisku: an overlay ring after up, no button of `PROMPTS`.
+$sim = New-Sim
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'up') { $Sim.rings = 1 } }
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), reason '$($r.notApplicable)'"
+Report -Name 'ring-no-prompt' -Ok ($null -eq $r.thrown -and ($sim.problems -join '|') -ceq 'watch-keys-up: 1 rings' -and $r.ran -eq $true -and $null -eq $r.notApplicable -and (Get-Records 'watch-keys-not-applicable').Count -eq 0) -Detail $why
+
+# A new document after the guard went in: the paused right drops it, the next read puts it in again, and the paused left
+# shows the button, which the guard put in again sees.
+$sim = New-Sim -T 94.1
+$sim.onKey = {
+    param($Sim, $Kind, $N)
+    if ($Kind -ceq 'right' -and $N -eq 1) { $Sim.guard = $false }
+    if ($Kind -ceq 'left' -and $N -eq 1) { Show-Prompt $Sim }
+}
+$r = Invoke-Step
+$na = @(Get-Records 'watch-keys-not-applicable')
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), installs $($sim.installs), records $($na.Count), at '$(if ($na.Count) { $na[0].at })'"
+$ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $false -and $sim.installs -eq 2 -and $na.Count -eq 1
+if ($ok) { $ok = $na[0].at -ceq 'watch-keys-paused-left' -and $na[0].uia -ceq 'player-skip-intro' -and $sim.browse.Count -eq 1 -and $sim.keydownZeroed -eq 1 }
+Report -Name 'new-document' -Ok $ok -Detail $why
+
+# The next-episode button: no way back, because its countdown would start the next episode; the player is left at once.
+$sim = New-Sim -T 94.1 -LeftSkip -20
+$sim.onKey = {
+    param($Sim, $Kind, $N)
+    if ($Kind -ceq 'left' -and $N -eq 1) { $Sim.t += $Sim.leftSkip; Show-Prompt $Sim 'next-episode-seamless-button-draining'; $Sim.skip = $true }
+}
+$r = Invoke-Step
+$na = @(Get-Records 'watch-keys-not-applicable')
+$keysAfter = $sim.actions.Count
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), records $($na.Count), keys $keysAfter, browse $($sim.browse.Count)"
+$ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $false -and $na.Count -eq 1 -and "$($r.notApplicable)" -like '*next-episode-seamless-button-draining*'
+if ($ok) { $ok = $na[0].at -ceq 'watch-keys-paused-left' -and $null -eq $na[0].returnPresses -and $null -eq $na[0].returnOffset -and "$($na[0].returnSkipped)".Length -gt 0 }
+# ok, right, left: no key after the one that showed the button.
+$ok = $ok -and $keysAfter -eq 3 -and $sim.browse.Count -eq 1 -and $sim.browse[0] -ceq 'watch-keys-end' -and $sim.keydownZeroed -eq 1 -and $sim.rejected -eq 0
+Report -Name 'next-episode' -Ok $ok -Detail $why
+
+# A failure that is not the marker.
+$sim = New-Sim
+$sim.throwOn = 'right'
+$r = Invoke-Step
+$why = "thrown '$($r.thrown)', ran $($r.ran), reason '$($r.notApplicable)', browse $($sim.browse.Count)"
+Report -Name 'other-exception' -Ok ($r.thrown -ceq 'simulated: the CDP socket closed on right' -and $r.ran -eq $false -and $null -eq $r.notApplicable -and (Get-Records 'watch-keys-not-applicable').Count -eq 0 -and $sim.browse.Count -eq 0) -Detail $why
+
+$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception'
+if ($BreakCase.Length -gt 0 -and $names -cnotcontains $BreakCase) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
+
+if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
+Write-Host 'All watch-keys prompt cases passed.'
+exit 0

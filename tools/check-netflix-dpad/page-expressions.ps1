@@ -218,6 +218,78 @@ $WatchProbeTemplate = @'
 })()
 '@
 
+# Step 14, at each press: what the driver sees on /watch, with its rule for shown (in view and not `visibility: hidden`) and its
+# selectors (`PROMPTS`, `CHROME` in web/page/drivers/netflix/driver.ts): the player's buttons, the overlay outside `CHROME`, the
+# shown controls inside it and the ring. `data-uia` of the buttons and numbers only, no text.
+$WatchDomTemplate = @'
+(() => {
+  const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]';
+  const CHROME = `[data-uia^="control-"], [data-uia^="controls-"], [data-uia="timeline"], [data-uia="nfplayer-exit"], ${PROMPTS}, [data-uia="watch-credits-seamless-button"]`;
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const ringed = [...document.querySelectorAll('[style*="box-shadow"]')].find((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important');
+  const shown = (e) => { const r = e.getBoundingClientRect(); return e.isConnected && r.width > 0 && r.left >= 0 && r.right <= innerWidth && getComputedStyle(e).visibility !== 'hidden'; };
+  const uia = (e) => e.getAttribute('data-uia') || e.localName;
+  const view = document.querySelector('[data-uia="watch-video"]');
+  const inView = view ? [...view.querySelectorAll(PROMPTS)] : [];
+  const buttons = view ? [...view.querySelectorAll('button, [role="button"]')] : [];
+  const video = document.querySelector('video');
+  return JSON.stringify({
+    t: video ? video.currentTime : null,
+    paused: video ? video.paused : null,
+    prompts: inView.map((e) => ({ uia: uia(e), shown: shown(e) })),
+    overlay: buttons.filter((b) => b.closest(CHROME) === null && shown(b)).map(uia),
+    controls: buttons.filter((b) => b.closest(CHROME) !== null && shown(b)).map(uia),
+    ring: ringed ? uia(ringed) : null,
+  });
+})()
+'@
+
+# Step 14 (story 7.34): the guard of the player's buttons. A skip or next-episode button (`PROMPTS` of the driver) that shows in
+# `watch-video` takes the ring and OK clicks it (R5), so the keys of step 14 no longer measure the pause and the skips; step 15
+# checks that branch. The interval notes the first button shown, with the rule for shown of $WatchDomTemplate, and the capture on
+# `window` notes and stops every click on such a button, so the account does not skip its intro: a press can show the button and
+# click it between two reads of this script (S3, run 1: 0.4 s). The state lives on the wrapper of console.info and holds a time, a
+# position, a count and the data-uia of the button. Evaluating it again replaces the guard of before, with a fresh state.
+$WatchPromptGuardTemplate = @'
+(() => {
+  const f = console.info;
+  const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]';
+  if (f.msWatchPromptTimer) clearInterval(f.msWatchPromptTimer);
+  if (f.msWatchPromptClick) window.removeEventListener('click', f.msWatchPromptClick, true);
+  const s = { seenAt: null, uia: null, t: null, stopped: 0 };
+  f.msWatchPrompt = s;
+  const shown = (e) => { const r = e.getBoundingClientRect(); return e.isConnected && r.width > 0 && r.left >= 0 && r.right <= innerWidth && getComputedStyle(e).visibility !== 'hidden'; };
+  const note = (button) => {
+    if (s.seenAt !== null) return;
+    const video = document.querySelector('video');
+    s.seenAt = performance.now();
+    s.uia = button.getAttribute('data-uia');
+    s.t = video ? video.currentTime : null;
+  };
+  f.msWatchPromptTimer = setInterval(() => {
+    const view = document.querySelector('[data-uia="watch-video"]');
+    const button = view ? [...view.querySelectorAll(PROMPTS)].find(shown) : undefined;
+    if (button) note(button);
+  }, 50);
+  f.msWatchPromptClick = (e) => {
+    const hit = e.target && e.target.closest ? e.target.closest(PROMPTS) : null;
+    if (!hit) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    note(hit);
+    s.stopped++;
+  };
+  window.addEventListener('click', f.msWatchPromptClick, true);
+  return true;
+})()
+'@
+# null on a document without the guard: a new one came after it went in.
+$WatchPromptStateExpression = @'
+JSON.stringify(console.info.msWatchPrompt || null)
+'@
+
 # Step 15, on the page, because a key press, a log read and a screenshot of this script can take a large part of the 4 s of the
 # next-episode button. The state lives on the wrapper of console.info, so the check adds no key to window, and it holds numbers,
 # booleans and the data-uia of the buttons. It uses the product's rule for visible, so it sees the moment the product can. `before`

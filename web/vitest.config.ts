@@ -5,8 +5,9 @@ import { defineConfig } from 'vitest/config';
 // Testy page na fixture'ach DOM wybierają jsdom komentarzem `// @vitest-environment jsdom`; bundle.dom.test.ts tworzy
 // własne okno jsdom. Shell zostaje bez DOM (AD-13).
 export default defineConfig({
-  // focus.test.ts czyta token ringu z DESIGN.md (`?raw`), a Vite domyślnie odmawia plików spoza `web/`.
-  server: { fs: { allow: ['.', '../_bmad-output/initiative-mediastation-mvp/ux-mediastation'] } },
+  // focus.test.ts czyta token ringu z DESIGN.md (`?raw`), a check-watch-prompt.test.ts wyrażenia kontroli D-pada z page-expressions.ps1;
+  // Vite domyślnie odmawia plików spoza `web/`.
+  server: { fs: { allow: ['.', '../_bmad-output/initiative-mediastation-mvp/ux-mediastation', '../tools/check-netflix-dpad'] } },
   test: {
     environment: 'node',
     // Tile.test.tsx czyta reguły linii kafelka z tokens.css (`?raw`), a Vitest domyślnie podaje każdy CSS jako pusty.

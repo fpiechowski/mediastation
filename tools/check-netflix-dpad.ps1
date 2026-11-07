@@ -15,7 +15,7 @@
 
     The check is strictly separate from the product: CDP connections with `Runtime.evaluate`, for the raw keys of steps 7
     and 8 only `Input.dispatchKeyEvent`, and for the probe only `Input.insertText`, `Page.navigate` and, at the end of step 17,
-    `Network.clearBrowserCookies` on the copy; never `Runtime.enable`. In step 11g2 the probe delivers `osk` itself, because nothing in the product sends it before epic-osk. In step 14g the probe calls `__msBridge` the way a foreign page can, and in step 15 the probe alone
+    `Network.clearBrowserCookies` on the copy; never `Runtime.enable`. In step 11g2 the probe delivers `osk` itself, because nothing in the product sends it before epic-osk. In step 14 the probe also reads the `data-uia` of the player's buttons and stops a click on a skip or next-episode button, and in step 14g it calls `__msBridge` the way a foreign page can; in step 15 the probe alone
     uses `netflix...seek`, watches the player and clicks `watch-credits-seamless-button`. Keys of the remote are injected with `keybd_event`, using the
     codes of the user's `input.json`. The mouse is `SetCursorPos` and `mouse_event`. Outside step 2 a profile on the gate is picked
     by a click of this probe on the tile with the ring, or on the first one without a ring, in the copy only; the product never
@@ -70,7 +70,8 @@
     `excluded-passed <step> <name> (DW-n)`, one that never started is `excluded <step> <name> (DW-n): did not run`, and one in
     which the run stopped is `excluded ... : the run stopped in this step`. A `run aborted` always counts, also inside an
     excluded step. No verdict line claims an excluded step passed: the PASS line names them and leaves out their claims.
-    The verdict is the pure `Get-DpadVerdict`, tested without Netflix by `tools/check-dpad-verdict.ps1`. `summary` in
+    The verdict is the pure `Get-DpadVerdict`, tested without Netflix by `tools/check-dpad-verdict.ps1`; the flow of step 14
+    around the guard of the player's buttons is tested without Netflix by `tools/check-watch-keys-prompt.ps1`. `summary` in
     `measurements.jsonl` has `problems` (the counted ones, `[<step>] <problem>`) and `excluded` (`step`, `name`, `dw`,
     `result` excluded|excluded-passed|not-run, `problems`).
 
@@ -409,6 +410,9 @@ $RingedJbvExpression = $RingedJbvTemplate.Replace('__RING__', $ringMatch.Groups[
 $MarkExpression = $MarkTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 $MouseTargetExpression = $MouseTargetTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 $WatchProbeExpression = $WatchProbeTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
+$WatchDomExpression = $WatchDomTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
+# The guard reads no ring, so it takes no token.
+$WatchPromptGuardExpression = $WatchPromptGuardTemplate
 $PromptWatchExpression = $PromptWatchTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 # The wait can be long, so the checks of what it may overwrite come after it.
 $lockReason = Wait-ForegroundLock
@@ -510,7 +514,7 @@ if ($verdict.code -ne 0) { Write-Host $verdict.headline -ForegroundColor $color 
 else {
     $promptWords = if ($episodePromptsRan) { 'the ring stood on the skip and next-episode buttons with no key, OK used each one with no trusted key and paused again once they were gone, the click on the next episode stopped at the probe, and the account went back to its episode and position' } else { 'the episode prompts did not run (no -EpisodePrompts)' }
     $restartWords = if ($startScreen -ceq 'gate') { 'a restart' } else { 'a restart that drew no gate of its own, so on /profiles of the probe' }
-    $watchWords = if ($watchKeysRan) { 'on /watch OK paused and resumed, the side arrows skipped 10 s, a held arrow sent one key per action and skipped at least 3 times, up and down did nothing and the page got no key outside the list' } else { 'the keys on /watch did not run (no progress-card)' }
+    $watchWords = if ($watchKeysRan) { 'on /watch OK paused and resumed, the side arrows skipped 10 s, a held arrow sent one key per action and skipped at least 3 times, up and down did nothing and the page got no key outside the list' } else { "the keys on /watch did not run ($watchKeysNotApplicable)" }
     $backWords = if ($backWatchRan) { 'the modal, the title, the search and the player' } else { 'the modal, the title and the search (no progress-card, so the player did not run)' }
     if ($ExcludedSteps.Count -eq 0) {
         $passWords = "the ring stood on the remembered profile with no key and no click, through a new document, a synthetic wake and $restartWords, and on the main action of the error screens and the login page; the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, Back left $backWords and went out to the shell from the root screens and from a busy page, $watchWords, $promptWords, and the page saw no [MediaStation] entry and no keydown outside the player on any of its documents up to each navigation."
