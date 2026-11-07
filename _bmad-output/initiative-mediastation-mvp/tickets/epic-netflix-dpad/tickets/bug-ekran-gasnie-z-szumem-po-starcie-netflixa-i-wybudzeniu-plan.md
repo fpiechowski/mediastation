@@ -3,14 +3,14 @@ title: 'Ekran gaśnie z szumem po starcie Netflixa i wybudzeniu: monitoring, ser
 type: 'bugfix'
 ticket: '33'
 created: '2026-11-07'
-status: 'in-progress'
+status: 'built'
 baseline_revision: 'd66f37e8bae637bc9780564b4349f7286c0fe41c'
 route: 'full'
 route_source: 'auto'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 context: []
 ---
@@ -73,8 +73,8 @@ context: []
 **Execution:**
 - [x] `tools/bug23-monitor.ps1` -- skrypt z trybami `-Install`, `-Agent` (w tle: próbki trybu co 1 s z `QueryDisplayConfig`/`DisplayConfigGetDeviceInfo` (rozdzielczość, odświeżanie, bpc, HDR, technologia wyjścia) i `WmiMonitorBasicDisplayParams` do `samples-<data>.jsonl`, klawisze znacznika przez `GetAsyncKeyState` do `markers.jsonl`, WPR według Decisions, `ready`), `-Trial -Kind a-cold|a-warm|a-wake|b|c|d -Number n [-Seconds 90] [-ExtraEdgeArgs]`, `-ArmCold -Kind a|b|c|d -Number n` (po zalogowaniu najpierw monitoring, potem MediaStation dla A i C albo sam Edge dla B i D), `-Report -Number n`, `-Uninstall`, `-SelfTest` -- jedno narzędzie dla całej serii, bez przełączania okien.
 - [x] `tools/bug23-monitor.ps1` (`-SelfTest`) -- testy offline: okno ±10 s, parsowanie znaczników i próbek, wykrywanie zmian trybu, argumenty Edge równe `BuildArguments`, skrypt strony równy `BuildInitScript` -- logika dowodu musi być sprawdzona.
-- [ ] `<ten plan>` (Implementation Notes, „Tabela prób”) -- serie z użytkownikiem według Decisions: A (zimne ≥ 5, ciepłe ≥ 10, wybudzenia ≥ 5), potem B, C, D (≥ 5 zimnych każdy); zmiana liczb według częstości z wpisem w Plan Change Log.
-- [ ] `<ten plan>` (Implementation Notes, „Wynik”) -- werdykt kryterium 1; przy przyczynie w MediaStation zadanie poprawki z plikiem produktu i testem .NET (oblewa na `baseline_revision`) w Plan Change Log, potem ≥ 15 startów i wybudzeń bez objawu; poza MediaStation `Source conflict:` z dowodem i obejściem.
+- [x] `<ten plan>` (Implementation Notes, „Tabela prób”) -- serie z użytkownikiem według Decisions: A (zimne ≥ 5, ciepłe ≥ 10, wybudzenia ≥ 5), potem B, C, D (≥ 5 zimnych każdy); zmiana liczb według częstości z wpisem w Plan Change Log.
+- [x] `<ten plan>` (Implementation Notes, „Wynik”) -- werdykt kryterium 1; przy przyczynie w MediaStation zadanie poprawki z plikiem produktu i testem .NET (oblewa na `baseline_revision`) w Plan Change Log, potem ≥ 15 startów i wybudzeń bez objawu; poza MediaStation `Source conflict:` z dowodem i obejściem.
 
 **Acceptance Criteria:**
 - Given monitoring działa, when użytkownik wciśnie klawisz znacznika przy Netflixie na pierwszym planie, then `markers.jsonl` ma wpis z czasem, a Netflix zostaje na pierwszym planie.
@@ -98,7 +98,7 @@ Dowód (ran on UM760):
 
 ### Tabela prób
 
-Serie nie zaczęte (stan 2026-11-07, po zbudowaniu narzędzia). Ta sesja to delegat bez kontaktu z użytkownikiem: `-Install` (UAC), restarty i obserwacje obrazu należą do sesji `hitl` z użytkownikiem przy UM760 według Decisions. Kolejność: `-Install`; A (`-ArmCold -Kind a` + restart ≥ 5, `-Trial -Kind a-warm` ≥ 10, `-Trial -Kind a-wake` ≥ 5); potem `-ArmCold -Kind b` ≥ 5, potem c i d (≥ 5 zimnych każdy); `-Report -Number n` po każdym zaniku; `-Uninstall` na końcu. Numery prób rosną w całej serii (powtórzony numer daje kod 2). Po zmianie skryptu w repo `-Install` jeszcze raz, bo zadania uruchamiają kopię z `bug23\bin`.
+Plan serii z chwili zbudowania narzędzia (zastąpiony przez Decisions; przebieg w „Stan serii” i w tabeli). Pierwotna kolejność: `-Install`; A (`-ArmCold -Kind a` + restart ≥ 5, `-Trial -Kind a-warm` ≥ 10, `-Trial -Kind a-wake` ≥ 5); potem `-ArmCold -Kind b` ≥ 5, potem c i d (≥ 5 zimnych każdy); `-Report -Number n` po każdym zaniku; `-Uninstall` na końcu. Numery prób rosną w całej serii (powtórzony numer daje kod 2). Po zmianie skryptu w repo `-Install` jeszcze raz, bo zadania uruchamiają kopię z `%ProgramData%\MediaStation-Bug23\bin` (od `5c4f8ee`; serie 1–6 szły jeszcze z `bug23\bin`).
 
 #### Stan serii (wznowienie po restarcie)
 
@@ -114,6 +114,8 @@ Serie nie zaczęte (stan 2026-11-07, po zbudowaniu narzędzia). Ta sesja to dele
 | 2 | b-cold | B | zimny (Kernel-Boot 27 typ 0, boot 18:55:07Z; startup boost: wpis Run, 1 proces) | 18:55:40–18:58:43 | Ekran na chwilę zgasł i szybko wrócił, tym razem bez szumu (sam czarny ekran, potem Netflix). ZANIK 18:55:49.248Z – POWRÓT 18:55:54.331Z, ok. 5,1 s | `wpr\trial-2.etl`, `trial-2-edge.log`, `trial-2-gpu.json`, `trial-2-events.jsonl`, `report-2.txt`, `etl-trial-2-full.txt` | Edge sam (pid 5768), okno 18:55:41.386Z na pierwszym planie; `OpmCreateProtectedOutput` 18:55:46.4Z, **`OPMSetProtectionLevel HDCP` 18:55:47.977Z**, log Edge PlayReady 3000 18:55:48.716Z; 0 zmian trybu, bez TDR; MediaStation nie działał. |
 | 3 | a-warm | A | ciepły (ta sama sesja Windows co próba 2, HDCP już raz uwierzytelnione; Edge próby 2 zamknięty) | 19:13:41–ok. 19:16 | Problem nie wystąpił w ogóle. | `samples-20261107.jsonl` (141 próbek od 19:13:41Z, jeden podpis `DELL P2415Q 3840x2160 60 Hz bpc 8`, WMI active), `markers.jsonl` (0 znaczników), log MediaStation pid 6824 | Bez `-Trial`: użytkownik wcisnął OK na kafelku (19:13:47.413Z) zanim agent uruchomił próbę, więc bez WPR i rekordu w `trials.jsonl`; `appLaunch` 19:13:47.520Z, `ActivateWindow` 19:13:47.773Z, `cdpConnected` 19:13:53.570Z, `pageScreen browse` 19:13:53.704Z; warn tylko `appIconMissing`. |
 | 4 | a-wake | A | wybudzenie (ta sama sesja; Netflix z próby 3 otwarty na `browse`, HDCP aktywne przed uśpieniem) | 19:17:37–19:21:38 | Od razu po wybudzeniu ekran zgasł i na zmianę był czarny albo szumiał. Po kilkunastu sekundach odłączenie i podłączenie monitora bez zmian; potem Alt+F4 (zamknął Edge), znowu odłączenie i podłączenie, obraz wrócił. Bez znaczników (użytkownik nie wcisnął przy ciemnym ekranie). | `wpr\trial-4.etl`, `etl-trial-4-full.txt`, `trial-4-mediastation.jsonl`, `trial-4-summary.txt`, `samples-20261107.jsonl` | Poniżej, „Ślad WPR próby 4”. |
+| 5 | a-cold | A, **HDMI bezpośrednio do UM760** | zimny (boot 19:58:03Z, typ 0 cold; startup boost: wpis Run, 1 proces) | 19:58:30–20:01:31 | Nic niepokojącego. | `wpr\trial-5.etl`, `etl-trial-5-full.txt`, `trial-5-summary.txt`, `trial-5-mediastation.jsonl` | Wyjście `DELL P2415Q|hdmi|3840x2160|60Hz|bpc=8`, target 284. `appLaunch` 19:58:44.708Z, `pageScreen profiles` 19:58:48.277Z, `browse` 19:58:50.972Z. HDCP: `OpmCreateProtectedOutput` 19:58:49.237Z, **`OPMSetProtectionLevel` 19:58:50.011Z** (pierwsze od rozruchu, jak w próbach 1 i 2), potem 326 × `OPMGetActualProtectionLevel ProtectionLevel=2 Status=0`; 0 zmian trybu, 0 znaczników, bez TDR. |
+| 6 | a-wake | A, **HDMI bezpośrednio do UM760** | wybudzenie (ta sama sesja co próba 5, Netflix otwarty, HDCP aktywne) | 20:06:39–20:10:39 | „Znowu wszystko git było.” | `wpr\trial-6.etl`, `etl-trial-6-full.txt`, `trial-6-summary.txt` | Uśpienie 20:07:03.831Z, `MonitorPowerStateTransition Active=True` 20:07:44.557Z, `systemResumed` 20:07:44.675Z. HDCP: `ProtectionLevel=0` 20:07:44.841Z, jedno `Status=0xC01E051E` 20:07:47.230Z, **`OPMSetProtectionLevel` 20:07:48.208Z i od 20:07:48.213Z `ProtectionLevel=2 Status=0`**: ponowne uwierzytelnienie w ok. 3,4 s, bez nieudanych `OPMSetProtectionLevel` (w próbie 4 przez hub: 3 × `Status=-1`, 9 s z `ProtectionLevel=0`). 0 zmian trybu, 0 znaczników. |
 
 #### Ślad WPR próby 1 (odczyt 2026-11-07)
 
@@ -121,7 +123,7 @@ Narzędzie odczytu: `%LOCALAPPDATA%\MediaStation\bug23\etlread\` (TraceEvent, po
 
 Fragment ±10 s wokół ZANIKU 11:27:38.983Z (Microsoft-Windows-DxgKrnl):
 - 11:27:37.021–37.520Z msedge pid 1532 i 15548: `OpmCreateProtectedOutput` na `VidPnTargetId=264` (DELL, `ConnectorType=10` = DisplayPort), certyfikat, `OPMGetSupportedProtectionTypes` 0x28, potem 0x8 (HDCP).
-- 11:27:38.528Z msedge pid 15548: `OPMConfigureProtectedOutput` + **`OPMSetProtectionLevel ProtectionType=8 (HDCP) ProtectionLevel=1`**, `Status=0`; to pierwsze włączenie HDCP od rozruchu. 0,18 s po `pageScreen browse` (11:27:38.713Z w logu MediaStation; baner z zwiastunem PlayReady), **0,455 s przed Scroll Lock**.
+- 11:27:38.528Z msedge pid 15548: `OPMConfigureProtectedOutput` + **`OPMSetProtectionLevel ProtectionType=8 (HDCP) ProtectionLevel=1`**, `Status=0`; to pierwsze włączenie HDCP od rozruchu. 0,185 s przed wpisem `pageScreen browse` (11:27:38.713Z w logu MediaStation; strona `browse` z banerem PlayReady już się ładuje), **0,455 s przed Scroll Lock**.
 - 11:27:39–11:27:49Z: co 1 s `OPMGetActualProtectionLevel ProtectionLevel=1` (Edge pilnuje poziomu HDCP).
 - Przez cały zanik (11:27:38.98–11:27:45.63Z) przerwania VSync idą bez przerwy (ostatnia luka 11:27:38.808→38.958, zwykłe wyłączenie VSync przez DWM w bezruchu), żadnej zmiany trybu, `DisplayConfigPlaneChange` ani TDR; próbki QueryDisplayConfig/WMI bez zmian. GPU wysyła obraz dalej, a ekran gaśnie: zachowanie łącza DP przy uwierzytelnianiu HDCP po stronie monitora.
 - Drugie włączenie HDCP 11:27:56.470Z (`watch`, odtwarzanie odcinka) bez objawu według użytkownika: łącze było już uwierzytelnione.
@@ -152,11 +154,27 @@ Korekta połączenia (użytkownik, 2026-11-07, po próbie 4): DELL P2415Q jest p
 
 Wniosek z próby 4: ekran pozostaje ciemny, dopóki Edge żąda HDCP na łączu DP do DELL P2415Q po wybudzeniu (także po ponownym podłączeniu monitora); obraz wraca dopiero, gdy żaden proces nie żąda HDCP. MediaStation nie zmienia trybu ani łącza; jego udział to tylko to, że po wybudzeniu Edge z Netflixem zostaje otwarty (pauza i minimalizacja okna, AD-10).
 
-Wniosek po próbach 1 i 2: zanik pojawia się przy pierwszym od rozruchu włączeniu HDCP na wyjściu DP do DELL P2415Q przez CDM PlayReady w Edge, z MediaStation i bez niego, przy tej samej linii poleceń Edge. Ścieżka MediaStation (shell, CDP, skrypt strony, aktywacja okna) nie jest potrzebna do objawu. Pierwotny wstępny wniosek: zanik to uwierzytelnianie HDCP na łączu DP przy pierwszym odtworzeniu treści PlayReady od rozruchu (albo od wybudzenia, gdy łącze trenuje się od nowa), nie ścieżka MediaStation. Próba 2 (B, sam Edge) ma ten sam start zwiastuna na `browse`.
+Wniosek po próbach 1 i 2: zanik pojawia się przy pierwszym od rozruchu włączeniu HDCP na wyjściu DP do DELL P2415Q przez CDM PlayReady w Edge, z MediaStation i bez niego, przy tej samej linii poleceń Edge. Ścieżka MediaStation (shell, CDP, skrypt strony, aktywacja okna) nie jest potrzebna do objawu. (Zastąpione przez „Wynik”.) Pierwotny wstępny wniosek: zanik to uwierzytelnianie HDCP na łączu DP przy pierwszym odtworzeniu treści PlayReady od rozruchu (albo od wybudzenia, gdy łącze trenuje się od nowa), nie ścieżka MediaStation. Próba 2 (B, sam Edge) ma ten sam start zwiastuna na `browse`.
 
 ### Wynik
 
-Werdykt kryterium 1: brak, serie nie przeprowadzone.
+Werdykt kryterium 1 (2026-11-07, ran on UM760, 6 prób; liczby skrócone decyzjami użytkownika w Decisions i Plan Change Log): przyczyna leży poza MediaStation, ścieżka kryterium 4. Kryteria 2 i 3 nie dotyczą.
+
+Source conflict: ticket i hipoteza zakładały połączenie „DELL P2415Q po DisplayPort” i szukały przyczyny w ścieżce startu MediaStation. Dowód z serii:
+- Monitor był podłączony kablem HDMI do huba USB-C, a hub do USB-C UM760 (DP Alt Mode; Windows widzi wyjście DP, `ConnectorType=10`, target 264). Zanik zaczyna się przy włączeniu HDCP przez CDM PlayReady w Edge (`OPMSetProtectionLevel ProtectionType=8`, DxgKrnl): próba 1 (A zimny) 0,46 s, próba 2 (B: sam Edge, bez MediaStation) 1,27 s przed znacznikiem zaniku; oba razy pierwsze HDCP od rozruchu, przy ciągłym VSync, bez zmiany trybu i bez TDR, a MediaStation (próba 1) w tym oknie nie wykonuje operacji okna ani trybu.
+- Ciepły start w tej samej sesji (próba 3, HDCP już uwierzytelnione): bez objawu.
+- Wybudzenie przez hub (próba 4): HDCP spada do 0 i wraca po 9 s, potem po ponownym podłączeniu monitora 3 × nieudane `OPMSetProtectionLevel` (`Status=-1`), ekran ciemny, dopóki Edge żąda HDCP; obraz wraca dopiero po zamknięciu Edge (zwolnienie chronionego wyjścia) i ponownym podłączeniu. To jest wariant „nie wraca, aż do odłączenia monitora” z ticketu.
+- Monitor bezpośrednio na HDMI UM760 (target 284, `hdmi`): zimny start (próba 5) i wybudzenie (próba 6) bez objawu; HDCP włącza się w tych samych chwilach, a po wybudzeniu uwierzytelnia się ponownie w ok. 3,4 s bez nieudanych prób.
+- Obserwacja: bezpośrednio na HDMI `OPMGetActualProtectionLevel` daje `ProtectionLevel=2`, przez hub zawsze `1`; możliwe, że to różne wersje HDCP (2.x wprost, 1.x przez konwerter), niesprawdzone. Siła dowodu: hub 4 próby (3 z objawem), HDMI wprost 2 próby bez objawu; bez kontroli A-B-A (powrót na hub), bez innego huba lub kabla; czytnik śladu (`bug23\etlread\`) jest poza repo.
+- Przyczyna: uwierzytelnianie HDCP przez konwerter DP→HDMI w hubie USB-C (łącze Radeon 760M DP Alt Mode ↔ hub ↔ DELL P2415Q). Ścieżka MediaStation (shell, CDP, skrypt strony, aktywacja okna) nie jest do objawu potrzebna (próba 2).
+
+Obejście dla użytkownika: podłączyć monitor albo TV bezpośrednio do portu HDMI UM760 (albo do DisplayPort bez konwertera), nie przez hub USB-C z wyjściem HDMI. Gdy obraz zgaśnie i nie wraca przy połączeniu przez hub: zamknąć Netflixa (Home albo Alt+F4), potem odłączyć i podłączyć kabel monitora.
+
+Do kolejnego odbioru (S6, S38 na UM760): ekran bezpośrednio na HDMI UM760; zapisać połączenie w dowodzie P0.5 (sam „monitor Dell” nie wystarcza).
+
+Dla Sofii (Notes ticketu i epiki): dowód i obejście powyżej; korekta „DELL po DisplayPort” → „HDMI przez hub USB-C”; DW-59 rozstrzygnięty tym samym. Sprzątanie (2026-11-07 20:32Z, ran on UM760): `tools/bug23-monitor.ps1 -Uninstall` exit 0 (drugie okno UAC, pierwsze anulowane), `Get-ScheduledTask MediaStation-Bug23*` puste, `wpr -status`: „WPR is not recording”; dane zostają w `%LOCALAPPDATA%\MediaStation\bug23\` (ślady ETL ok. 14 GB, do usunięcia ręcznie, gdy nie będą potrzebne).
+
+Ewentualne złagodzenie w produkcie (np. po `systemResumed` zwalniać chronione wyjście Edge, gdy obraz nie wraca) to osobna decyzja, nie część tego ticketu.
 
 ## Plan Change Log
 
@@ -167,6 +185,43 @@ Werdykt kryterium 1: brak, serie nie przeprowadzone.
 - 2026-11-07 (auto): `-StartUrl` (zastępuje `startUrl` drivera) służy tylko do smoke narzędzia z własnym `-Root`, `-ProfileDir` i `-CdpPort`; w seriach nie używać.
 
 ## Review Triage Log
+
+Przegląd 1 (2026-11-07, `bmad-build` krok 4, soczewki blind-hunter, edge-case-hunter, verification-gap, intent-alignment; diff od `baseline_revision`). Liczniki: high 0, medium 3, low 16, false 2, maybe-false 0.
+
+| Uwaga | Werdykt | Trasa | Dowód / działanie |
+|---|---|---|---|
+| ColdRun bez restartu albo bez gotowego agenta zostawia WPR uruchomiony przez agenta (arm-cold) | medium | patch | Agent startuje WPR przy starcie, gdy jest `arm-cold.json` (`Invoke-AgentMode`); ścieżki `notStarted` w `Invoke-ColdRun` nie wysyłają `wpr-cancel`; ślad rośnie ok. 1 GB/min. Poprawka: best-effort `wpr-cancel` w obu ścieżkach. |
+| `wpr-save` przyjmuje dowolną ścieżkę z folderu `cmd` zapisywalnego przez użytkownika | medium | patch | Agent z najwyższymi uprawnieniami podaje `$command.path` do `wpr -stop`. Poprawka: ścieżka tylko w `bug23\wpr`, `.etl`. |
+| Zadanie z najwyższymi uprawnieniami uruchamia skrypt z `%LOCALAPPDATA%` (zapisywalny przez użytkownika) | medium | patch | `-Install` kopiuje do `bug23\bin` i rejestruje `RunLevel Highest`. Poprawka: kopia w folderze tylko dla administratora, usuwana w `-Uninstall`. Zadania już wyrejestrowane 20:32Z. |
+| `-Uninstall` kończy się kodem 0 mimo nagrywającego WPR | low | patch | Kod wyjścia patrzy tylko na zadania i `ok`; poprawka jednowierszowa (sprawdzić `wprStatus`). |
+| Self-test „marker window clipped” nie wchodzi w gałąź przycinania (verification-gap) | low | patch | Pre-verified: trial 2 na t0+300 s jest za 120-sekundowym ogonem. Poprawka: przesunąć fixture i dodać asercje przycięcia z obu stron. |
+| Ścieżka danych z bajtem 0x08 zamiast `\b` | low | odrzucone (edycja planu) | Poprawione we własnych Implementation Notes jako korekta zapisu. |
+| Kolejność: HDCP 0,185 s przed `pageScreen browse`, nie po | low | odrzucone (edycja planu) | Poprawione w Implementation Notes. |
+| Brak wpisów Plan Change Log o zmianach serii | low | odrzucone (edycja planu) | Zmiany serii są decyzjami użytkownika w Decisions (frozen); Plan Change Log służy krokowi 4. |
+| AC 2 (≥ 15 + ≥ 15, fragment ±10 s przy każdym zaniku) nie spełnione dosłownie; próba 3 bez rekordu `trials.jsonl`, próba 4 bez znacznika | low | odrzucone (edycja planu) | Liczby skrócone decyzjami użytkownika (Decisions); braki dowodu próby 3 i 4 opisane w tabeli; zgłaszam w prezentacji i handoffie. |
+| Nieaktualny tekst „Serie nie zaczęte”, niezaznaczone wnioski wstępne | low | odrzucone (edycja planu) | Oznaczone w Implementation Notes jako zastąpione. |
+| Przyczyna na n = 1–2, `ProtectionLevel` 2 wprost vs 1 przez hub nieomówione, czytnik ETL poza repo | low | odrzucone (edycja planu) | Dopisane w „Wynik” jako siła dowodu i obserwacja. |
+| Brak follow-upu dla wybudzenia w produkcie | low | odrzucone (edycja planu) | Jest w „Wynik” jako osobna decyzja dla Build leada/Sofii; powtórzone w handoffie. |
+| Frozen „nie usuwać `hitl: true`” sprzeczne z AGENTS.md | false | odrzucone | Brief: wyjątek z decyzji użytkownika 2026-11-07, flaga zostaje. |
+| `-Trial -Kind a-cold` w treści zadania odmawia | low | odrzucone (edycja planu) | Zimny A tylko przez `-ArmCold`; zachowanie zamierzone, opisane w nagłówku skryptu. |
+| Rekord `start` bez stanu „Netflix otwarty” | low | odrzucone | Mało prawdopodobne w użyciu; stan w kolumnie Start tabeli. |
+| Timeout klienta `wpr-start` = timeout agenta | low | odrzucone | Rzadkie, poprawka dodaje logikę. |
+| `wpr-start` w trakcie zapisu | low | odrzucone | `-Trial` czeka na zapis przed wyjściem; nakładanie tylko przy równoległych próbach. |
+| Ponowne `-Install` przy działającym agencie zostawia stary kod | low | odrzucone | Seria zakończona; dodałoby krok zatrzymania. |
+| `Stop-Process` po pid z nieaktualnego statusu | low | odrzucone | Wymaga nieaktualnego statusu i ponownego użycia pid; dodałoby sprawdzenie. |
+| `a-wake`: czas próby liczony z czasem uśpienia | low | odrzucone | Próby 4 i 6 zebrały pełne okno po wybudzeniu. |
+| `-ArmCold` nie zapisuje `-ProfileDir`, `-CdpPort`, `-StartUrl` | low | odrzucone | Dotyczy tylko smoke narzędzia; dodałoby pola. |
+| Zimny `c`: MediaStation zostaje po porażce | low | odrzucone | `c` nie uruchamiany; dodałoby gałąź. |
+| `LastBootUpTime` null | low | odrzucone | Nie wystąpiło; dodałoby gałąź. |
+| Cichy błąd zapisu znacznika | low | odrzucone | 20 prób; dodałoby ścieżkę błędu. |
+| Znaczniki na ekranie blokady | low | odrzucone | Brak ekranu blokady po wybudzeniu w próbach. |
+| `wpr -marker` blokuje pętlę próbek | low | odrzucone | Próbki próby 1 przy znaczniku co 1,17 s. |
+| Cudzysłów z końcowym `\` w argumencie | low | odrzucone | Ścieżki bez spacji z końcowym `\`. |
+| UAC z innym kontem administratora | false | odrzucone | Użytkownik jest administratorem tej sesji; zadania działały przy jego logowaniu. |
+| Linie logu Edge na przełomie roku | low | odrzucone | Mało prawdopodobne; dodałoby gałąź. |
+| Okno awaryjne `Get-Trial` bez rekordu `stop` | low | odrzucone | Wszystkie próby z narzędzia mają `stop`. |
+
+Poprawki patch: commit `5c4f8ee` (implementer wznowiony). Weryfikacja po poprawkach (ran on UM760, 2026-11-07): `powershell -NoProfile -ExecutionPolicy Bypass -File tools/bug23-monitor.ps1 -SelfTest` exit 0, 97 asercji `ok`; mutacja (usunięte dwie linie przycinania okna) daje 6 × FAIL. Zmiany `-Install`/`-Uninstall`/agenta sprawdzone tylko w self-teście (wymagają podniesienia). Nic nie odroczone do `deferred-work.md`.
 
 ## Design Notes
 
