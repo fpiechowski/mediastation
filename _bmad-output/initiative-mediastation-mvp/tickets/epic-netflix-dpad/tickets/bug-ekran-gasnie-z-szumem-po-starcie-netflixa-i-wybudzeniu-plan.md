@@ -36,7 +36,7 @@ context: []
 | Próba ciepła | MediaStation działa, Netflix nie; `-Trial -Kind warm -Number n` | `trials.jsonl` ma start i stop próby; podsumowanie próby z wpisami logu MediaStation (`appLaunch`, `appWindowAttached`, `pageScreen`, `ActivateWindow`, `systemResumed`, `powerSignal`), zmianami trybu i znacznikami w jej oknie | Monitoring nie działa: kod 2 z powodem, próba się nie zaczyna |
 | Zimny start | Próba `cold` uzbrojona, restart, logowanie | Monitoring startuje sam po zalogowaniu, a MediaStation dopiero po jego `ready` (≤ 60 s) | Brak `ready`: MediaStation nie startuje, wpis o tym w `trials.jsonl` |
 | Znacznik | Klawisz znacznika wciśnięty przy dowolnym oknie na pierwszym planie | Wpis w `markers.jsonl` z czasem UTC i klawiszem; pierwszy plan się nie zmienia | — |
-| Wariant B | MediaStation zamknięte; `-Kind b` | msedge z `profiles\netflix` i dokładnie argumentami `BuildArguments` (port 9224, `--kiosk`, `InitialUrl`) plus `--log-file` w `bug23` i opcjonalnie `-ExtraEdgeArgs`; bez CDP i bez zmian okien; po próbie info GPU przez CDP | Profil zajęty albo MediaStation działa: kod 2, bez startu |
+| Wariant B | MediaStation zamknięte; `-Kind b` | msedge z `profiles\netflix` i argumentami `BuildArguments` (port 9224, `--kiosk`) z `startUrl` drivera (`https://www.netflix.com/browse`) w miejscu `InitialUrl` plus `--log-file` w `bug23` i opcjonalnie `-ExtraEdgeArgs`; bez CDP i bez zmian okien; po próbie info GPU przez CDP | Profil zajęty albo MediaStation działa: kod 2, bez startu |
 | Wariant C | MediaStation działa z shellem na pierwszym planie, Netflix nie; `-Kind c` | Jak B (MediaStation nie adoptuje, bo sonda działa tylko przy jego starcie), potem ta sama sekwencja aktywacji co `WindowCommandExecutor.Activate`: restore, foreground, podniesienie okna kiosku nad pasek zadań; bez CDP | Okno Edge nie pojawi się w 20 s: kod 2, Edge zamknięty |
 | Wariant D | MediaStation zamknięte; `-Kind d` | Jak B, potem podpięcie CDP z metodami hosta (AD-1) i `Page.addScriptToEvaluateOnNewDocument` z `runtime.js` jak `BuildInitScript`, przeładowanie strony; bez zmian okien | CDP niedostępne w 20 s: kod 2, Edge zamknięty |
 | Raport | `-Report -Number n` | Fragmenty ±10 s wokół każdego znacznika ze wszystkich źródeł | Brak plików próby: kod 1 |
@@ -50,6 +50,7 @@ context: []
 - Wybudzenie: użytkownik usypia UM760 (przycisk zasilania albo Start → Uśpij) i budzi pilotem lub klawiaturą po kilkunastu sekundach; skrypt nie usypia systemu.
 - Plan zostaje w całości mimo ok. 3270 tokenów (jeden cel).
 - Rozbiór A–D zamiast serii zwykłego Edge (z `--kiosk` i bez): użytkownik widział zanik tylko przy Netflixie uruchomionym przez MediaStation, a zwykły Edge różni się od niego naraz linią poleceń, CDP, skryptem strony i aktywacją okna. Kryterium 1 ticketu w tej sesji: ≥ 15 prób A (zimne ≥ 5, ciepłe ≥ 10, wybudzenia ≥ 5) i ≥ 15 prób B–D (≥ 5 zimnych na wariant) zamiast ≥ 15 startów Edge bez MediaStation. Kolejność: A, B, potem C i D; objaw już w B wskazuje przyczynę poza logiką MediaStation, a C i D idą wtedy tylko po potwierdzenie. Liczby można zmienić według częstości z A (Assumption ticketu). Dla Sofii: zmianę kryterium 1 zapisać w Notes ticketu.
+- Warianty B–D startują Edge od razu na `startUrl` drivera zamiast `about:blank` (`InitialUrl`), bo bez CDP nic nie opuszcza pustej strony, a okno `--kiosk` nie ma paska adresu; pozostałe argumenty są jak w `BuildArguments`. Jedyna różnica linii poleceń wobec A to sposób otwarcia strony (A: nawigacja CDP, B: linia poleceń).
 
 </frozen-after-approval>
 
@@ -95,6 +96,10 @@ Dowód (ran on UM760):
 ### Tabela prób
 
 Serie nie zaczęte (stan 2026-11-07, po zbudowaniu narzędzia). Ta sesja to delegat bez kontaktu z użytkownikiem: `-Install` (UAC), restarty i obserwacje obrazu należą do sesji `hitl` z użytkownikiem przy UM760 według Decisions. Kolejność: `-Install`; A (`-ArmCold -Kind a` + restart ≥ 5, `-Trial -Kind a-warm` ≥ 10, `-Trial -Kind a-wake` ≥ 5); potem `-ArmCold -Kind b` ≥ 5, potem c i d (≥ 5 zimnych każdy); `-Report -Number n` po każdym zaniku; `-Uninstall` na końcu. Numery prób rosną w całej serii (powtórzony numer daje kod 2). Po zmianie skryptu w repo `-Install` jeszcze raz, bo zadania uruchamiają kopię z `bug23\bin`.
+
+#### Stan serii (wznowienie po restarcie)
+
+- 2026-11-07 11:25Z (ran on UM760): publish Release w worktree 12:22 lokalnie (`src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\MediaStation.exe`, kod produktu = `baseline_revision`), `-SelfTest` exit 0, `-Install` exit 0 (zadania `MediaStation-Bug23Agent` i `MediaStation-Bug23Cold`, agent pid 10276 elevated, próbka rc 0), próba WPR przez agenta: `wpr-start` ok, `wpr-cancel` ok. Uzbrojona próba 1 (`a-cold`, 180 s, `cmd\arm-cold.json` armedUtc 11:25:39Z). Następny krok: restart („Uruchom ponownie”), użytkownik po zalogowaniu startuje Netflixa z kafelka i pisze „wznów” z opisem; agent potem: `-Report -Number 1`, wiersz w tabeli, uzbrojenie próby 2 (`-ArmCold -Kind a -Number 2`). Ślad: `%LOCALAPPDATA%\MediaStation\bug23\` (`trials.jsonl`, `markers.jsonl`, `samples-20261107.jsonl`, `wpr\trial-1.etl`, `trial-1-*`).
 
 | Nr | Rodzaj | Wariant | Start | Czas (UTC) | Obserwacja użytkownika | Ślad (`bug23\`) | Fragment ±10 s |
 |----|--------|---------|-------|------------|------------------------|-----------------|----------------|
