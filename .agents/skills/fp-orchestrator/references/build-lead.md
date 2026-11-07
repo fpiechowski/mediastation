@@ -27,7 +27,24 @@ On each wakeup, `get_session_status` on the ticket session:
 - Stopped on the account's usage-limit menu (`Enter to confirm · Esc to cancel`): wake up just after the reset it names, then `send_prompt` it to continue.
 - Idle without a handoff: one `send_prompt` nudge to finish and send the handoff; idle again at the next wakeup: re-drive.
 
-## On a `done` handoff
+A `done` handoff from the ticket session goes to "Independent review", not straight to the merge.
+
+## Independent review
+
+A `done` handoff from a ticket session is reviewed once more by a fresh session before you merge it, because the build's own review shares the context that wrote the code. This is the follow-up pass `bmad-loop` ran (`review.enabled`): `bmad-build-auto` given the ticket's plan file, whose status is `built`, re-reviews the change with the thorough lenses and applies, verifies and commits its fixes itself.
+
+1. Write the review brief into `{workflow.briefs_folder}` as `<ref>-review.md`: the activation line "Use the `bmad-build-auto` skill for this task: invoke it before doing anything else, with the plan file `<absolute plan path in the worktree>`"; that this is an independent follow-up review of a finished build, so it trusts nothing in the plan's own review section; and the `delegate` skill's Nimbalyst return contract naming this session.
+2. The review must run in the ticket's worktree, and a spawned session inherits the working directory of the session that spawns it. So `send_prompt` the ticket session (`messageKind: "instruction"`): launch with `spawn_session`, without `useWorktree`, a session titled `Review <ref>: <ticket title>` with `model` and `effortLevel` from the `bmad-build-auto` route and this prompt, then end its turn:
+
+   ```text
+   /goal plan <plan path> has had an independent follow-up review with bmad-build-auto, its status is final, and the handoff is sent
+   Brief: <review brief path>. Read it fully before anything else.
+   ```
+
+3. `schedule_wakeup` for 2 hours and end your turn; the review session is watched as "While it runs" says. Its handoff comes to you.
+4. A `blocked` review handoff (an intent gap, failed verification) is a `blocked` ticket: see below. A done review whose plan sets `followup_review_recommended: true` gets one more review the same way, and only one: after that, merge on the merge checks (`bmad-loop`'s `max_followup_reviews = 1`).
+
+## On a `done` review handoff
 
 Merge only what you have checked: the plan's status is final and its `Verification` holds the evidence the ticket's `verify` asks for; in the worktree, every entry of `{workflow.merge_checks}` passes. Then in the main checkout `git merge --no-ff <branch>`, check that `tickets.py status` shows the ticket `done` on `master`, and remove the worktree and its branch. A merge conflict: `git merge --abort`, and re-drive from the new `master` with the branch named in the brief.
 
