@@ -3,7 +3,7 @@ title: 'Krok 14 kontroli D-pada: przycisk pominięcia czołówki na pozycji prog
 type: 'bugfix'
 ticket: '34'
 created: '2026-11-07'
-status: 'built'
+status: done
 baseline_revision: '0ed2f5a39e2d2145fd67d6a1bb17944c8dde1df2'
 route: 'full'
 route_source: 'auto'
