@@ -17,14 +17,15 @@ Take the epic's tickets in `uv run {project-root}/_bmad/method/scripts/tickets.p
    ```
 
    The goal belongs on the ticket session: it keeps one long unattended build going until its condition holds, while you wait by ending your turn. It names `blocked` as an end on purpose: a goal that reads "built" alone kept the 7.33 session working past its `blocked` handoff, investigating the halt on its own.
-3. Record the session id, its branch and worktree path (from the result, or `list_worktrees`), then `schedule_wakeup` for 2 hours and end your turn.
+3. Name the worktree after the ticket: take its path from the result, or `list_worktrees`, and rename the branch Nimbalyst gave it with `git -C <worktree path> branch -m ticket/<ref>-<title slug>`, as the naming rule in `AGENTS.md` ("Sessions") says, with `-2`, `-3` on a re-drive. Nimbalyst's list keeps the old name, so from here on use the new one: in the review brief, the merge and the branch removal.
+4. Record the session id, its branch and worktree path, then `schedule_wakeup` for 2 hours and end your turn.
 
 ## A ticket the user builds with you
 
 `bmad-build-auto` excludes a person: its steps run without human interaction and, on the full route, a subagent implements. So a `hitl` ticket the user allowed is built with the interactive `bmad-build` in a worktree session, with the user at its checkpoints.
 
 1. The brief is the ticket brief above with three changes: the activation line names `bmad-build` instead of `bmad-build-auto`; it says the user joins this session and answers the skill's checkpoints, so wait for them rather than deciding a checkpoint yourself; and the stop rule becomes "when the plan reaches a final status, or the user stops the build, send the handoff and end your turn".
-2. `spawn_session` as above (`useWorktree: true`, the `bmad-build` route), titled `Build <ref> (with you): <ticket title>`, with the prompt `Brief: <brief file path>. Read it fully before anything else.` and no `/goal`: a goal pushes a session on whenever its turn ends unmet, which here is every checkpoint, so it would answer for the user.
+2. `spawn_session` as above (`useWorktree: true`, the `bmad-build` route), titled `Build <ref> (with you): <ticket title>`, with the prompt `Brief: <brief file path>. Read it fully before anything else.` and no `/goal`: a goal pushes a session on whenever its turn ends unmet, which here is every checkpoint, so it would answer for the user. Rename its branch as in step 3 of the launch.
 3. Send the Orchestrator a report (`send_prompt`, `messageKind: "report"`) with the session's title and id, so it tells the user to join. Until that session hands off, it holds the live machine: start no other session that drives it.
 4. On the wakeups, a session idle at a checkpoint is waiting for the user, not stalled: no nudge, no re-drive.
 5. Its `done` handoff is handled like any other (below): an independent review only when its plan recommends one, and that review runs unattended.

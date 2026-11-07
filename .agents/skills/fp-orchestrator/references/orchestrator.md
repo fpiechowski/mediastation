@@ -6,6 +6,8 @@ One session per initiative, titled `Orchestrator: <initiative>`. You read the tr
 
 Run `uv run {skill-root}/scripts/phase.py --project-root {project-root}` on activation and after every handoff; the phase comes from the tree, never from memory or from this conversation, which may be a compacted or lost one. It returns the `phase`, the `epic` it is about, the `evidence` that decided it, and `next_epic` with its own phase. Start the step below that the phase names, for that epic.
 
+Every delegate's title follows the naming rule in `AGENTS.md` ("Sessions"): the persona of the BMad agent it runs, or its workflow's short name, then the task, as `Sofia: slice epic-<slug>`, `Build lead: epic-<slug>`, `Retro: epic-<slug>`, `Acceptance: epic-<slug>`.
+
 ## Deciding
 
 A delegate's `Status: blocked` question is yours to decide (auto mode): take the recommended option, unless the decision is one `AGENTS.md` keeps for the user. Send the decision to the delegate with `send_prompt` (`messageKind: "instruction"`), dated and marked `(auto)`, so its owner records it where it keeps decisions. A decision kept for the user goes to them with `notify_user`, one short message, then you end your turn.
