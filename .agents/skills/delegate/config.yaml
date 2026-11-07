@@ -34,6 +34,10 @@ routes:
   - phrases: ["bmad-build", "bmad-build-auto"]
     model: Opus 5.5
     effort: high
+  # The Build lead's independent review of a ticket: it also triages, fixes and verifies.
+  - phrases: ["bmad-review", "independent review"]
+    model: Opus 5.5
+    effort: high
   - phrases: ["bmad-architecture", "bmad-ux", "bmad-prd", "bmad-product-brief", "bmad-brief"]
     model: Opus 5.5
     effort: xhigh

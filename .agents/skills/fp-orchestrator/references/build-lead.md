@@ -27,7 +27,7 @@ Take the epic's tickets in `uv run {project-root}/_bmad/method/scripts/tickets.p
 2. `spawn_session` as above (`useWorktree: true`, the `bmad-build` route), titled `Build <ref> (with you): <ticket title>`, with the prompt `Brief: <brief file path>. Read it fully before anything else.` and no `/goal`: a goal pushes a session on whenever its turn ends unmet, which here is every checkpoint, so it would answer for the user.
 3. Send the Orchestrator a report (`send_prompt`, `messageKind: "report"`) with the session's title and id, so it tells the user to join. Until that session hands off, it holds the live machine: start no other session that drives it.
 4. On the wakeups, a session idle at a checkpoint is waiting for the user, not stalled: no nudge, no re-drive.
-5. Its `done` handoff goes to "Independent review" like any other: the review stays an unattended `bmad-build-auto` pass on the plan.
+5. Its `done` handoff is handled like any other (below): an independent review only when its plan recommends one, and that review runs unattended.
 
 ## While it runs
 
@@ -37,28 +37,28 @@ On each wakeup, `get_session_status` on the ticket session:
 - Stopped on the account's usage-limit menu (`Enter to confirm · Esc to cancel`): wake up just after the reset it names, then `send_prompt` it to continue.
 - Idle without a handoff: one `send_prompt` nudge to finish and send the handoff; idle again at the next wakeup: re-drive.
 
-A `done` handoff from the ticket session goes to "Independent review", not straight to the merge.
+A `done` handoff from the ticket session goes to the merge ("On a `done` handoff"), unless its plan sets `followup_review_recommended: true`: then it goes to "Independent review" first.
 
 A prompt to a session under `/goal` waits behind its current turn, and a goal that is not met keeps that turn going: at 7.33 an instruction sat `pending` while the session worked on. So an instruction that changes a session's work (a re-drive, an unblocking decision, the launch of its review) goes with `send_prompt`, `messageKind: "instruction"` and `interrupt: true`. The queue then delivers its oldest pending prompt, so check `list_queued_prompts` before sending, and after it, that yours is no longer `pending`. A session that has just sent a handoff and ended its turn needs no interrupt.
 
 ## Independent review
 
-A `done` handoff from a ticket session is reviewed once more by a fresh session before you merge it, because the build's own review shares the context that wrote the code. This is a follow-up pass: `bmad-build-auto` given the ticket's plan file, whose status is `built`, re-reviews the change with the thorough lenses and applies, verifies and commits its fixes itself.
+The build's own review (step 4 of `bmad-build-auto`, pinned to the thorough lenses in `_bmad/custom/bmad-build-auto.toml`) is the review of every ticket. A fresh session reviews the change once more only when the build's plan sets `followup_review_recommended: true`: the build patched a `high` finding, or two `medium` ones, so its fixes carry a risk it names under `## Auto Run Result`, and the session that wrote the code also triaged the findings. That review runs `bmad-review`, which only reports findings, so the review session triages them, then applies, verifies and commits its fixes itself.
 
-1. Write the review brief into `{workflow.briefs_folder}` as `<ref>-review.md`: the activation line "Use the `bmad-build-auto` skill for this task: invoke it before doing anything else, with the plan file `<absolute plan path in the worktree>`"; that this is an independent follow-up review of a finished build, so it trusts nothing in the plan's own review section; the same stop rule as the ticket brief; and the `delegate` skill's Nimbalyst return contract naming this session.
-2. The review must run in the ticket's worktree, and a spawned session inherits the working directory of the session that spawns it. So `send_prompt` the ticket session (`messageKind: "instruction"`): launch with `spawn_session`, without `useWorktree`, a session titled `Review <ref>: <ticket title>` with `model` and `effortLevel` from the `bmad-build-auto` route and this prompt, then end its turn:
+1. Write the review brief into `{workflow.briefs_folder}` as `<ref>-review.md`: the activation line "Use the `bmad-review` skill for this task: invoke it before doing anything else, on the diff of branch `<branch>` against `master`, with the plan file `<absolute plan path in the worktree>` as its `claims`" (a full review: no lenses named); that this is an independent review of a finished build, so it trusts nothing in the plan's own review section, and the risk the plan names under `## Auto Run Result` as its `also_consider`; that after the review it triages each finding as patch, defer or reject (a reason for each reject), applies the patches, runs the ticket's `verify` and every entry of `{workflow.merge_checks}`, commits by path on the branch, writes deferred findings into the initiative's `deferred-work.md` and the triage with the verification evidence under `## Independent review` in the plan; that its handoff is `done`, or `blocked` on an intent gap or failed verification; the same stop rule as the ticket brief; and the `delegate` skill's Nimbalyst return contract naming this session.
+2. The review must run in the ticket's worktree, and a spawned session inherits the working directory of the session that spawns it. So `send_prompt` the ticket session (`messageKind: "instruction"`): launch with `spawn_session`, without `useWorktree`, a session titled `Review <ref>: <ticket title>` with `model` and `effortLevel` from the `bmad-review` route and this prompt, then end its turn:
 
    ```text
-   /goal bmad-build-auto has run an independent follow-up review of plan <plan path> to a halt (built, done or blocked) and one handoff with that status is sent
+   /goal bmad-review has reviewed branch <branch> of plan <plan path>, its findings are triaged, the patches verified and committed, and one handoff (done or blocked) is sent
    Brief: <review brief path>. Read it fully before anything else.
    ```
 
 3. `schedule_wakeup` for 2 hours and end your turn; the review session is watched as "While it runs" says. Its handoff comes to you.
-4. A `blocked` review handoff (an intent gap, failed verification) is a `blocked` ticket: see below. A done review whose plan sets `followup_review_recommended: true` gets one more review the same way, and only one: after that, merge on the merge checks.
+4. A `blocked` review handoff (an intent gap, failed verification) is a `blocked` ticket: see below. A `done` review goes to the merge; there is no second review.
 
-## On a `done` review handoff
+## On a `done` handoff
 
-Merge only what you have checked: the plan's status is final and its `Verification` holds the evidence the ticket's `verify` asks for; in the worktree, every entry of `{workflow.merge_checks}` passes. Then in the main checkout `git merge --no-ff <branch>`, check that `tickets.py status` shows the ticket `done` on `master`, and remove the worktree and its branch. A merge conflict: `git merge --abort`, and re-drive from the new `master` with the branch named in the brief.
+Merge only what you have checked: the plan's status is final and its `Verification` holds the evidence the ticket's `verify` asks for, as does its `## Independent review` after a review; in the worktree, every entry of `{workflow.merge_checks}` passes. Then in the main checkout `git merge --no-ff <branch>`, check that `tickets.py status` shows the ticket `done` on `master`, and remove the worktree and its branch. A merge conflict: `git merge --abort`, and re-drive from the new `master` with the branch named in the brief.
 
 ## On a `blocked` handoff, or a re-drive
 
