@@ -3,7 +3,7 @@ title: 'Ekran gaśnie z szumem po starcie Netflixa i wybudzeniu: monitoring, ser
 type: 'bugfix'
 ticket: '33'
 created: '2026-11-07'
-status: 'built'
+status: done
 baseline_revision: 'd66f37e8bae637bc9780564b4349f7286c0fe41c'
 route: 'full'
 route_source: 'auto'
