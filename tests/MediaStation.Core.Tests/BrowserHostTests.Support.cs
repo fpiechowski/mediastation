@@ -60,6 +60,7 @@ public partial class BrowserHostTests
                 Log,
                 message =>
                 {
+                    // Runner first, then `PostedAll`: smoke tests read a fact in `PostedAll` as already in the runner's channel (DW-149).
                     BeforePost?.Invoke(message);
                     _posted.Enqueue(message);
                 },

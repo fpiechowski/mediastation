@@ -251,7 +251,7 @@ public partial class BrowserHostTests
         h.Transport.HoldMethod = "Page.navigate";
 
         h.Host.Start(new StartApp(7, AppId));
-        await Eventually(() => h.Transport.Methods().Contains("Page.navigate"));
+        await Eventually(() => h.Transport.HeldCount > 0);
         h.Time.Advance(TimeSpan.FromSeconds(30));
         await Task.Delay(100, Ct);
         Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242)], h.Posted);
