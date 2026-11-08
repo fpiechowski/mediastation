@@ -194,6 +194,8 @@ finally {
 }
 Start-Sleep -Milliseconds 500
 $at500 = Wait-RingBack -State (Get-State) -Step 'held-500'
+# Without a ring here the next read's `titleStep` would span the whole hold and read as a move after the release.
+Assert-Ring -State $at500 -Step 'held-500'
 Start-Sleep -Milliseconds ($SettleMs - 500)
 $later = Wait-RingBack -State (Get-State) -Step 'held-settled'
 $newDelivered = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageActionDelivered' | Select-Object -Skip $deliveredBefore)

@@ -207,3 +207,36 @@ Deferred: 0. Rejected: 1 false and 19 low, each with its reason in the Review Tr
 - DW-126 (13a) and DW-150 (step 11, `keydown x24`) remain open without a cause: 1/99 each. The next occurrence will carry the key breakdown.
 - DW-113 can make a single run end with code 1 in step 17 (3/96).
 - The 30 s title-walk timer: step 6 marks again right before its hold, so it is covered.
+
+## Independent review
+
+**2026-11-08, ran on UM760** (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). Sesja „Review 7.35”, `bmad-review` na diffie `0f9b82a` względem `master` `b906bf2` (plan bez samego siebie w diffie, jako `claims` tylko dla edge-case). Soczewki: adversarial (17), edge-case-hunter (12), verification-gap (4); structure i prose nie dotyczą (diff kodu). 33 uwagi: patch 14, defer 9, reject 10.
+
+**Patche** (decyzje 2026-11-08 (auto), sesja Review 7.35):
+- P1, high (adversarial 1 i 2, edge 3 i 10, VG 2 i 3): okno 5 s zdejmowania fokusu z pola na świeżym `search` przeczy AD-6 („`focusin` po pierwszym `screen` to prawdziwe `true`, które zostawia polu fokus do pierwszej strzałki”) i decyzji epic-osk R1 (2026-11-06, DW-109: ten autofokus otwiera OSK bez OK). `osk{active:true}` nie idzie przez `onAction` (`runtime.ts`, AD-8), więc tik zdjąłby fokus pola pod otwartą OSK; teza z Review Triage Log „OSK otwiera się po OK” jest fałszywa. Wpis dopuszczał drugą gałąź DW-129 („albo plan dowodzi, że to usterka kontroli”), więc to nie luka w intencji: okno usunięte z `driver.ts` (`fieldUntil`, `fieldWindow`, `nowOf`), a krok 11h (`steps-11-search.ps1`) przyjmuje fokus pola po 3 s, gdy po nawigacji przyszedł `pageTextFocus {active: true}` (pole `lateAutofocus` w rekordzie `fresh-search`); pierwsza strzałka dalej musi go zdjąć. Siedem testów okna w `focus-rerender.test.ts` zastąpił jeden test AD-6 (fokus po pierwszym `screen` przeżywa 3 s ticków, schodzi z pierwszą strzałką); `text-focus.test.ts` 191–199 znów opisuje zachowanie kodu. DW-129: nowe `resolution`.
+- P2, medium (adversarial 3, edge 1, VG 1): `set` kasował pamięć `recover`, więc ring postawiony przez driver (`onScreen` po zamknięciu modalu, gałąź `remembered` w `onAction`, `followTwin`) po przerysowaniu nie wracał. `FocusEngine.set(element, rows?)`: z `rows` element z rzędu z `identity` jest zapamiętany jak po `move`; trzy wywołania drivera podają `carouselRows(document)`. Testy: `focus.test.ts` („`set` z `rows` zapamiętuje jak `move`”), `focus-rerender.test.ts` (powrót z modalu, przerysowanie, tik: ring na karcie tego `href`). Mutacja: `focus.set(clicked)` bez `rows` w `onScreen` → ten test pada; przywrócone, przechodzi.
+- P3, low (adversarial 13, edge 7): krok 6 nie sprawdzał ringu w odczycie `held-500`, a bez niego `titleStep` odczytu `later` obejmuje całe trzymanie i wygląda na ruch po puszczeniu. `Assert-Ring -State $at500 -Step 'held-500'`.
+- P4, low (adversarial 10): lista klawiszy rejestratora powtarza `SWALLOWED_KEYS` bez powiązania. `SWALLOWED_KEYS` eksportowane z `raw-keys.ts`; nowy test w `check-recorder.test.ts`: każdy klawisz z tej listy ma w `msKeys` swoją nazwę.
+- P5, low (adversarial 16, edge 12): DW-128 cytował przebiegi sprzed poprawek przeglądu budowy i „ten sam rząd” bez zastrzeżenia; dopisane przebiegi na końcowym kodzie, rozszerzenie `recover` z P2 i odesłanie do DW-151.
+
+**Odroczone** (nowe wpisy w `deferred-work.md`):
+- DW-151 (adversarial 4 i 15, edge 2): rząd odzyskiwanego ringu i rząd marszu tytułów kontroli to pozycja (indeks, `carousel-row-section-N`); rząd dodany albo usunięty nad ringiem przesuwa je. Brak stabilnego identyfikatora rzędu bez pomiaru takiego przerysowania.
+- DW-152 (adversarial 8, edge 5 i 6, VG 4): marsz tytułów deduplikuje `href` po pierwszym wystąpieniu: tytuł powtórzony poza cyklem daje fałszywe kroki, a skok ringu między elementami tego samego `href` nie liczy się jako ruch. Odpowiedź na `also_consider`: tak, skok na kartę z tym samym `href` jest dla odczytów po klawiszu niewidoczny z założenia (decyzja Sofii 2026-11-07), a ring zostawiony na klonie poza ekranem łapie `onScreen` odczytów `settled`.
+- DW-153 (adversarial 9): rozbicie `keydown` bez modyfikatorów i `repeat`; `isTrusted` jest `true` także dla CDP.
+- DW-154 (adversarial 17): produkt nie loguje odzyskania ringu, więc żaden przebieg na żywo nie pokaże, że `recover` zadziałał; log wymaga zmiany kontraktu (AD-7).
+
+**Odrzucone:**
+- adversarial 5, edge 4 (OK po odzyskaniu bez kliku): decyzja (auto) budowy, ta sama reguła co „OK nie kliknie elementu, którego użytkownik już nie widzi”. Okno to najwyżej jeden tik (250 ms) po przerysowaniu, które samo zdjęło ring z ekranu; martwe OK da się powtórzyć, klik w złą kartę nie. Poza tym oknem R5 i wejście na kartę bez zmian (testy „OK przed tikiem” i istniejące testy kliku).
+- adversarial 6 (przewinięcie w pionie przy odzyskaniu w tiku): odzyskanie tylko w rzędzie, w którym stał ring, i tylko karty na ekranie; `set` centruje wiersz jak przy każdym ruchu. Wejście to pilot, kursor znika bez ruchu, żadne R nie dotyczy przewijania myszą.
+- adversarial 7 (`carouselRows` w każdym tiku): sam `querySelectorAll` rzędów 4 razy na sekundę, prostokąty dopiero przy zapamiętanym ringu; RTT kroku 6 na żywo bez zmiany. Jak w przeglądzie budowy.
+- adversarial 11 (`$RingGapMs` bez zapasu): odzyskanie biegnie w najbliższym tiku (≤ 250 ms) i liczy geometrię spoczynku, więc nie czeka na animację; 1250 ms to 5 tików.
+- adversarial 12 (`Wait-RingBack` wybacza każdą lukę): decyzja Sofii 2026-11-07 — brak ringu jest problemem dopiero, gdy trwa dłużej niż jedno przestawienie rzędu; każda luka idzie do rekordu `ring-gap`.
+- adversarial 14, edge 8 i 11 (aliasing modulo N, dławiony timer, stop po 30 s): kontrola trzyma stronę na pierwszym planie (`Set-Front`), więc timer 50 ms nie jest dławiony; krok 6 znakuje tuż przed trzymaniem; na żywo N 9–14 i ok. 8 powtórzeń/s, czyli najwyżej jeden ruch na krok.
+- edge 9 (limit 500 w `msKeys`, puste `keys`): najwięcej zabłąkanych klawiszy w jednym dokumencie to 24; jak w przeglądzie budowy.
+
+**Weryfikacja po patchach (UM760):**
+- `web/`: `npm run contracts` 0, `npm run typecheck` 0, `npm test` 0 (45 plików, 1731 testów: 1734 − 7 testów okna + 4 nowe). `package-lock.json` bez zmian, więc bez `npm ci`.
+- `tools/check-dpad-verdict.ps1` 0, `tools/check-watch-keys-prompt.ps1` 0, `tools/check-dpad-title-steps.ps1` 0; parser PowerShella: `steps-11-search.ps1` i `steps-03-07-browse.ps1` bez błędów.
+- `dotnet test`: 2711 z 2711 (DW-149 nie wystąpił).
+- `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained` 0; `publish/page/runtime.js` z 04:29, bez okna pola.
+- Pełny przebieg `tools/check-netflix-dpad.ps1` na kodzie po patchach, pusty `$ExcludedSteps`: `netflix-dpad-evidence-20261108-032930`, `VERDICT PASS`, kod 0, `summary.problems` []. Rekordy: `ring-gap` 0, `page-keys` 0; `fresh-search` `activeIsField` false, `lateAutofocus` false (nowa gałąź kroku 11h nie zaszła); trzymana strzałka `titleWalk` 24, 0 tytułów po 500 ms. Odzyskanie ringu po przerysowaniu dalej nie zaszło na żywo (DW-154).

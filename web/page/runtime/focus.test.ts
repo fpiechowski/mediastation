@@ -367,6 +367,19 @@ describe('createFocusEngine', () => {
         expect(engine.recover([named(['a'])])).toBe(false);
       });
 
+      it('`set` z `rows` zapamiętuje jak `move`: ring wraca; element spoza rzędów z `identity` nie wraca', () => {
+        const engine = createFocusEngine(win);
+        const old = named(['a', 'b']);
+        engine.set(old.items[1]!, [row(lefts(2)), old]);
+        expect(engine.recover([row(lefts(2)), redraw(old)])).toBe(true);
+        expect(engine.current()?.getAttribute('id-of')).toBe('b');
+
+        const plain = row(lefts(2));
+        engine.set(plain.items[0]!, [plain]);
+        plain.items[0]!.remove();
+        expect(engine.recover([plain])).toBe(false);
+      });
+
       it('ring wciąż w DOM: `false`, bez zmiany', () => {
         const engine = createFocusEngine(win);
         const old = named(['a', 'b']);

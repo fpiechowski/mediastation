@@ -5,6 +5,7 @@
 // a `keys` faktów to tylko wpisy za licznikiem `msKeydown`, bo kroki 14 i 15 zerują sam licznik.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import helpers from '../../../../tools/check-netflix-dpad/helpers.ps1?raw';
+import { SWALLOWED_KEYS } from '../../runtime/raw-keys';
 
 const TILE_SELECTOR = 'button[data-uia^="profile-selector+tile-"]';
 
@@ -58,6 +59,12 @@ describe('rejestrator kontroli: `msKeys` i `keys`', () => {
 
     expect(recorder().msKeys.map((entry) => entry.k)).toEqual(['ArrowRight', 'Space', 'other', 'PageUp', 'PageDown', 'Home', 'End', 'Backspace']);
     expect(facts()).toMatchObject({ keydown: 8, recorder: true });
+  });
+
+  it('każdy klawisz `SWALLOWED_KEYS` z `raw-keys.ts` ma w rejestratorze swoją nazwę, a nie `other`', () => {
+    for (const key of SWALLOWED_KEYS) press(window, key);
+
+    expect(recorder().msKeys.map((entry) => entry.k)).toEqual([...SWALLOWED_KEYS].map((key) => (key === ' ' ? 'Space' : key)));
   });
 
   it('`f` true nad polem i nad elementem `contentEditable`, false na `window`; syntetyczne zdarzenia mają `t` false', () => {

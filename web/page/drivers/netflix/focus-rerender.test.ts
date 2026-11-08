@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Wpis 35 przez cały runtime na `browse.html` i `search.html`. Przerysowanie rzędu (S3, dowody 20261106-222235): Netflix podmienia
 // rząd na nowe elementy z tymi samymi `href`, a ring wypada z DOM razem ze starą kartą. Silnik stawia go wtedy na karcie tego samego
-// `href` w tiku albo przy klawiszu, który rusza od niej. Okno pola (DW-129): fokus, który świeży dokument `/search` daje polu
-// po pierwszym `screen`, tik zdejmuje do 5 s, a akcja albo termin okno kończy.
+// `href` w tiku albo przy klawiszu, który rusza od niej, także gdy ring postawił tam driver przez `set` (powrót z modalu). Pole
+// po świeżym `/search` (AD-6, DW-129): fokus, który Netflix daje polu dopiero po pierwszym `screen`, tik zostawia do pierwszej strzałki.
 // jsdom nie liczy układu, więc prostokąty idą z miejsca elementu w DOM: każda nowa karta dostaje swój bez podstawiania. Rzędy stoją.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceDriver } from '../../runtime/driver';
@@ -216,77 +216,37 @@ describe('przerysowanie rzędu: ring wraca na tytuł', () => {
 
     expect(ringed()).toEqual([]);
   });
+
+  it('ring postawiony przez `set` po zamknięciu modalu (karta z kliku): przerysowanie i tik stawiają go na karcie tego `href`', async () => {
+    const row = await ringOnFourth();
+    press('ok');
+    const modal = document.createElement('div');
+    modal.setAttribute('data-uia', 'modal-motion-container-DETAIL_MODAL');
+    document.body.append(modal);
+    await settle();
+    modal.remove();
+    await settle();
+    expect(ringed()).toEqual([cardsOf(row)[3]]);
+
+    const fresh = rerender(row);
+    await tick(TICK_MS);
+
+    expect(ringed()).toEqual([cardsOf(fresh)[3]]);
+    expect(hrefOf(ringed()[0])).toBe('/browse?jbv=6');
+  });
 });
 
-describe('okno pola po świeżym `/search` (DW-129)', () => {
-  it('fokus pola po pierwszym `screen` search: tik zdejmuje go bez akcji', async () => {
+describe('pole po świeżym `/search` (AD-6, DW-129)', () => {
+  it('fokus pola dopiero po pierwszym `screen`: ticki go nie zdejmują, schodzi z pierwszą strzałką', async () => {
     await startOn(search, '/search?q=1');
     field().focus();
+
+    await tick(3000);
     expect(document.activeElement).toBe(field());
 
-    await tick(TICK_MS);
-
-    expect(document.activeElement).toBe(document.body);
-    expect(ringed()).toEqual([]);
-  });
-
-  it('w oknie co tik: drugi fokus pola po 2 s też schodzi', async () => {
-    await startOn(search, '/search?q=1');
-    await tick(2000);
-    field().focus();
-
-    await tick(TICK_MS);
-
-    expect(document.activeElement).toBe(document.body);
-  });
-
-  it('okno obejmuje odczyt kroku 11 po 3 s: fokus pola po 4,5 s też schodzi', async () => {
-    await startOn(search, '/search?q=1');
-    await tick(4500);
-    field().focus();
-
-    await tick(TICK_MS);
-
-    expect(document.activeElement).toBe(document.body);
-  });
-
-  it('po Back okna nie ma: późniejszy fokus pola zostaje', async () => {
-    await startOn(search, '/search?q=1');
-    expect(runtime.deliver(JSON.stringify({ v: 1, type: 'back', id: `r-${next++}`, payload: null }))).toBe('handled');
-    field().focus();
-
-    await tick(TICK_MS);
-
-    expect(document.activeElement).toBe(field());
-  });
-
-  it('po akcji okna nie ma: fokus pola zostaje', async () => {
-    await startOn(search, '/search?q=1');
     press('down');
+
+    expect(document.activeElement).not.toBe(field());
     expect(hrefOf(ringed()[0])).toBe('/browse?jbv=1');
-    field().focus();
-
-    await tick(TICK_MS);
-
-    expect(document.activeElement).toBe(field());
-  });
-
-  it('po 5 s okna nie ma: fokus pola zostaje', async () => {
-    await startOn(search, '/search?q=1');
-    await tick(5000);
-    field().focus();
-
-    await tick(TICK_MS);
-
-    expect(document.activeElement).toBe(field());
-  });
-
-  it('pierwszy `screen` to browse: okna nie ma', async () => {
-    await startOn(browse, '/browse');
-    field().focus();
-
-    await tick(TICK_MS);
-
-    expect(document.activeElement).toBe(field());
   });
 });

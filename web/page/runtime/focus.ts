@@ -40,8 +40,11 @@ export interface FocusRow {
 export interface FocusEngine {
   /** Element z podświetleniem; `null`, gdy go nie ma albo element wypadł z DOM. */
   current(): HTMLElement | null;
-  /** Przenosi podświetlenie; `null` je zdejmuje. Przewija tylko przy zmianie elementu. Kotwicy nie rusza. */
-  set(element: HTMLElement | null): void;
+  /**
+   * Przenosi podświetlenie; `null` je zdejmuje. Przewija tylko przy zmianie elementu. Kotwicy nie rusza. Z `rows` element z rzędu
+   * z `identity` jest zapamiętany jak po `move`, więc `recover` odzyska go po przerysowaniu; bez `rows` nie wraca.
+   */
+  set(element: HTMLElement | null, rows?: readonly FocusRow[]): void;
   /**
    * Ruch po rzędach. Bez ringu na liście albo z ringiem poza ekranem tylko stawia ring, bez przesunięcia. Wyjątek: ring wypadł
    * z DOM, a `recover` znajduje element tej samej tożsamości; wtedy ruch idzie od niego.
@@ -97,8 +100,8 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
   const pages = new WeakMap<Element, { until: number; targets: readonly HTMLElement[]; slots: readonly number[]; ref: HTMLElement; refRest: number }>();
   // `travel` z bieżącego `move`: w jednej akcji rząd ma jedną geometrię spoczynku.
   const travels = new Map<Element, number | null>();
-  // Tożsamość elementu, na który ring poszedł przez `place`, i indeks jego rzędu wśród rzędów z `identity`. Ważna tylko,
-  // dopóki ring stoi na tym elemencie: `set` na inny element albo `null` ją kasuje, więc zdjęty ring nie wraca.
+  // Tożsamość elementu, na który ring poszedł przez `place` albo `set` z `rows`, i indeks jego rzędu wśród rzędów z `identity`.
+  // Ważna tylko, dopóki ring stoi na tym elemencie: `set` na inny element albo `null` ją kasuje, więc zdjęty ring nie wraca.
   let placed: { element: HTMLElement; identity: string; row: number } | null = null;
 
   const release = (): void => {
@@ -110,7 +113,7 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
 
   const current = (): HTMLElement | null => (active !== null && active.element.isConnected ? active.element : null);
 
-  const set = (element: HTMLElement | null): void => {
+  const set = (element: HTMLElement | null, rows?: readonly FocusRow[]): void => {
     if (suspended) return;
     if (element !== null && active?.element === element) return;
     release();
@@ -129,6 +132,8 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
     active = { element, saved };
     // Nie rusza karuzeli, bo ta jest na `transform` (pomiar); przewija wiersz i modal w oknie.
     element.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const row = rows?.find((candidate) => candidate.items.includes(element));
+    if (rows !== undefined && row !== undefined) remember(element, row, rows);
   };
 
   const isInView = (element: Element): boolean => {
@@ -187,14 +192,19 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
   /** Indeks rzędu wśród rzędów z `identity`; `-1` dla rzędu bez niej. Kolejność rzędów zależy od drivera, a ta liczba nie. */
   const identityIndex = (rows: readonly FocusRow[], row: FocusRow): number => rows.filter((candidate) => candidate.identity !== undefined).indexOf(row);
 
+  /** Zapamiętuje ring na `element` do `recover`; rząd bez `identity` albo element bez tożsamości nic nie zapisuje. */
+  const remember = (element: HTMLElement, row: FocusRow, rows: readonly FocusRow[]): void => {
+    const identity = row.identity?.(element) ?? null;
+    if (active?.element === element && identity !== null) placed = { element, identity, row: identityIndex(rows, row) };
+  };
+
   const place = (element: HTMLElement, row: FocusRow, rows: readonly FocusRow[]): void => {
     const x = restX(row, element);
     for (const known of anchors.keys()) if (!known.isConnected) anchors.delete(known);
     anchors.delete(row.key);
     anchors.set(row.key, x);
     set(element);
-    const identity = row.identity?.(element) ?? null;
-    if (active?.element === element && identity !== null) placed = { element, identity, row: identityIndex(rows, row) };
+    remember(element, row, rows);
   };
 
   /** `recover` bez czyszczenia `travels`: wołane w `move` albo przez publiczne `recover`, które czyści samo. */
