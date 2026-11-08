@@ -5,7 +5,7 @@ machine: UM760
 base_head: ecc30f9
 created: 2026-11-06
 replanned: 2026-11-08
-status: planned
+status: in-progress
 ---
 
 # Odbiór epiki 7 (epic-netflix-dpad) na UM760: plan i scenariusz
@@ -266,10 +266,13 @@ Przerwanie 2026-11-07 (UM760, build 73a5ef2): decyzja użytkownika po objawie bu
 
 Przebieg 2 po przerwaniu przebiegu 1 (bug 23 przy S9, 2026-11-07). Pusta tabela; sesja odbioru wpisuje HEAD, build, ekran i połączenie (P0.5), zgody (P0.7) i datę przed pierwszym wierszem. Wyniki przebiegu 1 stoją wyżej jako historia.
 
+Sesja 2026-11-08, HEAD `8a33bf6`, build `1.0.0+8a33bf6bb62baed760ccc812bc00e0d3d7746d89`, UM760 (host MEDIASTATION, F7BSI, EliteMini Series). Ekran: Dell P2415Q wprost na HDMI, 3840x2160@60. Kanał: głos pl-PL i nakładka z napisami. Zgody: S16 (DW-148), S35 (`limit`), S40–S41 tak; plan i decyzje `(auto)` zatwierdzone przez użytkownika.
+
 | # | Wynik | Dowód |
 |---|---|---|
-| P0 |  |  |
-| S1 |  |  |
+| P0 | pass (2026-11-08, HEAD 8a33bf6) z zastrzeżeniem: konto bez potwierdzonego serialu z czołówką i krótkiego serialu (S16, S33 do rozstrzygnięcia na miejscu) | P0.1 UM760 (MEDIASTATION, F7BSI, EliteMini Series), HEAD 8a33bf6, git status -- src web tools puste. P0.2 dotnet publish exit 0, MediaStation.exe 11:55:59, ProductVersion 1.0.0+8a33bf6bb62baed760ccc812bc00e0d3d7746d89. P0.3 osiem samotestów exit 0 (check-dpad-verdict, check-watch-keys-prompt, check-dpad-title-steps, check-dpad-login-step, check-checks-module, check-run-entries, check-home-s10 -SelfTest, check-netflix-preflight -SelfTest). P0.4 brak procesu MediaStation, brak zadania MediaStation-PauseMeasure, apps.json: netflix cdpPort 9224, port 9224 wolny; 15 procesów msedge to tło Edge (--no-startup-window, crashpad, gpu), bez kiosku; ostatni boot 2026-11-07 20:58. P0.5 ekran Dell P2415Q, wyjście HDMI (WmiMonitorConnectionParams VideoOutputTechnology=5), AMD Radeon 760M, 3840x2160@60 32 bpp; użytkownik potwierdził: ekran wprost na HDMI UM760, bez huba USB-C i przejściówki DP-HDMI; Netflix zalogowany; serial z czołówką i krótki serial: nie zaznaczone przez użytkownika. P0.6 głos pl-PL i nakładka z napisami potwierdzone przez użytkownika; kanał rozmowy: głos + nakładka. P0.7 zgody użytkownika 2026-11-08: (a) S16 z próbą DW-148 tak, (b) S35 limit tak, (c) obejrzy ~2 min odcinka przed S4: już zrobione (odcinek zatrzymany), (d) S40-S41 tak; decyzje (auto) z Uwag planu potwierdzone w całości; plan zatwierdzony. |
+| S1 | fail (2026-11-08, HEAD 8a33bf6) przebieg na żywo 1 zielony, przebieg 2 czerwony: smokeReport exitCode 8, failure navigationStuck, kroki window,hello,stop, lastScreen browse, profileGate skipped (w przebiegu 1 bramka pokazana); nakładka wyłączona, użytkownik nie dotykał komputera, żadna inna sesja nie biegła | exit 1; run log C:/Users/UYTKOW~1/AppData/Local/Temp/acc2/s1-keep.log<br>`- live run 2: smokeReport maxHeight '', expected >= 1080`<br>`- live run 2: no screenshot while watching: no pageScreen watch in the run`<br>`- live run 2: log error: smokeReport {"appId":"netflix","passed":false,"exitCode":8,"steps":["window","hello","stop"],"failure":"navigationStuck","errorCode":null,"stopFailure":null,"keySystem":null,"maxHeight":null,"lastScreen":"browse","…` |
+| S1 (rerun 1) | fail (2026-11-08, HEAD 8a33bf6) powtórzenie na prośbę użytkownika: oba przebiegi na żywo czerwone, w obu smokeReport exitCode 8, failure navigationStuck, kroki window,hello,stop, lastScreen browse, profileGate skipped; strona główna Netflixa się ładuje, ale smoke nie dochodzi do odtwarzania (brak pageScreen watch) | exit 1; run log C:/Users/UYTKOW~1/AppData/Local/Temp/acc2/s1b.log<br>`11:02:58.707 live run 2: fail`<br>`11:02:58.748 profile gate shown in: ; skipped in: live run 1, live run 2`<br>`VERDICT FAIL (28 problems)` |
 | S2 |  |  |
 | S3 |  |  |
 | S4 |  |  |
