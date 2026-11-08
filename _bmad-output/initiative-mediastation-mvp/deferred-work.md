@@ -1277,11 +1277,12 @@ status: open
 
 ### DW-149: `BrowserHostTests.Smoke_without_watch_fails_at_the_navigation_deadline_and_closes_the_browser` pada w pełnym `dotnet test` na UM760 (`navigationTimeout` zamiast oczekiwanego `errorScreen`), a sam przechodzi.
 origin: przegląd niezależny 7.34, plan `tickets/epic-netflix-dpad/tickets/bug-na-watch-pierwsze-ok-nie-pauzuje-a-strzaki-nie-przewijaja-w-plan.md`, Independent review; 2026-11-07 (auto)
-location: tests/MediaStation.Core.Tests/BrowserHostTests.Smoke.cs:209-230
+location: tests/MediaStation.Core.Tests/BrowserHostTests.Smoke.cs:209-230 (po 7.38: :253-287)
 severity: medium
 reason: Ran on UM760 2026-11-07 po poprawkach przeglądu 7.34: pełny `dotnet test` miał 1 z 2711 testów czerwony w 3 z 4 przebiegów (pierwszy przeszedł), zawsze ten test; sam z `--filter` 5 z 5 zielonych. C# jest ten sam na gałęzi 7.34, jej merge-base 0ed2f5a i master 9a1bd96 (`git diff --stat` pusty dla `src/` i `tests/`), więc kontrola scalenia `dotnet test` jest czerwona także dla master. Prawdopodobnie wyścig pod obciążeniem: test wstawia wiązanie ekranu `error` i przesuwa sztuczny czas do terminu nawigacji, nie czekając na obsłużenie ekranu, więc termin może wygrać (niepotwierdzone). Nie wynika z 7.34 (tylko `tools/` i `web/`).
 owner: none; Build lead decyduje, czy do poprawki blokuje to scalenia
-status: open
+status: done 2026-11-08
+resolution: bug 7.38 (`tickets/epic-netflix-dpad/tickets/bug-test-smoke-without-watch-fails-at-the-navigation-deadline-an-plan.md`). Wyścig w teście, potwierdzony: ran on UM760 2026-11-08, pod obciążeniem CPU (24 procesy busy-loop na 12 rdzeniach) pierwszy przebieg testu w świeżym procesie padał w 29 z 30 procesów (kopia z pomiarem 30 z 30), zawsze `navigationTimeout` z ekranem `error` jeszcze niewysłanym do runnera w chwili skoku zegara; kod smoke obsługuje ekran, który jest w kanale przed terminem, poza samą granicą terminu (runner przy `ReadAsync` sprawdza anulowanie przed zdjęciem elementu; przy prawdziwym zegarze to tylko nazwa powodu porażki w chwili terminu, plan 7.38). Test wstrzymuje teraz odpowiedź `Page.navigate`, czeka, aż `hello` i `error` są u runnera, i dopiero wtedy zwalnia start, więc termin nawigacji powstaje po ekranie; ekran przychodzi więc przed potwierdzeniem startu, nie w fazie `Navigating` (tę kolejność pokrywają `SmokeFlowTests.Phases`). Asercje bez zmian, a komunikat porażki podaje raport, wysłane fakty, metody CDP i wstrzymane odpowiedzi. Po zmianie to samo odtworzenie 0 z 30 i 0 z 200, a 5 kolejnych pełnych `dotnet test` kod 0 (2711 / 2711).
 
 ### DW-150: In one live run of tools/check-netflix-dpad.ps1, step 11 found `before-search: the page saw keydown x24`: 24 key events reached the page during steps 3-7, with no cause in the code.
 origin: story 7.35, plan `tickets/epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md`, Design Notes; 2026-11-08 (auto)
@@ -1321,4 +1322,12 @@ location: web/page/runtime/focus.ts (`recover`); web/page/drivers/netflix/driver
 severity: low
 reason: The redraw happened in 2 of 92 runs before 7.35 and in none of its runs, and recovery rests on jsdom fixtures only (DW-128). The check's `ring-gap` record shows only a gap longer than one read. A host log entry needs a new bridge fact or a field on an existing one (a contract change, AD-7), so it is outside a review patch; console.info is not an option, because Assert-PageSilent counts `[MediaStation]` entries.
 owner: none; epic acceptance on UM760 or the next redraw seen live
+status: open
+
+### DW-155: W dwóch testach przebiegu smoke z hostem `AdvanceTo` może przesunąć zegar, zanim nowo wysłany ekran dotrze do automatu, więc OK idzie na poprzedni ekran.
+origin: przegląd niezależny 7.38, plan `tickets/epic-netflix-dpad/tickets/bug-test-smoke-without-watch-fails-at-the-navigation-deadline-an-plan.md`, Independent review; 2026-11-08 (auto)
+location: tests/MediaStation.Core.Tests/BrowserHostTests.Smoke.cs (`Smoke_picks_the_profile_plays_pauses_backs_out_and_closes_the_browser`: `AdvanceTo` 2 × i 4 × `ActionInterval`; `Smoke_without_the_gate_plays_pauses_backs_out_and_closes_the_one_browser_without_the_profile_step`: 3 × `ActionInterval`)
+severity: low
+reason: Termin, na który te `AdvanceTo` czekają, nastawia tik OK poprzedniego ekranu (`_nextTick = now + ActionInterval`), zanim test wyśle `browse` albo `modal`, więc pod obciążeniem skok zegara może wyprzedzić nowy ekran (ta sama klasa wyścigu co DW-149; plan 7.38 w kryterium 3 mówił inaczej). Dziś wynik się zbiega: OK trafia na `profiles` albo `browse` zamiast na następny ekran, liczba akcji i typy `Evaluates` są te same, a żaden ekran nie dochodzi do `MaxOksPerScreen` (3). Samo czekanie na ekran w `PostedAll` zawęża okno, ale go nie zamyka (runner sprawdza anulowanie w `ReadAsync` przed zdjęciem elementu); pełne domknięcie wymaga punktu zaczepienia w `SmokeRunner` („fakt obsłużony”). Nie widziano porażki.
+owner: none; wpis, który doda asercję na ekran z OK albo zmieni `MaxOksPerScreen`
 status: open

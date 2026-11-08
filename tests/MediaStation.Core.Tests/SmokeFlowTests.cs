@@ -295,17 +295,20 @@ public partial class SmokeFlowTests
         helloFirst.Advance(TimeSpan.FromSeconds(5));
         helloFirst.Handle(Hello);
         Assert.Equal(SmokeFlow.HelloTimeout, helloFirst.WakeAt);
+        helloFirst.Advance(TimeSpan.FromSeconds(2));
         helloFirst.Handle(StartDone);
 
         var startFirst = new Run();
         startFirst.Advance(TimeSpan.FromSeconds(5));
         startFirst.Handle(StartDone);
+        startFirst.Advance(TimeSpan.FromSeconds(2));
         startFirst.Handle(Hello);
 
+        // The deadline counts from the later half of the pair, whichever it is.
         foreach (var run in new[] { helloFirst, startFirst })
         {
             run.Take();
-            Assert.Equal(TimeSpan.FromSeconds(5) + SmokeFlow.NavigateTimeout, run.WakeAt);
+            Assert.Equal(TimeSpan.FromSeconds(7) + SmokeFlow.NavigateTimeout, run.WakeAt);
             Assert.DoesNotContain(run.Sent, command => command is StopApp);
             run.Advance(SmokeFlow.NavigateTimeout);
             Assert.Equal(["hello", "stop"], FailedAndStopped(run, "navigationTimeout").Steps);
