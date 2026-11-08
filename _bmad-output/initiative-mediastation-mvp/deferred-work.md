@@ -996,7 +996,8 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-
 severity: low
 reason: Przebieg `netflix-dpad-evidence-20261101-115628`: `pageHello` bez `screen`, po 8 s nowy dokument i `pageScreen profiles`, więc `run aborted: login: no pageScreen error within 25 s`. Następny przebieg `120708` na tym samym kodzie przeszedł ten krok. Przyczyna po stronie Netflixa jest wnioskiem z logu, a nie pomiarem.
 Update 2026-11-08 (story 7.35, ran on UM760): third occurrence in `netflix-dpad-evidence-20261108-025419` (first run on the final code of 7.35): after `Network.clearBrowserCookies` two new documents, the second with `pageScreen profiles` at 02:58:52, so `[17] run aborted: login: no pageScreen error within 25 s`; steps 1-16 without problems. Also in `20261101-072538`. 3 of 96 evidence folders. 7.35 does not touch screen recognition or step 17.
-status: open
+Update 2026-11-08 (story 7.39, ran on UM760): 4 z 72 przebiegów (ze 103 folderów dowodów), które doszły do logowania (`20261101-072538`, `20261101-115628`, `20261108-025419`, `20261108-034228`), dostały `login-screens` `["profiles"]`: po wyczyszczeniu dwa nowe dokumenty, drugi z `pageScreen profiles` 2,2–8 s później, przed 10-sekundowym terminem `error`. Krok 17 traktuje teraz `profiles` jak stan (`Invoke-LoginStep` w tools/check-netflix-dpad/steps-16-17-home-restart.ps1): jedno ponowne wyczyszczenie i /browse; potem `error` sprawdza stronę logowania jak dotąd (`profiles-then-error`), drugi `profiles` to luka z powodem (`loginGap`, osobna linia werdyktu, kod 2 bez problemów, jak `noGate`), inny ekran to problem, a żadna droga nie przerywa przebiegu. Droga jest w rekordzie `login-path` i w `summary.results.loginPath`; tools/check-dpad-login-step.ps1 sprawdza każdą drogę bez Netflixa.
+status: done 2026-11-08
 
 ### DW-114: Zablokowana nawigacja w głównej ramce zostawia `ShellOutbox` w stanie „bez `ready`”, więc shell przestaje przyjmować Actions do restartu.
 origin: spec-deferred 53907a74c06e
@@ -1314,7 +1315,8 @@ location: tools/check-netflix-dpad/helpers.ps1 (Install-Recorder, Get-KeysBreakd
 severity: low
 reason: raw-keys.ts lets a navigation key with ctrl, alt or meta through, and the check taps Alt in Set-Front, so an arrow seen with Alt still down is the one path the code allows; the breakdown would show it only as `ArrowRight`, trusted. Adding `m` (modifiers) and `r` (`repeat`) to each entry and to the breakdown is a small change to the recorder and to check-recorder.test.ts; it was left out of 7.35 so that the review did not grow the recorder after its live runs.
 owner: none; next change to the recorder, or the next `saw keydown` problem
-status: open
+Update 2026-11-08 (story 7.39, ran on UM760): każdy wpis `msKeys` w Install-Recorder ma teraz `m` (wciśnięte modyfikatory: `ctrl`, `alt`, `shift`, `meta`, złączone `+`, '' bez nich) i `r` (`repeat`), a Get-KeysBreakdown je drukuje: `[ArrowRight x24; isTrusted 24; field 0; repeat 23; modifiers none]`, `... modifiers alt x1]`. `isTrusted` występuje pod nazwą właściwości, nie jako dowód źródła, bo CDP `Input.dispatchKeyEvent` też go ustawia; rekord `page-keys` niesie też rozbicie. Pokrycie: web/page/drivers/netflix/check-recorder.test.ts i tools/check-dpad-title-steps.ps1. DW-126 i DW-150 zostają otwarte: następny zabłąkany keydown pokaże swoje modyfikatory i repeat.
+status: done 2026-11-08
 
 ### DW-154: The product logs nothing when it recovers the ring after a row redraw, so no live run can show that `FocusEngine.recover` ever fired.
 origin: independent review of story 7.35, plan `tickets/epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md`, Independent review; 2026-11-08 (auto)

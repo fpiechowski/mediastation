@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-    Self-test of the PowerShell side of steps 5 and 6 and of the page silence of tools/check-netflix-dpad.ps1 (story 7.35):
+    Self-test of the PowerShell side of steps 5 and 6 and of the page silence of tools/check-netflix-dpad.ps1 (story 7.35,
+    the modifiers and `repeat` of the breakdown since story 7.39):
     the wait for a ring that comes back, the title assertions and the key breakdown of a stray keydown, without Netflix.
 
 .DESCRIPTION
@@ -20,9 +21,13 @@
       title-unknown     titleStep null: the problem `title distance unknown`.
       walk-broken       walkBroken true at a settled read: the problem names the broken walk.
       walk-settled      walkBroken false and titleStep 0: no problem.
-      keys-breakdown    24 trusted ArrowRight keydowns: the problem ends with `[ArrowRight x24; trusted 24; field 0]` and a
-                        `page-keys` record carries the step, the count and the keys.
-      keys-mixed        an Escape and a key over a field: `[Escape x1, other x1; trusted 1; field 1]`.
+      keys-breakdown    24 ArrowRight keydowns with isTrusted, 23 of them repeats: the problem ends with
+                        `[ArrowRight x24; isTrusted 24; field 0; repeat 23; modifiers none]` and a `page-keys` record carries
+                        the step, the count, the keys and that breakdown.
+      keys-mixed        an Escape and a key over a field: `[Escape x1, other x1; isTrusted 1; field 1; repeat 0; modifiers none]`.
+      keys-modifiers-repeat  an ArrowRight with Alt held and a repeated one (story 7.39, DW-153):
+                        `[ArrowRight x2; isTrusted 2; field 0; repeat 1; modifiers alt x1]`, and modifier sets counted apart in
+                        the order they came (`alt x1, ctrl+shift x2`); no bare `trusted` label in the problem.
       page-silent       no keydown and no entry: no problem and no record.
 
     Exit code 0 only when every case passes, else 1.
@@ -129,15 +134,25 @@ Assert-TitleWalk -State (New-State -Rings 1 -TitleStep 0 -WalkBroken $false) -St
 Report -Name 'walk-settled' -Ok ($problems.Count -eq 0) -Detail ($problems -join ' | ')
 
 Reset-Case
-$facts = [pscustomobject]@{ entries = 0; keydown = 24; keys = @(1..24 | ForEach-Object { [pscustomobject]@{ k = 'ArrowRight'; t = $true; f = $false } }) }
+function New-Key { param([string]$K, [bool]$T = $true, [bool]$F = $false, [string]$M = '', [bool]$R = $false) return [pscustomobject]@{ k = $K; t = $T; f = $F; m = $M; r = $R } }
+
+$facts = [pscustomobject]@{ entries = 0; keydown = 24; keys = @(1..24 | ForEach-Object { New-Key -K 'ArrowRight' -R ($_ -gt 1) }) }
 Assert-PageSilent -Step 'before-search'
 $keysRecord = @($records | Where-Object { $_.stage -ceq 'page-keys' })
-Report -Name 'keys-breakdown' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq 'before-search: the page saw keydown x24 [ArrowRight x24; trusted 24; field 0]' -and $keysRecord.Count -eq 1 -and $keysRecord[0].step -ceq 'before-search' -and $keysRecord[0].keydown -eq 24 -and @($keysRecord[0].keys).Count -eq 24) -Detail ($problems -join ' | ')
+$want = 'before-search: the page saw keydown x24 [ArrowRight x24; isTrusted 24; field 0; repeat 23; modifiers none]'
+Report -Name 'keys-breakdown' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want -and $keysRecord.Count -eq 1 -and $keysRecord[0].step -ceq 'before-search' -and $keysRecord[0].keydown -eq 24 -and @($keysRecord[0].keys).Count -eq 24 -and $keysRecord[0].breakdown -ceq '[ArrowRight x24; isTrusted 24; field 0; repeat 23; modifiers none]') -Detail ($problems -join ' | ')
 
 Reset-Case
-$facts = [pscustomobject]@{ entries = 0; keydown = 2; keys = @([pscustomobject]@{ k = 'Escape'; t = $true; f = $false }, [pscustomobject]@{ k = 'other'; t = $false; f = $true }) }
+$facts = [pscustomobject]@{ entries = 0; keydown = 2; keys = @((New-Key -K 'Escape'), (New-Key -K 'other' -T $false -F $true)) }
 Assert-PageSilent -Step 'before-back-title'
-Report -Name 'keys-mixed' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq 'before-back-title: the page saw keydown x2 [Escape x1, other x1; trusted 1; field 1]') -Detail ($problems -join ' | ')
+Report -Name 'keys-mixed' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq 'before-back-title: the page saw keydown x2 [Escape x1, other x1; isTrusted 1; field 1; repeat 0; modifiers none]') -Detail ($problems -join ' | ')
+
+Reset-Case
+$facts = [pscustomobject]@{ entries = 0; keydown = 2; keys = @((New-Key -K 'ArrowRight' -M 'alt'), (New-Key -K 'ArrowRight' -R $true)) }
+Assert-PageSilent -Step 'before-search'
+$sets = Get-KeysBreakdown -Keys @((New-Key -K 'ArrowDown' -M 'alt'), (New-Key -K 'ArrowDown' -M 'ctrl+shift'), (New-Key -K 'Enter'), (New-Key -K 'ArrowDown' -M 'ctrl+shift'))
+$want = 'before-search: the page saw keydown x2 [ArrowRight x2; isTrusted 2; field 0; repeat 1; modifiers alt x1]'
+Report -Name 'keys-modifiers-repeat' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want -and $problems[0] -cnotmatch '\btrusted\b' -and $sets -ceq '[ArrowDown x3, Enter x1; isTrusted 4; field 0; repeat 0; modifiers alt x1, ctrl+shift x2]') -Detail (($problems -join ' | ') + ' / ' + $sets)
 
 Reset-Case
 $facts = [pscustomobject]@{ entries = 0; keydown = 0; keys = @() }
