@@ -8,254 +8,234 @@ headless: true
 
 # Retrospektywa: epic-netflix-dpad
 
-Maszyna: **UM760** (host `MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; komenda z AGENTS.md, 2026-11-08). `tickets.py`, git, `git_evidence.py`, build, testy i samotesty narzędzi uruchomione tu.
+Maszyna: **UM760** (host `MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; komenda z AGENTS.md, 2026-11-08). `tickets.py`, git, `git_evidence.py`, build, testy, samotesty narzędzi i odczyt folderów dowodów uruchomione tu.
 
-To jest werdykt maszynowy retrospektywy, nie odbiór użytkownika. Odbiór całej epiki na UM760 prowadzi `fp-acceptance`, a epikę zamyka Sofia dopiero po „accepted” użytkownika (AGENTS.md). Epika **nie** jest zaakceptowana: odbiór z 2026-11-06/07 przerwał użytkownik po S8, bez werdyktu.
+To jest werdykt maszynowy retrospektywy, nie odbiór użytkownika. Odbiór całej epiki na UM760 prowadzi `fp-acceptance`, a epikę zamyka Sofia dopiero po „accepted” użytkownika (AGENTS.md). Epika **nie** jest zaakceptowana: odbiór z 2026-11-06/07 przerwał użytkownik po S8, bez werdyktu, a nowy odbiór jeszcze się nie odbył.
 
-Dokument jest trzecią wersją retrospektywy tej epiki:
-- wersja 1 (2026-11-05, wpisy 7.1–7.25, commit `11ff866`): **rejected** (F1, R2 niewykazane na żywo); remediacja to wpisy 7.26–7.32;
-- wersja 2 (2026-11-06, wpisy 7.26–7.32, commit `be69c4f`): **accepted-with-open-items**; ustalenia F1–F9 i N1–N6 oraz pozycje A1–A17 są w historii tego pliku;
-- wersja 3 (ta, 2026-11-08): remediacja po przerwanym odbiorze, wpisy 7.33–7.36, zbudowane przez Build leada `fp-orchestrator` (pętla `bmad-loop` usunięta w `46f543c`).
+Dokument jest czwartą wersją retrospektywy tej epiki:
+- wersja 1 (2026-11-05, wpisy 7.1–7.25, `11ff866`): **rejected**; remediacja to wpisy 7.26–7.32;
+- wersja 2 (2026-11-06, wpisy 7.26–7.32, `be69c4f`): **accepted-with-open-items**; F1–F9, N1–N6, A1–A17;
+- wersja 3 (2026-11-08, wpisy 7.33–7.36, `beeb6b6`): **accepted-with-open-items**; R1–R10, P1–P6, A18–A27;
+- wersja 4 (ta, 2026-11-08): wpisy naprawcze 7.37–7.39 z pozycji A18–A21 wersji 3, zbudowane przez Build leada `fp-orchestrator`. Zakres zawężony do tego, co zmieniło się od `beeb6b6`; treść wersji 1–3 jest w historii gita, a tu tylko stan jej otwartych ustaleń.
 
 ## Epic summary
 
 - **Epika:** `epic-netflix-dpad` (id 7, CAP-8), folder `_bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/`.
-- **Tickety:** 36, wszystkie `status: done`, `state: done` (`tickets.py status`, 2026-11-08). Żaden nie stoi na `built`. `pending_tickets`: pusta lista.
-- **`hitl = true`:** tylko 7.33, wyjątek za zgodą użytkownika (Notes epiki, Decision 2026-11-07); zbudowany z użytkownikiem interaktywnym `bmad-build`.
-- **Przyczyna remediacji:** odbiór na UM760 (`epic-netflix-dpad-um760-acceptance.md`, Wyniki; `695bcdc`, `45d9f1c`, `ae6c472`): P0 pass z odstępstwem (port 9222 zajęty przez Nimbalyst, kafelek przeniesiony na 9224), S1 pass po powtórce, S2 pass, S3 fail 2/2 (krok 14, potem kroki 5, 6, 11, 14), S4 7/9 z dwoma „nie dotyczy”, S5–S6 i S8 pass, S7 nie dotyczy; przy S9 objaw bugu 23 (ekran gaśnie z szumem), przerwanie. Wpisy 7.33–7.36: Notes epiki, Decision 2026-11-07 (auto), Sofia (`2451b8b`).
+- **Tickety:** 39, wszystkie `status: done`, `state: done` (`tickets.py status`, 2026-11-08, `counts: total 39, done 39`). Żaden nie stoi na `built`. `pending_tickets`: pusta lista.
+- **`hitl = true`:** nadal tylko 7.33 (wyjątek użytkownika z 2026-11-07); 7.37–7.39 mają `hitl = false`.
+- **Skąd wpisy 7.37–7.39:** Notes epiki, Decision 2026-11-08 (auto), Sofia (`ed6be2c`): 37 = A18, 38 = A19 (DW-149), 39 = A20 + A21 (DW-113, DW-153), wszystkie przed kolejnym odbiorem; R1–R18 i Done when bez zmian.
 
-| Ref | Tytuł (skrót) | Zakres (merge^1 → merge) | Commity bez merge'a | Pliki (bez planów i rejestru) |
-|---|---|---|---|---|
-| 7.33 | Bug 23: ekran gaśnie z szumem (Source conflict, HDCP przez hub USB-C) | `2a5a1dc..5a31cf5` | 10 (`17470d1` … `64d8c18`) | `tools/bug23-monitor.ps1` (+2 142 / −17) |
-| 7.34 | Krok 14 kontroli D-pada a przycisk pominięcia czołówki | `9a1bd96..7496acc` | 2 (`67778f7`, `f31b9a4`) | 8: kroki 14 i strażnik w `tools/check-netflix-dpad/`, nowy `tools/check-watch-keys-prompt.ps1`, `check-watch-prompt.test.ts`, `web/vitest.config.ts`, `fp-orchestrator.toml` |
-| 7.35 | Kontrola D-pada 3 razy z rzędu: kroki 5, 6, 11, 13a | `b906bf2..252131e` | 2 (`0f9b82a`, `6d4c08c`) | 14: `focus.ts` (+82 / −21), `driver.ts` (+47 / −35), `raw-keys.ts`, kroki 5, 6 i 11, nowy `tools/check-dpad-title-steps.ps1`, 4 pliki testów (+833) |
-| 7.36 | Domyślny port CDP Netflixa 9224 | `b7ca4a5..c45ed1f` | 1 (`d39ce29`) | 7: przykładowy `apps.json`, 4 skrypty `tools/check-*`, `ConfigValidationTests.cs`, AGENTS.md (1 zdanie) |
+| Ref | Tytuł (skrót) | Baseline planu | Zakres (merge^1 → merge) | Commity bez merge'a | Pliki (bez planu i rejestru) |
+|---|---|---|---|---|---|
+| 7.37 | Samotesty modułu kontroli zielone i w `merge_checks` | `ed6be2c` | `ed6be2c..0dbdf85` | 1 (`8f57630`) | `tools/check-checks-module.ps1` (+87 / −8), `tools/check-run-entries.ps1` (+7 / −3), nowy `tools/check-self-test-stubs.psd1` (+10), `fp-orchestrator.toml` (+1) |
+| 7.38 | Test smoke bez `/watch` deterministyczny (DW-149) | `ed6be2c` | `3ffc0ca..e935140` | 2 (`1c71cfc`, `9179d4d`) | `BrowserHostTests.Smoke.cs` (+85 / −27), `.Support.cs` (+4), `.Cdp.cs` (1 linia), `SmokeFlowTests.cs` (+4 / −1) |
+| 7.39 | Krok 17 przy bramce profili, rejestrator z `m` i `r` | `3ffc0ca` | `b11b63f..48495da` | 1 (`1f03f83`) | nowy `tools/check-dpad-login-step.ps1` (+265), `steps-16-17-home-restart.ps1` (+62 / −14), `check-dpad-verdict.ps1` (+25 / −2), `check-dpad-title-steps.ps1` (+23 / −8), `check-netflix-dpad.ps1` (+16 / −11), `helpers.ps1` (+14 / −6), `check-recorder.test.ts` (+50 / −18), `.psd1` (+1), `fp-orchestrator.toml` (1 linia) |
 
-**Zakresy.** Plany 7.35 i 7.36 mają ten sam `baseline_revision` (`b906bf2`), bo Build lead budował je równolegle w worktree. Reguła skilla (zakres od baseline'u do następnego baseline'u) dałaby 7.35 pusty zakres, więc retro bierze zakres każdego wpisu z jego merge'a do `master` (`<merge>^1..<merge>`). `git_evidence.py` dla każdego: 1 merge, `merges_measured` 1 (pełny pomiar), `binary_revisions` 0. Plik ticketu 7.33, DW-144 i DW-145 dopisała Sofia po merge'u (`c527410`), poza zakresem wpisu.
+**Zakresy.** Plany 7.37 i 7.38 mają ten sam `baseline_revision` (`ed6be2c`): budowa równoległa w worktree, jak 7.35 i 7.36 w wersji 3. Retro bierze więc zakres każdego wpisu z jego merge'a do `master` (`<merge>^1..<merge>`), tak jak wersja 3. `git_evidence.py` dla każdego: 1 merge, `merges_measured` 1, `binary_revisions` 0, kod 0.
 
-**Praca na `master` między wersją 2 a 3, poza zakresami wpisów** (`7db84ba..HEAD`, 44 commity): plan odbioru i wyniki (`9955068`, `60cf7d7`, `695bcdc`, `45d9f1c`, `ae6c472`), wpisy 33–36 (`2451b8b`), skill `fp-orchestrator` i jego zmiany (`c9561da`, `a49cd2b`, `a3ea0b0`, `9b34492`, `2a5a1dc`), usunięcie `bmad-loop` (`46f543c`), reguły sesji i języka w AGENTS.md (`f292e7f`, `0fc22e3`, `b7ca4a5`), research ryzyka regulaminowego (`9a1bd96`), epic-osk (`310310c`), statusy wpisów (`0ed2f5a`, `b906bf2`, `2cae75a`, `21ea7e1`).
+**Praca na `master` poza zakresami wpisów** (`beeb6b6..HEAD`, 11 commitów): wpisy 37–39 i A22 (`ed6be2c`: `tickets.toml`, Notes epiki, `epic-osk/epic-osk.md`), statusy wpisów po merge'u (`3ffc0ca`, `b11b63f`, `55f5244`; `55f5244` dopisał też DW-156 i DW-157).
 
 **Inwentarz dowodów.**
-- Plik epiki (Notes z 2026-11-07), 4 plany (każdy z Verification i Auto Run Result; 7.34 i 7.35 z sekcją „Independent review”, 7.35 z „Weryfikacja przed scaleniem”), story files 7.33 i 7.34, wpisy 7.35 i 7.36 w `tickets.toml`, plan odbioru z wynikami P0–S8, rejestr DW-144…DW-154: dostępne.
-- `git_evidence.py` dla 4 zakresów: kod 0.
-- Poprzednia retro: wersja 2 tego pliku (`be69c4f`).
-- Brak: logów sesji poza planami i handoffami (Build lead, sesje ticketów, sesje Review); śladów ETL 7.33 retro nie czyta (ok. 14 GB w `%LOCALAPPDATA%\MediaStation\bug23\`, czytnik TraceEvent poza repo). Lekcje procesowe opierają się więc na planach, nie na przebiegu sesji.
+- Dostępne: plik epiki (Notes z 2026-11-08), 3 plany (7.37 i 7.39 z Review Triage Log i Auto Run Result; 7.38 dodatkowo z „Independent review”, bo miał `followup_review_recommended: true`), story file 7.38, wpisy 7.37 i 7.39 w `tickets.toml`, rejestr DW (DW-113, DW-140, DW-149, DW-153 zaktualizowane; DW-155…DW-157 nowe), foldery dowodów kontroli D-pada w `%LOCALAPPDATA%\MediaStation\` (108 folderów; retro czytała `measurements.jsonl` pięciu z nich, zob. S4).
+- `git_evidence.py` dla 3 zakresów: kod 0.
+- Poprzednia retro: wersja 3 tego pliku (`beeb6b6`).
+- Brak: logów sesji poza planami i handoffami; plik odtworzenia 7.38 (`%TEMP%\mediastation-7.38-repro\ReproDw149.cs`) nie jest w repo, a retro go nie uruchamiała. Lekcje procesowe opierają się na planach.
 
 ## Findings
 
-### Stan otwartych ustaleń wersji 2
+### Stan ustaleń wersji 3
 
-- **F1 (R2 na żywo) — korekta.** Wersja 2 uznała F1 za rozwiązane na podstawie kodu 0 kontroli D-pada w przebiegach 7.27–7.31. Odbiór pokazał, że ten dowód zależał od stanu konta: S3 był czerwony 2/2 (plan odbioru, S3 i S3 rerun 1), z czego krok 14 to usterka kontroli przy odcinku w czołówce (plan 7.34, Implementation Notes), kroki 5–6 to usterka kontroli przy podmianie elementów rzędu (DW-128) i jedna usterka produktu: ring znikał po przerysowaniu strony (plan 7.35, Design Notes, `-20261106-222235`). Po 7.34 i 7.35 kod wyjścia znów jest bramką (zob. R2, R3). Lekcja: P6.
-- **N1 (DW-128) — rozwiązane.** Decyzja Sofii 2026-11-07 (auto): kroki 5 i 6 liczą ruch po tytule (`href`). 7.35: DW-128 `done 2026-11-08`; na żywo w 6 z 7 przebiegów Netflix podmienił elementy rzędu, a pomiar po tytule był zielony (plan 7.35, Auto Run Result). Uwaga: A11 wersji 2 przypisywało tę decyzję „Sofia + użytkownik”; zapadła jako (auto), więc idzie do potwierdzenia przy odbiorze (A23, punkt 9).
-- **N2 (DW-135), N5 (DW-130…DW-134), N6 (`followTwin`)** — bez zmian, otwarte do odbioru (S9–S42 nie ruszyły). Przechodzą do A23.
-- **N3 (DW-143)** — otwarte, odroczone do sweepu epic-osk; pomiar pauzy nadal niezainstalowany (AGENTS.md).
-- **N4 (DW-126, DW-129).** DW-129 `done 2026-11-08` (zob. R3); DW-126 otwarty, 1/99 przebiegów; nowy DW-150 (krok 11, `keydown x24`, 1/99).
-- **P5 (port 9222)** — rozwiązane przez 7.36 (zob. R5).
-- **F8 (rozmiar) — korekta pomiaru.** Wersja 2 podała `driver.ts` 673 linie; `git show 7db84ba:web/page/drivers/netflix/driver.ts | wc -l` daje 744. Na `HEAD` 756 (+12 z 7.35). Największy plik produktu; bez nowej oceny „god class”, bo przyrost w tej remediacji jest mały.
+| Ustalenie v3 | Stan po 7.37–7.39 | Dowód |
+|---|---|---|
+| R6 samotesty modułu czerwone | **rozwiązane** | 7.37 (`0dbdf85`): oba kod 0 w 5.1 i 7; czwarta pozycja `merge_checks`; w tej retro oba zielone (Behavior verification) |
+| R7 DW-149 niestabilna bramka | **rozwiązane** | 7.38 (`e935140`), DW-149 `done 2026-11-08`; zob. S2 |
+| R8 krok 17 przy bramce profili (DW-113) | **rozwiązane w kontroli, gałąź niewidziana na żywo** | 7.39 (`48495da`), DW-113 `done`; zob. S3 |
+| R3: DW-153 rejestrator | **rozwiązane** | 7.39, DW-153 `done`; DW-126, DW-150 nadal `open` (zgodnie z wpisem) |
+| R5 nieaktualne „Edge na 9222” w epic-osk | **rozwiązane** | A22 w `ed6be2c` (Constraints i Correction w `epic-osk.md`); AGENTS.md:33 mówi już o `cdpPort` kafelka |
+| R1 bug 23 poza produktem | bez zmian | odbiór (A23, punkty 1–3) |
+| R2 krok 14 / DW-148 | bez zmian; nowy kontekst DW-156 | zob. S4 |
+| R3 DW-151, DW-152, DW-154 | bez zmian, otwarte | odbiór (A23, punkt 6) |
+| R4, R9, R10 | bez zmian (zamknięte / zaakceptowane) | — |
+| N2, N3, N5, N6 (wersja 2) | bez zmian, otwarte | A23, punkt 10 |
 
-### Nowe ustalenia (remediacja 7.33–7.36)
+### Nowe ustalenia (wpisy 7.37–7.39)
 
-**R1 — Bug 23 leży poza MediaStation; obejście po stronie połączenia ekranu.** `[high → poza produktem]`
-- Źródła: plan 7.33, „Wynik” i „Ograniczenia dowodu”; Notes epiki, Resolved 2026-11-07; DW-144, DW-145; `5a31cf5`.
-- Zanik zaczyna się przy włączeniu HDCP przez CDM PlayReady w Edge, także w samym Edge bez MediaStation (próba 2, wariant B). Monitor szedł HDMI przez hub USB-C (DP Alt Mode), nie DisplayPort, jak zakładał ticket (`Source conflict:`). Wprost na HDMI UM760: zimny start i wybudzenie bez objawu (próby 5 i 6). Kod produktu bez zmian.
-- Siła dowodu: 6 prób zamiast ≥ 15 + ≥ 15 (decyzje użytkownika w Decisions planu), bez kontroli A-B-A; wariant „zimny start, objaw na profilach, nie wraca” nieodtworzony (DW-145). „Poza MediaStation” jest dobrze podparte (próba 2), „przyczyną jest hub” to korelacja.
-- Dyspozycja: **accept** jako wynik wpisu. Sprawdzenie obejścia (S6, S38, wybudzenie) i decyzja DW-144 idą do odbioru (A23, punkty 1–3).
+**S1 — Strażnik modułu kontroli wrócił i ma bramkę scalenia.** `[pozytyw; low reszta]`
+- Źródła: plan 7.37 (Implementation Notes, Review Triage Log, Auto Run Result); `_bmad/custom/fp-orchestrator.toml:11`; DW-140 (Update 2026-11-08).
+- Droga 1 z retro: zaślepki samotestów w jednej liście (`tools/check-self-test-stubs.psd1`), nazwana lista funkcji zatrzymania (`Stop-CouldNotRun`, `Stop-NotStarted`) z nowym strażnikiem `stop-functions` (każda definicja ma `exit`/`throw` na najwyższym poziomie ciała). Przypadki negatywne w obu powłokach dają kod 1. Strażnik zadziałał od razu przy następnym wpisie: 7.39 dodało samotest z zaślepkami i wpisało go do listy (plan 7.39, `check-checks-module.ps1` 44 PASS).
+- Ryzyka resztkowe zapisane w planie: lista wyłącza nazwy, nie treść; funkcja zatrzymania wołana bez definicji przechodzi `lock-callers` (skrypty mają `$ErrorActionPreference = 'Stop'`).
+- DW-140 zostaje `open`: reguła w AGENTS.md (A13) nadal nie wylądowała (AGENTS.md:43 nadal „step 5 … DW-96”, brak zdania o imporcie `MediaStation.Checks.psm1`).
+- Dyspozycja: **accept**. P2 z wersji 3 (strażnik bez bramki gnije) ma teraz bramkę; lekcja zamknięta dla `tools/`.
 
-**R2 — Krok 14 kontroli D-pada: przycisk pominięcia czołówki. Naprawione w kontroli; gałąź „nie dotyczy” nie zaszła na żywo.** `[medium]`
-- Źródła: plan 7.34 (Implementation Notes, Auto Run Result, Independent review); DW-146, DW-147, DW-148.
-- Przyczyna w kontroli, nie w produkcie: w S3 `progress-card` był odcinkiem w czołówce, gdzie produkt zgodnie z R5 stawia ring na `player-skip-intro`. Strażnik strony zatrzymuje klik w przyciski `PROMPTS`, a pokazany przycisk daje krokowi „nie dotyczy” z powodem. 8 przebiegów na żywo z 0 problemów `[14]`, ale wszystkie z `progress-card` w środku odcinka (`prompts: []`), więc ścieżka `catch` stoi tylko na `tools/check-watch-keys-prompt.ps1` (7 przypadków) i `check-watch-prompt.test.ts` (9).
-- DW-148 (medium, niezweryfikowane): po kliku OK w `player-skip-intro` przy pauzie odtwarzacz stał, a strzałki nie przewijały (S3, przebieg 2). Strażnik kontroli już tego nie pokaże; to może być usterka R5 w produkcie albo zachowanie Netflixa.
-- Dyspozycja: **accept** (naprawa); DW-148 **defer** do odbioru, w czołówce agendy (A23, punkt 5); DW-146, DW-147 **defer**.
+**S2 — DW-149 to wyścig w teście; dowód przyczyny pochodzi z jednej sesji.** `[medium → rozwiązane]`
+- Źródła: plan 7.38 (Implementation Notes, Verification, Independent review); DW-149 `resolution`; DW-155.
+- Sesja buildu odtworzyła porażkę pod 24 burnerami CPU na kodzie sprzed zmiany (29/30 procesów, instrumentowana kopia 30/30, zawsze `screenPostedBeforeAdvance=False`), po zmianie 0/30 i 0/200. Test wstrzymuje odpowiedź `Page.navigate`, czeka na `hello` i `error` w kanale runnera i dopiero wtedy zwalnia start, więc kolejność wynika z kanału, nie z czasu. Produkt bez zmian.
+- Przegląd niezależny nie odtworzył kontroli: ta sama kopia sprzed zmiany dała 0/10 przy 24 i 48 burnerach (plan 7.38, Independent review, „Kontrola nie rozróżnia”). Przyczyna stoi więc na pomiarze jednej sesji i na argumencie z kolejności w kanale. Przegląd zamknął za to ryzyko `Both_orders` mutacjami automatu.
+- Zmiana ścieżki: test hosta sprawdza teraz `error` przed potwierdzeniem startu, a nie w fazie `Navigating`; tę drugą kolejność pokrywają testy automatu (`SmokeFlowTests.Phases.cs:79`, `:202`). Zapisane w komentarzu testu i w DW-149.
+- DW-155 (low, nowy): ta sama klasa wyścigu w dwóch innych testach smoke z `AdvanceTo`, dziś bez skutku; pełne domknięcie wymaga punktu zaczepienia w `SmokeRunner` (kod produktu).
+- W 7.37, 7.38 (serie po 5 pełnych przebiegów w buildzie i w przeglądzie niezależnym, każdy kod 0), 7.39 i w tej retro `dotnet test` był zielony.
+- Dyspozycja: **accept**; DW-155 **defer** (owner jak w rejestrze: wpis, który doda asercję na ekran z OK).
 
-**R3 — Kroki 5, 6, 11 i 13a. Rozstrzygnięte; jedna usterka produktu naprawiona, sprawdzona tylko testami.** `[medium]`
-- Źródła: plan 7.35 (Design Notes, Auto Run Result, Independent review, Weryfikacja przed scaleniem); DW-128, DW-129 `done`; DW-150…DW-154 `open`.
-- Kontrola: ruch ringu po tytule, okno braku ringu `$RingGapMs` 1250 ms, rejestrator klawiszy z rozbiciem. Produkt: `FocusRow.identity` i `FocusEngine.recover` (`focus.ts`), `identity: href` i `recover` w `onTick` i `onAction` (`driver.ts:559-564`, `:659-668`); OK po odzyskaniu tylko przywraca ring, bez kliku.
-- Na żywo na końcowym kodzie (`6d4c08c`): `-032930`, `-033742`, `-034746` kod 0, `-034228` kod 1 tylko przez krok 17 (DW-113), wykluczony z werdyktu decyzją Build leada (plan 7.35, „Weryfikacja przed scaleniem”). Kroki 5, 6, 11, 13a bez problemów w 11 przebiegach wpisu.
-- Odzyskanie ringu po przerysowaniu nie zaszło na żywo ani razu (2/92 przed wpisem), a produkt go nie loguje (DW-154), więc dowodem są tylko testy jsdom. Rząd odzyskania i marszu tytułów jest pozycyjny (DW-151); deduplikacja tytułów (DW-152); rejestrator bez modyfikatorów i `repeat` (DW-153).
-- Dyspozycja: **accept**; DW-151, DW-152, DW-154 **defer** (odbiór, A23 punkt 6); DW-153 **fix now** (A21), bo bez niego następne wystąpienie DW-126 albo DW-150 nie wskaże przyczyny.
+**S3 — Krok 17 obsługuje bramkę profili; nowe drogi stoją na samoteście, ale mają sygnał.** `[medium → rozwiązane]`
+- Źródła: plan 7.39 (Implementation Notes, Design Notes, Review Triage Log, Auto Run Result, `deferred`); DW-113, DW-153 (Update 2026-11-08); diff `b11b63f..48495da` w `steps-16-17-home-restart.ps1`.
+- Plan najpierw odczytał 4 dowody: po wyczyszczeniu ciasteczek dwa dokumenty, drugi z `pageScreen profiles` 2,2–8 s później, czyli Netflix sam przywrócił sesję (wniosek z logu). Krok ma teraz cztery drogi (`error`, `profiles-then-error`, `gap`, `other`); `gap` daje `loginGap` liczony jak `noGate` (kod 2 bez problemów), `other` to problem bez przerwania, `limit` to nie dotyczy. Droga trafia do `login-path` i `summary.results.loginPath` (A25 zastosowane).
+- Na żywo (UM760, publish z worktree): 5 przebiegów, każdy z drogą `error`, bez `run aborted`; przebiegi 3–5 kod 0, przebieg 2 kod 1 tylko przez krok 14 (S4). Drogi `profiles-then-error` i `gap` oraz rozbicie z `m`/`r` nie zaszły na żywo; dowodem są `tools/check-dpad-login-step.ps1` (13 przypadków, mutacje `$before` czerwone) i `check-recorder.test.ts`.
+- Granica z odbiorem: kryterium S3 planu odbioru (`epic-netflix-dpad-um760-acceptance.md:84`) zna tylko `noGate` i `promptGaps`, a przebieg z `gap` da kod 2 z `loginGap` (DW-157, low). Plan odbioru należy do `fp-acceptance`, więc to pozycja listy odbioru (A23, punkt 4).
+- Ryzyko resztkowe z planu: przy bramce, która trwale wraca po wyczyszczeniu, każdy taki przebieg da `gap` i krok nie sprawdzi ringu logowania; sygnałem jest `login-path`.
+- Dyspozycja: **accept**; DW-157 **fix** w przygotowaniu odbioru (A23).
 
-**R4 — Przegląd niezależny 7.35 cofnął zmianę produktu sprzeczną z AD-6 i epic-osk R1.** `[high, naprawione przed merge'em]`
-- Źródło: plan 7.35, Independent review, P1. Budowa dodała 5-sekundowe okno, w którym driver zdejmuje fokus z pola na świeżym `/search` (DW-129). To przeczy AD-6 („`focusin` po pierwszym `screen` to prawdziwe `true`”) i decyzji epic-osk R1 (DW-109: autofokus otwiera OSK bez OK). Przegląd budowy przyjął fałszywą tezę „OSK otwiera się po OK” (Review Triage Log 7.35). Okno usunięte, krok 11h przyjmuje późny autofokus (`lateAutofocus`).
-- Dyspozycja: **accept** (naprawione). Lekcja: P1.
+**S4 — DW-156: z pięciu „wystąpień” na obecnych asercjach jest jedno, przy obciążeniu innej sesji.** `[medium, open]`
+- Źródła: DW-156; plan 7.39 (`deferred`, Implementation Notes przebieg 2); `measurements.jsonl` folderów `netflix-dpad-evidence-20261031-223856`, `-20261031-233446`, `-20261106-013906`, `-20261106-015734`, `-20261108-081957` (rekordy `watch-keys-paused` i `summary`, odczyt tej retro); `tools/check-netflix-dpad/steps-14-watch-keys.ps1:195-200`.
+- DW-156 podaje „ten sam tekst” w pięciu przebiegach od 2026-10-31. Odczyt rekordów pokazuje trzy różne rzeczy:
+  - `20261031-223856`, `-233446`: inna, starsza asercja (`expected 358.72234 within 2.5 s`: powrót do `t0`, okno symetryczne). Strzałka w lewo przewinęła o 11,9 s i 19,3 s od punktu po prawej, więc zadziałała; przy obecnych granicach (`landed − 21` … `landed − 9.5`, bo przewinięcie trafia na klatkę kluczową) oba odczyty mieszczą się w zakresie.
+  - `20261106-013906`, `-015734`: kaskada bugu 7.34 (pierwsze OK nie pauzuje, `trustedKeyDispatched x0`, `paused=False`), 20 problemów kroku 14; `paused-left` to skutek, naprawiony w 7.34.
+  - `20261108-081957`: jedyny objaw na obecnym kodzie: `paused=True`, `keydown` 2 → 3 (strzałka dotarła do strony), a `t` po strzałce w lewo jest dokładnie tym samym `3294.209` co po strzałce w prawo, czyli odtwarzacz nie przewinął. Przyczyna nieznana.
+- Częstość: od przebiegów 7.34 (`20261107-213130`) do `20261108-083549` 21 folderów dowodów ma rekord `watch-keys-paused`; w 20 z nich `summary` nie ma żadnego problemu `[14]`, w jednym tylko ten (`-081957`); w żadnym nie zaszła gałąź „nie dotyczy” kroku 14. Ten jeden przebieg szedł równolegle z sesją Build 7.38 (plan 7.39: „równolegle biegł Build 7.38 (obciążenie CPU)”; plan 7.38, Verification: przebiegi `dotnet test` 2–5 obok żywej kontroli innej sesji), więc wpływu obciążenia nie da się wykluczyć.
+- Ocena decyzji Orchestratora (auto, 2026-11-08: bez osobnego wpisu przed odbiorem): **ustalenia ją wzmacniają**. Na obecnych asercjach to 1/21 i jedna obserwacja pod obciążeniem; wpis budowy nie miałby czego odtworzyć. Nie jest to pozycja naprawcza.
+- Doprecyzowanie, nie sprzeciw: `$ExcludedSteps` (`tools/check-netflix-dpad.ps1:210`) wyłącza cały krok, a krok 14 to bramka R5 (OK pauzuje i wznawia, strzałki, trzymana strzałka), czyli dokładnie to, co naprawiło 7.34. Wyłączenie kroku 14 w skrypcie ukryłoby w S3 każdą regresję R5. Zalecenie dla planu odbioru: wykluczenie w planie (nie w `$ExcludedSteps`) tylko problemu `[14] watch-keys-paused-left` z nazwą DW-156; przebieg z kodem 1, którego jedynym liczonym problemem jest ten wpis, jest „znany, DW-156”, a każdy inny problem kroku 14 to porażka S3 (A23, punkt 4). Przy 1/21 trzy kolejne czyste przebiegi są prawdopodobne, więc to zabezpieczenie, nie obejście.
+- Dyspozycja: **defer** do odbioru; uzgodnienie treści DW-156 (A29).
 
-**R5 — Port CDP 9224. Rozwiązane w repo; dwa nieaktualne zdania poza wpisem.** `[low]`
-- Źródła: plan 7.36 (Implementation Notes, Auto Run Result, frontmatter `deferred`); AGENTS.md:33.
-- `rg 9222` w `src tools web` zostawia tylko uzasadnione wyjątki; `check-browserhost-reconnect.ps1` z domyślnym portem exit 0 przy Nimbalyst na 9222 (`browserhost-reconnect-evidence-20261107-224512`); `Sample_config_files_are_valid` pilnuje 9224.
-- Nieaktualne: `epic-osk/epic-osk.md` Constraints („Edge na 9222”) i P0.4 starego planu odbioru („port 9222 wolny”). Zdanie AGENTS.md o porcie straciło powód (9222 trzyma klient agenta). Config zainstalowany na ALDER niesprawdzony.
-- Dyspozycja: **accept**; uzgodnienia w A13 i A22; P0.4 do nowego planu odbioru (A23, punkt 1).
+**S5 — Granice wpisów rozłączne; jedna zależność pilnowana bramką.** `[pozytyw]`
+- 7.37 × 7.38 (równolegle z `ed6be2c`): zbiory plików rozłączne (`tools/` + TOML vs `tests/`; `git_evidence.py`).
+- 7.37 × 7.39 (`after = [37]`): 7.39 dopisało swój samotest do listy 7.37 (`check-self-test-stubs.psd1`, 1 linia), a czwarta pozycja `merge_checks` 7.37 przeszła przy merge'u 7.39 (plan 7.39: `check-checks-module.ps1` 44 PASS, `check-run-entries.ps1` 24 PASS w 5.1 i 7). Pozycja 3 `merge_checks` rozszerzona o nowy samotest w tym samym wpisie.
+- 7.38 × reszta: tylko `tests/`; `HeldCount` w `FakeTransport` tylko czyta (`ConcurrentQueue`), pozostałe wywołania `ReleaseHeld` sprawdził przegląd niezależny.
+- Produkt (`src/`, `web/page/runtime`, `web/page/drivers/netflix/*.ts` poza testem) bez zmian w całym `beeb6b6..HEAD` (`git diff --stat`).
 
-**R6 — Samotesty modułu kontroli są czerwone na `master`.** `[medium]`
-- Źródło: ta retro, `HEAD` `21ea7e1`, Windows PowerShell 5.1 i pwsh 7 (logi `%LOCALAPPDATA%\MediaStation\retro-verify\20261108-check-*.log`). W wersji 2 oba były zielone (39/39, 24/24).
-  - `tools/check-checks-module.ps1`: kod 1, 2 problemy. `single-source`: funkcje modułu zdefiniowane poza nim, `check-dpad-title-steps.ps1:75,77` (`Note`, `Add-Jsonl`) i `check-watch-keys-prompt.ps1:116-181` (`Note`, `Add-Jsonl`, `Wait-For`, `Get-RunEntries`, `Send-Key`, `Save-Evidence`). `lock-callers`: `bug23-monitor.ps1:1583` zatrzymuje się na powodzie przez `Stop-NotStarted`, którego strażnik nie zna.
-  - `tools/check-run-entries.ps1`: kod 1, `single-source`: `Get-RunEntries` zdefiniowane w `check-watch-keys-prompt.ps1`.
-- Pliki weszły w 7.33 (`17470d1`), 7.34 (`67778f7`) i 7.35 (`0f9b82a`). W samotestach to zaślepki, a w `bug23-monitor.ps1` poprawne zatrzymanie inną funkcją, więc to nie błąd w działaniu, tylko strażnik, którego nikt nie uruchomił: `merge_checks` w `_bmad/custom/fp-orchestrator.toml:7-11` nie wymieniają ani `check-checks-module.ps1`, ani `check-run-entries.ps1`, a reguły z DW-140 nie ma w AGENTS.md (A13 wersji 2 nie wylądowało).
-- Dyspozycja: **fix now** (A18). Lekcja: P2.
-
-**R7 — Bramka scalenia `dotnet test` jest niestabilna (DW-149).** `[medium]`
-- Źródła: DW-149; plan 7.34, Independent review („`dotnet test`: czerwony, 1 z 2711 w 3 z 4 pełnych przebiegów”).
-- `BrowserHostTests.Smoke_without_watch_fails_at_the_navigation_deadline_and_closes_the_browser` pada pod obciążeniem pełnego przebiegu (`navigationTimeout` zamiast `errorScreen`), sam przechodzi. 7.34 scalono przy czerwonej bramce decyzją Build leada (C# gałęzi taki sam jak `master`). W 7.35, 7.36 i w tej retro (2 711 / 2 711) nie wystąpił.
-- Dyspozycja: **fix now** (A19): bramka, którą trzeba omijać decyzją, przestaje odróżniać regresję od szumu.
-
-**R8 — Krok 17 kontroli D-pada przerywa przebieg przy bramce profili (DW-113).** `[medium]`
-- Źródła: DW-113 (aktualizacja 2026-11-08); plan 7.35, Auto Run Result (`-025419`) i „Weryfikacja przed scaleniem” (`-034228`).
-- Po `Network.clearBrowserCookies` Netflix czasem pokazuje bramkę profili zamiast logowania, więc `[17] run aborted: login: no pageScreen error within 25 s`. 4 wystąpienia (`20261101-115628`, `-072538`, `20261108-025419`, `-034228`), z tego 2 z 11 przebiegów 7.35. Build lead wykluczył krok 17 z werdyktu 7.35 w planie; S3 kolejnego odbioru wymaga 3 przebiegów z kodem 0, więc ten szum trafi też do odbioru.
-- Dyspozycja: **fix now** (A20).
-
-**R9 — Narzędzie diagnostyczne 7.33 w repo.** `[low]`
-- Źródło: plan 7.33, Auto Run Result. `tools/bug23-monitor.ps1` (2 125 linii, ASCII, samotest 97 asercji; w tej retro: `PASS: bug23-monitor self-test`). Wersja po `5c4f8ee` i `64d8c18` nie biegła na żywo (`-Install` z `/setowner`, agent z kontrolą `id`); próby 1–6 szły na kopii sprzed poprawek. Rozstrzygający odczyt ETL robił czytnik poza repo.
-- Dyspozycja: **accept**: narzędzie zostaje na wypadek ponownego otwarcia 7.33 (DW-145). Ślady ETL (ok. 14 GB) usuwa użytkownik (A26).
-
-**R10 — Granice kodu remediacji są rozłączne.** `[pozytyw]`
-- 7.35 × 7.28: `onAction` obsługuje `watch` przed gałęzią `recover` (`driver.ts:525-557` przed `:559-564`), a `onTick` na `watch` kończy się przed `followTwin`/`recover` (`return` po `syncOverlay`).
-- 7.35 × 7.27: `followTwin` stawia ring przez `focus.set(twin, carouselRows(document))`, więc `recover` zna kartę po bliźniaku (Independent review 7.35, P2).
-- 7.35 × 7.36 (równolegle z `b906bf2`): zbiory plików rozłączne (`git_evidence.py`); 7.35 ma je w Never.
-- 7.34 × 7.35: 7.35 budowane na merge'u 7.34; krok 14 zielony w przebiegach 7.35.
-- 7.33 i 7.36 × AD-1: bez zmian kodu produktu poza testem i przykładowym configiem; 9224 w zakresie AD-11 (9220–9239).
+**S6 — Rozmiar: `check-netflix-dpad.ps1` blisko limitu.** `[low]`
+- Źródło: `tools/check-netflix-dpad.ps1` 559 linii na `HEAD` (wersja 3: 554 wg planu 7.39, Code Map); limit 600 pilnuje `split-files` w `tools/check-dpad-verdict.ps1`. Wpis 7.39 umieścił logikę w pliku kroku (`steps-16-17-home-restart.ps1`, 141 linii), więc wzorzec działa; zapas skryptu głównego to 41 linii.
+- Dyspozycja: **accept**; następne zmiany werdyktu albo pomocy idą do plików kroków albo modułu.
 
 ### Diff-scope review (zawężony)
 
-`bmad-review` nie był uruchomiony przez retro na całym diffie remediacji. Każdy wpis ma własne przeglądy: 7.33 dwa (29 i 40 uwag, 0 high), 7.34 przegląd budowy (29) i niezależny `bmad-review` (33, 10 medium), 7.35 przegląd budowy (32) i niezależny (33, 1 high: R4), 7.36 jeden (20, 0 medium). Retro przejrzała ręcznie diff produktu 7.35 (`driver.ts`, `raw-keys.ts`) i granice z R10. Nieprzejrzane: `focus.ts` `recoverOnce`/`identityIndex` poza testami (pokrywa przegląd niezależny 7.35), cały `bug23-monitor.ps1` poza wynikami samotestu, oraz granice z wersji 2 (7.28 × 7.12, 7.32 × 7.5/7.3, 7.12 × 7.19, 7.16 × 7.17). Niesprawdzone, nie czyste.
+`bmad-review` nie był uruchomiony przez retro na diffie `beeb6b6..HEAD`. Każdy wpis ma własne przeglądy: 7.37 przegląd budowy (19 zgłoszeń, 0 medium), 7.38 przegląd budowy (17, 6 medium) i niezależny `bmad-review` (24 → 19 pozycji, 13 łatek, 1 defer: DW-155), 7.39 przegląd budowy (26, 3 medium, 2 defer: DW-156, DW-157). Retro przejrzała ręcznie diff 7.39 w `check-netflix-dpad.ps1`, `helpers.ps1` i `steps-16-17-home-restart.ps1` oraz granice z S5. Nieprzejrzane: ciało `tools/check-dpad-login-step.ps1` i `tools/check-checks-module.ps1` poza wynikami ich przebiegów, zmiany testów C# 7.38 poza opisem w planie. Niesprawdzone, nie czyste.
 
 ### Lekcje procesowe
 
-**P1 — Przegląd niezależny łapie to, czego nie widzi przegląd budowy.** 7.35: high R4 (sprzeczność z AD-6 i decyzją innej epiki), przyjęta przez przegląd budowy na fałszywej tezie. 7.34: medium E1/E14 (klik w ukryty przycisk dawał „nie dotyczy” zamiast problemu). Obie sesje miały `followup_review_recommended: true`, więc po `2a5a1dc` przegląd i tak by biegł. Brakuje tego, by przegląd budowy dostawał jako `claims` decyzje architektury i innych epik dotyczące zmienianych plików (A24).
+**P7 — Wpis DW, który liczy powtórzenia po tekście problemu, myli różne usterki.** DW-156 policzyło pięć wystąpień „tego samego tekstu”, a rekordy pokazują starszą asercję, kaskadę naprawionego bugu i jedno prawdziwe wystąpienie (S4). Waga `medium` i „5 wystąpień od 2026-10-31” trafiły do decyzji Orchestratora. Liczenie częstości powinno brać tylko przebiegi na obecnej asercji (od commita, który ją ustalił) i patrzeć na pozostałe problemy tego kroku w tym samym przebiegu (A29).
 
-**P2 — Strażnik bez bramki gnije.** R6: samotesty modułu z 7.30 powstały, żeby kopie funkcji nie wróciły, a trzy wpisy z rzędu dodały je w nowych skryptach, bo nic ich nie uruchamia przy scaleniu. Wersja 2 przewidziała to (A13, DW-140), pozycja nie wylądowała.
+**P8 — Żywa kontrola z asercjami czasu biegła obok sesji z dużym obciążeniem CPU.** AGENTS.md pozwala obok żywej maszyny tylko sesjom planowania i dokumentów, a Build 7.38 robił serie pełnych `dotnet test` (i w sesji buildu odtworzenie pod 24 burnerami), gdy Build 7.39 prowadził żywe przebiegi (plany 7.38 i 7.39). Przegląd niezależny 7.38 pilnował tego (burnery dopiero po końcu żywej kontroli, plan 7.38:154), sesja buildu tego nie zapisała. Jedyne wystąpienie DW-156 na obecnym kodzie wypadło właśnie wtedy. Build lead nie powinien puszczać obciążającej CPU sesji ticketu obok żywej kontroli, a dowód żywy powinien zapisywać, co biegło obok (A28).
 
-**P3 — Naprawy rzadkich stanów na żywo nie mają sygnału.** Gałąź „nie dotyczy” kroku 14 (7.34), odzyskanie ringu po przerysowaniu (7.35) i wcześniej reguła nakładki (7.28) stoją wyłącznie na testach, bo stanu nie da się wywołać bez nadzoru; DW-154 mówi wprost, że nawet przyszłe wystąpienie na żywo nie będzie widoczne w logu. Odbiór może je zobaczyć tylko okiem użytkownika (A25).
+**P3 (z wersji 3) — w praktyce zastosowane.** 7.39 dało krokowi 17 sygnał drogi (`login-path`), a 7.38 komunikat porażki, który mówi, co przebieg obsłużył; oba cytują A25. Rzadkie gałęzie nadal stoją na samotestach (S3), ale następne wystąpienie będzie widoczne w dowodzie.
 
-**P4 — Założenie o sprzęcie w tickecie było błędne.** 7.33 szukał przyczyny przy „DELL po DisplayPort”; połączenie szło przez hub USB-C. Plan odbioru zapisał w P0.5 tylko „monitor Dell”. Notes epiki (2026-11-07) już każą zapisać ekran i jego połączenie w P0.5 kolejnego odbioru; to działa tylko, jeśli nowy plan odbioru to wymaga (A23, punkt 1).
-
-**P5 — Budowa w worktree i Build lead.** 4 wpisy, każdy z jednym merge'em i planem z dowodami na UM760; żywe przebiegi szły po kolei (jedna sesja na żywej maszynie, AGENTS.md). Dwa odstępstwa od `verify` zapisane jako decyzje (auto) Build leada: merge 7.34 przy DW-149 i wykluczenie kroku 17 w 7.35. Oba są jawne i źródłowe, ale oba to bramki omijane decyzją (R7, R8).
-
-**P6 — Werdykt maszynowy o żywej kontroli zależy od stanu konta.** Wersja 2 uznała R2 za wykazane na przebiegach z jednym stanem konta (`progress-card` w środku odcinka, rząd 0 bez przerysowania); odbiór trafił na inny stan i dał 2/2 czerwone. Dowód żywy powinien podawać stan konta, w którym go zebrano, a retro nie powinna traktować go jak dowodu ogólnego (dotyczy też tej wersji: 11 przebiegów 7.35 i 8 przebiegów 7.34 miało ten sam stan `progress-card`).
+**P5 (z wersji 3) — bramki omijane decyzją.** W 7.37–7.39 żadna bramka nie była omijana: `dotnet test` zielony w każdym wpisie (żadnego wyjątku DW-149), krok 17 bez wykluczenia. Jedyne odstępstwo od `verify` to decyzja 7.39 (auto), że „3 kolejne przebiegi” to przebiegi 3–5, bo przebieg 2 padł w kroku 14 poza zakresem wpisu; jawna i źródłowa.
 
 ## Behavior verification
 
-Ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), 2026-11-08, na `HEAD` `21ea7e1`, drzewo czyste przed i po:
-- `dotnet build MediaStation.slnx -c Release`: kod 0. `dotnet test --solution MediaStation.slnx -c Release --no-build`: **2 711 / 2 711**, 0 pominiętych, kod 0 (DW-149 nie wystąpił).
-- `web/`: `npm run contracts` 0, `npm run typecheck` 0, `npx vitest run`: 45 plików, **1 731 / 1 731**, kod 0 (wersja 2: 41 plików, 1 687). `npm ci` pominięte: `web/package.json` i `web/package-lock.json` bez zmian w `7db84ba..HEAD`.
-- Samotesty narzędzi, Windows PowerShell 5.1 i pwsh 7:
+Ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), 2026-11-08, na `HEAD` `55f5244`, drzewo czyste przed przebiegiem (logi `%LOCALAPPDATA%\MediaStation\retro-verify\20261108v4-*.log`):
+- `dotnet build MediaStation.slnx -c Release`: kod 0. `dotnet test --solution MediaStation.slnx -c Release --no-build`: **2 711 / 2 711**, 0 pominiętych, kod 0 (bez wyjątku DW-149).
+- `web/`: `npm run contracts` 0, `npm run typecheck` 0, `npx vitest run`: 45 plików, **1 735 / 1 735**, kod 0 (wersja 3: 1 731; +4 z `check-recorder.test.ts`). `npm ci` pominięte: lockfile bez zmian w `beeb6b6..HEAD`.
+- Samotesty narzędzi, każdy w Windows PowerShell 5.1 i w pwsh 7:
 
-| Skrypt | Wynik | Uwagi |
-|---|---|---|
-| `tools/check-dpad-verdict.ps1` | kod 0, „All verdict cases passed” | oba |
-| `tools/check-watch-keys-prompt.ps1` | kod 0, 7 przypadków | oba (7.34) |
-| `tools/check-dpad-title-steps.ps1` | kod 0, 11 przypadków | oba (7.35) |
-| `tools/bug23-monitor.ps1 -SelfTest` | kod 0 | 5.1 (7.33) |
-| `tools/check-checks-module.ps1` | **kod 1**, 2 problemy | oba; R6 |
-| `tools/check-run-entries.ps1` | **kod 1**, 1 problem | oba; R6 |
+| Skrypt | Wynik (5.1 / 7) | PASS | Uwagi |
+|---|---|---|---|
+| `tools/check-dpad-verdict.ps1` | 0 / 0 | 57 | 7.39: przypadki `loginGap` |
+| `tools/check-watch-keys-prompt.ps1` | 0 / 0 | 7 | bez zmian |
+| `tools/check-dpad-title-steps.ps1` | 0 / 0 | 12 | 7.39: `keys-modifiers-repeat` |
+| `tools/check-dpad-login-step.ps1` | 0 / 0 | 13 | nowy (7.39) |
+| `tools/check-checks-module.ps1` | 0 / 0 | 44 | wersja 3: kod 1 (R6) |
+| `tools/check-run-entries.ps1` | 0 / 0 | 24 | wersja 3: kod 1 (R6) |
+| `tools/bug23-monitor.ps1 -SelfTest` | 0 (5.1) | — | bez zmian |
 
-Dowody żywe z planów (zebrane przez sesje ticketów i Build leada na UM760, nie powtarzane przez retro):
-- 7.35 na końcowym kodzie `6d4c08c`: `check-netflix-dpad.ps1` `-032930`, `-033742`, `-034746` kod 0, `-034228` kod 1 tylko przez krok 17 (DW-113).
-- 7.34: 8 przebiegów z 0 problemów `[14]` (`20261107-212156` … `-222706`), wszystkie kod 1 przez krok 5 (DW-128, przed 7.35).
-- 7.36: `check-browserhost-reconnect.ps1` exit 0 z `cdpConnected` na 9224 przy Nimbalyst na 9222.
-- 7.33: 6 prób z użytkownikiem (tabela prób w planie), objaw tylko przez hub.
-- Odbiór 2026-11-06 (build `73a5ef2`, po 7.32): S1 `check-smoke.ps1` pass po powtórce, S2 `check-netflix-pause.ps1` pass, S4 7 z 9 kontroli exit 0. To zamyka punkt (3) A12 wersji 2 (smoke i pauza po 7.32).
+- `git status` po przebiegu: zmieniony tylko ten plik (wygenerowane typy, `bin/`, `obj/` i logi są ignorowane).
+
+Dowody żywe z planów (zebrane przez sesje ticketów na UM760, nie powtarzane przez retro):
+- 7.39, publish z worktree: `check-netflix-dpad.ps1` `netflix-dpad-evidence-20261108-081501` kod 0, `-081957` kod 1 (tylko `[14] watch-keys-paused-left`, DW-156), `-082456`, `-083052`, `-083549` kod 0; w każdym `login-path` = `error`.
+- 7.37 i 7.38: bez żywych kontroli (tylko `tools/` samotesty i `tests/`).
 
 Nieuruchomione przez retro, z powodem:
-- Żywe kontrole Netflixa (prawdziwe konto, jedna sesja na żywej maszynie naraz, AGENTS.md). Kod po ostatnich żywych przebiegach 7.35 zmienił tylko 7.36 (domyślne porty skryptów, przykładowy config, AGENTS.md), więc ścieżka `check-netflix-dpad.ps1` na `HEAD` jest ta sama co na `6d4c08c`.
+- Żywe kontrole Netflixa (prawdziwe konto, jedna sesja na żywej maszynie, AGENTS.md). Po żywych przebiegach 7.39 zmieniły się tylko samotest kroku 17 i pomoc skryptu (łatki przeglądu 7.39), a 7.38 dotknęło tylko `tests/`, więc ścieżka `check-netflix-dpad.ps1` na `HEAD` jest ta sama co w przebiegach 7.39.
+- Drogi `profiles-then-error` i `gap` kroku 17, rozbicie z `m`/`r`: stanu nie da się wywołać bez nadzoru; samotesty wyżej.
 - Odcinek w czołówce (DW-148), przerysowanie rzędu (DW-154), ekrany przerywające, TV, uśpienie, dźwięk, fizyczny pilot: tylko odbiór użytkownika.
 
 ## Previous-retro follow-through
 
-### Z wersji 2 tej retro (Action items A5, A8, A11–A17)
+### Z wersji 3 tej retro (Action items A13, A18–A27)
 
 | Pozycja (owner) | Wylądowała? | Dowód |
 |---|---|---|
-| A5 Odbiór na UM760 przez `fp-acceptance` (użytkownik) | częściowo | plan `9955068`, wyniki P0–S8 (`695bcdc`), przerwanie po S8 (`ae6c472`); brak werdyktu |
-| A8 Skalibrować `max_tokens_per_story` (autor loopa) | nie dotyczy | `bmad-loop` usunięty (`46f543c`); budowa idzie przez `fp-orchestrator` |
-| A11 Rozstrzygnąć metrykę kroków 5–6 na rzędzie kołowym (Sofia + użytkownik) | tak, jako (auto) | Notes wpisu 7.35 (decyzja Sofii 2026-11-07 (auto)), DW-128 `done 2026-11-08`; potwierdzenie użytkownika: A23, punkt 9 |
-| A12 Lista dla `fp-acceptance` (użytkownik; Sofia) | częściowo | plan odbioru zawiera punkty (1)–(6) (S4, S10, S25, S33, S34 i in.); wykonane: (3) S1 i S2 pass po 7.32; (4) S4 7 z 9, DW-142 nadal `open`; (5) częstość DW-126 i DW-129 z 7.35; reszta po S8 nie ruszyła |
-| A13 AGENTS.md: przykład DW-96 (DW-127), reguła modułu (DW-140) (`bmad-project-context` / Sofia) | nie | AGENTS.md:43 nadal „step 5 … DW-96”; DW-127 i DW-140 `open`; skutek: R6 |
-| A14 `Wait-ForegroundLock` w sześciu kontrolach i drobne DW (Sofia → dev loop) | nie | DW-137, 138, 139, 141, 143 `open`; zgodnie z planem: sweep epic-osk |
-| A15 Dwie propozycje ADR (użytkownik) | nie | brak plików `adr-*` w `web/page/drivers/netflix/` i `web/page/runtime/`; propozycje przeniesione niżej |
-| A16 Ręczne retro po remediacji (autor loopa / Orchestrator) | tak, w innej formie | `bmad-loop` usunięty; tę retro zlecił Orchestrator krokiem 3 `fp-orchestrator` |
-| A17 Usunąć katalog worktree 7.30 (użytkownik) | tak | `.bmad-loop/` nie istnieje (sprawdzone 2026-11-08) |
-
-### Z `epic-browserhost`
-
-A7 (zapisywać koniec zakresu): nie dotyczy po usunięciu `bmad-loop`; zakresy remediacji wyznaczają merge'e wpisów do `master` (Epic summary).
+| A18 Samotesty modułu zielone i w `merge_checks` (Sofia → Build lead) | tak | 7.37, `8f57630`, merge `0dbdf85`; `fp-orchestrator.toml:11`; w tej retro oba kod 0 w 5.1 i 7 |
+| A19 Test smoke bez `/watch` nie pada pod obciążeniem (Sofia → Build lead) | tak | 7.38, `1c71cfc`, `9179d4d`, merge `e935140`; DW-149 `done 2026-11-08` |
+| A20 Krok 17 przy bramce profili (Sofia → Build lead) | tak (gałąź tylko w samoteście) | 7.39, `1f03f83`, merge `48495da`; DW-113 `done`; `tools/check-dpad-login-step.ps1` |
+| A21 Rejestrator z modyfikatorami i `repeat` (Sofia → Build lead) | tak | 7.39 (to samo); DW-153 `done`; `check-recorder.test.ts` |
+| A13 AGENTS.md: przykład DW-96 (DW-127), reguła modułu (DW-140), zdanie o porcie (`bmad-project-context`) | częściowo | zdanie o porcie już mówi o `cdpPort` kafelka (AGENTS.md:33); AGENTS.md:43 nadal „step 5 … DW-96”; reguły importu modułu brak; DW-127, DW-140 `open` |
+| A22 `epic-osk.md` Constraints: port (Sofia) | tak | `ed6be2c`: Constraints i Correction 2026-11-08 (auto) |
+| A23 Lista odbioru (użytkownik; `fp-acceptance`) | jeszcze nie (odbiór się nie odbył) | brak nowego planu `new-pass`; lista przeniesiona niżej z poprawkami |
+| A24 Przegląd budowy z AD i decyzjami innych epik jako `claims` (Orchestrator / Smithy) | nie | `.agents/skills/fp-orchestrator/` bez zmian w `beeb6b6..HEAD`; `build-lead.md:49` daje przeglądowi niezależnemu tylko plan jako `claims` |
+| A25 Sygnał w logu dla naprawy rzadkiego stanu (Sofia) | tak, w wpisach | opis 7.39 cytuje A25 (`login-path`); 7.38 komunikat porażki (A25 w intencji planu) |
+| A26 Porządki użytkownika (ślady ETL, `apps.json` na ALDER, `%TEMP%\ms-ctrl`) | nie | `%LOCALAPPDATA%\MediaStation\bug23\` nadal istnieje (sprawdzone 2026-11-08); reszty retro nie sprawdza (ALDER, decyzja użytkownika) |
+| A27 Trzy propozycje ADR (użytkownik) | nie | brak plików `adr-*` poza dwoma w `src/MediaStation.App/Hosts/Browser/` |
 
 ## Action items
 
-Wszystkie to propozycje; nic nie zostało zastosowane. Pozycje naprawcze wracają do Sofii jako nowe wpisy; lista odbioru zasila nowy plan `fp-acceptance` (`new-pass`); uzgodnienia idą do właścicieli plików.
+Wszystkie to propozycje; nic nie zostało zastosowane.
 
-### Pozycje naprawcze (do budowy, do Sofii jako nowe wpisy)
+### Pozycje naprawcze (do budowy)
 
-| ID | Proponowany tytuł wpisu | Źródło | Waga | Owner |
-|---|---|---|---|---|
-| A18 | Samotesty modułu kontroli (`check-checks-module.ps1`, `check-run-entries.ps1`) znów przechodzą na `master` i biegną przy każdym scaleniu zmiany w `tools/` | R6; DW-140 | medium | Sofia → Build lead |
-| A19 | Test `Smoke_without_watch_fails_at_the_navigation_deadline_and_closes_the_browser` nie pada pod obciążeniem pełnego `dotnet test` | R7; DW-149 | medium | Sofia → Build lead |
-| A20 | Krok 17 kontroli D-pada nie przerywa przebiegu, gdy po wyczyszczeniu ciasteczek Netflix pokaże bramkę profili zamiast logowania | R8; DW-113 | medium | Sofia → Build lead |
-| A21 | Rejestrator klawiszy kontroli D-pada zapisuje modyfikatory i `repeat`, żeby następne DW-126 albo DW-150 wskazało przyczynę | R3; DW-153 | low | Sofia → Build lead |
-
-Uwagi do pozycji:
-- A18: dwie drogi i obie są do decyzji wpisu: strażnik pomija zaślepki w samotestach (np. znacznik albo lista samotestów) i zna `Stop-NotStarted`, albo samotesty biorą funkcje z modułu; plus wpis w `merge_checks` (`_bmad/custom/fp-orchestrator.toml`) przy zmianie `tools/*.ps1`. Kryterium: oba samotesty kod 0 w 5.1 i 7.
-- A20 i A21 dotykają tej samej kontroli i są małe; Sofia może je połączyć w jeden wpis. A20 nie może zmienić tego, co krok 17 dowodzi (logowanie po wyczyszczeniu ciasteczek), tylko obsłużyć bramkę profili jak stan, a nie jak awarię.
-- Wszystkie cztery to narzędzia i testy, nie wymagania R1–R18; żadna nie blokuje kolejnego odbioru, ale A19 i A20 decydują, czy S3 i bramka scalenia dadzą wiarygodny wynik.
+**Brak nowych.** A18–A21 wylądowały (7.37–7.39). DW-156 nie jest pozycją naprawczą (S4: 1/21 na obecnej asercji, jedno wystąpienie pod obciążeniem, nic do odtworzenia); decyzja Orchestratora z 2026-11-08 (auto) zostaje. DW-155 to ryzyko w testach bez obserwowanej porażki (defer).
 
 ### Uzgodnienia specyfikacji i kontekstu agenta (bez budowy)
 
 | ID | Pozycja | Źródło | Owner |
 |---|---|---|---|
-| A13 | AGENTS.md: przykład znanego czerwonego kroku na aktualny (DW-127); reguła, że nowe `tools/*.ps1` importują `MediaStation.Checks.psm1` (DW-140); zdanie o porcie Edge z powodem: 9222 trzyma klient agenta (7.36, `deferred`). | DW-127, DW-140, R5 | `bmad-project-context` |
-| A22 | `epic-osk/epic-osk.md` Constraints: „Edge na 9222” → port kafelka `netflix` z `apps.json`. | R5; plan 7.36, Ryzyka resztkowe | Sofia |
+| A13 | AGENTS.md: przykład znanego czerwonego kroku na aktualny (DW-127); reguła, że nowe `tools/*.ps1` importują `MediaStation.Checks.psm1`, a zaślepki samotestów idą do `tools/check-self-test-stubs.psd1` (DW-140; zamyka DW-140). Zdanie o porcie już nieaktualne jako punkt (S1, tabela v3). | DW-127, DW-140 | `bmad-project-context` |
+| A29 | DW-156: dopisać `Update`, że na obecnej asercji (od 7.34) objaw był 1 z 21 przebiegów (`20261108-081957`, przy obciążeniu Build 7.38), a cztery starsze foldery to inna asercja (2026-10-31) i kaskada bugu 7.34 (2026-11-06); `t` po strzałce w lewo równy `t` po prawej, `keydown` dotarł. | S4, P7 | Sofia (rejestr DW) |
 
 ### Lista odbioru (do nowego planu `fp-acceptance`)
 
 | ID | Pozycja |
 |---|---|
-| A23 | (1) **P0:** ekran (TV albo monitor) wprost na HDMI UM760; P0.5 zapisuje ekran i połączenie (port UM760, hub, przejściówka); P0.4 sprawdza, że `apps.json` UM760 ma `netflix` na 9224 i że 9224 jest wolny (Nimbalyst na 9222 zostaje). (2) **Obejście 7.33:** S6 (pierwszy start z kafelka po zimnym starcie), S38 (start na TV bez czarnego ekranu i szumu, DW-59) i prawdziwe wybudzenie; objaw przy połączeniu wprost otwiera 7.33 na nowo (wtedy DW-145), przez hub to znany wynik. (3) **DW-144, decyzja produktowa:** czy ekran użytkownika musi zostać na hubie; jeśli tak, Sofia robi z tego story, jeśli nie, zamyka. (4) **S3:** 3 przebiegi kontroli D-pada z kodem 0; krok 17 przy DW-113 wykluczony jawnie, dopóki A20 nie jest zbudowane; krok 14 może dać „nie dotyczy” z powodem (DW-147), co nie jest porażką. (5) **DW-148 w czołówce agendy (S16):** pauza w czołówce, OK na „Pomiń czołówkę”, potem strzałki; przesuwa prawdziwe konto, więc za zgodą użytkownika; brak przewinięcia to wpis dla Sofii. (6) **Ring po przerysowaniu strony (DW-154, DW-151) i rzędy kołowe (N6):** w S10 użytkownik patrzy, czy ring kiedykolwiek znika na dłużej albo skacze do innego rzędu; produkt tego nie loguje, więc to obserwacja. (7) **Pole wyszukiwania (7.35, R4):** późny autofokus Netflixa na świeżym `/search` zostaje, pierwsza strzałka go zdejmuje (AD-6, epic-osk R1). (8) **S4:** `netflix-playback` z kartą serialu z postępem (użytkownik ogląda chwilę odcinka przed S4, Notes 2026-11-07); `moonlight-return` nie dotyczy bez hosta. (9) **Decyzje (auto) remediacji do potwierdzenia:** metryka po tytule w krokach 5–6 (Sofia, 2026-11-07); OK po odzyskaniu ringu bez kliku (7.35, 2026-11-08); usunięcie okna pola (Review 7.35, 2026-11-08); port 9224 (Sofia, 2026-11-07); merge 7.34 przy DW-149 i wykluczenie kroku 17 w 7.35 (Build lead); S4 i S7 bez wpisów (Sofia, 2026-11-07); plus dwie decyzje z wersji 2 (`profileGate`, bramka PO wpisu 3). (10) **Reszta listy z wersji 2, nieuruchomiona:** S9–S42, w tym DW-130…DW-134 (S33, S34, S17), DW-135 i DW-136 (S25, trasa D-padem do `/watch`), Done when 3 i 5 na TV, DW-40, DW-51, DW-123. |
+| A23 | (1) **P0:** ekran (TV albo monitor) wprost na HDMI UM760; P0.5 zapisuje ekran i połączenie (port UM760, hub, przejściówka); P0.4 sprawdza, że `apps.json` UM760 ma `netflix` na 9224 i że 9224 jest wolny (Nimbalyst na 9222 zostaje). (2) **Obejście 7.33:** S6 (pierwszy start z kafelka po zimnym starcie), S38 (start na TV bez czarnego ekranu i szumu, DW-59) i prawdziwe wybudzenie; objaw przy połączeniu wprost otwiera 7.33 na nowo (wtedy DW-145), przez hub to znany wynik. (3) **DW-144, decyzja produktowa:** czy ekran użytkownika musi zostać na hubie; jeśli tak, Sofia robi z tego story, jeśli nie, zamyka. (4) **S3:** 3 kolejne przebiegi kontroli D-pada, każdy z kodem 0 albo kodem 2 wyłącznie z `noGate`, `promptGaps` lub `loginGap` (DW-157: kryterium S3 z `epic-netflix-dpad-um760-acceptance.md:84` dostaje `loginGap`); krok 17 liczony bez wyłączenia (DW-113 zamknięte w 7.39), a `login-path` każdego przebiegu zapisany w dowodzie, bo `profiles-then-error` albo `gap` będzie pierwszym żywym dowodem tych dróg; krok 14 może dać „nie dotyczy” z powodem (DW-147), co nie jest porażką; **DW-156** wykluczony w planie z nazwą (decyzja Orchestratora 2026-11-08 (auto)), ale tylko problem `[14] watch-keys-paused-left`, nie cały krok 14 i nie przez `$ExcludedSteps`: przebieg z kodem 1, którego jedynym liczonym problemem jest ten, zapisuje się jako znany (DW-156) i nie przerywa serii, każdy inny problem kroku 14 to regresja R5 i porażka S3 (S4); S3 biegnie bez innej sesji obciążającej CPU (P8). (5) **DW-148 w czołówce agendy (S16):** pauza w czołówce, OK na „Pomiń czołówkę”, potem strzałki; przesuwa prawdziwe konto, więc za zgodą użytkownika; brak przewinięcia to wpis dla Sofii. (6) **Ring po przerysowaniu strony (DW-154, DW-151) i rzędy kołowe (N6):** w S10 użytkownik patrzy, czy ring kiedykolwiek znika na dłużej albo skacze do innego rzędu; produkt tego nie loguje, więc to obserwacja. (7) **Pole wyszukiwania (7.35, R4):** późny autofokus Netflixa na świeżym `/search` zostaje, pierwsza strzałka go zdejmuje (AD-6, epic-osk R1). (8) **S4:** `netflix-playback` z kartą serialu z postępem (użytkownik ogląda chwilę odcinka przed S4, Notes 2026-11-07); `moonlight-return` nie dotyczy bez hosta. (9) **Decyzje (auto) remediacji do potwierdzenia:** metryka po tytule w krokach 5–6 (Sofia, 2026-11-07); OK po odzyskaniu ringu bez kliku (7.35, 2026-11-08); usunięcie okna pola (Review 7.35, 2026-11-08); port 9224 (Sofia, 2026-11-07); merge 7.34 przy DW-149 i wykluczenie kroku 17 w 7.35 (Build lead); S4 i S7 bez wpisów (Sofia, 2026-11-07); wpisy 37–39 przed odbiorem i połączenie A20 z A21 (Sofia, 2026-11-08); lista zaślepek w jednym pliku zamiast znacznika (7.37, 2026-11-08); test DW-149 sprawdza `error` przed potwierdzeniem startu (7.38, 2026-11-08); w kroku 17 inny ekran to problem bez przerwania i `isTrusted` zostaje jako licznik (7.39, 2026-11-08); „3 kolejne przebiegi” 7.39 jako przebiegi 3–5 (7.39, 2026-11-08); DW-156 bez wpisu przed odbiorem (Orchestrator, 2026-11-08); plus dwie decyzje z wersji 2 (`profileGate`, bramka PO wpisu 3). (10) **Reszta listy z wersji 2, nieuruchomiona:** S9–S42, w tym DW-130…DW-134 (S33, S34, S17), DW-135 i DW-136 (S25, trasa D-padem do `/watch`), Done when 3 i 5 na TV, DW-40, DW-51, DW-123. |
 
 ### Proces i porządki
 
 | ID | Pozycja | Źródło | Owner |
 |---|---|---|---|
-| A24 | Przegląd budowy dostaje jako `claims` decyzje architektury (AD) i innych epik, które dotyczą zmienianych plików, żeby soczewka intent-alignment widziała sprzeczności typu R4. | P1, R4 | Orchestrator (`fp-orchestrator`) / Smithy |
-| A25 | Wpis, który naprawia rzadki stan na żywo, ma w `verify` sygnał w logu, po którym następne wystąpienie będzie widoczne, albo mówi, dlaczego go nie ma (wzór: DW-154). | P3 | Sofia |
-| A26 | Porządki użytkownika: usunąć ślady ETL 7.33 (ok. 14 GB, `%LOCALAPPDATA%\MediaStation\bug23\`), gdy nie będą potrzebne; sprawdzić `apps.json` na ALDER (kafelek `netflix` na 9222, 7.36 `deferred`); zdecydować o worktree `%TEMP%\ms-ctrl` (`d456f83`, odłączony HEAD z 2026-10-23, nie z tego runu). | R9, R5 | użytkownik |
-| A27 | Decision records: zob. sekcja niżej (trzy propozycje). | 7.27, 7.28, 7.35 | użytkownik zatwierdza; zapis `bmad-retrospective` interaktywnie |
+| A24 | (z wersji 3, nie wylądowało) Przegląd budowy dostaje jako `claims` decyzje architektury (AD) i innych epik, które dotyczą zmienianych plików. | P1 v3, R4 v3 | Orchestrator (`fp-orchestrator`) / Smithy |
+| A28 | Build lead nie puszcza sesji ticketu obciążającej CPU (serie pełnych `dotnet test`, odtworzenia pod obciążeniem) obok sesji, która prowadzi żywą kontrolę; dowód żywego przebiegu zapisuje, co biegło obok. Miejsce: `fp-orchestrator`, `references/build-lead.md` (reguła jednej sesji na żywej maszynie). | P8, S4 | Orchestrator / Smithy |
+| A26 | (z wersji 3) Porządki użytkownika: ślady ETL 7.33 (`%LOCALAPPDATA%\MediaStation\bug23\`), `apps.json` na ALDER (9222), worktree `%TEMP%\ms-ctrl`. | R9 v3, R5 v3 | użytkownik |
+| A27 | (z wersji 3) Decision records: trzy propozycje niżej. | 7.27, 7.28, 7.35 | użytkownik zatwierdza; zapis `bmad-retrospective` interaktywnie |
 
 ## Decision records
 
-Sprawdzone decyzje z planów 7.33–7.36 testem „trudna do odwrócenia, zaskakująca bez kontekstu, wynik kompromisu, nigdzie jeszcze nie zapisana”. Istniejące ADR: `src/MediaStation.App/Hosts/Browser/adr-browserhost-strips-compat-layer-from-browser-env.md`, `adr-browserhost-profile-lock-and-port-preflight.md`.
+Sprawdzone decyzje z planów 7.37–7.39 testem „trudna do odwrócenia, zaskakująca bez kontekstu, wynik kompromisu, nigdzie jeszcze nie zapisana”. Istniejące ADR: `src/MediaStation.App/Hosts/Browser/adr-browserhost-strips-compat-layer-from-browser-env.md`, `adr-browserhost-profile-lock-and-port-preflight.md`.
 
-Nie przechodzą: wynik 7.33 (to ustalenie o sprzęcie, nie decyzja w kodzie; zapisane w Notes epiki i DW-144/145); strażnik i „nie dotyczy” kroku 14 w 7.34 (odwracalne, w kontroli, pilnowane samotestem); metryka po tytule w 7.35 (decyzja w Notes wpisu, odwracalna w kontroli); zostawienie późnego autofokusu w 7.35 (już w AD-6 i epic-osk R1); port 9224 w 7.36 (config w zakresie AD-11).
+Nie przechodzą: lista zaślepek w `.psd1` zamiast znacznika w pliku (7.37; odwracalna, opisana w nagłówku pliku i w planie); wstrzymanie `Page.navigate` w teście DW-149 (7.38; tylko test); `loginGap` jako trzecie źródło kodu 2 (7.39; wynika z decyzji epiki 2026-11-05, odwracalne w kontroli); `isTrusted` jako licznik pod nazwą właściwości (7.39; odwracalne).
 
-Propozycje (headless: nie zapisano żadnego pliku):
-1. **`adr-focus-engine-recovers-ring-by-card-identity-after-redraw.md`** (obok `web/page/runtime/`). Plan 7.35, commity `0f9b82a`, `6d4c08c`. Kontekst: Netflix czasem przerysowuje całą stronę nowymi elementami z tymi samymi `href` (`-20261106-222235`), a ring wypadał z DOM i wracał na pierwszą kartę pierwszego rzędu. Decyzja: rząd może podać `identity`; silnik pamięta tożsamość i indeks rzędu ringu i po wypadnięciu elementu stawia ring na jedynej karcie tej tożsamości w tym rzędzie, w spoczynku; OK, które tylko odzyskało ring, nie klika. Dlaczego: Design Notes i Independent review planu 7.35 (OK nie kliknie karty, której użytkownik nie widział z ringiem); koszt: rząd pozycyjny (DW-151) i brak logu (DW-154).
-2. **`adr-netflix-driver-treats-non-chrome-watch-buttons-as-overlay.md`** (z wersji 2, bez zmian; plan 7.28, `cddb27d`).
-3. **`adr-focus-engine-places-ring-by-measured-carousel-travel.md`** (z wersji 2, bez zmian; plan 7.27, `3ed546f`).
+Propozycje (headless: nie zapisano żadnego pliku; bez zmian od wersji 3):
+1. **`adr-focus-engine-recovers-ring-by-card-identity-after-redraw.md`** (obok `web/page/runtime/`; plan 7.35, `0f9b82a`, `6d4c08c`).
+2. **`adr-netflix-driver-treats-non-chrome-watch-buttons-as-overlay.md`** (plan 7.28, `cddb27d`).
+3. **`adr-focus-engine-places-ring-by-measured-carousel-travel.md`** (plan 7.27, `3ed546f`).
+
+Treść propozycji jest w wersji 3 (`beeb6b6`), sekcja Decision records.
 
 ## Acceptance verdict
 
 **accepted-with-open-items** (werdykt maszynowy, kryteria `declared`: Requirements R1–R18 i Done when 1–5 z pliku epiki). To nie jest odbiór: epika czeka na nowy odbiór użytkownika na UM760.
 
-- Wszystkie 36 wpisów skończone; `pending_tickets` puste.
-- Remediacja nie zmieniła wymagań (Notes epiki, 2026-11-07) i zamknęła to, co przerwało odbiór albo go zakłócało: bug 23 ma przyczynę poza MediaStation i obejście (R1), kontrola D-pada znów jest bramką R2 i R5 na żywo (R2, R3: kod 0 na końcowym kodzie, kroki 5, 6, 11, 13a, 14 bez problemów), jedna usterka produktu (ring po przerysowaniu) naprawiona w silniku (R3), kafelek nie koliduje z klientem agenta (R5).
-- Spełnione według dowodów z odbioru po 7.32: R11 i Done when 2 (S1 pass), Done when 3 w kontroli (S2 pass); R1 na prawdziwej stronie w zakresie `netflix-screens` (S4).
-- Na `HEAD`: .NET 2 711 / 2 711, Vitest 1 731 / 1 731, kontrakty i typecheck zielone, samotesty kontroli D-pada zielone.
-- **Otwarte, śledzone (nie blokujące wymagań):** R6 (samotesty modułu czerwone), R7 (DW-149), R8 (DW-113), DW-148 (możliwa usterka R5, niezweryfikowana), DW-144…DW-147, DW-150…DW-154, oraz z wersji 2 N2, N3, N5, N6 i DW-136…DW-142. R6, R7 i R8 dotyczą narzędzi i testów, nie produktu, więc nie zmieniają werdyktu, ale idą do budowy (A18–A21).
-- **Niewykazane do odbioru:** Done when 5 (cały wieczór na TV), Done when 3 okiem użytkownika, R18 na prawdziwych ekranach, R5 przy przycisku czołówki (DW-148), obejście 7.33 przy połączeniu wprost (S6, S38, wybudzenie).
+- Wszystkie 39 wpisów skończone; `pending_tickets` puste.
+- 7.37–7.39 nie zmieniły wymagań ani produktu (Notes epiki 2026-11-08; `git diff beeb6b6..HEAD` bez `src/` i kodu `web/page`), a zamknęły trzy otwarte ustalenia wersji 3 o narzędziach i testach: R6 (S1), R7 (S2), R8 i DW-153 (S3). Bramka scalenia i S3 dają teraz wiarygodny wynik: `dotnet test` zielony w każdym przebiegu od 7.37, kontrola D-pada bez przerwania w kroku 17 w 5 z 5 żywych przebiegów 7.39.
+- Spełnione według dowodów (bez zmian od wersji 3): R11 i Done when 2 (S1 odbioru), Done when 3 w kontroli (S2 odbioru), R1 w zakresie `netflix-screens` (S4 odbioru), R2 i R5 na żywo w kontroli D-pada (7.35, 7.39: kod 0 na końcowym kodzie).
+- **Otwarte, śledzone (nie blokujące wymagań):** DW-156 (medium, 1/21, S4), DW-157 (do planu odbioru), DW-155 (testy), DW-148 (możliwa usterka R5, niezweryfikowana), DW-144…DW-147, DW-150…DW-152, DW-154, oraz z wersji 2 N2, N3, N5, N6 i DW-136…DW-142 (DW-140 częściowo: A13).
+- **Niewykazane do odbioru:** Done when 5 (cały wieczór na TV), Done when 3 okiem użytkownika, R18 na prawdziwych ekranach, R5 przy przycisku czołówki (DW-148), obejście 7.33 przy połączeniu wprost (S6, S38, wybudzenie), drogi `profiles-*` kroku 17 na żywo.
 
 Decyzja człowieka nadpisuje ten werdykt. Odbiór użytkownika nie ma werdyktu; tylko jego „accepted” pozwala Sofii zamknąć epikę.
 
 ## Open questions
 
-- Czy ekran użytkownika musi zostać podłączony przez hub USB-C (DW-144: story z łagodzeniem po wybudzeniu albo zamknięcie)?
-- Czy puścić w odbiorze scenariusz DW-148 (pauza w czołówce, OK na przycisku pominięcia), który przesuwa prawdziwe konto?
-- Czy A20 i A21 mają być jednym wpisem i czy A18–A21 budować przed kolejnym odbiorem, czy obok niego (A19 i A20 wpływają na wiarygodność S3)?
-- Czy trzy propozycje ADR (A27) mają być zapisane?
+- Czy ekran użytkownika musi zostać podłączony przez hub USB-C (DW-144)? (bez zmian od wersji 3)
+- Czy puścić w odbiorze scenariusz DW-148, który przesuwa prawdziwe konto? (bez zmian)
+- Czy plan odbioru przyjmie wykluczenie DW-156 na poziomie problemu (zalecenie S4), czy całego kroku 14, jak brzmi decyzja Orchestratora? Ten wybór zmienia, czy S3 dalej bramkuje R5.
+- Czy trzy propozycje ADR (A27) mają być zapisane? (bez zmian)
 
 ## Assumptions
 
-- Epika z wywołania `-H _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad`, `tickets.py status <folder>`. Istniejący plik retro (wersja 2) załadowany i uzgodniony z bieżącymi dowodami; jego treść jest w historii gita (`be69c4f`), więc ta wersja streszcza F1–F9 i N1–N6, zamiast je powtarzać.
+- Epika z wywołania `-H epic-netflix-dpad` (folder `_bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad`), `tickets.py status <folder>`. Istniejący plik retro (wersja 3, `beeb6b6`) załadowany i uzgodniony z bieżącymi dowodami; zakres zawężony do `beeb6b6..HEAD` zgodnie ze zleceniem Orchestratora, a ustalenia wersji 3 streszczone w tabeli stanu.
 - `pending_tickets` puste; żaden wpis nie stoi na `built`.
-- Zakresy wpisów 7.33–7.36 wzięte z ich merge'y (`<merge>^1..<merge>`), a nie z kolejnych baseline'ów, bo 7.35 i 7.36 mają wspólny baseline i były budowane równolegle; commity na `master` poza tymi merge'ami uznane za pracę poza wpisami.
-- Werdykt **accepted-with-open-items** wydany bez decyzji człowieka: brak niespełnionego wymagania wykazanego w dowodach; R6, R7, R8 uznane za nieblokujące, bo dotyczą narzędzi i testów; DW-148 uznany za nieblokujący, bo niezweryfikowany i sprawdzany w odbiorze.
-- Pozycje A18–A21 jako naprawcze (do budowy), A13 i A22 jako uzgodnienia, A23 jako lista odbioru, A24–A27 jako proces i porządki: podział i wagi to propozycje retro (auto, 2026-11-08), bez zgody użytkownika.
-- Żywe kontrole Netflixa nieuruchomione przez retro; użyte dowody z planów 7.33–7.36 i z odbioru 2026-11-06.
-- `bmad-review` nieuruchomiony na całym diffie remediacji; zawężenie opisane w „Diff-scope review”.
+- Zakresy 7.37–7.39 wzięte z ich merge'y (`<merge>^1..<merge>`), bo 7.37 i 7.38 mają wspólny baseline (`ed6be2c`); commity poza merge'ami uznane za pracę poza wpisami.
+- Werdykt **accepted-with-open-items** wydany bez decyzji człowieka: brak niespełnionego wymagania wykazanego w dowodach; DW-156 uznany za nieblokujący (1/21 na obecnej asercji, R5 poza tym zielone w 20 z 21 przebiegów od 7.34).
+- Brak nowych pozycji naprawczych (auto, 2026-11-08): decyzja Orchestratora o DW-156 utrzymana; doprecyzowanie wykluczenia (problem, nie krok) jako punkt listy odbioru A23 (4), nie jako wpis.
+- A29 (uzgodnienie DW-156) i A28 (proces) to propozycje retro (auto, 2026-11-08); A13, A24, A26, A27 przeniesione z wersji 3 bez zmiany ownera.
+- Częstość DW-156 policzona z folderów dowodów o nazwie od `20261107-213000` (przebiegi 7.34 i późniejsze, na asercji kroku 14 z 7.34) z rekordem `watch-keys-paused`: 21, problemy `[14]` odczytane z rekordu `summary` każdego.
+- Żywe kontrole Netflixa nieuruchomione przez retro; użyte dowody z planu 7.39 i folderów dowodów.
+- `bmad-review` nieuruchomiony na diffie `beeb6b6..HEAD`; zawężenie opisane w „Diff-scope review”.
 - Faza dyskusji zespołu pominięta (tryb headless). Żaden plik ADR nie został zapisany.
-- Weryfikacje offline na `HEAD` zmieniły tylko pliki ignorowane przez git (wygenerowane typy, `bin/`, `obj/`, logi w `%LOCALAPPDATA%\MediaStation\retro-verify\20261108-*`); `git status` czysty po przebiegu.
