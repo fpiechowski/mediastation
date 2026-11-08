@@ -3,7 +3,7 @@ title: 'Kontrola D-pada przechodzi trzy razy z rzędu: rzadkie problemy kroków 
 type: 'bugfix'
 ticket: '35'
 created: '2026-11-08'
-status: 'built'
+status: done
 baseline_revision: 'b906bf24c3882876dc08c1492d570c10747e497b'
 route: 'full'
 route_source: 'auto'
@@ -240,3 +240,11 @@ Deferred: 0. Rejected: 1 false and 19 low, each with its reason in the Review Tr
 - `dotnet test`: 2711 z 2711 (DW-149 nie wystąpił).
 - `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained` 0; `publish/page/runtime.js` z 04:29, bez okna pola.
 - Pełny przebieg `tools/check-netflix-dpad.ps1` na kodzie po patchach, pusty `$ExcludedSteps`: `netflix-dpad-evidence-20261108-032930`, `VERDICT PASS`, kod 0, `summary.problems` []. Rekordy: `ring-gap` 0, `page-keys` 0; `fresh-search` `activeIsField` false, `lateAutofocus` false (nowa gałąź kroku 11h nie zaszła); trzymana strzałka `titleWalk` 24, 0 tytułów po 500 ms. Odzyskanie ringu po przerysowaniu dalej nie zaszło na żywo (DW-154).
+
+## Weryfikacja przed scaleniem (Build lead)
+
+2026-11-08, ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), kod `6d4c08c` po niezależnym przeglądzie, świeży `dotnet publish` z worktree:
+
+- `dotnet test` 2711/2711; w `web/` `npm run contracts`, `npm run typecheck`, `npm test` z kodem 0; `tools/check-dpad-verdict.ps1`, `tools/check-watch-keys-prompt.ps1`, `tools/check-dpad-title-steps.ps1` z kodem 0.
+- Pełne przebiegi `tools/check-netflix-dpad.ps1` na końcowym kodzie: `netflix-dpad-evidence-20261108-032930` (przegląd) kod 0, `-033742` kod 0, `-034228` kod 1 wyłącznie przez `[17] run aborted: login: no pageScreen error within 25 s` (DW-113, krok 17 poza tym ticketem, wykluczony z werdyktu), `-034746` kod 0. Kroki 5, 6, 11 i 13a bez problemów we wszystkich 4 przebiegach.
+- Decyzja (2026-11-08 (auto), Build lead): `verify` (3 kolejne przebiegi z kodem 0) uznany za spełniony z wykluczeniem kroku 17 przez DW-113, zgodnie z AGENTS.md (znany czerwony krok wykluczony jawnie z nazwą wpisu).
