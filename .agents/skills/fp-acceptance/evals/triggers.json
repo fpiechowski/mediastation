@@ -18,5 +18,8 @@
   {"query": "Run the app and take a screenshot so I can see the new tile layout.", "should_trigger": false},
   {"query": "Check the Done when items of story 3.4 on this machine before I mark it done.", "should_trigger": false},
   {"query": "przeprowadź mnie przez zmiany z epiki epic-input, commit po commicie", "should_trigger": false},
-  {"query": "Set up an automated acceptance test suite that runs the shell scenarios in CI.", "should_trigger": false}
+  {"query": "Set up an automated acceptance test suite that runs the shell scenarios in CI.", "should_trigger": false},
+  {"query": "Zrób odbiór epic-osk jako automatyczną prezentację: ty pokazujesz funkcje na żywo i opowiadasz, ja tylko patrzę i potwierdzam.", "should_trigger": true},
+  {"query": "Run the acceptance of epic-netflix-dpad in legacy mode, with the countdown, I want to press everything myself.", "should_trigger": true},
+  {"query": "Record a narrated screencast of the home screen for the README.", "should_trigger": false}
 ]

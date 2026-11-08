@@ -1,4 +1,6 @@
+import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -9,6 +11,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "acceptance.py"
+_spec = importlib.util.spec_from_file_location("acceptance", SCRIPT)
+acceptance = importlib.util.module_from_spec(_spec)
+sys.modules["acceptance"] = acceptance
+_spec.loader.exec_module(acceptance)  # type: ignore[union-attr]
 
 
 def run(*args: str) -> tuple[subprocess.CompletedProcess[str], dict | None]:
@@ -72,6 +78,10 @@ class AcceptanceTest(unittest.TestCase):
         self.logs = str(self.root / "app-*.jsonl")
         self.plan = self.root / "plan.md"
         self.plan.write_text(PLAN, encoding="utf-8")
+        # The overlay's state lives in TEMP; a test must never drive an overlay the user has on screen.
+        for name in ("TEMP", "TMP"):
+            self.addCleanup(os.environ.__setitem__, name, os.environ.get(name, ""))
+            os.environ[name] = str(self.root)
 
     def check(self, *args: str) -> tuple[subprocess.CompletedProcess[str], dict]:
         result, data = run("check", "--logs", self.logs, "--since", "2026-10-24T10:00:00Z", "--until", "2026-10-24T10:00:07Z", *args)
@@ -290,9 +300,9 @@ class AcceptanceTest(unittest.TestCase):
         _, data = run("next", str(self.plan))
         self.assertEqual(data["row"]["Aktor"], "agent")
         self.assertEqual(data["row"]["Asercja"], "`--expect msg=start:1`")
-        self.assertIn("S3: Actor 'user' is not one of agent, observation, user-hardware", data["problems"])
+        self.assertIn("S3: Actor 'user' is not one of agent, agent-input, observation, user-hardware", data["problems"])
         self.assertIn("S3 has no row in the results table", data["problems"])
-        self.assertIn("S4: a user-hardware row names no `wait --for` SPEC", data["problems"])
+        self.assertIn("S4: a user-hardware row names no `wait --for` SPEC or `--steps` file", data["problems"])
         self.assertIn("S4: count range is reversed in msg=a:5-2", data["problems"])
         self.assertIn("frontmatter lacks machine, base_head, created", data["problems"])
         self.assertFalse([problem for problem in data["problems"] if problem.startswith("S2:")])
@@ -318,6 +328,93 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stderr.count("\n"), 1, result.stderr)
         self.assertIn("no log file", result.stderr)
+
+    def test_wait_steps_complete_in_order(self) -> None:
+        steps = self.root / "steps.json"
+        steps.write_text(json.dumps([{"for": "msg=action,data.kind=home", "text": "Home", "keys": ["Home"]},
+                                     {"for": ["msg=action,data.kind=ok"], "keys": "OK", "rect": [0.1, 0.2, 0.3, 0.2]}]), encoding="utf-8")
+        result, data = run("wait", "--logs", self.logs, "--since", "2026-10-24T10:00:00Z", "--steps", str(steps), "--timeout", "0.5",
+                           "--settle", "0", "--step-pause", "0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([step["step"] for step in data["steps"]], [1, 2])
+        self.assertEqual(data["first"], "2026-10-24T10:00:02.000Z")
+        self.assertFalse(data["cue"]["hinted"])  # no overlay runs in the test
+
+    def test_a_step_never_matches_an_entry_before_the_previous_step(self) -> None:
+        steps = self.root / "steps.json"
+        steps.write_text(json.dumps([{"for": "msg=action,data.kind=ok"}, {"for": "msg=action,data.kind=home"}]), encoding="utf-8")
+        result, data = run("wait", "--logs", self.logs, "--since", "2026-10-24T10:00:00Z", "--steps", str(steps), "--timeout", "0.5",
+                           "--settle", "0", "--step-pause", "0")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(data["step"], 2)
+        self.assertEqual(len(data["steps_done"]), 1)
+
+    def test_wait_needs_for_or_steps(self) -> None:
+        result, _ = run("wait", "--logs", self.logs, "--since", "2026-10-24T10:00:00Z", "--timeout", "0.1")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--for SPEC or --steps FILE", result.stderr)
+
+    def test_press_tokens(self) -> None:
+        mapping = acceptance.press_mapping(["ok=enter,back=escape", "home=home"])
+        press = acceptance.parse_press("right*3", mapping)
+        self.assertEqual((press.keys, press.repeat, press.label), ([0x27], 3, "→ ×3"))
+        press = acceptance.parse_press("ok@1500", mapping)
+        self.assertEqual((press.keys, press.hold_ms, press.label), ([0x0D], 1500, "OK"))
+        press = acceptance.parse_press("alt+tab=Alt+Tab", mapping)
+        self.assertEqual((press.keys, press.label), ([0x12, 0x09], "Alt+Tab"))
+        self.assertEqual(acceptance.parse_press("0xAC", {}).keys, [0xAC])
+        with self.assertRaises(acceptance.ScriptError):
+            acceptance.parse_press("nosuchkey", mapping)
+        with self.assertRaises(acceptance.ScriptError):
+            acceptance.press_mapping(["ok"])
+
+    @unittest.skipUnless(sys.platform == "win32", "foreground checks need Windows")
+    def test_press_refuses_when_the_target_lacks_the_foreground(self) -> None:
+        result, data = run("press", "right", "--to", "999999")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(data["pressed"], [])
+        self.assertIn("nothing was pressed", data["reason"])
+
+    def test_scene_commands_without_an_overlay(self) -> None:
+        result, data = run("hint", "Press OK", "--keys", "OK", "--point", "0.5,0.5")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("overlay start", data["reason"])
+        result, _ = run("hint", "Press OK", "--rect", "0.1,0.2,2,0.3")
+        self.assertEqual(result.returncode, 2)
+        result, data = run("say", "hello")
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(data["captioned"])
+
+    def test_next_checks_agent_input_rows(self) -> None:
+        self.plan.write_text(PLAN.replace("| S3 | cursor | user | stays | — | obserwacja | — |",
+                                          "| S3 | tiles | agent-input | focus moves | `--expect msg=action:1` | pass/fail | 2 |"), encoding="utf-8")
+        _, data = run("next", str(self.plan))
+        self.assertIn("S3: an agent-input row names no `press` keys", data["problems"])
+
+    @unittest.skipUnless(sys.platform == "win32", "screen capture needs Windows")
+    def test_screenshot_writes_a_png_the_size_it_reports(self) -> None:
+        out = self.root / "screen.png"
+        result, data = run("screenshot", "--out", str(out), "--scale", "0.1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        png = out.read_bytes()
+        self.assertEqual(png[:8], bytes.fromhex("89504e470d0a1a0a"))
+        self.assertEqual((int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")), (data["width"], data["height"]))
+
+    @unittest.skipUnless(os.environ.get("FPA_LIVE_OVERLAY") == "1", "set FPA_LIVE_OVERLAY=1 to put the overlay on this screen")
+    def test_live_overlay_narrates_and_stops(self) -> None:
+        result, data = run("overlay", "start", "--lang", "pl")
+        self.addCleanup(run, "overlay", "stop")
+        self.assertEqual(result.returncode, 0, data)
+        result, data = run("banner", "Test nakładki", "--kicker", "fp-acceptance")
+        self.assertEqual(result.returncode, 0, data)
+        result, data = run("hint", "Wciśnij OK", "--keys", "OK", "--point", "0.5,0.5", "--step", "1/2")
+        self.assertEqual(result.returncode, 0, data)
+        result, data = run("say", "Krótki test transkryptu.", "--hold", "0.5")
+        self.assertEqual(result.returncode, 0, data)
+        self.assertTrue(data["captioned"])
+        self.assertIsNone(data.get("reason"))
+        result, data = run("overlay", "stop")
+        self.assertEqual(result.returncode, 0, data)
 
 
 if __name__ == "__main__":

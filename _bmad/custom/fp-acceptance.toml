@@ -9,11 +9,17 @@ app_path = 'src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\Med
 ready_entry = "msg=snapshotPublished"
 check_scripts = ["tools/check-*.ps1"]
 voice = "pl-PL"
+mode = "auto"
+# Keyboard device "*" of %LOCALAPPDATA%\MediaStation\config\input.json: injected keys arrive as source=keyboard.
+press_map = ["ok=enter", "back=escape", "home=home"]
+# Netflix and other `web` tiles run in Edge; MediaStation's hook still turns the keys into actions.
+press_targets = ["msedge"]
 
 persistent_facts = [
   "Per-ticket checks run on ALDER; only the whole-epic acceptance runs on UM760, and it is the user's.",
   "The `start` entry carries `data.version` as `1.0.0+<full sha>`, so the first launch asserts the build with `msg=start,data.version~=<short HEAD>`; a stale publish folder otherwise passes unnoticed.",
   "Run check scripts as `powershell -NoProfile -ExecutionPolicy Bypass -File tools/<script>.ps1`; `check-home-s10.ps1` has `-SelfTest` for P0. If execution policy still blocks: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.",
   "MediaStation started from a terminal does not take the foreground by itself: `focus --pid` it before any press.",
+  "Keys from `press` reach MediaStation as `source=keyboard` (the injection carries no device), like the keys `tools/MediaStation.Checks.psm1` sends: a row asserting `data.source=remote`, the remote's Home/Back (HID Consumer), waking UM760 or the G20S Pro's own key repeat stays `user-hardware` in an auto plan.",
   "Schema export now runs as the `Category=SchemaExport` test inside `dotnet test` (no unsigned SchemaExport exe), so the unsigned SchemaExport exe no longer blocks `dotnet publish`; the test host (`dotnet test`) is still a fresh unsigned exe, so if Application Control blocks it the build fails loudly. Plain `dotnet publish` was verified on UM760 in ticket 4.1; the old `SkipWebBuild` + manual copy workaround is only the fallback if the test host is blocked (DW-28).",
 ]

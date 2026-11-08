@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>fp-acceptance: nakładka tutorialowa</title>
+<style>
+  :root {
+    --bg: #0f1012; --tile: #1e2024; --tile-2: #26292e; --line: #33363c; --text: #e6e8eb; --muted: #9aa0a6;
+    --you: #ffc857;      /* user's turn: warm gold */
+    --demo: #5ee1ff;     /* presenter drives: cyan */
+    --ok: #5bd98a; --bad: #ff6b6b;
+    --glass: rgba(14, 16, 22, 0.82);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #050507; color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; }
+  .bar { display: flex; gap: 8px; padding: 12px 16px; align-items: center; background: #111318; border-bottom: 1px solid #222; }
+  .bar b { margin-right: 12px; font-weight: 600; }
+  .bar button { background: #1e2129; color: var(--text); border: 1px solid #333844; border-radius: 8px; padding: 7px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+  .bar button.on { border-color: var(--you); color: var(--you); }
+  .bar .note { margin-left: auto; color: var(--muted); font-size: 12px; }
+
+  /* 16:9 stage standing for the TV */
+  .stage { position: relative; width: min(1280px, 100vw - 32px, (100vh - 100px) * 16 / 9); aspect-ratio: 16 / 9; margin: 16px auto; overflow: hidden;
+           background: var(--bg); border-radius: 6px; box-shadow: 0 0 0 1px #222; }
+
+  /* --- the app under test (MediaStation home, simplified) --- */
+  .app { position: absolute; inset: 0; padding: 4% 6%; }
+  .app header { display: flex; justify-content: space-between; color: var(--muted); font-size: 15px; }
+  .app h1 { font-size: 30px; font-weight: 600; margin: 7% 0 3%; color: var(--text); }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.2%; }
+  .tile { aspect-ratio: 16 / 10; background: var(--tile); border-radius: 14px; display: flex; flex-direction: column; justify-content: flex-end;
+          padding: 14px; font-size: 18px; border: 2px solid transparent; }
+  .tile small { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .tile.focus { border-color: #8ab4f8; box-shadow: 0 0 0 4px rgba(138,180,248,.25); }
+  .tile .logo { font-weight: 800; font-size: 26px; margin-bottom: auto; }
+
+  /* --- overlay layer: click-through, never activated --- */
+  .ov { position: absolute; inset: 0; pointer-events: none; }
+  .scene { position: absolute; inset: 0; opacity: 0; transition: opacity .35s; }
+  .scene.on { opacity: 1; }
+
+  /* spotlight: dims everything except the target; light, so the app stays readable */
+  .spot { position: absolute; border-radius: 18px; box-shadow: 0 0 0 9999px rgba(0,0,0,.42); transition: all .5s cubic-bezier(.2,.8,.2,1); }
+  .ring { position: absolute; border-radius: 18px; border: 3px solid var(--c); box-shadow: 0 0 24px var(--c), inset 0 0 18px color-mix(in srgb, var(--c) 40%, transparent); }
+  .ring::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; border: 3px solid var(--c); animation: pulse 1.4s ease-out infinite; }
+  @keyframes pulse { from { transform: scale(1); opacity: .9; } to { transform: scale(1.18); opacity: 0; } }
+
+  /* callout bubble anchored to the target */
+  .callout { position: absolute; width: 330px; background: var(--glass); backdrop-filter: blur(8px); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+             border-radius: 16px; padding: 14px 16px 16px; box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.03) inset;
+             animation: pop .45s cubic-bezier(.2,1.4,.4,1) both; }
+  @keyframes pop { from { transform: translateY(12px) scale(.92); opacity: 0; } }
+  .callout::before { content: ""; position: absolute; width: 18px; height: 18px; background: var(--glass); border-left: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+                     border-top: 1px solid color-mix(in srgb, var(--c) 55%, transparent); transform: rotate(45deg); left: 40px; top: -10px; }
+  .callout.side::before { left: -10px; top: 34px; transform: rotate(-45deg); }
+  .tag { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--c); font-weight: 700; }
+  .tag .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); animation: blink 1s infinite alternate; }
+  @keyframes blink { to { opacity: .35; } }
+  .callout h3 { margin: 8px 0 10px; font-size: 20px; font-weight: 600; line-height: 1.25; }
+  .keys { display: flex; align-items: center; gap: 8px; }
+  .key { min-width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 15px; color: #111;
+         background: radial-gradient(circle at 35% 30%, #fff, #cfd3da 60%, #9aa0a6); box-shadow: 0 4px 0 #5d6168, 0 6px 14px rgba(0,0,0,.5); }
+  .key.wide { border-radius: 12px; padding: 0 12px; }
+  .key.press { animation: press 1.1s ease-in-out infinite; }
+  @keyframes press { 0%, 60%, 100% { transform: translateY(0); box-shadow: 0 4px 0 #5d6168, 0 6px 14px rgba(0,0,0,.5); }
+                     70% { transform: translateY(4px); box-shadow: 0 0 0 #5d6168, 0 0 22px var(--c); } }
+  .keys .then { color: var(--muted); font-size: 18px; }
+  .steps { display: flex; gap: 6px; margin-top: 14px; align-items: center; font-size: 12px; color: var(--muted); }
+  .pip { width: 26px; height: 5px; border-radius: 3px; background: #3a3e47; }
+  .pip.done { background: var(--ok); } .pip.now { background: var(--c); box-shadow: 0 0 8px var(--c); }
+  .steps span { margin-left: 6px; }
+
+  /* animated pointer (hand) bouncing toward the target */
+  .pointer { position: absolute; font-size: 44px; filter: drop-shadow(0 6px 10px rgba(0,0,0,.6)); animation: nudge 1.1s ease-in-out infinite; }
+  @keyframes nudge { 50% { transform: translate(-10px, -10px); } }
+
+  /* quest banner: which feature is being shown */
+  .quest { position: absolute; left: 50%; top: 3.5%; transform: translateX(-50%); text-align: center; animation: drop .6s cubic-bezier(.2,1.2,.4,1) both; }
+  @keyframes drop { from { transform: translate(-50%, -30px); opacity: 0; } }
+  .quest .kicker { font-size: 12px; letter-spacing: .3em; text-transform: uppercase; color: var(--muted); }
+  .quest .title { font-size: 26px; font-weight: 700; padding: 6px 28px; margin-top: 4px;
+                  background: linear-gradient(90deg, transparent, rgba(14,16,22,.85) 18%, rgba(14,16,22,.85) 82%, transparent);
+                  border-top: 1px solid rgba(255,255,255,.12); border-bottom: 1px solid rgba(255,255,255,.12); }
+
+  /* narrator transcript: placed beside the topic, typed in step with the voice */
+  .narr { position: absolute; width: 420px; display: flex; gap: 12px; padding: 14px 16px; background: var(--glass); backdrop-filter: blur(8px);
+          border-radius: 16px; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 18px 50px rgba(0,0,0,.5); animation: slide .5s ease-out both; }
+  @keyframes slide { from { transform: translateX(-24px); opacity: 0; } }
+  .avatar { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 800;
+            background: conic-gradient(from 200deg, var(--demo), #8a7dff, var(--you), var(--demo)); color: #111; position: relative; }
+  .avatar.talk::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--demo); animation: pulse 1.2s ease-out infinite; }
+  .narr .who { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--demo); font-weight: 700; }
+  .narr p { margin: 4px 0 0; font-size: 17px; line-height: 1.4; }
+  .narr p .said { color: var(--text); } .narr p .todo { color: #6b707a; }
+  .caret { display: inline-block; width: 2px; height: 1em; background: var(--demo); vertical-align: -2px; animation: blink .6s infinite alternate; }
+
+  /* completion burst */
+  .cleared { position: absolute; display: grid; place-items: center; width: 120px; height: 120px; }
+  .cleared .check { width: 72px; height: 72px; border-radius: 50%; background: var(--ok); color: #0b2a17; display: grid; place-items: center; font-size: 40px; font-weight: 900;
+                 box-shadow: 0 0 30px var(--ok); animation: pop .5s cubic-bezier(.2,1.6,.4,1) both; }
+  .cleared .burst { position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--ok); animation: pulse .9s ease-out infinite; }
+  .toast { position: absolute; padding: 8px 14px; border-radius: 999px; background: rgba(20,60,36,.9); border: 1px solid var(--ok); color: #c8f7da; font-weight: 600; font-size: 15px; animation: pop .5s both; }
+
+  /* question card */
+  .ask { position: absolute; right: 4%; bottom: 7%; width: 440px; background: var(--glass); backdrop-filter: blur(10px); border-radius: 18px; padding: 18px 20px;
+         border: 1px solid color-mix(in srgb, var(--you) 60%, transparent); box-shadow: 0 0 40px rgba(255,200,87,.15), 0 18px 50px rgba(0,0,0,.55); animation: pop .45s both; }
+  .ask h3 { margin: 8px 0 12px; font-size: 21px; line-height: 1.3; }
+  .ask .opts { display: flex; gap: 10px; }
+  .ask .opt { flex: 1; padding: 10px; border-radius: 12px; text-align: center; font-weight: 600; background: #1b1f27; border: 1px solid #343a46; }
+  .ask .opt.yes { border-color: var(--ok); color: #bdf3d2; } .ask .opt.no { border-color: var(--bad); color: #ffc9c9; }
+  .ask .hint { margin-top: 10px; font-size: 13px; color: var(--muted); }
+
+  .legend { width: min(1280px, 100vw - 32px); margin: 0 auto 32px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .legend b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>Nakładka odbioru</b>
+  <button data-s="intro" class="on">1. Narracja</button>
+  <button data-s="demo">2. Prezenter pokazuje</button>
+  <button data-s="you">3. Twoja kolej</button>
+  <button data-s="done">4. Krok zaliczony</button>
+  <button data-s="ask">5. Pytanie</button>
+  <span class="note">Makieta: ekran 16:9 to telewizor; wszystko poza aplikacją to nakładka (klikalność przechodzi, okno nigdy nie przejmuje fokusu)</span>
+</div>
+
+<div class="stage">
+  <!-- the app under test -->
+  <div class="app">
+    <header><span>MediaStation</span><span>sobota, 21:14</span></header>
+    <h1>Dobry wieczór</h1>
+    <div class="tiles">
+      <div class="tile focus" id="t-plex"><div class="logo" style="color:#e5a00d">plex</div>Plex<small>Biblioteka</small></div>
+      <div class="tile" id="t-netflix"><div class="logo" style="color:#e50914">NETFLIX</div>Netflix<small>W tle · Dark, wstrzymane</small></div>
+      <div class="tile"><div class="logo" style="color:#ff0033">▶ YouTube</div>YouTube<small>&nbsp;</small></div>
+      <div class="tile"><div class="logo" style="color:#9aa0a6">⛭</div>Gry<small>Moonlight</small></div>
+    </div>
+  </div>
+
+  <div class="ov">
+    <!-- 1: narration opens a segment -->
+    <div class="scene on" data-scene="intro">
+      <div class="quest"><div class="kicker">Część 5 z 11</div><div class="title">Home zatrzymuje odcinek, OK wznawia</div></div>
+      <div class="narr" style="left:6%; bottom:9%;">
+        <div class="avatar talk">A</div>
+        <div><div class="who">Prezenter</div>
+          <p><span class="said">Wyjście w trakcie odcinka niczego nie gubi. Kafelek Netflixa pamięta tytuł </span><span class="caret"></span><span class="todo">i to, że odcinek stoi na pauzie.</span></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2: presenter drives the app (injected input), user watches -->
+    <div class="scene" data-scene="demo" style="--c: var(--demo);">
+      <div class="spot" data-anchor="#t-netflix"></div>
+      <div class="ring" data-anchor="#t-netflix"></div>
+      <div class="callout" data-anchor="#t-netflix" data-place="below">
+        <div class="tag"><span class="dot"></span>Pokazuję</div>
+        <h3>Przechodzę na Netflixa i wchodzę</h3>
+        <div class="keys"><div class="key press">→</div><span class="then">potem</span><div class="key wide">OK</div></div>
+        <div class="steps"><div class="pip now"></div><div class="pip"></div><div class="pip"></div><span>krok 1 z 3</span></div>
+      </div>
+      <div class="narr" style="right:5%; top:18%;">
+        <div class="avatar talk">A</div>
+        <div><div class="who">Prezenter</div>
+          <p><span class="said">Patrz na kafelek: ramka przechodzi z Plexa na Netflixa, </span><span class="caret"></span><span class="todo">a OK otwiera go tam, gdzie skończyłeś.</span></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3: user's turn on the physical remote, no countdown: advances when the log shows the press -->
+    <div class="scene" data-scene="you" style="--c: var(--you);">
+      <div class="spot" data-anchor="#t-netflix"></div>
+      <div class="ring" data-anchor="#t-netflix"></div>
+      <div class="pointer" data-anchor="#t-netflix" data-place="pointer">👆</div>
+      <div class="callout side" data-anchor="#t-netflix" data-place="right">
+        <div class="tag"><span class="dot"></span>Twoja kolej · pilot</div>
+        <h3>Wciśnij Home na pilocie, gdy odcinek gra</h3>
+        <div class="keys"><div class="key wide press">HOME</div></div>
+        <div class="steps"><div class="pip done"></div><div class="pip now"></div><div class="pip"></div><span>czekam na naciśnięcie</span></div>
+      </div>
+    </div>
+
+    <!-- 4: the log confirmed the step -->
+    <div class="scene" data-scene="done" style="--c: var(--ok);">
+      <div class="ring" data-anchor="#t-netflix"></div>
+      <div class="cleared" data-anchor="#t-netflix" data-place="center"><div class="burst"></div><div class="check">✓</div></div>
+      <div class="toast" data-anchor="#t-netflix" data-place="below">Pauza potwierdzona · kafelek „W tle · Dark, wstrzymane”</div>
+      <div class="narr" style="left:6%; top:16%;">
+        <div class="avatar">A</div>
+        <div><div class="who">Prezenter</div>
+          <p><span class="said">Dźwięk zgasł od razu, a kafelek mówi, co czeka w tle.</span></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5: the user confirms what they saw -->
+    <div class="scene" data-scene="ask" style="--c: var(--you);">
+      <div class="ring" data-anchor="#t-netflix" style="opacity:.6;"></div>
+      <div class="ask">
+        <div class="tag" style="--c: var(--you);"><span class="dot"></span>Twoja ocena</div>
+        <h3>Czy dźwięk ucichł od razu, a kafelek pokazał tytuł z dopiskiem „wstrzymane”?</h3>
+        <div class="opts"><div class="opt yes">Tak, tak było</div><div class="opt no">Nie, coś innego</div></div>
+        <div class="hint">Odpowiedz w rozmowie (telefon lub drugi ekran). Szczegóły zapiszę w Twoich słowach.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <b>Kolory:</b> złoty = Twoja kolej (fizyczny pilot, krok zalicza się sam, gdy log pokaże naciśnięcie, bez odliczania);
+  niebieski = prezenter pokazuje (agent steruje aplikacją, Ty patrzysz); zielony = krok zaliczony.
+  <b>Elementy:</b> baner części u góry, przyciemnienie z wycięciem i pulsującą ramką na elemencie, dymek z klawiszem pilota i paskiem kroków,
+  transkrypt głosu przy temacie (słowa dopisywane w tempie mowy), karta pytania przy ocenie. Przyciemnienie jest lekkie i znika przy obserwacjach obrazu.
+</div>
+
+<script>
+  const buttons = document.querySelectorAll('.bar button');
+  const scenes = document.querySelectorAll('.scene');
+  buttons.forEach(b => b.addEventListener('click', () => {
+    buttons.forEach(x => x.classList.toggle('on', x === b));
+    scenes.forEach(s => {
+      const on = s.dataset.scene === b.dataset.s;
+      s.classList.toggle('on', on);
+      if (on) s.querySelectorAll('*').forEach(el => { el.style.animation = 'none'; el.offsetHeight; el.style.animation = ''; });
+    });
+  }));
+
+  // Overlay elements follow the element they point at, the way the real overlay follows an anchor rectangle.
+  function place() {
+    const stage = document.querySelector('.stage').getBoundingClientRect();
+    document.querySelectorAll('[data-anchor]').forEach(el => {
+      const r = document.querySelector(el.dataset.anchor).getBoundingClientRect();
+      const x = r.left - stage.left, y = r.top - stage.top, pad = 6;
+      const how = el.dataset.place;
+      el.style.position = 'absolute';
+      if (!how) { Object.assign(el.style, { left: x - pad + 'px', top: y - pad + 'px', width: r.width + 2 * pad + 'px', height: r.height + 2 * pad + 'px' }); }
+      else if (how === 'below') { Object.assign(el.style, { left: x + 'px', top: y + r.height + 22 + 'px' }); }
+      else if (how === 'right') { Object.assign(el.style, { left: x + r.width + 26 + 'px', top: y - 6 + 'px' }); }
+      else if (how === 'pointer') { Object.assign(el.style, { left: x + r.width - 30 + 'px', top: y + r.height - 20 + 'px' }); }
+      else if (how === 'center') { Object.assign(el.style, { left: x + r.width / 2 - 60 + 'px', top: y + r.height / 2 - 60 + 'px' }); }
+    });
+  }
+  window.addEventListener('resize', place);
+  place();
+</script>
+</body>
+</html>

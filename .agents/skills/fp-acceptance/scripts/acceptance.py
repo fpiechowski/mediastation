@@ -23,9 +23,14 @@ Commands:
   focus       bring a process's window to the foreground and verify it (Windows)
   close       post WM_CLOSE to a process's windows and wait for it to exit (Windows)
   foreground  report the foreground window, optionally whether it belongs to --pid (Windows)
-  wait        poll the logs from --since until every --for SPEC has a match, or --timeout; --say, --beep cues
-  say         caption a line on the overlay and, with --voice, speak it
-  overlay     start/stop the caption bar: topmost, never activated, click-through (Windows)
+  wait        show the user's step as a hint and poll the logs from --since until it is done (--for, or --steps
+              one hint after another), or --timeout; --say narrates; --countdown and --beep are the legacy cues
+  press       the presenter presses keys in the app, shown as a hint; refuses unless --to owns the foreground
+  say         narrate a line: its transcript on the overlay, revealed in step with the voice (--voice)
+  banner      title of the feature being shown; hint, a card pointing at an element; ask, a question card;
+  flash       a done or missed burst
+  overlay     start/stop/clear the tutorial overlay: topmost, never activated, click-through, hidden from capture (Windows)
+  screenshot  capture the screen without the overlay, to find the fractions --rect and --point take
   check       assert a window: --expect counts, --forbid-level, --forbid-key, --ordered; an empty window fails
   inventory   list the messages and field paths the runs of one build wrote, to build SPECs from
   next        report the first empty row of a plan's results table (the last table whose first column is #),
@@ -52,7 +57,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -428,10 +433,23 @@ def cue(kind: str, enabled: bool) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# Voice and captions: the channel to a user facing a full-screen app instead of the conversation
+# Overlay, voice and hints: the channel to a user facing a full-screen app instead of the conversation
 # ---------------------------------------------------------------------------
 
 OVERLAY_STATE = Path(os.environ.get("TEMP", "/tmp")) / "fp-acceptance-overlay.json"
+OVERLAY_ACK = OVERLAY_STATE.with_suffix(".ack.json")
+OVERLAY_LOG = OVERLAY_STATE.with_suffix(".log")
+OVERLAY_HOST = Path(__file__).resolve().parent / "overlay" / "overlay.ps1"
+SCENE_PARTS = ("banner", "narration", "hint", "flash", "ask", "countdown")
+REGIONS = ("top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right")
+
+# Words the overlay itself shows around the agent's text, in the user's language.
+LABELS = {
+    "en": {"you": "Your turn", "demo": "Watch", "speaker": "Presenter", "waiting": "waiting for your press", "step": "step {0} of {1}",
+           "done": "Done", "missed": "No press seen", "ask": "Your verdict", "answer": "Answer in the conversation"},
+    "pl": {"you": "Twoja kolej", "demo": "Pokazuję", "speaker": "Prezenter", "waiting": "czekam na naciśnięcie", "step": "krok {0} z {1}",
+           "done": "Gotowe", "missed": "Nie widzę naciśnięcia", "ask": "Twoja ocena", "answer": "Odpowiedz w rozmowie (telefon albo drugi ekran)"},
+}
 
 
 def read_state() -> dict:
@@ -442,9 +460,27 @@ def read_state() -> dict:
 
 
 def write_state(state: dict) -> None:
-    temporary = OVERLAY_STATE.with_suffix(".tmp")
+    temporary = OVERLAY_STATE.with_suffix(f".{os.getpid()}.tmp")
     temporary.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-    os.replace(temporary, OVERLAY_STATE)
+    for _ in range(50):
+        try:
+            os.replace(temporary, OVERLAY_STATE)
+            return
+        except PermissionError:
+            time.sleep(0.02)  # the overlay is reading the file this instant
+    temporary.unlink(missing_ok=True)
+    raise ScriptError(f"cannot replace {OVERLAY_STATE}: the overlay keeps it open")
+
+
+def read_ack() -> dict:
+    for _ in range(10):
+        try:
+            return json.loads(OVERLAY_ACK.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            return {}
+        except (OSError, json.JSONDecodeError):
+            time.sleep(0.02)  # the overlay is replacing the file this instant
+    return {}
 
 
 def pid_alive(pid: int) -> bool:
@@ -470,16 +506,65 @@ def pid_alive(pid: int) -> bool:
 
 
 def overlay_running() -> bool:
-    return pid_alive(int(read_state().get("pid") or 0))
+    # The overlay acknowledges its own pid; a pid alone may since belong to another process.
+    pid = int(read_state().get("pid") or 0)
+    return bool(pid) and read_ack().get("pid") == pid and pid_alive(pid)
 
 
-def caption(text: str, hold: float = 0) -> bool:
+def scene(**changes: object) -> bool:
+    """Set parts of the overlay's scene; a dict part gets a fresh id, None clears it. False when no overlay runs."""
     if not overlay_running():
         return False
     state = read_state()
-    state.update(text=text, until=time.time() + hold if hold > 0 else None)
+    state["seq"] = int(state.get("seq") or 0) + 1
+    for name, value in changes.items():
+        if isinstance(value, dict):
+            value = {"id": state["seq"], "rev": 0, **value}
+        state[name] = value
     write_state(state)
     return True
+
+
+def revise(name: str, **fields: object) -> bool:
+    """Update the part on screen in place (same id, next rev): an active key, a step's status."""
+    if not overlay_running():
+        return False
+    state = read_state()
+    part = state.get(name)
+    if not isinstance(part, dict):
+        return False
+    part.update(fields, rev=int(part.get("rev") or 0) + 1)
+    write_state(state)
+    return True
+
+
+def anchor(rect: str | None = None, point: str | None = None, region: str | None = None) -> dict:
+    """Where a hint points: --rect x,y,w,h or --point x,y in fractions of the screen, or a named --region."""
+    def fractions(text: str, count: int, option: str) -> list[float]:
+        try:
+            values = [float(item) for item in text.split(",")]
+        except ValueError as error:
+            raise ScriptError(f"{option} takes {count} comma-separated numbers: {text}") from error
+        if len(values) != count or not all(0 <= value <= 1 for value in values):
+            raise ScriptError(f"{option} takes {count} fractions of the screen between 0 and 1 (from `screenshot`): {text}")
+        return values
+
+    if rect and point:
+        raise ScriptError("give --rect or --point, not both")
+    if region and region not in REGIONS:
+        raise ScriptError(f"--region is one of {', '.join(REGIONS)}")
+    result: dict = {}
+    if rect:
+        result["rect"] = fractions(rect, 4, "--rect")
+    if point:
+        result["point"] = fractions(point, 2, "--point")
+    if region:
+        result["region"] = region
+    return result
+
+
+def key_labels(text: str | None) -> list[str]:
+    return [item.strip() for item in (text or "").split(",") if item.strip()]
 
 
 SPEAK = (
@@ -490,38 +575,112 @@ SPEAK = (
 )
 
 
-def say(text: str, voice: str | None, hold: float = 0) -> dict:
-    result = {"captioned": caption(text, hold), "spoken": False}
-    if not voice:
-        return result
+def speak_without_overlay(text: str, voice: str) -> dict:
     if sys.platform != "win32":
-        result["reason"] = "speech needs Windows"
-        return result
+        return {"spoken": False, "reason": "speech needs Windows"}
     env = dict(os.environ, FPA_TEXT=text, FPA_VOICE=voice)
     code = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", SPEAK], env=env,
                           capture_output=True, check=False, creationflags=subprocess.CREATE_NO_WINDOW).returncode
-    result["spoken"] = code == 0
-    if code == 3:
-        result["reason"] = f"no installed voice matches {voice}"
-    elif code != 0:
-        result["reason"] = f"speech failed with exit {code}"
+    if code == 0:
+        return {"spoken": True}
+    return {"spoken": False, "reason": f"no installed voice matches {voice}" if code == 3 else f"speech failed with exit {code}"}
+
+
+def narration_ack(narration_id: int, timeout: float) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        ack = read_ack()
+        if str(ack.get("narration")) == str(narration_id):
+            return ack
+        if not overlay_running():
+            return {"reason": "the overlay exited while narrating"}
+        time.sleep(0.1)
+    return {"reason": f"no end of narration within {timeout:.0f}s"}
+
+
+def say(text: str, voice: str | None, hold: float = 6, place: dict | None = None, wait: bool = True) -> dict:
+    """Narrate a line: the overlay shows its transcript and speaks it; without an overlay only the voice remains."""
+    if not overlay_running():
+        result: dict = {"captioned": False, "spoken": False}
+        if voice:
+            result.update(speak_without_overlay(text, voice))
+        return result
+    scene(narration={"text": text, "voice": voice, "hold": hold, **(place or {})})
+    narration_id = read_state()["narration"]["id"]
+    result = {"captioned": True, "spoken": None, "narration": narration_id}
+    if wait:
+        # Polish speech runs at about 13 characters a second; the margin covers a slow voice and the overlay's start.
+        ack = narration_ack(narration_id, 10 + len(text) / 6)
+        result["spoken"] = bool(ack.get("spoken"))
+        if ack.get("reason"):
+            result["reason"] = ack["reason"]
     return result
 
 
 def cmd_say(args: argparse.Namespace) -> tuple[int, dict]:
-    result = say(args.text, args.voice, args.hold)
+    if args.clear:
+        return (0 if scene(narration=None) else 1), {"cleared": overlay_running()}
+    if not args.text:
+        raise ScriptError("say needs the text, or --clear")
+    result = say(args.text, args.voice, args.hold, anchor(args.rect, args.point, args.region))
     ok = result["captioned"] or result["spoken"]
     if not ok and "reason" not in result:
         result["reason"] = "no overlay is running and no --voice was given"
     return (0 if ok else 1), result
 
 
+def scene_result(shown: bool, **result: object) -> tuple[int, dict]:
+    if not shown:
+        return 1, {"shown": False, "reason": "no overlay is running; start it with `overlay start`"}
+    return 0, {"shown": True, **result}
+
+
+def cmd_banner(args: argparse.Namespace) -> tuple[int, dict]:
+    if args.clear or not args.title:
+        return scene_result(scene(banner=None), cleared=True)
+    return scene_result(scene(banner={"title": args.title, "kicker": args.kicker}))
+
+
+def hint_part(args: argparse.Namespace, actor: str, text: str | None = None, keys: list[str] | None = None) -> dict:
+    part: dict = {"actor": actor, "text": text if text is not None else args.text, "keys": keys if keys is not None else key_labels(args.keys),
+                  "status": "waiting", "active": -1, **anchor(args.rect, args.point, args.region)}
+    if getattr(args, "step", None):
+        match = re.fullmatch(r"(\d+)/(\d+)", args.step)
+        if not match or not 1 <= int(match.group(1)) <= int(match.group(2)):
+            raise ScriptError(f"--step is i/n, e.g. 2/3: {args.step}")
+        part["step"] = [int(match.group(1)), int(match.group(2))]
+    if getattr(args, "no_dim", False):
+        part["nodim"] = True
+    return part
+
+
+def cmd_hint(args: argparse.Namespace) -> tuple[int, dict]:
+    if args.clear or not args.text:
+        return scene_result(scene(hint=None), cleared=True)
+    return scene_result(scene(hint=hint_part(args, args.actor)))
+
+
+def cmd_ask(args: argparse.Namespace) -> tuple[int, dict]:
+    if args.clear or not args.text:
+        return scene_result(scene(ask=None), cleared=True)
+    return scene_result(scene(ask={"text": args.text, "options": args.option or [], **anchor(region=args.region)}))
+
+
+def cmd_flash(args: argparse.Namespace) -> tuple[int, dict]:
+    return scene_result(scene(flash={"kind": args.kind, "text": args.text, **anchor(args.rect, args.point)}))
+
+
 def cmd_overlay(args: argparse.Namespace) -> tuple[int, dict]:
     if args.action == "status":
-        return 0, {"running": overlay_running(), "state": str(OVERLAY_STATE)}
+        result = {"running": overlay_running(), "state": str(OVERLAY_STATE)}
+        if OVERLAY_LOG.exists() and OVERLAY_LOG.stat().st_size:
+            result["log"] = str(OVERLAY_LOG)  # errors the overlay survived, or why it exited
+        return 0, result
+    if args.action == "clear":
+        return scene_result(scene(**{name: None for name in SCENE_PARTS}), cleared=True)
     if args.action == "stop":
         if not overlay_running():
-            return 0, {"running": False}
+            return 0, {"running": False, "stopped": False}
         state = read_state()
         state["stop"] = True
         write_state(state)
@@ -529,190 +688,352 @@ def cmd_overlay(args: argparse.Namespace) -> tuple[int, dict]:
         while time.monotonic() < deadline and overlay_running():
             time.sleep(0.1)
         if overlay_running():
-            return 1, {"running": True, "reason": "the caption bar is still up after 5s"}
-        return 0, {"running": False}
-    win32()
+            return 1, {"running": True, "reason": "the overlay is still up after 5s"}
+        return 0, {"running": False, "stopped": True}
+    if sys.platform != "win32":
+        raise ScriptError("the overlay needs Windows")
     if overlay_running():
-        return 0, {"running": True, "pid": read_state().get("pid"), "already": True}
-    write_state({"text": "", "until": None, "stop": False, "pid": 0})
-    # Under `uv run` sys.executable is a venv launcher that starts the real interpreter as a console child; without
-    # a console Windows opens a terminal window that takes the foreground. pythonw.exe never gets a console.
-    base = Path(getattr(sys, "_base_executable", sys.executable))
-    interpreter = base.with_name("pythonw.exe") if base.with_name("pythonw.exe").is_file() else base
-    process = start_detached([str(interpreter), str(Path(__file__).resolve()), "overlay-serve"], os.environ.copy(), str(Path.cwd()))
+        state = read_state()
+        state.update(labels=LABELS[args.lang], capturable=args.capturable)
+        write_state(state)
+        return 0, {"running": True, "pid": state.get("pid"), "already": True}
+    OVERLAY_ACK.unlink(missing_ok=True)
+    if OVERLAY_LOG.exists():
+        # Keep what the last overlay logged: it may say why it is gone.
+        os.replace(OVERLAY_LOG, OVERLAY_LOG.with_suffix(".prev.log"))
+    write_state({"pid": 0, "seq": 0, "stop": False, "labels": LABELS[args.lang], "capturable": args.capturable})
+    # Windows PowerShell hosts WPF and System.Speech; CREATE_NO_WINDOW keeps a console from taking the foreground.
+    command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Sta", "-ExecutionPolicy", "Bypass", "-File", str(OVERLAY_HOST),
+               "-State", str(OVERLAY_STATE), "-Ack", str(OVERLAY_ACK), "-Log", str(OVERLAY_LOG)]
+    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB)
+    except OSError:
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
     state = read_state()
     state["pid"] = process.pid
     write_state(state)
-    # A child that dies at once (no display, a broken interpreter) would otherwise read as a running bar.
-    time.sleep(1)
-    if not overlay_running():
-        return 1, {"running": False, "pid": process.pid, "reason": f"the overlay process exited; try `{interpreter} {Path(__file__).resolve()} overlay-serve` to see why"}
-    return 0, {"running": True, "pid": process.pid}
+    # The first start after a change compiles the overlay, which takes a few seconds.
+    deadline = time.monotonic() + args.timeout
+    while time.monotonic() < deadline:
+        if read_ack().get("ready"):
+            return 0, {"running": True, "pid": process.pid}
+        if process.poll() is not None:
+            break
+        time.sleep(0.2)
+    log = OVERLAY_LOG.read_text(encoding="utf-8-sig", errors="replace").strip() if OVERLAY_LOG.exists() else ""
+    log = "\n".join(line for line in log.splitlines() if line.strip())
+    if process.poll() is None:
+        process.kill()
+    return 1, {"running": False, "pid": process.pid, "reason": log.splitlines()[0] if log else f"the overlay was not ready within {args.timeout}s",
+               "log": str(OVERLAY_LOG) if log else None}
 
 
-def serve_overlay() -> int:
-    """A topmost caption bar that never activates and lets every click through, so no window changes state."""
-    ctypes, wintypes, user32, kernel32, _ = win32()
+# ---------------------------------------------------------------------------
+# Screenshot: where on screen a hint should point
+# ---------------------------------------------------------------------------
+
+
+def png_bytes(width: int, height: int, bgra: bytes) -> bytes:
+    import zlib
+
+    rgb = bytearray(width * height * 3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = bgra[2::4], bgra[1::4], bgra[0::4]
+    stride = width * 3
+    raw = b"".join(b"\x00" + bytes(rgb[row * stride:(row + 1) * stride]) for row in range(height))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
+
+    header = width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes([8, 2, 0, 0, 0])
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
+
+
+def cmd_screenshot(args: argparse.Namespace) -> tuple[int, dict]:
+    ctypes, wintypes, user32, _, _ = win32()
     gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
-    lresult = ctypes.c_ssize_t
-    wndproc_type = ctypes.WINFUNCTYPE(lresult, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
-
-    class WNDCLASSW(ctypes.Structure):
-        _fields_ = [("style", wintypes.UINT), ("lpfnWndProc", wndproc_type), ("cbClsExtra", ctypes.c_int),
-                    ("cbWndExtra", ctypes.c_int), ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HICON),
-                    ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH), ("lpszMenuName", wintypes.LPCWSTR),
-                    ("lpszClassName", wintypes.LPCWSTR)]
-
-    class PAINTSTRUCT(ctypes.Structure):
-        _fields_ = [("hdc", wintypes.HDC), ("fErase", wintypes.BOOL), ("rcPaint", wintypes.RECT),
-                    ("fRestore", wintypes.BOOL), ("fIncUpdate", wintypes.BOOL), ("rgbReserved", ctypes.c_byte * 32)]
-
-    user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-    user32.DefWindowProcW.restype = lresult
-    user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_int,
-                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND, wintypes.HMENU,
-                                       wintypes.HINSTANCE, wintypes.LPVOID]
-    user32.CreateWindowExW.restype = wintypes.HWND
-    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
-    user32.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, wintypes.BYTE, wintypes.DWORD]
-    user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
-    user32.InvalidateRect.argtypes = [wintypes.HWND, ctypes.c_void_p, wintypes.BOOL]
-    user32.BeginPaint.argtypes = [wintypes.HWND, ctypes.POINTER(PAINTSTRUCT)]
-    user32.BeginPaint.restype = wintypes.HDC
-    user32.EndPaint.argtypes = [wintypes.HWND, ctypes.POINTER(PAINTSTRUCT)]
-    user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-    user32.FillRect.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.HBRUSH]
-    user32.DrawTextW.argtypes = [wintypes.HDC, wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(wintypes.RECT), wintypes.UINT]
-    user32.DestroyWindow.argtypes = [wintypes.HWND]
-    user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
-    user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
-    gdi32.CreateFontW.restype = wintypes.HFONT
-    gdi32.CreateSolidBrush.restype = wintypes.HBRUSH
-    gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
-    gdi32.SetTextColor.argtypes = [wintypes.HDC, wintypes.COLORREF]
-    gdi32.SetBkMode.argtypes = [wintypes.HDC, ctypes.c_int]
-
+    handle = ctypes.c_void_p
+    user32.GetDC.restype = handle
+    user32.GetDC.argtypes = [handle]
+    user32.ReleaseDC.argtypes = [handle, handle]
+    gdi32.CreateCompatibleDC.restype = handle
+    gdi32.CreateCompatibleDC.argtypes = [handle]
+    gdi32.CreateCompatibleBitmap.restype = handle
+    gdi32.CreateCompatibleBitmap.argtypes = [handle, ctypes.c_int, ctypes.c_int]
+    gdi32.SelectObject.restype = handle
+    gdi32.SelectObject.argtypes = [handle, handle]
+    gdi32.SetStretchBltMode.argtypes = [handle, ctypes.c_int]
+    gdi32.StretchBlt.argtypes = [handle] + [ctypes.c_int] * 4 + [handle] + [ctypes.c_int] * 4 + [wintypes.DWORD]
+    gdi32.GetDIBits.argtypes = [handle, handle, wintypes.UINT, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+    gdi32.DeleteObject.argtypes = [handle]
+    gdi32.DeleteDC.argtypes = [handle]
+    if not 0.1 <= args.scale <= 1:
+        raise ScriptError("--scale is between 0.1 and 1")
     user32.SetProcessDPIAware()
-    screen_w, screen_h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-    width, height = int(screen_w * 0.8), int(screen_h * 0.16)
-    font = gdi32.CreateFontW(-int(height * 0.32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI")
-    brush = gdi32.CreateSolidBrush(0x00202020)
-    shown = {"text": None, "visible": False}
+    width, height = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+    out_w, out_h = max(1, round(width * args.scale)), max(1, round(height * args.scale))
+    screen = user32.GetDC(None)
+    memory = gdi32.CreateCompatibleDC(screen)
+    bitmap = gdi32.CreateCompatibleBitmap(screen, out_w, out_h)
+    try:
+        gdi32.SelectObject(memory, bitmap)
+        gdi32.SetStretchBltMode(memory, 4)  # HALFTONE
+        # The overlay asks Windows to exclude it from capture, so the image shows the app alone.
+        if not gdi32.StretchBlt(memory, 0, 0, out_w, out_h, screen, 0, 0, width, height, 0x00CC0020):
+            raise ScriptError("the screen could not be copied (a locked or secure desktop?)")
 
-    WS_POPUP, WM_PAINT, WM_TIMER, WM_DESTROY = 0x80000000, 0x000F, 0x0113, 0x0002
-    EX = 0x00000008 | 0x08000000 | 0x00000020 | 0x00080000 | 0x00000080  # topmost, noactivate, transparent, layered, toolwindow
-    SWP = 0x0001 | 0x0002 | 0x0010 | 0x0200  # nosize, nomove, noactivate, noownerzorder
-    HWND_TOPMOST = wintypes.HWND(-1)
+        class BITMAPINFOHEADER(ctypes.Structure):
+            _fields_ = [("biSize", wintypes.DWORD), ("biWidth", ctypes.c_long), ("biHeight", ctypes.c_long), ("biPlanes", wintypes.WORD),
+                        ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD), ("biSizeImage", wintypes.DWORD),
+                        ("biXPelsPerMeter", ctypes.c_long), ("biYPelsPerMeter", ctypes.c_long), ("biClrUsed", wintypes.DWORD), ("biClrImportant", wintypes.DWORD)]
 
-    def current_text() -> str:
-        state = read_state()
-        if state.get("stop"):
-            return "\0stop"
-        until = state.get("until")
-        if until and time.time() > until:
-            return ""
-        return str(state.get("text") or "")
+        info = BITMAPINFOHEADER(biSize=ctypes.sizeof(BITMAPINFOHEADER), biWidth=out_w, biHeight=-out_h, biPlanes=1, biBitCount=32)
+        buffer = ctypes.create_string_buffer(out_w * out_h * 4)
+        if gdi32.GetDIBits(memory, bitmap, 0, out_h, buffer, ctypes.byref(info), 0) != out_h:
+            raise ScriptError("the screen bitmap could not be read")
+    finally:
+        gdi32.DeleteObject(bitmap)
+        gdi32.DeleteDC(memory)
+        user32.ReleaseDC(None, screen)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(png_bytes(out_w, out_h, buffer.raw))
+    return 0, {"path": str(out.resolve()), "width": out_w, "height": out_h, "screen": [width, height],
+               "anchors": "--rect x,y,w,h and --point x,y are fractions: pixel x / width, pixel y / height of this image"}
 
-    def window_proc(hwnd, msg, wparam, lparam):
-        if msg == WM_TIMER:
-            text = current_text()
-            if text == "\0stop":
-                user32.DestroyWindow(hwnd)
-                return 0
-            if text != shown["text"]:
-                shown["text"] = text
-                user32.InvalidateRect(hwnd, None, True)
-            if text and not shown["visible"]:
-                user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
-                shown["visible"] = True
-            elif not text and shown["visible"]:
-                user32.ShowWindow(hwnd, 0)
-                shown["visible"] = False
-            if shown["visible"]:
-                # Re-assert topmost without activation: a full-screen app that is topmost itself would cover a stale order.
-                user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP)
-            return 0
-        if msg == WM_PAINT:
-            paint = PAINTSTRUCT()
-            hdc = user32.BeginPaint(hwnd, ctypes.byref(paint))
-            rect = wintypes.RECT()
-            user32.GetClientRect(hwnd, ctypes.byref(rect))
-            user32.FillRect(hdc, ctypes.byref(rect), brush)
-            gdi32.SelectObject(hdc, font)
-            gdi32.SetTextColor(hdc, 0x00FFFFFF)
-            gdi32.SetBkMode(hdc, 1)
-            rect.left, rect.right = rect.left + 24, rect.right - 24
-            rect.top += int(height * 0.12)
-            user32.DrawTextW(hdc, shown["text"] or "", -1, ctypes.byref(rect), 0x0001 | 0x0010)  # center, wordbreak
-            user32.EndPaint(hwnd, ctypes.byref(paint))
-            return 0
-        if msg == WM_DESTROY:
-            user32.PostQuitMessage(0)
-            return 0
-        return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
-    proc = wndproc_type(window_proc)
-    instance = kernel32.GetModuleHandleW(None)
-    wndclass = WNDCLASSW(lpfnWndProc=proc, hInstance=instance, lpszClassName="FpAcceptanceOverlay")
-    user32.RegisterClassW(ctypes.byref(wndclass))
-    hwnd = user32.CreateWindowExW(EX, "FpAcceptanceOverlay", "fp-acceptance", WS_POPUP, (screen_w - width) // 2,
-                                  screen_h - height - int(screen_h * 0.06), width, height, None, None, instance, None)
-    user32.SetLayeredWindowAttributes(hwnd, 0, 225, 0x2)  # LWA_ALPHA
-    user32.SetTimer(hwnd, 1, 250, None)
-    message = wintypes.MSG()
-    while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
-        user32.TranslateMessage(ctypes.byref(message))
-        user32.DispatchMessageW(ctypes.byref(message))
-    return 0
+# ---------------------------------------------------------------------------
+# Press: the presenter drives the app with injected keys (automatic presentation)
+# ---------------------------------------------------------------------------
+
+VK = {"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "enter": 0x0D, "return": 0x0D, "escape": 0x1B, "esc": 0x1B, "home": 0x24, "end": 0x23,
+      "space": 0x20, "tab": 0x09, "backspace": 0x08, "delete": 0x2E, "insert": 0x2D, "pageup": 0x21, "pagedown": 0x22,
+      "browserback": 0xA6, "browserhome": 0xAC, "playpause": 0xB3, "alt": 0x12, "ctrl": 0x11, "shift": 0x10, "win": 0x5B,
+      **{f"f{n}": 0x6F + n for n in range(1, 13)}}
+EXTENDED = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0xA6, 0xAC, 0xB3}
+GLYPHS = {"left": "←", "right": "→", "up": "↑", "down": "↓", "ok": "OK", "enter": "OK", "back": "Back", "escape": "Back", "home": "Home", "space": "Space"}
+
+
+@dataclass
+class Press:
+    token: str
+    keys: list[int]
+    label: str
+    repeat: int = 1
+    hold_ms: int = 0
+
+
+def parse_press(token: str, mapping: dict[str, str]) -> Press:
+    """KEY[*N][@MS][=Label]: a key or a combination (alt+tab), N presses, held MS ms, the label the overlay shows."""
+    text, _, label = token.partition("=")
+    match = re.fullmatch(r"([A-Za-z0-9+_]+)(?:\*(\d+))?(?:@(\d+))?", text.strip())
+    if not match:
+        raise ScriptError(f"a key is KEY[*N][@MS][=Label], e.g. right*3 or ok@1500: {token}")
+    name, repeat, hold = match.group(1).lower(), int(match.group(2) or 1), int(match.group(3) or 0)
+    resolved = mapping.get(name, name)
+    keys: list[int] = []
+    for part in resolved.split("+"):
+        part = part.strip().lower()
+        if part in VK:
+            keys.append(VK[part])
+        elif re.fullmatch(r"0x[0-9a-f]{1,2}", part):
+            keys.append(int(part, 16))
+        elif len(part) == 1 and part.isalnum():
+            keys.append(ord(part.upper()))
+        else:
+            raise ScriptError(f"unknown key '{part}' in {token}; use a name ({', '.join(sorted(VK))}), a letter, 0xNN, or --map ACTION=KEY")
+    if not 1 <= repeat <= 50 or hold > 10000:
+        raise ScriptError(f"{token}: at most 50 presses and 10000 ms of hold")
+    shown = label.strip() or GLYPHS.get(name) or name.replace("+", " + ").title()
+    if repeat > 1:
+        shown += f" ×{repeat}"
+    return Press(token, keys, shown, repeat, hold)
+
+
+def press_mapping(items: list[str] | None) -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    for item in split_list(items):
+        action, sep, key = item.partition("=")
+        if not sep or not action.strip() or not key.strip():
+            raise ScriptError(f"--map takes ACTION=KEY: {item}")
+        mapping[action.strip().lower()] = key.strip().lower()
+    return mapping
+
+
+def foreground_owner() -> tuple[int, str]:
+    ctypes, wintypes, user32, kernel32, _ = win32()
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return 0, ""
+    pid = window_pid(user32, wintypes, ctypes, hwnd)
+    return pid, process_name(ctypes, wintypes, kernel32, pid)
+
+
+def send_keys(keys: list[int], hold_ms: int) -> None:
+    ctypes, _, user32, _, _ = win32()
+    user32.MapVirtualKeyW.argtypes = [ctypes.c_uint, ctypes.c_uint]
+    for vk in keys:
+        flags = 0x1 if vk in EXTENDED else 0
+        user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0) & 0xFF, flags, None)
+    time.sleep(max(hold_ms, 60) / 1000)
+    for vk in reversed(keys):
+        flags = (0x1 if vk in EXTENDED else 0) | 0x2
+        user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0) & 0xFF, flags, None)
+
+
+def cmd_press(args: argparse.Namespace) -> tuple[int, dict]:
+    win32()
+    presses = [parse_press(token, press_mapping(args.map)) for token in args.keys]
+    targets = split_list(args.to)
+    if not targets:
+        raise ScriptError("--to names the pid or process the keys are for, e.g. --to 4242 --to msedge")
+
+    def on_target() -> tuple[bool, int, str]:
+        pid, name = foreground_owner()
+        return any(target == str(pid) or target.lower() == name.lower() for target in targets), pid, name
+
+    ok, pid, name = on_target()
+    if not ok:
+        # Injected keys go to whatever has the foreground; never type into the conversation or another app.
+        return 1, {"pressed": [], "reason": f"the foreground is {name or '?'} (pid {pid}), not {', '.join(targets)}; nothing was pressed"}
+    labels = [press.label for press in presses]
+    hinted = scene(hint=hint_part(args, "demo", args.text or "", labels)) if args.text is not None or overlay_running() else False
+    time.sleep(args.lead if hinted else 0)
+    mark = now_utc()
+    pressed: list[str] = []
+    for index, press in enumerate(presses):
+        if hinted:
+            revise("hint", active=index)
+        for count in range(press.repeat):
+            ok, pid, name = on_target()
+            if not ok:
+                if hinted:
+                    revise("hint", status="miss", active=index)
+                return 1, {"mark": iso(mark), "pressed": pressed, "reason": f"the foreground moved to {name or '?'} (pid {pid}) before {press.token}; stopped"}
+            send_keys(press.keys, press.hold_ms)
+            if count < press.repeat - 1:
+                time.sleep(args.repeat_gap)
+        pressed.append(press.token)
+        time.sleep(args.gap)
+    if hinted:
+        revise("hint", active=len(presses))
+    return 0, {"mark": iso(mark), "until": iso(now_utc()), "pressed": pressed, "foreground": {"pid": pid, "process": name}, "hinted": hinted}
+
+
+# ---------------------------------------------------------------------------
+# Wait: the user's own press, shown as a hint and judged by the log
+# ---------------------------------------------------------------------------
+
+
+def load_steps(args: argparse.Namespace) -> list[dict]:
+    """One step per hint: --steps FILE (a JSON list, each with `for`), or the --for SPECs as one step."""
+    if not args.steps:
+        if not args.for_:
+            raise ScriptError("wait needs --for SPEC or --steps FILE")
+        return [{"for": args.for_, "text": args.hint, "keys": key_labels(args.keys), **anchor(args.rect, args.point, args.region)}]
+    if args.for_:
+        raise ScriptError("give --for or --steps, not both: each step names its own `for`")
+    try:
+        steps = json.loads(Path(args.steps).read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ScriptError(f"--steps {args.steps} is not a JSON list of steps: {error}") from error
+    if not isinstance(steps, list) or not steps or not all(isinstance(step, dict) and step.get("for") for step in steps):
+        raise ScriptError(f"--steps {args.steps}: a non-empty JSON list of objects, each with `for` (a SPEC or a list of SPECs)")
+    loaded = []
+    for step in steps:
+        keys = step.get("keys") or []
+        loaded.append({"for": [step["for"]] if isinstance(step["for"], str) else list(step["for"]), "text": step.get("text"),
+                       "keys": key_labels(keys) if isinstance(keys, str) else [str(key) for key in keys], "done_text": step.get("done"),
+                       **anchor(step.get("rect") and ",".join(map(str, step["rect"])), step.get("point") and ",".join(map(str, step["point"])), step.get("region"))})
+    return loaded
 
 
 def cmd_wait(args: argparse.Namespace) -> tuple[int, dict]:
     since = resolve_moment(args.since, "--since", args.plan)
-    specs = [parse_spec(text) for text in args.for_]
-    # Whether the instruction reached a user who faces the app: a timeout after a silent channel is not a missed press.
-    delivered = say(args.say, args.voice) if args.say else {"captioned": False, "spoken": False}
+    steps = load_steps(args)
+    for step in steps:
+        step["specs"] = [parse_spec(text) for text in step["for"]]
+    delivered: dict = {"captioned": False, "spoken": False}
+    narration = None
+    if args.say:
+        # With a countdown (legacy) the instruction is heard in full first; otherwise the hint and the voice run together.
+        delivered = say(args.say, args.voice, wait=args.countdown > 0 or not overlay_running())
+        narration = delivered.get("narration")
     sound_errors: list[str] = []
     for remaining in range(int(args.countdown), 0, -1):
-        caption(str(remaining))
+        scene(countdown={"text": str(remaining)})
         sound_errors.append(cue("tick", args.beep) or "")
         time.sleep(0.88)
-    caption(f"▶ {args.say}" if args.say else "▶")
+    if args.countdown > 0:
+        scene(countdown={"text": "▶"})
     sound_errors.append(cue("go", args.beep) or "")
     delivered["beep"] = bool(args.beep) and not any(sound_errors)
     if any(sound_errors):
         delivered["beep_error"] = next(error for error in sound_errors if error)
     started = time.monotonic()
-    deadline = started + args.timeout
-    while True:
-        entries = window(read_entries(args.logs, args.ts_key), since, None)
-        found = {spec.text: [entry for entry in entries if matches(spec, entry.data)] for spec in specs}
-        if all(found.values()):
-            break
-        if time.monotonic() >= deadline:
-            caption(f"✗ {args.say}" if args.say else "✗")
-            cue("timeout", args.beep)
-            return 1, {
-                "found": False,
-                "waited_s": round(time.monotonic() - started, 1),
-                "missing": [text for text, hits in found.items() if not hits],
-                "seen": [entry.raw for entry in entries[-args.max_lines:]],
-                "cue": delivered,
-            }
-        time.sleep(args.poll)
-    caption(f"✓ {args.say}" if args.say else "✓")
-    cue("found", args.beep)
+    after = since
+    done: list[dict] = []
+    for number, step in enumerate(steps, 1):
+        # The narration's transcript already carries --say; the card shows only the step's own text and keys.
+        text = step["text"] or ""
+        part = {"actor": "user", "text": text, "keys": step["keys"], "status": "waiting", "active": -1,
+                **{key: step[key] for key in ("rect", "point", "region") if key in step}}
+        if len(steps) > 1:
+            part["step"] = [number, len(steps)]
+        if args.no_dim:
+            part["nodim"] = True
+        hinted = scene(hint=part, countdown=None) if (text or step["keys"]) else scene(countdown=None)
+        delivered["hinted"] = delivered.get("hinted", False) or bool(hinted and (text or step["keys"]))
+        deadline = time.monotonic() + args.timeout
+        while True:
+            entries = window(read_entries(args.logs, args.ts_key), after, None)
+            found = {spec.text: [entry for entry in entries if matches(spec, entry.data)] for spec in step["specs"]}
+            if all(found.values()):
+                break
+            if time.monotonic() >= deadline:
+                revise("hint", status="miss")
+                scene(flash={"kind": "miss"})
+                cue("timeout", args.beep)
+                if narration is not None and delivered.get("spoken") is None:
+                    delivered["spoken"] = bool(read_ack().get("spoken")) if str(read_ack().get("narration")) == str(narration) else None
+                return 1, {
+                    "found": False,
+                    "step": number,
+                    "steps_done": done,
+                    "waited_s": round(time.monotonic() - started, 1),
+                    "missing": [text for text, hits in found.items() if not hits],
+                    "seen": [entry.raw for entry in entries[-args.max_lines:]],
+                    "cue": delivered,
+                }
+            time.sleep(args.poll)
+        last = max(hits[0].ts for hits in found.values())
+        done.append({"step": number, "first": iso(min(hits[0].ts for hits in found.values())), "lines": [hits[0].raw for hits in found.values()]})
+        revise("hint", status="done")
+        scene(flash={"kind": "done", "text": step.get("done_text")})
+        cue("found", args.beep)
+        # The next step looks only after this one's match, so one press never completes two steps.
+        after = last + timedelta(microseconds=1)
+        if number < len(steps):
+            time.sleep(args.step_pause)
     # Settle so a second, unwanted entry from the same act lands before the caller checks the window.
     if args.settle > 0:
         time.sleep(args.settle)
-    first = min(hits[0].ts for hits in found.values())
-    return 0, {
+    if narration is not None and delivered.get("spoken") is None:
+        ack = read_ack()
+        delivered["spoken"] = bool(ack.get("spoken")) if str(ack.get("narration")) == str(narration) else None
+    first = min(parse_ts(step["first"]) for step in done)  # type: ignore[type-var]
+    result = {
         "found": True,
         "waited_s": round(time.monotonic() - started, 1),
-        "first": iso(first),
+        "first": iso(first),  # type: ignore[arg-type]
         "until": iso(now_utc()),
-        "lines": [hits[0].raw for hits in found.values()],
+        "lines": [line for step in done for line in step["lines"]],
         "cue": delivered,
     }
+    if len(steps) > 1:
+        result["steps"] = done
+    return 0, result
 
 
 # ---------------------------------------------------------------------------
@@ -996,7 +1317,7 @@ def front_value(lines: list[str], key: str) -> str | None:
     return None
 
 
-ACTORS = {"agent", "user-hardware", "observation"}
+ACTORS = {"agent", "agent-input", "user-hardware", "observation"}
 # `row:S1`, not `@S1`: PowerShell reads an unquoted @name as splatting and passes nothing.
 ROW_REF = re.compile(r"^row:([^.\s]+)(?:\.(since|until))?$")
 
@@ -1033,8 +1354,10 @@ def row_problems(cells: list[str]) -> list[str]:
     if actor != "observation" and assertion in {"", "—", "-"}:
         problems.append(f"{row_id}: no Assertion")
     # A check script that cues the user itself stands in for `wait --for`.
-    if actor == "user-hardware" and "--for" not in assertion and not re.search(r"\.(ps1|py|sh|cmd|bat)\b", assertion):
-        problems.append(f"{row_id}: a user-hardware row names no `wait --for` SPEC")
+    if actor == "agent-input" and "press" not in assertion:
+        problems.append(f"{row_id}: an agent-input row names no `press` keys")
+    if actor == "user-hardware" and "--for" not in assertion and "--steps" not in assertion and not re.search(r"\.(ps1|py|sh|cmd|bat)\b", assertion):
+        problems.append(f"{row_id}: a user-hardware row names no `wait --for` SPEC or `--steps` file")
     for _, quoted in QUOTED_SPEC.findall(assertion.replace("\\|", "|")):
         try:
             parse_spec(quoted[1:-1])
@@ -1314,18 +1637,42 @@ def build_parser() -> argparse.ArgumentParser:
     foreground = commands.add_parser("foreground", help="report the foreground window")
     foreground.add_argument("--pid", type=int, help="exit 1 unless the foreground window belongs to this pid")
 
-    wait = commands.add_parser("wait", help="poll the logs until every --for SPEC has a match")
+    def place(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--rect", help="x,y,w,h of the element the hint is about, in fractions of the screen (see `screenshot`)")
+        sub.add_argument("--point", help="x,y of the spot the hint is about, in fractions of the screen")
+        sub.add_argument("--region", choices=REGIONS, help="where the card stands when it points at nothing")
+
+    wait = commands.add_parser("wait", help="show the user's step as a hint and poll the logs until it is done")
     wait.add_argument("--since", required=True, help="ISO time, usually a mark, or row:ROW with --plan")
     wait.add_argument("--plan", help="plan whose results rows row:ROW refers to")
-    wait.add_argument("--for", dest="for_", action="append", required=True, help="SPEC to wait for; repeat for more")
-    wait.add_argument("--timeout", type=float, default=60, help="seconds before giving up (default 60)")
+    wait.add_argument("--for", dest="for_", action="append", help="SPEC to wait for; repeat for more (one step)")
+    wait.add_argument("--steps", help="JSON list of steps, each {for, text, keys, rect|point|region, done}: one hint per step, "
+                                      "each completed by its own entry after the previous one")
+    wait.add_argument("--hint", help="the step's text on the hint card (default: --say)")
+    wait.add_argument("--keys", help="comma-separated keycaps the hint shows, e.g. 'Home' or '→,OK'")
+    place(wait)
+    wait.add_argument("--no-dim", action="store_true", help="do not darken the screen around --rect/--point (for an observation of the picture)")
+    wait.add_argument("--timeout", type=float, default=60, help="seconds per step before giving up (default 60)")
     wait.add_argument("--settle", type=float, default=2, help="seconds to keep waiting after the match (default 2)")
-    wait.add_argument("--say", help="the instruction, spoken (with --voice) and captioned on the overlay before the countdown")
-    wait.add_argument("--voice", help="installed voice culture or name, e.g. pl-PL; omit for captions only")
+    wait.add_argument("--step-pause", type=float, default=1.2, help="seconds between a step's done burst and the next hint (default 1.2)")
+    wait.add_argument("--say", help="narration, spoken (with --voice) with its transcript on the overlay")
+    wait.add_argument("--voice", help="installed voice culture or name, e.g. pl-PL; omit for the transcript only")
     wait.add_argument("--beep", action="store_true", help="sound cues: ticks, a long go tone, a rising tone on a match, a low tone on timeout")
-    wait.add_argument("--countdown", type=float, default=0, help="seconds of ticks before the go tone (default 0)")
+    wait.add_argument("--countdown", type=float, default=0, help="legacy mode: seconds of ticks before the go tone (default 0, none)")
     wait.add_argument("--poll", type=float, default=0.25, help=argparse.SUPPRESS)
     logs(wait)
+
+    press = commands.add_parser("press", help="the presenter presses keys in the app, shown as a hint (automatic presentation)")
+    press.add_argument("keys", nargs="+", help="KEY[*N][@MS][=Label]: a key name, letter, 0xNN, a combination (alt+tab) "
+                                               "or an action from --map; *N presses, @MS held, =Label shown on the keycap")
+    press.add_argument("--to", action="append", required=True, help="pid or process name that must own the foreground; repeat for more")
+    press.add_argument("--map", action="append", help="ACTION=KEY, e.g. ok=enter,back=escape,home=home; repeat or comma-separate")
+    press.add_argument("--text", help="what the presenter is doing, on the hint card")
+    place(press)
+    press.add_argument("--no-dim", action="store_true", help="do not darken the screen around --rect/--point")
+    press.add_argument("--lead", type=float, default=1.0, help="seconds the hint shows before the first key (default 1)")
+    press.add_argument("--gap", type=float, default=0.9, help="seconds after each key so the viewer sees what it did (default 0.9)")
+    press.add_argument("--repeat-gap", type=float, default=0.25, help="seconds between the presses of KEY*N (default 0.25)")
 
     check = commands.add_parser("check", help="assert a window of the logs")
     check.add_argument("--since", required=True, help="ISO time, inclusive; or row:ROW (that row's recorded since) with --plan")
@@ -1349,14 +1696,48 @@ def build_parser() -> argparse.ArgumentParser:
     inventory.add_argument("--level-key", default="level", help="level key (default level)")
     logs(inventory)
 
-    say_parser = commands.add_parser("say", help="caption a line on the overlay and speak it")
-    say_parser.add_argument("text")
-    say_parser.add_argument("--voice", help="installed voice culture or name, e.g. pl-PL; omit for the caption only")
-    say_parser.add_argument("--hold", type=float, default=0, help="seconds the caption stays (default: until the next one)")
+    say_parser = commands.add_parser("say", help="narrate a line: the transcript on the overlay, spoken with --voice")
+    say_parser.add_argument("text", nargs="?")
+    say_parser.add_argument("--voice", help="installed voice culture or name, e.g. pl-PL; omit for the transcript only")
+    say_parser.add_argument("--hold", type=float, default=6, help="seconds the transcript stays after the voice ends (default 6; -1 until the next)")
+    place(say_parser)
+    say_parser.add_argument("--clear", action="store_true", help="take the transcript off the screen")
 
-    overlay = commands.add_parser("overlay", help="start, stop or query the caption overlay (Windows)")
-    overlay.add_argument("action", choices=["start", "stop", "status"])
-    commands.add_parser("overlay-serve")
+    banner = commands.add_parser("banner", help="title of the feature being shown, across the top of the screen")
+    banner.add_argument("title", nargs="?")
+    banner.add_argument("--kicker", help="small line above the title, e.g. 'Part 3 of 11'")
+    banner.add_argument("--clear", action="store_true")
+
+    hint = commands.add_parser("hint", help="a hint card pointing at an element, without waiting for anything")
+    hint.add_argument("text", nargs="?")
+    hint.add_argument("--actor", choices=["user", "demo"], default="user", help="user: the user's turn (gold); demo: the presenter acts (cyan)")
+    hint.add_argument("--keys", help="comma-separated keycaps, e.g. '→,OK'")
+    hint.add_argument("--step", help="i/n: progress pips")
+    place(hint)
+    hint.add_argument("--no-dim", action="store_true")
+    hint.add_argument("--clear", action="store_true")
+
+    ask = commands.add_parser("ask", help="a question card while the user answers in the conversation")
+    ask.add_argument("text", nargs="?")
+    ask.add_argument("--option", action="append", help="an answer shown on the card; repeat for more")
+    ask.add_argument("--region", choices=REGIONS, default="bottom-right")
+    ask.add_argument("--clear", action="store_true")
+
+    flash = commands.add_parser("flash", help="a done or missed burst, with an optional line")
+    flash.add_argument("kind", choices=["done", "miss"])
+    flash.add_argument("--text")
+    flash.add_argument("--rect")
+    flash.add_argument("--point")
+
+    overlay = commands.add_parser("overlay", help="start, stop, clear or query the tutorial overlay (Windows)")
+    overlay.add_argument("action", choices=["start", "stop", "clear", "status"])
+    overlay.add_argument("--lang", choices=sorted(LABELS), default="en", help="language of the overlay's own words (default en)")
+    overlay.add_argument("--capturable", action="store_true", help="show the overlay in screenshots too, to check its look (default: hidden from capture)")
+    overlay.add_argument("--timeout", type=float, default=40, help="seconds for the overlay to come up; the first start compiles it (default 40)")
+
+    shot = commands.add_parser("screenshot", help="capture the screen without the overlay, to find where a hint points")
+    shot.add_argument("--out", required=True, help="PNG path")
+    shot.add_argument("--scale", type=float, default=0.5, help="size of the image relative to the screen (default 0.5)")
 
     nxt = commands.add_parser("next", help="first empty row of the results table")
     nxt.add_argument("plan")
@@ -1390,15 +1771,14 @@ def build_parser() -> argparse.ArgumentParser:
 HANDLERS = {
     "mark": cmd_mark, "launch": cmd_launch, "focus": cmd_focus, "close": cmd_close, "foreground": cmd_foreground,
     "wait": cmd_wait, "check": cmd_check, "inventory": cmd_inventory, "say": cmd_say, "overlay": cmd_overlay, "next": cmd_next, "fill": cmd_fill,
-    "new-pass": cmd_new_pass, "meta": cmd_meta,
+    "new-pass": cmd_new_pass, "meta": cmd_meta, "press": cmd_press, "banner": cmd_banner, "hint": cmd_hint, "ask": cmd_ask, "flash": cmd_flash,
+    "screenshot": cmd_screenshot,
 }
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command == "overlay-serve":
-        return serve_overlay()
     try:
         code, result = HANDLERS[args.command](args)
     except ScriptError as error:

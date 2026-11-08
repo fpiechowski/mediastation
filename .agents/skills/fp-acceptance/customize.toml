@@ -41,9 +41,22 @@ forbidden_levels = "warn,error"
 # Seconds `wait` gives the user to make a physical act before asking.
 input_timeout_seconds = 60
 
-# Installed speech voice (culture such as "pl-PL", or a voice name) for spoken instructions and verdicts.
-# Empty: captions on the overlay only.
+# Installed speech voice (culture such as "pl-PL", or a voice name) for narration, instructions and verdicts.
+# Empty: the transcript on the overlay only.
 voice = ""
+
+# How a run presents, unless the plan's `mode` says otherwise:
+#   "auto"   the agent narrates and drives the app with injected keys; the user presses only what proves their
+#            device, guided by a hint without countdown, and confirms each feature;
+#   "legacy" the user makes every press, after their "start" and a countdown.
+mode = "auto"
+
+# The app's actions as keys for `press` in auto mode, ACTION=KEY (names from `acceptance.py press --help`),
+# e.g. "ok=enter". Plans then name presses by action: `press right*2 ok`.
+press_map = []
+
+# Processes besides the app that may own the foreground while the agent presses (e.g. a browser the app drives).
+press_targets = []
 
 # A step run after the user's verdict is recorded, before the hand-over (e.g. "commit the plan"). Empty: none.
 on_complete = ""
