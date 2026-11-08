@@ -1,6 +1,6 @@
 # Netflix by D-pad — entries w kolejności budowy. tickets.py reads it.
 # Maszyna inception: UM760 (MEDIASTATION / F7BSI / EliteMini Series).
-# Pomiar: 1 (w tle) → 24. Warunki wejścia: 2 → 3. Tracer: 6 → 7, po 3, 4 i 5; dalej jeden tor 8 → 23. 25 sweep. 26 → 31 remediacja po retro (2026-11-05): jeden tor 26 → 27 → 28, obok 29 i 32, 30 → 31 na końcu.
+# Pomiar: 1 (w tle) → 24. Warunki wejścia: 2 → 3. Tracer: 6 → 7, po 3, 4 i 5; dalej jeden tor 8 → 23. 25 sweep. 26 → 31 remediacja po retro (2026-11-05): jeden tor 26 → 27 → 28, obok 29 i 32, 30 → 31 na końcu. 33–36 po przerwanym odbiorze (2026-11-07). 37 → 39 i obok 38 po retro wersji 3 (2026-11-08).
 
 [[entry]]
 id = 1
@@ -437,3 +437,41 @@ after = []
 hitl = false
 risk = "low"
 references = ["epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, Wyniki P0 (P0.4)", "architecture-mediastation/architecture-mediastation.md, AD-11 (`cdpPort` 9220–9239)"]
+
+# Remediacja po retro wersji 3 (2026-11-08, verdict accepted-with-open-items): A18 → 37, A19 → 38, A20 + A21 → 39. 37 pierwszy, bo jego kontrola scalenia pilnuje zmian w `tools/` wpisu 39; 38 obok (tylko `tests/`). Wszystkie przed kolejnym odbiorem.
+
+[[entry]]
+id = 37
+type = "story"
+title = "Samotesty modułu kontroli znów przechodzą na master i biegną przy każdym scaleniu zmiany w `tools/`"
+description = "Retro A18, R6, DW-140 (część o uruchamianiu). Na `master` (`21ea7e1`) `tools/check-checks-module.ps1` kończy się kodem 1: `single-source` widzi funkcje modułu zdefiniowane poza nim w samotestach `tools/check-dpad-title-steps.ps1:75,77` i `tools/check-watch-keys-prompt.ps1:116-181` (zaślepki `Note`, `Add-Jsonl`, `Wait-For`, `Get-RunEntries`, `Send-Key`, `Save-Evidence`), a `lock-callers` nie zna `Stop-NotStarted`, którym `tools/bug23-monitor.ps1:1583` poprawnie zatrzymuje się na powodzie z `Wait-ForegroundLock`; `tools/check-run-entries.ps1` kończy się kodem 1 z tego samego powodu (`Get-RunEntries` w `check-watch-keys-prompt.ps1`). To nie błąd w działaniu, tylko strażnik, którego nic nie uruchamia przy scaleniu. Wpis wybiera jedną z dwóch dróg z retro i zapisuje wybór w planie: strażnik rozpoznaje samotesty (jawny znacznik albo lista w jednym miejscu) i nie liczy ich zaślepek, albo samotesty biorą funkcje z modułu i nadpisują tylko to, co muszą; w obu przypadkach zwykły skrypt `tools/check-*.ps1` z kopią funkcji modułu nadal jest problemem. `lock-callers` przyjmuje zatrzymanie na powodzie przez `Stop-NotStarted` (albo przez nazwaną listę takich funkcji), bez osłabienia dla skryptów, które powód pomijają. W zakresie: nowa pozycja w `merge_checks` w `_bmad/custom/fp-orchestrator.toml`: gdy gałąź zmienia `tools/*.ps1`, `tools/*.psm1` albo `tools/check-netflix-dpad/`, oba samotesty w Windows PowerShell 5.1 i w pwsh 7, każdy z kodem 0. Poza zakresem: reguła w AGENTS.md, że nowe skrypty importują `MediaStation.Checks.psm1` (retro A13, `bmad-project-context`); DW-140 dostaje aktualizację, że bramka scalenia jest, a zamyka go dopiero A13. Produkt bez zmian."
+verify = "Na bieżącej maszynie `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1` kończą się kodem 0 w `powershell -NoProfile -ExecutionPolicy Bypass -File` i w `pwsh -NoProfile -File`. Przypadek negatywny opisany w planie (tymczasowy skrypt `tools/check-*.ps1` z kopią `Note` albo `Get-RunEntries` i wywołanie `Wait-ForegroundLock` bez zatrzymania na powodzie, potem usunięty) daje kod 1 z oboma problemami. Pozostałe samotesty (`tools/check-dpad-verdict.ps1`, `tools/check-watch-keys-prompt.ps1`, `tools/check-dpad-title-steps.ps1`, `tools/bug23-monitor.ps1 -SelfTest`) nadal kod 0. `_bmad/custom/fp-orchestrator.toml` ma nową pozycję `merge_checks`, a plik przechodzi parser TOML. Wpis nie uruchamia żywych kontroli Netflixa."
+covers = []
+after = []
+hitl = false
+risk = "medium"
+references = ["epic-netflix-dpad/epic-netflix-dpad-retrospective.md, R6, P2, A18", "deferred-work.md, DW-140", "_bmad/custom/fp-orchestrator.toml, merge_checks"]
+
+[[entry]]
+id = 38
+type = "bug"
+title = "Test `Smoke_without_watch_fails_at_the_navigation_deadline_and_closes_the_browser` nie pada pod obciążeniem pełnego `dotnet test`"
+description = "Retro A19, R7, DW-149: w pełnym `dotnet test` na UM760 ten jeden test był czerwony w 3 z 4 przebiegów (`navigationTimeout` zamiast `errorScreen`), a sam przechodzi, więc bramka scalenia jest niestabilna. Odtworzenie, hipoteza przyczyny (wyścig sztucznego czasu z obsługą ekranu `error`, niepotwierdzony) i kryteria w pliku buga. Bez żywej maszyny. Zamyka DW-149."
+verify = "Kryteria pliku buga: przyczyna z odtworzeniem, które przed zmianą daje porażkę, a po niej zero porażek w tej samej liczbie powtórzeń; 5 kolejnych pełnych `dotnet test` na bieżącej maszynie z kodem 0; albo dowód, że zmiana nie jest potrzebna."
+covers = []
+after = []
+hitl = false
+risk = "medium"
+references = ["epic-netflix-dpad/epic-netflix-dpad-retrospective.md, R7, P5, A19", "deferred-work.md, DW-149", "epic-netflix-dpad/tickets/bug-na-watch-pierwsze-ok-nie-pauzuje-a-strzaki-nie-przewijaja-w-plan.md, Independent review"]
+
+[[entry]]
+id = 39
+type = "story"
+title = "Krok 17 kontroli D-pada obsługuje bramkę profili po wyczyszczeniu ciasteczek, a rejestrator klawiszy zapisuje modyfikatory i `repeat`"
+description = "Retro A20 (R8, DW-113) i A21 (R3, DW-153), połączone, bo dotykają tej samej kontroli i dzielą jej żywe przebiegi. Część 1, krok 17 (`tools/check-netflix-dpad/steps-16-17-home-restart.ps1`): po `Network.clearBrowserCookies` i `/browse` Netflix czasem pokazuje bramkę profili zamiast logowania, więc `Wait-PageScreen` przerywa cały przebieg (`[17] run aborted: login: no pageScreen error within 25 s`; 4 wystąpienia: `20261101-115628`, `20261101-072538`, `20261108-025419`, `20261108-034228`). Wpis najpierw zapisuje w planie, co pokazują te dowody (dokumenty, kolejność `pageScreen`). Potem krok traktuje `pageScreen profiles` po wyczyszczeniu jak stan: ponawia raz wyczyszczenie i `/browse`; gdy przyjdzie `error`, sprawdza logowanie jak dziś; gdy znów `profiles`, podkrok logowania nie przerywa przebiegu, tylko daje lukę z powodem, którą werdykt wypisuje osobną linią i liczy jak `noGate` i `promptGaps` (kod 2 bez problemów; decyzja epiki 2026-11-05). To, czego krok dowodzi przy ekranie logowania (ring na `continue-button`, bez kliku, bez fokusu w polu), się nie zmienia, a inny ekran niż `error` i `profiles` nadal jest problemem. Sygnał (retro A25): `measurements.jsonl` zapisuje, którą drogą poszedł krok (`error`, `profiles` po ponowieniu, luka). Część 2, rejestrator (`tools/check-netflix-dpad/helpers.ps1`, `Install-Recorder`, `Get-KeysBreakdown`): każdy wpis `msKeys` dostaje modyfikatory (`ctrl`, `alt`, `shift`, `meta`) i `repeat`, a rozbicie w problemie i rekordzie `page-keys` je pokazuje; `isTrusted` jest prawdziwe także dla CDP `Input.dispatchKeyEvent`, więc plan to nazywa, a rozbicie go nie przedstawia jako dowodu źródła. `web/page/drivers/netflix/check-recorder.test.ts` pokrywa nowe pola. Kolejność kroków, inne asercje i produkt bez zmian. Zamyka DW-113 i DW-153; DW-126 i DW-150 zostają otwarte do następnego wystąpienia."
+verify = "Test bez Netflixa (wzór `tools/check-dpad-title-steps.ps1`, nowy albo rozszerzony samotest) pokrywa krok 17: `error` od razu (sprawdzenie jak dziś), `profiles` potem `error` po ponowieniu (sprawdzenie jak dziś), `profiles` dwa razy (luka, bez przerwania, kod 2 bez problemów), inny ekran (problem); nowy samotest trafia do pozycji `merge_checks` dla kontroli D-pada w `_bmad/custom/fp-orchestrator.toml`. W `web/` `npm run contracts` i `npm test` przechodzą, w tym `check-recorder.test.ts` z modyfikatorami i `repeat`. Kontrole scalenia z wpisu 37 kod 0. Na bieżącej maszynie 3 kolejne pełne przebiegi `tools/check-netflix-dpad.ps1` kończą się kodem 0 albo kodem 2 wyłącznie z `noGate`, `promptGaps` lub nowej luki logowania, bez przerwania w kroku 17, a plan ma ścieżki dowodów i drogę kroku 17 w każdym; gdy bramka profili po wyczyszczeniu się nie pojawi, ta gałąź ma nie dotyczy z powodem, a dowodem jest samotest. Gdy żywy przebieg nie może ruszyć (brak sesji Netflixa, `limit`, blokada pomiaru): nie dotyczy z powodem, a 3 przebiegi przechodzą do S3 kolejnego odbioru."
+covers = []
+after = [37]
+hitl = false
+risk = "medium"
+references = ["epic-netflix-dpad/epic-netflix-dpad-retrospective.md, R3, R8, P3, A20, A21, A25", "deferred-work.md, DW-113, DW-126, DW-150, DW-153", "epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md, Weryfikacja przed scaleniem, Independent review"]

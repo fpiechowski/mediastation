@@ -45,7 +45,8 @@ Wyszukiwanie w Netflixie (J3) przechodzi pilotem, bez wycieku wpisanego tekstu; 
 - Własne `SendInput` mają znacznik w `dwExtraInfo`; flagi `LLKHF_INJECTED` samej w sobie hook nie ignoruje (AD-8).
 - Wskaźnik nigdy nie jest połykany poza kliknięciem poza OSK w trybie `osk` (AD-8).
 - Repo jest publiczne: fixture'y i dowody bez wpisanego tekstu prawdziwych wyszukiwań, danych konta i nazw profili.
-- Żywą maszynę (MediaStation, Edge na 9222, foreground, konto Netflix) prowadzi naraz jedna sesja (AGENTS.md).
+- Żywą maszynę (MediaStation, Edge na `cdpPort` kafelka `netflix` z `apps.json`, domyślnie 9224 od 7.36, foreground, konto Netflix) prowadzi naraz jedna sesja (AGENTS.md).
+- Późny autofokus Netflixa na świeżym `/search` zostaje bez zmian: driver nie zdejmuje fokusu z pola, a `focusin` po pierwszym `screen` to prawdziwe `true`, więc otwiera OSK (AD-6, R1; przegląd niezależny 7.35, retro epic-netflix-dpad R4).
 
 ## Done when
 
@@ -89,3 +90,4 @@ Okno OSK w `Shell/`, tryb `osk` w InputHub, `TextSink` (`web` w BrowserHost, `fo
 - Decision (2026-11-06 (auto), inception): spike backlogu 16 (`_bmad-output/backlog/spike-epic-osk-deferred-risks.md`) przechodzi w wpisy tej epiki: DW-6 → 10, DW-10 → 7, DW-11 i DW-22 → 6, DW-17 → 3, DW-25 → 2. Zamknięcie spike'u jako `dropped` należy do sesji, która prowadzi tablicę.
 - Deferred (2026-11-06 (auto), inception): DW-111 (zamknięcie OSK zaraz po ostatniej literze, ring na starej karcie) i część DW-40 o OSK nad kioskiem na TV sprawdza odbiór tej epiki na UM760.
 - Assumption: bez `plan_checkpoint` i `done_checkpoint`, bo epika idzie bez nadzoru (2026-11-06 (auto)).
+- Correction (2026-11-08 (auto), Sofia, retro epic-netflix-dpad A22): Constraints mówiły „Edge na 9222”; od 7.36 kafelek `netflix` używa `cdpPort` z `apps.json`, domyślnie 9224, bo 9222 trzyma klient agenta. Dopisane ograniczenie o późnym autofokusie `/search` (AD-6, R1) potwierdza Decision z 2026-11-06 (DW-109), niczego w niej nie zmienia.
