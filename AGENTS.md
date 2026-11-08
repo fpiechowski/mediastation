@@ -1,5 +1,10 @@
 # Project instructions
 
+## Languages
+
+- At the start of a session read `_bmad/custom/languages.toml`; it is the only place that says which language to use for what (conversation with the user, git, BMad artifacts, other documentation, code and comments). Apply it to everything you write, and do not guess from the language of earlier files or messages. If the file and an older note disagree, the file wins.
+- Since 2026-11-07: conversation Polish; git English; BMad artifacts Polish; other documentation English; code and comments English. Existing text is not rewritten for this; change a file's language only when you edit it for another reason and the change is small.
+
 ## Current machine
 
 - Before any verification, plan or document that names a machine, identify the one you are on; never assume it from this file or from earlier notes. Run `powershell -NoProfile -Command "$env:COMPUTERNAME; (Get-CimInstance Win32_BaseBoard).Product; (Get-CimInstance Win32_ComputerSystem).Model"` and record the result in the plan.

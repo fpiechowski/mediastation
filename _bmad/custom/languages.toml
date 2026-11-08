@@ -1,0 +1,22 @@
+# Language policy of the project. Every agent session reads this file at start
+# (AGENTS.md, "Languages") and applies it to what it writes.
+# Values are language names in English. Change a value here, nowhere else.
+
+[languages]
+# Chat with the user: replies, questions, notify_user messages.
+conversation = "Polish"
+# Git: commit messages, branch names, tag and PR titles/bodies.
+git = "English"
+# BMad artifacts: briefs, PRD, UX, architecture, initiative/epic/ticket files
+# (titles, descriptions, Notes), plans, retros, acceptance plans and handoffs
+# to the user.
+bmad_artifacts = "Polish"
+# All other documentation: README, docs/, tool help, research notes outside BMad.
+documentation = "English"
+# Source code: identifiers, comments, log messages, test names, script output.
+code = "English"
+
+# Agent-to-agent traffic (delegate prompts, [delegate-handoff] reports) follows
+# the language of the artifact it is about: bmad_artifacts for BMad work.
+# Fixed keywords and field names (Status:, Open, Done when, hitl, verify, (auto))
+# stay as they are in every language.
