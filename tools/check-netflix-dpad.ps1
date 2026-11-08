@@ -15,7 +15,7 @@
 
     The check is strictly separate from the product: CDP connections with `Runtime.evaluate`, for the raw keys of steps 7
     and 8 only `Input.dispatchKeyEvent`, and for the probe only `Input.insertText`, `Page.navigate` and, at the end of step 17,
-    `Network.clearBrowserCookies` on the copy; never `Runtime.enable`. In step 11g2 the probe delivers `osk` itself, because nothing in the product sends it before epic-osk. In step 14 the probe also reads the `data-uia` of the player's buttons and stops a click on a skip or next-episode button, and in step 14g it calls `__msBridge` the way a foreign page can; in step 15 the probe alone
+    `Network.clearBrowserCookies` on the copy (once more after a profile gate); never `Runtime.enable`. In step 11g2 the probe delivers `osk` itself, because nothing in the product sends it before epic-osk. In step 14 the probe also reads the `data-uia` of the player's buttons and stops a click on a skip or next-episode button, and in step 14g it calls `__msBridge` the way a foreign page can; in step 15 the probe alone
     uses `netflix...seek`, watches the player and clicks `watch-credits-seamless-button`. Keys of the remote are injected with `keybd_event`, using the
     codes of the user's `input.json`. The mouse is `SetCursorPos` and `mouse_event`. Outside step 2 a profile on the gate is picked
     by a click of this probe on the tile with the ring, or on the first one without a ring, in the copy only; the product never
@@ -73,15 +73,17 @@
     The verdict is the pure `Get-DpadVerdict`, tested without Netflix by `tools/check-dpad-verdict.ps1`; the flow of step 14
     around the guard of the player's buttons is tested without Netflix by `tools/check-watch-keys-prompt.ps1`, and the ring
     wait, the title assertions of steps 5 and 6 and the key breakdown of a stray keydown by
-    `tools/check-dpad-title-steps.ps1`. `summary` in `measurements.jsonl` has `problems` (the counted ones, `[<step>]
-    <problem>`) and `excluded` (`step`, `name`, `dw`, `result` excluded|excluded-passed|not-run, `problems`).
+    `tools/check-dpad-title-steps.ps1`, and the paths of the login of step 17 by `tools/check-dpad-login-step.ps1`.
+    `summary` in `measurements.jsonl` has `problems` (the counted ones, `[<step>] <problem>`) and `excluded` (`step`,
+    `name`, `dw`, `result` excluded|excluded-passed|not-run, `problems`).
 
     Exit code: 0 = every step that is not excluded passed, and nothing outside the steps (setup, cleanup, end) failed.
     1 = FAIL: at least one counted problem. 2 = not applicable, with
-    the reason: the run stopped as not applicable (login, `limit`, no page state), or else the start gave no gate or a part
-    of step 15 could not run, each reason on its own line. Code 1 wins over 2. Before the run, a held `foreground.lock`
-    or a missing build also ends with 2. A file of tools/check-netflix-dpad/ that is missing or does not parse ends the run
-    with 1 before anything starts, printing `missing <path>` or `parse errors in <path>`, with no VERDICT line and no summary.
+    the reason: the run stopped as not applicable (login, `limit`, no page state), or else the start gave no gate, a part
+    of step 15 could not run or the login of step 17 found the profile gate twice (`loginGap`), each reason on its own
+    line. Code 1 wins over 2. Before the run, a held `foreground.lock` or a missing build also ends with 2. A file of
+    tools/check-netflix-dpad/ that is missing or does not parse ends the run with 1 before anything starts, printing
+    `missing <path>` or `parse errors in <path>`, with no VERDICT line and no summary.
 
 .PARAMETER BreakStep
     Test only: when the run enters this step id (for example 8), it raises the problem
@@ -234,6 +236,8 @@ Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evi
 $script:notApplicable = ''
 # The run goes on without a gate, so this reason gives code 2 only at the very end, and never hides a problem.
 $script:noGate = ''
+# Step 17 found the profile gate twice instead of the login page (story 7.39, DW-113): code 2 at the end, the same way.
+$script:loginGap = ''
 $runIds = New-Object System.Collections.Generic.List[int]
 $injectPower = Join-Path $PSScriptRoot 'inject-power.ps1'
 
@@ -282,7 +286,8 @@ function Get-DpadVerdict {
         [string]$StoppedIn = '',
         [string]$NotApplicable = '',
         [string]$NoGate = '',
-        [string[]]$PromptGaps = @()
+        [string[]]$PromptGaps = @(),
+        [string]$LoginGap = ''
     )
     $counted = New-Object System.Collections.Generic.List[string]
     $stepProblems = @{}
@@ -317,7 +322,7 @@ function Get-DpadVerdict {
         $records.Add([ordered]@{ step = $id; name = [string]$entry.name; dw = [string]$entry.dw; result = $result; problems = @($found) })
     }
 
-    $gaps = @(@($NoGate) + @($PromptGaps) | Where-Object { $_.Length -gt 0 })
+    $gaps = @(@($NoGate) + @($PromptGaps) + @($LoginGap) | Where-Object { $_.Length -gt 0 })
     $others = if ($Excluded.Count -gt 0) { 'the other steps that are not excluded passed' } else { 'the other steps passed' }
     if ($counted.Count -gt 0) { $code = 1; $status = 'FAIL'; $headline = 'VERDICT FAIL ({0} problems)' -f $counted.Count; $reasons = @(@($NotApplicable) + $gaps | Where-Object { $_.Length -gt 0 }) }
     elseif ($NotApplicable.Length -gt 0) { $code = 2; $status = 'not applicable'; $headline = 'VERDICT not applicable: {0}' -f $NotApplicable; $reasons = @() }
@@ -509,8 +514,8 @@ foreach ($runId in $runIds) { Assert-NoProfileId -Text (@(Get-RunEntries -Proces
 Assert-NoProfileId -Text ([System.IO.File]::ReadAllText($evidenceJsonl)) -Where 'measurements.jsonl'
 
 # ToArray: Windows PowerShell 5.1 throws "argument types do not match" on `@($list)` of a List[object] as an argument.
-$verdict = Get-DpadVerdict -Problems $problems.ToArray() -Excluded $ExcludedSteps -Entered $enteredSteps.ToArray() -StoppedIn $script:stoppedIn -NotApplicable $script:notApplicable -NoGate $script:noGate -PromptGaps $promptGaps.ToArray()
-Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = $verdict.code; notApplicable = $script:notApplicable; noGate = $script:noGate; problems = @($verdict.counted); excluded = @($verdict.excluded); results = $summary })
+$verdict = Get-DpadVerdict -Problems $problems.ToArray() -Excluded $ExcludedSteps -Entered $enteredSteps.ToArray() -StoppedIn $script:stoppedIn -NotApplicable $script:notApplicable -NoGate $script:noGate -PromptGaps $promptGaps.ToArray() -LoginGap $script:loginGap
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = $verdict.code; notApplicable = $script:notApplicable; noGate = $script:noGate; loginGap = $script:loginGap; problems = @($verdict.counted); excluded = @($verdict.excluded); results = $summary })
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)

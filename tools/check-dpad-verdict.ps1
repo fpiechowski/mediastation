@@ -320,6 +320,18 @@ $cases = @(
         in = @{ Problems = @(); Excluded = $list; Entered = $all; NoGate = 'no gate'; PromptGaps = @('no intro button', 'no next-episode button') }
         code = 2; status = 'not applicable'; countedCount = 0
         reasons = @('no gate', 'no intro button', 'no next-episode button') },
+    # The login of step 17 found the profile gate twice (story 7.39, DW-113): a third source of code 2, after the other two.
+    @{ name = 'login-gap-on-its-own-line'
+        in = @{ Problems = @(); Excluded = @(); Entered = $all; LoginGap = 'step 17: the profile gate twice' }
+        code = 2; status = 'not applicable'; countedCount = 0; headline = 'VERDICT not applicable: the other steps passed'
+        reasons = @('step 17: the profile gate twice'); lineCount = 0 },
+    @{ name = 'login-gap-with-other-gaps'
+        in = @{ Problems = @(); Excluded = $list; Entered = $all; NoGate = 'no gate'; PromptGaps = @('no intro button'); LoginGap = 'step 17: the profile gate twice' }
+        code = 2; status = 'not applicable'; countedCount = 0
+        reasons = @('no gate', 'no intro button', 'step 17: the profile gate twice') },
+    @{ name = 'counted-wins-over-login-gap'
+        in = @{ Problems = @((P '17' 'login-retry: pageScreen [browse] within 25 s, expected error or profiles')); Excluded = $list; Entered = $all; LoginGap = 'step 17: the profile gate twice' }
+        code = 1; status = 'FAIL'; countedCount = 1; counted = @('[17] login-retry: pageScreen [browse] within 25 s, expected error or profiles'); reasons = @('step 17: the profile gate twice') },
     @{ name = 'not-applicable'
         in = @{ Problems = @((P '6' 'held arrow: 2 rings')); Excluded = $list; Entered = @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'); StoppedIn = '12'; NotApplicable = 'error: limit' }
         code = 2; status = 'not applicable'; countedCount = 0; headline = 'VERDICT not applicable: error: limit'
@@ -397,7 +409,7 @@ function Reset-Recording {
     $script:problems = New-Object System.Collections.Generic.List[object]
     $script:enteredSteps = New-Object System.Collections.Generic.List[string]
     $script:promptGaps = New-Object System.Collections.Generic.List[string]
-    $script:currentStep = 'setup'; $script:stoppedIn = ''; $script:notApplicable = ''; $script:noGate = ''; $script:breakStepEntered = $false
+    $script:currentStep = 'setup'; $script:stoppedIn = ''; $script:notApplicable = ''; $script:noGate = ''; $script:loginGap = ''; $script:breakStepEntered = $false
     $script:BreakStep = ''
 }
 try {
@@ -468,12 +480,23 @@ try {
     $enteredSteps = New-Object System.Collections.Generic.List[string]
     foreach ($id in $all) { $enteredSteps.Add($id) }
     $promptGaps = New-Object System.Collections.Generic.List[string]
-    $script:stoppedIn = ''; $script:notApplicable = ''; $script:noGate = ''
+    $script:stoppedIn = ''; $script:notApplicable = ''; $script:noGate = ''; $script:loginGap = ''
     . ([scriptblock]::Create($verdictCalls[0].Extent.Text))
     $ok = $verdict.code -eq 1 -and @($verdict.counted).Count -eq 1 -and @($verdict.excludedLines) -ccontains 'excluded 5 carousel (DW-94): right-settled'
     Report -Name 'script-call' -Ok $ok -Detail ("code $($verdict.code), counted [$(@($verdict.counted) -join ' | ')]")
 }
 catch { Report -Name 'script-call' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
+# The same call passes the login gap of step 17 on: with nothing else it is code 2 with that reason (story 7.39).
+try {
+    $problems = New-Object System.Collections.Generic.List[object]
+    $promptGaps = New-Object System.Collections.Generic.List[string]
+    $script:stoppedIn = ''; $script:notApplicable = ''; $script:noGate = ''; $script:loginGap = 'step 17: the profile gate twice'
+    . ([scriptblock]::Create($verdictCalls[0].Extent.Text))
+    $ok = $verdict.code -eq 2 -and (@($verdict.reasons) -join ' | ') -ceq 'step 17: the profile gate twice'
+    Report -Name 'script-call-login-gap' -Ok $ok -Detail ("code $($verdict.code), reasons [$(@($verdict.reasons) -join ' | ')]")
+}
+catch { Report -Name 'script-call-login-gap' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
+finally { $script:loginGap = '' }
 
 # The summary record must serialise with its arrays intact on Windows PowerShell 5.1.
 try {

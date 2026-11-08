@@ -7,6 +7,12 @@
      17. Restart on the same copy: the app closes, a second run starts the tile, the gate has the ring on the remembered tile with no
          key; a start that draws no gate gets /profiles, a new document of the probe, for the same check, and the verdict and `summary` say so. Then `Network.clearBrowserCookies` on the copy and /browse: after the deadline `pageScreen error` on the login page, the
          ring on `continue-button`, no click and no focus in a form field. Screenshot `ring-login.png`.
+         The login takes one of four paths (story 7.39, DW-113), in a `login-path` record and `summary.results.loginPath`, decided
+         by the first `error` or `profiles` among the `pageScreen` names of a try: `error` checks the login page as above;
+         `profiles` (Netflix brought the session back and redirected to the gate) clears the cookies once more and opens /browse
+         again, and then `error` is `profiles-then-error` with the same check, while a second `profiles` is `gap`: no check of the
+         ring, a `loginGap` reason on its own line of the verdict and code 2 when nothing else failed. Any other screen, or none
+         within $ScreenSeconds, is `other`: a problem, and `Assert-Levels` still runs. A `limit` in either try is not applicable.
 #>
 if ($MyInvocation.InvocationName -ne '.') { throw 'steps-16-17-home-restart.ps1 is dot-sourced by tools/check-netflix-dpad.ps1; run that script.' }
 
@@ -16,6 +22,60 @@ function Assert-Levels {
     foreach ($entry in @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $allowed -notcontains $_.msg })) {
         Problem ("unexpected log {0}: {1}" -f $entry.level, $entry.msg)
     }
+}
+
+function Wait-LoginTry {
+    # One try of the login: the cookies of the copy cleared, /browse, and the `pageScreen` names of the run since then, up to
+    # $ScreenSeconds or the first `error`, `profiles` or `limit`. The names go to a `<Step>-screens` record and are returned;
+    # a `limit` makes the step not applicable.
+    param($App, [string]$Step)
+    # The copy loses its session, which this check never does to the real profile.
+    if ((Split-Path -Leaf $profileDir) -cne $AppId) { throw "Refusing to clear the cookies of $profileDir." }
+    Note 'probe: the cookies of the copy are cleared'
+    Invoke-ProbeCommand -Method 'Network.clearBrowserCookies' -Parameters @{}
+    $before = Get-Count -App $App -Msg 'pageScreen'
+    Open-Address -Path '/browse' -Step $Step
+    [void](Wait-For -Seconds $ScreenSeconds -Condition { $seen = @(Get-ScreensSince -App $App -Before $before); ($seen -ccontains 'error') -or ($seen -ccontains 'profiles') -or ($seen -ccontains 'limit') })
+    $names = @(Get-ScreensSince -App $App -Before $before)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-screens"; screens = $names })
+    if ($names -ccontains 'limit') { Stop-NotApplicable 'the Netflix limit screen is showing: too many screens in use' }
+    return $names
+}
+
+function Invoke-LoginStep {
+    # The login of step 17 (story 7.39, DW-113): one try, a second one after `profiles`, then the path (see the header).
+    # Only `error` and `profiles-then-error` read the ring, so a page without the recorder is never read as silent or not.
+    param($App, [IntPtr]$Window)
+    $screens = [ordered]@{}
+    $step = 'login'
+    $names = @(Wait-LoginTry -App $App -Step $step)
+    $screens[$step] = $names
+    $first = [string]($names | Where-Object { $_ -ceq 'error' -or $_ -ceq 'profiles' } | Select-Object -First 1)
+    if ($first -ceq 'profiles') {
+        Note 'login: the profile gate after the cookies were cleared, so they are cleared once more'
+        $step = 'login-retry'
+        $names = @(Wait-LoginTry -App $App -Step $step)
+        $screens[$step] = $names
+        $first = [string]($names | Where-Object { $_ -ceq 'error' -or $_ -ceq 'profiles' } | Select-Object -First 1)
+        $path = if ($first -ceq 'error') { 'profiles-then-error' } elseif ($first -ceq 'profiles') { 'gap' } else { 'other' }
+    }
+    else { $path = if ($first -ceq 'error') { 'error' } else { 'other' } }
+    Note "login: path $path"
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'login-path'; path = $path; screens = $screens })
+    if ($path -ceq 'gap') {
+        $script:loginGap = 'step 17: after the cookies of the copy were cleared twice Netflix showed the profile gate both times, not the login page, so the ring of the login page was not checked (DW-113)'
+    }
+    elseif ($path -ceq 'other') { Problem ("${step}: pageScreen [{0}] within $ScreenSeconds s, expected error or profiles" -f ($names -join ', ')) }
+    else {
+        if (-not (Wait-For -Seconds 5 -Condition { try { Confirm-Recorder; (Get-State).ringCount -ge 1 } catch { $false } })) { Problem 'login: no ring within 5 s of pageScreen error' }
+        $state = Get-State
+        Assert-Ring -State $state -Step 'login'
+        if ($state.uia -cne 'continue-button') { Problem "login: the ring is on $($state.uia), expected continue-button" }
+        if ($state.activeInField -eq $true) { Problem "login: the field $($state.activeUia) has focus" }
+        Save-Evidence -Stage 'ring-login' -Window $Window
+        Assert-PageSilent -Step 'login'
+    }
+    return $path
 }
 
 # 16. Home and the page's silence.
@@ -76,18 +136,6 @@ if ($gateRan) {
     if ($state.keyIndex -ne 1) { Problem "restart: the key points to tile $($state.keyIndex), expected 1" }
 }
 
-# The copy loses its session, which this check never does to the real profile.
-if ((Split-Path -Leaf $profileDir) -cne $AppId) { throw "Refusing to clear the cookies of $profileDir." }
-Note 'probe: the cookies of the copy are cleared'
-Invoke-ProbeCommand -Method 'Network.clearBrowserCookies' -Parameters @{}
-$screensBefore = Get-Count -App $app -Msg 'pageScreen'
-Open-Address -Path '/browse' -Step 'login'
-Wait-PageScreen -App $app -Before $screensBefore -Name 'error' -Step 'login'
-if (-not (Wait-For -Seconds 5 -Condition { try { Confirm-Recorder; (Get-State).ringCount -ge 1 } catch { $false } })) { Problem 'login: no ring within 5 s of pageScreen error' }
-$state = Get-State
-Assert-Ring -State $state -Step 'login'
-if ($state.uia -cne 'continue-button') { Problem "login: the ring is on $($state.uia), expected continue-button" }
-if ($state.activeInField -eq $true) { Problem "login: the field $($state.activeUia) has focus" }
-Save-Evidence -Stage 'ring-login' -Window $window
-Assert-PageSilent -Step 'login'
+# At the very end a copy without a session: the login page, or the profile gate twice (see the header).
+$summary['loginPath'] = Invoke-LoginStep -App $app -Window $window
 Assert-Levels -Entries @(Get-RunEntries -ProcessId $app.Id)

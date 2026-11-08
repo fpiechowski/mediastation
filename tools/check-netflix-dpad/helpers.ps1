@@ -252,9 +252,11 @@ function Wait-GateOrBrowse {
 # Shift is the control key of the raw key step. Element references for comparing stay there too, so no title leaves the page.
 # Each counted keydown also goes to `msKeys` (story 7.35), the last 500 of them: `k` is the key's name when it is a navigation key of
 # web/page/runtime/raw-keys.ts (`SWALLOWED_KEYS`: ArrowUp to End, the space as `Space`), else `other`, so no typed letter leaves the
-# page; `t` is `isTrusted` and `f` whether the target is a text field.
+# page; `t` is `isTrusted`, which the CDP `Input.dispatchKeyEvent` of the product and of the probe also sets, so it is no proof
+# of where a key came from; `f` whether the target is a text field. Since story 7.39 (DW-153) also `m`, the modifiers held
+# (`ctrl`, `alt`, `shift`, `meta` in that order, joined by `+`, '' without any), and `r`, the key's `repeat`.
 function Install-Recorder {
-    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msKeys=[];f.msControl=0;f.msFocusin=0;f.msRing=null;f.msMark=null;f.msPage=[];f.msTileClicks=0;console.info=f;const nav=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Tab',' ','Backspace','PageUp','PageDown','Home','End'];window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt'){f.msKeydown++;const t=e.target;f.msKeys.push({k:nav.includes(e.key)?(e.key===' '?'Space':e.key):'other',t:e.isTrusted===true,f:!!t&&typeof t.matches==='function'&&(t.matches('input, textarea, select')||t.isContentEditable===true)});if(f.msKeys.length>500)f.msKeys.shift();}},true);window.addEventListener('focusin',()=>{f.msFocusin++;},true);document.addEventListener('click',(e)=>{if(e.target&&e.target.closest&&e.target.closest('$TileSelector'))f.msTileClicks++;},true);return 'installed';})()"
+    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msKeys=[];f.msControl=0;f.msFocusin=0;f.msRing=null;f.msMark=null;f.msPage=[];f.msTileClicks=0;console.info=f;const nav=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Tab',' ','Backspace','PageUp','PageDown','Home','End'];window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt'){f.msKeydown++;const t=e.target;f.msKeys.push({k:nav.includes(e.key)?(e.key===' '?'Space':e.key):'other',t:e.isTrusted===true,f:!!t&&typeof t.matches==='function'&&(t.matches('input, textarea, select')||t.isContentEditable===true),m:[e.ctrlKey?'ctrl':'',e.altKey?'alt':'',e.shiftKey?'shift':'',e.metaKey?'meta':''].filter((x)=>x!=='').join('+'),r:e.repeat===true});if(f.msKeys.length>500)f.msKeys.shift();}},true);window.addEventListener('focusin',()=>{f.msFocusin++;},true);document.addEventListener('click',(e)=>{if(e.target&&e.target.closest&&e.target.closest('$TileSelector'))f.msTileClicks++;},true);return 'installed';})()"
 }
 
 function Get-PageFacts {
@@ -297,12 +299,17 @@ function Assert-OneDelivered {
 }
 
 function Get-KeysBreakdown {
-    # Pure: `[ArrowRight x24; trusted 24; field 0]` from the `keys` of Get-PageFacts, keys in the order they first came.
+    # Pure: `[ArrowRight x24; isTrusted 24; field 0; repeat 23; modifiers none]` from the `keys` of Get-PageFacts, keys and
+    # modifier sets (`alt x1, ctrl+shift x2`) in the order they first came. `isTrusted` is named as the property it counts:
+    # CDP `Input.dispatchKeyEvent` sets it too, so it does not tell a key's source (DW-153).
     param([object[]]$Keys = @())
     $byKey = @($Keys | Group-Object -Property k | ForEach-Object { '{0} x{1}' -f $_.Name, $_.Count }) -join ', '
     $trusted = @($Keys | Where-Object { $_.t -eq $true }).Count
     $field = @($Keys | Where-Object { $_.f -eq $true }).Count
-    return '[{0}; trusted {1}; field {2}]' -f $byKey, $trusted, $field
+    $repeat = @($Keys | Where-Object { $_.r -eq $true }).Count
+    $byModifiers = @($Keys | Where-Object { ([string]$_.m).Length -gt 0 } | Group-Object -Property m | ForEach-Object { '{0} x{1}' -f $_.Name, $_.Count }) -join ', '
+    if ($byModifiers.Length -eq 0) { $byModifiers = 'none' }
+    return '[{0}; isTrusted {1}; field {2}; repeat {3}; modifiers {4}]' -f $byKey, $trusted, $field, $repeat, $byModifiers
 }
 
 function Assert-PageSilent {
@@ -313,8 +320,9 @@ function Assert-PageSilent {
     if ($facts.entries -ne 0) { Problem "${Step}: console.info got [MediaStation] x$($facts.entries)" }
     if ($facts.keydown -ne 0) {
         $keys = @($facts.keys)
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-keys'; step = $Step; keydown = $facts.keydown; keys = $keys })
-        Problem "${Step}: the page saw keydown x$($facts.keydown) $(Get-KeysBreakdown -Keys $keys)"
+        $breakdown = Get-KeysBreakdown -Keys $keys
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-keys'; step = $Step; keydown = $facts.keydown; keys = $keys; breakdown = $breakdown })
+        Problem "${Step}: the page saw keydown x$($facts.keydown) $breakdown"
     }
 }
 
