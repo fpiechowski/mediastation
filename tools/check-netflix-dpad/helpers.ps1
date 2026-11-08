@@ -250,12 +250,16 @@ function Wait-GateOrBrowse {
 
 # The recorder lives on the wrapper of console.info, so the check adds no key to window. Alt is the check's own tap in Set-Front;
 # Shift is the control key of the raw key step. Element references for comparing stay there too, so no title leaves the page.
+# Each counted keydown also goes to `msKeys` (story 7.35), the last 500 of them: `k` is the key's name when it is a navigation key of
+# web/page/runtime/raw-keys.ts (`SWALLOWED_KEYS`: ArrowUp to End, the space as `Space`), else `other`, so no typed letter leaves the
+# page; `t` is `isTrusted` and `f` whether the target is a text field.
 function Install-Recorder {
-    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msControl=0;f.msFocusin=0;f.msRing=null;f.msMark=null;f.msPage=[];f.msTileClicks=0;console.info=f;window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt')f.msKeydown++;},true);window.addEventListener('focusin',()=>{f.msFocusin++;},true);document.addEventListener('click',(e)=>{if(e.target&&e.target.closest&&e.target.closest('$TileSelector'))f.msTileClicks++;},true);return 'installed';})()"
+    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msKeys=[];f.msControl=0;f.msFocusin=0;f.msRing=null;f.msMark=null;f.msPage=[];f.msTileClicks=0;console.info=f;const nav=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Tab',' ','Backspace','PageUp','PageDown','Home','End'];window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt'){f.msKeydown++;const t=e.target;f.msKeys.push({k:nav.includes(e.key)?(e.key===' '?'Space':e.key):'other',t:e.isTrusted===true,f:!!t&&typeof t.matches==='function'&&(t.matches('input, textarea, select')||t.isContentEditable===true)});if(f.msKeys.length>500)f.msKeys.shift();}},true);window.addEventListener('focusin',()=>{f.msFocusin++;},true);document.addEventListener('click',(e)=>{if(e.target&&e.target.closest&&e.target.closest('$TileSelector'))f.msTileClicks++;},true);return 'installed';})()"
 }
 
 function Get-PageFacts {
-    return (Invoke-PageEvaluate -Expression "JSON.stringify({entries:(console.info.msEntries||[]).filter((e)=>String(e).startsWith('[MediaStation]')).length,keydown:console.info.msKeydown,control:console.info.msControl,visibility:document.visibilityState,webdriver:navigator.webdriver,recorder:Array.isArray(console.info.msEntries)})") | ConvertFrom-Json
+    # `keys` are the entries of `msKeys` behind the `keydown` counter: steps 14 and 15 zero the counter, not the list.
+    return (Invoke-PageEvaluate -Expression "JSON.stringify({entries:(console.info.msEntries||[]).filter((e)=>String(e).startsWith('[MediaStation]')).length,keydown:console.info.msKeydown,keys:(()=>{const n=console.info.msKeydown||0;return n>0?(console.info.msKeys||[]).slice(-n):[];})(),control:console.info.msControl,visibility:document.visibilityState,webdriver:navigator.webdriver,recorder:Array.isArray(console.info.msEntries)})") | ConvertFrom-Json
 }
 
 function Get-State { return (Invoke-PageEvaluate -Expression $StateExpression) | ConvertFrom-Json }
@@ -292,12 +296,42 @@ function Assert-OneDelivered {
     if ($new.Count -ne 1 -or $new[0].data.key -ne $Key) { Problem "${Step}: pageActionDelivered x$($new.Count)" }
 }
 
+function Get-KeysBreakdown {
+    # Pure: `[ArrowRight x24; trusted 24; field 0]` from the `keys` of Get-PageFacts, keys in the order they first came.
+    param([object[]]$Keys = @())
+    $byKey = @($Keys | Group-Object -Property k | ForEach-Object { '{0} x{1}' -f $_.Name, $_.Count }) -join ', '
+    $trusted = @($Keys | Where-Object { $_.t -eq $true }).Count
+    $field = @($Keys | Where-Object { $_.f -eq $true }).Count
+    return '[{0}; trusted {1}; field {2}]' -f $byKey, $trusted, $field
+}
+
 function Assert-PageSilent {
-    # A new document resets the recorder, so its counters are read before each one.
+    # A new document resets the recorder, so its counters are read before each one. A keydown gets its keys in the problem and a
+    # `page-keys` record (story 7.35), so the next stray key shows its cause.
     param([string]$Step)
     $facts = Get-PageFacts
     if ($facts.entries -ne 0) { Problem "${Step}: console.info got [MediaStation] x$($facts.entries)" }
-    if ($facts.keydown -ne 0) { Problem "${Step}: the page saw keydown x$($facts.keydown)" }
+    if ($facts.keydown -ne 0) {
+        $keys = @($facts.keys)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-keys'; step = $Step; keydown = $facts.keydown; keys = $keys })
+        Problem "${Step}: the page saw keydown x$($facts.keydown) $(Get-KeysBreakdown -Keys $keys)"
+    }
+}
+
+function Wait-RingBack {
+    # A state with no ring: Netflix can re-draw the row, and the product puts the ring back within a tick, so the state is read
+    # again every 100 ms up to $RingGapMs. The gap goes to a `ring-gap` record; a ring still missing is the caller's Assert-Ring problem.
+    param([object]$State, [string]$Step)
+    if ($State.ringCount -ne 0) { return $State }
+    $gap = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($State.ringCount -eq 0 -and $gap.ElapsedMilliseconds -lt $RingGapMs) {
+        Start-Sleep -Milliseconds 100
+        $State = Get-State
+    }
+    $ms = [math]::Round($gap.Elapsed.TotalMilliseconds)
+    Note ("{0}: no ring at the read, after {1} ms rings {2}" -f $Step, $ms, $State.ringCount)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'ring-gap'; step = $Step; ms = $ms; ringCount = $State.ringCount })
+    return $State
 }
 
 function Wait-NewDocument {

@@ -222,6 +222,8 @@ function carouselRows(document: Document): FocusRow[] {
     },
     // Krótki rząd Netflix przesuwa o mniej niż stronę, bo staje na końcu rzędu (DW-94), więc silnik bierze miejsce spoczynku z animacji.
     travel: () => carouselTravel(section),
+    // Netflix przerysowuje rząd nowymi elementami z tymi samymi `href` (dowody 20261106-222235): po nim ring wraca na tytuł.
+    identity: (card: HTMLElement) => card.getAttribute('href'),
   }));
 }
 
@@ -271,6 +273,24 @@ let remembering = false;
 let promptRing: HTMLElement | null = null;
 // Przyciski nakładki `watch` z ostatniego odczytu: ring schodzi sam tylko z nich.
 let overlaySeen: readonly HTMLElement[] = [];
+// Do tej chwili (`performance.now()`) tik zdejmuje fokus z pola, który świeży dokument `/search` dał mu sam także po pierwszym
+// `screen` (DW-129); `0`, gdy okna nie ma. Każda akcja je kończy, bo od niej fokus pola należy do pilota.
+let fieldUntil = 0;
+const FIELD_WINDOW_MS = 5000;
+
+function nowOf(document: Document): number {
+  return document.defaultView?.performance.now() ?? 0;
+}
+
+/** Okno pola po świeżym `/search`: w nim pole oddaje fokus, którego ring nie dał; po terminie okno znika. */
+function fieldWindow(document: Document, focus: FocusEngine): void {
+  if (fieldUntil === 0) return;
+  if (reported !== 'search' || nowOf(document) >= fieldUntil) {
+    fieldUntil = 0;
+    return;
+  }
+  releaseField(document, focus);
+}
 
 function lastProfile(document: Document): string | null {
   try {
@@ -502,6 +522,7 @@ export const netflixDriver: ServiceDriver = {
   },
 
   onAction(key, { document, focus, trustedKey }) {
+    fieldUntil = 0;
     const targets = soleTargets(document, focus);
     if (targets !== null) {
       const onTarget = focus.current();
@@ -556,6 +577,9 @@ export const netflixDriver: ServiceDriver = {
     const modal = document.querySelector(MODAL);
     // Klawisz po przestawieniu rzędu kołowego rusza od karty z tym samym tytułem na ekranie, a nie od tej, która wyleciała.
     if (!modal && key !== 'ok') followTwin(focus);
+    // Ring wypadł z DOM z przerysowanym rzędem, a tik jeszcze go nie przywrócił: wraca na kartę tego `href`, zanim klawisz coś zrobi,
+    // więc rzędy mają kolejność z ringiem na liście. OK tylko go przywraca, bez kliku: użytkownik nie widział ringu na tej karcie.
+    if (!modal && focus.current() === null && focus.recover(carouselRows(document)) && key === 'ok') return;
     const ringed = focus.current();
     // Ring pod modalem się nie liczy: OK nie kliknie karty, której użytkownik już nie widzi.
     const focused = modal && ringed && !modal.contains(ringed) ? null : ringed;
@@ -596,10 +620,12 @@ export const netflixDriver: ServiceDriver = {
 
   onScreen({ name }, { document, focus, reloadPaused }) {
     // Świeży dokument `/search` Netflix sam fokusuje pole (pomiar), a pilot ma wtedy wejść klawiszem. Zmiana z `browse` na `search`
-    // w trakcie wpisywania nie jest pierwszym ekranem, więc pole tam zostaje.
+    // w trakcie wpisywania nie jest pierwszym ekranem, więc pole tam zostaje. Netflix potrafi dać polu fokus także chwilę po tym
+    // `screen` (DW-129), więc przez `FIELD_WINDOW_MS` bez akcji zdejmuje go też tik.
     if (firstScreen && name === 'search') {
       const active = document.activeElement as HTMLElement | null;
       if (active?.matches(FIELD)) active.blur();
+      fieldUntil = nowOf(document) + FIELD_WINDOW_MS;
     }
     firstScreen = false;
     const previous = reported;
@@ -646,19 +672,26 @@ export const netflixDriver: ServiceDriver = {
     }
   },
 
-  // Pokazanie przycisku to zmiana klasy kontenera, bez mutacji `childList` (pomiar). Poza `watch` i modalem tik tylko sprawdza,
-  // czy ring nie został na karcie, którą rząd kołowy wyrzucił poza ekran (`followTwin`).
+  // Pokazanie przycisku to zmiana klasy kontenera, bez mutacji `childList` (pomiar). Poza `watch` i modalem tik sprawdza, czy ring
+  // nie został na karcie, którą rząd kołowy wyrzucił poza ekran (`followTwin`), i czy nie wypadł z DOM z przerysowanym rzędem
+  // (`recover`: ring wraca na kartę tego samego `href`), a po świeżym `/search` zdejmuje fokus z pola (`fieldWindow`).
   onTick({ document, focus }) {
     // Nakładka po przycisku i po `limit`/`error`: widok błędu w `WATCH_VIEW` przed swoim `screen` to też przyciski spoza odtwarzacza.
     if (reported === 'watch') {
       if (syncPrompt(document, focus) === null && soleTargets(document, focus) === null) syncOverlay(document, focus);
-    } else if (document.querySelector(MODAL) === null) followTwin(focus);
+      return;
+    }
+    fieldWindow(document, focus);
+    if (document.querySelector(MODAL) !== null) return;
+    followTwin(focus);
+    if (focus.current() === null) focus.recover(carouselRows(document));
   },
 
   // Nierozpoznany dokument przed pierwszym `screen` też wychodzi, poza adresem `/watch`: ekran bez nazwy nie ma czego cofać.
   // Modal znika z DOM ok. 1 s po kliku (pomiar), więc ring schodzi z niego od razu: OK nie kliknie `play-button` znikającej karty, a `onScreen` `browse` wraca na kartę.
   // `title` przechodzi przez `modal`, a `onScreen` stawia tam ring z powrotem; `/title` otwiera tylko adres, nie pilot.
   onBack({ document, focus, history, navigate }) {
+    fieldUntil = 0;
     const name = screenName(document);
     if (SCREENS[name].root) return false;
     if (name === 'watch') {

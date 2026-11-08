@@ -4,6 +4,8 @@
 // Driver buduje rzędy przy każdej akcji, więc silnik trzyma z DOM tylko element z ringiem, kotwice rzędów i okna przewijania.
 // Rząd z `travel` liczy się w geometrii spoczynku: karta jest tam, gdzie stanie po trwającej animacji, a nie tam, gdzie jest teraz.
 // Przy otwartej OSK silnik jest zawieszony (`suspend`): strona nie rysuje własnego fokusu, skąd by nie przyszła prośba (AD-7, AD-9).
+// Rząd z `identity` pozwala odzyskać ring, gdy strona przerysuje rząd nowymi elementami (`recover`, wpis 35): ring przechodzi na
+// widoczny element o tej samej tożsamości, a klawisz bez ringu rusza od niego.
 
 /** `focus-ring-injected.css` z DESIGN.md: `{colors.focus}` i `{colors.focus-halo}`; zgodność pilnuje focus.test.ts. */
 export const FOCUS_RING = '0 0 0 5px #FFFFFF, 0 0 0 8px #0F1012';
@@ -28,6 +30,11 @@ export interface FocusRow {
    * `null`, gdy nie wiadomo: taki rząd liczy się jak rząd bez `travel`. Czytane najwyżej raz na `move`.
    */
   travel?(): number | null;
+  /**
+   * Tożsamość elementu, która przeżywa przerysowanie rzędu nowymi elementami (np. `href` karty), albo `null`, gdy jej nie ma.
+   * Bez tej metody ring z tego rzędu nie wraca po wypadnięciu elementu z DOM.
+   */
+  identity?(item: HTMLElement): string | null;
 }
 
 export interface FocusEngine {
@@ -35,10 +42,19 @@ export interface FocusEngine {
   current(): HTMLElement | null;
   /** Przenosi podświetlenie; `null` je zdejmuje. Przewija tylko przy zmianie elementu. Kotwicy nie rusza. */
   set(element: HTMLElement | null): void;
-  /** Ruch po rzędach. Bez ringu na liście albo z ringiem poza ekranem tylko stawia ring, bez przesunięcia. */
+  /**
+   * Ruch po rzędach. Bez ringu na liście albo z ringiem poza ekranem tylko stawia ring, bez przesunięcia. Wyjątek: ring wypadł
+   * z DOM, a `recover` znajduje element tej samej tożsamości; wtedy ruch idzie od niego.
+   */
   move(rows: readonly FocusRow[], key: FocusMove): void;
   /** Element w DOM i w całości w poziomie na ekranie; pionu nie sprawdzamy, bo `set` przewija wiersz do środka. */
   isInView(element: Element): boolean;
+  /**
+   * Element z ringiem wypadł z DOM (nie zdjęty przez `set`), a strona narysowała jego tożsamość (`FocusRow.identity`) w nowym
+   * elemencie: ring przechodzi na jedyny taki element na ekranie (w geometrii spoczynku) w rzędzie o tym samym indeksie co dawniej,
+   * liczonym wśród rzędów z `identity`; w innym rzędzie nie szuka. `true`, gdy ring przeszedł; bez takiego elementu nic się nie zmienia.
+   */
+  recover(rows: readonly FocusRow[]): boolean;
 }
 
 /** Część `window`, której używa silnik; czytana dopiero przy akcji, bo skrypt startowy biegnie przed `documentElement`. */
@@ -81,6 +97,9 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
   const pages = new WeakMap<Element, { until: number; targets: readonly HTMLElement[]; slots: readonly number[]; ref: HTMLElement; refRest: number }>();
   // `travel` z bieżącego `move`: w jednej akcji rząd ma jedną geometrię spoczynku.
   const travels = new Map<Element, number | null>();
+  // Tożsamość elementu, na który ring poszedł przez `place`, i indeks jego rzędu wśród rzędów z `identity`. Ważna tylko,
+  // dopóki ring stoi na tym elemencie: `set` na inny element albo `null` ją kasuje, więc zdjęty ring nie wraca.
+  let placed: { element: HTMLElement; identity: string; row: number } | null = null;
 
   const release = (): void => {
     if (active === null) return;
@@ -95,6 +114,7 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
     if (suspended) return;
     if (element !== null && active?.element === element) return;
     release();
+    placed = null;
     if (element === null) return;
 
     const saved = [saveInline(element, 'box-shadow')];
@@ -164,12 +184,31 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
   const nearestTo = (row: FocusRow, items: readonly HTMLElement[], x: number): HTMLElement =>
     items.reduce((best, item) => (Math.abs(restX(row, item) - x) < Math.abs(restX(row, best) - x) ? item : best));
 
-  const place = (element: HTMLElement, row: FocusRow): void => {
+  /** Indeks rzędu wśród rzędów z `identity`; `-1` dla rzędu bez niej. Kolejność rzędów zależy od drivera, a ta liczba nie. */
+  const identityIndex = (rows: readonly FocusRow[], row: FocusRow): number => rows.filter((candidate) => candidate.identity !== undefined).indexOf(row);
+
+  const place = (element: HTMLElement, row: FocusRow, rows: readonly FocusRow[]): void => {
     const x = restX(row, element);
     for (const known of anchors.keys()) if (!known.isConnected) anchors.delete(known);
     anchors.delete(row.key);
     anchors.set(row.key, x);
     set(element);
+    const identity = row.identity?.(element) ?? null;
+    if (active?.element === element && identity !== null) placed = { element, identity, row: identityIndex(rows, row) };
+  };
+
+  /** `recover` bez czyszczenia `travels`: wołane w `move` albo przez publiczne `recover`, które czyści samo. */
+  const recoverOnce = (rows: readonly FocusRow[]): boolean => {
+    const lost = placed;
+    if (active === null || active.element.isConnected || lost === null || lost.element !== active.element) return false;
+    // Tylko rząd o zapamiętanym indeksie: ten sam tytuł w innym rzędzie (Top 10 i „Kontynuuj”) to nie ten ring. Geometria
+    // spoczynku jak w `moveOnce`, bo karta odzyskana w rzędzie w ruchu musi przejść jego `inView`.
+    const row = rows.filter((candidate) => candidate.identity !== undefined)[lost.row];
+    if (row === undefined) return false;
+    const found = row.items.filter((item) => onScreenAtRest(row, item) && row.identity!(item) === lost.identity);
+    if (found.length !== 1) return false;
+    place(found[0]!, row, rows);
+    return true;
   };
 
   /**
@@ -179,7 +218,7 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
   const enter = (rows: readonly FocusRow[], home: FocusRow | undefined): void => {
     const homeItems = home === undefined ? [] : inView(home);
     if (home !== undefined && homeItems[0] !== undefined) {
-      place(homeItems[0], home);
+      place(homeItems[0], home, rows);
       return;
     }
 
@@ -188,28 +227,28 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
     const anchored = rows.find((row) => row.key === newest);
     const anchoredItems = anchored === undefined ? [] : inView(anchored);
     if (anchored !== undefined && anchoredItems.length > 0) {
-      place(nearestTo(anchored, anchoredItems, anchors.get(anchored.key)!), anchored);
+      place(nearestTo(anchored, anchoredItems, anchors.get(anchored.key)!), anchored, rows);
       return;
     }
 
     for (const row of rows) {
       const first = inView(row)[0];
       if (first !== undefined) {
-        place(first, row);
+        place(first, row, rows);
         return;
       }
     }
     set(null);
   };
 
-  const sideways = (row: FocusRow, focused: HTMLElement, delta: -1 | 1): void => {
+  const sideways = (rows: readonly FocusRow[], row: FocusRow, focused: HTMLElement, delta: -1 | 1): void => {
     const index = row.items.indexOf(focused);
     const next = row.items[index + delta];
     if (next === undefined) return;
 
     const visible = inView(row);
     if (visible.includes(next)) {
-      place(next, row);
+      place(next, row, rows);
       return;
     }
     // Drugi klik tylko wtedy, gdy przewidzianego okna już nie ma. W rzędzie w ruchu okno znika, gdy `livePage` widzi, że środek
@@ -226,7 +265,7 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
     const targets = delta > 0 ? row.items.slice(index + 1, index + 1 + visible.length) : row.items.slice(Math.max(0, index - visible.length), index);
     const slots = delta > 0 ? rest.slice(0, targets.length) : rest.slice(rest.length - targets.length);
     pages.set(row.key, { until: win.performance.now() + PAGE_MS, targets, slots, ref: next, refRest });
-    place(next, row);
+    place(next, row, rows);
   };
 
   const vertically = (rows: readonly FocusRow[], from: number, focused: HTMLElement, delta: -1 | 1): void => {
@@ -235,23 +274,26 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
       const row = rows[index]!;
       const items = inView(row);
       if (items.length > 0) {
-        place(nearestTo(row, items, x), row);
+        place(nearestTo(row, items, x), row, rows);
         return;
       }
     }
   };
 
   const moveOnce = (rows: readonly FocusRow[], key: FocusMove): void => {
-    const focused = current();
-    const index = focused === null ? -1 : rows.findIndex((row) => row.items.includes(focused));
+    // Pierwsza gałąź bez ringu: element z ringiem wypadł z DOM przy przerysowaniu, więc klawisz rusza od elementu tej samej
+    // tożsamości, a nie wchodzi od nowa (`enter` nie zna nowych `row.key` i wziąłby pierwszy rząd).
+    let focused = current();
+    if (focused === null && recoverOnce(rows)) focused = current();
+    const index = focused === null ? -1 : rows.findIndex((row) => row.items.includes(focused!));
     const row = rows[index];
     if (focused === null || row === undefined || !inView(row).includes(focused)) {
       enter(rows, row);
       return;
     }
 
-    if (key === 'left') sideways(row, focused, -1);
-    else if (key === 'right') sideways(row, focused, 1);
+    if (key === 'left') sideways(rows, row, focused, -1);
+    else if (key === 'right') sideways(rows, row, focused, 1);
     else vertically(rows, index, focused, key === 'up' ? -1 : 1);
   };
 
@@ -265,10 +307,19 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
     }
   };
 
+  const recover = (rows: readonly FocusRow[]): boolean => {
+    if (suspended) return false;
+    try {
+      return recoverOnce(rows);
+    } finally {
+      travels.clear();
+    }
+  };
+
   const suspend = (on: boolean): void => {
     if (on) release();
     suspended = on;
   };
 
-  return { current, set, move, isInView, suspend };
+  return { current, set, move, isInView, recover, suspend };
 }

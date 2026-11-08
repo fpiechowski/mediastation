@@ -995,6 +995,7 @@ location: tools/check-netflix-dpad.ps1
 source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-przyjmuje-osk-active-plan.md`
 severity: low
 reason: Przebieg `netflix-dpad-evidence-20261101-115628`: `pageHello` bez `screen`, po 8 s nowy dokument i `pageScreen profiles`, więc `run aborted: login: no pageScreen error within 25 s`. Następny przebieg `120708` na tym samym kodzie przeszedł ten krok. Przyczyna po stronie Netflixa jest wnioskiem z logu, a nie pomiarem.
+Update 2026-11-08 (story 7.35, ran on UM760): third occurrence in `netflix-dpad-evidence-20261108-025419` (first run on the final code of 7.35): after `Network.clearBrowserCookies` two new documents, the second with `pageScreen profiles` at 02:58:52, so `[17] run aborted: login: no pageScreen error within 25 s`; steps 1-16 without problems. Also in `20261101-072538`. 3 of 96 evidence folders. 7.35 does not touch screen recognition or step 17.
 status: open
 
 ### DW-114: Zablokowana nawigacja w głównej ramce zostawia `ShellOutbox` w stanie „bez `ready`”, więc shell przestaje przyjmować Actions do restartu.
@@ -1098,6 +1099,7 @@ origin: spec-deferred 6034a3f6d613
 location: tools/check-netflix-dpad.ps1, step 13a (Assert-PageSilent before-back-title); product key hook
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kod-wyjscia-kontroli-d-pada-znow-jest-bramka-regresji-z-jawn-plan.md`
 reason: Ran on UM760 2026-11-05, evidence netflix-dpad-evidence-20261105-221850: `[13] before-back-title: the page saw keydown x1`, exit 1. The step logged `injected ok on the card` at 22:26:19.274, `injected back, back-modal` at 22:26:19.682, then the problem at 22:26:21.868. None of the 65 other evidence folders has a "saw keydown" problem. The next two runs on the same code (20261105-222838 with -BreakStep 8, 20261105-223857) had no step-13 problem. This change touches only tools/, so the stray key comes from the product or the environment. It is not reproduced; a repeat of the run would settle the frequency.
+Update 2026-11-08 (story 7.35, ran on UM760): 1 of 92 evidence folders up to the planning of 7.35, 0 in its 7 runs (netflix-dpad-evidence-20261108-010439, -010924, -011404 and, on the final code, -025419, -025959, -030445, -030931), so 1 of 99. Since 7.35 the recorder notes each counted keydown (`msKeys`: the key's name from the navigation list of raw-keys.ts or `other`, `isTrusted`, target a text field), and Assert-PageSilent puts the breakdown into the problem (`[Escape x1; trusted 1; field 0]`) and a `page-keys` record, so the next occurrence names its key and source.
 status: open
 
 ### DW-127: The AGENTS.md rule on known red steps still gives "step 5 of tools/check-netflix-dpad.ps1, DW-96" as its example of a step named in the plan. The exclusion now lives in the script's `$ExcludedSteps`
@@ -1114,7 +1116,8 @@ location: tools/check-netflix-dpad.ps1, $StateTemplate distance, fromLast, fromM
 source_spec: `tickets/epic-netflix-dpad/tickets/story-ring-na-rzedzie-progress-card-zostaje-na-ekranie-przy-krokac-plan.md`
 severity: medium
 reason: Ran on UM760 2026-11-06, scratch copy of the check targeting the account's 8-title `progress-card` row (carousel-row-section-2), final 7.27 code, evidence netflix-dpad-evidence-20261106-010158: the ring was on screen at right-settled, left-settled and after the held arrow, and modal-closed passed, but the run reported `right-settled: moved by itself, -8 cards`, `still on the first page`, `left-2: moved 7 cards`, `held arrow: moved after 500 ms, -8`, `still on the marked card`, `0 cards further`. -8 is one cycle of 8 titles; a probe showed the re-base keeps titles (`href`) but not elements. The real check targets row 0 (a long row today) and passed (20261106-011155), but if the account makes that row the first one with a right button again (as on 2026-11-01), steps 5-6 exit 1. A title-aware distance (same `href` = same card) changes what the check proves, so it needs a decision.
-status: open
+status: done 2026-11-08
+resolution: story 7.35 (`tickets/epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md`, decision of Sofia 2026-11-07, auto): steps 5 and 6 count ring moves by title on the page (`titleStep`, `titleWalk`, `onMarkTitle`, `walkBroken` from the title walk of `$MarkTemplate`), the DOM fields stay as evidence; `web/page/drivers/netflix/check-title-walk.test.ts` runs both templates in jsdom (re-drawn row, circular 8-title row re-based by a cycle, broken walk). Ran on UM760 2026-11-08: in all 3 runs (netflix-dpad-evidence-20261108-010439, -010924, -011404) Netflix swapped the row's elements between left-5 and left-6 (cards 211 -> 207) and left-settled had `inMarkedPage` false, the old red, while the title walk gave `titleWalk` 0 and `onMarkTitle` true; each run exit 0. The product half, for the S3 rerun-1 redraw (netflix-dpad-evidence-20261106-222235, cards 289 -> 81, ring lost), is the engine fix `FocusRow.identity` and `FocusEngine.recover`, called in the driver's onTick and onAction; it is proven by web/page/drivers/netflix/focus-rerender.test.ts and web/page/runtime/focus.test.ts only, not reproduced live.
 
 ### DW-129: Step 11 of tools/check-netflix-dpad.ps1 sometimes finds the search field focused 3 s after the first pageScreen of a fresh /search document, because Netflix can focus the field after the driver's
 origin: spec-deferred 53a4f645eca1
@@ -1122,7 +1125,8 @@ location: web/page/drivers/netflix/driver.ts, onScreen first-screen blur on sear
 source_spec: `tickets/epic-netflix-dpad/tickets/story-ring-na-rzedzie-progress-card-zostaje-na-ekranie-przy-krokac-plan.md`
 severity: low
 reason: `[11] fresh-search: the field has focus 3 s after the first pageScreen, without a key` in netflix-dpad-evidence-20261106-003242 (7.27 code) and in 20261031-174157 (older code); not in the other ~70 evidence folders on UM760. 7.27 does not touch that path (driver.ts onScreen `firstScreen && name === 'search'` blurs only a field focused at that moment). A repeat of the check passed (20261106-011155).
-status: open
+status: done 2026-11-08
+resolution: story 7.35 (`tickets/epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md`): the first `search` screen of a document opens a 5000 ms window (`fieldUntil` in web/page/drivers/netflix/driver.ts) in which each tick takes focus off a field the ring is not on; any action or Back ends it. Covered by `web/page/drivers/netflix/focus-rerender.test.ts` (focus after the first screen is taken back by a tick, also 2 s later; kept after an action, after 5 s and after a first `browse`). Ran on UM760 2026-11-08: `fresh-search` with `activeIsField` false in all 3 runs (netflix-dpad-evidence-20261108-010439, -010924, -011404); the symptom was 2 of 92 before, so 3 runs do not prove its absence, only that the window does not break step 11.
 
 ### DW-130: The overlay's main action falls back to the first button in DOM order when no button has `continue` in its `data-uia`, so a real still-watching dialog that lists its exit first would ring the exit.
 origin: spec-deferred 89ebf0561740
@@ -1276,4 +1280,12 @@ location: tests/MediaStation.Core.Tests/BrowserHostTests.Smoke.cs:209-230
 severity: medium
 reason: Ran on UM760 2026-11-07 po poprawkach przeglądu 7.34: pełny `dotnet test` miał 1 z 2711 testów czerwony w 3 z 4 przebiegów (pierwszy przeszedł), zawsze ten test; sam z `--filter` 5 z 5 zielonych. C# jest ten sam na gałęzi 7.34, jej merge-base 0ed2f5a i master 9a1bd96 (`git diff --stat` pusty dla `src/` i `tests/`), więc kontrola scalenia `dotnet test` jest czerwona także dla master. Prawdopodobnie wyścig pod obciążeniem: test wstawia wiązanie ekranu `error` i przesuwa sztuczny czas do terminu nawigacji, nie czekając na obsłużenie ekranu, więc termin może wygrać (niepotwierdzone). Nie wynika z 7.34 (tylko `tools/` i `web/`).
 owner: none; Build lead decyduje, czy do poprawki blokuje to scalenia
+status: open
+
+### DW-150: In one live run of tools/check-netflix-dpad.ps1, step 11 found `before-search: the page saw keydown x24`: 24 key events reached the page during steps 3-7, with no cause in the code.
+origin: story 7.35, plan `tickets/epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md`, Design Notes; 2026-11-08 (auto)
+location: tools/check-netflix-dpad/steps-11-search.ps1 (Assert-PageSilent before-search); product key hook (InputPolicy.ShouldSwallow) and web/page/runtime/raw-keys.ts
+severity: low
+reason: Evidence netflix-dpad-evidence-20261107-210605 (diagnostic run of 7.34, UM760): step 8 (difference) 0 and `raw-keys-browse` 0, so the 24 events came in steps 3-7; 24 is the delivery count of the held arrow of step 6. The MediaStation hook swallows the arrows in `app`+`web` and raw-keys.ts lets them through only over a text field and on `/watch`, so the code gives no path. 1 of 92 folders before 7.35, 0 in its 7 runs (netflix-dpad-evidence-20261108-010439, -010924, -011404, -025419, -025959, -030445, -030931): 1 of 99. Since 7.35 the problem carries the key breakdown (`[ArrowRight x24; trusted 24; field 0]`) and a `page-keys` record, so the next occurrence shows the key, `isTrusted` and whether the target was a field.
+owner: none; returns with the next `saw keydown` problem of the check, whose breakdown settles the cause
 status: open

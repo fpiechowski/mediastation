@@ -71,9 +71,10 @@
     which the run stopped is `excluded ... : the run stopped in this step`. A `run aborted` always counts, also inside an
     excluded step. No verdict line claims an excluded step passed: the PASS line names them and leaves out their claims.
     The verdict is the pure `Get-DpadVerdict`, tested without Netflix by `tools/check-dpad-verdict.ps1`; the flow of step 14
-    around the guard of the player's buttons is tested without Netflix by `tools/check-watch-keys-prompt.ps1`. `summary` in
-    `measurements.jsonl` has `problems` (the counted ones, `[<step>] <problem>`) and `excluded` (`step`, `name`, `dw`,
-    `result` excluded|excluded-passed|not-run, `problems`).
+    around the guard of the player's buttons is tested without Netflix by `tools/check-watch-keys-prompt.ps1`, and the ring
+    wait, the title assertions of steps 5 and 6 and the key breakdown of a stray keydown by
+    `tools/check-dpad-title-steps.ps1`. `summary` in `measurements.jsonl` has `problems` (the counted ones, `[<step>]
+    <problem>`) and `excluded` (`step`, `name`, `dw`, `result` excluded|excluded-passed|not-run, `problems`).
 
     Exit code: 0 = every step that is not excluded passed, and nothing outside the steps (setup, cleanup, end) failed.
     1 = FAIL: at least one counted problem. 2 = not applicable, with
@@ -135,10 +136,14 @@ $UnknownPath = '/mediastation-check-unknown-address'
 $ProfileIdPattern = '(?<![A-Z0-9])[A-Z0-9]{26}(?![A-Z0-9])'
 # Half of the step between cards with a margin, so a neighbouring row's nearest card can differ by this much in x.
 $RowStepToleranceX = 150
-# More than the 7 cards of a measured page, so the ring crosses the edge once.
+# More than the 7 cards of a measured page, so the ring crosses the edge once. Steps 5 and 6 count it in titles (`href`), not in
+# elements of the DOM (story 7.35, DW-128): `titleStep` and `titleWalk` of the state, see page-expressions.ps1.
 $CarouselSteps = 8
 # Time for the carousel's animation to end, on top of its measured ~810 ms.
 $SettleMs = 1200
+# A read with no ring in steps 5 and 6 is a problem only after this: the window of a page turn plus one tick of the product
+# (PAGE_MS 1000 + TICK_MS 250 in web/page/runtime), in which it puts the ring back on a re-drawn row.
+$RingGapMs = 1250
 $CursorHiddenSeconds = 4
 # Any letter gives results; it stays out of the evidence.
 $ProbeLetter = 'a'

@@ -25,9 +25,15 @@ $ScreenFactsExpression = @'
 # the page, so only an index leaves it. The token goes through a detached element, because the browser serializes
 # the value itself. `rects` holds the visible cards of the row with the ring, or of the first row with cards when there is no ring.
 # Indexes in the DOM shift when the carousel adds cards on both sides, so `fromLast` and `fromMark` are distances counted in the
-# DOM of this moment, from the ring of the previous state and from the marked card.
+# DOM of this moment, from the ring of the previous state and from the marked card. They stay in the evidence, and steps 11 and 13
+# still use `isMark`, but steps 5 and 6 count by title (story 7.35, DW-128): Netflix re-draws a row with new elements and the same
+# `href`, so an element is no title. The state first runs one step of the title walk of $MarkTemplate, then gives `titleStep` (titles
+# since the previous state with the ring in the marked row; null without such a ring or when the previous title left the row
+# meanwhile), `titleWalk` (titles since the mark), `titleCount` (titles of the row with the ring), `onMarkTitle`, `inMarkedTitles`
+# (the title of the ring among those of the marked page) and `walkBroken`. Hrefs stay on the page; only numbers and booleans leave.
 $StateTemplate = @'
 (() => {
+  if (typeof console.info.msWalkStep === 'function') console.info.msWalkStep();
   const CARD = 'a[data-uia$="-card"]', ROW = '[data-uia^="carousel-row-section"]';
   const probe = document.createElement('div');
   probe.style.setProperty('box-shadow', '__RING__');
@@ -54,6 +60,12 @@ $StateTemplate = @'
   const isMark = !!el && el === rec.msMark;
   const markConnected = !!rec.msMark && rec.msMark.isConnected;
   rec.msRing = el;
+  const walking = typeof rec.msMarkHref === 'string';
+  const elHref = el ? el.getAttribute('href') : null;
+  const inWalkRow = walking && !!el && !!row && row.getAttribute('data-uia') === rec.msWalkRow;
+  const titleStep = inWalkRow && elHref !== null && elHref === rec.msWalkHref && !rec.msWalkBrokenRead ? rec.msWalk - rec.msWalkRead : null;
+  if (inWalkRow && elHref !== null) { rec.msWalkRead = rec.msWalk; rec.msWalkBrokenRead = false; }
+  const titleCount = el && row ? new Set(all.map((c) => c.getAttribute('href')).filter((h) => h !== null)).size : 0;
   const box = el ? el.getBoundingClientRect() : null;
   const side = (name) => { const b = row ? row.querySelector('[data-uia="carousel-hawkins-' + name + '-button"]') : null; return b ? b.getBoundingClientRect().width : null; };
   const nav = document.querySelector('[data-uia="navigation"]');
@@ -98,6 +110,12 @@ $StateTemplate = @'
     isMark: isMark,
     markConnected: markConnected,
     inMarkedPage: inMarkedPage,
+    titleStep: titleStep,
+    titleWalk: walking ? rec.msWalk : null,
+    titleCount: titleCount,
+    onMarkTitle: walking && elHref !== null && elHref === rec.msMarkHref,
+    inMarkedTitles: walking && elHref !== null && (rec.msPageHrefs || []).includes(elHref),
+    walkBroken: walking ? rec.msWalkBroken === true : null,
     leftWidth: side('left'),
     rightWidth: side('right'),
     middleX: box ? (box.left + box.right) / 2 : null,
@@ -128,17 +146,55 @@ $StateTemplate = @'
 })()
 '@
 
-# Marks the ringed card and the visible cards of its row for later comparing, in the recorder only.
+# Marks the ringed card and the visible cards of its row for later comparing, in the recorder only, and starts the title walk of
+# steps 5 and 6 (story 7.35): the titles of the marked row are its distinct `href` in DOM order, and one step of the walk moves
+# `msWalk` by the change of the ring's title position modulo their count N, in (-N/2, N/2]. The same title in a new element is no
+# move, so a re-drawn row or a circular row re-based by a cycle keeps the walk. A ring outside the marked row, or none, is no step.
+# The previous title missing from the row breaks the walk (`msWalkBroken`). A step runs every 50 ms, so a held arrow is counted between
+# two reads, and at each read of $StateTemplate; a new mark replaces the timer of before, which stops by itself after 30 s.
 $MarkTemplate = @'
 (() => {
   const CARD = 'a[data-uia$="-card"]', ROW = '[data-uia^="carousel-row-section"]';
   const probe = document.createElement('div');
   probe.style.setProperty('box-shadow', '__RING__');
   const want = probe.style.getPropertyValue('box-shadow');
-  const el = [...document.querySelectorAll(CARD)].find((c) => c.style.getPropertyValue('box-shadow') === want) || null;
+  const f = console.info;
+  const ringedCard = () => [...document.querySelectorAll(CARD)].find((c) => c.style.getPropertyValue('box-shadow') === want) || null;
+  const el = ringedCard();
   const row = el ? el.closest(ROW) : null;
-  console.info.msMark = el;
-  console.info.msPage = row ? [...row.querySelectorAll(CARD)].filter((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; }) : [];
+  f.msMark = el;
+  f.msPage = row ? [...row.querySelectorAll(CARD)].filter((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; }) : [];
+  f.msMarkHref = el ? el.getAttribute('href') : null;
+  f.msPageHrefs = f.msPage.map((c) => c.getAttribute('href'));
+  f.msWalk = 0;
+  f.msWalkRead = 0;
+  f.msWalkHref = f.msMarkHref;
+  f.msWalkRow = row ? row.getAttribute('data-uia') : null;
+  f.msWalkBroken = false;
+  f.msWalkBrokenRead = false;
+  if (f.msWalkTimer) clearInterval(f.msWalkTimer);
+  if (f.msWalkStop) clearTimeout(f.msWalkStop);
+  f.msWalkStep = () => {
+    if (typeof f.msWalkHref !== 'string') return;
+    const ring = ringedCard();
+    const ringRow = ring ? ring.closest(ROW) : null;
+    if (!ringRow || ringRow.getAttribute('data-uia') !== f.msWalkRow) return;
+    const now = ring.getAttribute('href');
+    if (now === null || now === f.msWalkHref) return;
+    const seen = new Set();
+    const titles = [];
+    for (const c of ringRow.querySelectorAll(CARD)) { const h = c.getAttribute('href'); if (h !== null && !seen.has(h)) { seen.add(h); titles.push(h); } }
+    const from = titles.indexOf(f.msWalkHref);
+    const n = titles.length;
+    f.msWalkHref = now;
+    if (from < 0) { f.msWalkBroken = true; f.msWalkBrokenRead = true; return; }
+    let d = (((titles.indexOf(now) - from) % n) + n) % n;
+    if (d > n / 2) d -= n;
+    f.msWalk += d;
+  };
+  f.msWalkTimer = setInterval(f.msWalkStep, 50);
+  const timer = f.msWalkTimer;
+  f.msWalkStop = setTimeout(() => clearInterval(timer), 30000);
   return !!el;
 })()
 '@
