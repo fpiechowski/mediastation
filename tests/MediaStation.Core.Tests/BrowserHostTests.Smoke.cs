@@ -47,6 +47,29 @@ public partial class BrowserHostTests
         h.Time.Advance(due - h.Time.GetUtcNow());
     }
 
+    /// <summary>A failed or timed-out wait also names the facts the host sent to the runner and the CDP methods, so a hang shows how far the run got (retro A25).</summary>
+    private static async Task<T> Explained<T>(Harness h, Func<Task<T>> wait)
+    {
+        try
+        {
+            return await wait();
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Assert.Fail($"{e.Message} Facts sent to the runner: [{FactNames(h)}]; CDP methods: [{string.Join(", ", h.Transport.Methods())}].");
+            return default!;
+        }
+    }
+
+    private static Task Explained(Harness h, Func<Task> wait) =>
+        Explained(h, async () =>
+        {
+            await wait();
+            return true;
+        });
+
+    private static string FactNames(Harness h) => string.Join(", ", h.PostedAll.Select(message => message.GetType().Name));
+
     private static Task WaitActions(Harness h, int count) =>
         Eventually(() => h.Log.Entries.Count(e => e.Msg == "pageActionDelivered") >= count);
 
@@ -210,18 +233,29 @@ public partial class BrowserHostTests
     public async Task Smoke_without_watch_fails_at_the_navigation_deadline_and_closes_the_browser()
     {
         using var h = new Harness();
+        h.Transport.HoldMethod = "Page.navigate";
         var run = StartSmoke(h);
-        await h.WaitPosted(2);
-        h.Time.Advance(TimeSpan.FromSeconds(1));
+        await Explained(h, () => Eventually(() => h.Transport.HeldCount > 0));
         h.Transport.PushBinding("__msBridge", HelloPayload);
         h.Transport.PushBinding("__msBridge", ScreenPayload("error", root: true));
 
-        // `error` nie dostaje OK, a termin liczy się od pary `hello` i startu.
-        await AdvanceTo(h, TimeSpan.FromSeconds(1) + SmokeFlow.NavigateTimeout);
-        var report = await run.WaitAsync(Wait, Ct);
+        // The navigation deadline is set only once the start is confirmed, and the start confirmation reaches the runner
+        // after `error` (one channel, in order), so the clock jump below cannot overtake the screen (DW-149). `PostedAll`
+        // shows a fact only after `BeforePost` has put it in the runner's channel (Harness).
+        await Explained(h, () => Eventually(() => h.PostedAll.Any(message => message is PageScreenReported)));
+        h.Time.Advance(TimeSpan.FromSeconds(1));
+        h.Transport.ReleaseHeld();
 
+        // `error` nie dostaje OK, a termin liczy się od pary `hello` i startu.
+        await Explained(h, () => AdvanceTo(h, TimeSpan.FromSeconds(1) + SmokeFlow.NavigateTimeout));
+        var report = await Explained(h, () => run.WaitAsync(Wait, Ct));
+
+        // A wrong failure names what the run handled before the deadline, not only the differing strings (retro A25).
+        Assert.True(
+            report.Failure == "errorScreen",
+            $"Expected failure errorScreen, got {report.Failure}; lastScreen {report.LastScreen ?? "none"}, profileGate {report.ProfileGate ?? "none"}, "
+            + $"steps [{string.Join(", ", report.Steps)}]; facts sent to the runner: [{FactNames(h)}].");
         Assert.Equal(ExitCode.SmokeFailed, report.ExitCode);
-        Assert.Equal("errorScreen", report.Failure);
         Assert.Equal("error", report.LastScreen);
         Assert.Null(report.ProfileGate);
         Assert.Equal(["window", "hello", "stop"], report.Steps);
@@ -262,7 +296,7 @@ public partial class BrowserHostTests
         using var h = new Harness();
         h.Transport.HoldMethod = "Page.navigate";
         var run = StartSmoke(h);
-        await Eventually(() => h.Transport.Methods().Contains("Page.navigate"));
+        await Eventually(() => h.Transport.HeldCount > 0);
 
         h.Transport.PushBinding("__msBridge", HelloPayload);
         await h.WaitLog("pageHello");

@@ -1276,11 +1276,12 @@ status: open
 
 ### DW-149: `BrowserHostTests.Smoke_without_watch_fails_at_the_navigation_deadline_and_closes_the_browser` pada w pełnym `dotnet test` na UM760 (`navigationTimeout` zamiast oczekiwanego `errorScreen`), a sam przechodzi.
 origin: przegląd niezależny 7.34, plan `tickets/epic-netflix-dpad/tickets/bug-na-watch-pierwsze-ok-nie-pauzuje-a-strzaki-nie-przewijaja-w-plan.md`, Independent review; 2026-11-07 (auto)
-location: tests/MediaStation.Core.Tests/BrowserHostTests.Smoke.cs:209-230
+location: tests/MediaStation.Core.Tests/BrowserHostTests.Smoke.cs:209-230 (po 7.38: :232-264)
 severity: medium
 reason: Ran on UM760 2026-11-07 po poprawkach przeglądu 7.34: pełny `dotnet test` miał 1 z 2711 testów czerwony w 3 z 4 przebiegów (pierwszy przeszedł), zawsze ten test; sam z `--filter` 5 z 5 zielonych. C# jest ten sam na gałęzi 7.34, jej merge-base 0ed2f5a i master 9a1bd96 (`git diff --stat` pusty dla `src/` i `tests/`), więc kontrola scalenia `dotnet test` jest czerwona także dla master. Prawdopodobnie wyścig pod obciążeniem: test wstawia wiązanie ekranu `error` i przesuwa sztuczny czas do terminu nawigacji, nie czekając na obsłużenie ekranu, więc termin może wygrać (niepotwierdzone). Nie wynika z 7.34 (tylko `tools/` i `web/`).
 owner: none; Build lead decyduje, czy do poprawki blokuje to scalenia
-status: open
+status: done 2026-11-08
+resolution: bug 7.38 (`tickets/epic-netflix-dpad/tickets/bug-test-smoke-without-watch-fails-at-the-navigation-deadline-an-plan.md`). Wyścig w teście, potwierdzony: ran on UM760 2026-11-08, pod obciążeniem CPU (24 procesy busy-loop na 12 rdzeniach) pierwszy przebieg testu w świeżym procesie padał w 29 z 30 procesów (kopia z pomiarem 30 z 30), zawsze `navigationTimeout` z ekranem `error` jeszcze niewysłanym do runnera w chwili skoku zegara; kod smoke obsługuje ekran, który jest w kanale przed terminem. Test wstrzymuje teraz odpowiedź `Page.navigate`, czeka, aż `error` jest u runnera, i dopiero wtedy zwalnia start, więc termin nawigacji powstaje po ekranie; asercje bez zmian, a komunikat porażki podaje ekran, kroki i wysłane fakty. Po zmianie to samo odtworzenie 0 z 30 i 0 z 200, a 5 kolejnych pełnych `dotnet test` kod 0 (2711 / 2711).
 
 ### DW-150: In one live run of tools/check-netflix-dpad.ps1, step 11 found `before-search: the page saw keydown x24`: 24 key events reached the page during steps 3-7, with no cause in the code.
 origin: story 7.35, plan `tickets/epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md`, Design Notes; 2026-11-08 (auto)

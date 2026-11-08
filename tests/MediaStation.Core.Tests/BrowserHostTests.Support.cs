@@ -465,6 +465,9 @@ public partial class BrowserHostTests
         /// <summary>Metoda, na którą odpowiedź czeka na <see cref="ReleaseHeld"/> (zawieszony cel albo wolna sieć).</summary>
         public volatile string? HoldMethod;
 
+        /// <summary>Replies waiting for <see cref="ReleaseHeld"/>; a request shows in <see cref="Sent"/> before its reply is held, so wait on this before releasing.</summary>
+        public int HeldCount => _held.Count;
+
         /// <summary>Wyjątek rzucany przez wysyłkę (zamknięty socket), zanim cokolwiek zostanie zapisane.</summary>
         public volatile Exception? SendThrows;
 
