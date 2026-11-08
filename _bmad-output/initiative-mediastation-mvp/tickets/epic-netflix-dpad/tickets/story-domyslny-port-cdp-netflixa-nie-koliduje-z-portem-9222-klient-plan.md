@@ -3,7 +3,7 @@ title: 'Domyślny port CDP Netflixa nie koliduje z portem 9222 klienta agenta'
 type: 'chore'
 ticket: '36'
 created: '2026-11-07'
-status: 'built'
+status: done
 baseline_revision: 'b906bf24c3882876dc08c1492d570c10747e497b'
 route: 'oneshot'
 route_source: 'auto'
