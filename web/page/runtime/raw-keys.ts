@@ -2,7 +2,7 @@
 // przenosi jej fokus, otwiera link albo zamyka modal (pomiar). Skrypt startowy biegnie przed stroną, więc ten listener capture
 // na `window` jest pierwszy. Klawisz z Ctrl, Alt albo Meta, klawisz spoza listy i klawisz nad polem tekstowym przechodzą.
 
-const SWALLOWED_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Tab', ' ', 'Backspace', 'PageUp', 'PageDown', 'Home', 'End']);
+export const SWALLOWED_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Tab', ' ', 'Backspace', 'PageUp', 'PageDown', 'Home', 'End']);
 
 const TEXT_FIELDS = new Set(['input', 'textarea', 'select']);
 

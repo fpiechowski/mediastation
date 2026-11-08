@@ -7,11 +7,17 @@
       4. Rows: the first arrow sets the ring on the first row. down to the first row with a right button, up one, down back. Each
          step: one new `pageActionDelivered {key}`, the ring one row further, x close to the previous one, the same size and x of
          the row's cards. Screenshot `ring-row.png`.
-      5. Carousel: 8 x right, each one card further in the DOM, the left button appears, on screen after 1200 ms. 8 x left back to
-         the previous page, on screen after 1200 ms.
+      5. Carousel: 8 x right, each one title further, the left button appears, on screen after 1200 ms, 8 titles from the mark. 8 x
+         left back to the marked title, on screen after 1200 ms.
       6. Held right for at least 3 s: repeats match `pageActionDelivered`, one ring, on screen 1200 ms after the release, in the
-         same row, further than the eighth card, `scrollWidth` unchanged, no move after 500 ms from the release. Meanwhile the RTT
+         same row, at least 8 titles further, `scrollWidth` unchanged, no move after 500 ms from the release. Meanwhile the RTT
          of `evaluate` is sampled every 100 ms over its own connection.
+         Steps 5 and 6 count in titles (story 7.35, DW-128): Netflix re-draws a row with new elements and the same `href`, and a
+         circular row re-bases by a cycle, so a DOM distance is no move of the ring. The mark starts a title walk on the page
+         ($MarkTemplate): the distinct `href` of the marked row in DOM order, one step every 50 ms and at each read, modulo their
+         count. `titleStep` is the move since the previous read, `titleWalk` since the mark; an unknown title distance (null) or a
+         broken walk (the previous title left the row) is a problem. A read with no ring waits up to $RingGapMs for it to come back
+         (Wait-RingBack, record `ring-gap`) before it counts. The DOM fields stay in the records as evidence.
       7. Modal: OK, after 2 s the ring is on `play-button`. right over the actions up to `previewModal-closebtn`, left back, down
          into the content (`scrollY` changes, element on screen), up back; after every key one ring, in the modal. Screenshots
          `ring-modal.png`, `ring-modal-content.png`. With a `dropdown-toggle`: OK opens the season menu, down and up return to
@@ -54,6 +60,20 @@ function Step-Row {
     if (-not (Test-SameRects -Before $before -After $state.rects)) { Problem "${Step}: the size or x of the row's cards changed" }
     if ($state.onScreen -ne $true) { Problem "${Step}: the ring is not on the screen" }
     return $state
+}
+
+function Assert-TitleStep {
+    # The ring moved $Expected titles of the marked row since the previous read.
+    param([object]$State, [int]$Expected, [string]$Step)
+    if ($null -eq $State.titleStep) { Problem "${Step}: title distance unknown (no ring with a title in the marked row, or the previous title left the row)" }
+    elseif ([int]$State.titleStep -ne $Expected) { Problem "${Step}: the ring moved $($State.titleStep) titles, expected $Expected" }
+}
+
+function Assert-TitleWalk {
+    # At a settled read: the walk is whole, and the ring stood still since the previous read.
+    param([object]$State, [string]$Step)
+    if ($State.walkBroken -ne $false) { Problem "${Step}: the title walk broke (walkBroken $($State.walkBroken)): a title of the ring left the marked row" }
+    Assert-TitleStep -State $State -Expected 0 -Step $Step
 }
 
 function Get-Percentile {
@@ -111,35 +131,39 @@ Save-Evidence -Stage 'ring-row' -Window $window
 
 # 5. Carousel.
 Enter-Step -Id '5' -Title 'carousel'
+# The ring first: a mark in a ring gap would leave the walk without a title, and every read after it without a step.
+[void](Wait-RingBack -State (Get-State) -Step 'before-mark')
 if ((Invoke-PageEvaluate -Expression $MarkExpression) -ne $true) { Problem 'mark: no card with the ring to mark' }
 $state = Get-State
 for ($i = 1; $i -le $CarouselSteps; $i++) {
-    $state = Press-Arrow -App $app -Key 'right'
+    $state = Wait-RingBack -State (Press-Arrow -App $app -Key 'right') -Step ('right-{0}' -f $i)
     Assert-Ring -State $state -Step ('right-{0}' -f $i)
     if ($state.rowIndex -ne $target.index) { Problem "right-${i}: ring in row $($state.rowIndex), expected $($target.index)" }
-    if ($state.fromLast -ne 1) { Problem "right-${i}: the ring moved $($state.fromLast) cards in the DOM, expected 1" }
+    Assert-TitleStep -State $state -Expected 1 -Step ('right-{0}' -f $i)
 }
 Start-Sleep -Milliseconds $SettleMs
-$state = Get-State
+$state = Wait-RingBack -State (Get-State) -Step 'right-settled'
 Assert-Ring -State $state -Step 'right-settled'
 if ($state.onScreen -ne $true) { Problem "right-settled: the ring is not on the screen $SettleMs ms after the last key" }
-if ($state.fromLast -ne 0) { Problem "right-settled: the ring moved by itself, $($state.fromLast) cards" }
+Assert-TitleWalk -State $state -Step 'right-settled'
+if ($state.titleWalk -ne $CarouselSteps) { Problem "right-settled: the ring is $($state.titleWalk) titles from the mark, expected $CarouselSteps" }
 if (-not ([double]$state.leftWidth -gt 0)) { Problem "right-settled: the left button has width $($state.leftWidth) after the carousel moved" }
-if ($state.inMarkedPage -eq $true) { Problem 'right-settled: the ring is still on the first page of the row' }
 for ($i = 1; $i -le $CarouselSteps; $i++) {
-    $state = Press-Arrow -App $app -Key 'left'
+    $state = Wait-RingBack -State (Press-Arrow -App $app -Key 'left') -Step ('left-{0}' -f $i)
     Assert-Ring -State $state -Step ('left-{0}' -f $i)
     if ($state.rowIndex -ne $target.index) { Problem "left-${i}: ring in row $($state.rowIndex), expected $($target.index)" }
-    if ($state.fromLast -ne -1) { Problem "left-${i}: the ring moved $($state.fromLast) cards in the DOM, expected -1" }
+    Assert-TitleStep -State $state -Expected -1 -Step ('left-{0}' -f $i)
 }
 Start-Sleep -Milliseconds $SettleMs
-$state = Get-State
+$state = Wait-RingBack -State (Get-State) -Step 'left-settled'
 Assert-Ring -State $state -Step 'left-settled'
 if ($state.onScreen -ne $true) { Problem "left-settled: the ring is not on the screen $SettleMs ms after the last key" }
-if ($state.inMarkedPage -ne $true) { Problem 'left-settled: the ring is not back on the first page of the row' }
+Assert-TitleWalk -State $state -Step 'left-settled'
+if ($state.titleWalk -ne 0 -or $state.onMarkTitle -ne $true) { Problem "left-settled: the ring is $($state.titleWalk) titles from the mark, on the marked title $($state.onMarkTitle), expected 0 and true" }
 
 # 6. Held arrow, with the RTT of evaluate over its own connection.
 Enter-Step -Id '6' -Title 'held right'
+[void](Wait-RingBack -State (Get-State) -Step 'before-held-mark')
 if ((Invoke-PageEvaluate -Expression $MarkExpression) -ne $true) { Problem 'mark: no card with the ring to mark' }
 $heldFrom = Get-State
 $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
@@ -169,9 +193,11 @@ finally {
     $cts.Dispose()
 }
 Start-Sleep -Milliseconds 500
-$at500 = Get-State
+$at500 = Wait-RingBack -State (Get-State) -Step 'held-500'
+# Without a ring here the next read's `titleStep` would span the whole hold and read as a move after the release.
+Assert-Ring -State $at500 -Step 'held-500'
 Start-Sleep -Milliseconds ($SettleMs - 500)
-$later = Get-State
+$later = Wait-RingBack -State (Get-State) -Step 'held-settled'
 $newDelivered = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageActionDelivered' | Select-Object -Skip $deliveredBefore)
 $repeats = @(Get-RunEntries -ProcessId $app.Id -Msg 'action' | Where-Object { $_.data.phase -eq 'repeat' }).Count - $repeatsBefore
 $lastDelayMs = $null
@@ -179,21 +205,17 @@ if ($newDelivered.Count -gt 0) {
     $lastDelayMs = [math]::Round(([DateTimeOffset]::Parse([string]$newDelivered[-1].ts, [Globalization.CultureInfo]::InvariantCulture) - $released).TotalMilliseconds, 1)
 }
 $rtt = [ordered]@{ samples = $samples.Count; p50Ms = (Get-Percentile -Values $samples.ToArray() -Share 0.5); maxMs = if ($samples.Count -gt 0) { [math]::Round(($samples | Measure-Object -Maximum).Maximum, 2) } else { $null } }
-Note ("held {0} ms: repeat actions {1}, pageActionDelivered {2}, cards from the start {3}, moved after 500 ms {4}, RTT p50 {5} ms, max {6} ms over {7}, last delivered {8} ms after the release" -f $holdMs, $repeats, $newDelivered.Count, $later.fromMark, $later.fromLast, $rtt.p50Ms, $rtt.maxMs, $rtt.samples, $lastDelayMs)
-Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'held'; holdMs = $holdMs; repeats = $repeats; delivered = $newDelivered.Count; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; fromMark = $later.fromMark; movedAfter500 = $later.fromLast; state = $later })
+Note ("held {0} ms: repeat actions {1}, pageActionDelivered {2}, titles from the mark {3}, moved after 500 ms {4} titles, RTT p50 {5} ms, max {6} ms over {7}, last delivered {8} ms after the release" -f $holdMs, $repeats, $newDelivered.Count, $later.titleWalk, $later.titleStep, $rtt.p50Ms, $rtt.maxMs, $rtt.samples, $lastDelayMs)
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'held'; holdMs = $holdMs; repeats = $repeats; delivered = $newDelivered.Count; rtt = $rtt; lastDeliveredAfterReleaseMs = $lastDelayMs; titleWalk = $later.titleWalk; titlesAfter500 = $later.titleStep; fromMark = $later.fromMark; movedAfter500 = $later.fromLast; at500 = $at500; state = $later })
 if ($repeats -lt 1) { Problem 'held arrow: no action {phase: repeat} in the log' }
 if ($newDelivered.Count -ne (1 + $repeats)) { Problem "held arrow: pageActionDelivered x$($newDelivered.Count), expected one press and $repeats repeats" }
 if (@($newDelivered | Where-Object { $_.data.key -ne 'right' }).Count -gt 0) { Problem 'held arrow: pageActionDelivered with another key' }
-if ($later.fromLast -ne 0) { Problem "held arrow: the ring moved after 500 ms from the release, $($later.fromLast) cards" }
 if ($later.ringCount -ne 1) { Problem "held arrow: $($later.ringCount) elements with the ring" }
 if ($later.onScreen -ne $true) { Problem "held arrow: the ring is not on the screen $SettleMs ms after the release" }
 if ($later.rowIndex -ne $target.index) { Problem "held arrow: ring in row $($later.rowIndex), expected $($target.index)" }
-if ($later.isMark -eq $true) { Problem 'held arrow: the ring is still on the marked card' }
-# No distance only when a page turn took the marked card out of the DOM, which is further than eight cards anyway.
-if ($null -ne $later.fromMark) {
-    if ($later.fromMark -lt 8) { Problem "held arrow: the ring is only $($later.fromMark) cards further" }
-}
-elseif ($later.markConnected -ne $false) { Problem 'held arrow: the marked card is still in the DOM, but the distance to it is unknown' }
+# `titleStep` 0: no move between the read 500 ms after the release and this one.
+Assert-TitleWalk -State $later -Step 'held arrow'
+if ($null -eq $later.titleWalk -or $later.titleWalk -lt 8) { Problem "held arrow: the ring is only $($later.titleWalk) titles further" }
 if ($later.scrollWidth -ne $heldFrom.scrollWidth) { Problem "held arrow: scrollWidth changed from $($heldFrom.scrollWidth) to $($later.scrollWidth)" }
 
 # 7. OK and the modal.

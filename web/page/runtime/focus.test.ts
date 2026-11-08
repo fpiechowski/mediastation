@@ -249,6 +249,157 @@ describe('createFocusEngine', () => {
       now = 0;
     });
 
+    describe('recover (wpis 35)', () => {
+      /** Rząd z tożsamością z atrybutu `id-of`: `names[i]` dla elementu `i`. */
+      function named(names: string[], from = 60): FocusRow {
+        const base = row(lefts(names.length, from));
+        base.items.forEach((element, index) => element.setAttribute('id-of', names[index]!));
+        return { ...base, identity: (element) => element.getAttribute('id-of') };
+      }
+
+      /** Ten sam rząd narysowany od nowa: nowy klucz i nowe elementy z tymi samymi tożsamościami i miejscami. */
+      function redraw(old: FocusRow): FocusRow {
+        const fresh = named(old.items.map((element) => element.getAttribute('id-of')!));
+        old.key.remove();
+        for (const element of old.items) element.remove();
+        return fresh;
+      }
+
+      it('element z ringiem wypadł z DOM: ring na nowym elemencie tej samej tożsamości, `true`', () => {
+        const engine = createFocusEngine(win);
+        const old = named(['a', 'b', 'c']);
+        engine.move([old], 'up');
+        engine.move([old], 'right');
+        const fresh = redraw(old);
+
+        expect(engine.current()).toBeNull();
+        expect(engine.recover([fresh])).toBe(true);
+
+        expect(engine.current()).toBe(fresh.items[1]);
+        expect(ring(old.items[1]!)).toBe('');
+      });
+
+      it('klawisz bez ringu po przerysowaniu rusza od elementu tej tożsamości', () => {
+        const engine = createFocusEngine(win);
+        const old = named(['a', 'b', 'c']);
+        engine.move([old], 'up');
+        const fresh = redraw(old);
+
+        engine.move([row(lefts(3)), fresh], 'right');
+
+        expect(engine.current()).toBe(fresh.items[1]);
+      });
+
+      it('ta sama tożsamość tylko w innym rzędzie (Top 10 i „Kontynuuj”): `false`, ring nie skacze do innego rzędu', () => {
+        const engine = createFocusEngine(win);
+        const old = named(['a', 'b']);
+        engine.move([old], 'up');
+        old.key.remove();
+        old.items.forEach((element) => element.remove());
+        // Kopia rzędu z ringiem jest poza ekranem, a ten sam tytuł widać w drugim rzędzie.
+        const own = named(['a', 'b'], 2000);
+        const other = named(['a', 'q']);
+
+        expect(engine.recover([own, other])).toBe(false);
+        expect(engine.current()).toBeNull();
+        expect(ring(other.items[0]!)).toBe('');
+      });
+
+      it('rząd w ruchu: kandydat w geometrii spoczynku, więc klawisz rusza od niego, a nie od pierwszej karty rzędu', () => {
+        const engine = createFocusEngine(win);
+        const old = named(['a', 'b', 'c', 'd']);
+        engine.move([old], 'up');
+        engine.move([old], 'right');
+        engine.move([old], 'right');
+        const fresh = redraw(old);
+        // Teraz `c` jest poza ekranem (x 2100), a po animacji (travel −1600) stanie na 500.
+        fresh.items.forEach((element, index) => at(element, 1588 + index * STEP));
+        const moving: FocusRow = { ...fresh, travel: () => -1600 };
+
+        engine.move([moving], 'right');
+
+        expect(engine.current()).toBe(fresh.items[3]);
+      });
+
+      it('dwa elementy tej tożsamości na ekranie: ten w rzędzie o tym samym indeksie wśród rzędów z `identity`', () => {
+        const engine = createFocusEngine(win);
+        const rows = [named(['x', 'y']), named(['a', 'b'])];
+        engine.move(rows, 'up');
+        engine.move(rows, 'down');
+        expect(engine.current()).toBe(rows[1]!.items[0]);
+        const first = named(['a', 'q']);
+        const second = redraw(rows[1]!);
+        rows[0]!.key.remove();
+        rows[0]!.items.forEach((element) => element.remove());
+
+        // Rząd bez `identity` na początku nie zmienia indeksu.
+        expect(engine.recover([row(lefts(2)), first, second])).toBe(true);
+
+        expect(engine.current()).toBe(second.items[0]);
+      });
+
+      it('dwa elementy w tym samym rzędzie albo żaden na ekranie: `false`, ring zostaje odłączony', () => {
+        const engine = createFocusEngine(win);
+        const old = named(['a', 'b']);
+        engine.move([old], 'up');
+        old.items[0]!.remove();
+
+        expect(engine.recover([named(['a', 'a'])])).toBe(false);
+        expect(engine.recover([named(['a'], 2000)])).toBe(false);
+        expect(engine.recover([{ ...named(['a']), identity: undefined }])).toBe(false);
+        expect(engine.current()).toBeNull();
+      });
+
+      it('`set(null)` albo `set` na inny element kasuje pamięć: ring nie wraca', () => {
+        const engine = createFocusEngine(win);
+        const old = named(['a', 'b']);
+        engine.move([old], 'up');
+        engine.set(null);
+        expect(engine.recover([redraw(old)])).toBe(false);
+        expect(engine.current()).toBeNull();
+
+        const again = named(['a', 'b']);
+        engine.move([again], 'up');
+        const other = card();
+        other.setAttribute('id-of', 'a');
+        engine.set(other);
+        other.remove();
+        expect(engine.recover([named(['a'])])).toBe(false);
+      });
+
+      it('`set` z `rows` zapamiętuje jak `move`: ring wraca; element spoza rzędów z `identity` nie wraca', () => {
+        const engine = createFocusEngine(win);
+        const old = named(['a', 'b']);
+        engine.set(old.items[1]!, [row(lefts(2)), old]);
+        expect(engine.recover([row(lefts(2)), redraw(old)])).toBe(true);
+        expect(engine.current()?.getAttribute('id-of')).toBe('b');
+
+        const plain = row(lefts(2));
+        engine.set(plain.items[0]!, [plain]);
+        plain.items[0]!.remove();
+        expect(engine.recover([plain])).toBe(false);
+      });
+
+      it('ring wciąż w DOM: `false`, bez zmiany', () => {
+        const engine = createFocusEngine(win);
+        const old = named(['a', 'b']);
+        engine.move([old], 'up');
+
+        expect(engine.recover([named(['a'])])).toBe(false);
+        expect(engine.current()).toBe(old.items[0]);
+      });
+
+      it('zawieszony silnik: `false`', () => {
+        const engine = createFocusEngine(win);
+        const old = named(['a']);
+        engine.move([old], 'up');
+        const fresh = redraw(old);
+        engine.suspend(true);
+
+        expect(engine.recover([fresh])).toBe(false);
+      });
+    });
+
     it('bez ringu: pierwszy widoczny w pierwszym rzędzie, który go ma, bez przesunięcia', () => {
       const engine = createFocusEngine(win);
       const rows = [row([2000]), row(lefts(2))];

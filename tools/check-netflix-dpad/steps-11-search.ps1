@@ -24,7 +24,10 @@
             `osk-closed-results.png`. The `focusin` counter does not move. No OSK window, remote or TV: those are epic-osk's.
          h. Probe: `Page.navigate` to /search with the same letter, a new document, the recorder installed again. 3 s after its first
             `pageScreen` the field has no focus and there is no ring; the first down sets the ring on the first card of
-            `gallery`. Then back to /browse.
+            `gallery`. Then back to /browse. A field focus that Netflix gives only after that first `pageScreen` is no problem
+            (AD-6, DW-129): it is a real `pageTextFocus {active: true}` that keeps the field focused until the first arrow, and in
+            epic-osk it opens the OSK without OK. So the field may have focus at the 3 s read when such a fact came after the
+            navigation; it is noted and recorded (`lateAutofocus`), and the first down must still take it off.
 #>
 if ($MyInvocation.InvocationName -ne '.') { throw 'steps-11-search.ps1 is dot-sourced by tools/check-netflix-dpad.ps1; run that script.' }
 
@@ -309,15 +312,18 @@ Save-Evidence -Stage 'osk-closed-results' -Window $window
 # h. A new document on /search: Netflix focuses the field by itself and the driver takes that back.
 Assert-PageSilent -Step 'before-fresh-search'
 $screensBefore = Get-Count -App $app -Msg 'pageScreen'
+$freshFactsBefore = Get-Count -App $app -Msg 'pageTextFocus'
 Note 'probe: a new document on /search'
 Invoke-ProbeCommand -Method 'Page.navigate' -Parameters @{ url = (Invoke-PageEvaluate -Expression $SearchUrlExpression) }
 Wait-NewDocument -Step 'fresh-search'
 if (-not (Wait-For -Seconds 20 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'pageScreen' | Select-Object -Skip $screensBefore | Where-Object { $_.data.name -ceq 'search' }).Count -ge 1 })) { throw 'fresh-search: no pageScreen search within 20 s' }
 Start-Sleep -Seconds 3
 $state = Get-State
-Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'fresh-search'; activeIsField = $state.activeIsField; ringCount = $state.ringCount; focusin = $state.focusin; galleryCards = $state.galleryCards })
-Note ("fresh /search after 3 s: field focus {0}, rings {1}, focusin since the recorder {2}, cards {3}" -f $state.activeIsField, $state.ringCount, $state.focusin, $state.galleryCards)
-if ($state.activeIsField -eq $true) { Problem 'fresh-search: the field has focus 3 s after the first pageScreen, without a key' }
+# A fact of the new document: the page sends `textFocus` only for a focus after its first `screen` (AD-6), so this is Netflix's late autofocus.
+$lateAutofocus = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageTextFocus' | Select-Object -Skip $freshFactsBefore | Where-Object { $_.data.active -eq $true }).Count -gt 0
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'fresh-search'; activeIsField = $state.activeIsField; lateAutofocus = $lateAutofocus; ringCount = $state.ringCount; focusin = $state.focusin; galleryCards = $state.galleryCards })
+Note ("fresh /search after 3 s: field focus {0}, late autofocus {1}, rings {2}, focusin since the recorder {3}, cards {4}" -f $state.activeIsField, $lateAutofocus, $state.ringCount, $state.focusin, $state.galleryCards)
+if ($state.activeIsField -eq $true -and -not $lateAutofocus) { Problem 'fresh-search: the field has focus 3 s after the first pageScreen, without a key and without a pageTextFocus {active: true} after it' }
 if ($state.ringCount -ne 0) { Problem "fresh-search: $($state.ringCount) rings without a key" }
 if ($state.galleryCards -lt 1) { Stop-NotApplicable 'no results on the new /search document' }
 $state = Press-Arrow -App $app -Key 'down'
