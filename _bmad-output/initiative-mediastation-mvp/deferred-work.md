@@ -1209,6 +1209,7 @@ location: AGENTS.md
 source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
 severity: low
 reason: AGENTS.md mentions the module only in the foreground-lock sentence; retro A6/F9 shows copies drift when nothing points at the shared place. The fix edits agent context (AGENTS.md).
+Update 2026-11-08 (story 7.37, ran on UM760): the run part is done: `_bmad/custom/fp-orchestrator.toml` `merge_checks` now runs `tools/check-checks-module.ps1` and `tools/check-run-entries.ps1` in Windows PowerShell 5.1 and pwsh 7 when a branch changes `tools/*.ps1`, `tools/*.psm1`, `tools/check-self-test-stubs.psd1` or `tools/check-netflix-dpad/`, and both exit 0 again (self-test stubs listed in `tools/check-self-test-stubs.psd1`, `Stop-NotStarted` accepted as a stop). Still open: the AGENTS.md rule that new `tools/*.ps1` scripts import `MediaStation.Checks.psm1` (retro A13, `bmad-project-context`); A13 closes this entry.
 status: open
 
 ### DW-141: Note with NoteFile writes through Add-Content -Encoding UTF8, so Windows PowerShell 5.1 starts the file with a BOM and pwsh 7 does not.

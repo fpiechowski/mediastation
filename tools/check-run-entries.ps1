@@ -9,7 +9,8 @@
     rejected second instance inside the main run does not end it, the run's own `stop` does), -Path (files named by the
     caller, oldest first), -Raw (lines instead of entries) and the call of the scripts, with LogsDir from Set-CheckContext,
     also after a later Set-CheckContext of another key. No tools/*.ps1 other than the module may define
-    Get-RunEntries (AST), so a copy cannot drift again, and every Get-RunEntries call in check-smoke.ps1 and
+    Get-RunEntries (AST), so a copy cannot drift again; only a self-test that tools/check-self-test-stubs.psd1 lists
+    with Get-RunEntries may define it as a stub (story 7.37). Every Get-RunEntries call in check-smoke.ps1 and
     inject-power.ps1 carries -ThroughOtherStarts (AST): both read runs that a rejected second instance can cross.
     Nothing is started and no real log is read.
 
@@ -132,15 +133,18 @@ try {
 }
 finally { Remove-Item -LiteralPath $dir -Recurse -Force }
 
-# Single source: no script defines its own Get-RunEntries any more.
+# Single source: no script defines its own Get-RunEntries any more, except a self-test whose stubs
+# tools/check-self-test-stubs.psd1 lists with Get-RunEntries (story 7.37).
+$selfTestStubs = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'check-self-test-stubs.psd1')
 $definers = New-Object System.Collections.Generic.List[string]
 foreach ($file in Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1') {
+    if (@($selfTestStubs[$file.Name]) -contains 'Get-RunEntries') { continue }
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
     $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-RunEntries' }, $true))
     if ($found.Count -gt 0) { $definers.Add($file.Name) }
 }
 if ($definers.Count -gt 0) { Write-Host "FAIL single-source: Get-RunEntries is defined in $($definers -join ', ')"; $failures++ }
-else { Write-Host 'PASS single-source: no tools/*.ps1 defines Get-RunEntries; the module is the one definition' }
+else { Write-Host 'PASS single-source: no tools/*.ps1 defines Get-RunEntries other than the stubs listed in check-self-test-stubs.psd1; the module is the one definition' }
 
 # check-smoke (a rejected second instance inside its runs) and inject-power (attached to a shell that someone may have
 # started again meanwhile) must read through other pids' start...stop; without the switch their run ends at that start.

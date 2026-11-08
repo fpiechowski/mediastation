@@ -14,11 +14,17 @@
     check-netflix-dpad/<name> in the output.
       - `dpad-files-found`: that folder holds at least one *.ps1, so the cases below do not pass on an empty folder.
       - Every tools/*.ps1 and the module parse without errors in the running edition.
-      - No tools/*.ps1 other than the module defines one of the moved names (AST), and the module has no `exit`.
+      - No tools/*.ps1 other than the module defines one of the moved names (AST), and the module has no `exit`. The one
+        exception is tools/check-self-test-stubs.psd1 (story 7.37): a self-test listed there may define the names listed
+        for it as stubs, and no other; each listed name has to be a moved name that its file defines. Both rules are also
+        run on four short sources and four short lists.
       - Every call of Wait-ForegroundLock in tools/*.ps1 (outside this self-test) stops the run on the returned reason:
         `$r = Wait-ForegroundLock` followed at once by `if ($r) { ... }`, or the call as an if condition, with a body
-        that has Stop-CouldNotRun, return, throw or exit (AST). The rule is also run on seven short sources: the
-        converted shapes pass; a bare call, an unchecked reason and a reason that does not stop fail.
+        that has return, throw, exit or a call of one of the stop functions, Stop-CouldNotRun and Stop-NotStarted (AST).
+        Every tools/*.ps1 definition of a stop function has exit or throw among its own statements (not only inside an
+        if, a try or a script block), and each one is defined somewhere. The lock rule is also run on nine short
+        sources: the converted shapes pass; a bare call, an unchecked reason and a reason that does not stop fail. The
+        stop-function rule is run on seven.
       - The module imports and exports exactly Set-CheckContext and the 11 helpers.
       - Get-ForegroundLockState: free, own, dead pid, pid reused after the lock was written, live foreign owner, an empty
         new file (a writer at work) and an empty file older than 5 s.
@@ -67,6 +73,19 @@ Write-Host ("edition: PowerShell {0} ({1})" -f $PSVersionTable.PSVersion, $PSVer
 $parseErrors = New-Object System.Collections.Generic.List[string]
 $parseSkipped = New-Object System.Collections.Generic.List[string]
 $definers = New-Object System.Collections.Generic.List[string]
+# The self-tests that stub module names, file name -> the names it may define (story 7.37).
+$selfTestStubs = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'check-self-test-stubs.psd1')
+$definedIn = @{}
+
+function Get-ModuleCopies {
+    # file:line name of every function in $Ast with a moved name, other than the stubs in $Allowed.
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label, [string[]]$Allowed = @())
+    $copies = New-Object System.Collections.Generic.List[string]
+    foreach ($fn in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        if ($moved -contains $fn.Name -and -not ($Allowed -contains $fn.Name)) { $copies.Add(('{0}:{1} {2}' -f $Label, $fn.Extent.StartLineNumber, $fn.Name)) }
+    }
+    return $copies.ToArray()
+}
 # tools/*.ps1, then every *.ps1 of tools/check-netflix-dpad/ (story 7.31), labelled check-netflix-dpad/<name>.
 $dpadDir = Join-Path $PSScriptRoot 'check-netflix-dpad'
 function Get-ToolScripts {
@@ -86,9 +105,8 @@ foreach ($file in $toolScripts + @(Get-Item -LiteralPath $modulePath)) {
     if ($null -ne $required -and [int]$required.Matches[0].Groups[1].Value -gt $PSVersionTable.PSVersion.Major) { $parseSkipped.Add($file.Name) }
     elseif ($errors.Count -gt 0) { $parseErrors.Add(('{0}:{1} {2}' -f $file.Name, $errors[0].Extent.StartLineNumber, $errors[0].Message)) }
     if ($file.Extension -eq '.ps1') {
-        foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
-            if ($moved -contains $fn.Name) { $definers.Add(('{0}:{1} {2}' -f $file.Name, $fn.Extent.StartLineNumber, $fn.Name)) }
-        }
+        $definedIn[$file.Name] = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+        foreach ($entry in @(Get-ModuleCopies -Ast $ast -Label $file.Name -Allowed $selfTestStubs[$file.Name])) { $definers.Add($entry) }
     }
     else {
         $exits = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ExitStatementAst] }, $true))
@@ -98,13 +116,40 @@ foreach ($file in $toolScripts + @(Get-Item -LiteralPath $modulePath)) {
 if ($parseSkipped.Count -gt 0) { Write-Host ('info: not parsed in this edition (#Requires a newer one): {0}' -f ($parseSkipped -join ', ')) }
 Report -Name 'parse' -Ok ($parseErrors.Count -eq 0) -Detail ($parseErrors -join '; ')
 Report -Name 'single-source' -Ok ($definers.Count -eq 0) -Detail ("defined outside the module: " + ($definers -join ', '))
+# A listed stub that is not a moved name or that its file no longer defines would leave an exception nobody uses.
+function Get-StaleStubs {
+    # "file: name" of every stub in $Stubs (file -> names) that is not a moved name or that $DefinedIn[file] lacks.
+    param([hashtable]$Stubs, [hashtable]$DefinedIn)
+    return @(foreach ($name in $Stubs.Keys) { foreach ($stub in @($Stubs[$name])) { if (-not ($moved -contains $stub) -or -not (@($DefinedIn[$name]) -contains $stub)) { "${name}: $stub" } } })
+}
+$staleStubs = @(Get-StaleStubs -Stubs $selfTestStubs -DefinedIn $definedIn)
+Report -Name 'self-test-stubs' -Ok ($staleStubs.Count -eq 0) -Detail ('listed but not a moved name defined in that file: ' + ($staleStubs -join ', '))
+$stubProbes = @(
+    @{ stubs = @{ 'a.ps1' = @('Note') }; defined = @{ 'a.ps1' = @('Note', 'Problem') }; expect = 0 },
+    @{ stubs = @{ 'a.ps1' = @('Problem') }; defined = @{ 'a.ps1' = @('Problem') }; expect = 1 },
+    @{ stubs = @{ 'a.ps1' = @('Note', 'Send-Key') }; defined = @{ 'a.ps1' = @('Note') }; expect = 1 },
+    @{ stubs = @{ 'gone.ps1' = @('Note') }; defined = @{ 'a.ps1' = @('Note') }; expect = 1 }
+)
+$wrong = @($stubProbes | Where-Object { @(Get-StaleStubs -Stubs $_.stubs -DefinedIn $_.defined).Count -ne $_.expect } | ForEach-Object { 'stubs [{0} = {1}]' -f (@($_.stubs.Keys) -join ','), (@($_.stubs.Values | ForEach-Object { $_ }) -join ',') })
+Report -Name 'self-test-stubs-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+# The rule itself on short sources: a copy counts, the listed stubs do not, a name beyond them does.
+$copyProbes = @(
+    @{ source = "function Note { }"; allowed = @(); expect = 1 },
+    @{ source = "function Note { }`nfunction Add-Jsonl { }"; allowed = @('Note', 'Add-Jsonl'); expect = 0 },
+    @{ source = "function Note { }`nfunction Send-Key { }"; allowed = @('Note'); expect = 1 },
+    @{ source = "function Problem { }"; allowed = @(); expect = 0 }
+)
+$wrong = @($copyProbes | Where-Object { @(Get-ModuleCopies -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_.source, [ref]$null, [ref]$null)) -Label 'probe' -Allowed $_.allowed).Count -ne $_.expect } | ForEach-Object { ($_.source -replace "`n", ' / ') + " allowed [$($_.allowed -join ',')]" })
+Report -Name 'single-source-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 
 # A Wait-ForegroundLock whose reason does not stop the run would carry on while the lock is held. A caller either
 # assigns the reason and tests it in the very next statement, `$r = Wait-ForegroundLock` then `if ($r) { <stop> }`, or
-# calls it as the condition of an if whose body stops; a stop is Stop-CouldNotRun, return, throw or exit.
+# calls it as the condition of an if whose body stops; a stop is return, throw, exit or a call of a stop function.
+# Stop-NotStarted is bug23-monitor.ps1's stop: it records the trial as not started, then exits (story 7.37).
+$stopCommands = @('Stop-CouldNotRun', 'Stop-NotStarted')
 function Test-StopsRun {
     param([System.Management.Automation.Language.Ast]$Body)
-    return @($Body.FindAll({ param($n) ($n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Stop-CouldNotRun') -or $n -is [System.Management.Automation.Language.ReturnStatementAst] -or $n -is [System.Management.Automation.Language.ThrowStatementAst] -or $n -is [System.Management.Automation.Language.ExitStatementAst] }, $true)).Count -gt 0
+    return @($Body.FindAll({ param($n) ($n -is [System.Management.Automation.Language.CommandAst] -and $script:stopCommands -contains $n.GetCommandName()) -or $n -is [System.Management.Automation.Language.ReturnStatementAst] -or $n -is [System.Management.Automation.Language.ThrowStatementAst] -or $n -is [System.Management.Automation.Language.ExitStatementAst] }, $true)).Count -gt 0
 }
 
 function Test-ReasonStopsRun {
@@ -161,12 +206,46 @@ foreach ($file in $toolScripts) {
     foreach ($entry in @(Get-LooseLockCalls -Ast $ast -Label $file.Name)) { $looseLocks.Add($entry) }
 }
 Report -Name 'lock-callers' -Ok ($looseLocks.Count -eq 0 -and $lockCalls -gt 0) -Detail ("$lockCalls call(s); not stopping on the reason: " + ($looseLocks -join ', '))
+# A stop function counts as a stop only while every definition of it leaves the run: an exit or throw among the
+# statements of its body itself, not one inside an if, a try or a script block, which may not run.
+function Get-LooseStopDefinitions {
+    # file:line name of every definition of a stop function in $Ast whose own statements have no exit or throw.
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
+    $loose = New-Object System.Collections.Generic.List[string]
+    foreach ($fn in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $script:stopCommands -contains $n.Name }, $true)) {
+        $leaves = @($fn.Body.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.ExitStatementAst] -or $_ -is [System.Management.Automation.Language.ThrowStatementAst] }).Count -gt 0
+        if (-not $leaves) { $loose.Add(('{0}:{1} {2}' -f $Label, $fn.Extent.StartLineNumber, $fn.Name)) }
+    }
+    return $loose.ToArray()
+}
+$stopDefinitions = @{}
+$looseStops = New-Object System.Collections.Generic.List[string]
+foreach ($file in $toolScripts) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+    foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $script:stopCommands -contains $n.Name }, $true)) { $stopDefinitions[$fn.Name] = 1 + [int]$stopDefinitions[$fn.Name] }
+    foreach ($entry in @(Get-LooseStopDefinitions -Ast $ast -Label $file.Name)) { $looseStops.Add($entry) }
+}
+$undefinedStops = @($stopCommands | Where-Object { -not $stopDefinitions.ContainsKey($_) })
+Report -Name 'stop-functions' -Ok ($looseStops.Count -eq 0 -and $undefinedStops.Count -eq 0) -Detail ("without exit or throw: " + ($looseStops -join ', ') + "; defined nowhere: " + ($undefinedStops -join ', '))
+$stopProbes = [ordered]@{
+    "function Stop-NotStarted { param([string]`$Reason) try { Write-Host x } catch { }; Write-Host `$Reason; exit 2 }" = 0
+    "function Stop-CouldNotRun { throw 'stop' }" = 0
+    "function Stop-NotStarted { return }" = 1
+    "function Stop-CouldNotRun { Write-Host x }" = 1
+    "function Stop-NotStarted { if (`$x) { exit 2 } }" = 1
+    "function Stop-CouldNotRun { try { exit 2 } catch { } }" = 1
+    "function Stop-Other { Write-Host x }" = 0
+}
+$wrong = @($stopProbes.Keys | Where-Object { @(Get-LooseStopDefinitions -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_, [ref]$null, [ref]$null)) -Label 'probe').Count -ne $stopProbes[$_] })
+Report -Name 'stop-functions-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 # The rule itself on short sources: the converted shapes pass; a bare call, an unchecked or a non-stopping reason fail.
 $probe = { param([string]$Source) @(Get-LooseLockCalls -Ast ([System.Management.Automation.Language.Parser]::ParseInput($Source, [ref]$null, [ref]$null)) -Label 'probe').Count }
 $probes = [ordered]@{
     "`$r = Wait-ForegroundLock`nif (`$r) { Stop-CouldNotRun `$r }" = 0
     "function F { `$r = Wait-ForegroundLock`n if (`$r) { return `$r } }" = 0
     "if (Wait-ForegroundLock) { throw 'held' }" = 0
+    "`$r = Wait-ForegroundLock`nif (`$r) { Stop-NotStarted -Reason `$r }" = 0
+    "`$r = Wait-ForegroundLock`nif (`$r) { Stop-Other `$r }" = 1
     "Wait-ForegroundLock`nWrite-Host go" = 1
     "`$r = Wait-ForegroundLock`nWrite-Host go" = 1
     "`$r = Wait-ForegroundLock`nif (`$r) { Write-Host `$r }" = 1
