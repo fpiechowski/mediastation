@@ -3,7 +3,7 @@ title: 'Test smoke bez watch nie pada pod obciążeniem pełnego dotnet test'
 type: 'bugfix'
 ticket: '38'
 created: '2026-11-08'
-status: 'built'
+status: done
 baseline_revision: 'ed6be2c228df7161e697ee7700e16c419097ac09'
 route: 'oneshot'
 route_source: 'auto'
