@@ -8,7 +8,7 @@
       "icon": "netflix.png",
       "service": "netflix",
       "browser": "edge",
-      "cdpPort": 9222
+      "cdpPort": 9224
     },
     {
       "type": "moonlight",

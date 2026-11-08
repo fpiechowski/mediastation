@@ -199,6 +199,8 @@ public class ConfigValidationTests
         Assert.Empty(result.Errors);
         var config = Assert.IsType<LoadedConfig>(result.Config);
         Assert.Equal(3, config.Apps.Apps.Count);
+        // 9222 is held by the agent client (ticket 7.36).
+        Assert.Equal(9224, Assert.IsType<WebApp>(Assert.Single(config.Apps.Apps, a => a.Id == "netflix")).CdpPort);
         Assert.Equal(2, config.Input.Devices.Count);
         var remote = config.Input.Devices[0];
         Assert.Equal("VID_1915&PID_1025", remote.Signature);

@@ -531,10 +531,10 @@ function New-RestoreAppsJson {
             $entry = [ordered]@{ type = 'moonlight'; id = $id; category = 'video'; title = 'Restore'; icon = 'restore.png'; host = $MoonlightHostName; app = $MoonlightAppName }
         }
         'chrome' {
-            $entry = [ordered]@{ type = 'web'; id = $id; category = 'video'; title = 'Restore'; icon = 'restore.png'; service = 'netflix'; browser = 'chrome'; cdpPort = 9222 }
+            $entry = [ordered]@{ type = 'web'; id = $id; category = 'video'; title = 'Restore'; icon = 'restore.png'; service = 'netflix'; browser = 'chrome'; cdpPort = 9224 }
         }
         default {
-            $entry = [ordered]@{ type = 'web'; id = $id; category = 'video'; title = 'Restore'; icon = 'restore.png'; service = 'netflix'; browser = 'edge'; cdpPort = 9222 }
+            $entry = [ordered]@{ type = 'web'; id = $id; category = 'video'; title = 'Restore'; icon = 'restore.png'; service = 'netflix'; browser = 'edge'; cdpPort = 9224 }
         }
     }
 
@@ -871,13 +871,13 @@ function Invoke-SelfTest {
     & $expect 'edge never n/a' (Get-RestoreSkipReason -Target 'edge') ''
 
     $edgeJson = New-RestoreAppsJson -Target 'edge' | ConvertFrom-Json
-    & $expect 'generated edge apps.json has one web tile' ('{0}/{1}/{2}/{3}' -f @($edgeJson.apps).Count, $edgeJson.apps[0].type, $edgeJson.apps[0].id, $edgeJson.apps[0].browser) '1/web/restore-edge/edge'
+    & $expect 'generated edge apps.json has one web tile off the agent client port 9222' ('{0}/{1}/{2}/{3}/{4}' -f @($edgeJson.apps).Count, $edgeJson.apps[0].type, $edgeJson.apps[0].id, $edgeJson.apps[0].browser, $edgeJson.apps[0].cdpPort) '1/web/restore-edge/edge/9224'
     $chromeJson = New-RestoreAppsJson -Target 'chrome' | ConvertFrom-Json
-    & $expect 'generated chrome apps.json uses chrome' ('{0}/{1}' -f $chromeJson.apps[0].id, $chromeJson.apps[0].browser) 'restore-chrome/chrome'
+    & $expect 'generated chrome apps.json uses chrome' ('{0}/{1}/{2}' -f $chromeJson.apps[0].id, $chromeJson.apps[0].browser, $chromeJson.apps[0].cdpPort) 'restore-chrome/chrome/9224'
     $moonJson = New-RestoreAppsJson -Target 'moonlight' -MoonlightHostName 'pc' -MoonlightAppName 'Desktop' | ConvertFrom-Json
     & $expect 'generated moonlight apps.json has host and app' ('{0}/{1}/{2}/{3}' -f @($moonJson.apps).Count, $moonJson.apps[0].type, $moonJson.apps[0].host, $moonJson.apps[0].app) '1/moonlight/pc/Desktop'
     $desktopJson = New-RestoreAppsJson -Target 'desktop' | ConvertFrom-Json
-    & $expect 'generated desktop apps.json uses an edge tile' ('{0}/{1}' -f $desktopJson.apps[0].id, $desktopJson.apps[0].browser) 'restore-desktop/edge'
+    & $expect 'generated desktop apps.json uses an edge tile' ('{0}/{1}/{2}' -f $desktopJson.apps[0].id, $desktopJson.apps[0].browser, $desktopJson.apps[0].cdpPort) 'restore-desktop/edge/9224'
 
     if ($problems.Count -gt 0) {
         $problems | ForEach-Object { Write-Host "FAIL: $_" }

@@ -35,7 +35,7 @@
 #>
 param(
     [string]$AppId = 'netflix',
-    [ValidateRange(9220, 9239)][int]$CdpPort = 9222,
+    [ValidateRange(9220, 9239)][int]$CdpPort = 9224,
     [string]$MediaStation = '',
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
     [ValidateRange(10, 120)][int]$HelloSeconds = 45,

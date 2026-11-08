@@ -33,7 +33,7 @@
     With -SelfTest: reruns the self-test in an elevated process (one UAC prompt), which runs the real reset.
 
 .EXAMPLE
-    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9222
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-cdp-reset.ps1 -SelfTest -Elevate
@@ -41,7 +41,7 @@
 param(
     [string]$AppId = 'netflix',
     [string]$Service = 'netflix',
-    [ValidateRange(1, 65535)][int]$Port = 9222,
+    [ValidateRange(1, 65535)][int]$Port = 9224,
     [string]$Marker = 'dw55-probe',
     [ValidateRange(5, 600)][int]$ReconnectSeconds = 30,
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
