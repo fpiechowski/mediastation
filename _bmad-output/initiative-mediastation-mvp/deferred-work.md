@@ -1333,3 +1333,19 @@ severity: low
 reason: Termin, na który te `AdvanceTo` czekają, nastawia tik OK poprzedniego ekranu (`_nextTick = now + ActionInterval`), zanim test wyśle `browse` albo `modal`, więc pod obciążeniem skok zegara może wyprzedzić nowy ekran (ta sama klasa wyścigu co DW-149; plan 7.38 w kryterium 3 mówił inaczej). Dziś wynik się zbiega: OK trafia na `profiles` albo `browse` zamiast na następny ekran, liczba akcji i typy `Evaluates` są te same, a żaden ekran nie dochodzi do `MaxOksPerScreen` (3). Samo czekanie na ekran w `PostedAll` zawęża okno, ale go nie zamyka (runner sprawdza anulowanie w `ReadAsync` przed zdjęciem elementu); pełne domknięcie wymaga punktu zaczepienia w `SmokeRunner` („fakt obsłużony”). Nie widziano porażki.
 owner: none; wpis, który doda asercję na ekran z OK albo zmieni `MaxOksPerScreen`
 status: open
+
+### DW-156: Krok 14 kontroli D-pada czasem kończy się problemem `watch-keys-paused-left` (pozycja po strzałce w lewo na pauzie poza oczekiwanym zakresem), bez wpisu DW i bez wyjaśnienia.
+origin: przegląd buildu 7.39 (blind 5, medium, defer), plan `tickets/epic-netflix-dpad/tickets/story-krok-17-kontroli-d-pada-obsuguje-bramke-profili-po-wyczyszcz-plan.md`, Review Triage Log; wpis przez Build leada 2026-11-08 (auto)
+location: tools/check-netflix-dpad.ps1, krok 14 (`watch-keys-paused-left`); web/page/drivers/netflix (przewijanie strzałkami na `/watch`)
+severity: medium
+reason: Przebieg `netflix-dpad-evidence-20261108-081957` (UM760, kod gałęzi 7.39, obok pełnych `dotnet test` przeglądu 7.38): `watch-keys-paused-left: t is 3294.209, expected from 3273.209 to 3284.709`, czyli pozycja ok. 10–20 s za zakresem, jakby strzałka w lewo nie zadziałała albo odtwarzanie szło dalej. To samo w `20261031-223856`, `20261031-233446`, `20261106-013906`, `20261106-015734`. 7.39 nie dotyka kroku 14; 7.34 naprawiło pierwsze OK i strzałki w tym kroku, ale ten wariant wraca rzadko. Przy kodzie 1 może trafić do S3 kolejnego odbioru.
+owner: none; Orchestrator decyduje, czy to ticket przed kolejnym odbiorem
+status: open
+
+### DW-157: S3 planu odbioru przyjmuje kod 2 kontroli D-pada tylko z `noGate`/`promptGaps`, a od 7.39 kod 2 daje też `loginGap` kroku 17.
+origin: przegląd buildu 7.39 (blind 1, low, defer), plan `tickets/epic-netflix-dpad/tickets/story-krok-17-kontroli-d-pada-obsuguje-bramke-profili-po-wyczyszcz-plan.md`, Review Triage Log; wpis przez Build leada 2026-11-08 (auto)
+location: _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md:84 (S3)
+severity: low
+reason: Plan odbioru należy do sesji `fp-acceptance` (Notes epiki, 2026-11-07), więc build go nie zmienia. Bez poprawki przebieg z bramką profili po wyczyszczeniu ciasteczek (4 z 72 przebiegów) da w S3 kod 2 z `loginGap`, którego kryterium S3 nie zna.
+owner: sesja `fp-acceptance` przygotowująca kolejny odbiór epiki
+status: open

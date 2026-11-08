@@ -3,7 +3,7 @@ title: 'Krok 17 kontroli D-pada obsługuje bramkę profili po wyczyszczeniu cias
 type: 'chore'
 ticket: '39'
 created: '2026-11-08'
-status: 'built'
+status: done
 baseline_revision: '3ffc0cad1cd8f045f49300815977669526291824'
 route: 'full'
 route_source: 'auto'
