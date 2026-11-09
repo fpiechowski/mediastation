@@ -10,6 +10,7 @@ import browse from './fixtures/browse.html?raw';
 import errorFixture from './fixtures/error.html?raw';
 import modalFixture from './fixtures/modal.html?raw';
 import profiles from './fixtures/profiles.html?raw';
+import search from './fixtures/search.html?raw';
 import skipIntro from './fixtures/watch-skip-intro.html?raw';
 import stillWatching from './fixtures/watch-still-watching.html?raw';
 import watch from './fixtures/watch.html?raw';
@@ -203,6 +204,57 @@ describe('/browse before the cards are drawn', () => {
   });
 });
 
+/** The row drawn again as a new element, as Netflix does after a reply: the ringed card leaves the DOM before the tick restores it. */
+function rerender(row: HTMLElement): HTMLElement {
+  const fresh = row.cloneNode(true) as HTMLElement;
+  for (const node of [fresh, ...fresh.querySelectorAll<HTMLElement>('*')]) node.removeAttribute('style');
+  row.replaceWith(fresh);
+  layout();
+  return fresh;
+}
+
+describe('a ring restored before the key', () => {
+  it('an arrow that stops at the row edge after `recover` is still ring', async () => {
+    await startOn(browse, '/browse');
+    press('down');
+    const fresh = rerender(carouselRows()[0]!);
+
+    press('left');
+
+    expect(ringed()).toEqual([cardsOf(fresh)[0]]);
+    expect(targets()).toEqual(['ring', 'ring']);
+  });
+
+  it('an OK that only restores the ring is ring, without a click', async () => {
+    await startOn(browse, '/browse');
+    press('down');
+    press('right');
+    const fresh = rerender(carouselRows()[0]!);
+
+    press('ok');
+
+    expect(ringed()).toEqual([cardsOf(fresh)[1]]);
+    expect(clicks).toEqual([]);
+    expect(targets()).toEqual(['ring', 'ring', 'ring']);
+  });
+});
+
+describe('the OK guard is only on `browse`', () => {
+  it('/search without results or suggestions: OK without a ring still enters the header', async () => {
+    await startOn(search, '/search?q=1');
+    document.querySelector('[data-uia="gallery"]')!.remove();
+    for (const suggestion of document.querySelectorAll('a[data-uia="search-suggestion-item-link"]')) suggestion.remove();
+    expect(sent.filter((message) => message.type === 'screen').at(-1)?.payload).toEqual({ name: 'search', root: false });
+
+    press('ok');
+
+    expect(ringed()).toHaveLength(1);
+    expect(ringed()[0]!.closest('[data-uia="navigation"]')).not.toBeNull();
+    expect(clicks).toEqual([]);
+    expect(targets()).toEqual(['ring']);
+  });
+});
+
 describe('kind of target per branch', () => {
   it('header: OK on a header link', async () => {
     await startOn(browse, '/browse');
@@ -334,6 +386,22 @@ describe('kind of target per branch', () => {
 
     expect(clicks).toEqual([main]);
     expect(targets().at(-1)).toBe('overlay');
+  });
+
+  it('ring: an arrow on the player that rings a skip button the tick has not reached yet', async () => {
+    await startOn(skipIntro, '/watch/1', layoutButtons);
+    const skip = document.querySelector<HTMLElement>('[data-uia^="player-skip-"]')!;
+    const place = skip.parentElement!;
+    skip.remove();
+    await settle();
+    expect(ringed()).toEqual([]);
+    place.append(skip);
+
+    press('up');
+    press('up');
+
+    expect(ringed()).toEqual([skip]);
+    expect(targets()).toEqual(['ring', 'none']);
   });
 
   it('the reply carries the id of the action and nothing but the kind', async () => {

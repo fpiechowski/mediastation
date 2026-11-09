@@ -551,6 +551,8 @@ export const netflixDriver: ServiceDriver = {
     if (screenName(document) === 'watch') {
       // Bez widoku odtwarzacza nie ma czego pauzować, a klawisz trafiłby w ładującą się stronę.
       if (!document.querySelector(WATCH_VIEW)) return 'none';
+      // Before `syncPrompt`: a key without a player channel that only rang a prompt the tick had not reached yet is `ring`.
+      const beforePrompt = focus.current();
       // Stan czytany przy klawiszu, a nie z tiku: OK nie kliknie przycisku, który właśnie zniknął, ani nie zapauzuje przy tym, który właśnie się pokazał.
       const prompt = syncPrompt(document, focus);
       if (key === 'ok' && prompt !== null) {
@@ -581,7 +583,7 @@ export const netflixDriver: ServiceDriver = {
         return 'player';
       }
       const trusted = WATCH_KEYS[key];
-      if (trusted === undefined) return 'none';
+      if (trusted === undefined) return ringResult(focus, beforePrompt);
       trustedKey(trusted);
       return 'player';
     }

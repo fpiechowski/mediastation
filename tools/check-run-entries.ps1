@@ -14,7 +14,8 @@
     inject-power.ps1 carries -ThroughOtherStarts (AST): both read runs that a rejected second instance can cross.
     Get-LastScreenTargets of check-smoke.ps1 (ticket 12.1), taken out of its AST, runs on synthetic entries: the OK targets
     of the last screen visit only, all of them without a `pageScreen`, none after a final `pageScreen`, no
-    `pageActionDelivered`, an array also for one target, and a repeated identical `pageScreen` does not cut the visit.
+    `pageActionDelivered`, an array also for one target, a repeated identical `pageScreen` does not cut the visit, one with
+    another root does, and with -LastScreen a `pageScreen` of another name logged after the failure is skipped.
     Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
@@ -177,15 +178,19 @@ else {
     $targetCases = @(
         @{ name = 'targets-after-visit-start'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'none'), (T 'ring')); expect = '2:none,ring:True' },
         @{ name = 'targets-no-screen'; entries = @((T 'ring'), (T 'card')); expect = '2:ring,card:True' },
-        @{ name = 'targets-screen-last'; entries = @((S 'browse'), (T 'card'), (S 'modal', $false)); expect = '0::True' },
+        @{ name = 'targets-screen-last'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false)); expect = '0::True' },
         @{ name = 'targets-delivered-not-counted'; entries = @((S 'browse'), (D), (T 'ring'), (D)); expect = '1:ring:True' },
         @{ name = 'targets-single-is-array'; entries = @((S 'browse'), (T 'none')); expect = '1:none:True' },
         @{ name = 'targets-repeated-screen-keeps-visit'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'header'), (S 'browse'), (T 'none'), (T 'ring')); expect = '3:header,none,ring:True' },
-        @{ name = 'targets-other-root-cuts-visit'; entries = @((S 'browse'), (T 'header'), (S 'browse', $false), (T 'ring')); expect = '1:ring:True' }
+        @{ name = 'targets-other-root-cuts-visit'; entries = @((S 'browse'), (T 'header'), (S 'browse' $false), (T 'ring')); expect = '1:ring:True' },
+        @{ name = 'targets-screen-after-failure-skipped'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'ring'), (T 'card'), (S 'modal' $false)); last = 'browse'; expect = '2:ring,card:True' },
+        @{ name = 'targets-last-screen-final'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false)); last = 'modal'; expect = '0::True' },
+        @{ name = 'targets-last-screen-unknown-keeps-last'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false), (T 'modalAction')); last = 'title'; expect = '1:modalAction:True' }
     )
     foreach ($c in $targetCases) {
         try {
-            $result = Get-LastScreenTargets -Entries $c.entries
+            $last = if ($c.ContainsKey('last')) { $c.last } else { '' }
+            $result = Get-LastScreenTargets -Entries $c.entries -LastScreen $last
             $got = '{0}:{1}:{2}' -f @($result).Count, (@($result) -join ','), ($result -is [array])
         }
         catch { $got = 'THROW: ' + $_.Exception.Message }

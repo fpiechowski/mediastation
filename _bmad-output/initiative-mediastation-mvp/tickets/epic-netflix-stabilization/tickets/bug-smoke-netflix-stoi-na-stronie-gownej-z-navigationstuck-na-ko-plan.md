@@ -202,3 +202,39 @@ deferred: []
 - Środowisko: przed pierwszym przebiegiem zamknięty (CDP `Browser.close`) osierocony kiosk Edge profilu `netflix` (pid 9624, z 12:28, aplikacja zamknięta 12:31, odcinek wstrzymany), który trzymał profil i port 9224. `%TEMP%/acc2/s1b.log` istnieje (15 567 B), wbrew briefowi.
 
 **Ryzyka rezydualne:** krok `profile` (`profileGate: shown`) nie przeszedł na żywo po zmianie, bo Netflix nie pokazał bramki — sprawdza go odbiór epiki na UM760 (S1). Kontrola pauzy (wpis 2) może mieć tę samą przyczynę na `/browse`; nie zmieniana tutaj.
+
+## Independent review
+
+**Sesja:** Review 12.1 (Nimbalyst), 2026-11-09, ran on UM760 (`MEDIASTATION` / `F7BSI` / `EliteMini Series`), worktree `swift-cardinal`, gałąź `ticket/12.1-smoke-netflix-stoi-na-stronie-glownej-z`, diff `e10706e..68d5ede`. `bmad-review`, pełny przegląd: adversarial, edge-case-hunter (claims: ten plan i opisy commitów), verification-gap; sekcje przeglądu budowy nie były dowodem.
+
+**Uwagi:** 24 (verification-gap 3, edge-case-hunter 8, w tym 3 roszczenia, adversarial 13). Po złączeniu duplikatów: 6 patch, 4 defer, 8 reject.
+
+**Patch:**
+- (VG1, adv 1) Poprawka `before` w `ringResult` bez testu: dodane `an arrow that stops at the row edge after the ring followed the twin is still ring` (`focus-progress-row.test.ts`, `followTwin`) i `an arrow that stops at the row edge after recover is still ring` (`action-target.test.ts`, `recover` po przerysowaniu rzędu); istniejący test strzałki po `followTwin` sprawdza teraz wynik `ring`. Mutacja (`before` z powrotem pod `recover`): oba nowe testy czerwone.
+- (VG2) OK, które tylko przywraca ring po przerysowaniu: test `an OK that only restores the ring is ring, without a click`.
+- (VG3) Strażnik OK tylko na `browse`: test `/search without results or suggestions: OK without a ring still enters the header`.
+- (edge 1, edge 8) `Get-LastScreenTargets` czytał `pageScreen` zalogowany po porażce (np. późny modal w czasie stopu; `SmokeFlow` po `Fail` nie czyta już ekranów, więc `lastScreen` raportu zostaje `browse`), co dawało pustą albo cudzą listę celów. Naprawa: parametr `-LastScreen` (z `smokeReport.lastScreen`) pomija końcowe `pageScreen` o innej nazwie; nagłówek `check-smoke.ps1`, `check-run-entries.ps1` i AD-13 opisują regułę.
+- (edge 2, edge 7) Samotest `targets-other-root-cuts-visit` (i `targets-screen-last`) przekazywał `(S 'browse', $false)`, czyli tablicę jako nazwę, więc `root` nigdy nie był sprawdzany: poprawione na `(S 'browse' $false)`; dodane 3 przypadki `-LastScreen` (ekran po porażce pominięty, `lastScreen` jako ostatni ekran, nieznany `lastScreen` zostawia ostatnią wizytę).
+- (edge 3, edge 6, adv 10b) Na `watch` strzałka bez kanału odtwarzacza (`up`/`down`), która postawiła ring na przycisku pominięcia przed tikiem, dawała `none`: teraz `ringResult` względem ringu sprzed `syncPrompt`. Test `ring: an arrow on the player that rings a skip button the tick has not reached yet`; mutacja (`none`) czerwona.
+
+**Defer (nowe wpisy w `deferred-work.md`):**
+- DW-161 (edge 4, adv 2): OK bez ringu na `browse` bez kart (także zmierzone `/latest` bez rzędów, pusta Moja lista, `/games`) nic nie robi; decyzja (auto) budowy zostaje, do potwierdzenia albo uchylenia w odbiorze na UM760.
+- DW-162 (adv 3): przy wolnym modalu OK na zmianę przywracają ring i klikają tę samą kartę (do 3 klików przy budżecie 6); zachowanie sprzed 12.1, sonda 8 s przeszła.
+- DW-163 (adv 5): cele OK także przy `unexpectedScreen` i `errorScreen`.
+- DW-164 (adv 12): sonda wolnego Netflixa poza repo.
+
+**Reject:**
+- (adv 4) 6 OK × 3 ekrany > 60 s, więc utknięcie na trzecim ekranie bywa `navigationTimeout`: `check-smoke.ps1` wypisuje cele OK przy obu powodach, a `NavigateTimeout` jest w „Never” intent-contract.
+- (edge 5, adv 6) Stara odpowiedź `actionResult` z obcym prefiksem po restarcie daje Warn: odpowiedź idzie synchronicznie w tym samym `evaluate`, które dostarczyło akcję, a kolejka trzyma ją tylko bez bindingu; wtedy trafia do tego samego hosta (ten sam prefiks). Obcy prefiks wymaga utraty bindingu i śmierci hosta między dostarczeniem a odpowiedzią; ten sam przypadek mają już `backResult` i `pauseResult`.
+- (adv 7) Inne żywe kontrole nie biegły na gałęzi: kontrole liczą wpisy po nazwie (`pageActionDelivered`, `pageMessageRejected`), nie wszystkie wpisy; `check-browserhost-action.ps1` biegnie na usłudze bez drivera (bez odpowiedzi); `check-netflix-dpad.ps1` (wszystkie gałęzie klawiszy) dał w budowie `problems: []`, a 4 przebiegi smoke poniżej mają `pageMessageRejected` 0 i 0 wpisów warn/error.
+- (adv 8) Runtime nie sprawdza wartości `onAction`: driver jest w tym samym pakiecie TS, typ zwracany wymusza `tsc`, a `satisfies PageActionResult` w runtime.
+- (adv 9) Odpowiedzi wypychają z kolejki 256 kopert: jedna odpowiedź na dostarczoną akcję, a kolejka rośnie tylko bez bindingu (jak wyżej).
+- (adv 10a) `field` na polu, które już ma fokus DOM: rodzaj nazywa cel OK, jak `card` przy kliku; Netflix sam daje polu fokus po kliku ikony (pomiar), więc `none` ukryłoby pole w diagnozie.
+- (adv 11) `ring` bez miejsca ringu: decyzja (auto) budowy („`target` to skutek OK”); rozszerzenie listy zmienia kontrakt AD-7 poza ten wpis.
+- (adv 13) Czytnik przyjmuje dodatkowe pola payloadu mimo `additionalProperties: false` w schemacie: ta sama polityka `ContractJson.ReadOptions` dla każdej koperty strony (AD-16); host loguje tylko `target`, co przypina test z `tajny tytuł`.
+
+**Weryfikacja po poprawkach (ran on UM760):**
+- `dotnet test`: 2758/2758 zielone (54,8 s).
+- `web/`: lockfile bez zmian względem `e10706e` (bez `npm ci`); `npm run contracts`, `npm run typecheck` kod 0, `npm test` 1770/1770 (47 plików).
+- Merge check 4: `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1` w Windows PowerShell 5.1 i pwsh 7: kod 0 (4×), 10/10 przypadków `targets-*` w obu powłokach. Merge check 3 nie dotyczy (pliki kontroli D-pada bez zmian).
+- `tools/check-smoke.ps1 -Publish` dwa razy po kolei po poprawkach: oba `VERDICT PASS`, kod 0 (`smoke-evidence-20261109-135542`, `smoke-evidence-20261109-135643`); 4 przebiegi na żywo z krokami `window,hello,play,quality,pause,back,stop`, `maxHeight 1080`, `keySystem com.microsoft.playready.recommendation.3000`, `profileGate skipped` (Netflix pominął bramkę; krok `profile` sprawdza odbiór na UM760), cele OK `ring,card,modalAction,player`, `pageMessageRejected` 0, wpisów warn/error 0.
