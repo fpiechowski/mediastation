@@ -1530,3 +1530,43 @@ severity: low
 reason: Bez narzędzia w repo kolejna zmiana drivera albo budżetu OK przejdzie `check-smoke.ps1` na szybkiej sieci i może wrócić dopiero w odbiorze. Do decyzji: `tools/probe-slow-netflix.ps1` (tylko `Fetch.requestPaused`/`continueRequest`) albo opcja `check-smoke.ps1`; nowa metoda CDP w narzędziu, nie w hoście (AD-1 dotyczy hosta).
 owner: epic-netflix-stabilization (decyzja Build leada)
 status: open
+
+### DW-165: Chybienie seeka z S2 (cel 1948,32 s, lądowanie 0,41 s) zostało niewyjaśnione; droga powrotna kontroli pauzy seekuje wtedy jeszcze dwa razy w ten sam cel bez dowodu, że to trafia.
+origin: budowa 12.2 (2026-11-09), przegląd: blind-hunter i intent-alignment
+location: tools/check-netflix-pause.ps1 (`Get-RestoreNext`, `Restore-Position`)
+severity: medium (unverified)
+reason: Naprawa 12.2 dotyczy lądowania na klatce kluczowej (do ~6,5 s przed celem), odtworzonego na UM760. Chybienie o ~1948 s z odbioru epiki 7 (`netflix-pause-evidence-20261108-110358`) nie wróciło w 9 przebiegach 2026-11-09 i nie pasuje do odstępu klatek. Gdy wróci i żaden z 3 seeków nie trafi, kontrola daje problem z obiema pozycjami, krokiem, kartą i długością tytułu (AC2); gdy kolejny seek trafi, problemu nie ma. Do rozstrzygnięcia: przebieg z takim chybieniem. Od przeglądu 12.2 (2026-11-09) rekord `restore` w `measurements.jsonl` ma `tries` (cel, czas przed seekiem i lądowanie każdego seeka), a linia `restore (...)` w logu kontroli je wypisuje, więc chybienie naprawione kolejnym seekiem też zostaje w dowodach: szukać `attempts` > 1 i lądowania daleko od celu.
+owner: epic-netflix-stabilization (obserwacja przy kolejnym problemie `restore`)
+status: open
+
+### DW-166: Każdy przebieg kontroli pauzy może cofać pozycję tytułu na koncie o ~5–6 s, choć jej droga powrotna trafia w start co do setnych.
+origin: budowa 12.2 (2026-11-09), przebiegi na UM760; przegląd: intent-alignment (AC2 mierzy `currentTime`, nie pozycję zapisaną na koncie)
+location: tools/check-netflix-pause.ps1 (start z kroku 2, krok 9, 9c2)
+severity: medium
+reason: Kontrola bierze za „pozycję sprzed przebiegu” punkt wznowienia Netflixa, a nie pozycję zapisaną na koncie. Pomiar dla tytułu o długości ~8309 s: przywrócenie 3284,625 s (`netflix-pause-evidence-20261109-144410`, `restore` 0 s w kroku 9 i 9c2), a start kolejnych przebiegów ~3279 s (`-144941`), ~3274 s (`-145506`), 3268,62 s (`-150400`), 3268,62 s (`-151321`, bez zmiany). Wznowienie leży więc o jedną klatkę kluczową (~5,6 s) przed zapisaną pozycją albo nie, zależnie od tego, gdzie stoi zapis; mechanizmu nie zmierzono. Do decyzji: odczyt pozycji zapisanej na koncie (np. z danych `/browse`) albo powrót na start plus pół odstępu klatek.
+owner: epic-netflix-stabilization (decyzja Build leada)
+status: open
+
+### DW-167: `tools/check-netflix-playback.ps1` ma tę samą jednorazową drogę powrotną co kontrola pauzy przed 12.2 (jeden seek, odczyt, problem).
+origin: budowa 12.2 (2026-11-09), przegląd: intent-alignment
+location: tools/check-netflix-playback.ps1 (rekord `restore`, l. ~500)
+severity: low
+reason: Ta kontrola nie otwiera tytułu w dokumencie `/browse`, więc seek celuje w klatkę strumienia, z którego przyszedł start, i powinien trafiać jak krok 9 kontroli pauzy. Gdyby zaczęła chybiać, `Get-RestoreNext` i pętla `Restore-Position` z kontroli pauzy dają się przenieść do `MediaStation.Checks.psm1`.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
+status: open
+
+### DW-168: Dwa tytuły na prawdziwym koncie mają inną pozycję niż przed budową 12.2.
+origin: budowa 12.2 (2026-11-09), przebiegi na UM760
+location: konto Netflix (profil kafelka `netflix`)
+severity: low
+reason: (1) Tytuł o długości ~2149 s (wśród 4 kart postępu pierwszych przebiegów karta 3): ~18 s przed budową, ~6,04 s po przebiegach na kodzie bazowym i diagnostycznych (ta sama wada co S2); później nie było go wśród kart postępu na `/browse`, więc nie został przywrócony. (2) Tytuł o długości ~8309 s: 3284,625 s przed budową, po naprawie błędnego tymczasowego nadpisania w budowie i dryfie z DW-166 ~3268,6 s. (3) Przebieg wyboru (`netflix-pause-evidence-20261109-143626`, kod 2) krótko odtworzył 11 tytułów od punktu wznowienia i wstrzymał je, jak kontrola robi z tytułami nieużytecznymi. Do decyzji użytkownika (konto jest jego): zostawić albo cofnąć pozycje ręcznie w Netfliksie.
+owner: użytkownik (przez Build leada)
+status: open
+
+### DW-169: Krok 9c2 nie sprawdza, że `/watch/<karta>` gra ten sam odcinek co krok 2, zanim seekuje go na pozycję z kroku 2.
+origin: przegląd 12.2 (2026-11-09), edge-case-hunter
+location: tools/check-netflix-pause.ps1 (9c2, `Restore-Position -Stage 'browse title'`)
+severity: low
+reason: Karta postępu prowadzi do serialu, a Netflix sam wybiera odcinek; gdyby po krokach 3–9 wybrał inny, droga powrotna seekuje obcy odcinek na `$accountStart` (od 12.2 najwyżej 4,5 s dalej). Było tak przed 12.2. Tytuł ma co najmniej `-RoomSeconds` (≥ 60 s) zapasu tylko w odcinku z kroku 2. Do decyzji: w 9c2 porównać długość (`d` sondy) z `$chosenDuration` i przy różnicy zgłosić problem bez seeka; to zmiana kontroli na żywo, więc z dwoma przebiegami.
+owner: epic-netflix-stabilization (decyzja Build leada)
+status: open
