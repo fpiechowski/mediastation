@@ -3,7 +3,7 @@ title: 'Driver Netflixa znajduje metadane `playback` po sesji odtwarzacza, nie p
 type: 'bugfix'
 ticket: '4'
 created: '2026-11-09'
-status: 'built'
+status: done
 baseline_revision: '5d2710ac0f7361f96ab43cec4064fc847dc035b5'
 route: 'full'
 route_source: 'auto'
