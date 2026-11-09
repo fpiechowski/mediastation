@@ -9,8 +9,11 @@ namespace MediaStation.Core.Config;
 /// przy każdym starcie (hotfix, AD-13), a Core tylko go parsuje.
 /// </summary>
 /// <param name="Service">Nazwa serwisu; musi być równa <c>service</c> wpisu <c>apps.json</c>.</param>
-/// <param name="Matches">Wzorce URL-i serwisu (dla drivera; host ich jeszcze nie używa).</param>
-/// <param name="StartUrl">Bezwzględny adres <c>https</c>, na który host nawiguje po instalacji bindingu i skryptu.</param>
+/// <param name="Matches">
+/// Patterns of every origin the service legitimately stands on (<see cref="MatchPattern"/>, AD-6); the host reads them
+/// only at adoption, to tell a document outside the app (AD-10).
+/// </param>
+/// <param name="StartUrl">Bezwzględny adres <c>https</c>, na który host nawiguje po instalacji bindingu i skryptu. It matches one of <paramref name="Matches"/>.</param>
 /// <param name="DriverVersion">Wersja drivera, którą strona odsyła w <c>hello</c>.</param>
 public sealed record DriverManifest(string Service, IReadOnlyList<string> Matches, string StartUrl, string DriverVersion)
 {
@@ -21,7 +24,8 @@ public sealed record DriverManifest(string Service, IReadOnlyList<string> Matche
 
     /// <summary>
     /// Czysty parser: zwraca manifest albo powód odrzucenia (zły JSON, brak pola, nieznane pole, inny <c>service</c>,
-    /// <c>startUrl</c> nie jest bezwzględnym <c>https</c>). Nigdy nie rzuca.
+    /// <c>startUrl</c> nie jest bezwzględnym <c>https</c>, wzorzec <c>matches</c> spoza składni <see cref="MatchPattern"/>,
+    /// <c>startUrl</c> spoza wzorców). Nigdy nie rzuca.
     /// </summary>
     public static DriverManifestResult Parse(string? json, string expectedService)
     {
@@ -72,7 +76,13 @@ public sealed record DriverManifest(string Service, IReadOnlyList<string> Matche
                     return DriverManifestResult.Rejected("„matches” musi zawierać niepuste teksty");
                 }
 
-                matches.Add(match.GetString()!);
+                var pattern = match.GetString()!;
+                if (MatchPattern.Validate(pattern) is { } invalid)
+                {
+                    return DriverManifestResult.Rejected($"wzorzec „{pattern}” w „matches”: {invalid}");
+                }
+
+                matches.Add(pattern);
             }
 
             if (matches.Count == 0)
@@ -91,6 +101,11 @@ public sealed record DriverManifest(string Service, IReadOnlyList<string> Matche
                 return DriverManifestResult.Rejected($"startUrl „{startUrl}” nie jest bezwzględnym adresem https");
             }
 
+            if (!matches.Exists(pattern => MatchPattern.Matches(pattern, uri)))
+            {
+                return DriverManifestResult.Rejected($"startUrl „{startUrl}” nie pasuje do żadnego wzorca „matches”");
+            }
+
             if (!TryString(root, "driverVersion", out var driverVersion))
             {
                 return DriverManifestResult.Rejected("brak tekstowego pola „driverVersion”");
@@ -102,6 +117,29 @@ public sealed record DriverManifest(string Service, IReadOnlyList<string> Matche
         {
             return DriverManifestResult.Rejected("niepoprawny JSON");
         }
+    }
+
+    /// <summary>
+    /// The main frame <paramref name="url"/> is a document of the app: its scheme and host match one of
+    /// <see cref="Matches"/> (AD-10, "Dokument spoza aplikacji"); <c>false</c> for a known URL outside them
+    /// (<c>edge://newtab/</c>, <c>about:blank</c>, another origin) and <c>null</c> when the URL is unknown or unparsable.
+    /// </summary>
+    public bool? IsAppDocument(string? url)
+    {
+        if (!MatchPattern.TryParseUrl(url, out var uri))
+        {
+            return null;
+        }
+
+        foreach (var pattern in Matches)
+        {
+            if (MatchPattern.Matches(pattern, uri))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool TryString(JsonElement root, string name, out string value)

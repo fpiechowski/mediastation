@@ -176,12 +176,15 @@ internal sealed partial class BrowserHost
     /// <see cref="CdpLost"/>, a sesja zostaje dla Close/Restart. Drzewo ramek daje tylko odniesienie do następnego
     /// porównania, bez reloadu, więc jego błąd to wpis <c>frameTreeUnread</c> i dalej gotowa sesja (AD-10). Po sukcesie
     /// sesja jest gotowa od razu, a <see cref="PageSessionReady"/> albo reload rozstrzyga pytanie strony
-    /// (<see cref="ProbeAdoptedDocumentAsync"/>), które biegnie poza zadaniem sondy.
+    /// (<see cref="ProbeAdoptedDocumentAsync"/>), które biegnie poza zadaniem sondy. A main frame URL from the same tree
+    /// read that is outside the manifest's <c>matches</c> (AD-10, "Dokument spoza aplikacji") gets no question: one
+    /// navigation to <c>startUrl</c> (<see cref="NavigateForeignDocumentAsync"/>), also outside the probe task, and the
+    /// session remembers it until the first accepted <c>hello</c>.
     /// </summary>
     private async Task AdoptCdpAsync(WebApp app, Session session, string rootLine)
     {
         var assets = LoadPageAssets(app);
-        if (assets.InitScript is not { } initScript)
+        if (assets.InitScript is not { } initScript || assets.Manifest is not { } manifest)
         {
             AdoptedCdpFailed(app, session, assets.Reason ?? "pageAssetInvalid", assets.File, assets.Detail);
             return;
@@ -226,14 +229,15 @@ internal sealed partial class BrowserHost
 
         cdp.Start();
         string? loaderId = null;
+        string? frameUrl = null;
         try
         {
-            // Strona już działa: bez Page.navigate i bez Browser.getVersion („nie przy adopcji”, AD-13).
+            // The page already runs: no Browser.getVersion ("not at adoption", AD-13); Page.navigate only for a document outside the app, after MarkReady.
             await InstallAsync(cdp, initScript, token).ConfigureAwait(false);
             session.MarkInstalled(cdp);
             try
             {
-                loaderId = await ReadFrameLoaderIdAsync(cdp, token).ConfigureAwait(false);
+                (loaderId, frameUrl) = await ReadFrameTreeAsync(cdp, token).ConfigureAwait(false);
             }
             catch (CdpException ex)
             {
@@ -274,8 +278,26 @@ internal sealed partial class BrowserHost
             ["cdpPort"] = app.CdpPort,
             ["adopted"] = true,
         });
+
+        // Only a known URL outside `matches` is foreign; an unread tree or a tree without `url` takes the question (AD-10).
+        // The mark comes before the channel is watched, so a drop right after it already checks the origin.
+        var foreign = manifest.IsAppDocument(frameUrl) == false;
+        if (foreign)
+        {
+            session.MarkForeign(manifest);
+        }
+
         session.MarkReady(initScript);
         WatchCdp(session, app, initScript, cdp);
+
+        if (foreign)
+        {
+            LogAdoptionProbed(session, "foreign", "navigate", MatchPattern.LogOrigin(frameUrl));
+
+            // Fire-and-forget like the question: Start, actions, Home, reconnect and Stop do not wait for the navigation.
+            _ = NavigateForeignDocumentAsync(session, cdp, manifest.StartUrl);
+            return;
+        }
 
         // Fire-and-forget: Start, akcje, reconnect i Stop nie czekają na wątek strony, a host nie ma własnego terminu (AD-10).
         _ = ProbeAdoptedDocumentAsync(session, cdp);
@@ -334,8 +356,11 @@ internal sealed partial class BrowserHost
         }
     }
 
-    /// <summary>Wpis wyniku pytania adopcji: <c>Info</c> dla wyników AD-7 i <c>noRuntime</c>, <c>Warn</c> dla braku dowodu.</summary>
-    private void LogAdoptionProbed(Session session, string result, string action)
+    /// <summary>
+    /// Wpis wyniku pytania adopcji: <c>Info</c> dla wyników AD-7 i <c>noRuntime</c>, <c>Warn</c> dla braku dowodu. A
+    /// document outside the app is <c>{foreign, navigate, origin}</c> on <c>Info</c>, with the origin and never a path.
+    /// </summary>
+    private void LogAdoptionProbed(Session session, string result, string action, string? origin = null)
     {
         var data = new Dictionary<string, object?>
         {
@@ -343,7 +368,12 @@ internal sealed partial class BrowserHost
             ["result"] = result,
             ["action"] = action,
         };
-        if (result == "noRuntime" || DeliverResults.Contains(result))
+        if (result == "foreign")
+        {
+            data["origin"] = origin;
+        }
+
+        if (result is "noRuntime" or "foreign" || DeliverResults.Contains(result))
         {
             _log.Info(Src, "adoptionProbed", data);
         }

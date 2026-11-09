@@ -245,6 +245,14 @@ public partial class BrowserHostTests
     [InlineData("""{ "service": "netflix", "matches": [], "startUrl": "https://a.example/", "driverVersion": "1" }""", "nie może być puste")]
     [InlineData("""{ "service": "netflix", "startUrl": "https://a.example/", "driverVersion": "1" }""", "matches")]
     [InlineData("junk", "JSON")]
+    // Ticket 12.3 (AD-6): every pattern in the Chromium syntax and the start URL inside one of them.
+    [InlineData("""{ "service": "netflix", "matches": ["a.example/*"], "startUrl": "https://a.example/", "driverVersion": "1" }""", "wzorzec „a.example/*”")]
+    [InlineData("""{ "service": "netflix", "matches": ["https://a.example:443/*"], "startUrl": "https://a.example/", "driverVersion": "1" }""", "port")]
+    [InlineData("""{ "service": "netflix", "matches": ["<all_urls>"], "startUrl": "https://a.example/", "driverVersion": "1" }""", "<all_urls>")]
+    [InlineData("""{ "service": "netflix", "matches": ["https://a.example"], "startUrl": "https://a.example/", "driverVersion": "1" }""", "ścieżki")]
+    [InlineData("""{ "service": "netflix", "matches": ["https://a.example/*", "edge://newtab/*"], "startUrl": "https://a.example/", "driverVersion": "1" }""", "schemat")]
+    [InlineData("""{ "service": "netflix", "matches": ["https://a.example/*"], "startUrl": "https://b.example/", "driverVersion": "1" }""", "nie pasuje do żadnego wzorca")]
+    [InlineData("""{ "service": "netflix", "matches": ["http://a.example/*"], "startUrl": "https://a.example/", "driverVersion": "1" }""", "nie pasuje do żadnego wzorca")]
     public void Bad_manifest_is_rejected(string json, string reasonPart)
     {
         var parsed = DriverManifest.Parse(json, "netflix");
@@ -253,14 +261,25 @@ public partial class BrowserHostTests
         Assert.Contains(reasonPart, parsed.Reason, StringComparison.Ordinal);
     }
 
-    // Manifesty kopiowane do page\drivers\<service>\ muszą przejść ten sam ścisły odczyt co przy starcie.
+    [Fact]
+    public void Manifest_start_url_inside_a_subdomain_pattern_is_accepted()
+    {
+        var parsed = DriverManifest.Parse("""{ "service": "netflix", "matches": ["https://*.a.example/*", "*://login.b.example/*"], "startUrl": "https://www.a.example/start?x=1", "driverVersion": "1" }""", "netflix");
+
+        Assert.Null(parsed.Reason);
+        Assert.Equal(["https://*.a.example/*", "*://login.b.example/*"], parsed.Manifest!.Matches);
+    }
+
+    // Manifesty kopiowane do page\drivers\<service>\ muszą przejść ten sam ścisły odczyt co przy starcie; the e2e sample driver of the live checks too.
     [Fact]
     public void Shipped_driver_manifests_parse_under_their_folder_name()
     {
-        var drivers = Path.Combine(RepoRoot(), "web", "page", "drivers");
-        var manifests = Directory.EnumerateFiles(drivers, "manifest.json", SearchOption.AllDirectories).ToList();
+        var manifests = new[] { Path.Combine("web", "page", "drivers"), Path.Combine("tools", "samples", "page", "drivers") }
+            .SelectMany(dir => Directory.EnumerateFiles(Path.Combine(RepoRoot(), dir), "manifest.json", SearchOption.AllDirectories))
+            .ToList();
 
         Assert.Contains(manifests, f => Path.GetFileName(Path.GetDirectoryName(f)) == "netflix");
+        Assert.Contains(manifests, f => Path.GetFileName(Path.GetDirectoryName(f)) == "browserhost-sample");
         foreach (var file in manifests)
         {
             var service = Path.GetFileName(Path.GetDirectoryName(file))!;
