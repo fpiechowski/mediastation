@@ -5,8 +5,9 @@ machine: UM760
 base_head: ecc30f9
 created: 2026-11-06
 replanned: 2026-11-08
-status: in-progress
+status: executed
 mode: auto
+verdict: accepted
 ---
 
 # Odbiór epiki 7 (epic-netflix-dpad) na UM760: plan i scenariusz
@@ -321,3 +322,5 @@ Sesja 2026-11-08, HEAD `8a33bf6`, build `1.0.0+8a33bf6bb62baed760ccc812bc00e0d3d
 | S42 | fail (2026-11-09, HEAD 8a33bf6) fail wg asercji: 8 wpisów warn poza dozwolonymi (appIconMissing, cdpLost, backTimeout): 6 x audioSessionFailed (COMException 0x88890004, pid 15112 i 14576: 2026-11-08 17:57:09Z, 18:12:10Z, 21:00:41Z), 2 x z restartu zawieszonego Netflixa 2026-11-08 21:51:01Z (pagePrepareCloseDropped reason=noSession, closeResolved outcome=dropped reason=noSession; stan po S29/S30, Netflix w 'failed' po adopcji na edge://newtab, restart z menu kafelka). Reszta bez zastrzeżeń: stop exitCode 0 x2 (czyste zamknięcie aplikacji 2026-11-09 11:31:25Z, A close exit 0), pageMessageRejected, trustedKeyRejected, commandFailed, orchestratorFailed, browserCommandFailed: 0, zero error. cdpLost i backTimeout w oknie (dopuszczone wg planu: S29, uśpienie). Okno od S5 (2026-11-08 17:38:50Z) do 2026-11-09 11:31:35Z; nie diagnozuję przyczyn audioSessionFailed | window since 2026-11-08T17:38:50.279Z until 2026-11-09T11:31:35.619Z; `msg=stop,data.exitCode=0:>=1` want >=1, got 2; `msg=pageMessageRejected:0` want 0, got 0; `msg=trustedKeyRejected:0` want 0, got 0; `msg=commandFailed:0` want 0, got 0; `msg=orchestratorFailed:0` want 0, got 0; `msg=browserCommandFailed:0` want 0, got 0; forbid error,warn: 8 (allowed: msg=appIconMissing; msg=cdpLost; msg=backTimeout, 12)<br>`{"ts":"2026-11-08T17:57:09.875Z","level":"warn","src":"audio","msg":"audioSessionFailed","data":{"pid":15112,"reason":"COMException"},"err":{"type":"System.Runtime.InteropServices.COMException","message":"0x88890004","stack":"System.Runtim…`<br>`{"ts":"2026-11-08T17:57:09.927Z","level":"warn","src":"audio","msg":"audioSessionFailed","data":{"pid":14576,"reason":"COMException"},"err":{"type":"System.Runtime.InteropServices.COMException","message":"0x88890004","stack":"System.Runtim…`<br>`{"ts":"2026-11-08T21:56:07.369Z","level":"info","src":"app","msg":"stop","data":{"exitCode":0}}` |
 
 2026-11-08, S29 (UM760, HEAD 8a33bf6), słowa użytkownika po zabiciu procesu MediaStation: "Kliknąłem home a mi się otworzył edge z about:blank. Po jakimś czasie uruchomiło się MediaStation. Netflixa chyba ja zamknąłem z paniki." Wynik S29 (fail, probeExisting notRunning) jest więc zakłócony: okno Netflixa mogło zniknąć przez zamknięcie ręczne, a nie przez awarię; osobna obserwacja: Home przy martwym MediaStation otworzył Edge z about:blank. Powtórzenie tylko na prośbę użytkownika (`--rerun`).
+
+Werdykt użytkownika (2026-11-09, UM760, HEAD 8a33bf6, przebieg 2): „accepted” (wybrana opcja „accepted” w prompcie werdyktu; bez dodatkowych słów, pole z własnymi słowami zostało puste). Nieudane wiersze przekazane Sofii jako znane braki i nowe wpisy: S1, S2, S9 (okno logu), S18 (kolejność w asercji planu), S24 (Back zamiast Home), S29 (pierwsze podejście zakłócone, powtórzenie przeszło), S30, S31 (po adopcji Netflix na edge://newtab), S42 (8 ostrzeżeń). Decyzja DW-144 (S43): ekran zostaje wprost na HDMI. Status epiki zmienia Sofia.
