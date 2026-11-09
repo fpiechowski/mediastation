@@ -13,6 +13,17 @@ internal sealed partial class BrowserHost
     /// <summary>Wyzwalacz pętli reconnectu w logach: zamknięty socket bieżącej sesji CDP.</summary>
     private const string ClosedTrigger = "cdpClosed";
 
+    /// <summary>The document a successful reconnect attempt found, against the reference and, before the first <c>hello</c> after a foreign adoption, the origin (AD-10).</summary>
+    private enum ReconnectDocument
+    {
+        Same,
+        Replaced,
+        Foreign,
+    }
+
+    /// <summary>A successful attempt: the installed current channel, its document and, for <see cref="ReconnectDocument.Foreign"/>, the manifest and the origin for the log.</summary>
+    private readonly record struct Reconnected(CdpSession Cdp, ReconnectDocument Document, DriverManifest? Manifest, string? Origin);
+
     /// <summary>Przerwy przed kolejnymi próbami reconnectu; po wyczerpaniu listy obowiązuje ostatnia (2 s).</summary>
     private static readonly TimeSpan[] ReconnectBackoff =
     [
@@ -76,7 +87,9 @@ internal sealed partial class BrowserHost
     /// startem pętli i zdejmowana na jej końcu (przy sukcesie przed obserwacją nowego kanału, którego zamknięcie zaczyna
     /// własną pętlę). Inny dokument na udanej próbie daje po obserwacji kanału <c>cdpDocumentReplaced</c> i
     /// <see cref="ReloadReplacedDocumentAsync"/>; flaga jest wtedy zdjęta, więc Renew w czasie czekania działa normalnie. Ten sam dokument daje od razu
-    /// <see cref="PageSessionReady"/>, a inny dopiero po <c>hello</c>.
+    /// <see cref="PageSessionReady"/>, a inny dopiero po <c>hello</c>. A document outside the app before the first
+    /// <c>hello</c> after a foreign adoption gives <c>cdpDocumentForeign</c> and one navigation to <c>startUrl</c>
+    /// (<see cref="NavigateForeignDocumentAsync"/>, <c>trigger: adoption</c>) instead of the reload.
     /// </summary>
     private async Task ReconnectAsync(Session session, WebApp app, string initScript, long closedAt, CancellationTokenSource deadline, string trigger)
     {
@@ -115,18 +128,28 @@ internal sealed partial class BrowserHost
                                 ["trigger"] = trigger,
                             });
                             WatchCdp(session, app, initScript, reconnected.Cdp);
-                            if (reconnected.DocumentReplaced)
+                            switch (reconnected.Document)
                             {
-                                _log.Info(Src, "cdpDocumentReplaced", new Dictionary<string, object?>
-                                {
-                                    ["appId"] = session.AppId,
-                                    ["trigger"] = trigger,
-                                });
-                                await ReloadReplacedDocumentAsync(session, reconnected.Cdp, trigger).ConfigureAwait(false);
-                            }
-                            else
-                            {
-                                ReportSessionReady(session);
+                                case ReconnectDocument.Foreign when reconnected.Manifest is { } manifest:
+                                    _log.Info(Src, "cdpDocumentForeign", new Dictionary<string, object?>
+                                    {
+                                        ["appId"] = session.AppId,
+                                        ["trigger"] = trigger,
+                                        ["origin"] = reconnected.Origin,
+                                    });
+                                    await NavigateForeignDocumentAsync(session, reconnected.Cdp, manifest.StartUrl).ConfigureAwait(false);
+                                    break;
+                                case ReconnectDocument.Replaced:
+                                    _log.Info(Src, "cdpDocumentReplaced", new Dictionary<string, object?>
+                                    {
+                                        ["appId"] = session.AppId,
+                                        ["trigger"] = trigger,
+                                    });
+                                    await ReloadReplacedDocumentAsync(session, reconnected.Cdp, trigger).ConfigureAwait(false);
+                                    break;
+                                default:
+                                    ReportSessionReady(session);
+                                    break;
                             }
 
                             return;
@@ -188,9 +211,11 @@ internal sealed partial class BrowserHost
     /// <summary>
     /// Jedna próba: transport do zapamiętanego celu, setup na nowej sesji i odczyt drzewa ramek; zwraca zainstalowaną
     /// bieżącą sesję z informacją, czy to inny dokument niż odniesienie, albo <c>null</c>. Transport, który przyjdzie po
-    /// terminie, Stopie albo wyjściu procesu, jest zwalniany bez skutku. Błąd odczytu drzewa to nieudana próba.
+    /// terminie, Stopie albo wyjściu procesu, jest zwalniany bez skutku. Błąd odczytu drzewa to nieudana próba. While the
+    /// session carries a foreign adoption (<see cref="Session.ForeignManifest"/>), a known main frame URL outside
+    /// <c>matches</c> is <see cref="ReconnectDocument.Foreign"/>, checked before the <c>loaderId</c> comparison (AD-10).
     /// </summary>
-    private async Task<(CdpSession Cdp, bool DocumentReplaced)?> TryReconnectOnceAsync(Session session, string initScript, CancellationToken token)
+    private async Task<Reconnected?> TryReconnectOnceAsync(Session session, string initScript, CancellationToken token)
     {
         if (session.Endpoint is not { } endpoint)
         {
@@ -229,13 +254,14 @@ internal sealed partial class BrowserHost
 
         cdp.Start();
         string loaderId;
+        string? url;
         try
         {
             // Setup i odczyt drzewa, bez Page.navigate (strona już jest) i bez powtarzania czegokolwiek z przerwy. Odczyt
             // po rejestracji skryptu (AD-10): dokument załadowany po niej ma PageRuntime, a wcześniejszy pokaże inny loaderId.
             await InstallAsync(cdp, initScript, token).ConfigureAwait(false);
             session.MarkInstalled(cdp);
-            loaderId = await ReadFrameLoaderIdAsync(cdp, token).ConfigureAwait(false);
+            (loaderId, url) = await ReadFrameTreeAsync(cdp, token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is CdpException or OperationCanceledException)
         {
@@ -253,7 +279,13 @@ internal sealed partial class BrowserHost
             return null;
         }
 
-        return (cdp, session.CheckDocument(loaderId));
+        // An origin check, not a document comparison (DW-56 still compares loaderId): only a known URL outside `matches`.
+        if (session.ForeignManifest is { } manifest && manifest.IsAppDocument(url) == false)
+        {
+            return new Reconnected(cdp, ReconnectDocument.Foreign, manifest, MatchPattern.LogOrigin(url));
+        }
+
+        return new Reconnected(cdp, session.CheckDocument(loaderId) ? ReconnectDocument.Replaced : ReconnectDocument.Same, null, null);
     }
 
     /// <summary>Wywołanie seamu reconnectu, które nigdy nie rzuca: wyjątek albo anulowanie to nieudana próba.</summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 
 namespace MediaStation.App.Hosts.Browser;
@@ -59,6 +60,13 @@ internal sealed partial class BrowserHost
 
         /// <summary>Trwające czekanie na odpowiedź strony po reloadzie; pod <see cref="_gate"/>.</summary>
         private TaskCompletionSource? _pageAnswer;
+
+        /// <summary>
+        /// The adoption found a document outside the app (AD-10, "Dokument spoza aplikacji"): the manifest whose
+        /// <c>matches</c> and <c>startUrl</c> a reconnect or Renew uses before the first accepted <c>hello</c>; under
+        /// <see cref="_gate"/>. <see cref="TryAttach"/> keeps it, so it crosses channels; only <see cref="NoteHello"/> clears it.
+        /// </summary>
+        private DriverManifest? _foreignManifest;
 
         public string AppId { get; } = appId;
 
@@ -234,7 +242,10 @@ internal sealed partial class BrowserHost
             }
         }
 
-        /// <summary>Przyjęte <c>hello</c> na <paramref name="cdp"/> po <see cref="MarkInstalled"/>: dokument ma PageRuntime.</summary>
+        /// <summary>
+        /// Przyjęte <c>hello</c> na <paramref name="cdp"/> po <see cref="MarkInstalled"/>: dokument ma PageRuntime. It also
+        /// ends the window in which a reconnect checks the origin (<see cref="ForeignManifest"/>).
+        /// </summary>
         public void NoteHello(CdpSession cdp)
         {
             lock (_gate)
@@ -242,6 +253,28 @@ internal sealed partial class BrowserHost
                 if (ReferenceEquals(_cdp, cdp) && _scriptInstalled)
                 {
                     _scriptDocumentSeen = true;
+                    _foreignManifest = null;
+                }
+            }
+        }
+
+        /// <summary>The adoption found a document outside the app: until the first accepted <c>hello</c> a reconnect checks the origin.</summary>
+        public void MarkForeign(DriverManifest manifest)
+        {
+            lock (_gate)
+            {
+                _foreignManifest = manifest;
+            }
+        }
+
+        /// <summary>The manifest of <see cref="MarkForeign"/> while no <c>hello</c> has been accepted since; otherwise <c>null</c>.</summary>
+        public DriverManifest? ForeignManifest
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _foreignManifest;
                 }
             }
         }

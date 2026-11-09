@@ -2,7 +2,8 @@
 .SYNOPSIS
     Story 6.5 check: after a MediaStation crash BrowserHost adopts the live Edge (ProbeExisting) and a synthetic wake
     renews its CDP session (RenewSession), live on this machine. Story 7.32 (DW-72): the adoption asks the page, and a
-    document loaded while MediaStation was down gets one silent reload.
+    document loaded while MediaStation was down gets one silent reload. Ticket 12.3 (AD-10, DW-160): a kiosk that Home on
+    the remote took to a page outside the app while MediaStation was down gets one navigation back to `startUrl`.
 
 .DESCRIPTION
     Uses a throwaway web tile `browserhost-check` (service `-Service`, default netflix; cdpPort 9237) with its own profile
@@ -17,8 +18,9 @@
          - the profile's browser root set is unchanged (one root, same PID);
          - the new run logs `probeExisting {adopted}`, `appAdopted`, `cdpConnected {adopted: true}` and
            `audioRuleApplied {rootPid, muted: true}` for that root, and no `appLaunch`;
-         - the adoption's question to the page (story 7.32) gives `adoptionProbed {result: unhandled, action: ready}`, and
-           the run has no `pageReloaded` (the document from step 1 has PageRuntime);
+         - the adoption's question to the page (story 7.32) gives `adoptionProbed {result: unhandled, action: ready}` (so
+           not `foreign`), and the run has no `pageReloaded` and no `pageNavigated {trigger: adoption}` (the document from
+           step 1 has PageRuntime and is on the app's origin);
          - the Edge window IsIconic and IsWindowVisible;
          - the shell is foreground within 5 s.
          Screenshot `after-adoption.png`.
@@ -32,12 +34,27 @@
          `performance.timeOrigin`); with no MediaStation session attached, that document has no PageRuntime, which the
          tool records by delivering an empty envelope (`null` result). Start MediaStation and assert in that run's log:
          `probeExisting {adopted}`, one `adoptionProbed {result: noRuntime, action: reload}`, one
-         `pageReloaded {trigger: adoption}`, after it `pageHello`, then `pageSessionReady` and a `pauseResolved` with a
-         `cmdId`, no `pageSessionReady` before the reload and no `cdpLost`. Screenshot `after-adoption-reload.png` (the
-         shell on top, Edge minimized). Then OK on the tile brings the Edge window to the foreground and a Right arrow
-         gives a new `pageActionDelivered`; screenshot `after-adoption-reload-action.png`.
-      7. Close MediaStation and the profile's browser tree.
-    Warnings and errors fail the run in both adopting runs (steps 3-5 and step 6).
+         `pageReloaded {trigger: adoption}`, no `pageNavigated {trigger: adoption}`, after the decision `pageHello`, then
+         `pageSessionReady` and a `pauseResolved` with a `cmdId`, no `pageSessionReady` before the reload and no
+         `cdpLost`. Screenshot `after-adoption-reload.png` (the shell on top, Edge minimized). Then OK on the tile brings
+         the Edge window to the foreground and a Right arrow gives a new `pageActionDelivered`; screenshot
+         `after-adoption-reload-action.png`.
+      7. Adoption of a document outside the app (ticket 12.3, AD-10 "Dokument spoza aplikacji"): with the Edge window on
+         top, kill MediaStation again and send VK_BROWSER_HOME (0xAC) to the Edge window, as the remote's Home does
+         while the LL hook is gone; wait at most 10 s until `/json/list` shows a page outside the origin of the
+         manifest's `startUrl`. When Home leaves the page on the app's origin, the tool's own CDP connection sets
+         `location.href = 'about:blank'` and the evidence records which way was taken. For Edge's new tab page
+         `/json/list` says `edge://newtab/` while the main frame's document is `https://ntp.msn.com/...`, so the tool then
+         reads both origins (the document's through its own CDP connection, `location.href`) until they hold for 2 s, at
+         most 10 s, and records every foreign origin it saw. Start MediaStation and assert in that run's log:
+         `probeExisting {adopted}`, one `adoptionProbed {result: foreign, action: navigate, origin}` with one of those
+         origins and no path or query, one `pageNavigated {trigger: adoption}`, no `pageReloaded`, after the decision
+         `pageHello`, then `pageSessionReady` and a `pauseResolved` with a `cmdId`, no `pageSessionReady` before the
+         decision and no `cdpLost`. Screenshot `after-foreign-adoption.png` (the shell on top, Edge minimized). Then OK on
+         the tile brings the Edge window to the foreground, `/json/list` shows a page on the origin of `startUrl`, and a
+         Right arrow gives a new `pageActionDelivered`; screenshot `after-foreign-adoption-ok.png`.
+      8. Close MediaStation and the profile's browser tree.
+    Warnings and errors fail the run in every adopting run (steps 3-5, step 6 and step 7).
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\browserhost-adopt-evidence-<ts>`.
     Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (the pause measurement holds `foreground.lock`, no Edge, port 9237
     busy, no publish, MediaStation already running).
@@ -204,13 +221,29 @@ function Test-ShellForeground {
     return [ordered]@{ ok = $ok; waitedMs = [int]([DateTimeOffset]::UtcNow - $started).TotalMilliseconds }
 }
 
-function Get-PageWebSocket {
+function Get-PageTarget {
     $client = New-Object System.Net.WebClient
     $client.Proxy = $null
     try { $json = $client.DownloadString("http://127.0.0.1:$CdpPort/json/list") } finally { $client.Dispose() }
     $pages = @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
     if ($pages.Count -ne 1) { throw "expected one page target on port $CdpPort, found $($pages.Count)" }
-    return [string]$pages[0].webSocketDebuggerUrl
+    return $pages[0]
+}
+
+function Get-PageWebSocket { return [string](Get-PageTarget).webSocketDebuggerUrl }
+
+function Get-PageUrl { return [string](Get-PageTarget).url }
+
+function Get-UrlOrigin {
+    # The product's log origin (MatchPattern.LogOrigin): scheme://host[:port] for http(s), the scheme with its colon for
+    # any other scheme, $null for an unknown URL. Never a path or a query, so it is safe in the evidence.
+    param([string]$Url)
+    $uri = $null
+    if ([string]::IsNullOrWhiteSpace($Url) -or -not [Uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$uri)) { return $null }
+    $scheme = $uri.Scheme.ToLowerInvariant()
+    if ($scheme -ne 'http' -and $scheme -ne 'https') { return $scheme + ':' }
+    if ($uri.IsDefaultPort) { return '{0}://{1}' -f $scheme, $uri.Host }
+    return '{0}://{1}:{2}' -f $scheme, $uri.Host, $uri.Port
 }
 
 function Invoke-PageEvaluate {
@@ -291,6 +324,7 @@ $tile = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'Brow
 $first = $null
 $second = $null
 $third = $null
+$fourth = $null
 try {
     Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
@@ -342,6 +376,8 @@ try {
     [void](Wait-Log -App $second -Msg 'adoptionProbed' -Seconds 15)
     $probed = @(Get-RunEntries -ProcessId $second.Id -Msg 'adoptionProbed')
     $reloadsOnAdopt = @(Get-RunEntries -ProcessId $second.Id -Msg 'pageReloaded')
+    # Ticket 12.3: counted apart from the reloads, because a document outside the app gets a navigation, not a reload.
+    $navigationsOnAdopt = @(Get-RunEntries -ProcessId $second.Id -Msg 'pageNavigated' | Where-Object { $_.data.trigger -eq 'adoption' })
     $rootsAfterAdopt = Get-ProfileRoots
     foreach ($e in @($probe, $adopted) + $connected + $probed) { if ($null -ne $e) { Note ("{0} {1}" -f $e.msg, ($e.data | ConvertTo-Json -Compress)) } }
     if ($null -eq $probe -or $probe.data.outcome -ne 'adopted' -or [int]$probe.data.rootPid -ne $rootPid) { Problem "probeExisting is not {adopted, rootPid: $rootPid}" }
@@ -350,11 +386,13 @@ try {
     if ($mutes.Count -lt 1) { Problem "no audioRuleApplied {rootPid: $rootPid, muted: true}" }
     if ($launches.Count -ne 0) { Problem "appLaunch x$($launches.Count) in the adopting run" }
     if ($probed.Count -ne 1 -or $probed[0].data.result -ne 'unhandled' -or $probed[0].data.action -ne 'ready') { Problem ('expected one adoptionProbed {result: unhandled, action: ready}, got: ' + (@($probed | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+    if (@($probed | Where-Object { $_.data.result -eq 'foreign' }).Count -ne 0) { Problem 'adoptionProbed {result: foreign} for a document on the app origin' }
     if ($reloadsOnAdopt.Count -ne 0) { Problem "pageReloaded x$($reloadsOnAdopt.Count) after adopting a document with PageRuntime" }
+    if ($navigationsOnAdopt.Count -ne 0) { Problem "pageNavigated {trigger: adoption} x$($navigationsOnAdopt.Count) after adopting a document on the app origin" }
     if ($rootsAfterAdopt.Count -ne 1 -or $rootsAfterAdopt[0] -ne $rootPid) { Problem "profile roots after adoption [$($rootsAfterAdopt -join ',')], expected [$rootPid]" }
     $adoptedWindow = if ($null -ne $adopted) { [IntPtr]([int64]$adopted.data.hwnd) } else { $window }
     [void](Wait-For -Seconds 5 -Condition { $native::IsIconic($adoptedWindow) })
-    $shot = Save-Evidence -PassThru -Stage 'after-adoption' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; rootsAfterAdopt = $rootsAfterAdopt; shellForeground = $shellAfterAdopt; probe = $probe.data; adopted = $adopted.data; mutes = @($mutes | ForEach-Object { $_.data }); adoptionProbed = @($probed | ForEach-Object { $_.data }); pageReloaded = $reloadsOnAdopt.Count }
+    $shot = Save-Evidence -PassThru -Stage 'after-adoption' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; rootsAfterAdopt = $rootsAfterAdopt; shellForeground = $shellAfterAdopt; probe = $probe.data; adopted = $adopted.data; mutes = @($mutes | ForEach-Object { $_.data }); adoptionProbed = @($probed | ForEach-Object { $_.data }); pageReloaded = $reloadsOnAdopt.Count; pageNavigatedAdoption = $navigationsOnAdopt.Count }
     Note ("after adoption: shell foreground {0} (waited {1} ms), iconic={2} visible={3}, roots [{4}]" -f $shellAfterAdopt.ok, $shellAfterAdopt.waitedMs, $shot.iconic, $shot.visible, ($rootsAfterAdopt -join ','))
     if (-not $shellAfterAdopt.ok) { Problem 'the shell is not foreground within 5 s of the adoption' }
     if (-not ($shot.iconic -and $shot.visible)) { Problem 'adopted Edge window is not IsIconic and IsWindowVisible' }
@@ -412,7 +450,9 @@ try {
     Assert-Levels -Stage 'adopting run' -Entries $entries
     $launchesInAdoptingRun = @($entries | Where-Object { $_.msg -eq 'appLaunch' }).Count
     $reloadsInAdoptingRun = @($entries | Where-Object { $_.msg -eq 'pageReloaded' }).Count
+    $navigationsInAdoptingRun = @($entries | Where-Object { $_.msg -eq 'pageNavigated' -and $_.data.trigger -eq 'adoption' }).Count
     if ($reloadsInAdoptingRun -ne 0) { Problem "pageReloaded x$reloadsInAdoptingRun in the adopting run (F5 is the page's own reload, not the host's)" }
+    if ($navigationsInAdoptingRun -ne 0) { Problem "pageNavigated {trigger: adoption} x$navigationsInAdoptingRun in the adopting run" }
 
     # 6. Story 7.32 (DW-72): a document loaded while MediaStation is down has no PageRuntime, and the adoption reloads it.
     Note '=== 6. adoption of a document without PageRuntime ==='
@@ -454,6 +494,7 @@ try {
     $probe3 = @($entries | Where-Object { $_.msg -eq 'probeExisting' })
     $probed3 = @($entries | Where-Object { $_.msg -eq 'adoptionProbed' })
     $reloaded3 = @($entries | Where-Object { $_.msg -eq 'pageReloaded' })
+    $navigated3 = @($entries | Where-Object { $_.msg -eq 'pageNavigated' -and $_.data.trigger -eq 'adoption' })
     $lost3 = @($entries | Where-Object { $_.msg -eq 'cdpLost' })
     $launches3 = @($entries | Where-Object { $_.msg -eq 'appLaunch' })
     $reloadAt = Get-EntryIndex -Entries $entries -Msg 'pageReloaded' -Where { param($e) $e.data.trigger -eq 'adoption' }
@@ -468,6 +509,7 @@ try {
     if ($probe3.Count -ne 1 -or $probe3[0].data.outcome -ne 'adopted' -or [int]$probe3[0].data.rootPid -ne $rootPid) { Problem "third run: probeExisting is not {adopted, rootPid: $rootPid}" }
     if ($probed3.Count -ne 1 -or $probed3[0].data.result -ne 'noRuntime' -or $probed3[0].data.action -ne 'reload') { Problem ('third run: expected one adoptionProbed {result: noRuntime, action: reload}, got: ' + (@($probed3 | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
     if ($reloaded3.Count -ne 1 -or $reloadAt -lt 0) { Problem ('third run: expected one pageReloaded {trigger: adoption}, got: ' + (@($reloaded3 | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+    if ($navigated3.Count -ne 0) { Problem "third run: pageNavigated {trigger: adoption} x$($navigated3.Count) for a document on the app origin" }
     if ($helloAt -lt 0) { Problem 'third run: no pageHello after adoptionProbed {noRuntime, reload}' }
     if ($readyAt -lt 0) { Problem 'third run: no pageSessionReady after that pageHello' }
     if ($readyBeforeReload -ne 0) { Problem "third run: pageSessionReady x$readyBeforeReload before the adoption's reload" }
@@ -475,7 +517,7 @@ try {
     if ($lost3.Count -ne 0) { Problem "third run: cdpLost x$($lost3.Count)" }
     if ($launches3.Count -ne 0) { Problem "third run: appLaunch x$($launches3.Count)" }
     $pauseData = if ($pauseAt -ge 0) { $entries[$pauseAt].data } else { $null }
-    $shot = Save-Evidence -PassThru -Stage 'after-adoption-reload' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; shellForeground = $shellAfterReload; probe = @($probe3 | ForEach-Object { $_.data }); adoptionProbed = @($probed3 | ForEach-Object { $_.data }); pageReloaded = @($reloaded3 | ForEach-Object { $_.data }); pageHelloAfterReload = ($helloAt -ge 0); pageSessionReadyAfterHello = ($readyAt -ge 0); pageSessionReadyBeforeReload = $readyBeforeReload; pauseResolved = $pauseData; cdpLost = $lost3.Count }
+    $shot = Save-Evidence -PassThru -Stage 'after-adoption-reload' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; shellForeground = $shellAfterReload; probe = @($probe3 | ForEach-Object { $_.data }); adoptionProbed = @($probed3 | ForEach-Object { $_.data }); pageReloaded = @($reloaded3 | ForEach-Object { $_.data }); pageNavigatedAdoption = $navigated3.Count; pageHelloAfterReload = ($helloAt -ge 0); pageSessionReadyAfterHello = ($readyAt -ge 0); pageSessionReadyBeforeReload = $readyBeforeReload; pauseResolved = $pauseData; cdpLost = $lost3.Count }
     Note ("after the adoption's reload: shell foreground {0} (waited {1} ms), iconic={2} visible={3}" -f $shellAfterReload.ok, $shellAfterReload.waitedMs, $shot.iconic, $shot.visible)
     if (-not $shellAfterReload.ok) { Problem 'third run: the shell is not foreground after the adoption' }
     if (-not ($shot.iconic -and $shot.visible)) { Problem 'third run: the adopted Edge window is not IsIconic and IsWindowVisible' }
@@ -497,13 +539,131 @@ try {
 
     $entries = @(Get-RunEntries -ProcessId $third.Id)
     Assert-Levels -Stage 'reloading adoption run' -Entries $entries
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; rootPid = $rootPid; launchesInAdoptingRun = $launchesInAdoptingRun; pageReloadedInAdoptingRun = $reloadsInAdoptingRun; adoptionReloads = $reloaded3.Count; problems = @($problems) })
+
+    # 7. Ticket 12.3 (AD-10, DW-160): Home on the remote while MediaStation is down takes the kiosk to the browser's own
+    # page, and the adoption navigates it back to startUrl instead of asking it or reloading it.
+    Note '=== 7. adoption of a document outside the app ==='
+    $manifestPath = Join-Path (Split-Path -Parent $MediaStation) "page\drivers\$Service\manifest.json"
+    $startUrl = [string]((Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json).startUrl)
+    $startOrigin = Get-UrlOrigin -Url $startUrl
+    if ($null -eq $startOrigin) { throw "the published manifest $manifestPath has no absolute startUrl" }
+    Set-Front -Handle $adoptedWindow
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $adoptedWindow.ToInt64() })) { Problem 'Edge window is not foreground before the third kill' }
+    Stop-Process -Id $third.Id -Force
+    [void]$third.WaitForExit(10000)
+    $third = $null
+    Start-Sleep -Seconds 2
+    $rootsAfterThirdKill = Get-ProfileRoots
+    if ($rootsAfterThirdKill.Count -ne 1 -or $rootsAfterThirdKill[0] -ne $rootPid) { throw "after the third kill the profile roots are [$($rootsAfterThirdKill -join ',')], expected [$rootPid]" }
+    $originBeforeHome = Get-UrlOrigin -Url (Get-PageUrl)
+    Set-Front -Handle $adoptedWindow
+    Start-Sleep -Milliseconds 500
+    $edgeFrontForHome = (Get-Foreground).hwnd -eq $adoptedWindow.ToInt64()
+    Note ("injected VK_BROWSER_HOME (Edge foreground: {0}, page origin {1})" -f $edgeFrontForHome, $originBeforeHome)
+    Send-Key -Vk 0xAC -Extended $true
+    $foreignUrl = $null
+    $leftTheApp = { try { $script:foreignUrl = Get-PageUrl } catch { $script:foreignUrl = $null }; $null -ne $script:foreignUrl -and (Get-UrlOrigin -Url $script:foreignUrl) -ne $startOrigin }
+    $foreignBy = 'browserHome'
+    if (-not (Wait-For -Seconds 10 -Condition $leftTheApp)) {
+        Note ("Browser Home left the page on {0}; tool CDP: location.href = 'about:blank'" -f (Get-UrlOrigin -Url $foreignUrl))
+        $foreignBy = 'toolAboutBlank'
+        [void](Invoke-PageEvaluate -Expression "setTimeout(()=>{location.href='about:blank'},0); 'sent'")
+        if (-not (Wait-For -Seconds 10 -Condition $leftTheApp)) { throw "the page did not leave $startOrigin within 10 s of location.href = 'about:blank'" }
+    }
+    # Edge's new tab page: `/json/list` names it edge://newtab/, while the main frame's document (what Page.getFrameTree
+    # gives the adoption) is https://ntp.msn.com/... (seen on UM760), and the page can move on by itself. So the tool
+    # reads both origins until they hold for 2 s (at most 10 s) and keeps every foreign origin it saw.
+    $foreignOrigins = New-Object System.Collections.Generic.List[string]
+    $seenOrigins = {
+        $listOrigin = $null; $documentOrigin = $null
+        try { $listOrigin = Get-UrlOrigin -Url (Get-PageUrl) } catch { $listOrigin = $null }
+        try { $documentOrigin = Get-UrlOrigin -Url ([string](Invoke-PageEvaluate -Expression 'location.href')) } catch { $documentOrigin = $null }
+        foreach ($origin in @($listOrigin, $documentOrigin)) { if ($null -ne $origin -and $origin -ne $startOrigin -and -not $foreignOrigins.Contains($origin)) { $foreignOrigins.Add($origin) } }
+        return '{0}|{1}' -f $listOrigin, $documentOrigin
+    }
+    $foreignOrigins.Add((Get-UrlOrigin -Url $foreignUrl))
+    $lastSeen = & $seenOrigins
+    $stableSince = [DateTimeOffset]::UtcNow
+    [void](Wait-For -Seconds 10 -Condition {
+        $seen = & $seenOrigins
+        if ($seen -ne $script:lastSeen) { $script:lastSeen = $seen; $script:stableSince = [DateTimeOffset]::UtcNow }
+        ([DateTimeOffset]::UtcNow - $script:stableSince).TotalSeconds -ge 2
+    })
+    $foreignOrigin = $foreignOrigins[$foreignOrigins.Count - 1]
+    Note ("foreign page before the start: /json/list|document origins {0}" -f $lastSeen)
+    Note ("foreign document by {0}: origins seen [{1}], before the start {2}" -f $foreignBy, ($foreignOrigins -join ', '), $foreignOrigin)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-document'; rootPid = $rootPid; by = $foreignBy; edgeForegroundForHome = $edgeFrontForHome; originBefore = $originBeforeHome; foreignOrigins = @($foreignOrigins); foreignOrigin = $foreignOrigin; startOrigin = $startOrigin })
+    if (@($lastSeen.Split('|')) -ccontains $startOrigin) { throw "the page went back to $startOrigin before the start ($lastSeen)" }
+
+    $fourth = Start-Run
+    if (-not (Wait-Log -App $fourth -Msg 'probeExisting' -Seconds 30)) { Problem 'fourth run: no probeExisting within 30s' }
+    if (-not (Wait-Log -App $fourth -Msg 'pageNavigated' -Seconds 30 -Where { $_.data.trigger -eq 'adoption' })) { Problem 'fourth run: no pageNavigated {trigger: adoption} within 30s' }
+    if (-not (Wait-Log -App $fourth -Msg 'pageHello' -Seconds $HelloSeconds)) { Problem "fourth run: no pageHello within ${HelloSeconds}s" }
+    if (-not (Wait-Log -App $fourth -Msg 'pauseResolved' -Seconds 30 -Where { $null -ne $_.data.cmdId })) { Problem 'fourth run: no pauseResolved with a cmdId within 30s' }
+    $shellAfterForeign = Test-ShellForeground -App $fourth -Seconds 5
+    [void](Wait-For -Seconds 5 -Condition { $native::IsIconic($adoptedWindow) })
+    $entries = @(Get-RunEntries -ProcessId $fourth.Id)
+    $probe4 = @($entries | Where-Object { $_.msg -eq 'probeExisting' })
+    $probed4 = @($entries | Where-Object { $_.msg -eq 'adoptionProbed' })
+    $navigated4 = @($entries | Where-Object { $_.msg -eq 'pageNavigated' -and $_.data.trigger -eq 'adoption' })
+    $navigateFailed4 = @($entries | Where-Object { $_.msg -eq 'pageNavigateFailed' })
+    $reloaded4 = @($entries | Where-Object { $_.msg -eq 'pageReloaded' })
+    $lost4 = @($entries | Where-Object { $_.msg -eq 'cdpLost' })
+    $launches4 = @($entries | Where-Object { $_.msg -eq 'appLaunch' })
+    # Anchor: the hello wait is armed before Page.navigate, so `hello` may be logged before `pageNavigated`; the decision
+    # entry `adoptionProbed {foreign, navigate}` precedes both.
+    $probedAt = Get-EntryIndex -Entries $entries -Msg 'adoptionProbed' -Where { param($e) $e.data.result -eq 'foreign' -and $e.data.action -eq 'navigate' }
+    $helloAt = if ($probedAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pageHello' -From ($probedAt + 1) } else { -1 }
+    $readyAt = if ($helloAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pageSessionReady' -From ($helloAt + 1) } else { -1 }
+    $pauseAt = if ($readyAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pauseResolved' -From ($readyAt + 1) -Where { param($e) $null -ne $e.data.cmdId } } else { -1 }
+    $readyBeforeNavigate = if ($probedAt -ge 0) { @($entries[0..$probedAt] | Where-Object { $_.msg -eq 'pageSessionReady' }).Count } else { -1 }
+    foreach ($e in @($probe4 + $probed4 + $navigated4 + $navigateFailed4 + $reloaded4 + @($entries | Where-Object { $_.msg -in @('pageHello', 'pageSessionReady', 'pauseResolved') }))) { Note ("{0} {1}" -f $e.msg, ($e.data | ConvertTo-Json -Compress)) }
+    if ($probe4.Count -ne 1 -or $probe4[0].data.outcome -ne 'adopted' -or [int]$probe4[0].data.rootPid -ne $rootPid) { Problem "fourth run: probeExisting is not {adopted, rootPid: $rootPid}" }
+    if ($probed4.Count -ne 1 -or $probed4[0].data.result -ne 'foreign' -or $probed4[0].data.action -ne 'navigate' -or $foreignOrigins -notcontains [string]$probed4[0].data.origin) { Problem ("fourth run: expected one adoptionProbed {result: foreign, action: navigate, origin: one of [$($foreignOrigins -join ', ')]}, got: " + (@($probed4 | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+    # The origin only (AD-10): the scheme and the authority, never a path or a query.
+    if ($probed4.Count -eq 1 -and [string]$probed4[0].data.origin -notmatch '^[a-z][a-z0-9+.-]*:(//[^/?#]+)?$') { Problem "fourth run: adoptionProbed.origin '$($probed4[0].data.origin)' is not an origin" }
+    if ($navigated4.Count -ne 1) { Problem ('fourth run: expected one pageNavigated {trigger: adoption}, got: ' + (@($navigated4 | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+    if ($navigateFailed4.Count -ne 0) { Problem "fourth run: pageNavigateFailed x$($navigateFailed4.Count)" }
+    if ($reloaded4.Count -ne 0) { Problem "fourth run: pageReloaded x$($reloaded4.Count) for a document outside the app" }
+    if ($helloAt -lt 0) { Problem 'fourth run: no pageHello after adoptionProbed {foreign, navigate}' }
+    if ($readyAt -lt 0) { Problem 'fourth run: no pageSessionReady after that pageHello' }
+    if ($readyBeforeNavigate -ne 0) { Problem "fourth run: pageSessionReady x$readyBeforeNavigate before the adoption's navigation" }
+    if ($pauseAt -lt 0) { Problem 'fourth run: no pauseResolved with a cmdId after that pageSessionReady' }
+    if ($lost4.Count -ne 0) { Problem "fourth run: cdpLost x$($lost4.Count)" }
+    if ($launches4.Count -ne 0) { Problem "fourth run: appLaunch x$($launches4.Count)" }
+    $pauseData4 = if ($pauseAt -ge 0) { $entries[$pauseAt].data } else { $null }
+    $shot = Save-Evidence -PassThru -Stage 'after-foreign-adoption' -Window $adoptedWindow -Extra @{ rootPid = $rootPid; foreignBy = $foreignBy; foreignOrigin = $foreignOrigin; startOrigin = $startOrigin; shellForeground = $shellAfterForeign; probe = @($probe4 | ForEach-Object { $_.data }); adoptionProbed = @($probed4 | ForEach-Object { $_.data }); pageNavigated = @($navigated4 | ForEach-Object { $_.data }); pageReloaded = $reloaded4.Count; pageHelloAfterNavigate = ($helloAt -ge 0); pageSessionReadyAfterHello = ($readyAt -ge 0); pageSessionReadyBeforeNavigate = $readyBeforeNavigate; pauseResolved = $pauseData4; cdpLost = $lost4.Count }
+    Note ("after the adoption's navigation: shell foreground {0} (waited {1} ms), iconic={2} visible={3}" -f $shellAfterForeign.ok, $shellAfterForeign.waitedMs, $shot.iconic, $shot.visible)
+    if (-not $shellAfterForeign.ok) { Problem 'fourth run: the shell is not foreground after the adoption' }
+    if (-not ($shot.iconic -and $shot.visible)) { Problem 'fourth run: the adopted Edge window is not IsIconic and IsWindowVisible' }
+
+    # OK on the tile shows the service's page, never the browser's: the window on top and the page on the startUrl origin.
+    $deliveredBefore = @(Get-RunEntries -ProcessId $fourth.Id -Msg 'pageActionDelivered').Count
+    Send-Ok -App $fourth
+    $edgeFront4 = Wait-For -Seconds 10 -Condition { (Get-Foreground).hwnd -eq $adoptedWindow.ToInt64() }
+    Note ("Edge foreground after OK (fourth run): {0} ({1})" -f $edgeFront4, ((Get-Foreground) | ConvertTo-Json -Compress))
+    if (-not $edgeFront4) { Problem 'fourth run: Edge window is not foreground after OK on the tile' }
+    $pageOriginAfterOk = Get-UrlOrigin -Url (Get-PageUrl)
+    Note ("page origin after OK: {0} (startUrl origin {1})" -f $pageOriginAfterOk, $startOrigin)
+    if ($pageOriginAfterOk -ne $startOrigin) { Problem "fourth run: after OK /json/list shows a page on $pageOriginAfterOk, not on the startUrl origin $startOrigin" }
+    Start-Sleep -Seconds 1
+    Note 'injected Right'
+    Send-Key -Vk 0x27 -Extended $true
+    $actionDelivered4 = Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $fourth.Id -Msg 'pageActionDelivered').Count -gt $deliveredBefore }
+    $delivered4 = @(Get-RunEntries -ProcessId $fourth.Id -Msg 'pageActionDelivered' | Select-Object -Skip $deliveredBefore)
+    Note ('pageActionDelivered after Right: ' + (@($delivered4 | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; '))
+    if (-not $actionDelivered4) { Problem 'fourth run: no new pageActionDelivered within 5 s of the Right arrow' }
+    [void](Save-Evidence -Stage 'after-foreign-adoption-ok' -Window $adoptedWindow -Extra @{ edgeForeground = $edgeFront4; pageOrigin = $pageOriginAfterOk; startOrigin = $startOrigin; pageActionDelivered = @($delivered4 | ForEach-Object { $_.data }) })
+
+    $entries = @(Get-RunEntries -ProcessId $fourth.Id)
+    Assert-Levels -Stage 'foreign adoption run' -Entries $entries
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; rootPid = $rootPid; launchesInAdoptingRun = $launchesInAdoptingRun; pageReloadedInAdoptingRun = $reloadsInAdoptingRun; pageNavigatedInAdoptingRun = $navigationsInAdoptingRun; adoptionReloads = $reloaded3.Count; adoptionNavigationsOnReload = $navigated3.Count; foreignBy = $foreignBy; foreignOrigin = $foreignOrigin; foreignNavigations = $navigated4.Count; foreignReloads = $reloaded4.Count; problems = @($problems) })
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    foreach ($app in @($first, $second, $third)) {
+    foreach ($app in @($first, $second, $third, $fourth)) {
         if ($null -ne $app -and -not $app.HasExited) {
             [void]$app.CloseMainWindow()
             if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
@@ -522,5 +682,5 @@ if ($problems.Count -gt 0) {
     exit 1
 }
 
-Write-Host 'PASS: the live Edge was adopted after a crash without a second launch, a synthetic wake renewed its CDP session, the bridge said hello after a reload, and a document loaded while MediaStation was down got one silent reload from the adoption.' -ForegroundColor Green
+Write-Host 'PASS: the live Edge was adopted after a crash without a second launch, a synthetic wake renewed its CDP session, the bridge said hello after a reload, a document loaded while MediaStation was down got one silent reload from the adoption, and a page outside the app got one navigation back to startUrl.' -ForegroundColor Green
 exit 0

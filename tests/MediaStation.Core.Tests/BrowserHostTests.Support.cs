@@ -480,6 +480,9 @@ public partial class BrowserHostTests
         /// <summary><c>loaderId</c> głównej ramki w odpowiedzi na <c>Page.getFrameTree</c>, ustalany w chwili wysłania żądania.</summary>
         public volatile string FrameLoaderId = "L1";
 
+        /// <summary>The main frame <c>url</c> in the <c>Page.getFrameTree</c> reply (by default a page of the app, AD-10), read when the request is sent.</summary>
+        public volatile string FrameUrl = "https://www.netflix.com/browse";
+
         /// <summary>Cały wynik <c>Page.getFrameTree</c> (zły kształt odpowiedzi) zamiast drzewa z <see cref="FrameLoaderId"/>.</summary>
         public volatile string? FrameTreeResult;
 
@@ -531,7 +534,7 @@ public partial class BrowserHostTests
                     : method == "Browser.getVersion"
                         ? "\"result\":" + VersionResult
                         : method == "Page.getFrameTree"
-                            ? "\"result\":" + (FrameTreeResult ?? "{\"frameTree\":{\"frame\":{\"id\":\"main\",\"loaderId\":\"" + FrameLoaderId + "\",\"url\":\"https://www.netflix.com/browse\"}}}")
+                            ? "\"result\":" + (FrameTreeResult ?? "{\"frameTree\":{\"frame\":{\"id\":\"main\",\"loaderId\":\"" + FrameLoaderId + "\",\"url\":" + JsonSerializer.Serialize(FrameUrl) + "}}}")
                             : method == "Runtime.evaluate"
                                 ? (EvaluateResults.TryDequeue(out var queued) && queued.StartsWith("\"error\"", StringComparison.Ordinal)
                                     ? queued
