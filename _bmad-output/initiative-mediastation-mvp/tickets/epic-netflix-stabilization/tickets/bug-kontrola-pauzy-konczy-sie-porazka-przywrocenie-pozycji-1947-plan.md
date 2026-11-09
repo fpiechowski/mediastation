@@ -3,7 +3,7 @@ title: 'Kontrola pauzy przywraca pozycję konta także po seeku na klatkę klucz
 type: 'bugfix'
 ticket: '2'
 created: '2026-11-09'
-status: 'built'
+status: done
 baseline_revision: 'e731234c487f6ede713b2caf03d3658f4530e3db'
 route: 'oneshot'
 route_source: 'auto'
