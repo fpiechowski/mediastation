@@ -99,6 +99,7 @@ deferred:
 ## Plan Change Log
 
 - 2026-11-09 (auto): fixture modelu w `web/page/drivers/netflix/player-model.fixture.ts` zamiast `fixtures/player-model.ts`. Powód: `fixture-guard.test.ts` wymaga, żeby każdy plik w `fixtures/` był `.html` ze znacznikiem pochodzenia i przeszedł strażnika HTML (zrzuty stron); plik TS tam łamie dwa testy strażnika. Nazwa `.fixture.ts` nie pasuje do `include` Vitesta (`*.test.ts`), a `main.ts` go nie importuje, więc nie trafia do bundla; `tsc` go sprawdza.
+- 2026-11-09 (auto), decyzja Build leada (`description` wpisu 4 na `master`, `664b720`): wpis obejmuje DW-170. Granica „Never: zmiany `tools/check-netflix-playback.ps1`” jest tą decyzją zmieniona: kontrola czyta model regułą sesji `watch…` drivera i porównuje `videoId` z id sesji; zrobione w niezależnym przeglądzie (sekcja „Independent review”).
 
 ## Review Triage Log
 
@@ -157,11 +158,47 @@ deferred:
 
 **Ryzyka rezydualne:** DW-171 (następny odcinek w tym samym dokumencie); film na trasie z adresu niezmierzony (reguła ta sama); `check-netflix-playback.ps1` czerwona na odcinku do DW-170.
 
+## Independent review
+
+### 2026-11-09 — niezależny przegląd (`bmad-review`, sesja „Review 12.4”, delegacja Build leada)
+
+- Maszyna: ran on UM760 (`MEDIASTATION` / `F7BSI` / `EliteMini Series`), worktree `bright-moon`, gałąź `ticket/12.4-na-watch-zaladowanym-z-adresu-strona-nie-wysyla`, diff `5d2710a...b981843`.
+- Soczewki: adversarial (14 uwag), edge-case-hunter (9), verification-gap (6), każda bez wglądu w sekcje przeglądu budowy; structure i prose nie biegły (treść to diff kodu). Dodatkowy zakres: DW-170 (decyzja Build leada, Plan Change Log).
+- Odpowiedzi na `also_consider`: (1) następny odcinek: zmiana tytułu jedynej sesji daje `paused` A i fakt B (nowy test), dwie sesje dają `paused` i ciszę, nie samą ciszę — DW-171 poprawiony, pomiar dalej otwarty; (2) trasa z `/browse` zależy teraz od `getAPI`: prawda, to decyzja kontraktu (wiersz macierzy „brak `getAPI` → `null`”), ryzyko widzi teraz kontrola playback przez `soleType`; (3) AD „Metadane `playback`” zgadza się z kodem, ale stoi pod AD-6, nie AD-7; (4) fixture czysty: zmyślone id, tytuły zastępcze, UUID z zer, bez id konta i profilu.
+
+**Triage** (A = adversarial, E = edge-case-hunter, V = verification-gap):
+
+- `[patch]` DW-170 w kontroli (zakres z briefu; też A6, V3, V4, V5): `tools/check-netflix-playback.ps1` — `$ModelExpression` z regułą `playingTitleId` drivera (`sessionId`, wpis `videoMetadata[sessionId]`) i `soleType` (typ jedynego wpisu bez API sesji); `Test-Fact` porównuje `videoId` z `sessionId`, nowy komentarz zamiast „The address changes…”; `Test-Playing` (l. ~487, czwarty fałszywy problem z V5) porównuje id sesji, nie adres; `$wouldReport` widzi brak faktu przy typie z sesji albo z `soleType`, więc trasa z adresu jest teraz bramką kodu wyjścia, także przy zniknięciu API sesji. Pole jsonl `sameAddress` → `sameSession` (bez innych czytelników). DW-170 zamknięty.
+- `[patch]` V1: test „the session moves on to the next episode in the same document” (`playback.test.ts`): zmiana tytułu sesji A → B daje `playing` A, `paused` A, `playing` B z `episode: 3`, `lastInSeason: true`; łapie zapamiętanie id sesji.
+- `[patch]` E7, V2: DW-171 mówił „fakty milkną”; `finish()` daje końcowy `paused` i potem ciszę — dopisane w DW-171 razem z kandydatami poprawki do wyboru po pomiarze.
+- `[patch]` A9, V4: ostatnie zdanie AD-6 „Metadane `playback`” o tym, która kontrola widzi zmianę API (playback: kod wyjścia; smoke: trasa D-pada; pauza: tylko log).
+- `[patch]` A8: punkt „Metadane `playback`” stoi pod AD-6 (l. 153–182), nie AD-7; poprawione w rozwiązaniu DW-135 i w nowych tekstach; starsze wzmianki w tym planie zostają jako historia.
+- `[patch]` A10: nagłówek `player-model.fixture.ts` nazywa wartości zastępcze (`version`, `trackIds`, `_video`, `_seasons`, `playbackStateBySessionId`) i niezaobserwowany prefiks `preview-`.
+- `[patch]` E9, A13: Evidence w Verification z 1787 testami oznaczone jako sprzed łatek budowy; końcowe liczby niżej.
+- `[patch]` A12 (częściowo): Design Notes podają trwałą kopię sondy w `%LOCALAPPDATA%\MediaStation\logs\probe-12.4-20261109\` obok kopii roboczej w `%TEMP%`.
+- `[defer]` A1, A2, E4, E5 → DW-171 (aktualizacja): stara sesja `watch…` trwała do końca dokumentu, metadane A pod adresem B, `currentEpisode` ≠ `getMovieId()`; to ten sam niezmierzony moment przejścia, a każda z poprawek (wybór sesji po `playbackStateBySessionId`, strażnik przynależności adresu) to nowa reguła bez pomiaru.
+- `[defer]` A4, A5, E1, E2, E3 → DW-172 (nowy): sesja na ekranie błędu, `limit`, przy `ended` i chwilowy brak tytułu w trakcie gry; niezmierzone, poprawka „pamiętaj ostatnie id” to zgadywanie bez pomiaru.
+- `[defer]` V6 → DW-173 (nowy, low): strażnik czystości dla `*.fixture.ts`, kandydat do wpisu 10.
+- `[reject]` A3, E8 (fallback do `videoMetadata[<id z adresu>]` bez `getAPI`): kontrakt intencji ma wiersz „brak `getAPI` → brak faktów, `null`” i decyzję (auto) w Design Notes; zmiana kontraktu to nie łatka przeglądu. Regresję API widzi teraz kontrola playback (`soleType`).
+- `[reject]` A7 (smoke na gałęzi): budżet przebiegów na koncie wyznacza Build lead (tylko `verify`, DW-166); trasę z `/browse` pokrył krok 9c2 kontroli pauzy w budowie, trasa D-pada idzie do odbioru epiki.
+- `[reject]` A11 (id w zakresie katalogu): id katalogu są publiczne, nie są treścią konta; ten sam zakres był już w `playback.test.ts`.
+- `[reject]` A12 (sonda w `tools/`): nowe narzędzie w repo to nowa powierzchnia poza tym wpisem; trwała kopia istnieje.
+- `[reject]` A14 (`getMovieId()` złego typu → `null` całości): hipoteza bez pomiaru; zmiana API dałaby ten sam kształt we wszystkich sesjach, więc i tak `null`; łatka zmieniłaby `driver.ts` i wymagała dodatkowego przebiegu na koncie.
+- `[reject]` E6 (prefiks `watchparty-`): niezaobserwowany; reguła ma zostać zgodna z konwencją kontroli (`indexOf('watch') === 0`), które czytają tę samą sesję.
+
+**Weryfikacja po łatkach (UM760):**
+- `web/`: `npm run contracts` 0, `npm run typecheck` 0, `npm test` 47 plików / 1790 testów zielonych (nowy test V1; `playback.test.ts` 61/61). `npm ci` nie był potrzebny: lockfile bez zmian.
+- `dotnet test` (kontrola scalenia 1): 2873/2873 (C# bez zmian w tej gałęzi).
+- Kontrola scalenia 4 (zmiana `tools/check-netflix-playback.ps1`): `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1` w Windows PowerShell 5.1 i w pwsh 7, każdy kod 0; parser obu wersji: 0 błędów w zmienionej kontroli (plik ASCII, bez BOM, jak przedtem).
+- Wyrażenie `$ModelExpression` w node na kształtach fixture'a: trasa z adresu → `sessionId` odcinka, `modelId` serialu; `/browse` → to samo id; film obok sesji podglądu → film; dwie sesje `watch…` z różnymi tytułami → `null`; brak `getAPI` → `type null`, `soleType: show`.
+- Żywy przebieg (jedyny, decyzja Build leada): publish Release z gałęzi (`publish\page\runtime.js` z `getAllPlayerSessionIds`), przed nim brak MediaStation, brak Edge z portem debugowania, blokada pierwszego planu wolna. `tools/check-netflix-playback.ps1`: kod 0, `VERDICT PASS`, `problems []`, dowody `netflix-playback-evidence-20261109-191517`. Tytuł 1 film, tytuł 2 odcinek, oba z `location.assign` (trasa z adresu; film na tej trasie zmierzony pierwszy raz) i oba `sameSession: true`, `sameTitle: true`; odcinek: `season`, `episode`, `lastInSeason` poprawne; gra 35 s `[playing, playing]`, odstęp 30,01 s, bez fałszywego `paused` (DW-172 w tym przebiegu się nie pokazał); pauza i wznowienie po jednym fakcie; powrót −0,23 s od startu; `pagePlayback` 8 = `pagePlaybackHandled` 8, `pageMessageRejected` 0, `appStateChanged` od faktów 0. Końcowy fakt po `history.back()` nie przyszedł w 5 s (nowy dokument), to pomiar, nie werdykt. Pozycje tytułów bez nadpisywania (DW-168).
+- `tools/check-netflix-pause.ps1` nie biegła: łatki przeglądu nie zmieniają `driver.ts`, więc zostaje dowód budowy `netflix-pause-evidence-20261109-184900` (kod 0, `pagePlayback` przed 9c2: 20).
+
 ## Design Notes
 
 **Maszyna:** ran on UM760 (`MEDIASTATION` / `F7BSI` / `EliteMini Series`), 2026-11-09, worktree `bright-moon`, gałąź `ticket/12.4-na-watch-zaladowanym-z-adresu-strona-nie-wysyla`. Przed przebiegami brak MediaStation i brak osieroconego Edge z portem debugowania (9224 wolny).
 
-**Pomiar (2026-11-09, sonda `%TEMP%/ms-12.4/probe.mjs`, drugi klient CDP na porcie 9235 kontroli pauzy, tylko `Runtime.evaluate`, tylko wartości logiczne i nazwy pól; wynik `base-probe.jsonl`).** Przebieg diagnostyczny `tools/check-netflix-pause.ps1` na `baseline_revision` (`netflix-pause-evidence-20261109-183321`, kod 0, PASS; pierwsza próba `-183219` przerwana na starcie: `foregroundGate` widział `explorer`, OK nie doszło, Netflix nietknięty):
+**Pomiar (2026-11-09, sonda `%TEMP%/ms-12.4/probe.mjs`, trwała kopia z wynikiem w `%LOCALAPPDATA%\MediaStation\logs\probe-12.4-20261109\`, drugi klient CDP na porcie 9235 kontroli pauzy, tylko `Runtime.evaluate`, tylko wartości logiczne i nazwy pól; wynik `base-probe.jsonl`).** Przebieg diagnostyczny `tools/check-netflix-pause.ps1` na `baseline_revision` (`netflix-pause-evidence-20261109-183321`, kod 0, PASS; pierwsza próba `-183219` przerwana na starcie: `foregroundGate` widział `explorer`, OK nie doszło, Netflix nietknięty):
 - Trasa z adresu (dokumenty 1–5: kroki 2–8): adres się nie zmienia; `video.id` = id z adresu (serial), klucz jedynego wpisu = `currentEpisode` (odcinek), id z adresu nie jest kluczem ani odcinkiem w `seasons`. Jedna sesja `watch-<uuid>`, `getMovieId()` = klucz = `currentEpisode`. Zanim jest `<video>`, model bywa pusty, a `getMovieId()` jeszcze nic nie trafia.
 - Trasa z `/browse` (dokument 6: krok 9c2): id z adresu = klucz = `currentEpisode` = `getMovieId()`.
 - Wniosek: hipoteza DW-135 („adres podmieniony na odcinek”) jest odwrotna: adres z karty niesie serial, model trzyma odcinek. `getMovieId()` sesji `watch…` wskazuje wpis na obu trasach.
@@ -178,7 +215,7 @@ deferred:
 - `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained`, potem `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-pause.ps1` raz -- expected: exit 0; w `mediastation-<data>.jsonl` przebiegu `pagePlayback` z tytułem i `pageMedia` przed krokiem 9c2.
 
 **Evidence (ran on UM760, 2026-11-09):**
-- `web/`: `npm run contracts` exit 0, `npm run typecheck` exit 0, `npm test` 47 plików / 1787 testów zielonych. Na `driver.ts` z `baseline_revision` (podmiana pliku, potem przywrócenie) `playback.test.ts` daje 18 failed / 40 passed, w tym „route from an address: the address has the series id, the entry and the session the episode” i „route from an address: `media` …” (AC1).
+- `web/`: `npm run contracts` exit 0, `npm run typecheck` exit 0, `npm test` 47 plików / 1787 testów zielonych (przed łatkami przeglądu budowy; po nich 1789, Auto Run Result; końcowe liczby w „Independent review”). Na `driver.ts` z `baseline_revision` (podmiana pliku, potem przywrócenie) `playback.test.ts` daje 18 failed / 40 passed, w tym „route from an address: the address has the series id, the entry and the session the episode” i „route from an address: `media` …” (AC1).
 - `dotnet test`: 2873 passed, 0 failed (AC3).
 - Publish Release: `publish\page\runtime.js` (19:48:53) zawiera `getAllPlayerSessionIds`.
 - `tools/check-netflix-pause.ps1` raz: exit 0, `VERDICT PASS`, dowody `netflix-pause-evidence-20261109-184900`, `errors: []`. Log `mediastation-2026-11-09.jsonl`, `appId: netflix-pause-check`, 18:49:00–18:54:30Z: przed 9c2 (18:53:57Z) `pagePlayback` 20, wszystkie z tytułem, `kind: episode` i `season`; `pageMedia` 5 (pierwszy `height: 1080`, `keySystem` ustawiony); pierwsze fakty 18:49:26Z (kroki 2–3, `location.assign`); w całym przebiegu 22 / 6, żaden fakt z `videoId` = `seriesId`. Krok 3: kafelek po Home `titled: true`. Na bazie (Design Notes) przed 9c2 było 0 (AC2). Tytuły tylko liczone, nie wypisane.

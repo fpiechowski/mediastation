@@ -418,6 +418,24 @@ describe('the `watch…` player session picks the entry, not the address', () =>
     expect(facts().map((message) => message.payload)).toStrictEqual([episodeFact]);
   });
 
+  it('the session moves on to the next episode in the same document: a final `paused` of the first one, then a fact of the next one', async () => {
+    const nextEpisode = '82000103';
+    load(watchFixture, `/watch/${SERIES_ID}`);
+    videoElement();
+    setModel(EPISODE_ID, show);
+    await startRuntime();
+    await check();
+
+    setModel(nextEpisode, { ...show, currentEpisode: Number(nextEpisode) });
+    await check();
+
+    expect(facts().map((message) => message.payload)).toStrictEqual([
+      episodeFact,
+      { ...episodeFact, state: 'paused' },
+      { ...episodeFact, videoId: nextEpisode, episode: 3, lastInSeason: true },
+    ]);
+  });
+
   it('route from an address: `media` with the `height` and `keySystem` pair', async () => {
     const mediaKeys = {};
     class FakeAccess {

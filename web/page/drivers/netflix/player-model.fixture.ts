@@ -1,7 +1,9 @@
 // Netflix player model for tests, in the shape measured on 2026-11-09 (ticket 12.4, DW-135): `videoMetadata[key]` holds
 // `{ _metadataObject: { version, trackIds, video }, _video, _seasons }`, and `playerApp.getAPI().videoPlayer` lists the player sessions,
-// each one with `getMovieId()`. Sanitized: every id, title and session id is made up. Test-only, outside `fixtures/` (that folder is HTML
-// snapshots under fixture-guard), and not imported by `main.ts`, so it never reaches the bundle.
+// each one with `getMovieId()`. The measurement recorded field names and booleans only, so the values of `version`, `trackIds`, `_video`,
+// `_seasons` and `playbackStateBySessionId` are placeholders, and the `preview-` prefix of a non-`watch` session was not observed: it stands
+// for any session whose id does not start with `watch`. Sanitized: every id, title and session id is made up. Test-only, outside
+// `fixtures/` (that folder is HTML snapshots under fixture-guard), and not imported by `main.ts`, so it never reaches the bundle.
 
 export const FILM_ID = '81000001';
 export const SERIES_ID = '82000000';
