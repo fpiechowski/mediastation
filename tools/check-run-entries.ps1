@@ -12,6 +12,10 @@
     Get-RunEntries (AST), so a copy cannot drift again; only a self-test that tools/check-self-test-stubs.psd1 lists
     with Get-RunEntries may define it as a stub (story 7.37). Every Get-RunEntries call in check-smoke.ps1 and
     inject-power.ps1 carries -ThroughOtherStarts (AST): both read runs that a rejected second instance can cross.
+    Get-LastScreenTargets of check-smoke.ps1 (ticket 12.1), taken out of its AST, runs on synthetic entries: the OK targets
+    of the last screen visit only, all of them without a `pageScreen`, none after a final `pageScreen`, no
+    `pageActionDelivered`, an array also for one target, a repeated identical `pageScreen` does not cut the visit, one with
+    another root does, and with -LastScreen a `pageScreen` of another name logged after the failure is skipped.
     Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
@@ -160,6 +164,39 @@ foreach ($name in @('check-smoke.ps1', 'inject-power.ps1')) {
 }
 if ($loose.Count -gt 0) { Write-Host "FAIL through-other-starts-callers: without -ThroughOtherStarts: $($loose -join ', ')"; $failures++ }
 else { Write-Host 'PASS through-other-starts-callers: every Get-RunEntries call in check-smoke.ps1 and inject-power.ps1 reads through other starts' }
+
+# Get-LastScreenTargets of check-smoke.ps1 (ticket 12.1), taken out of its AST: the OK targets of the last screen visit.
+$smokeAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'check-smoke.ps1'), [ref]$null, [ref]$null)
+$targetsFn = @($smokeAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-LastScreenTargets' }, $true))
+if ($targetsFn.Count -ne 1) { Write-Host "FAIL last-screen-targets: check-smoke.ps1 defines Get-LastScreenTargets $($targetsFn.Count) times, expected 1"; $failures++ }
+else {
+    . ([scriptblock]::Create($targetsFn[0].Extent.Text))
+    function S([string]$name, [bool]$root = $true) { [pscustomobject]@{ msg = 'pageScreen'; data = [pscustomobject]@{ appId = 'netflix'; name = $name; root = $root } } }
+    function T([string]$target) { [pscustomobject]@{ msg = 'pageActionResult'; data = [pscustomobject]@{ appId = 'netflix'; cmdId = 4; target = $target } } }
+    function D { [pscustomobject]@{ msg = 'pageActionDelivered'; data = [pscustomobject]@{ appId = 'netflix'; cmdId = 4; key = 'ok' } } }
+    # got = <count>:<targets>:<is an array>
+    $targetCases = @(
+        @{ name = 'targets-after-visit-start'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'none'), (T 'ring')); expect = '2:none,ring:True' },
+        @{ name = 'targets-no-screen'; entries = @((T 'ring'), (T 'card')); expect = '2:ring,card:True' },
+        @{ name = 'targets-screen-last'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false)); expect = '0::True' },
+        @{ name = 'targets-delivered-not-counted'; entries = @((S 'browse'), (D), (T 'ring'), (D)); expect = '1:ring:True' },
+        @{ name = 'targets-single-is-array'; entries = @((S 'browse'), (T 'none')); expect = '1:none:True' },
+        @{ name = 'targets-repeated-screen-keeps-visit'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'header'), (S 'browse'), (T 'none'), (T 'ring')); expect = '3:header,none,ring:True' },
+        @{ name = 'targets-other-root-cuts-visit'; entries = @((S 'browse'), (T 'header'), (S 'browse' $false), (T 'ring')); expect = '1:ring:True' },
+        @{ name = 'targets-screen-after-failure-skipped'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'ring'), (T 'card'), (S 'modal' $false)); last = 'browse'; expect = '2:ring,card:True' },
+        @{ name = 'targets-last-screen-final'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false)); last = 'modal'; expect = '0::True' },
+        @{ name = 'targets-last-screen-unknown-keeps-last'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false), (T 'modalAction')); last = 'title'; expect = '1:modalAction:True' }
+    )
+    foreach ($c in $targetCases) {
+        try {
+            $last = if ($c.ContainsKey('last')) { $c.last } else { '' }
+            $result = Get-LastScreenTargets -Entries $c.entries -LastScreen $last
+            $got = '{0}:{1}:{2}' -f @($result).Count, (@($result) -join ','), ($result -is [array])
+        }
+        catch { $got = 'THROW: ' + $_.Exception.Message }
+        Report -Variant 'smoke' -Name $c.name -Got $got -Expect $c.expect
+    }
+}
 
 if ($Baseline.Length -gt 0) {
     foreach ($s in $baselineScripts) {

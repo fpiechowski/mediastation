@@ -1,5 +1,6 @@
 // Kontrakt ServiceDrivera (AD-6): driver widzi tylko to API, bez CDP, bez `__ms*` i bez bindingu.
 import type { PageAction } from '../../contracts/generated/page-action';
+import type { PageActionResult } from '../../contracts/generated/page-action-result';
 import type { PagePlayback } from '../../contracts/generated/page-playback';
 import type { PageScreen } from '../../contracts/generated/page-screen';
 import type { FocusEngine } from './focus';
@@ -27,7 +28,8 @@ export interface ScreenContext {
 export type PlaybackInfo = Pick<PagePlayback, 'title' | 'kind' | 'videoId' | 'seriesId' | 'season' | 'episode' | 'lastInSeason'> & { failed: boolean };
 
 export interface ServiceDriver {
-  onAction(key: PageAction['key'], api: DriverApi): void;
+  /** Handles the key and says what it hit, as a kind of element only (AD-6); the runtime sends it back in `actionResult`. */
+  onAction(key: PageAction['key'], api: DriverApi): PageActionResult['target'];
   /** `true`, gdy ekran obsłużył Back; `false` tylko na ekranie `root`. */
   onBack(api: DriverApi): boolean;
   /** Bieżący ekran albo `null`, gdy strona jeszcze się ładuje albo ekranu nie znamy. */

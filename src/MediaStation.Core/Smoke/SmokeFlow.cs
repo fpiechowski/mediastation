@@ -68,7 +68,7 @@ public sealed record SmokeFlowStep(IReadOnlyList<Command> Commands, TimeSpan? Wa
 /// <item><c>Starting</c>: do pary <see cref="PageHelloAccepted"/> i potwierdzenia startu, w dowolnej kolejności, w <see cref="HelloTimeout"/>.
 /// <see cref="AppWindowAttached"/> daje <see cref="ActivateWindow"/>, bo zasłonięte okno ma <c>visibilityState=hidden</c>, a Netflix wtedy nie startuje (AD-1, AD-15).
 /// Stop przed potwierdzeniem startu przerwałby <c>Page.navigate</c>. <see cref="PageSessionReady"/> nie jest dowodem: przychodzi też po reconnekcie bez <c>hello</c>.</item>
-/// <item><c>Navigating</c>: OK co <see cref="ActionInterval"/> na <c>profiles</c>, <c>browse</c>, <c>modal</c> i <c>title</c>, najwyżej <see cref="MaxOksPerScreen"/> na wizytę ekranu,
+/// <item><c>Navigating</c>: OK co <see cref="ActionInterval"/> na <c>profiles</c>, <c>browse</c>, <c>modal</c> i <c>title</c>, najwyżej <see cref="MaxOksPerScreen"/> (6) na wizytę ekranu,
 /// aż strona zgłosi <c>watch</c>, w <see cref="NavigateTimeout"/>. Krok <c>profile</c> to wyjście z bramki po OK. Netflix czasem pomija bramkę
 /// (profil zapamiętany) i wraca nieprzewidywalnie po stronie Netflixa: ani sam restart, ani sesja przez <c>/watch</c> i <c>prepareClose</c>,
 /// ani 35 min przerwy jej nie przywróciły (17 startów na UM760, 2026-11-05), więc przebieg bez bramki idzie tak samo, tylko bez kroku <c>profile</c>. Raport nazywa to polem <see cref="SmokeReport.ProfileGate"/>: <c>shown</c> po OK na <c>profiles</c>, inaczej
@@ -102,8 +102,12 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
     /// <summary>Odstęp OK w nawigacji: pierwszy po zmianie ekranu, potem co tyle samo.</summary>
     public static readonly TimeSpan ActionInterval = TimeSpan.FromSeconds(3);
 
-    /// <summary>Najwięcej OK na jedną wizytę ekranu; następny tik to <c>navigationStuck</c>.</summary>
-    public const int MaxOksPerScreen = 3;
+    /// <summary>
+    /// The most OKs per visit of a screen; the next tick is <c>navigationStuck</c>. Six, not three: on a slow Netflix the cards of <c>/browse</c>
+    /// are drawn late and the modal comes only after the <c>/graphql</c> reply, so three OKs ran out before the screen changed (ticket 12.1, 2026-11-09).
+    /// The six OKs of one screen take 18 s of <see cref="NavigateTimeout"/>.
+    /// </summary>
+    public const int MaxOksPerScreen = 6;
 
     /// <summary>Termin odtwarzania i jakości od ekranu <c>watch</c>.</summary>
     public static readonly TimeSpan PlaybackTimeout = TimeSpan.FromSeconds(90);
@@ -470,8 +474,9 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
             return Fail("navigationStuck", now);
         }
 
-        // Tik przychodzi po 3 s ustania ekranu, więc przejściowe `browse` przed bramką go nie dostaje. Brak bramki
-        // zmienia tylko raport: OK idzie jak zwykle, a przebieg nie ma kroku `profile`.
+        // The tick comes 3 s after the screen settled, so a passing `browse` before the gate does not get it. A missing gate
+        // changes only the report: the OK goes as usual, and the run has no `profile` step. What each OK hit is in the host's
+        // `pageActionResult` entry, not here: the flow only counts OKs per screen.
         _oksOnScreen++;
         _okOnProfiles |= screen.Name == PageScreenName.Profiles;
         _gateSkipped |= !_okOnProfiles;

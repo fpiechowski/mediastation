@@ -142,6 +142,12 @@ internal sealed partial class BrowserHost
             return;
         }
 
+        if (parsed.ActionResult is { } actionResult)
+        {
+            OnActionResult(session, parsed.Id!, actionResult);
+            return;
+        }
+
         if (parsed.BackResult is { } back)
         {
             OnBackResult(session, parsed.Id!, back);
@@ -210,6 +216,28 @@ internal sealed partial class BrowserHost
             ["lastInSeason"] = playback.LastInSeason,
         });
         _post(new PagePlaybackReported(session.AppId, playback));
+    }
+
+    /// <summary>
+    /// Reply to <c>action</c> (AD-7): only the log entry, so a failed navigation names what each OK hit; the Orchestrator gets no Event. An <c>id</c>
+    /// with a foreign prefix or without a number after <c>-a</c> is rejected. Without PageAnswered, like <c>backResult</c>: the reply may come from an old document.
+    /// </summary>
+    private void OnActionResult(Session session, string id, PageActionResult result)
+    {
+        var prefix = _messagePrefix + ActionIdInfix;
+        if (!id.StartsWith(prefix, StringComparison.Ordinal)
+            || !long.TryParse(id.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var cmdId))
+        {
+            RejectPageMessage(session, "id");
+            return;
+        }
+
+        _log.Info(Src, "pageActionResult", new Dictionary<string, object?>
+        {
+            ["appId"] = session.AppId,
+            ["cmdId"] = cmdId,
+            ["target"] = JsonNamingPolicy.CamelCase.ConvertName(result.Target.ToString()),
+        });
     }
 
     /// <summary>

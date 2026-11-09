@@ -41,7 +41,7 @@ function setUp(initial: PageScreen | null = null, onTick?: ServiceDriver['onTick
   const sent: PageScreen[] = [];
   const win = fakeWindow();
   const api: DriverApi = { document: win.document, focus, history: { length: 1, back: () => {} }, navigate: () => {}, reloadPaused: () => false, trustedKey: () => {} };
-  const driver: ServiceDriver = { onAction: () => {}, onBack: () => true, recognizeScreen: recognize, onScreen, passesRawKeys: () => false };
+  const driver: ServiceDriver = { onAction: () => 'none', onBack: () => true, recognizeScreen: recognize, onScreen, passesRawKeys: () => false };
   if (onTick !== undefined) driver.onTick = onTick;
   const watch = watchScreens(win, driver, api, (screen) => sent.push(screen));
   return { api, recognize, onScreen, sent, watch, win };
@@ -115,7 +115,7 @@ describe('watchScreens', () => {
       });
       const win = fakeWindow();
       const api: DriverApi = { document: win.document, focus, history: { length: 1, back: () => {} }, navigate: () => {}, reloadPaused: () => false, trustedKey: () => {} };
-      const driver: ServiceDriver = { onAction: () => {}, onBack: () => true, recognizeScreen: recognize, onScreen, passesRawKeys: () => false };
+      const driver: ServiceDriver = { onAction: () => 'none', onBack: () => true, recognizeScreen: recognize, onScreen, passesRawKeys: () => false };
       const watch = watchScreens(
         win,
         driver,

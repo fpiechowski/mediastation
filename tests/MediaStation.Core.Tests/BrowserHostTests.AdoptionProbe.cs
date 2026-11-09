@@ -118,15 +118,14 @@ public partial class BrowserHostTests
         Assert.Equal(PageProtocol.ProbeType, envelope.GetProperty("type").GetString());
         Assert.Equal(JsonValueKind.Null, envelope.GetProperty("payload").ValueKind);
 
-        // Ten sam losowy prefiks procesu co `action` i kolejny numer (AD-7).
+        // The same random process prefix as `action` (AD-7); the probe has a running number, and since ticket 12.1 the action carries its `cmdId` after `-a`.
         var id = envelope.GetProperty("id").GetString()!;
         var actionId = IdOf(evaluates[1]);
         var match = Regex.Match(id, "^([0-9a-f]{32})-([0-9]+)$");
         Assert.True(match.Success, id);
-        var actionMatch = Regex.Match(actionId, "^([0-9a-f]{32})-([0-9]+)$");
+        var actionMatch = Regex.Match(actionId, "^([0-9a-f]{32})-a21$");
         Assert.True(actionMatch.Success, actionId);
         Assert.Equal(match.Groups[1].Value, actionMatch.Groups[1].Value);
-        Assert.True(long.Parse(match.Groups[2].Value) < long.Parse(actionMatch.Groups[2].Value));
     }
 
     // ── Dokument bez PageRuntime ──────────────────────────────────────────────

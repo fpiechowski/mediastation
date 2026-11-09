@@ -24,6 +24,9 @@ public static class PageProtocol
     /// <summary><c>type</c> komunikatu host → page <see cref="PageAction"/> (AD-7).</summary>
     public const string ActionType = "action";
 
+    /// <summary><c>type</c> of the reply <see cref="PageActionResult"/> to <see cref="ActionType"/>, with the <c>id</c> of that message (AD-7).</summary>
+    public const string ActionResultType = "actionResult";
+
     /// <summary><c>type</c> komunikatu host → page bez payloadu, na który strona odpowiada <see cref="BackResultType"/> (AD-7).</summary>
     public const string BackType = "back";
 
@@ -80,13 +83,13 @@ public static class PageProtocol
     }
 
     /// <summary>
-    /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/>, <see cref="PageScreen"/>, <see cref="PageBackResult"/>, <see cref="PagePauseResult"/>,
+    /// Czysty odczyt koperty z bindingu: zwraca <see cref="PageHello"/>, <see cref="PageScreen"/>, <see cref="PageActionResult"/>, <see cref="PageBackResult"/>, <see cref="PagePauseResult"/>,
     /// <see cref="PageMessageResult.CloseReady"/>, <see cref="PageTrustedKey"/>, <see cref="PagePlayback"/>, <see cref="PageTextFocus"/>, <see cref="PageMedia"/> albo powód odrzucenia, sprawdzany w kolejności: <c>unparsable</c> (pusty tekst, zły JSON, nie
     /// obiekt); <c>envelope</c> (brak <c>v</c> albo <c>v</c> nie jest liczbą całkowitą); <c>version</c> (całkowite <c>v</c> ≠ 1, z
     /// <see cref="PageMessageResult.Version"/>); <c>envelope</c> (<c>type</c> nie jest niepustym stringiem, <c>id</c> brak albo
     /// nie jest <c>null</c>/niepustym stringiem, brak <c>payload</c>); <c>type</c> (inny niż <c>hello</c>, <c>screen</c>,
-    /// <c>backResult</c>, <c>pauseResult</c>, <c>closeReady</c>, <c>trustedKey</c>, <c>playback</c>, <c>textFocus</c> i <c>media</c>); <c>id</c> (niepuste <c>id</c> przy <c>hello</c>, <c>screen</c>, <c>trustedKey</c>, <c>playback</c>, <c>textFocus</c> i <c>media</c>,
-    /// <c>null</c> przy <c>backResult</c>, <c>pauseResult</c> i <c>closeReady</c>); <c>payload</c> (przy <c>closeReady</c> wszystko poza <c>null</c>). Nigdy nie rzuca: zła wiadomość strony to wpis w logu, nie wyjątek.
+    /// <c>actionResult</c>, <c>backResult</c>, <c>pauseResult</c>, <c>closeReady</c>, <c>trustedKey</c>, <c>playback</c>, <c>textFocus</c> i <c>media</c>); <c>id</c> (niepuste <c>id</c> przy <c>hello</c>, <c>screen</c>, <c>trustedKey</c>, <c>playback</c>, <c>textFocus</c> i <c>media</c>,
+    /// <c>null</c> przy <c>actionResult</c>, <c>backResult</c>, <c>pauseResult</c> i <c>closeReady</c>); <c>payload</c> (przy <c>closeReady</c> wszystko poza <c>null</c>). Nigdy nie rzuca: zła wiadomość strony to wpis w logu, nie wyjątek.
     /// </summary>
     public static PageMessageResult Parse(string? json)
     {
@@ -120,6 +123,7 @@ public static class PageProtocol
             }
 
             var isScreen = string.Equals(envelope.Type, ScreenType, StringComparison.Ordinal);
+            var isActionResult = string.Equals(envelope.Type, ActionResultType, StringComparison.Ordinal);
             var isBackResult = string.Equals(envelope.Type, BackResultType, StringComparison.Ordinal);
             var isPauseResult = string.Equals(envelope.Type, PauseResultType, StringComparison.Ordinal);
             var isCloseReady = string.Equals(envelope.Type, CloseReadyType, StringComparison.Ordinal);
@@ -127,12 +131,17 @@ public static class PageProtocol
             var isPlayback = string.Equals(envelope.Type, PlaybackType, StringComparison.Ordinal);
             var isTextFocus = string.Equals(envelope.Type, TextFocusType, StringComparison.Ordinal);
             var isMedia = string.Equals(envelope.Type, MediaType, StringComparison.Ordinal);
-            if (!isScreen && !isBackResult && !isPauseResult && !isCloseReady && !isTrustedKey && !isPlayback && !isTextFocus && !isMedia && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
+            if (!isScreen && !isActionResult && !isBackResult && !isPauseResult && !isCloseReady && !isTrustedKey && !isPlayback && !isTextFocus && !isMedia && !string.Equals(envelope.Type, HelloType, StringComparison.Ordinal))
             {
                 return PageMessageResult.Rejected("type");
             }
 
             // Odpowiedź bez `id` nie ma żądania, do którego by pasowała.
+            if (isActionResult)
+            {
+                return envelope.Id is { } actionId ? ReadActionResult(envelope.Payload, actionId) : PageMessageResult.Rejected("id");
+            }
+
             if (isBackResult)
             {
                 return envelope.Id is { } id ? ReadBackResult(envelope.Payload, id) : PageMessageResult.Rejected("id");
@@ -218,6 +227,24 @@ public static class PageProtocol
         {
             return payload.Deserialize<PageScreen>(ContractJson.ReadOptions) is { } screen
                 ? new PageMessageResult(null, null, Screen: screen)
+                : PageMessageResult.Rejected("payload");
+        }
+        catch (JsonException)
+        {
+            return PageMessageResult.Rejected("payload");
+        }
+    }
+
+    /// <summary>
+    /// Payload <c>actionResult</c> through the strict <see cref="ContractJson.ReadOptions"/>, for the same reasons as <see cref="ReadScreen"/>.
+    /// A <c>target</c> outside <see cref="PageActionTarget"/> fails the strict enum read, so it is <c>payload</c>.
+    /// </summary>
+    private static PageMessageResult ReadActionResult(JsonElement payload, string id)
+    {
+        try
+        {
+            return payload.Deserialize<PageActionResult>(ContractJson.ReadOptions) is { } result
+                ? new PageMessageResult(null, null, Id: id, ActionResult: result)
                 : PageMessageResult.Rejected("payload");
         }
         catch (JsonException)
@@ -417,10 +444,63 @@ public enum PageActionKey
 }
 
 /// <summary>
-/// Payload <c>action</c> host → page (AD-7), bez odpowiedzi strony. Rekord jest eksportowany do schematu, więc PageRuntime
-/// bierze typ z <c>web/contracts/generated/page-action.ts</c> (AD-16).
+/// Payload of <c>action</c> host → page (AD-7); a page with a ServiceDriver answers it with <see cref="PageActionResult"/>. The record is exported
+/// to the schema, so PageRuntime takes its type from <c>web/contracts/generated/page-action.ts</c> (AD-16).
 /// </summary>
 public sealed record PageAction(PageActionKey Key);
+
+/// <summary>
+/// What a <see cref="PageAction"/> hit on the page (AD-6, AD-7): a kind of element from a closed list, never its text, title, address or
+/// identifier. Only the ServiceDriver tells the kinds apart; the host and the runtime know no selectors.
+/// </summary>
+public enum PageActionTarget
+{
+    /// <summary>Nothing changed: no target on the screen, a key the screen ignores, or a ring that stayed where it was.</summary>
+    None,
+
+    /// <summary>The ring was placed, moved or restored, without a click.</summary>
+    Ring,
+
+    /// <summary>A click on a title card of a row or of the search results.</summary>
+    Card,
+
+    /// <summary>A click on an element of the page header.</summary>
+    Header,
+
+    /// <summary>DOM focus given to a text field.</summary>
+    Field,
+
+    /// <summary>A click on one of the main actions of a title modal (play, my list, rating, audio, close).</summary>
+    ModalAction,
+
+    /// <summary>Any other click in a title modal (season menu, episode, expand).</summary>
+    ModalContent,
+
+    /// <summary>A click on a tile of the profile gate.</summary>
+    Tile,
+
+    /// <summary>A click on the main action of a limit, error or login screen.</summary>
+    ScreenAction,
+
+    /// <summary><c>play()</c> or a trusted key for the player on the playback screen.</summary>
+    Player,
+
+    /// <summary>A click on a skip or next-episode prompt of the player.</summary>
+    Prompt,
+
+    /// <summary>A click on a button of an overlay that interrupts the playback.</summary>
+    Overlay,
+
+    /// <summary>Any other click.</summary>
+    Other,
+}
+
+/// <summary>
+/// Payload <c>actionResult</c>, the page's reply to <see cref="PageProtocol.ActionType"/> (AD-7), sent after the ServiceDriver handled the key.
+/// The host only logs it (<c>pageActionResult</c>); no Event reaches the Orchestrator. The record is exported to the schema, so PageRuntime takes
+/// its type from <c>web/contracts/generated/page-action-result.ts</c> (AD-16).
+/// </summary>
+public sealed record PageActionResult(PageActionTarget Target);
 
 /// <summary>
 /// Payload <c>backResult</c>, odpowiedź strony na <see cref="PageProtocol.BackType"/> (AD-7). <see cref="Handled"/> to
@@ -507,11 +587,11 @@ public sealed record PageMedia(int Height, string? KeySystem);
 public sealed record PageOsk(bool Active);
 
 /// <summary>
-/// Wynik <see cref="PageProtocol.Parse"/>: dokładnie jedno z <see cref="Hello"/>, <see cref="Screen"/>, <see cref="BackResult"/>,
+/// Wynik <see cref="PageProtocol.Parse"/>: dokładnie jedno z <see cref="Hello"/>, <see cref="Screen"/>, <see cref="ActionResult"/>, <see cref="BackResult"/>,
 /// <see cref="PauseResult"/>, <see cref="TrustedKey"/>, <see cref="Playback"/>, <see cref="TextFocus"/>, <see cref="Media"/> i <see cref="Reason"/> nie jest <c>null</c>, albo <see cref="CloseReady"/> jest <c>true</c>, bo <c>closeReady</c> nie ma payloadu. <see cref="Version"/> niesie odrzucone całkowite <c>v</c> przy
-/// powodzie <c>version</c>; w pozostałych <c>null</c>. <see cref="Id"/> to <c>id</c> koperty <c>backResult</c>, <c>pauseResult</c> albo <c>closeReady</c>, jedynych odpowiedzi strony.
+/// powodzie <c>version</c>; w pozostałych <c>null</c>. <see cref="Id"/> to <c>id</c> koperty <c>actionResult</c>, <c>backResult</c>, <c>pauseResult</c> albo <c>closeReady</c>, jedynych odpowiedzi strony.
 /// </summary>
-public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null, PageBackResult? BackResult = null, string? Id = null, PageTrustedKey? TrustedKey = null, PagePlayback? Playback = null, PagePauseResult? PauseResult = null, bool CloseReady = false, PageTextFocus? TextFocus = null, PageMedia? Media = null)
+public sealed record PageMessageResult(PageHello? Hello, string? Reason, int? Version = null, PageScreen? Screen = null, PageBackResult? BackResult = null, string? Id = null, PageTrustedKey? TrustedKey = null, PagePlayback? Playback = null, PagePauseResult? PauseResult = null, bool CloseReady = false, PageTextFocus? TextFocus = null, PageMedia? Media = null, PageActionResult? ActionResult = null)
 {
     public static PageMessageResult Rejected(string reason, int? version = null) => new(null, reason, version);
 }

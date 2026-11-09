@@ -21,6 +21,9 @@ internal sealed partial class BrowserHost
 
     private long _messageSeq;
 
+    /// <summary>Between the prefix and the <c>cmdId</c> in the <c>id</c> of an <c>action</c> envelope (AD-7).</summary>
+    private const string ActionIdInfix = "-a";
+
     /// <summary>Między prefiksem a <c>cmdId</c> w <c>id</c> koperty <c>back</c> (AD-7).</summary>
     private const string BackIdInfix = "-b";
 
@@ -151,14 +154,17 @@ internal sealed partial class BrowserHost
         }
     }
 
-    /// <summary>Dostarczenie <c>action</c>. Zadanie nie kończy się wyjątkiem, bo nikt go nie obserwuje.</summary>
+    /// <summary>
+    /// Delivery of <c>action</c>, with the <c>id</c> <c>{prefix}-a{cmdId}</c> that comes back in <c>actionResult</c>. The task never ends with an
+    /// exception, because nobody observes it.
+    /// </summary>
     private async Task DeliverActionAsync(SendPageAction command)
     {
         try
         {
             var result = await DeliverAsync(
                 command.AppId,
-                () => PageProtocol.InboundEnvelope(PageProtocol.ActionType, $"{_messagePrefix}-{Interlocked.Increment(ref _messageSeq)}", new PageAction(command.Key))).ConfigureAwait(false);
+                () => PageProtocol.InboundEnvelope(PageProtocol.ActionType, $"{_messagePrefix}{ActionIdInfix}{command.CmdId}", new PageAction(command.Key))).ConfigureAwait(false);
             if (result == "handled")
             {
                 _log.Info(Src, "pageActionDelivered", ActionData(command));

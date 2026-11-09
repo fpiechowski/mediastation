@@ -14,6 +14,7 @@
 // Usługa z driverem połyka surowe klawisze nawigacji (raw-keys.ts). Kursor w bezruchu chowa każda usługa poza `pointer: allowed` (idle-cursor.ts).
 // `textFocus` (AD-7) idzie po pierwszym `screen` usługi z driverem, a od razu bez drivera (text-focus.ts). `osk` zawiesza ring i nadaje polu `input-active`, a zamknięcie prosi driver o przejście na wyniki.
 import type { PageAction } from '../../contracts/generated/page-action';
+import type { PageActionResult } from '../../contracts/generated/page-action-result';
 import type { PageBackResult } from '../../contracts/generated/page-back-result';
 import type { PageHello } from '../../contracts/generated/page-hello';
 import type { PageOsk } from '../../contracts/generated/page-osk';
@@ -133,8 +134,9 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     message.result = deliver(message.json);
   });
 
-  // Zły payload i wyjątek drivera rzucają, więc `deliver` odpowiada `error`. Usługa bez drivera tylko loguje na stronie.
-  bridge.receive('action', (payload) => {
+  // A bad payload and a driver exception throw, so `deliver` answers `error`. A service without a driver only logs on the page.
+  // After the driver the page replies `actionResult` with the kind of target; a driver exception and a service without a driver send no reply.
+  bridge.receive('action', (payload, reply) => {
     const key = (payload as Partial<PageAction> | null)?.key;
     // `typeof`, bo `hasOwn` zamienia klucz na string, a `['up']` nie jest klawiszem; `hasOwn`, bo `constructor` też nie.
     if (typeof key !== 'string' || !Object.hasOwn(ACTION_KEYS, key)) throw new Error('action: zły payload');
@@ -145,7 +147,8 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     }
     // Przed driverem: OK ma wznowić, a trzymanie zatrzymałoby wideo zaraz po `play()`.
     if (key === 'ok') pause.release();
-    driver.onAction(key as PageAction['key'], api);
+    const target = driver.onAction(key as PageAction['key'], api);
+    reply('actionResult', { target } satisfies PageActionResult);
   });
 
   // Wyjątek drivera rzuca dalej, więc `deliver` odpowiada `error` bez `backResult`, a wyjście daje termin w Core. Usługa bez drivera nie ma czego cofać.

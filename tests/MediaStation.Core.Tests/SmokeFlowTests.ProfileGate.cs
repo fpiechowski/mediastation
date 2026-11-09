@@ -312,12 +312,12 @@ public partial class SmokeFlowTests
     }
 
     [Fact]
-    public void Browse_that_stays_after_three_oks_without_the_gate_is_stuck()
+    public void Browse_that_stays_after_six_oks_without_the_gate_is_stuck()
     {
         var run = ToNavigating();
         run.Handle(Screen(PageScreenName.Browse));
-        run.Advance(3 * SmokeFlow.ActionInterval);
-        AssertSent(run, Ok(4), Ok(5), Ok(6));
+        run.Advance(6 * SmokeFlow.ActionInterval);
+        AssertSent(run, Ok(4), Ok(5), Ok(6), Ok(7), Ok(8), Ok(9));
 
         run.Advance(SmokeFlow.ActionInterval);
 

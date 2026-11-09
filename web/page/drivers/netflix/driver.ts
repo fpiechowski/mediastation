@@ -1,6 +1,7 @@
 // ServiceDriver Netflixa (AD-6): selektory, budowa rzędów i rozpoznawanie ekranów; ruch i ring należą do silnika PageRuntime.
 // Rzędy to nagłówek, propozycje, rzędy karuzeli i wiersze wyników albo, przy otwartym modalu, wyłącznie rzędy modalu z przyciskami akcji na pierwszym miejscu.
 // OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
+// An OK without a ring on `browse` before any card is on the screen does nothing. Every key returns the kind of element it hit (`actionResult`).
 // Back: `root` odpowiada `false` i wychodzi na Home, a reszta sama wraca: modal i `title` zamyka przycisk karty, `search` link `nav-home`, a `watch` historia.
 // Na `watch` bez przycisku i bez nakładki OK i strzałki w bok to zaufane klawisze odtwarzacza, a reszta klawiszy nic nie robi. Widoczny przycisk pominięcia albo następnego odcinka
 // dostaje ring bez klawisza, a OK klika go zamiast pauzy. Każdy inny pokazany przycisk w `WATCH_VIEW` poza własnymi przyciskami odtwarzacza
@@ -10,6 +11,7 @@
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
 // Przed zamknięciem driver mówi tylko, dokąd przejść (`closePath`): zejście z `/watch` trzyma ekran planu krócej (S2, S4), a znacznik i `closeReady` należą do PageRuntime.
 import type { PageAction } from '../../../contracts/generated/page-action';
+import type { PageActionResult } from '../../../contracts/generated/page-action-result';
 import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { PlaybackInfo, ServiceDriver } from '../../runtime/driver';
 import type { FocusEngine, FocusRow } from '../../runtime/focus';
@@ -52,6 +54,8 @@ const WATCH_ID = /^\/watch\/(\d+)/i;
 const TITLE_PATH = /^\/title(\/|$)/i;
 const SEARCH_PATH = /^\/search(\/|$)/i;
 const BROWSE_PATH = /^\/(browse|latest|games)(\/|$)/i;
+type ActionTarget = PageActionResult['target'];
+
 const LIMIT = /too many (people|devices|screens)|more (devices|screens)|in use on (too many|another)|zbyt wiel\p{L}* (os|urządz|ekran)|zbyt dużo (os|urządz|ekran)|limit (ekran|urządze)/iu;
 // Klawisze przepuszczone do odtwarzacza. `Space`, a nie `video.pause()`: ten sam kanał co strzałki.
 const WATCH_KEYS: Partial<Record<PageAction['key'], string>> = { ok: 'Space', left: 'ArrowLeft', right: 'ArrowRight' };
@@ -244,6 +248,28 @@ function pageRows(document: Document, ringed: HTMLElement | null): FocusRow[] {
   const results = lineRows(document.querySelectorAll<HTMLElement>(`${GALLERY} ${CARD}`));
   const rows = [...header, ...suggestions, ...carousels, ...results];
   return ringed !== null && rows.some((row) => row.items.includes(ringed)) ? rows : [...carousels, ...results, ...suggestions, ...header];
+}
+
+/**
+ * A card of a row or of the results, or a suggestion, in view as `focus.isInView` sees it (width > 0 and within the horizontal bounds of the
+ * window; the vertical position is not checked, as in `enter`): the targets an OK without a ring enters before the header.
+ */
+function contentInView(document: Document, focus: FocusEngine): boolean {
+  const items = document.querySelectorAll<HTMLElement>(`${ROW} ${CARD}, ${GALLERY} ${CARD}, ${SUGGESTION}`);
+  return Array.from(items).some((item) => focus.isInView(item));
+}
+
+/** `ring` when the key placed, moved or restored the ring on an element, `none` when it stayed where it was. */
+function ringResult(focus: FocusEngine, before: HTMLElement | null): ActionTarget {
+  const now = focus.current();
+  return now !== null && now !== before ? 'ring' : 'none';
+}
+
+/** Kind of the element an OK clicks outside `watch` and the sole-target screens; only the kind leaves the page (AD-6). */
+function clickTarget(element: HTMLElement, modal: Element | null): ActionTarget {
+  if (modal !== null) return element.matches(ACTIONS) && element.closest(CARD_ITEM) === null ? 'modalAction' : 'modalContent';
+  if (element.matches(CARD)) return 'card';
+  return element.closest(NAV) !== null ? 'header' : 'other';
 }
 
 /** Ring opuścił pole z fokusem DOM, więc pole ma go oddać; ring stojący na polu zostawia go w spokoju. */
@@ -511,35 +537,40 @@ export const netflixDriver: ServiceDriver = {
       // Ring spoza listy tylko wraca na listę: OK nie kliknie elementu, którego użytkownik już nie widzi.
       if (onTarget === null || !targets.includes(onTarget)) {
         ringTarget(document, focus, targets);
-        return;
+        return 'ring';
       }
       if (key === 'ok') {
         onTarget.click();
-        return;
+        return onTarget.matches(TILE) ? 'tile' : 'screenAction';
       }
       focus.move([{ key: targets[0]!.parentElement!, items: targets }], key);
-      return;
+      return ringResult(focus, onTarget);
     }
 
     // Poza przyciskiem ring zostaje nietknięty: odtwarzacz nie ma fokusu wstrzykniętego.
     if (screenName(document) === 'watch') {
       // Bez widoku odtwarzacza nie ma czego pauzować, a klawisz trafiłby w ładującą się stronę.
-      if (!document.querySelector(WATCH_VIEW)) return;
+      if (!document.querySelector(WATCH_VIEW)) return 'none';
+      // Before `syncPrompt`: a key without a player channel that only rang a prompt the tick had not reached yet is `ring`.
+      const beforePrompt = focus.current();
       // Stan czytany przy klawiszu, a nie z tiku: OK nie kliknie przycisku, który właśnie zniknął, ani nie zapauzuje przy tym, który właśnie się pokazał.
       const prompt = syncPrompt(document, focus);
       if (key === 'ok' && prompt !== null) {
         prompt.click();
-        return;
+        return 'prompt';
       }
       if (prompt === null) {
         const before = focus.current();
         const overlay = syncOverlay(document, focus);
         if (overlay.length > 0) {
           // Nakładka może mieć kilka przycisków, więc klawisz spoza nich tylko stawia ring na głównej akcji, a klika dopiero OK z ringiem.
-          if (before === null || !overlay.includes(before)) return;
-          if (key === 'ok') before.click();
-          else withoutScroll(overlay, () => focus.move(lineRows(overlay), key));
-          return;
+          if (before === null || !overlay.includes(before)) return 'ring';
+          if (key === 'ok') {
+            before.click();
+            return 'overlay';
+          }
+          withoutScroll(overlay, () => focus.move(lineRows(overlay), key));
+          return ringResult(focus, before);
         }
       }
       const video = document.querySelector('video');
@@ -549,19 +580,22 @@ export const netflixDriver: ServiceDriver = {
         Promise.resolve(video.play()).catch((error: unknown) => {
           if ((error as { name?: unknown } | null)?.name !== 'AbortError') trustedKey('Space');
         });
-        return;
+        return 'player';
       }
       const trusted = WATCH_KEYS[key];
-      if (trusted !== undefined) trustedKey(trusted);
-      return;
+      if (trusted === undefined) return ringResult(focus, beforePrompt);
+      trustedKey(trusted);
+      return 'player';
     }
 
     const modal = document.querySelector(MODAL);
+    // Before `followTwin` and `recover`: a ring they moved counts as `ring` even when the key then stops at the row edge.
+    const before = focus.current();
     // Klawisz po przestawieniu rzędu kołowego rusza od karty z tym samym tytułem na ekranie, a nie od tej, która wyleciała.
     if (!modal && key !== 'ok') followTwin(document, focus);
     // Ring wypadł z DOM z przerysowanym rzędem, a tik jeszcze go nie przywrócił: wraca na kartę tego `href`, zanim klawisz coś zrobi,
     // więc rzędy mają kolejność z ringiem na liście. OK tylko go przywraca, bez kliku: użytkownik nie widział ringu na tej karcie.
-    if (!modal && focus.current() === null && focus.recover(carouselRows(document)) && key === 'ok') return;
+    if (!modal && focus.current() === null && focus.recover(carouselRows(document)) && key === 'ok') return 'ring';
     const ringed = focus.current();
     // Ring pod modalem się nie liczy: OK nie kliknie karty, której użytkownik już nie widzi.
     const focused = modal && ringed && !modal.contains(ringed) ? null : ringed;
@@ -569,20 +603,21 @@ export const netflixDriver: ServiceDriver = {
     if (key === 'ok' && focused !== null) {
       if (focused.matches(FIELD)) {
         if (document.activeElement !== focused) focused.focus();
-        return;
+        return 'field';
       }
       const toggle = focused.matches(MENU_ITEM) ? modal?.querySelector<HTMLElement>(OPEN_TOGGLE) : null;
       const field = focused.matches(ICON) ? document.querySelector<HTMLElement>(FIELD) : null;
+      const target = clickTarget(focused, modal);
       focused.click();
       // Klik zamyka menu, a ring ma zostać przy nim, a nie zacząć od początku modalu.
       if (toggle) focus.set(toggle);
       // Po kliku ikony Netflix sam odsłania pole i daje mu fokus (pomiar), a gdy nie da, kolejne OK wchodzi w pole.
       if (field) focus.set(field);
-      if (modal || !focused.matches(CARD)) return;
+      if (modal || !focused.matches(CARD)) return target;
       clicked = focused;
       // Modal pojawia się później i przykrywa kartę, a ring nie może zostać pod nim do czasu `onScreen`.
       focus.set(null);
-      return;
+      return target;
     }
 
     if (!modal) {
@@ -591,13 +626,18 @@ export const netflixDriver: ServiceDriver = {
       if (focused === null && remembered !== null && focus.isInView(remembered)) {
         focus.set(remembered, carouselRows(document));
         releaseField(document, focus);
-        return;
+        return 'ring';
       }
     }
+
+    // On `browse` the first OK without a ring waits for the content: before the cards are drawn it would ring the header, and the next OK
+    // would click "Home" (ticket 12.1, slow Netflix). An arrow still enters the header, so the user can reach it on a page without rows.
+    if (!modal && key === 'ok' && focused === null && screenName(document) === 'browse' && !contentInView(document, focus)) return 'none';
 
     // OK bez fokusu to wejście jak strzałka, bez kliku: `move` bez ringu na liście tylko stawia ring.
     focus.move(modal ? modalRows(modal) : pageRows(document, focused), key === 'ok' ? 'up' : key);
     releaseField(document, focus);
+    return ringResult(focus, before);
   },
 
   onScreen({ name }, { document, focus, reloadPaused }) {

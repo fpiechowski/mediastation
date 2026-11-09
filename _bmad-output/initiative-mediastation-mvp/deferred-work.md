@@ -1498,3 +1498,35 @@ reason: AD-10 („Adopcja”) zapisuje, że w przerwie nie działa hook LL, wię
 Update 2026-11-09 (auto), Architecture: rozstrzygnięte w `architecture-mediastation/architecture-mediastation.md`, AD-10. (a) „Adopcja”, punkt „Dokument spoza aplikacji”: dokument, którego URL głównej ramki (z `Page.getFrameTree`) nie pasuje schematem i hostem do `matches` manifestu drivera, nie dostaje pytania ani reloadu, tylko jedną nawigację na `startUrl` (po gotowości sesji, poza zadaniem sondy); `hello` daje gotowość, a jego brak albo błąd nawigacji daje na końcu `cdpReconnectTimeout` `Failed` z „Uruchom ponownie”; reconnect i Renew przed pierwszym `hello` sprawdzają origin tak samo; wpisy `adoptionProbed {result: foreign, action: navigate, origin}` i `pageNavigated {trigger: adoption}`; `frameTreeUnread` to znane ograniczenie. Powrót historią i samo `Failed` odrzucone. Do tego zdania w AD-1 (`Page.navigate` tylko na `startUrl`), AD-6 (`matches`: składnia match pattern Chromium, `startUrl` pasuje do wzorca) i AD-14 (gotowość po `hello`). (b) punkt „Przerwa MediaStation”: produkt nie wyłącza klawiszy nawigacji Edge; przerwę skraca `--supervise` (epic-deploy-resilience), skutki w kiosku naprawia adopcja, reszta to udokumentowane zachowanie; polityka `ConfigureKeyboardShortcuts` w Deferred spine'u z warunkiem powrotu. Kryterium 1 wpisu 12.3 epic-netflix-stabilization bierze regułę (a) wprost.
 owner: architecture
 status: done 2026-11-09
+
+### DW-161: OK bez ringu na ekranie `browse` bez kart (np. `/latest` bez rzędów, pusta Moja lista, `/games`) nic nie robi; do wejścia w nagłówek trzeba strzałki.
+origin: niezależny przegląd 12.1 (Review 12.1, 2026-11-09), soczewki adversarial i edge-case-hunter; decyzja (auto) 2026-11-09 w planie 12.1
+location: web/page/drivers/netflix/driver.ts (`onAction`, strażnik `contentInView` na `browse`)
+severity: low
+reason: Strażnik 12.1 chroni smoke przed wolnym `/browse` (OK bez ringu przed narysowaniem kart stawiał ring na `nav-home`). Ekran `browse` obejmuje też `/latest`, `/games` i `/browse/...`, a `/latest` bez kart jest zmierzony (`focus-header.test.ts`, „członek bez kart”), więc tam OK bez ringu przestał wchodzić w nagłówek (strzałki dalej wchodzą). Do decyzji przy odbiorze epiki na UM760: zostawić (decyzja auto), zawęzić strażnik do samego `/browse` albo do okna czasu po pierwszym `browse` dokumentu.
+owner: odbiór epic-netflix-stabilization na UM760 (użytkownik może uchylić decyzję auto)
+status: open
+
+### DW-162: Przy wolnym modalu kolejne OK smoke na `browse` na zmianę przywracają ring na klikniętej karcie i klikają ją ponownie (`ring,card,ring,card,…`).
+origin: niezależny przegląd 12.1 (Review 12.1, 2026-11-09), soczewka adversarial; dowód sondy 12.1 (`/graphql` wstrzymane 8 s i 30 s, `%LOCALAPPDATA%\MediaStation\logs\probe-12.1-20261109`)
+location: web/page/drivers/netflix/driver.ts (`onAction`, `clicked` i przywrócenie `remembered`); src/MediaStation.Core/Smoke/SmokeFlow.cs (`MaxOksPerScreen` = 6)
+severity: low
+reason: Zachowanie sprzed 12.1, ale budżet 6 OK daje do 3 klików tej samej karty, zanim przyjdzie odpowiedź `/graphql`. Sonda 8 s przeszła (modal po 4. OK), więc drugi klik nie zepsuł modalu w tym pomiarze; nie zmierzono, czy wielokrotny klik przy dłuższym opóźnieniu nie otwiera innego stanu modalu. Do zmierzenia albo do decyzji: OK na `browse` w oknie czekania na modal po kliku karty daje `none` bez przywracania ringu.
+owner: epic-netflix-stabilization (obserwacja przy kolejnym `navigationStuck` smoke)
+status: open
+
+### DW-163: `check-smoke.ps1` wypisuje cele OK tylko przy `navigationStuck` i `navigationTimeout`, a nie przy `unexpectedScreen` i `errorScreen`.
+origin: niezależny przegląd 12.1 (Review 12.1, 2026-11-09), soczewka adversarial
+location: tools/check-smoke.ps1 (`Test-LiveRun`, `Get-LastScreenTargets`)
+severity: low
+reason: Przy `unexpectedScreen` (OK trafiło np. w wyszukiwanie w nagłówku) ostatnia wizyta to sam ekran porażki bez OK, więc potrzebne byłyby cele wizyty poprzedniego ekranu (np. przełącznik `-SkipLastVisit`). AC 12.1 dotyczy tylko porażek nawigacji; cele są i tak w logu (`pageActionResult`).
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
+status: open
+
+### DW-164: Sonda wolnego Netflixa (wstrzymanie `/graphql` i skryptów bocznym klientem CDP) leży poza repo, więc AC 2 wpisu 12.1 nie da się powtórzyć z repo.
+origin: niezależny przegląd 12.1 (Review 12.1, 2026-11-09), soczewka adversarial; plan 12.1, Implementation Notes
+location: %TEMP%/ms-12.1/ (hold-run.sh, observe*.mjs), kopia w %LOCALAPPDATA%\MediaStation\logs\probe-12.1-20261109
+severity: low
+reason: Bez narzędzia w repo kolejna zmiana drivera albo budżetu OK przejdzie `check-smoke.ps1` na szybkiej sieci i może wrócić dopiero w odbiorze. Do decyzji: `tools/probe-slow-netflix.ps1` (tylko `Fetch.requestPaused`/`continueRequest`) albo opcja `check-smoke.ps1`; nowa metoda CDP w narzędziu, nie w hoście (AD-1 dotyczy hosta).
+owner: epic-netflix-stabilization (decyzja Build leada)
+status: open

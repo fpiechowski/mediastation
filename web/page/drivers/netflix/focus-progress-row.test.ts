@@ -567,9 +567,17 @@ describe('ring za tytułem po przestawieniu rzędu kołowego', () => {
     twin.after(next);
     place(next, CARD_X + STEP);
 
-    netflixDriver.onAction('right', api(engine));
+    expect(netflixDriver.onAction('right', api(engine))).toBe('ring');
 
     expect(engine.current()).toBe(next);
+  });
+
+  it('an arrow that stops at the row edge after the ring followed the twin is still `ring`', () => {
+    const { twin, engine } = rebased();
+
+    expect(netflixDriver.onAction('left', api(engine))).toBe('ring');
+
+    expect(engine.current()).toBe(twin);
   });
 
   it.each([
