@@ -3,7 +3,7 @@ title: '`--smoke netflix` znosi wolny Netflix na `/browse` i mówi, w co trafił
 type: 'bugfix'
 ticket: '1'
 created: '2026-11-09'
-status: 'built'
+status: done
 baseline_revision: 'e10706ee1596bf88f686acbb7f91e39e95c7f228'
 route: 'full'
 route_source: 'auto'
