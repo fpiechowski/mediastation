@@ -1,0 +1,123 @@
+# Stabilizacja Netflixa po odbiorze epiki 7 — entries w kolejności budowy. tickets.py reads it.
+# Maszyna inception: UM760 (MEDIASTATION / F7BSI / EliteMini Series), 2026-11-09.
+# Tracer: 1. Tory: 1 → 2 (kontrole), 1 → 4 → 5 → 8 → 9 (driver), 3 → 7 (BrowserHost), 6 osobno (audio); 10 sweep.
+
+[[entry]]
+id = 1
+type = "bug"
+title = "`--smoke netflix` stoi na stronie głównej z `navigationStuck` na końcowym kodzie epiki 7"
+description = "Odbiór epiki 7, S1 (UM760, HEAD `8a33bf6`): w 3 z 4 przebiegów na żywo `smokeReport` ma `exitCode 8`, `failure navigationStuck`, kroki `window,hello,stop`, `lastScreen browse`, `maxHeight null`, brak `pageScreen watch`; jeden przebieg zielony, użytkownik nie dotykał komputera i nic obok nie biegło. Smoke nie dochodzi z `/browse` do odtwarzania. Diagnoza na dowodach S1 (`%TEMP%/acc2/s1-keep.log`, `s1b.log`) i nowych przebiegach: zmiana DOM Netflixa na `/browse`, wybór karty w `SmokeFlow` albo termin nawigacji; naprawa tam, gdzie leży przyczyna, z testem, który pada na niej. Raport porażki nazywa ekran i krok, na którym smoke stanął."
+verify = "`powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish` daje kod 0 w dwóch kolejnych wywołaniach na bieżącej maszynie (ran on UM760, jeśli to ona), a raport ma `profileGate` i key system; `dotnet test` i w `web/` `npm test` zielone, z testem odtwarzającym przyczynę. Gdy Netflix jest niedostępny albo pokazuje `limit`: nie dotyczy z powodem, z testem przyczyny jako dowodem."
+covers = ["R1"]
+after = ["epic-netflix-dpad"]
+hitl = false
+risk = "high"
+references = ["tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, S1 i S1 (rerun 1), przebieg 2", "architecture-mediastation/architecture-mediastation.md, AD-13 (Smoke)", "tickets/epic-netflix-dpad/tickets/story-smoke-netflix-przechodzi-profil-odtwarzanie-pauze-i-back-plan.md"]
+
+[[entry]]
+id = 2
+type = "bug"
+title = "Kontrola pauzy kończy się porażką: przywrócenie pozycji -1947,91 s i `browseTitleRan false`"
+description = "Odbiór epiki 7, S2 (UM760, HEAD `8a33bf6`, dowody `%LOCALAPPDATA%/MediaStation/logs/netflix-pause-evidence-20261108-110358`): `tools/check-netflix-pause.ps1` daje jeden problem `restore: -1947.91 s from the start after the seek, so the position on the account needs checking`, a w logu `browse title: ran False`, przy zielonych krokach pauzy, Home i zamknięcia na zawieszonej stronie. Ustala, czy to kontrola (odczyt pozycji, wybór karty z `/browse`) czy produkt (przewijanie, fakty), i naprawia przyczynę; kontrola przywraca pozycję konta po przewinięciu jak dotąd. Czeka na 1, bo obie kontrole stanęły na `/browse` i mogą mieć wspólną przyczynę."
+verify = "`powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-pause.ps1` daje kod 0 w dwóch kolejnych przebiegach na bieżącej maszynie, z `browseTitleRan: true` i bez problemu `restore`; przy zmianie w `tools/` kontrole scalenia z `_bmad/custom/fp-orchestrator.toml` zielone. Netflix niedostępny albo `limit`: nie dotyczy z powodem."
+covers = ["R1"]
+after = [1]
+hitl = false
+risk = "medium"
+references = ["tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, S2, przebieg 2", "tickets/epic-netflix-dpad/tickets/story-kazde-opuszczenie-netflixa-zatrzymuje-odtwarzanie-a-ok-je-wz-plan.md"]
+
+[[entry]]
+id = 3
+type = "bug"
+title = "Po adopcji kiosku na stronie nowej karty OK na kafelku pokazuje Edge zamiast Netflixa"
+description = "Odbiór epiki 7, S29 (powtórzenie) – S31 (UM760, HEAD `8a33bf6`): po zabiciu MediaStation przy grającym `/watch` i Home z pilota w przerwie (który według AD-10 trafia do przeglądarki) kiosk profilu Netflixa stał na `edge://newtab/`; nowa instancja zgłosiła `adopted`, `adoptionProbed noRuntime reload`, potem `pageScreen error root=true`, a OK na kafelku wyniósł stronę startową Edge (MSN), bez `pagePlayback`. Produkt traktuje dokument spoza aplikacji jak dokument bez PageRuntime. Po adopcji takiego dokumentu kafelek prowadzi z powrotem do aplikacji według reguły, którą ustali architektura (DW-160: powrót historią na `/watch`, adres startowy aplikacji albo `Failed` z restartem); zwykła adopcja grającego `/watch` (S29 powtórzenie, S32) zostaje bez zmian. Przy okazji ocenia DW-137 (Renew w czasie pytania adopcji), bo to ta sama ścieżka."
+verify = "Test hosta: adopcja kiosku z dokumentem `edge://newtab/` i `about:blank` daje zachowanie z poprawionej AD-10, a adopcja dokumentu Netflixa bez PageRuntime dalej jeden `Page.reload`; `dotnet test` zielony; żywa kontrola adopcji (`tools/check-browserhost-adopt.ps1` albo jej rozszerzenie o dokument spoza aplikacji) kod 0 na bieżącej maszynie. Powtórzenie S29–S31 z Home w przerwie idzie do odbioru tej epiki."
+covers = ["R2"]
+after = ["epic-netflix-dpad"]
+hitl = false
+risk = "high"
+references = ["tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, S29, S29 (rerun 1), S30, S31 i słowa użytkownika pod tabelą", "architecture-mediastation/architecture-mediastation.md, AD-10 („Adopcja”)", "deferred-work.md, DW-137, DW-160", "tickets/epic-netflix-dpad/tickets/story-adopcja-pyta-strone-i-przeadowuje-dokument-bez-pageruntime-plan.md"]
+
+[[entry]]
+id = 4
+type = "bug"
+title = "Na `/watch` załadowanym z adresu strona nie wysyła faktów `playback` ani `media`"
+description = "DW-135 (medium, story 7.29, UM760 2026-11-06): na `/watch` otwartym przez `location.assign`, reload albo bezpośredni link `playbackInfo` drivera daje `null`, bo `videoMetadata` jest kluczowane innym id niż to w adresie, więc nie idą fakty `playback` i `media`, a kafelek nie zna tytułu. Ta ścieżka to też reload po adopcji (`pageReloaded trigger=adoption`, S29 powtórzenie) i po `page-error`, a fakty karmią epic-do-oceny (AD-12). Driver znajduje metadane odtwarzanego odcinka bez zależności od id z adresu, z fixture'em i testem dla obu tras (z dokumentu `/browse` i z adresu); fallback z DOM zostaje zakazany (DW-99)."
+verify = "Vitest na fixture'ach: `/watch` z adresu, którego id nie jest kluczem metadanych, daje fakt `playback` z `title`, `seriesId`, `position`, `duration`; `npm run contracts`, `npm run typecheck`, `npm test` zielone; żywy przebieg `tools/check-netflix-pause.ps1` (kroki 2–8 na `location.assign`) ma `pagePlayback` w logu, ran on UM760 albo nie dotyczy z powodem."
+covers = ["R3"]
+after = [1]
+hitl = false
+risk = "medium"
+references = ["deferred-work.md, DW-135, DW-99", "architecture-mediastation/architecture-mediastation.md, AD-7, AD-12", "tickets/epic-netflix-dpad/tickets/story-kafelek-po-wyjsciu-z-watch-na-browse-nie-mowi-wstrzymane-gdy-plan.md"]
+
+[[entry]]
+id = 5
+type = "bug"
+title = "Pozycja w fakcie `playback` po wybudzeniu nie zgadza się z miejscem odcinka na ekranie"
+description = "Odbiór epiki 7, S27 (UM760, HEAD `8a33bf6`): przed uśpieniem `paused` z `position` 461,7 s (21:40:50Z), po wybudzeniu i OK `playing` z `position` 1225,1 s (21:42:36Z), a użytkownik widział odcinek w tym samym miejscu. Ustala na logu S26–S27 i nowym przebiegu z syntetycznym wybudzeniem, czy fakt niesie pozycję innego `<video>` albo innego odcinka (DW-100, DW-101), czy odtwarzacz naprawdę przeskoczył; naprawia przyczynę w PageRuntime albo driverze. Ten sam tor co 4 (`playbackInfo`, `playback.ts`)."
+verify = "Test (Vitest) odtwarzający znalezioną kolejność daje `position` równe `currentTime` odtwarzanego `<video>` po wznowieniu; `npm test` zielony; żywy przebieg pauzy z wybudzeniem (`tools/check-netflix-pause.ps1`, krok cichego reloadu po syntetycznym wybudzeniu) ma pierwszy `pagePlayback playing` po wznowieniu w odległości ≤ 15 s od ostatniego `paused`. Albo bez zmiany, z dowodem w Notes, że pozycja z logu odpowiada obrazowi."
+covers = ["R3"]
+after = [4]
+hitl = false
+risk = "medium"
+references = ["tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, S26, S27", "deferred-work.md, DW-100, DW-101"]
+
+[[entry]]
+id = 6
+type = "bug"
+title = "AudioRouter loguje `audioSessionFailed` z COMException 0x88890004 w zwykły wieczór"
+description = "Odbiór epiki 7, S42 (UM760, HEAD `8a33bf6`): 6 wpisów `warn audioSessionFailed` (`reason COMException`, `0x88890004`, `AUDCLNT_E_DEVICE_INVALIDATED`) dla pid 15112 i 14576 o 17:57:09Z, 18:12:10Z i 21:00:41Z, poza dozwolonymi w planie. Ustala, kiedy sesja audio traci urządzenie (uśpienie, zmiana trybu ekranu HDMI jako wyjścia dźwięku, zmiana urządzenia domyślnego) i czy reguła audio (AD-5) się mimo to domyka; unieważniona sesja dostaje wpis z nazwanym powodem na poziomie `info` i ponowne wyliczenie sesji, a prawdziwa awaria zostaje `warn`."
+verify = "Test AudioRouter z fałszywą sesją rzucającą `0x88890004` daje wpis z powodem `deviceInvalidated` (albo nazwą z planu), bez `warn`, i ponowne zastosowanie reguły do nowych sesji; `dotnet test` zielony; wieczór na żywo z uśpieniem albo zmianą trybu ekranu na bieżącej maszynie bez `warn audioSessionFailed`, albo nie dotyczy z powodem, gdy maszyna nie daje takiego zdarzenia."
+covers = ["R4"]
+after = ["epic-netflix-dpad"]
+hitl = false
+risk = "medium"
+references = ["tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, S42", "architecture-mediastation/architecture-mediastation.md, AD-5", "tickets/epic-windows-audio/epic-windows-audio.md"]
+
+[[entry]]
+id = 7
+type = "bug"
+title = "Restart Netflixa w `Failed` z menu kafelka loguje `pagePrepareCloseDropped` i `closeResolved dropped` jako ostrzeżenia"
+description = "Odbiór epiki 7, S42 (UM760, HEAD `8a33bf6`): restart z menu kafelka Netflixa w stanie `Failed` po adopcji na `edge://newtab` (21:51:01Z) dał 2 wpisy `warn`: `pagePrepareCloseDropped reason=noSession` i `closeResolved outcome=dropped reason=noSession`. Bez sesji strony nie ma komu wysłać `prepareClose`, a zamknięcie i tak idzie (AD-14), więc to oczekiwana ścieżka logowana jak awaria. Ustala, czy `noSession` przy zamknięciu z `Failed` jest zawsze oczekiwane, i loguje go z powodem na poziomie `info`; `noSession` przy zdrowej aplikacji zostaje ostrzeżeniem. Czeka na 3, bo ta sama ścieżka adopcji i `Failed` w BrowserHost."
+verify = "Test Orchestratora i hosta: zamknięcie albo restart aplikacji w `Failed` bez sesji strony daje `closeResolved` z powodem `noSession` na `info` i zwykły stop; zamknięcie zdrowej aplikacji bez odpowiedzi dalej `warn`; `dotnet test` zielony; `tools/check-browserhost-restart.ps1` kod 0 na bieżącej maszynie."
+covers = ["R4"]
+after = [3]
+hitl = false
+risk = "low"
+references = ["tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, S42", "architecture-mediastation/architecture-mediastation.md, AD-10, AD-14"]
+
+[[entry]]
+id = 8
+type = "bug"
+title = "Wyniki wyszukiwania Netflixa nie dają `screen search`"
+description = "Odbiór epiki 7, S9 (UM760, HEAD `8a33bf6`): w oknie 17:41:01Z–17:44:50Z użytkownik wszedł D-padem na wyniki wyszukiwania (pole dostało `pageTextFocus active=true` o 17:43:58Z), a log ma `pageScreen search` 0, przy `modal` 2 i strzałkach dostarczonych. Okno planu było szersze niż zwykle, więc to nie tylko asercja planu (DW-158). Pasuje do DW-84: zmiana ekranu bez mutacji `childList` (sam adres, `history.pushState` na `/search?q=`) nie budzi rozpoznania. Ustala przyczynę i naprawia rozpoznanie w runtime albo driverze, z fixture'em i testem."
+verify = "Vitest: przejście na `/search?q=` bez mutacji `childList` daje `screen{name:\"search\"}`; `npm test` zielony; żywy krok 11 `tools/check-netflix-dpad.ps1` ma `pageScreen search` w logu, przebieg kod 0 albo 2 z `noGate`/`promptGaps`/`loginGap`. Albo bez zmiany, z dowodem w Notes, że S9 nie dotarło do wyników."
+covers = ["R5"]
+after = [5]
+hitl = false
+risk = "medium"
+references = ["tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, S9", "deferred-work.md, DW-84, DW-158", "architecture-mediastation/architecture-mediastation.md, AD-6, AD-7"]
+
+[[entry]]
+id = 9
+type = "story"
+title = "Pilotem dochodzę na odtwarzaczu Netflixa do napisów i języka dźwięku"
+description = "Uwaga użytkownika przy S10 i S17 odbioru epiki 7: na odtwarzaczu pilotem nie da się dojść do kontrolek (napisy, język głosów), działają tylko strzałki w boki. Spec CAP-8 mówi, że D-pad wystarcza do każdej akcji. Driver daje na `watch` dojście do kontrolek odtwarzacza według mapowania klawiszy, które ustali UX (DW-159; dziś „góra i dół na `watch` nic nie robią”, decyzja epiki 7 z 2026-10-30), z ringiem `focus-ring-injected` na kontrolkach, a OK, lewo i prawo zachowują R5 epiki 7. Widać to na ekranie: z grającego odcinka pilotem otwieram menu napisów i dźwięku, wybieram napisy i wracam do oglądania."
+verify = "Vitest na oczyszczonym fixture'ze odtwarzacza z otwartym menu dźwięku i napisów: klawisze z EXPERIENCE otwierają menu, przesuwają ring po opcjach, OK wybiera opcję, Back zamyka menu bez wyjścia z `watch`; `npm test` zielony; żywy przebieg kroku 14 kontroli D-pada bez nowych problemów; wybór opcji na prawdziwym koncie idzie do odbioru tej epiki."
+covers = ["R6"]
+after = [8]
+hitl = false
+risk = "medium"
+references = ["tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, S10, S17 (uwagi użytkownika)", "ux-mediastation/EXPERIENCE.md, Interaction Primitives („W Netflixie”)", "ux-mediastation/DESIGN.md, `focus-ring-injected`", "deferred-work.md, DW-159"]
+
+[[entry]]
+id = 10
+type = "story"
+title = "Refactor sweep"
+description = "Porządki bez zmiany zachowania z odroczeń epiki 7 i tej epiki: komentarz o kolejności blokad host → sesja (DW-66), dokumentacja `CdpLost` (DW-71), cele `edge`, `moonlight`, `desktop` w `tools/check-home-s10.ps1` z `-InjectHome` (DW-75), wersja Vitest wobec Stack (DW-80), strażnik fixture'ów (DW-82, DW-83), `PSModulePath` w `check-browserhost-restart.ps1` (DW-108), `tokens.css` wobec `DESIGN.md` i ucięcie `.tile__name` (DW-117), `Test-LockOwnerAlive` (DW-138), zrzut DPI w `check-smoke.ps1` (DW-139), BOM w `Note` (DW-141), `Wait-ForegroundLock` w sześciu kontrolach (DW-143), wyścigi zegara w testach (DW-68, DW-155); plus to, co odroczą plany wpisów 1–9. Zakres ustala start sweepu; praca wypchnięta z innego wpisu to nowy wpis."
+verify = "`dotnet test`, w `web/` `npm run contracts`, `npm run typecheck`, `npm test` oraz kontrole scalenia z `_bmad/custom/fp-orchestrator.toml` zielone; każdy podjęty wpis rejestru ma `status: done` z `resolution`, a niepodjęty powód w planie."
+covers = []
+after = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+hitl = false
+risk = "low"
+references = ["deferred-work.md, DW-66, DW-68, DW-71, DW-75, DW-80, DW-82, DW-83, DW-108, DW-117, DW-138, DW-139, DW-141, DW-143, DW-155"]

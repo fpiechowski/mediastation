@@ -1,0 +1,75 @@
+---
+type: epic
+title: "Stabilizacja Netflixa po odbiorze epiki 7"
+parent: initiative-mediastation-mvp
+covers: [CAP-8, CAP-5]
+sources: [_bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad.md, _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, _bmad-output/initiative-mediastation-mvp/deferred-work.md]
+companions: [_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md]
+after: []
+assignee: ""
+risk: high
+refined: true
+---
+
+# Stabilizacja Netflixa po odbiorze epiki 7
+
+## Description
+
+Epika napraw po odbiorze epic-netflix-dpad na UM760 (przebieg 2, HEAD `8a33bf6`, werdykt użytkownika „accepted”, zamknięcie „z otwartymi punktami”, 2026-11-09). Odbiór przeszedł z 7 oblanymi wierszami obowiązkowymi; te, które są usterkami produktu albo kontroli, wracają tu jako wpisy: smoke i kontrola pauzy czerwone na końcowym kodzie (S1, S2), adopcja po awarii zostawia kiosk na stronie nowej karty (S30, S31), ostrzeżenia w logu wieczoru (S42), brak `screen search` (S9), rozbieżność pozycji po wybudzeniu (S27), brak faktów na `/watch` z adresu (DW-135) i brak dojścia pilotem do kontrolek odtwarzacza (uwaga użytkownika przy S10 i S17). Wymagania CAP-8 i R1–R18 epiki 7 się nie zmieniają; ta epika przywraca je tam, gdzie odbiór pokazał lukę.
+
+## Outcome
+
+Eliza ma ten sam wieczór z Netflixem co w odbiorze epiki 7, ale bez znanych luk: kontrole regresji są zielone, awaria MediaStation nie zostawia przeglądarki na obcej stronie, a napisy i język dźwięku zmienia pilotem; sygnałem jest powtórzenie oblanych wierszy odbioru na UM760.
+
+## Requirements
+
+- R1 (spec CAP-8 success 2; AD-13; epic-netflix-dpad R11; odbiór S1, S2): `--smoke netflix` (`tools/check-smoke.ps1 -Publish`) i kontrola pauzy (`tools/check-netflix-pause.ps1`) przechodzą z kodem 0 na kodzie z `master` na bieżącej maszynie, a każda porażka nazywa ekran i krok, na którym stanęła.
+- R2 (spec CAP-8; AD-10 „Adopcja”; epic-netflix-dpad R15; odbiór S29–S31; DW-160): Po adopcji kiosku, którego dokument nie jest stroną aplikacji (np. `edge://newtab`, `about:blank`), OK na kafelku nie prowadzi na stronę przeglądarki: aplikacja wraca na swoją stronę według reguły AD-10 albo kafelek przechodzi w `Failed` z restartem z menu.
+- R3 (spec CAP-8 success 1; AD-7, AD-12; epic-netflix-dpad R6; DW-135; odbiór S27): Fakt `playback` idzie na każdym `/watch`, także załadowanym z adresu (reload, adopcja, bezpośredni link), a jego `position` odpowiada miejscu, które widać na ekranie, także po wybudzeniu.
+- R4 (spec CAP-5, CAP-8; AD-5, AD-10; odbiór S42): Wieczór taki jak S5–S41 odbioru nie daje wpisów `warn` ani `error` poza dozwolonymi w planie odbioru; zniknięcie urządzenia audio w czasie reguły i restart aplikacji w `Failed` z menu kafelka mają wpis z nazwanym powodem na poziomie, który nie udaje awarii.
+- R5 (spec CAP-8 success 1; AD-6, AD-7; epic-netflix-dpad R1; DW-84; odbiór S9): Wejście D-padem w wyniki wyszukiwania daje `screen{name:"search"}`, także gdy Netflix zmienia widok bez mutacji `childList`.
+- R6 (spec CAP-8 intent, „D-pad wystarcza do każdej akcji”; EXPERIENCE Interaction Primitives, „W Netflixie”; uwaga użytkownika przy S10 i S17; DW-159): Na `watch` pilotem da się dojść do kontrolek odtwarzacza Netflixa, co najmniej napisów i języka dźwięku, i je zmienić, według mapowania klawiszy z EXPERIENCE; OK, lewo i prawo działają dalej jak w R5 epiki 7.
+
+## Constraints
+
+- Lista metod CDP z AD-1 jest zamknięta, a `Runtime.enable` jest zakazane w każdej ścieżce (AD-1).
+- Driver rozmawia wyłącznie przez API PageRuntime; logika serwisu nie trafia do C# (AD-6).
+- Repo jest publiczne: fixture'y DOM są minimalne i oczyszczone (Constraints epiki 7).
+- Okno przeglądarki nigdy nie dostaje `SW_HIDE` (D7361-1254, S8).
+- Każdy komunikat strony jest rekordem Core z wyeksportowanym schematem i wygenerowanymi typami TS (AD-16).
+- Tylko jedna sesja naraz prowadzi żywą maszynę i prawdziwe konto Netflix (AGENTS.md, „Sessions”); żywe kontrole nie zmieniają konta ponad to, co robią dziś.
+
+## Done when
+
+1. `tools/check-smoke.ps1 -Publish` i `tools/check-netflix-pause.ps1` dają kod 0 w dwóch kolejnych przebiegach na końcowym kodzie, ran on UM760 albo na bieżącej maszynie z zapisanym powodem (R1).
+2. Testy i żywa kontrola adopcji pokazują, że kiosk na dokumencie spoza aplikacji nie zostaje na stronie przeglądarki, a zwykła adopcja grającego `/watch` dalej wraca na pauzę (R2).
+3. Vitest i żywy przebieg pokazują fakty `playback` na `/watch` z adresu i pozycję zgodną z `currentTime` po wybudzeniu (R3); `screen search` w wynikach wyszukiwania (R5).
+4. Log wieczoru w powtórzonym odbiorze nie ma ostrzeżeń poza dozwolonymi (R4).
+5. Odbiór na UM760 powtarza S1, S2, S9, S27, S29–S31 i S42 epiki 7 oraz nowy scenariusz kontrolek odtwarzacza (R6), a użytkownik go przyjmuje.
+
+## Boundaries
+
+`web/page/drivers/netflix` i `web/page/runtime` (rozpoznanie ekranu, fakty `playback`, kontrolki odtwarzacza), adopcja w BrowserHost, `Smoke/` i `--smoke netflix`, wpisy logu AudioRouter i zamknięcia, kontrole `tools/check-smoke.ps1` i `tools/check-netflix-pause.ps1`. Nie: OSK, `textFocus` i bramka `Keyboard` (epic-osk), `RatingPolicy` i karty do oceny (epic-do-oceny), osobne kody wyjścia smoke, `--supervise` i odporność shella (epic-deploy-resilience), nowe zachowanie Home przy martwym MediaStation (architektura, DW-160), plan odbioru i jego asercje (`fp-acceptance`, DW-158).
+
+- Must not change: R1–R18 epiki 7, które odbiór pokazał jako zielone (S3–S8, S10–S17, S19–S23, S25–S28, S32, S36–S39, S44).
+
+## References
+
+- parent — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Capabilities CAP-5, CAP-8, Success signal
+- epic — _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad.md, Requirements R1, R5, R6, R11, R15; Notes 2026-11-09
+- acceptance — _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, „Wyniki: przebieg 2”, wiersze S1, S2, S9, S10, S17, S27, S29–S31, S42 i słowa użytkownika pod tabelą
+- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-1, AD-5, AD-6, AD-7, AD-10 („Adopcja”), AD-12, AD-13, AD-16
+- ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Interaction Primitives („W Netflixie”: na `/watch` OK pauza, ←/→ ±10 s; tabela Back), J1
+- ledger — _bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-84, DW-135, DW-137, DW-158, DW-159, DW-160 oraz wpisy sweepu w 10
+
+## Notes
+
+- Decision (2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad): nowa epika zamiast dołączenia do istniejącej. `epic-osk` ma własny zakres (CAP-9) i jest już pocięta na 11 wpisów; `epic-do-oceny` i `epic-deploy-resilience` nie są refinowane i mają inne zdolności. Otwarte punkty odbioru dotyczą CAP-8 (i CAP-5 w S42), więc jedna epika z jednym odbiorem.
+- Decision (2026-11-09 (auto), Sofia): w kolejności budowy ta epika stoi przed `epic-osk`. Powód: `check-smoke` i `check-netflix-pause` to bramki regresji kodu strony i drivera, który `epic-osk` zmienia (`textFocus`, `osk`), a czerwone bramki zrobiłyby jej werdykty nieczytelne; adopcja to luka R15 w już dostarczonym kodzie. `epic-osk` nie dostaje `after` na tę epikę: epiki budują się po kolei, a żaden wpis `epic-osk` nie potrzebuje wyniku tych napraw do startu. Odwrotna kolejność (najpierw OSK) jest do odwrócenia przez użytkownika bez zmiany wpisów.
+- Decision (2026-11-09 (auto), Sofia): tracer bullet to wpis 1: `--smoke netflix` przechodzi przez każdą warstwę, której ta epika dotyka (BrowserHost, PageRuntime, driver, Orchestrator, `Smoke/`), a jego zielony wynik jest warunkiem czytelności reszty. Tory: 1 → 2 (kontrole) i 1 → 4 → 5 → 8 → 9 (driver), 3 → 7 (BrowserHost, adopcja i restart z `Failed`), 6 osobno (AudioRouter); 10 sweep na końcu.
+- Decision (2026-11-09 (auto), Sofia): 10 wpisów, wszystkie `hitl = false`; bez osobnej story e2e, bo przebieg całości daje powtórzony odbiór. Bez `plan_checkpoint` i `done_checkpoint` (budowa bez nadzoru).
+- Decision (2026-11-09 (auto), Sofia): wpis 3 czeka na architekturę: reguła AD-10 „Adopcja” nie mówi, co zrobić z dokumentem spoza aplikacji, a wybór (powrót historią, nawigacja na adres startowy, `Failed`) zmienia AD-10 (DW-160, `owner: architecture`). Wpis 9 czeka na UX: EXPERIENCE nie ma mapowania klawiszy do kontrolek odtwarzacza, a decyzja epiki 7 z 2026-10-30 („góra i dół na `watch` nic nie robią”) zostaje do zmiany przez UX (DW-159, `owner: ux`). Orchestrator puszcza oba dokumenty przed budową tej epiki (`fp-orchestrator`, „Document follow-ups”).
+- Assumption: S1 i S2 mają wspólną przyczynę (`lastScreen browse`, `browseTitleRan false`: obie kontrole stają na stronie głównej), np. zmianę DOM Netflixa po stronie `/browse`; dlatego 2 czeka na 1. Gdy 1 wykaże inną przyczynę, 2 diagnozuje swoją.
+- Assumption: ostrzeżenia `audioSessionFailed` z COMException `0x88890004` (`AUDCLNT_E_DEVICE_INVALIDATED`) biorą się z sesji audio, której urządzenie zniknęło (monitor HDMI jako wyjście dźwięku przy uśpieniu lub zmianie trybu); wpis 6 to potwierdza albo obala.
+- Deferred: odbiór tej epiki na UM760 sprawdza też obserwacje epiki 7, których nie da się wywołać bez nadzoru: prawdziwy ekran `limit` (DW-86), pozostałe profile i profil z PIN-em (DW-87, DW-88), ekrany przerywające na `watch` (DW-130–DW-134), TV zamiast monitora i jego wyłączenie (DW-40), o ile użytkownik ma je pod ręką; brak ich to „nie dotyczy”, nie porażka.
+- Deferred: obserwacje kontroli D-pada z epiki 7, które wracają przy następnym wystąpieniu (DW-126, DW-146, DW-147, DW-150, DW-151, DW-152, DW-154, DW-156), mają `owner` tej epiki: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, czy objaw wrócił, i dopisują `Update` do wpisu rejestru.

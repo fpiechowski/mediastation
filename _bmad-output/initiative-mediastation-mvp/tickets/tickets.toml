@@ -68,6 +68,16 @@ after = [
 ]
 
 [[epic]]
+id = 12
+slug = "epic-netflix-stabilization"
+title = "Stabilizacja Netflixa po odbiorze epiki 7"
+description = "Otwarte punkty odbioru epic-netflix-dpad na UM760 (2026-11-09) są naprawione: smoke i kontrola pauzy zielone na master, adopcja po awarii wraca na odcinek, fakty playback i pozycja zgodne z obrazem, wieczór bez ostrzeżeń poza dozwolonymi, wyszukiwanie zgłaszane, kontrolki odtwarzacza osiągalne pilotem."
+covers = ["CAP-8", "CAP-5"]
+after = [
+  { epic = 7, needs = "driver Netflixa, PageRuntime, adopcja z AD-10, `--smoke netflix`, kontrole `tools/check-*` i plan odbioru epiki 7 jako źródło punktów" },
+]
+
+[[epic]]
 id = 8
 slug = "epic-osk"
 title = "On-screen keyboard (OSK)"

@@ -336,7 +336,8 @@ severity: low
 reason: Review szło per ticket; retro nie uruchomiło review diffu `fe0a400..2d7cfaa`. Odbiór na UM760 nie pokazał błędów hosta shella (0× `navigationBlocked`, `newWindowBlocked`, `webViewProcessFailed`), więc ryzyko dotyczy struktury, nie zachowania. Jedno `bmad-review` tych plików przed pierwszą story, która zmienia most albo `tokens.css`.
 owner: pierwsza story, która zmienia `ShellBridge`, `ShellOutbox`, `ShellWindow` albo `tokens.css` (plan epiki 5 ich nie zmienia, 2026-10-26)
 note: 2026-10-30 Pierwszą kandydatką jest epic-netflix-dpad, wpis 21; jego plan zapisuje, czy warunek zaszedł.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: review całej granicy mostu i `tokens.css` odbyło się w planie 7.21 (`bmad-review` DW-35, znaleziska w Implementation Notes), a jego wyniki są w DW-114–DW-117; zamknięte przez PO.
 
 ### DW-36: `MissingHostPort` odpowiada `CommandFailed{ errorCode: unexpected }`, więc każdy OK na kafelku bez hosta daje `warn commandFailed`, nieodróżnialny od prawdziwej awarii.
 origin: odbiór epiki 4 na UM760, 2026-10-26, S5 (pierwszy przebieg, zmiana planu z `--allow "msg=commandFailed"`)
@@ -379,8 +380,9 @@ origin: spec-deferred 645cbb60e6a4
 location: architecture-mediastation.md AD-1
 source_spec: `tickets/epic-browserhost/tickets/spike-tryb-okna-przegladarki-i-zrodo-wersji-poza-cdp-plan.md`
 reason: Pomiar miał jeden monitor 1920x1080. Nakładka nad pełnoekranowym Edge jest pierwszą story epiki OSK (Deferred w spine), a zachowanie okna po wygaszeniu ekranu należy do WindowManager.
-owner: TV: odbiór epic-netflix-dpad na UM760 (Done when 5 i tak wymaga TV), drugi monitor: tamże, jeśli będzie dostępny; OSK: epic-osk. Decyzja PO 2026-10-30
 note: 2026-10-30 Odbiór epic-browserhost na UM760, monitor DELL P2415Q po DisplayPort: przy 3840x2160 → 1920x1080 → powrót oraz po wyłączeniu i włączeniu monitora okno zakrywało cały ekran, a Home wracał (S22–S30). Wynik nie przesądza o TV na HDMI; drugiego monitora nie było (S31 n/a).
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7 szedł na monitorze Dell P2415Q wprost na HDMI (P0.5); S39 bez wyłączenia TV (nie dotyczy). Część o TV przechodzi do odbioru epic-netflix-stabilization, część OSK zostaje w epic-osk.
+owner: TV: odbiór epic-netflix-stabilization na UM760, jeśli użytkownik ma TV pod ręką; OSK: epic-osk. Decyzja PO 2026-11-09 (auto)
 status: open
 
 ### DW-41: Home pressed while the shell is already the mode (app window raised by Alt+Tab or script) is logged as an action but sends no window commands, so the app stays on top.
@@ -495,7 +497,8 @@ location: src/MediaStation.Core/Input/InputPolicy.cs
 source_spec: `tickets/epic-windows-audio/tickets/bug-jedno-nacisniecie-home-daje-pojedyncza-akcje-i-pojedyncze-sh-plan.md`
 reason: Dziennik z S10 (UM760, 2026-10-28, 14:05:00 i 14:05:21) pokazuje dwa osobne naciśnięcia, każde z jedną akcją i jednym ShowShell. Jeśli podwójny przebieg ma inne źródło (pad, HID, echo), błąd zostanie; rozstrzyga ponowny odbiór S10 na UM760.
 owner: odbiór epic-netflix-dpad na UM760 (jedno Home na `/watch`), decyzja inception 2026-10-30
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S18: jedno Home na `/watch` dało jedną `action home`, jedno `pagePauseDelivered`, jedno `pauseResolved paused`, jedno `ShowShell`; podwójnego przebiegu nie było. Zamknięte przez PO.
 
 ### DW-52: BrowserHost attaches CDP to the first `type: page` target in `/json/list`, not specifically the `about:blank` page it launched, so an extra Edge page target listed first (WebUI, restored tab) would
 origin: spec-deferred 10fcb18751ca
@@ -569,7 +572,8 @@ location: n/a
 reason: Automated smoke on UM760 reports reliable monitor width/height but EnumDisplaySettings frequency/bits are unavailable; visual stability (no black/static flicker when launching Netflix from the tile) remains a manual whole-epic check.
 owner: odbiór epic-netflix-dpad na UM760, decyzja inception 2026-10-30; ten sam objaw co bug 23, od 2026-11-07 wpis 7.33 epic-netflix-dpad
 note: 2026-11-07 (auto), Sofia: 7.33 done (`0ed2f5a`), wynik `Source conflict:` w Notes ticketu 7.33: na monitorze DELL przez hub USB-C (HDMI z konwertera DP Alt Mode) zanik zaczyna się przy włączeniu HDCP przez PlayReady w Edge; ekran wprost na HDMI UM760 bez objawu. Wpis zostaje otwarty: S38 dotyczy TV, a połączenie TV (wprost czy przez hub) nie jest zapisane ani sprawdzone. Kolejny odbiór sprawdza go z obejściem (ekran wprost na HDMI UM760, połączenie zapisane w P0.5); objaw przy połączeniu wprost otwiera 7.33 na nowo.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S44 i S38: pierwszy start Netflixa po zimnym restarcie i start po nocy bez czarnej klatki, szumu i migania; monitor Dell P2415Q wprost na HDMI, 3840x2160@60, 32 bpp (P0.5). Część o TV przechodzi do DW-40. Zamknięte przez PO.
 
 ### DW-60: The startup ReportCurrent from the window-manager thread can be dropped, because the port starts before the loop is assigned to postsTo.
 origin: spec-deferred 5925350a8197
@@ -611,7 +615,8 @@ location: AGENTS.md:16
 source_spec: `tickets/epic-netflix-dpad/tickets/spike-start-wielogodzinnego-pomiaru-pauzy-netflixa-plan.md`
 severity: low
 reason: Only the runner writes the lock and it is free during a hold. Get-ForegroundLockState also treats a pid started after startedAt as dead, while the rule names only a dead pid, so a simple reader could wait on a stale lock. The epic's rule that limit during the measurement means not applicable is not in the line.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: AGENTS.md („Acceptance and verification”, punkt o pomiarze pauzy) opisuje dziś zwolnienie po pid reuse, limit `-LockWaitMinutes` i `limit` w czasie pomiaru jako nie dotyczy; zamknięte przez PO.
 
 ### DW-65: The AGENTS.md line says the measurement occupies a screen for as long as the task exists.
 origin: spec-deferred d906ef865962
@@ -628,6 +633,8 @@ location: src/MediaStation.App/Hosts/Browser/BrowserHost.Stop.cs (StopCoreAsync,
 source_spec: `tickets/epic-netflix-dpad/tickets/story-browserhost-i-jego-testy-w-plikach-tematycznych-plan.md`
 severity: low
 reason: `BrowserHost.Session.cs` mówi o `_gate` sesji, a `BrowserHost.Stop.cs` w „Flaga pod `_gate`” o `_gate` hosta. Oba pola i ta sama nazwa były przed podziałem, ale podział rozdziela je na pliki. Story zabrania zmiany tej kolejności, a plan zmian treści komentarzy, więc dopisanie reguły to osobna praca, najlepiej przed rozszerzeniem tego kodu w epic-netflix-dpad.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12 podejmuje komentarz.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-67: Cichy reload na `/watch` w `Background` wznawia odcinek w ukrytym oknie, cofa go o ok. 30 s, a żaden krok nie zatrzymuje go po reloadzie.
@@ -645,6 +652,8 @@ location: tests/MediaStation.Core.Tests/BrowserHostTests.Session.cs:104
 source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokumentu-w-przerwie-cdp-odzyskuje-most-plan.md`
 severity: low
 reason: Sprzed tej story: na `baseline_revision` 4 porażki na 736 uruchomień, na kodzie story 1 na 960, przy 16 procesach naraz (UM760). Pada w `StepToAttempt` zaraz po `Eventually(() => stale.Disposed)`: pętla mogła już policzyć przerwę, ale nie zarejestrowała `Task.Delay`, a zegar testu w tym czasie idzie naprzód, więc timer wypada później. Ten sam układ ma `Setup_failure_on_reconnect_disposes_the_transport_and_keeps_trying`. Jeden przebieg `dotnet test` na tej story dał 1 porażkę, której nazwy nie zapisano; kolejne 5 przebiegów przeszło, więc jej związek z tym testem jest prawdopodobny, ale niepotwierdzony.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12 razem z DW-155 (ta sama klasa wyścigu zegara).
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-69: Krok `pause` z wpisu 17 na wybudzeniu idzie „po odnowieniu sesji”, a przy podmienionym dokumencie odnowienie kończy się przed reloadem, o którym host nie wysyła żadnego faktu.
@@ -662,7 +671,8 @@ location: tickets/epic-netflix-dpad/epic-netflix-dpad.md (Notes, odbiór)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokumentu-w-przerwie-cdp-odzyskuje-most-plan.md`
 severity: low
 reason: Do planu odbioru: reguła audio przy reloadzie w `Background` (sonda miała `--mute-audio`), reload w `Foreground`, reset TCP z podmianą dokumentu, `reloadFailed` na prawdziwej odpowiedzi CDP oraz brak reloadu przy adopcji (faza `adopt` w e2e nie sprawdza `pageReloaded`). Dotąd stały tylko w planie story, a `fp-acceptance` buduje scenariusze z pliku epiki, retrospektywy i otwartych wpisów rejestru, które odsyłają do odbioru.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`): S4 (`check-browserhost-reload`, `-reconnect`, `-restart`, `-e2e` kod 0), S29 powtórzenie i S32 (adopcja z jednym `pageReloaded trigger=adoption`). Odrzucone bez dowodu: reset TCP z podmianą dokumentu (kontrola wymaga podniesienia uprawnień) i reguła audio przy reloadzie w `Background` ze słuchu; odbiór ich nie objął, użytkownik przyjął epikę, a bez objawu nie ma pracy. Zamknięte przez PO.
 
 ### DW-71: Dokumentacja `CdpLost` mówi o nieudanym reconnecie, a fakt idzie też po udanym reconnecie bez `hello`.
 origin: spec-deferred 7abc5106fc3d
@@ -670,6 +680,8 @@ location: src/MediaStation.Core/Contracts/Messages.cs:81-84
 source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-po-podmianie-dokumentu-w-przerwie-cdp-odzyskuje-most-plan.md`
 severity: low
 reason: `Messages.cs:81-84` mówi, że połączenie nie wróciło i że fakt idzie po nieudanym reconnecie. `ReloadReplacedDocumentAsync` zgłasza `CdpLost` po udanym reconnecie, gdy po reloadzie nie ma `hello`. Intent story zabrania zmian w `src/MediaStation.Core`, więc komentarz czeka na najbliższą zmianę tego pliku.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-72: Pytania stroną przy adopcji i jednego `Page.reload` na `null` (AD-10 „Adopcja”) nie buduje żaden wpis epiki.
@@ -688,7 +700,8 @@ location: tickets/epic-netflix-dpad/epic-netflix-dpad.md (Notes, odbiór); archi
 source_spec: `tickets/epic-netflix-dpad/tickets/spike-transport-host-strona-bez-runtime-enable-plan.md`
 severity: low
 reason: `fp-acceptance` buduje scenariusze z pliku epiki, retrospektywy i otwartych wpisów rejestru, które odsyłają do odbioru (DW-70), a te pytania są tylko w `.memlog.md`, więc do odbioru by nie trafiły. Do planu odbioru: pierwszy komunikat na nietkniętą stronę po długim ukryciu (sonda najpierw czytała stan strony), godziny w `Background` z usypianiem kart i zamrażaniem strony (pomiar kończy się na 6 min 15 s) oraz intensywne dławienie timerów, które nie wystąpiło.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S26–S28: Home, uśpienie i wybudzenie z `pauseResolved paused`, `renewSession`, bez `appLaunch`; pomiar wpisu 24 (240 i 252 min w zminimalizowanym oknie). Dławienie timerów nie wystąpiło. Zamknięte przez PO.
 
 ### DW-74: `pause` w czasie ładowania `/watch` dostaje `paused:true`, a nic nie pauzuje wideo, które pojawi się później.
 origin: spec-deferred a5df4f3cdcf9
@@ -704,6 +717,8 @@ location: tools/check-home-s10.ps1 (Targets, Measure-Press)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-dev-harness-przestaje-uruchamiac-aplikacje-web-i-raportuje-j-plan.md`
 severity: medium
 reason: `-InjectHome -Targets edge` daje `shell hung: 0/4` i `edge press N: no action`, a `shell on top: 4/4`, także na `b041c5d` sprzed tej story (`0/1`). W logu jest `foregroundGate {managed:false}`: bramka AD-8 (`4ac49cf`, story 3.16) nie zamienia klawisza z klawiatury nad obcym oknem w `action home`, a `-InjectHome` to `VK_HOME` przez `SendInput`. `InputPolicy` wyjmuje spod bramki tylko Home z urządzenia `remote`, więc prawdziwego przypadku „fokus ukradło inne okno” ze Success signal nie da się tu sprawdzić bez pilota. Domyślne `-Targets` zawierają też `moonlight` i `desktop` nad obcymi oknami; tych przebiegów S10 nie uruchamiano. Do decyzji: przepisać te cele na urządzenie `remote` albo je usunąć; do czasu decyzji następny czytelnik uzna tę porażkę za regresję. Home z pilota nad obcym oknem sprawdza odbiór epiki na UM760.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12 decyduje: cele na urządzeniu `remote` albo usunięte.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-76: Zrzuty `Save-Evidence` w `check-browserhost-*` łapią przy skalowaniu 200% tylko lewą górną ćwiartkę ekranu.
@@ -720,14 +735,16 @@ origin: spec-deferred b17229162fe6
 location: src/MediaStation.App/Hosts/Browser/BrowserHost.Transport.cs (DeliverActionAsync); wpis 7
 source_spec: `tickets/epic-netflix-dpad/tickets/story-action-z-pilota-dociera-do-strony-transportem-host-strona-plan.md`
 reason: Żywa kontrola dała ok. 6 powtórzeń na sekundę, host nie ogranicza akcji w locie, a `PageAction` nie ma czasu, po którym strona odrzuciłaby starą akcję. Dziś handler tylko loguje, więc nikt tego nie zobaczy. Nie wiadomo, czy Netflix zatrzymuje wątek na tyle długo: zastój 2 s zmierzono tylko lokalnie, na stronie testowej. Rozstrzyga pomiar RTT `evaluate` przy trzymanej strzałce na `/browse` i `/watch` we wpisie 7 oraz obserwacja, czy fokus przeskakuje po puszczeniu klawisza.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odrzucone: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S9 (135 dostarczonych strzałek w prawo) i S16 (27 × trzymana strzałka na `/watch`) bez przeskoku fokusu ani przewinięcia ponad oczekiwane; bez objawu nie ma pracy. Nowy wpis, gdy objaw się pojawi.
 
 ### DW-78: `console.info('[MediaStation] action <key>')` pokazuje skryptom strony nazwę produktu i każde naciśnięcie, a żaden wpis nie każe tego usunąć.
 origin: spec-deferred a06d83edfdec
 location: web/page/runtime/runtime.ts (handler action); wpis 7
 source_spec: `tickets/epic-netflix-dpad/tickets/story-action-z-pilota-dociera-do-strony-transportem-host-strona-plan.md`
 reason: AD-1 i AD-7 ograniczają ślad na stronie, a skrypt owijający `console.info` zobaczy ten wiersz; sama kontrola tej story właśnie tak go czyta. Wiersz wynika z logującego handlera z ticketu i z macierzy planu. Wpis 7 przekazuje `action` driverowi, ale jego tekst nie mówi o usunięciu wiersza, a od tego wiersza zależą asercje `tools/check-browserhost-action.ps1`. Nie wiadomo, czy Netflix zbiera konsolę. Rozstrzyga decyzja we wpisie 7: usunąć wiersz i dać kontroli inny dowód albo sprawdzić, czy strona owija `console.info`.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: na Netfliksie strona ma driver, więc wiersz `console.info` nie idzie (`runtime.ts` loguje tylko bez drivera, na stronach testowych harnessu); test „action … idzie do drivera usługi, a console.info milczy” to pilnuje. Zamknięte przez PO.
 
 ### DW-79: Edge na świeżym profilu pokazuje w kiosku dymek „Przetłumacz stronę”, który zasłania róg strony.
 origin: spec-deferred ac59dbd95d57
@@ -735,7 +752,8 @@ location: src/MediaStation.App/Hosts/Browser/BrowserLaunch.cs (flagi AD-1)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-action-z-pilota-dociera-do-strony-transportem-host-strona-plan.md`
 severity: low
 reason: Widać go na `visible.png` z `browserhost-action-evidence-20261031-111140`, na wielojęzycznej stronie `example.com`, bez wpływu na dostarczenie `action`. Dotyczy flag i profilu przeglądarki, nie tej zmiany; znalezione przy ocenie zrzutu, nie przez soczewkę. Nie sprawdzono, czy dymek może pojawić się na Netfliksie i czy pilot może go wtedy zamknąć. Sprawdza to odbiór epiki.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odrzucone: dymek tłumaczenia nie pojawił się na Netfliksie w odbiorze (plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`)); dotyczył strony `example.com`.
 
 ### DW-80: Rozjazd wersji Vitest: `web/package.json` ma 5.0.4, a Stack 5.0.5, i nie ma tego w ledgerze.
 origin: spec-deferred d9af26ccb48c
@@ -743,6 +761,8 @@ location: web/package.json; architecture-mediastation/architecture-mediastation.
 source_spec: `tickets/epic-netflix-dpad/tickets/story-tracer-d-pad-przesuwa-fokus-po-browse-a-ok-otwiera-karte-plan.md`
 severity: low
 reason: Memlog epiki zostawił to dla sweepu, ale `deferred-work.md` nie ma takiego wpisu, więc sweep może tego nie podjąć. Istniało przed tą zmianą.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-81: Zastój wątku strony na `/watch` nadal nie jest zmierzony, więc akcje z trzymanej strzałki mogą tam wykonać się naraz.
@@ -750,13 +770,16 @@ origin: spec-deferred b3157638cbe5
 location: src/MediaStation.App/Hosts/Browser/BrowserHost.Transport.cs (DeliverActionAsync); wpis 13
 source_spec: `tickets/epic-netflix-dpad/tickets/story-tracer-d-pad-przesuwa-fokus-po-browse-a-ok-otwiera-karte-plan.md`
 reason: Pozycja przeniesiona z wpisu 6. Na `/browse` RTT w czterech przebiegach to p50 1,7-2,4 ms i max 2,75-150 ms, a dostarczenia kończą się przed puszczeniem klawisza. Wpis 7 nie odtwarza tytułu, żeby nie zapisywać historii konta. Rozstrzyga pomiar RTT przy trzymanej strzałce na `/watch` we wpisie 13.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odrzucone razem z DW-77: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S15 i S16, akcje trzymanej strzałki na `/watch` wykonały się kolejno.
 
 ### DW-82: Strażnik fixture'ów zwalnia z listy dozwolonej `class`, `id` i dalszy ciąg komentarza po znaczniku, a nie spotkał jeszcze prawdziwego zrzutu.
 origin: spec-deferred a2b0a490175c
 location: web/page/drivers/netflix/fixture-guard.ts; wpis 8
 source_spec: `tickets/epic-netflix-dpad/tickets/story-tracer-d-pad-przesuwa-fokus-po-browse-a-ok-otwiera-karte-plan.md`
 reason: Tytuł w `id` albo w komentarzu po `Odtworzone ręcznie` przejdzie, o ile nie pasuje do wzorca surowego tekstu. Nie wiadomo, czy zrzut Netflixa ma tam taką treść. Rozstrzyga przegląd pierwszego zrzutu we wpisie 8; wtedy też okaże się, czy lista atrybutów i wzorzec `href` nie są za ciasne.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12 razem z DW-83 (repo publiczne).
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-83: Strażnik fixture'ów nie sprawdza też wartości `data-uia`, `aria-labelledby`, `role`, `type`, `lang`, `tabindex`, `aria-hidden` i `aria-modal`, a `href` przyjmuje dowolną ścieżkę małymi literami. DW-82
@@ -764,6 +787,8 @@ origin: spec-deferred d8a3ce0f3532
 location: web/page/drivers/netflix/fixture-guard.ts:10,15; wpis 8
 source_spec: `tickets/epic-netflix-dpad/tickets/story-tracer-d-pad-przesuwa-fokus-po-browse-a-ok-otwiera-karte-plan.md`
 reason: `STRUCTURAL_ATTRIBUTES` przepuszcza każdą wartość tych atrybutów, o ile nie pasuje do wzorca surowego tekstu, a `ALLOWED_HREF` przyjmuje np. `/tytul-filmu`. Nie wiadomo, czy zrzut Netflixa ma tam tytuł albo nazwę profilu. Rozstrzyga przegląd pierwszego zrzutu we wpisie 8.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12 razem z DW-82.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-84: Zmiana ekranu bez mutacji `childList` (sam adres, klasa albo tekst w miejscu) nie budzi sprawdzenia, więc host może zachować stary ekran, a `error` może nie przejść w `limit`.
@@ -771,6 +796,8 @@ origin: spec-deferred e6b8cce9ac5f
 location: web/page/runtime/screen.ts:69
 source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-netflixa-na-oczyszczonych-fixture-a-plan.md`
 reason: Obserwator ma tylko `childList` i `subtree`. Żaden zmierzony przejazd tego nie pokazał, a kontrola obejmuje też zmiany w jednym dokumencie. Rozstrzyga log `pageScreen` z odbioru epiki, w tym prawdziwy ekran `limit`.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S9: wyniki wyszukiwania bez `pageScreen search`; wpis 12.8 to diagnozuje.
+owner: epic-netflix-stabilization, wpis 8
 status: open
 
 ### DW-85: Na `/watch/1` po `error` strona zgłasza jeszcze raz `watch`, czyli `root` zmienia się z `true` na `false`, a przyczyna nie jest ustalona.
@@ -778,13 +805,16 @@ origin: spec-deferred d6b8024c412f
 location: web/page/drivers/netflix/driver.ts (recognizeScreen); tools/check-netflix-screens.ps1 (watch-bad-id); wpis 12
 source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-netflixa-na-oczyszczonych-fixture-a-plan.md`
 reason: Sekwencja żywej kontroli ma `watch`, `error`, `watch`, a kontrola toleruje dokładnie ten wpis. Możliwe, że to zejście widoku błędu przy nawigacji sondy. Rozstrzyga odtworzenie bez `location.assign`, najlepiej przy regule Back we wpisie 12, bo tam `root` decyduje o wyjściu.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odrzucone: nie widziane poza sondą z `location.assign`; reguła Back i `root` działały w odbiorze (plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S11, S12).
 
 ### DW-86: Prawdziwy ekran `limit` nie jest zmierzony, więc limit w trakcie gry przy obecnym `video` i bez znanej klasy błędu da `watch`, a inne zdanie da `error`.
 origin: spec-deferred 5fba90f9d2b6
 location: web/page/drivers/netflix/driver.ts:21,62; web/page/drivers/netflix/fixtures/limit.html
 source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-netflixa-na-oczyszczonych-fixture-a-plan.md`
 reason: `limit.html` i zdania limitu są odtworzeniem z S2, S4 i wzorca runnera. Kontrola zapisuje `limit: nie dotyczy`. Rozstrzyga prawdziwy ekran `limit` w odbiorze epiki.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S35 odbioru epiki 7 nie dotyczy (użytkownik nie miał dwóch innych urządzeń).
+owner: odbiór epic-netflix-stabilization na UM760 (obserwacja; „nie dotyczy” bez dwóch innych strumieni)
 status: open
 
 ### DW-87: Zmierzony jest tylko pierwszy z 4 profili konta, więc profil lądujący na innej ścieżce, np. dziecięcy, dałby `null`, a po 10 s `error`, root, na zdrowej stronie.
@@ -792,6 +822,8 @@ origin: spec-deferred 129a4d45ef02
 location: web/page/drivers/netflix/driver.ts (BROWSE_PATH); tools/check-netflix-screens.ps1 (Wait-Browse); tools/netflix-dump-screens.mjs (capture)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-netflixa-na-oczyszczonych-fixture-a-plan.md`
 reason: Oba narzędzia klikają pierwszy kafelek, a `BROWSE_PATH` zna tylko `/browse`, `/latest` i `/games`. Nie wiadomo, czy inny profil ląduje poza nimi. Rozstrzyga odczyt `pageScreen` po wyborze pozostałych profili w odbiorze epiki; tu bez pomiaru, bo wybór innego profilu może zmienić ostatnio używany profil konta.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7 nie wybierał innych profili.
+owner: odbiór epic-netflix-stabilization na UM760 (obserwacja; wybór innego profilu zmienia ostatnio używany profil konta, więc tylko za zgodą użytkownika)
 status: open
 
 ### DW-88: OK na kafelku zablokowanym PIN-em może klikać pod nakładką, której pilot nie obsługuje.
@@ -799,6 +831,8 @@ origin: spec-deferred 911c8db24d40
 location: web/page/drivers/netflix/driver.ts:229
 source_spec: `tickets/epic-netflix-dpad/tickets/story-fokus-na-profilu-bez-wyboru-oraz-na-gownej-akcji-limit-i-err-plan.md`
 reason: Ekran zostaje `profiles`, więc jedynymi celami są kafelki. Sonda wybrała kafelek bez PIN, więc nakładki nie widziano. Rozstrzygnie próba na profilu z blokadą przy odbiorze.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7 nie dotknął profilu z PIN-em.
+owner: odbiór epic-netflix-stabilization na UM760 (obserwacja, gdy konto ma profil z PIN-em)
 status: open
 
 ### DW-89: Start po restarcie aplikacji przestał rysować bramkę profili po dodaniu kroku 13 kontroli, a przyczyna jest nieznana.
@@ -806,21 +840,24 @@ origin: spec-deferred dfd742a7b77d
 location: tools/check-netflix-dpad.ps1, krok 15
 source_spec: `tickets/epic-netflix-dpad/tickets/story-back-jak-na-tv-backresult-limit-500-ms-i-wyjscie-na-home-plan.md`
 reason: Pięć przebiegów z krokiem 13 bez bramki przy restarcie, a trzy wcześniejsze bez niego z bramką. Wykonawca wykluczył krok /watch i nowy dokument po ostatnim wyborze profilu. Back nie zapisuje niczego na stronie poza zwykłym kliknięciem, ale regresji nie wykluczono. Rozstrzygnie to przebieg kontroli z wyłączanymi po kolei podkrokami 13a-13f oraz start na UM760 przy odbiorze epiki: czy bramka pojawia się po restarcie po wieczorze z Back. Krok 15 otwiera teraz /profiles sondą, więc nie sprawdza bramki samego startu.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: bramka profili się pojawia: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S1 przebieg 1 (bramka pokazana) i S38 (po nocy, `pageScreen profiles`, nic nie wybrało się samo). Kiedy ją pokazać, decyduje Netflix; smoke obsługuje oba przypadki (`profileGate`, decyzja 2026-11-05). Zamknięte przez PO.
 
 ### DW-90: Jeden przebieg kontroli z siedmiu przerwał się w kroku 13b bez `pageScreen browse` w 8 s po Back na `/title`, a przyczyna jest nieznana.
 origin: spec-deferred 70649efd9483
 location: tools/check-netflix-dpad.ps1, krok 13b
 source_spec: `tickets/epic-netflix-dpad/tickets/story-klawisze-na-watch-ok-pauzuje-i-wznawia-strzaki-przewijaja-o-plan.md`
 reason: `netflix-dpad-evidence-20261031-223315`, pusta lista ekranów. Krok 13 się nie zmienił, a kolejne przebiegi przeszły. Rozstrzygnie kolejne wystąpienie z logiem aplikacji albo Back na karcie przy odbiorze na UM760.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odrzucone: jedno wystąpienie z 2026-10-31, bez powtórzenia; Back na karcie w odbiorze obsłużony (plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S11).
 
 ### DW-91: OK na `play-button` karty tytułu z `progress-card` uruchomiło odcinek od 0, a wejście adresem `/watch/<jbv>` wznawia od zapisanej pozycji.
 origin: spec-deferred 74704f90172c
 location: web/page/drivers/netflix/driver.ts, OK w modalu
 source_spec: `tickets/epic-netflix-dpad/tickets/story-klawisze-na-watch-ok-pauzuje-i-wznawia-strzaki-przewijaja-o-plan.md`
 reason: Jeden przebieg, `netflix-dpad-evidence-20261101-000340`, `watch-keys-a` `t: 0`. Nie wiadomo, czy odcinek miał wcześniej zapisaną pozycję, ani czy to zachowanie Netflixa, czy skutek wcześniejszego kroku kontroli. Rozstrzygnie pilot przy odbiorze: tytuł w trakcie, OK na `play-button`, start od zapisanej pozycji. Gdyby startował od 0, produkt traciłby pozycję na głównej ścieżce.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S13: trasa D-padem do `/watch` wznowiła odcinek od zapisanej pozycji (761,9 s przy starcie). Zamknięte przez PO.
 
 ### DW-92: Przebieg kontroli przez północ UTC oblewa krok wybudzenia, bo `Get-RunEntries` czyta tylko najnowszy plik logu.
 origin: spec-deferred 843cee4a1abe
@@ -854,7 +891,8 @@ location: tools/check-netflix-dpad.ps1, krok 15b
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ok-pomija-czoowke-i-przechodzi-do-nastepnego-odcink-plan.md`
 severity: medium
 reason: Dowody 20261101-012913, `prompt-intro-scan`: 23 przewinięcia dotarły do celu, a `inDom` to 0 na każdym. Kontrola po bramce pracuje na kafelku 1, a odcinek startował tam od 0,29 s, nie od ok. 267 s z planowania; różny profil to przypuszczenie. Limit 3 przebiegów jest wyczerpany. Zostają fixture ze zrzutu i testy, a sprawdza to odbiór epiki.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S16: OK na „Pomiń czołówkę” aktywował przycisk, odcinek przeskoczył bez pauzy (position 233,08 → 317,03 s). Zamknięte przez PO.
 
 ### DW-96: Dopóki krok 5 oblewa, kod wyjścia `tools/check-netflix-dpad.ps1` nie pokazuje nowej awarii żadnego kroku, także u kolejnych wpisów tej epiki.
 origin: spec-deferred 8e623316bc10
@@ -870,13 +908,16 @@ origin: spec-deferred ed7575e5488c
 location: tools/check-netflix-dpad.ps1, krok 15b
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ok-pomija-czoowke-i-przechodzi-do-nastepnego-odcink-plan.md`
 reason: Sonda na kafelku 0 znalazła `player-skip-intro` przy ok. 125 s, a kontrola na kafelku 1 nie miała go w DOM na żadnym z 23 przewinięć tego samego odcinka. Rozstrzygnie pilot przy odbiorze: odcinek z czołówką, ring bez klawisza, OK przewija za czołówkę.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: rozstrzygnięte razem z DW-95 (S16): przycisk czołówki jest i działa; jego brak w kontroli wynikał ze stanu konta na kafelku 1. Zamknięte przez PO.
 
 ### DW-98: Sezon w trakcie emisji daje `lastInSeason: true` przy ostatnim dostępnym odcinku, więc pod AD-12 może powstać przedwczesna karta.
 origin: spec-deferred 2b9fa24a75c6
 location: web/page/drivers/netflix/driver.ts, `episodePlace`
 source_spec: `tickets/epic-netflix-dpad/tickets/story-fakty-playback-trafiaja-do-orchestratora-w-ksztacie-ad-7-plan.md`
 reason: Model odtwarzacza nie mówi o niewyemitowanych odcinkach, a AD-12 zakłada `null` tylko bez wiedzy. Na żywo `lastInSeason: true` nie wystąpiło, bo żadna karta nie była ostatnim odcinkiem sezonu; pilnuje tego `npm test`.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: w odbiorze epiki 7 nie wystąpiło; ryzyko przedwczesnej karty należy do `RatingPolicy` (Deferred w Notes epic-do-oceny).
+owner: epic-do-oceny (AD-12, `RatingPolicy`)
 status: open
 
 ### DW-99: Zmiana lub usunięcie modelu odtwarzacza odcina wszystkie fakty `playback` po cichu, bo bez `kind` nic nie idzie.
@@ -885,6 +926,8 @@ location: web/page/drivers/netflix/driver.ts, `playbackInfo`
 source_spec: `tickets/epic-netflix-dpad/tickets/story-fakty-playback-trafiaja-do-orchestratora-w-ksztacie-ad-7-plan.md`
 severity: medium
 reason: Model to nieudokumentowane API, a fallback z DOM jest zakazany. Zobaczy to tylko `tools/check-netflix-playback.ps1` albo `--smoke`; w logu produktu brak faktu nie zostawia śladu.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: brak faktów po cichu uderza w „Do oceny”; sygnał braku faktu do ustalenia przy refinementie epic-do-oceny (Deferred w Notes); trasa z adresu to wpis 12.4.
+owner: epic-do-oceny (fakty `playback` jako wejście „Do oceny”)
 status: open
 
 ### DW-100: Końcowy `paused` przy następnym odcinku w tym samym dokumencie może mieć pozycję nowego odcinka, gdy `<video>` wyzeruje się przed zmianą `videoId` w modelu.
@@ -892,6 +935,8 @@ origin: spec-deferred 65cdd5eafbca
 location: web/page/runtime/playback.ts, `check`
 source_spec: `tickets/epic-netflix-dpad/tickets/story-fakty-playback-trafiaja-do-orchestratora-w-ksztacie-ad-7-plan.md`
 reason: `seen` czyta bieżące `<video>` przed porównaniem stanu, a kolejność podmiany adresu, modelu i `currentTime` przy starcie następnego odcinka nie jest zmierzona, bo sam start następnego odcinka należy do odbioru epiki (7.14). Dotyczy tylko jednego faktu; poprzednie fakty `playing` mają właściwą pozycję.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S27 odbioru epiki 7 ma rozbieżność pozycji po wybudzeniu; wpis 12.5 sprawdza tę kolejność.
+owner: epic-netflix-stabilization, wpis 5
 status: open
 
 ### DW-101: Pierwszy fakt następnego odcinka w tym samym dokumencie może nieść pozycję, długość albo `ended` poprzedniego, gdy adres i model zmienią się przed `<video>`.
@@ -899,6 +944,8 @@ origin: spec-deferred fac6e61c3972
 location: web/page/runtime/playback.ts, `check`
 source_spec: `tickets/epic-netflix-dpad/tickets/story-fakty-playback-trafiaja-do-orchestratora-w-ksztacie-ad-7-plan.md`
 reason: `check` po zmianie `videoId` woła `finish()` i czyta `seen` z tego samego `<video>`. Przy takiej kolejności fakt z nowym `videoId` ma starą pozycję przez najwyżej 30 s, a pod AD-12 odcinek z `position/duration >= 0.9` może liczyć się jako obejrzany. Kolejność nie jest zmierzona, a test podmienia element i metadane razem. Rozstrzygnie pierwszy `pagePlayback` po przejściu na następny odcinek w odbiorze epiki: `position` bliskie 0 obala to zgłoszenie.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: jak DW-100; pierwszy `pagePlayback` po następnym odcinku nie był mierzony w odbiorze.
+owner: epic-netflix-stabilization, wpis 5
 status: open
 
 ### DW-102: Fizyczny Alt+Tab z kafelka na shell i z powrotem nie ma wpisu, który `fp-acceptance` przeczyta przy przygotowaniu odbioru epiki.
@@ -907,7 +954,8 @@ location: _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epi
 source_spec: `tickets/epic-netflix-dpad/tickets/story-orchestrator-widzi-pierwszy-plan-od-startu-i-po-podniesieniu-plan.md`
 severity: low
 reason: DW-61 ma `status: done`, a obowiązek stoi tylko w jego `resolution` ("Fizyczny Alt+Tab należy do odbioru epiki na UM760") i w Verification tego planu. `.agents/skills/fp-acceptance/references/prepare.md:15` czyta z ledgera wyłącznie otwarte wpisy, a `epic-netflix-dpad.md` nie ma pozycji o Alt+Tab. Poprawka to nota Deferred w epice albo nowy otwarty wpis ledgera; ta sesja nie pisze do pliku ticketu ani do istniejących wpisów ledgera.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S22–S23: Alt+Tab z grającego odcinka zatrzymał go, powrót i OK wznowiły. Zamknięte przez PO.
 
 ### DW-103: Odbiór epiki na UM760 ma sprawdzić na żywo ścieżki pauzy, których ten przebieg nie objął na Netfliksie, a plan odbioru sam ich nie znajdzie.
 origin: spec-deferred 2fbccd1b7702
@@ -915,7 +963,8 @@ location: tools/check-netflix-pause.ps1; web/page/runtime/pause.ts; _bmad-output
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kazde-opuszczenie-netflixa-zatrzymuje-odtwarzanie-a-ok-je-wz-plan.md`
 severity: low
 reason: DW-67, DW-69 i DW-74 mają `status: done`, a obowiązek stoi tylko w ich `resolution` i w Verification tego planu, a `fp-acceptance` czyta z ledgera wyłącznie otwarte wpisy. Żywy przebieg `tools/check-netflix-pause.ps1` obejmuje Home, zawieszoną stronę, cichy reload po syntetycznym wybudzeniu i Home w ładowaniu po `location.assign`. Do sprawdzenia: prawdziwe uśpienie z odcinkiem w `Foreground` i w `Background`; fizyczny Alt+Tab z grającego odcinka; adopcja grającej przeglądarki po zabiciu MediaStation; wyjście Back po terminie na zawieszonym `/watch`; zerwane gniazdo CDP na Netfliksie (`check-browserhost-cdp-reset.ps1` wymaga podniesienia uprawnień); Home w odliczaniu następnego odcinka; Home tuż po OK na karcie, także tuż przed zatwierdzeniem nowego dokumentu. Na TV i ze słuchu: czy dźwięk przebija się w chwili między startem wideo a trzymaniem (2 próbki co 0,5 s widziały grające wideo).
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`): uśpienie w `Foreground` i `Background` (S26–S28), fizyczny Alt+Tab (S22), adopcja grającej przeglądarki (S29 powtórzenie, S32), dźwięk ze słuchu (S19, S23, S37). Odrzucone bez dowodu: Back po terminie na zawieszonym `/watch`, zerwane gniazdo CDP na Netfliksie, Home w odliczaniu następnego odcinka i tuż po OK na karcie; odbiór ich nie objął, a bez objawu nie ma pracy. Zamknięte przez PO.
 
 ### DW-104: Odbiór epiki na UM760 ma sprawdzić `page-error` tam, gdzie ten przebieg nie miał dowodu: prawdziwy błąd odtwarzacza, dźwięk po reloadzie, czarny ekran po powrocie i Back z przeładowanego odcinka.
 origin: spec-deferred faa6a0e970fb
@@ -923,7 +972,8 @@ location: tools/check-netflix-pause.ps1; web/page/runtime/paused-reload.ts; _bma
 source_spec: `tickets/epic-netflix-dpad/tickets/story-page-error-przeadowuje-watch-id-bez-samodzielnego-wznowienia-plan.md`
 severity: low
 reason: Żywa kontrola wstawia widok błędu do zdrowego odtwarzacza, bo prawdziwy D7361 zmierzono tylko po 30 min `SW_HIDE`, a produkt i kontrole go nie używają. Zepsuty stan odtwarzacza i kolejność OK, błąd, drugie OK nie są więc sprawdzone. Produkt może nigdy nie dać D7361 po minimalizacji: wynik wpisu 24 (R12, ran on UM760) to 240 i 252 min pauzy w zminimalizowanym oknie bez D7361 i bez żadnego ekranu błędu, z wznowieniem bez błędu, więc pomiar wielogodzinny go nie wywołał. Do sprawdzenia: na pierwszym planie ze słuchu, czy dźwięk przebija się po reloadzie (próbki co 0,5 s: 0 z 88 grających, ale drzewo nie jest wtedy wyciszone); po reloadzie w tle powrót z kafelka pokazuje czarny ekran przy stojącym `t` i `readyState` 4, tak samo jak krok 7 z wpisu 17, więc czy widać, że trzeba nacisnąć OK; Back z przeładowanego odcinka otwartego z karty, czyli z adresu z parametrami, wraca na `/browse` bez ponownego startu tytułu (żywo zmierzony tylko `history.length` bez zmian, Back na takim dokumencie nie był naciśnięty).
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odrzucone: prawdziwy D7361 nie wystąpił ani w pomiarze 240/252 min (wpis 24), ani w odbiorze; ścieżka `page-error` ma testy i żywą kontrolę z wstawionym widokiem błędu. Bez objawu nie ma pracy.
 
 ### DW-105: Odbiór epiki na UM760 ma sprawdzić, czy zamknięcie z `/watch` zwalnia slot planu od razu, bez kilkuminutowego trzymania ekranu.
 origin: spec-deferred 9938a79a4e13
@@ -931,7 +981,8 @@ location: tools/check-netflix-pause.ps1; _bmad-output/initiative-mediastation-mv
 source_spec: `tickets/epic-netflix-dpad/tickets/story-prepareclose-przechodzi-na-browse-przed-zamknieciem-plan.md`
 severity: low
 reason: S2 i S4 to kilka obserwacji, a pomiar wymagałby trzeciego strumienia na prawdziwym koncie, czego plan zabrania. Żywa kontrola dowodzi kolejności i czasu po stronie MediaStation, a nie stanu slotu po stronie Netflixa.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odrzucone: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S36–S37: zamknięcie z `/watch` w 2,3 s z `closeReady`; sprawdzenie slotu planu na drugim urządzeniu nie było możliwe (brak drugiego urządzenia), a trzeci strumień na koncie jest zakazany.
 
 ### DW-106: Odbiór epiki na UM760 ma sprawdzić ze słuchu, czy podgląd `/browse` po `unmute` słychać w krótkiej chwili przed zamknięciem.
 origin: spec-deferred 377dd46cfe5e
@@ -939,7 +990,8 @@ location: src/MediaStation.Core/Orchestrator/Orchestrator.Stop.cs
 source_spec: `tickets/epic-netflix-dpad/tickets/story-prepareclose-przechodzi-na-browse-przed-zamknieciem-plan.md`
 severity: low
 reason: `unmute` idzie przed `prepareClose` (AD-5), więc drzewo jest odciszone, gdy `/browse` się ładuje, około 2 s przed końcem procesu. Kontrola bez nadzoru tego nie słyszy.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S37: użytkownik przy zamknięciu nic nie słyszał („Cisza, nic nie było słychać”). Zamknięte przez PO.
 
 ### DW-107: Margines zamknięcia z `/watch` jest wąski: sam pierwszy bajt serwera na `/browse` zajmuje 1,7-2,3 s z 3 s, więc wolniejsza sieć daje `closeResolved {timeout}` zamiast `ready`.
 origin: spec-deferred ec9c847a85b9
@@ -947,7 +999,8 @@ location: src/MediaStation.Core/Orchestrator/Orchestrator.Close.cs; web/page/run
 source_spec: `tickets/epic-netflix-dpad/tickets/story-prepareclose-przechodzi-na-browse-przed-zamknieciem-plan.md`
 severity: low
 reason: Pięć próbek, UM760: pierwszy bajt 1662-2315 ms. Dwa pełne przebiegi: `ready` po 2112 i 1964 ms. To dwie próbki z jednej maszyny i jednej sieci. Termin nie psuje zamknięcia: to ostrzeżenie i zwykły stop, ale przeglądarka może zginąć przed zatwierdzeniem nowego dokumentu, czyli bez zejścia z `/watch`, jak przed tym wpisem.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odrzucone: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S36 `closeResolved ready` po 2,3 s; termin nie psuje zamknięcia (AD-14, ostrzeżenie i zwykły stop).
 
 ### DW-108: `tools/check-browserhost-restart.ps1` uruchomiony z PowerShell 7 pada na `Get-FileHash`, bo Windows PowerShell dziedziczy `PSModulePath`, więc polecenie z planu nie odtwarza przebiegu bez czyszczenia
 origin: spec-deferred 9838ee630973
@@ -955,6 +1008,8 @@ location: tools/check-browserhost-restart.ps1
 source_spec: `tickets/epic-netflix-dpad/tickets/story-prepareclose-przechodzi-na-browse-przed-zamknieciem-plan.md`
 severity: low
 reason: Problem istniał przed tym wpisem, a nie powstał przez niego. Przebieg z tego wpisu przeszedł dopiero z czystym `PSModulePath`, tak samo jak `tools/check-browserhost-reload.ps1`.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-109: Epic-osk ma rozstrzygnąć automatyczną klawiaturę na świeżym `/search?q=` bez OK, bo autofokus Netflixa po pierwszym `screen` daje prawdziwe `textFocus {active:true}`.
@@ -963,6 +1018,8 @@ location: web/page/runtime/text-focus.ts; _bmad-output/initiative-mediastation-m
 source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-przyjmuje-osk-active-plan.md`
 severity: medium
 reason: Pole naprawdę ma wtedy fokus, a AD-6 zostawia je do pierwszej strzałki. EXPERIENCE podaje jako wyzwalacz OK na polu, a kryterium 1 epic-osk otwiera OSK na `textFocus`. Ta kolejność jest pokryta tylko testami; próbki na żywo miały autofokus przed pierwszym `screen`, bez faktu.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: pokryte przez R1 epic-osk.
+owner: epic-osk (R1, Decision 2026-11-06 (auto), inception)
 status: open
 
 ### DW-110: Epic-osk ma zmierzyć fokus okna: pole z fokusem, Home, powrót oraz przełączenie z zewnątrz, bo `focusin` w czasie ustalania foreground jest ignorowany i nie wraca.
@@ -971,6 +1028,8 @@ location: src/MediaStation.Core/Orchestrator/Orchestrator.TextFocus.cs; web/page
 source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-przyjmuje-osk-active-plan.md`
 severity: low
 reason: `focusout` przy utracie fokusu przez okno i `focusin` przy powrocie to założenie z zachowania Chromium, niezmierzone w tym wpisie. Przy Alt+Tab aplikacja jest jeszcze w `Background`, więc `true` dostaje `ignored`, a strona go nie powtórzy, bo `sent` już jest `true`. Wtedy `HasTextFocus` to `false` przy polu z fokusem, a OK nic nie robi do wyjścia strzałką. Dziś pole z fokusem bez otwartej OSK jest rzadkie, bo zamknięcie OSK robi `blur`.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: pokryte przez R10 i wpis 9 epic-osk.
+owner: epic-osk (R10, wpis 9)
 status: open
 
 ### DW-111: Odbiór J3 ma sprawdzić zamknięcie OSK zaraz po ostatniej literze, bo ring na starej karcie znika razem z nią, a bez kart wraca na pole.
@@ -979,6 +1038,8 @@ location: web/page/drivers/netflix/driver.ts
 source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-przyjmuje-osk-active-plan.md`
 severity: low
 reason: `onOskClosed` bierze karty z tej chwili, a podmiana kart nie zmienia pary `name` + `root`, więc `onScreen` nie stawia ringu od nowa. Krok 11g2 zamyka nad wynikami już stojącymi, bez wpisywania tuż przed. Następny klawisz stawia ring.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: pokryte przez Deferred w Notes epic-osk.
+owner: epic-osk (Deferred 2026-11-06 (auto), odbiór J3)
 status: open
 
 ### DW-112: Epic-osk ma dodać Command `SendPageOsk` i wysłać `osk{active:true}` jeszcze raz po `PageSessionReady`, gdy OSK jest otwarta.
@@ -987,6 +1048,8 @@ location: _bmad-output/initiative-mediastation-mvp/architecture-mediastation/arc
 source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-przyjmuje-osk-active-plan.md`
 severity: low
 reason: Host nie ma dziś wysyłki `osk`, a dowód na żywo dostarcza go własnym `Runtime.evaluate` kontroli. Nowy dokument przy otwartej OSK startuje bez zawieszenia ringu. Zapisane w AD-9, „Co zostaje dla epic-osk”.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: pokryte przez R10 epic-osk.
+owner: epic-osk (R10)
 status: open
 
 ### DW-113: Krok logowania `tools/check-netflix-dpad.ps1` raz przerwał przebieg, bo po wyczyszczeniu ciasteczek Netflix pokazał bramkę profili zamiast logowania.
@@ -1005,6 +1068,8 @@ location: src/MediaStation.App/Shell/ShellBridge.cs; src/MediaStation.App/Shell/
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
 severity: medium
 reason: `ShellBridge.Attach` woła `MarkNavigated` przy każdym `NavigationStarting`, bez patrzenia na `args.Cancel` z `ShellWindow`, a `connectBridge` wysyła `ready` raz, więc strona, która została, nie zgłosi go drugi raz. Wniosek z czytania kodu w `bmad-review` DW-35, nie odtworzono na żywo. Wyzwalaczem może być plik upuszczony na okno; odbiór epiki 4 miał 0× `navigationBlocked`. Test `ShellOutboxTests` sprawdza sam `MarkNavigated`, a nie to podłączenie.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: Deferred w Notes epic-deploy-resilience; nie Netflix.
+owner: epic-deploy-resilience (odporność shella)
 status: open
 
 ### DW-115: Padnięcie procesu WebView2 shella tylko loguje `webViewProcessFailed`: okno zostaje puste, bez `Reload` i bez wyjścia z kodem awarii dla `--supervise`.
@@ -1013,6 +1078,8 @@ location: src/MediaStation.App/Shell/ShellWindow.xaml.cs
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
 severity: medium
 reason: `OnProcessFailed` nie ma innego skutku, a w `src/MediaStation.App` nie ma żadnego `Reload()`. Wniosek z czytania kodu w `bmad-review` DW-35, bez przebiegu; odbiór epiki 4 miał 0× `webViewProcessFailed`.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: Deferred w Notes epic-deploy-resilience.
+owner: epic-deploy-resilience (`--supervise` i kod awarii)
 status: open
 
 ### DW-116: Most shella ma luki w dowodach i obsłudze błędów: `Flush` bez obsługi wyjątku wysyłki, `snapshotPublished` przy `_webView == null`, `ready` bez wpisu, a nieudane załadowanie shella tylko loguje przy
@@ -1021,6 +1088,8 @@ location: src/MediaStation.App/Shell/ShellBridge.cs; src/MediaStation.App/Shell/
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
 severity: low
 reason: `bmad-review` DW-35, znaleziska 3-5 w Implementation Notes tego planu. Czy martwy WebView2 rzuca z `PostWebMessageAsJson`, nie sprawdzono.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: Deferred w Notes epic-deploy-resilience.
+owner: epic-deploy-resilience (odporność shella)
 status: open
 
 ### DW-117: `tokens.css` to w ponad 80% style komponentów, ma ok. 60 wartości wpisanych na stałe i nic nie porównuje go z frontmatterem `DESIGN.md`; `.tile__name` nie ma ucięcia długiego tytułu z `apps.json`.
@@ -1029,6 +1098,8 @@ location: web/shell/src/tokens.css
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
 severity: low
 reason: `bmad-review` DW-35, znaleziska 6-8 i 14 w Implementation Notes tego planu. Ryzyko dotyczy struktury; układ strony głównej działa.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-118: Po wyjściu z `/watch` w tym samym dokumencie na `/browse` z podglądem `<video>` kafelek mówi „W tle · <tytuł>, wstrzymane”, choć nic nie jest wstrzymane.
@@ -1046,7 +1117,8 @@ location: tools/check-netflix-pause.ps1, krok 9c
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-w-tle-pokazuje-tytu-wstrzymanej-tresci-plan.md`
 severity: low
 reason: Przebieg `netflix-pause-evidence-20261101-123834`, krok 9c: Home 2,7 s po `pageHello`, `pagePauseResult` 1,09 s po Home. Jedna próbka. Shell nie czeka na stronę (AD-14), więc skutkiem jest tylko wpis w logu, a krok 9c ma teraz 3 s przerwy jak 9d, co ten przypadek ukrywa w kontroli.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odrzucone: skutkiem jest tylko wpis w logu, bo shell nie czeka na stronę (AD-14); jedna próbka z 2026-11-01, odbiór bez takiego wpisu.
 
 ### DW-120: Trzy kontrole robią zrzuty bez świadomości DPI, więc na ekranie 200% mogą zapisać tylko ćwiartkę ekranu.
 origin: spec-deferred abe4a8336905
@@ -1062,6 +1134,8 @@ origin: spec-deferred c03a5b000356
 location: src/MediaStation.Core/Smoke/SmokeFlow.cs (CheckWatching, MinHeight)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-smoke-netflix-przechodzi-profil-odtwarzanie-pauze-i-back-plan.md`
 reason: Niesprawdzone. Rozstrzyga pomiar videoWidth/videoHeight tytułu 2.39:1 na Netflixie w Edge na UM760 (czy Netflix koduje pasy w obrazie, czy tnie kadr). PageMedia nie ma width.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S13 odbioru epiki 7 miał 1080 na tytule 16:9; bramka jakości panoramy idzie z kodami wyjścia smoke (Deferred w Notes epic-deploy-resilience).
+owner: epic-deploy-resilience (Smoke, osobne kody wyjścia)
 status: open
 
 ### DW-122: The AGENTS.md foreground.lock line still describes the pause-measure task, which entry 24 removed.
@@ -1070,14 +1144,16 @@ location: AGENTS.md:16
 source_spec: `tickets/epic-netflix-dpad/tickets/story-wynik-pomiaru-pauzy-i-fixture-y-nowych-ekranow-bedu-plan.md`
 severity: low
 reason: The line starts "While the scheduled task MediaStation-PauseMeasure exists", and the task is gone (Get-ScheduledTask returns nothing, ran on UM760, 2026-11-05), so every later agent reads a rule that cannot apply. Removing the line or marking the measurement finished edits an agent-context file, so it belongs to the sweep together with DW-64.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: AGENTS.md mówi dziś, że pomiar nie jest zaplanowany od 2026-11-05 (7.24 wyrejestrowało zadanie), a reguły blokady obowiązują, gdy zostanie zainstalowany ponownie; zamknięte przez PO.
 
 ### DW-123: The multi-hour pause is unmeasured mid-episode, with minutes of playback after the resume, and with the display off.
 origin: spec-deferred 4d17b48cfed2
 location: tools/pause-measure.ps1 (results-full.jsonl, 2026-10-30)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-wynik-pomiaru-pauzy-i-fixture-y-nowych-ekranow-bedu-plan.md`
 reason: Both variants of results-full.jsonl paused at about 946 s of a 978.6 s episode, so after the 4 h hold the episode played only about 33 s before it ended, and the +90 s sample saw the end of the episode, not steady playback. The runner sets ES_DISPLAY_REQUIRED (tools/pause-measure.ps1:98), so a hold with the TV or monitor off was never measured. Settled by a multi-hour pause mid-episode on UM760, with the screen allowed to turn off, followed by several minutes of playback after OK (epic acceptance).
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odrzucone: użytkownik pominął pauzę ≥ 2 h w odbiorze (plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S40–S41, „Pomijamy S40–S41 jako nie dotyczy”); pomiar wpisu 24 (240 i 252 min) zostaje dowodem R12.
 
 ### DW-124: The rewritten AGENTS.md foreground.lock bullet no longer tells an agent outright that a live browser check waits for the lock, and it is one ~130-word bullet.
 origin: spec-deferred 2d8ed3366a3b
@@ -1085,6 +1161,8 @@ location: AGENTS.md:16
 source_spec: `tickets/epic-netflix-dpad/tickets/story-refactor-sweep-plan.md`
 severity: low
 reason: The old bullet said "a live browser check waits until ... foreground.lock is gone or names a dead pid". The new one describes the lock and the scripted checks' Wait-ForegroundLock, but a hand-run browser session has no explicit wait rule any more. The rule is dormant while MediaStation-PauseMeasure is not installed (Get-ScheduledTask returns nothing, 2026-11-05). The fix edits an agent-context file, so it is deferred.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: reguła blokady w AGENTS.md należy do `bmad-project-context`; ta sesja nie zmienia AGENTS.md.
+owner: `bmad-project-context` (retro epic-netflix-dpad A13)
 status: open
 
 ### DW-125: The AGENTS.md foreground.lock bullet misdescribes two lock cases: check-smoke.ps1 marks the step not applicable rather than stopping as could-not-run, and an unparsable lock file older than 5 s counts
@@ -1093,6 +1171,8 @@ location: AGENTS.md:16
 source_spec: `tickets/epic-netflix-dpad/tickets/story-refactor-sweep-plan.md`
 severity: low
 reason: tools/check-smoke.ps1:278-291 Get-LiveBlocker returns a blocker string at the deadline, and the callers (L506, L543) turn it into a notApplicable step. tools/pause-measure.ps1:371-375 Get-ForegroundLockState returns 'dead' for a file without JSON that is older than 5 s, a fourth free case the bullet leaves out; the checks treat such a file as held until -LockWaitMinutes runs out. The fix edits an agent-context file, so it is deferred.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: część o pliku nieczytelnym starszym niż 5 s jest już w AGENTS.md; zostaje przypadek `check-smoke.ps1` (nie dotyczy zamiast could-not-run, `Get-LiveBlocker`).
+owner: `bmad-project-context` (retro epic-netflix-dpad A13)
 status: open
 
 ### DW-126: In one of 66 live runs of tools/check-netflix-dpad.ps1, step 13a let one keydown reach the page (OK on a card, then the Back key of input.json 400 ms later), so the hook did not swallow that key.
@@ -1101,6 +1181,8 @@ location: tools/check-netflix-dpad.ps1, step 13a (Assert-PageSilent before-back-
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kod-wyjscia-kontroli-d-pada-znow-jest-bramka-regresji-z-jawn-plan.md`
 reason: Ran on UM760 2026-11-05, evidence netflix-dpad-evidence-20261105-221850: `[13] before-back-title: the page saw keydown x1`, exit 1. The step logged `injected ok on the card` at 22:26:19.274, `injected back, back-modal` at 22:26:19.682, then the problem at 22:26:21.868. None of the 65 other evidence folders has a "saw keydown" problem. The next two runs on the same code (20261105-222838 with -BreakStep 8, 20261105-223857) had no step-13 problem. This change touches only tools/, so the stray key comes from the product or the environment. It is not reproduced; a repeat of the run would settle the frequency.
 Update 2026-11-08 (story 7.35, ran on UM760): 1 of 92 evidence folders up to the planning of 7.35, 0 in its 7 runs (netflix-dpad-evidence-20261108-010439, -010924, -011404 and, on the final code, -025419, -025959, -030445, -030931), so 1 of 99. Since 7.35 the recorder notes each counted keydown (`msKeys`: the key's name from the navigation list of raw-keys.ts or `other`, `isTrusted`, target a text field), and Assert-PageSilent puts the breakdown into the problem (`[Escape x1; trusted 1; field 0]`) and a `page-keys` record, so the next occurrence names its key and source.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: 3 przebiegi bez problemu `saw keydown`.
+owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy następnym `saw keydown`)
 status: open
 
 ### DW-127: The AGENTS.md rule on known red steps still gives "step 5 of tools/check-netflix-dpad.ps1, DW-96" as its example of a step named in the plan. The exclusion now lives in the script's `$ExcludedSteps`
@@ -1109,6 +1191,8 @@ location: AGENTS.md:16
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kod-wyjscia-kontroli-d-pada-znow-jest-bramka-regresji-z-jawn-plan.md`
 severity: low
 reason: AGENTS.md:16, the "Acceptance and verification" bullet: "A live check (`tools/check-*`) with a known red step is excluded from its verdict explicitly: name the step and its DW entry in the plan (e.g. step 5 of `tools/check-netflix-dpad.ps1`, DW-96) ...". Since 7.26, tools/check-netflix-dpad.ps1 holds the one list `$ExcludedSteps` with steps 5, 6 and 7 under DW-94, and DW-96 has status done. An agent that follows the bullet cites a closed DW and step 5 only, and may name the exclusion only in its plan instead of in the list. No open DW entry covers this bullet; DW-122, DW-124 and DW-125 cover the foreground.lock bullet. Found by blind-hunter and intent-alignment in the follow-up review of 7.26 (2026-11-06). The fix edits an agent-context file, so it is deferred.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: bez zmian od retro.
+owner: `bmad-project-context` (retro epic-netflix-dpad A13)
 status: open
 
 ### DW-128: Steps 5 and 6 of tools/check-netflix-dpad.ps1 measure ring moves by DOM distance and element identity, which Netflix's one-cycle re-base of a circular short row breaks, so they report problems while
@@ -1134,6 +1218,8 @@ origin: spec-deferred 89ebf0561740
 location: web/page/drivers/netflix/driver.ts, overlayMain, OVERLAY_MAIN
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywajace-odtwarzanie-daja-sie-obsuzyc-d-plan.md`
 reason: Review 2026-11-06 (Blind, Edge). The real DOM of the dialog was never measured; `interrupt-autoplay-continue` in the fixture is unmeasured. Settle at the UM760 acceptance: on "Czy nadal oglądasz?", the ring must be on the continue action; if not, record the dialog's button `data-uia` values and order.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S34 odbioru epiki 7 nie dotyczy (ekran nie wystąpił).
+owner: odbiór epic-netflix-stabilization na UM760 (obserwacja „Czy nadal oglądasz?”)
 status: open
 
 ### DW-131: A non-chrome button shown during playback states not seen in the live run (ads, notices, popups) would be taken for an overlay and turn OK from pause into a click.
@@ -1141,6 +1227,8 @@ origin: spec-deferred b0472fdd4b78
 location: web/page/drivers/netflix/driver.ts, CHROME, overlayButtons
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywajace-odtwarzanie-daja-sie-obsuzyc-d-plan.md`
 reason: Review 2026-11-06 (Edge). The live probe in run 20261106-015734 saw exactly one such button through step 14 (`timeline-knob`, now chrome). Other states are unmeasured. Settle at the acceptance: a whole evening without a ring appearing on the player except on an interruption screen.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S17 odbioru epiki 7: żadnej ramki na odtwarzaczu przez cały pokaz.
+owner: odbiór epic-netflix-stabilization na UM760 (obserwacja wieczoru)
 status: open
 
 ### DW-132: An interruption screen whose actions are links (`a`) rather than `button`/`[role="button"]` would not be detected.
@@ -1148,6 +1236,8 @@ origin: spec-deferred 8c906c84c505
 location: web/page/drivers/netflix/driver.ts, overlayButtons (BUTTON)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywajace-odtwarzanie-daja-sie-obsuzyc-d-plan.md`
 reason: Review 2026-11-06 (Edge). Unmeasured DOM. Settle at the UM760 acceptance on both screens.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S33, S34 odbioru epiki 7 nie dotyczy.
+owner: odbiór epic-netflix-stabilization na UM760 (obserwacja ekranów przerywających)
 status: open
 
 ### DW-133: An overlay button hidden by `opacity: 0`, `aria-hidden` or vertical position counts as shown, so the ring could land on an invisible button.
@@ -1155,6 +1245,8 @@ origin: spec-deferred 08cf77ebb801
 location: web/page/drivers/netflix/driver.ts, shownOnWatch
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywajace-odtwarzanie-daja-sie-obsuzyc-d-plan.md`
 reason: Review 2026-11-06 (Edge). The shown test mirrors 7.14's measured prompt rule (`isInView` horizontal plus computed `visibility`); how the overlays hide themselves is unmeasured. Settle at the acceptance: after either screen goes, no ring remains on an invisible element and OK pauses.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S33, S34 odbioru epiki 7 nie dotyczy.
+owner: odbiór epic-netflix-stabilization na UM760 (obserwacja ekranów przerywających)
 status: open
 
 ### DW-134: With an entry-14 prompt (skip intro, next episode) and an interruption overlay shown together, the prompt wins, so OK clicks the prompt and left/right still seek while the overlay is visible.
@@ -1162,6 +1254,8 @@ origin: spec-deferred 8874d76ae579
 location: web/page/drivers/netflix/driver.ts, onAction watch branch, onTick
 source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywajace-odtwarzanie-daja-sie-obsuzyc-d-plan.md`
 reason: Review 2026-11-06 (Intent). The code does this on purpose (Boundaries: prompt before overlay, keeping R5). Whether Netflix ever shows both together, and whether the user then gets stuck, is unknown. R18 and R5 both apply there. Settle at the acceptance: on "Czy nadal oglądasz?" note whether a skip or next-episode button is visible too and where the ring is.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S34 odbioru epiki 7 nie dotyczy.
+owner: odbiór epic-netflix-stabilization na UM760 (obserwacja ekranów przerywających)
 status: open
 
 ### DW-135: On a `/watch` document loaded from its address (`location.assign`, a reload, a direct link), the Netflix driver's `playbackInfo` gives `null`, so no `playback` and no `media` fact goes and the tile
@@ -1170,6 +1264,8 @@ location: web/page/drivers/netflix/driver.ts, playbackInfo (`videoMetadata[id]` 
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-po-wyjsciu-z-watch-na-browse-nie-mowi-wstrzymane-gdy-plan.md`
 severity: medium
 reason: Ran on UM760 2026-11-06 (story 7.29). In every `tools/check-netflix-pause.ps1` run of the day, steps 2 to 8 (/watch opened with `location.assign`) logged no `pagePlayback` and no `pageMedia`; the log of 2026-11-06 has none before step 9c2, the one of 2026-11-05 has 24 up to 19:09. A read-only probe (booleans only) on that /watch: `netflix.appContext.state.playerApp.getState().videoPlayer.videoMetadata` has 1 entry, but the id in the address is not its key (`idIsKey: false`), so `videoMetadata[id]` is `undefined`. On /watch routed inside the /browse document (step 9c2, `history.pushState` with the same card id) the key matches (`idIsKey: true`, type `show`, a title) and facts came at once. Likely Netflix swaps the address to the episode id while the metadata stays keyed by the requested id. Not fixed here: outside DW-118. How a D-pad user reaches /watch (modal `play-button`, a card click) and whether those routes hit the same miss is not measured.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: wpis 12.4; reload po adopcji (S29 powtórzenie) idzie tą trasą.
+owner: epic-netflix-stabilization, wpis 4
 status: open
 
 ### DW-136: Home within about 1 s of Back from a playing `/watch` can bring the title back: the playback observer's final `paused` fact (with the title) can reach the Orchestrator after the `pauseResult
@@ -1178,7 +1274,8 @@ location: web/page/runtime/playback.ts:48-51; src/MediaStation.Core/Orchestrator
 source_spec: `tickets/epic-netflix-dpad/tickets/story-kafelek-po-wyjsciu-z-watch-na-browse-nie-mowi-wstrzymane-gdy-plan.md`
 severity: low
 reason: `web/page/runtime/playback.ts` `finish()` sends `{...last, state: 'paused'}` when `last.state` was `playing`, at the next check (timer `PLAYBACK_CHECK_MS` = 1000 ms; the `pause` event of a removed `<video>` does not reach the capture listener on `document`). `OnPagePlayback` accepts a fact in `Background`, so a fact after the null answer sets `contentTitle` again. Found by the 7.29 review (edge-case lens), not reproduced live: the 9c2 step pauses the video before Back, so it never has a playing `last`. Pre-existing ordering, not caused by 7.29; a fix needs either the runtime to flush the observer before `pauseResult` or the Orchestrator to ignore title facts after a null answer.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odrzucone: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S25: po wyjściu z odcinka kafelek bez tytułu i bez „wstrzymane”, tytuł nie wrócił; bez objawu nie ma pracy.
 
 ### DW-137: A Renew or CDP drop while the adoption question is still pending on a document without PageRuntime leaves that document unreloaded: the answer is logged `{noChannel, ready}` and the reconnect sees the
 origin: spec-deferred f8bfad2a5fc6
@@ -1186,6 +1283,8 @@ location: src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs (ProbeAdoptedD
 source_spec: `tickets/epic-netflix-dpad/tickets/story-adopcja-pyta-strone-i-przeadowuje-dokument-bez-pageruntime-plan.md`
 severity: low
 reason: `AdoptionProbe_answer_on_a_renewed_channel_is_no_channel_without_a_reload_and_the_reconnect_reports_ready` holds `EvaluateNull`, renews before the answer and asserts no reload on either channel and one `PageSessionReady`. The reconnect's `loaderId` comparison (`CheckDocument`) cannot tell that the adoption reference itself is a document without PageRuntime; that limit predates story 7.32, which only narrows it to the window between adoption and the page's answer (normally ~1-2 ms, longer on a busy page thread). A fix needs new session state (an unanswered adoption question carried to the next channel, asked again before `PageSessionReady`), which neither the ticket nor AD-10 specify. Found by blind-hunter and edge-case-hunter, story 7.32 review.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: wpis 12.3 ocenia go przy adopcji dokumentu spoza aplikacji.
+owner: epic-netflix-stabilization, wpis 3
 status: open
 
 ### DW-138: Test-LockOwnerAlive treats a pid whose StartTime cannot be read (reused by a protected or other-user process) as alive, so the lock stays held until the timeout.
@@ -1194,6 +1293,8 @@ location: tools/MediaStation.Checks.psm1 (Test-LockOwnerAlive)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
 severity: low
 reason: tools/MediaStation.Checks.psm1 Test-LockOwnerAlive returns $true from its catch; Get-Process StartTime throws Access is denied for such processes. Moved verbatim from tools/pause-measure.ps1 (pre-existing); still better than the old copies, which held for any live pid.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-139: check-smoke Save-Screenshot is DPI-unaware and captures the top-left quarter of the screen at 200%.
@@ -1202,6 +1303,8 @@ location: tools/check-smoke.ps1:201
 source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
 severity: low
 reason: tools/check-smoke.ps1:201-205 uses [System.Windows.Forms.Screen]::PrimaryScreen.Bounds without SetProcessDPIAware or a thread DPI context; in this process SystemInformation.VirtualScreen is 1920x1080 on the 3840x2160 UM760 screen. Not Save-Evidence, so outside 7.30.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-140: No project rule tells new tools/*.ps1 scripts to import MediaStation.Checks.psm1 instead of copying helpers, or to run check-checks-module.ps1 and check-run-entries.ps1 when tools/ changes.
@@ -1211,6 +1314,8 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela
 severity: low
 reason: AGENTS.md mentions the module only in the foreground-lock sentence; retro A6/F9 shows copies drift when nothing points at the shared place. The fix edits agent context (AGENTS.md).
 Update 2026-11-08 (story 7.37, ran on UM760): the run part is done: `_bmad/custom/fp-orchestrator.toml` `merge_checks` now runs `tools/check-checks-module.ps1` and `tools/check-run-entries.ps1` in Windows PowerShell 5.1 and pwsh 7 when a branch changes `tools/*.ps1`, `tools/*.psm1`, `tools/check-self-test-stubs.psd1` or `tools/check-netflix-dpad/`, and both exit 0 again (self-test stubs listed in `tools/check-self-test-stubs.psd1`, `Stop-NotStarted` accepted as a stop). Still open: the AGENTS.md rule that new `tools/*.ps1` scripts import `MediaStation.Checks.psm1` (retro A13, `bmad-project-context`); A13 closes this entry.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: zostaje reguła importu modułu w AGENTS.md; A13 ją zamyka.
+owner: `bmad-project-context` (retro epic-netflix-dpad A13)
 status: open
 
 ### DW-141: Note with NoteFile writes through Add-Content -Encoding UTF8, so Windows PowerShell 5.1 starts the file with a BOM and pwsh 7 does not.
@@ -1219,6 +1324,8 @@ location: tools/MediaStation.Checks.psm1 (Note)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
 severity: low
 reason: tools/MediaStation.Checks.psm1 Note; the same call as the old copies in check-home-s10.ps1 and spike-3-11.ps1 (pre-existing).
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-142: Merged-rule changes in checks without a live run in 7.30 (browserhost-errors, reconnect, reload, restart, e2e, moonlight-return, foreground-report, netflix-pause, netflix-playback, netflix-screens,
@@ -1226,7 +1333,8 @@ origin: spec-deferred 058d52926e28
 location: tools/check-*.ps1
 source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
 reason: Changes: Set-Front without an Alt tap over a window already on top, the extended flag in errors, the run cut at another pid's start, two log files, 100 ms polling. Live in 7.30 only check-netflix-dpad, check-browserhost-tracer, check-browserhost-adopt and check-home-s10 -Targets shell-hung (all exit 0). Settled by one live run of each listed check on UM760.
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S4: `browserhost-errors`, `browserhost-reconnect -CdpPort 9224`, `browserhost-reload`, `browserhost-restart`, `browserhost-e2e`, `foreground-report`, `netflix-screens` kod 0; S2 `netflix-pause` czerwone z innej przyczyny (wpis 12.2); `moonlight-return` nie dotyczy (bez hosta ALDER), `netflix-playback` nie dotyczy (brak karty serialu z postępem). Zamknięte przez PO.
 
 ### DW-143: check-browserhost-errors, -reconnect, -restart, -tracer, check-home-s10 and check-moonlight-return take the foreground but never wait for foreground.lock, so once the pause measurement is installed
 origin: spec-deferred 60d566b11b6a
@@ -1234,6 +1342,8 @@ location: tools/check-browserhost-errors.ps1, tools/check-browserhost-reconnect.
 source_spec: `tickets/epic-netflix-dpad/tickets/story-skrypty-tools-check-dziela-jeden-modu-powershell-zamiast-kop-plan.md`
 severity: medium
 reason: None of the six scripts calls Wait-ForegroundLock or sets LockPath, at 5a3e673 (0 matches each) and after 7.30; the other foreground checks do (`$lockReason = Wait-ForegroundLock` then `if ($lockReason) { Stop-CouldNotRun $lockReason }`). Pre-existing, not caused by 7.30; AGENTS.md's lock rule speaks of "the checks' Wait-ForegroundLock". The measurement has not been scheduled since 2026-11-05 (7.24). Found by blind-hunter in the 7.30 follow-up review.
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12; pomiar pauzy nadal nie jest zaplanowany.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-144: After a wake over a USB-C hub with HDMI output, the screen stays dark while Edge holds its HDCP protected output; MediaStation only pauses and minimizes Netflix, so the picture returns only after closing Edge and replugging.
@@ -1242,7 +1352,8 @@ location: n/a (product behaviour after `systemResumed`, AD-10)
 severity: low
 reason: Cause is outside MediaStation (HDCP authentication through the hub's DP→HDMI converter), and the user workaround (screen straight on the UM760 HDMI port) avoids it: trial 6 re-authenticated HDCP in about 3.4 s. A product mitigation, e.g. releasing the Edge protected output after `systemResumed` when the picture does not return, would be a product change with no test signal (the host cannot see the picture). Not a backlog ticket while the workaround holds.
 owner: none; decided at the next epic-netflix-dpad acceptance: if the user's TV or monitor must stay on a hub (S38 records the connection), Sofia turns this into a backlog story, otherwise it closes as not needed
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: niepotrzebny: decyzja użytkownika w plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S43: „Nie, ekran zostaje wprost na HDMI”. Zamknięte przez PO.
 
 ### DW-145: The 7.33 attribution to the USB-C hub rests on one connection change (hub 4 trials, 3 with the symptom; direct HDMI 2 without), with no A-B-A control back on the hub, no other hub or cable, and an unexplained HDCP level (ProtectionLevel 1 through the hub, 2 direct).
 origin: independent review of 7.33, plan `tickets/epic-netflix-dpad/tickets/bug-ekran-gasnie-z-szumem-po-starcie-netflixa-i-wybudzeniu-plan.md`, Auto Run Result ("Ograniczenia dowodu") and "Wynik"; 2026-11-07 (auto), Sofia
@@ -1250,14 +1361,16 @@ location: n/a (UM760 with the user at the screen; `tools/bug23-monitor.ps1`, tra
 severity: low
 reason: "Outside MediaStation" is supported by trial 2 (Edge alone shows the symptom); only "the hub is the cause" is correlation. The level difference may mean HDCP 1.x through the converter vs 2.x direct; unchecked. A control needs the user at the screen and a restart per cold trial, so it is not worth a session while the direct-HDMI workaround holds. The cold-start variant "symptom on the profiles screen, picture does not return" (2026-11-07 09:59Z) was not reproduced; a repeat with a direct connection reopens 7.33.
 owner: none; only if the symptom returns with the screen on the UM760 HDMI port, or DW-144 becomes a story (the mitigation then needs this control first)
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: niepotrzebny razem z DW-144: ekran wprost na HDMI bez objawu w odbiorze (plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S28, S38, S44).
 
 ### DW-146: Krok 14 `tools/check-netflix-dpad.ps1` czyta strażnika tylko między naciśnięciami, więc przycisk następnego odcinka pokazany w czasie oczekiwań części e i f (do ok. 9 s) albo w drodze powrotnej po przycisku pominięcia może przetrwać swoje odliczanie 5-10 s, zanim krok opuści odtwarzacz.
 origin: przegląd niezależny 7.34, plan `tickets/epic-netflix-dpad/tickets/bug-na-watch-pierwsze-ok-nie-pauzuje-a-strzaki-nie-przewijaja-w-plan.md`, Independent review; 2026-11-07 (auto)
 location: tools/check-netflix-dpad/steps-14-watch-keys.ps1 (części e i f, Restore-WatchPosition, `catch` „nie dotyczy”)
 severity: low
 reason: Strażnik zatrzymuje klik w przycisk, ale nie jego odliczanie. Krok dochodzi do napisów końcowych tylko z `progress-card` najwyżej ok. 50 s przed nimi (przewinięcia przesuwają pozycję do przodu o najwyżej ok. 40 s przed powrotem); we wszystkich dotychczasowych przebiegach `progress-card` był w środku odcinka (t≈3280 s), a przycisk następnego odcinka w kroku 14 nie pokazał się ani razu. Poprawka (czytanie strażnika w długich oczekiwaniach i w drodze powrotnej albo wyjście z odtwarzacza ze strony) dokłada gałęzi do ścieżki, która nie biegła na żywo.
-owner: none; wraca, gdy przebieg kroku 14 pokaże przycisk następnego odcinka (`watch-keys-not-applicable` z `next-episode-seamless-button*`) albo `progress-card` konta stanie blisko napisów
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: przycisk następnego odcinka w kroku 14 się nie pokazał.
+owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca jak w poprzednim `owner`)
 status: open
 
 ### DW-147: Gdy strażnik kroku 14 zobaczy przycisk pominięcia albo następnego odcinka, krok „nie dotyczy” bez względu na to, co produkt robi na OK, więc przebieg bez `-EpisodePrompts` nie sprawdza gałęzi przycisku R5 ani w kroku 14, ani w kroku 15.
@@ -1265,7 +1378,8 @@ origin: przegląd niezależny 7.34, plan `tickets/epic-netflix-dpad/tickets/bug-
 location: tools/check-netflix-dpad/steps-14-watch-keys.ps1 (`catch` „nie dotyczy”)
 severity: low
 reason: R5 pilnują testy Vitest produktu (`web/page/drivers/netflix/watch-prompts.test.ts`; `check-watch-prompt.test.ts` puszcza driver na strażnika), a na żywo krok 15 z `-EpisodePrompts`. Werdykt takiego przebiegu mówi to wprost: „the keys on /watch did not run (... whose branch step 15 checks with -EpisodePrompts)” i „the episode prompts did not run (no -EpisodePrompts)”. Sprawdzenie R5 w kroku 14 bez kosztu dla konta jest możliwe (OK przy przycisku pokazanym przed naciśnięciem: `stopped` >= 1, brak nowego `trustedKeyDispatched`, ring na przycisku), ale przycisk może też pokazać się zaraz po poprawnym `Space`, więc reguła potrzebuje najpierw dowodu na żywo o czasach.
-owner: none; decyzja razem z DW-146 albo przy pierwszym „nie dotyczy” kroku 14 na przycisku na żywo
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: bez zmian w odbiorze epiki 7.
+owner: epic-netflix-stabilization (obserwacja kontroli D-pada; decyzja razem z DW-146)
 status: open
 
 ### DW-148: Po kliku OK w `player-skip-intro` przy wstrzymanym wideo odtwarzacz Netflixa stał, a 8 `trustedKeyDispatched` trzymanej strzałki dało 0 przewinięć (S3, przebieg 2); nie wiadomo, czy to odtwarzacz Netflixa, czy MediaStation.
@@ -1274,7 +1388,8 @@ location: web/page/drivers/netflix/driver.ts:526 (gałąź `prompt.click()` OK)
 severity: medium (unverified)
 reason: Dowody `netflix-dpad-evidence-20261106-222235`. Od 7.34 strażnik kroku 14 zatrzymuje ten klik, więc kontrola nie może już tego pokazać. Rozstrzygnie jeden przebieg z pozycją w czołówce: pauza, OK na przycisku pominięcia, potem strzałki. Kontrola sama nie ustawia takiego stanu konta, a przesunięcie prawdziwego konta w czołówkę to decyzja użytkownika.
 owner: none; Build lead albo odbiór epiki na UM760 decyduje, czy puścić ten scenariusz
-status: open
+status: done 2026-11-09
+resolution: 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S16: po kliku pominięcia czołówki przy pauzie trzymana strzałka w prawo przewijała (27 × `trustedKeyDispatched ArrowRight`, position 328,0 → 359,5 s), więc MediaStation nie blokuje przewijania. Zamknięte przez PO.
 
 ### DW-149: `BrowserHostTests.Smoke_without_watch_fails_at_the_navigation_deadline_and_closes_the_browser` pada w pełnym `dotnet test` na UM760 (`navigationTimeout` zamiast oczekiwanego `errorScreen`), a sam przechodzi.
 origin: przegląd niezależny 7.34, plan `tickets/epic-netflix-dpad/tickets/bug-na-watch-pierwsze-ok-nie-pauzuje-a-strzaki-nie-przewijaja-w-plan.md`, Independent review; 2026-11-07 (auto)
@@ -1290,7 +1405,8 @@ origin: story 7.35, plan `tickets/epic-netflix-dpad/tickets/story-kontrola-d-pad
 location: tools/check-netflix-dpad/steps-11-search.ps1 (Assert-PageSilent before-search); product key hook (InputPolicy.ShouldSwallow) and web/page/runtime/raw-keys.ts
 severity: low
 reason: Evidence netflix-dpad-evidence-20261107-210605 (diagnostic run of 7.34, UM760): step 8 (difference) 0 and `raw-keys-browse` 0, so the 24 events came in steps 3-7; 24 is the delivery count of the held arrow of step 6. The MediaStation hook swallows the arrows in `app`+`web` and raw-keys.ts lets them through only over a text field and on `/watch`, so the code gives no path. 1 of 92 folders before 7.35, 0 in its 7 runs (netflix-dpad-evidence-20261108-010439, -010924, -011404, -025419, -025959, -030445, -030931): 1 of 99. Since 7.35 the problem carries the key breakdown (`[ArrowRight x24; trusted 24; field 0]`) and a `page-keys` record, so the next occurrence shows the key, `isTrusted` and whether the target was a field.
-owner: none; returns with the next `saw keydown` problem of the check, whose breakdown settles the cause
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: bez wystąpienia.
+owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy następnym `saw keydown`)
 status: open
 
 ### DW-151: `FocusEngine.recover` finds the lost ring's row by its index among the rows with `identity`, so a redraw that adds or removes a carousel row above it searches another row, where the same title (Top 10, Continue watching) can take the ring.
@@ -1298,7 +1414,8 @@ origin: independent review of story 7.35, plan `tickets/epic-netflix-dpad/ticket
 location: web/page/runtime/focus.ts (`identityIndex`, `recoverOnce`); web/page/drivers/netflix/driver.ts (`carouselRows`); tools/check-netflix-dpad/page-expressions.ps1 (`msWalkRow` from the positional `data-uia` `carousel-row-section-N`)
 severity: low
 reason: The only live redraw (netflix-dpad-evidence-20261106-222235) re-rendered the page to its first state (cards 289 -> 81), and rows lazily mounted below the ring do not shift its index, so the index matched there. Netflix has no row id known to the driver: `carousel-row-section-N` is positional too. A stable row identity (a list id or the heading) needs a DOM measurement of a redraw with rows changed above the ring. The check's title walk keys its row by the same positional `data-uia`, so the same redraw would give `title distance unknown`, not a false pass.
-owner: none; returns when a redraw with changed rows above the ring is seen live (a `ring-gap` record or a ring on another row after it)
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S10 odbioru epiki 7: ramka po przerysowaniu rzędu nie znikała i nie przeskakiwała.
+owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy przerysowaniu z innymi rzędami nad ringiem)
 status: open
 
 ### DW-152: The title walk of steps 5 and 6 (`$MarkTemplate`) dedups a row's titles by first occurrence in DOM order, so a title listed twice outside a circular row's clone cycle gives wrong steps, and a ring jump between elements of the same title counts as no move.
@@ -1306,7 +1423,8 @@ origin: independent review of story 7.35, plan `tickets/epic-netflix-dpad/ticket
 location: tools/check-netflix-dpad/page-expressions.ps1 (`msWalkStep`); tools/check-netflix-dpad/steps-03-07-browse.ps1 (Assert-TitleStep per key)
 severity: low
 reason: By the decision of 2026-11-07 (Sofia, auto) the same `href` is the same card, so a jump to a clone is invisible to the per-key reads by design; the settled reads still assert `onScreen`, so a ring left on an off-screen clone is red. A row that repeats a title at distant positions (e.g. 1,2,3,1,4) would make a single right count -2 then +3, a false red. Not seen live: the target rows had 9-14 distinct titles with no repeat outside a cycle, and check-title-walk.test.ts covers only aligned cycles.
-owner: none; returns with a `moved N titles, expected 1` problem whose row repeats a title
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: bez wystąpienia.
+owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca z problemem `moved N titles`)
 status: open
 
 ### DW-153: The check's keydown breakdown (`msKeys`) records no modifiers and no `repeat`, and `isTrusted` is true for CDP `Input.dispatchKeyEvent` too, so DW-150 and DW-126 may stay unexplained after their next occurrence.
@@ -1323,7 +1441,8 @@ origin: independent review of story 7.35, plan `tickets/epic-netflix-dpad/ticket
 location: web/page/runtime/focus.ts (`recover`); web/page/drivers/netflix/driver.ts (onTick, onAction); AD-7 bridge messages
 severity: low
 reason: The redraw happened in 2 of 92 runs before 7.35 and in none of its runs, and recovery rests on jsdom fixtures only (DW-128). The check's `ring-gap` record shows only a gap longer than one read. A host log entry needs a new bridge fact or a field on an existing one (a contract change, AD-7), so it is outside a review patch; console.info is not an option, because Assert-PageSilent counts `[MediaStation]` entries.
-owner: none; epic acceptance on UM760 or the next redraw seen live
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S10 odbioru epiki 7 bez widocznego objawu; log odzyskania nadal nie istnieje.
+owner: epic-netflix-stabilization (obserwacja; wpis z logiem odzyskania ringu to zmiana kontraktu AD-7)
 status: open
 
 ### DW-155: W dwóch testach przebiegu smoke z hostem `AdvanceTo` może przesunąć zegar, zanim nowo wysłany ekran dotrze do automatu, więc OK idzie na poprzedni ekran.
@@ -1331,7 +1450,8 @@ origin: przegląd niezależny 7.38, plan `tickets/epic-netflix-dpad/tickets/bug-
 location: tests/MediaStation.Core.Tests/BrowserHostTests.Smoke.cs (`Smoke_picks_the_profile_plays_pauses_backs_out_and_closes_the_browser`: `AdvanceTo` 2 × i 4 × `ActionInterval`; `Smoke_without_the_gate_plays_pauses_backs_out_and_closes_the_one_browser_without_the_profile_step`: 3 × `ActionInterval`)
 severity: low
 reason: Termin, na który te `AdvanceTo` czekają, nastawia tik OK poprzedniego ekranu (`_nextTick = now + ActionInterval`), zanim test wyśle `browse` albo `modal`, więc pod obciążeniem skok zegara może wyprzedzić nowy ekran (ta sama klasa wyścigu co DW-149; plan 7.38 w kryterium 3 mówił inaczej). Dziś wynik się zbiega: OK trafia na `profiles` albo `browse` zamiast na następny ekran, liczba akcji i typy `Evaluates` są te same, a żaden ekran nie dochodzi do `MaxOksPerScreen` (3). Samo czekanie na ekran w `PostedAll` zawęża okno, ale go nie zamyka (runner sprawdza anulowanie w `ReadAsync` przed zdjęciem elementu); pełne domknięcie wymaga punktu zaczepienia w `SmokeRunner` („fakt obsłużony”). Nie widziano porażki.
-owner: none; wpis, który doda asercję na ekran z OK albo zmieni `MaxOksPerScreen`
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: sweep epiki 12 razem z DW-68.
+owner: epic-netflix-stabilization, wpis 10 (Refactor sweep)
 status: open
 
 ### DW-156: Krok 14 kontroli D-pada czasem kończy się problemem `watch-keys-paused-left` (pozycja po strzałce w lewo na pauzie poza oczekiwanym zakresem), bez wpisu DW i bez wyjaśnienia.
@@ -1339,7 +1459,8 @@ origin: przegląd buildu 7.39 (blind 5, medium, defer), plan `tickets/epic-netfl
 location: tools/check-netflix-dpad.ps1, krok 14 (`watch-keys-paused-left`); web/page/drivers/netflix (przewijanie strzałkami na `/watch`)
 severity: medium
 reason: Przebieg `netflix-dpad-evidence-20261108-081957` (UM760, kod gałęzi 7.39, obok pełnych `dotnet test` przeglądu 7.38): `watch-keys-paused-left: t is 3294.209, expected from 3273.209 to 3284.709`, czyli pozycja ok. 10–20 s za zakresem, jakby strzałka w lewo nie zadziałała albo odtwarzanie szło dalej. To samo w `20261031-223856`, `20261031-233446`, `20261106-013906`, `20261106-015734`. 7.39 nie dotyka kroku 14; 7.34 naprawiło pierwsze OK i strzałki w tym kroku, ale ten wariant wraca rzadko. Przy kodzie 1 może trafić do S3 kolejnego odbioru.
-owner: none; Orchestrator decyduje, czy to ticket przed kolejnym odbiorem
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: rozbicie częstości (retro epic-netflix-dpad, wersja 4, S4, A29): na obecnej asercji kroku 14 (od 7.34, foldery dowodów od `20261107-213130` do `20261108-083549`) objaw wystąpił w 1 z 21 przebiegów (`20261108-081957`, obok pełnych `dotnet test` Build 7.38), z `paused=True`, `keydown` 2 → 3 (strzałka dotarła do strony) i `t` po strzałce w lewo równym `t` po prawej (`3294.209`), czyli odtwarzacz nie przewinął; przyczyna nieznana. Cztery starsze foldery to co innego: `20261031-223856` i `-233446` to starsza asercja (powrót do `t0`, okno symetryczne), przy której strzałka w lewo przewinęła o 11,9 i 19,3 s, a przy obecnych granicach oba odczyty mieszczą się w zakresie; `20261106-013906` i `-015734` to kaskada bugu 7.34 (pierwsze OK nie pauzuje), naprawionego. Waga `medium` z „5 wystąpień” była zawyżona (retro P7). Odbiór epiki 7, S3: 3 przebiegi bez tego problemu. Kontrole epiki 12 zapisują w dowodzie, czy objaw wrócił.
+owner: epic-netflix-stabilization (obserwacja kontroli D-pada, krok 14; wykluczenie tylko na poziomie problemu `[14] watch-keys-paused-left`, nie całego kroku)
 status: open
 
 ### DW-157: S3 planu odbioru przyjmuje kod 2 kontroli D-pada tylko z `noGate`/`promptGaps`, a od 7.39 kod 2 daje też `loginGap` kroku 17.
@@ -1347,5 +1468,30 @@ origin: przegląd buildu 7.39 (blind 1, low, defer), plan `tickets/epic-netflix-
 location: _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md:84 (S3)
 severity: low
 reason: Plan odbioru należy do sesji `fp-acceptance` (Notes epiki, 2026-11-07), więc build go nie zmienia. Bez poprawki przebieg z bramką profili po wyczyszczeniu ciasteczek (4 z 72 przebiegów) da w S3 kod 2 z `loginGap`, którego kryterium S3 nie zna.
-owner: sesja `fp-acceptance` przygotowująca kolejny odbiór epiki
+Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru epiki 7 jest wykonany; S3 przebiegu 2 nie miał `loginGap`. Reguła S3 zostaje do przygotowania kolejnego planu, razem z DW-158.
+owner: sesja `fp-acceptance` przygotowująca kolejny plan odbioru (epic-netflix-stabilization)
+status: open
+
+### DW-158: Asercje planu odbioru epic-netflix-dpad dały fałszywe porażki: S18 z kolejnością odwrotną do Expected, S9 z oknem logu, które nie objęło próby, oraz wpisy przez `--exit-code`, bo `fill` nie rozwija skrótu HOME ani liczby z asercji S32.
+origin: odbiór epic-netflix-dpad na UM760, plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`); zamknięcie epiki 2026-11-09 (auto), Sofia
+location: .agents/skills/fp-acceptance (przygotowanie planu i `fill`); tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, S9, S11, S18, S22, S24, S32
+severity: low
+reason: S18: asercja `A check HOME E pagePauseDelivered E pauseResolved --ordered` stawia Home przed pauzą, a Expected i log mówią „pauza potwierdzona przed ekranem głównym” (pauza 54.456Z, `ShowShell` 54.494Z), więc poprawny przebieg dał `fail`. S9: znacznik okna stanął po prezentacji głosem, a użytkownik zaczął próbę wcześniej; w S11, S22 i S24 okno dobrano po fakcie. `fill` nie rozwija skrótu `HOME` (S18, S24) ani nie podstawia liczby wyliczonej z innego wiersza (S32), więc wyniki wpisano przez `--exit-code`. Do tego DW-157 (S3 bez `loginGap`). To dług narzędzia odbioru, nie produktu (zlecenie Orchestratora 2026-11-09); plan odbioru epiki 7 jest wykonany i się go nie zmienia.
+owner: fp-acceptance (przygotowanie planu odbioru epic-netflix-stabilization; poprawka `fill` przez Smithy, jeśli Orchestrator tak zdecyduje)
+status: open
+
+### DW-159: EXPERIENCE nie mówi, jak pilotem dojść na odtwarzaczu Netflixa do kontrolek napisów i języka dźwięku; dziś działają tylko OK, lewo i prawo.
+origin: odbiór epic-netflix-dpad na UM760, plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), uwagi użytkownika przy S10 i S17; zamknięcie epiki 2026-11-09 (auto), Sofia
+location: _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Interaction Primitives („W Netflixie”: na `/watch` klawisze przepuszczane, OK pauza, ←/→ ±10 s), tabela Back
+severity: medium
+reason: Użytkownik: „na odtwarzaczu nie da się pilotem dojść do kontrolek odtwarzacza (napisy, język głosów), działają tylko strzałki w boki do przewijania”. Spec CAP-8 mówi, że D-pad wystarcza do każdej akcji, a decyzja epiki 7 z 2026-10-30 („góra i dół na `watch` nic nie robią”) zapadła bez UX. Wpis 12.9 epic-netflix-stabilization potrzebuje mapowania: który klawisz otwiera kontrolki albo menu dźwięku i napisów, jak chodzi ring, co robi Back w menu i jak to współgra z R5 epiki 7 (OK pauza, przyciski pominięcia) i R18 (ekrany przerywające).
+owner: ux
+status: open
+
+### DW-160: AD-10 nie mówi, co adopcja robi z kioskiem, którego dokument nie jest stroną aplikacji, ani czy coś łagodzi Home i Back z pilota, które w przerwie MediaStation trafiają do przeglądarki.
+origin: odbiór epic-netflix-dpad na UM760, plan odbioru `tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md`, przebieg 2 (UM760, HEAD `8a33bf6`), S29 (pierwsze podejście i powtórzenie) – S31; zamknięcie epiki 2026-11-09 (auto), Sofia
+location: _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-10 („Adopcja”)
+severity: medium
+reason: AD-10 („Adopcja”) zapisuje, że w przerwie nie działa hook LL, więc Home i Back z pilota trafiają do przeglądarki. W odbiorze Home w przerwie otworzył Edge z `about:blank` (pierwsze podejście, słowa użytkownika), a w powtórzeniu przeniósł kiosk Netflixa na `edge://newtab/`; adopcja potraktowała go jak dokument bez PageRuntime (`noRuntime`, reload), strona zgłosiła `error`, a OK na kafelku pokazał stronę startową Edge (S30, S31). Do decyzji: (a) reguła adopcji dla dokumentu spoza originu aplikacji (powrót historią na `/watch`, nawigacja na adres startowy aplikacji albo `Failed` z restartem), na której czeka wpis 12.3; (b) czy przerwę łagodzi produkt (np. flagi albo polityka Edge, które wyłączają klawisze nawigacji przeglądarki w kiosku), tylko szybki restart (`--supervise`, epic-deploy-resilience), czy zostaje udokumentowane zachowanie.
+owner: architecture
 status: open
