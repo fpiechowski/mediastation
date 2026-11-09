@@ -7,5 +7,6 @@
 @{
     'check-dpad-login-step.ps1'   = @('Note', 'Add-Jsonl', 'Save-Evidence')
     'check-dpad-title-steps.ps1'  = @('Note', 'Add-Jsonl')
+    'check-netflix-pause.ps1'     = @('Note', 'Add-Jsonl', 'Wait-For')
     'check-watch-keys-prompt.ps1' = @('Note', 'Add-Jsonl', 'Wait-For', 'Get-RunEntries', 'Send-Key', 'Save-Evidence')
 }
