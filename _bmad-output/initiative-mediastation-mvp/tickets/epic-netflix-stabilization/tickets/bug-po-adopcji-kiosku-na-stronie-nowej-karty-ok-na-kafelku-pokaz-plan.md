@@ -3,7 +3,7 @@ title: 'Adopcja kiosku na dokumencie spoza aplikacji wraca na startUrl (AD-10, D
 type: 'bugfix'
 ticket: '3'
 created: '2026-11-09'
-status: 'built'
+status: done
 baseline_revision: 'd86b9b39550ad6bcc53924663fbc94e5e0c86dda'
 route: 'full'
 route_source: 'auto'
