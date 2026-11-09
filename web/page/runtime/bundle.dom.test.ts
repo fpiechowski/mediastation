@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { playingModel } from '../drivers/netflix/player-model.fixture';
 
 const script = fileURLToPath(new URL('../../scripts/build-page.mjs', import.meta.url));
 const fixturePath = fileURLToPath(new URL('../drivers/netflix/fixtures/browse.html', import.meta.url));
@@ -55,6 +56,9 @@ function backExpressionFor(id: string): string {
     .replace('\\u0022action\\u0022', '\\u0022back\\u0022')
     .replace('{\\u0022key\\u0022:\\u0022up\\u0022}', 'null');
 }
+
+// The measured player model for `/watch/1`: the entry and the `watch…` session that plays it (ticket 12.4).
+const filmModel = () => playingModel('1', { type: 'movie', title: 'Film', id: 1 }, 1);
 
 const windows: Array<{ close(): void }> = [];
 
@@ -424,9 +428,7 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(sent.filter((message) => message.type === 'playback')).toEqual([]);
     expect(sent.map((message) => message.type)).toEqual(['hello', 'screen']);
 
-    (win as unknown as Record<string, unknown>).netflix = {
-      appContext: { state: { playerApp: { getState: () => ({ videoPlayer: { videoMetadata: { 1: { _metadataObject: { video: { type: 'movie', title: 'Film', id: 1 } } } } } }) } } },
-    };
+    (win as unknown as Record<string, unknown>).netflix = filmModel();
     Object.defineProperty(win.document.querySelector('video'), 'readyState', { value: 4 });
 
     await vi.waitFor(() => expect(sent.at(-1)!.type).toBe('playback'), { timeout: 3000, interval: 20 });
@@ -465,9 +467,7 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     const video = win.document.querySelector('video');
     Object.defineProperty(video, 'mediaKeys', { value: mediaKeys });
     Object.defineProperty(video, 'videoHeight', { value: 1080 });
-    w.netflix = {
-      appContext: { state: { playerApp: { getState: () => ({ videoPlayer: { videoMetadata: { 1: { _metadataObject: { video: { type: 'movie', title: 'Film', id: 1 } } } } } }) } } },
-    };
+    w.netflix = filmModel();
 
     await vi.waitFor(() => expect(sent.some((message) => message.type === 'media')).toBe(true), { timeout: 3000, interval: 20 });
     expect(sent.filter((message) => message.type === 'media')).toStrictEqual([
@@ -497,9 +497,7 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     Object.defineProperty(video, 'mediaKeys', { value: mediaKeys });
     Object.defineProperty(video, 'videoHeight', { value: 0 });
     Object.defineProperty(video, 'error', { value: { code: 3, message: 'DRM' } });
-    w.netflix = {
-      appContext: { state: { playerApp: { getState: () => ({ videoPlayer: { videoMetadata: { 1: { _metadataObject: { video: { type: 'movie', title: 'Film', id: 1 } } } } } }) } } },
-    };
+    w.netflix = filmModel();
 
     // To samo zdarzenie `error` budzi oba obserwatory; timer nie zdąży między przypisaniem a wysyłką.
     video.dispatchEvent(new win.Event('error'));

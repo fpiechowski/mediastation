@@ -19,7 +19,7 @@
          profile, and waits for /browse with cards. A login form or the limit screen ends the run with code 2. No `progress-card` is code 2.
       2. Different `jbv` of `progress-card`, from the end of the list, /watch/<jbv> by `location.assign`, with /browse between them, so
          `history.back()` never reopens a title. After each one, up to -FactSeconds for a `pagePlayback` with `state: playing`.
-         The first of a kind is compared with the model and the address, in variables. A title of a kind already known, an
+         The first of a kind is compared with the model entry of the `watch...` player session, in variables (the driver's rule, DW-170). A title of a kind already known, an
          episode too close to its end for the play below, or an episode whose first fact has no duration, so its position may not be
          where it started and the way back could overwrite the account's: `video.pause()` and the next one. Stops at one episode and one film, or after -MaxTitles.
       3. On the episode: -PlaySeconds of play and two facts `playing` 25-35 s apart. `video.pause()`: one `paused` within 3 s.
@@ -338,14 +338,36 @@ function Test-WholeFromOne {
     return (Test-Number $Value) -and [double]$Value -ge 1 -and [math]::Floor([double]$Value) -eq [double]$Value
 }
 
-# The model of the measurement, in the main world. The result stays in variables: it names a title.
+# The model of the measurement, in the main world, by the driver's rule (`playingTitleId` and `playbackInfo` in
+# web/page/drivers/netflix/driver.ts, AD-6 "Metadane `playback`"): the entry is the one of the title that the `watch...` player session
+# plays, and the id in the address only gates `/watch/<id>`. `sessionId` is that title, null without a `watch...` session that knows it
+# or with two of them naming different titles. `soleType` is the `type` of the only entry of the model, read without the session API,
+# so a change of that API still shows as a playing video with a known model and no fact. The result stays in variables: it names a title.
 $ModelExpression = @'
 (() => {
   const id = (location.pathname.match(/\/watch\/(\d+)/) || [])[1] || '';
   const el = document.querySelector('video');
-  const facts = { addressId: id, type: null, title: null, modelId: null, video: !!el, paused: el ? el.paused : null, t: el ? el.currentTime : null, d: el && Number.isFinite(el.duration) ? el.duration : null };
+  const facts = { addressId: id, sessionId: null, type: null, title: null, modelId: null, soleType: null, video: !!el, paused: el ? el.paused : null, t: el ? el.currentTime : null, d: el && Number.isFinite(el.duration) ? el.duration : null };
+  let app = null;
   try {
-    const video = window.netflix.appContext.state.playerApp.getState().videoPlayer.videoMetadata[id]._metadataObject.video;
+    app = window.netflix.appContext.state.playerApp;
+    const entries = Object.values(app.getState().videoPlayer.videoMetadata);
+    if (entries.length === 1) facts.soleType = entries[0]._metadataObject.video.type;
+  } catch (e) { }
+  try {
+    const v = app.getAPI().videoPlayer;
+    let found = null;
+    for (const s of v.getAllPlayerSessionIds()) {
+      if (typeof s !== 'string' || s.indexOf('watch') !== 0) continue;
+      const m = v.getVideoPlayerBySessionId(s)?.getMovieId?.();
+      const movie = typeof m === 'number' ? String(m) : typeof m === 'string' && m.trim() !== '' ? m : null;
+      if (movie === null) continue;
+      if (found !== null && found !== movie) { found = null; break; }
+      found = movie;
+    }
+    facts.sessionId = found;
+    if (id === '' || found === null) return JSON.stringify(facts);
+    const video = app.getState().videoPlayer.videoMetadata[found]._metadataObject.video;
     facts.type = video.type;
     facts.title = video.title;
     facts.modelId = String(video.id);
@@ -366,6 +388,7 @@ function Get-Model {
     try {
         $model = (Invoke-PageEvaluate -Expression $ModelExpression) | ConvertFrom-Json
         Add-Secret $model.addressId
+        Add-Secret $model.sessionId
         Add-Secret $model.title
         Add-Secret $model.modelId
         return $model
@@ -419,13 +442,14 @@ function Test-Fact {
     if (-not (Test-Number $data.duration) -or [double]$data.duration -le 0) { Problem "${Step}: duration is not > 0" }
     if ([string]::IsNullOrWhiteSpace([string]$data.title)) { Problem "${Step}: no title" }
 
-    # The address changes from the series to the episode after the start of the player.
+    # The fact names the title of the `watch...` session, not the address: a /watch loaded from its address keeps the series id in the
+    # address, while the session and the only entry of the model are the episode (measurement 2026-11-09, DW-135, DW-170).
     $script:lastModel = $null
-    [void](Wait-For -Seconds 10 -Condition { $script:lastModel = Get-Model; $null -ne $script:lastModel -and $script:lastModel.addressId -ceq [string]$data.videoId -and $script:lastModel.title -ceq [string]$data.title })
+    [void](Wait-For -Seconds 10 -Condition { $script:lastModel = Get-Model; $null -ne $script:lastModel -and $script:lastModel.sessionId -ceq [string]$data.videoId -and $script:lastModel.title -ceq [string]$data.title })
     $model = $script:lastModel
-    $sameAddress = $null -ne $model -and $model.addressId -ceq [string]$data.videoId
+    $sameSession = $null -ne $model -and $model.sessionId -ceq [string]$data.videoId
     $sameTitle = $null -ne $model -and $model.title -ceq [string]$data.title
-    if (-not $sameAddress) { Problem "${Step}: videoId differs from the id in the address" }
+    if (-not $sameSession) { Problem "${Step}: videoId differs from the title of the watch... session" }
     if (-not $sameTitle) { Problem "${Step}: title differs from the model" }
 
     if ($Kind -ceq 'episode') {
@@ -440,7 +464,7 @@ function Test-Fact {
             if ($null -ne $data.$name) { Problem "${Step}: $name is not null on a film" }
         }
     }
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Step; kind = $data.kind; state = $data.state; durationKnown = ([double]$data.duration -gt 0); sameAddress = $sameAddress; sameTitle = $sameTitle; season = (Test-WholeFromOne $data.season); episode = (Test-WholeFromOne $data.episode); lastInSeasonBool = ($data.lastInSeason -is [bool]) })
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Step; kind = $data.kind; state = $data.state; durationKnown = ([double]$data.duration -gt 0); sameSession = $sameSession; sameTitle = $sameTitle; season = (Test-WholeFromOne $data.season); episode = (Test-WholeFromOne $data.episode); lastInSeasonBool = ($data.lastInSeason -is [bool]) })
 }
 
 function Get-Since {
@@ -451,7 +475,7 @@ function Get-Since {
 
 function Test-Playing {
     # Step 3 on the episode that is playing; $Mark points before its first fact.
-    param($App, [int]$Mark, [string]$AddressId)
+    param($App, [int]$Mark, [string]$VideoId)
     $started = Get-Timestamp (Get-Playback -App $App | Select-Object -Skip $Mark | Where-Object { $_.data.state -ceq 'playing' } | Select-Object -First 1)
     $remaining = $PlaySeconds - ([DateTimeOffset]::UtcNow - $started).TotalSeconds
     if ($remaining -gt 0) { Start-Sleep -Seconds ([math]::Ceiling($remaining)) }
@@ -484,7 +508,7 @@ function Test-Playing {
     if (($afterPause -join ',') -cne 'paused') { Problem "pause: facts [$($afterPause -join ', ')] within 3 s, expected one paused" }
     if (($afterResume -join ',') -cne 'playing') { Problem "resume: facts [$($afterResume -join ', ')] within 3 s, expected one playing" }
     $model = Get-Model
-    if ($null -eq $model -or $model.addressId -cne $AddressId) { Problem 'play: the address is another episode, so the account needs checking' }
+    if ($null -eq $model -or $model.sessionId -cne $VideoId) { Problem 'play: the watch... session plays another episode, so the account needs checking' }
 }
 
 function Restore-Position {
@@ -625,7 +649,8 @@ try {
         $fact = Wait-PlayingFact -App $app -Mark $mark
         if ($null -eq $fact) {
             $model = Get-Model
-            $wouldReport = $null -ne $model -and @('movie', 'show') -ccontains $model.type -and $model.video -eq $true -and $model.paused -eq $false
+            # `soleType` too: a playing title with one entry of a known type and no fact is a miss also when the session API is gone.
+            $wouldReport = $null -ne $model -and (@('movie', 'show') -ccontains $model.type -or @('movie', 'show') -ccontains $model.soleType) -and $model.video -eq $true -and $model.paused -eq $false
             Note ("title {0}: no fact in {1} s, model type known and video playing: {2}" -f $visited, $FactSeconds, $wouldReport)
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'title'; visited = $visited; fact = $false; videoPlayingWithModel = $wouldReport })
             if ($wouldReport) { Problem "title ${visited}: no pagePlayback within ${FactSeconds}s while the video plays and the model is known" }
@@ -664,8 +689,8 @@ try {
         # 3. Only the episode plays longer, and it goes back to where it started.
         $episodeDone = $true
         Note '=== 3. play, pause, resume ==='
-        $address = [string]$fact.known.data.videoId
-        try { Test-Playing -App $app -Mark $mark -AddressId $address }
+        $videoId = [string]$fact.known.data.videoId
+        try { Test-Playing -App $app -Mark $mark -VideoId $videoId }
         finally { Restore-Position -Start $start }
         Note '=== 4. final fact ==='
         $finalFound = Measure-FinalFact -App $app
