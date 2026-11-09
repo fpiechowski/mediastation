@@ -862,6 +862,7 @@ public class CoreMessageContractTests
                 "minimize-window.schema.json",
                 "mute-process-tree.schema.json",
                 "orchestrator-started.schema.json",
+                "page-action-result.schema.json",
                 "page-action.schema.json",
                 "page-back-answered.schema.json",
                 "page-back-result.schema.json",

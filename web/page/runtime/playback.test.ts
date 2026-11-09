@@ -44,7 +44,7 @@ function setUp(initial: PlaybackInfo | null = FILM, video: Partial<FakeVideo> | 
     if (info instanceof Error) throw info;
     return info;
   });
-  const driver: ServiceDriver = { onAction: () => {}, onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false, playbackInfo };
+  const driver: ServiceDriver = { onAction: () => 'none', onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false, playbackInfo };
   let sendError: Error | null = null;
   watchPlayback(win, driver, (playback) => {
     if (sendError !== null) throw sendError;
@@ -519,7 +519,7 @@ describe('runtime: start obserwatora', () => {
   }
 
   // Rozpoznany ekran: termin nierozpoznanego ekranu nie zostaje jako timer.
-  const baseDriver: ServiceDriver = { onAction: () => {}, onBack: () => true, recognizeScreen: () => ({ name: 'watch', root: false }), onScreen: () => {}, passesRawKeys: () => false };
+  const baseDriver: ServiceDriver = { onAction: () => 'none', onBack: () => true, recognizeScreen: () => ({ name: 'watch', root: false }), onScreen: () => {}, passesRawKeys: () => false };
   const playbackEvents = (document: { addEventListener: ReturnType<typeof vi.fn> }) => document.addEventListener.mock.calls.filter(([type]) => type === 'playing');
 
   it('driver bez `playbackInfo`: bez timera i nasłuchu', () => {

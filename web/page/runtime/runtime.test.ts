@@ -339,6 +339,7 @@ describe('PageRuntime: wybór drivera', () => {
     const runtime = start(config, win, {
       netflix: driverWith((_key, api) => {
         seen.push(api.document, 'viewportWidth' in api);
+        return 'none';
       }),
     })!;
 
@@ -352,7 +353,7 @@ describe('PageRuntime: wybór drivera', () => {
 
 describe('PageRuntime: `trustedKey` w API drivera', () => {
   const pressing = (key: string): ServiceDriver => ({
-    onAction: (_key, api) => api.trustedKey(key),
+    onAction: (_key, api) => (api.trustedKey(key), 'player'),
     onBack: () => true,
     recognizeScreen: () => null,
     onScreen: () => {},
@@ -367,7 +368,7 @@ describe('PageRuntime: `trustedKey` w API drivera', () => {
 
     expect(runtime.deliver(action)).toBe('handled');
 
-    expect(parsed(binding)).toEqual([hello, { v: 1, type: 'trustedKey', id: null, payload: { key: 'Escape' } }]);
+    expect(parsed(binding)).toEqual([hello, { v: 1, type: 'trustedKey', id: null, payload: { key: 'Escape' } }, { v: 1, type: 'actionResult', id: 'a-1', payload: { target: 'player' } }]);
   });
 
   it('nie używa `this`, więc driver może je wyjąć z API', () => {
@@ -376,7 +377,7 @@ describe('PageRuntime: `trustedKey` w API drivera', () => {
     const runtime = start(config, win, {
       netflix: {
         ...pressing('Space'),
-        onAction: (_key, { trustedKey }) => trustedKey('Space'),
+        onAction: (_key, { trustedKey }) => (trustedKey('Space'), 'player'),
       },
     })!;
 
@@ -388,7 +389,7 @@ describe('PageRuntime: `trustedKey` w API drivera', () => {
 
 describe('PageRuntime: handler back', () => {
   const back = (id: string, payload: unknown = null) => JSON.stringify({ v: 1, type: 'back', id, payload });
-  const driverWith = (onBack: ServiceDriver['onBack']): ServiceDriver => ({ onAction: () => {}, onBack, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false });
+  const driverWith = (onBack: ServiceDriver['onBack']): ServiceDriver => ({ onAction: () => 'none', onBack, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false });
 
   it.each([true, false])('driver odpowiada %s: jedno backResult z tym samym id, a w konsoli nic', (handled) => {
     const win = fakeWindow();
@@ -483,7 +484,7 @@ describe('PageRuntime: handler back', () => {
 
   describe('znacznik przeładowania przy starcie', () => {
     const PENDING = JSON.stringify({ path: '/watch/1', at: 0, pending: true });
-    const holding: ServiceDriver = { onAction: () => {}, onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false, holdsPause: () => true };
+    const holding: ServiceDriver = { onAction: () => 'none', onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false, holdsPause: () => true };
 
     function withMark(inFrame = false) {
       const win = fakeWindow(false, inFrame);
@@ -527,7 +528,7 @@ describe('PageRuntime: handler back', () => {
     const apis: unknown[] = [];
     const runtime = start(config, win, {
       netflix: {
-        onAction: (_key, api) => apis.push(api),
+        onAction: (_key, api) => (apis.push(api), 'none'),
         onBack: (api) => {
           apis.push(api);
           return true;
@@ -582,7 +583,7 @@ describe('PageRuntime: handlery `pause` i `resume`', () => {
     };
     const win = withVideo(fakeWindow(), video as unknown as HTMLVideoElement);
     const binding = attach(win);
-    const runtime = start(config, win, { netflix: { onAction: () => {}, onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false } })!;
+    const runtime = start(config, win, { netflix: { onAction: () => 'none', onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false } })!;
 
     expect(runtime.deliver(deliver('pause', 'p-1'))).toBe('error');
 
@@ -614,7 +615,7 @@ describe('PageRuntime: handlery `pause` i `resume`', () => {
     };
     const runtime = start(config, win, {
       netflix: {
-        onAction: (key) => order.push(`driver ${key}`),
+        onAction: (key) => (order.push(`driver ${key}`), 'none'),
         onBack: () => true,
         recognizeScreen: () => null,
         onScreen: () => {},
@@ -637,7 +638,7 @@ describe('PageRuntime: `prepareClose`', () => {
   const MARK = 'ms-close-ready';
   const deliverClose = (id: string) => JSON.stringify({ v: 1, type: 'prepareClose', id, payload: null });
   const driver = (closePath?: ServiceDriver['closePath'], recognize: ServiceDriver['recognizeScreen'] = () => ({ name: 'browse', root: true })): ServiceDriver => ({
-    onAction: () => {},
+    onAction: () => 'none',
     onBack: () => true,
     recognizeScreen: recognize,
     onScreen: () => {},
@@ -811,7 +812,7 @@ describe('PageRuntime: `textFocus` i `osk`', () => {
   const BROWSE = { name: 'browse', root: true } as const;
 
   function driver(overrides: Partial<ServiceDriver> = {}): ServiceDriver {
-    return { onAction: () => {}, onBack: () => true, recognizeScreen: () => BROWSE, onScreen: () => {}, passesRawKeys: () => false, ...overrides };
+    return { onAction: () => 'none', onBack: () => true, recognizeScreen: () => BROWSE, onScreen: () => {}, passesRawKeys: () => false, ...overrides };
   }
 
   const fire = (win: FakeWindow, type: string, event: object) => {
@@ -1107,7 +1108,7 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
   const KEY_EVENTS = ['keydown', 'keypress', 'keyup'];
   const POINTER_EVENTS = ['mousemove', 'mousedown', 'wheel'];
   const listening = (win: FakeWindow, types: string[]) => win.listening.filter(({ type }) => types.includes(type)).map(({ type }) => type);
-  const driver = (passesRawKeys: ServiceDriver['passesRawKeys'] = () => false): ServiceDriver => ({ onAction: () => {}, onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys });
+  const driver = (passesRawKeys: ServiceDriver['passesRawKeys'] = () => false): ServiceDriver => ({ onAction: () => 'none', onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys });
 
   class FakeSheet {
     disabled = false;

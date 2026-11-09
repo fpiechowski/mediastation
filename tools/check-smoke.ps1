@@ -18,7 +18,10 @@
          non-empty `keySystem`, `maxHeight >= 1080` and the steps of its `profileGate`, and `stop {exitCode: 0}`; the
          `appLaunch` is followed by its completed `windowCommand ActivateWindow` (in any order with `pageHello`), no process is left on `profiles\netflix` and there is
          no `warn` or `error`. A screenshot is taken as soon as the check sees the first `pageScreen watch` of the run (the
-         video area of DRM content may be black).
+         video area of DRM content may be black). A run that fails with `navigationStuck` or `navigationTimeout` gets one more
+         problem naming its `lastScreen` and the `target` of every `pageActionResult` of the last screen visit, which starts at
+         the last `pageScreen` that differs from the one before it (what each OK on that screen hit, a kind of element only:
+         no titles, addresses or account data).
     Netflix sometimes skips the profile gate (remembered profile), and the gate comes back unpredictably on Netflix's side:
     neither a restart alone, nor a session through `/watch` and `prepareClose`, nor a 35 min pause restored it (17 starts,
     UM760, 2026-11-05). The user decided (2026-11-05) that such a run passes without the `profile` step:
@@ -248,6 +251,22 @@ function Find-Sequence {
     return $previous
 }
 
+function Get-LastScreenTargets {
+    # The `target` of every `pageActionResult` of the last screen visit of the run, in log order: what the OKs on the screen the
+    # run ended on hit. The visit starts at the last `pageScreen`, skipping back over a `pageScreen` equal (name and root) to the one
+    # before it, because SmokeFlow ignores such a repeat and keeps counting the OKs of that visit. Only the kind of element leaves
+    # the page (AD-6), so nothing else is read.
+    param([object[]]$Entries)
+    $screens = @(for ($i = 0; $i -lt $Entries.Count; $i++) { if ($Entries[$i].msg -ceq 'pageScreen') { $i } })
+    $from = 0
+    if ($screens.Count -gt 0) {
+        $k = $screens.Count - 1
+        while ($k -gt 0 -and $Entries[$screens[$k]].data.name -ceq $Entries[$screens[$k - 1]].data.name -and $Entries[$screens[$k]].data.root -eq $Entries[$screens[$k - 1]].data.root) { $k-- }
+        $from = $screens[$k] + 1
+    }
+    return , @(for ($i = $from; $i -lt $Entries.Count; $i++) { if ($Entries[$i].msg -ceq 'pageActionResult') { [string]$Entries[$i].data.target } })
+}
+
 function Test-LiveRun {
     # One live `--smoke netflix` run as step `live run <n>`; returns $false when the account makes the next run pointless.
     param([int]$Index)
@@ -346,6 +365,12 @@ function Test-LiveRun {
         if ([string]::IsNullOrWhiteSpace([string]$report.keySystem)) { $found.Add('smokeReport has no keySystem') }
         if ($null -eq $report.maxHeight -or [int]$report.maxHeight -lt 1080) { $found.Add("smokeReport maxHeight '$($report.maxHeight)', expected >= 1080") }
         if ($report.passed -eq $true -and $gateValue -cne 'shown' -and $gateValue -cne 'skipped') { $found.Add("smokeReport profileGate '$gateValue', expected shown or skipped") }
+        if ($report.failure -ceq 'navigationStuck' -or $report.failure -ceq 'navigationTimeout') {
+            $targets = Get-LastScreenTargets -Entries $entries
+            $detail['okTargets'] = $targets
+            $listed = if ($targets.Count -gt 0) { $targets -join ',' } else { 'no pageActionResult' }
+            $found.Add("$($report.failure) on lastScreen '$($report.lastScreen)': OK targets on that screen [$listed]")
+        }
     }
     if ($null -eq $script:shot) {
         if ($null -ne $script:shotError) { $found.Add("the screenshot while watching failed: $($script:shotError)") }

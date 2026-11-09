@@ -49,13 +49,13 @@ public partial class SmokeFlowTests
     [InlineData(PageScreenName.Browse)]
     [InlineData(PageScreenName.Modal)]
     [InlineData(PageScreenName.Title)]
-    public void Screen_that_stays_after_three_oks_is_stuck(PageScreenName name)
+    public void Screen_that_stays_after_six_oks_is_stuck(PageScreenName name)
     {
         var run = ToNavigating();
         long first = 4;
         if (name != PageScreenName.Profiles)
         {
-            // Po bramce, jak w zwykłym przebiegu; bez bramki przebieg utyka tak samo (Browse_that_stays_after_three_oks_without_the_gate_is_stuck).
+            // Po bramce, jak w zwykłym przebiegu; bez bramki przebieg utyka tak samo (Browse_that_stays_after_six_oks_without_the_gate_is_stuck).
             run.Handle(Screen(PageScreenName.Profiles));
             run.Advance(SmokeFlow.ActionInterval);
             AssertSent(run, Ok(4));
@@ -64,15 +64,37 @@ public partial class SmokeFlowTests
 
         run.Handle(Screen(name));
 
-        run.Advance(3 * SmokeFlow.ActionInterval);
-        AssertSent(run, Ok(first), Ok(first + 1), Ok(first + 2));
+        run.Advance(6 * SmokeFlow.ActionInterval);
+        AssertSent(run, Ok(first), Ok(first + 1), Ok(first + 2), Ok(first + 3), Ok(first + 4), Ok(first + 5));
         run.Advance(SmokeFlow.ActionInterval - Ms);
         AssertSent(run);
         run.Advance(Ms);
 
         var report = FailedAndStopped(run, "navigationStuck");
         Assert.Equal(ProtocolName(name), report.LastScreen);
-        Assert.Equal(3, SmokeFlow.MaxOksPerScreen);
+        Assert.Equal(6, SmokeFlow.MaxOksPerScreen);
+    }
+
+    // Ticket 12.1: on a slow Netflix the first OK finds no card, the second rings the card, the third clicks it, and the modal comes
+    // only 7 s later, after the `/graphql` reply. Three OKs per screen ended in `navigationStuck` at 12 s; six let the run go on.
+    [Fact]
+    public void Modal_7_s_after_the_ok_on_a_card_still_comes_within_the_screen_budget()
+    {
+        var run = ToNavigating();
+        run.Handle(Screen(PageScreenName.Browse));
+        run.Advance(3 * SmokeFlow.ActionInterval);
+        AssertSent(run, Ok(4), Ok(5), Ok(6));
+
+        run.Advance(TimeSpan.FromSeconds(7));
+        AssertSent(run, Ok(7), Ok(8));
+        run.Handle(Screen(PageScreenName.Modal));
+        run.Advance(SmokeFlow.ActionInterval);
+        AssertSent(run, Ok(9));
+        run.Handle(Screen(PageScreenName.Watch));
+
+        Assert.DoesNotContain(run.Sent, command => command is StopApp);
+        Assert.Null(run.Report);
+        Assert.Equal(run.Now + SmokeFlow.PlaybackTimeout, run.WakeAt);
     }
 
     [Fact]

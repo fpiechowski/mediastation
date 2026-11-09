@@ -165,7 +165,7 @@ function setUp(options: { info?: PlaybackInfo | null | Error; video?: Partial<Fa
     },
   };
   const driver: ServiceDriver = {
-    onAction: () => {},
+    onAction: () => 'none',
     onBack: () => true,
     recognizeScreen: () => null,
     onScreen: () => {},
@@ -412,7 +412,7 @@ describe('start: łatka i obserwator `media`', () => {
   }
 
   const driver = (playbackInfo?: ServiceDriver['playbackInfo']): ServiceDriver => ({
-    onAction: () => {},
+    onAction: () => 'none',
     onBack: () => true,
     recognizeScreen: () => null,
     onScreen: () => {},
