@@ -3,7 +3,7 @@ name: MediaStation
 description: Ciemny 10-foot UI na TV 1920×1080 w kanonie Google TV / Apple TV — kafelki aplikacji, wiersz „Do oceny”, biały fokus widoczny z kanapy.
 status: final
 created: 2026-10-16
-updated: 2026-10-27
+updated: 2026-11-09
 sources:
   - ../brief-mediastation/brief-mediastation.md
   - ../brief-mediastation/addendum.md
@@ -144,6 +144,14 @@ components:
     scale: 1
     shadow: none
     note: 'PageRuntime w Netflixie. Biały obrys vs ciemne tła Netflixa ≥ 18.4:1; ciemna obwódka vs jasny artwork (#E6E6E6–#FFFFFF) 15.3–19.0:1 — na każdym tle jeden z dwóch pierścieni ma ≥ 3:1.'
+  focus-ring-injected-inset:
+    outline: '5px {colors.focus} do środka, od krawędzi pozycji'
+    halo: '3px {colors.focus-halo} do środka, pod białym pasem'
+    css: 'box-shadow: inset 0 0 0 5px {colors.focus}, inset 0 0 0 8px {colors.focus-halo}'
+    radius: 'jak {components.focus-ring-injected}'
+    scale: 1
+    shadow: none
+    note: 'Wariant PageRuntime dla pozycji, której kontener przycina zewnętrzny pierścień (przewijana lista, np. panel dźwięku i napisów na watch; EXPERIENCE W9, DW-159, 2026-11-09 (auto)). Te same pasy w tej samej kolejności od krawędzi: biały styka się z tłem poza pozycją, ciemny z jej wnętrzem, więc na każdym tle jeden z pasów ma ≥ 3:1. Bez zmiany układu. Tło panelu Netflixa mierzy wpis 12.9.'
   input-active:
     caret: '{colors.text}'
     underline: '2px solid {colors.text-2}'
@@ -450,6 +458,7 @@ Głębia ma dwa poziomy — spoczynek i lift kafelka; pozostałe pozycje to wari
 - **Fokus kafelka w shellu:** `{components.focus-ring}` — biały obrys 5px, `scale(1.08)`, cień `{components.elevation-lift}`. To jedyny „lift” w systemie.
 - **Fokus małych kontrolek w shellu i OSK:** `{components.focus-pill}` — odwrócona pigułka (białe wypełnienie, tekst `{colors.focus-ink}`), bez skali i bez cienia.
 - **Fokus w Netflixie (PageRuntime):** `{components.focus-ring-injected}` — biały obrys 5px + ciemna obwódka 3px `{colors.focus-halo}`, promień elementu Netflixa (fallback `{rounded.injected-fallback}`), **bez skali** (nie ruszamy layoutu cudzej strony) i bez cienia.
+- **Fokus w przewijanej liście Netflixa:** `{components.focus-ring-injected-inset}` — te same pasy rysowane do środka pozycji, gdy kontener przycina zewnętrzny pierścień (panel dźwięku i napisów na `watch`, `EXPERIENCE.md` W9). Ring widać z czterech stron pozycji.
 - **Pole w Netflixie przy otwartej OSK:** `{components.input-active}` — kursor tekstowy + linia 2px `{colors.text-2}`, bez ringu; jedyny fokus jest na klawiszu OSK.
 - **Nakładki (OSK, AppMenu):** panel `{colors.surface}` nad treścią; scrim pod AppMenu.
 
@@ -473,7 +482,7 @@ Obrys fokusu przyjmuje promień elementu (`outline-offset: 0`) — w shellu i w 
 
 | Komponent | Anatomia i wygląd | Stany wizualne |
 |---|---|---|
-| **Focus ring** (`focus-ring`, `focus-pill`, `focus-ring-injected`, `input-active`) | Patrz Elevation & Depth (wszystkie warianty fokusu) | Patrz Elevation & Depth |
+| **Focus ring** (`focus-ring`, `focus-pill`, `focus-ring-injected`, `focus-ring-injected-inset`, `input-active`) | Patrz Elevation & Depth (wszystkie warianty fokusu) | Patrz Elevation & Depth |
 | **Tile** (`tile`, `tile-focused`, `tile-meta`) | 544×306, `{rounded.tile}`, gradient 160° od `{colors.tile-gradient-top}`, wordmark aplikacji `{typography.tile-mark}` na środku; pod spodem nazwa + linia stanu | Spoczynek: nazwa `{typography.tile-name-unfocused}`, `{colors.text-3}`. Fokus: ring, nazwa `{typography.tile-name}`, `{colors.text}`. Stany cyklu życia → chip + linia stanu (tabela niżej). Przykłady: [`mockups/key-home-video.html`](mockups/key-home-video.html) (Background), [`mockups/key-home-failed-appmenu.html`](mockups/key-home-failed-appmenu.html) (Failed, Starting) |
 | **Chip** (`chip`, `chip-*`) | Pigułka 44px w lewym dolnym rogu kafelka (inset 24px), tło `{colors.scrim}`, ikona 22px z **Material Symbols Rounded** + krótki tekst | Tylko krótka etykieta; pełny komunikat idzie do linii stanu (tabela niżej) |
 | **State dot** (`state-dot`) | Kropka 10px `{colors.accent}` przed linią stanu kafelka | Tylko Background („W tle · …”) |
