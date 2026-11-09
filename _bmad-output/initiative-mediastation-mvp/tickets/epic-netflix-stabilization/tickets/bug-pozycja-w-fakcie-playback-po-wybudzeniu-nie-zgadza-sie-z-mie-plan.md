@@ -3,7 +3,7 @@ title: 'Pozycja w fakcie `playback` po wybudzeniu: odczyt S26–S27 i przebieg z
 type: 'bugfix'
 ticket: '5'
 created: '2026-11-09'
-status: 'built'
+status: done
 baseline_revision: '3f3d259df0229eb412d72696cee634b43a47f7d2'
 route: 'oneshot'
 route_source: 'auto'
