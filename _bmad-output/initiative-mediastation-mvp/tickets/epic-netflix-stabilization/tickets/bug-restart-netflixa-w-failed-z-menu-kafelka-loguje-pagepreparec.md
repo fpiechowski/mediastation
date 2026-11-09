@@ -19,14 +19,14 @@ Restart Netflixa z menu kafelka po nieudanej adopcji zostawił w logu dwa ostrze
 
 ## Reproduction
 
-1. UM760, build z `8a33bf6`, Netflix w `Failed` po adopcji kiosku na `edge://newtab/` (jak w 3).
+1. UM760, build z `8a33bf6`, Netflix w `Failed` po adopcji kiosku na `edge://newtab/` (jak w 3). Po 3 ta sama adopcja zwykle wraca na `startUrl`, więc `Failed` bez sesji daje tam brak `hello` albo `pageNavigateFailed` po nawigacji adopcji (AD-10, „Dokument spoza aplikacji”, „Dalej”); w teście host bez odpowiedzi strony po nawigacji.
 2. Długie OK na kafelku, „Uruchom ponownie”.
 3. Actual (odbiór epiki 7, S42, 2026-11-08 21:51:01Z): `warn pagePrepareCloseDropped reason=noSession`, `warn closeResolved outcome=dropped reason=noSession`, potem zwykły restart.
 4. Expected: zamknięcie z powodem `noSession` bez `warn`, gdy aplikacja jest w `Failed` albo nie ma sesji strony z innego oczekiwanego powodu.
 
 ## Cause Hypothesis
 
-Ścieżka zamknięcia traktuje każdy brak sesji strony jak nieudane dostarczenie i loguje go na `warn`, bez względu na stan aplikacji. Po 3 stan po adopcji może się zmienić (np. `Failed` bez sesji staje się zwykłym przypadkiem), więc wpis czeka na 3.
+Ścieżka zamknięcia traktuje każdy brak sesji strony jak nieudane dostarczenie i loguje go na `warn`, bez względu na stan aplikacji. Po 3 stan po adopcji się zmienia: AD-10 (2026-11-09) zostawia `Failed` bez sesji tylko na brak `hello` po nawigacji adopcji, więc ścieżka zostaje, ale rzadsza; wpis czeka na 3.
 
 ## Acceptance Criteria
 
@@ -45,10 +45,14 @@ Restart Netflixa z menu kafelka po nieudanej adopcji zostawił w logu dwa ostrze
 4. **Or: no change is needed, with proof**
    **Given** the reproduction after 3
    **When** it is run on the current code
-   **Then** the warnings no longer appear (np. 3 usunął stan `Failed` bez sesji), with the evidence recorded in Notes — this supersedes 1–3
+   **Then** the warnings no longer appear on any path to `Failed` bez sesji, także po braku `hello` po nawigacji adopcji, with the evidence recorded in Notes — this supersedes 1–3
 
 ## References
 
 - parent — _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-stabilization/epic-netflix-stabilization.md, Requirements R4
 - acceptance — _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, „Wyniki: przebieg 2”, S42
-- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-10, AD-14
+- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-10 („Adopcja” → „Dokument spoza aplikacji”, „Dalej”), AD-14
+
+## Notes
+
+- Decision (2026-11-09 (auto), Sofia, replan po `f6a4398`): AD-10 dała `Failed` po adopcji dokumentu spoza aplikacji tylko przy braku `hello` albo błędzie nawigacji, na końcu `cdpReconnectTimeout`; reprodukcja i kryterium 4 wskazują tę ścieżkę. Kryteria 1–3 i zależność od 3 bez zmian.
