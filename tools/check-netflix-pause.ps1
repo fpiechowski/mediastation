@@ -49,10 +49,10 @@
      8e. The same on a hidden page: the probe deletes the marker from `sessionStorage`, Home, the view goes in, one more `pageHello`, the same `history.length`, `pauseResolved {outcome: staleAnswer}`, the samples as in 8c.
          The window stays minimized, with no state change of the tile after the leave. Back from the tile, 5 s of standing, OK resumes.
       9. The way back: Home, `netflix...seek` to the position of step 2 and `video.pause()`. The seek lands on a key frame at or before its target, and a title
-         opened in the document of /browse has other key frames than step 2, so a landing more than 5 s and at most 20 s short seeks once more to 4.5 s
-         past the position; any other miss seeks to it again, up to 3 seeks. More than 5 s from it is a FAIL
-         naming both positions, the step and the title's place among the progress cards, saying the account needs checking, and the steps that close do
-         not run: the position has to be back first. The `restore` records in `measurements.jsonl` hold both positions.
+         opened in the document of /browse has other key frames than step 2, so a landing more than 5 s and at most 10 s short seeks once more to 4.5 s
+         past the position; any other miss seeks to it again, up to 3 seeks, and the last one always to the position. More than 5 s from it is a FAIL
+         naming both positions, the step and the title's place among the progress cards of step 2, saying the account needs checking, and the steps that close do
+         not run: the position has to be back first. The `restore` records in `measurements.jsonl` hold both positions and each seek's target and landing (`tries`).
      9b. Close from /watch (story 7.19): AppMenu on the tile (long OK), Zamknij. In the log, in this order: `pagePrepareCloseDelivered`, a new `pageHello`, `pageScreen`, `pageCloseReady`, `closeResolved {ready}`,
          stopping>notRunning. Under 3 s from background>stopping to `closeResolved`, a key pressed in that time reaches the input path with the shell on top, the document after the move is at /browse (compared here, never written),
          and no process of the profile is left.
@@ -108,12 +108,16 @@ $HoldSeconds = 5
 $HoldToleranceSeconds = 0.5
 $RestoreToleranceSeconds = 5
 # Steps 9 and 9c2: the seek lands on the last key frame of the stream at or before the position and stands there. The start of step 2
-# is a key frame of its stream, but a title opened from /browse in the same document gets other key frames, ~6.4 s apart (ticket 12.2).
-# A landing short by more than the tolerance and at most this much seeks again this far past the position, onto the next key frame;
-# playing on is no way back, because the page holds the pause until OK. Any other miss seeks again.
-$RestoreShortSeconds = 20
+# is a key frame of its stream, but a title opened from /browse in the same document gets other key frames: on UM760 a seek to 12.459 s
+# landed 6.417 s short, on the frame at 6.042 s, so no frame lies between them (ticket 12.2). A landing short by more than the tolerance
+# and at most $RestoreShortSeconds (the measured 6.4 s and a margin) seeks again $RestoreAheadSeconds past the position, onto the next
+# key frame if it lies there; playing on is no way back, because the page holds the pause until OK. Any other miss seeks to the
+# position again, and so does the last seek, so the way back never ends on a seek past the position.
+$RestoreShortSeconds = 10
 $RestoreAheadSeconds = 4.5
 $RestoreAttempts = 3
+# After the pause the time is read once more this much later, so a value the player shows before its landing is not taken for it.
+$RestoreSettleMs = 500
 $ConfirmMs = 500
 # The hook, the loop and the executor between the key and the entry, on a machine busy with a player.
 $ShellMaxMs = 400
@@ -275,11 +279,12 @@ function Get-ReloadProblems {
 
 function Get-RestoreNext {
     # Steps 9 and 9c2: what the way back does after a seek that landed at -At, with -Attempts seeks done and -Ahead after a seek past
-    # the position: `done`, `seekAhead` (to the position plus $RestoreAheadSeconds, once), `seek` to the position again, or `stop` after the last seek.
+    # the position: `done`, `seekAhead` (to the position plus $RestoreAheadSeconds, once, never as the last seek), `seek` to the position again,
+    # or `stop` after the last seek.
     param([double]$Start, [object]$At, [int]$Attempts, [switch]$Ahead)
     if ($null -ne $At -and [math]::Abs($Start - [double]$At) -le $RestoreToleranceSeconds) { return 'done' }
     if ($Attempts -ge $RestoreAttempts) { return 'stop' }
-    if (-not $Ahead -and $null -ne $At -and $Start - [double]$At -le $RestoreShortSeconds -and $Start -gt [double]$At) { return 'seekAhead' }
+    if (-not $Ahead -and $Attempts -lt $RestoreAttempts - 1 -and $null -ne $At -and $Start - [double]$At -le $RestoreShortSeconds -and $Start -gt [double]$At) { return 'seekAhead' }
     return 'seek'
 }
 
@@ -288,10 +293,11 @@ function Get-RestoreProblems {
     param([object]$Step)
     $found = New-Object System.Collections.Generic.List[string]
     # The order of the cards changes between runs, so the length of the title goes with its place.
-    $which = "restore ($($Step.stage)): title $($Step.card) of the progress cards, $($Step.duration) s long"
+    $which = "restore ($($Step.stage)): title $($Step.card) of the progress cards of step 2, $($Step.duration) s long"
     $now = if ($null -eq $Step.at) { 'with no position read' } else { "at $($Step.at) s" }
+    $off = if ($null -eq $Step.offset) { 'offset unknown' } else { "$($Step.offset) s" }
     if ($Step.sought -ne $true) { $found.Add("${which}: the seek failed $now, it was at $($Step.start) s before the run, so the position on the account needs checking") }
-    elseif ($null -eq $Step.offset -or [math]::Abs([double]$Step.offset) -gt $RestoreToleranceSeconds) { $found.Add("${which}: $now after $($Step.attempts) seeks, it was at $($Step.start) s before the run ($($Step.offset) s), so the position on the account needs checking") }
+    elseif ($null -eq $Step.offset -or [math]::Abs([double]$Step.offset) -gt $RestoreToleranceSeconds) { $found.Add("${which}: $now after $($Step.attempts) seeks, it was at $($Step.start) s before the run ($off), so the position on the account needs checking") }
     return $found.ToArray()
 }
 
@@ -299,8 +305,10 @@ function Restore-Position {
     # Back to the position read at the start, so the account keeps it. Runs in `finally`, so a failure here is a problem and not a throw.
     # A seek that misses seeks again (Get-RestoreNext), up to $RestoreAttempts seeks. Above Invoke-SelfTest, which runs it on a simulated player.
     param([double]$Start, [string]$Stage)
-    $record = [ordered]@{ stage = $Stage; card = $chosenVisited; duration = $chosenDuration; start = [math]::Round($Start, 2); sought = $false; at = $null; offset = $null; attempts = 0; ahead = $false }
+    # Each seek's target, the time before it and its landing go to `tries`, so a miss that a later seek heals stays in the record (DW-165).
+    $record = [ordered]@{ stage = $Stage; card = $chosenVisited; duration = $chosenDuration; start = [math]::Round($Start, 2); sought = $false; at = $null; offset = $null; attempts = 0; ahead = $false; tries = @() }
     $readAt = { $now = Get-Probe; if ($null -ne $now -and $null -ne $now.t) { [double]$now.t } else { $null } }
+    $round = { param($Value) if ($null -eq $Value) { $null } else { [math]::Round([double]$Value, 2) } }
     try {
         try { [void](Invoke-PageEvaluate -Expression $PauseExpression) } catch { Note 'restore: the first pause failed' }
         $next = 'seek'
@@ -312,22 +320,31 @@ function Restore-Position {
             $record.sought = $false
             $record.sought = (Invoke-PageEvaluate -Expression ($SeekTemplate.Replace('__MS__', [string][long]($target * 1000)))) -eq $true
             if (-not $record.sought) { break }
-            # The landing: within the tolerance, or a time that moved from the one before the seek and then stood.
+            # The landing: a time that moved from the one before the seek and then stood, or reached the tolerance while it moves.
+            # A time from before the seek is no landing, even within the tolerance; with none read before, the tolerance alone.
             $seen = @{ t = $before }
             [void](Wait-For -Seconds 10 -Condition {
                 $t = & $readAt
-                $landed = $null -ne $t -and ([math]::Abs($t - $Start) -le $RestoreToleranceSeconds -or ($null -ne $before -and [math]::Abs($t - $before) -gt 0.05 -and $t -eq $seen.t))
+                $moved = $null -ne $t -and ($null -eq $before -or [math]::Abs($t - $before) -gt 0.05)
+                $landed = $moved -and ([math]::Abs($t - $Start) -le $RestoreToleranceSeconds -or ($null -ne $before -and $t -eq $seen.t))
                 $seen.t = $t
                 $landed
             })
             [void](Invoke-PageEvaluate -Expression $PauseExpression)
+            if ($RestoreSettleMs -gt 0) { Start-Sleep -Milliseconds $RestoreSettleMs }
             $record.at = & $readAt
+            $record.tries += , ([ordered]@{ target = (& $round $target); before = (& $round $before); at = (& $round $record.at) })
             $next = Get-RestoreNext -Start $Start -At $record.at -Attempts $record.attempts -Ahead:$record.ahead
         }
     }
-    catch { Note 'restore: the way back failed' }
+    catch {
+        # A throw after a seek leaves the landing of the seek before it in `at`, so the time is read again.
+        Note 'restore: the way back failed'
+        $record.at = & $readAt
+    }
     if ($null -ne $record.at) { $record.offset = [math]::Round($record.at - $Start, 2); $record.at = [math]::Round($record.at, 2) }
-    Note ("restore ({0}): sought {1}, {2} s from the start after {3} seeks, ahead {4}" -f $Stage, $record.sought, $record.offset, $record.attempts, $record.ahead)
+    $tried = @($record.tries | ForEach-Object { "$($_.target) s to $($_.at) s" }) -join ', '
+    Note ("restore ({0}): sought {1}, {2} s from the start after {3} seeks, ahead {4} ({5})" -f $Stage, $record.sought, $record.offset, $record.attempts, $record.ahead, $tried)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'restore'; sought = $record.sought; offset = $record.offset; step = $record })
     Add-Problems (Get-RestoreProblems -Step $record)
     $script:restored = $record
@@ -455,20 +472,26 @@ function Invoke-SelfTest {
     $goodReturn = @{ iconic = $false; onTop = $true; leftAgain = 0; minimizeAt = 3; activateAt = 5 }
     $goodHung = @{ shellMs = 40; stateMs = 30; outcome = 'timeout'; muteMs = 520; minimizeMs = 530; stale = $true; paused = $true }
     $goodRestore = @{ stage = 'way back'; card = 3; duration = 2149; start = 12.46; sought = $true; at = 13.96; offset = 1.5; attempts = 1; ahead = $false }
-    # Restore-Position on a simulated player: a seek lands on the last of -Frames at or before its target. Stubs of the page and the module,
-    # found by Restore-Position through the caller's scope. The record, the problems and the seek targets come back.
+    # Restore-Position on a simulated player: a seek lands on the last of -Frames at or before its target, and the time reads the value from
+    # before the seek -Lag more times first. Stubs of the page and the module, found by Restore-Position through the caller's scope. The record,
+    # the problems and the seek targets come back.
     $restoreRun = {
-        param([double]$Start, [double]$From, [double[]]$Frames, [bool]$SeekFails = $false)
-        $player = @{ t = $From; targets = New-Object System.Collections.Generic.List[double] }
+        param([double]$Start, [double]$From, [double[]]$Frames, [bool]$SeekFails = $false, [int]$Lag = 0, [bool]$NoTime = $false, [int]$PauseThrowsAfter = 0)
+        $player = @{ t = $From; landing = $From; lag = 0; targets = New-Object System.Collections.Generic.List[double] }
         $raised = New-Object System.Collections.Generic.List[string]
         $SeekTemplate = 'seek(__MS__)'
         $PauseExpression = 'pause'
+        $RestoreSettleMs = 0
         $chosenVisited = 3
         $chosenDuration = 2149
         function Note { param([string]$Message) }
         function Add-Jsonl { param($Record) }
         function Add-Problems { param([string[]]$Found) foreach ($item in @($Found)) { if ($item) { $raised.Add($item) } } }
-        function Get-Probe { return [pscustomobject]@{ t = $player.t } }
+        function Get-Probe {
+            if ($NoTime) { return [pscustomobject]@{ t = $null } }
+            if ($player.lag -gt 0) { $player.lag-- } else { $player.t = $player.landing }
+            return [pscustomobject]@{ t = $player.t }
+        }
         function Wait-For { param([scriptblock]$Condition, [double]$Seconds = 10, [string]$What = '') for ($i = 0; $i -lt 5; $i++) { if (& $Condition) { return $true } }; return $false }
         function Invoke-PageEvaluate {
             param([string]$Expression)
@@ -476,8 +499,10 @@ function Invoke-SelfTest {
                 if ($SeekFails) { return $false }
                 $target = [double]$Matches[1] / 1000
                 $player.targets.Add($target)
-                $player.t = @($Frames | Where-Object { $_ -le $target } | Sort-Object)[-1]
+                $player.landing = @($Frames | Where-Object { $_ -le $target } | Sort-Object)[-1]
+                $player.lag = $Lag
             }
+            elseif ($PauseThrowsAfter -gt 0 -and $player.targets.Count -ge $PauseThrowsAfter) { throw 'the page went away' }
             return $true
         }
         Restore-Position -Start $Start -Stage 'browse title'
@@ -579,11 +604,19 @@ function Invoke-SelfTest {
         @{ name = 'restore next: a landing within the tolerance is done'; expect = 0; run = { & $restoreNext 6.417 6.042 1 $false 'done' } },
         @{ name = 'restore next: the next key frame past the position is done'; expect = 0; run = { & $restoreNext 12.459 12.9 2 $true 'done' } },
         @{ name = 'restore next: exactly the tolerance short is done'; expect = 0; run = { & $restoreNext 12.0 7.0 1 $false 'done' } },
-        @{ name = 'restore next: exactly 20 s short seeks past the position'; expect = 0; run = { & $restoreNext 30.0 10.0 1 $false 'seekAhead' } },
-        @{ name = 'restore next: more than 20 s short seeks to the position'; expect = 0; run = { & $restoreNext 30.0 9.9 1 $false 'seek' } },
-        @{ name = 'restore next: still far short after the seek past it seeks to the position'; expect = 0; run = { & $restoreNext 30.0 9.0 2 $true 'seek' } },
-        # Restore-Position itself, on the key frames of step 9c2 on UM760 (6.042 s, the next one 6.4 s later).
-        @{ name = 'restore run: a key frame short, then the next one past the position'; expect = 0; run = { $r = & $restoreRun 12.459 39.7 @(0.0, 6.042, 12.6, 19.0); $rec = $r.record; if ($r.problems.Count -ne 0 -or $rec.attempts -ne 2 -or $rec.ahead -ne $true -or $rec.at -ne 12.6 -or $rec.offset -ne 0.14 -or $rec.card -ne 3 -or $rec.duration -ne 2149 -or $rec.stage -cne 'browse title' -or $r.targets.Count -ne 2 -or $r.targets[0] -ne 12.459 -or $r.targets[1] -ne 16.959) { "got $($rec | ConvertTo-Json -Compress), targets [$($r.targets -join ',')], problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'restore next: exactly 10 s short seeks past the position'; expect = 0; run = { & $restoreNext 30.0 20.0 1 $false 'seekAhead' } },
+        @{ name = 'restore next: more than 10 s short seeks to the position'; expect = 0; run = { & $restoreNext 30.0 19.9 1 $false 'seek' } },
+        @{ name = 'restore next: still far short after the seek past it seeks to the position'; expect = 0; run = { & $restoreNext 30.0 21.0 2 $true 'seek' } },
+        @{ name = 'restore next: the last seek is never past the position'; expect = 0; run = { & $restoreNext 12.459 6.042 2 $false 'seek' } },
+        @{ name = 'restore: a seek with no position read after it'; expect = 0; run = { $got = @(Get-RestoreProblems -Step (& $with (& $with $goodRestore 'at' $null) 'offset' $null)); if ($got.Count -ne 1 -or -not ($got[0].Contains('with no position read after 1 seeks') -and $got[0].Contains('(offset unknown)'))) { "got [$($got -join '; ')]" } } },
+        # Restore-Position itself, on the key frames of step 9c2 on UM760: 6.042 s, and the next one somewhere after 12.459 s (not measured; 12.6 s here).
+        @{ name = 'restore run: a key frame short, then the next one past the position'; expect = 0; run = { $r = & $restoreRun 12.459 39.7 @(0.0, 6.042, 12.6, 19.0); $rec = $r.record; if ($r.problems.Count -ne 0 -or $rec.attempts -ne 2 -or $rec.ahead -ne $true -or $rec.at -ne 12.6 -or $rec.offset -ne 0.14 -or $rec.card -ne 3 -or $rec.duration -ne 2149 -or $rec.stage -cne 'browse title' -or $r.targets.Count -ne 2 -or $r.targets[0] -ne 12.459 -or $r.targets[1] -ne 16.959 -or @($rec.tries).Count -ne 2 -or $rec.tries[0].at -ne 6.04 -or $rec.tries[1].target -ne 16.96) { "got $($rec | ConvertTo-Json -Compress -Depth 4), targets [$($r.targets -join ',')], problems [$($r.problems -join '; ')]" } } },
+        # The time from before the seek is within the tolerance and the player shows it two reads longer: it is no landing.
+        @{ name = 'restore run: a late landing is read after it lands, not the time before the seek'; expect = 0; run = { $r = & $restoreRun 12.459 14.0 @(0.0, 6.042, 12.6, 19.0) $false 2; $rec = $r.record; if ($r.problems.Count -ne 0 -or $rec.attempts -ne 2 -or $rec.at -ne 12.6 -or $rec.tries[0].before -ne 14.0 -or $rec.tries[0].at -ne 6.04) { "got $($rec | ConvertTo-Json -Compress -Depth 4), problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'restore run: the next key frame beyond the seek past the position stops with a problem'; expect = 0; run = { $r = & $restoreRun 12.459 39.7 @(0.0, 6.042, 17.1) $false 1; if ($r.problems.Count -ne 1 -or $r.record.attempts -ne 3 -or $r.targets[2] -ne 12.459 -or -not $r.problems[0].Contains('at 6.04 s after 3 seeks')) { "got $($r.record | ConvertTo-Json -Compress -Depth 4), problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'restore run: no time read after the seeks is a problem'; expect = 0; run = { $r = & $restoreRun 12.459 39.7 @(0.0, 12.459) $false 0 $true; if ($r.problems.Count -ne 1 -or $r.record.attempts -ne 3 -or -not $r.problems[0].Contains('with no position read after 3 seeks')) { "got $($r.record | ConvertTo-Json -Compress -Depth 4), problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'restore run: a throw after a seek reads the time again'; expect = 0; run = { $r = & $restoreRun 12.459 39.7 @(0.0, 6.042, 12.6, 19.0) $false 0 $false 2; if ($r.problems.Count -ne 0 -or $r.record.attempts -ne 2 -or $r.record.at -ne 12.6) { "got $($r.record | ConvertTo-Json -Compress -Depth 4), problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'restore run: the S2 miss stops after 3 seeks with both positions'; expect = 0; run = { $r = & $restoreRun 1948.32 1950.1 @(0.41) $false 1; if ($r.problems.Count -ne 1 -or $r.record.attempts -ne 3 -or $r.record.ahead -ne $false -or -not $r.problems[0].Contains('at 0.41 s after 3 seeks, it was at 1948.32 s before the run (-1947.91 s)')) { "got $($r.record | ConvertTo-Json -Compress -Depth 4), problems [$($r.problems -join '; ')]" } } },
         @{ name = 'restore run: a seek onto the position is one seek'; expect = 0; run = { $r = & $restoreRun 12.459 39.7 @(0.0, 6.042, 12.459, 19.0); if ($r.problems.Count -ne 0 -or $r.record.attempts -ne 1 -or $r.record.ahead -ne $false -or $r.record.offset -ne 0) { "got $($r.record | ConvertTo-Json -Compress)" } } },
         @{ name = 'restore run: no key frame within the tolerance stops with a problem'; expect = 0; run = { $r = & $restoreRun 12.459 39.7 @(0.0, 6.042, 30.0); if ($r.problems.Count -ne 1 -or $r.record.attempts -ne 3 -or -not $r.problems[0].Contains('at 6.04 s after 3 seeks')) { "got $($r.record | ConvertTo-Json -Compress), problems [$($r.problems -join '; ')]" } } },
         @{ name = 'restore run: a failed seek is one attempt and a problem'; expect = 0; run = { $r = & $restoreRun 12.459 39.7 @(0.0) $true; if ($r.problems.Count -ne 1 -or $r.record.attempts -ne 1 -or $r.record.sought -ne $false -or -not $r.problems[0].Contains('the seek failed with no position read')) { "got $($r.record | ConvertTo-Json -Compress), problems [$($r.problems -join '; ')]" } } },

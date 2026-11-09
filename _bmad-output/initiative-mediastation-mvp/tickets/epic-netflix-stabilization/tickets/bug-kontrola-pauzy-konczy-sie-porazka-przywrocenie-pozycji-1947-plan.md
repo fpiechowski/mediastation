@@ -100,6 +100,8 @@ deferred:
 
 ## Plan Change Log
 
+- 2026-11-09 (przegląd niezależny): Approach w intent-contract mówi o dogonieniu odtwarzaniem (`video.play()`/`video.pause()`); kod robi drugi seek 4,5 s za pozycję, raz, przy lądowaniu 5–10 s krótszym (po przeglądzie: było 5–20 s), nigdy jako ostatni seek. Podstawa: decyzja (auto) w Implementation Notes i `## Independent review`.
+
 ## Review Triage Log
 
 ### 2026-11-09 — Review pass
@@ -175,3 +177,36 @@ deferred:
 - Kontrola D-pada nie biegła (bez zmian w jej plikach), więc DW-156 nie dotyczy tej budowy.
 
 **Ryzyka rezydualne:** S2 (−1948 s) niewyjaśnione (DW-165); dryf punktu wznowienia ~5,6 s na przebieg (DW-166); ścieżka `seekAhead` bez żywego przebiegu; dwa tytuły na koncie w innej pozycji niż przed budową (DW-168, decyzja użytkownika).
+
+## Independent review
+
+**Przegląd:** 2026-11-09, sesja „Review 12.2” (`bmad-review`, pełny: adversarial, edge-case-hunter, verification-gap; structure i prose pominięte, bo rdzeń zmiany to kod), na diffie `e731234...118dfa4`, z planem jako `claims` dla edge-case. Ran on UM760 (`MEDIASTATION` / `F7BSI` / `EliteMini Series`), worktree `nightly-wave`. Sekcji przeglądu budowy (Review Triage Log, Auto Run Result) nie brano za dowód.
+
+**Triage (E = edge-case-hunter, A = adversarial, V = verification-gap; 30 uwag):**
+- `[patch]` A1 — gałąź tolerancji w warunku lądowania brała czas sprzed seeka, gdy ten był już w tolerancji (np. w 9c2 tytuł wznowiony blisko pozycji), więc seek lądujący potem ~6,4 s krócej przechodził jako `done`. Teraz lądowanie wymaga czasu, który ruszył od wartości sprzed seeka (bez odczytu sprzed seeka: sama tolerancja). Przypadek `restore run: a late landing is read after it lands…` (odtwarzacz z opóźnieniem 2 odczytów); mutacja m1 (warunek z budowy) go czerwieni.
+- `[patch]` E4, A2 (częściowo) — po pauzie czas czytany jeszcze raz po `$RestoreSettleMs` (500 ms), żeby wartość pokazana przed lądowaniem nie została wzięta za nie. Odrzucona reszta A2 (flaga `seeking` w sondzie, kilka równych próbek): sonda jest wspólna dla wszystkich kroków, a próbki z `diag2.log` nie pokazują stanów pośrednich; kolejny seek i tak wyłapuje złe `at`.
+- `[patch]` E1 — `seekAhead` nigdy jako ostatni (trzeci) seek, więc ostatni seek zawsze celuje w pozycję i droga powrotna nie kończy się seekiem za pozycję. Przypadek `restore next: the last seek is never past the position`; mutacja m2 czerwona.
+- `[patch]` E12, A5 — granica `seekAhead` 20 s → 10 s (zmierzone 6,42 s krócej plus zapas); dłuższe chybienia seekują na pozycję zamiast przesuwać konto o 4,5 s dalej. Komentarz i nagłówek kroku 9 mówią, co zmierzono. Przypadki graniczne 10 s / 10,1 s; mutacja m5 (20 s) czerwona. Decyzja 2026-11-09 (auto).
+- `[patch]` E3, E9, A3 — rekord `restore` ma `tries` (cel, czas przed seekiem, lądowanie każdego seeka), a linia `restore (...)` w logu je wypisuje.
+- `[patch]` E10, A4 (częściowo) — chybienie naprawione kolejnym seekiem nie daje problemu; DW-165 mówi teraz, że ślad jest w `tries`/`attempts`. Odrzucona reszta A4 (osobna klasa problemu): naprawione chybienie nie zostawia konta w złym miejscu, a problem zawala przebieg.
+- `[patch]` E6, A8 — wyjątek po udanym seeku zostawiał w `at` lądowanie poprzedniego seeka; `catch` czyta czas jeszcze raz. Przypadek `restore run: a throw after a seek reads the time again`; mutacja m4 czerwona.
+- `[patch]` E7, V2 — problem przy `at` null i udanym seeku drukował `( s)`; teraz `(offset unknown)`. Przypadki `restore: a seek with no position read after it` i `restore run: no time read after the seeks is a problem`; mutacja m3 czerwona.
+- `[patch]` A13 — „title N of the progress cards of step 2” (kolejność kart zmienia się po restarcie).
+- `[patch]` A9, V1 — symulowany odtwarzacz ma opóźnienie (`-Lag`), brak czasu (`-NoTime`) i wyjątek pauzy (`-PauseThrowsAfter`); dodany przebieg S2 (`1948.32 → 0.41`, 3 seeki, problem z `-1947.91 s`).
+- `[patch]` A10, V3 — komentarz „the next one 6.4 s later” przeczył danym (seek do 12,459 s wylądował na 6,042 s, więc następnej klatki przed 12,459 s nie ma; jej miejsca nie zmierzono). Poprawiony; dodany przypadek z następną klatką 4,6 s za pozycją (`stop` z problemem, ostatni seek na pozycję).
+- `[patch]` A12 — Approach w intent-contract a kod: wpis w Plan Change Log.
+- `[patch]` E11 — twierdzenie „konto do 4,5 s za pozycją” obowiązuje w zmierzonym modelu (lądowanie na klatce ≤ celu); `done` przyjmuje do 5 s; po E1 lądowanie > 5 s za pozycją zostaje tylko, gdy model zawiedzie i ostatni seek na pozycję też nie trafi, i wtedy jest problemem.
+- `[patch]` E13, A14 — AC3 spełnione mutacjami, nie przebiegiem przypadków na `e731234` (tam `Restore-Position` nie ma `-Stage` i stoi pod samotestem, więc przypadki `restore run` padają błędem, nie asercją). Mutacje tego przeglądu: m1–m5 w `%TEMP%/ms-12.2-review`, każda `SELFTEST FAIL: 1 of 167/168` na swoim przypadku.
+- `[defer]` E8 — 9c2 nie sprawdza, że `/watch/<karta>` gra ten sam odcinek co krok 2; przed 12.2 tak samo; DW-169.
+- `[defer]` A11 — AC2 mierzy `currentTime`, nie zapis na koncie; to DW-166 (bez nowego wpisu).
+- `[defer]` A6 — zamierzone zostawienie konta do 4,5 s za pozycją to decyzja (auto) budowy; do listy decyzji (auto) w handoffie odbioru (Open dla Build leada). Odrzucona część: cel `Start + min(4,5, odstęp − 0,1)`, bo odstępu klatek nie znamy przed seekiem.
+- `[reject]` E2 — model „najbliższa klatka”: lądowanie do 5 s za pozycją mieści się w tolerancji, dalsze daje kolejny seek na pozycję (E1), a gdy ten zawiedzie, problem.
+- `[reject]` E5 — pełne 10 s czekania, gdy seek ląduje na tej samej klatce: tylko w przebiegu, który i tak kończy się problemem.
+- `[reject]` A7 — trzeci seek na pozycję po `seekAhead` na tę samą klatkę jest tani i daje ostatni cel = pozycja; nieudany seek po przeskoku za pozycję jest problemem (zgłoszony).
+- Inne nakładające się (E3/A3, E6/A8, E12/A5, E13/A14, A10/V3) liczone raz wyżej.
+
+**Weryfikacja (kod po łatkach, UM760):**
+- Samotest: `SELFTEST PASS: 168 cases` w PS 5.1 i pwsh 7 (było 161).
+- Merge check 4: `check-checks-module.ps1`, `check-run-entries.ps1` w PS 5.1 i pwsh 7 — kod 0 (4×). Merge check 1: `dotnet test` 2758/2758. Merge check 2 i 3 nie dotyczą (bez zmian w `web/` i w plikach kontroli D-pada).
+- `verify` (wpis 2): łatki zmieniają drogę powrotną na żywo, więc dwa przebiegi po kolei na publish Release (bez wymuszania `seekAhead`, bez nadpisań pozycji): `netflix-pause-evidence-20261109-172750` — kod 0, `VERDICT PASS`, `browseTitleRan: true`, `problems []`, `restore` 0 s w kroku 9 i 9c2 (1 seek, `tries` `1804.84 → 1804.84`; tytuł karty 1, ~3169 s); `netflix-pause-evidence-20261109-173333` — kod 0, `VERDICT PASS`, `browseTitleRan: true`, `problems []`, `restore` 0 s w kroku 9 i 9c2 (1 seek, `1802.51 → 1802.51`). Start drugiego przebiegu 2,33 s przed przywróceniem pierwszego (1804,84 → 1802,51 s) mimo dokładnego trafienia: dryf punktu wznowienia z DW-166, tym razem na tytule ~3169 s.
+- Ścieżka `seekAhead` dalej bez żywego przebiegu (strumień 9c2 miał klatkę na starcie); brief zabrania jej wymuszania.
