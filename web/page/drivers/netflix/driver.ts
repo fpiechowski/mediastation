@@ -464,13 +464,24 @@ interface PlayerVideo {
   readonly seasons?: readonly PlayerSeason[];
 }
 
+// The player API of the same model: a session's player knows which title it plays (measurement 2026-11-09, ticket 12.4).
+interface PlayerApi {
+  readonly videoPlayer?: {
+    getAllPlayerSessionIds?(): unknown;
+    getVideoPlayerBySessionId?(sessionId: string): { getMovieId?(): unknown } | null | undefined;
+  };
+}
+
+interface PlayerApp {
+  getState?(): { readonly videoPlayer?: { readonly videoMetadata?: Readonly<Record<string, { readonly _metadataObject?: { readonly video?: PlayerVideo } }>> } };
+  getAPI?(): PlayerApi | null | undefined;
+}
+
 interface NetflixWindow {
   readonly netflix?: {
     readonly appContext?: {
       readonly state?: {
-        readonly playerApp?: {
-          getState?(): { readonly videoPlayer?: { readonly videoMetadata?: Readonly<Record<string, { readonly _metadataObject?: { readonly video?: PlayerVideo } }>> } };
-        };
+        readonly playerApp?: PlayerApp;
       };
     };
   };
@@ -505,6 +516,25 @@ function episodePlace(video: PlayerVideo, videoId: string): Pick<PlaybackInfo, '
     return { season: seasonNumber, episode: episodeNumber, lastInSeason: episodes.every((other) => (seqOrNull(other.seq) ?? 0) <= episodeNumber) };
   }
   return { season: null, episode: null, lastInSeason: null };
+}
+
+/**
+ * Id of the title the `watch…` player session plays, or `null` when no such session knows its title yet or two of them name different titles.
+ * Other sessions (e.g. a preview) are not playback. Same session convention as the live checks (`ids.find((i) => i.indexOf('watch') === 0)`).
+ */
+function playingTitleId(playerApp: PlayerApp): string | null {
+  const player = playerApp.getAPI?.()?.videoPlayer;
+  const sessions: unknown = player?.getAllPlayerSessionIds?.();
+  if (player === undefined || !Array.isArray(sessions)) return null;
+  let found: string | null = null;
+  for (const session of sessions as readonly unknown[]) {
+    if (typeof session !== 'string' || session.indexOf('watch') !== 0) continue;
+    const id = idOrNull(player.getVideoPlayerBySessionId?.(session)?.getMovieId?.());
+    if (id === null) continue;
+    if (found !== null && found !== id) return null;
+    found = id;
+  }
+  return found;
 }
 
 export const netflixDriver: ServiceDriver = {
@@ -772,13 +802,17 @@ export const netflixDriver: ServiceDriver = {
     return WATCH_PATH.test(pathOf(location));
   },
 
-  // Model zna tylko `/watch`: podgląd na `/browse` i w modalu ma `<video>`, ale nie jest odtwarzaniem. Inny `type`, np. zwiastun, nie ma znanego `kind`, a `film` zgadnięty przy serialu dałby fałszywy klucz.
+  // Only `/watch/<id>` is playback: the preview on `/browse` and in the modal has a `<video>` but is not. The address id only gates: a `/watch`
+  // loaded from an address carries the series id while the model keys the episode (measurement 2026-11-09, DW-135), so the entry and `videoId`
+  // come from the `watch…` player session. Another `type`, e.g. a trailer, has no known `kind`, and a `film` guessed for a series would give a false key.
   playbackInfo({ document, location }) {
-    const id = WATCH_ID.exec(pathOf(location))?.[1];
-    if (id === undefined) return null;
+    if (!WATCH_ID.test(pathOf(location))) return null;
     try {
-      const state = (document.defaultView as NetflixWindow | null)?.netflix?.appContext?.state?.playerApp?.getState?.();
-      const video = state?.videoPlayer?.videoMetadata?.[id]?._metadataObject?.video;
+      const playerApp = (document.defaultView as NetflixWindow | null)?.netflix?.appContext?.state?.playerApp;
+      if (playerApp === undefined) return null;
+      const id = playingTitleId(playerApp);
+      if (id === null) return null;
+      const video = playerApp.getState?.()?.videoPlayer?.videoMetadata?.[id]?._metadataObject?.video;
       if (video === undefined) return null;
       // Ten sam wynik co `screen`: `limit` z tekstu `body` na `/watch` bez `<video>` nie ma elementu `ERROR`, a fakt nie może zostać na `playing`.
       const screen = netflixDriver.recognizeScreen({ document, location })?.name;
@@ -786,7 +820,7 @@ export const netflixDriver: ServiceDriver = {
       const title = textOrNull(video.title);
       if (video.type === 'movie') return { title, kind: 'film', videoId: id, seriesId: null, season: null, episode: null, lastInSeason: null, failed };
       if (video.type !== 'show') return null;
-      // Adres `/watch/<jbv>` przed podmianą niesie id serialu, a fakt ma mieć id odcinka.
+      // The fact carries the episode id: `currentEpisode` of the entry, which matches the session's title in the measurement.
       const videoId = idOrNull(video.currentEpisode) ?? id;
       return { title, kind: 'episode', videoId, seriesId: idOrNull(video.id), ...episodePlace(video, videoId), failed };
     } catch {
