@@ -1545,7 +1545,8 @@ origin: budowa 12.2 (2026-11-09), przebiegi na UM760; przegląd: intent-alignmen
 location: tools/check-netflix-pause.ps1 (start z kroku 2, krok 9, 9c2)
 severity: medium
 reason: Kontrola bierze za „pozycję sprzed przebiegu” punkt wznowienia Netflixa, a nie pozycję zapisaną na koncie. Pomiar dla tytułu o długości ~8309 s: przywrócenie 3284,625 s (`netflix-pause-evidence-20261109-144410`, `restore` 0 s w kroku 9 i 9c2), a start kolejnych przebiegów ~3279 s (`-144941`), ~3274 s (`-145506`), 3268,62 s (`-150400`), 3268,62 s (`-151321`, bez zmiany). Wznowienie leży więc o jedną klatkę kluczową (~5,6 s) przed zapisaną pozycją albo nie, zależnie od tego, gdzie stoi zapis; mechanizmu nie zmierzono. Do decyzji: odczyt pozycji zapisanej na koncie (np. z danych `/browse`) albo powrót na start plus pół odstępu klatek.
-owner: epic-netflix-stabilization (decyzja Build leada)
+Update 2026-11-09 (auto), Build lead epic-netflix-stabilization: w tej epice bez naprawy; żaden wpis jej nie obejmuje, a szkoda to kilka sekund na przebieg (użytkownik przy DW-168 zostawił przesunięte pozycje). Do czasu naprawy tickety tej epiki uruchamiają `tools/check-netflix-pause.ps1` na żywo tylko tyle razy, ile wymaga ich `verify`. Nowy wpis albo inną epikę ustala Sofia przy zamknięciu epiki.
+owner: epic-netflix-stabilization (Sofia przy zamknięciu epiki)
 status: open
 
 ### DW-167: `tools/check-netflix-playback.ps1` ma tę samą jednorazową drogę powrotną co kontrola pauzy przed 12.2 (jeden seek, odczyt, problem).
@@ -1561,8 +1562,10 @@ origin: budowa 12.2 (2026-11-09), przebiegi na UM760
 location: konto Netflix (profil kafelka `netflix`)
 severity: low
 reason: (1) Tytuł o długości ~2149 s (wśród 4 kart postępu pierwszych przebiegów karta 3): ~18 s przed budową, ~6,04 s po przebiegach na kodzie bazowym i diagnostycznych (ta sama wada co S2); później nie było go wśród kart postępu na `/browse`, więc nie został przywrócony. (2) Tytuł o długości ~8309 s: 3284,625 s przed budową, po naprawie błędnego tymczasowego nadpisania w budowie i dryfie z DW-166 ~3268,6 s. (3) Przebieg wyboru (`netflix-pause-evidence-20261109-143626`, kod 2) krótko odtworzył 11 tytułów od punktu wznowienia i wstrzymał je, jak kontrola robi z tytułami nieużytecznymi. Do decyzji użytkownika (konto jest jego): zostawić albo cofnąć pozycje ręcznie w Netfliksie.
+Update 2026-11-09, przegląd 12.2: (4) trzeci tytuł o długości ~3169 s cofnięty dryfem z DW-166 między dwoma żywymi przebiegami przeglądu (`netflix-pause-evidence-20261109-172750`, `-173333`): start 1804,84 s → 1802,51 s, choć droga powrotna trafiła co do setnych.
+Update 2026-11-09, decyzja użytkownika: zostaw. Pozycji tytułów (1), (2) i (4) nikt nie przywraca; konto poza tym, co robią kontrole, zostaje nietknięte.
 owner: użytkownik (przez Build leada)
-status: open
+status: done 2026-11-09
 
 ### DW-169: Krok 9c2 nie sprawdza, że `/watch/<karta>` gra ten sam odcinek co krok 2, zanim seekuje go na pozycję z kroku 2.
 origin: przegląd 12.2 (2026-11-09), edge-case-hunter
