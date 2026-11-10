@@ -3,7 +3,7 @@ title: 'Refactor sweep (epic-netflix-stabilization, wpis 10)'
 type: 'refactor'
 ticket: '10'
 created: '2026-11-10'
-status: 'built'
+status: done
 baseline_revision: 'bfaa4d6bd72fe4a4c6d2ccf664fb21b43725e0cb'
 route: 'full'
 route_source: 'auto'
