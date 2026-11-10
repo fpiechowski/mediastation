@@ -16,5 +16,5 @@
     "types": ["vite/client"]
   },
   "include": ["shell/src", "page", "contracts/generated"],
-  "exclude": ["page/runtime/bundle.test.ts", "page/runtime/bundle.dom.test.ts", "page/drivers/netflix/fixture-guard.test.ts", "page/drivers/netflix/sanitize-fixture.test.ts"]
+  "exclude": ["page/runtime/bundle.test.ts", "page/runtime/bundle.dom.test.ts", "page/drivers/netflix/fixture-guard.test.ts", "page/drivers/netflix/sanitize-fixture.test.ts", "page/drivers/fixture-ts-guard.test.ts"]
 }

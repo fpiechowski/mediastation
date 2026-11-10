@@ -24,12 +24,28 @@ public partial class BrowserHostTests
 
     private static readonly TimeSpan SmokeStopTimeout = TimeSpan.FromSeconds(45);
 
-    private static Task<SmokeReport> StartSmoke(Harness h, SmokeTestWindowManager? windowManager = null, TimeSpan? stopTimeout = null)
+    private static Task<SmokeReport> StartSmoke(Harness h, SmokeTestWindowManager? windowManager = null, TimeSpan? stopTimeout = null) =>
+        StartSmoke(h, out _, windowManager, stopTimeout);
+
+    private static Task<SmokeReport> StartSmoke(Harness h, out SmokeRunner runner, SmokeTestWindowManager? windowManager = null, TimeSpan? stopTimeout = null)
     {
-        var runner = new SmokeRunner(new SmokeFlow(AppId, "netflix", stopTimeout ?? SmokeStopTimeout), h.Time);
+        runner = new SmokeRunner(new SmokeFlow(AppId, "netflix", stopTimeout ?? SmokeStopTimeout), h.Time);
         h.BeforePost = runner.Post;
         return runner.RunAsync(h.Host, windowManager ?? new SmokeTestWindowManager());
     }
+
+    /// <summary>
+    /// Czeka, aż runner obsłuży <paramref name="nth"/>-ty fakt ekranu <paramref name="name"/> (DW-155). Nowy ekran daje ten sam tik co OK przed nim,
+    /// więc termin z <see cref="AdvanceTo"/> istnieje, zanim runner przeczyta ekran. Fakt jest w <c>PostedAll</c> dopiero po włożeniu do kanału,
+    /// a kanał jest kolejką, więc licznik obsłużonych nie mniejszy niż liczba wysłanych faktów znaczy, że ekran też jest obsłużony.
+    /// </summary>
+    private static Task WaitScreenHandled(Harness h, SmokeRunner runner, PageScreenName name, int nth = 1) =>
+        Eventually(() =>
+        {
+            var posted = h.PostedAll;
+            return posted.Count(message => message is PageScreenReported { Screen.Name: var screen } && screen == name) >= nth
+                && runner.Handled >= posted.Count;
+        });
 
     private static string ScreenPayload(string name, bool root) =>
         $$$"""{"v":1,"type":"screen","id":null,"payload":{"name":"{{{name}}}","root":{{{(root ? "true" : "false")}}}}}""";
@@ -139,23 +155,26 @@ public partial class BrowserHostTests
     {
         using var h = new Harness();
         var windowManager = new SmokeTestWindowManager();
-        var run = StartSmoke(h, windowManager);
+        var run = StartSmoke(h, out var runner, windowManager);
         await h.WaitPosted(2);
         h.Transport.PushBinding("__msBridge", HelloPayload);
 
         // Bramka: OK po 3 s wybiera profil, nowy dokument mówi `hello` i `browse`.
         h.Transport.PushBinding("__msBridge", ScreenPayload("profiles", root: true));
+        await WaitScreenHandled(h, runner, PageScreenName.Profiles);
         await AdvanceTo(h, SmokeFlow.ActionInterval);
         await WaitActions(h, 1);
         h.Transport.PushBinding("__msBridge", HelloPayload);
         h.Transport.PushBinding("__msBridge", ScreenPayload("browse", root: true));
 
         // `browse`: pierwsze OK stawia ring, drugie klika kartę; karta: OK gra.
+        await WaitScreenHandled(h, runner, PageScreenName.Browse);
         await AdvanceTo(h, 2 * SmokeFlow.ActionInterval);
         await WaitActions(h, 2);
         await AdvanceTo(h, 3 * SmokeFlow.ActionInterval);
         await WaitActions(h, 3);
         h.Transport.PushBinding("__msBridge", ScreenPayload("modal", root: false));
+        await WaitScreenHandled(h, runner, PageScreenName.Modal);
         await AdvanceTo(h, 4 * SmokeFlow.ActionInterval);
         await WaitActions(h, 4);
 
@@ -205,17 +224,19 @@ public partial class BrowserHostTests
     {
         using var h = new Harness();
         var windowManager = new SmokeTestWindowManager();
-        var run = StartSmoke(h, windowManager);
+        var run = StartSmoke(h, out var runner, windowManager);
         await h.WaitPosted(2);
         h.Transport.PushBinding("__msBridge", HelloPayload);
 
         // Netflix pomija bramkę: `browse` bez `profiles` dostaje OK jak zwykle, a przebieg gra do Back bez kroku `profile`.
         h.Transport.PushBinding("__msBridge", ScreenPayload("browse", root: true));
+        await WaitScreenHandled(h, runner, PageScreenName.Browse);
         await AdvanceTo(h, SmokeFlow.ActionInterval);
         await WaitActions(h, 1);
         await AdvanceTo(h, 2 * SmokeFlow.ActionInterval);
         await WaitActions(h, 2);
         h.Transport.PushBinding("__msBridge", ScreenPayload("modal", root: false));
+        await WaitScreenHandled(h, runner, PageScreenName.Modal);
         await AdvanceTo(h, 3 * SmokeFlow.ActionInterval);
         await WaitActions(h, 3);
         h.Transport.PushBinding("__msBridge", ScreenPayload("watch", root: false));

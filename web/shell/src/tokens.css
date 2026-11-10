@@ -395,7 +395,12 @@ body {
   margin-top: var(--meta-gap-focused);
 }
 
+/* A long title from apps.json stays one line in the width of the tile and ends with an ellipsis (DW-117). */
 .tile__name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: var(--tile-name-size);
   font-weight: 500;
   color: var(--text-3);

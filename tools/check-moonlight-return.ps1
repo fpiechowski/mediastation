@@ -17,6 +17,9 @@
     rate, i.e. the connection went through the input stream establishment and was not restarted. The screenshots
     (-ShotsDir) are extra evidence; they can match when the host desktop is static.
 
+    Before it starts anything it waits up to -LockWaitMinutes (default 240) for foreground.lock of the pause
+    measurement; a lock still held then stops the run with "VERDICT could not run", exit 2 (AGENTS.md, DW-143).
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-moonlight-return.ps1 -MoonlightHost 192.168.0.64
 #>
@@ -28,12 +31,14 @@ param(
     [int]$SunshinePort = 47989,
     [string]$MediaStation = '',
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
-    [string]$ShotsDir = ''
+    [string]$ShotsDir = '',
+    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240
 )
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
-Set-CheckContext -LogsDir $LogsDir
+$lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
+Set-CheckContext -LogsDir $LogsDir -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes
 
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
     $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -158,6 +163,10 @@ function Test-TcpPort {
 if (-not (Test-Path -LiteralPath $MediaStation)) { throw "MediaStation.exe not found: $MediaStation - publish Release first." }
 if ([string]::IsNullOrWhiteSpace($MoonlightExe) -or -not (Test-Path -LiteralPath $MoonlightExe)) { throw 'Set MEDIASTATION_HARNESS_MOONLIGHT (or -MoonlightExe) to Moonlight.exe.' }
 if (-not (Test-TcpPort -HostName $MoonlightHost -Port $SunshinePort)) { throw "Sunshine not reachable: ${MoonlightHost}:$SunshinePort" }
+# The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
+# so the checks of what it may find running come after it.
+$lockReason = Wait-ForegroundLock
+if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
 if (@(Get-Process -Name 'MediaStation', 'Moonlight' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'MediaStation or Moonlight is already running; close it and retry.' }
 
 New-Item -ItemType Directory -Force -Path $ShotsDir | Out-Null

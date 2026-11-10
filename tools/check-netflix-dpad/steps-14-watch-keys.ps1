@@ -47,6 +47,13 @@
             (`panelStopped`, a problem when not 0, and a guard state that cannot be read is a problem too), so a live run never
             changes the account's audio or subtitles; a panel still open after Back stops the step before the OK of d. Parts d
             to f then show that OK and the player's trusted keys still work after the panel closed.
+            Each of the three panel stops (no panel after down, the panel closed in the walk, still open after Back) raises its
+            problem and throws the marker `watch-panel:` (DW-179), which the step takes before `watch-prompt:`: no Back and no
+            OK after it, the arrows bring the position back within 10 s of t0 only while the panel is closed (in an open one
+            they would move its ring; then `returnSkipped` and `exitOffset`, and a problem beyond 10 s), a
+            `watch-keys-stopped` record (`at`, `reason`, `t0`), `keydown` zeroed, /browse with cards, and g and h skipped.
+            The run goes on to step 15, so a known red panel is excluded by the step id `14` in `$ExcludedSteps` and not by
+            `run aborted`; `14c` alone does not cover it, because 14c has no `Enter-Step` of its own.
          d. OK: within 3 s `paused` false, `t` grows, through `video.play()`: no new `trustedKeyDispatched`, `keydown` unchanged.
          e. Playing, over the time passed: right 0 < over <= 11, left -21 <= over <= -9.
          f. right held for 1200 ms: N new `action` of right, `trustedKeyDispatched {key: ArrowRight}` = N, N >= 4, and at least 3 skips
@@ -142,6 +149,15 @@ function Get-ActionTargetsAfter {
     return @(Get-RunEntries -ProcessId $App.Id -Msg 'pageActionResult' | Select-Object -Skip $Before | ForEach-Object { [string]$_.data.target })
 }
 
+function Stop-WatchPanel {
+    # Throws the marker `watch-panel:` after a panel failure whose problem is already raised (DW-179). The catch of the step takes it
+    # before `watch-prompt:`: the problems stay, no Back and no OK go to the page, the player is left by address and the run goes on,
+    # so a known red panel is excluded by the step id `14` and not by `run aborted` (14c has no `Enter-Step` of its own).
+    param([string]$At, [string]$Reason)
+    $script:watchPanel = [ordered]@{ at = $At; reason = $Reason }
+    throw "watch-panel: ${At}: $Reason"
+}
+
 function Test-WatchPanel {
     # Part c, ticket 12.9: down on the paused video opens the audio and subtitle panel with one inset ring on the subtitle selection,
     # Back closes it and stays on /watch. Neither changes `paused` or `t`, neither is a trusted key or a `keydown`.
@@ -164,7 +180,7 @@ function Test-WatchPanel {
     if (-not $opened) {
         Problem "watch-keys-down: within 5 s no open panel with one inset ring: panel $($open.panel), inset rings $($open.insetRings)"
         # Back without a panel is `history.back`: it would leave the player, and d to f would press keys off it on the real account.
-        throw 'watch-keys-down: the panel did not open, so the step stops before Back'
+        Stop-WatchPanel -At 'watch-keys-down' -Reason 'the panel did not open, so the step stops before Back'
     }
     if ($null -eq $open.panelRing -or $open.panelRing.column -cne 'subtitle' -or $open.panelRing.selected -ne $true) { Problem "watch-keys-down: the inset ring is on $($open.panelRing | ConvertTo-Json -Compress), expected the selected subtitle item" }
     if ($open.rings -ne 0) { Problem "watch-keys-down: $($open.rings) outer rings" }
@@ -192,7 +208,7 @@ function Test-WatchPanel {
     if ((Get-WatchProbe).panel -ne $true) {
         Problem 'watch-keys-panel-walk: the panel closed during the walk'
         # The same reason as after down: Back without a panel would leave the player.
-        throw 'watch-keys-panel-walk: no panel, so the step stops before Back'
+        Stop-WatchPanel -At 'watch-keys-panel-walk' -Reason 'no panel, so the step stops before Back'
     }
 
     $before = Get-WatchProbe
@@ -230,7 +246,7 @@ function Test-WatchPanel {
     if (-not $closed) {
         Problem "watch-keys-panel-back: within 3 s the panel is still there ($($after.panel)) or rings stay (outer $($after.rings), inset $($after.insetRings))"
         # An OK of part d would choose an item of the open panel on the real account; the step stops here instead.
-        throw 'watch-keys-panel-back: the panel did not close, so the step stops before OK'
+        Stop-WatchPanel -At 'watch-keys-panel-back' -Reason 'the panel did not close, so the step stops before OK'
     }
 }
 
@@ -239,7 +255,10 @@ Enter-Step -Id '14' -Title 'watch keys'
 $watchKeysRan = $false
 $watchKeysNotApplicable = $null
 $watchKeys = $null
+# Set when a panel failure stopped the step (DW-179): g and h are skipped, and the verdict names the reason.
+$watchKeysStopped = $null
 $script:watchPrompt = $null
+$script:watchPanel = $null
 [void](Wait-For -Seconds 8 -Condition { try { (Invoke-PageEvaluate -Expression "!!document.querySelector('a[data-uia=""progress-card""]')") -eq $true } catch { $false } })
 $watchJbv = Invoke-PageEvaluate -Expression "(()=>{const a=document.querySelector('a[data-uia=""progress-card""]');return a?new URL(a.href).searchParams.get('jbv'):null;})()"
 if ([string]::IsNullOrEmpty($watchJbv)) {
@@ -400,38 +419,71 @@ else {
         Note ("held right: {0} actions, {1} trustedKeyDispatched, at most {2} s over the time passed; back in {3} presses, {4} s from t0" -f $heldActions, $heldKeys, $heldOver, $back.presses, $back.offset)
     }
     catch {
-        # Only the guard's marker; anything else, a not applicable of the page among it, is the run's.
-        if ($null -eq $script:watchPrompt -or -not $_.Exception.Message.StartsWith('watch-prompt:', [StringComparison]::Ordinal)) { throw }
-        $seen = $script:watchPrompt
-        # Before c the position to keep is where a found it playing.
-        $reference = if ($null -ne $t0) { $t0 } elseif ($null -ne $watchStart) { $watchStart } else { [double](Get-WatchProbe).t }
-        $seenT = if ($null -eq $seen.t) { 'unknown' } else { [string][math]::Round([double]$seen.t, 2) }
-        $watchKeysNotApplicable = "the player showed $($seen.uia) at $($seen.at) (t $seenT s), where OK goes to that button (R5), whose branch step 15 checks with -EpisodePrompts"
-        Note "watch-keys: not applicable from $($seen.at), $watchKeysNotApplicable; the guard stopped $($seen.stopped) click(s) on it"
-        $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-not-applicable'; at = $seen.at; uia = $seen.uia; t = $seen.t; t0 = $reference; stopped = $seen.stopped; returnPresses = $null; returnOffset = $null; returnSkipped = $null; exitOffset = $null }
-        if ($seen.uia -like 'next-episode-seamless-button*') {
-            # Its countdown starts the next episode within 5-10 s, also when paused (step 15), and the way back can take ~40 s:
-            # the player is left at once, so the account stays on this episode. Where it is left goes to the evidence, not to the
-            # problems: the 10 s bound gives way here to the next episode it would start.
-            $record.returnSkipped = 'next-episode button: its countdown starts the next episode within 5-10 s, so the player is left at once'
-            $exitT = (Get-WatchProbe).t
-            if ($null -ne $exitT) { $record.exitOffset = [math]::Round([double]$exitT - $reference, 2) }
-            Note "watch-keys: no way back, $($record.returnSkipped); left $($record.exitOffset) s from t0"
+        # Only the two markers; anything else, a not applicable of the page among it, is the run's.
+        $message = $_.Exception.Message
+        if ($null -ne $script:watchPanel -and $message.StartsWith('watch-panel:', [StringComparison]::Ordinal)) {
+            # A panel failure (DW-179): its problem is raised already. No Back (with no panel it leaves the player) and no OK (with an open
+            # panel it chooses an item on the real account). The position goes back as after a button of `PROMPTS`, but only with the panel
+            # closed: the way back is arrows, and in an open panel they move its ring instead of seeking, so then the player is left where it is.
+            $stop = $script:watchPanel
+            $watchKeysStopped = "$($stop.at): $($stop.reason)"
+            $reference = if ($null -ne $t0) { $t0 } elseif ($null -ne $watchStart) { $watchStart } else { [double](Get-WatchProbe).t }
+            $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-stopped'; at = $stop.at; reason = $stop.reason; t0 = $reference; returnPresses = $null; returnOffset = $null; returnSkipped = $null; exitOffset = $null }
+            # A probe that fails or a panel state it cannot tell is treated as an open panel: no arrows then.
+            $here = $null
+            try { $here = Get-WatchProbe } catch { Note "watch-keys: the probe failed after the stop: $($_.Exception.Message)" }
+            if ($null -eq $here -or $here.panel -ne $false) {
+                $record.returnSkipped = if ($null -ne $here -and $here.panel -eq $true) { 'the panel is open, so an arrow would move its ring instead of seeking' } else { 'the panel state is unknown, so an arrow might move its ring instead of seeking' }
+                if ($null -ne $here.t) { $record.exitOffset = [math]::Round([double]$here.t - $reference, 2) }
+                if ($null -ne $record.exitOffset -and [math]::Abs($record.exitOffset) -gt 10) { Problem "watch-keys-stopped: left $($record.exitOffset) s from t0 with the panel open, so no way back" }
+                Note "watch-keys: stopped at $($stop.at), no way back ($($record.returnSkipped)); left $($record.exitOffset) s from t0"
+            }
+            else {
+                $back = Restore-WatchPosition -App $app -Target $reference -Step 'watch-keys-stopped'
+                $record.returnPresses = $back.presses
+                $record.returnOffset = $back.offset
+                Note ("watch-keys: stopped at {0}; back in {1} presses, {2} s from t0" -f $stop.at, $back.presses, $back.offset)
+            }
+            Add-Jsonl -Record $record
+            # As after a button: the player's keys are expected on this document, and step 16 reads the silence of the next one.
+            [void](Invoke-PageEvaluate -Expression 'console.info.msKeydown=0;true')
+            Open-BrowseWithCards -Window $window -Step 'watch-keys-end'
+            $watchKeysRan = $false
         }
         else {
-            $back = Restore-WatchPosition -App $app -Target $reference -Step 'watch-keys-not-applicable'
-            $record.returnPresses = $back.presses
-            $record.returnOffset = $back.offset
-            Note ("watch-keys: back in {0} presses, {1} s from t0" -f $back.presses, $back.offset)
+            if ($null -eq $script:watchPrompt -or -not $message.StartsWith('watch-prompt:', [StringComparison]::Ordinal)) { throw }
+            $seen = $script:watchPrompt
+            # Before c the position to keep is where a found it playing.
+            $reference = if ($null -ne $t0) { $t0 } elseif ($null -ne $watchStart) { $watchStart } else { [double](Get-WatchProbe).t }
+            $seenT = if ($null -eq $seen.t) { 'unknown' } else { [string][math]::Round([double]$seen.t, 2) }
+            $watchKeysNotApplicable = "the player showed $($seen.uia) at $($seen.at) (t $seenT s), where OK goes to that button (R5), whose branch step 15 checks with -EpisodePrompts"
+            Note "watch-keys: not applicable from $($seen.at), $watchKeysNotApplicable; the guard stopped $($seen.stopped) click(s) on it"
+            $record = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-not-applicable'; at = $seen.at; uia = $seen.uia; t = $seen.t; t0 = $reference; stopped = $seen.stopped; returnPresses = $null; returnOffset = $null; returnSkipped = $null; exitOffset = $null }
+            if ($seen.uia -like 'next-episode-seamless-button*') {
+                # Its countdown starts the next episode within 5-10 s, also when paused (step 15), and the way back can take ~40 s:
+                # the player is left at once, so the account stays on this episode. Where it is left goes to the evidence, not to the
+                # problems: the 10 s bound gives way here to the next episode it would start.
+                $record.returnSkipped = 'next-episode button: its countdown starts the next episode within 5-10 s, so the player is left at once'
+                $exitT = (Get-WatchProbe).t
+                if ($null -ne $exitT) { $record.exitOffset = [math]::Round([double]$exitT - $reference, 2) }
+                Note "watch-keys: no way back, $($record.returnSkipped); left $($record.exitOffset) s from t0"
+            }
+            else {
+                $back = Restore-WatchPosition -App $app -Target $reference -Step 'watch-keys-not-applicable'
+                $record.returnPresses = $back.presses
+                $record.returnOffset = $back.offset
+                Note ("watch-keys: back in {0} presses, {1} s from t0" -f $back.presses, $back.offset)
+            }
+            Add-Jsonl -Record $record
+            # The player's keys are expected on this document, and step 16 reads the silence of the next one.
+            [void](Invoke-PageEvaluate -Expression 'console.info.msKeydown=0;true')
+            Open-BrowseWithCards -Window $window -Step 'watch-keys-end'
+            $watchKeysRan = $false
         }
-        Add-Jsonl -Record $record
-        # The player's keys are expected on this document, and step 16 reads the silence of the next one.
-        [void](Invoke-PageEvaluate -Expression 'console.info.msKeydown=0;true')
-        Open-BrowseWithCards -Window $window -Step 'watch-keys-end'
-        $watchKeysRan = $false
     }
 
-    if ($null -eq $watchKeysNotApplicable) {
+    # A step stopped at the panel has left the player already, so g and h have nothing to read.
+    if ($null -eq $watchKeysNotApplicable -and $null -eq $watchKeysStopped) {
         # g. The page asks by itself, the way a foreign page can.
         $before = Get-WatchProbe
         $screensBefore = Get-Count -App $app -Msg 'pageScreen'

@@ -22,7 +22,9 @@
          problem naming its `lastScreen` and the `target` of every `pageActionResult` of the last screen visit, which starts at
          the last `pageScreen` named `lastScreen` that differs from the one before it, so a screen logged while the browser
          stops does not count (what each OK on that screen hit, a kind of element only:
-         no titles, addresses or account data).
+         no titles, addresses or account data). A run that fails with `unexpectedScreen` or `errorScreen` gets no OK on
+         that screen, so its problem names the targets of the visit before it ("OK targets on the screen before
+         '<lastScreen>'"), and none when no screen came before (DW-163). The screenshot is in physical pixels (DW-139).
     Netflix sometimes skips the profile gate (remembered profile), and the gate comes back unpredictably on Netflix's side:
     neither a restart alone, nor a session through `/watch` and `prepareClose`, nor a 35 min pause restored it (17 starts,
     UM760, 2026-11-05). The user decided (2026-11-05) that such a run passes without the `profile` step:
@@ -204,15 +206,27 @@ function Test-Rejected {
 
 function Save-Screenshot {
     # The primary screen as PNG; the video area of DRM content may come out black, the window order still shows.
+    # Physical pixels for the capture only, as Save-Evidence does: the thread DPI context -4 (per monitor v2) around it,
+    # restored in `finally`, and the size from GetSystemMetrics (SM_CXSCREEN, SM_CYSCREEN); a DPI-unaware process gets
+    # the top left quarter at 200% (DW-139). The type comes from the imported module.
     param([string]$Path)
-    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+    Add-Type -AssemblyName System.Drawing
+    $native = [MediaStationChecks.Native]
+    $dpiBefore = [IntPtr]::Zero
     try {
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        try { $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size) } finally { $graphics.Dispose() }
-        $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
-    } finally { $bitmap.Dispose() }
+        $dpiBefore = $native::SetThreadDpiAwarenessContext([IntPtr](-4))
+        # Zero is a failed call: the capture would be DPI-virtualized again, so it is an error (shotError), not a quarter of the screen.
+        if ($dpiBefore -eq [IntPtr]::Zero) { throw 'SetThreadDpiAwarenessContext failed, so the screenshot would be DPI-virtualized (DW-139)' }
+        $width = $native::GetSystemMetrics(0)
+        $height = $native::GetSystemMetrics(1)
+        $bitmap = New-Object System.Drawing.Bitmap $width, $height
+        try {
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            try { $graphics.CopyFromScreen(0, 0, 0, 0, (New-Object System.Drawing.Size($width, $height))) } finally { $graphics.Dispose() }
+            $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+        } finally { $bitmap.Dispose() }
+    }
+    finally { if ($dpiBefore -ne [IntPtr]::Zero) { [void]$native::SetThreadDpiAwarenessContext($dpiBefore) } }
 }
 
 function Find-InOrder {
@@ -258,20 +272,35 @@ function Get-LastScreenTargets {
     # before it, because SmokeFlow ignores such a repeat and keeps counting the OKs of that visit. SmokeFlow stops reading screens
     # at the failure, so with -LastScreen (the report's `lastScreen`) the trailing `pageScreen` entries of another name, logged while
     # the browser stopped (a late modal), are skipped. Only the kind of element leaves the page (AD-6), so nothing else is read.
-    param([object[]]$Entries, [string]$LastScreen = '')
+    # -PreviousVisit gives the targets of the visit before that one instead, up to the `pageScreen` that started it: a run that
+    # fails on arrival (`unexpectedScreen`, `errorScreen`) gets no OK on its last screen, so what led there is the OK of the
+    # screen before (DW-163). Its own repeats are skipped the same way. Without a screen before, there is no such visit: $null.
+    param([object[]]$Entries, [string]$LastScreen = '', [switch]$PreviousVisit)
     $screens = @(for ($i = 0; $i -lt $Entries.Count; $i++) { if ($Entries[$i].msg -ceq 'pageScreen') { $i } })
+    $sameAsBefore = { param([int]$At) $Entries[$screens[$At]].data.name -ceq $Entries[$screens[$At - 1]].data.name -and $Entries[$screens[$At]].data.root -eq $Entries[$screens[$At - 1]].data.root }
     $from = 0
+    $to = $Entries.Count
     if ($screens.Count -gt 0) {
         $k = $screens.Count - 1
         if ($LastScreen.Length -gt 0) {
             $j = $k
             while ($j -ge 0 -and $Entries[$screens[$j]].data.name -cne $LastScreen) { $j-- }
             if ($j -ge 0) { $k = $j }
+            # The screen the run ended on is not in the log, so which visit came before it is not known: no targets rather than wrong ones.
+            elseif ($PreviousVisit) { return $null }
         }
-        while ($k -gt 0 -and $Entries[$screens[$k]].data.name -ceq $Entries[$screens[$k - 1]].data.name -and $Entries[$screens[$k]].data.root -eq $Entries[$screens[$k - 1]].data.root) { $k-- }
+        while ($k -gt 0 -and (& $sameAsBefore $k)) { $k-- }
         $from = $screens[$k] + 1
+        if ($PreviousVisit) {
+            if ($k -eq 0) { return $null }
+            $p = $k - 1
+            while ($p -gt 0 -and (& $sameAsBefore $p)) { $p-- }
+            $to = $screens[$k]
+            $from = $screens[$p] + 1
+        }
     }
-    return , @(for ($i = $from; $i -lt $Entries.Count; $i++) { if ($Entries[$i].msg -ceq 'pageActionResult') { [string]$Entries[$i].data.target } })
+    elseif ($PreviousVisit) { return $null }
+    return , @(for ($i = $from; $i -lt $to; $i++) { if ($Entries[$i].msg -ceq 'pageActionResult') { [string]$Entries[$i].data.target } })
 }
 
 function Test-LiveRun {
@@ -377,6 +406,15 @@ function Test-LiveRun {
             $detail['okTargets'] = $targets
             $listed = if ($targets.Count -gt 0) { $targets -join ',' } else { 'no pageActionResult' }
             $found.Add("$($report.failure) on lastScreen '$($report.lastScreen)': OK targets on that screen [$listed]")
+        }
+        elseif ($report.failure -ceq 'unexpectedScreen' -or $report.failure -ceq 'errorScreen') {
+            # The run failed on arrival, so the OKs that led there belong to the screen before (DW-163).
+            $targets = Get-LastScreenTargets -Entries $entries -LastScreen ([string]$report.lastScreen) -PreviousVisit
+            if ($null -ne $targets) {
+                $detail['okTargets'] = $targets
+                $listed = if ($targets.Count -gt 0) { $targets -join ',' } else { 'no pageActionResult' }
+                $found.Add("$($report.failure) on lastScreen '$($report.lastScreen)': OK targets on the screen before '$($report.lastScreen)' [$listed]")
+            }
         }
     }
     if ($null -eq $script:shot) {

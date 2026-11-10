@@ -23,7 +23,7 @@ internal sealed unsafe class CoreAudioSessionBackend : IAudioSessionBackend
     private readonly IMMDeviceEnumerator _enumerator;
     private readonly DeviceWatcher _deviceWatcher;
     private readonly SessionWatcher _sessionWatcher;
-    private readonly Dictionary<string, IAudioSessionManager2> _managers = new(StringComparer.Ordinal);
+    private readonly AudioManagerCache<IAudioSessionManager2> _managers;
     private readonly ConcurrentQueue<IAudioSessionControl> _notified = new();
     private readonly Dictionary<string, VolumeRegistration> _volumeEvents = new(StringComparer.Ordinal);
     private bool _disposed;
@@ -38,6 +38,7 @@ internal sealed unsafe class CoreAudioSessionBackend : IAudioSessionBackend
         _enumerator = enumerator;
         _deviceWatcher = new DeviceWatcher(_onChange);
         _sessionWatcher = new SessionWatcher(_notified, _onChange);
+        _managers = new AudioManagerCache<IAudioSessionManager2>(ReleaseManager);
         try
         {
             _enumerator.RegisterEndpointNotificationCallback(_deviceWatcher);
@@ -61,22 +62,29 @@ internal sealed unsafe class CoreAudioSessionBackend : IAudioSessionBackend
             try
             {
                 devices.GetCount(out var count);
-                var active = new HashSet<string>(StringComparer.Ordinal);
+                _managers.BeginScan();
                 var failures = 0;
                 Exception? lastFailure = null;
                 for (uint index = 0; index < count; index++)
                 {
                     devices.Item(index, out var device);
+                    string? id = null;
                     try
                     {
-                        var id = ReadDeviceId(device);
-                        active.Add(id);
-                        var manager = ManagerFor(id, device);
+                        id = ReadDeviceId(device);
+                        var manager = _managers.Use(id, () => Activate(device));
                         AddSessions(manager, sessions, seen);
                     }
                     catch (Exception ex) when (ex is COMException or InvalidCastException)
                     {
                         // Jedno uszkodzone urządzenie nie może odebrać sesji pozostałym; usługa niedostępna dopiero, gdy padły wszystkie.
+                        // Jego menedżer wypada ze skanu, więc `EndScan` go wyrejestruje i zwolni, a następny skan utworzy nowy
+                        // zamiast trzymać zepsuty (DW-174).
+                        if (id is not null)
+                        {
+                            _managers.Failed(id);
+                        }
+
                         failures++;
                         lastFailure = ex;
                     }
@@ -86,12 +94,13 @@ internal sealed unsafe class CoreAudioSessionBackend : IAudioSessionBackend
                     }
                 }
 
+                // Przed rzutem: także gdy padły wszystkie urządzenia, ich menedżery są zwolnione, a następny skan zaczyna od nowa.
+                _managers.EndScan();
+
                 if (count > 0 && failures == count)
                 {
                     throw lastFailure!;
                 }
-
-                DropManagersExcept(active);
             }
             finally
             {
@@ -137,7 +146,7 @@ internal sealed unsafe class CoreAudioSessionBackend : IAudioSessionBackend
         }
 
         DropVolumeEventsExcept([]);
-        DropManagersExcept([]);
+        _managers.Clear();
         while (_notified.TryDequeue(out var control))
         {
             Marshal.ReleaseComObject(control);
@@ -160,43 +169,37 @@ internal sealed unsafe class CoreAudioSessionBackend : IAudioSessionBackend
         }
     }
 
-    private IAudioSessionManager2 ManagerFor(string id, IMMDevice device)
+    private IAudioSessionManager2 Activate(IMMDevice device)
     {
-        if (_managers.TryGetValue(id, out var existing))
-        {
-            return existing;
-        }
-
         var iid = typeof(IAudioSessionManager2).GUID;
         device.Activate(&iid, CLSCTX.CLSCTX_ALL, null, out var activated);
         var manager = (IAudioSessionManager2)activated;
-        manager.RegisterSessionNotification(_sessionWatcher);
-        _managers[id] = manager;
+        try
+        {
+            manager.RegisterSessionNotification(_sessionWatcher);
+        }
+        catch
+        {
+            // Menedżer nie trafia do pamięci, więc nikt inny go nie zwolni (DW-174).
+            Marshal.ReleaseComObject(manager);
+            throw;
+        }
+
         return manager;
     }
 
-    private void DropManagersExcept(HashSet<string> active)
+    private void ReleaseManager(IAudioSessionManager2 manager)
     {
-        foreach (var id in new List<string>(_managers.Keys))
+        try
         {
-            if (active.Contains(id))
-            {
-                continue;
-            }
-
-            var manager = _managers[id];
-            _managers.Remove(id);
-            try
-            {
-                manager.UnregisterSessionNotification(_sessionWatcher);
-            }
-            catch (Exception ex) when (ex is COMException or InvalidCastException)
-            {
-                _ = ex;
-            }
-
-            Marshal.ReleaseComObject(manager);
+            manager.UnregisterSessionNotification(_sessionWatcher);
         }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            _ = ex;
+        }
+
+        Marshal.ReleaseComObject(manager);
     }
 
     private void AddSessions(IAudioSessionManager2 manager, List<IAudioSession> sessions, HashSet<string> seen)

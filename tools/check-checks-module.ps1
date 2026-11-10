@@ -25,14 +25,18 @@
         if, a try or a script block), and each one is defined somewhere. The lock rule is also run on nine short
         sources: the converted shapes pass; a bare call, an unchecked reason and a reason that does not stop fail. The
         stop-function rule is run on seven.
+      - Every foreground check of an explicit list (the six of DW-143 and every other script that called it in ticket
+        12.10) calls Wait-ForegroundLock, ahead of its first top-level `Get-Process -Name 'MediaStation'` where it has
+        one (AST). The rule is also run on four short sources: a missing call and a late call fail.
       - The module imports and exports exactly Set-CheckContext and the 11 helpers.
       - Get-ForegroundLockState: free, own, dead pid, pid reused after the lock was written, live foreign owner, an empty
-        new file (a writer at work) and an empty file older than 5 s.
+        new file (a writer at work) and an empty file older than 5 s. pid 4, whose StartTime this user cannot read
+        (DW-138): held with startedAt now, dead (reused) with startedAt before the boot.
       - Wait-ForegroundLock: free, dead pid, pid reuse, an old empty file and `own` return ''; a held lock with
         LockWaitMinutes 0 returns the reason; the context keeps LockPath when a later Set-CheckContext sets one key.
       - Wait-For: the last check after the deadline, and `timeout: <What>` only with -What.
       - Add-Jsonl: UTF-8 without BOM, under a path with non-ASCII characters.
-      - Note: the timestamped line, and the same line in -NoteFile when it is set.
+      - Note: the timestamped line, and the same line in -NoteFile when it is set, UTF-8 without BOM (DW-141).
       - Save-Evidence without a window: a record with `screenshot` (or the failure through OnProblem), the PNG on disk,
         `iconic` and `visible` false, no other window fields, and the record returned only with -PassThru. With a
         minimized window of its own: alive, iconic, visible and the Geometry callback's value for that handle; after the
@@ -254,6 +258,120 @@ $probes = [ordered]@{
 $wrong = @($probes.Keys | Where-Object { (& $probe $_) -ne $probes[$_] } | ForEach-Object { $_ -replace "`n", ' / ' })
 Report -Name 'lock-callers-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 
+# The rule above only judges the calls that exist, so a foreground check that drops its call would still pass (DW-143).
+# Every check below takes the foreground and has to call Wait-ForegroundLock, ahead of its first top-level
+# `Get-Process -Name 'MediaStation'` (the "already running" test; one inside a function definition does not count) where
+# it has one. The six of DW-143 first, then every other script that called it when the list was made (ticket 12.10).
+$foregroundChecks = @(
+    'check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-restart.ps1', 'check-browserhost-tracer.ps1',
+    'check-home-s10.ps1', 'check-moonlight-return.ps1',
+    'check-browserhost-action.ps1', 'check-browserhost-adopt.ps1', 'check-browserhost-reload.ps1', 'check-foreground-report.ps1',
+    'check-netflix-dpad.ps1', 'check-netflix-pause.ps1', 'check-netflix-playback.ps1', 'check-netflix-screens.ps1', 'check-smoke.ps1',
+    'bug23-monitor.ps1'
+)
+function Get-LockGaps {
+    # Why $Ast is no guarded foreground check: no Wait-ForegroundLock call, or its first call after the first top-level
+    # `Get-Process -Name 'MediaStation'`; empty when it is one.
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
+    $calls = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Wait-ForegroundLock' }, $true) | Sort-Object { $_.Extent.StartOffset })
+    if ($calls.Count -eq 0) { return @("${Label}: no Wait-ForegroundLock call") }
+    $running = @($Ast.FindAll({ param($n)
+                if ($n -isnot [System.Management.Automation.Language.CommandAst] -or $n.GetCommandName() -ne 'Get-Process' -or $n.Extent.Text -notmatch "-Name\s+'MediaStation'") { return $false }
+                for ($p = $n.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false } }
+                return $true
+            }, $true) | Sort-Object { $_.Extent.StartOffset })
+    if ($running.Count -gt 0 -and $calls[0].Extent.StartOffset -gt $running[0].Extent.StartOffset) {
+        return @("${Label}:$($calls[0].Extent.StartLineNumber) Wait-ForegroundLock after Get-Process -Name 'MediaStation' at line $($running[0].Extent.StartLineNumber)")
+    }
+    # A held lock is could-not-run, exit 2, never a FAIL: a top-level call's stop is `exit 2` or a stop function whose own
+    # statements end in `exit 2`. A call inside a function returns its reason to a caller this rule does not follow.
+    foreach ($call in $calls) {
+        $nested = $false
+        for ($p = $call.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $nested = $true; break } }
+        if ($nested) { continue }
+        $body = Get-LockStopBody -Call $call
+        if ($null -eq $body -or -not (Test-StopsWithTwo -Body $body -Ast $Ast)) { return @("${Label}:$($call.Extent.StartLineNumber) a held lock does not stop with exit 2") }
+    }
+    return @()
+}
+
+function Get-LockStopBody {
+    # The body that runs on a held lock: the if right after `$r = Wait-ForegroundLock`, or the if whose condition is the call.
+    param([System.Management.Automation.Language.CommandAst]$Call)
+    $node = $Call
+    while ($null -ne $node.Parent) {
+        $parent = $node.Parent
+        if ($parent -is [System.Management.Automation.Language.AssignmentStatementAst]) {
+            $statements = @($parent.Parent.Statements)
+            for ($i = 0; $i -lt $statements.Count - 1; $i++) {
+                if ([object]::ReferenceEquals($statements[$i], $parent) -and $statements[$i + 1] -is [System.Management.Automation.Language.IfStatementAst]) { return $statements[$i + 1].Clauses[0].Item2 }
+            }
+            return $null
+        }
+        if ($parent -is [System.Management.Automation.Language.IfStatementAst]) {
+            $clause = @($parent.Clauses | Where-Object { [object]::ReferenceEquals($_.Item1, $node) })
+            if ($clause.Count -gt 0) { return $clause[0].Item2 }
+            return $null
+        }
+        $node = $parent
+    }
+    return $null
+}
+
+function Test-StopsWithTwo {
+    # $Body exits 2 among its own statements, or calls a stop function every definition of which in $Ast does.
+    param([System.Management.Automation.Language.Ast]$Body, [System.Management.Automation.Language.Ast]$Ast)
+    $exitsTwo = { param($Statements) @($Statements | Where-Object { $_ -is [System.Management.Automation.Language.ExitStatementAst] -and $null -ne $_.Pipeline -and $_.Pipeline.Extent.Text.Trim() -eq '2' }).Count -gt 0 }
+    if (& $exitsTwo $Body.Statements) { return $true }
+    foreach ($stop in @($Body.Statements | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $script:stopCommands -contains $n.GetCommandName() }, $true) })) {
+        $definitions = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $stop.GetCommandName() }, $true))
+        if ($definitions.Count -gt 0 -and @($definitions | Where-Object { -not (& $exitsTwo $_.Body.EndBlock.Statements) }).Count -eq 0) { return $true }
+    }
+    return $false
+}
+$lockGaps = New-Object System.Collections.Generic.List[string]
+foreach ($name in $foregroundChecks) {
+    $path = Join-Path $PSScriptRoot $name
+    if (-not (Test-Path -LiteralPath $path)) { $lockGaps.Add("${name}: listed but missing"); continue }
+    foreach ($gap in @(Get-LockGaps -Ast ([System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)) -Label $name)) { $lockGaps.Add($gap) }
+}
+Report -Name 'lock-required' -Ok ($lockGaps.Count -eq 0) -Detail ($lockGaps -join '; ')
+# The rule itself: a missing call and a call after the "already running" test are caught; a test inside a function is not one.
+$requiredProbes = [ordered]@{
+    "if (@(Get-Process -Name 'MediaStation').Count -gt 0) { throw 'running' }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { throw 'running' }" = 0
+    "if (@(Get-Process -Name 'MediaStation').Count -gt 0) { throw 'running' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 1
+    "function F { Get-Process -Name 'MediaStation' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 0
+    # A held lock stops with exit 2 (could not run), not a throw or exit 1 (FAIL).
+    "`$r = Wait-ForegroundLock`nif (`$r) { throw `$r }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { Write-Host x; exit 1 }" = 1
+    "if (Wait-ForegroundLock) { Write-Host x; exit 2 }" = 0
+    "function Stop-CouldNotRun { param(`$R) Write-Host `$R; exit 2 }`n`$r = Wait-ForegroundLock`nif (`$r) { Stop-CouldNotRun `$r }" = 0
+    "function Stop-CouldNotRun { param(`$R) throw `$R }`n`$r = Wait-ForegroundLock`nif (`$r) { Stop-CouldNotRun `$r }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { Stop-CouldNotRun `$r }" = 1
+    "function G { `$r = Wait-ForegroundLock`n if (`$r) { return `$r } }`nG" = 0
+}
+$wrong = @($requiredProbes.Keys | Where-Object { @(Get-LockGaps -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_, [ref]$null, [ref]$null)) -Label 'probe').Count -ne $requiredProbes[$_] } | ForEach-Object { $_ -replace "`n", ' / ' })
+Report -Name 'lock-required-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+# The entry point of check-home-s10.ps1 (DW-75): -InjectHome over a foreign window is refused before the lock and the foreground,
+# with exit 2 and the reason on the console and in the run log. A child of this edition, with LOCALAPPDATA in a temp folder, so
+# nothing real is read or touched; the refusal comes before any app, window or lock.
+$s10Temp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-s10-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $s10Temp -Force)
+$s10Log = Join-Path $s10Temp 's10.log'
+$savedLocalAppData = $env:LOCALAPPDATA
+try {
+    $env:LOCALAPPDATA = $s10Temp
+    $s10Out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-home-s10.ps1') -InjectHome -Targets edge -LogsDir $s10Temp -Out $s10Log -MediaStation (Join-Path $s10Temp 'missing.exe') 2>&1 | ForEach-Object { [string]$_ })
+    $s10Code = $LASTEXITCODE
+}
+finally { $env:LOCALAPPDATA = $savedLocalAppData }
+$s10Verdict = @($s10Out | Where-Object { $_ -like 'VERDICT could not run: -InjectHome over edge:*(DW-75)*' })
+$s10Logged = (Test-Path -LiteralPath $s10Log) -and @(Get-Content -LiteralPath $s10Log -Encoding UTF8 | Where-Object { $_ -like 'VERDICT could not run: -InjectHome over edge:*' }).Count -eq 1
+Report -Name 'home-s10-inject-refusal' -Ok ($s10Code -eq 2 -and $s10Verdict.Count -eq 1 -and $s10Logged -and -not (Test-Path -LiteralPath (Join-Path $s10Temp 'MediaStation\pause-measure'))) -Detail "exit $s10Code, logged $s10Logged, output [$($s10Out -join ' | ')]"
+Remove-Item -LiteralPath $s10Temp -Recurse -Force -ErrorAction SilentlyContinue
+
 # --- Import. ---
 
 try {
@@ -302,6 +420,22 @@ try {
     & $lockOf $sleeper.Id ([DateTimeOffset]::UtcNow.AddHours(-1))
     Report -Name 'state-pid-reuse' -Ok ((& $state) -eq 'dead') -Detail (& $state)
     Report -Name 'owner-alive' -Ok ((Test-LockOwnerAlive -OwnerPid $sleeper.Id -StartedAt ([DateTimeOffset]::UtcNow)) -and -not (Test-LockOwnerAlive -OwnerPid $sleeper.Id -StartedAt ([DateTimeOffset]::UtcNow.AddHours(-1))) -and -not (Test-LockOwnerAlive -OwnerPid $deadPid -StartedAt ([DateTimeOffset]::UtcNow))) -Detail 'alive/reused/dead'
+    # pid 4 (System) has no readable StartTime for this user (DW-138): Win32_Process.CreationDate decides, the boot time.
+    # An elevated session reads its StartTime, so the case would not reach that fallback there.
+    $startUnreadable = try { $null -eq (Get-Process -Id 4).StartTime } catch { $true }
+    if ($startUnreadable) {
+        $boot = [DateTimeOffset](Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime
+        & $lockOf 4 ([DateTimeOffset]::UtcNow)
+        $systemHeld = & $state
+        & $lockOf 4 ($boot.AddHours(-1))
+        $systemReused = & $state
+        Report -Name 'state-protected-pid' -Ok ($systemHeld -eq 'held' -and $systemReused -eq 'dead') -Detail "startedAt now: $systemHeld, before boot: $systemReused"
+    }
+    else {
+        # Report prints a detail only on FAIL, so the reason also goes out as an info line.
+        Report -Name 'state-protected-pid' -Ok $true -Detail 'not applicable: StartTime of pid 4 is readable (elevated)'
+        Write-Host 'info: state-protected-pid not applicable: StartTime of pid 4 is readable (elevated)'
+    }
     [System.IO.File]::WriteAllText($lock, '')
     Report -Name 'state-empty-new' -Ok ((& $state) -eq 'held') -Detail (& $state)
     (Get-Item -LiteralPath $lock).LastWriteTimeUtc = [DateTime]::UtcNow.AddMinutes(-1)
@@ -377,10 +511,22 @@ try {
     $out = @(Note ('with file ' + $value) 6>&1)
     $line = (Get-HostText $out)[0]
     $written = @(Get-Content -LiteralPath $noteFile -Encoding UTF8)
-    Report -Name 'note-file' -Ok ($written.Count -eq 1 -and $written[0] -ceq $line -and $line -cmatch ('^\d{2}:\d{2}:\d{2}\.\d{3} with file ' + $value + '$')) -Detail "$line / $($written -join '|')"
+    # UTF-8 without BOM in both editions (DW-141).
+    $bytes = [System.IO.File]::ReadAllBytes($noteFile)
+    $noBom = -not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+    Report -Name 'note-file' -Ok ($noBom -and $written.Count -eq 1 -and $written[0] -ceq $line -and $line -cmatch ('^\d{2}:\d{2}:\d{2}\.\d{3} with file ' + $value + '$')) -Detail "noBom=$noBom $line / $($written -join '|')"
     Set-CheckContext -NoteFile ''
     [void](Note 'no file again' 6>$null)
     Report -Name 'note-file-off' -Ok (@(Get-Content -LiteralPath $noteFile -Encoding UTF8).Count -eq 1) -Detail 'the line went to the file after NoteFile was cleared'
+    # A relative NoteFile is resolved against the PowerShell location, not the process directory (DW-141, as Add-Content did).
+    $relativeName = 'note-relative-' + [Guid]::NewGuid().ToString('N') + '.log'
+    Push-Location -LiteralPath $temp
+    try { Set-CheckContext -NoteFile $relativeName; [void](Note 'relative' 6>$null) }
+    finally { Set-CheckContext -NoteFile ''; Pop-Location }
+    $inProcessDir = Join-Path ([Environment]::CurrentDirectory) $relativeName
+    $relativeOk = (Test-Path -LiteralPath (Join-Path $temp $relativeName)) -and ($inProcessDir -eq (Join-Path $temp $relativeName) -or -not (Test-Path -LiteralPath $inProcessDir))
+    if (Test-Path -LiteralPath $inProcessDir) { Remove-Item -LiteralPath $inProcessDir -Force -ErrorAction SilentlyContinue }
+    Report -Name 'note-file-relative' -Ok $relativeOk -Detail "the line did not go to $relativeName under the PowerShell location"
 
     # --- Save-Evidence. ---
 
