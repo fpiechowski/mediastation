@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Logging;
 using OrchestratorResult = MediaStation.Core.Orchestrator.OrchestratorResult;
 
 namespace MediaStation.Core.Tests;
@@ -404,6 +405,75 @@ public partial class BrowserHostTests
         Assert.Equal(1, h.Process.KillCalls);
         Assert.Equal(2, h.Launcher.Starts.Count);
         await pump.AssertQuiet();
+    }
+
+    // ── Ticket 12.7: prepareClose from Failed without a live page ─────────────
+
+    /// <summary>
+    /// Close or restart from <c>Failed</c> on the real host (S42: the process died; a live failure with the channel gone; a page
+    /// with a foreign version): <c>prepareClose</c> carries <c>AppFailed</c>, so the host's <c>pagePrepareCloseDropped</c> is
+    /// <c>info</c> with the named reason, the Event is the same as before, and the stop goes the usual way (AD-14).
+    /// </summary>
+    [Theory]
+    [InlineData("processExited", "noSession", true)]
+    [InlineData("processExited", "noSession", false)]
+    [InlineData("cdpLost", "noChannel", true)]
+    [InlineData("cdpLost", "noChannel", false)]
+    [InlineData("pageVersionRejected", "version", true)]
+    public async Task J4_close_or_restart_from_failed_logs_the_dropped_prepare_close_as_info(string failure, string reason, bool restart)
+    {
+        var transports = new ConcurrentQueue<FakeTransport>();
+        using var h = new Harness(connect: FreshTransports(transports));
+        var pump = new J4Pump(h) { RealPrepareClose = true };
+        await pump.Launch();
+        if (failure == "processExited")
+        {
+            h.Process.Exit(0);
+            await pump.Feed(3);
+            Assert.Equal(new ProcessExited(AppId), h.Posted[2]);
+        }
+        else
+        {
+            await FailLive(h, pump, transports.Last(), failure);
+            transports.Last().EvaluateResult = """{"result":{"type":"string","value":"version"}}""";
+        }
+
+        Assert.Equal(AppLifecycleState.Failed, pump.State);
+        var failedAt = pump.Fed;
+
+        pump.Handle(restart ? new RestartApp(AppId) : new CloseApp(AppId));
+        var prepare = Assert.Single(pump.Prepares);
+        Assert.True(prepare.AppFailed);
+        var dropped = await WaitPrepareCloseDropped(h, prepare.CmdId);
+        var target = restart ? AppLifecycleState.Foreground : AppLifecycleState.NotRunning;
+        await FeedUntil(h, pump, target);
+
+        Assert.Equal(reason, DropReason(dropped));
+        Assert.Equal(LogLevel.Info, dropped.Level);
+        Assert.Equal(new PagePrepareCloseDropped(AppId, prepare.CmdId, reason), h.Posted[failedAt]);
+        Assert.Equal(target, pump.State);
+        Assert.Equal(restart ? 2 : 1, h.Launcher.Starts.Count);
+        Assert.Single(pump.Stops);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pagePrepareCloseDropped" && e.Level != LogLevel.Info);
+        await pump.AssertQuiet();
+    }
+
+    /// <summary>
+    /// Feeds host facts until the tile reaches <paramref name="target"/>, then the closing <see cref="CommandCompleted"/> of the
+    /// last command (stop or start) when it comes after the fact that changed the state.
+    /// </summary>
+    private static async Task FeedUntil(Harness h, J4Pump pump, AppLifecycleState target)
+    {
+        for (var i = 0; i < 10 && pump.State != target; i++)
+        {
+            await pump.Feed(pump.Fed + 1);
+        }
+
+        if (h.Posted[pump.Fed - 1] is not CommandCompleted)
+        {
+            await pump.Feed(pump.Fed + 1);
+            Assert.IsType<CommandCompleted>(h.Posted[pump.Fed - 1]);
+        }
     }
 
     /// <summary>

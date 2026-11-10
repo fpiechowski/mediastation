@@ -16,17 +16,25 @@
           notRunning>starting>foreground>failed; the shell foreground within 5 s, Edge IsIconic. Screenshot.
       P2  OK opens the AppMenu (screenshot, no state change), OK again: `appStateChanged` failed>stopping (RestartApp),
           stopping>starting, starting>foreground, foreground>failed in this order; root R2 != R1, R1 gone, exactly one
-          root; no `intentIgnored`; the shell foreground.
+          root; no `intentIgnored`; the shell foreground. The v:2 page refuses `prepareClose`, so exactly one
+          `pagePrepareCloseDropped` and one `closeResolved {outcome: dropped}`, both `info` with `reason: version`.
       P3  OK (AppMenu, screenshot), Down, OK ("Zamknij"): failed>stopping (CloseApp), stopping>notRunning, no browser
-          process of the profile left.
+          process of the profile left; `pagePrepareCloseDropped` and `closeResolved {dropped, version}` on `info`.
       P4  OK on the NotRunning tile: Failed again as in P1, root R3.
       P5  Runtime restored (hash = backup), then OK, OK: failed>stopping (RestartApp), stopping>starting,
           starting>foreground; root R4 with R3 gone; `pageHello {webdriver: false}` after R4's `appLaunch`; the
-          foreground window belongs to R4's tree and is not iconic; no `>failed` within 5 s. Screenshot.
+          foreground window belongs to R4's tree and is not iconic; no `>failed` within 5 s; the close of R3 from
+          Failed (its page still speaks v:2) has `pagePrepareCloseDropped` and `closeResolved {dropped}` on `info` with
+          `reason: version`. Screenshot.
       P6  Home: foreground>background, the shell foreground, Edge IsIconic and IsWindowVisible. Screenshot.
-    Only `appIconMissing`, `pageMessageRejected {reason: version}` and, because a page with v:2 refuses `prepareClose` too, `pagePrepareCloseDropped` and `closeResolved {outcome: dropped}` with `reason: version` may appear as warn/error. Long-press OK is never
-    used. Evidence (`measurements.jsonl` with root PIDs and the `appStateChanged` sequence, screenshots) goes to
-    `logs\browserhost-restart-evidence-<ts>`. Exit code 0 = PASS.
+      P7  The process dies (S42): `Stop-Process` of root R4 gives background>failed (ProcessExited) and R4 gone; then
+          OK (AppMenu, screenshot), OK ("Uruchom ponownie"): there is no page session, so `pagePrepareCloseDropped` and
+          `closeResolved {outcome: dropped}` are `info` with `reason: noSession` (ticket 12.7, AD-14);
+          failed>stopping (RestartApp), stopping>starting, starting>foreground; root R5 != R4, exactly one root.
+          Screenshot.
+    A dropped `prepareClose` from Failed is expected, so only `appIconMissing` and `pageMessageRejected {reason: version}`
+    may appear as warn/error. Long-press OK is never used. Evidence (`measurements.jsonl` with root PIDs and the
+    `appStateChanged` sequence, screenshots) goes to `logs\browserhost-restart-evidence-<ts>`. Exit code 0 = PASS.
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
@@ -300,6 +308,29 @@ function Invoke-FailingLaunch {
     return $launch
 }
 
+# A close from Failed (ticket 12.7, AD-14): the phase has exactly one `pagePrepareCloseDropped` and one
+# `closeResolved {outcome: dropped}` of the tile, both on info with the same reason (`-Reason` when given).
+function Assert-DroppedCloseInfo {
+    param($App, [int]$Mark, [string]$Phase, [string]$Reason = '')
+    $resolved = @(Get-Since -App $App -Mark $Mark -Msg 'closeResolved' | Where-Object { $_.data.appId -eq $AppId })
+    $dropped = @(Get-Since -App $App -Mark $Mark -Msg 'pagePrepareCloseDropped' | Where-Object { $_.data.appId -eq $AppId })
+    $summary = [ordered]@{
+        closeResolved = @($resolved | ForEach-Object { [ordered]@{ level = $_.level; outcome = $_.data.outcome; reason = $_.data.reason } })
+        pagePrepareCloseDropped = @($dropped | ForEach-Object { [ordered]@{ level = $_.level; reason = $_.data.reason } })
+    }
+    Note ("{0}: close from failed {1}" -f $Phase, ($summary | ConvertTo-Json -Compress -Depth 4))
+    if ($resolved.Count -ne 1 -or $resolved[0].level -ne 'info' -or $resolved[0].data.outcome -ne 'dropped') {
+        Problem "${Phase}: expected one info closeResolved {outcome: dropped}"
+        return $summary
+    }
+    $reasonSeen = [string]$resolved[0].data.reason
+    if ($Reason.Length -gt 0 -and $reasonSeen -ne $Reason) { Problem "${Phase}: closeResolved reason '$reasonSeen', expected '$Reason'" }
+    if ($dropped.Count -ne 1 -or $dropped[0].level -ne 'info' -or [string]$dropped[0].data.reason -ne $reasonSeen) {
+        Problem "${Phase}: expected one info pagePrepareCloseDropped with reason '$reasonSeen'"
+    }
+    return $summary
+}
+
 # OK on the Failed tile opens the AppMenu with no state change; the screenshot shows "Uruchom ponownie" focused.
 function Open-AppMenu {
     param($App, [string]$Stage)
@@ -371,8 +402,9 @@ try {
     }
     if ($ignored.Count -ne 0) { Problem "P2: intentIgnored x$($ignored.Count)" }
     if (-not $shell.ok) { Problem 'P2: the shell is not foreground after the second failure' }
+    $close = Assert-DroppedCloseInfo -App $app -Mark $mark -Phase 'P2' -Reason 'version'
     $p2Window = if ($null -ne $r2) { [IntPtr]$r2.hwnd } else { [IntPtr]::Zero }
-    [void](Save-Evidence -Stage 'p2-failed-again' -Window $p2Window -Extra @{ launch = $r2; roots = $current; transitions = $transitions; shellForeground = $shell })
+    [void](Save-Evidence -Stage 'p2-failed-again' -Window $p2Window -Extra @{ launch = $r2; roots = $current; transitions = $transitions; shellForeground = $shell; close = $close })
 
     # P3: AppMenu, Down, Zamknij.
     Note '=== P3. Zamknij ==='
@@ -387,7 +419,8 @@ try {
     Assert-Sequence -Phase 'P3' -Transitions $transitions -Expected @('failed>stopping', 'stopping>notRunning')
     Assert-Cause -Phase 'P3' -Transitions $transitions -Transition 'failed>stopping' -Cause 'CloseApp'
     if (-not $gone) { Problem "P3: profile processes left: $(@(Get-ProfileProcesses | ForEach-Object { $_.ProcessId }) -join ',')" }
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'p3-closed'; transitions = $transitions; profileProcessesGone = $gone })
+    $close = Assert-DroppedCloseInfo -App $app -Mark $mark -Phase 'P3' -Reason 'version'
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'p3-closed'; transitions = $transitions; profileProcessesGone = $gone; close = $close })
 
     # P4: OK on the NotRunning tile fails again, as in P1.
     Note '=== P4. launch from notRunning ==='
@@ -428,7 +461,8 @@ try {
     if (-not $edgeFront) { Problem "P5: the foreground window is not in R4's tree ($((Get-Foreground) | ConvertTo-Json -Compress))" }
     if (@($transitions | Where-Object { $_ -like '*>failed:*' }).Count -ne 0) { Problem 'P5: the tile failed again after the repair' }
     if (@($since | Where-Object { $_.msg -eq 'pageMessageRejected' }).Count -ne 0) { Problem 'P5: pageMessageRejected after the repair' }
-    [void](Save-Evidence -Stage 'p5-foreground' -Window $window -Extra @{ launch = $r4; roots = $current; transitions = $transitions; pageHello = @($since | Where-Object { $_.msg -eq 'pageHello' } | ForEach-Object { $_.data }) })
+    $close = Assert-DroppedCloseInfo -App $app -Mark $mark -Phase 'P5' -Reason 'version'
+    [void](Save-Evidence -Stage 'p5-foreground' -Window $window -Extra @{ launch = $r4; roots = $current; transitions = $transitions; pageHello = @($since | Where-Object { $_.msg -eq 'pageHello' } | ForEach-Object { $_.data }); close = $close })
 
     # P6: Home sends the restarted app to the background.
     Note '=== P6. Home ==='
@@ -445,10 +479,47 @@ try {
     if (-not $shell.ok) { Problem 'P6: the shell is not foreground after Home' }
     if (-not ($iconic -and $shot.visible)) { Problem 'P6: the Edge window is not IsIconic and IsWindowVisible' }
 
+    # P7: the process of the app in the background dies (S42), then "Uruchom ponownie": prepareClose has no page session.
+    Note '=== P7. restart after the process died ==='
+    if ($null -eq $r4) { throw 'P7: no root R4 to kill' }
+    $mark = Get-Mark -App $app
+    Note ("killing root R4 {0}" -f $r4.root)
+    Stop-Process -Id $r4.root -Force -ErrorAction SilentlyContinue
+    if (-not (Wait-State -App $app -Mark $mark -To 'failed' -Seconds 20)) { Problem 'P7: the tile did not reach failed after the kill' }
+    $r4Gone = Wait-For -Seconds 10 -Condition { -not (Test-Alive -ProcessId $r4.root) }
+    $transitions = Get-Transitions -App $app -Mark $mark
+    Note ("P7 kill: appStateChanged [{0}], R4 gone {1}" -f ($transitions -join ', '), $r4Gone)
+    Assert-Sequence -Phase 'P7 kill' -Transitions $transitions -Expected @('background>failed')
+    Assert-Cause -Phase 'P7 kill' -Transitions $transitions -Transition 'background>failed' -Cause 'ProcessExited'
+    if (-not $r4Gone) { Problem "P7: root R4 $($r4.root) is still alive" }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'p7-killed'; root = $r4.root; transitions = $transitions; rootGone = $r4Gone })
+
+    Open-AppMenu -App $app -Stage 'p7-appmenu'
+    $mark = Get-Mark -App $app
+    Send-MenuKey -Vk 0x0D -Name 'OK (Uruchom ponownie)'
+    if (-not (Wait-State -App $app -Mark $mark -To 'foreground' -Seconds 30)) { Problem 'P7: the tile did not reach foreground' }
+    $r5 = Get-Launch -App $app -Mark $mark
+    $window = if ($null -ne $r5) { [IntPtr]$r5.hwnd } else { [IntPtr]::Zero }
+    $edgeFront = Wait-For -Seconds 10 -Condition { $null -ne $r5 -and (Test-InTree -ProcessId (Get-Foreground).pid -Root $r5.root) }
+    $transitions = Get-Transitions -App $app -Mark $mark
+    $current = Get-ProfileRoots
+    Note ("P7: root {0}, appStateChanged [{1}], Edge foreground {2}, roots [{3}]" -f $r5.root, ($transitions -join ', '), $edgeFront, ($current -join ','))
+    Assert-Sequence -Phase 'P7' -Transitions $transitions -Expected @('failed>stopping', 'stopping>starting', 'starting>foreground')
+    Assert-Cause -Phase 'P7' -Transitions $transitions -Transition 'failed>stopping' -Cause 'RestartApp'
+    $close = Assert-DroppedCloseInfo -App $app -Mark $mark -Phase 'P7' -Reason 'noSession'
+    if ($null -eq $r5) { Problem 'P7: no new launch' }
+    else {
+        $roots.R5 = $r5.root
+        if ($r5.root -eq $r4.root) { Problem 'P7: the restart reused root R4' }
+        if ($current.Count -ne 1 -or $current[0] -ne $r5.root) { Problem "P7: profile roots [$($current -join ',')], expected exactly [$($r5.root)]" }
+    }
+    if (-not $edgeFront) { Problem "P7: the foreground window is not in R5's tree ($((Get-Foreground) | ConvertTo-Json -Compress))" }
+    [void](Save-Evidence -Stage 'p7-foreground' -Window $window -Extra @{ launch = $r5; roots = $current; transitions = $transitions; close = $close })
+
     # The whole run: only the expected warnings, and the full appStateChanged sequence for the record.
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     foreach ($entry in @($entries | Where-Object { $_.level -in @('warn', 'error') })) {
-        $expected = $entry.msg -eq 'appIconMissing' -or ($entry.data.reason -eq 'version' -and @('pageMessageRejected', 'pagePrepareCloseDropped', 'closeResolved') -contains $entry.msg)
+        $expected = $entry.msg -eq 'appIconMissing' -or ($entry.msg -eq 'pageMessageRejected' -and $entry.data.reason -eq 'version')
         if (-not $expected) { Problem ("unexpected log {0}: {1} {2}" -f $entry.level, $entry.msg, ($entry.data | ConvertTo-Json -Compress -Depth 4)) }
     }
     $all = @(Get-Transitions -App $app -Mark 0)
@@ -481,4 +552,4 @@ if ($problems.Count -gt 0) {
     exit 1
 }
 
-Write-Host 'PASS: J4 - a Failed tile restarted with one OK from the AppMenu, a failed restart landed in Failed again, Zamknij closed it, and after the repair the restart brought a new root to the foreground.' -ForegroundColor Green
+Write-Host 'PASS: J4 - a Failed tile restarted with one OK from the AppMenu, a failed restart landed in Failed again, Zamknij closed it, after the repair the restart brought a new root to the foreground, and a restart after the process died logged its dropped prepareClose as info.' -ForegroundColor Green

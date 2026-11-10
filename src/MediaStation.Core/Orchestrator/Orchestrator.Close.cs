@@ -17,12 +17,14 @@ public sealed partial class Orchestrator
     /// <summary>
     /// Początek zamknięcia <c>web</c>: komendy, które idą od razu (<see cref="SendPagePrepareClose"/> i termin 3 s).
     /// <paramref name="stop"/> powstał w <see cref="OnStop"/> i wychodzi dopiero po wyniku albo terminie. Stan zmienia wołający, więc strona nigdy nie opóźnia shella.
+    /// <paramref name="appFailed"/> (the close started in <c>Failed</c>) rides in the command and in the resolutions of this pending close
+    /// (<c>ready</c>, <c>dropped</c>, <c>timeout</c>); a <c>staleAnswer</c> has no pending close and carries <c>false</c>.
     /// </summary>
-    private List<Command> BeginClose(AppState app, StopApp stop)
+    private List<Command> BeginClose(AppState app, StopApp stop, bool appFailed)
     {
-        var prepare = new SendPagePrepareClose(NextCmdId(), app.AppId);
+        var prepare = new SendPagePrepareClose(NextCmdId(), app.AppId, appFailed);
         var timerId = ++_timerId;
-        _closes[app.AppId] = new PendingClose(app.AppId, prepare.CmdId, timerId, stop);
+        _closes[app.AppId] = new PendingClose(app.AppId, prepare.CmdId, timerId, stop, appFailed);
         return [prepare, new ScheduleTimer(NextCmdId(), timerId, CloseTimerOwner, _time.GetUtcNow() + PrepareCloseTimeout)];
     }
 
@@ -50,7 +52,7 @@ public sealed partial class Orchestrator
         _closes.Remove(close.AppId);
         return new OrchestratorResult([close.Stop, new CancelTimer(NextCmdId(), close.TimerId)], null)
         {
-            CloseResolved = new CloseResolved(close.AppId, close.PrepareCmdId, outcome, reason),
+            CloseResolved = new CloseResolved(close.AppId, close.PrepareCmdId, outcome, reason, close.AppFailed),
         };
     }
 
@@ -67,7 +69,7 @@ public sealed partial class Orchestrator
             _closes.Remove(close.AppId);
             return new OrchestratorResult([close.Stop], null)
             {
-                CloseResolved = new CloseResolved(close.AppId, close.PrepareCmdId, CloseOutcome.Timeout, null),
+                CloseResolved = new CloseResolved(close.AppId, close.PrepareCmdId, CloseOutcome.Timeout, null, close.AppFailed),
             };
         }
 
@@ -80,7 +82,7 @@ public sealed partial class Orchestrator
 
     /// <summary>
     /// Zamknięcie <c>web</c> czekające na stronę: <see cref="PrepareCmdId"/> koreluje wynik, <see cref="TimerId"/> to termin, a <see cref="Stop"/> to
-    /// komenda gotowa w chwili decyzji, której <c>cmdId</c> jest już w korelacji stopu.
+    /// komenda gotowa w chwili decyzji, której <c>cmdId</c> jest już w korelacji stopu. <see cref="AppFailed"/>: the close started in <c>Failed</c>.
     /// </summary>
-    private sealed record PendingClose(string AppId, long PrepareCmdId, long TimerId, StopApp Stop);
+    private sealed record PendingClose(string AppId, long PrepareCmdId, long TimerId, StopApp Stop, bool AppFailed);
 }

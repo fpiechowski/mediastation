@@ -231,6 +231,46 @@ public partial class BrowserHostTests
         fresh.Dispose();
     }
 
+    /// <summary>
+    /// Ticket 12.7 (AD-14): after no <c>hello</c> the tile is <c>Failed</c> with the channel detached, so a close from the menu
+    /// drops <c>prepareClose</c> with <c>noChannel</c> on <c>info</c> and stops the kiosk the usual way.
+    /// </summary>
+    [Fact]
+    public async Task ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info()
+    {
+        var orchestrator = OrchestratorTestSupport.Create();
+        var probe = orchestrator.Handle(new OrchestratorStarted()).Commands.OfType<ProbeExisting>().Single(p => p.AppId == AppId);
+        using var h = new Harness();
+        h.Transport.FrameUrl = NewTab;
+        var orphan = h.AddOrphan();
+        var pump = new J4Pump(h, orchestrator) { RealPrepareClose = true };
+        h.Host.Probe(probe);
+        await h.WaitLog("probeExisting");
+        await Eventually(() => Navigations(h.Transport).Length == 1);
+        var navigateAt = h.Time.GetUtcNow();
+        await pump.Feed(1);
+
+        h.Time.Advance(navigateAt.AddSeconds(30) - h.Time.GetUtcNow());
+        await pump.Feed(2);
+        Assert.Equal(new CdpLost(AppId), h.Posted[1]);
+        Assert.Equal("helloTimeout", Assert.Single(Entries(h, "cdpLost")).Data!["reason"]);
+        Assert.Equal(AppLifecycleState.Failed, pump.State);
+
+        pump.Handle(new CloseApp(AppId));
+        var prepare = Assert.Single(pump.Prepares);
+        Assert.True(prepare.AppFailed);
+        var dropped = await WaitPrepareCloseDropped(h, prepare.CmdId);
+        await FeedUntil(h, pump, AppLifecycleState.NotRunning);
+
+        Assert.Equal(LogLevel.Info, dropped.Level);
+        Assert.Equal("noChannel", dropped.Data!["reason"]);
+        Assert.Equal(new PagePrepareCloseDropped(AppId, prepare.CmdId, "noChannel"), h.Posted[2]);
+        Assert.Equal(AppLifecycleState.NotRunning, pump.State);
+        Assert.True(orphan.HasExited);
+        Assert.Empty(h.Launcher.Starts);
+        await pump.AssertQuiet();
+    }
+
     // ── Reconnect and Renew before the first hello ────────────────────────────
 
     [Theory]

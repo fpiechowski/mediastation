@@ -39,8 +39,18 @@ public class OrchestratorCloseTests
         Assert.Null(result.Snapshot);
     }
 
-    private static void AssertResolved(OrchestratorResult result, long cmdId, CloseOutcome outcome, string? reason = null) =>
-        Assert.Equal(new CloseResolved("netflix", cmdId, outcome, reason), result.CloseResolved);
+    private static void AssertResolved(OrchestratorResult result, long cmdId, CloseOutcome outcome, string? reason = null, bool appFailed = false) =>
+        Assert.Equal(new CloseResolved("netflix", cmdId, outcome, reason, appFailed), result.CloseResolved);
+
+    /// <summary>The <c>netflix</c> tile in <c>Failed</c>: from the foreground after <see cref="CdpLost"/> (the process lives) or after <see cref="ProcessExited"/> (S42).</summary>
+    private static CoreOrchestrator FailedBy(string fact)
+    {
+        var (orchestrator, _) = Started();
+        Foreground(orchestrator, "netflix");
+        orchestrator.Handle(fact == "processExited" ? new ProcessExited("netflix") : new CdpLost("netflix"));
+        Assert.Equal(AppLifecycleState.Failed, StateNow(orchestrator));
+        return orchestrator;
+    }
 
     private static void AssertStale(OrchestratorResult result, long cmdId, string? reason = null)
     {
@@ -360,7 +370,71 @@ public class OrchestratorCloseTests
         var released = orchestrator.Handle(new PagePrepareCloseDropped("netflix", prepare.CmdId, "noSession"));
 
         AssertReleased(released, decision);
-        AssertResolved(released, prepare.CmdId, CloseOutcome.Dropped, "noSession");
+        AssertResolved(released, prepare.CmdId, CloseOutcome.Dropped, "noSession", appFailed: true);
+    }
+
+    /// <summary>
+    /// S42 (the process died) and no <c>hello</c> after adoption (channel detached): the command from <c>Failed</c> carries
+    /// <c>AppFailed</c>, and so does <see cref="CloseResolved"/>, so both entries go to <c>info</c>; the stop goes the usual way.
+    /// </summary>
+    [Theory]
+    [InlineData("processExited", "noSession", false)]
+    [InlineData("processExited", "noSession", true)]
+    [InlineData("cdpLost", "noChannel", false)]
+    [InlineData("cdpLost", "noChannel", true)]
+    [InlineData("cdpLost", "version", true)]
+    public void Close_or_restart_from_failed_marks_the_command_and_the_resolution_app_failed(string fact, string reason, bool restart)
+    {
+        var orchestrator = FailedBy(fact);
+
+        var decision = orchestrator.Handle(restart ? new RestartApp("netflix") : new CloseApp("netflix"));
+        var prepare = PrepareOf(decision);
+        Assert.True(prepare.AppFailed);
+
+        var released = orchestrator.Handle(new PagePrepareCloseDropped("netflix", prepare.CmdId, reason));
+
+        AssertReleased(released, decision);
+        AssertResolved(released, prepare.CmdId, CloseOutcome.Dropped, reason, appFailed: true);
+        var stopped = orchestrator.Handle(new CommandCompleted(released.Commands[0].CmdId));
+        Assert.Equal(restart ? AppLifecycleState.Starting : AppLifecycleState.NotRunning, StateOf(stopped.Snapshot!, "netflix"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Close_or_restart_from_background_is_not_app_failed(bool restart)
+    {
+        var (orchestrator, decision) = Closing(restart);
+        var prepare = PrepareOf(decision);
+        Assert.False(prepare.AppFailed);
+
+        var released = orchestrator.Handle(new PagePrepareCloseDropped("netflix", prepare.CmdId, "noSession"));
+
+        AssertResolved(released, prepare.CmdId, CloseOutcome.Dropped, "noSession", appFailed: false);
+    }
+
+    [Fact]
+    public void Deadline_of_a_close_from_failed_is_a_timeout_that_keeps_app_failed()
+    {
+        var orchestrator = FailedBy("cdpLost");
+        var decision = orchestrator.Handle(new CloseApp("netflix"));
+        var prepare = PrepareOf(decision);
+
+        var released = orchestrator.Handle(new TimerElapsed(DeadlineOf(decision).TimerId));
+
+        Assert.Equal("netflix", Assert.IsType<StopApp>(Assert.Single(released.Commands)).AppId);
+        AssertResolved(released, prepare.CmdId, CloseOutcome.Timeout, appFailed: true);
+    }
+
+    [Fact]
+    public void Stale_answer_after_a_close_from_failed_is_not_app_failed()
+    {
+        var orchestrator = FailedBy("cdpLost");
+        var decision = orchestrator.Handle(new CloseApp("netflix"));
+        var prepare = PrepareOf(decision);
+        orchestrator.Handle(new PageCloseReady("netflix", prepare.CmdId));
+
+        AssertStale(orchestrator.Handle(new PagePrepareCloseDropped("netflix", prepare.CmdId, "noSession")), prepare.CmdId, "noSession");
     }
 
     [Fact]

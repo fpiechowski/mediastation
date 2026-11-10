@@ -30,7 +30,8 @@
          Asserts: new `cdpDocumentReplaced` and `pageReloaded`, no new `pageHello`, one `cdpLost {reason: helloTimeout}`
          `cdpReconnectTimeout` (+-2 s) after `pageReloaded`, `cdpLostHandled {state: failed}`. Then J4: OK on the tile opens
          the AppMenu and OK on "Uruchom ponownie" gives `appStateChanged` failed>stopping, then `closeResolved {outcome: dropped, reason: noChannel}`, because the channel of the Failed tile
-         is gone, later starting>foreground, and a new `pageHello {webdriver: false}`. From this step on `pagePrepareCloseDropped` and that `closeResolved` may be warnings, only with `reason: noChannel`.
+         is gone, later starting>foreground, and a new `pageHello {webdriver: false}`. That `closeResolved` and its `pagePrepareCloseDropped {reason: noChannel}` are both `info`,
+         because the close started in Failed (ticket 12.7, AD-14).
 
     Evidence (`measurements.jsonl`, a screenshot after each step) goes to `logs\browserhost-reload-evidence-<ts>`.
     Exit code: 0 = PASS, 1 = FAIL, 2 = undecided or could not run.
@@ -85,8 +86,6 @@ $native = [BrowserReload.Native]
 [void]$native::SetProcessDPIAware()
 $problems = New-Object System.Collections.Generic.List[string]
 $allowed = @('appIconMissing')
-# The log position where step 3 starts; -1 before it.
-$step3From = -1
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $profileDir = Join-Path $profilesRoot $AppId
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-reload-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
@@ -273,9 +272,6 @@ function Assert-Levels {
     for ($i = 0; $i -lt $Entries.Count; $i++) {
         $entry = $Entries[$i]
         if ($entry.level -notin @('warn', 'error') -or $allowed -contains $entry.msg) { continue }
-        # Step 3's J4 restarts a tile whose channel is gone, so `prepareClose` cannot be delivered.
-        $noChannelClose = $entry.data.reason -ceq 'noChannel' -and ($entry.msg -ceq 'pagePrepareCloseDropped' -or ($entry.msg -ceq 'closeResolved' -and $entry.data.outcome -ceq 'dropped'))
-        if ($noChannelClose -and $step3From -ge 0 -and $i -ge $step3From) { continue }
         Problem ("unexpected log {0}: {1} {2}" -f $entry.level, $entry.msg, ($entry.data | ConvertTo-Json -Compress -Depth 4))
     }
 }
@@ -404,7 +400,6 @@ try {
     if ($hit) {
         # From here on one cdpLost is expected; steps 1 and 2 asserted a zero count themselves.
         $allowed += 'cdpLost'
-        $step3From = @(Get-RunEntries -ProcessId $app.Id).Count
         for ($swap = 1; $swap -le $SwapAttempts -and -not $silentHit; $swap++) {
             Note ("=== 3. missing hello, pass {0} of {1} ===" -f $swap, $SwapAttempts)
             Wait-WakeGate
@@ -453,7 +448,7 @@ try {
             if ($stoppingAt -lt 0) { Problem 'J4: no appStateChanged failed>stopping' }
             if ($foregroundAt -le $stoppingAt) { Problem 'J4: no appStateChanged starting>foreground after failed>stopping' }
             $j4Entries = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $j4Mark)
-            $stoppingEntry = -1; $closedEntry = -1; $foregroundEntry = -1
+            $stoppingEntry = -1; $closedEntry = -1; $foregroundEntry = -1; $droppedEntry = -1
             for ($i = 0; $i -lt $j4Entries.Count; $i++) {
                 $entry = $j4Entries[$i]
                 if ($entry.msg -ceq 'appStateChanged' -and $entry.data.appId -eq $AppId) {
@@ -461,9 +456,12 @@ try {
                     if ($change -ceq 'failed>stopping' -and $stoppingEntry -lt 0) { $stoppingEntry = $i }
                     if ($change -ceq 'starting>foreground') { $foregroundEntry = $i }
                 }
-                if ($closedEntry -lt 0 -and $entry.msg -ceq 'closeResolved' -and $entry.data.outcome -ceq 'dropped' -and $entry.data.reason -ceq 'noChannel') { $closedEntry = $i }
+                # A close from Failed logs its undelivered prepareClose on info (ticket 12.7, AD-14).
+                if ($closedEntry -lt 0 -and $entry.level -ceq 'info' -and $entry.msg -ceq 'closeResolved' -and $entry.data.outcome -ceq 'dropped' -and $entry.data.reason -ceq 'noChannel') { $closedEntry = $i }
+                if ($droppedEntry -lt 0 -and $entry.level -ceq 'info' -and $entry.msg -ceq 'pagePrepareCloseDropped' -and $entry.data.reason -ceq 'noChannel') { $droppedEntry = $i }
             }
-            if ($stoppingEntry -lt 0 -or $closedEntry -le $stoppingEntry -or $foregroundEntry -le $closedEntry) { Problem 'J4: no closeResolved {outcome: dropped, reason: noChannel} between failed>stopping and starting>foreground' }
+            if ($stoppingEntry -lt 0 -or $closedEntry -le $stoppingEntry -or $foregroundEntry -le $closedEntry) { Problem 'J4: no info closeResolved {outcome: dropped, reason: noChannel} between failed>stopping and starting>foreground' }
+            if ($droppedEntry -lt 0) { Problem 'J4: no info pagePrepareCloseDropped {reason: noChannel}' }
             if ($restartHello.data.webdriver -ne $false) { Problem 'J4: pageHello.webdriver is not false after the restart' }
             if ((Get-Count -App $app -Msg 'cdpLost') -ne 1) { Problem 'J4: another cdpLost after the restart' }
             $newWindow = Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -Last 1

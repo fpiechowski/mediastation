@@ -705,13 +705,23 @@ public class OrchestratorLoopTests
         Assert.Equal(before, dispatched.Count);
     }
 
-    /// <summary>Wpis <c>closeResolved</c> poprzedza <c>StopApp</c> tego kroku, a jego poziom mówi, czy strona zawiodła (AD-14).</summary>
+    /// <summary>
+    /// Wpis <c>closeResolved</c> poprzedza <c>StopApp</c> tego kroku, a jego poziom mówi, czy strona zawiodła (AD-14).
+    /// A close from <c>Failed</c> logs <c>dropped</c> as <c>info</c> (no live page session is expected there), while <c>timeout</c> stays a warning.
+    /// </summary>
     [Theory]
-    [InlineData("ready", "Info", null)]
-    [InlineData("dropped", "Warn", "noSession")]
-    [InlineData("cdpLost", "Warn", "cdpLost")]
-    [InlineData("timeout", "Warn", null)]
-    public void Close_resolved_is_logged_before_the_stop_with_its_level(string how, string level, string? reason)
+    [InlineData("ready", "Info", null, false)]
+    [InlineData("dropped", "Warn", "noSession", false)]
+    [InlineData("dropped", "Warn", "noChannel", false)]
+    [InlineData("cdpLost", "Warn", "cdpLost", false)]
+    [InlineData("timeout", "Warn", null, false)]
+    [InlineData("ready", "Info", null, true)]
+    [InlineData("dropped", "Info", "noSession", true)]
+    [InlineData("dropped", "Info", "noChannel", true)]
+    [InlineData("dropped", "Info", "version", true)]
+    [InlineData("cdpLost", "Info", "cdpLost", true)]
+    [InlineData("timeout", "Warn", null, true)]
+    public void Close_resolved_is_logged_before_the_stop_with_its_level(string how, string level, string? reason, bool fromFailed)
     {
         var log = new RecordingLog();
         var dispatched = new ConcurrentQueue<Command>();
@@ -739,17 +749,19 @@ public class OrchestratorLoopTests
         loop.Start();
         loop.Post(new LaunchApp("netflix"));
         loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
-        loop.Post(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
+        loop.Post(fromFailed ? new CdpLost("netflix") : new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
         loop.Post(new CloseApp("netflix"));
         WaitFor(() => dispatched.OfType<ScheduleTimer>().Any(timer => timer.Owner == "close"));
-        var cmdId = dispatched.OfType<SendPagePrepareClose>().Single().CmdId;
+        var prepare = dispatched.OfType<SendPagePrepareClose>().Single();
+        var cmdId = prepare.CmdId;
+        Assert.Equal(fromFailed, prepare.AppFailed);
         var deadline = dispatched.OfType<ScheduleTimer>().Single(timer => timer.Owner == "close").TimerId;
         Assert.Empty(dispatched.OfType<StopApp>());
 
         loop.Post(how switch
         {
             "ready" => new PageCloseReady("netflix", cmdId),
-            "dropped" => new PagePrepareCloseDropped("netflix", cmdId, "noSession"),
+            "dropped" => new PagePrepareCloseDropped("netflix", cmdId, reason!),
             "cdpLost" => new CdpLost("netflix"),
             _ => new TimerElapsed(deadline),
         });

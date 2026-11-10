@@ -691,11 +691,23 @@ public class CoreMessageContractTests
     public void Send_page_prepare_close_command_envelope_round_trips()
     {
         var command = new SendPagePrepareClose(9, "netflix");
+        var fromFailed = new SendPagePrepareClose(10, "netflix", AppFailed: true);
 
         var json = ContractJson.SerializeEnvelope<Command>(command);
+        var failedJson = ContractJson.SerializeEnvelope<Command>(fromFailed);
 
-        Assert.Equal("""{"v":1,"type":"sendPagePrepareClose","payload":{"cmdId":9,"appId":"netflix"}}""", json);
+        Assert.Equal("""{"v":1,"type":"sendPagePrepareClose","payload":{"cmdId":9,"appId":"netflix","appFailed":false}}""", json);
+        Assert.Equal("""{"v":1,"type":"sendPagePrepareClose","payload":{"cmdId":10,"appId":"netflix","appFailed":true}}""", failedJson);
         Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
+        Assert.Equal(fromFailed, ContractJson.DeserializeEnvelope<Command>(failedJson));
+    }
+
+    [Fact]
+    public void Send_page_prepare_close_without_app_failed_is_rejected()
+    {
+        var json = """{"v":1,"type":"sendPagePrepareClose","payload":{"cmdId":9,"appId":"netflix"}}""";
+
+        Assert.Throws<JsonException>(() => ContractJson.DeserializeEnvelope<Command>(json));
     }
 
     [Fact]
@@ -1042,7 +1054,7 @@ public class CoreMessageContractTests
     [InlineData("page-back-answered.schema.json", "PageBackAnswered", "appId,cmdId,handled")]
     [InlineData("page-back-result.schema.json", "PageBackResult", "handled")]
     [InlineData("send-page-pause.schema.json", "SendPagePause", "cmdId,appId")]
-    [InlineData("send-page-prepare-close.schema.json", "SendPagePrepareClose", "cmdId,appId")]
+    [InlineData("send-page-prepare-close.schema.json", "SendPagePrepareClose", "cmdId,appId,appFailed")]
     [InlineData("page-close-ready.schema.json", "PageCloseReady", "appId,cmdId")]
     [InlineData("page-prepare-close-dropped.schema.json", "PagePrepareCloseDropped", "appId,cmdId,reason")]
     [InlineData("page-pause-answered.schema.json", "PagePauseAnswered", "appId,cmdId,paused,position")]

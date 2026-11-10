@@ -90,6 +90,8 @@ internal sealed partial class BrowserHost
     /// <summary>
     /// Dostarcza <c>prepareClose</c> do strony (AD-7, AD-14), fire-and-forget jak <see cref="SendAction"/>. Nieudane dostarczenie to wpis i
     /// <see cref="PagePrepareCloseDropped"/>, bo stop nie ma na co czekać; host nie ma własnego terminu, a stop przyjdzie osobną komendą.
+    /// The entry is a warning, or <c>info</c> when <see cref="SendPagePrepareClose.AppFailed"/> says the close started in <c>Failed</c>:
+    /// the host takes the level only from the command and never from the tile state (AD-10, AD-14).
     /// </summary>
     public void SendPrepareClose(SendPagePrepareClose command)
     {
@@ -256,7 +258,18 @@ internal sealed partial class BrowserHost
             else
             {
                 data["reason"] = result;
-                _log.Warn(Src, "pagePrepareCloseDropped", data);
+
+                // A close from Failed expects no live page session (AD-14): the failure already has its own entry
+                // (cdpLost or pageMessageRejected on warn; processExited and appStateChanged to failed).
+                if (command.AppFailed)
+                {
+                    _log.Info(Src, "pagePrepareCloseDropped", data);
+                }
+                else
+                {
+                    _log.Warn(Src, "pagePrepareCloseDropped", data);
+                }
+
                 _post(new PagePrepareCloseDropped(command.AppId, command.CmdId, result));
             }
         }
