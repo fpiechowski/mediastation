@@ -1613,3 +1613,11 @@ severity: low
 reason: Plik jest poza `fixtures/`, bo strażnik wymaga tam `.html` ze znacznikiem pochodzenia (Plan Change Log 12.4). Dziś jest czysty (id zmyślone, tytuły zastępcze, UUID sesji z zer, bez id konta i profilu), ale nic tego nie pilnuje, a nagłówek mówi „w kształcie z pomiaru”, co zachęca do wklejenia wyniku sondy. Poprawka: mały test obok `fixture-guard.test.ts` dla `*.fixture.ts` (UUID tylko z zer, tytuły z listy zastępczej, bez kluczy `profile`/`guid`/`esn`) albo rozszerzenie strażnika o `*.fixture.ts`. Porządki bez zmiany zachowania: kandydat do wpisu 10.
 owner: epic-netflix-stabilization, wpis 10 (decyzja Build leada)
 status: open
+
+### DW-174: Menedżer sesji urządzenia, które zostaje aktywne, ale jego enumeracja sesji rzuca, zostaje w pamięci podręcznej backendu, więc nowe sesje tego urządzenia mogą nie dostać reguły audio.
+origin: budowa 12.6 (2026-11-09 (auto), ran on UM760; analiza kodu przy S42)
+location: src/MediaStation.App/Platform/Audio/CoreAudioSessionBackend.cs, `Enumerate` (catch na urządzenie) i `ManagerFor` (`_managers`)
+severity: low (unverified)
+reason: Pętla urządzeń w `Enumerate` łapie `COMException` jednego urządzenia i liczy je jako porażkę, ale nie usuwa `_managers[id]`; menedżer znika dopiero, gdy urządzenie przestaje być `ACTIVE` (`DropManagersExcept`) albo gdy padną wszystkie urządzenia. Gdyby urządzenie zostało aktywne z unieważnionym menedżerem (np. reset punktu końcowego bez zmiany stanu), każdy skan cicho pomijałby jego sesje. 12.6 zwalnia cały backend przy nowym `audioSessionInvalidated` (wywołanie na sesji), ale nie przy porażce samej enumeracji. W S42 to nie wystąpiło: urządzenia przechodziły w `NOTPRESENT` (Audio/Operational 65), a reguła objęła nowe sesje (20:19:22Z, `audioRuleApplied {muted: true, sessions: 3}`). Poprawka: w catch urządzenia usunąć i zwolnić jego menedżer, żeby następny skan aktywował go od nowa; bez testu jednostkowego (COM), więc z żywym sprawdzeniem. Poza 12.6, bo zmienia \CoreAudioSessionBackend\ bez testów i bez sposobu wywołania resetu punktu końcowego na UM760.
+owner: epic-netflix-stabilization, wpis 10 (decyzja (auto) budowy 12.6, 2026-11-09; do potwierdzenia przez Build leada)
+status: open

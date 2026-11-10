@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using MediaStation.App.Platform.Audio;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
@@ -175,6 +176,122 @@ public class AudioRouterEngineTests
         Assert.Null(error);
         Assert.True(healthy.Muted);
         Assert.Single(log.Entries, entry => entry.Msg == "audioSessionFailed");
+    }
+
+    [Fact]
+    public void Session_of_an_invalidated_device_is_logged_once_at_info_without_a_warning()
+    {
+        // S42: the rule is "unmute" (app in the foreground) and the device of the Edge session goes away mid-sweep.
+        var (engine, backend, log) = Create();
+        var lost = backend.Add("a", pid: 300);
+        lost.Failure = DeviceInvalidated();
+        var healthy = backend.Add("b", pid: 200);
+        healthy.Muted = true;
+
+        var error = engine.Execute(new UnmuteProcessTree(1, 100));
+        engine.Sweep();
+        engine.Sweep();
+
+        Assert.Null(error);
+        Assert.False(healthy.Muted);
+        var invalidated = Assert.Single(log.Entries, entry => entry.Msg == "audioSessionInvalidated");
+        Assert.Equal(LogLevel.Info, invalidated.Level);
+        Assert.Equal(300, invalidated.Data!["pid"]);
+        Assert.Equal("deviceInvalidated", invalidated.Data["reason"]);
+        Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);
+    }
+
+    [Fact]
+    public void Session_of_an_invalidated_device_is_logged_at_info_when_the_rule_ends()
+    {
+        var (engine, backend, log) = Create();
+        var session = backend.Add("a", pid: 300);
+        engine.Execute(new MuteProcessTree(1, 100));
+        session.Failure = DeviceInvalidated();
+
+        engine.Execute(new ForgetProcessTree(2, 100));
+
+        Assert.Single(log.Entries, entry => entry.Msg == "audioSessionInvalidated" && entry.Level == LogLevel.Info);
+        Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);
+    }
+
+    [Fact]
+    public void Rule_covers_the_session_on_the_new_device_after_the_old_one_is_invalidated()
+    {
+        var (engine, backend, log) = Create();
+        var old = backend.Add("old-device|edge", pid: 300);
+        engine.Execute(new MuteProcessTree(1, 100));
+        Assert.True(old.Muted);
+
+        old.Failure = DeviceInvalidated();
+        engine.Sweep();
+        backend.Sessions.Clear();
+        engine.Sweep();
+        var renewed = backend.Add("new-device|edge", pid: 300);
+        engine.Sweep();
+
+        Assert.True(renewed.Muted);
+        Assert.Equal(2, log.Entries.Count(entry => entry.Msg == "audioSessionMuted" && Equals(entry.Data!["pid"], 300)));
+        Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);
+    }
+
+    [Fact]
+    public void Session_that_comes_back_invalidated_again_gets_a_new_info_entry()
+    {
+        // Each loss of the device in S42 (17:57, 18:12, 21:00) is one entry per session, not one per sweep.
+        var (engine, backend, log) = Create();
+        var session = backend.Add("a", pid: 300);
+        session.Failure = DeviceInvalidated();
+        engine.Execute(new UnmuteProcessTree(1, 100));
+        backend.Sessions.Clear();
+        engine.Sweep();
+        backend.Sessions.Add(session);
+
+        engine.Sweep();
+
+        Assert.Equal(2, log.Entries.Count(entry => entry.Msg == "audioSessionInvalidated"));
+        Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);
+    }
+
+    [Fact]
+    public void New_invalidation_recreates_the_backend_once_so_session_managers_are_fresh()
+    {
+        var log = new RecordingLog();
+        var backend = new FakeBackend { Processes = Processes };
+        var created = 0;
+        using var engine = new AudioRouterEngine(() => { created++; return backend; }, () => backend.Processes, log);
+        var session = backend.Add("a", pid: 300);
+        engine.Execute(new MuteProcessTree(1, 100));
+        Assert.Equal(1, created);
+
+        session.Failure = DeviceInvalidated();
+        engine.Sweep();
+
+        Assert.True(backend.Disposed);
+        engine.Sweep();
+        engine.Sweep();
+        Assert.Equal(2, created);
+    }
+
+    [Fact]
+    public void Other_com_error_of_a_session_stays_a_warning_and_keeps_the_backend()
+    {
+        var log = new RecordingLog();
+        var backend = new FakeBackend { Processes = Processes };
+        var created = 0;
+        using var engine = new AudioRouterEngine(() => { created++; return backend; }, () => backend.Processes, log);
+        var session = backend.Add("a", pid: 300);
+        session.Failure = new COMException("E_FAIL", unchecked((int)0x80004005));
+
+        engine.Execute(new MuteProcessTree(1, 100));
+        engine.Sweep();
+
+        var failed = Assert.Single(log.Entries, entry => entry.Msg == "audioSessionFailed");
+        Assert.Equal(LogLevel.Warn, failed.Level);
+        Assert.Equal("COMException", failed.Data!["reason"]);
+        Assert.DoesNotContain(log.Entries, entry => entry.Msg == "audioSessionInvalidated");
+        Assert.False(backend.Disposed);
+        Assert.Equal(1, created);
     }
 
     [Fact]
@@ -686,6 +803,9 @@ public class AudioRouterEngineTests
         return (engine, backend, log);
     }
 
+    /// <summary>What Core Audio throws for a session whose device is gone (<c>AUDCLNT_E_DEVICE_INVALIDATED</c>, S42).</summary>
+    private static COMException DeviceInvalidated() => new("0x88890004", unchecked((int)0x88890004));
+
     private sealed class FakeBackend : IAudioSessionBackend
     {
         public IReadOnlyList<KeyValuePair<int, int>> Processes { get; set; } = [];
@@ -730,12 +850,20 @@ public class AudioRouterEngineTests
 
         public bool Throws { get; set; }
 
+        /// <summary>Exception thrown by every mute call, e.g. a COM error with its HRESULT.</summary>
+        public Exception? Failure { get; set; }
+
         public int SetCalls { get; private set; }
 
         public bool Disposed { get; private set; }
 
         public bool? TryGetMute()
         {
+            if (Failure is not null)
+            {
+                throw Failure;
+            }
+
             if (Throws)
             {
                 throw new InvalidOperationException("sesja zniknęła");
@@ -746,6 +874,11 @@ public class AudioRouterEngineTests
 
         public bool TrySetMute(bool mute)
         {
+            if (Failure is not null)
+            {
+                throw Failure;
+            }
+
             if (Throws)
             {
                 throw new InvalidOperationException("sesja zniknęła");
