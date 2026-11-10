@@ -3,7 +3,7 @@ title: 'Panel dźwięku i napisów Netflixa pilotem na `watch` (W1–W10)'
 type: 'feature'
 ticket: '9'
 created: '2026-11-10'
-status: 'built'
+status: done
 baseline_revision: 'c5dd5066a8835e62786853bdb3b1f3480607451c'
 route: 'full'
 route_source: 'auto'
