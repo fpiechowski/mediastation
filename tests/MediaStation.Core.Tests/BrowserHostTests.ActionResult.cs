@@ -30,6 +30,7 @@ public partial class BrowserHostTests
     [InlineData("player", PageActionTarget.Player)]
     [InlineData("prompt", PageActionTarget.Prompt)]
     [InlineData("overlay", PageActionTarget.Overlay)]
+    [InlineData("panel", PageActionTarget.Panel)]
     [InlineData("other", PageActionTarget.Other)]
     public void Action_result_envelope_v1_is_parsed_with_its_id(string target, PageActionTarget expected)
     {
@@ -76,7 +77,7 @@ public partial class BrowserHostTests
         Assert.False(schema["additionalProperties"]!.GetValue<bool>());
         Assert.Equal("PageActionTarget", target["title"]!.GetValue<string>());
         Assert.Equal(
-            ["none", "ring", "card", "header", "field", "modalAction", "modalContent", "tile", "screenAction", "player", "prompt", "overlay", "other"],
+            ["none", "ring", "card", "header", "field", "modalAction", "modalContent", "tile", "screenAction", "player", "prompt", "overlay", "panel", "other"],
             target["enum"]!.AsArray().Select(node => node!.GetValue<string>()));
     }
 

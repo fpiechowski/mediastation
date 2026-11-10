@@ -48,4 +48,6 @@ export interface ServiceDriver {
   passesRawKeys(context: ScreenContext): boolean;
   /** OSK się zamknęła (`osk{active:false}`): fokus DOM zdjęty z pola, a ring przechodzi tam, gdzie usługa ma wyniki. Styl i ring są już przywrócone. Bez tej metody fokus pola zostaje. Zgubione zamknięcie jej nie woła. */
   onOskClosed?(api: DriverApi): void;
+  /** The host is leaving the app (`pause`): called before the runtime stops the video, so the driver can close what it opened (EXPERIENCE W8). An exception does not block `pauseResult`. */
+  onPause?(api: DriverApi): void;
 }

@@ -262,29 +262,48 @@ $MouseTargetTemplate = @'
 # Step 11g2: only the computed style of the field, no value.
 $FieldStyleExpression = "(()=>{const f=document.querySelector('input[data-uia=`"navigation+actions+search+input`"]');if(!f)return 'null';const c=getComputedStyle(f);return JSON.stringify({caret:c.caretColor,shadow:c.boxShadow,outline:c.outlineStyle});})()"
 
-# The player for step 14: numbers and booleans only, so no title leaves the page.
+# The player for step 14: numbers and booleans only, so no title leaves the page. `rings` counts the outer ring, `insetRings` the
+# inset one of the audio and subtitle panel (ticket 12.9), `panel` says whether the panel is in the DOM, and `panelRing` names the
+# column of the inset ring, whether its item is the selected one and whether it is the last of its column (the walk of 14c turns there),
+# never the language in its `data-uia`.
 $WatchProbeTemplate = @'
 (() => {
   const video = document.querySelector('video');
-  const probe = document.createElement('div');
-  probe.style.setProperty('box-shadow', '__RING__');
-  const want = probe.style.getPropertyValue('box-shadow');
-  const rings = [...document.querySelectorAll('[style*="box-shadow"]')].filter((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important').length;
-  return JSON.stringify({ paused: video ? video.paused : null, t: video ? video.currentTime : null, readyState: video ? video.readyState : null, rings: rings, keydown: console.info.msKeydown });
+  const styled = [...document.querySelectorAll('[style*="box-shadow"]')];
+  const ringsOf = (css) => {
+    const probe = document.createElement('div');
+    probe.style.setProperty('box-shadow', css);
+    const want = probe.style.getPropertyValue('box-shadow');
+    return styled.filter((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important');
+  };
+  const rings = ringsOf('__RING__').length;
+  const inset = ringsOf('__RING_INSET__');
+  const item = inset.length === 1 ? inset[0] : null;
+  const uia = item ? item.getAttribute('data-uia') || '' : '';
+  const column = /^audio-item-/.test(uia) ? 'audio' : /^subtitle-item-/.test(uia) ? 'subtitle' : item ? 'other' : null;
+  const items = column === 'audio' || column === 'subtitle' ? [...document.querySelectorAll(`[data-uia="selector-audio-subtitle"] li[data-uia^="${column}-item-"]`)] : [];
+  const panelRing = column === null ? null : { column: column, selected: /^(audio|subtitle)-item-selected-/.test(uia), last: items.length > 0 && items[items.length - 1] === item };
+  return JSON.stringify({ paused: video ? video.paused : null, t: video ? video.currentTime : null, readyState: video ? video.readyState : null, rings: rings, insetRings: inset.length, panel: !!document.querySelector('[data-uia="watch-video"] [data-uia="selector-audio-subtitle"]'), panelRing: panelRing, keydown: console.info.msKeydown });
 })()
 '@
 
 # Step 14, at each press: what the driver sees on /watch, with its rule for shown (in view and not `visibility: hidden`) and its
 # selectors (`PROMPTS`, `CHROME` in web/page/drivers/netflix/driver.ts): the player's buttons, the overlay outside `CHROME`, the
-# shown controls inside it and the ring. `data-uia` of the buttons and numbers only, no text.
+# shown controls inside it and the ring. `data-uia` of the buttons and numbers only, no text. `controlsInDom` is the driver's own test
+# for hidden controls (no `control-*` in the view at all), which sends down through the wake of the player (ticket 12.9).
 $WatchDomTemplate = @'
 (() => {
   const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]';
-  const CHROME = `[data-uia^="control-"], [data-uia^="controls-"], [data-uia="timeline"], [data-uia="nfplayer-exit"], ${PROMPTS}, [data-uia="watch-credits-seamless-button"]`;
-  const probe = document.createElement('div');
-  probe.style.setProperty('box-shadow', '__RING__');
-  const want = probe.style.getPropertyValue('box-shadow');
-  const ringed = [...document.querySelectorAll('[style*="box-shadow"]')].find((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important');
+  const PANEL = '[data-uia="selector-audio-subtitle"]';
+  const CHROME = `[data-uia^="control-"], [data-uia^="controls-"], [data-uia="timeline"], [data-uia="nfplayer-exit"], ${PROMPTS}, [data-uia="watch-credits-seamless-button"], ${PANEL}`;
+  const wanted = ['__RING__', '__RING_INSET__'].map((css) => {
+    const probe = document.createElement('div');
+    probe.style.setProperty('box-shadow', css);
+    return probe.style.getPropertyValue('box-shadow');
+  });
+  const ringed = [...document.querySelectorAll('[style*="box-shadow"]')].find((c) => wanted.includes(c.style.getPropertyValue('box-shadow')) && c.style.getPropertyPriority('box-shadow') === 'important');
+  // A panel item's `data-uia` names its language, so the record keeps only its column and whether it is the selected one.
+  const ringName = (e) => { const m = /^(audio|subtitle)-item(-selected)?-/.exec(e.getAttribute('data-uia') || ''); return m ? m[0] + '*' : uia(e); };
   const shown = (e) => { const r = e.getBoundingClientRect(); return e.isConnected && r.width > 0 && r.left >= 0 && r.right <= innerWidth && getComputedStyle(e).visibility !== 'hidden'; };
   const uia = (e) => e.getAttribute('data-uia') || e.localName;
   const view = document.querySelector('[data-uia="watch-video"]');
@@ -297,7 +316,9 @@ $WatchDomTemplate = @'
     prompts: inView.map((e) => ({ uia: uia(e), shown: shown(e) })),
     overlay: buttons.filter((b) => b.closest(CHROME) === null && shown(b)).map(uia),
     controls: buttons.filter((b) => b.closest(CHROME) !== null && shown(b)).map(uia),
-    ring: ringed ? uia(ringed) : null,
+    controlsInDom: !!(view && view.querySelector('[data-uia^="control-"]')),
+    panel: !!(view && view.querySelector(PANEL)),
+    ring: ringed ? ringName(ringed) : null,
   });
 })()
 '@
@@ -308,13 +329,15 @@ $WatchDomTemplate = @'
 # `window` stops every click on such a button and notes a shown one, so the account does not skip its intro: a press can show the button and
 # click it between two reads of this script (S3, run 1: 0.4 s). The state lives on the wrapper of console.info and holds a time, a
 # position, a count and the data-uia of the button. Evaluating it again replaces the guard of before, with a fresh state.
+# The same capture stops every click on an item of the audio and subtitle panel and counts it in `panelStopped` (ticket 12.9): a
+# live run never changes the account's audio or subtitles, so step 14 only opens and closes the panel.
 $WatchPromptGuardTemplate = @'
 (() => {
   const f = console.info;
   const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]';
   if (f.msWatchPromptTimer) clearInterval(f.msWatchPromptTimer);
   if (f.msWatchPromptClick) window.removeEventListener('click', f.msWatchPromptClick, true);
-  const s = { seenAt: null, uia: null, t: null, stopped: 0 };
+  const s = { seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 };
   f.msWatchPrompt = s;
   const shown = (e) => { const r = e.getBoundingClientRect(); return e.isConnected && r.width > 0 && r.left >= 0 && r.right <= innerWidth && getComputedStyle(e).visibility !== 'hidden'; };
   const note = (button) => {
@@ -330,6 +353,14 @@ $WatchPromptGuardTemplate = @'
     if (button) note(button);
   }, 50);
   f.msWatchPromptClick = (e) => {
+    // Ticket 12.9: a click on an item of the audio and subtitle panel would change the real account's choice, so it is stopped and counted.
+    const item = e.target && e.target.closest ? e.target.closest('[data-uia="selector-audio-subtitle"] li') : null;
+    if (item) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      s.panelStopped++;
+      return;
+    }
     const hit = e.target && e.target.closest ? e.target.closest(PROMPTS) : null;
     if (!hit) return;
     e.preventDefault();

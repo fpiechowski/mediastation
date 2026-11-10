@@ -1186,6 +1186,7 @@ reason: Ran on UM760 2026-11-05, evidence netflix-dpad-evidence-20261105-221850:
 Update 2026-11-08 (story 7.35, ran on UM760): 1 of 92 evidence folders up to the planning of 7.35, 0 in its 7 runs (netflix-dpad-evidence-20261108-010439, -010924, -011404 and, on the final code, -025419, -025959, -030445, -030931), so 1 of 99. Since 7.35 the recorder notes each counted keydown (`msKeys`: the key's name from the navigation list of raw-keys.ts or `other`, `isTrusted`, target a text field), and Assert-PageSilent puts the breakdown into the problem (`[Escape x1; trusted 1; field 0]`) and a `page-keys` record, so the next occurrence names its key and source.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: 3 przebiegi bez problemu `saw keydown`.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak problemu `saw keydown` (`final: keydown 0`).
+Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `saw keydown` (`final: keydown 0`).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy następnym `saw keydown`)
 status: open
 
@@ -1377,6 +1378,7 @@ severity: low
 reason: Strażnik zatrzymuje klik w przycisk, ale nie jego odliczanie. Krok dochodzi do napisów końcowych tylko z `progress-card` najwyżej ok. 50 s przed nimi (przewinięcia przesuwają pozycję do przodu o najwyżej ok. 40 s przed powrotem); we wszystkich dotychczasowych przebiegach `progress-card` był w środku odcinka (t≈3280 s), a przycisk następnego odcinka w kroku 14 nie pokazał się ani razu. Poprawka (czytanie strażnika w długich oczekiwaniach i w drodze powrotnej albo wyjście z odtwarzacza ze strony) dokłada gałęzi do ścieżki, która nie biegła na żywo.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: przycisk następnego odcinka w kroku 14 się nie pokazał.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): przycisk następnego odcinka w kroku 14 się nie pokazał (19 odczytów `watch-keys-dom`, `prompts []`).
+Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): przycisk następnego odcinka w kroku 14 się nie pokazał (21 i 29 odczytów `watch-keys-dom`, wszystkie z `prompts []`).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca jak w poprzednim `owner`)
 status: open
 
@@ -1387,6 +1389,7 @@ severity: low
 reason: R5 pilnują testy Vitest produktu (`web/page/drivers/netflix/watch-prompts.test.ts`; `check-watch-prompt.test.ts` puszcza driver na strażnika), a na żywo krok 15 z `-EpisodePrompts`. Werdykt takiego przebiegu mówi to wprost: „the keys on /watch did not run (... whose branch step 15 checks with -EpisodePrompts)” i „the episode prompts did not run (no -EpisodePrompts)”. Sprawdzenie R5 w kroku 14 bez kosztu dla konta jest możliwe (OK przy przycisku pokazanym przed naciśnięciem: `stopped` >= 1, brak nowego `trustedKeyDispatched`, ring na przycisku), ale przycisk może też pokazać się zaraz po poprawnym `Space`, więc reguła potrzebuje najpierw dowodu na żywo o czasach.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: bez zmian w odbiorze epiki 7.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): bez zmian: przebieg bez `-EpisodePrompts`, przycisk w kroku 14 się nie pokazał.
+Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): bez zmian: przebieg bez `-EpisodePrompts`, przycisk w kroku 14 się nie pokazał.
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; decyzja razem z DW-146)
 status: open
 
@@ -1415,6 +1418,7 @@ severity: low
 reason: Evidence netflix-dpad-evidence-20261107-210605 (diagnostic run of 7.34, UM760): step 8 (difference) 0 and `raw-keys-browse` 0, so the 24 events came in steps 3-7; 24 is the delivery count of the held arrow of step 6. The MediaStation hook swallows the arrows in `app`+`web` and raw-keys.ts lets them through only over a text field and on `/watch`, so the code gives no path. 1 of 92 folders before 7.35, 0 in its 7 runs (netflix-dpad-evidence-20261108-010439, -010924, -011404, -025419, -025959, -030445, -030931): 1 of 99. Since 7.35 the problem carries the key breakdown (`[ArrowRight x24; trusted 24; field 0]`) and a `page-keys` record, so the next occurrence shows the key, `isTrusted` and whether the target was a field.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: bez wystąpienia.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak problemu `saw keydown` w `before-search` (`problems []`).
+Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `saw keydown` w `before-search` (`problems []`).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy następnym `saw keydown`)
 status: open
 
@@ -1425,6 +1429,7 @@ severity: low
 reason: The only live redraw (netflix-dpad-evidence-20261106-222235) re-rendered the page to its first state (cards 289 -> 81), and rows lazily mounted below the ring do not shift its index, so the index matched there. Netflix has no row id known to the driver: `carousel-row-section-N` is positional too. A stable row identity (a list id or the heading) needs a DOM measurement of a redraw with rows changed above the ring. The check's title walk keys its row by the same positional `data-uia`, so the same redraw would give `title distance unknown`, not a false pass.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S10 odbioru epiki 7: ramka po przerysowaniu rzędu nie znikała i nie przeskakiwała.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak rekordu `ring-gap`, więc żadna luka ringu dłuższa niż jeden odczyt; przerysowania z innymi rzędami nad ringiem przebieg nie pokazał.
+Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak rekordu `ring-gap`.
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy przerysowaniu z innymi rzędami nad ringiem)
 status: open
 
@@ -1435,6 +1440,7 @@ severity: low
 reason: By the decision of 2026-11-07 (Sofia, auto) the same `href` is the same card, so a jump to a clone is invisible to the per-key reads by design; the settled reads still assert `onScreen`, so a ring left on an off-screen clone is red. A row that repeats a title at distant positions (e.g. 1,2,3,1,4) would make a single right count -2 then +3, a false red. Not seen live: the target rows had 9-14 distinct titles with no repeat outside a cycle, and check-title-walk.test.ts covers only aligned cycles.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: bez wystąpienia.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak problemu `moved N titles` (kroki 5 i 6 bez problemu).
+Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `moved N titles` (kroki 5 i 6 bez problemu).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca z problemem `moved N titles`)
 status: open
 
@@ -1454,6 +1460,7 @@ severity: low
 reason: The redraw happened in 2 of 92 runs before 7.35 and in none of its runs, and recovery rests on jsdom fixtures only (DW-128). The check's `ring-gap` record shows only a gap longer than one read. A host log entry needs a new bridge fact or a field on an existing one (a contract change, AD-7), so it is outside a review patch; console.info is not an option, because Assert-PageSilent counts `[MediaStation]` entries.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S10 odbioru epiki 7 bez widocznego objawu; log odzyskania nadal nie istnieje.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): bez widocznego objawu (brak rekordu `ring-gap`); log odzyskania nadal nie istnieje.
+Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): bez widocznego objawu (brak rekordu `ring-gap`); log odzyskania nadal nie istnieje.
 owner: epic-netflix-stabilization (obserwacja; wpis z logiem odzyskania ringu to zmiana kontraktu AD-7)
 status: open
 
@@ -1473,6 +1480,8 @@ severity: medium
 reason: Przebieg `netflix-dpad-evidence-20261108-081957` (UM760, kod gałęzi 7.39, obok pełnych `dotnet test` przeglądu 7.38): `watch-keys-paused-left: t is 3294.209, expected from 3273.209 to 3284.709`, czyli pozycja ok. 10–20 s za zakresem, jakby strzałka w lewo nie zadziałała albo odtwarzanie szło dalej. To samo w `20261031-223856`, `20261031-233446`, `20261106-013906`, `20261106-015734`. 7.39 nie dotyka kroku 14; 7.34 naprawiło pierwsze OK i strzałki w tym kroku, ale ten wariant wraca rzadko. Przy kodzie 1 może trafić do S3 kolejnego odbioru.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: rozbicie częstości (retro epic-netflix-dpad, wersja 4, S4, A29): na obecnej asercji kroku 14 (od 7.34, foldery dowodów od `20261107-213130` do `20261108-083549`) objaw wystąpił w 1 z 21 przebiegów (`20261108-081957`, obok pełnych `dotnet test` Build 7.38), z `paused=True`, `keydown` 2 → 3 (strzałka dotarła do strony) i `t` po strzałce w lewo równym `t` po prawej (`3294.209`), czyli odtwarzacz nie przewinął; przyczyna nieznana. Cztery starsze foldery to co innego: `20261031-223856` i `-233446` to starsza asercja (powrót do `t0`, okno symetryczne), przy której strzałka w lewo przewinęła o 11,9 i 19,3 s, a przy obecnych granicach oba odczyty mieszczą się w zakresie; `20261106-013906` i `-015734` to kaskada bugu 7.34 (pierwsze OK nie pauzuje), naprawionego. Waga `medium` z „5 wystąpień” była zawyżona (retro P7). Odbiór epiki 7, S3: 3 przebiegi bez tego problemu. Kontrole epiki 12 zapisują w dowodzie, czy objaw wrócił.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): objaw nie wrócił: krok 14 bez problemu `[14] watch-keys-paused-left` (`problems []`, `excluded []`).
+Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): objaw nie wrócił: krok 14 bez problemu `[14] watch-keys-paused-left`, więc wykluczenie nie było potrzebne.
+Update 2026-11-10 (auto), przegląd 12.9: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-103335`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): objaw nie wrócił.
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada, krok 14; wykluczenie tylko na poziomie problemu `[14] watch-keys-paused-left`, nie całego kroku)
 status: open
 
@@ -1500,6 +1509,7 @@ location: _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md
 severity: medium
 reason: Użytkownik: „na odtwarzaczu nie da się pilotem dojść do kontrolek odtwarzacza (napisy, język głosów), działają tylko strzałki w boki do przewijania”. Spec CAP-8 mówi, że D-pad wystarcza do każdej akcji, a decyzja epiki 7 z 2026-10-30 („góra i dół na `watch` nic nie robią”) zapadła bez UX. Wpis 12.9 epic-netflix-stabilization potrzebuje mapowania: który klawisz otwiera kontrolki albo menu dźwięku i napisów, jak chodzi ring, co robi Back w menu i jak to współgra z R5 epiki 7 (OK pauza, przyciski pominięcia) i R18 (ekrany przerywające).
 Update 2026-11-09 (auto), UX: rozstrzygnięte w `ux-mediastation/EXPERIENCE.md`, Interaction Primitives → „Odtwarzacz Netflixa (`watch`)”: tabela kontekstów (nakładka R18 > panel > przycisk pominięcia R5 > zwykłe oglądanie > ładowanie) i reguły W1–W10. ↓ otwiera jednym klawiszem panel dźwięku i napisów Netflixa (`control-audio-subtitle`) z ringiem na obecnym wyborze napisów, a odtwarzanie się nie zmienia; ↑ nic nie robi, a ↑/↓ nie idą do odtwarzacza (głośność należy do TV, lista AD-1 bez zmian). W panelu ↑/↓ po pozycjach kolumny, ←/→ między kolumnami, OK wybiera i panel zostaje, Back zamyka panel i zostaje na `watch`; poza panelem OK, ←/→ i Back bez zmian. Nakładka zamyka panel i bierze ring; przycisk pominięcia przy otwartym panelu ringu nie bierze; powrót po Home zastaje pauzę bez panelu (W8); reszta kontrolek bez mapowania (W10). Zastępuje decyzję epiki 7 z 2026-10-30. Do tego wiersze Back (`watch` z panelem), State Patterns → Powierzchnie, Accessibility Floor, Deferred, Handoff (AD-1, AD-6, AD-7) i journey J5; w `DESIGN.md` token `focus-ring-injected-inset` dla pozycji w kontenerze, który przycina zewnętrzny ring (W9). Kryteria wpisu 12.9 biorą W1–W10 wprost.
+Update 2026-11-10 (auto), budowa 12.9: zbudowane w driverze Netflixa i PageRuntime według W1–W10 (plan `tickets/epic-netflix-stabilization/tickets/story-pilotem-dochodze-na-odtwarzaczu-netflixa-do-napisow-i-jezyka-plan.md`). Pomiar sondą `tools/netflix-watch-panel-probe.mjs`: panel `selector-audio-subtitle` otwiera niezaufany `click()` przycisku `control-audio-subtitle` (schowane kontrolki wraca niezaufany `pointermove`/`mousemove` na odtwarzaczu), zamyka niezaufany `pointerleave`, a handlery nie czytają `isTrusted`, więc bez poprawki AD-1/AD-7. Ring `focus-ring-injected-inset` (lista `ul` przycina zewnętrzny), tło panelu `rgb(38, 38, 38)`, biały pas 15,13:1. Żywy krok 14c (`netflix-dpad-evidence-20261110-092133` i `-095720`): ↓ otwiera panel z ringiem na wybranych napisach, w drugim przebiegu przy schowanych kontrolkach (budzenie niezaufanym ruchem myszy), ↓/↑/←/→ chodzą po kolumnach, Back zamyka. Wybór pozycji (W4) na prawdziwym koncie tylko w odbiorze epiki (J5).
 owner: ux
 status: done 2026-11-09
 resolution: 2026-11-09 (auto), UX: mapowanie W1–W10 w `ux-mediastation/EXPERIENCE.md` (Interaction Primitives → „Odtwarzacz Netflixa (`watch`)”, tabela Back, J5) i token `focus-ring-injected-inset` w `ux-mediastation/DESIGN.md`.
@@ -1577,6 +1587,7 @@ severity: low
 reason: (1) Tytuł o długości ~2149 s (wśród 4 kart postępu pierwszych przebiegów karta 3): ~18 s przed budową, ~6,04 s po przebiegach na kodzie bazowym i diagnostycznych (ta sama wada co S2); później nie było go wśród kart postępu na `/browse`, więc nie został przywrócony. (2) Tytuł o długości ~8309 s: 3284,625 s przed budową, po naprawie błędnego tymczasowego nadpisania w budowie i dryfie z DW-166 ~3268,6 s. (3) Przebieg wyboru (`netflix-pause-evidence-20261109-143626`, kod 2) krótko odtworzył 11 tytułów od punktu wznowienia i wstrzymał je, jak kontrola robi z tytułami nieużytecznymi. Do decyzji użytkownika (konto jest jego): zostawić albo cofnąć pozycje ręcznie w Netfliksie.
 Update 2026-11-09, przegląd 12.2: (4) trzeci tytuł o długości ~3169 s cofnięty dryfem z DW-166 między dwoma żywymi przebiegami przeglądu (`netflix-pause-evidence-20261109-172750`, `-173333`): start 1804,84 s → 1802,51 s, choć droga powrotna trafiła co do setnych.
 Update 2026-11-09, decyzja użytkownika: zostaw. Pozycji tytułów (1), (2) i (4) nikt nie przywraca; konto poza tym, co robią kontrole, zostaje nietknięte.
+Update 2026-11-10 (auto), budowa 12.9: sonda `tools/netflix-watch-panel-probe.mjs` (`watch-panel-probe-20261110-084801`) zagrała pierwszą kartę `progress-card` od 0,13 s, choć w przebiegu 12.8 ta karta stała na ~11 s, i wróciła seekiem na 0,13 s, więc jej pozycja przesunęła się o ~11 s na początek odcinka; drugi przebieg sondy (`-085110`) zaczął od 0,69 s i skończył na 0. Według decyzji użytkownika z 2026-11-09 nikt pozycji nie przywraca.
 owner: użytkownik (przez Build leada)
 status: done 2026-11-09
 
@@ -1638,4 +1649,53 @@ location: src/MediaStation.App/Hosts/Browser (wpis `processExited`), src/MediaSt
 severity: low
 reason: W S42 (2026-11-08 21:50:38Z) Edge zakończył się z kodem 0 w `Foreground`, a log ma tylko `info cdpClosed`, `info processExited` i `info appStateChanged {foreground→failed, cause: ProcessExited}`. Do 12.7 jedynym śladem na `warn` był `pagePrepareCloseDropped {noSession}` przy późniejszym restarcie z menu, i to tylko wtedy, gdy użytkownik restartował; 12.7 przenosi go na `info` (zamknięcie z `Failed`, AD-14), więc awaria procesu nie ma już żadnego `warn`. Stan sprzed 12.7, nie skutek poprawki: sam wpis awarii był `info` zawsze. Do decyzji: `warn` dla `appStateChanged` do `failed` (każda przyczyna) albo dla `processExited` poza `Stopping`, z uwzględnieniem dozwolonych `warn` w planie odbioru (R4: zamknięcie Edge przez użytkownika w kiosku też daje `ProcessExited`).
 owner: epic-netflix-stabilization, wpis 10 (decyzja (auto) budowy 12.7, 2026-11-10; do potwierdzenia przez Build leada)
+status: open
+
+### DW-176: Architektura nie zna rodzaju celu `panel` w `actionResult` ani metody `ServiceDriver.onPause`, które dodała budowa 12.9.
+origin: budowa 12.9 (2026-11-10 (auto), ran on UM760)
+location: _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-6 (kontrakt ServiceDrivera) i AD-7 (tabela komunikatów, `actionResult {target}`)
+severity: low
+reason: 12.9 dodało `PageActionTarget.Panel` (`src/MediaStation.Core/Contracts/PageMessages.cs`, schemat i typy TS przez `npm run contracts`, AD-16) dla otwarcia panelu dźwięku i napisów albo kliku jego pozycji oraz opcjonalne `onPause?(api)` w `web/page/runtime/driver.ts`, wołane przez runtime przed zatrzymaniem wideo przy `pause` (W8). Dokument architektury wymienia rodzaje celu i metody drivera bez nich. Budowa nie zmienia architektury, bo inne sesje mogą ją czytać w tym czasie (AGENTS.md, „Sessions”).
+owner: architecture (aktualizacja dokumentu przy zamknięciu epiki albo w najbliższej sesji Winstona)
+status: open
+Update 2026-11-10 (auto, przegląd 12.9, ran on UM760): AD-6 i AD-7 podają `PageActionTarget` jako zamkniętą listę, a hooki `ServiceDriver` wymieniają po kolei, więc `panel` i `onPause` to rozszerzenie tekstu tych AD, a nie tylko brak w opisie; linia „Never: … zmiana AD-1/AD-7” planu 12.9 dotyczy kanału zaufanych klawiszy (lista AD-1 bez zmian), nie tych dwóch dopisków. Decyzja, czy to poprawka AD-7 w rozumieniu „Known risk” epiki, należy do Build leada (handoff przeglądu, Open).
+
+### DW-177: Netflix rysuje własną białą ramkę wokół otwartego panelu dźwięku i napisów, obok ringu MediaStation na pozycji; DESIGN.md nie ma jeszcze zmierzonego tła panelu.
+origin: budowa 12.9 (2026-11-10 (auto), ran on UM760), zrzut `watch-panel.png` w `netflix-dpad-evidence-20261110-092133` (poza repo)
+location: _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md, `focus-ring-injected-inset` (notatka „Tło panelu Netflixa mierzy wpis 12.9”); EXPERIENCE W9
+severity: low
+reason: Na zrzucie z żywego kroku 14c panel ma białe obramowanie Netflixa, a ring inset stoi na pozycji wybranych napisów. Czy to łamie zasadę jednego fokusu (Accessibility Floor), ocenia odbiór (J5). Pomiar z 12.9 do notatki tokenu: tło panelu `rgb(38, 38, 38)` (`#262626`), pozycje przezroczyste; biały pas vs tło 15,13:1, ciemny pas vs tło 1,26:1, biały vs ciemny 19,04:1.
+owner: ux (po odbiorze epic-netflix-stabilization)
+status: open
+
+### DW-178: Przy schowanych kontrolkach ↓ na tytule bez przycisku `control-audio-subtitle` budzi pasek kontrolek Netflixa i daje `actionResult panel`, choć W1 mówi „↓ nic nie robi”.
+origin: przegląd 12.9 (2026-11-10 (auto), ran on UM760), soczewka adversarial
+location: web/page/drivers/netflix/driver.ts, `requestPanel` (gałąź schowanych kontrolek) i `syncPanel`
+severity: low
+reason: Bez `control-*` w DOM driver nie wie, czy tytuł ma przycisk panelu, więc wysyła niezaufany ruch myszy; Netflix pokazuje wtedy cały pasek z osią czasu, a prośba wygasa po 2 s bez śladu w logu (wynik `panel` liczony w chwili klawisza). Pasek chowa się sam po bezczynności. Czy to akceptowalne „nic” z W1, ocenia odbiór; naprawa (koniec prośby, gdy pasek wrócił bez przycisku, i osobny wynik w logu) to nowa gałąź i nowa powierzchnia logu, a tytułu bez tego przycisku nie zmierzono.
+owner: ux + driver Netflixa (po odbiorze epic-netflix-stabilization)
+status: open
+
+### DW-179: Krok 14c `tools/check-netflix-dpad.ps1` przy panelu, który się nie otworzy, zamknie w trakcie przejścia albo nie zamknie po Back, rzuca zwykły wyjątek, więc cały przebieg kończy się `run aborted`, a kroku nie da się wykluczyć z nazwy z wpisem DW.
+origin: przegląd 12.9 (2026-11-10 (auto), ran on UM760), soczewka adversarial
+location: tools/check-netflix-dpad/steps-14-watch-keys.ps1, `Test-WatchPanel` (trzy `throw`) i `catch` kroku 14
+severity: low
+reason: Zatrzymanie przed Back i przed OK chroni konto (Back bez panelu opuszcza odtwarzacz, a OK w panelu wybrałoby pozycję), ale po zmianie DOM panelu u Netflixa reszta kontroli (kroki 14d–f, 15 i dalej) się nie oceni, a AGENTS.md („Acceptance and verification”) każe wykluczać znany czerwony krok z nazwy, przy działającym kodzie wyjścia. Naprawa: własny znacznik (`watch-panel:`), który krok 14 łapie jak `watch-prompt:`, schodzi z odtwarzacza adresem i biegnie dalej.
+owner: kontrole D-pada (sweep albo następna epika Netflixa)
+status: open
+
+### DW-180: Sonda `tools/netflix-watch-panel-probe.mjs` zapisuje pozycję do przywrócenia dopiero, gdy tytuł gra, więc start od zera zamiast od punktu wznowienia utrwala utratę pozycji.
+origin: przegląd 12.9 (2026-11-10 (auto), ran on UM760), soczewki adversarial i edge-case-hunter
+location: tools/netflix-watch-panel-probe.mjs, `measure` (`results.t0`) i `finally` (seek do `t0`)
+severity: low
+reason: W przebiegu 1 karta stała na ~11 s, a `t0` wyszło 0,13 s (DW-168), więc seek „wrócił” na początek odcinka. Przegląd dodał pauzę także przed `t0` i odmowę na bramce profilu (`NotApplicable('profile gate')`), a nagłówek sondy mówi teraz, że poza odczytem gra, pauzuje i przewija wideo. Odczyt punktu wznowienia przed nawigacją (z karty albo modelu odtwarzacza) i odmowa przy rozjeździe to zmiana pomiaru, którego budowa już nie potrzebuje; sondy nie uruchamiano ponownie (brief przeglądu).
+owner: kontrole Netflixa (przed następnym użyciem sondy)
+status: open
+
+### DW-181: Wybór pozycji panelu (W4) niezaufanym `click()` na `li` nie ma żywego dowodu, a driver nie widzi, gdy Netflix taki klik pominie.
+origin: przegląd 12.9 (2026-11-10 (auto), ran on UM760), soczewka adversarial; ryzyko z `deferred` planu 12.9
+location: web/page/drivers/netflix/driver.ts, `panelKey` (OK); tools/check-netflix-dpad/page-expressions.ps1, `$WatchPromptGuardTemplate` (zatrzymuje każdy klik w pozycję)
+severity: medium (unverified)
+reason: Kontrola zatrzymuje każdy klik w pozycję, bo żywe przebiegi nie zmieniają wyboru napisów i dźwięku na prawdziwym koncie (brief, `verify` wpisu 9); nawet klik w już wybraną pozycję to działanie na koncie poza tym, co kontrole robią dziś, więc należy do użytkownika (AGENTS.md, „Decisions”). Rozstrzyga J5 odbioru epiki (↓, ↓ do napisów, OK: znacznik i napisy się zmieniają); gdyby Netflix nie przyjmował kliku, potrzebna poprawka AD-1/AD-7 (Known risk epiki).
+owner: odbiór epic-netflix-stabilization (J5), potem driver Netflixa
 status: open

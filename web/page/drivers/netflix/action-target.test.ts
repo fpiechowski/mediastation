@@ -12,6 +12,7 @@ import modalFixture from './fixtures/modal.html?raw';
 import profiles from './fixtures/profiles.html?raw';
 import search from './fixtures/search.html?raw';
 import skipIntro from './fixtures/watch-skip-intro.html?raw';
+import audioSubtitle from './fixtures/watch-audio-subtitle.html?raw';
 import stillWatching from './fixtures/watch-still-watching.html?raw';
 import watch from './fixtures/watch.html?raw';
 
@@ -386,6 +387,24 @@ describe('kind of target per branch', () => {
 
     expect(clicks).toEqual([main]);
     expect(targets().at(-1)).toBe('overlay');
+  });
+
+  it('panel: ↓ that opens the audio and subtitle panel, and OK on one of its items; moving in it is ring', async () => {
+    await startOn(watch, '/watch/1', layoutButtons);
+    const button = document.querySelector<HTMLElement>('[data-uia="control-audio-subtitle"]')!;
+    // Netflix draws the panel on the click; here at once, so the key rings it without a tick.
+    button.addEventListener('click', () => {
+      const panel = new DOMParser().parseFromString(audioSubtitle, 'text/html').querySelector('[data-uia="selector-audio-subtitle"]')!;
+      document.querySelector('[data-uia="watch-video"]')!.append(document.importNode(panel, true));
+    });
+
+    press('down');
+    press('down');
+    press('ok');
+
+    expect(ringed().map(nameOf)).toEqual(['subtitle-item-2']);
+    expect(clicks).toEqual([button, ringed()[0]]);
+    expect(targets()).toEqual(['panel', 'ring', 'panel']);
   });
 
   it('ring: an arrow on the player that rings a skip button the tick has not reached yet', async () => {

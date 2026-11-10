@@ -371,7 +371,7 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(sent.at(-1)).toEqual({ v: 1, type: 'backResult', id: 'h-b3', payload: { handled: false } });
   });
 
-  it('`action` z wyrażenia hosta na `watch`: `trustedKey` przez binding z `id: null`, góra nic, bez kliku i bez nowych kluczy window', async () => {
+  it('`action` z wyrażenia hosta na `watch`: `trustedKey` przez binding z `id: null`, góra nic, dół klika tylko przycisk panelu, bez nowych kluczy window', async () => {
     const { win, sent } = loadPage(watchHtml, 'https://www.netflix.com/watch/1');
     const clicks: unknown[] = [];
     win.document.addEventListener('click', (event: Event) => clicks.push(event.target));
@@ -394,7 +394,9 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
       { v: 1, type: 'trustedKey', id: null, payload: { key: 'ArrowLeft' } },
       { v: 1, type: 'trustedKey', id: null, payload: { key: 'ArrowRight' } },
     ]);
-    expect(clicks).toEqual([]);
+    // W1: the audio and subtitle panel opens from its own button, without a trusted key.
+    expect(clicks).toEqual([win.document.querySelector('[data-uia="control-audio-subtitle"]')]);
+    expect(sent.filter((message) => message.type === 'actionResult').map((message) => (message.payload as { target: string }).target)).toEqual(['player', 'player', 'player', 'none', 'panel']);
     expect(Object.keys(win).sort()).toEqual(keys);
   });
 

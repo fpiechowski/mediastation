@@ -590,6 +590,41 @@ describe('PageRuntime: handlery `pause` i `resume`', () => {
     expect(parsed(binding).map((message) => message.type)).toEqual(['hello']);
   });
 
+  it('`onPause` runs with the driver API before the video stops, and `pauseResult` follows', () => {
+    const order: string[] = [];
+    const video = { paused: false, currentTime: 3, readyState: 4, pause: vi.fn(() => void (order.push('video'), ((video as { paused: boolean }).paused = true))) };
+    const win = withVideo(fakeWindow(), video as unknown as HTMLVideoElement);
+    const binding = attach(win);
+    const onPause = vi.fn<NonNullable<ServiceDriver['onPause']>>(() => void order.push('driver'));
+    const runtime = start(config, win, {
+      netflix: { onAction: () => 'none', onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, holdsPause: () => true, passesRawKeys: () => false, onPause },
+    })!;
+
+    expect(runtime.deliver(deliver('pause', 'p-1'))).toBe('handled');
+
+    expect(order).toEqual(['driver', 'video']);
+    expect(onPause.mock.calls[0]![0].document).toBe(win.document);
+    expect(parsed(binding)[1]).toEqual({ v: 1, type: 'pauseResult', id: 'p-1', payload: { paused: true, position: 3 } });
+  });
+
+  it('an `onPause` exception does not block `pauseResult`: the video still stops', () => {
+    const video = { paused: false, currentTime: 3, readyState: 4, pause: vi.fn(() => void ((video as { paused: boolean }).paused = true)) };
+    const win = withVideo(fakeWindow(), video as unknown as HTMLVideoElement);
+    const binding = attach(win);
+    const onPause = () => {
+      throw new TypeError('driver');
+    };
+    const runtime = start(config, win, {
+      netflix: { onAction: () => 'none', onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, holdsPause: () => true, passesRawKeys: () => false, onPause },
+    })!;
+
+    expect(runtime.deliver(deliver('pause', 'p-1'))).toBe('handled');
+
+    expect(video.pause).toHaveBeenCalledTimes(1);
+    expect(parsed(binding)[1]).toEqual({ v: 1, type: 'pauseResult', id: 'p-1', payload: { paused: true, position: 3 } });
+    expect(win.info).toEqual(['[MediaStation] onPause: TypeError']);
+  });
+
   it('`resume`: `play()`, bez odpowiedzi; bez `<video>` nic', () => {
     const video = { play: vi.fn(async () => {}) };
     const win = withVideo(fakeWindow(), video as unknown as HTMLVideoElement);

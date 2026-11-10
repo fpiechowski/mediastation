@@ -100,6 +100,7 @@ const UIA_VALUES = [
   'next-episode-seamless-button-draining',
   'watch-credits-seamless-button',
   'watch-video-player-view-minimized',
+  'selector-audio-subtitle',
   // Niezmierzone: z ręcznego fixture'a `watch-still-watching.html` (7.28); prawdziwy zrzut musi ją potwierdzić albo usunąć.
   'interrupt-autoplay-continue',
   'field-userLoginId',
@@ -107,9 +108,11 @@ const UIA_VALUES = [
   'continue-button',
 ];
 const UIA_ROW = /^carousel-row-section-\d{1,4}$/;
+// A panel item names its language in a real dump, so only a number or `Off` passes (the sanitizer gives these).
+const UIA_PANEL_ITEM = /^(audio|subtitle)-item(-selected)?-(Off|\d{1,2})$/;
 
 const ATTRIBUTE_VALUES: Readonly<Record<string, (value: string) => boolean>> = {
-  'data-uia': (value) => UIA_VALUES.includes(value) || UIA_ROW.test(value),
+  'data-uia': (value) => UIA_VALUES.includes(value) || UIA_ROW.test(value) || UIA_PANEL_ITEM.test(value),
   class: (value) => value.trim().split(/\s+/).every((token) => CLASS_TOKENS.includes(token)),
   id: VALUES('appMountPoint'),
   role: VALUES('button', 'dialog', 'link', 'menu', 'menuitem'),

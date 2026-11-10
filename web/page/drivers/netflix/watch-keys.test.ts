@@ -290,14 +290,25 @@ describe('`watch` z widokiem odtwarzacza', () => {
     expect(ringed()).toEqual([]);
   });
 
-  it.each(['up', 'down'])('%s: nic, 0 `trustedKey`, 0 ruchu ringu, 0 klików', async (key) => {
+  it('up: nic, 0 `trustedKey`, 0 ruchu ringu, 0 klików (W2)', async () => {
     await startOn(watchFixture, '/watch/1');
 
-    expect(press(key)).toBe('handled');
+    expect(press('up')).toBe('handled');
 
     expect(trusted()).toEqual([]);
     expect(ringed()).toEqual([]);
     expect(clicks).toEqual([]);
+  });
+
+  it('down: one click on the audio and subtitle button, 0 `trustedKey`, no ring before the panel shows (W1)', async () => {
+    await startOn(watchFixture, '/watch/1');
+
+    expect(press('down')).toBe('handled');
+
+    expect(clicks).toEqual([document.querySelector('[data-uia="control-audio-subtitle"]')]);
+    expect(trusted()).toEqual([]);
+    expect(ringed()).toEqual([]);
+    expect(sent.at(-1)!.payload).toEqual({ target: 'panel' });
   });
 
   it('ring, który przeszedł na `watch` z poprzedniego ekranu, stoi w miejscu', async () => {

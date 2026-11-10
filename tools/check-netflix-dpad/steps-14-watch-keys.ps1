@@ -31,7 +31,22 @@
          b. OK: within 3 s `paused` true, `trustedKeyDispatched {key: Space}` +1, `keydown` +1. For 2 s `t` stands (0.5 s). Screenshot
             `watch-keys.png`.
          c. Paused, right: within 5 s from + 0.5 < `t` <= from + 10.5. left, from where the right landed: within 5 s
-            from - 21 <= `t` <= from - 9.5. `paused` still true. up and down: `t` and `paused` unchanged, no new `trustedKeyDispatched`, 0 rings.
+            from - 21 <= `t` <= from - 9.5. `paused` still true. up: `t` and `paused` unchanged, no new `trustedKeyDispatched`, 0 rings.
+            down (ticket 12.9, EXPERIENCE W1): first up to 10 s for Netflix to hide its idle controls (the shown `controls` of the
+            `watch-keys-dom` read empty), so down takes the product's wake path as a user's remote does; controls that never hide
+            are no problem, and the `watch-keys-down` record says which it was (`controlsHidden`). Then within 5 s (the driver
+            waits up to 2 s for the button and 2 s for the panel) the audio and subtitle panel is open with one inset ring, on the
+            selected subtitle item (the evidence names its column and `selected`, never its language), 0 outer rings, `paused`
+            and `t` unchanged, no new `trustedKeyDispatched`, `keydown` unchanged, `pageActionResult {target: panel}`, screenshot
+            `watch-panel.png`. A panel that does not open stops the step before Back, which would leave the player. The walk
+            (W3), no OK: down, up, left, right, each without a trusted key, put the inset ring on `{subtitle, not selected}`,
+            `{subtitle, selected}`, `{audio, selected}`, `{subtitle, selected}`, with one inset ring, 0 outer rings, `paused` and
+            `t` unchanged throughout; one `watch-keys-panel-walk` record. Back (W5): `pageBackDelivered` +1,
+            `pageBackResult {handled: true}`, within 3 s the panel is gone and no ring of either variant stays, no new
+            `pageScreen`, `paused` and `t` unchanged. No OK goes into the panel, and the guard stops a click on its items
+            (`panelStopped`, a problem when not 0, and a guard state that cannot be read is a problem too), so a live run never
+            changes the account's audio or subtitles; a panel still open after Back stops the step before the OK of d. Parts d
+            to f then show that OK and the player's trusted keys still work after the panel closed.
          d. OK: within 3 s `paused` false, `t` grows, through `video.play()`: no new `trustedKeyDispatched`, `keydown` unchanged.
          e. Playing, over the time passed: right 0 < over <= 11, left -21 <= over <= -9.
          f. right held for 1200 ms: N new `action` of right, `trustedKeyDispatched {key: ArrowRight}` = N, N >= 4, and at least 3 skips
@@ -121,6 +136,104 @@ function Restore-WatchPosition {
     return [pscustomobject]@{ presses = $presses; offset = $offset }
 }
 
+function Get-ActionTargetsAfter {
+    # The `target` of each `pageActionResult` after a mark, in log order.
+    param($App, [int]$Before)
+    return @(Get-RunEntries -ProcessId $App.Id -Msg 'pageActionResult' | Select-Object -Skip $Before | ForEach-Object { [string]$_.data.target })
+}
+
+function Test-WatchPanel {
+    # Part c, ticket 12.9: down on the paused video opens the audio and subtitle panel with one inset ring on the subtitle selection,
+    # Back closes it and stays on /watch. Neither changes `paused` or `t`, neither is a trusted key or a `keydown`.
+    param($App)
+    # The user's usual case: Netflix has hidden its idle controls, so down goes through the driver's wake of the player. Hidden is the
+    # driver's own test (no `control-*` in the view), not "none shown", so `controlsHidden` proves which path down took.
+    $controlsHidden = Wait-For -Seconds 10 -Condition {
+        try { $dom = (Invoke-PageEvaluate -Expression $WatchDomExpression) | ConvertFrom-Json } catch { return $false }
+        $null -ne $dom -and $dom.controlsInDom -eq $false
+    }
+    if (-not $controlsHidden) { Note 'watch-keys-down: the controls did not hide within 10 s, so down takes the visible button' }
+    $before = Get-WatchProbe
+    $resultsMark = Get-Count -App $App -Msg 'pageActionResult'
+    Press-WatchKeyDom -App $App -Key 'down' -Step 'watch-keys-down'
+    $opened = Wait-For -Seconds 5 -Condition { $p = Get-WatchProbe; $p.panel -eq $true -and $p.insetRings -eq 1 }
+    $open = Get-WatchProbe
+    $targets = @(Get-ActionTargetsAfter -App $App -Before $resultsMark)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-down'; controlsHidden = $controlsHidden; before = $before; after = $open; targets = $targets })
+    Assert-NoWatchPrompt -Step 'watch-keys-down-assert'
+    if (-not $opened) {
+        Problem "watch-keys-down: within 5 s no open panel with one inset ring: panel $($open.panel), inset rings $($open.insetRings)"
+        # Back without a panel is `history.back`: it would leave the player, and d to f would press keys off it on the real account.
+        throw 'watch-keys-down: the panel did not open, so the step stops before Back'
+    }
+    if ($null -eq $open.panelRing -or $open.panelRing.column -cne 'subtitle' -or $open.panelRing.selected -ne $true) { Problem "watch-keys-down: the inset ring is on $($open.panelRing | ConvertTo-Json -Compress), expected the selected subtitle item" }
+    if ($open.rings -ne 0) { Problem "watch-keys-down: $($open.rings) outer rings" }
+    if (-not (Test-Near -Value $open.t -Target $before.t -Tolerance 0.5)) { Problem "watch-keys-down: t went from $($before.t) to $($open.t)" }
+    if ($open.paused -ne $true) { Problem 'watch-keys-down: the pause ended' }
+    if ($open.keydown -ne $before.keydown) { Problem "watch-keys-down: keydown went from $($before.keydown) to $($open.keydown)" }
+    if (($targets -join ',') -cne 'panel') { Problem "watch-keys-down: pageActionResult [$($targets -join ', ')], expected [panel]" }
+    Save-Evidence -Stage 'watch-panel' -Window $window
+
+    # The walk (W3), no OK: each arrow moves the inset ring and is no trusted key (Press-WatchKeyDom checks that). A selection at the end of
+    # its column (the account's choice) has nothing below it, so the walk goes up and back down there instead.
+    $walk = New-Object System.Collections.Generic.List[object]
+    $walkAway, $walkBack = if ($null -ne $open.panelRing -and $open.panelRing.last -eq $true) { 'up', 'down' } else { 'down', 'up' }
+    foreach ($move in @(@{ key = $walkAway; column = 'subtitle'; selected = $false }, @{ key = $walkBack; column = 'subtitle'; selected = $true }, @{ key = 'left'; column = 'audio'; selected = $true }, @{ key = 'right'; column = 'subtitle'; selected = $true })) {
+        Press-WatchKeyDom -App $App -Key $move.key -Step "watch-keys-panel-$($move.key)"
+        $p = Get-WatchProbe
+        $walk.Add([ordered]@{ key = $move.key; panelRing = $p.panelRing; insetRings = $p.insetRings; rings = $p.rings; paused = $p.paused; t = $p.t })
+        if ($null -eq $p.panelRing -or $p.panelRing.column -cne $move.column -or $p.panelRing.selected -ne $move.selected) { Problem "watch-keys-panel-$($move.key): the inset ring is on $($p.panelRing | ConvertTo-Json -Compress), expected {column: $($move.column), selected: $($move.selected)}" }
+        if ($p.insetRings -ne 1 -or $p.rings -ne 0) { Problem "watch-keys-panel-$($move.key): inset rings $($p.insetRings), outer rings $($p.rings), expected 1 and 0" }
+        if (-not (Test-Near -Value $p.t -Target $before.t -Tolerance 0.5)) { Problem "watch-keys-panel-$($move.key): t went from $($before.t) to $($p.t)" }
+        if ($p.paused -ne $true) { Problem "watch-keys-panel-$($move.key): the pause ended" }
+    }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-panel-walk'; walk = $walk.ToArray() })
+    Assert-NoWatchPrompt -Step 'watch-keys-panel-walk'
+    if ((Get-WatchProbe).panel -ne $true) {
+        Problem 'watch-keys-panel-walk: the panel closed during the walk'
+        # The same reason as after down: Back without a panel would leave the player.
+        throw 'watch-keys-panel-walk: no panel, so the step stops before Back'
+    }
+
+    $before = Get-WatchProbe
+    $screensMark = Get-Count -App $App -Msg 'pageScreen'
+    $deliveredMark = Get-Count -App $App -Msg 'pageBackDelivered'
+    $backMark = Get-Count -App $App -Msg 'pageBackResult'
+    $dispatchedMark = Get-Count -App $App -Msg 'trustedKeyDispatched'
+    Save-WatchDom -Stage 'watch-keys-panel-back-before'
+    Assert-NoWatchPrompt -Step 'watch-keys-panel-back-before'
+    Note 'injected back, watch-keys-panel-back'
+    Send-Key -Vk $vks['back']
+    [void](Wait-For -Seconds 5 -Condition { (Get-Count -App $App -Msg 'pageBackResult') -gt $backMark -and (Get-Count -App $App -Msg 'pageBackDelivered') -gt $deliveredMark })
+    $closed = Wait-For -Seconds 3 -Condition { $p = Get-WatchProbe; $p.panel -eq $false -and $p.rings -eq 0 -and $p.insetRings -eq 0 }
+    $after = Get-WatchProbe
+    Save-WatchDom -Stage 'watch-keys-panel-back-after'
+    $handled = @(Get-RunEntries -ProcessId $App.Id -Msg 'pageBackResult' | Select-Object -Skip $backMark | ForEach-Object { $_.data.handled })
+    $delivered = (Get-Count -App $App -Msg 'pageBackDelivered') - $deliveredMark
+    $screens = (Get-Count -App $App -Msg 'pageScreen') - $screensMark
+    $dispatched = (Get-Count -App $App -Msg 'trustedKeyDispatched') - $dispatchedMark
+    $state = $null
+    try { $state = (Invoke-PageEvaluate -Expression $WatchPromptStateExpression) | ConvertFrom-Json } catch { $state = $null }
+    # Not read is not "no click stopped".
+    $panelStopped = if ($null -ne $state -and $null -ne $state.panelStopped) { [int]$state.panelStopped } else { $null }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-panel-back'; before = $before; after = $after; handled = $handled; delivered = $delivered; screens = $screens; panelStopped = $panelStopped })
+    Assert-NoWatchPrompt -Step 'watch-keys-panel-back'
+    if ($delivered -ne 1) { Problem "watch-keys-panel-back: pageBackDelivered x$delivered" }
+    if ($handled.Count -ne 1 -or $handled[0] -ne $true) { Problem "watch-keys-panel-back: pageBackResult x$($handled.Count), handled [$($handled -join ', ')], expected True" }
+    if ($screens -ne 0) { Problem "watch-keys-panel-back: $screens new pageScreen, expected none: Back left /watch" }
+    if ($dispatched -ne 0) { Problem "watch-keys-panel-back: trustedKeyDispatched x$dispatched" }
+    if (-not (Test-Near -Value $after.t -Target $before.t -Tolerance 0.5)) { Problem "watch-keys-panel-back: t went from $($before.t) to $($after.t)" }
+    if ($after.paused -ne $true) { Problem 'watch-keys-panel-back: the pause ended' }
+    if ($after.keydown -ne $before.keydown) { Problem "watch-keys-panel-back: keydown went from $($before.keydown) to $($after.keydown)" }
+    if ($null -eq $panelStopped) { Problem 'watch-keys-panel-back: the guard state could not be read' }
+    elseif ($panelStopped -ne 0) { Problem "watch-keys-panel-back: the guard stopped $panelStopped click(s) on a panel item" }
+    if (-not $closed) {
+        Problem "watch-keys-panel-back: within 3 s the panel is still there ($($after.panel)) or rings stay (outer $($after.rings), inset $($after.insetRings))"
+        # An OK of part d would choose an item of the open panel on the real account; the step stops here instead.
+        throw 'watch-keys-panel-back: the panel did not close, so the step stops before OK'
+    }
+}
+
 # 14. Keys on /watch, on a progress-card only: another title would reach the account's history.
 Enter-Step -Id '14' -Title 'watch keys'
 $watchKeysRan = $false
@@ -182,7 +295,7 @@ else {
         if (-not (Test-Near -Value $still.t -Target $paused.t -Tolerance 0.5)) { Problem "watch-keys-pause: t went from $($paused.t) to $($still.t) on pause" }
         Save-Evidence -Stage 'watch-keys' -Window $window
 
-        # c. Paused: the arrows skip and leave it paused, up and down do nothing.
+        # c. Paused: the arrows skip and leave it paused, up does nothing, down opens the audio and subtitle panel and Back closes it.
         # A seek lands on the key frame at or before its target, so the bounds are not symmetric: a right skip is at most about 10 s,
         # and a left skip at least about 10 s and, with key frames almost 10 s apart, up to about 20 s. Together they still pin 10 s from both sides.
         $t0 = [double]$still.t
@@ -199,17 +312,19 @@ else {
         Assert-NoWatchPrompt -Step 'watch-keys-paused-left-assert'
         if (-not $leftInTime) { Problem "watch-keys-paused-left: t is $((Get-WatchProbe).t), expected from $($landed - 21) to $($landed - 9.5)" }
         if ($skipped.paused -ne $true -or $returnedTo.paused -ne $true) { Problem 'watch-keys-paused: the arrows ended the pause' }
-        foreach ($key in 'up', 'down') {
-            $before = Get-WatchProbe
-            Press-WatchKeyDom -App $app -Key $key -Step "watch-keys-$key"
-            $after = Get-WatchProbe
-            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "watch-keys-$key"; before = $before; after = $after })
-            Assert-NoWatchPrompt -Step "watch-keys-$key-assert"
-            if (-not (Test-Near -Value $after.t -Target $before.t -Tolerance 0.5)) { Problem "watch-keys-${key}: t went from $($before.t) to $($after.t)" }
-            if ($after.paused -ne $true) { Problem "watch-keys-${key}: the pause ended" }
-            if ($after.rings -ne 0) { Problem "watch-keys-${key}: $($after.rings) rings" }
-            if ($after.keydown -ne $before.keydown) { Problem "watch-keys-${key}: keydown went from $($before.keydown) to $($after.keydown)" }
-        }
+        $before = Get-WatchProbe
+        Press-WatchKeyDom -App $app -Key 'up' -Step 'watch-keys-up'
+        $after = Get-WatchProbe
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-up'; before = $before; after = $after })
+        Assert-NoWatchPrompt -Step 'watch-keys-up-assert'
+        if (-not (Test-Near -Value $after.t -Target $before.t -Tolerance 0.5)) { Problem "watch-keys-up: t went from $($before.t) to $($after.t)" }
+        if ($after.paused -ne $true) { Problem 'watch-keys-up: the pause ended' }
+        if ($after.rings -ne 0) { Problem "watch-keys-up: $($after.rings) rings" }
+        if ($after.keydown -ne $before.keydown) { Problem "watch-keys-up: keydown went from $($before.keydown) to $($after.keydown)" }
+
+        # Down opens the audio and subtitle panel (W1) and Back closes it (W5), with page events only. No OK while it is open: the
+        # guard also stops a click on its items, so the account's audio and subtitles never change.
+        Test-WatchPanel -App $app
 
         # d. OK resumes.
         $before = Get-WatchProbe
