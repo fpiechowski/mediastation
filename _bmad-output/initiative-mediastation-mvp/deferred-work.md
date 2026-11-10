@@ -1738,7 +1738,8 @@ origin: budowa 12.10 (2026-11-10 (auto), ran on UM760), przy DW-108
 location: tools/check-browserhost-errors.ps1, tools/check-browserhost-reconnect.ps1, tools/check-browserhost-tracer.ps1, tools/check-smoke.ps1, tools/bug23-monitor.ps1
 severity: low
 reason: Windows PowerShell uruchomiony z pwsh 7 dziedziczy `PSModulePath` bez własnych modułów (NetTCPIP, Microsoft.PowerShell.Utility). Te skrypty wołają `Get-NetTCPConnection` albo `Get-FileHash`, a żaden nie ustawia `PSModulePath` na wartości Machine i User, jak robią `check-browserhost-restart.ps1`, `-reload`, `-action`, `-adopt`, `-cdp-reset`, `-e2e` i `check-netflix-*`. Polecenia z planów (`powershell -NoProfile -ExecutionPolicy Bypass -File`) uruchomione z pwsh 7 mogą więc paść bez regresji produktu. Nie widziano porażki; wpis 10 nie podejmuje nowych znalezisk. Poprawka: ta sama linia po imporcie modułu (najlepiej pomocnik w `MediaStation.Checks.psm1` z wpisem w liście eksportów `check-checks-module.ps1`).
-owner: epic-netflix-stabilization (decyzja Build leada; poza wpisem 10, który nie podejmuje nowych znalezisk)
+Update 2026-11-10 (auto), Build lead epic-netflix-stabilization: wszystkie wpisy epiki są `done`, a nowy wpis to decyzja Sofii, więc bez naprawy w tej epice; właściciela (wpis albo inna epika) ustala Sofia przy zamknięciu epiki.
+owner: epic-netflix-stabilization (Sofia przy zamknięciu epiki)
 status: open
 
 ### DW-183: Kontrola pauzy jest czerwona, gdy karta postępu serialu z kroku 2 gra przez `/watch/<karta>` w 9c2 inny odcinek niż w kroku 2, bo DW-169 zgłasza to jako problem.
@@ -1755,7 +1756,8 @@ origin: niezależny przegląd 12.10 (2026-11-10 (auto), ran on UM760; adversaria
 location: tools/check-smoke.ps1 (`Get-LiveBlocker` l. ~237, sprawdzenie „already running” l. ~462, wywołania l. ~506, ~543); tools/check-checks-module.ps1 (`Get-LockGaps`)
 severity: low
 reason: `Wait-ForegroundLock` w `check-smoke.ps1` siedzi w `Get-LiveBlocker`, wołanej po teście `Get-Process -Name 'MediaStation'` na najwyższym poziomie. `Get-LockGaps` porównuje położenie wywołania w tekście, a nie miejsce wywołania funkcji, więc reguła przechodzi. Skutek dziś: przy działającym MediaStation pomiaru pauzy smoke kończy się od razu `could not run` (kod 2) zamiast czekać do 30 min, więc pierwszy plan nie jest odebrany, a kod jest właściwy. Poprawka: wywołanie przed testem „już działa” w `check-smoke.ps1` (zmiana żywej kontroli, z przebiegiem na koncie) i w regule śledzenie funkcji do jej pierwszego wywołania na najwyższym poziomie (oraz dopasowanie `Get-Process MediaStation` bez `-Name` i w cudzysłowie podwójnym). Lista kontroli w regule jest jawna: nowa kontrola pierwszego planu wchodzi do niej w przeglądzie.
-owner: epic-netflix-stabilization (decyzja Build leada)
+Update 2026-11-10 (auto), Build lead epic-netflix-stabilization: wszystkie wpisy epiki są `done`, a nowy wpis to decyzja Sofii, więc bez naprawy w tej epice; właściciela (wpis albo inna epika) ustala Sofia przy zamknięciu epiki.
+owner: epic-netflix-stabilization (Sofia przy zamknięciu epiki)
 status: open
 
 ### DW-185: Pięć kontrol z DW-143 kończy się kodem 1 (jak FAIL) przy „MediaStation już działa”, zajętym profilu albo porcie, a reszta kontroli pierwszego planu kodem 2.
@@ -1763,7 +1765,8 @@ origin: niezależny przegląd 12.10 (2026-11-10 (auto), ran on UM760; adversaria
 location: tools/check-browserhost-errors.ps1, tools/check-browserhost-reconnect.ps1, tools/check-browserhost-restart.ps1, tools/check-browserhost-tracer.ps1, tools/check-moonlight-return.ps1 (warunki wstępne po `Wait-ForegroundLock`)
 severity: low
 reason: Od 12.10 tylko zajęta blokada daje w nich `VERDICT could not run` i kod 2; „already running”, przeglądarka na profilu i słuchający port dalej `throw` (kod 1). `check-browserhost-reload`, `-action`, `-adopt`, `check-smoke` i `check-netflix-*` dają w tych samych przypadkach `Stop-CouldNotRun` (kod 2), więc osierocony kiosk z poprzedniej sesji czyta się w pięciu kontrolach jak regresja. To zachowanie sprzed 12.10, poza DW-143 (blokada). Poprawka: `Stop-CouldNotRun` w każdym z pięciu skryptów i użycie go w trzech warunkach wstępnych.
-owner: epic-netflix-stabilization (decyzja Build leada)
+Update 2026-11-10 (auto), Build lead epic-netflix-stabilization: wszystkie wpisy epiki są `done`, a nowy wpis to decyzja Sofii, więc bez naprawy w tej epice; właściciela (wpis albo inna epika) ustala Sofia przy zamknięciu epiki.
+owner: epic-netflix-stabilization (Sofia przy zamknięciu epiki)
 status: open
 
 ### DW-186: `tools/probe-slow-netflix.mjs` nie biegł na dzisiejszym Netfliksie, podłącza się dopiero, gdy strona jest na `/json/list`, i nie wstrzymuje żądań workerów.
@@ -1771,7 +1774,8 @@ origin: niezależny przegląd 12.10 (2026-11-10 (auto), ran on UM760; adversaria
 location: tools/probe-slow-netflix.mjs (`DEFAULT_PATTERN`, pętla `/json/list`, `attach`)
 severity: low
 reason: Sonda biegła tylko na bezgłowym Edge z lokalnym serwerem; domyślny wzorzec `*://www.netflix.com/graphql*` pochodzi z sondy 12.1 i nie był sprawdzony na Netfliksie z 2026-11-10. Sonda odpytuje `/json/list` co 200 ms i dopiero po podłączeniu wysyła `Fetch.enable`, a `check-smoke.ps1` startuje własną przeglądarkę na każdy przebieg, więc pierwsze żądania zimnego startu (bramka profilu, pierwszy `/browse`) idą bez wstrzymania; `Fetch.enable` sesji strony nie obejmuje workerów. Kod 1 przy niczym wstrzymanym (od przeglądu 12.10 także przy `continued` 0) chroni przed pustym przebiegiem, nie przed częściowym. Nagłówek nazywa te ograniczenia. Poprawka: podłączenie do przeglądarki (`/json/version`) z `Target.setAutoAttach {autoAttach, waitForDebuggerOnStart, flatten}` i `Fetch.enable` przed `Runtime.runIfWaitingForDebugger`; potem jeden przebieg z `check-smoke.ps1` na koncie (`paused` > 0, `continued` > 0). Przegląd 12.10 nie puścił sondy obok jedynego przebiegu kontroli pauzy, żeby nie zaburzyć kroków zależnych od czasu (DW-166: brak powtórki).
-owner: epic-netflix-stabilization (decyzja Build leada; przy następnej zmianie drivera albo budżetu OK)
+Update 2026-11-10 (auto), Build lead epic-netflix-stabilization: wszystkie wpisy epiki są `done`, a nowy wpis to decyzja Sofii, więc bez naprawy w tej epice; właściciela (wpis albo inna epika) ustala Sofia przy zamknięciu epiki.
+owner: epic-netflix-stabilization (Sofia przy zamknięciu epiki)
 status: open
 
 ### DW-187: `verify` wpisu 2 epic-osk czyta kod 0 `tools/check-home-s10.ps1 -InjectHome` jak całe S10, a od 12.10 (DW-75) bez `-Targets` biegnie tylko `shell-hung`.
