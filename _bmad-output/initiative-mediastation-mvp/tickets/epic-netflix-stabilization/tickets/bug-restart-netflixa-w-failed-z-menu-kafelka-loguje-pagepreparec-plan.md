@@ -3,7 +3,7 @@ title: 'Zamknięcie i restart z Failed bez ostrzeżeń o niedostarczonym prepare
 type: 'bugfix'
 ticket: '7'
 created: '2026-11-10'
-status: 'built'
+status: done
 baseline_revision: 'f7cef6e763fbc7f353a1505476746f3b4d1b6279'
 route: 'full'
 route_source: 'auto'
