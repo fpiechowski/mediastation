@@ -80,9 +80,9 @@ public sealed record ProcessExited(string AppId) : Event;
 
 /// <summary>
 /// Host stracił działający most CDP ze stroną aplikacji albo go nie dostał (AD-10). BrowserHost raportuje fakt
-/// w trzech przypadkach: reconnect nie wrócił w <c>cdpReconnectTimeout</c>; reconnect się udał, ale przeładowany
-/// dokument nie wysłał <c>hello</c> w <c>cdpReconnectTimeout</c> liczonym od reloadu; adopcja nie dostała CDP,
-/// choć korzeń przeglądarki żyje. W <c>Starting</c>, <c>Foreground</c> i <c>Background</c> Orchestrator przechodzi
+/// w trzech przypadkach: reconnect nie wrócił w <c>cdpReconnectTimeout</c>; po reloadzie albo nawigacji na
+/// <c>startUrl</c> (po udanym reconnecie albo po adopcji) strona nie wysłała <c>hello</c> w <c>cdpReconnectTimeout</c>
+/// liczonym od wysłania tej komendy; adopcja nie dostała CDP, choć korzeń przeglądarki żyje (DW-71). W <c>Starting</c>, <c>Foreground</c> i <c>Background</c> Orchestrator przechodzi
 /// wtedy w <c>Failed</c>; poza żywym cyklem fakt jest ignorowany.
 /// </summary>
 public sealed record CdpLost(string AppId) : Event;

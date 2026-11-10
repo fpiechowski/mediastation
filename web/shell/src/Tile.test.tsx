@@ -119,6 +119,14 @@ describe('Tile', () => {
     expect(edge).toContain('white-space: pre');
   });
 
+  it('tokens.css: a long tile name stays one line and ends with an ellipsis (DW-117)', () => {
+    const name = rule('.tile__name');
+    expect(name).toContain('overflow: hidden');
+    expect(name).toContain('white-space: nowrap');
+    expect(name).toContain('text-overflow: ellipsis');
+    expect(name).toContain('min-width: 0');
+  });
+
   it('notRunning: bez chipa, fokus dodaje klasę', () => {
     expect(html(app())).not.toContain('class="chip"');
     expect(html(app(), true)).toContain('tile tile--focused');

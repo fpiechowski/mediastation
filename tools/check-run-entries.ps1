@@ -15,7 +15,8 @@
     Get-LastScreenTargets of check-smoke.ps1 (ticket 12.1), taken out of its AST, runs on synthetic entries: the OK targets
     of the last screen visit only, all of them without a `pageScreen`, none after a final `pageScreen`, no
     `pageActionDelivered`, an array also for one target, a repeated identical `pageScreen` does not cut the visit, one with
-    another root does, and with -LastScreen a `pageScreen` of another name logged after the failure is skipped.
+    another root does, and with -LastScreen a `pageScreen` of another name logged after the failure is skipped. With
+    -PreviousVisit (DW-163): the targets of the visit before the last one, its repeats folded, and $null without one.
     Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
@@ -185,13 +186,18 @@ else {
         @{ name = 'targets-other-root-cuts-visit'; entries = @((S 'browse'), (T 'header'), (S 'browse' $false), (T 'ring')); expect = '1:ring:True' },
         @{ name = 'targets-screen-after-failure-skipped'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'ring'), (T 'card'), (S 'modal' $false)); last = 'browse'; expect = '2:ring,card:True' },
         @{ name = 'targets-last-screen-final'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false)); last = 'modal'; expect = '0::True' },
-        @{ name = 'targets-last-screen-unknown-keeps-last'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false), (T 'modalAction')); last = 'title'; expect = '1:modalAction:True' }
+        @{ name = 'targets-last-screen-unknown-keeps-last'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false), (T 'modalAction')); last = 'title'; expect = '1:modalAction:True' },
+        # -PreviousVisit (DW-163): the targets of the visit before the failure screen, its repeats folded, none without one.
+        @{ name = 'previous-visit-targets'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'none'), (T 'header'), (S 'search' $false)); last = 'search'; previous = $true; expect = '2:none,header:True' },
+        @{ name = 'previous-visit-repeats-folded'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'ring'), (S 'browse'), (T 'header'), (S 'error'), (S 'error')); last = 'error'; previous = $true; expect = '2:ring,header:True' },
+        @{ name = 'previous-visit-none'; entries = @((S 'error'), (T 'x')); last = 'error'; previous = $true; expect = 'null' },
+        @{ name = 'previous-visit-no-screen'; entries = @((T 'ring')); last = 'error'; previous = $true; expect = 'null' }
     )
     foreach ($c in $targetCases) {
         try {
             $last = if ($c.ContainsKey('last')) { $c.last } else { '' }
-            $result = Get-LastScreenTargets -Entries $c.entries -LastScreen $last
-            $got = '{0}:{1}:{2}' -f @($result).Count, (@($result) -join ','), ($result -is [array])
+            $result = Get-LastScreenTargets -Entries $c.entries -LastScreen $last -PreviousVisit:($c.ContainsKey('previous'))
+            $got = if ($null -eq $result) { 'null' } else { '{0}:{1}:{2}' -f @($result).Count, (@($result) -join ','), ($result -is [array]) }
         }
         catch { $got = 'THROW: ' + $_.Exception.Message }
         Report -Variant 'smoke' -Name $c.name -Got $got -Expect $c.expect

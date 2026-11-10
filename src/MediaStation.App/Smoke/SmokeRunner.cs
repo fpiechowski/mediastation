@@ -18,8 +18,16 @@ internal sealed class SmokeRunner(SmokeFlow flow, TimeProvider time)
 {
     private readonly Channel<IOrchestratorMessage> _inbox = Channel.CreateUnbounded<IOrchestratorMessage>(new UnboundedChannelOptions { SingleReader = true });
 
+    private int _handled;
+
     /// <summary>Wkłada fakt do kanału; wołane z dowolnego wątku, także przed <see cref="RunAsync"/>.</summary>
     public void Post(IOrchestratorMessage message) => _inbox.Writer.TryWrite(message);
+
+    /// <summary>
+    /// Liczba faktów, które automat już obsłużył (<see cref="SmokeFlow.Handle"/> wrócił). Tylko dla testów (DW-155): pusta kolejka nie mówi,
+    /// że fakt jest obsłużony, bo jest pusta także między zdjęciem faktu a <c>Handle</c>.
+    /// </summary>
+    internal int Handled => Volatile.Read(ref _handled);
 
     /// <summary>Uruchamia aplikację i wykonuje przebieg do raportu; przeglądarka dostaje stop na każdej ścieżce po starcie.</summary>
     public async Task<SmokeReport> RunAsync(IAppHostPort host, IWindowManagerPort windowManager)
@@ -63,7 +71,15 @@ internal sealed class SmokeRunner(SmokeFlow flow, TimeProvider time)
                     message = null;
                 }
 
-                step = message is null ? flow.Wake(Now()) : flow.Handle(message, Now());
+                if (message is null)
+                {
+                    step = flow.Wake(Now());
+                }
+                else
+                {
+                    step = flow.Handle(message, Now());
+                    Interlocked.Increment(ref _handled);
+                }
             }
         }
         finally

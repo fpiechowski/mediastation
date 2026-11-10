@@ -50,7 +50,14 @@
     -InjectHome replaces the beep and the wait for a person with a `SendInput` `VK_HOME` (extended key, no
     `dwExtraInfo` marker), so the product sees a real keyboard press.
     -InjectHome only affects the S10 passes; -Restore always injects Home (and OK), with or without the switch.
-    -InjectHome over `edge`, `moonlight` or `desktop` fails by design: the AD-8 gate drops a keyboard Home over a foreign window, so the run notes a warning (DW-75).
+    -InjectHome over `edge`, `moonlight` or `desktop` (any target but `shell-hung`) cannot pass: the AD-8 gate drops a
+    keyboard Home over a foreign window, and a Home from the `remote` device cannot be injected (DW-75). So explicit
+    -Targets with such a target are refused before the foreground is taken ("VERDICT could not run", exit 2), and
+    -InjectHome without -Targets runs only `shell-hung` with a note. Home from the remote over a foreign window is
+    checked at the UM760 epic acceptance.
+
+    The run waits for foreground.lock of the pause measurement first (-LockWaitMinutes, default 240; AGENTS.md,
+    DW-143); a lock still held at the deadline stops it with "VERDICT could not run", exit 2.
 
     -Restore runs the shell-restore pass (no log counting): for each target in -Targets (default
     `edge, chrome, moonlight, desktop`) a fresh MediaStation instance starts with MEDIASTATION_DEV_HARNESS=1 and a
@@ -93,7 +100,8 @@ param(
     [string]$MoonlightApp = 'Desktop',
     [int]$SunshinePort = 47989,
     [switch]$SelfTest,
-    [string]$Fixture = ''
+    [string]$Fixture = '',
+    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240
 )
 
 $ErrorActionPreference = 'Stop'
@@ -113,7 +121,12 @@ if ([string]::IsNullOrWhiteSpace($MediaStation)) {
 if ([string]::IsNullOrWhiteSpace($Out)) {
     $Out = Join-Path $LogsDir ('check-home-s10-{0}.log' -f [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 }
-Set-CheckContext -LogsDir $LogsDir -NoteFile $Out
+# [System.IO.File] resolves a relative path against the process directory, not the PowerShell location.
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
+$lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
+Set-CheckContext -LogsDir $LogsDir -NoteFile $Out -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes
+
+function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason"; exit 2 }
 
 # "edge,moonlight" and @('edge','moonlight') are both accepted.
 $Targets = @($Targets | ForEach-Object { $_ -split ',' } | Where-Object { $_.Trim().Length -gt 0 } | ForEach-Object { $_.Trim() })
@@ -613,25 +626,37 @@ function Test-Press {
     return [pscustomobject]@{ Ok = $true; Count = 1; Reason = 'ok' }
 }
 
-function Get-InjectHomeWarning {
+function Resolve-InjectHomeTargets {
     param(
         [string[]]$Targets,
         [switch]$InjectHome,
-        [switch]$Restore
+        [switch]$Restore,
+        [switch]$TargetsBound
     )
 
-    # DW-75: an injected Home is a keyboard press, and the AD-8 gate drops it over a foreign window, so these S10
-    # presses fail without a product regression. Only the S10 passes; -Restore measures the shell restore instead.
+    # DW-75: an injected Home is a keyboard press, and the AD-8 gate drops it over a foreign window (every target
+    # but the hung shell), so those S10 presses would fail without a product regression. A Home from the `remote`
+    # device cannot be injected (SendInput has no HID device), so the S10 pass refuses them: explicit -Targets with
+    # such a target are refused before the foreground is taken, and the default targets shrink to the hung shell.
+    # Only the S10 passes; -Restore measures the shell restore instead. Returns Targets, Refusal and Note.
+    $result = [pscustomobject]@{ Targets = @($Targets); Refusal = $null; Note = $null }
     if (-not $InjectHome -or $Restore) {
-        return $null
+        return $result
     }
 
-    $foreign = @($Targets | Where-Object { $_ -in @('edge', 'moonlight', 'desktop') })
+    $foreign = @($Targets | Where-Object { $_ -ne 'shell-hung' })
     if ($foreign.Count -eq 0) {
-        return $null
+        return $result
     }
 
-    return ('warning: -InjectHome over {0}: the AD-8 gate (foregroundGate {{managed:false}}) turns a keyboard Home over a foreign window into no action, so these presses fail without a regression (DW-75); Home from the remote over a foreign window is checked at the UM760 epic acceptance' -f ($foreign -join ', '))
+    if ($TargetsBound) {
+        $result.Refusal = ('-InjectHome over {0}: the AD-8 gate (foregroundGate {{managed:false}}) turns a keyboard Home over a foreign window into no action, so these presses cannot pass (DW-75); run -InjectHome -Targets shell-hung, or press Home from the remote (Home over a foreign window is checked at the UM760 epic acceptance)' -f ($foreign -join ', '))
+        return $result
+    }
+
+    $result.Targets = @('shell-hung')
+    $result.Note = ('-InjectHome without -Targets: only shell-hung; {0} skipped, because the AD-8 gate drops a keyboard Home over a foreign window (DW-75); Home from the remote over a foreign window is checked at the UM760 epic acceptance' -f ($foreign -join ', '))
+    return $result
 }
 
 # ---------------------------------------------------------------------------
@@ -778,12 +803,21 @@ function Invoke-SelfTest {
     & $expect 'foreign WorkerW does not pass for desktop' (Test-TargetForeground -Target 'desktop' -ForegroundHandle ([IntPtr]901) -TargetHandle ([IntPtr]902) -ForegroundProcessName 'wallpaperapp' -ForegroundClass 'WorkerW') $false
     & $expect 'explorer WorkerW does not pass for edge' (Test-TargetForeground -Target 'edge' -ForegroundHandle ([IntPtr]901) -TargetHandle ([IntPtr]902) -ForegroundProcessName 'explorer' -ForegroundClass 'WorkerW') $false
 
-    # -InjectHome over foreign windows (DW-75): the S10 pass warns, -Restore and the shell targets do not.
-    & $expect 'inject over edge warns about the AD-8 gate' ((Get-InjectHomeWarning -Targets @('edge') -InjectHome) -like 'warning: -InjectHome over edge: the AD-8 gate*') $true
-    & $expect 'inject over the default targets names the three foreign ones' ((Get-InjectHomeWarning -Targets @('shell-hung', 'edge', 'moonlight', 'desktop') -InjectHome) -like 'warning: -InjectHome over edge, moonlight, desktop:*') $true
-    & $expect 'inject over the hung shell only gives no warning' ($null -eq (Get-InjectHomeWarning -Targets @('shell-hung') -InjectHome)) $true
-    & $expect 'restore with inject gives no warning' ($null -eq (Get-InjectHomeWarning -Targets @('edge', 'moonlight', 'desktop') -InjectHome -Restore)) $true
-    & $expect 'no inject gives no warning' ($null -eq (Get-InjectHomeWarning -Targets @('edge', 'moonlight', 'desktop'))) $true
+    # -InjectHome over foreign windows (DW-75): explicit targets are refused, the default ones shrink to the hung
+    # shell with a note; -Restore, the hung shell alone and a run without -InjectHome are unchanged.
+    $plan = Resolve-InjectHomeTargets -Targets @('edge') -InjectHome -TargetsBound
+    & $expect 'inject over explicit edge is refused naming DW-75' ($plan.Refusal -like '-InjectHome over edge: the AD-8 gate*(DW-75)*') $true
+    $plan = Resolve-InjectHomeTargets -Targets @('shell-hung', 'edge', 'moonlight', 'desktop') -InjectHome -TargetsBound
+    & $expect 'inject over explicit foreign targets names all three' ($plan.Refusal -like '-InjectHome over edge, moonlight, desktop:*') $true
+    $plan = Resolve-InjectHomeTargets -Targets @('shell-hung', 'edge', 'moonlight', 'desktop') -InjectHome
+    & $expect 'inject over the default targets keeps only the hung shell' (($plan.Targets -join ',') + '|' + ($null -eq $plan.Refusal)) 'shell-hung|True'
+    & $expect 'inject over the default targets notes the skipped ones' ($plan.Note -like '-InjectHome without -Targets: only shell-hung; edge, moonlight, desktop skipped*(DW-75)*') $true
+    $plan = Resolve-InjectHomeTargets -Targets @('shell-hung') -InjectHome -TargetsBound
+    & $expect 'inject over the hung shell only is unchanged' (($plan.Targets -join ',') + '|' + ($null -eq $plan.Refusal) + '|' + ($null -eq $plan.Note)) 'shell-hung|True|True'
+    $plan = Resolve-InjectHomeTargets -Targets @('edge', 'moonlight', 'desktop') -InjectHome -Restore -TargetsBound
+    & $expect 'restore with inject is unchanged' (($plan.Targets -join ',') + '|' + ($null -eq $plan.Refusal) + '|' + ($null -eq $plan.Note)) 'edge,moonlight,desktop|True|True'
+    $plan = Resolve-InjectHomeTargets -Targets @('edge', 'moonlight', 'desktop') -TargetsBound
+    & $expect 'no inject is unchanged' (($plan.Targets -join ',') + '|' + ($null -eq $plan.Refusal) + '|' + ($null -eq $plan.Note)) 'edge,moonlight,desktop|True|True'
 
     # Target selection from `appWindowAttached` (DW-13/14/15/32): last entry, tree of `rootPid`, ownerless
     # `Chrome_WidgetWin_1`; a foreign msedge, another profile, owned windows and `Chrome_WidgetWin_0` are skipped.
@@ -1511,7 +1545,6 @@ function Invoke-RestoreRun {
     }
 
     New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
-    Set-Content -LiteralPath $Out -Value '' -Encoding UTF8
     Note ('S10 restore: targets={0}; presses={1}; injectHome={2}; exe={3}' -f ($restoreTargets -join ','), $Presses, $InjectHome.IsPresent, $MediaStation)
 
     $problems = New-Object System.Collections.Generic.List[string]
@@ -1575,6 +1608,20 @@ if ($SelfTest) {
     exit (Invoke-SelfTest -FixturePath $Fixture)
 }
 
+# The run log starts empty here, once, so the notes of the refusal and of the lock wait stay in it; an empty file without BOM in
+# both editions, like Note's lines (DW-141).
+New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
+[System.IO.File]::WriteAllText($Out, '')
+
+# Before the lock wait and the foreground: a run that cannot pass is refused at once (DW-75).
+$injectPlan = Resolve-InjectHomeTargets -Targets $Targets -InjectHome:$InjectHome -Restore:$Restore -TargetsBound:$script:TargetsBound
+if ($null -ne $injectPlan.Refusal) { Stop-CouldNotRun $injectPlan.Refusal }
+$Targets = @($injectPlan.Targets)
+
+# The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143).
+$lockReason = Wait-ForegroundLock
+if ($lockReason) { Stop-CouldNotRun $lockReason }
+
 if (-not ('MediaStationHomeS10.Native' -as [type])) {
     Add-Type -Namespace MediaStationHomeS10 -Name Native -MemberDefinition @'
 public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -1618,11 +1665,9 @@ $expectedTotal = @($Targets).Count * $Presses
 $app = $null
 
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
-Set-Content -LiteralPath $Out -Value '' -Encoding UTF8
 Note ('S10 check: targets={0}; presses={1}; hang={2}s; exe={3}' -f ($Targets -join ','), $Presses, $HangSeconds, $MediaStation)
-$injectWarning = Get-InjectHomeWarning -Targets $Targets -InjectHome:$InjectHome -Restore:$Restore
-if ($null -ne $injectWarning) {
-    Note $injectWarning
+if ($null -ne $injectPlan.Note) {
+    Note $injectPlan.Note
 }
 
 try {

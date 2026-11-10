@@ -33,6 +33,10 @@
 .PARAMETER EvidenceDir
     The evidence folder (default `logs\browserhost-tracer-evidence-<ts>`).
 
+.PARAMETER LockWaitMinutes
+    How long to wait for foreground.lock of the pause measurement before the run (default 240); a lock still held
+    then stops the run with "VERDICT could not run", exit 2 (AGENTS.md, DW-143).
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-tracer.ps1
 
@@ -47,7 +51,8 @@ param(
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
     [ValidateRange(10, 120)][int]$HelloSeconds = 45,
     [string]$Service = 'netflix',
-    [string]$EvidenceDir = ''
+    [string]$EvidenceDir = '',
+    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,7 +89,8 @@ $allowedWarnings = @('appIconMissing')
 $profileDir = Join-Path $env:LOCALAPPDATA ('MediaStation\profiles\' + $AppId)
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-tracer-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
-Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl `
+$lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
+Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
     -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-ForegroundPid } -Geometry { param($Window) Get-Geometry -Window $Window } -ProfileProcesses { Get-ProfileProcesses }
 $appsPath = Join-Path (Join-Path $env:LOCALAPPDATA 'MediaStation\config') 'apps.json'
 $backupPath = $appsPath + '.restore-bak'
@@ -122,6 +128,10 @@ $runtimePath = Join-Path (Split-Path -Parent $MediaStation) 'page\runtime.js'
 $runtimeBanner = '// MediaStation PageRuntime (esbuild IIFE, AD-6)'
 $runtimeFirstLine = [System.IO.File]::ReadLines($runtimePath) | Select-Object -First 1
 $runtimeHash = (Get-FileHash -LiteralPath $runtimePath -Algorithm SHA256).Hash
+# The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
+# so the checks of what it may find running come after it.
+$lockReason = Wait-ForegroundLock
+if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'MediaStation is already running; close it and retry.' }
 if ((Get-ProfileProcesses).Count -gt 0) { throw "A browser already holds $profileDir; close it and retry." }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { throw "Port $CdpPort is already listening; free it and retry." }

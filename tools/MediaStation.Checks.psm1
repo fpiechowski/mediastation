@@ -70,7 +70,12 @@ function Set-CheckContext {
 function Note {
     param([string]$Message)
     $line = '{0} {1}' -f [DateTimeOffset]::UtcNow.ToString('HH:mm:ss.fff', [System.Globalization.CultureInfo]::InvariantCulture), $Message
-    if (-not [string]::IsNullOrEmpty($script:Context.NoteFile)) { Add-Content -LiteralPath $script:Context.NoteFile -Value $line -Encoding UTF8 }
+    # UTF-8 without BOM in both editions: Add-Content -Encoding UTF8 starts a new file with a BOM in Windows PowerShell 5.1 (DW-141).
+    # A relative NoteFile is resolved against the PowerShell location, as Add-Content did, not the process directory.
+    if (-not [string]::IsNullOrEmpty($script:Context.NoteFile)) {
+        $notePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath([string]$script:Context.NoteFile)
+        [System.IO.File]::AppendAllText($notePath, $line + [Environment]::NewLine, $script:Utf8)
+    }
     Write-Host $line
 }
 
@@ -249,10 +254,22 @@ function Save-Evidence {
 
 function Test-LockOwnerAlive {
     # A process started after the lock was written only reuses the pid.
+    # StartTime throws or is empty for a protected or other-user process (DW-138); then Win32_Process.CreationDate,
+    # which CIM gives for every process. The real owner, pause-measure.ps1, runs as the same user, so its StartTime is
+    # readable; a pid whose start time no source gives is not that owner, so it counts as reused, not as alive.
     param([int]$OwnerPid, [object]$StartedAt)
     $process = Get-Process -Id $OwnerPid -ErrorAction SilentlyContinue
     if ($null -eq $process) { return $false }
-    try { return ([DateTimeOffset]$process.StartTime) -le ([DateTimeOffset]$StartedAt) }
+    $start = $null
+    try { $start = $process.StartTime } catch { $start = $null }
+    if ($null -eq $start) {
+        try { $start = (Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $OwnerPid" -ErrorAction Stop).CreationDate }
+        catch { $start = $null }
+    }
+    if ($null -eq $start) { return $false }
+    # A startedAt that is missing ($null does not convert to DateTimeOffset, it throws) or does not parse reaches the catch: it
+    # cannot show reuse, so a live pid holds the lock, as before 12.10.
+    try { return ([DateTimeOffset]$start) -le ([DateTimeOffset]$StartedAt) }
     catch { return $true }
 }
 

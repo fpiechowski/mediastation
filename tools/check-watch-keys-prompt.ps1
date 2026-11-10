@@ -34,14 +34,18 @@
                         /browse opened once.
       other-exception   a failure that is not the guard's marker leaves the step as it was thrown.
       panel-not-opened  down does nothing, as before ticket 12.9: the problem names the missing panel and the step stops
-                        there, with no Back (it would leave the player) and no key of d to f.
+                        there, with no Back (it would leave the player) and no key of d to f. Nothing is thrown (DW-179):
+                        one `watch-keys-stopped` record, the way back with the panel closed, /browse opened once with
+                        `keydown` 0, g and h not run.
       panel-stays-open  Back answers but the panel stays: the problem names it and the step stops before the OK of d, so
-                        no OK goes into the panel.
+                        no OK goes into the panel, and no arrow of a way back either (`returnSkipped`, `exitOffset`); the
+                        rest as in panel-not-opened.
       panel-ring-off    the inset ring opens on an audio item: the problems name the ring and the walk's first move, the
                         step runs on.
       panel-click-stopped  the guard stopped a click on a panel item: exactly that one problem.
       panel-guard-unreadable  the guard is gone when its state is read after Back: exactly the problem that it could not be read.
-      panel-closed-in-walk  the panel closes during the walk: the problem names it and the step stops with no Back.
+      panel-closed-in-walk  the panel closes during the walk: the problem names it and the step stops with no Back and no
+                        OK after it; the rest as in panel-not-opened.
       panel-selected-last  the subtitle selection is the last of its column: the walk goes up and back down, no problem.
       controls-in-dom   the idle controls never leave the DOM: `controlsHidden` false in the record, no problem.
 
@@ -242,7 +246,7 @@ function Invoke-Step {
     # One run of step 14 over $script:sim: what it left behind, and the message of what it threw.
     $thrown = $null
     try { . $stepPath } catch { $thrown = $_.Exception.Message }
-    return [pscustomobject]@{ ran = $watchKeysRan; notApplicable = $watchKeysNotApplicable; thrown = $thrown; watchKeys = $watchKeys }
+    return [pscustomobject]@{ ran = $watchKeysRan; notApplicable = $watchKeysNotApplicable; stopped = $watchKeysStopped; thrown = $thrown; watchKeys = $watchKeys }
 }
 
 function Get-Records { param([string]$Stage) return @($script:sim.records | Where-Object { $_.stage -ceq $Stage }) }
@@ -339,23 +343,38 @@ $r = Invoke-Step
 $why = "thrown '$($r.thrown)', ran $($r.ran), reason '$($r.notApplicable)', browse $($sim.browse.Count)"
 Report -Name 'other-exception' -Ok ($r.thrown -ceq 'simulated: the CDP socket closed on right' -and $r.ran -eq $false -and $null -eq $r.notApplicable -and (Get-Records 'watch-keys-not-applicable').Count -eq 0 -and $sim.browse.Count -eq 0) -Detail $why
 
+# A stop at the panel (DW-179): nothing thrown, the step's own problem raised, one `watch-keys-stopped` record with the place and the
+# reason, /browse opened once with `keydown` 0, g and h not run, the run goes on. The caller checks that no Back and no OK followed.
+function Test-PanelStop {
+    param($Result, [string]$At, [string]$Problem)
+    $stopped = @(Get-Records 'watch-keys-stopped')
+    $ok = $null -eq $Result.thrown -and $Result.ran -eq $false -and $null -eq $Result.notApplicable -and "$($Result.stopped)" -like "${At}: *" -and @($script:sim.problems | Where-Object { $_ -like $Problem }).Count -eq 1
+    $ok = $ok -and $stopped.Count -eq 1 -and $stopped[0].at -ceq $At -and "$($stopped[0].reason)".Length -gt 0 -and (Get-Records 'watch-keys-not-applicable').Count -eq 0
+    $ok = $ok -and $script:sim.browse.Count -eq 1 -and $script:sim.browse[0] -ceq 'watch-keys-end' -and $script:sim.keydownZeroed -eq 1 -and $script:sim.keydownAtBrowse -eq 0 -and $script:sim.rejected -eq 0
+    return $ok
+}
+
 # Down does nothing, as before ticket 12.9: the step stops there, because Back without a panel would leave the player.
 $sim = New-Sim
 $sim.opens = $false
 $r = Invoke-Step
 $keysAfterDown = $sim.actions.Count - ($sim.actions.LastIndexOf('down') + 1)
-$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), keys after down $keysAfterDown"
-$ok = $r.thrown -ceq 'watch-keys-down: the panel did not open, so the step stops before Back' -and $r.ran -eq $false -and @($sim.problems | Where-Object { $_ -like 'watch-keys-down: within 5 s no open panel*' }).Count -eq 1
-$ok = $ok -and $sim.backs.Count -eq 0 -and $keysAfterDown -eq 0 -and $sim.browse.Count -eq 0
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), keys after down $keysAfterDown, browse [$($sim.browse -join ',')], stopped $(@(Get-Records 'watch-keys-stopped').Count)"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-down' -Problem 'watch-keys-down: within 5 s no open panel*') -and $sim.backs.Count -eq 0 -and $keysAfterDown -eq 0
+# With the panel closed the way back runs (here within 10 s already, so no press) and ends with its `watch-keys-dom` record.
+$ok = $ok -and @(Get-Records 'watch-keys-stopped')[0].returnPresses -eq 0 -and @(Get-Records 'watch-keys-dom' | Where-Object { $_.at -ceq 'watch-keys-stopped-back' }).Count -eq 1
 Report -Name 'panel-not-opened' -Ok $ok -Detail $why
 
-# Back answers, but the panel stays: no OK may follow, because it would choose an item on the real account.
+# Back answers, but the panel stays: no OK may follow, because it would choose an item on the real account, and no arrow of a way
+# back either, because in the open panel it would move the ring.
 $sim = New-Sim
 $sim.closes = $false
 $r = Invoke-Step
-$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), keys after Back $($sim.actions.Count - $sim.afterBack), panel OK $($sim.panelOk)"
-$ok = $r.thrown -ceq 'watch-keys-panel-back: the panel did not close, so the step stops before OK' -and $r.ran -eq $false -and @($sim.problems | Where-Object { $_ -like 'watch-keys-panel-back: within 3 s the panel is still there*' }).Count -eq 1
-$ok = $ok -and $sim.afterBack -ge 0 -and $sim.actions.Count -eq $sim.afterBack -and $sim.panelOk -eq 0 -and $sim.browse.Count -eq 0
+$stopped = @(Get-Records 'watch-keys-stopped')
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), keys after Back $($sim.actions.Count - $sim.afterBack), panel OK $($sim.panelOk), browse [$($sim.browse -join ',')], stopped $($stopped.Count)"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-panel-back' -Problem 'watch-keys-panel-back: within 3 s the panel is still there*')
+$ok = $ok -and $sim.afterBack -ge 0 -and $sim.actions.Count -eq $sim.afterBack -and $sim.panelOk -eq 0 -and $sim.backs.Count -eq 1
+$ok = $ok -and $null -eq $stopped[0].returnPresses -and "$($stopped[0].returnSkipped)".Length -gt 0 -and $null -ne $stopped[0].exitOffset
 Report -Name 'panel-stays-open' -Ok $ok -Detail $why
 
 # The inset ring opens on an audio item instead of the subtitle selection.
@@ -388,9 +407,10 @@ Report -Name 'panel-guard-unreadable' -Ok $ok -Detail $why
 $sim = New-Sim
 $sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'right' -and $Sim.panel) { $Sim.panel = $false; $Sim.insetRings = 0; $Sim.panelRing = $null; $Sim.skip = $true } }
 $r = Invoke-Step
-$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count)"
-$ok = $r.thrown -ceq 'watch-keys-panel-walk: no panel, so the step stops before Back' -and $r.ran -eq $false -and @($sim.problems | Where-Object { $_ -ceq 'watch-keys-panel-walk: the panel closed during the walk' }).Count -eq 1
-$ok = $ok -and $sim.backs.Count -eq 0 -and $sim.browse.Count -eq 0
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), OKs $(@($sim.actions | Where-Object { $_ -ceq 'ok' }).Count), browse [$($sim.browse -join ',')]"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-panel-walk' -Problem 'watch-keys-panel-walk: the panel closed during the walk')
+# Only the OK of part b; no Back and no OK of d after the stop.
+$ok = $ok -and $sim.backs.Count -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 1 -and $sim.panelOk -eq 0
 Report -Name 'panel-closed-in-walk' -Ok $ok -Detail $why
 
 # The account's subtitle selection is the last item of its column: the walk goes up and back down, with no problem.

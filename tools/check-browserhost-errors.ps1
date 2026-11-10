@@ -34,6 +34,10 @@
 .PARAMETER EvidenceDir
     The evidence folder (default `logs\browserhost-errors-evidence-<ts>`).
 
+.PARAMETER LockWaitMinutes
+    How long to wait for foreground.lock of the pause measurement before the first scenario (default 240); a lock
+    still held then stops the run with "VERDICT could not run", exit 2 (AGENTS.md, DW-143).
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-errors.ps1
 #>
@@ -42,7 +46,8 @@ param(
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
     [ValidateRange(10, 120)][int]$HelloSeconds = 45,
     [string]$Service = 'netflix',
-    [string]$EvidenceDir = ''
+    [string]$EvidenceDir = '',
+    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,7 +89,8 @@ $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $profileDir = Join-Path $profilesRoot $AppId
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-errors-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
-Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl `
+$lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
+Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
     -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-ForegroundPid } -Geometry { param($Window) Get-Geometry -Window $Window } -ProfileProcesses { Get-ProfileProcesses }
 $configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
 $appsPath = Join-Path $configDir 'apps.json'
@@ -326,6 +332,10 @@ if (-not (Test-Path -LiteralPath $MediaStation)) { throw "MediaStation.exe not f
 foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) {
     if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { throw "Publish has no $asset next to MediaStation.exe." }
 }
+# The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
+# so the checks of what it may find running come after it.
+$lockReason = Wait-ForegroundLock
+if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'MediaStation is already running; close it and retry.' }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { throw "Port $CdpPort is already listening; free it and retry." }
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }

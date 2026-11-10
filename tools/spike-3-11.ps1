@@ -426,7 +426,8 @@ function Invoke-ProbeVariant {
 }
 
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
-Set-Content -LiteralPath $Out -Value '' -Encoding UTF8
+# An empty file without BOM in both editions, like Note's lines (DW-141); [System.IO.File] needs the full path.
+[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out), '')
 
 Write-Host '=== Spike 3.11 ==='
 Write-Host ('Variants: {0}; presses per key: {1}' -f ($Variants -join ', '), $Presses)
