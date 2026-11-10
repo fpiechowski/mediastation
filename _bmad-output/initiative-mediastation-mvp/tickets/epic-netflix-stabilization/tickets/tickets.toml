@@ -1,6 +1,7 @@
 # Stabilizacja Netflixa po odbiorze epiki 7 — entries w kolejności budowy. tickets.py reads it.
 # Maszyna inception: UM760 (MEDIASTATION / F7BSI / EliteMini Series), 2026-11-09.
 # Tracer: 1. Tory: 1 → 2 (kontrole), 1 → 4 → 5 → 8 → 9 (driver), 3 → 7 (BrowserHost), 6 osobno (audio); 10 sweep.
+# Po retro (2026-11-10): remediacja 12 → 14 → 11 → 13, bez `after`.
 
 [[entry]]
 id = 1
@@ -121,3 +122,54 @@ after = [1, 2, 3, 4, 5, 6, 7, 8, 9]
 hitl = false
 risk = "low"
 references = ["deferred-work.md, DW-66, DW-68, DW-71, DW-75, DW-80, DW-82, DW-83, DW-108, DW-117, DW-138, DW-139, DW-141, DW-143, DW-155"]
+
+# Remediacja z retro (2026-11-10, N1–N4, ustalenia F2.1–F2.5), dopisana po 10. Kolejność: najpierw ryzyko high (12, N2),
+# potem żywy D-pad (14, N4), potem wpisy bez żywej maszyny (11, N1; 13, N3). Wpisy nie dzielą plików, więc bez `after`.
+
+[[entry]]
+id = 12
+type = "bug"
+title = "Zamknięcie i klawisze w oknie czekania na `hello` po nawigacji adopcji logują ostrzeżenia"
+description = "Retro epiki, F2.3 (12.3 × 12.7, potwierdzone w źródle na `6b291b9`): po adopcji dokumentu spoza aplikacji host robi jedną `Page.navigate` na `startUrl` i czeka na `hello` do `cdpReconnectTimeout` (AD-10, „Dokument spoza aplikacji”). W tym oknie kafelek jest `Background` albo `Foreground`, nie `Failed`, więc zamknięcie albo restart z menu kafelka daje `warn pagePrepareCloseDropped` i `warn closeResolved {dropped}`, a klawisz `warn pageActionDropped {noRuntime}`, choć to oczekiwana ścieżka (AD-14). Uderza w R4 w scenariuszu S29–S31 odbioru. Te wpisy w tym oknie idą na `info` z nazwanym powodem, jak zamknięcie z `Failed` od 12.7, z sygnałem w komendzie (AD-14); to samo nieudane dostarczenie przy zdrowej aplikacji zostaje `warn`, `timeout` zawsze `warn`."
+verify = "Test hosta i Orchestratora: zamknięcie i restart z menu kafelka oraz klawisz po `Page.navigate` adopcji, przed `hello` i przed `Failed`, dają `pagePrepareCloseDropped`, `closeResolved {dropped}` i `pageActionDropped` na `info` z powodem (dziś test dokumentu spoza aplikacji sprawdza tylko zamknięcie po `Failed`), a zdrowa aplikacja bez odpowiedzi dalej `warn`; testy czerwone na `6b291b9`; `dotnet test` zielony; `tools/check-browserhost-adopt.ps1` i `tools/check-browserhost-restart.ps1` kod 0 na bieżącej maszynie (żadna nie biegła od 12.3 / 12.7)."
+covers = ["R4"]
+after = []
+hitl = false
+risk = "high"
+references = ["tickets/epic-netflix-stabilization/epic-netflix-stabilization-retrospective.md, F2.3, Action items N2", "architecture-mediastation/architecture-mediastation.md, AD-10 („Adopcja” → „Dokument spoza aplikacji”), AD-14", "tickets/epic-netflix-stabilization/tickets/bug-restart-netflixa-w-failed-z-menu-kafelka-loguje-pagepreparec-plan.md", "tickets/epic-netflix-stabilization/tickets/bug-po-adopcji-kiosku-na-stronie-nowej-karty-ok-na-kafelku-pokaz-plan.md"]
+
+[[entry]]
+id = 14
+type = "bug"
+title = "Panel dźwięku i napisów, którego Netflix nie zamknął, wraca z ringiem i pochłania Back"
+description = "Retro epiki, F2.5 (12.9, logika potwierdzona, skutek wymaga żywych warunków) i F2.18: `closePanel` wysyła tylko niezaufane zdarzenia opuszczenia i ukrywa panel na czas oczekiwania; gdy Netflix ich nie obsłuży albo nie dokończy zamknięcia (Home → `onPause` → minimalizacja, dławienie klatek), panel po ok. 2 s znów dostaje ring, a Back jest pochłaniany w każdym takim oknie. Uderza w W5 i W8 w J5 odbioru. Panel, który przeżył zamknięcie, liczy się jako nieudane zamknięcie: nie dostaje ringu z powrotem, a Back nie ginie. Do tego `panelDismiss` dostaje termin, żeby później nie zamykał panelu otwartego fizyczną myszą (F2.18)."
+verify = "Vitest (`watch-panel.test.ts` albo obok): panel, który nie znika po zdarzeniach opuszczenia, nie wraca z ringiem i Back przechodzi dalej (W5), także po `onPause` przy Home (W8); `panelDismiss` po terminie nie zamyka panelu otwartego myszą; testy czerwone na `6b291b9`; `npm run contracts`, `npm run typecheck`, `npm test` zielone; żywy `tools/check-netflix-dpad.ps1` kod 0 albo 2 z `noGate`/`promptGaps`/`loginGap` na bieżącej maszynie, krok 14c (↓ otwiera panel, Back zamyka) bez nowych problemów, bez zmiany wyboru na koncie."
+covers = ["R6"]
+after = []
+hitl = false
+risk = "medium"
+references = ["tickets/epic-netflix-stabilization/epic-netflix-stabilization-retrospective.md, F2.5, F2.18, Action items N4", "ux-mediastation/EXPERIENCE.md, Interaction Primitives → „Odtwarzacz Netflixa (`watch`)”, W5, W7, W8, J5", "tickets/epic-netflix-stabilization/tickets/story-pilotem-dochodze-na-odtwarzaczu-netflixa-do-napisow-i-jezyka-plan.md"]
+
+[[entry]]
+id = 11
+type = "bug"
+title = "AudioRouter zostaje przy nieświeżym menedżerze sesji, gdy utrata urządzenia nie trafi do logu"
+description = "Retro epiki, F2.1 i F2.2 (12.6 i 12.10, potwierdzone w źródle na `6b291b9`): decyzja o porzuceniu backendu audio po `AUDCLNT_E_DEVICE_INVALIDATED` (`0x88890004`) zależy od tego, czy wpis `audioSessionInvalidated` został zapisany, a deduplikacja logu to jeden zbiór na sesję, wspólny z `audioSessionSkipped` i `audioSessionFailed`, czyszczony tylko po zniknięciu sesji. Sesja z wcześniejszym wpisem albo drugi reset tego samego urządzenia nie daje ani wpisu, ani porzucenia backendu, więc reguła audio (AD-5) działa dalej na nieświeżym menedżerze. Porzucenie wynika z samego HRESULT (raz na skan), `audioSessionInvalidated` idzie przy każdej utracie, a `audioSessionSkipped` i `audioSessionFailed` dalej raz na sesję; kolejność skanu `CoreAudioSessionBackend` (zwolnienie menedżerów, ponowny rzut, świeża aktywacja w następnym skanie) ma test bez COM; dziś da się ją zepsuć bez czerwonego testu (DW-174)."
+verify = "Testy AudioRouter: druga utrata urządzenia tej samej sesji i utrata w sesji z wcześniejszym `audioSessionSkipped` albo `audioSessionFailed` dają `audioSessionInvalidated` na `info` i porzucenie backendu; test pomocnika skanu bez COM: wszystkie urządzenia rzucają → ponowny rzut, menedżery zwolnione, kolejny skan aktywuje od nowa; testy czerwone na `6b291b9`, zielone po zmianie; `dotnet test` zielony. Bez żywego przebiegu: utraty urządzenia nie da się wywołać bez nadzoru (12.6: `SC_MONITORPOWER` usypia UM760, `Disable-PnpDevice` wymaga admina) — nie dotyczy z tym powodem."
+covers = ["R4"]
+after = []
+hitl = false
+risk = "medium"
+references = ["tickets/epic-netflix-stabilization/epic-netflix-stabilization-retrospective.md, F2.1, F2.2, Action items N1", "architecture-mediastation/architecture-mediastation.md, AD-5", "deferred-work.md, DW-174", "tickets/epic-netflix-stabilization/tickets/bug-audiorouter-loguje-audiosessionfailed-z-comexception-0x88890-plan.md"]
+
+[[entry]]
+id = 13
+type = "bug"
+title = "Kontrola pauzy w kroku 9c2 bierze inny odcinek za odcinek z kroku 2"
+description = "Retro epiki, F2.4 (12.2 × 12.10, potwierdzone w źródle na `6b291b9`): krok 9c2 `tools/check-netflix-pause.ps1` zaokrągla długość tytułu z kroku 2 do sekundy, a porównuje ją z tolerancją ±1 s, więc odcinki różniące się o ok. 1,5 s czytają się jako ten sam i seek na obcy odcinek (DW-169) wraca na prawdziwym koncie. Przy rozpoznanym innym odcinku (luka, DW-183) ten odcinek zdążył już grać od punktu wznowienia Netflixa i zostawia na koncie przesuniętą pozycję (prawdopodobne). Kontrola biegnie w S2 odbioru na koncie użytkownika. Jedna reguła rozpoznania odcinka (długość bez zaokrąglenia z ciaśniejszą tolerancją albo drugi klucz, np. id z sesji odtwarzacza od 12.4) i przy innym odcinku konto bez przesuniętej pozycji. Żywe przebiegi przesuwają pozycję na prawdziwym koncie (DW-166), więc ten wpis nie robi żadnego."
+verify = "`tools/check-netflix-pause.ps1 -SelfTest` w PS 5.1 i PS 7 kod 0, z nowymi przypadkami: odcinki różniące się o 1–1,5 s rozpoznane jako różne (czerwony na `6b291b9`), ten sam odcinek dalej `same`, nieznana długość jak dziś, a przy innym odcinku pozycja konta nieprzesunięta albo przywrócona; kontrole scalenia z `_bmad/custom/fp-orchestrator.toml` zielone. Bez żywego przebiegu pauzy: daje go S2 odbioru tej epiki (DW-166, decyzja w Notes epiki)."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "medium"
+references = ["tickets/epic-netflix-stabilization/epic-netflix-stabilization-retrospective.md, F2.4, Action items N3, Decision records 3", "deferred-work.md, DW-166, DW-169, DW-183", "tickets/epic-netflix-stabilization/tickets/story-refactor-sweep-plan.md", "tickets/epic-netflix-stabilization/tickets/bug-kontrola-pauzy-konczy-sie-porazka-przywrocenie-pozycji-1947-plan.md"]
