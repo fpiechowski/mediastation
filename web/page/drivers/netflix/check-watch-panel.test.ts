@@ -57,6 +57,46 @@ describe('step 14 probes on the audio and subtitle panel', () => {
     netflixDriver.onPause!(api);
   });
 
+  it.each(['subtitle', 'audio'] as const)('the walk ring on a %s item that is not selected: `selected` false, its language not named either', (column) => {
+    const api = driverApi();
+    netflixDriver.onAction('down', api);
+    if (column === 'audio') netflixDriver.onAction('left', api);
+    expect(netflixDriver.onAction('down', api)).toBe('ring');
+    const ringed = api.focus.current()!;
+    expect(ringed.getAttribute('data-uia')).toMatch(new RegExp(`^${column}-item-(?!selected-)`));
+    ringed.setAttribute('data-uia', `${column}-item-Polish`);
+
+    const probeJson = evaluate(probeExpression);
+    const domJson = evaluate(domExpression);
+
+    expect(JSON.parse(probeJson)).toMatchObject({ insetRings: 1, panelRing: { column, selected: false, last: false } });
+    expect((JSON.parse(domJson) as { ring: string }).ring).toBe(`${column}-item-*`);
+    for (const json of [probeJson, domJson]) expect(json).not.toContain('Polish');
+
+    netflixDriver.onPause!(api);
+  });
+
+  it('`last` is true only on the last item of the ringed column, which the walk of 14c turns at', () => {
+    const api = driverApi();
+    netflixDriver.onAction('down', api);
+    const items = [...document.querySelectorAll<HTMLElement>('[data-uia="selector-audio-subtitle"] li[data-uia^="subtitle-item-"]')];
+    // The ring as the engine paints it, without its scroll (jsdom has no `scrollIntoView`).
+    api.focus.set(null);
+    items.at(-1)!.style.setProperty('box-shadow', FOCUS_RING_INSET, 'important');
+
+    expect(JSON.parse(evaluate(probeExpression))).toMatchObject({ panelRing: { column: 'subtitle', last: true } });
+
+    netflixDriver.onPause!(api);
+  });
+
+  it('`controlsInDom` is the driver`s test for hidden controls: any `control-*` in the view, shown or not', () => {
+    expect(JSON.parse(evaluate(domExpression))).toMatchObject({ controlsInDom: true });
+
+    for (const control of document.querySelectorAll('[data-uia="watch-video"] [data-uia^="control-"]')) control.remove();
+
+    expect(JSON.parse(evaluate(domExpression))).toMatchObject({ controlsInDom: false });
+  });
+
   it('the panel gone and the ring dropped: `panel` false, no inset ring', () => {
     const api = driverApi();
     netflixDriver.onAction('down', api);

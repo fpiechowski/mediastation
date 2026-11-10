@@ -6,9 +6,12 @@
 // `Runtime.enable`, with `CalculateNativeWinOcclusion` off instead of the foreground. Raw evidence (HTML, screenshots, item text) has
 // account data, so it goes to `%LOCALAPPDATA%\MediaStation\logs\watch-panel-probe-<ts>`, outside the repo.
 //
-// The account: only the title of a `progress-card` starts (already in its history), by address, and the probe pauses it as soon as it
-// plays; at the end the player seeks back to the position it started at. It never clicks an item of the panel, so the audio and
-// subtitle choice of the account stays as it is (the choice belongs to the epic's acceptance, J5).
+// The account: only the title of a `progress-card` starts (already in its history), by address, and only without the profile gate (it
+// never chooses a profile). The probe pauses it as soon as it plays, plays it again for the openers tried on a playing video (a few
+// seconds each) and pauses it once the panel is open; at the end, also after a failure, the player is paused and seeks back to the
+// position it started at, which the probe reads only once the title plays (it may be before the resume point, DW-168). Besides reads it
+// plays, pauses and seeks the video and sends untrusted events through `Runtime.evaluate`. It never clicks an item of the panel, so the
+// audio and subtitle choice of the account stays as it is (the choice belongs to the epic's acceptance, J5).
 //
 // Refuses (code 2) like the dump probe: MediaStation running, profile in use, port answering, `foreground.lock` held. No session or
 // `limit` is code 2 with a reason, another error code 1. Output: JSON on stdout without titles or addresses.
@@ -412,10 +415,8 @@ async function measure(cdp, outDir, results) {
   await sleep(500);
   if (!(await waitFor(cdp, `${exists('[data-uia="profile-gate-screen"], [data-uia="profile-selector"]')}||${exists('a[data-uia="nav-home"]')}||${exists('input[data-uia="field-userLoginId"]')}`))) throw new NotApplicable('page-unreadable');
   if (await read(cdp, exists('input[data-uia="field-userLoginId"]'))) throw new NotApplicable('no-session');
-  for (let i = 0; i < 8 && (await read(cdp, exists('[data-uia="profile-gate-screen"], [data-uia="profile-selector"]'))); i++) {
-    await read(cdp, `(()=>{const e=document.querySelector('button[data-uia^="profile-selector+tile-"]');if(e)e.click();return !!e;})()`);
-    if (await waitFor(cdp, exists('a[data-uia="nav-home"]'), 8000)) break;
-  }
+  // The probe never chooses a profile: the first tile could be another member's or a kids profile, whose history the title would reach.
+  if (await read(cdp, exists('[data-uia="profile-gate-screen"], [data-uia="profile-selector"]'))) throw new NotApplicable('profile gate');
   if (!(await waitFor(cdp, exists('a[data-uia="progress-card"]')))) throw new NotApplicable('no progress-card, so no title starts');
   const jbv = await read(cdp, `(()=>{const a=document.querySelector('a[data-uia="progress-card"]');return a?new URL(a.href).searchParams.get('jbv'):null;})()`);
   if (!jbv) throw new NotApplicable('no progress-card id');
@@ -580,6 +581,8 @@ try {
     exitCode = 1;
   }
 } finally {
+  // Stopped before `t0` (not playing in time, or a failure): the title must not keep playing on the account either.
+  if (cdp && typeof results.t0 !== 'number') await read(cdp, call(pauseVideo));
   if (cdp && typeof results.t0 === 'number') {
     // Back to where the title started, paused, so the account keeps its position (DW-168).
     await read(cdp, call(pauseVideo));

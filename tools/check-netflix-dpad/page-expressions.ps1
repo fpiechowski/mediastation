@@ -264,7 +264,8 @@ $FieldStyleExpression = "(()=>{const f=document.querySelector('input[data-uia=`"
 
 # The player for step 14: numbers and booleans only, so no title leaves the page. `rings` counts the outer ring, `insetRings` the
 # inset one of the audio and subtitle panel (ticket 12.9), `panel` says whether the panel is in the DOM, and `panelRing` names the
-# column of the inset ring and whether its item is the selected one, never the language in its `data-uia`.
+# column of the inset ring, whether its item is the selected one and whether it is the last of its column (the walk of 14c turns there),
+# never the language in its `data-uia`.
 $WatchProbeTemplate = @'
 (() => {
   const video = document.querySelector('video');
@@ -280,14 +281,16 @@ $WatchProbeTemplate = @'
   const item = inset.length === 1 ? inset[0] : null;
   const uia = item ? item.getAttribute('data-uia') || '' : '';
   const column = /^audio-item-/.test(uia) ? 'audio' : /^subtitle-item-/.test(uia) ? 'subtitle' : item ? 'other' : null;
-  const panelRing = column === null ? null : { column: column, selected: /^(audio|subtitle)-item-selected-/.test(uia) };
+  const items = column === 'audio' || column === 'subtitle' ? [...document.querySelectorAll(`[data-uia="selector-audio-subtitle"] li[data-uia^="${column}-item-"]`)] : [];
+  const panelRing = column === null ? null : { column: column, selected: /^(audio|subtitle)-item-selected-/.test(uia), last: items.length > 0 && items[items.length - 1] === item };
   return JSON.stringify({ paused: video ? video.paused : null, t: video ? video.currentTime : null, readyState: video ? video.readyState : null, rings: rings, insetRings: inset.length, panel: !!document.querySelector('[data-uia="watch-video"] [data-uia="selector-audio-subtitle"]'), panelRing: panelRing, keydown: console.info.msKeydown });
 })()
 '@
 
 # Step 14, at each press: what the driver sees on /watch, with its rule for shown (in view and not `visibility: hidden`) and its
 # selectors (`PROMPTS`, `CHROME` in web/page/drivers/netflix/driver.ts): the player's buttons, the overlay outside `CHROME`, the
-# shown controls inside it and the ring. `data-uia` of the buttons and numbers only, no text.
+# shown controls inside it and the ring. `data-uia` of the buttons and numbers only, no text. `controlsInDom` is the driver's own test
+# for hidden controls (no `control-*` in the view at all), which sends down through the wake of the player (ticket 12.9).
 $WatchDomTemplate = @'
 (() => {
   const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]';
@@ -313,6 +316,7 @@ $WatchDomTemplate = @'
     prompts: inView.map((e) => ({ uia: uia(e), shown: shown(e) })),
     overlay: buttons.filter((b) => b.closest(CHROME) === null && shown(b)).map(uia),
     controls: buttons.filter((b) => b.closest(CHROME) !== null && shown(b)).map(uia),
+    controlsInDom: !!(view && view.querySelector('[data-uia^="control-"]')),
     panel: !!(view && view.querySelector(PANEL)),
     ring: ringed ? ringName(ringed) : null,
   });

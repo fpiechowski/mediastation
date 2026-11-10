@@ -251,7 +251,7 @@ describe('W1: ↓ opens the panel', () => {
     expect(ringNames()).toEqual(['subtitle-item-Off']);
   });
 
-  it('the panel does not show within 2 s: no ring, and a panel shown later stays without one', async () => {
+  it('the panel does not show within 2 s: no ring meanwhile, and a panel shown later still gets the ring (an open panel always has one)', async () => {
     await startWatching();
     netflixOpens(2500);
 
@@ -261,8 +261,47 @@ describe('W1: ↓ opens the panel', () => {
     await vi.advanceTimersByTimeAsync(1000 + TICK_MS * 2);
 
     expect(panel()).not.toBeNull();
-    expect(ringed()).toEqual([]);
+    expect(ringNames()).toEqual(['subtitle-item-selected-1']);
     expect(clicks).toEqual([element(BUTTON)]);
+  });
+
+  it('↓ then OK after the click, before Netflix draws the panel: OK goes to the player, and the panel that shows closes without a ring', async () => {
+    await startWatching();
+    netflixOpens();
+
+    expect(press('down')).toBe('panel');
+    expect(press('ok')).toBe('player');
+    expect(trusted()).toEqual([{ key: 'Space' }]);
+    await vi.advanceTimersByTimeAsync(OPEN_MS + TICK_MS);
+
+    expect(events.map((event) => event.type)).toEqual(LEAVE);
+    expect(ringed()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(CLOSE_MS + TICK_MS);
+    expect(panel()).toBeNull();
+
+    // The next ↓ is a new request: its panel gets the ring.
+    press('down');
+    await vi.advanceTimersByTimeAsync(OPEN_MS + TICK_MS);
+    expect(ringNames()).toEqual(['subtitle-item-selected-1']);
+  });
+
+  it('hidden controls and an overlay that shows while they wake up: the button is not clicked behind the overlay (W6)', async () => {
+    await startWatching();
+    netflixOpens();
+    const comeBack = hideControls();
+
+    expect(press('down')).toBe('panel');
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.innerHTML = '<button data-uia="interrupt-autoplay-continue" type="button">Akcja 1</button>';
+    dialog.querySelector('button')!.getBoundingClientRect = () => rect(700, 500, 200, 60);
+    element(PLAYER).append(dialog);
+    comeBack();
+    await vi.advanceTimersByTimeAsync(OPEN_MS + TICK_MS * 2);
+
+    expect(clicks).toEqual([]);
+    expect(panel()).toBeNull();
+    expect(ringed()).toEqual([element('[data-uia="interrupt-autoplay-continue"]')]);
   });
 
   it('a second ↓ while the panel is still opening does not click the button again', async () => {
@@ -500,6 +539,8 @@ describe('W5: Back in the panel', () => {
 
     expect(events).toEqual(LEAVE.map((type) => ({ type, on: 'panel', trusted: false })));
     expect(ringed()).toEqual([]);
+    // At once, not when Netflix removes the panel: a trusted key in that second goes to the player, not to the panel's own keys.
+    expect(document.activeElement).toBe(element(PLAYER));
     expect(historyBack).not.toHaveBeenCalled();
     expect(sent.filter((message) => message.type === 'trustedKey')).toEqual([]);
 
@@ -671,6 +712,42 @@ describe('W8: leaving the app with the panel open', () => {
     expect(ringed()).toEqual([]);
     await vi.advanceTimersByTimeAsync(CLOSE_MS + TICK_MS);
     expect(panel()).toBeNull();
+  });
+
+  it('`pause` after the click, and the hidden window draws the panel only 3 s later: it still closes, and back OK resumes', async () => {
+    await startWatching();
+    netflixOpens(3200);
+
+    press('down');
+    vi.advanceTimersByTime(200);
+    pause();
+    await vi.advanceTimersByTimeAsync(3000 + TICK_MS);
+
+    expect(events.map((event) => event.type)).toEqual(LEAVE);
+    expect(ringed()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(CLOSE_MS + TICK_MS);
+    expect(panel()).toBeNull();
+    vi.spyOn(video(), 'play').mockResolvedValue();
+    expect(press('ok')).toBe('player');
+  });
+
+  it('`pause` while the old panel is still closing and the new ↓ was clicked: the new panel drawn later closes too', async () => {
+    await startInPanel();
+    back();
+    // The old panel is still in the DOM, so it does not count as open and ↓ clicks the button for a new one.
+    expect(press('down')).toBe('panel');
+    expect(clicks).toEqual([element(BUTTON)]);
+    pause();
+    await vi.advanceTimersByTimeAsync(CLOSE_MS + TICK_MS);
+    expect(panel()).toBeNull();
+    events = [];
+
+    // Netflix draws the requested panel after the old one is gone.
+    showPanel();
+    await tick();
+
+    expect(events.map((event) => event.type)).toEqual(LEAVE);
+    expect(ringed()).toEqual([]);
   });
 });
 

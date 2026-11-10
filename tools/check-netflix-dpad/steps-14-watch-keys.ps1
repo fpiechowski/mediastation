@@ -146,10 +146,11 @@ function Test-WatchPanel {
     # Part c, ticket 12.9: down on the paused video opens the audio and subtitle panel with one inset ring on the subtitle selection,
     # Back closes it and stays on /watch. Neither changes `paused` or `t`, neither is a trusted key or a `keydown`.
     param($App)
-    # The user's usual case: Netflix has hidden its idle controls, so down goes through the driver's wake of the player.
+    # The user's usual case: Netflix has hidden its idle controls, so down goes through the driver's wake of the player. Hidden is the
+    # driver's own test (no `control-*` in the view), not "none shown", so `controlsHidden` proves which path down took.
     $controlsHidden = Wait-For -Seconds 10 -Condition {
         try { $dom = (Invoke-PageEvaluate -Expression $WatchDomExpression) | ConvertFrom-Json } catch { return $false }
-        $null -ne $dom -and @($dom.controls).Count -eq 0
+        $null -ne $dom -and $dom.controlsInDom -eq $false
     }
     if (-not $controlsHidden) { Note 'watch-keys-down: the controls did not hide within 10 s, so down takes the visible button' }
     $before = Get-WatchProbe
@@ -173,9 +174,11 @@ function Test-WatchPanel {
     if (($targets -join ',') -cne 'panel') { Problem "watch-keys-down: pageActionResult [$($targets -join ', ')], expected [panel]" }
     Save-Evidence -Stage 'watch-panel' -Window $window
 
-    # The walk (W3), no OK: each arrow moves the inset ring and is no trusted key (Press-WatchKeyDom checks that).
+    # The walk (W3), no OK: each arrow moves the inset ring and is no trusted key (Press-WatchKeyDom checks that). A selection at the end of
+    # its column (the account's choice) has nothing below it, so the walk goes up and back down there instead.
     $walk = New-Object System.Collections.Generic.List[object]
-    foreach ($move in @(@{ key = 'down'; column = 'subtitle'; selected = $false }, @{ key = 'up'; column = 'subtitle'; selected = $true }, @{ key = 'left'; column = 'audio'; selected = $true }, @{ key = 'right'; column = 'subtitle'; selected = $true })) {
+    $walkAway, $walkBack = if ($null -ne $open.panelRing -and $open.panelRing.last -eq $true) { 'up', 'down' } else { 'down', 'up' }
+    foreach ($move in @(@{ key = $walkAway; column = 'subtitle'; selected = $false }, @{ key = $walkBack; column = 'subtitle'; selected = $true }, @{ key = 'left'; column = 'audio'; selected = $true }, @{ key = 'right'; column = 'subtitle'; selected = $true })) {
         Press-WatchKeyDom -App $App -Key $move.key -Step "watch-keys-panel-$($move.key)"
         $p = Get-WatchProbe
         $walk.Add([ordered]@{ key = $move.key; panelRing = $p.panelRing; insetRings = $p.insetRings; rings = $p.rings; paused = $p.paused; t = $p.t })
@@ -186,6 +189,11 @@ function Test-WatchPanel {
     }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-panel-walk'; walk = $walk.ToArray() })
     Assert-NoWatchPrompt -Step 'watch-keys-panel-walk'
+    if ((Get-WatchProbe).panel -ne $true) {
+        Problem 'watch-keys-panel-walk: the panel closed during the walk'
+        # The same reason as after down: Back without a panel would leave the player.
+        throw 'watch-keys-panel-walk: no panel, so the step stops before Back'
+    }
 
     $before = Get-WatchProbe
     $screensMark = Get-Count -App $App -Msg 'pageScreen'

@@ -40,6 +40,10 @@
       panel-ring-off    the inset ring opens on an audio item: the problems name the ring and the walk's first move, the
                         step runs on.
       panel-click-stopped  the guard stopped a click on a panel item: exactly that one problem.
+      panel-guard-unreadable  the guard is gone when its state is read after Back: exactly the problem that it could not be read.
+      panel-closed-in-walk  the panel closes during the walk: the problem names it and the step stops with no Back.
+      panel-selected-last  the subtitle selection is the last of its column: the walk goes up and back down, no problem.
+      controls-in-dom   the idle controls never leave the DOM: `controlsHidden` false in the record, no problem.
 
     Every case that leaves the player checks that `keydown` is 0 when /browse opens, because Open-Address reads the
     silence of the page first. Nothing is started: no app, no browser, no log. Exit code 0 only when every case passes, else 1.
@@ -88,6 +92,8 @@ function New-Sim {
         onKey = $null; skip = $false; throwOn = ''
         # The audio and subtitle panel (ticket 12.9): `opens` and `closes` say what down and Back do, `ringColumn` where the ring lands.
         panel = $false; insetRings = 0; panelRing = $null; opens = $true; closes = $true; ringColumn = 'subtitle'; panelOk = 0; afterBack = -1; panelStopped = 0
+        # `selectedLast`: the subtitle selection is the last item of its column; `controlsInDom`: the idle controls never leave the DOM.
+        selectedLast = $false; controlsInDom = $false
         targets = New-Object System.Collections.Generic.List[string]
         backs = New-Object System.Collections.Generic.List[bool]
         evidence = New-Object System.Collections.Generic.List[string]
@@ -131,11 +137,14 @@ function Send-SimKey {
     if ($s.panel) {
         $s.targets.Add('ring')
         $ring = $s.panelRing
+        # Up and down step between the selection and its neighbour; down stops at the end of the column (no wrap).
+        $toSelection = [pscustomobject]@{ column = $ring.column; selected = $true; last = $s.selectedLast }
+        $offSelection = [pscustomobject]@{ column = $ring.column; selected = $false; last = $false }
         switch ($Kind) {
-            'down' { $s.panelRing = [pscustomobject]@{ column = $ring.column; selected = $false } }
-            'up' { $s.panelRing = [pscustomobject]@{ column = $ring.column; selected = $true } }
-            'left' { $s.panelRing = [pscustomobject]@{ column = 'audio'; selected = $true } }
-            'right' { $s.panelRing = [pscustomobject]@{ column = 'subtitle'; selected = $true } }
+            'down' { if (-not $ring.last) { $s.panelRing = $(if ($ring.selected) { $offSelection } else { $toSelection }) } }
+            'up' { $s.panelRing = $(if ($ring.selected) { $offSelection } else { $toSelection }) }
+            'left' { $s.panelRing = [pscustomobject]@{ column = 'audio'; selected = $true; last = $false } }
+            'right' { $s.panelRing = [pscustomobject]@{ column = 'subtitle'; selected = $true; last = $s.selectedLast } }
         }
         return
     }
@@ -145,7 +154,7 @@ function Send-SimKey {
         'left' { $s.targets.Add('player'); Send-Trusted $s 'ArrowLeft'; $s.t = [math]::Max(0, $s.t + $s.leftSkip) }
         'up' { $s.targets.Add('none') }
         'down' {
-            if ($s.opens) { $s.targets.Add('panel'); $s.panel = $true; $s.insetRings = 1; $s.panelRing = [pscustomobject]@{ column = $s.ringColumn; selected = $true } }
+            if ($s.opens) { $s.targets.Add('panel'); $s.panel = $true; $s.insetRings = 1; $s.panelRing = [pscustomobject]@{ column = $s.ringColumn; selected = $true; last = $s.selectedLast } }
             else { $s.targets.Add('none') }
         }
     }
@@ -179,8 +188,8 @@ function Invoke-PageEvaluate {
             if (-not $s.guard) { return 'null' }
             return ([ordered]@{ seenAt = $s.seenAt; uia = $(if ($null -eq $s.seenAt) { $null } else { $s.prompt }); t = $s.seenT; stopped = $s.stopped; panelStopped = $s.panelStopped } | ConvertTo-Json -Compress)
         }
-        # The idle controls are hidden, so down takes the wake path of the driver.
-        'DOM' { return ([ordered]@{ t = $s.t; paused = $s.paused; prompts = @(); overlay = @(); controls = @(); panel = $s.panel; ring = $null } | ConvertTo-Json -Compress) }
+        # The idle controls are hidden (none in the DOM), so down takes the wake path of the driver, unless the case keeps them.
+        'DOM' { return ([ordered]@{ t = $s.t; paused = $s.paused; prompts = @(); overlay = @(); controls = @(); controlsInDom = $s.controlsInDom; panel = $s.panel; ring = $null } | ConvertTo-Json -Compress) }
         'console.info.msKeydown=0;true' { $s.keydown = 0; $s.keydownZeroed++; return $true }
     }
     if ($Expression -like '*__msBridge*trustedKey*') { $s.rejected++; return $true }
@@ -367,7 +376,42 @@ $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.
 $ok = $null -eq $r.thrown -and $r.ran -eq $true -and ($sim.problems -join '|') -ceq 'watch-keys-panel-back: the guard stopped 1 click(s) on a panel item'
 Report -Name 'panel-click-stopped' -Ok $ok -Detail $why
 
-$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'panel-not-opened', 'panel-stays-open', 'panel-ring-off', 'panel-click-stopped'
+# The guard is gone when its state is read after Back (a new document): not read is a problem, never "0 clicks stopped".
+$sim = New-Sim
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'back') { $Sim.guard = $false } }
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran)"
+$ok = $null -eq $r.thrown -and ($sim.problems -join '|') -ceq 'watch-keys-panel-back: the guard state could not be read'
+Report -Name 'panel-guard-unreadable' -Ok $ok -Detail $why
+
+# The panel closes during the walk: no Back follows, because it would leave the player.
+$sim = New-Sim
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'right' -and $Sim.panel) { $Sim.panel = $false; $Sim.insetRings = 0; $Sim.panelRing = $null; $Sim.skip = $true } }
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count)"
+$ok = $r.thrown -ceq 'watch-keys-panel-walk: no panel, so the step stops before Back' -and $r.ran -eq $false -and @($sim.problems | Where-Object { $_ -ceq 'watch-keys-panel-walk: the panel closed during the walk' }).Count -eq 1
+$ok = $ok -and $sim.backs.Count -eq 0 -and $sim.browse.Count -eq 0
+Report -Name 'panel-closed-in-walk' -Ok $ok -Detail $why
+
+# The account's subtitle selection is the last item of its column: the walk goes up and back down, with no problem.
+$sim = New-Sim
+$sim.selectedLast = $true
+$r = Invoke-Step
+$walkKeys = @(@(Get-Records 'watch-keys-panel-walk') | ForEach-Object { $_.walk } | ForEach-Object { $_.key })
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), walk [$($walkKeys -join ',')]"
+$ok = $null -eq $r.thrown -and $r.ran -eq $true -and $sim.problems.Count -eq 0 -and ($walkKeys -join ',') -ceq 'up,down,left,right'
+Report -Name 'panel-selected-last' -Ok $ok -Detail $why
+
+# The idle controls stay in the DOM: down takes the visible button, `controlsHidden` says so, and that alone is no problem.
+$sim = New-Sim
+$sim.controlsInDom = $true
+$r = Invoke-Step
+$down = @(Get-Records 'watch-keys-down')
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), controlsHidden $(if ($down.Count) { $down[0].controlsHidden })"
+$ok = $null -eq $r.thrown -and $r.ran -eq $true -and $sim.problems.Count -eq 0 -and $down.Count -eq 1 -and $down[0].controlsHidden -eq $false
+Report -Name 'controls-in-dom' -Ok $ok -Detail $why
+
+$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'panel-not-opened', 'panel-stays-open', 'panel-ring-off', 'panel-click-stopped', 'panel-guard-unreadable', 'panel-closed-in-walk', 'panel-selected-last', 'controls-in-dom'
 if ($BreakCase.Length -gt 0 -and $names -cnotcontains $BreakCase) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
 
 if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
