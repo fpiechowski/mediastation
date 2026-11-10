@@ -155,6 +155,14 @@ describe('findForbidden', () => {
     expect(findForbidden(page(`<div ${attribute}="${value}"></div>`))).toEqual([`wartość spoza listy: atrybut ${attribute} w div`]);
   });
 
+  it.each(['subtitle-item-Polski', 'audio-item-selected-English [Original]', 'subtitle-item-123', 'subtitle-item-', 'audio-item-off', 'video-item-1', 'subtitle-item-selected-Off ', 'subtitle-item-1-card'])('data-uia: a panel item with a language or out of shape: %s', (value) => {
+    expect(findForbidden(page(`<li data-uia="${value}"></li>`))).toEqual(['wartość spoza listy: atrybut data-uia w li']);
+  });
+
+  it.each(['selector-audio-subtitle', 'audio-item-1', 'audio-item-selected-12', 'subtitle-item-Off', 'subtitle-item-selected-Off', 'subtitle-item-99'])('data-uia of the panel in the norm: %s', (value) => {
+    expect(findForbidden(page(`<li data-uia="${value}"></li>`))).toEqual([]);
+  });
+
   it.each(['profile-selector', 'profile-selector+tile-', 'modal-motion-container-DETAIL_MODAL', 'control-play-pause-pause', 'carousel-row-section-1', 'navigation+actions+search+input+container'])('data-uia w normie: %s', (value) => {
     expect(findForbidden(page(`<div data-uia="${value}"></div>`))).toEqual([]);
   });

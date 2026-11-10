@@ -376,15 +376,39 @@ describe('strzałki przy przycisku', () => {
     expect(clicks).toEqual([]);
   });
 
-  it.each(['up', 'down'])('%s: nic, 0 `trustedKey`, 0 klików, ring stoi', async (key) => {
+  it('up: nic, 0 `trustedKey`, 0 klików, ring stoi (W2)', async () => {
     await startOn(nextFixture, '/watch/1');
     await tick();
 
-    expect(press(key)).toBe('handled');
+    expect(press('up')).toBe('handled');
 
     expect(trusted()).toEqual([]);
     expect(clicks).toEqual([]);
     expect(ringed()).toEqual([element(NEXT)]);
+  });
+
+  it('down without the audio and subtitle button (the end-credits screen has none): nothing, ring stays (W1)', async () => {
+    await startOn(nextFixture, '/watch/1');
+    await tick();
+
+    expect(press('down')).toBe('handled');
+
+    expect(sent.at(-1)!.payload).toEqual({ target: 'none' });
+    expect(trusted()).toEqual([]);
+    expect(clicks).toEqual([]);
+    expect(ringed()).toEqual([element(NEXT)]);
+  });
+
+  it('down with the button: clicks it, 0 `trustedKey`, and the ring stays on the prompt until the panel shows (W1)', async () => {
+    await startOn(skipFixture, '/watch/1');
+    await tick();
+
+    expect(press('down')).toBe('handled');
+
+    expect(sent.at(-1)!.payload).toEqual({ target: 'panel' });
+    expect(clicks).toEqual([element('[data-uia="control-audio-subtitle"]')]);
+    expect(trusted()).toEqual([]);
+    expect(ringed()).toEqual([element(SKIP)]);
   });
 });
 

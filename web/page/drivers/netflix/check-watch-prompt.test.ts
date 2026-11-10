@@ -7,6 +7,7 @@ import pageExpressions from '../../../../tools/check-netflix-dpad/page-expressio
 import type { DriverApi } from '../../runtime/driver';
 import { createFocusEngine } from '../../runtime/focus';
 import { netflixDriver } from './driver';
+import panelFixture from './fixtures/watch-audio-subtitle.html?raw';
 import nextFixture from './fixtures/watch-next-episode.html?raw';
 import skipFixture from './fixtures/watch-skip-intro.html?raw';
 import stillWatchingFixture from './fixtures/watch-still-watching.html?raw';
@@ -29,6 +30,7 @@ interface GuardState {
   uia: string | null;
   t: number | null;
   stopped: number;
+  panelStopped: number;
 }
 
 // Pośredni `eval`: wyrażenie biegnie w zasięgu globalnym jak `Runtime.evaluate`, z oknem jsdom i fałszywymi timerami.
@@ -127,7 +129,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     vi.advanceTimersByTime(200);
 
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 });
   });
 
   it('`watch.html` bez przycisku: OK to `Space`, `seenAt` null, `stopped` 0', () => {
@@ -141,7 +143,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     vi.advanceTimersByTime(200);
 
     expect(api.trusted).toEqual(['Space']);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 });
   });
 
   it('ponowne wywołanie zastępuje poprzedniego strażnika: świeży stan i jeden słuchacz', () => {
@@ -152,7 +154,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     document.querySelector(SKIP)!.remove();
     evaluate(guardExpression);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 });
 
     const other = document.createElement('button');
     other.setAttribute('data-uia', 'player-skip-recap');
@@ -177,12 +179,12 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     netflixDriver.onAction('ok', api);
     vi.advanceTimersByTime(200);
     expect(api.trusted).toEqual(['Space']);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 });
 
     // A click outside the product rule: the account does not skip, but there is no "not applicable", so the step counts the missing `Space` as a problem.
     button.click();
     expect(handler).not.toHaveBeenCalled();
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 1 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 1, panelStopped: 0 });
   });
 
   it('„Czy nadal oglądasz?” (nakładka, R18): OK drivera klika przycisk nakładki, strażnik go nie widzi i nie zatrzymuje', () => {
@@ -200,7 +202,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     expect(api.focus.current()).toBe(button);
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 });
   });
 
   it('następny odcinek: strażnik zapisuje `next-episode-seamless-button*` i zatrzymuje jego klik, a klik napisów przechodzi', () => {
@@ -227,5 +229,23 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
   it('dokument bez strażnika: stan null', () => {
     expect(guardState()).toBeNull();
+  });
+
+  it('ticket 12.9: OK of the driver on an item of the audio and subtitle panel is stopped and counted, so a live run changes no choice', () => {
+    load(panelFixture, '/watch/1');
+    const item = document.querySelector<HTMLElement>('[data-uia^="subtitle-item-selected-"]')!;
+    const handler = vi.fn();
+    item.addEventListener('click', handler);
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    // The first key rings the subtitle selection, OK clicks it.
+    expect(netflixDriver.onAction('down', api)).toBe('ring');
+    expect(netflixDriver.onAction('ok', api)).toBe('panel');
+
+    expect(api.focus.current()).toBe(item);
+    expect(handler).not.toHaveBeenCalled();
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 1 });
+    netflixDriver.onPause!(api);
   });
 });

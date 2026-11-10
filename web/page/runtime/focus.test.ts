@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import rawDesign from '../../../_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md?raw';
-import { createFocusEngine, FOCUS_RADIUS_FALLBACK, FOCUS_RING, PAGE_MS, type FocusRow, type FocusWindow } from './focus';
+import { createFocusEngine, FOCUS_RADIUS_FALLBACK, FOCUS_RING, FOCUS_RING_INSET, PAGE_MS, type FocusRow, type FocusWindow } from './focus';
 
 // Checkout na Windows ma CRLF.
 const design = rawDesign.replaceAll('\r\n', '\n');
@@ -41,6 +41,14 @@ describe('wartości ringu zgodne z DESIGN.md', () => {
     expect(FOCUS_RING).toBe(css!.replace('{colors.focus}', value('focus')!).replace('{colors.focus-halo}', value('focus-halo')!));
   });
 
+  it('the inset box-shadow is the focus-ring-injected-inset token with the colors substituted', () => {
+    const block = /focus-ring-injected-inset:\n([\s\S]*?)\n {2}\S/.exec(design)?.[1] ?? '';
+    const css = /css: 'box-shadow: ([^']+)'/.exec(block)?.[1];
+
+    expect(css).toBeDefined();
+    expect(FOCUS_RING_INSET).toBe(css!.replace('{colors.focus}', value('focus')!).replace('{colors.focus-halo}', value('focus-halo')!));
+  });
+
   it('fallback promienia to rounded.injected-fallback', () => {
     expect(FOCUS_RADIUS_FALLBACK).toBe(value('injected-fallback'));
   });
@@ -68,6 +76,41 @@ describe('createFocusEngine', () => {
     expect(ring(element)).toBe(probe.style.getPropertyValue('box-shadow'));
     expect(element.style.getPropertyPriority('box-shadow')).toBe('important');
     expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'center', inline: 'nearest' });
+  });
+
+  it('set with `inset` paints the inset variant, with important and the radius fallback, and scrolls once', () => {
+    const engine = createFocusEngine(withRadius('0px'));
+    const element = card();
+    const probe = document.createElement('div');
+    probe.style.setProperty('box-shadow', FOCUS_RING_INSET);
+
+    engine.set(element, undefined, 'inset');
+
+    expect(engine.current()).toBe(element);
+    expect(ring(element)).toBe(probe.style.getPropertyValue('box-shadow'));
+    expect(element.style.getPropertyPriority('box-shadow')).toBe('important');
+    expect(element.style.borderRadius).toBe(FOCUS_RADIUS_FALLBACK);
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it('the same element with another variant is repainted without a scroll, and leaving it restores the inline values', () => {
+    const engine = createFocusEngine(withRadius('0px'));
+    const element = card('box-shadow: 1px 1px red; border-radius: 0px');
+    const before = ring(element);
+    const outset = document.createElement('div');
+    outset.style.setProperty('box-shadow', FOCUS_RING);
+
+    engine.set(element, undefined, 'inset');
+    engine.set(element);
+
+    expect(ring(element)).toBe(outset.style.getPropertyValue('box-shadow'));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    engine.set(element);
+    expect(scroll).toHaveBeenCalledTimes(1);
+
+    engine.set(null);
+    expect(ring(element)).toBe(before);
+    expect(element.style.borderRadius).toBe('0px');
   });
 
   it('set tego samego elementu nie przewija drugi raz', () => {

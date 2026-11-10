@@ -163,6 +163,32 @@ describe('hideIdleCursor', () => {
     expect(hidden()).toBe(true);
   });
 
+  it.each(['mousedown', 'wheel'])('untrusted %s does not show the cursor', (type) => {
+    const { win, hidden, fire } = fakeWindow();
+    hideIdleCursor(win);
+
+    fire(type, { isTrusted: false });
+
+    expect(hidden()).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('untrusted mousemove (waking the player controls) neither shows the cursor nor moves the reference point', () => {
+    const { win, hidden, fire, move } = fakeWindow();
+    hideIdleCursor(win);
+    move(10, 10);
+
+    fire('mousemove', { isTrusted: false, screenX: 900, screenY: 500 });
+    expect(hidden()).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // The next real event at the old place is not movement: the synthetic one did not become the reference point.
+    fire('mousemove', { isTrusted: true, screenX: 10, screenY: 10 });
+    expect(hidden()).toBe(true);
+    fire('mousemove', { isTrusted: true, screenX: 11, screenY: 10 });
+    expect(hidden()).toBe(false);
+  });
+
   it('ruch tylko w pionie też się liczy', () => {
     const { win, hidden, move } = fakeWindow();
     hideIdleCursor(win);

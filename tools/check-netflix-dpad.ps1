@@ -4,7 +4,8 @@
     no click, arrows move the injected focus ring over the rows and cards of /browse on Netflix, scroll the carousel, stay inside
     an open modal, reach the header, the search field and the results of /search, raw keys do nothing, the idle cursor hides, the
     physical mouse still works, the ring stands on the main action of the error screens and of the login page, Back leaves each
-    screen the way a TV remote does, on /watch OK pauses and resumes while the side arrows skip 10 s, and with -EpisodePrompts OK
+    screen the way a TV remote does, on /watch OK pauses and resumes while the side arrows skip 10 s and down opens the audio and
+    subtitle panel that Back closes (ticket 12.9), and with -EpisodePrompts OK
     uses the skip and next-episode buttons of the player, live on this machine, on a copy of the Netflix profile.
 
 .DESCRIPTION
@@ -20,7 +21,7 @@
     codes of the user's `input.json`. The mouse is `SetCursorPos` and `mouse_event`. Outside step 2 a profile on the gate is picked
     by a click of this probe on the tile with the ring, or on the first one without a ring, in the copy only; the product never
     picks one, and only the remote's OK of step 2 picks a profile other than the first. The check starts no title except the one of a
-    `progress-card`, which is already in the account's history, by address in steps 13d, 14 and 15, and in step 15 the episode of -IntroEpisodeId. It never clicks `add-to-my-list` or a rating; the
+    `progress-card`, which is already in the account's history, by address in steps 13d, 14 and 15, and in step 15 the episode of -IntroEpisodeId. It never clicks `add-to-my-list`, a rating or an item of the audio and subtitle panel (step 14 stops such a click); the
     detail modal plays its own preview while open. Titles, profile names, addresses, the typed
     letter and the identifier in the `data-uia` of a tile are not read into `measurements.jsonl`: the state strips that identifier
     and compares it on the page only, and the end of the run looks for a 26-character identifier in the evidence and in the app's
@@ -406,6 +407,8 @@ if (-not (Test-Path -LiteralPath $inputPath)) { Stop-CouldNotRun "$inputPath doe
 if (-not (Test-Path -LiteralPath $focusSource)) { Stop-CouldNotRun "$focusSource does not exist" }
 $ringMatch = [regex]::Match((Get-Content -LiteralPath $focusSource -Raw -Encoding UTF8), "FOCUS_RING = '([^']+)'")
 if (-not $ringMatch.Success) { Stop-CouldNotRun "no FOCUS_RING in $focusSource" }
+$insetMatch = [regex]::Match((Get-Content -LiteralPath $focusSource -Raw -Encoding UTF8), "FOCUS_RING_INSET = '([^']+)'")
+if (-not $insetMatch.Success) { Stop-CouldNotRun "no FOCUS_RING_INSET in $focusSource" }
 if (-not (Test-Path -LiteralPath $textFocusSource)) { Stop-CouldNotRun "$textFocusSource does not exist" }
 $textFocusText = Get-Content -LiteralPath $textFocusSource -Raw -Encoding UTF8
 $caretMatch = [regex]::Match($textFocusText, "INPUT_ACTIVE_CARET = '#([0-9A-F]{6})'")
@@ -419,8 +422,8 @@ $StateExpression = $StateTemplate.Replace('__RING__', $ringMatch.Groups[1].Value
 $RingedJbvExpression = $RingedJbvTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 $MarkExpression = $MarkTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 $MouseTargetExpression = $MouseTargetTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
-$WatchProbeExpression = $WatchProbeTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
-$WatchDomExpression = $WatchDomTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
+$WatchProbeExpression = $WatchProbeTemplate.Replace('__RING_INSET__', $insetMatch.Groups[1].Value).Replace('__RING__', $ringMatch.Groups[1].Value)
+$WatchDomExpression = $WatchDomTemplate.Replace('__RING_INSET__', $insetMatch.Groups[1].Value).Replace('__RING__', $ringMatch.Groups[1].Value)
 # The guard reads no ring, so it takes no token.
 $WatchPromptGuardExpression = $WatchPromptGuardTemplate
 $PromptWatchExpression = $PromptWatchTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
@@ -524,7 +527,7 @@ if ($verdict.code -ne 0) { Write-Host $verdict.headline -ForegroundColor $color 
 else {
     $promptWords = if ($episodePromptsRan) { 'the ring stood on the skip and next-episode buttons with no key, OK used each one with no trusted key and paused again once they were gone, the click on the next episode stopped at the probe, and the account went back to its episode and position' } else { 'the episode prompts did not run (no -EpisodePrompts)' }
     $restartWords = if ($startScreen -ceq 'gate') { 'a restart' } else { 'a restart that drew no gate of its own, so on /profiles of the probe' }
-    $watchWords = if ($watchKeysRan) { 'on /watch OK paused and resumed, the side arrows skipped 10 s, a held arrow sent one key per action and skipped at least 3 times, up and down did nothing and the page got no key outside the list' } else { "the keys on /watch did not run ($watchKeysNotApplicable)" }
+    $watchWords = if ($watchKeysRan) { 'on /watch OK paused and resumed, the side arrows skipped 10 s, a held arrow sent one key per action and skipped at least 3 times, up did nothing, down opened the audio and subtitle panel with one inset ring on the subtitle selection and Back closed it, and the page got no key outside the list' } else { "the keys on /watch did not run ($watchKeysNotApplicable)" }
     $backWords = if ($backWatchRan) { 'the modal, the title, the search and the player' } else { 'the modal, the title and the search (no progress-card, so the player did not run)' }
     if ($ExcludedSteps.Count -eq 0) {
         $passWords = "the ring stood on the remembered profile with no key and no click, through a new document, a synthetic wake and $restartWords, and on the main action of the error screens and the login page; the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, Back left $backWords and went out to the shell from the root screens and from a busy page, $watchWords, $promptWords, and the page saw no [MediaStation] entry and no keydown outside the player on any of its documents up to each navigation."

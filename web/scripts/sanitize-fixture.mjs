@@ -61,6 +61,8 @@ export const KEPT_UIA = new Set([
   'next-episode-seamless-button-draining',
   'watch-credits-seamless-button',
   'watch-video-player-view-minimized',
+  // Audio and subtitle panel of the player (measurement of ticket 12.9, 2026-11-10).
+  'selector-audio-subtitle',
   // Niezmierzone: z ręcznego fixture'a `watch-still-watching.html` (7.28); prawdziwy zrzut musi ją potwierdzić albo usunąć.
   'interrupt-autoplay-continue',
   'field-userLoginId',
@@ -81,6 +83,14 @@ const MAX_ROWS = 3;
 const MAX_CARDS = 8;
 const MAX_TILES = 4;
 
+// A panel item's name ends in the language of the account's title (`subtitle-item-<language>`), so the language becomes a number per column;
+// only `Off` (subtitles off) stays. `ul` and `h3` have no `data-uia`, so they are kept only inside the panel, without their text.
+const PANEL = '[data-uia="selector-audio-subtitle"]';
+const PANEL_ITEM = /^(audio|subtitle)-item(-selected)?-(.+)$/;
+const PANEL_TAGS = new Set(['ul', 'h3']);
+// Items per column besides the selected one, which is always kept: enough to scroll a column, not the account's whole list.
+export const MAX_PANEL_ITEMS = 12;
+
 // Te same zamknięte zbiory co w strażniku; `sanitize-fixture.test.ts` pilnuje, że wynik i każda wartość z list tego pliku go przechodzą.
 const CLOSED_ATTRIBUTES = {
   role: new Set(['button', 'dialog', 'link', 'menu', 'menuitem']),
@@ -95,6 +105,8 @@ const CLOSED_ATTRIBUTES = {
 function keptKind(uia) {
   if (KEPT_UIA.has(uia)) return 'plain';
   if (ROW.test(uia)) return 'row';
+  // Before `-card`: the language at the end of the name is the account's text and decides nothing.
+  if (PANEL_ITEM.test(uia)) return 'panelItem';
   if (uia.endsWith('-card')) return 'card';
   if (uia.startsWith(TILE_PREFIX)) return 'tile';
   if (CONTROLS.has(uia)) return 'plain';
@@ -118,12 +130,26 @@ export function sanitizeFixture(window, html, { screen, date }) {
     return seen < MAX_CARDS;
   };
 
+  // Per column (`ul`, without one the panel): items kept besides the selected one, and the last number given.
+  const panelColumns = new Map();
+  const panelItemUia = (element, uia) => {
+    const [, column, selected = '', language] = PANEL_ITEM.exec(uia);
+    const home = element.closest('ul') ?? element.closest(PANEL) ?? source;
+    const seen = panelColumns.get(home) ?? { kept: 0, number: 0 };
+    panelColumns.set(home, seen);
+    if (selected === '' && ++seen.kept > MAX_PANEL_ITEMS) return null;
+    const name = language === 'Off' ? 'Off' : String(++seen.number);
+    return `${column}-item${selected}-${name}`;
+  };
+
   const copyOf = (element, uia, kind) => {
     const copy = source.createElement(element.localName);
-    let finalUia = uia;
-    if (kind === 'tile') finalUia = TILE_PREFIX;
-    if (kind === 'card' && !CARD_KINDS.has(uia)) finalUia = DEFAULT_CARD;
-    copy.setAttribute('data-uia', finalUia);
+    if (uia !== null) {
+      let finalUia = uia;
+      if (kind === 'tile') finalUia = TILE_PREFIX;
+      if (kind === 'card' && !CARD_KINDS.has(uia)) finalUia = DEFAULT_CARD;
+      copy.setAttribute('data-uia', finalUia);
+    }
 
     for (const [name, allowed] of Object.entries(CLOSED_ATTRIBUTES)) {
       const value = element.getAttribute(name);
@@ -154,11 +180,16 @@ export function sanitizeFixture(window, html, { screen, date }) {
   const walk = (element, parent) => {
     let target = parent;
     if (element.namespaceURI === HTML_NAMESPACE) {
-      const uia = element.getAttribute('data-uia');
-      const kind = uia === null ? null : keptKind(uia);
+      let uia = element.getAttribute('data-uia');
+      let kind = uia === null ? null : keptKind(uia);
+      if (kind === null && uia === null && PANEL_TAGS.has(element.localName) && element.closest(PANEL) !== null) kind = 'panelTag';
       if (kind === 'row' && ++counts.row > MAX_ROWS) return;
       if (kind === 'tile' && ++counts.tile > MAX_TILES) return;
       if ((kind === 'card' || uia === 'titleCard--container') && !cardKept(element)) return;
+      if (kind === 'panelItem') {
+        uia = panelItemUia(element, uia);
+        if (uia === null) return;
+      }
       if (kind !== null) {
         target = copyOf(element, uia, kind);
         parent.append(target);

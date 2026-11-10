@@ -9,9 +9,12 @@
     Test-Near) over a small simulated player, sets the expression variables to tokens the stub of Invoke-PageEvaluate
     knows, and dot-sources the step file once per case. The simulated player: OK on a playing video sends `Space` and
     pauses, OK on a paused one plays without a key, the side arrows send their key and seek by a fixed number of seconds
-    per case, up and down do nothing, and every trusted key adds one `keydown`. While a skip button is shown, the guard
+    per case, up does nothing, down opens the audio and subtitle panel with one inset ring on the subtitle selection, the
+    arrows walk the ring in the open panel without a key (down off the selection, up back, left to the audio selection,
+    right back to the subtitle selection), Back closes it (ticket 12.9), the idle controls read as hidden, and every
+    trusted key adds one `keydown`. While a skip button is shown, the guard
     stops the click of OK and the player does nothing. Time does not pass on its own, so the bounds over the time
-    passed hold. One case per row of the I/O matrix of the plan and one more:
+    passed hold. One case per row of the I/O matrix of the plan and more:
 
       no-prompt         a progress-card in the middle of an episode: no problem, `watchKeysRan` true, g and h run, the way
                         back ends with a `watch-keys-dom` record.
@@ -30,6 +33,13 @@
                         says why in `returnSkipped`, `exitOffset` says where the player was left), no key after it,
                         /browse opened once.
       other-exception   a failure that is not the guard's marker leaves the step as it was thrown.
+      panel-not-opened  down does nothing, as before ticket 12.9: the problem names the missing panel and the step stops
+                        there, with no Back (it would leave the player) and no key of d to f.
+      panel-stays-open  Back answers but the panel stays: the problem names it and the step stops before the OK of d, so
+                        no OK goes into the panel.
+      panel-ring-off    the inset ring opens on an audio item: the problems name the ring and the walk's first move, the
+                        step runs on.
+      panel-click-stopped  the guard stopped a click on a panel item: exactly that one problem.
 
     Every case that leaves the player checks that `keydown` is 0 when /browse opens, because Open-Address reads the
     silence of the page first. Nothing is started: no app, no browser, no log. Exit code 0 only when every case passes, else 1.
@@ -58,7 +68,7 @@ $WatchProbeExpression = 'PROBE'
 $WatchDomExpression = 'DOM'
 $WatchPromptGuardExpression = 'GUARD-INSTALL'
 $WatchPromptStateExpression = 'GUARD-STATE'
-$vks = @{ left = 0x25; up = 0x26; right = 0x27; down = 0x28; ok = 0x0D }
+$vks = @{ left = 0x25; up = 0x26; right = 0x27; down = 0x28; ok = 0x0D; back = 0xA6 }
 $kindOf = @{}
 foreach ($pair in $vks.GetEnumerator()) { $kindOf[[int]$pair.Value] = $pair.Key }
 $app = [pscustomobject]@{ Id = 4242 }
@@ -76,6 +86,11 @@ function New-Sim {
         records = New-Object System.Collections.Generic.List[object]
         # { param($Sim, $Kind, $N) } before the player handles a press; `$Sim.skip = $true` keeps the player out of it.
         onKey = $null; skip = $false; throwOn = ''
+        # The audio and subtitle panel (ticket 12.9): `opens` and `closes` say what down and Back do, `ringColumn` where the ring lands.
+        panel = $false; insetRings = 0; panelRing = $null; opens = $true; closes = $true; ringColumn = 'subtitle'; panelOk = 0; afterBack = -1; panelStopped = 0
+        targets = New-Object System.Collections.Generic.List[string]
+        backs = New-Object System.Collections.Generic.List[bool]
+        evidence = New-Object System.Collections.Generic.List[string]
     }
 }
 
@@ -104,10 +119,35 @@ function Send-SimKey {
     if ($null -ne $s.onKey) { & $s.onKey $s $Kind $s.presses[$Kind] }
     if ($s.skip) { return }
     if ($null -ne $s.prompt -and $Kind -ceq 'ok') { $s.stopped++; return }
+    if ($Kind -ceq 'back') {
+        $s.backs.Add($true)
+        $s.afterBack = $s.actions.Count
+        if ($s.closes) { $s.panel = $false; $s.insetRings = 0; $s.panelRing = $null }
+        return
+    }
+    # The product would choose a panel item with OK; the step must never get there.
+    if ($s.panel -and $Kind -ceq 'ok') { $s.panelOk++; return }
+    # The walk in the open panel (W3): the arrows move the inset ring and send no key.
+    if ($s.panel) {
+        $s.targets.Add('ring')
+        $ring = $s.panelRing
+        switch ($Kind) {
+            'down' { $s.panelRing = [pscustomobject]@{ column = $ring.column; selected = $false } }
+            'up' { $s.panelRing = [pscustomobject]@{ column = $ring.column; selected = $true } }
+            'left' { $s.panelRing = [pscustomobject]@{ column = 'audio'; selected = $true } }
+            'right' { $s.panelRing = [pscustomobject]@{ column = 'subtitle'; selected = $true } }
+        }
+        return
+    }
     switch ($Kind) {
-        'ok' { if ($s.paused) { $s.paused = $false } else { Send-Trusted $s 'Space'; $s.paused = $true } }
-        'right' { Send-Trusted $s 'ArrowRight'; $s.t += $s.rightSkip }
-        'left' { Send-Trusted $s 'ArrowLeft'; $s.t = [math]::Max(0, $s.t + $s.leftSkip) }
+        'ok' { $s.targets.Add('player'); if ($s.paused) { $s.paused = $false } else { Send-Trusted $s 'Space'; $s.paused = $true } }
+        'right' { $s.targets.Add('player'); Send-Trusted $s 'ArrowRight'; $s.t += $s.rightSkip }
+        'left' { $s.targets.Add('player'); Send-Trusted $s 'ArrowLeft'; $s.t = [math]::Max(0, $s.t + $s.leftSkip) }
+        'up' { $s.targets.Add('none') }
+        'down' {
+            if ($s.opens) { $s.targets.Add('panel'); $s.panel = $true; $s.insetRings = 1; $s.panelRing = [pscustomobject]@{ column = $s.ringColumn; selected = $true } }
+            else { $s.targets.Add('none') }
+        }
     }
 }
 
@@ -123,7 +163,7 @@ function Wait-For {
 }
 function Test-Near { param([double]$Value, [double]$Target, [double]$Tolerance) return [math]::Abs($Value - $Target) -le $Tolerance }
 function Test-TimeGrows { param([double]$From, [double]$Seconds = 5) return -not $script:sim.paused }
-function Get-WatchProbe { $s = $script:sim; return [pscustomobject]@{ paused = $s.paused; t = $s.t; readyState = 4; rings = $s.rings; keydown = $s.keydown } }
+function Get-WatchProbe { $s = $script:sim; return [pscustomobject]@{ paused = $s.paused; t = $s.t; readyState = 4; rings = $s.rings; insetRings = $s.insetRings; panel = $s.panel; panelRing = $s.panelRing; keydown = $s.keydown } }
 function Invoke-PageEvaluate {
     param([string]$Expression)
     $s = $script:sim
@@ -137,9 +177,10 @@ function Invoke-PageEvaluate {
         }
         'GUARD-STATE' {
             if (-not $s.guard) { return 'null' }
-            return ([ordered]@{ seenAt = $s.seenAt; uia = $(if ($null -eq $s.seenAt) { $null } else { $s.prompt }); t = $s.seenT; stopped = $s.stopped } | ConvertTo-Json -Compress)
+            return ([ordered]@{ seenAt = $s.seenAt; uia = $(if ($null -eq $s.seenAt) { $null } else { $s.prompt }); t = $s.seenT; stopped = $s.stopped; panelStopped = $s.panelStopped } | ConvertTo-Json -Compress)
         }
-        'DOM' { return ([ordered]@{ t = $s.t; paused = $s.paused; prompts = @(); overlay = @(); ring = $null } | ConvertTo-Json -Compress) }
+        # The idle controls are hidden, so down takes the wake path of the driver.
+        'DOM' { return ([ordered]@{ t = $s.t; paused = $s.paused; prompts = @(); overlay = @(); controls = @(); panel = $s.panel; ring = $null } | ConvertTo-Json -Compress) }
         'console.info.msKeydown=0;true' { $s.keydown = 0; $s.keydownZeroed++; return $true }
     }
     if ($Expression -like '*__msBridge*trustedKey*') { $s.rejected++; return $true }
@@ -154,6 +195,9 @@ function Get-Count {
         'pageActionDelivered' { return $s.actions.Count }
         'trustedKeyRejected' { return $s.rejected }
         'pageScreen' { return $s.screens }
+        'pageActionResult' { return $s.targets.Count }
+        'pageBackDelivered' { return $s.backs.Count }
+        'pageBackResult' { return $s.backs.Count }
     }
     throw "unexpected count: $Msg"
 }
@@ -162,6 +206,8 @@ function Get-RunEntries {
     $s = $script:sim
     if ($Msg -ceq 'trustedKeyDispatched') { return @($s.dispatched | ForEach-Object { [pscustomobject]@{ data = [pscustomobject]@{ key = $_ } } }) }
     if ($Msg -ceq 'action') { return @($s.actions | ForEach-Object { [pscustomobject]@{ data = [pscustomobject]@{ kind = $_ } } }) }
+    if ($Msg -ceq 'pageActionResult') { return @($s.targets | ForEach-Object { [pscustomobject]@{ data = [pscustomobject]@{ target = $_ } } }) }
+    if ($Msg -ceq 'pageBackResult') { return @($s.backs | ForEach-Object { [pscustomobject]@{ data = [pscustomobject]@{ handled = $_ } } }) }
     throw "unexpected entries: $Msg"
 }
 function Send-Key { param([int]$Vk) Send-SimKey -Kind $kindOf[$Vk] }
@@ -178,7 +224,7 @@ function Open-Address { param([string]$Path, [string]$Step) }
 function Wait-PageScreen { param($App, [int]$Before, [string]$Name, [string]$Step, [double]$Seconds = 25) }
 function Confirm-Recorder { }
 function Wait-AppFront { param([IntPtr]$Window, [string]$Step) }
-function Save-Evidence { param([string]$Stage, $Window) }
+function Save-Evidence { param([string]$Stage, $Window) $script:sim.evidence.Add($Stage) }
 function Stop-IfBlocked { }
 # The keydown left on the page when /browse opens: Open-Address reads its silence, so it has to be 0 by then.
 function Open-BrowseWithCards { param([IntPtr]$Window, [string]$Step) $script:sim.browse.Add($Step); $script:sim.keydownAtBrowse = $script:sim.keydown }
@@ -198,7 +244,13 @@ function Get-Records { param([string]$Stage) return @($script:sim.records | Wher
 $sim = New-Sim
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), rejected $($sim.rejected)"
-Report -Name 'no-prompt' -Ok ($null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $true -and $null -eq $r.notApplicable -and $sim.rejected -eq 1 -and (Get-Records 'watch-keys-not-applicable').Count -eq 0 -and $sim.keydownZeroed -eq 1 -and $sim.browse.Count -eq 1 -and $sim.keydownAtBrowse -eq 0 -and [math]::Abs($r.watchKeys.returnOffset) -le 10 -and @(Get-Records 'watch-keys-dom' | Where-Object { $_.at -ceq 'watch-keys-held-back' }).Count -eq 1) -Detail $why
+$panelBack = @(Get-Records 'watch-keys-panel-back')
+$why += ", panel back [$(@($panelBack | ForEach-Object { $_.handled }) -join ',')], evidence [$($sim.evidence -join ',')], panel OK $($sim.panelOk)"
+$ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $true -and $null -eq $r.notApplicable -and $sim.rejected -eq 1 -and (Get-Records 'watch-keys-not-applicable').Count -eq 0 -and $sim.keydownZeroed -eq 1 -and $sim.browse.Count -eq 1 -and $sim.keydownAtBrowse -eq 0 -and [math]::Abs($r.watchKeys.returnOffset) -le 10 -and @(Get-Records 'watch-keys-dom' | Where-Object { $_.at -ceq 'watch-keys-held-back' }).Count -eq 1
+# Ticket 12.9: down opened the panel, Back closed it, the screenshot was taken, and no OK went into the panel.
+$down = @(Get-Records 'watch-keys-down')
+$ok = $ok -and @(Get-Records 'watch-keys-panel-walk').Count -eq 1 -and @(@(Get-Records 'watch-keys-panel-walk')[0].walk).Count -eq 4 -and $down.Count -eq 1 -and $down[0].controlsHidden -eq $true -and $panelBack.Count -eq 1 -and @($panelBack[0].handled).Count -eq 1 -and @($panelBack[0].handled)[0] -eq $true -and $sim.evidence -ccontains 'watch-panel' -and $sim.panelOk -eq 0 -and -not $sim.panel
+Report -Name 'no-prompt' -Ok $ok -Detail $why
 
 # Przycisk przy starcie: the button and a ring on it before any key.
 $sim = New-Sim -T 12
@@ -232,7 +284,8 @@ Report -Name 'prompt-midway' -Ok $ok -Detail $why
 
 # Pierscien bez przycisku: an overlay ring after up, no button of `PROMPTS`.
 $sim = New-Sim
-$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'up') { $Sim.rings = 1 } }
+# Only the up of part c: the second up walks the open panel.
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'up' -and $N -eq 1) { $Sim.rings = 1 } }
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), reason '$($r.notApplicable)'"
 Report -Name 'ring-no-prompt' -Ok ($null -eq $r.thrown -and ($sim.problems -join '|') -ceq 'watch-keys-up: 1 rings' -and $r.ran -eq $true -and $null -eq $r.notApplicable -and (Get-Records 'watch-keys-not-applicable').Count -eq 0) -Detail $why
@@ -277,7 +330,44 @@ $r = Invoke-Step
 $why = "thrown '$($r.thrown)', ran $($r.ran), reason '$($r.notApplicable)', browse $($sim.browse.Count)"
 Report -Name 'other-exception' -Ok ($r.thrown -ceq 'simulated: the CDP socket closed on right' -and $r.ran -eq $false -and $null -eq $r.notApplicable -and (Get-Records 'watch-keys-not-applicable').Count -eq 0 -and $sim.browse.Count -eq 0) -Detail $why
 
-$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception'
+# Down does nothing, as before ticket 12.9: the step stops there, because Back without a panel would leave the player.
+$sim = New-Sim
+$sim.opens = $false
+$r = Invoke-Step
+$keysAfterDown = $sim.actions.Count - ($sim.actions.LastIndexOf('down') + 1)
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), keys after down $keysAfterDown"
+$ok = $r.thrown -ceq 'watch-keys-down: the panel did not open, so the step stops before Back' -and $r.ran -eq $false -and @($sim.problems | Where-Object { $_ -like 'watch-keys-down: within 5 s no open panel*' }).Count -eq 1
+$ok = $ok -and $sim.backs.Count -eq 0 -and $keysAfterDown -eq 0 -and $sim.browse.Count -eq 0
+Report -Name 'panel-not-opened' -Ok $ok -Detail $why
+
+# Back answers, but the panel stays: no OK may follow, because it would choose an item on the real account.
+$sim = New-Sim
+$sim.closes = $false
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), keys after Back $($sim.actions.Count - $sim.afterBack), panel OK $($sim.panelOk)"
+$ok = $r.thrown -ceq 'watch-keys-panel-back: the panel did not close, so the step stops before OK' -and $r.ran -eq $false -and @($sim.problems | Where-Object { $_ -like 'watch-keys-panel-back: within 3 s the panel is still there*' }).Count -eq 1
+$ok = $ok -and $sim.afterBack -ge 0 -and $sim.actions.Count -eq $sim.afterBack -and $sim.panelOk -eq 0 -and $sim.browse.Count -eq 0
+Report -Name 'panel-stays-open' -Ok $ok -Detail $why
+
+# The inset ring opens on an audio item instead of the subtitle selection.
+$sim = New-Sim
+$sim.ringColumn = 'audio'
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran)"
+# The walk starts from the wrong ring, so its first move is named too; the step runs on.
+$ok = $null -eq $r.thrown -and $r.ran -eq $true -and $sim.problems.Count -ge 1 -and $sim.problems[0] -like 'watch-keys-down: the inset ring is on *audio*expected the selected subtitle item'
+$ok = $ok -and @($sim.problems | Where-Object { $_ -like 'watch-keys-panel-down: the inset ring is on *audio*' }).Count -eq 1
+Report -Name 'panel-ring-off' -Ok $ok -Detail $why
+
+# The guard stopped a click on a panel item: the account-safety problem, and only it.
+$sim = New-Sim
+$sim.panelStopped = 1
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran)"
+$ok = $null -eq $r.thrown -and $r.ran -eq $true -and ($sim.problems -join '|') -ceq 'watch-keys-panel-back: the guard stopped 1 click(s) on a panel item'
+Report -Name 'panel-click-stopped' -Ok $ok -Detail $why
+
+$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'panel-not-opened', 'panel-stays-open', 'panel-ring-off', 'panel-click-stopped'
 if ($BreakCase.Length -gt 0 -and $names -cnotcontains $BreakCase) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
 
 if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }

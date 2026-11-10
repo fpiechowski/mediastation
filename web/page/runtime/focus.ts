@@ -10,6 +10,14 @@
 /** `focus-ring-injected.css` z DESIGN.md: `{colors.focus}` i `{colors.focus-halo}`; zgodność pilnuje focus.test.ts. */
 export const FOCUS_RING = '0 0 0 5px #FFFFFF, 0 0 0 8px #0F1012';
 
+/** `focus-ring-injected-inset.css` from DESIGN.md: the same bands drawn inward, for an item whose container clips the outer ring (EXPERIENCE W9). */
+export const FOCUS_RING_INSET = 'inset 0 0 0 5px #FFFFFF, inset 0 0 0 8px #0F1012';
+
+/** Ring variant: `outset` is `focus-ring-injected`, `inset` is `focus-ring-injected-inset`. */
+export type FocusRing = 'outset' | 'inset';
+
+const RING_CSS: Readonly<Record<FocusRing, string>> = { outset: FOCUS_RING, inset: FOCUS_RING_INSET };
+
 /** `{rounded.injected-fallback}` z DESIGN.md: promień, gdy element nie ma własnego. */
 export const FOCUS_RADIUS_FALLBACK = '4px';
 
@@ -43,8 +51,9 @@ export interface FocusEngine {
   /**
    * Przenosi podświetlenie; `null` je zdejmuje. Przewija tylko przy zmianie elementu. Kotwicy nie rusza. Z `rows` element z rzędu
    * z `identity` jest zapamiętany jak po `move`, więc `recover` odzyska go po przerysowaniu; bez `rows` nie wraca.
+   * `ring` picks the variant (default `outset`); the same element with another variant is repainted in place, without a scroll.
    */
-  set(element: HTMLElement | null, rows?: readonly FocusRow[]): void;
+  set(element: HTMLElement | null, rows?: readonly FocusRow[], ring?: FocusRing): void;
   /**
    * Ruch po rzędach. Bez ringu na liście albo z ringiem poza ekranem tylko stawia ring, bez przesunięcia. Wyjątek: ring wypadł
    * z DOM, a `recover` znajduje element tej samej tożsamości; wtedy ruch idzie od niego.
@@ -91,7 +100,7 @@ function middleOf(element: Element): number {
 }
 
 export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on: boolean): void } {
-  let active: { element: HTMLElement; saved: InlineValue[] } | null = null;
+  let active: { element: HTMLElement; saved: InlineValue[]; ring: FocusRing } | null = null;
   let suspended = false;
   // Ostatnie `x` w każdym rzędzie, najnowszy wpis na końcu: rzędy modalu nie mogą zgubić pozycji na stronie.
   const anchors = new Map<Element, number>();
@@ -113,23 +122,29 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
 
   const current = (): HTMLElement | null => (active !== null && active.element.isConnected ? active.element : null);
 
-  const set = (element: HTMLElement | null, rows?: readonly FocusRow[]): void => {
+  const set = (element: HTMLElement | null, rows?: readonly FocusRow[], ring: FocusRing = 'outset'): void => {
     if (suspended) return;
-    if (element !== null && active?.element === element) return;
+    if (element !== null && active?.element === element) {
+      if (active.ring === ring) return;
+      // Another variant on the same element: only the shadow changes, so the saved inline values and the anchors stay.
+      element.style.setProperty('box-shadow', RING_CSS[ring], 'important');
+      active.ring = ring;
+      return;
+    }
     release();
     placed = null;
     if (element === null) return;
 
     const saved = [saveInline(element, 'box-shadow')];
     const radius = win.getComputedStyle(element).borderRadius;
-    element.style.setProperty('box-shadow', FOCUS_RING, 'important');
+    element.style.setProperty('box-shadow', RING_CSS[ring], 'important');
     // Zapis tylko przy fallbacku: usunięcie skrótu `border-radius` przy zejściu skasowałoby inline `border-top-left-radius`.
     // Wszystkie rogi, bo `parseFloat` czyta tylko pierwszy, a element może mieć `0px 12px 12px 0px`.
     if (radius === '' || radius.split(/[\s/]+/).every((corner) => parseFloat(corner) === 0)) {
       saved.push(saveInline(element, 'border-radius'));
       element.style.setProperty('border-radius', FOCUS_RADIUS_FALLBACK);
     }
-    active = { element, saved };
+    active = { element, saved, ring };
     // Nie rusza karuzeli, bo ta jest na `transform` (pomiar); przewija wiersz i modal w oknie.
     element.scrollIntoView({ block: 'center', inline: 'nearest' });
     const row = rows?.find((candidate) => candidate.items.includes(element));

@@ -163,7 +163,13 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   });
 
   // Wyjątek `<video>` rzuca dalej, więc `deliver` odpowiada `error` bez `pauseResult`, a resztę opuszczenia daje wynik dostarczenia.
+  // The driver goes first (W8: the audio and subtitle panel closes on leaving), and its exception must not cost the host its answer.
   bridge.receive('pause', (_payload, reply) => {
+    try {
+      driver?.onPause?.(api);
+    } catch (error) {
+      win.console.info(`[MediaStation] onPause: ${(error as { name?: unknown } | null)?.name ?? 'error'}`);
+    }
     reply('pauseResult', pause.pause());
   });
 

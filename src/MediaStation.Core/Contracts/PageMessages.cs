@@ -491,6 +491,9 @@ public enum PageActionTarget
     /// <summary>A click on a button of an overlay that interrupts the playback.</summary>
     Overlay,
 
+    /// <summary>Opening the player's audio and subtitle panel, or a click on one of its items.</summary>
+    Panel,
+
     /// <summary>Any other click.</summary>
     Other,
 }

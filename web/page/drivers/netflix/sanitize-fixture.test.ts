@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // Plik jest poza `tsc` (tsconfig.json: exclude), bo importuje skrypt `.mjs` bez deklaracji typów. Treści „z konta” są tu zmyślone.
 import { describe, expect, it } from 'vitest';
-import { CARD_KINDS, CONTROLS, KEPT_UIA, sanitizeFixture } from '../../../scripts/sanitize-fixture.mjs';
+import { CARD_KINDS, CONTROLS, KEPT_UIA, MAX_PANEL_ITEMS, sanitizeFixture } from '../../../scripts/sanitize-fixture.mjs';
 import { netflixDriver } from './driver';
 import { findForbidden } from './fixture-guard';
+import panelFixture from './fixtures/watch-audio-subtitle.html?raw';
 
 const TITLE = 'Tajny Film Zeta';
 const PROFILE = 'Ania Kowalska';
@@ -180,6 +181,55 @@ describe('sanitizeFixture', () => {
 
     expect(values).toEqual(['control-play-pause-play']);
     expect(findForbidden(fixture)).toEqual([]);
+  });
+
+  describe('audio and subtitle panel (ticket 12.9)', () => {
+    const LANGUAGE = 'Tajny Język [Oryginał]';
+    const items = (column: string, count: number, selected: number) =>
+      Array.from({ length: count }, (_, index) => `<li data-uia="${column}-item-${index === selected ? 'selected-' : ''}${LANGUAGE} ${index}" tabindex="0"><div><svg data-uia="audio-selected"></svg><div>${LANGUAGE}</div></div></li>`).join('<div></div>');
+    const dump = (audio: number, subtitles: number, selected: number) =>
+      `<div data-uia="watch-video"><ul><li>${LANGUAGE}</li></ul><div data-uia="selector-audio-subtitle" tabindex="0"><div><h3>${LANGUAGE}</h3><ul>${items('audio', audio, 0)}</ul></div><div><h3>${LANGUAGE}</h3><ul><li data-uia="subtitle-item-Off" tabindex="0"></li>${items('subtitle', subtitles, selected)}</ul></div></div></div>`;
+
+    it('item names lose the language: a number per column, `Off` stays, and the guard passes it', () => {
+      const output = sanitize(dump(3, 3, 1));
+      const document = parse(output);
+
+      expect(output).not.toContain('Tajny');
+      expect(findForbidden(output)).toEqual([]);
+      const names = [...document.querySelectorAll('[data-uia="selector-audio-subtitle"] li')].map((li) => li.getAttribute('data-uia'));
+      expect(names).toEqual(['audio-item-selected-1', 'audio-item-2', 'audio-item-3', 'subtitle-item-Off', 'subtitle-item-1', 'subtitle-item-selected-2', 'subtitle-item-3']);
+      expect(document.querySelector('[data-uia="selector-audio-subtitle"] li')!.getAttribute('tabindex')).toBe('0');
+    });
+
+    it('`ul` and `h3` stay only inside the panel, without their text', () => {
+      const document = parse(sanitize(dump(1, 1, 0)));
+
+      expect(document.querySelectorAll('ul')).toHaveLength(2);
+      for (const list of document.querySelectorAll('ul')) expect(list.closest('[data-uia="selector-audio-subtitle"]')).not.toBeNull();
+      expect(document.querySelectorAll('[data-uia="selector-audio-subtitle"] h3')).toHaveLength(2);
+      expect(document.documentElement.textContent?.trim()).toBe('');
+    });
+
+    it(`at most ${MAX_PANEL_ITEMS} items per column besides the selected one, which is kept even past the limit`, () => {
+      const document = parse(sanitize(dump(30, 30, 25)));
+      const [audio, subtitles] = [...document.querySelectorAll('ul')];
+
+      expect(audio!.querySelectorAll('li')).toHaveLength(MAX_PANEL_ITEMS + 1);
+      expect(subtitles!.querySelectorAll('li')).toHaveLength(MAX_PANEL_ITEMS + 1);
+      expect(subtitles!.querySelector('li:last-child')!.getAttribute('data-uia')).toBe(`subtitle-item-selected-${MAX_PANEL_ITEMS}`);
+    });
+
+    it('the checked-in fixture has both columns, both selection markers and at least 8 subtitle items', () => {
+      const document = parse(panelFixture);
+      const panel = document.querySelector('[data-uia="selector-audio-subtitle"]')!;
+
+      expect(panel.querySelectorAll('ul')).toHaveLength(2);
+      expect(panel.querySelectorAll('li[data-uia^="audio-item-selected-"]')).toHaveLength(1);
+      expect(panel.querySelectorAll('li[data-uia^="subtitle-item-selected-"]')).toHaveLength(1);
+      expect(panel.querySelectorAll('li[data-uia^="audio-item-"]').length).toBeGreaterThanOrEqual(2);
+      expect(panel.querySelectorAll('li[data-uia^="subtitle-item-"]').length).toBeGreaterThanOrEqual(8);
+      expect(document.querySelector('[data-uia="control-audio-subtitle"]')).not.toBeNull();
+    });
   });
 
   it('atrybuty budowy tylko z zamkniętych zbiorów', () => {
