@@ -40,7 +40,7 @@ public partial class SmokeFlowTests
         run.Handle(Media(1080));
         AssertSent(run, Ok(7));
         run.Handle(Playback(PagePlaybackState.Paused));
-        AssertSent(run, new SendPageBack(8, AppId));
+        AssertSent(run, new SendPageBack(8, AppId, AdoptionPending: false));
         return run;
     }
 
@@ -53,7 +53,7 @@ public partial class SmokeFlowTests
         run.Handle(new PageBackAnswered(AppId, backCmdId, Handled: true));
         run.Handle(Screen(PageScreenName.Browse));
         run.Advance(SmokeFlow.BackSettle);
-        AssertSent(run, new SendPageBack(backCmdId + 1, AppId));
+        AssertSent(run, new SendPageBack(backCmdId + 1, AppId, AdoptionPending: false));
 
         run.Handle(new PageBackAnswered(AppId, backCmdId + 1, Handled: false));
 
@@ -156,7 +156,7 @@ public partial class SmokeFlowTests
         run.Handle(Media(1080));
         AssertSent(run, Ok(4));
         run.Handle(Playback(PagePlaybackState.Paused));
-        AssertSent(run, new SendPageBack(5, AppId));
+        AssertSent(run, new SendPageBack(5, AppId, AdoptionPending: false));
         var report = BackOutAndPass(run, 5);
 
         Assert.Equal(StepsWithoutGate, report.Steps);
@@ -197,7 +197,7 @@ public partial class SmokeFlowTests
         run.Handle(Media(1080));
         AssertSent(run, Ok(7));
         run.Handle(Playback(PagePlaybackState.Paused));
-        AssertSent(run, new SendPageBack(8, AppId));
+        AssertSent(run, new SendPageBack(8, AppId, AdoptionPending: false));
 
         var report = BackOutAndPass(run, 8);
 
@@ -240,7 +240,7 @@ public partial class SmokeFlowTests
         run.Handle(Media(1080));
         AssertSent(run, Ok(5));
         run.Handle(Playback(PagePlaybackState.Paused));
-        AssertSent(run, new SendPageBack(6, AppId));
+        AssertSent(run, new SendPageBack(6, AppId, AdoptionPending: false));
         var report = BackOutAndPass(run, 6);
 
         Assert.Equal(StepsWithoutGate, report.Steps);
@@ -301,7 +301,7 @@ public partial class SmokeFlowTests
         run.Handle(new PageBackAnswered(AppId, 8, Handled: true));
         run.Handle(Screen(PageScreenName.Browse));
         run.Advance(SmokeFlow.BackSettle);
-        AssertSent(run, new SendPageBack(9, AppId));
+        AssertSent(run, new SendPageBack(9, AppId, AdoptionPending: false));
 
         run.Handle(new PageBackAnswered(AppId, 9, Handled: true));
 

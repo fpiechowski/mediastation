@@ -36,7 +36,7 @@ public class OrchestratorAttachTests
 
         // Sesja jeszcze niegotowa: `pause` idzie po PageSessionReady, a wyciszenie i minimalizacja po wyniku.
         var ready = orchestrator.Handle(new PageSessionReady("netflix"));
-        Assert.Equal(new SendPagePause(9, "netflix"), Assert.Single(ready.Commands));
+        Assert.Equal(new SendPagePause(9, "netflix", AdoptionPending: false), Assert.Single(ready.Commands));
         var rest = orchestrator.Handle(new PagePauseAnswered("netflix", 9, true, 5));
         Assert.Collection(
             rest.Commands,

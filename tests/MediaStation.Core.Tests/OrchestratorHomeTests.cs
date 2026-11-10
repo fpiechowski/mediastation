@@ -23,7 +23,7 @@ public class OrchestratorHomeTests
 
         Assert.Collection(
             result.Commands,
-            command => Assert.Equal(new SendPagePause(11, "netflix"), command),
+            command => Assert.Equal(new SendPagePause(11, "netflix", AdoptionPending: false), command),
             command => Assert.Equal(new ScheduleTimer(12, 2, "pause", T0.AddMilliseconds(500)), command),
             command => Assert.Equal(new ShowShell(15), command),
             command => Assert.Equal(
@@ -217,7 +217,7 @@ public class OrchestratorHomeTests
 
         Assert.Collection(
             result.Commands,
-            command => Assert.Equal(new SendPagePause(11, "netflix"), command),
+            command => Assert.Equal(new SendPagePause(11, "netflix", AdoptionPending: false), command),
             command => Assert.IsType<ScheduleTimer>(command),
             command => Assert.Equal(new ShowShell(14), command),
             command => Assert.Equal(

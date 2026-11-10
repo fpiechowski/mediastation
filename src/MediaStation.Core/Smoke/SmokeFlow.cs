@@ -570,7 +570,7 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
         _settleAt = null;
         _phaseDeadline = now + BackAnswerTimeout;
         _wakeAt = _phaseDeadline;
-        return Emit(new SendPageBack(_backCmdId, appId));
+        return Emit(new SendPageBack(_backCmdId, appId, AdoptionPending: false));
     }
 
     private SmokeFlowStep OnBackAnswered(PageBackAnswered answered, TimeSpan now)

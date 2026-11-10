@@ -9,6 +9,7 @@ using Microsoft.Extensions.Time.Testing;
 using CloseResolved = MediaStation.Core.Orchestrator.CloseResolved;
 using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
 using OrchestratorResult = MediaStation.Core.Orchestrator.OrchestratorResult;
+using PauseResolved = MediaStation.Core.Orchestrator.PauseResolved;
 
 namespace MediaStation.Core.Tests;
 
@@ -293,6 +294,18 @@ public partial class BrowserHostTests
         /// <summary>The Orchestrator's <see cref="CloseResolved"/> of each step, in order (the loop logs them as <c>closeResolved</c>).</summary>
         public List<CloseResolved> Closes { get; } = [];
 
+        /// <summary>
+        /// <c>pause</c> and <c>back</c> go to the real host like in the App loop (DW-189); without it they have no executor here and
+        /// the leave waits for its deadline.
+        /// </summary>
+        public bool RealPauseAndBack { get; init; }
+
+        /// <summary><c>pause</c> and <c>back</c> commands sent by the Orchestrator, in order.</summary>
+        public List<Command> PausesAndBacks { get; } = [];
+
+        /// <summary>The Orchestrator's <see cref="PauseResolved"/> of each step, in order (the loop logs them as <c>pauseResolved</c>).</summary>
+        public List<PauseResolved> PauseResolutions { get; } = [];
+
         public OrchestratorResult Handle(IOrchestratorMessage message)
         {
             var result = _orchestrator.Handle(message);
@@ -310,6 +323,11 @@ public partial class BrowserHostTests
                 Closes.Add(close);
             }
 
+            if (result.PauseResolved is { } pauseResolved)
+            {
+                PauseResolutions.Add(pauseResolved);
+            }
+
             foreach (var command in result.Commands)
             {
                 switch (command)
@@ -324,6 +342,14 @@ public partial class BrowserHostTests
                     case SendPageAction action:
                         Actions.Add(action);
                         h.Host.SendAction(action);
+                        break;
+                    case SendPagePause pause when RealPauseAndBack:
+                        PausesAndBacks.Add(pause);
+                        h.Host.SendPause(pause);
+                        break;
+                    case SendPageBack back when RealPauseAndBack:
+                        PausesAndBacks.Add(back);
+                        h.Host.SendBack(back);
                         break;
                     case SendPagePrepareClose prepare:
                         Prepares.Add(prepare);

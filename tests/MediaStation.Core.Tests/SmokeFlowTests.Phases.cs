@@ -492,7 +492,7 @@ public partial class SmokeFlowTests
 
         run.Handle(Playback(PagePlaybackState.Paused));
 
-        AssertSent(run, new SendPageBack(10, AppId));
+        AssertSent(run, new SendPageBack(10, AppId, AdoptionPending: false));
     }
 
     [Fact]
@@ -548,7 +548,7 @@ public partial class SmokeFlowTests
         run.Handle(new PageBackAnswered(AppId, 9, Handled: true));
         run.Handle(Screen(PageScreenName.Browse));
         run.Advance(SmokeFlow.BackSettle);
-        AssertSent(run, new SendPageBack(10, AppId));
+        AssertSent(run, new SendPageBack(10, AppId, AdoptionPending: false));
 
         run.Handle(new PageBackAnswered(AppId, 10, Handled: true));
 
@@ -566,7 +566,7 @@ public partial class SmokeFlowTests
         AssertSent(run);
         run.Advance(SmokeFlow.BackSettle);
 
-        AssertSent(run, new SendPageBack(10, AppId));
+        AssertSent(run, new SendPageBack(10, AppId, AdoptionPending: false));
     }
 
     [Fact]
@@ -603,7 +603,7 @@ public partial class SmokeFlowTests
         run.Advance(answeredAt + SmokeFlow.BackLeaveTimeout - run.Now - Ms);
         AssertSent(run);
         run.Advance(Ms);
-        AssertSent(run, new SendPageBack(10, AppId));
+        AssertSent(run, new SendPageBack(10, AppId, AdoptionPending: false));
     }
 
     [Fact]
@@ -626,7 +626,7 @@ public partial class SmokeFlowTests
         run.Handle(new PageBackAnswered(AppId, 9, Handled: true));
         run.Handle(Screen(PageScreenName.Error));
         run.Advance(SmokeFlow.BackSettle);
-        AssertSent(run, new SendPageBack(10, AppId));
+        AssertSent(run, new SendPageBack(10, AppId, AdoptionPending: false));
 
         run.Handle(new PageBackAnswered(AppId, 10, Handled: false));
 
@@ -651,7 +651,7 @@ public partial class SmokeFlowTests
             run.Advance(SmokeFlow.BackSettle);
             if (cmd < 8 + SmokeFlow.MaxBacks)
             {
-                AssertSent(run, new SendPageBack(cmd + 1, AppId));
+                AssertSent(run, new SendPageBack(cmd + 1, AppId, AdoptionPending: false));
             }
         }
 

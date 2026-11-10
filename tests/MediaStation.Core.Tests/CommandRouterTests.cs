@@ -132,9 +132,9 @@ public class CommandRouterTests
     {
         var (router, hosts, _, _, _, _, _, _) = CreateRouter();
 
-        router.Dispatch([new SendPageBack(1, "netflix")]);
+        router.Dispatch([new SendPageBack(1, "netflix", AdoptionPending: false)]);
 
-        Assert.Equal([new SendPageBack(1, "netflix")], hosts[AppType.Web].Backs);
+        Assert.Equal([new SendPageBack(1, "netflix", AdoptionPending: false)], hosts[AppType.Web].Backs);
         Assert.Empty(hosts[AppType.Native].Backs);
         Assert.Empty(hosts[AppType.Moonlight].Backs);
     }
@@ -144,9 +144,9 @@ public class CommandRouterTests
     {
         var (router, hosts, _, _, _, _, _, _) = CreateRouter();
 
-        router.Dispatch([new SendPagePause(1, "netflix")]);
+        router.Dispatch([new SendPagePause(1, "netflix", AdoptionPending: false)]);
 
-        Assert.Equal([new SendPagePause(1, "netflix")], hosts[AppType.Web].Pauses);
+        Assert.Equal([new SendPagePause(1, "netflix", AdoptionPending: false)], hosts[AppType.Web].Pauses);
         Assert.Empty(hosts[AppType.Native].Pauses);
         Assert.Empty(hosts[AppType.Moonlight].Pauses);
     }
@@ -156,7 +156,7 @@ public class CommandRouterTests
     {
         var (router, hosts, _, _, _, _, log, _) = CreateRouter();
 
-        var exception = Record.Exception(() => router.Dispatch([new SendPagePause(15, "nope")]));
+        var exception = Record.Exception(() => router.Dispatch([new SendPagePause(15, "nope", AdoptionPending: false)]));
 
         Assert.Null(exception);
         Assert.All(hosts.Values, host => Assert.Empty(host.Pauses));
@@ -198,7 +198,7 @@ public class CommandRouterTests
     {
         var (router, hosts, _, _, _, _, log, _) = CreateRouter();
 
-        var exception = Record.Exception(() => router.Dispatch([new SendPageBack(15, "nope")]));
+        var exception = Record.Exception(() => router.Dispatch([new SendPageBack(15, "nope", AdoptionPending: false)]));
 
         Assert.Null(exception);
         Assert.All(hosts.Values, host => Assert.Empty(host.Backs));

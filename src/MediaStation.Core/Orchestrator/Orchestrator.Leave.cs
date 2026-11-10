@@ -25,7 +25,8 @@ public sealed partial class Orchestrator
         long? pauseCmdId = null;
         if (sendPause)
         {
-            var pause = new SendPagePause(NextCmdId(), app.AppId);
+            // While the adoption waits for the page, a pause that finds no page is expected (DW-189).
+            var pause = new SendPagePause(NextCmdId(), app.AppId, app.AdoptionPending);
             pauseCmdId = pause.CmdId;
             commands.Add(pause);
         }
@@ -150,7 +151,8 @@ public sealed partial class Orchestrator
         var titleForgotten = ForgetContentTitle(ready.AppId);
         if (_appsById.TryGetValue(ready.AppId, out var app))
         {
-            // The page answered: from now on an unreachable page is a failure again, in any state (ticket 12.12).
+            // The host reported a ready page session (an accepted hello, an answer to the adoption question or a reconnect to the
+            // same document): from now on an unreachable page is a failure again, in any state (ticket 12.12).
             app.AdoptionPending = false;
         }
 
@@ -159,7 +161,7 @@ public sealed partial class Orchestrator
             return titleForgotten ? new OrchestratorResult([], Snapshot()) : OrchestratorResult.None;
         }
 
-        var pause = new SendPagePause(NextCmdId(), app.AppId);
+        var pause = new SendPagePause(NextCmdId(), app.AppId, AdoptionPending: false);
         if (_leaves.TryGetValue(app.AppId, out var leave))
         {
             _leaves[app.AppId] = leave with { PauseCmdId = pause.CmdId };

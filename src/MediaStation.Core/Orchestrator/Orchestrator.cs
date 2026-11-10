@@ -100,8 +100,9 @@ public enum CloseOutcome
 /// Rozstrzygnięcie przygotowania zamknięcia (AD-14): aplikacja, <c>cmdId</c> z <see cref="SendPagePrepareClose"/>, wynik i powód niedostarczenia.
 /// <see cref="AppFailed"/> mirrors the command in the resolutions of a pending close (<c>ready</c>, <c>dropped</c>, <c>timeout</c>): the close
 /// started in <c>Failed</c>, where a dropped delivery is expected and logged as <c>info</c>. A <c>staleAnswer</c> has no pending close and carries <c>false</c>.
+/// Every resolution sets <see cref="AppFailed"/> explicitly (F2.19): a new path cannot fall back to a default level silently.
 /// </summary>
-public sealed record CloseResolved(string AppId, long CmdId, CloseOutcome Outcome, string? Reason, bool AppFailed = false);
+public sealed record CloseResolved(string AppId, long CmdId, CloseOutcome Outcome, string? Reason, bool AppFailed);
 
 /// <summary>Intent odrzucony przez Orchestrator: nazwa Intentu, <c>appId</c> i powód do logu <c>intentIgnored</c>.</summary>
 public sealed record IgnoredIntent(string Intent, string AppId, string Reason);

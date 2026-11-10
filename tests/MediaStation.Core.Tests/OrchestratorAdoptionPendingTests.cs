@@ -86,12 +86,48 @@ public class OrchestratorAdoptionPendingTests
         Assert.True(prepare.AdoptionPending);
     }
 
+    /// <summary>DW-189: Home and Back from <c>Foreground</c> before the page is ready carry the flag; after the ready session they do not.</summary>
+    [Fact]
+    public void Home_and_back_after_adoption_and_ok_on_the_tile_carry_adoption_pending_until_the_session_is_ready()
+    {
+        var orchestrator = Adopted();
+        Assert.Equal(AppLifecycleState.Foreground, StateAfter(orchestrator.Handle(new LaunchApp("netflix"))));
+
+        var back = Assert.Single(orchestrator.Handle(Act(ActionKind.Back)).Commands.OfType<SendPageBack>());
+        Assert.True(back.AdoptionPending);
+        orchestrator.Handle(new PageBackAnswered("netflix", back.CmdId, Handled: true));
+
+        var home = orchestrator.Handle(Act(ActionKind.Home));
+        Assert.True(Assert.Single(home.Commands.OfType<SendPagePause>()).AdoptionPending);
+        ConfirmPause(orchestrator, home);
+
+        // OK on the tile again, then the ready session in Foreground: both page commands are failures again.
+        Assert.Equal(AppLifecycleState.Foreground, StateAfter(orchestrator.Handle(new LaunchApp("netflix"))));
+        Assert.Empty(orchestrator.Handle(new PageSessionReady("netflix")).Commands);
+        var backAfter = Assert.Single(orchestrator.Handle(Act(ActionKind.Back)).Commands.OfType<SendPageBack>());
+        Assert.False(backAfter.AdoptionPending);
+        orchestrator.Handle(new PageBackAnswered("netflix", backAfter.CmdId, Handled: true));
+        Assert.False(Assert.Single(orchestrator.Handle(Act(ActionKind.Home)).Commands.OfType<SendPagePause>()).AdoptionPending);
+    }
+
+    [Fact]
+    public void Start_without_adoption_never_carries_adoption_pending_in_pause_or_back()
+    {
+        var (orchestrator, _) = Started();
+        Foreground(orchestrator, "netflix");
+
+        var back = Assert.Single(orchestrator.Handle(Act(ActionKind.Back)).Commands.OfType<SendPageBack>());
+        Assert.False(back.AdoptionPending);
+        orchestrator.Handle(new PageBackAnswered("netflix", back.CmdId, Handled: true));
+        Assert.False(Assert.Single(orchestrator.Handle(Act(ActionKind.Home)).Commands.OfType<SendPagePause>()).AdoptionPending);
+    }
+
     [Fact]
     public void Ready_session_in_background_after_adoption_clears_adoption_pending()
     {
         var orchestrator = Adopted();
         var ready = orchestrator.Handle(new PageSessionReady("netflix"));
-        Assert.IsType<SendPagePause>(Assert.Single(ready.Commands));
+        Assert.False(Assert.IsType<SendPagePause>(Assert.Single(ready.Commands)).AdoptionPending);
         ConfirmPause(orchestrator, ready);
 
         var prepare = PrepareOf(orchestrator.Handle(new CloseApp("netflix")));

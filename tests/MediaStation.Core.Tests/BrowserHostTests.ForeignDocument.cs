@@ -3,6 +3,7 @@ using MediaStation.App.Hosts.Browser;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
 using CloseOutcome = MediaStation.Core.Orchestrator.CloseOutcome;
+using PauseOutcome = MediaStation.Core.Orchestrator.PauseOutcome;
 
 namespace MediaStation.Core.Tests;
 
@@ -279,7 +280,11 @@ public partial class BrowserHostTests
     /// <c>Page.navigate</c> has no reply yet, the tile is <c>Background</c> and the page answers <c>Runtime.evaluate</c> with
     /// no PageRuntime (<c>noRuntime</c>). The first connect is the adoption's, any later one (a restart) gets <paramref name="fresh"/>.
     /// </summary>
-    private static async Task<(Harness Harness, J4Pump Pump, FakeProcess Orphan)> AdoptForeignWaitingForHello(FakeTransport fresh)
+    /// <remarks>
+    /// With <paramref name="appDocumentReload"/> the kiosk is on the app's own page without PageRuntime instead: the adoption question
+    /// gives <c>noRuntime</c>, so the host takes the DW-56 <c>Page.reload</c>, which is held, and waits for <c>hello</c> the same way.
+    /// </remarks>
+    private static async Task<(Harness Harness, J4Pump Pump, FakeProcess Orphan)> AdoptForeignWaitingForHello(FakeTransport fresh, bool appDocumentReload = false)
     {
         var orchestrator = OrchestratorTestSupport.Create();
         var probe = orchestrator.Handle(new OrchestratorStarted()).Commands.OfType<ProbeExisting>().Single(p => p.AppId == AppId);
@@ -287,11 +292,11 @@ public partial class BrowserHostTests
         var connects = 0;
         var h = harness = new Harness(connect: (_, _) =>
             Task.FromResult<ICdpTransport?>(Interlocked.Increment(ref connects) == 1 ? harness!.Transport : fresh));
-        h.Transport.FrameUrl = NewTab;
-        h.Transport.HoldMethod = "Page.navigate";
+        h.Transport.FrameUrl = appDocumentReload ? "https://www.netflix.com/watch/1" : NewTab;
+        h.Transport.HoldMethod = appDocumentReload ? "Page.reload" : "Page.navigate";
         h.Transport.EvaluateResult = EvaluateNull;
         var orphan = h.AddOrphan();
-        var pump = new J4Pump(h, orchestrator) { RealPrepareClose = true };
+        var pump = new J4Pump(h, orchestrator) { RealPrepareClose = true, RealPauseAndBack = true };
         h.Host.Probe(probe);
         await h.WaitLog("probeExisting");
         await Eventually(() => h.Transport.HeldCount == 1);
@@ -393,6 +398,87 @@ public partial class BrowserHostTests
         Assert.Equal("noRuntime", after.Data!["reason"]);
         Assert.Equal(PageActionKey.Up, (PageActionKey)after.Data["key"]!);
         Assert.Equal(AppLifecycleState.Foreground, pump.State);
+    }
+
+    /// <summary>
+    /// DW-189 (AD-14, R4): after OK on the adopted tile, Back and then Home while the adoption waits for <c>hello</c> find no PageRuntime,
+    /// which is expected there, so <c>pageBackDropped</c>, <c>pagePauseDropped</c> (entry and Event) and the Orchestrator's
+    /// <c>pauseResolved</c> carry <c>reason: adoptionPending</c> and the host entries are <c>info</c>. After <c>hello</c> the pause that the
+    /// ready session gets in <c>Background</c> is a warning again when it finds no page. The Back deadline is the Orchestrator's and the
+    /// pump runs no timers; Home ends that wait.
+    /// </summary>
+    [Fact]
+    public async Task ForeignDocument_back_and_home_while_waiting_for_hello_log_the_dropped_back_and_pause_as_info_and_after_hello_as_warn()
+    {
+        using var fresh = new FakeTransport();
+        var (h, pump, _) = await AdoptForeignWaitingForHello(fresh);
+        using var _h = h;
+
+        pump.Handle(new LaunchApp(AppId));
+        Assert.Equal(AppLifecycleState.Foreground, pump.State);
+        pump.Handle(new Action(ActionKind.Back, ActionPhase.Press, ActionSource.Remote, 1));
+        var back = Assert.IsType<SendPageBack>(Assert.Single(pump.PausesAndBacks));
+        await Eventually(() => Entries(h, "pageBackDropped").Length == 1);
+
+        pump.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 2));
+        Assert.Equal(AppLifecycleState.Background, pump.State);
+        var pause = Assert.Single(pump.PausesAndBacks.OfType<SendPagePause>());
+        await pump.Feed(2);
+
+        var backDropped = Assert.Single(Entries(h, "pageBackDropped"));
+        Assert.Equal(LogLevel.Info, backDropped.Level);
+        Assert.Equal("adoptionPending", backDropped.Data!["reason"]);
+        Assert.Equal(back.CmdId, backDropped.Data["cmdId"]);
+        var pauseDropped = Assert.Single(Entries(h, "pagePauseDropped"));
+        Assert.Equal(LogLevel.Info, pauseDropped.Level);
+        Assert.Equal("adoptionPending", pauseDropped.Data!["reason"]);
+        Assert.Equal(new PagePauseDropped(AppId, pause.CmdId, "adoptionPending"), h.Posted[1]);
+        var resolved = Assert.Single(pump.PauseResolutions);
+        Assert.Equal(PauseOutcome.Dropped, resolved.Outcome);
+        Assert.Equal("adoptionPending", resolved.Reason);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Level is LogLevel.Warn or LogLevel.Error);
+
+        // The navigation commits and PageRuntime says hello: the ready session in Background gets its pause, and a drop is a failure again.
+        h.Transport.ReleaseHeld();
+        await NavigateAndSettle(h.Transport, "L2");
+        h.Transport.PushBinding("__msBridge", HelloPayload);
+        await h.WaitSessionReady(1);
+        pump.Handle(new PageSessionReady(AppId));
+        await Eventually(() => Entries(h, "pagePauseDropped").Length == 2);
+
+        var after = Entries(h, "pagePauseDropped")[1];
+        Assert.Equal(LogLevel.Warn, after.Level);
+        Assert.Equal("noRuntime", after.Data!["reason"]);
+        Assert.Equal(AppLifecycleState.Background, pump.State);
+    }
+
+    /// <summary>
+    /// Ticket 12.12 on the DW-56 path: the kiosk is on the app's own page without PageRuntime, so the adoption reloads it and waits for
+    /// <c>hello</c>; a close from the menu in that wait is the same expected path, <c>info</c> with <c>reason: adoptionPending</c>.
+    /// </summary>
+    [Fact]
+    public async Task AppDocument_close_while_the_dw56_reload_waits_for_hello_logs_the_dropped_prepare_close_as_info()
+    {
+        using var fresh = new FakeTransport();
+        var (h, pump, orphan) = await AdoptForeignWaitingForHello(fresh, appDocumentReload: true);
+        using var _ = h;
+        Assert.Equal(1, Reloads(h.Transport));
+        Assert.Empty(Navigations(h.Transport));
+
+        pump.Handle(new CloseApp(AppId));
+        var prepare = Assert.Single(pump.Prepares);
+        var dropped = await WaitPrepareCloseDropped(h, prepare.CmdId);
+        await FeedUntil(h, pump, AppLifecycleState.NotRunning);
+
+        Assert.Equal(LogLevel.Info, dropped.Level);
+        Assert.Equal("adoptionPending", DropReason(dropped));
+        var close = Assert.Single(pump.Closes);
+        Assert.Equal(CloseOutcome.Dropped, close.Outcome);
+        Assert.Equal("adoptionPending", close.Reason);
+        Assert.True(orphan.HasExited);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Level is LogLevel.Warn or LogLevel.Error);
+        await pump.AssertQuiet();
+        Assert.DoesNotContain(h.Log.Entries, e => e.Level is LogLevel.Warn or LogLevel.Error);
     }
 
     // ── Reconnect and Renew before the first hello ────────────────────────────

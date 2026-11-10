@@ -9,7 +9,7 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public partial class BrowserHostTests
 {
-    private static SendPagePause SendPauseCommand(long cmdId = 21) => new(cmdId, AppId);
+    private static SendPagePause SendPauseCommand(long cmdId = 21, bool adoptionPending = false) => new(cmdId, AppId, adoptionPending);
 
     private static async Task<LogEntry> WaitPauseDropped(Harness h, long cmdId)
     {

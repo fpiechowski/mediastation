@@ -52,7 +52,7 @@ public partial class BrowserHostTests
 
     private static string? DropReason(LogEntry entry) => entry.Data!["reason"] as string;
 
-    private static SendPageBack SendBackCommand(long cmdId = 21) => new(cmdId, AppId);
+    private static SendPageBack SendBackCommand(long cmdId = 21, bool adoptionPending = false) => new(cmdId, AppId, adoptionPending);
 
     private static async Task<LogEntry> WaitBackDropped(Harness h, long cmdId)
     {
@@ -969,6 +969,74 @@ public partial class BrowserHostTests
         Assert.Equal(AppId, dropped.Data!["appId"]);
         Assert.Equal(PageActionKey.Up, (PageActionKey)dropped.Data["key"]!);
         Assert.Equal(4, dropped.Data.Count);
+        Assert.DoesNotContain(dropped.Data.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
+        await Task.Delay(50, Ct);
+        Assert.Equal(posted, h.Posted.Count);
+    }
+
+    /// <summary>
+    /// DW-189: with <c>adoptionPending</c> a <c>pause</c> that does not reach the page is <c>info</c> with <c>reason: adoptionPending</c> in the
+    /// entry and the Event, while an answer of a live page keeps its warning and reason; without the flag every drop is a warning as before.
+    /// </summary>
+    [Theory]
+    [InlineData("noSession", true, "Info", "adoptionPending")]
+    [InlineData("noChannel", true, "Info", "adoptionPending")]
+    [InlineData("noRuntime", true, "Info", "adoptionPending")]
+    [InlineData("sendFailed", true, "Info", "adoptionPending")]
+    [InlineData("version", true, "Warn", "version")]
+    [InlineData("error", true, "Warn", "error")]
+    [InlineData("exception", true, "Warn", "exception")]
+    [InlineData("unexpected", true, "Warn", "unexpected")]
+    [InlineData("unhandled", true, "Warn", "unhandled")]
+    [InlineData("noSession", false, "Warn", "noSession")]
+    [InlineData("noChannel", false, "Warn", "noChannel")]
+    [InlineData("noRuntime", false, "Warn", "noRuntime")]
+    [InlineData("sendFailed", false, "Warn", "sendFailed")]
+    public async Task Pause_drop_with_adoption_pending_is_info_only_when_the_page_was_not_reached(string result, bool adoptionPending, string level, string reason)
+    {
+        using var h = new Harness();
+        await ArrangeDelivery(h, result);
+
+        h.Host.SendPause(SendPauseCommand(adoptionPending: adoptionPending));
+        var dropped = await WaitPauseDropped(h, 21);
+        await Eventually(() => h.Posted.OfType<PagePauseDropped>().Any());
+
+        Assert.Equal(level, dropped.Level.ToString());
+        Assert.Equal(reason, DropReason(dropped));
+        Assert.Equal(3, dropped.Data!.Count);
+        Assert.DoesNotContain(dropped.Data.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
+        Assert.Equal(new PagePauseDropped(AppId, 21, reason), Assert.Single(h.Posted.OfType<PagePauseDropped>()));
+    }
+
+    /// <summary>
+    /// DW-189: with <c>adoptionPending</c> a <c>back</c> that does not reach the page is <c>info</c> with <c>reason: adoptionPending</c>, while an
+    /// answer of a live page keeps its warning and reason; without the flag every drop is a warning as before. Back posts no Event.
+    /// </summary>
+    [Theory]
+    [InlineData("noSession", true, "Info", "adoptionPending")]
+    [InlineData("noChannel", true, "Info", "adoptionPending")]
+    [InlineData("noRuntime", true, "Info", "adoptionPending")]
+    [InlineData("sendFailed", true, "Info", "adoptionPending")]
+    [InlineData("version", true, "Warn", "version")]
+    [InlineData("error", true, "Warn", "error")]
+    [InlineData("exception", true, "Warn", "exception")]
+    [InlineData("unexpected", true, "Warn", "unexpected")]
+    [InlineData("unhandled", true, "Warn", "unhandled")]
+    [InlineData("noSession", false, "Warn", "noSession")]
+    [InlineData("noChannel", false, "Warn", "noChannel")]
+    [InlineData("noRuntime", false, "Warn", "noRuntime")]
+    [InlineData("sendFailed", false, "Warn", "sendFailed")]
+    public async Task Back_drop_with_adoption_pending_is_info_only_when_the_page_was_not_reached(string result, bool adoptionPending, string level, string reason)
+    {
+        using var h = new Harness();
+        var posted = await ArrangeDelivery(h, result);
+
+        h.Host.SendBack(SendBackCommand(adoptionPending: adoptionPending));
+        var dropped = await WaitBackDropped(h, 21);
+
+        Assert.Equal(level, dropped.Level.ToString());
+        Assert.Equal(reason, DropReason(dropped));
+        Assert.Equal(3, dropped.Data!.Count);
         Assert.DoesNotContain(dropped.Data.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
         await Task.Delay(50, Ct);
         Assert.Equal(posted, h.Posted.Count);

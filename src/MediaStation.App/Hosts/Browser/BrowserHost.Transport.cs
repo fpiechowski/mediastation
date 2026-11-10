@@ -65,6 +65,8 @@ internal sealed partial class BrowserHost
     /// <summary>
     /// Dostarcza Back do strony (AD-7), fire-and-forget jak <see cref="SendAction"/>. Nieudane dostarczenie zostaje w logu bez Eventu,
     /// a wyjście daje termin w Orchestratorze.
+    /// The drop is a warning, or <c>info</c> with <c>reason: adoptionPending</c> when <see cref="SendPageBack.AdoptionPending"/> says the
+    /// adoption still waits for the page and the page was not reached (DW-189); the host takes this only from the command (AD-10, AD-14).
     /// </summary>
     public void SendBack(SendPageBack command)
     {
@@ -83,6 +85,8 @@ internal sealed partial class BrowserHost
     /// <summary>
     /// Dostarcza <c>pause</c> do strony (AD-5, AD-7), fire-and-forget jak <see cref="SendAction"/>. Nieudane dostarczenie to wpis i
     /// <see cref="PagePauseDropped"/>, bo reszta opuszczenia nie ma na co czekać.
+    /// The entry is a warning, or <c>info</c> with <c>reason: adoptionPending</c> (also in the Event) when
+    /// <see cref="SendPagePause.AdoptionPending"/> says the adoption still waits for the page and the page was not reached (DW-189).
     /// </summary>
     public void SendPause(SendPagePause command)
     {
@@ -211,6 +215,12 @@ internal sealed partial class BrowserHost
             {
                 _log.Info(Src, "pageBackDelivered", data);
             }
+            else if (ExpectedWhileAdoptionPending(command.AdoptionPending, result))
+            {
+                // The adopted page has not answered yet (DW-189): a missing hello has its own cdpLost on warn.
+                data["reason"] = PageDropReasons.AdoptionPending;
+                _log.Info(Src, "pageBackDropped", data);
+            }
             else
             {
                 data["reason"] = result;
@@ -238,6 +248,13 @@ internal sealed partial class BrowserHost
             if (result == "handled")
             {
                 _log.Info(Src, "pagePauseDelivered", data);
+            }
+            else if (ExpectedWhileAdoptionPending(command.AdoptionPending, result))
+            {
+                // The adopted page has not answered yet (DW-189): a missing hello has its own cdpLost on warn.
+                data["reason"] = PageDropReasons.AdoptionPending;
+                _log.Info(Src, "pagePauseDropped", data);
+                _post(new PagePauseDropped(command.AppId, command.CmdId, PageDropReasons.AdoptionPending));
             }
             else
             {

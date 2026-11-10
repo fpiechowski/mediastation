@@ -175,7 +175,11 @@ public sealed class OrchestratorLoop : IDisposable
         }
     }
 
-    /// <summary>Wpis <c>pauseResolved</c>: strona nie zatrzymała się albo nie odpowiedziała to ostrzeżenie, a <c>reason</c> ma tylko pauza niedostarczona.</summary>
+    /// <summary>
+    /// Wpis <c>pauseResolved</c>: strona nie zatrzymała się albo nie odpowiedziała to ostrzeżenie, a <c>reason</c> ma tylko pauza niedostarczona.
+    /// An undelivered pause with <c>reason: adoptionPending</c>, which the host gives only while the adoption waits for the page, is
+    /// <c>info</c> (DW-189); <c>notPaused</c> and <c>timeout</c> stay warnings.
+    /// </summary>
     private void LogPauseResolved(PauseResolved pause)
     {
         var data = new Dictionary<string, object?>
@@ -189,7 +193,8 @@ public sealed class OrchestratorLoop : IDisposable
             data["reason"] = pause.Reason;
         }
 
-        if (pause.Outcome is PauseOutcome.NotPaused or PauseOutcome.Dropped or PauseOutcome.Timeout)
+        var expectedDrop = pause.Outcome == PauseOutcome.Dropped && pause.Reason == PageDropReasons.AdoptionPending;
+        if (pause.Outcome is PauseOutcome.NotPaused or PauseOutcome.Timeout || (pause.Outcome == PauseOutcome.Dropped && !expectedDrop))
         {
             _log.Warn(Src, "pauseResolved", data);
         }

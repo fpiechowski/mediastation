@@ -289,7 +289,7 @@ public class OrchestratorCloseTests
 
         Assert.Empty(result.Commands);
         Assert.Null(result.Snapshot);
-        Assert.Equal(new CloseResolved(appId, 7, CloseOutcome.StaleAnswer, null), result.CloseResolved);
+        Assert.Equal(new CloseResolved(appId, 7, CloseOutcome.StaleAnswer, null, AppFailed: false), result.CloseResolved);
     }
 
     // ── Zniknięcie procesu ────────────────────────────────────────────────────

@@ -42,7 +42,7 @@ public sealed partial class Orchestrator
     {
         if (!_closes.TryGetValue(appId, out var close) || close.PrepareCmdId != cmdId)
         {
-            return OrchestratorResult.None with { CloseResolved = new CloseResolved(appId, cmdId, CloseOutcome.StaleAnswer, reason) };
+            return OrchestratorResult.None with { CloseResolved = new CloseResolved(appId, cmdId, CloseOutcome.StaleAnswer, reason, AppFailed: false) };
         }
 
         return ReleaseClose(close, outcome, reason);

@@ -70,7 +70,8 @@ public sealed partial class Orchestrator
             return OrchestratorResult.None;
         }
 
-        var send = new SendPageBack(NextCmdId(), app.AppId);
+        // The flag only changes the host's level of a drop (DW-189); the deadline below and its backTimeout stay as they are.
+        var send = new SendPageBack(NextCmdId(), app.AppId, app.AdoptionPending);
         var timerId = ++_timerId;
         _back = new PendingBack(send.CmdId, app.AppId, timerId, _transitionId, press);
         return new OrchestratorResult([send, new ScheduleTimer(NextCmdId(), timerId, BackTimerOwner, _time.GetUtcNow() + BackPolicy.PageAnswerTimeout)], null);
