@@ -3,7 +3,7 @@ title: 'Wyniki wyszukiwania a `screen search`: odczyt S9–S11 w szerszym oknie 
 type: 'bugfix'
 ticket: '8'
 created: '2026-11-10'
-status: 'built'
+status: done
 baseline_revision: '0c34cdae19305c654545aa27ad9ff837296382c8'
 route: 'oneshot'
 route_source: 'auto'
