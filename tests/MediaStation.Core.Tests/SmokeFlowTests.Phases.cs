@@ -630,7 +630,7 @@ public partial class SmokeFlowTests
 
         run.Handle(new PageBackAnswered(AppId, 10, Handled: false));
 
-        AssertSent(run, new SendPagePrepareClose(11, AppId));
+        AssertSent(run, new SendPagePrepareClose(11, AppId, AppFailed: false, AdoptionPending: false));
         run.Handle(new PageCloseReady(AppId, 11));
         AssertSent(run, ExpectedStop);
         var report = run.Finish();

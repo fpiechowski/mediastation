@@ -142,13 +142,19 @@ public sealed partial class Orchestrator
     /// Gotowa sesja (AD-10, AD-14): jedna reguła dla adopcji, wybudzenia i powrotu CDP, bez rozróżniania wyzwalacza. <c>Background</c> dostaje
     /// <see cref="SendPagePause"/>, inne stany nic. Czekające opuszczenie przyjmuje najnowszy <c>cmdId</c>, bo wcześniejsze <c>pause</c> mogło trafić w dokument sprzed przerwy.
     /// Nowa sesja kasuje tytuł treści w każdym stanie: strona nie wysyła faktu przy wyjściu z <c>/watch</c> na nowy dokument, a następny fakt przywróci tytuł.
+    /// It also ends the adoption's wait for the page in any state (<c>AdoptionPending</c>, ticket 12.12).
     /// </summary>
     private OrchestratorResult OnPageSessionReady(PageSessionReady ready)
     {
         ForgetTextFocusOfSession(ready.AppId);
         var titleForgotten = ForgetContentTitle(ready.AppId);
+        if (_appsById.TryGetValue(ready.AppId, out var app))
+        {
+            // The page answered: from now on an unreachable page is a failure again, in any state (ticket 12.12).
+            app.AdoptionPending = false;
+        }
 
-        if (!_appsById.TryGetValue(ready.AppId, out var app) || app.State != AppLifecycleState.Background)
+        if (app is null || app.State != AppLifecycleState.Background)
         {
             return titleForgotten ? new OrchestratorResult([], Snapshot()) : OrchestratorResult.None;
         }

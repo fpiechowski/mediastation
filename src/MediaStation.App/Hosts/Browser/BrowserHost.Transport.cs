@@ -16,6 +16,15 @@ internal sealed partial class BrowserHost
         "handled", "unhandled", "duplicate", "invalid", "version", "error",
     };
 
+    /// <summary>
+    /// Results that mean the page was not reached (no session, no channel, no PageRuntime in the document, a failed send), as opposed
+    /// to an answer of a live page. While the adoption waits for the page they are expected (ticket 12.12, AD-14).
+    /// </summary>
+    private static readonly HashSet<string> PageNotReachedResults = new(StringComparer.Ordinal)
+    {
+        "noSession", "noChannel", "noRuntime", "sendFailed",
+    };
+
     /// <summary>Losowy prefiks <c>id</c>: dokument przeżywa restart MediaStation, a strona pamięta ostatnie <c>id</c> (AD-7).</summary>
     private readonly string _messagePrefix = Guid.NewGuid().ToString("N");
 
@@ -36,6 +45,8 @@ internal sealed partial class BrowserHost
     /// <summary>
     /// Dostarcza Action do strony (AD-7), fire-and-forget. Wysyłka startuje na wątku wołającego, bez <c>Task.Run</c>, więc
     /// kolejność wysłania jest kolejnością komend; czekanie na stronę idzie już poza tym wątkiem.
+    /// A dropped key is a warning, or <c>info</c> with <c>reason: adoptionPending</c> when <see cref="SendPageAction.AdoptionPending"/>
+    /// says the adoption still waits for the page and the page was not reached; the host takes this only from the command (AD-10, AD-14).
     /// </summary>
     public void SendAction(SendPageAction command)
     {
@@ -90,8 +101,10 @@ internal sealed partial class BrowserHost
     /// <summary>
     /// Dostarcza <c>prepareClose</c> do strony (AD-7, AD-14), fire-and-forget jak <see cref="SendAction"/>. Nieudane dostarczenie to wpis i
     /// <see cref="PagePrepareCloseDropped"/>, bo stop nie ma na co czekać; host nie ma własnego terminu, a stop przyjdzie osobną komendą.
-    /// The entry is a warning, or <c>info</c> when <see cref="SendPagePrepareClose.AppFailed"/> says the close started in <c>Failed</c>:
-    /// the host takes the level only from the command and never from the tile state (AD-10, AD-14).
+    /// The entry is a warning, or <c>info</c> when <see cref="SendPagePrepareClose.AppFailed"/> says the close started in <c>Failed</c>,
+    /// or <c>info</c> with <c>reason: adoptionPending</c> (also in the Event) when <see cref="SendPagePrepareClose.AdoptionPending"/> says the
+    /// adoption still waits for the page and the page was not reached. The host takes the level only from the command and never from
+    /// the tile state or the session (AD-10, AD-14).
     /// </summary>
     public void SendPrepareClose(SendPagePrepareClose command)
     {
@@ -255,21 +268,25 @@ internal sealed partial class BrowserHost
             {
                 _log.Info(Src, "pagePrepareCloseDelivered", data);
             }
+            else if (command.AppFailed)
+            {
+                // A close from Failed expects no live page session (AD-14): the failure already has its own entry
+                // (cdpLost or pageMessageRejected on warn; processExited and appStateChanged to failed).
+                data["reason"] = result;
+                _log.Info(Src, "pagePrepareCloseDropped", data);
+                _post(new PagePrepareCloseDropped(command.AppId, command.CmdId, result));
+            }
+            else if (ExpectedWhileAdoptionPending(command.AdoptionPending, result))
+            {
+                // The adopted page has not answered yet (ticket 12.12): a missing hello has its own cdpLost on warn.
+                data["reason"] = PageDropReasons.AdoptionPending;
+                _log.Info(Src, "pagePrepareCloseDropped", data);
+                _post(new PagePrepareCloseDropped(command.AppId, command.CmdId, PageDropReasons.AdoptionPending));
+            }
             else
             {
                 data["reason"] = result;
-
-                // A close from Failed expects no live page session (AD-14): the failure already has its own entry
-                // (cdpLost or pageMessageRejected on warn; processExited and appStateChanged to failed).
-                if (command.AppFailed)
-                {
-                    _log.Info(Src, "pagePrepareCloseDropped", data);
-                }
-                else
-                {
-                    _log.Warn(Src, "pagePrepareCloseDropped", data);
-                }
-
+                _log.Warn(Src, "pagePrepareCloseDropped", data);
                 _post(new PagePrepareCloseDropped(command.AppId, command.CmdId, result));
             }
         }
@@ -310,9 +327,23 @@ internal sealed partial class BrowserHost
         };
     }
 
+    /// <summary>
+    /// A page the command did not reach while the adoption waits for it (ticket 12.12, AD-14): the flag comes from the command, and an
+    /// answer of a live page (<c>version</c>, <c>error</c>, <c>exception</c>, ...) is not explained by it.
+    /// </summary>
+    private static bool ExpectedWhileAdoptionPending(bool adoptionPending, string result) =>
+        adoptionPending && PageNotReachedResults.Contains(result);
+
     private void DropAction(SendPageAction command, string reason)
     {
         var data = ActionData(command);
+        if (ExpectedWhileAdoptionPending(command.AdoptionPending, reason))
+        {
+            data["reason"] = PageDropReasons.AdoptionPending;
+            _log.Info(Src, "pageActionDropped", data);
+            return;
+        }
+
         data["reason"] = reason;
         _log.Warn(Src, "pageActionDropped", data);
     }

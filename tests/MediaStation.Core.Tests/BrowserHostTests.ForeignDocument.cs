@@ -2,6 +2,7 @@ using System.Text.Json;
 using MediaStation.App.Hosts.Browser;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
+using CloseOutcome = MediaStation.Core.Orchestrator.CloseOutcome;
 
 namespace MediaStation.Core.Tests;
 
@@ -269,6 +270,129 @@ public partial class BrowserHostTests
         Assert.True(orphan.HasExited);
         Assert.Empty(h.Launcher.Starts);
         await pump.AssertQuiet();
+    }
+
+    // ── Ticket 12.12: close, restart and keys while waiting for hello ─────────
+
+    /// <summary>
+    /// Adoption of a kiosk on the new tab page through the real Orchestrator, held in the wait for <c>hello</c>: the one
+    /// <c>Page.navigate</c> has no reply yet, the tile is <c>Background</c> and the page answers <c>Runtime.evaluate</c> with
+    /// no PageRuntime (<c>noRuntime</c>). The first connect is the adoption's, any later one (a restart) gets <paramref name="fresh"/>.
+    /// </summary>
+    private static async Task<(Harness Harness, J4Pump Pump, FakeProcess Orphan)> AdoptForeignWaitingForHello(FakeTransport fresh)
+    {
+        var orchestrator = OrchestratorTestSupport.Create();
+        var probe = orchestrator.Handle(new OrchestratorStarted()).Commands.OfType<ProbeExisting>().Single(p => p.AppId == AppId);
+        Harness? harness = null;
+        var connects = 0;
+        var h = harness = new Harness(connect: (_, _) =>
+            Task.FromResult<ICdpTransport?>(Interlocked.Increment(ref connects) == 1 ? harness!.Transport : fresh));
+        h.Transport.FrameUrl = NewTab;
+        h.Transport.HoldMethod = "Page.navigate";
+        h.Transport.EvaluateResult = EvaluateNull;
+        var orphan = h.AddOrphan();
+        var pump = new J4Pump(h, orchestrator) { RealPrepareClose = true };
+        h.Host.Probe(probe);
+        await h.WaitLog("probeExisting");
+        await Eventually(() => h.Transport.HeldCount == 1);
+        await pump.Feed(1);
+        Assert.Equal(AppLifecycleState.Background, pump.State);
+        Assert.Equal(0, h.SessionReadyCount);
+        return (h, pump, orphan);
+    }
+
+    /// <summary>
+    /// Ticket 12.12 (AD-14, R4): a close or restart from the menu while the adoption waits for <c>hello</c> is an expected path,
+    /// so the undelivered <c>prepareClose</c> is <c>info</c> with <c>reason: adoptionPending</c> (in the entry, the Event and the
+    /// Orchestrator's <c>closeResolved</c>), and the kiosk stops or restarts the usual way.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForeignDocument_close_or_restart_while_waiting_for_hello_logs_the_dropped_prepare_close_as_info(bool restart)
+    {
+        using var fresh = new FakeTransport();
+        var (h, pump, orphan) = await AdoptForeignWaitingForHello(fresh);
+        using var _ = h;
+
+        pump.Handle(restart ? new RestartApp(AppId) : new CloseApp(AppId));
+        var prepare = Assert.Single(pump.Prepares);
+        Assert.False(prepare.AppFailed);
+        var dropped = await WaitPrepareCloseDropped(h, prepare.CmdId);
+        var target = restart ? AppLifecycleState.Foreground : AppLifecycleState.NotRunning;
+        await FeedUntil(h, pump, target);
+
+        Assert.Equal(LogLevel.Info, dropped.Level);
+        Assert.Equal("adoptionPending", DropReason(dropped));
+        Assert.Equal(3, dropped.Data!.Count);
+        Assert.Equal(new PagePrepareCloseDropped(AppId, prepare.CmdId, "adoptionPending"), h.Posted[1]);
+        var close = Assert.Single(pump.Closes);
+        Assert.Equal(CloseOutcome.Dropped, close.Outcome);
+        Assert.Equal("adoptionPending", close.Reason);
+        Assert.False(close.AppFailed);
+        AppLifecycleState[] states = restart
+            ? [AppLifecycleState.Background, AppLifecycleState.Stopping, AppLifecycleState.Starting, AppLifecycleState.Foreground]
+            : [AppLifecycleState.Background, AppLifecycleState.Stopping, AppLifecycleState.NotRunning];
+        Assert.Equal(states, pump.States);
+        Assert.True(orphan.HasExited);
+        Assert.Equal(restart ? 1 : 0, h.Launcher.Starts.Count);
+        Assert.Single(pump.Stops);
+        Assert.Single(Navigations(h.Transport));
+        Assert.DoesNotContain(h.Log.Entries, e => e.Level is LogLevel.Warn or LogLevel.Error);
+        await pump.AssertQuiet();
+
+        // Past every host deadline: the stopped wait for hello gives no late cdpLost or pageNavigateFailed either.
+        Assert.DoesNotContain(h.Log.Entries, e => e.Level is LogLevel.Warn or LogLevel.Error);
+    }
+
+    /// <summary>
+    /// Ticket 12.12 (AD-14, R4): OK on the tile brings the adopted kiosk to <c>Foreground</c> while it still waits for <c>hello</c>;
+    /// a key then finds no PageRuntime, which is expected there, so <c>pageActionDropped</c> is <c>info</c> with
+    /// <c>reason: adoptionPending</c>. Once <c>hello</c> gives a ready session, the same drop is a warning again.
+    /// </summary>
+    [Fact]
+    public async Task ForeignDocument_key_while_waiting_for_hello_logs_the_dropped_action_as_info_and_after_hello_as_warn()
+    {
+        using var fresh = new FakeTransport();
+        var (h, pump, _) = await AdoptForeignWaitingForHello(fresh);
+        using var _h = h;
+
+        pump.Handle(new LaunchApp(AppId));
+        Assert.Equal(AppLifecycleState.Foreground, pump.State);
+        pump.Handle(new Action(ActionKind.Ok, ActionPhase.Press, ActionSource.Remote, 1));
+        pump.Handle(new Action(ActionKind.Down, ActionPhase.Press, ActionSource.Remote, 2));
+        Assert.Equal(2, pump.Actions.Count);
+        await Eventually(() => Entries(h, "pageActionDropped").Length == 2);
+
+        var window = Entries(h, "pageActionDropped");
+        Assert.All(window, e =>
+        {
+            Assert.Equal(LogLevel.Info, e.Level);
+            Assert.Equal("adoptionPending", e.Data!["reason"]);
+            Assert.Equal(4, e.Data.Count);
+        });
+        // Deliveries are fire-and-forget, so their entries may come in any order.
+        Assert.Equal(
+            pump.Actions.Select(a => (a.CmdId, a.Key)),
+            window.Select(e => ((long)e.Data!["cmdId"]!, (PageActionKey)e.Data["key"]!)).OrderBy(e => e.Item1));
+        Assert.Equal([PageActionKey.Ok, PageActionKey.Down], pump.Actions.Select(a => a.Key));
+        Assert.All(pump.Actions, a => Assert.True(a.AdoptionPending));
+        Assert.DoesNotContain(h.Log.Entries, e => e.Level is LogLevel.Warn or LogLevel.Error);
+
+        // The navigation commits and PageRuntime says hello: the page session is ready, so a later drop is a failure again.
+        h.Transport.ReleaseHeld();
+        await NavigateAndSettle(h.Transport, "L2");
+        h.Transport.PushBinding("__msBridge", HelloPayload);
+        await h.WaitSessionReady(1);
+        pump.Handle(new PageSessionReady(AppId));
+        pump.Handle(new Action(ActionKind.Up, ActionPhase.Press, ActionSource.Remote, 3));
+        await Eventually(() => Entries(h, "pageActionDropped").Length == 3);
+
+        var after = Entries(h, "pageActionDropped")[2];
+        Assert.Equal(LogLevel.Warn, after.Level);
+        Assert.Equal("noRuntime", after.Data!["reason"]);
+        Assert.Equal(PageActionKey.Up, (PageActionKey)after.Data["key"]!);
+        Assert.Equal(AppLifecycleState.Foreground, pump.State);
     }
 
     // ── Reconnect and Renew before the first hello ────────────────────────────

@@ -53,7 +53,7 @@ public class DevHarnessHostPortTests
     {
         var h = new Harness();
 
-        var exception = Record.Exception(() => h.Port.SendPrepareClose(new SendPagePrepareClose(5, AppId)));
+        var exception = Record.Exception(() => h.Port.SendPrepareClose(new SendPagePrepareClose(5, AppId, AppFailed: false, AdoptionPending: false)));
 
         Assert.Null(exception);
         Assert.Empty(h.Posted);

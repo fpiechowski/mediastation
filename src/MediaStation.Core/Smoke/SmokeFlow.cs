@@ -649,7 +649,7 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
         _closeCmdId = _nextCmdId++;
         _phaseDeadline = now + PrepareCloseTimeout;
         _wakeAt = _phaseDeadline;
-        return Emit(new SendPagePrepareClose(_closeCmdId, appId));
+        return Emit(new SendPagePrepareClose(_closeCmdId, appId, AppFailed: false, AdoptionPending: false));
     }
 
     /// <summary>Wynik <c>prepareClose</c> daje stop; przeglądarka, która padła w tej fazie, daje stop bez czekania, a już zapisany powód zostaje.</summary>
@@ -716,7 +716,7 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
 
     // ── Pomocnicze ────────────────────────────────────────────────────────────
 
-    private SendPageAction Ok() => new(_nextCmdId++, appId, PageActionKey.Ok);
+    private SendPageAction Ok() => new(_nextCmdId++, appId, PageActionKey.Ok, AdoptionPending: false);
 
     /// <summary>Krok z komendami i terminem, gdy ten zmienił się od poprzedniego kroku.</summary>
     private SmokeFlowStep Emit(params Command[] commands) => new(commands, Announce(), null);

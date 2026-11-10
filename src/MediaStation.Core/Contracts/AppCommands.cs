@@ -34,8 +34,12 @@ public sealed record RenewSession(long CmdId, string AppId) : Command(CmdId);
 /// <summary>
 /// Komenda dostarczenia strzałki albo OK do strony aplikacji <c>web</c> na pierwszym planie (AD-7, AD-8), fire-and-forget:
 /// bez <see cref="CommandCompleted"/> i <see cref="CommandFailed"/>, bez bufora i bez ponawiania. Wynik zostaje w logu hosta.
+/// <see cref="AdoptionPending"/> is true when the app was adopted and no <see cref="PageSessionReady"/> has come since: the page may
+/// not answer yet, so a delivery that finds no page is expected there and the host logs it as <c>info</c> with
+/// <c>reason: adoptionPending</c> (<see cref="PageDropReasons.AdoptionPending"/>, AD-14); the host never reads the tile state itself (AD-10).
+/// Every sender sets the field explicitly, and the contract (AD-16) requires it.
 /// </summary>
-public sealed record SendPageAction(long CmdId, string AppId, PageActionKey Key) : Command(CmdId);
+public sealed record SendPageAction(long CmdId, string AppId, PageActionKey Key, [property: JsonRequired] bool AdoptionPending) : Command(CmdId);
 
 /// <summary>
 /// Komenda dostarczenia Back do strony aplikacji <c>web</c> na pierwszym planie (AD-7, AD-8), fire-and-forget jak
@@ -57,9 +61,27 @@ public sealed record SendPagePause(long CmdId, string AppId) : Command(CmdId);
 /// <see cref="Command.CmdId"/>, a ich brak rozstrzyga termin w Orchestratorze.
 /// <see cref="AppFailed"/> is true when the close started in <c>Failed</c>: the page session may already be gone, so a failed
 /// delivery is expected there and the host logs it as <c>info</c> (AD-14); the host never reads the tile state itself (AD-10).
-/// The C# default keeps other senders (<c>SmokeFlow</c>) unchanged, while the contract (AD-16) requires the field like every other one.
+/// <see cref="AdoptionPending"/> is true when the close started while the adoption still waited for the page (no
+/// <see cref="PageSessionReady"/> since the adoption, and not <c>Failed</c>): a delivery that finds no page is logged as <c>info</c>
+/// with <c>reason: adoptionPending</c> (<see cref="PageDropReasons.AdoptionPending"/>), also in <see cref="PagePrepareCloseDropped"/>.
+/// <see cref="AppFailed"/> wins, so both are never true. Every sender sets both fields explicitly, and the contract (AD-16) requires them.
 /// </summary>
-public sealed record SendPagePrepareClose(long CmdId, string AppId, [property: JsonRequired] bool AppFailed = false) : Command(CmdId);
+public sealed record SendPagePrepareClose(
+    long CmdId,
+    string AppId,
+    [property: JsonRequired] bool AppFailed,
+    [property: JsonRequired] bool AdoptionPending) : Command(CmdId);
+
+/// <summary>Reasons of an undelivered page command that the host and the Orchestrator loop share (AD-14).</summary>
+public static class PageDropReasons
+{
+    /// <summary>
+    /// The page was not reached while the adoption waited for it (<see cref="SendPageAction.AdoptionPending"/>,
+    /// <see cref="SendPagePrepareClose.AdoptionPending"/>): it stands for <c>noSession</c>, <c>noChannel</c>, <c>noRuntime</c>
+    /// and <c>sendFailed</c>, and its entries are <c>info</c>.
+    /// </summary>
+    public const string AdoptionPending = "adoptionPending";
+}
 
 /// <summary>
 /// Baza komend WindowManagera, jedynego kodu zmieniającego widoczność, Z-order i foreground okien (AD-15).

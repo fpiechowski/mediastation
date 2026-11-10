@@ -89,7 +89,7 @@ public class MissingHostPortTests
         var posted = new List<IOrchestratorMessage>();
         var port = new MissingHostPort(log, posted.Add);
 
-        var exception = Record.Exception(() => port.SendAction(new SendPageAction(5, "netflix", PageActionKey.Ok)));
+        var exception = Record.Exception(() => port.SendAction(new SendPageAction(5, "netflix", PageActionKey.Ok, AdoptionPending: false)));
 
         Assert.Null(exception);
         Assert.Empty(posted);
@@ -131,7 +131,7 @@ public class MissingHostPortTests
         var posted = new List<IOrchestratorMessage>();
         var port = new MissingHostPort(log, posted.Add);
 
-        var exception = Record.Exception(() => port.SendPrepareClose(new SendPagePrepareClose(5, "netflix")));
+        var exception = Record.Exception(() => port.SendPrepareClose(new SendPagePrepareClose(5, "netflix", AppFailed: false, AdoptionPending: false)));
 
         Assert.Null(exception);
         Assert.Empty(posted);

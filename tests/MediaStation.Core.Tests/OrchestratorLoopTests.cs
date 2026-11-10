@@ -708,11 +708,14 @@ public class OrchestratorLoopTests
     /// <summary>
     /// Wpis <c>closeResolved</c> poprzedza <c>StopApp</c> tego kroku, a jego poziom mówi, czy strona zawiodła (AD-14).
     /// A close from <c>Failed</c> logs <c>dropped</c> as <c>info</c> (no live page session is expected there), while <c>timeout</c> stays a warning.
+    /// Ticket 12.12: so does a drop with <c>reason: adoptionPending</c>, which the host gives only while the adoption waits for the page.
     /// </summary>
     [Theory]
     [InlineData("ready", "Info", null, false)]
     [InlineData("dropped", "Warn", "noSession", false)]
     [InlineData("dropped", "Warn", "noChannel", false)]
+    [InlineData("dropped", "Info", "adoptionPending", false)]
+    [InlineData("dropped", "Warn", "noRuntime", false)]
     [InlineData("cdpLost", "Warn", "cdpLost", false)]
     [InlineData("timeout", "Warn", null, false)]
     [InlineData("ready", "Info", null, true)]

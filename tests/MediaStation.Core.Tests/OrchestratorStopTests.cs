@@ -48,7 +48,7 @@ public class OrchestratorStopTests
         Assert.Collection(
             result.Commands,
             command => Assert.Equal(new UnmuteProcessTree(18, 4321), command),
-            command => Assert.Equal(new SendPagePrepareClose(20, "netflix"), command),
+            command => Assert.Equal(new SendPagePrepareClose(20, "netflix", AppFailed: false, AdoptionPending: false), command),
             command => Assert.Equal(new ScheduleTimer(21, 3, "close", T0.AddSeconds(3)), command),
             command => Assert.Equal(new ScheduleTimer(22, 4, "netflix", T0.AddSeconds(45)), command));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
@@ -114,7 +114,7 @@ public class OrchestratorStopTests
         Assert.Collection(
             result.Commands,
             command => Assert.Equal(new UnmuteProcessTree(18, 4321), command),
-            command => Assert.Equal(new SendPagePrepareClose(20, "netflix"), command),
+            command => Assert.Equal(new SendPagePrepareClose(20, "netflix", AppFailed: false, AdoptionPending: false), command),
             command => Assert.Equal(new ScheduleTimer(21, 3, "close", T0.AddSeconds(3)), command),
             command => Assert.Equal(new ScheduleTimer(22, 4, "netflix", T0.AddSeconds(45)), command));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);

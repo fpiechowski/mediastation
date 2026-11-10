@@ -612,12 +612,25 @@ public class CoreMessageContractTests
     [Fact]
     public void Send_page_action_command_envelope_round_trips_with_key_in_camel_case()
     {
-        var command = new SendPageAction(9, "netflix", PageActionKey.Left);
+        var command = new SendPageAction(9, "netflix", PageActionKey.Left, AdoptionPending: false);
+        var pending = new SendPageAction(10, "netflix", PageActionKey.Ok, AdoptionPending: true);
 
         var json = ContractJson.SerializeEnvelope<Command>(command);
+        var pendingJson = ContractJson.SerializeEnvelope<Command>(pending);
 
-        Assert.Equal("""{"v":1,"type":"sendPageAction","payload":{"cmdId":9,"appId":"netflix","key":"left"}}""", json);
+        Assert.Equal("""{"v":1,"type":"sendPageAction","payload":{"cmdId":9,"appId":"netflix","key":"left","adoptionPending":false}}""", json);
+        Assert.Equal("""{"v":1,"type":"sendPageAction","payload":{"cmdId":10,"appId":"netflix","key":"ok","adoptionPending":true}}""", pendingJson);
         Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
+        Assert.Equal(pending, ContractJson.DeserializeEnvelope<Command>(pendingJson));
+    }
+
+    /// <summary>Ticket 12.12 (F2.19): <c>adoptionPending</c> is required, so a sender cannot fall back to the warning by leaving it out.</summary>
+    [Fact]
+    public void Send_page_action_without_adoption_pending_is_rejected()
+    {
+        var json = """{"v":1,"type":"sendPageAction","payload":{"cmdId":9,"appId":"netflix","key":"left"}}""";
+
+        Assert.Throws<JsonException>(() => ContractJson.DeserializeEnvelope<Command>(json));
     }
 
     [Fact]
@@ -690,22 +703,29 @@ public class CoreMessageContractTests
     [Fact]
     public void Send_page_prepare_close_command_envelope_round_trips()
     {
-        var command = new SendPagePrepareClose(9, "netflix");
-        var fromFailed = new SendPagePrepareClose(10, "netflix", AppFailed: true);
+        var command = new SendPagePrepareClose(9, "netflix", AppFailed: false, AdoptionPending: false);
+        var fromFailed = new SendPagePrepareClose(10, "netflix", AppFailed: true, AdoptionPending: false);
+        var pending = new SendPagePrepareClose(11, "netflix", AppFailed: false, AdoptionPending: true);
 
         var json = ContractJson.SerializeEnvelope<Command>(command);
         var failedJson = ContractJson.SerializeEnvelope<Command>(fromFailed);
+        var pendingJson = ContractJson.SerializeEnvelope<Command>(pending);
 
-        Assert.Equal("""{"v":1,"type":"sendPagePrepareClose","payload":{"cmdId":9,"appId":"netflix","appFailed":false}}""", json);
-        Assert.Equal("""{"v":1,"type":"sendPagePrepareClose","payload":{"cmdId":10,"appId":"netflix","appFailed":true}}""", failedJson);
+        Assert.Equal("""{"v":1,"type":"sendPagePrepareClose","payload":{"cmdId":9,"appId":"netflix","appFailed":false,"adoptionPending":false}}""", json);
+        Assert.Equal("""{"v":1,"type":"sendPagePrepareClose","payload":{"cmdId":10,"appId":"netflix","appFailed":true,"adoptionPending":false}}""", failedJson);
+        Assert.Equal("""{"v":1,"type":"sendPagePrepareClose","payload":{"cmdId":11,"appId":"netflix","appFailed":false,"adoptionPending":true}}""", pendingJson);
         Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
         Assert.Equal(fromFailed, ContractJson.DeserializeEnvelope<Command>(failedJson));
+        Assert.Equal(pending, ContractJson.DeserializeEnvelope<Command>(pendingJson));
     }
 
-    [Fact]
-    public void Send_page_prepare_close_without_app_failed_is_rejected()
+    [Theory]
+    [InlineData("""{"cmdId":9,"appId":"netflix","adoptionPending":false}""")]
+    [InlineData("""{"cmdId":9,"appId":"netflix","appFailed":false}""")]
+    [InlineData("""{"cmdId":9,"appId":"netflix"}""")]
+    public void Send_page_prepare_close_without_app_failed_or_adoption_pending_is_rejected(string payload)
     {
-        var json = """{"v":1,"type":"sendPagePrepareClose","payload":{"cmdId":9,"appId":"netflix"}}""";
+        var json = $$"""{"v":1,"type":"sendPagePrepareClose","payload":{{payload}}}""";
 
         Assert.Throws<JsonException>(() => ContractJson.DeserializeEnvelope<Command>(json));
     }
@@ -1048,13 +1068,13 @@ public class CoreMessageContractTests
     [InlineData("stop-app.schema.json", "StopApp", "cmdId,appId")]
     [InlineData("probe-existing.schema.json", "ProbeExisting", "cmdId,appId")]
     [InlineData("renew-session.schema.json", "RenewSession", "cmdId,appId")]
-    [InlineData("send-page-action.schema.json", "SendPageAction", "cmdId,appId,key")]
+    [InlineData("send-page-action.schema.json", "SendPageAction", "cmdId,appId,key,adoptionPending")]
     [InlineData("page-action.schema.json", "PageAction", "key")]
     [InlineData("send-page-back.schema.json", "SendPageBack", "cmdId,appId")]
     [InlineData("page-back-answered.schema.json", "PageBackAnswered", "appId,cmdId,handled")]
     [InlineData("page-back-result.schema.json", "PageBackResult", "handled")]
     [InlineData("send-page-pause.schema.json", "SendPagePause", "cmdId,appId")]
-    [InlineData("send-page-prepare-close.schema.json", "SendPagePrepareClose", "cmdId,appId,appFailed")]
+    [InlineData("send-page-prepare-close.schema.json", "SendPagePrepareClose", "cmdId,appId,appFailed,adoptionPending")]
     [InlineData("page-close-ready.schema.json", "PageCloseReady", "appId,cmdId")]
     [InlineData("page-prepare-close-dropped.schema.json", "PagePrepareCloseDropped", "appId,cmdId,reason")]
     [InlineData("page-pause-answered.schema.json", "PagePauseAnswered", "appId,cmdId,paused,position")]

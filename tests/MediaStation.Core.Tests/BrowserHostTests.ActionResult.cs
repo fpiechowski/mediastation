@@ -13,7 +13,7 @@ public partial class BrowserHostTests
     private static string ActionResult(string id, string target) =>
         $$$"""{"v":1,"type":"actionResult","id":"{{{id}}}","payload":{"target":"{{{target}}}"}}""";
 
-    private static SendPageAction SendOk(long cmdId = 21) => new(cmdId, AppId, PageActionKey.Ok);
+    private static SendPageAction SendOk(long cmdId = 21) => new(cmdId, AppId, PageActionKey.Ok, AdoptionPending: false);
 
     // ── Contract ──────────────────────────────────────────────────────────────
 

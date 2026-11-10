@@ -274,7 +274,7 @@ public partial class SmokeFlowTests
         AssertSent(run, Ok(7));
 
         run.Advance(SmokeFlow.PauseAttempts * SmokeFlow.PauseTimeout);
-        AssertSent(run, Ok(8), Ok(9), new SendPagePrepareClose(10, AppId));
+        AssertSent(run, Ok(8), Ok(9), new SendPagePrepareClose(10, AppId, AppFailed: false, AdoptionPending: false));
         run.Handle(new PageCloseReady(AppId, 10));
 
         var report = FailedAndStopped(run, "pauseTimeout");
@@ -405,7 +405,7 @@ public partial class SmokeFlowTests
         var run = ToWatchingWithoutGate();
         run.Handle(Media(0, keySystem: null));
         run.Handle(Playback(PagePlaybackState.Error));
-        AssertSent(run, new SendPagePrepareClose(7, AppId));
+        AssertSent(run, new SendPagePrepareClose(7, AppId, AppFailed: false, AdoptionPending: false));
 
         AssertNothing(run, run.Handle(Media(0)));
         run.Handle(new PageCloseReady(AppId, 7));

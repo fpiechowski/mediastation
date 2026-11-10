@@ -16,7 +16,7 @@ public partial class BrowserHostTests
     private static string FixtureExpression() =>
         File.ReadAllText(Path.Combine(RepoRoot(), "tools", "fixtures", "page-deliver-expression.txt")).Trim();
 
-    private static SendPageAction SendUp(long cmdId = 21) => new(cmdId, AppId, PageActionKey.Up);
+    private static SendPageAction SendUp(long cmdId = 21, bool adoptionPending = false) => new(cmdId, AppId, PageActionKey.Up, adoptionPending);
 
     /// <summary>Start doprowadzony do gotowej sesji: okno i <see cref="CommandCompleted"/>.</summary>
     private static async Task Started(Harness h)
@@ -137,7 +137,7 @@ public partial class BrowserHostTests
 
         for (var i = 0; i < keys.Length; i++)
         {
-            h.Host.SendAction(new SendPageAction(100 + i, AppId, keys[i]));
+            h.Host.SendAction(new SendPageAction(100 + i, AppId, keys[i], AdoptionPending: false));
 
             // Wysyłka startuje na wątku wołającego: po powrocie wiadomość już jest w transporcie.
             Assert.Equal(i + 1, Evaluates(h.Transport).Length);
@@ -157,7 +157,7 @@ public partial class BrowserHostTests
         h.Transport.HoldMethod = EvaluateMethod;
 
         h.Host.SendAction(SendUp(21));
-        h.Host.SendAction(new SendPageAction(22, AppId, PageActionKey.Down));
+        h.Host.SendAction(new SendPageAction(22, AppId, PageActionKey.Down, AdoptionPending: false));
 
         Assert.Equal(["up", "down"], Evaluates(h.Transport).Select(KeyOf));
         await Task.Delay(50, Ct);
@@ -621,7 +621,8 @@ public partial class BrowserHostTests
 
     // ── Story 7.19: `prepareClose` ────────────────────────────────────────────
 
-    private static SendPagePrepareClose SendPrepareCloseCommand(long cmdId = 21, bool appFailed = false) => new(cmdId, AppId, appFailed);
+    private static SendPagePrepareClose SendPrepareCloseCommand(long cmdId = 21, bool appFailed = false, bool adoptionPending = false) =>
+        new(cmdId, AppId, appFailed, adoptionPending);
 
     /// <summary>A close from <c>Failed</c> expects no live page session, so its drop is <c>info</c>; otherwise it is a warning (AD-14).</summary>
     private static LogLevel DropLevel(bool appFailed) => appFailed ? LogLevel.Info : LogLevel.Warn;
@@ -893,5 +894,123 @@ public partial class BrowserHostTests
 
         await AssertLostExactlyAtTheDeadline(h, reloadAt, posted: 3);
         Assert.Equal(0, h.SessionReadyCount);
+    }
+
+    // ── Ticket 12.12: adoptionPending ─────────────────────────────────────────
+
+    /// <summary>
+    /// Arranges a delivery that ends in <paramref name="result"/>: no start (<c>noSession</c>), a CDP outage (<c>noChannel</c>), a CDP error
+    /// reply (<c>sendFailed</c>) or the page's reply to <c>Runtime.evaluate</c>. Returns the number of host facts posted before the delivery.
+    /// </summary>
+    private static async Task<int> ArrangeDelivery(Harness h, string result)
+    {
+        if (result == "noSession")
+        {
+            return 0;
+        }
+
+        if (result == "noChannel")
+        {
+            h.Reconnects.Enqueue(new FakeTransport());
+            await Started(h);
+            await Drop(h, h.Transport);
+            return h.Posted.Count;
+        }
+
+        await Started(h);
+        if (result == "sendFailed")
+        {
+            h.Transport.FailMethod = EvaluateMethod;
+        }
+        else
+        {
+            h.Transport.EvaluateResult = result switch
+            {
+                "noRuntime" => EvaluateNull,
+                "exception" => """{"result":{"type":"object","subtype":"error"},"exceptionDetails":{"text":"tajna"}}""",
+                "unexpected" => EvaluateString("tajna"),
+                _ => EvaluateString(result),
+            };
+        }
+
+        return h.Posted.Count;
+    }
+
+    /// <summary>
+    /// With <c>adoptionPending</c> a key that does not reach the page is <c>info</c> with <c>reason: adoptionPending</c>, while an answer of a
+    /// live page keeps its warning and its reason; without the flag every drop is a warning as before (AD-14).
+    /// </summary>
+    [Theory]
+    [InlineData("noSession", true, "Info", "adoptionPending")]
+    [InlineData("noChannel", true, "Info", "adoptionPending")]
+    [InlineData("noRuntime", true, "Info", "adoptionPending")]
+    [InlineData("sendFailed", true, "Info", "adoptionPending")]
+    [InlineData("version", true, "Warn", "version")]
+    [InlineData("error", true, "Warn", "error")]
+    [InlineData("exception", true, "Warn", "exception")]
+    [InlineData("unexpected", true, "Warn", "unexpected")]
+    [InlineData("unhandled", true, "Warn", "unhandled")]
+    [InlineData("invalid", true, "Warn", "invalid")]
+    [InlineData("duplicate", true, "Warn", "duplicate")]
+    [InlineData("noSession", false, "Warn", "noSession")]
+    [InlineData("noChannel", false, "Warn", "noChannel")]
+    [InlineData("noRuntime", false, "Warn", "noRuntime")]
+    [InlineData("sendFailed", false, "Warn", "sendFailed")]
+    public async Task Action_drop_with_adoption_pending_is_info_only_when_the_page_was_not_reached(string result, bool adoptionPending, string level, string reason)
+    {
+        using var h = new Harness();
+        var posted = await ArrangeDelivery(h, result);
+
+        h.Host.SendAction(SendUp(adoptionPending: adoptionPending));
+        var dropped = await WaitDropped(h, 21);
+
+        Assert.Equal(level, dropped.Level.ToString());
+        Assert.Equal(reason, DropReason(dropped));
+        Assert.Equal(AppId, dropped.Data!["appId"]);
+        Assert.Equal(PageActionKey.Up, (PageActionKey)dropped.Data["key"]!);
+        Assert.Equal(4, dropped.Data.Count);
+        Assert.DoesNotContain(dropped.Data.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
+        await Task.Delay(50, Ct);
+        Assert.Equal(posted, h.Posted.Count);
+    }
+
+    /// <summary>
+    /// With <c>adoptionPending</c> a <c>prepareClose</c> that does not reach the page is <c>info</c> with <c>reason: adoptionPending</c> in the entry
+    /// and the Event; an answer of a live page keeps its warning and reason; <c>appFailed</c> wins and keeps the reason of 12.7 (AD-14).
+    /// </summary>
+    [Theory]
+    [InlineData("noSession", false, true, "Info", "adoptionPending")]
+    [InlineData("noChannel", false, true, "Info", "adoptionPending")]
+    [InlineData("noRuntime", false, true, "Info", "adoptionPending")]
+    [InlineData("sendFailed", false, true, "Info", "adoptionPending")]
+    [InlineData("version", false, true, "Warn", "version")]
+    [InlineData("error", false, true, "Warn", "error")]
+    [InlineData("exception", false, true, "Warn", "exception")]
+    [InlineData("unexpected", false, true, "Warn", "unexpected")]
+    [InlineData("unhandled", false, true, "Warn", "unhandled")]
+    [InlineData("invalid", false, true, "Warn", "invalid")]
+    [InlineData("duplicate", false, true, "Warn", "duplicate")]
+    [InlineData("noSession", false, false, "Warn", "noSession")]
+    [InlineData("noChannel", false, false, "Warn", "noChannel")]
+    [InlineData("noRuntime", false, false, "Warn", "noRuntime")]
+    [InlineData("sendFailed", false, false, "Warn", "sendFailed")]
+    [InlineData("noChannel", true, false, "Info", "noChannel")]
+    [InlineData("noChannel", true, true, "Info", "noChannel")]
+    [InlineData("version", true, true, "Info", "version")]
+    public async Task Prepare_close_drop_with_adoption_pending_is_info_only_when_the_page_was_not_reached(
+        string result, bool appFailed, bool adoptionPending, string level, string reason)
+    {
+        using var h = new Harness();
+        await ArrangeDelivery(h, result);
+
+        h.Host.SendPrepareClose(SendPrepareCloseCommand(appFailed: appFailed, adoptionPending: adoptionPending));
+        var dropped = await WaitPrepareCloseDropped(h, 21);
+        await Eventually(() => h.Posted.OfType<PagePrepareCloseDropped>().Any());
+
+        Assert.Equal(level, dropped.Level.ToString());
+        Assert.Equal(reason, DropReason(dropped));
+        Assert.Equal(3, dropped.Data!.Count);
+        Assert.DoesNotContain(dropped.Data.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
+        Assert.Equal(new PagePrepareCloseDropped(AppId, 21, reason), Assert.Single(h.Posted.OfType<PagePrepareCloseDropped>()));
     }
 }

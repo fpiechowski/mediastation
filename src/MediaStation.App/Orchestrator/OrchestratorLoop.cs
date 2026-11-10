@@ -203,7 +203,8 @@ public sealed class OrchestratorLoop : IDisposable
     /// The <c>closeResolved</c> entry: a page that does not answer in time is always a warning, and an unreachable page is a warning
     /// unless the close started in <c>Failed</c> (<see cref="CloseResolved.AppFailed"/>), where no live page session is expected and
     /// the failure already has its own entry (<c>cdpLost</c> or <c>pageMessageRejected</c> on warn; <c>processExited</c> and
-    /// <c>appStateChanged</c> to <c>failed</c>) (AD-14). Only an undelivered prepare carries <c>reason</c>.
+    /// <c>appStateChanged</c> to <c>failed</c>) (AD-14), or the host reported <c>reason: adoptionPending</c>, which it gives only while
+    /// the adoption waits for the page (ticket 12.12). Only an undelivered prepare carries <c>reason</c>.
     /// </summary>
     private void LogCloseResolved(CloseResolved close)
     {
@@ -218,7 +219,8 @@ public sealed class OrchestratorLoop : IDisposable
             data["reason"] = close.Reason;
         }
 
-        if (close.Outcome == CloseOutcome.Timeout || (close.Outcome == CloseOutcome.Dropped && !close.AppFailed))
+        var expectedDrop = close.AppFailed || close.Reason == PageDropReasons.AdoptionPending;
+        if (close.Outcome == CloseOutcome.Timeout || (close.Outcome == CloseOutcome.Dropped && !expectedDrop))
         {
             _log.Warn(Src, "closeResolved", data);
         }

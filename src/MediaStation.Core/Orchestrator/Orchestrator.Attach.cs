@@ -115,6 +115,9 @@ public sealed partial class Orchestrator
         app.Hwnd = hwnd;
         app.RootPid = rootPid;
         app.State = AppLifecycleState.Background;
+
+        // The adopted page has not answered yet: until PageSessionReady its unreachable page is expected (ticket 12.12, AD-14).
+        app.AdoptionPending = app.Type == AppType.Web;
         var commands = app.Type == AppType.Web ? BeginLeave(app, sendPause: false) : HideCommands(app);
         if (!AnotherAppIsActive(app))
         {

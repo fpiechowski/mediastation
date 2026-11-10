@@ -357,6 +357,15 @@ public sealed partial class Orchestrator
         /// znika też przy stopie z <c>Failed</c> i przy <see cref="ProcessExited"/> w <c>Failed</c>.
         /// </summary>
         public bool LateWindowExpected { get; set; }
+
+        /// <summary>
+        /// Ticket 12.12 (AD-10, AD-14): a <c>web</c> app was adopted and no <see cref="PageSessionReady"/> has come since, so its page may
+        /// not answer yet (the wait for <c>hello</c> after the one <c>Page.navigate</c>, the adoption question, the DW-56 reload).
+        /// It rides in <see cref="SendPageAction"/> and <see cref="SendPagePrepareClose"/>, where the host logs a page it cannot reach as
+        /// <c>info</c>. Set in <see cref="OnAdopt"/>; cleared by <see cref="OnPageSessionReady"/> in any state, by <see cref="OnStop"/> and by
+        /// <see cref="EnterFailed"/>.
+        /// </summary>
+        public bool AdoptionPending { get; set; }
     }
 
     /// <summary>
