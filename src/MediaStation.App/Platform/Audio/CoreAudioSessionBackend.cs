@@ -174,7 +174,17 @@ internal sealed unsafe class CoreAudioSessionBackend : IAudioSessionBackend
         var iid = typeof(IAudioSessionManager2).GUID;
         device.Activate(&iid, CLSCTX.CLSCTX_ALL, null, out var activated);
         var manager = (IAudioSessionManager2)activated;
-        manager.RegisterSessionNotification(_sessionWatcher);
+        try
+        {
+            manager.RegisterSessionNotification(_sessionWatcher);
+        }
+        catch
+        {
+            // Menedżer nie trafia do pamięci, więc nikt inny go nie zwolni (DW-174).
+            Marshal.ReleaseComObject(manager);
+            throw;
+        }
+
         return manager;
     }
 

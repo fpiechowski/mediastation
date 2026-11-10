@@ -535,6 +535,9 @@ function Invoke-Phase {
     $childArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-MediaStation', $Exe, '-Service', $Service, '-EvidenceDir', $dir)
     if ($Phase -in @('tracer', 'reconnect')) { $childArgs += @('-AppId', $AppId, '-CdpPort', [string]$CdpPort) }
     if ($Phase -eq 'reconnect') { $childArgs += @('-ReconnectTimeoutSeconds', [string]$ReconnectTimeout) }
+    # Every phase waits for foreground.lock (DW-143), 240 min by default; within the phase timeout instead, so a held lock ends the
+    # phase with its own `VERDICT could not run` (exit 2, in the phase's FAIL lines) and not with a kill as "timed out".
+    $childArgs += @('-LockWaitMinutes', [string]([Math]::Max(1, $PhaseTimeoutMinutes - 2)))
     $stdoutPath = Join-Path $dir 'output.stdout.tmp'
     $stderrPath = Join-Path $dir 'output.stderr.tmp'
 

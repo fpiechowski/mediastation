@@ -18,8 +18,11 @@ const PLACEHOLDER_TITLES = ['Film z modelu', 'Serial z modelu', 'Odcinek jeden',
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 /** Session ids made of zeros with a two-digit counter, as in player-model.fixture.ts. */
 const ALLOWED_UUID = /^00000000-0000-4000-8000-0000000000\d{2}$/;
-/** A key ending in `title` (any case: `title`, `episodeTitle`), bare or quoted as in a pasted JSON result, with a string value. */
-const TITLE = /(['"]?)\b\w*title\1\s*:\s*(['"`])(.*?)\2/gi;
+/**
+ * A key ending in `title`, `name`, `synopsis` or `description` (any case: `episodeTitle`, `seriesName`), bare or quoted as in a
+ * pasted JSON result, with a string value: the text of a real title lives under such keys, so the value has to be a placeholder.
+ */
+const TITLE = /(['"]?)\b\w*(?:title|name|synopsis|description)\1\s*:\s*(['"`])(.*?)\2/gi;
 /** Keys of the account and the device that no model of a title needs. */
 const ACCOUNT_KEY = /profile|guid|\besn\b/i;
 const EIGHT_DIGITS = /(?<!\d)\d{8}(?!\d)/g;
@@ -78,8 +81,15 @@ describe('fixture-ts-guard: the rules themselves', () => {
     expect(findProblems("const episode = { episodeTitle: 'Prawdziwy Film' };")).toEqual(['title "Prawdziwy Film"']);
   });
 
+  it('rejects real text under a name, synopsis or description key', () => {
+    expect(findProblems("const show = { seriesName: 'Prawdziwy Serial' };")).toEqual(['title "Prawdziwy Serial"']);
+    expect(findProblems('const show = {"synopsis": "Prawdziwy opis odcinka"};')).toEqual(['title "Prawdziwy opis odcinka"']);
+    expect(findProblems("const show = { description: 'Prawdziwy opis' };")).toEqual(['title "Prawdziwy opis"']);
+    expect(findProblems("const episode = { episodeName: 'Odcinek jeden' };")).toEqual([]);
+  });
+
   it('rejects the keys of the account and the device', () => {
-    expect(findProblems("const a = { profileName: 'x' };")).toEqual(['account key profile']);
+    expect(findProblems("const a = { profileName: 'x' };")).toEqual(['title "x"', 'account key profile']);
     expect(findProblems("const a = { guid: 'x' };")).toEqual(['account key guid']);
     expect(findProblems("const a = { esn: 'x' };")).toEqual(['account key esn']);
   });

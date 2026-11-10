@@ -98,6 +98,8 @@ function New-Sim {
         panel = $false; insetRings = 0; panelRing = $null; opens = $true; closes = $true; ringColumn = 'subtitle'; panelOk = 0; afterBack = -1; panelStopped = 0
         # `selectedLast`: the subtitle selection is the last item of its column; `controlsInDom`: the idle controls never leave the DOM.
         selectedLast = $false; controlsInDom = $false
+        # `probeFailsAfterStop`: Get-WatchProbe throws once a panel stop is thrown, so the step cannot tell the panel state.
+        probeFailsAfterStop = $false
         targets = New-Object System.Collections.Generic.List[string]
         backs = New-Object System.Collections.Generic.List[bool]
         evidence = New-Object System.Collections.Generic.List[string]
@@ -176,7 +178,7 @@ function Wait-For {
 }
 function Test-Near { param([double]$Value, [double]$Target, [double]$Tolerance) return [math]::Abs($Value - $Target) -le $Tolerance }
 function Test-TimeGrows { param([double]$From, [double]$Seconds = 5) return -not $script:sim.paused }
-function Get-WatchProbe { $s = $script:sim; return [pscustomobject]@{ paused = $s.paused; t = $s.t; readyState = 4; rings = $s.rings; insetRings = $s.insetRings; panel = $s.panel; panelRing = $s.panelRing; keydown = $s.keydown } }
+function Get-WatchProbe { $s = $script:sim; if ($s.probeFailsAfterStop -and $null -ne $script:watchPanel) { throw 'simulated: the probe failed after the stop' }; return [pscustomobject]@{ paused = $s.paused; t = $s.t; readyState = 4; rings = $s.rings; insetRings = $s.insetRings; panel = $s.panel; panelRing = $s.panelRing; keydown = $s.keydown } }
 function Invoke-PageEvaluate {
     param([string]$Expression)
     $s = $script:sim
@@ -375,7 +377,33 @@ $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.
 $ok = (Test-PanelStop -Result $r -At 'watch-keys-panel-back' -Problem 'watch-keys-panel-back: within 3 s the panel is still there*')
 $ok = $ok -and $sim.afterBack -ge 0 -and $sim.actions.Count -eq $sim.afterBack -and $sim.panelOk -eq 0 -and $sim.backs.Count -eq 1
 $ok = $ok -and $null -eq $stopped[0].returnPresses -and "$($stopped[0].returnSkipped)".Length -gt 0 -and $null -ne $stopped[0].exitOffset
+# Left within 10 s of t0: the panel's problem alone.
+$ok = $ok -and $sim.problems.Count -eq 1 -and [math]::Abs([double]$stopped[0].exitOffset) -le 10
 Report -Name 'panel-stays-open' -Ok $ok -Detail $why
+
+# The panel stays open and Back moved the player 20 s on (a problem of its own): no way back, so one more problem names where it
+# was left, more than 10 s from t0.
+$sim = New-Sim
+$sim.closes = $false
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'back') { $Sim.t += 20 } }
+$r = Invoke-Step
+$stopped = @(Get-Records 'watch-keys-stopped')
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', keys after Back $($sim.actions.Count - $sim.afterBack), stopped $($stopped.Count), exitOffset $(if ($stopped.Count) { $stopped[0].exitOffset })"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-panel-back' -Problem 'watch-keys-panel-back: within 3 s the panel is still there*')
+$ok = $ok -and $sim.actions.Count -eq $sim.afterBack -and $sim.problems.Count -eq 3 -and @($sim.problems | Where-Object { $_ -like 'watch-keys-panel-back: t went from *' }).Count -eq 1 -and @($sim.problems | Where-Object { $_ -like 'watch-keys-stopped: left * s from t0 with the panel open, so no way back' }).Count -eq 1
+$ok = $ok -and $null -eq $stopped[0].returnPresses -and [math]::Abs([double]$stopped[0].exitOffset) -gt 10
+Report -Name 'panel-stays-open-far' -Ok $ok -Detail $why
+
+# The probe fails right after the stop: the panel state is unknown, so it counts as open and no arrow goes to the page.
+$sim = New-Sim
+$sim.closes = $false
+$sim.probeFailsAfterStop = $true
+$r = Invoke-Step
+$stopped = @(Get-Records 'watch-keys-stopped')
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', keys after Back $($sim.actions.Count - $sim.afterBack), returnSkipped '$(if ($stopped.Count) { $stopped[0].returnSkipped })'"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-panel-back' -Problem 'watch-keys-panel-back: within 3 s the panel is still there*')
+$ok = $ok -and $sim.actions.Count -eq $sim.afterBack -and $sim.problems.Count -eq 1 -and "$($stopped[0].returnSkipped)" -like 'the panel state is unknown*' -and $null -eq $stopped[0].returnPresses -and $null -eq $stopped[0].exitOffset
+Report -Name 'panel-state-unknown' -Ok $ok -Detail $why
 
 # The inset ring opens on an audio item instead of the subtitle selection.
 $sim = New-Sim
@@ -431,7 +459,7 @@ $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.
 $ok = $null -eq $r.thrown -and $r.ran -eq $true -and $sim.problems.Count -eq 0 -and $down.Count -eq 1 -and $down[0].controlsHidden -eq $false
 Report -Name 'controls-in-dom' -Ok $ok -Detail $why
 
-$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'panel-not-opened', 'panel-stays-open', 'panel-ring-off', 'panel-click-stopped', 'panel-guard-unreadable', 'panel-closed-in-walk', 'panel-selected-last', 'controls-in-dom'
+$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'panel-not-opened', 'panel-stays-open', 'panel-stays-open-far', 'panel-state-unknown', 'panel-ring-off', 'panel-click-stopped', 'panel-guard-unreadable', 'panel-closed-in-walk', 'panel-selected-last', 'controls-in-dom'
 if ($BreakCase.Length -gt 0 -and $names -cnotcontains $BreakCase) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
 
 if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }

@@ -215,6 +215,8 @@ function Save-Screenshot {
     $dpiBefore = [IntPtr]::Zero
     try {
         $dpiBefore = $native::SetThreadDpiAwarenessContext([IntPtr](-4))
+        # Zero is a failed call: the capture would be DPI-virtualized again, so it is an error (shotError), not a quarter of the screen.
+        if ($dpiBefore -eq [IntPtr]::Zero) { throw 'SetThreadDpiAwarenessContext failed, so the screenshot would be DPI-virtualized (DW-139)' }
         $width = $native::GetSystemMetrics(0)
         $height = $native::GetSystemMetrics(1)
         $bitmap = New-Object System.Drawing.Bitmap $width, $height
@@ -284,6 +286,8 @@ function Get-LastScreenTargets {
             $j = $k
             while ($j -ge 0 -and $Entries[$screens[$j]].data.name -cne $LastScreen) { $j-- }
             if ($j -ge 0) { $k = $j }
+            # The screen the run ended on is not in the log, so which visit came before it is not known: no targets rather than wrong ones.
+            elseif ($PreviousVisit) { return $null }
         }
         while ($k -gt 0 -and (& $sameAsBefore $k)) { $k-- }
         $from = $screens[$k] + 1

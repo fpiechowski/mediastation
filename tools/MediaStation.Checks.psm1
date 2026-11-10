@@ -311,7 +311,7 @@ function Wait-ForegroundLock {
             $record = Read-LockRecord -Path $LockPath
             if ($null -eq $record -or $null -eq $record.pid) { Note 'foreground.lock is an unreadable file older than 5 s' }
             elseif ($null -eq (Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue)) { Note ('foreground.lock names the dead pid {0}' -f $record.pid) }
-            else { Note ('foreground.lock names the dead pid {0}: that process started after the lock' -f $record.pid) }
+            else { Note ('foreground.lock names the dead pid {0}: that process started after the lock, or no source gives its start time, so it is not the measurement runner' -f $record.pid) }
             return ''
         }
         if (-not $announced) { Note 'foreground.lock is held by the pause measurement; waiting'; $announced = $true }

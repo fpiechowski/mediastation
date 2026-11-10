@@ -191,7 +191,8 @@ else {
         @{ name = 'previous-visit-targets'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'none'), (T 'header'), (S 'search' $false)); last = 'search'; previous = $true; expect = '2:none,header:True' },
         @{ name = 'previous-visit-repeats-folded'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'ring'), (S 'browse'), (T 'header'), (S 'error'), (S 'error')); last = 'error'; previous = $true; expect = '2:ring,header:True' },
         @{ name = 'previous-visit-none'; entries = @((S 'error'), (T 'x')); last = 'error'; previous = $true; expect = 'null' },
-        @{ name = 'previous-visit-no-screen'; entries = @((T 'ring')); last = 'error'; previous = $true; expect = 'null' }
+        @{ name = 'previous-visit-no-screen'; entries = @((T 'ring')); last = 'error'; previous = $true; expect = 'null' },
+        @{ name = 'previous-visit-last-screen-not-logged'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'header')); last = 'error'; previous = $true; expect = 'null' }
     )
     foreach ($c in $targetCases) {
         try {

@@ -13,14 +13,18 @@
 // AC 2 of 12.1: start the probe, then the check, in a second terminal, within a few seconds:
 //   node tools/probe-slow-netflix.mjs --hold-ms 8000 --seconds 600
 //   powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1
-// check-smoke.ps1 passes with every `/graphql` answer 8 s late (before 12.1: `navigationStuck`). The probe holds the page only
-// while it runs, so stop it (Ctrl+C) or let `--seconds` run out before a run that has to be fast.
+// In 12.1, with the probe this file ports (outside the repo), check-smoke.ps1 passed with every `/graphql` answer 8 s late
+// (before 12.1: `navigationStuck`); read `paused` and `continued` in the summary line to see that a run held anything. The probe
+// holds the page only while it runs, so stop it (Ctrl+C) or let `--seconds` run out before a run that has to be fast.
+// Limits: it attaches once the page is on `/json/list`, so the first requests of a new browser go out before the hold, and
+// `Fetch.enable` on the page session does not pause requests of dedicated or service workers.
 //
 // Arguments: --port <n> (9224), --pattern <url pattern> (repeatable; default `*://www.netflix.com/graphql*`), --scripts (every
 // script instead of the patterns), --hold-ms <n> (8000), --seconds <n> (120), --out <file.jsonl> (default
 // `%LOCALAPPDATA%\MediaStation\logs\slow-netflix-probe-<ts>.jsonl`, outside the repo). Output: one summary line of JSON on stdout.
-// Exit code 0 when at least one request was held; 1 (with a line on stderr) on bad arguments, when no page was attached
-// within `--seconds`, when `Fetch.enable` failed on every attached page, or when no request matched the pattern.
+// Exit code 0 when at least one request was held and let go after `--hold-ms`; 1 (with a line on stderr) on bad arguments,
+// when no page was attached within `--seconds`, when `Fetch.enable` failed on every attached page, when no request matched
+// the pattern, or when every paused request was released early (a detach, a navigation, `Fetch.disable` at the end).
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -215,5 +219,6 @@ let failure = null;
 if (summary.attaches === 0) failure = `no page on port ${options.port} within ${options.seconds} s`;
 else if (summary.fetchEnableFailed === summary.attaches) failure = 'Fetch.enable failed on every attached page';
 else if (summary.paused === 0) failure = 'no request matched the pattern, so nothing was held';
+else if (summary.continued === 0) failure = 'no request was held for --hold-ms: each one was released by a detach, a navigation or Fetch.disable';
 if (failure !== null) console.error(`probe-slow-netflix: ${failure}`);
 process.exit(failure === null ? 0 : 1);

@@ -126,7 +126,14 @@ $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($
 $lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
 Set-CheckContext -LogsDir $LogsDir -NoteFile $Out -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason"; exit 2 }
+function Stop-CouldNotRun {
+    # The verdict goes to the run log too, so a refused or lock-blocked run is told from a crash there; the console line stays bare.
+    param([string]$Reason)
+    $line = "VERDICT could not run: $Reason"
+    if (Test-Path -LiteralPath $Out) { [System.IO.File]::AppendAllText($Out, $line + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding $false)) }
+    Write-Host $line
+    exit 2
+}
 
 # "edge,moonlight" and @('edge','moonlight') are both accepted.
 $Targets = @($Targets | ForEach-Object { $_ -split ',' } | Where-Object { $_.Trim().Length -gt 0 } | ForEach-Object { $_.Trim() })
@@ -639,7 +646,7 @@ function Resolve-InjectHomeTargets {
     # device cannot be injected (SendInput has no HID device), so the S10 pass refuses them: explicit -Targets with
     # such a target are refused before the foreground is taken, and the default targets shrink to the hung shell.
     # Only the S10 passes; -Restore measures the shell restore instead. Returns Targets, Refusal and Note.
-    $result = [pscustomobject]@{ Targets = @($Targets); Refusal = $null; Note = $null }
+    $result = [pscustomobject]@{ Targets = @($Targets); Refusal = $null; Note = $null; Skipped = @() }
     if (-not $InjectHome -or $Restore) {
         return $result
     }
@@ -655,8 +662,17 @@ function Resolve-InjectHomeTargets {
     }
 
     $result.Targets = @('shell-hung')
+    $result.Skipped = $foreign
     $result.Note = ('-InjectHome without -Targets: only shell-hung; {0} skipped, because the AD-8 gate drops a keyboard Home over a foreign window (DW-75); Home from the remote over a foreign window is checked at the UM760 epic acceptance' -f ($foreign -join ', '))
     return $result
+}
+
+function Get-PassLine {
+    # The last line of a passing run: a code 0 over the hung shell alone says which targets did not run, so it is not read as all of S10.
+    param([object[]]$Skipped)
+    $names = @($Skipped | Where-Object { $null -ne $_ })
+    if ($names.Count -eq 0) { return 'OK' }
+    return ('OK (shell-hung only; {0} not run: DW-75)' -f ($names -join ', '))
 }
 
 # ---------------------------------------------------------------------------
@@ -812,6 +828,9 @@ function Invoke-SelfTest {
     $plan = Resolve-InjectHomeTargets -Targets @('shell-hung', 'edge', 'moonlight', 'desktop') -InjectHome
     & $expect 'inject over the default targets keeps only the hung shell' (($plan.Targets -join ',') + '|' + ($null -eq $plan.Refusal)) 'shell-hung|True'
     & $expect 'inject over the default targets notes the skipped ones' ($plan.Note -like '-InjectHome without -Targets: only shell-hung; edge, moonlight, desktop skipped*(DW-75)*') $true
+    & $expect 'inject over the default targets names the skipped ones for the final line' (@($plan.Skipped) -join ',') 'edge,moonlight,desktop'
+    & $expect 'the final line names the skipped targets' (Get-PassLine -Skipped $plan.Skipped) 'OK (shell-hung only; edge, moonlight, desktop not run: DW-75)'
+    & $expect 'the final line with nothing skipped' (Get-PassLine -Skipped @()) 'OK'
     $plan = Resolve-InjectHomeTargets -Targets @('shell-hung') -InjectHome -TargetsBound
     & $expect 'inject over the hung shell only is unchanged' (($plan.Targets -join ',') + '|' + ($null -eq $plan.Refusal) + '|' + ($null -eq $plan.Note)) 'shell-hung|True|True'
     $plan = Resolve-InjectHomeTargets -Targets @('edge', 'moonlight', 'desktop') -InjectHome -Restore -TargetsBound
@@ -1814,5 +1833,5 @@ if (-not $SkipShellTopPass -and $shellTopPassed -ne $Presses) {
     exit 1
 }
 
-Note 'OK'
+Note (Get-PassLine -Skipped $injectPlan.Skipped)
 exit 0

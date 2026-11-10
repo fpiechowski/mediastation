@@ -52,7 +52,8 @@
             OK after it, the arrows bring the position back within 10 s of t0 only while the panel is closed (in an open one
             they would move its ring; then `returnSkipped` and `exitOffset`, and a problem beyond 10 s), a
             `watch-keys-stopped` record (`at`, `reason`, `t0`), `keydown` zeroed, /browse with cards, and g and h skipped.
-            The run goes on to step 15, so a known red 14c is excluded by its name and not by `run aborted`.
+            The run goes on to step 15, so a known red panel is excluded by the step id `14` in `$ExcludedSteps` and not by
+            `run aborted`; `14c` alone does not cover it, because 14c has no `Enter-Step` of its own.
          d. OK: within 3 s `paused` false, `t` grows, through `video.play()`: no new `trustedKeyDispatched`, `keydown` unchanged.
          e. Playing, over the time passed: right 0 < over <= 11, left -21 <= over <= -9.
          f. right held for 1200 ms: N new `action` of right, `trustedKeyDispatched {key: ArrowRight}` = N, N >= 4, and at least 3 skips
@@ -151,7 +152,7 @@ function Get-ActionTargetsAfter {
 function Stop-WatchPanel {
     # Throws the marker `watch-panel:` after a panel failure whose problem is already raised (DW-179). The catch of the step takes it
     # before `watch-prompt:`: the problems stay, no Back and no OK go to the page, the player is left by address and the run goes on,
-    # so a known red part 14c is excluded by name and not by `run aborted`.
+    # so a known red panel is excluded by the step id `14` and not by `run aborted` (14c has no `Enter-Step` of its own).
     param([string]$At, [string]$Reason)
     $script:watchPanel = [ordered]@{ at = $At; reason = $Reason }
     throw "watch-panel: ${At}: $Reason"
