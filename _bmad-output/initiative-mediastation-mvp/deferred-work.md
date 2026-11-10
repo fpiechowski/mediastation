@@ -793,11 +793,12 @@ status: open
 
 ### DW-84: Zmiana ekranu bez mutacji `childList` (sam adres, klasa albo tekst w miejscu) nie budzi sprawdzenia, więc host może zachować stary ekran, a `error` może nie przejść w `limit`.
 origin: spec-deferred e6b8cce9ac5f
-location: web/page/runtime/screen.ts:69
+location: web/page/runtime/screen.ts:85 (obserwator `childList`+`subtree`); web/page/drivers/netflix/driver.ts (`onTick` nie woła `recognizeScreen`)
 source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-netflixa-na-oczyszczonych-fixture-a-plan.md`
 reason: Obserwator ma tylko `childList` i `subtree`. Żaden zmierzony przejazd tego nie pokazał, a kontrola obejmuje też zmiany w jednym dokumencie. Rozstrzyga log `pageScreen` z odbioru epiki, w tym prawdziwy ekran `limit`.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S9: wyniki wyszukiwania bez `pageScreen search`; wpis 12.8 to diagnozuje.
-owner: epic-netflix-stabilization, wpis 8
+Update 2026-11-10 (auto), budowa 12.8: dla wyników wyszukiwania hipoteza obalona. Log S9–S11 (`mediastation-2026-11-08.jsonl`, jeden dokument od 17:40:58Z): w oknie S9 (do 17:44:50Z) wyników nie było, bo po OK w polu (17:43:58Z) Netflix poszedł w tło (17:44:01Z) do 17:45:45Z; po powrocie wpisanie dało `pageScreen search` 17:46:08,431Z, a Back z okna tytułu w S11 drugi raz 17:47:01,911Z. Żywy przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0): krok 11 `typed` `pageScreenSearch: true` (48 kart), świeży dokument `/search` też `search`. `recognizeScreen` daje `search` z adresu `/search` i `MEMBER_PAGE`, więc wystarcza jakakolwiek mutacja `childList` po zmianie adresu, a w zmierzonych przejściach taka była. Otwarte zostaje to, czego żaden przebieg nie pokazał: zmiana samego adresu, samej klasy albo tekstu w miejscu bez mutacji `childList` (Netflixowe `onTick` nie rozpoznaje ekranu od nowa), w tym `error` → `limit` na prawdziwym ekranie `limit` (DW-86).
+owner: odbiór epic-netflix-stabilization na UM760 (prawdziwy ekran `limit`, DW-86; log `pageScreen`)
 status: open
 
 ### DW-85: Na `/watch/1` po `error` strona zgłasza jeszcze raz `watch`, czyli `root` zmienia się z `true` na `false`, a przyczyna nie jest ustalona.
@@ -1184,6 +1185,7 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-kod-wyjscia-kontroli-d-pad
 reason: Ran on UM760 2026-11-05, evidence netflix-dpad-evidence-20261105-221850: `[13] before-back-title: the page saw keydown x1`, exit 1. The step logged `injected ok on the card` at 22:26:19.274, `injected back, back-modal` at 22:26:19.682, then the problem at 22:26:21.868. None of the 65 other evidence folders has a "saw keydown" problem. The next two runs on the same code (20261105-222838 with -BreakStep 8, 20261105-223857) had no step-13 problem. This change touches only tools/, so the stray key comes from the product or the environment. It is not reproduced; a repeat of the run would settle the frequency.
 Update 2026-11-08 (story 7.35, ran on UM760): 1 of 92 evidence folders up to the planning of 7.35, 0 in its 7 runs (netflix-dpad-evidence-20261108-010439, -010924, -011404 and, on the final code, -025419, -025959, -030445, -030931), so 1 of 99. Since 7.35 the recorder notes each counted keydown (`msKeys`: the key's name from the navigation list of raw-keys.ts or `other`, `isTrusted`, target a text field), and Assert-PageSilent puts the breakdown into the problem (`[Escape x1; trusted 1; field 0]`) and a `page-keys` record, so the next occurrence names its key and source.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: 3 przebiegi bez problemu `saw keydown`.
+Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak problemu `saw keydown` (`final: keydown 0`).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy następnym `saw keydown`)
 status: open
 
@@ -1374,6 +1376,7 @@ location: tools/check-netflix-dpad/steps-14-watch-keys.ps1 (części e i f, Rest
 severity: low
 reason: Strażnik zatrzymuje klik w przycisk, ale nie jego odliczanie. Krok dochodzi do napisów końcowych tylko z `progress-card` najwyżej ok. 50 s przed nimi (przewinięcia przesuwają pozycję do przodu o najwyżej ok. 40 s przed powrotem); we wszystkich dotychczasowych przebiegach `progress-card` był w środku odcinka (t≈3280 s), a przycisk następnego odcinka w kroku 14 nie pokazał się ani razu. Poprawka (czytanie strażnika w długich oczekiwaniach i w drodze powrotnej albo wyjście z odtwarzacza ze strony) dokłada gałęzi do ścieżki, która nie biegła na żywo.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: przycisk następnego odcinka w kroku 14 się nie pokazał.
+Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): przycisk następnego odcinka w kroku 14 się nie pokazał (19 odczytów `watch-keys-dom`, `prompts []`).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca jak w poprzednim `owner`)
 status: open
 
@@ -1383,6 +1386,7 @@ location: tools/check-netflix-dpad/steps-14-watch-keys.ps1 (`catch` „nie dotyc
 severity: low
 reason: R5 pilnują testy Vitest produktu (`web/page/drivers/netflix/watch-prompts.test.ts`; `check-watch-prompt.test.ts` puszcza driver na strażnika), a na żywo krok 15 z `-EpisodePrompts`. Werdykt takiego przebiegu mówi to wprost: „the keys on /watch did not run (... whose branch step 15 checks with -EpisodePrompts)” i „the episode prompts did not run (no -EpisodePrompts)”. Sprawdzenie R5 w kroku 14 bez kosztu dla konta jest możliwe (OK przy przycisku pokazanym przed naciśnięciem: `stopped` >= 1, brak nowego `trustedKeyDispatched`, ring na przycisku), ale przycisk może też pokazać się zaraz po poprawnym `Space`, więc reguła potrzebuje najpierw dowodu na żywo o czasach.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: bez zmian w odbiorze epiki 7.
+Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): bez zmian: przebieg bez `-EpisodePrompts`, przycisk w kroku 14 się nie pokazał.
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; decyzja razem z DW-146)
 status: open
 
@@ -1410,6 +1414,7 @@ location: tools/check-netflix-dpad/steps-11-search.ps1 (Assert-PageSilent before
 severity: low
 reason: Evidence netflix-dpad-evidence-20261107-210605 (diagnostic run of 7.34, UM760): step 8 (difference) 0 and `raw-keys-browse` 0, so the 24 events came in steps 3-7; 24 is the delivery count of the held arrow of step 6. The MediaStation hook swallows the arrows in `app`+`web` and raw-keys.ts lets them through only over a text field and on `/watch`, so the code gives no path. 1 of 92 folders before 7.35, 0 in its 7 runs (netflix-dpad-evidence-20261108-010439, -010924, -011404, -025419, -025959, -030445, -030931): 1 of 99. Since 7.35 the problem carries the key breakdown (`[ArrowRight x24; trusted 24; field 0]`) and a `page-keys` record, so the next occurrence shows the key, `isTrusted` and whether the target was a field.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: bez wystąpienia.
+Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak problemu `saw keydown` w `before-search` (`problems []`).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy następnym `saw keydown`)
 status: open
 
@@ -1419,6 +1424,7 @@ location: web/page/runtime/focus.ts (`identityIndex`, `recoverOnce`); web/page/d
 severity: low
 reason: The only live redraw (netflix-dpad-evidence-20261106-222235) re-rendered the page to its first state (cards 289 -> 81), and rows lazily mounted below the ring do not shift its index, so the index matched there. Netflix has no row id known to the driver: `carousel-row-section-N` is positional too. A stable row identity (a list id or the heading) needs a DOM measurement of a redraw with rows changed above the ring. The check's title walk keys its row by the same positional `data-uia`, so the same redraw would give `title distance unknown`, not a false pass.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S10 odbioru epiki 7: ramka po przerysowaniu rzędu nie znikała i nie przeskakiwała.
+Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak rekordu `ring-gap`, więc żadna luka ringu dłuższa niż jeden odczyt; przerysowania z innymi rzędami nad ringiem przebieg nie pokazał.
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy przerysowaniu z innymi rzędami nad ringiem)
 status: open
 
@@ -1428,6 +1434,7 @@ location: tools/check-netflix-dpad/page-expressions.ps1 (`msWalkStep`); tools/ch
 severity: low
 reason: By the decision of 2026-11-07 (Sofia, auto) the same `href` is the same card, so a jump to a clone is invisible to the per-key reads by design; the settled reads still assert `onScreen`, so a ring left on an off-screen clone is red. A row that repeats a title at distant positions (e.g. 1,2,3,1,4) would make a single right count -2 then +3, a false red. Not seen live: the target rows had 9-14 distinct titles with no repeat outside a cycle, and check-title-walk.test.ts covers only aligned cycles.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: bez wystąpienia.
+Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak problemu `moved N titles` (kroki 5 i 6 bez problemu).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca z problemem `moved N titles`)
 status: open
 
@@ -1446,6 +1453,7 @@ location: web/page/runtime/focus.ts (`recover`); web/page/drivers/netflix/driver
 severity: low
 reason: The redraw happened in 2 of 92 runs before 7.35 and in none of its runs, and recovery rests on jsdom fixtures only (DW-128). The check's `ring-gap` record shows only a gap longer than one read. A host log entry needs a new bridge fact or a field on an existing one (a contract change, AD-7), so it is outside a review patch; console.info is not an option, because Assert-PageSilent counts `[MediaStation]` entries.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S10 odbioru epiki 7 bez widocznego objawu; log odzyskania nadal nie istnieje.
+Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): bez widocznego objawu (brak rekordu `ring-gap`); log odzyskania nadal nie istnieje.
 owner: epic-netflix-stabilization (obserwacja; wpis z logiem odzyskania ringu to zmiana kontraktu AD-7)
 status: open
 
@@ -1464,6 +1472,7 @@ location: tools/check-netflix-dpad.ps1, krok 14 (`watch-keys-paused-left`); web/
 severity: medium
 reason: Przebieg `netflix-dpad-evidence-20261108-081957` (UM760, kod gałęzi 7.39, obok pełnych `dotnet test` przeglądu 7.38): `watch-keys-paused-left: t is 3294.209, expected from 3273.209 to 3284.709`, czyli pozycja ok. 10–20 s za zakresem, jakby strzałka w lewo nie zadziałała albo odtwarzanie szło dalej. To samo w `20261031-223856`, `20261031-233446`, `20261106-013906`, `20261106-015734`. 7.39 nie dotyka kroku 14; 7.34 naprawiło pierwsze OK i strzałki w tym kroku, ale ten wariant wraca rzadko. Przy kodzie 1 może trafić do S3 kolejnego odbioru.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: rozbicie częstości (retro epic-netflix-dpad, wersja 4, S4, A29): na obecnej asercji kroku 14 (od 7.34, foldery dowodów od `20261107-213130` do `20261108-083549`) objaw wystąpił w 1 z 21 przebiegów (`20261108-081957`, obok pełnych `dotnet test` Build 7.38), z `paused=True`, `keydown` 2 → 3 (strzałka dotarła do strony) i `t` po strzałce w lewo równym `t` po prawej (`3294.209`), czyli odtwarzacz nie przewinął; przyczyna nieznana. Cztery starsze foldery to co innego: `20261031-223856` i `-233446` to starsza asercja (powrót do `t0`, okno symetryczne), przy której strzałka w lewo przewinęła o 11,9 i 19,3 s, a przy obecnych granicach oba odczyty mieszczą się w zakresie; `20261106-013906` i `-015734` to kaskada bugu 7.34 (pierwsze OK nie pauzuje), naprawionego. Waga `medium` z „5 wystąpień” była zawyżona (retro P7). Odbiór epiki 7, S3: 3 przebiegi bez tego problemu. Kontrole epiki 12 zapisują w dowodzie, czy objaw wrócił.
+Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): objaw nie wrócił: krok 14 bez problemu `[14] watch-keys-paused-left` (`problems []`, `excluded []`).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada, krok 14; wykluczenie tylko na poziomie problemu `[14] watch-keys-paused-left`, nie całego kroku)
 status: open
 
@@ -1481,6 +1490,7 @@ origin: odbiór epic-netflix-dpad na UM760, plan odbioru `tickets/epic-netflix-d
 location: .agents/skills/fp-acceptance (przygotowanie planu i `fill`); tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, S9, S11, S18, S22, S24, S32
 severity: low
 reason: S18: asercja `A check HOME E pagePauseDelivered E pauseResolved --ordered` stawia Home przed pauzą, a Expected i log mówią „pauza potwierdzona przed ekranem głównym” (pauza 54.456Z, `ShowShell` 54.494Z), więc poprawny przebieg dał `fail`. S9: znacznik okna stanął po prezentacji głosem, a użytkownik zaczął próbę wcześniej; w S11, S22 i S24 okno dobrano po fakcie. `fill` nie rozwija skrótu `HOME` (S18, S24) ani nie podstawia liczby wyliczonej z innego wiersza (S32), więc wyniki wpisano przez `--exit-code`. Do tego DW-157 (S3 bez `loginGap`). To dług narzędzia odbioru, nie produktu (zlecenie Orchestratora 2026-11-09); plan odbioru epiki 7 jest wykonany i się go nie zmienia.
+Update 2026-11-10 (auto), budowa 12.8: potwierdzone dla S9. Próba z wynikami wyszukiwania była po końcu okna S9 (17:44:50Z): wyniki i `pageScreen search` 17:46:08,431Z, przed znacznikiem S11; w samym oknie Netflix był w tle od 17:44:01Z. Porażka S9 to okno logu, nie produkt (plan 12.8, Implementation Notes).
 owner: fp-acceptance (przygotowanie planu odbioru epic-netflix-stabilization; poprawka `fill` przez Smithy, jeśli Orchestrator tak zdecyduje)
 status: open
 
