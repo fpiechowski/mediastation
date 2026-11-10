@@ -3,7 +3,7 @@ title: 'AudioRouter: unieważnione urządzenie sesji to wpis info, nie audioSess
 type: 'bugfix'
 ticket: '6'
 created: '2026-11-09'
-status: 'built'
+status: done
 baseline_revision: '69e838fff3b080b5a0bd3dff42d78f43ddf93555'
 route: 'oneshot'
 route_source: 'auto'
