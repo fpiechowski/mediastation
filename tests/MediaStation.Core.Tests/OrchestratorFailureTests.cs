@@ -353,7 +353,7 @@ public class OrchestratorFailureTests
         Assert.Collection(
             restart.Commands,
             command => Assert.Equal(new UnmuteProcessTree(16, 4321), command),
-            command => Assert.Equal(new SendPagePrepareClose(18, "netflix"), command),
+            command => Assert.Equal(new SendPagePrepareClose(18, "netflix", AppFailed: true), command),
             command => Assert.Equal(new ScheduleTimer(19, 2, "close", T0.AddSeconds(3)), command),
             command => Assert.Equal(new ScheduleTimer(20, 3, "netflix", T0.AddSeconds(45)), command));
         var stopping = Assert.IsType<ShellSnapshot>(restart.Snapshot);
@@ -504,7 +504,7 @@ public class OrchestratorFailureTests
 
         Assert.Collection(
             close.Commands,
-            command => Assert.Equal(new SendPagePrepareClose(21, "netflix"), command),
+            command => Assert.Equal(new SendPagePrepareClose(21, "netflix", AppFailed: true), command),
             command => Assert.Equal(new ScheduleTimer(22, 3, "close", T0.AddSeconds(3)), command),
             command => Assert.Equal(new ScheduleTimer(23, 4, "netflix", T0.AddSeconds(45)), command));
         var stopping = Assert.IsType<ShellSnapshot>(close.Snapshot);

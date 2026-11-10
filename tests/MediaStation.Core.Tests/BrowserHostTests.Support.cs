@@ -277,6 +277,15 @@ public partial class BrowserHostTests
         /// <summary>Liczba faktów hosta podanych już Orchestratorowi.</summary>
         public int Fed { get; private set; }
 
+        /// <summary>
+        /// <c>prepareClose</c> goes to the real host (its result is a host fact to feed) instead of an immediate <see cref="PageCloseReady"/>,
+        /// so a test sees the host's <c>pagePrepareCloseDropped</c> entry and the Orchestrator's release by that fact.
+        /// </summary>
+        public bool RealPrepareClose { get; init; }
+
+        /// <summary><c>prepareClose</c> commands sent by the Orchestrator, in order.</summary>
+        public List<SendPagePrepareClose> Prepares { get; } = [];
+
         public OrchestratorResult Handle(IOrchestratorMessage message)
         {
             var result = _orchestrator.Handle(message);
@@ -301,7 +310,16 @@ public partial class BrowserHostTests
                         h.Host.Stop(stop);
                         break;
                     case SendPagePrepareClose prepare:
-                        Handle(new PageCloseReady(prepare.AppId, prepare.CmdId));
+                        Prepares.Add(prepare);
+                        if (RealPrepareClose)
+                        {
+                            h.Host.SendPrepareClose(prepare);
+                        }
+                        else
+                        {
+                            Handle(new PageCloseReady(prepare.AppId, prepare.CmdId));
+                        }
+
                         break;
                 }
             }

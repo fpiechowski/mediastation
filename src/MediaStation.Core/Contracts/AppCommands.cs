@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Serialization;
 
 namespace MediaStation.Core.Contracts;
 
@@ -54,8 +55,11 @@ public sealed record SendPagePause(long CmdId, string AppId) : Command(CmdId);
 /// Komenda przejścia strony aplikacji <c>web</c> na bezpieczną stronę przed zamknięciem (AD-7, AD-14), fire-and-forget jak
 /// <see cref="SendPagePause"/>: wynik wraca jako <see cref="PageCloseReady"/> albo <see cref="PagePrepareCloseDropped"/> z tym samym
 /// <see cref="Command.CmdId"/>, a ich brak rozstrzyga termin w Orchestratorze.
+/// <see cref="AppFailed"/> is true when the close started in <c>Failed</c>: the page session may already be gone, so a failed
+/// delivery is expected there and the host logs it as <c>info</c> (AD-14); the host never reads the tile state itself (AD-10).
+/// The C# default keeps other senders (<c>SmokeFlow</c>) unchanged, while the contract (AD-16) requires the field like every other one.
 /// </summary>
-public sealed record SendPagePrepareClose(long CmdId, string AppId) : Command(CmdId);
+public sealed record SendPagePrepareClose(long CmdId, string AppId, [property: JsonRequired] bool AppFailed = false) : Command(CmdId);
 
 /// <summary>
 /// Baza komend WindowManagera, jedynego kodu zmieniającego widoczność, Z-order i foreground okien (AD-15).

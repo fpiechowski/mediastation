@@ -47,12 +47,15 @@ public sealed partial class Orchestrator
 
         var stop = new StopApp(NextCmdId(), app.AppId);
         var transitionId = restart ? NextTransitionId() : 0;
+
+        // Read before the state becomes Stopping: it decides the log level of a dropped prepareClose (AD-14).
+        var appFailed = app.State == AppLifecycleState.Failed;
         app.LateWindowExpected = false;
         app.State = AppLifecycleState.Stopping;
         _pendingStops.Add(stop.CmdId, new PendingStop(app.AppId, restart, transitionId));
         if (app.Type == AppType.Web)
         {
-            commands.AddRange(BeginClose(app, stop));
+            commands.AddRange(BeginClose(app, stop, appFailed));
         }
         else
         {

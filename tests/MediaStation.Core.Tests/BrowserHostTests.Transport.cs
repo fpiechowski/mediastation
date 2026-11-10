@@ -621,7 +621,10 @@ public partial class BrowserHostTests
 
     // ── Story 7.19: `prepareClose` ────────────────────────────────────────────
 
-    private static SendPagePrepareClose SendPrepareCloseCommand(long cmdId = 21) => new(cmdId, AppId);
+    private static SendPagePrepareClose SendPrepareCloseCommand(long cmdId = 21, bool appFailed = false) => new(cmdId, AppId, appFailed);
+
+    /// <summary>A close from <c>Failed</c> expects no live page session, so its drop is <c>info</c>; otherwise it is a warning (AD-14).</summary>
+    private static LogLevel DropLevel(bool appFailed) => appFailed ? LogLevel.Info : LogLevel.Warn;
 
     private static async Task<LogEntry> WaitPrepareCloseDropped(Harness h, long cmdId)
     {
@@ -676,32 +679,39 @@ public partial class BrowserHostTests
         await h.WaitLog("pagePrepareCloseDelivered");
     }
 
-    [Fact]
-    public async Task Prepare_close_without_a_session_drops_with_the_event()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Prepare_close_without_a_session_drops_with_the_event(bool appFailed)
     {
         using var h = new Harness();
 
-        var exception = Record.Exception(() => h.Host.SendPrepareClose(SendPrepareCloseCommand()));
+        var exception = Record.Exception(() => h.Host.SendPrepareClose(SendPrepareCloseCommand(appFailed: appFailed)));
 
         Assert.Null(exception);
         var dropped = await WaitPrepareCloseDropped(h, 21);
         Assert.Equal("noSession", DropReason(dropped));
-        Assert.Equal(LogLevel.Warn, dropped.Level);
+        Assert.Equal(DropLevel(appFailed), dropped.Level);
+        Assert.Equal(3, dropped.Data!.Count);
         await h.WaitPosted(1);
         Assert.Equal(new PagePrepareCloseDropped(AppId, 21, "noSession"), Assert.Single(h.Posted));
     }
 
-    [Fact]
-    public async Task Prepare_close_in_a_cdp_outage_drops_with_no_channel()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Prepare_close_in_a_cdp_outage_drops_with_no_channel(bool appFailed)
     {
         using var h = new Harness();
         h.Reconnects.Enqueue(new FakeTransport());
         await Started(h);
         await Drop(h, h.Transport);
 
-        h.Host.SendPrepareClose(SendPrepareCloseCommand());
+        h.Host.SendPrepareClose(SendPrepareCloseCommand(appFailed: appFailed));
 
-        Assert.Equal("noChannel", DropReason(await WaitPrepareCloseDropped(h, 21)));
+        var dropped = await WaitPrepareCloseDropped(h, 21);
+        Assert.Equal("noChannel", DropReason(dropped));
+        Assert.Equal(DropLevel(appFailed), dropped.Level);
         await h.WaitPosted(3);
         Assert.Equal(new PagePrepareCloseDropped(AppId, 21, "noChannel"), h.Posted[2]);
     }
@@ -717,27 +727,32 @@ public partial class BrowserHostTests
 
         var dropped = await WaitPrepareCloseDropped(h, 21);
         Assert.Equal("sendFailed", DropReason(dropped));
+        Assert.Equal(LogLevel.Warn, dropped.Level);
         Assert.Equal(3, dropped.Data!.Count);
         await h.WaitPosted(3);
         Assert.Equal(new PagePrepareCloseDropped(AppId, 21, "sendFailed"), h.Posted[2]);
     }
 
     [Theory]
-    [InlineData("""{"result":{"type":"object","subtype":"null","value":null}}""", "noRuntime")]
-    [InlineData("""{"result":{"type":"string","value":"error"}}""", "error")]
-    [InlineData("""{"result":{"type":"string","value":"unhandled"}}""", "unhandled")]
-    [InlineData("""{"result":{"type":"string","value":"tajna treść strony"}}""", "unexpected")]
-    [InlineData("""{"result":{"type":"object","subtype":"error"},"exceptionDetails":{"text":"tajna"}}""", "exception")]
-    public async Task Prepare_close_result_other_than_handled_drops_with_that_reason_and_the_event(string reply, string reason)
+    [InlineData("""{"result":{"type":"object","subtype":"null","value":null}}""", "noRuntime", false)]
+    [InlineData("""{"result":{"type":"string","value":"error"}}""", "error", false)]
+    [InlineData("""{"result":{"type":"string","value":"unhandled"}}""", "unhandled", false)]
+    [InlineData("""{"result":{"type":"string","value":"tajna treść strony"}}""", "unexpected", false)]
+    [InlineData("""{"result":{"type":"object","subtype":"error"},"exceptionDetails":{"text":"tajna"}}""", "exception", false)]
+    [InlineData("""{"result":{"type":"string","value":"version"}}""", "version", false)]
+    [InlineData("""{"result":{"type":"string","value":"version"}}""", "version", true)]
+    [InlineData("""{"result":{"type":"object","subtype":"null","value":null}}""", "noRuntime", true)]
+    public async Task Prepare_close_result_other_than_handled_drops_with_that_reason_and_the_event(string reply, string reason, bool appFailed)
     {
         using var h = new Harness();
         await Started(h);
         h.Transport.EvaluateResult = reply;
 
-        h.Host.SendPrepareClose(SendPrepareCloseCommand());
+        h.Host.SendPrepareClose(SendPrepareCloseCommand(appFailed: appFailed));
 
         var dropped = await WaitPrepareCloseDropped(h, 21);
         Assert.Equal(reason, DropReason(dropped));
+        Assert.Equal(DropLevel(appFailed), dropped.Level);
         Assert.DoesNotContain(dropped.Data!.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
         await h.WaitPosted(3);
         Assert.Equal(new PagePrepareCloseDropped(AppId, 21, reason), h.Posted[2]);

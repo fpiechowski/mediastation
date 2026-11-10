@@ -191,7 +191,7 @@ public class OrchestratorTimerTests
         Assert.Collection(
             restart.Commands,
             command => Assert.Equal(new UnmuteProcessTree(26, 4321), command),
-            command => Assert.Equal(new SendPagePrepareClose(28, "netflix"), command),
+            command => Assert.Equal(new SendPagePrepareClose(28, "netflix", AppFailed: true), command),
             command => Assert.Equal(new ScheduleTimer(29, 5, "close", T0.AddSeconds(48)), command),
             command => Assert.Equal(new ScheduleTimer(30, 6, "netflix", T0.AddSeconds(90)), command));
         Assert.Equal(

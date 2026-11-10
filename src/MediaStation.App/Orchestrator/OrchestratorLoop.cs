@@ -199,7 +199,12 @@ public sealed class OrchestratorLoop : IDisposable
         }
     }
 
-    /// <summary>Wpis <c>closeResolved</c>: strona nieosiągalna albo bez odpowiedzi to ostrzeżenie, a <c>reason</c> ma tylko przygotowanie niedostarczone.</summary>
+    /// <summary>
+    /// The <c>closeResolved</c> entry: a page that does not answer in time is always a warning, and an unreachable page is a warning
+    /// unless the close started in <c>Failed</c> (<see cref="CloseResolved.AppFailed"/>), where no live page session is expected and
+    /// the failure already has its own entry (<c>cdpLost</c> or <c>pageMessageRejected</c> on warn; <c>processExited</c> and
+    /// <c>appStateChanged</c> to <c>failed</c>) (AD-14). Only an undelivered prepare carries <c>reason</c>.
+    /// </summary>
     private void LogCloseResolved(CloseResolved close)
     {
         var data = new Dictionary<string, object?>
@@ -213,7 +218,7 @@ public sealed class OrchestratorLoop : IDisposable
             data["reason"] = close.Reason;
         }
 
-        if (close.Outcome is CloseOutcome.Dropped or CloseOutcome.Timeout)
+        if (close.Outcome == CloseOutcome.Timeout || (close.Outcome == CloseOutcome.Dropped && !close.AppFailed))
         {
             _log.Warn(Src, "closeResolved", data);
         }
