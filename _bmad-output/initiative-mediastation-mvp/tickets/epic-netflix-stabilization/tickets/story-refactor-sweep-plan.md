@@ -88,7 +88,7 @@ Do zmiany:
 - [x] `src/MediaStation.Core/Contracts/Messages.cs` -- przepisać przypadek 2 `CdpLost`: po reloadzie albo nawigacji na `startUrl` (po udanym reconnecie albo po adopcji) strona nie wysłała `hello` w `cdpReconnectTimeout` od wysłania -- DW-71.
 - [x] `src/MediaStation.App/Smoke/SmokeRunner.cs` -- `internal int Handled` (`Volatile.Read`), `Interlocked.Increment` po `flow.Handle(...)`; bez zmiany zachowania -- DW-155.
 - [x] `tests/MediaStation.Core.Tests/BrowserHostTests.Smoke.cs` -- w obu testach po wysłaniu ekranu czekać (`Eventually`) aż `runner.Handled` = liczba wysłanych faktów, dopiero potem `AdvanceTo` -- DW-155.
-- [x] `src/MediaStation.App/Platform/Audio/CoreAudioSessionBackend.cs` -- w catch urządzenia usunąć jego `id` z `active` (id deklarowane przed `try`), żeby `DropManagersExcept` zwolnił menedżer -- DW-174.
+- [x] `src/MediaStation.App/Platform/Audio/CoreAudioSessionBackend.cs` -- w catch urządzenia usunąć jego `id` z `active` (id deklarowane przed `try`), żeby `DropManagersExcept` zwolnił menedżer -- DW-174. (Od Verify: pamięć menedżerów w `AudioManagerCache`, `Failed(id)` w catch zamiast `active`/`DropManagersExcept`; Implementation Notes.)
 - [x] `tools/MediaStation.Checks.psm1` -- `Note`: `[IO.File]::AppendAllText(..., UTF8Encoding($false))`; `Test-LockOwnerAlive`: w catch `Win32_Process.CreationDate` przez `Get-CimInstance`, porównanie jak `StartTime`, brak → `$false` (komentarz: właściciel to ten sam użytkownik, `pause-measure.ps1`) -- DW-141, DW-138.
 - [x] `tools/check-checks-module.ps1` -- `note-file`: brak BOM w 5.1 i 7; lock: pid 4 z `startedAt` = teraz → `held`, z `startedAt` przed startem systemu → `free` -- DW-141, DW-138.
 - [x] `tools/check-home-s10.ps1` -- `-InjectHome` bez `-Restore`: `-Targets` jawne z celami nad obcym oknem → odmowa (kod „could not run”, DW-75 w komunikacie), bez `-Targets` → tylko `shell-hung` z notą; samotest l.781-786 i `.NOTES` l.53 zgodnie; `Set-Content` bez BOM; `Wait-ForegroundLock` -- DW-75, DW-141, DW-143.
@@ -124,8 +124,8 @@ Decyzje (auto) budowy, 2026-11-10:
 - DW-138: żywy pid z nieczytelnym `startedAt` (konwersja rzuca) zostaje „zajęty” jak dotąd; „wolny” daje tylko brak czasu startu z obu źródeł.
 - DW-141: `Note` rozwiązuje ścieżkę względną `NoteFile` względem lokalizacji PowerShell (`GetUnresolvedProviderPathFromPSPath`), bo `[System.IO.File]` liczy ją od katalogu procesu, a `Add-Content` liczył od lokalizacji; to samo w `check-home-s10.ps1` (`$Out`) i `spike-3-11.ps1`.
 - DW-75: „cel nad obcym oknem” = każdy cel poza `shell-hung`. Odmowa idzie przed czekaniem na blokadę, bo przebieg i tak nie może przejść.
-- DW-143: pięć skryptów bez `Stop-CouldNotRun` stopuje `throw "could not run: <powód>"` (ich zwykły stop, reguła `lock-callers` uznaje `throw`); `check-home-s10.ps1` dostał `Stop-CouldNotRun` (kod 2), bo odmowa DW-75 też potrzebuje kodu „could not run”.
-- DW-169: przy innej długości krok 9c2 pauzuje odcinek i wraca na `/browse` gałęzią „bez użytecznego startu” (`usable` false, luka `no usable start`), więc Home i Back z 9c2 nie idą.
+- DW-143: pięć skryptów bez `Stop-CouldNotRun` stopuje `throw "could not run: <powód>"` (ich zwykły stop, reguła `lock-callers` uznaje `throw`); `check-home-s10.ps1` dostał `Stop-CouldNotRun` (kod 2), bo odmowa DW-75 też potrzebuje kodu „could not run”. Sprostowanie (niezależny przegląd 12.10): od łatki przeglądu budowy (blind 6) te pięć skryptów stopuje `Write-Host "VERDICT could not run: <powód>"; exit 2`, a reguła `lock-required` przypina kod 2.
+- DW-169: przy innej długości krok 9c2 pauzuje odcinek i wraca na `/browse` gałęzią „bez użytecznego startu” (`usable` false, luka `no usable start`), więc Home i Back z 9c2 nie idą. Od niezależnego przeglądu 12.10 (DW-183, Plan Change Log) inny odcinek to luka z kartą i długościami, a nie problem.
 - DW-179: „przywrócenie pozycji tylko jeśli nie wysyła klawisza do strony” czytane jako: strzałki drogi powrotnej idą tylko przy zamkniętym panelu (wtedy to te same klawisze odtwarzacza co po przycisku `PROMPTS`); przy otwartym panelu strzałka ruszałaby ring, więc bez drogi powrotnej (`returnSkipped`, `exitOffset`, problem ponad 10 s). Powód zatrzymania idzie do `summary.watchKeysStopped` i do werdyktu, a `trustedKeyRejected` oczekiwane 0 (g pominięte), jak przy „nie dotyczy”.
 - DW-164: osobne narzędzie zamiast opcji `check-smoke.ps1`: kontrola zostaje bez `Fetch.*`, a sonda działa z każdą kontrolą na porcie kiosku. Strona docelowa: pierwsza strona Netflixa, inaczej pierwsza strona poza DevTools (kiosk ma jedną).
 
@@ -134,6 +134,8 @@ Decyzje (auto) budowy, 2026-11-10:
 Nowe znalezisko: DW-182 (brak ustawienia `PSModulePath` w `check-browserhost-errors`, `-reconnect`, `-tracer`, `check-smoke`, `bug23-monitor`), niepodjęte.
 
 ## Plan Change Log
+
+- 2026-11-10 (auto), niezależny przegląd 12.10, decyzja Build leada DW-183 (`description` wpisu 10 na `master`, `6b3e2e9`): w 9c2 inny odcinek niż w kroku 2 (strażnik DW-169) nie jest już problemem, tylko luką kroku tytułu z `/browse` z powodem: `Get-TitleLengthGap` (karta i obie długości, bez tytułu) zamiast `Get-TitleLengthProblems`, `browseTitleRan` false, kod wyjścia bez zmian, bez seeka jak dotąd; porównanie długości tylko, gdy coś zagrało. Prawdziwe chybienie przywrócenia na tym samym odcinku zostaje problemem (`Get-RestoreProblems`). `$browseStep` niesie `card`, `chosenLength`, `openLength`. Samotest: luka z długościami, luka bez długości, obie drogi DW-183 (inny odcinek: jedna luka, zero problemów, bez seeka; ten sam odcinek z chybionym przywróceniem: problem). Wiersz macierzy DW-169 („problem bez seeka”) czytać odtąd jako „luka bez seeka”.
 
 ## Review Triage Log
 
@@ -265,4 +267,54 @@ Status: built (ran on UM760, 2026-11-10).
 
 **Weryfikacja:** Evidence wyżej: `dotnet test` 2911/2911, web zielony, wszystkie samotesty kontroli scalenia kod 0 w 5.1 i 7; żywo `check-smoke.ps1 -Publish` PASS (zrzuty 3840x2160), `check-browserhost-tracer.ps1` PASS (AudioRouter na prawdziwym COM bez `audioSessionFailed`), `check-home-s10.ps1 -InjectHome -Targets edge` kod 2 z DW-75, `check-netflix-pause.ps1` kod 1 wyłącznie przez wykrycie DW-169 (wykluczone z nazwą, DW-183).
 
-**Ryzyka rezydualne:** DW-183 (Done when 1 epiki wymaga dwóch przebiegów kontroli pauzy z kodem 0, a karta 2 na koncie gra dziś w 9c2 inny odcinek); DW-175 i DW-167 otwarte; DW-174 na prawdziwym COM sprawdzony tylko na ścieżce bez porażki urządzenia.
+**Ryzyka rezydualne:** DW-183 (Done when 1 epiki wymaga dwóch przebiegów kontroli pauzy z kodem 0, a karta 2 na koncie gra dziś w 9c2 inny odcinek); DW-175 i DW-167 otwarte; DW-174 na prawdziwym COM sprawdzony tylko na ścieżce bez porażki urządzenia. (Po niezależnym przeglądzie: DW-183 zamknięty, patrz niżej.)
+
+## Independent review
+
+Sesja „Review 12.10: Refactor sweep”, 2026-11-10, ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`, sprawdzone na starcie). `bmad-review`, pełny przegląd diffu `bfaa4d6..affe304` (kod): adversarial (16), edge-case-hunter (13), verification-gap (6); structure i prose nie dotyczą (diff kodu). Niezależny od triażu budowy wyżej. Do tego zakres DW-183 z decyzji Build leada (Plan Change Log).
+
+**Triaż** (A = adversarial, E = edge-case-hunter, V = verification-gap; nakładki zaznaczone `=`):
+- A1 `[patch]` = E7: werdykt odmowy DW-75 i blokady nie trafiał do logu `$Out` — `Stop-CouldNotRun` w `check-home-s10.ps1` dopisuje go do `$Out`.
+- A2 `[defer]` = E1: `lock-required` liczy wywołanie wewnątrz funkcji, a `check-smoke.ps1` czeka po teście „już działa” — DW-184 (zmiana żywej kontroli smoke; skutek dziś to kod 2 od razu, nie odebrany pierwszy plan).
+- A3 `[defer]`: jawna lista kontroli w `lock-required` — w DW-184 (nowa kontrola wchodzi na listę w przeglądzie; budowa listy z AST to nowa heurystyka).
+- A4 `[defer]`: pięć kontroli daje kod 1 przy „już działa”/profilu/porcie — DW-185 (zachowanie sprzed 12.10, poza DW-143).
+- A5 `[patch]`: ścieżka zajętej blokady bez przebiegu — żywy przebieg z trzymanym lockiem (niżej) i reguła przypinająca kod 2 (V2). Część `ValidateRange(0, …)` `[reject]`: 1 min wystarczył do przebiegu, a 0 zmienia interfejs sześciu kontroli bez potrzeby.
+- A6 `[patch]` = E6: notatka „started after the lock” przy braku czasu startu — tekst nazywa obie przyczyny. Zmiana zachowania na „zajęta” `[reject]`: decyzja (auto) budowy DW-138; prawdziwy właściciel (`pause-measure.ps1`, ten sam użytkownik) ma czytelne `StartTime`, więc do CIM nie dochodzi.
+- A7 `[reject]`: `state-protected-pid` „przechodzi” w sesji z podwyższonymi uprawnieniami — kontrole scalenia biegną bez podwyższenia (tu: pid 4 nieczytelny, przypadek wykonany), a przypadek wypisuje linię „nie dotyczy”; osobny status to nowy kształt raportu dla jednego przypadku.
+- A8 `[patch]`: `-InjectHome` bez `-Targets` kończy się samym `OK` — `Get-PassLine`: `OK (shell-hung only; edge, moonlight, desktop not run: DW-75)`. Brama `verify` wpisu 2 epic-osk `[defer]` — DW-187 (inny epik).
+- A9 `[patch]`: teksty DW-169/DW-183 niezgodne z kodem — Update DW-169, DW-183 zamknięty z `resolution`, plan zgodnie.
+- A10 `[patch]`: Implementation Notes DW-143 (`throw`) i Tasks DW-174 nieaktualne — sprostowania w miejscu.
+- A11 `[patch]`: nagłówek sondy twierdził wynik na Netfliksie — tekst mówi, skąd był wynik (sonda 12.1), i nazywa ograniczenia; przebieg na Netfliksie `[defer]` DW-186.
+- A12 `[defer]`: sonda nie łapie pierwszych żądań nowej przeglądarki — DW-186 (`Target.setAutoAttach`, nowa droga podłączenia).
+- A13 `[patch]` = E9: kod 0 bez żądania puszczonego po `--hold-ms` — kod 1 przy `continued` 0. Porównanie `minHeldMs < holdMs` `[reject]`: `continued` liczy tylko żądania puszczone po odczekaniu `--hold-ms`, więc jest zawsze ≥ hold.
+- A14 `[patch]` = E4: `-PreviousVisit` przy `lastScreen` spoza logu dawał cele o ekran za wcześnie — `$null`; przypadek `previous-visit-last-screen-not-logged`.
+- A15 `[patch]`: cicha porażka DPI w `Save-Screenshot` — zero z `SetThreadDpiAwarenessContext` rzuca (`shotError`).
+- A16 `[patch]`: strażnik `*.fixture.ts` — klucze `*name`, `*synopsis`, `*description` z listą zastępczą, 4 próbki. Tytuł w stałej i id innej długości `[reject]`: stała to łańcuch bez klucza tytułu, a reguła „każdy łańcuch” dałaby fałszywe trafienia na typach i id; zapisane w Update DW-173.
+- E2 `[patch]` = V6: e2e zabijało fazę po 15 min przy zajętym locku — fazy dostają `-LockWaitMinutes` = 13.
+- E3 `[patch]`: długość porównywana także, gdy nic nie zagrało — tylko po odtworzeniu (zmiana DW-183).
+- E5 `[reject]`: sonda, która nie widzi panelu po down, mogłaby też uznać go za zamknięty — to ta sama sonda, której brak panelu krok już zgłasza problemem; zgadywanie stanu z pierścieni bez pomiaru zmienionego DOM; nieprawdopodobne.
+- E8 `[patch]`: wyciek menedżera, gdy `RegisterSessionNotification` rzuci — `Activate` zwalnia go przed rzutem (Update DW-174).
+- E10 `[reject]`: gałąź `watchKeysStopped` w zdaniu PASS D-pada jest praktycznie nieosiągalna — tylko tekst werdyktu, bez wpływu na kod wyjścia; zostaje dla przebiegu z wykluczonym krokiem 14 jako opis.
+- E11 `[patch]`: komentarze kroku 14 mówiły o wykluczeniu `14c` — mówią o id `14` (14c nie ma `Enter-Step`).
+- E12 `[patch]`: rezolucja DW-143 przeceniała `lock-required` — Update DW-143 nazywa ograniczenia i DW-184.
+- E13 `[patch]`: DW-141 „dwa miejsca” — Update DW-141.
+- V1 `[patch]`: wejście `check-home-s10.ps1` bez testu — `home-s10-inject-refusal` w `check-checks-module.ps1` (proces potomny, `LOCALAPPDATA` tymczasowy): kod 2, DW-75 na konsoli i w logu, bez katalogu blokady.
+- V2 `[patch]`: kod 2 stopu blokady nieprzypięty — `lock-required` wymaga `exit 2` albo funkcji stopu kończącej się `exit 2`; 7 nowych sond (w tym `throw` i `exit 1` łapane).
+- V3 `[patch]`: panel bez przypadków daleko od t0 i nieznanego stanu — `panel-stays-open-far`, `panel-state-unknown`, liczba problemów w `panel-stays-open`.
+- V4 `[reject]`: automatyczny test kodu 1 sondy — repo nie uruchamia `tools/*.mjs` w testach, a harness to nowe narzędzie; kod 1 sprawdzony offline (niżej), przebieg na koncie w DW-186.
+- V5 `[patch]`: względny `NoteFile` bez przypadku — `note-file-relative`.
+
+`also_consider`: (1) blokada — żywy przebieg, kod 2 przypięty, e2e; (2) kod 1 sondy — offline tak, na Netfliksie nie (DW-186); (3) zachowanie produktu: `SmokeRunner.Handled` (DW-155) to tylko licznik po `Handle`, `AudioManagerCache` (DW-174) zmienia tylko zwalnianie menedżerów urządzenia, którego skan rzucił, plus łatka E8 — nic poza tym, co wpisy dopuszczają; (4) rezolucje DW zgodne z kodem po Update (DW-138, 139, 141, 143, 163, 164, 169, 173, 174, 179); (5) `-InjectHome` (DW-75) nie odbiera kontroli celu, której wpis wymagał: Home nad obcym oknem nie dało się wstrzyknąć przed 12.10 (przebieg był z założenia czerwony), zostaje w odbiorze na UM760, a kod 0 mówi teraz wprost, czego nie było (A8, DW-187).
+
+**Verification (ran on UM760, 2026-11-10):**
+- `dotnet test`: kod 0, 2911/2911. `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained`: kod 0 (przed przebiegiem pauzy, ze zmianą E8).
+- `web/` (lockfile bez zmian, więc bez `npm ci`): `npm run contracts`, `npm run typecheck` kod 0; `npm test` kod 0, 51 plików, 1941 testów.
+- `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1`: kod 0 w Windows PowerShell 5.1 i pwsh 7 (`lock-required`, `lock-required-rule`, `home-s10-inject-refusal`, `note-file-relative`, `previous-visit-last-screen-not-logged` PASS).
+- `tools/check-dpad-verdict.ps1`, `check-watch-keys-prompt.ps1`, `check-dpad-title-steps.ps1`, `check-dpad-login-step.ps1`: kod 0 w 5.1 i 7; `check-watch-keys-prompt.ps1 -BreakCase` dla `panel-stays-open`, `panel-stays-open-far`, `panel-state-unknown`: kod 1 każdy.
+- `tools/check-netflix-pause.ps1 -SelfTest` (186 przypadków) i `tools/check-home-s10.ps1 -SelfTest`: kod 0 w 5.1 i 7.
+- `node --check tools/probe-slow-netflix.mjs` kod 0; `--port 9399 --seconds 2` (wolny port): kod 1, `no page on port 9399 within 2 s`; `--hold-ms -1`: kod 1.
+- Zajęta blokada na żywo (bez konta Netflix): `foreground.lock` z pid własnego `ping -n 600`, `tools/check-browserhost-tracer.ps1 -LockWaitMinutes 1`: po 61 s `foreground.lock is held by the pause measurement; waiting`, `VERDICT could not run: foreground.lock still held after 1 minutes`, kod 2, MediaStation nie wystartował (0 procesów przed i po), folder dowodów nie powstał (stop przed nim); lock i proces usunięte.
+- Jedyny żywy przebieg na koncie (DW-166): `tools/check-netflix-pause.ps1`, kod 0, `VERDICT PASS` po 5 min, `problems []` (`netflix-pause-evidence-20261110-152127`). 9c2: karta 1, 1009 s w kroku 2 i 1008,71 s w 9c2 (`length same`), przywrócenie z przesunięciem 0 (pozycja konta bez zmiany, DW-168), `browseTitleRan` true, luk brak. Droga „inny odcinek” nie zaszła (Netflix wybrał ten sam odcinek); pokrywa ją samotest. Przed przebiegiem: MediaStation nie działał, 9224 wolny, `foreground.lock` brak; brak ekranu `limit`.
+- Innych żywych kontroli nie uruchamiano: łatki `check-smoke.ps1` (A14, A15) zmieniają tylko ścieżki porażki pokryte `check-run-entries.ps1`, a e2e i S10 sprawdzono offline i przebiegiem tracera z trzymaną blokadą.
+
+**Nowe wpisy rejestru:** DW-184 (kolejność blokady w `check-smoke.ps1`, granice `lock-required`), DW-185 (kod 1 przy warunkach wstępnych pięciu kontroli), DW-186 (sonda wolnego Netflixa: przebieg na koncie, zimny start, workery), DW-187 (`verify` wpisu 2 epic-osk). Zamknięty: DW-183.
