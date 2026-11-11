@@ -3,7 +3,7 @@ title: 'AudioRouter zostaje przy nieświeżym menedżerze sesji, gdy utrata urz�
 type: 'bugfix'
 ticket: '11'
 created: '2026-11-11'
-status: 'built'
+status: done
 baseline_revision: '786310750227f7e6e4d104be32f3db7477e42bb7'
 route: 'full'
 route_source: 'auto'
