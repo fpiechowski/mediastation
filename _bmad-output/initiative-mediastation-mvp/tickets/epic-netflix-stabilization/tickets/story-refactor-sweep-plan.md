@@ -15,7 +15,49 @@ review_loop_iteration: 0
 followup_review_recommended: true
 context: []
 warnings: ['oversized', 'multiple-goals']
-deferred: []
+deferred:
+  - summary: >-
+      `check-browserhost-errors`, `-reconnect`, `-tracer`, `check-smoke` i `bug23-monitor` nie ustawiają `PSModulePath`, więc uruchomione z PowerShell 7 mogą paść na `Get-NetTCPConnection` albo `Get-FileHash` jak `check-browserhost-restart` przed DW-108. (DW-182)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-182 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      tools/check-browserhost-errors.ps1, tools/check-browserhost-reconnect.ps1, tools/check-browserhost-tracer.ps1, tools/check-smoke.ps1, tools/bug23-monitor.ps1
+    severity: low
+  - summary: >-
+      Kontrola pauzy jest czerwona, gdy karta postępu serialu z kroku 2 gra przez `/watch/<karta>` w 9c2 inny odcinek niż w kroku 2, bo DW-169 zgłasza to jako problem. (DW-183)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-183 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      tools/check-netflix-pause.ps1 (9c2, `Get-TitleLengthMatch`, `Get-TitleLengthProblems`, `Test-BrowseTitleSeek`)
+    severity: medium
+  - summary: >-
+      `check-smoke.ps1` czeka na `foreground.lock` dopiero po sprawdzeniu „MediaStation już działa”, a reguła `lock-required` tego nie widzi, bo nie śledzi wywołania wewnątrz funkcji. (DW-184)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-184 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      tools/check-smoke.ps1 (`Get-LiveBlocker` l. ~237, sprawdzenie „already running” l. ~462, wywołania l. ~506, ~543); tools/check-checks-module.ps1 (`Get-LockGaps`)
+    severity: low
+  - summary: >-
+      Pięć kontrol z DW-143 kończy się kodem 1 (jak FAIL) przy „MediaStation już działa”, zajętym profilu albo porcie, a reszta kontroli pierwszego planu kodem 2. (DW-185)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-185 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      tools/check-browserhost-errors.ps1, tools/check-browserhost-reconnect.ps1, tools/check-browserhost-restart.ps1, tools/check-browserhost-tracer.ps1, tools/check-moonlight-return.ps1 (warunki wstępne po `Wait-ForegroundLock`)
+    severity: low
+  - summary: >-
+      `tools/probe-slow-netflix.mjs` nie biegł na dzisiejszym Netfliksie, podłącza się dopiero, gdy strona jest na `/json/list`, i nie wstrzymuje żądań workerów. (DW-186)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-186 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      tools/probe-slow-netflix.mjs (`DEFAULT_PATTERN`, pętla `/json/list`, `attach`)
+    severity: low
+  - summary: >-
+      `verify` wpisu 2 epic-osk czyta kod 0 `tools/check-home-s10.ps1 -InjectHome` jak całe S10, a od 12.10 (DW-75) bez `-Targets` biegnie tylko `shell-hung`. (DW-187)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-187 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      _bmad-output/initiative-mediastation-mvp/tickets/epic-osk/tickets/tickets.toml (wpis 2, `verify`)
+    severity: low
 ---
 
 <intent-contract>

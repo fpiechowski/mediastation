@@ -15,7 +15,21 @@ review_loop_iteration: 0
 followup_review_recommended: true
 context: []
 warnings: ['oversized']
-deferred: []
+deferred:
+  - summary: >-
+      Tolerancja długości 0,5 s w kroku 9c2 kontroli pauzy opiera się na jednym pomiarze tego samego strumienia, więc ten sam odcinek z długością dalej niż 0,5 s wyszedłby jako inny. (DW-196)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-196 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      tools/check-netflix-pause.ps1 (`$TitleLengthToleranceSeconds`, `Get-TitleLengthMatch`, `Get-TitleMatch`)
+    severity: low (unverified)
+  - summary: >-
+      Pierwsza pozycja obcego odcinka w kroku 9c2 kontroli pauzy jest punktem wznowienia Netflixa tylko z założenia: start od ~0 w tolerancji, `First` z sondy po oczekiwaniach i skok do przodu nie są zmierzone. (DW-197)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-197 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      tools/check-netflix-pause.ps1 (`Get-OtherTitleWayBack`, `Get-OtherTitleStart`, `$playingNow`/`$firstPlaying` w 9c2)
+    severity: medium (unverified)
 ---
 
 <intent-contract>

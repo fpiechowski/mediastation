@@ -15,7 +15,14 @@ review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Menedżer sesji urządzenia, które zostaje aktywne, ale jego enumeracja sesji rzuca, zostaje w pamięci podręcznej backendu, więc nowe sesje tego urządzenia mogą nie dostać reguły audio. (DW-174)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-174 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      src/MediaStation.App/Platform/Audio/CoreAudioSessionBackend.cs, `Enumerate` (catch na urządzenie) i `ManagerFor` (`_managers`)
+    severity: low (unverified)
 ---
 
 <intent-contract>

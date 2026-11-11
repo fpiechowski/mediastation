@@ -23,6 +23,27 @@ deferred:
     location: >-
       src/MediaStation.Core/Orchestrator/Orchestrator.Leave.cs (BeginLeave), src/MediaStation.App/Hosts/Browser/BrowserHost.Transport.cs (DeliverPauseAsync, DeliverBackAsync)
     severity: medium
+  - summary: >-
+      `AppState.AdoptionPending` nie ma limitu czasu: adopcja, która kończy się błędem programu bez `PageSessionReady` i bez `CdpLost`, zostawia flagę do stopu. (DW-190)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-190 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.Attach.cs (`OnAdopt`); src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs (`ProbeAdoptedDocumentAsync`, `browserCommandFailed`, `browserProbeFailed` po `AppWindowAttached`); BrowserHost.Document.cs (`SendAndAwaitHelloAsync`, `cdpReconnectFailed`)
+    severity: low
+  - summary: >-
+      OK na kafelku `web` w trakcie `ProbeExisting` po restarcie MediaStation daje start, który przejmuje adoptowaną sesję bez `OnAdopt`, więc okno czekania na stronę zostaje bez `adoptionPending`. (DW-191)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-191 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.Attach.cs (`AppWindowAttached` w `Starting`, `OnAdopt`); src/MediaStation.App/Hosts/Browser/BrowserHost.Launch.cs (`TryReuseAdopted`); BrowserHost.Probe.cs
+    severity: low
+  - summary: >-
+      Back w oknie czekania na `hello` po adopcji dalej daje `warn backTimeout`: host loguje niedostarczone `back` na `info` (DW-189), ale bez Eventu Orchestrator czeka na termin 500 ms. (DW-192)
+    evidence: |-
+      Wpis rejestru `deferred-work.md` DW-192 z tej budowy; dopisany do frontmattera przy zamknięciu epiki (retro A4, R2-P1, DW-218), Sofia 2026-11-11 (auto).
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.Home.cs (`OnBackPress`, `PendingBack`, termin `BackPolicy.PageAnswerTimeout`); src/MediaStation.App/Orchestrator/OrchestratorLoop.cs (`backTimeout`)
+    severity: medium
 ---
 
 <intent-contract>

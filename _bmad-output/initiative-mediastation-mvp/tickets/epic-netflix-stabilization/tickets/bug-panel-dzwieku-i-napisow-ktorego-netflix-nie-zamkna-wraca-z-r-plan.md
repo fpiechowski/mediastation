@@ -18,7 +18,7 @@ context:
 warnings: ['oversized']
 deferred:
   - summary: >-
-      Nieudane zamknięcie panelu i termin `panelDismiss` w ukrytym oknie są sprawdzone tylko w Vitest (jsdom, podmieniony `visibilityState`); żywy przebieg pokazuje tylko udane zamknięcie (14c).
+      Nieudane zamknięcie panelu i termin `panelDismiss` w ukrytym oknie są sprawdzone tylko w Vitest (jsdom, podmieniony `visibilityState`); żywy przebieg pokazuje tylko udane zamknięcie (14c) (DW-201).
     evidence: |-
       Brief zabrania operacji zasilania i ekranu, a plan (Never) dopuszcza ukrycie tylko w Vitest. Nie zmierzono, że zminimalizowany kiosk Edge daje `visibilityState: 'hidden'` ani że prawdziwy Netflix zamyka panel po jednej powtórce zdarzeń opuszczenia po powrocie. Rozstrzygnie W8 w odbiorze epiki na UM760 (J5: Home przy otwartym panelu, powrót bez ringu, OK wznawia, Back jak poza panelem).
     location: >-
