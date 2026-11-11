@@ -126,3 +126,13 @@ after = [
   { epic = 7, needs = "--smoke netflix i page bundle czytany z dysku przy wstrzyknięciu" },
   { epic = 10, needs = "adopcja żywego Moonlighta po restarcie" },
 ]
+
+[[epic]]
+id = 13
+slug = "epic-netflix-player"
+title = "Odtwarzacz Netflixa pilotem: pasek kontrolek"
+description = "Na `watch` ↓ pokazuje pasek kontrolek odtwarzacza z ringiem, a OK otwiera panel kontrolki (kierunek docelowy EXPERIENCE, DW-198), a przy nakładce przerywającej i przycisku pominięcia naraz pierwszeństwo ma nakładka według EXPERIENCE W6 (DW-219). Inception: pomiar na żywym odtwarzaczu, AD-6 i AD-7 przez architekturę (nowy zaufany klawisz tylko przez AD-1) i refinement UX."
+covers = ["CAP-8"]
+after = [
+  { epic = 12, needs = "gałąź `watch` drivera z panelem dźwięku i napisów (12.9, 12.14), `PageActionTarget` `panel`, hak `onPause` i wariant ringu `inset` (AD-6)" },
+]

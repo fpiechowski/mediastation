@@ -17,10 +17,10 @@ Otwierający refactor, DW-25 (decyzja PO 2026-10-30): przed rozszerzeniem przez 
 
 ## Requirements
 
-Verify: `dotnet test` przechodzi z tą samą listą testów co przed zmianą (porównanie w planie), Release ma 0 ostrzeżeń, żaden z plików `InputHub*` i `InputPolicy*` nie przekracza 600 linii, a `tools/check-home-s10.ps1 -InjectHome` na bieżącej maszynie kończy się kodem 0 albo ma nie dotyczy z powodem.
+Verify: `dotnet test` przechodzi z tą samą listą testów co przed zmianą (porównanie w planie), Release ma 0 ostrzeżeń, żaden z plików `InputHub*` i `InputPolicy*` nie przekracza 600 linii, a `tools/check-home-s10.ps1 -InjectHome -Targets shell-hung` na bieżącej maszynie kończy się kodem 0 albo ma nie dotyczy z powodem. Kod 0 dowodzi tylko Home nad zawieszonym shellem (`shell-hung`, DW-187): Home nad obcym oknem (`edge`, `moonlight`, `desktop`) nie da się wstrzyknąć z klawiatury (DW-75), więc plan to nazywa, a sprawdza go odbiór epiki na UM760 pilotem.
 
 ## References
 
 - parent — _bmad-output/initiative-mediastation-mvp/tickets/epic-osk/epic-osk.md
-- deferred-work.md, DW-25
+- deferred-work.md, DW-25, DW-187, DW-75
 - epic-input/epic-input-retrospective.md, A11

@@ -13,7 +13,7 @@ risk: high
 
 ## Description
 
-Droga `foreground` w `Platform/Input`: każdy znak, w tym polskie warianty, to para `KEYEVENTF_UNICODE` down i up, a „Usuń” to `VK_BACK`, wszystkie ze znacznikiem `dwExtraInfo` z 3.7, więc hook ich nie zamienia w Actions; to pierwsze prawdziwe wywołanie `SendInput` w produkcie i zamyka DW-10. OSK z `target` `foreground` (`Keyboard` w `app` + `moonlight` i `native`, wpis 3) wysyła tą drogą, a po zamknięciu fokus zostaje na polu aplikacji. Sprawdzenie bez dev harnessu (decyzja w Notes): test sam uruchamia Notatnik. `after` na wpis 6, bo oba zmieniają okno OSK (fokus pod kursorem i droga `target`).
+Droga `foreground` w `Platform/Input`: każdy znak, w tym polskie warianty, to para `KEYEVENTF_UNICODE` down i up, a „Usuń” to `VK_BACK`, wszystkie ze znacznikiem `dwExtraInfo` z 3.7, więc hook ich nie zamienia w Actions; to pierwsze wywołanie `SendInput` sprawdzone automatem (DW-10), rozszerza wspólny `KeyInjector` (`KeyInjectionPump`, `SimulateAlt` już działają) i zamyka DW-10; gdy droga daje trzecią pompę w tle, plan to zapisuje dla decyzji o wspólnym helperze w sweepie 11 (DW-25). OSK z `target` `foreground` (`Keyboard` w `app` + `moonlight` i `native`, wpis 3) wysyła tą drogą, a po zamknięciu fokus zostaje na polu aplikacji. Sprawdzenie bez dev harnessu (decyzja w Notes): test sam uruchamia Notatnik. `after` na wpis 6, bo oba zmieniają okno OSK (fokus pod kursorem i droga `target`).
 
 ## Requirements
 
@@ -25,3 +25,7 @@ Verify: Test na bieżącej maszynie uruchamia Notatnik (`Process.Start`), stawia
 - architecture-mediastation/architecture-mediastation.md, AD-8 (znacznik `dwExtraInfo`), AD-9 (`foreground`)
 - deferred-work.md, DW-10
 - epic-osk/epic-osk.md, Notes (Notatnik)
+
+## Notes
+
+- Decision (2026-11-11 (auto), Sofia, replan po epice 12, lekcja A6 retro epic-netflix-stabilization): `risk` `high`, więc przed scaleniem idzie niezależny przegląd (sesja Review poza budową).
