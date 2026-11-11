@@ -3,7 +3,7 @@ title: 'Kontrola pauzy w kroku 9c2 bierze inny odcinek za odcinek z kroku 2'
 type: 'bugfix'
 ticket: '13'
 created: '2026-11-11'
-status: 'built'
+status: done
 baseline_revision: '4cef1d043439f30af4cbd4864f3b888f46940bf6'
 route: 'full'
 route_source: 'auto'
