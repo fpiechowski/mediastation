@@ -32,7 +32,8 @@ internal sealed class AudioRouterEngine : IDisposable
     private readonly ILog _log;
     private readonly AudioRule _rule = new();
     private readonly Dictionary<string, Assigned> _assigned = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
+    private readonly HashSet<(string Key, string Msg)> _reported = [];
+    private readonly HashSet<string> _invalidated = new(StringComparer.Ordinal);
     private IAudioSessionBackend? _backend;
     private bool _unavailableLogged;
     private bool _dropBackendAfterSweep;
@@ -225,6 +226,7 @@ internal sealed class AudioRouterEngine : IDisposable
         _rule.PruneDead(parents);
 
         var present = new HashSet<string>(StringComparer.Ordinal);
+        var lost = new HashSet<string>(StringComparer.Ordinal);
         var perRoot = new Dictionary<int, int>();
         var unresolved = false;
         foreach (var session in sessions)
@@ -255,13 +257,21 @@ internal sealed class AudioRouterEngine : IDisposable
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Sesja mogła zniknąć między enumeracją a wywołaniem; jeden wpis na sesję, bez zalewu logu przy skanie co sekundę.
+                // The session may have gone between the enumeration and the call. One entry per session and message while it stays
+                // enumerated, and for a device loss one entry per loss, without a flood during the once-per-second sweep.
                 if (ex.HResult == DeviceInvalidatedHResult)
                 {
                     // Its device went away (S42: USB audio behind a hub dropped off the bus): a named reason, not a failure.
-                    // A new loss drops the backend: a removed device loses its manager anyway, but an endpoint that stays active
-                    // after a reset would keep a stale one, so the next sweep starts from a fresh enumerator and managers.
-                    _dropBackendAfterSweep |= ReportOnce(session, "audioSessionInvalidated", "deviceInvalidated", error: null, level: LogLevel.Info);
+                    // Every sweep with a loss drops the backend, whatever the log says: a removed device loses its manager anyway, but
+                    // an endpoint that stays active after a reset would keep a stale one, so the next sweep starts from a fresh
+                    // enumerator and managers. The info entry is written once per loss: the mark ends in a sweep where the session
+                    // did not throw this, so a later loss is a new one with a new entry.
+                    _dropBackendAfterSweep = true;
+                    lost.Add(session.Key);
+                    if (_invalidated.Add(session.Key))
+                    {
+                        Report(session, "audioSessionInvalidated", "deviceInvalidated", error: null, level: LogLevel.Info);
+                    }
                 }
                 else
                 {
@@ -275,7 +285,8 @@ internal sealed class AudioRouterEngine : IDisposable
             _assigned.Remove(stale);
         }
 
-        _reported.IntersectWith(present);
+        _invalidated.IntersectWith(lost);
+        _reported.RemoveWhere(entry => !present.Contains(entry.Key));
         return new SweepResult(false, unresolved, perRoot);
     }
 
@@ -411,14 +422,21 @@ internal sealed class AudioRouterEngine : IDisposable
         }
     }
 
-    /// <summary>One entry per session while it stays enumerated; <c>true</c> when this call wrote it.</summary>
-    private bool ReportOnce(IAudioSession session, string msg, string reason, Exception? error, int? root = null, LogLevel level = LogLevel.Warn)
+    /// <summary>
+    /// One entry per session and <paramref name="msg"/> while the session stays enumerated (<c>audioSessionSkipped</c>,
+    /// <c>audioSessionFailed</c>); each message has its own mark, so one of them does not silence the other.
+    /// </summary>
+    private void ReportOnce(IAudioSession session, string msg, string reason, Exception? error, int? root = null)
     {
-        if (!_reported.Add(session.Key))
+        if (_reported.Add((session.Key, msg)))
         {
-            return false;
+            Report(session, msg, reason, error, root);
         }
+    }
 
+    /// <summary>Writes one session entry with its <c>pid</c>, <c>reason</c> and, when given, <c>rootPid</c>.</summary>
+    private void Report(IAudioSession session, string msg, string reason, Exception? error, int? root = null, LogLevel level = LogLevel.Warn)
+    {
         var data = new Dictionary<string, object?>
         {
             ["pid"] = session.Pid,
@@ -430,7 +448,6 @@ internal sealed class AudioRouterEngine : IDisposable
         }
 
         _log.Write(level, Src, msg, data, error);
-        return true;
     }
 
     private void DropBackend()

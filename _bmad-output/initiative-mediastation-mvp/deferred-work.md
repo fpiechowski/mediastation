@@ -1835,3 +1835,27 @@ severity: medium
 reason: `DeliverBackAsync` nie wysyła Eventu przy nieudanym dostarczeniu (AD-7), więc po `info pageBackDropped {adoptionPending}` Orchestrator dalej czeka na `PageBackAnswered` i po 500 ms wychodzi na ekran główny z `warn backTimeout`. Ścieżka S29–S31: adopcja, OK na kafelku, Back przed `hello`; log wieczoru ma jeden `warn` mimo oczekiwanej ścieżki (R4). Brief przeglądu 12.12 (decyzja Build leada, `723c405`) zostawia `timeout` na `warn`, więc przegląd tego nie zmienia. Możliwe poprawki: `PendingBack` pamięta `AdoptionPending` komendy, a `backTimeout` przy fladze idzie na `info` z `reason: adoptionPending`; albo host wysyła Event niedostarczonego `back` (jak `PagePauseDropped`), a Orchestrator wychodzi od razu. Obie zmieniają AD-7 albo AD-14 (Winston, DW-188).
 owner: epic-netflix-stabilization (Sofia przy zamknięciu epiki albo przed odbiorem; S29–S31)
 status: open
+
+### DW-193: Gdy w skanie urządzeń audio padną wszystkie, rzut ostatniej porażki (`throw lastFailure!`) gubi oryginalny ślad stosu, więc `warn audioUnavailable` pokazuje stos z `AudioManagerCache.Scan`, a nie z wywołania COM, które rzuciło.
+origin: przegląd budowy 12.11 (2026-11-11 (auto), ran on UM760; blind-hunter, edge-case-hunter)
+location: src/MediaStation.App/Platform/Audio/AudioManagerCache.cs, `Scan` (rzut po `EndScan`)
+severity: low
+reason: Zachowanie sprzed 12.11 (ta sama instrukcja w starej pętli `CoreAudioSessionBackend.Enumerate`), przeniesione bez zmian, gdy pętla trafiła do `Scan`. Poprawka jednowierszowa: `ExceptionDispatchInfo.Capture(lastFailure).Throw()`; poza zakresem 12.11, bo nie wpływa na regułę audio, tylko na diagnostykę.
+owner: epic-netflix-stabilization (Sofia przy zamknięciu epiki)
+status: open
+
+### DW-194: `CoreAudioSessionBackend.Activate` rzutuje `(IAudioSessionManager2)activated` poza `try`, więc przy `InvalidCastException` obiekt aktywacji nie dostaje `ReleaseComObject`, a urządzenie jest aktywowane od nowa w każdym skanie.
+origin: przegląd budowy 12.11 (2026-11-11 (auto), ran on UM760; blind-hunter)
+location: src/MediaStation.App/Platform/Audio/CoreAudioSessionBackend.cs, `Activate`
+severity: low
+reason: Kod z 12.10, nietknięty przez 12.11. `IMMDevice.Activate` z IID `IAudioSessionManager2` zwraca ten interfejs, więc rzut jest praktycznie nieosiągalny, a RCW zwolni GC. Poprawka: rzutowanie wewnątrz `try`, które zwalnia `activated`.
+owner: epic-netflix-stabilization (Sofia przy zamknięciu epiki)
+status: open
+
+### DW-195: Wyjątek sesji audio z innym HRESULT-em niż `AUDCLNT_E_DEVICE_INVALIDATED`, który też oznacza nieświeży obiekt COM (np. `RPC_E_DISCONNECTED` 0x80010108), daje jeden `warn audioSessionFailed` i nie porzuca backendu.
+origin: przegląd budowy 12.11 (2026-11-11 (auto), ran on UM760; edge-case-hunter)
+location: src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs, `Apply` (klasyfikacja `DeviceInvalidatedHResult`)
+severity: medium (unverified)
+reason: 12.11 porzuca backend tylko przy 0x88890004, bo tylko ten kod nazywa ticket i tylko on wystąpił w S42. Nie wiadomo, czy nieświeży menedżer sesji Core Audio rzuca jeszcze coś innego; gdyby tak, zostaje nieświeży menedżer z F2.1, choć z widocznym `warn`. Rozstrzyga `reason` i HRESULT wpisów `audioSessionFailed` z logu S42 odbioru albo dokumentacja Core Audio.
+owner: epic-netflix-stabilization (S42 odbioru; Sofia przy zamknięciu epiki)
+status: open
