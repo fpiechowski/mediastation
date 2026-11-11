@@ -1197,6 +1197,7 @@ Update 2026-11-08 (story 7.35, ran on UM760): 1 of 92 evidence folders up to the
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: 3 przebiegi bez problemu `saw keydown`.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak problemu `saw keydown` (`final: keydown 0`).
 Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `saw keydown` (`final: keydown 0`).
+Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `saw keydown` (`final: keydown 0`).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy następnym `saw keydown`)
 status: open
 
@@ -1397,6 +1398,7 @@ reason: Strażnik zatrzymuje klik w przycisk, ale nie jego odliczanie. Krok doch
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: przycisk następnego odcinka w kroku 14 się nie pokazał.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): przycisk następnego odcinka w kroku 14 się nie pokazał (19 odczytów `watch-keys-dom`, `prompts []`).
 Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): przycisk następnego odcinka w kroku 14 się nie pokazał (21 i 29 odczytów `watch-keys-dom`, wszystkie z `prompts []`).
+Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): przycisk następnego odcinka w kroku 14 się nie pokazał (29 odczytów `watch-keys-dom`, wszystkie z `prompts []`).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca jak w poprzednim `owner`)
 status: open
 
@@ -1408,6 +1410,7 @@ reason: R5 pilnują testy Vitest produktu (`web/page/drivers/netflix/watch-promp
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: bez zmian w odbiorze epiki 7.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): bez zmian: przebieg bez `-EpisodePrompts`, przycisk w kroku 14 się nie pokazał.
 Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): bez zmian: przebieg bez `-EpisodePrompts`, przycisk w kroku 14 się nie pokazał.
+Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): bez zmian: przebieg bez `-EpisodePrompts`, przycisk w kroku 14 się nie pokazał.
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; decyzja razem z DW-146)
 status: open
 
@@ -1437,6 +1440,7 @@ reason: Evidence netflix-dpad-evidence-20261107-210605 (diagnostic run of 7.34, 
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: bez wystąpienia.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak problemu `saw keydown` w `before-search` (`problems []`).
 Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `saw keydown` w `before-search` (`problems []`).
+Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `saw keydown` w `before-search`.
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy następnym `saw keydown`)
 status: open
 
@@ -1448,6 +1452,7 @@ reason: The only live redraw (netflix-dpad-evidence-20261106-222235) re-rendered
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S10 odbioru epiki 7: ramka po przerysowaniu rzędu nie znikała i nie przeskakiwała.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak rekordu `ring-gap`, więc żadna luka ringu dłuższa niż jeden odczyt; przerysowania z innymi rzędami nad ringiem przebieg nie pokazał.
 Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak rekordu `ring-gap`.
+Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak rekordu `ring-gap`.
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca przy przerysowaniu z innymi rzędami nad ringiem)
 status: open
 
@@ -1459,6 +1464,7 @@ reason: By the decision of 2026-11-07 (Sofia, auto) the same `href` is the same 
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7, S3: bez wystąpienia.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): brak problemu `moved N titles` (kroki 5 i 6 bez problemu).
 Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `moved N titles` (kroki 5 i 6 bez problemu).
+Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `moved N titles` (kroki 5 i 6 bez problemu).
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada; wraca z problemem `moved N titles`)
 status: open
 
@@ -1479,6 +1485,7 @@ reason: The redraw happened in 2 of 92 runs before 7.35 and in none of its runs,
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S10 odbioru epiki 7 bez widocznego objawu; log odzyskania nadal nie istnieje.
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): bez widocznego objawu (brak rekordu `ring-gap`); log odzyskania nadal nie istnieje.
 Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): bez widocznego objawu (brak rekordu `ring-gap`); log odzyskania nadal nie istnieje.
+Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): bez widocznego objawu (brak rekordu `ring-gap`); log odzyskania nadal nie istnieje.
 owner: epic-netflix-stabilization (obserwacja; wpis z logiem odzyskania ringu to zmiana kontraktu AD-7)
 status: open
 
@@ -1501,6 +1508,7 @@ Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: rozbicie często
 Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-082434`, kod 0, `VERDICT PASS`): objaw nie wrócił: krok 14 bez problemu `[14] watch-keys-paused-left` (`problems []`, `excluded []`).
 Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): objaw nie wrócił: krok 14 bez problemu `[14] watch-keys-paused-left`, więc wykluczenie nie było potrzebne.
 Update 2026-11-10 (auto), przegląd 12.9: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-103335`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): objaw nie wrócił.
+Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): objaw nie wrócił: krok 14 bez problemu `[14] watch-keys-paused-left`.
 owner: epic-netflix-stabilization (obserwacja kontroli D-pada, krok 14; wykluczenie tylko na poziomie problemu `[14] watch-keys-paused-left`, nie całego kroku)
 status: open
 
