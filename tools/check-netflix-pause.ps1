@@ -66,10 +66,11 @@
          Screenshot `shell-after-watch.png`, then back from the tile. A missing same-document return, title, or preview leaves `browseTitleRan` false with the reason.
          Another title than step 2 (Netflix picks the episode of a series card, DW-169) is told by the episode id of the player's `watch` session, as in
          tools/check-netflix-playback.ps1, and without an episode id on both sides by its length at full precision, more than 0.5 s off. It gets no seek to the position
-         of step 2, neither here nor in `finally`: it is paused at once, and when it moved more than 5 s from the first position read while it played (Netflix's
-         resume point) it goes back there with the way back of step 9; then the step goes back to /browse. That is a gap with the card, both lengths and what its
-         way back did, not a problem (DW-183): `browseTitleRan` false, the exit code as it is. A way back that misses, on the same title or another one, and
-         another title that played with no position read stay problems.
+         of step 2, neither here nor in `finally`: it is paused at once, and when it moved more than 5 s on from the first position read while it played (Netflix's
+         resume point) it goes back there with the way back of step 9, which `finally` repeats only once that seek is decided; then the step goes back to /browse.
+         Its length is the probe's after the waits, else the first sample's. That is a gap with the card, both lengths and what its way back did, not a problem
+         (DW-183): `browseTitleRan` false, the exit code as it is. A way back that misses, on the same title or another one, and another title that played with no
+         position read, from a first position under 5 s, or back from it by more than 5 s stay problems, with no seek.
      9d. Close on a hung page: Home, the page's thread busy for 6 s through a `Runtime.evaluate` nothing waits for, AppMenu, Zamknij. `closeResolved {timeout}` 3 s after the decision, give or take 1 s, and no process of the profile is left.
      10. Log: `pageMessageRejected` 0, `trustedKeyDispatched` only the one of step 5, no warn or error except `appIconMissing`, that pause timeout, and from step 9d `closeResolved {timeout}` and the late `pagePrepareCloseDropped {sendFailed}` of the delivery the stop ended. No entry but `pagePlayback` holds a title in its `data` (story 7.21).
 
@@ -304,7 +305,8 @@ function Get-RestoreProblems {
     param([object]$Step)
     $found = New-Object System.Collections.Generic.List[string]
     # The order of the cards changes between runs, so the length of the title goes with its place.
-    $which = "restore ($($Step.stage)): title $($Step.card) of the progress cards of step 2, $($Step.duration) s long"
+    $long = if ($null -eq $Step.duration) { 'of unknown length' } else { "$($Step.duration) s long" }
+    $which = "restore ($($Step.stage)): title $($Step.card) of the progress cards of step 2, $long"
     $now = if ($null -eq $Step.at) { 'with no position read' } else { "at $($Step.at) s" }
     $off = if ($null -eq $Step.offset) { 'offset unknown' } else { "$($Step.offset) s" }
     if ($Step.sought -ne $true) { $found.Add("${which}: the seek failed $now, it was at $($Step.start) s before the run, so the position on the account needs checking") }
@@ -362,10 +364,13 @@ function Get-OtherTitleWayBack {
     # point), -Now the one after the pause. `kept` within $RestoreToleranceSeconds: no seek, because a seek lands on a key frame at or before its
     # target and could move it more than the playing did. `restore` beyond it, `unknown` with either position not read, or beyond it from a
     # first position under 5 s: as in step 2, a start near 0 on a progress card is a position not read yet, and a seek there would wipe the account's.
+    # Back from -First by more than the tolerance is `unknown` too: playing never goes back, so Netflix sought after the first sample, and a seek
+    # forward to -First would leave the title further along than Netflix put it.
     param([object]$First, [object]$Now)
     if ($null -eq $First -or $null -eq $Now) { return 'unknown' }
     if ([math]::Abs([double]$Now - [double]$First) -le $RestoreToleranceSeconds) { return 'kept' }
     if ([double]$First -lt 5) { return 'unknown' }
+    if ([double]$Now -lt [double]$First) { return 'unknown' }
     return 'restore'
 }
 
@@ -375,6 +380,19 @@ function Get-OtherTitleStart {
     param([object]$FirstPlaying, [object]$OpenProbe)
     if ($null -ne $FirstPlaying -and $null -ne $FirstPlaying.t) { return [double]$FirstPlaying.t }
     if ($null -ne $OpenProbe -and $OpenProbe.onWatch -eq $true -and $OpenProbe.paused -eq $false -and $null -ne $OpenProbe.t) { return [double]$OpenProbe.t }
+    return $null
+}
+
+function Get-OpenTitleLength {
+    # Step 9c2 (ticket 12.13): the length of the title /watch/<card> plays: the probe after the waits (-OpenProbe) while it shows the player on
+    # /watch, else the first sample that played (-FirstPlaying, which has a length), else $null. One failed probe after the waits must not make
+    # another title `unknown`, which Test-BrowseTitleSeek would seek to the position of step 2.
+    param([object]$OpenProbe, [object]$FirstPlaying)
+    if ($null -ne $OpenProbe -and $OpenProbe.onWatch -eq $true -and $OpenProbe.view -eq $true) {
+        $length = ConvertTo-TitleLength -Value $OpenProbe.d
+        if ($null -ne $length) { return $length }
+    }
+    if ($null -ne $FirstPlaying) { return ConvertTo-TitleLength -Value $FirstPlaying.d }
     return $null
 }
 
@@ -464,6 +482,8 @@ function Invoke-OtherTitleWayBack {
     # read while it played). It is paused at once and its position read after $RestoreSettleMs; Get-OtherTitleWayBack decides, so a title that
     # moved beyond the tolerance goes back to -First with Restore-Position, never to the position of step 2. No position read is a problem: the
     # account needs checking. The record holds numbers and states only; the caller puts it into the step and sets `$script:restored` back.
+    # Only once the decision is `restore` does `finally` get the title as its fallback ($startPosition, $startLength, $startOther), so a stop
+    # before it never seeks a title the rule leaves where it is; the caller clears the fallback afterwards.
     param([object]$First, [object]$Length)
     $round = { param($Value) if ($null -eq $Value) { $null } else { [math]::Round([double]$Value, 2) } }
     try { [void](Invoke-PageEvaluate -Expression $PauseExpression) } catch { Note 'browse title, another title: the pause failed' }
@@ -473,13 +493,17 @@ function Invoke-OtherTitleWayBack {
     $wayBack = Get-OtherTitleWayBack -First $First -Now $now
     $record = [ordered]@{ first = (& $round $First); now = (& $round $now); wayBack = $wayBack; restore = $null }
     if ($wayBack -ceq 'restore') {
+        $script:startPosition = [double]$First
+        $script:startLength = $Length
+        $script:startOther = $true
         $null = Restore-Position -Start ([double]$First) -Stage 'browse title, another title' -Duration $Length
         $record.restore = $script:restored
     }
     elseif ($wayBack -ceq 'unknown') {
         $firstText = if ($null -eq $record.first) { 'not read' } else { "$($record.first) s" }
         $afterText = if ($null -eq $record.now) { 'not read' } else { "$($record.now) s" }
-        Add-Problems @("browse title, another title: /watch of title $chosenVisited of the progress cards of step 2 played another title, $(& $round $Length) s long, with no position it can go back to (first $firstText, after the pause $afterText), so its position on the account needs checking")
+        $long = if ($null -eq $Length) { 'of unknown length' } else { "$(& $round $Length) s long" }
+        Add-Problems @("browse title, another title: /watch of title $chosenVisited of the progress cards of step 2 played another title, $long, with no position it can go back to (first $firstText, after the pause $afterText), so its position on the account needs checking")
     }
     Note ("browse title, another title: first {0} s, after the pause {1} s, way back {2}" -f $record.first, $record.now, $wayBack)
     return $record
@@ -600,6 +624,37 @@ function Get-TitleLeakProblems {
     return $found.ToArray()
 }
 
+# Steps 2 and 9c2 (ticket 12.13): the episode id of the player's sessions whose id starts with `watch`, as in tools/check-netflix-playback.ps1
+# (a number becomes a string, two different ones are none). The probe's own, never the product's; the id names a title, so the result stays in variables.
+# Above Invoke-SelfTest, which runs it under node on a stubbed player (Get-TitleId reads it).
+$TitleIdExpression = @'
+(() => {
+  let found = null;
+  try {
+    const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer;
+    for (const s of v.getAllPlayerSessionIds()) {
+      if (typeof s !== 'string' || s.indexOf('watch') !== 0) continue;
+      const m = v.getVideoPlayerBySessionId(s)?.getMovieId?.();
+      const movie = typeof m === 'number' ? String(m) : typeof m === 'string' && m.trim() !== '' ? m : null;
+      if (movie === null) continue;
+      if (found !== null && found !== movie) { found = null; break; }
+      found = movie;
+    }
+  } catch (e) { found = null; }
+  return JSON.stringify({ id: found });
+})()
+'@
+
+function Get-TitleId {
+    # The episode id of the player's `watch` session, or $null. It names a title: the caller passes it to Add-Secret and never writes it.
+    try {
+        $read = (Invoke-PageEvaluate -Expression $TitleIdExpression) | ConvertFrom-Json
+        if ($null -ne $read -and -not [string]::IsNullOrEmpty([string]$read.id)) { return [string]$read.id }
+    }
+    catch { }
+    return $null
+}
+
 function Invoke-SelfTest {
     $factLog = @(@{ msg = 'pagePlayback'; data = @{ title = 'Secret Show'; state = 'playing' } })
     $goodHome = @{ shellOnTop = $true; state = 'foreground>background'; paused = $true; outcome = 'paused'; resolvedAt = 3; muteAt = 5; minimizeAt = 6 }
@@ -648,9 +703,14 @@ function Invoke-SelfTest {
     # Invoke-OtherTitleWayBack on the same kind of simulated player (ticket 12.13): another title played from -First and stands at -After once
     # paused; a seek lands on the last of -Frames at or before its target. -NoTime reads no position after the pause. The record, the problems,
     # the seek targets and the number of pauses come back. -AccountStart is the script's `$accountStart`, the position of step 2 (the names are one variable).
+    # `atPauses` and `atSeeks` hold the fallback of `finally` ($startPosition, $startLength, $startOther) at each pause and each seek, `after` once it returns.
     $otherRun = {
-        param([object]$First, [double]$After, [double[]]$Frames = @(0.0), [bool]$NoTime = $false, [object]$AccountStart = $null)
-        $player = @{ t = $After; landing = $After; targets = New-Object System.Collections.Generic.List[double]; pauses = 0 }
+        param([object]$First, [double]$After, [double[]]$Frames = @(0.0), [bool]$NoTime = $false, [object]$AccountStart = $null, [object]$Length = 2003.29)
+        $player = @{ t = $After; landing = $After; targets = New-Object System.Collections.Generic.List[double]; pauses = 0; atPauses = New-Object System.Collections.Generic.List[object]; atSeeks = New-Object System.Collections.Generic.List[object] }
+        $fallback = { [pscustomobject]@{ position = $script:startPosition; length = $script:startLength; other = $script:startOther } }
+        $script:startPosition = $null
+        $script:startLength = $null
+        $script:startOther = $false
         $raised = New-Object System.Collections.Generic.List[string]
         $SeekTemplate = 'seek(__MS__)'
         $PauseExpression = 'pause'
@@ -667,13 +727,43 @@ function Invoke-SelfTest {
             if ($Expression -match '^seek\((\d+)\)$') {
                 $target = [double]$Matches[1] / 1000
                 $player.targets.Add($target)
+                $player.atSeeks.Add((& $fallback))
                 $player.landing = @($Frames | Where-Object { $_ -le $target } | Sort-Object)[-1]
             }
-            elseif ($Expression -ceq 'pause') { $player.pauses++ }
+            elseif ($Expression -ceq 'pause') { $player.pauses++; $player.atPauses.Add((& $fallback)) }
             return $true
         }
-        $record = Invoke-OtherTitleWayBack -First $First -Length 2003.29
-        return @{ record = $record; problems = $raised.ToArray(); targets = $player.targets.ToArray(); pauses = $player.pauses }
+        $record = Invoke-OtherTitleWayBack -First $First -Length $Length
+        $leftOver = & $fallback
+        $script:startPosition = $null
+        $script:startLength = $null
+        $script:startOther = $false
+        return @{ record = $record; problems = $raised.ToArray(); targets = $player.targets.ToArray(); pauses = $player.pauses; atPauses = $player.atPauses.ToArray(); atSeeks = $player.atSeeks.ToArray(); after = $leftOver }
+    }
+    # Get-TitleId on a player stubbed under node (ticket 12.13): -Sessions are `@{ id; movie }` (a movie of $null is no getMovieId), -Throws makes
+    # getMovieId throw, -NoApi leaves no window.netflix. The id comes back as Get-TitleId gives it, or 'no node' without node.
+    $titleIdHarness = @'
+var c = JSON.parse(process.env.MS_CASE);
+var players = {};
+(c.sessions || []).forEach(function (s) { players[s.id] = s.movie === null ? {} : { getMovieId: function () { if (c.throws) { throw new Error('stub'); } return s.movie; } }; });
+globalThis.window = c.noApi ? {} : { netflix: { appContext: { state: { playerApp: { getAPI: function () { return { videoPlayer: {
+  getAllPlayerSessionIds: function () { return (c.sessions || []).map(function (s) { return s.id; }); },
+  getVideoPlayerBySessionId: function (id) { return players[id]; } } }; } } } } } };
+process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
+'@
+    $hasNode = $null -ne (Get-Command node -ErrorAction SilentlyContinue)
+    $titleIdRun = {
+        param([object[]]$Sessions = @(), [bool]$Throws = $false, [bool]$NoApi = $false)
+        if (-not $hasNode) { return 'no node' }
+        function Invoke-PageEvaluate {
+            param([string]$Expression)
+            $env:MS_CASE = [ordered]@{ sessions = @($Sessions); throws = $Throws; noApi = $NoApi } | ConvertTo-Json -Compress -Depth 5
+            $env:MS_EXPR = $Expression
+            $env:MS_SCRIPT = $titleIdHarness
+            try { return (& node -e 'eval(process.env.MS_SCRIPT)' | Out-String) }
+            finally { foreach ($name in 'MS_CASE', 'MS_EXPR', 'MS_SCRIPT') { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue } }
+        }
+        return Get-TitleId
     }
     # Get-TitleLengthGap of a run of $otherRun, as the step names it.
     $otherGap = { param($Record) Get-TitleLengthGap -Probed 2003.29 -Chosen 2150 -Card 2 -WayBack $Record }
@@ -839,7 +929,7 @@ function Invoke-SelfTest {
         @{ name = 'title (12.13): one id missing falls back to the length'; expect = 0; run = { $a = Get-TitleMatch -ProbedId '81234568' -ChosenId $null -Probed 2003.29 -Chosen 2150.0; $b = Get-TitleMatch -ProbedId '' -ChosenId '81234567' -Probed 2150.2 -Chosen 2150.0; if ($a -cne 'other' -or $b -cne 'same') { "got $a and $b" } } },
         @{ name = 'title length (12.13): the length keeps its full precision, and no number is none'; expect = 0; run = { $out = @(); foreach ($v in @(2149.416, '2149.416', [decimal]2149.416)) { if ((ConvertTo-TitleLength -Value $v) -ne 2149.416) { $out += "got $(ConvertTo-TitleLength -Value $v) for $v" } }; foreach ($v in @($null, 0, -3, 'abc', [double]::NaN, [double]::NegativeInfinity)) { if ($null -ne (ConvertTo-TitleLength -Value $v)) { $out += "a length for $v" } }; $out } },
         # Criterion 3: another title that played is paused at once and goes back to where it started playing when it moved beyond the tolerance.
-        @{ name = 'other title way back (12.13): the three answers'; expect = 0; run = { foreach ($c in @(@(39.54, 39.64, 'kept'), @(39.54, 47.2, 'restore'), @(39.54, 34.0, 'restore'), @($null, 39.64, 'unknown'), @(39.54, $null, 'unknown'), @(0.4, 39.6, 'unknown'), @(0.13, 0.4, 'kept'))) { $got = Get-OtherTitleWayBack -First $c[0] -Now $c[1]; if ($got -cne $c[2]) { "got $got for $($c[0])/$($c[1]), expected $($c[2])" } } } },
+        @{ name = 'other title way back (12.13): the three answers'; expect = 0; run = { foreach ($c in @(@(39.54, 39.64, 'kept'), @(39.54, 47.2, 'restore'), @(39.54, 34.0, 'unknown'), @(39.54, 34.6, 'kept'), @($null, 39.64, 'unknown'), @(39.54, $null, 'unknown'), @(0.4, 39.6, 'unknown'), @(0.13, 0.4, 'kept'))) { $got = Get-OtherTitleWayBack -First $c[0] -Now $c[1]; if ($got -cne $c[2]) { "got $got for $($c[0])/$($c[1]), expected $($c[2])" } } } },
         @{ name = 'other title run (12.13): a quick pause is no seek and no problem, and the gap says it stays'; expect = 0; run = { $r = & $otherRun 39.54 39.64; $gap = & $otherGap $r.record; if ($r.problems.Count -ne 0 -or $r.targets.Count -ne 0 -or $r.pauses -lt 1 -or $r.record.wayBack -cne 'kept' -or $r.record.first -ne 39.54 -or $r.record.now -ne 39.64 -or $null -ne $r.record.restore -or -not $gap.Contains('it played from 39.54 s to 39.64 s and stays there') -or -not $gap.Contains('2003.29 s long')) { "got $($r.record | ConvertTo-Json -Compress -Depth 5), targets [$($r.targets -join ',')], problems [$($r.problems -join '; ')], gap $gap" } } },
         @{ name = 'other title run (12.13): a long play goes back to its first position with its own length'; expect = 0; run = { $r = & $otherRun 39.54 47.2 @(0.0, 36.0, 39.5, 44.0); $rest = $r.record.restore; $gap = & $otherGap $r.record; if ($r.problems.Count -ne 0 -or $r.record.wayBack -cne 'restore' -or $r.pauses -lt 1 -or $r.targets.Count -lt 1 -or $r.targets[0] -ne 39.54 -or $null -eq $rest -or $rest.stage -cne 'browse title, another title' -or $rest.duration -ne 2003.29 -or $rest.card -ne 2 -or $rest.start -ne 39.54 -or [math]::Abs([double]$rest.at - 39.54) -gt 5 -or -not $gap.Contains("its position went back to $($rest.at) s")) { "got $($r.record | ConvertTo-Json -Compress -Depth 5), targets [$($r.targets -join ',')], problems [$($r.problems -join '; ')], gap $gap" } } },
         @{ name = 'other title run (12.13): a missed way back is the restore problem, and the gap points to it'; expect = 0; run = { $r = & $otherRun 39.54 47.2 @(0.41); $gap = & $otherGap $r.record; if ($r.problems.Count -ne 1 -or -not ($r.problems[0].Contains('restore (browse title, another title)') -and $r.problems[0].Contains('2003.29 s long') -and $r.problems[0].Contains('at 0.41 s after 3 seeks')) -or -not $gap.Contains('its way back missed, see the restore problem')) { "got $($r.record | ConvertTo-Json -Compress -Depth 5), problems [$($r.problems -join '; ')], gap $gap" } } },
@@ -851,6 +941,60 @@ function Invoke-SelfTest {
         @{ name = 'other title start (12.13): the first sample that played'; expect = 0; run = { $got = Get-OtherTitleStart -FirstPlaying ([pscustomobject]@{ t = 39.54 }) -OpenProbe ([pscustomobject]@{ t = 40.1; onWatch = $true; paused = $false }); if ($got -ne 39.54) { "got $got" } } },
         @{ name = 'other title start (12.13): no sample, the open probe playing on /watch'; expect = 0; run = { $got = Get-OtherTitleStart -FirstPlaying $null -OpenProbe ([pscustomobject]@{ t = 40.1; onWatch = $true; paused = $false }); if ($got -ne 40.1) { "got $got" } } },
         @{ name = 'other title start (12.13): no sample and a paused or off-/watch probe is none'; expect = 0; run = { foreach ($p in @([pscustomobject]@{ t = 40.1; onWatch = $true; paused = $true }, [pscustomobject]@{ t = 40.1; onWatch = $false; paused = $false }, $null)) { $got = Get-OtherTitleStart -FirstPlaying $null -OpenProbe $p; if ($null -ne $got) { "got $got for $($p | ConvertTo-Json -Compress)" } } } },
+        # Review of 12.13: `finally` gets another title only once its way back decides `restore`, and then only its first position and its own length.
+        @{ name = 'other title run (12.13, review): finally gets no fallback while the way back decides, nor for kept or unknown'; expect = 0; run = {
+            $out = @()
+            foreach ($c in @(@(39.54, 39.64), @(0.4, 39.6), @(39.54, 34.0), @($null, 39.64), @(0.13, 0.4))) {
+                $r = & $otherRun $c[0] $c[1] @(0.0, 39.5)
+                if ($r.targets.Count -ne 0 -or @($r.atPauses | Where-Object { $null -ne $_.position -or $_.other }).Count -ne 0 -or $null -ne $r.after.position -or $r.after.other) { $out += "fallback for $($c[0])/$($c[1]): pauses $($r.atPauses | ConvertTo-Json -Compress), after $($r.after | ConvertTo-Json -Compress)" }
+            }
+            $out } },
+        @{ name = 'other title run (12.13, review): finally falls back to the first position with its own length only during the seeks of restore'; expect = 0; run = {
+            $r = & $otherRun 39.54 47.2 @(0.0, 36.0, 39.5, 44.0)
+            $before = @($r.atPauses)[0]
+            if ($r.record.wayBack -cne 'restore' -or $null -ne $before.position -or $before.other -or $r.atSeeks.Count -lt 1 -or @($r.atSeeks | Where-Object { $_.position -ne 39.54 -or $_.length -ne 2003.29 -or $_.other -ne $true }).Count -ne 0) { "got pauses $($r.atPauses | ConvertTo-Json -Compress), seeks $($r.atSeeks | ConvertTo-Json -Compress)" } } },
+        @{ name = 'other title run (12.13, review): back from the first position beyond the tolerance is no seek and a problem'; expect = 0; run = { $r = & $otherRun 39.54 34.0 @(0.0, 39.5); if ($r.targets.Count -ne 0 -or $r.record.wayBack -cne 'unknown' -or $r.problems.Count -ne 1 -or -not $r.problems[0].Contains('(first 39.54 s, after the pause 34 s)')) { "got $($r.record | ConvertTo-Json -Compress -Depth 5), targets [$($r.targets -join ',')], problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'other title run (12.13, review): with no length the problems say of unknown length'; expect = 0; run = {
+            $out = @()
+            $r = & $otherRun $null 39.64 @(0.0) $false $null $null
+            if ($r.problems.Count -ne 1 -or -not $r.problems[0].Contains('played another title, of unknown length, with no position')) { $out += "way back problems [$($r.problems -join '; ')]" }
+            $restore = @(Get-RestoreProblems -Step (& $with (& $with (& $with $goodRestore 'stage' 'finally, another title') 'duration' $null) 'sought' $false))
+            if ($restore.Count -ne 1 -or -not $restore[0].Contains('title 3 of the progress cards of step 2, of unknown length: the seek failed')) { $out += "restore problems [$($restore -join '; ')]" }
+            $out } },
+        @{ name = 'open title length (12.13, review): the probe on /watch, else the first sample that played'; expect = 0; run = {
+            $first = [pscustomobject]@{ t = 39.54; d = 2003.29 }
+            $out = @()
+            foreach ($c in @(
+                    @([pscustomobject]@{ onWatch = $true; view = $true; d = 2003.4 }, $first, 2003.4),
+                    @($null, $first, 2003.29),
+                    @([pscustomobject]@{ onWatch = $true; view = $true; d = $null }, $first, 2003.29),
+                    @([pscustomobject]@{ onWatch = $true; view = $false; d = 31.0 }, $first, 2003.29),
+                    @([pscustomobject]@{ onWatch = $false; view = $true; d = 31.0 }, $first, 2003.29),
+                    @([pscustomobject]@{ onWatch = $true; view = $true; d = 2003.4 }, $null, 2003.4),
+                    @($null, $null, $null))) {
+                $got = Get-OpenTitleLength -OpenProbe $c[0] -FirstPlaying $c[1]
+                if ($got -ne $c[2] -or ($null -eq $c[2]) -ne ($null -eq $got)) { $out += "got $got for $($c[0] | ConvertTo-Json -Compress), expected $($c[2])" }
+            }
+            # The DW-169 harm: a failed probe after the waits leaves no ids and still no seek of another title to the position of step 2.
+            $match = Get-TitleMatch -ProbedId $null -ChosenId $null -Probed (Get-OpenTitleLength -OpenProbe $null -FirstPlaying $first) -Chosen 2150
+            if ($match -cne 'other' -or (Test-BrowseTitleSeek -Played $true -Length $match)) { $out += "a failed probe gives $match" }
+            $out } },
+        @{ name = 'title id (12.13, review): the watch session rule of ticket 12.4, run under node'; expect = 0; run = {
+            if (-not $hasNode) { return 'node is not available' }
+            $out = @()
+            foreach ($c in @(
+                    @{ name = 'a number'; sessions = @(@{ id = 'watch-1'; movie = 81234567 }); expect = '81234567' },
+                    @{ name = 'text, beside a preview session'; sessions = @(@{ id = 'motion-x'; movie = 999 }, @{ id = 'watch-1'; movie = '81234567' }); expect = '81234567' },
+                    @{ name = 'only a preview session'; sessions = @(@{ id = 'motion-x'; movie = 999 }); expect = $null },
+                    @{ name = 'two watch sessions, one title'; sessions = @(@{ id = 'watch-1'; movie = 81234567 }, @{ id = 'watch-2'; movie = '81234567' }); expect = '81234567' },
+                    @{ name = 'two watch sessions, two titles'; sessions = @(@{ id = 'watch-1'; movie = 81234567 }, @{ id = 'watch-2'; movie = 81234568 }); expect = $null },
+                    @{ name = 'a blank id and a session with no getMovieId'; sessions = @(@{ id = 'watch-1'; movie = ' ' }, @{ id = 'watch-2'; movie = $null }); expect = $null },
+                    @{ name = 'getMovieId throws'; sessions = @(@{ id = 'watch-1'; movie = 81234567 }); throws = $true; expect = $null },
+                    @{ name = 'no player API'; sessions = @(); noApi = $true; expect = $null })) {
+                $got = & $titleIdRun $c.sessions ([bool]$c.throws) ([bool]$c.noApi)
+                if ($got -cne $c.expect -or ($null -eq $c.expect) -ne ($null -eq $got)) { $out += "$($c.name): got $got, expected $($c.expect)" }
+            }
+            $out } },
         @{ name = 'browse title (12.13): the gap of another title names its way back, and only one gap'; expect = 0; run = { $r = & $otherRun 39.54 39.64; $step = & $with (& $with (& $with (& $with (& $with (& $with $goodBrowseTitle 'usable' $false) 'length' 'other') 'openLength' 2003.29) 'chosenLength' 2150) 'card' 2) 'other' $r.record; $gaps = @(Get-BrowseTitleGaps -Step $step); if ($gaps.Count -ne 1 -or -not ($gaps[0].Contains('2003.29 s long against the 2150 s of step 2') -and $gaps[0].Contains('it played from 39.54 s to 39.64 s and stays there') -and $gaps[0].EndsWith('(DW-169, DW-183)'))) { "gaps [$($gaps -join '; ')]" } } },
         @{ name = 'browse title (12.13): another title by its id with no length still names its way back'; expect = 0; run = { $r = & $otherRun 39.54 39.64; $got = Get-TitleLengthGap -Probed $null -Chosen 2150 -Card 2 -WayBack $r.record; if ($got -cne 'another title than step 2: it played from 39.54 s to 39.64 s and stays there (DW-169, DW-183)') { "got $got" } } },
         @{ name = 'close passes'; expect = 0; run = { Get-CloseProblems -Step $goodClose -Kind 'watch' } },
@@ -1300,26 +1444,8 @@ $ProbeExpression = @'
 $SeekTemplate = @'
 (() => { try { const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer; const ids = v.getAllPlayerSessionIds(); v.getVideoPlayerBySessionId(ids.find((i) => i.indexOf('watch') === 0) || ids[0]).seek(__MS__); return true; } catch (e) { return false; } })()
 '@
-# Steps 2 and 9c2 (ticket 12.13): the episode id of the player's sessions whose id starts with `watch`, as in tools/check-netflix-playback.ps1
-# (a number becomes a string, two different ones are none). The probe's own, never the product's; the id names a title, so the result stays in variables.
-$TitleIdExpression = @'
-(() => {
-  let found = null;
-  try {
-    const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer;
-    for (const s of v.getAllPlayerSessionIds()) {
-      if (typeof s !== 'string' || s.indexOf('watch') !== 0) continue;
-      const m = v.getVideoPlayerBySessionId(s)?.getMovieId?.();
-      const movie = typeof m === 'number' ? String(m) : typeof m === 'string' && m.trim() !== '' ? m : null;
-      if (movie === null) continue;
-      if (found !== null && found !== movie) { found = null; break; }
-      found = movie;
-    }
-  } catch (e) { found = null; }
-  return JSON.stringify({ id: found });
-})()
-'@
-$PauseExpression = "(()=>{const v=document.querySelector('video');if(v)v.pause();return !!v;})()"
+# $TitleIdExpression (steps 2 and 9c2) is above Invoke-SelfTest, which runs it under node.
+$PauseExpression ="(()=>{const v=document.querySelector('video');if(v)v.pause();return !!v;})()"
 # The structure of web/page/drivers/netflix/fixtures/error.html with its placeholders, on top of the player. createElement, because Trusted Types can refuse innerHTML on a page.
 $InsertErrorExpression = @'
 (() => {
@@ -1347,16 +1473,6 @@ $CardsExpression = "JSON.stringify([...document.querySelectorAll('a[data-uia=""p
 $SpaOpenTemplate = "(()=>{history.pushState(null,'',__PATH__);window.dispatchEvent(new PopStateEvent('popstate',{state:null}));return true;})()"
 
 function Get-Probe { try { return (Invoke-PageEvaluate -Expression $ProbeExpression) | ConvertFrom-Json } catch { return $null } }
-
-function Get-TitleId {
-    # The episode id of the player's `watch` session, or $null. It names a title: the caller passes it to Add-Secret and never writes it.
-    try {
-        $read = (Invoke-PageEvaluate -Expression $TitleIdExpression) | ConvertFrom-Json
-        if ($null -ne $read -and -not [string]::IsNullOrEmpty([string]$read.id)) { return [string]$read.id }
-    }
-    catch { }
-    return $null
-}
 
 function Open-Path {
     # A failed evaluate during a navigation is fine: the wait decides. The path can name a title, so it is not printed.
@@ -1655,8 +1771,9 @@ $chosenVisited = $null
 $chosenDuration = $null
 # The episode id of step 2's `watch` session: a secret, kept in this variable only.
 $chosenId = $null
-# The length of the title `finally` takes back to $startPosition when it is not the one of step 2 (another title of step 9c2).
+# When $startOther is true, $startPosition is another title of step 9c2 (Invoke-OtherTitleWayBack sets them), and $startLength its length.
 $startLength = $null
+$startOther = $false
 $homeTile = $null
 $browseStep = $null
 $browseGaps = @()
@@ -2180,7 +2297,7 @@ try {
     # On the restarted app, so its history starts at /browse. Its own marks: 9d reads `$entriesMark` of 9c.
     Note '=== 9c2. /watch, Back and Home on /browse ==='
     $browseProblemsMark = $problems.Count
-    $browseStep = [ordered]@{ spa = $false; usable = $false; length = ''; byId = $false; card = $chosenVisited; chosenLength = $chosenDuration; openLength = $null; other = $null; titleBefore = $false; onBrowse = $false; preview = $false; sameDocument = $false; home = $false; backHandled = $null; outcome = ''; watchTile = $null; tile = $null; restore = $null }
+    $browseStep = [ordered]@{ spa = $false; usable = $false; length = ''; byId = $false; sameId = $null; card =$chosenVisited; chosenLength = $chosenDuration; openLength = $null; other = $null; titleBefore = $false; onBrowse = $false; preview = $false; sameDocument = $false; home = $false; backHandled = $null; outcome = ''; watchTile = $null; tile = $null; restore = $null }
     if (-not (Wait-For -Seconds $HelloSeconds -Condition { @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark | Where-Object { $_.msg -ceq 'pageHello' }).Count -ge 1 })) { throw "browse title: no pageHello within ${HelloSeconds}s" }
     $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -Last 1).data.hwnd)
     Set-Front -Handle $window
@@ -2220,11 +2337,13 @@ try {
     # here or in `finally`. It is paused at once and goes back to where it started playing when it moved beyond the tolerance of the way back
     # (Invoke-OtherTitleWayBack). It is a gap of this step with the card, both lengths and its way back, not a problem (DW-183,
     # Get-BrowseTitleGaps); a missed way back of it or no position read is one. Nothing played: no title to compare.
-    $openLength = if ($null -ne $openProbe) { ConvertTo-TitleLength -Value $openProbe.d } else { $null }
+    $openLength = Get-OpenTitleLength -OpenProbe $openProbe -FirstPlaying $firstPlaying.probe
     $browseStep.openLength = $openLength
     $openId = if ($played) { Get-TitleId } else { $null }
     Add-Secret $openId
     $browseStep.byId = $null -ne $openId -and $null -ne $chosenId
+    # A boolean, never the ids: with ids on both sides, whether they agree, so a run tells "another id" from "the same id, lengths apart".
+    $browseStep.sameId = if ($browseStep.byId) { $openId -ceq $chosenId } else { $null }
     $browseStep.length = if ($played) { Get-TitleMatch -ProbedId $openId -ChosenId $chosenId -Probed $openLength -Chosen $chosenDuration } else { 'unknown' }
     $seekTitle = Test-BrowseTitleSeek -Played $played -Length $browseStep.length
     if ($seekTitle) { $startPosition = $accountStart }
@@ -2275,14 +2394,15 @@ try {
         }
         elseif ($played -and $browseStep.length -ceq 'other') {
             $otherFirst = Get-OtherTitleStart -FirstPlaying $firstPlaying.probe -OpenProbe $openProbe
-            # A throw inside takes it back in `finally` to that position, with its own length; never to the position of step 2.
-            if ($null -ne $otherFirst) { $startPosition = [double]$otherFirst; $startLength = $openLength }
+            # Once it decides `restore`, a throw or a stop takes it back in `finally` to that position, with its own length; never to the
+            # position of step 2, and no seek at all of a title it leaves where it is.
             $browseStep.other = Invoke-OtherTitleWayBack -First $otherFirst -Length $openLength
             $script:restored = $step9Restored
             # As after the way back of step 9: the player saves the position it went back to.
             if ($null -ne $browseStep.other.restore) { Start-Sleep -Seconds 2 }
             $startPosition = $null
             $startLength = $null
+            $startOther = $false
         }
         else { try { [void](Invoke-PageEvaluate -Expression $PauseExpression) } catch { Note 'pause failed' } }
         Go-Browse -App $app
@@ -2368,7 +2488,7 @@ finally {
     # 9. A run that stopped before its own way back goes back here first: after it the app and the copy can go. Failing to close counts, and the profile copy still goes.
     if ($null -ne $startPosition) {
         Note '=== 9. the way back ==='
-        if ($null -ne $startLength) { Restore-Position -Start $startPosition -Stage 'finally' -Duration $startLength }
+        if ($startOther) { Restore-Position -Start $startPosition -Stage 'finally, another title' -Duration $startLength }
         else { Restore-Position -Start $startPosition -Stage 'finally' }
         # The player saves the position while it plays and on the way out, so it gets a moment on the position it went back to.
         Start-Sleep -Seconds 2
