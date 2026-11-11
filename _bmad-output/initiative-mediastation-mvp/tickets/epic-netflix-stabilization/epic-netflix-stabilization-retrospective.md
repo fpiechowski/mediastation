@@ -1,12 +1,175 @@
 ---
 epic: epic-netflix-stabilization
-date: 2026-11-10
+date: 2026-11-11
 verdict: accepted-with-open-items
 criteria: declared
 headless: true
 ---
 
 # Retrospektywa: epic-netflix-stabilization
+
+Dokument ma dwie rundy. **Runda 2** (2026-11-11, remediacja 12.11–12.14, `master` `d3f4d6e`) jest na górze i jest obowiązującym stanem: jej werdykt jest werdyktem z frontmattera. **Runda 1** (2026-11-10, wpisy 12.1–12.10, `6b291b9`, commit `09d06fc`) zostaje niżej bez zmian treści jako zapis, z którego wyszła remediacja N1–N4; tam, gdzie runda 2 ją poprawia, wygrywa runda 2.
+
+# Runda 2: remediacja 12.11–12.14 (2026-11-11)
+
+Maszyna: **UM760** (host `MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; komenda z AGENTS.md, 2026-11-11). Tu uruchomione: `tickets.py status`, git, `git_evidence.py` (4 zakresy rundy), `bmad-review` (adversarial, edge-case, verification-gap) na diffie `985c2cc..d3f4d6e`, testy jednostkowe w kopii `git archive` (`dotnet test` z filtrem Audio*, BrowserHost*, Orchestrator*, CoreMessageContract, SmokeFlow, CommandRouter: 1758/1758 po dołożeniu `web/package.json`; `vitest` `watch-panel.test.ts` 53/53; `check-netflix-pause.ps1 -SelfTest` 217 przypadków w PS 5.1 i 7, kod 0) i jeden żywy `tools/check-smoke.ps1 -Publish` na `d3f4d6e`. Kontroli pauzy, utraty urządzenia ani operacji zasilania/ekranu nie uruchamiano (decyzja Orchestratora 2026-11-11 (auto), DW-166).
+
+## R2 Epic summary
+
+14 wpisów, wszystkie `status done`, `state done` (`tickets.py status`, 2026-11-11); `pending_tickets` puste, żaden wpis na `built`. Baseline rundy `985c2cc` (Sofia dopisała 12.11–12.14 z N1–N4 retro rundy 1), koniec `d3f4d6e` (HEAD, ostatni commit rundy). 15 commitów, 4 merge'e (4 zmierzone), 40 plików kodu poza `_bmad-output`, +2178/−239. Kolejność budowy: 12.12 → 12.14 → 12.11 → 12.13.
+
+| Ref | Pozycja retro 1 | Zakres planu | Commity | Kod +/− | Merge / done | Niezależny przegląd |
+|---|---|---|---|---|---|---|
+| 12.12 (risk high) | N2 (+ F2.19, DW-189) | `985c2cc..f677bf6` | 5 | +948/−117 | `f70c374` / `f677bf6` | tak (`c87165a`) |
+| 12.14 | N4 (+ F2.18) | `f677bf6..7863107` | 3 | +410/−21 | `876f3d0` / `7863107` | nie |
+| 12.11 | N1 (F2.1, F2.2) | `7863107..4cef1d0` | 3 | +439/−60 | `bcc3165` / `4cef1d0` | nie |
+| 12.13 | N3 (F2.4) | `4cef1d0..d3f4d6e` (do HEAD) | 4 | +381/−41 | `7624a79` / `d3f4d6e` | tak (`aa60eda`) |
+
+Nietypowe commity: `723c405` (doc na `master` w trakcie budowy 12.12, poszerza zakres o DW-189); `c87165a` i `aa60eda` to kod napisany przez sesje Review, nie przez budowę; żadna z nich nie miała ponownego przeglądu po swoich łatkach.
+
+Inwentarz: plik epiki (Notes z `985c2cc`, `7863107`, `d3f4d6e`), 4 pliki bug i 4 plany, `deferred-work.md` (DW-188–DW-197), foldery dowodów rundy (`browserhost-adopt-evidence-20261110-193120`, `-232726`; `browserhost-restart-evidence-20261110-193209`, `-232816`; `netflix-dpad-evidence-20261111-012606`; `browserhost-tracer-evidence-20261111-033043`; `smoke-evidence-20261111-082414` z tej sesji). Brak: logów sesji agentów (lekcje procesu tylko z planów i commitów).
+
+## R2 Findings
+
+### Domknięcie N1–N4 (sprawdzone w kodzie i testach na `d3f4d6e`)
+
+| Pozycja | Stan | Kod | Testy, które padną przy regresji |
+|---|---|---|---|
+| **N1** (12.11) | **zamknięta** | Każdy sweep z utratą urządzenia porzuca backend z samego HRESULT (`AudioRouterEngine.cs:269`, sprawdzone w źródle); znaczniki logu per (klucz sesji, `msg`) i per utrata (`:35-36`, `:271`, `:288-289`); kolejność skanu w pomocniku bez COM `AudioManagerCache.Scan` (`AudioManagerCache.cs:53-104`), `CoreAudioSessionBackend.cs:67-77` deleguje. | `AudioRouterEngineTests`: `Invalidation_after_a_skipped_entry_…`, `Invalidation_after_a_failed_entry_…`, `Second_loss_of_a_session_that_stayed_enumerated_…`; `AudioManagerCacheTests`: `Scan_where_every_device_throws_rethrows_…`, `Scan_where_one_device_throws_renews_only_its_manager…`; mutacje z planu (`EndScan` za `throw` 2 czerwone, bez `Failed(id)` 3). Żywa utrata urządzenia: nie dotyczy (decyzja Sofii); tracer `-033043` kod 0, ale `sessions: 0`. |
+| **N2** (12.12) | **zamknięta** poza Back (DW-192, świadomie do odbioru) | Flaga `AdoptionPending` ustawiana przy adopcji (`Orchestrator.Attach.cs:120`), czyszczona na `PageSessionReady`, Stop, Failed; host loguje `adoptionPending` na info dla zamknięcia, restartu, klawiszy i pauzy (`BrowserHost.Transport.cs:23-26`, `:218-222`, `:252-258`, `:288-305`); pola poleceń `[JsonRequired]` bez wartości domyślnej (zamyka też F2.19). | `ForeignDocument_close_or_restart_while_waiting_for_hello_…_as_info`, `…_key_while_waiting_for_hello_…`, `…_back_and_home_while_waiting_for_hello_…`, `AppDocument_close_while_the_dw56_reload_waits_…`, 10 testów `OrchestratorAdoptionPendingTests`, testy kontraktu `…_without_adoption_pending_is_rejected`, `Page_command_flags_have_no_default_value`. Żywe adopt i restart kod 0 (`-232726`, `-232816`), ale okno na lokalnym `startUrl` trwa milisekundy. |
+| **N3** (12.13) | **zamknięta** z małym dryfem (R2-F3, R2-F6) | Długość z pełną precyzją i tolerancja 0,5 s (`check-netflix-pause.ps1:132`, `:317-337`, `:1865`); id odcinka jako drugi klucz (`:339-353`, `:630-656`); inny odcinek ma własną drogę powrotu (`kept`/`restore`/`unknown`), nigdy pozycji z kroku 2 (`:362-375`, `:480-510`, `:2386-2407`); awaryjny powrót w `finally` tylko przy `restore` (`:2491`). | Przypadki samotestu `title (12.13): 2580.6 s … 2581.9 s are another title` (stare zaokrąglenie i ±1 s dają `same`), `2149.0/2150.0`, `other title start`, `open title length`; kopia z zachowaniem baseline: 7 z 217 czerwonych. Żywy przebieg: nie dotyczy (DW-166), pierwszy w S2. |
+| **N4** (12.14) | **zamknięta** w Vitest; żywa ścieżka tylko w J5 | Panel, który driver zamyka, jest poza ringiem, dopóki jest w DOM (`driver.ts:490`); `failedClose` (`:502-505`); jedna powtórka zdarzeń opuszczenia tylko przy widocznej stronie (`:728-734`); termin `panelDismiss` 5000 ms widocznej strony (`:85`, `:509-521`; zamyka też F2.18). | blok `describe('a panel Netflix does not close (ticket 12.14)')`: AC1–AC5, ↓ po nieudanym zamknięciu, ukryta strona zatrzymuje zegar; 8 z 11 nowych testów czerwonych na bazowym driverze. Żywy D-pad `-012606` kod 0 pokrywa tylko udane zamknięcie (AC5), sprzed łatek przeglądu w budowie. |
+
+**DW-192** to dokładnie to, co robi kod: Back w oknie czekania host odrzuca na info (`pageBackDropped {reason: adoptionPending}`), ale nie wysyła zdarzenia, więc Orchestrator czeka swój termin (`Orchestrator.Home.cs:73-77`, `BackPolicy.PageAnswerTimeout`) i loguje `warn backTimeout` (`OrchestratorLoop.cs:353`). Komentarz w `Orchestrator.Home.cs:73` mówi to wprost. Zgodnie z decyzją Orchestratora (2026-11-11 (auto)) to nie jest remediacja: znane ostrzeżenie dla S29–S31.
+
+### Przegląd diffu rundy (`bmad-review`)
+
+Nic nie blokuje odbioru. Ograniczenia epiki czyste: brak `Runtime.enable` i `SW_HIDE`, brak logiki Netflixa w C# („netflix” tylko jako appId w testach), brak nowych typów komunikatów strony; nowe pola poleceń Core są `[JsonRequired]` z testami odrzucenia (AD-16); fixture'y bez zmian. `SmokeFlow` wysyła `AdoptionPending: false` wszędzie, co jest poprawne, bo smoke uruchamia własny kafelek i nie adoptuje.
+
+Do rejestru (defer, Sofia przy zamknięciu; żadne nie jest remediacją):
+- **R2-F1 (should-fix, verification-gap; potwierdzone)** `check-netflix-pause.ps1:2316-2321`: reguła „zachowaj pierwszą próbkę, która gra” siedzi w `$playingNow` w przebiegu żywym, a żaden przypadek `-SelfTest` jej nie uruchamia (wszystkie podają ręcznie zbudowane `-FirstPlaying`). Dziś kod jest poprawny; regresja (usunięcie strażnika `$null -eq $firstPlaying.probe` albo zapis przed `$fits`) dałaby `kept` dla odcinka, który poszedł dalej na koncie, bez problemu w werdykcie. Poprawka: pomocnik `Update-FirstPlaying` z przypadkiem samotestu. Łączy się z A2 rundy 1 (samotest kontroli pauzy nadal nie jest w merge checks).
+- **R2-F2 (minor; potwierdzone)** `AudioRouterEngine.cs:269`: sesja, która rzuca `DEVICE_INVALIDATED` także na świeżym enumeratorze, przebudowuje backend co sweep (ok. 1 s) z jednym wpisem info; świadome, przypięte testem `Ongoing_loss_…_drops_the_backend_once_per_sweep`. Kandydat na limit albo `warn` po K sweepach.
+- **R2-F3 (minor; potwierdzone)** `check-netflix-pause.ps1:362-372`: `kept` porównuje z pierwszą grającą próbką; odtwarzanie przed nią i do pauzy przechodzi bez przywrócenia do `$RestoreToleranceSeconds` = 5 s. Ograniczone; to treść DW-197, sprawdzana w S2.
+- **R2-F4 (minor; logika potwierdzona)** `driver.ts:502-505`, `:733`: zaraz po jedynej powtórce zdarzeń opuszczenia panel wciąż w DOM liczy się jako nieudane zamknięcie bez okresu łaski (Netflix potrzebuje ok. 1,2 s, `CLOSE_MS`); ↓ w tym oknie ringuje znikający panel. Przypięte testem „↓ right after the repeat takes the panel back”.
+- **R2-F5 (minor; niesprawdzone na żywo)** `driver.ts:490`: panel, który driver poprosił o zamknięcie, a który naprawdę zostaje (np. pod fizycznym kursorem), jest ignorowany bez terminu; strzałki i OK sterują wideo pod nim do ↓.
+- **R2-F6 (minor; potwierdzone)** `check-netflix-pause.ps1:339-351`: równe id i nieznana długość po którejś stronie daje `same` i seek na pozycję z kroku 2; jeśli `getMovieId` zwraca id serialu, inny odcinek bez odczytu długości zostałby przesunięty. Wąskie.
+- **R2-F7 (minor)** `BrowserHost.Transport.cs:25`: `noSession` w zbiorze „strona nieosiągnięta”, choć adoptowana aplikacja zawsze ma sesję; utracona sesja w oknie idzie na info. Do tego zamiana prawdziwego wyniku (`noChannel`/`noRuntime`/`sendFailed`) na `adoptionPending` gubi diagnostykę (`:221`, `:255`, `:299`, `:359`).
+- **R2-F8 (minor)** `Orchestrator.cs:362-369`: `AdoptionPending` nie wygasa sama; ścieżka hosta kończąca się `cdpReconnectFailed` (`BrowserHost.Document.cs:182`, poziom error) zostawia flagę, więc późniejsze odrzucenia idą na info. To DW-190.
+- **R2-F9 (minor)** `OrchestratorLoop.cs:196`, `:227`: poziom wybierany porównaniem napisu `reason`, nie flagą jak `AppFailed`; zamknięcie zwolnione przez `OnLiveFailure("cdpLost")` w oknie loguje `warn`.
+- **R2-F10 (minor; niesprawdzone)** `Orchestrator.Attach.cs:47-77`: kafelek uruchomiony przed `AppWindowAttached` sondy nie dostaje flagi, więc odrzucenia w oknie znów idą na `warn`. Zależy od ścieżki uruchomienia hosta, której przegląd nie czytał; do obserwacji w S29–S31.
+- **R2-F11 (minor)** `check-netflix-pause.ps1:491-493`: próbka po pauzie w drodze powrotu innego odcinka nie jest sprawdzana pod `onWatch`/`view`.
+- **R2-F12 (minor, dokumentacja; potwierdzone)** `Orchestrator.cs:365`, `BrowserHost.cs:158-159`, `OrchestratorAdoptionPendingTests.cs:9-12`: komentarze mówią, że flaga idzie tylko w `SendPageAction` i `SendPagePrepareClose`; idzie też w `SendPageBack` i `SendPagePause` (DW-189).
+- **R2-F13 (drobne)** `watch-panel.test.ts:22-23` przepisuje stałe czasu zamiast je importować; przypadek samotestu `title id` zgłasza problem bez `node` w PATH (`check-netflix-pause.ps1:982-984`; na świeżym klonie UM760 `-SelfTest` może dać kod różny od 0 z powodu środowiska); odstępy w `:1448`, `:2300`; `AudioManagerCache.cs:72` trzyma `item(index)` poza strażnikiem urządzenia (jak stary kod, nie nowe).
+
+### Proces rundy
+
+- **R2-P1** Metadane planów znów się rozjeżdżają (F4.4 rundy 1): frontmatter `deferred` w 12.12 wymienia tylko DW-189 (już done), bez DW-190–DW-192; w 12.13 `deferred: []` przy DW-196/DW-197; jedno odroczenie 12.14 (`medium (unverified)`) bez wpisu DW.
+- **R2-P2** Łatki kodu z sesji Review (`c87165a`, `aa60eda`) bez ponownego przeglądu; w obu planach zapisane.
+- **R2-P3** 12.11 i 12.14 bez niezależnego przeglądu (risk medium, zgodne z dzisiejszą praktyką; A6 rundy 1 dotyczyło risk high, który 12.12 miał).
+- **R2-P4** Żywy D-pad 12.14 (`-012606`) był sprzed łatek przeglądu w budowie i nie został powtórzony; łatki są pokryte przez Vitest.
+- **R2-P5** Konto Netflix: runda nie zmieniła wyboru na koncie ani pozycji poza tym, co robi smoke tej sesji (ok. 1 s na pierwszej karcie na przebieg).
+- **R2-P6** Poprawka obserwacji F4.7 rundy 1: port 9222 trzyma sam Nimbalyst (2026-11-11: pid 9068, `Nimbalyst.exe`); pid 1752 z 2026-11-10 to najpewniej wcześniejsza instancja Nimbalysta. Nie jest to osierocony kiosk; `netflix` używa 9224.
+- **R2-P7** Język: nowe komentarze rundy po angielsku; dwa istniejące polskie komentarze dostały angielskie zdanie (`OrchestratorLoop.cs:179`, `BrowserHostTests.Support.cs:262`): mieszane, zgodnie z regułą „istniejący tekst się nie przepisuje”. Accept.
+
+## R2 Behavior verification
+
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish` na `master` `d3f4d6e`, UM760, 2026-11-11 08:24–08:25Z: **kod 0, `VERDICT PASS`**, dowód `%LOCALAPPDATA%\MediaStation\logs\smoke-evidence-20261111-082414`, exe sha256 `A485793FE59BF595903B02A0AF688F36AEE0DB37086197D777ED152D5E226FBD`. Uzasadnienie przebiegu: 12.12 zmieniło komendy `action`/`pause`/`back`/`prepareClose` (`AppCommands.cs`) i `SmokeFlow.cs`, a żaden plan rundy nie uruchomił smoke. Kroki: złe argumenty kod 2; `smoke-check-absent` i `moonlight-pc` kod 8; przy żywej instancji (pid 5408) kod 3 i 2; przebieg żywy 1: kod 0, 23,7 s, `profileGate: shown`, `keySystem com.microsoft.playready.recommendation.3000`, `maxHeight 1080`; przebieg żywy 2: kod 0, 17,7 s, `profileGate: skipped`. Brak `warn`/`error` w logu MediaStation (asercja kontroli). Przed: `foreground.lock` brak, 9224 wolny, brak procesu MediaStation; po: brak procesu MediaStation i kiosku Edge z profilu MediaStation.
+- Testy jednostkowe i samotesty uruchomione w tej rundzie: patrz nagłówek rundy 2. Pełne `dotnet test` z planów: 3016/3016 (12.11, 12.13); web 1958 (12.14).
+- Nieuruchamiane: kontrola pauzy (DW-166), utrata urządzenia, żywa adopcja na profilu `netflix`, panel w zminimalizowanym kiosku. Te ścieżki mają tylko symulator/Vitest; pierwszy żywy dowód da odbiór (S2, S29–S31, S42, J5/W8).
+
+## R2 Previous-retro follow-through
+
+Poprzednie retro to runda 1 tego pliku (Action items niżej). Retro epiki 7 rozliczone w rundzie 1; zmiany od tamtej chwili w A8.
+
+| Pozycja rundy 1 | Właściciel | Wylądowała? | Źródło |
+|---|---|---|---|
+| N1 AudioRouter: porzucenie z HRESULT, dedupe (sesja, msg), test kolejności skanu | Sofia → build | Tak | 12.11, `58bcedd`; tabela wyżej |
+| N2 zamknięcie/restart/klawisze w oknie `hello` na info | Sofia → build | Tak (bez Back: DW-192) | 12.12, `70dd1f2`, `c87165a` |
+| N3 krok 9c2: długość bez zaokrąglenia, drugi klucz, pozycja innego odcinka | Sofia → build | Tak (bez żywego przebiegu) | 12.13, `2f9fd66`, `aa60eda` |
+| N4 panel po nieudanym zamknięciu poza ringiem, Back przechodzi; termin `panelDismiss` | Sofia → build | Tak (bez żywej ścieżki nieudanego zamknięcia) | 12.14, `301d958` |
+| A1 brief bez operacji zasilania/ekranu | Orchestrator, Build lead | Częściowo | w planach rundy (12.12 l.40, 12.14 l.41, 12.11 l.54); nie w `build-lead.md` |
+| A2 `-SelfTest` pauzy i home-s10 w merge checks | Orchestrator / Smithy | Nie | `_bmad/custom/fp-orchestrator.toml` bez zmian; 12.13 uruchomił samotest ręcznie |
+| A3 rekoncyliacja Done when 3 | Sofia przy zamknięciu | Nie (jeszcze) | zamknięcie się nie odbyło |
+| A4 rejestr i plany (DW-137, odroczenia 12.8, F2.7–F2.20) | Sofia przy zamknięciu | Nie (jeszcze); F2.18, F2.19 zamknięte przez 12.14 i 12.12 | dryf metadanych wrócił (R2-P1) |
+| A5 jedna reguła zmian AD w budowach | Orchestrator, Winston | Nie | runda nie edytowała architektury, zmianę AD skierowała do Winstona (DW-188) |
+| A6 niezależny przegląd dla risk high | Orchestrator | Tak w praktyce | 12.12 (Notes wpisu l.74); nie zapisane w `build-lead.md` |
+| A7 nowe komentarze po angielsku | Build lead | Tak | R2-P7 |
+| A8 niewylądowane A13/A24/A28 retro epiki 7 | Orchestrator / Smithy | Nie | `git diff 985c2cc d3f4d6e -- _bmad .agents AGENTS.md` pusty |
+
+## R2 Action items
+
+### Remediacja przed odbiorem
+
+**Brak.** Próg rundy 2 jest wysoki (epika miała już jedną rundę): wraca do budowy tylko to, co prawdopodobnie obleje scenariusz odbioru albo zaszkodzi kontu. Żadne ustalenie R2-F1–R2-F13 go nie spełnia: N1–N4 są zamknięte, R2-F1 to luka ochrony przed regresją przy poprawnym dziś kodzie, R2-F3 jest ograniczone do 5 s i sprawdzane w S2 (DW-197), a DW-192 jest decyzją Orchestratora do planu odbioru.
+
+### Do rejestru i procesu (proponowane; właściciel w nawiasie)
+
+- **B1 (Sofia przy zamknięciu)** R2-F1–R2-F13 do rejestru jako DW albo Update istniejących (R2-F3 → DW-197, R2-F8 → DW-190, R2-F1 razem z A2); poprawić frontmatter `deferred` 12.12 i 12.13, dać DW odroczeniu 12.14 (R2-P1).
+- **B2 (Orchestrator / Smithy)** A2 nadal otwarte i teraz pilniejsze: `check-netflix-pause.ps1` urósł o +381/−41 w 12.13 i jego jedyna ochrona to samotest uruchamiany ręcznie. Dopisać do `merge_checks` `-SelfTest` w PS 5.1 i 7 dla `check-netflix-pause.ps1` i `check-home-s10.ps1`; przy tym przypadek `title id` ma być „nie dotyczy” bez `node` (R2-F13).
+- **B3 (Orchestrator)** Łatki kodu z sesji Review dostają krótkie ponowne sprawdzenie (jedna soczewka na diff łatki) przed merge (R2-P2).
+- **B4 (Winston, przy zamknięciu)** DW-188 (`adoptionPending` w AD-14/AD-7) razem z DW-176 z rundy 1.
+- Pozostałe lekcje rundy 1 (A1, A3–A6, A8) bez zmian, z właścicielami jak niżej.
+
+## R2 Decision records
+
+Headless: tylko propozycje, żaden plik nie został napisany.
+
+1. **Kontrola pauzy przy innym odcinku w kroku 9c2: id odcinka jako klucz, długość z pełną precyzją jako zapas, i własna droga powrotu (`kept`/`restore`/`unknown`) zamiast pozycji z kroku 2**; plan 12.13 (l.82-87, przegląd l.91), commity `2f9fd66`, `aa60eda`; miejsce: obok `tools/check-netflix-pause.ps1`. Zastępuje propozycję 3 rundy 1 (DW-183). Powód z planu: karta postępu serialu prowadzi do serialu, a Netflix sam wybiera odcinek; pomiar i przywrócenie zamiast pauzy przed odtworzeniem, bo pauza przed pierwszą klatką nie daje długości ani pozycji. Zatwierdzone: nie (headless).
+2. **Model nieudanego zamknięcia panelu: panel, o którego zamknięcie driver prosił, jest poza ringiem, dopóki jest w DOM, z jedną powtórką zdarzeń opuszczenia i terminem `panelDismiss` liczonym w czasie widocznej strony**; plan 12.14 (l.105, l.107), commit `301d958`; miejsce: obok `web/page/drivers/netflix/driver.ts`, razem z propozycją 1 rundy 1 (niezaufane zdarzenia DOM). Powód z planu: zminimalizowany kiosk dławi rAF i przejścia, więc zegar ścienny daje fałszywe terminy. Zatwierdzone: nie (headless).
+3. Sygnał `AdoptionPending` w poleceniach (12.12) nie jest proponowany jako ADR: należy do poprawki AD-14/AD-7 (DW-188).
+
+## R2 Acceptance verdict
+
+**accepted-with-open-items** (werdykt maszynowy, kryteria `declared`: R1–R6 i Done when 1–5 pliku epiki; 14/14 wpisów skończonych, `pending_tickets` puste).
+
+- Spełnione w dowodach: R1 smoke na końcowym kodzie (`smoke-evidence-20261111-082414`, dwa kolejne przebiegi żywe kod 0, bramka profilu pokazana), R1 nazwa ekranu i kroku, R3 `/watch` z adresu, R6 zbudowane z żywym D-padem; remediacja N1–N4 zamknięta w kodzie i testach (R4, R2 hosta, R1 kontroli pauzy, R6 panelu).
+- Otwarte, z właścicielem w odbiorze: drugi przebieg kontroli pauzy na końcowym kodzie i pierwszy żywy przebieg drogi powrotu innego odcinka (S2; DW-166, DW-196, DW-197); R2 na zalogowanym profilu `netflix` ze znanym `warn backTimeout` przy Back (S29–S31, DW-192); R4 w wieczornym logu i wyciszenie prawdziwej sesji po utracie urządzenia (S42, DW-195); panel w zminimalizowanym kiosku i W4 (J5/W8, DW-181); Vitest dla pozycji po wybudzeniu i dla R5 bez mutacji (A3, S27, S9, DW-84).
+- Done when 5 to odbiór użytkownika na UM760: ten werdykt go nie zastępuje. Tylko „accepted” użytkownika pozwala Sofii zamknąć epikę.
+
+## R2 Lista odbioru (dla `fp-acceptance`, UM760; zastępuje listę z rundy 1)
+
+- **S1** smoke: bramka profilu `shown` i `skipped` (oba stany były w obu przebiegach smoke retro).
+- **S2** drugi przebieg `check-netflix-pause.ps1` na końcowym kodzie (Done when 1). Zanotować pozycję na ekranie przed i po; odczytać rekord `browse-title` (`chosenLength`, `openLength`, `byId`, `sameId`, `other`) i drogę powrotu innego odcinka (`kept`/`restore`/`unknown`) dla DW-196 i DW-197 (Notes epiki z `d3f4d6e`). Na `limit` (drugi ekran planu): nie dotyczy, nie porażka.
+- **S9** z oknem logu od wejścia w pole do wyników (DW-158, DW-84); obserwacja `pageScreen` na prawdziwym `limit`, gdy wystąpi.
+- **S27** z zanotowaniem pozycji na ekranie przed OK.
+- **S29–S31** na zalogowanym profilu `netflix` z pilotem: po adopcji kiosku na stronie nowej karty OK na kafelku daje stronę startową Netflixa, odcinek wraca przez „Kontynuuj oglądanie”. Zamknięcie, restart, klawisz, Home i pauza w oknie przed `hello` dają `info … adoptionPending`. **Znane ostrzeżenie (DW-192)**: Back w tym oknie daje `warn backTimeout` i Home po terminie; dozwolone w planie, użytkownik może to uchylić. Do obserwacji R2-F10 (kafelek uruchomiony przed sondą). Plus restart z menu po adopcji bez `hello` (12.7).
+- **S42** wieczór bez `warn` poza dozwolonymi; znikający hub USB daje `info audioSessionInvalidated`, a po nim reguła wycisza prawdziwą sesję na nowym backendzie (pierwszy żywy dowód N1); odczytać inne HRESULT-y w `audioSessionFailed` (DW-195). Nie używać `SC_MONITORPOWER` (Modern Standby).
+- **J5** („Napisy do oryginału”: ↓ panel, ↓ do polskich napisów, OK, Back, oglądanie dalej) z W6 i **W8**: Home przy otwartym panelu, powrót — brak ringu na panelu, OK wznawia, Back działa jak poza panelem (pierwszy żywy dowód N4); Alt+Tab przy otwartym panelu. Krok 3 to pierwszy żywy wybór niezaufanym kliknięciem (W4, DW-181). Do oceny: biała ramka Netflixa obok ringu (DW-177), ↓ przy schowanych kontrolkach na tytule bez przycisku pominięcia (DW-178), ↓ zaraz po Back (R2-F4: ring może mignąć).
+- **Decyzje do użytkownika**: DW-161 (OK na `browse` bez kart nic nie robi); konto do 4,5 s dalej po kontroli pauzy (12.2) i do 5 s dla innego odcinka (12.13, R2-F3); DW-192 jako dozwolone ostrzeżenie.
+- **Gdy wystąpią** (brak okazji = nie dotyczy): następny odcinek w tym samym dokumencie (DW-171), błąd odtwarzania, `limit`, koniec odcinka (DW-172, DW-100, DW-101, DW-86), pozostałe profile i PIN (DW-87, DW-88), ekrany przerywające na `watch` (DW-130–DW-134), TV zamiast monitora (DW-40).
+- **Reguły planu odbioru**: DW-157 (`loginGap` w S3), DW-158 (okna logu i `fill`).
+- **Porządki i zatwierdzenia użytkownika**: A26 retro epiki 7 (`%LOCALAPPDATA%\MediaStation\bug23`, `%TEMP%\ms-ctrl`, `apps.json` na ALDER); propozycje ADR: trzy z retro epiki 7 (A27), propozycje 1–2 rundy 1 i 1–2 rundy 2 (propozycja 3 rundy 1 zastąpiona propozycją 1 rundy 2).
+
+## R2 Decyzje `(auto)` rundy
+
+- Sofia 2026-11-10 (`985c2cc`): cztery wpisy 12.11–12.14 z N1–N4; 12.12 risk high z obowiązkowym niezależnym przeglądem i sygnałem niesionym w poleceniu; 12.11 bez żywej utraty urządzenia (nie dotyczy); 12.14 mechanizm wybiera budowa; 12.13 kryteria i verify z N3, bez żywego przebiegu pauzy.
+- Budowa 12.12 2026-11-10: flaga obejmuje każdą adopcję `web` do `PageSessionReady`, nie tylko dokument obcy; `reason` zastąpiony przez `adoptionPending`; pola bez wartości domyślnej, także `CloseResolved.AppFailed` (F2.19).
+- Build lead 2026-11-11 (`723c405`): zakres 12.12 poszerzony o Home i Back (DW-189).
+- Budowa 12.14 2026-11-11: panel poza ringiem bez terminu, jedna powtórka, Back przechodzi; termin `panelDismiss` 5000 ms widocznej strony; nasłuch `visibilitychange`.
+- Budowa 12.11 2026-11-11: porzucenie backendu w każdym sweepie z utratą; znaczniki per (klucz, msg) i per utrata; `AudioManagerCache.Scan` bez COM; AD-5 bez zmian.
+- Budowa 12.13 2026-11-11 i przegląd: id odcinka jako klucz, długość z pełną precyzją i tolerancja 0,5 s; pomiar i droga powrotu (`kept`/`restore`/`unknown`) zamiast pauzy przed odtworzeniem; awaryjny powrót w `finally` tylko przy `restore`.
+- Orchestrator 2026-11-11: DW-192 do planu odbioru, nie remediacja; najwyżej jeden smoke, bez kontroli pauzy.
+- To retro 2026-11-11: jeden `check-smoke.ps1 -Publish` uruchomiony (12.12 dotknęło komend smoke); zero remediacji; R2-F1–R2-F13 do rejestru.
+
+## R2 Open questions
+
+- Czy DW-192 zostaje dozwolonym ostrzeżeniem po odbiorze, czy idzie do kolejnej epiki: użytkownik w S29–S31.
+- Czy `getMovieId()` sesji `watch…` zwraca id odcinka, czy serialu (R2-F6): rozstrzygnie rekord `browse-title` w S2.
+- Czy B2 (samotest pauzy w merge checks) idzie przed `epic-osk`, która znów zmienia driver i może dotknąć kontroli: Orchestrator.
+
+## R2 Assumptions
+
+- Epika z wywołania (`-H` z folderem) → `status <folder>`: 14 wierszy, `pending_tickets` puste. Istniejący plik retro wczytany i uzgodniony z bieżącymi dowodami; runda 1 zostaje jako zapis, runda 2 ustala stan.
+- Zakres 12.13 do HEAD `d3f4d6e` (wywnioskowany; ostatni commit rundy).
+- Jeden przebieg smoke uznany za potrzebny do werdyktu, bo 12.12 zmieniło komendy, których używa `SmokeFlow`, a żaden plan rundy smoke nie uruchomił (decyzja tej sesji, w ramach zgody Orchestratora).
+- Próg remediacji rundy 2: tylko to, co prawdopodobnie obleje scenariusz odbioru albo zaszkodzi kontu; R2-F1 i R2-F3 ocenione poniżej progu (R2-F1: poprawny dziś kod; R2-F3: ograniczone 5 s i sprawdzane w S2).
+- Testy jednostkowe uruchomione w kopii `git archive`, żeby nie ruszać `bin/` repo w czasie smoke; jeden fałszywy czerwony z brakującego `web/package.json` w kopii, po dołożeniu zielony.
+- Ustalenia R2-F5, R2-F7, R2-F9, R2-F10, R2-F11, R2-F13 to raporty soczewek bez ponownego odczytu źródła tutaj; idą do rejestru, żaden action item na nich nie stoi. R2-F1, R2-F2, R2-F3, R2-F6, R2-F12, N1 i DW-192 potwierdzone w źródle na `d3f4d6e`.
+- Werdykt maszynowy bez decyzji człowieka; odbiór użytkownika go nadpisuje.
+
+---
+
+# Runda 1: wpisy 12.1–12.10 (2026-11-10)
 
 Maszyna: **UM760** (host `MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; komenda z AGENTS.md, 2026-11-10). Tu uruchomione: `tickets.py status`, git, `git_evidence.py` (10 zakresów), `bmad-review` (soczewki adversarial, edge-case, verification-gap) na diffie epiki, odczyt folderów dowodów w `%LOCALAPPDATA%\MediaStation\logs` i jeden żywy `tools/check-smoke.ps1 -Publish` na `master` `6b291b9`. Tryb headless: bez rozmowy zespołu (faza 3), werdykt z samych dowodów, założenia w sekcji Assumptions.
 
