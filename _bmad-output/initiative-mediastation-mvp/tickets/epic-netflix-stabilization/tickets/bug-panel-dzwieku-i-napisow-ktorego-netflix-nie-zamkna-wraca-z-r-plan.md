@@ -3,7 +3,7 @@ title: 'Panel dźwięku i napisów, którego Netflix nie zamknął, nie wraca z 
 type: 'bugfix'
 ticket: '14'
 created: '2026-11-11'
-status: 'built'
+status: done
 baseline_revision: 'f677bf670694e2d83db1441f841c5ab7b75338e8'
 route: 'full'
 route_source: 'auto'
