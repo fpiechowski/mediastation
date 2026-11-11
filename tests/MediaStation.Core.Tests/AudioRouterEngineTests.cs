@@ -254,23 +254,174 @@ public class AudioRouterEngineTests
     }
 
     [Fact]
-    public void New_invalidation_recreates_the_backend_once_so_session_managers_are_fresh()
+    public void Every_sweep_with_an_invalidation_recreates_the_backend_so_session_managers_are_fresh()
     {
-        var log = new RecordingLog();
-        var backend = new FakeBackend { Processes = Processes };
-        var created = 0;
-        using var engine = new AudioRouterEngine(() => { created++; return backend; }, () => backend.Processes, log);
+        var (engine, backend, log, created) = CreateCounting();
+        using var _ = engine;
         var session = backend.Add("a", pid: 300);
         engine.Execute(new MuteProcessTree(1, 100));
-        Assert.Equal(1, created);
+        Assert.Equal(1, created());
 
         session.Failure = DeviceInvalidated();
         engine.Sweep();
 
-        Assert.True(backend.Disposed);
+        Assert.Equal(1, backend.DisposeCount);
+        engine.Sweep();
+        Assert.Equal(2, created());
+        Assert.Equal(2, backend.DisposeCount);
+
+        // The device is back: a sweep without the loss keeps its backend.
+        session.Failure = null;
         engine.Sweep();
         engine.Sweep();
-        Assert.Equal(2, created);
+
+        Assert.Equal(3, created());
+        Assert.Equal(2, backend.DisposeCount);
+        Assert.Single(log.Entries, entry => entry.Msg == "audioSessionInvalidated");
+    }
+
+    [Fact]
+    public void Invalidation_after_a_skipped_entry_is_logged_and_recreates_the_backend()
+    {
+        var (engine, backend, log, created) = CreateCounting();
+        using var _ = engine;
+        var session = backend.Add("a", pid: 300);
+        session.SimpleVolume = false;
+        session.Channels = null;
+        engine.Execute(new MuteProcessTree(1, 100));
+        Assert.Single(log.Entries, entry => entry.Msg == "audioSessionSkipped");
+
+        session.Failure = DeviceInvalidated();
+        engine.Sweep();
+        engine.Sweep();
+
+        var invalidated = Assert.Single(log.Entries, entry => entry.Msg == "audioSessionInvalidated");
+        Assert.Equal(LogLevel.Info, invalidated.Level);
+        Assert.Equal("deviceInvalidated", invalidated.Data!["reason"]);
+        Assert.Equal(2, created());
+        Assert.Single(log.Entries, entry => entry.Level >= LogLevel.Warn);
+    }
+
+    [Fact]
+    public void Invalidation_after_a_failed_entry_is_logged_and_recreates_the_backend()
+    {
+        var (engine, backend, log, created) = CreateCounting();
+        using var _ = engine;
+        var session = backend.Add("a", pid: 300);
+        session.Failure = new COMException("E_FAIL", unchecked((int)0x80004005));
+        engine.Execute(new MuteProcessTree(1, 100));
+        Assert.Single(log.Entries, entry => entry.Msg == "audioSessionFailed");
+
+        session.Failure = DeviceInvalidated();
+        engine.Sweep();
+        engine.Sweep();
+
+        Assert.Single(log.Entries, entry => entry.Msg == "audioSessionInvalidated" && entry.Level == LogLevel.Info);
+        Assert.Equal(2, created());
+        Assert.Single(log.Entries, entry => entry.Level >= LogLevel.Warn);
+    }
+
+    [Fact]
+    public void Second_loss_of_a_session_that_stayed_enumerated_gets_a_new_entry_and_a_new_backend()
+    {
+        // A device reset that keeps the endpoint active: the session stays in the enumeration between the two losses.
+        var (engine, backend, log, created) = CreateCounting();
+        using var _ = engine;
+        var session = backend.Add("a", pid: 300);
+        session.Failure = DeviceInvalidated();
+        engine.Execute(new MuteProcessTree(1, 100));
+
+        session.Failure = null;
+        engine.Sweep();
+        Assert.True(session.Muted);
+
+        session.Failure = DeviceInvalidated();
+        engine.Sweep();
+        session.Failure = null;
+        engine.Sweep();
+
+        Assert.Equal(2, log.Entries.Count(entry => entry.Msg == "audioSessionInvalidated" && entry.Level == LogLevel.Info));
+        Assert.Equal(3, created());
+        Assert.Equal(2, backend.DisposeCount);
+        Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);
+    }
+
+    [Fact]
+    public void Ongoing_loss_logs_once_per_session_and_drops_the_backend_once_per_sweep()
+    {
+        var (engine, backend, log, created) = CreateCounting();
+        using var _ = engine;
+        backend.Add("a", pid: 300).Failure = DeviceInvalidated();
+        backend.Add("b", pid: 200).Failure = DeviceInvalidated();
+
+        engine.Execute(new UnmuteProcessTree(1, 100));
+        engine.Sweep();
+        engine.Sweep();
+
+        var entries = log.Entries.Where(entry => entry.Msg == "audioSessionInvalidated").ToArray();
+        Assert.Equal([200, 300], entries.Select(entry => (int)entry.Data!["pid"]!).Order());
+        Assert.Equal(3, created());
+        Assert.Equal(3, backend.DisposeCount);
+        Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);
+    }
+
+    [Fact]
+    public void Session_that_comes_back_failing_again_gets_a_new_failed_entry()
+    {
+        var (engine, backend, log) = Create();
+        var session = backend.Add("a", pid: 300);
+        session.Failure = new COMException("E_FAIL", unchecked((int)0x80004005));
+        engine.Execute(new MuteProcessTree(1, 100));
+        backend.Sessions.Clear();
+        engine.Sweep();
+        backend.Sessions.Add(session);
+
+        engine.Sweep();
+
+        Assert.Equal(2, log.Entries.Count(entry => entry.Msg == "audioSessionFailed"));
+    }
+
+    [Fact]
+    public void Session_that_comes_back_skipped_again_gets_a_new_skipped_entry()
+    {
+        var (engine, backend, log) = Create();
+        var session = backend.Add("a", pid: 300);
+        session.SimpleVolume = false;
+        session.Channels = null;
+        engine.Execute(new MuteProcessTree(1, 100));
+        backend.Sessions.Clear();
+        engine.Sweep();
+        backend.Sessions.Add(session);
+
+        engine.Sweep();
+
+        Assert.Equal(2, log.Entries.Count(entry => entry.Msg == "audioSessionSkipped"));
+    }
+
+    [Fact]
+    public void Skipped_and_failed_entries_of_one_session_are_each_written_once()
+    {
+        var (engine, backend, log, created) = CreateCounting();
+        using var _ = engine;
+        var session = backend.Add("a", pid: 300);
+        session.SimpleVolume = false;
+        session.Channels = null;
+        engine.Execute(new MuteProcessTree(1, 100));
+        engine.Sweep();
+
+        session.Failure = new COMException("E_FAIL", unchecked((int)0x80004005));
+        engine.Sweep();
+        engine.Sweep();
+        session.Failure = null;
+        engine.Sweep();
+
+        var skipped = Assert.Single(log.Entries, entry => entry.Msg == "audioSessionSkipped");
+        Assert.Equal(LogLevel.Warn, skipped.Level);
+        Assert.Equal(100, skipped.Data!["rootPid"]);
+        var failed = Assert.Single(log.Entries, entry => entry.Msg == "audioSessionFailed");
+        Assert.Equal(LogLevel.Warn, failed.Level);
+        Assert.Equal("COMException", failed.Data!["reason"]);
+        Assert.Equal(1, created());
     }
 
     [Fact]
@@ -803,6 +954,16 @@ public class AudioRouterEngineTests
         return (engine, backend, log);
     }
 
+    /// <summary>Like <see cref="Create"/>, with the number of backend factory calls so far.</summary>
+    private static (AudioRouterEngine Engine, FakeBackend Backend, RecordingLog Log, Func<int> Created) CreateCounting()
+    {
+        var log = new RecordingLog();
+        var backend = new FakeBackend { Processes = Processes };
+        var created = 0;
+        var engine = new AudioRouterEngine(() => { created++; return backend; }, () => backend.Processes, log);
+        return (engine, backend, log, () => created);
+    }
+
     /// <summary>What Core Audio throws for a session whose device is gone (<c>AUDCLNT_E_DEVICE_INVALIDATED</c>, S42).</summary>
     private static COMException DeviceInvalidated() => new("0x88890004", unchecked((int)0x88890004));
 
@@ -814,7 +975,9 @@ public class AudioRouterEngineTests
 
         public bool EnumerateThrows { get; set; }
 
-        public bool Disposed { get; private set; }
+        public bool Disposed => DisposeCount > 0;
+
+        public int DisposeCount { get; private set; }
 
         public FakeSession Add(string key, int pid)
         {
@@ -833,7 +996,7 @@ public class AudioRouterEngineTests
             return [.. Sessions];
         }
 
-        public void Dispose() => Disposed = true;
+        public void Dispose() => DisposeCount++;
     }
 
     private sealed class FakeSession(string key, int pid) : IAudioSession

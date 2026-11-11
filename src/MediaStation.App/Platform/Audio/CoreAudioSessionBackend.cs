@@ -62,45 +62,19 @@ internal sealed unsafe class CoreAudioSessionBackend : IAudioSessionBackend
             try
             {
                 devices.GetCount(out var count);
-                _managers.BeginScan();
-                var failures = 0;
-                Exception? lastFailure = null;
-                for (uint index = 0; index < count; index++)
-                {
-                    devices.Item(index, out var device);
-                    string? id = null;
-                    try
-                    {
-                        id = ReadDeviceId(device);
-                        var manager = _managers.Use(id, () => Activate(device));
-                        AddSessions(manager, sessions, seen);
-                    }
-                    catch (Exception ex) when (ex is COMException or InvalidCastException)
-                    {
-                        // Jedno uszkodzone urządzenie nie może odebrać sesji pozostałym; usługa niedostępna dopiero, gdy padły wszystkie.
-                        // Jego menedżer wypada ze skanu, więc `EndScan` go wyrejestruje i zwolni, a następny skan utworzy nowy
-                        // zamiast trzymać zepsuty (DW-174).
-                        if (id is not null)
-                        {
-                            _managers.Failed(id);
-                        }
 
-                        failures++;
-                        lastFailure = ex;
-                    }
-                    finally
+                // The device loop and its order (failed device, EndScan, rethrow) live in the COM-free cache, where they are tested.
+                _managers.Scan(
+                    count,
+                    index =>
                     {
-                        Marshal.ReleaseComObject(device);
-                    }
-                }
-
-                // Przed rzutem: także gdy padły wszystkie urządzenia, ich menedżery są zwolnione, a następny skan zaczyna od nowa.
-                _managers.EndScan();
-
-                if (count > 0 && failures == count)
-                {
-                    throw lastFailure!;
-                }
+                        devices.Item(index, out var device);
+                        return device;
+                    },
+                    ReadDeviceId,
+                    Activate,
+                    manager => AddSessions(manager, sessions, seen),
+                    device => Marshal.ReleaseComObject(device));
             }
             finally
             {
