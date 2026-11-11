@@ -3,7 +3,7 @@ title: 'Zamknięcie, restart i klawisze w oknie czekania na hello po adopcji bez
 type: 'bugfix'
 ticket: '12'
 created: '2026-11-10'
-status: 'built'
+status: done
 baseline_revision: '985c2cc42c2f51e7d3f9e50f9a665ef985eab778'
 route: 'full'
 route_source: 'auto'
