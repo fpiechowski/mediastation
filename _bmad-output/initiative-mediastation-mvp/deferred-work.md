@@ -1518,6 +1518,7 @@ location: _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epi
 severity: low
 reason: Plan odbioru należy do sesji `fp-acceptance` (Notes epiki, 2026-11-07), więc build go nie zmienia. Bez poprawki przebieg z bramką profili po wyczyszczeniu ciasteczek (4 z 72 przebiegów) da w S3 kod 2 z `loginGap`, którego kryterium S3 nie zna.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: plan odbioru epiki 7 jest wykonany; S3 przebiegu 2 nie miał `loginGap`. Reguła S3 zostaje do przygotowania kolejnego planu, razem z DW-158.
+Update 2026-11-11 (auto), Acceptance: reguła S3 zapisana w Uwagach planu `tickets/epic-netflix-stabilization/epic-netflix-stabilization-um760-acceptance.md` („Reguły planu”): kod 2 kontroli D-pada wyłącznie z `noGate`, `promptGaps` albo `loginGap` i bez problemów jest dopuszczalny; plan epiki 12 nie uruchamia jednak `check-netflix-dpad.ps1` (S3 epiki 7 nie wraca, 12.14 ma żywy przebieg `-012606` kod 0). Wpis do zamknięcia przy zamknięciu epiki.
 owner: sesja `fp-acceptance` przygotowująca kolejny plan odbioru (epic-netflix-stabilization)
 status: open
 
@@ -1527,6 +1528,7 @@ location: .agents/skills/fp-acceptance (przygotowanie planu i `fill`); tickets/e
 severity: low
 reason: S18: asercja `A check HOME E pagePauseDelivered E pauseResolved --ordered` stawia Home przed pauzą, a Expected i log mówią „pauza potwierdzona przed ekranem głównym” (pauza 54.456Z, `ShowShell` 54.494Z), więc poprawny przebieg dał `fail`. S9: znacznik okna stanął po prezentacji głosem, a użytkownik zaczął próbę wcześniej; w S11, S22 i S24 okno dobrano po fakcie. `fill` nie rozwija skrótu `HOME` (S18, S24) ani nie podstawia liczby wyliczonej z innego wiersza (S32), więc wyniki wpisano przez `--exit-code`. Do tego DW-157 (S3 bez `loginGap`). To dług narzędzia odbioru, nie produktu (zlecenie Orchestratora 2026-11-09); plan odbioru epiki 7 jest wykonany i się go nie zmienia.
 Update 2026-11-10 (auto), budowa 12.8: potwierdzone dla S9. Próba z wynikami wyszukiwania była po końcu okna S9 (17:44:50Z): wyniki i `pageScreen search` 17:46:08,431Z, przed znacznikiem S11; w samym oknie Netflix był w tle od 17:44:01Z. Porażka S9 to okno logu, nie produkt (plan 12.8, Implementation Notes).
+Update 2026-11-11 (auto), Acceptance: reguły zastosowane w planie `tickets/epic-netflix-stabilization/epic-netflix-stabilization-um760-acceptance.md` (Scenariusze, wstęp, i Uwagi „Reguły planu”): znacznik okna logu stawiany przed zaproszeniem i okno kończone po wyniku (S9), kolejność `--ordered` zgodna z Expected (S27, J5.9, J5.10, J5.13), asercje bez skrótu `HOME` i bez liczb z innego wiersza (wartość liczbowa wpisana jawnie w dowodzie, np. S27 i S42). Nie rozwiązane w narzędziu: `fill` nadal nie rozwija skrótów ani nie podstawia liczby z innego wiersza (poprawka Smithy, jeśli Orchestrator zdecyduje); plan to omija jawnym zapisem. Wpis do zamknięcia po wykonaniu planu.
 owner: fp-acceptance (przygotowanie planu odbioru epic-netflix-stabilization; poprawka `fill` przez Smithy, jeśli Orchestrator tak zdecyduje)
 status: open
 
