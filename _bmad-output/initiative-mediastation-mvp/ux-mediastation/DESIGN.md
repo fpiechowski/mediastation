@@ -3,7 +3,7 @@ name: MediaStation
 description: Ciemny 10-foot UI na TV 1920×1080 w kanonie Google TV / Apple TV — kafelki aplikacji, wiersz „Do oceny”, biały fokus widoczny z kanapy.
 status: final
 created: 2026-10-16
-updated: 2026-11-09
+updated: 2026-11-11
 sources:
   - ../brief-mediastation/brief-mediastation.md
   - ../brief-mediastation/addendum.md
@@ -151,7 +151,7 @@ components:
     radius: 'jak {components.focus-ring-injected}'
     scale: 1
     shadow: none
-    note: 'Wariant PageRuntime dla pozycji, której kontener przycina zewnętrzny pierścień (przewijana lista, np. panel dźwięku i napisów na watch; EXPERIENCE W9, DW-159, 2026-11-09 (auto)). Te same pasy w tej samej kolejności od krawędzi: biały styka się z tłem poza pozycją, ciemny z jej wnętrzem, więc na każdym tle jeden z pasów ma ≥ 3:1. Bez zmiany układu. Tło panelu Netflixa mierzy wpis 12.9.'
+    note: 'Wariant PageRuntime dla pozycji, której kontener przycina zewnętrzny pierścień (przewijana lista, np. panel dźwięku i napisów na watch; EXPERIENCE W9, DW-159, 2026-11-09 (auto)). Te same pasy w tej samej kolejności od krawędzi: biały styka się z tłem poza pozycją, ciemny z jej wnętrzem, więc na każdym tle jeden z pasów ma ≥ 3:1. Bez zmiany układu. Pomiar 12.9 (UM760, 2026-11-10): tło panelu dźwięku i napisów #262626, pozycje przezroczyste; biały pas vs tło 15.1:1, biały vs ciemny pas 19.0:1, ciemny pas vs tło 1.26:1, więc kontrast niesie biały pas. Białą ramkę wokół panelu rysuje Netflix; to nie fokus (EXPERIENCE W9, DW-177, 2026-11-11 (auto)).'
   input-active:
     caret: '{colors.text}'
     underline: '2px solid {colors.text-2}'
@@ -458,7 +458,7 @@ Głębia ma dwa poziomy — spoczynek i lift kafelka; pozostałe pozycje to wari
 - **Fokus kafelka w shellu:** `{components.focus-ring}` — biały obrys 5px, `scale(1.08)`, cień `{components.elevation-lift}`. To jedyny „lift” w systemie.
 - **Fokus małych kontrolek w shellu i OSK:** `{components.focus-pill}` — odwrócona pigułka (białe wypełnienie, tekst `{colors.focus-ink}`), bez skali i bez cienia.
 - **Fokus w Netflixie (PageRuntime):** `{components.focus-ring-injected}` — biały obrys 5px + ciemna obwódka 3px `{colors.focus-halo}`, promień elementu Netflixa (fallback `{rounded.injected-fallback}`), **bez skali** (nie ruszamy layoutu cudzej strony) i bez cienia.
-- **Fokus w przewijanej liście Netflixa:** `{components.focus-ring-injected-inset}` — te same pasy rysowane do środka pozycji, gdy kontener przycina zewnętrzny pierścień (panel dźwięku i napisów na `watch`, `EXPERIENCE.md` W9). Ring widać z czterech stron pozycji.
+- **Fokus w przewijanej liście Netflixa:** `{components.focus-ring-injected-inset}` — te same pasy rysowane do środka pozycji, gdy kontener przycina zewnętrzny pierścień (panel dźwięku i napisów na `watch`, `EXPERIENCE.md` W9). Ring widać z czterech stron pozycji. Na tle panelu Netflixa (`#262626`, pomiar 12.9) biały pas ma 15.1:1; białą ramkę panelu rysuje Netflix i nie jest ona fokusem (DW-177).
 - **Pole w Netflixie przy otwartej OSK:** `{components.input-active}` — kursor tekstowy + linia 2px `{colors.text-2}`, bez ringu; jedyny fokus jest na klawiszu OSK.
 - **Nakładki (OSK, AppMenu):** panel `{colors.surface}` nad treścią; scrim pod AppMenu.
 

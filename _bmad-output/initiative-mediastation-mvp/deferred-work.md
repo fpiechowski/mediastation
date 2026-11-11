@@ -1284,6 +1284,7 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywaja
 reason: Review 2026-11-06 (Intent). The code does this on purpose (Boundaries: prompt before overlay, keeping R5). Whether Netflix ever shows both together, and whether the user then gets stuck, is unknown. R18 and R5 both apply there. Settle at the acceptance: on "Czy nadal oglądasz?" note whether a skip or next-episode button is visible too and where the ring is.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S34 odbioru epiki 7 nie dotyczy.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła.
+Update 2026-11-11 (auto), UX: przy obu naraz oczekiwane jest zachowanie z W6: ring i OK na nakładce, a ←/→ po jej przyciskach. Kod robi dziś odwrotnie, a zmianę zapisuje DW-219. Obserwacja zapisuje, gdzie stał ring i co zrobiło pierwsze OK.
 owner: odbiór epic-do-oceny na UM760 (obserwacja ekranów przerywających przy dłuższym oglądaniu; „nie dotyczy”, gdy nie wystąpią)
 status: open
 
@@ -1743,8 +1744,10 @@ location: _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md, `f
 severity: low
 reason: Na zrzucie z żywego kroku 14c panel ma białe obramowanie Netflixa, a ring inset stoi na pozycji wybranych napisów. Czy to łamie zasadę jednego fokusu (Accessibility Floor), ocenia odbiór (J5). Pomiar z 12.9 do notatki tokenu: tło panelu `rgb(38, 38, 38)` (`#262626`), pozycje przezroczyste; biały pas vs tło 15,13:1, ciemny pas vs tło 1,26:1, biały vs ciemny 19,04:1.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: J5.3 odbioru: biała ramka Netflixa widoczna obok ringu, użytkownik bez zastrzeżeń („Tak, działa”).
+Update 2026-11-11 (auto), UX: zasada jednego fokusu nie jest łamana. Biała ramka to obramowanie panelu, które rysuje Netflix: wskazuje cały panel, a pozycję wskazuje tylko ring PageRuntime. MediaStation nie zmienia wyglądu elementów Netflixa (EXPERIENCE W9 i Accessibility Floor). Pomiar 12.9 jest w DESIGN.md (notatka `focus-ring-injected-inset`, Elevation & Depth); kontrast niesie biały pas.
 owner: ux (decyzja „jeden fokus” i pomiar tła panelu w DESIGN.md)
-status: open
+status: done 2026-11-11
+resolution: 2026-11-11 (auto), UX: ramka Netflixa przyjęta jako obramowanie panelu, nie fokus; pomiar tła w DESIGN.md. Bez zmiany kodu.
 
 ### DW-178: Przy schowanych kontrolkach ↓ na tytule bez przycisku `control-audio-subtitle` budzi pasek kontrolek Netflixa i daje `actionResult panel`, choć W1 mówi „↓ nic nie robi”.
 origin: przegląd 12.9 (2026-11-10 (auto), ran on UM760), soczewka adversarial
@@ -1752,8 +1755,10 @@ location: web/page/drivers/netflix/driver.ts, `requestPanel` (gałąź schowanyc
 severity: low
 reason: Bez `control-*` w DOM driver nie wie, czy tytuł ma przycisk panelu, więc wysyła niezaufany ruch myszy; Netflix pokazuje wtedy cały pasek z osią czasu, a prośba wygasa po 2 s bez śladu w logu (wynik `panel` liczony w chwili klawisza). Pasek chowa się sam po bezczynności. Czy to akceptowalne „nic” z W1, ocenia odbiór; naprawa (koniec prośby, gdy pasek wrócił bez przycisku, i osobny wynik w logu) to nowa gałąź i nowa powierzchnia logu, a tytułu bez tego przycisku nie zmierzono.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: J5.3 odbioru: przypadek nie wystąpił, nie dotyczy.
+Update 2026-11-11 (auto), UX: przyjęte jako „nic” z W1. Odtwarzanie i ring się nie zmieniają, a pasek Netflixa, który pokaże się na chwilę, chowa się sam. W1 w EXPERIENCE mówi to wprost. Driver się nie zmienia: wynik `panel` w logu dla prośby, która wygasa bez panelu, to tylko dokładność diagnostyki. Gałąź ↓ i tak przepisze pasek kontrolek z DW-198, w którym ↓ pokazuje pasek celowo.
 owner: ux (reguła W1 przy schowanych kontrolkach; potem driver Netflixa)
-status: open
+status: done 2026-11-11
+resolution: 2026-11-11 (auto), UX: W1 dopuszcza chwilowy pasek Netflixa jako „nic”; bez zmiany kodu, gałąź ↓ wraca w DW-198.
 
 ### DW-179: Krok 14c `tools/check-netflix-dpad.ps1` przy panelu, który się nie otworzy, zamknie w trakcie przejścia albo nie zamknie po Back, rzuca zwykły wyjątek, więc cały przebieg kończy się `run aborted`, a kroku nie da się wykluczyć z nazwy z wpisem DW.
 origin: przegląd 12.9 (2026-11-10 (auto), ran on UM760), soczewka adversarial
@@ -1947,7 +1952,8 @@ location: _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md
 severity: low
 reason: Użytkownik przy odbiorze (accepted): panel dźwięku i napisów jest jedyną kontrolką odtwarzacza dostępną pilotem, a ↓ otwiera go od razu. Docelowo focus ma chodzić po elementach odtwarzacza (play, następny, głośność, przewijanie, odcinki), OK wybiera element i dopiero wtedy pokazuje się odpowiedni panel. Nie na teraz, ale w wersji ostatecznej (CAP-8, D-pad wystarcza do każdej akcji).
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: pod `Open` handoffu zamknięcia dla Orchestratora; DW-201 (model nieudanego zamknięcia panelu) idzie razem z nim, bo nowy ruch focusu przepisze reguły W5 i W8.
-owner: ux (Sally: docelowy ruch focusu po kontrolkach odtwarzacza)
+Update 2026-11-11 (auto), UX: kierunek docelowy jest w EXPERIENCE (sekcja „Kierunek docelowy: pasek kontrolek odtwarzacza”): ↓ pokazuje pasek kontrolek z ringiem, a OK otwiera panel kontrolki. Zostają klawisze oglądania, nakładka, przycisk pominięcia oraz W3, W4, W8 i W9. Zmieniają się W1, część W2, W5, W6 (miejsce paska w łańcuchu), W7, W10 i J5. W1–W10 obowiązują do budowy. Przed budową idzie pomiar na żywym odtwarzaczu (niezaufany klik kontrolek i pozycji paneli, suwak głośności i oś czasu bez klawiatury, chowanie paska), potem AD-6 i AD-7 przez architekturę; nowy zaufany klawisz tylko przez AD-1. Rekomendacja: osobna epika odtwarzacza Netflixa po epikach MVP, które jeszcze czekają, a nie `epic-osk` (nie dotyczy klawiatury, a przepisuje gałąź `watch` drivera); razem z DW-219.
+owner: Sofia (wybór epiki dla paska kontrolek; UX zapisał kierunek, a dalej idą pomiar, architektura AD-1, AD-6 i AD-7 oraz refinement UX w inception tej epiki)
 status: open
 
 ### DW-199: Gałąź worktree budowy 12.8 `ticket/12.8-wyniki-wyszukiwania-netflixa-nie-daja-screen-search` ma 51 znaków slugu, ponad limit 50 z AGENTS.md.
@@ -1976,8 +1982,10 @@ location: web/page/drivers/netflix/driver.ts, `syncPanel`, `runDismissClock`, `:
 source_spec: `epic-netflix-stabilization/tickets/bug-panel-dzwieku-i-napisow-ktorego-netflix-nie-zamkna-wraca-z-r-plan.md`
 severity: medium (unverified)
 reason: J5.6–J5.12 odbioru (UM760, 2026-11-11) pokazały na żywo tylko wariant, w którym Netflix albo driver zamknął panel; wariant, w którym Netflix go nie zamyka, nie wystąpił. R2-F4 (bez okresu łaski po powtórce, Netflix potrzebuje ok. 1,2 s, `CLOSE_MS`) jest przypięty testem „↓ right after the repeat takes the panel back”; R2-F5 niesprawdzone na żywo (strzałki i OK sterują wideo pod panelem do ↓).
+Update 2026-11-11 (auto), UX: model 12.14 jest regułą MVP, zapisaną w EXPERIENCE W7 („Nieudane zamknięcie”). Panel zamykany przez MediaStation od razu liczy się jako zamknięty. Po ok. 2 s, na widocznej stronie, idzie jedna powtórka. Panel, który zostaje, nie ma ringu i nie przejmuje klawiszy, a ↓ bierze go z powrotem. R2-F4 przyjęte: ↓ zaraz po powtórce może na moment postawić ring na znikającym panelu, ale ring znika z nim, a następne ↓ otwiera panel od nowa. R2-F5 przyjęte: jedyna znana przyczyna, dla której panel zostaje, to fizyczny kursor nad nim (wariantu nie widziano na żywo), a pilot w Netflixie nie ma wskaźnika. Klawisze i Back działają jak poza panelem, więc reguła nie więzi użytkownika w odtwarzaczu. Kod się nie zmienia. Osobnego żywego dowodu nie ma: wariant nie wystąpił w odbiorze, a żywe kontrole nie mają sondy, która go wywołuje. Stany zamknięcia w wersji docelowej (Back z panelu wraca na pasek, więc nieudane zamknięcie nie opuszcza odcinka) należą do DW-198.
 owner: ux (razem z DW-198: docelowy ruch focusu po kontrolkach odtwarzacza przepisze W5 i W8 i ich stany zamknięcia; potem driver Netflixa)
-status: open
+status: done 2026-11-11
+resolution: 2026-11-11 (auto), UX: reguła W7 „Nieudane zamknięcie”, kod 12.14 zgodny i bez zmian; wersja docelowa w DW-198.
 
 ### DW-202: `Test-LockOwnerAlive` przy braku obu źródeł czasu startu procesu zwraca „wolny”; przed sweepem 12.10 zwracało „zajęty”.
 origin: retro epic-netflix-stabilization, runda 1 (2026-11-10, `09d06fc`), F2.7
@@ -2135,3 +2143,11 @@ reason: Metadane planów rozjeżdżają się z rejestrem w każdej rundzie; budo
 owner: Sofia (zamknięcie epiki)
 status: done 2026-11-11
 resolution: 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: frontmatter uzupełniony: 12.6 DW-174; 12.10 DW-182–DW-187; 12.12 DW-190–DW-192; 12.13 DW-196, DW-197; odroczenie 12.14 dostało DW-201. Lekcja dla budów (dopisywać `deferred` razem z DW) idzie do Notes epiki dla Orchestratora. Zamknięte przez PO.
+
+### DW-219: Na `watch` driver Netflixa daje przyciskowi pominięcia (czołówka, następny odcinek) pierwszeństwo przed nakładką przerywającą: przy obu naraz OK klika przycisk, a ←/→ idą do odtwarzacza. EXPERIENCE W6 wymaga odwrotnie.
+origin: UX po epice 12 (2026-11-11 (auto), ran on UM760); rozjazd zapisany w AD-6 (`de7a47c`, punkt „Panel dźwięku i napisów na `watch`”) i w `architecture-mediastation/reviews/review-reality-epic12.md` (L3)
+location: web/page/drivers/netflix/driver.ts, gałąź `watch` w `onAction` (`syncPrompt` przed `syncOverlay`, :914-921) i `onTick` (:1062); zdanie o pierwszeństwie w AD-6
+severity: low
+reason: Decyzja UX 2026-11-11 (auto): obowiązuje W6 (nakładka > panel > przycisk pominięcia > oglądanie). Nakładka czeka na odpowiedź jak modal, a przycisk pod nią może być niewidoczny. Przy kolejności z kodu pierwsze OK pominęłoby czołówkę albo uruchomiło następny odcinek zamiast odpowiedzieć na „Czy nadal oglądasz?”. Kolejność ze story 7.14 („prompt before overlay, keeping R5”) chroniła R5 przed heurystyką nakładki (każdy inny pokazany przycisk w `WATCH_VIEW`). Po zmianie R5 działa jak dotąd, gdy nakładki nie ma, ale fałszywa nakładka (obcy przycisk, który heurystyka weźmie za nakładkę) obok przycisku pominięcia zabierze mu OK. Obu naraz nikt jeszcze nie widział (DW-134; S34 epiki 7 i S46 epiki 12 nie dotyczy), więc ryzyko jest niskie. Zmiana: nakładka sprawdzana przed przyciskiem w obu miejscach i testy Vitest: nakładka i przycisk naraz (ring i OK na nakładce, ←/→ po jej przyciskach, ↓ bez panelu) oraz przycisk pominięcia z obcym przyciskiem obok. Zdanie AD-6 o pierwszeństwie zmienia się razem z kodem. Kontrakty zostają bez zmian, więc zmieści się też w hotfiksie drivera (AD-13).
+owner: Sofia (wybór epiki). Rekomendacja UX: epika paska kontrolek odtwarzacza z DW-198, bo przepisuje tę samą gałąź `watch`. Wcześniej jako hotfix drivera, jeśli obserwacja DW-134 pokaże nakładkę i przycisk naraz.
+status: open
