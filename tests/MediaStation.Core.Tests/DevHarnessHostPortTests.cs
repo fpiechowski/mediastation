@@ -29,7 +29,7 @@ public class DevHarnessHostPortTests
     {
         var h = new Harness();
 
-        var exception = Record.Exception(() => h.Port.SendBack(new SendPageBack(5, AppId)));
+        var exception = Record.Exception(() => h.Port.SendBack(new SendPageBack(5, AppId, AdoptionPending: false)));
 
         Assert.Null(exception);
         Assert.Empty(h.Posted);
@@ -41,7 +41,7 @@ public class DevHarnessHostPortTests
     {
         var h = new Harness();
 
-        var exception = Record.Exception(() => h.Port.SendPause(new SendPagePause(5, AppId)));
+        var exception = Record.Exception(() => h.Port.SendPause(new SendPagePause(5, AppId, AdoptionPending: false)));
 
         Assert.Null(exception);
         Assert.Empty(h.Posted);
@@ -53,7 +53,7 @@ public class DevHarnessHostPortTests
     {
         var h = new Harness();
 
-        var exception = Record.Exception(() => h.Port.SendPrepareClose(new SendPagePrepareClose(5, AppId)));
+        var exception = Record.Exception(() => h.Port.SendPrepareClose(new SendPagePrepareClose(5, AppId, AppFailed: false, AdoptionPending: false)));
 
         Assert.Null(exception);
         Assert.Empty(h.Posted);

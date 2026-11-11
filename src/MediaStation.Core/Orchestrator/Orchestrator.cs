@@ -100,8 +100,9 @@ public enum CloseOutcome
 /// Rozstrzygnięcie przygotowania zamknięcia (AD-14): aplikacja, <c>cmdId</c> z <see cref="SendPagePrepareClose"/>, wynik i powód niedostarczenia.
 /// <see cref="AppFailed"/> mirrors the command in the resolutions of a pending close (<c>ready</c>, <c>dropped</c>, <c>timeout</c>): the close
 /// started in <c>Failed</c>, where a dropped delivery is expected and logged as <c>info</c>. A <c>staleAnswer</c> has no pending close and carries <c>false</c>.
+/// Every resolution sets <see cref="AppFailed"/> explicitly (F2.19): a new path cannot fall back to a default level silently.
 /// </summary>
-public sealed record CloseResolved(string AppId, long CmdId, CloseOutcome Outcome, string? Reason, bool AppFailed = false);
+public sealed record CloseResolved(string AppId, long CmdId, CloseOutcome Outcome, string? Reason, bool AppFailed);
 
 /// <summary>Intent odrzucony przez Orchestrator: nazwa Intentu, <c>appId</c> i powód do logu <c>intentIgnored</c>.</summary>
 public sealed record IgnoredIntent(string Intent, string AppId, string Reason);
@@ -357,6 +358,15 @@ public sealed partial class Orchestrator
         /// znika też przy stopie z <c>Failed</c> i przy <see cref="ProcessExited"/> w <c>Failed</c>.
         /// </summary>
         public bool LateWindowExpected { get; set; }
+
+        /// <summary>
+        /// Ticket 12.12 (AD-10, AD-14): a <c>web</c> app was adopted and no <see cref="PageSessionReady"/> has come since, so its page may
+        /// not answer yet (the wait for <c>hello</c> after the one <c>Page.navigate</c>, the adoption question, the DW-56 reload).
+        /// It rides in <see cref="SendPageAction"/> and <see cref="SendPagePrepareClose"/>, where the host logs a page it cannot reach as
+        /// <c>info</c>. Set in <see cref="OnAdopt"/>; cleared by <see cref="OnPageSessionReady"/> in any state, by <see cref="OnStop"/> and by
+        /// <see cref="EnterFailed"/>.
+        /// </summary>
+        public bool AdoptionPending { get; set; }
     }
 
     /// <summary>

@@ -117,7 +117,7 @@ public partial class SmokeFlowTests
 
     private static PageMediaReported Media(int height, string? keySystem = PlayReady, string appId = AppId) => new(appId, new PageMedia(height, keySystem));
 
-    private static SendPageAction Ok(long cmdId) => new(cmdId, AppId, PageActionKey.Ok);
+    private static SendPageAction Ok(long cmdId) => new(cmdId, AppId, PageActionKey.Ok, AdoptionPending: false);
 
     private static void AssertSent(Run run, params Command[] expected) => Assert.Equal(expected, run.Take());
 
@@ -177,7 +177,7 @@ public partial class SmokeFlowTests
     {
         var run = ToPausing();
         run.Handle(Playback(PagePlaybackState.Paused));
-        AssertSent(run, new SendPageBack(9, AppId));
+        AssertSent(run, new SendPageBack(9, AppId, AdoptionPending: false));
         Assert.Equal(run.Now + SmokeFlow.BackAnswerTimeout, run.WakeAt);
         return run;
     }
@@ -225,12 +225,12 @@ public partial class SmokeFlowTests
         run.Advance(SmokeFlow.BackSettle - Ms);
         AssertSent(run);
         run.Advance(Ms);
-        AssertSent(run, new SendPageBack(10, AppId));
+        AssertSent(run, new SendPageBack(10, AppId, AdoptionPending: false));
 
         run.Handle(new PageBackAnswered(AppId, 10, Handled: true));
         run.Handle(Screen(PageScreenName.Browse));
         run.Advance(SmokeFlow.BackSettle);
-        AssertSent(run, new SendPageBack(11, AppId));
+        AssertSent(run, new SendPageBack(11, AppId, AdoptionPending: false));
 
         run.Handle(new PageBackAnswered(AppId, 11, Handled: false));
         AssertSent(run, ExpectedStop);

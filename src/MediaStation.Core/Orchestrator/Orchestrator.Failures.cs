@@ -112,6 +112,7 @@ public sealed partial class Orchestrator
         var wasStopping = app.State == AppLifecycleState.Stopping;
         app.Hwnd = null;
         app.State = AppLifecycleState.Failed;
+        app.AdoptionPending = false;
         DropPendingStarts(app.AppId);
         DropPendingStops(app.AppId);
 

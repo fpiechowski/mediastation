@@ -30,7 +30,7 @@ public sealed partial class Orchestrator
             && PageKeyOf(action) is { } key
             && _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground) is { Type: AppType.Web } app)
         {
-            return new OrchestratorResult([new SendPageAction(NextCmdId(), app.AppId, key)], null);
+            return new OrchestratorResult([new SendPageAction(NextCmdId(), app.AppId, key, app.AdoptionPending)], null);
         }
 
         var result = OnHome(action);
@@ -70,7 +70,8 @@ public sealed partial class Orchestrator
             return OrchestratorResult.None;
         }
 
-        var send = new SendPageBack(NextCmdId(), app.AppId);
+        // The flag only changes the host's level of a drop (DW-189); the deadline below and its backTimeout stay as they are.
+        var send = new SendPageBack(NextCmdId(), app.AppId, app.AdoptionPending);
         var timerId = ++_timerId;
         _back = new PendingBack(send.CmdId, app.AppId, timerId, _transitionId, press);
         return new OrchestratorResult([send, new ScheduleTimer(NextCmdId(), timerId, BackTimerOwner, _time.GetUtcNow() + BackPolicy.PageAnswerTimeout)], null);

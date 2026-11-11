@@ -6,8 +6,10 @@ using MediaStation.App.Platform.Window;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using Microsoft.Extensions.Time.Testing;
+using CloseResolved = MediaStation.Core.Orchestrator.CloseResolved;
 using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
 using OrchestratorResult = MediaStation.Core.Orchestrator.OrchestratorResult;
+using PauseResolved = MediaStation.Core.Orchestrator.PauseResolved;
 
 namespace MediaStation.Core.Tests;
 
@@ -257,7 +259,7 @@ public partial class BrowserHostTests
 
     /// <summary>
     /// Pompa J4 (story 6.7): prawdziwy Orchestrator i prawdziwy BrowserHost harnessu w jednej pętli testu. Wynik kroku
-    /// wysyła <see cref="StartApp"/> i <see cref="StopApp"/> do hosta (pozostałe komendy nie mają tu wykonawcy), a fakty
+    /// wysyła <see cref="StartApp"/>, <see cref="StopApp"/> i <see cref="SendPageAction"/> do hosta (pozostałe komendy nie mają tu wykonawcy), a fakty
     /// hosta wracają do Orchestratora w kolejności wysłania. Stan kafelka jest zbierany po każdej zmianie, tak jak
     /// <c>appStateChanged</c> w pętli App. <see cref="SendPagePrepareClose"/> od razu dostaje <see cref="PageCloseReady"/>, bo strona harnessu nie odpowiada,
     /// a te testy dotyczą stopu; dostarczenie sprawdza <c>BrowserHostTests.Transport</c>.
@@ -286,6 +288,24 @@ public partial class BrowserHostTests
         /// <summary><c>prepareClose</c> commands sent by the Orchestrator, in order.</summary>
         public List<SendPagePrepareClose> Prepares { get; } = [];
 
+        /// <summary>Keys for the page sent by the Orchestrator, in order; each goes to the real host like in the App loop.</summary>
+        public List<SendPageAction> Actions { get; } = [];
+
+        /// <summary>The Orchestrator's <see cref="CloseResolved"/> of each step, in order (the loop logs them as <c>closeResolved</c>).</summary>
+        public List<CloseResolved> Closes { get; } = [];
+
+        /// <summary>
+        /// <c>pause</c> and <c>back</c> go to the real host like in the App loop (DW-189); without it they have no executor here and
+        /// the leave waits for its deadline.
+        /// </summary>
+        public bool RealPauseAndBack { get; init; }
+
+        /// <summary><c>pause</c> and <c>back</c> commands sent by the Orchestrator, in order.</summary>
+        public List<Command> PausesAndBacks { get; } = [];
+
+        /// <summary>The Orchestrator's <see cref="PauseResolved"/> of each step, in order (the loop logs them as <c>pauseResolved</c>).</summary>
+        public List<PauseResolved> PauseResolutions { get; } = [];
+
         public OrchestratorResult Handle(IOrchestratorMessage message)
         {
             var result = _orchestrator.Handle(message);
@@ -298,6 +318,16 @@ public partial class BrowserHostTests
                 }
             }
 
+            if (result.CloseResolved is { } close)
+            {
+                Closes.Add(close);
+            }
+
+            if (result.PauseResolved is { } pauseResolved)
+            {
+                PauseResolutions.Add(pauseResolved);
+            }
+
             foreach (var command in result.Commands)
             {
                 switch (command)
@@ -308,6 +338,18 @@ public partial class BrowserHostTests
                     case StopApp stop:
                         Stops.Add(stop);
                         h.Host.Stop(stop);
+                        break;
+                    case SendPageAction action:
+                        Actions.Add(action);
+                        h.Host.SendAction(action);
+                        break;
+                    case SendPagePause pause when RealPauseAndBack:
+                        PausesAndBacks.Add(pause);
+                        h.Host.SendPause(pause);
+                        break;
+                    case SendPageBack back when RealPauseAndBack:
+                        PausesAndBacks.Add(back);
+                        h.Host.SendBack(back);
                         break;
                     case SendPagePrepareClose prepare:
                         Prepares.Add(prepare);

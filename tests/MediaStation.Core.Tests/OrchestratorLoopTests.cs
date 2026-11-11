@@ -619,12 +619,13 @@ public class OrchestratorLoopTests
 
     /// <summary>Wpis <c>pauseResolved</c> poprzedza wykonanie reszty tego kroku, a jego poziom mówi, czy strona zawiodła (AD-14).</summary>
     [Theory]
-    [InlineData("paused", "Info")]
-    [InlineData("notPaused", "Warn")]
-    [InlineData("dropped", "Warn")]
-    [InlineData("timeout", "Warn")]
-    [InlineData("sessionPending", "Info")]
-    public void Pause_resolved_is_logged_before_the_rest_of_the_leave_with_its_level(string outcome, string level)
+    [InlineData("paused", "Info", null)]
+    [InlineData("notPaused", "Warn", null)]
+    [InlineData("dropped", "Warn", "noChannel")]
+    [InlineData("dropped", "Info", "adoptionPending")]
+    [InlineData("timeout", "Warn", null)]
+    [InlineData("sessionPending", "Info", null)]
+    public void Pause_resolved_is_logged_before_the_rest_of_the_leave_with_its_level(string outcome, string level, string? reason)
     {
         var log = new RecordingLog();
         var dispatched = new ConcurrentQueue<Command>();
@@ -661,7 +662,7 @@ public class OrchestratorLoopTests
         {
             "paused" => new PagePauseAnswered("netflix", cmdId, true, 1),
             "notPaused" => new PagePauseAnswered("netflix", cmdId, false, 1),
-            "dropped" => new PagePauseDropped("netflix", cmdId, "noChannel"),
+            "dropped" => new PagePauseDropped("netflix", cmdId, reason!),
             _ => new TimerElapsed(deadline),
         });
         WaitFor(() => dispatched.Any(command => command is MinimizeWindow));
@@ -671,7 +672,7 @@ public class OrchestratorLoopTests
         Assert.Equal("netflix", resolved.Data!["appId"]);
         Assert.Equal(outcome, resolved.Data["outcome"]);
         Assert.Equal(outcome == "sessionPending" ? null : cmdId, resolved.Data["cmdId"]);
-        Assert.Equal(outcome == "dropped", resolved.Data.ContainsKey("reason"));
+        Assert.Equal(reason, resolved.Data.GetValueOrDefault("reason"));
         Assert.Contains("pauseResolved", entriesAtMute);
     }
 
@@ -708,11 +709,14 @@ public class OrchestratorLoopTests
     /// <summary>
     /// Wpis <c>closeResolved</c> poprzedza <c>StopApp</c> tego kroku, a jego poziom mówi, czy strona zawiodła (AD-14).
     /// A close from <c>Failed</c> logs <c>dropped</c> as <c>info</c> (no live page session is expected there), while <c>timeout</c> stays a warning.
+    /// Ticket 12.12: so does a drop with <c>reason: adoptionPending</c>, which the host gives only while the adoption waits for the page.
     /// </summary>
     [Theory]
     [InlineData("ready", "Info", null, false)]
     [InlineData("dropped", "Warn", "noSession", false)]
     [InlineData("dropped", "Warn", "noChannel", false)]
+    [InlineData("dropped", "Info", "adoptionPending", false)]
+    [InlineData("dropped", "Warn", "noRuntime", false)]
     [InlineData("cdpLost", "Warn", "cdpLost", false)]
     [InlineData("timeout", "Warn", null, false)]
     [InlineData("ready", "Info", null, true)]
