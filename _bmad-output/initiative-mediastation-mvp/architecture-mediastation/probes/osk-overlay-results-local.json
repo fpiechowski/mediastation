@@ -1,0 +1,1085 @@
+{
+  "ticket": "8.1",
+  "computer": "MEDIASTATION",
+  "board": "F7BSI",
+  "model": "EliteMini Series",
+  "startedAt": "2026-11-13T14:40:34.781Z",
+  "edgeFlags": [
+    "--user-data-dir=<temp>",
+    "--remote-debugging-port=9224",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--autoplay-policy=no-user-gesture-required",
+    "--kiosk",
+    "about:blank"
+  ],
+  "scenario": "local",
+  "field": "local page input #q",
+  "techniques": {
+    "wpf": {
+      "technique": "wpf",
+      "startupMs": 236.9,
+      "font": "Segoe UI fallback: Roboto Flex is not installed and WPF cannot load the web/shell woff2",
+      "edgeForegroundAtStart": {
+        "foreground": true,
+        "method": "alt"
+      },
+      "M1": {
+        "label": "after-cold-show",
+        "visible": true,
+        "points": [
+          {
+            "name": "center",
+            "rootIsOverlay": true,
+            "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+          },
+          {
+            "name": "topLeft",
+            "rootIsOverlay": true,
+            "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+          },
+          {
+            "name": "topRight",
+            "rootIsOverlay": true,
+            "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+          },
+          {
+            "name": "bottomLeft",
+            "rootIsOverlay": true,
+            "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+          },
+          {
+            "name": "bottomRight",
+            "rootIsOverlay": true,
+            "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+          }
+        ],
+        "rect": {
+          "left": 224,
+          "top": 1524,
+          "right": 3616,
+          "bottom": 2052
+        },
+        "pass": true,
+        "shot": "probes/osk-overlay-shots/local-wpf-m1.png",
+        "coldShowToPaintMs": 41.2,
+        "warmShowToPaintMs": [
+          5.3,
+          4,
+          3.1,
+          5.6,
+          4.1
+        ],
+        "warmMedianMs": 4.1,
+        "warmMaxMs": 5.6,
+        "memory": {
+          "selfPrivateMb": 140.6,
+          "selfWorkingSetMb": 116.1,
+          "children": [],
+          "totalPrivateMb": 140.6,
+          "totalWorkingSetMb": 116.1
+        },
+        "dpi": {
+          "window": 192,
+          "system": 192,
+          "processAwareness": 1,
+          "threadAwareness": 1
+        }
+      },
+      "M3": {
+        "letter": "b",
+        "overlayVisible": true,
+        "valueEndsWithLetter": true,
+        "path": "/",
+        "q": "b",
+        "expectedQ": "b",
+        "ms": 4,
+        "pass": true
+      },
+      "M4": {
+        "moves": [
+          {
+            "key": "q",
+            "skipped": false
+          },
+          {
+            "key": "t",
+            "skipped": false
+          },
+          {
+            "key": "g",
+            "skipped": false
+          },
+          {
+            "key": "b",
+            "skipped": false
+          },
+          {
+            "key": "p",
+            "skipped": false
+          }
+        ],
+        "clicks": [
+          {
+            "key": "q",
+            "skipped": false
+          },
+          {
+            "key": "g",
+            "skipped": false
+          },
+          {
+            "key": "m",
+            "skipped": false
+          }
+        ],
+        "hoverDelta": 8,
+        "clickDelta": 3,
+        "clickedKeys": [
+          "q",
+          "g",
+          "m"
+        ],
+        "m2AfterPointer": true,
+        "m3Again": {
+          "letter": "c",
+          "overlayVisible": true,
+          "valueEndsWithLetter": true,
+          "path": "/",
+          "q": "bc",
+          "expectedQ": "bc",
+          "ms": 3,
+          "pass": true
+        },
+        "pass": true
+      },
+      "M5": {
+        "dpi": {
+          "window": 192,
+          "system": 192,
+          "processAwareness": 1,
+          "threadAwareness": 1
+        },
+        "screen": {
+          "width": 3840,
+          "height": 2160
+        },
+        "rect": {
+          "left": 224,
+          "top": 1524,
+          "right": 3616,
+          "bottom": 2052
+        },
+        "corners": [
+          {
+            "target": {
+              "x": 224,
+              "y": 1524
+            },
+            "cursor": {
+              "x": 224,
+              "y": 1524
+            },
+            "hook": {
+              "x": 224,
+              "y": 1524
+            },
+            "injected": true,
+            "pass": true
+          },
+          {
+            "target": {
+              "x": 3615,
+              "y": 2051
+            },
+            "cursor": {
+              "x": 3615,
+              "y": 2051
+            },
+            "hook": {
+              "x": 3615,
+              "y": 2051
+            },
+            "injected": true,
+            "pass": true
+          }
+        ],
+        "clip": {
+          "left": 224,
+          "top": 1524,
+          "right": 3616,
+          "bottom": 2052
+        },
+        "clipEqualsRect": true,
+        "clipHeldAfterMoves": true,
+        "outside": [
+          {
+            "target": {
+              "x": 124,
+              "y": 1424
+            },
+            "cursor": {
+              "x": 224,
+              "y": 1524
+            },
+            "hook": {
+              "x": 124,
+              "y": 1424
+            },
+            "cursorInside": true,
+            "hookInside": false
+          },
+          {
+            "target": {
+              "x": 3716,
+              "y": 2102
+            },
+            "cursor": {
+              "x": 3615,
+              "y": 2051
+            },
+            "hook": {
+              "x": 3716,
+              "y": 2102
+            },
+            "cursorInside": true,
+            "hookInside": false
+          },
+          {
+            "target": {
+              "x": 1920,
+              "y": 10
+            },
+            "cursor": {
+              "x": 1920,
+              "y": 1524
+            },
+            "hook": {
+              "x": 1920,
+              "y": 10
+            },
+            "cursorInside": true,
+            "hookInside": false
+          }
+        ],
+        "unclipped": true,
+        "otherScale": {
+          "notApplicable": "one monitor; a monitor with a scale other than the system one stays in DW-11 for entry 6"
+        },
+        "cursorPass": true,
+        "hookPass": false,
+        "pass": false
+      },
+      "M6": {
+        "a": {
+          "standinForeground": true,
+          "edgeMinimized": true,
+          "edgeRestored": true,
+          "edgeForeground": true,
+          "fgMethod": "alt",
+          "showToPaintMs": 4.5,
+          "m1": {
+            "label": "m6a-after-show",
+            "visible": true,
+            "points": [
+              {
+                "name": "center",
+                "rootIsOverlay": true,
+                "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+              },
+              {
+                "name": "topLeft",
+                "rootIsOverlay": true,
+                "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+              },
+              {
+                "name": "topRight",
+                "rootIsOverlay": true,
+                "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+              },
+              {
+                "name": "bottomLeft",
+                "rootIsOverlay": true,
+                "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+              },
+              {
+                "name": "bottomRight",
+                "rootIsOverlay": true,
+                "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+              }
+            ],
+            "rect": {
+              "left": 224,
+              "top": 1524,
+              "right": 3616,
+              "bottom": 2052
+            },
+            "pass": true,
+            "shot": "probes/osk-overlay-shots/local-wpf-m6a.png"
+          },
+          "m2": {
+            "label": "m6a-after-show",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 0,
+            "activation": {
+              "activated": 0,
+              "ncActivated": 0,
+              "setFocus": 0,
+              "deactivated": 0,
+              "mouseActivate": 3,
+              "webViewGotFocus": 0
+            },
+            "pass": true
+          },
+          "pass": true
+        },
+        "b": {
+          "standinForeground": true,
+          "edgeMinimized": true,
+          "edgeRestored": true,
+          "edgeForeground": true,
+          "fgMethod": "alt",
+          "m1": {
+            "label": "m6b-overlay-kept",
+            "visible": true,
+            "points": [
+              {
+                "name": "center",
+                "rootIsOverlay": true,
+                "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+              },
+              {
+                "name": "topLeft",
+                "rootIsOverlay": true,
+                "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+              },
+              {
+                "name": "topRight",
+                "rootIsOverlay": true,
+                "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+              },
+              {
+                "name": "bottomLeft",
+                "rootIsOverlay": true,
+                "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+              },
+              {
+                "name": "bottomRight",
+                "rootIsOverlay": true,
+                "class": "HwndWrapper[osk-overlay-probe;;c33beffb-8d38-48a1-95f7-ec4acfcdef2c]"
+              }
+            ],
+            "rect": {
+              "left": 224,
+              "top": 1524,
+              "right": 3616,
+              "bottom": 2052
+            },
+            "pass": true,
+            "shot": "probes/osk-overlay-shots/local-wpf-m6b.png"
+          },
+          "m2": {
+            "label": "m6b-overlay-kept",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 0,
+            "activation": {
+              "activated": 0,
+              "ncActivated": 0,
+              "setFocus": 0,
+              "deactivated": 0,
+              "mouseActivate": 3,
+              "webViewGotFocus": 0
+            },
+            "pass": true
+          },
+          "pass": true
+        },
+        "pass": true
+      },
+      "M2": {
+        "snapshots": [
+          {
+            "label": "before-show",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 0,
+            "activation": {
+              "activated": 0,
+              "ncActivated": 0,
+              "setFocus": 0,
+              "deactivated": 0,
+              "mouseActivate": 0,
+              "webViewGotFocus": 0
+            },
+            "pass": true
+          },
+          {
+            "label": "after-show",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 0,
+            "activation": {
+              "activated": 0,
+              "ncActivated": 0,
+              "setFocus": 0,
+              "deactivated": 0,
+              "mouseActivate": 0,
+              "webViewGotFocus": 0
+            },
+            "pass": true
+          },
+          {
+            "label": "after-pointer",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 0,
+            "activation": {
+              "activated": 0,
+              "ncActivated": 0,
+              "setFocus": 0,
+              "deactivated": 0,
+              "mouseActivate": 3,
+              "webViewGotFocus": 0
+            },
+            "pass": true
+          },
+          {
+            "label": "m6a-after-show",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 0,
+            "activation": {
+              "activated": 0,
+              "ncActivated": 0,
+              "setFocus": 0,
+              "deactivated": 0,
+              "mouseActivate": 3,
+              "webViewGotFocus": 0
+            },
+            "pass": true
+          },
+          {
+            "label": "m6b-overlay-kept",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 0,
+            "activation": {
+              "activated": 0,
+              "ncActivated": 0,
+              "setFocus": 0,
+              "deactivated": 0,
+              "mouseActivate": 3,
+              "webViewGotFocus": 0
+            },
+            "pass": true
+          }
+        ],
+        "pass": true
+      },
+      "prototypeExitCode": 0
+    },
+    "webview2": {
+      "technique": "webview2",
+      "startupMs": 2413.1,
+      "font": "Roboto Flex (web/shell woff2)",
+      "edgeForegroundAtStart": {
+        "foreground": true,
+        "method": "alt"
+      },
+      "M1": {
+        "label": "after-cold-show",
+        "visible": true,
+        "points": [
+          {
+            "name": "center",
+            "rootIsOverlay": true,
+            "class": "Chrome_RenderWidgetHostHWND"
+          },
+          {
+            "name": "topLeft",
+            "rootIsOverlay": true,
+            "class": "Chrome_RenderWidgetHostHWND"
+          },
+          {
+            "name": "topRight",
+            "rootIsOverlay": true,
+            "class": "Chrome_RenderWidgetHostHWND"
+          },
+          {
+            "name": "bottomLeft",
+            "rootIsOverlay": true,
+            "class": "Chrome_RenderWidgetHostHWND"
+          },
+          {
+            "name": "bottomRight",
+            "rootIsOverlay": true,
+            "class": "Chrome_RenderWidgetHostHWND"
+          }
+        ],
+        "rect": {
+          "left": 224,
+          "top": 1524,
+          "right": 3616,
+          "bottom": 2052
+        },
+        "pass": true,
+        "shot": "probes/osk-overlay-shots/local-webview2-m1.png",
+        "coldShowToPaintMs": 46.5,
+        "warmShowToPaintMs": [
+          11.9,
+          20.5,
+          23.5,
+          20.1,
+          23.8
+        ],
+        "warmMedianMs": 20.5,
+        "warmMaxMs": 23.8,
+        "memory": {
+          "selfPrivateMb": 138.9,
+          "selfWorkingSetMb": 114.5,
+          "children": [
+            {
+              "pid": 7288,
+              "name": "msedgewebview2.exe",
+              "privateMb": 38.2,
+              "workingSetMb": 118.4
+            },
+            {
+              "pid": 17268,
+              "name": "msedgewebview2.exe",
+              "privateMb": 2.6,
+              "workingSetMb": 9.9
+            },
+            {
+              "pid": 17216,
+              "name": "msedgewebview2.exe",
+              "privateMb": 124.1,
+              "workingSetMb": 69.8
+            },
+            {
+              "pid": 7484,
+              "name": "msedgewebview2.exe",
+              "privateMb": 11.8,
+              "workingSetMb": 37.6
+            },
+            {
+              "pid": 4808,
+              "name": "msedgewebview2.exe",
+              "privateMb": 7.3,
+              "workingSetMb": 19
+            },
+            {
+              "pid": 2180,
+              "name": "msedgewebview2.exe",
+              "privateMb": 21,
+              "workingSetMb": 53.1
+            }
+          ],
+          "totalPrivateMb": 343.9,
+          "totalWorkingSetMb": 422.3
+        },
+        "dpi": {
+          "window": 192,
+          "system": 192,
+          "processAwareness": 1,
+          "threadAwareness": 1
+        }
+      },
+      "M3": {
+        "letter": "b",
+        "overlayVisible": true,
+        "valueEndsWithLetter": true,
+        "path": "/",
+        "q": "b",
+        "expectedQ": "b",
+        "ms": 3,
+        "pass": true
+      },
+      "M4": {
+        "moves": [
+          {
+            "key": "q",
+            "skipped": false
+          },
+          {
+            "key": "t",
+            "skipped": false
+          },
+          {
+            "key": "g",
+            "skipped": false
+          },
+          {
+            "key": "b",
+            "skipped": false
+          },
+          {
+            "key": "p",
+            "skipped": false
+          }
+        ],
+        "clicks": [
+          {
+            "key": "q",
+            "skipped": false
+          },
+          {
+            "key": "g",
+            "skipped": false
+          },
+          {
+            "key": "m",
+            "skipped": false
+          }
+        ],
+        "hoverDelta": 8,
+        "clickDelta": 3,
+        "clickedKeys": [
+          "q",
+          "g",
+          "m"
+        ],
+        "m2AfterPointer": false,
+        "m3Again": {
+          "letter": "c",
+          "overlayVisible": true,
+          "valueEndsWithLetter": true,
+          "path": "/",
+          "q": "bc",
+          "expectedQ": "bc",
+          "ms": 2,
+          "pass": true
+        },
+        "pass": false
+      },
+      "M5": {
+        "dpi": {
+          "window": 192,
+          "system": 192,
+          "processAwareness": 1,
+          "threadAwareness": 1
+        },
+        "screen": {
+          "width": 3840,
+          "height": 2160
+        },
+        "rect": {
+          "left": 224,
+          "top": 1524,
+          "right": 3616,
+          "bottom": 2052
+        },
+        "corners": [
+          {
+            "target": {
+              "x": 224,
+              "y": 1524
+            },
+            "cursor": {
+              "x": 224,
+              "y": 1524
+            },
+            "hook": {
+              "x": 224,
+              "y": 1524
+            },
+            "injected": true,
+            "pass": true
+          },
+          {
+            "target": {
+              "x": 3615,
+              "y": 2051
+            },
+            "cursor": {
+              "x": 3615,
+              "y": 2051
+            },
+            "hook": {
+              "x": 3615,
+              "y": 2051
+            },
+            "injected": true,
+            "pass": true
+          }
+        ],
+        "clip": {
+          "left": 224,
+          "top": 1524,
+          "right": 3616,
+          "bottom": 2052
+        },
+        "clipEqualsRect": true,
+        "clipHeldAfterMoves": true,
+        "outside": [
+          {
+            "target": {
+              "x": 124,
+              "y": 1424
+            },
+            "cursor": {
+              "x": 224,
+              "y": 1524
+            },
+            "hook": {
+              "x": 124,
+              "y": 1424
+            },
+            "cursorInside": true,
+            "hookInside": false
+          },
+          {
+            "target": {
+              "x": 3716,
+              "y": 2102
+            },
+            "cursor": {
+              "x": 3615,
+              "y": 2051
+            },
+            "hook": {
+              "x": 3716,
+              "y": 2102
+            },
+            "cursorInside": true,
+            "hookInside": false
+          },
+          {
+            "target": {
+              "x": 1920,
+              "y": 10
+            },
+            "cursor": {
+              "x": 1920,
+              "y": 1524
+            },
+            "hook": {
+              "x": 1920,
+              "y": 10
+            },
+            "cursorInside": true,
+            "hookInside": false
+          }
+        ],
+        "unclipped": true,
+        "otherScale": {
+          "notApplicable": "one monitor; a monitor with a scale other than the system one stays in DW-11 for entry 6"
+        },
+        "cursorPass": true,
+        "hookPass": false,
+        "pass": false
+      },
+      "M6": {
+        "a": {
+          "standinForeground": true,
+          "edgeMinimized": true,
+          "edgeRestored": true,
+          "edgeForeground": true,
+          "fgMethod": "alt",
+          "showToPaintMs": 11,
+          "m1": {
+            "label": "m6a-after-show",
+            "visible": true,
+            "points": [
+              {
+                "name": "center",
+                "rootIsOverlay": true,
+                "class": "Chrome_RenderWidgetHostHWND"
+              },
+              {
+                "name": "topLeft",
+                "rootIsOverlay": true,
+                "class": "Chrome_RenderWidgetHostHWND"
+              },
+              {
+                "name": "topRight",
+                "rootIsOverlay": true,
+                "class": "Chrome_RenderWidgetHostHWND"
+              },
+              {
+                "name": "bottomLeft",
+                "rootIsOverlay": true,
+                "class": "Chrome_RenderWidgetHostHWND"
+              },
+              {
+                "name": "bottomRight",
+                "rootIsOverlay": true,
+                "class": "Chrome_RenderWidgetHostHWND"
+              }
+            ],
+            "rect": {
+              "left": 224,
+              "top": 1524,
+              "right": 3616,
+              "bottom": 2052
+            },
+            "pass": true,
+            "shot": "probes/osk-overlay-shots/local-webview2-m6a.png"
+          },
+          "m2": {
+            "label": "m6a-after-show",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 3,
+            "activation": {
+              "activated": 1,
+              "ncActivated": 0,
+              "setFocus": 2,
+              "deactivated": 1,
+              "mouseActivate": 0,
+              "webViewGotFocus": 3
+            },
+            "pass": false
+          },
+          "pass": false
+        },
+        "b": {
+          "standinForeground": true,
+          "edgeMinimized": true,
+          "edgeRestored": true,
+          "edgeForeground": true,
+          "fgMethod": "alt",
+          "m1": {
+            "label": "m6b-overlay-kept",
+            "visible": true,
+            "points": [
+              {
+                "name": "center",
+                "rootIsOverlay": true,
+                "class": "Chrome_RenderWidgetHostHWND"
+              },
+              {
+                "name": "topLeft",
+                "rootIsOverlay": true,
+                "class": "Chrome_RenderWidgetHostHWND"
+              },
+              {
+                "name": "topRight",
+                "rootIsOverlay": true,
+                "class": "Chrome_RenderWidgetHostHWND"
+              },
+              {
+                "name": "bottomLeft",
+                "rootIsOverlay": true,
+                "class": "Chrome_RenderWidgetHostHWND"
+              },
+              {
+                "name": "bottomRight",
+                "rootIsOverlay": true,
+                "class": "Chrome_RenderWidgetHostHWND"
+              }
+            ],
+            "rect": {
+              "left": 224,
+              "top": 1524,
+              "right": 3616,
+              "bottom": 2052
+            },
+            "pass": true,
+            "shot": "probes/osk-overlay-shots/local-webview2-m6b.png"
+          },
+          "m2": {
+            "label": "m6b-overlay-kept",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 3,
+            "activation": {
+              "activated": 1,
+              "ncActivated": 0,
+              "setFocus": 2,
+              "deactivated": 1,
+              "mouseActivate": 0,
+              "webViewGotFocus": 3
+            },
+            "pass": false
+          },
+          "pass": true
+        },
+        "pass": false
+      },
+      "M2": {
+        "snapshots": [
+          {
+            "label": "before-show",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 0,
+            "activation": {
+              "activated": 0,
+              "ncActivated": 0,
+              "setFocus": 0,
+              "deactivated": 0,
+              "mouseActivate": 0,
+              "webViewGotFocus": 0
+            },
+            "pass": true
+          },
+          {
+            "label": "after-show",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 0,
+            "activation": {
+              "activated": 0,
+              "ncActivated": 0,
+              "setFocus": 0,
+              "deactivated": 0,
+              "mouseActivate": 0,
+              "webViewGotFocus": 0
+            },
+            "pass": true
+          },
+          {
+            "label": "after-pointer",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 2,
+            "activation": {
+              "activated": 1,
+              "ncActivated": 0,
+              "setFocus": 1,
+              "deactivated": 0,
+              "mouseActivate": 0,
+              "webViewGotFocus": 1
+            },
+            "pass": false
+          },
+          {
+            "label": "m6a-after-show",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 3,
+            "activation": {
+              "activated": 1,
+              "ncActivated": 0,
+              "setFocus": 2,
+              "deactivated": 1,
+              "mouseActivate": 0,
+              "webViewGotFocus": 3
+            },
+            "pass": false
+          },
+          {
+            "label": "m6b-overlay-kept",
+            "foregroundIsEdge": true,
+            "foregroundClass": "Chrome_WidgetWin_1",
+            "hasFocus": true,
+            "fieldFocused": true,
+            "visibility": "visible",
+            "overlayActivations": 3,
+            "activation": {
+              "activated": 1,
+              "ncActivated": 0,
+              "setFocus": 2,
+              "deactivated": 1,
+              "mouseActivate": 0,
+              "webViewGotFocus": 3
+            },
+            "pass": false
+          }
+        ],
+        "pass": false
+      },
+      "prototypeExitCode": 0
+    }
+  },
+  "edge": "Edg/157.0.4341.46",
+  "finishedAt": "2026-11-13T14:41:11.573Z",
+  "cleanup": {
+    "clip": {
+      "unclipped": true,
+      "clip": {
+        "left": 0,
+        "top": 0,
+        "right": 3840,
+        "bottom": 2160
+      },
+      "screen": {
+        "width": 3840,
+        "height": 2160
+      },
+      "fullScreen": true
+    },
+    "edgeClosedByCloseMainWindow": true,
+    "profileCopyRemoved": true,
+    "edgeOnPortLeft": 0,
+    "prototypesLeft": 0
+  },
+  "errors": [],
+  "selection": {
+    "rule": "Design Notes of plan 8.1",
+    "verdict": {
+      "wpf": {
+        "points": {
+          "M1": true,
+          "M2": true,
+          "M3": true,
+          "M4": true,
+          "M6": true,
+          "M6a": true,
+          "M5": false
+        },
+        "routeOk": true,
+        "techniqueOk": true,
+        "warmMedianMs": 4.1
+      },
+      "webview2": {
+        "points": {
+          "M1": true,
+          "M2": false,
+          "M3": true,
+          "M4": false,
+          "M6": false,
+          "M6a": false,
+          "M5": false
+        },
+        "routeOk": false,
+        "techniqueOk": false,
+        "warmMedianMs": 20.5
+      }
+    },
+    "route": "overlay",
+    "technique": "wpf"
+  }
+}
