@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>osk-overlay-probe panel</title>
+<!-- Spike 8.1: WebView2 technique of the OSK panel. Tokens from DESIGN.md (osk-panel, osk-key, focus-pill, typography.tab). -->
+<style>
+  @font-face {
+    font-family: 'Roboto Flex Probe';
+    src: url('roboto-flex.woff2') format('woff2');
+    font-weight: 100 1000;
+  }
+  :root {
+    --surface: #1e2024;
+    --surface-2: #26292e;
+    --text: #ffffff;
+    --focus: #ffffff;
+    --focus-ink: #0f1012;
+    --key-height: 56px;
+    --key-width: 140px;
+    --gap: 12px;
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--surface); }
+  body {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--gap);
+    border-radius: 22px;
+    user-select: none;
+    cursor: default;
+    font-family: 'Roboto Flex Probe', 'Roboto Flex', 'Segoe UI', system-ui, sans-serif;
+    font-size: 30px;
+    font-weight: 500;
+    font-variation-settings: "opsz" 32;
+    -webkit-font-smoothing: antialiased;
+  }
+  .row { display: flex; justify-content: center; gap: var(--gap); }
+  .key {
+    width: var(--key-width);
+    height: var(--key-height);
+    border-radius: 9999px;
+    background: var(--surface-2);
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .key.hover { background: var(--focus); color: var(--focus-ink); }
+</style>
+</head>
+<body>
+<script>
+  const ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+  const post = (message) => window.chrome.webview.postMessage(message);
+  for (const row of ROWS) {
+    const line = document.createElement('div');
+    line.className = 'row';
+    for (const key of row) {
+      const element = document.createElement('div');
+      element.className = 'key';
+      element.textContent = key;
+      element.dataset.key = key;
+      element.addEventListener('mouseenter', () => {
+        element.classList.add('hover');
+        post({ type: 'hover', key });
+      });
+      element.addEventListener('mouseleave', () => element.classList.remove('hover'));
+      // No focus change inside the page on press: the panel must never hold a text focus of its own.
+      element.addEventListener('mousedown', (event) => event.preventDefault());
+      element.addEventListener('click', () => post({ type: 'click', key }));
+      line.appendChild(element);
+    }
+    document.body.appendChild(line);
+  }
+
+  const sendKeys = async () => {
+    await document.fonts.ready;
+    const font = document.fonts.check('30px "Roboto Flex Probe"') && [...document.fonts].some((f) => f.family.includes('Roboto Flex Probe') && f.status === 'loaded')
+      ? 'Roboto Flex (web/shell woff2)'
+      : 'Segoe UI fallback: web/node_modules has no Roboto Flex woff2';
+    const keys = [...document.querySelectorAll('.key')].map((element) => {
+      const r = element.getBoundingClientRect();
+      return { key: element.dataset.key, x: r.left, y: r.top, w: r.width, h: r.height };
+    });
+    post({ type: 'keys', innerWidth: window.innerWidth, font, keys });
+  };
+  window.addEventListener('load', sendKeys);
+  window.addEventListener('resize', sendKeys);
+
+  window.chrome.webview.addEventListener('message', (event) => {
+    if (event.data && event.data.type === 'shown') {
+      requestAnimationFrame(() => requestAnimationFrame(() => post({ type: 'painted', seq: event.data.seq })));
+    }
+  });
+</script>
+</body>
+</html>

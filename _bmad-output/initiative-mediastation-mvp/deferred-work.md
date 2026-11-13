@@ -100,6 +100,7 @@ reason: Plan (Implementation Notes) twierdzi „WPF w .NET jest per-monitor DPI 
 owner: epic-osk, decyzja refinementu epiki 4, 2026-10-26
 status: open
 ticket: `_bmad-output/backlog/spike-epic-osk-deferred-risks.md`
+Update 2026-11-13 (auto), budowa 8.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): prototyp WPF bez manifestu DPI (jak App) raportuje `GetProcessDpiAwareness` = 1 (`SYSTEM_AWARE`), `GetDpiForWindow` = `GetDpiForSystem` = 192 przy jednym ekranie 3840×2160 i 200%. W tym układzie `GetWindowRect`, `pt` hooka i `GetCursorPos` są w tych samych pikselach fizycznych: rogi okna nakładki ±0 px, `ClipCursor(GetWindowRect)` = `GetClipCursor`. Monitor o skali innej niż systemowa nie był dostępny, więc ta część zostaje otwarta dla wpisu 8.6. Nowe ustalenie o `pt` przy aktywnym clipie: DW-220. Wyniki: `architecture-mediastation/probes/osk-overlay-results-local.json` (M5).
 
 ### DW-12: AD-8 nadal opisuje `SetInputRouting{ mode, appType, pointer, epoch }`, choć kontrakt ma teraz opcjonalne `clipHwnd`; dokumentacja architektury jest nieaktualna do czasu epic-osk.
 
@@ -385,6 +386,7 @@ Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7 
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: odbiór szedł na ekranie 3840x2160 wprost na HDMI (P0.5), TV nie było (S46 nie dotyczy). Część o TV przechodzi do odbioru epic-osk, który i tak sprawdza nakładkę nad kioskiem.
 owner: TV: odbiór epic-osk na UM760, jeśli użytkownik ma TV pod ręką; OSK: epic-osk. Decyzja PO 2026-11-11 (auto)
 status: open
+Update 2026-11-13 (auto), budowa 8.1, ran on UM760: część OSK zmierzona na jednym ekranie 3840×2160 (200%), Edge 157 w `--kiosk` z flagami AD-1: nakładka topmost z `WS_EX_NOACTIVATE` jest widoczna nad kioskiem (5/5 punktów `WindowFromPoint`), także po Home i powrocie (minimalizacja `SW_SHOWMINNOACTIVE` i `SW_RESTORE`), a foreground i fokus pola zostają w Edge (AD-9, punkt „Pomiar [ticket 8.1]”). Zostaje: kilka monitorów, TV i wyłączenie TV (odbiór epic-osk na UM760).
 
 ### DW-41: Home pressed while the shell is already the mode (app window raised by Alt+Tab or script) is logged as an action but sends no window commands, so the app stays on top.
 origin: spec-deferred 5fd06e4660a2
@@ -2183,6 +2185,34 @@ reason: Decyzja UX 2026-11-11 (auto): obowiązuje W6 (nakładka > panel > przyci
 owner: epic-netflix-player (epika 13, z DW-198); wcześniej hotfix drivera (AD-13), jeśli DW-134 pokaże nakładkę i przycisk naraz (decyzja Sofii 2026-11-11 (auto))
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: nie idzie do epic-osk; właściciel to epika 13 `epic-netflix-player` razem z DW-198, bo przepisuje tę samą gałąź `watch`. Wcześniej jako hotfix drivera (AD-13, bez zmiany kontraktów), jeśli obserwacja DW-134 w odbiorze epic-do-oceny pokaże nakładkę i przycisk naraz; wtedy z wpisu powstaje bug w backlogu (Notes `epic-netflix-player.md`).
+
+### DW-220: Przy aktywnym `ClipCursor` punkt `pt` z `WH_MOUSE_LL` niesie punkt docelowy wstrzykniętego ruchu spoza prostokąta clipu, choć kursor (`GetCursorPos`) zostaje w prostokącie.
+origin: budowa 8.1 (spike epic-osk), 2026-11-13 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Platform/Input/InputHub.cs (pointer z clipem; po refactorze 8.2 w osobnej klasie)
+source_spec: `epic-osk/tickets/spike-nakadka-osk-nad-edge-w-kiosk-i-technika-rysowania-panelu-plan.md`
+severity: medium
+reason: M5 spike'a 8.1: `ClipCursor(GetWindowRect nakładki)`, potem trzy absolutne ruchy `SendInput` poza prostokąt; `GetCursorPos` 3/3 w prostokącie, `pt` hooka 3/3 równy celowi spoza prostokąta (`probes/osk-overlay-results-local.json`, `M5.outside`). Jeśli InputHub w trybie `osk` bierze `pt` hooka za pozycję kursora (fokus pod kursorem, AD-8), punkt spoza okna OSK może dać fokus albo klik poza panelem. Ruch fizycznej myszy (względny) nie był mierzony. Do rozstrzygnięcia we wpisie 8.6: przycięcie `pt` do prostokąta clipu albo odczyt `GetCursorPos` i test z ruchem poza okno.
+owner: epic-osk, wpis 8.6 (Kursor w OSK)
+status: open
+
+### DW-221: Technika panelu OSK z reguły spike'a 8.1 (WPF) przeczy AD-2 („WPF jest wyłącznie pustym hostem okna dla WebView2, a UI powstaje w HTML/TS”), a Roboto Flex z `web/shell` jest woff2, którego WPF nie ładuje.
+origin: budowa 8.1 (spike epic-osk), 2026-11-13 (auto), ran on UM760
+location: architecture-mediastation.md AD-2, AD-9 (punkt „Pomiar [ticket 8.1]”)
+source_spec: `epic-osk/tickets/spike-nakadka-osk-nad-edge-w-kiosk-i-technika-rysowania-panelu-plan.md`
+severity: high
+reason: Reguła planu 8.1 odrzuca WebView2, bo klik w panel WebView2 (`CoreWebView2Controller` w HWND nakładki z `WS_EX_NOACTIVATE`) aktywuje okno nakładki w jego wątku (`WM_ACTIVATE` 1, `WM_SETFOCUS` 1; `WM_MOUSEACTIVATE` dostaje okno potomne Chromium z innego procesu), a po Home aktywacja wraca do nakładki. Foreground i fokus pola w Edge zostają, ale w produkcie to wątek UI shella. Panel WPF przeszedł wszystkie punkty reguły wyboru (M1–M4, M6; M5 to DW-220). Zmiana sprzeczna z innym AD idzie przez architekturę (Consistency Conventions, „Zmiana AD w budowie”). Opcje: (a) wyjątek AD-2 dla panelu OSK w WPF, z tokenami DESIGN.md w XAML i statycznym TTF Roboto Flex (WPF nie czyta woff2 ani osi `opsz`; w prototypie rysował Segoe UI); (b) pomiar WebView2 przez `CoreWebView2CompositionController` (bez okna potomnego Chromium, mysz przekazywana przez host przez `SendMouseInput`, więc `WM_MOUSEACTIVATE` trafia do nakładki), tym samym runnerem `tools/osk-overlay-probe/run.mjs` po dodaniu techniki. Droga (nakładka) jest rozstrzygnięta, więc wpisy 8.4–8.7 nie idą do re-slice; decyzja jest potrzebna przed startem wpisu 8.4, który buduje panel.
+owner: architecture (Winston), przed wpisem 8.4 epic-osk
+status: done 2026-11-13
+Update 2026-11-13 (auto), budowa 8.1 (re-drive), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): rozstrzygnięte przez architekturę (Winston, `4204ac7`), wariant (a). AD-2 ma wyjątek tylko dla okna OSK, a AD-9 punkt „Panel OSK w WPF [decyzja 2026-11-13 (auto), DW-221]” z regułami okna; wariant (b) `CoreWebView2CompositionController` odrzucony bez pomiaru. Font: jedna statyczna instancja Roboto Flex 3.200 (TTF) w zasobach App (AD-9, „Font i ikony”). Punkt „Pomiar [ticket 8.1]” w AD-9 odsyła do tej decyzji.
+
+### DW-222: Pomiar nakładki OSK na prawdziwym polu wyszukiwania Netflixa (M1–M4, M6) nie odbył się: kopia `profiles\netflix` pokazała bramkę „Kto ogląda?”.
+origin: budowa 8.1 (spike epic-osk), 2026-11-13 (auto), ran on UM760
+location: tools/osk-overlay-probe/run.mjs (scenariusz Netflix); `probes/osk-overlay-results-netflix.json`
+source_spec: `epic-osk/tickets/spike-nakadka-osk-nad-edge-w-kiosk-i-technika-rysowania-panelu-plan.md`
+severity: low
+reason: Spike nie klika bramki profilu (Boundaries planu 8.1, bezpieczeństwo konta), więc pole mierzono na stronie lokalnej z `input` w tym samym Edge w `--kiosk` (punkty reguły wyboru WPF, M1–M4 i M6, przeszły). Netflix może inaczej trzymać fokus pola (`/search?q=`, autofokus, przerysowanie wyników) przy widocznej nakładce i po Home. Powtórka: tracer wpisu 8.4 (OSK nad wyszukiwarką Netflixa) w produkcie z wybranym profilem, z tymi samymi punktami: foreground Edge, `hasFocus`, `activeElement` pola, `/search?q=` po `insertText` w ≤ 3 s.
+owner: epic-osk, wpis 8.4 (Tracer)
+status: open
 
 ### DW-223: Reguła „jeden termin long” i domykanie czekającego `long` są zapisane dwa razy (klawiatura i pad), a `InputHolds` wystawia mutowalne `Held` i `Pending`.
 origin: przegląd budowy 8.2 (2026-11-13 (auto), ran on UM760; blind-hunter)

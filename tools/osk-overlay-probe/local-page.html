@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>osk-overlay-probe local field</title>
+<!-- Spike 8.1: local stand-in for the Netflix search field. Typing mirrors the value into ?q= like /search?q= does. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #0f1012; color: #ffffff; }
+  body { box-sizing: border-box; padding: 112px; font: 30px 'Segoe UI', system-ui, sans-serif; }
+  h1 { font-size: 36px; font-weight: 600; margin: 0 0 48px; }
+  input { font: inherit; width: 900px; padding: 12px 16px; color: #ffffff; background: #1e2024; border: 0; border-bottom: 2px solid #c4c7cc; outline: none; }
+</style>
+</head>
+<body>
+<h1>osk-overlay-probe: local search field</h1>
+<input id="q" autofocus autocomplete="off" spellcheck="false">
+<script>
+  const field = document.getElementById('q');
+  field.addEventListener('input', () => history.replaceState(null, '', `?q=${encodeURIComponent(field.value)}`));
+</script>
+</body>
+</html>

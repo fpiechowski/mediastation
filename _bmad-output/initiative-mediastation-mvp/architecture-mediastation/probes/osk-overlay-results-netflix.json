@@ -1,0 +1,119 @@
+{
+  "ticket": "8.1",
+  "computer": "MEDIASTATION",
+  "board": "F7BSI",
+  "model": "EliteMini Series",
+  "startedAt": "2026-11-13T14:40:34.781Z",
+  "edgeFlags": [
+    "--user-data-dir=<temp>",
+    "--remote-debugging-port=9224",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--autoplay-policy=no-user-gesture-required",
+    "--kiosk",
+    "about:blank"
+  ],
+  "scenario": "netflix",
+  "field": "Netflix input[data-uia=\"navigation+actions+search+input\"] on /search",
+  "techniques": {
+    "wpf": {
+      "M1": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      },
+      "M2": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      },
+      "M3": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      },
+      "M4": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      },
+      "M5": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      },
+      "M6": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      }
+    },
+    "webview2": {
+      "M1": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      },
+      "M2": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      },
+      "M3": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      },
+      "M4": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      },
+      "M5": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      },
+      "M6": {
+        "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4"
+      }
+    }
+  },
+  "edge": "Edg/157.0.4341.46",
+  "notApplicable": "profile gate (\"Who is watching?\") shown; not clicked; the field measurement stays on the local page, the Netflix repeat goes to entry 8.4",
+  "finishedAt": "2026-11-13T14:41:11.573Z",
+  "cleanup": {
+    "clip": {
+      "unclipped": true,
+      "clip": {
+        "left": 0,
+        "top": 0,
+        "right": 3840,
+        "bottom": 2160
+      },
+      "screen": {
+        "width": 3840,
+        "height": 2160
+      },
+      "fullScreen": true
+    },
+    "edgeClosedByCloseMainWindow": true,
+    "profileCopyRemoved": true,
+    "edgeOnPortLeft": 0,
+    "prototypesLeft": 0
+  },
+  "errors": [],
+  "selection": {
+    "rule": "Design Notes of plan 8.1",
+    "verdict": {
+      "wpf": {
+        "points": {
+          "M1": true,
+          "M2": true,
+          "M3": true,
+          "M4": true,
+          "M6": true,
+          "M6a": true,
+          "M5": false
+        },
+        "routeOk": true,
+        "techniqueOk": true,
+        "warmMedianMs": 4.1
+      },
+      "webview2": {
+        "points": {
+          "M1": true,
+          "M2": false,
+          "M3": true,
+          "M4": false,
+          "M6": false,
+          "M6a": false,
+          "M5": false
+        },
+        "routeOk": false,
+        "techniqueOk": false,
+        "warmMedianMs": 20.5
+      }
+    },
+    "route": "overlay",
+    "technique": "wpf"
+  }
+}
