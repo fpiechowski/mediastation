@@ -13,12 +13,32 @@ public sealed partial class Orchestrator
     /// Action z InputHub: Home jest obsługiwany jak dotąd (<see cref="OnHome"/>) i zawsze trafia też do Shell,
     /// także gdy nic nie zmienił. Pozostałe Actions Shell dostaje tylko w trybie <c>shell</c> (AD-8): strzałki
     /// (<c>press</c>/<c>repeat</c>), Ok (<c>press</c>/<c>long</c>) i Back (<c>press</c>). W trybie <c>app</c>/<c>osk</c>
-    /// wejście należy do aplikacji, więc <see cref="OrchestratorResult.Actions"/> zostaje puste. W trybie <c>app</c> z
+    /// wejście należy do aplikacji, więc <see cref="OrchestratorResult.Actions"/> zostaje puste (w <c>osk</c> do panelu, nie do Shell). W trybie <c>app</c> z
     /// aplikacją <c>web</c> na pierwszym planie strzałki (<c>press</c>/<c>repeat</c>) i Ok (<c>press</c>) idą do strony jako
     /// <see cref="SendPageAction"/> (AD-7), bez snapshotu; <c>Back</c> (<c>press</c>) idzie według <see cref="OnBackPress"/>, a <c>Keyboard</c> do strony nie idzie.
+    /// <c>Keyboard</c> (<c>press</c>) opens the keyboard through <see cref="OnKeyboardInApp"/> (the AD-8 gate) and is ignored with a trace in <c>shell</c>;
+    /// in the <c>osk</c> mode <see cref="OnOskAction"/> handles every Action.
     /// </summary>
     private OrchestratorResult OnAction(ActionMessage action)
     {
+        if (_osk is { } osk && _mode == InputMode.Osk)
+        {
+            return OnOskAction(action, osk);
+        }
+
+        if (action is { Kind: ActionKind.Keyboard, Phase: ActionPhase.Press })
+        {
+            if (_mode == InputMode.App && _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground) is { } keyboardApp)
+            {
+                return OnKeyboardInApp(keyboardApp);
+            }
+
+            if (_mode == InputMode.Shell)
+            {
+                return IgnoredOsk(OskReasons.ShellNoTextFocus, null, null);
+            }
+        }
+
         if (action is { Kind: ActionKind.Back, Phase: ActionPhase.Press }
             && _mode == InputMode.App
             && _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground) is { } foreground)

@@ -15,7 +15,8 @@ public abstract record Intent : IOrchestratorMessage;
 /// <summary>
 /// Baza komend z Orchestratora do wykonawców (AD-4). Każda komenda ma <see cref="CmdId"/>,
 /// a wykonawca odpowiada <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>.
-/// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/> i <see cref="SendPagePrepareClose"/>:
+/// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/>, <see cref="SendPagePrepareClose"/>
+/// and the keyboard commands <see cref="ShowOsk"/>, <see cref="HideOsk"/> and <see cref="SendOskAction"/> (AD-9, fire-and-forget, no Event from the executor):
 /// wszystkie są fire-and-forget, a cisza hosta jest poprawną odpowiedzią (sonda bez żywej aplikacji, odświeżenie sesji bez wyniku,
 /// akcja strony z wynikiem tylko w logu, Back, pauza i przygotowanie zamknięcia z odpowiedzią strony jako osobnym <see cref="PageBackAnswered"/>, <see cref="PagePauseAnswered"/> i <see cref="PageCloseReady"/>).
 /// </summary>

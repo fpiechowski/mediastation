@@ -1,0 +1,186 @@
+using System.Collections.Generic;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+using ActionMessage = MediaStation.Core.Contracts.Action;
+
+namespace MediaStation.Core.Orchestrator;
+
+/// <summary>What happened to the on-screen keyboard in one step: the kind of the <c>oskOpened</c>, <c>oskClosed</c> and <c>oskIgnored</c> log entries.</summary>
+public enum OskTraceKind
+{
+    Opened,
+    Closed,
+    Ignored,
+}
+
+/// <summary>
+/// Trace of one on-screen keyboard decision for the log (AD-9). <see cref="ShowId"/> is the show it concerns (for a stale close, the one the panel
+/// named), <see cref="AppId"/> the app the keyboard is over, <see cref="Reason"/> one of <see cref="OskReasons"/>. There is no field for text.
+/// </summary>
+public sealed record OskTrace(OskTraceKind Kind, long? ShowId, string? AppId, string Reason);
+
+/// <summary>Reasons of an <see cref="OskTrace"/>; the log carries them as they are.</summary>
+public static class OskReasons
+{
+    /// <summary>Opened or closed by the <c>Keyboard</c> Action.</summary>
+    public const string Keyboard = "keyboard";
+
+    /// <summary>Opened by <c>textFocus{active:true}</c> of the active <c>web</c> app.</summary>
+    public const string TextFocus = "textFocus";
+
+    /// <summary>Closed by <see cref="OskCloseRequested"/> with <see cref="OskCloseKey.Back"/>.</summary>
+    public const string Back = "back";
+
+    /// <summary>Closed by <see cref="OskCloseRequested"/> with <see cref="OskCloseKey.Done"/>.</summary>
+    public const string Done = "done";
+
+    /// <summary>Closed because the app left the foreground or the mode left <c>osk</c> (Home, <see cref="CdpLost"/>, <see cref="ProcessExited"/>, a switch from outside).</summary>
+    public const string Exit = "exit";
+
+    /// <summary><c>Keyboard</c> over a <c>web</c> app whose page reported no text field.</summary>
+    public const string NoTextFocus = "noTextFocus";
+
+    /// <summary><c>Keyboard</c> over a <c>moonlight</c> or <c>native</c> app whose window handle is unknown.</summary>
+    public const string NoWindow = "noWindow";
+
+    /// <summary><c>Keyboard</c> in the <c>shell</c> mode: the Shell reports no <c>textFocus</c> (AD-9, DW-17).</summary>
+    public const string ShellNoTextFocus = "shellNoTextFocus";
+
+    /// <summary><see cref="OskCloseRequested"/> of another show than the current one, or of a closed keyboard.</summary>
+    public const string StaleShowId = "staleShowId";
+}
+
+public sealed partial class Orchestrator
+{
+    // Show of the on-screen keyboard (AD-9). `null` means closed; when set, the mode is `osk` until the step ends (CloseOskAfterExit).
+    private OskSession? _osk;
+    private long _showId;
+
+    /// <summary>
+    /// The keyboard is open over <see cref="AppId"/> with the show <see cref="ShowId"/>. The mode before it is not stored: the keyboard opens only
+    /// over the app in <c>Foreground</c> in the <c>app</c> mode, so the way back is that app (<see cref="RouteBeforeOsk"/>).
+    /// </summary>
+    private sealed record OskSession(long ShowId, string AppId);
+
+    /// <summary>
+    /// <c>Keyboard</c> (<c>press</c>) in the <c>app</c> mode (AD-8, AD-9): a <c>web</c> app needs the page's <c>textFocus</c>, <c>moonlight</c> and
+    /// <c>native</c> apps need only a known window. Without them nothing is sent and the trace says why.
+    /// </summary>
+    private OrchestratorResult OnKeyboardInApp(AppState app)
+    {
+        if (app.Type == AppType.Web)
+        {
+            return HasTextFocus(app.AppId)
+                ? OpenOsk(app, OskTarget.Web(app.AppId), OskReasons.Keyboard)
+                : IgnoredOsk(OskReasons.NoTextFocus, null, app.AppId);
+        }
+
+        return app.Hwnd is { } hwnd and not 0
+            ? OpenOsk(app, OskTarget.Foreground(hwnd), OskReasons.Keyboard)
+            : IgnoredOsk(OskReasons.NoWindow, null, app.AppId);
+    }
+
+    /// <summary>
+    /// Shows the keyboard over <paramref name="app"/>: <see cref="ShowOsk"/> with a new <c>showId</c>, then routing <c>osk</c> with the app's type and a
+    /// visible pointer (AD-8). It changes no <c>transitionId</c>, snapshot or app state. <c>clipHwnd</c> stays <c>null</c> until the window clips the
+    /// cursor (ticket 8.6).
+    /// </summary>
+    private OrchestratorResult OpenOsk(AppState app, OskTarget target, string reason)
+    {
+        var showId = ++_showId;
+        _osk = new OskSession(showId, app.AppId);
+        return new OrchestratorResult(
+            [new ShowOsk(NextCmdId(), target, showId), Route(InputMode.Osk, app.Type, PointerPolicy.Allowed)],
+            null)
+        {
+            Osk = new OskTrace(OskTraceKind.Opened, showId, app.AppId, reason),
+        };
+    }
+
+    /// <summary>
+    /// An Action in the <c>osk</c> mode (AD-8): Home hides the keyboard and then goes the usual way, without a second routing; <c>Keyboard</c> (<c>press</c>)
+    /// closes it; the navigation Actions go to the keyboard only (<see cref="SendOskAction"/>); everything else is dropped. The Shell and the page get nothing,
+    /// except the Home that the Shell always gets.
+    /// </summary>
+    private OrchestratorResult OnOskAction(ActionMessage action, OskSession osk)
+    {
+        if (action.Kind == ActionKind.Home)
+        {
+            var hidden = CloseOsk(OskReasons.Exit, restoreRouting: false);
+            var home = OnHome(action);
+            return home with { Commands = [.. hidden.Commands, .. home.Commands], Actions = [action], Osk = hidden.Osk };
+        }
+
+        if (action is { Kind: ActionKind.Keyboard, Phase: ActionPhase.Press })
+        {
+            return CloseOsk(OskReasons.Keyboard, restoreRouting: true);
+        }
+
+        // The panel consumes the same Actions as the Shell does in its mode (AD-8): arrows, OK by phase, Back.
+        return IsShellAction(action)
+            ? new OrchestratorResult([new SendOskAction(NextCmdId(), osk.ShowId, action)], null)
+            : OrchestratorResult.None;
+    }
+
+    /// <summary>
+    /// The panel asks to close (AD-9): the current <c>showId</c> closes the keyboard like <c>Keyboard</c> does; any other, or a closed keyboard, is only
+    /// a trace, so a late request cannot close a newer show.
+    /// </summary>
+    private OrchestratorResult OnOskCloseRequested(OskCloseRequested requested)
+    {
+        if (_osk is { } osk && osk.ShowId == requested.ShowId)
+        {
+            return CloseOsk(requested.Key == OskCloseKey.Back ? OskReasons.Back : OskReasons.Done, restoreRouting: true);
+        }
+
+        return IgnoredOsk(OskReasons.StaleShowId, requested.ShowId, null);
+    }
+
+    /// <summary>
+    /// Hides the keyboard: <see cref="HideOsk"/> with the current <c>showId</c> and, unless the caller routes on its own (Home), routing back to the
+    /// mode before the keyboard (<see cref="RouteBeforeOsk"/>).
+    /// </summary>
+    private OrchestratorResult CloseOsk(string reason, bool restoreRouting)
+    {
+        var osk = _osk!;
+        _osk = null;
+        var commands = new List<Command> { new HideOsk(NextCmdId(), osk.ShowId) };
+        if (restoreRouting)
+        {
+            commands.Add(RouteBeforeOsk(osk));
+        }
+
+        return new OrchestratorResult(commands, null)
+        {
+            Osk = new OskTrace(OskTraceKind.Closed, osk.ShowId, osk.AppId, reason),
+        };
+    }
+
+    /// <summary>The app, when it is still in <c>Foreground</c>, gets its routing back; otherwise the Shell does.</summary>
+    private SetInputRouting RouteBeforeOsk(OskSession osk) =>
+        _appsById[osk.AppId] is { State: AppLifecycleState.Foreground } app
+            ? Route(InputMode.App, app.Type, app.Pointer)
+            : Route(InputMode.Shell, null, PointerPolicy.Blocked);
+
+    /// <summary>
+    /// Safety net, run once per step after the decision: when the keyboard is open but the mode is no longer <c>osk</c> or its app is no longer in
+    /// <c>Foreground</c> (<see cref="CdpLost"/>, <see cref="ProcessExited"/>, a switch from outside, resume), the step gets <see cref="HideOsk"/> as its
+    /// first command. The mode was already settled by <see cref="Route"/>, so there is no routing here. Returns <c>null</c> when nothing is open or nothing left.
+    /// </summary>
+    private HideOsk? CloseOskAfterExit(out OskTrace? trace)
+    {
+        trace = null;
+        if (_osk is not { } osk
+            || (_mode == InputMode.Osk && _appsById[osk.AppId].State == AppLifecycleState.Foreground))
+        {
+            return null;
+        }
+
+        _osk = null;
+        trace = new OskTrace(OskTraceKind.Closed, osk.ShowId, osk.AppId, OskReasons.Exit);
+        return new HideOsk(NextCmdId(), osk.ShowId);
+    }
+
+    private static OrchestratorResult IgnoredOsk(string reason, long? showId, string? appId) =>
+        OrchestratorResult.None with { Osk = new OskTrace(OskTraceKind.Ignored, showId, appId, reason) };
+}

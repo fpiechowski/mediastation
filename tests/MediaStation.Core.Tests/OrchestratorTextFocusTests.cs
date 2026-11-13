@@ -45,11 +45,13 @@ public class OrchestratorTextFocusTests
         return orchestrator;
     }
 
+    /// <summary>Foreground app with the fact remembered and the keyboard it opened already closed, so the tests below start in the <c>app</c> mode.</summary>
     private static CoreOrchestrator WithFocus()
     {
         var (orchestrator, _) = Started();
         Foreground(orchestrator, Netflix);
         orchestrator.Handle(Reported());
+        orchestrator.Handle(new Action(ActionKind.Keyboard, ActionPhase.Press, ActionSource.Remote, 1));
         Assert.True(orchestrator.HasTextFocus(Netflix));
         return orchestrator;
     }
@@ -66,20 +68,34 @@ public class OrchestratorTextFocusTests
         Assert.Null(result.BackResolved);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Active_app_remembers_the_fact_without_commands_or_a_snapshot(bool active)
+    [Fact]
+    public void Active_app_remembers_the_end_of_the_fact_without_commands_or_a_snapshot()
     {
         var (orchestrator, _) = Started();
         Foreground(orchestrator, Netflix);
-        orchestrator.Handle(Reported(!active));
+        orchestrator.Handle(Reported());
 
-        var result = orchestrator.Handle(Reported(active));
+        var result = orchestrator.Handle(Reported(active: false));
 
-        Assert.Equal(active, orchestrator.HasTextFocus(Netflix));
+        Assert.False(orchestrator.HasTextFocus(Netflix));
         AssertNothingButTheEntry(result);
-        Assert.Equal(new TextFocusHandled(Netflix, active, Ignored: false), result.TextFocus);
+        Assert.Equal(new TextFocusHandled(Netflix, false, Ignored: false), result.TextFocus);
+    }
+
+    [Fact]
+    public void Active_app_remembers_the_fact_and_opens_the_keyboard_without_a_snapshot()
+    {
+        var (orchestrator, _) = Started();
+        Foreground(orchestrator, Netflix);
+
+        var result = orchestrator.Handle(Reported());
+
+        Assert.True(orchestrator.HasTextFocus(Netflix));
+        Assert.Equal(new TextFocusHandled(Netflix, true, Ignored: false), result.TextFocus);
+        Assert.Null(result.Snapshot);
+        Assert.Empty(result.Actions);
+        Assert.Equal([typeof(ShowOsk), typeof(SetInputRouting)], result.Commands.Select(command => command.GetType()));
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Netflix, OskReasons.TextFocus), result.Osk);
     }
 
     [Theory]
@@ -149,8 +165,8 @@ public class OrchestratorTextFocusTests
         Assert.Equal(new TextFocusHandled("nie-ma-takiej", true, Ignored: true), result.TextFocus);
     }
 
+    // `foreground` + `true` opens the keyboard (OrchestratorOskTests), so it is not a pure memory change.
     [Theory]
-    [InlineData("foreground", true)]
     [InlineData("foreground", false)]
     [InlineData("background", true)]
     public void Fact_changes_no_state_of_the_session(string state, bool active)

@@ -90,6 +90,97 @@ public class CoreMessageContractTests
     }
 
     [Fact]
+    public void Show_osk_command_envelope_serializes_each_target_and_round_trips()
+    {
+        var web = new ShowOsk(21, OskTarget.Web("netflix"), 3);
+        var foreground = new ShowOsk(22, OskTarget.Foreground(6699), 4);
+
+        var webJson = ContractJson.SerializeEnvelope<Command>(web);
+        var foregroundJson = ContractJson.SerializeEnvelope<Command>(foreground);
+
+        Assert.Equal(
+            """{"v":1,"type":"showOsk","payload":{"cmdId":21,"target":{"kind":"web","appId":"netflix","hwnd":null},"showId":3}}""",
+            webJson);
+        Assert.Equal(
+            """{"v":1,"type":"showOsk","payload":{"cmdId":22,"target":{"kind":"foreground","appId":null,"hwnd":6699},"showId":4}}""",
+            foregroundJson);
+        Assert.Equal(web, ContractJson.DeserializeEnvelope<Command>(webJson));
+        Assert.Equal(foreground, ContractJson.DeserializeEnvelope<Command>(foregroundJson));
+    }
+
+    [Fact]
+    public void Hide_osk_and_send_osk_action_envelopes_round_trip()
+    {
+        var hide = new HideOsk(23, 3);
+        var send = new SendOskAction(24, 3, new Action(ActionKind.Ok, ActionPhase.Long, ActionSource.Remote, 77));
+
+        var hideJson = ContractJson.SerializeEnvelope<Command>(hide);
+        var sendJson = ContractJson.SerializeEnvelope<Command>(send);
+
+        Assert.Equal("""{"v":1,"type":"hideOsk","payload":{"cmdId":23,"showId":3}}""", hideJson);
+        Assert.Equal(
+            """{"v":1,"type":"sendOskAction","payload":{"cmdId":24,"showId":3,"action":{"kind":"ok","phase":"long","source":"remote","tsMono":77}}}""",
+            sendJson);
+        Assert.Equal(hide, ContractJson.DeserializeEnvelope<Command>(hideJson));
+        Assert.Equal(send, ContractJson.DeserializeEnvelope<Command>(sendJson));
+    }
+
+    [Theory]
+    [InlineData(OskCloseKey.Back, "back")]
+    [InlineData(OskCloseKey.Done, "done")]
+    public void Osk_close_requested_event_envelope_round_trips_with_key_in_camel_case(OskCloseKey key, string name)
+    {
+        var requested = new OskCloseRequested(5, key);
+
+        var json = ContractJson.SerializeEnvelope<Event>(requested);
+
+        Assert.Equal($$$"""{"v":1,"type":"oskCloseRequested","payload":{"showId":5,"key":"{{{name}}}"}}""", json);
+        Assert.Equal(requested, ContractJson.DeserializeEnvelope<Event>(json));
+    }
+
+    /// <summary>AD-9: no text leaves the panel through the Orchestrator, so no keyboard record has a string property but the target's <c>appId</c>.</summary>
+    [Fact]
+    public void Osk_records_have_no_text_property_besides_the_target_app_id()
+    {
+        Type[] records = [typeof(ShowOsk), typeof(HideOsk), typeof(SendOskAction), typeof(OskCloseRequested), typeof(OskTarget)];
+
+        var strings = records
+            .SelectMany(type => type.GetProperties().Select(property => (type, property)))
+            .Where(entry => entry.property.PropertyType == typeof(string))
+            .Select(entry => $"{entry.type.Name}.{entry.property.Name}")
+            .ToArray();
+
+        Assert.Equal([$"{nameof(OskTarget)}.{nameof(OskTarget.AppId)}"], strings);
+    }
+
+    [Fact]
+    public void Osk_schemas_have_title_required_and_named_enums()
+    {
+        var show = Schema("show-osk.schema.json");
+        Assert.Equal("ShowOsk", show["title"]!.GetValue<string>());
+        Assert.Equal(["cmdId", "target", "showId"], Strings(show["required"]));
+        Assert.False(show["additionalProperties"]!.GetValue<bool>());
+        var target = show["properties"]!["target"]!;
+        Assert.Equal("OskTarget", target["title"]!.GetValue<string>());
+        Assert.Equal(["kind", "appId", "hwnd"], Strings(target["required"]));
+        AssertNamedEnum(target["properties"]!["kind"], "OskTargetKind", ["web", "foreground"]);
+
+        var hide = Schema("hide-osk.schema.json");
+        Assert.Equal("HideOsk", hide["title"]!.GetValue<string>());
+        Assert.Equal(["cmdId", "showId"], Strings(hide["required"]));
+
+        var send = Schema("send-osk-action.schema.json");
+        Assert.Equal("SendOskAction", send["title"]!.GetValue<string>());
+        Assert.Equal(["cmdId", "showId", "action"], Strings(send["required"]));
+        Assert.Equal("Action", send["properties"]!["action"]!["title"]!.GetValue<string>());
+
+        var closed = Schema("osk-close-requested.schema.json");
+        Assert.Equal("OskCloseRequested", closed["title"]!.GetValue<string>());
+        Assert.Equal(["showId", "key"], Strings(closed["required"]));
+        AssertNamedEnum(closed["properties"]!["key"], "OskCloseKey", ["back", "done"]);
+    }
+
+    [Fact]
     public void Send_key_as_command_serializes_with_cmd_id_first_and_round_trips()
     {
         Command command = new SendKey(11, 172);
@@ -587,7 +678,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "timerElapsed", "foregroundChanged"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "showOsk", "hideOsk", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -926,11 +1017,13 @@ public class CoreMessageContractTests
                 "command-failed.schema.json",
                 "foreground-changed.schema.json",
                 "forget-process-tree.schema.json",
+                "hide-osk.schema.json",
                 "input-config.schema.json",
                 "launch-app.schema.json",
                 "minimize-window.schema.json",
                 "mute-process-tree.schema.json",
                 "orchestrator-started.schema.json",
+                "osk-close-requested.schema.json",
                 "page-action-result.schema.json",
                 "page-action.schema.json",
                 "page-back-answered.schema.json",
@@ -961,6 +1054,7 @@ public class CoreMessageContractTests
                 "restart-app.schema.json",
                 "schedule-timer.schema.json",
                 "send-key.schema.json",
+                "send-osk-action.schema.json",
                 "send-page-action.schema.json",
                 "send-page-back.schema.json",
                 "send-page-pause.schema.json",
@@ -969,6 +1063,7 @@ public class CoreMessageContractTests
                 "set-managed-windows.schema.json",
                 "settings.schema.json",
                 "shell-snapshot.schema.json",
+                "show-osk.schema.json",
                 "show-shell.schema.json",
                 "start-app.schema.json",
                 "stop-app.schema.json",

@@ -22,6 +22,12 @@ public interface IForegroundLookup
 {
     /// <summary>Uchwyt okna shella; <c>0</c>, gdy jeszcze nieznany.</summary>
     long ShellHwnd { get; }
+
+    /// <summary>
+    /// Handle of the on-screen keyboard window (AD-9, AD-15); <c>0</c> while it is unknown. Core does not know the window, so it reads the
+    /// handle here, like <see cref="ShellHwnd"/>. A default member, so a lookup that knows no such window needs no change.
+    /// </summary>
+    long OskHwnd => 0;
 }
 
 /// <summary>

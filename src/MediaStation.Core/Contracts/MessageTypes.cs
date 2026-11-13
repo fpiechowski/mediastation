@@ -28,6 +28,9 @@ public static class MessageTypes
         typeof(SendPageBack),
         typeof(SendPagePause),
         typeof(SendPagePrepareClose),
+        typeof(ShowOsk),
+        typeof(HideOsk),
+        typeof(SendOskAction),
         typeof(ActivateWindow),
         typeof(MinimizeWindow),
         typeof(ShowShell),
@@ -58,6 +61,7 @@ public static class MessageTypes
         typeof(PageMediaReported),
         typeof(TimerElapsed),
         typeof(ForegroundChanged),
+        typeof(OskCloseRequested),
     ];
 
     private static readonly Dictionary<string, Type> ByName = BuildIndex(All);

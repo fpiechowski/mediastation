@@ -315,6 +315,7 @@ public static class CompositionRoot
             new InputHubRoutingPort(routing, log, managedWindows),
             keyInjection,
             timers,
+            new LogOskPort(log),
             log);
 
         keyInjection.Start();

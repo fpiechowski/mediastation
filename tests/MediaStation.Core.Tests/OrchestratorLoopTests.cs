@@ -962,6 +962,7 @@ public class OrchestratorLoopTests
             new InputHubRoutingPort(new InputRoutingState(), log),
             new FakeKeyInjection(),
             timers,
+            new LogOskPort(log),
             log);
         using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
         postsTo = loop;
@@ -1017,6 +1018,7 @@ public class OrchestratorLoopTests
             new InputHubRoutingPort(new InputRoutingState(), log),
             new FakeKeyInjection(),
             timers,
+            new LogOskPort(log),
             log);
         using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
         postsTo = loop;
@@ -1061,6 +1063,7 @@ public class OrchestratorLoopTests
             new InputHubRoutingPort(new InputRoutingState(), log),
             new FakeKeyInjection(),
             timers,
+            new LogOskPort(log),
             log);
         using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
         postsTo = loop;
@@ -1117,6 +1120,7 @@ public class OrchestratorLoopTests
             new InputHubRoutingPort(new InputRoutingState(), log),
             new FakeKeyInjection(),
             timers,
+            new LogOskPort(log),
             log);
         using var loop = new OrchestratorLoop(
             new CoreOrchestrator(TwoApps(), time),
@@ -1161,6 +1165,68 @@ public class OrchestratorLoopTests
     }
 
     /// <summary>
+    /// Ticket 8.3: the loop logs the keyboard decisions (<c>oskOpened</c>, <c>oskClosed</c>, <c>oskIgnored</c>) and the log-only port logs every command,
+    /// both without any text.
+    /// </summary>
+    [Fact]
+    public void Osk_decisions_and_commands_reach_the_log_without_text()
+    {
+        var time = new FakeTimeProvider(T0);
+        var log = new RecordingLog();
+        var published = new ConcurrentQueue<ShellSnapshot>();
+        OrchestratorLoop? postsTo = null;
+        var hosts = new Dictionary<AppType, IAppHostPort>
+        {
+            [AppType.Web] = new SilentHost(),
+            [AppType.Moonlight] = new SilentHost(),
+            [AppType.Native] = new SilentHost(),
+        };
+        using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
+        var router = new CommandRouter(
+            new Dictionary<string, AppType>(StringComparer.Ordinal) { ["netflix"] = AppType.Web },
+            hosts,
+            new LogWindowManagerPort(log),
+            new FakeAudioRouter(),
+            new InputHubRoutingPort(new InputRoutingState(), log),
+            new FakeKeyInjection(),
+            timers,
+            new LogOskPort(log),
+            log);
+        using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
+        postsTo = loop;
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+        loop.Post(new LaunchApp("netflix"));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        WaitFor(() => published.Count >= 3);
+
+        loop.Post(new Action(ActionKind.Keyboard, ActionPhase.Press, ActionSource.Remote, 1));
+        loop.Post(new PageTextFocusReported("netflix", true));
+        loop.Post(new Action(ActionKind.Down, ActionPhase.Press, ActionSource.Remote, 2));
+        loop.Post(new OskCloseRequested(9, OskCloseKey.Done));
+        loop.Post(new OskCloseRequested(1, OskCloseKey.Back));
+        WaitFor(() => log.Entries.Count(entry => entry.Msg == "oskCommand") >= 3);
+
+        string[] oskMessages = ["oskIgnored", "oskOpened", "oskCommand", "oskClosed"];
+        var osk = log.Entries.Where(entry => oskMessages.Contains(entry.Msg)).ToArray();
+        Assert.Equal(
+            ["oskIgnored", "oskOpened", "oskCommand", "oskCommand", "oskIgnored", "oskClosed", "oskCommand"],
+            osk.Select(entry => entry.Msg));
+        Assert.Equal(OskReasons.NoTextFocus, osk[0].Data!["reason"]);
+        Assert.Equal(1L, osk[1].Data!["showId"]);
+        Assert.Equal("netflix", osk[1].Data!["appId"]);
+        Assert.Equal(OskReasons.TextFocus, osk[1].Data!["reason"]);
+        Assert.Equal("ShowOsk", osk[2].Data!["type"]);
+        Assert.Equal("SendOskAction", osk[3].Data!["type"]);
+        Assert.Equal(OskReasons.StaleShowId, osk[4].Data!["reason"]);
+        Assert.Equal(9L, osk[4].Data!["showId"]);
+        Assert.Equal(OskReasons.Back, osk[5].Data!["reason"]);
+        Assert.Equal("HideOsk", osk[6].Data!["type"]);
+        Assert.All(osk, entry => Assert.Equal(LogLevel.Info, entry.Level));
+        Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn && entry.Msg.StartsWith("osk", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Sondy po starcie znajdują żywe okna: oba kafelki lądują w <c>Background</c> z <c>MinimizeWindow</c> per
     /// <c>hwnd</c> i <c>ShowShell</c>, żaden routing aplikacji nie leci, fokus zostaje z <c>seq</c> 1, a <c>LaunchApp</c>
     /// wraca przez <c>ActivateWindow</c>.
@@ -1192,6 +1258,7 @@ public class OrchestratorLoopTests
             new InputHubRoutingPort(new InputRoutingState(), log),
             new FakeKeyInjection(),
             timers,
+            new LogOskPort(log),
             log);
         using var loop = new OrchestratorLoop(
             new CoreOrchestrator(WebAndMoonlight(), time),
@@ -1270,6 +1337,7 @@ public class OrchestratorLoopTests
             new InputHubRoutingPort(new InputRoutingState(), log),
             new FakeKeyInjection(),
             timers,
+            new LogOskPort(log),
             log);
         using var loop = new OrchestratorLoop(
             new CoreOrchestrator(TwoApps(), time),
@@ -1341,6 +1409,7 @@ public class OrchestratorLoopTests
             new InputHubRoutingPort(routing, log),
             new FakeKeyInjection(),
             timers,
+            new LogOskPort(log),
             log);
         using var loop = new OrchestratorLoop(
             new CoreOrchestrator(TwoApps(), time),

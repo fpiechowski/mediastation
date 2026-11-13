@@ -152,6 +152,7 @@ severity: medium
 reason: AD-8/AD-9 każą otwierać OSK z `Keyboard` w `app` + `web` tylko przy `textFocus{active:true}`, a InputHub sam nie bramkuje i dziś Orchestrator ignoruje każdą Action poza `Home`, więc zachowanie odpowiada tabeli tylko przypadkiem. Pierwsza story epic-osk, która podłączy `Keyboard` do OSK, musi dodać bramkę `textFocus` w Orchestratorze i test: `Keyboard` w `app` + `web` bez `textFocus` nie otwiera OSK, a z `textFocus` otwiera. Bez tego przycisk Klawiatura otworzy OSK w przeglądarce bez pola tekstowego.
 owner: epic-osk, decyzja refinementu epiki 4, 2026-10-26
 note: 2026-10-30 epic-netflix-dpad nie przekazuje `Keyboard` do strony (wpis 6) i daje Orchestratorowi `textFocus` (wpis 20); bramka zostaje w epic-osk.
+Update 2026-11-13 (auto), budowa 8.3 (ran on UM760): bramka jest w Orchestratorze (`Orchestrator.Osk.cs`, `OnKeyboardInApp`) i w testach (`OrchestratorOskTests`): `Keyboard` w `app` + `web` bez `textFocus` daje ślad `oskIgnored/noTextFocus` i zero komend, z `textFocus` daje `ShowOsk` i routing `osk`; `shell` ignoruje `Keyboard` (`shellNoTextFocus`); `moonlight` i `native` otwierają OSK nad oknem z `Hwnd`. Okno (8.4) jeszcze nie istnieje, więc wpis zamyka odbiór epiki.
 status: open
 ticket: `_bmad-output/backlog/spike-epic-osk-deferred-risks.md`
 
@@ -1044,6 +1045,7 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-strona-zgasza-textfocus-i-
 severity: medium
 reason: Pole naprawdę ma wtedy fokus, a AD-6 zostawia je do pierwszej strzałki. EXPERIENCE podaje jako wyzwalacz OK na polu, a kryterium 1 epic-osk otwiera OSK na `textFocus`. Ta kolejność jest pokryta tylko testami; próbki na żywo miały autofokus przed pierwszym `screen`, bez faktu.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: pokryte przez R1 epic-osk.
+Update 2026-11-13 (auto), budowa 8.3 (ran on UM760): Orchestrator otwiera OSK z `textFocus{active:true}` aplikacji `web` w `Foreground`, w trybie `app` i przy zamkniętej OSK (`OnPageTextFocus`, powód `textFocus`), bez Action; nie otwiera dla aplikacji spoza `Foreground`, przy już otwartej OSK ani dla innego typu niż `web`. Pomiar na żywo (autofokus po pierwszym `screen`) należy do 8.4 i do odbioru.
 owner: epic-osk (R1, Decision 2026-11-06 (auto), inception)
 status: open
 
@@ -2237,4 +2239,22 @@ source_spec: `epic-osk/tickets/spike-nakadka-osk-nad-edge-w-kiosk-i-technika-rys
 severity: low
 reason: Przebieg dowodowy ich nie trafił (`errors` puste, wszystkie ruchy i kliki M4 bez `skipped`, `cleanup` czysty, kopia profilu usunięta), więc wyniki zostają dowodem. Przy ponownym użyciu: (1) liczniki aktywacji nakładki są narastające, a M2 w M6 sprawdza sumę bezwzględną, więc M6 dziedziczy zdarzenia z M4 i M5; potrzebna różnica liczników wokół `homeAndBack` i migawka przed M6; (2) wynik M1 nie zapisuje `exStyle`, choć `Program.cs` go raportuje; (3) `select()` liczy „nie dotyczy” jako zaliczenie, a plik Netflixa dostaje werdykt lokalny; (4) `Cdp.send` bez limitu czasu, odpowiedź prototypu bez sprawdzenia `cmd` (przesunięcie odpowiedzi po timeoucie), brak obsługi `EPIPE` na stdin prototypu, osierocony prototyp po timeoucie `ready`, `unclip` M5 poza `finally`, `cleanup()` rzucający w `finally`; (5) zapis wyników do `probes/` także po wczesnej porażce albo z `--skip-netflix` nadpisuje dowód z UM760; (6) M4 nie wymaga, żeby żaden ruch nie był pominięty, a M2 nie liczy `webViewGotFocus`; (7) kopia zalogowanego `profiles\netflix` w `%TEMP%` służy też scenariuszowi lokalnemu, a po twardym przerwaniu zostaje (scenariusz lokalny może iść na pustym profilu, a start powinien usuwać stare katalogi `osk-overlay-probe-*`). Kontrola OSK wpisu 8.4 (`tools/check-osk-netflix.ps1`) nie musi brać runnera; gdy go weźmie, poprawki idą przed pierwszym przebiegiem.
 owner: epic-osk, wpis 8.4 (gdy użyje runnera 8.1) albo sweep 8.11
+status: open
+
+### DW-226: Do wpisu 8.4 Core otwiera OSK z `textFocus` na adapter tylko-log, więc `osk` połyka strzałki, OK i Back bez panelu, a Core nie ma zdarzenia, które dałoby uchwyt okna OSK po jego utworzeniu.
+origin: przegląd niezależny budowy 8.3 (2026-11-13 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); blind-hunter, edge-case-hunter, intent-alignment)
+location: src/MediaStation.Core/Orchestrator/Orchestrator.TextFocus.cs (`OnPageTextFocus`); src/MediaStation.Core/Orchestrator/Orchestrator.ManagedWindows.cs (`WithManagedWindows`); src/MediaStation.App/Platform/Window/LogOskPort.cs
+source_spec: `epic-osk/tickets/story-orchestrator-otwiera-i-zamyka-osk-showosk-hideosk-tryb-osk-i-plan.md`
+severity: medium
+reason: (1) Zamierzony stan przejściowy wpisu 8.3 („Core bez okna”, adapter tylko-log, DW-109): na master między scaleniem 8.3 a 8.4 autofokus pola Netflixa przełącza routing na `osk`, a nic nie wyśle `OskCloseRequested`, więc Back nie zamyka OSK; wychodzi się przez `Keyboard` albo Home. Do scalenia 8.4 nie uruchamiać żywych kontroli Netflixa z tego master (`check-netflix-dpad`, `check-netflix-pause`) ani odbioru. (2) `WithManagedWindows` czyta `IForegroundLookup.OskHwnd` tylko przy kolejnym komunikacie: okno utworzone po `ShowOsk` trafia do `SetManagedWindows` przy następnym kroku Orchestratora, a do tego czasu hook uznaje okno OSK za obce. Wpis 8.4 daje oknu OSK zdarzenie (albo odczyt przy `ShowOsk`) i ustawia `Win32ForegroundLookup.OskHwnd`; test z 8.3 `Osk_window_learned_while_open_is_published_once…` pokazuje dzisiejsze opóźnienie.
+owner: epic-osk, wpis 8.4
+status: open
+
+### DW-227: Core nie rozstrzyga, co robi otwarta OSK, gdy strona zgłosi `textFocus{active:false}` albo gdy okno aplikacji `foreground` zmieni uchwyt, a `ShowOsk.target` niesie uchwyt z chwili pokazania.
+origin: przegląd niezależny budowy 8.3 (2026-11-13 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); blind-hunter, edge-case-hunter)
+location: src/MediaStation.Core/Orchestrator/Orchestrator.TextFocus.cs (`OnPageTextFocus`); src/MediaStation.Core/Orchestrator/Orchestrator.Osk.cs (`CloseOskAfterExit`)
+source_spec: `epic-osk/tickets/story-orchestrator-otwiera-i-zamyka-osk-showosk-hideosk-tryb-osk-i-plan.md`
+severity: medium (unverified)
+reason: AD-9 i EXPERIENCE nie mówią, czy utrata fokusu pola zamyka OSK (zamykają ją dziś tylko Back, „Gotowe”, `Keyboard`, Home i wyjście z aplikacji), więc `textFocus{false}` przy otwartej OSK zostawia ją otwartą nad stroną bez pola; Back z panelu ją zamknie, więc to nie pułapka. Do rozstrzygnięcia z UX przy wpisie 8.8 („OSK zamyka się przy każdym wyjściu”) albo 8.9 (nowy dokument i `textFocus` po `PageSessionReady`). `AppWindowAttached` poza `NotRunning`, `Failed` i `Starting` jest ignorowane, więc zmiana uchwytu przy `Foreground` dziś nie występuje; wpis 8.7 (`TextSink` `foreground`) i tak porównuje `hwnd` z `GA_ROOT` okna na pierwszym planie przed każdym znakiem (AD-9), więc stary uchwyt nie wpisze znaków do obcego okna.
+owner: epic-osk, wpis 8.8 albo 8.9
 status: open
