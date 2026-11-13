@@ -3,7 +3,7 @@ title: 'Orchestrator otwiera i zamyka OSK: ShowOsk, HideOsk, tryb osk i bramka K
 type: 'feature'
 ticket: '3'
 created: '2026-11-13'
-status: 'built'
+status: done
 baseline_revision: '33a04c26b2378a63b2c96b8c266bbbddad25b1ad'
 route: 'full'
 route_source: 'auto'
