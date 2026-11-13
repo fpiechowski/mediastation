@@ -3,7 +3,7 @@ title: '8.2 InputHub i InputPolicy są podzielone na części tematyczne bez zmi
 type: 'refactor'
 ticket: '2'
 created: '2026-11-13'
-status: 'built'
+status: done
 baseline_revision: '5dee169883426a1a3c8a91de931c403bf6e30a0b'
 route: 'full'
 route_source: 'auto'
