@@ -1080,6 +1080,7 @@ Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: pokryte przez R1
 owner: epic-osk (R10)
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: wpis 8.4 dostał wymagane pole `adoptionPending` w `SendPageOsk` z testem kontraktu wszystkich rekordów `SendPage*` (AD-14, `de7a47c`), a wpis 8.8 wysyła `osk{active:true}` po `PageSessionReady` z polem ustawionym jawnie.
+Update 2026-11-13 (auto), budowa 8.4 [ticket 8.4], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): część pierwsza zrobiona. `SendPageOsk(cmdId, appId, active, adoptionPending)` jest rekordem Core ze schematem i typem TS; Orchestrator dokłada go do `ShowOsk` i `HideOsk` z celem `web` (także Home i siatka wyjścia), host dostarcza `osk{active}` i loguje `pageOskDelivered` / `pageOskDropped` według AD-14, a test kontraktu obejmuje `adoptionPending` we wszystkich pięciu rekordach `SendPage*`. Żywo: `tools/check-osk-netflix.ps1` i krok 11 `check-netflix-dpad.ps1` (11g2 czyta `osk{active}` z logu produktu). Część druga (`osk{active:true}` po `PageSessionReady`) zostaje we wpisie 8.8; status zostaje `open` do niej.
 
 ### DW-113: Krok logowania `tools/check-netflix-dpad.ps1` raz przerwał przebieg, bo po wyczyszczeniu ciasteczek Netflix pokazał bramkę profili zamiast logowania.
 origin: spec-deferred 8b49feb34754
@@ -2216,6 +2217,7 @@ severity: medium
 reason: Spike nie klika bramki profilu (Boundaries planu 8.1, bezpieczeństwo konta), więc pole mierzono na stronie lokalnej z `input` w tym samym Edge w `--kiosk` (punkty reguły wyboru WPF, M1–M4 i M6, przeszły). Bramka pojawia się po starcie bez wyboru profilu, więc start produktu z wyborem profilu ją usuwa. Pole `selection` w `osk-overlay-results-netflix.json` to werdykt strony lokalnej („nie dotyczy” liczy się w nim jako zaliczenie), nie pomiar Netflixa. Netflix może inaczej trzymać fokus pola (`/search?q=`, autofokus, przerysowanie wyników) przy widocznej nakładce i po Home. Powtórka: tracer wpisu 8.4 (OSK nad wyszukiwarką Netflixa) w produkcie z wybranym profilem, na oknie OSK produktu: M1 (`WindowFromPoint` 5 punktów → `GA_ROOT` = okno OSK), M2 (foreground Edge, `hasFocus`, `activeElement` pola, zero `oskWindowActivated`), M3 (`/search?q=` po `insertText` w ≤ 3 s), M4 (ruchy i kliki `SendInput` nad panelem bez aktywacji) i M6 (Home i powrót produktu bez dodatkowego `SetForegroundWindow` runnera, z OSK pokazaną ponownie i widoczną cały czas), Home co najmniej 3 razy w przebiegu. DW-222 zamyka tylko pomiar na prawdziwym polu; kolejne „nie dotyczy” (bramka, `limit`) przenosi go do odbioru epic-osk na UM760 jako punkt odbioru (przegląd niezależny 8.1, 2026-11-13 (auto)).
 owner: epic-osk, wpis 8.4 (Tracer)
 status: open
+Update 2026-11-13 (auto), budowa 8.4 [ticket 8.4], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): pomiar M1, M2, M3, M4 i M6 na oknie produktu nad prawdziwym polem wyszukiwania Netflixa (start z kopią profilu, bramka profilu kliknięta przez sondę) przeszedł, `tools/check-osk-netflix.ps1` kod 0 (dowody `osk-netflix-evidence-20261113-214712`): M1 5/5 punktów `WindowFromPoint` → `GA_ROOT` = okno OSK; M2 foreground przy Edge, `document.hasFocus()` i fokus pola bez zmian, `input-active` bez ringu; M3 cztery litery z D-pada w `/search?q=` w ≤ 30 ms; M4 pięć kliknięć i ruchów `mouse_event` nad panelem bez aktywacji i bez znaku; M6 Home trzy razy z OSK otwartą (shell na wierzchu, `oskClosed exit`, `osk{false}`, okno ukryte, OK na kafelku wraca na Edge, D-pad na pole i OK otwiera OSK znowu); „Gotowe” i Back zamykają OSK z ringiem na pierwszym wyniku; zero `oskWindowActivated`, rodzina fontu Roboto Flex, tekst-znacznik poza logiem i dowodami; czas od `SetWindowPos` do widocznego okna 5–20 ms. Zamknięte w zakresie 8.4; M5 (klik poza panelem, DW-220) i pole w innym monitorze zostają wpisowi 8.6.
 
 ### DW-223: Reguła „jeden termin long” i domykanie czekającego `long` są zapisane dwa razy (klawiatura i pad), a `InputHolds` wystawia mutowalne `Held` i `Pending`.
 origin: przegląd budowy 8.2 (2026-11-13 (auto), ran on UM760; blind-hunter)
@@ -2253,6 +2255,7 @@ reason: (1) Zamierzony stan przejściowy wpisu 8.3 („Core bez okna”, adapter
 owner: epic-osk, wpis 8.4
 status: open
 Update 2026-11-13 (auto), budowa 8.12 [ticket 8.12], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): punkt (1) potwierdzony żywo. `tools/check-netflix-dpad.ps1` (publikacja Release z gałęzi 8.12, `netflix-dpad-evidence-20261113-201438`) przeszedł kroki 1-10 bez problemu, a w kroku 11 po OK na ikonie wyszukiwania log ma `oskOpened` (`reason: textFocus`), `inputRouting` `mode: osk` i `SendOskAction` dla każdej strzałki i OK; strona nie dostaje `action` (`pageActionDelivered` x0), przebieg kończy się `run aborted` w kroku 11 i kroki 12-17 nie biegną (kod 1). Nowy wpis DW-228 dla kontroli.
+Update 2026-11-13 (auto), budowa 8.4 [ticket 8.4], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): punkt (2) zrobiony: okno OSK powstaje przy starcie App przed pętlą Orchestratora, a `Win32ForegroundLookup.OskHwnd` dostaje uchwyt zaraz po utworzeniu, więc pierwsze `SetManagedWindows` po pokazaniu niesie `oskHwnd` (test `Known_osk_window_is_published_from_show_to_hide`, test kolejności startu w `CompositionRootStartupOrderTests`). Punkt (1) zamknięty przez prawdziwy port: `check-netflix-dpad.ps1` z gałęzi 8.4 kod 0 na krokach 1-17 (`netflix-dpad-evidence-20261113-215014`), pole z fokusem otwiera OSK, która przyjmuje strzałki.
 
 ### DW-227: Core nie rozstrzyga, co robi otwarta OSK, gdy strona zgłosi `textFocus{active:false}` albo gdy okno aplikacji `foreground` zmieni uchwyt, a `ShowOsk.target` niesie uchwyt z chwili pokazania.
 origin: przegląd niezależny budowy 8.3 (2026-11-13 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); blind-hunter, edge-case-hunter)
@@ -2273,6 +2276,7 @@ reason: Od 8.3 `textFocus{active:true}` aktywnej aplikacji `web` otwiera OSK i p
 owner: epic-osk, wpis 8.4 (tracer; razem z `tools/check-osk-netflix.ps1`)
 status: open
 Update 2026-11-13 (auto), Sofia, replan epic-osk 8.4–8.11 (Notes epiki): właściciel to wpis 8.4: krok 11 po fokusie pola oczekuje `oskOpened`, zamyka OSK pilotem przed strzałkami do strony, a 11g2 sprawdza `osk{active}` wysłane przez produkt; od 8.4 bramka D-pada wymaga kodu 0 na krokach 1–17, a DW-226 i DW-228 nie są znanym czerwonym krokiem.
+Update 2026-11-13 (auto), budowa 8.4 [ticket 8.4], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte. Zmienione asercje kroku 11 i 13c (każda z notatką w kodzie): 11c po OK na ikonie czeka na `oskOpened` i `pageOskDelivered {active:true}`, a zamiast ringu na polu sprawdza jego brak i fokus DOM (`input-active`); 11d zamyka OSK Backiem (`oskClosed back`, `pageOskDelivered {active:false}`), potem idzie ringiem do pola i OK otwiera OSK znowu; 11e wpisuje literę klawiaturą (down, OK) zamiast `Input.insertText` sondy; 11f przed zejściem po sugestiach zamyka OSK Backiem i wraca ringiem na pole; 11g po OK na polu oczekuje `oskOpened` bez ringu; 11g2 czyta `osk{active}` z wpisów hosta zamiast wysyłki sondy (`Send-PageOsk` usunięte) i zamyka OSK pilotem; 11h przy późnym autofokusie zamyka OSK Backiem i oczekuje ringu na pierwszym wyniku zamiast pierwszego `down`; 13c zamyka OSK Backiem przed Backiem strony i nie sprawdza już braku ringu po Backu strony. Kroki 12, 14-17 bez zmiany asercji. `check-netflix-dpad.ps1` kod 0 na krokach 1-17.
 
 ### DW-229: `tools/check-netflix-screens.ps1` krok 4 (`title-closing`) kończy się `nothing to click`, bo na `/title/<jbv>` nie ma `[data-uia="previewModal-closebtn"]`, więc cała sekwencja `pageScreen` się rozjeżdża (kod 1).
 origin: budowa 8.12 (2026-11-13 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series))
@@ -2281,4 +2285,31 @@ source_spec: `epic-osk/tickets/story-ekran-zmieniony-bez-mutacji-childlist-jest-
 severity: low
 reason: Ten sam wynik (4 problemy: `title-closing: nothing to click`, brak `modal` i `browse` w 30 s, rozjazd sekwencji; kroki 1-3 i 5-8 zielone) dał bundle strony z gałęzi 8.12 (`netflix-screens-evidence-20261113-201736`) i bundle z `ffb10d4` bez zmiany tika (`netflix-screens-evidence-20261113-202018`), więc to nie skutek wpisu 8.12: strona `/title/<jbv>` rozpoznana jako `title` nie pokazuje dziś przycisku zamknięcia pod tym selektorem (inna zawartość konta albo zmiana Netflixa). Kontrola 7.8 nie jest bramką regresji epiki (merge_checks jej nie wymieniają); nikt jej nie uruchamia po 12.x.
 owner: nieprzypisany (backlog; kontrola `check-netflix-screens`)
+status: open
+
+### DW-230: `tools/check-netflix-pause.ps1` krok 9b (zamknięcie z `/watch`) z gałęzi 8.4: `prepareClose` dostarczone, strona nie odpowiada `closeReady` w 3 s (`closeResolved timeout`), kod 1.
+origin: budowa 8.4 (2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: tools/check-netflix-pause.ps1 (krok 9b, `close from /watch`); dowody przebiegu z 22:00 UTC
+source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuje-litery-d-padem-plan.md`
+severity: medium
+reason: Jedyny przebieg kontroli pauzy z gałęzi 8.4 (DW-166 pozwala na jeden) skończył się 7 problemami, wszystkie w kroku 9b: `pagePrepareCloseDelivered` (cmdId 156) bez `closeReady`, `closeResolved {outcome: timeout}` po 3013 ms, brak `pageHello` i `pageScreen` w nowym dokumencie, `path: an evaluate failed during the move`, dokument nie na `/browse`; stąd drugi `closeResolved timeout` w sprawdzeniu logu. Kroki 1-9a (w tym pauza, powrót i ekran błędu w tle) zielone. Okno OSK, `SendPageOsk` i `TextSink` nie biorą udziału w tej ścieżce (żadne pole tekstowe, brak `oskOpened`), a zmiany 8.4 nie dotykają `web/page` ani drogi zamknięcia; kontrola D-pada z tej samej gałęzi (kroki 1-17, w tym 13 i 16) przeszła kodem 0. Nie ustalono, czy to nowa wada, czy zmienność strony `/watch` na koncie; baseline z `master` nie biegł (jeden przebieg).
+owner: nieprzypisany; Build lead / odbiór epiki: powtórzyć kontrolę pauzy raz z `master` i raz z gałęzi, gdy konto pozwala (DW-166)
+status: open
+
+### DW-231: Kolejka OSK WindowManagera jest opróżniana po kolejce komend okiennych, a `OskWindowExecutor.Show` czeka do 200 ms `Thread.Sleep` na wspólnym wątku `window-manager`.
+origin: przegląd budowy 8.4 (2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Platform/Window/Win32WindowManagerPort.cs (`Drain`); src/MediaStation.App/Platform/Window/OskWindowExecutor.cs (`Show`)
+source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuje-litery-d-padem-plan.md`
+severity: low
+reason: `Drain` wykonuje najpierw `WindowCommand` (`ShowShell`, `ActivateWindow`), potem `HideOsk`, więc przy Home `SW_HIDE` panelu może wylądować po wyniesieniu shella (przejściowa kolejność Z, bez skutku na foreground; w 3 Homach kontroli okno było ukryte). Pomiar widoczności w `Show` odpytuje do 200 ms (zwykle 5-20 ms) i w tym czasie wątek nie obsługuje innych komend ani sondy foreground.
+owner: epic-osk, wpis 8.8 (kolejność zamknięcia); pomiar widoczności poza wątkiem WindowManagera albo z krótszym limitem przy okazji
+status: open
+
+### DW-232: Okno OSK ma `Cursor="None"`, a AD-8 chce widocznego wskaźnika nad OSK przy użyciu myszy.
+origin: przegląd budowy 8.4 (2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Shell/OskWindow.xaml (`Cursor="None"`)
+source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuje-litery-d-padem-plan.md`
+severity: low
+reason: Okno skopiowało `Cursor="None"` z `ShellWindow`, więc wskaźnik znika nad panelem. W 8.4 klik w panelu jest poza zakresem (nic nie wpisuje), ale od 8.6 kursor ma przenosić fokus na klawisz pod sobą i musi być widoczny.
+owner: epic-osk, wpis 8.6 (fokus pod kursorem)
 status: open
