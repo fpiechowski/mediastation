@@ -2183,3 +2183,19 @@ reason: Decyzja UX 2026-11-11 (auto): obowiązuje W6 (nakładka > panel > przyci
 owner: epic-netflix-player (epika 13, z DW-198); wcześniej hotfix drivera (AD-13), jeśli DW-134 pokaże nakładkę i przycisk naraz (decyzja Sofii 2026-11-11 (auto))
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: nie idzie do epic-osk; właściciel to epika 13 `epic-netflix-player` razem z DW-198, bo przepisuje tę samą gałąź `watch`. Wcześniej jako hotfix drivera (AD-13, bez zmiany kontraktów), jeśli obserwacja DW-134 w odbiorze epic-do-oceny pokaże nakładkę i przycisk naraz; wtedy z wpisu powstaje bug w backlogu (Notes `epic-netflix-player.md`).
+
+### DW-223: Reguła „jeden termin long” i domykanie czekającego `long` są zapisane dwa razy (klawiatura i pad), a `InputHolds` wystawia mutowalne `Held` i `Pending`.
+origin: przegląd budowy 8.2 (2026-11-13 (auto), ran on UM760; blind-hunter)
+location: src/MediaStation.Core/Input/InputPolicy.cs, `OnKey`; src/MediaStation.Core/Input/GamepadPolicy.cs, `PressGamepadButtons`, `ReleaseGamepadButtons`; src/MediaStation.Core/Input/InputHolds.cs
+severity: low
+reason: Stan sprzed 8.2, przeniesiony bez zmian, bo ticket wymaga braku zmiany zachowania. Operacje w rodzaju `TryArmLong` i `Release(id)` w `InputHolds` dałyby jedno miejsce reguły AD-8; najprościej przy 8.10 (DW-6), który zmienia oczekujący `long`, albo w sweepie 8.11.
+owner: epic-osk (Build lead: 8.10 albo sweep 8.11)
+status: open
+
+### DW-224: `GamepadPoller` i `RawInputReader` wołają `XInputGetState` i `GetRawInputData` bez szwu, więc ich stan (raport raz na przejście w błąd, jedna migawka niedostępności, cache ścieżek urządzeń) nie ma testów.
+origin: przegląd budowy 8.2 (2026-11-13 (auto), ran on UM760; blind-hunter, intent-alignment)
+location: src/MediaStation.App/Platform/Input/GamepadPoller.cs; src/MediaStation.App/Platform/Input/RawInputReader.cs; src/MediaStation.App/Platform/Input/PointerInput.cs
+severity: low
+reason: `InputHub` nie miał testów przed 8.2 i nie jest linkowany do `MediaStation.Core.Tests`; ticket zabraniał zmiany listy testów. Przeniesiony kod sprawdzono inspekcją diffu i kompilacją; `check-home-s10` go nie wykonuje. Szew jak w `ClipCursorGate` (odczyt XInput i Raw Input jako delegat) pozwoli je linkować do testów. Pad, clip w `osk` i Home/Back pilota przez HID Consumer sprawdza odbiór epiki na UM760.
+owner: epic-osk (sweep 8.11; odbiór UM760)
+status: open

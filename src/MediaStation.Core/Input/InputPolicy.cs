@@ -98,25 +98,15 @@ public sealed class InputPolicy : IInputTarget
     public const int MaxRepeatHoldMs = 60_000;
 
     private static readonly IReadOnlyList<ActionMessage> NoActions = Array.Empty<ActionMessage>();
-    private static readonly InputDecision PassDecision = new(false, NoActions);
+    internal static readonly InputDecision PassDecision = new(false, NoActions);
 
-    private readonly TimeProvider _time;
     private readonly InputRoutingState _routing;
     private readonly IForegroundProbe? _foreground;
-    private readonly int _longPressMs;
-    private readonly int _repeatDelayMs;
-    private readonly int _repeatIntervalMs;
+    private readonly InputHolds _holds;
+    private readonly GamepadPolicy _gamepad;
     private readonly Dictionary<int, ActionKind> _kinds = [];
     private readonly List<(string Signature, ActionSource Source)> _devices = [];
-    private readonly List<(GamepadButton Button, ActionKind Kind)> _gamepadMappings = [];
-    private readonly HashSet<GamepadButton> _gamepadHome = [];
-    private readonly HashSet<GamepadButton> _pressed = [];
-    private readonly HashSet<GamepadButton> _gamepadBaseline = [];
-    private readonly Dictionary<HeldId, HeldKey> _held = [];
-    private PendingLong? _pendingLong;
-    private bool _homeEmitted;
     private long? _lastKeyHomeMs;
-    private bool _gamepadBaselinePending;
     private RemoteEvidence? _pendingRemoteEvidence;
     private readonly Dictionary<string, HashSet<int>> _hidKeyboardUsages = [];
     private readonly Dictionary<string, HidHeld> _hidHeld = [];
@@ -138,12 +128,13 @@ public sealed class InputPolicy : IInputTarget
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(routing);
 
-        _time = time;
         _routing = routing;
         _foreground = foreground;
-        _longPressMs = config.Timing.LongPressMs;
-        _repeatDelayMs = config.Timing.RepeatDelayMs;
-        _repeatIntervalMs = config.Timing.RepeatIntervalMs;
+        _holds = new InputHolds(
+            time,
+            config.Timing.LongPressMs,
+            config.Timing.RepeatDelayMs,
+            config.Timing.RepeatIntervalMs);
 
         foreach (var device in config.Devices)
         {
@@ -186,35 +177,11 @@ public sealed class InputPolicy : IInputTarget
             }
         }
 
-        // Brak sekcji w configu daje domyślne mapowanie; null całej sekcji (niepoprawny JSON) nie może wywrócić huba.
-        if (config.Gamepad is { } gamepad)
-        {
-            _gamepadMappings.AddRange(gamepad.Mappings());
-        }
-
-        foreach (var button in config.GamepadHome)
-        {
-            _gamepadHome.Add(button);
-        }
+        _gamepad = new GamepadPolicy(config, routing, _holds, IsForeign);
     }
 
     /// <summary>Najbliższy termin: próg long-press albo najbliższy <c>repeat</c>; <c>null</c>, gdy nic nie czeka.</summary>
-    public DateTimeOffset? NextDeadline
-    {
-        get
-        {
-            var next = _pendingLong?.Deadline;
-            foreach (var held in _held.Values)
-            {
-                if (held.NextRepeatAt is { } at && (next is null || at < next))
-                {
-                    next = at;
-                }
-            }
-
-            return next;
-        }
-    }
+    public DateTimeOffset? NextDeadline => _holds.NextDeadline;
 
     /// <summary>
     /// Jedyna decyzja o połknięciu i Actions dla zdarzenia hooka. Autorepeat systemu (drugi key-down bez key-up)
@@ -240,14 +207,14 @@ public sealed class InputPolicy : IInputTarget
         if (key.Transition == KeyTransition.Down)
         {
             var id = HeldId.ForKeyboard(key.VirtualKey);
-            if (_held.TryGetValue(id, out var autorepeat))
+            if (_holds.Held.TryGetValue(id, out var autorepeat))
             {
                 // Zgubiony key-up nie może uwięzić VK na zawsze: wpis przepuszczonego klawisza albo połkniętego bez siatki
                 // repeat (Home, Back, OK, Keyboard) starszy niż MaxRepeatHoldMs jest nieświeży, więc ten key-down zaczyna
                 // nowe naciśnięcie (naprawdę trzymany klawisz daje jedną Action na MaxRepeatHoldMs). Strzałka zostaje połknięta do key-up.
-                if ((!autorepeat.Swallow || !IsRepeatable(kind)) && key.TimeMs - autorepeat.DownTimeMs > MaxRepeatHoldMs)
+                if ((!autorepeat.Swallow || !InputHolds.IsRepeatable(kind)) && key.TimeMs - autorepeat.DownTimeMs > MaxRepeatHoldMs)
                 {
-                    _held.Remove(id);
+                    _holds.Held.Remove(id);
                 }
                 else
                 {
@@ -263,7 +230,7 @@ public sealed class InputPolicy : IInputTarget
             // decyzję do key-upu i autorepeatu. Jedyny wyjątek to Home z urządzenia `remote`.
             var swallow = (!IsForeign() || (kind == ActionKind.Home && source == ActionSource.Remote))
                 && ShouldSwallow(kind, routing);
-            _held.Add(id, NewHeldKey(kind, source, key.TimeMs, swallow));
+            _holds.Held.Add(id, _holds.NewHeldKey(kind, source, key.TimeMs, swallow));
 
             if (!swallow)
             {
@@ -272,19 +239,14 @@ public sealed class InputPolicy : IInputTarget
 
             if (RequiresLongPress(kind, routing))
             {
-                if (_pendingLong is not null)
+                if (_holds.Pending is not null)
                 {
                     // Jeden termin long (AD-8): drugi klawisz OK trzymany równolegle dostaje press od razu,
                     // bo terminu pilnuje tylko jeden PendingLong.
                     return new InputDecision(true, [new ActionMessage(kind, ActionPhase.Press, source, key.TimeMs)]);
                 }
 
-                _pendingLong = new PendingLong(
-                    id,
-                    kind,
-                    source,
-                    key.TimeMs,
-                    _time.GetUtcNow().AddMilliseconds(_longPressMs));
+                _holds.Pending = _holds.NewPendingLong(id, kind, source, key.TimeMs);
                 return new InputDecision(true, NoActions);
             }
 
@@ -301,11 +263,11 @@ public sealed class InputPolicy : IInputTarget
             return new InputDecision(true, [new ActionMessage(kind, ActionPhase.Press, source, key.TimeMs)]);
         }
 
-        if (_held.Remove(HeldId.ForKeyboard(key.VirtualKey), out var held))
+        if (_holds.Held.Remove(HeldId.ForKeyboard(key.VirtualKey), out var held))
         {
-            if (_pendingLong is { } pending && pending.Id == HeldId.ForKeyboard(key.VirtualKey))
+            if (_holds.Pending is { } pending && pending.Id == HeldId.ForKeyboard(key.VirtualKey))
             {
-                _pendingLong = null;
+                _holds.Pending = null;
                 return new InputDecision(
                     held.Swallow,
                     [new ActionMessage(kind, ActionPhase.Press, pending.Source, key.TimeMs)]);
@@ -329,202 +291,7 @@ public sealed class InputPolicy : IInputTarget
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
-        _pressed.Clear();
-        foreach (var button in snapshot.Buttons)
-        {
-            _pressed.Add(button);
-        }
-
-        // Brak odczytu to nie „wszystkie przyciski zwolnione”: trzymania pada znikają bez Actions, a pierwsza
-        // dostępna migawka po przerwie jest nowym stanem początkowym (bez krawędzi press i bez Home).
-        if (!snapshot.Available)
-        {
-            DropGamepadState();
-            return PassDecision;
-        }
-
-        // Nad obcym oknem pad nie daje Actions (także `gamepadHome`); pierwsza migawka po powrocie jest nowym stanem
-        // początkowym, więc przycisk wciśnięty podczas nieobecności nie daje krawędzi.
-        if (IsForeign())
-        {
-            DropGamepadState();
-            return PassDecision;
-        }
-
-        if (_gamepadBaselinePending)
-        {
-            AdoptGamepadBaseline();
-            return PassDecision;
-        }
-
-        var actions = new List<ActionMessage>();
-        EmitGamepadHome(snapshot.TimeMs, actions);
-        ReleaseGamepadButtons(snapshot.TimeMs, actions);
-        PressGamepadButtons(snapshot.TimeMs, actions);
-
-        return actions.Count == 0 ? PassDecision : new InputDecision(false, actions);
-    }
-
-    /// <summary>
-    /// Brak odczytu pada: zrzuca trzymania pada (także czekający <c>long</c>) bez żadnej Action i uzbraja nowy
-    /// stan początkowy dla pierwszej dostępnej migawki. Trzymania klawiatury zostają nietknięte.
-    /// </summary>
-    private void DropGamepadState()
-    {
-        List<HeldId>? gamepadHeld = null;
-        foreach (var id in _held.Keys)
-        {
-            if (id.IsGamepad)
-            {
-                (gamepadHeld ??= []).Add(id);
-            }
-        }
-
-        if (gamepadHeld is not null)
-        {
-            foreach (var id in gamepadHeld)
-            {
-                _held.Remove(id);
-            }
-        }
-
-        if (_pendingLong is { } pending && pending.Id.IsGamepad)
-        {
-            _pendingLong = null;
-        }
-
-        _homeEmitted = false;
-        _gamepadBaseline.Clear();
-        _gamepadBaselinePending = true;
-    }
-
-    /// <summary>
-    /// Pierwsza migawka po przerwie: bieżące przyciski stają się stanem początkowym, więc ich zwolnienie jest ciche,
-    /// a ponowne naciśnięcie dopiero po zwolnieniu daje krawędź. Pełna kombinacja Home jest już „trzymana”, więc
-    /// nie daje drugiego <c>home</c> po reconnect.
-    /// </summary>
-    private void AdoptGamepadBaseline()
-    {
-        _gamepadBaselinePending = false;
-        _gamepadBaseline.Clear();
-
-        foreach (var button in _pressed)
-        {
-            _gamepadBaseline.Add(button);
-        }
-
-        _homeEmitted = _gamepadHome.Count >= 2 && _gamepadHome.IsSubsetOf(_pressed);
-    }
-
-    /// <summary>
-    /// Pełna kombinacja daje jedno <c>home</c>; zwolnienie choćby jednego składnika uzbraja kolejne złożenie.
-    /// Home jest dostarczany w każdym wierszu AD-8, niezależnie od routingu.
-    /// </summary>
-    private void EmitGamepadHome(long timeMs, List<ActionMessage> actions)
-    {
-        if (_gamepadHome.Count < 2 || !_gamepadHome.IsSubsetOf(_pressed))
-        {
-            _homeEmitted = false;
-            return;
-        }
-
-        if (_homeEmitted)
-        {
-            return;
-        }
-
-        _homeEmitted = true;
-        actions.Add(new ActionMessage(ActionKind.Home, ActionPhase.Press, ActionSource.Gamepad, timeMs));
-    }
-
-    /// <summary>
-    /// Zwolnienie zmapowanego przycisku pada: kończy siatkę i domyka czekający <c>long</c> jako <c>press</c>,
-    /// zgodnie z decyzją naciśnięcia. Kolejność jest deterministyczna, bo przy jednym terminie long może czekać
-    /// tylko jeden przycisk.
-    /// </summary>
-    private void ReleaseGamepadButtons(long timeMs, List<ActionMessage> actions)
-    {
-        _gamepadBaseline.RemoveWhere(button => !_pressed.Contains(button));
-
-        List<HeldId>? released = null;
-        foreach (var (id, _) in _held)
-        {
-            if (id.IsGamepad && !_pressed.Contains(id.Button))
-            {
-                (released ??= []).Add(id);
-            }
-        }
-
-        if (released is null)
-        {
-            return;
-        }
-
-        released.Sort();
-        foreach (var id in released)
-        {
-            if (!_held.Remove(id, out var held))
-            {
-                continue;
-            }
-
-            if (_pendingLong is { } pending && pending.Id == id)
-            {
-                _pendingLong = null;
-                actions.Add(new ActionMessage(held.Kind, ActionPhase.Press, pending.Source, timeMs));
-            }
-        }
-    }
-
-    /// <summary>
-    /// Krawędź naciśnięcia: przyciski kombinacji Home nie mają własnego mapowania (walidacja), a przycisk
-    /// niezmapowany nie dostaje wpisu w trzymanych. Wiersz AD-8 decyduje, czy naciśnięcie daje Actions; gdy nie,
-    /// wpis i tak pamięta decyzję do zwolnienia, ale nie uzbraja siatki ani terminu long.
-    /// </summary>
-    private void PressGamepadButtons(long timeMs, List<ActionMessage> actions)
-    {
-        // Jedno odczytanie kopii na migawkę: cała decyzja naciśnięć pochodzi z tego samego wiersza (AD-8).
-        var routing = _routing.Current;
-
-        foreach (var (button, kind) in _gamepadMappings)
-        {
-            if (!_pressed.Contains(button) || _gamepadHome.Contains(button) || _gamepadBaseline.Contains(button))
-            {
-                continue;
-            }
-
-            var id = HeldId.ForGamepad(button);
-            if (_held.ContainsKey(id))
-            {
-                continue;
-            }
-
-            var producesActions = GamepadProducesActions(kind, routing);
-            _held.Add(id, NewHeldKey(kind, ActionSource.Gamepad, timeMs, producesActions));
-            if (!producesActions)
-            {
-                continue;
-            }
-
-            if (RequiresLongPress(kind, routing))
-            {
-                if (_pendingLong is not null)
-                {
-                    actions.Add(new ActionMessage(kind, ActionPhase.Press, ActionSource.Gamepad, timeMs));
-                    continue;
-                }
-
-                _pendingLong = new PendingLong(
-                    id,
-                    kind,
-                    ActionSource.Gamepad,
-                    timeMs,
-                    _time.GetUtcNow().AddMilliseconds(_longPressMs));
-                continue;
-            }
-
-            actions.Add(new ActionMessage(kind, ActionPhase.Press, ActionSource.Gamepad, timeMs));
-        }
+        return _gamepad.Decide(snapshot);
     }
 
     /// <summary>
@@ -634,17 +401,17 @@ public sealed class InputPolicy : IInputTarget
     {
         var actions = new List<ActionMessage>();
 
-        if (_pendingLong is { } pending && now >= pending.Deadline)
+        if (_holds.Pending is { } pending && now >= pending.Deadline)
         {
-            _pendingLong = null;
+            _holds.Pending = null;
             actions.Add(new ActionMessage(
                 pending.Kind,
                 ActionPhase.Long,
                 pending.Source,
-                pending.DownTimeMs + _longPressMs));
+                pending.DownTimeMs + _holds.LongPressMs));
         }
 
-        CollectRepeats(now, actions);
+        _holds.CollectRepeats(now, actions);
 
         return actions.Count == 0 ? PassDecision : new InputDecision(false, actions);
     }
@@ -656,7 +423,7 @@ public sealed class InputPolicy : IInputTarget
     /// <c>long</c> dotyczy wyłącznie OK w <see cref="InputMode.Shell"/> i <see cref="InputMode.Osk"/>; wiersz
     /// <c>app</c> dostaje <c>press</c> od razu, bo aplikacja sama obsługuje przytrzymanie.
     /// </summary>
-    private static bool RequiresLongPress(ActionKind kind, InputRouting routing) =>
+    internal static bool RequiresLongPress(ActionKind kind, InputRouting routing) =>
         kind == ActionKind.Ok && routing.Mode is InputMode.Shell or InputMode.Osk;
 
     /// <summary>
@@ -676,109 +443,6 @@ public sealed class InputPolicy : IInputTarget
             && kind is ActionKind.Up or ActionKind.Down or ActionKind.Left or ActionKind.Right or ActionKind.Ok;
 
         return !passesThrough;
-    }
-
-    /// <summary>
-    /// Tabela AD-8 dla pada: pad nie ma połknięcia, więc wiersz decyduje tylko o tym, czy naciśnięcie daje Actions.
-    /// <c>app</c> + <c>moonlight</c> daje wyłącznie Home, <c>app</c> + <c>native</c> przepuszcza D-pad i OK, a każdy
-    /// inny wiersz (także <c>app</c> bez <c>appType</c>, jak dla klawiatury) daje Actions.
-    /// </summary>
-    private static bool GamepadProducesActions(ActionKind kind, InputRouting routing) =>
-        routing.Mode != InputMode.App
-        || (routing.AppType switch
-        {
-            AppType.Moonlight => kind == ActionKind.Home,
-            AppType.Native => kind is not (ActionKind.Up or ActionKind.Down or ActionKind.Left or ActionKind.Right or ActionKind.Ok),
-            _ => true,
-        });
-
-    /// <summary>
-    /// Wpis trzymanego klawisza albo przycisku pada: repeat uzbraja się tylko dla strzałek należących do MediaStation
-    /// (klawisz połknięty, pad w wierszu dającym Actions) i dodatnich progów z configu, a decyzja naciśnięcia zostaje
-    /// w <c>Swallow</c> na zwolnienie i autorepeat.
-    /// </summary>
-    private HeldKey NewHeldKey(ActionKind kind, ActionSource source, long downTimeMs, bool swallow)
-    {
-        if (!swallow || !IsRepeatable(kind) || _repeatDelayMs <= 0 || _repeatIntervalMs <= 0)
-        {
-            return new HeldKey(kind, source, downTimeMs, null, 0, null, swallow);
-        }
-
-        var now = _time.GetUtcNow();
-        return new HeldKey(
-            kind,
-            source,
-            downTimeMs,
-            now.AddMilliseconds(_repeatDelayMs),
-            0,
-            now.AddMilliseconds(MaxRepeatHoldMs),
-            swallow);
-    }
-
-    /// <summary><c>repeat</c> mają wyłącznie strzałki; OK, Back, Home i Keyboard zostają przy jednej Action.</summary>
-    private static bool IsRepeatable(ActionKind kind) =>
-        kind is ActionKind.Up or ActionKind.Down or ActionKind.Left or ActionKind.Right;
-
-    /// <summary>
-    /// Jeden <c>repeat</c> na każdy klucz, którego termin minął. Spóźniony timer przeskakuje siatkę do najnowszego
-    /// minionego terminu (bez serii po zacięciu wątku), a przekroczenie <see cref="MaxRepeatHoldMs"/> kończy siatkę
-    /// bez emisji i zostawia wpis w <c>_held</c> do key-up.
-    /// </summary>
-    private void CollectRepeats(DateTimeOffset now, List<ActionMessage> actions)
-    {
-        List<HeldId>? due = null;
-        foreach (var (id, held) in _held)
-        {
-            if (held.NextRepeatAt is { } nextRepeatAt && now >= nextRepeatAt)
-            {
-                (due ??= []).Add(id);
-            }
-        }
-
-        if (due is null)
-        {
-            return;
-        }
-
-        // Kolejność deterministyczna: najwcześniejszy termin, a przy remisie źródło i kod (VK albo przycisk pada).
-        due.Sort((left, right) =>
-        {
-            var order = _held[left].NextRepeatAt!.Value.CompareTo(_held[right].NextRepeatAt!.Value);
-            return order != 0 ? order : left.CompareTo(right);
-        });
-
-        foreach (var id in due)
-        {
-            var held = _held[id];
-            if (held.NextRepeatAt is not { } nextRepeatAt)
-            {
-                continue;
-            }
-
-            if (held.RepeatEndsAt is { } endsAt && now >= endsAt)
-            {
-                _held[id] = held with { NextRepeatAt = null, RepeatEndsAt = null };
-                continue;
-            }
-
-            // Ile terminów siatki minęło poza bieżącym; jeden repeat z najnowszego z nich.
-            var missed = (long)(now - nextRepeatAt).TotalMilliseconds / _repeatIntervalMs;
-            var index = held.RepeatIndex + (int)missed;
-            actions.Add(new ActionMessage(
-                held.Kind,
-                ActionPhase.Repeat,
-                held.Source,
-                held.DownTimeMs + _repeatDelayMs + (index * (long)_repeatIntervalMs)));
-
-            var following = nextRepeatAt.AddMilliseconds((missed + 1) * _repeatIntervalMs);
-            var finished = held.RepeatEndsAt is { } limit && following >= limit;
-            _held[id] = held with
-            {
-                NextRepeatAt = finished ? null : following,
-                RepeatEndsAt = finished ? null : held.RepeatEndsAt,
-                RepeatIndex = index + 1,
-            };
-        }
     }
 
     /// <summary>
@@ -874,54 +538,10 @@ public sealed class InputPolicy : IInputTarget
             && int.TryParse(key.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out virtualKey);
     }
 
-    /// <summary>
-    /// Tożsamość trzymanego wejścia: klawiatura (VK z hooka) albo pad (przycisk XInput), żeby jedna siatka
-    /// <c>repeat</c>/<c>long</c> obsługiwała oba źródła. <see cref="IComparable{T}"/> daje deterministyczną kolejność
-    /// przy remisie terminów.
-    /// </summary>
-    private readonly record struct HeldId(int Family, int Code) : IComparable<HeldId>
-    {
-        private const int KeyboardFamily = 0;
-        private const int GamepadFamily = 1;
-
-        public static HeldId ForKeyboard(int virtualKey) => new(KeyboardFamily, virtualKey);
-
-        public static HeldId ForGamepad(GamepadButton button) => new(GamepadFamily, (int)button);
-
-        public bool IsGamepad => Family == GamepadFamily;
-
-        public GamepadButton Button => (GamepadButton)Code;
-
-        public int CompareTo(HeldId other) =>
-            Family != other.Family ? Family.CompareTo(other.Family) : Code.CompareTo(other.Code);
-    }
-
-    /// <summary>Jeden czekający long-press: kind, source, czas naciśnięcia i termin na <see cref="TimeProvider"/>.</summary>
-    private sealed record PendingLong(
-        HeldId Id,
-        ActionKind Kind,
-        ActionSource Source,
-        long DownTimeMs,
-        DateTimeOffset Deadline);
-
     /// <summary>Jednorazowy Consumer report oczekujący na zgodny, wstrzyknięty Browser Home/Back VK.</summary>
     private sealed record RemoteEvidence(long TimeMs, int Usage);
 
     /// <summary>Trzymany usage Consumer urządzenia <c>remote</c>: do rozpoznania przejścia „brak → usage”.</summary>
     private sealed record HidHeld(int Usage, long TimeMs);
 
-    /// <summary>
-    /// Jeden trzymany klawisz albo przycisk pada: kind i source z naciśnięcia (repeat dziedziczy je bez nowej
-    /// korelacji), decyzja naciśnięcia oraz siatka repeat — termin następnego <c>repeat</c>, jego indeks 0-based
-    /// i termin końca siatki (<see cref="MaxRepeatHoldMs"/>). Wpisy bez repeat mają <c>null</c> w terminach i służą
-    /// tylko do prowadzenia zwolnienia za decyzją naciśnięcia (dla klawiatury także do połykania autorepeatu systemu).
-    /// </summary>
-    private sealed record HeldKey(
-        ActionKind Kind,
-        ActionSource Source,
-        long DownTimeMs,
-        DateTimeOffset? NextRepeatAt,
-        int RepeatIndex,
-        DateTimeOffset? RepeatEndsAt,
-        bool Swallow);
 }
