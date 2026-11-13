@@ -18,7 +18,11 @@ internal interface IOskSurface
     /// <summary>Handle of the window; known from its creation, when App also gives it to <c>Win32ForegroundLookup.OskHwnd</c> (AD-8).</summary>
     long Hwnd { get; }
 
-    /// <summary>Puts the window where the panel belongs for the current screen (AD-9: bottom of the stage, centered like <c>fitStage</c>); the window is hidden then.</summary>
+    /// <summary>
+    /// Puts the window where the panel belongs for the current screen (AD-9: bottom of the stage, centered like <c>fitStage</c>). The window is usually hidden
+    /// then, but not always: after a hide that the WindowManager has not run yet (a hide and the next show in one drain) it is still visible, so this must be
+    /// safe on a visible window.
+    /// </summary>
     void Reposition();
 
     /// <summary>Draws the panel with the focus on <paramref name="focus"/> (the <c>focus-pill</c>).</summary>
@@ -183,8 +187,11 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         catch
         {
             // The window stays hidden, so the panel must not look open: a key would go to a keyboard nobody sees. Drain logs the failure.
+            // The Orchestrator still holds this show and the osk routing, and a closed panel never asks to close, so the port asks for it now,
+            // as Back would: the routing goes back to the app instead of swallowing every key until Keyboard or Home.
             _panel.Hide(command.ShowId);
             _target = null;
+            _post(new OskCloseRequested(command.ShowId, OskCloseKey.Back));
             throw;
         }
 
@@ -202,14 +209,22 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         _visibility.ShowOsk(_surface.Hwnd, command.ShowId);
 
         // After the first show, so the family WPF actually used is the one that drew the panel (AD-9).
+        // A diagnostic only: a failure to read the family must not turn a show that succeeded into oskCommandFailed.
         if (!_fontLogged)
         {
             _fontLogged = true;
-            _log.Info(Src, "oskFont", new Dictionary<string, object?>
+            var font = new Dictionary<string, object?> { ["requested"] = OskFont.Requested };
+            try
             {
-                ["requested"] = OskFont.Requested,
-                ["loaded"] = _surface.LoadedFontFamily(),
-            });
+                font["loaded"] = _surface.LoadedFontFamily();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                font["loaded"] = null;
+                font["error"] = ex.GetType().Name;
+            }
+
+            _log.Info(Src, "oskFont", font);
         }
     }
 

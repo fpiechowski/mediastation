@@ -132,17 +132,17 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVis
         {
             if (_dead || _disposed || !_started)
             {
-                _log.Warn(WindowCommandExecutor.Src, request.Show ? "oskWindowShown" : "oskWindowHidden", new Dictionary<string, object?>
-                {
-                    ["showId"] = request.ShowId,
-                    ["hwnd"] = request.Hwnd,
-                    ["result"] = ErrorCode.Unexpected.ToString(),
-                });
+                FailOsk(request);
                 return;
             }
 
             _oskQueue.Enqueue(request);
-            if (_ready && !_dead)
+            if (_dead)
+            {
+                // As in Execute: the thread ended between the check and the queue, so nobody will drain it.
+                FailOskQueued();
+            }
+            else if (_ready)
             {
                 PInvoke.PostThreadMessage(_threadId, PInvoke.WM_APP, default, default);
             }
@@ -191,6 +191,30 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVis
             ["result"] = ErrorCode.Unexpected.ToString(),
         });
         _post(new CommandFailed(command.CmdId, ErrorCode.Unexpected));
+    }
+
+    /// <summary>A keyboard window request that will not run: the same entry as its result would be, with <c>Unexpected</c> (no <see cref="CommandFailed"/>, AD-4).</summary>
+    private void FailOsk(OskVisibilityRequest request) =>
+        _log.Warn(WindowCommandExecutor.Src, request.Show ? "oskWindowShown" : "oskWindowHidden", new Dictionary<string, object?>
+        {
+            ["showId"] = request.ShowId,
+            ["hwnd"] = request.Hwnd,
+            ["result"] = ErrorCode.Unexpected.ToString(),
+        });
+
+    private void FailOskQueued()
+    {
+        while (_oskQueue.TryDequeue(out var request))
+        {
+            try
+            {
+                FailOsk(request);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _log.Error(WindowCommandExecutor.Src, "windowCommandQueueFailed", ex);
+            }
+        }
     }
 
     private void FailQueued()
@@ -276,6 +300,7 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVis
 
             // Komendy, które nie zdążyły się wykonać, dostają porażkę zamiast ciszy.
             FailQueued();
+            FailOskQueued();
         }
     }
 

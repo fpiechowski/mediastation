@@ -20,12 +20,14 @@ public class OskPlacementTests
     [Theory]
     [InlineData(1920, 1080, 1.0, 0, 0)]
     [InlineData(3840, 2160, 2.0, 0, 0)]
-    [InlineData(1280, 800, 0.666666666666667, 0, 0)]
+    [InlineData(1280, 800, 0.666666666666667, 0, 40)]
     [InlineData(2560, 1080, 1.0, 320, 0)]
     public void The_panel_is_the_stage_width_minus_the_gutter_at_the_scale_and_offset_of_fit_stage(double width, double height, double scale, double stageX, double stageY)
     {
         var placement = Place(width, height);
-        var expectedStageY = (height - (StageHeight * scale)) / 2;
+
+        // The stage offsets are fixed in the data rather than recomputed with the formula under test.
+        var expectedStageY = stageY;
 
         Assert.Equal(scale, placement.Scale, 6);
         Assert.Equal(stageX + (Gutter * scale), placement.Left, 6);

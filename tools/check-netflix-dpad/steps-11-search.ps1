@@ -80,11 +80,13 @@ function Walk-RingToField {
     $guard = 0
     while ($state.inNav -ne $true -and $guard -lt 12) {
         $state = Press-Arrow -App $App -Key 'up'
+        Assert-Ring -State $state -Step ('{0}-up-{1}' -f $Step, $guard)
         $guard++
     }
     $guard = 0
     while ($state.uia -cne $FieldUia -and $guard -lt 12) {
         $state = Press-Arrow -App $App -Key 'right'
+        Assert-Ring -State $state -Step ('{0}-right-{1}' -f $Step, $guard)
         $guard++
     }
     if ($state.uia -cne $FieldUia) { throw "${Step}: the ring did not reach the field, it is on $($state.uia), so OK is not pressed" }
@@ -209,6 +211,8 @@ if ($state.activeIsField -eq $true) { Problem 'field-back: the field still has f
 Assert-Focusin -State $state -Expected $focusin -Step 'field-back'
 $state = Walk-RingToField -App $app -Step 'field'
 Assert-Ring -State $state -Step 'field-up'
+# Before ticket 8.4 this was asserted at 11c, where the ring now gives way to `input-active`; here the ring is on the field in the header again.
+if ($state.ringInsideNav -ne $true) { Problem 'search field: the ring does not fit inside the sticky header' }
 if ($state.activeIsField -eq $true) { Problem 'field-up: a ring on the field gave it focus' }
 Assert-Focusin -State $state -Expected $focusin -Step 'field-up'
 $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
@@ -333,6 +337,7 @@ if ($state.activeIsField -eq $true) { Problem 'search-field: a ring on the field
 $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
 $oskOpenedBefore = Get-Count -App $app -Msg 'oskOpened'
 $oskDeliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+$oskDroppedBefore = Get-Count -App $app -Msg 'pageOskDropped'
 Note 'injected ok on the search field on /search'
 Send-Key -Vk $vks['ok']
 if (-not (Wait-For -Seconds 1 -Condition { (Get-State).activeIsField -eq $true })) { Problem 'search-field-ok: OK on the field gave it no focus within 1 s' }
@@ -380,6 +385,9 @@ if ($state.activeIsField -eq $true) { Problem 'osk-closed: the field still has f
 Assert-Focusin -State $state -Expected $focusin -Step 'osk-closed'
 Assert-TextFocusEntries -App $app -Active $false -Step 'textfocus-closed'
 if ((Get-Count -App $app -Msg 'pageTextFocus') -ne ($factsBefore + 1)) { Problem 'osk-closed: not exactly one new pageTextFocus' }
+# A delivery that did not reach the page is `pageOskDropped`, which the counts above do not see; its reason goes to the evidence.
+$oskDropped = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageOskDropped' | Select-Object -Skip $oskDroppedBefore)
+if ($oskDropped.Count -gt 0) { Problem ("osk: {0} x pageOskDropped since the OK of 11g, reasons {1}" -f $oskDropped.Count, (($oskDropped | ForEach-Object { $_.data.reason }) -join ', ')) }
 Save-Evidence -Stage 'osk-closed-results' -Window $window
 
 # h. A new document on /search: Netflix focuses the field by itself and the driver takes that back.

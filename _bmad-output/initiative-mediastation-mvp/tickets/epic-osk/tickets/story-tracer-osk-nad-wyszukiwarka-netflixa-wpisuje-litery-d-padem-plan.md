@@ -193,3 +193,44 @@ Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), 2026-11-13 (auto).
 
 **Zalecenie przeglądu uzupełniającego:** `true`: po pierwszym przejściu poprawiono 4 wpisy `medium` (`OnShow`, 11g2, `OskPlacement`, `OskHwnd`); niezweryfikowane ryzyko: rollback `OnShow` i licznik 11g2 (ten drugi sprawdzony żywym przebiegiem D-pada). Niezależny `Review 8.4` i tak jest obowiązkowy (`risk: high`).
 
+## Independent review
+
+Sesja „Review 8.4” (2026-11-13 (auto)), ran on UM760 (MEDIASTATION / F7BSI / EliteMini Series). `bmad-review`, pełny przegląd bez wskazanych soczewek, na diffie gałęzi względem `master` (baza `51f7c84`, commity `5d21dd5`, `945cf8d`; kod bez dokumentów i fontów, 5476 linii). Uruchomione soczewki: adversarial (21 findings), edge-case-hunter (18, w tym 3 `claim` przeciw temu planowi), verification-gap (2); structure i prose nie dotyczą kodu. `also_consider`: rollback `OnShow`, licznik 11g2, kolejka OSK a komendy okienne (DW-231), `Cursor="None"` (DW-232), czerwona bramka pauzy (DW-230). Do tego jeden finding własny z builda. Findings pokrywające się między soczewkami liczone razem; nakładanie się podane w nawiasie.
+
+**Patch (zastosowane):**
+- `[medium]` Rollback `OnShow` cofał tylko panel portu, a Orchestrator zostawał z `_osk` i routingiem `osk`, więc każdy klawisz (także Back) przepadał jako `closed` aż do Keyboard albo Home (adversarial 1, edge-case 1 i `claim` 2). `WindowOskPort.OnShow` po wyjątku z `Reposition`/`Present` wysyła `OskCloseRequested(showId, Back)`; Orchestrator zamyka pokaz i przywraca routing (`HideOsk` portu daje `oskHideIgnored`, okno nie było pokazane). Test `A_surface_that_throws_on_show_…` sprawdza też tę prośbę.
+- `[low]` Błąd odczytu fontu po udanym pokazaniu zamieniał je w `oskCommandFailed` na poziomie `error` (adversarial 16). Log `oskFont` ma własne `try/catch` (`loaded: null`, `error: <typ>`). Nowy test `A_font_family_that_cannot_be_read_…`.
+- `[low]` `EnqueueOsk` nie sprawdzał `_dead` po kolejkowaniu, a koniec wątku WindowManagera nie logował próśb OSK z kolejki (adversarial 19, edge-case 3). Jak w `Execute`: ponowne sprawdzenie i `FailOskQueued` (wpis `oskWindowShown`/`oskWindowHidden` z `Unexpected`), także w `finally` wątku. Nowy test `A_keyboard_request_to_a_stopped_window_manager_…` (App.Tests).
+- `[low]` `tools/check-osk-netflix.ps1` krok 6 brał bazę `oskWindowShown` jako `liczba − 1` po `oskOpened`, więc mógł sprawdzić wpis poprzedniej rundy (adversarial 12, edge-case 11). Baza brana przed OK, jak w kroku 2.
+- `[low]` 11g2 nie widział `pageOskDropped`, więc zgubione `osk{false}` przechodziło (edge-case 14, adversarial 9 częściowo). Krok liczy `pageOskDropped` od OK z 11g i zgłasza problem z przyczynami.
+- `[low]` Krok 11 stracił sprawdzenie pierścienia w nagłówku (`ringInsideNav`) i `Assert-Ring` na każdym kroku przejścia do pola (adversarial 10). `Walk-RingToField` sprawdza pierścień po każdej strzałce, a `field-up` sprawdza `ringInsideNav` (na 11c pierścień ustępuje `input-active`).
+- `[low]` `MissingWebTextSink` logował `reason: noHost` także przy hoście dev harness, który istnieje, ale nie pisze tekstu (adversarial 18). Przyczyna to teraz `noTextSink`; test zaktualizowany.
+- `[low]` Dokumentacja `IOskSurface.Reposition` twierdziła, że okno jest wtedy ukryte; po `Hide(n)` i `Show(n+1)` w jednym przebiegu bywa widoczne (edge-case `claim` 1). Komentarz poprawiony.
+- `[low]` (własny) `dotnet build -c Release` dawał 1 ostrzeżenie xUnit1026 (`OskPlacementTests`, nieużyty `stageY`), a „Auto Run Result” podaje 0/0; test liczył też oczekiwane przesunięcie tą samą formułą co kod (dla 1280×800 dane miały `stageY = 0`, prawda to 40). Dane poprawione, test używa parametru.
+
+**Defer:**
+- Kolejność ukrycia OSK względem komend okiennych gubi się w dwóch miejscach (przeskok przez dispatcher UI i `Drain`), limit pomiaru to ok. 625 ms, nie 200 ms, `queuedMs` nie obejmuje dispatchera (verification-gap 1 i 2, adversarial 3 i 4, edge-case 5 i 6, `claim` 3): `Update` w DW-231 (wpis 8.8).
+- `Cursor="None"` nad panelem (adversarial 8, edge-case 9): już DW-232 (wpis 8.6).
+- Nieudane pokazanie w WindowManagerze nie wraca do portu ani Orchestratora (adversarial 2, edge-case 2): DW-233.
+- Okno OSK widoczne bez właściciela przy starcie i bez odmowy `WM_CLOSE`; `MainWindowHandle`/`CloseMainWindow` w kontrolach (adversarial 5 i 6): DW-234 (pokazanie przy starcie to wyjątek R4 z AD-9).
+- Utworzenie okna OSK w `StartRun` bez osłony i zapasowego portu (adversarial 14, edge-case 7): DW-235.
+- Ekran główny i DPI w rozmieszczeniu, region rogów przy zmianie DPI, wynik `SetWindowRgn` (adversarial 13 i 15, edge-case 8): DW-236.
+- `Input.insertText` bez terminu; litera po `osk{false}` przy Home (adversarial 17, edge-case 10 i 4): DW-237.
+- Późny autofokus (R1) poza 11h i 13c w kontroli D-pada (adversarial 11, edge-case 12 i 13): DW-238.
+
+**Reject:**
+- Adversarial 7, edge-case 15 (9b): analiza, nie wada; wynik jest pod DW-230 niżej.
+- Adversarial 9, część o bazie `pageTextFocus` po OK: `Assert-TextFocusEntries` sprawdza naprzemienność wszystkich faktów przebiegu, więc ponowne `textFocus{true}` w odpowiedzi na `osk{true}` i tak daje problem.
+- Adversarial 20 (`BeginInvoke` po starcie zamykania dispatchera): dotyczy tylko wyjścia aplikacji, kiedy nie ma czego pokazywać; `TeardownSequence` zwalnia port OSK przed WindowManagerem.
+- Adversarial 21 (`cmdId` komend wyjścia przydzielane po komendach kroku, `Osk = exitTrace` nadpisuje ślad): oba zachowania są na `master` (`exitHide` i `Osk = exitTrace` sprzed 8.4); nic nie porządkuje po `cmdId`, a krok, który daje własny ślad OSK (otwarcie, zamknięcie, ignorowane), nie spełnia warunku wyjścia w `CloseOskAfterExit`.
+
+**DW-230 (czerwona bramka pauzy).** Z diffu i logów: w czerwonym przebiegu z 21:55 (build `51f7c84` z pracą 8.4) i w przebiegu tego przeglądu sekwencja wpisów od `CloseApp` do `closeResolved` jest taka jak w zielonej bazie `cba9e10` (te same cmdId 156, zero wpisów OSK, `CloseOskAfterExit` bez `_osk` zwraca pustą listę), `web/` i droga `prepareClose`/`closeReady` są niezmienione; strona nie daje `pageHello` nowego dokumentu w 3 s. Oba czerwone przebiegi stoją na tym samym tytule konta („Ricky Gervais: Kocie życie”, 54-66 s), baza na innym („Love Is Blind”, ok. 1795 s). Przyczyny w kodzie 8.4 nie wskazano; `Update` w DW-230.
+
+**Weryfikacja (UM760, po poprawkach):**
+- `dotnet build MediaStation.slnx -c Release`: 0 błędów, 0 ostrzeżeń (przed poprawką testu: 1 ostrzeżenie xUnit1026).
+- `dotnet test --project tests/MediaStation.Core.Tests -c Release`: 3194/3194; `tests/MediaStation.App.Tests`: 24/24; `dotnet test` (cała solucja, Debug): 3218/3218.
+- `web/`: lockfile bez zmian, `npm run contracts`, `npm run typecheck`, `npm test` (vitest 1970/1970) zielone.
+- `tools/check-dpad-verdict.ps1`, `check-watch-keys-prompt.ps1`, `check-dpad-title-steps.ps1`, `check-dpad-login-step.ps1`: kod 0; `check-checks-module.ps1` i `check-run-entries.ps1`: kod 0 w Windows PowerShell 5.1 i w pwsh 7. `check-netflix-pause.ps1` niezmieniony, więc bez `-SelfTest`.
+- `tools/check-osk-netflix.ps1`: kod 0, PASS (dowody `osk-netflix-evidence-20261113-223557`; pokazania okna `queued 0 ms`, `visible 5-13 ms`, `result completed` w kroku 2 i trzech rundach Home).
+- `tools/check-netflix-dpad.ps1`: kod 0, kroki 1-17, PASS (dowody `netflix-dpad-evidence-20261113-223719`; nowe asercje przejścia do pola wykonały się 9 razy bez problemu, 11g2 `osk active: handled`, `osk closed: handled`, zero `pageOskDropped`).
+- `tools/check-netflix-pause.ps1`: jeden przebieg, **kod 1** (dowody `netflix-pause-evidence-20261113-224243`): 6 problemów, wszystkie w kroku 9b (`closeResolved timeout`, brak `pageHello`/`pageScreen`/`pageCloseReady`, 3000 ms, „closeResolved timeout x2”); kroki 1-9a, 9c, 9d i reszta zielone. Bramka kryterium odbioru 8.4 nie jest spełniona; decyzja o przebiegu bazowym z `master` należy do Build leada.

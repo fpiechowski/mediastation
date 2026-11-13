@@ -506,10 +506,11 @@ try {
     $homeResults = New-Object System.Collections.Generic.List[object]
     for ($round = 1; $round -le $HomeRounds; $round++) {
         $label = "home-$round"
+        # Before the OK, as in step 2: a count taken after oskOpened could still miss this round's entry and point at the previous one.
+        $shownBefore = Get-Count -App $app -Msg 'oskWindowShown'
         $openedBefore = Open-OskByDpad -Step $label
         if (-not (Wait-OskOpened -Before $openedBefore -Step $label)) { throw "${label}: the keyboard did not open, so Home is not pressed" }
-        $shownBefore = (Get-Count -App $app -Msg 'oskWindowShown') - 1
-        Assert-OskShown -Step $label -ShownBefore ([math]::Max($shownBefore, 0))
+        Assert-OskShown -Step $label -ShownBefore $shownBefore
         $closedBefore = Get-Count -App $app -Msg 'oskClosed'
         $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
         $changesBefore = Get-Count -App $app -Msg 'appStateChanged'

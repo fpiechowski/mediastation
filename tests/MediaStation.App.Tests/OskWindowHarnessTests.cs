@@ -197,6 +197,22 @@ public class OskWindowHarnessTests
         });
     }
 
+    /// <summary>A request the window manager will never run is an entry with <c>Unexpected</c>, never silence (the same rule as a window command).</summary>
+    [Fact]
+    public void A_keyboard_request_to_a_stopped_window_manager_is_an_unexpected_entry()
+    {
+        var managerLog = new RecordingLog();
+        var port = new Win32WindowManagerPort(managerLog, static _ => { });
+        port.Start();
+        port.Dispose();
+
+        port.ShowOsk(0x1234, 1);
+        port.HideOsk(0x1234, 1);
+
+        Assert.Equal("Unexpected", Assert.Single(managerLog.Entries, entry => entry.Msg == "oskWindowShown").Data!["result"]);
+        Assert.Equal("Unexpected", Assert.Single(managerLog.Entries, entry => entry.Msg == "oskWindowHidden").Data!["result"]);
+    }
+
     private static void WaitFor(Func<bool> condition, string what)
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);

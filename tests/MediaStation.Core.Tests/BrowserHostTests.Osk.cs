@@ -161,7 +161,7 @@ public partial class BrowserHostTests
         Assert.Equal("textInsertDropped", entry.Msg);
         Assert.Equal(["appId", "reason"], entry.Data!.Keys);
         Assert.Equal("netflix", entry.Data["appId"]);
-        Assert.Equal("noHost", entry.Data["reason"]);
+        Assert.Equal("noTextSink", entry.Data["reason"]);
         Assert.DoesNotContain(log.Entries, e => e.Msg == "x" || e.Data!.Values.Any(v => v is "x"));
     }
 

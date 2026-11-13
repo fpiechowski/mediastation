@@ -2295,6 +2295,7 @@ severity: medium
 reason: Jedyny przebieg kontroli pauzy z gałęzi 8.4 (DW-166 pozwala na jeden) skończył się 7 problemami, wszystkie w kroku 9b: `pagePrepareCloseDelivered` (cmdId 156) bez `closeReady`, `closeResolved {outcome: timeout}` po 3013 ms, brak `pageHello` i `pageScreen` w nowym dokumencie, `path: an evaluate failed during the move`, dokument nie na `/browse`; stąd drugi `closeResolved timeout` w sprawdzeniu logu. Kroki 1-9a (w tym pauza, powrót i ekran błędu w tle) zielone. Okno OSK, `SendPageOsk` i `TextSink` nie biorą udziału w tej ścieżce (żadne pole tekstowe, brak `oskOpened`), a zmiany 8.4 nie dotykają `web/page` ani drogi zamknięcia; kontrola D-pada z tej samej gałęzi (kroki 1-17, w tym 13 i 16) przeszła kodem 0. Nie ustalono, czy to nowa wada, czy zmienność strony `/watch` na koncie; baseline z `master` nie biegł (jeden przebieg).
 owner: nieprzypisany; Build lead / odbiór epiki: powtórzyć kontrolę pauzy raz z `master` i raz z gałęzi, gdy konto pozwala (DW-166)
 status: open
+Update (2026-11-13 (auto), Review 8.4, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): drugi przebieg z gałęzi (build `945cf8d` z poprawkami przeglądu, dowody `netflix-pause-evidence-20261113-224243`, wyjątek od DW-166 zatwierdzony przez Build leada) też kod 1, wszystkie 6 problemów w kroku 9b: `pagePrepareCloseDelivered` (cmdId 156) bez `pageHello`, `pageScreen` i `pageCloseReady`, `closeResolved timeout` po 3000 ms; tym razem `onBrowse: true`, więc strona przeszła na `/browse`, ale nowy dokument nie przywitał się przez 3,4 s do wyjścia procesu. Przyczyny w kodzie 8.4 nie znaleziono: sekwencja wpisów hosta i Orchestratora od `CloseApp` do `closeResolved` jest w obu czerwonych przebiegach taka sama jak w zielonym przebiegu bazowym `cba9e10` (te same cmdId 156, brak jakiegokolwiek wpisu OSK w przebiegu, `CloseOskAfterExit` zwraca pustą listę bez `_osk`), `web/` i droga `prepareClose`/`closeReady` są niezmienione, a trzy soczewki przeglądu nie wskazały ścieżki 8.4 w kroku 9b. Różnica, która się zgadza: oba czerwone przebiegi stoją na tym samym tytule z konta („Ricky Gervais: Kocie życie”, pozycja 54-66 s, a w 9a ekran błędu), zielona baza na innym („Love Is Blind”, pozycja ok. 1795 s); tytuł wybiera stan konta, który zmieniły kontrole 8.4 (D-pad i OSK). Do rozstrzygnięcia przez Build leada: jeden przebieg kontroli pauzy z `master` na obecnym stanie konta (ten sam tytuł); czerwony 9b na `master` przenosi DW-230 poza 8.4.
 
 ### DW-231: Kolejka OSK WindowManagera jest opróżniana po kolejce komend okiennych, a `OskWindowExecutor.Show` czeka do 200 ms `Thread.Sleep` na wspólnym wątku `window-manager`.
 origin: przegląd budowy 8.4 (2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2304,6 +2305,7 @@ severity: low
 reason: `Drain` wykonuje najpierw `WindowCommand` (`ShowShell`, `ActivateWindow`), potem `HideOsk`, więc przy Home `SW_HIDE` panelu może wylądować po wyniesieniu shella (przejściowa kolejność Z, bez skutku na foreground; w 3 Homach kontroli okno było ukryte). Pomiar widoczności w `Show` odpytuje do 200 ms (zwykle 5-20 ms) i w tym czasie wątek nie obsługuje innych komend ani sondy foreground.
 owner: epic-osk, wpis 8.8 (kolejność zamknięcia); pomiar widoczności poza wątkiem WindowManagera albo z krótszym limitem przy okazji
 status: open
+Update (2026-11-13 (auto), przegląd 8.4, ran on UM760): kolejność gubi się w dwóch miejscach, nie w jednym: `WindowOskPort` dochodzi do `IOskWindowVisibility` dopiero przez `Dispatcher.BeginInvoke` wątku UI, więc przy `[HideOsk, …, ShowShell]` prośba o ukrycie może jeszcze nie istnieć, gdy `Drain` wykonuje komendy okienne; sama zmiana kolejności w `Drain` tego nie naprawi. Test kolejności rzeczywistego wykonania (`HideOsk` przed `ShowShell` przez `CommandRouter`, port i WindowManager) nie istnieje. Pętla pomiaru to 40 × `Thread.Sleep(5)`, a przy domyślnej rozdzielczości zegara jeden `Sleep(5)` trwa ok. 15,6 ms, więc limit to do ok. 625 ms, nie 200 ms; limit liczyć `Stopwatch`em. `queuedMs` w `oskWindowShown` nie obejmuje czekania na dispatcherze UI (znacznik czasu powstaje w WindowManagerze), więc dowód opóźnienia M3 może je zaniżać; przy `Hide(n)` i `Show(n+1)` w jednym przebiegu `visibleMs` może być mierzony na stanie sprzed `SW_HIDE`.
 
 ### DW-232: Okno OSK ma `Cursor="None"`, a AD-8 chce widocznego wskaźnika nad OSK przy użyciu myszy.
 origin: przegląd budowy 8.4 (2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2312,4 +2314,58 @@ source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuj
 severity: low
 reason: Okno skopiowało `Cursor="None"` z `ShellWindow`, więc wskaźnik znika nad panelem. W 8.4 klik w panelu jest poza zakresem (nic nie wpisuje), ale od 8.6 kursor ma przenosić fokus na klawisz pod sobą i musi być widoczny.
 owner: epic-osk, wpis 8.6 (fokus pod kursorem)
+status: open
+
+### DW-233: Nieudane pokazanie okna OSK w WindowManagerze (`WindowNotFound`, `Unexpected`, `notVisible`) nie wraca do portu ani do Orchestratora; panel zostaje otwarty i wpisuje znaki.
+origin: przegląd 8.4 (Review 8.4, 2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Platform/Window/OskWindowExecutor.cs (`Show`); src/MediaStation.App/Platform/Window/WindowOskPort.cs (`OnShow`); src/MediaStation.App/Platform/Window/Win32WindowManagerPort.cs (`EnqueueOsk`)
+source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuje-litery-d-padem-plan.md`
+severity: medium
+reason: Wynik pokazania trafia tylko do wpisu `oskWindowShown`. Gdy okno się nie pokaże (zniszczony uchwyt, martwy wątek WindowManagera, okno niewidoczne po limicie pomiaru), panel portu jest otwarty, tryb wejścia to `osk`, a OK na klawiszu wpisuje literę do pola strony bez widocznej klawiatury. Przegląd 8.4 naprawił tylko wyjątek z `Reposition`/`Present` (port prosi wtedy o zamknięcie `OskCloseRequested(Back)`); porażka po stronie WindowManagera wymaga kanału zwrotnego (callback albo Event do pętli) i decyzji, co Orchestrator robi z nieudanym pokazaniem.
+owner: epic-osk (wpis 8.8 albo osobny wpis odporności OSK)
+status: open
+
+### DW-234: Okno OSK jest widocznym oknem najwyższego poziomu bez właściciela od `Show()` przy starcie do pierwszego `SW_HIDE` WindowManagera i nie odmawia `WM_CLOSE`.
+origin: przegląd 8.4 (Review 8.4, 2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/CompositionRoot.cs (`oskWindow.Show()`, `windowManager.HideOsk(oskHwnd, 0)`); src/MediaStation.App/Shell/OskWindow.xaml.cs (brak `OnClosing`)
+source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuje-litery-d-padem-plan.md`
+severity: low
+reason: `Process.MainWindowHandle` bierze pierwsze widoczne okno bez właściciela w kolejności Z i nie pomija `WS_EX_TOOLWINDOW`, więc kontrola, która czyta go przy starcie (`tools/check-netflix-pause.ps1`: uchwyt shella i `$msWindow` dla `Send-Wake`) albo woła `CloseMainWindow()`, może trafić w okno OSK; `WM_CLOSE` zniszczy je, a kolejne pokazania dadzą `WindowNotFound` (DW-233). W przebiegach 8.4 tego nie widać (`shellOnTop` zielone, okno zaparkowane poza ekranem). Naprawa: `OnClosing` z `Cancel` poza zamykaniem aplikacji; kontrole biorą uchwyt shella z wpisu `managedShell` (jak `Get-ShellHandle`), a nie z `MainWindowHandle`. Pokazanie przy starcie jest wyjątkiem R4 zapisanym w AD-9, więc jego zmiana należy do AD.
+owner: epic-osk; kontrole przy okazji zmiany `check-netflix-pause.ps1`
+status: open
+
+### DW-235: Utworzenie okna OSK w `StartRun` nie ma osłony ani zapasowego portu: wyjątek XAML, zasobu albo fontu zatrzymuje start aplikacji po pokazaniu shella.
+origin: przegląd 8.4 (Review 8.4, 2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/CompositionRoot.cs (`new OskWindow(log)`, `CreateHandle()`, `Show()`)
+source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuje-litery-d-padem-plan.md`
+severity: low
+reason: `LogOskPort` przeniesiono do testów, więc w `src` nie ma portu bez okna. Błąd samej klawiatury (np. pakowanie fontu) daje shell bez pętli Orchestratora, bez uruchamiania aplikacji i bez wejścia. Naprawa: `try/catch` wokół utworzenia okna, wpis `oskWindowCreateFailed`, port tylko z logiem i `OskHwnd = 0`. Dziś ryzyko pokrywają testy kompozycji i każdy żywy start (font i XAML są w paczce).
+owner: epic-osk (odporność startu)
+status: open
+
+### DW-236: Rozmieszczenie i zaokrąglenie okna OSK liczy się z ekranu głównego przy DPI okna w chwili `Reposition`, a nie z monitora shella; wynik `SetWindowRgn` nie jest sprawdzany.
+origin: przegląd 8.4 (Review 8.4, 2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Shell/OskWindow.xaml.cs (`Reposition`, `SystemParameters.PrimaryScreenWidth/Height`); src/MediaStation.App/Platform/Window/OskWindowChrome.cs (`RoundCorners`)
+source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuje-litery-d-padem-plan.md`
+severity: low
+reason: Przy telewizorze, który nie jest ekranem głównym, albo przy mieszanym DPI panel może otworzyć się na złym ekranie albo w złej skali, a region rogów może mieć zły rozmiar przy pierwszym pokazaniu po zmianie monitora (DPI czytane na oknie zaparkowanym poza ekranem). Gdy `SetWindowRgn` zwróci 0, system nie przejmuje regionu i uchwyt GDI przecieka (raz na pokazanie). Na UM760 z jednym ekranem nie dotyczy; odbiór epiki pokaże panel na telewizorze.
+owner: epic-osk (konfiguracja wielu ekranów, jeśli wejdzie do zakresu)
+status: open
+
+### DW-237: `Input.insertText` nie ma terminu, a litera z kolejki OSK może dojść do strony po `osk{active:false}`.
+origin: przegląd 8.4 (Review 8.4, 2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Hosts/Browser/BrowserHost.TextSink.cs (`InsertTextAsync`); src/MediaStation.Core/Orchestrator/Orchestrator.Osk.cs (`OnOskAction` przy Home); src/MediaStation.App/Platform/Window/WindowOskPort.cs (`Type`)
+source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuje-litery-d-padem-plan.md`
+severity: low
+reason: Przy zawieszonym rendererze `cdp.SendAsync` bez tokenu czeka do końca sesji, więc znak przepada bez `warn`, a oczekujące wywołania się mnożą. Osobno: OK na literze tuż przed Home stoi w kolejce portu OSK (wątek UI), a `SendPageOsk(false)` idzie od razu do hosta, więc `Input.insertText` może przyjść po `osk{false}` i `blur`, do innego elementu albo strony w tle. Naprawa: termin (np. 2 s) i `textInsertDropped {reason: timeout}`; litery porzucane w `Type`, gdy port ma już w kolejce `HideOsk` tego `showId`, albo `SendPageOsk` przez tę samą kolejkę.
+owner: epic-osk, wpisy 8.5-8.8 (pisanie i zamykanie)
+status: open
+
+### DW-238: Kontrola D-pada sprawdza późny autofokus Netflixa (R1) tylko w 11h i 13c; spóźniony `oskOpened` w innym kroku przejmuje strzałki albo Back.
+origin: przegląd 8.4 (Review 8.4, 2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: tools/check-netflix-dpad/steps-11-search.ps1 (`Walk-RingToField` po `Close-OskByBack`, gałąź świeżego wyszukiwania); tools/check-netflix-dpad/steps-12-13-errors-back.ps1 (jedno `Get-OskOpen` po 1,5 s)
+source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuje-litery-d-padem-plan.md`
+severity: low
+reason: Gdy autofokus pola przyjdzie po migawce kontroli, OSK otwiera się po wybraniu gałęzi „zamknięta”, a następna strzałka albo Back trafia do panelu; kontrola rzuca wtedy „ring did not reach the field” albo `Press-Back -Handled` pada bez wady produktu (czerwony szum). Naprawa w kontroli: przed każdym przejściem sprawdzić `Get-OskOpen` i zamknąć przez `Close-OskByBack`, albo czekać, aż liczba `oskOpened` będzie stała przez 1 s. Przebiegi 8.4 tego nie pokazały.
+owner: kontrole epic-osk (przy następnej zmianie kroku 11 albo 13)
 status: open

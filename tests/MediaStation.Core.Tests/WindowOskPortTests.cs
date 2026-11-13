@@ -349,6 +349,41 @@ public class WindowOskPortTests
         Assert.Empty(rig.Visibility.Requests);
         Assert.Empty(rig.Sink.Typed);
         Assert.Equal(OskDropReasons.Closed, Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskActionDropped").Data!["reason"]);
+
+        // The Orchestrator still holds the show: the port asks to close it like Back, so the osk routing does not outlive a keyboard nobody sees.
+        Assert.Equal([new OskCloseRequested(1, OskCloseKey.Back)], rig.Posted);
+    }
+
+    [Fact]
+    public void A_font_family_that_cannot_be_read_does_not_fail_a_show_that_succeeded()
+    {
+        var rig = new Rig();
+        var port = new WindowOskPort(new FontThrowingSurface(), rig.Visibility, rig.Sink, rig.Posted.Add, () => rig.Now, work => rig.Scheduled.Enqueue(work), rig.Log);
+        port.Show(ShowWeb());
+
+        rig.RunWindowThread();
+
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskCommandFailed");
+        Assert.Single(rig.Visibility.Requests);
+        var font = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskFont");
+        Assert.Null(font.Data!["loaded"]);
+        Assert.Equal(nameof(InvalidOperationException), font.Data["error"]);
+        Assert.Empty(rig.Posted);
+    }
+
+    private sealed class FontThrowingSurface : IOskSurface
+    {
+        public long Hwnd => WindowOskPortTests.Hwnd;
+
+        public void Reposition()
+        {
+        }
+
+        public void Present(OskKey focus)
+        {
+        }
+
+        public string? LoadedFontFamily() => throw new InvalidOperationException("boom");
     }
 
     private sealed class ThrowingSurface(bool inReposition) : IOskSurface
