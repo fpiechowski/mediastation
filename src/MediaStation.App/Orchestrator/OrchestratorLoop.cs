@@ -235,6 +235,29 @@ public sealed class OrchestratorLoop : IDisposable
         }
     }
 
+    /// <summary>The <c>oskOpened</c>, <c>oskClosed</c> and <c>oskIgnored</c> entries (<c>info</c>): the show, the app and why; never text (AD-9).</summary>
+    private void LogOsk(OskTrace osk)
+    {
+        var data = new Dictionary<string, object?> { ["reason"] = osk.Reason };
+        if (osk.ShowId is { } showId)
+        {
+            data["showId"] = showId;
+        }
+
+        if (osk.AppId is not null)
+        {
+            data["appId"] = osk.AppId;
+        }
+
+        var message = osk.Kind switch
+        {
+            OskTraceKind.Opened => "oskOpened",
+            OskTraceKind.Closed => "oskClosed",
+            _ => "oskIgnored",
+        };
+        _log.Info(Src, message, data);
+    }
+
     private void Run()
     {
         foreach (var message in _queue.GetConsumingEnumerable())
@@ -377,6 +400,12 @@ public sealed class OrchestratorLoop : IDisposable
                 if (result.CloseResolved is { } close)
                 {
                     LogCloseResolved(close);
+                }
+
+                // Keyboard decision (AD-9): no field content and no characters, only the `showId`, the app and the reason.
+                if (result.Osk is { } osk)
+                {
+                    LogOsk(osk);
                 }
 
                 // Komendy są fire-and-forget (AD-14): dispatcher kieruje je do portów bez czekania na wynik.

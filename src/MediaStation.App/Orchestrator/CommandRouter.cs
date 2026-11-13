@@ -10,7 +10,8 @@ namespace MediaStation.App.Orchestrator;
 /// Jedno wyjście Orchestratora do wykonawców (decyzja epiki): <see cref="StartApp"/>, <see cref="StopApp"/>,
 /// <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/> i <see cref="SendPagePrepareClose"/> trafiają do hosta wybranego po <see cref="AppType"/>
 /// z mapy <c>appId → AppType</c> z configu, komendy okienkowe do <see cref="IWindowManagerPort"/>, komendy audio do <see cref="IAudioRouterPort"/>, komendy timerów
-/// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, a <see cref="SetInputRouting"/>
+/// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, <see cref="ShowOsk"/>, <see cref="HideOsk"/> i
+/// <see cref="SendOskAction"/> do <see cref="IOskPort"/>, a <see cref="SetInputRouting"/>
 /// do <see cref="IInputRoutingPort"/>. Komenda bez portu i komenda dla nieznanej aplikacji kończą się wpisem
 /// <c>warn</c>, nigdy wyjątkiem.
 /// </summary>
@@ -25,6 +26,7 @@ public sealed class CommandRouter
     private readonly IInputRoutingPort _inputRouting;
     private readonly IKeyInjectionPort _keyInjection;
     private readonly ITimerPort _timers;
+    private readonly IOskPort _osk;
     private readonly ILog _log;
 
     public CommandRouter(
@@ -35,6 +37,7 @@ public sealed class CommandRouter
         IInputRoutingPort inputRouting,
         IKeyInjectionPort keyInjection,
         ITimerPort timers,
+        IOskPort osk,
         ILog log)
     {
         ArgumentNullException.ThrowIfNull(appTypes);
@@ -44,6 +47,7 @@ public sealed class CommandRouter
         ArgumentNullException.ThrowIfNull(inputRouting);
         ArgumentNullException.ThrowIfNull(keyInjection);
         ArgumentNullException.ThrowIfNull(timers);
+        ArgumentNullException.ThrowIfNull(osk);
         ArgumentNullException.ThrowIfNull(log);
 
         _appTypes = appTypes;
@@ -53,6 +57,7 @@ public sealed class CommandRouter
         _inputRouting = inputRouting;
         _keyInjection = keyInjection;
         _timers = timers;
+        _osk = osk;
         _log = log;
     }
 
@@ -138,6 +143,15 @@ public sealed class CommandRouter
                     break;
                 case SendKey key:
                     _keyInjection.Execute(key);
+                    break;
+                case ShowOsk show:
+                    _osk.Show(show);
+                    break;
+                case HideOsk hide:
+                    _osk.Hide(hide);
+                    break;
+                case SendOskAction oskAction:
+                    _osk.Deliver(oskAction);
                     break;
                 default:
                     _log.Warn(Src, "commandWithoutPort", new Dictionary<string, object?>

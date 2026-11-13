@@ -47,6 +47,9 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
 
     /// <summary>Fakt <c>textFocus</c> i to, czy go zignorowano (<c>pageTextFocusHandled</c> w logu), albo <c>null</c>.</summary>
     public TextFocusHandled? TextFocus { get; init; }
+
+    /// <summary>What happened to the on-screen keyboard in this step (<c>oskOpened</c>, <c>oskClosed</c> or <c>oskIgnored</c> in the log), or <c>null</c>. Never carries text (AD-9).</summary>
+    public OskTrace? Osk { get; init; }
 }
 
 /// <summary>Przełączenie z zewnątrz (AD-5, AD-15): właściciel okna na wierzchu, <c>appId</c> (tylko dla <c>app</c>) i nowy <c>transitionId</c>.</summary>
@@ -153,6 +156,7 @@ public sealed partial class Orchestrator
     private readonly HashSet<long> _reportCmds = [];
     private bool _reportNeeded;
     private bool _windowsChanged;
+    private long? _publishedOskHwnd;
 
     /// <param name="foreground">Uchwyt shella i PID okna dla <see cref="ForegroundChanged"/>; bez niego okno jest rozpoznane tylko po <c>hwnd</c> aplikacji, a shell i dopasowanie po PID nie działają.</param>
     public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null)
@@ -191,7 +195,7 @@ public sealed partial class Orchestrator
         _windowsChanged = false;
         var windowResult = TakeWindowResult(message);
         var leaveCommands = EndLeavesBeforeDecision(message);
-        var result = WithManagedWindows(message switch
+        var step = message switch
         {
             OrchestratorStarted => OnOrchestratorStarted(),
             SystemResumed => OnSystemResumed(),
@@ -216,11 +220,21 @@ public sealed partial class Orchestrator
             CommandCompleted completed => OnCommandCompleted(completed),
             CommandFailed failed => OnCommandFailed(failed),
             ForegroundChanged changed => OnForegroundChanged(changed),
+            OskCloseRequested closeRequested => OnOskCloseRequested(closeRequested),
             _ => OrchestratorResult.None,
-        });
+        };
+
+        // Before the managed windows, so the step that hides the keyboard also withdraws `oskHwnd`.
+        var exitHide = CloseOskAfterExit(out var exitTrace);
+        var result = WithManagedWindows(step);
         if (leaveCommands.Count > 0)
         {
             result = result with { Commands = [.. leaveCommands, .. result.Commands] };
+        }
+
+        if (exitHide is not null)
+        {
+            result = result with { Commands = [exitHide, .. result.Commands], Osk = exitTrace };
         }
 
         result = ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult);

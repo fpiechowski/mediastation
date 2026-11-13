@@ -107,6 +107,24 @@ public interface IKeyInjectionPort
 }
 
 /// <summary>
+/// On-screen keyboard port (AD-9): the Orchestrator sends <see cref="ShowOsk"/>, <see cref="HideOsk"/> and <see cref="SendOskAction"/> here.
+/// Fire-and-forget like <see cref="IKeyInjectionPort"/>: none of the commands gets <see cref="CommandCompleted"/> or <see cref="CommandFailed"/>,
+/// and the executor sends no Events for the commands themselves (the panel reports only <see cref="OskCloseRequested"/>). The commands carry no text (AD-9).
+/// The executor lets no exception cross the port boundary (AD-4) and does not block the Orchestrator loop.
+/// </summary>
+public interface IOskPort
+{
+    /// <summary>Shows the panel over the target of the command; a new <c>showId</c> replaces the previous show.</summary>
+    void Show(ShowOsk command);
+
+    /// <summary>Hides the panel; a <c>showId</c> other than the current one is ignored.</summary>
+    void Hide(HideOsk command);
+
+    /// <summary>Delivers one Action of the <c>osk</c> mode to the panel, in command order; an Action of another <c>showId</c> is dropped.</summary>
+    void Deliver(SendOskAction command);
+}
+
+/// <summary>
 /// Port schedulera timerów (AD-14): wykonawca liczy termin na wstrzykniętym <see cref="TimeProvider"/>
 /// i publikuje <see cref="TimerElapsed"/> do kolejki Orchestratora. Wykonawca nie przepuszcza wyjątku
 /// przez granicę portu (AD-4).

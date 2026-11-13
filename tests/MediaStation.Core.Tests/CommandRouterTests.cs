@@ -313,6 +313,7 @@ public class CommandRouterTests
             new FakeInputRouting(),
             new FakeKeyInjection(),
             new FakeTimerPort(),
+            new FakeOskPort(),
             log);
 
         router.Dispatch([new StartApp(9, "plex")]);
@@ -354,6 +355,7 @@ public class CommandRouterTests
             new FakeInputRouting(),
             new FakeKeyInjection(),
             new FakeTimerPort(),
+            new FakeOskPort(),
             log);
 
         router.Dispatch([new StopApp(12, "plex")]);
@@ -365,6 +367,27 @@ public class CommandRouterTests
         Assert.Equal(12L, entry.Data!["cmdId"]);
         Assert.Equal("plex", entry.Data["appId"]);
         Assert.Equal(AppType.Native, entry.Data["appType"]);
+    }
+
+    [Fact]
+    public void Osk_commands_go_to_the_osk_port_in_order_and_to_no_other_port()
+    {
+        var osk = new FakeOskPort();
+        var (router, hosts, window, input, keyInjection, timers, log, audio) = CreateRouter(osk);
+        var action = new Contracts.Action(ActionKind.Ok, ActionPhase.Press, ActionSource.Remote, 5);
+        Command[] commands = [new ShowOsk(1, OskTarget.Web("netflix"), 1), new SendOskAction(2, 1, action), new HideOsk(3, 1)];
+
+        router.Dispatch(commands);
+
+        Assert.Equal(commands, osk.Executed);
+        Assert.All(hosts.Values, host => Assert.Empty(host.Started));
+        Assert.Empty(window.Executed);
+        Assert.Empty(input.Executed);
+        Assert.Empty(input.Managed);
+        Assert.Empty(keyInjection.Executed);
+        Assert.Empty(timers.Executed);
+        Assert.Empty(audio.Executed);
+        Assert.Empty(log.Entries);
     }
 
     [Fact]
@@ -385,7 +408,7 @@ public class CommandRouterTests
         Assert.Equal(nameof(UnknownCommand), entry.Data["type"]);
     }
 
-    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter()
+    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(FakeOskPort? osk = null)
     {
         var hosts = new Dictionary<AppType, FakeHost>
         {
@@ -412,6 +435,7 @@ public class CommandRouterTests
             input,
             keyInjection,
             timers,
+            osk ?? new FakeOskPort(),
             log);
         return (router, hosts, window, input, keyInjection, timers, log, audio);
     }
@@ -483,6 +507,17 @@ public class CommandRouterTests
         public List<SendKey> Executed { get; } = [];
 
         public void Execute(SendKey command) => Executed.Add(command);
+    }
+
+    private sealed class FakeOskPort : IOskPort
+    {
+        public List<Command> Executed { get; } = [];
+
+        public void Show(ShowOsk command) => Executed.Add(command);
+
+        public void Hide(HideOsk command) => Executed.Add(command);
+
+        public void Deliver(SendOskAction command) => Executed.Add(command);
     }
 
     private sealed class FakeTimerPort : ITimerPort
