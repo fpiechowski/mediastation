@@ -15,7 +15,7 @@ review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md']
 warnings: ['oversized']
-deferred: ['DW-220', 'DW-221', 'DW-222']
+deferred: ['DW-220', 'DW-221', 'DW-222', 'DW-225']
 ---
 
 <intent-contract>
@@ -192,6 +192,60 @@ Ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; polecenie z AGENTS.md
   - `[false]` `[reject]` (intent-alignment) decyzja o technice leży poza diffem — punkty „Panel OSK w WPF” (linia 357) i wyjątek AD-2 (linia 102) są w drzewie tej gałęzi z `master`, więc odsyłacz działa.
   - `[low]` `[reject]` (intent-alignment) nieaktualne fragmenty planu (Auto Run Result, „Konflikt z AD-2”, „wpis 6”) — duplikaty; fix to edycja planu.
   - `[false]` `[reject]` (intent-alignment) re-drive nie powtarza pomiarów — brief Orchestratora (2026-11-13 (auto)) zabrania nowego pomiaru; dowodem jest przebieg z `47ea347`.
+
+## Independent review
+
+Sesja „Review 8.1”, 2026-11-13 (auto), ran on UM760 (`MEDIASTATION`, płyta `F7BSI`, `EliteMini Series`; polecenie z AGENTS.md). `bmad-review`, pełny przegląd diffu `master...HEAD` (`b33efc9` na bazie `c1297d8`), soczewki: adversarial, edge-case-hunter (claims = ten plan), verification-gap, każda bez wglądu w Review Triage Log wyżej. Treść: diff kodu z dokumentami; soczewki edytorskie nie dotyczą. 34 ustalenia: 14 adversarial, 16 edge-case-hunter, 4 verification-gap.
+
+Odpowiedzi na `also_consider`:
+- **`verify` przy zalogowanej kopii z bramką profilu:** spełniony (decyzja 2026-11-13 (auto), Review 8.1). Pole Netflixa było nieosiągalne w regułach sond (bramki profilu nie klikamy), więc to ten sam przypadek co „bez zalogowanego Netflixa”: pomiar na lokalnej stronie z `input` w tym samym Edge w `--kiosk`, plan to nazywa (Design Notes, Auto Run Result), powtórka idzie do 8.4 (DW-222). Pomiary każdego punktu dla obu technik, droga i technika są w planie, a poprawka AD-9 jest w tym samym commicie co plan.
+- **AD-9 „Pomiar [ticket 8.1]” i DW-220–DW-222 kontra `probes/osk-overlay-results-*.json`:** liczby się zgadzają (5/5 `rootIsOverlay`, rogi ±0 px, `M5.outside` 3/3, WPF 0 aktywacji i `mouseActivate` 3, WebView2 `WM_ACTIVATE` 1 / `WM_SETFOCUS` 1, start 2413 ms, 343,9 MB). Za mocne były: „po Home aktywacja wraca do nakładki” (dane: `activated` zostaje 1, tylko `setFocus` 1→2), przyczyna `WM_MOUSEACTIVATE` jako fakt (to wniosek), utrzymanie foreground po Home (runner sam woła `fg`), koszty WPF bez zastrzeżenia o Segoe UI. Poprawione niżej. Reguł Winstona z `4204ac7` (wyjątek AD-2, „Panel OSK w WPF”) poprawki nie zmieniają.
+- **DW-223/DW-224 z `master`:** zachowane bez zmian (`git diff master HEAD -- deferred-work.md` nie usuwa żadnej linii).
+- **Okno w osobnym procesie, Netflix, `pt` przy clipie, inna skala:** ryzyka zostają w 8.4, 8.6 i DW-11; poprawki niżej doprecyzowują, co dokładnie ma zmierzyć 8.4 i co jest niemierzalne na UM760.
+
+Triaż (format: `[decyzja]` (soczewka) ustalenie — powód):
+- `[patch]` (adversarial, verification-gap) DW-220 opiera się na przesłance „`pt` hooka daje fokus”, którą AD-9 „Wskaźnik” z `4204ac7` wyklucza, i wskazuje `InputHub.cs` — przepisane `location` i `reason`: bramka połykania kliku `InputPolicy.OnPointer` z `pt` z `PointerInput.cs`, ostrzeżenie, że przycięcie `pt` w `PointerInput` wyłączy bramkę, testy na szwie dla 8.6.
+- `[patch]` (adversarial) nieaktualna `location` DW-220 po scaleniu 8.2 — w tej samej poprawce.
+- `[patch]` (verification-gap, edge-case-hunter, adversarial) „po Home aktywacja wraca do nakładki” mocniej niż dane, przyczyna `WM_MOUSEACTIVATE` niezmierzona — AD-9 „Pomiar” i DW-221 `reason`: ponowny `WM_SETFOCUS` bez nowego `WM_ACTIVATE` między M4 a M6(a), przyczyna jako wniosek, liczniki narastające.
+- `[defer]` (verification-gap) narastające liczniki: M6(a) WebView2 dziedziczy porażkę z M4 — technika i tak odpada na M4; poprawka runnera w DW-225 (1).
+- `[patch]` (verification-gap) WPF mierzony z Segoe UI, koszty bez TTF Roboto Flex — zastrzeżenie w AD-9 „Pomiar”.
+- `[patch]` (verification-gap) styl okna nie jest zapisany w wynikach — AD-9 „Pomiar”: styl wynika z kodu `OverlayWindow.cs`; zapis w runnerze: DW-225 (2). Tekst „Zmierzone w 8.1” w regule Winstona bez zmian (reguła „Zmiana AD w budowie”).
+- `[patch]` (adversarial) foreground po Home narzuca runner (`fg`, Alt + `SetForegroundWindow`) — AD-9 „Pomiar” i Update DW-40: M6 sprawdza liczniki nakładki i fokus pola; utrzymanie foreground na ścieżce produktu w 8.4 (DW-222).
+- `[patch]` (edge-case-hunter) „≤ 4 ms” to czas od odpowiedzi `Input.insertText` — doprecyzowane w AD-9.
+- `[patch]` (adversarial) pamięć 141 / 344 MB to procesy sondy z oknem zastępczym — AD-9: podział 139 MB + 205 MB w 6 procesach `msedgewebview2`, koszt w App niezmierzony.
+- `[patch]` (adversarial) prototyp pokazuje okno przez `Show()`/`Hide()` i synchroniczne `SetWindowPos`, a hover bierze z `MouseEnter`, wbrew regułom „Panel OSK w WPF”, choć jest „referencją zachowania” — zastrzeżenie w AD-9 „Pomiar”, ścieżka produktu i jej czasy w 8.4. (edge-case-hunter: hover z `MouseEnter` — ta sama poprawka.)
+- `[patch]` (adversarial) n = 1 przebieg dowodowy — zapisane w AD-9; Home co najmniej 3 razy w przebiegu 8.4 w DW-222.
+- `[patch]` (adversarial, edge-case-hunter) `selection` w pliku Netflixa to werdykt lokalny, „nie dotyczy” liczone jako zaliczenie — AD-9 i DW-222; runner: DW-225 (3).
+- `[patch]` (adversarial) DW-222 wymienia tylko M2/M3, choć tytuł mówi M1–M4, M6 — `reason` wymienia M1–M4 i M6 na oknie produktu; `verify` wpisu 4 tego nie wymaga: Open w handoffie.
+- `[patch]` (adversarial) DW-222 `severity: low` bez warunku zamknięcia — `medium`; zamyka go tylko pomiar na prawdziwym polu, kolejne „nie dotyczy” przenosi go do odbioru UM760.
+- `[patch]` (adversarial) DW-11: inna skala niemierzalna na UM760 (jeden ekran) — Update DW-11 mówi to wprost i daje 8.6 dwie drogi.
+- `[defer]` (adversarial, edge-case-hunter) decyzja „verify spełniony stroną lokalną” leży tylko w planie, nie w `description` wpisu 1 ani w Notes epiki — zapisana wyżej z datą (auto); przeniesienie do `tickets.toml` należy do Build leada (Open w handoffie).
+- `[defer]` (adversarial) `description` wpisu 1 mówi „panel w WPF przechodzi wszystkie punkty”, a M5 = false — tekst ticketu prowadzi Build lead (Open w handoffie).
+- `[defer]` (adversarial) kopia zalogowanego profilu w `%TEMP%` także dla scenariusza lokalnego, zostaje po twardym przerwaniu — DW-225 (7); po przebiegu dowodowym `cleanup.profileCopyRemoved: true`, a w `%TEMP%` nie ma katalogów `osk-overlay-probe-*` (sprawdzone 2026-11-13).
+- `[defer]` (edge-case-hunter) `Cdp.send` bez limitu czasu — DW-225 (4).
+- `[defer]` (edge-case-hunter) przesunięcie odpowiedzi prototypu po timeoucie — DW-225 (4).
+- `[defer]` (edge-case-hunter) `EPIPE` na stdin prototypu — DW-225 (4).
+- `[defer]` (edge-case-hunter) osierocony prototyp po timeoucie `ready` — DW-225 (4).
+- `[defer]` (edge-case-hunter) `unclip` M5 poza `finally` — DW-225 (4); w dowodzie `cleanup.clip.unclipped: true`.
+- `[defer]` (edge-case-hunter) `cleanup()` rzucający w `finally` — DW-225 (4).
+- `[defer]` (edge-case-hunter) zapis wyników do `probes/` po wczesnej porażce albo z `--skip-netflix` nadpisuje dowód — DW-225 (5).
+- `[defer]` (edge-case-hunter) M4 może przejść z pominiętymi ruchami — DW-225 (6); w dowodzie żaden ruch ani klik nie ma `skipped: true`.
+- `[defer]` (edge-case-hunter) M2 nie liczy `webViewGotFocus` — DW-225 (6); WebView2 i tak odpada, a WPF nie ma WebView2.
+- `[reject]` (edge-case-hunter) LL hook zdjęty po `LowLevelHooksTimeout` daje stary `pt` — dowód M5 ma rogi ±0 px i trzy różne cele `outside` równe `pt`, czego stary `pt` by nie dał; brak kosztu do odroczenia.
+- `[reject]` (edge-case-hunter) `OnWebMessage` rzuca przy zniekształconej wiadomości — wiadomości wysyła tylko własny `panel.html`, a `errors` przebiegu są puste; WebView2 odpadł i nie trafia do produktu.
+- `[reject]` (edge-case-hunter) `Descendants` liczy procesy z ponownie użytym PID rodzica — w dowodzie 6 dzieci to `msedgewebview2` środowiska sondy; technika i tak odpada na M4, a liczba nie wpływa na wybór.
+
+Sprawdzone bez ustalenia (verification-gap): prototyp nie wpływa na `dotnet test` — projekt nie jest w `MediaStation.slnx`, a jedyny test skanujący `tools/**/*.csproj` (brak Playwright) przechodzi.
+
+Łatki zmieniają tylko tekst (AD-9 „Pomiar”, DW-11, DW-40, DW-220, DW-221, DW-222, nowy DW-225, ten plan). Prototyp i wyniki są bez zmian, więc stary pomiar dalej jest dowodem i nowy przebieg na żywej maszynie nie był potrzebny.
+
+Weryfikacja po łatkach (UM760):
+- `git diff HEAD -- tools _bmad-output/initiative-mediastation-mvp/architecture-mediastation/probes` → pusto.
+- `dotnet build tools/osk-overlay-probe/osk-overlay-probe.csproj -c Release` → 0 ostrzeżeń, 0 błędów.
+- `node --check tools/osk-overlay-probe/run.mjs` → 0.
+- `git grep -n "czeka na architekturę\|Winston wybiera"` w architekturze → pusto.
+- Merge check `dotnet test` → 3016 passed, 0 failed, 0 skipped. Inne merge checks nie dotyczą: gałąź nie zmienia `web/` ani `tools/*.ps1`.
+- `git diff master HEAD -- deferred-work.md` → same dodania; DW-223 i DW-224 jak na `master`.
 
 ## Design Notes
 
