@@ -3,7 +3,7 @@ title: 'Tracer: OSK nad wyszukiwarką Netflixa wpisuje litery D-padem'
 type: 'feature'
 ticket: '4'
 created: '2026-11-13'
-status: 'built'
+status: done
 baseline_revision: '51f7c846faa57e7af142a5a94f2cfa30f07f5be4'
 route: 'full'
 route_source: 'auto'
@@ -234,3 +234,5 @@ Sesja „Review 8.4” (2026-11-13 (auto)), ran on UM760 (MEDIASTATION / F7BSI /
 - `tools/check-osk-netflix.ps1`: kod 0, PASS (dowody `osk-netflix-evidence-20261113-223557`; pokazania okna `queued 0 ms`, `visible 5-13 ms`, `result completed` w kroku 2 i trzech rundach Home).
 - `tools/check-netflix-dpad.ps1`: kod 0, kroki 1-17, PASS (dowody `netflix-dpad-evidence-20261113-223719`; nowe asercje przejścia do pola wykonały się 9 razy bez problemu, 11g2 `osk active: handled`, `osk closed: handled`, zero `pageOskDropped`).
 - `tools/check-netflix-pause.ps1`: jeden przebieg, **kod 1** (dowody `netflix-pause-evidence-20261113-224243`): 6 problemów, wszystkie w kroku 9b (`closeResolved timeout`, brak `pageHello`/`pageScreen`/`pageCloseReady`, 3000 ms, „closeResolved timeout x2”); kroki 1-9a, 9c, 9d i reszta zielone. Bramka kryterium odbioru 8.4 nie jest spełniona; decyzja o przebiegu bazowym z `master` należy do Build leada.
+
+**Decyzja Build leada (2026-11-14 (auto), „Build lead: epic-osk (2)”, UM760 MEDIASTATION / F7BSI / EliteMini Series).** Przebieg bazowy `tools/check-netflix-pause.ps1` z `master` `51f7c84` (sesja „Check: pauza z master (DW-230)”, dowody `netflix-pause-evidence-20261113-225317`) na tym samym tytule też kończy się kodem 1, a 6 problemów jest wyłącznie w kroku 9b. Wada kroku 9b nie pochodzi więc z 8.4. W tym wpisie krok 9b `tools/check-netflix-pause.ps1` jest wyłączony z werdyktu jako znany czerwony krok z DW-230, a pozostałe kroki (1–9a, 9c, 9d i dalsze) są zielone w obu przebiegach z gałęzi. Przed scaleniem kontrole z `merge_checks` przeszły w worktree: `dotnet test` 3218/3218, w `web/` `npm run contracts` i `npm test` 1970/1970, cztery skrypty werdyktu D-pada z kodem 0, a `check-checks-module.ps1` i `check-run-entries.ps1` z kodem 0 w PowerShell 5.1 i w pwsh 7. Scalenie: `9de32d3`.
