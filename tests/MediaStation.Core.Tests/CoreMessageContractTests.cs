@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MediaStation.Core.Contracts;
@@ -678,7 +679,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "showOsk", "hideOsk", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -768,12 +769,55 @@ public class CoreMessageContractTests
     [InlineData(typeof(SendPagePause), "AdoptionPending")]
     [InlineData(typeof(SendPagePrepareClose), "AppFailed")]
     [InlineData(typeof(SendPagePrepareClose), "AdoptionPending")]
+    [InlineData(typeof(SendPageOsk), "Active")]
+    [InlineData(typeof(SendPageOsk), "AdoptionPending")]
     public void Page_command_flags_have_no_default_value(Type command, string name)
     {
         var parameter = Assert.Single(command.GetConstructors().Single().GetParameters(), p => p.Name == name);
 
         Assert.Equal(typeof(bool), parameter.ParameterType);
         Assert.False(parameter.HasDefaultValue);
+    }
+
+    /// <summary>
+    /// Ticket 8.4 (DW-112, AD-16): every <c>SendPage*</c> record of the registry carries the required <c>adoptionPending</c> flag, with no default in C#,
+    /// so a new sender cannot fall back to a level silently; a new <c>SendPage*</c> record that forgets it fails here.
+    /// </summary>
+    [Fact]
+    public void Every_send_page_record_has_a_required_adoption_pending_flag_without_a_default()
+    {
+        var records = MessageTypes.All.Where(type => type.Name.StartsWith("SendPage", StringComparison.Ordinal)).ToArray();
+
+        Assert.Equal(
+            ["SendPageAction", "SendPageBack", "SendPageOsk", "SendPagePause", "SendPagePrepareClose"],
+            records.Select(type => type.Name).Order(StringComparer.Ordinal));
+        foreach (var record in records)
+        {
+            var parameter = Assert.Single(record.GetConstructors().Single().GetParameters(), p => p.Name == "AdoptionPending");
+            Assert.Equal(typeof(bool), parameter.ParameterType);
+            Assert.False(parameter.HasDefaultValue, record.Name);
+            Assert.NotNull(record.GetProperty("AdoptionPending")!.GetCustomAttribute<System.Text.Json.Serialization.JsonRequiredAttribute>());
+            Assert.Contains("adoptionPending", Strings(Schema(ContractJson.SchemaFileName(record))["required"]));
+
+            // The contract rejects the envelope without the flag.
+            var withoutFlag = $$$"""{"v":1,"type":"{{{MessageTypes.NameOf(record)}}}","payload":{"cmdId":1,"appId":"netflix","active":true,"key":"ok","appFailed":false}}""";
+            Assert.Throws<JsonException>(() => ContractJson.DeserializeEnvelope<Command>(withoutFlag));
+        }
+    }
+
+    [Fact]
+    public void Send_page_osk_command_envelope_round_trips()
+    {
+        var shown = new SendPageOsk(9, "netflix", Active: true, AdoptionPending: false);
+        var hidden = new SendPageOsk(10, "netflix", Active: false, AdoptionPending: true);
+
+        var shownJson = ContractJson.SerializeEnvelope<Command>(shown);
+        var hiddenJson = ContractJson.SerializeEnvelope<Command>(hidden);
+
+        Assert.Equal("""{"v":1,"type":"sendPageOsk","payload":{"cmdId":9,"appId":"netflix","active":true,"adoptionPending":false}}""", shownJson);
+        Assert.Equal("""{"v":1,"type":"sendPageOsk","payload":{"cmdId":10,"appId":"netflix","active":false,"adoptionPending":true}}""", hiddenJson);
+        Assert.Equal(shown, ContractJson.DeserializeEnvelope<Command>(shownJson));
+        Assert.Equal(hidden, ContractJson.DeserializeEnvelope<Command>(hiddenJson));
     }
 
     [Fact]
@@ -1057,6 +1101,7 @@ public class CoreMessageContractTests
                 "send-osk-action.schema.json",
                 "send-page-action.schema.json",
                 "send-page-back.schema.json",
+                "send-page-osk.schema.json",
                 "send-page-pause.schema.json",
                 "send-page-prepare-close.schema.json",
                 "set-input-routing.schema.json",
@@ -1206,6 +1251,7 @@ public class CoreMessageContractTests
     [InlineData("page-back-answered.schema.json", "PageBackAnswered", "appId,cmdId,handled")]
     [InlineData("page-back-result.schema.json", "PageBackResult", "handled")]
     [InlineData("send-page-pause.schema.json", "SendPagePause", "cmdId,appId,adoptionPending")]
+    [InlineData("send-page-osk.schema.json", "SendPageOsk", "cmdId,appId,active,adoptionPending")]
     [InlineData("send-page-prepare-close.schema.json", "SendPagePrepareClose", "cmdId,appId,appFailed,adoptionPending")]
     [InlineData("page-close-ready.schema.json", "PageCloseReady", "appId,cmdId")]
     [InlineData("page-prepare-close-dropped.schema.json", "PagePrepareCloseDropped", "appId,cmdId,reason")]

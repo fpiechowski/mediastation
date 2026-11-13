@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
@@ -16,7 +17,7 @@ namespace MediaStation.App.Platform.Window;
 /// nigdy nie woła Win32. Wątek ma własną pętlę komunikatów (kolejka wątku jest potrzebna do <c>AttachThreadInput</c>)
 /// i wykonuje komendy przez <see cref="WindowCommandExecutor"/>. Wyjątki są łapane na granicy (AD-4).
 /// </summary>
-internal sealed class Win32WindowManagerPort : IWindowManagerPort, IDisposable
+internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVisibility, IDisposable
 {
     /// <summary>
     /// Okres sondy foreground (DW-61). Na bezczynnym wątku WindowManagera i bez blokady oceny cicha zmiana jest oceniona po
@@ -31,6 +32,8 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IDisposable
     private readonly ILog _log;
     private readonly WindowCommandExecutor _executor;
     private readonly ConcurrentQueue<WindowCommand> _queue = new();
+    private readonly OskWindowExecutor _oskExecutor;
+    private readonly ConcurrentQueue<OskVisibilityRequest> _oskQueue = new();
     private readonly ManualResetEventSlim _threadReady = new(initialState: false);
     private readonly Thread _thread;
     private long _shellHwnd;
@@ -50,8 +53,10 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IDisposable
 
         _log = log;
         _post = post;
+        var api = new Win32WindowApi();
+        _oskExecutor = new OskWindowExecutor(api, log);
         _executor = new WindowCommandExecutor(
-            new Win32WindowApi(),
+            api,
             log,
             post,
             () => Interlocked.Read(ref _shellHwnd) is var shell and not 0 ? shell : null);
@@ -102,6 +107,42 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IDisposable
                 FailQueued();
             }
             else if (_ready)
+            {
+                PInvoke.PostThreadMessage(_threadId, PInvoke.WM_APP, default, default);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(WindowCommandExecutor.Src, "windowCommandQueueFailed", ex);
+        }
+    }
+
+    /// <summary>
+    /// Queues showing the keyboard window (AD-9, AD-15): the <c>window-manager</c> thread runs <see cref="OskWindowExecutor.Show"/>. Does not block on Win32
+    /// and does not throw; a dead or not started port logs a warning (the keyboard commands have no <see cref="CommandFailed"/>, AD-4).
+    /// </summary>
+    public void ShowOsk(long hwnd, long showId) => EnqueueOsk(new OskVisibilityRequest(true, hwnd, showId, Stopwatch.GetTimestamp()));
+
+    /// <summary>Queues hiding the keyboard window; see <see cref="ShowOsk"/>.</summary>
+    public void HideOsk(long hwnd, long showId) => EnqueueOsk(new OskVisibilityRequest(false, hwnd, showId, Stopwatch.GetTimestamp()));
+
+    private void EnqueueOsk(OskVisibilityRequest request)
+    {
+        try
+        {
+            if (_dead || _disposed || !_started)
+            {
+                _log.Warn(WindowCommandExecutor.Src, request.Show ? "oskWindowShown" : "oskWindowHidden", new Dictionary<string, object?>
+                {
+                    ["showId"] = request.ShowId,
+                    ["hwnd"] = request.Hwnd,
+                    ["result"] = ErrorCode.Unexpected.ToString(),
+                });
+                return;
+            }
+
+            _oskQueue.Enqueue(request);
+            if (_ready && !_dead)
             {
                 PInvoke.PostThreadMessage(_threadId, PInvoke.WM_APP, default, default);
             }
@@ -244,5 +285,21 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IDisposable
         {
             _executor.Execute(command);
         }
+
+        while (_oskQueue.TryDequeue(out var request))
+        {
+            if (request.Show)
+            {
+                var queuedMs = (long)Stopwatch.GetElapsedTime(request.EnqueuedAt).TotalMilliseconds;
+                _oskExecutor.Show(request.Hwnd, request.ShowId, queuedMs);
+            }
+            else
+            {
+                _oskExecutor.Hide(request.Hwnd, request.ShowId);
+            }
+        }
     }
+
+    /// <summary>One request of the keyboard window's visibility, with the moment it was queued (for <c>queuedMs</c> of the entry).</summary>
+    private readonly record struct OskVisibilityRequest(bool Show, long Hwnd, long ShowId, long EnqueuedAt);
 }

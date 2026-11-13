@@ -53,7 +53,6 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Audio\ProcessTreeMatcher.cs" Link="App\ProcessTreeMatcher.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\ForegroundReporter.cs" Link="App\ForegroundReporter.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\LogWindowManagerPort.cs" Link="App\LogWindowManagerPort.cs" />
-    <Compile Include="..\..\src\MediaStation.App\Platform\Window\LogOskPort.cs" Link="App\LogOskPort.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowInfo.cs" Link="App\WindowInfo.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\IWindowApi.cs" Link="App\IWindowApi.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowTreePicker.cs" Link="App\WindowTreePicker.cs" />
@@ -71,6 +70,7 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Session.cs" Link="App\BrowserHost.Session.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Transport.cs" Link="App\BrowserHost.Transport.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.TrustedKeys.cs" Link="App\BrowserHost.TrustedKeys.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.TextSink.cs" Link="App\BrowserHost.TextSink.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\CdpSession.cs" Link="App\CdpSession.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\CdpTargets.cs" Link="App\CdpTargets.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserVersion.cs" Link="App\BrowserVersion.cs" />
@@ -84,6 +84,15 @@
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellMessageGate.cs" Link="App\ShellMessageGate.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellNavigationPolicy.cs" Link="App\ShellNavigationPolicy.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellOutbox.cs" Link="App\ShellOutbox.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\ActionAge.cs" Link="App\ActionAge.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\OskPlacement.cs" Link="App\OskPlacement.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\Win32ForegroundLookup.cs" Link="App\Win32ForegroundLookup.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\OskPanelModel.cs" Link="App\OskPanelModel.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\OskPanelController.cs" Link="App\OskPanelController.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\IOskWindowVisibility.cs" Link="App\IOskWindowVisibility.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\OskWindowExecutor.cs" Link="App\OskWindowExecutor.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowOskPort.cs" Link="App\WindowOskPort.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\MissingWebTextSink.cs" Link="App\MissingWebTextSink.cs" />
   </ItemGroup>
 
   <ItemGroup>

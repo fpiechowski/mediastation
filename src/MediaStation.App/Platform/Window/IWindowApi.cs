@@ -13,6 +13,12 @@ internal enum WindowShow
 
     /// <summary>Minimalizacja bez aktywacji (<c>SW_SHOWMINNOACTIVE</c>); nigdy <c>SW_HIDE</c> (AD-5).</summary>
     MinimizeNoActivate,
+
+    /// <summary>
+    /// Schowanie okna (<c>SW_HIDE</c>), tylko dla okna OSK MediaStation (AD-9, ticket 8.4): okno jest nasze, nie ma paska zadań ani procesu do utrzymania.
+    /// Okna przeglądarki ta wartość nie dotyczy (AD-5).
+    /// </summary>
+    HideOsk,
 }
 
 /// <summary>Okno najwyższego poziomu i PID jego procesu; <c>(0, 0)</c>, gdy brak okna.</summary>
@@ -38,6 +44,12 @@ internal interface IWindowApi
 
     /// <summary>Zleca postawienie okna na szczycie Z-order (asynchroniczne <c>SetWindowPos</c>, bez ruchu i zmiany rozmiaru).</summary>
     bool RaiseAsync(long hwnd);
+
+    /// <summary>
+    /// Pokazuje okno OSK bez aktywacji i na wierzchu (AD-9): <c>SetWindowPos(HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+    /// SWP_NOOWNERZORDER | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS)</c>. Nigdy <c>SW_SHOW</c>, <c>SetForegroundWindow</c> ani <c>SetActiveWindow</c>.
+    /// </summary>
+    bool ShowOskWindow(long hwnd);
 
     /// <summary>Bezpośrednie <c>SetForegroundWindow</c>.</summary>
     bool SetForeground(long hwnd);

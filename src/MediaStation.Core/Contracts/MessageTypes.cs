@@ -28,6 +28,7 @@ public static class MessageTypes
         typeof(SendPageBack),
         typeof(SendPagePause),
         typeof(SendPagePrepareClose),
+        typeof(SendPageOsk),
         typeof(ShowOsk),
         typeof(HideOsk),
         typeof(SendOskAction),

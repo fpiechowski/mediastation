@@ -671,6 +671,8 @@ public class DevHarnessHostPortTests
 
         public bool RaiseAsync(long hwnd) => Raised();
 
+        public bool ShowOskWindow(long hwnd) => Raised();
+
         public bool SetForeground(long hwnd) => Raised();
 
         public bool SimulateAlt() => Raised();

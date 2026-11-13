@@ -18,10 +18,14 @@
             `previewModal-closebtn` and OK: 1 s later the ring is on that card without a key, on /search, with no /watch.
          g. On the same /search: up until the ring is on the field, with no `focusin` and no field focus. OK: field focus, `focusin` +1.
         g2. On that field, with results: the last `pageTextFocus` has `active: true`, each entry only `appId` and `active`, each with its
-            `pageTextFocusHandled {ignored: false}`, and the values alternate. The probe delivers `osk {active: true}` with the host's expression and an id of its own:
-            `handled`. 1 s later no ring, the field keeps DOM focus, its computed `caret-color` and `box-shadow` are the token. Screenshot `osk-input-active.png`.
-            `osk {active: false}`: `handled`, no field focus, the ring on the first card of `gallery`, a new `pageTextFocus {active: false}`. Screenshot
-            `osk-closed-results.png`. The `focusin` counter does not move. No OSK window, remote or TV: those are epic-osk's.
+            `pageTextFocusHandled {ignored: false}`, and the values alternate. The product delivered `osk {active: true}` when the keyboard opened
+            (`pageOskDelivered`; before ticket 8.4 the probe sent it): `handled`. 1 s later no ring, the field keeps DOM focus, its computed `caret-color` and `box-shadow` are the token. Screenshot `osk-input-active.png`.
+            `osk {active: false}`, sent by the product on Back: `handled`, no field focus, the ring on the first card of `gallery`, a new `pageTextFocus {active: false}`. Screenshot
+            `osk-closed-results.png`. The `focusin` counter does not move. Both deliveries are counted from a baseline taken right
+            before the OK of 11g (exactly one `active: true`, no `active: false`) and right before the Back (exactly one `active: false`).
+            Since ticket 8.4 the OSK window is the product's: the remote's Back closes it, and the keys of 11c to 11h that are meant for the
+            page wait until it is closed. (Step 13c, in steps-12-13-errors-back.ps1, does the same: it closes the keyboard of a late autofocus
+            or of OK on the field with Back before the Back that leaves /search, and no longer asserts "no ring" after it.)
          h. Probe: `Page.navigate` to /search with the same letter, a new document, the recorder installed again. 3 s after its first
             `pageScreen` the field has no focus and there is no ring; the first down sets the ring on the first card of
             `gallery`. Then back to /browse. A field focus that Netflix gives only after that first `pageScreen` is no problem
@@ -31,12 +35,68 @@
 #>
 if ($MyInvocation.InvocationName -ne '.') { throw 'steps-11-search.ps1 is dot-sourced by tools/check-netflix-dpad.ps1; run that script.' }
 
-function Send-PageOsk {
-    # Step 11g2: the host's expression (AD-7), because nothing in the product sends `osk` before epic-osk. The literal is the envelope's text as a JS string.
-    param([string]$Id, [bool]$Active)
-    $text = '{{"v":1,"type":"osk","id":"{0}","payload":{{"active":{1}}}}}' -f $Id, $Active.ToString().ToLowerInvariant()
-    $literal = $text | ConvertTo-Json -Compress
-    return Invoke-PageEvaluate -Expression "(()=>{const d={json:$literal,result:null};window.dispatchEvent(new CustomEvent('__msDeliver',{detail:d}));return d.result;})()"
+function Get-OskOpen {
+    # Ticket 8.4: the keyboard of the product is open when the log has more `oskOpened` than `oskClosed`.
+    param($App)
+    return (Get-Count -App $App -Msg 'oskOpened') -gt (Get-Count -App $App -Msg 'oskClosed')
+}
+
+function Press-OskKey {
+    # One key while the keyboard is open: the product's panel takes it (one new `oskActionApplied`) and the page sees nothing. Returns the entry.
+    param($App, [string]$Key, [string]$Step)
+    $before = Get-Count -App $App -Msg 'oskActionApplied'
+    Note "injected $Key, $Step"
+    Send-Key -Vk $vks[$Key]
+    if (-not (Wait-For -Seconds 3 -Condition { (Get-Count -App $App -Msg 'oskActionApplied') -gt $before })) { Problem "${Step}: no oskActionApplied within 3 s of $Key"; return $null }
+    Start-Sleep -Milliseconds 120
+    return @(Get-RunEntries -ProcessId $App.Id -Msg 'oskActionApplied' | Select-Object -Skip $before)[0]
+}
+
+function Wait-OskOpen {
+    # OK on the field gave it focus, so the page said `textFocus {active: true}` and the product opened the keyboard (AD-9): `oskOpened` and `pageOskDelivered {active: true}`.
+    param($App, [int]$OpenedBefore, [int]$DeliveredBefore, [string]$Step)
+    if (-not (Wait-For -Seconds 4 -Condition { (Get-Count -App $App -Msg 'oskOpened') -gt $OpenedBefore })) { Problem "${Step}: no oskOpened within 4 s of OK on the field"; return }
+    if (-not (Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $App.Id -Msg 'pageOskDelivered' | Select-Object -Skip $DeliveredBefore | Where-Object { $_.data.active -eq $true }).Count -ge 1 })) { Problem "${Step}: no pageOskDelivered {active: true} within 4 s" }
+    Start-Sleep -Milliseconds 700
+}
+
+function Close-OskByBack {
+    # The remote's Back with the keyboard open closes it (`oskClosed back`) and the product tells the page (`pageOskDelivered {active: false}`); the page then lets the field go and puts the ring on the results, or on the rows.
+    param($App, [string]$Step)
+    $closedBefore = Get-Count -App $App -Msg 'oskClosed'
+    $deliveredBefore = Get-Count -App $App -Msg 'pageOskDelivered'
+    [void](Press-OskKey -App $App -Key 'back' -Step $Step)
+    if (-not (Wait-For -Seconds 4 -Condition { (Get-Count -App $App -Msg 'oskClosed') -gt $closedBefore })) { Problem "${Step}: no oskClosed within 4 s of Back"; return }
+    $last = @(Get-RunEntries -ProcessId $App.Id -Msg 'oskClosed' | Select-Object -Skip $closedBefore)[0]
+    if ([string]$last.data.reason -cne 'back') { Problem "${Step}: oskClosed reason $($last.data.reason), expected back" }
+    if (-not (Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $App.Id -Msg 'pageOskDelivered' | Select-Object -Skip $deliveredBefore | Where-Object { $_.data.active -eq $false }).Count -ge 1 })) { Problem "${Step}: no pageOskDelivered {active: false} within 4 s" }
+    Start-Sleep -Milliseconds 1000
+}
+
+function Walk-RingToField {
+    # Up to the header and right to the search field, as the remote does; the ring ends on the field with no focus in it.
+    param($App, [string]$Step)
+    $state = Get-State
+    $guard = 0
+    while ($state.inNav -ne $true -and $guard -lt 12) {
+        $state = Press-Arrow -App $App -Key 'up'
+        $guard++
+    }
+    $guard = 0
+    while ($state.uia -cne $FieldUia -and $guard -lt 12) {
+        $state = Press-Arrow -App $App -Key 'right'
+        $guard++
+    }
+    if ($state.uia -cne $FieldUia) { throw "${Step}: the ring did not reach the field, it is on $($state.uia), so OK is not pressed" }
+    return $state
+}
+
+function Assert-OskOpenState {
+    # The field has DOM focus and the keyboard is open: no ring (input-active), the focus counter moved only by the OK.
+    param([object]$State, [string]$Step)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Step; state = $State })
+    if ($State.ringCount -ne 0) { Problem "${Step}: $($State.ringCount) rings with the keyboard open" }
+    if ($State.activeIsField -ne $true) { Problem "${Step}: the field lost its DOM focus" }
 }
 
 function Assert-TextFocusEntries {
@@ -122,53 +182,54 @@ Save-Evidence -Stage 'ring-search-icon' -Window $window
 
 # c. OK on the icon: Netflix itself gives the field its focus.
 $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+$oskOpenedBefore = Get-Count -App $app -Msg 'oskOpened'
+$oskDeliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
 Note 'injected ok on the search icon'
 $okAt = [System.Diagnostics.Stopwatch]::StartNew()
 Send-Key -Vk $vks['ok']
-$entered = Wait-For -Seconds 1 -Condition { $probe = Get-State; $probe.fieldVisible -eq $true -and $probe.uia -ceq $FieldUia -and $probe.activeIsField -eq $true }
+$entered = Wait-For -Seconds 1 -Condition { $probe = Get-State; $probe.fieldVisible -eq $true -and $probe.activeIsField -eq $true }
 $fieldMs = $okAt.ElapsedMilliseconds
 Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'search-icon-ok'
+Wait-OskOpen -App $app -OpenedBefore $oskOpenedBefore -DeliveredBefore $oskDeliveredBefore -Step 'search-icon-ok'
 $state = Get-State
-Assert-Ring -State $state -Step 'search-icon-ok'
+# Ticket 8.4 changed this assertion: the ring on the field gave way to `input-active`, because the keyboard opens on the field's focus.
+Assert-OskOpenState -State $state -Step 'search-icon-ok'
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'search-icon-ok'; entered = $entered; ms = $fieldMs })
-if (-not $entered) { Problem "search icon: within 1 s no visible field with the ring and focus: visible $($state.fieldVisible), ring $($state.uia), focus $($state.activeIsField)" }
+if (-not $entered) { Problem "search icon: within 1 s no visible field with focus: visible $($state.fieldVisible), focus $($state.activeIsField)" }
 $focusin++
 Assert-Focusin -State $state -Expected $focusin -Step 'search-icon-ok'
-if ($state.ringInsideNav -ne $true) { Problem 'search field: the ring does not fit inside the sticky header' }
 if ($state.iconVisible -eq $true) { Problem 'search field: the icon is visible next to the open field' }
 Save-Evidence -Stage 'ring-search-field' -Window $window
 
-# d. Out of the field and back in.
-$state = Press-Arrow -App $app -Key 'down'
-Assert-Ring -State $state -Step 'field-down'
-if ($state.activeIsField -eq $true) { Problem 'field-down: the field still has focus' }
-if ($state.inNav -eq $true) { Problem "field-down: the ring is still in the header, on $($state.uia)" }
-Assert-Focusin -State $state -Expected $focusin -Step 'field-down'
-$state = Press-Arrow -App $app -Key 'up'
+# d. Out of the field and back in. Ticket 8.4: the keyboard is open on the field, so the first key that leaves it is Back, which closes the keyboard; the page lets the field go.
+Close-OskByBack -App $app -Step 'field-back'
+$state = Get-State
+Assert-Ring -State $state -Step 'field-back'
+if ($state.activeIsField -eq $true) { Problem 'field-back: the field still has focus after the keyboard closed' }
+Assert-Focusin -State $state -Expected $focusin -Step 'field-back'
+$state = Walk-RingToField -App $app -Step 'field'
 Assert-Ring -State $state -Step 'field-up'
-$guard = 0
-while ($state.uia -cne $FieldUia -and $guard -lt 10) {
-    $state = Press-Arrow -App $app -Key 'right'
-    Assert-Ring -State $state -Step ('field-right-{0}' -f $guard)
-    $guard++
-}
-if ($state.uia -cne $FieldUia) { throw "field: the ring did not come back to the field, it is on $($state.uia)" }
 if ($state.activeIsField -eq $true) { Problem 'field-up: a ring on the field gave it focus' }
 Assert-Focusin -State $state -Expected $focusin -Step 'field-up'
 $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+$oskOpenedBefore = Get-Count -App $app -Msg 'oskOpened'
+$oskDeliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
 Note 'injected ok on the search field'
 Send-Key -Vk $vks['ok']
 if (-not (Wait-For -Seconds 1 -Condition { (Get-State).activeIsField -eq $true })) { Problem 'field-ok: OK on the field gave it no focus within 1 s' }
 Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'field-ok'
+Wait-OskOpen -App $app -OpenedBefore $oskOpenedBefore -DeliveredBefore $oskDeliveredBefore -Step 'field-ok'
 $state = Get-State
-Assert-Ring -State $state -Step 'field-ok'
+Assert-OskOpenState -State $state -Step 'field-ok'
 $focusin++
 Assert-Focusin -State $state -Expected $focusin -Step 'field-ok'
 
-# e. The probe types, as the OSK of a later epic will. One letter, which stays out of the evidence.
+# e. The keyboard types, with the D-pad (ticket 8.4; before it the probe typed with `Input.insertText`). The focus starts on q: down onto a, OK. One letter, which stays out of the evidence.
 $screensBefore = Get-Count -App $app -Msg 'pageScreen'
-Note 'probe: one letter into the field'
-Invoke-ProbeCommand -Method 'Input.insertText' -Parameters @{ text = $ProbeLetter }
+Note 'keyboard: one letter into the field'
+[void](Press-OskKey -App $app -Key 'down' -Step 'type')
+$typedEntry = Press-OskKey -App $app -Key 'ok' -Step 'type'
+if ($null -ne $typedEntry -and $typedEntry.data.typed -ne $true) { Problem 'typed: OK on the key typed nothing' }
 $results = Wait-For -Seconds 8 -Condition { $probe = Get-State; $probe.onSearch -eq $true -and $probe.galleryCards -gt 0 }
 $state = Get-State
 # No cards says nothing about the driver, but cards on /search without its screen do.
@@ -178,7 +239,10 @@ if (-not $results) { Stop-NotApplicable "no results after typing within 8 s: on 
 if (-not $searchScreen) { Problem 'typed: cards on /search, but no pageScreen search within 8 s' }
 if ($state.galleryLines -lt 2) { Stop-NotApplicable "the results have $($state.galleryLines) line, so the walk between lines cannot run" }
 
-# f. Over the suggestions into the results.
+# f. Over the suggestions into the results. Ticket 8.4: Back closes the keyboard and the page puts the ring on the results; the walk to the field and the way down from it are the old ones.
+Close-OskByBack -App $app -Step 'results-back-keyboard'
+$state = Walk-RingToField -App $app -Step 'results-field'
+Assert-Ring -State $state -Step 'results-field'
 $suggestionsOnPage = [int]$state.suggestions
 $stoppedOnSuggestions = $false
 $guard = 0
@@ -267,19 +331,25 @@ while ($state.uia -cne $FieldUia -and $guard -lt 10) {
 if ($state.uia -cne $FieldUia) { throw "search-field: the ring did not reach the field, it is on $($state.uia), so OK is not pressed" }
 if ($state.activeIsField -eq $true) { Problem 'search-field: a ring on the field gave it focus' }
 $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+$oskOpenedBefore = Get-Count -App $app -Msg 'oskOpened'
+$oskDeliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
 Note 'injected ok on the search field on /search'
 Send-Key -Vk $vks['ok']
 if (-not (Wait-For -Seconds 1 -Condition { (Get-State).activeIsField -eq $true })) { Problem 'search-field-ok: OK on the field gave it no focus within 1 s' }
 Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'search-field-ok'
+Wait-OskOpen -App $app -OpenedBefore $oskOpenedBefore -DeliveredBefore $oskDeliveredBefore -Step 'search-field-ok'
 $state = Get-State
-Assert-Ring -State $state -Step 'search-field-ok'
+Assert-OskOpenState -State $state -Step 'search-field-ok'
 $focusin++
 Assert-Focusin -State $state -Expected $focusin -Step 'search-field-ok'
 
 # g2. textFocus and osk{active}, on the field with DOM focus above the results.
 Assert-TextFocusEntries -App $app -Active $true -Step 'textfocus-field'
 $factsBefore = Get-Count -App $app -Msg 'pageTextFocus'
-$deliveredOpen = Send-PageOsk -Id 'dpad-check-osk-1' -Active $true
+# The keyboard opened by OK on the field above, and the product delivered `osk {active: true}` itself: its host entry is the delivery's result.
+# Only the deliveries since the OK of 11g (`$oskDeliveredBefore`): exactly one `active: true` and no `active: false`, so the entries of 11c and 11d do not count.
+$openDeliveries = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageOskDelivered' | Select-Object -Skip $oskDeliveredBefore)
+$deliveredOpen = if (@($openDeliveries | Where-Object { $_.data.active -eq $true }).Count -eq 1 -and @($openDeliveries | Where-Object { $_.data.active -eq $false }).Count -eq 0) { 'handled' } else { 'none' }
 Start-Sleep -Seconds 1
 $state = Get-State
 $fieldStyle = (Invoke-PageEvaluate -Expression $FieldStyleExpression) | ConvertFrom-Json
@@ -295,8 +365,11 @@ Assert-Focusin -State $state -Expected $focusin -Step 'osk-open'
 if ((Get-Count -App $app -Msg 'pageTextFocus') -ne $factsBefore) { Problem 'osk-open: a new pageTextFocus with the OSK open' }
 Save-Evidence -Stage 'osk-input-active' -Window $window
 
-$deliveredClose = Send-PageOsk -Id 'dpad-check-osk-2' -Active $false
-Start-Sleep -Seconds 1
+# The remote's Back closes the keyboard and the product sends `osk {active: false}` (before ticket 8.4 the probe did).
+$oskCloseDeliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+Close-OskByBack -App $app -Step 'osk-close'
+$closeDeliveries = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageOskDelivered' | Select-Object -Skip $oskCloseDeliveredBefore)
+$deliveredClose = if ($closeDeliveries.Count -eq 1 -and $closeDeliveries[0].data.active -eq $false) { 'handled' } else { 'none' }
 $state = Get-State
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'osk-closed'; delivered = $deliveredClose; state = $state })
 Note ("osk closed: {0}, ring on line {1}, column {2}, in gallery {3}, field focus {4}" -f $deliveredClose, $state.line, $state.column, $state.inGallery, $state.activeIsField)
@@ -326,10 +399,21 @@ Note ("fresh /search after 3 s: field focus {0}, late autofocus {1}, rings {2}, 
 if ($state.activeIsField -eq $true -and -not $lateAutofocus) { Problem 'fresh-search: the field has focus 3 s after the first pageScreen, without a key and without a pageTextFocus {active: true} after it' }
 if ($state.ringCount -ne 0) { Problem "fresh-search: $($state.ringCount) rings without a key" }
 if ($state.galleryCards -lt 1) { Stop-NotApplicable 'no results on the new /search document' }
-$state = Press-Arrow -App $app -Key 'down'
-Assert-Ring -State $state -Step 'fresh-search-down'
-if ($state.line -ne 0 -or $state.column -ne 0) { Problem "fresh-search-down: the first key put the ring on line $($state.line), column $($state.column), expected the first result" }
-if ($state.activeIsField -eq $true) { Problem 'fresh-search-down: the field has focus' }
+if (Get-OskOpen -App $app) {
+    # Ticket 8.4 (R1): the late autofocus opened the keyboard by itself, so the first key goes to it; Back closes it and the ring is on the first result.
+    if (-not $lateAutofocus) { Problem 'fresh-search: the keyboard is open without a late autofocus' }
+    Close-OskByBack -App $app -Step 'fresh-search-back'
+    $state = Get-State
+    Assert-Ring -State $state -Step 'fresh-search-back'
+    if ($state.line -ne 0 -or $state.column -ne 0) { Problem "fresh-search-back: the ring is on line $($state.line), column $($state.column), expected the first result" }
+    if ($state.activeIsField -eq $true) { Problem 'fresh-search-back: the field has focus' }
+}
+else {
+    $state = Press-Arrow -App $app -Key 'down'
+    Assert-Ring -State $state -Step 'fresh-search-down'
+    if ($state.line -ne 0 -or $state.column -ne 0) { Problem "fresh-search-down: the first key put the ring on line $($state.line), column $($state.column), expected the first result" }
+    if ($state.activeIsField -eq $true) { Problem 'fresh-search-down: the field has focus' }
+}
 
 # Back to a page of cards, which Home expects.
 Assert-PageSilent -Step 'before-back-to-browse'

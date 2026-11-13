@@ -89,6 +89,12 @@ public class WindowCommandExecutorTests
             return ShowResult;
         }
 
+        public bool ShowOskWindow(long hwnd)
+        {
+            Calls.Add("showOsk");
+            return true;
+        }
+
         public bool RaiseAsync(long hwnd)
         {
             Calls.Add("raise");
@@ -442,6 +448,8 @@ public class WindowCommandExecutorTests
         public bool ShowAsync(long hwnd, WindowShow show) => false;
 
         public bool RaiseAsync(long hwnd) => false;
+
+        public bool ShowOskWindow(long hwnd) => false;
 
         public bool SetForeground(long hwnd) => false;
 

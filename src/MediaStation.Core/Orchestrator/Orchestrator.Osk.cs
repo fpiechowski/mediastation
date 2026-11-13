@@ -63,6 +63,13 @@ public sealed partial class Orchestrator
     private sealed record OskSession(long ShowId, string AppId);
 
     /// <summary>
+    /// The page of a <c>web</c> app learns about the keyboard (AD-7, AD-9; ticket 8.4, DW-112): <see cref="SendPageOsk"/> with the app's own adoption flag,
+    /// set explicitly like for every <c>SendPage*</c>. A <c>moonlight</c> or <c>native</c> app has no page, so it gets none.
+    /// </summary>
+    private SendPageOsk? PageOsk(AppState app, bool active) =>
+        app.Type == AppType.Web ? new SendPageOsk(NextCmdId(), app.AppId, active, app.AdoptionPending) : null;
+
+    /// <summary>
     /// <c>Keyboard</c> (<c>press</c>) in the <c>app</c> mode (AD-8, AD-9): a <c>web</c> app needs the page's <c>textFocus</c>, <c>moonlight</c> and
     /// <c>native</c> apps need only a known window. Without them nothing is sent and the trace says why.
     /// </summary>
@@ -89,9 +96,14 @@ public sealed partial class Orchestrator
     {
         var showId = ++_showId;
         _osk = new OskSession(showId, app.AppId);
-        return new OrchestratorResult(
-            [new ShowOsk(NextCmdId(), target, showId), Route(InputMode.Osk, app.Type, PointerPolicy.Allowed)],
-            null)
+        var commands = new List<Command> { new ShowOsk(NextCmdId(), target, showId) };
+        if (PageOsk(app, active: true) is { } page)
+        {
+            commands.Add(page);
+        }
+
+        commands.Add(Route(InputMode.Osk, app.Type, PointerPolicy.Allowed));
+        return new OrchestratorResult(commands, null)
         {
             Osk = new OskTrace(OskTraceKind.Opened, showId, app.AppId, reason),
         };
@@ -145,6 +157,11 @@ public sealed partial class Orchestrator
         var osk = _osk!;
         _osk = null;
         var commands = new List<Command> { new HideOsk(NextCmdId(), osk.ShowId) };
+        if (PageOsk(_appsById[osk.AppId], active: false) is { } page)
+        {
+            commands.Add(page);
+        }
+
         if (restoreRouting)
         {
             commands.Add(RouteBeforeOsk(osk));
@@ -164,21 +181,31 @@ public sealed partial class Orchestrator
 
     /// <summary>
     /// Safety net, run once per step after the decision: when the keyboard is open but the mode is no longer <c>osk</c> or its app is no longer in
-    /// <c>Foreground</c> (<see cref="CdpLost"/>, <see cref="ProcessExited"/>, a switch from outside, resume), the step gets <see cref="HideOsk"/> as its
-    /// first command. The mode was already settled by <see cref="Route"/>, so there is no routing here. Returns <c>null</c> when nothing is open or nothing left.
+    /// <c>Foreground</c> (<see cref="CdpLost"/>, <see cref="ProcessExited"/>, a switch from outside, resume), the step gets <see cref="HideOsk"/> (and,
+    /// for a <c>web</c> app, <see cref="SendPageOsk"/> with <c>active: false</c>) as its first commands. The mode was already settled by <see cref="Route"/>,
+    /// so there is no routing here. Returns an empty list when nothing is open or nothing left.
     /// </summary>
-    private HideOsk? CloseOskAfterExit(out OskTrace? trace)
+    private List<Command> CloseOskAfterExit(out OskTrace? trace)
     {
         trace = null;
         if (_osk is not { } osk
             || (_mode == InputMode.Osk && _appsById[osk.AppId].State == AppLifecycleState.Foreground))
         {
-            return null;
+            return [];
         }
 
         _osk = null;
         trace = new OskTrace(OskTraceKind.Closed, osk.ShowId, osk.AppId, OskReasons.Exit);
-        return new HideOsk(NextCmdId(), osk.ShowId);
+        var commands = new List<Command> { new HideOsk(NextCmdId(), osk.ShowId) };
+
+        // A page that is gone (Failed, NotRunning, Stopping) has nobody to tell; the one still alive in the background gets its field back.
+        var app = _appsById[osk.AppId];
+        if (app.State is AppLifecycleState.Foreground or AppLifecycleState.Background && PageOsk(app, active: false) is { } page)
+        {
+            commands.Add(page);
+        }
+
+        return commands;
     }
 
     private static OrchestratorResult IgnoredOsk(string reason, long? showId, string? appId) =>

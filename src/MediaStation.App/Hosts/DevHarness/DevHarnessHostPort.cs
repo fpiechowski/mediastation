@@ -160,6 +160,12 @@ internal sealed class DevHarnessHostPort : IAppHostPort
         ArgumentNullException.ThrowIfNull(command);
     }
 
+    /// <summary>Harness has no transport to a page and the Orchestrator sends this command to <c>web</c> apps only: it stays silent like <see cref="Renew"/>.</summary>
+    public void SendOsk(SendPageOsk command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
     private async Task StopCoreAsync(StopApp command)
     {
         try

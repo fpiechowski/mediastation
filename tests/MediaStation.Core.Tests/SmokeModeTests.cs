@@ -122,6 +122,8 @@ public class SmokeModeTests
         public void SendPause(SendPagePause command) => inner.SendPause(command);
 
         public void SendPrepareClose(SendPagePrepareClose command) => inner.SendPrepareClose(command);
+
+        public void SendOsk(SendPageOsk command) => inner.SendOsk(command);
     }
 
     private static void AssertOneReportBeforeOneShutdown(Run run, int code)
@@ -425,6 +427,10 @@ internal sealed class SmokeTestHost(Action<StartApp>? onStart = null, Action<Sto
     public void SendPrepareClose(SendPagePrepareClose command)
     {
     }
+
+    public void SendOsk(SendPageOsk command)
+    {
+    }
 }
 
 /// <summary>
@@ -522,6 +528,11 @@ internal sealed class SmokeTestPage(Action<IOrchestratorMessage> post, string se
     {
         _commands.Enqueue(command);
         post(new PageCloseReady(command.AppId, command.CmdId));
+    }
+
+    public void SendOsk(SendPageOsk command)
+    {
+        _commands.Enqueue(command);
     }
 
     private void Show(string appId, PageScreenName screen)

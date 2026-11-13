@@ -42,6 +42,9 @@ internal sealed partial class BrowserHost
     /// <summary>Między prefiksem a <c>cmdId</c> w <c>id</c> koperty <c>prepareClose</c> (AD-7).</summary>
     private const string CloseIdInfix = "-c";
 
+    /// <summary>Between the prefix and the <c>cmdId</c> in the <c>id</c> of an <c>osk</c> envelope (AD-7).</summary>
+    private const string OskIdInfix = "-o";
+
     /// <summary>
     /// Dostarcza Action do strony (AD-7), fire-and-forget. Wysyłka startuje na wątku wołającego, bez <c>Task.Run</c>, więc
     /// kolejność wysłania jest kolejnością komend; czekanie na stronę idzie już poza tym wątkiem.
@@ -125,6 +128,25 @@ internal sealed partial class BrowserHost
     }
 
     /// <summary>
+    /// Delivers <c>osk{active}</c> to the page (AD-7, AD-9), fire-and-forget like <see cref="SendAction"/>. An undelivered message is <c>info</c> with
+    /// <c>reason: adoptionPending</c> when <see cref="SendPageOsk.AdoptionPending"/> says the adoption still waits for the page and the page was not
+    /// reached, otherwise a warning; the host takes this only from the command (AD-10, AD-14).
+    /// </summary>
+    public void SendOsk(SendPageOsk command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        try
+        {
+            _ = DeliverOskAsync(command);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "browserCommandFailed", ex, new Dictionary<string, object?> { ["cmdId"] = command.CmdId });
+        }
+    }
+
+    /// <summary>
     /// Wyrażenie transportu z AD-7. <paramref name="json"/> to tekst koperty, a serializacja daje z niego literał stringu JS
     /// (domyślny enkoder zapisuje cudzysłowy jako sekwencje ucieczki Unicode); obiekt zamiast stringu dałby <c>invalid</c> w <c>parseInbound</c>.
     /// </summary>
@@ -196,6 +218,45 @@ internal sealed partial class BrowserHost
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _log.Error(Src, "browserCommandFailed", ex, ActionData(command));
+        }
+    }
+
+    /// <summary>
+    /// Delivery of <c>osk</c>, with the <c>id</c> <c>{prefix}-o{cmdId}</c>; the page answers nothing, so only the delivery result counts. The task never
+    /// ends with an exception, because nobody observes it. No text is involved (AD-9).
+    /// </summary>
+    private async Task DeliverOskAsync(SendPageOsk command)
+    {
+        try
+        {
+            var result = await DeliverAsync(
+                command.AppId,
+                () => PageProtocol.InboundEnvelope(PageProtocol.OskType, $"{_messagePrefix}{OskIdInfix}{command.CmdId}", new PageOsk(command.Active))).ConfigureAwait(false);
+            var data = new Dictionary<string, object?>
+            {
+                ["appId"] = command.AppId,
+                ["cmdId"] = command.CmdId,
+                ["active"] = command.Active,
+            };
+            if (result == "handled")
+            {
+                _log.Info(Src, "pageOskDelivered", data);
+            }
+            else if (ExpectedWhileAdoptionPending(command.AdoptionPending, result))
+            {
+                // The adopted page has not answered yet (AD-14): a missing hello has its own cdpLost on warn.
+                data["reason"] = PageDropReasons.AdoptionPending;
+                _log.Info(Src, "pageOskDropped", data);
+            }
+            else
+            {
+                data["reason"] = result;
+                _log.Warn(Src, "pageOskDropped", data);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "browserCommandFailed", ex, new Dictionary<string, object?> { ["appId"] = command.AppId, ["cmdId"] = command.CmdId });
         }
     }
 

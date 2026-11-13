@@ -232,9 +232,9 @@ public sealed partial class Orchestrator
             result = result with { Commands = [.. leaveCommands, .. result.Commands] };
         }
 
-        if (exitHide is not null)
+        if (exitHide.Count > 0)
         {
-            result = result with { Commands = [exitHide, .. result.Commands], Osk = exitTrace };
+            result = result with { Commands = [.. exitHide, .. result.Commands], Osk = exitTrace };
         }
 
         result = ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult);

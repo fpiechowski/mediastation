@@ -78,13 +78,23 @@ public sealed record SendPagePrepareClose(
     [property: JsonRequired] bool AppFailed,
     [property: JsonRequired] bool AdoptionPending) : Command(CmdId);
 
+/// <summary>
+/// Command to deliver <c>osk{active}</c> to the page of a <c>web</c> app (AD-7, AD-9): the Orchestrator sends it with every <see cref="ShowOsk"/>
+/// (<see cref="Active"/> true) and every <see cref="HideOsk"/> (false) whose target is that app, so the page marks the field <c>input-active</c> and
+/// drops its ring, or restores both (ticket 8.4, DW-112). Fire-and-forget like <see cref="SendPageAction"/>: no <see cref="CommandCompleted"/> and
+/// no <see cref="CommandFailed"/>, no buffer and no retry; the result stays in the host log. It carries no text (AD-9).
+/// <see cref="AdoptionPending"/> means the same as in <see cref="SendPageAction"/>: a delivery that finds no page is logged as <c>info</c> with
+/// <c>reason: adoptionPending</c> (AD-14), otherwise as <c>warn</c>. Every sender sets the field explicitly, and the contract (AD-16) requires it.
+/// </summary>
+public sealed record SendPageOsk(long CmdId, string AppId, [property: JsonRequired] bool Active, [property: JsonRequired] bool AdoptionPending) : Command(CmdId);
+
 /// <summary>Reasons of an undelivered page command that the host and the Orchestrator loop share (AD-14).</summary>
 public static class PageDropReasons
 {
     /// <summary>
     /// The page was not reached while the adoption waited for it (<see cref="SendPageAction.AdoptionPending"/>,
     /// <see cref="SendPagePrepareClose.AdoptionPending"/>, <see cref="SendPagePause.AdoptionPending"/>,
-    /// <see cref="SendPageBack.AdoptionPending"/>): it stands for <c>noSession</c>, <c>noChannel</c>, <c>noRuntime</c>
+    /// <see cref="SendPageBack.AdoptionPending"/>, <see cref="SendPageOsk.AdoptionPending"/>): it stands for <c>noSession</c>, <c>noChannel</c>, <c>noRuntime</c>
     /// and <c>sendFailed</c>, and its entries are <c>info</c>.
     /// </summary>
     public const string AdoptionPending = "adoptionPending";

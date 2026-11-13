@@ -101,4 +101,10 @@ public sealed class MissingHostPort : IAppHostPort
     {
         ArgumentNullException.ThrowIfNull(command);
     }
+
+    /// <summary>No host means no page: the command stays silent like <see cref="Renew"/>, without an Event or a log entry.</summary>
+    public void SendOsk(SendPageOsk command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
 }

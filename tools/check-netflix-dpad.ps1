@@ -15,8 +15,8 @@
     stays off. While `foreground.lock` of the pause measurement names a live process the script waits.
 
     The check is strictly separate from the product: CDP connections with `Runtime.evaluate`, for the raw keys of steps 7
-    and 8 only `Input.dispatchKeyEvent`, and for the probe only `Input.insertText`, `Page.navigate` and, at the end of step 17,
-    `Network.clearBrowserCookies` on the copy (once more after a profile gate); never `Runtime.enable`. In step 11g2 the probe delivers `osk` itself, because nothing in the product sends it before epic-osk. In step 14 the probe also reads the `data-uia` of the player's buttons and stops a click on a skip or next-episode button, and in step 14g it calls `__msBridge` the way a foreign page can; in step 15 the probe alone
+    and 8 only `Input.dispatchKeyEvent`, and for the probe only `Page.navigate` and, at the end of step 17,
+    `Network.clearBrowserCookies` on the copy (once more after a profile gate); never `Runtime.enable`. Since ticket 8.4 the keyboard of the product opens on the field's focus, and every key of step 11 that is meant for the page waits until the remote's Back (or "Gotowe") has closed it; the letter is typed by the keyboard with the D-pad, not by the probe, and in step 11g2 the product delivers `osk`. In step 14 the probe also reads the `data-uia` of the player's buttons and stops a click on a skip or next-episode button, and in step 14g it calls `__msBridge` the way a foreign page can; in step 15 the probe alone
     uses `netflix...seek`, watches the player and clicks `watch-credits-seamless-button`. Keys of the remote are injected with `keybd_event`, using the
     codes of the user's `input.json`. The mouse is `SetCursorPos` and `mouse_event`. Outside step 2 a profile on the gate is picked
     by a click of this probe on the tile with the ring, or on the first one without a ring, in the copy only; the product never
