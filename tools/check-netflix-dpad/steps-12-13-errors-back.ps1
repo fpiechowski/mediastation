@@ -191,6 +191,8 @@ Open-Address -Path "/search?q=$ProbeLetter" -Step 'back-search'
 Wait-PageScreen -App $app -Before $screensBefore -Name 'search' -Step 'back-search'
 Confirm-Recorder
 Start-Sleep -Milliseconds 1500
+# Ticket 8.4 (R1): a late autofocus of Netflix opens the keyboard by itself, and then Back would close the keyboard, not leave /search. The check closes it first.
+if (Get-OskOpen -App $app) { Close-OskByBack -App $app -Step 'back-search-keyboard' }
 $changesMark = Get-Count -App $app -Msg 'appStateChanged'
 $screensBefore = Get-Count -App $app -Msg 'pageScreen'
 $hellosBefore = Get-Count -App $app -Msg 'pageHello'
@@ -218,10 +220,15 @@ while ($state.uia -cne $FieldUia -and $guard -lt 10) {
 }
 if ($state.uia -cne $FieldUia) { throw "back-search-field: the ring did not reach the field, it is on $($state.uia), so OK is not pressed" }
 $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+$oskOpenedBefore = Get-Count -App $app -Msg 'oskOpened'
+$oskDeliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
 Note 'injected ok on the search field'
 Send-Key -Vk $vks['ok']
 if (-not (Wait-For -Seconds 1 -Condition { (Get-State).activeIsField -eq $true })) { throw 'back-search-field: OK on the field gave it no focus within 1 s' }
 Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'back-search-field-ok'
+# Ticket 8.4: OK on the field opens the keyboard (a remote with the field focused is where the keyboard belongs), and its Back closes it before the page sees one.
+Wait-OskOpen -App $app -OpenedBefore $oskOpenedBefore -DeliveredBefore $oskDeliveredBefore -Step 'back-search-field-ok'
+Close-OskByBack -App $app -Step 'back-search-field-keyboard'
 $changesMark = Get-Count -App $app -Msg 'appStateChanged'
 $screensBefore = Get-Count -App $app -Msg 'pageScreen'
 $hellosBefore = Get-Count -App $app -Msg 'pageHello'
@@ -229,7 +236,8 @@ Press-Back -App $app -Handled $true -Step 'back-search-field'
 $state = Get-State
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'back-search-field-after'; activeIsField = $state.activeIsField; rings = $state.ringCount })
 if ($state.activeIsField -eq $true) { Problem 'back-search-field: the field kept DOM focus after Back' }
-if ($state.ringCount -ne 0) { Problem "back-search-field: a ring on $($state.uia) after Back" }
+# Ticket 8.4 dropped the "no ring after Back" assertion here: the keyboard's own Back closed it first and the page put the ring on the results, so the ring is
+# the product's to place; the screen after the second Back (`browse` below) and the field's focus are what this step asserts.
 Wait-PageScreen -App $app -Before $screensBefore -Name 'browse' -Step 'back-search-field' -Seconds 8
 if ((Get-Count -App $app -Msg 'pageHello') -ne $hellosBefore) { Problem 'back-search-field: a new pageHello, so the link left the document' }
 Assert-BackStayed -App $app -ChangesMark $changesMark -Step 'back-search-field'

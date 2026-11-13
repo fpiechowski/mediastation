@@ -31,8 +31,8 @@ public sealed class ShellOutbox
     /// <summary>Powód odrzucenia: Action starsza niż <see cref="MaxActionAgeMs"/>.</summary>
     public const string Stale = "stale";
 
-    /// <summary>Maksymalny wiek Action w chwili wysyłki.</summary>
-    public const long MaxActionAgeMs = 1000;
+    /// <summary>Maksymalny wiek Action w chwili wysyłki (jedna wartość z <see cref="ActionAge.MaxMs"/>, wspólna z panelem OSK, AD-16).</summary>
+    public const long MaxActionAgeMs = ActionAge.MaxMs;
 
     private readonly object _gate = new();
     private readonly LatestSnapshotSlot _slot;
@@ -126,7 +126,7 @@ public sealed class ShellOutbox
             {
                 deliveries.Add(new ShellDelivery.DroppedAction(action, NotReady));
             }
-            else if (IsStale(now, action.TsMono))
+            else if (ActionAge.IsStale(now, action.TsMono))
             {
                 deliveries.Add(new ShellDelivery.DroppedAction(action, Stale));
             }
@@ -137,15 +137,5 @@ public sealed class ShellOutbox
         }
 
         return deliveries;
-    }
-
-    /// <summary>
-    /// Wiek modulo 2^32: <c>TsMono</c> może mieć inną liczbę „obiegów” licznika niż zegar hosta (hub startuje
-    /// z <c>high = 0</c>), a różnica 32-bitowa jest na to odporna. Wiek ≥ 2^31 to Action „z przyszłości”, nie stara.
-    /// </summary>
-    private static bool IsStale(long now, long tsMono)
-    {
-        var age = unchecked((uint)(now - tsMono));
-        return age > MaxActionAgeMs && age < 0x8000_0000;
     }
 }

@@ -38,6 +38,7 @@ internal sealed class Win32WindowApi : IWindowApi
             WindowShow.Restore => SHOW_WINDOW_CMD.SW_RESTORE,
             WindowShow.Show => SHOW_WINDOW_CMD.SW_SHOW,
             WindowShow.MinimizeNoActivate => SHOW_WINDOW_CMD.SW_SHOWMINNOACTIVE,
+            WindowShow.HideOsk => SHOW_WINDOW_CMD.SW_HIDE,
             _ => throw new ArgumentOutOfRangeException(nameof(show)),
         };
 
@@ -54,6 +55,20 @@ internal sealed class Win32WindowApi : IWindowApi
         SET_WINDOW_POS_FLAGS.SWP_NOMOVE
             | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
             | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+            | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
+
+    public bool ShowOskWindow(long hwnd) => PInvoke.SetWindowPos(
+        ToHandle(hwnd),
+        HWND.HWND_TOPMOST,
+        0,
+        0,
+        0,
+        0,
+        SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+            | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+            | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+            | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER
+            | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
             | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
 
     public bool SetForeground(long hwnd) => PInvoke.SetForegroundWindow(ToHandle(hwnd));

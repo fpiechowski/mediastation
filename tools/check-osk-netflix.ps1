@@ -1,0 +1,633 @@
+<#
+.SYNOPSIS
+    Ticket 8.4 check (AD-8, AD-9, AD-14; DW-222): the on-screen keyboard window of the product over the search field of Netflix, measured on the
+    real window: M1 the panel is the window under the pointer at 5 points, M2 it never takes the foreground or the page's focus, M3 letters of the
+    D-pad reach the field in 3 s, M4 pointer moves and clicks over it activate nothing and type nothing, M6 Home at least 3 times closes it and
+    OK on the field opens it again. Live, on this machine, on a copy of the Netflix profile.
+
+.DESCRIPTION
+    Windows PowerShell, no elevation. Same set-up as tools/check-netflix-dpad.ps1: the published app is copied to %TEMP% and runs a throwaway web tile
+    `netflix-osk-check` (service netflix, Edge, cdpPort 9236) with its own profile `profiles\netflix-osk-check`, a robocopy of `profiles\netflix` without
+    caches; the real `apps.json` is put back in `finally`; the harness stays off; while `foreground.lock` of the pause measurement names a live process the
+    script waits. It imports tools/MediaStation.Checks.psm1 and borrows the probe's CDP helpers and page expressions of tools/check-netflix-dpad/ (the
+    check never sends the keyboard's `Input.insertText` itself: every letter comes from the product's OSK, through the D-pad).
+
+    The keys of the remote are injected with `keybd_event` (the codes of the user's `input.json`), the pointer is `SetCursorPos` and `mouse_event`
+    (`SendInput` family). The check calls `SetForegroundWindow` only to put the app on top at the start, as the other checks do; during the measurements
+    the product's own WindowManager restores the app after Home. The typed marker is never printed or written to the evidence: the page compares it, and the
+    end of the run looks for it in the app log and in the evidence.
+
+      1. start: the keyboard window exists from the start (`oskWindowCreated`), is hidden, has the extended style of AD-9; gate and /browse.
+      2. open: up to the header, right to the search icon, OK. `oskOpened` (textFocus), the window is shown by the WindowManager (`oskWindowShown`, timings in
+         the evidence). M1, M2 (foreground and `document.hasFocus()` and the field's focus unchanged, `input-active` and no ring), screenshot `osk-open.png`.
+      3. M3: a marker of 4 letters with the D-pad (arrows and OK): after each OK `/search?q=` holds the letters so far within 3 s, no key of the page.
+      4. M4: five clicks and moves of the pointer over the panel: the foreground, the field, the address and the `oskWindowActivated` count stay.
+      5. Back closes it (`oskClosed back`, `osk{false}` delivered, window hidden, field blurred).
+      6. M6: Home 3 times with the panel open: the shell on top, `oskClosed exit`, `osk{false}` delivered, the window hidden; OK on the tile brings the page
+         back with the foreground on Edge, and the way back to the field and OK opens it again.
+      7. results: /search?q=<letter>, the panel opens by OK on the field; "Gotowe" (down 3, OK) closes it with the ring on the first result and the field
+         blurred; again, Back closes it the same way.
+      8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex, the marker is nowhere in the app log or the evidence.
+
+    Evidence (`measurements.jsonl`, screenshots) goes to `logs\osk-netflix-evidence-<ts>`; the screenshots show the field, so they stay outside the repo.
+
+    Exit code: 0 = every step passed. 1 = FAIL: at least one problem. 2 = not applicable, with the reason (login, `limit`, the profile gate, a held
+    `foreground.lock`, no page state, a missing build); then the measurements of the Netflix field go to the epic's acceptance (DW-222).
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1
+#>
+param(
+    [string]$MediaStation = '',
+    [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
+    [ValidateRange(10, 120)][int]$HelloSeconds = 45,
+    [ValidateRange(10, 300)][int]$CardsSeconds = 60,
+    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
+    [ValidateRange(3, 10)][int]$HomeRounds = 3,
+    [string]$EvidenceDir = ''
+)
+
+$ErrorActionPreference = 'Stop'
+
+# Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
+$env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+$AppId = 'netflix-osk-check'
+$Service = 'netflix'
+$Browser = 'edge'
+$CdpPort = 9236
+$GateClicks = 8
+$GateClickSeconds = 8
+$TileSelector = 'button[data-uia^="profile-selector+tile-"]'
+$LastProfileKey = 'ms-netflix-last-profile'
+$ProfileIdPattern = '(?<![A-Z0-9])[A-Z0-9]{26}(?![A-Z0-9])'
+$RingGapMs = 1250
+$ProbeLetter = 'a'
+$IconUia = 'navigation+actions+search+icon'
+$FieldUia = 'navigation+actions+search+input'
+# The letters of M3, typed with the D-pad: z (down 2, OK), q (up 2, OK), z, q. Four letters of a made-up word, so the search is of no interest.
+$Marker = 'zqzq'
+$MarkerWalk = @(@('down', 'down', 'ok'), @('up', 'up', 'ok'), @('down', 'down', 'ok'), @('up', 'up', 'ok'))
+# Longer than the 3 s of the ticket by nothing: the typed letter must show in the address within this.
+$TypeSeconds = 3
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$ExcludedProfileDirs = @('Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache')
+
+if ([string]::IsNullOrWhiteSpace($MediaStation)) {
+    $MediaStation = Join-Path $repoRoot 'src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\MediaStation.exe'
+}
+
+if (-not ('OskCheck.Native' -as [type])) {
+    Add-Type -Namespace OskCheck -Name Native -MemberDefinition @'
+[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+[DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
+[DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hWnd, uint flags);
+[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int index);
+[StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+'@
+}
+
+$native = [OskCheck.Native]
+# Physical pixels: the rectangle of the panel and the points over it are in the same units as the pointer.
+[void]$native::SetProcessDPIAware()
+$GA_ROOT = 2
+$GWL_EXSTYLE = -20
+$WS_EX_NOACTIVATE = 0x08000000
+$WS_EX_TOOLWINDOW = 0x80
+$WS_EX_TOPMOST = 0x8
+$MOUSEEVENTF_LEFTDOWN = 2
+$MOUSEEVENTF_LEFTUP = 4
+
+$problems = New-Object System.Collections.Generic.List[string]
+$script:currentStep = 'setup'
+$script:notApplicable = ''
+$script:app = $null
+$app = $null
+$runIds = New-Object System.Collections.Generic.List[int]
+$profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
+$sourceProfile = Join-Path $profilesRoot 'netflix'
+$profileDir = Join-Path $profilesRoot $AppId
+$evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('osk-netflix-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
+$evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
+$configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
+$appsPath = Join-Path $configDir 'apps.json'
+$inputPath = Join-Path $configDir 'input.json'
+$backupPath = $appsPath + '.restore-bak'
+$lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
+$focusSource = Join-Path $repoRoot 'web\page\runtime\focus.ts'
+$textFocusSource = Join-Path $repoRoot 'web\page\runtime\text-focus.ts'
+$installRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-osk-check-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
+$installApp = Join-Path $installRoot 'app'
+$dpadDir = Join-Path $PSScriptRoot 'check-netflix-dpad'
+
+function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT not applicable: $Reason"; exit 2 }
+
+function Stop-NotApplicable {
+    # Inside the run: `finally` still has to clean up, so this leaves through the catch.
+    param([string]$Reason)
+    $script:notApplicable = $Reason
+    throw "not applicable: $Reason"
+}
+
+function Problem {
+    param([string]$Message)
+    $problems.Add(('[{0}] {1}' -f $script:currentStep, $Message))
+    Note "  PROBLEM: $Message"
+}
+
+function Enter-Step {
+    param([string]$Id, [string]$Title)
+    $script:currentStep = $Id
+    Note "=== $Id. $Title ==="
+}
+
+Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
+    -OnProblem { param($Message) Problem $Message } -Foreground { Get-Foreground } -ProfileProcesses { Get-ProfileProcesses }
+
+# The probe's helpers and page expressions, dot-sourced into this scope (they use the variables above).
+foreach ($borrowed in @('helpers.ps1', 'page-expressions.ps1')) {
+    $borrowedPath = Join-Path $dpadDir $borrowed
+    if (-not (Test-Path -LiteralPath $borrowedPath)) { Write-Host "missing $borrowedPath"; exit 1 }
+    . $borrowedPath
+}
+
+# --- Preflight. ---
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
+$publishDir = Split-Path -Parent $MediaStation
+if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
+if (-not (Test-Path -LiteralPath (Join-Path $publishDir "page\drivers\$Service\manifest.json"))) { Stop-CouldNotRun "the publish has no manifest of the $Service driver" }
+foreach ($required in @($appsPath, $inputPath, $focusSource, $textFocusSource)) { if (-not (Test-Path -LiteralPath $required)) { Stop-CouldNotRun "$required does not exist" } }
+$focusText = Get-Content -LiteralPath $focusSource -Raw -Encoding UTF8
+$ringMatch = [regex]::Match($focusText, "FOCUS_RING = '([^']+)'")
+if (-not $ringMatch.Success) { Stop-CouldNotRun "no FOCUS_RING in $focusSource" }
+$textFocusText = Get-Content -LiteralPath $textFocusSource -Raw -Encoding UTF8
+$caretMatch = [regex]::Match($textFocusText, "INPUT_ACTIVE_CARET = '#([0-9A-F]{6})'")
+$lineMatch = [regex]::Match($textFocusText, "INPUT_ACTIVE_UNDERLINE = 'inset 0 -2px 0 #([0-9A-F]{6})'")
+if (-not $caretMatch.Success -or -not $lineMatch.Success) { Stop-CouldNotRun "no input-active token in $textFocusSource" }
+function ConvertTo-Rgb { param([string]$Hex) return 'rgb({0}, {1}, {2})' -f [Convert]::ToInt32($Hex.Substring(0, 2), 16), [Convert]::ToInt32($Hex.Substring(2, 2), 16), [Convert]::ToInt32($Hex.Substring(4, 2), 16) }
+$InputActiveCaret = ConvertTo-Rgb -Hex $caretMatch.Groups[1].Value
+$InputActiveShadow = '{0} 0px -2px 0px 0px inset' -f (ConvertTo-Rgb -Hex $lineMatch.Groups[1].Value)
+$StateExpression = $StateTemplate.Replace('__RING__', $ringMatch.Groups[1].Value).Replace('__KEY__', $LastProfileKey)
+$MarkExpression = $MarkTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
+$lockReason = Wait-ForegroundLock
+if ($lockReason) { Stop-CouldNotRun $lockReason }
+if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" }
+if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" }
+if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
+if ((Split-Path -Leaf $profileDir) -ne 'netflix-osk-check' -or $profileDir -ieq $sourceProfile) { throw "Refusing to use profile $profileDir." }
+
+$inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$vks = @{}
+foreach ($kind in 'left', 'right', 'up', 'down', 'ok', 'home', 'back') {
+    $vks[$kind] = Get-KeyCode -Kind $kind
+    if ($null -eq $vks[$kind]) { Stop-CouldNotRun "input.json has no key for $kind" }
+}
+
+[void](New-Item -ItemType Directory -Path $evidenceDir -Force)
+$machine = [ordered]@{ computer = $env:COMPUTERNAME; board = (Get-CimInstance Win32_BaseBoard).Product; model = (Get-CimInstance Win32_ComputerSystem).Model; browser = $Browser }
+Note ('machine ' + ($machine | ConvertTo-Json -Compress))
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'machine'; machine = $machine })
+
+# --- Functions of this check. ---
+
+function Get-OskState {
+    # What the log says about the keyboard so far: the counts and the last close.
+    $opened = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskOpened')
+    $closed = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskClosed')
+    return [pscustomobject]@{ opened = $opened.Count; closed = $closed.Count; lastClose = $(if ($closed.Count -gt 0) { [string]$closed[-1].data.reason } else { '' }); open = ($opened.Count -gt $closed.Count) }
+}
+
+function Get-WindowVisible { return $native::IsWindowVisible($oskWindow) }
+
+function Test-FrontIsEdge {
+    $front = Get-Foreground
+    $name = ''
+    try { $name = [string](Get-Process -Id $front.pid -ErrorAction Stop).ProcessName } catch { $name = '' }
+    return ($name -ieq 'msedge')
+}
+
+function Get-OskPageState {
+    # The page's own view: DOM focus of the window and of the field, the ring, the address' typed text compared on the page only.
+    $facts = (Invoke-PageEvaluate -Expression "JSON.stringify({hasFocus:document.hasFocus(),visibility:document.visibilityState,onSearch:/^\/search/.test(location.pathname),query:new URLSearchParams(location.search).get('q')===null?-1:new URLSearchParams(location.search).get('q').length})") | ConvertFrom-Json
+    $state = Get-State
+    $style = (Invoke-PageEvaluate -Expression $FieldStyleExpression)
+    $fieldStyle = if ($style -ceq 'null') { $null } else { $style | ConvertFrom-Json }
+    return [pscustomobject]@{ hasFocus = $facts.hasFocus; visibility = $facts.visibility; onSearch = $facts.onSearch; queryLength = $facts.query; activeIsField = $state.activeIsField; ringCount = $state.ringCount; focusin = $state.focusin; style = $fieldStyle; state = $state }
+}
+
+function Test-QueryIs {
+    # The typed letters compared on the page: the text never leaves it.
+    param([string]$Expected)
+    return (Invoke-PageEvaluate -Expression "new URLSearchParams(location.search).get('q')==='$Expected'") -eq $true
+}
+
+function Press-OskKey {
+    # One key while the panel is open: one new `oskActionApplied` (no Event reaches the page). Returns the new entry.
+    param([string]$Key, [string]$Step)
+    $before = Get-Count -App $app -Msg 'oskActionApplied'
+    Note "injected $Key, $Step"
+    Send-Key -Vk $vks[$Key]
+    if (-not (Wait-For -Seconds 3 -Condition { (Get-Count -App $app -Msg 'oskActionApplied') -gt $before })) { Problem "${Step}: no oskActionApplied within 3 s of $Key"; return $null }
+    Start-Sleep -Milliseconds 120
+    return @(Get-RunEntries -ProcessId $app.Id -Msg 'oskActionApplied' | Select-Object -Skip $before)[0]
+}
+
+function Get-PageKeydown { return [int](Get-PageFacts).keydown }
+
+function Wait-OskOpened {
+    param([int]$Before, [string]$Step, [double]$Seconds = 4)
+    $opened = Wait-For -Seconds $Seconds -Condition { (Get-Count -App $app -Msg 'oskOpened') -gt $Before }
+    if (-not $opened) { Problem "${Step}: no oskOpened within $Seconds s of OK on the field" }
+    return $opened
+}
+
+function Open-OskByDpad {
+    # From wherever the ring is on a page with the header: up to the header, right to the search icon or the field, OK. Returns the `oskOpened` count before.
+    param([string]$Step)
+    $state = Get-State
+    $guard = 0
+    while (($state.inNav -ne $true -or $state.ringCount -ne 1) -and $guard -lt 12) {
+        $state = Press-Arrow -App $app -Key 'up'
+        $guard++
+    }
+    if ($state.inNav -ne $true) { throw "${Step}: the ring is not in the header after $guard x up, on $($state.uia)" }
+    $guard = 0
+    while ($state.uia -cne $IconUia -and $state.uia -cne $FieldUia -and $guard -lt 12) {
+        $state = Press-Arrow -App $app -Key 'right'
+        $guard++
+    }
+    if ($state.uia -cne $IconUia -and $state.uia -cne $FieldUia) { throw "${Step}: the ring did not reach the search icon or the field, it is on $($state.uia), so OK is not pressed" }
+    $openedBefore = Get-Count -App $app -Msg 'oskOpened'
+    $deliveredBefore = Get-Count -App $app -Msg 'pageActionDelivered'
+    Note "injected ok on the search $(if ($state.uia -ceq $IconUia) { 'icon' } else { 'field' }), $Step"
+    Send-Key -Vk $vks['ok']
+    Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step "$Step-ok"
+    return $openedBefore
+}
+
+function Assert-OskShown {
+    # The window of the product is on screen, over the page, which keeps the foreground, the focus and the field.
+    param([string]$Step, [int]$ShownBefore)
+    if (-not (Wait-For -Seconds 3 -Condition { (Get-WindowVisible) })) { Problem "${Step}: the keyboard window is not visible within 3 s of oskOpened" }
+    if (-not (Wait-For -Seconds 3 -Condition { (Get-Count -App $app -Msg 'oskWindowShown') -gt $ShownBefore })) { Problem "${Step}: no oskWindowShown entry of the WindowManager" }
+    Start-Sleep -Milliseconds 500
+    $shown = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskWindowShown' | Select-Object -Skip $ShownBefore)
+    foreach ($entry in $shown) {
+        Note ("{0}: window shown, queued {1} ms, visible {2} ms, result {3}" -f $Step, $entry.data.queuedMs, $entry.data.visibleMs, $entry.data.result)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-window-shown"; queuedMs = $entry.data.queuedMs; visibleMs = $entry.data.visibleMs; result = $entry.data.result })
+        if ($entry.data.result -cne 'completed') { Problem "${Step}: oskWindowShown result $($entry.data.result)" }
+    }
+}
+
+function Get-PanelPoints {
+    $rect = New-Object OskCheck.Native+RECT
+    [void]$native::GetWindowRect($oskWindow, [ref]$rect)
+    $width = $rect.Right - $rect.Left
+    $height = $rect.Bottom - $rect.Top
+    $points = @(
+        @{ name = 'center'; x = $rect.Left + [int]($width * 0.5); y = $rect.Top + [int]($height * 0.5) },
+        @{ name = 'top-left'; x = $rect.Left + [int]($width * 0.1); y = $rect.Top + [int]($height * 0.15) },
+        @{ name = 'top-right'; x = $rect.Left + [int]($width * 0.9); y = $rect.Top + [int]($height * 0.15) },
+        @{ name = 'bottom-left'; x = $rect.Left + [int]($width * 0.1); y = $rect.Top + [int]($height * 0.85) },
+        @{ name = 'bottom-right'; x = $rect.Left + [int]($width * 0.9); y = $rect.Top + [int]($height * 0.85) }
+    )
+    return [pscustomobject]@{ rect = $rect; width = $width; height = $height; points = $points }
+}
+
+function Assert-M1 {
+    param([string]$Step)
+    $panel = Get-PanelPoints
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-m1-rect"; left = $panel.rect.Left; top = $panel.rect.Top; width = $panel.width; height = $panel.height })
+    if ($panel.width -le 0 -or $panel.height -le 0) { Problem "${Step}: the keyboard window has no size"; return }
+    foreach ($point in $panel.points) {
+        $pt = New-Object OskCheck.Native+POINT
+        $pt.X = $point.x; $pt.Y = $point.y
+        $hit = $native::WindowFromPoint($pt)
+        $root = $native::GetAncestor($hit, $GA_ROOT)
+        Note ("{0}: M1 {1} ({2},{3}) -> root {4}" -f $Step, $point.name, $point.x, $point.y, $(if ($root -eq $oskWindow) { 'the keyboard window' } else { 'another window' }))
+        if ($root -ne $oskWindow) { Problem "${Step}: M1 $($point.name): the window under the point is not the keyboard window" }
+    }
+    # Just above the panel is the page, which proves the five hits above are the panel and not a full-screen window.
+    $above = New-Object OskCheck.Native+POINT
+    $above.X = $panel.rect.Left + [int]($panel.width * 0.5); $above.Y = $panel.rect.Top - 20
+    if ($native::GetAncestor($native::WindowFromPoint($above), $GA_ROOT) -eq $oskWindow) { Problem "${Step}: M1: the keyboard window also covers the point above the panel" }
+}
+
+function Assert-M2 {
+    # The foreground stays with Edge, the page keeps the window focus and the field, which is `input-active` with no ring.
+    param([string]$Step, [object]$FrontBefore, [object]$PageBefore)
+    $front = Get-Foreground
+    $page = Get-OskPageState
+    Note ("{0}: M2 foreground {1}, hasFocus {2}, field focus {3}, rings {4}, caret {5}" -f $Step, $(if ($front.hwnd -eq $FrontBefore.hwnd) { 'unchanged' } else { 'CHANGED' }), $page.hasFocus, $page.activeIsField, $page.ringCount, $page.style.caret)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-m2"; foregroundSame = ($front.hwnd -eq $FrontBefore.hwnd); foregroundIsEdge = (Test-FrontIsEdge); hasFocus = $page.hasFocus; activeIsField = $page.activeIsField; ringCount = $page.ringCount; focusin = $page.focusin; style = $page.style })
+    if ($front.hwnd -ne $FrontBefore.hwnd) { Problem "${Step}: M2 the foreground changed from $($FrontBefore.hwnd) to $($front.hwnd)" }
+    if (-not (Test-FrontIsEdge)) { Problem "${Step}: M2 the foreground is not Edge: $($front | ConvertTo-Json -Compress)" }
+    if ($page.hasFocus -ne $true) { Problem "${Step}: M2 document.hasFocus() is $($page.hasFocus)" }
+    if ($page.activeIsField -ne $true) { Problem "${Step}: M2 the field lost its DOM focus" }
+    if ($page.ringCount -ne 0) { Problem "${Step}: M2 $($page.ringCount) rings with the keyboard open" }
+    if ($null -eq $page.style) { Problem "${Step}: M2 no field to read the input-active style from" }
+    else {
+        if ($page.style.caret -cne $InputActiveCaret) { Problem "${Step}: M2 caret-color is $($page.style.caret), expected $InputActiveCaret" }
+        if ($page.style.shadow -cne $InputActiveShadow) { Problem "${Step}: M2 box-shadow is $($page.style.shadow), expected $InputActiveShadow" }
+        if ($page.style.outline -cne 'none') { Problem "${Step}: M2 outline-style is $($page.style.outline)" }
+    }
+    if ($page.focusin -ne $PageBefore.focusin) { Problem "${Step}: M2 focusin moved from $($PageBefore.focusin) to $($page.focusin) while the keyboard took the keys" }
+}
+
+function Wait-OskClosed {
+    # `oskClosed` with this reason, `osk{false}` delivered by the host, the window hidden.
+    param([int]$ClosedBefore, [int]$DeliveredBefore, [string]$Reason, [string]$Step)
+    $closed = Wait-For -Seconds 4 -Condition { (Get-Count -App $app -Msg 'oskClosed') -gt $ClosedBefore }
+    if (-not $closed) { Problem "${Step}: no oskClosed within 4 s"; return }
+    $last = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskClosed' | Select-Object -Skip $ClosedBefore)[0]
+    if ([string]$last.data.reason -cne $Reason) { Problem "${Step}: oskClosed reason $($last.data.reason), expected $Reason" }
+    $told = Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'pageOskDelivered' | Select-Object -Skip $DeliveredBefore | Where-Object { $_.data.active -eq $false }).Count -ge 1 }
+    if (-not $told) { Problem "${Step}: no pageOskDelivered {active: false} within 4 s" }
+    if (-not (Wait-For -Seconds 3 -Condition { -not (Get-WindowVisible) })) { Problem "${Step}: the keyboard window is still visible 3 s after oskClosed" }
+}
+
+function Get-FrontWindowOfProcessName {
+    return $native::GetForegroundWindow()
+}
+
+# --- The run. ---
+$app = $null
+$tile = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'Netflix OSK check'; icon = 'netflix.png'; service = $Service; browser = $Browser; cdpPort = $CdpPort }
+try {
+    Note "install copy $installApp"
+    [void](New-Item -ItemType Directory -Path $installRoot -Force)
+    Copy-Item -LiteralPath $publishDir -Destination $installApp -Recurse -Force
+    Remove-TestProfile
+    Note 'copying profiles\netflix'
+    Copy-Profile
+    Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
+    Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
+    Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
+    Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue
+
+    # 1. Start.
+    Enter-Step -Id '1' -Title 'start'
+    Start-Run -Exe (Join-Path $installApp (Split-Path -Leaf $MediaStation))
+    $app = $script:app
+    Start-Sleep -Seconds 2
+    $shell = Get-ShellHandle -App $app
+    $createdEntry = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskWindowCreated')
+    if ($createdEntry.Count -ne 1) { throw "oskWindowCreated x$($createdEntry.Count): the keyboard window is not created at the start" }
+    $oskWindow = [IntPtr]([int64]$createdEntry[0].data.hwnd)
+    Note "keyboard window $($oskWindow.ToInt64()), shell $($shell.ToInt64())"
+    if (-not (Wait-For -Seconds 5 -Condition { -not (Get-WindowVisible) })) { Problem 'start: the keyboard window is visible before any show' }
+    $exStyle = $native::GetWindowLong($oskWindow, $GWL_EXSTYLE)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'osk-window-start'; exStyle = $exStyle; visible = (Get-WindowVisible) })
+    if (($exStyle -band $WS_EX_NOACTIVATE) -eq 0) { Problem 'start: the keyboard window has no WS_EX_NOACTIVATE' }
+    if (($exStyle -band $WS_EX_TOOLWINDOW) -eq 0) { Problem 'start: the keyboard window has no WS_EX_TOOLWINDOW' }
+    Set-Front -Handle $shell
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() })) { throw "the shell is not in the foreground, so no key goes out: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    Start-Sleep -Milliseconds 800
+    Note 'injected OK'
+    Send-Key -Vk $vks['ok']
+    if (-not (Wait-For -Seconds 30 -Condition { (Get-Count -App $app -Msg 'appWindowAttached') -ge 1 })) { throw 'no appWindowAttached within 30s' }
+    if (-not (Wait-For -Seconds $HelloSeconds -Condition { (Get-Count -App $app -Msg 'pageHello') -ge 1 })) { Stop-NotApplicable "no pageHello within ${HelloSeconds}s: the page state is unreadable" }
+    if (-not (Wait-For -Seconds 15 -Condition { (Get-Count -App $app -Msg 'cdpConnected') -ge 1 })) { Stop-NotApplicable 'no cdpConnected within 15s: the page state is unreadable' }
+    $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -First 1).data.hwnd)
+
+    # The gate: the probe's click on the tile (the product never picks a profile). A gate that does not go away is not applicable.
+    $startScreen = Wait-GateOrBrowse
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'start-screen'; screen = $startScreen })
+    Set-Front -Handle $window
+    if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { throw "the app window is not in the foreground, so no key goes out: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+    Start-Sleep -Milliseconds 800
+    [void](Wait-Browse)
+    Confirm-Recorder
+    if (-not (Wait-For -Seconds 15 -Condition { try { Confirm-Recorder; (Get-State).visible -gt 0 } catch { $false } })) { throw 'no card inside the screen within 15 s' }
+    Wait-AppFront -Window $window -Step 'browse'
+    $edgePid = (Get-Foreground).pid
+    # The cursor out of the cards: a card under it opens Netflix's hover preview over its neighbours.
+    $windowRect = New-Object OskCheck.Native+RECT
+    [void]$native::GetWindowRect($window, [ref]$windowRect)
+    [void]$native::SetCursorPos($windowRect.Left + 2, $windowRect.Top + 2)
+    Start-Sleep -Milliseconds 500
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'browse'; edgePid = $edgePid })
+
+    # 2. Open: M1, M2.
+    Enter-Step -Id '2' -Title 'open over the search field (M1, M2)'
+    $frontBefore = Get-Foreground
+    $pageBefore = Get-OskPageState
+    $shownBefore = Get-Count -App $app -Msg 'oskWindowShown'
+    $openedBefore = Open-OskByDpad -Step 'open'
+    if (-not (Wait-OskOpened -Before $openedBefore -Step 'open')) { throw 'open: the keyboard did not open, so the rest cannot run' }
+    $oskEntry = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskOpened' | Select-Object -Skip $openedBefore)[0]
+    if ([string]$oskEntry.data.reason -cne 'textFocus') { Problem "open: oskOpened reason $($oskEntry.data.reason), expected textFocus" }
+    Assert-OskShown -Step 'open' -ShownBefore $shownBefore
+    Assert-M1 -Step 'open'
+    # focusin: the OK into the field gave the page one, which is the baseline the keyboard must not move.
+    $pageBefore = Get-OskPageState
+    Assert-M2 -Step 'open' -FrontBefore $frontBefore -PageBefore $pageBefore
+    $fontEntry = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskFont')
+    if ($fontEntry.Count -lt 1) { Problem 'open: no oskFont entry after the first show' }
+    elseif ([string]$fontEntry[0].data.loaded -cne 'Roboto Flex') { Problem "open: the font WPF loaded is '$($fontEntry[0].data.loaded)', expected Roboto Flex" }
+    Save-Evidence -Stage 'osk-open' -Window $window
+
+    # 3. M3: letters with the D-pad.
+    Enter-Step -Id '3' -Title 'letters with the D-pad (M3)'
+    $keydownBefore = Get-PageKeydown
+    $typedSoFar = ''
+    $messageTimes = New-Object System.Collections.Generic.List[double]
+    for ($i = 0; $i -lt $Marker.Length; $i++) {
+        $letterEntry = $null
+        foreach ($key in $MarkerWalk[$i]) {
+            $applied = Press-OskKey -Key $key -Step ('type-{0}' -f $i)
+            if ($key -eq 'ok') { $letterEntry = $applied }
+        }
+        $at = [System.Diagnostics.Stopwatch]::StartNew()
+        $typedSoFar += $Marker[$i]
+        if ($null -ne $letterEntry -and $letterEntry.data.typed -ne $true) { Problem ("type-{0}: OK on the key typed nothing" -f $i) }
+        $seen = Wait-For -Seconds $TypeSeconds -Condition { Test-QueryIs -Expected $typedSoFar }
+        $messageTimes.Add($at.Elapsed.TotalMilliseconds)
+        Note ("type-{0}: address holds {1} letters after {2} ms" -f $i, $typedSoFar.Length, [math]::Round($at.Elapsed.TotalMilliseconds))
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "type-$i"; letters = $typedSoFar.Length; seen = $seen; ms = [math]::Round($at.Elapsed.TotalMilliseconds) })
+        if (-not $seen) { Problem ("type-{0}: /search?q= does not hold the {1} letters within {2} s" -f $i, $typedSoFar.Length, $TypeSeconds) }
+    }
+    if ((Get-PageKeydown) -ne $keydownBefore) { Problem 'type: the page saw a keydown while the keyboard took the keys' }
+    Assert-M2 -Step 'typed' -FrontBefore $frontBefore -PageBefore $pageBefore
+    Save-Evidence -Stage 'osk-typed' -Window $window
+
+    # 4. M4: the pointer over the panel.
+    Enter-Step -Id '4' -Title 'pointer over the panel (M4)'
+    $panel = Get-PanelPoints
+    $activatedBefore = Get-Count -App $app -Msg 'oskWindowActivated'
+    $typedBefore = Get-Count -App $app -Msg 'oskActionApplied'
+    $foregroundBefore = Get-Foreground
+    foreach ($point in $panel.points) {
+        [void]$native::SetCursorPos($point.x, $point.y)
+        Start-Sleep -Milliseconds 150
+        $native::mouse_event($MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 60
+        $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 250
+    }
+    [void]$native::SetCursorPos($windowRect.Left + 2, $windowRect.Top + 2)
+    Start-Sleep -Milliseconds 500
+    if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBefore) { Problem 'M4: the keyboard window reported an activation after the pointer moves and clicks' }
+    if ((Get-Foreground).hwnd -ne $foregroundBefore.hwnd) { Problem "M4: the foreground changed to $((Get-Foreground).hwnd)" }
+    if ((Get-Count -App $app -Msg 'oskActionApplied') -ne $typedBefore) { Problem 'M4: the pointer produced a keyboard action' }
+    if (-not (Test-QueryIs -Expected $Marker)) { Problem 'M4: the typed letters changed under the pointer' }
+    Assert-M2 -Step 'pointer' -FrontBefore $frontBefore -PageBefore $pageBefore
+    if (-not (Get-OskState).open) { Problem 'M4: the keyboard closed under the pointer' }
+
+    # 5. Back closes it.
+    Enter-Step -Id '5' -Title 'Back closes the keyboard'
+    $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+    $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+    [void](Press-OskKey -Key 'back' -Step 'back')
+    Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'back' -Step 'back'
+    Start-Sleep -Milliseconds 800
+    $after = Get-OskPageState
+    if ($after.activeIsField -eq $true) { Problem 'back: the field still has focus after the keyboard closed' }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'osk-closed-back'; activeIsField = $after.activeIsField; ringCount = $after.ringCount })
+
+    # 6. M6: Home with the panel open, again and again.
+    Enter-Step -Id '6' -Title 'Home with the keyboard open (M6)'
+    $homeResults = New-Object System.Collections.Generic.List[object]
+    for ($round = 1; $round -le $HomeRounds; $round++) {
+        $label = "home-$round"
+        # Before the OK, as in step 2: a count taken after oskOpened could still miss this round's entry and point at the previous one.
+        $shownBefore = Get-Count -App $app -Msg 'oskWindowShown'
+        $openedBefore = Open-OskByDpad -Step $label
+        if (-not (Wait-OskOpened -Before $openedBefore -Step $label)) { throw "${label}: the keyboard did not open, so Home is not pressed" }
+        Assert-OskShown -Step $label -ShownBefore $shownBefore
+        $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+        $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+        $changesBefore = Get-Count -App $app -Msg 'appStateChanged'
+        Note "injected home, $label"
+        Send-Key -Vk $vks['home']
+        Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'exit' -Step $label
+        $shellFront = Wait-For -Seconds 6 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() }
+        if (-not $shellFront) { Problem "${label}: the shell is not on top within 6 s of Home: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+        Save-Evidence -Stage "home-$round-shell" -Window $window
+        if (-not (Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesBefore | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'foreground>background' }).Count -ge 1 })) { Problem "${label}: no appStateChanged foreground>background" }
+        # The way back is the tile of the shell; the product's WindowManager puts the app on top, the check does not.
+        $changesBefore = Get-Count -App $app -Msg 'appStateChanged'
+        Start-Sleep -Milliseconds 800
+        Note "injected OK on the tile of the shell, $label"
+        Send-Key -Vk $vks['ok']
+        if (-not (Wait-For -Seconds 15 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesBefore | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'background>foreground' }).Count -ge 1 })) { throw "${label}: OK on the tile did not bring Netflix back within 15 s" }
+        $edgeFront = Wait-For -Seconds 8 -Condition { Test-FrontIsEdge }
+        if (-not $edgeFront) { Problem "${label}: after OK on the tile the foreground is not Edge: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+        Start-Sleep -Milliseconds 1000
+        $homeResults.Add([ordered]@{ round = $round; shellOnTop = $shellFront; edgeBack = $edgeFront })
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $label; shellOnTop = $shellFront; edgeBack = $edgeFront; windowVisible = (Get-WindowVisible) })
+    }
+
+    # 7. Results: "Gotowe" and Back close the keyboard with the ring on the results.
+    Enter-Step -Id '7' -Title 'Gotowe and Back with results'
+    foreach ($closing in @(@{ name = 'done'; keys = @('down', 'down', 'down', 'ok'); reason = 'done' }, @{ name = 'back'; keys = @('back'); reason = 'back' })) {
+        $label = "results-$($closing.name)"
+        Open-Address -Path "/search?q=$ProbeLetter" -Step $label
+        if (-not (Wait-For -Seconds 20 -Condition { try { Confirm-Recorder; $probe = Get-State; $probe.onSearch -eq $true -and $probe.galleryCards -gt 0 } catch { $false } })) { Stop-NotApplicable "no results of /search within 20 s on $label" }
+        Wait-AppFront -Window $window -Step $label
+        # A late autofocus of Netflix opens the keyboard by itself (AD-6, R1); otherwise the field is reached with the D-pad.
+        Start-Sleep -Seconds 3
+        $state = Get-OskState
+        if (-not $state.open) {
+            $openedBefore = Open-OskByDpad -Step $label
+            if (-not (Wait-OskOpened -Before $openedBefore -Step $label)) { throw "${label}: the keyboard did not open" }
+        }
+        else { Note "${label}: the keyboard opened by itself (late autofocus)" }
+        Start-Sleep -Milliseconds 800
+        $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+        $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+        foreach ($key in $closing.keys) { [void](Press-OskKey -Key $key -Step $label) }
+        Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason $closing.reason -Step $label
+        Start-Sleep -Milliseconds 1000
+        $state = Get-State
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$label-closed"; state = $state })
+        Assert-Ring -State $state -Step "$label-ring"
+        if ($state.inGallery -ne $true -or $state.line -ne 0 -or $state.column -ne 0) { Problem "${label}: the ring is on $($state.uia), line $($state.line), column $($state.column), expected the first result" }
+        if ($state.activeIsField -eq $true) { Problem "${label}: the field still has focus" }
+        Save-Evidence -Stage "$label-ring-results" -Window $window
+    }
+}
+catch {
+    if ($script:notApplicable.Length -eq 0) { $problems.Add(('[{0}] run aborted: {1}' -f $script:currentStep, $_.Exception.Message)) }
+}
+finally {
+    $script:currentStep = 'cleanup'
+    try {
+        try {
+            if ($null -ne $app -and -not $app.HasExited) {
+                [void]$app.CloseMainWindow()
+                if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+            }
+        }
+        catch { $problems.Add('[cleanup] ' + $_.Exception.Message) }
+        foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
+            $path = try { $process.Path } catch { $null }
+            if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+        }
+        Remove-TestProfile
+    }
+    catch { $problems.Add('[cleanup] ' + $_.Exception.Message) }
+    finally {
+        if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+    }
+    if (Test-Path -LiteralPath $installRoot) {
+        [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
+        if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
+    }
+}
+
+# --- The end of the run: what the whole log says. ---
+$script:currentStep = 'end'
+if ($runIds.Count -gt 0) {
+    $runId = $runIds[0]
+    $lines = @(Get-RunEntries -ProcessId $runId -Raw)
+    $activations = @($lines | Where-Object { $_.Contains('"msg":"oskWindowActivated"') }).Count
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'end-log'; lines = $lines.Count; oskWindowActivated = $activations })
+    if ($activations -ne 0) { Problem "the keyboard window reported an activation $activations times (oskWindowActivated)" }
+    # The text the check typed, in the log of the app and in the evidence: the page compared it, nothing may have copied it.
+    $log = ($lines -join "`n")
+    if ($log.Contains($Marker)) { Problem 'the typed marker is in the app log' }
+    if ([System.IO.File]::ReadAllText($evidenceJsonl).Contains($Marker)) { Problem 'the typed marker is in the evidence' }
+    $warnings = @($lines | Where-Object { $_.Contains('"level":"warn"') -or $_.Contains('"level":"error"') } | ForEach-Object { try { ($_ | ConvertFrom-Json).msg } catch { 'unparsed' } } | Group-Object | ForEach-Object { '{0} x{1}' -f $_.Name, $_.Count })
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'end-warnings'; warnings = $warnings })
+    Note ('warn and error entries of the run: ' + $(if ($warnings.Count -gt 0) { $warnings -join ', ' } else { 'none' }))
+    $allowedWarnings = @('appIconMissing', 'trustedKeyRejected')
+    foreach ($entry in @($lines | Where-Object { $_.Contains('"level":"warn"') -or $_.Contains('"level":"error"') })) {
+        $parsed = try { $entry | ConvertFrom-Json } catch { $null }
+        if ($null -ne $parsed -and $allowedWarnings -notcontains $parsed.msg -and ($parsed.src -in @('osk', 'window') -or $parsed.msg -match '^(oskPort|textInsert|pageOsk|oskWindow)')) { Problem "an entry of the keyboard at warn or error: $($parsed.msg)" }
+    }
+}
+Assert-NoProfileId -Text ([System.IO.File]::ReadAllText($evidenceJsonl)) -Where 'measurements.jsonl'
+
+Write-Host ''
+Write-Host ('Evidence: ' + $evidenceDir)
+if ($problems.Count -gt 0) {
+    Write-Host ('VERDICT FAIL ({0} problems)' -f $problems.Count) -ForegroundColor Red
+    $problems | ForEach-Object { Write-Host ('  - ' + $_) }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 1; problems = @($problems) })
+    exit 1
+}
+if ($script:notApplicable.Length -gt 0) {
+    Write-Host ('VERDICT not applicable: ' + $script:notApplicable) -ForegroundColor Yellow
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 2; notApplicable = $script:notApplicable })
+    exit 2
+}
+Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the pointer over the panel activated and typed nothing, Home closed it every time and OK on the field opened it again, Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 0 })
+exit 0

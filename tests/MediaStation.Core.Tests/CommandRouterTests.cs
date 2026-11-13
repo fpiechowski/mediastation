@@ -194,6 +194,31 @@ public class CommandRouterTests
     }
 
     [Fact]
+    public void Send_page_osk_goes_to_host_of_its_app_type()
+    {
+        var (router, hosts, _, _, _, _, _, _) = CreateRouter();
+
+        router.Dispatch([new SendPageOsk(1, "netflix", Active: true, AdoptionPending: false)]);
+
+        Assert.Equal([new SendPageOsk(1, "netflix", Active: true, AdoptionPending: false)], hosts[AppType.Web].Osks);
+        Assert.Empty(hosts[AppType.Native].Osks);
+        Assert.Empty(hosts[AppType.Moonlight].Osks);
+    }
+
+    [Fact]
+    public void Send_page_osk_for_unknown_app_logs_warn_without_throwing()
+    {
+        var (router, hosts, _, _, _, _, log, _) = CreateRouter();
+
+        var exception = Record.Exception(() => router.Dispatch([new SendPageOsk(15, "nope", Active: false, AdoptionPending: true)]));
+
+        Assert.Null(exception);
+        Assert.All(hosts.Values, host => Assert.Empty(host.Osks));
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal("commandForUnknownApp", entry.Msg);
+    }
+
+    [Fact]
     public void Send_page_back_for_unknown_app_logs_warn_without_throwing()
     {
         var (router, hosts, _, _, _, _, log, _) = CreateRouter();
@@ -460,6 +485,8 @@ public class CommandRouterTests
 
         public List<SendPagePrepareClose> PrepareCloses { get; } = [];
 
+        public List<SendPageOsk> Osks { get; } = [];
+
         public void Start(StartApp command) => Started.Add(command);
 
         public void Stop(StopApp command) => Stopped.Add(command);
@@ -475,6 +502,8 @@ public class CommandRouterTests
         public void SendPause(SendPagePause command) => Pauses.Add(command);
 
         public void SendPrepareClose(SendPagePrepareClose command) => PrepareCloses.Add(command);
+
+        public void SendOsk(SendPageOsk command) => Osks.Add(command);
     }
 
     private sealed class FakeWindowManager : IWindowManagerPort

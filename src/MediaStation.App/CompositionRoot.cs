@@ -262,12 +262,26 @@ public static class CompositionRoot
         managedWindows.SetShell(shellHwnd);
         log.Info("input", "managedShell", new Dictionary<string, object?> { ["hwnd"] = shellHwnd });
 
+        // The on-screen keyboard window (AD-9, ticket 8.4): created once, here, and alive to the end of App, so its handle is known to the Orchestrator from the
+        // first step (AD-8, DW-226) and never learned late. The window is parked off every screen until the WindowManager hides it after its own start below.
+        var foregroundLookup = new Win32ForegroundLookup(managedWindows);
+        var oskWindow = new OskWindow(log);
+        var oskHwnd = oskWindow.CreateHandle();
+        foregroundLookup.SetOskHwnd(oskHwnd);
+        log.Info(WindowOskPort.Src, "oskWindowCreated", new Dictionary<string, object?> { ["hwnd"] = oskHwnd });
+
+        // The second and last exception from R4 (AD-14, AD-15): WPF draws a window only after its first Show(), so the keyboard gets one at creation, with no
+        // activation (ShowActivated=false, WS_EX_NOACTIVATE) and off every screen; from then on only the WindowManager shows and hides it.
+#pragma warning disable RS0030
+        oskWindow.Show();
+#pragma warning restore RS0030
+
         // Pętla przed adapterami (DW-60): każdy dostaje `loop.Post`, a kolejka przyjmuje komunikaty od konstruktora,
         // więc adapter nie ma jak zgubić raportu ani wyprzedzić `OrchestratorStarted`. Pętla potrzebuje routera, a router
         // adapterów, stąd dispatch czyta go leniwie; pierwszy dispatch jest dopiero po `loop.Start()`.
         CommandRouter? router = null;
         var loop = new OrchestratorLoop(
-            new CoreOrchestrator(config, time, new Win32ForegroundLookup(managedWindows)),
+            new CoreOrchestrator(config, time, foregroundLookup),
             commands => router!.Dispatch(commands),
             bridge.Publish,
             bridge.PublishAction,
@@ -303,6 +317,19 @@ public static class CompositionRoot
         windowManager.SetShellHandle(shellHwnd);
         windowManager.Start();
 
+        // The keyboard window starts hidden: the one Show() above left it off-screen, and from here visibility is the WindowManager's.
+        windowManager.HideOsk(oskHwnd, 0);
+
+        // The keyboard port: the window, its visibility through the WindowManager, the text sink of the web host and the loop for OskCloseRequested.
+        var oskPort = new WindowOskPort(
+            oskWindow,
+            windowManager,
+            hosts.TryGetValue(AppType.Web, out var webHost) && webHost is IWebTextSink webSink ? webSink : new MissingWebTextSink(log),
+            loop.Post,
+            static () => Environment.TickCount64,
+            work => app.Dispatcher.BeginInvoke(work, DispatcherPriority.Normal),
+            log);
+
         // AudioRouter na własnym wątku MTA (AD-14, AD-15): wycisza drzewo procesów od `rootPid` z komendy.
         var audioRouter = new Win32AudioRouterPort(log, loop.Post);
         audioRouter.Start();
@@ -315,7 +342,7 @@ public static class CompositionRoot
             new InputHubRoutingPort(routing, log, managedWindows),
             keyInjection,
             timers,
-            new LogOskPort(log),
+            oskPort,
             log);
 
         keyInjection.Start();
@@ -340,7 +367,8 @@ public static class CompositionRoot
             timers,
             loop,
             windowManager,
-            audioRouter).Dispose();
+            audioRouter,
+            oskPort).Dispose();
 
         try
         {

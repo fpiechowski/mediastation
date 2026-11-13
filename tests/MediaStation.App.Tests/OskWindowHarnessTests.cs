@@ -1,0 +1,231 @@
+using System.Windows;
+using System.Windows.Interop;
+using MediaStation.App.Platform.Window;
+using MediaStation.Core.Logging;
+using MediaStation.Core.Tests;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
+
+namespace MediaStation.App.Tests;
+
+/// <summary>
+/// Ticket 8.4 (AD-9, AD-15): the Win32 side of the keyboard window on a real WPF window and a real WindowManager thread. The extended style, the answer to
+/// <c>WM_MOUSEACTIVATE</c>, the <c>oskWindowActivated</c> entries, the rounded region, and that showing and hiding through the WindowManager neither
+/// activates the window nor moves the foreground. The panel itself (XAML) needs the application's resources and is exercised by the live check.
+/// </summary>
+public class OskWindowHarnessTests
+{
+    private const uint ChromeStyle = (uint)(WINDOW_EX_STYLE.WS_EX_NOACTIVATE | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW);
+
+    private const uint Topmost = (uint)WINDOW_EX_STYLE.WS_EX_TOPMOST;
+
+    /// <summary>A window like the keyboard's, off every screen: no frame, not in the taskbar, never activated by being shown.</summary>
+    private static Window MakeWindow() => new()
+    {
+        WindowStyle = WindowStyle.None,
+        ResizeMode = ResizeMode.NoResize,
+        ShowInTaskbar = false,
+        ShowActivated = false,
+        AllowsTransparency = false,
+        Width = 400,
+        Height = 120,
+        Left = SystemParameters.VirtualScreenLeft - 2000,
+        Top = 0,
+    };
+
+    private static (Window Window, OskWindowChrome Chrome, RecordingLog Log, long Hwnd) Attached()
+    {
+        var window = MakeWindow();
+        var hwnd = new WindowInteropHelper(window).EnsureHandle();
+        var log = new RecordingLog();
+        var chrome = new OskWindowChrome(HwndSource.FromHwnd(hwnd)!, log);
+        chrome.Attach();
+        return (window, chrome, log, hwnd.ToInt64());
+    }
+
+    private static nint Send(long hwnd, uint message, nuint wParam = 0, nint lParam = 0) =>
+        (nint)(nuint)PInvoke.SendMessage(new HWND((nint)hwnd), message, (WPARAM)wParam, (LPARAM)lParam).Value;
+
+    [Fact]
+    public void The_window_gets_the_noactivate_and_toolwindow_style_and_is_not_topmost_before_its_first_show()
+    {
+        StaThread.Run(() =>
+        {
+            var (window, chrome, _, hwnd) = Attached();
+            using (chrome)
+            {
+                var style = (uint)PInvoke.GetWindowLong(new HWND((nint)hwnd), WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+
+                Assert.Equal(ChromeStyle, style & ChromeStyle);
+                Assert.Equal(0u, style & Topmost);
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void A_click_on_the_window_is_answered_with_no_activate()
+    {
+        StaThread.Run(() =>
+        {
+            var (window, chrome, log, hwnd) = Attached();
+            using (chrome)
+            {
+                var answer = Send(hwnd, PInvoke.WM_MOUSEACTIVATE);
+
+                Assert.Equal(3, answer);
+                Assert.Empty(log.Entries);
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void Every_sign_of_an_activation_is_one_warn_with_the_message_name_and_nothing_else()
+    {
+        StaThread.Run(() =>
+        {
+            var (window, chrome, log, hwnd) = Attached();
+            using (chrome)
+            {
+                // Each message may bring others along (WPF's own handling of an activation sets the focus), so the entries are checked by name.
+                foreach (var (message, name) in new (uint, string)[] { (PInvoke.WM_ACTIVATE, "WM_ACTIVATE"), (PInvoke.WM_NCACTIVATE, "WM_NCACTIVATE"), (PInvoke.WM_SETFOCUS, "WM_SETFOCUS") })
+                {
+                    var before = log.Entries.Count(entry => (string)entry.Data!["message"]! == name);
+                    Send(hwnd, message, message == PInvoke.WM_SETFOCUS ? 0 : (nuint)1);
+                    Assert.True(log.Entries.Count(entry => (string)entry.Data!["message"]! == name) > before, name);
+                }
+
+                Assert.All(log.Entries, entry =>
+                {
+                    Assert.Equal(LogLevel.Warn, entry.Level);
+                    Assert.Equal("osk", entry.Src);
+                    Assert.Equal("oskWindowActivated", entry.Msg);
+                    Assert.Equal(["message"], entry.Data!.Keys);
+                });
+                Assert.Equal(log.Entries.Count, chrome.Activations);
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void A_deactivation_is_not_an_activation()
+    {
+        StaThread.Run(() =>
+        {
+            var (window, chrome, log, hwnd) = Attached();
+            using (chrome)
+            {
+                Send(hwnd, PInvoke.WM_ACTIVATE, 0);
+                Send(hwnd, PInvoke.WM_NCACTIVATE, 0);
+
+                Assert.Empty(log.Entries);
+                Assert.Equal(0, chrome.Activations);
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void The_corners_are_a_region_of_the_window_size()
+    {
+        StaThread.Run(() =>
+        {
+            var (window, chrome, _, hwnd) = Attached();
+            using (chrome)
+            {
+                chrome.RoundCorners(400, 120, 22);
+
+                var kind = PInvoke.GetWindowRgnBox(new HWND((nint)hwnd), out var box);
+
+                Assert.NotEqual(0, (int)kind);
+                Assert.InRange(box.right - box.left, 400, 401);
+                Assert.InRange(box.bottom - box.top, 120, 121);
+                window.Close();
+            }
+        });
+    }
+
+    /// <summary>
+    /// The path of a show: the window is shown once by WPF (off every screen, no activation), hidden by the WindowManager, then shown and hidden again by it. The
+    /// foreground stays where it was, and the chrome sees no activation at all.
+    /// </summary>
+    [Fact]
+    public void Showing_and_hiding_through_the_window_manager_neither_activates_the_window_nor_moves_the_foreground()
+    {
+        StaThread.Run(() =>
+        {
+            var (window, chrome, chromeLog, hwnd) = Attached();
+            using (chrome)
+            {
+                var managerLog = new RecordingLog();
+                using var port = new Win32WindowManagerPort(managerLog, static _ => { });
+                port.Start();
+                var handle = new HWND((nint)hwnd);
+
+                window.Show();
+                var foregroundBefore = PInvoke.GetForegroundWindow();
+                port.HideOsk(hwnd, 0);
+                WaitFor(() => !PInvoke.IsWindowVisible(handle), "hidden after the first show");
+
+                port.ShowOsk(hwnd, 1);
+                WaitFor(() => PInvoke.IsWindowVisible(handle), "shown by the window manager");
+                Assert.Equal(foregroundBefore, PInvoke.GetForegroundWindow());
+
+                port.HideOsk(hwnd, 1);
+                WaitFor(() => !PInvoke.IsWindowVisible(handle), "hidden by the window manager");
+
+                // A second show after a hide: WPF keeps the window alive, only the system's visibility changes.
+                port.ShowOsk(hwnd, 2);
+                WaitFor(() => PInvoke.IsWindowVisible(handle), "shown again");
+                port.HideOsk(hwnd, 2);
+                WaitFor(() => !PInvoke.IsWindowVisible(handle), "hidden again");
+
+                Assert.Equal(foregroundBefore, PInvoke.GetForegroundWindow());
+                Assert.Equal(Topmost, (uint)PInvoke.GetWindowLong(handle, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE) & Topmost);
+                Assert.Equal(0, chrome.Activations);
+                Assert.Empty(chromeLog.Entries);
+                var shown = managerLog.Entries.Where(entry => entry.Msg == "oskWindowShown").ToList();
+                Assert.Equal(2, shown.Count);
+                Assert.All(shown, entry => Assert.Equal("completed", entry.Data!["result"]));
+                Assert.All(shown, entry => Assert.True((long)entry.Data!["visibleMs"]! < 1000));
+                Assert.Equal(3, managerLog.Entries.Count(entry => entry.Msg == "oskWindowHidden"));
+                window.Close();
+            }
+        });
+    }
+
+    /// <summary>A request the window manager will never run is an entry with <c>Unexpected</c>, never silence (the same rule as a window command).</summary>
+    [Fact]
+    public void A_keyboard_request_to_a_stopped_window_manager_is_an_unexpected_entry()
+    {
+        var managerLog = new RecordingLog();
+        var port = new Win32WindowManagerPort(managerLog, static _ => { });
+        port.Start();
+        port.Dispose();
+
+        port.ShowOsk(0x1234, 1);
+        port.HideOsk(0x1234, 1);
+
+        Assert.Equal("Unexpected", Assert.Single(managerLog.Entries, entry => entry.Msg == "oskWindowShown").Data!["result"]);
+        Assert.Equal("Unexpected", Assert.Single(managerLog.Entries, entry => entry.Msg == "oskWindowHidden").Data!["result"]);
+    }
+
+    private static void WaitFor(Func<bool> condition, string what)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            // The window's thread has to pump for the asynchronous calls to land on it.
+            MessageOnlyWindow.Pump(TimeSpan.FromMilliseconds(20));
+            if (condition())
+            {
+                return;
+            }
+        }
+
+        Assert.Fail($"Timed out: {what}.");
+    }
+}

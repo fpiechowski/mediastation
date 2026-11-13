@@ -1,0 +1,315 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using MediaStation.App.Shell;
+
+namespace MediaStation.Core.Tests;
+
+/// <summary>
+/// Ticket 8.4 (AD-9, AD-2 exception): the source of the keyboard window is held to the rules that a unit test can read: the token dictionary equals the
+/// frontmatter of <c>DESIGN.md</c>, no other file of the window holds a color or a size, and the window files have no child window type, no <c>Button</c>,
+/// no <c>Owner</c>, and no way to show, hide or activate the window (AD-14, AD-15). The WPF window itself needs a desktop, so it is exercised by the
+/// live check; this reads the files.
+/// </summary>
+public partial class OskWindowSourceTests
+{
+    private static readonly XNamespace Xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+    private static readonly XNamespace Presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+
+    private static string RepoRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "MediaStation.slnx")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Nie znaleziono MediaStation.slnx.");
+    }
+
+    private static string AppFile(params string[] parts) => Path.Combine([RepoRoot(), "src", "MediaStation.App", .. parts]);
+
+    private static readonly string[] WindowFiles =
+    [
+        Path.Combine("Shell", "OskWindow.xaml"),
+        Path.Combine("Shell", "OskWindow.xaml.cs"),
+        Path.Combine("Platform", "Window", "OskWindowChrome.cs"),
+    ];
+
+    // ── DESIGN.md frontmatter ────────────────────────────────────────────────
+
+    /// <summary>The frontmatter of DESIGN.md flattened to <c>colors.surface</c>, <c>components.button.height</c>, ... by its indentation.</summary>
+    private static Dictionary<string, string> DesignTokens()
+    {
+        var path = Path.Combine(RepoRoot(), "_bmad-output", "initiative-mediastation-mvp", "ux-mediastation", "DESIGN.md");
+        var lines = File.ReadAllLines(path);
+        Assert.Equal("---", lines[0]);
+        var tokens = new Dictionary<string, string>(StringComparer.Ordinal);
+        var stack = new List<(int Indent, string Key)>();
+        foreach (var line in lines.Skip(1).TakeWhile(l => l != "---"))
+        {
+            var match = FrontmatterLine().Match(line);
+            if (!match.Success)
+            {
+                continue;
+            }
+
+            var indent = match.Groups["indent"].Length;
+            var key = match.Groups["key"].Value.Trim('\'', '"');
+            var value = match.Groups["value"].Value.Trim().Trim('\'', '"');
+            while (stack.Count > 0 && stack[^1].Indent >= indent)
+            {
+                stack.RemoveAt(stack.Count - 1);
+            }
+
+            stack.Add((indent, key));
+            if (value.Length > 0)
+            {
+                tokens[string.Join('.', stack.Select(s => s.Key))] = value;
+            }
+        }
+
+        return tokens;
+    }
+
+    [GeneratedRegex(@"^(?<indent> *)(?<key>[^:#\s][^:]*):(?: +(?<value>.*))?$")]
+    private static partial Regex FrontmatterLine();
+
+    private static Dictionary<string, XElement> Dictionary()
+    {
+        var document = XDocument.Load(AppFile("Shell", "OskResources.xaml"));
+        return document.Root!.Elements().Where(e => e.Attribute(Xaml + "Key") is not null).ToDictionary(e => (string)e.Attribute(Xaml + "Key")!, StringComparer.Ordinal);
+    }
+
+    private static double Number(Dictionary<string, XElement> dictionary, string key) =>
+        double.Parse(dictionary[key].Value.Trim(), CultureInfo.InvariantCulture);
+
+    private static double Pixels(string token) => double.Parse(token.Replace("px", string.Empty, StringComparison.Ordinal), CultureInfo.InvariantCulture);
+
+    /// <summary>#RRGGBB of the frontmatter as #AARRGGBB of XAML (opaque).</summary>
+    private static string Argb(string rgb) => "#FF" + rgb.TrimStart('#').ToUpperInvariant();
+
+    [Theory]
+    [InlineData("colors.surface", "OskSurfaceColor")]
+    [InlineData("colors.surface-2", "OskKeyColor")]
+    [InlineData("colors.text", "OskTextColor")]
+    [InlineData("colors.focus", "OskFocusColor")]
+    [InlineData("colors.focus-ink", "OskFocusInkColor")]
+    public void Color_tokens_equal_the_design_frontmatter_as_argb(string token, string key)
+    {
+        Assert.Equal(Argb(DesignTokens()[token]), Dictionary()[key].Value.Trim());
+    }
+
+    [Fact]
+    public void Brushes_use_the_color_tokens_and_the_focus_pill_inverts_them()
+    {
+        var dictionary = Dictionary();
+
+        Assert.Equal("{StaticResource OskSurfaceColor}", (string)dictionary["OskSurface"].Attribute("Color")!);
+        Assert.Equal("{StaticResource OskKeyColor}", (string)dictionary["OskKey"].Attribute("Color")!);
+        Assert.Equal("{StaticResource OskFocusColor}", (string)dictionary["OskFocus"].Attribute("Color")!);
+
+        // components.focus-pill: focus fill, focus-ink text and icon.
+        var pill = DesignTokens();
+        Assert.Equal("{colors.focus}", pill["components.focus-pill.background"]);
+        Assert.Equal("{colors.focus-ink}", pill["components.focus-pill.textColor"]);
+        Assert.Equal("{colors.focus-ink}", pill["components.focus-pill.iconColor"]);
+        Assert.Equal("OskFocus", StyleSetter(dictionary, "OskKeyFocusedStyle", "Background"));
+        Assert.Equal("OskFocusInk", StyleSetter(dictionary, "OskLabelFocusedStyle", "Foreground"));
+        Assert.Equal("OskFocusInk", StyleSetter(dictionary, "OskIconFocusedStyle", "Fill"));
+    }
+
+    private static string StyleSetter(Dictionary<string, XElement> dictionary, string style, string property)
+    {
+        var value = dictionary[style].Elements(Presentation + "Setter").Single(s => (string)s.Attribute("Property")! == property).Attribute("Value")!.Value;
+        return Regex.Match(value, @"\{StaticResource (?<key>\w+)\}").Groups["key"].Value;
+    }
+
+    [Fact]
+    public void Radii_spacing_and_key_height_equal_the_design_frontmatter()
+    {
+        var tokens = DesignTokens();
+        var dictionary = Dictionary();
+
+        Assert.Equal(Pixels(tokens["rounded.tile"]), double.Parse(dictionary["OskPanelRadius"].Value.Trim(), CultureInfo.InvariantCulture));
+        Assert.Equal(Pixels(tokens["rounded.full"]), double.Parse(dictionary["OskKeyRadius"].Value.Trim(), CultureInfo.InvariantCulture));
+        Assert.Equal(Pixels(tokens["spacing.gutter"]), Number(dictionary, "OskGutter"));
+        Assert.Equal(Pixels(tokens["spacing.title-safe-y"]), Number(dictionary, "OskSafeY"));
+        Assert.Equal(Pixels(tokens["spacing.5"]), double.Parse(dictionary["OskPanelPadding"].Value.Trim(), CultureInfo.InvariantCulture));
+        Assert.Equal(Pixels(tokens["components.button.height"]), Number(dictionary, "OskKeyHeight"));
+        Assert.Equal($"0,0,0,{Pixels(tokens["spacing.2"]).ToString(CultureInfo.InvariantCulture)}", dictionary["OskRowGap"].Value.Trim());
+        Assert.Equal($"{(Pixels(tokens["spacing.2"]) / 2).ToString(CultureInfo.InvariantCulture)},0,{(Pixels(tokens["spacing.2"]) / 2).ToString(CultureInfo.InvariantCulture)},0", dictionary["OskKeyGapMargin"].Value.Trim());
+    }
+
+    [Fact]
+    public void Typography_equals_the_tab_and_button_tokens_with_roboto_flex_medium()
+    {
+        var tokens = DesignTokens();
+        var dictionary = Dictionary();
+
+        Assert.Equal(Pixels(tokens["typography.tab.fontSize"]), Number(dictionary, "OskLetterFontSize"));
+        Assert.Equal(Pixels(tokens["typography.button.fontSize"]), Number(dictionary, "OskSpecialFontSize"));
+        Assert.Equal("500", tokens["typography.tab.fontWeight"]);
+        Assert.Equal("500", tokens["typography.button.fontWeight"]);
+        Assert.Equal("Medium", dictionary["OskFontWeight"].Value.Trim());
+        Assert.Equal("Roboto Flex", tokens["typography.tab.fontFamily"]);
+        Assert.EndsWith("#Roboto Flex", dictionary["OskFontFamily"].Value.Trim(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Panel_geometry_follows_the_stage_the_gutter_and_the_mockup_rows()
+    {
+        var tokens = DesignTokens();
+        var dictionary = Dictionary();
+        var main = File.ReadAllText(Path.Combine(RepoRoot(), "web", "shell", "src", "main.tsx"));
+
+        // The stage of the shell (fitStage) and the panel "full width minus the gutter, bottom at the title-safe margin".
+        Assert.Equal(Number(dictionary, "OskStageWidth"), double.Parse(Regex.Match(main, @"STAGE_WIDTH = (\d+)").Groups[1].Value, CultureInfo.InvariantCulture));
+        Assert.Equal(Number(dictionary, "OskStageHeight"), double.Parse(Regex.Match(main, @"STAGE_HEIGHT = (\d+)").Groups[1].Value, CultureInfo.InvariantCulture));
+        Assert.Equal(Number(dictionary, "OskStageWidth") - (2 * Pixels(tokens["spacing.gutter"])), Number(dictionary, "OskPanelWidth"));
+
+        // The mockup: padding, four rows of keys and three gaps (key-netflix-search-osk.html).
+        var padding = Pixels(tokens["spacing.5"]);
+        var gap = Pixels(tokens["spacing.2"]);
+        var rows = OskPanelModel.Rows.Count;
+        Assert.Equal((2 * padding) + (rows * Number(dictionary, "OskKeyHeight")) + ((rows - 1) * gap), Number(dictionary, "OskPanelHeight"));
+
+        // The widths that the focus moves are computed with (OskPanelModel) are the ones that are drawn.
+        Assert.Equal(OskPanelModel.KeyWidth, Number(dictionary, "OskKeyWidth"));
+        Assert.Equal(OskPanelModel.DoneKeyWidth, Number(dictionary, "OskDoneKeyWidth"));
+        Assert.Equal(OskPanelModel.KeyGap, gap);
+
+        // The widest row fits inside the panel.
+        var widest = OskPanelModel.Rows.Max(row => row.Sum(key => key.Kind == OskKeyKind.Done ? OskPanelModel.DoneKeyWidth : OskPanelModel.KeyWidth) + ((row.Count - 1) * gap));
+        Assert.True(widest <= Number(dictionary, "OskPanelWidth") - (2 * padding));
+    }
+
+    [Fact]
+    public void The_font_and_its_license_are_in_the_app_resources()
+    {
+        var project = File.ReadAllText(AppFile("MediaStation.App.csproj"));
+
+        Assert.Contains("<Resource Include=\"Resources\\Fonts\\RobotoFlex-Medium.ttf\" />", project, StringComparison.Ordinal);
+        Assert.True(File.Exists(AppFile("Resources", "Fonts", "RobotoFlex-Medium.ttf")));
+        Assert.Contains("SIL OPEN FONT LICENSE", File.ReadAllText(AppFile("Resources", "Fonts", "OFL.txt")), StringComparison.Ordinal);
+        Assert.Contains("Roboto Flex", File.ReadAllText(AppFile("Resources", "Fonts", "OFL.txt")), StringComparison.Ordinal);
+    }
+
+    // ── No literals in the other files ───────────────────────────────────────
+
+    private static string Code(string file)
+    {
+        var text = File.ReadAllText(AppFile(file));
+        text = Regex.Replace(text, @"<!--.*?-->", string.Empty, RegexOptions.Singleline);
+        if (file.EndsWith(".xaml", StringComparison.Ordinal))
+        {
+            // The namespaces of a XAML file hold "//"; only its comments go.
+            return text;
+        }
+
+        text = Regex.Replace(text, @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+        return Regex.Replace(text, @"//[^\r\n]*", string.Empty);
+    }
+
+    [Theory]
+    [InlineData("Shell/OskWindow.xaml")]
+    [InlineData("Shell/OskWindow.xaml.cs")]
+    [InlineData("Platform/Window/OskWindowChrome.cs")]
+    public void The_window_files_hold_no_color_literal(string file)
+    {
+        var code = Code(file);
+
+        Assert.DoesNotMatch(@"#[0-9A-Fa-f]{3,8}\b", code);
+        Assert.DoesNotMatch(@"Color\.From|new Color\b|Brushes\.|new SolidColorBrush|Colors\.", code);
+    }
+
+    [Theory]
+    [InlineData("Shell/OskWindow.xaml")]
+    [InlineData("Shell/OskWindow.xaml.cs")]
+    [InlineData("Platform/Window/OskWindowChrome.cs")]
+    public void The_window_files_hold_no_size_literal(string file)
+    {
+        var code = Code(file);
+
+        // An attribute or an initializer with a number: Width="12", Height = 12, FontSize="30", new Thickness(4), new CornerRadius(8), Margin="0,0,0,12".
+        Assert.DoesNotMatch(@"\b(Width|Height|MinWidth|MinHeight|MaxWidth|MaxHeight|FontSize|Margin|Padding|CornerRadius|BorderThickness|Left|Top)\s*[=]\s*""?-?\d", code);
+        Assert.DoesNotMatch(@"new (Thickness|CornerRadius|Size|Point|Rect)\(\s*-?\d", code);
+    }
+
+    // ── The window is what AD-9 says it is ───────────────────────────────────
+
+    [Theory]
+    [InlineData("Shell/OskWindow.xaml")]
+    [InlineData("Shell/OskWindow.xaml.cs")]
+    [InlineData("Shell/OskResources.xaml")]
+    [InlineData("Platform/Window/OskWindowChrome.cs")]
+    public void The_window_files_have_no_child_window_type_no_button_and_no_owner(string file)
+    {
+        var code = Code(file);
+
+        Assert.DoesNotMatch(@"\b(Button|ToggleButton|RepeatButton|Popup|ToolTip|ContextMenu|Menu|ComboBox|TextBox|ScrollViewer|WebView2|HwndHost|WindowsFormsHost|Frame|ListBox|ListView)\b", code);
+        Assert.DoesNotMatch(@"\bOwner\b|\bShowDialog\b|new Window\b", code);
+    }
+
+    [Theory]
+    [InlineData("Shell/OskWindow.xaml")]
+    [InlineData("Shell/OskWindow.xaml.cs")]
+    [InlineData("Platform/Window/OskWindowChrome.cs")]
+    public void The_window_files_never_show_hide_raise_or_activate_the_window(string file)
+    {
+        var code = Code(file);
+
+        Assert.DoesNotMatch(@"\.(Show|Hide|Activate|Focus|BringIntoView|Close)\(\)", code);
+        Assert.DoesNotMatch(@"\b(Topmost|WindowState|ShowDialog|SetForegroundWindow|SetActiveWindow|SetFocus|ShowWindow|ShowWindowAsync|SetWindowPos|SW_SHOW|BringWindowToTop)\b", code);
+    }
+
+    [Fact]
+    public void The_window_is_non_activating_opaque_and_without_focusable_keys()
+    {
+        var window = File.ReadAllText(AppFile("Shell", "OskWindow.xaml"));
+        var code = File.ReadAllText(AppFile("Shell", "OskWindow.xaml.cs"));
+        var chrome = File.ReadAllText(AppFile("Platform", "Window", "OskWindowChrome.cs"));
+
+        Assert.Contains("ShowActivated=\"False\"", window, StringComparison.Ordinal);
+        Assert.Contains("AllowsTransparency=\"False\"", window, StringComparison.Ordinal);
+        Assert.Contains("ShowInTaskbar=\"False\"", window, StringComparison.Ordinal);
+        Assert.Contains("WS_EX_NOACTIVATE", chrome, StringComparison.Ordinal);
+        Assert.Contains("WS_EX_TOOLWINDOW", chrome, StringComparison.Ordinal);
+        Assert.Contains("PInvoke.WM_MOUSEACTIVATE", chrome, StringComparison.Ordinal);
+        Assert.Contains("MouseActivateNoActivate", chrome, StringComparison.Ordinal);
+        Assert.Contains("\"oskWindowActivated\"", chrome, StringComparison.Ordinal);
+        Assert.Contains("PInvoke.WM_ACTIVATE", chrome, StringComparison.Ordinal);
+        Assert.Contains("PInvoke.WM_NCACTIVATE", chrome, StringComparison.Ordinal);
+        Assert.Contains("PInvoke.WM_SETFOCUS", chrome, StringComparison.Ordinal);
+
+        // Every control the window builds is not focusable: the borders and the text of the keys, and the icon.
+        Assert.Equal(3, Regex.Matches(code, @"Focusable = false").Count);
+        Assert.Contains("Focusable=\"False\"", window, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_composition_root_has_the_only_show_of_the_window_and_the_window_manager_has_the_visibility()
+    {
+        var root = File.ReadAllText(AppFile("CompositionRoot.cs"));
+        var executor = File.ReadAllText(AppFile("Platform", "Window", "OskWindowExecutor.cs"));
+        var api = File.ReadAllText(AppFile("Platform", "Window", "Win32WindowApi.cs"));
+
+        Assert.Single(Regex.Matches(root, @"oskWindow\.Show\(\)"));
+        Assert.Contains("#pragma warning disable RS0030\n        oskWindow.Show();".Replace("\n", Environment.NewLine), root, StringComparison.Ordinal);
+        Assert.Contains("windowManager.HideOsk(oskHwnd, 0);", root, StringComparison.Ordinal);
+        Assert.Contains("_api.ShowOskWindow(hwnd)", executor, StringComparison.Ordinal);
+        Assert.Contains("WindowShow.HideOsk", executor, StringComparison.Ordinal);
+
+        // SetWindowPos(HWND_TOPMOST, NOMOVE | NOSIZE | NOACTIVATE | NOOWNERZORDER | SHOWWINDOW | ASYNCWINDOWPOS), as AD-9 names it.
+        var show = api[api.IndexOf("public bool ShowOskWindow", StringComparison.Ordinal)..api.IndexOf("public bool SetForeground(", StringComparison.Ordinal)];
+        foreach (var flag in new[] { "HWND.HWND_TOPMOST", "SWP_NOMOVE", "SWP_NOSIZE", "SWP_NOACTIVATE", "SWP_NOOWNERZORDER", "SWP_SHOWWINDOW", "SWP_ASYNCWINDOWPOS" })
+        {
+            Assert.Contains(flag, show, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("WindowShow.HideOsk => SHOW_WINDOW_CMD.SW_HIDE", api, StringComparison.Ordinal);
+    }
+}

@@ -1765,6 +1765,10 @@ public class OrchestratorLoopTests
         public void SendPrepareClose(SendPagePrepareClose command)
         {
         }
+
+        public void SendOsk(SendPageOsk command)
+        {
+        }
     }
 
     /// <summary>Host odpowiadający na sondę <c>AppWindowAttached</c>: tak wygląda żywe okno po restarcie.</summary>
@@ -1806,6 +1810,10 @@ public class OrchestratorLoopTests
         }
 
         public void SendPrepareClose(SendPagePrepareClose command)
+        {
+        }
+
+        public void SendOsk(SendPageOsk command)
         {
         }
     }

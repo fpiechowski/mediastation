@@ -59,6 +59,22 @@ public interface IAppHostPort
     /// <see cref="PagePrepareCloseDropped"/>, a odpowiedź strony jako <see cref="PageCloseReady"/>; bez nich <see cref="StopApp"/> daje termin w Orchestratorze, a host nie czeka.
     /// </summary>
     void SendPrepareClose(SendPagePrepareClose command);
+
+    /// <summary>
+    /// Delivers <c>osk{active}</c> to the page (AD-7, AD-9), fire-and-forget like <see cref="SendAction"/>: no <see cref="CommandCompleted"/>, no buffer. An undelivered
+    /// message stays in the host log, as <c>info</c> with <c>reason: adoptionPending</c> when <see cref="SendPageOsk.AdoptionPending"/> says the adoption still waits for the page, otherwise as <c>warn</c> (AD-14).
+    /// </summary>
+    void SendOsk(SendPageOsk command);
+}
+
+/// <summary>
+/// Text sink of a <c>web</c> app for the on-screen keyboard (AD-9): one typed character goes to the page of <c>appId</c> through CDP <c>Input.insertText</c>,
+/// bypassing the Orchestrator queue. Fire-and-forget: it never throws, never blocks the caller and never logs <c>text</c> (AD-9, AD-13).
+/// </summary>
+public interface IWebTextSink
+{
+    /// <summary>Inserts <paramref name="text"/> at the caret of the focused field of the app's page; a missing session or channel is a <c>warn</c> without the text.</summary>
+    void InsertText(string appId, string text);
 }
 
 /// <summary>

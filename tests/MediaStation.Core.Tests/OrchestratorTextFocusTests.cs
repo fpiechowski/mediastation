@@ -94,7 +94,7 @@ public class OrchestratorTextFocusTests
         Assert.Equal(new TextFocusHandled(Netflix, true, Ignored: false), result.TextFocus);
         Assert.Null(result.Snapshot);
         Assert.Empty(result.Actions);
-        Assert.Equal([typeof(ShowOsk), typeof(SetInputRouting)], result.Commands.Select(command => command.GetType()));
+        Assert.Equal([typeof(ShowOsk), typeof(SendPageOsk), typeof(SetInputRouting)], result.Commands.Select(command => command.GetType()));
         Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Netflix, OskReasons.TextFocus), result.Osk);
     }
 

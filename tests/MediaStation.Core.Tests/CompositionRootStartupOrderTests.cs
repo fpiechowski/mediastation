@@ -52,6 +52,45 @@ public class CompositionRootStartupOrderTests
         Assert.True(router < start, "router musi być przypisany przed loop.Start()");
     }
 
+    /// <summary>Ticket 8.4 (DW-226): the keyboard window exists, and its handle is in the lookup, before the Orchestrator can take its first step.</summary>
+    [Fact]
+    public void The_osk_window_handle_is_known_before_the_loop_exists()
+    {
+        var source = ReadCompositionRoot();
+
+        var window = source.IndexOf("new OskWindow(", StringComparison.Ordinal);
+        var handle = source.IndexOf("oskWindow.CreateHandle()", StringComparison.Ordinal);
+        var known = source.IndexOf("foregroundLookup.SetOskHwnd(", StringComparison.Ordinal);
+        var show = source.IndexOf("oskWindow.Show();", StringComparison.Ordinal);
+        var orchestrator = source.IndexOf("new CoreOrchestrator(config, time, foregroundLookup)", StringComparison.Ordinal);
+
+        Assert.True(window >= 0 && handle > window, "okno OSK powstaje, potem dostaje uchwyt");
+        Assert.True(known > handle, "uchwyt trafia do lookupu zaraz po utworzeniu");
+        Assert.True(show > known, "jedyny Show() po wpisaniu uchwytu");
+        Assert.True(orchestrator > show, "Orchestrator dostaje lookup z uchwytem okna");
+    }
+
+    /// <summary>The keyboard port goes after the loop (it posts <c>OskCloseRequested</c> to it) and the window manager (visibility is its job), and the router gets the real one.</summary>
+    [Fact]
+    public void The_real_osk_port_replaces_the_log_adapter_and_comes_after_the_loop_and_the_window_manager()
+    {
+        var source = ReadCompositionRoot();
+
+        var loop = source.IndexOf("new OrchestratorLoop(", StringComparison.Ordinal);
+        var manager = source.IndexOf("windowManager.Start();", StringComparison.Ordinal);
+        var hide = source.IndexOf("windowManager.HideOsk(oskHwnd, 0);", StringComparison.Ordinal);
+        var port = source.IndexOf("new WindowOskPort(", StringComparison.Ordinal);
+        var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
+
+        Assert.True(loop >= 0 && manager > loop, "WindowManager po pętli");
+        Assert.True(hide > manager, "okno OSK jest chowane przez WindowManagera po jego starcie");
+        Assert.True(port > hide && port < router, "port OSK po schowaniu okna, przed routerem");
+        Assert.Contains("loop.Post,", source[port..router], StringComparison.Ordinal);
+        Assert.Contains("            oskPort,", source[router..], StringComparison.Ordinal);
+        Assert.DoesNotContain("LogOskPort", source, StringComparison.Ordinal);
+        Assert.Contains("oskPort).Dispose();", source, StringComparison.Ordinal);
+    }
+
     private static string ReadCompositionRoot() =>
         File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "MediaStation.App", "CompositionRoot.cs"));
 

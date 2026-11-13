@@ -99,9 +99,10 @@ public class OrchestratorOskTests
         var show = Assert.IsType<ShowOsk>(result.Commands[0]);
         Assert.Equal(OskTarget.Web(Netflix), show.Target);
         Assert.Equal(2, show.ShowId);
-        AssertRouting(result.Commands[1], InputMode.Osk, AppType.Web, PointerPolicy.Allowed);
-        Assert.Equal(2, result.Commands.Count);
-        Assert.True(result.Commands[1].CmdId > show.CmdId);
+        Assert.Equal([typeof(ShowOsk), typeof(SendPageOsk), typeof(SetInputRouting)], result.Commands.Select(command => command.GetType()));
+        Assert.Equal(new SendPageOsk(show.CmdId + 1, Netflix, Active: true, AdoptionPending: false), result.Commands[1]);
+        AssertRouting(result.Commands[2], InputMode.Osk, AppType.Web, PointerPolicy.Allowed);
+        Assert.True(result.Commands[2].CmdId > result.Commands[1].CmdId);
         Assert.Null(result.Snapshot);
         Assert.Empty(result.Actions);
         Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.Keyboard), result.Osk);
@@ -212,8 +213,9 @@ public class OrchestratorOskTests
 
         var hide = Assert.IsType<HideOsk>(result.Commands[0]);
         Assert.Equal(1, hide.ShowId);
-        AssertRouting(result.Commands[1], InputMode.App, AppType.Web, PointerPolicy.Blocked);
-        Assert.Equal(2, result.Commands.Count);
+        Assert.Equal(new SendPageOsk(hide.CmdId + 1, Netflix, Active: false, AdoptionPending: false), result.Commands[1]);
+        AssertRouting(result.Commands[2], InputMode.App, AppType.Web, PointerPolicy.Blocked);
+        Assert.Equal(3, result.Commands.Count);
         Assert.Null(result.Snapshot);
         Assert.Empty(result.Actions);
         Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, OskReasons.Keyboard), result.Osk);
@@ -256,7 +258,8 @@ public class OrchestratorOskTests
         var result = orchestrator.Handle(Focus());
 
         Assert.Equal(OskTarget.Web(Netflix), Assert.IsType<ShowOsk>(result.Commands[0]).Target);
-        AssertRouting(result.Commands[1], InputMode.Osk, AppType.Web, PointerPolicy.Allowed);
+        Assert.Equal(new SendPageOsk(result.Commands[0].CmdId + 1, Netflix, Active: true, AdoptionPending: false), result.Commands[1]);
+        AssertRouting(result.Commands[2], InputMode.Osk, AppType.Web, PointerPolicy.Allowed);
         Assert.Empty(result.Actions);
         Assert.Null(result.Snapshot);
         Assert.Equal(new TextFocusHandled(Netflix, true, Ignored: false), result.TextFocus);
@@ -450,8 +453,9 @@ public class OrchestratorOskTests
         var result = orchestrator.Handle(new OskCloseRequested(1, key));
 
         Assert.Equal(1, Assert.IsType<HideOsk>(result.Commands[0]).ShowId);
-        AssertRouting(result.Commands[1], InputMode.App, AppType.Web, PointerPolicy.Blocked);
-        Assert.Equal(2, result.Commands.Count);
+        Assert.Equal(new SendPageOsk(result.Commands[0].CmdId + 1, Netflix, Active: false, AdoptionPending: false), result.Commands[1]);
+        AssertRouting(result.Commands[2], InputMode.App, AppType.Web, PointerPolicy.Blocked);
+        Assert.Equal(3, result.Commands.Count);
         Assert.Null(result.Snapshot);
         Assert.Empty(result.Actions);
         Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, reason), result.Osk);
@@ -642,13 +646,13 @@ public class OrchestratorOskTests
         var during = orchestrator.Handle(Act(ActionKind.Up));
         var closed = orchestrator.Handle(Act(ActionKind.Keyboard));
 
-        Assert.Equal([typeof(ShowOsk), typeof(SetInputRouting), typeof(SetManagedWindows)], opened.Commands.Select(command => command.GetType()));
-        var shown = Assert.IsType<SetManagedWindows>(opened.Commands[2]);
+        Assert.Equal([typeof(ShowOsk), typeof(SendPageOsk), typeof(SetInputRouting), typeof(SetManagedWindows)], opened.Commands.Select(command => command.GetType()));
+        var shown = Assert.IsType<SetManagedWindows>(opened.Commands[3]);
         Assert.Equal(0x7777, shown.OskHwnd);
         Assert.Equal([new ManagedWindow(0x1A2B, 4321)], shown.Apps);
         Assert.IsType<SendOskAction>(Assert.Single(during.Commands));
-        Assert.Equal([typeof(HideOsk), typeof(SetInputRouting), typeof(SetManagedWindows)], closed.Commands.Select(command => command.GetType()));
-        var hidden = Assert.IsType<SetManagedWindows>(closed.Commands[2]);
+        Assert.Equal([typeof(HideOsk), typeof(SendPageOsk), typeof(SetInputRouting), typeof(SetManagedWindows)], closed.Commands.Select(command => command.GetType()));
+        var hidden = Assert.IsType<SetManagedWindows>(closed.Commands[3]);
         Assert.Null(hidden.OskHwnd);
         Assert.True(hidden.Epoch > shown.Epoch);
     }

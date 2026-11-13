@@ -81,13 +81,13 @@ internal interface IBrowserProcessLauncher
 /// nieudane dostarczenie jako <see cref="PagePauseDropped"/>, a gotowość strony po reconnekcie do tego samego dokumentu, po każdym przyjętym <c>hello</c> i po adopcji jako <see cref="PageSessionReady"/>.
 /// Story 7.19 (AD-7, AD-14): <see cref="SendPagePrepareClose"/> idzie tą samą drogą z <c>id</c> <c>{prefiks}-c{cmdId}</c>. <c>closeReady</c>, zwykle z nowego dokumentu, wraca jako <see cref="PageCloseReady"/>,
 /// a nieudane dostarczenie jako <see cref="PagePrepareCloseDropped"/>. Host nie ma tu terminu i nie czeka na stronę: <see cref="StopApp"/> przychodzi od Orchestratora.
-/// Story 7.20 (AD-7, AD-9): <c>textFocus</c> ze strony to wpis <c>pageTextFocus</c> z samym <c>active</c> i Event <see cref="PageTextFocusReported"/>, bez kończenia czekania po reloadzie. Wysyłkę <c>osk</c> dopisuje epic-osk.
+/// Story 7.20 (AD-7, AD-9): <c>textFocus</c> ze strony to wpis <c>pageTextFocus</c> z samym <c>active</c> i Event <see cref="PageTextFocusReported"/>, bez kończenia czekania po reloadzie. Ticket 8.4 (AD-7, AD-9): <see cref="SendPageOsk"/> idzie tą samą drogą z <c>id</c> <c>{prefiks}-o{cmdId}</c>, a znak z OSK to <see cref="IWebTextSink.InsertText"/> przez <c>Input.insertText</c> (<c>BrowserHost.TextSink.cs</c>), bez logu treści.
 /// Story 7.23 (AD-7, AD-13): <c>screen</c> daje po wpisie <c>pageScreen</c> Event <see cref="PageScreenReported"/>, a <c>media</c> wpis <c>pageMedia</c> i Event <see cref="PageMediaReported"/>;
 /// oba czyta tryb <c>--smoke</c>, Orchestrator je ignoruje, a żaden nie kończy czekania po reloadzie.
 /// Sam nigdy nie pokazuje, nie wynosi i nie minimalizuje okien (AD-14, AD-15). Metody portu tylko zlecają pracę
 /// w tle i nie rzucają przez granicę portu (AD-4).
 /// </summary>
-internal sealed partial class BrowserHost : IAppHostPort
+internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
 {
     /// <summary>Źródło wpisów logu hosta.</summary>
     public const string Src = "browser";
