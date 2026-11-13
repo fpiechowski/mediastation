@@ -168,3 +168,4 @@ Baseline (`5dee169`): Release 0 ostrzeżeń; `dotnet test`: 3016 przeszło, 0 ni
 - Follow-up review: `false` — poprawione tylko wpisy `low` (0 `high`, 0 `medium`).
 - Weryfikacja: build Release 0 ostrzeżeń; `dotnet test` 3016/3016; listy testów identyczne z baseline; pliki `InputHub*`/`InputPolicy*` ≤ 600; `check-home-s10 -InjectHome -Targets shell-hung` kod 0 (dwa razy przed przeglądem, dwa razy po poprawkach).
 - Ryzyka resztkowe: przeniesiony kod App (pad XInput, `ClipCursor` w trybie `osk`, `WM_INPUT` pilota) nie ma testów automatycznych i nie jest wykonywany przez `check-home-s10`; przeniesienie sprawdzone inspekcją diffu linia po linii i kompilacją. Pad, clip i Home/Back pilota przez HID Consumer sprawdza odbiór epiki na UM760.
+- Rejestr: oba odroczenia (low) wpisane jako DW-223 (reguła `long` w dwóch miejscach) i DW-224 (brak szwu testów `GamepadPoller`/`RawInputReader`) w `deferred-work.md`.
