@@ -3,7 +3,7 @@ title: 'Spike 8.1: nakładka OSK nad Edge w --kiosk i technika rysowania panelu'
 type: 'chore'
 ticket: '1'
 created: '2026-11-13'
-status: built
+status: done
 baseline_revision: 'c1297d8e885e9d052ac4abc64eccee168e3c8cfb'
 route: 'oneshot'
 route_source: 'auto'
