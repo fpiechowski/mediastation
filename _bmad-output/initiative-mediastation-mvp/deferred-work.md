@@ -2222,8 +2222,9 @@ origin: przegląd budowy 8.2 (2026-11-13 (auto), ran on UM760; blind-hunter)
 location: src/MediaStation.Core/Input/InputPolicy.cs, `OnKey`; src/MediaStation.Core/Input/GamepadPolicy.cs, `PressGamepadButtons`, `ReleaseGamepadButtons`; src/MediaStation.Core/Input/InputHolds.cs
 severity: low
 reason: Stan sprzed 8.2, przeniesiony bez zmian, bo ticket wymaga braku zmiany zachowania. Operacje w rodzaju `TryArmLong` i `Release(id)` w `InputHolds` dałyby jedno miejsce reguły AD-8; najprościej przy 8.10 (DW-6), który zmienia oczekujący `long`, albo w sweepie 8.11.
-owner: epic-osk (Build lead: 8.10 albo sweep 8.11)
+owner: epic-osk, wpis 8.10
 status: open
+Update 2026-11-13 (auto), Sofia, replan epic-osk 8.4–8.11 (Notes epiki): właściciel to wpis 8.10 (jedno miejsce reguły `long` w `InputHolds`), bo ten wpis i tak zmienia oczekujący `long`.
 
 ### DW-224: `GamepadPoller` i `RawInputReader` wołają `XInputGetState` i `GetRawInputData` bez szwu, więc ich stan (raport raz na przejście w błąd, jedna migawka niedostępności, cache ścieżek urządzeń) nie ma testów.
 origin: przegląd budowy 8.2 (2026-11-13 (auto), ran on UM760; blind-hunter, intent-alignment)
@@ -2239,8 +2240,9 @@ location: tools/osk-overlay-probe/run.mjs; tools/osk-overlay-probe/Program.cs
 source_spec: `epic-osk/tickets/spike-nakadka-osk-nad-edge-w-kiosk-i-technika-rysowania-panelu-plan.md`
 severity: low
 reason: Przebieg dowodowy ich nie trafił (`errors` puste, wszystkie ruchy i kliki M4 bez `skipped`, `cleanup` czysty, kopia profilu usunięta), więc wyniki zostają dowodem. Przy ponownym użyciu: (1) liczniki aktywacji nakładki są narastające, a M2 w M6 sprawdza sumę bezwzględną, więc M6 dziedziczy zdarzenia z M4 i M5; potrzebna różnica liczników wokół `homeAndBack` i migawka przed M6; (2) wynik M1 nie zapisuje `exStyle`, choć `Program.cs` go raportuje; (3) `select()` liczy „nie dotyczy” jako zaliczenie, a plik Netflixa dostaje werdykt lokalny; (4) `Cdp.send` bez limitu czasu, odpowiedź prototypu bez sprawdzenia `cmd` (przesunięcie odpowiedzi po timeoucie), brak obsługi `EPIPE` na stdin prototypu, osierocony prototyp po timeoucie `ready`, `unclip` M5 poza `finally`, `cleanup()` rzucający w `finally`; (5) zapis wyników do `probes/` także po wczesnej porażce albo z `--skip-netflix` nadpisuje dowód z UM760; (6) M4 nie wymaga, żeby żaden ruch nie był pominięty, a M2 nie liczy `webViewGotFocus`; (7) kopia zalogowanego `profiles\netflix` w `%TEMP%` służy też scenariuszowi lokalnemu, a po twardym przerwaniu zostaje (scenariusz lokalny może iść na pustym profilu, a start powinien usuwać stare katalogi `osk-overlay-probe-*`). Kontrola OSK wpisu 8.4 (`tools/check-osk-netflix.ps1`) nie musi brać runnera; gdy go weźmie, poprawki idą przed pierwszym przebiegiem.
-owner: epic-osk, wpis 8.4 (gdy użyje runnera 8.1) albo sweep 8.11
+owner: epic-osk, sweep 8.11
 status: open
+Update 2026-11-13 (auto), Sofia, replan epic-osk 8.4–8.11 (Notes epiki): wpis 8.4 nie używa runnera (`tools/check-osk-netflix.ps1` mierzy M1–M4 i M6 sama), więc właścicielem jest sweep 8.11.
 
 ### DW-226: Do wpisu 8.4 Core otwiera OSK z `textFocus` na adapter tylko-log, więc `osk` połyka strzałki, OK i Back bez panelu, a Core nie ma zdarzenia, które dałoby uchwyt okna OSK po jego utworzeniu.
 origin: przegląd niezależny budowy 8.3 (2026-11-13 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); blind-hunter, edge-case-hunter, intent-alignment)
@@ -2258,8 +2260,9 @@ location: src/MediaStation.Core/Orchestrator/Orchestrator.TextFocus.cs (`OnPageT
 source_spec: `epic-osk/tickets/story-orchestrator-otwiera-i-zamyka-osk-showosk-hideosk-tryb-osk-i-plan.md`
 severity: medium (unverified)
 reason: AD-9 i EXPERIENCE nie mówią, czy utrata fokusu pola zamyka OSK (zamykają ją dziś tylko Back, „Gotowe”, `Keyboard`, Home i wyjście z aplikacji), więc `textFocus{false}` przy otwartej OSK zostawia ją otwartą nad stroną bez pola; Back z panelu ją zamknie, więc to nie pułapka. Do rozstrzygnięcia z UX przy wpisie 8.8 („OSK zamyka się przy każdym wyjściu”) albo 8.9 (fakt `textFocus` po aktywacji). `AppWindowAttached` poza `NotRunning`, `Failed` i `Starting` jest ignorowane, więc zmiana uchwytu przy `Foreground` dziś nie występuje; wpis 8.7 (`TextSink` `foreground`) i tak porównuje `hwnd` z `GA_ROOT` okna na pierwszym planie przed każdym znakiem (AD-9), więc stary uchwyt nie wpisze znaków do obcego okna.
-owner: epic-osk, wpis 8.8 albo 8.9
+owner: epic-osk, wpis 8.8
 status: open
+Update 2026-11-13 (auto), Sofia, replan epic-osk 8.4–8.11 (Notes epiki): właściciel to wpis 8.8. Reguła: `textFocus{active:false}` aplikacji docelowej przy otwartej OSK zamyka ją jak „Gotowe”; to nowy wyzwalacz zamknięcia, więc przed startem 8.8 dopisuje go Winston do AD-8 i AD-9. Reload bez pola z fokusem zostawia OSK otwartą do Back albo „Gotowe” (przyjęte). Uchwyt `foreground` z chwili pokazania pokrywa porównanie z `GA_ROOT` we wpisie 8.7.
 
 ### DW-228: `tools/check-netflix-dpad.ps1` zakłada, że pole wyszukiwania z fokusem nie otwiera OSK, więc od 8.3 krok 11 (nagłówek i wyszukiwanie) przerywa przebieg, a kroki 12-17 nie biegną.
 origin: budowa 8.12 (2026-11-13 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series))
@@ -2267,8 +2270,9 @@ location: tools/check-netflix-dpad/steps-11-search.ps1 (kroki `field-down`, `fie
 source_spec: `epic-osk/tickets/story-ekran-zmieniony-bez-mutacji-childlist-jest-rozpoznany-na-now-plan.md`
 severity: high
 reason: Od 8.3 `textFocus{active:true}` aktywnej aplikacji `web` otwiera OSK i przełącza routing na `osk` (R1), a strzałki i OK idą do `SendOskAction`, nie do strony. Krok 11 wstrzykuje strzałki w polu i oczekuje `pageActionDelivered`, więc dostaje x0, a przebieg kończy się `run aborted: results: the ring is not on a card of gallery` (kod 1) i nie dochodzi do kroków 12-17 (błędy, Back, `watch`, Home, restart). Do 8.4 port jest tylko-log (DW-226), po 8.4 panel jest prawdziwy, więc kontrola musi sama zamknąć OSK (Back, „Gotowe” albo `Keyboard`) albo sterować nią w kroku 11. Dla bramek regresji strony w wpisach 8.9 i sweepie 8.11 oznacza to, że `check-netflix-dpad` bez tej zmiany nie da kodu 0.
-owner: epic-osk, wpis 8.4 (tracer; razem z `tools/check-osk-netflix.ps1`) albo wpis 8.11 (sweep), najpóźniej przed wpisami, które mają uruchomić `check-netflix-dpad` jako bramkę
+owner: epic-osk, wpis 8.4 (tracer; razem z `tools/check-osk-netflix.ps1`)
 status: open
+Update 2026-11-13 (auto), Sofia, replan epic-osk 8.4–8.11 (Notes epiki): właściciel to wpis 8.4: krok 11 po fokusie pola oczekuje `oskOpened`, zamyka OSK pilotem przed strzałkami do strony, a 11g2 sprawdza `osk{active}` wysłane przez produkt; od 8.4 bramka D-pada wymaga kodu 0 na krokach 1–17, a DW-226 i DW-228 nie są znanym czerwonym krokiem.
 
 ### DW-229: `tools/check-netflix-screens.ps1` krok 4 (`title-closing`) kończy się `nothing to click`, bo na `/title/<jbv>` nie ma `[data-uia="previewModal-closebtn"]`, więc cała sekwencja `pageScreen` się rozjeżdża (kod 1).
 origin: budowa 8.12 (2026-11-13 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series))
