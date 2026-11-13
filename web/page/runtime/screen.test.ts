@@ -504,6 +504,23 @@ describe('tik runtime: ekran bez mutacji childList', () => {
     expect(sent).toEqual([BROWSE, SEARCH]);
   });
 
+  it('wyjątek z wysyłki `screen` w tiku nie odbiera onTick tego tiku', () => {
+    const onTick = vi.fn<NonNullable<ServiceDriver['onTick']>>();
+    const recognize = vi.fn<ServiceDriver['recognizeScreen']>(() => null);
+    const win = fakeWindow();
+    const api: DriverApi = { document: win.document, focus, history: { length: 1, back: () => {} }, navigate: () => {}, reloadPaused: () => false, trustedKey: () => {} };
+    const driver: ServiceDriver = { onAction: () => 'none', onBack: () => true, recognizeScreen: recognize, onScreen: vi.fn(), passesRawKeys: () => false, onTick };
+    watchScreens(win, driver, api, () => {
+      throw new Error('send');
+    });
+    recognize.mockReturnValue(SEARCH);
+
+    // The fake clock rethrows the error of the timer's callback; the page would log it as uncaught.
+    expect(() => vi.advanceTimersByTime(TICK_MS)).toThrow('send');
+
+    expect(onTick).toHaveBeenCalledTimes(1);
+  });
+
   it('tik nie wysyła nic, gdy ekran się nie zmienił, i nie zmienia opcji obserwatora', () => {
     const { win, sent } = setUp(BROWSE);
 

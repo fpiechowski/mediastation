@@ -109,7 +109,7 @@ describe('ekran zmieniony bez mutacji childList (R13, DW-84)', () => {
     ]);
   });
 
-  it('wyszukiwarka OSK pracuje na ekranie search: adres /search na tym samym DOM, potem /browse wraca', async () => {
+  it('ekran search, na którym pracuje OSK: adres /search na tym samym DOM, potem /browse wraca', async () => {
     await startOn(search, '/search?q=a');
     expect(screens()).toEqual([{ name: 'search', root: false }]);
 

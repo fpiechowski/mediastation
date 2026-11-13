@@ -89,16 +89,24 @@ export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: Driv
   }).observe(win.document, { childList: true, subtree: true });
   schedule();
 
-  // The tick catches a screen that changed with no `childList` mutation (only the address, a class or text in place): the same check as after a mutation.
-  // It sends nothing unless the `name` + `root` pair changed, and it never moves the unrecognized-screen deadline. It goes before `onTick`, which reads the driver's last screen.
-  setInterval(() => {
-    check();
+  const tickDriver = (): void => {
     if (driver.onTick === undefined) return;
     // A driver exception must not stop the timer or the observer.
     try {
       driver.onTick(api);
     } catch {
       // The next tick tries again.
+    }
+  };
+
+  // The tick catches a screen that changed with no `childList` mutation (only the address, a class or text in place): the same check as after a mutation.
+  // It sends nothing unless the `name` + `root` pair changed, and it never moves the unrecognized-screen deadline. It goes before `onTick`, which reads the driver's last screen.
+  setInterval(() => {
+    try {
+      check();
+    } finally {
+      // A failing `send` or `after` is not the driver's tick: `onTick` runs regardless, as it did before the check joined the tick.
+      tickDriver();
     }
   }, TICK_MS);
 
