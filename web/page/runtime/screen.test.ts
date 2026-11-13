@@ -192,7 +192,8 @@ describe('watchScreens', () => {
       mutate();
       vi.advanceTimersByTime(1);
     }
-    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    // Stops before the first tick (250 ms), which is a check of its own.
+    vi.advanceTimersByTime(SCREEN_CHECK_MS - 40);
 
     expect(recognize).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([BROWSE, WATCH]);
@@ -223,7 +224,8 @@ describe('watchScreens', () => {
     mutate();
     vi.advanceTimersByTime(SCREEN_CHECK_MS);
 
-    expect(recognize).toHaveBeenCalledTimes(3);
+    // 100 ms and 200 ms from the observer, the tick at 250 ms, 300 ms from the observer.
+    expect(recognize).toHaveBeenCalledTimes(4);
     expect(sent).toEqual([BROWSE]);
   });
 
@@ -250,7 +252,8 @@ describe('watchScreens', () => {
 
     vi.advanceTimersByTime(1);
     expect(sent).toEqual([ERROR]);
-    expect(vi.getTimerCount()).toBe(0);
+    // Only the runtime tick is left.
+    expect(vi.getTimerCount()).toBe(1);
   });
 
   it('termin to 10 s, a sprawdzenie 100 ms', () => {
@@ -278,7 +281,8 @@ describe('watchScreens', () => {
     recognize.mockReturnValue(BROWSE);
     mutate();
     vi.advanceTimersByTime(SCREEN_CHECK_MS);
-    expect(vi.getTimerCount()).toBe(0);
+    // Only the runtime tick is left.
+    expect(vi.getTimerCount()).toBe(1);
 
     vi.advanceTimersByTime(60_000);
     expect(sent).toEqual([BROWSE]);
@@ -303,12 +307,13 @@ describe('watchScreens', () => {
     vi.advanceTimersByTime(SCREEN_CHECK_MS);
     expect(sent).toEqual([ERROR, BROWSE]);
 
+    // The wait starts at the first check that sees `null`: the tick or the observer, at most TICK_MS after this point.
     recognize.mockReturnValue(null);
     mutate();
-    vi.advanceTimersByTime(SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS - 1);
+    vi.advanceTimersByTime(UNRECOGNIZED_AFTER_MS - 1);
     expect(sent).toEqual([ERROR, BROWSE]);
 
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(TICK_MS + 1);
     expect(sent).toEqual([ERROR, BROWSE, ERROR]);
   });
 
@@ -364,7 +369,7 @@ describe('watchScreens', () => {
 });
 
 describe('tik drivera', () => {
-  it('co TICK_MS, z tym samym api, bez dodatkowego sprawdzenia ekranu', () => {
+  it('co TICK_MS, z tym samym api', () => {
     const onTick = vi.fn<NonNullable<ServiceDriver['onTick']>>();
     const { api, recognize } = setUp(BROWSE, onTick);
 
@@ -377,7 +382,8 @@ describe('tik drivera', () => {
 
     vi.advanceTimersByTime(TICK_MS * 3);
     expect(onTick).toHaveBeenCalledTimes(4);
-    expect(recognize).toHaveBeenCalledTimes(1);
+    // The first check at 100 ms and one check per tick.
+    expect(recognize).toHaveBeenCalledTimes(5);
   });
 
   it('TICK_MS to 250', () => {
@@ -410,13 +416,15 @@ describe('tik drivera', () => {
     expect(onTick.mock.calls.length).toBeGreaterThan(calls);
   });
 
-  it('driver bez onTick: brak timera', () => {
-    const { sent } = setUp(BROWSE);
+  it('driver bez onTick: sam tik sprawdzenia ekranu, bez błędu', () => {
+    const { recognize, sent } = setUp(BROWSE);
 
     vi.advanceTimersByTime(SCREEN_CHECK_MS);
 
     expect(sent).toEqual([BROWSE]);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(() => vi.advanceTimersByTime(TICK_MS * 4)).not.toThrow();
+    expect(recognize).toHaveBeenCalledTimes(5);
   });
 
   it('driver z onTick: jeden timer po sprawdzeniu ekranu', () => {
@@ -425,6 +433,102 @@ describe('tik drivera', () => {
     vi.advanceTimersByTime(SCREEN_CHECK_MS);
 
     expect(vi.getTimerCount()).toBe(1);
+  });
+});
+
+// R13, DW-84: a screen that changed with no `childList` mutation (only the address, a class or text in place) is found by the runtime tick.
+describe('tik runtime: ekran bez mutacji childList', () => {
+  const SEARCH: PageScreen = { name: 'search', root: false };
+  const LIMIT: PageScreen = { name: 'limit', root: true };
+
+  it('zmiana ekranu bez żadnej mutacji idzie na najbliższym tiku, z onScreen', () => {
+    const { recognize, onScreen, sent } = setUp(BROWSE);
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    expect(sent).toEqual([BROWSE]);
+
+    recognize.mockReturnValue(SEARCH);
+    vi.advanceTimersByTime(TICK_MS);
+
+    expect(sent).toEqual([BROWSE, SEARCH]);
+    expect(onScreen).toHaveBeenLastCalledWith(SEARCH, expect.anything());
+  });
+
+  it('error przechodzi w limit bez mutacji, a root zostaje prawdą', () => {
+    const { recognize, sent } = setUp(ERROR);
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    recognize.mockReturnValue(LIMIT);
+    vi.advanceTimersByTime(TICK_MS);
+
+    expect(sent).toEqual([ERROR, LIMIT]);
+  });
+
+  it('ta sama para name + root przez wiele tików to jeden screen i jedno onScreen', () => {
+    const { recognize, onScreen, sent } = setUp(SEARCH);
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+
+    recognize.mockReturnValue({ name: 'search', root: false });
+    vi.advanceTimersByTime(TICK_MS * 8);
+
+    expect(sent).toEqual([SEARCH]);
+    expect(onScreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('tik sprawdza ekran przed onTick, więc onTick widzi już nowy ekran', () => {
+    const order: string[] = [];
+    const { recognize, onScreen } = setUp(BROWSE, () => order.push('onTick'));
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    onScreen.mockImplementation((screen) => {
+      order.push(`onScreen ${screen.name}`);
+    });
+    recognize.mockReturnValue(SEARCH);
+
+    vi.advanceTimersByTime(TICK_MS);
+
+    expect(order).toEqual(['onScreen search', 'onTick']);
+  });
+
+  it('wyjątek recognizeScreen w tiku to null: tik biegnie dalej, a onTick też', () => {
+    const onTick = vi.fn<NonNullable<ServiceDriver['onTick']>>();
+    const { recognize, sent } = setUp(BROWSE, onTick);
+    vi.advanceTimersByTime(SCREEN_CHECK_MS);
+    recognize.mockImplementation(() => {
+      throw new Error('driver');
+    });
+
+    expect(() => vi.advanceTimersByTime(TICK_MS * 2)).not.toThrow();
+    expect(onTick).toHaveBeenCalledTimes(2);
+
+    recognize.mockReturnValue(SEARCH);
+    vi.advanceTimersByTime(TICK_MS);
+    expect(sent).toEqual([BROWSE, SEARCH]);
+  });
+
+  it('wyjątek z wysyłki `screen` w tiku nie odbiera onTick tego tiku', () => {
+    const onTick = vi.fn<NonNullable<ServiceDriver['onTick']>>();
+    const recognize = vi.fn<ServiceDriver['recognizeScreen']>(() => null);
+    const win = fakeWindow();
+    const api: DriverApi = { document: win.document, focus, history: { length: 1, back: () => {} }, navigate: () => {}, reloadPaused: () => false, trustedKey: () => {} };
+    const driver: ServiceDriver = { onAction: () => 'none', onBack: () => true, recognizeScreen: recognize, onScreen: vi.fn(), passesRawKeys: () => false, onTick };
+    watchScreens(win, driver, api, () => {
+      throw new Error('send');
+    });
+    recognize.mockReturnValue(SEARCH);
+
+    // The fake clock rethrows the error of the timer's callback; the page would log it as uncaught.
+    expect(() => vi.advanceTimersByTime(TICK_MS)).toThrow('send');
+
+    expect(onTick).toHaveBeenCalledTimes(1);
+  });
+
+  it('tik nie wysyła nic, gdy ekran się nie zmienił, i nie zmienia opcji obserwatora', () => {
+    const { win, sent } = setUp(BROWSE);
+
+    vi.advanceTimersByTime(TICK_MS * 10);
+
+    expect(sent).toEqual([BROWSE]);
+    expect(FakeObserver.instances).toHaveLength(1);
+    expect(FakeObserver.instances[0]!.observed).toEqual([{ target: win.document, options: { childList: true, subtree: true } }]);
   });
 });
 

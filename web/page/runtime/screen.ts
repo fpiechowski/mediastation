@@ -1,7 +1,8 @@
 // Obserwator ekranów PageRuntime (AD-6, AD-7): pyta ServiceDriver, jaki to ekran, wysyła `screen` przy zmianie pary
 // `name` + `root` i wtedy woła `onScreen` drivera. Runtime nie zna nazw ekranów poza fallbackiem: selektory ma driver.
 // Bez `attributes` i `characterData`, żeby napisy i pasek postępu nie budziły sprawdzenia częściej, niż muszą.
-// Zmiany samej klasy driver widzi w `onTick`: interwał ma stały koszt, a obserwator z `attributes` budziłby się z każdą klatką paska postępu.
+// Zmianę samego adresu, klasy albo tekstu w miejscu łapie tik runtime (TICK_MS): to samo sprawdzenie co po mutacji, dla każdego drivera,
+// bo interwał ma stały koszt, a obserwator z `attributes` budziłby się z każdą klatką paska postępu (R13, DW-84).
 import type { PageScreen } from '../../contracts/generated/page-screen';
 import type { DriverApi, ScreenContext, ServiceDriver } from './driver';
 
@@ -11,7 +12,7 @@ export const SCREEN_CHECK_MS = 100;
 /** Po tylu ms nierozpoznany ekran zgłasza się jak `error`; zimny start `/browse` musi zdążyć narysować bramkę. */
 export const UNRECOGNIZED_AFTER_MS = 10_000;
 
-/** Co tyle ms `onTick` drivera, który go ma. */
+/** Co tyle ms tik runtime: sprawdzenie ekranu, potem `onTick` drivera, który go ma. */
 export const TICK_MS = 250;
 
 const UNRECOGNIZED: PageScreen = { name: 'error', root: true };
@@ -88,16 +89,26 @@ export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: Driv
   }).observe(win.document, { childList: true, subtree: true });
   schedule();
 
-  if (driver.onTick !== undefined) {
-    setInterval(() => {
-      // Wyjątek drivera nie może zatrzymać timera ani obserwatora.
-      try {
-        driver.onTick!(api);
-      } catch {
-        // Następny tik próbuje od nowa.
-      }
-    }, TICK_MS);
-  }
+  const tickDriver = (): void => {
+    if (driver.onTick === undefined) return;
+    // A driver exception must not stop the timer or the observer.
+    try {
+      driver.onTick(api);
+    } catch {
+      // The next tick tries again.
+    }
+  };
+
+  // The tick catches a screen that changed with no `childList` mutation (only the address, a class or text in place): the same check as after a mutation.
+  // It sends nothing unless the `name` + `root` pair changed, and it never moves the unrecognized-screen deadline. It goes before `onTick`, which reads the driver's last screen.
+  setInterval(() => {
+    try {
+      check();
+    } finally {
+      // A failing `send` or `after` is not the driver's tick: `onTick` runs regardless, as it did before the check joined the tick.
+      tickDriver();
+    }
+  }, TICK_MS);
 
   return {
     resend() {
