@@ -11,3 +11,8 @@ merge_checks = [
   "When the branch changes tools/*.ps1, tools/*.psm1, tools/check-self-test-stubs.psd1 or tools/check-netflix-dpad/: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1`, `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-run-entries.ps1` (Windows PowerShell 5.1), `pwsh -NoProfile -File tools/check-checks-module.ps1` and `pwsh -NoProfile -File tools/check-run-entries.ps1` (pwsh 7), each exit 0. They keep the helpers of tools/MediaStation.Checks.psm1 in the module (stubs only where check-self-test-stubs.psd1 lists them) and every Wait-ForegroundLock caller stopping on its reason (DW-140).",
   "When the branch changes tools/check-netflix-pause.ps1: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-pause.ps1 -SelfTest` (Windows PowerShell 5.1) and `pwsh -NoProfile -File tools/check-netflix-pause.ps1 -SelfTest` (pwsh 7), each exit 0. Its 'title id' case runs under node and fails without it, so node must be on PATH. When the branch changes tools/check-home-s10.ps1: the same two runs with `tools/check-home-s10.ps1 -SelfTest`, each exit 0. Both self-tests use no app, browser or Netflix account (retro of epic-netflix-stabilization, A2 and B2).",
 ]
+
+# Ticket builds run on Sonnet 5.5 high: Opus used too many tokens (2026-11-13). Other routes keep the defaults.
+[workflow.routes]
+bmad-build-auto = { model = "claude-code:sonnet", effort = "high" }
+bmad-build = { model = "claude-code:sonnet", effort = "high" }
