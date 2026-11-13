@@ -3,7 +3,7 @@ title: 'Ekran zmieniony bez mutacji `childList` jest rozpoznany na nowo'
 type: 'feature'
 ticket: '12'
 created: '2026-11-13'
-status: 'built'
+status: done
 baseline_revision: 'ffb10d4ae9cd096f75606f2d6f618a4839946f15'
 route: 'oneshot'
 route_source: 'auto'
