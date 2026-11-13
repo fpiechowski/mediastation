@@ -522,14 +522,15 @@ describe('runtime: start obserwatora', () => {
   const baseDriver: ServiceDriver = { onAction: () => 'none', onBack: () => true, recognizeScreen: () => ({ name: 'watch', root: false }), onScreen: () => {}, passesRawKeys: () => false };
   const playbackEvents = (document: { addEventListener: ReturnType<typeof vi.fn> }) => document.addEventListener.mock.calls.filter(([type]) => type === 'playing');
 
-  it('driver bez `playbackInfo`: bez timera i nasłuchu', () => {
+  it('driver bez `playbackInfo`: bez własnego timera i nasłuchu', () => {
     const { win, document } = page();
 
     start(config, win, { svc: baseDriver });
     tick(5 * PLAYBACK_CHECK_MS);
 
     expect(playbackEvents(document)).toEqual([]);
-    expect(vi.getTimerCount()).toBe(0);
+    // Only the screen tick of the runtime (R13); the playback observer has no timer of its own.
+    expect(vi.getTimerCount()).toBe(1);
   });
 
   it('usługa bez drivera: bez timera i faktu', () => {
