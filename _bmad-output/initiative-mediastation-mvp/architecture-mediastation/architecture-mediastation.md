@@ -7,7 +7,7 @@ paradigm: 'hexagonal (ports & adapters) z jednowątkowym actor core (Orchestrato
 scope: 'MediaStation MVP: pełnoekranowy shell TV na Windows 11 (UM760), sterowanie Netflixem w Edge przez CDP, wejście z pilota/klawiatury/gamepada, audio focus, Moonlight, aplikacje natywne, „Do oceny”'
 status: final
 created: '2026-10-16'
-updated: '2026-11-11'
+updated: '2026-11-13'
 binds: [brief-mediastation, forge-filmweb-rating-prompt, ux-mediastation]
 sources:
   - ../brief-mediastation/brief-mediastation.md
@@ -28,7 +28,7 @@ companions: []
 
 ## Design Paradigm
 
-**Hexagonal (ports & adapters) z jednowątkowym actor core.** `Orchestrator` to jedyny writer stanu sesji. Wykonawcy (AppHosts, WindowManager, AudioRouter, InputHub, SystemEvents, Store, Updater) implementują porty: wykonują komendy i raportują fakty jako zdarzenia, ale niczego nie decydują. Shell UI jest widokiem: wysyła intencje i renderuje snapshot stanu.
+**Hexagonal (ports & adapters) z jednowątkowym actor core.** `Orchestrator` to jedyny writer stanu sesji. Wykonawcy (AppHosts, WindowManager, AudioRouter, InputHub, SystemEvents, Store, Updater, OSK) implementują porty: wykonują komendy i raportują fakty jako zdarzenia, ale niczego nie decydują. Shell UI jest widokiem: wysyła intencje i renderuje snapshot stanu.
 
 | Warstwa | Gdzie | Zawiera |
 | --- | --- | --- |
@@ -50,6 +50,8 @@ flowchart LR
     ST["Store + Config"]
     UP["Updater<br/>GitHub Releases"]
     SH["Shell host<br/>WPF + WebView2"]
+    OSK["OSK<br/>okno WPF"]
+    TS["TextSink<br/>CDP Input.insertText / SendInput"]
   end
   subgraph Core["MediaStation.Core (net10.0)"]
     O(("Orchestrator"))
@@ -67,10 +69,13 @@ flowchart LR
   O -- Command --> UP
   O -- "SetInputRouting" --> IH
   O -- "ViewModel snapshot<br/>Action (tryb shell)" --> SH
+  O -- "Command<br/>Action (tryb osk)" --> OSK
+  OSK -- Event --> O
+  OSK -. "tekst (AD-9)" .-> TS
   AH <-. "CDP ws://127.0.0.1 / bridge" .-> PB["Page bundle<br/>PageRuntime + ServiceDriver"]
 ```
 
-Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nigdy nie woła innego wykonawcy bezpośrednio.
+Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nigdy nie woła innego wykonawcy bezpośrednio. Jedyny wyjątek to tekst z OSK do `TextSink` (AD-9).
 
 ## Invariants & Rules
 
@@ -93,7 +98,8 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
 - **Binds:** all
 - **Prevents:** drugi proces z IPC i osobnym cyklem życia; logika natywna w JS; Home zależny od wątku UI; dwie instancje z dwoma hookami i dwoma klientami CDP
 - **Rule:**
-  - Logika MediaStation działa w jednym procesie `MediaStation.exe` (C#, .NET 10 LTS). WPF jest wyłącznie pustym hostem okna dla WebView2, a UI powstaje w HTML/TS.
+  - Logika MediaStation działa w jednym procesie `MediaStation.exe` (C#, .NET 10 LTS). WPF jest wyłącznie pustym hostem okna dla WebView2, a UI powstaje w HTML/TS, z jednym wyjątkiem niżej.
+  - **Wyjątek: panel OSK w WPF [decyzja 2026-11-13 (auto), DW-221].** Okno OSK (AD-9) rysuje WPF, bez WebView2, bo panel WebView2 w oknie z `WS_EX_NOACTIVATE` aktywuje okno nakładki przy kliku (spike 8.1, ran on UM760). Wyjątek obejmuje tylko okno OSK. Każde inne UI, także kolejna nakładka nad aplikacją (toast z QR, Deferred), powstaje w HTML/TS w WebView2, chyba że dostanie własny wyjątek poprawką tego AD.
   - Jedyny dodatkowy proces to ten sam exe w trybie `--supervise`: minimalny rodzic, który restartuje dziecko po awarii z backoffem i wykonuje przełączenie wersji z rollbackiem (AD-17). Nie ma żadnej innej logiki.
   - Wątki:
     - **UI**: WebView2 i WPF;
@@ -120,7 +126,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
 
 ### AD-4: Wykonawcy wykonują i raportują fakty
 
-- **Binds:** AppHosts, WindowManager, AudioRouter, InputHub, SystemEvents, Store
+- **Binds:** AppHosts, WindowManager, AudioRouter, InputHub, SystemEvents, Store, OSK
 - **Prevents:** ukryte decyzje produktowe w warstwie Windows lub CDP; nieskorelowane wyniki
 - **Rule:**
   - Każdy Command ma `cmdId`. Wykonawca odpowiada `CommandCompleted{cmdId}` albo `CommandFailed{cmdId, errorCode}` (`ErrorCode` to enum w Core) i raportuje fakty jako Events (`ProcessExited`, `CdpLost`, `ForegroundChanged`…).
@@ -334,7 +340,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - Shell decyduje na podstawie ostatniego snapshotu, a Orchestrator i tak sprawdza każdy Intent wobec własnego stanu (AD-3): `LaunchApp` tylko z `NotRunning` albo `Background`, `RestartApp` i `CloseApp` tylko z `Background` albo `Failed`, zawsze pod warunkiem, że inna aplikacja nie jest aktywna. Inny Intent jest ignorowany z wpisem `intentIgnored` w logu.
   - Shell działa wyłącznie na Actions: kliknięcie i ruch wskaźnika (mysz, żyroskop) nie przenoszą fokusu, nie otwierają AppMenu i nie wysyłają Intents.
   - Gamepad w Moonlight jest przepuszczany w całości: D-pad i OK nie dają Actions, a kombinacja Home z pada daje `home` w każdym trybie. Home z pada to konfigurowalna kombinacja.
-  - Shell UI i OSK konsumują **wyłącznie** Actions z core.
+  - Shell UI i OSK konsumują **wyłącznie** Actions z core. Jedyny wyjątek to wskaźnik nad oknem OSK (AD-9, „Wskaźnik”) [2026-11-13 (auto), DW-221].
 
 **Notes — spike 3.11 (2026-10-24):**
 - `Source conflict:` S10 na UM760 dowiódł ścieżki G20S Pro HID Consumer `0x0223` → `VK_BROWSER_HOME` i 16/16 Home nad czterema celami, lecz przypisanie problemu zajętemu wątkowi UI było hipotezą. Na UM760 z wejściem syntetycznym rejestracja Raw Input klawiatury korelowała z brakiem callbacku LL przy własnym oknie na wierzchu; osobny wątek Raw Input, `MS_NO_GATE` i usunięcie WebView2 tego nie naprawiły. Wariant rejestrujący tylko HID Consumer pozostawił hook VK zdolny do jednej Action dla Home/Back/OK w trzech kolejnych przebiegach. Mechanizm Windows i zachowanie fizycznego G20S Pro na UM760 pozostają niepotwierdzone.
@@ -344,17 +350,28 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
 
 ### AD-9: Jedna klawiatura ekranowa w MediaStation
 
-- **Binds:** OSK, InputHub, BrowserHost, PageRuntime, Shell UI, Orchestrator
-- **Prevents:** dwie implementacje klawiatury; kradzież fokusu z pola tekstowego; wyciek wpisywanego tekstu; tekst płynący przez kolejkę Orchestratora
+- **Binds:** OSK, InputHub, BrowserHost, PageRuntime, Shell UI, Orchestrator, WindowManager
+- **Prevents:** dwie implementacje klawiatury; kradzież fokusu z pola tekstowego; wyciek wpisywanego tekstu; tekst płynący przez kolejkę Orchestratora; wygląd panelu OSK inny niż tokeny `DESIGN.md`
 - **Rule:**
   - OSK to okno nakładki MediaStation (topmost, `WS_EX_NOACTIVATE`), jedno dla wszystkich aplikacji. Fokus zostaje w aplikacji docelowej.
-  - O pokazaniu decyduje Orchestrator, wysyłając `ShowOsk{ target }` i `HideOsk`. Pokazanie przełącza tryb na `osk`, a Back, Home i `Keyboard` ją zamykają (AD-8). Wyzwalacze:
+  - **Panel OSK w WPF [decyzja 2026-11-13 (auto), DW-221]** (wyjątek AD-2). OSK to jedno okno WPF w wątku UI, tworzone raz przy starcie App i żyjące do jej końca. Referencja zachowania to prototyp spike'a 8.1 (`tools/osk-overlay-probe/OverlayWindow.cs`, ran on UM760):
+    - **Zmierzone w 8.1, bez zmian:** styl `WS_EX_NOACTIVATE|WS_EX_TOPMOST|WS_EX_TOOLWINDOW`, `ShowActivated=false` i `WM_MOUSEACTIVATE` → `MA_NOACTIVATE`. Okno jest nieprzezroczyste (okna warstwowego, `AllowsTransparency`, nie mierzono), a narożniki `rounded.tile` daje region okna. Styl i hak okna idą przez `Platform/Window` (Consistency Conventions, „Interop Win32”).
+    - **Bez okien potomnych:** w oknie nie ma WebView2, `HwndHost`, `Popup`, `ToolTip`, `ContextMenu` ani innych okien WPF, bo okno potomne innego procesu dostaje `WM_MOUSEACTIVATE` i klik aktywuje nakładkę. Rząd wariantów i warstwa „123” są częścią panelu. Żaden element nie bierze fokusu klawiatury WPF (`Focusable=false`, bez `Button`), a fokus klawisza (`focus-pill`) to stan panelu. Te typy w plikach okna OSK odrzuca test.
+    - **Pokazanie i schowanie** wykonuje WindowManager (AD-15), asynchronicznie jak inne komendy okienne: pokazanie przez `SetWindowPos(HWND_TOPMOST, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_SHOWWINDOW|SWP_ASYNCWINDOWPOS)`, schowanie przez `ShowWindowAsync(SW_HIDE)` (AD-5 zakazuje `SW_HIDE` dla okien aplikacji, nie dla OSK). Okna OSK nie pokazuje `SW_SHOW`, `SetForegroundWindow` ani `SetActiveWindow`, a `Show()` i `Hide()` WPF zakazuje `BannedSymbols.txt` jak dla każdego okna; jedyny możliwy wyjątek to inicjalizacja okna w CompositionRoot, jak pierwsze pokazanie shella. Okno nie ma `Owner`. Spike pokazywał okno z jego własnego wątku i w osobnym procesie, więc wpis 8.4 powtarza M1, M2, M4 i M6 na oknie produktu przy żywym shellu.
+    - **Dowód braku aktywacji:** okno loguje `oskWindowActivated` (`warn`) przy `WM_ACTIVATE` z aktywacją, `WM_NCACTIVATE` z `TRUE` i `WM_SETFOCUS`. Kontrole OSK wymagają zera takich wpisów, bo foreground i fokus pola zostały bez zmian także przy odrzuconym WebView2.
+    - **Actions** trybu `osk` (AD-8) idą od Orchestratora jedną kolejką FIFO do wątku okna. Każda niesie `showId` pokazania i `tsMono`. Panel odrzuca Action innego `showId` albo starszą niż próg mostu shella (AD-16), więc po odwieszeniu UI nie wpisuje zaległych znaków ani znaków po `HideOsk`.
+    - **Wskaźnik:** fokus pod kursorem i klik panel bierze z komunikatów myszy własnego okna, tylko przy rzeczywistym ruchu kursora (pozycja inna niż poprzednia). `MouseEnter` po pokazaniu albo zmianie układu i `pt` hooka nie przenoszą fokusu. InputHub tylko ogranicza kursor i połyka klik poza oknem (AD-8).
+    - **Zamknięcie z panelu:** Back bez rzędu wariantów i klawisz „Gotowe” dają Event `OskCloseRequested{ showId, key: back|done }`. Panel sam się nie chowa: zamyka go `HideOsk`.
+    - **Wygląd:** wartości tokenów z frontmattera `DESIGN.md` (kolory, `rounded`, `spacing`, `typography`, `osk-panel`, `osk-key`, `osk-variants-row`, `focus-pill`) stoją w jednym słowniku zasobów XAML okna OSK. Wymiary to piksele sceny 1920×1080, a okno skaluje je jak `fitStage` shella (mniejszy z ilorazów szerokości i wysokości ekranu w DIP przez 1920 i 1080). Kolor `#RRGGBBAA` z `DESIGN.md` ma w XAML postać `#AARRGGBB`. Test porównuje każdy klucz słownika z frontmatterem (jak `web/shell/src/tokens.test.ts`, DW-117) i odrzuca literały kolorów i wymiarów w pozostałych plikach okna OSK.
+    - **Font i ikony:** jedna statyczna instancja Roboto Flex 3.200 (TTF, `wght` 500 z `typography.tab`, `opsz` 32, polskie znaki), wycięta raz i zapisana w zasobach App razem z `OFL.txt` (OFL 1.1 bez Reserved Font Name). WPF nie ładuje fontów zmiennych (dotnet/wpf #7758) ani woff2. Przy pierwszym pokazaniu okno loguje rodzinę, którą WPF faktycznie wczytał, a kontrola OSK wymaga Roboto Flex. Ikony klawiszy specjalnych pochodzą z Material Symbols Rounded, zestawu shella, i leżą w zasobach okna OSK, nie w woff2. `web/shell` zostaje przy woff2.
+    - **Model panelu** (układ, fokus klawisza, rząd wariantów, warstwa „123”) leży w pliku bez typów WPF, linkowanym do testów (Consistency Conventions, „Testy kodu App”).
+  - O pokazaniu decyduje Orchestrator, wysyłając `ShowOsk{ target, showId }` i `HideOsk`. Pokazanie przełącza tryb na `osk`, a Back, Home i `Keyboard` ją zamykają (AD-8). Wyzwalacze:
     - `textFocus{active:true}` aktywnej aplikacji webowej (automatycznie, AD-7);
     - Action `Keyboard` w `app` + `web`, gdy pole strony ma `textFocus`, oraz zawsze w `app` + `moonlight` / `native`;
     - Action `Keyboard` w `shell`, gdy Shell UI zgłosił Intent `textFocus{active}` (bez treści pola). W MVP Shell nie ma pól tekstowych.
   - `target` wskazuje drogę wpisywania (`TextSink`):
     - `web(appId)`: BrowserHost, CDP `Input.insertText`;
-    - `foreground`: `Platform/Input`, `SendInput` z `KEYEVENTF_UNICODE` do okna na pierwszym planie (Plex, UI Moonlighta, pole Shell). Wstrzyknięcia mają znacznik w `dwExtraInfo`, więc hook je ignoruje (AD-8).
+    - `foreground(hwnd)`: `Platform/Input`, `SendInput` z `KEYEVENTF_UNICODE` do okna na pierwszym planie (Plex, UI Moonlighta, pole Shell). Wstrzyknięcia mają znacznik w `dwExtraInfo`, więc hook je ignoruje (AD-8). `hwnd` to okno celu z `AppWindowAttached` albo okno shella. Przed każdym znakiem `TextSink` porównuje je z `GA_ROOT` okna na pierwszym planie i przy różnicy znaku nie wysyła, z wpisem `warn` bez treści, bo klik w widoczną OSK nad obcym oknem wpisałby tekst do obcej aplikacji [2026-11-13 (auto), DW-221].
   - OSK wysyła znaki bezpośrednio do `TextSink` z `target`, od razu i bez bufora. To jedyny kanał, który omija kolejkę Orchestratora: tekst nie trafia do logów, Intents, Events ani view-modelu.
   - Pokazanie i schowanie OSK nad aplikacją webową host ogłasza stronie komunikatem `osk{active}` (AD-7). Przy `active:true` PageRuntime przełącza pole docelowe na styl `input-active` (DESIGN.md) i nie rysuje własnego fokusu. Pole aplikacji natywnej zachowuje własny styl, a jedyny fokus MediaStation stoi na klawiszu OSK.
   - **Co zostaje dla epic-osk [story 7.20].** Strona ma już `textFocus` i handler `osk` (AD-7), a Core `PageOsk` i `Orchestrator.HasTextFocus(appId)`. Bez Commandu `SendPageOsk`, portu i wysyłki, bo nie ma jeszcze kto ich użyć: `ShowOsk`, `HideOsk`, okno OSK, tryb `osk` i bramka `Keyboard` należą do epic-osk (DW-17). `HasTextFocus` jest dziś czytane tylko przez testy. Nowy dokument w trakcie otwartej OSK startuje bez zawieszenia i nic nie wysyła `osk` ponownie, więc epic-osk musi wysłać `osk{active:true}` jeszcze raz przy `PageSessionReady`, dopóki OSK jest otwarta.
@@ -648,6 +665,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
 | .NET (LTS) | 10.0.13 runtime / SDK 10.0.402 |
 | WPF (host okna) | z .NET 10 (`net10.0-windows`) |
 | Microsoft.Web.WebView2 | 1.0.4258.31 |
+| Roboto Flex (statyczna instancja dla okna OSK w WPF, AD-9) | 3.200, instancja `wght` 500, `opsz` 32 |
 | Microsoft.Windows.CsWin32 | 0.3.363 |
 | xunit.v3 | 4.0.2 |
 | Node.js (LTS) + npm | 24.22.0 |
@@ -672,7 +690,7 @@ mediastation/
     MediaStation.App/           # net10.0-windows: composition root, --supervise, --smoke, --calibrate-input
       Platform/Input|Window|Audio|System/
       Hosts/Browser|Moonlight|Native/
-      Shell/                    # WPF + WebView2, most postMessage, okno OSK
+      Shell/                    # WPF + WebView2, most postMessage, okno OSK (WPF, AD-9)
       Store/  Config/  Logging/  Smoke/  Update/
   web/
     contracts/                  # typy TS generowane z JSON Schema Core (nie edytować)
@@ -707,7 +725,7 @@ flowchart TB
 | Kilka aplikacji naraz, przełączanie bez zamykania | Orchestrator, AppHosts, WindowManager | AD-3, AD-5, AD-10, AD-14, AD-15 |
 | Audio focus | AudioRouter | AD-5, AD-15 |
 | Pełna integracja Netflixa | BrowserHost, PageRuntime, driver `netflix` | AD-1, AD-6, AD-7 |
-| Klawiatura ekranowa (Netflix automatycznie; Plex, UI Moonlighta i pola shella przyciskiem Klawiatura) | OSK, TextSink, InputHub, PageRuntime | AD-7, AD-8, AD-9 |
+| Klawiatura ekranowa (Netflix automatycznie; Plex, UI Moonlighta i pola shella przyciskiem Klawiatura) | OSK, TextSink, InputHub, PageRuntime | AD-2, AD-7, AD-8, AD-9 |
 | Aktualizacja z ekranu głównego (GitHub Releases) | Updater, `--supervise`, Shell UI, `release.yml` | AD-13, AD-17 |
 | Moonlight: start, Home chowa i wycisza | MoonlightHost | AD-5, AD-10 |
 | Plex i natywne: start i powrót | NativeAppHost | AD-8 (`back`), AD-11 |
@@ -725,7 +743,7 @@ flowchart TB
 | D-pad w Plexie i aplikacjach natywnych | Kolejna inicjatywa. Routing per `appType` (AD-8) przyjmie nowy wiersz |
 | Przełącznik aplikacji pod przytrzymaniem Home | Nowa Action z `phase: long`. Stan aplikacji już ma Orchestrator |
 | Widgety, kafelki Moonlight per host i gra | Rozszerzenie `apps.json` i Shell |
-| Toast z QR nad playerem | Wykorzysta mechanizm nakładki z AD-9 i WindowManager (AD-15) |
+| Toast z QR nad playerem | Wykorzysta mechanizm nakładki z AD-9 i WindowManager (AD-15). Technika rysowania to poprawka AD-2, bo jego wyjątek obejmuje tylko panel OSK [2026-11-13 (auto), DW-221] |
 | Mapowanie przez Wikidata | Zmienia tylko cel URL karty. Wymaga `seriesId`, które rekordy zbierają przez dopasowanie (AD-12), ale które może zostać `null` |
 | Automatyczna obsługa awarii (popupy, wylogowanie, sieć) | MVP ręcznie. `screen{limit\|error}` daje już sygnał |
 | Tryb uruchomienia jako PWA ze Store (osobna sesja SMTC) | Nie jest potrzebny w MVP, bo pauza idzie przez stronę |
@@ -740,7 +758,7 @@ flowchart TB
 - **Tryb okna przeglądarki** (`--app` / `--start-fullscreen` / `--kiosk`): rozstrzygnięty spike'iem 6.1 (2026-10-27, UM760) w AD-1: `--kiosk`. Źródło wersji przeglądarki poza CDP: rozstrzygnięte w AD-13 (`FileVersion` binarki i `Last Version` w `user-data-dir`).
 - **Przycisk Klawiatura na G20S Pro (dongle USB 2.4G):** rozstrzygnięty 2026-10-25 w AD-8: przycisk asystenta głosowego (usage `0x00CF`) przez wyzwalacz `hid`. Raport zwolnienia zmierzony na UM760 2026-10-26 (AD-8). Bluetooth nie jest wymagany.
 - **OSK nad pełnoekranowym Plexem i polskie znaki przez `SendInput` w Plexie i UI Moonlighta:** story „OSK w Plexie i UI Moonlighta” w epice Moonlight & native.
-- **Nakładka nad pełnoekranowym Edge:** pierwsza story epiki OSK.
+- **Nakładka nad pełnoekranowym Edge:** rozstrzygnięta 2026-11-13 spike'iem 8.1 (ran on UM760): nakładka, z panelem w WPF (AD-9, wyjątek AD-2, DW-221). Powtórka na polu wyszukiwania Netflixa należy do wpisu 8.4.
 - **Hook LL i fizyczny pilot na UM760:** po zmianie AD-8 odbiór całej `epic-input` przez `fp-acceptance` sprawdza `down` przy shellu na wierzchu oraz Home/Back z G20S Pro; dotychczasowe przebiegi potwierdziły tylko wejście syntetyczne.
 - **Nowe sesje audio po zmianie odcinka:** AudioRouter (AD-5).
 - **Pauza wielogodzinna bez uśpienia PC** (S8 zmierzył 30 min): rozstrzygnięta 2026-11-05 w AD-5, pomiarem wpisów 1 i 24 epic-netflix-dpad (ran on UM760): 240 i 252 min pauzy w dwóch wariantach pauzy i chowania okna bez utraty strony, pozycji ani licencji, a wznowienie przez `video.play()` bez błędu. Wynik jest zgodny z AD-5, więc nie ma change'u, a pomiar nie pokazał nowych ekranów błędu, więc nie ma nowych fixture'ów. Ścieżka po Modern Standby jest ustalona w AD-10: ekran profili, a nie dokładne miejsce.
