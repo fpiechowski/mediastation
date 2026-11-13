@@ -44,7 +44,7 @@ deferred:
 
 **Always:** Rekordy w Core ze schematem i typami TS (AD-16); nowe komendy fire-and-forget (bez `CommandCompleted`); `showId` rośnie z każdym pokazaniem (od 1); rekordy, logi i port bez pola na tekst (AD-9); pokazanie i schowanie nie zmienia `transitionId`, snapshotu ani stanu aplikacji; `Keyboard` obsługiwane tylko w fazie `press`; nowe komentarze po angielsku; reguła „Zmiana AD w budowie”: nowe rekordy dopisuję do list AD-7/AD-14/AD-16 w tej gałęzi ze znacznikiem `[ticket 8.3]` i `(auto)` oraz wpisem `event` w `.memlog.md`.
 
-**Never:** okno, `Window.Show`/`Hide`/`Topmost`, WPF, `SendPageOsk`, `TextSink`, ograniczenie kursora (`clipHwnd` zostaje `null`, wpis 8.6), wysyłka `osk{active}` do strony (wpis 8.9), `PointerPolicy` poza `Allowed` w trybie `osk`; zmiana zachowania InputHub; `git add -A`.
+**Never:** okno, `Window.Show`/`Hide`/`Topmost`, WPF, `SendPageOsk`, `TextSink`, ograniczenie kursora (`clipHwnd` zostaje `null`, wpis 8.6), wysyłka `osk{active}` do strony (wpis 8.4, ponowna po `PageSessionReady` wpis 8.8), `PointerPolicy` poza `Allowed` w trybie `osk`; zmiana zachowania InputHub; `git add -A`.
 
 ## I/O & Edge-Case Matrix
 
@@ -184,4 +184,4 @@ Status: built. Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), 2026-11
 
 **Weryfikacja.** `dotnet test` 3087/3087 (po patchach; wcześniej 3085/3085); w `web/`: `npm run contracts` (powstały `show-osk`, `hide-osk`, `send-osk-action`, `osk-close-requested`), `typecheck`, `test` 51 plików / 1958 testów, wszystko zielone. `npm ci` niepotrzebne: lockfile bez zmian. Brak zmian w `InputHub*`, `InputPolicy*`, `BannedSymbols.txt`. Żywe kontrole `tools/check-*` nie dotyczą: ticket nie ma okna ani zmian w `web/page`.
 
-**Ryzyka resztkowe.** Do scalenia 8.4 na master `osk` po `textFocus` połyka D-pad, OK i Back bez panelu (wyjście: `Keyboard` albo Home), więc żywych kontroli Netflixa z tego master nie uruchamiać (DW-226). Okno OSK, `SendPageOsk`, `clipHwnd` i rozstrzygnięcie `textFocus{false}` zostają wpisom 8.4, 8.6, 8.8 i 8.9.
+**Ryzyka resztkowe.** Do scalenia 8.4 na master `osk` po `textFocus` połyka D-pad, OK i Back bez panelu (wyjście: `Keyboard` albo Home), więc żywych kontroli Netflixa z tego master nie uruchamiać (DW-226). Okno OSK, `SendPageOsk` i `osk{active}` przy pokazaniu i schowaniu zostają wpisowi 8.4, ponowne `osk{active:true}` po `PageSessionReady` wpisowi 8.8, `clipHwnd` wpisowi 8.6, a rozstrzygnięcie `textFocus{false}` wpisom 8.8 albo 8.9.
