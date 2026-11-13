@@ -16,7 +16,7 @@ documentation = "English"
 # Source code: identifiers, comments, log messages, test names, script output.
 code = "English"
 
-# Agent-to-agent traffic (delegate prompts, [delegate-handoff] reports) follows
+# Agent-to-agent traffic (delegate briefs, [handoff] messages) follows
 # the language of the artifact it is about: bmad_artifacts for BMad work.
 # Fixed keywords and field names (Status:, Open, Done when, hitl, verify, (auto))
 # stay as they are in every language.

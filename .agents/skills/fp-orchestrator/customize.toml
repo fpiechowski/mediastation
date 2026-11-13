@@ -26,3 +26,28 @@ briefs_folder = '%TEMP%\bmad-briefs'
 # Checks the Build lead re-runs in a ticket's worktree before merging it: commands, or a condition
 # and its commands in one sentence. Overrides append.
 merge_checks = []
+
+# Model and effort of each delegate, keyed by the skill it runs (references/sessions.md, "Launching").
+# A persona session goes by its skill, the Build lead by fp-orchestrator; a skill without a key uses
+# `default`. Models are Nimbalyst ids: claude-code:opus, :sonnet, :haiku are each family's newest.
+# Overrides merge key by key.
+[workflow.routes]
+default = { model = "claude-code:opus", effort = "medium" }
+# The Build lead decides blocked gaps and merges each ticket.
+fp-orchestrator = { model = "claude-code:opus", effort = "high" }
+bmad-agent-po = { model = "claude-code:opus", effort = "medium" }
+bmad-build-auto = { model = "claude-code:opus", effort = "high" }
+bmad-build = { model = "claude-code:opus", effort = "high" }
+# The independent review of a ticket also triages, fixes and verifies.
+bmad-review = { model = "claude-code:opus", effort = "high" }
+bmad-architecture = { model = "claude-code:opus", effort = "xhigh" }
+bmad-ux = { model = "claude-code:opus", effort = "xhigh" }
+bmad-prd = { model = "claude-code:opus", effort = "xhigh" }
+bmad-product-brief = { model = "claude-code:opus", effort = "xhigh" }
+bmad-retrospective = { model = "claude-code:opus", effort = "high" }
+bmad-agent-architect = { model = "claude-code:opus", effort = "xhigh" }
+bmad-forge-idea = { model = "claude-code:opus", effort = "xhigh" }
+bmad-deep-recon = { model = "claude-code:opus", effort = "xhigh" }
+fp-acceptance = { model = "claude-code:sonnet", effort = "high" }
+# Only the `bmad` skill itself (help, what's next, the active initiative).
+bmad = { model = "claude-code:haiku", effort = "low" }
