@@ -17,10 +17,11 @@ Do not build on `send_prompt` with `messageKind: "report"` or `"status"`: those 
    - the task, what "done" means, and every decision already taken, so it does not ask again;
    - the context: paths, SHAs, ticket ids, the machine evidence came from; quote exact text where wording matters (verdicts, log lines); check cheap facts before passing them on;
    - limits: what it must not do and what is out of scope;
+   - its tags, one line, `Tags: wf-<step> skill-<skill> role-<role> [epic-<slug>] [ticket-<ref>]` per `AGENTS.md` ("Sessions"), with "add these with `update_session_meta` in your first call": the step is the one you are running (a Build lead's sessions are `wf-build`, a retro's remediation entries by Sofia `wf-retro`), the skill is the one in its activation line, the role is the word before the colon in its title;
    - the handoff section below, with your title and id filled in.
 
    A brief over about 3500 characters goes into a file under `{workflow.briefs_folder}`, and the prompt names that file; a `/goal` prompt stays under 4000 characters, because a longer one is refused.
-3. **Launch** with `spawn_session`: `title` per the naming rule in `AGENTS.md` ("Sessions"), `prompt`, `model` and `effortLevel` from the route, `reporting: "final"`. No `isolated` and no `besideCaller`: those report nothing back. `useWorktree: true` only where your role says (a ticket session). Not `create_session` (a meta-agent worker with a tool scope) and not `notifyOnComplete` (its legacy form). Record the `sessionId` it returns.
+3. **Launch** with `spawn_session`: `title` per the naming rule in `AGENTS.md` ("Sessions"), `prompt`, `model` and `effortLevel` from the route, `reporting: "final"`. No `isolated` and no `besideCaller`: those report nothing back. `useWorktree: true` only where your role says (a ticket session). Not `create_session` (a meta-agent worker with a tool scope) and not `notifyOnComplete` (its legacy form). Record the `sessionId` it returns. `spawn_session` takes no tags: the delegate adds them from its brief.
 4. **Watchdog.** `schedule_wakeup` for the time your role sets, with a prompt naming the sessions you wait for, then end your turn. Updates arrive only while Nimbalyst runs, and a session stuck inside a turn sends none; the wakeup catches both. It replaces your earlier one, so one is pending at a time.
 
 ## The handoff section of a brief
@@ -43,6 +44,8 @@ For the acceptance session and a `hitl` build session the user joins, replace "D
 ## On a child update or a wakeup
 
 Read the session's last message (the update's recent messages can be cut short: `get_session_result` with `includeFullResponse: true` gives it whole), and its status with `get_session_status` when the update does not say it.
+
+On the first update from a session, check its tags: `list_recent_sessions` with its title as `query` and `searchField: "title"` prints them (`Tags: #...`). A tag from its brief's `Tags:` line missing: `update_session_board` with its `sessionId` and the full list, its current tags plus the missing ones, because the call replaces the list.
 
 - **It starts with `[handoff]`**: check what is cheap to check (a SHA in `git log`, a file that should exist, a ticket's status in `tickets.py status`), then carry on as your role says. Something missing or unclear: `send_prompt` it a question (`messageKind: "question"`).
 - **It starts with `[status]`**: informational; act only where your role names that status.
