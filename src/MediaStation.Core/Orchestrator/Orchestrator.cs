@@ -376,7 +376,8 @@ public sealed partial class Orchestrator
         /// <summary>
         /// Ticket 12.12 (AD-10, AD-14): a <c>web</c> app was adopted and no <see cref="PageSessionReady"/> has come since, so its page may
         /// not answer yet (the wait for <c>hello</c> after the one <c>Page.navigate</c>, the adoption question, the DW-56 reload).
-        /// It rides in <see cref="SendPageAction"/> and <see cref="SendPagePrepareClose"/>, where the host logs a page it cannot reach as
+        /// It rides in every <c>SendPage*</c> command (<see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/>,
+        /// <see cref="SendPagePrepareClose"/> and <see cref="SendPageOsk"/>; AD-14, "Okno adopcji"), where the host logs a page it cannot reach as
         /// <c>info</c>. Set in <see cref="OnAdopt"/>; cleared by <see cref="OnPageSessionReady"/> in any state, by <see cref="OnStop"/> and by
         /// <see cref="EnterFailed"/>.
         /// </summary>

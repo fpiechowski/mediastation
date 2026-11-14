@@ -17,7 +17,7 @@
 //   dotnet build tools/osk-overlay-probe/osk-overlay-probe.csproj -c Release
 //   node tools/osk-overlay-probe/run.mjs [--skip-netflix]
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -38,6 +38,7 @@ const TECHNIQUES = ['wpf', 'webview2'];
 const WARM_SHOWS = 5;
 const FIELD_WAIT_MS = 30_000;
 const INSERT_WAIT_MS = 3000;
+const CDP_REPLY_MS = 20_000;
 const PARK = { x: 0, y: 0 };
 const dataRoot = join(process.env.LOCALAPPDATA, 'MediaStation');
 const sourceProfile = join(dataRoot, 'profiles', 'netflix');
@@ -81,24 +82,39 @@ class Cdp {
     ws.addEventListener('message', (event) => {
       const message = JSON.parse(event.data);
       if (message.id && this.pending.has(message.id)) {
-        const { done, fail } = this.pending.get(message.id);
+        const { done, fail, timer } = this.pending.get(message.id);
+        clearTimeout(timer);
         this.pending.delete(message.id);
         if (message.error) fail(new Error(message.error.message));
         else done(message.result);
       }
     });
     ws.addEventListener('close', () => {
-      for (const { fail } of this.pending.values()) fail(new Error('cdp closed'));
+      for (const { fail, timer } of this.pending.values()) {
+        clearTimeout(timer);
+        fail(new Error('cdp closed'));
+      }
       this.pending.clear();
     });
   }
 
-  send(method, params = {}) {
+  /** A reply that does not come within `ms` fails the call, so a page that hangs cannot stall the run (DW-225). */
+  send(method, params = {}, ms = CDP_REPLY_MS) {
     if (method === 'Runtime.enable') throw new Error('AD-1');
     const id = ++this.nextId;
     return new Promise((done, fail) => {
-      this.pending.set(id, { done, fail });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) fail(new Error(`cdp reply timeout: ${method}`));
+      }, ms);
+      this.pending.set(id, { done, fail, timer });
+      try {
+        this.ws.send(JSON.stringify({ id, method, params }));
+      } catch (error) {
+        // A socket that is closing throws here: drop the entry and its timer, or the timer keeps the process alive.
+        clearTimeout(timer);
+        this.pending.delete(id);
+        fail(error);
+      }
     });
   }
 
@@ -139,8 +155,17 @@ class Overlay {
     if (existsSync(FONT)) args.push('--font', FONT);
     const child = spawn(EXE, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const overlay = new Overlay(child, join(logDir, `prototype-${technique}-${Date.now()}.jsonl`));
-    const ready = await overlay.next(60_000);
-    if (ready.event !== 'ready') throw new Error(`prototype did not start: ${ready.error ?? JSON.stringify(ready)}`);
+    let ready;
+    try {
+      ready = await overlay.next(60_000);
+    } catch (error) {
+      overlay.kill();
+      throw error;
+    }
+    if (ready.event !== 'ready') {
+      overlay.kill();
+      throw new Error(`prototype did not start: ${ready.error ?? JSON.stringify(ready)}`);
+    }
     overlay.ready = ready;
     return overlay;
   }
@@ -165,6 +190,8 @@ class Overlay {
       else this.lines.push(message);
     });
     child.stderr.on('data', (data) => writeFileSync(this.logFile, `stderr: ${data}`, { flag: 'a' }));
+    // A write to a prototype that is gone raises EPIPE here; the exit reply of the next `send` carries the failure (DW-225).
+    child.stdin.on('error', (error) => writeFileSync(this.logFile, `stdin: ${error.message}\n`, { flag: 'a' }));
     child.on('exit', (code) => {
       this.exited = true;
       this.exitCode = code;
@@ -188,11 +215,24 @@ class Overlay {
     });
   }
 
+  /** The prototype process and its children, killed. */
+  kill() {
+    if (!this.exited) spawnSync('taskkill', ['/PID', String(this.child.pid), '/T', '/F'], { stdio: 'ignore' });
+  }
+
   async send(cmd, args = {}, ms = 20_000) {
     this.child.stdin.write(`${JSON.stringify({ cmd, ...args })}\n`);
-    const reply = await this.next(ms);
-    if (!reply.ok) throw new Error(`${cmd}: ${reply.error}`);
-    return reply;
+    const until = Date.now() + ms;
+    for (;;) {
+      const reply = await this.next(Math.max(1, until - Date.now()));
+      // A reply of another command is one that came late after a timeout: it must not pass for the answer to this one (DW-225).
+      if (typeof reply.cmd === 'string' && reply.cmd !== '?' && reply.cmd !== cmd) {
+        log(`skipped a late reply of ${reply.cmd} while waiting for ${cmd}`);
+        continue;
+      }
+      if (!reply.ok) throw new Error(`${cmd}: ${reply.error}`);
+      return reply;
+    }
   }
 
   async quit() {
@@ -204,7 +244,7 @@ class Overlay {
     }
     for (let i = 0; i < 50 && !this.exited; i++) await sleep(100);
     if (!this.exited) {
-      spawnSync('taskkill', ['/PID', String(this.child.pid), '/T', '/F'], { stdio: 'ignore' });
+      this.kill();
       await sleep(500);
     }
     return this.exitCode;
@@ -326,6 +366,7 @@ async function visibility(ctx, label, shotName) {
     visible: state.overlay.visible && state.overlay.win32Visible,
     points: state.points.map((p) => ({ name: p.name, rootIsOverlay: p.rootIsOverlay, class: p.class })),
     rect: state.overlay.rect,
+    exStyle: state.overlay.exStyle,
   };
   result.pass = result.visible && state.points.every((p) => p.rootIsOverlay);
   if (shotName) {
@@ -396,22 +437,39 @@ async function m5(ctx) {
   const state = await ctx.overlay.send('state');
   const rect = state.overlay.rect;
   const corners = [];
-  for (const target of [{ x: rect.left, y: rect.top }, { x: rect.right - 1, y: rect.bottom - 1 }]) {
-    const reply = await ctx.overlay.send('move', target);
-    corners.push({ target, cursor: reply.cursor, hook: { x: reply.hook.x, y: reply.hook.y }, injected: reply.hook.injected, pass: near(reply.cursor, target) && near(reply.hook, target) });
-  }
-  const clip = await ctx.overlay.send('clip');
-  const clipEqualsRect = ['left', 'top', 'right', 'bottom'].every((side) => clip.clip[side] === rect[side]);
   const outside = [];
   const screen = state.screen;
-  for (const target of [{ x: Math.max(0, rect.left - 100), y: Math.max(0, rect.top - 100) }, { x: Math.min(screen.width - 1, rect.right + 100), y: Math.min(screen.height - 1, rect.bottom + 50) }, { x: Math.floor(screen.width / 2), y: 10 }]) {
-    const reply = await ctx.overlay.send('move', target);
-    outside.push({ target, cursor: reply.cursor, hook: { x: reply.hook.x, y: reply.hook.y }, cursorInside: inside(reply.cursor, rect), hookInside: inside(reply.hook, rect) });
+  let clip;
+  let afterClip;
+  let unclip = null;
+  let unclipError = null;
+  try {
+    for (const target of [{ x: rect.left, y: rect.top }, { x: rect.right - 1, y: rect.bottom - 1 }]) {
+      const reply = await ctx.overlay.send('move', target);
+      corners.push({ target, cursor: reply.cursor, hook: { x: reply.hook.x, y: reply.hook.y }, injected: reply.hook.injected, pass: near(reply.cursor, target) && near(reply.hook, target) });
+    }
+    clip = await ctx.overlay.send('clip');
+    for (const target of [{ x: Math.max(0, rect.left - 100), y: Math.max(0, rect.top - 100) }, { x: Math.min(screen.width - 1, rect.right + 100), y: Math.min(screen.height - 1, rect.bottom + 50) }, { x: Math.floor(screen.width / 2), y: 10 }]) {
+      const reply = await ctx.overlay.send('move', target);
+      outside.push({ target, cursor: reply.cursor, hook: { x: reply.hook.x, y: reply.hook.y }, cursorInside: inside(reply.cursor, rect), hookInside: inside(reply.hook, rect) });
+    }
+    afterClip = await ctx.overlay.send('state');
+  } finally {
+    // The clip is lifted also when a step above threw (DW-225); the error of the step stays the step's error.
+    try {
+      unclip = await ctx.overlay.send('unclip');
+    } catch (error) {
+      unclipError = error;
+    }
+    try {
+      await ctx.overlay.send('move', PARK);
+    } catch {
+      // The prototype may be gone; cleanup unclips again.
+    }
   }
-  const afterClip = await ctx.overlay.send('state');
-  const unclip = await ctx.overlay.send('unclip');
+  if (!unclip) throw unclipError ?? new Error('unclip did not report');
+  const clipEqualsRect = ['left', 'top', 'right', 'bottom'].every((side) => clip.clip[side] === rect[side]);
   const unclipped = unclip.clip.left <= 0 && unclip.clip.top <= 0 && unclip.clip.right >= screen.width && unclip.clip.bottom >= screen.height;
-  await ctx.overlay.send('move', PARK);
   const result = {
     dpi: state.dpi,
     screen,
@@ -609,6 +667,23 @@ const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').sl
 const outDir = join(dataRoot, 'logs', `osk-overlay-probe-${stamp}`);
 mkdirSync(outDir, { recursive: true });
 mkdirSync(SHOTS, { recursive: true });
+// A hard kill of an earlier run leaves its copy of the profile (a logged-in one for Netflix) in the temp folder: the start removes those (DW-225).
+// The port is free and MediaStation does not run (checked above), so no Edge of ours uses them.
+let tempEntries = [];
+try {
+  tempEntries = readdirSync(tmpdir(), { withFileTypes: true });
+} catch (error) {
+  log(`could not list ${tmpdir()}: ${error.message ?? error}`);
+}
+for (const entry of tempEntries) {
+  if (!entry.isDirectory() || !entry.name.startsWith('osk-overlay-probe-')) continue;
+  try {
+    rmSync(join(tmpdir(), entry.name), { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
+    log(`removed ${entry.name} left by an earlier run`);
+  } catch {
+    log(`could not remove ${entry.name}`);
+  }
+}
 const userDataDir = mkdtempSync(join(tmpdir(), 'osk-overlay-probe-'));
 const edgeArgs = [`--user-data-dir=${userDataDir}`, `--remote-debugging-port=${CDP_PORT}`, '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--kiosk', 'about:blank'];
 const page = readFileSync(join(HERE, 'local-page.html'));
@@ -629,15 +704,30 @@ let cleaned = null;
 async function cleanup() {
   if (cleaned) return cleaned;
   const report = {};
-  if (env.current) await env.current.quit();
-  const unclip = spawnSync(EXE, ['--unclip'], { encoding: 'utf8', windowsHide: true });
-  try {
-    report.clip = JSON.parse(unclip.stdout.trim());
-  } catch {
-    report.clip = { error: 'unclip did not report' };
-  }
-  if (env.cdp) env.cdp.close();
-  if (edge) {
+  // One step that throws must not skip the rest: the clip, Edge and the profile copy are lifted one by one (DW-225); a failed step is in `errors`.
+  const attempt = async (name, run) => {
+    try {
+      await run();
+    } catch (error) {
+      (report.errors ??= []).push(`${name}: ${scrub(error.message ?? error)}`);
+    }
+  };
+  await attempt('quit prototype', async () => {
+    if (env.current) await env.current.quit();
+  });
+  await attempt('unclip', async () => {
+    const unclip = spawnSync(EXE, ['--unclip'], { encoding: 'utf8', windowsHide: true });
+    try {
+      report.clip = JSON.parse(unclip.stdout.trim());
+    } catch {
+      report.clip = { error: 'unclip did not report' };
+    }
+  });
+  await attempt('close cdp', async () => {
+    if (env.cdp) env.cdp.close();
+  });
+  await attempt('close edge', async () => {
+    if (!edge) return;
     powershell(`$p = Get-Process -Id ${edge.pid} -ErrorAction SilentlyContinue; if ($p) { [void]$p.CloseMainWindow() }`);
     for (let i = 0; i < 20 && (profileProcessIds(userDataDir) ?? []).length > 0; i++) await sleep(500);
     const left = profileProcessIds(userDataDir) ?? [];
@@ -645,7 +735,7 @@ async function cleanup() {
     // Only our own Edge (its --user-data-dir is our temp folder).
     for (const id of left) spawnSync('taskkill', ['/PID', id, '/T', '/F'], { stdio: 'ignore' });
     await sleep(1500);
-  }
+  });
   try {
     rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 1000 });
     report.profileCopyRemoved = true;
@@ -653,11 +743,15 @@ async function cleanup() {
     report.profileCopyRemoved = false;
     report.profileCopyLeft = userDataDir;
   }
-  server.close();
-  const edges = powershell(`@(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'remote-debugging-port=${CDP_PORT}' }).Count`).stdout.trim();
-  const probes = powershell("@(Get-Process -Name 'osk-overlay-probe' -ErrorAction SilentlyContinue).Count").stdout.trim();
-  report.edgeOnPortLeft = Number(edges);
-  report.prototypesLeft = Number(probes);
+  await attempt('close server', async () => {
+    server.close();
+  });
+  await attempt('count leftovers', async () => {
+    const edges = powershell(`@(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'remote-debugging-port=${CDP_PORT}' }).Count`).stdout.trim();
+    const probes = powershell("@(Get-Process -Name 'osk-overlay-probe' -ErrorAction SilentlyContinue).Count").stdout.trim();
+    report.edgeOnPortLeft = Number(edges);
+    report.prototypesLeft = Number(probes);
+  });
   cleaned = report;
   return report;
 }
@@ -720,9 +814,20 @@ try {
   local.selection = select(local, netflix);
   netflix.selection = local.selection;
   if (errors.local.length + errors.netflix.length + errors.run.length) exitCode = 1;
-  if (report.edgeOnPortLeft || report.prototypesLeft || report.clip?.fullScreen === false || report.profileCopyRemoved === false) exitCode = 1;
-  writeFileSync(join(PROBES, 'osk-overlay-results-local.json'), `${JSON.stringify(local, null, 2)}\n`);
-  writeFileSync(join(PROBES, 'osk-overlay-results-netflix.json'), `${JSON.stringify(netflix, null, 2)}\n`);
+  if (report.edgeOnPortLeft || report.prototypesLeft || report.clip?.fullScreen === false || report.profileCopyRemoved === false || report.errors) exitCode = 1;
+  // The evidence in probes/ is the run on UM760 (8.1). Every run keeps its own results in its log folder; probes/ is replaced only by a run
+  // that measured every technique (no failure of the run or of the scenario, an M1 of each that is neither an error nor not applicable) and, for
+  // the Netflix file, was not started with --skip-netflix (DW-225).
+  const measuredM1 = (m1) => !!m1 && !('error' in m1) && !('notApplicable' in m1);
+  const measured = (results) => TECHNIQUES.every((technique) => measuredM1(results.techniques[technique]?.M1));
+  const keepEvidence = (name, results, wanted) => {
+    const text = `${JSON.stringify(results, null, 2)}\n`;
+    writeFileSync(join(outDir, name), text);
+    if (wanted && errors.run.length === 0 && errors[results.scenario].length === 0 && measured(results)) writeFileSync(join(PROBES, name), text);
+    else log(`${name}: not written to probes/ (early failure, --skip-netflix or nothing measured); this run's copy is in ${outDir}`);
+  };
+  keepEvidence('osk-overlay-results-local.json', local, true);
+  keepEvidence('osk-overlay-results-netflix.json', netflix, haveProfile);
 }
 
 console.log(JSON.stringify({ exitCode, errors, selection: local.selection, cleanup: cleaned, outDir }, null, 2));

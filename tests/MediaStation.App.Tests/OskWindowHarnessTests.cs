@@ -266,6 +266,151 @@ public class OskWindowHarnessTests
         Assert.True(hidden >= 0 && hidden < shell, $"oskWindowHidden at {hidden}, ShowShell at {shell}");
     }
 
+    /// <summary>
+    /// Thread-safe fake of <see cref="IWindowApi"/> for the race below: the WindowManager thread and the test thread both touch it, so every call is
+    /// recorded under a lock, in the order it arrived (a copy of the single-threaded <c>OskWindowExecutorTests.Api</c> with the lock; DW-253).
+    /// </summary>
+    private sealed class LockedWindowApi : IWindowApi
+    {
+        private readonly object _gate = new();
+        private readonly List<string> _calls = [];
+
+        public List<string> Calls
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return [.. _calls];
+                }
+            }
+        }
+
+        private bool Record(string call)
+        {
+            lock (_gate)
+            {
+                _calls.Add(call);
+            }
+
+            return true;
+        }
+
+        public bool IsWindow(long hwnd) => true;
+
+        public bool IsIconic(long hwnd) => false;
+
+        public bool IsVisible(long hwnd) => Calls.Contains("showOsk");
+
+        public bool IsChromiumKiosk(long hwnd) => false;
+
+        public bool ShowAsync(long hwnd, WindowShow show) => Record($"show:{show}");
+
+        public bool RaiseAsync(long hwnd) => Record("raise");
+
+        public bool ShowOskWindow(long hwnd) => Record("showOsk");
+
+        public bool SetForeground(long hwnd) => Record("setForeground");
+
+        public bool SimulateAlt() => Record("alt");
+
+        public bool SetForegroundAttached(long hwnd) => Record("attach");
+
+        public ForegroundWindow GetForeground() => new(0, 0);
+
+        public IReadOnlyList<WindowInfo> EnumerateTopLevel() => [];
+    }
+
+    /// <summary>A keyboard window whose <c>Present</c> waits for the test: the show is "drawn" on the window thread while the hide comes from another one.</summary>
+    private sealed class BlockedSurface : IOskSurface
+    {
+        public ManualResetEventSlim InPresent { get; } = new(false);
+
+        public ManualResetEventSlim Release { get; } = new(false);
+
+        public long Hwnd => 0x7777;
+
+        public void Reposition()
+        {
+        }
+
+        public void Present(MediaStation.App.Shell.OskView view)
+        {
+            InPresent.Set();
+            Release.Wait(TimeSpan.FromSeconds(10));
+        }
+
+        public string? LoadedFontFamily() => null;
+
+        public event Action<MediaStation.App.Shell.OskPointerEvent>? Pointer
+        {
+            add { }
+            remove { }
+        }
+    }
+
+    private sealed class NoSink : MediaStation.Core.Ports.IWebTextSink, MediaStation.Core.Ports.IForegroundTextSink
+    {
+        public void InsertText(string appId, string text)
+        {
+        }
+
+        public void DeleteBackward(string appId)
+        {
+        }
+
+        public void TypeText(long hwnd, string text)
+        {
+        }
+
+        public void EraseBackward(long hwnd)
+        {
+        }
+    }
+
+    /// <summary>
+    /// The race of <c>Hide(n)</c> with <c>OnShow(n)</c> on two threads, on the real port and the real WindowManager thread over a fake <see cref="IWindowApi"/> (DW-253):
+    /// <c>Show(n)</c> is stuck in <c>Present</c> on the window thread, <c>Hide(n)</c> and then <c>ShowShell</c> come from another thread. The hide reaches the
+    /// WindowManager first (<c>SW_HIDE</c> before the shell is brought back), and the show that comes out of <c>Present</c> sees <c>closedThrough</c> and never
+    /// asks for <c>SetWindowPos(SHOW)</c>.
+    /// </summary>
+    [Fact]
+    public void A_hide_that_overtakes_a_show_stuck_in_present_reaches_the_window_before_the_shell_and_the_show_never_does()
+    {
+        var api = new LockedWindowApi();
+        var managerLog = new RecordingLog();
+        var oskLog = new RecordingLog();
+        using var manager = new Win32WindowManagerPort(managerLog, static _ => { }, api);
+        manager.SetShellHandle(0x5555);
+        manager.Start();
+        var surface = new BlockedSurface();
+        var sink = new NoSink();
+        using var osk = new WindowOskPort(
+            surface,
+            manager,
+            sink,
+            sink,
+            static _ => { },
+            static () => 0,
+            work => new Thread(() => work()) { IsBackground = true, Name = "test-window-thread" }.Start(),
+            oskLog);
+
+        osk.Show(new MediaStation.Core.Contracts.ShowOsk(1, MediaStation.Core.Contracts.OskTarget.Web("netflix"), 7));
+        Assert.True(surface.InPresent.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken), "Present entered");
+
+        osk.Hide(new MediaStation.Core.Contracts.HideOsk(2, 7));
+        manager.Execute(new MediaStation.Core.Contracts.ShowShell(9));
+        Poll(() => api.Calls.Contains("setForeground"), "ShowShell executed");
+        surface.Release.Set();
+        Poll(() => oskLog.Entries.Any(entry => entry.Msg == "oskShowSkipped"), "the show was skipped");
+
+        var calls = api.Calls;
+        var hide = calls.IndexOf($"show:{WindowShow.HideOsk}");
+        var shell = calls.IndexOf($"show:{WindowShow.Show}");
+        Assert.True(hide >= 0 && hide < shell, $"SW_HIDE at {hide}, shell Show at {shell}: {string.Join(", ", calls)}");
+        Assert.DoesNotContain("showOsk", calls);
+    }
+
     private static void Poll(Func<bool> condition, string what)
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);

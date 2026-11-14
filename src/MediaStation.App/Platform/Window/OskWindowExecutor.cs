@@ -14,7 +14,10 @@ namespace MediaStation.App.Platform.Window;
 /// </summary>
 internal sealed class OskWindowExecutor
 {
+    /// <summary>Upper bound on the polls (tests inject an empty delay, so the clock alone would not end the loop); the 200 ms limit is the wall clock below.</summary>
     private const int VisiblePolls = 40;
+
+    private static readonly TimeSpan VisibleLimit = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan VisiblePollInterval = TimeSpan.FromMilliseconds(5);
 
     private readonly IWindowApi _api;
@@ -56,7 +59,9 @@ internal sealed class OskWindowExecutor
                 return false;
             }
 
-            for (var i = 0; i < VisiblePolls && !_api.IsVisible(hwnd); i++)
+            // Bounded by the clock as well as by the count: Thread.Sleep(5) sleeps a whole timer tick (~15 ms) on Windows, so 40 polls alone
+            // could keep the WindowManager thread for over half a second (DW-231).
+            for (var i = 0; i < VisiblePolls && Stopwatch.GetElapsedTime(started) < VisibleLimit && !_api.IsVisible(hwnd); i++)
             {
                 _delay(VisiblePollInterval);
             }

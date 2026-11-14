@@ -20,7 +20,7 @@
     its SHA256. Screenshots after start and after Home plus `measurements.jsonl` go to
     `logs\browserhost-tracer-evidence-<ts>`.
     The verdict also requires no `warn`/`error` in the run except `appIconMissing`. MediaStation and the Edge tree are
-    closed at the end. Exit code 0 = PASS.
+    closed at the end. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation already running, a browser already on the profile, or the CDP port already listening; DW-185).
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
@@ -57,6 +57,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+Set-ChecksPSModulePath
 
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
     $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -132,9 +133,9 @@ $runtimeHash = (Get-FileHash -LiteralPath $runtimePath -Algorithm SHA256).Hash
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'MediaStation is already running; close it and retry.' }
-if ((Get-ProfileProcesses).Count -gt 0) { throw "A browser already holds $profileDir; close it and retry." }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { throw "Port $CdpPort is already listening; free it and retry." }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation is already running; close it and retry.'; exit 2 }
+if ((Get-ProfileProcesses).Count -gt 0) { Write-Host "VERDICT could not run: A browser already holds $profileDir; close it and retry."; exit 2 }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host "VERDICT could not run: Port $CdpPort is already listening; free it and retry."; exit 2 }
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)

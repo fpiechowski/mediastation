@@ -24,7 +24,7 @@ internal sealed unsafe class RawInputReader
     private readonly global::System.Action<string, int?> _report;
     private readonly global::System.Action<IReadOnlyList<ActionMessage>> _enqueue;
     private readonly global::System.Action _armTimer;
-    private readonly Dictionary<IntPtr, string> _devicePaths = [];
+    private readonly DevicePathCache _devicePaths;
     private byte[] _rawBuffer = new byte[256];
 
     /// <param name="target">The hub's input target.</param>
@@ -47,6 +47,7 @@ internal sealed unsafe class RawInputReader
         _report = report;
         _enqueue = enqueue;
         _armTimer = armTimer;
+        _devicePaths = new DevicePathCache(ReadDevicePath, report);
     }
 
     /// <summary>
@@ -127,7 +128,7 @@ internal sealed unsafe class RawInputReader
             }
 
             var header = MemoryMarshal.Read<RAWINPUTHEADER>(buffer);
-            var devicePath = DevicePath(header.hDevice);
+            var devicePath = _devicePaths.Get((nint)header.hDevice);
             if (devicePath is null)
             {
                 return;
@@ -173,60 +174,34 @@ internal sealed unsafe class RawInputReader
     private long CurrentTimeMs() => _clock.Normalize(unchecked((uint)PInvoke.GetMessageTime()));
 
     /// <summary>
-    /// Ścieżka urządzenia Raw Input bez wielokrotnego <c>GetRawInputDeviceInfo</c>; cache po uchwycie.
-    /// Brak uchwytu to wejście wstrzyknięte (np. własne <c>SendInput</c>) i nie jest porażką; realne urządzenie,
-    /// którego ścieżki nie da się odczytać, daje <c>inputHubError {operation: rawInput}</c>, bo korelacja
-    /// <c>source</c> spadłaby do <c>keyboard</c> bez śladu.
+    /// The production read of the device path (the cache is <see cref="DevicePathCache"/>): <c>RIDI_DEVICENAME</c> returns the length in characters,
+    /// the first call with <c>NULL</c> only measures. A failed call carries its Win32 code; an empty answer carries none.
     /// </summary>
-    private string? DevicePath(HANDLE device)
+    private (string? Path, int? Error) ReadDevicePath(nint handle)
     {
-        if (device.IsNull)
-        {
-            return null;
-        }
-
-        var key = (IntPtr)device;
-        if (_devicePaths.TryGetValue(key, out var cached))
-        {
-            return cached;
-        }
-
-        // RIDI_DEVICENAME zwraca długość w znakach; pierwsze wywołanie z NULL tylko mierzy.
+        var device = (HANDLE)handle;
         uint chars = 0;
         var probe = PInvoke.GetRawInputDeviceInfo(device, RAW_INPUT_DEVICE_INFO_COMMAND.RIDI_DEVICENAME, null, &chars);
         if (probe == uint.MaxValue)
         {
-            _report(InputHubOperations.RawInput, Marshal.GetLastWin32Error());
-            return null;
+            return (null, Marshal.GetLastWin32Error());
         }
 
         if (chars == 0)
         {
-            _report(InputHubOperations.RawInput, null);
-            return null;
+            return (null, null);
         }
 
         var buffer = new byte[((int)chars + 1) * 2];
-        string? path;
         fixed (byte* name = buffer)
         {
             var count = chars + 1;
             if (PInvoke.GetRawInputDeviceInfo(device, RAW_INPUT_DEVICE_INFO_COMMAND.RIDI_DEVICENAME, name, &count) == uint.MaxValue)
             {
-                _report(InputHubOperations.RawInput, Marshal.GetLastWin32Error());
-                return null;
+                return (null, Marshal.GetLastWin32Error());
             }
 
-            path = Marshal.PtrToStringUni((IntPtr)name);
+            return (Marshal.PtrToStringUni((IntPtr)name), null);
         }
-
-        if (string.IsNullOrEmpty(path))
-        {
-            _report(InputHubOperations.RawInput, null);
-            return null;
-        }
-
-        _devicePaths[key] = path;
-        return path;
     }
 }

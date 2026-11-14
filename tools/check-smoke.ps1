@@ -36,11 +36,13 @@
     A run picks the highlighted profile, plays the first card of `/browse` for about a second, pauses it with OK and backs
     out to `/browse`. The account is real: the position of that title moves by about a second per run.
 
-    Steps 3 and 4 need the screen: they wait for `foreground.lock` of the pause measurement to be free: gone, naming a dead
-    pid or a pid that started after the lock, or an unreadable file older than 5 s (`Wait-ForegroundLock` in
-    `tools/MediaStation.Checks.psm1`). A lock still held after -LockWaitMinutes, a browser already on `profiles\netflix`, a busy CDP port or a Netflix
-    `limit` screen (`failure: limit`) or a missing Netflix session (`failure: errorScreen` with `profileGate: null`) behind a
-    failed run make them not applicable, with the reason, and end the live runs. Steps 1 and 2 still run then.
+    The run waits for `foreground.lock` of the pause measurement to be free before the "MediaStation is already running" test
+    (DW-184): gone, naming a dead pid or a pid that started after the lock, or an unreadable file older than 5 s
+    (`Wait-ForegroundLock` in `tools/MediaStation.Checks.psm1`). A lock still held after -LockWaitMinutes is could not run
+    (exit 2) before any step. Steps 3 and 4 check it again before each live run. A browser already on `profiles\netflix`, a busy
+    CDP port, a lock taken again meanwhile, a Netflix `limit` screen (`failure: limit`) or a missing Netflix session
+    (`failure: errorScreen` with `profileGate: null`) behind a failed run make them not applicable, with the reason, and
+    end the live runs. Steps 1 and 2 still run then.
 
     Evidence goes to `logs\smoke-evidence-<ts>`: `steps.jsonl` (with `keySystem`, `maxHeight` and `profileGate`, no
     titles or ids), one log slice per process and `watching-<n>.png` per live run.
@@ -72,6 +74,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+Set-ChecksPSModulePath
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
@@ -275,19 +278,23 @@ function Get-LastScreenTargets {
     # -PreviousVisit gives the targets of the visit before that one instead, up to the `pageScreen` that started it: a run that
     # fails on arrival (`unexpectedScreen`, `errorScreen`) gets no OK on its last screen, so what led there is the OK of the
     # screen before (DW-163). Its own repeats are skipped the same way. Without a screen before, there is no such visit: $null.
+    # A -LastScreen that no `pageScreen` of the log carries gives $null in both modes (DW-210), never the last screen of another name.
     param([object[]]$Entries, [string]$LastScreen = '', [switch]$PreviousVisit)
     $screens = @(for ($i = 0; $i -lt $Entries.Count; $i++) { if ($Entries[$i].msg -ceq 'pageScreen') { $i } })
     $sameAsBefore = { param([int]$At) $Entries[$screens[$At]].data.name -ceq $Entries[$screens[$At - 1]].data.name -and $Entries[$screens[$At]].data.root -eq $Entries[$screens[$At - 1]].data.root }
     $from = 0
     $to = $Entries.Count
+    # No pageScreen at all carries no -LastScreen either (DW-210): no targets, not every target of the log.
+    if ($screens.Count -eq 0 -and $LastScreen.Length -gt 0) { return $null }
     if ($screens.Count -gt 0) {
         $k = $screens.Count - 1
         if ($LastScreen.Length -gt 0) {
             $j = $k
             while ($j -ge 0 -and $Entries[$screens[$j]].data.name -cne $LastScreen) { $j-- }
-            if ($j -ge 0) { $k = $j }
-            # The screen the run ended on is not in the log, so which visit came before it is not known: no targets rather than wrong ones.
-            elseif ($PreviousVisit) { return $null }
+            # The screen the run ended on is not in the log, so which visit it was, and which came before it, is not known: no
+            # targets rather than those of another screen (DW-210; the caller words it).
+            if ($j -lt 0) { return $null }
+            $k = $j
         }
         while ($k -gt 0 -and (& $sameAsBefore $k)) { $k-- }
         $from = $screens[$k] + 1
@@ -403,9 +410,12 @@ function Test-LiveRun {
         if ($report.passed -eq $true -and $gateValue -cne 'shown' -and $gateValue -cne 'skipped') { $found.Add("smokeReport profileGate '$gateValue', expected shown or skipped") }
         if ($report.failure -ceq 'navigationStuck' -or $report.failure -ceq 'navigationTimeout') {
             $targets = Get-LastScreenTargets -Entries $entries -LastScreen ([string]$report.lastScreen)
-            $detail['okTargets'] = $targets
-            $listed = if ($targets.Count -gt 0) { $targets -join ',' } else { 'no pageActionResult' }
-            $found.Add("$($report.failure) on lastScreen '$($report.lastScreen)': OK targets on that screen [$listed]")
+            if ($null -eq $targets) { $found.Add("$($report.failure) on lastScreen '$($report.lastScreen)': that screen is not in the log, OK targets unknown") }
+            else {
+                $detail['okTargets'] = $targets
+                $listed = if ($targets.Count -gt 0) { $targets -join ',' } else { 'no pageActionResult' }
+                $found.Add("$($report.failure) on lastScreen '$($report.lastScreen)': OK targets on that screen [$listed]")
+            }
         }
         elseif ($report.failure -ceq 'unexpectedScreen' -or $report.failure -ceq 'errorScreen') {
             # The run failed on arrival, so the OKs that led there belong to the screen before (DW-163).
@@ -461,6 +471,10 @@ if ($Publish) {
 
 if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first (or pass -Publish)" }
 if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
+# The lock wait comes before the "already running" test (DW-184): while the pause measurement holds the lock, its own
+# MediaStation is the one that runs, and the check waits for it instead of stopping at once.
+$lockReason = Wait-ForegroundLock
+if ($lockReason) { Stop-CouldNotRun $lockReason }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
 Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
 

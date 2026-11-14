@@ -26,6 +26,8 @@ const CDP_PORT = 9434;
 const BASE = 'https://www.netflix.com';
 const PAGE_WAIT_MS = 30_000;
 const VIDEO_WAIT_MS = 60_000;
+// The audio and subtitle panel of the player, as `PANEL` in web/page/drivers/netflix/watch-dom.ts (DW-213).
+const PANEL = '[data-uia="selector-audio-subtitle"]';
 const dataRoot = join(process.env.LOCALAPPDATA, 'MediaStation');
 const sourceProfile = join(dataRoot, 'profiles', 'netflix');
 const lockPath = join(dataRoot, 'pause-measure', 'foreground.lock');
@@ -456,14 +458,14 @@ async function measure(cdp, outDir, results) {
       if (woke) {
         // The click right after the wake, as the driver would do it.
         await read(cdp, call(dispatch, { selector: '[data-uia="control-audio-subtitle"]', kinds: ['click()'] }));
-        results.openAfterWake = await waitFor(cdp, exists('[data-uia="selector-audio-subtitle"]'), 1500);
+        results.openAfterWake = await waitFor(cdp, exists(PANEL), 1500);
         await shot(cdp, outDir, 'open-after-wake');
         // Does the panel keep the controls from hiding again while it is open?
         await sleep(8000);
-        results.openAfterWake8s = { panel: await read(cdp, exists('[data-uia="selector-audio-subtitle"]')), button: await read(cdp, button) };
-        await read(cdp, call(dispatch, { selector: '[data-uia="selector-audio-subtitle"]', kinds: ['pointerout', 'pointerleave', 'mouseout', 'mouseleave'] }));
+        results.openAfterWake8s = { panel: await read(cdp, exists(PANEL)), button: await read(cdp, button) };
+        await read(cdp, call(dispatch, { selector: PANEL, kinds: ['pointerout', 'pointerleave', 'mouseout', 'mouseleave'] }));
         await sleep(1000);
-        results.closedAfterWake = !(await read(cdp, exists('[data-uia="selector-audio-subtitle"]')));
+        results.closedAfterWake = !(await read(cdp, exists(PANEL)));
         results.activeAfterClose = (await read(cdp, call(playerState)))?.active ?? null;
         break;
       }

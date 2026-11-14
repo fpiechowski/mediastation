@@ -8,6 +8,7 @@ import { FOCUS_RING, FOCUS_RING_INSET } from '../../runtime/focus';
 import { start, type PageConfig, type PageRuntime, type PageWindow } from '../../runtime/runtime';
 import { SCREEN_CHECK_MS, TICK_MS } from '../../runtime/screen';
 import panelFixture from './fixtures/watch-audio-subtitle.html?raw';
+import { PANEL_DISMISS_MS, PANEL_WAIT_MS } from './watch-panel-controller';
 
 const config: PageConfig = { binding: '__msBridge', deliverEvent: '__msDeliver', service: 'netflix', driverVersion: '0.0.0' };
 const PANEL = '[data-uia="selector-audio-subtitle"]';
@@ -18,9 +19,6 @@ const KEYS = ['up', 'down', 'left', 'right', 'ok'] as const;
 const OPEN_MS = 1500;
 const CLOSE_MS = 1200;
 const LEAVE = ['pointerout', 'pointerleave', 'mouseout', 'mouseleave'];
-// The driver's waits (`driver.ts`): for the panel to go after the leave events, and for a given-up opening's panel.
-const PANEL_WAIT_MS = 2000;
-const PANEL_DISMISS_MS = 5000;
 
 const rect = (left: number, top: number, width: number, height = 100) => ({ left, right: left + width, top, bottom: top + height, width, height, x: left, y: top }) as DOMRect;
 const everything = () => [...document.querySelectorAll<HTMLElement>('*')];
@@ -1134,5 +1132,13 @@ describe('a panel Netflix does not close (ticket 12.14)', () => {
 
     expect(events).toEqual(leaveEvents(2));
     expect(ringed()).toEqual([]);
+  });
+});
+
+describe('the measured panel timings (12.9) are pinned', () => {
+  it('keeps the wait for the panel at 2 s and its dismiss clock at 5 s', () => {
+    // The tests above advance the fake timers by these constants, so they follow any value; this one pins the measured numbers.
+    expect(PANEL_WAIT_MS).toBe(2000);
+    expect(PANEL_DISMISS_MS).toBe(5000);
   });
 });

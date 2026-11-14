@@ -310,6 +310,13 @@ internal sealed partial class BrowserHost
     /// albo przyjętym <c>hello</c> (<c>lateNull</c>) i każdy inny wynik dają <see cref="PageSessionReady"/> bez reloadu.
     /// Kanał podmieniony albo zamykany w chwili odpowiedzi nie ma skutku: rozstrzyga reconnect albo Stop. Jeden wpis
     /// <c>adoptionProbed</c> na wynik; zadanie nie kończy się wyjątkiem, bo nikt go nie obserwuje.
+    /// <para>
+    /// Known limit (DW-137, left open by sweep 8.11): a Renew or a CDP drop while this question is still pending on a document without the page runtime
+    /// leaves that document unreloaded. The answer on the renewed channel is <c>noChannel</c>, which is ready without a reload, and the reconnect
+    /// (<see cref="Session.CheckDocument"/>) reports the same document. A fix needs a session state that carries the unanswered question to the next
+    /// channel, which AD-10 does not describe, so it is a behaviour change and not a cleanup. The test
+    /// <c>AdoptionProbe_answer_on_a_renewed_channel_is_no_channel_without_a_reload_and_the_reconnect_reports_ready</c> pins today's behaviour.
+    /// </para>
     /// </summary>
     private async Task ProbeAdoptedDocumentAsync(Session session, CdpSession cdp)
     {

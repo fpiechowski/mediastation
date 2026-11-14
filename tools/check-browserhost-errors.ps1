@@ -25,7 +25,7 @@
           (>= cdpConnectTimeout after `appLaunch`) `cdpUnavailable` with `browserVersion` and `commandFailed
           {CdpUnavailable}`, no `processExited`; the Edge root alive, its window IsIconic and IsWindowVisible, the shell
           foreground and `audioRuleApplied {rootPid, muted: true}`; screenshot.
-    Evidence (`measurements.jsonl`, screenshots) goes to `logs\browserhost-errors-evidence-<ts>`. Exit code 0 = PASS.
+    Evidence (`measurements.jsonl`, screenshots) goes to `logs\browserhost-errors-evidence-<ts>`. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation already running, or the CDP port already listening; DW-185).
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
@@ -52,6 +52,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+Set-ChecksPSModulePath
 
 $AppId = 'browserhost-check'
 $CdpPort = 9237
@@ -336,8 +337,8 @@ foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) 
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'MediaStation is already running; close it and retry.' }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { throw "Port $CdpPort is already listening; free it and retry." }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation is already running; close it and retry.'; exit 2 }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host "VERDICT could not run: Port $CdpPort is already listening; free it and retry."; exit 2 }
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 
 $cdpConnectTimeout = 15

@@ -20,7 +20,13 @@ namespace MediaStation.App.Platform.Input;
 /// Two sends are at least <see cref="DefaultMinGap"/> apart (DW-247): separate Unicode <c>SendInput</c> calls queued back to back are read by a WinUI window
 /// when it translates the message, so a backlog comes out as wrong characters. The wait stands before the foreground check, never between the check and the
 /// send it guards. A success means the system took every event, not that the window received them: <c>SendInput</c> reports no UIPI block (DW-248).
-/// This is the third background pump, next to <see cref="ActionPump"/> and <see cref="KeyInjectionPump"/>; a shared helper is a decision of sweep 8.11 (DW-25).
+/// No order between the two <c>SendInput</c> threads (DW-251, DW-247): a <c>SendKey</c> of the Orchestrator (<see cref="KeyInjectionPump"/>, thread
+/// <c>key-injection</c>) and a character of this sink (thread <c>foreground-text</c>) reach the system in any order and less than <see cref="DefaultMinGap"/>
+/// apart; the gap holds only between two sends of this sink. Each pump also waits up to 10 s in its own <c>Dispose</c> without an entry when it times out.
+/// A shared pump helper with <see cref="ActionPump"/> and <see cref="KeyInjectionPump"/> was rejected in sweep 8.11 (DW-25): the loop of about 55-60 lines
+/// is duplicated, but <see cref="ActionPump"/> has its own <c>AutoResetEvent</c> and the audio port its own <c>Join</c> report, so a helper would not cover
+/// them, and the <c>_stopping</c>/<c>Dispose</c> races would be at risk for no gain. A single injection thread or a shared exit budget is a change of behaviour
+/// for the next epic.
 /// </summary>
 internal sealed class ForegroundTextSink : IForegroundTextSink, IDisposable
 {

@@ -34,7 +34,7 @@
           Screenshot.
     A dropped `prepareClose` from Failed is expected, so only `appIconMissing` and `pageMessageRejected {reason: version}`
     may appear as warn/error. Long-press OK is never used. Evidence (`measurements.jsonl` with root PIDs and the
-    `appStateChanged` sequence, screenshots) goes to `logs\browserhost-restart-evidence-<ts>`. Exit code 0 = PASS.
+    `appStateChanged` sequence, screenshots) goes to `logs\browserhost-restart-evidence-<ts>`. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation already running, or the CDP port already listening; DW-185).
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
@@ -356,8 +356,8 @@ foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) 
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'MediaStation is already running; close it and retry.' }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { throw "Port $CdpPort is already listening; free it and retry." }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation is already running; close it and retry.'; exit 2 }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host "VERDICT could not run: Port $CdpPort is already listening; free it and retry."; exit 2 }
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 Restore-Runtime
 

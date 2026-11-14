@@ -90,7 +90,7 @@ internal sealed unsafe class InputHub : IDisposable
         _errors = errors;
         _time = time;
         _routing = routing;
-        _gamepad = new GamepadPoller(Report, DeliverGamepad);
+        _gamepad = new GamepadPoller(Report, DeliverGamepad, XInputGamepadReader.Read);
         _pointer = new PointerInput(_clock, routing, Report, foreground);
         _rawInput = new RawInputReader(target, _clock, registrationTraceLog, Report, Enqueue, ArmTimer);
         _thread = new Thread(Run)
@@ -361,9 +361,9 @@ internal sealed unsafe class InputHub : IDisposable
         {
             try
             {
-                if (_pointer.PointerStrokeOf(*(MSLLHOOKSTRUCT*)(nint)lParam, (uint)wParam) is { } pointer)
+                var data = *(MSLLHOOKSTRUCT*)(nint)lParam;
+                if (_pointer.Process((uint)wParam, in data) is { } pointer)
                 {
-                    _pointer.SyncClip();
                     var decision = _target.OnPointer(pointer, _pointer.Clip);
                     Enqueue(decision.Actions);
 

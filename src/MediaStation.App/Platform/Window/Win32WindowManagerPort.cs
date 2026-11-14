@@ -47,13 +47,19 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVis
     private volatile bool _started;
 
     public Win32WindowManagerPort(ILog log, Action<IOrchestratorMessage> post)
+        : this(log, post, new Win32WindowApi())
+    {
+    }
+
+    /// <summary>The same port over another <see cref="IWindowApi"/>: the thread, the one FIFO and the executors are real, so a test can fake Win32 only (DW-253).</summary>
+    internal Win32WindowManagerPort(ILog log, Action<IOrchestratorMessage> post, IWindowApi api)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(api);
 
         _log = log;
         _post = post;
-        var api = new Win32WindowApi();
         _oskExecutor = new OskWindowExecutor(api, log);
         _executor = new WindowCommandExecutor(
             api,

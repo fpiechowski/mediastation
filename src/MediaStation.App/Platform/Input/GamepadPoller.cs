@@ -1,23 +1,25 @@
 using MediaStation.Core.Config;
 using MediaStation.Core.Input;
-using Windows.Win32;
-using Windows.Win32.Foundation;
-using Windows.Win32.UI.Input.XboxController;
-
 namespace MediaStation.App.Platform.Input;
 
 /// <summary>
 /// XInput polling of <see cref="InputHub"/> (pad index 0) on the Input thread. It keeps the last button state and
 /// hands each new snapshot to the hub's delivery callback; failures go through the hub's report delegate. The hub
-/// owns the poll timer; this type only reads XInput.
+/// owns the poll timer; this type only reads XInput. The read itself is a delegate (<c>(Result, Buttons)</c>) and the
+/// Win32 constants are plain numbers, so the file links into MediaStation.Core.Tests without CsWin32 (DW-224); the
+/// production read is <see cref="XInputGamepadReader"/>.
 /// </summary>
 internal sealed class GamepadPoller
 {
-    /// <summary><c>ERROR_DEVICE_NOT_CONNECTED</c> zwracane przez XInput, gdy pad nie jest podłączony.</summary>
-    private const uint ErrorDeviceNotConnected = (uint)WIN32_ERROR.ERROR_DEVICE_NOT_CONNECTED;
+    /// <summary><c>ERROR_SUCCESS</c> returned by XInput for a pad that answered.</summary>
+    private const uint ErrorSuccess = 0;
+
+    /// <summary><c>ERROR_DEVICE_NOT_CONNECTED</c> (1167) returned by XInput when no pad is connected.</summary>
+    private const uint ErrorDeviceNotConnected = 1167;
 
     private readonly global::System.Action<string, int?> _report;
     private readonly global::System.Action<long, IReadOnlyList<GamepadButton>, bool> _deliver;
+    private readonly global::System.Func<(uint Result, ushort Buttons)> _read;
     private readonly List<GamepadButton> _gamepadButtons = [];
     private ushort _gamepadState;
     private bool _gamepadPolled;
@@ -25,12 +27,15 @@ internal sealed class GamepadPoller
 
     /// <param name="report">The hub's failure report (operation, Win32 error code).</param>
     /// <param name="deliver">The hub's snapshot delivery (time, buttons, available).</param>
+    /// <param name="read">One XInput read of pad 0: the Win32 result code and the button mask (may throw).</param>
     internal GamepadPoller(
         global::System.Action<string, int?> report,
-        global::System.Action<long, IReadOnlyList<GamepadButton>, bool> deliver)
+        global::System.Action<long, IReadOnlyList<GamepadButton>, bool> deliver,
+        global::System.Func<(uint Result, ushort Buttons)> read)
     {
         _report = report;
         _deliver = deliver;
+        _read = read;
     }
 
     /// <summary>
@@ -81,11 +86,11 @@ internal sealed class GamepadPoller
     private bool TryReadGamepad(out ushort buttons)
     {
         buttons = 0;
-        var result = PInvoke.XInputGetState(dwUserIndex: 0, out var state);
-        if (result == (uint)WIN32_ERROR.ERROR_SUCCESS)
+        var (result, mask) = _read();
+        if (result == ErrorSuccess)
         {
             _gamepadFaulted = false;
-            buttons = (ushort)state.Gamepad.wButtons;
+            buttons = mask;
             return true;
         }
 
@@ -106,31 +111,31 @@ internal sealed class GamepadPoller
     }
 
     /// <summary>
-    /// Buduje migawkę przycisków z bitmaski <c>XINPUT_GAMEPAD</c> w kolejności <see cref="GamepadButton"/>; lista
+    /// Buduje migawkę przycisków z bitmaski <c>XINPUT_GAMEPAD</c> (wartości <c>XINPUT_GAMEPAD_*</c> z xinput.h) w kolejności <see cref="GamepadButton"/>; lista
     /// jest wielokrotnego użytku, bo <see cref="IInputTarget.OnGamepad"/> czyta ją synchronicznie.
     /// </summary>
     private void BuildGamepadButtons(ushort buttons)
     {
         _gamepadButtons.Clear();
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_DPAD_UP, GamepadButton.DpadUp);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_DPAD_DOWN, GamepadButton.DpadDown);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_DPAD_LEFT, GamepadButton.DpadLeft);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_DPAD_RIGHT, GamepadButton.DpadRight);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_START, GamepadButton.Start);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_BACK, GamepadButton.Back);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_LEFT_THUMB, GamepadButton.LeftThumb);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_RIGHT_THUMB, GamepadButton.RightThumb);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_LEFT_SHOULDER, GamepadButton.LeftShoulder);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_RIGHT_SHOULDER, GamepadButton.RightShoulder);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_A, GamepadButton.A);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_B, GamepadButton.B);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_X, GamepadButton.X);
-        AddGamepadButton(buttons, XINPUT_GAMEPAD_BUTTON_FLAGS.XINPUT_GAMEPAD_Y, GamepadButton.Y);
+        AddGamepadButton(buttons, 0x0001, GamepadButton.DpadUp);
+        AddGamepadButton(buttons, 0x0002, GamepadButton.DpadDown);
+        AddGamepadButton(buttons, 0x0004, GamepadButton.DpadLeft);
+        AddGamepadButton(buttons, 0x0008, GamepadButton.DpadRight);
+        AddGamepadButton(buttons, 0x0010, GamepadButton.Start);
+        AddGamepadButton(buttons, 0x0020, GamepadButton.Back);
+        AddGamepadButton(buttons, 0x0040, GamepadButton.LeftThumb);
+        AddGamepadButton(buttons, 0x0080, GamepadButton.RightThumb);
+        AddGamepadButton(buttons, 0x0100, GamepadButton.LeftShoulder);
+        AddGamepadButton(buttons, 0x0200, GamepadButton.RightShoulder);
+        AddGamepadButton(buttons, 0x1000, GamepadButton.A);
+        AddGamepadButton(buttons, 0x2000, GamepadButton.B);
+        AddGamepadButton(buttons, 0x4000, GamepadButton.X);
+        AddGamepadButton(buttons, 0x8000, GamepadButton.Y);
     }
 
-    private void AddGamepadButton(ushort buttons, XINPUT_GAMEPAD_BUTTON_FLAGS flag, GamepadButton button)
+    private void AddGamepadButton(ushort buttons, ushort flag, GamepadButton button)
     {
-        if (((XINPUT_GAMEPAD_BUTTON_FLAGS)buttons & flag) != 0)
+        if ((buttons & flag) != 0)
         {
             _gamepadButtons.Add(button);
         }

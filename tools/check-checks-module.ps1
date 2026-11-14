@@ -28,10 +28,18 @@
       - Every foreground check of an explicit list (the six of DW-143 and every other script that called it in ticket
         12.10) calls Wait-ForegroundLock, ahead of its first top-level `Get-Process -Name 'MediaStation'` where it has
         one (AST). The rule is also run on four short sources: a missing call and a late call fail.
-      - The module imports and exports exactly Set-CheckContext and the 11 helpers.
+      - The five checks of DW-143 stop with `VERDICT could not run` and exit 2, not a throw, when MediaStation already runs,
+        a browser holds the profile or the CDP port listens (DW-185; rule `preconditions-could-not-run`, run on six short
+        sources).
+      - The module imports and exports exactly Set-CheckContext and the 12 helpers.
       - Get-ForegroundLockState: free, own, dead pid, pid reused after the lock was written, live foreign owner, an empty
         new file (a writer at work) and an empty file older than 5 s. pid 4, whose StartTime this user cannot read
         (DW-138): held with startedAt now, dead (reused) with startedAt before the boot.
+      - Test-LockOwnerAlive with -StartSource, the seam of this self-test (DW-202): a source that gives no start time for a
+        live pid is held ($true, AGENTS.md: an unknown start time is not a proof of reuse), a source with a start before
+        the lock is held, one with a start after it is reused ($false), a dead pid is $false whatever the source says.
+      - Set-ChecksPSModulePath: PSModulePath becomes the Machine and User values (DW-182). The five scripts that lacked
+        it call it after the import (rule `psmodulepath-callers`, also run on two short sources).
       - Wait-ForegroundLock: free, dead pid, pid reuse, an old empty file and `own` return ''; a held lock with
         LockWaitMinutes 0 returns the reason; the context keeps LockPath when a later Set-CheckContext sets one key.
       - Wait-For: the last check after the deadline, and `timeout: <What>` only with -What.
@@ -55,7 +63,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath')
 $failures = 0
 
 function Report {
@@ -276,12 +284,19 @@ function Get-LockGaps {
     $calls = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Wait-ForegroundLock' }, $true) | Sort-Object { $_.Extent.StartOffset })
     if ($calls.Count -eq 0) { return @("${Label}: no Wait-ForegroundLock call") }
     $running = @($Ast.FindAll({ param($n)
-                if ($n -isnot [System.Management.Automation.Language.CommandAst] -or $n.GetCommandName() -ne 'Get-Process' -or $n.Extent.Text -notmatch "-Name\s+'MediaStation'") { return $false }
+                if ($n -isnot [System.Management.Automation.Language.CommandAst] -or $n.GetCommandName() -ne 'Get-Process' -or $n.Extent.Text -notmatch "(?<![\w`$.-])['`"]?MediaStation['`"]?(?![\w.-])") { return $false }
                 for ($p = $n.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false } }
                 return $true
             }, $true) | Sort-Object { $_.Extent.StartOffset })
-    if ($running.Count -gt 0 -and $calls[0].Extent.StartOffset -gt $running[0].Extent.StartOffset) {
-        return @("${Label}:$($calls[0].Extent.StartLineNumber) Wait-ForegroundLock after Get-Process -Name 'MediaStation' at line $($running[0].Extent.StartLineNumber)")
+    # The order is judged on the first top-level call: a call inside a function (check-smoke's Get-LiveBlocker) runs when the
+    # function is called, which this rule does not follow, so it does not stand before the top-level test (DW-184).
+    $topCalls = @($calls | Where-Object {
+            $nested = $false
+            for ($q = $_.Parent; $null -ne $q; $q = $q.Parent) { if ($q -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $nested = $true; break } }
+            -not $nested })
+    if ($running.Count -gt 0 -and ($topCalls.Count -eq 0 -or $topCalls[0].Extent.StartOffset -gt $running[0].Extent.StartOffset)) {
+        $at = if ($topCalls.Count -eq 0) { 'no top-level Wait-ForegroundLock' } else { "Wait-ForegroundLock at line $($topCalls[0].Extent.StartLineNumber)" }
+        return @("${Label}: $at after Get-Process -Name 'MediaStation' at line $($running[0].Extent.StartLineNumber)")
     }
     # A held lock is could-not-run, exit 2, never a FAIL: a top-level call's stop is `exit 2` or a stop function whose own
     # statements end in `exit 2`. A call inside a function returns its reason to a caller this rule does not follow.
@@ -350,9 +365,86 @@ $requiredProbes = [ordered]@{
     "function Stop-CouldNotRun { param(`$R) throw `$R }`n`$r = Wait-ForegroundLock`nif (`$r) { Stop-CouldNotRun `$r }" = 1
     "`$r = Wait-ForegroundLock`nif (`$r) { Stop-CouldNotRun `$r }" = 1
     "function G { `$r = Wait-ForegroundLock`n if (`$r) { return `$r } }`nG" = 0
+    # A call inside a function does not stand before the top-level test (DW-184): the first top-level call decides.
+    "function G { `$r = Wait-ForegroundLock`n if (`$r) { return `$r } }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { throw 'running' }" = 1
+    "function G { `$r = Wait-ForegroundLock`n if (`$r) { return `$r } }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { throw 'running' }" = 0
+    # The "already running" test in the other shapes a check can write it (DW-184): positional, quoted either way.
+    "if (@(Get-Process MediaStation).Count -gt 0) { throw 'running' }" = 1
+    "if (@(Get-Process 'MediaStation').Count -gt 0) { throw 'running' }" = 1
+    "if (@(Get-Process -Name `"MediaStation`").Count -gt 0) { throw 'running' }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process MediaStation).Count -gt 0) { throw 'running' }" = 0
+    # Another process name is not the test, on either side of the name, and neither is a variable that holds the exe path.
+    "if (@(Get-Process -Name 'MediaStation.Other').Count -gt 0) { throw 'running' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 0
+    "if (@(Get-Process -Name 'OldMediaStation').Count -gt 0) { throw 'running' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 0
+    "if (@(Get-Process -Id `$MediaStation).Count -gt 0) { throw 'running' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 0
 }
 $wrong = @($requiredProbes.Keys | Where-Object { @(Get-LockGaps -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_, [ref]$null, [ref]$null)) -Label 'probe').Count -ne $requiredProbes[$_] } | ForEach-Object { $_ -replace "`n", ' / ' })
 Report -Name 'lock-required-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+# DW-182: a check that calls Get-NetTCPConnection or Get-FileHash from a PowerShell 7 parent needs the PSModulePath of Windows
+# PowerShell. The five scripts that lacked the line call the module's helper; the list is explicit, like the foreground checks.
+$psModulePathScripts = @('check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-tracer.ps1', 'check-smoke.ps1', 'bug23-monitor.ps1')
+function Test-CallsPSModulePathHelper {
+    param([System.Management.Automation.Language.Ast]$Ast)
+    return @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Set-ChecksPSModulePath' }, $true)).Count -gt 0
+}
+$noPath = @(foreach ($name in $psModulePathScripts) {
+        $path = Join-Path $PSScriptRoot $name
+        if (-not (Test-Path -LiteralPath $path)) { "${name}: listed but missing" }
+        elseif (-not (Test-CallsPSModulePathHelper -Ast ([System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)))) { "${name}: no Set-ChecksPSModulePath call" }
+    })
+Report -Name 'psmodulepath-callers' -Ok ($noPath.Count -eq 0) -Detail ($noPath -join '; ')
+$pathProbes = [ordered]@{ "Import-Module x`nSet-ChecksPSModulePath`nGet-NetTCPConnection" = $true; "Import-Module x`nGet-NetTCPConnection" = $false }
+$wrong = @($pathProbes.Keys | Where-Object { (Test-CallsPSModulePathHelper -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_, [ref]$null, [ref]$null))) -ne $pathProbes[$_] } | ForEach-Object { $_ -replace "`n", ' / ' })
+Report -Name 'psmodulepath-callers-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+# DW-185: the preconditions after the lock wait (MediaStation already running, a browser on the profile, a listening CDP port)
+# are could-not-run (exit 2), as in the other checks of the first plan, not a throw (exit 1, which reads as FAIL). In the
+# five scripts of DW-143 no top-level `if` after the first Wait-ForegroundLock may throw on one of those tests.
+$preconditionScripts = @('check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-restart.ps1', 'check-browserhost-tracer.ps1', 'check-moonlight-return.ps1')
+function Get-PreconditionThrows {
+    # file:line of every top-level if after the first Wait-ForegroundLock call with a clause (if or elseif) whose condition asks
+    # for a process, a profile browser or a listening port and whose body stops another way than exit 2: a throw, an exit with
+    # another code, or a return (which ends a -File script with 0, a check that never ran read as PASS).
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
+    $call = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Wait-ForegroundLock' }, $true) | Sort-Object { $_.Extent.StartOffset }) | Select-Object -First 1
+    if ($null -eq $call) { return @() }
+    $found = New-Object System.Collections.Generic.List[string]
+    foreach ($if in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Extent.StartOffset -gt $call.Extent.StartOffset }, $true)) {
+        $inside = $false
+        for ($p = $if.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $p -is [System.Management.Automation.Language.TryStatementAst] -or $p -is [System.Management.Automation.Language.IfStatementAst]) { $inside = $true; break } }
+        if ($inside) { continue }
+        foreach ($clause in $if.Clauses) {
+            if ($clause.Item1.Extent.Text -notmatch 'Get-Process|Get-ProfileProcesses|Get-NetTCPConnection') { continue }
+            $body = $clause.Item2
+            $throws = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.ThrowStatementAst] }, $true)).Count -gt 0
+            $otherExit = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.ExitStatementAst] -and ($null -eq $n.Pipeline -or $n.Pipeline.Extent.Text.Trim() -ne '2') }, $true)).Count -gt 0
+            $returns = @($body.Statements | Where-Object { $_ -is [System.Management.Automation.Language.ReturnStatementAst] }).Count -gt 0
+            if ($throws -or $otherExit -or $returns) { $found.Add(('{0}:{1}' -f $Label, $clause.Item1.Extent.StartLineNumber)) }
+        }
+    }
+    return $found.ToArray()
+}
+$precondThrows = @(foreach ($name in $preconditionScripts) {
+        $path = Join-Path $PSScriptRoot $name
+        if (-not (Test-Path -LiteralPath $path)) { "${name}: listed but missing" }
+        else { Get-PreconditionThrows -Ast ([System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)) -Label $name }
+    })
+Report -Name 'preconditions-could-not-run' -Ok ($precondThrows.Count -eq 0) -Detail ('throw instead of could not run: ' + ($precondThrows -join ', '))
+$precondProbes = [ordered]@{
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { throw 'running' }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-NetTCPConnection -LocalPort 1).Count -gt 0) { throw 'port' }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif ((Get-ProfileProcesses).Count -gt 0) { throw 'profile' }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { Write-Host 'VERDICT could not run: running'; exit 2 }" = 0
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (-not (Test-Path x)) { throw 'missing' }" = 0
+    "if (@(Get-Process -Name 'MediaStation').Count -gt 0) { throw 'running' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 0
+    # The other ways a precondition stop can go wrong: exit 1 (FAIL), a bare return (exit 0, PASS), a throw in an elseif.
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { Write-Host 'VERDICT could not run: running'; exit 1 }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { Write-Host 'VERDICT could not run: running'; return }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (`$x) { Write-Host x }`nelseif ((Get-ProfileProcesses).Count -gt 0) { throw 'profile' }" = 1
+}
+$wrong = @($precondProbes.Keys | Where-Object { @(Get-PreconditionThrows -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_, [ref]$null, [ref]$null)) -Label 'probe').Count -ne $precondProbes[$_] } | ForEach-Object { $_ -replace "`n", ' / ' })
+Report -Name 'preconditions-could-not-run-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 
 # The entry point of check-home-s10.ps1 (DW-75): -InjectHome over a foreign window is refused before the lock and the foreground,
 # with exit 2 and the reason on the console and in the run log. A child of this edition, with LOCALAPPDATA in a temp folder, so
@@ -420,6 +512,26 @@ try {
     & $lockOf $sleeper.Id ([DateTimeOffset]::UtcNow.AddHours(-1))
     Report -Name 'state-pid-reuse' -Ok ((& $state) -eq 'dead') -Detail (& $state)
     Report -Name 'owner-alive' -Ok ((Test-LockOwnerAlive -OwnerPid $sleeper.Id -StartedAt ([DateTimeOffset]::UtcNow)) -and -not (Test-LockOwnerAlive -OwnerPid $sleeper.Id -StartedAt ([DateTimeOffset]::UtcNow.AddHours(-1))) -and -not (Test-LockOwnerAlive -OwnerPid $deadPid -StartedAt ([DateTimeOffset]::UtcNow))) -Detail 'alive/reused/dead'
+    # DW-202: no start time from any source is not a proof of reuse, so a live pid holds the lock (AGENTS.md). -StartSource
+    # stands in for StartTime and CIM; the process itself (the sleeper, the dead pid) is still looked up.
+    $noStart = { param([int]$ProcessId) $null }
+    $startEarlier = { param([int]$ProcessId) [DateTimeOffset]::UtcNow.AddHours(-2) }
+    $startNow = { param([int]$ProcessId) [DateTimeOffset]::UtcNow }
+    $unknownHeld = Test-LockOwnerAlive -OwnerPid $sleeper.Id -StartedAt ([DateTimeOffset]::UtcNow) -StartSource $noStart
+    $earlierHeld = Test-LockOwnerAlive -OwnerPid $sleeper.Id -StartedAt ([DateTimeOffset]::UtcNow) -StartSource $startEarlier
+    $laterReused = Test-LockOwnerAlive -OwnerPid $sleeper.Id -StartedAt ([DateTimeOffset]::UtcNow.AddHours(-1)) -StartSource $startNow
+    $deadWithSource = Test-LockOwnerAlive -OwnerPid $deadPid -StartedAt ([DateTimeOffset]::UtcNow) -StartSource $noStart
+    Report -Name 'owner-alive-no-start-source' -Ok ($unknownHeld -eq $true -and $earlierHeld -eq $true -and $laterReused -eq $false -and $deadWithSource -eq $false) -Detail "unknown $unknownHeld, earlier $earlierHeld, later $laterReused, dead $deadWithSource"
+    # Set-ChecksPSModulePath (DW-182): the process value becomes the Machine and User values, in that order, and an empty
+    # one is left out; the value this run started with comes back after the case.
+    $pathBefore = $env:PSModulePath
+    try {
+        $env:PSModulePath = 'C:\only-pwsh-modules'
+        Set-ChecksPSModulePath
+        $wantPath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
+        Report -Name 'set-checks-psmodulepath' -Ok ($env:PSModulePath -ceq $wantPath -and $wantPath.Length -gt 0 -and $env:PSModulePath -notlike '*only-pwsh-modules*') -Detail "PSModulePath [$env:PSModulePath], expected [$wantPath]"
+    }
+    finally { $env:PSModulePath = $pathBefore }
     # pid 4 (System) has no readable StartTime for this user (DW-138): Win32_Process.CreationDate decides, the boot time.
     # An elevated session reads its StartTime, so the case would not reach that fallback there.
     $startUnreadable = try { $null -eq (Get-Process -Id 4).StartTime } catch { $true }

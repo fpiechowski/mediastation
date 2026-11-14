@@ -117,6 +117,8 @@ async function attach(url) {
   const pending = new Map();
   const call = (method, params = {}) =>
     new Promise((done) => {
+      // AD-1 (DW-186): the probe never sends `Runtime.enable`; this stops a later edit from adding it.
+      if (method === 'Runtime.enable') throw new Error('AD-1');
       if (socket.readyState !== WebSocket.OPEN) return done(null);
       const id = ++nextId;
       pending.set(id, done);

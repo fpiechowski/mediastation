@@ -7,8 +7,8 @@ namespace MediaStation.Core.Tests;
 
 /// <summary>
 /// Ticket 12.12 (AD-10, AD-14, R4): a <c>web</c> app adopted without a <see cref="PageSessionReady"/> since carries
-/// <c>adoptionPending: true</c> in <see cref="SendPageAction"/> and <see cref="SendPagePrepareClose"/>, so the host logs a page it cannot
-/// reach as <c>info</c>. <see cref="PageSessionReady"/>, a stop and <c>Failed</c> clear it; <c>appFailed</c> wins.
+/// <c>adoptionPending: true</c> in every <c>SendPage*</c> command (<see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/>,
+/// <see cref="SendPagePrepareClose"/>, <see cref="SendPageOsk"/>), so the host logs a page it cannot reach as <c>info</c>. <see cref="PageSessionReady"/>, a stop and <c>Failed</c> clear it; <c>appFailed</c> wins.
 /// </summary>
 public class OrchestratorAdoptionPendingTests
 {

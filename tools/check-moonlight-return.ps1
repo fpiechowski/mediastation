@@ -18,7 +18,7 @@
     (-ShotsDir) are extra evidence; they can match when the host desktop is static.
 
     Before it starts anything it waits up to -LockWaitMinutes (default 240) for foreground.lock of the pause
-    measurement; a lock still held then stops the run with "VERDICT could not run", exit 2 (AGENTS.md, DW-143).
+    measurement; a lock still held then stops the run with "VERDICT could not run", exit 2 (AGENTS.md, DW-143). MediaStation or Moonlight already running ends the same way (DW-185).
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-moonlight-return.ps1 -MoonlightHost 192.168.0.64
@@ -167,7 +167,7 @@ if (-not (Test-TcpPort -HostName $MoonlightHost -Port $SunshinePort)) { throw "S
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
-if (@(Get-Process -Name 'MediaStation', 'Moonlight' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'MediaStation or Moonlight is already running; close it and retry.' }
+if (@(Get-Process -Name 'MediaStation', 'Moonlight' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation or Moonlight is already running; close it and retry.'; exit 2 }
 
 New-Item -ItemType Directory -Force -Path $ShotsDir | Out-Null
 $appsPath = Join-Path (Join-Path $env:LOCALAPPDATA 'MediaStation\config') 'apps.json'
