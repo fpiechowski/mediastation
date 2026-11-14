@@ -84,16 +84,40 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
     true,
   );
 
+  const lose = (): void => {
+    focused = false;
+    flush();
+    // Następny `focusin` pola nadaje styl od nowa.
+    if (oskOpen) unstyle();
+  };
+
+  // Chromium fires no `focusout` for a field blurred or removed while the window has no activation: its one `focusout` came when the window lost it, and
+  // the field was still `activeElement` then. So the end of the field is noticed later, when `activeElement` is no field any more: after `osk{false}`
+  // (the driver's `blur()`) and when the window gets its activation back. Only `false` comes from here, never `true` (AD-7).
+  const reconcile = (): void => {
+    if (focused && !isTextInput(win.document.activeElement)) lose();
+  };
+
   win.addEventListener(
     'focusout',
     (event) => {
       const { target, relatedTarget } = event as FocusEvent;
       // Pole na pole to jeden fokus: `focusin` nowego pola zaraz przyjdzie, a `false` otwierałoby i zamykało klawiaturę.
       if (!isTextInput(target) || isTextInput(relatedTarget)) return;
-      focused = false;
-      flush();
-      // Następny `focusin` pola nadaje styl od nowa.
-      if (oskOpen) unstyle();
+      // Losing the window activation (Home, Alt+Tab) fires `focusout` too, but the field stays `document.activeElement`: that is not a lost field
+      // (AD-7, "Utrata aktywacji okna nie jest faktem"). `blur()` clears `activeElement`, so it goes on while the window is active; without activation
+      // Chromium fires nothing, which `reconcile` covers.
+      if (win.document.activeElement === target) return;
+      lose();
+    },
+    true,
+  );
+
+  // The window got its activation back: the `focus` of `window` itself, whose target is no node, unlike the `focus` of an element in the capture phase.
+  win.addEventListener(
+    'focus',
+    (event) => {
+      if ((event as { target?: { nodeType?: unknown } | null }).target?.nodeType === undefined) reconcile();
     },
     true,
   );
@@ -116,7 +140,12 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
         return;
       }
       unstyle();
-      changed?.();
+      try {
+        changed?.();
+      } finally {
+        // The driver's `onOskClosed` may have blurred the field in a window without activation, which gives no `focusout`.
+        reconcile();
+      }
     },
     isOskOpen: () => oskOpen,
   };

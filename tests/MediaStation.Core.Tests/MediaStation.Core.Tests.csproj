@@ -91,6 +91,7 @@
     <Compile Include="..\..\src\MediaStation.App\Shell\OskPanelModel.cs" Link="App\OskPanelModel.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\OskPanelController.cs" Link="App\OskPanelController.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\IOskWindowVisibility.cs" Link="App\IOskWindowVisibility.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowManagerQueue.cs" Link="App\WindowManagerQueue.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\OskWindowExecutor.cs" Link="App\OskWindowExecutor.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowOskPort.cs" Link="App\WindowOskPort.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\MissingWebTextSink.cs" Link="App\MissingWebTextSink.cs" />

@@ -205,6 +205,8 @@ public class OskWindowHarnessTests
     {
         var managerLog = new RecordingLog();
         var port = new Win32WindowManagerPort(managerLog, static _ => { });
+        var failed = new List<long>();
+        port.OskShowFailed += failed.Add;
         port.Start();
         port.Dispose();
 
@@ -213,6 +215,71 @@ public class OskWindowHarnessTests
 
         Assert.Equal("Unexpected", Assert.Single(managerLog.Entries, entry => entry.Msg == "oskWindowShown").Data!["result"]);
         Assert.Equal("Unexpected", Assert.Single(managerLog.Entries, entry => entry.Msg == "oskWindowHidden").Data!["result"]);
+
+        // Raised on the caller's thread for the show of the dead port (ticket 8.8, DW-233); a hide has no failure event.
+        Assert.Equal([1L], failed);
+    }
+
+    /// <summary>The <c>ExecuteOsk</c> path of a started port: a show that returns <c>false</c> (no such window) raises <c>OskShowFailed</c> once with its <c>showId</c>; a hide raises nothing.</summary>
+    [Fact]
+    public void A_show_of_a_window_that_does_not_exist_raises_osk_show_failed_once_with_its_show_id()
+    {
+        var managerLog = new RecordingLog();
+        using var port = new Win32WindowManagerPort(managerLog, static _ => { });
+        var failed = new List<long>();
+        port.OskShowFailed += showId =>
+        {
+            lock (failed)
+            {
+                failed.Add(showId);
+            }
+        };
+        port.Start();
+
+        port.ShowOsk(0x7FFF0001, 7);
+        port.HideOsk(0x7FFF0001, 7);
+        Poll(() => managerLog.Entries.Any(entry => entry.Msg == "oskWindowHidden"), "both requests executed");
+
+        lock (failed)
+        {
+            Assert.Equal([7L], failed);
+        }
+
+        Assert.Equal("WindowNotFound", Assert.Single(managerLog.Entries, entry => entry.Msg == "oskWindowShown").Data!["result"]);
+    }
+
+    /// <summary>The single FIFO on the real port (ticket 8.8, DW-231): a hide queued before a window command is executed before it. No shell handle is set, so <c>ShowShell</c> ends in its entry with <c>WindowNotFound</c>; the order of the entries is the order of execution.</summary>
+    [Fact]
+    public void A_hide_queued_before_show_shell_is_executed_before_it_on_the_real_port()
+    {
+        var managerLog = new RecordingLog();
+        using var port = new Win32WindowManagerPort(managerLog, static _ => { });
+        port.Start();
+
+        port.HideOsk(0x7FFF0001, 3);
+        port.Execute(new MediaStation.Core.Contracts.ShowShell(9));
+        Poll(() => managerLog.Entries.Any(entry => entry.Msg == "windowCommand" && Equals(entry.Data!["type"], "ShowShell")), "ShowShell executed");
+
+        var entries = managerLog.Entries.ToList();
+        var hidden = entries.FindIndex(entry => entry.Msg == "oskWindowHidden");
+        var shell = entries.FindIndex(entry => entry.Msg == "windowCommand" && Equals(entry.Data!["type"], "ShowShell"));
+        Assert.True(hidden >= 0 && hidden < shell, $"oskWindowHidden at {hidden}, ShowShell at {shell}");
+    }
+
+    private static void Poll(Func<bool> condition, string what)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition())
+            {
+                return;
+            }
+
+            Thread.Sleep(20);
+        }
+
+        Assert.Fail($"Timed out: {what}.");
     }
 
     private static void WaitFor(Func<bool> condition, string what)

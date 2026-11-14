@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -31,9 +30,10 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVis
 
     private readonly ILog _log;
     private readonly WindowCommandExecutor _executor;
-    private readonly ConcurrentQueue<WindowCommand> _queue = new();
     private readonly OskWindowExecutor _oskExecutor;
-    private readonly ConcurrentQueue<OskVisibilityRequest> _oskQueue = new();
+
+    // One FIFO for window commands and keyboard visibility requests (ticket 8.8, DW-231).
+    private readonly WindowManagerQueue _queue = new();
     private readonly ManualResetEventSlim _threadReady = new(initialState: false);
     private readonly Thread _thread;
     private long _shellHwnd;
@@ -66,6 +66,9 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVis
             Name = "window-manager",
         };
     }
+
+    /// <inheritdoc />
+    public event Action<long>? OskShowFailed;
 
     /// <summary>Wpisuje uchwyt okna shella (znany dopiero po <c>Show()</c>); <see cref="ShowShell"/> bez niego daje <c>WindowNotFound</c>.</summary>
     public void SetShellHandle(long hwnd) => Interlocked.Exchange(ref _shellHwnd, hwnd);
@@ -136,11 +139,11 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVis
                 return;
             }
 
-            _oskQueue.Enqueue(request);
+            _queue.Enqueue(request);
             if (_dead)
             {
                 // As in Execute: the thread ended between the check and the queue, so nobody will drain it.
-                FailOskQueued();
+                FailQueued();
             }
             else if (_ready)
             {
@@ -176,9 +179,12 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVis
             }
         }
 
+        // Window commands only, as before the one queue (ticket 8.8); the keyboard visibility requests have their own count.
+        var (commands, oskRequests) = _queue.CountByKind();
         _log.Warn(WindowCommandExecutor.Src, "windowManagerShutdownTimeout", new Dictionary<string, object?>
         {
-            ["droppedCommands"] = _queue.Count,
+            ["droppedCommands"] = commands,
+            ["droppedOskRequests"] = oskRequests,
         });
     }
 
@@ -193,44 +199,39 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVis
         _post(new CommandFailed(command.CmdId, ErrorCode.Unexpected));
     }
 
-    /// <summary>A keyboard window request that will not run: the same entry as its result would be, with <c>Unexpected</c> (no <see cref="CommandFailed"/>, AD-4).</summary>
-    private void FailOsk(OskVisibilityRequest request) =>
+    /// <summary>A keyboard window request that will not run: the same entry as its result would be, with <c>Unexpected</c> (no <see cref="CommandFailed"/>, AD-4); a show also raises <see cref="OskShowFailed"/>.</summary>
+    private void FailOsk(OskVisibilityRequest request)
+    {
         _log.Warn(WindowCommandExecutor.Src, request.Show ? "oskWindowShown" : "oskWindowHidden", new Dictionary<string, object?>
         {
             ["showId"] = request.ShowId,
             ["hwnd"] = request.Hwnd,
             ["result"] = ErrorCode.Unexpected.ToString(),
         });
-
-    private void FailOskQueued()
-    {
-        while (_oskQueue.TryDequeue(out var request))
+        if (request.Show)
         {
-            try
-            {
-                FailOsk(request);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                _log.Error(WindowCommandExecutor.Src, "windowCommandQueueFailed", ex);
-            }
+            RaiseShowFailed(request.ShowId);
         }
     }
 
-    private void FailQueued()
+    /// <summary>A show the WindowManager did not make visible (ticket 8.8, DW-233): the keyboard port answers with a close request. A handler that throws costs only itself (AD-4).</summary>
+    private void RaiseShowFailed(long showId)
     {
-        while (_queue.TryDequeue(out var command))
+        try
         {
-            try
-            {
-                Fail(command);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                _log.Error(WindowCommandExecutor.Src, "windowCommandQueueFailed", ex);
-            }
+            OskShowFailed?.Invoke(showId);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(WindowCommandExecutor.Src, "oskShowFailedHandlerFailed", ex);
         }
     }
+
+    private void FailQueued() =>
+        _queue.Fail(
+            Fail,
+            FailOsk,
+            ex => _log.Error(WindowCommandExecutor.Src, "windowCommandQueueFailed", ex));
 
     private void Run()
     {
@@ -300,31 +301,24 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVis
 
             // Komendy, które nie zdążyły się wykonać, dostają porażkę zamiast ciszy.
             FailQueued();
-            FailOskQueued();
         }
     }
 
-    private void Drain()
+    private void Drain() => _queue.Drain(_executor.Execute, ExecuteOsk);
+
+    private void ExecuteOsk(OskVisibilityRequest request)
     {
-        while (_queue.TryDequeue(out var command))
+        if (request.Show)
         {
-            _executor.Execute(command);
+            var queuedMs = (long)Stopwatch.GetElapsedTime(request.EnqueuedAt).TotalMilliseconds;
+            if (!_oskExecutor.Show(request.Hwnd, request.ShowId, queuedMs))
+            {
+                RaiseShowFailed(request.ShowId);
+            }
         }
-
-        while (_oskQueue.TryDequeue(out var request))
+        else
         {
-            if (request.Show)
-            {
-                var queuedMs = (long)Stopwatch.GetElapsedTime(request.EnqueuedAt).TotalMilliseconds;
-                _oskExecutor.Show(request.Hwnd, request.ShowId, queuedMs);
-            }
-            else
-            {
-                _oskExecutor.Hide(request.Hwnd, request.ShowId);
-            }
+            _oskExecutor.Hide(request.Hwnd, request.ShowId);
         }
     }
-
-    /// <summary>One request of the keyboard window's visibility, with the moment it was queued (for <c>queuedMs</c> of the entry).</summary>
-    private readonly record struct OskVisibilityRequest(bool Show, long Hwnd, long ShowId, long EnqueuedAt);
 }

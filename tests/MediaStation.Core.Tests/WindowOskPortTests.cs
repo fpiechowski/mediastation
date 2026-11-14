@@ -40,6 +40,13 @@ public class WindowOskPortTests
     {
         public List<(bool Show, long Hwnd, long ShowId)> Requests { get; } = [];
 
+        public event global::System.Action<long>? OskShowFailed;
+
+        public bool Subscribed => OskShowFailed is not null;
+
+        /// <summary>The WindowManager did not make the window of this show visible (on its thread).</summary>
+        public void RaiseShowFailed(long showId) => OskShowFailed?.Invoke(showId);
+
         public void ShowOsk(long hwnd, long showId)
         {
             order.Add($"visibility:show:{showId}");
@@ -161,8 +168,9 @@ public class WindowOskPortTests
         rig.Port.Deliver(Send(1, Act(ActionKind.Right)));
         rig.Port.Hide(new HideOsk(300, 1));
 
+        // The window is untouched; only the hide of the current show is already at the WindowManager (ticket 8.8, DW-231).
         Assert.Empty(rig.Surface.Calls);
-        Assert.Empty(rig.Visibility.Requests);
+        Assert.Equal([(false, Hwnd, 1L)], rig.Visibility.Requests);
         Assert.Single(rig.Scheduled);
     }
 
@@ -173,8 +181,9 @@ public class WindowOskPortTests
         rig.Port.Show(ShowWeb());
         rig.Port.Deliver(Send(1, Act(ActionKind.Right)));
         rig.Port.Deliver(Send(1, Act(ActionKind.Ok)));
-        rig.Port.Hide(new HideOsk(300, 1));
 
+        rig.RunWindowThread();
+        rig.Port.Hide(new HideOsk(300, 1));
         rig.RunWindowThread();
 
         Assert.Equal(["visibility:show:1", "type:netflix", "visibility:hide:1"], rig.Order);
@@ -214,7 +223,7 @@ public class WindowOskPortTests
     }
 
     [Fact]
-    public void Hide_asks_the_window_manager_to_hide_it_and_a_stale_hide_does_not()
+    public void Hide_asks_the_window_manager_to_hide_it_at_once_and_a_stale_hide_does_not()
     {
         var rig = new Rig();
         rig.Port.Show(ShowWeb(2));
@@ -222,11 +231,214 @@ public class WindowOskPortTests
         rig.RunWindowThread();
         rig.Visibility.Requests.Clear();
 
+        // Before the window thread runs anything: the request is already at the WindowManager.
         rig.Port.Hide(new HideOsk(301, 2));
-        rig.RunWindowThread();
 
         Assert.Equal([(false, Hwnd, 2L)], rig.Visibility.Requests);
-        Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskHideIgnored");
+        rig.RunWindowThread();
+        Assert.Equal([(false, Hwnd, 2L)], rig.Visibility.Requests);
+        var ignored = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskHideIgnored");
+        Assert.Equal(1L, ignored.Data!["showId"]);
+        Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskPanelHidden");
+    }
+
+    [Fact]
+    public void A_second_hide_of_the_same_show_and_a_hide_of_an_unknown_show_are_ignored_and_ask_for_nothing()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb(3));
+        rig.RunWindowThread();
+        rig.Port.Hide(new HideOsk(300, 3));
+        rig.Visibility.Requests.Clear();
+
+        rig.Port.Hide(new HideOsk(301, 3));
+        rig.Port.Hide(new HideOsk(302, 9));
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.Visibility.Requests);
+        Assert.Equal(2, rig.Log.Entries.Count(entry => entry.Msg == "oskHideIgnored"));
+    }
+
+    // ── Hide does not wait for the window thread (ticket 8.8, DW-231, DW-237) ─
+
+    [Fact]
+    public void A_hide_that_comes_before_the_window_thread_took_the_show_skips_it_and_the_window_is_never_shown()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb(1));
+        rig.Port.Hide(new HideOsk(300, 1));
+
+        rig.RunWindowThread();
+
+        Assert.Equal([(false, Hwnd, 1L)], rig.Visibility.Requests);
+        Assert.Empty(rig.Surface.Calls);
+        var skipped = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskShowSkipped");
+        Assert.Equal(LogLevel.Info, skipped.Level);
+        Assert.Equal(1L, skipped.Data!["showId"]);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg is "oskPanelShown" or "oskPanelHidden" or "oskHideIgnored");
+    }
+
+    [Fact]
+    public void A_show_after_a_closed_one_is_not_skipped_and_the_requests_keep_their_order()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb(1));
+        rig.Port.Hide(new HideOsk(300, 1));
+        rig.Port.Show(ShowWeb(2));
+
+        rig.RunWindowThread();
+
+        Assert.Equal([(false, Hwnd, 1L), (true, Hwnd, 2L)], rig.Visibility.Requests);
+        Assert.Equal(["reposition", "present:q"], rig.Surface.Calls);
+        Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskShowSkipped");
+        rig.Port.Deliver(Send(2, Act(ActionKind.Ok)));
+        rig.RunWindowThread();
+        Assert.Equal([("netflix", "q")], rig.Sink.Typed);
+    }
+
+    [Fact]
+    public void A_hide_that_comes_while_the_panel_is_drawn_never_lets_the_show_reach_the_window_manager()
+    {
+        var rig = new Rig();
+        var surface = new HidingSurface();
+        var port = new WindowOskPort(surface, rig.Visibility, rig.Sink, rig.ForegroundSink, rig.Posted.Add, () => rig.Now, work => rig.Scheduled.Enqueue(work), rig.Log);
+        surface.OnPresent = () => port.Hide(new HideOsk(300, 1));
+        port.Show(ShowWeb(1));
+
+        rig.RunWindowThread();
+
+        Assert.Equal([(false, Hwnd, 1L)], rig.Visibility.Requests);
+        Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskShowSkipped");
+        Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskPanelHidden");
+    }
+
+    private sealed class HidingSurface : IOskSurface
+    {
+        public global::System.Action? OnPresent { get; set; }
+
+        public long Hwnd => WindowOskPortTests.Hwnd;
+
+        public void Reposition()
+        {
+        }
+
+        public void Present(OskView view) => OnPresent?.Invoke();
+
+        public string? LoadedFontFamily() => null;
+
+        public event global::System.Action<OskPointerEvent>? Pointer
+        {
+            add { }
+            remove { }
+        }
+    }
+
+    [Fact]
+    public void Characters_queued_before_a_hide_reach_no_text_sink_and_each_leaves_a_closed_drop()
+    {
+        var rig = ShownRig(1);
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok)));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Right)));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok)));
+        rig.Port.Hide(new HideOsk(300, 1));
+
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Empty(rig.Sink.Deleted);
+        Assert.Empty(rig.ForegroundSink.Typed);
+        Assert.Equal(
+            [OskDropReasons.Closed, OskDropReasons.Closed, OskDropReasons.Closed],
+            rig.Log.Entries.Where(entry => entry.Msg == "oskActionDropped").Select(entry => (string)entry.Data!["reason"]!));
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskActionApplied");
+    }
+
+    [Fact]
+    public void A_deletion_and_a_foreground_character_queued_before_a_hide_write_nothing()
+    {
+        var rig = new Rig();
+        rig.Port.Show(new ShowOsk(1, OskTarget.Foreground(0x1234), 1));
+        rig.RunWindowThread();
+        Deliver(rig, 1, ActionKind.Ok);
+        Deliver(rig, 1, [.. DeleteWalk, ActionKind.Ok]);
+        rig.Port.Hide(new HideOsk(300, 1));
+
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.ForegroundSink.Typed);
+        Assert.Empty(rig.ForegroundSink.Erased);
+    }
+
+    [Fact]
+    public void A_click_on_the_panel_after_the_hide_and_before_the_window_thread_reset_it_types_nothing()
+    {
+        var rig = ShownRig(1);
+        rig.Port.Hide(new HideOsk(300, 1));
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Move, 100, Letter("k")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Letter("k")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, Letter("k")));
+
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Empty(rig.Posted);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskPointerApplied");
+        var dropped = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskActionDropped");
+        Assert.Equal(OskDropReasons.Closed, dropped.Data!["reason"]);
+    }
+
+    // ── A show the WindowManager did not make visible (ticket 8.8, DW-233) ────
+
+    [Fact]
+    public void A_failed_show_warns_and_asks_the_orchestrator_to_close_it_like_back()
+    {
+        var rig = ShownRig(4);
+
+        rig.Visibility.RaiseShowFailed(4);
+
+        var warned = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskShowFailed");
+        Assert.Equal(LogLevel.Warn, warned.Level);
+        Assert.Equal(4L, warned.Data!["showId"]);
+        Assert.Equal([new OskCloseRequested(4, OskCloseKey.Back)], rig.Posted);
+    }
+
+    [Fact]
+    public void A_failed_show_makes_the_panel_unusable_until_the_hide_of_the_orchestrator_arrives()
+    {
+        var rig = ShownRig(4);
+        rig.Visibility.RaiseShowFailed(4);
+
+        rig.Port.Deliver(Send(4, Act(ActionKind.Ok)));
+        rig.RunWindowThread();
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Letter("k")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, Letter("k")));
+        rig.Visibility.Requests.Clear();
+        rig.Port.Hide(new HideOsk(300, 4));
+
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Equal([(false, Hwnd, 4L)], rig.Visibility.Requests);
+    }
+
+    [Fact]
+    public void A_failed_show_that_was_already_closed_only_warns()
+    {
+        var rig = ShownRig(4);
+        rig.Port.Hide(new HideOsk(300, 4));
+
+        rig.Visibility.RaiseShowFailed(4);
+
+        Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskShowFailed");
+        Assert.Empty(rig.Posted);
+    }
+
+    [Fact]
+    public void The_port_listens_to_the_visibility_failure_from_its_creation_and_stops_after_dispose()
+    {
+        var rig = new Rig();
+        Assert.True(rig.Visibility.Subscribed);
+
+        rig.Port.Dispose();
+
+        Assert.False(rig.Visibility.Subscribed);
     }
 
     [Fact]

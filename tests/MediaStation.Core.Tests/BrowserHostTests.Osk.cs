@@ -147,6 +147,117 @@ public partial class BrowserHostTests
         Assert.Single(h.Log.Entries, entry => entry.Msg == "textInsertDropped");
     }
 
+    // ── The renderer does not answer (ticket 8.8, DW-237) ─────────────────────
+
+    [Fact]
+    public async Task Insert_text_without_a_reply_is_cancelled_after_two_seconds_and_logged_as_a_timeout_without_the_text()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.HoldMethod = InsertTextMethod;
+
+        h.Host.InsertText(AppId, TypedMarker);
+        await Eventually(() => InsertTexts(h.Transport).Length == 1);
+        h.Time.Advance(TimeSpan.FromMilliseconds(1_900));
+        await Task.Delay(50, Ct);
+        Assert.DoesNotContain(h.Log.Entries, entry => entry.Msg == "textInsertDropped");
+
+        h.Time.Advance(TimeSpan.FromMilliseconds(100));
+        var dropped = await h.WaitLog("textInsertDropped");
+
+        Assert.Equal(LogLevel.Warn, dropped.Level);
+        Assert.Equal("timeout", dropped.Data!["reason"]);
+        Assert.Equal(AppId, dropped.Data["appId"]);
+        Assert.Equal(2, dropped.Data.Count);
+
+        // The answer that comes after the deadline changes nothing.
+        h.Transport.ReleaseHeld();
+        await Task.Delay(50, Ct);
+        Assert.Single(h.Log.Entries, entry => entry.Msg == "textInsertDropped");
+        AssertNoLogHoldsTheText(h);
+    }
+
+    [Fact]
+    public async Task A_reply_within_two_seconds_is_not_a_timeout()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.HoldMethod = InsertTextMethod;
+
+        h.Host.InsertText(AppId, TypedMarker);
+        await Eventually(() => InsertTexts(h.Transport).Length == 1);
+        h.Time.Advance(TimeSpan.FromMilliseconds(1_900));
+        h.Transport.ReleaseHeld();
+        await Task.Delay(100, Ct);
+        h.Time.Advance(TimeSpan.FromSeconds(5));
+        await Task.Delay(50, Ct);
+
+        Assert.DoesNotContain(h.Log.Entries, entry => entry.Msg == "textInsertDropped");
+    }
+
+    [Fact]
+    public async Task Delete_backward_without_a_reply_is_cancelled_after_two_seconds_as_one_timeout_for_the_pair()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.HoldMethod = DispatchKeyMethod;
+
+        h.Host.DeleteBackward(AppId);
+        await Eventually(() => KeyEvents(h.Transport).Length == 2);
+        h.Time.Advance(TimeSpan.FromMilliseconds(1_900));
+        await Task.Delay(50, Ct);
+        Assert.DoesNotContain(h.Log.Entries, entry => entry.Msg == "textInsertDropped");
+
+        h.Time.Advance(TimeSpan.FromMilliseconds(100));
+        var dropped = await h.WaitLog("textInsertDropped");
+        await Task.Delay(50, Ct);
+
+        Assert.Equal(LogLevel.Warn, dropped.Level);
+        Assert.Equal("timeout", dropped.Data!["reason"]);
+        Assert.Equal(2, dropped.Data.Count);
+        Assert.Single(h.Log.Entries, entry => entry.Msg == "textInsertDropped");
+    }
+
+    [Fact]
+    public async Task The_deadline_does_not_cancel_a_send_waiting_for_the_session_gate_so_no_half_of_a_deletion_is_lost()
+    {
+        using var h = new Harness();
+        await Started(h);
+        var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Transport.PendingWrite = write.Task;
+
+        // A slow socket: the character holds the session's send gate, and both halves of the deletion wait behind it.
+        h.Host.InsertText(AppId, TypedMarker);
+        await Eventually(() => InsertTexts(h.Transport).Length == 1);
+        h.Host.DeleteBackward(AppId);
+        h.Time.Advance(TimeSpan.FromSeconds(2));
+        await Eventually(() => h.Log.Entries.Count(entry => entry.Msg == "textInsertDropped") == 2);
+        Assert.All(h.Log.Entries.Where(entry => entry.Msg == "textInsertDropped"), entry => Assert.Equal("timeout", entry.Data!["reason"]));
+        Assert.Empty(KeyEvents(h.Transport));
+
+        // The write ends: the deletion still goes out whole, rawKeyDown and keyUp, and nothing more is logged.
+        h.Transport.PendingWrite = null;
+        write.SetResult();
+        await Eventually(() => KeyEvents(h.Transport).Length == 2);
+        await Task.Delay(50, Ct);
+        Assert.Equal(2, h.Log.Entries.Count(entry => entry.Msg == "textInsertDropped"));
+        Assert.DoesNotContain(h.Log.Entries, entry => entry.Msg == "textInsertFailed");
+        AssertNoLogHoldsTheText(h);
+    }
+
+    [Fact]
+    public async Task A_failed_send_stays_send_failed_and_is_not_taken_for_a_timeout()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Transport.FailMethod = InsertTextMethod;
+
+        h.Host.InsertText(AppId, TypedMarker);
+        var dropped = await h.WaitLog("textInsertDropped");
+
+        Assert.Equal("sendFailed", dropped.Data!["reason"]);
+    }
+
     [Fact]
     public async Task A_space_goes_through_insert_text_as_one_character_and_not_as_a_key_event()
     {
