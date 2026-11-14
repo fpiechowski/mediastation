@@ -31,7 +31,7 @@ Verify: test w `dotnet test` mierzy kształt wyrenderowanego klawisza i pada na 
 3. **Jedno źródło kształtu**
    **Given** słownik tokenów XAML i frontmatter `DESIGN.md`
    **When** biegnie test słownika
-   **Then** kształt klawisza wynika z tokenu `{rounded.full}` i wysokości klawisza w jednym miejscu słownika, pliki okna nie mają literału promienia, a test słownika względem DESIGN dalej przechodzi
+   **Then** kształt klawisza wynika z tokenu `{rounded.full}` i wysokości klawisza w jednym miejscu słownika, pliki okna nie mają literału promienia, a test słownika względem DESIGN (dziś przypina `OskKeyRadius` do `9999`) sprawdza tę regułę zamiast surowej wartości
 4. **Test pada na elipsie**
    **Given** `dotnet test`
    **When** biegnie test kształtu wyrenderowanego klawisza dla klawisza litery, szerokiego klawisza i wariantu
