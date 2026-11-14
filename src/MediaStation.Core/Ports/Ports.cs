@@ -85,6 +85,21 @@ public interface IWebTextSink
 }
 
 /// <summary>
+/// Text sink of a <c>foreground</c> target of the on-screen keyboard (AD-9): characters and "Usuń" go to the window in the foreground through <c>SendInput</c>
+/// (Unicode for a character, <c>VK_BACK</c> for the deletion), bypassing the Orchestrator queue. Its methods are named differently from
+/// <see cref="IWebTextSink.DeleteBackward"/> on purpose, so the AD-1 source rule on <c>.DeleteBackward(</c> does not cover this route. Fire-and-forget: it never
+/// throws, never blocks the caller and never logs the text (AD-9, AD-13). It sends nothing when the foreground window is not <c>hwnd</c> (DW-221).
+/// </summary>
+public interface IForegroundTextSink
+{
+    /// <summary>Types <paramref name="text"/> into the window <paramref name="hwnd"/> when it is the foreground one, in the order of calls.</summary>
+    void TypeText(long hwnd, string text);
+
+    /// <summary>Sends one <c>VK_BACK</c> (down and up) to the window <paramref name="hwnd"/> when it is the foreground one, in the order of calls.</summary>
+    void EraseBackward(long hwnd);
+}
+
+/// <summary>
 /// Port WindowManagera (AD-15): jedyny kod zmieniający widoczność, Z-order i foreground okien.
 /// Wykonawca nie przepuszcza wyjątku przez granicę portu (AD-4).
 /// </summary>

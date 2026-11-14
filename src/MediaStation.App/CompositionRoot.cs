@@ -322,11 +322,17 @@ public static class CompositionRoot
         // The keyboard window starts hidden: the one Show() above left it off-screen, and from here visibility is the WindowManager's.
         windowManager.HideOsk(oskHwnd, 0);
 
-        // The keyboard port: the window, its visibility through the WindowManager, the text sink of the web host and the loop for OskCloseRequested.
+        // The foreground text route of the keyboard (AD-9, ticket 8.7): its own thread, the foreground check right before every SendInput, started
+        // before the port so the first character has a thread to go to.
+        var foregroundText = new ForegroundTextSink(Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey, log);
+        foregroundText.Start();
+
+        // The keyboard port: the window, its visibility through the WindowManager, the text sinks (web host and foreground) and the loop for OskCloseRequested.
         var oskPort = new WindowOskPort(
             oskWindow,
             windowManager,
             hosts.TryGetValue(AppType.Web, out var webHost) && webHost is IWebTextSink webSink ? webSink : new MissingWebTextSink(log),
+            foregroundText,
             loop.Post,
             static () => Environment.TickCount64,
             work => app.Dispatcher.BeginInvoke(work, DispatcherPriority.Normal),
@@ -370,7 +376,8 @@ public static class CompositionRoot
             loop,
             windowManager,
             audioRouter,
-            oskPort).Dispose();
+            oskPort,
+            foregroundText).Dispose();
 
         try
         {

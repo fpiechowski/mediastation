@@ -88,8 +88,9 @@ source_spec: `tickets/epic-input/tickets/story-wstrzykniecie-klawisza-ze-znaczni
 severity: low
 reason: KeyInjector jest tylko przekazywany jako delegat w CompositionRoot.cs, testy karmią KeyInjectionPump własnym delegatem, a logi z 2026-10-20..22 nie mają żadnego wpisu keyInjection. Układ struktur pochodzi z CsWin32 (wygenerowane INPUT/KEYBDINPUT), więc ryzyko jest niskie. Rozstrzyga odbiór epiku na UM760: prawdziwy SendKey daje wpis keyInjection, a wstrzyknięty klawisz nie daje Action i wraca przez hook; alternatywnie jednorazowe wywołanie helpera poza testami.
 owner: epic-osk (pierwszy `SendInput` w TextSink foreground), decyzja refinementu epiki 4, 2026-10-26
-status: open
+status: done 2026-11-14
 ticket: `_bmad-output/backlog/spike-epic-osk-deferred-risks.md`
+Update 2026-11-14 (auto), budowa 8.7 [ticket 8.7], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte. Prawdziwe `SendInput` `KeyInjector` poszło automatem na prawdziwym Notatniku: `TrySendUnicode` (para down i up `KEYEVENTF_UNICODE` na jednostkę UTF-16) wpisało „ąćęłńóśźż”, spację i literę, `TrySendKey(VK_BACK)` skasowało jeden znak, para zastępcza z jednego wywołania dała obie jednostki (`ForegroundTextSinkNotepadTests`, `MediaStation.App.Tests`). Hook `WH_KEYBOARD_LL` procesu testu z prawdziwym `InputPolicy` widział wszystkie 24 zdarzenia ze znacznikiem `InjectionMarker.MediaStation` w `dwExtraInfo` i żadne nie dało Action (kontrola: to samo zdarzenie bez znacznika daje Action). Układ struktur `INPUT` z CsWin32 jest więc potwierdzony na tej maszynie. Granica z pomiaru: osobne wywołania bez przerwy gubią znaki w Notatniku (DW-247).
 
 ### DW-11: Przestrzeń współrzędnych clipu (`GetWindowRect`, piksele fizyczne) i zdarzeń hooka (`MSLLHOOKSTRUCT.pt`) może się rozejść, gdy aplikacja nie jest per-monitor DPI aware, a okno OSK stoi na monitorze o
 origin: spec-deferred ae465c0c9b5a
@@ -2446,4 +2447,22 @@ source_spec: `epic-osk/tickets/story-kursor-w-osk-ograniczenie-do-okna-fokus-pod
 severity: low
 reason: `_pressed` czyści tylko zwolnienie w oknie, `Show` i `Hide`. Gdy przycisk wciśnięty na klawiszu A zostaje zwolniony poza oknem (clip zwolniony przez obcy foreground w trakcie kliku), a potem inny gest kończy się zwolnieniem nad A bez nowego wciśnięcia w oknie, kontroler zatwierdza A. Ścieżka wymaga zmiany foreground w środku kliku i przeciągnięcia z powrotem nad ten sam klawisz, więc jest mało prawdopodobna; naprawa: `Move` z `e.LeftButton == Released` czyści `_pressed` albo `MouseLeave` daje rodzaj `Cancel`, z testem kontrolera.
 owner: epic-osk, wpis 8.11 (sweep)
+status: open
+
+### DW-247: Kilka osobnych `SendInput` Unicode wysłanych bez przerwy gubi albo podmienia znaki w Notatniku Windows 11, a `ForegroundTextSink` wysyła pozycje kolejki jedna po drugiej bez odstępu.
+origin: budowa 8.7 (2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Platform/Input/ForegroundTextSink.cs (`Run`, `Send`); src/MediaStation.App/Platform/Input/KeyInjector.cs (`TrySendUnicode`)
+source_spec: `epic-osk/tickets/story-textsink-foreground-wpisuje-znaki-do-okna-na-pierwszym-plani-plan.md`
+severity: low
+reason: Pomiar na Notatniku (pakietowy, `RichEditD2DPT`): 10 liter wysłanych 10 osobnymi wywołaniami `TrySendUnicode` bez przerwy daje w kontrolce jedną literę (pierwszą), a z hookiem `WH_KEYBOARD_LL` procesu testu w jednym przebiegu same ostatnie; przy przerwie od 2 ms (2, 5, 10, 20, 40 ms) dochodzą wszystkie. Wiele znaków w jednym wywołaniu (cztery litery, para zastępcza) działa. n = 1 na przerwę. Klawisze OSK dzieli co najmniej kilkadziesiąt milisekund (człowiek, D-pad, klik), więc kolejka `ForegroundTextSink` nie powinna zbierać zaległości, które pompa wysłałaby w odstępie poniżej 2 ms; mogłaby je zebrać tylko po zawieszeniu wątku (hook LL, `SendInput` czekające na hooki), kiedy kilka pozycji czeka naraz. Test na żywo wysyła klawisze po jednym i czeka na każdy (rzeczywisty rytm klawiatury). Możliwe poprawki, jeśli odbiór pokaże gubienie: najmniejszy odstęp między `SendInput` w pompie albo scalanie sąsiednich `TypeText` tego samego celu w jedno wywołanie (porządek zostaje, porównanie `GA_ROOT` zostaje przed wysyłką).
+owner: epic-osk, wpis 8.11 (sweep, razem z decyzją o wspólnym helperze pomp, DW-25) albo odbiór epiki na UM760 (szybkie klikanie klawiszy nad prawdziwą aplikacją `moonlight`)
+status: open
+
+### DW-248: Pakiety Unicode (`VK_PACKET`, `KEYEVENTF_UNICODE`) i `VK_BACK` z `ForegroundTextSink` są sprawdzone tylko w Notatniku; klient Moonlight i Plex mogą ich nie przyjąć.
+origin: budowa 8.7 (2026-11-14 (auto)), przegląd wewnętrzny (soczewka Blind Hunter), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Platform/Input/KeyInjector.cs (`TrySendUnicode`); src/MediaStation.App/Platform/Input/ForegroundTextSink.cs
+source_spec: `epic-osk/tickets/story-textsink-foreground-wpisuje-znaki-do-okna-na-pierwszym-plani-plan.md`
+severity: medium (unverified)
+reason: Jedyny dowód na żywo to Notatnik Windows 11. Klient Moonlight przekazuje klawiaturę przez własną warstwę wejścia i może pomijać zdarzenia z `wVk` 0 (`VK_PACKET`), a Plex ma własne pole. Sprawdzenie przycisku Klawiatura nad prawdziwym oknem `moonlight` nie biegło w 8.7: Moonlight jest zainstalowany i ma sparowany host `alder`, ale host jest wyłączony (port 47989 nie odpowiada), więc nie ma strumienia. Rozstrzyga: wpisanie „ąćęłńóśźż” i „Usuń” w polu UI Moonlighta (poza strumieniem) i w polu Plexa.
+owner: epic-moonlight-native (story „OSK w Plexie i UI Moonlighta”, Notes epic-osk 2026-10-18) i odbiór epiki epic-osk na UM760
 status: open

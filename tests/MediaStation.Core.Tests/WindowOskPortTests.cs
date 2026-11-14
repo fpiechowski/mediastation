@@ -82,13 +82,33 @@ public class WindowOskPortTests
         }
     }
 
+    private sealed class FakeForegroundSink(List<string> order) : IForegroundTextSink
+    {
+        public List<(long Hwnd, string Text)> Typed { get; } = [];
+
+        public List<long> Erased { get; } = [];
+
+        public void TypeText(long hwnd, string text)
+        {
+            order.Add($"ftype:{hwnd:X}");
+            Typed.Add((hwnd, text));
+        }
+
+        public void EraseBackward(long hwnd)
+        {
+            order.Add($"ferase:{hwnd:X}");
+            Erased.Add(hwnd);
+        }
+    }
+
     private sealed class Rig
     {
         public Rig()
         {
             Visibility = new FakeVisibility(Order);
             Sink = new FakeSink(Order);
-            Port = new WindowOskPort(Surface, Visibility, Sink, Posted.Add, () => Now, work => Scheduled.Enqueue(work), Log);
+            ForegroundSink = new FakeForegroundSink(Order);
+            Port = new WindowOskPort(Surface, Visibility, Sink, ForegroundSink, Posted.Add, () => Now, work => Scheduled.Enqueue(work), Log);
         }
 
         public List<string> Order { get; } = [];
@@ -98,6 +118,8 @@ public class WindowOskPortTests
         public FakeVisibility Visibility { get; }
 
         public FakeSink Sink { get; }
+
+        public FakeForegroundSink ForegroundSink { get; }
 
         public List<IOrchestratorMessage> Posted { get; } = [];
 
@@ -306,17 +328,34 @@ public class WindowOskPortTests
     }
 
     [Fact]
-    public void A_foreground_target_has_no_sink_before_ticket_8_7_so_the_character_is_dropped_with_a_warn_without_it()
+    public void A_foreground_target_sends_the_character_to_the_foreground_sink_with_its_handle_and_never_to_the_web_sink()
     {
         var rig = new Rig();
         rig.Port.Show(new ShowOsk(1, OskTarget.Foreground(0x1234), 1));
         rig.Port.Deliver(Send(1, Act(ActionKind.Ok)));
         rig.RunWindowThread();
 
+        Assert.Equal([(0x1234L, "q")], rig.ForegroundSink.Typed);
+        Assert.Empty(rig.ForegroundSink.Erased);
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Empty(rig.Sink.Deleted);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
+    }
+
+    [Fact]
+    public void A_foreground_target_without_a_handle_has_no_sink_so_the_character_is_dropped_with_a_warn_without_it()
+    {
+        var rig = new Rig();
+        rig.Port.Show(new ShowOsk(1, new OskTarget(OskTargetKind.Foreground, null, null), 1));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok)));
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.ForegroundSink.Typed);
         Assert.Empty(rig.Sink.Typed);
         var dropped = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
         Assert.Equal(LogLevel.Warn, dropped.Level);
         Assert.Equal(["showId", "reason"], dropped.Data!.Keys);
+        Assert.Equal("noSink", dropped.Data["reason"]);
     }
 
     [Fact]
@@ -366,7 +405,7 @@ public class WindowOskPortTests
     {
         var rig = new Rig();
         var surface = new ThrowingSurface(throwInReposition);
-        var port = new WindowOskPort(surface, rig.Visibility, rig.Sink, rig.Posted.Add, () => rig.Now, work => rig.Scheduled.Enqueue(work), rig.Log);
+        var port = new WindowOskPort(surface, rig.Visibility, rig.Sink, rig.ForegroundSink, rig.Posted.Add, () => rig.Now, work => rig.Scheduled.Enqueue(work), rig.Log);
         port.Show(ShowWeb());
         port.Deliver(Send(1, Act(ActionKind.Ok)));
 
@@ -386,7 +425,7 @@ public class WindowOskPortTests
     public void A_font_family_that_cannot_be_read_does_not_fail_a_show_that_succeeded()
     {
         var rig = new Rig();
-        var port = new WindowOskPort(new FontThrowingSurface(), rig.Visibility, rig.Sink, rig.Posted.Add, () => rig.Now, work => rig.Scheduled.Enqueue(work), rig.Log);
+        var port = new WindowOskPort(new FontThrowingSurface(), rig.Visibility, rig.Sink, rig.ForegroundSink, rig.Posted.Add, () => rig.Now, work => rig.Scheduled.Enqueue(work), rig.Log);
         port.Show(ShowWeb());
 
         rig.RunWindowThread();
@@ -552,7 +591,7 @@ public class WindowOskPortTests
     }
 
     [Fact]
-    public void A_foreground_target_has_no_sink_for_a_click_either_and_warns_without_the_character()
+    public void A_foreground_target_gets_a_click_on_a_letter_in_the_foreground_sink_and_not_in_the_web_sink()
     {
         var rig = new Rig();
         rig.Port.Show(new ShowOsk(100, OskTarget.Foreground(0x3C4D), 1));
@@ -561,9 +600,9 @@ public class WindowOskPortTests
         rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Letter("k")));
         rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, Letter("k")));
 
+        Assert.Equal([(0x3C4DL, "k")], rig.ForegroundSink.Typed);
         Assert.Empty(rig.Sink.Typed);
-        var warn = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
-        Assert.Equal("noSink", warn.Data!["reason"]);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
     }
 
     [Fact]
@@ -595,7 +634,7 @@ public class WindowOskPortTests
     {
         var rig = new Rig();
         var surface = new PresentThrowingSurface();
-        var port = new WindowOskPort(surface, rig.Visibility, rig.Sink, rig.Posted.Add, () => 10_000, work => rig.Scheduled.Enqueue(work), rig.Log);
+        var port = new WindowOskPort(surface, rig.Visibility, rig.Sink, rig.ForegroundSink, rig.Posted.Add, () => 10_000, work => rig.Scheduled.Enqueue(work), rig.Log);
         port.Show(ShowWeb(1));
         rig.RunWindowThread();
         surface.Throw = true;
@@ -678,19 +717,30 @@ public class WindowOskPortTests
     }
 
     [Fact]
-    public void Ok_on_delete_with_a_foreground_target_sends_nothing_and_warns_without_text()
+    public void Ok_on_delete_with_a_foreground_target_erases_through_the_foreground_sink_and_never_calls_the_web_sink()
     {
         var rig = new Rig();
         rig.Port.Show(new ShowOsk(1, OskTarget.Foreground(0x1234), 1));
         Deliver(rig, 1, [.. DeleteWalk, ActionKind.Ok]);
         rig.RunWindowThread();
 
+        Assert.Equal([0x1234L], rig.ForegroundSink.Erased);
+        Assert.Empty(rig.ForegroundSink.Typed);
         Assert.Empty(rig.Sink.Deleted);
         Assert.Empty(rig.Sink.Typed);
-        var dropped = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
-        Assert.Equal(LogLevel.Warn, dropped.Level);
-        Assert.Equal(["showId", "reason"], dropped.Data!.Keys);
-        Assert.Equal("noSink", dropped.Data["reason"]);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
+    }
+
+    [Fact]
+    public void A_foreground_target_keeps_the_order_of_characters_and_deletions_and_logs_no_text()
+    {
+        var rig = new Rig();
+        rig.Port.Show(new ShowOsk(1, OskTarget.Foreground(0x1234), 1));
+        Deliver(rig, 1, [ActionKind.Ok, .. DeleteWalk, ActionKind.Ok]);
+        rig.RunWindowThread();
+
+        Assert.Equal(["ftype:1234", "ferase:1234"], rig.Order.Where(entry => entry.StartsWith('f')));
+        Assert.All(rig.Log.Entries, entry => Assert.DoesNotContain("q", (entry.Data?.Values ?? []).OfType<string>().Where(value => value.Length == 1)));
     }
 
     [Fact]
@@ -803,7 +853,7 @@ public class WindowOskPortTests
     public void A_throwing_sink_costs_only_its_own_command()
     {
         var rig = new Rig();
-        var port = new WindowOskPort(rig.Surface, rig.Visibility, new ThrowingSink(), rig.Posted.Add, () => rig.Now, work => rig.Scheduled.Enqueue(work), rig.Log);
+        var port = new WindowOskPort(rig.Surface, rig.Visibility, new ThrowingSink(), rig.ForegroundSink, rig.Posted.Add, () => rig.Now, work => rig.Scheduled.Enqueue(work), rig.Log);
         port.Show(ShowWeb());
         port.Deliver(Send(1, Act(ActionKind.Ok)));
         port.Deliver(Send(1, Act(ActionKind.Back)));
@@ -819,7 +869,7 @@ public class WindowOskPortTests
     public void A_window_thread_that_is_gone_is_a_warn_and_not_an_exception()
     {
         var rig = new Rig();
-        var port = new WindowOskPort(rig.Surface, rig.Visibility, rig.Sink, rig.Posted.Add, () => rig.Now, _ => throw new InvalidOperationException("dispatcher shut down"), rig.Log);
+        var port = new WindowOskPort(rig.Surface, rig.Visibility, rig.Sink, rig.ForegroundSink, rig.Posted.Add, () => rig.Now, _ => throw new InvalidOperationException("dispatcher shut down"), rig.Log);
 
         var thrown = Record.Exception(() => port.Show(ShowWeb()));
 

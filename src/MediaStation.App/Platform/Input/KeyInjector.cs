@@ -37,4 +37,42 @@ internal static class KeyInjector
         var sent = PInvoke.SendInput(inputs, sizeof(INPUT));
         return sent == (uint)inputs.Length;
     }
+
+    /// <summary>
+    /// Types <paramref name="text"/> into the window in the foreground (AD-9, <c>foreground</c> target): a down and an up event with
+    /// <c>KEYEVENTF_UNICODE</c> per UTF-16 code unit (<c>wScan</c> is the unit, <c>wVk</c> is 0), all in one <c>SendInput</c> so nothing can be inserted
+    /// between two units of a surrogate pair. Each event carries <see cref="InjectionMarker.MediaStation"/> in <c>dwExtraInfo</c>, so the hook does not turn
+    /// them into Actions (AD-8). Returns <c>true</c> only when the system took every event; an empty text sends nothing and returns <c>false</c>.
+    /// </summary>
+    /// <param name="text">The text to type; it is never logged (AD-13).</param>
+    public static unsafe bool TrySendUnicode(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length == 0)
+        {
+            return false;
+        }
+
+        var marker = (nuint)InjectionMarker.MediaStation;
+        var inputs = new INPUT[text.Length * 2];
+        for (var i = 0; i < text.Length; i++)
+        {
+            var down = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
+            down.Anonymous.ki = new KEYBDINPUT
+            {
+                wScan = text[i],
+                dwFlags = KEYBD_EVENT_FLAGS.KEYEVENTF_UNICODE,
+                dwExtraInfo = marker,
+            };
+
+            var up = down;
+            up.Anonymous.ki.dwFlags = KEYBD_EVENT_FLAGS.KEYEVENTF_UNICODE | KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP;
+
+            inputs[i * 2] = down;
+            inputs[(i * 2) + 1] = up;
+        }
+
+        var sent = PInvoke.SendInput(inputs, sizeof(INPUT));
+        return sent == (uint)inputs.Length;
+    }
 }
