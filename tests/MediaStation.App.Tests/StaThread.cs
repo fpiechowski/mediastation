@@ -8,7 +8,7 @@ namespace MediaStation.App.Tests;
 /// </summary>
 internal static class StaThread
 {
-    public static void Run(Action body)
+    public static void Run(global::System.Action body)
     {
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>

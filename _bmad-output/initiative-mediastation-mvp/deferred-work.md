@@ -98,9 +98,10 @@ source_spec: `tickets/epic-input/tickets/story-pointer-hook-myszy-i-clipcursor-w
 severity: medium
 reason: Plan (Implementation Notes) twierdzi „WPF w .NET jest per-monitor DPI aware”, ale `src/MediaStation.App/MediaStation.App.csproj` nie deklaruje żadnego manifestu DPI, a domyślny WPF raportuje `SYSTEM_AWARE`. ALDER pracuje przy 200% i ma dwa monitory (1920×1080 oraz 1080×1920), więc na monitorze o skali innej niż systemowa prostokąt clipu i punkt hooka mogą być w różnych przestrzeniach. Rozstrzyga pomiar `GetProcessDpiAwareness` na opublikowanym exe oraz przebieg z OSK na monitorze o innej skali (porównanie prostokąta z `GetWindowRect` z punktem z hooka) — do odbioru epiku, razem z epic-osk, które pierwsze wyśle `clipHwnd`.
 owner: epic-osk, decyzja refinementu epiki 4, 2026-10-26
-status: open
+status: done 2026-11-14
 ticket: `_bmad-output/backlog/spike-epic-osk-deferred-risks.md`
 Update 2026-11-13 (auto), budowa 8.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): prototyp WPF bez manifestu DPI (jak App) raportuje `GetProcessDpiAwareness` = 1 (`SYSTEM_AWARE`), `GetDpiForWindow` = `GetDpiForSystem` = 192 przy jednym ekranie 3840×2160 i 200%. W tym układzie `GetWindowRect`, `pt` hooka i `GetCursorPos` są w tych samych pikselach fizycznych: rogi okna nakładki ±0 px, `ClipCursor(GetWindowRect)` = `GetClipCursor`. Monitor o skali innej niż systemowa nie był dostępny, więc ta część zostaje otwarta dla wpisu 8.6. UM760 ma jeden ekran, więc 8.6 nie zmierzy jej na tej maszynie: może zmienić skalę systemową i po ponownym logowaniu powtórzyć M5 albo zapisać ryzyko jako przyjęte z datą (auto) (przegląd niezależny 8.1). Nowe ustalenie o `pt` przy aktywnym clipie: DW-220. Wyniki: `architecture-mediastation/probes/osk-overlay-results-local.json` (M5).
+Update 2026-11-14 (auto), budowa 8.6 [ticket 8.6], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte w zakresie, który da się zmierzyć. `Platform/Input` woła `GetWindowRect`, `GetClipCursor` i `ClipCursor` w `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2` (`PerMonitorDpiScope`, ustawiany i przywracany wokół każdego wywołania, `SetThreadDpiAwarenessContext`), a App zostaje `SYSTEM_AWARE` bez manifestu (AD-2 bez zmian, AD-8 „Przestrzeń współrzędnych”). Pomiar `tools/check-osk-netflix.ps1`, krok 4, na opublikowanym exe (jeden ekran 3840×2160 przy 200%): `GetProcessDpiAwareness` = 1 (`SYSTEM_AWARE`); prostokąt okna OSK `224,1388,3616,2052` równy `GetClipCursor` (±0 px, oba w kontekście per-monitor); kursor wypchnięty wstrzykniętymi ruchami względnymi w cztery strony zatrzymuje się na krawędzi okna (odstęp 0 px, `GetCursorPos` w tym samym kontekście); ruch absolutny na środek okna ląduje ±0 px. Gałąź „przelicz współrzędne albo manifest per-monitor” nie uruchomiła się. Ryzyko przyjęte (auto, 2026-11-14): monitor o skali innej niż systemowa (zmiana skali w trakcie sesji, TV podłączony ponownie w innym trybie, drugi ekran) nie był mierzony, bo budowa nie zmienia skali systemowej (wymaga ponownego logowania, a UM760 ma jeden ekran); kontekst per-monitor wątku ma ten przypadek pokryć, ale bez pomiaru. To punkt odbioru epiki na UM760.
 
 ### DW-12: AD-8 nadal opisuje `SetInputRouting{ mode, appType, pointer, epoch }`, choć kontrakt ma teraz opcjonalne `clipHwnd`; dokumentacja architektury jest nieaktualna do czasu epic-osk.
 
@@ -201,8 +202,9 @@ source_spec: `tickets/epic-input/epic-input-retrospective.md`, F9, A6
 severity: medium
 reason: Dla stałego, nieaktywowanego okna OSK epoch-only wystarcza na start. Epic-osk musi odrzucić zdegenerowany (zerowy, zminimalizowany) `GetWindowRect`, bo inaczej każde kliknięcie w trybie `osk` zostanie połknięte, oraz przemierzyć clip przy przesunięciu lub zmianie rozmiaru okna i przy zmianie aktywacji. Wspólnie z DW-11 (przestrzeń DPI).
 owner: epic-osk
-status: open
+status: done 2026-11-14
 ticket: `_bmad-output/backlog/spike-epic-osk-deferred-risks.md`
+Update 2026-11-14 (auto), budowa 8.6 [ticket 8.6], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte. `ClipCursorGate` jest stanowy: clip obowiązuje tylko dla okna widocznego (`IsWindowVisible`), niezminimalizowanego (`IsIconic`), o niezerowym polu i przecinającego monitor (`MonitorFromRect`, `MONITOR_DEFAULTTONULL`); inaczej clipu nie ma i żaden klik nie jest połykany, bez `inputHubError`. Wątek Input liczy clip od nowa przy każdej zmianie wiersza routingu, każdym zdarzeniu myszy i każdym klawiszu (zmiana foreground widziana w callbacku): przesunięcie, zmiana rozmiaru (rząd wariantów) i clip systemu zmieniony przez inny proces zakładają go od nowa; porażka `GetWindowRect` albo `ClipCursor` zwalnia clip i raportuje raz na przejście w porażkę. Obce okno na wierzchu zwalnia clip bez zmiany `mode`. Testy: `ClipCursorGateTests` (zerowy, ukryty, zminimalizowany, poza monitorem, przesunięcie, rozmiar, clip systemu, obce okno, porażki). Żywa kontrola: clip równy oknu po otwarciu i przywrócony po zdjęciu przez kontrolę.
 
 ### DW-23: Wzorzec „źródła App linkowane do `MediaStation.Core.Tests`" (19 plików) jest opisany tylko komentarzem w csproj.
 origin: retro epiki 3, 2026-10-23 (F5/A7)
@@ -2197,7 +2199,8 @@ source_spec: `epic-osk/tickets/spike-nakadka-osk-nad-edge-w-kiosk-i-technika-rys
 severity: medium
 reason: M5 spike'a 8.1: `ClipCursor(GetWindowRect nakładki)`, potem trzy absolutne ruchy `SendInput` poza prostokąt; `GetCursorPos` 3/3 w prostokącie, `pt` hooka 3/3 równy celowi spoza prostokąta (`probes/osk-overlay-results-local.json`, `M5.outside`). Po AD-9 „Wskaźnik” (`4204ac7`) `pt` hooka nie przenosi fokusu: fokus i klik panel bierze z komunikatów myszy własnego okna. Zostaje bramka AD-8: `InputPolicy.OnPointer` w trybie `osk` połyka klik, gdy `pt` (z `PointerInput`) leży poza clipem, więc klik wstrzyknięty razem z ruchem poza clip, przy kursorze na krawędzi okna OSK, może zostać połknięty zamiast trafić w skrajny klawisz. Przycięcie `pt` do clipu w `PointerInput` zrobiłoby z każdego kliku klik „w oknie” i wyłączyło tę bramkę. Ruch fizycznej myszy (względny) nie był mierzony. Do rozstrzygnięcia we wpisie 8.6: decyzja bramki z `GetCursorPos` albo z `pt` przyciętego tylko na potrzeby porównania, z testem na szwie hook → `PointerStroke` → `OnPointer` (klik z `pt` poza clipem przy kursorze w prostokącie) i testem, że klik naprawdę poza oknem dalej jest połykany (przegląd niezależny 8.1, 2026-11-13 (auto)).
 owner: epic-osk, wpis 8.6 (Kursor w OSK)
-status: open
+status: done 2026-11-14
+Update 2026-11-14 (auto), budowa 8.6 [ticket 8.6], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): rozstrzygnięte wyborem z planu 8.6: o kliku decyduje `pt` hooka przycięty do `GetClipCursor` (`PointerLanding.Clamp`, `PointerStroke.LandX/LandY`; surowe `X`, `Y` zostają), a nie `GetCursorPos` (w callbacku podaje pozycję sprzed zdarzenia) ani surowy `pt`. App czyta clip systemu przed przeliczeniem clipu w tym zdarzeniu, więc klik, przy którym inny proces zdjął clip, jest połykany, a klik przy clipu trzymanym przez system zawsze ląduje w oknie. Zwolnienie przycisku idzie za decyzją wciśnięcia (`InputPolicy`). Test szwu hook → `PointerStroke` → `OnPointer` w `PointerPolicyTests` (klik z `pt` poza clipem przy kursorze w prostokącie nie jest połykany; klik naprawdę poza oknem przy zdjętym clipu jest). Żywa kontrola: klik nad panelem przy clipu zdjętym przez kontrolę nie dotarł do strony, a clip wrócił.
 
 ### DW-221: Technika panelu OSK z reguły spike'a 8.1 (WPF) przeczy AD-2 („WPF jest wyłącznie pustym hostem okna dla WebView2, a UI powstaje w HTML/TS”), a Roboto Flex z `web/shell` jest woff2, którego WPF nie ładuje.
 origin: budowa 8.1 (spike epic-osk), 2026-11-13 (auto), ran on UM760
@@ -2315,7 +2318,8 @@ source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuj
 severity: low
 reason: Okno skopiowało `Cursor="None"` z `ShellWindow`, więc wskaźnik znika nad panelem. W 8.4 klik w panelu jest poza zakresem (nic nie wpisuje), ale od 8.6 kursor ma przenosić fokus na klawisz pod sobą i musi być widoczny.
 owner: epic-osk, wpis 8.6 (fokus pod kursorem)
-status: open
+status: done 2026-11-14
+Update 2026-11-14 (auto), budowa 8.6 [ticket 8.6], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte: `Cursor="None"` usunięty z `OskWindow.xaml`, wskaźnik jest widoczny nad panelem; test źródeł pilnuje braku `Cursor`.
 
 ### DW-233: Nieudane pokazanie okna OSK w WindowManagerze (`WindowNotFound`, `Unexpected`, `notVisible`) nie wraca do portu ani do Orchestratora; panel zostaje otwarty i wpisuje znaki.
 origin: przegląd 8.4 (Review 8.4, 2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2387,7 +2391,8 @@ source_spec: `epic-osk/tickets/story-peny-panel-osk-usun-spacja-123-i-polskie-wa
 severity: medium
 reason: Przy otwartym rzędzie okno jest wyższe o 86 px sceny i rośnie w górę od tej samej dolnej krawędzi, więc prostokąt `GetWindowRect` zmienia się przy long OK i przy zamknięciu rzędu (AD-9, „Układ panelu [ticket 8.5]”). Ograniczenie kursora (`ClipCursor`) z 8.6 musi przeliczać prostokąt po tej zmianie (granica okna ma równać się widocznemu panelowi), a trafianie kursorem w klawisz musi znać klawisze wariantów (`OskView.Variants`, wiersz `OskPanelModel.VariantsRow`), a nie tylko `RowsOf(layer)`. Wpis 8.5 niczego tu nie przelicza: kursor w 8.5 nie przenosi fokusu.
 owner: epic-osk, wpis 8.6
-status: open
+status: done 2026-11-14
+Update 2026-11-14 (auto), budowa 8.6 [ticket 8.6], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte: clip liczy się od nowa przy każdym zdarzeniu myszy i klawiszu, więc prostokąt idzie za oknem po otwarciu i zamknięciu rzędu wariantów (test `A_resized_window_gets_a_new_clip_for_the_variants_row`); hit-test okna zwraca także klawisze wariantów, a model (`OskPanelModel.CanPoint`, `PointAt`, `Click`) przy otwartym rzędzie przyjmuje tylko je: ruch nad innymi klawiszami nic nie robi, a klik w inny klawisz zamyka rząd bez wstawiania (decyzja (auto) planu 8.6).
 
 ### DW-241: Przytrzymanie OK na „Usuń” kasuje jeden znak, bo `OskPanelModel` bierze OK tylko w fazie `press` (`repeat` nic nie robi).
 origin: przegląd budowy 8.5 (Blind Hunter i Edge Case Hunter, Build 8.5, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2396,4 +2401,49 @@ source_spec: `epic-osk/tickets/story-peny-panel-osk-usun-spacja-123-i-polskie-wa
 severity: low
 reason: Strzałki w OSK mają `repeat`, a „Usuń” wymaga jednego wciśnięcia na znak, więc wyczyszczenie długiego zapytania to wiele naciśnięć. EXPERIENCE (OSK 2–4) i wpis 8.5 nie przewidują powtarzania, a wpis 8.5 trzyma się `press` (litera nie może się powtarzać przy przytrzymaniu: long OK otwiera rząd wariantów). Rozstrzygnięcie UX: czy OK `repeat` na „Usuń” (i tylko na nim) kasuje dalej; wtedy `Apply` dostaje gałąź `Ok` + `Repeat` + `Delete`, a test pilnuje, że `repeat` na literze dalej nic nie wpisuje.
 owner: UX (Sally) przy następnej zmianie EXPERIENCE; wpis 8.11 (sweep) albo odbiór epiki na UM760
+status: open
+
+### DW-242: Kursor w OSK klika klawisz na zwolnieniu lewego przycisku, ale nie otwiera rzędu wariantów (długi klik), a prawy przycisk i kółko w panelu nic nie robią.
+origin: budowa 8.6 (Build 8.6, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Shell/OskWindow.xaml.cs (`RaisePointer`); src/MediaStation.App/Shell/OskPanelController.cs (`Pointer`); src/MediaStation.App/Shell/OskPanelModel.cs (`Click`)
+source_spec: `epic-osk/tickets/story-kursor-w-osk-ograniczenie-do-okna-fokus-pod-kursorem-i-odpor-plan.md` (Design Notes, „Poza zakresem”)
+severity: low
+reason: Plan 8.6 daje myszy ruch (fokus) i klik (litera, „Usuń”, „Spacja”, „123”/„abc”, „Gotowe”, wariant), ale polskie litery otwiera tylko long OK pilota; kursorem nie da się otworzyć rzędu wariantów, więc polski znak z samej myszy wymaga przełączenia na D-pad. EXPERIENCE (OSK 4) opisuje rząd wariantów dla long OK, nie dla myszy. Rozstrzygnięcie UX: czy przytrzymanie lewego przycisku na literze z wariantami (próg `longPressMs`) otwiera rząd, a prawy przycisk albo kółko coś robią; wtedy kontroler dostaje zegar przytrzymania, a `Click` rozróżnia krótki od długiego.
+owner: UX (Sally) przy następnej zmianie EXPERIENCE; odbiór epiki na UM760 pokaże, czy brak jest odczuwalny
+status: open
+
+### DW-243: Zwolnienie clipu przy obcym oknie na wierzchu (Alt+Tab, UAC) nie ma żywego dowodu, tylko testy jednostkowe `ClipCursorGate`.
+origin: budowa 8.6 (Build 8.6, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: tools/check-osk-netflix.ps1 (krok 4); src/MediaStation.App/Platform/Input/ClipCursorGate.cs (`Apply`, gałąź `isManaged`)
+source_spec: `epic-osk/tickets/story-kursor-w-osk-ograniczenie-do-okna-fokus-pod-kursorem-i-odpor-plan.md`
+severity: low
+reason: Kontrola nie przenosi foreground na obce okno, bo dezaktywacja Edge daje na stronie `blur` pola, który driver zgłasza jako `textFocus{active:false}` i psuje stan kolejnych kroków (zamknięcie przy utracie pola to 8.8, DW-227). Zwolnienie clipu przy obcym foreground pokrywają `ClipCursorGateTests` (clip zwolniony bez zmiany `mode`, powrót zakłada go od nowa) i sonda `IForegroundProbe` z `foregroundGate` w logu; brakuje dowodu na prawdziwym Alt+Tab. Odbiór epiki na UM760 (Alt+Tab z otwartą OSK i ruch myszą po obcym oknie) albo krok kontroli po wpisie 8.8, gdy `textFocus{false}` ma zdefiniowany skutek.
+owner: epic-osk, odbiór na UM760 albo wpis 8.8
+status: open
+
+### DW-244: Adapter hooka myszy (`PointerInput`, `InputHub.MouseHookCallback`) nie ma testu bez Win32: kolejność odczytu clipu systemu i przeliczenia clipu, jeden odczyt routingu na zdarzenie, kontekst DPI szwów i wiązanie sondy foreground.
+origin: niezależny przegląd 8.6 (Review 8.6, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Platform/Input/InputHub.cs (`MouseHookCallback`); src/MediaStation.App/Platform/Input/PointerInput.cs (`PointerStrokeOf`, `SyncClip`, `MeasureClipWindow`, `ReadSystemClip`, `ApplyClipCursor`, `IsForegroundManaged`); tools/check-osk-netflix.ps1 (krok 4)
+source_spec: `epic-osk/tickets/story-kursor-w-osk-ograniczenie-do-okna-fokus-pod-kursorem-i-odpor-plan.md` (Independent review)
+severity: low
+reason: Punkt lądowania (DW-220) jest poprawny tylko dlatego, że `PointerStrokeOf` czyta `GetClipCursor` przed `SyncClip`; zamiana tych dwóch linii w `MouseHookCallback` przeszłaby wszystkie testy (`PointerLandingTests` i `PointerPolicyTests` dostają clip systemu jako stałą), a klik naprawdę poza oknem przy clipie zdjętym przez inny proces przestałby być połykany. To samo zdarzenie czyta `_routing.Current` trzy razy (`StrokeFor`, `ClipCursorGate.Apply`, `InputPolicy.OnPointer`), więc na przejściu trybu mogą się rozjechać (wyścig rzędu mikrosekund, skutek: klik na krawędzi oceniany z surowego `pt`). Nic nie sprawdza, że `GetWindowRect`, `GetClipCursor` i `ClipCursor` idą w `PerMonitorDpiScope` (na UM760 przy jednym ekranie przestrzenie się pokrywają), ani że `PointerInput` dostaje prawdziwą sondę foreground (parametr nadal `IForegroundProbe?`, kalibracja podaje `null` jawnie). Kontrola na żywo nie wysyła wstrzykniętego ruchu absolutnego poza clip razem z `LEFTDOWN`, czyli przypadku, dla którego istnieje punkt lądowania, a ścieżka fizycznej myszy i żyroskopu jest tylko w odbiorze epiki. Naprawa: sekwencja zdarzenia (stroke → `SyncClip` → `OnPointer`) jako metoda `PointerInput` ze szwami bez Win32 i jednym odczytem routingu, test w App.Tests (porządek, zdjęty clip połknięty, obcy foreground zwalnia clip), test kontekstu DPI szwu przy skali innej niż 96 DPI, krok kontroli z ruchem i wciśnięciem w jednym wstrzyknięciu.
+owner: epic-osk, wpis 8.11 (sweep) albo następna zmiana `Platform/Input`
+status: open
+
+### DW-245: Fokus OSK idzie za każdym ruchem kursora o 1 px nad klawiszem, więc drżenie żyroskopu przy nawigacji D-padem może cofać fokus na klawisz pod uwięzionym kursorem.
+origin: niezależny przegląd 8.6 (Review 8.6, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Shell/OskPanelController.cs (`Pointer`, gałąź `Move`)
+source_spec: `epic-osk/tickets/story-kursor-w-osk-ograniczenie-do-okna-fokus-pod-kursorem-i-odpor-plan.md` (Independent review)
+severity: low
+reason: AD-9 „Wskaźnik” i wpis 8.6 mówią: fokus przenosi komunikat z pozycją inną niż poprzednia. Clip trzyma kursor nad panelem przez cały pokaz, więc pilot z żyroskopem (air mouse) bez martwej strefy, trzymany w ręce przy nawigacji strzałkami, może przy każdym drgnięciu przenosić fokus z powrotem na klawisz pod kursorem, a OK wpisuje wtedy nie ten klawisz. Kontrola używa ruchu wstrzykniętego i tego nie widzi. Rozstrzygnięcie UX: zostawić regułę, przenosić fokus tylko przy zmianie klawisza pod kursorem, albo dodać martwą strefę od miejsca ostatniego przeniesienia; to zmiana reguły AD-9, więc idzie przez UX i architekturę, nie przez przegląd.
+owner: odbiór epiki na UM760 (pilot z żyroskopem, D-pad przy kursorze nad panelem), potem UX (Sally) i Winston
+status: open
+
+### DW-246: Panel OSK pamięta wciśnięty klawisz (`_pressed`), dopóki zwolnienie nie dotrze do okna, więc samo zwolnienie nad tym klawiszem po wyjściu kursora poza okno może zostać policzone jako klik.
+origin: niezależny przegląd 8.6 (Review 8.6, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Shell/OskPanelController.cs (`Pointer`, `_pressed`); src/MediaStation.App/Shell/OskWindow.xaml.cs (`RaisePointer`)
+source_spec: `epic-osk/tickets/story-kursor-w-osk-ograniczenie-do-okna-fokus-pod-kursorem-i-odpor-plan.md` (Independent review)
+severity: low
+reason: `_pressed` czyści tylko zwolnienie w oknie, `Show` i `Hide`. Gdy przycisk wciśnięty na klawiszu A zostaje zwolniony poza oknem (clip zwolniony przez obcy foreground w trakcie kliku), a potem inny gest kończy się zwolnieniem nad A bez nowego wciśnięcia w oknie, kontroler zatwierdza A. Ścieżka wymaga zmiany foreground w środku kliku i przeciągnięcia z powrotem nad ten sam klawisz, więc jest mało prawdopodobna; naprawa: `Move` z `e.LeftButton == Released` czyści `_pressed` albo `MouseLeave` daje rodzaj `Cancel`, z testem kontrolera.
+owner: epic-osk, wpis 8.11 (sweep)
 status: open

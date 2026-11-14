@@ -125,3 +125,8 @@ WM_NCACTIVATE
 WM_SETFOCUS
 CreateRoundRectRgn
 SetWindowRgn
+GetClipCursor
+MonitorFromRect
+MONITOR_FROM_FLAGS
+SetThreadDpiAwarenessContext
+DPI_AWARENESS_CONTEXT

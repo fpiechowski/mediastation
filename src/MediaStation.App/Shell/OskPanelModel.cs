@@ -192,6 +192,62 @@ public sealed class OskPanelModel
         }
     }
 
+    /// <summary>
+    /// Whether the cursor can act on <paramref name="key"/> now (AD-9, "Wskaźnik"): with the variants row open only its keys, otherwise the keys of the layer
+    /// that is drawn. A key of the hidden layer or of a row that is closed is not under the cursor, whatever the window reports.
+    /// </summary>
+    public bool CanPoint(OskKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+
+        if (_source is not null)
+        {
+            return _variants.Contains(key);
+        }
+
+        var rows = RowsOf(Layer);
+        return key.Layer == Layer && key.Row >= 0 && key.Row < rows.Count && key.Column >= 0 && key.Column < rows[key.Row].Count && rows[key.Row][key.Column] == key;
+    }
+
+    /// <summary>
+    /// The cursor moved over <paramref name="key"/>: the focus goes there (the one <c>focus-pill</c>). Over a key it cannot act on (<see cref="CanPoint"/>) or the
+    /// key that already has the focus nothing changes. The Action focus moves keep working, so the cursor and the D-pad share the one focus.
+    /// </summary>
+    public OskStep PointAt(OskKey key)
+    {
+        if (!CanPoint(key) || key == Focus)
+        {
+            return OskStep.Nothing;
+        }
+
+        Focus = key;
+        _anchorX = key.CenterX;
+        return new OskStep(true, null, null);
+    }
+
+    /// <summary>
+    /// A click on <paramref name="key"/> (the button was released on the key it was pressed on): the focus goes to the key and it acts like OK <c>press</c>.
+    /// With the variants row open a click on a variant types it and closes the row, and a click on any other key closes the row without typing (AD-9).
+    /// </summary>
+    public OskStep Click(OskKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+
+        if (_source is not null && !CanPoint(key))
+        {
+            return CloseVariants(null);
+        }
+
+        if (!CanPoint(key))
+        {
+            return OskStep.Nothing;
+        }
+
+        var moved = PointAt(key);
+        var pressed = Press();
+        return new OskStep(moved.FocusChanged || pressed.FocusChanged, pressed.Text, pressed.Close, pressed.Delete);
+    }
+
     private OskStep Press()
     {
         switch (Focus.Kind)

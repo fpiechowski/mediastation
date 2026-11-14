@@ -110,6 +110,7 @@ public sealed class InputPolicy : IInputTarget
     private RemoteEvidence? _pendingRemoteEvidence;
     private readonly Dictionary<string, HashSet<int>> _hidKeyboardUsages = [];
     private readonly Dictionary<string, HidHeld> _hidHeld = [];
+    private readonly HashSet<PointerButton> _swallowedButtons = [];
 
     /// <param name="config">Config wejścia; mapowanie jest scalane ze wszystkich urządzeń, pierwsze wygrywa.</param>
     /// <param name="time">Zegar terminów long-press i repeat (AD-14).</param>
@@ -359,8 +360,12 @@ public sealed class InputPolicy : IInputTarget
     /// w żadnym trybie (AD-8): hook LL nie rozróżnia urządzeń, a fizyczna mysz musi zawsze działać (wyjście
     /// awaryjne), więc <see cref="PointerPolicy"/> jest tylko podpowiedzią widoczności kursora dla Shella.
     /// Jedyny wyjątek to kliknięcie poza prostokątem clipu w trybie <c>osk</c>, bo kursor uwięziony przez
-    /// <c>ClipCursor</c> i tak nie powinien trafić pod klawiaturę. Wskaźnik nigdy nie daje Actions, a zdarzenie ze
-    /// znacznikiem <see cref="InjectionMarker.MediaStation"/> jest własnym wstrzyknięciem i zawsze przechodzi.
+    /// <c>ClipCursor</c> would not let it reach the area under the keyboard anyway. The click is judged by where it lands
+    /// (<see cref="PointerStroke.LandX"/>, <see cref="PointerStroke.LandY"/>: <c>pt</c> clipped by App to the clip the system holds),
+    /// and by the raw <c>pt</c> when there is none; with an active clip the raw <c>pt</c> carries the target of an injected move
+    /// outside the rectangle (DW-220). The release of a button follows the decision of its press, like a key-up follows its key-down
+    /// (AD-8). The pointer never produces Actions, and an event with <see cref="InjectionMarker.MediaStation"/> is our own injection
+    /// and always passes.
     /// </summary>
     public InputDecision OnPointer(PointerStroke pointer, ScreenRectangle? clip)
     {
@@ -371,13 +376,31 @@ public sealed class InputPolicy : IInputTarget
             return PassDecision;
         }
 
+        if (pointer.Message == PointerMessage.ButtonUp)
+        {
+            // The release follows the press: a swallowed press swallows its release too, and the release of a press that passed
+            // passes wherever it lands (the application got the down, so it must get the up).
+            return _swallowedButtons.Remove(pointer.Button) ? new InputDecision(true, NoActions) : PassDecision;
+        }
+
+        if (pointer.Message != PointerMessage.ButtonDown)
+        {
+            return PassDecision;
+        }
+
         var routing = _routing.Current;
         var outsideClip = routing.Mode == InputMode.Osk
             && clip is { } rectangle
-            && pointer.Message is PointerMessage.ButtonDown or PointerMessage.ButtonUp
-            && !rectangle.Contains(pointer.X, pointer.Y);
+            && !rectangle.Contains(pointer.LandX ?? pointer.X, pointer.LandY ?? pointer.Y);
 
-        return outsideClip ? new InputDecision(true, NoActions) : PassDecision;
+        if (outsideClip)
+        {
+            _swallowedButtons.Add(pointer.Button);
+            return new InputDecision(true, NoActions);
+        }
+
+        _swallowedButtons.Remove(pointer.Button);
+        return PassDecision;
     }
 
     /// <summary>

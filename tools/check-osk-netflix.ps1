@@ -1,8 +1,10 @@
 <#
 .SYNOPSIS
-    Tickets 8.4 and 8.5 check (AD-1, AD-8, AD-9, AD-14; DW-222): the on-screen keyboard window of the product over the search field of Netflix, measured on the
-    real window: M1 the panel is the window under the pointer at 5 points, M2 it never takes the foreground or the page's focus, M3 letters of the
-    D-pad reach the field in 3 s, M4 pointer moves and clicks over it activate nothing and type nothing, step 4b a word with a digit, a space and a Polish
+    Tickets 8.4, 8.5 and 8.6 check (AD-1, AD-8, AD-9, AD-14; DW-11, DW-22, DW-220, DW-222): the on-screen keyboard window of the product over the search
+    field of Netflix, measured on the real window: M1 the panel is the window under the pointer at 5 points, M2 it never takes the foreground or the page's
+    focus, M3 letters of the D-pad reach the field in 3 s, M4 the cursor (step 4, ticket 8.6): the clip is the rectangle of the window, a cursor pushed out
+    of it stops on its edge in the per-monitor DPI space, a move over a key moves the focus, a click types the key or deletes with "Usun", a click really
+    outside the window (the clip lifted by the check) is swallowed, and none of it activates the window; step 4b a word with a digit, a space and a Polish
     letter through the "123" layer, "Usun", "Spacja" and long OK, M6 Home at least 3 times closes it and OK on the field opens it again. Live, on this
     machine, on a copy of the Netflix profile.
 
@@ -22,7 +24,12 @@
       2. open: up to the header, right to the search icon, OK. `oskOpened` (textFocus), the window is shown by the WindowManager (`oskWindowShown`, timings in
          the evidence). M1, M2 (foreground and `document.hasFocus()` and the field's focus unchanged, `input-active` and no ring), screenshot `osk-open.png`.
       3. M3: a marker of 4 letters with the D-pad (arrows and OK): after each OK `/search?q=` holds the letters so far within 3 s, no key of the page.
-      4. M4: five clicks and moves of the pointer over the panel: the foreground, the field, the address and the `oskWindowActivated` count stay.
+      4. M4 and the cursor (ticket 8.6): `GetProcessDpiAwareness` of the product (evidence for DW-11); `GetClipCursor` equals the rectangle of the window;
+         injected relative moves in four directions leave the cursor on the edge of the window (`GetCursorPos` in the per-monitor context, within 1 px of
+         the edge); an absolute move over `p` moves the focus (`oskPointerApplied`, no typing), a press alone types nothing and the release types `p`, a click
+         on "Usun" deletes it; with the clip lifted by the check, a click above the panel is swallowed (the field keeps its focus) and the clip comes back.
+         The foreground, the field, the address and the `oskWindowActivated` count stay. Moving the foreground to a foreign window is not done live: the
+         page would report the blur of the field as `textFocus false`; the release of the clip over a foreign window is a unit test (ClipCursorGateTests).
       4b. the word (ticket 8.5): from the first letter `1` through "123" (the symbols layer, back with "abc"), a `z` that "Usun" deletes, "Spacja" and the
          variant of `a` with a long OK; `/search?q=` is compared on the page after each part (the text is never printed, logged or put in the evidence),
          the long OK types nothing until OK picks the variant, and the Polish letter is nowhere in the app log.
@@ -104,6 +111,11 @@ if (-not ('OskCheck.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+[DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
+[DllImport("user32.dll")] public static extern bool GetClipCursor(out RECT rect);
+[DllImport("user32.dll")] public static extern bool ClipCursor(IntPtr rect);
+[DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+[DllImport("shcore.dll")] public static extern int GetProcessDpiAwareness(IntPtr process, out int awareness);
 '@
 }
 
@@ -395,6 +407,40 @@ function Wait-OskClosed {
     if (-not (Wait-For -Seconds 3 -Condition { -not (Get-WindowVisible) })) { Problem "${Step}: the keyboard window is still visible 3 s after oskClosed" }
 }
 
+function Invoke-PerMonitor {
+    # Runs the block with this thread in DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4): window rectangles, the clip and the cursor are then physical pixels
+    # of the monitor, the space of the `pt` of the mouse hook. The check itself is system DPI aware, so every call of the cursor step goes through here.
+    param([scriptblock]$Script)
+    $previous = $native::SetThreadDpiAwarenessContext([IntPtr](-4))
+    # Without the context the coordinates are virtualized to the system DPI, so evidence taken here would be in the wrong space (DW-11).
+    if ($previous -eq [IntPtr]::Zero) { Problem 'cursor: could not enter the per-monitor DPI context (SetThreadDpiAwarenessContext returned 0)' }
+    try { & $Script }
+    finally { if ($previous -ne [IntPtr]::Zero) { [void]$native::SetThreadDpiAwarenessContext($previous) } }
+}
+
+function Get-SystemClip { return (Invoke-PerMonitor { $r = New-Object OskCheck.Native+RECT; if (-not $native::GetClipCursor([ref]$r)) { Problem 'cursor: GetClipCursor failed' }; $r }) }
+
+function Get-CursorPhysical { return (Invoke-PerMonitor { $p = New-Object OskCheck.Native+POINT; if (-not $native::GetCursorPos([ref]$p)) { Problem 'cursor: GetCursorPos failed' }; [pscustomobject]@{ X = $p.X; Y = $p.Y } }) }
+
+function Move-CursorTo {
+    # An injected absolute move, which the mouse hook sees as it sees a gyroscope; X and Y are physical pixels of the primary screen.
+    param([int]$X, [int]$Y)
+    Invoke-PerMonitor {
+        $width = $native::GetSystemMetrics(0)
+        $height = $native::GetSystemMetrics(1)
+        $nx = [int][math]::Round($X * 65535.0 / ($width - 1))
+        $ny = [int][math]::Round($Y * 65535.0 / ($height - 1))
+        $native::mouse_event(0x8001, $nx, $ny, 0, [UIntPtr]::Zero)
+    }
+    Start-Sleep -Milliseconds 80
+}
+
+function Move-CursorBy {
+    # An injected relative move, as the gyroscope of the remote sends it.
+    param([int]$Dx, [int]$Dy)
+    $native::mouse_event(1, $Dx, $Dy, 0, [UIntPtr]::Zero)
+}
+
 function Get-FrontWindowOfProcessName {
     return $native::GetForegroundWindow()
 }
@@ -500,28 +546,120 @@ try {
     Assert-M2 -Step 'typed' -FrontBefore $frontBefore -PageBefore $pageBefore
     Save-Evidence -Stage 'osk-typed' -Window $window
 
-    # 4. M4: the pointer over the panel.
-    Enter-Step -Id '4' -Title 'pointer over the panel (M4)'
-    $panel = Get-PanelPoints
+    # 4. M4 and the cursor (ticket 8.6, AD-8, AD-9): the clip, the focus under the cursor, the click, the DPI space.
+    Enter-Step -Id '4' -Title 'cursor over the panel (M4, ticket 8.6)'
     $activatedBefore = Get-Count -App $app -Msg 'oskWindowActivated'
-    $typedBefore = Get-Count -App $app -Msg 'oskActionApplied'
+    $actionsBefore = Get-Count -App $app -Msg 'oskActionApplied'
     $foregroundBefore = Get-Foreground
-    foreach ($point in $panel.points) {
-        [void]$native::SetCursorPos($point.x, $point.y)
-        Start-Sleep -Milliseconds 150
-        $native::mouse_event($MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 60
-        $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 250
+
+    # The DPI space (DW-11): the product is SYSTEM_AWARE without a manifest; the rectangle of the window, the clip and the cursor are all read in the
+    # per-monitor context, where they are physical pixels like the `pt` of the mouse hook.
+    $awareness = -1
+    $awarenessResult = $native::GetProcessDpiAwareness($app.Handle, [ref]$awareness)
+    $awarenessName = switch ($awareness) { 0 { 'unaware' } 1 { 'system' } 2 { 'per-monitor' } default { 'unknown' } }
+    Note "DPI awareness of the product: $awarenessName (HRESULT $awarenessResult)"
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-dpi-awareness'; processAwareness = $awareness; name = $awarenessName; hresult = $awarenessResult })
+    if ($awarenessResult -ne 0) { Problem "cursor: GetProcessDpiAwareness failed with $awarenessResult" }
+
+    # 4.1 The clip is the rectangle of the window (the D-pad keys of step 3 already went through the hook with the window on screen).
+    $panel = Invoke-PerMonitor { Get-PanelPoints }
+    $rect = $panel.rect
+    $clip = Get-SystemClip
+    $clipSame = ($clip.Left -eq $rect.Left -and $clip.Top -eq $rect.Top -and $clip.Right -eq $rect.Right -and $clip.Bottom -eq $rect.Bottom)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-clip'; window = @($rect.Left, $rect.Top, $rect.Right, $rect.Bottom); clip = @($clip.Left, $clip.Top, $clip.Right, $clip.Bottom); same = $clipSame })
+    Note ('clip equals the window rectangle: ' + $clipSame)
+    if (-not $clipSame) { Problem "cursor: GetClipCursor is $($clip.Left),$($clip.Top),$($clip.Right),$($clip.Bottom), the window is $($rect.Left),$($rect.Top),$($rect.Right),$($rect.Bottom)" }
+
+    # 4.2 The cursor pushed out of the window in four directions stops on the edge of the window (relative moves, as a gyroscope sends them).
+    Move-CursorTo -X ($rect.Left + [int]($panel.width * 0.5)) -Y ($rect.Top + [int]($panel.height * 0.5))
+    $centerAt = Get-CursorPhysical
+    $centerOff = [math]::Max([math]::Abs($centerAt.X - ($rect.Left + [int]($panel.width * 0.5))), [math]::Abs($centerAt.Y - ($rect.Top + [int]($panel.height * 0.5))))
+    Note "absolute move to the center lands $centerOff px away"
+    if ($centerOff -gt 3) { Problem "cursor: an absolute move to the center of the window landed $centerOff px away; the injected coordinates and GetCursorPos disagree" }
+    $edges = @(
+        @{ name = 'right'; dx = 4000; dy = 0 },
+        @{ name = 'left'; dx = -4000; dy = 0 },
+        @{ name = 'down'; dx = 0; dy = 3000 },
+        @{ name = 'up'; dx = 0; dy = -3000 })
+    foreach ($edge in $edges) {
+        for ($push = 0; $push -lt 3; $push++) { Move-CursorBy -Dx $edge.dx -Dy $edge.dy; Start-Sleep -Milliseconds 60 }
+        Start-Sleep -Milliseconds 120
+        $at = Get-CursorPhysical
+        $inside = ($at.X -ge $rect.Left -and $at.X -lt $rect.Right -and $at.Y -ge $rect.Top -and $at.Y -lt $rect.Bottom)
+        $gap = switch ($edge.name) { 'right' { ($rect.Right - 1) - $at.X } 'left' { $at.X - $rect.Left } 'down' { ($rect.Bottom - 1) - $at.Y } default { $at.Y - $rect.Top } }
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-edge-$($edge.name)"; inside = $inside; edgeGapPx = $gap })
+        Note ("pushed {0}: inside {1}, {2} px from the edge" -f $edge.name, $inside, $gap)
+        if (-not $inside) { Problem "cursor: pushed $($edge.name) the cursor is at $($at.X),$($at.Y), outside the window $($rect.Left),$($rect.Top),$($rect.Right),$($rect.Bottom)" }
+        elseif ($gap -gt 1) { Problem "cursor: pushed $($edge.name) the cursor stopped $gap px from the edge of the window (DPI spaces of the window and the clip differ?)" }
     }
+
+    # 4.3 The focus follows a real move: the first message after the show only set the base, so the move to another key must change the focus.
+    # Where the keys are: the layout of the panel is fixed in stage units (row 1 centered at 64 of 332, `p` 630 right of the center; row 3 at 200, "Usun" 490 right).
+    $pAt = @{ x = $rect.Left + [int]($panel.width * (0.5 + 630 / 1696)); y = $rect.Top + [int]($panel.height * (64 / 332)) }
+    $usunAt = @{ x = $rect.Left + [int]($panel.width * (0.5 + 490 / 1696)); y = $rect.Top + [int]($panel.height * (200 / 332)) }
+    Move-CursorTo -X ($rect.Left + [int]($panel.width * 0.2)) -Y $pAt.y
+    Start-Sleep -Milliseconds 250
+    # Counted after the preparatory move, which is over a key too: only the move over `p` may satisfy the wait below.
+    $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
+    Move-CursorTo -X $pAt.x -Y $pAt.y
+    if (-not (Wait-For -Seconds 3 -Condition { (Get-Count -App $app -Msg 'oskPointerApplied') -gt $pointerBefore })) { Problem 'cursor: no oskPointerApplied within 3 s of a move over a key' }
+    $moves = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore)
+    if ($moves.Count -gt 0) {
+        $lastMove = $moves[-1]
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-hover'; entries = $moves.Count; event = [string]$lastMove.data.event; focusChanged = $lastMove.data.focusChanged; typed = $lastMove.data.typed })
+        if ($lastMove.data.focusChanged -ne $true -or $lastMove.data.typed -ne $false) { Problem 'cursor: a move over a key did not move the focus without typing' }
+    }
+    if (-not (Test-QueryIs -Expected $Marker)) { Problem 'cursor: the field changed under a move of the cursor' }
+    Save-Evidence -Stage 'osk-cursor-hover' -Window $window
+
+    # 4.4 The click: the press alone types nothing, the release on the same key types it; then "Usun" deletes it with a click, so the field is the marker again.
+    $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
+    $native::mouse_event($MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+    if (-not (Test-QueryIs -Expected $Marker)) { Problem 'cursor: the press alone changed the field' }
+    $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+    if (-not (Wait-For -Seconds 3 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore | Where-Object { $_.data.typed -eq $true }).Count -ge 1 })) { Problem 'cursor: the release on a key did not type it' }
+    Assert-Field -Expected ($Marker + 'p') -Step 'cursor-click'
+    $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
+    Move-CursorTo -X $usunAt.x -Y $usunAt.y
+    Start-Sleep -Milliseconds 250
+    $native::mouse_event($MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+    if (-not (Wait-For -Seconds 3 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore | Where-Object { $_.data.deleted -eq $true }).Count -ge 1 })) { Problem 'cursor: a click on "Usun" did not delete' }
+    Assert-Field -Expected $Marker -Step 'cursor-delete'
+
+    # 4.5 A click really outside the window, with the clip lifted by "another process", is swallowed and the next event puts the clip back. The point is just
+    # above the panel, where the page of a search with no match has nothing to click; a click that got through would blur the field.
+    $aboveAt = @{ x = $rect.Left + [int]($panel.width * 0.5); y = $rect.Top - 20 }
+    $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
+    Invoke-PerMonitor { [void]$native::ClipCursor([IntPtr]::Zero); [void]$native::SetCursorPos($aboveAt.x, $aboveAt.y) }
+    Start-Sleep -Milliseconds 200
+    $liftedClip = Get-SystemClip
+    $lifted = ($liftedClip.Right - $liftedClip.Left) -gt ($rect.Right - $rect.Left)
+    Note "clip lifted by the check: $lifted"
+    $native::mouse_event($MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 600
+    $afterOutside = Get-OskPageState
+    $clipBack = Get-SystemClip
+    $clipRestored = ($clipBack.Left -eq $rect.Left -and $clipBack.Top -eq $rect.Top -and $clipBack.Right -eq $rect.Right -and $clipBack.Bottom -eq $rect.Bottom)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-click-outside'; clipLifted = $lifted; fieldStillFocused = $afterOutside.activeIsField; clipRestored = $clipRestored; pointerEntries = ((Get-Count -App $app -Msg 'oskPointerApplied') - $pointerBefore) })
+    if (-not $lifted) { Problem 'cursor: the check could not lift the clip, so a click outside the window was not tested' }
+    if ($afterOutside.activeIsField -ne $true) { Problem 'cursor: a click outside the window reached the page and blurred the field (it was not swallowed)' }
+    if (-not $clipRestored) { Problem 'cursor: the clip was not put back by the events of the click' }
+    if (-not (Test-QueryIs -Expected $Marker)) { Problem 'cursor: the field changed under a click outside the window' }
+
     [void]$native::SetCursorPos($windowRect.Left + 2, $windowRect.Top + 2)
     Start-Sleep -Milliseconds 500
     if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBefore) { Problem 'M4: the keyboard window reported an activation after the pointer moves and clicks' }
     if ((Get-Foreground).hwnd -ne $foregroundBefore.hwnd) { Problem "M4: the foreground changed to $((Get-Foreground).hwnd)" }
-    if ((Get-Count -App $app -Msg 'oskActionApplied') -ne $typedBefore) { Problem 'M4: the pointer produced a keyboard action' }
+    if ((Get-Count -App $app -Msg 'oskActionApplied') -ne $actionsBefore) { Problem 'M4: the pointer produced a keyboard action' }
     if (-not (Test-QueryIs -Expected $Marker)) { Problem 'M4: the typed letters changed under the pointer' }
     Assert-M2 -Step 'pointer' -FrontBefore $frontBefore -PageBefore $pageBefore
     if (-not (Get-OskState).open) { Problem 'M4: the keyboard closed under the pointer' }
+    Save-Evidence -Stage 'osk-cursor' -Window $window
 
     # 4b. The word: a digit through "123", "Usun", "Spacja", a Polish letter with long OK.
     Enter-Step -Id '4b' -Title 'a digit, a space and a Polish letter (123, Usun, Spacja, long OK)'
@@ -667,6 +805,8 @@ finally {
             $path = try { $process.Path } catch { $null }
             if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
         }
+        # A killed App never released its cursor clip, and the clip belongs to the whole system: free the mouse whatever ended the run.
+        [void]$native::ClipCursor([IntPtr]::Zero)
         Remove-TestProfile
     }
     catch { $problems.Add('[cleanup] ' + $_.Exception.Message) }
@@ -719,6 +859,6 @@ if ($script:notApplicable.Length -gt 0) {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 2; notApplicable = $script:notApplicable })
     exit 2
 }
-Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the pointer over the panel activated and typed nothing, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
+Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the cursor stopped on the edge of the window, followed the keys, clicked and deleted without activating anything and a click outside was swallowed, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 0 })
 exit 0

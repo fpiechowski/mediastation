@@ -89,8 +89,8 @@ public sealed partial class Orchestrator
 
     /// <summary>
     /// Shows the keyboard over <paramref name="app"/>: <see cref="ShowOsk"/> with a new <c>showId</c>, then routing <c>osk</c> with the app's type and a
-    /// visible pointer (AD-8). It changes no <c>transitionId</c>, snapshot or app state. <c>clipHwnd</c> stays <c>null</c> until the window clips the
-    /// cursor (ticket 8.6).
+    /// visible pointer (AD-8). It changes no <c>transitionId</c>, snapshot or app state. The routing carries <c>clipHwnd</c>, the handle of the keyboard
+    /// window, so InputHub confines the cursor to it (AD-8, ticket 8.6); an unknown handle (<c>0</c>) leaves <c>clipHwnd</c> <c>null</c>, which is no confinement.
     /// </summary>
     private OrchestratorResult OpenOsk(AppState app, OskTarget target, string reason)
     {
@@ -102,7 +102,8 @@ public sealed partial class Orchestrator
             commands.Add(page);
         }
 
-        commands.Add(Route(InputMode.Osk, app.Type, PointerPolicy.Allowed));
+        long? clipHwnd = _foreground is { OskHwnd: not 0 and var oskHwnd } ? oskHwnd : null;
+        commands.Add(Route(InputMode.Osk, app.Type, PointerPolicy.Allowed, clipHwnd));
         return new OrchestratorResult(commands, null)
         {
             Osk = new OskTrace(OskTraceKind.Opened, showId, app.AppId, reason),

@@ -61,3 +61,7 @@ CreateRoundRectRgn
 SetWindowRgn
 GetWindowRgnBox
 GetWindowRect
+SetThreadDpiAwarenessContext
+GetThreadDpiAwarenessContext
+AreDpiAwarenessContextsEqual
+DPI_AWARENESS_CONTEXT

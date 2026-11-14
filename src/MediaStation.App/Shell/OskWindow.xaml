@@ -11,8 +11,7 @@
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         Background="{DynamicResource OskSurface}"
-        x:ClassModifier="internal"
-        Cursor="None">
+        x:ClassModifier="internal">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>

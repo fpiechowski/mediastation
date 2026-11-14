@@ -27,6 +27,13 @@ public class WindowOskPortTests
         public void Present(OskView view) => Calls.Add($"present:{Name(view.Focus)}");
 
         public string? LoadedFontFamily() => Font;
+
+        public event global::System.Action<OskPointerEvent>? Pointer;
+
+        /// <summary>The window raises a mouse message (on the window thread).</summary>
+        public void Raise(OskPointerEvent pointer) => Pointer?.Invoke(pointer);
+
+        public bool Subscribed => Pointer is not null;
     }
 
     private sealed class FakeVisibility(List<string> order) : IOskWindowVisibility
@@ -405,6 +412,12 @@ public class WindowOskPortTests
         }
 
         public string? LoadedFontFamily() => throw new InvalidOperationException("boom");
+
+        public event global::System.Action<OskPointerEvent>? Pointer
+        {
+            add { }
+            remove { }
+        }
     }
 
     private sealed class ThrowingSurface(bool inReposition) : IOskSurface
@@ -428,6 +441,198 @@ public class WindowOskPortTests
         }
 
         public string? LoadedFontFamily() => null;
+
+        public event global::System.Action<OskPointerEvent>? Pointer
+        {
+            add { }
+            remove { }
+        }
+    }
+
+    // ── The cursor (ticket 8.6) ──────────────────────────────────────────────
+
+    private static OskKey Letter(string letter) =>
+        OskPanelModel.Rows.SelectMany(row => row).Single(key => key.Kind == OskKeyKind.Letter && key.Text == letter);
+
+    private static OskPointerEvent Mouse(OskPointerKind kind, int x, OskKey? key) => new(kind, x, 10, key);
+
+    private static Rig ShownRig(long showId = 1)
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb(showId));
+        rig.RunWindowThread();
+        return rig;
+    }
+
+    [Fact]
+    public void The_port_listens_to_the_window_from_its_creation_and_stops_after_dispose()
+    {
+        var rig = new Rig();
+        Assert.True(rig.Surface.Subscribed);
+
+        rig.Port.Dispose();
+
+        Assert.False(rig.Surface.Subscribed);
+    }
+
+    [Fact]
+    public void A_move_to_a_new_position_moves_the_focus_and_redraws_without_typing_and_the_first_message_does_not()
+    {
+        var rig = ShownRig();
+        var calls = rig.Surface.Calls.Count;
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Move, 100, Letter("k")));
+        Assert.Equal(calls, rig.Surface.Calls.Count);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Move, 220, Letter("k")));
+
+        Assert.Equal(["present:k"], rig.Surface.Calls.Skip(calls));
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Empty(rig.Posted);
+    }
+
+    [Fact]
+    public void A_click_on_a_letter_goes_to_the_text_sink_of_the_target_app_and_not_through_the_orchestrator()
+    {
+        var rig = ShownRig();
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Letter("k")));
+        Assert.Empty(rig.Sink.Typed);
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, Letter("k")));
+
+        Assert.Equal([("netflix", "k")], rig.Sink.Typed);
+        Assert.Empty(rig.Posted);
+        Assert.Contains("present:k", rig.Surface.Calls);
+    }
+
+    [Fact]
+    public void A_click_on_done_posts_osk_close_requested_on_the_release_and_the_panel_does_not_hide_itself()
+    {
+        var rig = ShownRig(3);
+        var done = OskPanelModel.Rows.SelectMany(row => row).Single(key => key.Kind == OskKeyKind.Done);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, done));
+        Assert.Empty(rig.Posted);
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, done));
+
+        Assert.Equal([new OskCloseRequested(3, OskCloseKey.Done)], rig.Posted);
+        Assert.DoesNotContain(rig.Visibility.Requests, request => !request.Show);
+    }
+
+    [Fact]
+    public void A_click_on_delete_calls_delete_backward_of_the_target_app()
+    {
+        var rig = ShownRig();
+        var delete = OskPanelModel.Rows.SelectMany(row => row).Single(key => key.Kind == OskKeyKind.Delete);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, delete));
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, delete));
+
+        Assert.Equal(["netflix"], rig.Sink.Deleted);
+        Assert.Empty(rig.Sink.Typed);
+    }
+
+    [Fact]
+    public void The_mouse_of_a_closed_panel_is_ignored_before_the_first_show_and_after_the_hide()
+    {
+        var rig = new Rig();
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Letter("k")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, Letter("k")));
+        rig.Port.Show(ShowWeb(1));
+        rig.RunWindowThread();
+        rig.Port.Hide(new HideOsk(300, 1));
+        rig.RunWindowThread();
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Letter("k")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, Letter("k")));
+
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Empty(rig.Posted);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskPointerApplied");
+    }
+
+    [Fact]
+    public void A_foreground_target_has_no_sink_for_a_click_either_and_warns_without_the_character()
+    {
+        var rig = new Rig();
+        rig.Port.Show(new ShowOsk(100, OskTarget.Foreground(0x3C4D), 1));
+        rig.RunWindowThread();
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Letter("k")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, Letter("k")));
+
+        Assert.Empty(rig.Sink.Typed);
+        var warn = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
+        Assert.Equal("noSink", warn.Data!["reason"]);
+    }
+
+    [Fact]
+    public void Every_step_the_cursor_took_leaves_one_entry_that_says_what_happened_and_never_which_key_or_where()
+    {
+        var rig = ShownRig();
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Move, 100, Letter("k")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Move, 230, Letter("l")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 230, Letter("l")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 230, Letter("l")));
+
+        var entries = rig.Log.Entries.Where(entry => entry.Msg == "oskPointerApplied").ToList();
+        Assert.Equal(2, entries.Count);
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(LogLevel.Info, entry.Level);
+            Assert.Equal("osk", entry.Src);
+            Assert.Equal(["showId", "event", "focusChanged", "typed", "deleted", "close"], entry.Data!.Keys);
+        });
+        Assert.Equal(OskPointerKind.Move, entries[0].Data!["event"]);
+        Assert.Equal(OskPointerKind.Up, entries[1].Data!["event"]);
+        Assert.Equal(true, entries[1].Data!["typed"]);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Data is not null && entry.Data.Values.Any(value => value is "l" or "k"));
+    }
+
+    [Fact]
+    public void A_surface_that_throws_while_drawing_a_pointer_step_costs_only_that_message()
+    {
+        var rig = new Rig();
+        var surface = new PresentThrowingSurface();
+        var port = new WindowOskPort(surface, rig.Visibility, rig.Sink, rig.Posted.Add, () => 10_000, work => rig.Scheduled.Enqueue(work), rig.Log);
+        port.Show(ShowWeb(1));
+        rig.RunWindowThread();
+        surface.Throw = true;
+
+        surface.Raise(Mouse(OskPointerKind.Move, 100, Letter("k")));
+        surface.Raise(Mouse(OskPointerKind.Move, 230, Letter("l")));
+        surface.Throw = false;
+        surface.Raise(Mouse(OskPointerKind.Down, 230, Letter("w")));
+        surface.Raise(Mouse(OskPointerKind.Up, 230, Letter("w")));
+
+        Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskPointerFailed");
+        Assert.Equal([("netflix", "w")], rig.Sink.Typed);
+    }
+
+    private sealed class PresentThrowingSurface : IOskSurface
+    {
+        public bool Throw { get; set; }
+
+        public long Hwnd => WindowOskPortTests.Hwnd;
+
+        public void Reposition()
+        {
+        }
+
+        public void Present(OskView view)
+        {
+            if (Throw)
+            {
+                throw new InvalidOperationException("boom");
+            }
+        }
+
+        public string? LoadedFontFamily() => null;
+
+        public event global::System.Action<OskPointerEvent>? Pointer;
+
+        public void Raise(OskPointerEvent pointer) => Pointer?.Invoke(pointer);
     }
 
     // ── "Usuń", "Spacja", "123" and the variants row (ticket 8.5) ─────────────

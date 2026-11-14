@@ -302,10 +302,10 @@ public sealed partial class Orchestrator
     /// Jedyne miejsce, w którym powstaje <see cref="SetInputRouting"/>: zapamiętuje tryb wejścia, żeby
     /// <see cref="OnAction"/> wiedział, czy Actions należą do Shell (AD-8).
     /// </summary>
-    private SetInputRouting Route(InputMode mode, AppType? appType, PointerPolicy pointer)
+    private SetInputRouting Route(InputMode mode, AppType? appType, PointerPolicy pointer, long? clipHwnd = null)
     {
         _mode = mode;
-        return new SetInputRouting(NextCmdId(), mode, appType, pointer, NextEpoch());
+        return new SetInputRouting(NextCmdId(), mode, appType, pointer, NextEpoch(), clipHwnd);
     }
 
     /// <summary>Typ i polityka wskaźnika z rekordu <c>apps.json</c>, z których żyje routing i mapa routera (AD-11).</summary>
