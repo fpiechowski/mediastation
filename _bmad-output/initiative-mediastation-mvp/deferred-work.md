@@ -2506,3 +2506,30 @@ severity: low
 reason: `SendKey` Orchestratora (np. przy Home albo zamknięciu) i znak OSK mogą trafić do systemu w dowolnej kolejności i w odstępie poniżej 2 ms, czyli w warunku DW-247; odstęp 10 ms działa tylko wewnątrz `ForegroundTextSink`. Przy wyjściu teardown czeka kolejno do 10 s na każdą pompę, więc dwa zawieszone `SendInput` dają do 20 s, a `Join` z przekroczonym czasem nie zostawia wpisu. Decyzja razem ze wspólnym helperem pomp (DW-25): jeden wątek wstrzyknięć ze wspólnym odstępem albo zapisany brak kontraktu kolejności, wspólny budżet wyjścia i `warn` przy przekroczeniu.
 owner: epic-osk, wpis 8.11 (sweep, DW-25)
 status: open
+
+### DW-252: Przy zawieszonym rendererze każdy znak OSK dalej wychodzi jako ramka `Input.insertText`; po 2 s log mówi `timeout`, a po powrocie renderera wszystkie zaległe znaki wchodzą naraz.
+origin: niezależny przegląd 8.8 (Review 8.8, 2026-11-14 (auto); soczewka adversarial), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Hosts/Browser/BrowserHost.TextSink.cs (`InsertTextAsync`, `DeleteBackwardAsync`)
+source_spec: `epic-osk/tickets/story-osk-zamyka-sie-przy-kazdym-wyjsciu-a-nowy-dokument-dostaje-o-plan.md` (Independent review)
+severity: low
+reason: Termin 2 s kończy tylko czekanie na odpowiedź (po przeglądzie ramka zawsze wychodzi, bo anulowanie zapisu zrywało socket CDP), więc `textInsertDropped timeout` znaczy „niepotwierdzony”, nie „utracony”. Użytkownik, który nie widzi liter, naciska jeszcze raz, a odzyskany renderer wpisze wszystko w kolejności, z powtórzeniami. Decyzja AD-9 (bez bufora i ponowień): wstrzymanie nowych znaków, dopóki sesja ma niepotwierdzony znak starszy niż termin (powód `busy`), albo zapisana akceptacja duplikatów po zawieszeniu.
+owner: epic-osk, wpis 8.11 (sweep; decyzja Winstona w AD-9)
+status: open
+
+### DW-253: Brak testu integracyjnego prawdziwego `WindowOskPort` nad prawdziwym `Win32WindowManagerPort` z fałszywym `IWindowApi` i wyścigiem `Hide`/`OnShow` na dwóch wątkach.
+origin: niezależny przegląd 8.8 (Review 8.8, 2026-11-14 (auto); soczewka adversarial), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: tests/MediaStation.App.Tests/OskWindowHarnessTests.cs; tests/MediaStation.Core.Tests/WindowOskPortTests.cs, CommandRouterTests.cs
+source_spec: `epic-osk/tickets/story-osk-zamyka-sie-przy-kazdym-wyjsciu-a-nowy-dokument-dostaje-o-plan.md` (Independent review)
+severity: low
+reason: Kolejność `HideOsk` przed `ShowShell` (DW-231) i uścisk `closedThrough` pod `_gate` sprawdzają testy z fałszywym WindowManagerem albo z prawdziwym portem bez okna shella (`ShowShell` daje `WindowNotFound`), wykonywane synchronicznie. Test, który tego pilnuje naprawdę: `Show(n)` na osobnym wątku „UI” z opóźnieniem w `Present`, `Hide(n)` i `ShowShell` z drugiego, asercja na wywołaniach `IWindowApi` (SW_HIDE przed przywróceniem shella, brak `SetWindowPos(SHOW)` dla `n`). Plan 8.8 dopuszczał wewnętrzny konstruktor z `IWindowApi`.
+owner: epic-osk, wpis 8.11 (sweep)
+status: open
+
+### DW-254: Po Home albo przełączeniu i powrocie do aplikacji z polem, które zostało `activeElement`, host nie zna fokusu pola: `Keyboard` daje `noTextFocus`, dopóki fokus nie zejdzie z pola i nie wróci.
+origin: niezależny przegląd 8.8 (Review 8.8, 2026-11-14 (auto); soczewki edge-case-hunter i verification-gap), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: web/page/runtime/text-focus.ts (`focusout`, `focusin`, `flush`); src/MediaStation.Core/Orchestrator/Orchestrator.TextFocus.cs (pamięć `_textFocusApp`, kasowana przy każdym wyjściu z `Foreground`)
+source_spec: AD-7 („Utrata aktywacji okna nie jest faktem”, „Pamięć kasuje każde wyjście z `Foreground`”); `epic-osk/tickets/story-osk-zamyka-sie-przy-kazdym-wyjsciu-a-nowy-dokument-dostaje-o-plan.md` (Independent review)
+severity: low
+reason: Od 8.8 utrata aktywacji okna nie daje `false`, a powrót aktywacji nie daje `true` (AD-7), ale Orchestrator kasuje pamięć fokusu przy wyjściu z `Foreground`. Pole z fokusem przeżywa więc powrót bez faktu w hoście; przed 8.8 `false` i `true` przy aktywacji odtwarzały pamięć (i przez DW-109 otwierały OSK po powrocie, czego AD-7 chce uniknąć). AD-7 nazywa brak fokusu bezpiecznym kierunkiem, więc to nie błąd wbrew AD, tylko luka w regule: ponowne `true` po wznowieniu bez otwierania OSK (np. fakt, który tylko odtwarza pamięć) albo zapisana akceptacja. Przegląd 8.8 naprawił tylko część wewnątrz reguły: pole utracone bez `focusout` w oknie bez aktywacji daje teraz późne `false`, więc następne wejście w pole znów daje `true`. Zmiana reguły należy do Winstona.
+owner: epic-osk, wpis 8.11 (sweep; decyzja Winstona w AD-7)
+status: open

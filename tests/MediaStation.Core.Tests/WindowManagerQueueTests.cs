@@ -45,6 +45,20 @@ public class WindowManagerQueueTests
     }
 
     [Fact]
+    public void Count_by_kind_tells_window_commands_from_keyboard_requests_for_the_shutdown_entry()
+    {
+        var queue = new WindowManagerQueue();
+        queue.Enqueue(new ShowShell(1));
+        queue.Enqueue(Osk(show: true, 2));
+        queue.Enqueue(Osk(show: false, 2));
+        queue.Enqueue(new MinimizeWindow(3, 0x10));
+        queue.Enqueue(new ShowShell(4));
+
+        Assert.Equal((3, 2), queue.CountByKind());
+        Assert.Equal(5, queue.Count);
+    }
+
+    [Fact]
     public void Work_queued_while_draining_is_taken_by_the_same_drain_in_order()
     {
         var queue = new WindowManagerQueue();

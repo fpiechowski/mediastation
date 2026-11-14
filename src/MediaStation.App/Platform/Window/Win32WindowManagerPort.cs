@@ -179,9 +179,12 @@ internal sealed class Win32WindowManagerPort : IWindowManagerPort, IOskWindowVis
             }
         }
 
+        // Window commands only, as before the one queue (ticket 8.8); the keyboard visibility requests have their own count.
+        var (commands, oskRequests) = _queue.CountByKind();
         _log.Warn(WindowCommandExecutor.Src, "windowManagerShutdownTimeout", new Dictionary<string, object?>
         {
-            ["droppedCommands"] = _queue.Count,
+            ["droppedCommands"] = commands,
+            ["droppedOskRequests"] = oskRequests,
         });
     }
 

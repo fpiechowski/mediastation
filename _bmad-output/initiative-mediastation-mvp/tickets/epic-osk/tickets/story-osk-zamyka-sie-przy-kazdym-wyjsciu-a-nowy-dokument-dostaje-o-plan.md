@@ -203,3 +203,44 @@ Maszyna: ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-14, Build
 **Follow-up review recommended:** false (jeden patch o wadze medium, bez high).
 
 **Ryzyka resztkowe:** okno `foreground` bez wiedzy o polu (DW-250) i zaległość kolejki `ForegroundTextSink` (DW-249) zostają; autofokus Netflixa po reloadzie bywa spóźniony, wtedy OSK zostaje nad stroną bez pola do Back (przyjęte w AD-8); mignięcie przy podmianie pola przez stronę (AD-8); `CloseApp` nad aplikacją z otwartą OSK jest ignorowane, bo aplikacja jest w `Foreground`.
+
+## Independent review
+
+**Przebieg:** Review 8.8, 2026-11-14 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). `bmad-review`, pełny przegląd diffu `ae6fe40..a6c58b7` (bez wskazanych soczewek): adversarial, edge-case-hunter (z tym planem jako `claims`), verification-gap; structure i prose nie dotyczą (treść to kod). Sekcji przeglądu z budowy nie brałem za dowód. 25 ustaleń (adversarial 16, edge-case-hunter 8, verification-gap 1); po złączeniu tych samych ustaleń z kilku soczewek: 5 patch, 3 defer, 11 reject.
+
+**Patch**
+
+- adversarial, edge-case-hunter (twierdzenie z AD-7), verification-gap: `text-focus.ts` od 8.8 pomija `focusout` przy utracie aktywacji okna, a Chromium nie daje `focusout` dla pola zdjętego (`blur()`, usunięcie) w oknie bez aktywacji. Wtedy `focused` zostaje `true`, `false` nie idzie, a następne wejście w pole jest połykane jako powtórzenie (`focused === sent`): OSK nie otwiera się sama, `Keyboard` daje `noTextFocus`. Test z `hasFocus()` tego nie widział (kod nie czyta `hasFocus`, jsdom zawsze daje `focusout`). Poprawka zgodna z AD-7 („faktem jest zmiana pola w dokumencie, np. `blur()` z `onOskClosed` w ukrytym oknie”): `reconcile` po `osk{false}` (także gdy driver rzuci) i przy `focus` okna wysyła spóźnione `false`, gdy `activeElement` nie jest już polem; nigdy `true`. Testy: pole usunięte bez `focusout` i powrót aktywacji, powrót aktywacji z polem nadal `activeElement` (nic), `osk(false)` z driverem, który zdejmuje pole bez `focusout` albo rzuca. AD-7: opis stanu zbudowanego i zdanie o teście poprawione (reguła bez zmian).
+- adversarial, edge-case-hunter (dwa twierdzenia): termin 2 s szedł tokenem do całego `CdpSession.SendAsync`, także do `_sendGate.WaitAsync` i do zapisu `ClientWebSocket` (anulowanie zapisu zrywa socket, czyli całą sesję CDP; anulowanie czekania na bramkę gubi znak w środku słowa albo `keyUp` pary „Usuń” po zapisanym `rawKeyDown`). Odrzucenie z triażu budowy („obie ramki zapisane synchronicznie”) było prawdziwe tylko przy wolnej bramce. Poprawka: termin tylko na czekanie na odpowiedź (`WaitAsync(TextSendTimeout, _time)`), ramka zawsze wychodzi, spóźniony błąd obserwowany bez wpisu; opis terminu przepisany. Test: zapis trzymający bramkę, termin mija (dwa `timeout`), po zapisie obie połówki „Usuń” wychodzą, bez `textInsertFailed`.
+- adversarial, edge-case-hunter: `check-osk-netflix.ps1` krok 6c przy odmowie systemu (foreground lock) wołał `Stop-NotApplicable`, który kończy cały przebieg: kroki 7 i 8 (Gotowe/Back, prywatność, `oskWindowActivated`) nie biegły. Poprawka: „nie dotyczy” kroku (`$stepsNotApplicable`), przebieg idzie dalej, werdykt 2 tylko bez problemów (problem daje 1).
+- adversarial: krok 6b przy zamknięciu `textFocusLost` tylko notował, a werdykt PASS twierdził, że nowy dokument dostał `osk{active:true}`. Poprawka: to też „nie dotyczy” kroku 6b z powodem, więc przebieg bez pomiaru ponownego `osk` nie daje kodu 0.
+- adversarial: `windowManagerShutdownTimeout.droppedCommands` po jednej kolejce liczył też prośby o widoczność OSK. Poprawka: `WindowManagerQueue.CountByKind()`, wpis ma `droppedCommands` (jak przed 8.8) i `droppedOskRequests`; test.
+
+**Defer**
+
+- DW-252 (adversarial): przy zawieszonym rendererze znaki dalej wychodzą, `timeout` znaczy „niepotwierdzony”, a po powrocie renderera wszystko wchodzi naraz (z powtórzeniami użytkownika). Decyzja AD-9 (bez bufora i ponowień) dla Winstona, sweep 8.11.
+- DW-253 (adversarial): brak testu integracyjnego prawdziwego `WindowOskPort` nad prawdziwym `Win32WindowManagerPort` z fałszywym `IWindowApi` i wyścigiem `Hide`/`OnShow` na dwóch wątkach. Sweep 8.11.
+- DW-254 (edge-case-hunter): po Home i powrocie z polem, które zostało `activeElement`, host nie zna fokusu (AD-7: powrót aktywacji nie daje `true`, a pamięć kasuje wyjście z `Foreground`). AD-7 uznaje to za bezpieczny kierunek, więc zmiana reguły należy do Winstona; patch wyżej usuwa tylko połykanie następnego `true`.
+
+**Reject**
+
+- edge-case-hunter: `_runOnWindowThread` rzuca, więc `ShowItem` ginie bez `OskShowFailed` — dzieje się tylko po zamknięciu dispatchera WPF (wyjście aplikacji); wtedy routing nie ma znaczenia, a wpis `oskPortUnavailable` mówi, czemu komendy przepadły.
+- adversarial: `notVisible` zamyka OSK jak Back, a krótkie odpytywanie może nie zdążyć — tak każe macierz planu (`notVisible` to nieudane pokazanie, DW-233); `OnShow` prosi o pokazanie dopiero po `Present`, więc wątek okna wraca do pompy i wykonuje `SetWindowPos`; w dziennym logu UM760 (wszystkie przebiegi 2026-11-14, także ten przegląd) 0 wpisów `oskShowFailed`.
+- adversarial: w jednej kolejce odpytywanie `Show` opóźnia `ShowShell` — kolejność to cel wpisu (DW-231); `Hide` przed `OnShow` pomija pokazanie (`closedThrough`), więc opóźnienie zostaje tylko dla pokazania, o które już poproszono, i jest ograniczone czasem odpytywania.
+- adversarial: przy wyjściu `FailQueued` daje `OskShowFailed`, a port woła `Post` na zwolnionej pętli — `OrchestratorLoop.Post` po `Dispose` po prostu wraca (`OrchestratorLoop.cs:88`); zostaje jeden `warn` dla pokazania czekającego w chwili wyjścia, obok istniejącego `oskWindowShown Unexpected`.
+- adversarial: `Hide` woła WindowManagera pod `_gate`, a martwy port wykonuje `FailQueued` synchronicznie pod tą blokadą — niezmiennik zapisany w `IOskWindowVisibility` (`_post` i log nie blokują); ryzyko dotyczy przyszłej zmiany, nie dzisiejszego kodu.
+- adversarial: każde `false` zamyka OSK, więc remont pola (React) miga — reguła AD-8 „Utrata pola”, zmiana byłaby przebudową AD; na żywo 0 faktów `textFocus{false}` przy wpisywaniu (kroki 3, 4b).
+- adversarial: spóźnione `false` starego dokumentu po `PageSessionReady` zamyka OSK — AD-8 („Reload”) przyjmuje to jako bezpieczny kierunek; kontrola pokazuje to teraz jako „nie dotyczy” kroku 6b (patch wyżej).
+- adversarial: `CloseApp` nad aplikacją w `Foreground` jest ignorowane bez śladu — ślad jest: `OnStop` zwraca `Ignored` z powodem „stan Foreground nie pozwala na zatrzymanie” (`Orchestrator.Stop.cs:33`); odstępstwo od macierzy to decyzja (auto) z Implementation Notes, do listy decyzji odbioru epiki.
+- edge-case-hunter: `sent = false; flush()` przy powrocie aktywacji (ponowne `true`) — wbrew AD-7 („`focusin` po powrocie aktywacji nie daje `true`”), więc nie w tym wpisie; luka jest w DW-254.
+- adversarial: debounce `false` przed zamknięciem — jak remont pola: przebudowa reguły AD-8.
+- adversarial: numer generacji dokumentu w `PageTextFocusReported` — zmiana kontraktu wbrew AD-8 („Reload” przyjmuje spóźnione `false`); bez tego OSK nie zostaje zawieszona, a tylko się zamyka.
+
+**Weryfikacja po patchach (ran on UM760, 2026-11-14)**
+
+- `dotnet test` (bez otwartego Notatnika): 3482 z 3482 zielone w dwóch przebiegach pod rząd; we wcześniejszym przebiegu jeden test App.Tests był czerwony (nazwy nie złapałem, wyjście było przycięte), a potem App.Tests przeszły 4 razy osobno (41 z 41) i cały zestaw 2 razy. Patche nie dotykają App.Tests, więc to niestabilny test bez odtworzenia.
+- `web/`: lockfile bez zmian (bez `npm ci`); `npm run contracts` kod 0, `npm run typecheck` kod 0, `npm test` 52 pliki, 1977 testów, kod 0.
+- `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1` w Windows PowerShell 5.1 i w pwsh 7: kod 0; `check-osk-netflix.ps1` parsuje się w obu bez błędów.
+- `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained` (nowy `page\runtime.js`), potem `tools/check-osk-netflix.ps1`: VERDICT PASS, kod 0 (`osk-netflix-evidence-20261114-070414`). 6b: drugie `pageOskDelivered {active: true}` (`oskActiveDelivered` 1), OSK otwarta i widoczna, pole `input-active` bez ringu (`focusedByCheck` true, autofokus nie przyszedł); 6c: pulpit na wierzchu, `hasFocus` false, pole dalej `activeElement`, 0 faktów `textFocus`, OSK otwarta, clip zwolniony (cały ekran) i po powrocie znów okno OSK; Home 3 razy jak wcześniej; 0 `oskShowFailed`, 0 `textInsertDropped`, 0 `oskWindowActivated`.
+- `tools/check-netflix-dpad.ps1` z tego samego publishu: VERDICT PASS, kod 0, kroki 1-17 (`netflix-dpad-evidence-20261114-070654`), `problems` i `excluded` puste; krok 15 (`-EpisodePrompts`) bez przełącznika nie dotyczy, jak zawsze.
+- `check-netflix-pause.ps1` nie biegła (DW-166).

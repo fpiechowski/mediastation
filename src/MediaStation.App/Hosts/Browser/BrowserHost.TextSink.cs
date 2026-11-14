@@ -14,8 +14,10 @@ internal sealed partial class BrowserHost
     private const string InsertTextMethod = "Input.insertText";
 
     /// <summary>
-    /// How long a character or a deletion waits for the reply of the page (ticket 8.8, DW-237). After it the wait is cancelled and the character is logged as
-    /// unconfirmed (<c>timeout</c>); the CDP frame may already have been written, so a renderer that recovers may still apply it.
+    /// How long a character or a deletion waits for the reply of the page (ticket 8.8, DW-237). After it the host stops waiting and logs the character as
+    /// unconfirmed (<c>timeout</c>). The deadline never reaches the send itself: cancelling a WebSocket write aborts the socket (the whole CDP session), and
+    /// cancelling the wait for the session's send gate would drop one character in the middle of a word or the <c>keyUp</c> half of a deletion. So the frame
+    /// is always written, and a renderer that recovers may still apply it.
     /// </summary>
     private static readonly TimeSpan TextSendTimeout = TimeSpan.FromSeconds(2);
 
@@ -63,13 +65,15 @@ internal sealed partial class BrowserHost
     /// <summary>The task never ends with an exception, because nobody observes it; the CDP error text stays out of the log (it comes from the browser). It stops waiting after <see cref="TextSendTimeout"/>.</summary>
     private async Task InsertTextAsync(string appId, CdpSession cdp, string text)
     {
-        using var deadline = new CancellationTokenSource(TextSendTimeout, _time);
+        Task? send = null;
         try
         {
-            await cdp.SendAsync(InsertTextMethod, new Dictionary<string, object?> { ["text"] = text }, deadline.Token).ConfigureAwait(false);
+            send = cdp.SendAsync(InsertTextMethod, new Dictionary<string, object?> { ["text"] = text });
+            await send.WaitAsync(TextSendTimeout, _time).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        catch (TimeoutException) when (send is { IsCompleted: false })
         {
+            ObserveLate(send);
             DropText(appId, "timeout");
         }
         catch (Exception ex) when (ex is CdpException or OperationCanceledException)
@@ -125,16 +129,18 @@ internal sealed partial class BrowserHost
     /// <summary>The async body runs synchronously up to the first <c>await</c>, so both sends start before the caller returns. Never ends with an exception.</summary>
     private async Task DeleteBackwardAsync(string appId, CdpSession cdp, TrustedKeyDef key)
     {
-        // One deadline for the pair: the two halves are one deletion.
-        using var deadline = new CancellationTokenSource(TextSendTimeout, _time);
+        // One deadline for the pair: the two halves are one deletion, and both are always written (see TextSendTimeout).
+        Task? pair = null;
         try
         {
-            var down = cdp.SendAsync(DispatchKeyMethod, KeyDownParameters(key), deadline.Token);
-            var up = cdp.SendAsync(DispatchKeyMethod, KeyUpParameters(key), deadline.Token);
-            await Task.WhenAll(down, up).ConfigureAwait(false);
+            var down = cdp.SendAsync(DispatchKeyMethod, KeyDownParameters(key));
+            var up = cdp.SendAsync(DispatchKeyMethod, KeyUpParameters(key));
+            pair = Task.WhenAll(down, up);
+            await pair.WaitAsync(TextSendTimeout, _time).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        catch (TimeoutException) when (pair is { IsCompleted: false })
         {
+            ObserveLate(pair);
             DropText(appId, "timeout");
         }
         catch (Exception ex) when (ex is CdpException or OperationCanceledException)
@@ -146,6 +152,14 @@ internal sealed partial class BrowserHost
             _log.Warn(Src, "textInsertFailed", new Dictionary<string, object?> { ["appId"] = appId, ["error"] = ex.GetType().Name });
         }
     }
+
+    /// <summary>A send the host stopped waiting for still ends some time; its fault (a session closed later) is the timeout already logged, not a new entry.</summary>
+    private static void ObserveLate(Task send) =>
+        _ = send.ContinueWith(
+            static task => _ = task.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
     private void DropText(string appId, string reason) =>
         _log.Warn(Src, "textInsertDropped", new Dictionary<string, object?>

@@ -42,10 +42,12 @@
       6b. a new document with the keyboard open (ticket 8.8, DW-112 part two): the same address is opened again, the host sends `osk{active:true}` to the new
          document (a second `pageOskDelivered {active: true}`), the keyboard stays open and the field is `input-active` (the check focuses the field when the late
          autofocus of Netflix did not); a `false`
-         of the old document that got through would close it with `textFocusLost` (AD-8), which the step records as a measurement.
+         of the old document that got through would close it with `textFocusLost` (AD-8): a safe direction, but then the resend was not measured, so the step
+         is not applicable for that run and the run goes on.
       6c. a foreign window on top with the keyboard open (ticket 8.8, AD-7 "Utrata aktywacji okna nie jest faktem", AD-15): the desktop window takes the
          foreground, the page's `focusout` of the field comes with the field still `document.activeElement`, so no `textFocus false` reaches the host and the
-         keyboard stays open; the foreground goes back to Edge and the field is still `input-active`.
+         keyboard stays open; the foreground goes back to Edge and the field is still `input-active`. When the system refuses to put the desktop on top
+         (foreground lock), the step is not applicable and the run goes on with steps 7 and 8.
       7. results: /search?q=<letter>, the panel opens by OK on the field; "Gotowe" (down 3, right 2, OK) closes it with the ring on the first result and the field
          blurred; again, Back closes it the same way.
       8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex, the marker is nowhere in the app log or the evidence.
@@ -53,7 +55,8 @@
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\osk-netflix-evidence-<ts>`; the screenshots show the field, so they stay outside the repo.
 
     Exit code: 0 = every step passed. 1 = FAIL: at least one problem. 2 = not applicable, with the reason (login, `limit`, the profile gate, a held
-    `foreground.lock`, no page state, a missing build); then the measurements of the Netflix field go to the epic's acceptance (DW-222).
+    `foreground.lock`, no page state, a missing build, or a step 6b/6c not measured while the rest ran without a problem); then the measurements of the
+    Netflix field go to the epic's acceptance (DW-222).
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1
@@ -144,6 +147,8 @@ $MOUSEEVENTF_LEFTUP = 4
 $problems = New-Object System.Collections.Generic.List[string]
 $script:currentStep = 'setup'
 $script:notApplicable = ''
+# Steps that could not be measured while the run went on (6b, 6c): the verdict is then 2, unless a problem makes it 1.
+$stepsNotApplicable = New-Object System.Collections.Generic.List[string]
 $script:app = $null
 $app = $null
 $runIds = New-Object System.Collections.Generic.List[int]
@@ -812,9 +817,10 @@ try {
     $activeAfter = Get-OskPageActiveCount
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'reload-open'; settled = $settled; hellos = $hellos; oskActiveDelivered = ($activeAfter - $activeBefore); closedReason = $closeReason; windowVisible = (Get-WindowVisible) })
     if ($closedAfter -gt $closedBefore) {
-        # The `false` of the old document got through before `pagehide` (AD-8, "Utrata pola"): a safe direction and a measurement, not a failure.
+        # The `false` of the old document got through before `pagehide` (AD-8, "Utrata pola"): a safe direction, not a failure, but the resend was not measured.
         Note "${label}: the keyboard closed with reason '$closeReason' on the new document (the check expects a second osk{active:true} instead when the reason is not textFocusLost)"
         if ($closeReason -cne 'textFocusLost') { Problem "${label}: the keyboard closed with reason '$closeReason' on a new document" }
+        else { $stepsNotApplicable.Add("6b: a false of the old document closed the keyboard with textFocusLost before the new one, so the second osk{active:true} was not measured") }
     }
     else {
         if ($activeAfter -le $activeBefore) { Problem "${label}: no second pageOskDelivered {active: true} within 15 s of the new document" }
@@ -872,8 +878,10 @@ try {
     [void]$native::SetForegroundWindow($native::GetShellWindow())
     $foreign = Wait-For -Seconds 4 -Condition { (Get-Foreground).hwnd -ne $window.ToInt64() }
     if (-not $foreign) {
+        # The foreground stayed with Edge, so the run goes on to steps 7 and 8; the verdict says that 6c was not measured.
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window'; foreignOnTop = $false })
-        Stop-NotApplicable "${label}: the system refused to put a foreign window on top (foreground lock), so a foreign window with the keyboard open was not measured"
+        Note "${label}: the system refused to put a foreign window on top (foreground lock); step 6c is not applicable, the run goes on"
+        $stepsNotApplicable.Add("6c: the system refused to put a foreign window on top (foreground lock), so a foreign window with the keyboard open was not measured")
     }
     else {
         Start-Sleep -Milliseconds 2500
@@ -1018,6 +1026,12 @@ if ($problems.Count -gt 0) {
 if ($script:notApplicable.Length -gt 0) {
     Write-Host ('VERDICT not applicable: ' + $script:notApplicable) -ForegroundColor Yellow
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 2; notApplicable = $script:notApplicable })
+    exit 2
+}
+if ($stepsNotApplicable.Count -gt 0) {
+    # Every other step passed; the PASS sentence below would claim what these steps did not measure.
+    Write-Host ('VERDICT not applicable: every other step passed, but ' + ($stepsNotApplicable -join '; ')) -ForegroundColor Yellow
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 2; stepsNotApplicable = @($stepsNotApplicable) })
     exit 2
 }
 Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the cursor stopped on the edge of the window, followed the keys, clicked and deleted without activating anything and a click outside was swallowed, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, a new document with the keyboard open got osk{active:true} again and the keyboard stayed open, no end of the field was reported while it typed, a foreign window on top changed nothing, Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green

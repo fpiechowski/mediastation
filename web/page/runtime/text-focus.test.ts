@@ -81,6 +81,7 @@ describe('watchTextFocus: fakt', () => {
     expect(addEventListener.mock.calls.map(([type, , options]) => [type, options])).toEqual([
       ['focusin', true],
       ['focusout', true],
+      ['focus', true],
     ]);
   });
 
@@ -169,14 +170,68 @@ describe('watchTextFocus: fakt', () => {
     expect(send.mock.calls).toEqual([[true], [false]]);
   });
 
-  it('blur() sends false also when the document has no window focus', () => {
+  // Chromium fires no `focusout` for a field that leaves `activeElement` while the window has no activation; removing the field does the same here.
+  const loseWithoutFocusout = (input: HTMLElement): void => {
+    const seen = vi.fn();
+    window.addEventListener('focusout', seen, true);
+    input.remove();
+    window.removeEventListener('focusout', seen, true);
+    expect(seen).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(input);
+  };
+
+  it('a field lost without focusout while the window is inactive sends false when the window gets its activation back', () => {
     const { send } = watch();
     const input = add('<input type="text">');
     input.focus();
-    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    loseWithoutFocusout(input);
+    expect(send.mock.calls).toEqual([[true]]);
 
-    input.blur();
-    hasFocus.mockRestore();
+    window.dispatchEvent(new FocusEvent('focus'));
+    expect(send.mock.calls).toEqual([[true], [false]]);
+
+    // The next field is a new fact again, not swallowed as a repeat of the old `true`.
+    add('<input type="search">').focus();
+    expect(send.mock.calls).toEqual([[true], [false], [true]]);
+  });
+
+  it('regained activation with the field still activeElement sends nothing', () => {
+    const { send } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+
+    window.dispatchEvent(new FocusEvent('focus'));
+    input.dispatchEvent(new FocusEvent('focus'));
+
+    expect(send.mock.calls).toEqual([[true]]);
+  });
+
+  it('osk(false) whose driver drops the field without focusout sends false at once', () => {
+    const { send, watcher } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    watcher.osk(true);
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+
+    watcher.osk(false, () => loseWithoutFocusout(input));
+
+    expect(send.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('osk(false) whose driver throws still notices the lost field, and the error goes on', () => {
+    const { send, watcher } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    watcher.osk(true);
+
+    expect(() =>
+      watcher.osk(false, () => {
+        input.remove();
+        throw new Error('driver');
+      }),
+    ).toThrow('driver');
 
     expect(send.mock.calls).toEqual([[true], [false]]);
   });

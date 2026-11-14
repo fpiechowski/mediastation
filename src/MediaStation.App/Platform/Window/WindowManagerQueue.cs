@@ -22,6 +22,25 @@ internal sealed class WindowManagerQueue
     /// <summary>Number of queued items of both kinds.</summary>
     public int Count => _items.Count;
 
+    /// <summary>Queued window commands and keyboard visibility requests, counted apart (a snapshot, for the shutdown entry).</summary>
+    public (int Commands, int OskRequests) CountByKind()
+    {
+        int commands = 0, osk = 0;
+        foreach (var work in _items)
+        {
+            if (work.Command is not null)
+            {
+                commands++;
+            }
+            else
+            {
+                osk++;
+            }
+        }
+
+        return (commands, osk);
+    }
+
     public void Enqueue(WindowCommand command) => _items.Enqueue(new WindowManagerWork(command, null));
 
     public void Enqueue(OskVisibilityRequest request) => _items.Enqueue(new WindowManagerWork(null, request));
