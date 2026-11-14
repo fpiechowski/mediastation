@@ -25,6 +25,17 @@ internal sealed partial class BrowserHost
         ["ArrowRight"] = new("ArrowRight", "ArrowRight", 39, null),
     };
 
+    /// <summary>
+    /// Part of the key list that belongs to the on-screen keyboard (AD-1, ticket 8.5): "Usuń" is a <c>Backspace</c> sent by the host on a call of
+    /// <see cref="MediaStation.Core.Ports.IWebTextSink.DeleteBackward"/>, never on the request of a page. It is a separate dictionary from <see cref="TrustedKeys"/>
+    /// and only <c>DeleteBackward</c> (<c>BrowserHost.TextSink.cs</c>) reads it: <see cref="OnTrustedKey"/> sees the page part alone, so a page asking for
+    /// <c>Backspace</c> is <c>trustedKeyRejected</c>. Moving a key between the two parts is an amendment of AD-1.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, TrustedKeyDef> OskKeys = new Dictionary<string, TrustedKeyDef>(StringComparer.Ordinal)
+    {
+        ["Backspace"] = new("Backspace", "Backspace", 8, null),
+    };
+
     /// <summary>Wartość spoza listy zostaje poza logiem, bo pochodzi ze strony. Bez bufora, ponawiania i Eventu.</summary>
     private void OnTrustedKey(Session session, PageTrustedKey request)
     {

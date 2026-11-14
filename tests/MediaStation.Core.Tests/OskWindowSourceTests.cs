@@ -96,6 +96,9 @@ public partial class OskWindowSourceTests
     [InlineData("colors.surface", "OskSurfaceColor")]
     [InlineData("colors.surface-2", "OskKeyColor")]
     [InlineData("colors.text", "OskTextColor")]
+    [InlineData("colors.text-2", "OskText2Color")]
+    [InlineData("colors.text-3", "OskText3Color")]
+    [InlineData("colors.line", "OskLineColor")]
     [InlineData("colors.focus", "OskFocusColor")]
     [InlineData("colors.focus-ink", "OskFocusInkColor")]
     public void Color_tokens_equal_the_design_frontmatter_as_argb(string token, string key)
@@ -111,6 +114,9 @@ public partial class OskWindowSourceTests
         Assert.Equal("{StaticResource OskSurfaceColor}", (string)dictionary["OskSurface"].Attribute("Color")!);
         Assert.Equal("{StaticResource OskKeyColor}", (string)dictionary["OskKey"].Attribute("Color")!);
         Assert.Equal("{StaticResource OskFocusColor}", (string)dictionary["OskFocus"].Attribute("Color")!);
+        Assert.Equal("{StaticResource OskText2Color}", (string)dictionary["OskText2"].Attribute("Color")!);
+        Assert.Equal("{StaticResource OskText3Color}", (string)dictionary["OskText3"].Attribute("Color")!);
+        Assert.Equal("{StaticResource OskLineColor}", (string)dictionary["OskLine"].Attribute("Color")!);
 
         // components.focus-pill: focus fill, focus-ink text and icon.
         var pill = DesignTokens();
@@ -120,6 +126,23 @@ public partial class OskWindowSourceTests
         Assert.Equal("OskFocus", StyleSetter(dictionary, "OskKeyFocusedStyle", "Background"));
         Assert.Equal("OskFocusInk", StyleSetter(dictionary, "OskLabelFocusedStyle", "Foreground"));
         Assert.Equal("OskFocusInk", StyleSetter(dictionary, "OskIconFocusedStyle", "Fill"));
+        Assert.Equal("OskFocusInk", StyleSetter(dictionary, "OskStrokeIconFocusedStyle", "Stroke"));
+        Assert.Equal("OskFocusInk", StyleSetter(dictionary, "OskVariantMarkFocusedStyle", "Fill"));
+    }
+
+    [Fact]
+    public void The_special_keys_the_variants_mark_and_the_pressed_source_key_use_text_2_text_3_and_line()
+    {
+        var dictionary = Dictionary();
+
+        // DESIGN.md: text-3 is the variants mark, line is the separator of the row; the mockup colors "Spacja" text-2 and the key a row came from line.
+        Assert.Equal("OskText3", StyleSetter(dictionary, "OskVariantMarkStyle", "Fill"));
+        Assert.Equal("OskText2", StyleSetter(dictionary, "OskMutedLabelStyle", "Foreground"));
+        Assert.Equal("OskText2", StyleSetter(dictionary, "OskStrokeIconMutedStyle", "Stroke"));
+        Assert.Equal("OskLine", StyleSetter(dictionary, "OskKeySourceStyle", "Background"));
+        Assert.Equal("OskText", StyleSetter(dictionary, "OskStrokeIconStyle", "Stroke"));
+        Assert.Equal("{colors.text-3}", DesignTokens()["components.osk-key.variantMark"]);
+        Assert.Contains("{StaticResource OskLine}", File.ReadAllText(AppFile("Shell", "OskWindow.xaml")), StringComparison.Ordinal);
     }
 
     private static string StyleSetter(Dictionary<string, XElement> dictionary, string style, string property)
@@ -171,20 +194,53 @@ public partial class OskWindowSourceTests
         Assert.Equal(Number(dictionary, "OskStageHeight"), double.Parse(Regex.Match(main, @"STAGE_HEIGHT = (\d+)").Groups[1].Value, CultureInfo.InvariantCulture));
         Assert.Equal(Number(dictionary, "OskStageWidth") - (2 * Pixels(tokens["spacing.gutter"])), Number(dictionary, "OskPanelWidth"));
 
-        // The mockup: padding, four rows of keys and three gaps (key-netflix-search-osk.html).
+        // The mockup: padding, four rows of keys and three gaps (key-netflix-search-osk.html); both layers have the same four rows.
         var padding = Pixels(tokens["spacing.5"]);
         var gap = Pixels(tokens["spacing.2"]);
         var rows = OskPanelModel.Rows.Count;
+        Assert.Equal(rows, OskPanelModel.SymbolLayerRows.Count);
         Assert.Equal((2 * padding) + (rows * Number(dictionary, "OskKeyHeight")) + ((rows - 1) * gap), Number(dictionary, "OskPanelHeight"));
 
         // The widths that the focus moves are computed with (OskPanelModel) are the ones that are drawn.
         Assert.Equal(OskPanelModel.KeyWidth, Number(dictionary, "OskKeyWidth"));
+        Assert.Equal(OskPanelModel.ActionKeyWidth, Number(dictionary, "OskActionKeyWidth"));
+        Assert.Equal(OskPanelModel.SpaceKeyWidth, Number(dictionary, "OskSpaceKeyWidth"));
         Assert.Equal(OskPanelModel.DoneKeyWidth, Number(dictionary, "OskDoneKeyWidth"));
         Assert.Equal(OskPanelModel.KeyGap, gap);
 
-        // The widest row fits inside the panel.
-        var widest = OskPanelModel.Rows.Max(row => row.Sum(key => key.Kind == OskKeyKind.Done ? OskPanelModel.DoneKeyWidth : OskPanelModel.KeyWidth) + ((row.Count - 1) * gap));
+        // The widest row of either layer fits inside the panel.
+        var widest = new[] { OskLayer.Letters, OskLayer.Symbols }
+            .SelectMany(OskPanelModel.RowsOf)
+            .Max(row => row.Sum(key => key.Width) + ((row.Count - 1) * gap));
         Assert.True(widest <= Number(dictionary, "OskPanelWidth") - (2 * padding));
+    }
+
+    [Fact]
+    public void The_variants_row_is_one_key_row_12_of_padding_a_2_separator_and_4_of_margin_over_the_gap_of_the_rows()
+    {
+        var tokens = DesignTokens();
+        var dictionary = Dictionary();
+        var gap = Pixels(tokens["spacing.2"]);
+
+        // The mockup (.row.variants: padding-bottom 12, border-bottom 2, margin-bottom 4, and the 12 gap of the column) makes 56 + 12 + 2 + 4 + 12 = 86.
+        Assert.Equal(Number(dictionary, "OskKeyHeight") + gap + 2 + 4 + gap, Number(dictionary, "OskVariantsRowHeight"));
+        Assert.Equal($"0,0,0,{gap.ToString(CultureInfo.InvariantCulture)}", dictionary["OskVariantsPadding"].Value.Trim());
+        Assert.Equal($"0,0,0,{(4 + gap).ToString(CultureInfo.InvariantCulture)}", dictionary["OskVariantsMargin"].Value.Trim());
+        Assert.Equal("0,0,0,2", dictionary["OskSeparatorThickness"].Value.Trim());
+        Assert.Equal(7, Number(dictionary, "OskVariantMarkSize"));
+        Assert.Equal("0,10,18,0", dictionary["OskVariantMarkMargin"].Value.Trim());
+    }
+
+    [Fact]
+    public void The_window_grows_by_the_variants_row_upward_from_the_same_bottom_edge()
+    {
+        var dictionary = Dictionary();
+        var closed = OskPlacement.Compute(1920, 1080, 1920, 1080, 112, 54, 1696, Number(dictionary, "OskPanelHeight"));
+        var open = OskPlacement.Compute(1920, 1080, 1920, 1080, 112, 54, 1696, Number(dictionary, "OskPanelHeight") + Number(dictionary, "OskVariantsRowHeight"));
+
+        Assert.Equal(closed.Top + closed.Height, open.Top + open.Height, 6);
+        Assert.Equal(Number(dictionary, "OskVariantsRowHeight"), open.Height - closed.Height, 6);
+        Assert.Equal(closed.Width, open.Width);
     }
 
     [Fact]
@@ -285,9 +341,45 @@ public partial class OskWindowSourceTests
         Assert.Contains("PInvoke.WM_NCACTIVATE", chrome, StringComparison.Ordinal);
         Assert.Contains("PInvoke.WM_SETFOCUS", chrome, StringComparison.Ordinal);
 
-        // Every control the window builds is not focusable: the borders and the text of the keys, and the icon.
-        Assert.Equal(3, Regex.Matches(code, @"Focusable = false").Count);
+        // Every control the window builds is not focusable: the borders and the text of the keys, the icon and the variants mark.
+        Assert.Equal(4, Regex.Matches(code, @"Focusable = false").Count);
         Assert.Contains("Focusable=\"False\"", window, StringComparison.Ordinal);
+    }
+
+    // ── AD-1: the sources that may call DeleteBackward ───────────────────────
+
+    private static string WithoutComments(string text)
+    {
+        text = Regex.Replace(text, @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+        return Regex.Replace(text, @"//[^\r\n]*", string.Empty);
+    }
+
+    /// <summary>
+    /// AD-1: <c>IWebTextSink.DeleteBackward</c> (the <c>Backspace</c> of "Usuń") is called only by the code of the keyboard window: files of
+    /// <c>Platform/Window/*Osk*</c> and <c>Shell/Osk*</c>; never by the hosts or the Core, so a page cannot reach it.
+    /// </summary>
+    [Fact]
+    public void Delete_backward_is_called_only_from_the_code_of_the_keyboard_window()
+    {
+        var src = Path.Combine(RepoRoot(), "src");
+        var allowed = new[]
+        {
+            Path.Combine(src, "MediaStation.App", "Platform", "Window"),
+            Path.Combine(src, "MediaStation.App", "Shell"),
+        };
+        var callers = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(f => Regex.IsMatch(WithoutComments(File.ReadAllText(f)), @"\.DeleteBackward\("))
+            .ToList();
+
+        Assert.NotEmpty(callers);
+        Assert.All(callers, file =>
+        {
+            Assert.Contains(allowed, dir => string.Equals(Path.GetDirectoryName(file), dir, StringComparison.OrdinalIgnoreCase));
+            Assert.Contains("Osk", Path.GetFileName(file), StringComparison.Ordinal);
+        });
+        Assert.Contains(callers, file => Path.GetFileName(file) == "WindowOskPort.cs");
     }
 
     [Fact]

@@ -5,38 +5,110 @@ using MediaStation.Core.Contracts;
 
 namespace MediaStation.App.Shell;
 
+/// <summary>The layer of the panel that is drawn: the letters, or "123" with the digits and <c>@ . _ -</c>.</summary>
+public enum OskLayer
+{
+    /// <summary>The QWERTY letters (the layer of every show).</summary>
+    Letters,
+
+    /// <summary>The digits and <c>@ . _ -</c>, reached with the "123" key and left with "abc".</summary>
+    Symbols,
+}
+
 /// <summary>What a key of the panel does when it is pressed.</summary>
 public enum OskKeyKind
 {
-    /// <summary>A letter: OK types it.</summary>
+    /// <summary>A letter: OK types it, long OK opens its variants row when it has one.</summary>
     Letter,
+
+    /// <summary>A digit or <c>@ . _ -</c>: OK types it, long OK does nothing.</summary>
+    Symbol,
+
+    /// <summary>"Usuń": OK deletes the character before the caret.</summary>
+    Delete,
+
+    /// <summary>"Spacja": OK types a space.</summary>
+    Space,
+
+    /// <summary>"123" on the letters layer and "abc" on the other: OK switches the layer.</summary>
+    Layer,
 
     /// <summary>"Gotowe": OK closes the keyboard.</summary>
     Done,
+
+    /// <summary>A key of the variants row: OK types it and closes the row.</summary>
+    Variant,
 }
 
 /// <summary>
-/// One key of the panel layout. <see cref="Text"/> is the typed character for a <see cref="OskKeyKind.Letter"/> and <c>null</c> for the others;
-/// <see cref="Row"/> and <see cref="Column"/> place it in <see cref="OskPanelModel.Rows"/>. <see cref="CenterX"/> is the distance of its center from the
+/// One key of the panel layout. <see cref="Text"/> is the typed character for a <see cref="OskKeyKind.Letter"/>, <see cref="OskKeyKind.Symbol"/> and
+/// <see cref="OskKeyKind.Variant"/> and <c>null</c> for the others; <see cref="Row"/> and <see cref="Column"/> place it in the rows of its
+/// <see cref="Layer"/> (a variant sits in row <see cref="OskPanelModel.VariantsRow"/>, above them). <see cref="CenterX"/> is the distance of its center from the
 /// center of the panel in layout units (the geometry of the mockup: a row is centered), which is what vertical focus moves compare.
 /// </summary>
-public sealed record OskKey(OskKeyKind Kind, string? Text, int Row, int Column, double CenterX);
+public sealed record OskKey(OskKeyKind Kind, string? Text, int Row, int Column, double CenterX, OskLayer Layer = OskLayer.Letters)
+{
+    /// <summary>Width of the key in layout units (mockup: <c>--key-w</c>, <c>.key.wide</c>, <c>.key.space</c>, <c>.key.done</c>).</summary>
+    public double Width => OskPanelModel.WidthOf(Kind);
 
-/// <summary>What one Action did to the panel: <see cref="Text"/> to type, a close request, or only a move of the key focus.</summary>
-public readonly record struct OskStep(bool FocusChanged, string? Text, OskCloseKey? Close)
+    /// <summary>Whether long OK on the key opens a variants row (the mark of the variants, DESIGN <c>osk-key</c>).</summary>
+    public bool HasVariants => Kind == OskKeyKind.Letter && Text is { } letter && OskVariants.For(letter).Count > 0;
+}
+
+/// <summary>
+/// What one Action did to the panel: <see cref="Text"/> to type, a character to <see cref="Delete"/>, a close request, or only a move of the key focus.
+/// <see cref="FocusChanged"/> is also set when the layer or the variants row changed, because each of those moves the focus to another key.
+/// </summary>
+public readonly record struct OskStep(bool FocusChanged, string? Text, OskCloseKey? Close, bool Delete = false)
 {
     public static OskStep Nothing => default;
 }
 
 /// <summary>
-/// The key layout and the focus of the on-screen keyboard panel (AD-9, DESIGN <c>osk-key</c>), without any WPF type, so tests link it. Ticket 8.4 has
-/// the QWERTY letters and "Gotowe"; "Usuń", "Spacja", "123" and the variants row come with ticket 8.5. The focus is one key (the <c>focus-pill</c>); a move
-/// at an edge stays, and a vertical move picks the key whose center is closest to where the focus came from horizontally.
+/// What the window draws: the layer, the key with the focus (the <c>focus-pill</c>) and, with a variants row open, its keys and the key they came from. No
+/// text of the field is in it, only the layout (AD-9, AD-13).
+/// </summary>
+public sealed record OskView(OskLayer Layer, OskKey Focus, IReadOnlyList<OskKey> Variants, OskKey? Source)
+{
+    /// <summary>Whether the variants row is open.</summary>
+    public bool VariantsOpen => Variants.Count > 0;
+}
+
+/// <summary>The Polish variants of a letter of the keyboard (EXPERIENCE, OSK 4): <c>a c e l n o s z</c> have them, the other keys do not.</summary>
+public static class OskVariants
+{
+    private static readonly Dictionary<string, IReadOnlyList<string>> Table = new(StringComparer.Ordinal)
+    {
+        ["a"] = ["ą"],
+        ["c"] = ["ć"],
+        ["e"] = ["ę"],
+        ["l"] = ["ł"],
+        ["n"] = ["ń"],
+        ["o"] = ["ó"],
+        ["s"] = ["ś"],
+        ["z"] = ["ź", "ż"],
+    };
+
+    /// <summary>The variants of <paramref name="letter"/>, in the order they are drawn; empty when it has none.</summary>
+    public static IReadOnlyList<string> For(string letter) => Table.TryGetValue(letter, out var variants) ? variants : [];
+}
+
+/// <summary>
+/// The key layout and the focus of the on-screen keyboard panel (AD-9, DESIGN <c>osk-key</c>), without any WPF type, so tests link it. Two layers (letters,
+/// "123"), the special keys "Usuń", "Spacja", the layer key and "Gotowe", and the variants row are all state of this model; the window only draws it. The focus
+/// is one key (the <c>focus-pill</c>); a move at an edge stays, and a vertical move picks the key whose center is closest to where the focus came from
+/// horizontally.
 /// </summary>
 public sealed class OskPanelModel
 {
     /// <summary>Width of a letter key in layout units (mockup <c>--key-w</c>).</summary>
     public const double KeyWidth = 128;
+
+    /// <summary>Width of "Usuń" and of the layer key in layout units (mockup <c>.key.wide</c>).</summary>
+    public const double ActionKeyWidth = 200;
+
+    /// <summary>Width of "Spacja" in layout units (mockup <c>.key.space</c>).</summary>
+    public const double SpaceKeyWidth = 904;
 
     /// <summary>Width of the "Gotowe" key in layout units (mockup <c>.key.done</c>).</summary>
     public const double DoneKeyWidth = 260;
@@ -44,28 +116,61 @@ public sealed class OskPanelModel
     /// <summary>Gap between keys in layout units (mockup <c>--key-gap</c>).</summary>
     public const double KeyGap = 12;
 
+    /// <summary>The <see cref="OskKey.Row"/> of the keys of the variants row, which is above the rows of the layer.</summary>
+    public const int VariantsRow = -1;
+
     private static readonly string[] LetterRows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+    private static readonly string[] SymbolRows = ["1234567890", "@._-"];
+    private static readonly IReadOnlyList<IReadOnlyList<OskKey>> LettersLayer = BuildLayer(OskLayer.Letters);
+    private static readonly IReadOnlyList<IReadOnlyList<OskKey>> SymbolsLayer = BuildLayer(OskLayer.Symbols);
 
     private double _anchorX;
+    private IReadOnlyList<OskKey> _variants = [];
+    private OskKey? _source;
 
-    /// <summary>The rows of the panel, top to bottom; the last holds "Gotowe" only.</summary>
-    public static IReadOnlyList<IReadOnlyList<OskKey>> Rows { get; } = BuildRows();
+    /// <summary>The rows of the letters layer, top to bottom: three of letters (the last with "Usuń") and the row of "123", "Spacja" and "Gotowe".</summary>
+    public static IReadOnlyList<IReadOnlyList<OskKey>> Rows => LettersLayer;
+
+    /// <summary>The rows of the "123" layer, top to bottom: digits, <c>@ . _ -</c>, "Usuń" alone and the row of "abc", "Spacja" and "Gotowe".</summary>
+    public static IReadOnlyList<IReadOnlyList<OskKey>> SymbolLayerRows => SymbolsLayer;
 
     /// <summary>The key with the focus.</summary>
-    public OskKey Focus { get; private set; } = Rows[0][0];
+    public OskKey Focus { get; private set; } = LettersLayer[0][0];
+
+    /// <summary>The layer that is drawn.</summary>
+    public OskLayer Layer { get; private set; } = OskLayer.Letters;
+
+    /// <summary>What the window draws now.</summary>
+    public OskView View => new(Layer, Focus, _variants, _source);
 
     public OskPanelModel() => Reset();
 
-    /// <summary>The focus goes to the first letter (<c>q</c>), the state of every show of the keyboard.</summary>
+    /// <summary>The rows of <paramref name="layer"/>.</summary>
+    public static IReadOnlyList<IReadOnlyList<OskKey>> RowsOf(OskLayer layer) => layer == OskLayer.Letters ? LettersLayer : SymbolsLayer;
+
+    /// <summary>Width of a key of <paramref name="kind"/> in layout units.</summary>
+    public static double WidthOf(OskKeyKind kind) => kind switch
+    {
+        OskKeyKind.Delete or OskKeyKind.Layer => ActionKeyWidth,
+        OskKeyKind.Space => SpaceKeyWidth,
+        OskKeyKind.Done => DoneKeyWidth,
+        _ => KeyWidth,
+    };
+
+    /// <summary>The letters layer with the focus on the first letter (<c>q</c>) and no variants row, the state of every show of the keyboard.</summary>
     public void Reset()
     {
-        Focus = Rows[0][0];
+        Layer = OskLayer.Letters;
+        _variants = [];
+        _source = null;
+        Focus = LettersLayer[0][0];
         _anchorX = Focus.CenterX;
     }
 
     /// <summary>
-    /// Applies one Action of the <c>osk</c> mode: arrows (<c>press</c>, <c>repeat</c>) move the focus, OK <c>press</c> types the letter or closes on "Gotowe",
-    /// Back <c>press</c> asks to close. OK <c>long</c> does nothing here (the variants row is ticket 8.5), and so does everything else.
+    /// Applies one Action of the <c>osk</c> mode: arrows (<c>press</c>, <c>repeat</c>) move the focus, OK <c>press</c> types, deletes, switches the layer or closes
+    /// on "Gotowe", or types a variant and closes the row; OK <c>long</c> on a letter with variants opens the row (the letter is not typed); Back <c>press</c>
+    /// closes the row, or without one asks to close the keyboard. Everything else does nothing.
     /// </summary>
     public OskStep Apply(Action action)
     {
@@ -77,19 +182,73 @@ public sealed class OskPanelModel
                 when action.Phase is ActionPhase.Press or ActionPhase.Repeat:
                 return Move(action.Kind);
             case ActionKind.Ok when action.Phase == ActionPhase.Press:
-                return Focus.Kind == OskKeyKind.Done
-                    ? new OskStep(false, null, OskCloseKey.Done)
-                    : new OskStep(false, Focus.Text, null);
+                return Press();
+            case ActionKind.Ok when action.Phase == ActionPhase.Long:
+                return OpenVariants();
             case ActionKind.Back when action.Phase == ActionPhase.Press:
-                return new OskStep(false, null, OskCloseKey.Back);
+                return _source is not null ? CloseVariants(null) : new OskStep(false, null, OskCloseKey.Back);
             default:
                 return OskStep.Nothing;
         }
     }
 
+    private OskStep Press()
+    {
+        switch (Focus.Kind)
+        {
+            case OskKeyKind.Done:
+                return new OskStep(false, null, OskCloseKey.Done);
+            case OskKeyKind.Delete:
+                return new OskStep(false, null, null, Delete: true);
+            case OskKeyKind.Space:
+                return new OskStep(false, " ", null);
+            case OskKeyKind.Layer:
+                Layer = Layer == OskLayer.Letters ? OskLayer.Symbols : OskLayer.Letters;
+                Focus = RowsOf(Layer)[^1][0];
+                _anchorX = Focus.CenterX;
+                return new OskStep(true, null, null);
+            case OskKeyKind.Variant:
+                return CloseVariants(Focus.Text);
+            default:
+                return new OskStep(false, Focus.Text, null);
+        }
+    }
+
+    private OskStep OpenVariants()
+    {
+        if (_source is not null || !Focus.HasVariants)
+        {
+            return OskStep.Nothing;
+        }
+
+        // Every variant stands in the column of the key it came from, the next ones one key step to the right (the mockup).
+        _source = Focus;
+        _variants = OskVariants.For(Focus.Text!)
+            .Select((variant, index) => new OskKey(OskKeyKind.Variant, variant, VariantsRow, index, Focus.CenterX + (index * (KeyWidth + KeyGap)), Layer))
+            .ToList();
+        Focus = _variants[0];
+        return new OskStep(true, null, null);
+    }
+
+    /// <summary>Closes the variants row; the focus goes back to the key it was opened on. <paramref name="text"/> is the variant that was chosen, or <c>null</c> for Back.</summary>
+    private OskStep CloseVariants(string? text)
+    {
+        Focus = _source!;
+        _anchorX = Focus.CenterX;
+        _source = null;
+        _variants = [];
+        return new OskStep(true, text, null);
+    }
+
     private OskStep Move(ActionKind direction)
     {
-        var row = Rows[Focus.Row];
+        if (_source is not null)
+        {
+            return MoveInVariants(direction);
+        }
+
+        var rows = RowsOf(Layer);
+        var row = rows[Focus.Row];
         OskKey target;
         switch (direction)
         {
@@ -105,12 +264,12 @@ public sealed class OskPanelModel
                 break;
             default:
                 var next = Focus.Row + (direction == ActionKind.Up ? -1 : 1);
-                if (next < 0 || next >= Rows.Count)
+                if (next < 0 || next >= rows.Count)
                 {
                     return OskStep.Nothing;
                 }
 
-                target = Rows[next].MinBy(key => Math.Abs(key.CenterX - _anchorX))!;
+                target = rows[next].MinBy(key => Math.Abs(key.CenterX - _anchorX))!;
                 break;
         }
 
@@ -118,24 +277,63 @@ public sealed class OskPanelModel
         return new OskStep(true, null, null);
     }
 
-    private static List<IReadOnlyList<OskKey>> BuildRows()
+    /// <summary>In the variants row only left and right move; the focus stays at the ends and up and down do nothing.</summary>
+    private OskStep MoveInVariants(ActionKind direction)
     {
-        var rows = new List<IReadOnlyList<OskKey>>();
-        for (var r = 0; r < LetterRows.Length; r++)
+        if (direction is not (ActionKind.Left or ActionKind.Right))
         {
-            var letters = LetterRows[r];
-            var rowWidth = (letters.Length * KeyWidth) + ((letters.Length - 1) * KeyGap);
-            var keys = new List<OskKey>();
-            for (var c = 0; c < letters.Length; c++)
-            {
-                var center = (c * (KeyWidth + KeyGap)) + (KeyWidth / 2) - (rowWidth / 2);
-                keys.Add(new OskKey(OskKeyKind.Letter, letters[c].ToString(), r, c, center));
-            }
-
-            rows.Add(keys);
+            return OskStep.Nothing;
         }
 
-        rows.Add([new OskKey(OskKeyKind.Done, null, LetterRows.Length, 0, 0)]);
+        var column = Focus.Column + (direction == ActionKind.Left ? -1 : 1);
+        if (column < 0 || column >= _variants.Count)
+        {
+            return OskStep.Nothing;
+        }
+
+        Focus = _variants[column];
+        return new OskStep(true, null, null);
+    }
+
+    private static List<IReadOnlyList<OskKey>> BuildLayer(OskLayer layer)
+    {
+        var letters = layer == OskLayer.Letters;
+        var rows = new List<IReadOnlyList<OskKey>>();
+        var characters = letters ? LetterRows : SymbolRows;
+        for (var r = 0; r < characters.Length; r++)
+        {
+            var kinds = characters[r].Select(c => (Kind: letters ? OskKeyKind.Letter : OskKeyKind.Symbol, Text: (string?)c.ToString())).ToList();
+            if (letters && r == characters.Length - 1)
+            {
+                kinds.Add((OskKeyKind.Delete, null));
+            }
+
+            rows.Add(Place(layer, r, kinds));
+        }
+
+        // "Usuń" of the digits layer stands alone below the symbols, so both layers have four rows and the same window height.
+        if (!letters)
+        {
+            rows.Add(Place(layer, rows.Count, [(OskKeyKind.Delete, null)]));
+        }
+
+        rows.Add(Place(layer, rows.Count, [(OskKeyKind.Layer, null), (OskKeyKind.Space, null), (OskKeyKind.Done, null)]));
         return rows;
+    }
+
+    /// <summary>Puts the keys in one centered row: each key has the width of its kind and the keys are <see cref="KeyGap"/> apart.</summary>
+    private static List<OskKey> Place(OskLayer layer, int row, IReadOnlyList<(OskKeyKind Kind, string? Text)> keys)
+    {
+        var rowWidth = keys.Sum(key => WidthOf(key.Kind)) + ((keys.Count - 1) * KeyGap);
+        var placed = new List<OskKey>();
+        var left = -rowWidth / 2;
+        for (var c = 0; c < keys.Count; c++)
+        {
+            var width = WidthOf(keys[c].Kind);
+            placed.Add(new OskKey(keys[c].Kind, keys[c].Text, row, c, left + (width / 2), layer));
+            left += width + KeyGap;
+        }
+
+        return placed;
     }
 }

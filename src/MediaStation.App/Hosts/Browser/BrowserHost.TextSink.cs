@@ -71,6 +71,64 @@ internal sealed partial class BrowserHost
         }
     }
 
+    /// <summary>
+    /// "Usuń" of the on-screen keyboard (AD-1, AD-9; ticket 8.5): a <c>Backspace</c> key pair (<c>rawKeyDown</c> + <c>keyUp</c>, VK 8, no text, no commands, no
+    /// modifiers) to the focused field of the app's page. Both halves start synchronously on the caller's thread, on the session's channel, with no
+    /// <c>await</c> between them, so the order of characters and deletions in the field is the order of calls. A missing session or channel and a failed send
+    /// are one <c>warn</c> <c>textInsertDropped</c> without any text, like a character. It reads only <see cref="OskKeys"/>, never the page part of the key list,
+    /// and shares no sending code with the <c>trustedKey</c> request of a page (<see cref="OnTrustedKey"/>): the page cannot reach it.
+    /// </summary>
+    public void DeleteBackward(string appId)
+    {
+        ArgumentNullException.ThrowIfNull(appId);
+
+        try
+        {
+            Session? session;
+            lock (_gate)
+            {
+                _sessions.TryGetValue(appId, out session);
+            }
+
+            if (session is null)
+            {
+                DropText(appId, "noSession");
+                return;
+            }
+
+            if (session.Channel is not { } cdp)
+            {
+                DropText(appId, "noChannel");
+                return;
+            }
+
+            _ = DeleteBackwardAsync(appId, cdp, OskKeys["Backspace"]);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Warn(Src, "textInsertFailed", new Dictionary<string, object?> { ["appId"] = appId, ["error"] = ex.GetType().Name });
+        }
+    }
+
+    /// <summary>The async body runs synchronously up to the first <c>await</c>, so both sends start before the caller returns. Never ends with an exception.</summary>
+    private async Task DeleteBackwardAsync(string appId, CdpSession cdp, TrustedKeyDef key)
+    {
+        try
+        {
+            var down = cdp.SendAsync(DispatchKeyMethod, KeyDownParameters(key));
+            var up = cdp.SendAsync(DispatchKeyMethod, KeyUpParameters(key));
+            await Task.WhenAll(down, up).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is CdpException or OperationCanceledException)
+        {
+            DropText(appId, "sendFailed");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Warn(Src, "textInsertFailed", new Dictionary<string, object?> { ["appId"] = appId, ["error"] = ex.GetType().Name });
+        }
+    }
+
     private void DropText(string appId, string reason) =>
         _log.Warn(Src, "textInsertDropped", new Dictionary<string, object?>
         {

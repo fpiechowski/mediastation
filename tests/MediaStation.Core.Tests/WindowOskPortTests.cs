@@ -24,7 +24,7 @@ public class WindowOskPortTests
 
         public void Reposition() => Calls.Add("reposition");
 
-        public void Present(OskKey focus) => Calls.Add($"present:{(focus.Kind == OskKeyKind.Done ? "done" : focus.Text)}");
+        public void Present(OskView view) => Calls.Add($"present:{Name(view.Focus)}");
 
         public string? LoadedFontFamily() => Font;
     }
@@ -46,14 +46,32 @@ public class WindowOskPortTests
         }
     }
 
+    /// <summary>What a key is called in the calls of the fake: its character, or the name of the special key.</summary>
+    private static string Name(OskKey key) => key.Kind switch
+    {
+        OskKeyKind.Done => "done",
+        OskKeyKind.Delete => "delete",
+        OskKeyKind.Space => "space",
+        OskKeyKind.Layer => "layer",
+        _ => key.Text!,
+    };
+
     private sealed class FakeSink(List<string> order) : IWebTextSink
     {
         public List<(string AppId, string Text)> Typed { get; } = [];
+
+        public List<string> Deleted { get; } = [];
 
         public void InsertText(string appId, string text)
         {
             order.Add($"type:{appId}");
             Typed.Add((appId, text));
+        }
+
+        public void DeleteBackward(string appId)
+        {
+            order.Add($"delete:{appId}");
+            Deleted.Add(appId);
         }
     }
 
@@ -99,6 +117,9 @@ public class WindowOskPortTests
     private static ShowOsk ShowWeb(long showId = 1, string appId = "netflix") => new(100 + showId, OskTarget.Web(appId), showId);
 
     private static SendOskAction Send(long showId, Action action) => new(200, showId, action);
+
+    /// <summary>From the first letter to "Gotowe": three rows down land on "123" (the nearest key), two keys to the right are "Spacja" and "Gotowe".</summary>
+    private static readonly ActionKind[] DoneWalk = [ActionKind.Down, ActionKind.Down, ActionKind.Down, ActionKind.Right, ActionKind.Right];
 
     // ── Threading and order ──────────────────────────────────────────────────
 
@@ -264,9 +285,9 @@ public class WindowOskPortTests
     {
         var rig = new Rig();
         rig.Port.Show(ShowWeb(5));
-        for (var i = 0; i < 3; i++)
+        foreach (var key in DoneWalk)
         {
-            rig.Port.Deliver(Send(5, Act(ActionKind.Down)));
+            rig.Port.Deliver(Send(5, Act(key)));
         }
 
         rig.Port.Deliver(Send(5, Act(ActionKind.Ok)));
@@ -325,7 +346,7 @@ public class WindowOskPortTests
         var applied = rig.Log.Entries.Where(entry => entry.Msg == "oskActionApplied").ToList();
 
         Assert.Equal(3, applied.Count);
-        Assert.All(applied, entry => Assert.Equal(["showId", "kind", "phase", "focusChanged", "typed", "close"], entry.Data!.Keys));
+        Assert.All(applied, entry => Assert.Equal(["showId", "kind", "phase", "focusChanged", "typed", "deleted", "close"], entry.Data!.Keys));
         Assert.Equal([true, false, false], applied.Select(entry => (bool)entry.Data!["focusChanged"]!));
         Assert.Equal([false, true, false], applied.Select(entry => (bool)entry.Data!["typed"]!));
         Assert.Equal([null, null, OskCloseKey.Back], applied.Select(entry => (OskCloseKey?)entry.Data!["close"]));
@@ -379,7 +400,7 @@ public class WindowOskPortTests
         {
         }
 
-        public void Present(OskKey focus)
+        public void Present(OskView view)
         {
         }
 
@@ -398,7 +419,7 @@ public class WindowOskPortTests
             }
         }
 
-        public void Present(OskKey focus)
+        public void Present(OskView view)
         {
             if (!inReposition)
             {
@@ -407,6 +428,168 @@ public class WindowOskPortTests
         }
 
         public string? LoadedFontFamily() => null;
+    }
+
+    // ── "Usuń", "Spacja", "123" and the variants row (ticket 8.5) ─────────────
+
+    /// <summary>From the first letter to "Usuń": two rows down land on z, then seven keys to the right (m is the sixth, "Usuń" the seventh).</summary>
+    private static readonly ActionKind[] DeleteWalk = [ActionKind.Down, ActionKind.Down, .. Enumerable.Repeat(ActionKind.Right, 7)];
+
+    private static void Deliver(Rig rig, long showId, params ActionKind[] keys)
+    {
+        foreach (var key in keys)
+        {
+            rig.Port.Deliver(Send(showId, Act(key)));
+        }
+    }
+
+    [Fact]
+    public void Ok_on_delete_calls_delete_backward_of_the_target_app_once_and_types_nothing()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb(1, "netflix"));
+        Deliver(rig, 1, [.. DeleteWalk, ActionKind.Ok]);
+        rig.RunWindowThread();
+
+        Assert.Equal(["netflix"], rig.Sink.Deleted);
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Empty(rig.Posted);
+        var last = rig.Log.Entries.Last(entry => entry.Msg == "oskActionApplied");
+        Assert.Equal(true, last.Data!["deleted"]);
+        Assert.Equal(false, last.Data["typed"]);
+    }
+
+    [Fact]
+    public void A_character_a_deletion_and_a_character_reach_the_sink_in_the_order_of_the_actions()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb(1, "netflix"));
+        Deliver(rig, 1, ActionKind.Ok);
+        Deliver(rig, 1, [.. DeleteWalk, ActionKind.Ok, ActionKind.Left, ActionKind.Ok]);
+        rig.RunWindowThread();
+
+        Assert.Equal(["type:netflix", "delete:netflix", "type:netflix"], rig.Order.Where(entry => !entry.StartsWith("visibility", StringComparison.Ordinal)));
+        Assert.Equal(["q", "m"], rig.Sink.Typed.Select(typed => typed.Text));
+    }
+
+    [Fact]
+    public void Ok_on_delete_with_a_foreground_target_sends_nothing_and_warns_without_text()
+    {
+        var rig = new Rig();
+        rig.Port.Show(new ShowOsk(1, OskTarget.Foreground(0x1234), 1));
+        Deliver(rig, 1, [.. DeleteWalk, ActionKind.Ok]);
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.Sink.Deleted);
+        Assert.Empty(rig.Sink.Typed);
+        var dropped = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
+        Assert.Equal(LogLevel.Warn, dropped.Level);
+        Assert.Equal(["showId", "reason"], dropped.Data!.Keys);
+        Assert.Equal("noSink", dropped.Data["reason"]);
+    }
+
+    [Fact]
+    public void An_action_of_another_show_id_a_stale_one_and_one_after_hide_do_not_delete()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb(2));
+        Deliver(rig, 2, DeleteWalk);
+        rig.RunWindowThread();
+
+        // The last key of the walk puts the focus on "Usuń"; only the OK is judged here.
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok)));
+        rig.RunWindowThread();
+        rig.Now = 10_000 + ActionAge.MaxMs + 1;
+        rig.Port.Deliver(Send(2, Act(ActionKind.Ok, ts: 10_000)));
+        rig.RunWindowThread();
+        rig.Now = 10_000;
+        rig.Port.Hide(new HideOsk(300, 2));
+        rig.Port.Deliver(Send(2, Act(ActionKind.Ok)));
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.Sink.Deleted);
+        Assert.Equal(
+            [OskDropReasons.StaleShowId, OskDropReasons.Stale, OskDropReasons.Closed],
+            rig.Log.Entries.Where(entry => entry.Msg == "oskActionDropped").Select(entry => (string)entry.Data!["reason"]!));
+    }
+
+    [Fact]
+    public void Ok_on_space_types_one_space_through_the_text_sink()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb(1, "netflix"));
+        Deliver(rig, 1, ActionKind.Down, ActionKind.Down, ActionKind.Down, ActionKind.Right, ActionKind.Ok);
+        rig.RunWindowThread();
+
+        Assert.Equal([("netflix", " ")], rig.Sink.Typed);
+        Assert.Empty(rig.Sink.Deleted);
+    }
+
+    [Fact]
+    public void Ok_on_the_layer_key_redraws_without_typing_and_a_symbol_is_typed_as_a_character()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb(1, "netflix"));
+        Deliver(rig, 1, ActionKind.Down, ActionKind.Down, ActionKind.Down, ActionKind.Ok);
+        rig.RunWindowThread();
+
+        Assert.Equal("present:layer", rig.Surface.Calls[^1]);
+        Assert.Empty(rig.Sink.Typed);
+
+        Deliver(rig, 1, ActionKind.Up, ActionKind.Up, ActionKind.Up, ActionKind.Ok);
+        rig.RunWindowThread();
+
+        Assert.Equal([("netflix", "1")], rig.Sink.Typed);
+    }
+
+    [Fact]
+    public void Long_ok_opens_the_variants_row_without_typing_ok_types_the_variant_and_back_closes_the_row_without_a_close_request()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb(7, "netflix"));
+        rig.Port.Deliver(Send(7, Act(ActionKind.Down)));
+        rig.Port.Deliver(Send(7, Act(ActionKind.Ok, ActionPhase.Long)));
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Equal("present:ą", rig.Surface.Calls[^1]);
+        Assert.Empty(rig.Posted);
+
+        // Back with the row open: the row closes, the focus is on a again, and nothing is typed or asked to close.
+        rig.Port.Deliver(Send(7, Act(ActionKind.Back)));
+        rig.RunWindowThread();
+        Assert.Equal("present:a", rig.Surface.Calls[^1]);
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Sink.Typed);
+
+        rig.Port.Deliver(Send(7, Act(ActionKind.Ok, ActionPhase.Long)));
+        rig.Port.Deliver(Send(7, Act(ActionKind.Ok)));
+        rig.RunWindowThread();
+        Assert.Equal([("netflix", "ą")], rig.Sink.Typed);
+        Assert.Equal("present:a", rig.Surface.Calls[^1]);
+
+        // Now there is no row, so Back asks to close the keyboard.
+        rig.Port.Deliver(Send(7, Act(ActionKind.Back)));
+        rig.RunWindowThread();
+        Assert.Equal([new OskCloseRequested(7, OskCloseKey.Back)], rig.Posted);
+    }
+
+    [Fact]
+    public void No_log_entry_holds_a_variant_a_space_or_the_word_of_a_deletion()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb(1, "netflix"));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Down)));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok, ActionPhase.Long)));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok)));
+        rig.RunWindowThread();
+
+        Assert.Equal([("netflix", "ą")], rig.Sink.Typed);
+        Assert.All(
+            rig.Log.Entries,
+            entry => Assert.All(
+                entry.Data?.Values ?? [],
+                value => Assert.False(value is string text && (text.Contains('ą', StringComparison.Ordinal) || text == "a"))));
     }
 
     // ── Failure ──────────────────────────────────────────────────────────────
@@ -453,5 +636,7 @@ public class WindowOskPortTests
     private sealed class ThrowingSink : IWebTextSink
     {
         public void InsertText(string appId, string text) => throw new InvalidOperationException("boom");
+
+        public void DeleteBackward(string appId) => throw new InvalidOperationException("boom");
     }
 }

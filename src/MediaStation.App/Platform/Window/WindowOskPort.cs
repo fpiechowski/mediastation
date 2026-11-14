@@ -25,8 +25,11 @@ internal interface IOskSurface
     /// </summary>
     void Reposition();
 
-    /// <summary>Draws the panel with the focus on <paramref name="focus"/> (the <c>focus-pill</c>).</summary>
-    void Present(OskKey focus);
+    /// <summary>
+    /// Draws the panel as <paramref name="view"/> says: its layer, the key with the focus (the <c>focus-pill</c>) and the variants row when one is open. Opening or
+    /// closing the row changes the height of the window, which grows upward so the panel does not move down (AD-9).
+    /// </summary>
+    void Present(OskView view);
 
     /// <summary>The font family WPF loaded for the panel (not the one asked for), or <c>null</c> when it cannot be told.</summary>
     string? LoadedFontFamily();
@@ -182,7 +185,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         try
         {
             _surface.Reposition();
-            _surface.Present(_panel.Focus);
+            _surface.Present(_panel.View);
         }
         catch
         {
@@ -268,16 +271,22 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
             ["phase"] = command.Action.Phase,
             ["focusChanged"] = step.FocusChanged,
             ["typed"] = step.Text is not null,
+            ["deleted"] = step.Delete,
             ["close"] = step.Close,
         });
         if (step.FocusChanged)
         {
-            _surface.Present(_panel.Focus);
+            _surface.Present(_panel.View);
         }
 
         if (step.Text is { } text)
         {
             Type(command.ShowId, text);
+        }
+
+        if (step.Delete)
+        {
+            Delete(command.ShowId);
         }
 
         if (step.Close is { } key)
@@ -288,8 +297,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     }
 
     /// <summary>
-    /// One character to the target. A <c>web</c> target goes through the text sink (CDP <c>Input.insertText</c>); a <c>foreground</c> target has no sink
-    /// before ticket 8.7, so the character is dropped with a <c>warn</c> without it (AD-9).
+    /// One character (a letter, a symbol, a space or a variant) to the target. A <c>web</c> target goes through the text sink (CDP <c>Input.insertText</c>); a
+    /// <c>foreground</c> target has no sink before ticket 8.7, so the character is dropped with a <c>warn</c> without it (AD-9).
     /// </summary>
     private void Type(long showId, string text)
     {
@@ -299,12 +308,30 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
             return;
         }
 
+        DropNoSink(showId);
+    }
+
+    /// <summary>
+    /// "Usuń" to the target. Only here is <see cref="IWebTextSink.DeleteBackward"/> called (AD-1), and only for an Action the panel took (the current
+    /// <c>showId</c>, fresh, before <see cref="HideOsk"/>) while the target is <c>web</c>; a <c>foreground</c> target sends nothing before ticket 8.7 (AD-9).
+    /// </summary>
+    private void Delete(long showId)
+    {
+        if (_target is { Kind: OskTargetKind.Web, AppId: { } appId })
+        {
+            _textSink.DeleteBackward(appId);
+            return;
+        }
+
+        DropNoSink(showId);
+    }
+
+    private void DropNoSink(long showId) =>
         _log.Warn(Src, "oskTextDropped", new Dictionary<string, object?>
         {
             ["showId"] = showId,
             ["reason"] = "noSink",
         });
-    }
 
     private abstract record Item
     {
