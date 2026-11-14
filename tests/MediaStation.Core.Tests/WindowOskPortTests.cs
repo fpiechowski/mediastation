@@ -1,6 +1,7 @@
 using MediaStation.App.Platform.Window;
 using MediaStation.App.Shell;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Ports;
 
@@ -570,25 +571,235 @@ public class WindowOskPortTests
         Assert.Equal("noSink", dropped.Data["reason"]);
     }
 
-    [Fact]
-    public void No_log_entry_of_the_port_holds_the_typed_character()
+    /// <summary>
+    /// A word with a variant (long OK), a delete and a space, as D-pad Actions from the three device classes. Starting from <c>q</c>: down to <c>a</c>, long OK
+    /// opens <c>ą</c>, OK types it; down to <c>z</c>, OK; long OK, right to <c>ż</c>, OK; right twice to <c>c</c>, OK; down to "Spacja", OK; up to <c>c</c>,
+    /// left to <c>x</c>, OK; right six times to "Usuń", OK. The result is <c>ązżc </c>.
+    /// </summary>
+    private static readonly (ActionKind Kind, ActionPhase Phase)[] WordScript =
+    [
+        (ActionKind.Down, ActionPhase.Press),
+        (ActionKind.Ok, ActionPhase.Long),
+        (ActionKind.Ok, ActionPhase.Press),
+        (ActionKind.Down, ActionPhase.Press),
+        (ActionKind.Ok, ActionPhase.Press),
+        (ActionKind.Ok, ActionPhase.Long),
+        (ActionKind.Right, ActionPhase.Press),
+        (ActionKind.Ok, ActionPhase.Press),
+        (ActionKind.Right, ActionPhase.Press),
+        (ActionKind.Right, ActionPhase.Repeat),
+        (ActionKind.Ok, ActionPhase.Press),
+        (ActionKind.Down, ActionPhase.Press),
+        (ActionKind.Ok, ActionPhase.Press),
+        (ActionKind.Up, ActionPhase.Press),
+        (ActionKind.Left, ActionPhase.Press),
+        (ActionKind.Ok, ActionPhase.Press),
+        (ActionKind.Right, ActionPhase.Press),
+        (ActionKind.Right, ActionPhase.Press),
+        (ActionKind.Right, ActionPhase.Repeat),
+        (ActionKind.Right, ActionPhase.Press),
+        (ActionKind.Right, ActionPhase.Press),
+        (ActionKind.Right, ActionPhase.Press),
+        (ActionKind.Ok, ActionPhase.Press),
+    ];
+
+    private const string WordTyped = "ązżc ";
+
+    /// <summary>The text a reader of the log gets by walking a fresh panel (it starts on <c>q</c>) through <paramref name="steps"/>.</summary>
+    private static string Replay(IEnumerable<(ActionKind Kind, ActionPhase Phase)> steps)
+    {
+        var model = new OskPanelModel();
+        var text = new global::System.Text.StringBuilder();
+        foreach (var (kind, phase) in steps)
+        {
+            var step = model.Apply(new Action(kind, phase, ActionSource.Remote, 0));
+            if (step.Text is not null)
+            {
+                text.Append(step.Text);
+            }
+
+            if (step.Delete && text.Length > 0)
+            {
+                text.Length--;
+            }
+        }
+
+        return text.ToString();
+    }
+
+    private static readonly ActionKind[] PanelKinds = [ActionKind.Up, ActionKind.Down, ActionKind.Left, ActionKind.Right, ActionKind.Ok, ActionKind.Back];
+
+    /// <summary>The <c>(kind, phase)</c> pairs the shared log holds for the panel: <c>action</c> entries of the panel keys and <c>oskActionApplied</c> entries that still carry them.</summary>
+    private static List<(ActionKind Kind, ActionPhase Phase)> KindsInLog(IEnumerable<LogEntry> entries) => entries
+        .Where(entry => (entry.Msg == "action" && entry.Data?["kind"] is ActionKind kind && PanelKinds.Contains(kind))
+            || (entry.Msg == "oskActionApplied" && entry.Data!.ContainsKey("kind")))
+        .Select(entry => ((ActionKind)entry.Data!["kind"]!, (ActionPhase)entry.Data["phase"]!))
+        .ToList();
+
+    /// <summary>Runs <see cref="WordScript"/> through the real sink and the real port on one log, with the routing already in <c>osk</c>.</summary>
+    private static (Rig Rig, List<IOrchestratorMessage> Posted) TypeTheWordThroughTheSink()
     {
         var rig = new Rig();
+        var posted = new List<IOrchestratorMessage>();
+        var routing = new InputRoutingState();
+        Assert.True(routing.Apply(new SetInputRouting(1, InputMode.Osk, null, PointerPolicy.Blocked, 1)));
+        var sink = new OrchestratorActionSink(rig.Log, posted.Add, routing);
         rig.Port.Show(ShowWeb());
-        foreach (var key in new[] { ActionKind.Right, ActionKind.Right, ActionKind.Right })
+        rig.RunWindowThread();
+
+        var sources = new[] { ActionSource.Remote, ActionSource.Keyboard, ActionSource.Gamepad };
+        for (var i = 0; i < WordScript.Length; i++)
         {
-            rig.Port.Deliver(Send(1, Act(key)));
-            rig.Port.Deliver(Send(1, Act(ActionKind.Ok)));
+            var (kind, phase) = WordScript[i];
+            sink.Deliver(new Action(kind, phase, sources[i % sources.Length], 10_000 + i));
+        }
+
+        foreach (var action in posted.OfType<Action>())
+        {
+            rig.Port.Deliver(Send(1, action));
         }
 
         rig.RunWindowThread();
+        return (rig, posted);
+    }
 
-        Assert.Equal(["w", "e", "r"], rig.Sink.Typed.Select(typed => typed.Text));
-        Assert.All(
-            rig.Log.Entries,
-            entry => Assert.All(
+    [Fact]
+    public void The_typed_word_cannot_be_replayed_from_the_log_of_the_sink_and_the_port_in_osk_mode()
+    {
+        var (rig, posted) = TypeTheWordThroughTheSink();
+
+        // The sink wrote the word to the field, and every Action reached the Orchestrator queue.
+        Assert.Equal(WordScript, posted.OfType<Action>().Select(action => (action.Kind, action.Phase)));
+        Assert.Equal(WordTyped, TypedText(rig));
+
+        // The log of the run holds no direction or key, so the walk of the panel from "q" gives nothing of the word.
+        var kindsInLog = KindsInLog(rig.Log.Entries);
+        Assert.True(kindsInLog.Count == 0, $"the log still holds {kindsInLog.Count} (kind, phase) pairs that replay as \"{Replay(kindsInLog)}\"");
+        Assert.NotEqual(WordTyped, Replay(kindsInLog));
+    }
+
+    [Fact]
+    public void Every_entry_of_the_port_in_a_whole_run_holds_only_the_fields_of_the_allowed_list()
+    {
+        var (rig, _) = TypeTheWordThroughTheSink();
+
+        // Show, a rejected Action (a stale show), a pointer step and the hide, so every entry of the port is in the log.
+        rig.Port.Deliver(Send(99, Act(ActionKind.Ok)));
+        rig.Surface.Raise(Mouse(OskPointerKind.Move, 100, Letter("k")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Move, 100, Letter("j")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Letter("j")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, Letter("j")));
+        rig.Port.Hide(new HideOsk(300, 1));
+        rig.RunWindowThread();
+
+        var allowed = new Dictionary<string, string[]>
+        {
+            ["oskPanelShown"] = ["showId", "targetKind", "appId", "hwnd"],
+            ["oskActionApplied"] = ["showId", "focusChanged", "typed", "deleted", "close"],
+            ["oskActionDropped"] = ["showId", "reason"],
+            ["oskPointerApplied"] = ["showId", "event", "focusChanged", "typed", "deleted", "close"],
+            ["oskPanelHidden"] = ["showId"],
+            ["oskFont"] = ["requested", "loaded", "error"],
+        };
+        var seen = new HashSet<string>();
+        var t0 = new DateTimeOffset(2026, 11, 14, 12, 0, 0, TimeSpan.Zero);
+        foreach (var entry in rig.Log.Entries.Where(entry => entry.Src == WindowOskPort.Src))
+        {
+            var data = global::System.Text.Json.JsonDocument
+                .Parse(JsonLinesLog.Format(t0, entry.Level, entry.Src, entry.Msg, entry.Data, null))
+                .RootElement.GetProperty("data");
+            var names = data.EnumerateObject().Select(property => property.Name).ToArray();
+            Assert.True(allowed.TryGetValue(entry.Msg, out var fields), $"unexpected entry {entry.Msg}");
+            Assert.All(names, name => Assert.Contains(name, fields!));
+            Assert.DoesNotContain("kind", names);
+            Assert.DoesNotContain("phase", names);
+            Assert.DoesNotContain("key", names);
+            Assert.DoesNotContain("text", names);
+
+            // No value of an entry is a typed character either (the replacement of the old single-character assertion).
+            Assert.All(
                 entry.Data?.Values ?? [],
-                value => Assert.False(value is string text && text is "w" or "e" or "r")));
+                value => Assert.False(value is string text && (text.Length == 1 || text == WordTyped)));
+            seen.Add(entry.Msg);
+        }
+
+        Assert.Contains("oskPanelShown", seen);
+        Assert.Contains("oskActionApplied", seen);
+        Assert.Contains("oskActionDropped", seen);
+        Assert.Contains("oskPointerApplied", seen);
+        Assert.Contains("oskPanelHidden", seen);
+    }
+
+    /// <summary>
+    /// The walks of <c>tools/fixtures/osk-replay-walks.json</c>, the fixture that <c>tools/check-run-entries.ps1</c> also runs through <c>Get-OskReplayText</c>
+    /// (the PowerShell port the live check uses): every walk through the panel model of the app must give the text the fixture expects, so the port cannot drift
+    /// from the model unnoticed (independent review of 8.13: one list for both sides).
+    /// </summary>
+    public static TheoryData<string, string, string> ReplayWalks()
+    {
+        var data = new TheoryData<string, string, string>();
+        var path = Path.Combine(FindRepoRoot(), "tools", "fixtures", "osk-replay-walks.json");
+        using var document = global::System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        foreach (var walk in document.RootElement.EnumerateArray())
+        {
+            data.Add(walk.GetProperty("name").GetString()!, walk.GetProperty("walk").GetString()!, walk.GetProperty("expect").GetString()!);
+        }
+
+        return data;
+    }
+
+    private static string FindRepoRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "MediaStation.slnx")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("MediaStation.slnx not found.");
+    }
+
+    [Fact]
+    public void The_replay_fixture_holds_every_walk_the_powershell_cases_run()
+    {
+        Assert.Equal(13, ReplayWalks().Count());
+    }
+
+    [Theory]
+    [MemberData(nameof(ReplayWalks))]
+    public void The_walks_of_the_powershell_replay_port_give_the_same_text_in_the_panel_model(string name, string walk, string expected)
+    {
+        Assert.False(string.IsNullOrEmpty(name));
+        var steps = walk.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(word => word switch
+        {
+            "long-ok" => (ActionKind.Ok, ActionPhase.Long),
+            _ when word.StartsWith("repeat-", StringComparison.Ordinal) => (Enum.Parse<ActionKind>(word["repeat-".Length..], ignoreCase: true), ActionPhase.Repeat),
+            _ => (Enum.Parse<ActionKind>(word, ignoreCase: true), ActionPhase.Press),
+        });
+
+        Assert.Equal(expected, Replay(steps));
+    }
+
+    /// <summary>The field text the fake sinks received, in order: what the typed Actions of the run came to.</summary>
+    private static string TypedText(Rig rig)
+    {
+        var text = new global::System.Text.StringBuilder();
+        var typed = 0;
+        foreach (var step in rig.Order)
+        {
+            if (step.StartsWith("type:", StringComparison.Ordinal))
+            {
+                text.Append(rig.Sink.Typed[typed++].Text);
+            }
+            else if (step.StartsWith("delete:", StringComparison.Ordinal) && text.Length > 0)
+            {
+                text.Length--;
+            }
+        }
+
+        return text.ToString();
     }
 
     [Fact]
@@ -604,7 +815,7 @@ public class WindowOskPortTests
         var applied = rig.Log.Entries.Where(entry => entry.Msg == "oskActionApplied").ToList();
 
         Assert.Equal(3, applied.Count);
-        Assert.All(applied, entry => Assert.Equal(["showId", "kind", "phase", "focusChanged", "typed", "deleted", "close"], entry.Data!.Keys));
+        Assert.All(applied, entry => Assert.Equal(["showId", "focusChanged", "typed", "deleted", "close"], entry.Data!.Keys));
         Assert.Equal([true, false, false], applied.Select(entry => (bool)entry.Data!["focusChanged"]!));
         Assert.Equal([false, true, false], applied.Select(entry => (bool)entry.Data!["typed"]!));
         Assert.Equal([null, null, OskCloseKey.Back], applied.Select(entry => (OskCloseKey?)entry.Data!["close"]));

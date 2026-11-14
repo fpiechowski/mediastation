@@ -23,8 +23,8 @@ public sealed record InputRouting(
 /// <summary>
 /// Kopia lokalna routingu wejścia (AD-8): stan początkowy to <c>shell</c> z zablokowanym wskaźnikiem i
 /// <c>epoch</c> 0, a <see cref="Apply"/> przyjmuje wyłącznie <c>epoch</c> ściśle większy od bieżącego.
-/// Wątek Orchestratora pisze, wątek Input czyta; <c>lock</c> obejmuje jedno przypisanie referencji, więc
-/// czytelnik nigdy nie czeka na Orchestrator. <see cref="Changed"/> woła subskrybentów już poza <c>lock</c>,
+/// Wątek Orchestratora pisze, wątek Input czyta (and, since ticket 8.13, the action pump thread through <c>LogActionSink</c>); <c>lock</c> obejmuje jedno
+/// przypisanie referencji, więc czytelnik nigdy nie czeka na Orchestrator. <see cref="Changed"/> woła subskrybentów już poza <c>lock</c>,
 /// żeby powiadomienie InputHubu nie wydłużyło zapisu routingu.
 /// </summary>
 public sealed class InputRoutingState

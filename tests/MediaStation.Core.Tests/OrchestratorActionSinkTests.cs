@@ -25,7 +25,7 @@ public class OrchestratorActionSinkTests
         {
             entriesAtPost.Add(log.Entries.Count);
             posted.Add(message);
-        });
+        }, new InputRoutingState());
 
         var first = new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1);
         var second = new Action(ActionKind.Ok, ActionPhase.Long, ActionSource.Keyboard, 2);
@@ -52,7 +52,7 @@ public class OrchestratorActionSinkTests
     {
         var log = new RecordingLog();
         var posted = new List<IOrchestratorMessage>();
-        var sink = new OrchestratorActionSink(log, posted.Add);
+        var sink = new OrchestratorActionSink(log, posted.Add, new InputRoutingState());
         var pump = new ActionPump(sink, sink);
         pump.Start();
 
@@ -78,7 +78,7 @@ public class OrchestratorActionSinkTests
     {
         var log = new RecordingLog();
         var posted = new List<IOrchestratorMessage>();
-        var sink = new OrchestratorActionSink(log, posted.Add);
+        var sink = new OrchestratorActionSink(log, posted.Add, new InputRoutingState());
 
         sink.Report(new InputHubError(InputHubOperations.ActionSink, null));
 
@@ -88,6 +88,54 @@ public class OrchestratorActionSinkTests
         Assert.Equal("inputHubError", entry.Msg);
         Assert.Equal(InputHubOperations.ActionSink, entry.Data!["operation"]);
         Assert.Empty(posted);
+    }
+
+    private static InputRoutingState RoutingIn(InputMode mode)
+    {
+        var routing = new InputRoutingState();
+        Assert.True(routing.Apply(new SetInputRouting(1, mode, mode == InputMode.App ? AppType.Web : null, PointerPolicy.Blocked, 1)));
+        return routing;
+    }
+
+    [Fact]
+    public void In_osk_mode_every_panel_action_is_posted_in_order_and_leaves_no_action_entry()
+    {
+        var log = new RecordingLog();
+        var posted = new List<IOrchestratorMessage>();
+        var sink = new OrchestratorActionSink(log, posted.Add, RoutingIn(InputMode.Osk));
+
+        var sent = new List<Action>();
+        foreach (var kind in new[] { ActionKind.Up, ActionKind.Down, ActionKind.Left, ActionKind.Right, ActionKind.Ok, ActionKind.Back })
+        {
+            foreach (var phase in Enum.GetValues<ActionPhase>())
+            {
+                sent.Add(new Action(kind, phase, ActionSource.Gamepad, sent.Count));
+            }
+        }
+
+        foreach (var action in sent)
+        {
+            sink.Deliver(action);
+        }
+
+        Assert.Equal(sent.Cast<IOrchestratorMessage>(), posted);
+        Assert.Empty(log.Entries);
+    }
+
+    [Fact]
+    public void A_post_failure_in_osk_mode_still_reaches_the_pump_as_before()
+    {
+        var log = new RecordingLog();
+        var sink = new OrchestratorActionSink(log, _ => throw new InvalidOperationException("post"), RoutingIn(InputMode.Osk));
+
+        Assert.Throws<InvalidOperationException>(() => sink.Deliver(new Action(ActionKind.Ok, ActionPhase.Press, ActionSource.Remote, 1)));
+        Assert.Empty(log.Entries);
+    }
+
+    [Fact]
+    public void Routing_is_required()
+    {
+        Assert.Throws<ArgumentNullException>(() => new OrchestratorActionSink(new RecordingLog(), _ => { }, null!));
     }
 
     private static bool WaitFor(Func<bool> condition)

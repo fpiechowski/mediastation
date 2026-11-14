@@ -334,4 +334,200 @@ function Wait-ForegroundLock {
     }
 }
 
-Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath
+function Get-OskReplayText {
+    # The text a reader of the app log gets by walking a fresh on-screen keyboard through <Steps> (ticket 8.13, retro F25): a port of
+    # OskPanelModel.Apply of the app (src/MediaStation.App/Shell/OskPanelModel.cs), a pure function with no log or window. The panel starts on the
+    # letters layer with the focus on q, so a sequence of (kind, phase) is enough to replay it. A step is an object or hashtable with `kind`
+    # (up, down, left, right, ok, back) and `phase` (press, repeat, long), as the lowercase names of the log. Delete removes the last character,
+    # Spacja types ' ', "Gotowe" and Back type nothing. The check uses it to prove that the log no longer carries such a sequence.
+    param([object[]]$Steps = @())
+
+    $width = { param([string]$Kind) switch ($Kind) { 'delete' { 200 } 'layer' { 200 } 'space' { 904 } 'done' { 260 } default { 128 } } }
+    $gap = 12
+    $variantsOf = @{
+        'a' = @([string][char]0x0105)
+        'c' = @([string][char]0x0107)
+        'e' = @([string][char]0x0119)
+        'l' = @([string][char]0x0142)
+        'n' = @([string][char]0x0144)
+        'o' = @([string][char]0x00F3)
+        's' = @([string][char]0x015B)
+        'z' = @([string][char]0x017A, [string][char]0x017C)
+    }
+
+    # One centered row: each key has the width of its kind and the keys are $gap apart (OskPanelModel.Place).
+    $place = {
+        param([string]$Layer, [int]$Row, [object[]]$Keys)
+        $rowWidth = $gap * ($Keys.Count - 1)
+        foreach ($key in $Keys) { $rowWidth += & $width $key.Kind }
+        $left = -$rowWidth / 2
+        $placed = New-Object System.Collections.Generic.List[object]
+        for ($c = 0; $c -lt $Keys.Count; $c++) {
+            $w = & $width $Keys[$c].Kind
+            $placed.Add([pscustomobject]@{ Kind = $Keys[$c].Kind; Text = $Keys[$c].Text; Row = $Row; Col = $c; X = $left + ($w / 2); Layer = $Layer })
+            $left += $w + $gap
+        }
+        return , $placed.ToArray()
+    }
+    $special = { param([string]$Kind) [pscustomobject]@{ Kind = $Kind; Text = $null } }
+    $characters = { param([string]$Kind, [string]$Chars) foreach ($ch in $Chars.ToCharArray()) { [pscustomobject]@{ Kind = $Kind; Text = [string]$ch } } }
+
+    $letters = New-Object System.Collections.Generic.List[object]
+    $letters.Add((& $place 'letters' 0 @(& $characters 'letter' 'qwertyuiop')))
+    $letters.Add((& $place 'letters' 1 @(& $characters 'letter' 'asdfghjkl')))
+    $letters.Add((& $place 'letters' 2 @(@(& $characters 'letter' 'zxcvbnm') + @(& $special 'delete'))))
+    $letters.Add((& $place 'letters' 3 @((& $special 'layer'), (& $special 'space'), (& $special 'done'))))
+    $symbols = New-Object System.Collections.Generic.List[object]
+    $symbols.Add((& $place 'symbols' 0 @(& $characters 'symbol' '1234567890')))
+    $symbols.Add((& $place 'symbols' 1 @(& $characters 'symbol' '@._-')))
+    $symbols.Add((& $place 'symbols' 2 @(, (& $special 'delete'))))
+    $symbols.Add((& $place 'symbols' 3 @((& $special 'layer'), (& $special 'space'), (& $special 'done'))))
+    $layers = @{ letters = $letters; symbols = $symbols }
+
+    $text = New-Object System.Text.StringBuilder
+    $state = @{ layer = 'letters'; focus = $letters[0][0]; anchor = $letters[0][0].X; variants = @(); source = $null }
+    $type = { param([string]$Typed) if ($null -ne $Typed) { [void]$text.Append($Typed) } }
+    $closeVariants = {
+        param([string]$Typed)
+        $state.focus = $state.source
+        $state.anchor = $state.focus.X
+        $state.source = $null
+        $state.variants = @()
+        & $type $Typed
+    }
+    $move = {
+        param([string]$Direction)
+        if ($null -ne $state.source) {
+            if ($Direction -ne 'left' -and $Direction -ne 'right') { return }
+            $column = $state.focus.Col + $(if ($Direction -eq 'left') { -1 } else { 1 })
+            if ($column -lt 0 -or $column -ge $state.variants.Count) { return }
+            $state.focus = $state.variants[$column]
+            return
+        }
+        $rows = $layers[$state.layer]
+        if ($Direction -eq 'left' -or $Direction -eq 'right') {
+            $row = $rows[$state.focus.Row]
+            $column = $state.focus.Col + $(if ($Direction -eq 'left') { -1 } else { 1 })
+            if ($column -lt 0 -or $column -ge $row.Count) { return }
+            $state.focus = $row[$column]
+            $state.anchor = $state.focus.X
+            return
+        }
+        $next = $state.focus.Row + $(if ($Direction -eq 'up') { -1 } else { 1 })
+        if ($next -lt 0 -or $next -ge $rows.Count) { return }
+        # The key of the next row whose center is closest to where the focus came from horizontally; the first of equals. The anchor stays.
+        $best = $null
+        foreach ($key in $rows[$next]) {
+            if ($null -eq $best -or [math]::Abs($key.X - $state.anchor) -lt [math]::Abs($best.X - $state.anchor)) { $best = $key }
+        }
+        $state.focus = $best
+    }
+    $press = {
+        switch ($state.focus.Kind) {
+            'done' { }
+            'delete' { if ($text.Length -gt 0) { $text.Length = $text.Length - 1 } }
+            'space' { & $type ' ' }
+            'layer' {
+                $state.layer = if ($state.layer -eq 'letters') { 'symbols' } else { 'letters' }
+                $rows = $layers[$state.layer]
+                $state.focus = $rows[$rows.Count - 1][0]
+                $state.anchor = $state.focus.X
+            }
+            'variant' { & $closeVariants $state.focus.Text }
+            default { & $type $state.focus.Text }
+        }
+    }
+    $openVariants = {
+        if ($null -ne $state.source -or $state.focus.Kind -ne 'letter' -or -not $variantsOf.ContainsKey($state.focus.Text)) { return }
+        $state.source = $state.focus
+        $list = New-Object System.Collections.Generic.List[object]
+        $index = 0
+        foreach ($variant in $variantsOf[$state.focus.Text]) {
+            $list.Add([pscustomobject]@{ Kind = 'variant'; Text = $variant; Row = -1; Col = $index; X = $state.focus.X + ($index * (128 + $gap)); Layer = $state.layer })
+            $index++
+        }
+        $state.variants = $list.ToArray()
+        $state.focus = $state.variants[0]
+    }
+
+    foreach ($step in $Steps) {
+        $kind = ([string]$step.kind).ToLowerInvariant()
+        $phase = ([string]$step.phase).ToLowerInvariant()
+        if ($kind -in @('up', 'down', 'left', 'right') -and $phase -in @('press', 'repeat')) { & $move $kind }
+        elseif ($kind -eq 'ok' -and $phase -eq 'press') { & $press }
+        elseif ($kind -eq 'ok' -and $phase -eq 'long') { & $openVariants }
+        elseif ($kind -eq 'back' -and $phase -eq 'press' -and $null -ne $state.source) { & $closeVariants $null }
+    }
+    return $text.ToString()
+}
+
+function Get-OskShowLeaks {
+    # What the app log of one run gives away of the text typed into the on-screen keyboard (ticket 8.13, retro F25; independent review): a pure function
+    # over parsed log entries (Get-RunEntries), used by step 8 of tools/check-osk-netflix.ps1 and tested in tools/check-run-entries.ps1.
+    # A show runs from its `oskOpened` to the `oskClosed` of the same showId; without one, up to the next `oskOpened` or the end of the log.
+    # Inside a show it counts:
+    #   panelActionEntries  `action` entries of a panel key (up, down, left, right, ok, back); Home and Keyboard stay;
+    #   appliedWithKind     `oskActionApplied` entries with `kind` or `phase`;
+    #   otherKeyEntries     any other entry with a panel `kind` (e.g. `shellActionDropped`) or a raw key code (`vk`, `usage`: the input trace);
+    #   fieldsOutsideList   entries of the keyboard port with a field outside the list of its `msg` (the list of the xunit test
+    #                       `Every_entry_of_the_port_in_a_whole_run_holds_only_the_fields_of_the_allowed_list`).
+    # The structural counts are the gate. The replay (every (kind, phase) of a panel key in a show through Get-OskReplayText) is diagnostic only: its
+    # input is the entries the counts already flag, so it adds the evidence that such a sequence would spell the marker. Only its length and whether
+    # it holds -Marker are returned, never the text.
+    param([object[]]$Entries = @(), [string]$Marker = '')
+
+    $panelKeys = @('up', 'down', 'left', 'right', 'ok', 'back')
+    $portFields = @{
+        oskPanelShown     = @('showId', 'targetKind', 'appId', 'hwnd')
+        oskActionApplied  = @('showId', 'focusChanged', 'typed', 'deleted', 'close')
+        oskActionDropped  = @('showId', 'reason')
+        oskPointerApplied = @('showId', 'event', 'focusChanged', 'typed', 'deleted', 'close')
+        oskPanelHidden    = @('showId')
+        oskFont           = @('requested', 'loaded', 'error')
+    }
+    $namesOf = {
+        param($Data)
+        if ($null -eq $Data) { return , @() }
+        if ($Data -is [System.Collections.IDictionary]) { return , @($Data.Keys | ForEach-Object { [string]$_ }) }
+        return , @($Data.PSObject.Properties | ForEach-Object { $_.Name })
+    }
+    $result = [ordered]@{ shows = 0; panelActionEntries = 0; appliedWithKind = 0; otherKeyEntries = 0; fieldsOutsideList = 0; replayLength = 0; replayHoldsMarker = $false }
+    for ($i = 0; $i -lt $Entries.Count; $i++) {
+        if ($Entries[$i].msg -ne 'oskOpened' -or $null -eq $Entries[$i].data -or $null -eq $Entries[$i].data.showId) { continue }
+        $showId = [string]$Entries[$i].data.showId
+        $end = $Entries.Count - 1
+        for ($j = $i + 1; $j -lt $Entries.Count; $j++) {
+            if ($Entries[$j].msg -eq 'oskClosed' -and $null -ne $Entries[$j].data -and [string]$Entries[$j].data.showId -eq $showId) { $end = $j; break }
+            if ($Entries[$j].msg -eq 'oskOpened') { $end = $j - 1; break }
+        }
+        $result.shows++
+        # One replay per msg: an `action` and an `oskActionApplied` of the same key are one step, not two.
+        $stepsByMsg = @{}
+        for ($k = $i + 1; $k -le $end; $k++) {
+            $entry = $Entries[$k]
+            $names = & $namesOf $entry.data
+            $kind = if ($names -contains 'kind') { ([string]$entry.data.kind).ToLowerInvariant() } else { '' }
+            $isPanelKind = $panelKeys -contains $kind
+            if ($entry.msg -eq 'action') { if ($isPanelKind) { $result.panelActionEntries++ } }
+            elseif ($entry.msg -eq 'oskActionApplied' -and ($names -contains 'kind' -or $names -contains 'phase')) { $result.appliedWithKind++ }
+            elseif ($isPanelKind -or $names -contains 'vk' -or $names -contains 'usage') { $result.otherKeyEntries++ }
+            if ($portFields.ContainsKey([string]$entry.msg)) {
+                $allowed = $portFields[[string]$entry.msg]
+                if (@($names | Where-Object { $allowed -notcontains $_ }).Count -gt 0) { $result.fieldsOutsideList++ }
+            }
+            if ($isPanelKind) {
+                $msg = [string]$entry.msg
+                if (-not $stepsByMsg.ContainsKey($msg)) { $stepsByMsg[$msg] = New-Object System.Collections.Generic.List[object] }
+                $stepsByMsg[$msg].Add([pscustomobject]@{ kind = $kind; phase = [string]$entry.data.phase })
+            }
+        }
+        foreach ($steps in $stepsByMsg.Values) {
+            $text = Get-OskReplayText -Steps $steps.ToArray()
+            $result.replayLength += $text.Length
+            if ($Marker.Length -gt 0 -and $text.Contains($Marker)) { $result.replayHoldsMarker = $true }
+        }
+    }
+    return [pscustomobject]$result
+}
+
+Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks

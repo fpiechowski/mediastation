@@ -1,0 +1,15 @@
+[
+  { "name": "replay-marker-walk", "walk": "down down ok up up ok down down ok up up ok", "expect": "zqzq" },
+  { "name": "replay-word-walk", "walk": "up up up left left left left left left left left left left down down down ok up up up ok down down down ok up ok right right right right right right right ok down left ok left up up long-ok ok", "expect": "1 ą" },
+  { "name": "replay-marker-then-word", "walk": "down down ok up up ok down down ok up up ok up up up left left left left left left left left left left down down down ok up up up ok down down down ok up ok right right right right right right right ok down left ok left up up long-ok ok", "expect": "zqzq1 ą" },
+  { "name": "replay-empty", "walk": "", "expect": "" },
+  { "name": "replay-moves-without-ok-type-nothing", "walk": "down right right up left", "expect": "" },
+  { "name": "replay-long-ok-without-variants-types-nothing", "walk": "long-ok right long-ok", "expect": "" },
+  { "name": "replay-delete-on-empty-text", "walk": "down down right right right right right right right ok", "expect": "" },
+  { "name": "replay-done-types-nothing", "walk": "down down down right right ok", "expect": "" },
+  { "name": "replay-vertical-moves-keep-the-anchor", "walk": "down down ok up up ok", "expect": "zq" },
+  { "name": "replay-repeat-moves-like-press", "walk": "repeat-right repeat-right ok", "expect": "e" },
+  { "name": "replay-variant-row-back-closes-without-typing", "walk": "down long-ok back ok", "expect": "a" },
+  { "name": "replay-variant-row-second-variant", "walk": "down down long-ok right ok", "expect": "ż" },
+  { "name": "replay-back-without-a-row-leaves-the-focus-on-q", "walk": "back ok", "expect": "q" }
+]

@@ -108,6 +108,33 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey", source[sink..start], StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Ticket 8.13 (independent review): the action sink and the input trace read the same routing copy that the routing port applies, so in the <c>osk</c>
+    /// mode they stay silent. A fresh copy would stay in <c>shell</c> for ever and every panel key would be logged again, with no unit test noticing.
+    /// </summary>
+    [Fact]
+    public void The_action_sink_and_the_input_trace_read_the_routing_that_the_routing_port_applies()
+    {
+        var source = ReadCompositionRoot();
+
+        const string Shared = "var routing = new InputRoutingState();";
+        var routing = source.IndexOf(Shared, StringComparison.Ordinal);
+        var port = source.IndexOf("new InputHubRoutingPort(routing, log, managedWindows)", StringComparison.Ordinal);
+        var sink = source.IndexOf("new OrchestratorActionSink(log, loop.Post, routing)", StringComparison.Ordinal);
+        var trace = source.IndexOf("new TracingInputTarget(inputPolicy, log, routing)", StringComparison.Ordinal);
+        var hub = source.IndexOf("inputHub = new InputHub(", StringComparison.Ordinal);
+
+        Assert.True(routing >= 0, "no shared `var routing = new InputRoutingState();`");
+        Assert.True(port > routing, "the routing port applies the shared routing");
+        Assert.True(sink > port, "the action sink reads the shared routing");
+        Assert.True(trace > sink, "the input trace reads the shared routing");
+        Assert.True(hub > trace, "the hub comes after the trace");
+
+        // No other routing copy between the shared one and the hub (the calibration mode builds its own, before it).
+        var afterShared = routing + Shared.Length;
+        Assert.Equal(-1, source.IndexOf("new InputRoutingState()", afterShared, hub - afterShared, StringComparison.Ordinal));
+    }
+
     private static string ReadCompositionRoot() =>
         File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "MediaStation.App", "CompositionRoot.cs"));
 

@@ -18,6 +18,16 @@
     another root does, and with -LastScreen a `pageScreen` of another name logged after the failure is skipped. With
     -PreviousVisit (DW-163): the targets of the visit before the last one, its repeats folded, and $null without one.
     A -LastScreen that the log does not carry gives $null in both modes (DW-210).
+    Get-OskReplayText of the module (ticket 8.13) runs on synthetic (kind, phase) steps: the marker walk of
+    tools/check-osk-netflix.ps1 gives its marker `zqzq`, the word of its step 4b gives the word (a digit through "123", a typed
+    and a deleted letter, a space, a Polish letter with long OK), both together give both, and an empty sequence, moves
+    without OK, long OK without variants, "Gotowe", a delete on empty text, Back and the variants row give what the panel model
+    of the app does. The step 8 of that check relies on it to find the text in an app log that still carries the sequence.
+    The walks are read from tools/fixtures/osk-replay-walks.json, the list the xunit parity test also runs (independent
+    review of 8.13), and compared case-sensitively. Get-OskShowLeaks (the scan of step 8) runs on synthetic entries: the old
+    log shape is flagged and replays the marker, the shape of 8.13 gives zeros, and entries outside a show, another showId's
+    close, a show without a close, other entries with a panel kind or a key code, a keyboard entry with a field outside its
+    list and a log without oskOpened give what the gate expects.
     Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
@@ -206,6 +216,68 @@ else {
         catch { $got = 'THROW: ' + $_.Exception.Message }
         Report -Variant 'smoke' -Name $c.name -Got $got -Expect $c.expect
     }
+}
+
+# Get-OskReplayText of the module (ticket 8.13): the text a reader gets by walking a fresh on-screen keyboard through the (kind, phase) pairs of an app log.
+# The check of tools/check-osk-netflix.ps1 (step 8) uses it to prove that the log no longer carries such a sequence, and these cases prove that it would find
+# the sequence of the old log shape: the marker walk of that check gives its marker, and the word of its step 4b gives the word.
+function Steps([string]$Spec) {
+    # 'down down ok long-ok': one step per word; long-ok is OK with the phase long, the others are presses.
+    foreach ($word in @($Spec -split '\s+' | Where-Object { $_.Length -gt 0 })) {
+        if ($word -eq 'long-ok') { [pscustomobject]@{ kind = 'ok'; phase = 'long' } }
+        elseif ($word -like 'repeat-*') { [pscustomobject]@{ kind = $word.Substring(7); phase = 'repeat' } }
+        else { [pscustomobject]@{ kind = $word; phase = 'press' } }
+    }
+}
+function Escape-Text([string]$Text) { -join ($Text.ToCharArray() | ForEach-Object { if ([int]$_ -lt 128) { [string]$_ } else { '\u{0:x4}' -f [int]$_ } }) }
+# The walks and their texts are in tools/fixtures/osk-replay-walks.json, which the xunit test
+# `The_walks_of_the_powershell_replay_port_give_the_same_text_in_the_panel_model` runs through the panel model of the app: one list for both sides.
+# The marker walk is the one of the check, the word walk its step 4b: to the first letter, "123", the digit, "abc", z, "Usun" (deletes z), "Spacja",
+# then a with long OK and its variant.
+$replayFixture = Join-Path $PSScriptRoot 'fixtures\osk-replay-walks.json'
+$replayCases = @((Get-Content -LiteralPath $replayFixture -Raw -Encoding UTF8 | ConvertFrom-Json))
+Report -Variant 'osk' -Name 'replay-fixture-cases' -Got ([string]$replayCases.Count) -Expect '13'
+foreach ($c in $replayCases) {
+    $expect = Escape-Text ([string]$c.expect)
+    try { $got = Escape-Text (Get-OskReplayText -Steps @(Steps ([string]$c.walk))) }
+    catch { $got = 'THROW: ' + $_.Exception.Message }
+    # Report compares with -eq, which ignores case; the replay must match exactly.
+    if ($got -cne $expect -and $got -eq $expect) { $got = 'CASE: ' + $got }
+    Report -Variant 'osk' -Name $c.name -Got $got -Expect $expect
+}
+
+# Get-OskShowLeaks of the module (ticket 8.13, independent review): the scan of step 8 of tools/check-osk-netflix.ps1 over synthetic log entries, parsed
+# with ConvertFrom-Json as Get-RunEntries does. The old log shape (an `action` and an `oskActionApplied` with kind and phase per key) is flagged and
+# replays the marker; the shape of 8.13 gives zeros; entries outside a show, another showId's close, a show without a close, other entries with a panel
+# kind or a key code, a keyboard entry with a field outside its list, and the opening OK's `pageActionDelivered {key}` give what the gate expects.
+$markerWalk = [string]@($replayCases | Where-Object { $_.name -eq 'replay-marker-walk' })[0].walk
+function Leak-Entries([string[]]$Lines) { @($Lines | ForEach-Object { $_ | ConvertFrom-Json }) }
+function Leak-Summary($Leaks) { 'shows={0} action={1} applied={2} other={3} fields={4} marker={5}' -f $Leaks.shows, $Leaks.panelActionEntries, $Leaks.appliedWithKind, $Leaks.otherKeyEntries, $Leaks.fieldsOutsideList, $Leaks.replayHoldsMarker }
+$open1 = '{"msg":"oskOpened","data":{"reason":"textFocus","showId":1}}'
+$close1 = '{"msg":"oskClosed","data":{"reason":"back","showId":1}}'
+$applied = '{"msg":"oskActionApplied","data":{"showId":1,"focusChanged":true,"typed":false,"deleted":false,"close":null}}'
+$oldShape = New-Object System.Collections.Generic.List[string]
+$oldShape.Add('{"msg":"action","data":{"kind":"ok","phase":"press","source":"keyboard"}}')
+$oldShape.Add($open1)
+foreach ($word in @($markerWalk -split ' ')) {
+    $oldShape.Add('{"msg":"action","data":{"kind":"' + $word + '","phase":"press","source":"keyboard"}}')
+    $oldShape.Add('{"msg":"oskActionApplied","data":{"showId":1,"kind":"' + $word + '","phase":"press","focusChanged":true,"typed":false,"deleted":false,"close":null}}')
+}
+$oldShape.Add($close1)
+$leakCases = @(
+    @{ name = 'leaks-old-shape-is-flagged-and-replays-the-marker'; lines = $oldShape.ToArray(); expect = 'shows=1 action=12 applied=12 other=0 fields=12 marker=True' },
+    @{ name = 'leaks-shape-of-8.13-gives-zeros'; lines = @($open1, '{"msg":"pageActionDelivered","data":{"appId":"a","cmdId":3,"key":"ok"}}', $applied, $applied, '{"msg":"action","data":{"kind":"home","phase":"press","source":"remote"}}', '{"msg":"action","data":{"kind":"keyboard","phase":"press","source":"remote"}}', $close1); expect = 'shows=1 action=0 applied=0 other=0 fields=0 marker=False' },
+    @{ name = 'leaks-entries-outside-the-show-are-not-counted'; lines = @('{"msg":"action","data":{"kind":"ok","phase":"press","source":"remote"}}', $open1, $applied, $close1, '{"msg":"action","data":{"kind":"down","phase":"press","source":"remote"}}'); expect = 'shows=1 action=0 applied=0 other=0 fields=0 marker=False' },
+    @{ name = 'leaks-a-close-of-another-show-does-not-end-the-show'; lines = @($open1, '{"msg":"oskClosed","data":{"reason":"back","showId":2}}', '{"msg":"action","data":{"kind":"down","phase":"press","source":"remote"}}', $close1); expect = 'shows=1 action=1 applied=0 other=0 fields=0 marker=False' },
+    @{ name = 'leaks-a-show-without-a-close-ends-at-the-next-open'; lines = @($open1, '{"msg":"action","data":{"kind":"down","phase":"press","source":"remote"}}', '{"msg":"oskOpened","data":{"reason":"keyboard","showId":2}}', '{"msg":"oskClosed","data":{"reason":"back","showId":2}}', '{"msg":"action","data":{"kind":"down","phase":"press","source":"remote"}}'); expect = 'shows=2 action=1 applied=0 other=0 fields=0 marker=False' },
+    @{ name = 'leaks-other-entries-with-a-panel-kind-or-a-key-code'; lines = @($open1, '{"msg":"keyTrace","data":{"vk":"0x28","transition":"down"}}', '{"msg":"hidTrace","data":{"usagePage":"0x000C","usage":"0x0042"}}', '{"msg":"shellActionDropped","data":{"kind":"down","phase":"press","reason":"x"}}', $close1); expect = 'shows=1 action=0 applied=0 other=3 fields=0 marker=False' },
+    @{ name = 'leaks-a-keyboard-entry-with-a-field-outside-its-list'; lines = @($open1, '{"msg":"oskActionApplied","data":{"showId":1,"focusChanged":true,"typed":false,"deleted":false,"close":null,"col":3}}', '{"msg":"oskPointerApplied","data":{"showId":1,"event":"move","focusChanged":true,"typed":false,"deleted":false,"close":null}}', $close1); expect = 'shows=1 action=0 applied=0 other=0 fields=1 marker=False' },
+    @{ name = 'leaks-no-open-gives-no-show'; lines = @('{"msg":"action","data":{"kind":"down","phase":"press","source":"remote"}}'); expect = 'shows=0 action=0 applied=0 other=0 fields=0 marker=False' }
+)
+foreach ($c in $leakCases) {
+    try { $got = Leak-Summary (Get-OskShowLeaks -Entries @(Leak-Entries $c.lines) -Marker 'zqzq') }
+    catch { $got = 'THROW: ' + $_.Exception.Message }
+    Report -Variant 'osk' -Name $c.name -Got $got -Expect $c.expect
 }
 
 if ($Baseline.Length -gt 0) {

@@ -8,9 +8,9 @@ namespace MediaStation.App.Platform.Window;
 
 /// <summary>
 /// Log-only adapter of the on-screen keyboard port, a test double since ticket 8.4 put the window behind the real port (<c>WindowOskPort</c>): every command leaves one entry
-/// <c>oskCommand {type, cmdId, showId, targetKind, appId?, hwnd?, kind?, phase?}</c> and has no side effect. It does not pretend to be the
-/// executor, so it sends no <see cref="CommandCompleted"/>. <c>targetKind</c>, <c>appId</c> and <c>hwnd</c> come from <see cref="ShowOsk"/>,
-/// <c>kind</c> and <c>phase</c> from <see cref="SendOskAction"/>. There is no text in a command and none in an entry (AD-9).
+/// <c>oskCommand {type, cmdId, showId, targetKind, appId?, hwnd?}</c> and has no side effect. It does not pretend to be the
+/// executor, so it sends no <see cref="CommandCompleted"/>. <c>targetKind</c>, <c>appId</c> and <c>hwnd</c> come from <see cref="ShowOsk"/>; an Action of
+/// <see cref="SendOskAction"/> leaves no <c>kind</c> and no <c>phase</c>, as in the real port (ticket 8.13, AD-13). There is no text in a command and none in an entry (AD-9).
 /// </summary>
 public sealed class LogOskPort : IOskPort
 {
@@ -59,10 +59,7 @@ public sealed class LogOskPort : IOskPort
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var data = Entry(command, command.ShowId);
-        data["kind"] = command.Action.Kind;
-        data["phase"] = command.Action.Phase;
-        _log.Info(Src, "oskCommand", data);
+        _log.Info(Src, "oskCommand", Entry(command, command.ShowId));
     }
 
     private static Dictionary<string, object?> Entry(Command command, long showId) => new()

@@ -8,7 +8,8 @@ namespace MediaStation.Core.Input;
 
 /// <summary>
 /// Konsument Actions z wątku Input (AD-8): każde <see cref="Deliver"/> zostawia wpis
-/// <c>action {kind, phase, source}</c> przez <see cref="LogActionSink"/> i wkłada ten sam komunikat do kolejki
+/// <c>action {kind, phase, source}</c> przez <see cref="LogActionSink"/> (except for the panel keys in the <c>osk</c> mode, ticket 8.13)
+/// i wkłada ten sam komunikat do kolejki
 /// Orchestratora bez czekania. Wyjątek <c>post</c> nie jest łapany tutaj — <c>ActionPump</c> melduje go jako
 /// <c>inputHubError {operation: actionSink}</c> i dostarcza kolejne Actions. <see cref="Report"/> należy wyłącznie
 /// do logu, bo porażki huba nie są komunikatami Orchestratora.
@@ -18,12 +19,13 @@ public sealed class OrchestratorActionSink : IActionSink, IInputHubErrorSink
     private readonly LogActionSink _log;
     private readonly Action<IOrchestratorMessage> _post;
 
-    public OrchestratorActionSink(ILog log, Action<IOrchestratorMessage> post)
+    public OrchestratorActionSink(ILog log, Action<IOrchestratorMessage> post, InputRoutingState routing)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(routing);
 
-        _log = new LogActionSink(log);
+        _log = new LogActionSink(log, routing);
         _post = post;
     }
 
