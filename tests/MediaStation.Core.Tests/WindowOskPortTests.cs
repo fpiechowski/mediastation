@@ -732,6 +732,23 @@ public class WindowOskPortTests
     }
 
     [Fact]
+    public void Ok_on_delete_with_a_foreground_target_without_a_handle_has_no_sink_so_it_is_dropped_with_a_warn()
+    {
+        var rig = new Rig();
+        rig.Port.Show(new ShowOsk(1, new OskTarget(OskTargetKind.Foreground, null, null), 1));
+        Deliver(rig, 1, [.. DeleteWalk, ActionKind.Ok]);
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.ForegroundSink.Erased);
+        Assert.Empty(rig.ForegroundSink.Typed);
+        Assert.Empty(rig.Sink.Deleted);
+        var dropped = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
+        Assert.Equal(LogLevel.Warn, dropped.Level);
+        Assert.Equal(["showId", "reason"], dropped.Data!.Keys);
+        Assert.Equal("noSink", dropped.Data["reason"]);
+    }
+
+    [Fact]
     public void A_foreground_target_keeps_the_order_of_characters_and_deletions_and_logs_no_text()
     {
         var rig = new Rig();

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Ports;
@@ -16,6 +17,9 @@ namespace MediaStation.App.Platform.Input;
 /// nothing there (DW-221). Nothing in a log entry carries the text or the key (AD-9, AD-13): a success is one <c>info</c> per call, a failure one
 /// <c>warn textInsertDropped {reason}</c> from the closed list <see cref="ForegroundMismatch"/>, <see cref="SendFailed"/>. An exception of a delegate costs
 /// only its own item and never leaves the thread or the port (AD-4). <see cref="Dispose"/> drops what was not sent: a late call is a no-op.
+/// Two sends are at least <see cref="DefaultMinGap"/> apart (DW-247): separate Unicode <c>SendInput</c> calls queued back to back are read by a WinUI window
+/// when it translates the message, so a backlog comes out as wrong characters. The wait stands before the foreground check, never between the check and the
+/// send it guards. A success means the system took every event, not that the window received them: <c>SendInput</c> reports no UIPI block (DW-248).
 /// This is the third background pump, next to <see cref="ActionPump"/> and <see cref="KeyInjectionPump"/>; a shared helper is a decision of sweep 8.11 (DW-25).
 /// </summary>
 internal sealed class ForegroundTextSink : IForegroundTextSink, IDisposable
@@ -35,12 +39,20 @@ internal sealed class ForegroundTextSink : IForegroundTextSink, IDisposable
     /// <summary>Upper bound of waiting for the thread in <see cref="Dispose"/>; a hung <c>SendInput</c> must not freeze the exit.</summary>
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// The least time between two sends (DW-247): measured on UM760, separate calls 2 ms apart all reached Notepad and calls 0 ms apart did not. Far below
+    /// the gap between two presses of a person, so a key pressed alone never waits.
+    /// </summary>
+    public static readonly TimeSpan DefaultMinGap = TimeSpan.FromMilliseconds(10);
+
     private readonly Func<long, bool> _isForeground;
     private readonly Func<string, bool> _sendText;
     private readonly Func<int, bool> _sendKey;
     private readonly ILog _log;
+    private readonly TimeSpan _minGap;
     private readonly BlockingCollection<Item> _queue = new();
     private readonly Thread _thread;
+    private readonly Stopwatch _sinceSend = new();
     private bool _started;
     private bool _disposed;
     private volatile bool _stopping;
@@ -49,17 +61,20 @@ internal sealed class ForegroundTextSink : IForegroundTextSink, IDisposable
     /// <param name="sendText">One <c>SendInput</c> with the Unicode events of the text; <c>false</c> when the system took fewer events.</param>
     /// <param name="sendKey">One <c>SendInput</c> with the down and up of a virtual key; <c>false</c> when the system took fewer events.</param>
     /// <param name="log">Log of the application.</param>
-    public ForegroundTextSink(Func<long, bool> isForeground, Func<string, bool> sendText, Func<int, bool> sendKey, ILog log)
+    /// <param name="minGap">The least time between two sends; <see cref="DefaultMinGap"/> when not given.</param>
+    public ForegroundTextSink(Func<long, bool> isForeground, Func<string, bool> sendText, Func<int, bool> sendKey, ILog log, TimeSpan? minGap = null)
     {
         ArgumentNullException.ThrowIfNull(isForeground);
         ArgumentNullException.ThrowIfNull(sendText);
         ArgumentNullException.ThrowIfNull(sendKey);
         ArgumentNullException.ThrowIfNull(log);
+        ArgumentOutOfRangeException.ThrowIfLessThan(minGap ?? DefaultMinGap, TimeSpan.Zero);
 
         _isForeground = isForeground;
         _sendText = sendText;
         _sendKey = sendKey;
         _log = log;
+        _minGap = minGap ?? DefaultMinGap;
         _thread = new Thread(Run)
         {
             IsBackground = true,
@@ -83,9 +98,8 @@ internal sealed class ForegroundTextSink : IForegroundTextSink, IDisposable
     /// <inheritdoc />
     public void TypeText(long hwnd, string text)
     {
-        ArgumentNullException.ThrowIfNull(text);
-
-        if (text.Length == 0)
+        // The port never throws (AD-4): a missing text, like an empty one, has nothing to type.
+        if (string.IsNullOrEmpty(text))
         {
             return;
         }
@@ -150,6 +164,17 @@ internal sealed class ForegroundTextSink : IForegroundTextSink, IDisposable
                 return;
             }
 
+            // The gap to the previous send (DW-247) is waited before the foreground check, so nothing waits between the check and the send.
+            var wait = _sinceSend.IsRunning ? _minGap - _sinceSend.Elapsed : TimeSpan.Zero;
+            if (wait > TimeSpan.Zero)
+            {
+                Thread.Sleep(wait);
+                if (_stopping)
+                {
+                    return;
+                }
+            }
+
             try
             {
                 Send(item);
@@ -177,6 +202,7 @@ internal sealed class ForegroundTextSink : IForegroundTextSink, IDisposable
             }
 
             var sent = item.Text is { } text ? _sendText(text) : _sendKey(VkBack);
+            _sinceSend.Restart();
             if (!sent)
             {
                 Drop(SendFailed);

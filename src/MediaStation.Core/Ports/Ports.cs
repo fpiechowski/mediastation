@@ -87,7 +87,8 @@ public interface IWebTextSink
 /// <summary>
 /// Text sink of a <c>foreground</c> target of the on-screen keyboard (AD-9): characters and "Usuń" go to the window in the foreground through <c>SendInput</c>
 /// (Unicode for a character, <c>VK_BACK</c> for the deletion), bypassing the Orchestrator queue. Its methods are named differently from
-/// <see cref="IWebTextSink.DeleteBackward"/> on purpose, so the AD-1 source rule on <c>.DeleteBackward(</c> does not cover this route. Fire-and-forget: it never
+/// <see cref="IWebTextSink.DeleteBackward"/> on purpose, so the AD-1 source rule on <c>.DeleteBackward(</c> does not cover this route; a rule of their own keeps
+/// their callers in the code of the keyboard window (<c>OskWindowSourceTests</c>, review of ticket 8.7). Fire-and-forget: it never
 /// throws, never blocks the caller and never logs the text (AD-9, AD-13). It sends nothing when the foreground window is not <c>hwnd</c> (DW-221).
 /// </summary>
 public interface IForegroundTextSink

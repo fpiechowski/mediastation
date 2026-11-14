@@ -11,6 +11,7 @@ using MediaStation.Core.Logging;
 using MediaStation.Core.Tests;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace MediaStation.App.Tests;
@@ -20,15 +21,18 @@ namespace MediaStation.App.Tests;
 /// (<c>Process.Start</c>), finds its window by enumerating windows (Notepad of Windows 11 is a packaged app, so the started process is not the window's owner),
 /// puts it in the foreground, types through the real <see cref="ForegroundTextSink"/> (<c>SendInput</c> Unicode and <c>VK_BACK</c>) and reads the control back
 /// with <c>WM_GETTEXT</c>. A <c>WH_KEYBOARD_LL</c> hook of this process feeds the real <see cref="InputPolicy"/> with every key it sees, the same decision as in
-/// the <c>InputHub</c>, and the test asserts that the injected events reached the hook with the marker and gave no Action. Only the window the test opened is
-/// touched and closed (<c>WM_CLOSE</c>, no <c>taskkill</c>, no file written); only the text appended from the caret is compared, so a tab restored from the
-/// session does not change the result, and the test erases what it typed before it closes the window. The last case puts a window of the test over the target
-/// and sends nothing anywhere (DW-221).
+/// the <c>InputHub</c>, and the test asserts that the injected events reached the hook with the marker and gave no Action. The test types only into a document
+/// of its own: Notepad is started on an empty file the test created, and every key is sent only while that file is the active tab and the window is in the
+/// foreground. Notepad of Windows 11 restores the tabs of the person's last session into the new window and, without a file, makes one of them the active tab
+/// (measured on UM760, review of ticket 8.7), so a plain start would type into a person's document. The test erases what it typed, closes only its own tab
+/// (UI Automation), then the window it opened (<c>WM_CLOSE</c>, which keeps the restored tabs as they were; no <c>taskkill</c>), and deletes its file. The
+/// foreign-window case puts a window of the test over the target and sends nothing anywhere (DW-221).
 /// </summary>
 /// <remarks>
 /// The keys are sent one call at a time and each is waited for, as the keyboard does when a person presses its keys: Notepad (a WinUI window) reads the character
 /// of a Unicode packet when it translates the message, not when the message is queued, so several separate calls queued faster than it translates them all
-/// come out as the last character (measured on UM760, ticket 8.7). One call with several characters, such as a surrogate pair, is not affected.
+/// come out as the last character (measured on UM760, ticket 8.7). One call with several characters, such as a surrogate pair, is not affected. The sink keeps
+/// the least gap between two sends for that (<see cref="ForegroundTextSink.DefaultMinGap"/>, DW-247), and the burst case queues keys with no wait at all.
 /// </remarks>
 [Collection("ForegroundHarness")]
 public class ForegroundTextSinkNotepadTests
@@ -129,6 +133,39 @@ public class ForegroundTextSinkNotepadTests
         }
     }
 
+    /// <summary>
+    /// DW-247 (review of ticket 8.7): keys queued faster than Notepad translates them (a backlog behind a stalled sink, or a burst of panel Actions) reach the
+    /// control in the order of calls, because the sink keeps the least gap between two sends.
+    /// </summary>
+    [Fact]
+    public void A_burst_of_keys_queued_without_waiting_reaches_a_real_notepad_in_order()
+    {
+        SkipWithoutDesktop();
+
+        var log = new RecordingLog();
+
+        using var notepad = NotepadWindow.Open();
+        using var sink = NewSink(log);
+        var baseline = notepad.Text();
+        try
+        {
+            notepad.AssertOwnDocumentIsActive();
+            sink.TypeText(notepad.Hwnd, "a");
+            sink.TypeText(notepad.Hwnd, "ł");
+            sink.EraseBackward(notepad.Hwnd);
+            sink.TypeText(notepad.Hwnd, "c");
+            sink.TypeText(notepad.Hwnd, "ź");
+
+            Assert.True(WaitFor(() => log.Entries.Count >= 5), $"the sink logged {log.Entries.Count} of 5 entries: {Describe(log)}");
+            Assert.All(log.Entries, entry => Assert.Equal("foregroundTextSent", entry.Msg));
+            Assert.True(WaitFor(() => Appended(notepad.Text(), baseline, "acź")), $"Notepad holds {notepad.Text().Length} characters, not the burst in order");
+        }
+        finally
+        {
+            RestoreBaseline(sink, notepad, baseline);
+        }
+    }
+
     [Fact]
     public void The_foreground_gate_accepts_a_child_of_the_target_and_rejects_zero_and_a_closed_window()
     {
@@ -146,7 +183,7 @@ public class ForegroundTextSinkNotepadTests
             Assert.True(Win32ForegroundTarget.IsForeground(edit), "the text control of Notepad is not taken for the foreground window");
             Assert.False(Win32ForegroundTarget.IsForeground(0));
 
-            // Only the window this test opened is closed; nothing was typed, so a restored tab closes without a dialog.
+            // Only the tab and the window this test opened are closed; nothing was typed, so neither asks to save.
             notepad.Dispose();
             Assert.True(WaitFor(() => !PInvoke.IsWindow(new HWND((nint)top)), timeout: TimeSpan.FromSeconds(5)), "the Notepad window of the test did not close");
             Assert.False(Win32ForegroundTarget.IsForeground(top));
@@ -244,6 +281,7 @@ public class ForegroundTextSinkNotepadTests
     /// </summary>
     private static void Step(NotepadWindow notepad, global::System.Action send, int delta)
     {
+        notepad.AssertOwnDocumentIsActive();
         var expected = notepad.Text().Length + delta;
         send();
         Assert.True(WaitFor(() => notepad.Text().Length == expected), $"the control did not reach {expected} characters, it holds {notepad.Text().Length}");
@@ -251,12 +289,12 @@ public class ForegroundTextSinkNotepadTests
     }
 
     /// <summary>
-    /// Erases what the test typed (the control is longer than at the start) through the same sink, so the tab goes back as it was. Only while the target is the
-    /// foreground window: a key sent elsewhere would be a key sent to someone else.
+    /// Erases what the test typed (the control is longer than at the start) through the same sink, so the document of the test closes without a dialog. Only
+    /// while the document of the test is the active tab and the target is the foreground window: a key sent elsewhere would be a key sent to someone else.
     /// </summary>
     private static void RestoreBaseline(ForegroundTextSink sink, NotepadWindow notepad, string baseline)
     {
-        for (var guard = 0; guard < 64 && notepad.Text().Length > baseline.Length; guard++)
+        for (var guard = 0; guard < 64 && notepad.IsOwnDocumentActive() && notepad.Text().Length > baseline.Length; guard++)
         {
             var expected = notepad.Text().Length - 1;
             sink.EraseBackward(notepad.Hwnd);
@@ -422,49 +460,75 @@ public class ForegroundTextSinkNotepadTests
     }
 
     /// <summary>
-    /// A Notepad window opened by the test: started with <c>Process.Start</c>, found as the new top-level window of a <c>Notepad</c> process that was not there
-    /// before the start, brought to the foreground and closed with <c>WM_CLOSE</c> on dispose. Notepad of Windows 11 is a packaged app: the process started
-    /// here is only a stub, and an older window of the user (or its tab restored from the session) must not be mistaken for this one.
+    /// A Notepad document opened by the test: an empty file the test creates, opened with <c>Process.Start</c>, found as the new top-level window of a
+    /// <c>Notepad</c> process whose title names that file (the title is the active tab's), and brought to the foreground. On dispose the tab of the file is closed
+    /// (UI Automation), then the window (<c>WM_CLOSE</c>), and the file is deleted. Notepad of Windows 11 is a packaged app: the process started here is only a
+    /// stub, the new window also holds the tabs restored from the person's last session, and an older window of the person may take the file as a tab instead of
+    /// opening a window. None of those may get a key, so a key is sent only after <see cref="AssertOwnDocumentIsActive"/>, and <see cref="Text"/> never reads a
+    /// document of someone else.
     /// </summary>
     internal sealed class NotepadWindow : IDisposable
     {
         private readonly HWND _window;
+        private readonly string _stem;
+        private readonly string _file;
+        private bool _disposed;
 
-        private NotepadWindow(HWND window)
+        private NotepadWindow(HWND window, string stem, string file)
         {
             _window = window;
+            _stem = stem;
+            _file = file;
         }
 
         public unsafe long Hwnd => (long)(nint)_window.Value;
 
         public static NotepadWindow Open()
         {
-            var before = TopLevelWindows();
-            using var stub = Process.Start(new ProcessStartInfo("notepad.exe") { UseShellExecute = true });
+            var directory = global::System.IO.Path.Combine(global::System.IO.Path.GetTempPath(), "MediaStation.App.Tests");
+            global::System.IO.Directory.CreateDirectory(directory);
+            var stem = "mediastation-notepad-" + Guid.NewGuid().ToString("N")[..12];
+            var file = global::System.IO.Path.Combine(directory, stem + ".txt");
+            global::System.IO.File.WriteAllText(file, string.Empty);
 
+            var before = TopLevelWindows();
             HWND window = default;
             try
             {
+                using var stub = Process.Start(new ProcessStartInfo("notepad.exe") { UseShellExecute = true, Arguments = $"\"{file}\"" });
                 Assert.True(
                     WaitFor(() =>
                     {
-                        window = TopLevelWindows().FirstOrDefault(candidate => !before.Contains(candidate) && IsNotepad(candidate));
+                        window = TopLevelWindows().FirstOrDefault(candidate =>
+                            !before.Contains(candidate) && IsNotepad(candidate) && TitleOf(candidate).Contains(stem, StringComparison.OrdinalIgnoreCase));
                         return !window.IsNull && !FindEdit(window).IsNull;
                     }),
-                    "no new Notepad window with a text control appeared");
-
-                Assert.True(ForegroundHelper.Take(window, () => { }), "Notepad could not be put in the foreground");
-                Thread.Sleep(500);
-                return new NotepadWindow(window);
+                    "no new Notepad window with the document of the test appeared (a Notepad of the person may be open)");
             }
             catch
             {
-                // No instance exists to dispose yet: close the window that was found, the same way Dispose does, then let the failure through.
-                if (!window.IsNull)
+                // The file may have opened as a tab of a window the person had open: close that tab only, never the window, then let the failure through.
+                foreach (var stray in TopLevelWindows().Where(IsNotepad))
                 {
-                    Close(window);
+                    CloseOwnTab(stray, stem, discardIfEmpty: false);
                 }
 
+                TryDelete(file);
+                throw;
+            }
+
+            var opened = new NotepadWindow(window, stem, file);
+            try
+            {
+                Assert.Equal(0, ReadText(window).Length);
+                Assert.True(ForegroundHelper.Take(window, () => { }), "Notepad could not be put in the foreground");
+                Thread.Sleep(500);
+                opened.AssertOwnDocumentIsActive();
+                return opened;
+            }
+            catch
+            {
+                opened.Dispose();
                 throw;
             }
         }
@@ -472,8 +536,15 @@ public class ForegroundTextSinkNotepadTests
         /// <summary>The handle of the text control of the active tab (a child of the top-level window).</summary>
         public unsafe long EditHwnd => (long)(nint)FindEdit(_window).Value;
 
-        /// <summary>The text of the control of the active tab, read with <c>WM_GETTEXT</c>.</summary>
-        public string Text() => ReadText(_window);
+        /// <summary>Whether the active tab of the window is the document of the test (the title of the window is the active tab's).</summary>
+        public bool IsOwnDocumentActive() => PInvoke.IsWindow(_window) && TitleOf(_window).Contains(_stem, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>The guard before every key: the document of the test is the active tab, so nothing can be typed into a tab of the person.</summary>
+        public void AssertOwnDocumentIsActive() =>
+            Assert.True(IsOwnDocumentActive(), "the active tab of Notepad is not the document of the test, so no key is sent");
+
+        /// <summary>The text of the document of the test, read with <c>WM_GETTEXT</c>; empty when another tab is active, so a document of someone else is never read.</summary>
+        public string Text() => IsOwnDocumentActive() ? ReadText(_window) : string.Empty;
 
         private static unsafe string ReadText(HWND window)
         {
@@ -497,12 +568,117 @@ public class ForegroundTextSinkNotepadTests
             }
         }
 
-        public void Dispose() => Close(_window);
+        /// <summary>Closes the tab of the test, then the window the test opened, then deletes the file; a second call is a no-op.</summary>
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            if (PInvoke.IsWindow(_window))
+            {
+                CloseOwnTab(_window, _stem, discardIfEmpty: IsOwnDocumentActive() && ReadText(_window).Length == 0);
+                Close(_window);
+            }
+
+            TryDelete(_file);
+        }
+
+        /// <summary>
+        /// Closes the tab of the document of the test in <paramref name="window"/>, and no other tab. A clean tab has a <c>CloseButton</c> (UI Automation). A
+        /// changed tab shows the mark of unsaved changes in its place (measured on UM760, review of ticket 8.7), so it is closed with Ctrl+W, and only while it is
+        /// the active tab, empty (<paramref name="discardIfEmpty"/>) and in the foreground; Notepad then asks to save it in a dialog inside the window, and "do not
+        /// save" discards it. A changed tab that is not empty is left open: nothing of a person's can be lost.
+        /// </summary>
+        private static unsafe bool CloseOwnTab(HWND window, string stem, bool discardIfEmpty)
+        {
+            try
+            {
+                var root = global::System.Windows.Automation.AutomationElement.FromHandle((nint)window.Value);
+                var tab = OwnTab(root, stem);
+                if (tab is null)
+                {
+                    return false;
+                }
+
+                if (tab.FindFirst(
+                        global::System.Windows.Automation.TreeScope.Descendants,
+                        new global::System.Windows.Automation.PropertyCondition(global::System.Windows.Automation.AutomationElement.AutomationIdProperty, "CloseButton"))
+                    ?.GetCurrentPattern(global::System.Windows.Automation.InvokePattern.Pattern) is global::System.Windows.Automation.InvokePattern close)
+                {
+                    close.Invoke();
+                }
+                else if (discardIfEmpty
+                    && TitleOf(window).Contains(stem, StringComparison.OrdinalIgnoreCase)
+                    && ReadText(window).Length == 0
+                    && Win32ForegroundTarget.IsForeground((long)(nint)window.Value))
+                {
+                    SendCloseTab();
+                }
+                else
+                {
+                    return false;
+                }
+                if (WaitFor(() => !PInvoke.IsWindow(window) || OwnTab(root, stem) is null, timeout: TimeSpan.FromSeconds(3)))
+                {
+                    return true;
+                }
+
+                return discardIfEmpty && DiscardChangesDialog.Invoke(window)
+                    && WaitFor(() => !PInvoke.IsWindow(window) || OwnTab(root, stem) is null, timeout: TimeSpan.FromSeconds(3));
+            }
+            catch (Exception ex) when (ex is global::System.Windows.Automation.ElementNotAvailableException or InvalidOperationException or ArgumentException)
+            {
+                // The window or the tab went away meanwhile: there is nothing left to close.
+                return false;
+            }
+        }
+
+        /// <summary>Ctrl+W, the "close tab" of Notepad, in one <c>SendInput</c> with the marker of the application (so no hook of it takes them for Actions).</summary>
+        private static unsafe void SendCloseTab()
+        {
+            var marker = (nuint)InjectionMarker.MediaStation;
+            INPUT Key(VIRTUAL_KEY vk, bool up)
+            {
+                var input = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
+                input.Anonymous.ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : default, dwExtraInfo = marker };
+                return input;
+            }
+
+            INPUT[] inputs = [Key(VIRTUAL_KEY.VK_CONTROL, false), Key(VIRTUAL_KEY.VK_W, false), Key(VIRTUAL_KEY.VK_W, true), Key(VIRTUAL_KEY.VK_CONTROL, true)];
+            PInvoke.SendInput(inputs, sizeof(INPUT));
+        }
+
+        private static global::System.Windows.Automation.AutomationElement? OwnTab(global::System.Windows.Automation.AutomationElement root, string stem)
+        {
+            var tabs = root.FindAll(
+                global::System.Windows.Automation.TreeScope.Descendants,
+                new global::System.Windows.Automation.PropertyCondition(
+                    global::System.Windows.Automation.AutomationElement.ControlTypeProperty,
+                    global::System.Windows.Automation.ControlType.TabItem));
+            return tabs.Cast<global::System.Windows.Automation.AutomationElement>()
+                .FirstOrDefault(tab => tab.Current.Name.Contains(stem, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static void TryDelete(string file)
+        {
+            try
+            {
+                global::System.IO.File.Delete(file);
+            }
+            catch (Exception ex) when (ex is global::System.IO.IOException or UnauthorizedAccessException)
+            {
+                // A file of the test in the temp folder of the tests: left for the next clean-up, never a failure.
+            }
+        }
 
         private static void Close(HWND window)
         {
-            // Only the window this test opened. A restored tab closes silently; an untitled document that was typed into asks to be saved in a dialog
-            // inside the window, and it is discarded only when the control is empty (nothing of a person's can be lost), otherwise the window is left open.
+            // Only the window this test opened, after its own tab is gone: the tabs restored from the session close silently and come back as they were. If the
+            // tab of the test could not be closed and was typed into, Notepad asks to save it in a dialog inside the window; it is discarded only when the
+            // control is empty (nothing of a person's can be lost), otherwise the window is left open.
             PInvoke.PostMessage(window, PInvoke.WM_CLOSE, default, default);
             if (WaitFor(() => !PInvoke.IsWindow(window), timeout: TimeSpan.FromSeconds(3)))
             {
@@ -568,6 +744,13 @@ public class ForegroundTextSinkNotepadTests
                 },
                 default);
             return found;
+        }
+
+        private static unsafe string TitleOf(HWND window)
+        {
+            var buffer = stackalloc char[512];
+            var length = PInvoke.GetWindowText(window, new PWSTR(buffer), 512);
+            return length > 0 ? new string(buffer, 0, length) : string.Empty;
         }
 
         private static unsafe string ClassOf(HWND window)

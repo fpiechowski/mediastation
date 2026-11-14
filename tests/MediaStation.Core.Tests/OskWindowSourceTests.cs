@@ -399,6 +399,25 @@ public partial class OskWindowSourceTests
         Assert.Contains(callers, file => Path.GetFileName(file) == "WindowOskPort.cs");
     }
 
+    /// <summary>
+    /// AD-9 (review of ticket 8.7): the <c>foreground</c> route types into whatever window is in the foreground, so <c>IForegroundTextSink.TypeText</c> and
+    /// <c>EraseBackward</c> are called only by the keyboard port, behind the guards of the panel (current <c>showId</c>, fresh, before <c>HideOsk</c>); never by
+    /// the Orchestrator, a host or another adapter.
+    /// </summary>
+    [Fact]
+    public void The_foreground_text_sink_is_called_only_from_the_keyboard_port()
+    {
+        var src = Path.Combine(RepoRoot(), "src");
+        var callers = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(f => Regex.IsMatch(WithoutComments(File.ReadAllText(f)), @"\.(TypeText|EraseBackward)\("))
+            .Select(f => Path.GetRelativePath(src, f))
+            .ToList();
+
+        Assert.Equal([Path.Combine("MediaStation.App", "Platform", "Window", "WindowOskPort.cs")], callers);
+    }
+
     [Fact]
     public void The_composition_root_has_the_only_show_of_the_window_and_the_window_manager_has_the_visibility()
     {

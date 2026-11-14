@@ -21,10 +21,24 @@ public class ForegroundTextSinkTests
     {
         private readonly object _gate = new();
         private readonly List<string> _calls = [];
+        private readonly List<TimeSpan> _times = [];
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
 
-        public Rig()
+        public Rig(TimeSpan? minGap = null)
         {
-            Sink = new ForegroundTextSink(IsForeground, SendText, SendKey, Log);
+            Sink = new ForegroundTextSink(IsForeground, SendText, SendKey, Log, minGap);
+        }
+
+        /// <summary>When each entry of <see cref="Calls"/> was made, on one clock started with the rig.</summary>
+        public IReadOnlyList<TimeSpan> Times
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _times.ToArray();
+                }
+            }
         }
 
         public ForegroundTextSink Sink { get; }
@@ -74,6 +88,7 @@ public class ForegroundTextSinkTests
             lock (_gate)
             {
                 _calls.Add(call);
+                _times.Add(_clock.Elapsed);
                 CallThread ??= Environment.CurrentManagedThreadId;
             }
         }
@@ -314,6 +329,76 @@ public class ForegroundTextSinkTests
 
         Assert.Empty(rig.Calls);
         Assert.Empty(rig.Log.Entries);
+    }
+
+    [Fact]
+    public void A_null_text_is_a_no_op_like_an_empty_one()
+    {
+        var rig = Started();
+
+        var thrown = Record.Exception(() => rig.Sink.TypeText(Target, null!));
+        rig.Sink.Dispose();
+
+        Assert.Null(thrown);
+        Assert.Empty(rig.Calls);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    /// <summary>
+    /// DW-247 (review of ticket 8.7): a backlog behind a blocked send goes out with the least gap between two sends, and the gap is waited before the foreground
+    /// check, so the check still stands right before the send it guards.
+    /// </summary>
+    [Fact]
+    public void A_backlog_is_sent_with_the_least_gap_waited_before_each_check()
+    {
+        var gap = TimeSpan.FromMilliseconds(80);
+        var rig = new Rig(gap);
+        rig.Sink.Start();
+        using var _ = rig.Sink;
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        rig.TextResult = text =>
+        {
+            if (text == "a")
+            {
+                entered.Set();
+                release.Wait(Timeout);
+            }
+
+            return true;
+        };
+
+        rig.Sink.TypeText(Target, "a");
+        Assert.True(entered.Wait(Timeout, TestContext.Current.CancellationToken), "the first send did not start");
+        rig.Sink.TypeText(Target, "b");
+        rig.Sink.EraseBackward(Target);
+        rig.Sink.TypeText(Target, "c");
+        release.Set();
+        WaitForLog(rig, 4);
+
+        Assert.Equal(["check:2A2A", "text:a", "check:2A2A", "text:b", "check:2A2A", "key:8", "check:2A2A", "text:c"], rig.Calls);
+        var times = rig.Times;
+        var tolerance = TimeSpan.FromMilliseconds(5);
+        for (var send = 3; send < times.Count; send += 2)
+        {
+            Assert.True(times[send - 1] - times[send - 2] >= gap - tolerance, $"the check of send {send / 2} came {times[send - 1] - times[send - 2]} after the previous send");
+            Assert.True(times[send] - times[send - 2] >= gap - tolerance, $"send {send / 2} came {times[send] - times[send - 2]} after the previous send");
+        }
+    }
+
+    [Fact]
+    public void A_key_after_a_pause_longer_than_the_gap_does_not_wait()
+    {
+        var rig = new Rig(TimeSpan.FromSeconds(5));
+        rig.Sink.Start();
+        using var _ = rig.Sink;
+
+        var watch = Stopwatch.StartNew();
+        rig.Sink.TypeText(Target, "a");
+        WaitForLog(rig, 1);
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"the first key waited {watch.Elapsed}");
+        Assert.Equal(TimeSpan.FromMilliseconds(10), ForegroundTextSink.DefaultMinGap);
     }
 
     [Fact]
