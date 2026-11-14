@@ -3,7 +3,7 @@ title: 'Utracony key-up nie zamraża połkniętej strzałki ani long OK'
 type: 'bugfix'
 ticket: '10'
 created: '2026-11-14'
-status: 'built'
+status: done
 baseline_revision: 'a890b095080b4c09f17e4867722b098d6a7c390f'
 route: 'full'
 route_source: 'auto'
