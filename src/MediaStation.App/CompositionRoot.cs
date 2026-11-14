@@ -186,7 +186,9 @@ public static class CompositionRoot
                 rawSink,
                 time,
                 new InputRoutingState(),
-                traceInput ? log : null);
+                traceInput ? log : null,
+                // Calibration has no foreground probe and no clip: the routing copy stays at its initial row.
+                foreground: null);
             hub.Start();
 
             // Termin kalibracji to 60 s; zapas 10 s pokrywa start wątku Input i rotację timera. Przekroczenie
@@ -402,7 +404,7 @@ public static class CompositionRoot
             var inputPolicy = new InputPolicy(config.Input, time, routing, foregroundProbe);
             var traceInput = Environment.GetEnvironmentVariable("MS_INPUT_TRACE") == "1";
             IInputTarget inputTarget = traceInput ? new TracingInputTarget(inputPolicy, log) : inputPolicy;
-            inputHub = new InputHub(inputTarget, actionPump.Queue, actionSink, time, routing, traceInput ? log : null);
+            inputHub = new InputHub(inputTarget, actionPump.Queue, actionSink, time, routing, traceInput ? log : null, foregroundProbe);
             inputHub.Start();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

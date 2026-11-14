@@ -5,101 +5,291 @@ using MediaStation.Core.Input;
 namespace MediaStation.Core.Tests;
 
 /// <summary>
-/// Stan clipu kursora (AD-8) bez Win32: wiersz <c>osk</c> z <c>clipHwnd</c> więzi kursor w prostokącie okna, każdy
-/// inny wiersz zwalnia clip, a porażka <c>GetWindowRect</c>/<c>ClipCursor</c> zwalnia clip i zgłasza jedną porażkę do
-/// <c>inputHubError {operation: clipCursor}</c> (szew <c>measure</c>/<c>apply</c>).
+/// State of the cursor clip (AD-8, ticket 8.6) without Win32: a valid window rectangle (visible, not minimized, non-zero, on a monitor), recomputing
+/// on a move, a resize and a change of the system clip, release on a mode change and on a foreign foreground, and a <c>GetWindowRect</c>/<c>ClipCursor</c>
+/// failure reported once per transition into failure (seams <c>measure</c>, <c>readSystemClip</c>, <c>apply</c>, <c>isManaged</c>).
 /// </summary>
 public class ClipCursorGateTests
 {
-    /// <summary>Prostokąt okna klawiatury ekranowej: <c>(10,20)-(110,220)</c>.</summary>
+    /// <summary>Rectangle of the on-screen keyboard window: <c>(10,20)-(110,220)</c>.</summary>
     private static readonly ScreenRectangle Rect = new(10, 20, 110, 220);
+
+    /// <summary>Window rectangle after the variants row opens: the same bottom edge, a taller window (DW-240).</summary>
+    private static readonly ScreenRectangle TallRect = new(10, -66, 110, 220);
+
+    private static readonly ScreenRectangle Screen = new(0, 0, 3840, 2160);
+
+    private static ClipWindowState Valid(ScreenRectangle rectangle) => new(rectangle, Visible: true, Minimized: false, OnMonitor: true);
+
+    private sealed class Rig
+    {
+        public Rig()
+        {
+            Gate = new ClipCursorGate(
+                handle =>
+                {
+                    Measured.Add(handle);
+                    return State;
+                },
+                () => SystemClip,
+                rectangle =>
+                {
+                    Applied.Add(rectangle);
+                    if (rectangle is null)
+                    {
+                        // Releasing the clip: the system holds the whole screen again.
+                        SystemClip = Screen;
+                        return ReleaseSucceeds;
+                    }
+
+                    if (!ApplySucceeds)
+                    {
+                        return false;
+                    }
+
+                    SystemClip = Trim ?? rectangle;
+                    return true;
+                },
+                () => Managed);
+        }
+
+        public ClipCursorGate Gate { get; }
+
+        public ClipWindowState? State { get; set; } = Valid(Rect);
+
+        public ScreenRectangle? SystemClip { get; set; } = Screen;
+
+        /// <summary>What the system keeps of a clip it was given (a window partly outside the screen); <c>null</c> means all of it.</summary>
+        public ScreenRectangle? Trim { get; set; }
+
+        public bool Managed { get; set; } = true;
+
+        public bool ApplySucceeds { get; set; } = true;
+
+        public bool ReleaseSucceeds { get; set; } = true;
+
+        public List<long> Measured { get; } = [];
+
+        public List<ScreenRectangle?> Applied { get; } = [];
+    }
+
+    private static InputRouting Osk(long? clipHwnd = 0x1234, long epoch = 1) =>
+        new(InputMode.Osk, null, PointerPolicy.Allowed, epoch, clipHwnd);
+
+    private static InputRouting Shell(long epoch = 2) =>
+        new(InputMode.Shell, null, PointerPolicy.Blocked, epoch);
+
+    // ── Applying the clip ─────────────────────────────────────────────────────
 
     [Fact]
     public void Osk_row_measures_the_window_and_applies_the_clip()
     {
-        var measured = new List<long>();
-        var applied = new List<ScreenRectangle?>();
-        var gate = new ClipCursorGate(
-            handle =>
-            {
-                measured.Add(handle);
-                return Rect;
-            },
-            rectangle =>
-            {
-                applied.Add(rectangle);
-                return true;
-            });
+        var rig = new Rig();
 
-        var outcome = gate.Apply(Osk());
+        var outcome = rig.Gate.Apply(Osk());
 
         Assert.Equal(ClipOutcome.Changed, outcome);
-        Assert.Equal([0x1234L], measured);
-        Assert.Equal([Rect], applied);
-        Assert.Equal(Rect, gate.Current);
+        Assert.Equal([0x1234L], rig.Measured);
+        Assert.Equal([Rect], rig.Applied);
+        Assert.Equal(Rect, rig.Gate.Current);
     }
 
     [Fact]
-    public void Same_epoch_measures_and_clips_only_once()
+    public void An_unchanged_window_and_system_clip_do_not_apply_the_clip_again()
     {
-        var calls = 0;
-        var gate = new ClipCursorGate(
-            _ =>
-            {
-                calls++;
-                return Rect;
-            },
-            _ =>
-            {
-                calls++;
-                return true;
-            });
+        var rig = new Rig();
 
-        gate.Apply(Osk());
-        var outcome = gate.Apply(Osk());
+        rig.Gate.Apply(Osk());
+        var outcome = rig.Gate.Apply(Osk());
 
         Assert.Equal(ClipOutcome.Unchanged, outcome);
-        Assert.Equal(2, calls);
-        Assert.Equal(Rect, gate.Current);
+        Assert.Equal([Rect], rig.Applied);
+        Assert.Equal(Rect, rig.Gate.Current);
     }
+
+    [Fact]
+    public void The_window_is_measured_again_on_every_call_even_with_the_same_epoch()
+    {
+        var rig = new Rig();
+
+        rig.Gate.Apply(Osk());
+        rig.Gate.Apply(Osk());
+        rig.Gate.Apply(Osk());
+
+        // DW-22: the clip follows the window, not the epoch of the routing row.
+        Assert.Equal([0x1234L, 0x1234L, 0x1234L], rig.Measured);
+    }
+
+    [Fact]
+    public void A_clip_that_the_system_trims_is_not_applied_again_on_every_event()
+    {
+        // Window partly outside the screen: the system keeps the part on the screen, which is not the rectangle of the window.
+        var rig = new Rig { Trim = new ScreenRectangle(10, 20, 110, 200) };
+
+        var first = rig.Gate.Apply(Osk());
+        var second = rig.Gate.Apply(Osk());
+        var third = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, first);
+        Assert.Equal(ClipOutcome.Unchanged, second);
+        Assert.Equal(ClipOutcome.Unchanged, third);
+        Assert.Equal([Rect], rig.Applied);
+    }
+
+    // ── Degenerate rectangle (DW-22) ──────────────────────────────────────────
+
+    /// <summary>Left, top, right, bottom, visible, minimized, on a monitor: a window that is not a clip (the rows are named by their first column).</summary>
+    public static TheoryData<string, int, int, int, int, bool, bool, bool> Degenerate => new()
+    {
+        { "zero rectangle", 0, 0, 0, 0, true, false, true },
+        { "zero width", 50, 20, 50, 220, true, false, true },
+        { "zero height", 10, 20, 110, 20, true, false, true },
+        { "hidden", 10, 20, 110, 220, false, false, true },
+        { "minimized", -32000, -32000, -31840, -31960, true, true, false },
+        { "minimized with a rectangle", 10, 20, 110, 220, true, true, true },
+        { "off every monitor", -5000, 20, -4900, 220, true, false, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(Degenerate))]
+    public void A_degenerate_window_is_not_a_clip_and_is_not_a_failure(
+        string name, int left, int top, int right, int bottom, bool visible, bool minimized, bool onMonitor)
+    {
+        var rig = new Rig { State = new ClipWindowState(new ScreenRectangle(left, top, right, bottom), visible, minimized, onMonitor) };
+
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.False(string.IsNullOrEmpty(name));
+        Assert.Equal(ClipOutcome.Unchanged, outcome);
+        Assert.Empty(rig.Applied);
+        Assert.Null(rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_window_that_becomes_valid_gets_the_clip_on_the_next_call()
+    {
+        var rig = new Rig { State = new ClipWindowState(Rect, Visible: false, Minimized: false, OnMonitor: true) };
+
+        Assert.Equal(ClipOutcome.Unchanged, rig.Gate.Apply(Osk()));
+        rig.State = Valid(Rect);
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal(Rect, rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_window_that_becomes_degenerate_releases_the_clip_without_a_failure()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.State = new ClipWindowState(Rect, Visible: true, Minimized: true, OnMonitor: false);
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal([Rect, null], rig.Applied);
+        Assert.Null(rig.Gate.Current);
+    }
+
+    // ── Recomputing on a window or system clip change ─────────────────────────
+
+    [Fact]
+    public void A_moved_window_gets_a_new_clip()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        var moved = new ScreenRectangle(210, 20, 310, 220);
+        rig.State = Valid(moved);
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal([Rect, moved], rig.Applied);
+        Assert.Equal(moved, rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_resized_window_gets_a_new_clip_for_the_variants_row()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.State = Valid(TallRect);
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal([Rect, TallRect], rig.Applied);
+        Assert.Equal(TallRect, rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_clip_that_another_process_lifted_is_applied_again()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.SystemClip = Screen;
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal([Rect, Rect], rig.Applied);
+        Assert.Equal(Rect, rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_clip_that_another_process_changed_is_applied_again()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.SystemClip = new ScreenRectangle(500, 500, 600, 600);
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal([Rect, Rect], rig.Applied);
+    }
+
+    [Fact]
+    public void A_system_clip_that_cannot_be_read_is_not_a_reason_to_apply_again()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.SystemClip = null;
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Unchanged, outcome);
+        Assert.Equal([Rect], rig.Applied);
+    }
+
+    // ── Release: a mode change and a foreign window ───────────────────────────
 
     [Fact]
     public void Shell_row_releases_the_previous_clip_once()
     {
-        var applied = new List<ScreenRectangle?>();
-        var gate = new ClipCursorGate(
-            _ => Rect,
-            rectangle =>
-            {
-                applied.Add(rectangle);
-                return true;
-            });
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
 
-        gate.Apply(Osk());
-        var outcome = gate.Apply(Shell());
+        var outcome = rig.Gate.Apply(Shell());
+        var again = rig.Gate.Apply(Shell(epoch: 3));
 
         Assert.Equal(ClipOutcome.Changed, outcome);
-        Assert.Equal([Rect, null], applied);
-        Assert.Null(gate.Current);
+        Assert.Equal(ClipOutcome.Unchanged, again);
+        Assert.Equal([Rect, null], rig.Applied);
+        Assert.Null(rig.Gate.Current);
     }
 
     [Fact]
-    public void Row_without_clip_and_without_a_previous_clip_does_not_call_ClipCursor()
+    public void Row_without_a_clip_and_without_a_previous_clip_does_not_call_ClipCursor()
     {
-        var applied = 0;
-        var gate = new ClipCursorGate(
-            _ => Rect,
-            _ =>
-            {
-                applied++;
-                return true;
-            });
+        var rig = new Rig();
 
-        var outcome = gate.Apply(Shell());
+        var outcome = rig.Gate.Apply(Shell());
 
         Assert.Equal(ClipOutcome.Unchanged, outcome);
-        Assert.Equal(0, applied);
-        Assert.Null(gate.Current);
+        Assert.Empty(rig.Applied);
+        Assert.Null(rig.Gate.Current);
     }
 
     [Theory]
@@ -109,95 +299,129 @@ public class ClipCursorGateTests
     [InlineData(InputMode.Shell, 0x1234L)]
     public void Row_without_a_window_never_measures(InputMode mode, long? clipHwnd)
     {
-        var measured = 0;
-        var gate = new ClipCursorGate(
-            _ =>
-            {
-                measured++;
-                return Rect;
-            },
-            _ => true);
+        var rig = new Rig();
 
-        var outcome = gate.Apply(new InputRouting(mode, AppType.Web, PointerPolicy.Allowed, 1, clipHwnd));
+        var outcome = rig.Gate.Apply(new InputRouting(mode, AppType.Web, PointerPolicy.Allowed, 1, clipHwnd));
 
         Assert.Equal(ClipOutcome.Unchanged, outcome);
-        Assert.Equal(0, measured);
-        Assert.Null(gate.Current);
+        Assert.Empty(rig.Measured);
+        Assert.Null(rig.Gate.Current);
     }
 
     [Fact]
-    public void Measure_failure_releases_the_clip_and_reports_failure()
+    public void A_foreign_foreground_releases_the_clip_without_changing_the_mode_and_the_return_applies_it_again()
     {
-        var measured = true;
-        var applied = new List<ScreenRectangle?>();
-        var gate = new ClipCursorGate(
-            _ => measured ? Rect : null,
-            rectangle =>
-            {
-                applied.Add(rectangle);
-                return true;
-            });
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
 
-        gate.Apply(Osk());
-        measured = false;
-        var outcome = gate.Apply(Osk(epoch: 2));
+        rig.Managed = false;
+        var foreign = rig.Gate.Apply(Osk());
+        var stillForeign = rig.Gate.Apply(Osk());
+        rig.Managed = true;
+        var back = rig.Gate.Apply(Osk());
 
-        Assert.Equal(ClipOutcome.Failed, outcome);
-        Assert.Equal([Rect, null], applied);
-        Assert.Null(gate.Current);
+        Assert.Equal(ClipOutcome.Changed, foreign);
+        Assert.Equal(ClipOutcome.Unchanged, stillForeign);
+        Assert.Equal(ClipOutcome.Changed, back);
+        Assert.Equal([Rect, null, Rect], rig.Applied);
+        Assert.Equal(Rect, rig.Gate.Current);
+
+        // A foreign window is not measured: the clip is not ours to compute there.
+        Assert.Equal(2, rig.Measured.Count);
     }
 
     [Fact]
-    public void ClipCursor_failure_leaves_no_rectangle_and_reports_failure()
+    public void A_gate_without_a_foreground_probe_treats_the_window_as_ours()
     {
         var applied = new List<ScreenRectangle?>();
-        var gate = new ClipCursorGate(
-            _ => Rect,
-            rectangle =>
-            {
-                applied.Add(rectangle);
+        var gate = new ClipCursorGate(_ => Valid(Rect), () => Screen, rectangle =>
+        {
+            applied.Add(rectangle);
+            return true;
+        });
 
-                // Porażką jest tylko ustawienie prostokąta; zwolnienie clipu w porażce już się udaje.
-                return rectangle is null;
-            });
+        Assert.Equal(ClipOutcome.Changed, gate.Apply(Osk()));
+        Assert.Equal([Rect], applied);
+    }
 
-        var outcome = gate.Apply(Osk());
+    // ── Failures ──────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Measure_failure_releases_the_clip_and_reports_it_once_per_transition()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.State = null;
+        var first = rig.Gate.Apply(Osk());
+        var second = rig.Gate.Apply(Osk());
+        var third = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Failed, first);
+        Assert.Equal(ClipOutcome.Unchanged, second);
+        Assert.Equal(ClipOutcome.Unchanged, third);
+        Assert.Equal([Rect, null], rig.Applied);
+        Assert.Null(rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_failure_after_a_recovery_is_reported_again()
+    {
+        var rig = new Rig { State = null };
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+        rig.State = Valid(Rect);
+        Assert.Equal(ClipOutcome.Changed, rig.Gate.Apply(Osk()));
+        rig.State = null;
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+    }
+
+    [Fact]
+    public void ClipCursor_failure_leaves_no_rectangle_and_reports_failure_once()
+    {
+        var rig = new Rig { ApplySucceeds = false };
+
+        var first = rig.Gate.Apply(Osk());
+        var second = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Failed, first);
+        Assert.Equal(ClipOutcome.Unchanged, second);
+        Assert.Equal([Rect, null, Rect, null], rig.Applied);
+        Assert.Null(rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_failed_release_after_a_mode_change_is_a_failure()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.ReleaseSucceeds = false;
+        var outcome = rig.Gate.Apply(Shell());
 
         Assert.Equal(ClipOutcome.Failed, outcome);
-        Assert.Equal([Rect, null], applied);
-        Assert.Null(gate.Current);
+        Assert.Null(rig.Gate.Current);
     }
 
     [Fact]
     public void Force_release_always_calls_ClipCursor()
     {
-        var applied = new List<ScreenRectangle?>();
-        var gate = new ClipCursorGate(
-            _ => Rect,
-            rectangle =>
-            {
-                applied.Add(rectangle);
-                return true;
-            });
+        var rig = new Rig();
 
-        Assert.True(gate.ForceRelease());
+        Assert.True(rig.Gate.ForceRelease());
 
-        Assert.Equal([null], applied);
-        Assert.Null(gate.Current);
+        Assert.Equal([null], rig.Applied);
+        Assert.Null(rig.Gate.Current);
     }
 
     [Fact]
     public void Force_release_reports_a_failure()
     {
-        var gate = new ClipCursorGate(_ => Rect, _ => false);
+        var rig = new Rig { ReleaseSucceeds = false };
+        rig.Gate.Apply(Osk());
 
-        Assert.False(gate.ForceRelease());
-        Assert.Null(gate.Current);
+        Assert.False(rig.Gate.ForceRelease());
+        Assert.Null(rig.Gate.Current);
     }
-
-    private static InputRouting Osk(long? clipHwnd = 0x1234, long epoch = 1) =>
-        new(InputMode.Osk, null, PointerPolicy.Allowed, epoch, clipHwnd);
-
-    private static InputRouting Shell(long epoch = 2) =>
-        new(InputMode.Shell, null, PointerPolicy.Blocked, epoch);
 }

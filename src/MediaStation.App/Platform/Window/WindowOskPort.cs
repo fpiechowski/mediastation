@@ -33,6 +33,12 @@ internal interface IOskSurface
 
     /// <summary>The font family WPF loaded for the panel (not the one asked for), or <c>null</c> when it cannot be told.</summary>
     string? LoadedFontFamily();
+
+    /// <summary>
+    /// A mouse message of the window (AD-9, "Wskaźnik"): the cursor moved, the left button went down or up, with the key under the cursor. Raised on the
+    /// window's own thread; the port hands it to the panel, which decides what it means.
+    /// </summary>
+    event global::System.Action<OskPointerEvent>? Pointer;
 }
 
 /// <summary>
@@ -88,6 +94,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         _nowMs = nowMs;
         _runOnWindowThread = runOnWindowThread;
         _log = log;
+        _surface.Pointer += OnPointer;
     }
 
     /// <inheritdoc />
@@ -112,7 +119,11 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     }
 
     /// <summary>Stops taking commands; what is queued is dropped. The window itself dies with the process.</summary>
-    public void Dispose() => _disposed = true;
+    public void Dispose()
+    {
+        _disposed = true;
+        _surface.Pointer -= OnPointer;
+    }
 
     private void Enqueue(Item item)
     {
@@ -274,6 +285,51 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
             ["deleted"] = step.Delete,
             ["close"] = step.Close,
         });
+        Perform(command.ShowId, step);
+    }
+
+    /// <summary>
+    /// A mouse message of the window, on the window's thread (AD-9, "Wskaźnik"). The panel decides: a closed panel and a message that changes nothing (the first
+    /// position, a move over no key, the press of a click) end here without a trace; a step that did something leaves one <c>oskPointerApplied</c> entry that
+    /// says what the panel did and never which key, where the cursor was or what was typed, then goes the way of an Action of the panel (<see cref="Perform"/>).
+    /// </summary>
+    private void OnPointer(OskPointerEvent pointer)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            var delivery = _panel.Pointer(pointer);
+            if (!delivery.Applied || delivery.Step == OskStep.Nothing || _panel.ShowId is not { } showId)
+            {
+                return;
+            }
+
+            var step = delivery.Step;
+            _log.Info(Src, "oskPointerApplied", new Dictionary<string, object?>
+            {
+                ["showId"] = showId,
+                ["event"] = pointer.Kind,
+                ["focusChanged"] = step.FocusChanged,
+                ["typed"] = step.Text is not null,
+                ["deleted"] = step.Delete,
+                ["close"] = step.Close,
+            });
+            Perform(showId, step);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // An event handler of the window must not throw into WPF: the message costs only itself (AD-4).
+            _log.Error(Src, "oskPointerFailed", ex);
+        }
+    }
+
+    /// <summary>What a step of the panel asks for, the same for an Action and for the cursor: redraw, type, delete, ask to close.</summary>
+    private void Perform(long showId, OskStep step)
+    {
         if (step.FocusChanged)
         {
             _surface.Present(_panel.View);
@@ -281,18 +337,18 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         if (step.Text is { } text)
         {
-            Type(command.ShowId, text);
+            Type(showId, text);
         }
 
         if (step.Delete)
         {
-            Delete(command.ShowId);
+            Delete(showId);
         }
 
         if (step.Close is { } key)
         {
             // The panel does not hide itself: the Orchestrator answers with HideOsk when this is still the current show.
-            _post(new OskCloseRequested(command.ShowId, key));
+            _post(new OskCloseRequested(showId, key));
         }
     }
 

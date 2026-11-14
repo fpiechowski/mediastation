@@ -51,10 +51,29 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\IOskWindowVisibility.cs" Link="App\IOskWindowVisibility.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\OskWindowExecutor.cs" Link="App\OskWindowExecutor.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\OskWindowChrome.cs" Link="App\OskWindowChrome.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\PerMonitorDpiScope.cs" Link="App\PerMonitorDpiScope.cs" />
+  </ItemGroup>
+
+  <!--
+    The real keyboard window for the hit-test harness (ticket 8.6): its XAML, its token dictionary and the sources it draws from, linked under the same
+    Shell\ path so that Source="OskResources.xaml" resolves. The font of the dictionary is a pack URI of the application and is missing here, so WPF
+    falls back to another family; the layout the hit test needs does not depend on it.
+  -->
+  <ItemGroup>
+    <Compile Include="..\..\src\MediaStation.App\Shell\ActionAge.cs" Link="App\ActionAge.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\OskPlacement.cs" Link="App\OskPlacement.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\OskPanelModel.cs" Link="App\OskPanelModel.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\OskPanelController.cs" Link="App\OskPanelController.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowOskPort.cs" Link="App\WindowOskPort.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\OskWindow.xaml.cs" Link="Shell\OskWindow.xaml.cs" />
+    <Page Include="..\..\src\MediaStation.App\Shell\OskResources.xaml" Link="Shell\OskResources.xaml" />
+    <Page Include="..\..\src\MediaStation.App\Shell\OskWindow.xaml" Link="Shell\OskWindow.xaml" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="MediaStation.Core.Contracts.Action" Alias="Action" />
+    <Using Include="MediaStation.Core.Contracts.InputMode" Alias="InputMode" />
   </ItemGroup>
 
 </Project>

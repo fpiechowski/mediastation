@@ -106,7 +106,7 @@ public class InputHubRoutingPortTests
     }
 
     [Fact]
-    public void Clip_hwnd_reaches_the_local_copy_without_a_new_log_key()
+    public void Clip_hwnd_reaches_the_local_copy_and_the_log_after_epoch()
     {
         var log = new RecordingLog();
         var routing = new InputRoutingState();
@@ -115,6 +115,19 @@ public class InputHubRoutingPortTests
             new SetInputRouting(5, InputMode.Osk, null, PointerPolicy.Allowed, 2, ClipHwnd: 0x1234));
 
         Assert.Equal(0x1234, routing.Current.ClipHwnd);
+        var data = FormatData(Assert.Single(log.Entries));
+        Assert.Equal(["cmdId", "mode", "pointer", "epoch", "clipHwnd"], data.EnumerateObject().Select(property => property.Name).ToArray());
+        Assert.Equal(0x1234, data.GetProperty("clipHwnd").GetInt64());
+    }
+
+    [Fact]
+    public void A_row_without_a_clip_hwnd_logs_no_clip_hwnd_key()
+    {
+        var log = new RecordingLog();
+
+        new InputHubRoutingPort(new InputRoutingState(), log).Execute(
+            new SetInputRouting(5, InputMode.Osk, null, PointerPolicy.Allowed, 2));
+
         var data = FormatData(Assert.Single(log.Entries));
         Assert.Equal(["cmdId", "mode", "pointer", "epoch"], data.EnumerateObject().Select(property => property.Name).ToArray());
     }

@@ -2,14 +2,16 @@ using System.Runtime.InteropServices;
 using MediaStation.Core.Input;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace MediaStation.App.Platform.Input;
 
 /// <summary>
 /// The pointer side of <see cref="InputHub"/> on the Input thread: maps <c>WH_MOUSE_LL</c> messages to Core pointer
-/// events and owns the cursor clip (<see cref="ClipCursorGate"/> with the <c>GetWindowRect</c> and <c>ClipCursor</c>
-/// seams). The hub keeps the hook and its callback; failures go through the hub's report delegate.
+/// events and owns the cursor clip (<see cref="ClipCursorGate"/> with the <c>GetWindowRect</c>, <c>GetClipCursor</c> and
+/// <c>ClipCursor</c> seams, each called in the per-monitor DPI context, AD-8). The hub keeps the hook and its callback; failures go
+/// through the hub's report delegate.
 /// </summary>
 internal sealed unsafe class PointerInput
 {
@@ -17,17 +19,27 @@ internal sealed unsafe class PointerInput
     private readonly InputRoutingState _routing;
     private readonly global::System.Action<string, int?> _report;
     private readonly ClipCursorGate _clipGate;
+    private readonly IForegroundProbe? _foreground;
     private int? _clipErrorCode;
 
     /// <param name="clock">The hub's clock, shared with the keyboard hook and Raw Input.</param>
     /// <param name="routing">The local routing copy the clip follows.</param>
     /// <param name="report">The hub's failure report (operation, Win32 error code).</param>
-    internal PointerInput(InputClock clock, InputRoutingState routing, global::System.Action<string, int?> report)
+    /// <param name="foreground">
+    /// The foreground gate (AD-8): over a foreign window the clip is released. Required, so a caller cannot drop it by accident; <c>null</c> means
+    /// the caller has no probe and the clip is never released for a foreign window.
+    /// </param>
+    internal PointerInput(
+        InputClock clock,
+        InputRoutingState routing,
+        global::System.Action<string, int?> report,
+        IForegroundProbe? foreground)
     {
         _clock = clock;
         _routing = routing;
         _report = report;
-        _clipGate = new ClipCursorGate(MeasureClipWindow, ApplyClipCursor);
+        _foreground = foreground;
+        _clipGate = new ClipCursorGate(MeasureClipWindow, ReadSystemClip, ApplyClipCursor, IsForegroundManaged);
     }
 
     /// <summary>The current clip rectangle, or <c>null</c> when the cursor is not confined.</summary>
@@ -36,7 +48,10 @@ internal sealed unsafe class PointerInput
     /// <summary>
     /// Mapuje komunikat <c>WH_MOUSE_LL</c> i <c>MSLLHOOKSTRUCT</c> na zdarzenie wskaźnika w jednostkach Core;
     /// <c>null</c> dla komunikatu spoza zestawu hooka (przepuszczany bez decyzji). Czas jest w tej samej jednostce
-    /// co <see cref="KeyStroke"/> (pole <c>time</c> hooka), a pozycja — w pikselach fizycznych, tak jak clip.
+    /// (the same unit as <see cref="KeyStroke"/>, the <c>time</c> field of the hook); the position is in physical pixels, like the clip. A click in the <c>osk</c>
+    /// mode with a keyboard window gets a landing point: <c>pt</c> clipped to the clip the system holds now (<c>GetClipCursor</c>, read
+    /// before the clip is recomputed for this event), because the raw <c>pt</c> carries the target of an injected move outside
+    /// the rectangle (DW-220); the decision and the clipping are the pure <see cref="PointerLanding"/>.
     /// </summary>
     internal PointerStroke? PointerStrokeOf(MSLLHOOKSTRUCT data, uint message)
     {
@@ -78,7 +93,8 @@ internal sealed unsafe class PointerInput
                 return null;
         }
 
-        return new PointerStroke(
+        return PointerLanding.StrokeFor(
+            _routing.Current,
             kind,
             button,
             data.pt.X,
@@ -86,21 +102,30 @@ internal sealed unsafe class PointerInput
             wheelDelta,
             (data.flags & PInvoke.LLMHF_INJECTED) != 0,
             _clock.Normalize(data.time),
-            unchecked((long)data.dwExtraInfo));
+            unchecked((long)data.dwExtraInfo),
+            ReadSystemClip);
     }
 
     /// <summary>
-    /// Przelicza clip kursora z lokalnej kopii routingu (AD-8). Decyzję i stan trzyma <see cref="ClipCursorGate"/>
-    /// bez Win32, a ta klasa dostarcza tylko szwy <c>GetWindowRect</c> i <c>ClipCursor</c>; wątek Input jest jedynym
-    /// właścicielem stanu. Porażka pomiaru albo clipu zwalnia ograniczenie i zostawia jeden wpis
-    /// <c>inputHubError {operation: clipCursor}</c>, bo uwięzienie kursora w nieaktualnym prostokącie jest gorsze niż
-    /// brak ograniczenia.
+    /// Recomputes the cursor clip from the local routing copy (AD-8). The decision and the state are in <see cref="ClipCursorGate"/>
+    /// without Win32; this class only supplies the <c>GetWindowRect</c>, <c>GetClipCursor</c>, <c>ClipCursor</c> and foreground
+    /// seams, and the Input thread is the only owner of the state. It is called by a routing row change, every mouse event and
+    /// every key (a foreground change seen in the callback). A failure of the measurement or of the clip releases the confinement
+    /// and leaves one <c>inputHubError {operation: clipCursor}</c> entry per transition into failure, because a cursor trapped in
+    /// a stale rectangle is worse than no confinement. An exception does not return to the hook callback.
     /// </summary>
     internal void SyncClip()
     {
-        if (_clipGate.Apply(_routing.Current) == ClipOutcome.Failed)
+        try
         {
-            _report(InputHubOperations.ClipCursor, _clipErrorCode);
+            if (_clipGate.Apply(_routing.Current) == ClipOutcome.Failed)
+            {
+                _report(InputHubOperations.ClipCursor, _clipErrorCode);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _report(InputHubOperations.ClipCursor, null);
         }
     }
 
@@ -117,21 +142,43 @@ internal sealed unsafe class PointerInput
         }
     }
 
-    /// <summary>Szew <c>GetWindowRect</c>: prostokąt okna w pikselach fizycznych albo <c>null</c> w porażce.</summary>
-    private ScreenRectangle? MeasureClipWindow(long handle)
+    /// <summary>The foreground gate for the clip: no probe means the window is always ours (as in <see cref="InputPolicy"/>).</summary>
+    private bool IsForegroundManaged() => _foreground is null || _foreground.IsManaged();
+
+    /// <summary>
+    /// The seam that measures the keyboard window: <c>GetWindowRect</c> in physical pixels (per-monitor v2 context), visibility,
+    /// minimization and intersection with a monitor (<c>MONITOR_DEFAULTTONULL</c>); <c>null</c> when <c>GetWindowRect</c> fails.
+    /// </summary>
+    private ClipWindowState? MeasureClipWindow(long handle)
     {
-        if (!PInvoke.GetWindowRect((HWND)(nint)handle, out var rect))
+        using var dpi = PerMonitorDpiScope.Enter();
+        var window = (HWND)(nint)handle;
+        if (!PInvoke.GetWindowRect(window, out var rect))
         {
             _clipErrorCode = Marshal.GetLastWin32Error();
             return null;
         }
 
-        return new ScreenRectangle(rect.left, rect.top, rect.right, rect.bottom);
+        return new ClipWindowState(
+            new ScreenRectangle(rect.left, rect.top, rect.right, rect.bottom),
+            PInvoke.IsWindowVisible(window),
+            PInvoke.IsIconic(window),
+            !PInvoke.MonitorFromRect(in rect, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONULL).IsNull);
+    }
+
+    /// <summary>The <c>GetClipCursor</c> seam: the clip the system holds now (the whole virtual screen when there is none), or <c>null</c>.</summary>
+    private ScreenRectangle? ReadSystemClip()
+    {
+        using var dpi = PerMonitorDpiScope.Enter();
+        return PInvoke.GetClipCursor(out var rect)
+            ? new ScreenRectangle(rect.left, rect.top, rect.right, rect.bottom)
+            : null;
     }
 
     /// <summary>Szew <c>ClipCursor</c>: prostokąt albo <c>null</c> do zwolnienia; <c>false</c> znaczy porażkę.</summary>
     private bool ApplyClipCursor(ScreenRectangle? rectangle)
     {
+        using var dpi = PerMonitorDpiScope.Enter();
         var applied = rectangle is { } clip
             ? PInvoke.ClipCursor(new RECT
             {

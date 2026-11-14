@@ -73,7 +73,7 @@ public sealed class InputHubRoutingPort : IInputRoutingPort
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        // Kolejność kluczy jest kolejnością pól w logu: cmdId, mode, appType?, pointer, epoch.
+        // Kolejność kluczy jest kolejnością pól w logu: cmdId, mode, appType?, pointer, epoch, clipHwnd?.
         var data = new Dictionary<string, object?>
         {
             ["cmdId"] = command.CmdId,
@@ -88,6 +88,12 @@ public sealed class InputHubRoutingPort : IInputRoutingPort
 
         data["pointer"] = command.Pointer;
         data["epoch"] = command.Epoch;
+
+        // Diagnostyka kontroli OSK: uchwyt okna, do którego InputHub więzi kursor; klucz tylko, gdy jest niepusty.
+        if (command.ClipHwnd is { } clipHwnd)
+        {
+            data["clipHwnd"] = clipHwnd;
+        }
 
         _log.Info(Src, "inputRouting", data);
 

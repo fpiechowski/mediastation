@@ -346,6 +346,23 @@ public partial class OskWindowSourceTests
         Assert.Contains("Focusable=\"False\"", window, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void The_cursor_is_visible_over_the_window_and_the_window_hands_its_mouse_messages_to_the_panel()
+    {
+        var window = File.ReadAllText(AppFile("Shell", "OskWindow.xaml"));
+        var code = Code("Shell/OskWindow.xaml.cs");
+
+        // DW-232: the window had Cursor="None", which hid the pointer over the panel.
+        Assert.DoesNotContain("Cursor=", window, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"\bCursor\b|\bCursors\.", code);
+
+        // Ticket 8.6 (AD-9, "Wskaźnik"): the window forwards move, press and release of the left button and decides nothing itself.
+        Assert.Contains("PreviewMouseMove", code, StringComparison.Ordinal);
+        Assert.Contains("PreviewMouseLeftButtonDown", code, StringComparison.Ordinal);
+        Assert.Contains("PreviewMouseLeftButtonUp", code, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"\bMouseEnter\b|\bMouseLeave\b|\bCaptureMouse\b", code);
+    }
+
     // ── AD-1: the sources that may call DeleteBackward ───────────────────────
 
     private static string WithoutComments(string text)

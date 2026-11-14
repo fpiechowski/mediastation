@@ -155,6 +155,139 @@ public class PointerPolicyTests
         Assert.False(Clip.Contains(50, 100));
     }
 
+    // ── Where a click lands (DW-220) ──────────────────────────────────────────
+
+    /// <summary>A 3840x2160 screen: the system clip when nobody holds a clip.</summary>
+    private static readonly ScreenRectangle FullScreen = new(0, 0, 3840, 2160);
+
+    /// <summary>The seam hook → <see cref="PointerStroke"/> → <see cref="InputPolicy.OnPointer"/>: <c>pt</c> and the system clip are the hook data and <c>GetClipCursor</c>.</summary>
+    private static InputDecision Hook(
+        InputPolicy policy,
+        PointerMessage message,
+        int x,
+        int y,
+        ScreenRectangle? systemClip,
+        ScreenRectangle? gateClip,
+        long extraInfo = 0) =>
+        policy.OnPointer(
+            PointerLanding.Stroke(message, PointerButton.Left, x, y, 0, injected: false, 1000, extraInfo, systemClip),
+            gateClip);
+
+    [Fact]
+    public void Click_whose_pt_is_outside_the_clip_but_lands_inside_it_is_not_swallowed()
+    {
+        // DW-220: the system holds the clip (GetClipCursor = the window), the cursor is inside, but pt of the hook carries the target of an injected
+        // move far outside the rectangle. The click lands inside, so it is not swallowed.
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertPassed(Hook(policy, PointerMessage.ButtonDown, 5000, 5000, systemClip: Clip, gateClip: Clip));
+        AssertPassed(Hook(policy, PointerMessage.ButtonUp, 5000, 5000, systemClip: Clip, gateClip: Clip));
+    }
+
+    [Fact]
+    public void Click_really_outside_the_window_is_swallowed_when_the_system_holds_no_clip()
+    {
+        // Another process lifted the clip: GetClipCursor is the whole screen, so the click lands where pt is, outside the window.
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertSwallowed(Hook(policy, PointerMessage.ButtonDown, 2000, 1000, systemClip: FullScreen, gateClip: Clip));
+        AssertSwallowed(Hook(policy, PointerMessage.ButtonUp, 2000, 1000, systemClip: FullScreen, gateClip: Clip));
+    }
+
+    [Fact]
+    public void Click_inside_the_window_passes_when_the_system_holds_no_clip()
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertPassed(Hook(policy, PointerMessage.ButtonDown, 50, 50, systemClip: FullScreen, gateClip: Clip));
+        AssertPassed(Hook(policy, PointerMessage.ButtonUp, 50, 50, systemClip: FullScreen, gateClip: Clip));
+    }
+
+    [Fact]
+    public void Click_without_a_landing_falls_back_to_the_raw_point()
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertSwallowed(Hook(policy, PointerMessage.ButtonDown, 5000, 5000, systemClip: null, gateClip: Clip));
+    }
+
+    [Fact]
+    public void The_stroke_keeps_the_raw_point_and_carries_the_landing_next_to_it()
+    {
+        var stroke = PointerLanding.Stroke(PointerMessage.ButtonDown, PointerButton.Left, 5000, -30, 0, injected: true, 77, 9, Clip);
+
+        Assert.Equal(5000, stroke.X);
+        Assert.Equal(-30, stroke.Y);
+        Assert.Equal(99, stroke.LandX);
+        Assert.Equal(0, stroke.LandY);
+        Assert.True(stroke.Injected);
+        Assert.Equal(77, stroke.TimeMs);
+        Assert.Equal(9, stroke.ExtraInfo);
+        Assert.Null(PointerLanding.Stroke(PointerMessage.Move, PointerButton.None, 1, 2, 0, injected: false, 1, 0, null).LandX);
+    }
+
+    [Theory]
+    [InlineData(50, 50, 50, 50)]
+    [InlineData(-5, 50, 0, 50)]
+    [InlineData(150, 50, 99, 50)]
+    [InlineData(50, 100, 50, 99)]
+    [InlineData(5000, 5000, 99, 99)]
+    [InlineData(-5000, -5000, 0, 0)]
+    public void Clamp_keeps_a_point_inside_the_rectangle_and_pulls_one_outside_to_its_edge(int x, int y, int expectedX, int expectedY)
+    {
+        Assert.Equal((expectedX, expectedY), PointerLanding.Clamp(x, y, Clip));
+        Assert.True(Clip.Contains(PointerLanding.Clamp(x, y, Clip).X, PointerLanding.Clamp(x, y, Clip).Y));
+    }
+
+    [Fact]
+    public void A_degenerate_clip_clips_nothing()
+    {
+        Assert.Equal((5, 6), PointerLanding.Clamp(5, 6, new ScreenRectangle(10, 10, 10, 50)));
+        Assert.Equal((5, 6), PointerLanding.Clamp(5, 6, new ScreenRectangle(0, 0, 0, 0)));
+    }
+
+    // ── The release of a button follows its press ─────────────────────────────
+
+    [Fact]
+    public void The_release_of_a_swallowed_press_is_swallowed_wherever_it_lands()
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertSwallowed(policy.OnPointer(Stroke(PointerMessage.ButtonDown, x: 5000, y: 5000, button: PointerButton.Left), Clip));
+
+        // The clip was applied by the event of the press, so the cursor is now inside; the release still follows the press.
+        AssertSwallowed(policy.OnPointer(Stroke(PointerMessage.ButtonUp, x: 50, y: 50, button: PointerButton.Left), Clip));
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonUp, x: 50, y: 50, button: PointerButton.Left), Clip));
+    }
+
+    [Fact]
+    public void The_release_of_a_press_that_passed_passes_even_outside_the_clip()
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonDown, x: 50, y: 50, button: PointerButton.Left), Clip));
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonUp, x: 5000, y: 5000, button: PointerButton.Left), Clip));
+    }
+
+    [Fact]
+    public void The_release_of_a_press_from_before_the_clip_passes_because_the_application_got_the_press()
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonUp, x: 5000, y: 5000, button: PointerButton.Left), Clip));
+    }
+
+    [Fact]
+    public void Each_button_follows_its_own_press()
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertSwallowed(policy.OnPointer(Stroke(PointerMessage.ButtonDown, x: 5000, y: 5000, button: PointerButton.Left), Clip));
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonDown, x: 50, y: 50, button: PointerButton.Right), Clip));
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonUp, x: 5000, y: 5000, button: PointerButton.Right), Clip));
+        AssertSwallowed(policy.OnPointer(Stroke(PointerMessage.ButtonUp, x: 50, y: 50, button: PointerButton.Left), Clip));
+    }
+
     // ── Znacznik własnego wstrzyknięcia ───────────────────────────────────────
 
     [Fact]

@@ -696,6 +696,62 @@ public class OrchestratorOskTests
         Assert.Null(Assert.Single(exit.Commands.OfType<SetManagedWindows>()).OskHwnd);
     }
 
+    // ── clipHwnd in SetInputRouting (ticket 8.6) ─────────────────────────────
+
+    [Fact]
+    public void Showing_the_keyboard_routes_osk_with_the_clip_hwnd_of_its_window_and_closing_it_routes_without_one()
+    {
+        var orchestrator = WebWithFocus(new FakeLookup { OskHwnd = 0x7777 });
+
+        var opened = orchestrator.Handle(Act(ActionKind.Keyboard));
+        var closed = orchestrator.Handle(Act(ActionKind.Keyboard));
+
+        var osk = Assert.Single(opened.Commands.OfType<SetInputRouting>());
+        Assert.Equal(InputMode.Osk, osk.Mode);
+        Assert.Equal(0x7777, osk.ClipHwnd);
+        var back = Assert.Single(closed.Commands.OfType<SetInputRouting>());
+        Assert.Equal(InputMode.App, back.Mode);
+        Assert.Null(back.ClipHwnd);
+    }
+
+    [Fact]
+    public void Every_show_carries_the_clip_hwnd_and_no_other_routing_does()
+    {
+        var orchestrator = WebWithFocus(new FakeLookup { OskHwnd = 0x7777 });
+
+        var routings = new List<SetInputRouting>();
+        routings.AddRange(orchestrator.Handle(Act(ActionKind.Keyboard)).Commands.OfType<SetInputRouting>());
+        routings.AddRange(orchestrator.Handle(Act(ActionKind.Home)).Commands.OfType<SetInputRouting>());
+
+        Assert.Equal(InputMode.Osk, routings[0].Mode);
+        Assert.Equal(0x7777, routings[0].ClipHwnd);
+        Assert.All(routings.Skip(1), routing => Assert.Null(routing.ClipHwnd));
+        Assert.NotEmpty(routings.Skip(1));
+    }
+
+    [Fact]
+    public void An_unknown_osk_window_routes_osk_without_a_clip_hwnd()
+    {
+        var orchestrator = WebWithFocus(new FakeLookup { OskHwnd = 0 });
+
+        var opened = orchestrator.Handle(Act(ActionKind.Keyboard));
+
+        var osk = Assert.Single(opened.Commands.OfType<SetInputRouting>());
+        Assert.Equal(InputMode.Osk, osk.Mode);
+        Assert.Null(osk.ClipHwnd);
+    }
+
+    [Fact]
+    public void A_lookup_without_an_osk_window_member_routes_osk_without_a_clip_hwnd()
+    {
+        var orchestrator = WebWithFocus(new ShellOnlyLookup());
+
+        var osk = Assert.Single(orchestrator.Handle(Act(ActionKind.Keyboard)).Commands.OfType<SetInputRouting>());
+
+        Assert.Equal(InputMode.Osk, osk.Mode);
+        Assert.Null(osk.ClipHwnd);
+    }
+
     // ── No text ──────────────────────────────────────────────────────────────
 
     [Fact]

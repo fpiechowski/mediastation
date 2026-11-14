@@ -76,7 +76,8 @@ internal sealed unsafe class InputHub : IDisposable
         IInputHubErrorSink errors,
         TimeProvider time,
         InputRoutingState routing,
-        ILog? registrationTraceLog = null)
+        ILog? registrationTraceLog,
+        IForegroundProbe? foreground)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(queue);
@@ -90,7 +91,7 @@ internal sealed unsafe class InputHub : IDisposable
         _time = time;
         _routing = routing;
         _gamepad = new GamepadPoller(Report, DeliverGamepad);
-        _pointer = new PointerInput(_clock, routing, Report);
+        _pointer = new PointerInput(_clock, routing, Report, foreground);
         _rawInput = new RawInputReader(target, _clock, registrationTraceLog, Report, Enqueue, ArmTimer);
         _thread = new Thread(Run)
         {
@@ -319,6 +320,9 @@ internal sealed unsafe class InputHub : IDisposable
         {
             try
             {
+                // Zmiana foreground (Alt+Tab, UAC) jest widoczna w callbacku: clip przelicza się tu, nie tylko przy zdarzeniu myszy (AD-8).
+                _pointer.SyncClip();
+
                 var data = *(KBDLLHOOKSTRUCT*)(nint)lParam;
                 var message = (uint)wParam;
                 var down = message == PInvoke.WM_KEYDOWN || message == PInvoke.WM_SYSKEYDOWN;

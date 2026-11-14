@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -20,12 +21,15 @@ namespace MediaStation.App.Shell;
 /// <see cref="OskWindowChrome"/>; visibility is the WindowManager's (AD-15), so this class never shows, hides or raises itself, and every color and size comes
 /// from <c>OskResources.xaml</c>. The panel is laid out in stage pixels and scaled with the window, which sits where the stage of the shell puts the bottom of its
 /// 1920x1080 area (scale and centering as <c>fitStage</c>, in DIPs); an open variants row makes the window taller upward, so the panel does not move down.
+/// The cursor is visible over the panel (DW-232), and the window hands its own mouse messages to the panel with the key under the cursor (<see cref="Pointer"/>,
+/// ticket 8.6); what they mean is the panel's decision, not the window's.
 /// </summary>
 internal sealed partial class OskWindow : Window, IOskSurface
 {
     private readonly ILog _log;
     private readonly Dictionary<OskKey, KeyVisual> _keys = [];
     private readonly Dictionary<OskLayer, List<StackPanel>> _layerRows = [];
+    private readonly Dictionary<Border, OskKey> _keyOfRoot = [];
     private OskWindowChrome? _chrome;
     private OskLayer _layer = OskLayer.Letters;
     private bool _variantsOpen;
@@ -38,7 +42,13 @@ internal sealed partial class OskWindow : Window, IOskSurface
         _log = log;
         InitializeComponent();
         BuildKeys();
+        PreviewMouseMove += (_, e) => RaisePointer(OskPointerKind.Move, e);
+        PreviewMouseLeftButtonDown += (_, e) => RaisePointer(OskPointerKind.Down, e);
+        PreviewMouseLeftButtonUp += (_, e) => RaisePointer(OskPointerKind.Up, e);
     }
+
+    /// <inheritdoc />
+    public event Action<OskPointerEvent>? Pointer;
 
     /// <summary>How many times the system reported an activation of the window (the check wants zero, DW-222).</summary>
     public int Activations => _chrome?.Activations ?? 0;
@@ -119,6 +129,47 @@ internal sealed partial class OskWindow : Window, IOskSurface
 
         var english = CultureInfo.GetCultureInfo("en-US");
         return glyphs.FamilyNames.TryGetValue(english, out var name) ? name : glyphs.FamilyNames.Values.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Hands a mouse message to the panel: the position on the screen in pixels (only compared with the previous one) and the key under the cursor. The hit test
+    /// goes through the visual tree, where the hidden layer and a closed variants row are not, so it only ever finds a key that is drawn.
+    /// </summary>
+    private void RaisePointer(OskPointerKind kind, MouseEventArgs e)
+    {
+        if (Pointer is not { } handler)
+        {
+            return;
+        }
+
+        var inWindow = e.GetPosition(this);
+        var onScreen = PointToScreen(inWindow);
+        handler(new OskPointerEvent(kind, (int)Math.Round(onScreen.X), (int)Math.Round(onScreen.Y), KeyAt(inWindow)));
+    }
+
+    /// <summary>The key drawn under <paramref name="inWindow"/> (window coordinates), or <c>null</c> over a gap, the padding or the separator; internal for the harness tests.</summary>
+    internal OskKey? KeyAt(Point inWindow)
+    {
+        for (var node = VisualTreeHelper.HitTest(this, inWindow)?.VisualHit; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is Border border && _keyOfRoot.TryGetValue(border, out var key))
+            {
+                return key;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Center of the drawn <paramref name="key"/> in window coordinates, or <c>null</c> when it is not in the visual tree (the hidden layer, a closed row); for the harness tests.</summary>
+    internal Point? CenterOf(OskKey key)
+    {
+        if (!_keys.TryGetValue(key, out var visual) || !visual.Root.IsDescendantOf(this))
+        {
+            return null;
+        }
+
+        return visual.Root.TransformToAncestor(this).Transform(new Point(visual.Root.ActualWidth / 2, visual.Root.ActualHeight / 2));
     }
 
     /// <summary>The window is parked beyond the left edge of every screen until the WindowManager hides it, so the one <c>Show()</c> never flashes it.</summary>
@@ -270,6 +321,7 @@ internal sealed partial class OskWindow : Window, IOskSurface
                 Child = grid,
                 Focusable = false,
             };
+            owner._keyOfRoot[_border] = key;
             Apply(owner, focused: false, source: false);
         }
 
