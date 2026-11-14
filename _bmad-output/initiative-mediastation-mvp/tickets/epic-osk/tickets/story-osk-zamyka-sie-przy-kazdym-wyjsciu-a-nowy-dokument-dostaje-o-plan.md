@@ -3,7 +3,7 @@ title: 'OSK zamyka się przy każdym wyjściu, a nowy dokument dostaje `osk` jes
 type: 'feature'
 ticket: '8'
 created: '2026-11-14'
-status: 'built'
+status: done
 baseline_revision: 'ae6fe407d648b04b6462f173e0ccf9aec91ed97c'
 route: 'full'
 route_source: 'auto'
