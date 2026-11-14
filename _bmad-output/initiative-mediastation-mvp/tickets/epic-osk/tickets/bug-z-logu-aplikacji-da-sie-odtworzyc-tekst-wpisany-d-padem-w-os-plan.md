@@ -3,7 +3,7 @@ title: 'Z logu aplikacji da się odtworzyć tekst wpisany D-padem w OSK'
 type: 'bugfix'
 ticket: '13'
 created: '2026-11-14'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '60688472831bba2dd9bd3838fb6ce7761d94fbd1'
 route: 'full'
 route_source: 'pinned'
@@ -207,3 +207,20 @@ Status: built. Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), 2026-11
 **Ryzyka resztkowe.** DW-259: wyścig otwarcia i zamknięcia (wpis `action` z `kind`), liczba ruchów z `focusChanged`; port PowerShell modelu panelu (chroni go test parytetu); okablowanie `routing` w composition root sprawdza dopiero krok 8 na żywo.
 
 `also_consider` dla niezależnego przeglądu (obowiązkowego, decyzja Ticket leada 2026-11-14 (auto)): prywatność wpisywanego tekstu (wyszukiwania, PIN profilu) przez log aplikacji i dowody kontroli, w szczególności dwa ryzyka przyjęte w DW-259: wyścig otwarcia (Action przeczytana przez pompę przed `SetInputRouting(osk)` w hubie) i liczba ruchów z `focusChanged` (znak `q` bez ruchu od pokazania, powtórzony klawisz); do tego grep logu dnia z Notes ticketu.
+
+## E2E checks
+
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), HEAD `979b8e69cd09cbfba9a58d0ea4cee62fadf7a552`, 2026-11-14 ok. 13:15-13:27 (czas lokalny). Publish: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` kod 0. `git diff --stat 6068847 -- web/` puste (kontrola pauzy nie biegnie, DW-166, DW-230).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Klawiatura OSK nad polem Netflixa, krok 8: brak wpisów panelu z `kind`, brak `kind`/`phase` w `oskActionApplied`, brak znacznika w odtworzeniu | `tools/check-osk-netflix.ps1` | pass (kod 0, VERDICT PASS) | `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261114-121843`; krok 8: "keyboard shows in the app log: 11; action entries of panel keys inside them: 0; oskActionApplied with kind or phase: 0; replayed text holds the marker: False"; `measurements.jsonl` `end-replay`: shows 11, panelActionEntries 0, oskActionAppliedWithKind 0, replayLengthFromAction 0, replayLengthFromApplied 0, replayHoldsMarker false. Jedyne ostrzeżenie: `appIconMissing` x1. |
+| Kroki 1-17 D-pada Netflixa | `tools/check-netflix-dpad.ps1` | fail (kod 1, VERDICT FAIL, 2 problemy) | `%LOCALAPPDATA%\MediaStation\logs\netflix-dpad-evidence-20261114-122201` |
+| Kontrola pauzy | nie biegnie (DW-166, DW-230) | not-applicable | diff nie dotyka `web/page` |
+
+### Fail: `check-netflix-dpad.ps1` krok 13 `back-watch`
+- Oczekiwane: po `back` na ekranie `watch` strona zgłasza `pageScreen` inny niż `watch` w ciągu 8 s.
+- Zaobserwowane: `PROBLEM: back-watch: no pageScreen other than watch within 8 s`, potem `run aborted: Exception calling "GetResult" ... Operacja została anulowana.` Kroki do 13 (w tym `back-search-field` z OSK i krok 11 w OSK) przeszły bez problemu. Log aplikacji: 12:25:25 `pageScreen watch`, 12:25:28 `pagePlayback playing` (Cyberpunk: Edgerunners, odc.), 12:25:29.081 `action back press keyboard`, `pageBackResult handled=true`, `backResolved outcome=handled`, `pageBackDelivered`; potem żaden `pageScreen` do `stop` o 12:25:47.
+- Przyczyna (domysł): ścieżka Back na ekranie `watch` działa w trybie `app`, którego diff nie zmienia (wpis `action` poza `osk` jest bez zmian i jest w logu); wygląda na zachowanie odtwarzacza Netflixa po Back (strona obsłużyła Back, ale nie zmieniła ekranu w 8 s), niezwiązane z logowaniem OSK. Nie sprawdzono na `6068847` ani drugim przebiegiem (brief: raz na gałęzi), więc nie jest to dowiedzione; krok 13 jest znanym czerwonym? Nie znaleziono wpisu DW dla `back-watch` (grep `deferred-work.md`).
+
+E2E verdict: fail
