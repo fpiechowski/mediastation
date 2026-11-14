@@ -224,3 +224,21 @@ Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), HEAD `979b8e69cd09cbfb
 - Przyczyna (domysł): ścieżka Back na ekranie `watch` działa w trybie `app`, którego diff nie zmienia (wpis `action` poza `osk` jest bez zmian i jest w logu); wygląda na zachowanie odtwarzacza Netflixa po Back (strona obsłużyła Back, ale nie zmieniła ekranu w 8 s), niezwiązane z logowaniem OSK. Nie sprawdzono na `6068847` ani drugim przebiegiem (brief: raz na gałęzi), więc nie jest to dowiedzione; krok 13 jest znanym czerwonym? Nie znaleziono wpisu DW dla `back-watch` (grep `deferred-work.md`).
 
 E2E verdict: fail
+
+### Attempt 2
+
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), HEAD `028611476b35d69de7d6474805c91e78af7395e4`, 2026-11-14 ok. 13:27-13:34 (czas lokalny). Publish: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` kod 0; pierwszy start potwierdza `msg=start` z `version` `1.0.0+028611476b35...`. Kontrola pauzy nie biegnie (DW-166, DW-230); `git diff 6068847 --stat` nie obejmuje `web/`.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Klawiatura OSK nad polem Netflixa, krok 8: brak wpisów panelu z `kind`, brak `kind`/`phase` w `oskActionApplied`, brak znacznika w odtworzeniu | `tools/check-osk-netflix.ps1` | pass (kod 0, VERDICT PASS) | `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261114-122712`; krok 8: "keyboard shows in the app log: 11; action entries of panel keys inside them: 0; oskActionApplied with kind or phase: 0; replayed text holds the marker: False"; jedyne ostrzeżenie `appIconMissing` x1 |
+| Kroki 1-17 D-pada Netflixa | `tools/check-netflix-dpad.ps1` | fail (kod 1, VERDICT FAIL, 1 problem) | `%LOCALAPPDATA%\MediaStation\logs\netflix-dpad-evidence-20261114-123027` |
+| Kontrola pauzy | nie biegnie (DW-166, DW-230) | not-applicable | diff nie dotyka `web/page` |
+
+#### Fail: `check-netflix-dpad.ps1` krok 13, podkrok `back-title`
+- Oczekiwane: po `back` na ekranie `title` strona zgłasza `pageScreen browse` w ciągu 8 s.
+- Zaobserwowane: `VERDICT FAIL (1 problems)`, `[13] run aborted: back-title: no pageScreen browse within 8 s`; kroki 1-12 i podkroki `back-modal` kroku 13 przeszły, w tym `back-watch` z próby 1 nie został osiągnięty (krok przerwany wcześniej), kroki 14-17 nie biegły. Log aplikacji (`mediastation-2026-11-14.jsonl`): 12:33:39.219 `pageScreen title`; 12:33:41.548 `action back press keyboard`; 12:33:42.065 `appStateChanged foreground->background cause TimerElapsed`; 12:33:42.066 `backTimeout cmdId 194` (warn); 12:33:42.291 `pageBackResult handled=true`, `backResolved outcome=staleAnswer`; 12:33:42.614 `pageScreen modal`; potem żaden `browse` do `stop` 12:33:50.
+- Przyczyna (domysł): odpowiedź strony na Back doszła po ok. 0,5 s, czyli po limicie `backTimeout`, więc Orchestrator uznał ją za spóźnioną i zepchnął aplikację w tło, a Netflix cofnął kartę tylko do `modal`. To opóźnienie strony Netflixa, nie logowanie. Diff zmienia w `LogActionSink` i `OrchestratorActionSink` wyłącznie to, że w trybie `osk` wpis `action` klawisza panelu nie powstaje; w trybie `app` wpis `action back` jest (12:33:41.548), a ścieżka Back (`BackPolicy`, `OrchestratorLoop`, `web/`) nie jest w diffie.
+- Powtarzalność: dwa przebiegi na gałęzi, oba padły w kroku 13 na Back, ale w różnych podkrokach (próba 1: `back-watch`, próba 2: `back-title`); nie ma jednego powtarzalnego podkroku. Wzorzec zgadza się z DW-90 (zamknięte 2026-11-09 jako jedno wystąpienie `back-title`, bez powtórzenia). Nie sprawdzono na `6068847`, więc przyczyna spoza kodu nie jest dowiedziona; brief zabrania `not-applicable` bez dowodu.
+
+E2E verdict: fail
