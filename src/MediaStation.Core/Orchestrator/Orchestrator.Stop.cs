@@ -119,6 +119,7 @@ public sealed partial class Orchestrator
         var cmdId = NextCmdId();
         app.ForegroundTransition = stop.TransitionId;
         app.State = AppLifecycleState.Starting;
+        ForgetTextFocusOfSession(app.AppId);
         _pendingStarts.Add(cmdId, app.AppId);
         var restartCommands = new List<Command>();
         if (forget is not null)

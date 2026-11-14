@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Tickets 8.4, 8.5 and 8.6 check (AD-1, AD-8, AD-9, AD-14; DW-11, DW-22, DW-220, DW-222): the on-screen keyboard window of the product over the search
+    Tickets 8.4, 8.5, 8.6, 8.8 and 8.9 check (AD-1, AD-8, AD-9, AD-14; DW-11, DW-22, DW-220, DW-222): the on-screen keyboard window of the product over the search
     field of Netflix, measured on the real window: M1 the panel is the window under the pointer at 5 points, M2 it never takes the foreground or the page's
     focus, M3 letters of the D-pad reach the field in 3 s, M4 the cursor (step 4, ticket 8.6): the clip is the rectangle of the window, a cursor pushed out
     of it stops on its edge in the per-monitor DPI space, a move over a key moves the focus, a click types the key or deletes with "Usun", a click really
@@ -48,6 +48,13 @@
          foreground, the page's `focusout` of the field comes with the field still `document.activeElement`, so no `textFocus false` reaches the host and the
          keyboard stays open; the foreground goes back to Edge and the field is still `input-active`. When the system refuses to put the desktop on top
          (foreground lock), the step is not applicable and the run goes on with steps 7 and 8.
+      6d. a field with the focus outside Foreground (ticket 8.9, DW-110, DW-254; AD-7 "Kierunek DW-110"), in three rounds, each with the focus recorder of the page
+         (`focusin`, `focusout`, `focus`, `blur` of the window and `document.hasFocus()`, no field value) over Home and the way back: Home over the open keyboard
+         (the keyboard closes, the late `false` forgets the field, the keyboard button then says `noTextFocus`); Home with the keyboard closed, the field focused
+         by CDP in Background, the way back by the tile; the same with the way back by a switch from outside (`SetForegroundWindow`). A fact `true` the page
+         reports in Background is remembered: the return opens nothing by itself, and the keyboard button (F2) opens the keyboard (`oskOpened`, reason
+         `keyboard`). When Chromium gives the page no fact in Background, the round is not applicable and the events are in the evidence. 6c records the same
+         events over a foreign window.
       7. results: /search?q=<letter>, the panel opens by OK on the field; "Gotowe" (down 3, right 2, OK) closes it with the ring on the first result and the field
          blurred; again, Back closes it the same way.
       8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex, the marker is nowhere in the app log or the evidence.
@@ -229,7 +236,7 @@ if ((Split-Path -Leaf $profileDir) -ne 'netflix-osk-check' -or $profileDir -ieq 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $LongPressMs = if ($null -ne $inputConfig.timing -and $null -ne $inputConfig.timing.longPressMs) { [int]$inputConfig.timing.longPressMs } else { 600 }
 $vks = @{}
-foreach ($kind in 'left', 'right', 'up', 'down', 'ok', 'home', 'back') {
+foreach ($kind in 'left', 'right', 'up', 'down', 'ok', 'home', 'back', 'keyboard') {
     $vks[$kind] = Get-KeyCode -Kind $kind
     if ($null -eq $vks[$kind]) { Stop-CouldNotRun "input.json has no key for $kind" }
 }
@@ -256,6 +263,74 @@ function Get-FocusLostCount {
 function Get-OskPageActiveCount {
     # `osk{active:true}` messages the host delivered to the page (DW-112: one per show and one more per new document while the keyboard is open).
     return @(Get-RunEntries -ProcessId $app.Id -Msg 'pageOskDelivered' | Where-Object { $_.data.active -eq $true }).Count
+}
+
+function Install-FocusRecorder {
+    # Ticket 8.9 (DW-110): what Chromium fires when the window loses and regains its activation. Capture listeners on `window` for `focusin`, `focusout`, `focus`
+    # and `blur`, kept on the wrapper of console.info like the other recorder (no key on window): per event the kind, the local name of the target (`window` for
+    # the window itself), whether the target is `document.activeElement` and `document.hasFocus()`. No value of a field is read. Returns the number of events so far.
+    return [int](Invoke-PageEvaluate -Expression "(()=>{const f=console.info;if(!Array.isArray(f.msFocusLog)){f.msFocusLog=[];const rec=(k)=>(e)=>{const t=e.target;const node=!!t&&typeof t.nodeType==='number';f.msFocusLog.push({k:k,n:node?(t.localName||'node'):'window',a:node&&document.activeElement===t,h:document.hasFocus()});if(f.msFocusLog.length>400)f.msFocusLog.shift();};for(const k of ['focusin','focusout','focus','blur'])window.addEventListener(k,rec(k),true);}return f.msFocusLog.length;})()")
+}
+
+function Get-FocusEvents {
+    # The events recorded after the first `$Skip`, as objects; an empty list when the recorder is not in this document.
+    param([int]$Skip = 0)
+    $json = Invoke-PageEvaluate -Expression "JSON.stringify(Array.isArray(console.info.msFocusLog)?console.info.msFocusLog:[])"
+    return @(($json | ConvertFrom-Json) | Select-Object -Skip $Skip)
+}
+
+function Format-FocusEvents {
+    param([object[]]$Events)
+    return (@($Events) | ForEach-Object { '{0}:{1}{2}{3}' -f $_.k, $_.n, $(if ($_.a) { '*' } else { '' }), $(if ($_.h) { '+' } else { '-' }) }) -join ' '
+}
+
+function Get-TextFocusFacts {
+    # `pageTextFocusHandled` entries after the first $Skip: the fact and whether the Orchestrator ignored it (AD-7, "Kierunek DW-110").
+    param([int]$Skip = 0)
+    return @(Get-RunEntries -ProcessId $app.Id -Msg 'pageTextFocusHandled' | Select-Object -Skip $Skip | ForEach-Object { [pscustomobject]@{ active = ($_.data.active -eq $true); ignored = ($_.data.ignored -eq $true) } })
+}
+
+function Format-TextFocusFacts {
+    param([object[]]$Facts)
+    return (@($Facts) | ForEach-Object { '{0}{1}' -f $(if ($_.active) { 'true' } else { 'false' }), $(if ($_.ignored) { '(ignored)' } else { '' }) }) -join ' '
+}
+
+function Set-FieldFocusInBackground {
+    # Ticket 8.9 (DW-110): a field that has the focus while the window has no activation. A plain `focus()` there fires no `focusin` (Chromium waits for the
+    # activation), so the check borrows what DevTools does: its own CDP connection turns focus emulation on (`Emulation.setFocusEmulationEnabled`, never sent by
+    # the product, AD-1), focuses the field, holds for $HoldMs so the page's `focusin` and the host's `textFocus` go through, and turns it off again. The
+    # connection is closed at the end, which also drops the override. Returns whether the field is `activeElement`; $false on any CDP failure.
+    param([int]$HoldMs = 1500)
+    $cts = New-Object System.Threading.CancellationTokenSource 20000
+    $socket = $null
+    $focusExpression = "(()=>{const f=document.querySelector('input[data-uia=`"$FieldUia`"]');if(!f)return false;f.focus();return document.activeElement===f;})()"
+    try {
+        $socket = Open-CdpSocket -Token $cts.Token
+        $send = {
+            param([int]$Id, [string]$Method, [hashtable]$Parameters)
+            $request = @{ id = $Id; method = $Method; params = $Parameters } | ConvertTo-Json -Compress -Depth 5
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($request)
+            [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).GetAwaiter().GetResult()
+            $buffer = New-Object byte[] 65536
+            $text = New-Object System.Text.StringBuilder
+            do {
+                $received = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $cts.Token).GetAwaiter().GetResult()
+                [void]$text.Append([System.Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count))
+            } while (-not $received.EndOfMessage)
+            return ($text.ToString() | ConvertFrom-Json)
+        }
+        $on = & $send 1 'Emulation.setFocusEmulationEnabled' @{ enabled = $true }
+        if ($null -ne $on.error) { return $false }
+        $focused = & $send 2 'Runtime.evaluate' @{ expression = $focusExpression; returnByValue = $true }
+        Start-Sleep -Milliseconds $HoldMs
+        [void](& $send 3 'Emulation.setFocusEmulationEnabled' @{ enabled = $false })
+        return ($focused.result.result.value -eq $true)
+    }
+    catch { return $false }
+    finally {
+        if ($null -ne $socket) { $socket.Abort(); $socket.Dispose() }
+        $cts.Dispose()
+    }
 }
 
 function Get-WindowVisible { return $native::IsWindowVisible($oskWindow) }
@@ -871,6 +946,8 @@ try {
     $beforeForeign = Get-OskPageState
     if ($beforeForeign.activeIsField -ne $true) { Problem "${label}: the field has no focus before the foreign window, so there is nothing to lose" }
     $foreignRect = (Invoke-PerMonitor { Get-PanelPoints }).rect
+    # Ticket 8.9 (DW-110): what Chromium fires at the loss and the return of the window's activation, with the keyboard open.
+    $focusEventsForeign = Install-FocusRecorder
     $closedBefore = Get-Count -App $app -Msg 'oskClosed'
     $lostBefore = Get-FocusLostCount
     $handledBefore = Get-Count -App $app -Msg 'pageTextFocusHandled'
@@ -908,6 +985,9 @@ try {
         Start-Sleep -Milliseconds 1200
         $afterForeign = Get-OskPageState
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-back'; hasFocus = $afterForeign.hasFocus; activeIsField = $afterForeign.activeIsField; ringCount = $afterForeign.ringCount; open = (Get-OskState).open })
+        $foreignEvents = @(Get-FocusEvents -Skip $focusEventsForeign)
+        Note ("{0}: focus events of the page over the loss and the return of the activation: [{1}]" -f $label, (Format-FocusEvents -Events $foreignEvents))
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-focus-events'; events = (Format-FocusEvents -Events $foreignEvents) })
         Move-CursorBy -Dx 2 -Dy 0
         Start-Sleep -Milliseconds 300
         Move-CursorBy -Dx -2 -Dy 0
@@ -927,6 +1007,153 @@ try {
         [void](Press-OskKey -Key 'back' -Step "$label-back")
         Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'back' -Step "$label-back"
     }
+
+    # 6d. A field with the focus outside Foreground (ticket 8.9, DW-110, DW-254; AD-7 "Kierunek DW-110"): Home, the way back by the tile and by a switch from
+    # outside, then the keyboard button. The Orchestrator keeps the last fact of the app outside Foreground, the return opens nothing by itself, and `Keyboard`
+    # opens the keyboard from the remembered fact. The page repeats nothing when the window gets its activation back, so this is the only way the host knows.
+    Enter-Step -Id '6d' -Title 'a field with the focus outside Foreground, the return and the keyboard button (DW-110)'
+    $rememberedRounds = 0
+    foreach ($round in @(@{ label = 'home-open'; mode = 'tile'; kind = 'open' }, @{ label = 'home-field-tile'; mode = 'tile'; kind = 'field' }, @{ label = 'home-field-foreign'; mode = 'foreign'; kind = 'field' })) {
+        $label = $round.label
+        Open-Address -Path "/search?q=$ProbeLetter" -Step $label
+        if (-not (Wait-For -Seconds 20 -Condition { try { Confirm-Recorder; $probe = Get-State; $probe.onSearch -eq $true -and $probe.galleryCards -gt 0 } catch { $false } })) { Stop-NotApplicable "no results of /search within 20 s on $label" }
+        Wait-AppFront -Window $window -Step $label
+        Start-Sleep -Seconds 3
+        $focusEventsBefore = Install-FocusRecorder
+        if ($round.kind -ceq 'open') {
+            # Home over an open keyboard: the keyboard closes, `blur()` takes the field down in the window without activation, the late `false` forgets the fact.
+            if (-not (Get-OskState).open) {
+                $openedBefore = Open-OskByDpad -Step $label
+                if (-not (Wait-OskOpened -Before $openedBefore -Step $label)) { throw "${label}: the keyboard did not open, so Home is not pressed" }
+            }
+            Start-Sleep -Milliseconds 800
+        }
+        elseif ((Get-OskState).open) {
+            # The late autofocus of Netflix opened it by itself: Back closes it and takes the field down; the field gets the focus again outside Foreground below.
+            $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+            $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+            [void](Press-OskKey -Key 'back' -Step "$label-back")
+            Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'back' -Step "$label-back"
+            Start-Sleep -Milliseconds 800
+        }
+        $factsBefore = Get-Count -App $app -Msg 'pageTextFocusHandled'
+        $openedBefore = Get-Count -App $app -Msg 'oskOpened'
+        $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+        $ignoredBefore = Get-Count -App $app -Msg 'oskIgnored'
+        $changesBefore = Get-Count -App $app -Msg 'appStateChanged'
+        $activatedBefore = Get-Count -App $app -Msg 'oskWindowActivated'
+        Note "injected home, $label"
+        Send-Key -Vk $vks['home']
+        if (-not (Wait-For -Seconds 6 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() })) { Problem "${label}: the shell is not on top within 6 s of Home: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+        if (-not (Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesBefore | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'foreground>background' }).Count -ge 1 })) { Problem "${label}: no appStateChanged foreground>background" }
+        Start-Sleep -Milliseconds 1500
+        if ($round.kind -ceq 'field') {
+            # The field gets the focus while the app is in Background (the page is in a window without activation): what Chromium fires for it, and what
+            # the page reports, is the measurement.
+            $set = Set-FieldFocusInBackground
+            Note "${label}: the check focused the field in Background with focus emulation of its own CDP connection: $set"
+            if (-not $set) {
+                # No emulation: a plain focus() fires nothing until the window is activated (measured), so the fact then comes with the return, if at all.
+                $set = Invoke-PageEvaluate -Expression "(()=>{const f=document.querySelector('input[data-uia=`"$FieldUia`"]');if(!f)return false;f.focus();return document.activeElement===f;})()"
+                Note "${label}: the check focused the field by a plain focus() in Background: $set"
+            }
+            Start-Sleep -Milliseconds 1000
+        }
+        $eventsInBackground = @(Get-FocusEvents -Skip $focusEventsBefore)
+        $factsInBackground = @(Get-TextFocusFacts -Skip $factsBefore)
+        Note ("{0}: in Background the page fired [{1}] and reported [{2}]" -f $label, (Format-FocusEvents -Events $eventsInBackground), (Format-TextFocusFacts -Facts $factsInBackground))
+        $remembered = @($factsInBackground | Where-Object { $_.active -eq $true -and $_.ignored -ne $true }).Count -ge 1
+        $forgotten = @($factsInBackground | Where-Object { $_.active -eq $false -and $_.ignored -ne $true }).Count -ge 1
+        # The way back. The page gets its activation back by the product's own WindowManager; the check only presses OK on the tile or asks for the window.
+        $changesBack = Get-Count -App $app -Msg 'appStateChanged'
+        if ($round.mode -ceq 'tile') {
+            Note "injected OK on the tile of the shell, $label"
+            Send-Key -Vk $vks['ok']
+        }
+        else {
+            Note "the check asks for the app window (a switch from outside), $label"
+            Set-Front -Handle $window
+        }
+        $back = Wait-For -Seconds 15 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesBack | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'background>foreground' }).Count -ge 1 }
+        if (-not $back) {
+            if ($round.mode -ceq 'foreign') {
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $label; returned = $false })
+                $stepsNotApplicable.Add("6d ${label}: the app did not come back from Background by a switch from outside within 15 s, so that way back was not measured")
+                Set-Front -Handle $shell
+                $changesBack = Get-Count -App $app -Msg 'appStateChanged'
+                Send-Key -Vk $vks['ok']
+                if (-not (Wait-For -Seconds 15 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesBack | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'background>foreground' }).Count -ge 1 })) { throw "${label}: OK on the tile did not bring Netflix back within 15 s" }
+            }
+            else { throw "${label}: OK on the tile did not bring Netflix back within 15 s" }
+        }
+        if (-not (Wait-For -Seconds 8 -Condition { Test-FrontIsEdge })) { Problem "${label}: after the return the foreground is not Edge: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+        Start-Sleep -Milliseconds 2000
+        $eventsAfter = @(Get-FocusEvents -Skip ($focusEventsBefore + $eventsInBackground.Count))
+        $factsAfter = @(Get-TextFocusFacts -Skip ($factsBefore + $factsInBackground.Count))
+        $openedByReturn = (Get-Count -App $app -Msg 'oskOpened') - $openedBefore
+        $pageNow = Get-OskPageState
+        Note ("{0}: after the return the page fired [{1}], reported [{2}], the keyboard opened by itself x{3}, hasFocus {4}, the field is activeElement {5}" -f $label, (Format-FocusEvents -Events $eventsAfter), (Format-TextFocusFacts -Facts $factsAfter), $openedByReturn, $pageNow.hasFocus, $pageNow.activeIsField)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $label; mode = $round.mode; kind = $round.kind; eventsInBackground = (Format-FocusEvents -Events $eventsInBackground); factsInBackground = (Format-TextFocusFacts -Facts $factsInBackground); eventsAfterReturn = (Format-FocusEvents -Events $eventsAfter); factsAfterReturn = (Format-TextFocusFacts -Facts $factsAfter); rememberedInBackground = $remembered; forgottenInBackground = $forgotten; keyboardOpenedByReturn = $openedByReturn; hasFocus = $pageNow.hasFocus; activeIsField = $pageNow.activeIsField })
+        # What the Keyboard gate must say. A fact `true` that came in Background and no `false` after it is a remembered field: the return opens nothing, the
+        # button opens the keyboard. After Home over the open keyboard the late `false` forgot the field: the button opens nothing.
+        # A `true` that arrives after the return but opened nothing came while the app was still in Background (the window gets its activation before the
+        # state turns Foreground on a switch from outside): it is remembered too, which is the original DW-110 case.
+        $lateTrue = @($factsAfter | Where-Object { $_.active -eq $true -and $_.ignored -ne $true }).Count -ge 1
+        if (-not $remembered -and $lateTrue -and $openedByReturn -eq 0) { $remembered = $true }
+        $expectOpen = $remembered -and -not $forgotten -and -not (@($factsAfter | Where-Object { $_.active -eq $false -and $_.ignored -ne $true }).Count -ge 1)
+        if ($round.kind -ceq 'open') { $expectOpen = $false }
+        if ($expectOpen) { $rememberedRounds++ }
+        if ($expectOpen -and $openedByReturn -ne 0) { Problem "${label}: the return opened the keyboard by itself x$openedByReturn; a fact remembered outside Foreground only sets the Keyboard gate" }
+        if (-not $expectOpen -and $round.kind -ceq 'field') {
+            # The fact came with the activation in Foreground and opened the keyboard by itself (DW-109), or not at all: this round did not reach a field
+            # remembered outside Foreground.
+            Note "${label}: no field remembered outside Foreground in this round (the page reported [$(Format-TextFocusFacts -Facts $factsInBackground)] in Background and [$(Format-TextFocusFacts -Facts $factsAfter)] after the return)"
+        }
+        if ($openedByReturn -gt 0 -and (Get-OskState).open) {
+            $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+            $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+            [void](Press-OskKey -Key 'back' -Step "$label-back")
+            Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'back' -Step "$label-back"
+            Start-Sleep -Milliseconds 800
+        }
+        $openedBeforeKey = Get-Count -App $app -Msg 'oskOpened'
+        $ignoredBeforeKey = Get-Count -App $app -Msg 'oskIgnored'
+        Note "injected the keyboard button (F2), $label"
+        Send-Key -Vk $vks['keyboard']
+        if ($expectOpen) {
+            if (-not (Wait-For -Seconds 4 -Condition { (Get-Count -App $app -Msg 'oskOpened') -gt $openedBeforeKey })) { Problem "${label}: the keyboard button did not open the keyboard from the remembered field (DW-110)" }
+            else {
+                $keyEntry = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskOpened' | Select-Object -Skip $openedBeforeKey)[0]
+                if ([string]$keyEntry.data.reason -cne 'keyboard') { Problem "${label}: oskOpened reason $($keyEntry.data.reason), expected keyboard" }
+                if (-not (Wait-For -Seconds 3 -Condition { (Get-WindowVisible) })) { Problem "${label}: the keyboard window is not visible after the keyboard button" }
+                Save-Evidence -Stage "$label-keyboard-opened" -Window $window
+                $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+                $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+                [void](Press-OskKey -Key 'back' -Step "$label-key-back")
+                Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'back' -Step "$label-key-back"
+            }
+        }
+        elseif ($round.kind -ceq 'open') {
+            $ignored = Wait-For -Seconds 4 -Condition { (Get-Count -App $app -Msg 'oskIgnored') -gt $ignoredBeforeKey }
+            $keyEntry = if ($ignored) { @(Get-RunEntries -ProcessId $app.Id -Msg 'oskIgnored' | Select-Object -Skip $ignoredBeforeKey)[0] } else { $null }
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$label-keyboard-button"; ignored = $ignored; reason = $(if ($null -ne $keyEntry) { [string]$keyEntry.data.reason } else { '' }); opened = ((Get-Count -App $app -Msg 'oskOpened') - $openedBeforeKey) })
+            if (-not $ignored -or [string]$keyEntry.data.reason -cne 'noTextFocus') { Problem "${label}: the keyboard button after Home over the open keyboard did not say noTextFocus (ignored $ignored)" }
+            if ((Get-Count -App $app -Msg 'oskOpened') -ne $openedBeforeKey) { Problem "${label}: the keyboard button opened the keyboard on a field the keyboard had taken down" }
+        }
+        else {
+            Start-Sleep -Milliseconds 1000
+            Note "${label}: the keyboard button without a remembered field: oskOpened +$((Get-Count -App $app -Msg 'oskOpened') - $openedBeforeKey), oskIgnored +$((Get-Count -App $app -Msg 'oskIgnored') - $ignoredBeforeKey)"
+            if ((Get-OskState).open) {
+                $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+                $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+                [void](Press-OskKey -Key 'back' -Step "$label-key-back")
+                Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'back' -Step "$label-key-back"
+            }
+        }
+        if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBefore) { Problem "${label}: the keyboard window reported an activation" }
+    }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'home-field-summary'; roundsWithRememberedField = $rememberedRounds })
+    if ($rememberedRounds -eq 0) { $stepsNotApplicable.Add('6d: no round reached a field remembered outside Foreground (no textFocus fact came while the app was in Background), so the keyboard button after the return was not measured; the memory is covered by dotnet test') }
 
     # 7. Results: "Gotowe" and Back close the keyboard with the ring on the results.
     Enter-Step -Id '7' -Title 'Gotowe and Back with results'
@@ -1034,6 +1261,6 @@ if ($stepsNotApplicable.Count -gt 0) {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 2; stepsNotApplicable = @($stepsNotApplicable) })
     exit 2
 }
-Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the cursor stopped on the edge of the window, followed the keys, clicked and deleted without activating anything and a click outside was swallowed, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, a new document with the keyboard open got osk{active:true} again and the keyboard stayed open, no end of the field was reported while it typed, a foreign window on top changed nothing, Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
+Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the cursor stopped on the edge of the window, followed the keys, clicked and deleted without activating anything and a click outside was swallowed, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, a new document with the keyboard open got osk{active:true} again and the keyboard stayed open, no end of the field was reported while it typed, a foreign window on top changed nothing, a field remembered outside Foreground opened nothing on the return and the keyboard button opened the keyboard, Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 0 })
 exit 0

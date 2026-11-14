@@ -6,7 +6,11 @@ using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
 
 namespace MediaStation.Core.Tests;
 
-/// <summary>Story 7.20 (AD-7, AD-9): fakt <c>textFocus</c> liczy się tylko dla aplikacji w <c>Foreground</c>, a każde wyjście z niego i nowa sesja go kasują.</summary>
+/// <summary>
+/// Story 7.20 and ticket 8.9 (AD-7 "Kierunek DW-110", AD-8 "Bramka Keyboard", AD-9; DW-110, DW-254): a <c>web</c> app remembers its last <c>textFocus</c> fact in
+/// <c>Starting</c>, <c>Foreground</c> and <c>Background</c>; leaving <c>Foreground</c> does not forget it, while a new document and the end of the app do.
+/// Only a <c>true</c> reported in <c>Foreground</c> opens the keyboard; a fact remembered outside it only feeds the <c>Keyboard</c> gate.
+/// </summary>
 public class OrchestratorTextFocusTests
 {
     private const long ShellHwnd = 0x500;
@@ -19,7 +23,9 @@ public class OrchestratorTextFocusTests
 
     private static PageTextFocusReported Reported(bool active = true, string appId = Netflix) => new(appId, active);
 
-    public static TheoryData<string> InactiveStates => ["notRunning", "starting", "background", "stopping", "failed"];
+    public static TheoryData<string> IgnoringStates => ["notRunning", "stopping", "failed"];
+
+    public static TheoryData<string> RememberingStates => ["starting", "background"];
 
     private static CoreOrchestrator In(string state)
     {
@@ -98,8 +104,8 @@ public class OrchestratorTextFocusTests
     }
 
     [Theory]
-    [MemberData(nameof(InactiveStates))]
-    public void Inactive_app_is_ignored_in_every_state(string state)
+    [MemberData(nameof(IgnoringStates))]
+    public void Fact_is_ignored_in_the_states_that_forget_the_memory(string state)
     {
         var orchestrator = In(state);
 
@@ -109,6 +115,54 @@ public class OrchestratorTextFocusTests
         AssertNothingButTheEntry(result);
         Assert.Equal(new TextFocusHandled(Netflix, true, Ignored: true), result.TextFocus);
     }
+
+    [Theory]
+    [MemberData(nameof(RememberingStates))]
+    public void Fact_outside_foreground_is_remembered_without_commands_or_a_snapshot(string state)
+    {
+        var orchestrator = In(state);
+
+        var result = orchestrator.Handle(Reported());
+
+        Assert.True(orchestrator.HasTextFocus(Netflix));
+        AssertNothingButTheEntry(result);
+        Assert.Null(result.Osk);
+        Assert.Equal(new TextFocusHandled(Netflix, true, Ignored: false), result.TextFocus);
+    }
+
+    [Fact]
+    public void False_in_background_forgets_the_memory_and_the_keyboard_gate_stays_shut_after_the_return()
+    {
+        var orchestrator = In("background");
+        orchestrator.Handle(Reported());
+
+        var result = orchestrator.Handle(Reported(active: false));
+
+        Assert.False(orchestrator.HasTextFocus(Netflix));
+        AssertNothingButTheEntry(result);
+        Assert.Equal(new TextFocusHandled(Netflix, false, Ignored: false), result.TextFocus);
+        orchestrator.Handle(new LaunchApp(Netflix));
+        Assert.Equal(new OskTrace(OskTraceKind.Ignored, null, Netflix, OskReasons.NoTextFocus), PressKeyboard(orchestrator).Osk);
+    }
+
+    [Fact]
+    public void Fact_from_starting_sets_only_the_gate_when_the_app_reaches_foreground()
+    {
+        var orchestrator = In("starting");
+        orchestrator.Handle(Reported());
+
+        var attached = orchestrator.Handle(new AppWindowAttached(Netflix, 0x1A2B, 4321));
+
+        Assert.Equal(AppLifecycleState.Foreground, StateOf(attached.Snapshot!, Netflix));
+        Assert.True(orchestrator.HasTextFocus(Netflix));
+        Assert.Empty(attached.Commands.OfType<ShowOsk>());
+        Assert.Empty(attached.Commands.OfType<SendPageOsk>());
+        Assert.Null(attached.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Netflix, OskReasons.Keyboard), PressKeyboard(orchestrator).Osk);
+    }
+
+    private static OrchestratorResult PressKeyboard(CoreOrchestrator orchestrator) =>
+        orchestrator.Handle(new Action(ActionKind.Keyboard, ActionPhase.Press, ActionSource.Remote, 2));
 
     [Fact]
     public void Another_app_in_foreground_is_ignored_and_leaves_the_active_one_alone()
@@ -124,7 +178,7 @@ public class OrchestratorTextFocusTests
     }
 
     [Fact]
-    public void App_in_background_is_ignored_while_another_app_is_in_foreground()
+    public void App_in_background_remembers_the_fact_while_another_app_is_in_foreground()
     {
         var (orchestrator, _) = Started();
         Background(orchestrator, Netflix);
@@ -135,19 +189,33 @@ public class OrchestratorTextFocusTests
         var result = orchestrator.Handle(Reported());
 
         AssertNothingButTheEntry(result);
-        Assert.Equal(new TextFocusHandled(Netflix, true, Ignored: true), result.TextFocus);
-        Assert.False(orchestrator.HasTextFocus(Netflix));
+        Assert.Null(result.Osk);
+        Assert.Equal(new TextFocusHandled(Netflix, true, Ignored: false), result.TextFocus);
+        Assert.True(orchestrator.HasTextFocus(Netflix));
         Assert.False(orchestrator.HasTextFocus("plex"));
     }
 
     [Fact]
-    public void Inactive_app_does_not_take_the_memory_from_the_active_one()
+    public void Native_app_is_ignored_and_does_not_take_the_memory_from_the_web_one()
     {
         var orchestrator = WithFocus();
 
         Assert.True(orchestrator.Handle(Reported(appId: "plex")).TextFocus!.Ignored);
 
         Assert.True(orchestrator.HasTextFocus(Netflix));
+        Assert.False(orchestrator.HasTextFocus("plex"));
+    }
+
+    [Fact]
+    public void Native_app_in_foreground_is_ignored()
+    {
+        var (orchestrator, _) = Started();
+        Foreground(orchestrator, "plex", 0x3C4D);
+
+        var result = orchestrator.Handle(Reported(appId: "plex"));
+
+        AssertNothingButTheEntry(result);
+        Assert.Equal(new TextFocusHandled("plex", true, Ignored: true), result.TextFocus);
         Assert.False(orchestrator.HasTextFocus("plex"));
     }
 
@@ -197,18 +265,20 @@ public class OrchestratorTextFocusTests
         Assert.Equal(expected.Commands.Select(ContractJson.SerializeEnvelope), after.Commands.Select(ContractJson.SerializeEnvelope));
     }
 
-    public static TheoryData<string> Exits => ["home", "backOnRoot", "resumed", "cdpLost", "processExited", "versionRejected", "restart"];
+    public static TheoryData<string> ExitsToBackground => ["home", "backOnRoot", "resumed"];
+
+    public static TheoryData<string> EndsOfTheApp => ["cdpLost", "processExited", "versionRejected", "restart", "closeFromBackground"];
 
     private static void Leave(CoreOrchestrator orchestrator, string exit)
     {
         switch (exit)
         {
             case "home":
-                orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
+                ConfirmPause(orchestrator, orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1)));
                 break;
             case "backOnRoot":
                 var back = orchestrator.Handle(new Action(ActionKind.Back, ActionPhase.Press, ActionSource.Remote, 1));
-                orchestrator.Handle(new PageBackAnswered(Netflix, back.Commands.OfType<SendPageBack>().Single().CmdId, false));
+                ConfirmPause(orchestrator, orchestrator.Handle(new PageBackAnswered(Netflix, back.Commands.OfType<SendPageBack>().Single().CmdId, false)));
                 break;
             case "resumed":
                 orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
@@ -226,22 +296,61 @@ public class OrchestratorTextFocusTests
                 orchestrator.Handle(new CdpLost(Netflix));
                 orchestrator.Handle(new RestartApp(Netflix));
                 break;
+            case "closeFromBackground":
+                Leave(orchestrator, "home");
+                orchestrator.Handle(new CloseApp(Netflix));
+                break;
         }
     }
 
     [Theory]
-    [MemberData(nameof(Exits))]
-    public void Every_exit_from_foreground_forgets_the_fact(string exit)
+    [MemberData(nameof(ExitsToBackground))]
+    public void Leaving_foreground_for_background_keeps_the_fact(string exit)
+    {
+        var orchestrator = WithFocus();
+
+        Leave(orchestrator, exit);
+
+        Assert.True(orchestrator.HasTextFocus(Netflix));
+    }
+
+    [Theory]
+    [MemberData(nameof(EndsOfTheApp))]
+    public void Failure_and_stop_forget_the_fact_and_the_next_one_is_ignored(string exit)
     {
         var orchestrator = WithFocus();
 
         Leave(orchestrator, exit);
 
         Assert.False(orchestrator.HasTextFocus(Netflix));
+        if (exit != "restart")
+        {
+            Assert.True(orchestrator.Handle(Reported()).TextFocus!.Ignored);
+            Assert.False(orchestrator.HasTextFocus(Netflix));
+        }
     }
 
     [Fact]
-    public void External_switch_forgets_the_fact_in_the_step_that_leaves_foreground()
+    public void Stopping_to_not_running_leaves_no_memory()
+    {
+        var orchestrator = WithFocus();
+        Leave(orchestrator, "home");
+        Assert.True(orchestrator.HasTextFocus(Netflix));
+
+        var close = orchestrator.Handle(new CloseApp(Netflix));
+        Assert.False(orchestrator.HasTextFocus(Netflix));
+        Assert.True(orchestrator.Handle(Reported()).TextFocus!.Ignored);
+
+        var stop = Assert.Single(ConfirmClose(orchestrator, close).Commands.OfType<StopApp>());
+        var stopped = orchestrator.Handle(new CommandCompleted(stop.CmdId));
+
+        Assert.Equal(AppLifecycleState.NotRunning, StateOf(stopped.Snapshot!, Netflix));
+        Assert.False(orchestrator.HasTextFocus(Netflix));
+        Assert.True(orchestrator.Handle(Reported()).TextFocus!.Ignored);
+    }
+
+    [Fact]
+    public void External_switch_keeps_the_fact_after_the_step_that_leaves_foreground()
     {
         var orchestrator = new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0), new FakeLookup());
         orchestrator.Handle(new OrchestratorStarted());
@@ -253,6 +362,7 @@ public class OrchestratorTextFocusTests
         }
 
         orchestrator.Handle(Reported());
+        orchestrator.Handle(Keyboard());
         Assert.True(orchestrator.HasTextFocus(Netflix));
 
         var observed = orchestrator.Handle(new ForegroundChanged(ShellHwnd, 10));
@@ -262,25 +372,89 @@ public class OrchestratorTextFocusTests
         var settled = orchestrator.Handle(new TimerElapsed(timer.TimerId));
 
         Assert.Equal(ForegroundOwner.Shell, settled.ForegroundSwitch!.Owner);
-        Assert.False(orchestrator.HasTextFocus(Netflix));
+        Assert.True(orchestrator.HasTextFocus(Netflix));
+        Assert.Empty(settled.Commands.OfType<ShowOsk>());
     }
 
+    private static Action Keyboard() => new(ActionKind.Keyboard, ActionPhase.Press, ActionSource.Remote, 2);
+
     [Fact]
-    public void Return_to_foreground_stays_without_focus_until_the_page_reports_again()
+    public void Return_by_tile_sets_only_the_gate_and_the_keyboard_button_opens_the_keyboard()
     {
         var orchestrator = WithFocus();
-        var home = orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
-        ConfirmPause(orchestrator, home);
+        ConfirmPause(orchestrator, orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1)));
+        Assert.True(orchestrator.HasTextFocus(Netflix));
 
-        // Fokus okna: Chromium daje `focusout` z aplikacji już nieaktywnej, a pamięć skasowało samo wyjście.
-        Assert.True(orchestrator.Handle(Reported(active: false)).TextFocus!.Ignored);
         var back = orchestrator.Handle(new LaunchApp(Netflix));
 
         Assert.Equal(AppLifecycleState.Foreground, StateOf(back.Snapshot!, Netflix));
+        Assert.True(orchestrator.HasTextFocus(Netflix));
+        Assert.Empty(back.Commands.OfType<ShowOsk>());
+        Assert.Empty(back.Commands.OfType<SendPageOsk>());
+        Assert.Null(back.Osk);
+
+        var opened = PressKeyboard(orchestrator);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.Keyboard), opened.Osk);
+        Assert.Equal([typeof(ShowOsk), typeof(SendPageOsk), typeof(SetInputRouting)], opened.Commands.Select(command => command.GetType()));
+    }
+
+    [Fact]
+    public void Return_from_background_keeps_working_after_the_page_reports_nothing()
+    {
+        var orchestrator = WithFocus();
+        ConfirmPause(orchestrator, orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1)));
+        orchestrator.Handle(new LaunchApp(Netflix));
+
+        // The page repeats no fact on the return (AD-7), so the Keyboard gate rests on the remembered one alone.
+        var result = PressKeyboard(orchestrator);
+
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.Keyboard), result.Osk);
+    }
+
+    [Fact]
+    public void Home_over_an_open_keyboard_and_the_late_false_leave_the_gate_shut()
+    {
+        var orchestrator = WithFocus();
+        var opened = PressKeyboard(orchestrator);
+        Assert.Equal(OskTraceKind.Opened, opened.Osk!.Kind);
+
+        // Home hides the keyboard, the page then takes the field down (`osk{false}` -> `blur()`), and the late `false` arrives in `Background`.
+        var home = orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 3));
+        Assert.Single(home.Commands.OfType<HideOsk>());
+        ConfirmPause(orchestrator, home);
+        Assert.True(orchestrator.HasTextFocus(Netflix));
+        var late = orchestrator.Handle(Reported(active: false));
+        Assert.Equal(new TextFocusHandled(Netflix, false, Ignored: false), late.TextFocus);
         Assert.False(orchestrator.HasTextFocus(Netflix));
 
-        Assert.False(orchestrator.Handle(Reported()).TextFocus!.Ignored);
+        orchestrator.Handle(new LaunchApp(Netflix));
+        Assert.Equal(new OskTrace(OskTraceKind.Ignored, null, Netflix, OskReasons.NoTextFocus), PressKeyboard(orchestrator).Osk);
+    }
+
+    [Fact]
+    public void Fact_reported_after_the_return_in_foreground_opens_the_keyboard_as_before()
+    {
+        var orchestrator = WithFocus();
+        ConfirmPause(orchestrator, orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1)));
+        orchestrator.Handle(new LaunchApp(Netflix));
+
+        var result = orchestrator.Handle(Reported());
+
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.TextFocus), result.Osk);
+    }
+
+    [Fact]
+    public void New_session_of_a_backgrounded_app_forgets_the_fact()
+    {
+        var orchestrator = WithFocus();
+        Leave(orchestrator, "home");
         Assert.True(orchestrator.HasTextFocus(Netflix));
+
+        orchestrator.Handle(new PageSessionReady(Netflix));
+
+        Assert.False(orchestrator.HasTextFocus(Netflix));
+        orchestrator.Handle(new LaunchApp(Netflix));
+        Assert.Equal(new OskTrace(OskTraceKind.Ignored, null, Netflix, OskReasons.NoTextFocus), PressKeyboard(orchestrator).Osk);
     }
 
     [Fact]

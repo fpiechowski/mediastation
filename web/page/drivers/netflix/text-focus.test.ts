@@ -211,6 +211,43 @@ describe('fakt `textFocus`', () => {
     expect(factValues()).toEqual([true]);
   });
 
+  it('DW-109: a `focusin` before the first `screen` and another one after it give one `true`, sent after the `screen`', async () => {
+    load(browse, '/browse');
+    runtime = start(config, window, { netflix: driver })!;
+    field().focus();
+    expect(factValues()).toEqual([]);
+    await settle();
+    expect(types()).toEqual(['hello', 'screen', 'textFocus']);
+
+    const other = document.createElement('input');
+    other.type = 'text';
+    document.body.append(other);
+    other.focus();
+
+    expect(factValues()).toEqual([true]);
+  });
+
+  it('DW-110: after Home and the return of the window activation the page repeats nothing, and the earlier fact stays the only one', async () => {
+    await fieldWithFocus();
+    expect(factValues()).toEqual([true]);
+    sent.length = 0;
+
+    // Home: the window loses its activation, the field stays `document.activeElement`. Return by the tile or by a switch from outside: the activation comes back.
+    field().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    window.dispatchEvent(new FocusEvent('blur'));
+    await vi.advanceTimersByTimeAsync(TICK_MS * 3);
+    window.dispatchEvent(new FocusEvent('focus'));
+    field().dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(TICK_MS * 3);
+
+    expect(facts()).toEqual([]);
+    expect(document.activeElement).toBe(field());
+
+    // The host still knows the field from the fact sent earlier, and a real change of the field is still a fact.
+    press('down');
+    expect(factValues()).toEqual([false]);
+  });
+
   it('bez rozpoznania: `true` po fallbacku `error`, a nie przed terminem', async () => {
     load('<!doctype html><html><body><input type="email" name="userLoginId"></body></html>', '/login');
     runtime = start(config, window, { netflix: driver })!;

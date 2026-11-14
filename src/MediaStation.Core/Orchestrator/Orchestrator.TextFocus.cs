@@ -1,42 +1,60 @@
 using System;
+using System.Collections.Generic;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Orchestrator;
 
-/// <summary>Fakt <c>textFocus</c> do wpisu <c>pageTextFocusHandled</c> w logu: <see cref="Ignored"/> mówi, że aplikacja nie była aktywna (AD-7).</summary>
+/// <summary>A <c>textFocus</c> fact for the <c>pageTextFocusHandled</c> log entry: <see cref="Ignored"/> means an unknown app, an app of another type than <c>web</c> or a state that forgets the memory (AD-7).</summary>
 public sealed record TextFocusHandled(string AppId, bool Active, bool Ignored);
 
 public sealed partial class Orchestrator
 {
-    // Aplikacja, której strona zgłosiła pole z fokusem. Wystarczy jedno pole, bo `Foreground` ma najwyżej jedna aplikacja.
-    private string? _textFocusApp;
+    // Apps whose page last reported a field with focus (AD-7, "Kierunek DW-110"). A set, not one app: a fact remembered in `Background` belongs
+    // to another app than the one in `Foreground`.
+    private readonly HashSet<string> _textFocusApps = new(StringComparer.Ordinal);
 
-    /// <summary>Czy aktywna aplikacja zgłosiła pole z fokusem (AD-9). Read by the <c>Keyboard</c> gate in <c>app</c> + <c>web</c> (<see cref="OnKeyboardInApp"/>).</summary>
-    internal bool HasTextFocus(string appId) => string.Equals(_textFocusApp, appId, StringComparison.Ordinal);
+    /// <summary>Whether the last fact of the app is a field with focus (AD-9). Read by the <c>Keyboard</c> gate in <c>app</c> + <c>web</c> (<see cref="OnKeyboardInApp"/>).</summary>
+    internal bool HasTextFocus(string appId) => _textFocusApps.Contains(appId);
 
     /// <summary>
-    /// Tylko aplikacja w <c>Foreground</c> zmienia pamięć (AD-7); fakt nie daje snapshotu. <c>active:true</c> of a <c>web</c> app in the <c>app</c> mode
-    /// opens the keyboard (AD-9, DW-109) unless it is already open; the result then carries <see cref="OrchestratorResult.TextFocus"/> too.
-    /// <c>active:false</c> of the app the open keyboard is over closes it like "Done" (AD-8, "Utrata pola"; ticket 8.8, DW-227): the keyboard over a page
-    /// without a field would hold a second focus and have no target for characters. A fact of another app, <c>false</c> with the keyboard closed and
-    /// <c>true</c> with it open close nothing.
+    /// A <c>web</c> app remembers its last fact in <c>Starting</c>, <c>Foreground</c> and <c>Background</c> (AD-7, "Kierunek DW-110"); a fact of an unknown app,
+    /// of another type or in <c>NotRunning</c>, <c>Stopping</c> and <c>Failed</c> is ignored. The fact gives no snapshot. Only in <c>Foreground</c> does it
+    /// also act: <c>active:true</c> in the <c>app</c> mode opens the keyboard (AD-9, DW-109) unless it is already open, and the result then carries
+    /// <see cref="OrchestratorResult.TextFocus"/> too. <c>active:false</c> of the app the open keyboard is over closes it like "Done" (AD-8, "Utrata pola";
+    /// ticket 8.8, DW-227): the keyboard over a page without a field would hold a second focus and have no target for characters. A fact of another
+    /// app, <c>false</c> with the keyboard closed and <c>true</c> with it open close nothing. A fact remembered outside <c>Foreground</c> never opens
+    /// the keyboard, not even on the return (ticket 8.9, DW-110): only the <c>Keyboard</c> gate reads it.
     /// </summary>
     private OrchestratorResult OnPageTextFocus(PageTextFocusReported reported)
     {
-        if (!_appsById.TryGetValue(reported.AppId, out var app) || app.State != AppLifecycleState.Foreground)
+        if (!_appsById.TryGetValue(reported.AppId, out var app) || app.Type != AppType.Web
+            || app.State is AppLifecycleState.NotRunning or AppLifecycleState.Stopping or AppLifecycleState.Failed)
         {
             return OrchestratorResult.None with { TextFocus = new TextFocusHandled(reported.AppId, reported.Active, Ignored: true) };
         }
 
-        _textFocusApp = reported.Active ? app.AppId : null;
+        if (reported.Active)
+        {
+            _textFocusApps.Add(app.AppId);
+        }
+        else
+        {
+            _textFocusApps.Remove(app.AppId);
+        }
+
         var handled = new TextFocusHandled(reported.AppId, reported.Active, Ignored: false);
-        if (reported.Active && app.Type == AppType.Web && _mode == InputMode.App && _osk is null)
+        if (app.State != AppLifecycleState.Foreground)
+        {
+            return OrchestratorResult.None with { TextFocus = handled };
+        }
+
+        if (reported.Active && _mode == InputMode.App && _osk is null)
         {
             return OpenOsk(app, OskTarget.Web(app.AppId), OskReasons.TextFocus) with { TextFocus = handled };
         }
 
-        if (!reported.Active && app.Type == AppType.Web && _mode == InputMode.Osk
+        if (!reported.Active && _mode == InputMode.Osk
             && _osk is { } osk && string.Equals(osk.AppId, app.AppId, StringComparison.Ordinal))
         {
             return CloseOsk(OskReasons.TextFocusLost, restoreRouting: true) with { TextFocus = handled };
@@ -45,21 +63,22 @@ public sealed partial class Orchestrator
         return OrchestratorResult.None with { TextFocus = handled };
     }
 
-    /// <summary>Jedno miejsce dla każdego wyjścia z <c>Foreground</c> (AD-9): po powrocie strona musi zgłosić fakt od nowa.</summary>
-    private void ForgetTextFocusOutsideForeground()
+    /// <summary>
+    /// One place for every state that ignores the fact (AD-7): the end of the app (<c>NotRunning</c>, <c>Stopping</c>, <c>Failed</c>) forgets its field.
+    /// Leaving <c>Foreground</c> for <c>Background</c> does not, because the page repeats nothing when the window comes back. <c>Starting</c> is entered
+    /// from <c>NotRunning</c>, <c>Failed</c> and (restart, inside one <c>Handle</c>, see <c>OnStopped</c>) <c>Stopping</c>; each entry forgets explicitly
+    /// through <see cref="ForgetTextFocusOfSession"/>, so no fact of the old session survives, while a fact reported later in <c>Starting</c> does.
+    /// </summary>
+    private void ForgetTextFocusOfEndedApps()
     {
-        if (_textFocusApp is { } appId && _appsById[appId].State != AppLifecycleState.Foreground)
+        if (_textFocusApps.Count == 0)
         {
-            _textFocusApp = null;
+            return;
         }
+
+        _textFocusApps.RemoveWhere(appId => _appsById[appId].State is AppLifecycleState.NotRunning or AppLifecycleState.Stopping or AppLifecycleState.Failed);
     }
 
-    /// <summary>Nowa sesja: nawigacja nie daje <c>focusout</c>, a po reconnekcie fakt mógł zginąć. Bez fokusu OSK się nie otwiera, więc to bezpieczny kierunek.</summary>
-    private void ForgetTextFocusOfSession(string appId)
-    {
-        if (HasTextFocus(appId))
-        {
-            _textFocusApp = null;
-        }
-    }
+    /// <summary>A new session: a navigation gives no <c>focusout</c> and after a reconnect the fact may be lost. Without focus the keyboard does not open, so this is the safe direction.</summary>
+    private void ForgetTextFocusOfSession(string appId) => _textFocusApps.Remove(appId);
 }

@@ -322,6 +322,52 @@ describe('watchTextFocus: fakt', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  // DW-109: a `focusin` before the first `screen` and another one after it are one fact, sent once and after the `screen` (`ready`).
+  it('hold: focusin before and after ready() is one true, sent at ready()', () => {
+    const { send, watcher } = watch(true);
+    const first = add('<input type="search">');
+    const second = add('<input type="text">');
+
+    first.focus();
+    expect(send).not.toHaveBeenCalled();
+    watcher.ready();
+    expect(send.mock.calls).toEqual([[true]]);
+
+    second.focus();
+    expect(send.mock.calls).toEqual([[true]]);
+  });
+
+  it('hold: focusin after ready() sends true at once, and never before it', () => {
+    const { send, watcher } = watch(true);
+    const input = add('<input type="search">');
+
+    watcher.ready();
+    expect(send).not.toHaveBeenCalled();
+    input.focus();
+
+    expect(send.mock.calls).toEqual([[true]]);
+  });
+
+  it('window activation lost and regained after the fact was sent repeats nothing, in any order of the events', () => {
+    const { send } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    send.mockClear();
+
+    // Home, then a return by the tile or by a switch from outside: `focusout`, `blur` of the window, then `focus` of the window and `focusin` of the field.
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    window.dispatchEvent(new FocusEvent('blur'));
+    window.dispatchEvent(new FocusEvent('focus'));
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    // The reverse order: the field gets `focusin` before the window reports its `focus`.
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    window.dispatchEvent(new FocusEvent('focus'));
+
+    expect(send).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+  });
+
   it('ready() drugi raz niczego nie powtarza', () => {
     const { send, watcher } = watch(true);
     const input = add('<input type="text">');

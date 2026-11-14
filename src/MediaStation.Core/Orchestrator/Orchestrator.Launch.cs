@@ -42,6 +42,7 @@ public sealed partial class Orchestrator
         var cmdId = NextCmdId();
         app.ForegroundTransition = NextTransitionId();
         app.State = AppLifecycleState.Starting;
+        ForgetTextFocusOfSession(app.AppId);
         _pendingStarts.Add(cmdId, app.AppId);
         return new OrchestratorResult([new StartApp(cmdId, app.AppId), ScheduleStartTimeout(app.AppId)], Snapshot());
     }
