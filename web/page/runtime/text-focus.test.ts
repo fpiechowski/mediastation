@@ -130,6 +130,57 @@ describe('watchTextFocus: fakt', () => {
     expect(send.mock.calls).toEqual([[true], [false]]);
   });
 
+  it('window deactivation: focusout while the field stays activeElement sends nothing to the host', () => {
+    const { send } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    send.mockClear();
+
+    // Home and Alt+Tab: the browser fires `focusout` with a null `relatedTarget`, but `document.activeElement` stays the field.
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+
+    expect(document.activeElement).toBe(input);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('window deactivation with the keyboard open keeps the input-active style', () => {
+    const { send, watcher } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    watcher.osk(true);
+    send.mockClear();
+
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+
+    expectInputActive(input);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('regained window activation repeats nothing, and blur() after it sends false', () => {
+    const { send } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    expect(send.mock.calls).toEqual([[true]]);
+
+    input.blur();
+
+    expect(send.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('blur() sends false also when the document has no window focus', () => {
+    const { send } = watch();
+    const input = add('<input type="text">');
+    input.focus();
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+
+    input.blur();
+    hasFocus.mockRestore();
+
+    expect(send.mock.calls).toEqual([[true], [false]]);
+  });
+
   it.each([
     ['text', '<input type="text">'],
     ['bez type', '<input>'],

@@ -1,4 +1,6 @@
 using MediaStation.App.Orchestrator;
+using MediaStation.App.Platform.Window;
+using MediaStation.App.Shell;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Ports;
@@ -415,6 +417,59 @@ public class CommandRouterTests
         Assert.Empty(log.Entries);
     }
 
+    // The window thread is busy (it has queued work and has not run it); the router sends [HideOsk, ShowShell] from one step (ticket 8.8, DW-231).
+    [Fact]
+    public void Hide_osk_reaches_the_window_manager_before_show_shell_while_the_window_thread_has_not_run()
+    {
+        var window = new FakeWindowManager();
+        var sink = new IdleTextSink();
+        var scheduled = new Queue<global::System.Action>();
+        var oskLog = new RecordingLog();
+        var osk = new WindowOskPort(new IdleSurface(), window, sink, sink, _ => { }, () => 0, scheduled.Enqueue, oskLog);
+        var (router, _, _, _, _, _, _, _) = CreateRouter(osk, window);
+        osk.Show(new ShowOsk(1, OskTarget.Web("netflix"), 1));
+        while (scheduled.TryDequeue(out var work))
+        {
+            work();
+        }
+
+        window.Order.Clear();
+        var action = new Contracts.Action(ActionKind.Ok, ActionPhase.Press, ActionSource.Remote, 0);
+        osk.Deliver(new SendOskAction(2, 1, action));
+        router.Dispatch([new HideOsk(3, 1), new ShowShell(4)]);
+
+        Assert.Equal(["osk:hide:1", "window:ShowShell"], window.Order);
+        Assert.Single(scheduled);
+
+        // The window thread then takes the Action of the closed show: nothing is typed and the WindowManager hears nothing more.
+        while (scheduled.TryDequeue(out var work))
+        {
+            work();
+        }
+
+        Assert.Equal(["osk:hide:1", "window:ShowShell"], window.Order);
+        Assert.Empty(sink.Typed);
+        Assert.Contains(oskLog.Entries, entry => entry.Msg == "oskActionDropped");
+    }
+
+    [Fact]
+    public void Hide_osk_of_a_show_the_window_thread_has_not_taken_yet_still_goes_before_show_shell_and_the_show_never_reaches_the_window_manager()
+    {
+        var window = new FakeWindowManager();
+        var sink = new IdleTextSink();
+        var scheduled = new Queue<global::System.Action>();
+        var osk = new WindowOskPort(new IdleSurface(), window, sink, sink, _ => { }, () => 0, scheduled.Enqueue, new RecordingLog());
+        var (router, _, _, _, _, _, _, _) = CreateRouter(osk, window);
+
+        router.Dispatch([new ShowOsk(1, OskTarget.Web("netflix"), 1), new HideOsk(2, 1), new ShowShell(3)]);
+        while (scheduled.TryDequeue(out var work))
+        {
+            work();
+        }
+
+        Assert.Equal(["osk:hide:1", "window:ShowShell"], window.Order);
+    }
+
     [Fact]
     public void Command_without_port_logs_warn_without_throwing()
     {
@@ -433,7 +488,7 @@ public class CommandRouterTests
         Assert.Equal(nameof(UnknownCommand), entry.Data["type"]);
     }
 
-    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(FakeOskPort? osk = null)
+    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null)
     {
         var hosts = new Dictionary<AppType, FakeHost>
         {
@@ -441,7 +496,7 @@ public class CommandRouterTests
             [AppType.Moonlight] = new FakeHost(),
             [AppType.Native] = new FakeHost(),
         };
-        var window = new FakeWindowManager();
+        var window = windowManager ?? new FakeWindowManager();
         var audio = new FakeAudioRouter();
         var input = new FakeInputRouting();
         var keyInjection = new FakeKeyInjection();
@@ -506,11 +561,62 @@ public class CommandRouterTests
         public void SendOsk(SendPageOsk command) => Osks.Add(command);
     }
 
-    private sealed class FakeWindowManager : IWindowManagerPort
+    /// <summary>The WindowManager and its keyboard visibility in one FIFO, as the real one has them (ticket 8.8, DW-231): <see cref="Order"/> is what it would execute.</summary>
+    private sealed class FakeWindowManager : IWindowManagerPort, IOskWindowVisibility
     {
         public List<WindowCommand> Executed { get; } = [];
 
-        public void Execute(WindowCommand command) => Executed.Add(command);
+        public List<string> Order { get; } = [];
+
+        public event global::System.Action<long>? OskShowFailed
+        {
+            add { }
+            remove { }
+        }
+
+        public void Execute(WindowCommand command)
+        {
+            Executed.Add(command);
+            Order.Add("window:" + command.GetType().Name);
+        }
+
+        public void ShowOsk(long hwnd, long showId) => Order.Add("osk:show:" + showId);
+
+        public void HideOsk(long hwnd, long showId) => Order.Add("osk:hide:" + showId);
+    }
+
+    private sealed class IdleSurface : IOskSurface
+    {
+        public long Hwnd => 0x7777;
+
+        public void Reposition()
+        {
+        }
+
+        public void Present(OskView view)
+        {
+        }
+
+        public string? LoadedFontFamily() => null;
+
+        public event global::System.Action<OskPointerEvent>? Pointer
+        {
+            add { }
+            remove { }
+        }
+    }
+
+    private sealed class IdleTextSink : IWebTextSink, IForegroundTextSink
+    {
+        public List<string> Typed { get; } = [];
+
+        public void InsertText(string appId, string text) => Typed.Add(text);
+
+        public void DeleteBackward(string appId) => Typed.Add("<delete>");
+
+        public void TypeText(long hwnd, string text) => Typed.Add(text);
+
+        public void EraseBackward(long hwnd) => Typed.Add("<erase>");
     }
 
     private sealed class FakeAudioRouter : IAudioRouterPort

@@ -71,9 +71,8 @@ public class OrchestratorTextFocusTests
     [Fact]
     public void Active_app_remembers_the_end_of_the_fact_without_commands_or_a_snapshot()
     {
-        var (orchestrator, _) = Started();
-        Foreground(orchestrator, Netflix);
-        orchestrator.Handle(Reported());
+        // The keyboard is closed here: with it open the end of the fact closes it (ticket 8.8, DW-227; OrchestratorOskClosingTests).
+        var orchestrator = WithFocus();
 
         var result = orchestrator.Handle(Reported(active: false));
 

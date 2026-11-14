@@ -48,6 +48,9 @@ public static class OskReasons
 
     /// <summary><see cref="OskCloseRequested"/> of another show than the current one, or of a closed keyboard.</summary>
     public const string StaleShowId = "staleShowId";
+
+    /// <summary>Closed by <c>textFocus{active:false}</c> of the app the keyboard is over (AD-8, "Utrata pola"; ticket 8.8, DW-227).</summary>
+    public const string TextFocusLost = "textFocusLost";
 }
 
 public sealed partial class Orchestrator

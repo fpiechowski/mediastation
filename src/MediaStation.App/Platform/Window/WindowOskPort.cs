@@ -15,7 +15,10 @@ namespace MediaStation.App.Platform.Window;
 /// </summary>
 internal interface IOskSurface
 {
-    /// <summary>Handle of the window; known from its creation, when App also gives it to <c>Win32ForegroundLookup.OskHwnd</c> (AD-8).</summary>
+    /// <summary>
+    /// Handle of the window; known from its creation, when App also gives it to <c>Win32ForegroundLookup.OskHwnd</c> (AD-8). The port reads it once, in its
+    /// constructor, because <see cref="WindowOskPort.Hide"/> hands the hide to the WindowManager on the caller's thread (ticket 8.8, DW-231).
+    /// </summary>
     long Hwnd { get; }
 
     /// <summary>
@@ -42,13 +45,20 @@ internal interface IOskSurface
 }
 
 /// <summary>
-/// The real on-screen keyboard port (AD-9, AD-15; ticket 8.4), replacing the log-only adapter. It is a single FIFO of the three commands, drained on the
-/// window's thread, so a <see cref="SendOskAction"/> can never overtake the <see cref="ShowOsk"/> before it. Showing and hiding go to the WindowManager
+/// The real on-screen keyboard port (AD-9, AD-15; ticket 8.4), replacing the log-only adapter. Showing and hiding go to the WindowManager
 /// (<see cref="IOskWindowVisibility"/>), never to the window itself. The panel decides which Actions it takes (<see cref="OskPanelController"/>: another
 /// <c>showId</c>, an Action older than the bridge threshold and anything after <see cref="HideOsk"/> are dropped). A letter goes straight to the
 /// <see cref="IWebTextSink"/> of the target app (a <c>web</c> target) or to the <see cref="IForegroundTextSink"/> with the handle of the target window (a
 /// <c>foreground</c> target, ticket 8.7), bypassing the Orchestrator, and <see cref="OskCloseRequested"/> goes back to its queue; no text is in any command,
 /// event or log entry (AD-9). Fire-and-forget and exception-safe (AD-4).
+/// <para>
+/// Two paths (ticket 8.8, DW-231, DW-237). <see cref="Show"/>, <see cref="Deliver"/> and the item of <see cref="Hide"/> go through one FIFO drained on the
+/// window's thread, so a <see cref="SendOskAction"/> can never overtake the <see cref="ShowOsk"/> before it. <see cref="Hide"/> does not wait for that FIFO: it
+/// notes the highest <c>showId</c> asked for and, when it is the current show, closes it on the caller's thread: it remembers <c>closedThrough</c> and queues the
+/// window's hide at the WindowManager at once, ahead of the window commands the router sends next. What the window thread then takes for a closed
+/// <c>showId</c> is dropped: a show is skipped, an Action, a click, a character and a deletion write nothing. A show the WindowManager did not make visible
+/// asks the Orchestrator to close it (<see cref="OskCloseRequested"/> with Back).
+/// </para>
 /// </summary>
 internal sealed class WindowOskPort : IOskPort, IDisposable
 {
@@ -60,11 +70,19 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     private readonly IWebTextSink _textSink;
     private readonly IForegroundTextSink _foregroundSink;
     private readonly Action<IOrchestratorMessage> _post;
+    private readonly long _hwnd;
     private readonly Func<long> _nowMs;
     private readonly Action<global::System.Action> _runOnWindowThread;
     private readonly ILog _log;
     private readonly ConcurrentQueue<Item> _items = new();
     private readonly OskPanelController _panel = new();
+    private readonly object _gate = new();
+
+    // Written under _gate on the caller's thread, read anywhere. `_requestedThrough` is the highest showId given to Show or Hide, `_closedThrough` the highest
+    // one closed by an accepted Hide, `_failedThrough` the highest one the WindowManager did not make visible.
+    private long _requestedThrough;
+    private long _closedThrough;
+    private long _failedThrough;
     private int _scheduled;
     private volatile bool _disposed;
     private OskTarget? _target;
@@ -99,20 +117,67 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         _nowMs = nowMs;
         _runOnWindowThread = runOnWindowThread;
         _log = log;
+        _hwnd = surface.Hwnd;
         _surface.Pointer += OnPointer;
+        _visibility.OskShowFailed += OnShowFailed;
     }
 
     /// <inheritdoc />
     public void Show(ShowOsk command)
     {
         ArgumentNullException.ThrowIfNull(command);
+
+        lock (_gate)
+        {
+            _requestedThrough = Math.Max(_requestedThrough, command.ShowId);
+        }
+
         Enqueue(new Item.ShowItem(command));
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Synchronous on the caller's thread: the hide of the current show (the highest <c>showId</c> asked for, not closed yet) goes to the WindowManager now and
+    /// is remembered as <c>closedThrough</c>; the panel itself is reset by the item queued for the window thread. Any other hide is stale and only logged.
+    /// </remarks>
     public void Hide(HideOsk command)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (_disposed)
+        {
+            return;
+        }
+
+        bool current;
+        long requested;
+        lock (_gate)
+        {
+            requested = _requestedThrough;
+            current = command.ShowId == requested && command.ShowId > _closedThrough;
+            if (current)
+            {
+                _closedThrough = command.ShowId;
+                try
+                {
+                    _visibility.HideOsk(_hwnd, command.ShowId);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    _log.Error(Src, "oskCommandFailed", ex);
+                }
+            }
+        }
+
+        if (!current)
+        {
+            _log.Info(Src, "oskHideIgnored", new Dictionary<string, object?>
+            {
+                ["showId"] = command.ShowId,
+                ["current"] = requested,
+            });
+            return;
+        }
+
         Enqueue(new Item.HideItem(command));
     }
 
@@ -128,6 +193,55 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     {
         _disposed = true;
         _surface.Pointer -= OnPointer;
+        _visibility.OskShowFailed -= OnShowFailed;
+    }
+
+    /// <summary>The show was closed by an accepted <see cref="Hide"/>: nothing of it may reach the window, the text sinks or the panel.</summary>
+    private bool IsClosed(long showId)
+    {
+        lock (_gate)
+        {
+            return showId <= _closedThrough;
+        }
+    }
+
+    /// <summary>Closed, or never made visible: a key pressed for it would type into a keyboard nobody sees.</summary>
+    private bool IsUnusable(long showId)
+    {
+        lock (_gate)
+        {
+            return showId <= Math.Max(_closedThrough, _failedThrough);
+        }
+    }
+
+    /// <summary>
+    /// The WindowManager did not show the window (ticket 8.8, DW-233), on its thread. The Orchestrator still holds the show and the <c>osk</c> routing, so the
+    /// port asks to close it as Back would, unless it is already closed: the routing then goes back to the app instead of swallowing every key until
+    /// <c>Keyboard</c> or Home. Touches no panel state, which belongs to the window thread; it only makes the show unusable for what follows.
+    /// </summary>
+    private void OnShowFailed(long showId)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        bool alreadyClosed;
+        lock (_gate)
+        {
+            _failedThrough = Math.Max(_failedThrough, showId);
+            alreadyClosed = showId <= _closedThrough;
+        }
+
+        _log.Warn(Src, "oskShowFailed", new Dictionary<string, object?>
+        {
+            ["showId"] = showId,
+            ["closed"] = alreadyClosed,
+        });
+        if (!alreadyClosed)
+        {
+            _post(new OskCloseRequested(showId, OskCloseKey.Back));
+        }
     }
 
     private void Enqueue(Item item)
@@ -196,6 +310,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
     private void OnShow(ShowOsk command)
     {
+        if (IsClosed(command.ShowId))
+        {
+            SkipShow(command.ShowId);
+            return;
+        }
+
         _target = command.Target;
         _panel.Show(command.ShowId);
         try
@@ -225,7 +345,24 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         }
 
         _log.Info(Src, "oskPanelShown", data);
-        _visibility.ShowOsk(_surface.Hwnd, command.ShowId);
+
+        // The hide of this show may have come while the panel was drawn: the check and the request are one step against Hide, so a hide never overtakes its
+        // show at the WindowManager. The panel stays open until the queued hide item resets it.
+        bool closed;
+        lock (_gate)
+        {
+            closed = command.ShowId <= _closedThrough;
+            if (!closed)
+            {
+                _visibility.ShowOsk(_hwnd, command.ShowId);
+            }
+        }
+
+        if (closed)
+        {
+            SkipShow(command.ShowId);
+            return;
+        }
 
         // After the first show, so the family WPF actually used is the one that drew the panel (AD-9).
         // A diagnostic only: a failure to read the family must not turn a show that succeeded into oskCommandFailed.
@@ -247,25 +384,32 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         }
     }
 
+    private void SkipShow(long showId) =>
+        _log.Info(Src, "oskShowSkipped", new Dictionary<string, object?> { ["showId"] = showId });
+
+    /// <summary>
+    /// Resets the panel of the show that <see cref="Hide"/> closed. The WindowManager already has the hide, so there is no visibility request here; a show that
+    /// was skipped never opened the panel, so there is nothing to reset.
+    /// </summary>
     private void OnHide(HideOsk command)
     {
         if (!_panel.Hide(command.ShowId))
         {
-            _log.Info(Src, "oskHideIgnored", new Dictionary<string, object?>
-            {
-                ["showId"] = command.ShowId,
-                ["current"] = _panel.ShowId,
-            });
             return;
         }
 
         _target = null;
         _log.Info(Src, "oskPanelHidden", new Dictionary<string, object?> { ["showId"] = command.ShowId });
-        _visibility.HideOsk(_surface.Hwnd, command.ShowId);
     }
 
     private void OnDeliver(SendOskAction command)
     {
+        if (IsUnusable(command.ShowId))
+        {
+            DropClosed(command.ShowId);
+            return;
+        }
+
         var delivery = _panel.Deliver(command.ShowId, command.Action, _nowMs());
         if (!delivery.Applied)
         {
@@ -307,6 +451,17 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         try
         {
+            // A click on a keyboard that is already closed, before the window thread reset the panel, does nothing (ticket 8.8, DW-237).
+            if (_panel.ShowId is { } open && IsUnusable(open))
+            {
+                if (pointer.Kind == OskPointerKind.Up)
+                {
+                    DropClosed(open);
+                }
+
+                return;
+            }
+
             var delivery = _panel.Pointer(pointer);
             if (!delivery.Applied || delivery.Step == OskStep.Nothing || _panel.ShowId is not { } showId)
             {
@@ -364,6 +519,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     /// </summary>
     private void Type(long showId, string text)
     {
+        if (IsUnusable(showId))
+        {
+            DropClosed(showId);
+            return;
+        }
+
         if (_target is { Kind: OskTargetKind.Web, AppId: { } appId })
         {
             _textSink.InsertText(appId, text);
@@ -386,6 +547,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     /// </summary>
     private void Delete(long showId)
     {
+        if (IsUnusable(showId))
+        {
+            DropClosed(showId);
+            return;
+        }
+
         if (_target is { Kind: OskTargetKind.Web, AppId: { } appId })
         {
             _textSink.DeleteBackward(appId);
@@ -400,6 +567,13 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         DropNoSink(showId);
     }
+
+    private void DropClosed(long showId) =>
+        _log.Info(Src, "oskActionDropped", new Dictionary<string, object?>
+        {
+            ["showId"] = showId,
+            ["reason"] = OskDropReasons.Closed,
+        });
 
     private void DropNoSink(long showId) =>
         _log.Warn(Src, "oskTextDropped", new Dictionary<string, object?>

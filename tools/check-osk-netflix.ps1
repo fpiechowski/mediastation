@@ -28,14 +28,24 @@
          injected relative moves in four directions leave the cursor on the edge of the window (`GetCursorPos` in the per-monitor context, within 1 px of
          the edge); an absolute move over `p` moves the focus (`oskPointerApplied`, no typing), a press alone types nothing and the release types `p`, a click
          on "Usun" deletes it; with the clip lifted by the check, a click above the panel is swallowed (the field keeps its focus) and the clip comes back.
-         The foreground, the field, the address and the `oskWindowActivated` count stay. Moving the foreground to a foreign window is not done live: the
-         page would report the blur of the field as `textFocus false`; the release of the clip over a foreign window is a unit test (ClipCursorGateTests).
+         The foreground, the field, the address and the `oskWindowActivated` count stay. Moving the foreground to a foreign window is step 6c (ticket 8.8: the
+         page no longer reports the loss of the window's activation as `textFocus false`); the clip is released over the foreign window and comes back with
+         the app (DW-243; also a unit test, ClipCursorGateTests).
       4b. the word (ticket 8.5): from the first letter `1` through "123" (the symbols layer, back with "abc"), a `z` that "Usun" deletes, "Spacja" and the
          variant of `a` with a long OK; `/search?q=` is compared on the page after each part (the text is never printed, logged or put in the evidence),
          the long OK types nothing until OK picks the variant, and the Polish letter is nowhere in the app log.
+      3-4b also count the `pageTextFocusHandled` entries that end a field (ticket 8.8, DW-227: with the keyboard open each one closes it): none may arrive while
+         the keyboard types or deletes, or the run is blocked with that measurement.
       5. Back closes it (`oskClosed back`, `osk{false}` delivered, window hidden, field blurred).
       6. M6: Home 3 times with the panel open: the shell on top, `oskClosed exit`, `osk{false}` delivered, the window hidden; OK on the tile brings the page
          back with the foreground on Edge, and the way back to the field and OK opens it again.
+      6b. a new document with the keyboard open (ticket 8.8, DW-112 part two): the same address is opened again, the host sends `osk{active:true}` to the new
+         document (a second `pageOskDelivered {active: true}`), the keyboard stays open and the field is `input-active` (the check focuses the field when the late
+         autofocus of Netflix did not); a `false`
+         of the old document that got through would close it with `textFocusLost` (AD-8), which the step records as a measurement.
+      6c. a foreign window on top with the keyboard open (ticket 8.8, AD-7 "Utrata aktywacji okna nie jest faktem", AD-15): the desktop window takes the
+         foreground, the page's `focusout` of the field comes with the field still `document.activeElement`, so no `textFocus false` reaches the host and the
+         keyboard stays open; the foreground goes back to Edge and the field is still `input-active`.
       7. results: /search?q=<letter>, the panel opens by OK on the field; "Gotowe" (down 3, right 2, OK) closes it with the ring on the first result and the field
          blurred; again, Back closes it the same way.
       8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex, the marker is nowhere in the app log or the evidence.
@@ -100,6 +110,7 @@ if (-not ('OskCheck.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -230,6 +241,16 @@ function Get-OskState {
     $opened = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskOpened')
     $closed = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskClosed')
     return [pscustomobject]@{ opened = $opened.Count; closed = $closed.Count; lastClose = $(if ($closed.Count -gt 0) { [string]$closed[-1].data.reason } else { '' }); open = ($opened.Count -gt $closed.Count) }
+}
+
+function Get-FocusLostCount {
+    # `pageTextFocusHandled` entries that end a field in the active app (ticket 8.8, DW-227): with the keyboard open each one closes it with `textFocusLost`.
+    return @(Get-RunEntries -ProcessId $app.Id -Msg 'pageTextFocusHandled' | Where-Object { $_.data.active -eq $false -and $_.data.ignored -ne $true }).Count
+}
+
+function Get-OskPageActiveCount {
+    # `osk{active:true}` messages the host delivered to the page (DW-112: one per show and one more per new document while the keyboard is open).
+    return @(Get-RunEntries -ProcessId $app.Id -Msg 'pageOskDelivered' | Where-Object { $_.data.active -eq $true }).Count
 }
 
 function Get-WindowVisible { return $native::IsWindowVisible($oskWindow) }
@@ -521,6 +542,7 @@ try {
     if ($fontEntry.Count -lt 1) { Problem 'open: no oskFont entry after the first show' }
     elseif ([string]$fontEntry[0].data.loaded -cne 'Roboto Flex') { Problem "open: the font WPF loaded is '$($fontEntry[0].data.loaded)', expected Roboto Flex" }
     Save-Evidence -Stage 'osk-open' -Window $window
+    $focusLostBaseline = Get-FocusLostCount
 
     # 3. M3: letters with the D-pad.
     Enter-Step -Id '3' -Title 'letters with the D-pad (M3)'
@@ -715,6 +737,13 @@ try {
     [void](Install-Recorder)
     Save-Evidence -Stage 'osk-word' -Window $window
 
+    # Ticket 8.8, DW-227: typing and deleting never gave the page a reason to report the end of the field. If one did, the keyboard closed under the
+    # keys, and the run is blocked with this measurement instead of the rule being softened.
+    $lostWhileTyping = (Get-FocusLostCount) - $focusLostBaseline
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'typing-focus-lost'; textFocusFalse = $lostWhileTyping; stillOpen = (Get-OskState).open })
+    Note "textFocus false reported while the keyboard typed and deleted: $lostWhileTyping"
+    if ($lostWhileTyping -ne 0) { Problem "typing: the page reported the end of the field $lostWhileTyping times while the keyboard typed or deleted (DW-227 closes the keyboard on it): blocked with this measurement" }
+
     # 5. Back closes it.
     Enter-Step -Id '5' -Title 'Back closes the keyboard'
     $closedBefore = Get-Count -App $app -Msg 'oskClosed'
@@ -757,6 +786,138 @@ try {
         Start-Sleep -Milliseconds 1000
         $homeResults.Add([ordered]@{ round = $round; shellOnTop = $shellFront; edgeBack = $edgeFront })
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $label; shellOnTop = $shellFront; edgeBack = $edgeFront; windowVisible = (Get-WindowVisible) })
+    }
+
+    # 6b. A new document with the keyboard open (ticket 8.8, DW-112 part two, DW-227): osk{active:true} goes to the new document, the keyboard stays open.
+    Enter-Step -Id '6b' -Title 'new document with the keyboard open (DW-112)'
+    $label = 'reload'
+    Open-Address -Path "/search?q=$ProbeLetter" -Step $label
+    if (-not (Wait-For -Seconds 20 -Condition { try { Confirm-Recorder; $probe = Get-State; $probe.onSearch -eq $true -and $probe.galleryCards -gt 0 } catch { $false } })) { Stop-NotApplicable "no results of /search within 20 s on $label" }
+    Wait-AppFront -Window $window -Step $label
+    Start-Sleep -Seconds 3
+    if (-not (Get-OskState).open) {
+        $openedBefore = Open-OskByDpad -Step $label
+        if (-not (Wait-OskOpened -Before $openedBefore -Step $label)) { throw "${label}: the keyboard did not open, so the new document is not loaded" }
+    }
+    else { Note "${label}: the keyboard opened by itself (late autofocus)" }
+    Start-Sleep -Milliseconds 800
+    $activeBefore = Get-OskPageActiveCount
+    $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+    $helloBefore = Get-Count -App $app -Msg 'pageHello'
+    Open-Address -Path "/search?q=$ProbeLetter" -Step "$label-again"
+    $settled = Wait-For -Seconds 15 -Condition { (Get-OskPageActiveCount) -gt $activeBefore -or (Get-Count -App $app -Msg 'oskClosed') -gt $closedBefore }
+    $hellos = (Get-Count -App $app -Msg 'pageHello') - $helloBefore
+    $closedAfter = Get-Count -App $app -Msg 'oskClosed'
+    $closeReason = if ($closedAfter -gt $closedBefore) { [string]@(Get-RunEntries -ProcessId $app.Id -Msg 'oskClosed' | Select-Object -Skip $closedBefore)[0].data.reason } else { '' }
+    $activeAfter = Get-OskPageActiveCount
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'reload-open'; settled = $settled; hellos = $hellos; oskActiveDelivered = ($activeAfter - $activeBefore); closedReason = $closeReason; windowVisible = (Get-WindowVisible) })
+    if ($closedAfter -gt $closedBefore) {
+        # The `false` of the old document got through before `pagehide` (AD-8, "Utrata pola"): a safe direction and a measurement, not a failure.
+        Note "${label}: the keyboard closed with reason '$closeReason' on the new document (the check expects a second osk{active:true} instead when the reason is not textFocusLost)"
+        if ($closeReason -cne 'textFocusLost') { Problem "${label}: the keyboard closed with reason '$closeReason' on a new document" }
+    }
+    else {
+        if ($activeAfter -le $activeBefore) { Problem "${label}: no second pageOskDelivered {active: true} within 15 s of the new document" }
+        if (-not (Get-OskState).open) { Problem "${label}: the keyboard is not open after the new document" }
+        if (-not (Get-WindowVisible)) { Problem "${label}: the keyboard window is not visible after the new document" }
+        # The page learned about the open keyboard: when its field has the focus again (the late autofocus of /search), it is input-active with no ring.
+        [void](Wait-For -Seconds 6 -Condition { (Get-State).activeIsField -eq $true })
+        $reloaded = Get-OskPageState
+        $forced = $false
+        if ($reloaded.activeIsField -ne $true) {
+            # The late autofocus of Netflix did not come (AD-6), so the keyboard is open over a page without a field (accepted, AD-8). The check puts the focus
+            # in the field itself, as the autofocus would, to show that the new document knows the keyboard is open: the field turns input-active with no ring.
+            $forced = $true
+            Note "${label}: the new document has no field with the focus; the check focuses it to measure input-active"
+            [void](Invoke-PageEvaluate -Expression "(()=>{const f=document.querySelector('input[data-uia=`"navigation+actions+search+input`"]');if(!f)return false;f.focus();return document.activeElement===f;})()")
+            [void](Wait-For -Seconds 3 -Condition { (Get-State).activeIsField -eq $true })
+            Start-Sleep -Milliseconds 400
+            $reloaded = Get-OskPageState
+        }
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'reload-field'; activeIsField = $reloaded.activeIsField; ringCount = $reloaded.ringCount; hasStyle = ($null -ne $reloaded.style); focusedByCheck = $forced; stillOpen = (Get-OskState).open })
+        if ($reloaded.activeIsField -ne $true) { Problem "${label}: the field of the new document has no focus, so input-active could not be measured" }
+        else {
+            if ($reloaded.ringCount -ne 0) { Problem "${label}: $($reloaded.ringCount) rings with the keyboard open on the new document" }
+            if ($null -eq $reloaded.style) { Problem "${label}: the field has the focus on the new document but no input-active style to read" }
+            elseif ($reloaded.style.caret -cne $InputActiveCaret -or $reloaded.style.shadow -cne $InputActiveShadow) { Problem "${label}: the field on the new document is not input-active (caret $($reloaded.style.caret), shadow $($reloaded.style.shadow))" }
+            if (-not (Get-OskState).open) { Problem "${label}: the keyboard closed when the field of the new document took the focus" }
+        }
+        Save-Evidence -Stage 'osk-reloaded' -Window $window
+        $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+        $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+        [void](Press-OskKey -Key 'back' -Step "$label-back")
+        Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'back' -Step "$label-back"
+    }
+
+    # 6c. A foreign window on top with the keyboard open (ticket 8.8, AD-7, AD-15): losing the window's activation is no fact about the field.
+    Enter-Step -Id '6c' -Title 'a foreign window on top with the keyboard open (AD-7)'
+    $label = 'foreign'
+    Open-Address -Path "/search?q=$ProbeLetter" -Step $label
+    if (-not (Wait-For -Seconds 20 -Condition { try { Confirm-Recorder; $probe = Get-State; $probe.onSearch -eq $true -and $probe.galleryCards -gt 0 } catch { $false } })) { Stop-NotApplicable "no results of /search within 20 s on $label" }
+    Wait-AppFront -Window $window -Step $label
+    Start-Sleep -Seconds 3
+    if (-not (Get-OskState).open) {
+        $openedBefore = Open-OskByDpad -Step $label
+        if (-not (Wait-OskOpened -Before $openedBefore -Step $label)) { throw "${label}: the keyboard did not open, so no foreign window is put on top" }
+    }
+    else { Note "${label}: the keyboard opened by itself (late autofocus)" }
+    Start-Sleep -Milliseconds 800
+    $beforeForeign = Get-OskPageState
+    if ($beforeForeign.activeIsField -ne $true) { Problem "${label}: the field has no focus before the foreign window, so there is nothing to lose" }
+    $foreignRect = (Invoke-PerMonitor { Get-PanelPoints }).rect
+    $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+    $lostBefore = Get-FocusLostCount
+    $handledBefore = Get-Count -App $app -Msg 'pageTextFocusHandled'
+    # The desktop window is no window of the product and no managed one: the foreground is foreign (AD-15).
+    [void]$native::SetForegroundWindow($native::GetShellWindow())
+    $foreign = Wait-For -Seconds 4 -Condition { (Get-Foreground).hwnd -ne $window.ToInt64() }
+    if (-not $foreign) {
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window'; foreignOnTop = $false })
+        Stop-NotApplicable "${label}: the system refused to put a foreign window on top (foreground lock), so a foreign window with the keyboard open was not measured"
+    }
+    else {
+        Start-Sleep -Milliseconds 2500
+        $during = Get-OskPageState
+        $handledDuring = (Get-Count -App $app -Msg 'pageTextFocusHandled') - $handledBefore
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window'; foreignOnTop = $true; hasFocus = $during.hasFocus; activeIsField = $during.activeIsField; hasStyle = ($null -ne $during.style); textFocusFacts = $handledDuring; closed = ((Get-Count -App $app -Msg 'oskClosed') - $closedBefore); windowVisible = (Get-WindowVisible) })
+        Note ("{0}: foreign window on top: document.hasFocus() {1}, the field is activeElement {2}, textFocus facts {3}" -f $label, $during.hasFocus, $during.activeIsField, $handledDuring)
+        if ($during.activeIsField -ne $true) { Problem "${label}: the field is no longer document.activeElement with a foreign window on top" }
+        if ((Get-FocusLostCount) -ne $lostBefore) { Problem "${label}: the page reported the end of the field when a foreign window took the activation (AD-7)" }
+        if ((Get-Count -App $app -Msg 'oskClosed') -ne $closedBefore) { Problem "${label}: the keyboard closed when a foreign window took the foreground (AD-15)" }
+        if (-not (Get-OskState).open) { Problem "${label}: the keyboard is not open with a foreign window on top" }
+        # DW-243: the cursor clip is released while a foreign window is on top, and comes back with the app (the gate acts on the next pointer event).
+        Move-CursorBy -Dx 2 -Dy 0
+        Start-Sleep -Milliseconds 300
+        Move-CursorBy -Dx -2 -Dy 0
+        Start-Sleep -Milliseconds 400
+        $clipForeign = Get-SystemClip
+        $clipHeld = ($clipForeign.Left -eq $foreignRect.Left -and $clipForeign.Top -eq $foreignRect.Top -and $clipForeign.Right -eq $foreignRect.Right -and $clipForeign.Bottom -eq $foreignRect.Bottom)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-clip'; window = @($foreignRect.Left, $foreignRect.Top, $foreignRect.Right, $foreignRect.Bottom); clip = @($clipForeign.Left, $clipForeign.Top, $clipForeign.Right, $clipForeign.Bottom); stillConfined = $clipHeld })
+        Note "${label}: the clip is still the keyboard window with a foreign window on top: $clipHeld"
+        if ($clipHeld) { Problem "${label}: the cursor clip stayed on the keyboard window with a foreign window on top (DW-243)" }
+        Set-Front -Handle $window
+        if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { throw "${label}: the app window did not come back to the foreground: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+        Start-Sleep -Milliseconds 1200
+        $afterForeign = Get-OskPageState
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-back'; hasFocus = $afterForeign.hasFocus; activeIsField = $afterForeign.activeIsField; ringCount = $afterForeign.ringCount; open = (Get-OskState).open })
+        Move-CursorBy -Dx 2 -Dy 0
+        Start-Sleep -Milliseconds 300
+        Move-CursorBy -Dx -2 -Dy 0
+        Start-Sleep -Milliseconds 400
+        $clipBack = Get-SystemClip
+        $clipReturned = ($clipBack.Left -eq $foreignRect.Left -and $clipBack.Top -eq $foreignRect.Top -and $clipBack.Right -eq $foreignRect.Right -and $clipBack.Bottom -eq $foreignRect.Bottom)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-clip-back'; clip = @($clipBack.Left, $clipBack.Top, $clipBack.Right, $clipBack.Bottom); confinedAgain = $clipReturned })
+        if (-not $clipReturned) { Problem "${label}: the cursor clip did not come back on the keyboard window when the app came back (DW-243)" }
+        if (-not (Get-OskState).open) { Problem "${label}: the keyboard closed when the app came back" }
+        if ($afterForeign.activeIsField -ne $true) { Problem "${label}: the field lost its focus when the app came back" }
+        if ($afterForeign.ringCount -ne 0) { Problem "${label}: $($afterForeign.ringCount) rings with the keyboard open after the app came back" }
+        if ($null -eq $afterForeign.style -or $afterForeign.style.caret -cne $InputActiveCaret) { Problem "${label}: the field is not input-active after the app came back" }
+    }
+    if ((Get-OskState).open) {
+        $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+        $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+        [void](Press-OskKey -Key 'back' -Step "$label-back")
+        Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'back' -Step "$label-back"
     }
 
     # 7. Results: "Gotowe" and Back close the keyboard with the ring on the results.
@@ -859,6 +1020,6 @@ if ($script:notApplicable.Length -gt 0) {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 2; notApplicable = $script:notApplicable })
     exit 2
 }
-Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the cursor stopped on the edge of the window, followed the keys, clicked and deleted without activating anything and a click outside was swallowed, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
+Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the cursor stopped on the edge of the window, followed the keys, clicked and deleted without activating anything and a click outside was swallowed, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, a new document with the keyboard open got osk{active:true} again and the keyboard stayed open, no end of the field was reported while it typed, a foreign window on top changed nothing, Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 0 })
 exit 0

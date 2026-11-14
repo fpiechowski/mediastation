@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
@@ -11,6 +12,12 @@ internal sealed partial class BrowserHost
 {
     /// <summary>The only place of the method in <c>src</c> (AD-1); a test pins the literal to this file.</summary>
     private const string InsertTextMethod = "Input.insertText";
+
+    /// <summary>
+    /// How long a character or a deletion waits for the reply of the page (ticket 8.8, DW-237). After it the wait is cancelled and the character is logged as
+    /// unconfirmed (<c>timeout</c>); the CDP frame may already have been written, so a renderer that recovers may still apply it.
+    /// </summary>
+    private static readonly TimeSpan TextSendTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// Text sink <c>web</c> of the on-screen keyboard (AD-9): one character goes to the focused field of the app's page through CDP
@@ -53,12 +60,17 @@ internal sealed partial class BrowserHost
         }
     }
 
-    /// <summary>The task never ends with an exception, because nobody observes it; the CDP error text stays out of the log (it comes from the browser).</summary>
+    /// <summary>The task never ends with an exception, because nobody observes it; the CDP error text stays out of the log (it comes from the browser). It stops waiting after <see cref="TextSendTimeout"/>.</summary>
     private async Task InsertTextAsync(string appId, CdpSession cdp, string text)
     {
+        using var deadline = new CancellationTokenSource(TextSendTimeout, _time);
         try
         {
-            await cdp.SendAsync(InsertTextMethod, new Dictionary<string, object?> { ["text"] = text }).ConfigureAwait(false);
+            await cdp.SendAsync(InsertTextMethod, new Dictionary<string, object?> { ["text"] = text }, deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            DropText(appId, "timeout");
         }
         catch (Exception ex) when (ex is CdpException or OperationCanceledException)
         {
@@ -113,11 +125,17 @@ internal sealed partial class BrowserHost
     /// <summary>The async body runs synchronously up to the first <c>await</c>, so both sends start before the caller returns. Never ends with an exception.</summary>
     private async Task DeleteBackwardAsync(string appId, CdpSession cdp, TrustedKeyDef key)
     {
+        // One deadline for the pair: the two halves are one deletion.
+        using var deadline = new CancellationTokenSource(TextSendTimeout, _time);
         try
         {
-            var down = cdp.SendAsync(DispatchKeyMethod, KeyDownParameters(key));
-            var up = cdp.SendAsync(DispatchKeyMethod, KeyUpParameters(key));
+            var down = cdp.SendAsync(DispatchKeyMethod, KeyDownParameters(key), deadline.Token);
+            var up = cdp.SendAsync(DispatchKeyMethod, KeyUpParameters(key), deadline.Token);
             await Task.WhenAll(down, up).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            DropText(appId, "timeout");
         }
         catch (Exception ex) when (ex is CdpException or OperationCanceledException)
         {

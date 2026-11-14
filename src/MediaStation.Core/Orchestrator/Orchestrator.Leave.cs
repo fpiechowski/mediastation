@@ -143,7 +143,8 @@ public sealed partial class Orchestrator
     /// Gotowa sesja (AD-10, AD-14): jedna reguła dla adopcji, wybudzenia i powrotu CDP, bez rozróżniania wyzwalacza. <c>Background</c> dostaje
     /// <see cref="SendPagePause"/>, inne stany nic. Czekające opuszczenie przyjmuje najnowszy <c>cmdId</c>, bo wcześniejsze <c>pause</c> mogło trafić w dokument sprzed przerwy.
     /// Nowa sesja kasuje tytuł treści w każdym stanie: strona nie wysyła faktu przy wyjściu z <c>/watch</c> na nowy dokument, a następny fakt przywróci tytuł.
-    /// It also ends the adoption's wait for the page in any state (<c>AdoptionPending</c>, ticket 12.12).
+    /// It also ends the adoption's wait for the page in any state (<c>AdoptionPending</c>, ticket 12.12). A <c>web</c> app in <c>Foreground</c> with the keyboard
+    /// open over it gets <see cref="SendPageOsk"/> with <c>active: true</c> once more (ticket 8.8, DW-112); the keyboard itself stays open.
     /// </summary>
     private OrchestratorResult OnPageSessionReady(PageSessionReady ready)
     {
@@ -154,6 +155,14 @@ public sealed partial class Orchestrator
             // The host reported a ready page session (an accepted hello, an answer to the adoption question or a reconnect to the
             // same document): from now on an unreachable page is a failure again, in any state (ticket 12.12).
             app.AdoptionPending = false;
+        }
+
+        if (app is { State: AppLifecycleState.Foreground, Type: AppType.Web } && _osk is { } osk && _mode == InputMode.Osk
+            && string.Equals(osk.AppId, app.AppId, StringComparison.Ordinal))
+        {
+            // A new document starts without the suspended ring (AD-7, AD-9; ticket 8.8, DW-112): the keyboard still open over this app tells it again, with the
+            // adoption flag set explicitly after the flag was lifted above.
+            return new OrchestratorResult([new SendPageOsk(NextCmdId(), app.AppId, Active: true, app.AdoptionPending)], titleForgotten ? Snapshot() : null);
         }
 
         if (app is null || app.State != AppLifecycleState.Background)

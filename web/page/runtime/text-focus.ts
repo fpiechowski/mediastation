@@ -90,6 +90,9 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
       const { target, relatedTarget } = event as FocusEvent;
       // Pole na pole to jeden fokus: `focusin` nowego pola zaraz przyjdzie, a `false` otwierałoby i zamykało klawiaturę.
       if (!isTextInput(target) || isTextInput(relatedTarget)) return;
+      // Losing the window activation (Home, Alt+Tab) fires `focusout` too, but the field stays `document.activeElement`: that is not a lost field
+      // (AD-7, "Utrata aktywacji okna nie jest faktem"). `blur()` clears `activeElement`, so it goes on, also with `document.hasFocus() === false`.
+      if (win.document.activeElement === target) return;
       focused = false;
       flush();
       // Następny `focusin` pola nadaje styl od nowa.
