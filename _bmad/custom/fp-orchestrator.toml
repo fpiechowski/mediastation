@@ -17,6 +17,7 @@ merge_checks = [
 # (bmad-review) on Opus; the Ticket lead only relays, on Sonnet low. Before that one Sonnet 5.5 high
 # session built a ticket, because Opus used too many tokens (2026-11-13). Other routes keep the defaults.
 [workflow.routes]
+fp-orchestrator = { model = "claude-code:sonnet", effort = "low" }
 ticket-lead = { model = "claude-code:sonnet", effort = "low" }
 build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
