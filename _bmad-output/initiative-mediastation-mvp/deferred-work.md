@@ -2370,3 +2370,30 @@ severity: low
 reason: Gdy autofokus pola przyjdzie po migawce kontroli, OSK otwiera się po wybraniu gałęzi „zamknięta”, a następna strzałka albo Back trafia do panelu; kontrola rzuca wtedy „ring did not reach the field” albo `Press-Back -Handled` pada bez wady produktu (czerwony szum). Naprawa w kontroli: przed każdym przejściem sprawdzić `Get-OskOpen` i zamknąć przez `Close-OskByBack`, albo czekać, aż liczba `oskOpened` będzie stała przez 1 s. Przebiegi 8.4 tego nie pokazały.
 owner: kontrole epic-osk (przy następnej zmianie kroku 11 albo 13)
 status: open
+
+### DW-239: Rząd wariantów w DESIGN.md ma `background: surface-2`, a mockup i okno nie rysują tła rzędu, tylko klawisze `surface-2` i separator `line`.
+origin: budowa 8.5 (Build 8.5, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md (`components.osk-variants-row.background`); src/MediaStation.App/Shell/OskResources.xaml
+source_spec: `epic-osk/tickets/story-peny-panel-osk-usun-spacja-123-i-polskie-warianty-z-long-ok-plan.md`
+severity: low
+reason: Token `osk-variants-row.background` nie ma odpowiednika w mockupie `key-netflix-search-osk.html` (rząd jest bez tła, a klucz źródłowy ma kolor `line`). Budowa poszła za mockupem i planem (okno bez tła rzędu); klawisze wariantów mają `surface-2` jako `osk-key`, więc rząd na panelu `surface` wygląda jak w mockupie. Naprawa: UX poprawia token (usuwa `background` albo mockup dostaje tło) i test tokenów to pilnuje.
+owner: UX (Sally), przy następnej zmianie DESIGN.md
+status: open
+
+### DW-240: Rząd wariantów zmienia wysokość okna OSK, a klawisze wariantów mają wiersz `-1` poza `Rows`; wpis 8.6 (kursor) musi to uwzględnić.
+origin: budowa 8.5 (Build 8.5, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Shell/OskWindow.xaml.cs (`ShowVariants`, `Reposition`); src/MediaStation.App/Shell/OskPanelModel.cs (`OskPanelModel.VariantsRow`, `OskView.Variants`); wpis 8.6 (`clipHwnd`, fokus pod kursorem)
+source_spec: `epic-osk/tickets/story-peny-panel-osk-usun-spacja-123-i-polskie-warianty-z-long-ok-plan.md`
+severity: medium
+reason: Przy otwartym rzędzie okno jest wyższe o 86 px sceny i rośnie w górę od tej samej dolnej krawędzi, więc prostokąt `GetWindowRect` zmienia się przy long OK i przy zamknięciu rzędu (AD-9, „Układ panelu [ticket 8.5]”). Ograniczenie kursora (`ClipCursor`) z 8.6 musi przeliczać prostokąt po tej zmianie (granica okna ma równać się widocznemu panelowi), a trafianie kursorem w klawisz musi znać klawisze wariantów (`OskView.Variants`, wiersz `OskPanelModel.VariantsRow`), a nie tylko `RowsOf(layer)`. Wpis 8.5 niczego tu nie przelicza: kursor w 8.5 nie przenosi fokusu.
+owner: epic-osk, wpis 8.6
+status: open
+
+### DW-241: Przytrzymanie OK na „Usuń” kasuje jeden znak, bo `OskPanelModel` bierze OK tylko w fazie `press` (`repeat` nic nie robi).
+origin: przegląd budowy 8.5 (Blind Hunter i Edge Case Hunter, Build 8.5, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Shell/OskPanelModel.cs (`Apply`, gałąź `ActionKind.Ok`)
+source_spec: `epic-osk/tickets/story-peny-panel-osk-usun-spacja-123-i-polskie-warianty-z-long-ok-plan.md`
+severity: low
+reason: Strzałki w OSK mają `repeat`, a „Usuń” wymaga jednego wciśnięcia na znak, więc wyczyszczenie długiego zapytania to wiele naciśnięć. EXPERIENCE (OSK 2–4) i wpis 8.5 nie przewidują powtarzania, a wpis 8.5 trzyma się `press` (litera nie może się powtarzać przy przytrzymaniu: long OK otwiera rząd wariantów). Rozstrzygnięcie UX: czy OK `repeat` na „Usuń” (i tylko na nim) kasuje dalej; wtedy `Apply` dostaje gałąź `Ok` + `Repeat` + `Delete`, a test pilnuje, że `repeat` na literze dalej nic nie wpisuje.
+owner: UX (Sally) przy następnej zmianie EXPERIENCE; wpis 8.11 (sweep) albo odbiór epiki na UM760
+status: open
