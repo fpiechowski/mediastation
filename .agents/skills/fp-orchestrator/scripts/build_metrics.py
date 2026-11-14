@@ -43,7 +43,9 @@ PRICES = {
     "claude-haiku-5-5": {"input": 0.10, "output": 0.50, "cache_read": 0.01},
 }
 
-IDLE_GAP_SECONDS = 300
+# Transcript entries that are part of a turn's work. `queue-operation` and the like are stamped
+# when the next prompt arrives, so counting them would stretch a turn over the wait before it.
+TURN_ENTRY_TYPES = ("user", "assistant", "attachment")
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 
 
@@ -71,6 +73,18 @@ def prompt_text(entry: dict) -> str:
     if isinstance(content, list):
         return " ".join(c.get("text", "") for c in content if isinstance(c, dict))
     return ""
+
+
+def is_prompt(entry: dict) -> bool:
+    """A user entry that starts a turn: a prompt or a child update, not a tool result."""
+    if entry.get("type") != "user" or entry.get("isMeta"):
+        return False
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return True
+    return isinstance(content, list) and any(
+        isinstance(c, dict) and c.get("type") == "text" for c in content
+    )
 
 
 def cost_of(model: str, tokens: dict) -> float | None:
@@ -116,11 +130,17 @@ def scan_session(main: Path, seen: set[str]) -> dict:
     files = [main, *sorted((main.parent / main.stem / "subagents").glob("*.jsonl"))]
     by_model: dict[str, dict] = defaultdict(empty_tokens)
     stamps: list[dt.datetime] = []
+    turns: list[list[dt.datetime]] = []  # one list of timestamps per prompt and the work it caused
     first_prompt = ""
     for f in files:
         for e in read_jsonl(f):
             if f == main and e.get("timestamp"):
-                stamps.append(parse_ts(e["timestamp"]))
+                ts = parse_ts(e["timestamp"])
+                stamps.append(ts)
+                if e.get("type") in TURN_ENTRY_TYPES:
+                    if is_prompt(e) or not turns:
+                        turns.append([])
+                    turns[-1].append(ts)
             if f == main and not first_prompt and e.get("type") == "user":
                 first_prompt = prompt_text(e)
             msg = e.get("message")
@@ -135,9 +155,7 @@ def scan_session(main: Path, seen: set[str]) -> dict:
             seen.add(key)
             add_usage(by_model[model], usage)
     stamps.sort()
-    active = sum(
-        min((b - a).total_seconds(), IDLE_GAP_SECONDS) for a, b in zip(stamps, stamps[1:])
-    )
+    active = sum((max(turn) - min(turn)).total_seconds() for turn in turns if turn)
     return {
         "session": main.stem,
         "first_prompt": first_prompt,
@@ -155,6 +173,16 @@ def load_limits(path: Path | None, ref: str) -> list[dict]:
     return [e for e in read_jsonl(path) if e.get("ref") == ref]
 
 
+def same_window(a: str | None, b: str | None) -> bool:
+    """Two snapshots belong to one usage window: the source jitters resets_at by microseconds."""
+    if not a or not b:
+        return a == b
+    try:
+        return abs((parse_ts(a) - parse_ts(b)).total_seconds()) < 60
+    except ValueError:
+        return a == b
+
+
 def limit_delta(snaps: list[dict], stage: str, attempt: int) -> dict | None:
     """Usage-limit percentage points a stage used: its end snapshot minus its start one."""
     mine = [s for s in snaps if s.get("stage") == stage and s.get("attempt", 1) == attempt]
@@ -165,7 +193,7 @@ def limit_delta(snaps: list[dict], stage: str, attempt: int) -> dict | None:
     out = {}
     for window in ("five_hour", "seven_day"):
         a, b = start[window], end[window]
-        if a.get("resets_at") != b.get("resets_at"):
+        if not same_window(a.get("resets_at"), b.get("resets_at")):
             out[window] = None  # the window reset during the stage: no clean delta
         else:
             out[window] = round(b["utilization"] - a["utilization"], 1)
@@ -276,7 +304,7 @@ def markdown(report: dict) -> str:
     lines.append(row("**total**", "", report["total"]))
     lines += [
         "",
-        "Wall: first to last transcript entry. Active: the same without gaps over 5 min. "
+        "Wall: first to last transcript entry. Active: the sum of its turns, prompt to last entry, so time spent waiting for a child session is left out. "
         "USD: API list prices, for comparison only. Limit pp: percentage points of the plan's "
         "usage windows between the stage's start and end snapshots; other sessions running at "
         "the same time count too, and the source reports whole percents.",

@@ -57,7 +57,11 @@ class BuildMetricsTest(unittest.TestCase):
             user("2026-11-14T10:00:00Z", "/goal x\nBrief: C:\\b\\8.3-dev.md. Read it"),
             assistant("2026-11-14T10:01:00Z", "m1", model, 100, read=1000, write=10),
             assistant("2026-11-14T10:01:00Z", "m1", model, 100, read=1000, write=10),  # same response, 2nd block
-            assistant("2026-11-14T10:30:00Z", "m2", model, 50),  # 29 min gap: idle capped at 5
+            {"type": "user", "timestamp": "2026-11-14T10:02:00Z",
+             "message": {"content": [{"type": "tool_result", "content": "ok"}]}},  # same turn
+            {"type": "queue-operation", "timestamp": "2026-11-14T10:28:59Z"},  # stamped at the next prompt
+            user("2026-11-14T10:29:00Z", "[Child Session Update] ..."),  # 27 min waiting, then a new turn
+            assistant("2026-11-14T10:30:00Z", "m2", model, 50),
         ])
         self.write(self.root / "a" / "subagents" / "agent-1.jsonl", [
             assistant("2026-11-14T10:05:00Z", "s1", model, 7),
@@ -74,7 +78,7 @@ class BuildMetricsTest(unittest.TestCase):
         self.assertEqual(dev["tokens"]["output"], 157)
         self.assertEqual(dev["tokens"]["cache_read"], 1000)
         self.assertEqual(dev["wall_min"], 30.0)
-        self.assertEqual(dev["active_min"], 6.0)
+        self.assertEqual(dev["active_min"], 3.0)  # 10:00-10:02 and 10:29-10:30
         plan = stages["plan"]
         self.assertEqual(plan["tokens"]["cache_write_1h"], 1000)
         # opus: 1 input * 4 + 1000 out * 20 + 1000 1h-write * 8, per million
@@ -96,8 +100,9 @@ class BuildMetricsTest(unittest.TestCase):
             return {"ref": "8.3", "stage": stage, "attempt": attempt, "event": event,
                     "five_hour": {"utilization": pct, "resets_at": reset},
                     "seven_day": {"utilization": pct / 2, "resets_at": "w"}}
-        snaps = [snap("plan", "start", 10), snap("plan", "end", 14),
-                 snap("dev", "start", 14), snap("dev", "end", 3, reset="r2"),
+        snaps = [snap("plan", "start", 10, reset="2026-11-14T15:30:00.069504+00:00"),
+                 snap("plan", "end", 14, reset="2026-11-14T15:29:59.657930+00:00"),
+                 snap("dev", "start", 14, reset="2026-11-14T15:30:00+00:00"), snap("dev", "end", 3, reset="2026-11-14T20:30:00+00:00"),
                  {"ref": "8.3", "stage": "e2e", "attempt": 1, "event": "start", "error": "HTTPError"}]
         self.assertEqual(bm.limit_delta(snaps, "plan", 1), {"five_hour": 4, "seven_day": 2})
         self.assertEqual(bm.limit_delta(snaps, "dev", 1)["five_hour"], None)
