@@ -12,7 +12,13 @@ merge_checks = [
   "When the branch changes tools/check-netflix-pause.ps1: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-pause.ps1 -SelfTest` (Windows PowerShell 5.1) and `pwsh -NoProfile -File tools/check-netflix-pause.ps1 -SelfTest` (pwsh 7), each exit 0. Its 'title id' case runs under node; without node it prints 'info: title id not applicable: node is not available' and passes, so node must be on PATH and that line must not be in the output of either run (DW-217). When the branch changes tools/check-home-s10.ps1: the same two runs with `tools/check-home-s10.ps1 -SelfTest`, each exit 0. Both self-tests use no app, browser or Netflix account (retro of epic-netflix-stabilization, A2 and B2).",
 ]
 
-# Ticket builds run on Sonnet 5.5 high: Opus used too many tokens (2026-11-13). Other routes keep the defaults.
+# Ticket builds run in stage sessions (references/ticket.md, 2026-11-14): the plan on Opus 5.5 high,
+# the implementation on Sonnet 5.5 high, the E2E stage on Sonnet 5.5 medium, the independent review
+# (bmad-review) on Opus; the Ticket lead only relays, on Sonnet low. Before that one Sonnet 5.5 high
+# session built a ticket, because Opus used too many tokens (2026-11-13). Other routes keep the defaults.
 [workflow.routes]
-bmad-build-auto = { model = "claude-code:sonnet", effort = "high" }
+ticket-lead = { model = "claude-code:sonnet", effort = "low" }
+build-plan = { model = "claude-code:opus", effort = "high" }
+build-dev = { model = "claude-code:sonnet", effort = "high" }
+build-e2e = { model = "claude-code:sonnet", effort = "medium" }
 bmad-build = { model = "claude-code:sonnet", effort = "high" }

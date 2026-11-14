@@ -28,15 +28,23 @@ briefs_folder = '%TEMP%\bmad-briefs'
 merge_checks = []
 
 # Model and effort of each delegate, keyed by the skill it runs (references/sessions.md, "Launching").
-# A persona session goes by its skill, the Build lead by fp-orchestrator; a skill without a key uses
-# `default`. Models are Nimbalyst ids: claude-code:opus, :sonnet, :haiku are each family's newest.
+# A persona session goes by its skill, the Build lead by fp-orchestrator, a ticket build's stage by its
+# stage key; a skill without a key uses `default`. Models are Nimbalyst ids: claude-code:opus, :sonnet, :haiku are each family's newest.
 # Overrides merge key by key.
 [workflow.routes]
 default = { model = "claude-code:opus", effort = "medium" }
 # The Build lead decides blocked gaps and merges each ticket.
 fp-orchestrator = { model = "claude-code:opus", effort = "high" }
 bmad-agent-po = { model = "claude-code:opus", effort = "medium" }
-bmad-build-auto = { model = "claude-code:opus", effort = "high" }
+# The stages of one unattended ticket build (references/ticket.md) go by stage, not by skill:
+# the Ticket lead only launches stages and relays handoffs; the plan stage investigates and plans
+# (bmad-build-auto, halted after planning); the dev stage implements, verifies and reviews
+# (bmad-build-auto from the plan); the E2E stage runs the real app (fp-e2e).
+ticket-lead = { model = "claude-code:sonnet", effort = "low" }
+build-plan = { model = "claude-code:opus", effort = "high" }
+build-dev = { model = "claude-code:sonnet", effort = "high" }
+build-e2e = { model = "claude-code:sonnet", effort = "medium" }
+# A ticket the user builds with the Build lead's help (interactive, one session).
 bmad-build = { model = "claude-code:opus", effort = "high" }
 # The independent review of a ticket also triages, fixes and verifies.
 bmad-review = { model = "claude-code:opus", effort = "high" }

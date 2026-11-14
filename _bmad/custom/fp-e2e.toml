@@ -1,0 +1,19 @@
+# MediaStation values for fp-e2e (team override, tracked).
+# The real-process rules moved here from bmad-build-auto.toml on 2026-11-14, when the E2E check became its own stage.
+
+[workflow]
+
+requirements = [
+  "For every UI, host, input, audio, deployment or external-process story: run the strongest available real-process smoke test, including process launch and window attachment.",
+  "Capture screenshots for visual acceptance criteria, look at them, and record their paths in the plan.",
+  "Record commands, exit codes, JSONL log assertions and unavailable hardware explicitly. Logs: %LOCALAPPDATA%\\MediaStation\\logs\\mediastation-*.jsonl; the app is ready at the entry msg=snapshotPublished.",
+  "Build the app with `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`; it starts as src\\MediaStation.App\\bin\\Release\\net10.0-windows\\win-x64\\publish\\MediaStation.exe. The first launch asserts the build: msg=start with data.version containing the short HEAD.",
+  "The live checks are tools/check-*.ps1, run as `powershell -NoProfile -ExecutionPolicy Bypass -File tools/<script>.ps1`. A ticket's `verify` names the ones it needs; a check with a known red step is excluded only as AGENTS.md ('Acceptance and verification') says, by step and DW entry.",
+  "A Netflix `limit` screen while the pause measurement holds a screen makes a live check not-applicable, not failed (AGENTS.md, 'Acceptance and verification').",
+]
+
+persistent_facts = [
+  "Only one session at a time drives the live machine (the MediaStation app, Edge on the netflix tile's cdpPort from apps.json, the foreground, the Netflix account); the Ticket lead starts this stage only when no other session drives it.",
+  "MediaStation started from a terminal does not take the foreground by itself: focus it before injecting any key.",
+  "The Netflix account is the user's real one: do nothing on it beyond what the live check scripts already do.",
+]

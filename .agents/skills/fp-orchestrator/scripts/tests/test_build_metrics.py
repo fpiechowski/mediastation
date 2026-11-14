@@ -1,0 +1,131 @@
+import importlib.util
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPT = Path(__file__).resolve().parents[1] / "build_metrics.py"
+spec = importlib.util.spec_from_file_location("build_metrics", SCRIPT)
+bm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bm)
+
+WORKTREE = r"C:\Users\Użytkownik\mediastation-worktrees\quiet-fox"
+
+
+def user(ts, text):
+    return {"type": "user", "timestamp": ts, "message": {"role": "user", "content": text}}
+
+
+def assistant(ts, mid, model, out, read=0, write=0, split=None):
+    usage = {"input_tokens": 1, "output_tokens": out, "cache_read_input_tokens": read,
+             "cache_creation_input_tokens": write}
+    if split is not None:
+        usage["cache_creation"] = split
+    return {"type": "assistant", "timestamp": ts,
+            "message": {"id": mid, "model": model, "usage": usage}}
+
+
+class BuildMetricsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)
+        self.root = self.home / ".claude" / "projects" / bm.project_dir_name(WORKTREE)
+        self.root.mkdir(parents=True)
+        patcher = mock.patch.dict(os.environ, {"USERPROFILE": str(self.home), "HOME": str(self.home)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, path: Path, entries):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(json.dumps(e) for e in entries) + "\n", encoding="utf-8")
+
+    def test_project_dir_name_matches_claude_code(self):
+        self.assertEqual(bm.project_dir_name(WORKTREE), "C--Users-U-ytkownik-mediastation-worktrees-quiet-fox")
+
+    def test_classify_by_brief_name(self):
+        self.assertEqual(bm.classify(r"Brief: C:\tmp\briefs\8.3-plan.md. Read it", "8.3"), ("plan", 1))
+        self.assertEqual(bm.classify("Brief: /tmp/8.3-dev-2.md.", "8.3"), ("dev", 2))
+        self.assertEqual(bm.classify("Brief: /tmp/18.3-dev.md.", "8.3"), ("other", 1))
+        self.assertEqual(bm.classify("Brief: /tmp/8.3.md.", "8.3"), ("other", 1))
+
+    def test_report_dedupes_blocks_and_splits_stages(self):
+        model = "claude-sonnet-5-5"
+        self.write(self.root / "a.jsonl", [
+            user("2026-11-14T10:00:00Z", "/goal x\nBrief: C:\\b\\8.3-dev.md. Read it"),
+            assistant("2026-11-14T10:01:00Z", "m1", model, 100, read=1000, write=10),
+            assistant("2026-11-14T10:01:00Z", "m1", model, 100, read=1000, write=10),  # same response, 2nd block
+            assistant("2026-11-14T10:30:00Z", "m2", model, 50),  # 29 min gap: idle capped at 5
+        ])
+        self.write(self.root / "a" / "subagents" / "agent-1.jsonl", [
+            assistant("2026-11-14T10:05:00Z", "s1", model, 7),
+        ])
+        self.write(self.root / "b.jsonl", [
+            user("2026-11-14T09:00:00Z", "Brief: C:\\b\\8.3-plan.md."),
+            assistant("2026-11-14T09:10:00Z", "p1", "claude-opus-5-5", 1000,
+                      split={"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 1000}),
+        ])
+        rep = bm.build_report("8.3", WORKTREE, None, "T")
+        stages = {r["stage"]: r for r in rep["stages"]}
+        self.assertEqual([r["stage"] for r in rep["stages"]], ["plan", "dev"])
+        dev = stages["dev"]
+        self.assertEqual(dev["tokens"]["output"], 157)
+        self.assertEqual(dev["tokens"]["cache_read"], 1000)
+        self.assertEqual(dev["wall_min"], 30.0)
+        self.assertEqual(dev["active_min"], 6.0)
+        plan = stages["plan"]
+        self.assertEqual(plan["tokens"]["cache_write_1h"], 1000)
+        # opus: 1 input * 4 + 1000 out * 20 + 1000 1h-write * 8, per million
+        self.assertAlmostEqual(plan["cost_usd"], round((4 + 20000 + 8000) / 1e6, 2))
+        self.assertEqual(rep["total"]["wall_min"], 90.0)
+        self.assertIn("| dev |", bm.markdown(rep))
+
+    def test_unknown_model_has_no_cost(self):
+        self.write(self.root / "a.jsonl", [
+            user("2026-11-14T10:00:00Z", "8.3-e2e.md"),
+            assistant("2026-11-14T10:01:00Z", "m1", "claude-new-9", 10),
+        ])
+        rep = bm.build_report("8.3", WORKTREE, None, None)
+        self.assertIsNone(rep["stages"][0]["cost_usd"])
+        self.assertIsNone(rep["total"]["cost_usd"])
+
+    def test_limit_delta_and_reset(self):
+        def snap(stage, event, pct, reset="r1", attempt=1):
+            return {"ref": "8.3", "stage": stage, "attempt": attempt, "event": event,
+                    "five_hour": {"utilization": pct, "resets_at": reset},
+                    "seven_day": {"utilization": pct / 2, "resets_at": "w"}}
+        snaps = [snap("plan", "start", 10), snap("plan", "end", 14),
+                 snap("dev", "start", 14), snap("dev", "end", 3, reset="r2"),
+                 {"ref": "8.3", "stage": "e2e", "attempt": 1, "event": "start", "error": "HTTPError"}]
+        self.assertEqual(bm.limit_delta(snaps, "plan", 1), {"five_hour": 4, "seven_day": 2})
+        self.assertEqual(bm.limit_delta(snaps, "dev", 1)["five_hour"], None)
+        self.assertIsNone(bm.limit_delta(snaps, "e2e", 1))
+        self.assertIsNone(bm.limit_delta(snaps, "plan", 2))
+
+    def test_limit_failure_is_recorded_not_raised(self):
+        log = self.home / "limits.jsonl"
+        args = bm.argparse.Namespace(log=str(log), ref="8.3", stage="plan", attempt=1, event="start")
+        self.assertEqual(bm.cmd_limit(args), 0)  # no credentials file in the fake home
+        entry = json.loads(log.read_text(encoding="utf-8"))
+        self.assertIn("error", entry)
+        self.assertNotIn("five_hour", entry)
+
+    def test_summary_keeps_latest_report_per_ticket(self):
+        def rep(ref, out):
+            return {"ref": ref, "stages": [{"stage": "dev", "wall_min": 10, "active_min": 5,
+                                            "tokens": {**bm.empty_tokens(), "output": out},
+                                            "cost_usd": 1.0, "limit_pp": {"five_hour": 2}}]}
+        s = bm.summarize([rep("8.1", 5), rep("8.2", 7)])
+        self.assertEqual(s["stages"]["dev"]["runs"], 2)
+        self.assertEqual(s["stages"]["dev"]["tokens"]["output"], 12)
+        path = self.home / "m.jsonl"
+        path.write_text("\n".join(json.dumps(r) for r in [rep("8.1", 5), rep("8.1", 9)]), encoding="utf-8")
+        with mock.patch("builtins.print") as out:
+            bm.cmd_summary(bm.argparse.Namespace(metrics=str(path), json=True))
+        self.assertEqual(json.loads(out.call_args[0][0])["stages"]["dev"]["tokens"]["output"], 9)
+
+
+if __name__ == "__main__":
+    unittest.main()
