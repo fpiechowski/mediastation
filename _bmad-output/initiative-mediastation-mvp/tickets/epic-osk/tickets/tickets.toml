@@ -159,3 +159,83 @@ after = [11]
 hitl = false
 risk = "high"
 references = ["tickets/epic-osk/epic-osk-retrospective.md, F25, Action items → R1", "architecture-mediastation/architecture-mediastation.md, AD-9, AD-13, Consistency Conventions („Zmiana AD w budowie”)", "spec-mediastation/spec-mediastation.md, Constraints (prywatność)"]
+
+# Remediacja odbioru UM760 (werdykt not accepted, 2026-11-14): 2026-11-15 (auto), Sofia, wpisy 14–19.
+
+[[entry]]
+id = 19
+type = "bug"
+title = "Kontrole odbioru padają: `check-osk-netflix.ps1` krok 4 (4 px) i `check-netflix-dpad.ps1` krok 11 (klawisze w stronie)"
+description = "Odbiór UM760 S1 i S2 (DW-267): `tools/check-osk-netflix.ps1` padł tylko w kroku 4, bo bezwzględny ruch kursora na środek okna OSK wylądował 4 px dalej (próg 3 px), a `tools/check-netflix-dpad.ps1` w kroku 11, bo strona zobaczyła 8 zaufanych keydown (`before-search`, potem to samo w `before-fresh-search`); krok 13 (DW-262) był zielony. Obie kontrole są bramkami każdego wpisu tej epiki, więc ten wpis idzie pierwszy: ustala, czy to błąd produktu, czy kontroli, i naprawia go albo opisuje z dowodem. Kryteria, reprodukcja i hipotezy w pliku wpisu."
+verify = "Na bieżącej maszynie obie kontrole biegną z `master` co najmniej trzy razy przy produkcie bez dotykania pilota i myszy; plan ma dla każdego przebiegu kod, przesunięcie kroku 4 i rozbicie klawiszy kroku 11 (`page-keys` z `measurements.jsonl`, z krokiem, w którym klawisze doszły). Przyczyna w produkcie: poprawka z testem, który na niej pada; przyczyna w kontroli: poprawka kontroli, która nadal łapie prawdziwy defekt (samotest albo test na nagranym logu); brak powtórzenia: nota z dowodem w DW-267 i wiersz dla następnego odbioru. Na końcu obie kontrole kończą się kodem 0 albo mają nie dotyczy z przyczyny spoza kodu (reguły wpisu 4)."
+covers = ["R5", "R13"]
+after = [13]
+hitl = false
+refine = true
+risk = "medium"
+references = ["tickets/epic-osk/epic-osk-um760-acceptance.md, S1, S2 (dzienniki `osk-netflix-evidence-20261114-201812`, `netflix-dpad-evidence-20261114-202156`)", "deferred-work.md, DW-222, DW-226, DW-262, DW-267", "architecture-mediastation/architecture-mediastation.md, AD-8 (połykanie strzałek), AD-9 („Pomiar [ticket 8.1]”: przestrzeń współrzędnych)"]
+
+[[entry]]
+id = 18
+type = "bug"
+title = "Klik albo OK pilota w zaokrąglonym rogu okna OSK zamyka klawiaturę"
+description = "Odbiór UM760 S24 i S27 (DW-265): przy fokusie przesuniętym maksymalnie w górę i w prawo OK pilota zamknęło okno klawiatury (`pageTextFocus active=false`, `oskClosed reason=textFocusLost`, bez `oskActionApplied` i `oskPointerApplied`), a próba kliku poza oknem w S24 dała to samo; po zamknięciu kursor został nad miniaturką. Hipoteza: OK pilota w trybie myszy żyroskopu to klik lewym przyciskiem, kursor stoi w rogu prostokąta clipu, a ten róg leży poza zaokrąglonym regionem okna OSK, więc klik trafia w Edge pod spodem, zdejmuje fokus z pola i strona zgłasza `textFocus{false}`. Po zmianie żaden klik ani OK, gdy kursor jest w ramach clipu, nie trafia do strony pod OSK. Kryteria, reprodukcja i hipoteza w pliku wpisu."
+verify = "`dotnet test` pokrywa szew hook → `PointerStroke` → `OnPointer` i okno OSK: klik w punkcie wewnątrz clipu, ale poza zaokrąglonym regionem okna (każdy z czterech rogów) nie dociera do okna pod OSK i nie zmienia fokusu pola; klik naprawdę poza clipem dalej jest połykany. Na bieżącej maszynie rozszerzony `tools/check-osk-netflix.ps1`: kursor w każdym rogu clipu, klik `SendInput`, potem OSK otwarta, brak `textFocus{false}` i `oskClosed`, zero `oskWindowActivated`. Przegląd niezależny przed scaleniem (Notes wpisu)."
+covers = ["R5", "R6", "R4"]
+after = [19]
+hitl = false
+refine = true
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-8 (`clipHwnd`, wskaźnik nigdy nie jest połykany poza klikiem poza OSK), AD-9 („Wskaźnik”, „Panel OSK w WPF”)", "deferred-work.md, DW-220, DW-265", "tickets/epic-osk/epic-osk-um760-acceptance.md, S24, S27"]
+
+[[entry]]
+id = 15
+type = "story"
+title = "Po zamknięciu OSK kursor nie uruchamia podglądu pod sobą"
+description = "R14 (odbiór UM760 S22 i S27 uwaga 2, DW-263): po zamknięciu OSK nad Netflixem kursor zostaje tam, gdzie był w oknie OSK, czyli nad miniaturką wyników, i Netflix uruchamia jej podgląd; z pilota da się go odsunąć tylko żyroskopem. EXPERIENCE mówi, że w Netflixie nie ma wskaźnika („Bez myszy, kursor ukryty”, Pointer: Netflix — D-pad), więc po zamknięciu kursor nie może niczego najeżdżać. Ograniczenie kursora do okna OSK w trakcie wpisywania (R5) zostaje: użytkownik ocenił je jako mało potrzebne, ale nie prosił o jego usunięcie. Czeka na wpis 18, bo oba zmieniają drogę wskaźnika w oknie OSK. Sposób (schowanie kursora, odsunięcie go poza treść albo inny) wybiera budowa w granicach AD-8 i AD-9; gdy wymaga zmiany reguły wskaźnika w AD-8, idzie przez Winstona. Kryteria w pliku wpisu."
+verify = "`dotnet test` pokrywa każde zamknięcie OSK (Gotowe, Back, Keyboard, `textFocusLost`, Home) nad aplikacją `web` z polityką wskaźnika Netflixa: po zamknięciu kursor nie stoi nad treścią strony albo jest ukryty, a w `moonlight` i `native` (wskaźnik dozwolony) zostaje bez zmian. Na bieżącej maszynie rozszerzony `tools/check-osk-netflix.ps1`: kursor w oknie OSK nad miejscem, gdzie po zamknięciu są wyniki, zamknięcie „Gotowe” i Back, potem pozycja i widoczność kursora (`GetCursorInfo`) oraz brak podglądu pod nim, mierzony z zewnątrz strony (zrzut ekranu i stan karty odczytany przez kontrolę, bez zmiany `web/page`); zrzut ekranu w planie. Nie dotyczy pola Netflixa tylko z przyczyn spoza kodu wymienionych we wpisie 4."
+covers = ["R14", "R5"]
+after = [18]
+hitl = false
+refine = true
+risk = "medium"
+references = ["ux-mediastation/EXPERIENCE.md, Wejście (kursor ukryty), Interaction Primitives → Pointer", "architecture-mediastation/architecture-mediastation.md, AD-8 (wskaźnik, `clipHwnd`), AD-9 („Wskaźnik”)", "deferred-work.md, DW-263", "tickets/epic-osk/epic-osk-um760-acceptance.md, S22, S27"]
+
+[[entry]]
+id = 16
+type = "story"
+title = "Długi klik myszy otwiera warianty, a przytrzymane „Usuń” kasuje powtarzalnie"
+description = "R15 (odbiór UM760 S27 (b), (c), (d), DW-264, DW-241, DW-242): użytkownik wybrał zmianę dwóch zachowań zapisanych w 8.5 i 8.6. (1) Długi klik myszy albo żyroskopu (przytrzymanie przycisku co najmniej tyle co long OK) na klawiszu z wariantami otwiera rząd wariantów jak long OK, bez wstawiania litery bazowej. (2) Przytrzymane „Usuń”, z OK pilota albo z przyciskiem myszy, kasuje jeden znak od razu, a potem powtarzalnie aż do puszczenia, w tempie z siatki powtarzania AD-8; puszczenie, zamknięcie OSK albo zmiana trybu kończy powtarzanie. Przytrzymanie na „Gotowe” i literze bez wariantów dalej nic nie robi (F27, S27 (d), decyzja w Notes epiki). Tempo i próg wybiera budowa z istniejących stałych AD-8. EXPERIENCE nie opisuje jeszcze obu zachowań; źródłem jest wybór użytkownika z S27, więc wpis nie czeka na Sally (Open w Notes epiki). Kryteria w pliku wpisu."
+verify = "Testy modelu panelu i `dotnet test` pokrywają: długi klik na każdej literze z wariantami otwiera rząd bez litery bazowej, krótki klik wpisuje literę; długi klik na literze bez wariantów i na „Gotowe” nic nie robi; przytrzymane „Usuń” z OK i z kliku kasuje raz od razu i dalej co krok siatki, a puszczenie, zamknięcie OSK, zmiana trybu i utracony key-up (wpis 10) kończą powtarzanie; log nie zdradza liczby skasowanych znaków ponad to, co dziś daje `deleted` (R7). Na bieżącej maszynie rozszerzony `tools/check-osk-netflix.ps1`: przytrzymany klik myszy na `a` otwiera rząd, przytrzymane „Usuń” skraca `/search?q=` o więcej niż jeden znak; zero `oskWindowActivated`, a tekst-znacznik nie występuje w logach. Nie dotyczy pola Netflixa tylko z przyczyn spoza kodu wymienionych we wpisie 4."
+covers = ["R15", "R3", "R5", "R7"]
+after = [15]
+hitl = false
+refine = true
+risk = "medium"
+references = ["ux-mediastation/EXPERIENCE.md, Interaction Primitives → OSK, Pointer", "architecture-mediastation/architecture-mediastation.md, AD-8 (timing, siatka powtarzania, long), AD-9 („Wskaźnik”)", "deferred-work.md, DW-241, DW-242, DW-264", "tickets/epic-osk/epic-osk-um760-acceptance.md, S26, S27"]
+
+[[entry]]
+id = 14
+type = "story"
+title = "Klawisze OSK mają kształt poziomej kapsuły, nie elipsy"
+description = "Odbiór UM760 (werdykt użytkownika, DW-269): klawisze OSK rysują się jako elipsy, a mają być poziomą kapsułą (pigułką): prostokąt z półokręgami na krótszych bokach, promień równy połowie wysokości klawisza. DESIGN już tego chce (`osk-key` `radius: {rounded.full}`, „klawisze-pigułki”), więc wymaganie się nie zmienia (R3), tylko okno je łamie. Dotyczy każdego klawisza panelu, rzędu wariantów i `focus-pill` na klawiszu. Kształt bierze się z jednego miejsca, słownika tokenów XAML z wpisu 4, bez literałów w plikach okna. Kryteria w pliku wpisu."
+verify = "Test w `dotnet test` mierzy kształt wyrenderowanego klawisza (promień narożnika w osi X i Y równy połowie wysokości, krótszy bok zaokrąglony w pełni) dla klawisza litery, szerokiego klawisza i wariantu oraz pada na kształcie elipsy; test słownika tokenów dalej przechodzi. Na bieżącej maszynie zrzut ekranu otwartej OSK nad Netflixem w planie. Ocena wyglądu należy do następnego odbioru na UM760."
+covers = ["R3", "R4"]
+after = [16]
+hitl = false
+refine = true
+risk = "low"
+references = ["ux-mediastation/DESIGN.md, `osk-key`, `focus-pill`, `{rounded.full}`", "ux-mediastation/mockups/key-netflix-search-osk.html", "deferred-work.md, DW-269", "tickets/epic-osk/epic-osk-um760-acceptance.md, Werdykt użytkownika"]
+
+[[entry]]
+id = 17
+type = "bug"
+title = "Kafelek bez hosta (`moonlight-pc`) kończy się `warn` i `unexpected`, a „Zamknij” wisi 45 s w „Zamykanie”"
+description = "Odbiór UM760 S30 (DW-266, DW-36): host `alder` odpowiadał, ale kafelek `moonlight-pc` nie startuje, bo produkt nie ma jeszcze hosta typu `moonlight` (adapter `MissingHostPort`, poza dev harnessem; prawdziwy host buduje epic-moonlight-native). To nie środowisko, tylko zakres innej epiki. Błędy produktu tej epiki: przewidziany brak hosta daje `warn startWithoutHost`/`stopWithoutHost` i `commandFailed unexpected`, nieodróżnialne od awarii (DW-36), co zbiło asercje ciszy logu S32 i S33, a „Zamknij” po takim starcie zostawia plakietkę „Zamykanie” do limitu `stoppingTimeout` (45 s). Klawiatura nad prawdziwym Moonlightem (DW-247, DW-248, Done when 6–7 w części `moonlight`) przechodzi do epic-moonlight-native. Kryteria, reprodukcja i hipoteza w pliku wpisu."
+verify = "`dotnet test` symuluje brak hosta (`MissingHostPort` dla `moonlight` bez harnessu i dla `native`): start daje od razu nazwany stan kafelka bez `commandFailed unexpected` i bez `warn`, a „Zamknij” i restart z tego stanu kończą się bez czekania na `stoppingTimeout`; testy prawdziwej awarii startu i zatrzymania (host jest, polecenie pada) dalej dają `warn` i `Failed` jak dziś. Na bieżącej maszynie produkt z `apps.json` z kafelkiem `moonlight-pc`: OK na kafelku i „Zamknij”, log bez `warn` i `commandFailed` z tej próby, plakietka „Zamykanie” najwyżej na czas jednego kroku pętli; zrzut kafelka w planie. Bez potrzeby działającego hosta `alder`."
+covers = ["R16", "R6"]
+after = [13]
+hitl = false
+refine = true
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-4 (`ErrorCode`, `CommandFailed`), AD-14 (poziomy logu), AD-15", "ux-mediastation/EXPERIENCE.md, State Patterns (stany kafelka), Klawisz Home", "deferred-work.md, DW-36, DW-247, DW-248, DW-266", "tickets/epic-osk/epic-osk-um760-acceptance.md, S29, S30, S32, S33"]
