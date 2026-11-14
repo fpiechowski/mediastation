@@ -147,3 +147,15 @@ after = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12]
 hitl = false
 risk = "medium"
 references = ["epic-osk/epic-osk.md, Notes", "epic-netflix-dpad/epic-netflix-dpad-retrospective.md, A14", "epic-netflix-stabilization/epic-netflix-stabilization.md, Notes (zamknięcie 2026-11-11)", "architecture-mediastation/architecture-mediastation.md, AD-6, AD-14 („Okno adopcji”, „Ślad”)", "deferred-work.md, wpisy z `source_spec` tej epiki oraz DW-137, DW-167, DW-180, DW-182, DW-184, DW-185, DW-186, DW-202, DW-210, DW-211, DW-212, DW-213, DW-214, DW-217, DW-224, DW-225"]
+
+[[entry]]
+id = 13
+type = "bug"
+title = "Z logu aplikacji da się odtworzyć tekst wpisany D-padem w OSK"
+description = "Remediacja R1 z retro epiki (F25, 2026-11-14): w trybie `osk` każda Action trafia do logu jako `action {kind, phase, source}`, a panel dopisuje `oskActionApplied` z `kind` i `phase`; każde pokazanie zaczyna z fokusem na `q`, a ruch fokusu jest deterministyczny, więc ciąg `kind` od `oskOpened` z `typed:true` wskazuje każdy wpisany klawisz. Po zmianie log w trybie `osk` nie pozwala odtworzyć wpisanych klawiszy, a diagnostyka zachowuje `showId`, `typed`, `deleted`, `close`, `focusChanged` i czasy. Kryteria, reprodukcja i hipoteza przyczyny są w pliku wpisu. Zmiana reguły logu wejścia poza trybem `osk` nie należy do wpisu (Winston)."
+verify = "Test z prawdziwym `WindowOskPort` i `LogActionSink` wpisuje D-padem słowo wieloznakowe i pokazuje, że z wpisów logu nie da się go odtworzyć; zastępuje słabe asercje `WindowOskPortTests` (brak jednoznakowych napisów) i `LogOskPortTests` (dubler `LogOskPort` spoza `src`). Krok 8 `tools/check-osk-netflix.ps1` odtwarza ciąg klawiszy z logu przebiegu i wymaga, by nie dawał znacznika. Na bieżącej maszynie raz `tools/check-osk-netflix.ps1` i `tools/check-netflix-dpad.ps1` z kodem 0; plan wymienia każdą kontrolę, która czyta `action` albo `oskActionApplied` w trybie `osk`, i co z nią zrobiono. Kontrola pauzy nie biegnie (DW-166)."
+covers = ["R7"]
+after = [11]
+hitl = false
+risk = "high"
+references = ["tickets/epic-osk/epic-osk-retrospective.md, F25, Action items → R1", "architecture-mediastation/architecture-mediastation.md, AD-9, AD-13, Consistency Conventions („Zmiana AD w budowie”)", "spec-mediastation/spec-mediastation.md, Constraints (prywatność)"]
