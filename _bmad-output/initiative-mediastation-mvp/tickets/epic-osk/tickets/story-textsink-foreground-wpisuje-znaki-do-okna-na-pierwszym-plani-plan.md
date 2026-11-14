@@ -3,7 +3,7 @@ title: '`TextSink` `foreground` wpisuje znaki do okna na pierwszym planie przez 
 type: 'feature'
 ticket: '7'
 created: '2026-11-14'
-status: built
+status: done
 baseline_revision: 'ff0d7d0688500323a0239173bf209e2d9fb87086'
 route: 'full'
 route_source: 'auto'
