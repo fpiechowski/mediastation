@@ -3,7 +3,7 @@ title: 'Pole z fokusem po Home, powrocie i Alt+Tab znowu otwiera OSK'
 type: 'feature'
 ticket: '9'
 created: '2026-11-14'
-status: built
+status: done
 baseline_revision: 'ab90181fcbb707dace82f6c0e7c1a44b9aee51c7'
 route: 'full'
 route_source: 'auto'
