@@ -1,12 +1,152 @@
 ---
 epic: epic-osk
 date: 2026-11-14
-verdict: rejected
+verdict: accepted-with-open-items
 criteria: declared
 headless: true
 ---
 
 # Retrospektywa: epic-osk
+
+Dokument ma dwie rundy. **Runda 2** (2026-11-14, remediacja 8.13, `master` `a2c4bf0`) jest na górze i jest obowiązującym stanem: jej werdykt jest werdyktem z frontmattera, a jej lista odbioru zastępuje listę z rundy 1. **Runda 1** (2026-11-14, wpisy 8.1–8.12, `efc2264`, commit `9b27145`, werdykt `rejected` z powodu F25) zostaje niżej bez zmian treści jako zapis.
+
+Skróty jak w rundzie 1; dodatkowo **P8.13** = `tickets/bug-z-logu-aplikacji-da-sie-odtworzyc-tekst-wpisany-d-padem-w-os-plan.md`.
+
+# Runda 2: remediacja 8.13 (2026-11-14)
+
+Retro bez nadzoru (`bmad-retrospective -H`), ran on UM760 (host `MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; komenda z AGENTS.md, 2026-11-14). Tu uruchomione: `tickets.py status`, git, `git_evidence.py` (zakres rundy), odczyt źródła na `a2c4bf0`. Żywych przebiegów, testów i kontroli pauzy w tej rundzie nie uruchamiałem (decyzja Orchestratora 2026-11-14 (auto); uzasadnienie w „R2 Weryfikacja zachowania”). Nic nie wpisano w okna użytkownika.
+
+## R2 Podsumowanie epiki
+
+13 wpisów, wszystkie `status done`, `state done` (`tickets.py status`, 2026-11-14); `pending_tickets` puste, żaden wpis na `built`.
+
+| Ref | Pozycja retro 1 | Zakres planu | Commity | Kod +/− | Merge / done | Niezależny przegląd |
+|---|---|---|---|---|---|---|
+| 8.13 (bug, risk high) | R1 (F25) | `6068847..a2c4bf0` (koniec wywnioskowany: HEAD, ostatni commit rundy) | 13 (1 merge, zmierzony) | +1044/−162 w 20 plikach `src`, `tests`, `tools` | `5c1b82b` / `a2c4bf0` | tak, sesja „Review 8.13”, łatki `2531aac` |
+
+Commity rundy poza zakresem planu: `6068847` (Sofia: wpis 8.13), `ac2d85b` (staged builds w `fp-orchestrator`). W zakresie leży też `a3b6582` (poprawka `fp-orchestrator`, nie kod epiki). `2531aac` to kod napisany przez sesję Review.
+
+Inwentarz: plik wpisu i plan 8.13 (Implementation Notes, Design Notes z decyzjami 1–6, Review Triage Log, E2E checks z trzema próbami, Independent review), Notes epiki (`6068847`), `T` (wpis 13 z decyzją Build leada), AD-9 i AD-13 z `.memlog.md`, DW-259–DW-262, foldery dowodów E2E (`osk-netflix-evidence-20261114-121843`, `-122712`, `-153904`; `netflix-dpad-evidence-20261114-122201`, `-123027`, `-123646`), `build-metrics.jsonl`. Brak zapisów sesji Nimbalyst, jak w rundzie 1.
+
+## R2 Ustalenia
+
+### Domknięcie F25 (sprawdzone w źródle na `a2c4bf0`, nie tylko w handoffie)
+
+| Element | Stan | Źródło |
+|---|---|---|
+| Strzałki, OK i Back w `osk` nie zostawiają `action` | **zamknięte** | `src/MediaStation.Core/Input/LogActionSink.cs` `Deliver`: `return` dla `Up/Down/Left/Right/Ok/Back`, gdy `_routing.Current.Mode == InputMode.Osk`; Home i `Keyboard` zostają. `OrchestratorActionSink` wymaga `routing`, a `CompositionRoot.cs:400` podaje tę samą kopię `routing`, której używają `InputPolicy` i `InputHub` (`:411-414`) |
+| `oskActionApplied` bez `kind` i `phase` | **zamknięte** | `src/MediaStation.App/Platform/Window/WindowOskPort.cs:427-434`: `showId`, `focusChanged`, `typed`, `deleted`, `close` |
+| `TracingInputTarget` milczy w `osk` | **zamknięte** | `src/MediaStation.App/Platform/Input/TracingInputTarget.cs`: `keyEnter`, `keyTrace`, `hidTrace` tylko poza `osk`; `keyTraceFailed` bez kodu klawisza zostaje |
+| Inne drogi logu | **czyste** | `OrchestratorLoop.LogOsk` (`OrchestratorLoop.cs:239-258`) loguje tylko `reason`, `showId`, `appId`; `CommandRouter` przekazuje `SendOskAction` do portu bez wpisu (`CommandRouter.cs:160-162`); `oskPointerApplied` bez pozycji (`WindowOskPort.cs:472-479`) |
+| Test odtworzenia na prawdziwym sinku i porcie | **jest** | `WindowOskPortTests.The_typed_word_cannot_be_replayed_from_the_log_of_the_sink_and_the_port_in_osk_mode` (`OrchestratorActionSink` z `routing` i prawdziwy port); padł na `6068847` z 46 parami, które odtwarzały słowo (P8.13 Implementation Notes); `OrchestratorLoopTests.Once_the_keyboard_is_open_no_entry_of_any_source_carries_a_panel_key` (prawdziwa pętla, `CommandRouter`, `InputHubRoutingPort`, jedna kopia routingu; mutacja z osobną kopią daje czerwień); `CompositionRootStartupOrderTests` pilnuje wspólnej kopii; teoria parytetu portu PowerShell z modelem na `tools/fixtures/osk-replay-walks.json` (13 chodów) |
+| Krok 8 `check-osk-netflix.ps1` | **jest** | `tools/check-osk-netflix.ps1:1238-1251`: `Get-OskShowLeaks` (`tools/MediaStation.Checks.psm1:464-531`) tnie log na pokazy i liczy `panelActionEntries`, `appliedWithKind`, `otherKeyEntries` (`vk`, `usage`, `kind` panelu), `fieldsOutsideList`; każdy licznik > 0 to problem, a `Get-OskReplayText` (`:337`) jest dowodem pomocniczym (`replayHoldsMarker`); 8 przypadków w `tools/check-run-entries.ps1` wykrywa stary kształt logu |
+
+- **R2-F1. F25 jest domknięte w sensie, w jakim retro rundy 1 je zgłosiło:** z logu nie da się odtworzyć wpisanego słowa ani ciągu kierunków. Dowód żywy: krok 8 na kodzie równym `master` (`osk-netflix-evidence-20261114-153904`: 11 pokazów, 0 wpisów panelu, 0 `oskActionApplied` z `kind`/`phase`, 0 innych wpisów z klawiszem, 0 pól spoza listy, odtworzenie bez znacznika) i grep całego logu dnia w przeglądzie 8.13 (33 pokazy przebiegów z gałęzi, zero wpisów z `kind` panelu; P8.13 Independent review). *Zamknięte.*
+- **R2-F2. Wyciek szczątkowy przez `oskActionApplied` (DW-260, medium, open, Winston).** Bez `kind` log nadal mówi: (a) który znak jest wariantem (polską literą) i na której pozycji (`CloseVariants` daje `typed:true, focusChanged:true`); (b) Actions bez skutku (strzałka na krawędzi) pokazują kolumnę; (c) na warstwie „123” liczby ruchów zostawiają 1–2 kandydatów na cyfrę, czyli krótki kod, np. PIN profilu, da się prawie odtworzyć. Tekst wyszukiwania (J3) nie jest odtwarzalny. Poprawka zmienia kształt wpisu, który kryterium 2 wpisu 8.13 wymagało, więc to decyzja AD-9/AD-13. *Odroczyć* (Winston); w odbiorze nie wpisywać przez OSK prawdziwego PIN-u, dopóki DW-260 nie jest rozstrzygnięty, chyba że użytkownik zdecyduje inaczej (lista odbioru, pozycja 12).
+- **R2-F3. Okno otwarcia (DW-259 punkt 1, DW-261, low, open, Winston).** Action wpisana przez pompę w trybie `app`, która czeka w kolejce Orchestratora za komunikatem otwarcia, trafia potem do panelu i wpisuje znak, a jej wpis `action` leży przed `oskOpened`, poza krokiem 8; `Route(InputMode.Osk)` jest ostatnim poleceniem `OpenOsk`, a `inputRouting` jest logowane przed `Apply`. To pierwsze klawisze naciśnięte w chwili otwarcia (panel widoczny po ok. 5 ms). *Odroczyć* (Winston: kolejność poleceń `OpenOsk` i reguła logu na granicy trybu); w odbiorze grep logu dnia także przed `oskOpened`.
+- **R2-F4. Krok 13 `check-netflix-dpad.ps1` (Back) czerwony w 2 z 3 przebiegów E2E 8.13** (`back-watch` w `netflix-dpad-evidence-20261114-122201`, `back-title` po `backTimeout`/`staleAnswer` w `-123027`), zielony w `-123646`. Diff 8.13 nie dotyka trybu `app` ani ścieżki Back, przebiegu na bazie nie było, przyczyna (opóźnienie Backu Netflixa jak w DW-90) nie jest dowiedziona. Śledzone w DW-262 (low, unverified, open). W rundzie 1 dzisiejszy przebieg D-pada na `efc2264` miał krok 13 zielony. *Odbiór* jako obserwacja (lista, pozycja 13).
+- **R2-F5. Lekcja L1 wraca trzeci raz:** P8.13 ma `deferred: []`, choć budowa założyła DW-259 (Design Notes, decyzja 5), a przegląd DW-260–DW-262. *Lekcja L1 bez zmian, z tym dowodem.*
+- **R2-F6. Jeden test `MediaStation.App.Tests` padł w pierwszym pełnym przebiegu 8.13 i przeszedł w kolejnych, niezidentyfikowany** (P8.13 Implementation Notes); to drugie takie wystąpienie po przeglądzie 8.8 (runda 1, „Pytania, których retro nie rozstrzyga”). Bez wpisu DW. *Odroczyć:* Sofia zakłada DW (niestały test App.Tests, właściciel sweep następnej epiki); przy następnym wystąpieniu zapisać nazwę testu.
+- **R2-F7. Proces 8.13 zadziałał:** test odtworzenia padł przed zmianą (dowód kryterium), przegląd znalazł luki weryfikacji (V1, V2: wspólna kopia routingu i prawdziwa pętla) i je załatał testami, które mutacja czyni czerwonymi; E2E po łatkach dał kod 0. Łatki przeglądu zmieniły tylko komentarz w `src` (`InputRoutingState.cs`), resztę w `tests` i `tools` (`git diff --stat 106c610 2531aac -- src web`). *Przyjąć.*
+
+## R2 Weryfikacja zachowania
+
+Żywych przebiegów w tej rundzie nie było. Werdykt opiera się na E2E 8.13, bo kod na `master` jest równy kodowi z tych przebiegów: `git diff --stat 2531aac a2c4bf0 -- src tests tools web` jest pusty, a między przebiegiem D-pada #3 (`106c610`) a `2531aac` jedyna zmiana w `src` to komentarz w `InputRoutingState.cs`.
+
+| Kontrola | Kod / wynik | Dowody | Wersja |
+|---|---|---|---|
+| `tools/check-osk-netflix.ps1` | 0, PASS, krok 8 z zerami | `osk-netflix-evidence-20261114-153904` | `2531aac` (= `master`) |
+| `tools/check-osk-netflix.ps1` | 0, PASS | `-121843`, `-122712` | `979b8e6`, `0286114` |
+| `tools/check-netflix-dpad.ps1` | 0, PASS, kroki 1–17 (krok 15 nie dotyczy bez `-EpisodePrompts`) | `netflix-dpad-evidence-20261114-123646` | `106c610` (kod produktu = `master`) |
+| `tools/check-netflix-dpad.ps1` | 1, krok 13 (`back-watch`; potem `back-title`) | `-122201`, `-123027` | `979b8e6`, `0286114` |
+| `dotnet test` | 3644/3644 (Notatnik nie działał) | P8.13 Independent review | `2531aac` |
+| `check-run-entries.ps1`, `check-checks-module.ps1` | 0 w Windows PowerShell 5.1 i pwsh 7 | P8.13 Independent review | `2531aac` |
+| `tools/check-netflix-pause.ps1` | nie biegła (DW-166, DW-230); diff 8.13 nie dotyka `web/` | — | — |
+
+Dodatkowego `check-osk-netflix.ps1` na `master` nie uruchamiałem: przebieg `-153904` był na tym samym kodzie i krok 8 to dokładnie bramka F25.
+
+## R2 Realizacja poprzedniej rundy
+
+| Pozycja rundy 1 (właściciel) | Wylądowało? | Źródło |
+|---|---|---|
+| R1: log nie pozwala odtworzyć tekstu z OSK (Sofia, budowa) | tak | wpis 8.13, `5c1b82b`; R2-F1 |
+| A1: porządki rejestru (Sofia przy zamknięciu) | jeszcze nie (czeka na zamknięcie) | Notes epiki `6068847`: „Pozostałe pozycje retro … zostają na zamknięcie epiki” |
+| A2: `ARCH:714`, DW-249/DW-252 (Winston) | nie | `ARCH:714` bez zmian |
+| A3, A4: sweep następnej epiki zmieniającej OSK | nie (poza rundą) | — |
+| L1–L4: lekcje procesu | L1 nie (R2-F5); L2–L4 brak dowodu | P8.13 frontmatter |
+
+## R2 Action items
+
+### Remediacja przed odbiorem
+
+**Brak.** F25 jest domknięte (R2-F1). Szczątkowe wycieki DW-260 i DW-261 nie pozwalają odtworzyć tekstu wyszukiwania J3, mają właściciela (Winston) i punkt odbioru; krok 13 D-pada to obserwacja w DW-262.
+
+### Odroczone (właściciel, proponowane, nie zastosowane)
+
+- **A1–A4 i L1–L4 z rundy 1** obowiązują bez zmian (niżej, runda 1), z dopiskami:
+  - A1 (Sofia przy zamknięciu): także właściciel i nazwana epika dla DW-259, DW-260, DW-261, DW-262; nowy DW dla R2-F6 (niestały test App.Tests).
+  - A2 (Winston): rozstrzygnąć DW-260 (kształt `oskActionApplied` w `osk`, zwłaszcza warstwa „123” i warianty) i DW-261 (kolejność `OpenOsk`, reguła logu na granicy trybu), najlepiej przed epiką, która wprowadzi wpisywanie PIN-u albo haseł.
+  - L1: trzecie wystąpienie (R2-F5).
+
+## R2 Rekordy decyzji
+
+Żadna nowa decyzja rundy nie przechodzi testu ADR: bramka w `LogActionSink` i kształt wpisów są zapisane w AD-13 i AD-9 (`ARCH`, wpis `[ticket 8.13, 2026-11-14 (auto)]`) i są odwracalne. Propozycje z rundy 1 (dwa ADR) zostają bez zmian; nic nie zapisano.
+
+## R2 Werdykt odbioru
+
+**accepted-with-open-items** (kryteria zadeklarowane; werdykt maszynowy bez decyzji człowieka, nie odbiór użytkownika).
+
+Wszystkie 13 wpisów `done`. Jedyny powód odrzucenia z rundy 1 (F25) jest domknięty i sprawdzony w źródle, testach i żywym kroku 8 (R2-F1). Done when 1–8 są spełnione na bieżącej maszynie jak w rundzie 1, a Done when 5 i R7 teraz także w zamierzonym sensie dla tekstu wyszukiwania. Otwarte pozycje są śledzone w DW z właścicielem albo na liście odbioru: DW-260 (medium; cyfry krótkich kodów i pozycje polskich liter z logu), DW-261, DW-262 i pozycje rundy 1. Żadna nie blokuje odbioru J3 na UM760.
+
+## R2 Lista odbioru (dla `fp-acceptance`, UM760; zastępuje listę z rundy 1)
+
+1. J3 pilotem na TV: wyszukiwanie w Netflixie, litery D-padem, long OK na polski wariant, „Usuń”, „Spacja”, „123”, „Gotowe”, Back, Home (Done when 1–4; DW-109, DW-111: zamknięcie zaraz po ostatniej literze i ring na starej karcie).
+2. Na produkcie M1–M4 i M6 (DW-222); na bieżącej maszynie PASS (`osk-netflix-evidence-20261114-153904`), w odbiorze na TV jako pokaz.
+3. Prywatność (Done when 5, R7, 8.13): po sesji wyszukiwania z tekstem użytkownika grep logu dnia (`%LOCALAPPDATA%\MediaStation\logs\mediastation-<data>.jsonl`): tekst nie występuje; między `oskOpened` a `oskClosed` nie ma `action` z `kind` panelu ani `oskActionApplied` z `kind`/`phase`; sprawdzić też wpisy `action` tuż przed `oskOpened` (od OK na polu albo `Keyboard`, DW-261).
+4. Klawiatura nad prawdziwym `moonlight` z włączonym hostem `alder`: Unicode, polskie znaki i `VK_BACK` w Moonlight/SDL, szybkie klikanie (DW-248, DW-247; R8, Done when 6–7); tylko pilotem, bo z padem D-pad steruje naraz OSK i aplikacją (F26, odroczone do epic-moonlight-native).
+5. Po zimnym starcie: brak `oskShowFailed` / `notVisible`, `visibleMs` poniżej 100 (limit 200 ms, DW-257).
+6. Monitor o skali innej niż systemowa, jeśli dostępny (DW-11; ryzyko przyjęte, App `SYSTEM_AWARE`).
+7. Zwolnienie clipu kursora, gdy obce okno przejmie pierwszy plan przy otwartej OSK, i powrót clipu z aplikacją (DW-243).
+8. Mysz fizyczna i żyroskop pilota w OSK: fokus pod kursorem, klik, drżenie (DW-245), brak długiego kliku na warianty (DW-242), brak powtarzania „Usuń” (DW-241); przytrzymanie OK ≥ 600 ms na „Usuń”, „Gotowe” albo literze bez wariantów nic nie robi (F27) — decyzja UX użytkownika: zostawić czy traktować jak OK.
+9. Pad XInput, pilot HID (Home, Back) i `ClipCursor` w `osk` po podziale `InputHub` (P8.2:170; DW-256 `OnRawInput` bez testu, DW-244 DPI ≠ 96).
+10. Home pilotem nad obcym oknem (`edge`, `moonlight`, pulpit) (DW-187).
+11. Fizyczny Alt+Tab i UAC przy otwartej OSK: OSK zostaje, po powrocie otwiera ją Klawiatura albo OK (decyzja wariant b, `ARCH:296`); aplikacja `foreground` z innym oknem najwyższego poziomu (DW-250).
+12. Prawdziwy ekran `limit` (DW-86), inny profil tylko za zgodą użytkownika (DW-87), profil z PIN-em jako wejście tekstowe (DW-88), jeśli konto go ma: **prawdziwego PIN-u nie wpisywać przez OSK, dopóki DW-260 nie jest rozstrzygnięty** (cyfry z warstwy „123” dają w logu 1–2 kandydatów na cyfrę), chyba że użytkownik zdecyduje inaczej; do pokazu wystarczy wejście w pole PIN i zamknięcie OSK.
+13. **Obserwacja DW-262: krok 13 `check-netflix-dpad.ps1` (Back)** padł w 2 z 3 przebiegów E2E 8.13 w różnych podkrokach (`back-watch`, `back-title` po `backTimeout`/`staleAnswer`), przyczyna niedowiedziona (wzorzec DW-90). W odbiorze: Back pilotem na `/watch` i na karcie tytułu kilka razy; gdy ekran się nie zmieni albo aplikacja zejdzie w tło po `backTimeout`, zapisać czas i wpis do DW-262.
+14. **DW-230: krok 9b `check-netflix-pause.ps1`** jest znanym niestałym czerwonym krokiem (czerwony 3 razy w 8.4 i z `master` `51f7c84`, zielony w 8.9 i 8.11); w odbiorze wyłączony z werdyktu pauzy z nazwą kroku i wpisu. Właściciela przypisze Sofia przy zamknięciu; DW-255 (krok 8e) tak samo.
+15. Konto Netflix: w 8.4 i 8.9 kontrola pauzy biegła wielokrotnie, pozycja jednego tytułu mogła się przesunąć (83,04 s przed przebiegiem 8.11); wcześniejsza decyzja użytkownika dla takich przesunięć to „zostaw” (DW-168).
+16. **Pytanie do użytkownika: czy treść Notatnika jest nienaruszona?** Test 8.7 przed naprawą `ca0b926` wpisał 635 znaków w przywróconą kartę Notatnika użytkownika (F21); użytkownik został powiadomiony.
+
+## R2 Decyzje `(auto)` rundy
+
+Najpierw te, które użytkownik mógłby chcieć uchylić:
+
+- 2026-11-14, plan 8.13, decyzja 5 (DW-259) i przegląd 8.13 (DW-260, DW-261): przyjęte ryzyko szczątkowe w logu `osk` (okno otwarcia, liczba ruchów, pozycje wariantów, cyfry krótkich kodów) do decyzji Winstona, zamiast łatki w 8.13 (P8.13 Design Notes, Independent review).
+- 2026-11-14, Build lead: E2E #3 jednym przebiegiem D-pada na gałęzi zamiast przebiegu na bazie `6068847`; kod 0 zamknął wynik `pass`, a porażki kroku 13 uznano za nieregularne opóźnienie Backu Netflixa (T, wpis 13; P8.13 „Attempt 3”); przegląd przeniósł to do DW-262 jako niedowiedzione.
+- 2026-11-14, plan 8.13, decyzja 1: bramka w `LogActionSink` po trybie z `InputRoutingState`; wyciszone wszystkie fazy `up/down/left/right/ok/back`, Home i `Keyboard` zostają; odrzucone wpisy w pętli Orchestratora i tryb w rekordzie `Action` (AD-16).
+- 2026-11-14, plan 8.13, decyzje 2–4: `oskActionApplied` bez `kind`/`phase`; `TracingInputTarget` milczy w `osk`; dubler `LogOskPort` w tym samym kształcie.
+- 2026-11-14, plan 8.13, decyzja 6: kontrola odtwarza tekst portem modelu panelu w PowerShell (`Get-OskReplayText`), pilnowanym testem parytetu na wspólnym fixture.
+- 2026-11-14, build 8.13 („Zmiana AD w budowie”): AD-13 i AD-9 opisują wyciszenie i kształt `oskActionApplied` (`ARCH`, `.memlog.md`).
+- 2026-11-14, Review 8.13: odrzucone A12 (`Get-RunEntries` pomija nieparsowalne linie; 0 takich na 25 091).
+- 2026-11-14, Sofia (`6068847`): remediacja R1 jako wpis 13 (`bug`, `risk high`, `after = [11]`, niezależny przegląd, bez kontroli pauzy); pozostałe pozycje retro na zamknięcie epiki.
+
+Decyzje `(auto)` rundy 1 (niżej, „Otwarte pytania”) obowiązują bez zmian.
+
+## R2 Otwarte pytania
+
+- Czy DW-260 ma być rozstrzygnięty przed odbiorem, jeśli użytkownik chce w odbiorze pokazać profil z PIN-em (pozycja 12)? Retro zaleca: odbiór bez prawdziwego PIN-u, DW-260 do Winstona przed epiką z wpisywaniem PIN-u albo haseł.
+- Pytania rundy 1 (test Notatnika w domyślnym `dotnet test`, folder `frozen-smoke`) zostają; niestały test App.Tests ma teraz drugie wystąpienie (R2-F6).
+
+## R2 Założenia
+
+- Epika wskazana jawnie, ta sama co w rundzie 1; `tickets.py status`: 13/13 `done`, `pending_tickets` puste.
+- Werdykt maszynowy **accepted-with-open-items** bez decyzji człowieka; nie jest odbiorem użytkownika.
+- Brak żywych przebiegów i testów w tej rundzie: równość kodu `master` z kodem E2E sprawdzona `git diff --stat` (sekcja „R2 Weryfikacja zachowania”); dowody E2E i przeglądu wzięte z P8.13 i z istnienia folderów dowodów w `%LOCALAPPDATA%\MediaStation\logs\` (folder `-153904` sprawdzony na dysku).
+- F25 sprawdzone w źródle na `a2c4bf0`: `LogActionSink.cs`, `OrchestratorActionSink.cs`, `CompositionRoot.cs:396-414`, `WindowOskPort.cs:423-436` i `:472-479`, `TracingInputTarget.cs`, `OrchestratorLoop.cs:239-258`, `CommandRouter.cs:157-162`, `check-osk-netflix.ps1:1238-1251`, `MediaStation.Checks.psm1:464-531`, nagłówki testów w diffie `5c1b82b`. Testów nie uruchamiałem.
+- Uznanie DW-260 za nieblokujące to ocena retro: tekst wyszukiwania (Outcome, J3) nie jest odtwarzalny, a krótkie kody cyfrowe nie są częścią Done when; ryzyko zostaje jawne na liście odbioru (pozycja 12).
+- Zakres planu 8.13 kończy się na HEAD `a2c4bf0` (wywnioskowany).
+
+# Runda 1: wpisy 8.1–8.12 (2026-11-14)
 
 Retro bez nadzoru (`bmad-retrospective -H`), 2026-11-14, ran on UM760 (MEDIASTATION / F7BSI / EliteMini Series), `master` `efc2264`. Werdykt maszynowy nie jest odbiorem użytkownika: epikę zamyka dopiero „accepted” użytkownika po odbiorze na UM760 (`fp-acceptance`), a zamknięcie robi Sofia.
 
