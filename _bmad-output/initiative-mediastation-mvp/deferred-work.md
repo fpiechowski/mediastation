@@ -2659,3 +2659,56 @@ severity: low (unverified)
 reason: Próba 1 (`netflix-dpad-evidence-20261114-122201`): `back-watch: no pageScreen other than watch within 8 s` po `pageBackResult handled=true`. Próba 2 (`netflix-dpad-evidence-20261114-123027`): `back-title: no pageScreen browse within 8 s`; odpowiedź strony na Back doszła ok. 0,5 s po Action, po `backTimeout`, Orchestrator dał `backResolved outcome=staleAnswer` i zepchnął aplikację w tło, a Netflix cofnął kartę tylko do `modal`. Próba 3 przeszła (krok 13 cały, `back-deadline` 516 ms). Diff 8.13 nie dotyka trybu `app` ani ścieżki Back, a przebiegu na bazie `6068847` nie było, więc przyczyna spoza kodu nie jest dowiedziona. DW-90 (jedno wystąpienie `back-title`, 2026-10-31) zamknięto 2026-11-09 jako niepowtórzone; to są dwa kolejne wystąpienia w jednym dniu, blisko limitu `backTimeout`.
 owner: następna zmiana ścieżki Back albo kroku 13 `check-netflix-dpad`; przy kolejnym czerwonym kroku 13 przebieg na bazie przed zmianą i decyzja o limicie `backTimeout` (Winston, AD-8)
 status: open
+### DW-263: Po zamknięciu klawiatury kursor zostaje w miejscu i uruchamia autoodtwarzanie miniaturki w Netflixie; ograniczanie kursora do okna OSK jest mało potrzebne.
+origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), plan epic-osk-um760-acceptance.md, wiersz S22 (odpowiedź użytkownika), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Platform/Input/ClipCursorGate.cs i okolice (clip kursora, zwolnienie po zamknięciu); AD-9 (R5, M4)
+source_spec: epic-osk (R5, Done when 3), UX
+severity: medium
+reason: Użytkownik: po wyjściu z klawiatury kursor zostaje nad miniaturką Netflixa i uruchamia jej autoodtwarzanie, więc trzeba go odsuwać; z pilota jest to możliwe tylko żyroskopem. Jego słowa: ograniczanie kursora do ramki OSK nie jest takie potrzebne, ważniejsze, żeby (przynajmniej dla Netflixa, który ma grające miniaturki) nie powodował nagłego odtwarzania treści pod kursorem. "Musimy to poprawić."
+owner: Sofia (nowy wpis do epiki, decyzja UX/AD-9: zdjęcie lub osłabienie clipu, ukrycie albo odsunięcie kursora po zamknięciu klawiatury) i bmad-build
+status: open
+
+### DW-264: Mysz nie otwiera wariantów długim klikiem, a "Usuń" nie powtarza się z przytrzymania; użytkownik chce obu zmian.
+origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), plan epic-osk-um760-acceptance.md, wiersz S27 (b) i (c), ran on UM760
+location: src/MediaStation.App/Shell/OskPanelModel.cs (Click, Press); ścieżka wskaźnika w WindowOskPort.cs (oskPointerApplied); DW-241, DW-242
+source_spec: epic-osk (R5, R6); DW-241, DW-242
+severity: low
+reason: Odbiór S27: (b) brak długiego kliku na warianty z myszy: użytkownik wybrał "zmienić"; (c) "Usuń" nie powtarza się z przytrzymania: "zmienić". Decyzja F27 (przytrzymane OK na Usuń, Gotowe i literze bez wariantów) zostaje "nic". Zmiana (b) i (c) wymaga decyzji w UX.
+owner: Sofia (nowe wpisy do epiki) po decyzji Sally (UX) i Winstona (AD-9)
+status: open
+
+### DW-265: OK pilotem po przesunięciu fokusu klawiatury maksymalnie w górę i w prawo zamknęło okno klawiatury.
+origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), plan epic-osk-um760-acceptance.md, wiersz S27 (uwaga użytkownika), ran on UM760
+location: ścieżka zamykania po utracie fokusu pola (pageTextFocus active=false, oskClosed reason=textFocusLost); okno klawiatury, klawisze brzegowe
+source_spec: epic-osk (R4, Done when 4)
+severity: medium (unverified)
+reason: Użytkownik: OK na pilocie przy fokusie maksymalnie w górę i w prawo zamknęło okno klawiatury, samo okno (pole chyba bez zmian). Log 22:30:21.374Z: pageTextFocus active=false, oskClosed reason=textFocusLost, showId 16, bez oskActionApplied ani oskPointerApplied w tej chwili (ostatni oskActionApplied 22:30:13.834Z). Przyczyna niezbadana: to samo zdarzenie ostatnich sekund próby kliknięcia poza oknem w S24. Nie powtórzone.
+owner: bmad-build (powtórzenie na UM760: otwarta klawiatura, kursor/OK w prawym górnym rogu okna; log od oskOpened do oskClosed) i Winston (AD-8: czy utrata fokusu strony przy kliknięciu w okno ma zamykać klawiaturę)
+status: open
+
+### DW-266: Kafelek moonlight-pc nie startuje strumienia na UM760 (startWithoutHost), a po "Zamknij" plakietka "Zamykanie" wisi ok. 45 s.
+origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), plan epic-osk-um760-acceptance.md, wiersz S30, ran on UM760
+location: src/MediaStation.App/Platform/ (host Moonlight; wpisy startWithoutHost, stopWithoutHost, commandFailed errorCode=unexpected); Orchestrator (RestartApp, stopping -> failed po TimerElapsed)
+source_spec: epic-osk (Done when 6-7, DW-247, DW-248); epic-moonlight-native
+severity: medium
+reason: Host alder odpowiada (TcpTestSucceeded=True, port 47989), ale OK na kafelku PC (typ moonlight, host alder) daje błąd na kafelku. Log 22:50:50.863Z: appStateChanged notRunning->starting (LaunchApp), warn startWithoutHost, warn commandFailed unexpected, starting->failed; 22:50:54.463Z failed->stopping (RestartApp), warn stopWithoutHost, commandFailed unexpected; 22:51:39.468Z stopping->failed (TimerElapsed, ok. 45 s). Klawiatury nad Moonlightem (Unicode, polskie litery, Usuń, DW-247, DW-248) nie dało się ocenić. Warn i commandFailed z tej próby zbiły asercje S32 i S33 (reszta pomiarów klawiatury w porządku).
+owner: epic-moonlight-native (start strumienia z hosta; zachowanie stanu "Zamykanie") i Sofia (czy Done when 6-7 w części moonlight zostaje na testach i E2E 8.7)
+status: open
+
+### DW-267: check-netflix-dpad.ps1 krok 11 (nagłówek i wyszukiwarka) pada na buildzie 4f2d5be: strzałki trafiają do strony, nie do klawiatury; check-osk-netflix.ps1 krok 4 mierzy 4 px różnicy przy bezwzględnym ruchu kursora.
+origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), plan epic-osk-um760-acceptance.md, wiersze S1 i S2, ran on UM760
+location: tools/check-netflix-dpad/ (krok 11: before-search, before-fresh-search); tools/check-osk-netflix.ps1 (krok 4: absolute move to the center of the window)
+source_spec: epic-osk (Done when 1, 3, 8); DW-226, DW-222
+severity: medium (unverified)
+reason: S2 (netflix-dpad-evidence-20261114-202156): exit 1 na kroku 11: "before-search" i "before-fresh-search": strona dostała 8 keydown strzałek (other x8, isTrusted 8, field 0), czyli strzałki poszły do strony, nie do klawiatury ekranowej; krok 13 (Back, DW-262) zielony w tym przebiegu. S1 (osk-netflix-evidence-20261114-201812): jedyny problem to krok 4: bezwzględne przesunięcie na środek okna wylądowało 4 px dalej (wstrzyknięte współrzędne i GetCursorPos się różnią); reszta zielona, krok 8 zera, visibleMs 10-18 ms. Przyczyny nie zbadane.
+owner: bmad-build (powtórzenie obu kontroli na 4f2d5be; krok 11 dpad: czy klawiatura otwiera się na polu, gdy kontrola wysyła strzałki) i Winston (AD-9: tolerancja pomiaru kursora w skali systemowej)
+status: open
+
+### DW-268: Poprawki planu odbioru epic-osk: asercje S4, S6, S13 i S26 nie zgadzały się z żywym logiem, a pomiar prywatności S32 zlicza polską literę z nazwy katalogu użytkownika.
+origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), plan epic-osk-um760-acceptance.md, Uwagi planu (Poprawki narzędzia 1-4), ran on UM760
+location: epic-osk-um760-acceptance.md (S4, S6, S13, S26, S32); tools/MediaStation.Checks.psm1 (Get-OskShowLeaks, bez zmian)
+source_spec: DW-157, DW-158
+severity: low
+reason: (1) oskFont powstaje po pierwszym pokazie okna, nie przy starcie (S4 -> S6); (2) kolejność w S6 (po oskOpened: pageOskDelivered, oskPanelShown, oskFont, oskWindowShown) i w S13 (oskClosed, oskWindowHidden, pageOskDelivered); (3) pole close wpisu oskActionApplied to napis (done/back) albo null, nie true; (4) skan raw liczy 1 linię z literą Ż w ścieżce profilu (appLaunch, użytkownik "Użytkownik"), co daje exit 1 skryptu mimo braku wpisanego tekstu w logu; (5) fill przyjął check z niezgodną kolejnością i zapisał S13 jako fail (poprawione wierszem rerun). Następny plan odbioru ma te kolejności w szablonie.
+owner: Sofia (szablon planu odbioru, przygotowanie następnych odbiorów) i Smithy (fp-acceptance: skan raw powinien pomijać ścieżki użytkownika, fill nie powinien przyjmować failujących check bez ostrzeżenia)
+status: open
