@@ -242,3 +242,19 @@ Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), HEAD `028611476b35d69d
 - Powtarzalność: dwa przebiegi na gałęzi, oba padły w kroku 13 na Back, ale w różnych podkrokach (próba 1: `back-watch`, próba 2: `back-title`); nie ma jednego powtarzalnego podkroku. Wzorzec zgadza się z DW-90 (zamknięte 2026-11-09 jako jedno wystąpienie `back-title`, bez powtórzenia). Nie sprawdzono na `6068847`, więc przyczyna spoza kodu nie jest dowiedziona; brief zabrania `not-applicable` bez dowodu.
 
 E2E verdict: fail
+
+### Attempt 3
+
+Decyzja Build leada (2026-11-14 (auto)): próby 1 i 2 padły w kroku 13 (Back) w różnych podkrokach; diff wycisza log tylko w trybie `osk`, krok 13 biegnie w `app`. Próba 3: jeden przebieg `check-netflix-dpad.ps1` na gałęzi; kod 0 zamyka wynik `pass`, a przy porażce byłby jeden przebieg na bazie `6068847` (nie był potrzebny).
+
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), HEAD `106c6105a5487f95e5d1166cc7670f0c15e5de9f`, 2026-11-14 ok. 14:36-14:42 (czas lokalny; w logu UTC 12:36-12:42). Publish z HEAD: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` kod 0; start potwierdza `msg=start` z `version` `1.0.0+106c6105a548...` (pid 23108, 12:41:49Z). Kontrola pauzy nie biegnie (DW-166, DW-230); diff nie obejmuje `web/`.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Kroki 1-17 D-pada Netflixa | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | pass (kod 0, VERDICT PASS, 0 problemów) | `%LOCALAPPDATA%\MediaStation\logs\netflix-dpad-evidence-20261114-123646`; krok 13: `back-watch`, `back-root-browse`, `back-root-gate`, `back-root-error`, `back-deadline` (516 ms) i `back-end` bez problemu; kroki 14 (klawisze watch), 16 (Home) i 17 (restart) przeszły; krok 15 `not applicable, no -EpisodePrompts` |
+| Klawiatura OSK nad polem Netflixa, krok 8 | `tools/check-osk-netflix.ps1` | pass (próby 1 i 2, kod 0; w próbie 3 nie powtarzany, brief: tylko D-pad) | dowody z prób 1 i 2 powyżej |
+| Kontrola pauzy | nie biegnie (DW-166, DW-230) | not-applicable | diff nie dotyka `web/page` |
+
+Wnioski: krok 13 Back przeszedł na HEAD gałęzi w próbie 3, więc porażki z prób 1 i 2 to nieregularne opóźnienie Backa Netflixa (wzorzec DW-90), nie regresja diffu; baseline `6068847` nie był potrzebny.
+
+E2E verdict: pass
