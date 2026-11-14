@@ -69,6 +69,47 @@ public class OskWindowHitTestTests
     }
 
     [Fact]
+    public void Every_edge_of_the_window_is_the_padding_of_the_panel_not_a_key()
+    {
+        // When ClipCursor pushes a still cursor to the edge of a window that shrank (the variants row closed), the cursor lands on the edge: no key is
+        // there, so the move WPF raises for it cannot move the focus.
+        WithWindow(window =>
+        {
+            var width = window.ActualWidth;
+            var height = window.ActualHeight;
+            foreach (var edge in new[] { new Point(width / 2, 0.5), new Point(width / 2, height - 0.5), new Point(0.5, height / 2), new Point(width - 0.5, height / 2) })
+            {
+                Assert.Null(window.KeyAt(edge));
+            }
+        });
+    }
+
+    [Fact]
+    public void The_mouse_messages_of_the_window_reach_the_panel_as_their_kinds()
+    {
+        WithWindow(window =>
+        {
+            var kinds = new List<OskPointerKind>();
+            window.Pointer += pointer => kinds.Add(pointer.Kind);
+
+            window.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+            });
+            window.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
+            });
+            window.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+            {
+                RoutedEvent = UIElement.PreviewMouseMoveEvent,
+            });
+
+            Assert.Equal([OskPointerKind.Down, OskPointerKind.Up, OskPointerKind.Move], kinds);
+        });
+    }
+
+    [Fact]
     public void A_key_of_the_hidden_layer_is_not_drawn_and_the_symbols_layer_is_hit_after_it_is_presented()
     {
         WithWindow(window =>

@@ -46,6 +46,7 @@ internal sealed class ClipCursorGate
     private readonly Func<bool> _isManaged;
     private ScreenRectangle? _expectedSystemClip;
     private bool _failing;
+    private bool _releasePending;
 
     internal ClipCursorGate(
         Func<long, ClipWindowState?> measure,
@@ -111,6 +112,7 @@ internal sealed class ClipCursorGate
         }
 
         _failing = false;
+        _releasePending = false;
         Current = rectangle;
 
         // What the system really holds (it may trim the rectangle to the screen), so the next event does not apply the clip forever.
@@ -118,17 +120,37 @@ internal sealed class ClipCursorGate
         return ClipOutcome.Changed;
     }
 
-    /// <summary>Releases the clip when it was applied; a row without a clip does not call <c>ClipCursor(null)</c> a second time.</summary>
+    /// <summary>
+    /// Releases the clip when it was applied; a row without a clip does not call <c>ClipCursor(null)</c> a second time. When the system no longer holds the
+    /// clip we applied (another application put its own clip in place, or the system lifted it), the clip is forgotten without <c>ClipCursor(null)</c>: InputHub
+    /// only confines the cursor to the keyboard (AD-8) and must not lift a clip it does not own. A release that fails is tried again on the next call that
+    /// releases, so the cursor cannot stay confined to a stale rectangle; it is reported once per transition into failure.
+    /// </summary>
     internal ClipOutcome Release()
     {
-        if (Current is null)
+        if (Current is null && !_releasePending)
         {
             return ClipOutcome.Unchanged;
         }
 
         Current = null;
-        _expectedSystemClip = null;
-        return _apply(null) ? ClipOutcome.Changed : ClipOutcome.Failed;
+        if (_expectedSystemClip is { } expected && _readSystemClip() is { } system && system != expected)
+        {
+            _expectedSystemClip = null;
+            _releasePending = false;
+            return ClipOutcome.Changed;
+        }
+
+        if (_apply(null))
+        {
+            _expectedSystemClip = null;
+            _releasePending = false;
+            return ClipOutcome.Changed;
+        }
+
+        var already = _releasePending;
+        _releasePending = true;
+        return already ? ClipOutcome.Unchanged : ClipOutcome.Failed;
     }
 
     /// <summary>
@@ -139,7 +161,9 @@ internal sealed class ClipCursorGate
     {
         Current = null;
         _expectedSystemClip = null;
-        return _apply(null);
+        var released = _apply(null);
+        _releasePending = !released;
+        return released;
     }
 
     /// <summary>Whether the system holds the clip we applied; an unreadable system clip is not a reason to apply it again.</summary>
@@ -147,11 +171,10 @@ internal sealed class ClipCursorGate
 
     private ClipOutcome FailMeasure()
     {
-        if (Current is not null)
+        // The failure itself is the report; a release that fails here is retried like any other (see Release).
+        if (Current is not null || _releasePending)
         {
-            Current = null;
-            _expectedSystemClip = null;
-            _apply(null);
+            Release();
         }
 
         return ReportOnce();

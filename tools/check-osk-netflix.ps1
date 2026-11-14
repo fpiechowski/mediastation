@@ -412,13 +412,15 @@ function Invoke-PerMonitor {
     # of the monitor, the space of the `pt` of the mouse hook. The check itself is system DPI aware, so every call of the cursor step goes through here.
     param([scriptblock]$Script)
     $previous = $native::SetThreadDpiAwarenessContext([IntPtr](-4))
+    # Without the context the coordinates are virtualized to the system DPI, so evidence taken here would be in the wrong space (DW-11).
+    if ($previous -eq [IntPtr]::Zero) { Problem 'cursor: could not enter the per-monitor DPI context (SetThreadDpiAwarenessContext returned 0)' }
     try { & $Script }
     finally { if ($previous -ne [IntPtr]::Zero) { [void]$native::SetThreadDpiAwarenessContext($previous) } }
 }
 
-function Get-SystemClip { return (Invoke-PerMonitor { $r = New-Object OskCheck.Native+RECT; [void]$native::GetClipCursor([ref]$r); $r }) }
+function Get-SystemClip { return (Invoke-PerMonitor { $r = New-Object OskCheck.Native+RECT; if (-not $native::GetClipCursor([ref]$r)) { Problem 'cursor: GetClipCursor failed' }; $r }) }
 
-function Get-CursorPhysical { return (Invoke-PerMonitor { $p = New-Object OskCheck.Native+POINT; [void]$native::GetCursorPos([ref]$p); [pscustomobject]@{ X = $p.X; Y = $p.Y } }) }
+function Get-CursorPhysical { return (Invoke-PerMonitor { $p = New-Object OskCheck.Native+POINT; if (-not $native::GetCursorPos([ref]$p)) { Problem 'cursor: GetCursorPos failed' }; [pscustomobject]@{ X = $p.X; Y = $p.Y } }) }
 
 function Move-CursorTo {
     # An injected absolute move, which the mouse hook sees as it sees a gyroscope; X and Y are physical pixels of the primary screen.
@@ -595,9 +597,10 @@ try {
     # Where the keys are: the layout of the panel is fixed in stage units (row 1 centered at 64 of 332, `p` 630 right of the center; row 3 at 200, "Usun" 490 right).
     $pAt = @{ x = $rect.Left + [int]($panel.width * (0.5 + 630 / 1696)); y = $rect.Top + [int]($panel.height * (64 / 332)) }
     $usunAt = @{ x = $rect.Left + [int]($panel.width * (0.5 + 490 / 1696)); y = $rect.Top + [int]($panel.height * (200 / 332)) }
-    $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
     Move-CursorTo -X ($rect.Left + [int]($panel.width * 0.2)) -Y $pAt.y
     Start-Sleep -Milliseconds 250
+    # Counted after the preparatory move, which is over a key too: only the move over `p` may satisfy the wait below.
+    $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
     Move-CursorTo -X $pAt.x -Y $pAt.y
     if (-not (Wait-For -Seconds 3 -Condition { (Get-Count -App $app -Msg 'oskPointerApplied') -gt $pointerBefore })) { Problem 'cursor: no oskPointerApplied within 3 s of a move over a key' }
     $moves = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore)
@@ -802,6 +805,8 @@ finally {
             $path = try { $process.Path } catch { $null }
             if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
         }
+        # A killed App never released its cursor clip, and the clip belongs to the whole system: free the mouse whatever ended the run.
+        [void]$native::ClipCursor([IntPtr]::Zero)
         Remove-TestProfile
     }
     catch { $problems.Add('[cleanup] ' + $_.Exception.Message) }

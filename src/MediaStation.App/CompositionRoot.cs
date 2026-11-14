@@ -468,6 +468,12 @@ public static class CompositionRoot
     {
         AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
         {
+            // A dying process must not leave the cursor confined to the keyboard window (AD-8, ticket 8.6); this runs before any early return below.
+            if (e.IsTerminating)
+            {
+                MediaStation.App.Platform.Input.PointerInput.ReleaseOnCrash();
+            }
+
             // Wyjątek z Dispatchera jest już zalogowany: AppDomain nie dopisuje drugiego wpisu dla tego samego obiektu.
             if (e.ExceptionObject is Exception logged && dispatcherExceptions.TryConsume(logged))
             {

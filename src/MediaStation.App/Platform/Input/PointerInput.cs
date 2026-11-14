@@ -21,6 +21,7 @@ internal sealed unsafe class PointerInput
     private readonly ClipCursorGate _clipGate;
     private readonly IForegroundProbe? _foreground;
     private int? _clipErrorCode;
+    private bool _clipThrew;
 
     /// <param name="clock">The hub's clock, shared with the keyboard hook and Raw Input.</param>
     /// <param name="routing">The local routing copy the clip follows.</param>
@@ -116,16 +117,39 @@ internal sealed unsafe class PointerInput
     /// </summary>
     internal void SyncClip()
     {
+        // The code of this call's failure only: a code left by an earlier event must not label a later report.
+        _clipErrorCode = null;
         try
         {
             if (_clipGate.Apply(_routing.Current) == ClipOutcome.Failed)
             {
                 _report(InputHubOperations.ClipCursor, _clipErrorCode);
             }
+
+            _clipThrew = false;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _report(InputHubOperations.ClipCursor, null);
+            // A seam that throws leaves the clip in an unknown state: release it, because a cursor confined to a rectangle nobody keeps track of
+            // is worse than no confinement (AD-8), and report once per transition, not on every mouse event.
+            ReleaseAfterThrow();
+            if (!_clipThrew)
+            {
+                _clipThrew = true;
+                _report(InputHubOperations.ClipCursor, null);
+            }
+        }
+    }
+
+    private void ReleaseAfterThrow()
+    {
+        try
+        {
+            _clipGate.ForceRelease();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The report of the outer failure covers this one; the hook callback must not see an exception.
         }
     }
 
@@ -136,9 +160,27 @@ internal sealed unsafe class PointerInput
     {
         // Bezwarunkowo, bo kursor nie może zostać uwięziony w prostokącie po wyjściu aplikacji, nawet gdy cache
         // zdążył się rozjechać z rzeczywistym clipem.
+        _clipErrorCode = null;
         if (!_clipGate.ForceRelease())
         {
             _report(InputHubOperations.ClipCursor, _clipErrorCode);
+        }
+    }
+
+    /// <summary>
+    /// Releases the cursor clip when the process is about to die of an unhandled exception: the Input thread never reaches <see cref="ReleaseClip"/> then,
+    /// and a clip is a resource of the whole system, so a physical mouse would stay confined to the rectangle of a window that no longer exists (AD-8).
+    /// Any thread may call it; it never throws.
+    /// </summary>
+    internal static void ReleaseOnCrash()
+    {
+        try
+        {
+            PInvoke.ClipCursor(null);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The process is ending anyway; the crash itself is what gets logged.
         }
     }
 

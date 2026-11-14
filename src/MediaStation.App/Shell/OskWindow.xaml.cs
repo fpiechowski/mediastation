@@ -137,7 +137,8 @@ internal sealed partial class OskWindow : Window, IOskSurface
     /// </summary>
     private void RaisePointer(OskPointerKind kind, MouseEventArgs e)
     {
-        if (Pointer is not { } handler)
+        // Without a presentation source (the window being torn down) PointToScreen throws, and an exception must not escape a WPF handler (AD-4).
+        if (Pointer is not { } handler || PresentationSource.FromVisual(this) is null)
         {
             return;
         }

@@ -37,8 +37,12 @@ public class ClipCursorGateTests
                     Applied.Add(rectangle);
                     if (rectangle is null)
                     {
-                        // Releasing the clip: the system holds the whole screen again.
-                        SystemClip = Screen;
+                        // Releasing the clip: the system holds the whole screen again, unless the release failed.
+                        if (ReleaseSucceeds)
+                        {
+                            SystemClip = Screen;
+                        }
+
                         return ReleaseSucceeds;
                     }
 
@@ -402,6 +406,96 @@ public class ClipCursorGateTests
 
         Assert.Equal(ClipOutcome.Failed, outcome);
         Assert.Null(rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_failed_release_is_tried_again_on_the_next_release_and_reported_once()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.ReleaseSucceeds = false;
+        var first = rig.Gate.Apply(Shell());
+        var second = rig.Gate.Apply(Shell(epoch: 3));
+        rig.ReleaseSucceeds = true;
+        var third = rig.Gate.Apply(Shell(epoch: 4));
+        var fourth = rig.Gate.Apply(Shell(epoch: 5));
+
+        Assert.Equal(ClipOutcome.Failed, first);
+        Assert.Equal(ClipOutcome.Unchanged, second);
+        Assert.Equal(ClipOutcome.Changed, third);
+        Assert.Equal(ClipOutcome.Unchanged, fourth);
+        Assert.Equal([Rect, null, null, null], rig.Applied);
+        Assert.Equal(Screen, rig.SystemClip);
+    }
+
+    [Fact]
+    public void A_clip_that_another_application_put_in_place_of_ours_is_not_lifted_by_the_release()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        // A foreign window took the foreground and confined the cursor to its own rectangle before our next event.
+        var theirs = new ScreenRectangle(500, 500, 900, 900);
+        rig.SystemClip = theirs;
+        rig.Managed = false;
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal([Rect], rig.Applied);
+        Assert.Equal(theirs, rig.SystemClip);
+        Assert.Null(rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_clip_the_system_already_lifted_is_forgotten_without_ClipCursor()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.SystemClip = Screen;
+        var outcome = rig.Gate.Apply(Shell());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal([Rect], rig.Applied);
+        Assert.Null(rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_measure_failure_is_reported_again_after_a_mode_change()
+    {
+        var rig = new Rig { State = null };
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+        rig.Gate.Apply(Shell());
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk(epoch: 3)));
+    }
+
+    [Fact]
+    public void A_measure_failure_is_reported_again_after_a_foreign_foreground()
+    {
+        var rig = new Rig { State = null };
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+        rig.Managed = false;
+        rig.Gate.Apply(Osk());
+        rig.Managed = true;
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+    }
+
+    [Fact]
+    public void A_measure_failure_is_reported_again_after_an_invalid_window()
+    {
+        var rig = new Rig { State = null };
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+        rig.State = new ClipWindowState(Rect, Visible: false, Minimized: false, OnMonitor: true);
+        rig.Gate.Apply(Osk());
+        rig.State = null;
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
     }
 
     [Fact]
