@@ -731,20 +731,48 @@ public class WindowOskPortTests
     }
 
     /// <summary>
-    /// The walks of <c>tools/check-run-entries.ps1</c> (cases of <c>Get-OskReplayText</c>, the PowerShell port the live check uses) with the text those cases
-    /// expect: the same walks through the panel model of the app must give the same text, so the port cannot drift from the model unnoticed.
+    /// The walks of <c>tools/fixtures/osk-replay-walks.json</c>, the fixture that <c>tools/check-run-entries.ps1</c> also runs through <c>Get-OskReplayText</c>
+    /// (the PowerShell port the live check uses): every walk through the panel model of the app must give the text the fixture expects, so the port cannot drift
+    /// from the model unnoticed (independent review of 8.13: one list for both sides).
     /// </summary>
-    [Theory]
-    [InlineData("down down ok up up ok down down ok up up ok", "zqzq")]
-    [InlineData("up up up left left left left left left left left left left down down down ok up up up ok down down down ok up ok right right right right right right right ok down left ok left up up long-ok ok", "1 \u0105")]
-    [InlineData("down long-ok back ok", "a")]
-    [InlineData("down down long-ok right ok", "\u017c")]
-    [InlineData("repeat-right repeat-right ok", "e")]
-    [InlineData("back ok", "q")]
-    [InlineData("down down right right right right right right right ok", "")]
-    public void The_walks_of_the_powershell_replay_port_give_the_same_text_in_the_panel_model(string walk, string expected)
+    public static TheoryData<string, string, string> ReplayWalks()
     {
-        var steps = walk.Split(' ').Select(word => word switch
+        var data = new TheoryData<string, string, string>();
+        var path = Path.Combine(FindRepoRoot(), "tools", "fixtures", "osk-replay-walks.json");
+        using var document = global::System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        foreach (var walk in document.RootElement.EnumerateArray())
+        {
+            data.Add(walk.GetProperty("name").GetString()!, walk.GetProperty("walk").GetString()!, walk.GetProperty("expect").GetString()!);
+        }
+
+        return data;
+    }
+
+    private static string FindRepoRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "MediaStation.slnx")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("MediaStation.slnx not found.");
+    }
+
+    [Fact]
+    public void The_replay_fixture_holds_every_walk_the_powershell_cases_run()
+    {
+        Assert.Equal(13, ReplayWalks().Count());
+    }
+
+    [Theory]
+    [MemberData(nameof(ReplayWalks))]
+    public void The_walks_of_the_powershell_replay_port_give_the_same_text_in_the_panel_model(string name, string walk, string expected)
+    {
+        Assert.False(string.IsNullOrEmpty(name));
+        var steps = walk.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(word => word switch
         {
             "long-ok" => (ActionKind.Ok, ActionPhase.Long),
             _ when word.StartsWith("repeat-", StringComparison.Ordinal) => (Enum.Parse<ActionKind>(word["repeat-".Length..], ignoreCase: true), ActionPhase.Repeat),

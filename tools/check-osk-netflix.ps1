@@ -58,10 +58,12 @@
       7. results: /search?q=<letter>, the panel opens by OK on the field; "Gotowe" (down 3, right 2, OK) closes it with the ring on the first result and the field
          blurred; again, Back closes it the same way.
       8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex, the marker is nowhere in the app log or the evidence, and the typed text cannot be
-         replayed from the app log (ticket 8.13, retro F25): inside every show (`oskOpened` to `oskClosed` of its showId) there is no `action` entry of a panel key
-         (up, down, left, right, ok, back; Home and Keyboard stay) and no `kind` or `phase` in `oskActionApplied`, and the text that Get-OskReplayText (a port of
-         the panel model of the app) replays from the `(kind, phase)` pairs of either kind of entry does not hold the marker. Only its length and whether it holds
-         the marker are written (`end-replay` in `measurements.jsonl`), never the text.
+         replayed from the app log (ticket 8.13, retro F25; Get-OskShowLeaks of the module): inside every show (`oskOpened` to `oskClosed` of its showId) there
+         is no `action` entry of a panel key (up, down, left, right, ok, back; Home and Keyboard stay), no `kind` or `phase` in `oskActionApplied`, no other entry
+         with a panel `kind` or a raw key code (`vk`, `usage`), and no keyboard entry with a field outside its list. As diagnostic evidence only, the text that
+         Get-OskReplayText (a port of the panel model of the app) replays from those panel keys does not hold the marker. Only the counts, the replay length and
+         whether it holds the marker are written (`end-replay` in `measurements.jsonl`), never the text. Entries logged before `oskOpened` (the opening race,
+         DW-259, DW-261) are outside the shows.
 
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\osk-netflix-evidence-<ts>`; the screenshots show the field, so they stay outside the repo.
 
@@ -1233,44 +1235,20 @@ if ($runIds.Count -gt 0) {
     # The Polish letter, as the character and as the \u escape a JSON log writes it (ticket 8.5, R7).
     if ($log.Contains($PolishA) -or $log -match '\\u0105' -or $log -match '\\u0104') { Problem 'the Polish letter of the word is in the app log' }
     if ([System.IO.File]::ReadAllText($evidenceJsonl).Contains($Marker)) { Problem 'the typed marker is in the evidence' }
-    # Ticket 8.13 (retro F25): the Actions of the panel leave no sequence in the log that spells the typed text. A show runs from its `oskOpened` to the
-    # `oskClosed` of the same showId (or the end of the log). Inside it there is no `action` entry of a panel key (Home and Keyboard stay) and no `kind`
-    # or `phase` in `oskActionApplied`; and the text a reader gets by replaying the `(kind, phase)` pairs of either kind of entry through the panel model
-    # (Get-OskReplayText, a fresh panel starts on q) does not hold the marker. The replayed text is never printed or written: only its length and whether it
-    # holds the marker go to the evidence.
-    $entries = @(Get-RunEntries -ProcessId $runId)
-    $panelKeys = @('up', 'down', 'left', 'right', 'ok', 'back')
-    $shows = 0
-    $panelActionEntries = 0
-    $appliedWithKind = 0
-    $replayLengthApplied = 0
-    $replayLengthAction = 0
-    $replayHoldsMarker = $false
-    for ($i = 0; $i -lt $entries.Count; $i++) {
-        if ($entries[$i].msg -ne 'oskOpened' -or $null -eq $entries[$i].data.showId) { continue }
-        $showId = [string]$entries[$i].data.showId
-        $end = $entries.Count - 1
-        for ($j = $i + 1; $j -lt $entries.Count; $j++) {
-            if ($entries[$j].msg -eq 'oskClosed' -and [string]$entries[$j].data.showId -eq $showId) { $end = $j; break }
-        }
-        $window = @($entries[$i..$end])
-        $shows++
-        $fromAction = @($window | Where-Object { $_.msg -eq 'action' -and $panelKeys -contains [string]$_.data.kind })
-        $fromApplied = @($window | Where-Object { $_.msg -eq 'oskActionApplied' -and (@($_.data.PSObject.Properties.Name) -contains 'kind' -or @($_.data.PSObject.Properties.Name) -contains 'phase') })
-        $panelActionEntries += $fromAction.Count
-        $appliedWithKind += $fromApplied.Count
-        $textFromAction = Get-OskReplayText -Steps @($fromAction | ForEach-Object { [pscustomobject]@{ kind = $_.data.kind; phase = $_.data.phase } })
-        $textFromApplied = Get-OskReplayText -Steps @($fromApplied | ForEach-Object { [pscustomobject]@{ kind = $_.data.kind; phase = $_.data.phase } })
-        $replayLengthAction += $textFromAction.Length
-        $replayLengthApplied += $textFromApplied.Length
-        if ($textFromAction.Contains($Marker) -or $textFromApplied.Contains($Marker)) { $replayHoldsMarker = $true }
-    }
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'end-replay'; shows = $shows; panelActionEntries = $panelActionEntries; oskActionAppliedWithKind = $appliedWithKind; replayLengthFromAction = $replayLengthAction; replayLengthFromApplied = $replayLengthApplied; replayHoldsMarker = $replayHoldsMarker })
-    Note "keyboard shows in the app log: $shows; action entries of panel keys inside them: $panelActionEntries; oskActionApplied with kind or phase: $appliedWithKind; replayed text holds the marker: $replayHoldsMarker"
-    if ($shows -eq 0) { Problem 'the app log holds no oskOpened with a showId, so the replay of the typed text was not checked' }
-    if ($panelActionEntries -gt 0) { Problem "the app log holds $panelActionEntries action entries of panel keys while the keyboard was open (the sequence of kinds spells the typed text)" }
-    if ($appliedWithKind -gt 0) { Problem "the app log holds $appliedWithKind oskActionApplied entries with kind or phase (the sequence of kinds spells the typed text)" }
-    if ($replayHoldsMarker) { Problem 'the typed marker can be replayed from the app log' }
+    # Ticket 8.13 (retro F25): the Actions of the panel leave no sequence in the log that spells the typed text. Get-OskShowLeaks of the module cuts the log
+    # into shows (`oskOpened` to the `oskClosed` of the same showId) and counts, inside them: `action` entries of a panel key (Home and Keyboard stay),
+    # `oskActionApplied` with `kind` or `phase`, any other entry with a panel `kind` or a raw key code (`vk`, `usage`), and entries of the keyboard port with a
+    # field outside its list. Those counts are the gate. The replay of the panel keys through the panel model (Get-OskReplayText, a fresh panel starts on q)
+    # is diagnostic evidence only; the replayed text is never printed or written, only its length and whether it holds the marker.
+    $leaks = Get-OskShowLeaks -Entries @(Get-RunEntries -ProcessId $runId) -Marker $Marker
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'end-replay'; shows = $leaks.shows; panelActionEntries = $leaks.panelActionEntries; oskActionAppliedWithKind = $leaks.appliedWithKind; otherKeyEntries = $leaks.otherKeyEntries; fieldsOutsideList = $leaks.fieldsOutsideList; replayLength = $leaks.replayLength; replayHoldsMarker = $leaks.replayHoldsMarker })
+    Note "keyboard shows in the app log: $($leaks.shows); action entries of panel keys inside them: $($leaks.panelActionEntries); oskActionApplied with kind or phase: $($leaks.appliedWithKind); other entries with a panel kind or key code: $($leaks.otherKeyEntries); keyboard entries with a field outside the list: $($leaks.fieldsOutsideList); replayed text holds the marker: $($leaks.replayHoldsMarker)"
+    if ($leaks.shows -eq 0) { Problem 'the app log holds no oskOpened with a showId, so the replay of the typed text was not checked' }
+    if ($leaks.panelActionEntries -gt 0) { Problem "the app log holds $($leaks.panelActionEntries) action entries of panel keys while the keyboard was open (the sequence of kinds spells the typed text)" }
+    if ($leaks.appliedWithKind -gt 0) { Problem "the app log holds $($leaks.appliedWithKind) oskActionApplied entries with kind or phase (the sequence of kinds spells the typed text)" }
+    if ($leaks.otherKeyEntries -gt 0) { Problem "the app log holds $($leaks.otherKeyEntries) other entries with a panel kind or a raw key code while the keyboard was open" }
+    if ($leaks.fieldsOutsideList -gt 0) { Problem "the app log holds $($leaks.fieldsOutsideList) keyboard entries with a field outside their list (AD-9, AD-13)" }
+    if ($leaks.replayHoldsMarker) { Problem 'the typed marker can be replayed from the app log' }
     $evidenceText = [System.IO.File]::ReadAllText($evidenceJsonl)
     if ($evidenceText.Contains($PolishA) -or $evidenceText -match '\\u0105' -or $evidenceText -match '\\u0104') { Problem 'the Polish letter of the word is in the evidence' }
     $warnings = @($lines | Where-Object { $_.Contains('"level":"warn"') -or $_.Contains('"level":"error"') } | ForEach-Object { try { ($_ | ConvertFrom-Json).msg } catch { 'unparsed' } } | Group-Object | ForEach-Object { '{0} x{1}' -f $_.Name, $_.Count })

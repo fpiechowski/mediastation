@@ -1227,6 +1227,80 @@ public class OrchestratorLoopTests
     }
 
     /// <summary>
+    /// Ticket 8.13 (independent review): the real routing path silences the panel keys. The loop's <see cref="SetInputRouting"/> goes through
+    /// <see cref="InputHubRoutingPort"/> into the routing copy the action sink reads, so once the keyboard is open the panel keys from the sink reach the
+    /// keyboard, and no entry of any source after <c>oskOpened</c> carries a panel kind, a phase or a raw key code.
+    /// </summary>
+    [Fact]
+    public void Once_the_keyboard_is_open_no_entry_of_any_source_carries_a_panel_key()
+    {
+        var time = new FakeTimeProvider(T0);
+        var log = new RecordingLog();
+        var published = new ConcurrentQueue<ShellSnapshot>();
+        var routing = new InputRoutingState();
+        OrchestratorLoop? postsTo = null;
+        var hosts = new Dictionary<AppType, IAppHostPort>
+        {
+            [AppType.Web] = new SilentHost(),
+            [AppType.Moonlight] = new SilentHost(),
+            [AppType.Native] = new SilentHost(),
+        };
+        using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
+        var router = new CommandRouter(
+            new Dictionary<string, AppType>(StringComparer.Ordinal) { ["netflix"] = AppType.Web },
+            hosts,
+            new LogWindowManagerPort(log),
+            new FakeAudioRouter(),
+            new InputHubRoutingPort(routing, log),
+            new FakeKeyInjection(),
+            timers,
+            new LogOskPort(log),
+            log);
+        using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
+        postsTo = loop;
+        var sink = new OrchestratorActionSink(log, loop.Post, routing);
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+        loop.Post(new LaunchApp("netflix"));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        WaitFor(() => published.Count >= 3);
+
+        loop.Post(new PageTextFocusReported("netflix", true));
+        WaitFor(() => routing.Current.Mode == InputMode.Osk);
+
+        Action[] keys =
+        [
+            new(ActionKind.Down, ActionPhase.Press, ActionSource.Remote, 10),
+            new(ActionKind.Right, ActionPhase.Repeat, ActionSource.Keyboard, 11),
+            new(ActionKind.Ok, ActionPhase.Long, ActionSource.Gamepad, 12),
+            new(ActionKind.Ok, ActionPhase.Press, ActionSource.Remote, 13),
+            new(ActionKind.Left, ActionPhase.Press, ActionSource.Keyboard, 14),
+            new(ActionKind.Up, ActionPhase.Press, ActionSource.Gamepad, 15),
+            new(ActionKind.Back, ActionPhase.Press, ActionSource.Remote, 16),
+        ];
+        foreach (var key in keys)
+        {
+            sink.Deliver(key);
+        }
+
+        WaitFor(() => log.Entries.Count(entry => entry.Msg == "oskCommand" && Equals(entry.Data?["type"], "SendOskAction")) >= keys.Length);
+
+        var entries = log.Entries.ToArray();
+        var opened = Array.FindIndex(entries, entry => entry.Msg == "oskOpened");
+        Assert.True(opened >= 0, "no oskOpened");
+        ActionKind[] panelKinds = [ActionKind.Up, ActionKind.Down, ActionKind.Left, ActionKind.Right, ActionKind.Ok, ActionKind.Back];
+        string[] keyFields = ["phase", "key", "vk", "usage"];
+        foreach (var entry in entries[(opened + 1)..])
+        {
+            IReadOnlyDictionary<string, object?> data = entry.Data ?? new Dictionary<string, object?>();
+            Assert.False(
+                data.TryGetValue("kind", out var kind) && (kind is ActionKind actionKind ? panelKinds.Contains(actionKind) : panelKinds.Any(panel => string.Equals(panel.ToString(), kind?.ToString(), StringComparison.OrdinalIgnoreCase))),
+                $"{entry.Src}/{entry.Msg} carries the panel kind {kind}");
+            Assert.All(keyFields, field => Assert.False(data.ContainsKey(field), $"{entry.Src}/{entry.Msg} carries {field}"));
+        }
+    }
+
+    /// <summary>
     /// Sondy po starcie znajdują żywe okna: oba kafelki lądują w <c>Background</c> z <c>MinimizeWindow</c> per
     /// <c>hwnd</c> i <c>ShowShell</c>, żaden routing aplikacji nie leci, fokus zostaje z <c>seq</c> 1, a <c>LaunchApp</c>
     /// wraca przez <c>ActivateWindow</c>.

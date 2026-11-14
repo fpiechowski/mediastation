@@ -461,4 +461,73 @@ function Get-OskReplayText {
     return $text.ToString()
 }
 
-Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText
+function Get-OskShowLeaks {
+    # What the app log of one run gives away of the text typed into the on-screen keyboard (ticket 8.13, retro F25; independent review): a pure function
+    # over parsed log entries (Get-RunEntries), used by step 8 of tools/check-osk-netflix.ps1 and tested in tools/check-run-entries.ps1.
+    # A show runs from its `oskOpened` to the `oskClosed` of the same showId; without one, up to the next `oskOpened` or the end of the log.
+    # Inside a show it counts:
+    #   panelActionEntries  `action` entries of a panel key (up, down, left, right, ok, back); Home and Keyboard stay;
+    #   appliedWithKind     `oskActionApplied` entries with `kind` or `phase`;
+    #   otherKeyEntries     any other entry with a panel `kind` (e.g. `shellActionDropped`) or a raw key code (`vk`, `usage`: the input trace);
+    #   fieldsOutsideList   entries of the keyboard port with a field outside the list of its `msg` (the list of the xunit test
+    #                       `Every_entry_of_the_port_in_a_whole_run_holds_only_the_fields_of_the_allowed_list`).
+    # The structural counts are the gate. The replay (every (kind, phase) of a panel key in a show through Get-OskReplayText) is diagnostic only: its
+    # input is the entries the counts already flag, so it adds the evidence that such a sequence would spell the marker. Only its length and whether
+    # it holds -Marker are returned, never the text.
+    param([object[]]$Entries = @(), [string]$Marker = '')
+
+    $panelKeys = @('up', 'down', 'left', 'right', 'ok', 'back')
+    $portFields = @{
+        oskPanelShown     = @('showId', 'targetKind', 'appId', 'hwnd')
+        oskActionApplied  = @('showId', 'focusChanged', 'typed', 'deleted', 'close')
+        oskActionDropped  = @('showId', 'reason')
+        oskPointerApplied = @('showId', 'event', 'focusChanged', 'typed', 'deleted', 'close')
+        oskPanelHidden    = @('showId')
+        oskFont           = @('requested', 'loaded', 'error')
+    }
+    $namesOf = {
+        param($Data)
+        if ($null -eq $Data) { return , @() }
+        if ($Data -is [System.Collections.IDictionary]) { return , @($Data.Keys | ForEach-Object { [string]$_ }) }
+        return , @($Data.PSObject.Properties | ForEach-Object { $_.Name })
+    }
+    $result = [ordered]@{ shows = 0; panelActionEntries = 0; appliedWithKind = 0; otherKeyEntries = 0; fieldsOutsideList = 0; replayLength = 0; replayHoldsMarker = $false }
+    for ($i = 0; $i -lt $Entries.Count; $i++) {
+        if ($Entries[$i].msg -ne 'oskOpened' -or $null -eq $Entries[$i].data -or $null -eq $Entries[$i].data.showId) { continue }
+        $showId = [string]$Entries[$i].data.showId
+        $end = $Entries.Count - 1
+        for ($j = $i + 1; $j -lt $Entries.Count; $j++) {
+            if ($Entries[$j].msg -eq 'oskClosed' -and $null -ne $Entries[$j].data -and [string]$Entries[$j].data.showId -eq $showId) { $end = $j; break }
+            if ($Entries[$j].msg -eq 'oskOpened') { $end = $j - 1; break }
+        }
+        $result.shows++
+        # One replay per msg: an `action` and an `oskActionApplied` of the same key are one step, not two.
+        $stepsByMsg = @{}
+        for ($k = $i + 1; $k -le $end; $k++) {
+            $entry = $Entries[$k]
+            $names = & $namesOf $entry.data
+            $kind = if ($names -contains 'kind') { ([string]$entry.data.kind).ToLowerInvariant() } else { '' }
+            $isPanelKind = $panelKeys -contains $kind
+            if ($entry.msg -eq 'action') { if ($isPanelKind) { $result.panelActionEntries++ } }
+            elseif ($entry.msg -eq 'oskActionApplied' -and ($names -contains 'kind' -or $names -contains 'phase')) { $result.appliedWithKind++ }
+            elseif ($isPanelKind -or $names -contains 'vk' -or $names -contains 'usage') { $result.otherKeyEntries++ }
+            if ($portFields.ContainsKey([string]$entry.msg)) {
+                $allowed = $portFields[[string]$entry.msg]
+                if (@($names | Where-Object { $allowed -notcontains $_ }).Count -gt 0) { $result.fieldsOutsideList++ }
+            }
+            if ($isPanelKind) {
+                $msg = [string]$entry.msg
+                if (-not $stepsByMsg.ContainsKey($msg)) { $stepsByMsg[$msg] = New-Object System.Collections.Generic.List[object] }
+                $stepsByMsg[$msg].Add([pscustomobject]@{ kind = $kind; phase = [string]$entry.data.phase })
+            }
+        }
+        foreach ($steps in $stepsByMsg.Values) {
+            $text = Get-OskReplayText -Steps $steps.ToArray()
+            $result.replayLength += $text.Length
+            if ($Marker.Length -gt 0 -and $text.Contains($Marker)) { $result.replayHoldsMarker = $true }
+        }
+    }
+    return [pscustomobject]$result
+}
+
+Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks
