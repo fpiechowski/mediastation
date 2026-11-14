@@ -308,7 +308,7 @@ public sealed class OrchestratorLoop : IDisposable
                     });
                 }
 
-                // Fakt `textFocus` dotarł do Orchestratora (AD-7): bez treści pola, a `ignored` mówi, że aplikacja nie była aktywna.
+                // A `textFocus` fact reached the Orchestrator (AD-7): no field content; `ignored` means an unknown app, an app that is not `web` or a state that forgets the fact.
                 if (result.TextFocus is { } textFocus)
                 {
                     _log.Info(Src, "pageTextFocusHandled", new Dictionary<string, object?>

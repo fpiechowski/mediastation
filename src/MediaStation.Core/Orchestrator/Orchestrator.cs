@@ -239,8 +239,8 @@ public sealed partial class Orchestrator
 
         result = ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult);
 
-        // Po polityce, bo przełączenie z zewnątrz schodzi z `Foreground` dopiero w niej.
-        ForgetTextFocusOutsideForeground();
+        // After the policy, which is where a switch from outside changes states (AD-7, "Kierunek DW-110").
+        ForgetTextFocusOfEndedApps();
         return result;
     }
 

@@ -280,7 +280,7 @@ public class OrchestratorOskTests
     }
 
     [Fact]
-    public void Text_focus_of_an_app_outside_foreground_does_not_open_the_keyboard()
+    public void Text_focus_of_an_app_outside_foreground_is_remembered_and_does_not_open_the_keyboard()
     {
         var (orchestrator, _) = Started();
         Background(orchestrator, Netflix);
@@ -289,7 +289,7 @@ public class OrchestratorOskTests
 
         Assert.Empty(result.Commands);
         Assert.Null(result.Osk);
-        Assert.True(result.TextFocus!.Ignored);
+        Assert.Equal(new TextFocusHandled(Netflix, true, Ignored: false), result.TextFocus);
     }
 
     [Fact]
@@ -305,7 +305,7 @@ public class OrchestratorOskTests
     }
 
     [Fact]
-    public void Text_focus_of_a_non_web_app_is_remembered_but_opens_nothing()
+    public void Text_focus_of_a_non_web_app_is_ignored_and_opens_nothing()
     {
         var (orchestrator, _) = Started();
         Foreground(orchestrator, Plex, 0x3C4D);
@@ -314,6 +314,7 @@ public class OrchestratorOskTests
 
         Assert.Empty(result.Commands);
         Assert.Null(result.Osk);
+        Assert.True(result.TextFocus!.Ignored);
     }
 
     // ── Actions in the osk mode ──────────────────────────────────────────────
