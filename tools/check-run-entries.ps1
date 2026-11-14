@@ -18,6 +18,11 @@
     another root does, and with -LastScreen a `pageScreen` of another name logged after the failure is skipped. With
     -PreviousVisit (DW-163): the targets of the visit before the last one, its repeats folded, and $null without one.
     A -LastScreen that the log does not carry gives $null in both modes (DW-210).
+    Get-OskReplayText of the module (ticket 8.13) runs on synthetic (kind, phase) steps: the marker walk of
+    tools/check-osk-netflix.ps1 gives its marker `zqzq`, the word of its step 4b gives the word (a digit through "123", a typed
+    and a deleted letter, a space, a Polish letter with long OK), both together give both, and an empty sequence, moves
+    without OK, long OK without variants, "Gotowe", a delete on empty text, Back and the variants row give what the panel model
+    of the app does. The step 8 of that check relies on it to find the text in an app log that still carries the sequence.
     Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
@@ -206,6 +211,42 @@ else {
         catch { $got = 'THROW: ' + $_.Exception.Message }
         Report -Variant 'smoke' -Name $c.name -Got $got -Expect $c.expect
     }
+}
+
+# Get-OskReplayText of the module (ticket 8.13): the text a reader gets by walking a fresh on-screen keyboard through the (kind, phase) pairs of an app log.
+# The check of tools/check-osk-netflix.ps1 (step 8) uses it to prove that the log no longer carries such a sequence, and these cases prove that it would find
+# the sequence of the old log shape: the marker walk of that check gives its marker, and the word of its step 4b gives the word.
+function Steps([string]$Spec) {
+    # 'down down ok long-ok': one step per word; long-ok is OK with the phase long, the others are presses.
+    foreach ($word in @($Spec -split '\s+' | Where-Object { $_.Length -gt 0 })) {
+        if ($word -eq 'long-ok') { [pscustomobject]@{ kind = 'ok'; phase = 'long' } }
+        elseif ($word -like 'repeat-*') { [pscustomobject]@{ kind = $word.Substring(7); phase = 'repeat' } }
+        else { [pscustomobject]@{ kind = $word; phase = 'press' } }
+    }
+}
+function Escape-Text([string]$Text) { -join ($Text.ToCharArray() | ForEach-Object { if ([int]$_ -lt 128) { [string]$_ } else { '\u{0:x4}' -f [int]$_ } }) }
+$markerWalk = 'down down ok up up ok down down ok up up ok'
+# Step 4b of the check: to the first letter, "123", the digit, "abc", z, "Usun" (deletes z), "Spacja", then a with long OK and its variant.
+$wordWalk = 'up up up left left left left left left left left left left down down down ok up up up ok down down down ok up ok right right right right right right right ok down left ok left up up long-ok ok'
+$replayCases = @(
+    @{ name = 'replay-marker-walk'; steps = $markerWalk; expect = 'zqzq' },
+    @{ name = 'replay-word-walk'; steps = $wordWalk; expect = '1 \u0105' },
+    @{ name = 'replay-marker-then-word'; steps = ($markerWalk + ' ' + $wordWalk); expect = 'zqzq1 \u0105' },
+    @{ name = 'replay-empty'; steps = ''; expect = '' },
+    @{ name = 'replay-moves-without-ok-type-nothing'; steps = 'down right right up left'; expect = '' },
+    @{ name = 'replay-long-ok-without-variants-types-nothing'; steps = 'long-ok right long-ok'; expect = '' },
+    @{ name = 'replay-delete-on-empty-text'; steps = 'down down right right right right right right right ok'; expect = '' },
+    @{ name = 'replay-done-types-nothing'; steps = 'down down down right right ok'; expect = '' },
+    @{ name = 'replay-vertical-moves-keep-the-anchor'; steps = 'down down ok up up ok'; expect = 'zq' },
+    @{ name = 'replay-repeat-moves-like-press'; steps = 'repeat-right repeat-right ok'; expect = 'e' },
+    @{ name = 'replay-variant-row-back-closes-without-typing'; steps = 'down long-ok back ok'; expect = 'a' },
+    @{ name = 'replay-variant-row-second-variant'; steps = 'down down long-ok right ok'; expect = '\u017c' },
+    @{ name = 'replay-back-without-a-row-leaves-the-focus-on-q'; steps = 'back ok'; expect = 'q' }
+)
+foreach ($c in $replayCases) {
+    try { $got = Escape-Text (Get-OskReplayText -Steps @(Steps $c.steps)) }
+    catch { $got = 'THROW: ' + $_.Exception.Message }
+    Report -Variant 'osk' -Name $c.name -Got $got -Expect $c.expect
 }
 
 if ($Baseline.Length -gt 0) {

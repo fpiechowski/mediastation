@@ -334,4 +334,131 @@ function Wait-ForegroundLock {
     }
 }
 
-Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath
+function Get-OskReplayText {
+    # The text a reader of the app log gets by walking a fresh on-screen keyboard through <Steps> (ticket 8.13, retro F25): a port of
+    # OskPanelModel.Apply of the app (src/MediaStation.App/Shell/OskPanelModel.cs), a pure function with no log or window. The panel starts on the
+    # letters layer with the focus on q, so a sequence of (kind, phase) is enough to replay it. A step is an object or hashtable with `kind`
+    # (up, down, left, right, ok, back) and `phase` (press, repeat, long), as the lowercase names of the log. Delete removes the last character,
+    # Spacja types ' ', "Gotowe" and Back type nothing. The check uses it to prove that the log no longer carries such a sequence.
+    param([object[]]$Steps = @())
+
+    $width = { param([string]$Kind) switch ($Kind) { 'delete' { 200 } 'layer' { 200 } 'space' { 904 } 'done' { 260 } default { 128 } } }
+    $gap = 12
+    $variantsOf = @{
+        'a' = @([string][char]0x0105)
+        'c' = @([string][char]0x0107)
+        'e' = @([string][char]0x0119)
+        'l' = @([string][char]0x0142)
+        'n' = @([string][char]0x0144)
+        'o' = @([string][char]0x00F3)
+        's' = @([string][char]0x015B)
+        'z' = @([string][char]0x017A, [string][char]0x017C)
+    }
+
+    # One centered row: each key has the width of its kind and the keys are $gap apart (OskPanelModel.Place).
+    $place = {
+        param([string]$Layer, [int]$Row, [object[]]$Keys)
+        $rowWidth = $gap * ($Keys.Count - 1)
+        foreach ($key in $Keys) { $rowWidth += & $width $key.Kind }
+        $left = -$rowWidth / 2
+        $placed = New-Object System.Collections.Generic.List[object]
+        for ($c = 0; $c -lt $Keys.Count; $c++) {
+            $w = & $width $Keys[$c].Kind
+            $placed.Add([pscustomobject]@{ Kind = $Keys[$c].Kind; Text = $Keys[$c].Text; Row = $Row; Col = $c; X = $left + ($w / 2); Layer = $Layer })
+            $left += $w + $gap
+        }
+        return , $placed.ToArray()
+    }
+    $special = { param([string]$Kind) [pscustomobject]@{ Kind = $Kind; Text = $null } }
+    $characters = { param([string]$Kind, [string]$Chars) foreach ($ch in $Chars.ToCharArray()) { [pscustomobject]@{ Kind = $Kind; Text = [string]$ch } } }
+
+    $letters = New-Object System.Collections.Generic.List[object]
+    $letters.Add((& $place 'letters' 0 @(& $characters 'letter' 'qwertyuiop')))
+    $letters.Add((& $place 'letters' 1 @(& $characters 'letter' 'asdfghjkl')))
+    $letters.Add((& $place 'letters' 2 @(@(& $characters 'letter' 'zxcvbnm') + @(& $special 'delete'))))
+    $letters.Add((& $place 'letters' 3 @((& $special 'layer'), (& $special 'space'), (& $special 'done'))))
+    $symbols = New-Object System.Collections.Generic.List[object]
+    $symbols.Add((& $place 'symbols' 0 @(& $characters 'symbol' '1234567890')))
+    $symbols.Add((& $place 'symbols' 1 @(& $characters 'symbol' '@._-')))
+    $symbols.Add((& $place 'symbols' 2 @(, (& $special 'delete'))))
+    $symbols.Add((& $place 'symbols' 3 @((& $special 'layer'), (& $special 'space'), (& $special 'done'))))
+    $layers = @{ letters = $letters; symbols = $symbols }
+
+    $text = New-Object System.Text.StringBuilder
+    $state = @{ layer = 'letters'; focus = $letters[0][0]; anchor = $letters[0][0].X; variants = @(); source = $null }
+    $type = { param([string]$Typed) if ($null -ne $Typed) { [void]$text.Append($Typed) } }
+    $closeVariants = {
+        param([string]$Typed)
+        $state.focus = $state.source
+        $state.anchor = $state.focus.X
+        $state.source = $null
+        $state.variants = @()
+        & $type $Typed
+    }
+    $move = {
+        param([string]$Direction)
+        if ($null -ne $state.source) {
+            if ($Direction -ne 'left' -and $Direction -ne 'right') { return }
+            $column = $state.focus.Col + $(if ($Direction -eq 'left') { -1 } else { 1 })
+            if ($column -lt 0 -or $column -ge $state.variants.Count) { return }
+            $state.focus = $state.variants[$column]
+            return
+        }
+        $rows = $layers[$state.layer]
+        if ($Direction -eq 'left' -or $Direction -eq 'right') {
+            $row = $rows[$state.focus.Row]
+            $column = $state.focus.Col + $(if ($Direction -eq 'left') { -1 } else { 1 })
+            if ($column -lt 0 -or $column -ge $row.Count) { return }
+            $state.focus = $row[$column]
+            $state.anchor = $state.focus.X
+            return
+        }
+        $next = $state.focus.Row + $(if ($Direction -eq 'up') { -1 } else { 1 })
+        if ($next -lt 0 -or $next -ge $rows.Count) { return }
+        # The key of the next row whose center is closest to where the focus came from horizontally; the first of equals. The anchor stays.
+        $best = $null
+        foreach ($key in $rows[$next]) {
+            if ($null -eq $best -or [math]::Abs($key.X - $state.anchor) -lt [math]::Abs($best.X - $state.anchor)) { $best = $key }
+        }
+        $state.focus = $best
+    }
+    $press = {
+        switch ($state.focus.Kind) {
+            'done' { }
+            'delete' { if ($text.Length -gt 0) { $text.Length = $text.Length - 1 } }
+            'space' { & $type ' ' }
+            'layer' {
+                $state.layer = if ($state.layer -eq 'letters') { 'symbols' } else { 'letters' }
+                $rows = $layers[$state.layer]
+                $state.focus = $rows[$rows.Count - 1][0]
+                $state.anchor = $state.focus.X
+            }
+            'variant' { & $closeVariants $state.focus.Text }
+            default { & $type $state.focus.Text }
+        }
+    }
+    $openVariants = {
+        if ($null -ne $state.source -or $state.focus.Kind -ne 'letter' -or -not $variantsOf.ContainsKey($state.focus.Text)) { return }
+        $state.source = $state.focus
+        $list = New-Object System.Collections.Generic.List[object]
+        $index = 0
+        foreach ($variant in $variantsOf[$state.focus.Text]) {
+            $list.Add([pscustomobject]@{ Kind = 'variant'; Text = $variant; Row = -1; Col = $index; X = $state.focus.X + ($index * (128 + $gap)); Layer = $state.layer })
+            $index++
+        }
+        $state.variants = $list.ToArray()
+        $state.focus = $state.variants[0]
+    }
+
+    foreach ($step in $Steps) {
+        $kind = ([string]$step.kind).ToLowerInvariant()
+        $phase = ([string]$step.phase).ToLowerInvariant()
+        if ($kind -in @('up', 'down', 'left', 'right') -and $phase -in @('press', 'repeat')) { & $move $kind }
+        elseif ($kind -eq 'ok' -and $phase -eq 'press') { & $press }
+        elseif ($kind -eq 'ok' -and $phase -eq 'long') { & $openVariants }
+        elseif ($kind -eq 'back' -and $phase -eq 'press' -and $null -ne $state.source) { & $closeVariants $null }
+    }
+    return $text.ToString()
+}
+
+Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText

@@ -49,6 +49,103 @@ public class LogActionSinkTests
         Assert.Equal("keyboard", data.GetProperty("source").GetString());
     }
 
+    private static InputRoutingState RoutingIn(InputMode mode)
+    {
+        var routing = new InputRoutingState();
+        Assert.True(routing.Apply(new SetInputRouting(1, mode, mode == InputMode.App ? AppType.Web : null, PointerPolicy.Blocked, 1)));
+        return routing;
+    }
+
+    public static TheoryData<ActionKind, ActionPhase, ActionSource> PanelActionsInAnyForm()
+    {
+        var data = new TheoryData<ActionKind, ActionPhase, ActionSource>();
+        foreach (var kind in new[] { ActionKind.Up, ActionKind.Down, ActionKind.Left, ActionKind.Right, ActionKind.Ok, ActionKind.Back })
+        {
+            foreach (var phase in Enum.GetValues<ActionPhase>())
+            {
+                foreach (var source in Enum.GetValues<ActionSource>())
+                {
+                    data.Add(kind, phase, source);
+                }
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(PanelActionsInAnyForm))]
+    public void A_panel_action_in_osk_mode_leaves_no_entry(ActionKind kind, ActionPhase phase, ActionSource source)
+    {
+        var log = new RecordingLog();
+        var sink = new LogActionSink(log, RoutingIn(InputMode.Osk));
+
+        sink.Deliver(new Action(kind, phase, source, 1));
+
+        Assert.Empty(log.Entries);
+    }
+
+    [Theory]
+    [InlineData(ActionKind.Home, ActionPhase.Press, ActionSource.Remote)]
+    [InlineData(ActionKind.Home, ActionPhase.Long, ActionSource.Keyboard)]
+    [InlineData(ActionKind.Keyboard, ActionPhase.Press, ActionSource.Remote)]
+    [InlineData(ActionKind.Keyboard, ActionPhase.Press, ActionSource.Gamepad)]
+    public void Home_and_keyboard_in_osk_mode_keep_the_action_entry(ActionKind kind, ActionPhase phase, ActionSource source)
+    {
+        var log = new RecordingLog();
+        var sink = new LogActionSink(log, RoutingIn(InputMode.Osk));
+
+        sink.Deliver(new Action(kind, phase, source, 1));
+
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal("action", entry.Msg);
+        Assert.Equal(["kind", "phase", "source"], entry.Data!.Keys.ToArray());
+        Assert.Equal(kind, entry.Data["kind"]);
+        Assert.Equal(phase, entry.Data["phase"]);
+        Assert.Equal(source, entry.Data["source"]);
+    }
+
+    [Theory]
+    [InlineData(InputMode.Shell)]
+    [InlineData(InputMode.App)]
+    public void Every_action_outside_osk_mode_keeps_the_action_entry_with_the_same_keys_and_order(InputMode mode)
+    {
+        var log = new RecordingLog();
+        var sink = new LogActionSink(log, RoutingIn(mode));
+        var kinds = Enum.GetValues<ActionKind>();
+
+        foreach (var kind in kinds)
+        {
+            sink.Deliver(new Action(kind, ActionPhase.Repeat, ActionSource.Remote, 1));
+        }
+
+        var entries = log.Entries;
+        Assert.Equal(kinds.Length, entries.Count);
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(LogLevel.Info, entry.Level);
+            Assert.Equal(LogActionSink.Src, entry.Src);
+            Assert.Equal("action", entry.Msg);
+            Assert.Equal(["kind", "phase", "source"], entry.Data!.Keys.ToArray());
+        });
+        Assert.Equal(kinds, entries.Select(entry => (ActionKind)entry.Data!["kind"]!));
+    }
+
+    [Fact]
+    public void The_mode_is_read_at_delivery_so_the_entry_returns_when_the_panel_closes()
+    {
+        var log = new RecordingLog();
+        var routing = RoutingIn(InputMode.Osk);
+        var sink = new LogActionSink(log, routing);
+
+        sink.Deliver(new Action(ActionKind.Ok, ActionPhase.Press, ActionSource.Remote, 1));
+        Assert.True(routing.Apply(new SetInputRouting(2, InputMode.App, AppType.Web, PointerPolicy.Blocked, 2)));
+        sink.Deliver(new Action(ActionKind.Ok, ActionPhase.Press, ActionSource.Remote, 2));
+
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal(ActionKind.Ok, entry.Data!["kind"]);
+    }
+
     [Fact]
     public void Action_entries_carry_no_monotonic_time_and_no_raw_key_codes()
     {

@@ -423,12 +423,10 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         var step = delivery.Step;
 
-        // What the panel did, never which key: the focus position and the character would spell the typed text out (AD-9, AD-13).
+        // What the panel did, never which key: the focus position, the character and the Action's kind and phase would spell the typed text out (AD-9, AD-13).
         _log.Info(Src, "oskActionApplied", new Dictionary<string, object?>
         {
             ["showId"] = command.ShowId,
-            ["kind"] = command.Action.Kind,
-            ["phase"] = command.Action.Phase,
             ["focusChanged"] = step.FocusChanged,
             ["typed"] = step.Text is not null,
             ["deleted"] = step.Delete,

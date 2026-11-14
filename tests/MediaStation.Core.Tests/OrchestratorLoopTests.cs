@@ -1441,7 +1441,7 @@ public class OrchestratorLoopTests
         Assert.Equal(new InputRouting(InputMode.App, AppType.Web, PointerPolicy.Blocked, 2), routing.Current);
 
         // Ta sama droga co w composition root: pompa woła sink z wątku Input, sink wkłada Action do kolejki.
-        var sink = new OrchestratorActionSink(log, loop.Post);
+        var sink = new OrchestratorActionSink(log, loop.Post, routing);
         sink.Deliver(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
         WaitFor(() => published.Count >= 4);
 

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
@@ -6,13 +5,11 @@ using MediaStation.Core.Logging;
 namespace MediaStation.Core.Tests;
 
 /// <summary>
-/// Log-only adapter of the on-screen keyboard port (ticket 8.3): <c>oskCommand {type, cmdId, showId, targetKind, appId?, hwnd?, kind?, phase?}</c>,
-/// no side effect and never any text (AD-9).
+/// Log-only adapter of the on-screen keyboard port (ticket 8.3): <c>oskCommand {type, cmdId, showId, targetKind, appId?, hwnd?}</c>,
+/// no side effect and never any text or the kind of an Action (AD-9, ticket 8.13).
 /// </summary>
 public class LogOskPortTests
 {
-    private static readonly DateTimeOffset T0 = new(2026, 11, 13, 12, 0, 0, TimeSpan.Zero);
-
     [Fact]
     public void Show_over_a_web_app_logs_the_target_kind_and_app_id_without_hwnd()
     {
@@ -59,43 +56,16 @@ public class LogOskPortTests
     }
 
     [Fact]
-    public void Deliver_logs_the_kind_and_phase_of_the_action()
+    public void Deliver_logs_the_show_id_without_the_kind_and_phase_of_the_action()
     {
         var log = new RecordingLog();
 
         new LogOskPort(log).Deliver(new SendOskAction(7, 3, new Action(ActionKind.Ok, ActionPhase.Long, ActionSource.Remote, 99)));
 
         var entry = Assert.Single(log.Entries);
-        Assert.Equal("SendOskAction", entry.Data!["type"]);
+        Assert.Equal(["type", "cmdId", "showId"], entry.Data!.Keys);
+        Assert.Equal("SendOskAction", entry.Data["type"]);
         Assert.Equal(3L, entry.Data["showId"]);
-        Assert.Equal(ActionKind.Ok, entry.Data["kind"]);
-        Assert.Equal(ActionPhase.Long, entry.Data["phase"]);
-        Assert.False(entry.Data.ContainsKey("targetKind"));
-    }
-
-    [Fact]
-    public void Every_entry_serializes_to_json_with_only_known_non_text_fields()
-    {
-        var log = new RecordingLog();
-        var port = new LogOskPort(log);
-        port.Show(new ShowOsk(1, OskTarget.Web("netflix"), 1));
-        port.Deliver(new SendOskAction(2, 1, new Action(ActionKind.Down, ActionPhase.Repeat, ActionSource.Keyboard, 5)));
-        port.Hide(new HideOsk(3, 1));
-
-        string[] allowed = ["type", "cmdId", "showId", "targetKind", "appId", "hwnd", "kind", "phase"];
-        var shown = default(JsonElement);
-        foreach (var entry in log.Entries)
-        {
-            var line = JsonLinesLog.Format(T0, entry.Level, entry.Src, entry.Msg, entry.Data, null);
-            var data = JsonDocument.Parse(line).RootElement.GetProperty("data");
-            Assert.All(data.EnumerateObject().Select(property => property.Name), name => Assert.Contains(name, allowed));
-            if (entry.Data!["type"] is "ShowOsk")
-            {
-                shown = data;
-            }
-        }
-
-        Assert.Equal("web", shown.GetProperty("targetKind").GetString());
     }
 
     [Fact]

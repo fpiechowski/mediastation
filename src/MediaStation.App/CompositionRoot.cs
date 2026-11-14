@@ -396,8 +396,8 @@ public static class CompositionRoot
         try
         {
             // InputHub po pętli i oknie: callback hooka wkłada Actions do kolejki Core, a pompa opróżnia ją
-            // poza wątkiem Input (AD-2, AD-8). Sink loguje Action i wkłada ją do kolejki Orchestratora bez czekania.
-            var actionSink = new OrchestratorActionSink(log, loop.Post);
+            // poza wątkiem Input (AD-2, AD-8). Sink loguje Action (poza kluczami panelu w trybie osk, ticket 8.13) i wkłada ją do kolejki Orchestratora bez czekania.
+            var actionSink = new OrchestratorActionSink(log, loop.Post, routing);
             actionPump = new ActionPump(actionSink, actionSink);
             actionPump.Start();
 
@@ -410,7 +410,7 @@ public static class CompositionRoot
                 }));
             var inputPolicy = new InputPolicy(config.Input, time, routing, foregroundProbe);
             var traceInput = Environment.GetEnvironmentVariable("MS_INPUT_TRACE") == "1";
-            IInputTarget inputTarget = traceInput ? new TracingInputTarget(inputPolicy, log) : inputPolicy;
+            IInputTarget inputTarget = traceInput ? new TracingInputTarget(inputPolicy, log, routing) : inputPolicy;
             inputHub = new InputHub(inputTarget, actionPump.Queue, actionSink, time, routing, traceInput ? log : null, foregroundProbe);
             inputHub.Start();
         }
