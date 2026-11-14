@@ -46,8 +46,9 @@ internal interface IOskSurface
 /// window's thread, so a <see cref="SendOskAction"/> can never overtake the <see cref="ShowOsk"/> before it. Showing and hiding go to the WindowManager
 /// (<see cref="IOskWindowVisibility"/>), never to the window itself. The panel decides which Actions it takes (<see cref="OskPanelController"/>: another
 /// <c>showId</c>, an Action older than the bridge threshold and anything after <see cref="HideOsk"/> are dropped). A letter goes straight to the
-/// <see cref="IWebTextSink"/> of the target app, bypassing the Orchestrator, and <see cref="OskCloseRequested"/> goes back to its queue; no text is in
-/// any command, event or log entry (AD-9). Fire-and-forget and exception-safe (AD-4).
+/// <see cref="IWebTextSink"/> of the target app (a <c>web</c> target) or to the <see cref="IForegroundTextSink"/> with the handle of the target window (a
+/// <c>foreground</c> target, ticket 8.7), bypassing the Orchestrator, and <see cref="OskCloseRequested"/> goes back to its queue; no text is in any command,
+/// event or log entry (AD-9). Fire-and-forget and exception-safe (AD-4).
 /// </summary>
 internal sealed class WindowOskPort : IOskPort, IDisposable
 {
@@ -57,6 +58,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     private readonly IOskSurface _surface;
     private readonly IOskWindowVisibility _visibility;
     private readonly IWebTextSink _textSink;
+    private readonly IForegroundTextSink _foregroundSink;
     private readonly Action<IOrchestratorMessage> _post;
     private readonly Func<long> _nowMs;
     private readonly Action<global::System.Action> _runOnWindowThread;
@@ -74,6 +76,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         IOskSurface surface,
         IOskWindowVisibility visibility,
         IWebTextSink textSink,
+        IForegroundTextSink foregroundSink,
         Action<IOrchestratorMessage> post,
         Func<long> nowMs,
         Action<global::System.Action> runOnWindowThread,
@@ -82,6 +85,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(visibility);
         ArgumentNullException.ThrowIfNull(textSink);
+        ArgumentNullException.ThrowIfNull(foregroundSink);
         ArgumentNullException.ThrowIfNull(post);
         ArgumentNullException.ThrowIfNull(nowMs);
         ArgumentNullException.ThrowIfNull(runOnWindowThread);
@@ -90,6 +94,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         _surface = surface;
         _visibility = visibility;
         _textSink = textSink;
+        _foregroundSink = foregroundSink;
         _post = post;
         _nowMs = nowMs;
         _runOnWindowThread = runOnWindowThread;
@@ -353,8 +358,9 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     }
 
     /// <summary>
-    /// One character (a letter, a symbol, a space or a variant) to the target. A <c>web</c> target goes through the text sink (CDP <c>Input.insertText</c>); a
-    /// <c>foreground</c> target has no sink before ticket 8.7, so the character is dropped with a <c>warn</c> without it (AD-9).
+    /// One character (a letter, a symbol, a space or a variant) to the target. A <c>web</c> target goes through the web text sink (CDP <c>Input.insertText</c>);
+    /// a <c>foreground</c> target goes through the foreground text sink with the handle of its window (<c>SendInput</c> Unicode, ticket 8.7). A
+    /// <c>foreground</c> target without a handle has no sink, so the character is dropped with a <c>warn</c> without it (AD-9).
     /// </summary>
     private void Type(long showId, string text)
     {
@@ -364,18 +370,31 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
             return;
         }
 
+        if (_target is { Kind: OskTargetKind.Foreground, Hwnd: { } hwnd })
+        {
+            _foregroundSink.TypeText(hwnd, text);
+            return;
+        }
+
         DropNoSink(showId);
     }
 
     /// <summary>
     /// "Usuń" to the target. Only here is <see cref="IWebTextSink.DeleteBackward"/> called (AD-1), and only for an Action the panel took (the current
-    /// <c>showId</c>, fresh, before <see cref="HideOsk"/>) while the target is <c>web</c>; a <c>foreground</c> target sends nothing before ticket 8.7 (AD-9).
+    /// <c>showId</c>, fresh, before <see cref="HideOsk"/>) while the target is <c>web</c>. A <c>foreground</c> target goes to
+    /// <see cref="IForegroundTextSink.EraseBackward"/> (<c>VK_BACK</c>, ticket 8.7), a method of another name, so that rule does not cover it (AD-9).
     /// </summary>
     private void Delete(long showId)
     {
         if (_target is { Kind: OskTargetKind.Web, AppId: { } appId })
         {
             _textSink.DeleteBackward(appId);
+            return;
+        }
+
+        if (_target is { Kind: OskTargetKind.Foreground, Hwnd: { } hwnd })
+        {
+            _foregroundSink.EraseBackward(hwnd);
             return;
         }
 

@@ -10,6 +10,7 @@ namespace MediaStation.App.Tests;
 /// i pętlą komunikatów. Decyzje pokrywa <c>ForegroundReporterTests</c>; tu sprawdzamy, że <c>WM_TIMER</c> i raport startowy
 /// przechodzą przez wątek portu.
 /// </summary>
+[Collection("ForegroundHarness")]
 public class WindowManagerProbeHarnessTests
 {
     /// <summary>

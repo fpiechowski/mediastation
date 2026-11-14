@@ -88,7 +88,24 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("loop.Post,", source[port..router], StringComparison.Ordinal);
         Assert.Contains("            oskPort,", source[router..], StringComparison.Ordinal);
         Assert.DoesNotContain("LogOskPort", source, StringComparison.Ordinal);
-        Assert.Contains("oskPort).Dispose();", source, StringComparison.Ordinal);
+        Assert.Matches(@"oskPort,\s+foregroundText\)\.Dispose\(\);", source);
+    }
+
+    /// <summary>Ticket 8.7: the foreground text sink is built and started before the keyboard port that feeds it, and the port gets it.</summary>
+    [Fact]
+    public void The_foreground_text_sink_is_started_before_the_osk_port_and_given_to_it()
+    {
+        var source = ReadCompositionRoot();
+
+        var sink = source.IndexOf("new ForegroundTextSink(", StringComparison.Ordinal);
+        var start = source.IndexOf("foregroundText.Start();", StringComparison.Ordinal);
+        var port = source.IndexOf("new WindowOskPort(", StringComparison.Ordinal);
+        var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
+
+        Assert.True(sink >= 0 && start > sink, "the sink starts right after it is built");
+        Assert.True(port > start, "the port comes after the started sink");
+        Assert.Contains("foregroundText,", source[port..router], StringComparison.Ordinal);
+        Assert.Contains("Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey", source[sink..start], StringComparison.Ordinal);
     }
 
     private static string ReadCompositionRoot() =>

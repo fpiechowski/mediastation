@@ -5,7 +5,7 @@ namespace MediaStation.App;
 
 /// <summary>
 /// Kolejność zwalniania adapterów przy wyjściu z aplikacji (DW-5): hub wejścia, pompa Actions, pompa wstrzyknięć,
-/// port OSK (przestaje przyjmować komendy, zanim WindowManager zniknie), WindowManager, AudioRouter (odcisza to, co wyciszył), adapter power, scheduler timerów i pętla Orchestratora. Composition root zna tę kolejność, ale typ jest wolny od
+/// port OSK (przestaje przyjmować komendy, zanim WindowManager zniknie), ujście tekstu `foreground` (porzuca niewysłane znaki), WindowManager, AudioRouter (odcisza to, co wyciszył), adapter power, scheduler timerów i pętla Orchestratora. Composition root zna tę kolejność, ale typ jest wolny od
 /// WPF/Win32, więc testy Core linkują go tak jak <c>UiHang.cs</c> i <c>ClipCursorGate.cs</c>.
 /// </summary>
 /// <remarks>
@@ -26,6 +26,7 @@ internal sealed class TeardownSequence : IDisposable
     private readonly IDisposable? _windowManager;
     private readonly IDisposable? _audioRouter;
     private readonly IDisposable? _oskPort;
+    private readonly IDisposable? _foregroundText;
 
     /// <summary>
     /// Sloty opcjonalne (<c>null</c>) odpowiadają adapterom, których start padł albo jeszcze się nie odbył; pola
@@ -41,7 +42,8 @@ internal sealed class TeardownSequence : IDisposable
         IDisposable loop,
         IDisposable? windowManager = null,
         IDisposable? audioRouter = null,
-        IDisposable? oskPort = null)
+        IDisposable? oskPort = null,
+        IDisposable? foregroundText = null)
     {
         ArgumentNullException.ThrowIfNull(keyInjection);
         ArgumentNullException.ThrowIfNull(timers);
@@ -57,6 +59,7 @@ internal sealed class TeardownSequence : IDisposable
         _windowManager = windowManager;
         _audioRouter = audioRouter;
         _oskPort = oskPort;
+        _foregroundText = foregroundText;
     }
 
     /// <summary>
@@ -73,6 +76,7 @@ internal sealed class TeardownSequence : IDisposable
         Release(_actionPump, ref first);
         Release(_keyInjection, ref first);
         Release(_oskPort, ref first);
+        Release(_foregroundText, ref first);
         Release(_windowManager, ref first);
         Release(_audioRouter, ref first);
         Release(_notifications, ref first);

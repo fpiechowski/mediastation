@@ -13,7 +13,9 @@ namespace MediaStation.App.Tests;
 /// Ticket 8.4 (AD-9, AD-15): the Win32 side of the keyboard window on a real WPF window and a real WindowManager thread. The extended style, the answer to
 /// <c>WM_MOUSEACTIVATE</c>, the <c>oskWindowActivated</c> entries, the rounded region, and that showing and hiding through the WindowManager neither
 /// activates the window nor moves the foreground. The panel itself (XAML) needs the application's resources and is exercised by the live check.
+/// It reads the foreground, so it shares the collection of the tests that move it (the Notepad test of ticket 8.7) and never runs beside them.
 /// </summary>
+[Collection("ForegroundHarness")]
 public class OskWindowHarnessTests
 {
     private const uint ChromeStyle = (uint)(WINDOW_EX_STYLE.WS_EX_NOACTIVATE | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW);
