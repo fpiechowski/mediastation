@@ -3,7 +3,7 @@ title: 'Pełny panel OSK: „Usuń”, „Spacja”, „123” i polskie wariant
 type: 'feature'
 ticket: '5'
 created: '2026-11-14'
-status: built
+status: done
 baseline_revision: '0f869d63802eeef98d1ff50e617278360d6319c6'
 route: 'full'
 route_source: 'auto'
