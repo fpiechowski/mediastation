@@ -46,8 +46,9 @@ build-dev = { model = "claude-code:sonnet", effort = "high" }
 build-e2e = { model = "claude-code:sonnet", effort = "medium" }
 # A ticket the user builds with the Build lead's help (interactive, one session).
 bmad-build = { model = "claude-code:opus", effort = "high" }
-# The independent review of a ticket also triages, fixes and verifies.
-bmad-review = { model = "claude-code:opus", effort = "high" }
+# The independent review of a ticket also triages, fixes and verifies; it runs only when the build
+# recommends it, and medium is enough to check a finished, already reviewed change.
+bmad-review = { model = "claude-code:opus", effort = "medium" }
 bmad-architecture = { model = "claude-code:opus", effort = "xhigh" }
 bmad-ux = { model = "claude-code:opus", effort = "xhigh" }
 bmad-prd = { model = "claude-code:opus", effort = "xhigh" }

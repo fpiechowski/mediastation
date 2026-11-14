@@ -29,7 +29,7 @@ A ticket is built by a Ticket lead (`references/ticket.md`) in the ticket's own 
 
 Each update from the Ticket lead and each wakeup goes as `references/sessions.md` says ("On a child update or a wakeup"): still working (it waits on a stage), `schedule_wakeup` for 4 hours again; the usage-limit menu, wake just after its reset and tell it to continue; idle without a handoff, one nudge, and idle again, a re-drive ("On a `blocked` handoff, or a re-drive"); an error, a re-drive. Its stages are its own: you talk to the Ticket lead, never to them.
 
-A `done` handoff goes to the merge ("On a `done` handoff"): the Ticket lead has already run the E2E stage and, when the plan asked for it, the independent review (`references/ticket.md`).
+A `done` handoff goes to the merge ("On a `done` handoff"): the Ticket lead has already run the E2E stage and, when the plan asked for it, the independent review (`references/ticket.md`). Only the plan's `followup_review_recommended: true` starts that review: do not make it mandatory in a Ticket lead's brief, whatever the ticket's `risk` or an epic's `Notes` say (the user's decision, 2026-11-15).
 
 ## On a `done` handoff
 
