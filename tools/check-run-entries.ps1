@@ -17,6 +17,7 @@
     `pageActionDelivered`, an array also for one target, a repeated identical `pageScreen` does not cut the visit, one with
     another root does, and with -LastScreen a `pageScreen` of another name logged after the failure is skipped. With
     -PreviousVisit (DW-163): the targets of the visit before the last one, its repeats folded, and $null without one.
+    A -LastScreen that the log does not carry gives $null in both modes (DW-210).
     Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
@@ -186,7 +187,8 @@ else {
         @{ name = 'targets-other-root-cuts-visit'; entries = @((S 'browse'), (T 'header'), (S 'browse' $false), (T 'ring')); expect = '1:ring:True' },
         @{ name = 'targets-screen-after-failure-skipped'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'ring'), (T 'card'), (S 'modal' $false)); last = 'browse'; expect = '2:ring,card:True' },
         @{ name = 'targets-last-screen-final'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false)); last = 'modal'; expect = '0::True' },
-        @{ name = 'targets-last-screen-unknown-keeps-last'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false), (T 'modalAction')); last = 'title'; expect = '1:modalAction:True' },
+        # A lastScreen the log does not carry gives $null, not the last screen of another name (DW-210).
+        @{ name = 'targets-last-screen-unknown-is-null'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false), (T 'modalAction')); last = 'title'; expect = 'null' },
         # -PreviousVisit (DW-163): the targets of the visit before the failure screen, its repeats folded, none without one.
         @{ name = 'previous-visit-targets'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'none'), (T 'header'), (S 'search' $false)); last = 'search'; previous = $true; expect = '2:none,header:True' },
         @{ name = 'previous-visit-repeats-folded'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'ring'), (S 'browse'), (T 'header'), (S 'error'), (S 'error')); last = 'error'; previous = $true; expect = '2:ring,header:True' },

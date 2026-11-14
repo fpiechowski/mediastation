@@ -33,6 +33,8 @@
     <Compile Include="..\..\src\MediaStation.App\Orchestrator\OrchestratorLoop.cs" Link="App\OrchestratorLoop.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\ActionPump.cs" Link="App\ActionPump.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\ClipCursorGate.cs" Link="App\ClipCursorGate.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\GamepadPoller.cs" Link="App\GamepadPoller.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\DevicePathCache.cs" Link="App\DevicePathCache.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputClock.cs" Link="App\InputClock.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputTimerDelay.cs" Link="App\InputTimerDelay.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputHubRoutingPort.cs" Link="App\InputHubRoutingPort.cs" />

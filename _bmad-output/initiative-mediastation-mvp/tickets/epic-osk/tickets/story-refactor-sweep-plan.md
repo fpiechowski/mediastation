@@ -1,0 +1,156 @@
+---
+title: 'Refactor sweep'
+type: 'refactor'
+ticket: '11'
+created: '2026-11-14'
+status: 'in-progress'
+baseline_revision: 'cf5ab3089c3c30f9f8d1000b54dc6e637ea8e734'
+route: 'full'
+route_source: 'auto'
+risk: 'medium'
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
+warnings: [oversized]
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Problem:** Epika osk zostawiła w rejestrze (`deferred-work.md`) odroczone porządki z wpisów 1–10 i 12 oraz z epic-netflix-stabilization: szwy bez testów (`GamepadPoller`, `RawInputReader`, adapter hooka myszy, port okna OSK), komentarze o `adoptionPending` i o wpisach awarii, duplikacja i luki w `tools/`, driver Netflixa z podsystemem panelu w jednym module (`driver.ts`).
+
+**Approach:** Zamknięta lista pozycji (tabela w Design Notes), każda z dowodem wykonania albo uzasadnieniem odrzucenia i `Update` w rejestrze. Sweep nie zmienia zachowania produktu ani werdyktów kontroli; co zmieniłoby zachowanie (`blocked` dla Winstona, nowe wpisy, żywy przebieg konta) zostaje poza sweepem z nowym właścicielem.
+
+## Boundaries & Constraints
+
+**Always:** Lista zamknięta na starcie (Design Notes, tabela); nic się do niej nie dopisuje w trakcie (DW-26). Zachowanie bez zmian: `dotnet test` i `npm test` zielone, te same logi i kody wyjścia kontroli. Komentarze i nazwy testów w kodzie po angielsku. Wydzielenie panelu z `driver.ts` trzyma reguły AD-6: bez niezaufanych zdarzeń klawiatury, ring `inset` tylko przez `focus.set`, bez nowej wartości `PageActionTarget`, każdy hak zostaje w tej samej grupie „Wyjątków haków”, `panelAction` przed `syncPrompt` w `onAction`, `syncPanel` przed `syncPrompt` w `onTick`. Zmiany `tools/*.ps1` przechodzą `merge_checks` z `_bmad/custom/fp-orchestrator.toml`. Nowe testy tylko w istniejących projektach testowych (linkowanie plików źródłowych jak dotąd).
+
+**Never:** Zmiana zachowania produktu albo werdyktu kontroli na koncie. Żywy przebieg sondy `tools/osk-overlay-probe/run.mjs`, `probe-slow-netflix.mjs` i `netflix-watch-panel-probe.mjs`. Operacje zasilania i ekranu (`SC_MONITORPOWER`). DW-198, DW-219 (epika 13) i DW-175 (epic-deploy-resilience). Poziom wpisów logu (`failed`/`warn`/`info`) bez zmiany. Rozszerzanie listy; scope wypchnięty z innej story to nowy wpis DW od DW-256.
+
+## I/O & Edge-Case Matrix
+
+| Scenariusz | Stan / wejście | Oczekiwane zachowanie | Błąd |
+|---|---|---|---|
+| Szew `GamepadPoller` | odczyt XInput: błąd, sukces, `ERROR_DEVICE_NOT_CONNECTED` (1167), wyjątek | jeden raport na przejście w błąd, reset po sukcesie i po 1167, jedna migawka niedostępności | wyjątek odczytu raportowany jak dziś |
+| Cache ścieżek `RawInputReader` | uchwyt zerowy, trafienie, błąd odczytu | zerowy: `null` bez raportu; trafienie bez ponownego odczytu; błąd raportowany i niecache'owany | bez wyjątku |
+| Sekwencja zdarzenia myszy | klik w `osk` poza oknem, clip zdjęty przez inny proces | odczyt clipu systemu przed `SyncClip`; klik połknięty; jeden odczyt routingu na zdarzenie | bez wyjątku |
+| Obcy foreground przy clipie | `IsForegroundManaged` = false | clip zwolniony, zdarzenie nie połknięte | bez wyjątku |
+| `OskWindowExecutor.Show` | okno widoczne po kilku odpytaniach / nigdy | widoczność w ≤ 200 ms liczonych `Stopwatchem`; nigdy: `warn` jak dziś | `warn`, bez wyjątku |
+| Wyścig `Hide(n)` z `OnShow(n)` na dwóch wątkach | `Show(n)` zablokowany w `Present`, `Hide(n)` i `ShowShell` z drugiego wątku | `SW_HIDE` przed przywróceniem shella, brak `SetWindowPos(SHOW)` dla `n` | bez wyjątku |
+| `Update-FirstPlaying` | późniejsza próbka grająca; próbka `t = 0`; próbka niegrająca (paused, `onWatch` false, `view` false, `readyState` < 3, `d` null) | pierwsza grająca zostaje; `t = 0` zostaje; niegrająca nie zapisuje | zwraca `$null` dla niegrającej bez zapisu |
+| `Test-LockOwnerAlive` bez źródła czasu startu | oba źródła dają `$null` | `$true` (zajęty) zgodnie z regułą z AGENTS.md; źródło z godziną wcześniej: `$false` | bez wyjątku |
+| Warunek wstępny kontroli (already running, profil, port) w pięciu kontrolach | warunek spełniony | `VERDICT could not run`, kod 2 | zamiast `throw` (kod 1) |
+
+</intent-contract>
+
+## Code Map
+
+Numery wierszy z rozpoznania na `cf5ab30`; część z rejestru jest nieaktualna, w nawiasie poprawny.
+
+- `src/MediaStation.App/Platform/Input/GamepadPoller.cs` -- `TryReadGamepad` (l. 80-84) woła `PInvoke.XInputGetState`; `_gamepadFaulted`, `MarkGamepadUnavailable` (l. 141-151), ścieżka wyjątku (l. 55-66); `BuildGamepadButtons` używa `WIN32_ERROR` i `XINPUT_GAMEPAD_BUTTON_FLAGS`. Szew: delegat odczytu `(uint Result, ushort Buttons)`; typy Win32 zastąpić stałymi 0 i 1167 oraz maskami `ushort`, żeby plik dał się linkować do `MediaStation.Core.Tests` (jak `ClipCursorGate`).
+- `src/MediaStation.App/Platform/Input/RawInputReader.cs` -- `DevicePath` (l. 181-231): cache ścieżek urządzeń. Wydzielić `DevicePathCache(Func<nint,(string? Path,int? Error)> read, Action<string,int?> report)` bez typów CsWin32; dwa `GetRawInputDeviceInfo` i blok `fixed` zostają w delegacie produkcyjnym. `OnRawInput` poza zakresem (wymaga CsWin32 i bajtów `RAWINPUTHEADER`).
+- `src/MediaStation.App/Platform/Input/PointerInput.cs`, `InputHub.cs` (`MouseHookCallback`, l. 358-381) -- sekwencja: `PointerStrokeOf` (czyta `_routing.Current`, `GetClipCursor` przed przeliczeniem clipu: to daje poprawny punkt lądowania DW-220) → `SyncClip` (czyta routing drugi raz) → `OnPointer`. Dodać `PointerInput.Process(...)` (skalary zamiast `MSLLHOOKSTRUCT`, jeden odczyt routingu, przeciążenie `SyncClip(InputRouting)`), opcjonalne delegaty szwów w konstruktorze (`measure`, `readSystemClip`, `apply`, `isManaged`) z domyślnymi wartościami = dzisiejsze metody; hook woła `Process`. Trzeci odczyt w `InputPolicy.OnPointer` zostaje (zmiana `IInputTarget` poza zakresem). Testy: `tests/MediaStation.App.Tests` (CsWin32; linkować `PointerInput.cs`, dopisać symbole do `NativeMethods.txt`, jeśli trzeba); istniejące `PointerLandingTests`, `PointerPolicyTests` w Core.Tests dostają clip systemu jako stałą, więc zamiana kolejności linii przechodziłaby bez nowego testu.
+- `src/MediaStation.App/Platform/Window/OskWindowExecutor.cs` -- `Show`: pętla `for (i<40 && !IsVisible) _delay(5 ms)` (l. 59-62), `started` w zasięgu (l. 51). Dodać `&& Stopwatch.GetElapsedTime(started) < 200 ms`, zostawić `VisiblePolls` jako limit pomocniczy (testy wstrzykują pusty `_delay`); poprawić komentarz. Testy: `OskWindowExecutorTests` (Core.Tests), `OskWindowHarnessTests` (`visibleMs`).
+- `src/MediaStation.App/Platform/Window/Win32WindowManagerPort.cs` (l. 49-56) -- jedyny konstruktor tworzy `new Win32WindowApi()`; dodać `internal` przeciążenie z `IWindowApi`, publiczny łańcuchuje. `tests/MediaStation.App.Tests/OskWindowHarnessTests.cs` (l. ~252 buduje prawdziwy port): nowy test wyścigu `Hide(n)`/`OnShow(n)` z fałszywym `IWindowApi` bezpiecznym wątkowo (blokada wokół `Calls`; kopia `OskWindowExecutorTests.Api` albo plik linkowany jak `RecordingLog.cs`); `WindowOskPort.OnShow` sprawdza `closedThrough` pod `_gate` (l. 352-360).
+- Komentarze DW-217 (poprawne lokalizacje): `src/MediaStation.Core/Orchestrator/Orchestrator.cs:379-380`, `src/MediaStation.App/Hosts/Browser/BrowserHost.cs:74-75`, `tests/**/OrchestratorAdoptionPendingTests.cs:10` -- wymienić wszystkie komendy `SendPage*`, które niosą `AdoptionPending` (w kodzie: `SendPageAction`, `SendPageBack`, `SendPagePause`, `SendPagePrepareClose`, `SendPageOsk`, `AppCommands.cs` l. 42-89; sprawdzić względem AD-14 „Okno adopcji” i nie przepisywać liczby z pamięci). `src/MediaStation.App/Hosts/Browser/BrowserHost.Transport.cs:352` i `src/MediaStation.App/Orchestrator/OrchestratorLoop.cs:210-211` -- przepisać nawias o `processExited` i `appStateChanged` według AD-14 („Ślad” `closeResolved`, `architecture-mediastation.md:619`, „Wejście w Failed”): własny wpis awarii to `cdpLost` albo `pageMessageRejected` na `warn`; `processExited` to `info` hosta; poziom wpisów bez zmiany. `src/MediaStation.App/Platform/Audio/AudioManagerCache.cs:72`: nie przenosić `item(index)` w strażnika (zmieniłoby zachowanie: wyjątek COM przestałby przerywać skan); poprawić tylko komentarz, jeśli jest niejasny.
+- `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs` (`ProbeAdoptedDocumentAsync`, l. ~303-314), `BrowserHost.Reconnect.cs` (`CheckDocument`, l. ~288) -- DW-137: tylko komentarz „znany limit” (okno adopcja → odpowiedź strony); test `AdoptionProbe_answer_on_a_renewed_channel_is_no_channel_without_a_reload_and_the_reconnect_reports_ready` (`BrowserHostTests.AdoptionProbe.cs:286`) już pilnuje dzisiejszego zachowania.
+- `src/MediaStation.App/Platform/Input/ForegroundTextSink.cs`, `KeyInjectionPump.cs` -- DW-25/DW-251/DW-247: tylko komentarz klasy: brak kontraktu kolejności między dwoma wątkami `SendInput`, odstęp 10 ms działa wewnątrz `ForegroundTextSink`; bez zmiany kodu wykonawczego.
+- `web/page/drivers/netflix/driver.ts` (1179 linii) -- panel: funkcje `openPanel`..`resetPanel` (l. 487-770), stałe `PANEL`, `PANEL_BUTTON`, `PLAYER`, `CONTROL`, `PANEL_ITEM`, `PANEL_COLUMNS`, `PanelColumn`, `PANEL_WAIT_MS`, `PANEL_DISMISS_MS`, `WAKE_EVENTS`, `LEAVE_EVENTS` (l. 69-90), stan `panelOpening`, `panelClosing`, `panelRing`, `panelDismiss`, `watchingVisibility` (l. 323-336); wywołania w driverze: l. ~459, 909-910, 1021, 1061, 1078-1081, 1112-1115. Panel potrzebuje z drivera: `overlayButtons` (zależy od `BUTTON`, `CHROME`, `shownOnWatch`, `PROMPTS`), `withoutScroll`, `WATCH_VIEW`, typu `ActionTarget`. Nowe moduły: `watch-dom.ts` (liść: `WATCH_VIEW`, `PROMPTS`, `PANEL`, `CHROME`, `BUTTON`, `shownOnWatch`, `overlayButtons`, `overlayMain`, `withoutScroll`) i `watch-panel-controller.ts` (eksporty: `openPanel`, `panelAction`, `syncPanel`, `resetPanel`, `closePanel`, `giveUpOpening`, `dropPanelRing`, `PANEL_WAIT_MS`, `PANEL_DISMISS_MS`); bez importu `driver.ts` z modułu panelu (cykl). `onPause` zostaje przy bezpośrednim zapytaniu `${WATCH_VIEW} ${PANEL}` (nie przez `openPanel`). `if (panelRing !== null) dropPanelRing(focus)` można zostawić. `tsconfig`: `noUnusedLocals`, `verbatimModuleSyntax` (`import type`). Bundle: `web/scripts/build-page.mjs` (esbuild, jeden IIFE) bierze nowe pliki sam.
+- `web/page/drivers/netflix/watch-panel.test.ts:21-23` -- usunąć lokalne kopie `PANEL_WAIT_MS`/`PANEL_DISMISS_MS`, zaimportować z modułu panelu (`OPEN_MS`, `CLOSE_MS` to czasy Netflixa w teście, zostają).
+- `tools/MediaStation.Checks.psm1` (`Test-LockOwnerAlive` l. ~263-269, `Export-ModuleMember` na końcu), `tools/check-checks-module.ps1` (`$moved` l. 58, eksport l. 380, `Get-LockGaps`, `$requiredProbes` ~344-352, case samotestu ~422) -- DW-182 (helper `Set-ChecksPSModulePath`, wywołanie wprost po `Import-Module` w `check-browserhost-errors.ps1:54`, `-reconnect.ps1:54`, `-tracer.ps1:59`, `check-smoke.ps1:74`, `bug23-monitor.ps1:93`; kopia w `check-browserhost-e2e.ps1:622` ma inną kolejność, nie ruszać), DW-202 (`return $true` przy braku obu źródeł; parametr `[scriptblock]$StartSource` dla samotestu; komentarze w module i `check-checks-module.ps1:33-34`), DW-184 (reguła `Get-LockGaps`: dopasowanie `(-Name\s+)?['"]MediaStation['"]` i 2-3 próbki w `$requiredProbes`).
+- `tools/check-smoke.ps1` -- DW-184: wywołanie `Wait-ForegroundLock` + `Stop-CouldNotRun` przed testem „already running” (~l. 464); `Get-LiveBlocker` (l. ~242) zostaje; DW-210: l. 286-288 zwraca `$null`, gdy `-LastScreen` nie ma w logu, w obu trybach (wołający l. ~405 dostaje własny komunikat); `tools/check-run-entries.ps1` case `targets-last-screen-unknown-keeps-last` (~l. 190) zmienia oczekiwanie na `null`.
+- `tools/check-browserhost-errors.ps1:339-340`, `-reconnect.ps1:143-145`, `-restart.ps1:359-360`, `-tracer.ps1:135-137`, `check-moonlight-return.ps1:170` -- DW-185: `throw` zamienić na `VERDICT could not run: ...` i `exit 2` (przed każdym `try`, bez sprzątania); poprawić nagłówki o kodach wyjścia.
+- `tools/check-netflix-pause.ps1` -- DW-214: `$firstPlaying`/`$playingNow` (l. 2315-2321), `Test-PlayingProbe` (czysta) i `Update-FirstPlaying -Kept -Probe` nad `Invoke-SelfTest`, przypadki samotestu w `$cases` (l. ~786); druga połowa (`Invoke-OtherTitleWayBack` l. 491-492 bez sprawdzenia `onWatch`/`view`) poza zakresem: grozi nowym czerwonym na koncie; DW-217: przypadek `title id` (l. 982-984) bez `node` → linia `info: ... not applicable: node is not available` i `return` (jak `check-checks-module.ps1:437`), tekst `merge_checks` w toml „must be on PATH” sprawdzić; odstępy `$PauseExpression =` (l. 1448) i `card = $chosenVisited` (l. 2300).
+- `tools/probe-slow-netflix.mjs` (`call`, l. ~117) -- DW-186 (część bezpieczna): strażnik `if (method === 'Runtime.enable') throw new Error('AD-1')`; `tools/netflix-watch-panel-probe.mjs` (l. 459, 463, 464, 466) -- DW-213: lokalna `const PANEL` zamiast literałów.
+- `tools/osk-overlay-probe/run.mjs`, `Program.cs` -- DW-225 (czyste utwardzenie, bez żywego przebiegu): `exStyle` w wyniku M1 (`visibility()` l. ~322); limit czasu w `Cdp.send` (l. ~82); pominięcie odpowiedzi z innym `cmd` w `Overlay.send` (l. ~191); `child.stdin.on('error')` (l. ~167); zabicie prototypu po timeoucie `ready` (l. 140-146); `unclip` M5 w `finally` (l. ~412); `cleanup()` (l. ~629) z `try/catch` na krok; zapis wyników (l. 724-725) nie nadpisuje dowodu po wczesnej porażce ani z `--skip-netflix`; start usuwa stare `osk-overlay-probe-*` w `tmpdir()` (l. ~612). Sprawdzenie: `node --check`.
+- Nie zmieniać: `InputPolicy`, kontrakty, `AudioManagerCache.item`, pętle pomiarowe sond, `ForegroundTextSink` poza komentarzem, `check-netflix-playback.ps1`, `check-netflix-dpad/steps-14-watch-keys.ps1`.
+
+## Tasks & Acceptance
+
+Kolejność: A → B → C → D. Wykonane zadanie oznaczyć `[x]` w pliku.
+
+**Execution:**
+- [x] `src/MediaStation.App/Platform/Input/GamepadPoller.cs`, `tests/MediaStation.Core.Tests/*` (csproj: linkowanie) -- szew odczytu XInput + testy przejść w błąd i migawki -- DW-224
+- [x] `src/MediaStation.App/Platform/Input/RawInputReader.cs` (+ nowy plik `DevicePathCache`), testy Core.Tests -- wydzielenie i test cache ścieżek -- DW-224
+- [x] `src/MediaStation.App/Platform/Input/PointerInput.cs`, `InputHub.cs`, `tests/MediaStation.App.Tests/*` -- `Process` z szwami, jeden odczyt routingu, testy kolejności, clipu zdjętego i obcego foreground (w tym kontekst DPI szwu, gdy da się wstrzyknąć skalę ≠ 96) -- DW-244
+- [x] `src/MediaStation.App/Platform/Window/OskWindowExecutor.cs`, `OskWindowExecutorTests` -- limit 200 ms przez `Stopwatch` -- DW-231
+- [x] `src/MediaStation.App/Platform/Window/Win32WindowManagerPort.cs`, `tests/MediaStation.App.Tests/OskWindowHarnessTests.cs` -- `internal` konstruktor z `IWindowApi` i test wyścigu `Hide`/`OnShow` -- DW-253
+- [x] komentarze: `Orchestrator.cs`, `BrowserHost.cs`, `OrchestratorAdoptionPendingTests.cs`, `BrowserHost.Transport.cs`, `OrchestratorLoop.cs`, `BrowserHost.Probe.cs`/`Reconnect.cs` (DW-137), `ForegroundTextSink.cs`/`KeyInjectionPump.cs` (DW-25, DW-251) -- tylko komentarze, angielskie -- DW-217, DW-137, DW-25
+- [x] `web/page/drivers/netflix/{watch-dom.ts,watch-panel-controller.ts,driver.ts}`, `watch-panel.test.ts` -- wydzielenie panelu i import stałych w teście, bez zmiany zachowania -- DW-212, DW-217
+- [x] `tools/MediaStation.Checks.psm1`, `tools/check-checks-module.ps1`, pięć skryptów z DW-182 -- helper `PSModulePath`, `Test-LockOwnerAlive` + `-StartSource`, reguła `lock-required`, próbki -- DW-182, DW-202, DW-184
+- [x] `tools/check-smoke.ps1`, `tools/check-run-entries.ps1`, pięć skryptów z DW-185 -- blokada przed „already running”, `-LastScreen` bez fallbacku, `could not run` zamiast `throw` -- DW-184, DW-210, DW-185
+- [x] `tools/check-netflix-pause.ps1` -- `Update-FirstPlaying` z samotestem, `title id` bez `node` = nie dotyczy, odstępy -- DW-214, DW-217
+- [x] `tools/probe-slow-netflix.mjs`, `tools/netflix-watch-panel-probe.mjs`, `tools/osk-overlay-probe/run.mjs` -- strażnik AD-1, `const PANEL`, utwardzenie runnera -- DW-186, DW-213, DW-225
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- `Update` przy każdym ID z tabeli (wynik albo powód odrzucenia i nowy właściciel), `status: done` tylko dla w pełni zamkniętych, według kolumny „Rozstrzygnięcie” -- cała lista
+
+**Acceptance Criteria:**
+- Given lista zamknięta z Design Notes, when sweep jest gotowy, then każda pozycja ma dowód (test, build, diff) albo uzasadnienie odrzucenia, a jej wpis rejestru ma `Update` z datą i `(auto)`.
+- Given zmiany kodu C# i `web/`, when `dotnet build`, `dotnet test`, `npm test` biegną, then przechodzą bez zmiany asercji istniejących testów (poza dodanymi i trzema asercjami zmienionymi przez 8.10 już na `master`).
+- Given nowe testy z macierzy I/O, when biegną, then każdy wiersz macierzy ma test, który przeszedł.
+- Given `tools/*.ps1`, when biegną samotesty i kontrole modułu z `merge_checks` w Windows PowerShell 5.1 i pwsh 7, then kod 0.
+- Given sweep bez zmiany zachowania, when `check-osk-netflix`, `check-netflix-dpad` (kroki 1–17) i `check-netflix-pause` biegną raz z gałęzi po ostatniej zmianie kodu, then kod 0, z wyłączeniem kroku 9b pauzy (DW-230, czerwony też na `master`).
+
+## Implementation Notes
+
+Trasa `full`: zmiana znacznie powyżej 100 linii w C#, TypeScript i PowerShell; implementacja przez subagenta w kilku kolejnych wywołaniach (zadania `[x]` zostają zaznaczone).
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Maszyna:** UM760 (MEDIASTATION / F7BSI / EliteMini Series), sprawdzone 2026-11-14 komendą z AGENTS.md. Gałąź `ticket/8.11-refactor-sweep` od `master` `cf5ab30`. Port CDP kafelka `netflix` 9224.
+
+**Lista zamknięta (decyzja 2026-11-14 (auto), Build lead + ten plan).** „W” = zadanie w tym sweepie, „R” = odrzucone z powodem i nowym właścicielem, „Z” = tylko decyzja i komentarz.
+
+| ID | Rozstrzygnięcie |
+|---|---|
+| DW-137 | **R/Z**: naprawa wymaga nowego stanu sesji (zmiana zachowania, AD-10 jej nie opisuje); w sweepie komentarz „znany limit”. Właściciel: następna epika (host przeglądarki). Zostaje `open`. |
+| DW-167 | **R**: trzy algorytmy powrotu pozycji różnią się i wymagają żywego przebiegu na koncie (DW-166); wpis warunkowy. Zamykany jako niepodjęty z powodem. |
+| DW-180 | **R**: zmiana pomiaru `t0` wymaga żywego przebiegu na koncie. Właściciel: następna epika Netflix. |
+| DW-182 | **W** |
+| DW-184 | **W** (kolejność blokady w `check-smoke` + utwardzenie reguły; bez śledzenia funkcji do pierwszego wywołania: odrzucone jako zbyt duże dla niskiej wagi) |
+| DW-185 | **W** |
+| DW-186 | **W/R**: strażnik `Runtime.enable` (W); `Target.setAutoAttach` i podłączenie przez `/json/version` odrzucone (żywy przebieg `check-smoke` na koncie). |
+| DW-202 | **W** (przywraca regułę z AGENTS.md: nieznany czas startu = zajęty) |
+| DW-210 | **W** |
+| DW-211 | **R**: wymaga żywego przebiegu, wpływa tylko na czas; naprawa osłabia ochronę DW-165. |
+| DW-212 | **W** |
+| DW-213 | **W/R**: strażnik (DW-186) i `const PANEL` w sondzie (W); wspólny klient CDP, jedna implementacja powrotu pozycji, jedno `Stop-CouldNotRun` (reguły `stop-functions` sprawdzają definicję w każdym skrypcie), reguła blokady w `.mjs` (ścisłsza niż AGENTS.md; konsolidacja zmieniłaby zachowanie) i selektory poza sondą (`driver.ts`, `page-expressions.ps1` uruchamia merge checks D-pada) odrzucone. |
+| DW-214 | **W** (pierwsza połowa); druga (`onWatch`/`view` w drodze powrotnej) odrzucona: nowy czerwony na koncie. |
+| DW-217 | **W** (komentarze, import stałych, `title id`, odstępy); `AudioManagerCache.item` **R** (przeniesienie zmienia zachowanie skanu), komentarz zostaje. |
+| DW-224 | **W** (szew gamepada i cache ścieżek; `OnRawInput` odroczone: wymaga CsWin32 i bajtów nagłówka, nowy wpis jeśli sweep go odłoży) |
+| DW-225 | **W/R**: utwardzenie (punkty 2, 4, 5, 7 z wpisu rejestru); punkty 1, 3, 6 (semantyka pomiaru) odrzucone: wymagają żywego przebiegu sondy. |
+| DW-25 | **R/Z**: wspólny helper pompy w tle odrzucony: duplikacja ~55–60 linii w `KeyInjectionPump` i `ForegroundTextSink`, a trzecia „pompa” (gamepad) to `WM_TIMER` na wątku `InputHub`; `ActionPump` i `Win32AudioRouterPort` mają własne `AutoResetEvent` i raport `Join`, więc helper nie objąłby ich, a wyścigi `_stopping`/`Dispose` to ryzyko bez zysku. Decyzja zapisana w rejestrze. |
+| DW-251 | **Z**: komentarz o braku kontraktu kolejności; wspólny budżet wyjścia i `warn` przy `Join` to nowe zachowanie: nowy właściciel „następna epika”. Zostaje `open`. |
+| DW-247 | **Z**: scalanie wywołań to zmiana zachowania; zostaje przy odbiorze epiki na UM760 (szybkie klikanie nad `moonlight`). |
+| DW-231 | **W** (limit `Stopwatch`); przeniesienie pomiaru poza wątek WindowManagera odrzucone (większa zmiana). Test kolejności zamknięty w 8.8. |
+| DW-244 | **W** |
+| DW-253 | **W** |
+| DW-255 | **Z**: obserwacja z przebiegów bramek tego wpisu (czy krok 8e wróci); bez zmiany kodu. |
+| DW-241 | **R**: decyzja UX (powtarzanie na „Usuń”) zmienia zachowanie. Właściciel: odbiór epiki na UM760 / UX (Sally). |
+| DW-246 | **R**: poprawka `_pressed` zmienia semantykę kliku (bug, nie porządek). Właściciel: następna epika (`Shell/Osk`). |
+| DW-249 | **R**: zmienia kształt portu AD-9 i dodaje powód `stale`; wymaga Winstona. Właściciel: następna epika. |
+| DW-252 | **R**: decyzja AD-9 (wstrzymanie znaków przy zawieszonym rendererze) zmienia zachowanie. Właściciel: następna epika / Winston. |
+| DW-198, DW-219, DW-175 | poza sweepem (zakaz z briefu). |
+
+**Podział bramek:** subagent biegnie `dotnet build`, `dotnet test`, `npm ci`/`contracts`/`typecheck`/`test` i samotesty z `merge_checks`; kontrole na żywo (`check-osk-netflix`, `check-netflix-dpad`, `check-netflix-pause`) uruchamia sesja główna raz po ostatniej zmianie kodu. Przed `dotnet test`: `Get-Process notepad` bez wyników.
+
+## Verification
+
+**Commands:**
+- `dotnet build` -- expected: 0 błędów
+- `dotnet test` -- expected: wszystkie zielone (Notatnik zamknięty przed startem)
+- `cd web; npm ci; npm run contracts; npm run typecheck; npm test` -- expected: kod 0
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1` i `pwsh -NoProfile -File tools/check-checks-module.ps1` -- expected: kod 0
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-run-entries.ps1` i `pwsh -NoProfile -File tools/check-run-entries.ps1` -- expected: kod 0
+- `tools/check-netflix-pause.ps1 -SelfTest` i `tools/check-home-s10.ps1 -SelfTest`, każdy w Windows PowerShell 5.1 i pwsh 7 (`node` w PATH) -- expected: kod 0
+- `node --check` na zmienionych `tools/**/*.mjs` -- expected: kod 0
+- `tools/check-osk-netflix.ps1`; `tools/check-netflix-dpad.ps1` (kroki 1–17); `tools/check-netflix-pause.ps1` (raz, DW-166; krok 9b wyłączony z werdyktu: DW-230) -- expected: kod 0; obserwacje DW-126, 146, 147, 150–152, 154, 156, 165 odnotowane

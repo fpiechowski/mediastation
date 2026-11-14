@@ -252,21 +252,35 @@ function Save-Evidence {
     if ($PassThru) { return $record }
 }
 
+function Set-ChecksPSModulePath {
+    # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP,
+    # Microsoft.PowerShell.Utility); a check that calls Get-NetTCPConnection or Get-FileHash then fails without a
+    # regression in the product (DW-182). The Machine and User values are the ones a console started from Explorer has.
+    $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
+}
+
 function Test-LockOwnerAlive {
     # A process started after the lock was written only reuses the pid.
     # StartTime throws or is empty for a protected or other-user process (DW-138); then Win32_Process.CreationDate,
-    # which CIM gives for every process. The real owner, pause-measure.ps1, runs as the same user, so its StartTime is
-    # readable; a pid whose start time no source gives is not that owner, so it counts as reused, not as alive.
-    param([int]$OwnerPid, [object]$StartedAt)
+    # which CIM gives for every process. When no source gives a start time the pid counts as held, as AGENTS.md says
+    # (an unknown start time is not a proof of reuse; DW-202: 12.10 had turned it into "free").
+    # -StartSource is the self-test's seam: a script block that gets the pid and returns the start time (or $null)
+    # in place of both sources; the process itself is still looked up.
+    param([int]$OwnerPid, [object]$StartedAt, [scriptblock]$StartSource = $null)
     $process = Get-Process -Id $OwnerPid -ErrorAction SilentlyContinue
     if ($null -eq $process) { return $false }
     $start = $null
-    try { $start = $process.StartTime } catch { $start = $null }
-    if ($null -eq $start) {
-        try { $start = (Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $OwnerPid" -ErrorAction Stop).CreationDate }
-        catch { $start = $null }
+    if ($null -ne $StartSource) {
+        try { $start = & $StartSource $OwnerPid } catch { $start = $null }
     }
-    if ($null -eq $start) { return $false }
+    else {
+        try { $start = $process.StartTime } catch { $start = $null }
+        if ($null -eq $start) {
+            try { $start = (Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $OwnerPid" -ErrorAction Stop).CreationDate }
+            catch { $start = $null }
+        }
+    }
+    if ($null -eq $start) { return $true }
     # A startedAt that is missing ($null does not convert to DateTimeOffset, it throws) or does not parse reaches the catch: it
     # cannot show reuse, so a live pid holds the lock, as before 12.10.
     try { return ([DateTimeOffset]$start) -le ([DateTimeOffset]$StartedAt) }
@@ -311,7 +325,7 @@ function Wait-ForegroundLock {
             $record = Read-LockRecord -Path $LockPath
             if ($null -eq $record -or $null -eq $record.pid) { Note 'foreground.lock is an unreadable file older than 5 s' }
             elseif ($null -eq (Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue)) { Note ('foreground.lock names the dead pid {0}' -f $record.pid) }
-            else { Note ('foreground.lock names the dead pid {0}: that process started after the lock, or no source gives its start time, so it is not the measurement runner' -f $record.pid) }
+            else { Note ('foreground.lock names the dead pid {0}: that process started after the lock, so it is not the measurement runner' -f $record.pid) }
             return ''
         }
         if (-not $announced) { Note 'foreground.lock is held by the pause measurement; waiting'; $announced = $true }
@@ -320,4 +334,4 @@ function Wait-ForegroundLock {
     }
 }
 
-Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive
+Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath

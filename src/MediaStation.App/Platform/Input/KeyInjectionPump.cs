@@ -16,6 +16,8 @@ namespace MediaStation.App.Platform.Input;
 /// wyłącznie <c>{cmdId}</c> — bez kodów klawiszy (AD-13). Wyjątek delegata, także przyszły wariant Unicode/Alt,
 /// ląduje jako <c>warn keyInjectionFailed {cmdId}</c> i nie przechodzi przez granicę portu (AD-4).
 /// <see cref="Dispose"/> domyka kolejkę i porzuca niewstrzyknięte komendy: wstrzyknięcie po zamknięciu nie ma sensu.
+/// No order or gap relative to <see cref="ForegroundTextSink"/> (DW-251, DW-25): its <c>foreground-text</c> thread also calls <c>SendInput</c>, and the
+/// 10 ms gap of DW-247 applies only inside that sink; see its class comment for why the two pumps were not merged.
 /// </summary>
 internal sealed class KeyInjectionPump : IKeyInjectionPort, IDisposable
 {

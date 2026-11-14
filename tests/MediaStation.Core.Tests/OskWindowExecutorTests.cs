@@ -25,13 +25,20 @@ public class OskWindowExecutorTests
 
         private int _reads;
 
+        /// <summary>How many times <see cref="IsVisible"/> was asked.</summary>
+        public int VisibleAsked { get; private set; }
+
         public List<string> Calls { get; } = [];
 
         public bool IsWindow(long hwnd) => Alive;
 
         public bool IsIconic(long hwnd) => false;
 
-        public bool IsVisible(long hwnd) => Calls.Contains("showOsk") && PollsUntilVisible >= 0 && _reads++ >= PollsUntilVisible;
+        public bool IsVisible(long hwnd)
+        {
+            VisibleAsked++;
+            return Calls.Contains("showOsk") && PollsUntilVisible >= 0 && _reads++ >= PollsUntilVisible;
+        }
 
         public bool IsChromiumKiosk(long hwnd) => false;
 
@@ -116,6 +123,25 @@ public class OskWindowExecutorTests
         var entry = Assert.Single(log.Entries);
         Assert.Equal(LogLevel.Warn, entry.Level);
         Assert.Equal("notVisible", entry.Data!["result"]);
+    }
+
+    [Fact]
+    public void Show_stops_polling_after_200_ms_of_the_clock_even_when_each_sleep_overshoots_its_interval()
+    {
+        // Thread.Sleep(5) sleeps a whole timer tick on Windows: a sleep of 30 ms stands for that. 40 polls would take 1.2 s; the clock ends them at ~200 ms (DW-231).
+        var api = new Api { PollsUntilVisible = -1 };
+        var log = new RecordingLog();
+        var executor = new OskWindowExecutor(api, log, _ => Thread.Sleep(30));
+
+        var shown = executor.Show(Hwnd, 1, queuedMs: 0);
+
+        Assert.False(shown);
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal(LogLevel.Warn, entry.Level);
+        Assert.Equal("notVisible", entry.Data!["result"]);
+        var visibleMs = Assert.IsType<long>(entry.Data["visibleMs"]);
+        Assert.InRange(visibleMs, 200L, 600L);
+        Assert.InRange(api.VisibleAsked, 2, 15);
     }
 
     [Theory]

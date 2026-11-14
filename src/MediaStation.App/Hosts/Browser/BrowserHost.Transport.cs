@@ -348,8 +348,9 @@ internal sealed partial class BrowserHost
             }
             else if (command.AppFailed)
             {
-                // A close from Failed expects no live page session (AD-14): the failure already has its own entry
-                // (cdpLost or pageMessageRejected on warn; processExited and appStateChanged to failed).
+                // A close from Failed expects no live page session (AD-14): the failure already has its own entry when the page was lost
+                // (cdpLost or pageMessageRejected, both warn). processExited is an info entry of the host, and appStateChanged to failed
+                // is info too until DW-175 makes it warn (AD-14, "Wejście w Failed").
                 data["reason"] = result;
                 _log.Info(Src, "pagePrepareCloseDropped", data);
                 _post(new PagePrepareCloseDropped(command.AppId, command.CmdId, result));

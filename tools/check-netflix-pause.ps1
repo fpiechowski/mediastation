@@ -374,6 +374,21 @@ function Get-OtherTitleWayBack {
     return 'restore'
 }
 
+function Test-PlayingProbe {
+    # Step 9c2 (DW-214): the probe shows the player on /watch playing with a length: onWatch and view, readyState >= 3, not paused, d above 0.
+    param([object]$Probe)
+    return $null -ne $Probe -and $Probe.onWatch -eq $true -and $Probe.view -eq $true -and $Probe.readyState -ge 3 -and $Probe.paused -eq $false -and $null -ne $Probe.d -and [double]$Probe.d -gt 0
+}
+
+function Update-FirstPlaying {
+    # Step 9c2 (DW-214): the first sample that played is kept (-Kept), because its position is Netflix's resume point. Returns what to keep after
+    # -Probe: the kept sample, even at t = 0, else -Probe when it plays, else $null (a probe that does not play writes nothing).
+    param([object]$Kept, [object]$Probe)
+    if ($null -ne $Kept) { return $Kept }
+    if (Test-PlayingProbe -Probe $Probe) { return $Probe }
+    return $null
+}
+
 function Get-OtherTitleStart {
     # Step 9c2 (ticket 12.13): the position another title goes back to: the first sample that played (-FirstPlaying), or with none the probe after
     # the waits (-OpenProbe) while it plays on /watch, or $null.
@@ -979,8 +994,38 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
             $match = Get-TitleMatch -ProbedId $null -ChosenId $null -Probed (Get-OpenTitleLength -OpenProbe $null -FirstPlaying $first) -Chosen 2150
             if ($match -cne 'other' -or (Test-BrowseTitleSeek -Played $true -Length $match)) { $out += "a failed probe gives $match" }
             $out } },
+        @{ name = 'first playing sample (DW-214): the first that plays is kept, a later one or a probe that does not play changes nothing'; expect = 0; run = {
+            $playing = { param($T) [pscustomobject]@{ onWatch = $true; view = $true; readyState = 4; paused = $false; d = 2003.29; t = $T } }
+            $out = @()
+            $first = & $playing 39.54
+            $got = Update-FirstPlaying -Kept $null -Probe $first
+            if ($got -ne $first) { $out += 'the first playing sample was not kept' }
+            $got = Update-FirstPlaying -Kept $first -Probe (& $playing 41.0)
+            if ($got -ne $first -or $got.t -ne 39.54) { $out += 'a later playing sample replaced the first' }
+            # t = 0 is a sample like any other: it stays, and a later one does not replace it.
+            $zero = & $playing 0
+            $got = Update-FirstPlaying -Kept $null -Probe $zero
+            if ($got -ne $zero) { $out += 't = 0 was not kept' }
+            $got = Update-FirstPlaying -Kept $zero -Probe (& $playing 12.0)
+            if ($got -ne $zero -or $got.t -ne 0) { $out += 'a later sample replaced t = 0' }
+            foreach ($c in @(
+                    @{ name = 'paused'; probe = [pscustomobject]@{ onWatch = $true; view = $true; readyState = 4; paused = $true; d = 2003.29; t = 40.0 } },
+                    @{ name = 'not on watch'; probe = [pscustomobject]@{ onWatch = $false; view = $true; readyState = 4; paused = $false; d = 2003.29; t = 40.0 } },
+                    @{ name = 'no view'; probe = [pscustomobject]@{ onWatch = $true; view = $false; readyState = 4; paused = $false; d = 2003.29; t = 40.0 } },
+                    @{ name = 'readyState 2'; probe = [pscustomobject]@{ onWatch = $true; view = $true; readyState = 2; paused = $false; d = 2003.29; t = 40.0 } },
+                    @{ name = 'no length'; probe = [pscustomobject]@{ onWatch = $true; view = $true; readyState = 4; paused = $false; d = $null; t = 40.0 } },
+                    @{ name = 'no probe'; probe = $null })) {
+                if (Test-PlayingProbe -Probe $c.probe) { $out += "$($c.name) counts as playing" }
+                $got = Update-FirstPlaying -Kept $null -Probe $c.probe
+                if ($null -ne $got) { $out += "$($c.name) was kept" }
+                $got = Update-FirstPlaying -Kept $first -Probe $c.probe
+                if ($got -ne $first) { $out += "$($c.name) changed the kept sample" }
+            }
+            if (-not (Test-PlayingProbe -Probe $first)) { $out += 'a playing probe does not count as playing' }
+            $out } },
         @{ name = 'title id (12.13, review): the watch session rule of ticket 12.4, run under node'; expect = 0; run = {
-            if (-not $hasNode) { return 'node is not available' }
+            # Report prints a detail only on FAIL, so the reason goes out as an info line (as in check-checks-module.ps1); no node is not a problem.
+            if (-not $hasNode) { Write-Host 'info: title id not applicable: node is not available'; return }
             $out = @()
             foreach ($c in @(
                     @{ name = 'a number'; sessions = @(@{ id = 'watch-1'; movie = 81234567 }); expect = '81234567' },
@@ -1445,7 +1490,7 @@ $SeekTemplate = @'
 (() => { try { const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer; const ids = v.getAllPlayerSessionIds(); v.getVideoPlayerBySessionId(ids.find((i) => i.indexOf('watch') === 0) || ids[0]).seek(__MS__); return true; } catch (e) { return false; } })()
 '@
 # $TitleIdExpression (steps 2 and 9c2) is above Invoke-SelfTest, which runs it under node.
-$PauseExpression ="(()=>{const v=document.querySelector('video');if(v)v.pause();return !!v;})()"
+$PauseExpression = "(()=>{const v=document.querySelector('video');if(v)v.pause();return !!v;})()"
 # The structure of web/page/drivers/netflix/fixtures/error.html with its placeholders, on top of the player. createElement, because Trusted Types can refuse innerHTML on a page.
 $InsertErrorExpression = @'
 (() => {
@@ -2297,7 +2342,7 @@ try {
     # On the restarted app, so its history starts at /browse. Its own marks: 9d reads `$entriesMark` of 9c.
     Note '=== 9c2. /watch, Back and Home on /browse ==='
     $browseProblemsMark = $problems.Count
-    $browseStep = [ordered]@{ spa = $false; usable = $false; length = ''; byId = $false; sameId = $null; card =$chosenVisited; chosenLength = $chosenDuration; openLength = $null; other = $null; titleBefore = $false; onBrowse = $false; preview = $false; sameDocument = $false; home = $false; backHandled = $null; outcome = ''; watchTile = $null; tile = $null; restore = $null }
+    $browseStep = [ordered]@{ spa = $false; usable = $false; length = ''; byId = $false; sameId = $null; card = $chosenVisited; chosenLength = $chosenDuration; openLength = $null; other = $null; titleBefore = $false; onBrowse = $false; preview = $false; sameDocument = $false; home = $false; backHandled = $null; outcome = ''; watchTile = $null; tile = $null; restore = $null }
     if (-not (Wait-For -Seconds $HelloSeconds -Condition { @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark | Where-Object { $_.msg -ceq 'pageHello' }).Count -ge 1 })) { throw "browse title: no pageHello within ${HelloSeconds}s" }
     $window = [IntPtr]([int64](Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -Last 1).data.hwnd)
     Set-Front -Handle $window
@@ -2316,9 +2361,8 @@ try {
     $playingNow = {
         Assert-NoLimit -App $app
         $now = Get-Probe
-        $fits = $null -ne $now -and $now.onWatch -eq $true -and $now.view -eq $true -and $now.readyState -ge 3 -and $now.paused -eq $false -and $null -ne $now.d -and [double]$now.d -gt 0
-        if ($fits -and $null -eq $firstPlaying.probe) { $firstPlaying.probe = $now }
-        $fits
+        $firstPlaying.probe = Update-FirstPlaying -Kept $firstPlaying.probe -Probe $now
+        Test-PlayingProbe -Probe $now
     }
     # (1) The probe routes in the same document; with nothing playing, the address as in step 2.
     try { [void](Invoke-PageEvaluate -Expression ($SpaOpenTemplate.Replace('__PATH__', ($watchPath | ConvertTo-Json -Compress)))) } catch { Note 'browse title: the open in the same document failed' }

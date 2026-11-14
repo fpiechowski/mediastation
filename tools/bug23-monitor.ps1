@@ -91,6 +91,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+Set-ChecksPSModulePath
 
 $script:Utf8 = New-Object System.Text.UTF8Encoding $false
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture

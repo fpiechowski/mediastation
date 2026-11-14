@@ -71,8 +71,9 @@ internal interface IBrowserProcessLauncher
 /// Story 7.6 (AD-1, AD-7): <see cref="SendPageAction"/> idzie do strony jednym <c>Runtime.evaluate</c> ze zdarzeniem
 /// <c>__msDeliver</c>. Host nie czeka na stronę, niczego nie buforuje ani nie ponawia po przerwie CDP, a wynik zostaje w
 /// logu: <c>pageActionDelivered</c> albo <c>pageActionDropped</c> z powodem. Kod jest w <c>BrowserHost.Transport.cs</c>.
-/// Ticket 12.12 (AD-14): with <c>adoptionPending</c> in <see cref="SendPageAction"/> or <see cref="SendPagePrepareClose"/> (the adoption still
-/// waits for the page), a page that was not reached is <c>info</c> with <c>reason: adoptionPending</c> instead of a warning.
+/// Ticket 12.12 (AD-14): with <c>adoptionPending</c> in any <c>SendPage*</c> command (<see cref="SendPageAction"/>, <see cref="SendPageBack"/>,
+/// <see cref="SendPagePause"/>, <see cref="SendPagePrepareClose"/>, <see cref="SendPageOsk"/>; the adoption still waits for the page), a page that
+/// was not reached is <c>info</c> with <c>reason: adoptionPending</c> instead of a warning.
 /// Story 7.12 (AD-7): <see cref="SendPageBack"/> idzie tą samą drogą z <c>id</c> <c>{prefiks}-b{cmdId}</c>, a <c>backResult</c> z tym
 /// prefiksem wraca do Orchestratora jako <see cref="PageBackAnswered"/>; o wyjściu na ekran główny decyduje Orchestrator.
 /// Story 7.15 (AD-7): <c>playback</c> ze strony to wpis <c>pagePlayback</c> i Event <see cref="PagePlaybackReported"/>, bez kończenia
