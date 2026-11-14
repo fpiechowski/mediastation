@@ -3,7 +3,7 @@ title: 'Kursor w OSK: ograniczenie do okna, fokus pod kursorem i odporny clip'
 type: 'feature'
 ticket: '6'
 created: '2026-11-14'
-status: 'built'
+status: done
 baseline_revision: '2ef74c1da7142ca81bb6d89eb746dd354ce2c643'
 route: 'full'
 route_source: 'auto'
