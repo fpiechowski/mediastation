@@ -29,4 +29,14 @@ internal sealed class MissingWebTextSink : IWebTextSink
             ["reason"] = "noTextSink",
         });
     }
+
+    /// <inheritdoc />
+    public void DeleteBackward(string appId)
+    {
+        _log.Warn("browser", "textInsertDropped", new Dictionary<string, object?>
+        {
+            ["appId"] = appId,
+            ["reason"] = "noTextSink",
+        });
+    }
 }

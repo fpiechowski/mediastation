@@ -148,6 +148,154 @@ public partial class BrowserHostTests
     }
 
     [Fact]
+    public async Task A_space_goes_through_insert_text_as_one_character_and_not_as_a_key_event()
+    {
+        using var h = new Harness();
+        await Started(h);
+
+        h.Host.InsertText(AppId, " ");
+        await Eventually(() => InsertTexts(h.Transport).Length == 1);
+
+        var parameters = Assert.Single(InsertTexts(h.Transport)).GetProperty("params");
+        Assert.Equal(["text"], parameters.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(" ", parameters.GetProperty("text").GetString());
+        Assert.Empty(KeyEvents(h.Transport));
+    }
+
+    // ── "Usuń": DeleteBackward (ticket 8.5, AD-1) ─────────────────────────────
+
+    private static string[] SentInputLabels(FakeTransport transport) =>
+        transport.Sent
+            .Where(m => m.GetProperty("method").GetString() is InsertTextMethod or DispatchKeyMethod)
+            .Select(m =>
+            {
+                var parameters = m.GetProperty("params");
+                return m.GetProperty("method").GetString() == InsertTextMethod
+                    ? "insertText " + parameters.GetProperty("text").GetString()
+                    : parameters.GetProperty("type").GetString() + " " + parameters.GetProperty("code").GetString();
+            })
+            .ToArray();
+
+    [Fact]
+    public async Task Delete_backward_sends_one_raw_key_down_and_one_key_up_of_backspace_without_text_and_logs_nothing()
+    {
+        using var h = new Harness();
+        await Started(h);
+        var logged = h.Log.Entries.Count;
+
+        h.Host.DeleteBackward(AppId);
+        await Eventually(() => KeyEvents(h.Transport).Length == 2);
+
+        var events = KeyEvents(h.Transport);
+        AssertEvent(events[0], ("type", "rawKeyDown"), ("key", "Backspace"), ("code", "Backspace"), ("windowsVirtualKeyCode", 8), ("nativeVirtualKeyCode", 8), ("modifiers", 0));
+        AssertEvent(events[1], ("type", "keyUp"), ("key", "Backspace"), ("code", "Backspace"), ("windowsVirtualKeyCode", 8), ("nativeVirtualKeyCode", 8), ("modifiers", 0));
+        Assert.DoesNotContain("Runtime.enable", h.Transport.Methods());
+        await Task.Delay(50, Ct);
+        Assert.Equal(logged, h.Log.Entries.Count);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg.StartsWith("trustedKey", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("noSession")]
+    [InlineData("noChannel")]
+    [InlineData("sendFailed")]
+    public async Task Delete_backward_without_a_session_a_channel_or_a_reply_is_one_warn_without_a_trusted_key_entry(string reason)
+    {
+        using var h = new Harness();
+        if (reason == "noChannel")
+        {
+            h.Reconnects.Enqueue(new FakeTransport());
+            await Started(h);
+            await Drop(h, h.Transport);
+        }
+        else if (reason == "sendFailed")
+        {
+            await Started(h);
+            h.Transport.FailMethod = DispatchKeyMethod;
+        }
+
+        h.Host.DeleteBackward(AppId);
+        var dropped = await h.WaitLog("textInsertDropped");
+
+        Assert.Equal(LogLevel.Warn, dropped.Level);
+        Assert.Equal(reason, dropped.Data!["reason"]);
+        Assert.Equal(AppId, dropped.Data["appId"]);
+        Assert.Equal(2, dropped.Data.Count);
+        await Task.Delay(50, Ct);
+        Assert.Single(h.Log.Entries, entry => entry.Msg == "textInsertDropped");
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg.StartsWith("trustedKey", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_character_a_deletion_and_a_character_go_out_in_the_order_of_the_calls_and_the_backspace_pair_is_not_split()
+    {
+        using var h = new Harness();
+        await Started(h);
+
+        h.Host.InsertText(AppId, "a");
+        h.Host.DeleteBackward(AppId);
+        h.Host.InsertText(AppId, "b");
+        await Eventually(() => SentInputLabels(h.Transport).Length == 4);
+
+        Assert.Equal(["insertText a", "rawKeyDown Backspace", "keyUp Backspace", "insertText b"], SentInputLabels(h.Transport));
+    }
+
+    // The calls start the sends synchronously, so a write that is still pending holds the queue in the order the calls came.
+    [Fact]
+    public async Task The_order_of_characters_and_deletions_holds_while_the_first_write_is_pending()
+    {
+        using var h = new Harness();
+        await Started(h);
+        var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Transport.PendingWrite = write.Task;
+
+        h.Host.InsertText(AppId, "a");
+        h.Host.DeleteBackward(AppId);
+        h.Host.InsertText(AppId, "b");
+        h.Host.DeleteBackward(AppId);
+        Assert.Equal(["insertText a"], SentInputLabels(h.Transport));
+
+        write.SetResult();
+        await Eventually(() => SentInputLabels(h.Transport).Length == 6);
+
+        Assert.Equal(
+            ["insertText a", "rawKeyDown Backspace", "keyUp Backspace", "insertText b", "rawKeyDown Backspace", "keyUp Backspace"],
+            SentInputLabels(h.Transport));
+    }
+
+    [Fact]
+    public async Task A_page_cannot_reach_delete_backward_a_trusted_key_request_for_backspace_is_rejected_without_cdp()
+    {
+        using var h = new Harness();
+        await Started(h);
+        var methods = h.Transport.Methods().Length;
+
+        h.Transport.PushBinding("__msBridge", TrustedKeyEnvelope("Backspace"));
+        var rejected = await h.WaitLog("trustedKeyRejected");
+        await LoopIsAlive(h);
+
+        Assert.Equal("notAllowed", rejected.Data!["reason"]);
+        Assert.Equal(methods, h.Transport.Methods().Length);
+        Assert.Empty(KeyEvents(h.Transport));
+    }
+
+    [Fact]
+    public void Missing_web_text_sink_logs_a_deletion_as_one_warn_without_text_and_does_not_throw()
+    {
+        var log = new RecordingLog();
+        var sink = new MediaStation.App.Hosts.MissingWebTextSink(log);
+
+        var thrown = Record.Exception(() => sink.DeleteBackward("netflix"));
+
+        Assert.Null(thrown);
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal(LogLevel.Warn, entry.Level);
+        Assert.Equal("textInsertDropped", entry.Msg);
+        Assert.Equal(["appId", "reason"], entry.Data!.Keys);
+        Assert.Equal("noTextSink", entry.Data["reason"]);
+    }
+
+    [Fact]
     public void Missing_web_text_sink_is_one_warn_without_the_text_and_does_not_throw()
     {
         var log = new RecordingLog();

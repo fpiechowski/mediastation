@@ -4,35 +4,159 @@ using MediaStation.Core.Contracts;
 namespace MediaStation.Core.Tests;
 
 /// <summary>
-/// Ticket 8.4 (AD-9, AD-16): the panel model (layout and key focus, no WPF type), the rule of which Actions the panel takes (<see cref="OskPanelController"/>)
-/// and the shared freshness rule (<see cref="ActionAge"/>).
+/// Tickets 8.4 and 8.5 (AD-9, AD-16): the panel model (layout, the "123" layer, the variants row and key focus, no WPF type), the rule of which Actions the panel
+/// takes (<see cref="OskPanelController"/>) and the shared freshness rule (<see cref="ActionAge"/>).
 /// </summary>
 public class OskPanelTests
 {
     private static Action Act(ActionKind kind, ActionPhase phase = ActionPhase.Press, long ts = 1000) => new(kind, phase, ActionSource.Remote, ts);
 
-    private static string Label(OskKey key) => key.Kind == OskKeyKind.Done ? "done" : key.Text!;
+    private static string Label(OskKey key) => key.Kind switch
+    {
+        OskKeyKind.Done => "[done]",
+        OskKeyKind.Delete => "[delete]",
+        OskKeyKind.Space => "[space]",
+        OskKeyKind.Layer => "[layer]",
+        _ => key.Text!,
+    };
 
-    private static string[] Rows() => OskPanelModel.Rows.Select(row => string.Concat(row.Select(key => key.Kind == OskKeyKind.Done ? "[done]" : key.Text))).ToArray();
+    private static string[] RowsOf(OskLayer layer) => OskPanelModel.RowsOf(layer).Select(row => string.Concat(row.Select(Label))).ToArray();
+
+    /// <summary>From the first letter to "Gotowe": three rows down land on "123", the nearest key, and two keys to the right are "Spacja" and "Gotowe".</summary>
+    private static readonly ActionKind[] DoneWalk = [ActionKind.Down, ActionKind.Down, ActionKind.Down, ActionKind.Right, ActionKind.Right];
+
+    private static OskStep Feed(OskPanelModel model, params ActionKind[] keys)
+    {
+        var last = OskStep.Nothing;
+        foreach (var key in keys)
+        {
+            last = model.Apply(Act(key));
+        }
+
+        return last;
+    }
+
+    /// <summary>A fresh model with the focus moved, with arrows only, to the key of the letters layer that <paramref name="match"/> picks.</summary>
+    private static OskPanelModel FocusOn(Func<OskKey, bool> match)
+    {
+        var target = OskPanelModel.Rows.SelectMany(row => row).Single(match);
+        var model = new OskPanelModel();
+        for (var row = 0; row < target.Row; row++)
+        {
+            model.Apply(Act(ActionKind.Down));
+        }
+
+        for (var guard = 0; guard < 20 && model.Focus != target; guard++)
+        {
+            model.Apply(Act(model.Focus.CenterX < target.CenterX ? ActionKind.Right : ActionKind.Left));
+        }
+
+        Assert.Equal(target, model.Focus);
+        return model;
+    }
+
+    private static OskPanelModel FocusOnLetter(string letter) => FocusOn(key => key.Kind == OskKeyKind.Letter && key.Text == letter);
 
     // ── Layout ───────────────────────────────────────────────────────────────
 
     [Fact]
-    public void Layout_is_qwerty_in_three_rows_and_done_alone_in_the_fourth()
+    public void The_letters_layer_is_qwerty_with_delete_in_the_third_row_and_123_space_and_done_in_the_fourth()
     {
-        Assert.Equal(["qwertyuiop", "asdfghjkl", "zxcvbnm", "[done]"], Rows());
+        Assert.Equal(["qwertyuiop", "asdfghjkl", "zxcvbnm[delete]", "[layer][space][done]"], RowsOf(OskLayer.Letters));
     }
 
     [Fact]
-    public void Rows_are_centered_so_a_shorter_row_is_offset_by_half_a_key_pitch()
+    public void The_123_layer_has_digits_symbols_delete_alone_and_abc_space_and_done_so_both_layers_have_four_rows()
+    {
+        Assert.Equal(["1234567890", "@._-", "[delete]", "[layer][space][done]"], RowsOf(OskLayer.Symbols));
+        Assert.Equal(OskPanelModel.RowsOf(OskLayer.Letters).Count, OskPanelModel.RowsOf(OskLayer.Symbols).Count);
+        Assert.Same(OskPanelModel.Rows, OskPanelModel.RowsOf(OskLayer.Letters));
+        Assert.All(OskPanelModel.SymbolLayerRows.SelectMany(row => row).Where(key => key.Kind == OskKeyKind.Symbol), key => Assert.Equal(OskLayer.Symbols, key.Layer));
+    }
+
+    [Fact]
+    public void Every_key_knows_its_place_and_layer_and_has_the_width_of_its_kind()
+    {
+        foreach (var layer in new[] { OskLayer.Letters, OskLayer.Symbols })
+        {
+            var rows = OskPanelModel.RowsOf(layer);
+            for (var r = 0; r < rows.Count; r++)
+            {
+                for (var c = 0; c < rows[r].Count; c++)
+                {
+                    var key = rows[r][c];
+                    Assert.Equal((r, c, layer), (key.Row, key.Column, key.Layer));
+                }
+            }
+        }
+
+        var widths = OskPanelModel.Rows.SelectMany(row => row).GroupBy(key => key.Kind).ToDictionary(group => group.Key, group => group.Select(key => key.Width).Distinct().Single());
+        Assert.Equal(OskPanelModel.KeyWidth, widths[OskKeyKind.Letter]);
+        Assert.Equal(200, widths[OskKeyKind.Delete]);
+        Assert.Equal(200, widths[OskKeyKind.Layer]);
+        Assert.Equal(904, widths[OskKeyKind.Space]);
+        Assert.Equal(260, widths[OskKeyKind.Done]);
+    }
+
+    [Theory]
+    [InlineData(OskLayer.Letters)]
+    [InlineData(OskLayer.Symbols)]
+    public void Rows_are_centered_and_each_key_is_one_gap_from_the_next(OskLayer layer)
+    {
+        foreach (var row in OskPanelModel.RowsOf(layer))
+        {
+            var left = row[0].CenterX - (row[0].Width / 2);
+            var right = row[^1].CenterX + (row[^1].Width / 2);
+            Assert.Equal(-right, left, 6);
+            for (var c = 1; c < row.Count; c++)
+            {
+                Assert.Equal(OskPanelModel.KeyGap, (row[c].CenterX - (row[c].Width / 2)) - (row[c - 1].CenterX + (row[c - 1].Width / 2)), 6);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_shorter_letter_row_is_offset_by_half_a_key_pitch()
     {
         var first = OskPanelModel.Rows[0];
         var second = OskPanelModel.Rows[1];
 
-        Assert.Equal(-first[^1].CenterX, first[0].CenterX, 6);
-        Assert.Equal(-second[^1].CenterX, second[0].CenterX, 6);
         Assert.Equal((OskPanelModel.KeyWidth + OskPanelModel.KeyGap) / 2, second[0].CenterX - first[0].CenterX, 6);
-        Assert.Equal(0, OskPanelModel.Rows[3][0].CenterX);
+    }
+
+    [Fact]
+    public void The_layer_key_is_in_the_same_place_in_both_layers_so_the_focus_stays_under_the_thumb()
+    {
+        var letters = OskPanelModel.RowsOf(OskLayer.Letters)[^1][0];
+        var symbols = OskPanelModel.RowsOf(OskLayer.Symbols)[^1][0];
+
+        Assert.Equal((letters.Row, letters.Column, letters.CenterX), (symbols.Row, symbols.Column, symbols.CenterX));
+        Assert.Equal(OskKeyKind.Layer, letters.Kind);
+        Assert.Equal(OskKeyKind.Layer, symbols.Kind);
+    }
+
+    [Fact]
+    public void Only_a_c_e_l_n_o_s_z_have_the_variants_mark()
+    {
+        var withVariants = OskPanelModel.Rows.SelectMany(row => row).Where(key => key.HasVariants).Select(key => key.Text).Order(StringComparer.Ordinal);
+
+        Assert.Equal(["a", "c", "e", "l", "n", "o", "s", "z"], withVariants);
+        Assert.DoesNotContain(OskPanelModel.SymbolLayerRows.SelectMany(row => row), key => key.HasVariants);
+    }
+
+    [Theory]
+    [InlineData("a", new[] { "ą" })]
+    [InlineData("c", new[] { "ć" })]
+    [InlineData("e", new[] { "ę" })]
+    [InlineData("l", new[] { "ł" })]
+    [InlineData("n", new[] { "ń" })]
+    [InlineData("o", new[] { "ó" })]
+    [InlineData("s", new[] { "ś" })]
+    [InlineData("z", new[] { "ź", "ż" })]
+    [InlineData("q", new string[0])]
+    public void The_variants_of_a_letter_are_its_polish_characters(string letter, string[] expected)
+    {
+        Assert.Equal(expected, OskVariants.For(letter));
     }
 
     // ── Focus ────────────────────────────────────────────────────────────────
@@ -47,6 +171,25 @@ public class OskPanelTests
         model.Apply(Act(ActionKind.Down));
         model.Reset();
 
+        Assert.Equal("q", model.Focus.Text);
+    }
+
+    [Fact]
+    public void A_reset_returns_to_the_letters_layer_and_closes_the_variants_row()
+    {
+        var model = new OskPanelModel();
+        Feed(model, ActionKind.Down, ActionKind.Down, ActionKind.Down, ActionKind.Ok);
+        Assert.Equal(OskLayer.Symbols, model.Layer);
+        model.Reset();
+        Feed(model, ActionKind.Down);
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+        Assert.True(model.View.VariantsOpen);
+
+        model.Reset();
+
+        Assert.Equal(OskLayer.Letters, model.Layer);
+        Assert.False(model.View.VariantsOpen);
+        Assert.Null(model.View.Source);
         Assert.Equal("q", model.Focus.Text);
     }
 
@@ -91,8 +234,9 @@ public class OskPanelTests
 
         Assert.Equal(OskKeyKind.Done, model.Focus.Kind);
         Assert.False(model.Apply(Act(ActionKind.Down)).FocusChanged);
-        Assert.False(model.Apply(Act(ActionKind.Left)).FocusChanged);
         Assert.False(model.Apply(Act(ActionKind.Right)).FocusChanged);
+        Assert.True(model.Apply(Act(ActionKind.Left)).FocusChanged);
+        Assert.Equal(OskKeyKind.Space, model.Focus.Kind);
     }
 
     [Fact]
@@ -100,15 +244,15 @@ public class OskPanelTests
     {
         var model = new OskPanelModel();
 
-        // q is the far left of the first row: below it the nearest keys are a (row 2) and z (row 3).
+        // q is the far left of the first row: below it the nearest keys are a (row 2), z (row 3) and "123" (row 4).
         model.Apply(Act(ActionKind.Down));
         Assert.Equal("a", model.Focus.Text);
         model.Apply(Act(ActionKind.Down));
         Assert.Equal("z", model.Focus.Text);
         model.Apply(Act(ActionKind.Down));
-        Assert.Equal(OskKeyKind.Done, model.Focus.Kind);
+        Assert.Equal(OskKeyKind.Layer, model.Focus.Kind);
 
-        // The way back keeps the column the focus came from, not the center of "Gotowe".
+        // The way back keeps the column the focus came from, not the center of "123".
         model.Apply(Act(ActionKind.Up));
         Assert.Equal("z", model.Focus.Text);
         model.Apply(Act(ActionKind.Up));
@@ -130,12 +274,14 @@ public class OskPanelTests
         Assert.Equal("t", model.Focus.Text);
         model.Apply(Act(ActionKind.Down));
         Assert.Equal("f", model.Focus.Text);
-        model.Apply(Act(ActionKind.Down));
-        Assert.Equal("c", model.Focus.Text);
 
-        // After a horizontal move the column is the new key's: v, and the way up lands on g, right above it.
-        model.Apply(Act(ActionKind.Right));
+        // The third row has "Usuń" after the letters, so it is wider and centered differently: v is the key nearest to the column of t.
+        model.Apply(Act(ActionKind.Down));
         Assert.Equal("v", model.Focus.Text);
+
+        // After a horizontal move the column is the new key's: b, and the way up lands on g, right above it.
+        model.Apply(Act(ActionKind.Right));
+        Assert.Equal("b", model.Focus.Text);
         model.Apply(Act(ActionKind.Up));
         Assert.Equal("g", model.Focus.Text);
     }
@@ -153,6 +299,7 @@ public class OskPanelTests
         Assert.Equal("w", step.Text);
         Assert.Null(step.Close);
         Assert.False(step.FocusChanged);
+        Assert.False(step.Delete);
         Assert.Equal("w", model.Focus.Text);
     }
 
@@ -160,15 +307,39 @@ public class OskPanelTests
     public void Ok_press_on_done_asks_to_close_with_done_and_types_nothing()
     {
         var model = new OskPanelModel();
-        for (var i = 0; i < 3; i++)
-        {
-            model.Apply(Act(ActionKind.Down));
-        }
+        Feed(model, DoneWalk);
 
         var step = model.Apply(Act(ActionKind.Ok));
 
         Assert.Equal(OskCloseKey.Done, step.Close);
         Assert.Null(step.Text);
+        Assert.False(step.Delete);
+    }
+
+    [Fact]
+    public void Ok_press_on_delete_deletes_and_types_nothing()
+    {
+        var model = FocusOn(key => key.Kind == OskKeyKind.Delete);
+
+        var step = model.Apply(Act(ActionKind.Ok));
+
+        Assert.True(step.Delete);
+        Assert.Null(step.Text);
+        Assert.Null(step.Close);
+        Assert.False(step.FocusChanged);
+        Assert.Equal(OskKeyKind.Delete, model.Focus.Kind);
+    }
+
+    [Fact]
+    public void Ok_press_on_space_types_one_space()
+    {
+        var model = FocusOn(key => key.Kind == OskKeyKind.Space);
+
+        var step = model.Apply(Act(ActionKind.Ok));
+
+        Assert.Equal(" ", step.Text);
+        Assert.False(step.Delete);
+        Assert.Null(step.Close);
     }
 
     [Fact]
@@ -197,6 +368,278 @@ public class OskPanelTests
         Assert.Equal("q", model.Focus.Text);
     }
 
+    // ── The "123" layer ──────────────────────────────────────────────────────
+
+    [Fact]
+    public void Ok_on_123_switches_to_the_symbols_and_the_focus_goes_to_abc_in_the_same_place_and_ok_on_abc_goes_back()
+    {
+        var model = new OskPanelModel();
+        var before = Feed(model, ActionKind.Down, ActionKind.Down, ActionKind.Down);
+        var layerKey = model.Focus;
+        Assert.True(before.FocusChanged);
+        Assert.Equal(OskKeyKind.Layer, layerKey.Kind);
+
+        var toSymbols = model.Apply(Act(ActionKind.Ok));
+
+        Assert.True(toSymbols.FocusChanged);
+        Assert.Null(toSymbols.Text);
+        Assert.Null(toSymbols.Close);
+        Assert.False(toSymbols.Delete);
+        Assert.Equal(OskLayer.Symbols, model.Layer);
+        Assert.Equal(OskLayer.Symbols, model.View.Layer);
+        Assert.Equal(OskKeyKind.Layer, model.Focus.Kind);
+        Assert.Equal(OskLayer.Symbols, model.Focus.Layer);
+        Assert.Equal((layerKey.Row, layerKey.Column, layerKey.CenterX), (model.Focus.Row, model.Focus.Column, model.Focus.CenterX));
+
+        var toLetters = model.Apply(Act(ActionKind.Ok));
+
+        Assert.True(toLetters.FocusChanged);
+        Assert.Equal(OskLayer.Letters, model.Layer);
+        Assert.Equal(layerKey, model.Focus);
+    }
+
+    [Fact]
+    public void Symbols_are_typed_and_have_no_variants_on_long_ok()
+    {
+        var model = new OskPanelModel();
+        Feed(model, ActionKind.Down, ActionKind.Down, ActionKind.Down, ActionKind.Ok, ActionKind.Up, ActionKind.Up, ActionKind.Up);
+        Assert.Equal("1", model.Focus.Text);
+
+        Assert.Equal("1", model.Apply(Act(ActionKind.Ok)).Text);
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Ok, ActionPhase.Long)));
+        Feed(model, ActionKind.Down);
+        Assert.Equal("@", model.Focus.Text);
+        Assert.Equal("@", model.Apply(Act(ActionKind.Ok)).Text);
+    }
+
+    [Fact]
+    public void Back_on_the_symbols_layer_asks_to_close_like_on_the_letters()
+    {
+        var model = new OskPanelModel();
+        Feed(model, ActionKind.Down, ActionKind.Down, ActionKind.Down, ActionKind.Ok);
+
+        Assert.Equal(OskCloseKey.Back, model.Apply(Act(ActionKind.Back)).Close);
+    }
+
+    // ── The variants row ─────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("a", new[] { "ą" })]
+    [InlineData("c", new[] { "ć" })]
+    [InlineData("e", new[] { "ę" })]
+    [InlineData("l", new[] { "ł" })]
+    [InlineData("n", new[] { "ń" })]
+    [InlineData("o", new[] { "ó" })]
+    [InlineData("s", new[] { "ś" })]
+    [InlineData("z", new[] { "ź", "ż" })]
+    public void Long_ok_on_a_letter_opens_its_variants_row_without_typing_with_the_focus_on_the_first_variant(string letter, string[] variants)
+    {
+        var model = FocusOnLetter(letter);
+        var source = model.Focus;
+
+        var step = model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+
+        Assert.Null(step.Text);
+        Assert.Null(step.Close);
+        Assert.False(step.Delete);
+        Assert.True(step.FocusChanged);
+        var view = model.View;
+        Assert.True(view.VariantsOpen);
+        Assert.Equal(variants, view.Variants.Select(key => key.Text));
+        Assert.Equal(source, view.Source);
+        Assert.Equal(view.Variants[0], view.Focus);
+        Assert.Equal(view.Variants[0], model.Focus);
+        Assert.All(view.Variants, key => Assert.Equal(OskKeyKind.Variant, key.Kind));
+        for (var i = 0; i < variants.Length; i++)
+        {
+            // Every variant stands in the column of its source, the next ones a key step to the right.
+            Assert.Equal(source.CenterX + (i * (OskPanelModel.KeyWidth + OskPanelModel.KeyGap)), view.Variants[i].CenterX, 6);
+            Assert.Equal((OskPanelModel.VariantsRow, i), (view.Variants[i].Row, view.Variants[i].Column));
+        }
+    }
+
+    [Theory]
+    [InlineData("a", "ą")]
+    [InlineData("c", "ć")]
+    [InlineData("e", "ę")]
+    [InlineData("l", "ł")]
+    [InlineData("n", "ń")]
+    [InlineData("o", "ó")]
+    [InlineData("s", "ś")]
+    [InlineData("z", "ź")]
+    public void Ok_in_the_row_types_the_variant_closes_the_row_and_puts_the_focus_back_on_the_base_key(string letter, string variant)
+    {
+        var model = FocusOnLetter(letter);
+        var source = model.Focus;
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+
+        var step = model.Apply(Act(ActionKind.Ok));
+
+        Assert.Equal(variant, step.Text);
+        Assert.Null(step.Close);
+        Assert.True(step.FocusChanged);
+        Assert.False(model.View.VariantsOpen);
+        Assert.Null(model.View.Source);
+        Assert.Equal(source, model.Focus);
+    }
+
+    [Fact]
+    public void The_second_variant_of_z_is_reached_with_right_and_typed_with_ok()
+    {
+        var model = FocusOnLetter("z");
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+
+        Assert.True(model.Apply(Act(ActionKind.Right)).FocusChanged);
+        Assert.Equal("ż", model.Focus.Text);
+        Assert.False(model.Apply(Act(ActionKind.Right)).FocusChanged);
+        Assert.Equal("ż", model.Apply(Act(ActionKind.Ok)).Text);
+        Assert.Equal("z", model.Focus.Text);
+    }
+
+    [Fact]
+    public void In_the_row_only_left_and_right_move_and_the_ends_stay()
+    {
+        var model = FocusOnLetter("z");
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Left)));
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Up)));
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Down)));
+        Assert.Equal("ź", model.Focus.Text);
+        Assert.True(model.View.VariantsOpen);
+    }
+
+    [Fact]
+    public void Back_in_the_row_closes_it_without_typing_without_a_close_request_and_with_the_focus_on_the_base_key()
+    {
+        var model = FocusOnLetter("e");
+        var source = model.Focus;
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+
+        var step = model.Apply(Act(ActionKind.Back));
+
+        Assert.Null(step.Close);
+        Assert.Null(step.Text);
+        Assert.False(step.Delete);
+        Assert.True(step.FocusChanged);
+        Assert.False(model.View.VariantsOpen);
+        Assert.Equal(source, model.Focus);
+
+        // Now there is no row, so the next Back asks to close the keyboard.
+        Assert.Equal(OskCloseKey.Back, model.Apply(Act(ActionKind.Back)).Close);
+    }
+
+    [Fact]
+    public void Long_ok_on_a_key_without_variants_types_nothing_and_opens_nothing()
+    {
+        var keys = OskPanelModel.Rows.SelectMany(row => row).Where(key => !key.HasVariants).ToList();
+
+        Assert.Contains(keys, key => key.Kind == OskKeyKind.Letter);
+        Assert.Contains(keys, key => key.Kind == OskKeyKind.Delete);
+        Assert.Contains(keys, key => key.Kind == OskKeyKind.Space);
+        Assert.Contains(keys, key => key.Kind == OskKeyKind.Layer);
+        Assert.Contains(keys, key => key.Kind == OskKeyKind.Done);
+        foreach (var key in keys)
+        {
+            var model = FocusOn(candidate => candidate == key);
+
+            var step = model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+
+            Assert.Equal(OskStep.Nothing, step);
+            Assert.False(model.View.VariantsOpen);
+            Assert.Equal(key, model.Focus);
+        }
+    }
+
+    [Fact]
+    public void Long_ok_inside_the_row_does_nothing()
+    {
+        var model = FocusOnLetter("a");
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+        var view = model.View;
+
+        var step = model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+
+        Assert.Equal(OskStep.Nothing, step);
+        Assert.Equal(view, model.View);
+    }
+
+    [Fact]
+    public void Ok_repeat_never_opens_the_row_and_the_letter_is_never_typed_by_the_long_press()
+    {
+        var model = FocusOnLetter("a");
+
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Ok, ActionPhase.Repeat)));
+        Assert.Null(model.Apply(Act(ActionKind.Ok, ActionPhase.Long)).Text);
+    }
+
+    // ── The path of the live check (tools/check-osk-netflix.ps1, step 4b) ────
+
+    /// <summary>
+    /// The keys the live check sends, from the focus on <c>q</c> after <c>zqzq</c> is typed: "1" through the "123" layer, back to the letters, a z that is deleted,
+    /// a space, and the variant ą of a with long OK. The expected text is the field after each part.
+    /// </summary>
+    [Fact]
+    public void The_path_of_the_live_check_types_1_space_and_the_polish_letter_through_123_delete_space_and_long_ok()
+    {
+        var model = new OskPanelModel();
+        var field = "zqzq";
+
+        string Run(params (ActionKind Kind, ActionPhase Phase)[] keys)
+        {
+            foreach (var (kind, phase) in keys)
+            {
+                var step = model.Apply(Act(kind, phase));
+                if (step.Text is { } text)
+                {
+                    field += text;
+                }
+
+                if (step.Delete)
+                {
+                    field = field[..^1];
+                }
+            }
+
+            return field;
+        }
+
+        static (ActionKind, ActionPhase) K(ActionKind kind, ActionPhase phase = ActionPhase.Press) => (kind, phase);
+        static (ActionKind, ActionPhase)[] Times(int count, ActionKind kind) => Enumerable.Repeat(K(kind), count).ToArray();
+
+        // 1: down x3, OK (123), up x3, OK.
+        Run([.. Times(3, ActionKind.Down), K(ActionKind.Ok)]);
+        Assert.Equal(OskLayer.Symbols, model.Layer);
+        Assert.Equal("zqzq", field);
+        Assert.Equal("zqzq1", Run([.. Times(3, ActionKind.Up), K(ActionKind.Ok)]));
+
+        // Back to the letters: down x3, OK (abc); z: up, OK.
+        Run([.. Times(3, ActionKind.Down), K(ActionKind.Ok)]);
+        Assert.Equal(OskLayer.Letters, model.Layer);
+        Assert.Equal("zqzq1z", Run(K(ActionKind.Up), K(ActionKind.Ok)));
+
+        // Usuń: right x7, OK; Spacja: down, left, OK.
+        Assert.Equal("zqzq1", Run([.. Times(7, ActionKind.Right), K(ActionKind.Ok)]));
+        Assert.Equal("zqzq1 ", Run(K(ActionKind.Down), K(ActionKind.Left), K(ActionKind.Ok)));
+
+        // ą: left, up, up, long OK, OK.
+        Assert.Equal("zqzq1 ", Run(K(ActionKind.Left), K(ActionKind.Up), K(ActionKind.Up), K(ActionKind.Ok, ActionPhase.Long)));
+        Assert.True(model.View.VariantsOpen);
+        Assert.Equal("zqzq1 ą", Run(K(ActionKind.Ok)));
+        Assert.False(model.View.VariantsOpen);
+    }
+
+    [Fact]
+    public void The_path_of_the_live_check_to_done_from_q_is_down_three_right_two_ok()
+    {
+        var model = new OskPanelModel();
+
+        Feed(model, DoneWalk);
+
+        Assert.Equal(OskKeyKind.Done, model.Focus.Kind);
+        Assert.Equal(OskCloseKey.Done, model.Apply(Act(ActionKind.Ok)).Close);
+    }
+
     // ── Controller: which Actions the panel takes ────────────────────────────
 
     [Fact]
@@ -221,6 +664,7 @@ public class OskPanelTests
         Assert.False(delivery.Applied);
         Assert.Equal(OskDropReasons.StaleShowId, delivery.DropReason);
         Assert.Null(delivery.Step.Text);
+        Assert.False(delivery.Step.Delete);
     }
 
     [Fact]
@@ -264,6 +708,41 @@ public class OskPanelTests
         panel.Show(2);
 
         Assert.Equal("q", Label(panel.Focus));
+    }
+
+    [Fact]
+    public void Every_show_starts_on_the_letters_layer_without_a_variants_row_and_the_view_says_what_is_drawn()
+    {
+        var panel = new OskPanelController();
+        panel.Show(1);
+        panel.Deliver(1, Act(ActionKind.Down), nowMs: 1000);
+        panel.Deliver(1, Act(ActionKind.Ok, ActionPhase.Long), nowMs: 1000);
+        Assert.True(panel.View.VariantsOpen);
+        Assert.Equal("ą", panel.View.Focus.Text);
+
+        panel.Show(2);
+
+        Assert.Equal(OskLayer.Letters, panel.View.Layer);
+        Assert.False(panel.View.VariantsOpen);
+        Assert.Equal("q", panel.View.Focus.Text);
+    }
+
+    [Fact]
+    public void A_deletion_is_judged_like_a_character_by_show_id_and_age()
+    {
+        var panel = new OskPanelController();
+        panel.Show(1);
+        foreach (var key in new[] { ActionKind.Down, ActionKind.Down, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right })
+        {
+            panel.Deliver(1, Act(key), nowMs: 1000);
+        }
+
+        Assert.Equal(OskKeyKind.Delete, panel.Focus.Kind);
+        Assert.False(panel.Deliver(2, Act(ActionKind.Ok), nowMs: 1000).Step.Delete);
+        Assert.False(panel.Deliver(1, Act(ActionKind.Ok, ts: 1000), nowMs: 1000 + ActionAge.MaxMs + 1).Step.Delete);
+        Assert.True(panel.Deliver(1, Act(ActionKind.Ok), nowMs: 1000).Step.Delete);
+        panel.Hide(1);
+        Assert.False(panel.Deliver(1, Act(ActionKind.Ok), nowMs: 1000).Step.Delete);
     }
 
     // ── ActionAge ────────────────────────────────────────────────────────────

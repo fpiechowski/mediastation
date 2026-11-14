@@ -28,7 +28,17 @@
                 Padding="{StaticResource OskPanelPadding}"
                 Width="{StaticResource OskPanelWidth}"
                 Height="{StaticResource OskPanelHeight}">
-            <StackPanel x:Name="Rows" Orientation="Vertical" />
+            <!-- The variants row (osk-variants-row) is the first child, above the rows of the layer, hidden until a long OK opens it (AD-9: part of the panel, no popup). -->
+            <StackPanel x:Name="Rows" Orientation="Vertical">
+                <Border x:Name="VariantsHost"
+                        Visibility="Collapsed"
+                        BorderBrush="{StaticResource OskLine}"
+                        BorderThickness="{StaticResource OskSeparatorThickness}"
+                        Padding="{StaticResource OskVariantsPadding}"
+                        Margin="{StaticResource OskVariantsMargin}">
+                    <Canvas x:Name="VariantsCanvas" Height="{StaticResource OskKeyHeight}" />
+                </Border>
+            </StackPanel>
         </Border>
     </Viewbox>
 </Window>

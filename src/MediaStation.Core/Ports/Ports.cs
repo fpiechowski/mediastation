@@ -75,6 +75,13 @@ public interface IWebTextSink
 {
     /// <summary>Inserts <paramref name="text"/> at the caret of the focused field of the app's page; a missing session or channel is a <c>warn</c> without the text.</summary>
     void InsertText(string appId, string text);
+
+    /// <summary>
+    /// Deletes the character before the caret of the focused field of the app's page ("Usuń", AD-1, AD-9): a <c>Backspace</c> key pair through CDP
+    /// <c>Input.dispatchKeyEvent</c>, started synchronously like <see cref="InsertText"/> so the order of characters and deletions is the order of calls. Only the
+    /// code of the keyboard window calls it. A missing session or channel and a failed send are a <c>warn</c> without any text.
+    /// </summary>
+    void DeleteBackward(string appId);
 }
 
 /// <summary>

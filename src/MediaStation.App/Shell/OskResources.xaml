@@ -1,9 +1,11 @@
 <!--
-  Tokens of the on-screen keyboard window (AD-9, ticket 8.4): the one place of the panel's colors, sizes and font. The values are the ones of the
+  Tokens of the on-screen keyboard window (AD-9, tickets 8.4 and 8.5): the one place of the panel's colors, sizes and font. The values are the ones of the
   frontmatter of DESIGN.md (colors, rounded, spacing, typography, components.button) in stage pixels (the 1920x1080 stage of the shell, scaled like
   fitStage does), and a test pins them to that frontmatter. Colors are #AARRGGBB. The key and panel sizes that DESIGN.md does not name come from the
-  mockup mockups/key-netflix-search-osk.html (key 128 wide, "Gotowe" 260 wide, icon 30). No other file of the window holds a color or a size.
-  The check icon is Material Symbols Rounded (Apache 2.0, Resources/Fonts/MaterialSymbols-LICENSE-Apache-2.0.txt), weight 500, 960-unit viewBox.
+  mockup mockups/key-netflix-search-osk.html (key 128 wide, "Usuń" and "123" 200, "Spacja" 904, "Gotowe" 260, icon 30, variants row 86). No other file of the
+  window holds a color or a size.
+  The check icon is Material Symbols Rounded (Apache 2.0, Resources/Fonts/MaterialSymbols-LICENSE-Apache-2.0.txt), weight 500, 960-unit viewBox. The backspace
+  and space_bar icons are the outlines of the mockup (24-unit viewBox, stroke, Material Symbols Rounded style).
 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -13,11 +15,17 @@
   <Color x:Key="OskSurfaceColor">#FF1E2024</Color>
   <Color x:Key="OskKeyColor">#FF26292E</Color>
   <Color x:Key="OskTextColor">#FFFFFFFF</Color>
+  <Color x:Key="OskText2Color">#FFC4C7CC</Color>
+  <Color x:Key="OskText3Color">#FF9AA0A6</Color>
+  <Color x:Key="OskLineColor">#FF33363C</Color>
   <Color x:Key="OskFocusColor">#FFFFFFFF</Color>
   <Color x:Key="OskFocusInkColor">#FF0F1012</Color>
   <SolidColorBrush x:Key="OskSurface" Color="{StaticResource OskSurfaceColor}" />
   <SolidColorBrush x:Key="OskKey" Color="{StaticResource OskKeyColor}" />
   <SolidColorBrush x:Key="OskText" Color="{StaticResource OskTextColor}" />
+  <SolidColorBrush x:Key="OskText2" Color="{StaticResource OskText2Color}" />
+  <SolidColorBrush x:Key="OskText3" Color="{StaticResource OskText3Color}" />
+  <SolidColorBrush x:Key="OskLine" Color="{StaticResource OskLineColor}" />
   <SolidColorBrush x:Key="OskFocus" Color="{StaticResource OskFocusColor}" />
   <SolidColorBrush x:Key="OskFocusInk" Color="{StaticResource OskFocusInkColor}" />
 
@@ -34,15 +42,29 @@
   <Thickness x:Key="OskRowGap">0,0,0,12</Thickness>
   <Thickness x:Key="OskKeyGapMargin">6,0,6,0</Thickness>
 
-  <!-- components.button.height, mockup key sizes; the panel height is padding + 4 rows + 3 gaps of the mockup (4 rows: ticket 8.4 draws the letters and "Gotowe") -->
+  <!-- components.button.height, mockup key sizes; the panel height is padding + 4 rows + 3 gaps of the mockup (both layers have 4 rows) -->
   <sys:Double x:Key="OskKeyHeight">56</sys:Double>
   <sys:Double x:Key="OskKeyWidth">128</sys:Double>
+  <sys:Double x:Key="OskActionKeyWidth">200</sys:Double>
+  <sys:Double x:Key="OskSpaceKeyWidth">904</sys:Double>
   <sys:Double x:Key="OskDoneKeyWidth">260</sys:Double>
   <sys:Double x:Key="OskPanelWidth">1696</sys:Double>
   <sys:Double x:Key="OskPanelHeight">332</sys:Double>
   <sys:Double x:Key="OskIconSize">30</sys:Double>
   <sys:Double x:Key="OskIconViewBox">960</sys:Double>
+  <sys:Double x:Key="OskStrokeIconViewBox">24</sys:Double>
+  <sys:Double x:Key="OskStrokeIconThickness">2.2</sys:Double>
   <Thickness x:Key="OskIconGap">0,0,12,0</Thickness>
+
+  <!-- the variants row (mockup .row.variants): a key row, 12 of padding, a 2 separator in line, 4 of margin and the 12 gap of the rows; the window grows by its height -->
+  <sys:Double x:Key="OskVariantsRowHeight">86</sys:Double>
+  <Thickness x:Key="OskVariantsPadding">0,0,0,12</Thickness>
+  <Thickness x:Key="OskVariantsMargin">0,0,0,16</Thickness>
+  <Thickness x:Key="OskSeparatorThickness">0,0,0,2</Thickness>
+
+  <!-- the variants mark (mockup .key.var::after): a dot in the top right corner -->
+  <sys:Double x:Key="OskVariantMarkSize">7</sys:Double>
+  <Thickness x:Key="OskVariantMarkMargin">0,10,18,0</Thickness>
 
   <!-- typography.tab (letters) and typography.button (special keys); weight 500 -->
   <FontFamily x:Key="OskFontFamily">pack://application:,,,/Resources/Fonts/#Roboto Flex</FontFamily>
@@ -58,7 +80,12 @@
     </PathGeometry.Transform>
   </PathGeometry>
 
-  <!-- keys: a pill on surface-2; the focused one is the focus-pill (components.focus-pill): focus fill, focus-ink text and icon, no scale -->
+  <!-- backspace and space_bar, the outlines of the mockup (24-unit viewBox), drawn with a stroke -->
+  <PathGeometry x:Key="OskIconBackspace"
+                Figures="M8.6,5.5 H19.5 a2,2 0 0 1 2,2 v9 a2,2 0 0 1 -2,2 H8.6 a2,2 0 0 1 -1.6,-0.8 L2.8,12 l4.2,-5.7 a2,2 0 0 1 1.6,-0.8 z M11.5,9.5 l5,5 M16.5,9.5 l-5,5" />
+  <PathGeometry x:Key="OskIconSpace" Figures="M4.5,10 v4.5 h15 V10" />
+
+  <!-- keys: a pill on surface-2; the focused one is the focus-pill (components.focus-pill): focus fill, focus-ink text and icon, no scale; the key a variants row came from is pressed (line) -->
   <Style x:Key="OskKeyStyle" TargetType="Border">
     <Setter Property="Background" Value="{StaticResource OskKey}" />
     <Setter Property="CornerRadius" Value="{StaticResource OskKeyRadius}" />
@@ -68,6 +95,9 @@
   </Style>
   <Style x:Key="OskKeyFocusedStyle" TargetType="Border" BasedOn="{StaticResource OskKeyStyle}">
     <Setter Property="Background" Value="{StaticResource OskFocus}" />
+  </Style>
+  <Style x:Key="OskKeySourceStyle" TargetType="Border" BasedOn="{StaticResource OskKeyStyle}">
+    <Setter Property="Background" Value="{StaticResource OskLine}" />
   </Style>
 
   <Style x:Key="OskLabelStyle" TargetType="TextBlock">
@@ -88,11 +118,43 @@
   <Style x:Key="OskSpecialLabelFocusedStyle" TargetType="TextBlock" BasedOn="{StaticResource OskLabelFocusedStyle}">
     <Setter Property="FontSize" Value="{StaticResource OskSpecialFontSize}" />
   </Style>
+  <!-- "Spacja" is text-2 in rest (mockup .key.space) -->
+  <Style x:Key="OskMutedLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource OskSpecialLabelStyle}">
+    <Setter Property="Foreground" Value="{StaticResource OskText2}" />
+  </Style>
+
   <Style x:Key="OskIconStyle" TargetType="Path">
-    <Setter Property="Data" Value="{StaticResource OskIconCheck}" />
     <Setter Property="Fill" Value="{StaticResource OskText}" />
   </Style>
   <Style x:Key="OskIconFocusedStyle" TargetType="Path" BasedOn="{StaticResource OskIconStyle}">
+    <Setter Property="Fill" Value="{StaticResource OskFocusInk}" />
+  </Style>
+  <Style x:Key="OskStrokeIconStyle" TargetType="Path">
+    <Setter Property="Fill" Value="{x:Null}" />
+    <Setter Property="Stroke" Value="{StaticResource OskText}" />
+    <Setter Property="StrokeThickness" Value="{StaticResource OskStrokeIconThickness}" />
+    <Setter Property="StrokeLineJoin" Value="Round" />
+    <Setter Property="StrokeStartLineCap" Value="Round" />
+    <Setter Property="StrokeEndLineCap" Value="Round" />
+  </Style>
+  <Style x:Key="OskStrokeIconFocusedStyle" TargetType="Path" BasedOn="{StaticResource OskStrokeIconStyle}">
+    <Setter Property="Stroke" Value="{StaticResource OskFocusInk}" />
+  </Style>
+  <Style x:Key="OskStrokeIconMutedStyle" TargetType="Path" BasedOn="{StaticResource OskStrokeIconStyle}">
+    <Setter Property="Stroke" Value="{StaticResource OskText2}" />
+  </Style>
+
+  <!-- the variants mark: text-3 in rest, focus-ink on the focus-pill (mockup .key.var::after, .key.var.focus::after) -->
+  <Style x:Key="OskVariantMarkStyle" TargetType="Ellipse">
+    <Setter Property="Width" Value="{StaticResource OskVariantMarkSize}" />
+    <Setter Property="Height" Value="{StaticResource OskVariantMarkSize}" />
+    <Setter Property="Fill" Value="{StaticResource OskText3}" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="Margin" Value="{StaticResource OskVariantMarkMargin}" />
+    <Setter Property="Focusable" Value="False" />
+  </Style>
+  <Style x:Key="OskVariantMarkFocusedStyle" TargetType="Ellipse" BasedOn="{StaticResource OskVariantMarkStyle}">
     <Setter Property="Fill" Value="{StaticResource OskFocusInk}" />
   </Style>
 </ResourceDictionary>

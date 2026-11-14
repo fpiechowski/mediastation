@@ -1,9 +1,10 @@
 <#
 .SYNOPSIS
-    Ticket 8.4 check (AD-8, AD-9, AD-14; DW-222): the on-screen keyboard window of the product over the search field of Netflix, measured on the
+    Tickets 8.4 and 8.5 check (AD-1, AD-8, AD-9, AD-14; DW-222): the on-screen keyboard window of the product over the search field of Netflix, measured on the
     real window: M1 the panel is the window under the pointer at 5 points, M2 it never takes the foreground or the page's focus, M3 letters of the
-    D-pad reach the field in 3 s, M4 pointer moves and clicks over it activate nothing and type nothing, M6 Home at least 3 times closes it and
-    OK on the field opens it again. Live, on this machine, on a copy of the Netflix profile.
+    D-pad reach the field in 3 s, M4 pointer moves and clicks over it activate nothing and type nothing, step 4b a word with a digit, a space and a Polish
+    letter through the "123" layer, "Usun", "Spacja" and long OK, M6 Home at least 3 times closes it and OK on the field opens it again. Live, on this
+    machine, on a copy of the Netflix profile.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. Same set-up as tools/check-netflix-dpad.ps1: the published app is copied to %TEMP% and runs a throwaway web tile
@@ -22,10 +23,13 @@
          the evidence). M1, M2 (foreground and `document.hasFocus()` and the field's focus unchanged, `input-active` and no ring), screenshot `osk-open.png`.
       3. M3: a marker of 4 letters with the D-pad (arrows and OK): after each OK `/search?q=` holds the letters so far within 3 s, no key of the page.
       4. M4: five clicks and moves of the pointer over the panel: the foreground, the field, the address and the `oskWindowActivated` count stay.
+      4b. the word (ticket 8.5): from the first letter `1` through "123" (the symbols layer, back with "abc"), a `z` that "Usun" deletes, "Spacja" and the
+         variant of `a` with a long OK; `/search?q=` is compared on the page after each part (the text is never printed, logged or put in the evidence),
+         the long OK types nothing until OK picks the variant, and the Polish letter is nowhere in the app log.
       5. Back closes it (`oskClosed back`, `osk{false}` delivered, window hidden, field blurred).
       6. M6: Home 3 times with the panel open: the shell on top, `oskClosed exit`, `osk{false}` delivered, the window hidden; OK on the tile brings the page
          back with the foreground on Edge, and the way back to the field and OK opens it again.
-      7. results: /search?q=<letter>, the panel opens by OK on the field; "Gotowe" (down 3, OK) closes it with the ring on the first result and the field
+      7. results: /search?q=<letter>, the panel opens by OK on the field; "Gotowe" (down 3, right 2, OK) closes it with the ring on the first result and the field
          blurred; again, Back closes it the same way.
       8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex, the marker is nowhere in the app log or the evidence.
 
@@ -71,6 +75,8 @@ $Marker = 'zqzq'
 $MarkerWalk = @(@('down', 'down', 'ok'), @('up', 'up', 'ok'), @('down', 'down', 'ok'), @('up', 'up', 'ok'))
 # Longer than the 3 s of the ticket by nothing: the typed letter must show in the address within this.
 $TypeSeconds = 3
+# Ticket 8.5: the Polish letter is built from its code point so the script file holds no non-ASCII text; it must be in the field and nowhere in a log.
+$PolishA = [string][char]0x0105
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $ExcludedProfileDirs = @('Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache')
 
@@ -193,6 +199,7 @@ if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction Silent
 if ((Split-Path -Leaf $profileDir) -ne 'netflix-osk-check' -or $profileDir -ieq $sourceProfile) { throw "Refusing to use profile $profileDir." }
 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$LongPressMs = if ($null -ne $inputConfig.timing -and $null -ne $inputConfig.timing.longPressMs) { [int]$inputConfig.timing.longPressMs } else { 600 }
 $vks = @{}
 foreach ($kind in 'left', 'right', 'up', 'down', 'ok', 'home', 'back') {
     $vks[$kind] = Get-KeyCode -Kind $kind
@@ -231,21 +238,47 @@ function Get-OskPageState {
     return [pscustomobject]@{ hasFocus = $facts.hasFocus; visibility = $facts.visibility; onSearch = $facts.onSearch; queryLength = $facts.query; activeIsField = $state.activeIsField; ringCount = $state.ringCount; focusin = $state.focusin; style = $fieldStyle; state = $state }
 }
 
+function ConvertTo-JsString {
+    # A JavaScript string literal of only \uXXXX escapes, so a space or a Polish letter survives the expression and the script holds no such text.
+    param([string]$Text)
+    return "'" + ((@($Text.ToCharArray()) | ForEach-Object { '\u{0:x4}' -f [int]$_ }) -join '') + "'"
+}
+
 function Test-QueryIs {
-    # The typed letters compared on the page: the text never leaves it.
+    # The typed text compared on the page: the text never leaves it.
     param([string]$Expected)
-    return (Invoke-PageEvaluate -Expression "new URLSearchParams(location.search).get('q')==='$Expected'") -eq $true
+    return (Invoke-PageEvaluate -Expression ("new URLSearchParams(location.search).get('q')===" + (ConvertTo-JsString -Text $Expected))) -eq $true
 }
 
 function Press-OskKey {
-    # One key while the panel is open: one new `oskActionApplied` (no Event reaches the page). Returns the new entry.
-    param([string]$Key, [string]$Step)
+    # One key while the panel is open: one new `oskActionApplied` (no Event reaches the page). Returns the new entry. -Long holds OK past the long-press
+    # threshold of input.json: the product sends one `long` Action, and releasing the key after it sends nothing more.
+    param([string]$Key, [string]$Step, [switch]$Long)
     $before = Get-Count -App $app -Msg 'oskActionApplied'
-    Note "injected $Key, $Step"
-    Send-Key -Vk $vks[$Key]
+    Note "injected $Key$(if ($Long) { ' (long)' }), $Step"
+    if ($Long) { Send-Key -Vk $vks[$Key] -HoldMs ($LongPressMs + 300) } else { Send-Key -Vk $vks[$Key] }
     if (-not (Wait-For -Seconds 3 -Condition { (Get-Count -App $app -Msg 'oskActionApplied') -gt $before })) { Problem "${Step}: no oskActionApplied within 3 s of $Key"; return $null }
     Start-Sleep -Milliseconds 120
     return @(Get-RunEntries -ProcessId $app.Id -Msg 'oskActionApplied' | Select-Object -Skip $before)[0]
+}
+
+function Invoke-OskWalk {
+    # The keys of a walk, one `oskActionApplied` each. An item is a key name, or `long-ok`; the entry of the last key is returned.
+    param([string[]]$Keys, [string]$Step)
+    $last = $null
+    foreach ($item in $Keys) {
+        $last = if ($item -ceq 'long-ok') { Press-OskKey -Key 'ok' -Step $Step -Long } else { Press-OskKey -Key $item -Step $Step }
+    }
+    return $last
+}
+
+function Assert-Field {
+    # What the field holds, judged on the page within 3 s; the expected text is never printed or written, only its length and whether it matched.
+    param([string]$Expected, [string]$Step)
+    $seen = Wait-For -Seconds $TypeSeconds -Condition { Test-QueryIs -Expected $Expected }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-field"; length = $Expected.Length; matched = $seen })
+    Note ("{0}: the field holds the expected {1} characters: {2}" -f $Step, $Expected.Length, $seen)
+    if (-not $seen) { Problem "${Step}: /search?q= does not hold the expected text within $TypeSeconds s" }
 }
 
 function Get-PageKeydown { return [int](Get-PageFacts).keydown }
@@ -490,6 +523,60 @@ try {
     Assert-M2 -Step 'pointer' -FrontBefore $frontBefore -PageBefore $pageBefore
     if (-not (Get-OskState).open) { Problem 'M4: the keyboard closed under the pointer' }
 
+    # 4b. The word: a digit through "123", "Usun", "Spacja", a Polish letter with long OK.
+    Enter-Step -Id '4b' -Title 'a digit, a space and a Polish letter (123, Usun, Spacja, long OK)'
+    # The focus is on q after step 3 and the pointer only hovers, but a known place is the start of every walk: up to the first row, left to q.
+    [void](Invoke-OskWalk -Keys (@('up') * 3 + @('left') * 10) -Step 'word-start')
+    $word = $Marker
+    $activatedBefore = Get-Count -App $app -Msg 'oskWindowActivated'
+    $keydownBefore = Get-PageKeydown
+    # 1: down x3 is "123", OK switches the layer and types nothing; up x3 is the digit 1.
+    $entry = Invoke-OskWalk -Keys (@('down') * 3 + @('ok')) -Step 'word-123'
+    if ($null -ne $entry -and ($entry.data.typed -ne $false -or $entry.data.deleted -ne $false -or $entry.data.focusChanged -ne $true)) { Problem 'word-123: OK on "123" typed, deleted or did not move the focus' }
+    Assert-Field -Expected $word -Step 'word-123'
+    Save-Evidence -Stage 'osk-symbols' -Window $window
+    $entry = Invoke-OskWalk -Keys (@('up') * 3 + @('ok')) -Step 'word-digit'
+    if ($null -ne $entry -and $entry.data.typed -ne $true) { Problem 'word-digit: OK on the digit typed nothing' }
+    $word += '1'
+    Assert-Field -Expected $word -Step 'word-digit'
+    # Back to the letters with "abc" (down x3, OK), then z: up, OK. The next part deletes it again.
+    [void](Invoke-OskWalk -Keys (@('down') * 3 + @('ok')) -Step 'word-abc')
+    $entry = Invoke-OskWalk -Keys @('up', 'ok') -Step 'word-z'
+    if ($null -ne $entry -and $entry.data.typed -ne $true) { Problem 'word-z: OK on z typed nothing' }
+    Assert-Field -Expected ($word + 'z') -Step 'word-z'
+    # "Usun": right x7, OK deletes the z and types nothing.
+    $entry = Invoke-OskWalk -Keys (@('right') * 7 + @('ok')) -Step 'word-delete'
+    if ($null -ne $entry -and ($entry.data.deleted -ne $true -or $entry.data.typed -ne $false)) { Problem 'word-delete: OK on "Usun" did not delete, or typed' }
+    Assert-Field -Expected $word -Step 'word-delete'
+    # "Spacja": down, left, OK.
+    $entry = Invoke-OskWalk -Keys @('down', 'left', 'ok') -Step 'word-space'
+    if ($null -ne $entry -and $entry.data.typed -ne $true) { Problem 'word-space: OK on "Spacja" typed nothing' }
+    $word += ' '
+    Assert-Field -Expected $word -Step 'word-space'
+    # The Polish letter: left, up, up to a; long OK opens the variants row and types nothing; OK types the variant and closes the row.
+    [void](Invoke-OskWalk -Keys @('left', 'up', 'up') -Step 'word-a')
+    $entry = Invoke-OskWalk -Keys @('long-ok') -Step 'word-long'
+    if ($null -ne $entry -and ($entry.data.typed -ne $false -or $entry.data.focusChanged -ne $true -or $null -ne $entry.data.close)) { Problem 'word-long: long OK on a typed, asked to close, or did not move the focus to the first variant' }
+    Start-Sleep -Milliseconds 400
+    if (-not (Test-QueryIs -Expected $word)) { Problem 'word-long: the field changed after the long OK, so the base letter or the variant was typed too early' }
+    Save-Evidence -Stage 'osk-variants' -Window $window
+    $entry = Invoke-OskWalk -Keys @('ok') -Step 'word-variant'
+    if ($null -ne $entry -and $entry.data.typed -ne $true) { Problem 'word-variant: OK on the variant typed nothing' }
+    $word += $PolishA
+    Assert-Field -Expected $word -Step 'word-variant'
+    if (-not (Get-OskState).open) { Problem 'word: the keyboard closed while the word was typed' }
+    if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBefore) { Problem 'word: the keyboard window reported an activation while the word was typed' }
+    # "Usun" is a real Backspace key event in the field (AD-1, CDP Input.dispatchKeyEvent), so the page sees exactly that one keydown and no other.
+    $wordFacts = Get-PageFacts
+    $wordKeys = @($wordFacts.keys)
+    if ([int]$wordFacts.keydown -ne ($keydownBefore + 1) -or $wordKeys.Count -lt 1) { Problem "word: the page saw keydown x$($wordFacts.keydown), expected only the one Backspace of Usun" }
+    elseif ($wordKeys[-1].k -cne 'Backspace' -or $wordKeys[-1].f -ne $true) { Problem 'word: the one keydown the page saw is not a Backspace in the field' }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'word-keydown'; keydown = $wordFacts.keydown; breakdown = (Get-KeysBreakdown -Keys $wordKeys) })
+    Assert-M2 -Step 'word' -FrontBefore $frontBefore -PageBefore $pageBefore
+    # The Backspace is accounted for; a fresh recorder keeps it from counting against the silence checks that follow.
+    [void](Install-Recorder)
+    Save-Evidence -Stage 'osk-word' -Window $window
+
     # 5. Back closes it.
     Enter-Step -Id '5' -Title 'Back closes the keyboard'
     $closedBefore = Get-Count -App $app -Msg 'oskClosed'
@@ -536,7 +623,7 @@ try {
 
     # 7. Results: "Gotowe" and Back close the keyboard with the ring on the results.
     Enter-Step -Id '7' -Title 'Gotowe and Back with results'
-    foreach ($closing in @(@{ name = 'done'; keys = @('down', 'down', 'down', 'ok'); reason = 'done' }, @{ name = 'back'; keys = @('back'); reason = 'back' })) {
+    foreach ($closing in @(@{ name = 'done'; keys = @('down', 'down', 'down', 'right', 'right', 'ok'); reason = 'done' }, @{ name = 'back'; keys = @('back'); reason = 'back' })) {
         $label = "results-$($closing.name)"
         Open-Address -Path "/search?q=$ProbeLetter" -Step $label
         if (-not (Wait-For -Seconds 20 -Condition { try { Confirm-Recorder; $probe = Get-State; $probe.onSearch -eq $true -and $probe.galleryCards -gt 0 } catch { $false } })) { Stop-NotApplicable "no results of /search within 20 s on $label" }
@@ -603,7 +690,11 @@ if ($runIds.Count -gt 0) {
     # The text the check typed, in the log of the app and in the evidence: the page compared it, nothing may have copied it.
     $log = ($lines -join "`n")
     if ($log.Contains($Marker)) { Problem 'the typed marker is in the app log' }
+    # The Polish letter, as the character and as the \u escape a JSON log writes it (ticket 8.5, R7).
+    if ($log.Contains($PolishA) -or $log -match '\\u0105' -or $log -match '\\u0104') { Problem 'the Polish letter of the word is in the app log' }
     if ([System.IO.File]::ReadAllText($evidenceJsonl).Contains($Marker)) { Problem 'the typed marker is in the evidence' }
+    $evidenceText = [System.IO.File]::ReadAllText($evidenceJsonl)
+    if ($evidenceText.Contains($PolishA) -or $evidenceText -match '\\u0105' -or $evidenceText -match '\\u0104') { Problem 'the Polish letter of the word is in the evidence' }
     $warnings = @($lines | Where-Object { $_.Contains('"level":"warn"') -or $_.Contains('"level":"error"') } | ForEach-Object { try { ($_ | ConvertFrom-Json).msg } catch { 'unparsed' } } | Group-Object | ForEach-Object { '{0} x{1}' -f $_.Name, $_.Count })
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'end-warnings'; warnings = $warnings })
     Note ('warn and error entries of the run: ' + $(if ($warnings.Count -gt 0) { $warnings -join ', ' } else { 'none' }))
@@ -628,6 +719,6 @@ if ($script:notApplicable.Length -gt 0) {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 2; notApplicable = $script:notApplicable })
     exit 2
 }
-Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the pointer over the panel activated and typed nothing, Home closed it every time and OK on the field opened it again, Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
+Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the pointer over the panel activated and typed nothing, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 0 })
 exit 0

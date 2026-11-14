@@ -38,7 +38,10 @@ public sealed class OskPanelController
     /// <summary>The key with the focus (the <c>focus-pill</c>).</summary>
     public OskKey Focus => _model.Focus;
 
-    /// <summary>Opens a show: the focus goes to the first letter, and the new <paramref name="showId"/> replaces any previous one.</summary>
+    /// <summary>What the window draws now: the layer, the focus and the variants row when one is open.</summary>
+    public OskView View => _model.View;
+
+    /// <summary>Opens a show: the letters layer with the focus on the first letter and no variants row, and the new <paramref name="showId"/> replaces any previous one.</summary>
     public void Show(long showId)
     {
         ShowId = showId;

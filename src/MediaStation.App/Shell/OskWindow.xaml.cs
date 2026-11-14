@@ -13,19 +13,24 @@ using MediaStation.Core.Logging;
 namespace MediaStation.App.Shell;
 
 /// <summary>
-/// The window of the on-screen keyboard (AD-2 exception, AD-9; ticket 8.4): one WPF window created once at the start of App and living to its end. It has
+/// The window of the on-screen keyboard (AD-2 exception, AD-9; tickets 8.4 and 8.5): one WPF window created once at the start of App and living to its end. It has
 /// no <c>Owner</c>, no child windows (no WebView2, <c>HwndHost</c>, <c>Popup</c>, <c>ToolTip</c>, <c>ContextMenu</c>) and no <c>Button</c>: the keys are
-/// <c>Border</c> + <c>TextBlock</c> with <c>Focusable=false</c>, and the key focus is panel state drawn as the <c>focus-pill</c>. The style that keeps it from the
-/// foreground lives in <see cref="OskWindowChrome"/>; visibility is the WindowManager's (AD-15), so this class never shows, hides or raises itself, and
-/// every color and size comes from <c>OskResources.xaml</c>. The panel is laid out in stage pixels and scaled with the window, which sits where the stage of
-/// the shell puts the bottom of its 1920x1080 area (scale and centering as <c>fitStage</c>, in DIPs).
+/// <c>Border</c> + <c>TextBlock</c> with <c>Focusable=false</c>, and the key focus, the "123" layer and the variants row are panel state (<see cref="OskPanelModel"/>)
+/// that this class only draws (the <c>focus-pill</c>, the two layers, the row above the keys). The style that keeps the window from the foreground lives in
+/// <see cref="OskWindowChrome"/>; visibility is the WindowManager's (AD-15), so this class never shows, hides or raises itself, and every color and size comes
+/// from <c>OskResources.xaml</c>. The panel is laid out in stage pixels and scaled with the window, which sits where the stage of the shell puts the bottom of its
+/// 1920x1080 area (scale and centering as <c>fitStage</c>, in DIPs); an open variants row makes the window taller upward, so the panel does not move down.
 /// </summary>
 internal sealed partial class OskWindow : Window, IOskSurface
 {
     private readonly ILog _log;
     private readonly Dictionary<OskKey, KeyVisual> _keys = [];
+    private readonly Dictionary<OskLayer, List<StackPanel>> _layerRows = [];
     private OskWindowChrome? _chrome;
+    private OskLayer _layer = OskLayer.Letters;
+    private bool _variantsOpen;
     private OskKey? _focused;
+    private OskKey? _source;
 
     public OskWindow(ILog log)
     {
@@ -59,6 +64,9 @@ internal sealed partial class OskWindow : Window, IOskSurface
     /// <inheritdoc />
     public void Reposition()
     {
+        // The variants row is above the keys, so the panel is taller by its height and the window grows upward from the same bottom edge.
+        var panelHeight = Number("OskPanelHeight") + (_variantsOpen ? Number("OskVariantsRowHeight") : 0);
+        Panel.Height = panelHeight;
         var placement = OskPlacement.Compute(
             SystemParameters.PrimaryScreenWidth,
             SystemParameters.PrimaryScreenHeight,
@@ -67,7 +75,7 @@ internal sealed partial class OskWindow : Window, IOskSurface
             Number("OskGutter"),
             Number("OskSafeY"),
             Number("OskPanelWidth"),
-            Number("OskPanelHeight"));
+            panelHeight);
 
         Left = placement.Left;
         Top = placement.Top;
@@ -77,17 +85,26 @@ internal sealed partial class OskWindow : Window, IOskSurface
     }
 
     /// <inheritdoc />
-    public void Present(OskKey focus)
+    public void Present(OskView view)
     {
-        if (_focused is { } previous && _keys.TryGetValue(previous, out var old))
+        ArgumentNullException.ThrowIfNull(view);
+
+        var previousFocus = _focused;
+        var previousSource = _source;
+        if (view.Layer != _layer)
         {
-            old.Apply(this, focused: false);
+            ShowLayer(view.Layer);
         }
 
-        _focused = focus;
-        if (_keys.TryGetValue(focus, out var next))
+        ShowVariants(view);
+        _focused = view.Focus;
+        _source = view.Source;
+        foreach (var key in new[] { previousFocus, previousSource, _focused, _source })
         {
-            next.Apply(this, focused: true);
+            if (key is not null && _keys.TryGetValue(key, out var visual))
+            {
+                visual.Apply(this, focused: key == _focused, source: key == _source);
+            }
         }
     }
 
@@ -124,47 +141,112 @@ internal sealed partial class OskWindow : Window, IOskSurface
 
     private double Number(string key) => (double)FindResource(key);
 
+    /// <summary>Builds the keys of both layers once; the variants row is built when it opens. Only the letters layer is in the panel until "123".</summary>
     private void BuildKeys()
     {
-        var rows = OskPanelModel.Rows;
-        for (var r = 0; r < rows.Count; r++)
+        foreach (var layer in new[] { OskLayer.Letters, OskLayer.Symbols })
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-            if (r < rows.Count - 1)
+            var rows = OskPanelModel.RowsOf(layer);
+            var panels = new List<StackPanel>();
+            for (var r = 0; r < rows.Count; r++)
             {
-                row.Margin = (Thickness)FindResource("OskRowGap");
+                var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+                if (r < rows.Count - 1)
+                {
+                    row.Margin = (Thickness)FindResource("OskRowGap");
+                }
+
+                foreach (var key in rows[r])
+                {
+                    var visual = new KeyVisual(this, key);
+                    _keys.Add(key, visual);
+                    row.Children.Add(visual.Root);
+                }
+
+                panels.Add(row);
             }
 
-            foreach (var key in rows[r])
-            {
-                var visual = new KeyVisual(this, key);
-                _keys.Add(key, visual);
-                row.Children.Add(visual.Root);
-            }
+            _layerRows.Add(layer, panels);
+        }
 
+        ShowLayer(OskLayer.Letters);
+    }
+
+    /// <summary>Puts the rows of <paramref name="layer"/> under the variants row; the layers have the same number of rows, so the panel keeps its height.</summary>
+    private void ShowLayer(OskLayer layer)
+    {
+        while (Rows.Children.Count > 1)
+        {
+            Rows.Children.RemoveAt(1);
+        }
+
+        foreach (var row in _layerRows[layer])
+        {
             Rows.Children.Add(row);
+        }
+
+        _layer = layer;
+    }
+
+    /// <summary>Opens, fills or closes the variants row as <paramref name="view"/> says; the window changes height when the row opens or closes.</summary>
+    private void ShowVariants(OskView view)
+    {
+        var open = view.VariantsOpen;
+        VariantsCanvas.Children.Clear();
+        if (open)
+        {
+            // Every variant stands in the column of its source key: the center of the key is the center of the panel plus its offset from the model.
+            var margin = (Thickness)FindResource("OskKeyGapMargin");
+            var slot = Number("OskKeyWidth") + margin.Left + margin.Right;
+            var padding = (Thickness)FindResource("OskPanelPadding");
+            var inner = Number("OskPanelWidth") - padding.Left - padding.Right;
+            foreach (var key in view.Variants)
+            {
+                if (!_keys.TryGetValue(key, out var visual))
+                {
+                    visual = new KeyVisual(this, key);
+                    _keys.Add(key, visual);
+                }
+
+                Canvas.SetLeft(visual.Root, ((inner - slot) / 2) + key.CenterX);
+                VariantsCanvas.Children.Add(visual.Root);
+            }
+        }
+
+        VariantsHost.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        if (open != _variantsOpen)
+        {
+            _variantsOpen = open;
+            Reposition();
         }
     }
 
-    /// <summary>One key: a <c>Border</c> with a <c>TextBlock</c> (and, for "Gotowe", the check icon); never focusable, so the keyboard focus can never leave the page.</summary>
+    /// <summary>
+    /// One key: a <c>Border</c> with a <c>Grid</c> of the label (and the icon of "Usuń", "Spacja" and "Gotowe") and the variants mark; never focusable, so the keyboard
+    /// focus can never leave the page.
+    /// </summary>
     private sealed class KeyVisual
     {
         private readonly Border _border;
         private readonly TextBlock _label;
         private readonly Path? _icon;
+        private readonly Ellipse? _mark;
+        private readonly OskKeyKind _kind;
         private readonly bool _special;
+        private readonly bool _strokeIcon;
 
         public KeyVisual(OskWindow owner, OskKey key)
         {
-            _special = key.Kind == OskKeyKind.Done;
-            _label = new TextBlock { Focusable = false };
+            _kind = key.Kind;
+            _special = key.Kind is OskKeyKind.Delete or OskKeyKind.Space or OskKeyKind.Layer or OskKeyKind.Done;
+            _strokeIcon = key.Kind is OskKeyKind.Delete or OskKeyKind.Space;
+            _label = new TextBlock { Focusable = false, Text = LabelOf(key) };
             var content = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            if (_special)
+            if (IconOf(key.Kind) is { } iconKey)
             {
-                _label.Text = "Gotowe";
-                _icon = new Path { Focusable = false };
+                _icon = new Path { Focusable = false, Data = (Geometry)owner.FindResource(iconKey) };
                 var size = owner.Number("OskIconSize");
-                var box = owner.Number("OskIconViewBox");
+                var box = owner.Number(_strokeIcon ? "OskStrokeIconViewBox" : "OskIconViewBox");
                 content.Children.Add(new Viewbox
                 {
                     Width = size,
@@ -173,33 +255,65 @@ internal sealed partial class OskWindow : Window, IOskSurface
                     Child = new Canvas { Width = box, Height = box, Children = { _icon } },
                 });
             }
-            else
-            {
-                _label.Text = key.Text;
-            }
 
             content.Children.Add(_label);
+            var grid = new Grid { Children = { content } };
+            if (key.HasVariants)
+            {
+                _mark = new Ellipse { Focusable = false };
+                grid.Children.Add(_mark);
+            }
+
             _border = new Border
             {
-                Width = owner.Number(_special ? "OskDoneKeyWidth" : "OskKeyWidth"),
-                Child = content,
+                Width = owner.Number(WidthKey(key.Kind)),
+                Child = grid,
                 Focusable = false,
             };
-            Apply(owner, focused: false);
+            Apply(owner, focused: false, source: false);
         }
 
         public Border Root => _border;
 
-        public void Apply(OskWindow owner, bool focused)
+        public void Apply(OskWindow owner, bool focused, bool source)
         {
-            _border.Style = (Style)owner.FindResource(focused ? "OskKeyFocusedStyle" : "OskKeyStyle");
+            _border.Style = (Style)owner.FindResource(focused ? "OskKeyFocusedStyle" : source ? "OskKeySourceStyle" : "OskKeyStyle");
             _label.Style = (Style)owner.FindResource(_special
-                ? (focused ? "OskSpecialLabelFocusedStyle" : "OskSpecialLabelStyle")
+                ? (focused ? "OskSpecialLabelFocusedStyle" : _kind == OskKeyKind.Space ? "OskMutedLabelStyle" : "OskSpecialLabelStyle")
                 : (focused ? "OskLabelFocusedStyle" : "OskLabelStyle"));
             if (_icon is not null)
             {
-                _icon.Style = (Style)owner.FindResource(focused ? "OskIconFocusedStyle" : "OskIconStyle");
+                _icon.Style = (Style)owner.FindResource(_strokeIcon
+                    ? (focused ? "OskStrokeIconFocusedStyle" : _kind == OskKeyKind.Space ? "OskStrokeIconMutedStyle" : "OskStrokeIconStyle")
+                    : (focused ? "OskIconFocusedStyle" : "OskIconStyle"));
             }
+
+            _mark?.Style = (Style)owner.FindResource(focused ? "OskVariantMarkFocusedStyle" : "OskVariantMarkStyle");
         }
+
+        private static string? LabelOf(OskKey key) => key.Kind switch
+        {
+            OskKeyKind.Delete => "Usuń",
+            OskKeyKind.Space => "Spacja",
+            OskKeyKind.Done => "Gotowe",
+            OskKeyKind.Layer => key.Layer == OskLayer.Letters ? "123" : "abc",
+            _ => key.Text,
+        };
+
+        private static string? IconOf(OskKeyKind kind) => kind switch
+        {
+            OskKeyKind.Delete => "OskIconBackspace",
+            OskKeyKind.Space => "OskIconSpace",
+            OskKeyKind.Done => "OskIconCheck",
+            _ => null,
+        };
+
+        private static string WidthKey(OskKeyKind kind) => kind switch
+        {
+            OskKeyKind.Delete or OskKeyKind.Layer => "OskActionKeyWidth",
+            OskKeyKind.Space => "OskSpaceKeyWidth",
+            OskKeyKind.Done => "OskDoneKeyWidth",
+            _ => "OskKeyWidth",
+        };
     }
 }

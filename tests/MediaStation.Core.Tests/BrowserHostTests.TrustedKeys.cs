@@ -64,6 +64,16 @@ public partial class BrowserHostTests
         Assert.Equal(["ArrowLeft", "ArrowRight", "Space"], BrowserHost.TrustedKeys.Keys.Order(StringComparer.Ordinal));
     }
 
+    // AD-1 (ticket 8.5): the key list has two parts that do not overlap; Backspace belongs to the keyboard window alone.
+    [Fact]
+    public void The_osk_part_of_the_key_list_is_exactly_backspace_and_does_not_overlap_the_page_part()
+    {
+        Assert.Equal(["Backspace"], BrowserHost.OskKeys.Keys);
+        Assert.Empty(BrowserHost.OskKeys.Keys.Intersect(BrowserHost.TrustedKeys.Keys, StringComparer.Ordinal));
+        var backspace = BrowserHost.OskKeys["Backspace"];
+        Assert.Equal(("Backspace", "Backspace", 8, (string?)null), (backspace.Key, backspace.Code, backspace.Vk, backspace.Text));
+    }
+
     // ── Klawisz z listy ───────────────────────────────────────────────────────
 
     [Fact]
@@ -112,6 +122,8 @@ public partial class BrowserHostTests
     public static TheoryData<string> NotAllowedKeys =>
     [
         "Escape",
+        "Backspace",
+        "backspace",
         "f",
         "Enter",
         "m",
