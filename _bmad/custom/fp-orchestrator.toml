@@ -23,3 +23,5 @@ build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
 build-e2e = { model = "claude-code:sonnet", effort = "medium" }
 bmad-build = { model = "claude-code:sonnet", effort = "high" }
+# Sofia (Product Owner) on Sonnet 5.5 medium (2026-11-15, user's decision).
+bmad-agent-po = { model = "claude-code:sonnet", effort = "medium" }
