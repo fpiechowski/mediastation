@@ -92,8 +92,9 @@ public sealed class InputPolicy : IInputTarget
     private const int BrowserHomeVirtualKey = 0xAC;
 
     /// <summary>
-    /// Górna granica trzymania klawisza z repeat: po niej siatka kończy się bez emisji, bo key-up mógł zginąć
-    /// (secure desktop, UAC, odpięta klawiatura, usunięty hook). Klawisz zostaje połknięty do key-up.
+    /// Upper bound of holding a key: after it the repeat grid ends without emission, because the key-up may be lost
+    /// (secure desktop, UAC, unplugged keyboard, removed hook), and a key-down older than this bound starts a new
+    /// press (also for an arrow and for OK with a waiting long).
     /// </summary>
     public const int MaxRepeatHoldMs = 60_000;
 
@@ -187,7 +188,9 @@ public sealed class InputPolicy : IInputTarget
     /// <summary>
     /// Jedyna decyzja o połknięciu i Actions dla zdarzenia hooka. Autorepeat systemu (drugi key-down bez key-up)
     /// idzie za decyzją key-down: połknięty jest połykany bez Actions i bez przesunięcia terminu repeat,
-    /// a przepuszczony zostaje przepuszczony. Key-up nieznanego VK nie jest połykany.
+    /// a przepuszczony zostaje przepuszczony. Key-up nieznanego VK nie jest połykany. This also holds for an arrow whose
+    /// repeat grid has already ended; a key-down older than <see cref="MaxRepeatHoldMs"/> from the previous key-down
+    /// of the same VK starts a new press.
     /// </summary>
     public InputDecision OnKey(KeyStroke key)
     {
@@ -205,33 +208,34 @@ public sealed class InputPolicy : IInputTarget
             return PassDecision;
         }
 
+        // One read of the copy per event: the whole decision comes from the same row (AD-8). The grid is brought in line
+        // with the mode first, so a hold started in the previous mode has lost its repeat grid and long press by now.
+        var routing = _routing.Current;
+        _holds.SyncMode(routing.Mode);
+
+        var id = HeldId.ForKeyboard(key.VirtualKey);
         if (key.Transition == KeyTransition.Down)
         {
-            var id = HeldId.ForKeyboard(key.VirtualKey);
-            if (_holds.Held.TryGetValue(id, out var autorepeat))
+            if (_holds.TryGet(id, out var autorepeat))
             {
-                // Zgubiony key-up nie może uwięzić VK na zawsze: wpis przepuszczonego klawisza albo połkniętego bez siatki
-                // repeat (Home, Back, OK, Keyboard) starszy niż MaxRepeatHoldMs jest nieświeży, więc ten key-down zaczyna
-                // nowe naciśnięcie (naprawdę trzymany klawisz daje jedną Action na MaxRepeatHoldMs). Strzałka zostaje połknięta do key-up.
-                if ((!autorepeat.Swallow || !InputHolds.IsRepeatable(kind)) && key.TimeMs - autorepeat.DownTimeMs > MaxRepeatHoldMs)
-                {
-                    _holds.Held.Remove(id);
-                }
-                else
+                // A lost key-up must not trap the VK forever: an entry older than MaxRepeatHoldMs is stale, whatever it
+                // holds (a swallowed arrow, a waiting long, a passed key), so this key-down starts a new press and
+                // frees the long that waited for the old one. A really held key gives one Action per MaxRepeatHoldMs.
+                if (!InputHolds.IsStale(autorepeat, key.TimeMs))
                 {
                     return new InputDecision(autorepeat.Swallow, NoActions);
                 }
+
+                _holds.Release(id, out _, out _);
             }
 
-            // Jedno odczytanie kopii na zdarzenie: cała decyzja key-down pochodzi z tego samego wiersza (AD-8).
-            var routing = _routing.Current;
             var source = ResolveSource(key);
 
             // Bramka foreground (AD-8): nad obcym oknem klawisz przechodzi bez Actions, a wpis w `_held` pamięta
             // decyzję do key-upu i autorepeatu. Jedyny wyjątek to Home z urządzenia `remote`.
             var swallow = (!IsForeign() || (kind == ActionKind.Home && source == ActionSource.Remote))
                 && ShouldSwallow(kind, routing);
-            _holds.Held.Add(id, _holds.NewHeldKey(kind, source, key.TimeMs, swallow));
+            _holds.Begin(id, kind, source, key.TimeMs, swallow);
 
             if (!swallow)
             {
@@ -240,15 +244,10 @@ public sealed class InputPolicy : IInputTarget
 
             if (RequiresLongPress(kind, routing))
             {
-                if (_holds.Pending is not null)
-                {
-                    // Jeden termin long (AD-8): drugi klawisz OK trzymany równolegle dostaje press od razu,
-                    // bo terminu pilnuje tylko jeden PendingLong.
-                    return new InputDecision(true, [new ActionMessage(kind, ActionPhase.Press, source, key.TimeMs)]);
-                }
-
-                _holds.Pending = _holds.NewPendingLong(id, kind, source, key.TimeMs);
-                return new InputDecision(true, NoActions);
+                // One long deadline (AD-8): a second OK held in parallel gets press at once.
+                return _holds.TryArmLong(id, kind, source, key.TimeMs)
+                    ? new InputDecision(true, NoActions)
+                    : new InputDecision(true, [new ActionMessage(kind, ActionPhase.Press, source, key.TimeMs)]);
             }
 
             if (kind == ActionKind.Home)
@@ -264,21 +263,15 @@ public sealed class InputPolicy : IInputTarget
             return new InputDecision(true, [new ActionMessage(kind, ActionPhase.Press, source, key.TimeMs)]);
         }
 
-        if (_holds.Held.Remove(HeldId.ForKeyboard(key.VirtualKey), out var held))
+        if (_holds.Release(id, out var held, out var longPress))
         {
-            if (_holds.Pending is { } pending && pending.Id == HeldId.ForKeyboard(key.VirtualKey))
-            {
-                _holds.Pending = null;
-                return new InputDecision(
-                    held.Swallow,
-                    [new ActionMessage(kind, ActionPhase.Press, pending.Source, key.TimeMs)]);
-            }
-
-            return new InputDecision(held.Swallow, NoActions);
+            return longPress is { } pending
+                ? new InputDecision(held.Swallow, [new ActionMessage(kind, ActionPhase.Press, pending.Source, key.TimeMs)])
+                : new InputDecision(held.Swallow, NoActions);
         }
 
         // Key-up bez key-down (np. hook startował w trakcie trzymania) rozstrzyga bieżący wiersz kopii i bramka foreground.
-        return new InputDecision(!IsForeign() && ShouldSwallow(kind, _routing.Current), NoActions);
+        return new InputDecision(!IsForeign() && ShouldSwallow(kind, routing), NoActions);
     }
 
     /// <summary>
@@ -424,9 +417,11 @@ public sealed class InputPolicy : IInputTarget
     {
         var actions = new List<ActionMessage>();
 
-        if (_holds.Pending is { } pending && now >= pending.Deadline)
+        // A mode change since the last event ends the grids and the waiting long without emission (AD-8, DW-6).
+        _holds.SyncMode(_routing.Current.Mode);
+
+        if (_holds.TakeDueLong(now) is { } pending)
         {
-            _holds.Pending = null;
             actions.Add(new ActionMessage(
                 pending.Kind,
                 ActionPhase.Long,

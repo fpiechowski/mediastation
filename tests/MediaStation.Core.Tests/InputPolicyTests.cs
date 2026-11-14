@@ -342,23 +342,21 @@ public partial class InputPolicyTests
     }
 
     [Fact]
-    public void Course_change_during_hold_keeps_key_up_and_autorepeat_swallowed_and_the_repeat_grid_alive()
+    public void Mode_change_during_hold_keeps_key_up_and_autorepeat_swallowed_and_ends_the_repeat_grid()
     {
         var (policy, time, routing) = Create();
 
         Assert.Equal(Press(ActionKind.Up, ActionSource.Keyboard, 1000), Assert.Single(policy.OnKey(Down(0x26, 1000)).Actions));
         Assert.True(routing.Apply(Route(2, InputMode.App, AppType.Moonlight)));
 
+        // A `mode` change ends the grid without emission, and autorepeat still follows the decision of its key-down (AD-8, DW-6).
         var autorepeat = policy.OnKey(Down(0x26, 1100));
         Assert.True(autorepeat.Swallow);
         Assert.Empty(autorepeat.Actions);
-        Assert.Equal(T0.AddMilliseconds(400), policy.NextDeadline);
+        Assert.Null(policy.NextDeadline);
 
-        // Siatka repeat uzbrojona przy key-down działa dalej mimo nowego wiersza.
         time.Advance(TimeSpan.FromMilliseconds(400));
-        Assert.Equal(
-            Repeat(ActionKind.Up, ActionSource.Keyboard, 1400),
-            Assert.Single(policy.OnTimer(time.GetUtcNow()).Actions));
+        Assert.Empty(policy.OnTimer(time.GetUtcNow()).Actions);
 
         var up = policy.OnKey(Up(0x26, 1600));
         Assert.True(up.Swallow);

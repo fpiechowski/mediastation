@@ -177,7 +177,7 @@ public class GamepadPolicyTests
     }
 
     [Fact]
-    public void Mode_change_during_hold_keeps_press_decision_and_repeat_grid()
+    public void Mode_change_during_hold_ends_the_repeat_grid_without_emission()
     {
         var (policy, time, routing) = Create();
 
@@ -187,10 +187,10 @@ public class GamepadPolicyTests
 
         Assert.True(routing.Apply(Route(2, InputMode.App, AppType.Moonlight)));
 
+        // A `mode` change ends the grid without emission (AD-8, DW-6); the release gives no Actions.
         time.Advance(TimeSpan.FromMilliseconds(400));
-        Assert.Equal(
-            Repeat(ActionKind.Up, 1400),
-            Assert.Single(policy.OnTimer(time.GetUtcNow()).Actions));
+        Assert.Empty(policy.OnTimer(time.GetUtcNow()).Actions);
+        Assert.Null(policy.NextDeadline);
 
         var up = policy.OnGamepad(Snap(1500));
         Assert.Empty(up.Actions);
@@ -453,6 +453,92 @@ public class GamepadPolicyTests
         Assert.Null(policy.NextDeadline);
 
         Assert.Empty(policy.OnGamepad(Snap(1300)).Actions);
+    }
+
+    // ── Release and mode change (DW-223, DW-6, ticket 8.10) ──────────────────
+
+    [Fact]
+    public void Dpad_held_past_max_hold_stops_repeating_and_pressing_again_after_release_starts_a_new_grid()
+    {
+        var (policy, time, _) = Create();
+
+        Assert.Equal(
+            Press(ActionKind.Up, 1000),
+            Assert.Single(policy.OnGamepad(Snap(1000, GamepadButton.DpadUp)).Actions));
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        Assert.Equal(Repeat(ActionKind.Up, 1400), Assert.Single(policy.OnTimer(time.GetUtcNow()).Actions));
+
+        // The grid ends at MaxRepeatHoldMs without emission, the entry waits for the release.
+        time.Advance(TimeSpan.FromMilliseconds(InputPolicy.MaxRepeatHoldMs));
+        Assert.Empty(policy.OnTimer(time.GetUtcNow()).Actions);
+        Assert.Null(policy.NextDeadline);
+
+        Assert.Empty(policy.OnGamepad(Snap(70000)).Actions);
+
+        var again = policy.OnGamepad(Snap(70100, GamepadButton.DpadUp));
+        Assert.Equal(Press(ActionKind.Up, 70100), Assert.Single(again.Actions));
+        Assert.Equal(time.GetUtcNow().AddMilliseconds(400), policy.NextDeadline);
+    }
+
+    [Theory]
+    [InlineData(InputMode.Shell)]
+    [InlineData(InputMode.Osk)]
+    public void A_held_past_max_hold_after_long_gives_a_new_press_when_released_and_pressed_again(InputMode mode)
+    {
+        var (policy, time, _) = Create(mode);
+
+        policy.OnGamepad(Snap(1000, GamepadButton.A));
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        Assert.Equal(Long(ActionKind.Ok, 1600), Assert.Single(policy.OnTimer(time.GetUtcNow()).Actions));
+
+        time.Advance(TimeSpan.FromMilliseconds(InputPolicy.MaxRepeatHoldMs));
+        Assert.Empty(policy.OnGamepad(Snap(70000)).Actions);
+        Assert.Empty(policy.OnGamepad(Snap(70100, GamepadButton.A)).Actions);
+        Assert.Equal(time.GetUtcNow().AddMilliseconds(600), policy.NextDeadline);
+
+        Assert.Equal(Press(ActionKind.Ok, 70200), Assert.Single(policy.OnGamepad(Snap(70200)).Actions));
+    }
+
+    [Fact]
+    public void Mode_change_during_hold_ends_the_waiting_long_and_release_gives_no_press()
+    {
+        var (policy, time, routing) = Create();
+
+        Assert.Empty(policy.OnGamepad(Snap(1000, GamepadButton.A)).Actions);
+        Assert.Equal(T0.AddMilliseconds(600), policy.NextDeadline);
+        Assert.True(routing.Apply(Route(2, InputMode.Osk)));
+
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        Assert.Empty(policy.OnTimer(time.GetUtcNow()).Actions);
+        Assert.Null(policy.NextDeadline);
+
+        Assert.Empty(policy.OnGamepad(Snap(1700)).Actions);
+    }
+
+    [Fact]
+    public void Mode_change_before_release_gives_no_press_even_when_no_timer_ran()
+    {
+        var (policy, _, routing) = Create();
+
+        Assert.Empty(policy.OnGamepad(Snap(1000, GamepadButton.A)).Actions);
+        Assert.True(routing.Apply(Route(2, InputMode.App, AppType.Web)));
+
+        Assert.Empty(policy.OnGamepad(Snap(1100)).Actions);
+        Assert.Null(policy.NextDeadline);
+    }
+
+    [Fact]
+    public void A_new_press_after_a_mode_change_arms_its_own_grid()
+    {
+        var (policy, time, routing) = Create();
+
+        Assert.Single(policy.OnGamepad(Snap(1000, GamepadButton.DpadUp)).Actions);
+        Assert.True(routing.Apply(Route(2, InputMode.App, AppType.Web)));
+        Assert.Empty(policy.OnGamepad(Snap(1100)).Actions);
+
+        var again = policy.OnGamepad(Snap(1200, GamepadButton.DpadUp));
+        Assert.Equal(Press(ActionKind.Up, 1200), Assert.Single(again.Actions));
+        Assert.Equal(time.GetUtcNow().AddMilliseconds(400), policy.NextDeadline);
     }
 
     [Fact]

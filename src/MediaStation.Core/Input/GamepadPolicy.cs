@@ -44,6 +44,11 @@ internal sealed class GamepadPolicy
     /// <summary>The decision for one snapshot; see <see cref="InputPolicy.OnGamepad"/>.</summary>
     internal InputDecision Decide(GamepadSnapshot snapshot)
     {
+        // One read of the copy per snapshot: the whole decision comes from the same row (AD-8). The grid is brought in
+        // line with the mode first, so a hold started in the previous mode has lost its repeat grid and long press.
+        var routing = _routing.Current;
+        _holds.SyncMode(routing.Mode);
+
         _pressed.Clear();
         foreach (var button in snapshot.Buttons)
         {
@@ -75,7 +80,7 @@ internal sealed class GamepadPolicy
         var actions = new List<ActionMessage>();
         EmitGamepadHome(snapshot.TimeMs, actions);
         ReleaseGamepadButtons(snapshot.TimeMs, actions);
-        PressGamepadButtons(snapshot.TimeMs, actions);
+        PressGamepadButtons(snapshot.TimeMs, routing, actions);
 
         return actions.Count == 0 ? InputPolicy.PassDecision : new InputDecision(false, actions);
     }
@@ -86,27 +91,7 @@ internal sealed class GamepadPolicy
     /// </summary>
     private void DropGamepadState()
     {
-        List<HeldId>? gamepadHeld = null;
-        foreach (var id in _holds.Held.Keys)
-        {
-            if (id.IsGamepad)
-            {
-                (gamepadHeld ??= []).Add(id);
-            }
-        }
-
-        if (gamepadHeld is not null)
-        {
-            foreach (var id in gamepadHeld)
-            {
-                _holds.Held.Remove(id);
-            }
-        }
-
-        if (_holds.Pending is { } pending && pending.Id.IsGamepad)
-        {
-            _holds.Pending = null;
-        }
+        _holds.DropGamepad();
 
         _homeEmitted = false;
         _gamepadBaseline.Clear();
@@ -161,32 +146,11 @@ internal sealed class GamepadPolicy
     {
         _gamepadBaseline.RemoveWhere(button => !_pressed.Contains(button));
 
-        List<HeldId>? released = null;
-        foreach (var (id, _) in _holds.Held)
+        foreach (var released in _holds.ReleaseGamepadIf(_pressed.Contains))
         {
-            if (id.IsGamepad && !_pressed.Contains(id.Button))
+            if (released.Long is { } pending)
             {
-                (released ??= []).Add(id);
-            }
-        }
-
-        if (released is null)
-        {
-            return;
-        }
-
-        released.Sort();
-        foreach (var id in released)
-        {
-            if (!_holds.Held.Remove(id, out var held))
-            {
-                continue;
-            }
-
-            if (_holds.Pending is { } pending && pending.Id == id)
-            {
-                _holds.Pending = null;
-                actions.Add(new ActionMessage(held.Kind, ActionPhase.Press, pending.Source, timeMs));
+                actions.Add(new ActionMessage(released.Held.Kind, ActionPhase.Press, pending.Source, timeMs));
             }
         }
     }
@@ -196,11 +160,8 @@ internal sealed class GamepadPolicy
     /// niezmapowany nie dostaje wpisu w trzymanych. Wiersz AD-8 decyduje, czy naciśnięcie daje Actions; gdy nie,
     /// wpis i tak pamięta decyzję do zwolnienia, ale nie uzbraja siatki ani terminu long.
     /// </summary>
-    private void PressGamepadButtons(long timeMs, List<ActionMessage> actions)
+    private void PressGamepadButtons(long timeMs, InputRouting routing, List<ActionMessage> actions)
     {
-        // Jedno odczytanie kopii na migawkę: cała decyzja naciśnięć pochodzi z tego samego wiersza (AD-8).
-        var routing = _routing.Current;
-
         foreach (var (button, kind) in _gamepadMappings)
         {
             if (!_pressed.Contains(button) || _gamepadHome.Contains(button) || _gamepadBaseline.Contains(button))
@@ -209,13 +170,13 @@ internal sealed class GamepadPolicy
             }
 
             var id = HeldId.ForGamepad(button);
-            if (_holds.Held.ContainsKey(id))
+            if (_holds.Contains(id))
             {
                 continue;
             }
 
             var producesActions = GamepadProducesActions(kind, routing);
-            _holds.Held.Add(id, _holds.NewHeldKey(kind, ActionSource.Gamepad, timeMs, producesActions));
+            _holds.Begin(id, kind, ActionSource.Gamepad, timeMs, producesActions);
             if (!producesActions)
             {
                 continue;
@@ -223,13 +184,12 @@ internal sealed class GamepadPolicy
 
             if (InputPolicy.RequiresLongPress(kind, routing))
             {
-                if (_holds.Pending is not null)
+                // One long deadline (AD-8): a second OK held in parallel gets press at once.
+                if (!_holds.TryArmLong(id, kind, ActionSource.Gamepad, timeMs))
                 {
                     actions.Add(new ActionMessage(kind, ActionPhase.Press, ActionSource.Gamepad, timeMs));
-                    continue;
                 }
 
-                _holds.Pending = _holds.NewPendingLong(id, kind, ActionSource.Gamepad, timeMs);
                 continue;
             }
 

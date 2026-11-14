@@ -340,7 +340,7 @@ public partial class InputPolicyTests
     }
 
     [Fact]
-    public void Missing_key_up_stops_repeats_after_max_hold_and_keeps_the_key_swallowed()
+    public void Missing_key_up_stops_repeats_after_max_hold_and_the_next_key_down_starts_a_new_press()
     {
         var (policy, time, _) = Create();
 
@@ -356,11 +356,11 @@ public partial class InputPolicyTests
         Assert.Empty(guard.Actions);
         Assert.Null(policy.NextDeadline);
 
-        // Klawisz zostaje połknięty do key-up, jak przed tą story.
-        var autorepeat = policy.OnKey(Down(0x26, 70000));
-        Assert.True(autorepeat.Swallow);
-        Assert.Empty(autorepeat.Actions);
-        Assert.Null(policy.NextDeadline);
+        // A key-down older than MaxRepeatHoldMs starts a new press: press and a new grid (ticket 8.10).
+        var again = policy.OnKey(Down(0x26, 70000));
+        Assert.True(again.Swallow);
+        Assert.Equal(Press(ActionKind.Up, ActionSource.Keyboard, 70000), Assert.Single(again.Actions));
+        Assert.Equal(time.GetUtcNow().AddMilliseconds(400), policy.NextDeadline);
 
         var up = policy.OnKey(Up(0x26, 80000));
         Assert.True(up.Swallow);
