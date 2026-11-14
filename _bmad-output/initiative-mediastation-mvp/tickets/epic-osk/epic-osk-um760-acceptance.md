@@ -4,8 +4,9 @@ type: acceptance-plan
 machine: UM760
 base_head: 0327e14
 created: 2026-11-14
-status: in-progress
+status: executed
 mode: auto
+verdict: not accepted
 ---
 
 # Odbiór epiki 8 (epic-osk) na UM760: plan i scenariusz
@@ -261,3 +262,10 @@ Sesja odbioru: 2026-11-14, HEAD `4f2d5be` (kod produktu `2531aac`, `git diff --s
 | S33 | fail (2026-11-14, HEAD 4f2d5be) warn i commandFailed z próby uruchomienia Moonlighta w S30 wchodzą w asercję (commandFailed 2, warn 4); część klawiatury w porządku: oskShowFailed 0, oskWindowActivated 0, notVisible 0, oskWindowShown completed 18, visibleMs wszystkie 5-19 ms (pierwszy pokaz po zimnym starcie 10 ms, limit 200, cel < 100, żaden >= 100), queuedMs 0, textInsertDropped 0, textInsertFailed 0, stop exitCode 0 po A close | window since 2026-11-14T20:28:29.833Z until 2026-11-14T22:58:11.538Z; `msg=stop,data.exitCode=0:1` want 1, got 1; `msg=oskShowFailed:0` want 0, got 0; `msg=oskWindowActivated:0` want 0, got 0; `msg=oskWindowShown,data.result=notVisible:0` want 0, got 0; `msg=oskWindowShown,data.result=completed:>=3` want >=3, got 18; `msg=textInsertDropped:0` want 0, got 0; `msg=textInsertFailed:0` want 0, got 0; `msg=pageMessageRejected:0` want 0, got 0; `msg=trustedKeyRejected:0` want 0, got 0; `msg=commandFailed:0` want 0, got 2; `msg=orchestratorFailed:0` want 0, got 0; `msg=browserCommandFailed:0` want 0, got 0; forbid error,warn: 4 (allowed: msg=appIconMissing, 3)<br>`{"ts":"2026-11-14T22:50:50.864Z","level":"warn","src":"host","msg":"startWithoutHost","data":{"cmdId":788,"appId":"moonlight-pc"}}`<br>`{"ts":"2026-11-14T22:50:50.865Z","level":"warn","src":"orchestrator","msg":"commandFailed","data":{"cmdId":788,"errorCode":"unexpected"}}`<br>`{"ts":"2026-11-14T22:57:44.338Z","level":"info","src":"app","msg":"stop","data":{"exitCode":0}}`<br>lista visibleMs: min 5, max 19, pierwszy 10; 18 pokazów od S4 do zamknięcia (pid 26352), exit 0 |
 | S34 | (2026-11-14, HEAD 4f2d5be) n/a: UM760 ma jeden monitor (WmiMonitorID: 1), skala systemowa (aplikacja DPI-aware: system); ryzyko przyjęte w DW-11; user: zgoda | WmiMonitorID count 1; GetProcessDpiAwareness z S1: system (HRESULT 0); odpowiedź użytkownika |
 | S35 | (2026-11-14, HEAD 4f2d5be) n/a: żadna z okazji (prawdziwy ekran limit, inny profil, profil z PIN-em) nie wystąpiła; user: nic takiego; log pageScreen 'profiles' po długiej przerwie (22:00-22:23Z) to zwykła bramka 'Kto ogląda?', a nie PIN i nie limit | odpowiedź użytkownika; pageScreen netflix: profiles 20:29:25Z i po przerwie, brak limit/PIN |
+
+Werdykt użytkownika (2026-11-14, UM760, HEAD 4f2d5be), dosłownie: "not accepted. Do naprawy:
+* kształt przycisków OSK nie powinien być elipsą tylko poziomą capsule (zaokrąglone rogi na max)
+* przetestowanie Moonlight dlaczego nie chciał działąć
+* cokolwiek co jeszcze wyszło podczas odbioru"
+
+Wiersze, które padły lub czekają na budowę: S1, S2 (kontrole, DW-267), S32 i S33 (czerwone FORBID przez próbę Moonlighta, DW-266), S30 (nie dało się uruchomić, DW-266); uwagi użytkownika: DW-263 (kursor po zamknięciu), DW-264 (długi klik myszy i powtarzanie Usuń), DW-265 (OK w prawym górnym rogu zamknęło okno), DW-269 (kształt klawiszy). Decyzje `(auto)` bez uchylenia (D1). Epiki nie zamykamy.

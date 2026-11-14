@@ -2712,3 +2712,12 @@ severity: low
 reason: (1) oskFont powstaje po pierwszym pokazie okna, nie przy starcie (S4 -> S6); (2) kolejność w S6 (po oskOpened: pageOskDelivered, oskPanelShown, oskFont, oskWindowShown) i w S13 (oskClosed, oskWindowHidden, pageOskDelivered); (3) pole close wpisu oskActionApplied to napis (done/back) albo null, nie true; (4) skan raw liczy 1 linię z literą Ż w ścieżce profilu (appLaunch, użytkownik "Użytkownik"), co daje exit 1 skryptu mimo braku wpisanego tekstu w logu; (5) fill przyjął check z niezgodną kolejnością i zapisał S13 jako fail (poprawione wierszem rerun). Następny plan odbioru ma te kolejności w szablonie.
 owner: Sofia (szablon planu odbioru, przygotowanie następnych odbiorów) i Smithy (fp-acceptance: skan raw powinien pomijać ścieżki użytkownika, fill nie powinien przyjmować failujących check bez ostrzeżenia)
 status: open
+
+### DW-269: Klawisze OSK mają kształt elipsy, a użytkownik chce poziomej capsule (maksymalnie zaokrąglone rogi).
+origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), werdykt użytkownika "not accepted", ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Platform/Window/ (rysowanie klawiszy OSK, OskWindowSurface i okolice); DESIGN `osk-key`
+source_spec: epic-osk (DESIGN osk-key, decyzje 8.4, 8.5)
+severity: low
+reason: Użytkownik: kształt przycisków OSK nie powinien być elipsą, tylko poziomą capsule (zaokrąglone rogi na maksa). Dotyczy wyglądu klawiszy, nie funkcji.
+owner: Sally (UX: DESIGN osk-key) i bmad-build
+status: open
