@@ -9,13 +9,24 @@ namespace MediaStation.Core.Input;
 /// <summary>
 /// The hold grid shared by the keyboard and the gamepad in <see cref="InputPolicy"/>: held entries, the single
 /// pending <c>long</c> deadline and the <c>repeat</c> grid, all timed on the injected <see cref="TimeProvider"/>
-/// (AD-14). Not thread-safe; it has the same single owner as the policy (the Input thread).
+/// (AD-14). It is the only owner of the single-<c>long</c> rule and of releasing entries: the collections are private
+/// and callers use the operations below (DW-223). Not thread-safe; it has the same single owner as the policy
+/// (the Input thread).
 /// </summary>
 internal sealed class InputHolds
 {
     private readonly TimeProvider _time;
     private readonly int _repeatDelayMs;
     private readonly int _repeatIntervalMs;
+
+    // Held keys and gamepad buttons, keyed by their identity.
+    private readonly Dictionary<HeldId, HeldKey> _held = [];
+
+    // The single pending long press, or null.
+    private PendingLong? _pending;
+
+    // The last routing mode the grid saw; null until the first event.
+    private InputMode? _mode;
 
     internal InputHolds(TimeProvider time, int longPressMs, int repeatDelayMs, int repeatIntervalMs)
     {
@@ -28,19 +39,13 @@ internal sealed class InputHolds
     /// <summary>The <c>timing.longPressMs</c> threshold from the config.</summary>
     internal int LongPressMs { get; }
 
-    /// <summary>Held keys and gamepad buttons, keyed by their identity.</summary>
-    internal Dictionary<HeldId, HeldKey> Held { get; } = [];
-
-    /// <summary>The single pending long press, or <c>null</c>.</summary>
-    internal PendingLong? Pending { get; set; }
-
     /// <summary>Najbliższy termin: próg long-press albo najbliższy <c>repeat</c>; <c>null</c>, gdy nic nie czeka.</summary>
     internal DateTimeOffset? NextDeadline
     {
         get
         {
-            var next = Pending?.Deadline;
-            foreach (var held in Held.Values)
+            var next = _pending?.Deadline;
+            foreach (var held in _held.Values)
             {
                 if (held.NextRepeatAt is { } at && (next is null || at < next))
                 {
@@ -52,9 +57,169 @@ internal sealed class InputHolds
         }
     }
 
-    /// <summary>A pending long press whose deadline is <see cref="LongPressMs"/> from now on the provider clock.</summary>
-    internal PendingLong NewPendingLong(HeldId id, ActionKind kind, ActionSource source, long downTimeMs) =>
-        new(id, kind, source, downTimeMs, _time.GetUtcNow().AddMilliseconds(LongPressMs));
+    /// <summary>The entry of a held key or button, if there is one.</summary>
+    internal bool TryGet(HeldId id, out HeldKey held) => _held.TryGetValue(id, out held!);
+
+    /// <summary>Whether the key or button has an entry.</summary>
+    internal bool Contains(HeldId id) => _held.ContainsKey(id);
+
+    /// <summary>
+    /// An entry whose key-down is older than <see cref="InputPolicy.MaxRepeatHoldMs"/> at <paramref name="timeMs"/> is
+    /// stale: its key-up was lost (secure desktop, UAC, unplugged keyboard, removed hook), so a new key-down starts a
+    /// new press. A really held key with system autorepeat gives a new press every <see cref="InputPolicy.MaxRepeatHoldMs"/>.
+    /// </summary>
+    internal static bool IsStale(HeldKey held, long timeMs) => timeMs - held.DownTimeMs > InputPolicy.MaxRepeatHoldMs;
+
+    /// <summary>Starts the entry of a key or button that just went down (see <see cref="NewHeldKey"/>).</summary>
+    internal void Begin(HeldId id, ActionKind kind, ActionSource source, long downTimeMs, bool swallow) =>
+        _held[id] = NewHeldKey(kind, source, downTimeMs, swallow);
+
+    /// <summary>
+    /// Arms the single pending <c>long</c> for the entry of <paramref name="id"/>, with the deadline
+    /// <see cref="LongPressMs"/> from now on the provider clock. Returns <c>false</c> when another long press already
+    /// waits (AD-8: one long deadline, so a second OK held in parallel gets <c>press</c> at once).
+    /// </summary>
+    internal bool TryArmLong(HeldId id, ActionKind kind, ActionSource source, long downTimeMs)
+    {
+        if (_pending is not null)
+        {
+            return false;
+        }
+
+        _pending = new PendingLong(id, kind, source, downTimeMs, _time.GetUtcNow().AddMilliseconds(LongPressMs));
+        return true;
+    }
+
+    /// <summary>
+    /// Removes the entry of <paramref name="id"/> together with its waiting <c>long</c>. <paramref name="released"/>
+    /// is the long press that was waiting for this entry, if any; the caller decides whether it becomes a
+    /// <c>press</c> (key-up, button release) or is dropped (stale entry).
+    /// </summary>
+    internal bool Release(HeldId id, out HeldKey held, out PendingLong? released)
+    {
+        released = null;
+        if (!_held.Remove(id, out held!))
+        {
+            return false;
+        }
+
+        if (_pending is { } pending && pending.Id == id)
+        {
+            released = pending;
+            _pending = null;
+        }
+
+        return true;
+    }
+
+    /// <summary>The waiting <c>long</c> when its deadline has passed at <paramref name="now"/>; it is taken out.</summary>
+    internal PendingLong? TakeDueLong(DateTimeOffset now)
+    {
+        if (_pending is not { } pending || now < pending.Deadline)
+        {
+            return null;
+        }
+
+        _pending = null;
+        return pending;
+    }
+
+    /// <summary>
+    /// Releases every gamepad entry whose button is not pressed (<paramref name="isPressed"/> is <c>false</c>), in a
+    /// deterministic order. Each result carries the long press that waited for the released entry.
+    /// </summary>
+    internal IReadOnlyList<ReleasedHold> ReleaseGamepadIf(Func<GamepadButton, bool> isPressed)
+    {
+        List<HeldId>? released = null;
+        foreach (var id in _held.Keys)
+        {
+            if (id.IsGamepad && !isPressed(id.Button))
+            {
+                (released ??= []).Add(id);
+            }
+        }
+
+        if (released is null)
+        {
+            return [];
+        }
+
+        released.Sort();
+        var result = new List<ReleasedHold>(released.Count);
+        foreach (var id in released)
+        {
+            if (Release(id, out var held, out var longPress))
+            {
+                result.Add(new ReleasedHold(held, longPress));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Drops every gamepad entry and its waiting <c>long</c> without any Action; keyboard entries stay.</summary>
+    internal void DropGamepad()
+    {
+        List<HeldId>? gamepad = null;
+        foreach (var id in _held.Keys)
+        {
+            if (id.IsGamepad)
+            {
+                (gamepad ??= []).Add(id);
+            }
+        }
+
+        if (gamepad is null)
+        {
+            return;
+        }
+
+        foreach (var id in gamepad)
+        {
+            Release(id, out _, out _);
+        }
+    }
+
+    /// <summary>
+    /// Brings the grid in line with the routing <paramref name="mode"/> before anything is armed (AD-8, DW-6): when the
+    /// mode differs from the last one seen, the <c>repeat</c> grids and the waiting <c>long</c> of keys pressed in the
+    /// previous mode end without emission. The entries stay, so a key-up and system autorepeat follow the decision
+    /// of their key-down.
+    /// </summary>
+    internal void SyncMode(InputMode mode)
+    {
+        if (_mode == mode)
+        {
+            return;
+        }
+
+        var first = _mode is null;
+        _mode = mode;
+        if (first)
+        {
+            return;
+        }
+
+        _pending = null;
+        List<HeldId>? withGrid = null;
+        foreach (var (id, held) in _held)
+        {
+            if (held.NextRepeatAt is not null || held.RepeatEndsAt is not null)
+            {
+                (withGrid ??= []).Add(id);
+            }
+        }
+
+        if (withGrid is null)
+        {
+            return;
+        }
+
+        foreach (var id in withGrid)
+        {
+            _held[id] = _held[id] with { NextRepeatAt = null, RepeatEndsAt = null };
+        }
+    }
 
     /// <summary>
     /// Wpis trzymanego klawisza albo przycisku pada: repeat uzbraja się tylko dla strzałek należących do MediaStation
@@ -86,12 +251,12 @@ internal sealed class InputHolds
     /// <summary>
     /// Jeden <c>repeat</c> na każdy klucz, którego termin minął. Spóźniony timer przeskakuje siatkę do najnowszego
     /// minionego terminu (bez serii po zacięciu wątku), a przekroczenie <see cref="InputPolicy.MaxRepeatHoldMs"/> kończy siatkę
-    /// bez emisji i zostawia wpis w <c>Held</c> do key-up.
+    /// bez emisji i zostawia wpis do key-up. A stale entry is released only by the next key-down (<see cref="IsStale"/>).
     /// </summary>
     internal void CollectRepeats(DateTimeOffset now, List<ActionMessage> actions)
     {
         List<HeldId>? due = null;
-        foreach (var (id, held) in Held)
+        foreach (var (id, held) in _held)
         {
             if (held.NextRepeatAt is { } nextRepeatAt && now >= nextRepeatAt)
             {
@@ -107,13 +272,13 @@ internal sealed class InputHolds
         // Kolejność deterministyczna: najwcześniejszy termin, a przy remisie źródło i kod (VK albo przycisk pada).
         due.Sort((left, right) =>
         {
-            var order = Held[left].NextRepeatAt!.Value.CompareTo(Held[right].NextRepeatAt!.Value);
+            var order = _held[left].NextRepeatAt!.Value.CompareTo(_held[right].NextRepeatAt!.Value);
             return order != 0 ? order : left.CompareTo(right);
         });
 
         foreach (var id in due)
         {
-            var held = Held[id];
+            var held = _held[id];
             if (held.NextRepeatAt is not { } nextRepeatAt)
             {
                 continue;
@@ -121,7 +286,7 @@ internal sealed class InputHolds
 
             if (held.RepeatEndsAt is { } endsAt && now >= endsAt)
             {
-                Held[id] = held with { NextRepeatAt = null, RepeatEndsAt = null };
+                _held[id] = held with { NextRepeatAt = null, RepeatEndsAt = null };
                 continue;
             }
 
@@ -136,7 +301,7 @@ internal sealed class InputHolds
 
             var following = nextRepeatAt.AddMilliseconds((missed + 1) * _repeatIntervalMs);
             var finished = held.RepeatEndsAt is { } limit && following >= limit;
-            Held[id] = held with
+            _held[id] = held with
             {
                 NextRepeatAt = finished ? null : following,
                 RepeatEndsAt = finished ? null : held.RepeatEndsAt,
@@ -167,6 +332,9 @@ internal readonly record struct HeldId(int Family, int Code) : IComparable<HeldI
     public int CompareTo(HeldId other) =>
         Family != other.Family ? Family.CompareTo(other.Family) : Code.CompareTo(other.Code);
 }
+
+/// <summary>An entry removed by <see cref="InputHolds.ReleaseGamepadIf"/> and the <c>long</c> that waited for it.</summary>
+internal readonly record struct ReleasedHold(HeldKey Held, PendingLong? Long);
 
 /// <summary>Jeden czekający long-press: kind, source, czas naciśnięcia i termin na <see cref="TimeProvider"/>.</summary>
 internal sealed record PendingLong(

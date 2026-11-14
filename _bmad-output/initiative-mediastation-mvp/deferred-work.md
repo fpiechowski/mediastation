@@ -56,6 +56,7 @@ evidence: Retro A1 (2026-10-23, 19c5038): key-down Home, Back, OK i Keyboard (kl
 owner: epic-osk, decyzja refinementu epiki 4, 2026-10-26
 status: open
 ticket: `_bmad-output/backlog/spike-epic-osk-deferred-risks.md`
+Update 2026-11-14 (auto), budowa 8.10 [ticket 8.10], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zakres zamknięty: siatka `MaxRepeatHoldMs` obejmuje każdy wpis `Held` (połkniętą strzałkę i OK z oczekującym `long`), więc key-down starszy niż próg zaczyna nowe naciśnięcie i zwalnia czekający `long` (klawiatura `shell`, `app`+`web`, `osk`; pad po zwolnieniu); zmiana `InputMode` kończy bez emisji `repeat` i `long` klawiatury i pada (AD-8, „Siatka a zgubiony key-up i zmiana `mode`”). Testy: `InputPolicyTests.StaleHold.cs`, `GamepadPolicyTests`. Zakres otwarty: reset stanu polityki przy ponownej rejestracji hooka i watchdog hooka (InputHub rejestruje hook raz); status zostaje `open`.
 
 ### DW-7: AD-8 („Jedno naciśnięcie daje jedną Action”, „InputHub jest właścicielem timingu”) i checklista odbioru epiku („dokładnie jeden wpis `action`” dla strzałek) nie opisują, że trzymana strzałka daje `press` + N×`repeat`
 
@@ -2234,8 +2235,9 @@ location: src/MediaStation.Core/Input/InputPolicy.cs, `OnKey`; src/MediaStation.
 severity: low
 reason: Stan sprzed 8.2, przeniesiony bez zmian, bo ticket wymaga braku zmiany zachowania. Operacje w rodzaju `TryArmLong` i `Release(id)` w `InputHolds` dałyby jedno miejsce reguły AD-8; najprościej przy 8.10 (DW-6), który zmienia oczekujący `long`, albo w sweepie 8.11.
 owner: epic-osk, wpis 8.10
-status: open
+status: done 2026-11-14
 Update 2026-11-13 (auto), Sofia, replan epic-osk 8.4–8.11 (Notes epiki): właściciel to wpis 8.10 (jedno miejsce reguły `long` w `InputHolds`), bo ten wpis i tak zmienia oczekujący `long`.
+Update 2026-11-14 (auto), budowa 8.10 [ticket 8.10], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zrobione. `InputHolds` jest jedynym właścicielem reguły „jeden termin `long`” i zwalniania wpisów: `Held` i `Pending` są prywatne, a `InputPolicy.OnKey` i `GamepadPolicy` wołają operacje `Begin`, `TryArmLong`, `Release(id)` (zwraca wpis i zwolniony `PendingLong`), `IsStale`, `TakeDueLong`, `ReleaseGamepadIf`, `DropGamepad` i `SyncMode`. Dowód: test refleksji `Hold_state_is_only_reachable_through_operations_of_the_hold_grid` (brak kolekcji i publicznych setterów w `InputHolds`), `dotnet test` zielone.
 
 ### DW-224: `GamepadPoller` i `RawInputReader` wołają `XInputGetState` i `GetRawInputData` bez szwu, więc ich stan (raport raz na przejście w błąd, jedna migawka niedostępności, cache ścieżek urządzeń) nie ma testów.
 origin: przegląd budowy 8.2 (2026-11-13 (auto), ran on UM760; blind-hunter, intent-alignment)
