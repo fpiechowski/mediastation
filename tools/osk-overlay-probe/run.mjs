@@ -669,7 +669,13 @@ mkdirSync(outDir, { recursive: true });
 mkdirSync(SHOTS, { recursive: true });
 // A hard kill of an earlier run leaves its copy of the profile (a logged-in one for Netflix) in the temp folder: the start removes those (DW-225).
 // The port is free and MediaStation does not run (checked above), so no Edge of ours uses them.
-for (const entry of readdirSync(tmpdir(), { withFileTypes: true })) {
+let tempEntries = [];
+try {
+  tempEntries = readdirSync(tmpdir(), { withFileTypes: true });
+} catch (error) {
+  log(`could not list ${tmpdir()}: ${error.message ?? error}`);
+}
+for (const entry of tempEntries) {
   if (!entry.isDirectory() || !entry.name.startsWith('osk-overlay-probe-')) continue;
   try {
     rmSync(join(tmpdir(), entry.name), { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
@@ -810,12 +816,14 @@ try {
   if (errors.local.length + errors.netflix.length + errors.run.length) exitCode = 1;
   if (report.edgeOnPortLeft || report.prototypesLeft || report.clip?.fullScreen === false || report.profileCopyRemoved === false || report.errors) exitCode = 1;
   // The evidence in probes/ is the run on UM760 (8.1). Every run keeps its own results in its log folder; probes/ is replaced only by a run
-  // that measured every technique (no failure of the run, M1 of each) and, for the Netflix file, was not started with --skip-netflix (DW-225).
-  const measured = (results) => TECHNIQUES.every((technique) => !!results.techniques[technique]?.M1);
+  // that measured every technique (no failure of the run or of the scenario, an M1 of each that is neither an error nor not applicable) and, for
+  // the Netflix file, was not started with --skip-netflix (DW-225).
+  const measuredM1 = (m1) => !!m1 && !('error' in m1) && !('notApplicable' in m1);
+  const measured = (results) => TECHNIQUES.every((technique) => measuredM1(results.techniques[technique]?.M1));
   const keepEvidence = (name, results, wanted) => {
     const text = `${JSON.stringify(results, null, 2)}\n`;
     writeFileSync(join(outDir, name), text);
-    if (wanted && errors.run.length === 0 && measured(results)) writeFileSync(join(PROBES, name), text);
+    if (wanted && errors.run.length === 0 && errors[results.scenario].length === 0 && measured(results)) writeFileSync(join(PROBES, name), text);
     else log(`${name}: not written to probes/ (early failure, --skip-netflix or nothing measured); this run's copy is in ${outDir}`);
   };
   keepEvidence('osk-overlay-results-local.json', local, true);

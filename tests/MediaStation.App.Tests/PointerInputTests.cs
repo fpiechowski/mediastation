@@ -4,11 +4,12 @@ using MediaStation.Core.Contracts;
 using MediaStation.Core.Input;
 using Microsoft.Extensions.Time.Testing;
 using Windows.Win32;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace MediaStation.App.Tests;
 
 /// <summary>
-/// The sequence of one <c>WH_MOUSE_LL</c> event (<see cref="PointerInput.Process"/>, DW-244) over the seams of the constructor, without a hook: the system
+/// The sequence of one <c>WH_MOUSE_LL</c> event (<c>PointerInput.Process</c>, DW-244) over the seams of the constructor, without a hook: the system
 /// clip is read before the clip is recomputed (the landing point of DW-220), the routing row is read once per event, and a foreign foreground releases the
 /// clip without swallowing the event. The default seams run every Win32 call in the per-monitor DPI context (<see cref="PerMonitorDpiScope"/>, covered by
 /// its own tests); a scale other than 96 cannot be injected into them from here, so that part stays with the live check.
@@ -151,7 +152,7 @@ public class PointerInputTests
     }
 
     [Fact]
-    public void The_fields_of_the_hook_struct_map_to_the_stroke()
+    public void The_scalar_fields_map_to_the_stroke()
     {
         var rig = new Rig(InputMode.Shell, clipHwnd: null);
 
@@ -160,5 +161,19 @@ public class PointerInputTests
 
         Assert.Equal(new PointerStroke(PointerMessage.ButtonUp, PointerButton.XButton2, 7, 8, 0, true, 1234, 99), xButton);
         Assert.Equal(new PointerStroke(PointerMessage.Wheel, PointerButton.None, 7, 8, -120, false, 1235), wheel);
+    }
+
+    [Fact]
+    public void Every_field_of_the_hook_struct_maps_to_its_own_place_in_the_stroke()
+    {
+        // A distinct value in every field, so swapping any two of them in the mapping (x/y, mouseData/flags/time) changes the stroke.
+        var rig = new Rig(InputMode.Shell, clipHwnd: null);
+        var xButton = new MSLLHOOKSTRUCT { pt = new(7, 8), mouseData = 2u << 16, flags = PInvoke.LLMHF_INJECTED, time = 1234, dwExtraInfo = 99 };
+        var wheel = new MSLLHOOKSTRUCT { pt = new(9, 11), mouseData = unchecked((uint)(-120 << 16)), flags = 0, time = 1235, dwExtraInfo = 5 };
+        var xButton1 = new MSLLHOOKSTRUCT { pt = new(13, 17), mouseData = 1u << 16, flags = 0, time = 1236, dwExtraInfo = 0 };
+
+        Assert.Equal(new PointerStroke(PointerMessage.ButtonUp, PointerButton.XButton2, 7, 8, 0, true, 1234, 99), rig.Pointer.Process(PInvoke.WM_XBUTTONUP, in xButton));
+        Assert.Equal(new PointerStroke(PointerMessage.Wheel, PointerButton.None, 9, 11, -120, false, 1235, 5), rig.Pointer.Process(PInvoke.WM_MOUSEWHEEL, in wheel));
+        Assert.Equal(new PointerStroke(PointerMessage.ButtonDown, PointerButton.XButton1, 13, 17, 0, false, 1236), rig.Pointer.Process(PInvoke.WM_XBUTTONDOWN, in xButton1));
     }
 }

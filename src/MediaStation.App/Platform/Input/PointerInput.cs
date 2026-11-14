@@ -3,6 +3,7 @@ using MediaStation.Core.Input;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace MediaStation.App.Platform.Input;
 
@@ -67,6 +68,18 @@ internal sealed class PointerInput
     /// message outside the set (passed without a decision, the clip untouched); the caller hands the stroke and <see cref="Clip"/> to the policy.
     /// </summary>
     internal PointerStroke? Process(uint message, int x, int y, uint mouseData, uint flags, uint time, long extraInfo)
+    {
+        return ProcessCore(message, x, y, mouseData, flags, time, extraInfo);
+    }
+
+    /// <summary>
+    /// The hook callback's entry: the same sequence as the scalar overload, with the <c>MSLLHOOKSTRUCT</c> fields mapped here, so the mapping links into the
+    /// tests with the rest of this class (the hub itself is not under test).
+    /// </summary>
+    internal PointerStroke? Process(uint message, in MSLLHOOKSTRUCT data) =>
+        ProcessCore(message, data.pt.X, data.pt.Y, data.mouseData, (uint)data.flags, data.time, unchecked((long)data.dwExtraInfo));
+
+    private PointerStroke? ProcessCore(uint message, int x, int y, uint mouseData, uint flags, uint time, long extraInfo)
     {
         var routing = _routing.Current;
         if (PointerStrokeOf(routing, message, x, y, mouseData, flags, time, extraInfo) is not { } stroke)
@@ -148,7 +161,7 @@ internal sealed class PointerInput
     /// </summary>
     internal void SyncClip() => SyncClip(_routing.Current);
 
-    /// <summary>The same recomputation for a routing row the caller already read (one read per hook event, <see cref="Process"/>).</summary>
+    /// <summary>The same recomputation for a routing row the caller already read (one read per hook event, <c>Process</c>).</summary>
     internal void SyncClip(InputRouting routing)
     {
         // The code of this call's failure only: a code left by an earlier event must not label a later report.

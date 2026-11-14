@@ -362,7 +362,7 @@ internal sealed unsafe class InputHub : IDisposable
             try
             {
                 var data = *(MSLLHOOKSTRUCT*)(nint)lParam;
-                if (_pointer.Process((uint)wParam, data.pt.X, data.pt.Y, data.mouseData, (uint)data.flags, data.time, unchecked((long)data.dwExtraInfo)) is { } pointer)
+                if (_pointer.Process((uint)wParam, in data) is { } pointer)
                 {
                     var decision = _target.OnPointer(pointer, _pointer.Clip);
                     Enqueue(decision.Actions);

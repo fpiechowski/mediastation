@@ -288,7 +288,7 @@ $WatchProbeTemplate = @'
 '@
 
 # Step 14, at each press: what the driver sees on /watch, with its rule for shown (in view and not `visibility: hidden`) and its
-# selectors (`PROMPTS`, `CHROME` in web/page/drivers/netflix/driver.ts): the player's buttons, the overlay outside `CHROME`, the
+# selectors (`PROMPTS`, `CHROME` in web/page/drivers/netflix/watch-dom.ts): the player's buttons, the overlay outside `CHROME`, the
 # shown controls inside it and the ring. `data-uia` of the buttons and numbers only, no text. `controlsInDom` is the driver's own test
 # for hidden controls (no `control-*` in the view at all), which sends down through the wake of the player (ticket 12.9).
 $WatchDomTemplate = @'

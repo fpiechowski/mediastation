@@ -284,7 +284,7 @@ function Get-LockGaps {
     $calls = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Wait-ForegroundLock' }, $true) | Sort-Object { $_.Extent.StartOffset })
     if ($calls.Count -eq 0) { return @("${Label}: no Wait-ForegroundLock call") }
     $running = @($Ast.FindAll({ param($n)
-                if ($n -isnot [System.Management.Automation.Language.CommandAst] -or $n.GetCommandName() -ne 'Get-Process' -or $n.Extent.Text -notmatch "(-Name\s+)?['`"]?MediaStation['`"]?(?![\w.-])") { return $false }
+                if ($n -isnot [System.Management.Automation.Language.CommandAst] -or $n.GetCommandName() -ne 'Get-Process' -or $n.Extent.Text -notmatch "(?<![\w`$.-])['`"]?MediaStation['`"]?(?![\w.-])") { return $false }
                 for ($p = $n.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false } }
                 return $true
             }, $true) | Sort-Object { $_.Extent.StartOffset })
@@ -373,8 +373,10 @@ $requiredProbes = [ordered]@{
     "if (@(Get-Process 'MediaStation').Count -gt 0) { throw 'running' }" = 1
     "if (@(Get-Process -Name `"MediaStation`").Count -gt 0) { throw 'running' }" = 1
     "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process MediaStation).Count -gt 0) { throw 'running' }" = 0
-    # Another process name is not the test.
+    # Another process name is not the test, on either side of the name, and neither is a variable that holds the exe path.
     "if (@(Get-Process -Name 'MediaStation.Other').Count -gt 0) { throw 'running' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 0
+    "if (@(Get-Process -Name 'OldMediaStation').Count -gt 0) { throw 'running' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 0
+    "if (@(Get-Process -Id `$MediaStation).Count -gt 0) { throw 'running' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 0
 }
 $wrong = @($requiredProbes.Keys | Where-Object { @(Get-LockGaps -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_, [ref]$null, [ref]$null)) -Label 'probe').Count -ne $requiredProbes[$_] } | ForEach-Object { $_ -replace "`n", ' / ' })
 Report -Name 'lock-required-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
@@ -401,8 +403,9 @@ Report -Name 'psmodulepath-callers-rule' -Ok ($wrong.Count -eq 0) -Detail ('misj
 # five scripts of DW-143 no top-level `if` after the first Wait-ForegroundLock may throw on one of those tests.
 $preconditionScripts = @('check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-restart.ps1', 'check-browserhost-tracer.ps1', 'check-moonlight-return.ps1')
 function Get-PreconditionThrows {
-    # file:line of every top-level if after the first Wait-ForegroundLock call whose condition asks for a process, a profile
-    # browser or a listening port and whose body throws.
+    # file:line of every top-level if after the first Wait-ForegroundLock call with a clause (if or elseif) whose condition asks
+    # for a process, a profile browser or a listening port and whose body stops another way than exit 2: a throw, an exit with
+    # another code, or a return (which ends a -File script with 0, a check that never ran read as PASS).
     param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
     $call = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Wait-ForegroundLock' }, $true) | Sort-Object { $_.Extent.StartOffset }) | Select-Object -First 1
     if ($null -eq $call) { return @() }
@@ -410,8 +413,15 @@ function Get-PreconditionThrows {
     foreach ($if in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Extent.StartOffset -gt $call.Extent.StartOffset }, $true)) {
         $inside = $false
         for ($p = $if.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $p -is [System.Management.Automation.Language.TryStatementAst] -or $p -is [System.Management.Automation.Language.IfStatementAst]) { $inside = $true; break } }
-        if ($inside -or $if.Clauses[0].Item1.Extent.Text -notmatch 'Get-Process|Get-ProfileProcesses|Get-NetTCPConnection') { continue }
-        if (@($if.Clauses[0].Item2.FindAll({ param($n) $n -is [System.Management.Automation.Language.ThrowStatementAst] }, $true)).Count -gt 0) { $found.Add(('{0}:{1}' -f $Label, $if.Extent.StartLineNumber)) }
+        if ($inside) { continue }
+        foreach ($clause in $if.Clauses) {
+            if ($clause.Item1.Extent.Text -notmatch 'Get-Process|Get-ProfileProcesses|Get-NetTCPConnection') { continue }
+            $body = $clause.Item2
+            $throws = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.ThrowStatementAst] }, $true)).Count -gt 0
+            $otherExit = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.ExitStatementAst] -and ($null -eq $n.Pipeline -or $n.Pipeline.Extent.Text.Trim() -ne '2') }, $true)).Count -gt 0
+            $returns = @($body.Statements | Where-Object { $_ -is [System.Management.Automation.Language.ReturnStatementAst] }).Count -gt 0
+            if ($throws -or $otherExit -or $returns) { $found.Add(('{0}:{1}' -f $Label, $clause.Item1.Extent.StartLineNumber)) }
+        }
     }
     return $found.ToArray()
 }
@@ -428,6 +438,10 @@ $precondProbes = [ordered]@{
     "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { Write-Host 'VERDICT could not run: running'; exit 2 }" = 0
     "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (-not (Test-Path x)) { throw 'missing' }" = 0
     "if (@(Get-Process -Name 'MediaStation').Count -gt 0) { throw 'running' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 0
+    # The other ways a precondition stop can go wrong: exit 1 (FAIL), a bare return (exit 0, PASS), a throw in an elseif.
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { Write-Host 'VERDICT could not run: running'; exit 1 }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { Write-Host 'VERDICT could not run: running'; return }" = 1
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (`$x) { Write-Host x }`nelseif ((Get-ProfileProcesses).Count -gt 0) { throw 'profile' }" = 1
 }
 $wrong = @($precondProbes.Keys | Where-Object { @(Get-PreconditionThrows -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_, [ref]$null, [ref]$null)) -Label 'probe').Count -ne $precondProbes[$_] } | ForEach-Object { $_ -replace "`n", ' / ' })
 Report -Name 'preconditions-could-not-run-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
