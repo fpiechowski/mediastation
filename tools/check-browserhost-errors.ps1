@@ -25,7 +25,7 @@
           (>= cdpConnectTimeout after `appLaunch`) `cdpUnavailable` with `browserVersion` and `commandFailed
           {CdpUnavailable}`, no `processExited`; the Edge root alive, its window IsIconic and IsWindowVisible, the shell
           foreground and `audioRuleApplied {rootPid, muted: true}`; screenshot.
-    Evidence (`measurements.jsonl`, screenshots) goes to `logs\browserhost-errors-evidence-<ts>`. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation already running, a browser already on the profile, or the CDP port already listening; DW-185).
+    Evidence (`measurements.jsonl`, screenshots) goes to `logs\browserhost-errors-evidence-<ts>`. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation already running, or the CDP port already listening; DW-185).
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must

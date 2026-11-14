@@ -284,6 +284,8 @@ function Get-LastScreenTargets {
     $sameAsBefore = { param([int]$At) $Entries[$screens[$At]].data.name -ceq $Entries[$screens[$At - 1]].data.name -and $Entries[$screens[$At]].data.root -eq $Entries[$screens[$At - 1]].data.root }
     $from = 0
     $to = $Entries.Count
+    # No pageScreen at all carries no -LastScreen either (DW-210): no targets, not every target of the log.
+    if ($screens.Count -eq 0 -and $LastScreen.Length -gt 0) { return $null }
     if ($screens.Count -gt 0) {
         $k = $screens.Count - 1
         if ($LastScreen.Length -gt 0) {

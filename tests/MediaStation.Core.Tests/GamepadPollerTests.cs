@@ -124,6 +124,49 @@ public class GamepadPollerTests
         Assert.Equal([GamepadButton.LeftShoulder], snapshot.Buttons);
     }
 
+    [Theory]
+    [InlineData(0x0001, GamepadButton.DpadUp)]
+    [InlineData(0x0002, GamepadButton.DpadDown)]
+    [InlineData(0x0004, GamepadButton.DpadLeft)]
+    [InlineData(0x0008, GamepadButton.DpadRight)]
+    [InlineData(0x0010, GamepadButton.Start)]
+    [InlineData(0x0020, GamepadButton.Back)]
+    [InlineData(0x0040, GamepadButton.LeftThumb)]
+    [InlineData(0x0080, GamepadButton.RightThumb)]
+    [InlineData(0x0100, GamepadButton.LeftShoulder)]
+    [InlineData(0x0200, GamepadButton.RightShoulder)]
+    [InlineData(0x1000, GamepadButton.A)]
+    [InlineData(0x2000, GamepadButton.B)]
+    [InlineData(0x4000, GamepadButton.X)]
+    [InlineData(0x8000, GamepadButton.Y)]
+    public void Each_xinput_mask_bit_maps_to_its_own_button(int mask, GamepadButton expected)
+    {
+        // The masks are plain numbers since the seam (no CsWin32 enum), so every one is pinned against its xinput.h value here.
+        var rig = new Rig { Next = (Success, (ushort)mask) };
+
+        rig.Poller.PollGamepad();
+
+        var snapshot = Assert.Single(rig.Snapshots);
+        Assert.Equal([expected], snapshot.Buttons);
+    }
+
+    [Fact]
+    public void All_mask_bits_set_give_the_fourteen_buttons_in_enum_order()
+    {
+        var rig = new Rig { Next = (Success, 0xF3FF) };
+
+        rig.Poller.PollGamepad();
+
+        var snapshot = Assert.Single(rig.Snapshots);
+        Assert.Equal(
+        [
+            GamepadButton.DpadUp, GamepadButton.DpadDown, GamepadButton.DpadLeft, GamepadButton.DpadRight,
+            GamepadButton.Start, GamepadButton.Back, GamepadButton.LeftThumb, GamepadButton.RightThumb,
+            GamepadButton.LeftShoulder, GamepadButton.RightShoulder, GamepadButton.A, GamepadButton.B, GamepadButton.X, GamepadButton.Y,
+        ],
+        snapshot.Buttons);
+    }
+
     [Fact]
     public void A_throwing_read_is_reported_like_today_once_and_marks_the_pad_unavailable()
     {

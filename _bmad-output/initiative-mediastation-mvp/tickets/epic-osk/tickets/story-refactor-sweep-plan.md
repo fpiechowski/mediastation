@@ -3,16 +3,16 @@ title: 'Refactor sweep'
 type: 'refactor'
 ticket: '11'
 created: '2026-11-14'
-status: 'in-progress'
+status: 'built'
 baseline_revision: 'cf5ab3089c3c30f9f8d1000b54dc6e637ea8e734'
 route: 'full'
 route_source: 'auto'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: [oversized]
@@ -104,6 +104,44 @@ Trasa `full`: zmiana znacznie powyżej 100 linii w C#, TypeScript i PowerShell; 
 
 ## Review Triage Log
 
+### 2026-11-14 — Review pass
+- verdicts: 34 findings — high 0, medium 2, low 24, false 8, maybe-false 0 (soczewki zgłosiły 13 + 12 + 4 + 3 pozycji; kilka zbiorczych pozycji rozbito na osobne wiersze po twierdzeniu; patche: 2 medium, 6 low)
+- findings:
+  - `[low]` `[patch]` (blind) opis `Update` DW-202 mówi „źródło z godziną wcześniej → wolny”, a kod i test dają „zajęty” — poprawiony tekst w rejestrze.
+  - `[medium]` `[patch]` (blind, gap) 11 z 14 masek XInput wpisanych ręcznie bez asercji — dodane `Theory` na każdą maskę i test wszystkich bitów (`GamepadPollerTests`).
+  - `[low]` `[patch]` (blind) DW-244 zamknięty jako `done`, choć część naprawy (DPI, prawdziwa sonda foreground, krok z ruchem i `LEFTDOWN`) nie powstała — wpis wrócił do `open` z zawężonym zakresem; DW-25 `done` zostaje (ticket prosił o decyzję, zapisaną).
+  - `[low]` `[reject]` (blind) dwanaście kopii `PSModulePath` obok nowego pomocnika — plan wymienia pięć skryptów DW-182; pozostałe kopie są poprawne i poza listą, ich scalenie rozszerzałoby listę (DW-26).
+  - `[low]` `[reject]` (blind, edge) `Set-ChecksPSModulePath` nadpisuje bezwarunkowo / przy pustych wartościach daje pusty ciąg — identyczne z jedenastoma istniejącymi kopiami; zachowanie bez zmian.
+  - `[low]` `[reject]` (blind) wyrażenie `Get-LockGaps` bez lewej granicy — pasuje tylko szerzej, więc reguła co najwyżej łagodnieje na hipotetycznym `-like`; żaden skrypt tego nie robi.
+  - `[low]` `[reject]` (blind, edge) `Get-PreconditionThrows` bada tylko `Clauses[0]` i listy skryptów są jawne — reguła pilnuje pięciu nazwanych skryptów, jak `lock-required`; rozszerzenie jest nową pracą.
+  - `[low]` `[reject]` (blind) `check-smoke` czeka na blokadę przed krokami 1–2, więc zatrzymuje też kroki offline — to zamierzony skutek DW-184, opisany w nagłówku i w `Update`.
+  - `[low]` `[reject]` (blind) odrzuceni „nowi właściciele bez numeru epiki” — brief nakazuje brzmienie „następna epika” albo „odbiór epiki na UM760”.
+  - `[low]` `[reject]` (blind) `Process` ma siedem pozycyjnych skalarów i mapowanie `MSLLHOOKSTRUCT` w `InputHub` nie ma testu (też gap 4) — żywa kontrola `check-osk-netflix` (kod 0) klika wstrzykniętą myszą i dowodzi mapowania pól `flags` i `pt` na prawdziwym haku; zmiana na nazwane argumenty dotknęłaby kodu po bramkach.
+  - `[low]` `[reject]` (blind) `DevicePathCache` nie ma ujemnego cache i eksmisji — zachowanie sprzed refaktoru zachowane celowo (test to pinuje).
+  - `[low]` `[reject]` (blind, edge) test 200 ms używa realnego zegara (granice 200–600 ms) — przeszedł w trzech pełnych przebiegach; refaktor zegara na `TimeProvider` zmieniałby kod produkcyjny.
+  - `[low]` `[reject]` (blind, edge) `keepEvidence` w `run.mjs` nie sprawdza `errors.local`/`errors.netflix`, `Overlay.send` przyjmuje odpowiedź bez `cmd`, czyszczenie `tmpdir()` po prefiksie, wyjątek `readdirSync` — utwardzenie sondy, której plan zabrania uruchamiać; to pochodna punktów 4, 5, 7 DW-225 i dalszy dryf jest poza listą.
+  - `[low]` `[reject]` (blind) przypadek `title id` bez `node` jest nieodróżnialny od zielonego w podsumowaniu — mechanizm `Report` sprzed sweepu, DW-217 prosił o „nie dotyczy” przez linię `info`.
+  - `[false]` `[reject]` (blind) polskie komentarze w `watch-dom.ts` — przeniesione dosłownie; AGENTS.md pozwala zmieniać język przy innej edycji tylko, gdy zmiana jest mała, a to przeniesienie bez edycji tekstu.
+  - `[low]` `[reject]` (blind) stała `PANEL` w sondzie `.mjs` to dubel selektora bez testu zgodności — plan DW-213 świadomie ogranicza się do lokalnej stałej w sondzie, reszta odrzucona z powodem w tabeli.
+  - `[low]` `[patch]` (edge) `Get-LastScreenTargets` przy braku jakiegokolwiek `pageScreen` i podanym `-LastScreen` zwraca cele całego logu — dodany zwrot `$null` i przypadek `targets-last-screen-without-any-screen-is-null`.
+  - `[false]` `[reject]` (edge) `Set-ChecksPSModulePath` pusty — patrz wyżej, to samo co w kopiach.
+  - `[low]` `[reject]` (edge) `Get-PreconditionThrows` pomija `elseif`/zagnieżdżenia — patrz wyżej.
+  - `[low]` `[patch]` (edge) `Cdp.send` wycieka timer, gdy `ws.send` rzuca synchronicznie — dodany `try/catch` z `clearTimeout` i usunięciem wpisu.
+  - `[low]` `[reject]` (edge) późna odpowiedź bez `cmd` albo z tym samym `cmd` w `Overlay.send` — pomiar identyfikatora żądania wymaga zmiany prototypu `Program.cs`; poza listą (patrz zbiorczy wiersz wyżej).
+  - `[low]` `[reject]` (edge) `keepEvidence` — zbiorczy wiersz wyżej.
+  - `[low]` `[reject]` (edge) usuwanie starych `osk-overlay-probe-*` — zbiorczy wiersz wyżej.
+  - `[false]` `[reject]` (edge) strażnik `Runtime.enable` w `probe-slow-netflix.mjs` rzuca w wykonawcy obietnicy — odrzucenie obietnicy przerywa przebieg tak samo (Node kończy proces przy nieobsłużonym odrzuceniu), a strażnik chroni przed regresją AD-1, nie przed trybem błędu.
+  - `[false]` `[reject]` (edge) test 200 ms może być niestabilny — patrz wyżej (trzy zielone przebiegi).
+  - `[low]` `[reject]` (edge) `Test-LockOwnerAlive` „zajęty” przy nieznanym czasie startu odtwarza DW-138 — to dokładnie reguła z AGENTS.md (nieznany czas startu nie dowodzi ponownego użycia); DW-202 przywraca ją, `Wait-ForegroundLock` ma limit 240 min i kod 2.
+  - `[low]` `[patch]` (edge) nagłówki `check-browserhost-errors` i `-restart` wymieniają „przeglądarkę na profilu”, której te skrypty nie sprawdzają — usunięte z tych dwóch nagłówków.
+  - `[false]` `[reject]` (edge) „sweep nie zmienia kodów wyjścia” — to nieścisłość tekstu planu, nie kodu: zmiany kodów (DW-185, DW-184, DW-202, DW-225) są zamierzone, opisane w `Update` rejestru i w Auto Run Result; zapis w Boundaries dotyczy produktu.
+  - `[medium]` `[patch]` (gap) reguła `lock-required` nie pilnuje nowej kolejności w `check-smoke` (pierwsze wywołanie to to w `Get-LiveBlocker`) — `Get-LockGaps` ocenia kolejność po pierwszym wywołaniu na najwyższym poziomie, dwa nowe przypadki w `$requiredProbes`; obie powłoki, kod 0.
+  - `[low]` `[patch]` (gap) `watch-panel.test.ts` przejmuje czasy z kodu produkcyjnego i nie pilnuje zmierzonych 2 s i 5 s — dodany test przypinający `PANEL_WAIT_MS` i `PANEL_DISMISS_MS`.
+  - `[low]` `[reject]` (gap) mapowanie `MSLLHOOKSTRUCT` → `Process` bez testu — jak wyżej (dowód na żywo: `check-osk-netflix`).
+  - `[false]` `[reject]` (intent-alignment) czytanie „B: zero zmian także w `tools/`” — ticket mówi „bez zmiany zachowania” dla produktu, a DW-184/185/202/210 z listy opisują zmiany kontroli; sweep jest zgodny z czytaniem C/E.
+  - `[false]` `[reject]` (intent-alignment) DW-231, 244, 253 spoza dosłownej listy — brief Build lead (punkt 2) wpisuje je na listę przez właściciela „8.11”/„sweep”; `Update` rejestru to potwierdza.
+  - `[false]` `[reject]` (intent-alignment) w diffie nie ma zapisu żywych przebiegów — dowody są w planie (Verification, Auto Run Result), nie w diffie kodu.
+
 ## Design Notes
 
 **Maszyna:** UM760 (MEDIASTATION / F7BSI / EliteMini Series), sprawdzone 2026-11-14 komendą z AGENTS.md. Gałąź `ticket/8.11-refactor-sweep` od `master` `cf5ab30`. Port CDP kafelka `netflix` 9224.
@@ -154,3 +192,26 @@ Trasa `full`: zmiana znacznie powyżej 100 linii w C#, TypeScript i PowerShell; 
 - `tools/check-netflix-pause.ps1 -SelfTest` i `tools/check-home-s10.ps1 -SelfTest`, każdy w Windows PowerShell 5.1 i pwsh 7 (`node` w PATH) -- expected: kod 0
 - `node --check` na zmienionych `tools/**/*.mjs` -- expected: kod 0
 - `tools/check-osk-netflix.ps1`; `tools/check-netflix-dpad.ps1` (kroki 1–17); `tools/check-netflix-pause.ps1` (raz, DW-166; krok 9b wyłączony z werdyktu: DW-230) -- expected: kod 0; obserwacje DW-126, 146, 147, 150–152, 154, 156, 165 odnotowane
+
+## Auto Run Result
+
+Status: built. Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), 2026-11-14.
+
+**Zmiana.** Zamknięta lista 26 wpisów rejestru (tabela w Design Notes): szwy i testy dla `GamepadPoller`, `RawInputReader` (`DevicePathCache`), adaptera hooka myszy (`PointerInput.Process`), `OskWindowExecutor` (limit 200 ms przez `Stopwatch`) i portu okna (`Win32WindowManagerPort` z `IWindowApi`, test wyścigu); komentarze DW-217/DW-137/DW-25/DW-251; panel z `driver.ts` w `watch-dom.ts` i `watch-panel-controller.ts` (1179 → 821 linii); w `tools/`: `Set-ChecksPSModulePath`, `Test-LockOwnerAlive` (`-StartSource`), reguły `lock-required`, `psmodulepath-callers` i `preconditions-could-not-run`, kolejność blokady w `check-smoke`, `Get-LastScreenTargets` bez fallbacku, `could not run` zamiast `throw` w pięciu kontrolach, `Update-FirstPlaying`, `title id` bez `node` jako nie dotyczy, strażnik AD-1 i `const PANEL` w sondach, utwardzenie runnera spike'a 8.1.
+
+**Pliki.** Commity: `be48045` (implementacja, rejestr, plan) i commit poprawek z przeglądu (testy masek pada, test czasów panelu, reguła `lock-required`, `check-smoke`, `run.mjs`, nagłówki, rejestr). Nowe pliki: `DevicePathCache.cs`, `XInputGamepadReader.cs`, `PointerInputTests.cs`, `DevicePathCacheTests.cs`, `GamepadPollerTests.cs`, `watch-dom.ts`, `watch-panel-controller.ts`. Rejestr: `Update 2026-11-14 (auto)` przy każdym ID listy; `done`: DW-25, 167, 182, 184, 185, 202, 210, 212, 217, 224, 231, 253; `open` z nowym właścicielem: DW-137, 180, 186, 211, 213, 214, 225, 241, 244 (zawężony), 246, 247, 249, 251, 252, 255; nowy DW-256 (`OnRawInput` bez testu).
+
+**Przegląd.** 4 soczewki, 34 wiersze: patche 8 (2 medium: maski XInput bez asercji, reguła `lock-required` nie pilnująca kolejności w `check-smoke`; 6 low), odrzucone 26 z uzasadnieniem w logu, `defer` 0.
+
+**Weryfikacja (UM760).**
+- `dotnet build` 0 błędów; `dotnet test` 3529/3529 (przed poprawkami przeglądu) i 21/21 `GamepadPollerTests` po nich; Notatnik zamknięty.
+- `web/`: `npm run contracts` (wykonany pełny przez subagenta), `typecheck` 0, `npm test` 52 pliki, 1982 testy; po poprawkach `watch-panel.test.ts` 54/54.
+- `check-checks-module.ps1`, `check-run-entries.ps1`, `check-netflix-pause.ps1 -SelfTest`, `check-home-s10.ps1 -SelfTest`: kod 0 w Windows PowerShell 5.1 i pwsh 7 (`node` w PATH); `check-checks-module` i `check-run-entries` ponownie po poprawkach przeglądu, kod 0 w obu; `node --check` na trzech `.mjs` kod 0.
+- Kontrole na żywo, raz z gałęzi po ostatniej zmianie kodu produktu (poprawki przeglądu nie dotknęły `src/` ani `web/page`, tylko testy, `tools/` poza bramkami i rejestr), po `dotnet publish -c Release -r win-x64 --self-contained`: `tools/check-osk-netflix.ps1` kod 0, PASS (`logs\osk-netflix-evidence-20261114-085658`); `tools/check-netflix-dpad.ps1` kod 0, PASS, kroki 1–17 (`logs\netflix-dpad-evidence-20261114-090020`; `-EpisodePrompts` nie podano: nie dotyczy); `tools/check-netflix-pause.ps1` raz, kod 0, PASS (`logs\netflix-pause-evidence-20261114-090607`), krok 9b zielony, więc wyłączenie DW-230 nie było potrzebne.
+- Obserwacje DW-126, 146, 147, 150–152, 154, 156, 165: w logach trzech kontroli nie wróciła żadna; `restore` bez problemu (83,04 s → 83,04 s). DW-255: krok 8e zielony w tym przebiegu (bez zmiany kodu między przebiegami 8.9), więc DW-255 dostaje tę obserwację jako kolejny przebieg, a wpis zostaje otwarty do wyjaśnienia przyczyny. Brak ekranu `limit`, bramki profilu i blokady foreground.
+
+**Zmiany zachowania zamierzone (poza produktem).** `check-smoke` kończy kodem 2 przed krokami 1–2 przy zajętej blokadzie (DW-184); `Test-LockOwnerAlive` traktuje nieznany czas startu jako zajęty (DW-202, reguła z AGENTS.md); pięć kontroli daje kod 2 zamiast 1 przy warunkach wstępnych (DW-185); `Get-LastScreenTargets` zwraca `$null` (DW-210); `run.mjs` kończy kodem 1 przy błędzie `cleanup()` (DW-225). W produkcie: jedyna różnica to jeden odczyt wiersza routingu na zdarzenie hooka myszy (DW-244) i 200 ms wg zegara w `OskWindowExecutor.Show` (DW-231), oba z testami.
+
+**Follow-up review: `true`.** Poprawiono 2 wpisy medium (maski pada, reguła `lock-required`), a zmiana reguły `Get-LockGaps` i nowe testy nie przeszły drugiego przeglądu. Nieweryfikowane ryzyko: mapowanie pól `MSLLHOOKSTRUCT` → `PointerInput.Process` w `InputHub` (pozycyjne skalary) ma dowód tylko z żywej kontroli OSK, bez testu jednostkowego, oraz `run.mjs` po utwardzeniu sprawdzony tylko `node --check`.
+
+**Ryzyka.** DPI ≠ 96 dla `PointerInput` i `OnRawInput` bez testu (DW-244, DW-256); test 200 ms używa realnego zegara (granice 200–600 ms); zmiana zdania w `merge_checks` w `_bmad/custom/fp-orchestrator.toml` (jedno zdanie o `title id`).

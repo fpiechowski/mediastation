@@ -188,6 +188,7 @@ else {
         @{ name = 'targets-screen-after-failure-skipped'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'ring'), (T 'card'), (S 'modal' $false)); last = 'browse'; expect = '2:ring,card:True' },
         @{ name = 'targets-last-screen-final'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false)); last = 'modal'; expect = '0::True' },
         # A lastScreen the log does not carry gives $null, not the last screen of another name (DW-210).
+        @{ name = 'targets-last-screen-without-any-screen-is-null'; entries = @((T 'card')); last = 'browse'; expect = 'null' },
         @{ name = 'targets-last-screen-unknown-is-null'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false), (T 'modalAction')); last = 'title'; expect = 'null' },
         # -PreviousVisit (DW-163): the targets of the visit before the failure screen, its repeats folded, none without one.
         @{ name = 'previous-visit-targets'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'none'), (T 'header'), (S 'search' $false)); last = 'search'; previous = $true; expect = '2:none,header:True' },

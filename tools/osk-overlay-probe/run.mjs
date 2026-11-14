@@ -107,7 +107,14 @@ class Cdp {
         if (this.pending.delete(id)) fail(new Error(`cdp reply timeout: ${method}`));
       }, ms);
       this.pending.set(id, { done, fail, timer });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      try {
+        this.ws.send(JSON.stringify({ id, method, params }));
+      } catch (error) {
+        // A socket that is closing throws here: drop the entry and its timer, or the timer keeps the process alive.
+        clearTimeout(timer);
+        this.pending.delete(id);
+        fail(error);
+      }
     });
   }
 

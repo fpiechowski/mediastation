@@ -1134,3 +1134,11 @@ describe('a panel Netflix does not close (ticket 12.14)', () => {
     expect(ringed()).toEqual([]);
   });
 });
+
+describe('the measured panel timings (12.9) are pinned', () => {
+  it('keeps the wait for the panel at 2 s and its dismiss clock at 5 s', () => {
+    // The tests above advance the fake timers by these constants, so they follow any value; this one pins the measured numbers.
+    expect(PANEL_WAIT_MS).toBe(2000);
+    expect(PANEL_DISMISS_MS).toBe(5000);
+  });
+});

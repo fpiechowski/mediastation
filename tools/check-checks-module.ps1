@@ -288,8 +288,15 @@ function Get-LockGaps {
                 for ($p = $n.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false } }
                 return $true
             }, $true) | Sort-Object { $_.Extent.StartOffset })
-    if ($running.Count -gt 0 -and $calls[0].Extent.StartOffset -gt $running[0].Extent.StartOffset) {
-        return @("${Label}:$($calls[0].Extent.StartLineNumber) Wait-ForegroundLock after Get-Process -Name 'MediaStation' at line $($running[0].Extent.StartLineNumber)")
+    # The order is judged on the first top-level call: a call inside a function (check-smoke's Get-LiveBlocker) runs when the
+    # function is called, which this rule does not follow, so it does not stand before the top-level test (DW-184).
+    $topCalls = @($calls | Where-Object {
+            $nested = $false
+            for ($q = $_.Parent; $null -ne $q; $q = $q.Parent) { if ($q -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $nested = $true; break } }
+            -not $nested })
+    if ($running.Count -gt 0 -and ($topCalls.Count -eq 0 -or $topCalls[0].Extent.StartOffset -gt $running[0].Extent.StartOffset)) {
+        $at = if ($topCalls.Count -eq 0) { 'no top-level Wait-ForegroundLock' } else { "Wait-ForegroundLock at line $($topCalls[0].Extent.StartLineNumber)" }
+        return @("${Label}: $at after Get-Process -Name 'MediaStation' at line $($running[0].Extent.StartLineNumber)")
     }
     # A held lock is could-not-run, exit 2, never a FAIL: a top-level call's stop is `exit 2` or a stop function whose own
     # statements end in `exit 2`. A call inside a function returns its reason to a caller this rule does not follow.
@@ -358,6 +365,9 @@ $requiredProbes = [ordered]@{
     "function Stop-CouldNotRun { param(`$R) throw `$R }`n`$r = Wait-ForegroundLock`nif (`$r) { Stop-CouldNotRun `$r }" = 1
     "`$r = Wait-ForegroundLock`nif (`$r) { Stop-CouldNotRun `$r }" = 1
     "function G { `$r = Wait-ForegroundLock`n if (`$r) { return `$r } }`nG" = 0
+    # A call inside a function does not stand before the top-level test (DW-184): the first top-level call decides.
+    "function G { `$r = Wait-ForegroundLock`n if (`$r) { return `$r } }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { throw 'running' }" = 1
+    "function G { `$r = Wait-ForegroundLock`n if (`$r) { return `$r } }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { throw 'running' }" = 0
     # The "already running" test in the other shapes a check can write it (DW-184): positional, quoted either way.
     "if (@(Get-Process MediaStation).Count -gt 0) { throw 'running' }" = 1
     "if (@(Get-Process 'MediaStation').Count -gt 0) { throw 'running' }" = 1

@@ -34,7 +34,7 @@
           Screenshot.
     A dropped `prepareClose` from Failed is expected, so only `appIconMissing` and `pageMessageRejected {reason: version}`
     may appear as warn/error. Long-press OK is never used. Evidence (`measurements.jsonl` with root PIDs and the
-    `appStateChanged` sequence, screenshots) goes to `logs\browserhost-restart-evidence-<ts>`. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation already running, a browser already on the profile, or the CDP port already listening; DW-185).
+    `appStateChanged` sequence, screenshots) goes to `logs\browserhost-restart-evidence-<ts>`. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation already running, or the CDP port already listening; DW-185).
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
