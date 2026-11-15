@@ -79,6 +79,9 @@
          (`cursor-before-<name>`, `cursor-after-<name>` in `measurements.jsonl`, screenshots `results-<name>-cursor-after`, `GetCursorInfo` flags). Once, with
          the keyboard closed, the same point over the card for 3 s must open the preview (`preview-control`), or the detector is blind. Where the cursor
          is on the page comes from a calibration with the page's `mousemove` at the parking point, since the check does not know the CSS origin.
+         The keyboard then opens again by the keys only and, when the cursor still stands at the park point (within 1 px), the first click comes without a
+         move (ticket 8.20, AD-8, R5, R6): it must be swallowed (`reopen-click-<name>`: `atPark true`, `open true`, `pageClicks 0`, `focusLost 0`, `closed 0`, no
+         `oskPointerApplied` that types, deletes or closes). When the restore of the cursor came first the record says `atPark false` and nothing is clicked.
       8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex, the marker is nowhere in the app log or the evidence, and the typed text cannot be
          replayed from the app log (ticket 8.13, retro F25; Get-OskShowLeaks of the module): inside every show (`oskOpened` to `oskClosed` of its showId) there
          is no `action` entry of a panel key (up, down, left, right, ok, back; Home and Keyboard stay), no `kind` or `phase` in `oskActionApplied`, no other entry
@@ -1582,6 +1585,7 @@ try {
     }
     $calibration = Get-ClientCalibration -ParkX $parkX -ParkY $parkY
     $activatedBeforeCursorRounds = Get-Count -App $app -Msg 'oskWindowActivated'
+    $reopenAtPark = 0
     foreach ($closing in @(@{ name = 'done'; keys = @(); reason = 'done' }, @{ name = 'back'; keys = @('back'); reason = 'back' })) {
         $label = "results-$($closing.name)"
         Open-Address -Path "/search?q=$ProbeLetter" -Step $label
@@ -1661,6 +1665,49 @@ try {
             if ($previewOpen -eq $true) { Problem "${label}: a hover preview opened under the closed keyboard" }
         }
 
+        # The keyboard opens again and the first click comes without a move (ticket 8.20, AD-8, R5, R6): when the cursor still stands at the park point the first
+        # click of the reopened keyboard is the press the gate judges while the restore of the cursor is deferred. It must be swallowed, so the page sees nothing,
+        # the field keeps its focus and the keyboard stays open. Only the keys open it, the cursor is not touched. When the restore came before the click (the cursor
+        # is back in the window), a click would hit a key: no click, a note.
+        [void](Install-ClickRecorder)
+        $reopenClicksBefore = Get-ClickCount
+        $reopenFocusLostBefore = Get-FocusLostCount
+        $reopenClosedBefore = Get-Count -App $app -Msg 'oskClosed'
+        $reopenPointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
+        $reopenOpenedBefore = Open-OskByDpad -Step "$label-reopen"
+        if (-not (Wait-OskOpened -Before $reopenOpenedBefore -Step "$label-reopen")) { throw "${label}: the keyboard did not open again" }
+        $reopenAt = Get-CursorPhysical
+        $atPark = ([Math]::Abs($reopenAt.X - $afterAt.X) -le 1 -and [Math]::Abs($reopenAt.Y - $afterAt.Y) -le 1)
+        if ($atPark) {
+            $native::mouse_event($MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 60
+            $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 600
+            $reopenState = Get-OskState
+            $reopenPageClicks = (Get-ClickCount) - $reopenClicksBefore
+            $reopenFocusLost = (Get-FocusLostCount) - $reopenFocusLostBefore
+            $reopenClosed = (Get-Count -App $app -Msg 'oskClosed') - $reopenClosedBefore
+            $reopenApplied = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $reopenPointerBefore | Where-Object { $_.data.typed -eq $true -or $_.data.deleted -eq $true -or $_.data.close -eq $true })
+            $reopenCursorAfter = Get-CursorPhysical
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "reopen-click-$($closing.name)"; at = @($reopenAt.X, $reopenAt.Y); atPark = $true; pageClicks = $reopenPageClicks; focusLost = $reopenFocusLost; closed = $reopenClosed; open = $reopenState.open; pointerEntries = ((Get-Count -App $app -Msg 'oskPointerApplied') - $reopenPointerBefore); cursorAfter = @($reopenCursorAfter.X, $reopenCursorAfter.Y) })
+            Note ("{0}: click at the park point {1},{2} after the reopen: page events {3}, field ended {4}, keyboard closed {5}, open {6}" -f $label, $reopenAt.X, $reopenAt.Y, $reopenPageClicks, $reopenFocusLost, $reopenClosed, $reopenState.open)
+            $reopenAtPark++
+            if ($reopenClicksBefore -lt 0 -or $reopenPageClicks -lt 0) { Problem "reopen: the click recorder was not in the page for the click at the park point in $($closing.name)" }
+            elseif ($reopenPageClicks -gt 0) { Problem "reopen: a click at the park point in $($closing.name) reached the page" }
+            if ($reopenClosed -gt 0 -or -not $reopenState.open) { Problem "reopen: a click at the park point in $($closing.name) closed the keyboard" }
+            if ($reopenFocusLost -gt 0) { Problem "reopen: a click at the park point in $($closing.name) ended the field" }
+            if ($reopenApplied.Count -gt 0) { Problem "reopen: a click at the park point in $($closing.name) was applied by the keyboard" }
+        }
+        else {
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "reopen-click-$($closing.name)"; at = @($reopenAt.X, $reopenAt.Y); atPark = $false; clicked = $false })
+            Note ("{0}: the cursor is at {1},{2} after the reopen, not at the park point {3},{4} (the restore came before any click), so no click was made" -f $label, $reopenAt.X, $reopenAt.Y, $afterAt.X, $afterAt.Y)
+        }
+        $reopenClosedBefore = Get-Count -App $app -Msg 'oskClosed'
+        $reopenDeliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+        [void](Press-OskKey -Key 'back' -Step "$label-reopen-back")
+        Wait-OskClosed -ClosedBefore $reopenClosedBefore -DeliveredBefore $reopenDeliveredBefore -Reason 'back' -Step "$label-reopen-back"
+        Start-Sleep -Milliseconds 1000
+
         # The positive control of the detector, once, with the keyboard closed: the same point over the card for 3 s must open the preview, or the detector sees nothing.
         if ($closing.name -eq 'back' -and $null -ne $calibration -and $null -ne $cursorTarget) {
             Move-CursorTo -X $cursorTarget.x -Y $cursorTarget.y
@@ -1675,6 +1722,7 @@ try {
         }
     }
     if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBeforeCursorRounds) { Problem '7: the keyboard window reported an activation during the cursor rounds' }
+    if ($reopenAtPark -eq 0) { Note '7: in no round did the cursor stand at the park point after the reopen, so the deferred-restore path of the first click did not run live; dotnet test covers it (ticket 8.20)' }
 }
 catch {
     if ($script:notApplicable.Length -eq 0) { $problems.Add(('[{0}] run aborted: {1}' -f $script:currentStep, $_.Exception.Message)) }

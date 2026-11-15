@@ -22,6 +22,9 @@ public class PointerInputTests
 
     private sealed class Rig
     {
+        /// <summary>The clock of the restore deferral (milliseconds), advanced by the test.</summary>
+        public long Now { get; set; }
+
         public Rig(InputMode mode = InputMode.Osk, long? clipHwnd = 0x1234, global::System.Func<long, int, int, bool?>? hitWindow = null, bool realHitWindow = false, bool deferring = false)
         {
             Routing.Apply(new SetInputRouting(1, mode, null, PointerPolicy.Allowed, 1, clipHwnd));
@@ -69,6 +72,7 @@ public class PointerInputTests
                         return true;
                     }
                     : null,
+                nowMs: () => Now,
                 // The default seam runs Win32 on the handle; a fixed small handle may name a live window of the machine, so the Rig stubs it unless asked.
                 hitWindow: realHitWindow ? null : hitWindow ?? ((_, _, _) => null));
         }
@@ -180,6 +184,106 @@ public class PointerInputTests
         Assert.Equal(["measure:1234", "readCursor", "moveCursor:50,50", "apply:clip"], rig.Order.Where(entry => entry != "readClip"));
         Assert.Equal(new ScreenPoint(50, 50), rig.Cursor);
         Assert.Equal(Window, rig.Pointer.Clip);
+    }
+
+    /// <summary>A rig with the keyboard closed over a blocked web page (the cursor parked at (150,2), it came from (50,50)) and the osk row back, the restore deferred.</summary>
+    private static Rig ReopenedAfterPark()
+    {
+        var rig = new Rig(deferring: true);
+        rig.Pointer.SyncClip();
+        rig.Routing.Apply(new SetInputRouting(2, InputMode.App, AppType.Web, PointerPolicy.Blocked, 2, null));
+        rig.Pointer.SyncClip();
+        Assert.Equal(new ScreenPoint(150, 2), rig.Cursor);
+
+        rig.Routing.Apply(new SetInputRouting(3, InputMode.Osk, null, PointerPolicy.Allowed, 3, 0x1234));
+        rig.Order.Clear();
+        return rig;
+    }
+
+    [Fact]
+    public void A_press_at_the_park_point_after_the_reopen_is_swallowed_with_its_release_and_the_cursor_comes_back_on_the_sync()
+    {
+        // Ticket 8.20 (R5, R6): the first event of the reopened keyboard waits for the restore, so the clip is still empty in the hook; the press must not
+        // reach the page under the closed keyboard (it would take the focus from the field and the keyboard would close again).
+        var rig = ReopenedAfterPark();
+        var policy = PolicyOver(rig.Routing);
+
+        var down = rig.Click(150, 2);
+        Assert.NotNull(down);
+        Assert.True(policy.OnPointer(down, rig.Pointer.ClickClip).Swallow);
+
+        var up = rig.Click(150, 2, PInvoke.WM_LBUTTONUP);
+        Assert.NotNull(up);
+        Assert.True(policy.OnPointer(up, rig.Pointer.ClickClip).Swallow);
+
+        // Nothing moved the cursor or clipped it inside the hook; the sync was asked for once.
+        Assert.DoesNotContain(rig.Order, entry => entry.StartsWith("moveCursor", StringComparison.Ordinal));
+        Assert.DoesNotContain("apply:clip", rig.Order);
+        Assert.Single(rig.Order, "requestSync");
+        Assert.Null(rig.Pointer.Clip);
+        Assert.Equal(Window, rig.Pointer.ClickClip);
+
+        rig.Order.Clear();
+        rig.Pointer.SyncClip();
+
+        Assert.Equal(["measure:1234", "readCursor", "moveCursor:50,50", "apply:clip"], rig.Order.Where(entry => entry != "readClip"));
+        Assert.Equal(Window, rig.Pointer.Clip);
+        Assert.Equal(new ScreenPoint(50, 50), rig.Cursor);
+        Assert.Empty(rig.Reports);
+    }
+
+    [Fact]
+    public void A_move_into_the_window_after_the_reopen_clips_at_once_and_the_press_that_follows_passes()
+    {
+        var rig = ReopenedAfterPark();
+        var policy = PolicyOver(rig.Routing);
+
+        // The cursor the hook reads is the one before the event; the event's own point is what shows that the user moved it.
+        Assert.NotNull(rig.Pointer.Process(PInvoke.WM_MOUSEMOVE, 50, 50, 0, 0, 1000, 0));
+
+        Assert.DoesNotContain("requestSync", rig.Order);
+        Assert.DoesNotContain(rig.Order, entry => entry.StartsWith("moveCursor", StringComparison.Ordinal));
+        Assert.Equal(Window, rig.Pointer.Clip);
+
+        var down = rig.Click(50, 50);
+        Assert.NotNull(down);
+        Assert.False(policy.OnPointer(down, rig.Pointer.ClickClip).Swallow);
+    }
+
+    [Fact]
+    public void A_deferral_that_the_timer_does_not_end_gives_way_to_the_clip_after_100_ms_without_a_move_in_the_hook()
+    {
+        var rig = ReopenedAfterPark();
+        var policy = PolicyOver(rig.Routing);
+        rig.Now = 10_000;
+        Assert.NotNull(rig.Click(150, 2));
+        Assert.Null(rig.Pointer.Clip);
+
+        rig.Now = 10_100;
+        var down = rig.Click(150, 2);
+
+        Assert.NotNull(down);
+        Assert.Equal(Window, rig.Pointer.Clip);
+        Assert.DoesNotContain(rig.Order, entry => entry.StartsWith("moveCursor", StringComparison.Ordinal));
+        Assert.True(policy.OnPointer(down, rig.Pointer.ClickClip).Swallow);
+    }
+
+    [Fact]
+    public void The_hub_hands_the_click_gate_rectangle_not_the_clip_to_the_policy()
+    {
+        // The hub is not under test, and every test above passes ClickClip by hand: a hub that went back to Clip would reopen the bug of ticket 8.20 with
+        // all of them green. A check of the source text, like the one of the composition root.
+        var directory = new global::System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !global::System.IO.File.Exists(global::System.IO.Path.Combine(directory.FullName, "MediaStation.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        Assert.NotNull(directory);
+        var hub = global::System.IO.File.ReadAllText(global::System.IO.Path.Combine(directory.FullName, "src", "MediaStation.App", "Platform", "Input", "InputHub.cs"));
+
+        Assert.Contains("_target.OnPointer(pointer, _pointer.ClickClip)", hub, StringComparison.Ordinal);
+        Assert.DoesNotContain("_target.OnPointer(pointer, _pointer.Clip)", hub, StringComparison.Ordinal);
     }
 
     [Fact]

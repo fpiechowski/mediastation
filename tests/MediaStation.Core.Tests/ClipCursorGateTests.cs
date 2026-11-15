@@ -79,8 +79,12 @@ public class ClipCursorGateTests
                         Events.Add("sync");
                         return SyncSucceeds;
                     }
-                    : null);
+                    : null,
+                () => Now);
         }
+
+        /// <summary>The clock of the restore deferral (milliseconds), advanced by the test.</summary>
+        public long Now { get; set; }
 
         public bool SyncSucceeds { get; set; } = true;
 
@@ -1045,5 +1049,247 @@ public class ClipCursorGateTests
 
         Assert.Empty(rig.Moves);
         Assert.Equal(["read", "clip"], rig.Events);
+    }
+
+    // ── The click gate while the first clip waits for the restore sync (ticket 8.20) ─────────────────────────────────────
+
+    /// <summary>A rig with the cursor parked after a keyboard that closed over a blocked pointer (the park point <see cref="Park"/>, it came from <c>(60,120)</c>), ready for the reopen.</summary>
+    private static Rig ParkedRig(bool deferring = true)
+    {
+        var rig = new Rig(deferring);
+        rig.Gate.Apply(Osk());
+        rig.Close(Web());
+        Assert.Equal(Park, rig.Cursor);
+        rig.Events.Clear();
+        rig.Moves.Clear();
+        return rig;
+    }
+
+    [Fact]
+    public void A_press_at_the_park_point_after_the_reopen_defers_the_clip_and_the_click_gate_is_the_measured_rectangle()
+    {
+        var rig = ParkedRig();
+
+        Assert.Equal(ClipOutcome.Unchanged, rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park));
+
+        Assert.Equal(["sync"], rig.Events);
+        Assert.Null(rig.Gate.Current);
+        Assert.Equal(Rect, rig.Gate.ClickGate);
+
+        // The sync outside the hook restores the cursor before the clip, and the gate is the clip from then on.
+        rig.Events.Clear();
+        rig.Gate.Apply(Osk(epoch: 3));
+        Assert.Equal(["read", "move:60,120", "clip"], rig.Events);
+        Assert.Equal(Rect, rig.Gate.ClickGate);
+        Assert.Equal(Rect, rig.Gate.Current);
+    }
+
+    [Fact]
+    public void The_click_gate_is_the_clip_when_there_is_a_clip_and_nothing_without_a_valid_rectangle()
+    {
+        var rig = new Rig(deferring: true);
+        Assert.Null(rig.Gate.ClickGate);
+
+        rig.Gate.Apply(Osk());
+        Assert.Equal(Rect, rig.Gate.ClickGate);
+
+        rig.Gate.Apply(Web());
+        Assert.Null(rig.Gate.ClickGate);
+    }
+
+    [Fact]
+    public void A_cursor_moved_since_the_park_forgets_the_restore_without_a_sync_and_without_a_move_in_the_hook()
+    {
+        // The cursor the hook reads is the one before the event (still at the park point); the event's own point says it moved.
+        var rig = ParkedRig();
+
+        Assert.Equal(ClipOutcome.Changed, rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: new ScreenPoint(60, 120)));
+
+        Assert.Equal(["clip"], rig.Events);
+        Assert.Equal(Rect, rig.Gate.Current);
+        Assert.Equal(Rect, rig.Gate.ClickGate);
+        Assert.Equal(Park, rig.Cursor);
+
+        // The restore is gone for good: the later sync outside the hook moves nothing.
+        rig.Events.Clear();
+        rig.Gate.Apply(Osk(epoch: 4));
+        Assert.Empty(rig.Moves);
+    }
+
+    [Fact]
+    public void A_cursor_within_one_pixel_of_the_park_point_still_counts_as_untouched()
+    {
+        var rig = ParkedRig();
+
+        Assert.Equal(ClipOutcome.Unchanged, rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: new ScreenPoint(Park.X + 1, Park.Y - 1)));
+
+        Assert.Equal(["sync"], rig.Events);
+        Assert.Equal(Rect, rig.Gate.ClickGate);
+    }
+
+    [Fact]
+    public void A_way_back_outside_the_new_rectangle_forgets_the_restore_without_a_sync()
+    {
+        var rig = ParkedRig();
+        rig.State = Valid(new ScreenRectangle(1000, 1000, 1100, 1200));
+
+        Assert.Equal(ClipOutcome.Changed, rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park));
+
+        Assert.Equal(["clip"], rig.Events);
+        Assert.Equal(new ScreenRectangle(1000, 1000, 1100, 1200), rig.Gate.ClickGate);
+        Assert.Empty(rig.Moves);
+    }
+
+    [Fact]
+    public void A_window_that_cannot_be_measured_or_is_not_valid_defers_nothing_and_gives_the_click_gate_nothing()
+    {
+        var unmeasured = ParkedRig();
+        unmeasured.State = null;
+
+        Assert.Equal(ClipOutcome.Failed, unmeasured.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park));
+        Assert.DoesNotContain("sync", unmeasured.Events);
+        Assert.Null(unmeasured.Gate.ClickGate);
+
+        var hidden = ParkedRig();
+        hidden.State = new ClipWindowState(Rect, Visible: false, Minimized: false, OnMonitor: true);
+
+        Assert.Equal(ClipOutcome.Unchanged, hidden.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park));
+        Assert.DoesNotContain("sync", hidden.Events);
+        Assert.Null(hidden.Gate.ClickGate);
+
+        // The park waits for a valid measurement: the window shows, the next press defers as before.
+        hidden.State = Valid(Rect);
+        hidden.Events.Clear();
+        Assert.Equal(ClipOutcome.Unchanged, hidden.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park));
+        Assert.Equal(["sync"], hidden.Events);
+        Assert.Equal(Rect, hidden.Gate.ClickGate);
+    }
+
+    [Fact]
+    public void A_deferral_lasts_at_most_100_ms_and_then_the_clip_comes_at_once_without_a_move_in_the_hook()
+    {
+        var rig = ParkedRig();
+        rig.Now = 5_000;
+        rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park);
+        Assert.Equal(["sync"], rig.Events);
+
+        // 99 ms: still waiting, no second request.
+        rig.Events.Clear();
+        rig.Now = 5_099;
+        Assert.Equal(ClipOutcome.Unchanged, rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park));
+        Assert.Empty(rig.Events);
+        Assert.Equal(Rect, rig.Gate.ClickGate);
+
+        // 100 ms and the timer has not come: the restore is forgotten and the clip is applied in the hook.
+        rig.Now = 5_100;
+        Assert.Equal(ClipOutcome.Changed, rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park));
+        Assert.Equal(["clip"], rig.Events);
+        Assert.Equal(Rect, rig.Gate.Current);
+        Assert.Empty(rig.Moves);
+        Assert.Equal(Park, rig.Cursor);
+    }
+
+    [Fact]
+    public void A_new_park_starts_a_new_deferral_clock()
+    {
+        var rig = ParkedRig();
+        rig.Now = 5_000;
+        rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park);
+
+        // The deferral ends with the restore at the sync; the next stretch closes, parks again and defers from its own first event.
+        rig.Gate.Apply(Osk(epoch: 3));
+        rig.Close(Web(epoch: 4));
+        Assert.Equal(Park, rig.Cursor);
+
+        rig.Now = 9_000;
+        rig.Events.Clear();
+        Assert.Equal(ClipOutcome.Unchanged, rig.Gate.Apply(Osk(epoch: 5), inPointerHook: true, eventPoint: Park));
+        Assert.Equal(["sync"], rig.Events);
+    }
+
+    [Fact]
+    public void A_row_that_leaves_osk_during_the_deferral_clears_the_click_gate()
+    {
+        var rig = ParkedRig();
+        rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park);
+        Assert.Equal(Rect, rig.Gate.ClickGate);
+
+        rig.Gate.Apply(Native(epoch: 4), inPointerHook: true, eventPoint: Park);
+
+        Assert.Null(rig.Gate.ClickGate);
+        Assert.Null(rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_deferral_that_ended_by_leaving_osk_does_not_shorten_the_next_one()
+    {
+        // The row leaves osk without parking (an allowed pointer), so the park of the first close is kept; the next stretch measures its own 100 ms.
+        var inHook = ParkedRig();
+        inHook.Now = 5_000;
+        inHook.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park);
+        inHook.Gate.Apply(Native(epoch: 4), inPointerHook: true, eventPoint: Park);
+
+        inHook.Now = 9_000;
+        inHook.Events.Clear();
+        Assert.Equal(ClipOutcome.Unchanged, inHook.Gate.Apply(Osk(epoch: 5), inPointerHook: true, eventPoint: Park));
+        Assert.Empty(inHook.Moves);
+        Assert.Null(inHook.Gate.Current);
+        Assert.Equal(Rect, inHook.Gate.ClickGate);
+
+        // The sync that finds the window not valid yet ends the wait too: the clip waits for the next valid measurement, with a fresh clock.
+        var blip = ParkedRig();
+        blip.Now = 5_000;
+        blip.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park);
+        blip.State = new ClipWindowState(Rect, Visible: false, Minimized: false, OnMonitor: true);
+        blip.Gate.Apply(Osk(epoch: 3));
+        blip.State = Valid(Rect);
+
+        blip.Now = 9_000;
+        blip.Events.Clear();
+        Assert.Equal(ClipOutcome.Unchanged, blip.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park));
+        Assert.Equal(["sync"], blip.Events);
+        Assert.Empty(blip.Moves);
+    }
+
+    [Fact]
+    public void A_forced_release_drops_the_click_gate_and_the_deferral_clock()
+    {
+        var rig = ParkedRig();
+        rig.Now = 5_000;
+        rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park);
+        Assert.Equal(Rect, rig.Gate.ClickGate);
+
+        Assert.True(rig.Gate.ForceRelease());
+
+        Assert.Null(rig.Gate.ClickGate);
+        rig.Now = 9_000;
+        rig.Events.Clear();
+        Assert.Equal(ClipOutcome.Unchanged, rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park));
+        Assert.Equal(Rect, rig.Gate.ClickGate);
+        Assert.Empty(rig.Moves);
+    }
+
+    [Fact]
+    public void Without_a_sync_seam_or_with_a_failed_request_the_restore_and_the_clip_come_at_once_inside_the_hook()
+    {
+        var none = ParkedRig(deferring: false);
+        none.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park);
+        Assert.Equal(["read", "move:60,120", "clip"], none.Events);
+
+        var failed = ParkedRig();
+        failed.SyncSucceeds = false;
+        failed.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park);
+        Assert.Equal(["sync", "read", "move:60,120", "clip"], failed.Events);
+        Assert.Equal(Rect, failed.Gate.ClickGate);
+    }
+
+    [Fact]
+    public void A_call_outside_the_hook_restores_before_the_clip_whatever_the_event_point()
+    {
+        var rig = ParkedRig();
+
+        rig.Gate.Apply(Osk(epoch: 3), inPointerHook: false, eventPoint: new ScreenPoint(900, 900));
+
+        Assert.Equal(["read", "move:60,120", "clip"], rig.Events);
     }
 }
