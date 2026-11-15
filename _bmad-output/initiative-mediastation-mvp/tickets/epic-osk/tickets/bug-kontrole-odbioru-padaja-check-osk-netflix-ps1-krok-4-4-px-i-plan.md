@@ -3,7 +3,7 @@ title: 'Kontrole odbioru padają: check-osk-netflix.ps1 krok 4 (4 px) i check-ne
 type: 'bugfix'
 ticket: '19'
 created: '2026-11-15'
-status: 'built'
+status: 'done'
 baseline_revision: '8bc2204cee0dd4ad2e24595866d5f55e73f29c58'
 route: 'full'
 route_source: 'pinned'
