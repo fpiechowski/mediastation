@@ -28,6 +28,9 @@ internal sealed class PointerInput
     /// <summary>How far the box of the window region may be from the size of the window rectangle (rounding of the region edges) and still be a measurement.</summary>
     private const int RegionSpanTolerancePx = 2;
 
+    /// <summary>How far inside the monitor corner the cursor is parked, in physical pixels (the live check parks at the same point).</summary>
+    private const int ParkInsetPx = 2;
+
     /// <param name="clock">The hub's clock, shared with the keyboard hook and Raw Input.</param>
     /// <param name="routing">The local routing copy the clip follows.</param>
     /// <param name="report">The hub's failure report (operation, Win32 error code).</param>
@@ -43,6 +46,12 @@ internal sealed class PointerInput
     /// asked only for the press of a click in the <c>osk</c> mode; <c>null</c> as the answer means unknown.
     /// </param>
     /// <param name="isManaged">Seam: the foreground window is ours or managed (default: the <paramref name="foreground"/> probe).</param>
+    /// <param name="readCursor">Seam: <c>GetCursorPos</c> in physical pixels (default: the Win32 read of this class); <c>null</c> as the answer means it failed.</param>
+    /// <param name="moveCursor">Seam: <c>SetCursorPos</c> (default: the Win32 call of this class); <c>false</c> means it failed.</param>
+    /// <param name="parkPointOf">
+    /// Seam: the point the cursor is moved to when the keyboard window closes over a blocked pointer, from the window rectangle (default: the top-left corner of
+    /// the monitor of the rectangle, plus 2 px; <c>null</c> when the monitor cannot be read), ticket 8.15.
+    /// </param>
     internal PointerInput(
         InputClock clock,
         InputRoutingState routing,
@@ -52,7 +61,10 @@ internal sealed class PointerInput
         global::System.Func<ScreenRectangle?>? readSystemClip = null,
         global::System.Func<ScreenRectangle?, bool>? apply = null,
         global::System.Func<bool>? isManaged = null,
-        global::System.Func<long, int, int, bool?>? hitWindow = null)
+        global::System.Func<long, int, int, bool?>? hitWindow = null,
+        global::System.Func<ScreenPoint?>? readCursor = null,
+        global::System.Func<ScreenPoint, bool>? moveCursor = null,
+        global::System.Func<ScreenRectangle, ScreenPoint?>? parkPointOf = null)
     {
         _clock = clock;
         _routing = routing;
@@ -64,7 +76,10 @@ internal sealed class PointerInput
             measure ?? MeasureClipWindow,
             _readSystemClip,
             apply ?? ApplyClipCursor,
-            isManaged ?? IsForegroundManaged);
+            isManaged ?? IsForegroundManaged,
+            readCursor ?? ReadCursor,
+            moveCursor ?? MoveCursor,
+            parkPointOf ?? ParkPointOf);
     }
 
     /// <summary>The current clip rectangle, or <c>null</c> when the cursor is not confined.</summary>
@@ -339,6 +354,67 @@ internal sealed class PointerInput
         var ok = PInvoke.GetRgnBox(region, &read) != GDI_REGION_TYPE.RGN_ERROR;
         box = read;
         return ok;
+    }
+
+    /// <summary>The <c>GetCursorPos</c> seam in physical pixels (per-monitor v2 context); <c>null</c> when it fails. It never throws.</summary>
+    private static ScreenPoint? ReadCursor()
+    {
+        try
+        {
+            using var dpi = PerMonitorDpiScope.Enter();
+            return PInvoke.GetCursorPos(out var point) ? new ScreenPoint(point.X, point.Y) : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The <c>SetCursorPos</c> seam in physical pixels (per-monitor v2 context); <c>false</c> when it fails. It never throws.</summary>
+    private static bool MoveCursor(ScreenPoint point)
+    {
+        try
+        {
+            using var dpi = PerMonitorDpiScope.Enter();
+            return PInvoke.SetCursorPos(point.X, point.Y);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The park point seam: the top-left corner of the monitor of the keyboard rectangle plus 2 px, the strip of the page header without cards or menu (the
+    /// same point the live check parks at); <c>null</c> when the monitor cannot be read. It never throws.
+    /// </summary>
+    internal static unsafe ScreenPoint? ParkPointOf(ScreenRectangle rectangle)
+    {
+        try
+        {
+            using var dpi = PerMonitorDpiScope.Enter();
+            var rect = new RECT
+            {
+                left = rectangle.Left,
+                top = rectangle.Top,
+                right = rectangle.Right,
+                bottom = rectangle.Bottom,
+            };
+            var monitor = PInvoke.MonitorFromRect(in rect, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
+            if (monitor.IsNull)
+            {
+                return null;
+            }
+
+            var info = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
+            return PInvoke.GetMonitorInfo(monitor, &info)
+                ? new ScreenPoint(info.rcMonitor.left + ParkInsetPx, info.rcMonitor.top + ParkInsetPx)
+                : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The <c>GetClipCursor</c> seam: the clip the system holds now (the whole virtual screen when there is none), or <c>null</c>.</summary>

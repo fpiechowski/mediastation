@@ -82,8 +82,12 @@ WM_CLOSE
 EnumChildWindows
 PostMessage
 GetClipCursor
+GetCursorPos
+SetCursorPos
+GetMonitorInfo
 ClipCursor
 MonitorFromRect
+MonitorFromPoint
 MONITOR_FROM_FLAGS
 IsWindowVisible
 WM_MOUSEMOVE

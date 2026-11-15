@@ -35,6 +35,7 @@ public class ClipCursorGateTests
                 rectangle =>
                 {
                     Applied.Add(rectangle);
+                    Events.Add(rectangle is null ? "release" : "clip");
                     if (rectangle is null)
                     {
                         // Releasing the clip: the system holds the whole screen again, unless the release failed.
@@ -54,7 +55,24 @@ public class ClipCursorGateTests
                     SystemClip = Trim ?? rectangle;
                     return true;
                 },
-                () => Managed);
+                () => Managed,
+                () =>
+                {
+                    Events.Add("read");
+                    return CursorReadFails ? null : Cursor;
+                },
+                point =>
+                {
+                    Events.Add($"move:{point.X},{point.Y}");
+                    Moves.Add(point);
+                    if (MoveSucceeds)
+                    {
+                        Cursor = point;
+                    }
+
+                    return MoveSucceeds;
+                },
+                rectangle => ParkPoint ?? new ScreenPoint(Screen.Left + 2, Screen.Top + 2));
         }
 
         public ClipCursorGate Gate { get; }
@@ -75,7 +93,37 @@ public class ClipCursorGateTests
         public List<long> Measured { get; } = [];
 
         public List<ScreenRectangle?> Applied { get; } = [];
+
+        /// <summary>Where the cursor is; <c>(60,120)</c> is inside <see cref="Rect"/>.</summary>
+        public ScreenPoint Cursor { get; set; } = new(60, 120);
+
+        public bool CursorReadFails { get; set; }
+
+        public bool MoveSucceeds { get; set; } = true;
+
+        /// <summary>The park point the seam answers; <c>null</c> means the corner of <see cref="Screen"/> plus 2 px.</summary>
+        public ScreenPoint? ParkPoint { get; set; }
+
+        public List<ScreenPoint> Moves { get; } = [];
+
+        /// <summary>The clip releases, clips and cursor moves in the order the gate made them, and the cursor reads.</summary>
+        public List<string> Events { get; } = [];
+
+        public ClipOutcome Close(InputRouting row)
+        {
+            Events.Clear();
+            Moves.Clear();
+            return Gate.Apply(row);
+        }
     }
+
+    private static InputRouting Web(PointerPolicy pointer = PointerPolicy.Blocked, long epoch = 2) =>
+        new(InputMode.App, AppType.Web, pointer, epoch);
+
+    private static InputRouting Native(long epoch = 2) =>
+        new(InputMode.App, AppType.Native, PointerPolicy.Allowed, epoch);
+
+    private static readonly ScreenPoint Park = new(2, 2);
 
     private static InputRouting Osk(long? clipHwnd = 0x1234, long epoch = 1) =>
         new(InputMode.Osk, null, PointerPolicy.Allowed, epoch, clipHwnd);
@@ -517,5 +565,358 @@ public class ClipCursorGateTests
 
         Assert.False(rig.Gate.ForceRelease());
         Assert.Null(rig.Gate.Current);
+    }
+
+    // ── Parking the cursor on leaving the osk mode (ticket 8.15, AD-8, R14) ──────
+
+    public static TheoryData<string> ClosingRows => new()
+    {
+        "web",
+        "shell",
+    };
+
+    private static InputRouting ClosingRow(string name) => name == "shell" ? Shell() : Web();
+
+    [Theory]
+    [MemberData(nameof(ClosingRows))]
+    public void Leaving_osk_over_a_blocked_pointer_moves_a_cursor_inside_the_window_to_the_park_point_after_the_release(string row)
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        var outcome = rig.Close(ClosingRow(row));
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+
+        // The release comes first: SetCursorPos is trimmed to the clip the system holds, so a move before it would stay inside the window.
+        Assert.Equal(["release", "read", "move:2,2"], rig.Events);
+        Assert.Equal(Park, rig.Cursor);
+    }
+
+    [Fact]
+    public void An_allowed_pointer_row_leaves_the_cursor_where_it_is()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.Close(Native());
+
+        Assert.Equal(["release"], rig.Events);
+        Assert.Equal(new ScreenPoint(60, 120), rig.Cursor);
+
+        var moonlight = new Rig();
+        moonlight.Gate.Apply(Osk());
+        moonlight.Close(new InputRouting(InputMode.App, AppType.Moonlight, PointerPolicy.Allowed, 2));
+
+        Assert.Equal(["release"], moonlight.Events);
+    }
+
+    [Fact]
+    public void A_cursor_outside_the_window_is_not_moved()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.Cursor = new ScreenPoint(500, 500);
+
+        rig.Close(Web());
+
+        Assert.Equal(["release", "read"], rig.Events);
+        Assert.Empty(rig.Moves);
+    }
+
+    [Fact]
+    public void A_window_that_never_held_the_clip_does_not_park()
+    {
+        var rig = new Rig { State = new ClipWindowState(Rect, Visible: false, Minimized: false, OnMonitor: true) };
+        rig.Gate.Apply(Osk());
+
+        rig.Close(Web());
+
+        Assert.Empty(rig.Moves);
+        Assert.DoesNotContain("read", rig.Events);
+    }
+
+    [Fact]
+    public void A_foreign_window_on_top_when_the_row_changes_does_not_park()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.Managed = false;
+
+        rig.Close(Web());
+
+        Assert.Empty(rig.Moves);
+    }
+
+    [Fact]
+    public void A_release_that_fails_does_not_park_and_is_reported_as_before()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.ReleaseSucceeds = false;
+
+        var outcome = rig.Close(Web());
+
+        Assert.Equal(ClipOutcome.Failed, outcome);
+        Assert.Empty(rig.Moves);
+        Assert.Equal(new ScreenPoint(60, 120), rig.Cursor);
+    }
+
+    [Fact]
+    public void Another_osk_row_with_a_new_epoch_does_not_park()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.Close(Osk(epoch: 5));
+
+        Assert.Empty(rig.Moves);
+        Assert.DoesNotContain("release", rig.Events);
+    }
+
+    [Fact]
+    public void A_window_that_disappears_before_the_new_row_still_parks_the_cursor_that_was_inside_it()
+    {
+        // HideOsk (the window manager thread) and the routing row (the Input thread) are asynchronous: a mouse event can see the hidden window first.
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.State = new ClipWindowState(Rect, Visible: false, Minimized: false, OnMonitor: true);
+        rig.Gate.Apply(Osk());
+
+        rig.Close(Web());
+
+        Assert.Equal(Park, rig.Cursor);
+    }
+
+    [Fact]
+    public void The_cursor_is_parked_once_per_close()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.Close(Web());
+        rig.Cursor = new ScreenPoint(60, 120);
+
+        rig.Close(Web(epoch: 3));
+
+        Assert.Empty(rig.Moves);
+    }
+
+    [Fact]
+    public void A_failing_read_move_or_park_point_does_nothing_and_does_not_throw()
+    {
+        var read = new Rig { CursorReadFails = true };
+        read.Gate.Apply(Osk());
+        read.Close(Web());
+        Assert.Empty(read.Moves);
+
+        var move = new Rig { MoveSucceeds = false };
+        move.Gate.Apply(Osk());
+        move.Close(Web());
+        Assert.Equal(new ScreenPoint(60, 120), move.Cursor);
+
+        // No restore after a move that failed: the cursor was never parked.
+        move.MoveSucceeds = true;
+        move.Moves.Clear();
+        move.Gate.Apply(Osk(epoch: 3));
+        Assert.Empty(move.Moves);
+
+        var thrown = new ClipCursorGate(
+            _ => Valid(Rect),
+            () => Screen,
+            _ => true,
+            readCursor: () => throw new InvalidOperationException("seam"),
+            moveCursor: _ => throw new InvalidOperationException("seam"),
+            parkPointOf: _ => throw new InvalidOperationException("seam"));
+        thrown.Apply(Osk());
+        thrown.Apply(Web());
+    }
+
+    [Fact]
+    public void A_gate_without_cursor_seams_does_not_park()
+    {
+        var gate = new ClipCursorGate(_ => Valid(Rect), () => Screen, _ => true);
+
+        gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, gate.Apply(Web()));
+    }
+
+    [Fact]
+    public void Reopening_restores_a_cursor_that_stayed_at_the_park_point_before_the_clip_is_applied()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.Close(Web());
+        rig.Cursor = new ScreenPoint(3, 1);
+
+        rig.Events.Clear();
+        rig.Moves.Clear();
+        rig.Gate.Apply(Osk(epoch: 3));
+
+        Assert.Equal(["read", "move:60,120", "clip"], rig.Events);
+        Assert.Equal(new ScreenPoint(60, 120), rig.Cursor);
+    }
+
+    [Fact]
+    public void Each_close_and_reopen_pair_restores_once()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.Close(Web());
+        rig.Gate.Apply(Osk(epoch: 3));
+        Assert.Equal(new ScreenPoint(60, 120), rig.Cursor);
+
+        rig.Close(Web(epoch: 4));
+        Assert.Equal(Park, rig.Cursor);
+        rig.Gate.Apply(Osk(epoch: 5));
+        Assert.Equal(new ScreenPoint(60, 120), rig.Cursor);
+
+        // Nothing left to restore: a second clip in the same row does not move the cursor.
+        rig.Moves.Clear();
+        rig.State = Valid(TallRect);
+        rig.Cursor = Park;
+        rig.Gate.Apply(Osk(epoch: 5));
+        Assert.Empty(rig.Moves);
+    }
+
+    [Fact]
+    public void A_cursor_moved_in_the_meantime_is_not_restored()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.Close(Web());
+        rig.Cursor = new ScreenPoint(800, 600);
+
+        rig.Events.Clear();
+        rig.Moves.Clear();
+        rig.Gate.Apply(Osk(epoch: 3));
+
+        Assert.Empty(rig.Moves);
+        Assert.Equal(["read", "clip"], rig.Events);
+    }
+
+    [Fact]
+    public void An_osk_row_without_a_valid_window_does_not_restore_and_the_next_valid_one_does()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.Close(Web());
+        rig.Moves.Clear();
+        rig.State = new ClipWindowState(Rect, Visible: false, Minimized: false, OnMonitor: true);
+
+        rig.Gate.Apply(Osk(epoch: 3));
+        Assert.Empty(rig.Moves);
+
+        rig.State = Valid(Rect);
+        rig.Gate.Apply(Osk(epoch: 3));
+        Assert.Equal(new ScreenPoint(60, 120), rig.Cursor);
+    }
+
+    [Fact]
+    public void A_new_epoch_with_the_same_window_keeps_the_rectangle_for_the_park_on_leaving()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Unchanged, rig.Gate.Apply(Osk(epoch: 3)));
+        rig.Close(Web(epoch: 4));
+
+        Assert.Equal(Park, rig.Cursor);
+    }
+
+    [Fact]
+    public void A_new_epoch_whose_window_never_held_the_clip_does_not_inherit_the_rectangle_of_the_previous_one()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.State = new ClipWindowState(Rect, Visible: false, Minimized: false, OnMonitor: true);
+        rig.Gate.Apply(Osk(epoch: 3));
+
+        rig.Close(Web(epoch: 4));
+
+        Assert.Empty(rig.Moves);
+    }
+
+    [Fact]
+    public void A_cursor_two_pixels_from_the_park_point_counts_as_moved_and_is_not_restored()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.Close(Web());
+        rig.Cursor = new ScreenPoint(4, 2);
+
+        rig.Moves.Clear();
+        rig.Gate.Apply(Osk(epoch: 3));
+
+        Assert.Empty(rig.Moves);
+    }
+
+    [Fact]
+    public void Force_release_forgets_the_keyboard_rectangle_so_a_later_row_does_not_park()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.Gate.ForceRelease();
+
+        rig.Close(Web());
+
+        Assert.Empty(rig.Moves);
+    }
+
+    [Theory]
+    [InlineData("read")]
+    [InlineData("move")]
+    public void A_seam_that_throws_on_the_restore_does_not_stop_the_clip(string thrower)
+    {
+        var cursor = new ScreenPoint(60, 120);
+        var armed = false;
+        ClipCursorGate gate = null!;
+        gate = new ClipCursorGate(
+            _ => Valid(Rect),
+            () => Screen,
+            _ => true,
+            readCursor: () => armed && thrower == "read" ? throw new InvalidOperationException("seam") : cursor,
+            moveCursor: point =>
+            {
+                if (armed && thrower == "move")
+                {
+                    throw new InvalidOperationException("seam");
+                }
+
+                cursor = point;
+                return true;
+            },
+            parkPointOf: _ => Park);
+        gate.Apply(Osk());
+        gate.Apply(Web());
+        Assert.Equal(Park, cursor);
+        armed = true;
+
+        var outcome = gate.Apply(Osk(epoch: 3));
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal(Rect, gate.Current);
+    }
+
+    [Fact]
+    public void A_park_point_seam_that_throws_leaves_the_cursor_where_it_is()
+    {
+        var cursor = new ScreenPoint(60, 120);
+        var gate = new ClipCursorGate(
+            _ => Valid(Rect),
+            () => Screen,
+            _ => true,
+            readCursor: () => cursor,
+            moveCursor: point =>
+            {
+                cursor = point;
+                return true;
+            },
+            parkPointOf: _ => throw new InvalidOperationException("seam"));
+        gate.Apply(Osk());
+
+        gate.Apply(Web());
+
+        Assert.Equal(new ScreenPoint(60, 120), cursor);
     }
 }

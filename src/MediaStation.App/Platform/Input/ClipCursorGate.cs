@@ -37,6 +37,14 @@ internal readonly record struct ClipWindowState(ScreenRectangle Rectangle, bool 
 /// the window changed its rectangle (a move, a resize, the variants row) or another process changed the system clip. A failure of the measurement or of
 /// <c>ClipCursor</c> releases the clip and is reported once per transition into failure, not on every mouse event. The Input thread is the only owner
 /// of the state.
+/// <para>
+/// Parking (ticket 8.15, AD-8, R14): when the row leaves <c>osk</c> for a row with a blocked pointer (<see cref="PointerPark.ParksOnLeave"/>) and the cursor
+/// stands in the rectangle the clip held, the gate moves it to the park point after the release (<c>SetCursorPos</c> is trimmed to the clip the system holds,
+/// so a move before the release would stay in the window); the cursor would otherwise sit over the page under the closed keyboard and wake the hover of the
+/// card there. The gate moves nothing when the clip was never held in the row, when a foreign window is on top, when the release failed or when a seam
+/// fails. The first clip of the next <c>osk</c> puts the cursor back where it came from, before <c>ClipCursor</c>, if nobody moved it from the park point
+/// (within 1 px) in the meantime. A gate without cursor seams never parks.
+/// </para>
 /// </summary>
 internal sealed class ClipCursorGate
 {
@@ -44,15 +52,33 @@ internal sealed class ClipCursorGate
     private readonly Func<ScreenRectangle?> _readSystemClip;
     private readonly Func<ScreenRectangle?, bool> _apply;
     private readonly Func<bool> _isManaged;
+    private readonly Func<ScreenPoint?>? _readCursor;
+    private readonly Func<ScreenPoint, bool>? _moveCursor;
+    private readonly Func<ScreenRectangle, ScreenPoint?>? _parkPointOf;
     private ScreenRectangle? _expectedSystemClip;
     private bool _failing;
     private bool _releasePending;
+
+    // The rectangle the clip held in the current osk stretch, and the epoch of its row: what "the cursor stands in the keyboard" is measured against when
+    // the row leaves osk. It outlives a release inside the stretch (the window can hide before the new row arrives) and is dropped on any other row.
+    private ScreenRectangle? _oskRectangle;
+    private long _oskEpoch;
+
+    // A parked cursor: where it was put and where it came from, until the next clip of osk (or any other first clip) decides about the restore.
+    private ScreenPoint? _parkedAt;
+    private ScreenPoint? _cameFrom;
+
+    /// <summary>How far from the park point a cursor may be and still count as untouched since the park (a rounding of the position, not a move).</summary>
+    private const int RestoreTolerancePx = 1;
 
     internal ClipCursorGate(
         Func<long, ClipWindowState?> measure,
         Func<ScreenRectangle?> readSystemClip,
         Func<ScreenRectangle?, bool> apply,
-        Func<bool>? isManaged = null)
+        Func<bool>? isManaged = null,
+        Func<ScreenPoint?>? readCursor = null,
+        Func<ScreenPoint, bool>? moveCursor = null,
+        Func<ScreenRectangle, ScreenPoint?>? parkPointOf = null)
     {
         ArgumentNullException.ThrowIfNull(measure);
         ArgumentNullException.ThrowIfNull(readSystemClip);
@@ -62,6 +88,9 @@ internal sealed class ClipCursorGate
         _readSystemClip = readSystemClip;
         _apply = apply;
         _isManaged = isManaged ?? (() => true);
+        _readCursor = readCursor;
+        _moveCursor = moveCursor;
+        _parkPointOf = parkPointOf;
     }
 
     /// <summary>The current clip rectangle (the window), or <c>null</c> when the cursor is not confined.</summary>
@@ -76,10 +105,28 @@ internal sealed class ClipCursorGate
     {
         ArgumentNullException.ThrowIfNull(routing);
 
+        // A new osk row (another epoch) is a new stretch: a rectangle held for the previous one is not this row's keyboard.
+        if (routing.Mode == InputMode.Osk && routing.Epoch != _oskEpoch)
+        {
+            _oskRectangle = null;
+        }
+
         if (PointerClip.WindowOf(routing) is not { } handle)
         {
             _failing = false;
-            return Release();
+            var leaving = routing.Mode == InputMode.Osk ? null : _oskRectangle;
+            if (routing.Mode != InputMode.Osk)
+            {
+                _oskRectangle = null;
+            }
+
+            var released = Release();
+            if (leaving is { } keyboard && PointerPark.ParksOnLeave(routing) && !_releasePending && _isManaged())
+            {
+                Park(keyboard);
+            }
+
+            return released;
         }
 
         // A foreign window (Alt+Tab, UAC): a physical mouse over it must not be locked in the keyboard rectangle. This is not a failure.
@@ -103,7 +150,16 @@ internal sealed class ClipCursorGate
         var rectangle = state.Rectangle;
         if (Current == rectangle && SystemClipUnchanged())
         {
+            // The clip still holds for this row (a new epoch with the same window): the stretch keeps its rectangle for the park on leaving.
+            _oskRectangle = rectangle;
+            _oskEpoch = routing.Epoch;
             return ClipOutcome.Unchanged;
+        }
+
+        // The first clip after a park: the cursor goes back before ClipCursor, which would otherwise pull it from the monitor corner into the window corner.
+        if (Current is null)
+        {
+            RestoreCursor();
         }
 
         if (!_apply(rectangle))
@@ -114,6 +170,8 @@ internal sealed class ClipCursorGate
         _failing = false;
         _releasePending = false;
         Current = rectangle;
+        _oskRectangle = rectangle;
+        _oskEpoch = routing.Epoch;
 
         // What the system really holds (it may trim the rectangle to the screen), so the next event does not apply the clip forever.
         _expectedSystemClip = _readSystemClip() ?? rectangle;
@@ -160,10 +218,71 @@ internal sealed class ClipCursorGate
     internal bool ForceRelease()
     {
         Current = null;
+        _oskRectangle = null;
         _expectedSystemClip = null;
         var released = _apply(null);
         _releasePending = !released;
         return released;
+    }
+
+    /// <summary>
+    /// Moves the cursor to the park point when it stands in the keyboard rectangle and remembers where it came from; any failure (a seam that returns
+    /// nothing, that fails or that throws) leaves the cursor and the state as they were, without a report.
+    /// </summary>
+    private void Park(ScreenRectangle keyboard)
+    {
+        _parkedAt = null;
+        _cameFrom = null;
+        if (_readCursor is null || _moveCursor is null || _parkPointOf is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_readCursor() is not { } at || !keyboard.Contains(at.X, at.Y) || _parkPointOf(keyboard) is not { } park)
+            {
+                return;
+            }
+
+            if (_moveCursor(park))
+            {
+                _parkedAt = park;
+                _cameFrom = at;
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The cursor stays where it is; a keyboard that closed over a hover is no reason to fail the clip.
+        }
+    }
+
+    /// <summary>
+    /// Puts the cursor back where the park took it from, once, when it still stands at the park point; a cursor that was moved in the meantime stays where
+    /// the user put it. The decision is made at the first clip after the park, whatever it finds.
+    /// </summary>
+    private void RestoreCursor()
+    {
+        if (_parkedAt is not { } parked || _cameFrom is not { } origin)
+        {
+            return;
+        }
+
+        _parkedAt = null;
+        _cameFrom = null;
+        try
+        {
+            if (_readCursor?.Invoke() is { } at
+                && Math.Abs(at.X - parked.X) <= RestoreTolerancePx
+                && Math.Abs(at.Y - parked.Y) <= RestoreTolerancePx)
+            {
+                _moveCursor?.Invoke(origin);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The clip goes on without the restore.
+        }
     }
 
     /// <summary>Whether the system holds the clip we applied; an unreadable system clip is not a reason to apply it again.</summary>
