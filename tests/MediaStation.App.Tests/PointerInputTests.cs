@@ -22,7 +22,7 @@ public class PointerInputTests
 
     private sealed class Rig
     {
-        public Rig(InputMode mode = InputMode.Osk, long? clipHwnd = 0x1234)
+        public Rig(InputMode mode = InputMode.Osk, long? clipHwnd = 0x1234, global::System.Func<long, int, int, bool?>? hitWindow = null, bool realHitWindow = false)
         {
             Routing.Apply(new SetInputRouting(1, mode, null, PointerPolicy.Allowed, 1, clipHwnd));
             Pointer = new PointerInput(
@@ -47,7 +47,9 @@ public class PointerInputTests
                     SystemClip = rectangle ?? Screen;
                     return true;
                 },
-                isManaged: () => Managed);
+                isManaged: () => Managed,
+                // The default seam runs Win32 on the handle; a fixed small handle may name a live window of the machine, so the Rig stubs it unless asked.
+                hitWindow: realHitWindow ? null : hitWindow ?? ((_, _, _) => null));
         }
 
         public InputRoutingState Routing { get; } = new();
@@ -175,5 +177,88 @@ public class PointerInputTests
         Assert.Equal(new PointerStroke(PointerMessage.ButtonUp, PointerButton.XButton2, 7, 8, 0, true, 1234, 99), rig.Pointer.Process(PInvoke.WM_XBUTTONUP, in xButton));
         Assert.Equal(new PointerStroke(PointerMessage.Wheel, PointerButton.None, 9, 11, -120, false, 1235, 5), rig.Pointer.Process(PInvoke.WM_MOUSEWHEEL, in wheel));
         Assert.Equal(new PointerStroke(PointerMessage.ButtonDown, PointerButton.XButton1, 13, 17, 0, false, 1236), rig.Pointer.Process(PInvoke.WM_XBUTTONDOWN, in xButton1));
+    }
+
+    [Fact]
+    public void The_press_asks_the_window_after_the_system_clip_is_read_with_the_landing_point_and_the_answer_swallows_a_corner()
+    {
+        Rig? rig = null;
+        var asked = new List<(long Handle, int X, int Y)>();
+        rig = new Rig(hitWindow: (handle, x, y) =>
+        {
+            rig!.Order.Add("hitWindow");
+            asked.Add((handle, x, y));
+            return false;
+        });
+
+        // The point is inside the window rectangle (0,0)-(100,100) the clip is measured from, in a corner the window shape cuts off.
+        var stroke = rig.Click(99, 0);
+
+        Assert.NotNull(stroke);
+        Assert.Equal(["readClip", "hitWindow", "measure:1234", "apply:clip"], rig.Order.Take(4));
+        Assert.Equal([(0x1234L, 99, 0)], asked);
+        Assert.False(stroke.LandsOnWindow);
+        Assert.True(PolicyOver(rig.Routing).OnPointer(stroke, rig.Pointer.Clip).Swallow);
+    }
+
+    [Fact]
+    public void The_window_is_asked_about_the_landing_point_of_a_press_whose_raw_point_is_outside_the_system_clip()
+    {
+        var asked = new List<(int X, int Y)>();
+        var rig = new Rig(hitWindow: (_, x, y) =>
+        {
+            asked.Add((x, y));
+            return true;
+        });
+        rig.SystemClip = Window;
+
+        rig.Click(500, 500);
+
+        Assert.Equal([(99, 99)], asked);
+    }
+
+    [Fact]
+    public void A_release_a_move_and_a_wheel_do_not_ask_the_window()
+    {
+        var asked = 0;
+        var rig = new Rig(hitWindow: (_, _, _) =>
+        {
+            asked++;
+            return false;
+        });
+
+        rig.Click(99, 0, PInvoke.WM_LBUTTONUP);
+        rig.Pointer.Process(PInvoke.WM_MOUSEMOVE, 99, 0, 0, 0, 1000, 0);
+        rig.Pointer.Process(PInvoke.WM_MOUSEWHEEL, 99, 0, unchecked((uint)(120 << 16)), 0, 1000, 0);
+
+        Assert.Equal(0, asked);
+    }
+
+    [Fact]
+    public void A_row_without_a_clip_window_never_asks_the_window()
+    {
+        var asked = 0;
+        var rig = new Rig(InputMode.Shell, clipHwnd: null, hitWindow: (_, _, _) =>
+        {
+            asked++;
+            return false;
+        });
+
+        rig.Click(99, 0);
+
+        Assert.Equal(0, asked);
+    }
+
+    [Fact]
+    public void The_default_window_test_of_a_handle_that_does_not_exist_is_unknown_and_does_not_throw()
+    {
+        // 0x7FFFFFF1 is a handle no window of a session has: the rectangle cannot be read, so the answer is unknown.
+        var rig = new Rig(clipHwnd: 0x7FFFFFF1, realHitWindow: true);
+
+        var stroke = rig.Click(99, 0);
+
+        Assert.NotNull(stroke);
+        Assert.Null(stroke.LandsOnWindow);
+        Assert.False(PolicyOver(rig.Routing).OnPointer(stroke, rig.Pointer.Clip).Swallow);
     }
 }

@@ -21,6 +21,7 @@ internal sealed class PointerInput
     private readonly ClipCursorGate _clipGate;
     private readonly IForegroundProbe? _foreground;
     private readonly global::System.Func<ScreenRectangle?> _readSystemClip;
+    private readonly global::System.Func<long, int, int, bool?> _hitWindow;
     private int? _clipErrorCode;
     private bool _clipThrew;
 
@@ -34,6 +35,10 @@ internal sealed class PointerInput
     /// <param name="measure">Seam: <c>GetWindowRect</c> and friends (default: the Win32 measurement of this class).</param>
     /// <param name="readSystemClip">Seam: <c>GetClipCursor</c> (default: the Win32 read of this class).</param>
     /// <param name="apply">Seam: <c>ClipCursor</c> (default: the Win32 call of this class).</param>
+    /// <param name="hitWindow">
+    /// Seam: whether a screen point lies in the shape of the keyboard window (<c>GetWindowRgn</c> and <c>PtInRegion</c>; default: <see cref="HitClipWindow"/>),
+    /// asked only for the press of a click in the <c>osk</c> mode; <c>null</c> as the answer means unknown.
+    /// </param>
     /// <param name="isManaged">Seam: the foreground window is ours or managed (default: the <paramref name="foreground"/> probe).</param>
     internal PointerInput(
         InputClock clock,
@@ -43,13 +48,15 @@ internal sealed class PointerInput
         global::System.Func<long, ClipWindowState?>? measure = null,
         global::System.Func<ScreenRectangle?>? readSystemClip = null,
         global::System.Func<ScreenRectangle?, bool>? apply = null,
-        global::System.Func<bool>? isManaged = null)
+        global::System.Func<bool>? isManaged = null,
+        global::System.Func<long, int, int, bool?>? hitWindow = null)
     {
         _clock = clock;
         _routing = routing;
         _report = report;
         _foreground = foreground;
         _readSystemClip = readSystemClip ?? ReadSystemClip;
+        _hitWindow = hitWindow ?? HitClipWindow;
         _clipGate = new ClipCursorGate(
             measure ?? MeasureClipWindow,
             _readSystemClip,
@@ -96,7 +103,9 @@ internal sealed class PointerInput
     /// <c>null</c> for a message outside the hook's set. The time is in the same unit as <see cref="KeyStroke"/> (the <c>time</c> field of the hook); the
     /// position is in physical pixels, like the clip. A click in the <c>osk</c> mode with a keyboard window gets a landing point: <c>pt</c> clipped to the clip
     /// the system holds now (<c>GetClipCursor</c>, read before the clip is recomputed for this event), because the raw <c>pt</c> carries the target of an
-    /// injected move outside the rectangle (DW-220); the decision and the clipping are the pure <see cref="PointerLanding"/>.
+    /// injected move outside the rectangle (DW-220); the decision and the clipping are the pure <see cref="PointerLanding"/>. The press also gets whether that
+    /// point lies in the region of the window (<see cref="HitClipWindow"/>), because the clip is the rectangle and the rounded corners of the window are
+    /// outside it: a click there lands on the page underneath (AD-8, "Narożniki").
     /// </summary>
     private PointerStroke? PointerStrokeOf(InputRouting routing, uint message, int x, int y, uint mouseData, uint flags, uint time, long extraInfo)
     {
@@ -148,7 +157,8 @@ internal sealed class PointerInput
             (flags & PInvoke.LLMHF_INJECTED) != 0,
             _clock.Normalize(time),
             extraInfo,
-            _readSystemClip);
+            _readSystemClip,
+            _hitWindow);
     }
 
     /// <summary>
@@ -253,6 +263,53 @@ internal sealed class PointerInput
             PInvoke.IsWindowVisible(window),
             PInvoke.IsIconic(window),
             !PInvoke.MonitorFromRect(in rect, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONULL).IsNull);
+    }
+
+    /// <summary>
+    /// The hit-window seam: whether the screen point lies in the shape of the keyboard window, from its real region (<c>GetWindowRgn</c>, <c>PtInRegion</c>),
+    /// so the rounding at any scale and the region of the moment are what is tested. The window handle answers in the per-monitor DPI context, like the clip
+    /// (AD-8), and no message is sent to the UI thread (this runs in the hook callback, so <c>WindowFromPoint</c> would risk <c>LowLevelHooksTimeout</c>).
+    /// A point outside the window rectangle is no hit; a window without a region is its rectangle; <c>null</c> when the rectangle or the region cannot be
+    /// read (the caller keeps the rectangle rule). It never throws.
+    /// </summary>
+    private static bool? HitClipWindow(long handle, int x, int y)
+    {
+        try
+        {
+            using var dpi = PerMonitorDpiScope.Enter();
+            var window = (HWND)(nint)handle;
+            if (!PInvoke.GetWindowRect(window, out var rect))
+            {
+                return null;
+            }
+
+            if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom)
+            {
+                return false;
+            }
+
+            // The region is owned by the window: GetWindowRgn copies it into a region of ours, which is ours to delete.
+            var region = PInvoke.CreateRectRgn(0, 0, 0, 0);
+            if (region.IsNull)
+            {
+                return null;
+            }
+
+            try
+            {
+                return PInvoke.GetWindowRgn(window, region) == GDI_REGION_TYPE.RGN_ERROR
+                    ? true
+                    : PInvoke.PtInRegion(region, x - rect.left, y - rect.top);
+            }
+            finally
+            {
+                PInvoke.DeleteObject(region);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The <c>GetClipCursor</c> seam: the clip the system holds now (the whole virtual screen when there is none), or <c>null</c>.</summary>

@@ -31,7 +31,9 @@ public enum PointerButton
 /// <see cref="InjectionMarker"/>). <paramref name="LandX"/> and <paramref name="LandY"/> are where a click lands: <paramref name="X"/>
 /// and <paramref name="Y"/> clipped to the cursor clip the system holds (<see cref="PointerLanding"/>), or <c>null</c> when App did not compute them.
 /// The click gate of <see cref="InputPolicy"/> decides from them, never from the raw point, which carries the target of an injected move outside
-/// the clip (AD-8, DW-220); <paramref name="X"/> and <paramref name="Y"/> stay raw.
+/// the clip (AD-8, DW-220); <paramref name="X"/> and <paramref name="Y"/> stay raw. <paramref name="LandsOnWindow"/> says whether that decision point lies in
+/// the shape of the keyboard window (its region, not only its rectangle): the clip is the rectangle, the window has rounded corners, and a click in a corner of
+/// the rectangle lands on the page underneath (AD-8, "Narożniki"); <c>null</c> when it was not checked or could not be.
 /// </summary>
 public sealed record PointerStroke(
     PointerMessage Message,
@@ -43,7 +45,8 @@ public sealed record PointerStroke(
     long TimeMs,
     long ExtraInfo = 0,
     int? LandX = null,
-    int? LandY = null);
+    int? LandY = null,
+    bool? LandsOnWindow = null);
 
 /// <summary>
 /// Where a click lands while the system holds a cursor clip (AD-8, "Clip i klik poza oknem"), without Win32: App reads <c>GetClipCursor</c> and hands the
@@ -71,6 +74,9 @@ public static class PointerLanding
     /// The stroke of one hook event with the decision of whether it gets a landing point: only a click (press or release) in a routing row that
     /// confines the cursor (<see cref="PointerClip.WindowOf"/>: <c>osk</c> with a non-zero <c>clipHwnd</c>) does, and only then is
     /// <paramref name="readSystemClip"/> (<c>GetClipCursor</c>) called. A move, a wheel and every other row get the raw point and no reader call.
+    /// A press in such a row also asks <paramref name="hitWindow"/> (window handle, decision point) whether the point lies in the shape of the window,
+    /// and <see cref="PointerStroke.LandsOnWindow"/> carries the answer; a release, a move and a wheel never ask, because the release follows the
+    /// decision of its press (AD-8, "Narożniki").
     /// </summary>
     public static PointerStroke StrokeFor(
         InputRouting routing,
@@ -82,14 +88,22 @@ public static class PointerLanding
         bool injected,
         long timeMs,
         long extraInfo,
-        Func<ScreenRectangle?> readSystemClip)
+        Func<ScreenRectangle?> readSystemClip,
+        Func<long, int, int, bool?>? hitWindow = null)
     {
         ArgumentNullException.ThrowIfNull(routing);
         ArgumentNullException.ThrowIfNull(readSystemClip);
 
         var isClick = message is PointerMessage.ButtonDown or PointerMessage.ButtonUp;
-        var systemClip = isClick && PointerClip.WindowOf(routing) is not null ? readSystemClip() : null;
-        return Stroke(message, button, x, y, wheelDelta, injected, timeMs, extraInfo, systemClip);
+        var clipWindow = isClick ? PointerClip.WindowOf(routing) : null;
+        var systemClip = clipWindow is not null ? readSystemClip() : null;
+        var stroke = Stroke(message, button, x, y, wheelDelta, injected, timeMs, extraInfo, systemClip);
+        if (message != PointerMessage.ButtonDown || clipWindow is not { } handle || hitWindow is null)
+        {
+            return stroke;
+        }
+
+        return stroke with { LandsOnWindow = hitWindow(handle, stroke.LandX ?? stroke.X, stroke.LandY ?? stroke.Y) };
     }
 
     /// <summary>

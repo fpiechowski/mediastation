@@ -125,4 +125,112 @@ public class PointerLandingTests
 
         Assert.True(down.Swallow);
     }
+
+    private sealed class WindowHitProbe(bool? answer)
+    {
+        public List<(long Handle, int X, int Y)> Calls { get; } = [];
+
+        public bool? Hit(long handle, int x, int y)
+        {
+            Calls.Add((handle, x, y));
+            return answer;
+        }
+    }
+
+    private static PointerStroke Landed(InputRouting routing, PointerMessage message, Reader reader, WindowHitProbe probe, int x, int y) =>
+        PointerLanding.StrokeFor(routing, message, PointerButton.Left, x, y, 0, injected: false, 77, 0, reader.Read, probe.Hit);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void The_press_in_osk_asks_whether_the_decision_point_is_in_the_window_and_carries_the_answer(bool? answer)
+    {
+        var probe = new WindowHitProbe(answer);
+
+        var stroke = Landed(Osk(), PointerMessage.ButtonDown, new Reader(Window), probe, 499, 200);
+
+        Assert.Equal(answer, stroke.LandsOnWindow);
+        Assert.Equal([(0x1234L, 499, 200)], probe.Calls);
+    }
+
+    [Fact]
+    public void The_window_is_asked_about_the_landing_point_not_the_raw_point()
+    {
+        var probe = new WindowHitProbe(true);
+
+        Landed(Osk(), PointerMessage.ButtonDown, new Reader(Window), probe, 5000, -30);
+
+        Assert.Equal([(0x1234L, 499, 200)], probe.Calls);
+    }
+
+    [Fact]
+    public void Without_a_system_clip_the_window_is_asked_about_the_raw_point()
+    {
+        var probe = new WindowHitProbe(false);
+
+        var stroke = Landed(Osk(), PointerMessage.ButtonDown, new Reader(null), probe, 300, 250);
+
+        Assert.Equal([(0x1234L, 300, 250)], probe.Calls);
+        Assert.False(stroke.LandsOnWindow);
+    }
+
+    [Theory]
+    [InlineData(PointerMessage.ButtonUp)]
+    [InlineData(PointerMessage.Move)]
+    [InlineData(PointerMessage.Wheel)]
+    public void A_release_a_move_and_a_wheel_never_ask_the_window(PointerMessage message)
+    {
+        var probe = new WindowHitProbe(false);
+
+        var stroke = Landed(Osk(), message, new Reader(Window), probe, 499, 200);
+
+        Assert.Empty(probe.Calls);
+        Assert.Null(stroke.LandsOnWindow);
+    }
+
+    [Theory]
+    [MemberData(nameof(RowsWithoutAClip))]
+    public void A_press_in_a_row_that_does_not_confine_the_cursor_never_asks_the_window(string name, InputMode mode, long? clipHwnd)
+    {
+        var probe = new WindowHitProbe(false);
+        var routing = new InputRouting(mode, mode == InputMode.App ? AppType.Web : null, PointerPolicy.Allowed, 1, clipHwnd);
+
+        var stroke = Landed(routing, PointerMessage.ButtonDown, new Reader(Window), probe, 300, 250);
+
+        Assert.False(string.IsNullOrEmpty(name));
+        Assert.Empty(probe.Calls);
+        Assert.Null(stroke.LandsOnWindow);
+    }
+
+    [Fact]
+    public void Without_the_seam_the_stroke_has_no_answer()
+    {
+        var stroke = PointerLanding.StrokeFor(Osk(), PointerMessage.ButtonDown, PointerButton.Left, 300, 250, 0, injected: false, 77, 0, new Reader(Window).Read);
+
+        Assert.Null(stroke.LandsOnWindow);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(null, false, false)]
+    public void A_corner_of_the_clip_outside_the_window_shape_is_swallowed_with_its_release_and_an_unknown_answer_keeps_the_rectangle_rule(
+        bool? landsOnWindow,
+        bool swallowDown,
+        bool swallowUp)
+    {
+        var routing = new InputRoutingState();
+        routing.Apply(new SetInputRouting(1, InputMode.Osk, null, PointerPolicy.Allowed, 1, 0x1234));
+        var policy = new InputPolicy(new InputConfig([], []), new FakeTimeProvider(new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero)), routing);
+        var reader = new Reader(Window);
+        var probe = new WindowHitProbe(landsOnWindow);
+
+        // The top-right corner pixel of the rectangle: inside the clip, outside the rounded window when the probe says so.
+        var down = policy.OnPointer(Landed(routing.Current, PointerMessage.ButtonDown, reader, probe, 499, 200), Window);
+        var up = policy.OnPointer(Landed(routing.Current, PointerMessage.ButtonUp, reader, probe, 499, 200), Window);
+
+        Assert.Equal(swallowDown, down.Swallow);
+        Assert.Equal(swallowUp, up.Swallow);
+    }
 }

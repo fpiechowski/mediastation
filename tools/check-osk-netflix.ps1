@@ -32,6 +32,9 @@
          that leaves the window is `outside` (its own problem, no retry), and each attempt is
          in `measurements.jsonl` (`cursor-center`, `cursor-edge-*`: `attempts`, `verdict`); an absolute move over `p` moves the focus (`oskPointerApplied`, no typing), a press alone types nothing and the release types `p`, a click
          on "Usun" deletes it; with the clip lifted by the check, a click above the panel is swallowed (the field keeps its focus) and the clip comes back.
+         4.6 (ticket 8.18): the cursor pushed into each of the four corners of the clip (the corner pixel of the window rectangle, which the rounded window
+         region leaves out) and a click there: the keyboard stays open, the field keeps its focus and its text, the page sees no pointerdown, mousedown or click
+         and no `pageTextFocusHandled` that ends the field arrives (`cursor-corner-*` records).
          The foreground, the field, the address and the `oskWindowActivated` count stay. Moving the foreground to a foreign window is step 6c (ticket 8.8: the
          page no longer reports the loss of the window's activation as `textFocus false`); the clip is released over the foreign window and comes back with
          the app (DW-243; also a unit test, ClipCursorGateTests).
@@ -610,6 +613,34 @@ function Format-LandingAttempts {
     return (@($Attempts | ForEach-Object { 'off {0} drift {1}' -f $_.off, $_.drift }) -join '; ')
 }
 
+function Install-ClickRecorder {
+    # Ticket 8.18 (AD-8, "Narozniki"): the clicks the page sees. Capture listeners on `window` for `pointerdown`, `mousedown` and `click`, with a counter on the
+    # wrapper of console.info like the focus recorder; no target and no position are kept. Returns the number of events so far.
+    return [int](Invoke-PageEvaluate -Expression "(()=>{const f=console.info;if(typeof f.msClicks!=='number'){f.msClicks=0;for(const k of ['pointerdown','mousedown','click'])window.addEventListener(k,()=>{f.msClicks+=1;},true);}return f.msClicks;})()")
+}
+
+function Get-ClickCount {
+    # The events of Install-ClickRecorder so far; -1 when the recorder is not in this document.
+    return [int](Invoke-PageEvaluate -Expression "typeof console.info.msClicks==='number'?console.info.msClicks:-1")
+}
+
+function Move-CursorIntoCorner {
+    # Pushes the cursor toward one corner of the window rectangle with relative moves, as a gyroscope does, until it rests on the corner pixel (within 1 px);
+    # up to 3 attempts of 3 pushes each. Returns the cursor read and whether it is there.
+    param($Corner, $Rect)
+    $targetX = if ($Corner.dx -gt 0) { $Rect.Right - 1 } else { $Rect.Left }
+    $targetY = if ($Corner.dy -gt 0) { $Rect.Bottom - 1 } else { $Rect.Top }
+    $at = $null
+    $reached = $false
+    for ($attempt = 0; $attempt -lt $script:LandingAttempts -and -not $reached; $attempt++) {
+        for ($push = 0; $push -lt 3; $push++) { Move-CursorBy -Dx $Corner.dx -Dy $Corner.dy; Start-Sleep -Milliseconds 60 }
+        Start-Sleep -Milliseconds 120
+        $at = Get-CursorPhysical
+        $reached = ([math]::Abs($at.X - $targetX) -le 1 -and [math]::Abs($at.Y - $targetY) -le 1)
+    }
+    return [pscustomobject]@{ at = $at; reached = $reached; targetX = $targetX; targetY = $targetY }
+}
+
 function Get-FrontWindowOfProcessName {
     return $native::GetForegroundWindow()
 }
@@ -824,6 +855,54 @@ try {
     if ($afterOutside.activeIsField -ne $true) { Problem 'cursor: a click outside the window reached the page and blurred the field (it was not swallowed)' }
     if (-not $clipRestored) { Problem 'cursor: the clip was not put back by the events of the click' }
     if (-not (Test-QueryIs -Expected $Marker)) { Problem 'cursor: the field changed under a click outside the window' }
+
+    # 4.6 A click in each corner of the clip (ticket 8.18, AD-8, "Narozniki"): the clip is the rectangle of the window, but the window is a rounded region, so
+    # the corner pixel is not the window and the system would hand the click to the page underneath, which drops the focus of the field and closes the keyboard.
+    # The hook has to swallow it. The clip is back from 4.5, so the pushes stop on the rectangle. The page counts the pointer events it sees (none may arrive),
+    # and the keyboard, the field, its focus and its text must be as before.
+    [void](Install-ClickRecorder)
+    $corners = @(
+        @{ name = 'up-right'; dx = 4000; dy = -3000 },
+        @{ name = 'up-left'; dx = -4000; dy = -3000 },
+        @{ name = 'down-left'; dx = -4000; dy = 3000 },
+        @{ name = 'down-right'; dx = 4000; dy = 3000 })
+    $cornersSkipped = $false
+    foreach ($corner in $corners) {
+        if ($cornersSkipped) { Note "cursor: the $($corner.name) corner was not clicked, the keyboard is closed"; continue }
+        $cursorCorner = Move-CursorIntoCorner -Corner $corner -Rect $rect
+        if (-not $cursorCorner.reached) {
+            # A click anywhere else could type a key or move the focus and would spoil the corners after it: no click, no verdict for this corner.
+            Problem "cursor: pushed $($corner.name) the cursor is at $($cursorCorner.at.X),$($cursorCorner.at.Y), not in the corner of the window ($($cursorCorner.targetX),$($cursorCorner.targetY)); the corner was not clicked"
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-corner-$($corner.name)"; at = @($cursorCorner.at.X, $cursorCorner.at.Y); reached = $false; clicked = $false })
+            continue
+        }
+        $clicksBefore = Get-ClickCount
+        $focusLostBefore = Get-FocusLostCount
+        $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+        $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
+        $native::mouse_event($MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 60
+        $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 600
+        $cornerState = Get-OskState
+        $pageState = Get-OskPageState
+        $pageClicks = (Get-ClickCount) - $clicksBefore
+        $focusLost = (Get-FocusLostCount) - $focusLostBefore
+        $closed = (Get-Count -App $app -Msg 'oskClosed') - $closedBefore
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-corner-$($corner.name)"; at = @($cursorCorner.at.X, $cursorCorner.at.Y); reached = $cursorCorner.reached; pageClicks = $pageClicks; focusLost = $focusLost; closed = $closed; open = $cornerState.open; fieldStillFocused = $pageState.activeIsField; pointerEntries = ((Get-Count -App $app -Msg 'oskPointerApplied') - $pointerBefore) })
+        Note ("click in the {0} corner at {1},{2}: page events {3}, field ended {4}, keyboard closed {5}, open {6}" -f $corner.name, $cursorCorner.at.X, $cursorCorner.at.Y, $pageClicks, $focusLost, $closed, $cornerState.open)
+        if ($clicksBefore -lt 0 -or $pageClicks -lt 0) { Problem "cursor: the click recorder was not in the page for the $($corner.name) corner" }
+        elseif ($pageClicks -gt 0) { Problem "cursor: a click in the $($corner.name) corner reached the page" }
+        if ($closed -gt 0 -or -not $cornerState.open) {
+            Problem "cursor: a click in the $($corner.name) corner closed the keyboard"
+            $cornersSkipped = $true
+            continue
+        }
+        if ($focusLost -gt 0) { Problem "cursor: a click in the $($corner.name) corner ended the field" }
+        if ($pageState.activeIsField -ne $true) { Problem "cursor: a click in the $($corner.name) corner blurred the field" }
+        if (-not (Test-QueryIs -Expected $Marker)) { Problem "cursor: a click in the $($corner.name) corner changed the field" }
+    }
+    Save-Evidence -Stage 'osk-cursor-corners' -Window $window
 
     [void]$native::SetCursorPos($windowRect.Left + 2, $windowRect.Top + 2)
     Start-Sleep -Milliseconds 500

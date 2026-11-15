@@ -352,8 +352,11 @@ public sealed class InputPolicy : IInputTarget
     /// Zdarzenie wskaźnika z hooka myszy: jedno odczytanie kopii routingu na zdarzenie. Wskaźnik nie jest połykany
     /// w żadnym trybie (AD-8): hook LL nie rozróżnia urządzeń, a fizyczna mysz musi zawsze działać (wyjście
     /// awaryjne), więc <see cref="PointerPolicy"/> jest tylko podpowiedzią widoczności kursora dla Shella.
-    /// Jedyny wyjątek to kliknięcie poza prostokątem clipu w trybie <c>osk</c>, bo kursor uwięziony przez
-    /// <c>ClipCursor</c> would not let it reach the area under the keyboard anyway. The click is judged by where it lands
+    /// The only exception is a click outside the keyboard window in the <c>osk</c> mode: outside the clip rectangle, because a cursor confined by
+    /// <c>ClipCursor</c> would not let it reach the area under the keyboard anyway, or in a corner of the rectangle that lies outside the rounded region of
+    /// the window (<see cref="PointerStroke.LandsOnWindow"/> is <c>false</c>: the system hands such a click to the page underneath, which drops the focus of
+    /// the field, AD-8, "Narożniki").
+    /// The click is judged by where it lands
     /// (<see cref="PointerStroke.LandX"/>, <see cref="PointerStroke.LandY"/>: <c>pt</c> clipped by App to the clip the system holds),
     /// and by the raw <c>pt</c> when there is none; with an active clip the raw <c>pt</c> carries the target of an injected move
     /// outside the rectangle (DW-220). The release of a button follows the decision of its press, like a key-up follows its key-down
@@ -384,7 +387,7 @@ public sealed class InputPolicy : IInputTarget
         var routing = _routing.Current;
         var outsideClip = routing.Mode == InputMode.Osk
             && clip is { } rectangle
-            && !rectangle.Contains(pointer.LandX ?? pointer.X, pointer.LandY ?? pointer.Y);
+            && (!rectangle.Contains(pointer.LandX ?? pointer.X, pointer.LandY ?? pointer.Y) || pointer.LandsOnWindow == false);
 
         if (outsideClip)
         {

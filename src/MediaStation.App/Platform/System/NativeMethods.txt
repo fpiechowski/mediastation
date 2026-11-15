@@ -130,3 +130,7 @@ MonitorFromRect
 MONITOR_FROM_FLAGS
 SetThreadDpiAwarenessContext
 DPI_AWARENESS_CONTEXT
+GetWindowRgn
+PtInRegion
+CreateRectRgn
+DeleteObject
