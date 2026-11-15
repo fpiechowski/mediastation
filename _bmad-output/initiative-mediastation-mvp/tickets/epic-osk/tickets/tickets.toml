@@ -252,3 +252,72 @@ hitl = false
 refine = true
 risk = "high"
 references = ["tickets/epic-osk/epic-osk-retrospective.md, R3-F17, R3-R1, A14", "architecture-mediastation/architecture-mediastation.md, AD-8 (klik poza oknem OSK w `osk` jest połykany; zmiana AD w budowie), AD-9 („Wskaźnik”)", "deferred-work.md, DW-265, DW-277, DW-276", "tickets/epic-osk/epic-osk-um760-acceptance.md, S27"]
+
+# Remediacja odbioru 2 UM760 (werdykt not accepted, 2026-11-15): 2026-11-15 (auto), Sofia, wpisy 21–25, tor 21 → 22 → 23 → 24 → 25 (DW-285, DW-288, DW-287, DW-289, DW-286); 23 i 25 mają `unknown` (Winston, Sally) przed budową.
+
+[[entry]]
+id = 21
+type = "bug"
+title = "Back pilota przy otwartej klawiaturze w Netflixie zamyka klawiaturę i cofa do MediaStation Home"
+description = "Odbiór UM760 runda 2, B11 (DW-285): Back z pilota G20S Pro przy klawiaturze otwartej nad wyszukiwarką Netflixa zamknął klawiaturę (`oskClosed` `reason=exit`) i pokazał MediaStation Home (`ShowShell`), zamiast zostawić Netflixa z samą zamkniętą klawiaturą (R6). Wada niepowtórzona; agentowy Back (`source=keyboard`) w B13 działał poprawnie, więc podejrzana jest ścieżka pilota (HID, `source=remote`), nie reguła. Plan bada to na prawdziwych `InputHub` i `InputPolicy`, nie zgaduje. Decyzje (2026-11-15 (auto), Sofia): wpis powstaje mimo braku powtórzenia, bo log (10:55:08.451Z–10:55:08.470Z) pokazuje wyjście, a nie `back`; kryterium 3 dopuszcza „bez zmiany” z dowodem, ale wtedy `oskClosed` dostaje nazwę zamykającej Action, żeby następny przypadek był diagnozowalny; ryzyko `high`, bo to codzienna ścieżka J3 (zamknięcie klawiatury) i kończy się utratą miejsca w Netflixie."
+verify = "`dotnet test` na prawdziwych `InputHub` i `InputPolicy` (bez atrap) podaje w trybie `osk` nad aplikacją `web` każde wejście mapowane na `back` i `home` z `source=remote` (kody `input.json` 0xA6, 0xAC, 0x1B, 0x24, pad `b`, także przytrzymanie `longPressMs`) i zestawia w planie tabelę: Action, `reason`, czy był `ShowShell`; test pada na `7c4f632` albo plan dowodzi, że ścieżka `remote` jest równa `keyboard` (kryterium 3). `oskClosed` niesie rodzaj zamykającej Action. Na bieżącej maszynie `tools/check-osk-netflix.ps1` i `tools/check-netflix-dpad.ps1` po razie z kodem 0. Żywy Back pilota to część następnego odbioru UM760, nie tego verify."
+covers = ["R6", "R4"]
+after = [20]
+hitl = false
+refine = true
+risk = "high"
+references = ["deferred-work.md, DW-285", "tickets/epic-osk/epic-osk-um760-acceptance-2.md, B11", "architecture-mediastation/architecture-mediastation.md, AD-8 (Back, Home), AD-13", "ux-mediastation/EXPERIENCE.md, Interaction Primitives → OSK, tabela Back"]
+
+[[entry]]
+id = 22
+type = "bug"
+title = "Kursor w dolnych rogach okna klawiatury, poza zaokrąglonym regionem, uruchamia podgląd miniaturki pod oknem"
+description = "Odbiór UM760 runda 2, B23 (DW-288): kursor ustawiony w rogu prostokąta clipu, poza zaokrąglonym regionem okna, uruchamia podgląd miniaturki Netflixa pod oknem, choć klik w rogu jest połykany (8.18, DW-265). Ruch i najechanie idą do strony, bo AD-8 „Wskaźnik nigdy nie jest połykany” przepuszcza ruch. Decyzje (2026-11-15 (auto), Sofia): wpis przed 23, bo 23 może zmienić clip, a ten wpis nie zależy od decyzji o kursorze przy otwarciu; to zmiana zachowania w rogu, nie odwrócenie reguły „Narożniki”, więc budowa wybiera mechanizm wg „Zmiany AD w budowie” (punkt 1: wynik, który ticket rozstrzyga w `description` i `verify`); jeśli wybrany sposób zmienia wygląd okna (kształt regionu), idzie do Sally (DESIGN); jeśli odwraca regułę „Narożniki” albo zmienia `Binds` lub `Prevents` AD-8, budowa kończy `Status: blocked` z pytaniem dla Winstona (reguła „Kod wbrew AD”)."
+verify = "`dotnet test` na prawdziwych `ClipCursorGate` i oknie OSK (region zaokrąglony) pokrywa każdy punkt prostokąta clipu osiągalny kursorem w czterech rogach: `WindowFromPoint` w nim zwraca okno OSK albo punkt jest nieosiągalny, klik w rogu dalej jest połykany (8.18), a klik w regionie wchodzi do panelu; test pada na `7c4f632`. Na bieżącej maszynie `tools/check-osk-netflix.ps1` ustawia kursor w czterech rogach nad wynikami wyszukiwania i wymaga `pageClicks 0` oraz `WindowFromPoint` na oknie OSK w każdym z nich, potem obie kontrole Netflixa raz z kodem 0. Że podgląd realnie nie startuje, potwierdza następny odbiór UM760 (zrzut), nie ten verify."
+covers = ["R5", "R14"]
+after = [21]
+hitl = false
+refine = true
+risk = "medium"
+references = ["deferred-work.md, DW-288, DW-265, DW-273, DW-263", "tickets/epic-osk/epic-osk-um760-acceptance-2.md, B23", "architecture-mediastation/architecture-mediastation.md, AD-8 („Narożniki”, „Ważny prostokąt”), AD-9 („Wskaźnik”)", "ux-mediastation/DESIGN.md, `osk-panel` (region, `rounded.tile`)"]
+
+[[entry]]
+id = 23
+type = "story"
+title = "Otwarcie klawiatury nie przesuwa kursora, a zamknięcie nie odsuwa go w róg, bez uruchamiania podglądu pod kursorem"
+description = "Zastrzeżenie użytkownika do decyzji (auto) planu 8.15 (odbiór UM760 runda 2, DW-287): kursor ma w ogóle nie zmieniać położenia przy otwarciu klawiatury („najlepiej jakby on cały czas był w miejscu, gdzie został pozostawiony”), a odsunięcie w lewy górny róg po zamknięciu ocenia jako obejście. Dziś otwarcie wrzuca kursor w okno klawiatury (nad miniaturkę, która zaczyna grać), a zamknięcie odsuwa go do (2,2) (8.15, 8.20, DW-263, DW-277). Decyzja (2026-11-15 (auto), Sofia): wymaganie jest zmienione; R14 w epice brzmi teraz „kursor nie zmienia położenia przy otwarciu i nie uruchamia treści pod sobą, ani przy otwarciu, ani po zamknięciu”; to podważa mechanizm odsuwania z 8.15 i 8.20, nie intencję „bez podglądu pod kursorem”. Sofia nie rozstrzyga architektury: wpis ma `unknown` dla Winstona (AD-8: czy kursor może stać poza oknem w `osk` i jak tłumić podgląd, np. przez stronę zamiast przez położenie kursora), więc Build lead zaczyna od Winstona, a jego decyzja trafia tutaj z datą i `(auto)`."
+verify = "Po decyzji Winstona: `dotnet test` na prawdziwych `PointerInput`, `ClipCursorGate` i `InputPolicy` pokrywa każdą drogę otwarcia (OK na polu, `Keyboard`, `textFocus`) i zamknięcia (Gotowe, Back, Keyboard, `textFocusLost`, Home): położenie kursora tuż po jest równe położeniu tuż przed (0 px), a podgląd pod kursorem nie startuje (mechanizm wg decyzji Winstona); testy reguł 8.16, 8.18, 8.20 przechodzą albo są zmienione zgodnie z decyzją, z listą zmian w planie. Na bieżącej maszynie `tools/check-osk-netflix.ps1` (kroki 4 i 6 dostosowane do nowej reguły: bez ruchu kursora na środek okna i bez oczekiwania `parked`) i `tools/check-netflix-dpad.ps1` z kodem 0. Że podgląd realnie nie startuje, potwierdza następny odbiór UM760 (zrzut po otwarciu przy kursorze nad miniaturką)."
+unknown = "Zmiana wymagania z odbioru 2 (DW-287): kursor w ogóle nie zmienia położenia przy otwarciu klawiatury i nie jest odsuwany w róg po zamknięciu. Rozstrzyga Winston (AD-8, AD-9, AD-6): czy kursor może stać poza oknem OSK podczas `osk` (co staje się z R5 i Done when 3: ograniczenie do okna, fokus pod kursorem, clip), jak tłumić podgląd miniaturki pod kursorem (przez stronę, PageRuntime lub driver, albo przez okno) i co to robi z regułami 8.15, 8.18, 8.20 oraz DW-263, DW-277. Potem Sally, jeśli zmienia się EXPERIENCE (Pointer). Budowa zaczyna od Winstona."
+covers = ["R14", "R5"]
+after = [22]
+hitl = false
+refine = true
+risk = "medium"
+references = ["deferred-work.md, DW-287, DW-263, DW-277", "tickets/epic-osk/epic-osk-um760-acceptance-2.md, część 2, B16–B22", "architecture-mediastation/architecture-mediastation.md, AD-8 (kursor w oknie, clip, odsunięcie po zamknięciu), AD-9 („Wskaźnik”), AD-6", "ux-mediastation/EXPERIENCE.md, Interaction Primitives → Pointer, Wejście (kursor ukryty)", "tickets/epic-osk/tickets/story-po-zamknieciu-osk-kursor-nie-uruchamia-podgladu-pod-soba.md (8.15)"]
+
+[[entry]]
+id = 24
+type = "bug"
+title = "Home przy otwartej klawiaturze zostawia kursor w oknie klawiatury, choć Gotowe i Back go odsuwają"
+description = "Odbiór UM760 runda 2, B32 (DW-289): po Home przy otwartej klawiaturze (`oskClosed` `reason=exit`) kursor zostaje w oknie klawiatury (3372,1611; okno 224,1388–3616,2052), a po „Gotowe” (B17) i Back (B20) ląduje w (2,2); clip zwolniony. Przebieg Home jest poprawny (`ShowShell` x3, `oskOpened` x3). Decyzja (2026-11-15 (auto), Sofia): zostaje osobnym wpisem po 23, nie jest z nim łączony, bo 23 jest zablokowany decyzją Winstona i może zlikwidować samo odsuwanie; wtedy ten wpis kończy się kryterium 3 („bez zmiany”, z dowodem) i Build lead zamyka go bez budowy, a gdy odsuwanie zostaje w jakiejkolwiek formie, Home dostaje tę samą regułę co „Gotowe” i Back."
+verify = "`dotnet test` na prawdziwych `PointerInput` i `ClipCursorGate` pokrywa zamknięcie `reason=exit` (Home) obok Gotowe, Back i Keyboard: położenie kursora po Home podlega tej samej regule co po pozostałych zamknięciach (wg wpisu 23); test pada na HEAD sprzed wpisu, jeśli reguła zostaje odsuwaniem. Na bieżącej maszynie `tools/check-osk-netflix.ps1` (krok 6) z kodem 0. Jeśli 23 usuwa odsuwanie: plan zapisuje dowód, że po Home, Gotowe, Back i Keyboard kursor jest nieruszony, i wpis kończy się bez zmiany kodu."
+covers = ["R14", "R6"]
+after = [23]
+hitl = false
+refine = true
+risk = "low"
+references = ["deferred-work.md, DW-289, DW-263, DW-287", "tickets/epic-osk/epic-osk-um760-acceptance-2.md, B32, B17, B20", "architecture-mediastation/architecture-mediastation.md, AD-8 (odsunięcie po zamknięciu)", "tickets/epic-osk/tickets/story-pole-z-fokusem-po-home-powrocie-i-alt-tab-znowu-otwiera-osk.md (8.9)"]
+
+[[entry]]
+id = 25
+type = "story"
+title = "Przycisk Klawiatura otwiera i zamyka klawiaturę zawsze, także bez fokusu w polu tekstowym"
+description = "Odbiór UM760 runda 2, B14 (DW-286): skrypt B14 przeszedł zgodnie z R8 (F2 bez pola: `oskIgnored` `reason=noTextFocus`; F2 przy otwartej: `oskClosed` `reason=keyboard`), ale użytkownik zaliczył wiersz jako niezaliczony: „przycisk klawiatura powinien otwierać klawiaturę bez względu na to, czy jesteśmy focusem na polu tekstowym - on powinien ją otwierać i zamykać zawsze w każdej sytuacji”. Decyzja (2026-11-15 (auto), Sofia): zmiana wymagania; R8 i Done when 6 w epice przepisane (Action `Keyboard` otwiera OSK zawsze, w `osk` zamyka), z zastrzeżeniem, że EXPERIENCE rozstrzyga zachowanie bez pola; do czasu zapisu Sally i Winstona obowiązuje dotychczasowa tabela AD-8. Wpis ma `unknown` dla Sally (potem Winstona), a Build lead zaczyna od nich. Ryzyko `low`: dotyczy przycisku pomocniczego, a D-pad i `textFocus` otwierają klawiaturę po staremu."
+verify = "Po zapisie Sally (EXPERIENCE) i Winstona (AD-8): `dotnet test` pokrywa każdy wiersz tabeli AD-8 dla `Keyboard` z `textFocus` i bez, w `web`, `moonlight`, `native`, `shell` i `osk` (po nowym brzmieniu R8): bez pola otwiera klawiaturę (`oskOpened`, bez `oskIgnored`), w `osk` zamyka (`reason=keyboard`); klawiatura otwarta bez pola nie zamyka się przez `textFocusLost`, a znaki nie trafiają do innego okna ani do logu (R7). Na bieżącej maszynie `tools/check-osk-netflix.ps1` ma krok F2 bez pola (otwiera) i F2 przy otwartej (zamyka), obie kontrole Netflixa z kodem 0. Że przycisk pilota otwiera klawiaturę bez pola, potwierdza następny odbiór UM760 (B14)."
+unknown = "Zmiana wymagania R8 z odbioru 2 (DW-286): przycisk Klawiatura otwiera i zamyka zawsze, także bez fokusu w polu. Najpierw Sally (EXPERIENCE): co pokazuje klawiatura bez pola i dokąd trafia wpisany tekst (strona bez pola, `shell`), jak to się ma do reguły DW-227 (utrata pola zamyka klawiaturę, a ta otwarta ręcznie nie ma pola). Potem Winston (AD-8 tabela routingu, wiersz `Keyboard` bez `textFocus`; AD-7 i AD-9: `target` i `TextSink` bez pola; DW-227). Budowa zaczyna od Sally i Winstona."
+covers = ["R8", "R6"]
+after = [24]
+hitl = false
+refine = true
+risk = "low"
+references = ["deferred-work.md, DW-286, DW-227, DW-17", "tickets/epic-osk/epic-osk-um760-acceptance-2.md, B14", "ux-mediastation/EXPERIENCE.md, Interaction Primitives → OSK (przycisk Klawiatura), Component Patterns → OSK", "architecture-mediastation/architecture-mediastation.md, AD-7 (`textFocus`), AD-8 (tabela routingu), AD-9, AD-13"]
