@@ -3,7 +3,7 @@
   frontmatter of DESIGN.md (colors, rounded, spacing, typography, components.button) in stage pixels (the 1920x1080 stage of the shell, scaled like
   fitStage does), and a test pins them to that frontmatter. Colors are #AARRGGBB. The key and panel sizes that DESIGN.md does not name come from the
   mockup mockups/key-netflix-search-osk.html (key 128 wide, "Usuń" and "123" 200, "Spacja" 904, "Gotowe" 260, icon 30, variants row 86). No other file of the
-  window holds a color or a size.
+  window holds a color or a size. The one value that is not copied is the key radius: {rounded.full} is the CSS clamp (half the key height), see the comment on the rounded tokens below.
   The check icon is Material Symbols Rounded (Apache 2.0, Resources/Fonts/MaterialSymbols-LICENSE-Apache-2.0.txt), weight 500, 960-unit viewBox. The backspace
   and space_bar icons are the outlines of the mockup (24-unit viewBox, stroke, Material Symbols Rounded style).
 -->
@@ -29,9 +29,11 @@
   <SolidColorBrush x:Key="OskFocus" Color="{StaticResource OskFocusColor}" />
   <SolidColorBrush x:Key="OskFocusInk" Color="{StaticResource OskFocusInkColor}" />
 
-  <!-- rounded.tile (panel), rounded.full (keys) -->
+  <!-- rounded.tile (panel), rounded.full (keys). CSS clamps {rounded.full} (9999px) to half the shorter side, the same in both axes, so a key is a capsule; WPF
+       clamps an oversized radius per axis (half the width, half the height), which makes an ellipse. So the key radius is the CSS result for OskKeyHeight (half
+       of it), and a test pins that rule instead of the raw 9999. -->
   <CornerRadius x:Key="OskPanelRadius">22</CornerRadius>
-  <CornerRadius x:Key="OskKeyRadius">9999</CornerRadius>
+  <CornerRadius x:Key="OskKeyRadius">28</CornerRadius>
 
   <!-- stage of the shell (web/shell fitStage) and spacing.* -->
   <sys:Double x:Key="OskStageWidth">1920</sys:Double>

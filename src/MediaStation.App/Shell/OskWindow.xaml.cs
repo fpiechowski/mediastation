@@ -197,6 +197,10 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         return visual.Root.TransformToAncestor(this).Transform(new Point(visual.Root.ActualWidth / 2, visual.Root.ActualHeight / 2));
     }
 
+    /// <summary>The element the window really draws for <paramref name="key"/>, or <c>null</c> when it is not in the visual tree (the hidden layer, a closed row); for the harness tests.</summary>
+    internal Border? DrawnKey(OskKey key) =>
+        _keys.TryGetValue(key, out var visual) && visual.Root.IsDescendantOf(this) ? visual.Root : null;
+
     /// <summary>The window is parked beyond the left edge of every screen until the WindowManager hides it, so the one <c>Show()</c> never flashes it.</summary>
     private void ParkOffscreen() => Left = SystemParameters.VirtualScreenLeft - Width - Width;
 

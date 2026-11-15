@@ -2730,6 +2730,7 @@ severity: low
 reason: Użytkownik: kształt przycisków OSK nie powinien być elipsą, tylko poziomą capsule (zaokrąglone rogi na maksa). Dotyczy wyglądu klawiszy, nie funkcji.
 owner: Sally (UX: DESIGN osk-key) i bmad-build
 status: open
+Update (2026-11-15, ticket 8.14): przyczyna to przeniesienie `9999px` z CSS do XAML dosłownie: WPF przycina zbyt duży promień osobno w każdej osi (połowa szerokości w X, połowa wysokości w Y), więc wychodzi elipsa. Słownik `OskResources.xaml` trzyma teraz `OskKeyRadius` = 28 (`OskKeyHeight / 2`, wynik reguły CSS dla `{rounded.full}`), `focus-pill` i klawisz źródłowy dziedziczą go przez `BasedOn`. Test `OskKeyShapeTests` mierzy wyrenderowany kształt klawiszy na prawdziwym oknie (litery, „Usuń”, „123”/„abc”, „Spacja”, „Gotowe”, wariant, klawisz z fokusem) i padał na elipsie; test słownika sprawdza regułę zamiast surowej wartości. Status zostaje `open` do oceny wyglądu w odbiorze na UM760.
 
 ### DW-270: Nowe części rejestratora klawiszy strony (8.19) nie mają testu JS w repo: nazwa klawisza nazwanego, listy `msKeyTimes` i `msKeyCodes`, kod 0 dla `other`.
 origin: niezależny przegląd ticketu 8.19 (sesja Review 8.19, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
