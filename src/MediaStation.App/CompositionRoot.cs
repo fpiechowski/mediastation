@@ -336,7 +336,10 @@ public static class CompositionRoot
             loop.Post,
             static () => Environment.TickCount64,
             work => app.Dispatcher.BeginInvoke(work, DispatcherPriority.Normal),
-            log);
+            log,
+
+            // The same thresholds InputHub gets from the loaded input.json: the panel measures the hold of the left button with them (AD-8, ticket 8.16).
+            new OskHoldSettings(config.Input.Timing.LongPressMs, config.Input.Timing.RepeatIntervalMs, oskWindow));
 
         // AudioRouter na własnym wątku MTA (AD-14, AD-15): wycisza drzewo procesów od `rootPid` z komendy.
         var audioRouter = new Win32AudioRouterPort(log, loop.Post);

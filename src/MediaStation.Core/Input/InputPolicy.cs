@@ -57,7 +57,9 @@ public sealed record InputDecision(bool Swallow, IReadOnlyList<ActionMessage> Ac
 /// z korelacji w oknie <see cref="CorrelationWindowMs"/>. Jedno naciśnięcie daje jedną Action, a strzałka trzymana
 /// dostaje <c>repeat</c> co <c>timing.repeatIntervalMs</c> po <c>timing.repeatDelayMs</c> (tylko Up|Down|Left|Right)
 /// aż do key-up albo do <see cref="MaxRepeatHoldMs"/>. OK w trybie <see cref="InputMode.Shell"/> i
-/// <see cref="InputMode.Osk"/> dostaje <c>press</c> na key-up przed progiem albo samo <c>long</c> po progu,
+/// <see cref="InputMode.Osk"/> dostaje <c>press</c> na key-up przed progiem albo samo <c>long</c> po progu
+/// (in <c>osk</c> the held OK also gets a <c>repeat</c> every <c>timing.repeatIntervalMs</c> after its <c>long</c>, until the key-up: AD-8, "Przytrzymanie w `osk`",
+/// ticket 8.16; the policy knows the mode, <see cref="InputHolds"/> arms the grid when the <c>long</c> is emitted),
 /// a wiersz <c>app</c> + <c>moonlight</c>/<c>native</c> przepuszcza D-pad i OK bez Actions. Decyzja zapada na
 /// key-down i rządzi key-upem oraz autorepeatem, także po zmianie trybu w trakcie trzymania.
 /// Pad (XInput) używa tej samej siatki <c>repeat</c>/<c>long</c>, ale nie ma połknięcia: wiersz AD-8 decyduje
@@ -430,6 +432,13 @@ public sealed class InputPolicy : IInputTarget
                 ActionPhase.Long,
                 pending.Source,
                 pending.DownTimeMs + _holds.LongPressMs));
+
+            // A held OK keeps going in the osk mode (AD-8, ticket 8.16): the panel turns long on "Usuń" into one deletion and the repeats into the series.
+            // In the shell mode its long opens the AppMenu, so the grid is not armed there.
+            if (pending.Kind == ActionKind.Ok && _routing.Current.Mode == InputMode.Osk)
+            {
+                _holds.ArmRepeatAfterLong(pending);
+            }
         }
 
         _holds.CollectRepeats(now, actions);

@@ -92,9 +92,47 @@ public class GamepadPolicyTests
 
         Assert.False(timer.Swallow);
         Assert.Equal(Long(ActionKind.Ok, 1600), Assert.Single(timer.Actions));
-        Assert.Null(policy.NextDeadline);
+
+        // In osk the long starts the repeat grid of the held button (AD-8, ticket 8.16); in the shell it is the end of the hold.
+        Assert.Equal(mode == InputMode.Osk ? T0.AddMilliseconds(720) : null, policy.NextDeadline);
 
         Assert.Empty(policy.OnGamepad(Snap(1800)).Actions);
+        Assert.Null(policy.NextDeadline);
+    }
+
+    [Fact]
+    public void A_held_in_osk_repeats_after_long_until_the_button_is_released()
+    {
+        var (policy, time, _) = Create(InputMode.Osk);
+
+        policy.OnGamepad(Snap(1000, GamepadButton.A));
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        Assert.Equal(Long(ActionKind.Ok, 1600), Assert.Single(policy.OnTimer(time.GetUtcNow()).Actions));
+
+        for (var n = 1; n <= 3; n++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(120));
+            Assert.Equal(Repeat(ActionKind.Ok, 1600 + (n * 120)), Assert.Single(policy.OnTimer(time.GetUtcNow()).Actions));
+        }
+
+        // The release ends the grid, and gives no press after the long.
+        Assert.Empty(policy.OnGamepad(Snap(2000)).Actions);
+        Assert.Null(policy.NextDeadline);
+        time.Advance(TimeSpan.FromMilliseconds(240));
+        Assert.Empty(policy.OnTimer(time.GetUtcNow()).Actions);
+    }
+
+    [Fact]
+    public void A_held_in_the_shell_never_repeats_after_long()
+    {
+        var (policy, time, _) = Create();
+
+        policy.OnGamepad(Snap(1000, GamepadButton.A));
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        Assert.Equal(Long(ActionKind.Ok, 1600), Assert.Single(policy.OnTimer(time.GetUtcNow()).Actions));
+
+        time.Advance(TimeSpan.FromMilliseconds(360));
+        Assert.Empty(policy.OnTimer(time.GetUtcNow()).Actions);
     }
 
     [Fact]

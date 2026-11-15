@@ -360,7 +360,12 @@ public partial class OskWindowSourceTests
         Assert.Contains("PreviewMouseMove", code, StringComparison.Ordinal);
         Assert.Contains("PreviewMouseLeftButtonDown", code, StringComparison.Ordinal);
         Assert.Contains("PreviewMouseLeftButtonUp", code, StringComparison.Ordinal);
-        Assert.DoesNotMatch(@"\bMouseEnter\b|\bMouseLeave\b|\bCaptureMouse\b", code);
+
+        // Ticket 8.16 (AD-8, "Przytrzymanie w `osk`"): the cursor leaving the window ends the hold of the button, and the window owns the one-shot timer that measures
+        // it, so MouseLeave and the DispatcherTimer are here; MouseEnter and the mouse capture stay out, and the window still decides nothing itself.
+        Assert.Matches(@"MouseLeave\s*\+=[^;]*RaisePointer\(OskPointerKind\.Leave", code);
+        Assert.Contains("DispatcherTimer", code, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"\bMouseEnter\b|\bCaptureMouse\b", code);
     }
 
     // ── AD-1: the sources that may call DeleteBackward ───────────────────────

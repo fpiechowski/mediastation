@@ -24,7 +24,7 @@ public enum OskKeyKind
     /// <summary>A digit or <c>@ . _ -</c>: OK types it, long OK does nothing.</summary>
     Symbol,
 
-    /// <summary>"Usuń": OK deletes the character before the caret.</summary>
+    /// <summary>"Usuń": OK deletes the character before the caret; long OK deletes one and starts a series that the OK <c>repeat</c> goes on with (AD-8, ticket 8.16).</summary>
     Delete,
 
     /// <summary>"Spacja": OK types a space.</summary>
@@ -128,6 +128,10 @@ public sealed class OskPanelModel
     private IReadOnlyList<OskKey> _variants = [];
     private OskKey? _source;
 
+    // True from a long OK on "Usuń" until the focus changes (AD-8, "Przytrzymanie w `osk`"): the OK repeats delete only inside this series. The model has no clock;
+    // the repeats come from InputHub as Actions, and the series of the mouse lives in the controller.
+    private bool _okSeries;
+
     /// <summary>The rows of the letters layer, top to bottom: three of letters (the last with "Usuń") and the row of "123", "Spacja" and "Gotowe".</summary>
     public static IReadOnlyList<IReadOnlyList<OskKey>> Rows => LettersLayer;
 
@@ -160,6 +164,7 @@ public sealed class OskPanelModel
     /// <summary>The letters layer with the focus on the first letter (<c>q</c>) and no variants row, the state of every show of the keyboard.</summary>
     public void Reset()
     {
+        _okSeries = false;
         Layer = OskLayer.Letters;
         _variants = [];
         _source = null;
@@ -169,7 +174,8 @@ public sealed class OskPanelModel
 
     /// <summary>
     /// Applies one Action of the <c>osk</c> mode: arrows (<c>press</c>, <c>repeat</c>) move the focus, OK <c>press</c> types, deletes, switches the layer or closes
-    /// on "Gotowe", or types a variant and closes the row; OK <c>long</c> on a letter with variants opens the row (the letter is not typed); Back <c>press</c>
+    /// on "Gotowe", or types a variant and closes the row; OK <c>long</c> on a letter with variants opens the row (the letter is not typed), and on "Usuń" deletes
+    /// one character and starts a series, which each OK <c>repeat</c> goes on with until the focus changes (AD-8, ticket 8.16); Back <c>press</c>
     /// closes the row, or without one asks to close the keyboard. Everything else does nothing.
     /// </summary>
     public OskStep Apply(Action action)
@@ -184,12 +190,50 @@ public sealed class OskPanelModel
             case ActionKind.Ok when action.Phase == ActionPhase.Press:
                 return Press();
             case ActionKind.Ok when action.Phase == ActionPhase.Long:
-                return OpenVariants();
+                return LongOk();
+            case ActionKind.Ok when action.Phase == ActionPhase.Repeat:
+                return _okSeries && Focus.Kind == OskKeyKind.Delete ? new OskStep(false, null, null, Delete: true) : OskStep.Nothing;
             case ActionKind.Back when action.Phase == ActionPhase.Press:
+                _okSeries = false;
                 return _source is not null ? CloseVariants(null) : new OskStep(false, null, OskCloseKey.Back);
             default:
                 return OskStep.Nothing;
         }
+    }
+
+    /// <summary>
+    /// A long click of the cursor on <paramref name="key"/> (the button held past the threshold, AD-8, ticket 8.16): the focus goes to the key, then the key takes
+    /// the step of a long OK: a letter with variants opens its row, "Usuń" deletes one character, any other key does nothing. The series of the mouse on "Usuń"
+    /// is the controller's, so no OK series starts here. Over a key the cursor cannot act on (<see cref="CanPoint"/>) nothing happens.
+    /// </summary>
+    public OskStep LongClick(OskKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+
+        if (!CanPoint(key))
+        {
+            return OskStep.Nothing;
+        }
+
+        var moved = PointAt(key);
+        if (key.Kind == OskKeyKind.Delete)
+        {
+            return new OskStep(moved.FocusChanged, null, null, Delete: true);
+        }
+
+        var step = OpenVariants();
+        return new OskStep(moved.FocusChanged || step.FocusChanged, null, null);
+    }
+
+    private OskStep LongOk()
+    {
+        if (Focus.Kind == OskKeyKind.Delete)
+        {
+            _okSeries = true;
+            return new OskStep(false, null, null, Delete: true);
+        }
+
+        return OpenVariants();
     }
 
     /// <summary>
@@ -220,6 +264,7 @@ public sealed class OskPanelModel
             return OskStep.Nothing;
         }
 
+        _okSeries = false;
         Focus = key;
         _anchorX = key.CenterX;
         return new OskStep(true, null, null);
@@ -259,6 +304,7 @@ public sealed class OskPanelModel
             case OskKeyKind.Space:
                 return new OskStep(false, " ", null);
             case OskKeyKind.Layer:
+                _okSeries = false;
                 Layer = Layer == OskLayer.Letters ? OskLayer.Symbols : OskLayer.Letters;
                 Focus = RowsOf(Layer)[^1][0];
                 _anchorX = Focus.CenterX;
@@ -278,6 +324,7 @@ public sealed class OskPanelModel
         }
 
         // Every variant stands in the column of the key it came from, the next ones one key step to the right (the mockup).
+        _okSeries = false;
         _source = Focus;
         _variants = OskVariants.For(Focus.Text!)
             .Select((variant, index) => new OskKey(OskKeyKind.Variant, variant, VariantsRow, index, Focus.CenterX + (index * (KeyWidth + KeyGap)), Layer))
@@ -289,6 +336,7 @@ public sealed class OskPanelModel
     /// <summary>Closes the variants row; the focus goes back to the key it was opened on. <paramref name="text"/> is the variant that was chosen, or <c>null</c> for Back.</summary>
     private OskStep CloseVariants(string? text)
     {
+        _okSeries = false;
         Focus = _source!;
         _anchorX = Focus.CenterX;
         _source = null;
@@ -329,6 +377,7 @@ public sealed class OskPanelModel
                 break;
         }
 
+        _okSeries = false;
         Focus = target;
         return new OskStep(true, null, null);
     }
@@ -347,6 +396,7 @@ public sealed class OskPanelModel
             return OskStep.Nothing;
         }
 
+        _okSeries = false;
         Focus = _variants[column];
         return new OskStep(true, null, null);
     }

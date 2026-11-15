@@ -9,6 +9,10 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class OskPanelTests
 {
+    // The thresholds of the shipped input.json (timing.longPressMs, timing.repeatIntervalMs); the panel rules take them from the caller.
+    private const int LongPressMs = 600;
+    private const int RepeatIntervalMs = 120;
+
     private static Action Act(ActionKind kind, ActionPhase phase = ActionPhase.Press, long ts = 1000) => new(kind, phase, ActionSource.Remote, ts);
 
     private static string Label(OskKey key) => key.Kind switch
@@ -532,10 +536,10 @@ public class OskPanelTests
     [Fact]
     public void Long_ok_on_a_key_without_variants_types_nothing_and_opens_nothing()
     {
-        var keys = OskPanelModel.Rows.SelectMany(row => row).Where(key => !key.HasVariants).ToList();
+        // "Usuń" is not here: since ticket 8.16 long OK on it deletes one character and starts a series (AD-8, "Przytrzymanie w `osk`").
+        var keys = OskPanelModel.Rows.SelectMany(row => row).Where(key => !key.HasVariants && key.Kind != OskKeyKind.Delete).ToList();
 
         Assert.Contains(keys, key => key.Kind == OskKeyKind.Letter);
-        Assert.Contains(keys, key => key.Kind == OskKeyKind.Delete);
         Assert.Contains(keys, key => key.Kind == OskKeyKind.Space);
         Assert.Contains(keys, key => key.Kind == OskKeyKind.Layer);
         Assert.Contains(keys, key => key.Kind == OskKeyKind.Done);
@@ -562,6 +566,104 @@ public class OskPanelTests
 
         Assert.Equal(OskStep.Nothing, step);
         Assert.Equal(view, model.View);
+    }
+
+    // ── Ticket 8.16: long OK on "Usuń" deletes and starts a series of OK repeats ──
+
+    private static OskPanelModel FocusOnDelete() => FocusOn(key => key.Kind == OskKeyKind.Delete);
+
+    [Fact]
+    public void Long_ok_on_delete_deletes_one_character_and_each_ok_repeat_of_the_series_deletes_another()
+    {
+        var model = FocusOnDelete();
+
+        var first = model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+        Assert.True(first.Delete);
+        Assert.False(first.FocusChanged);
+        Assert.Null(first.Text);
+        Assert.Null(first.Close);
+
+        for (var n = 0; n < 3; n++)
+        {
+            var repeat = model.Apply(Act(ActionKind.Ok, ActionPhase.Repeat));
+            Assert.True(repeat.Delete);
+            Assert.False(repeat.FocusChanged);
+        }
+
+        Assert.Equal(OskKeyKind.Delete, model.Focus.Kind);
+    }
+
+    [Fact]
+    public void Ok_repeat_on_delete_without_a_long_deletes_nothing()
+    {
+        var model = FocusOnDelete();
+
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Ok, ActionPhase.Repeat)));
+    }
+
+    [Theory]
+    [InlineData(ActionKind.Left)]
+    [InlineData(ActionKind.Up)]
+    public void A_focus_move_ends_the_series_even_when_the_focus_comes_back_to_delete(ActionKind away)
+    {
+        var model = FocusOnDelete();
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+        var back = away == ActionKind.Left ? ActionKind.Right : ActionKind.Down;
+
+        Assert.True(model.Apply(Act(away)).FocusChanged);
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Ok, ActionPhase.Repeat)));
+        Assert.True(model.Apply(Act(back)).FocusChanged);
+        Assert.Equal(OskKeyKind.Delete, model.Focus.Kind);
+
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Ok, ActionPhase.Repeat)));
+    }
+
+    [Fact]
+    public void The_cursor_moving_the_focus_ends_the_series()
+    {
+        var model = FocusOnDelete();
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+
+        model.PointAt(OskPanelModel.Rows.SelectMany(row => row).First(key => key.Kind == OskKeyKind.Letter));
+        model.PointAt(OskPanelModel.Rows.SelectMany(row => row).Single(key => key.Kind == OskKeyKind.Delete));
+
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Ok, ActionPhase.Repeat)));
+    }
+
+    [Fact]
+    public void Back_and_reset_end_the_series()
+    {
+        var model = FocusOnDelete();
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+        model.Apply(Act(ActionKind.Back));
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Ok, ActionPhase.Repeat)));
+
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+        model.Reset();
+
+        // Back to "Usuń" by the arrows, on the same instance: a series that Reset did not end would still delete here.
+        while (model.Focus.Kind != OskKeyKind.Delete)
+        {
+            model.Apply(Act(model.Focus.Row < 2 ? ActionKind.Down : ActionKind.Right));
+        }
+
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Ok, ActionPhase.Repeat)));
+    }
+
+    [Fact]
+    public void Ok_repeat_on_any_other_key_does_nothing_even_after_a_long_that_opened_the_row()
+    {
+        var model = FocusOnLetter("a");
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+
+        Assert.True(model.View.VariantsOpen);
+        Assert.Equal(OskStep.Nothing, model.Apply(Act(ActionKind.Ok, ActionPhase.Repeat)));
+        Assert.True(model.View.VariantsOpen);
+
+        foreach (var key in OskPanelModel.Rows.SelectMany(row => row).Where(key => key.Kind != OskKeyKind.Delete))
+        {
+            Assert.Equal(OskStep.Nothing, FocusOn(candidate => candidate == key).Apply(Act(ActionKind.Ok, ActionPhase.Repeat)));
+        }
     }
 
     [Fact]
@@ -645,7 +747,7 @@ public class OskPanelTests
     [Fact]
     public void A_closed_panel_takes_nothing()
     {
-        var panel = new OskPanelController();
+        var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
 
         var delivery = panel.Deliver(1, Act(ActionKind.Ok), nowMs: 1000);
 
@@ -656,7 +758,7 @@ public class OskPanelTests
     [Fact]
     public void An_action_of_another_show_id_is_dropped_and_types_nothing()
     {
-        var panel = new OskPanelController();
+        var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
         panel.Show(2);
 
         var delivery = panel.Deliver(1, Act(ActionKind.Ok), nowMs: 1000);
@@ -670,7 +772,7 @@ public class OskPanelTests
     [Fact]
     public void An_action_older_than_the_bridge_threshold_is_dropped_and_one_at_the_threshold_is_not()
     {
-        var panel = new OskPanelController();
+        var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
         panel.Show(1);
 
         var late = panel.Deliver(1, Act(ActionKind.Ok, ts: 1000), nowMs: 1000 + ActionAge.MaxMs + 1);
@@ -685,7 +787,7 @@ public class OskPanelTests
     [Fact]
     public void After_hide_nothing_is_typed_and_a_late_hide_of_an_older_show_leaves_the_new_one_open()
     {
-        var panel = new OskPanelController();
+        var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
         panel.Show(1);
         Assert.True(panel.Hide(1));
         Assert.Equal(OskDropReasons.Closed, panel.Deliver(1, Act(ActionKind.Ok), nowMs: 1000).DropReason);
@@ -699,7 +801,7 @@ public class OskPanelTests
     [Fact]
     public void Every_show_puts_the_focus_back_on_q()
     {
-        var panel = new OskPanelController();
+        var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
         panel.Show(1);
         panel.Deliver(1, Act(ActionKind.Right), nowMs: 1000);
         panel.Deliver(1, Act(ActionKind.Down), nowMs: 1000);
@@ -713,7 +815,7 @@ public class OskPanelTests
     [Fact]
     public void Every_show_starts_on_the_letters_layer_without_a_variants_row_and_the_view_says_what_is_drawn()
     {
-        var panel = new OskPanelController();
+        var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
         panel.Show(1);
         panel.Deliver(1, Act(ActionKind.Down), nowMs: 1000);
         panel.Deliver(1, Act(ActionKind.Ok, ActionPhase.Long), nowMs: 1000);
@@ -730,7 +832,7 @@ public class OskPanelTests
     [Fact]
     public void A_deletion_is_judged_like_a_character_by_show_id_and_age()
     {
-        var panel = new OskPanelController();
+        var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
         panel.Show(1);
         foreach (var key in new[] { ActionKind.Down, ActionKind.Down, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right })
         {

@@ -91,6 +91,24 @@ public class CompositionRootStartupOrderTests
         Assert.Matches(@"oskPort,\s+foregroundText\)\.Dispose\(\);", source);
     }
 
+    /// <summary>
+    /// Ticket 8.16 (review): the hold settings of the port are optional (a port without them has no long click), so a dropped argument would compile and pass every
+    /// unit test while the mouse hold shipped dead. The composition root must hand the port the thresholds of the loaded <c>input.json</c> (the ones InputHub gets)
+    /// and the window as its timer.
+    /// </summary>
+    [Fact]
+    public void The_osk_port_gets_the_thresholds_of_the_loaded_input_config_and_the_window_as_its_hold_timer()
+    {
+        var source = ReadCompositionRoot();
+
+        var port = source.IndexOf("new WindowOskPort(", StringComparison.Ordinal);
+        var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
+        Assert.True(port >= 0 && router > port, "the port is built before the router");
+        var span = source[port..router];
+
+        Assert.Matches(@"new OskHoldSettings\(\s*config\.Input\.Timing\.LongPressMs,\s*config\.Input\.Timing\.RepeatIntervalMs,\s*oskWindow\)", span);
+    }
+
     /// <summary>Ticket 8.7: the foreground text sink is built and started before the keyboard port that feeds it, and the port gets it.</summary>
     [Fact]
     public void The_foreground_text_sink_is_started_before_the_osk_port_and_given_to_it()

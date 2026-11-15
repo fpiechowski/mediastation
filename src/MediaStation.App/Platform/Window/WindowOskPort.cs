@@ -45,6 +45,28 @@ internal interface IOskSurface
 }
 
 /// <summary>
+/// The one-shot timer of the window thread that measures the hold of the left button (AD-8, "Przytrzymanie w `osk`", ticket 8.16). <see cref="Arm"/> replaces
+/// any earlier term, <see cref="Cancel"/> drops it, and <see cref="Elapsed"/> is raised once on the window's own thread. WPF types stay behind it.
+/// </summary>
+internal interface IOskHoldTimer
+{
+    /// <summary>Arms the timer to elapse once after <paramref name="delay"/>; an earlier term is dropped.</summary>
+    void Arm(TimeSpan delay);
+
+    /// <summary>Drops the term that waits, if any.</summary>
+    void Cancel();
+
+    /// <summary>The term passed; raised on the window's thread.</summary>
+    event global::System.Action? Elapsed;
+}
+
+/// <summary>
+/// What the port needs to measure the hold of the left button: the thresholds of the loaded <c>input.json</c> (the same <c>timing.longPressMs</c> and
+/// <c>timing.repeatIntervalMs</c> that InputHub gets, AD-8) and the timer of the window thread.
+/// </summary>
+internal sealed record OskHoldSettings(int LongPressMs, int RepeatIntervalMs, IOskHoldTimer Timer);
+
+/// <summary>
 /// The real on-screen keyboard port (AD-9, AD-15; ticket 8.4), replacing the log-only adapter. Showing and hiding go to the WindowManager
 /// (<see cref="IOskWindowVisibility"/>), never to the window itself. The panel decides which Actions it takes (<see cref="OskPanelController"/>: another
 /// <c>showId</c>, an Action older than the bridge threshold and anything after <see cref="HideOsk"/> are dropped). A letter goes straight to the
@@ -75,7 +97,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     private readonly Action<global::System.Action> _runOnWindowThread;
     private readonly ILog _log;
     private readonly ConcurrentQueue<Item> _items = new();
-    private readonly OskPanelController _panel = new();
+    private readonly OskPanelController _panel;
+    private readonly IOskHoldTimer? _holdTimer;
     private readonly object _gate = new();
 
     // Written under _gate on the caller's thread, read anywhere. `_requestedThrough` is the highest showId given to Show or Hide, `_closedThrough` the highest
@@ -88,8 +111,15 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     private OskTarget? _target;
     private bool _fontLogged;
 
+    // Thresholds of a port without the hold: far beyond any press, so the controller never reaches them (the port arms no timer either).
+    private const int NoHoldMs = int.MaxValue / 4;
+
     /// <param name="nowMs">Clock on the scale of <see cref="Action.TsMono"/> (ms since the start of the system), the shell bridge's clock.</param>
     /// <param name="runOnWindowThread">Runs the delegate on the window's thread, after the caller returns; it must not run it inline.</param>
+    /// <param name="hold">
+    /// The thresholds and the timer of the hold of the left button (ticket 8.16). Without it the port has no long click and no series of the mouse; the thresholds of
+    /// the panel then only serve the rules, which never run a timer.
+    /// </param>
     public WindowOskPort(
         IOskSurface surface,
         IOskWindowVisibility visibility,
@@ -98,7 +128,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         Action<IOrchestratorMessage> post,
         Func<long> nowMs,
         Action<global::System.Action> runOnWindowThread,
-        ILog log)
+        ILog log,
+        OskHoldSettings? hold = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(visibility);
@@ -118,6 +149,13 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         _runOnWindowThread = runOnWindowThread;
         _log = log;
         _hwnd = surface.Hwnd;
+        _panel = hold is { } settings ? new OskPanelController(settings.LongPressMs, settings.RepeatIntervalMs) : new OskPanelController(NoHoldMs, NoHoldMs);
+        _holdTimer = hold?.Timer;
+        if (_holdTimer is not null)
+        {
+            _holdTimer.Elapsed += OnHoldElapsed;
+        }
+
         _surface.Pointer += OnPointer;
         _visibility.OskShowFailed += OnShowFailed;
     }
@@ -192,6 +230,11 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        if (_holdTimer is not null)
+        {
+            _holdTimer.Elapsed -= OnHoldElapsed;
+        }
+
         _surface.Pointer -= OnPointer;
         _visibility.OskShowFailed -= OnShowFailed;
     }
@@ -318,6 +361,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         _target = command.Target;
         _panel.Show(command.ShowId);
+        UpdateHoldTimer();
         try
         {
             _surface.Reposition();
@@ -393,7 +437,9 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     /// </summary>
     private void OnHide(HideOsk command)
     {
-        if (!_panel.Hide(command.ShowId))
+        var hidden = _panel.Hide(command.ShowId);
+        UpdateHoldTimer();
+        if (!hidden)
         {
             return;
         }
@@ -439,6 +485,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     /// A mouse message of the window, on the window's thread (AD-9, "Wskaźnik"). The panel decides: a closed panel and a message that changes nothing (the first
     /// position, a move over no key, the press of a click) end here without a trace; a step that did something leaves one <c>oskPointerApplied</c> entry that
     /// says what the panel did and never which key, where the cursor was or what was typed, then goes the way of an Action of the panel (<see cref="Perform"/>).
+    /// The hold of the button (ticket 8.16) is the panel's too: after every message the one-shot timer of the window is armed for the term the panel names, or dropped.
     /// </summary>
     private void OnPointer(OskPointerEvent pointer)
     {
@@ -460,27 +507,101 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
                 return;
             }
 
-            var delivery = _panel.Pointer(pointer);
-            if (!delivery.Applied || delivery.Step == OskStep.Nothing || _panel.ShowId is not { } showId)
-            {
-                return;
-            }
-
-            var step = delivery.Step;
-            _log.Info(Src, "oskPointerApplied", new Dictionary<string, object?>
-            {
-                ["showId"] = showId,
-                ["event"] = pointer.Kind,
-                ["focusChanged"] = step.FocusChanged,
-                ["typed"] = step.Text is not null,
-                ["deleted"] = step.Delete,
-                ["close"] = step.Close,
-            });
-            Perform(showId, step);
+            ApplyPointerDelivery(_panel.Pointer(pointer, _nowMs()), pointer.Kind);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // An event handler of the window must not throw into WPF: the message costs only itself (AD-4).
+            _log.Error(Src, "oskPointerFailed", ex);
+        }
+        finally
+        {
+            UpdateHoldTimer();
+        }
+    }
+
+    /// <summary>
+    /// The term of the hold passed, on the window's thread (ticket 8.16): the long click of the held button, or the next deletion of its series on "Usuń". The step goes
+    /// through the same gate as a click: after <see cref="HideOsk"/> (<c>closedThrough</c>) or a show that never became visible nothing is deleted, the entry says
+    /// <c>oskActionDropped</c> with <c>closed</c>, and the timer is not armed again.
+    /// </summary>
+    private void OnHoldElapsed()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_panel.ShowId is { } open && IsUnusable(open))
+            {
+                DropClosed(open);
+                return;
+            }
+
+            ApplyPointerDelivery(_panel.Tick(_nowMs()), OskPointerKind.Hold);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "oskPointerFailed", ex);
+        }
+        finally
+        {
+            UpdateHoldTimer();
+        }
+    }
+
+    /// <summary>One path of a step of the cursor, for a mouse message and for the timer: the entry <c>oskPointerApplied</c> (no key, no position, no counter), then <see cref="Perform"/>.</summary>
+    private void ApplyPointerDelivery(OskDelivery delivery, OskPointerKind kind)
+    {
+        if (!delivery.Applied || delivery.Step == OskStep.Nothing || _panel.ShowId is not { } showId)
+        {
+            return;
+        }
+
+        var step = delivery.Step;
+        _log.Info(Src, "oskPointerApplied", new Dictionary<string, object?>
+        {
+            ["showId"] = showId,
+            ["event"] = delivery.FromHold ? OskPointerKind.Hold : kind,
+            ["focusChanged"] = step.FocusChanged,
+            ["typed"] = step.Text is not null,
+            ["deleted"] = step.Delete,
+            ["close"] = step.Close,
+        });
+        Perform(showId, step);
+    }
+
+    /// <summary>
+    /// Arms the one-shot timer of the window for the term of the hold that the panel names, or drops it when nothing waits. A tick that is a few milliseconds early
+    /// (the tick counter is coarse) finds nothing due and arms the timer again for the rest.
+    /// </summary>
+    private void UpdateHoldTimer()
+    {
+        if (_holdTimer is null || _disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            // A closed show has no term to wait for, even before the window thread has reset the panel (ticket 8.16).
+            if (_panel.ShowId is { } open && IsUnusable(open))
+            {
+                _holdTimer.Cancel();
+            }
+            else if (_panel.HoldDeadlineMs is { } deadline)
+            {
+                _holdTimer.Arm(TimeSpan.FromMilliseconds(Math.Max(1, deadline - _nowMs())));
+            }
+            else
+            {
+                _holdTimer.Cancel();
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
             _log.Error(Src, "oskPointerFailed", ex);
         }
     }

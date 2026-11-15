@@ -1,5 +1,6 @@
 using System;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
 
 namespace MediaStation.App.Shell;
 
@@ -16,8 +17,12 @@ public static class OskDropReasons
     public const string Stale = "stale";
 }
 
-/// <summary>Result of <see cref="OskPanelController.Deliver"/>: either the <see cref="Step"/> the panel took, or the <see cref="DropReason"/>.</summary>
-public readonly record struct OskDelivery(OskStep Step, string? DropReason)
+/// <summary>
+/// Result of <see cref="OskPanelController.Deliver"/>, <see cref="OskPanelController.Pointer"/> and <see cref="OskPanelController.Tick"/>: either the
+/// <see cref="Step"/> the panel took, or the <see cref="DropReason"/>. <see cref="FromHold"/> says the step is the long click of the cursor (the button held
+/// past the threshold, AD-9, ticket 8.16) and not what the message itself would mean; the log names it <see cref="OskPointerKind.Hold"/>.
+/// </summary>
+public readonly record struct OskDelivery(OskStep Step, string? DropReason, bool FromHold = false)
 {
     public bool Applied => DropReason is null;
 }
@@ -33,6 +38,15 @@ public enum OskPointerKind
 
     /// <summary>The left button went up.</summary>
     Up,
+
+    /// <summary>The cursor left the window (<c>MouseLeave</c>): the hold of the button ends and a click in progress is cancelled.</summary>
+    Leave,
+
+    /// <summary>
+    /// Never raised by the window; the <c>event</c> of the log entry of a step the hold of the button took (the long click, a deletion of the series), whether
+    /// it came from the timer or from the release that found the threshold already passed (AD-9, ticket 8.16).
+    /// </summary>
+    Hold,
 }
 
 /// <summary>
@@ -46,13 +60,36 @@ public readonly record struct OskPointerEvent(OskPointerKind Kind, int X, int Y,
 /// State of the on-screen keyboard that does not need a window (AD-9, AD-16): whether a show is open, which <c>showId</c> it has and the panel model.
 /// It decides which Actions reach the panel: one of another <c>showId</c>, one older than the shell bridge threshold (<see cref="ActionAge"/>) and any
 /// after <see cref="HideOsk"/> are rejected, so a late or repeated key can never type a character. Not thread-safe: the window thread calls it, in
-/// the FIFO order of the commands.
+/// the FIFO order of the commands. It also measures the hold of the left button (AD-8, "Przytrzymanie w `osk`", ticket 8.16): the thresholds are
+/// <c>timing.longPressMs</c> and <c>timing.repeatIntervalMs</c> of the loaded <c>input.json</c>, the time comes in with every call (<c>nowMs</c>, the scale of
+/// <see cref="Action.TsMono"/>), and the window arms a one-shot timer for <see cref="HoldDeadlineMs"/>, so these rules need no clock and no window.
 /// </summary>
 public sealed class OskPanelController
 {
     private readonly OskPanelModel _model = new();
+    private readonly int _longPressMs;
+    private readonly int _repeatIntervalMs;
     private (int X, int Y)? _lastPosition;
     private OskKey? _pressed;
+    private bool _clickSpent;
+    private Hold? _hold;
+
+    /// <param name="longPressMs"><c>timing.longPressMs</c>: how long the button is held before the long click.</param>
+    /// <param name="repeatIntervalMs"><c>timing.repeatIntervalMs</c>: the step of the series of "Usuń" after the long click.</param>
+    public OskPanelController(int longPressMs, int repeatIntervalMs)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(longPressMs);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(repeatIntervalMs);
+
+        _longPressMs = longPressMs;
+        _repeatIntervalMs = repeatIntervalMs;
+    }
+
+    /// <summary>
+    /// The hold of the left button on one key: <see cref="Key"/> is where it was pressed, <see cref="DownMs"/> when, <see cref="NextMs"/> the next term (the
+    /// threshold, then the next deletion of the series) and <see cref="Fired"/> whether the long click already happened.
+    /// </summary>
+    private sealed record Hold(OskKey Key, long DownMs, long NextMs, bool Fired);
 
     /// <summary>The <c>showId</c> of the open show, or <c>null</c> when the panel is closed.</summary>
     public long? ShowId { get; private set; }
@@ -85,17 +122,30 @@ public sealed class OskPanelController
     }
 
     /// <summary>
-    /// Offers one mouse message of the window to the panel (AD-9, "Wskaźnik"). Closed panel: ignored. The first message after a show only sets the position
-    /// base and moves no focus, whatever caused it (also the clip that put the cursor at the edge of the window). After it the focus follows the cursor only
-    /// when the position differs from the previous one, so a <c>MouseEnter</c> or a move that WPF raises when the layout changes under a still cursor moves
-    /// nothing. A press is remembered with its key; the release on the same key is the click and acts like OK <c>press</c> (focus, then the key), a release on
-    /// another key or outside any key cancels it. A click does not depend on the position base.
+    /// Offers one mouse message of the window to the panel (AD-9, "Wskaźnik"); <paramref name="nowMs"/> is on the clock of <see cref="Tick"/>. Closed panel:
+    /// ignored. The first message after a show only sets the position base and moves no focus, whatever caused it (also the clip that put the cursor at the edge of
+    /// the window). After it the focus follows the cursor only when the position differs from the previous one, so a <c>MouseEnter</c> or a move that WPF raises when
+    /// the layout changes under a still cursor moves nothing. A press is remembered with its key; the release on the same key is the click and acts like OK
+    /// <c>press</c> (focus, then the key), a release on another key or outside any key cancels it. A click does not depend on the position base.
+    /// <para>
+    /// The hold (AD-8, "Przytrzymanie w `osk`", ticket 8.16): a press on a key the panel takes (<see cref="OskPanelModel.CanPoint"/>) arms the threshold. A move to
+    /// another key or a gap disarms it, and the release on the pressed key still clicks. Past the threshold the held button is the long click: <see cref="Tick"/> takes it
+    /// at the threshold, or the release does when it comes first and the timer is late; from then on the release is no click, so "Gotowe" held past the threshold never
+    /// closes the keyboard. <see cref="OskPointerKind.Leave"/> ends the hold and cancels the click in progress.
+    /// </para>
     /// </summary>
-    public OskDelivery Pointer(OskPointerEvent pointer)
+    public OskDelivery Pointer(OskPointerEvent pointer, long nowMs)
     {
         if (ShowId is null)
         {
             return new OskDelivery(default, OskDropReasons.Closed);
+        }
+
+        if (pointer.Kind == OskPointerKind.Leave)
+        {
+            _hold = null;
+            _pressed = null;
+            return new OskDelivery(OskStep.Nothing, null);
         }
 
         var position = (pointer.X, pointer.Y);
@@ -104,26 +154,131 @@ public sealed class OskPanelController
         switch (pointer.Kind)
         {
             case OskPointerKind.Move:
+                // The hold belongs to the key it started on: the cursor over another key or a gap ends it (the shaking inside the key does not, DW-245).
+                if (_hold is { } held && pointer.Key != held.Key)
+                {
+                    _hold = null;
+                }
+
                 return new OskDelivery(
                     previous is { } last && last != position && pointer.Key is { } over ? _model.PointAt(over) : OskStep.Nothing,
                     null);
             case OskPointerKind.Down:
                 // The key is remembered even when the panel cannot act on it: with the variants row open a click on a key outside the row closes the row.
                 _pressed = pointer.Key;
+                _clickSpent = false;
+                _hold = pointer.Key is { } key && _model.CanPoint(key)
+                    ? new Hold(key, nowMs, nowMs + _longPressMs, Fired: false)
+                    : null;
                 return new OskDelivery(OskStep.Nothing, null);
+            case OskPointerKind.Up:
+                return Release(pointer, nowMs);
             default:
-                var pressed = _pressed;
-                _pressed = null;
-                return new OskDelivery(
-                    pressed is { } start && pointer.Key == start ? _model.Click(start) : OskStep.Nothing,
-                    null);
+                return new OskDelivery(OskStep.Nothing, null);
         }
+    }
+
+    /// <summary>The release of the left button: no click after the long click, the long click itself when the threshold passed before the timer ran, a click otherwise.</summary>
+    private OskDelivery Release(OskPointerEvent pointer, long nowMs)
+    {
+        var pressed = _pressed;
+        var hold = _hold;
+        var spent = _clickSpent;
+        _pressed = null;
+        _hold = null;
+        _clickSpent = false;
+        if (spent)
+        {
+            return new OskDelivery(OskStep.Nothing, null);
+        }
+
+        if (hold is { Fired: false } waiting && pointer.Key == waiting.Key && nowMs >= waiting.NextMs)
+        {
+            // The threshold passed but the timer of the window did not run yet: the release must not turn into a click.
+            var step = FireLongClick(waiting, nowMs);
+            _hold = null;
+            return new OskDelivery(step, null, FromHold: true);
+        }
+
+        return new OskDelivery(
+            pressed is { } start && pointer.Key == start ? _model.Click(start) : OskStep.Nothing,
+            null);
     }
 
     private void ResetPointer()
     {
         _lastPosition = null;
         _pressed = null;
+        _clickSpent = false;
+        _hold = null;
+    }
+
+    /// <summary>
+    /// When the window has to call <see cref="Tick"/> next, on the clock of <c>nowMs</c>: the threshold of a held button, or the next deletion of the series on
+    /// "Usuń" (never later than <see cref="InputPolicy.MaxRepeatHoldMs"/> from the press, where the series ends); <c>null</c> when nothing waits.
+    /// </summary>
+    public long? HoldDeadlineMs => ShowId is not null && _hold is { } hold ? Math.Min(hold.NextMs, hold.DownMs + InputPolicy.MaxRepeatHoldMs) : null;
+
+    /// <summary>
+    /// The window's timer elapsed (AD-8, "Przytrzymanie w `osk`"): at the threshold the held button takes the long click of its key (the focus goes there, a
+    /// letter with variants opens its row, "Usuń" deletes one character and starts the series), and on "Usuń" each term after it deletes one more. A late tick
+    /// takes one step and skips the terms it missed, so a busy window thread never makes a burst. Before the deadline, with nothing held and after
+    /// <see cref="InputPolicy.MaxRepeatHoldMs"/> from the press it takes no step.
+    /// </summary>
+    public OskDelivery Tick(long nowMs)
+    {
+        if (ShowId is null)
+        {
+            return new OskDelivery(default, OskDropReasons.Closed);
+        }
+
+        if (_hold is not { } hold)
+        {
+            return new OskDelivery(OskStep.Nothing, null);
+        }
+
+        if (nowMs - hold.DownMs >= InputPolicy.MaxRepeatHoldMs)
+        {
+            // The release may have been lost (the secure desktop, a UAC prompt): the series ends without a step, like the grid of InputHub.
+            _hold = null;
+            return new OskDelivery(OskStep.Nothing, null);
+        }
+
+        if (nowMs < hold.NextMs)
+        {
+            return new OskDelivery(OskStep.Nothing, null);
+        }
+
+        if (!hold.Fired)
+        {
+            return new OskDelivery(FireLongClick(hold, nowMs), null, FromHold: true);
+        }
+
+        // The series of "Usuń": one deletion for the term that passed, and the terms that were missed are skipped.
+        var missed = (nowMs - hold.NextMs) / _repeatIntervalMs;
+        _hold = hold with { NextMs = hold.NextMs + ((missed + 1) * _repeatIntervalMs) };
+        return new OskDelivery(new OskStep(false, null, null, Delete: true), null, FromHold: true);
+    }
+
+    /// <summary>
+    /// The long click of <paramref name="hold"/>: it is spent, so the release that follows is no click wherever it falls, and on "Usuń" the series goes on from the
+    /// next term after <paramref name="nowMs"/>; on any other key the hold is over.
+    /// </summary>
+    private OskStep FireLongClick(Hold hold, long nowMs)
+    {
+        _clickSpent = true;
+        var step = _model.LongClick(hold.Key);
+        if (hold.Key.Kind == OskKeyKind.Delete)
+        {
+            var missed = (nowMs - hold.NextMs) / _repeatIntervalMs;
+            _hold = hold with { Fired = true, NextMs = hold.NextMs + ((missed + 1) * _repeatIntervalMs) };
+        }
+        else
+        {
+            _hold = null;
+        }
+
+        return step;
     }
 
     /// <summary>
