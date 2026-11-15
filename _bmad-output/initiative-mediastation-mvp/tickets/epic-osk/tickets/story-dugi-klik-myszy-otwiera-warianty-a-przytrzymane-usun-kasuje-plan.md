@@ -3,7 +3,7 @@ title: "Długi klik myszy otwiera warianty, a przytrzymane „Usuń” kasuje po
 type: 'feature'
 ticket: 16
 created: '2026-11-15'
-status: built
+status: done
 baseline_revision: 'c4bf5686e5913584a2fa5ea3dd38ad83e8d2fee3'
 route: 'full'
 route_source: 'pinned'
