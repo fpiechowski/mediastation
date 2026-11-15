@@ -8,9 +8,401 @@ headless: true
 
 # Retrospektywa: epic-osk
 
-Dokument ma cztery rundy. **Runda 4** (2026-11-15, remediacja R3-R1 = wpis 8.20, `master` `745eb05`) jest na górze i jest obowiązującym stanem: jej werdykt jest werdyktem z frontmattera, a jej lista odbioru zastępuje listy rund 1–3. **Runda 3** (2026-11-15, remediacja po odbiorze UM760 „not accepted”, wpisy 8.14–8.19, `master` `b77f978`, commit `04f967f`, werdykt `rejected` z powodu R3-F17) zostaje niżej bez zmian treści jako zapis; **runda 2** (2026-11-14, remediacja 8.13, `a2c4bf0`, commit `0327e14`, werdykt `accepted-with-open-items`) i **runda 1** (2026-11-14, wpisy 8.1–8.12, `efc2264`, commit `9b27145`, werdykt `rejected` z powodu F25) zostają niżej bez zmian treści jako zapis.
+Dokument ma pięć rund. **Runda 5** (2026-11-15, remediacja po drugim odbiorze UM760 „not accepted”, wpisy 8.21–8.25, `master` `322cec2`) jest na górze i jest obowiązującym stanem: jej werdykt jest werdyktem z frontmattera, a jej lista odbioru zastępuje listy rund 1–4. **Runda 4** (2026-11-15, remediacja R3-R1 = wpis 8.20, `master` `745eb05`, commit `f52eba1`, werdykt `accepted-with-open-items`) zostaje niżej bez zmian treści jako zapis. **Runda 3** (2026-11-15, remediacja po odbiorze UM760 „not accepted”, wpisy 8.14–8.19, `master` `b77f978`, commit `04f967f`, werdykt `rejected` z powodu R3-F17) zostaje niżej bez zmian treści jako zapis; **runda 2** (2026-11-14, remediacja 8.13, `a2c4bf0`, commit `0327e14`, werdykt `accepted-with-open-items`) i **runda 1** (2026-11-14, wpisy 8.1–8.12, `efc2264`, commit `9b27145`, werdykt `rejected` z powodu F25) zostają niżej bez zmian treści jako zapis.
 
-Skróty jak w rundzie 1; dodatkowo **P8.13** = `tickets/bug-z-logu-aplikacji-da-sie-odtworzyc-tekst-wpisany-d-padem-w-os-plan.md`, **ODB** = `epic-osk-um760-acceptance.md` (odbiór 2026-11-14, `c9f89b5`), **BM** = `build-metrics.jsonl`, a plany rundy 3: **P8.19** = `tickets/bug-kontrole-odbioru-padaja-check-osk-netflix-ps1-krok-4-4-px-i-plan.md`, **P8.18** = `tickets/bug-klik-albo-ok-pilota-w-zaokraglonym-rogu-okna-osk-zamyka-klaw-plan.md`, **P8.15** = `tickets/story-po-zamknieciu-osk-kursor-nie-uruchamia-podgladu-pod-soba-plan.md`, **P8.16** = `tickets/story-dugi-klik-myszy-otwiera-warianty-a-przytrzymane-usun-kasuje-plan.md`, **P8.14** = `tickets/story-klawisze-osk-maja-ksztat-poziomej-kapsuy-nie-elipsy-plan.md`, **P8.17** = `tickets/bug-kafelek-bez-hosta-moonlight-pc-konczy-sie-warn-i-unexpected-plan.md`; runda 4: **P8.20** = `tickets/bug-pierwszy-klik-po-ponownym-otwarciu-osk-przechodzi-do-strony-plan.md`, **W8.20** = plik wpisu bez `-plan`.
+Skróty jak w rundzie 1; dodatkowo **P8.13** = `tickets/bug-z-logu-aplikacji-da-sie-odtworzyc-tekst-wpisany-d-padem-w-os-plan.md`, **ODB** = `epic-osk-um760-acceptance.md` (odbiór 2026-11-14, `c9f89b5`), **BM** = `build-metrics.jsonl`, a plany rundy 3: **P8.19** = `tickets/bug-kontrole-odbioru-padaja-check-osk-netflix-ps1-krok-4-4-px-i-plan.md`, **P8.18** = `tickets/bug-klik-albo-ok-pilota-w-zaokraglonym-rogu-okna-osk-zamyka-klaw-plan.md`, **P8.15** = `tickets/story-po-zamknieciu-osk-kursor-nie-uruchamia-podgladu-pod-soba-plan.md`, **P8.16** = `tickets/story-dugi-klik-myszy-otwiera-warianty-a-przytrzymane-usun-kasuje-plan.md`, **P8.14** = `tickets/story-klawisze-osk-maja-ksztat-poziomej-kapsuy-nie-elipsy-plan.md`, **P8.17** = `tickets/bug-kafelek-bez-hosta-moonlight-pc-konczy-sie-warn-i-unexpected-plan.md`; runda 4: **P8.20** = `tickets/bug-pierwszy-klik-po-ponownym-otwarciu-osk-przechodzi-do-strony-plan.md`, **W8.20** = plik wpisu bez `-plan`; runda 5: **ODB2** = `epic-osk-um760-acceptance-2.md` (drugi odbiór, `7c4f632`), **P8.21** = `tickets/bug-back-pilota-przy-otwartej-klawiaturze-w-netflixie-zamyka-klawiat-plan.md`, **P8.22** = `tickets/bug-kursor-w-dolnych-rogach-okna-klawiatury-poza-zaokraglonym-region-plan.md`, **P8.23** = `tickets/story-otwarcie-klawiatury-nie-przesuwa-kursora-a-zamkniecie-nie-odsuwa-plan.md`, **P8.24** = `tickets/bug-home-przy-otwartej-klawiaturze-zostawia-kursor-w-oknie-klawiatur-plan.md`, **P8.25** = `tickets/story-przycisk-klawiatura-otwiera-i-zamyka-klawiature-zawsze-takze-bez-plan.md`, **DWR** = `../../deferred-work.md`, **ARCH** = `architecture-mediastation/architecture-mediastation.md`, **EXP** = `ux-mediastation/EXPERIENCE.md`, **SPEC** = `spec-mediastation/spec-mediastation.md`.
+
+# Runda 5: remediacja po drugim odbiorze UM760, wpisy 8.21–8.25 (2026-11-15)
+
+Retro bez nadzoru (`bmad-retrospective -H`), krótka aktualizacja, ran on UM760 (host `MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; komenda z AGENTS.md, 2026-11-15). Uruchomione tu: `tickets.py status`, git (`log`, `diff`, `show`), `git_evidence.py` na zakresie `7c4f632..322cec2`, `build_metrics.py summary`; odczyt ODB2, pięciu planów i wpisów, DWR (DW-263, DW-265, DW-276, DW-277, DW-284–DW-301), ARCH (AD-6, AD-8, AD-9), EXP, SPEC (CAP-9), `_bmad/custom/fp-orchestrator.toml` i `c77dc01`. Trzech subagentów tej sesji czytało plany 8.21–8.22, 8.23–8.25 (z transkryptami sesji E2E w `~/.claude/projects`) i spójność dokumentów; to, na czym stoją ustalenia niżej, sprawdziłem u źródła. Żywych przebiegów, kontroli, Netflixa, aplikacji ani `dotnet test` nie uruchamiałem (brief, „Limity”).
+
+## R5 Podsumowanie epiki
+
+25 wpisów, wszystkie `status done`, `state done` (`tickets.py status`, `counts` 25/25); `pending_tickets` puste, żaden wpis na `built`. Nowe są wpisy 8.21–8.25 z `742907b` (Sofia, po werdykcie użytkownika „not accepted” w ODB2: B11 DW-285, B14 DW-286, B23 DW-288, B32 DW-289, zastrzeżenie DW-287), zbudowane jednym torem 21 → 22 → 23 → 24 → 25.
+
+| Ref | Zakres (od bazy) | Kod +/− | Scalenie / done | E2E (HEAD, wynik) | Niezależny przegląd |
+|---|---|---|---|---|---|
+| 8.21 | `742907b..048c09e` | src +94/−24 (4), tests +585/−4, tools +146/−10 | `7e22d35` / `048c09e` | #1 `311e317` could-not-run (osierocony Edge), #2 `f1a6267` pass (na skanie z wadą), #3 `6ab9bb7` fail (krok 14 D-pada 10,04 s), #4 `21bdb22` (kod = `6ab9bb7`) pass | tak, flaga z Finalize (2 × `medium`), 16 łatek w `6ab9bb7` |
+| 8.22 | `048c09e..b81603b` | src +137/−10 (3), tests +570/−3, tools +171/−31 | `38c2b8e` / `b81603b` | #1 `2f32878` fail (krok 6c: wada kontroli), #2 `1f29364` pass | nie (`false`) |
+| 8.23 | `b81603b..3c62752` | src +77/−359 (5), tests +366/−804, tools +268/−62, web/page +373/−30 | `74f9458` / `3c62752` | #1 `b2a2c3f` fail (krok 7: wady kontroli) i „stopped”, #2 `3e87882` pass, w tym jedyny `check-netflix-pause.ps1` | tak, ale flagę ustawił plan z Notes Sofii (R5-F11); łatki tylko testów `76ddbba` |
+| 8.24 | `3c62752..6d0f7c3` | brak kodu | — / `6d0f7c3` | dowód z E2E 8.23 #2 | — |
+| 8.25 | `6d0f7c3..322cec2` (koniec: HEAD, wywnioskowany; w zakresie też `c77dc01`, zmiana procesu) | src +295/−78 (20), tests +1127/−69, tools +193/−11, web/shell +110/−25 | `79bcbc4` / `9419fd5` | #1 `083f678` pass | nie (`false`, 1 × `medium`) |
+
+Cała runda `7c4f632..322cec2` (`git_evidence.py`): 46 commitów, 4 scalenia, wszystkie zmierzone; src +598/−466 (27 plików), tests +2626/−858, tools +764/−100, web +483/−55. Największy ruch: `ClipCursorGate.cs` +108/−243 (8.23 usunęło odsunięcie, przywrócenie i odroczenie z 8.15 i 8.20), `Orchestrator.Osk.cs` +103/−46 (8.21, 8.25), `PointerInput.cs` +63/−81. Kod produktu, na którym biegło ostatnie E2E (8.25, `083f678`), równa się `master` (`git diff 083f678 322cec2 -- src tests tools web` pusty). Zmiany procesu w rundzie: `12a72b8` (Orchestrator: kierowanie DW do dowolnego skilla) i `c77dc01` (wyzwalacz przeglądu, R5-F11).
+
+Inwentarz: ODB2 (wyniki B1–B43, werdykt użytkownika dosłownie, notatka o błędzie agenta w B32), Notes epiki (`742907b`, Correction `c77dc01`), pięć planów i wpisów, BM (wiersze 8.21, 8.22, 8.23, 8.25; 8.24 bez budowy), DWR, ARCH, EXP, SPEC, transkrypty sesji E2E 8.23 (`6d63f537…`) i 8.25 (`a16beecd…`) w `~/.claude/projects`. Brak: wyjścia kontroli scalenia z nazwą testu poza DW-301; zapisu decyzji Build leada o próbie 1 E2E 8.23 w repo (jest tylko w transkrypcie).
+
+## R5 Ustalenia
+
+Dyspozycje jak w rundzie 1: **teraz**, **odbiór**, **odroczyć** (z właścicielem), **przyjąć**.
+
+### Czy 8.21–8.25 zamykają DW-285–DW-289
+
+- **R5-F1. 8.21 (DW-285) nie zmienia zachowania, tylko daje dowód do następnego odbioru; DW-285 zostaje `open`.** Plan odrzucił hipotezy (b) dwie Action z jednego naciśnięcia i (c) wyścig `source=remote`, bo wiersz 20867 logu z B11 to jedna Action `{"kind":"home","phase":"press","source":"remote"}` o 10:55:08.450Z (P8.21 :34, :237; DWR DW-285 Update 8.21). Zostaje (a): pilot wysłał AC Home, a produkt zrobił to, co R6 każe przy Home. Nie wiadomo, czy użytkownik nacisnął Home, czy przycisk Back pilota wysłał Home. Brief mówi „tylko pole `action` w `oskClosed` + test”. Co do zachowania to prawda, ale zakres jest szerszy:
+  - w `src/` są też szwy `InputHub`/`RawInputReader` do testu i wczesny `return` w `ArmTimer` przy `_window.IsNull` (P8.21 :157, odchylenie od Code Map);
+  - w `tools/` jest nowy skan „bez shella po Back” (`Get-ShellAfterOskClose`) w obu kontrolach.
+
+  Ten sam Update prostuje błąd odczytu z ODB2 B11: zdanie „w trybie `osk` wpis `action` nie powstaje, więc log nie nazywa klawisza” jest fałszywe dla Home i `Keyboard` (AD-13 zostawia je w logu). *Odbiór* (pozycja 4 listy). Przegląd dał DW-291–DW-293 (kontrole, Winston) i DW-290 (podwójny Back, Winston).
+- **R5-F2. 8.22 (DW-288): clip zwężony o wcięcie narożnika `d` (13 px przy 200% na UM760), `ClickGate` i reguła „Narożniki” bez zmian.** Test okna `OskWindowCornerHoverTests` padał na stanie bez zmiany (336 pikseli), a mutacja `CornerInset = 0` go zwraca (DWR DW-288 Update 8.22). E2E #1 złapało wadę kontroli (krok 6c porównywał clip z pełnym prostokątem okna). Przegląd dev (27 ustaleń) jej nie widział; poprawił ją Dev #2 w `1f29364`, a #2 przeszło na końcowym kodzie. DW-288 zostaje `open` do odbioru. Od 8.23 rogi sprawdza się na clipie zaczepionym. E2E 8.23 #2 ma wcięcie 13, cztery rogi `on the keyboard`, `page moves 0` i `previewBranchLive` true (P8.23 :428–452). *Odbiór* (pozycja 7).
+- **R5-F3. 8.23 (DW-287): produkt nie rusza kursora, a 8.15 i 8.20 w części kursora są usunięte, nie wyłączone.** Mechanizm (AD-8 „Kursor stoi tam, gdzie go zostawiono”, `ARCH:360–365`, Winston `7c04ee0`):
+  - brak `SetCursorPos`;
+  - clip zaczepia dopiero, gdy punkt kursora leży w zwężonym prostokącie (`pt` w hooku, `GetCursorPos` poza nim);
+  - bramka kliku to prostokąt okna także przed zaczepem, więc klik poza oknem jest połykany (R5, R6);
+  - podgląd blokuje strona drugim arkuszem `:not(:root) { pointer-events: none !important; }` przy ukrytym kursorze i przez całe `osk{active:true}`.
+
+  Z `src/` zniknęły `_parkedAt`, `_cameFrom`, `_deferredGate`, `RestoreStillDue`, `PointerPark`, `CursorSyncTimerId` i `SetCursorPos` (P8.23 :259–260; `ARCH:362`). Test-strażnik `PointerInputTests.cs:466` pilnuje braku `SetCursorPos`. Skutki dla starszych pozycji:
+  - R4-F2, R4-F3 i R4-A3 (żywy dowód gałęzi odroczenia) są bezprzedmiotowe;
+  - DW-263 jest `closed` z Update 8.23;
+  - DW-277 dostał Update „nieaktualne”, ale ma dalej `status: open` (DWR :2808–2810);
+  - DW-284 ma dalej sens (`ARCH:364`: bez ważnego prostokąta nic nie jest połykane), choć jego `reason` odwołuje się do „poprawki 8.20 w odroczeniu”, której już nie ma (DWR :2871);
+  - DW-276 nie dostał Update i nadal mierzy przywrócenie kursora, którego nie ma.
+
+  Kontrola pauzy biegła raz, w E2E #2, z decyzją użytkownika, i przeszła (`netflix-pause-evidence-20261115-174456`). To zgodne z L2, bo 8.23 zmienia `web/page`. *Odbiór* (pozycja 6); porządki rejestru: R5-A1.
+- **R5-F4. 8.24 (DW-289) zamknięte bez zmiany kodu, na dowodzie z E2E 8.23 #2: to wystarcza.** Rekordy `cursor-still-home-1/2/3` mają drift 0 po każdym Home (P8.24 :11; P8.23 :441). Home zachowuje się więc jak „Gotowe” i Back, bo żadne zamknięcie nie rusza kursora. Luki:
+  - kryterium 3 wpisu wymienia też zamknięcie przez `Keyboard`, którego nie było na żywo (P8.23 :450, pokrywa `dotnet test`);
+  - Home ze źródłem `remote` też nie było na żywo (P8.24 :12).
+
+  DW-289 ma Update „rozstrzygnięte”, ale `status: open` (DWR :2923–2924). *Odbiór* (pozycja 8); status: R5-A1.
+- **R5-F5. 8.25 (DW-286, R8): `Keyboard` otwiera i zamyka OSK zawsze, a zakres jest jawnie wycięty o DW-299.** Bez pola OSK dostaje cel `none` i wskazówkę `osk-hint`, a znaki nie idą do żadnego `TextSink`. Późne pole daje `SetOskTarget` i `oskFieldGained` bez zamknięcia. DW-227 zamyka tylko OSK z polem. Nad ekranem głównym snapshot niesie `shellOsk` (P8.25 Auto Run Result; DWR DW-286 Update Amelii). `web/page` bez zmian, sprawdziłem: `git diff --stat 6d0f7c3 322cec2 -- web/page` jest pusty, zmienił się tylko `web/shell`. Dwie rzeczy z EXPERIENCE Sally przeszły do DW-299 (Sofia, po zgodzie użytkownika na przebieg kontroli pauzy):
+  - oddanie fokusu polu `search`;
+  - fokus po zamknięciu bez pola nad Netflixem (ring na pierwszym wyniku, pamięć klikniętej karty modalu ginie).
+
+  Odstępstwo jest zapisane jako stan przejściowy w AD-8 (`ARCH:405`, „Kierunek strony, poza 8.25” `:407`), w `tickets.toml:314` i w ogólnej regule cięcia EXP:263. Trzy zdania EXPERIENCE opisują jednak zachowanie docelowe jako obecne i nie odsyłają do DW-299 (EXP:250, :259, :261; R5-F6). E2E #1 przeszło (AC 5–9) na `083f678`, a kod tego przebiegu równa się `master`. *Odbiór* (pozycja 5); uzgodnienie: R5-A2.
+
+### Zmiany wymagań i spójność dokumentów
+
+- **R5-F6. R8 i R14 przepisała Sofia na prośbę użytkownika, a Winston i Sally zapisali, jak je spełnić. Tekst epiki i specu nie nadążył.**
+
+  Co jest spójne:
+  - AD-8 „Kursor stoi tam, gdzie go zostawiono”, AD-6 („ukryty kursor nie najeżdża strony”, `ARCH:196`) i AD-9 („Clip nie przesuwa kursora”, `ARCH:446`) zgadzają się z EXP → Pointer (DW-297 `done`, Sally);
+  - AD-8 „Klawiatura bez pola” zgadza się z EXP „Klawiatura bez pola” w sześciu punktach: tekst nigdzie, wskazówka, późne pole, ekran główny, DW-227 tylko z polem, `moonlight`/`native`.
+
+  Co jest niespójne albo nieaktualne:
+  - **R5 i Done when 3** („kursor jest ograniczony do okna OSK”, „kursor nie wychodzi poza okno OSK”, `epic-osk.md:30`, `:64`) przeczą AD-8. Kursor stojący przy otwarciu poza oknem „zostaje, gdzie jest, aż użytkownik wprowadzi go do okna” (`ARCH:363`). Winston rozstrzygnął, że „R5 zostaje jako zaczep” (`ARCH:367`, `.memlog.md:303`), ale wymaganie nie dostało nowego brzmienia. Gotowe brzmienie jest w EXP:240: „Od wejścia kursor nie wychodzi z okna aż do zamknięcia OSK (R5)”.
+  - **R14** kończy się zdaniem „Jak to osiągnąć (R5: …, odsunięcie z 8.15) rozstrzyga Winston (wpis 23)”, a **R8** zdaniem „do tego zapisu obowiązuje dotychczasowa tabela AD-8” (`epic-osk.md:39`, `:33`). Oba są już rozstrzygnięte. To samo dotyczy `Open` z Notes `:144`.
+  - **`ARCH:349`**: „niepuste `clipHwnd` ogranicza kursor do prostokąta tego okna” bez warunku zaczepu. To drobne, ale zapisane jako obecna reguła.
+  - **SPEC CAP-9**:
+    - `:105` „Kursor nie wychodzi poza okno OSK.”;
+    - `:108` przycisk Klawiatura tylko nad Plexem i UI Moonlighta, bez Netflixa bez pola, ekranu głównego i zamykania;
+    - `:101` „w Netflixie OSK otwiera się sama …, a wszędzie indziej przyciskiem” sugeruje, że w Netflixie przycisk nie działa;
+    - `:109` „W MVP takich pól nie ma” można uzupełnić o OSK bez pola nad shellem.
+
+    Korektę zgłosiła już Sofia (Notes `:142`); spec nie był edytowany od `58d7a65`.
+  - **EXP:250, :259, :261**: stan przejściowy 8.25 bez odnośnika do DW-299 (R5-F5). EXP nie opisuje też przypadku nieznanego `hwnd` (`none` ze wskazówką, `ARCH:401`) ani zamknięcia OSK nad ekranem głównym przy `Starting` → `Foreground` (`ARCH:388`).
+
+  **Co z reguł 8.15 i 8.20 jest nieaktualne:** odsunięcie kursora w lewy górny róg (+2 px) po zamknięciu, przywrócenie przy ponownym otwarciu, `_parkedAt` bez wygasania, odroczenie do 100 ms z prostokątem bramki (8.20), DW-263 (zamknięty), DW-277 (do zamknięcia jako nieaktualny), DW-276 (do Update albo zamknięcia) i decyzje `(auto)` planów 8.15 i 8.20 z listy D1 w ODB2 (ODB2 :25, :27). W AD-8, EXP i DESIGN te reguły nie stoją już jako obecne (`ARCH:360` wprost: „odsunięcie w róg (8.15), przywrócenie i odroczenie clipu (8.20) zastąpiła ta zasada”).
+
+  Dalej obowiązują z 8.18 i 8.20: połykanie kliku poza oknem i w rogu poza regionem („Narożniki”, `ARCH:356`), bramka kliku pierwszego kliku po ponownym otwarciu (teraz bramka bez zaczepu) i DW-284. Jedyny świadomy ruch kursora w `osk` to zaczepiony clip, który maleje z oknem (`ARCH:363`, DW-300). To łagodne napięcie z dosłownym R14 „kursor nie zmienia położenia”, przyjęte w AD-9.
+
+  *Uzgodnienie przez Sofię* (R5-A1), Sally (R5-A2), Winston (R5-A3). Nie blokuje werdyktu, bo zachowanie produktu odpowiada AD-8 i EXP.
+
+### Proces
+
+- **R5-F7. (a) Odrzucenie narzędzia wzięte za „stop użytkownika” w sesjach E2E.** Źródła:
+  - **8.23 #1** (transkrypt `6d63f537…`, 17:13:31): `Read` pliku wyjścia dostał „The user doesn't want to take this action right now”. Handoff dał `Status: stopped by the user`, a hook `/goal` zablokował zakończenie 9 razy, zanim sesja zakończyła turę. Ticket lead rozstrzygnął o 17:15:10: „odrzucony został odczyt narzędzia”. W repo zostały tylko `0376a62` „(E2E stopped)” i opis próby w Dev #2 (P8.23 :282); plan nie ma sekcji „Attempt 1” w `## E2E checks`.
+  - **8.25 #1** (transkrypt `a16beecd…`): dwie odmowy PowerShell (19:27:44, 19:33:55), a między nimi sesja i tak uruchomiła `check-netflix-dpad`. Handoff dał `stopped by the user` ze zdaniem, że „nie widzi własnego polecenia, które uruchomiło ten check”. Ticket lead wznowił ją w tej samej sesji.
+  - **8.21**: wystąpienie zna tylko brief Orchestratora. W P8.21 i BM nie ma śladu, a transkrypt tej próby nie był czytany.
+
+  Przegląd 8.23 dostał jedną odmowę i pracował dalej, więc problem dotyczy reguły stopu w briefie E2E, nie modelu. Koszt był mały, bo za każdym razem rozstrzygał Ticket lead, ale za każdym razem był ryzykiem fałszywego `stopped by the user` w Orchestratorze. *Odroczyć* (Smithy: R5-A5).
+- **R5-F8. (b) Osierocony Edge z profilem `netflix` po odbiorze zablokował E2E 8.21 #1** („`msedge.exe` PID 54464 … `profiles\netflix --remote-debugging-port=9224` … proces rodzica (PID 30652) już nie istnieje”, P8.21 :289; przegląd: PID 30652 to proces aplikacji z B11, P8.21 :392). Kosztowało to jedną próbę, 1,2 min i 0,43 USD (BM). Od 8.23 przygotowanie E2E zapisuje sprawdzenie sieroty (P8.23 :428, P8.25 Verification, „Edge z profilem `netflix` bez `MediaStation.exe` to sierota: sprawdzić, zamknąć, zapisać”). Sesja odbioru takiego kroku na końcu nie ma. *Odroczyć* (Smithy: `fp-acceptance`, R5-A6 (2)).
+- **R5-F9. (c) Dwa błędy odbioru po stronie agenta.**
+  1. **B32**: agent pominął `OPEN`, a jego zapasowe „OK na polu” trafiło w kartę wyników. Otworzyło okno tytułu „Jaat” i odtwarzanie (`pagePlayback` `playing` → `paused`, 33,08 s, 11:29:51Z). Konto dostało wpis oglądania, co jest odstępstwem od zgody P0.6 (a), powiedzianym użytkownikowi (ODB2, notatka pod tabelą). Usunięcie pozycji z „Viewing activity” to decyzja użytkownika, nie agenta.
+  2. **Formularze odbioru**: przenosiły Nimbalyst na wierzch i zamykały klawiaturę. Użytkownik nie miał drugiego ekranu ani telefonu (ODB2 P0.5, wynik P0), choć plan zakładał rozmowę poza oknem UM760 (ODB2 „Pokaz”). Skutek w wierszach nie jest policzony. ODB2 nie notuje, które zamknięcia OSK spowodował formularz; brief Orchestratora to podaje, a w ODB2 jest tylko brak kanału.
+
+  *Odroczyć* (Smithy: `fp-acceptance`, R5-A6 (1), (3)); konto: Open.
+- **R5-F10. (d) Test z prawdziwym Notatnikiem (DW-301) przestał być „rzadki”: pada powtarzalnie na UM760.**
+
+  | Kiedy | Wynik | Źródło |
+  |---|---|---|
+  | Scalenie 8.25, cały `dotnet test` | 3926 z 3930, 1 porażka | DWR :3031 |
+  | Trzy pełne powtórzenia | 1 zielone, 2 z tą samą porażką; razem 3 czerwone na 4 przebiegi | DWR :3031 |
+  | Grupa `ForegroundTextSinkNotepadTests`, gałąź i `master`, po 3 przebiegi | każdy z 1 porażką i 4 sukcesami; w grupie 6 na 6 | DWR :3031 |
+  | Dev 8.25 | 3930/3930 | P8.25 |
+  | 8.23 | 3876 i 3877 zielone | P8.23 |
+
+  Wcześniej był jeden czerwony test na 3841 przy 8.20, bez nazwy (R4-F4). Wcześniejsze wystąpienia: R2-F6 i R3-F13. Nazwa testu (`A_burst_of_keys_queued_without_waiting_reaches_a_real_notepad_in_order`) jest dziś w DWR, bo plan 8.25 kazał ją zapisać („Gdy test pada przy scalaniu: nazwa testu i 3 powtórzenia”, P8.25 Verification). To częściowe wykonanie R4-A2, bez zmiany `merge_checks` (dalej gołe `dotnet test`, `_bmad/custom/fp-orchestrator.toml:8`).
+
+  Dlaczego to ważne:
+  - Done when 7 („sprawdzone na Notatniku, którego uruchamia sam test”) stoi na tym teście. Kryterium było wykazane (zielone pełne przebiegi do dev 8.25), ale na dziś test na UM760 jest częściej czerwony niż zielony, z przyczyną nieznaną („fokus okna, wersja Notatnika”, DWR :3031);
+  - właściciel w DWR to „bmad-build (stabilizacja testu) albo odbiór UM760”, czyli dwóch kandydatów i żadnej propozycji;
+  - propozycja z rundy 1 (A3: test Notatnika jako kategoria opt-in, wykluczona z domyślnego `dotnet test` i z `merge_checks`) nie wylądowała.
+
+  Testu nie uruchamiałem (brief). *Odroczyć*: R5-A4 (właściciel i propozycja). Nie blokuje werdyktu: ODB2 B43 zostawia Notatnik poza pokazem, zmiana 8.25 nie dotyka `ForegroundTextSink`, a test pada także na `master`. Gdyby diagnoza wskazała produkt (kolejność znaków w serii `SendInput`), to jest defekt dla epic-moonlight-native (Plex, UI Moonlighta).
+- **R5-F11. (e) Niezależny przegląd tylko przy `followup_review_recommended: true` (decyzja użytkownika 2026-11-15): reguła zadziałała. Jedyny przegląd wbrew niej dał mało, a wady kontroli łapało głównie E2E.**
+
+  | Wpis | Flaga i skąd | Przegląd | Co znalazł | Koszt |
+  |---|---|---|---|---|
+  | 8.21 | `true` z Finalize dev (2 × `medium` załatane, P8.21 :272) | tak | Realną wadę kontroli: skan „bez shella po Back” nie widział `appStateChanged`, bo pętla pisze go przed `oskClosed`, więc wada typu B11 przeszłaby kontrolę (P8.21 :356). 16 łatek w `6ab9bb7`, E2E #3 i #4 na tym kodzie. | 7,86 USD |
+  | 8.22 | `false` | nie | Wadę kontroli 6c złapało E2E #1, nie przegląd dev | — |
+  | 8.23 | `true`, ale ustawił ją plan „zgodnie z decyzją Sofii z Notes ticketu (A14)” (P8.23 :356, :405, :416), wbrew decyzji użytkownika | tak | 2 łatki samych testów (`76ddbba`), 5 DW odroczonych (DW-294–DW-298, w tym DW-298 o asercjach kontroli i DW-295 o kółku myszy). Obie realne wady kontroli 8.23 (rogi bez zaczepu, `preview-control` po 1 px) znalazło E2E #1. | 6,99 USD |
+  | 8.25 | `false` (1 × `medium`) | nie | — | — |
+
+  Zdanie briefu „przeglądy 8.21 i 8.23 znalazły realne błędy kontroli” jest prawdziwe dla 8.21. Dla 8.23 dotyczy tylko odroczonego DW-298.
+
+  Lukę zamyka `c77dc01` (19:28, po przeglądzie 8.23):
+  - flagę ustawia tylko Finalize;
+  - flaga z planu bez załatanych ustaleń liczy się jak `false`;
+  - Build lead nie podaje wymagania przeglądu jako decyzji użytkownika;
+  - Correction w Notes epiki (`epic-osk.md:111`).
+
+  *Przyjąć*; R3-F10 (pytanie o regułę) jest rozstrzygnięte decyzją użytkownika.
+- **R5-F12. L1 wraca szósty raz.** Frontmatter `deferred` P8.21 wymienia tylko DW-290, bez DW-291–DW-293 z przeglądu. P8.22, P8.23 i P8.25 mają `deferred: []`, a obok powstały DW-294–DW-298 (przegląd 8.23) oraz DW-299, DW-300 i DW-301. *L1 i A16 bez zmian, z tym dowodem.*
+- **R5-F13. DW-156 (krok 14 D-pada) wrócił w E2E 8.21 #3** (`watch-keys-held: 10.04 s … expected within 10`, P8.21 :327). #4 przeszło z 9,35 s. Plan nie nazwał DW, a DW-156 nie dostał Update. To drugi raz po R4-F6. *Odroczyć* (Sofia, R5-A1).
+- **R5-F14. Drobne:**
+  - P8.21 #1 „13:25–13:35 (czas lokalny)” nie pokrywa się z BM (12:24:40–12:25:52Z);
+  - P8.22 #1 i #2 podają czas UTC bez strefy albo jako „zegar maszyny” (trzeci raz po R3-F16 i R4-F7);
+  - P8.23 i P8.25 opisują strefy poprawnie.
+
+  *Przyjąć.*
+
+### Metryki (BM, `build_metrics.py summary`)
+
+| Wpis | USD (równoważnik API) | Ściana | Aktywnie | Limit 5 h | Etapy |
+|---|---|---|---|---|---|
+| 8.21 | 22,91 | 88,0 min | 84,9 min | 17 pp | plan 7,47 (Opus), dev 4,99, review 7,86 (Opus), E2E 4 × ok. 0,45 |
+| 8.22 | 12,51 | 58,1 min | 58,1 min | 19 pp | plan 3,80, dev 5,42 + 1,93, E2E 2 × 0,40 |
+| 8.23 | 28,78 | 103,4 min | 98,3 min | brak odczytu | plan 8,70, dev 9,70 + 1,33, review 6,99, E2E 0,60 + 0,54 |
+| 8.25 | 22,81 | 62,9 min | 47,1 min | 31 pp | plan 9,64, dev 11,77, E2E 0,86 |
+
+8.24 nie ma wiersza (zamknięcie bez budowy). Runda razem: 87,01 USD (plan 29,61, dev 35,14, review 14,85, E2E 4,58 w 9 przebiegach, Ticket lead 2,83). Dla porównania runda 3 kosztowała 99,53, a runda 4 9,40.
+
+Cała epika w BM (12 wpisów od 8.13): 217,31 USD, w tym review 67,08 (8 sesji), dev 69,47 (15), plan 63,08 (12), E2E 9,69 (21), Ticket lead 7,99. Modele według tras (`fp-orchestrator.toml`): plan i review na Opus 5.5, reszta na Sonnet 5.5. Udział w limicie 5 h etapu `ticket` obejmuje etapy zagnieżdżone (R3-F15). *Przyjąć* (zapis).
+
+### Przegląd granic wpisów (inline, zawężony)
+
+`bmad-review` nie biegł na całym diffie rundy. Każdy wpis miał przegląd dev (thorough), a 8.21 i 8.23 także niezależny. Zakres zawężony do granic między wpisami, sprawdzanych z dowodów E2E i planów, bez soczewek na kodzie:
+
+| Granica | Wynik | Źródło |
+|---|---|---|
+| wcięcie 8.22 × zaczep 8.23 | czyste | E2E 8.23 #2: clip [237,1401,3603,2039] przy oknie [224,1388,3616,2052], cztery rogi bez ruchu strony |
+| `action` w `oskClosed` (8.21) × nowe zamknięcia 8.25 | czyste | E2E 8.25: `oskClosed reason=keyboard action=keyboard`, `reason=exit action=home` |
+| usunięcie gałęzi 8.20 × reguła rogów 8.18 | czyste | „Narożniki” zostaje (`ARCH:356`), rogi w E2E 8.23 |
+| wskazówka 8.25 × zaczepiony clip 8.23 | otwarte, bez pomiaru | okno maleje o 86 px sceny, kursor w pasie wskazówki jest ściągany (DW-300, kontrole albo odbiór) |
+
+Nowych ustaleń produktu poza DW z budów brak. **Nie sprawdzone:** arkusz `pointer-events` strony (8.23) wobec `web/shell` (8.25), `tools/` poza tym, co pokrył przegląd i E2E, oraz cały kod lensami.
+
+## R5 Weryfikacja zachowania
+
+Żywych przebiegów w rundzie retro nie było (brief). Werdykt opiera się na E2E wpisów: ostatnie (8.25, `083f678`) biegło na kodzie produktu równym `master`.
+
+| Kontrola | Kod / wynik | Dowody | Wersja |
+|---|---|---|---|
+| `tools/check-osk-netflix.ps1` | 0, PASS: F2 bez pola na `browse` (wskazówka, `field=false`), późne pole `oskFieldGained` bez zamknięcia, OSK nad ekranem głównym z `shellOsk`, 18 pokazów, `oskWindowActivated` 0, prywatność bez zgłoszeń | P8.25 E2E #1 | `083f678` (kod = `master`) |
+| `tools/check-netflix-dpad.ps1` | 0, kroki 1–17, krok 14 bez ponowienia | `netflix-dpad-evidence-20261115-192747` | `083f678` |
+| `tools/check-osk-netflix.ps1` (kursor) | 0, PASS: drift 0 w każdym `cursor-still-*` (także po trzech Home), zaczep z wcięciem 13, rogi bez ruchu strony, `cursor-after-*` bez najechania i podglądu, `preview-control` dodatni | `osk-netflix-evidence-20261115-173341` | `3e87882` |
+| `tools/check-netflix-pause.ps1` | 0, PASS (9b też zielony), jedyny przebieg za zgodą użytkownika | `netflix-pause-evidence-20261115-174456` | `3e87882` |
+| `dotnet test` | dev 8.25: 3930/3930; kontrola scalenia 8.25: 3926/3930 z 1 porażką (DW-301), a w 3 powtórzeniach 1 zielone | P8.25, DWR :3031 | `083f678` / gałąź |
+| `web/` (`npm test`) | 2015 testów (dev 8.25) | P8.25 | `083f678` |
+
+Nie wystąpiło na żywo w żadnym E2E rundy (zbiorczo z P8.21, P8.22, P8.23 :450, P8.24 :12, P8.25 :255):
+- `source=remote` dla Back, Home, F2 i ruchu żyroskopu (kontrole wstrzykują `keyboard` i ruch myszy);
+- wcięcie 0 (brak regionu, inna skala, region spóźniony);
+- `moonlight` i `native` z `Keyboard`, z `hwnd` i bez;
+- zamknięcie przez `Keyboard` w rundach kursora 8.23;
+- siatka wyjść nad shell-OSK;
+- DW-227 po `SetOskTarget`;
+- porażka `ClipCursor` i odczytu kursora;
+- nieważny prostokąt (DW-284);
+- kółko myszy w `osk` (DW-295);
+- drżenie żyroskopu po zamknięciu (DW-296);
+- podwójny Back (DW-290).
+
+Odroczone przywrócenie kursora nie dotyczy, bo kod usunięto (R5-F3). Na odbiór zostają `source=remote` (pozycje 4–8), DW-295, DW-296 i DW-300 (obserwacje); reszta zostaje w testach i u właścicieli DW.
+
+## R5 Realizacja poprzedniej rundy
+
+| Pozycja (właściciel) | Wylądowało? | Źródło |
+|---|---|---|
+| R4-A1 (Sofia przy zamknięciu) | nie, bo zamknięcia nie było; część jest już bezprzedmiotowa: zdanie DW-265 o gałęzi odroczenia i pozycja `atPark` (R5-F3) | DWR DW-265 bez Update od 8.20 |
+| R4-A2 (Smithy: nazwa czerwonego testu w kontroli scalenia) | częściowo: nazwa i 3 powtórzenia są w DW-301, bo kazał to plan 8.25; `merge_checks` bez zmian | P8.25 Verification; `fp-orchestrator.toml:8`; DWR :3026–3033 |
+| R4-A3 (Winston, opcjonalnie: wpis logu gałęzi odroczenia) | bezprzedmiotowe, gałąź usunięta w 8.23 | P8.23 :259; `ARCH:362` |
+| R3-F10 (pytanie o regułę przeglądu) | rozstrzygnięte decyzją użytkownika i `c77dc01` | `epic-osk.md:111`, R5-F11 |
+| A3 rundy 1 (test Notatnika opt-in) | nie | `git log -- tests/MediaStation.App.Tests` bez takiej zmiany; DW-301 |
+| A9 (pilot odłożony przy kontrolach) | tak, w każdym E2E rundy | P8.21–P8.25 E2E |
+| A14 część 2 (test reguł innych wpisów przy wspólnym stanie) | tak w budowach (8.23: testy rogów, bramki, `cursor-still-*`; 8.25: wyjścia nad shell-OSK) | P8.23, P8.25 |
+| L1, A16 | nie (R5-F12) | frontmatter P8.21–P8.25 |
+| L2 (bramka pauzy z diffu `web/page`) | tak: 8.23 zmieniło `web/page` i uruchomiło pauzę, a 8.25 jej nie zmieniło i pauzy nie uruchomiło | P8.23 :437, P8.25 Verification |
+
+## R5 Action items
+
+**Remediacja przed odbiorem: brak.** Nie ma realnego defektu produktu bez właściciela. DW-285, DW-286, DW-287 i DW-288 czekają na odbiór. Nowe DW-290–DW-300 mają właścicieli i są `low`. DW-301 ma niepewnego właściciela i nieznaną przyczynę; nie wiadomo, czy dotyczy produktu (R5-A4).
+
+- **R5-A1 (Sofia przy zamknięciu; dopiski do A1, R3 i R4-A1):**
+  - nowe brzmienie R5 i Done when 3 według AD-8 (wzór EXP:240) i skreślenie zdań „rozstrzyga Winston” w R14 i „obowiązuje dotychczasowa tabela” w R8; zamknięcie `Open` z Notes `:144` (R5-F6);
+  - korekta SPEC CAP-9 `:101`, `:105`, `:108` (i `:109`) przez `spec.md`, jak zgłoszono w Notes `:142`;
+  - w rejestrze:
+    - DW-277 zamknąć jako nieaktualny;
+    - DW-289 zamknąć po odbiorze;
+    - DW-276 dostaje Update albo zamknięcie (przywrócenia już nie ma; zostaje część o próbce);
+    - DW-284 dostaje Update, bo jego `reason` odwołuje się do odroczenia 8.20;
+    - DW-265 dostaje Update, że mechanizm 8.20 usunięto;
+    - DW-156 dostaje Update z E2E 8.21 #3 (R5-F13);
+    - DW-285, DW-286, DW-287 i DW-288 zamknąć według odbioru;
+  - z R4-A1 skreślić pozycje o gałęzi odroczenia (R5-F3).
+- **R5-A2 (Sally):** EXP:250, :259, :261 mają nazwać stan przejściowy 8.25 z odnośnikiem do DW-299. Dopisać przypadek nieznanego `hwnd` (`none` ze wskazówką) i zamknięcie OSK nad ekranem głównym przy `Starting` → `Foreground` (R5-F6).
+- **R5-A3 (Winston):**
+  - `ARCH:349` uzupełnić o warunek zaczepu;
+  - rozstrzygnąć DW-290 (okno zlewania dla Back), DW-292 (`action` przy samozamknięciu portu, AD-16) i DW-295 (kółko poza oknem w `osk`);
+  - DW-284 jak dotąd.
+- **R5-A4 (DW-301; Sofia nadaje jednego właściciela, Orchestrator decyduje o regule, Smithy przy skillu; numer bez kolizji z A1–A16 i R4-A1–R4-A3):** retro proponuje, nie wykonuje.
+  - **(1) Wpis `bug`** „Test Notatnika z serią klawiszy pada powtarzalnie na UM760”: diagnoza na UM760 w sesji, która prowadzi żywą maszynę, przy zamkniętym Notatniku użytkownika. Hipotezy z DW-301: fokus okna, wersja Notatnika Windows 11 z kartami i przywracaniem sesji. Do tego rozstrzygnięcie, czy kolejność znaków w serii `SendInput` jest wadą produktu. Miejsce: przed epic-moonlight-native albo jako jej pierwszy wpis, bo tam `foreground` wpisuje do Plexa i UI Moonlighta.
+  - **(2) A3 rundy 1 na nowo:** klasy z prawdziwym Notatnikiem dostają kategorię (np. `LiveDesktop`) wykluczoną z `merge_checks` (`dotnet test --filter "Category!=LiveDesktop"` w `_bmad/custom/fp-orchestrator.toml`) i uruchamianą jawnie w etapie E2E wpisów, które zmieniają `ForegroundTextSink` albo `InputHub`. Do tego czasu każde scalenie na UM760 będzie miało czerwony `dotnet test` do ręcznej oceny Build leada.
+- **R5-A5 (Smithy: `fp-e2e` i brief etapu w `fp-orchestrator` `references/ticket.md`):** odmowa narzędzia („The user doesn't want to take this action right now”) i komunikat hooka Stop albo `/goal` nie są stopem użytkownika. Sesja E2E zapisuje odrzucone polecenie w `## E2E checks` jako próbę z wynikiem i kończy się `blocked` z tym poleceniem pod `Open`, nie `stopped by the user`. Próba przerwana też dostaje sekcję „Attempt N” (R5-F7).
+- **R5-A6 (Smithy: `fp-acceptance`; sesja następnego odbioru):**
+  - (1) bez zapasowych naciśnięć spoza poleceń wiersza; każde OK nad Netflixem po asercji warunku wstępnego (np. `pageScreen` `search` albo `pageTextFocus` `active=true` dla `OPEN`), a niespełniony warunek zatrzymuje wiersz i idzie do użytkownika;
+  - (2) na końcu sesji, po `A close`, sprawdzić i zapisać, że nie działa ani `MediaStation.exe`, ani `msedge.exe` z `profiles\netflix`;
+  - (3) bez drugiego ekranu pytania tylko między wierszami, gdy OSK jest zamknięta, a produkt w stanie neutralnym; formularz, który zabiera foreground, nigdy przy otwartej OSK. Wiersz, w którym formularz mógł zamknąć klawiaturę, zapisuje to w dowodzie (R5-F8, R5-F9).
+- **R5-A7 (L1, A16 bez zmian):** dowód z R5-F12 dopisany do tej lekcji.
+
+## R5 Rekordy decyzji
+
+Kandydat jeden: „produkt nie rusza kursora, a podgląd tłumi strona arkuszem `pointer-events`” (AD-8, P8.23, `7c04ee0`, `30af6c6`). Jest trudny do odwrócenia i zaskakujący bez kontekstu (zastąpił 8.15 i 8.20). Jest jednak zapisany w AD-8 jako decyzja Winstona z powodem (zmiana R14 na prośbę użytkownika, DW-287), więc ADR byłby powtórzeniem. „Klawiatura bez pola” (AD-8, AD-9, `0777118`) też jest w architekturze. Nic nie zapisano. Propozycja z rundy 3 (`adr-app-type-without-host-is-unavailable-not-failed`) stoi bez zmian, niezatwierdzona.
+
+## R5 Werdykt odbioru
+
+**accepted-with-open-items** (kryteria zadeklarowane; werdykt maszynowy bez decyzji człowieka, to nie odbiór użytkownika).
+
+Wszystkie 25 wpisów są `done`.
+
+| Kryterium | Stan | Źródło |
+|---|---|---|
+| R14 i Done when 9 w nowym brzmieniu | spełnione w E2E | drift 0, brak podglądu, rogi, pauza bez regresji (R5-F3, R5-F4) |
+| R8 i Done when 6 | spełnione według AD-8 i EXP | R5-F5; z jawnym stanem przejściowym DW-299 |
+| B23 (R5, R14) | zamknięte w kodzie | R5-F2 |
+| B11 | bez zmiany zachowania, z dowodem do odbioru | R5-F1, zgodnie z kryterium 3 wpisu |
+| Done when 7 | wykazane wcześniej | zielone pełne przebiegi; dziś czerwone powtarzalnie na UM760 (R5-F10) |
+| Pozostałe | bez regresji | jak w „R4 Werdykt odbioru” i ODB2 (B1, B2, B4–B10, B12, B13, B37–B42 pass) |
+
+Otwarte pozycje z właścicielem:
+- DW-285, DW-286, DW-287, DW-288 (odbiór);
+- DW-289 (status);
+- DW-290, DW-292, DW-295, DW-284 (Winston);
+- DW-291, DW-293, DW-294, DW-298, DW-300 (kontrole i budowa);
+- DW-296 (odbiór, potem Winston i Sally);
+- DW-299 (Sofia, po zgodzie na kontrolę pauzy);
+- DW-301 (R5-A4);
+- DW-156;
+- uzgodnienia R5-F6 (Sofia, Sally, Winston);
+- otwarte pozycje rund 3–4, które nie są bezprzedmiotowe (DW-262–DW-283 według „R3 Stan DW”, R3-F9 (a), (c)).
+
+Epikę zamyka dopiero „accepted” użytkownika po odbiorze na UM760.
+
+## R5 Lista odbioru (dla `fp-acceptance`, UM760; zastępuje listy rund 1–4)
+
+Na `master` `322cec2` albo nowszym z tym samym kodem (`git diff --stat 083f678 HEAD -- src tests tools web` pusty). Warunki przebiegu:
+- pilot odłożony i mysz w spoczynku przy kontrolach i wstrzykiwanych częściach (A9, DW-268); scenariusze z ręką użytkownika osobno;
+- R5-A6 (warunek wstępny przed każdym OK nad Netflixem, sprzątanie Edge na końcu, pytania tylko przy zamkniętej OSK);
+- odczyt logu w trybie `osk`: wpis `action` istnieje dla Home i `Keyboard` (AD-13; R5-F1), a `oskClosed` ma pole `action`.
+
+Wiersze ODB2, które przeszły i których runda 5 nie zmieniła, wystarczy pokazać skrótem jako regresję: B4–B10 (wpisywanie, warianty, 123), B12, B13, B27–B31 (długi klik, seria „Usuń”), B33–B36 (Home nad Eksploratorem, Alt+Tab), B37–B39 („Niedostępne”).
+
+1. **S1/B1 na nowo: `tools/check-osk-netflix.ps1`**, kod 0. Teraz mierzy:
+   - drift 0 we wszystkich `cursor-still-*`;
+   - zaczep z wcięciem;
+   - cztery rogi bez ruchu strony;
+   - `cursor-after-*` bez najechania;
+   - dodatni `preview-control`;
+   - F2 bez pola na `browse`, późne pole i OSK nad ekranem głównym;
+   - brak `ShowShell` po Back.
+
+   Asercje `cursor-band` i `reopen-open-back` mają znane ograniczenie (DW-298).
+2. **S2/B2 na nowo: `tools/check-netflix-dpad.ps1`**, kod 0, kroki 1–17. Krok 13 to obserwacja DW-262. Pojedynczy czerwony krok 14 to DW-156: powtórzyć raz i nazwać. Klucz `device` to ruch z ręki. **Kontrola pauzy domyślnie nie biegnie**: ostatnia zmiana `web/page` (8.23) ma zielony przebieg `-174456`; nowy przebieg tylko za zgodą użytkownika (DW-166).
+3. **Kapsuła (8.14) i wskazówka (8.25), wzrokowo na TV z 3 m:**
+   - klawisze, rząd wariantów i `focus-pill` jako pozioma kapsuła (skrót B8);
+   - **nowe:** okno bez pola ma nad klawiszem `q` wskazówkę „Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.” (DESIGN `osk-hint`, AD-9 „Wskazówka bez pola”).
+4. **B11 na nowo (8.21, DW-285):** użytkownik naciska Back na swoim pilocie przy otwartej klawiaturze nad wyszukiwarką Netflixa, co najmniej 3 razy, także z ekranu `browse`.
+   - Oczekiwane: `oskClosed` `reason=back` `action=back`, Netflix zostaje na wierzchu, bez `ShowShell` i bez `appStateChanged` netflix foreground→background.
+   - Gdy w próbie Back pojawi się wpis `action` `kind=home` `source=remote`, to przycisk pilota wysyła AC Home albo pomyłka przycisku; rozstrzyga użytkownik, a wiersz zapisuje surowy wpis `action`.
+   - `reason=back`, a zaraz potem wyjście do shella, to DW-290 (podwójny Back).
+   - `action=back` bez naciśnięcia może być samozamknięciem portu (DW-292), co rozpoznaje `oskWindowHidden`/`oskShowFailed`.
+5. **B14 na nowo (8.25, DW-286, R8 po zmianie):** F2 albo przycisk Klawiatura z pilota użytkownika (`source=remote` nie biegł w E2E).
+   - (a) na `browse` bez pola: OSK ze wskazówką, `oskOpened` `field=false`, bez `oskIgnored`; drugie naciśnięcie zamyka (`reason=keyboard` `action=keyboard`);
+   - (b) na `search` z fokusem na wynikach: OSK bez pola. **Fokus nie przechodzi na pole wyszukiwania**: to stan przejściowy DW-299, do pokazania i decyzji użytkownika. Po zamknięciu ring stoi na pierwszym wyniku, nie na karcie sprzed otwarcia;
+   - (c) przy otwartej OSK bez pola OK na polu wyszukiwania D-padem: `oskFieldGained` bez zamknięcia, potem litery trafiają do pola;
+   - (d) na ekranie głównym MediaStation: OSK ze wskazówką, bez fokusu zakładki i kafelka; drugie naciśnięcie zamyka i fokus wraca; Home przy otwartej OSK nad ekranem głównym zostaje na Home;
+   - (e) znaki wpisane bez pola nie trafiają nigdzie i nie ma ich w logu (`textInsertDropped` 0).
+
+   Obserwacja DW-300: przy (c) kursor stojący w pasie wskazówki nie przeskakuje na klawisz.
+6. **B16–B22 i DW-287 na nowo (8.23, R14 po zmianie):**
+   - (a) kursor (mysz albo żyroskop) nad miniaturką wyników, potem otwarcie klawiatury OK na polu: **kursor zostaje na miejscu**, miniaturka nie gra;
+   - (b) zamknięcie „Gotowe”, Back i Home: kursor zostaje tam, gdzie był, bez skoku w róg (zmiana wobec ODB2, w którym oczekiwano odsunięcia), bez podglądu; pierwszy ruch pokazuje kursor, a najechanie wraca od drugiego ruchu (EXP → Pointer);
+   - (c) kursor wprowadzony do okna zaczepia clip i do zamknięcia nie wychodzi z okna (R5 jako zaczep);
+   - (d) obserwacje: zamknięcie Backiem z żyroskopem w ruchu nad kartą, gdzie drżenie może obudzić najechanie (DW-296); kółko myszy przy otwartej OSK z kursorem nad wynikami przewija stronę pod klawiaturą (DW-295, Winston).
+7. **B23 na nowo (8.22, DW-288):** kursor żyroskopu w każdym z czterech rogów okna nad miniaturkami, po 3 s, potem OK i klik myszy.
+   - Oczekiwane: brak podglądu, klawiatura zostaje, `pageClicks` 0, a kursor staje ok. 13 px od rogu prostokąta okna.
+   - Każdy podgląd w rogu zostawia DW-288 `open`.
+8. **B32 na nowo (8.24, DW-289):** trzy rundy Home wstrzykniętego z otwartą klawiaturą (OK na kafelku i `OPEN` z asercją warunku wstępnego między nimi, R5-A6 (1)).
+   - Oczekiwane jak w ODB2 (`oskClosed` `reason=exit` `action=home` × 3, `ShowShell`, `owner=shell`), ale **asercja kursora się zmienia**: po każdym Home kursor stoi tam, gdzie był przed Home, z dryfem 0 (nie `-Expect parked`).
+   - Do tego Home z pilota użytkownika (`source=remote`).
+9. **Pierwszy klik po ponownym otwarciu (B25, B26; teraz bramka bez zaczepu 8.23).**
+   - Zamknąć Backiem, otworzyć znowu i od razu, bez ruchu, kliknąć OK w trybie myszy i myszą, z kursorem poza oknem. Oczekiwane: klik połknięty, OSK zostaje, pole ma fokus, brak `textFocusLost`.
+   - Klik z kursorem w oknie wpisuje klawisz pod kursorem.
+   - Zamknięcie tylko przy kliku w ciągu ms od otwarcia, zanim okno się pokaże, to DW-284 (Winston).
+10. **„Niedostępne” (8.17) skrótem:** OK na `moonlight-pc` daje chip i linię, bez AppMenu, `info` bez `warn` (B37–B39).
+11. **Prywatność (S32/B41) i cichy log (S33/B42)** jak w ODB2: liczenie tylko wpisów OSK, skan surowych linii bez `appLaunch` i ścieżek profilu, `preOpenActions` jako pomiar DW-261, cisza globalnie z nazwanym `appIconMissing`. Doszło: wpisy `oskOpened` `field=false`, `oskFieldGained`, `snapshotPublished` `shellOsk` też nie niosą tekstu.
+12. **Nie dotyczy z powodem:**
+    - S30 Klawiatura nad Moonlightem (brak hosta `moonlight`, DW-247 i DW-248 w epic-moonlight-native);
+    - B43: pad, Notatnik (plan nic w nim nie robi; DW-301 to test, nie scenariusz odbioru), monitor o innej skali;
+    - prawdziwego PIN-u nie wpisywać (DW-260).
+13. **Decyzje `(auto)` rundy 5 do uchylenia** (lista niżej); wiersz D1. Decyzje z ODB2 D1 o odsunięciu kursora (plan 8.15) i odroczeniu (plan 8.20) są nieaktualne i nie wracają na listę.
+
+## R5 Decyzje `(auto)` rundy
+
+- 2026-11-15, Sofia (`742907b`):
+  - DW-287 i DW-286 to zmiany wymagań R14 i R8 (przepisane), a nie obejścia;
+  - pięć wpisów jednym torem;
+  - 8.24 osobno po 8.23;
+  - R5 i Done when 3 zostawione do decyzji Winstona.
+- 2026-11-15, plan 8.21:
+  - kryterium 3 (bez zmiany zachowania Back i Home);
+  - `action` jako enum bez pola `source`;
+  - test na prawdziwym `InputHub` przez szwy;
+  - podwójny Back do Winstona (DW-290).
+- 2026-11-15, plan 8.22:
+  - clip zwężony o wcięcie narożnika;
+  - bramka kliku zostaje prostokątem okna;
+  - wcięcie przy każdym pomiarze;
+  - ryzyko podniesione do `high`.
+- 2026-11-15, Winston (`7c04ee0`, `0777118`):
+  - AD-8 „Kursor stoi tam, gdzie go zostawiono” (bez ruchu kursora, zaczep tylko z kursorem w środku, bramka przed zaczepem, arkusz `pointer-events` na stronie; R5 zostaje jako zaczep);
+  - AD-8 „Klawiatura bez pola” i AD-9 „Wskazówka bez pola”.
+- 2026-11-15, Sally (`8010a9f`): EXPERIENCE „Klawiatura bez pola” (tekst nigdzie, wskazówka, późne pole przejęte, na `search` fokus do pola, DW-227 tylko z polem) i Pointer po 8.23 (DW-297).
+- 2026-11-15, plan i budowa 8.23:
+  - selektor `:not(:root)`;
+  - kontrole czytają stronę przy wyłączonych arkuszach;
+  - odczep przy utracie clipu, także podmienionego przez inny proces;
+  - `ClickGate` zostaje przy porażce `ClipCursor`;
+  - niezależny przegląd z Notes Sofii (od `c77dc01` nieważne, R5-F11).
+- 2026-11-15, Build lead: 8.24 zamknięte bez zmiany kodu na dowodzie z E2E 8.23.
+- 2026-11-15, Winston i budowa 8.25:
+  - wariant bez `web/page`; oddanie fokusu polu `search` i fokus po zamknięciu bez pola przechodzą do DW-299 jako stan przejściowy;
+  - `Keyboard` nad ekranem głównym przy `Starting` otwiera OSK;
+  - ryzyko podniesione do `medium`.
+- 2026-11-15, Ticket lead 8.23 i 8.25: odmowa narzędzia w sesji E2E to blokada uprawnień, nie stop użytkownika; wznowienie bez nowej próby od zera (tylko w transkryptach, R5-F7).
+- 2026-11-15, Build lead: DW-301 nie blokował scalenia 8.25.
+- 2026-11-15, to retro:
+  - bez remediacji;
+  - werdykt `accepted-with-open-items`;
+  - `dotnet test` i kontrole nie uruchomione;
+  - DW-301 nie blokuje werdyktu (R5-F10);
+  - pozycje R4-F2, R4-F3 i R4-A3 bezprzedmiotowe.
+
+Kontrola pauzy w E2E 8.23 to decyzja użytkownika, a reguła przeglądu decyzja użytkownika z `c77dc01`, więc żadna z nich nie jest decyzją `(auto)`. Decyzje rund 1–4 obowiązują, poza tymi, które 8.23 uczyniło bezprzedmiotowymi (R5-F6).
+
+## R5 Otwarte pytania
+
+- Czy użytkownik przyjmuje stan przejściowy DW-299 (F2 na `search` nie oddaje fokusu polu, ring po zamknięciu na pierwszym wyniku) do czasu zgody na przebieg kontroli pauzy, czy chce go w tej epice?
+- Czy usunąć wpis oglądania „Jaat” z „Viewing activity” konta Netflix (R5-F9)? To decyzja użytkownika; agent konta nie rusza.
+- Kto bierze DW-301 i czy test Notatnika wychodzi z `merge_checks` (R5-A4)?
+
+## R5 Założenia
+
+- Epika wskazana jawnie, ta sama co w rundach 1–4; `tickets.py status`: 25/25 `done`, `pending_tickets` puste.
+- Werdykt maszynowy **accepted-with-open-items** jest wydany bez decyzji człowieka. Zamknięcia DW-288 i DW-287 w kodzie oceniłem z planów, AD-8, rejestru i dowodów E2E zapisanych w planach. Folderów dowodów na dysku nie otwierałem.
+- Odmowy narzędzia w E2E 8.23 i 8.25 znam z transkryptów sesji, które przeczytał subagent tej sesji; ich identyfikatory podaje R5-F7. Wystąpienie w 8.21 znam tylko z briefu.
+- Formularze, które zamykały klawiaturę w ODB2, znam z briefu; ODB2 zapisuje tylko brak drugiego ekranu.
+- Przegląd granic jest zawężony (R5, „Przegląd granic wpisów”); `bmad-review` nie biegł na diffie rundy.
+- Każda pozycja „R5 Action items” jest propozycją. Poza tym dokumentem nic nie zostało zmienione.
 
 # Runda 4: remediacja R3-R1, wpis 8.20 (2026-11-15)
 
