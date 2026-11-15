@@ -249,6 +249,12 @@ public sealed class OrchestratorLoop : IDisposable
             data["appId"] = osk.AppId;
         }
 
+        // What closed the keyboard (ticket 8.21): a name from a closed list, never a key or a character.
+        if (osk.Action is { } action)
+        {
+            data["action"] = action.ToString().ToLowerInvariant();
+        }
+
         var message = osk.Kind switch
         {
             OskTraceKind.Opened => "oskOpened",

@@ -340,21 +340,7 @@ internal sealed unsafe class InputHub : IDisposable
                 _pointer.SyncClip();
 
                 var data = *(KBDLLHOOKSTRUCT*)(nint)lParam;
-                var message = (uint)wParam;
-                var down = message == PInvoke.WM_KEYDOWN || message == PInvoke.WM_SYSKEYDOWN;
-                var stroke = new KeyStroke(
-                    (int)data.vkCode,
-                    down ? KeyTransition.Down : KeyTransition.Up,
-                    (data.flags & KBDLLHOOKSTRUCT_FLAGS.LLKHF_INJECTED) != 0,
-                    _clock.Normalize(data.time),
-                    (int)data.scanCode,
-                    unchecked((long)data.dwExtraInfo));
-
-                var decision = _target.OnKey(stroke);
-                Enqueue(decision.Actions);
-                ArmTimer();
-
-                return decision.Swallow ? (LRESULT)1 : PInvoke.CallNextHookEx(_hook, code, wParam, lParam);
+                return DeliverKeyboardHook((uint)wParam, in data) ? (LRESULT)1 : PInvoke.CallNextHookEx(_hook, code, wParam, lParam);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -365,6 +351,36 @@ internal sealed unsafe class InputHub : IDisposable
 
         return PInvoke.CallNextHookEx(_hook, code, wParam, lParam);
     }
+
+    /// <summary>
+    /// The decision half of the keyboard hook (ticket 8.21): what <see cref="HookCallback"/> does after <c>SyncClip</c>, as a seam a test can feed without
+    /// hardware. Builds the stroke on the hub's clock, hands it to the target, queues the Actions and arms the timer; the result is the target's
+    /// <c>Swallow</c>.
+    /// </summary>
+    internal bool DeliverKeyboardHook(uint message, in KBDLLHOOKSTRUCT data)
+    {
+        var down = message == PInvoke.WM_KEYDOWN || message == PInvoke.WM_SYSKEYDOWN;
+        var stroke = new KeyStroke(
+            (int)data.vkCode,
+            down ? KeyTransition.Down : KeyTransition.Up,
+            (data.flags & KBDLLHOOKSTRUCT_FLAGS.LLKHF_INJECTED) != 0,
+            _clock.Normalize(data.time),
+            (int)data.scanCode,
+            unchecked((long)data.dwExtraInfo));
+
+        var decision = _target.OnKey(stroke);
+        Enqueue(decision.Actions);
+        ArmTimer();
+
+        return decision.Swallow;
+    }
+
+    /// <summary>
+    /// The HID Consumer half of <c>WM_INPUT</c> as a seam (ticket 8.21): the usage lands on the hub's clock, the one the keyboard hook uses, as
+    /// <see cref="RawInputReader"/> does for a real report. <paramref name="messageTime"/> is in the unit of the hook's <c>time</c> field.
+    /// </summary>
+    internal void DeliverHidConsumer(string devicePath, uint messageTime, int usage) =>
+        _rawInput.DeliverHidUsage(devicePath, _clock.Normalize(messageTime), usage);
 
     /// <summary>
     /// Callback hooka myszy: przelicza clip (jeśli wiersz routingu się zmienił), oddaje zdarzenie polityce i wraca
@@ -470,6 +486,12 @@ internal sealed unsafe class InputHub : IDisposable
     /// </summary>
     private void ArmTimer()
     {
+        // No window, no timer: the hub in a test (ticket 8.21) has none, and in production the hook and Raw Input exist only after the window does.
+        if (_window.IsNull)
+        {
+            return;
+        }
+
         if (InputTimerDelay.Compute(_target.NextDeadline, _time.GetUtcNow()) is not { } elapsed)
         {
             PInvoke.KillTimer(_window, DeadlineTimerId);

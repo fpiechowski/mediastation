@@ -14,10 +14,41 @@ public enum OskTraceKind
 }
 
 /// <summary>
+/// What closed the keyboard, for the <c>action</c> field of the <c>oskClosed</c> entry (ticket 8.21, DW-285). A closed list: <c>reason=exit</c> alone
+/// does not tell a Home from the app leaving; <c>back</c>, <c>done</c> and <c>keyboard</c> repeat their <see cref="OskReasons"/>. It never carries a
+/// character, so it is not a key of the panel (AD-13). The log writes the member's name in lower case; <c>OrchestratorLoopTests</c> pins all four strings.
+/// </summary>
+public enum OskCloseAction
+{
+    /// <summary>
+    /// <see cref="OskCloseRequested"/> with <see cref="OskCloseKey.Back"/>: the Back Action that reached the panel, and also the request the keyboard
+    /// port makes on its own when a show or hide fails (<c>WindowOskPort</c>, "as Back would"), so <c>back</c> does not always mean a key was pressed.
+    /// </summary>
+    Back,
+
+    /// <summary>The <c>Home</c> Action in the <c>osk</c> mode.</summary>
+    Home,
+
+    /// <summary>The <c>Keyboard</c> Action in the <c>osk</c> mode.</summary>
+    Keyboard,
+
+    /// <summary>The panel asked to close with <see cref="OskCloseKey.Done"/> ("Gotowe").</summary>
+    Done,
+}
+
+/// <summary>
 /// Trace of one on-screen keyboard decision for the log (AD-9). <see cref="ShowId"/> is the show it concerns (for a stale close, the one the panel
 /// named), <see cref="AppId"/> the app the keyboard is over, <see cref="Reason"/> one of <see cref="OskReasons"/>. There is no field for text.
 /// </summary>
-public sealed record OskTrace(OskTraceKind Kind, long? ShowId, string? AppId, string Reason);
+public sealed record OskTrace(OskTraceKind Kind, long? ShowId, string? AppId, string Reason)
+{
+    /// <summary>
+    /// What closed the keyboard, set only by a close that an Action or the panel's request caused; <c>null</c> for an opening, an ignored request and
+    /// the closes no Action caused (<c>textFocusLost</c>, the safety net after an exit). An <c>init</c> property, not a positional field, so a
+    /// trace without it is the same value as before ticket 8.21.
+    /// </summary>
+    public OskCloseAction? Action { get; init; }
+}
 
 /// <summary>Reasons of an <see cref="OskTrace"/>; the log carries them as they are.</summary>
 public static class OskReasons
@@ -122,14 +153,14 @@ public sealed partial class Orchestrator
     {
         if (action.Kind == ActionKind.Home)
         {
-            var hidden = CloseOsk(OskReasons.Exit, restoreRouting: false);
+            var hidden = CloseOsk(OskReasons.Exit, restoreRouting: false, OskCloseAction.Home);
             var home = OnHome(action);
             return home with { Commands = [.. hidden.Commands, .. home.Commands], Actions = [action], Osk = hidden.Osk };
         }
 
         if (action is { Kind: ActionKind.Keyboard, Phase: ActionPhase.Press })
         {
-            return CloseOsk(OskReasons.Keyboard, restoreRouting: true);
+            return CloseOsk(OskReasons.Keyboard, restoreRouting: true, OskCloseAction.Keyboard);
         }
 
         // The panel consumes the same Actions as the Shell does in its mode (AD-8): arrows, OK by phase, Back. OK repeat is the series of a held OK
@@ -147,7 +178,9 @@ public sealed partial class Orchestrator
     {
         if (_osk is { } osk && osk.ShowId == requested.ShowId)
         {
-            return CloseOsk(requested.Key == OskCloseKey.Back ? OskReasons.Back : OskReasons.Done, restoreRouting: true);
+            return requested.Key == OskCloseKey.Back
+                ? CloseOsk(OskReasons.Back, restoreRouting: true, OskCloseAction.Back)
+                : CloseOsk(OskReasons.Done, restoreRouting: true, OskCloseAction.Done);
         }
 
         return IgnoredOsk(OskReasons.StaleShowId, requested.ShowId, null);
@@ -157,7 +190,7 @@ public sealed partial class Orchestrator
     /// Hides the keyboard: <see cref="HideOsk"/> with the current <c>showId</c> and, unless the caller routes on its own (Home), routing back to the
     /// mode before the keyboard (<see cref="RouteBeforeOsk"/>).
     /// </summary>
-    private OrchestratorResult CloseOsk(string reason, bool restoreRouting)
+    private OrchestratorResult CloseOsk(string reason, bool restoreRouting, OskCloseAction? action = null)
     {
         var osk = _osk!;
         _osk = null;
@@ -174,7 +207,7 @@ public sealed partial class Orchestrator
 
         return new OrchestratorResult(commands, null)
         {
-            Osk = new OskTrace(OskTraceKind.Closed, osk.ShowId, osk.AppId, reason),
+            Osk = new OskTrace(OskTraceKind.Closed, osk.ShowId, osk.AppId, reason) { Action = action },
         };
     }
 

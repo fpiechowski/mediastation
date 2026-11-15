@@ -73,8 +73,17 @@ function Close-OskByBack {
     if (-not (Wait-For -Seconds 4 -Condition { (Get-Count -App $App -Msg 'oskClosed') -gt $closedBefore })) { Problem "${Step}: no oskClosed within 4 s of Back"; return }
     $last = @(Get-RunEntries -ProcessId $App.Id -Msg 'oskClosed' | Select-Object -Skip $closedBefore)[0]
     if ([string]$last.data.reason -cne 'back') { Problem "${Step}: oskClosed reason $($last.data.reason), expected back" }
+    # Ticket 8.21 (DW-285): the entry names what closed the keyboard.
+    if ([string]$last.data.action -cne 'back') { Problem "${Step}: oskClosed action $($last.data.action), expected back" }
     if (-not (Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $App.Id -Msg 'pageOskDelivered' | Select-Object -Skip $deliveredBefore | Where-Object { $_.data.active -eq $false }).Count -ge 1 })) { Problem "${Step}: no pageOskDelivered {active: false} within 4 s" }
     Start-Sleep -Milliseconds 1000
+    # Ticket 8.21 (DW-285): a Back that closes the keyboard leaves the app in the foreground: neither with the close nor after it does the show of this
+    # showId hold a `windowCommand ShowShell` or a foreground>background of the app (Get-ShellAfterOskClose of the module; the loop logs a step's state
+    # change before its oskClosed, so the scan starts at the show's opening).
+    $shell = Get-ShellAfterOskClose -Entries @(Get-RunEntries -ProcessId $App.Id) -ShowId ([string]$last.data.showId) -AppId $AppId
+    if (-not $shell.found) { Problem "${Step}: the oskClosed of show $($last.data.showId) was not found in the log"; return }
+    if ($shell.showShell -gt 0) { Problem "${Step}: ShowShell with or after Back: Back took the app to the shell" }
+    if ($shell.leftForeground -gt 0) { Problem "${Step}: $AppId went foreground>background with or after Back" }
 }
 
 function Walk-RingToField {

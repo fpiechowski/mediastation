@@ -1305,6 +1305,106 @@ public class OrchestratorLoopTests
     }
 
     /// <summary>
+    /// Ticket 8.21 (DW-285): the <c>oskClosed</c> entry names what closed the keyboard in <c>action</c> (<c>back</c>, <c>home</c>, <c>keyboard</c>,
+    /// <c>done</c>), so a close with <c>reason=exit</c> tells Home apart from the app leaving. A close that no Action caused (<c>textFocusLost</c>, the
+    /// process exiting) has no <c>action</c>. A Back leaves Netflix in <c>Foreground</c>: no <c>ShowShell</c> and no <c>appStateChanged</c> follows it.
+    /// </summary>
+    [Fact]
+    public void Osk_closed_entries_name_the_closing_action_and_a_back_does_not_show_the_shell()
+    {
+        var time = new FakeTimeProvider(T0);
+        var log = new RecordingLog();
+        var published = new ConcurrentQueue<ShellSnapshot>();
+        var routing = new InputRoutingState();
+        OrchestratorLoop? postsTo = null;
+        var hosts = new Dictionary<AppType, IAppHostPort>
+        {
+            [AppType.Web] = new SilentHost(),
+            [AppType.Moonlight] = new SilentHost(),
+            [AppType.Native] = new SilentHost(),
+        };
+        using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
+        var router = new CommandRouter(
+            new Dictionary<string, AppType>(StringComparer.Ordinal) { ["netflix"] = AppType.Web },
+            hosts,
+            new LogWindowManagerPort(log),
+            new FakeAudioRouter(),
+            new InputHubRoutingPort(routing, log),
+            new FakeKeyInjection(),
+            timers,
+            new LogOskPort(log),
+            log);
+        using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
+        postsTo = loop;
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+        LaunchNetflix();
+
+        // Opens the keyboard by the page's text field and returns the show it got.
+        long OpenKeyboard()
+        {
+            var opened = log.Entries.Count(entry => entry.Msg == "oskOpened");
+            loop.Post(new PageTextFocusReported("netflix", false));
+            loop.Post(new PageTextFocusReported("netflix", true));
+            WaitFor(() => log.Entries.Count(entry => entry.Msg == "oskOpened") > opened && routing.Current.Mode == InputMode.Osk);
+            return (long)log.Entries.Last(entry => entry.Msg == "oskOpened").Data!["showId"]!;
+        }
+
+        // Runs `close`, waits for the one new oskClosed and for the routing that ends its step, and returns the entry's fields.
+        IReadOnlyDictionary<string, object?> CloseWith(Func<long, IOrchestratorMessage> close, InputMode modeAfter)
+        {
+            var closed = log.Entries.Count(entry => entry.Msg == "oskClosed");
+            loop.Post(close(OpenKeyboard()));
+            WaitFor(() => log.Entries.Count(entry => entry.Msg == "oskClosed") > closed && routing.Current.Mode == modeAfter);
+            return log.Entries.Last(entry => entry.Msg == "oskClosed").Data!;
+        }
+
+        void LaunchNetflix()
+        {
+            loop.Post(new LaunchApp("netflix"));
+            loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+            WaitFor(() => published.LastOrDefault()?.Apps.Single(app => app.AppId == "netflix").State == AppLifecycleState.Foreground);
+        }
+
+        var shellsBefore = log.Entries.Count(entry => entry.Msg == "windowCommand" && Equals(entry.Data?["type"], nameof(ShowShell)));
+        var statesBefore = log.Entries.Count(entry => entry.Msg == "appStateChanged");
+        var back = CloseWith(show => new OskCloseRequested(show, OskCloseKey.Back), InputMode.App);
+        Assert.Equal(OskReasons.Back, back["reason"]);
+        Assert.Equal("back", back["action"]);
+        Assert.Equal(shellsBefore, log.Entries.Count(entry => entry.Msg == "windowCommand" && Equals(entry.Data?["type"], nameof(ShowShell))));
+        Assert.Equal(statesBefore, log.Entries.Count(entry => entry.Msg == "appStateChanged"));
+
+        var done = CloseWith(show => new OskCloseRequested(show, OskCloseKey.Done), InputMode.App);
+        Assert.Equal(OskReasons.Done, done["reason"]);
+        Assert.Equal("done", done["action"]);
+
+        var keyboard = CloseWith(_ => new Action(ActionKind.Keyboard, ActionPhase.Press, ActionSource.Remote, 1), InputMode.App);
+        Assert.Equal(OskReasons.Keyboard, keyboard["reason"]);
+        Assert.Equal("keyboard", keyboard["action"]);
+
+        var lost = CloseWith(_ => new PageTextFocusReported("netflix", false), InputMode.App);
+        Assert.Equal(OskReasons.TextFocusLost, lost["reason"]);
+        Assert.False(lost.ContainsKey("action"));
+
+        var home = CloseWith(_ => new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 2), InputMode.Shell);
+        Assert.Equal(OskReasons.Exit, home["reason"]);
+        Assert.Equal("home", home["action"]);
+        Assert.Contains(log.Entries, entry => entry.Msg == "windowCommand" && Equals(entry.Data?["type"], nameof(ShowShell)));
+
+        // Back in the foreground from the shell, then the process dies under the open keyboard: the same reason, and no Action behind it.
+        loop.Post(new LaunchApp("netflix"));
+        WaitFor(() => published.LastOrDefault()?.Apps.Single(app => app.AppId == "netflix").State == AppLifecycleState.Foreground);
+        var exited = CloseWith(_ => new ProcessExited("netflix"), InputMode.Shell);
+        Assert.Equal(OskReasons.Exit, exited["reason"]);
+        Assert.False(exited.ContainsKey("action"));
+
+        // The whole run, after every step had time to settle: only the Home and the process exit took the user to the shell, and the Home is the only foreground>background of Netflix.
+        var entries = log.Entries.ToArray();
+        Assert.Equal(shellsBefore + 2, entries.Count(entry => entry.Msg == "windowCommand" && Equals(entry.Data?["type"], nameof(ShowShell))));
+        Assert.Equal(1, entries.Count(entry => entry.Msg == "appStateChanged" && Equals(entry.Data?["from"], AppLifecycleState.Foreground) && Equals(entry.Data?["to"], AppLifecycleState.Background)));
+    }
+
+    /// <summary>
     /// Ticket 8.13 (independent review): the real routing path silences the panel keys. The loop's <see cref="SetInputRouting"/> goes through
     /// <see cref="InputHubRoutingPort"/> into the routing copy the action sink reads, so once the keyboard is open the panel keys from the sink reach the
     /// keyboard, and no entry of any source after <c>oskOpened</c> carries a panel kind, a phase or a raw key code.
