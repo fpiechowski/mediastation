@@ -109,6 +109,40 @@ class BuildMetricsTest(unittest.TestCase):
         self.assertIsNone(bm.limit_delta(snaps, "e2e", 1))
         self.assertIsNone(bm.limit_delta(snaps, "plan", 2))
 
+    def test_chain_delta_spans_snapshots_and_flags_resets(self):
+        def s(ts, pct, reset):
+            return {"ts": ts, "seven_day": {"utilization": pct, "resets_at": reset}}
+        w1, w2 = "2026-11-19T15:00:00.1+00:00", "2026-11-26T15:00:00+00:00"
+        d = bm.chain_delta([s("2026-11-15T03:00", 40, w1), s("2026-11-15T01:00", 30, w1),
+                            s("2026-11-15T02:00", 36, "2026-11-19T15:00:00.9+00:00")], "seven_day")
+        self.assertEqual((d["pp"], d["partial"]), (10, False))
+        d = bm.chain_delta([s("2026-11-19T14:00", 90, w1), s("2026-11-19T16:00", 3, w2)], "seven_day")
+        self.assertEqual((d["pp"], d["partial"]), (3, True))
+        self.assertIsNone(bm.chain_delta([s("2026-11-15T01:00", 30, w1)], "seven_day"))
+
+    def test_summary_reports_weekly_lines(self):
+        def snap(ts, stage, event, pct):
+            return {"ts": ts, "ref": "8.3", "stage": stage, "attempt": 1, "event": event,
+                    "five_hour": {"utilization": pct, "resets_at": "r"},
+                    "seven_day": {"utilization": pct, "resets_at": "w"}}
+        report = {"ref": "8.3", "total": {"cost_usd": 10.0, "limit_pp": None},
+                  "stages": [{"stage": "ticket", "wall_min": 1, "active_min": 1, "tokens": bm.empty_tokens(),
+                              "cost_usd": 1.0, "limit_pp": None}]}
+        limits = self.home / "briefs"
+        limits.mkdir()
+        (limits / "8.3-limits.jsonl").write_text("\n".join(json.dumps(x) for x in [
+            snap("2026-11-15T01:00", "ticket", "start", 40), snap("2026-11-15T02:00", "ticket", "end", 45)]),
+            encoding="utf-8")
+        metrics = self.home / "m.jsonl"
+        metrics.write_text(json.dumps(report), encoding="utf-8")
+        with mock.patch("builtins.print") as out:
+            bm.cmd_summary(bm.argparse.Namespace(metrics=str(metrics), limits_dir=str(limits), json=False))
+        text = out.call_args[0][0]
+        self.assertIn("| ticket | 1 |", text)
+        self.assertIn("| - | - |", text)
+        self.assertIn("Weekly limit during the builds: +5 pp over 1 tickets (8.3), 2.00 USD", text)
+        self.assertIn("gaps between tickets and other sessions included: +5 pp.", text)
+
     def test_limit_failure_is_recorded_not_raised(self):
         log = self.home / "limits.jsonl"
         args = bm.argparse.Namespace(log=str(log), ref="8.3", stage="plan", attempt=1, event="start")
@@ -128,7 +162,7 @@ class BuildMetricsTest(unittest.TestCase):
         path = self.home / "m.jsonl"
         path.write_text("\n".join(json.dumps(r) for r in [rep("8.1", 5), rep("8.1", 9)]), encoding="utf-8")
         with mock.patch("builtins.print") as out:
-            bm.cmd_summary(bm.argparse.Namespace(metrics=str(path), json=True))
+            bm.cmd_summary(bm.argparse.Namespace(metrics=str(path), limits_dir=None, json=True))
         self.assertEqual(json.loads(out.call_args[0][0])["stages"]["dev"]["tokens"]["output"], 9)
 
 

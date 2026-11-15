@@ -200,6 +200,26 @@ def limit_delta(snaps: list[dict], stage: str, attempt: int) -> dict | None:
     return out
 
 
+def chain_delta(snaps: list[dict], window: str) -> dict | None:
+    """Percentage points a usage window grew over a series of snapshots, in time order.
+
+    Across a reset the new window's value is added as it stands, and `partial` says the
+    usage between the last snapshot before the reset and the reset itself is missing.
+    """
+    points = sorted((s for s in snaps if s.get(window)), key=lambda s: s["ts"])
+    if len(points) < 2:
+        return None
+    total, resets = 0.0, 0
+    for a, b in zip(points, points[1:]):
+        x, y = a[window], b[window]
+        if same_window(x.get("resets_at"), y.get("resets_at")):
+            total += max(0.0, y["utilization"] - x["utilization"])
+        else:
+            total += y["utilization"]
+            resets += 1
+    return {"pp": round(total, 1), "partial": resets > 0, "from": points[0]["ts"], "to": points[-1]["ts"]}
+
+
 def build_report(ref: str, worktree: str, limits: Path | None, title: str | None) -> dict:
     root = Path(os.path.expanduser("~")) / ".claude" / "projects" / project_dir_name(worktree)
     if not root.is_dir():
@@ -229,7 +249,8 @@ def build_report(ref: str, worktree: str, limits: Path | None, title: str | None
                 "active_min": round(s["active_seconds"] / 60, 1),
                 "tokens": tokens,
                 "cost_usd": None if cost is None else round(cost, 2),
-                "limit_pp": limit_delta(snaps, stage, attempt),
+                # The ticket stage spans the whole build: its limit share is the total row's.
+                "limit_pp": None if stage == "ticket" else limit_delta(snaps, stage, attempt),
             }
         )
     order = {name: i for i, name in enumerate(STAGES + ("other",))}
@@ -241,7 +262,11 @@ def build_report(ref: str, worktree: str, limits: Path | None, title: str | None
     costs = [r["cost_usd"] for r in stages]
     starts = [r["start"] for r in stages if r["start"]]
     ends = [r["end"] for r in stages if r["end"]]
-    whole = limit_delta(snaps, "ticket", 1)
+    whole = {}
+    for window in ("five_hour", "seven_day"):
+        d = chain_delta(snaps, window)
+        whole[window] = None if d is None or d["partial"] else d["pp"]
+    whole = whole if any(v is not None for v in whole.values()) else None
     return {
         "ref": ref,
         "title": title,
@@ -257,6 +282,12 @@ def build_report(ref: str, worktree: str, limits: Path | None, title: str | None
             "cost_usd": None if None in costs else round(sum(costs), 2),
             "limit_pp": whole,
         },
+        # Kept so an epic's summary can chain every ticket's snapshots into one weekly figure.
+        "limit_snapshots": [
+            {k: s[k] for k in ("ts", "stage", "attempt", "event", "five_hour", "seven_day") if k in s}
+            for s in snaps
+            if "five_hour" in s
+        ],
     }
 
 
@@ -268,14 +299,13 @@ def fmt_tokens(n: int) -> str:
     return str(n)
 
 
-def fmt_pp(d: dict | None) -> str:
+def fmt_pp(d: dict | None, window: str, stage: str = "") -> str:
+    if stage == "ticket":
+        return "-"
     if not d:
         return "n/a"
-    parts = []
-    for window, label in (("five_hour", "5h"), ("seven_day", "7d")):
-        v = d.get(window)
-        parts.append(f"{label} {'reset' if v is None else f'+{v:g}'}")
-    return ", ".join(parts)
+    v = d.get(window)
+    return "reset" if v is None else f"+{v:g}"
 
 
 def markdown(report: dict) -> str:
@@ -283,31 +313,32 @@ def markdown(report: dict) -> str:
     lines = [
         f"**{head}** (measured {report['measured_at']})",
         "",
-        "| Stage | Model | Wall | Active | Output | Cache read | Cache write | Input | API-equiv. USD | Limit pp |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| Stage | Model | Wall | Active | Output | Cache read | Cache write | Input | API-equiv. USD | 5h pp | Weekly pp |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
 
-    def row(name, models, r):
+    def row(name, models, r, stage=""):
         t = r["tokens"]
         cost = "n/a" if r["cost_usd"] is None else f"{r['cost_usd']:.2f}"
         return (
             f"| {name} | {models} | {r['wall_min']:g} min | {r['active_min']:g} min | "
             f"{fmt_tokens(t['output'])} | {fmt_tokens(t['cache_read'])} | "
             f"{fmt_tokens(t['cache_write_5m'] + t['cache_write_1h'])} | {fmt_tokens(t['input'])} | "
-            f"{cost} | {fmt_pp(r['limit_pp'])} |"
+            f"{cost} | {fmt_pp(r['limit_pp'], 'five_hour', stage)} | {fmt_pp(r['limit_pp'], 'seven_day', stage)} |"
         )
 
     for r in report["stages"]:
         name = r["stage"] + (f" #{r['attempt']}" if r["attempt"] > 1 else "")
         models = ", ".join(m.removeprefix("claude-") for m in r["models"]) or "-"
-        lines.append(row(name, models, r))
+        lines.append(row(name, models, r, r["stage"]))
     lines.append(row("**total**", "", report["total"]))
     lines += [
         "",
         "Wall: first to last transcript entry. Active: the sum of its turns, prompt to last entry, so time spent waiting for a child session is left out. "
-        "USD: API list prices, for comparison only. Limit pp: percentage points of the plan's "
-        "usage windows between the stage's start and end snapshots; other sessions running at "
-        "the same time count too, and the source reports whole percents.",
+        "USD: API list prices, for comparison only. 5h pp and Weekly pp: percentage points the plan's "
+        "5-hour and weekly usage windows grew between the stage's start and end snapshots; other "
+        "sessions running at the same time count too, and the source reports whole percents, so a "
+        "short stage often shows +0 and the weekly figure means most per ticket and per epic.",
     ]
     return "\n".join(lines)
 
@@ -369,7 +400,7 @@ def summarize(reports: list[dict]) -> dict:
             agg = per_stage.setdefault(
                 r["stage"],
                 {"runs": 0, "wall_min": 0.0, "active_min": 0.0, "tokens": empty_tokens(),
-                 "cost_usd": 0.0, "five_hour_pp": 0.0},
+                 "cost_usd": 0.0, "five_hour_pp": 0.0, "seven_day_pp": 0.0},
             )
             agg["runs"] += 1
             agg["wall_min"] += r["wall_min"]
@@ -378,7 +409,41 @@ def summarize(reports: list[dict]) -> dict:
                 agg["tokens"][k] += r["tokens"][k]
             agg["cost_usd"] += r["cost_usd"] or 0
             agg["five_hour_pp"] += ((r["limit_pp"] or {}).get("five_hour") or 0)
-    return {"tickets": [rep["ref"] for rep in reports], "stages": per_stage}
+            agg["seven_day_pp"] += ((r["limit_pp"] or {}).get("seven_day") or 0)
+    tickets = []
+    for rep in reports:
+        total = rep.get("total", {})
+        tickets.append({"ref": rep["ref"], "cost_usd": total.get("cost_usd"),
+                        "seven_day_pp": (total.get("limit_pp") or {}).get("seven_day")})
+    snaps = [s for rep in reports for s in rep.get("limit_snapshots", [])]
+    measured = [t for t in tickets if t["seven_day_pp"] is not None]
+    weekly = {
+        # During the builds: each ticket's own weekly growth, summed.
+        "builds_pp": round(sum(t["seven_day_pp"] for t in measured), 1),
+        "builds_tickets": [t["ref"] for t in measured],
+        "builds_usd": round(sum(t["cost_usd"] or 0 for t in measured), 2),
+        # Whole span: first to last snapshot of the epic, gaps between tickets included.
+        "span": chain_delta(snaps, "seven_day"),
+    }
+    return {"tickets": [rep["ref"] for rep in reports], "per_ticket": tickets, "stages": per_stage,
+            "weekly": weekly}
+
+
+def attach_limits(report: dict, limits_dir: Path | None) -> dict:
+    """An older metrics line has no snapshots: read them from the ticket's limits log."""
+    if report.get("limit_snapshots") or not limits_dir:
+        return report
+    snaps = [s for s in load_limits(limits_dir / f"{report['ref']}-limits.jsonl", report["ref"])
+             if "five_hour" in s]
+    if not snaps:
+        return report
+    report = {**report, "limit_snapshots": snaps}
+    d = chain_delta(snaps, "seven_day")
+    if d and not d["partial"]:
+        total = dict(report.get("total", {}))
+        total["limit_pp"] = {**(total.get("limit_pp") or {}), "seven_day": d["pp"]}
+        report["total"] = total
+    return report
 
 
 def cmd_summary(args) -> int:
@@ -386,23 +451,46 @@ def cmd_summary(args) -> int:
     reports: dict[str, dict] = {}
     for rep in read_jsonl(path):
         reports[rep["ref"]] = rep  # a later measurement of a ticket replaces the earlier one
-    summary = summarize(list(reports.values()))
+    limits_dir = Path(os.path.expandvars(args.limits_dir)) if args.limits_dir else None
+    summary = summarize([attach_limits(r, limits_dir) for r in reports.values()])
     if args.json:
         print(json.dumps(summary, indent=2))
         return 0
     lines = [
         f"**Build metrics, {len(reports)} tickets** ({', '.join(summary['tickets'])})",
         "",
-        "| Stage | Runs | Wall | Active | Output | Cache read | API-equiv. USD | 5h limit pp |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Stage | Runs | Wall | Active | Output | Cache read | API-equiv. USD | 5h pp | Weekly pp |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     order = {name: i for i, name in enumerate(STAGES + ("other",))}
+
+    def pp(stage, v):
+        return "-" if stage == "ticket" else f"+{v:g}"
+
     for stage, a in sorted(summary["stages"].items(), key=lambda kv: order.get(kv[0], 99)):
         lines.append(
             f"| {stage} | {a['runs']} | {a['wall_min']:.0f} min | {a['active_min']:.0f} min | "
             f"{fmt_tokens(a['tokens']['output'])} | {fmt_tokens(a['tokens']['cache_read'])} | "
-            f"{a['cost_usd']:.2f} | +{a['five_hour_pp']:g} |"
+            f"{a['cost_usd']:.2f} | {pp(stage, a['five_hour_pp'])} | {pp(stage, a['seven_day_pp'])} |"
         )
+    w = summary["weekly"]
+    lines.append("")
+    if w["builds_tickets"]:
+        per_pp = f", {w['builds_usd'] / w['builds_pp']:.2f} USD API-equiv. per pp" if w["builds_pp"] else ""
+        lines.append(
+            f"Weekly limit during the builds: +{w['builds_pp']:g} pp over {len(w['builds_tickets'])} "
+            f"tickets ({', '.join(w['builds_tickets'])}){per_pp}."
+        )
+    else:
+        lines.append("Weekly limit during the builds: no ticket has usage snapshots.")
+    span = w["span"]
+    if span:
+        mark = " (at least: the window reset in between)" if span["partial"] else ""
+        lines.append(
+            f"Weekly limit over the whole span, {span['from']} to {span['to']}, gaps between "
+            f"tickets and other sessions included: +{span['pp']:g} pp{mark}."
+        )
+    lines.append("Per-stage weekly figures are sums of whole percents and mostly +0; read the ticket and span lines.")
     print("\n".join(lines))
     return 0
 
@@ -425,6 +513,7 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("--json", action="store_true")
     summ = sub.add_parser("summary", help="aggregate an epic's build-metrics.jsonl per stage")
     summ.add_argument("--metrics", required=True)
+    summ.add_argument("--limits-dir", help="folder of <ref>-limits.jsonl, for metrics lines recorded without snapshots")
     summ.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
     return {"limit": cmd_limit, "report": cmd_report, "summary": cmd_summary}[args.cmd](args)
