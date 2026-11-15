@@ -234,3 +234,24 @@ Status: built (2026-11-15, etap dev, ran on UM760 MEDIASTATION / F7BSI / EliteMi
 **Weryfikacja.** Build 0 błędów i 0 ostrzeżeń; `dotnet test` 3930/3930; web: typecheck 0, 2015 testów; skrypty kontroli i parsery AST bez błędów w `powershell` i `pwsh`; `git diff --stat ... -- web/page` puste; `git grep noTextFocus|shellNoTextFocus` puste. Nie uruchamiano aplikacji ani kontroli na żywo (etap E2E).
 
 **Ryzyka.** (1) Układ okna po zdjęciu wskazówki i zaczepiony clip kursora (DW-300) czekają na pomiar na żywo i odbiór UM760. (2) Wygląd wskazówki (waga 400, wyrównanie do lewej krawędzi klawisza `q`) ocenia zrzut `osk-hint.png` z etapu E2E. (3) Wybór twarzy fontu przez WPF z pack URI aplikacji sprawdza dopiero `oskFont` (`loaded`, `loadedBody`) w kontroli na żywo; test w repozytorium sprawdza wybór z folderu plików.
+
+
+## E2E checks
+
+Maszyna: MEDIASTATION (UM760; płyta F7BSI, EliteMini Series), 2026-11-15. HEAD: `083f678fac6c416a8378ff8c2582e6bc1575be6a`. Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, kod 0; oba przebiegi zaczynają się wpisem `start` z `version` `1.0.0+083f678...`. Sierota Edge z profilem `netflix` bez `MediaStation.exe`: brak (był tylko domyślny Edge użytkownika w tle, nietknięty). Pilot odłożony, mysz w spoczynku. Dziennik: `%LOCALAPPDATA%\MediaStation\logs\mediastation-2026-11-15.jsonl`, wpisy z 19:22-19:33 UTC (godziny kontroli w konsoli są lokalne, +1 h).
+
+### Attempt 1
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| AC 5: F2 bez pola nad Netflixem (`browse`) | `check-osk-netflix.ps1` (krok 1b) | pass | Kod 0, werdykt PASS. Log: `oskOpened reason=keyboard showId=1 appId=netflix-osk-check field=false` (19:22:24), potem `oskClosed reason=keyboard action=keyboard` (19:22:41). Zrzut `osk-hint.png` obejrzany: okno z napisem „Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.” nad klawiszem `q`, nad stroną Netflixa. Różnica wysokości okna 86 px sceny ±2 asercją kroku 2. Brak `oskIgnored`, `textInsertDropped`, `oskTextDropped` w oknie przebiegu. |
+| AC 6: późne pole na `/search` | krok 5b | pass | `oskOpened keyboard showId=3 field=false` (19:23:57.466), `oskFieldGained reason=textFocus showId=3` (19:23:58.599) bez `oskClosed` pomiędzy, potem `oskClosed reason=back showId=3` (19:23:59). Zrzut `osk-late-field.png`: `?q=zqzq1q`, wyniki widoczne. |
+| AC 7: ekran główny | krok 6, runda 1 (`Test-ShellKeyboard`) | pass | `oskOpened keyboard showId=5 field=false` bez `appId` + `snapshotPublished rev=5 shellOsk=true`; `oskClosed reason=keyboard` + `rev=6 shellOsk=false`; `oskOpened showId=6` + `rev=7 shellOsk=true`; `oskClosed reason=exit action=home` + `rev=8 shellOsk=false` (19:24:10-13). Zrzut `shell-osk.png` obejrzany: ekran główny bez fokusu zakładki i kafelka, klawiatura ze wskazówką. Następne OK na kafelku uruchamia tę samą aplikację (kontrola, krok 6). |
+| AC 8: cały przebieg | `check-osk-netflix.ps1` | pass | Kod 0, `oskWindowActivated` 0, 18 pokazów, „keyboard entries with a field outside the list: 0”, marker nie występuje w logu, `Get-OskShowLeaks` bez zgłoszeń, w logu tylko `appIconMissing x1` (ostrzeżenie). `oskFont` ma `loadedBody=Roboto Flex`. Runda `home-open` 6d: `oskOpened field=false` (showId=12) i `oskClosed reason=keyboard`, zero `oskIgnored` w oknie przebiegu. |
+| AC 9: D-pad | `check-netflix-dpad.ps1` (raz) | pass | Kod 0, kroki 1-17, VERDICT PASS; krok 14 bez ponowienia. Dowody: `netflix-dpad-evidence-20261115-192747`. |
+
+Uwaga: wyniki kontroli (kod 0, PASS) zapisałem z konsoli przebiegów; dziennik zawiera wcześniejsze przebiegi z `oskIgnored noTextFocus` z tego dnia (stary kod), nie z tego HEAD.
+
+Gałęzie bez przebiegu na żywo (R4-F2/R4-F3), pokryte testami z AC 1: `moonlight` i `native` (z `hwnd` i bez), siatka wyjść nad shellem (aplikacja wychodząca na `Foreground`), DW-227 po `SetOskTarget`, `SetOskTarget` z nieaktualnym `showId`, klik myszy na klawiszu przy `none`, rząd wariantów zastępujący wskazówkę, F2 ze źródła `remote` (kontrola wstrzykuje `keyboard`). Pauza (`check-netflix-pause.ps1`) nie biegła (DW-166, DW-230; `web/page` bez zmian).
+
+E2E verdict: pass
