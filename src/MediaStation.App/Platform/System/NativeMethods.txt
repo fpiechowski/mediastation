@@ -134,3 +134,4 @@ GetWindowRgn
 PtInRegion
 CreateRectRgn
 DeleteObject
+GetRgnBox

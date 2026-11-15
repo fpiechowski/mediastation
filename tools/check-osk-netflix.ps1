@@ -34,7 +34,8 @@
          on "Usun" deletes it; with the clip lifted by the check, a click above the panel is swallowed (the field keeps its focus) and the clip comes back.
          4.6 (ticket 8.18): the cursor pushed into each of the four corners of the clip (the corner pixel of the window rectangle, which the rounded window
          region leaves out) and a click there: the keyboard stays open, the field keeps its focus and its text, the page sees no pointerdown, mousedown or click
-         and no `pageTextFocusHandled` that ends the field arrives (`cursor-corner-*` records).
+         and no `pageTextFocusHandled` that ends the field arrives, the keyboard applies nothing for it (no `oskPointerApplied` that types, deletes or
+         closes) and it is still open 1 s after the last corner (`cursor-corner-*` records).
          The foreground, the field, the address and the `oskWindowActivated` count stay. Moving the foreground to a foreign window is step 6c (ticket 8.8: the
          page no longer reports the loss of the window's activation as `textFocus false`); the clip is released over the foreign window and comes back with
          the app (DW-243; also a unit test, ClipCursorGateTests).
@@ -867,6 +868,7 @@ try {
         @{ name = 'down-left'; dx = -4000; dy = 3000 },
         @{ name = 'down-right'; dx = 4000; dy = 3000 })
     $cornersSkipped = $false
+    $closedBefore = Get-Count -App $app -Msg 'oskClosed'
     foreach ($corner in $corners) {
         if ($cornersSkipped) { Note "cursor: the $($corner.name) corner was not clicked, the keyboard is closed"; continue }
         $cursorCorner = Move-CursorIntoCorner -Corner $corner -Rect $rect
@@ -901,6 +903,14 @@ try {
         if ($focusLost -gt 0) { Problem "cursor: a click in the $($corner.name) corner ended the field" }
         if ($pageState.activeIsField -ne $true) { Problem "cursor: a click in the $($corner.name) corner blurred the field" }
         if (-not (Test-QueryIs -Expected $Marker)) { Problem "cursor: a click in the $($corner.name) corner changed the field" }
+        # A swallowed click reaches no window, so the keyboard applies nothing for it either (a corner inside the region again would hit the panel).
+        $cornerApplied = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore | Where-Object { $_.data.typed -eq $true -or $_.data.deleted -eq $true -or $_.data.close -eq $true })
+        if ($cornerApplied.Count -gt 0) { Problem "cursor: a click in the $($corner.name) corner was applied by the keyboard" }
+    }
+    if (-not $cornersSkipped) {
+        # A close that comes later than the 600 ms of the last corner is still a corner's doing.
+        Start-Sleep -Milliseconds 1000
+        if ((Get-Count -App $app -Msg 'oskClosed') -gt $closedBefore -or -not (Get-OskState).open) { Problem 'cursor: the keyboard closed after the corner clicks' }
     }
     Save-Evidence -Stage 'osk-cursor-corners' -Window $window
 

@@ -107,3 +107,4 @@ DeleteObject
 
 GetGuiResources
 GET_GUI_RESOURCES_FLAGS
+GetRgnBox

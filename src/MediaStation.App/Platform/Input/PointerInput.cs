@@ -25,6 +25,9 @@ internal sealed class PointerInput
     private int? _clipErrorCode;
     private bool _clipThrew;
 
+    /// <summary>How far the box of the window region may be from the size of the window rectangle (rounding of the region edges) and still be a measurement.</summary>
+    private const int RegionSpanTolerancePx = 2;
+
     /// <param name="clock">The hub's clock, shared with the keyboard hook and Raw Input.</param>
     /// <param name="routing">The local routing copy the clip follows.</param>
     /// <param name="report">The hub's failure report (operation, Win32 error code).</param>
@@ -270,7 +273,8 @@ internal sealed class PointerInput
     /// so the rounding at any scale and the region of the moment are what is tested. The window handle answers in the per-monitor DPI context, like the clip
     /// (AD-8), and no message is sent to the UI thread (this runs in the hook callback, so <c>WindowFromPoint</c> would risk <c>LowLevelHooksTimeout</c>).
     /// A point outside the window rectangle is no hit; a window without a region is its rectangle; <c>null</c> when the rectangle or the region cannot be
-    /// read (the caller keeps the rectangle rule). It never throws.
+    /// read, or when both sides of the region box differ from the rectangle (the region is at another DPI): the caller keeps the rectangle rule. It never
+    /// throws.
     /// </summary>
     private static bool? HitClipWindow(long handle, int x, int y)
     {
@@ -297,9 +301,25 @@ internal sealed class PointerInput
 
             try
             {
-                return PInvoke.GetWindowRgn(window, region) == GDI_REGION_TYPE.RGN_ERROR
-                    ? true
-                    : PInvoke.PtInRegion(region, x - rect.left, y - rect.top);
+                var kind = PInvoke.GetWindowRgn(window, region);
+                if (kind == GDI_REGION_TYPE.RGN_ERROR)
+                {
+                    return true;
+                }
+
+                // The region is in the coordinates of the window's own DPI (App is SYSTEM_AWARE), the rectangle in physical pixels. After a change of the
+                // monitor scale in the session (DW-11) both sides of the region differ from the rectangle, and testing physical offsets against it could
+                // swallow the clicks on the keys of the right and bottom of the window: no measurement, unknown. A region that differs in one side only is
+                // the moment the window grew (the variants row) before its region did, and the system routes the click by that region: it is tested as is.
+                if (kind != GDI_REGION_TYPE.NULLREGION
+                    && (!RegionBox(region, out var box)
+                        || (global::System.Math.Abs(box.right - box.left - (rect.right - rect.left)) > RegionSpanTolerancePx
+                            && global::System.Math.Abs(box.bottom - box.top - (rect.bottom - rect.top)) > RegionSpanTolerancePx)))
+                {
+                    return null;
+                }
+
+                return PInvoke.PtInRegion(region, x - rect.left, y - rect.top);
             }
             finally
             {
@@ -310,6 +330,15 @@ internal sealed class PointerInput
         {
             return null;
         }
+    }
+
+    /// <summary><c>GetRgnBox</c> of a region of ours; <c>false</c> when it fails.</summary>
+    private static unsafe bool RegionBox(HRGN region, out RECT box)
+    {
+        RECT read;
+        var ok = PInvoke.GetRgnBox(region, &read) != GDI_REGION_TYPE.RGN_ERROR;
+        box = read;
+        return ok;
     }
 
     /// <summary>The <c>GetClipCursor</c> seam: the clip the system holds now (the whole virtual screen when there is none), or <c>null</c>.</summary>

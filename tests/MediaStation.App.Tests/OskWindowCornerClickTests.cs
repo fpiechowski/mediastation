@@ -174,6 +174,46 @@ public class OskWindowCornerClickTests
     }
 
     [Fact]
+    public void A_region_at_another_scale_is_no_measurement_so_the_rectangle_rule_keeps_every_key_clickable()
+    {
+        // App is SYSTEM_AWARE: the region is in the window's own DPI, the rectangle in physical pixels. After the monitor scale went from 100% to 200% in the
+        // session the region is half the rectangle; testing physical offsets against it would swallow the clicks on the keys of the right and bottom of the
+        // window, so the hit test answers unknown and the rectangle rule of before 8.18 holds (AD-8, "Narożniki", DW-11).
+        WithWindow(window =>
+        {
+            var rectangle = Rectangle(window);
+            var width = rectangle.Right - rectangle.Left;
+            var height = rectangle.Bottom - rectangle.Top;
+            Assert.NotEqual(0, PInvoke.SetWindowRgn((HWND)(nint)window.Hwnd, PInvoke.CreateRoundRectRgn(0, 0, (width / 2) + 1, (height / 2) + 1, 40, 40), true));
+            var seam = new Seam(window);
+
+            foreach (var (name, x, y) in InsideTheWindow(window, rectangle).Concat(Corners(rectangle)))
+            {
+                Assert.True(seam.Click(x, y) is (false, false), $"With the region at half scale the click on the {name} ({x},{y}) of {rectangle} must reach the window.");
+            }
+        });
+    }
+
+    [Fact]
+    public void A_region_not_yet_grown_with_the_window_is_tested_as_is_because_the_system_routes_the_click_by_it()
+    {
+        // The variants row makes the window taller before its region follows: for that moment the system hands a click below the old region to the page,
+        // so the gate must swallow it, and a click inside the old region still passes.
+        WithWindow(window =>
+        {
+            var rectangle = Rectangle(window);
+            var width = rectangle.Right - rectangle.Left;
+            var height = rectangle.Bottom - rectangle.Top;
+            Assert.NotEqual(0, PInvoke.SetWindowRgn((HWND)(nint)window.Hwnd, PInvoke.CreateRectRgn(0, 0, width, height - 50), true));
+            var seam = new Seam(window);
+            var centerX = (rectangle.Left + rectangle.Right) / 2;
+
+            Assert.True(seam.Click(centerX, rectangle.Bottom - 10) is (true, true), "A click below the region that has not grown yet must be swallowed.");
+            Assert.True(seam.Click(centerX, rectangle.Top + 10) is (false, false), "A click inside the region must reach the window.");
+        });
+    }
+
+    [Fact]
     public void Repeated_clicks_in_the_corners_do_not_leak_a_region_each()
     {
         // The hit test creates a region per press and must delete it: a leak would exhaust the GDI objects of the process after thousands of clicks

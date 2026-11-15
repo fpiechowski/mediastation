@@ -208,3 +208,36 @@ Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), 2026-11-15 (dwa przebi
 | Mixed-DPI `HitClipWindow` (wpis `deferred` planu) | — | not-applicable | jeden ekran 3840x2160 przy 200%, skala systemowa = skali monitora; brak drugiego monitora o innej skali |
 
 E2E verdict: pass
+
+## Independent review
+
+Sesja Review 8.18 (2026-11-15 (auto)), ran on UM760 (MEDIASTATION / F7BSI / EliteMini Series), `bmad-review` pełny (adversarial, edge-case-hunter z planem jako `claims`, verification-gap; soczewki edytorskie nie dotyczą diffu kodu) na diffie gałęzi względem `952ac5e`; `also_consider`: ryzyko z `## Auto Run Result` (zachowanie na żywo, zgodność regionu i prostokąta po zmianie skali, cichy powrót do reguły prostokąta). 20 ustaleń; trzy soczewki niezależnie wskazały ten sam główny problem (mixed-DPI regionu).
+
+**Patch (zastosowane).**
+- Region w innej skali niż prostokąt (adversarial 1, edge-case 1 i 6, verification-gap 1, adversarial 11). App jest `SYSTEM_AWARE` (`PerMonitorDpiScope`), więc region `GetWindowRgn` jest w DPI okna, a prostokąt fizyczny; po zmianie skali w sesji przesunięcia fizyczne na mniejszym regionie połykałyby kliki w klawisze z prawej i u dołu, czyli gorzej niż przed 8.18. `HitClipWindow`: gdy oba boki ramki regionu (`GetRgnBox`) różnią się od prostokąta o więcej niż 2 px, wynik `null` (reguła prostokąta, jak na `952ac5e`); różnica jednego boku (okno urosło o rząd wariantów, region jeszcze nie) zostaje testem regionu wprost, bo system kieruje klik według tego regionu (zgodnie z AD-8). Przeskalowanie punktu odrzucone: bez pomiaru przy dwóch skalach nie wiadomo, czy system skaluje region przy wirtualizacji DPI (DW-273). Testy: `A_region_at_another_scale_is_no_measurement_so_the_rectangle_rule_keeps_every_key_clickable` (region o połowie rozmiaru: środek, klawisz `p`, krawędzie i rogi przechodzą) i `A_region_not_yet_grown_with_the_window_is_tested_as_is_because_the_system_routes_the_click_by_it`. AD-8 „Narożniki” dostaje zdanie o przestrzeni regionu, `.memlog.md` wpis `event`.
+- Krok 4.6 nie sprawdzał `pointerEntries` (verification-gap 2, edge-case 4): po kliku w róg `oskPointerApplied` z `typed`, `deleted` albo `close` to problem „was applied by the keyboard”.
+- Późne zamknięcie po ostatnim rogu (edge-case 5): po pętli 1 s czekania i problem, gdy przybył `oskClosed` albo OSK jest zamknięta; `$closedBefore` ustawione przed pętlą.
+- DW-265 zamknięty bez żywej reprodukcji (adversarial 5): nowy `Update` mówi, że wpis wraca do `open`, jeśli powtórzenie S27 na odbiorze zamknie OSK z `textFocusLost`, i wskazuje DW-273.
+
+**Defer.**
+- DW-273 (adversarial 2, edge-case 3): cichy powrót do reguły prostokąta (porażka pomiaru, inna skala) bez śladu w logu; nowy wpis logu wykluczony przez Boundaries (AD-14), decyzja Winstona; pomiar przy zmianie skali.
+- DW-274 (adversarial 8): kółko, ruch i samo `mouseup` w rogu idą do strony (AD-8: wskaźnik poza klikiem nie jest połykany); nie sprawdzono, czy zdejmują fokus pola.
+- DW-275 (adversarial 4, część edge-case 4): krok 4.6 nie biegł na kodzie bez poprawki; rejestrator widzi tylko nasłuch `window` głównego dokumentu.
+- Wpis `deferred` w ramce planu (mixed-DPI) zostaje; jego skutek „zła odpowiedź” zawęża patch do `null`, resztę niesie DW-273.
+
+**Reject.**
+- adversarial 3 (`NULLREGION` połyka wszystko): przy pustym regionie system nie oddaje oknu żadnego kliku, więc połknięcie chroni pole, a mysz i tak nie trafia w okno; `RoundCorners` nie ustawia pustego regionu (wraca przy rozmiarze ≤ 0).
+- adversarial 6 (punkty przy łuku): przesunięcie lub skalę testu pilnują krawędzie przy przesunięciu 0 i `w-1` (muszą przejść) oraz nowy test regionu o połowie skali; promień zależy od skali maszyny testów.
+- adversarial 7 (nieaktualny `$rect` w 4.6): krok 4.5 tuż przed 4.6 sprawdza, że clip po kliku równa się `$rect`, a między nimi nic nie zmienia rozmiaru okna.
+- adversarial 9 (trzy odczyty na jedną decyzję): test regionu bierze prostokąt i region z tej samej chwili; okno zmienia się tylko w `Reposition`, rozjazd z clipem dotyczy jednego wciśnięcia, a różnica skali daje teraz `null`.
+- adversarial 10 (koszt `hitWindow` przy każdym wciśnięciu): kilka wywołań GDI/USER na wciśnięcie przycisku, które jest rzadkie; test przecieku przy 300 klikach przechodzi.
+- edge-case 2 (porażka `SetThreadDpiAwarenessContext`): na Windows 11 wywołanie nie zawodzi, a clip i punkt lądowania mają tę samą ekspozycję (AD-8, DW-11).
+- edge-case 7 (twierdzenie „połyka tylko więcej”): nieaktualne po patchu; fałszywe `false` przy innej skali daje teraz `null`.
+
+**Weryfikacja (ta maszyna, bez żywych kontroli).**
+- `dotnet test tests/MediaStation.App.Tests --filter FullyQualifiedName~OskWindowCornerClickTests`: 6/6 PASS; mutacja (strażnik skali wyłączony) FAIL 1 (test regionu o połowie skali), po przywróceniu PASS.
+- `dotnet build MediaStation.slnx -c Release`: 0 ostrzeżeń, 0 błędów.
+- `dotnet test MediaStation.slnx`: kod 0, 3682 zaliczonych, 0 porażek.
+- `check-checks-module.ps1` i `check-run-entries.ps1` w `powershell` 5.1 i `pwsh` 7.7: każde kod 0; parser AST `check-osk-netflix.ps1` w obu: 0 błędów.
+- `git diff --stat 952ac5e -- web/`: puste, kontrola pauzy nie biegnie.
+- Nie biegło: żywe `check-osk-netflix.ps1` (krok 4.6 z nowymi asercjami) i `check-netflix-dpad.ps1` (brief: bez żywych kontroli); zmiana kroku 4.6 tylko dokłada asercje.

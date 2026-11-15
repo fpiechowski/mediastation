@@ -2686,6 +2686,7 @@ reason: Użytkownik: OK na pilocie przy fokusie maksymalnie w górę i w prawo z
 owner: bmad-build (powtórzenie na UM760: otwarta klawiatura, kursor/OK w prawym górnym rogu okna; log od oskOpened do oskClosed) i Winston (AD-8: czy utrata fokusu strony przy kliknięciu w okno ma zamykać klawiaturę)
 status: closed
 Update (2026-11-15 (auto), [ticket 8.18], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): przyczyna ustalona z geometrii regionu i kodu, bez żywej reprodukcji w planie. Prostokąt clipu to `GetWindowRect` okna OSK (na UM760 `[224,1388,3616,2052]`), a okno ma region z zaokrąglonymi rogami (promień 44 px przy 200%); piksel rogu clipu leży ok. 18 px za łukiem, więc system kierował klik do Edge, `mousedown` zdejmował fokus z pola, strona wysyłała `textFocus{false}`, a Orchestrator zamykał OSK z `textFocusLost` (DW-227): log z odbioru (`pageTextFocus active=false`, `oskClosed textFocusLost`, bez `oskPointerApplied` i `oskActionApplied`). Druga droga z wpisu (driver zdejmujący fokus, `releaseField`) odpada: biegnie tylko na Action strony, a w `osk` Actions idą do OSK. Poprawka: bramka kliku hooka połyka klik w prostokącie clipu poza regionem okna (`PointerStroke.LandsOnWindow` z `GetWindowRgn` i `PtInRegion`), AD-8 „Narożniki” zapisuje tę regułę zamiast ryzyka przyjętego, kontrola `check-osk-netflix.ps1` ma krok 4.6 (klik w każdym z 4 rogów), test `OskWindowCornerClickTests` na prawdziwym oknie padał na `952ac5e`. Pytanie do Winstona („czy utrata fokusu strony ma zamykać OSK”) rozstrzygają Boundaries ticketu 8.18: DW-227 zostaje, zmienia się tylko to, że klik w oknie nie zdejmuje fokusu.
+Update (2026-11-15 (auto), Review 8.18, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): zamknięcie opiera się na geometrii, kodzie i teście okna, nie na powtórzeniu na żywo; jeśli odbiór epiki na UM760 (powtórzenie S27: kursor żyroskopu w prawym górnym rogu przy otwartej OSK, OK pilota, log od `oskOpened` do `oskClosed`) zamknie OSK z `textFocusLost`, wpis wraca do `open` z tym logiem. Przy innej skali w trakcie sesji (DW-11) ochrona rogów jest wyłączona (`LandsOnWindow` `null`, reguła prostokąta), DW-273.
 
 ### DW-266: Kafelek moonlight-pc nie startuje strumienia na UM760 (startWithoutHost), a po "Zamknij" plakietka "Zamykanie" wisi ok. 45 s.
 origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), plan epic-osk-um760-acceptance.md, wiersz S30, ran on UM760
@@ -2750,4 +2751,31 @@ source_spec: epic-osk, ticket 8.19 (zakres: krok 11), DW-267
 severity: low
 reason: 8.19 dał krok, właściciela foreground i klasę (`product`, `device`, `text`) tylko problemom `Assert-PageSilent` (`before-search`, `before-fresh-search` w kroku 11, kroki 5-7). Pozostałe miejsca, które liczą keydown strony, nadal podają samą liczbę, więc klawisz głośności z ręki w kroku 8 albo 16 da niewyjaśniony licznik, jak w DW-267. Do zrobienia: wspólny pomocnik, który dopisuje rozbicie i pochodzenie, albo `Assert-PageSilent` w tych miejscach.
 owner: bmad-build
+status: open
+
+### DW-273: Bramka rogów OSK (8.18) wyłącza się po cichu: przy porażce pomiaru regionu i przy regionie w innej skali niż okno klik w rogu znów trafia do strony, a log tego nie odróżnia od DW-265.
+origin: niezależny przegląd ticketu 8.18 (sesja Review 8.18, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Platform/Input/PointerInput.cs (`HitClipWindow`, ścieżki `null`); src/MediaStation.Core/Input/InputPolicy.cs (`OnPointer`, reguła prostokąta przy `LandsOnWindow` `null`)
+source_spec: epic-osk, ticket 8.18 (decyzja 5: bez nowego wpisu logu), AD-8 „Narożniki”, AD-14
+severity: low
+reason: `HitClipWindow` zwraca `null`, gdy `GetWindowRect`, `CreateRectRgn` albo `GetRgnBox` zawiodą, przy wyjątku, a od przeglądu także wtedy, gdy oba boki ramki regionu różnią się od prostokąta (App jest `SYSTEM_AWARE`, region w DPI okna; po zmianie skali w trakcie sesji, DW-11). Wtedy obowiązuje reguła prostokąta sprzed 8.18 i klik w zaokrąglonym rogu znów zamyka OSK przez `textFocusLost`, bez śladu w logu. Wybór `null` zamiast przeskalowania punktu jest zachowawczy: nie wiadomo bez pomiaru przy dwóch skalach, czy system przy wirtualizacji DPI skaluje region razem z oknem (wtedy przeskalowanie byłoby poprawne) czy nie (wtedy kliki z prawej i u dołu idą do strony tak czy inaczej). Do zrobienia: pomiar na UM760 po zmianie skali (klik w róg i w klawisz z prawej, log `oskClosed`); zgłoszenie stanu „ochrona rogów wyłączona” raz na przejście, jak `inputHubError {clipCursor}`, jeśli AD-14 na to pozwala (Winston).
+owner: Winston (AD-14: czy zgłaszać przejście w stan nieznany) i bmad-build (pomiar przy zmianie skali, ewentualne przeskalowanie punktu)
+status: open
+
+### DW-274: Kółko, ruch i samo zwolnienie przycisku w zaokrąglonym rogu OSK nadal trafiają do strony pod klawiaturą.
+origin: niezależny przegląd ticketu 8.18 (sesja Review 8.18, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.Core/Input/PointerStroke.cs (`PointerLanding.StrokeFor`: region tylko dla wciśnięcia); src/MediaStation.Core/Input/InputPolicy.cs (`OnPointer`)
+source_spec: epic-osk, ticket 8.18, AD-8 („Wskaźnik nigdy nie jest połykany”, „Narożniki”)
+severity: low (unverified)
+reason: 8.18 połyka tylko klik (wciśnięcie i jego zwolnienie). Ruch kursora i kółko w rogu poza regionem idą do Edge (AD-8: wskaźnik poza kliknięciem nie jest połykany), a zwolnienie wciśnięcia, które zaczęło się w oknie i skończyło w rogu, przechodzi jako samo `mouseup` do strony. Nie sprawdzono, czy hover, kółko albo samo `mouseup` na stronie Netflixa zdejmują fokus z pola (wtedy OSK zamyka się z `textFocusLost` jak w DW-265). Do zrobienia: podkrok `check-osk-netflix.ps1` z kółkiem w rogu (pole i OSK zostają); jeśli strona traci fokus, decyzja Winstona w AD-8.
+owner: Winston (AD-8) i bmad-build (podkrok kontroli)
+status: open
+
+### DW-275: Krok 4.6 `check-osk-netflix.ps1` nie biegł na kodzie bez poprawki, więc nie ma dowodu, że wykrywa klik w rogu, który dociera do strony.
+origin: niezależny przegląd ticketu 8.18 (sesja Review 8.18, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: tools/check-osk-netflix.ps1 krok 4.6 (`Install-ClickRecorder`, `Get-ClickCount`, `Move-CursorIntoCorner`)
+source_spec: epic-osk, ticket 8.18 (kryterium 4)
+severity: low
+reason: Test okna `OskWindowCornerClickTests` padał na `952ac5e`, ale żywy krok 4.6 biegł tylko na buildzie z poprawką. Rejestrator liczy `pointerdown`, `mousedown` i `click` w nasłuchu `window` głównego dokumentu, więc klik w ramce iframe albo zatrzymany wcześniejszym nasłuchem byłby niewidoczny; pole OSK i fokus sprawdzają inne asercje kroku, a od przeglądu także brak `oskPointerApplied` z `typed`, `deleted` albo `close`. Do zrobienia: jeden przebieg kroku 4.6 na publikacji `952ac5e` (albo z bramką bez `LandsOnWindow`) z czerwonym wynikiem zapisanym w planie, przy najbliższym przebiegu E2E epiki.
+owner: fp-e2e (przebieg na kodzie bez poprawki)
 status: open
