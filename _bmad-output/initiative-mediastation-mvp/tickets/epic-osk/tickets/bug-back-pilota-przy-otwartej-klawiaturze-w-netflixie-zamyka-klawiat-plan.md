@@ -309,16 +309,14 @@ E2E verdict: pass
 
 ### Attempt 3
 
-Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `6ab9bb7cecabba7916ad129aefbca558c930061c` (końcowy, po niezależnym przeglądzie). Czas: 2026-11-15, przebiegi 12:52-13:03Z. Sesja E2E 8.21 #3. Przed startem: żaden `msedge.exe` z `profiles
-etflix`, port 9224 wolny, `MediaStation.exe` nie biegł; pilot odłożony, mysz w spoczynku.
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `6ab9bb7cecabba7916ad129aefbca558c930061c` (końcowy, po niezależnym przeglądzie). Czas: 2026-11-15, przebiegi 12:52-13:03Z. Sesja E2E 8.21 #3. Przed startem: żaden `msedge.exe` z `profiles\netflix`, port 9224 wolny, `MediaStation.exe` nie biegł; pilot odłożony, mysz w spoczynku.
 
 Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` kod 0.
 
 | Scenariusz | Co dowodzi | Polecenie | Wynik | Dowód |
 |---|---|---|---|---|
 | S1 | AC5 + nowy `Get-ShellAfterOskClose` na żywo: `action` w `oskClosed`, brak `ShowShell` i `foreground>background` po Back, Home `exit`/`home`, `oskWindowActivated` 0 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | pass | kod 0, `VERDICT PASS`; dowody `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261115-125300`; appId `netflix-osk-check`, 13 pokazów; 0 wpisów `action` z klawiszem panelu; `oskWindowActivated` 0 w logu; krok 7 zapisał jawnie, że ścieżka odroczonego przywrócenia kursora nie biegła na żywo (pokrywa ją `dotnet test`, 8.20) |
-| S2 | AC5: `check-netflix-dpad.ps1` kroki 1-17 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | fail | kod 1, `VERDICT FAIL (1 problems)`: krok 14 `watch-keys-held`; dowody `...\logs
-etflix-dpad-evidence-20261115-125709`; `Close-OskByBack` (kroki z OSK) bez uwag: 4 pokazy `netflix-dpad-check`, każdy `reason=back action=back`, bez problemu o shellu |
+| S2 | AC5: `check-netflix-dpad.ps1` kroki 1-17 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | fail | kod 1, `VERDICT FAIL (1 problems)`: krok 14 `watch-keys-held`; dowody `...\logs\netflix-dpad-evidence-20261115-125709`; `Close-OskByBack` (kroki z OSK) bez uwag: 4 pokazy `netflix-dpad-check`, każdy `reason=back action=back`, bez problemu o shellu |
 | S3 | gałąź `source=remote` (Consumer HID) na żywo | nie biegnie z założenia (kontrola wstrzykuje `source=keyboard`) | not-applicable | pokrywa ją `InputHubOskBackTests` (AC1), odbiór UM760 (DW-285) |
 | S4 | kontrola pauzy | nie biegnie (DW-166, DW-230; bez zmian `web/`) | not-applicable | `git diff --stat 742907b -- web/` puste |
 
@@ -333,16 +331,14 @@ E2E verdict: fail
 
 ### Attempt 4
 
-Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `21bdb2216f0b309997be78849ffc1e1383e88de5` (kod bez zmian względem `6ab9bb7`: `git diff 6ab9bb7 --stat` tylko plan i `build-metrics.jsonl`). Czas: 2026-11-15, przebiegi 13:05-13:15Z. Sesja E2E 8.21 #4. Przed startem: żaden `msedge.exe` z `profiles
-etflix`, port 9224 wolny, `MediaStation.exe` nie biegł; pilot odłożony, mysz w spoczynku.
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `21bdb2216f0b309997be78849ffc1e1383e88de5` (kod bez zmian względem `6ab9bb7`: `git diff 6ab9bb7 --stat` tylko plan i `build-metrics.jsonl`). Czas: 2026-11-15, przebiegi 13:05-13:15Z. Sesja E2E 8.21 #4. Przed startem: żaden `msedge.exe` z `profiles\netflix`, port 9224 wolny, `MediaStation.exe` nie biegł; pilot odłożony, mysz w spoczynku.
 
 Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` kod 0.
 
 | Scenariusz | Co dowodzi | Polecenie | Wynik | Dowód |
 |---|---|---|---|---|
 | S1 | AC5 + `Get-ShellAfterOskClose` na żywo: `action` w `oskClosed`, brak `ShowShell` po Back, Home `exit`/`home`, `oskWindowActivated` 0 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | pass | kod 0, `VERDICT PASS`; dowody `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261115-130516`; 13 pokazów, 0 wpisów `action` z klawiszem panelu; krok 7 zapisał jawnie, że ścieżka odroczonego przywrócenia kursora nie biegła na żywo (pokrywa ją `dotnet test`, 8.20) |
-| S2 | AC5: `check-netflix-dpad.ps1` kroki 1-17 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | pass | kod 0, `VERDICT PASS`, kroki 1-17 (15 „nie dotyczy”: brak `-EpisodePrompts`); krok 14 `watch-keys-held` przeszedł (`back in 0 presses, 9,35 s from t0`, limit 10 s), więc czerwony krok 14 z próby 3 (10,04 s) był niestabilnym pomiarem czasu, nie skutkiem zmiany 8.21; dowody `...\logs
-etflix-dpad-evidence-20261115-130925` |
+| S2 | AC5: `check-netflix-dpad.ps1` kroki 1-17 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | pass | kod 0, `VERDICT PASS`, kroki 1-17 (15 „nie dotyczy”: brak `-EpisodePrompts`); krok 14 `watch-keys-held` przeszedł (`back in 0 presses, 9,35 s from t0`, limit 10 s), więc czerwony krok 14 z próby 3 (10,04 s) był niestabilnym pomiarem czasu, nie skutkiem zmiany 8.21; dowody `...\logs\netflix-dpad-evidence-20261115-130925` |
 | S3 | gałąź `source=remote` (Consumer HID) na żywo | nie biegnie z założenia (kontrola wstrzykuje `source=keyboard`) | not-applicable | pokrywa ją `InputHubOskBackTests` (AC1), odbiór UM760 (DW-285) |
 | S4 | kontrola pauzy | nie biegnie (DW-166, DW-230; bez zmian `web/`) | not-applicable | `git diff --stat 742907b -- web/` puste |
 
