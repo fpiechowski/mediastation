@@ -256,13 +256,14 @@ function Wait-GateOrBrowse {
 # of where a key came from; `f` whether the target is a text field. Since story 7.39 (DW-153) also `m`, the modifiers held
 # (`ctrl`, `alt`, `shift`, `meta` in that order, joined by `+`, '' without any), and `r`, the key's `repeat`.
 # Since ticket 8.19 (DW-267) `k` is also the key's UI Events name (`AudioVolumeUp`, `F5`, `ContextMenu`) when `e.key` is longer than one
-# character and only letters and digits, so a key of a device is told from a typed one; a key whose `e.key` is one character (a letter,
-# a digit, a Polish letter) stays `other`: no text leaves the page. Beside `msKeys` (whose entries keep their shape, which
+# character, starts with a capital and has only letters and digits, so a key of a device is told from a typed one; a key whose `e.key` is
+# one character (a letter, a digit, a Polish letter), lower-case text of a layout's ligature, or a key of typing (`Dead`, `Process` of an
+# IME, `Compose`) stays `other`: no text leaves the page. Beside `msKeys` (whose entries keep their shape, which
 # web/page/drivers/netflix/check-recorder.test.ts pins) two lists of the same length hold each key's time (`msKeyTimes`, `Date.now()`, ms
 # UTC) and `keyCode` (`msKeyCodes`, 0 for `other`), so the check can say in which step and over which foreground a key came and whether
 # input.json maps it. Get-PageFacts returns them as `keyTimes` and `keyCodes`, Add-PageKeyTimes puts them into the keys.
 function Install-Recorder {
-    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msKeys=[];f.msKeyTimes=[];f.msKeyCodes=[];f.msControl=0;f.msFocusin=0;f.msRing=null;f.msMark=null;f.msPage=[];f.msTileClicks=0;console.info=f;const nav=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Tab',' ','Backspace','PageUp','PageDown','Home','End'];window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt'){f.msKeydown++;const t=e.target;const n=nav.includes(e.key)?(e.key===' '?'Space':e.key):((typeof e.key==='string'&&e.key.length>1&&/^[A-Za-z]/.test(e.key)&&e.key.replace(/[A-Za-z0-9]/g,'').length===0)?e.key:'other');f.msKeys.push({k:n,t:e.isTrusted===true,f:!!t&&typeof t.matches==='function'&&(t.matches('input, textarea, select')||t.isContentEditable===true),m:[e.ctrlKey?'ctrl':'',e.altKey?'alt':'',e.shiftKey?'shift':'',e.metaKey?'meta':''].filter((x)=>x!=='').join('+'),r:e.repeat===true});f.msKeyTimes.push(Date.now());f.msKeyCodes.push(n==='other'?0:(Number(e.keyCode)||0));if(f.msKeys.length>500){f.msKeys.shift();f.msKeyTimes.shift();f.msKeyCodes.shift();}}},true);window.addEventListener('focusin',()=>{f.msFocusin++;},true);document.addEventListener('click',(e)=>{if(e.target&&e.target.closest&&e.target.closest('$TileSelector'))f.msTileClicks++;},true);return 'installed';})()"
+    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msKeys=[];f.msKeyTimes=[];f.msKeyCodes=[];f.msControl=0;f.msFocusin=0;f.msRing=null;f.msMark=null;f.msPage=[];f.msTileClicks=0;console.info=f;const nav=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Tab',' ','Backspace','PageUp','PageDown','Home','End'];window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt'){f.msKeydown++;const t=e.target;const n=nav.includes(e.key)?(e.key===' '?'Space':e.key):((typeof e.key==='string'&&e.key.length>1&&/^[A-Z]/.test(e.key)&&e.key.replace(/[A-Za-z0-9]/g,'').length===0&&!['Dead','Process','Compose'].includes(e.key))?e.key:'other');f.msKeys.push({k:n,t:e.isTrusted===true,f:!!t&&typeof t.matches==='function'&&(t.matches('input, textarea, select')||t.isContentEditable===true),m:[e.ctrlKey?'ctrl':'',e.altKey?'alt':'',e.shiftKey?'shift':'',e.metaKey?'meta':''].filter((x)=>x!=='').join('+'),r:e.repeat===true});f.msKeyTimes.push(Date.now());f.msKeyCodes.push(n==='other'?0:(Number(e.keyCode)||0));if(f.msKeys.length>500){f.msKeys.shift();f.msKeyTimes.shift();f.msKeyCodes.shift();}}},true);window.addEventListener('focusin',()=>{f.msFocusin++;},true);document.addEventListener('click',(e)=>{if(e.target&&e.target.closest&&e.target.closest('$TileSelector'))f.msTileClicks++;},true);return 'installed';})()"
 }
 
 function Get-PageFacts {
@@ -369,7 +370,8 @@ function Get-PageKeyOrigins {
     # Pure (ticket 8.19, DW-267): where each key of the page's recorder came from. `Keys` are the `keys` of Get-PageFacts, `Steps` the
     # { id, at } of every Enter-Step, `Foreground` the { at, owner, appId } of Get-ForegroundTimeline, `MappedCodes` the key codes of input.json.
     # A key's step is the last one entered at or before its time `a` and its owner the last foreground entry at or before it; `unknown` for a key
-    # with no time or nothing before it. Its class is `product` (a navigation name the product swallows, or a code of input.json), `text` (`other`:
+    # with no time or nothing before it. Its class is `product` (a navigation name the product swallows, or a VK code of any device's `keys` in
+    # input.json; the HID usages of `hid` have no browser keyCode and are not compared), `text` (`other`:
     # a typed character) or `device` (any other name, e.g. `AudioVolumeUp`: a key of a device the product never mapped, not the product's own).
     param([object[]]$Keys = @(), [object[]]$Steps = @(), [object[]]$Foreground = @(), [object[]]$MappedCodes = @())
     $nav = @('ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Tab', 'Space', 'Backspace', 'PageUp', 'PageDown', 'Home', 'End')
@@ -427,8 +429,10 @@ function Assert-PageSilent {
     if ($facts.keydown -ne 0) {
         $keys = @(Add-PageKeyTimes -Keys @($facts.keys) -Times @($facts.keyTimes) -Codes @($facts.keyCodes))
         $breakdown = Get-KeysBreakdown -Keys $keys
-        # The origins are a diagnosis: an unreadable log or input.json must not replace the problem itself.
-        $origins = try { Get-PageKeyOrigins -Keys $keys -Steps @($stepStarts.ToArray()) -Foreground @(Get-ForegroundTimeline) -MappedCodes @(Get-MappedKeyCodes) }
+        # The origins are a diagnosis: an unreadable log or input.json loses only its part (the owner, the map), never the step or the problem.
+        $foreground = @(); try { $foreground = @(Get-ForegroundTimeline) } catch { Note "page key origins: no foreground timeline: $($_.Exception.Message)" }
+        $mapped = @(); try { $mapped = @(Get-MappedKeyCodes) } catch { Note "page key origins: no key map of input.json: $($_.Exception.Message)" }
+        $origins = try { Get-PageKeyOrigins -Keys $keys -Steps @($stepStarts.ToArray()) -Foreground $foreground -MappedCodes $mapped }
         catch { Note "page key origins unavailable: $($_.Exception.Message)"; [pscustomobject]@{ text = 'origins unavailable'; hasDevice = $false; groups = @() } }
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-keys'; step = $Step; keydown = $facts.keydown; keys = $keys; breakdown = $breakdown; origins = $origins.groups })
         $note = if ($origins.hasDevice) { "; keys outside the product's key map come from a device, not the product" } else { '' }

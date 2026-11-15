@@ -6,7 +6,8 @@
 .DESCRIPTION
     Waits until the newest evidence folder of a check (named by -EvidencePrefix, created after this tool started) has a `measurements.jsonl`
     record with the given -Stage, waits -DelayMs more, then injects one kind of input, as a device in the user's hand would, and writes what it
-    did and when (UTC) to -Out. It never touches the check's own window and types nothing.
+    did and when (UTC) to -Out. It calls into no window and types nothing, but its input goes where any device's input goes: the
+    keys to the foreground window (the check's browser) and the cursor within the clip the product holds.
 
       -Mode cursor-drift   `mouse_event` +2 px to the right every 10 ms for 1 s (pointer acceleration may make it more): a slow drift such as a
                            gyroscope remote or a mouse at rest. The cursor is left where the drift took it (a check moves it again).
@@ -31,7 +32,7 @@
     `cursor-drift` or `volume-keys`.
 
 .PARAMETER Out
-    Where the JSON of what was done is written. Default: a file in the temp directory.
+    Where the JSON of what was done is written. Default: a file in the temp directory named by the mode and the start time.
 
 .PARAMETER DelayMs
     Wait after the stage appeared, before injecting.
@@ -40,7 +41,7 @@
     How long to wait for the stage.
 
 .EXAMPLE
-    Start-Process powershell -ArgumentList '-NoProfile','-File','tools/inject-foreign-input.ps1','-EvidencePrefix','osk-netflix-evidence-','-Stage','cursor-dpi-awareness','-Mode','cursor-drift'
+    Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','tools/inject-foreign-input.ps1','-EvidencePrefix','osk-netflix-evidence-','-Stage','cursor-dpi-awareness','-Mode','cursor-drift'
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1
 
 .EXAMPLE
@@ -56,7 +57,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Out.Length -eq 0) { $Out = Join-Path ([System.IO.Path]::GetTempPath()) ('inject-foreign-input-' + $Mode + '.json') }
+if ($Out.Length -eq 0) { $Out = Join-Path ([System.IO.Path]::GetTempPath()) ('inject-foreign-input-' + $Mode + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json') }
 
 Add-Type -Namespace ForeignInput -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, System.UIntPtr extra);

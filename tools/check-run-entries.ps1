@@ -31,7 +31,10 @@
     Resolve-CursorLanding of the module (ticket 8.19) runs on synthetic cursor attempts: a cursor at rest and a rounding
     of 1 px are `ok`, a brief move followed by an attempt at rest is `ok`, a fixed offset at rest of 4 px or of 1920 px is
     `mismatch` (the old problem, the threshold stays 3 px and 1 px on an edge), a cursor that never rests and a single
-    attempt at rest that is too far are `moving`.
+    attempt at rest that is too far are `moving`. The measuring loops of step 4 of tools/check-osk-netflix.ps1
+    (Measure-CenterLanding, Measure-EdgeLanding and Get-CursorDrift, taken out of its AST with its `$script:LandingAttempts`)
+    run over stubbed cursor reads: `off` from the first read and `drift` between the two, a retry after a move ending at the
+    first landing, three attempts for a fixed offset, and a push that leaves the window stopping at once as `outside`.
     Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
@@ -306,6 +309,54 @@ foreach ($c in $landingCases) {
     try {
         $landing = Resolve-CursorLanding -Attempts @($c.attempts) -ThresholdPx $c.threshold
         $got = '{0} off={1} still={2} drift={3}' -f $landing.verdict, $landing.off, $landing.still, $landing.maxDrift
+    }
+    catch { $got = 'THROW: ' + $_.Exception.Message }
+    Report -Variant 'cursor' -Name $c.name -Got $got -Expect $c.expect
+}
+
+# The measuring loops of step 4 (ticket 8.19) over stubbed reads of the cursor: each read takes the next point, moves and pushes only count.
+$oskAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'check-osk-netflix.ps1'), [ref]$null, [ref]$null)
+foreach ($name in 'Get-CursorDrift', 'Measure-CenterLanding', 'Measure-EdgeLanding') {
+    $found = @($oskAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))
+    if ($found.Count -ne 1) { Report -Variant 'cursor' -Name "loop-function $name" -Got "$($found.Count) definitions" -Expect '1 definitions'; continue }
+    . ([ScriptBlock]::Create($found[0].Extent.Text))
+}
+$attemptsAssignment = @($oskAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$script:LandingAttempts' }, $true))
+if ($attemptsAssignment.Count -eq 1) { . ([ScriptBlock]::Create($attemptsAssignment[0].Extent.Text)) }
+else { Report -Variant 'cursor' -Name 'loop-attempts' -Got "$($attemptsAssignment.Count) assignments" -Expect '1 assignments' }
+$cursorReads = New-Object System.Collections.Generic.Queue[object]
+$cursorMoves = 0
+function Get-CursorPhysical { $point = $script:cursorReads.Dequeue(); return [pscustomobject]@{ X = $point[0]; Y = $point[1] } }
+function Move-CursorTo { param([int]$X, [int]$Y) $script:cursorMoves++ }
+function Move-CursorBy { param([int]$Dx, [int]$Dy) $script:cursorMoves++ }
+function Set-CursorReads { param([object[]]$Points) $script:cursorReads.Clear(); $script:cursorMoves = 0; foreach ($point in $Points) { $script:cursorReads.Enqueue($point) } }
+$windowRect = [pscustomobject]@{ Left = 0; Top = 0; Right = 200; Bottom = 100 }
+$rightEdge = @{ name = 'right'; dx = 4000; dy = 0 }
+$loopCases = @(
+    @{ name = 'loop-center-at-rest'; kind = 'center'; reads = @(@(100, 100), @(100, 100)); expect = 'ok off=0 attempts=[0/0] moves=1 left=0' },
+    @{ name = 'loop-center-retry-after-a-move'; kind = 'center'; reads = @(@(110, 100), @(112, 100), @(100, 100), @(100, 100)); expect = 'ok off=0 attempts=[10/2 0/0] moves=2 left=0' },
+    @{ name = 'loop-center-fixed-offset'; kind = 'center'; reads = @(@(104, 100), @(104, 100), @(104, 100), @(104, 100), @(104, 100), @(104, 100)); expect = 'mismatch off=4 attempts=[4/0 4/0 4/0] moves=3 left=0' },
+    @{ name = 'loop-center-never-rests'; kind = 'center'; reads = @(@(110, 100), @(120, 100), @(130, 100), @(140, 100), @(150, 100), @(160, 100)); expect = 'moving off=10 attempts=[10/10 30/10 50/10] moves=3 left=0' },
+    @{ name = 'loop-edge-on-the-edge'; kind = 'edge'; reads = @(@(199, 50), @(199, 50)); expect = 'ok off=0 attempts=[0/0] moves=3 left=0 inside=True' },
+    @{ name = 'loop-edge-off-from-the-first-read'; kind = 'edge'; reads = @(@(190, 50), @(199, 50), @(199, 50), @(199, 50)); expect = 'ok off=0 attempts=[9/9 0/0] moves=6 left=0 inside=True' },
+    @{ name = 'loop-edge-fixed-gap'; kind = 'edge'; reads = @(@(150, 50), @(150, 50), @(150, 50), @(150, 50), @(150, 50), @(150, 50)); expect = 'mismatch off=49 attempts=[49/0 49/0 49/0] moves=9 left=0 inside=True' },
+    @{ name = 'loop-edge-outside-stops-at-once'; kind = 'edge'; reads = @(@(250, 50), @(250, 50), @(199, 50), @(199, 50)); expect = 'outside off=51 attempts=[51/0] moves=3 left=2 inside=False' }
+)
+foreach ($c in $loopCases) {
+    try {
+        Set-CursorReads -Points $c.reads
+        if ($c.kind -eq 'center') {
+            $measure = Measure-CenterLanding -X 100 -Y 100
+            $verdict = $measure.landing.verdict
+            $tail = ''
+        }
+        else {
+            $measure = Measure-EdgeLanding -Edge $rightEdge -Rect $windowRect
+            $verdict = $measure.verdict
+            $tail = " inside=$($measure.inside)"
+        }
+        $shape = (@($measure.attempts | ForEach-Object { '{0}/{1}' -f $_.off, $_.drift }) -join ' ')
+        $got = '{0} off={1} attempts=[{2}] moves={3} left={4}{5}' -f $verdict, $measure.landing.off, $shape, $cursorMoves, $cursorReads.Count, $tail
     }
     catch { $got = 'THROW: ' + $_.Exception.Message }
     Report -Variant 'cursor' -Name $c.name -Got $got -Expect $c.expect

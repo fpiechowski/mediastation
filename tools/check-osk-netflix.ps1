@@ -28,7 +28,8 @@
          injected relative moves in four directions leave the cursor on the edge of the window (`GetCursorPos` in the per-monitor context, within 1 px of
          the edge); the absolute move to the center (within 3 px) and each push to an edge (within 1 px) read the cursor twice 80 ms apart with the check
          idle and repeat up to 3 times (ticket 8.19, DW-267): a fixed offset at rest keeps the old problem ("the injected coordinates and GetCursorPos
-         disagree"), a cursor that never rests is the problem "another input source moved the cursor" (a remote or a mouse in a hand), and each attempt is
+         disagree"), no landing and fewer than two attempts at rest is the problem "another input source moved the cursor" (a remote or a mouse in a hand), a push
+         that leaves the window is `outside` (its own problem, no retry), and each attempt is
          in `measurements.jsonl` (`cursor-center`, `cursor-edge-*`: `attempts`, `verdict`); an absolute move over `p` moves the focus (`oskPointerApplied`, no typing), a press alone types nothing and the release types `p`, a click
          on "Usun" deletes it; with the clip lifted by the check, a click above the panel is swallowed (the field keeps its focus) and the clip comes back.
          The foreground, the field, the address and the `oskWindowActivated` count stay. Moving the foreground to a foreign window is step 6c (ticket 8.8: the
@@ -581,7 +582,8 @@ function Measure-CenterLanding {
 
 function Measure-EdgeLanding {
     # Pushes toward one edge, reads twice 80 ms apart; up to 3 attempts, each with its own pushes. `gap` and `drift` come from the two reads, `inside` from
-    # the second (a drift does not take the cursor out of the clip, so a read outside the window is a problem of its own).
+    # the second (a drift does not take the cursor out of the clip, so a read outside the window is a problem of its own). `verdict` is that of
+    # Resolve-CursorLanding, or `outside` when the cursor left the window, so the record never blames a hand for a clip that let the cursor out.
     param($Edge, $Rect)
     $attempts = New-Object System.Collections.Generic.List[object]
     $landing = $null
@@ -599,7 +601,8 @@ function Measure-EdgeLanding {
         $landing = Resolve-CursorLanding -Attempts $attempts.ToArray() -ThresholdPx 1
         if ($landing.verdict -eq 'ok' -or -not $inside) { break }
     }
-    return [pscustomobject]@{ landing = $landing; attempts = $attempts.ToArray(); inside = $inside; at = $at }
+    $verdict = if ($inside) { $landing.verdict } else { 'outside' }
+    return [pscustomobject]@{ landing = $landing; verdict = $verdict; attempts = $attempts.ToArray(); inside = $inside; at = $at }
 }
 
 function Format-LandingAttempts {
@@ -757,8 +760,8 @@ try {
         $at = $edgeMeasure.at
         $inside = $edgeMeasure.inside
         $gap = $landing.off
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-edge-$($edge.name)"; inside = $inside; edgeGapPx = $gap; verdict = $landing.verdict; maxDrift = $landing.maxDrift; attempts = @($edgeMeasure.attempts | ForEach-Object { [ordered]@{ off = $_.off; drift = $_.drift } }) })
-        Note ("pushed {0}: inside {1}, {2} px from the edge ({3}, {4} attempt(s): {5})" -f $edge.name, $inside, $gap, $landing.verdict, @($edgeMeasure.attempts).Count, (Format-LandingAttempts $edgeMeasure.attempts))
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-edge-$($edge.name)"; inside = $inside; edgeGapPx = $gap; verdict = $edgeMeasure.verdict; maxDrift = $landing.maxDrift; attempts = @($edgeMeasure.attempts | ForEach-Object { [ordered]@{ off = $_.off; drift = $_.drift } }) })
+        Note ("pushed {0}: inside {1}, {2} px from the edge ({3}, {4} attempt(s): {5})" -f $edge.name, $inside, $gap, $edgeMeasure.verdict, @($edgeMeasure.attempts).Count, (Format-LandingAttempts $edgeMeasure.attempts))
         if (-not $inside) { Problem "cursor: pushed $($edge.name) the cursor is at $($at.X),$($at.Y), outside the window $($rect.Left),$($rect.Top),$($rect.Right),$($rect.Bottom)" }
         elseif ($landing.verdict -eq 'mismatch') { Problem "cursor: pushed $($edge.name) the cursor stopped $gap px from the edge of the window (DPI spaces of the window and the clip differ?)" }
         elseif ($landing.verdict -eq 'moving') { Problem "cursor: another input source moved the cursor while it was pushed $($edge.name) (largest move $($landing.maxDrift) px between two reads 80 ms apart, $(@($edgeMeasure.attempts).Count) attempts); keep the remote and the mouse at rest" }

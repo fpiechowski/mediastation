@@ -2723,3 +2723,30 @@ severity: low
 reason: Użytkownik: kształt przycisków OSK nie powinien być elipsą, tylko poziomą capsule (zaokrąglone rogi na maksa). Dotyczy wyglądu klawiszy, nie funkcji.
 owner: Sally (UX: DESIGN osk-key) i bmad-build
 status: open
+
+### DW-270: Nowe części rejestratora klawiszy strony (8.19) nie mają testu JS w repo: nazwa klawisza nazwanego, listy `msKeyTimes` i `msKeyCodes`, kod 0 dla `other`.
+origin: niezależny przegląd ticketu 8.19 (sesja Review 8.19, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: tools/check-netflix-dpad/helpers.ps1 (`Install-Recorder`, `Get-PageFacts`); web/page/drivers/netflix/check-recorder.test.ts
+source_spec: epic-osk, ticket 8.19 (Boundaries: `web/page` bez zmian), R7 (prywatność)
+severity: low
+reason: `check-recorder.test.ts` czyta wyrażenie z `helpers.ps1`, ale sprawdza tylko nazwy nawigacji, `Space` i `q` → `other`; nie naciska klawisza nazwanego (`AudioVolumeUp`, `F5`), nie czyta `msKeyTimes`, `msKeyCodes`, `keyTimes`, `keyCodes` ani wspólnego przesunięcia list przy 500. Ticket 8.19 nie mógł zmienić `web/page`, więc dowodem są tymczasowe sondy jsdom (budowa i przegląd, usunięte) i żywy przebieg E2E z `inject-foreign-input.ps1 -Mode volume-keys`. Pomyłka w regule nazw albo zgubiony warunek `n==='other'?0:` (kod wpisanej litery w rekordzie `page-keys`) nie wywróci żadnego testu. Przegląd zawęził regułę (wielka litera na początku; `Dead`, `Process`, `Compose` → `other`); zostaje ligatura układu zaczynająca się wielką literą (np. `Ch`), która wyszłaby jako `k`. Do zrobienia przy najbliższym wpisie, który może zmienić `web/page`: przypadki w `check-recorder.test.ts` dla `AudioVolumeUp`, `F5`, `Unidentified`, `q`, `ą`, `1`, `Dead`, `Process`, `ch` (nazwa, kod, czas), długości trzech list po 501 klawiszach i `keyTimes`/`keyCodes` za licznikiem `msKeydown`; rozważyć listę dozwolonych nazw UI Events zamiast reguły znaków.
+owner: bmad-build (najbliższy wpis zmieniający `web/page`)
+status: open
+
+### DW-271: Krok 4 `check-osk-netflix.ps1`: ruch kursora z innego źródła między ruchem kontroli a pierwszym odczytem, po którym kursor stoi, liczy się jako próba w spoczynku i może dać `mismatch` z dawnym brzmieniem.
+origin: niezależny przegląd ticketu 8.19 (sesja Review 8.19, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: tools/check-osk-netflix.ps1 (`Measure-CenterLanding`, `Measure-EdgeLanding`); tools/MediaStation.Checks.psm1 (`Resolve-CursorLanding`)
+source_spec: epic-osk, ticket 8.19 (decyzja 3: stały rozjazd wymaga ≥ 2 prób w spoczynku), DW-267
+severity: low
+reason: `drift` mierzy tylko 80 ms między dwoma odczytami po ruchu; `off` pochodzi z pierwszego odczytu. Krótki ruch z ręki w 80 ms czekania `Move-CursorTo` (albo po pchnięciach krawędzi), po którym kursor stoi, daje próbę `drift 0` z dużym `off`; dwie takie próby z trzech dają `mismatch` i problem „the injected coordinates and GetCursorPos disagree”, czyli pomyłkę, którą 8.19 usuwa. Rzadkie (dwa ruchy trafione w to samo okno), a każda próba powtarza ruch, więc prawdziwy rozjazd powtarza ten sam `off`. Przy dryfie 1 px między odczytami (szum czujnika) próba nie jest w spoczynku, więc stały rozjazd z szumem daje `moving` (decyzja 2 planu, świadomie). Propozycja: `mismatch` tylko, gdy `off` prób w spoczynku zgadzają się co do piksela progu (rozjazd jest deterministyczny), inaczej `moving`; albo odczyt przed ruchem i wspólny dryf z trzech odczytów. Rejestr przypadków w `tools/check-run-entries.ps1` (`landing-*`, `loop-*`).
+owner: bmad-build
+status: open
+
+### DW-272: `check-netflix-dpad.ps1`: problemy klawiszy strony poza `Assert-PageSilent` (kroki 8, 14 i 16) nie mają rozbicia ani pochodzenia klawiszy z 8.19.
+origin: niezależny przegląd ticketu 8.19 (sesja Review 8.19, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: tools/check-netflix-dpad/steps-08-10-keys-cursor-mouse.ps1:36 (`raw keys`), steps-14-watch-keys.ps1:503 (`watch-keys`), steps-16-17-home-restart.ps1:92 (problemy `the page saw keydown x<n>` bez `Get-KeysBreakdown` i `Get-PageKeyOrigins`)
+source_spec: epic-osk, ticket 8.19 (zakres: krok 11), DW-267
+severity: low
+reason: 8.19 dał krok, właściciela foreground i klasę (`product`, `device`, `text`) tylko problemom `Assert-PageSilent` (`before-search`, `before-fresh-search` w kroku 11, kroki 5-7). Pozostałe miejsca, które liczą keydown strony, nadal podają samą liczbę, więc klawisz głośności z ręki w kroku 8 albo 16 da niewyjaśniony licznik, jak w DW-267. Do zrobienia: wspólny pomocnik, który dopisuje rozbicie i pochodzenie, albo `Assert-PageSilent` w tych miejscach.
+owner: bmad-build
+status: open

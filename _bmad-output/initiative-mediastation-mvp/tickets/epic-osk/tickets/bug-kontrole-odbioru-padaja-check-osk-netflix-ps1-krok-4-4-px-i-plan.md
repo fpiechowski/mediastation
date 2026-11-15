@@ -218,3 +218,50 @@ Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `ad87a0c2fdc3a881
 Rejestrator strony (`msKeyTimes`, `msKeyCodes`, nazwa klawisza nazwanego) działa w przeglądarce: wpisy `keys` mają `k`, `a` i `c` (175, 174). Pierwszy żywy dowód ryzyka z Auto Run Result.
 
 E2E verdict: pass
+
+## Independent review
+
+Sesja Review 8.19 (`bmad-review`, pełny przegląd), 2026-11-15 (auto). Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). Diff gałęzi `ticket/8.19-kontrole-odbioru-padaja-check-osk-netflix-ps1-krok-4` od `8bc2204` (HEAD `e5f150a`), bez pliku planu; `claims` = ten plan (tylko soczewka edge-case), `also_consider` = ryzyko z Auto Run Result (rejestrator bez testu JS). Sekcja „Review Triage Log” powyżej nie była brana jako dowód. Soczewki: adversarial (18), edge-case-hunter (5), verification-gap (6); structure i prose pominięte, bo treść to kod. Razem 29 ustaleń: 17 `patch`, 4 `defer` (DW-270, DW-271, DW-272), 8 `reject`. Część ustaleń to te same problemy z różnych soczewek, co w tabeli zaznaczono jako „jak …”.
+
+| # | Ustalenie | Triage | Powód / poprawka |
+|---|---|---|---|
+| A1 | `drift -eq 0`: drganie 1 px w spoczynku daje `moving` | reject | Decyzja 2 planu: każdy ruch z innego źródła jest problemem. Urządzenie w spoczynku nic nie wysyła; E2E w spoczynku: `maxDrift 0` (`osk-netflix-evidence-20261115-003238`) |
+| A2 | Ruch między ruchem kontroli a 1. odczytem, po którym kursor stoi, daje `drift 0` i duży `off`; dwa takie ruchy dają `mismatch` z dawnym brzmieniem | defer | DW-271 (rzadkie: dwa ruchy w tym samym oknie 80 ms; propozycja: `mismatch` tylko przy zgodnym `off`) |
+| A3 | Chybiona próba w spoczynku, a po niej trafienie, daje `ok` | reject | Od ruchu z A2 nie da się tego odróżnić. Próby są w `cursor-center` / `cursor-edge-*`; clip równy oknu sprawdza osobno 4.1 (`GetClipCursor`) |
+| A4 | Krawędź poza oknem: pętla kończy się po 1 próbie, a rekord ma `verdict moving` | patch | `Measure-EdgeLanding` zwraca `verdict = 'outside'`, gdy kursor wyszedł z okna; rekord i `Note` go używają; przypadek `loop-edge-outside-stops-at-once` |
+| A5 | `moving` idzie przez `Problem` (kod 1), choć „to nie werdykt o produkcie” | reject | Decyzja 2 planu, warunek odbioru w DW-268 |
+| A6 | Klasa pomija `t`, `m`, `f` (syntetyczny F5 to `device`, strzałka z Alt to `product`) | reject | `isTrusted` nie dowodzi źródła (DW-153). `product` dla nazwy nawigacji wskazuje na produkt (bezpieczny kierunek), a modyfikatory i pole są w rozbiciu |
+| A7 | Reguła nazw przepuszcza `Dead`, `Process`, `Compose` i ligaturę `ch` (tekst albo kod znaku wychodzi ze strony) | patch | Nazwa musi zaczynać się wielką literą; `Dead`, `Process` i `Compose` dają `other` z kodem 0; komentarz nad `Install-Recorder`. Zostaje ligatura z wielkiej litery (`Ch`), opisana w DW-270 |
+| A8 | Czas `a` klawiszy `other` (rytm pisania) trafia do `measurements.jsonl` | reject | Czas to nie tekst (R7). Dowody zostają w `%LOCALAPPDATA%` (Never: bez kopiowania do repo), a czas jest potrzebny do kroku klawisza `text` |
+| A9 | Nowe części rejestratora JS bez testu w repo | defer | DW-270 (`web/page` nie mogło się zmienić w 8.19); reguła z A7 sprawdzona sondą jsdom, niżej |
+| A10 | Lista `nav` w trzech miejscach, PowerShell niezwiązany z rejestratorem | patch | Przypadek `keys-nav-lists-agree` (`$nav` z `Get-PageKeyOrigins` = `nav` z `Install-Recorder`, który vitest wiąże z `SWALLOWED_KEYS`) |
+| A11 | Jeden `try` na całe pochodzenie: nieczytelny log gubi też krok i klasę | patch | `Assert-PageSilent`: osobny `try` dla `Get-ForegroundTimeline` i `Get-MappedKeyCodes` (każdy z `Note`); krok i klasa liczą się zawsze |
+| A12 | Prawdziwe `Get-ForegroundTimeline` nigdy nie biegnie w teście | patch | Przypadek `keys-foreground-timeline-from-log`: prawdziwa funkcja (z AST, pod inną nazwą) nad liniami logu `foregroundChanged`, `Get-RunEntries` jako stub (dopisany do `tools/check-self-test-stubs.psd1`) |
+| A13 | Kroki 8, 14 i 16 zgłaszają keydown strony bez rozbicia i pochodzenia | defer | DW-272 (poza zakresem kroku 11) |
+| A14 | Opóźnienie logu przy zmianie foreground: klawisz może dostać poprzedniego właściciela | reject | Opis kroku 11 mówi „owner of the log at that time”; w krokach 9–11 zmian foreground nie ma blisko klawiszy, a okno ochronne dałoby klasę, z którą nikt nic nie robi |
+| A15 | `Get-MappedKeyCodes` pomija `hid`, a kod przeglądarki to nie VK | patch (opis) | Komentarz klasy: `product` = kod VK z `keys` dowolnego urządzenia; użycia HID (`0x000C:0x00CF`) nie mają kodu przeglądarki i nie są porównywane. Zmiana kodu odrzucona |
+| A16 | Nagłówek wstrzykiwacza: „never touches the check's own window”, przykład bez `-ExecutionPolicy Bypass`, wspólny domyślny `-Out` | patch | Nowe brzmienie (wejście idzie do foreground i w clip produktu), `Bypass` w `.EXAMPLE`, domyślny `-Out` z trybem i czasem startu |
+| A17 | Nagłówek mówi, że `moving` to kursor, który nigdy nie stoi; reguła to brak trafienia i mniej niż 2 próby w spoczynku | patch | Nagłówek `check-osk-netflix.ps1` mówi regułę i `outside` |
+| A18 | Brak pola daje `[int]$null = 0`, czyli `ok`; `LandingAttempts = 0` daje `$null` | reject | Próby budują dwie funkcje tego samego pliku ze stałymi polami; `LandingAttempts` (3) i pola pokrywają teraz przypadki `loop-*` z AST |
+| E1 | `hid` nie wchodzi do mapy | patch (opis) | Jak A15 |
+| E2 | Strzałka z klawiatury w ręku to `product` | reject | Jak A6 |
+| E3 | Ligatura ASCII wychodzi jako `k` | patch | Jak A7 (ligatura z małej litery to teraz `other`; z wielkiej opisana w DW-270) |
+| E4 | Twierdzenie „prawdziwy rozjazd zawsze daje `mismatch`” nie trzyma się przy drganiu ≥ 1 px | reject / defer | Drganie: jak A1 (decyzja 2). Ruch przed odczytem: DW-271. W spoczynku bez drgań twierdzenie się trzyma (`landing-mismatch-*`, `loop-*-fixed-*`) |
+| E5 | Twierdzenie z Implementation Notes „Dotychczasowe wyniki rozbicia się nie zmieniają” jest fałszywe w pwsh 7 dla kilku nazw (`Group-Object` sortował) | patch (opis) | Korekta tutaj: w pwsh 7 rozbicie kilku nazw i modyfikatorów ma teraz kolejność pierwszego klawisza, a nie alfabetyczną, jak w 5.1. Żaden odbiorca nie parsuje tej kolejności |
+| V1 | Rejestrator: nazwa, `msKeyTimes`, `msKeyCodes`, kod 0 bez asercji | defer | Jak A9 (DW-270) |
+| V2 | Fallback pochodzenia nie ma przypadku | patch | `keys-origin-foreground-unavailable`, `keys-origin-key-map-unavailable` |
+| V3 | `Get-ForegroundTimeline` tylko jako stub | patch | Jak A12 |
+| V4 | `$stepStarts` z `Enter-Step` bez asercji | patch | `check-dpad-verdict.ps1`: `record-step-starts` (kolejność id, `at` w ms UTC między odczytami zegara) |
+| V5 | Pętle `Measure-CenterLanding` i `Measure-EdgeLanding` bez testu | patch | `check-run-entries.ps1`: 8 przypadków `loop-*` (funkcje i `$script:LandingAttempts` z AST `check-osk-netflix.ps1`, stuby odczytów kursora): spoczynek, ponowienie po ruchu, stały rozjazd, ciągły ruch, krawędź, `off` z 1. odczytu, stała szczelina, `outside` bez ponowienia |
+| V6 | Przypadek modyfikatorów jest alfabetyczny | patch | `keys-modifiers-in-order` (`shift x2, alt x1`, `Escape x2, ArrowDown x1`) |
+
+**Weryfikacja poprawek (UM760, 2026-11-15):**
+- Windows PowerShell 5.1 (`powershell -NoProfile -ExecutionPolicy Bypass -File`) i pwsh 7.7.0 (`pwsh -NoProfile -File`), kod 0 każdy, 0 FAIL: `check-checks-module.ps1` (55 PASS), `check-run-entries.ps1` (82), `check-dpad-verdict.ps1` (58), `check-watch-keys-prompt.ps1` (17), `check-dpad-title-steps.ps1` (29), `check-dpad-login-step.ps1` (13).
+- Parser AST, w obu powłokach 0 błędów: `check-osk-netflix.ps1`, `check-netflix-dpad.ps1`, `check-netflix-dpad/helpers.ps1`, `steps-11-search.ps1`, `inject-foreign-input.ps1`, `check-run-entries.ps1`, `check-dpad-title-steps.ps1`, `check-dpad-verdict.ps1`. `helpers.ps1` ma 583 wiersze, ASCII (limit 600 z `split-files`).
+- Mutacje (przywrócone, `cmp` zgodny): lista `$nav` bez `End` → FAIL `keys-nav-lists-agree`; `$_.owner` zamiast `$_.data.owner` → FAIL `keys-foreground-timeline-from-log`; jeden `try` bez osłony foreground → samotest przerwany wyjątkiem (kod ≠ 0).
+- `web/`: `npm run contracts` kod 0, potem `npm test` kod 0 (52 pliki, 1983 testy, w tym `check-recorder.test.ts`, który czyta `helpers.ps1`).
+- Tymczasowa sonda jsdom poza repo (`%TEMP%\review-8.19-scripts\probe-recorder.cjs`, wyrażenia `Install-Recorder` i `Get-PageFacts` z pliku): `AudioVolumeUp` 175, `F5` 116, `ContextMenu` 93, `Unidentified`, `ArrowRight`, `Space` z nazwą i kodem; `q`, `ą`, `1`, `ch`, `Dead`, `Process`, `Compose` → `other`, kod 0; czas > 0 każdy; po 501+ klawiszach trzy listy po 500. `Ch` → `Ch` (ryzyko resztkowe, DW-270).
+- `dotnet test`: 3644/3644. W pierwszym pełnym przebiegu padł 1 test `MediaStation.App.Tests` (nazwa ucięta w wyjściu), a ponowny przebieg App.Tests dał 63/63; `git diff --stat 8bc2204 -- src/ web/` jest puste, więc to test niestabilny, nie skutek zmiany.
+- Kontrole na żywo (`check-osk-netflix.ps1`, `check-netflix-dpad.ps1`) nie biegły ponownie (brief: jedna sesja naraz na żywej maszynie, E2E już przeszło). Zmiany po E2E dotykają ścieżki problemu (`outside`, osobne `try`), reguły nazw (`Dead`, `Process`, `Compose`, wielka litera) i opisów. Klawisze głośności z E2E (`AudioVolumeUp`, `AudioVolumeDown`) spełniają nową regułę, co potwierdza sonda.
+
+Werdykt przeglądu: done. Poprawki są w commicie tej sesji; odroczone: DW-270, DW-271, DW-272.

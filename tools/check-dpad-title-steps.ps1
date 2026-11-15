@@ -43,6 +43,13 @@
                         a missing list leaves the field out, an `other` key never has a code) and into the `page-keys` record.
       keys-origin-groups-in-order, -ts-forms, -mapped-codes   groups in the order of their first key; the log's `ts` as a DateTime (also
                         read by ConvertFrom-Json, also of an unspecified kind) and as a string; the hex codes of input.json as numbers.
+      keys-origin-foreground-unavailable, -key-map-unavailable   an app log that cannot be read leaves the owner `unknown`, an input.json
+                        that cannot be parsed leaves the classes by name; each says so in a note, and the problem, the step and the
+                        `page-keys` record stay.
+      keys-foreground-timeline-from-log   the real Get-ForegroundTimeline over log lines of `foregroundChanged` (`ts`, `data.owner`,
+                        `data.appId`), with Get-RunEntries stubbed.
+      keys-modifiers-in-order   key names and modifier sets in the order they came, not sorted.
+      keys-nav-lists-agree   the navigation names of Get-PageKeyOrigins are the recorder's `nav` list, the space as `Space`.
       page-silent       no keydown and no entry: no problem and no record.
 
     Exit code 0 only when every case passes, else 1.
@@ -92,7 +99,8 @@ $records = New-Object System.Collections.Generic.List[object]
 $reads = New-Object System.Collections.Generic.Queue[object]
 $readCount = 0
 $facts = $null
-function Note { param([string]$Text) }
+$notes = New-Object System.Collections.Generic.List[string]
+function Note { param([string]$Text) $notes.Add($Text) }
 function Problem { param([string]$Text) $problems.Add($Text) }
 function Add-Jsonl { param($Record) $records.Add($Record) }
 function Get-State {
@@ -104,13 +112,24 @@ function Get-PageFacts { return $script:facts }
 # Page key origins (ticket 8.19): the step times of Enter-Step, the foreground timeline of the app log and input.json, as the real functions read them.
 $stepStarts = New-Object System.Collections.Generic.List[object]
 $timeline = @()
-function Get-ForegroundTimeline { return @($script:timeline) }
+$timelineError = ''
+function Get-ForegroundTimeline { if ($script:timelineError.Length -gt 0) { throw $script:timelineError }; return @($script:timeline) }
+# The real Get-ForegroundTimeline, renamed, over a stub of the module's Get-RunEntries that parses log lines as the module does (ConvertFrom-Json).
+. ([ScriptBlock]::Create(((Get-FunctionText -Path $helpers -Name 'Get-ForegroundTimeline') -replace '^function Get-ForegroundTimeline\b', 'function Get-ForegroundTimelineOfLog')))
+$app = [pscustomobject]@{ Id = 4242 }
+$runLines = @()
+$runEntriesAsked = ''
+function Get-RunEntries {
+    param([int]$ProcessId, [string]$Msg = '')
+    $script:runEntriesAsked = "$ProcessId|$Msg"
+    return @($script:runLines | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $Msg.Length -eq 0 -or $_.msg -ceq $Msg })
+}
 $inputPath = Join-Path ([System.IO.Path]::GetTempPath()) ('dpad-title-steps-input-' + [guid]::NewGuid().ToString('N') + '.json')
 Set-Content -LiteralPath $inputPath -Encoding UTF8 -Value '{"devices":[{"signature":"X","source":"remote","keys":{"0x25":"left","0xB3":"ok"},"hid":{}},{"signature":"*","source":"keyboard","keys":{"0x0D":"ok"}}]}'
 
 function Reset-Case {
     param([object[]]$States = @())
-    $problems.Clear(); $records.Clear(); $reads.Clear(); $script:readCount = 0
+    $problems.Clear(); $records.Clear(); $reads.Clear(); $notes.Clear(); $script:readCount = 0; $script:timelineError = ''
     foreach ($state in $States) { $reads.Enqueue($state) }
 }
 function New-State { param([int]$Rings, $TitleStep = $null, $WalkBroken = $false) return [pscustomobject]@{ ringCount = $Rings; titleStep = $TitleStep; walkBroken = $WalkBroken } }
@@ -283,6 +302,45 @@ $fromUnspecified = ConvertTo-UnixMs ([datetime]::SpecifyKind([datetime]'2026-11-
 Report -Name 'keys-origin-ts-forms' -Ok ($fromString -eq $utcMs -and $fromDate -eq $utcMs -and $fromJson -eq $utcMs -and $fromUnspecified -eq $utcMs) -Detail "string $fromString, date $fromDate, json $fromJson, unspecified $fromUnspecified, want $utcMs"
 $codes = @(Get-MappedKeyCodes)
 Report -Name 'keys-origin-mapped-codes' -Ok (($codes | Sort-Object) -join ',' -ceq '13,37,179') -Detail ($codes -join ',')
+
+# A source of the origins that cannot be read loses only its part: the problem, the step, the class and the `page-keys` record stay.
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground $ownerApp
+$script:timelineError = 'no mediastation-*.jsonl in C:\logs'
+$facts = New-Facts -Keys @((New-Key -K 'AudioVolumeUp' -A 2100 -C 175))
+Assert-PageSilent -Step 'before-search'
+$keysRecord = @($records | Where-Object { $_.stage -ceq 'page-keys' })
+$want = "before-search: the page saw keydown x1 [AudioVolumeUp x1; isTrusted 1; field 0; repeat 0; modifiers none] in step 9 x1 [foreground unknown; device x1]; $device"
+Report -Name 'keys-origin-foreground-unavailable' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want -and $keysRecord.Count -eq 1 -and @($notes | Where-Object { $_ -like 'page key origins: no foreground timeline: no mediastation-*' }).Count -eq 1) -Detail (($problems -join ' | ') + ' / ' + ($notes -join ' | '))
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground $ownerApp
+$goodInput = Get-Content -LiteralPath $inputPath -Raw
+Set-Content -LiteralPath $inputPath -Encoding UTF8 -Value '{"devices":['
+$facts = New-Facts -Keys @((New-Key -K 'ArrowRight' -A 2100 -C 39), (New-Key -K 'MediaPlayPause' -A 2200 -C 179))
+Assert-PageSilent -Step 'before-search'
+Set-Content -LiteralPath $inputPath -Encoding UTF8 -Value $goodInput.TrimEnd()
+$want = "before-search: the page saw keydown x2 [ArrowRight x1, MediaPlayPause x1; isTrusted 2; field 0; repeat 0; modifiers none] in step 9 x2 [foreground app netflix-dpad-check; product x1, device x1]; $device"
+Report -Name 'keys-origin-key-map-unavailable' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want -and @($notes | Where-Object { $_ -like 'page key origins: no key map of input.json: *' }).Count -eq 1) -Detail (($problems -join ' | ') + ' / ' + ($notes -join ' | '))
+
+# The real Get-ForegroundTimeline maps the app's `foregroundChanged` entries (`ts`, `data.owner`, `data.appId`, as OrchestratorLoop writes them).
+$runLines = @(
+    '{"ts":"2026-11-15T10:00:00.250Z","level":"info","src":"app","msg":"foregroundChanged","data":{"owner":"app","appId":"netflix-dpad-check"}}',
+    '{"ts":"2026-11-15T10:00:01.000Z","level":"info","src":"app","msg":"pageScreen","data":{"appId":"netflix-dpad-check"}}',
+    '{"ts":"2026-11-15T10:00:02.500Z","level":"info","src":"app","msg":"foregroundChanged","data":{"owner":"shell","appId":null}}')
+$fromLog = @(Get-ForegroundTimelineOfLog)
+$ok = $runEntriesAsked -ceq '4242|foregroundChanged' -and $fromLog.Count -eq 2 -and $fromLog[0].at -eq $utcMs -and $fromLog[0].owner -ceq 'app' -and $fromLog[0].appId -ceq 'netflix-dpad-check' -and $fromLog[1].at -eq ($utcMs + 2250) -and $fromLog[1].owner -ceq 'shell' -and $fromLog[1].appId -ceq ''
+Report -Name 'keys-foreground-timeline-from-log' -Ok $ok -Detail ("asked $runEntriesAsked, got " + ($fromLog | ConvertTo-Json -Compress))
+
+# Modifier sets in the order they came, not sorted (Group-Object of PowerShell 7 sorts by name).
+$sets = Get-KeysBreakdown -Keys @((New-Key -K 'Escape' -M 'shift'), (New-Key -K 'ArrowDown' -M 'alt'), (New-Key -K 'Escape' -M 'shift'))
+Report -Name 'keys-modifiers-in-order' -Ok ($sets -ceq '[Escape x2, ArrowDown x1; isTrusted 3; field 0; repeat 0; modifiers shift x2, alt x1]') -Detail $sets
+
+# The navigation names of Get-PageKeyOrigins are the recorder's `nav` (pinned to SWALLOWED_KEYS by check-recorder.test.ts), the space as `Space`.
+$recorderNav = [regex]::Match((Get-FunctionText -Path $helpers -Name 'Install-Recorder'), "const nav=\[([^\]]*)\]").Groups[1].Value
+$recorderNames = @([regex]::Matches($recorderNav, "'([^']*)'") | ForEach-Object { if ($_.Groups[1].Value -ceq ' ') { 'Space' } else { $_.Groups[1].Value } })
+$originsNav = [regex]::Match((Get-FunctionText -Path $helpers -Name 'Get-PageKeyOrigins'), '\$nav = @\(([^)]*)\)').Groups[1].Value
+$originsNames = @([regex]::Matches($originsNav, "'([^']*)'") | ForEach-Object { $_.Groups[1].Value })
+Report -Name 'keys-nav-lists-agree' -Ok ($recorderNames.Count -gt 0 -and ($recorderNames -join ',') -ceq ($originsNames -join ',')) -Detail ("recorder $($recorderNames -join ','); origins $($originsNames -join ',')")
 
 Reset-Case
 $facts = New-Facts -Keys @()

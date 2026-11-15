@@ -14,7 +14,8 @@
     removed last step leaves the list short.
     It also checks the shape of the script's list: each entry has a `step` matching `^\d+[a-z]?\d*$`, a non-empty `name`
     and a `dw` matching `^DW-\d+$`, with no step twice; an empty list is allowed. Nothing is started, no Netflix, no app,
-    no log.
+    no log. The case `record-step-starts` (ticket 8.19) checks that each `Enter-Step` adds its id and its time in ms UTC
+    to `$stepStarts`, in order, which step 11 uses to name the step of a stray page key.
 
     Since story 7.31 the script dot-sources its helpers and steps from tools/check-netflix-dpad/, one line per file,
     `. (Join-Path $dpadDir '<name>')`: the helper files at the top level, the step files inside the try, in step order.
@@ -446,6 +447,19 @@ try {
     Report -Name 'record-excluded-passed' -Ok $ok -Detail ("code $($verdict.code), lines [$(@($verdict.excludedLines) -join ' | ')]")
 }
 catch { Report -Name 'record-excluded-passed' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
+# Each Enter-Step adds { id, at } to `$stepStarts`, `at` in ms since the epoch UTC (the clock of the page's Date.now()), which step 11 uses to
+# name the step a stray page key came in (ticket 8.19).
+try {
+    Reset-Recording
+    $before = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    Enter-Step -Id '5' -Title 'carousel'
+    Enter-Step -Id '6' -Title 'held right'
+    $after = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $starts = @($script:stepStarts.ToArray())
+    $ok = $starts.Count -eq 2 -and $starts[0].id -ceq '5' -and $starts[1].id -ceq '6' -and [int64]$starts[0].at -ge $before -and [int64]$starts[0].at -le [int64]$starts[1].at -and [int64]$starts[1].at -le $after
+    Report -Name 'record-step-starts' -Ok $ok -Detail ("before $before, after $after, starts " + ($starts | ConvertTo-Json -Compress))
+}
+catch { Report -Name 'record-step-starts' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
 
 # The end of the run, as the script runs it after `finally`: the step is `end`, and a `-BreakStep` id the run never
 # entered is a counted problem, or only a note when the run stopped as not applicable.
