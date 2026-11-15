@@ -173,3 +173,20 @@ Status: `built`. Stan `Unavailable` zbudowany jak w planie; `Starting → Failed
 - Weryfikacja: `dotnet test` — 3822 zielone (App.Tests i Core.Tests), 0 pominiętych; `npm ci` (lockfile bez zmian), `npm run contracts` (`shell-snapshot.ts` ma `unavailable`), `npm run typecheck` kod 0, `npm test` — 1990 zielone w 52 plikach; `git diff --stat a9f2c5a -- web/page` puste. Kontrola pauzy nie biegła (DW-166, DW-230).
 - `followup_review_recommended: true` (zostawione z planu, niezależny przegląd wymagany przez brief, ścieżka zamknięcia A6). Nazwane niezweryfikowane ryzyko: wiązanie `CompositionRoot` (zbiór z tej samej zmiennej co `BuildHosts`) pilnują tylko testy tekstu źródła; działanie na opublikowanym produkcie sprawdza dopiero etap E2E (ostatnie AC i bramka `check-osk-netflix`/`check-netflix-dpad`). Patche tego przebiegu: 0.
 - Ryzyka resztkowe: stan `Unavailable` nie ma wyjścia z poziomu Shella (zamierzone, AD-10); etap E2E (`fp-e2e`) jeszcze nie biegł, więc zrzuty chipa „Niedostępne” i log od znacznika są do zebrania.
+
+## E2E checks
+
+- Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `6546fdf224a96fdbcb716755abbeba0c1480fab3`. Czas: 2026-11-15, 06:40–06:52 UTC.
+- Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` — kod 0; pierwszy `start` w logu ma `version` `1.0.0+6546fdf…` (potwierdza build z HEAD).
+
+| # | Co dowodzi | Polecenie / akcja | Wynik | Dowód |
+|---|-----------|-------------------|-------|-------|
+| 1 | Ścieżka Orchestratora wspólna z `web` nie ma regresji (kroki 1–17) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1`, kod 0 | pass | `VERDICT PASS`; `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\osk-netflix-evidence-20261115-064133`; ostrzeżenia w przebiegu: tylko `appIconMissing` x1 |
+| 2 | j.w. | `... tools/check-netflix-dpad.ps1`, kod 0 | pass | `VERDICT PASS` (krok 15 „episode prompts”: nie dotyczy, bez `-EpisodePrompts`, jak zawsze); `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\netflix-dpad-evidence-20261115-064506` |
+| 3 | AC 6: kafelek bez hosta w opublikowanym produkcie, `apps.json` bez zmian (`moonlight-pc`, host `alder`), bez `MEDIASTATION_DEV_HARNESS` | `MediaStation.exe` z publish, wstrzyknięte klawisze: Up, Right x2, Down, OK, zrzut, long OK (1200 ms > `longPressMs` 600), zrzut; skrypt poza repo (`%TEMP%\e2e-817-script\run.ps1`, na `MediaStation.Checks.psm1`) | pass | log od znacznika (9 wpisów): dokładnie jeden `appStateChanged` `moonlight-pc` `notRunning→unavailable` `cause: LaunchApp` (info, 06:51:04.914Z, 10 ms po `action ok press`), potem `snapshotPublished` rev 2; `action ok phase long` bez żadnego wpisu Orchestratora; zero `warn`/`error`, `startWithoutHost`, `commandFailed`, `intentIgnored`; brak `starting`/`stopping` dla `moonlight-pc`; `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\e2e-8.17-20261115-065055` (`log-since-marker.jsonl`, `log-run.jsonl`) |
+| 4 | AC 6, widok: chip „Niedostępne” i linia, bez AppMenu | zrzuty obejrzane | pass | `after-ok.png`: chip `block` „Niedostępne”, linia „Jeszcze nie w tej wersji” bez kropki, pierścień na kafelku; `after-long-ok.png`: ten sam obraz, bez AppMenu (te same ścieżki w `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\e2e-8.17-20261115-065055`) |
+| 5 | „Zamknij” wraca od razu | w produkcie nie ma drogi do `CloseApp` z Shella na `unavailable` (AD-10: OK i long OK nic nie wysyłają; `CloseApp` to Intent spoza Shella) | not-applicable | przyczyna w projekcie, nie w kodzie; pokrywają to testy jednostkowe i pętli z planu (`unavailable→notRunning`, 0 komend, bez `stopping`). Zamknięcie aplikacji po scenariuszu: `exit 0` |
+
+Uwagi: `appIconMissing` x3 przy starcie (`netflix.png`, `pc.png` w konfiguracji ALDER/UM760) to znane ostrzeżenia konfiguracji sprzed znacznika, bez związku ze zmianą. Kontrola pauzy nie biegła (DW-166, DW-230). Konfiguracji kafelka nie ruszano; na kafelek Netflix nie wciskano OK; żadnych operacji zasilania i ekranu.
+
+E2E verdict: pass
