@@ -151,3 +151,21 @@ Status: `built`. `followup_review_recommended: false` (przegląd: 0 uwag `high`,
 - Przegląd (4 soczewki): 24 uwagi, 5 `false`, 19 `low`; poprawione 4 (wszystkie `low`), odrzucone 20 z zapisanym powodem w Review Triage Log; brak `defer`.
 - Weryfikacja na UM760: `dotnet build MediaStation.slnx -c Release` 0 ostrzeżeń, 0 błędów; `dotnet test MediaStation.slnx -c Release` 3801 z 3801; `git diff --stat 83a301560713046e0cfdbe15f6d850cddacd2e8b -- web/` puste. Kontrole na żywo i zrzuty (AC 2 i 3, `check-osk-netflix.ps1`, `check-netflix-dpad.ps1`) czekają na etap E2E: nie biegły.
 - Ryzyka: wygląd w skali ekranu UM760 oceni użytkownik w odbiorze epiki; `Viewbox` okna skaluje panel jednolicie, więc kapsuła ma zostać kapsułą, co pokażą zrzuty E2E.
+
+## E2E checks
+
+Maszyna: UM760 (host MEDIASTATION / płyta F7BSI / EliteMini Series). HEAD: `4bd3a72051a23f48663fa71f0f8cd6f9e0ae9b8b`. Czas: 2026-11-15, ok. 05:19-05:30 (czas lokalny). Aplikacja zbudowana z HEAD: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` kod 0.
+
+| Scenariusz | Komenda / działanie | Wynik | Dowód |
+|---|---|---|---|
+| AC 3: `check-osk-netflix.ps1` (kroki 1-17) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | pass, kod 0 | `VERDICT PASS`; krok 8: 11 pokazów, 0 wpisów panelu z `action`, 0 `oskActionApplied` z `kind`/`phase`; warn/error przebiegu: tylko `appIconMissing` x1 (dozwolone); `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\osk-netflix-evidence-20261115-052030` |
+| AC 3: `check-netflix-dpad.ps1` (kroki 1-17) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | pass, kod 0 | `VERDICT PASS`; `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\netflix-dpad-evidence-20261115-052355` |
+| AC 2: `osk-open` (warstwa liter, fokus na `q`) | obejrzany zrzut `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\osk-netflix-evidence-20261115-052030\osk-open.png` | pass | Wszystkie klawisze (litery, „Usuń”, „123”, „Spacja”, „Gotowe”) to pozioma kapsuła: proste boki górny i dolny, półokrągłe końce, bez elipsy. `focus-pill` na `q` (białe wypełnienie) ma ten sam kontur kapsuły; kropki znacznika wariantów (e, o, a, s, l, z, c, n) leżą wewnątrz kapsuły. |
+| AC 2: `osk-symbols` (warstwa „123”) | zrzut `osk-symbols.png` | pass | Cyfry, `@ . _ -`, „Usuń”, „Spacja”, „Gotowe” to kapsuły; `abc` z fokusem (`focus-pill`) to szeroka kapsuła z półokrągłymi końcami, bez odstających rogów. |
+| AC 2: `osk-variants` (rząd wariantów) | zrzut `osk-variants.png` | pass | Wariant `ą` z fokusem to kapsuła; klawisz źródłowy `a` (jaśniejsze wypełnienie) i reszta klawiatury też kapsuły. |
+| AC 3: `git diff --stat 83a3015 -- web/` | wykonane przez build (Implementation Notes) | pass | puste |
+| Kontrola pauzy | `check-netflix-pause.ps1` nie biegła | not-applicable | decyzja briefu i planu (DW-166, DW-230; diff nie dotyka `web/`) |
+
+Zrzuty oceniono wzrokiem; ocena wyglądu w skali ekranu UM760 należy do użytkownika w odbiorze epiki. Żadnych operacji zasilania/ekranu, nic nie wpisano w okna użytkownika, kodu produktu nie zmieniono.
+
+E2E verdict: pass
