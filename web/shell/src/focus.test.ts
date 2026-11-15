@@ -301,7 +301,7 @@ describe('focusRequest i powrót na ostatni kafelek (AD-16)', () => {
 
   it('zmiana stanu kafelka pod fokusem nie przenosi fokusu', () => {
     const state = press(atFirst(apps), apps, 'right');
-    for (const next of ['starting', 'foreground', 'background', 'failed', 'notRunning'] as const) {
+    for (const next of ['starting', 'foreground', 'background', 'failed', 'notRunning', 'unavailable'] as const) {
       const list = apps.map((app) => (app.appId === 'b' ? { ...app, state: next } : app));
       expect(applyFocusRequest(state, snapshot(list, null, 5))).toBe(state);
       expect(applyFocusRequest(state, snapshot(list, { target: 'default', seq: 1 }, 6))).toBe(state);

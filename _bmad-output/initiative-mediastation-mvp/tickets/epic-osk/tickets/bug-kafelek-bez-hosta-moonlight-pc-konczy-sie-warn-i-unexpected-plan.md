@@ -190,3 +190,31 @@ Status: `built`. Stan `Unavailable` zbudowany jak w planie; `Starting → Failed
 Uwagi: `appIconMissing` x3 przy starcie (`netflix.png`, `pc.png` w konfiguracji ALDER/UM760) to znane ostrzeżenia konfiguracji sprzed znacznika, bez związku ze zmianą. Kontrola pauzy nie biegła (DW-166, DW-230). Konfiguracji kafelka nie ruszano; na kafelek Netflix nie wciskano OK; żadnych operacji zasilania i ekranu.
 
 E2E verdict: pass
+
+## Independent review
+
+Review 8.17 (`bmad-review`, pełny: soczewki adversarial, edge-case-hunter, verification-gap; structure/prose nie dotyczą diffu kodu), 2026-11-15 (auto), ran on UM760 (MEDIASTATION / F7BSI / EliteMini Series). Diff `ticket/8.17-…-2` względem `master` (merge base `4159e10`, HEAD przeglądu `c994af8`). Triage niezależny od `## Review Triage Log`; decyzje AD-10/AD-14/AD-16, EXPERIENCE i DESIGN nie otwierane.
+
+**Triage (19 uwag: 2 patch, 3 defer, 14 reject):**
+
+- `[patch]` (Gap 1) `focus.test.ts` „zmiana stanu kafelka pod fokusem nie przenosi fokusu” nie miał `unavailable`, a to dokładnie przepływ OK na kafelku PC — dopisane do listy (test).
+- `[patch]` (Adv 11) `Tile.test.tsx` sprawdzał `block` podciągiem HTML — asercja na cały element chipa z ikoną `block` i etykietą (test).
+- `[defer]` DW-281 (Edge 1) `Orchestrator.TextFocus.cs` odrzuca stany listą zakazanych bez `Unavailable`; dziś nieosiągalne (`For(Web)` zawsze `Browser`), więc bez zmiany kodu produktu.
+- `[defer]` DW-282 (Gap 2, Adv 6, Adv 7) wiązanie zbioru w `CompositionRoot` tylko testem tekstu źródła; potwierdzone E2E na opublikowanym produkcie, fabryka z testem zachowania to refaktoryzacja poza poprawką.
+- `[defer]` DW-283 (Adv 13) brzmienie `RestartApp` w EXPERIENCE vs AD-10 — dokument Sally, nie tej gałęzi.
+- `[reject]` (Adv 1) brak `CloseApp` z Shella na `unavailable` — decyzja AD-10/EXPERIENCE (stan spoczynkowy do restartu aplikacji), nie otwieram.
+- `[reject]` (Adv 2) wejście w `Unavailable` dopiero po OK — AD-14 „Wejście w `Unavailable`”, decyzja.
+- `[reject]` (Adv 3) brak wpisu w logu dla ponownego `LaunchApp`/`RestartApp` — AD-14 i plan („log nie dostaje wpisu”); zmiana poziomów AD-14 to sprawa Winstona, a nie jest potrzebna.
+- `[reject]` (Adv 4, Edge 3) typ bez hosta w `Background`/`Failed` — nieosiągalne: `MissingHostPort` nie daje `AppWindowAttached`, adopcja wymaga hosta, a zbiór jest stały przez cały proces.
+- `[reject]` (Adv 5) zmienny `HashSet` jako `IReadOnlySet` — `HostedTypes` tworzy nowy zbiór na wywołanie, nikt poza Orchestratorem nie trzyma referencji.
+- `[reject]` (Adv 8) `default` w `tileView` bez sprawdzenia wyczerpania i `bridge.ts` bez walidacji `state` — wzorzec sprzed zmiany; Shell i host są publikowane razem, typy generowane ze schematu.
+- `[reject]` (Adv 9) brak sygnału po OK — chip „Niedostępne” i linia pojawiają się w tym samym kroku (DESIGN → Stany kafelka), to jest sygnał.
+- `[reject]` (Adv 10, Edge 2) `CommandFailed(99)`/`TimerElapsed(99)` bez korelacji — w `Unavailable` nie ma żadnej komendy ani terminu, więc innych identyfikatorów być nie może; fakty po `appId` (`AppWindowAttached`, `ProcessExited`, `CdpLost`) są w teście; `PageTextFocusReported` filtruje typ (`moonlight`/`native` ≠ `web`), patrz DW-281.
+- `[reject]` (Adv 12) licznik 5 snapshotów w teście pętli — pętla jest szeregowa, `CloseApp` po `RestartApp`/`LaunchApp` jest barierą; brak snapshotu dla tych dwóch przypina też test jednostkowy `Restart_or_second_launch_in_unavailable_changes_nothing`.
+- `[reject]` (Adv 14) skrypty `tools/` z listą wszystkich stanów — przeszukane: żaden nie waliduje pełnej listy, sprawdzają konkretne przejścia.
+
+**Weryfikacja (UM760, 2026-11-15):**
+- `dotnet test` na HEAD `c994af8` (kod C# patche nie ruszają): 3822 zielone, 0 pominiętych (Core.Tests i App.Tests).
+- `web/`: lockfile bez zmian względem `master` (bez `npm ci`); `npm run contracts` kod 0; `npm run typecheck` kod 0; `npm test` — 1990 zielonych w 52 plikach (po patchach).
+- `git diff --stat 4159e10 -- web/page` puste.
+- Patche zmieniają tylko testy; kod produktu bez zmian, więc E2E (`## E2E checks`, HEAD `6546fdf`) i kontrole na żywo zostają ważne.
