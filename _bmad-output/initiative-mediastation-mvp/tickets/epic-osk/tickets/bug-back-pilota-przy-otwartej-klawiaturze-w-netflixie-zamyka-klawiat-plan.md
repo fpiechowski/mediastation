@@ -3,7 +3,7 @@ title: 'Back pilota przy otwartej klawiaturze w Netflixie zamyka klawiaturę i c
 type: 'bugfix'
 ticket: '21'
 created: '2026-11-15'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '742907b1f964e1b49fe5a86731ee6cade98d57e6'
 route: 'full'
 route_source: 'pinned'
@@ -306,6 +306,30 @@ Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contain
 Gałąź, która na żywo nie wystąpiła: `source=remote` z Consumer 0x0223 (S3). `action=home` w logu żywym pochodzi z kroku 6 `check-osk-netflix` (Home wstrzyknięty jako klawiatura). Brak `ShowShell` po Back sprawdziły same kontrole (`Assert-NoShellAfterBack` w S1, `Close-OskByBack` w S2); oba przeszły, więc po żadnym Back nie było `ShowShell` ani `foreground>background` Netflixa. Obserwacja: w logu S1 `ShowShell` występuje po Home (`exit/home`), jak w R6; żaden nie następuje po `back`.
 
 E2E verdict: pass
+
+### Attempt 3
+
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `6ab9bb7cecabba7916ad129aefbca558c930061c` (końcowy, po niezależnym przeglądzie). Czas: 2026-11-15, przebiegi 12:52-13:03Z. Sesja E2E 8.21 #3. Przed startem: żaden `msedge.exe` z `profiles
+etflix`, port 9224 wolny, `MediaStation.exe` nie biegł; pilot odłożony, mysz w spoczynku.
+
+Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` kod 0.
+
+| Scenariusz | Co dowodzi | Polecenie | Wynik | Dowód |
+|---|---|---|---|---|
+| S1 | AC5 + nowy `Get-ShellAfterOskClose` na żywo: `action` w `oskClosed`, brak `ShowShell` i `foreground>background` po Back, Home `exit`/`home`, `oskWindowActivated` 0 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | pass | kod 0, `VERDICT PASS`; dowody `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261115-125300`; appId `netflix-osk-check`, 13 pokazów; 0 wpisów `action` z klawiszem panelu; `oskWindowActivated` 0 w logu; krok 7 zapisał jawnie, że ścieżka odroczonego przywrócenia kursora nie biegła na żywo (pokrywa ją `dotnet test`, 8.20) |
+| S2 | AC5: `check-netflix-dpad.ps1` kroki 1-17 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | fail | kod 1, `VERDICT FAIL (1 problems)`: krok 14 `watch-keys-held`; dowody `...\logs
+etflix-dpad-evidence-20261115-125709`; `Close-OskByBack` (kroki z OSK) bez uwag: 4 pokazy `netflix-dpad-check`, każdy `reason=back action=back`, bez problemu o shellu |
+| S3 | gałąź `source=remote` (Consumer HID) na żywo | nie biegnie z założenia (kontrola wstrzykuje `source=keyboard`) | not-applicable | pokrywa ją `InputHubOskBackTests` (AC1), odbiór UM760 (DW-285) |
+| S4 | kontrola pauzy | nie biegnie (DW-166, DW-230; bez zmian `web/`) | not-applicable | `git diff --stat 742907b -- web/` puste |
+
+Wpisy `oskClosed` z logu `mediastation-2026-11-15.jsonl` z przebiegów tej próby (12:52-13:03Z): `back/back` x11 (7 w S1 + 4 w S2), `done/done` x1, `exit/home` x4; każdy ma oczekiwane `action`. Skan `Get-ShellAfterOskClose` w S1 (`Assert-NoShellAfterBack`) i w S2 (`Close-OskByBack`) nie zgłosił `ShowShell` ani `foreground>background` po żadnym Back; `ShowShell` występuje tylko po Home (kroki 2-4 i 7 w S1). Gałąź, która na żywo nie wystąpiła: `source=remote` z Consumer 0x0223 (S3).
+
+**fail S2, krok 14:**
+- Oczekiwane: `check-netflix-dpad.ps1` kod 0, kroki 1-17 (jedyne dopuszczone wyłączenie: krok 13, DW-262; ten przeszedł).
+- Zaobserwowane: `13:02:03.471   PROBLEM: watch-keys-held: 10.04 s from t0 after 0 presses, expected within 10`; końcowo `VERDICT FAIL (1 problems)` i `- [14] watch-keys-held: 10.04 s from t0 after 0 presses, expected within 10`. Kroki 1-13 i 15-17 bez problemów.
+- Gdzie prawdopodobnie przyczyna (domysł): niestabilny pomiar czasu kroku 14 w odtwarzaczu (granica 10 s przekroczona o 0,04 s), ta sama rodzina co `watch-keys-held` i `watch-keys-paused-left` z DW (Update 2026-11-14, budowa 8.9: raz czerwony, w powtórzeniu zielony). Zmiana 8.21 nie dotyka `web/`, `InputPolicy` ani odtwarzacza, a krok 14 nie otwiera OSK; w próbie 2 na `f1a6267` ten sam krok przeszedł. Nie powtarzałem przebiegu (brief: raz każda kontrola), więc to nie jest rozstrzygnięte; to decyzja Ticket lead, czy powtórzyć S2 bez zmiany kodu.
+
+E2E verdict: fail
 
 ## Independent review
 
