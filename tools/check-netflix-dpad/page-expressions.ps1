@@ -86,7 +86,7 @@ $StateTemplate = @'
   // `html`. The probe turns those sheets off for this one synchronous hit test and back on in `finally` (nothing renders in between), which is a fix of the
   // measurement, not of the assertion: the ring is still asked to be the top element at its own center.
   const hitAt = (x, y) => {
-    const held = [...document.adoptedStyleSheets].filter((s) => { try { return !s.disabled && [...s.cssRules].some((r) => r.cssText.includes('pointer-events')); } catch (e) { return false; } });
+    const held = [...(document.adoptedStyleSheets || [])].filter((s) => { try { return !s.disabled && [...s.cssRules].some((r) => r.cssText.includes('pointer-events')); } catch (e) { return false; } });
     try {
       held.forEach((s) => { s.disabled = true; });
       return document.elementFromPoint(x, y);

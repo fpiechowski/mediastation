@@ -100,7 +100,7 @@
          outside the window: it is swallowed by the click gate (ticket 8.20, AD-8, R5, R6: `reopen-click-done`: `pageClicks 0`, `focusLost 0`, `closed 0`, `open true`,
          no `oskPointerApplied` that types, deletes or closes). Round "back": the cursor stays over the card, the keyboard opens without a move, the clip engages
          after one arrow key and for 3 s no preview opens and the card has no hover (`reopen-open-back`), then Back leaves the cursor in place. Once, with the
-         keyboard closed, two trusted relative moves on the card (+4, -4 px) wake the page and then a 1 px move every 700 ms for at most 4 s must open the preview
+         keyboard closed, two trusted relative moves on the card (+4, -4 px) wake the page and then a 4 px move every 700 ms (a move below 2 CSS px at a device ratio of 2 reaches the page as no `mousemove`, and the page recomputes `:hover` only on a real move) for at most 4 s must open the preview
          (`preview-control`: `wakeSeen`, `hovered`, `previewOpen`), or the detector is blind; `wakeSeen false` means the sheet swallows the trusted mouse, and the
          run is `blocked` for the ticket (it does not soften the rule). Where the cursor is on the page comes from a calibration with the page's `mousemove` at the
          control point, since the check does not know the CSS origin.
@@ -1818,7 +1818,15 @@ try {
             # or not (`cardUnderCorner` is measured at the corner pixel of the window rectangle, the calibration of this step). The recorder is installed again,
             # because the document of this round is a new one.
             [void](Install-MouseRecorder)
-            $cornerClip = Get-SystemClip
+            # The keyboard opened over a cursor outside its window, so the clip is not on yet (AD-8: it engages only with the cursor inside the narrowed rectangle):
+            # the cursor goes to the middle of the window, over the keys, and the clip engages with an inset of 1..max before it is pushed into the corners.
+            Move-CursorTo -X ($oskRect.Left + [int](($oskRect.Right - $oskRect.Left) / 2)) -Y ($oskRect.Top + [int](($oskRect.Bottom - $oskRect.Top) / 2))
+            Start-Sleep -Milliseconds 400
+            $cornerEngagement = Get-ClipEngagement -Rect $oskRect -MaxInset $oskMaxInset
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'results-corner-engage'; engaged = $cornerEngagement.engaged; insetOneToMax = $cornerEngagement.inset1 })
+            Note ("{0}: the cursor moved into the keyboard window: clip engaged {1}, inset 1..max {2}" -f $label, $cornerEngagement.engaged, $cornerEngagement.inset1)
+            if (-not $cornerEngagement.inset1) { Problem "${label}: the clip did not engage after the cursor moved into the keyboard window (GetClipCursor is $($cornerEngagement.clip.Left),$($cornerEngagement.clip.Top),$($cornerEngagement.clip.Right),$($cornerEngagement.clip.Bottom))" }
+            $cornerClip = $cornerEngagement.clip
             $cornerMovesBase = (Get-MouseSeen).n
             $cardsUnderCorners = 0
             foreach ($corner in @(@{ name = 'up-right'; dx = 4000; dy = -3000 }, @{ name = 'up-left'; dx = -4000; dy = -3000 }, @{ name = 'down-left'; dx = -4000; dy = 3000 }, @{ name = 'down-right'; dx = 4000; dy = 3000 })) {
@@ -1988,27 +1996,35 @@ try {
         # nothing. The two moves reach `window` (`wakeSeen`): when they do not, the sheet swallows the mouse, the run is `blocked` for the ticket and the record says why.
         if ($closing.name -eq 'back' -and $null -ne $calibration -and $null -ne $cursorTarget) {
             [void](Install-MouseRecorder)
+            # Evidence of what the page hears: every `mousemove` with its trust flag and screen point (the last 40), to tell a real move from a synthetic one.
+            [void](Invoke-PageEvaluate -Expression "(()=>{const f=console.info;if(!f.msTrace){f.msTrace=[];window.addEventListener('mousemove',(e)=>{f.msTrace.push([Math.round(performance.now()),e.isTrusted,e.screenX,e.screenY,e.clientX,e.clientY]);if(f.msTrace.length>40)f.msTrace.shift();},true);}return f.msTrace.length;})()")
             $wakeBase = (Get-MouseSeen).n
             Move-CursorBy -Dx 4 -Dy 0
             Start-Sleep -Milliseconds 150
             Move-CursorBy -Dx -4 -Dy 0
             Start-Sleep -Milliseconds 300
             $wakeSeen = ((Get-MouseSeen).n -gt $wakeBase)
+            $wakeFacts = Get-CssPointFacts -X $css.x -Y $css.y
+            $wakeFlags = Get-CursorFlags
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'preview-control-wake'; wakeSeen = $wakeSeen; pointerSheetOn = $wakeFacts.pointerSheetOn; cardHovered = $wakeFacts.cardHovered; previewOpen = $wakeFacts.previewOpen; cursorHandleZero = $wakeFlags.handleZero; trace = (Invoke-PageEvaluate -Expression 'JSON.stringify(console.info.msTrace||[])') })
             $controlWatch = [System.Diagnostics.Stopwatch]::StartNew()
             $controlSign = 1
             $control = $null
             $controlFlags = $null
             do {
                 Start-Sleep -Milliseconds 700
-                Move-CursorBy -Dx $controlSign -Dy 0
+                # A step of 4 px (2 CSS px at a device ratio of 2): a 1 px step is below the resolution of the page's mouse events (evidence of E2E attempt 1, dev #2), so the
+                # page would not recompute `:hover` after the sheet lifted, and the idle clock of 3 s would hide the cursor again before the preview opened.
+                Move-CursorBy -Dx (4 * $controlSign) -Dy 0
                 $controlSign = -$controlSign
                 Start-Sleep -Milliseconds 100
                 $controlAt = Get-CursorPhysical
                 $controlCss = ConvertTo-CssPoint -Calibration $calibration -X $controlAt.X -Y $controlAt.Y
                 $control = Get-CssPointFacts -X $controlCss.x -Y $controlCss.y
                 $controlFlags = Get-CursorFlags
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'preview-control-step'; seconds = [math]::Round($controlWatch.Elapsed.TotalSeconds, 2); x = $controlAt.X; y = $controlAt.Y; pointerSheetOn = $control.pointerSheetOn; cardHovered = $control.cardHovered; previewOpen = $control.previewOpen; cursorHandleZero = $controlFlags.handleZero; hit = $control.hit })
             } until (($control.previewOpen -eq $true -and $control.cardHovered -eq $true) -or $controlWatch.Elapsed.TotalSeconds -ge 4)
-            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'preview-control'; x = $controlAt.X; y = $controlAt.Y; wakeSeen = $wakeSeen; inCard = $control.inCard; hovered = $control.cardHovered; pointerSheetOn = $control.pointerSheetOn; cursorHandleZero = $controlFlags.handleZero; previewOpen = $control.previewOpen; seconds = [math]::Round($controlWatch.Elapsed.TotalSeconds, 1) })
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'preview-control'; x = $controlAt.X; y = $controlAt.Y; wakeSeen = $wakeSeen; inCard = $control.inCard; hovered = $control.cardHovered; pointerSheetOn = $control.pointerSheetOn; cursorHandleZero = $controlFlags.handleZero; previewOpen = $control.previewOpen; seconds = [math]::Round($controlWatch.Elapsed.TotalSeconds, 1); trace = (Invoke-PageEvaluate -Expression 'JSON.stringify(console.info.msTrace||[])') })
             Save-Evidence -Stage 'results-preview-control' -Window $window
             if (-not $wakeSeen) { Problem 'preview-control: BLOCKED (ticket 8.23): the trusted relative moves did not reach window with the sheet on, so the sheet swallows the mouse; the rule is not softened by the build' }
             if ($control.pointerSheetOn -eq $true) { Problem 'preview-control: the sheet with pointer-events none is still on after the trusted moves' }
