@@ -3,7 +3,7 @@ title: 'Po zamknięciu OSK kursor nie uruchamia podglądu pod sobą'
 type: 'bugfix'
 ticket: '15'
 created: '2026-11-15'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '0149ab17a7971e7613d7144a4287c0abb0d46431'
 route: 'full'
 route_source: 'pinned'
@@ -218,3 +218,28 @@ Planning stage (2026-11-15): status `ready-for-dev` (halt after planning). Maszy
 *Weryfikacja (UM760).* `dotnet build MediaStation.slnx -c Release` kod 0, 0 ostrzeżeń; `dotnet test MediaStation.slnx` 3720 z 3720; parser AST `check-osk-netflix.ps1` w `powershell` i `pwsh` 0 błędów; `check-checks-module.ps1` kod 0 w obu; `git diff --stat 0149ab1 -- web/` puste. FAIL nowych przypadków przed regułą i mutacje: Implementation Notes. Krok 7 i obie kontrole żywe: etap E2E (AC3).
 
 *Follow-up review: `followup_review_recommended: false`.* Reguła Finalize liczy tylko wpisy z tego przebiegu triażowane jako patch: jeden `medium` (epoka), zero `high`, więc `false`; wcześniejsze `true` z planowania (decyzja 7) było oceną przed budową. Ryzyka niepotwierdzone, które zostają do E2E i odbioru: (1) wyścig wątków z decyzji 6 (okno chowa się kilka ms przed odsunięciem; krótki ruch Edge nad kartą) potwierdza tylko krok 7 na żywo; (2) `SetCursorPos` w callbacku hooka (jak `ClipCursor` od 8.6) generuje wstrzyknięty ruch, którego zachowania na UM760 nie mierzono; (3) punkt parkingu zakłada nagłówek strony bez kart w rogu monitora, a kontrola parkuje względem okna przeglądarki; (4) stan przywrócenia nie wygasa (kursor spoczywający ±1 px od rogu do następnego `osk` zostałby przeniesiony; przyjęte jako `low`).
+
+## E2E checks
+
+### Attempt 1
+
+- Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `f8af060aece643811577aae297e689d87c5693a2`. Data 2026-11-15, ok. 02:49–02:58 UTC (czas lokalny kontroli).
+- Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, kod 0.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| AC3: krok 7 `check-osk-netflix.ps1` (kursor po „Gotowe” i po Back, `preview-control`) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | **fail** (kod 1, `VERDICT FAIL (1 problems)`) | `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261115-024953` (`measurements.jsonl`, zrzuty), log `%TEMP%\e2e815\osk.log` |
+| AC3, runda „Gotowe” | j.w. | pass (częściowo) | `cursor-before-done` 3048,1924 w oknie OSK, `cardUnder true`; `cursor-after-done` 2,2: `inKeyboard false`, `inCard false`, `previewOpen false`, `cursorFlags 0`; zrzut `results-done-cursor-after.png` |
+| AC3, runda Back + `preview-control` | j.w. | **fail** (nie wykonana) | log: `[7] run aborted: Method invocation failed because [System.Object[]] does not contain a method named 'op_Addition'.` po `injected ok on the search field, results-back`; brak rekordów `cursor-before-back`, `cursor-after-back`, `preview-control` i zrzutu `results-back-cursor-after` |
+| `check-netflix-dpad.ps1` (kroki 1–17) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | pass (kod 0, `VERDICT PASS`) | `%LOCALAPPDATA%\MediaStation\logs\netflix-dpad-evidence-20261115-025259`, log `%TEMP%\e2e815\dpad.log` |
+| `moonlight`/`native` na żywo | — | not-applicable | brak hosta `moonlight` (DW-36), brak kafelka `native`; pokrywa `dotnet test` |
+| `check-netflix-pause.ps1` | — | nie biegnie | DW-166, DW-230; diff nie dotyka `web/` |
+
+Zrzut `results-done-cursor-after.png` nie został obejrzany; kryterium rundy mierzą rekordy liczbowe.
+
+**fail: AC3 (krok 7, runda `back`)**
+- Oczekiwane: rekordy `cursor-before-back` i `cursor-after-back` (kursor poza oknem OSK, `inCard false`, `previewOpen false`), `preview-control` z `previewOpen true`, kod 0.
+- Zaobserwowane: kontrola przerwana błędem skryptu `[System.Object[]] does not contain a method named 'op_Addition'` w kroku 7 zaraz po otwarciu OSK w rundzie `back`; kod 1. Runda „Gotowe” przeszła, więc produkt odsunął kursor do 2,2 (ścieżka Gotowe).
+- Prawdopodobna przyczyna (przypuszczenie): błąd w nowym kodzie kroku 7 w `tools/check-osk-netflix.ps1`, w ścieżce tylko rundy `back` (`Find-CardPointUnder`/`Get-GalleryCardRects`, ok. l. 618–641 i 1457–1461), gdzie wartość tablicowa trafia do dodawania. Nie badano ani nie naprawiano (E2E nie zmienia skryptów). Wyścig wątków z decyzji 6 i kontrola pozytywna pozostają niezmierzone.
+
+E2E verdict: fail
