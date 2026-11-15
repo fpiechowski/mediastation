@@ -3,7 +3,7 @@ title: 'Kursor w dolnych rogach okna klawiatury, poza zaokrąglonym regionem, ur
 type: 'bugfix'
 ticket: '22'
 created: '2026-11-15'
-status: 'built'
+status: 'done'
 baseline_revision: '048c09e7d06b5d06401b4d3ca5cf31f32ef98a71'
 route: 'full'
 route_source: 'pinned'
