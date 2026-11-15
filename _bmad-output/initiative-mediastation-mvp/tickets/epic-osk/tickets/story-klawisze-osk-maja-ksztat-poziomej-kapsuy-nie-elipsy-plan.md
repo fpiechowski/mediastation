@@ -3,7 +3,7 @@ title: "Klawisze OSK mają kształt poziomej kapsuły, nie elipsy"
 type: 'bugfix'
 ticket: 14
 created: '2026-11-15'
-status: 'built'
+status: 'done'
 baseline_revision: '83a301560713046e0cfdbe15f6d850cddacd2e8b'
 route: 'full'
 route_source: 'pinned'
