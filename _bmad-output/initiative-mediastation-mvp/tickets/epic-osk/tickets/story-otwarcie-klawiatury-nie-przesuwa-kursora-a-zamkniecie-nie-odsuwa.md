@@ -58,7 +58,6 @@ Użytkownik chce, żeby otwarcie klawiatury nie przesuwało kursora (dziś trafi
 ## Notes
 
 - Decision (2026-11-15 (auto), Sofia, ran on UM760 MEDIASTATION / F7BSI / EliteMini Series): zastrzeżenie użytkownika (DW-287) przyjęte jako zmiana wymagania R14; R5 i Done when 3 („kursor nie wychodzi poza okno OSK”) są z nim w napięciu i zostają w epice do decyzji Winstona; zapis w Notes epiki.
-- Unknown: Winston (AD-8, AD-9, AD-6), potem Sally tylko jeśli EXPERIENCE (Pointer) się zmienia. Build lead deleguje Winstona przed budową (`fp-orchestrator`, „On a `blocked` handoff”), jego decyzja `(auto)` trafia do `description`, a `unknown` jest zdejmowane z wpisu.
 - Note: DW-277 (odroczenie bez końca) i DW-263 (odsuwanie) mogą po tej zmianie stać się nieaktualne; budowa wpisuje to w `Update` rejestru, bez zamykania ich z góry.
 - Decision (2026-11-15 (auto), Sofia): niezależny przegląd w osobnej sesji przed scaleniem, bo wpis zmienia wspólny stan 8.15, 8.18 i 8.20 (A14 retro).
 - Note: nowe DW z budowy idą od DW-290.
