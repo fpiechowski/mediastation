@@ -3,7 +3,7 @@ title: "Kafelek bez hosta (`moonlight-pc`) kończy się `warn` i `unexpected`, a
 type: 'bugfix'
 ticket: 17
 created: '2026-11-15'
-status: 'built'
+status: 'done'
 baseline_revision: 'a9f2c5af960f90019b4583a07be44810d7080deb'
 route: 'full'
 route_source: 'pinned'
