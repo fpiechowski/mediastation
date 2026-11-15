@@ -450,3 +450,37 @@ Szczegóły `check-osk-netflix.ps1` (rekordy `measurements.jsonl` i wyjście):
 Gałęzie bez przebiegu na żywo (jawnie): zamknięcie przez `Keyboard`, `textFocusLost` i siatkę wyjść (pokrywa `dotnet test`); `moonlight` i `native`; porażka `ClipCursor` i odczytu kursora; prostokąt nieważny (DW-284); ruch pilota `source=remote`. Żywa ścieżka (wstrzyknięty ruch względny i bezwzględny, prawdziwy hook, clip, okno, strona): przeszła. Zamknięcia Gotowe, Back i Home przeszły na żywo.
 
 E2E verdict: pass
+
+## Independent review
+
+Przegląd niezależny (2026-11-15, sesja Review 8.23, `bmad-review`, pełny: soczewki adversarial, edge-case-hunter, verification-gap; równolegle, każda tylko z diffem `master...HEAD` na HEAD `d7d2e60`, plan jako `claims` tylko dla edge-case). Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series, komenda z AGENTS.md). `also_consider`: kontrole na żywo przeszły w dev #1 tylko parser, potem na żywo w E2E. Własna sekcja przeglądu planu (`## Review Triage Log`) nie była podstawą triage.
+
+Wynik: 21 findings (adversarial 14, edge-case 6, verification-gap 1); patch 2, defer 8 (5 wpisów DW-294..DW-298), reject 11.
+
+Triage (2026-11-15 (auto)):
+- `[patch]` gap: `hitAt` w `$StateTemplate` (`page-expressions.ps1`) wyłącza arkusze `pointer-events` na jedno trafienie i przywraca je w `finally`, ale test `check-title-walk` podstawiał `elementFromPoint = () => null` bez arkuszy, więc ani wyłączenie, ani przywrócenie nie było sprawdzone. Dodane dwa testy w `web/page/drivers/netflix/check-title-walk.test.ts`: arkusz najechania wyłączony tylko na czas trafienia i włączony potem, arkusz kursora i arkusz już wyłączony nietknięte, `ringOnTop` true; przywrócenie także przy wyjątku z trafienia. Mutacja (usunięte przywrócenie w `finally`): oba testy FAIL, plik kontroli przywrócony `git checkout`.
+- `[patch]` adversarial: test clipu podmienionego przez inny proces stawiał kursor poza obcym clipem (stan fizycznie niemożliwy), a przypadek realny nie był sprawdzony. Dodany `A_foreign_clip_that_holds_the_cursor_inside_the_window_is_replaced_by_ours_in_the_same_call` (`ClipCursorGateTests.cs`): obcy clip nachodzi na okno, kursor w obu, w tym samym wywołaniu `read`, `clip`, `Current` = okno. Utrwala zachowanie sprzed 8.23 (reguła zaczepu, `ClipCursor` nie rusza kursora, który już jest w środku); zmiana tej reguły należałaby do Winstona.
+- `[defer]` edge-case: `_failing` zostaje `true` po porażce pomiaru i udanym pomiarze bez zaczepu, więc następna porażka nie daje wpisu → DW-294 (z adversarial niżej). Poprawka wymaga osobnych flag porażki pomiaru i `ClipCursor`, a zmiana `src/` wymusza powtórkę E2E dla gałęzi bez żywego przebiegu; skutek tylko w logu.
+- `[defer]` adversarial: `FailApply` pomija wynik `ClipCursor(NULL)` i przy trwałej porażce ponawia `ClipCursor` przy każdym zdarzeniu w oknie → DW-294; kod `FailApply` bez zmian względem `master`.
+- `[defer]` adversarial: kółko z kursorem poza oknem w `osk` przechodzi do strony i przewija wyniki pod klawiaturą → DW-295 (Winston; plan zabrania zmiany `InputPolicy.OnPointer`).
+- `[defer]` adversarial: po zamknięciu drugi zaufany ruch o dowolną odległość budzi arkusze, także drganie żyroskopu → DW-296 (odbiór UM760, Winston, Sally; `source=remote` bez przebiegu na żywo).
+- `[defer]` adversarial ×2: EXPERIENCE → Pointer i A22 nieaktualne po 8.23 (zaczep warunkowy, pierwszy klik po bezruchu tylko budzi) → DW-297 (Sally; plan zabrania edycji EXPERIENCE).
+- `[defer]` edge-case ×2: `cursor-band` nie sprawdza, że kursor stoi w pasie wcięcia (w E2E stał: 224 przy `rect.Left` 224, wcięcie 13), a `reopen-open-back` wymaga zaczepu bez `Test-InRect` w ponownie otwartym oknie → DW-298 (kontrole; przebieg E2E był ważny, a zmiana `tools/check-*` wymusza powtórkę E2E).
+- `[reject]` adversarial + edge-case (claim): zaczepiony clip idzie za oknem bez sprawdzenia punktu i może przesunąć kursor przy zmianie prostokąta lub wcięcia — to jawny wyjątek AD-8 i intent-contract („zaczepiony clip, który maleje z oknem”); okno OSK zmienia prostokąt tylko z rzędem wariantów.
+- `[reject]` adversarial: obcy clip jest nadpisywany zaraz po `Forget`, gdy kursor jest w środku — zachowanie sprzed 8.23 i reguła zaczepu z Design Notes 2; komentarz kodu („engages again only when the cursor is inside”) jest prawdziwy. Teraz utrwalone testem (patch wyżej).
+- `[reject]` edge-case + edge-case (claim): pierwszy klik albo kółko przy ukrytym kursorze trafia w `html`, a podgląd pod nieruchomą myszą zwija się po 3 s — ryzyko przyjęte w AD-8 („Ryzyka przyjęte”); to samo zgłoszenie adversarial z brakiem opisu w EXPERIENCE poszło do DW-297.
+- `[reject]` adversarial: zamknięcie zawsze chowa kursor, także po kliku „Gotowe” myszą — reguła AD-8 i Implementation Notes (ukrycie z trzymanym arkuszem po `osk{false}`), nie usterka budowy.
+- `[reject]` adversarial: klawisz przy kursorze stojącym w oknie zaczepia clip przez `GetCursorPos` — AD-8 wprost („poza callbackiem z `GetCursorPos`”, „przy pierwszym przeliczeniu: zmiana wiersza, klawisz, zdarzenie myszy”); `ClipCursor` nie rusza kursora, a uwięzienie w oknie w `osk` to R5.
+- `[reject]` adversarial: `:not(:root)` nie obejmuje shadow DOM z `pointer-events: auto !important` ani ramek — Design Notes 4, dowód na żywo (`preview-control`, `cursor-after-*` z `cardHovered` false) w E2E próba 2.
+- `[reject]` adversarial: kontrole rozpoznają arkusze runtime po podciągu `pointer-events` — Design Notes 5, opisane w komentarzu kontroli; zachowanie sondy jest teraz pod testem (patch wyżej).
+- `[reject]` adversarial: brak testu przeciw powrotowi `SetCursorPos` — istnieje `The_product_source_never_calls_SetCursorPos_and_does_not_import_it` (`PointerInputTests.cs:466`, AC7), sprawdza kod i `NativeMethods.txt`.
+- `[reject]` adversarial: gałęzie bez żywego przebiegu (żyroskop, `Keyboard`, Moonlight/native) i jeden przebieg kontroli — sekcja `## E2E checks` zapisuje je jawnie, jak wymaga brief ticketu; ryzyko żyroskopu po zamknięciu jest w DW-296.
+
+Weryfikacja po patchach (UM760, na drzewie z patchami):
+- `dotnet build MediaStation.slnx -c Release`: 0 ostrzeżeń. `dotnet test MediaStation.slnx`: 3877 testów (3876 przed przeglądem + 1 nowy), 0 niepowodzeń; filtr `ClipCursorGateTests` 82/82.
+- `web/`: `npm run contracts` kod 0, `npm run typecheck` kod 0, `npm test` (`vitest run`) 52 pliki, 2009 testów (2007 + 2 nowe), 0 niepowodzeń. Mutacja `hitAt` (bez przywrócenia w `finally`): 2 nowe testy FAIL.
+- `tools/check-run-entries.ps1` i `tools/check-checks-module.ps1`: kod 0 w `powershell -NoProfile` i `pwsh -NoProfile`. Parser AST `check-osk-netflix.ps1`, `check-netflix-dpad.ps1`, `check-netflix-dpad/page-expressions.ps1`: 0 błędów w obu.
+- `git grep -n SetCursorPos -- src`: puste (verify AC7).
+- Wcześniej w tej sesji, przed patchami: `dotnet test` 3876/3876, `vitest` 2007/2007 (stan HEAD `d7d2e60`). Pierwsze `npm run contracts` padło na blokadzie pliku `MediaStation.Core.Tests.exe` przez równoległy `dotnet test` tej sesji (MSB3027), powtórzone po nim: kod 0.
+
+Zmienione ścieżki przeglądu: `tests/MediaStation.Core.Tests/ClipCursorGateTests.cs`, `web/page/drivers/netflix/check-title-walk.test.ts` (tylko test), `deferred-work.md`, ten plan. Bez zmian w kodzie produktu `src/`, w kodzie `web/` poza plikiem testu i w `tools/check-*`. Kontroli na żywo i `check-netflix-pause.ps1` nie uruchamiano.

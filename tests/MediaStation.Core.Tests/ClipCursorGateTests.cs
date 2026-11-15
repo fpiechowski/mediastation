@@ -885,6 +885,25 @@ public class ClipCursorGateTests
     }
 
     [Fact]
+    public void A_foreign_clip_that_holds_the_cursor_inside_the_window_is_replaced_by_ours_in_the_same_call()
+    {
+        // The realistic case of a foreign clip (ticket 8.23 review): it confines the cursor, so the cursor stands inside it, and here also inside our window.
+        // The gate forgets its clip and, by the engagement rule, engages again at once; ClipCursor does not move a cursor that is already inside.
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.SystemClip = new ScreenRectangle(0, 0, 80, 150);
+        rig.Cursor = new ScreenPoint(60, 120);
+        rig.Events.Clear();
+
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal(["read", "clip"], rig.Events);
+        Assert.Equal(Rect, rig.Gate.Current);
+        Assert.Equal(Rect, rig.Gate.ClickGate);
+    }
+
+    [Fact]
     public void A_clip_that_failed_to_apply_still_leaves_the_click_gate_the_window_rectangle()
     {
         var rig = new Rig { ApplySucceeds = false };

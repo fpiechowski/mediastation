@@ -2956,3 +2956,48 @@ severity: low (unverified)
 reason: Soczewki adversarial i edge-case. AC5 planu 8.21 ustala 1,5 s, więc przegląd okna nie wydłużył (każdy Back kosztowałby więcej, a w `check-osk-netflix.ps1` jest ich około dziesięciu). `ShowShell` zalogowany później niż 1,5 s po zamknięciu nie zaczerwieni kontroli. Do rozstrzygnięcia: budżet równy terminowi strony plus najdłuższej drodze wykonawcy (odczyt `settings.json`) i `Wait-For` zamiast jednego odczytu.
 owner: bmad-build (kontrole)
 status: open
+
+### DW-294: Rachunek porażek `ClipCursorGate` po 8.23: `_failing` zostaje `true` po udanym pomiarze bez zaczepu, a `FailApply` nie zapisuje wyniku `ClipCursor(NULL)`.
+origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Platform/Input/ClipCursorGate.cs` (`Apply`, gałąź bez zaczepu; `FailApply`, `ReportOnce`)
+source_spec: epic-osk, ticket 8.23 (DW-287), AD-8 („raz na przejście w porażkę”)
+severity: low
+reason: Soczewki edge-case i adversarial. (1) `GetWindowRect` zawodzi (raport, `_failing = true`), potem przychodzi ważny pomiar z kursorem poza oknem: gałąź bez zaczepu wraca bez zerowania `_failing`, więc następna porażka pomiaru albo `ClipCursor` nie da wpisu. Przed 8.23 ważny pomiar zawsze zakładał clip i zerował flagę. Samo zerowanie w tej gałęzi nie wystarczy: po porażce `ClipCursor` kursor wchodzący i wychodzący z okna dawałby wpis przy każdym wejściu, więc poprawka to osobne flagi porażki pomiaru i porażki `ClipCursor`. (2) `FailApply` woła `_apply(null)` i pomija wynik (bez `_releasePending`), a przy trwałej porażce każde zdarzenie myszy w oknie ponawia `ClipCursor` w callbacku hooka; to zachowanie sprzed 8.23 (kod `FailApply` bez zmian). Skutek tylko w logu i w kosztach callbacku, bez ruchu kursora. Nie poprawione w przeglądzie, bo zmiana `src/` wymaga powtórki E2E dla gałęzi, której żywa kontrola nie wywołuje.
+owner: bmad-build
+status: open
+
+### DW-295: W `osk` z kursorem poza oknem klawiatury (teraz zwykły stan po otwarciu) kółko myszy idzie do strony i przewija wyniki pod klawiaturą.
+origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Input/InputPolicy.cs` (`OnPointer`, bramka kliku), `src/MediaStation.App/Platform/Input/ClipCursorGate.cs` (`ClickGate`), AD-8
+source_spec: epic-osk, ticket 8.23 (DW-287), AD-8 („Bramka kliku bez zaczepu”), R5, R6
+severity: low (unverified)
+reason: Soczewka adversarial. Przed 8.23 kursor był przy otwarciu w oknie klawiatury (clip od razu, potem przywrócenie 8.20), więc kółko trafiało w okno. Teraz kursor zostaje poza oknem, bramka kliku połyka tylko wciśnięcie i zwolnienie, a kółko przechodzi; przy arkuszu `pointer-events` cel to `html`, więc przewija się dokument pod klawiaturą. Na żywo nie mierzone (kontrole nie kręcą kółkiem w `osk`). Plan 8.23 zabrania zmiany `InputPolicy.OnPointer`, więc decyzja, czy bramka połyka też kółko poza oknem, należy do Winstona. Punkt odbioru UM760: kółko przy otwartej klawiaturze z kursorem nad wynikami.
+owner: Winston (AD-8: kółko poza oknem w `osk`), potem bmad-build
+status: open
+
+### DW-296: Po zamknięciu klawiatury drugi zaufany `mousemove` z inną pozycją budzi oba arkusze, także drganie żyroskopu o 1 px; najechanie i podgląd karty pod kursorem mogą wtedy ruszyć bez zamiaru użytkownika.
+origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `web/page/runtime/idle-cursor.ts` (`osk(false)`, `moved`, `wake`), AD-8 („Kursor stoi tam, gdzie go zostawiono”), R14
+source_spec: epic-osk, ticket 8.23 (DW-287), R14
+severity: low (unverified)
+reason: Soczewka adversarial. E2E 8.23 dowiodło braku podglądu tylko z myszą w spoczynku (A9, DW-268); ruch pilota `source=remote` jest na liście gałęzi bez przebiegu na żywo. Każda zmiana `screenX/screenY` budzi kursor, więc drżenie żyroskopu G20S przy naciśnięciu Back mogłoby od razu zdjąć arkusz najechania nad kartą, która leżała pod klawiaturą. Do rozstrzygnięcia (Winston, Sally): próg przesunięcia do obudzenia po zamknięciu albo trzymanie arkusza, dopóki kursor nie wyjdzie z dawnego prostokąta klawiatury. Punkt odbioru UM760: zamknięcie Back z pilotem w ręce nad kartą wyników.
+owner: odbiór epiki na UM760 (pilot z żyroskopem), potem Winston i Sally
+status: open
+
+### DW-297: EXPERIENCE → Pointer i A22 mówią wciąż „kursor ograniczony do okna OSK (`ClipCursor`)” bez warunku, a po 8.23 clip zaczepia dopiero z kursorem w oknie, kursor nie jest przesuwany, a pierwszy klik albo kółko po bezruchu tylko budzi kursor.
+origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md` (Pointer, wiersz „Pointer w OSK”, A22); AD-8 („Ryzyka przyjęte”: „EXPERIENCE → Pointer, Sally”)
+source_spec: epic-osk, ticket 8.23 (DW-287), AD-8
+severity: low
+reason: Soczewka adversarial. AD-8 samo odsyła widoczną zmianę dla myszy do EXPERIENCE (Sally), a plan 8.23 zabrania budowie edycji EXPERIENCE. Bez dopisku odbiór UM760 porównuje zachowanie z nieaktualnym opisem.
+owner: Sally (EXPERIENCE → Pointer, A22)
+status: open
+
+### DW-298: Dwie asercje `check-osk-netflix.ps1` nie sprawdzają, gdzie naprawdę stoi kursor: `cursor-band` nie pyta, czy kursor jest w pasie wcięcia, a `reopen-open-back` wymaga zaczepu bez sprawdzenia, że kursor jest w ponownie otwartym oknie.
+origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-osk-netflix.ps1` (krok 4.0 `cursor-band`; runda `back`, `reopen-open-back`)
+source_spec: epic-osk, ticket 8.23, AC2
+severity: low
+reason: Soczewka edge-case. (1) Gdy ruch bezwzględny wyląduje poza prostokątem okna albo za pasem wcięcia, „bez zaczepu” w `cursor-band` przejdzie bez sprawdzenia reguły (fałszywa zieleń) albo da fałszywy zaczep. W E2E 8.23 kursor stał w pasie (224 przy `rect.Left` 224, wcięcie 13), więc przebieg był ważny. (2) Gdy ponownie otwarte okno ma inny prostokąt i punkt karty wypada poza nim, kontrola zgłosi „clip did not engage” mimo poprawnego produktu (fałszywa czerwień). Poprawka: `Problem`, gdy `$bandFirst` nie leży w `[rect.Left, clip.Left)`, i `Test-InRect` przed asercją zaczepu w rundzie `back`. Nie poprawione w przeglądzie, bo zmiana `tools/check-*` wymaga powtórki E2E, a obecny przebieg był ważny.
+owner: bmad-build (kontrole)
+status: open
