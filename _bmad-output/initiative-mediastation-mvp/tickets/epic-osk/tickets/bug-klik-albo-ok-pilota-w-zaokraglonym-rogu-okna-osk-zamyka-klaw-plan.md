@@ -196,3 +196,15 @@ Dev stage (2026-11-15), UM760 (MEDIASTATION / F7BSI / EliteMini Series): status 
 **Etap planowania (wcześniej).**
 
 Planning stage (2026-11-15): status ready-for-dev (halt after planning). Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), HEAD `952ac5e509b07c54c389a2a7277aab01d20b12f3`. Przyczyna z geometrii regionu i kodu (Design Notes): róg prostokąta clipu leży poza zaokrąglonym regionem okna (44 px na UM760), więc klik trafia do Edge i zdejmuje fokus z pola; druga droga z ticketu (driver) odpada w kodzie. Droga: kryteria 1–4 ticketu; bramka hooka połyka klik poza regionem okna (`GetWindowRgn`/`PtInRegion` w App, `PointerStroke.LandsOnWindow` w Core), krok 4.6 `check-osk-netflix.ps1`, AD-8 „Narożniki” jako „Zmiana AD w budowie” (decyzja 4), DW-265 zamknięty. `web/` bez zmian, kontrola pauzy nie biegnie. Bez żywych przebiegów i bez zmian kodu w tym etapie. Niezależny przegląd przed scaleniem: `followup_review_recommended: true`.
+
+## E2E checks
+
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series), 2026-11-15 (dwa przebiegi 01:54-02:03 UTC). HEAD `44fe0b24ed9aed2179b30ef34134cc3d68d88429`. Aplikacja z `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` (kod 0); pierwszy start: `msg=start`, `data.version` = `1.0.0+44fe0b24...` (zgodne z HEAD). `git diff --stat 952ac5e -- web/` puste, więc kontrola pauzy nie biegnie (DW-166, DW-230).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| AC2: klik w 4 rogach clipu OSK nie zamyka klawiatury, nie dociera do strony, pole zostaje; kroki 4.4, 4.5, 4b, brak `oskWindowActivated` | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | pass, kod 0, `VERDICT PASS` | `measurements.jsonl` rekordy `cursor-corner-up-right` (3615,1388), `-up-left` (224,1388), `-down-left` (224,2051), `-down-right` (3615,2051): `reached true`, `pageClicks 0`, `focusLost 0`, `closed 0`, `open true`, `fieldStillFocused true`; zrzut `osk-cursor-corners.png` obejrzany (klawiatura otwarta, pole „zqzq” zachowane); folder `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261115-015412`; ostrzeżenia/błędy przebiegu: tylko `appIconMissing` x1 |
+| AC3: D-pad Netflixa, kroki 1-17 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | pass, kod 0, `VERDICT PASS` | folder `...\netflix-dpad-evidence-20261115-015716`; jedyne „not applicable”: `episode-prompts` (brak `-EpisodePrompts`, opcjonalny); brak czerwonych kroków |
+| Mixed-DPI `HitClipWindow` (wpis `deferred` planu) | — | not-applicable | jeden ekran 3840x2160 przy 200%, skala systemowa = skali monitora; brak drugiego monitora o innej skali |
+
+E2E verdict: pass
