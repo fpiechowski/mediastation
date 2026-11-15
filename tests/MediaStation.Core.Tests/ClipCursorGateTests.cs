@@ -31,7 +31,16 @@ public class ClipCursorGateTests
                     Measured.Add(handle);
                     return State;
                 },
-                () => SystemClip,
+                () =>
+                {
+                    if (SystemClipUnreadableOnce)
+                    {
+                        SystemClipUnreadableOnce = false;
+                        return null;
+                    }
+
+                    return SystemClip;
+                },
                 rectangle =>
                 {
                     Applied.Add(rectangle);
@@ -93,6 +102,9 @@ public class ClipCursorGateTests
         public ClipWindowState? State { get; set; } = Valid(Rect);
 
         public ScreenRectangle? SystemClip { get; set; } = Screen;
+
+        /// <summary>The next read of the system clip fails (<c>GetClipCursor</c> returns <c>false</c>), then the reads work again.</summary>
+        public bool SystemClipUnreadableOnce { get; set; }
 
         /// <summary>What the system keeps of a clip it was given (a window partly outside the screen); <c>null</c> means all of it.</summary>
         public ScreenRectangle? Trim { get; set; }
@@ -199,6 +211,175 @@ public class ClipCursorGateTests
         Assert.Equal(ClipOutcome.Unchanged, second);
         Assert.Equal(ClipOutcome.Unchanged, third);
         Assert.Equal([Rect], rig.Applied);
+    }
+
+    // ── The corner inset of the clip (ticket 8.22, DW-288) ────────────────────
+
+    /// <summary>The window of <see cref="Rect"/> measured with a corner inset, as the Win32 measurement reports it for a window with a rounded region.</summary>
+    private static ClipWindowState Inset(int inset, ScreenRectangle? rectangle = null) =>
+        new(rectangle ?? Rect, Visible: true, Minimized: false, OnMonitor: true, CornerInset: inset);
+
+    [Fact]
+    public void The_clip_is_the_window_rectangle_drawn_in_by_the_corner_inset_and_the_gate_stays_the_window_rectangle()
+    {
+        var rig = new Rig { State = Inset(6) };
+
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal([new ScreenRectangle(16, 26, 104, 214)], rig.Applied);
+        Assert.Equal(Rect, rig.Gate.Current);
+        Assert.Equal(Rect, rig.Gate.ClickGate);
+    }
+
+    [Fact]
+    public void A_narrowed_clip_that_the_system_holds_unchanged_is_not_applied_again()
+    {
+        var rig = new Rig { State = Inset(6) };
+
+        rig.Gate.Apply(Osk());
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Unchanged, outcome);
+        Assert.Single(rig.Applied);
+    }
+
+    [Fact]
+    public void A_narrowed_clip_that_another_process_replaced_is_applied_again()
+    {
+        var rig = new Rig { State = Inset(6) };
+        rig.Gate.Apply(Osk());
+
+        // The system holds the whole window rectangle (the clip of before 8.22) or any other rectangle: it is not the clip this gate applied.
+        rig.SystemClip = Rect;
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal([new ScreenRectangle(16, 26, 104, 214), new ScreenRectangle(16, 26, 104, 214)], rig.Applied);
+    }
+
+    [Fact]
+    public void A_system_clip_that_cannot_be_read_right_after_a_narrowed_clip_still_lets_the_release_free_the_cursor()
+    {
+        // The gate remembers the rectangle it handed to ClipCursor (the narrowed one) when GetClipCursor fails once after it; remembering the window
+        // rectangle would make the release see "another process owns the clip" and leave the physical mouse confined to the keyboard (ticket 8.22).
+        var rig = new Rig { State = Inset(6), SystemClipUnreadableOnce = true };
+        rig.Gate.Apply(Osk());
+
+        rig.Close(Shell());
+
+        Assert.Null(rig.Applied[^1]);
+        Assert.Equal(Screen, rig.SystemClip);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 200, 40, 20)]
+    [InlineData(0, 0, 40, 200, 20)]
+    [InlineData(0, 0, 200, 41, 20)]
+    public void The_narrowed_rectangle_follows_the_inset_only_while_both_sides_keep_a_positive_size(int left, int top, int right, int bottom, int inset)
+    {
+        // One side collapsing is enough to keep the window rectangle: a 40 px tall window cannot be drawn in by 20 px on both sides.
+        var rectangle = new ScreenRectangle(left, top, right, bottom);
+        var narrowed = Inset(inset, rectangle).ClipRectangle;
+
+        Assert.Equal(bottom - top > 2 * inset && right - left > 2 * inset ? new ScreenRectangle(left + inset, top + inset, right - inset, bottom - inset) : rectangle, narrowed);
+    }
+
+    [Fact]
+    public void A_change_of_the_inset_alone_applies_the_clip_again()
+    {
+        var rig = new Rig { State = Inset(6) };
+        rig.Gate.Apply(Osk());
+
+        // The region changed (the variants row) while the rectangle did not: the clip follows the new inset.
+        rig.State = Inset(9);
+        var outcome = rig.Gate.Apply(Osk());
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal([new ScreenRectangle(16, 26, 104, 214), new ScreenRectangle(19, 29, 101, 211)], rig.Applied);
+        Assert.Equal(Rect, rig.Gate.Current);
+
+        // And back to no inset (the region is gone or lags the window): the clip is the rectangle again.
+        rig.State = Inset(0);
+        Assert.Equal(ClipOutcome.Changed, rig.Gate.Apply(Osk()));
+        Assert.Equal(Rect, rig.Applied[^1]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-3)]
+    [InlineData(50)]
+    [InlineData(100)]
+    public void An_inset_that_is_none_or_would_empty_the_rectangle_gives_the_window_rectangle(int inset)
+    {
+        // Rect is 100 px wide: an inset of 50 leaves nothing, so the clip stays the window and the click rule of ticket 8.18 holds the corners.
+        var rig = new Rig { State = Inset(inset) };
+
+        rig.Gate.Apply(Osk());
+
+        Assert.Equal([Rect], rig.Applied);
+        Assert.Equal(Rect, rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_window_that_moves_with_the_same_inset_applies_the_clip_again_at_the_new_place()
+    {
+        var rig = new Rig { State = Inset(6) };
+        rig.Gate.Apply(Osk());
+
+        rig.State = Inset(6, TallRect);
+        Assert.Equal(ClipOutcome.Changed, rig.Gate.Apply(Osk()));
+
+        Assert.Equal(new ScreenRectangle(16, -60, 104, 214), rig.Applied[^1]);
+        Assert.Equal(TallRect, rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_release_after_a_narrowed_clip_releases_and_the_next_clip_is_applied_again()
+    {
+        var rig = new Rig { State = Inset(6) };
+        rig.Gate.Apply(Osk());
+        rig.Close(Shell());
+
+        Assert.Null(rig.Gate.Current);
+        Assert.Null(rig.Applied[^1]);
+
+        rig.Gate.Apply(Osk(epoch: 3));
+        Assert.Equal(new ScreenRectangle(16, 26, 104, 214), rig.Applied[^1]);
+    }
+
+    [Fact]
+    public void The_park_and_the_restore_judge_the_cursor_against_the_window_rectangle_not_the_narrowed_clip()
+    {
+        // The cursor stands in the strip between the window rectangle and the narrowed clip: it is over the keyboard window as far as the rule of the
+        // park is concerned (8.15), and it is put back there (8.20) before ClipCursor draws it in.
+        var rig = new Rig { State = Inset(6), Cursor = new ScreenPoint(12, 22) };
+        rig.Gate.Apply(Osk());
+
+        rig.Close(Web());
+
+        Assert.Equal(["release", "read", "move:2,2"], rig.Events);
+
+        rig.Events.Clear();
+        rig.Gate.Apply(Osk(epoch: 3));
+
+        Assert.Equal(["read", "move:12,22", "clip"], rig.Events);
+        Assert.Equal(new ScreenRectangle(16, 26, 104, 214), rig.Applied[^1]);
+        Assert.Equal(Rect, rig.Gate.Current);
+    }
+
+    [Fact]
+    public void While_the_first_clip_waits_for_the_restore_the_click_gate_is_the_window_rectangle_not_the_narrowed_clip()
+    {
+        var rig = new Rig(deferring: true) { State = Inset(6) };
+        rig.Gate.Apply(Osk());
+        rig.Close(Web());
+        rig.Events.Clear();
+
+        Assert.Equal(ClipOutcome.Unchanged, rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true, eventPoint: Park));
+
+        Assert.Null(rig.Gate.Current);
+        Assert.Equal(Rect, rig.Gate.ClickGate);
     }
 
     // ── Degenerate rectangle (DW-22) ──────────────────────────────────────────
