@@ -3,7 +3,7 @@ title: 'Otwarcie klawiatury nie przesuwa kursora, a zamknięcie nie odsuwa go w 
 type: 'feature'
 ticket: '23'
 created: '2026-11-15'
-status: 'built'
+status: 'done'
 baseline_revision: '5cb3779d3913bfc35addba2a3d78ff7b63752f52'
 route: 'full'
 route_source: 'pinned'
