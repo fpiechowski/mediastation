@@ -313,6 +313,10 @@ components:
     background: '{colors.surface-2}'
     keyStyle: '{components.osk-key}'
     note: 'Rząd wariantów wewnątrz panelu OSK, nad rzędem klawisza źródłowego; fokus na pierwszym wariancie.'
+  osk-hint:
+    textColor: '{colors.text-2}'
+    typography: '{typography.body}'
+    note: 'Wskazówka OSK bez pola (EXPERIENCE → OSK → Klawiatura bez pola; 8.25, 2026-11-15 (auto)): jedna linia „Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.” u góry panelu, w miejscu i o wysokości rzędu wariantów, bez tła, wyrównana do lewej krawędzi pierwszego klawisza, bez fokusu. Okno rośnie o ten rząd jak przy wariantach; otwarty rząd wariantów zajmuje to miejsce do swojego zamknięcia, a pole, które się pojawi, zdejmuje linię. text-2 na surface 9.6:1.'
   appmenu:
     background: '{colors.surface}'
     radius: '{rounded.card}'
@@ -495,7 +499,7 @@ Obrys fokusu przyjmuje promień elementu (`outline-offset: 0`) — w shellu i w 
 | **Card „Do oceny”** (`card-do-oceny`) | 820×288 (focused 940×408), `{rounded.card}`, `{colors.surface}`; QR po lewej; tytuł `{typography.card-title}` max 2 linie, podtytuł (`{colors.text-3}`), podpowiedź (`{colors.text-2}`, 1 linia), przyciski na dole. Ilustracja: [`mockups/key-home-video.html`](mockups/key-home-video.html) | Fokus na przyciskach karty, nie na całej karcie |
 | **QR** (`qr`) | Białe pole ok. 240px (focused ok. 360px), quiet zone ≥ 4 moduły, moduły w pełnych px, ECC L, `{rounded.qr}`, moduły `{colors.qr-ink}` | Statyczny; nigdy nie dostaje fokusu |
 | **Button** (`button`, `button-ghost`) | Pigułka 56px, ikona 24px + etykieta. Primary „Ocenione” (`check`) na `{colors.surface-2}`, tekst `{colors.text}`; ghost „Pomiń” (`close`) na `{colors.surface-2}`, tekst `{colors.text-2}`, bez obrysu | Fokus: `focus-pill` |
-| **OSK** (`osk-panel`, `osk-key`, `osk-variants-row`) | Panel `{colors.surface}` u dołu ekranu; klawisze-pigułki: QWERTY, „Usuń” (`backspace`), „Spacja” (`space_bar`), „123” (panel cyfr i symboli `@ . _ -`), „Gotowe” (`check`); klawisze a c e l n o s z mają znacznik wariantów `{colors.text-3}` w rogu. Ilustracja: [`mockups/key-netflix-search-osk.html`](mockups/key-netflix-search-osk.html) | Fokus: `focus-pill`; kursor żyroskopu przenosi ten sam jedyny fokus. Long OK: rząd wariantów ą ć ę ł ń ó ś ź ż wewnątrz panelu, fokus na pierwszym wariancie. Pole w Netflixie: `input-active` |
+| **OSK** (`osk-panel`, `osk-key`, `osk-variants-row`) | Panel `{colors.surface}` u dołu ekranu; klawisze-pigułki: QWERTY, „Usuń” (`backspace`), „Spacja” (`space_bar`), „123” (panel cyfr i symboli `@ . _ -`), „Gotowe” (`check`); klawisze a c e l n o s z mają znacznik wariantów `{colors.text-3}` w rogu. Ilustracja: [`mockups/key-netflix-search-osk.html`](mockups/key-netflix-search-osk.html) | Fokus: `focus-pill`; kursor żyroskopu przenosi ten sam jedyny fokus. Long OK: rząd wariantów ą ć ę ł ń ó ś ź ż wewnątrz panelu, fokus na pierwszym wariancie. Pole w Netflixie: `input-active`. OSK bez pola: linia `osk-hint` u góry panelu, w miejscu rzędu wariantów (8.25) |
 | **AppMenu** (`appmenu`) | Panel `{colors.surface}`, pozycje jak button: „Uruchom ponownie”, „Zamknij”; scrim pod spodem. Ilustracja: [`mockups/key-home-failed-appmenu.html`](mockups/key-home-failed-appmenu.html) | Pozycja w fokusie: `focus-pill`; przy Failed otwiera się z fokusem na „Uruchom ponownie” |
 | **Empty state** (`empty-state`) | Jedno zdanie `{typography.body}`, `{colors.text-2}`, w pasie kafelków (`{spacing.apps-top}`, od guttera). Ilustracja: [`mockups/key-home-game.html`](mockups/key-home-game.html) (pusta Audio) | Nie fokusowalny; fokus zostaje na zakładce |
 | **Logo** (`logo`) | 48px: ekran rx 9 + play, `currentColor` (`{colors.text}`); wordmark obok, gap 18px | Placeholder |

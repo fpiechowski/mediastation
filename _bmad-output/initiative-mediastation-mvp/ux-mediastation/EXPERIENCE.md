@@ -44,7 +44,7 @@ sources:
 | Home → **Audio** | Zakładka | W MVP pusta: Empty state; aplikacje dojdą przez `apps.json` |
 | Home → **Game** | Zakładka | Jeden kafelek: Moonlight |
 | **AppMenu** (nakładka, tylko `shell`) | Long-press OK na kafelku; OK na kafelku Failed | „Uruchom ponownie”, „Zamknij” (AD-10) |
-| **OSK** (okno nakładki, tryb `osk`) | Automatycznie na `textFocus` w serwisie webowym (Netflix); przycisk Klawiatura w Plexie, w UI Moonlighta i na polu MediaStation (w MVP brak pól) | QWERTY, „Usuń”, „Spacja”, „123”, „Gotowe”, warianty PL |
+| **OSK** (okno nakładki, tryb `osk`) | Automatycznie na `textFocus` w serwisie webowym (Netflix); przycisk Klawiatura zawsze: w Plexie, w UI Moonlighta, w Netflixie z polem i bez pola i na ekranie głównym (od 8.25, Interaction Primitives → OSK → Klawiatura bez pola) | QWERTY, „Usuń”, „Spacja”, „123”, „Gotowe”, warianty PL; bez pola także wskazówka |
 | **Netflix** (zewnętrzny, Edge, tryb `app`) | Kafelek Netflix | Ekrany Netflixa (`profiles\|browse\|modal\|title\|search\|watch\|limit\|error`) z wstrzykniętym fokusem PageRuntime |
 | **Moonlight / Plex** (natywne, tryb `app`) | Kafelek | Własne UI aplikacji; MediaStation tylko uruchamia i chowa |
 | **Ekran błędu konfiguracji** (AD-11) | Błąd `apps.json` / configu przy starcie | Pełnoekranowy komunikat w głosie MediaStation, adresowany do autora |
@@ -61,6 +61,7 @@ Ciepło, na ty, z lekkim humorem — w komunikatach, nie w etykietach. Etykiety 
 | Sekcja | „Do oceny” | decyzja |
 | AppMenu | „Uruchom ponownie” / „Zamknij” | decyzja (AD-10, brief) |
 | OSK | „Gotowe”, „Usuń”, „Spacja”, „123” | decyzja (R12) |
+| OSK bez pola | „Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.” | decyzja (8.25, 2026-11-15 (auto)) |
 | Powitanie | „Dobry wieczór, Eliza” (pora dnia + imię) | decyzja (A1) |
 | Stany kafelka (chip / linia stanu) | Tabela w `DESIGN.md` → Components → Stany kafelka | decyzja (R6) |
 | Podtytuł karty | „Sezon 8 · obejrzany” / „Film · obejrzany” | decyzja (A2, z kanonu) |
@@ -92,7 +93,7 @@ Behawioralne. Wygląd: `DESIGN.md` → Components (te same nazwy komponentów).
 | **Card „Do oceny”** | Fokus stoi na przyciskach karty; Lewo/Prawo przechodzi między przyciskami i kartami. QR nieaktywny. „Ocenione” → `rated`, „Pomiń” → `skipped`; karta znika bez potwierdzenia i bez undo w MVP (kolejka nie usuwa kluczy, więc undo można dodać później bez utraty danych); fokus na sąsiednią kartę po kluczu (prawa, potem lewa, potem kafelki) |
 | **QR** | Nigdy nie dostaje fokusu; payload: minimalny URL wyszukiwarki filmweb.pl z tytułem, bez zewnętrznego skracacza (AD-12). Otwarte: test skanu z 3 m na prawdziwym TV dwoma telefonami — w story „Do oceny” |
 | **Button** | OK = akcja. Bez long-press |
-| **OSK** | Patrz Interaction Primitives → OSK. Znaki trafiają od razu do aplikacji: w Netflixie przez CDP `Input.insertText`, w Plexie, UI Moonlighta i polach MediaStation przez `SendInput` Unicode (AD-9); tekst nie trafia do view-modelu |
+| **OSK** | Patrz Interaction Primitives → OSK. Znaki trafiają od razu do aplikacji: w Netflixie przez CDP `Input.insertText`, w Plexie, UI Moonlighta i polach MediaStation przez `SendInput` Unicode (AD-9); tekst nie trafia do view-modelu. OSK bez pola (przycisk Klawiatura nad stroną bez pola albo nad ekranem głównym) nie wysyła znaków nigdzie i pokazuje wskazówkę `osk-hint` |
 | **AppMenu** | Otwiera się nad kafelkiem; Góra/Dół między pozycjami; OK wykonuje; Back zamyka i wraca na kafelek. Dostępne dla aplikacji uruchomionej lub Failed; na NotRunning i Unavailable long-press nic nie robi. Przy Failed otwiera się z fokusem na „Uruchom ponownie”, w pozostałych stanach z fokusem na pierwszej pozycji |
 | **Empty state** | Jedno zdanie w pasie kafelków; nie fokusowalny — fokus zostaje na zakładce, Dół nic nie robi |
 | **Logo** | Dekoracja, bez fokusu |
@@ -170,6 +171,7 @@ Szczegóły:
 | Czarny ekran z Play po 30 min pauzy | Netflix | OK → `video.play()` |
 | OSK otwarta | Netflix + OSK | Tryb `osk`; fokus systemowy w aplikacji zostaje (NOACTIVATE), ale wizualnie pole ma tylko `input-active` (kursor + linia 2px), a jedyny biały fokus stoi na klawiszu OSK. Ilustracja: [`mockups/key-netflix-search-osk.html`](mockups/key-netflix-search-osk.html) |
 | OSK otwarta | Plex / UI Moonlighta + OSK | Tryb `osk` po przycisku Klawiatura; fokus systemowy zostaje w aplikacji (NOACTIVATE), pole ma własny wskaźnik fokusu aplikacji, a fokus MediaStation stoi na klawiszu OSK. Ten sam panel co nad Netflixem |
+| OSK otwarta bez pola | Netflix albo Home + OSK | Tryb `osk` po przycisku Klawiatura bez pola z fokusem (8.25). Ten sam panel z wskazówką „Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.”; jedyny fokus na klawiszu OSK, ring Netflixa i fokus Shella są w tym czasie schowane. Znaki nigdzie nie trafiają. Szczegóły: Interaction Primitives → OSK → Klawiatura bez pola |
 | Panel dźwięku i napisów otwarty | Netflix (`watch`) | Panel Netflixa nad odtwarzaczem, ring na jednej z jego pozycji. Klawisze: Interaction Primitives → Odtwarzacz Netflixa (`watch`), W1–W10 |
 
 ## Interaction Primitives
@@ -227,25 +229,43 @@ Reguły W1–W10 to kryteria dla drivera Netflixa i PageRuntime; każda jest dec
 | Moonlight | `back=key:Escape` — Back idzie do gry; klawisz Home to jedyne wyjście |
 | Plex / natywne | `back=home` |
 | OSK — rząd wariantów otwarty | Zamyka rząd wariantów, fokus wraca na klawisz bazowy |
-| OSK | Zamyka OSK; w Netflixie fokus PageRuntime na wyniki, w Plexie i UI Moonlighta fokus aplikacji zostaje na polu |
+| OSK | Zamyka OSK; w Netflixie fokus PageRuntime na wyniki, w Plexie i UI Moonlighta fokus aplikacji zostaje na polu. OSK bez pola: fokus wraca tam, gdzie był przed otwarciem (Netflix i ekran główny) |
 | AppMenu | Zamyka menu, fokus na kafelek |
 | Home (shell) | Brak akcji |
 
 **Klawisz Home** — zawsze połykany przez MediaStation, zawsze ratuje: z aplikacji chowa ją (pause, jeśli aplikacja to wspiera → mute → minimize) i pokazuje Home. Z OSK/AppMenu: zamyka nakładkę i pokazuje Home. Działa też przy zerwanym CDP i nad obcym oknem (tylko Home z pilota). Po Alt+Tab na okno MediaStation Home nie jest potrzebny: pilot steruje oknem na wierzchu (State Patterns → Przełączenie okna poza pilotem).
 
-**Pointer** — w `shell` zablokowany. W `osk` dozwolony (żyroskop; override AD-8): kursor przenosi ten sam jedyny fokus, pod wskaźnikiem jest `focus-pill`. Kursor jest ograniczony do okna OSK (`ClipCursor`), a kliknięcie poza OSK jest połykane (AD-8). W `app` wg polityki z `apps.json`: Moonlight i Plex/natywne — dozwolony; Netflix — D-pad.
+**Pointer** — w `shell` zablokowany. W `osk` dozwolony (żyroskop; override AD-8): kursor przenosi ten sam jedyny fokus, pod wskaźnikiem jest `focus-pill`. W `app` wg polityki z `apps.json`: Moonlight i Plex/natywne — dozwolony; Netflix — D-pad. Kursor przy OSK od 8.23 (DW-287, DW-297, AD-8 „Kursor stoi tam, gdzie go zostawiono”; 2026-11-15 (auto)):
+- **Kursor stoi tam, gdzie go zostawiono.** Otwarcie OSK nie przesuwa kursora. Żadne zamknięcie („Gotowe”, Back, Klawiatura, utrata pola, Home) nie odsuwa go w róg ani nigdzie indziej. Odsunięcie w róg z 8.15 użytkownik ocenił jako obejście i już go nie ma.
+- **Ograniczenie od wejścia do okna.** Kursor, który przy otwarciu stoi poza oknem OSK, zostaje tam. Ograniczenie do okna (`ClipCursor`) działa od chwili, gdy kursor wejdzie do okna; kursor, który już w nim stoi, jest ograniczony od razu. Od wejścia kursor nie wychodzi z okna aż do zamknięcia OSK (R5). Kliknięcie poza OSK jest połykane także przed wejściem kursora do okna, również pierwsze po ponownym otwarciu (AD-8).
+- **W Netflixie ukryty kursor nie najeżdża treści.** Kursor jest ukryty od startu strony i po 3 s bezruchu. Ukryty, a przy otwartej OSK zawsze, nie uruchamia najechania na kartach. Podgląd miniaturki nie rusza więc ani przy otwarciu klawiatury nad nią, ani po jej zamknięciu. Zamknięcie OSK chowa kursor.
+- **Mysz w Netflixie** (wyjście awaryjne autora; Eliza ma D-pad). Ruch myszy pokazuje kursor i przywraca najechanie. Po zamknięciu klawiatury robi to dopiero drugi ruch, bo pierwszy tylko ustala punkt odniesienia. Pierwszy klik albo obrót kółka przy ukrytym kursorze tylko go budzi i nie klika treści. Podgląd pod nieruchomą myszą zwija się po 3 s, gdy kursor się schowa. To świadoma cena tej reguły (AD-8, „Ryzyka przyjęte”).
+- Otwarte: kółko przy otwartej OSK z kursorem poza oknem przewija wyniki pod klawiaturą (DW-295, Winston), a drganie żyroskopu po zamknięciu może obudzić najechanie (DW-296, odbiór UM760).
 
 **OSK** — ilustracja: [`mockups/key-netflix-search-osk.html`](mockups/key-netflix-search-osk.html)
-1. Otwiera się automatycznie na `textFocus{active}` w serwisie webowym (np. OK na polu wyszukiwania Netflixa). W Plexie i UI Moonlighta (lista hostów, dialogi) otwiera ją przycisk Klawiatura na pilocie; Eliza najpierw ustawia fokus aplikacji na polu. Ponowne wciśnięcie Klawiatury zamyka OSK. W trakcie sesji streamu Moonlight OSK nie jest wspierana.
+1. Otwiera się automatycznie na `textFocus{active}` w serwisie webowym (np. OK na polu wyszukiwania Netflixa). Przycisk Klawiatura na pilocie otwiera ją zawsze: w Plexie i UI Moonlighta (lista hostów, dialogi; Eliza najpierw ustawia fokus aplikacji na polu), a od 8.25 także w Netflixie bez pola i na ekranie głównym (Klawiatura bez pola, niżej). Ponowne wciśnięcie Klawiatury zamyka OSK. W trakcie sesji streamu Moonlight OSK nie jest wspierana.
 2. Inwentarz klawiszy: QWERTY; „Usuń” (backspace); „Spacja”; „123” (przełącza na panel cyfr i symboli `@ . _ -` i z powrotem); „Gotowe”. Klawisze z wariantami (a c e l n o s z) mają mały znacznik w rogu.
 3. Wybór strzałkami albo kursorem żyroskopu, zatwierdzenie OK. Pole w Netflixie pokazuje kursor tekstowy i linię `input-active`, bez białego ringu.
 4. **Krótki OK (`phase: press`)** wstawia literę. **Długi OK (`phase: long`)** na klawiszu z wariantami otwiera rząd wariantów (np. a → ą, z → ź ż) bez wstawiania litery bazowej, z fokusem na pierwszym wariancie; OK wstawia wariant i zamyka rząd; Back zamyka rząd bez wstawiania.
-5. „Gotowe” lub Back zamyka OSK; w Netflixie fokus PageRuntime przechodzi do wyników, w Plexie i UI Moonlighta fokus aplikacji zostaje na polu.
+5. „Gotowe” lub Back zamyka OSK; w Netflixie fokus PageRuntime przechodzi do wyników, w Plexie i UI Moonlighta fokus aplikacji zostaje na polu. Po OSK bez pola fokus wraca tam, gdzie był przed otwarciem.
 6. Wariant logowania (autor, raz, przy konfiguracji lub po wylogowaniu): panel z `@` i cyframi pod ręką, pole hasła maskowane. Nie jest osobnym journey.
+
+**Klawiatura bez pola** (8.25, DW-286, R8; 2026-11-15 (auto), ran on UM760). Na odbiorze rundy 2 (B14) przycisk Klawiatura bez pola z fokusem nic nie otwierał i służył tylko do zamykania. Użytkownik chce, żeby „otwierał i zamykał klawiaturę zawsze, w każdej sytuacji”. Rozstrzygnięcia:
+- **Przełącznik działa zawsze.** Klawiatura otwiera OSK w każdym trybie i nad każdą aplikacją, a przy otwartej OSK ją zamyka. Dotyczy to Netflixa z polem i bez pola, Plexa i UI Moonlighta (jak dotąd) i ekranu głównego. Panel, fokus startowy, klawisze i zamknięcia (Back, „Gotowe”, Klawiatura, Home) są te same co przy polu.
+- **OSK z polem i bez pola.** OSK ma pole, gdy aplikacja docelowa zgłosiła pole z fokusem (`textFocus`), w chwili otwarcia albo później. Nad Plexem i UI Moonlighta MediaStation nie wie, czy pole ma fokus. Tam OSK działa jak dotąd: znaki idą do okna aplikacji, bez wskazówki, a pole ustawia Eliza przed otwarciem.
+- **Bez pola tekst nie trafia nigdzie.** Litery, „Spacja” i „Usuń” bez pola nic nie zmieniają. Nie czekają w buforze na późniejsze pole i nie idą do strony jako klawisze, które uruchomiłyby skróty Netflixa (np. pauzę). Nie trafiają też do innego okna ani do logu (R7). Panel reaguje na naciśnięcia jak zwykle, więc nie wygląda na zawieszony.
+- **Wskazówka.** OSK bez pola pokazuje nad klawiszami jedną linię: „Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.” (`DESIGN.md` → `osk-hint`). Linia nie jest fokusowalna i znika, gdy pojawi się pole.
+- **Pole, które pojawi się przy otwartej OSK.** Może to być późny autofokus Netflixa albo pole wyszukiwania z punktu niżej. OSK przejmuje je bez zamykania i bez ponownego otwarcia. Wskazówka znika, pole dostaje `input-active`, fokus zostaje na tym samym klawiszu, a następny znak trafia do pola.
+- **Netflix, ekran wyszukiwania (`search`).** Klawiatura bez pola, np. z fokusem na wynikach po „Gotowe”, oddaje fokus polu wyszukiwania z zapytaniem, z kursorem tekstowym na końcu. OSK przejmuje pole jak wyżej, więc Eliza poprawia zapytanie bez wracania D-padem na pole. Na każdym innym ekranie Netflixa OSK otwiera się bez pola: MediaStation nie otwiera wyszukiwania za Elizę i nie zmienia ekranu.
+- **Utrata pola.** OSK, która ma pole, zamyka się po jego utracie jak dotąd, tak jak po „Gotowe” (DW-227). OSK bez pola nie ma czego stracić, więc utrata fokusu na stronie jej nie zamyka. Zamyka ją Eliza (Back, „Gotowe”, Klawiatura, Home) albo wyjście z aplikacji (R6).
+- **Zamknięcie OSK bez pola.** Fokus wraca tam, gdzie był przed otwarciem: ring Netflixa na tę samą kartę, fokus Shella na ten sam element. Przejście na wyniki (J3) dotyczy tylko OSK z polem. Kursor nie zmienia położenia (Pointer).
+- **Ekran główny.** Nad Home OSK otwiera się bez pola, bo w MVP Shell nie ma pól. Na ekranie jest jeden fokus: na czas OSK Shell nie rysuje swojego, a po zamknięciu fokus wraca na ten sam element. Otwarte AppMenu zamyka się przy otwarciu OSK, bo naraz jest tylko jedna nakładka (Information Architecture). Home zamyka OSK i zostaje na ekranie głównym. Wpisać nie ma tu czego, ale przycisk działa wszędzie tak samo, więc nigdy nie wygląda na zepsuty, a wskazówka mówi, dlaczego nic się nie wpisuje. Przyszłe pola Shella dostaną tę samą OSK z polem.
+- **Kolejność, gdyby budowa musiała ciąć zakres.** Najpierw przełącznik, brak tekstu bez pola i jeden fokus, także nad Home. Potem pole wyszukiwania na `search`, na końcu wskazówka. Bez dwóch ostatnich OSK bez pola działa, ale milczy: to stan przejściowy, nie docelowy.
+- **Odrzucone.** Otwieranie wyszukiwania Netflixa z `browse` i innych ekranów: zmienia ekran, o co użytkownik nie prosił, i robi z Klawiatury przycisk „Szukaj”. Bufor znaków do pojawienia się pola: przeczy R2 (bez bufora) i prywatności (R7). Znaki wysyłane do strony jako klawisze: skróty Netflixa i zamknięta lista zaufanych klawiszy (AD-1). Wygaszone klawisze bez pola: panel wyglądałby na zepsuty, a pole może pojawić się w każdej chwili. Klawiatura na Home bez skutku: przeczy słowom „zawsze, w każdej sytuacji”. Samoczynne zamknięcie OSK bez pola po czasie: zamyka ją Eliza.
 
 ## Accessibility Floor
 
-- Wszystko z D-pada: każda akcja osiągalna strzałkami + OK/Back/Home (OSK w Plexie i UI Moonlighta także przyciskiem Klawiatura), na odtwarzaczu Netflixa także napisy i język dźwięku (W1–W10); nic nie wymaga celowania.
+- Wszystko z D-pada: każda akcja osiągalna strzałkami + OK/Back/Home (OSK w Plexie i UI Moonlighta także przyciskiem Klawiatura, który otwiera ją wszędzie), na odtwarzaczu Netflixa także napisy i język dźwięku (W1–W10); nic nie wymaga celowania.
 - Dokładnie jeden fokus, widoczny z 3 m i rozpoznawalny bez koloru (obrys + skala na kafelku; odwrócona pigułka na małych kontrolkach; obrys + ciemna obwódka w Netflixie). Ramka, którą Netflix rysuje wokół swojego panelu na `watch`, nie jest fokusem (W9). Świadomy wyjątek: przy OSK nad Plexem i UI Moonlighta pole aplikacji zachowuje własny wskaźnik fokusu, bo MediaStation go nie rysuje. Kontrast fokusu (non-text) ≥ 3:1 wobec przyległych kolorów, także na jasnym artworku (`DESIGN.md` → Colors).
 - Akcje i treść z fokusem w title-safe 5% (96px / 54px) — overscan TV ich nie utnie.
 - Tekst ≥ 24px; kontrast tekstu ≥ 5.5:1 (`DESIGN.md` → Colors).
@@ -371,8 +391,9 @@ DW-198, 2026-11-11 (auto). Uwaga użytkownika z odbioru epiki 12 (UM760, 2026-11
 | Delta / decyzja | Wartość | Dotyczy |
 |---|---|---|
 | Zakładki Home | Pole kategorii w `apps.json` (`video\|audio\|game`) — brief mówi tylko o kafelkach | AD-16, `apps.json` |
-| Pointer w OSK | `pointer: allowed` w trybie `osk` (żyroskop), kursor ograniczony do okna OSK (`ClipCursor`) — **override AD-8** przyjęty w `change-mediastation` | AD-8, AD-9 |
-| Action `Keyboard` z pilota | W MVP: otwiera OSK w Plexie, UI Moonlighta i na polach shella; w Netflixie OSK nadal otwiera się sama. R10 zastąpione w `change-osk-everywhere-github-update` | AD-8, AD-9 |
+| Pointer w OSK | `pointer: allowed` w trybie `osk` (żyroskop), kursor ograniczony do okna OSK (`ClipCursor`) od wejścia kursora do okna — **override AD-8** przyjęty w `change-mediastation`. Od 8.23 (2026-11-15 (auto)): kursor nie jest przesuwany ani przy otwarciu, ani przy zamknięciu, a w Netflixie strona gasi najechanie przy ukrytym kursorze i przez całe `osk` (Interaction Primitives → Pointer) | AD-6, AD-8, AD-9 |
+| Action `Keyboard` z pilota | Od 8.25 (DW-286, 2026-11-15 (auto)) otwiera OSK zawsze, a w `osk` ją zamyka: w Netflixie z polem i bez pola, w Plexie, UI Moonlighta i na ekranie głównym. W Netflixie OSK nadal otwiera się sama na polu. Wcześniej tylko z polem (R10 zastąpione w `change-osk-everywhere-github-update`) | AD-8, AD-9 |
+| OSK bez pola (8.25, 2026-11-15 (auto)) | Potrzeby UX (Interaction Primitives → OSK → Klawiatura bez pola): (1) panel wie przy pokazaniu, czy OSK ma pole, i dowiaduje się o zmianie w trakcie pokazu, bez widocznego zamknięcia; (2) znaki bez pola nie trafiają do `TextSink` ani do logu; (3) `textFocus{active:true}` aplikacji docelowej przy OSK bez pola daje OSK pole, a `textFocus{active:false}` zamyka tylko OSK z polem (DW-227); (4) nad ekranem głównym cel bez pola, a Shell na czas OSK chowa swój fokus i zamyka AppMenu; (5) Netflix `search`: przy OSK bez pola strona oddaje fokus polu wyszukiwania, na innych ekranach nic; (6) zamknięcie OSK bez pola nie przenosi ringu na wyniki. Reprezentację i wiersz tabeli rozstrzyga Winston (wpis 25) | AD-6, AD-7, AD-8, AD-9, AD-16 |
 | Przycisk aktualizacji | Snapshot `update{available, version, phase}`, Intent `InstallUpdate`. `<wersja>` w copy to semver bez prefiksu „v” (np. 1.4.0) | AD-17 |
 | Komunikat po rollbacku | Snapshot musi nieść informację o rollbacku z wersją, która nie wystartowała (np. `update.rolledBack{ version }`), przekazaną przez `--supervise` przy starcie poprzedniej wersji. **Do dopisania w AD-17** | AD-17 |
 | OK na kafelku Failed | Shell otwiera AppMenu z fokusem na „Uruchom ponownie”; stan otwartego AppMenu trzyma Shell jako efemeryczny stan nawigacji, bez Intentu `OpenAppMenu`. Pozycje menu → Intents `RestartApp` i `CloseApp`. Home w trybie `shell` dociera do Shell jako Action i zamyka nakładkę | AD-8, AD-10, AD-16 |
@@ -424,7 +445,7 @@ Założenia z rundy triage „Dokończ” (A1–A26) i rozstrzygnięcia Reviewer
 | A19 | AppMenu: panel nad kafelkiem, `{rounded.card}` | DESIGN → `appmenu`, Shapes, Components |
 | A20 | Config error: pełny ekran na `ground`, logo, bez akcji; po poprawce configu restart | DESIGN → `config-error`; EXPERIENCE → Component Patterns |
 | A21 | W Netflixie brak pointera, tylko D-pad | EXPERIENCE → Interaction Primitives → Pointer |
-| A22 | Kursor żyroskopu w OSK przenosi jedyny fokus (`focus-pill` pod wskaźnikiem); kursor ograniczony do okna OSK (`ClipCursor`, AD-8) | DESIGN → Components (OSK); EXPERIENCE → Pointer |
+| A22 | Kursor żyroskopu w OSK przenosi jedyny fokus (`focus-pill` pod wskaźnikiem); kursor ograniczony do okna OSK (`ClipCursor`, AD-8) od wejścia do okna i nieprzesuwany przy otwarciu ani zamknięciu (8.23, 2026-11-15 (auto)) | DESIGN → Components (OSK); EXPERIENCE → Pointer |
 | A23 | Wylogowany Netflix: ekran as-is, klawisz Home ratuje, sprawa autora | EXPERIENCE → State Patterns → Powierzchnie |
 | A24 | Tytuł karty max 2 linie (ellipsis), podpowiedź 1 linia | DESIGN → `card-do-oceny`, Typography, Components |
 | A25 | Kropka na zakładce bez tekstu = świadomy wyjątek floor (tekst stoi na kafelku) | DESIGN → Components (Tab); EXPERIENCE → Tab, Accessibility Floor |

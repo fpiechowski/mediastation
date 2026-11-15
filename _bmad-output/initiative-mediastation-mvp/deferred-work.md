@@ -2890,6 +2890,7 @@ severity: medium (zmiana wymagania, nie regresja: B14 przeszedł skrypt zgodnie 
 reason: Skrypt B14 zaliczył zgodnie z kontraktem R8 (F2 bez pola nic nie otwiera: `oskIgnored` `noTextFocus` x1; F2 przy otwartej klawiaturze zamyka: `oskClosed` `reason=keyboard` x1). Użytkownik uważa to za wadę, dosłownie: „Przycisk klawiatura powinien otwierać klawiaturę bez względu na to, czy jesteśmy focusem na polu tekstowym - on powinien ją otwierać i zamykać zawsze w każdej sytuacji. Aktualnie widzę że służy tylko do zamykania.” Wiersz B14 zapisany z `user: fail` obok zielonego skryptu. Decyzja o zmianie R8 (co robi przycisk bez pola: otwiera klawiaturę nad czym?) należy do Sofii i Sally.
 owner: Sofia (zmiana wymagania R8), Sally (EXPERIENCE), potem bmad-build
 status: open
+Update 2026-11-15 (auto), Sally, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): EXPERIENCE zapisane (Interaction Primitives → OSK → „Klawiatura bez pola”, State Patterns, Back, Handoff; DESIGN `osk-hint`; decyzje w `description` wpisu 25). Klawiatura otwiera i zamyka OSK zawsze, także nad stroną bez pola i nad ekranem głównym. Bez pola tekst nie trafia nigdzie, a panel pokazuje wskazówkę. Pole, które pojawi się przy otwartej OSK, OSK przejmuje bez zamykania, a na Netflixie `search` Klawiatura oddaje fokus polu wyszukiwania. `textFocusLost` (DW-227) zamyka tylko OSK z polem. Dalej Winston (AD-8 wiersz `Keyboard`, AD-7, AD-9), potem budowa 8.25.
 
 ### DW-287: Przy otwieraniu klawiatury kursor skacze w okno klawiatury (nad miniaturkę wyników, która zaczyna grać); użytkownik chce, żeby kursor w ogóle nie zmieniał położenia, a odsunięcie w lewy górny róg po zamknięciu ocenia jako obejście.
 origin: odbiór epic-osk runda 2 na UM760, część 2 (po wierszach B12 i B13) i B16–B22 (2026-11-15, HEAD 776bb05), uwaga użytkownika, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2991,7 +2992,8 @@ source_spec: epic-osk, ticket 8.23 (DW-287), AD-8
 severity: low
 reason: Soczewka adversarial. AD-8 samo odsyła widoczną zmianę dla myszy do EXPERIENCE (Sally), a plan 8.23 zabrania budowie edycji EXPERIENCE. Bez dopisku odbiór UM760 porównuje zachowanie z nieaktualnym opisem.
 owner: Sally (EXPERIENCE → Pointer, A22)
-status: open
+status: done 2026-11-15
+Update 2026-11-15 (auto), Sally, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): EXPERIENCE → Pointer, wiersz Handoff „Pointer w OSK” i A22 opisują stan po 8.23. Kursor nie jest przesuwany przy otwarciu ani zamknięciu, a clip działa od wejścia kursora do okna. Klik poza oknem jest połykany także przed wejściem. W Netflixie ukryty kursor i otwarta OSK nie najeżdżają treści. Dla myszy pierwszy klik albo kółko przy ukrytym kursorze tylko go budzi, po zamknięciu klawiatury najechanie wraca od drugiego ruchu, a podgląd pod nieruchomą myszą zwija się po 3 s. DW-295 i DW-296 są wymienione tam jako otwarte.
 
 ### DW-298: Dwie asercje `check-osk-netflix.ps1` nie sprawdzają, gdzie naprawdę stoi kursor: `cursor-band` nie pyta, czy kursor jest w pasie wcięcia, a `reopen-open-back` wymaga zaczepu bez sprawdzenia, że kursor jest w ponownie otwartym oknie.
 origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
