@@ -38,7 +38,14 @@ public class OskWindowCornerHoverTests
                     Applied = clip;
                     return true;
                 },
-                isManaged: () => true);
+                isManaged: () => true,
+
+                // The clip engages with the cursor inside the window (ticket 8.23); the default read would take the real cursor of the machine.
+                readCursor: () =>
+                {
+                    var rectangle = Rectangle(window);
+                    return new ScreenPoint((rectangle.Left + rectangle.Right) / 2, (rectangle.Top + rectangle.Bottom) / 2);
+                });
             Pointer.SyncClip();
         }
 

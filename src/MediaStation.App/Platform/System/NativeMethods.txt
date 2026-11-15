@@ -127,8 +127,6 @@ CreateRoundRectRgn
 SetWindowRgn
 GetClipCursor
 GetCursorPos
-SetCursorPos
-GetMonitorInfo
 MonitorFromRect
 MONITOR_FROM_FLAGS
 SetThreadDpiAwarenessContext

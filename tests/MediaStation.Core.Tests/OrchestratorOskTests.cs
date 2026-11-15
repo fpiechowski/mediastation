@@ -445,7 +445,7 @@ public class OrchestratorOskTests
         Assert.Equal(OskReasons.ShellNoTextFocus, result.Osk!.Reason);
     }
 
-    // ── Parking the cursor after the keyboard closes (ticket 8.15, AD-8, R14) ──
+    // ── The row a closed keyboard ends in; the cursor is not moved (ticket 8.15, superseded by 8.23, AD-8, R14) ──
 
     public static TheoryData<string> WebClosings => ["done", "back", "keyboard", "textFocusLost", "home"];
 
@@ -468,49 +468,48 @@ public class OrchestratorOskTests
 
     [Theory]
     [MemberData(nameof(WebClosings))]
-    public void Every_close_of_the_keyboard_over_a_web_app_ends_in_a_row_that_parks_the_cursor(string how)
+    public void Every_close_of_the_keyboard_over_a_web_app_ends_in_a_row_outside_osk_with_a_blocked_pointer(string how)
     {
         var orchestrator = WebWithOsk();
 
         var row = RowAfter(CloseOsk(orchestrator, how));
 
         Assert.NotEqual(InputMode.Osk, row.Mode);
-        Assert.True(PointerPark.ParksOnLeave(row));
+        Assert.Equal(PointerPolicy.Blocked, row.Pointer);
     }
 
     [Theory]
     [InlineData("done")]
     [InlineData("back")]
     [InlineData("keyboard")]
-    public void A_close_of_the_keyboard_over_a_native_app_does_not_park_the_cursor(string how)
+    public void A_close_of_the_keyboard_over_a_native_app_ends_in_a_row_with_an_allowed_pointer(string how)
     {
         var orchestrator = NativeWithOsk();
 
         var row = RowAfter(CloseOsk(orchestrator, how));
 
         Assert.Equal(PointerPolicy.Allowed, row.Pointer);
-        Assert.False(PointerPark.ParksOnLeave(row));
     }
 
     [Fact]
-    public void Home_over_a_native_app_goes_to_the_shell_row_that_parks_the_cursor()
+    public void Home_over_a_native_app_goes_to_the_shell_row_with_a_blocked_pointer()
     {
         var orchestrator = NativeWithOsk();
 
         var row = RowAfter(orchestrator.Handle(Act(ActionKind.Home)));
 
         Assert.Equal(InputMode.Shell, row.Mode);
-        Assert.True(PointerPark.ParksOnLeave(row));
+        Assert.Equal(PointerPolicy.Blocked, row.Pointer);
     }
 
     [Fact]
-    public void The_osk_row_itself_never_parks()
+    public void The_osk_row_itself_is_an_osk_mode_row()
     {
         var orchestrator = WebWithFocus();
 
         var opened = orchestrator.Handle(Act(ActionKind.Keyboard));
 
-        Assert.False(PointerPark.ParksOnLeave(RowAfter(opened)));
+        Assert.Equal(InputMode.Osk, RowAfter(opened).Mode);
     }
 
     // ── OskCloseRequested ────────────────────────────────────────────────────
