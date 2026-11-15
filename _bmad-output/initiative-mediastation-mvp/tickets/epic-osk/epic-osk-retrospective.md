@@ -1,16 +1,179 @@
 ---
 epic: epic-osk
 date: 2026-11-15
-verdict: rejected
+verdict: accepted-with-open-items
 criteria: declared
 headless: true
 ---
 
 # Retrospektywa: epic-osk
 
-Dokument ma trzy rundy. **Runda 3** (2026-11-15, remediacja po odbiorze UM760 „not accepted”, wpisy 8.14–8.19, `master` `b77f978`) jest na górze i jest obowiązującym stanem: jej werdykt jest werdyktem z frontmattera, a jej lista odbioru zastępuje listy rund 1 i 2. **Runda 2** (2026-11-14, remediacja 8.13, `a2c4bf0`, commit `0327e14`, werdykt `accepted-with-open-items`) i **runda 1** (2026-11-14, wpisy 8.1–8.12, `efc2264`, commit `9b27145`, werdykt `rejected` z powodu F25) zostają niżej bez zmian treści jako zapis.
+Dokument ma cztery rundy. **Runda 4** (2026-11-15, remediacja R3-R1 = wpis 8.20, `master` `745eb05`) jest na górze i jest obowiązującym stanem: jej werdykt jest werdyktem z frontmattera, a jej lista odbioru zastępuje listy rund 1–3. **Runda 3** (2026-11-15, remediacja po odbiorze UM760 „not accepted”, wpisy 8.14–8.19, `master` `b77f978`, commit `04f967f`, werdykt `rejected` z powodu R3-F17) zostaje niżej bez zmian treści jako zapis; **runda 2** (2026-11-14, remediacja 8.13, `a2c4bf0`, commit `0327e14`, werdykt `accepted-with-open-items`) i **runda 1** (2026-11-14, wpisy 8.1–8.12, `efc2264`, commit `9b27145`, werdykt `rejected` z powodu F25) zostają niżej bez zmian treści jako zapis.
 
-Skróty jak w rundzie 1; dodatkowo **P8.13** = `tickets/bug-z-logu-aplikacji-da-sie-odtworzyc-tekst-wpisany-d-padem-w-os-plan.md`, **ODB** = `epic-osk-um760-acceptance.md` (odbiór 2026-11-14, `c9f89b5`), **BM** = `build-metrics.jsonl`, a plany rundy 3: **P8.19** = `tickets/bug-kontrole-odbioru-padaja-check-osk-netflix-ps1-krok-4-4-px-i-plan.md`, **P8.18** = `tickets/bug-klik-albo-ok-pilota-w-zaokraglonym-rogu-okna-osk-zamyka-klaw-plan.md`, **P8.15** = `tickets/story-po-zamknieciu-osk-kursor-nie-uruchamia-podgladu-pod-soba-plan.md`, **P8.16** = `tickets/story-dugi-klik-myszy-otwiera-warianty-a-przytrzymane-usun-kasuje-plan.md`, **P8.14** = `tickets/story-klawisze-osk-maja-ksztat-poziomej-kapsuy-nie-elipsy-plan.md`, **P8.17** = `tickets/bug-kafelek-bez-hosta-moonlight-pc-konczy-sie-warn-i-unexpected-plan.md`.
+Skróty jak w rundzie 1; dodatkowo **P8.13** = `tickets/bug-z-logu-aplikacji-da-sie-odtworzyc-tekst-wpisany-d-padem-w-os-plan.md`, **ODB** = `epic-osk-um760-acceptance.md` (odbiór 2026-11-14, `c9f89b5`), **BM** = `build-metrics.jsonl`, a plany rundy 3: **P8.19** = `tickets/bug-kontrole-odbioru-padaja-check-osk-netflix-ps1-krok-4-4-px-i-plan.md`, **P8.18** = `tickets/bug-klik-albo-ok-pilota-w-zaokraglonym-rogu-okna-osk-zamyka-klaw-plan.md`, **P8.15** = `tickets/story-po-zamknieciu-osk-kursor-nie-uruchamia-podgladu-pod-soba-plan.md`, **P8.16** = `tickets/story-dugi-klik-myszy-otwiera-warianty-a-przytrzymane-usun-kasuje-plan.md`, **P8.14** = `tickets/story-klawisze-osk-maja-ksztat-poziomej-kapsuy-nie-elipsy-plan.md`, **P8.17** = `tickets/bug-kafelek-bez-hosta-moonlight-pc-konczy-sie-warn-i-unexpected-plan.md`; runda 4: **P8.20** = `tickets/bug-pierwszy-klik-po-ponownym-otwarciu-osk-przechodzi-do-strony-plan.md`, **W8.20** = plik wpisu bez `-plan`.
+
+# Runda 4: remediacja R3-R1, wpis 8.20 (2026-11-15)
+
+Retro bez nadzoru (`bmad-retrospective -H`), krótka aktualizacja, ran on UM760 (host `MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; komenda z AGENTS.md, 2026-11-15). Uruchomione tu: `tickets.py status`, git (`log`, `diff`, `worktree list`), odczyt P8.20, W8.20, BM, `deferred-work.md` (DW-156, DW-265, DW-277, DW-284), AD-8 i `measurements.jsonl` z `osk-netflix-evidence-20261115-074739`. Żywych przebiegów, kontroli i Netflixa nie uruchamiałem (brief). `dotnet test` też nie (R4-F4).
+
+## R4 Podsumowanie epiki
+
+20 wpisów, wszystkie `status done`, `state done` (`tickets.py status`); `pending_tickets` puste, żaden wpis na `built`. Nowy jest tylko 8.20 (`106c335`, Sofia, z R3-R1).
+
+| Ref | Zakres (od `baseline_revision`) | Kod +/− | Scalenie / done | E2E (HEAD, wynik) | Niezależny przegląd |
+|---|---|---|---|---|---|
+| 8.20 | `106c335..745eb05` (koniec: HEAD, wywnioskowany) | src +113/−25 (3 pliki: `ClipCursorGate.cs`, `PointerInput.cs`, `InputHub.cs`), tests +468/−1, tools +48 | `3479820` / `745eb05` | `a0fe634`, pass (D-pad: przebieg 1 fail kroku 14, przebieg 2 pass) | nie (`followup_review_recommended: false`, R4-F5) |
+
+Kod produktu, na którym biegło E2E, równa się `master`: po `a0fe634` są tylko commity dokumentów (`git diff --stat a0fe634 745eb05` daje tylko P8.20 i BM). Jeden commit kodu (`a0fe634`, w nim łatki przeglądu dev); wpis zmienia też AD-8 (zdanie `[ticket 8.20, 2026-11-15 (auto)]`), `.memlog.md` i rejestr (`Update` DW-265, DW-277, nowy DW-284). Metryki (BM, wiersz 8.20): 9,40 USD równoważnika API, 43,3 min ściany, 28,5 min aktywnie, 13 pp limitu 5 h; plan 4,01 (Opus, 8,0 min), dev 4,32 (Sonnet, 18,0 min), E2E 0,61, Ticket lead 0,46. To najtańszy wpis remediacji poza 8.14 (6,02, R3-F15).
+
+Inwentarz: W8.20, P8.20 (Intent, Design Notes, Implementation Notes z mutacjami, Review Triage Log z 28 ustaleniami, E2E checks), BM, rejestr, AD-8, dowody E2E na dysku. Brak: zapisów rozmów sesji (jak w rundach 1–3), wyniku `dotnet test` z kontroli scalenia Build leada (R4-F4); worktree `constant-wave` jest usunięty (`git worktree list`), a w repo nie ma plików `.trx`.
+
+## R4 Ustalenia
+
+Dyspozycje jak w rundzie 1: **teraz**, **odbiór**, **odroczyć** (z właścicielem), **przyjąć**.
+
+- **R4-F1. 8.20 zamyka R3-F17 i R3-R1. Sprawdziłem to w źródle na `745eb05`, nie tylko w handoffie.** Hook podaje polityce `_pointer.ClickClip` (`InputHub.cs:385`, to jedyny konsument). `ClickClip` to `ClipCursorGate.ClickGate` = `Current ?? _deferredGate`. `_deferredGate` dostaje zmierzony, ważny prostokąt tylko w gałęzi odroczenia i jest zerowane na początku każdego `Apply` i w `ForceRelease` (`ClipCursorGate.cs`, `Apply`, gałąź `Current is null`). Wciśnięcie w punkcie odsunięcia (2,2) leży poza tym prostokątem, więc `outsideClip` w `InputPolicy` je połyka, a zwolnienie idzie za nim (`_swallowedButtons`). Core bez zmian (`git diff 106c335 745eb05 -- src/MediaStation.Core` pusty). Trzy warunki z briefu:
+  - **Odroczenie tylko, gdy przywrócenie nastąpi.** `RestoreStillDue` sprawdza punkt zdarzenia hooka ±1 px od `_parkedAt` i `_cameFrom` w nowym prostokącie. To ta sama reguła co w `RestoreCursor`, wspólna przez `WayBackHolds`. Inaczej `ForgetPark()` bez ruchu kursora i clip od razu.
+  - **Najwyżej 100 ms.** `RestoreDeferralLimitMs = 100`, zegar `_deferredSince` ustawiany przy pierwszym odroczeniu i czyszczony przy każdym `Apply` poza hookiem, przy wyjściu z `osk`, w `ForgetPark` i `ForceRelease`. Limit sprawdza się tylko przy zdarzeniu hooka. Bez zdarzenia nie ma wciśnięcia do oceny, a clip zakłada timer (Review Triage Log, odrzucone z uzasadnieniem).
+  - **Reguły 8.15 i 8.18 nietknięte (A14).** W `tests/` usunięta jest jedna linia (`: null);` w konstruktorze `Rig`, gdzie dopisano argument zegara) i żadna asercja. Dodano 19 testów (`git diff 106c335 745eb05 -- tests`). Z nich `OskWindowCornerClickTests` na prawdziwym oknie łączy odroczenie z regułą regionu 8.18, a `PointerInputTests` z prawdziwymi `PointerInput`, `ClipCursorGate` i `InputPolicy` to test AC1. Test AC1 padał na stanie bez poprawki. Mutacje A–D i dwie mutacje zegara padają (P8.20 Implementation Notes). Pełne `dotnet test`: 3841/3841 (P8.20, etap budowy).
+
+  Odstępstwo dev (2026-11-15 (auto)): w hooku bez `eventPoint` predykat nie jest oceniany. Produkcja zawsze podaje punkt (`PointerInput.ProcessCore`), więc to dotyczy tylko API testów. Zostaje wariant z oknem jeszcze niewidocznym w chwili wciśnięcia. Ta luka jest starsza niż 8.15, trwa milisekundy i jest w DW-284 (Winston, AD-8, low). Nie blokuje, bo wymaga wciśnięcia w ciągu ms od otwarcia, zanim okno się pokaże. *Przyjąć; odbiór* (lista, pozycja 5).
+- **R4-F2. Luka dowodowa: żywa ścieżka odroczenia nie wystąpiła, ale to wystarcza dla werdyktu.** W `osk-netflix-evidence-20261115-074739` oba rekordy `reopen-click-done` i `reopen-click-back` mają `atPark false`, `clicked false`, a kursor po ponownym otwarciu stał w (3048,1924) i (1193,1594), nie w (2,2). Przywrócenie przyszło więc poza hookiem przed kliknięciem, jak przewidziało `deferred` P8.20. Dlaczego to wystarcza:
+  - defekt R3-F17 też był znany tylko z czytania kodu, nigdy nie zaobserwowany na żywo (R3 Założenia), a poprawka jest sprawdzona na tym samym poziomie i mocniej: test na prawdziwych klasach pada przed poprawką, a mutacje padają;
+  - żywe kontrole na kodzie równym `master` nie mają regresji (`cursor-*` 8.15, `cursor-corner-*` 8.18, zero `oskWindowActivated`);
+  - E2E pokazało, że w zwykłej drodze (otwarcie klawiszami, mysz w spoczynku) gałąź odroczenia w ogóle nie jest osiągana, więc objaw R3-F17 jest rzadszy, niż zakładało retro rundy 3.
+
+  Użytkownik w odbiorze zobaczy tylko skutek: OSK zostaje otwarta, pole ma fokus, strona nie reaguje. Nie zobaczy, która gałąź zadziałała, bo produkt nie loguje odroczenia (plan: bez nowego wpisu logu, AD-14), a `check-osk-netflix.ps1` klika tylko przy `atPark`. Żywy dowód samej gałęzi wymagałby nowego wpisu logu (decyzja Winstona, AD-14) albo zdarzenia myszy wstrzykniętego, zanim przyjdzie synchronizacja, czego kontrola nie zgra deterministycznie. *Przyjąć* (zapis luki); możliwość dla Winstona: R4-A3.
+- **R4-F3. `Update` DW-265 z 8.20 obiecuje za dużo.** Zdanie „ścieżkę odroczenia na żywo mierzy dopiero odbiór epiki na UM760 (S27, kursor w spoczynku tuż po otwarciu)” nie da się spełnić: odbiór widzi skutek, nie gałąź (R4-F2). Pozycja `deferred` P8.20 (`atPark`) nie ma własnego DW. *Odroczyć* (Sofia przy zamknięciu, R4-A1).
+- **R4-F4. Jednorazowy czerwony test w `dotnet test` (1 z 3841) z kontroli scalenia: nie da się go zidentyfikować z dowodów w repo.** P8.20 podaje 3841 zielonych i 0 nieudanych (etap budowy). BM nie zapisuje wyników testów. Kontrola scalenia to gołe `dotnet test` (`_bmad/custom/fp-orchestrator.toml:8`), bez loggera, więc nazwa testu została tylko w wyjściu sesji Build leada. Worktree jest usunięty, plików `.trx` nie ma (`TestResults/` w repo puste, z 2026-10-29). `dotnet test` nie uruchomiłem, bo nie spełnia warunku briefu („nie rusza żywej maszyny”): klasy z kolekcji `ForegroundHarness` biorą foreground, otwierają prawdziwy Notatnik i wpisują do niego przez `SendInput`, zakładają hooki `WH_*_LL` i pokazują okno OSK (`ForegroundTextSinkNotepadTests.cs:19-35`, `OskWindowCornerClickTests`). To czwarte wystąpienie niestałego testu w tej epice: R2-F6, R3-F13 (hipoteza 8.18: `PackagePart.CleanUpRequestedStreamsList` przy równoległym ładowaniu XAML), przegląd 8.19 z uciętą nazwą i teraz 8.20. Nadal nie ma dla niego DW. *Odroczyć*: właściciele w R4-A1 (Sofia: DW) i R4-A2 (Smithy: kontrola scalenia zachowuje nazwę testu). Dotyczy procesu i następnej epiki zmieniającej `tests/MediaStation.App.Tests`.
+- **R4-F5. Niezależny przegląd 8.20 nie biegł, zgodnie z decyzją użytkownika (2026-11-15).** Przegląd biegnie tylko przy `followup_review_recommended: true` (`5bc01b0`). P8.20 dał `false`: przegląd dev thorough z 4 soczewkami miał 28 ustaleń, 0 `high` i jeden załatany `medium`. BM nie ma etapu `review`. Notes W8.20 (Sofia, 2026-11-15 (auto)) mówią „niezależny przegląd w osobnej sesji przed scaleniem”. Decyzja użytkownika ma pierwszeństwo przed decyzją `(auto)`, więc ta linia Notes jest już nieaktualna. Retro zapisuje to jako fakt, bez nowego wymagania. *Przyjąć.*
+- **R4-F6. Krok 14 `check-netflix-dpad.ps1` raz czerwony w E2E 8.20 (`watch-keys-held: 10.05 s ... expected within 10`, `netflix-dpad-evidence-20261115-075128`), przebieg 2 zielony (`-075711`).** E2E wykluczyło przebieg 1 jawnie, z nazwą rodziny DW-156. 8.20 nie dotyka `web/`, odtwarzacza ani D-pada. DW-156 nie dostał `Update` z 8.20 (ostatni jest z 8.9). *Odroczyć* (Sofia, R4-A1).
+- **R4-F7. Drobne:**
+  - P8.20 „E2E checks” podaje „07:45-08:03 (zegar maszyny)”, a to czas UTC: `measurements.jsonl` ma `+00:00`, strefa maszyny to CET, a commit `a0fe634` jest z 08:46 lokalnie. To samo co R3-F16;
+  - frontmatter `deferred` P8.20 nie wymienia DW-284, który założył sam plan (decyzja 5). To piąte wystąpienie L1 (R3-F11).
+
+  *Przyjąć.*
+
+**Przegląd granic (inline, zawężony do diffu `src` 8.20):** sprawdziłem, czy `ClickClip` ma innych konsumentów (nie ma, `grep`), czy przytrzymanie myszy 8.16 może wystartować z połkniętego wciśnięcia (nie, bo wciśnięcie nie dochodzi do WPF, a zwolnienie jest połknięte) i czy po wygaśnięciu albo fałszywym predykacie clip zakładany w hooku łamie 8.15 (nie: kursora nie rusza `SetCursorPos`, a `ClipCursor` w hooku był też przed 8.15; przyciągnięcie do rogu prostokąta jest wybraną drogą z decyzji 3 i DW-277, a klik w tym rogu połyka reguła regionu 8.18). Nowych ustaleń produktu brak. Nie sprawdzone tym przeglądem: `tools/` (pokryte przeglądem dev i E2E).
+
+## R4 Weryfikacja zachowania
+
+Żywych przebiegów w rundzie retro nie było (brief). Werdykt opiera się na E2E 8.20 na `a0fe634`, którego kod produktu równa się `master`.
+
+| Kontrola | Kod / wynik | Dowody |
+|---|---|---|
+| `tools/check-osk-netflix.ps1` | 0, PASS; `reopen-click-*` 2 × `atPark false` (R4-F2); `cursor-after-*` (2,2) bez podglądu; `oskWindowActivated` 0 | `osk-netflix-evidence-20261115-074739` |
+| `tools/check-netflix-dpad.ps1` | przebieg 1: 1 (krok 14, DW-156); przebieg 2: 0, kroki 1–17 | `-075128`, `-075711` |
+| `dotnet test` | 3841/3841 (dev, po łatkach); jednorazowy czerwony w kontroli scalenia według Build leada, niezidentyfikowany (R4-F4) | P8.20 etap budowy |
+| `check-netflix-pause.ps1` | nie biegła; `git diff --stat 106c335 745eb05 -- web` pusty | — |
+
+## R4 Realizacja poprzedniej rundy
+
+| Pozycja (właściciel) | Wylądowało? | Źródło |
+|---|---|---|
+| R3-R1 (Sofia, budowa) | tak | 8.20, `a0fe634`, `3479820`; R4-F1 |
+| A14 część 2: test reguł innych wpisów przy nowej gałęzi na wspólnym stanie | tak w tym wpisie (AC4 W8.20), bez zmiany skilla | `OskWindowCornerClickTests`, mutacje A–D; `.agents/skills` bez commitów od `04f967f` |
+| A9 (pilot odłożony przy kontrolach) | tak w E2E 8.20 | P8.20 E2E checks, wiersz 3 |
+| A10–A13, A14 część 1, A15, A16 (Smithy, Sofia, Orchestrator) | nie (zmiany skilli i procesu poza rundą) | `git log 04f967f..HEAD -- .agents/skills _bmad/custom AGENTS.md` pusty |
+| Dopiski Sofii do A1, Winston, Sally (R3) | jeszcze nie (zamknięcia nie było) | — |
+
+## R4 Action items
+
+**Remediacja przed odbiorem: brak.** Nie ma realnego defektu produktu bez właściciela, a DW-284 jest starszy niż 8.15, ma niską wagę i właściciela.
+
+- **R4-A1 (Sofia przy zamknięciu; dopiski do A1 rundy 3):**
+  - poprawić zdanie `Update` DW-265 z 8.20: odbiór widzi skutek, nie gałąź odroczenia (R4-F2, R4-F3);
+  - pozycję `deferred` P8.20 (`atPark`) zapisać jako DW albo jako przyjętą lukę;
+  - `Update` DW-156 z przebiegiem `-075128` (R4-F6);
+  - DW dla niestałego testu App.Tests z czterema wystąpieniami i hipotezą 8.18 (R4-F4);
+  - linia Notes W8.20 o przeglądzie jest nieaktualna wobec decyzji użytkownika (R4-F5), do zapisu jako fakt.
+- **R4-A2 (Smithy: `fp-orchestrator`, Build lead, kontrola scalenia; wartość w `_bmad/custom/fp-orchestrator.toml` za zgodą Orchestratora):** czerwony `dotnet test` w kontroli scalenia zostawia nazwę testu w handoffie i w planie, np. przez `--logger "trx;LogFileName=..."` do folderu dowodów albo `--logger "console;verbosity=normal"` z wycinkiem. Ponowienie do zielonego bez nazwy to brak dowodu (R4-F4).
+- **R4-A3 (Winston, opcjonalnie, odroczyć):** przy decyzji DW-284 rozważyć, czy odroczenie przywrócenia ma mieć wpis `debug`/licznik (AD-14), żeby kontrola mogła żywo pokazać gałąź 8.20 (R4-F2). Bez tego luka zostaje przyjęta.
+
+## R4 Rekordy decyzji
+
+Żadna decyzja 8.20 nie spełnia testu ADR. Droga „prostokąt bramki w odroczeniu”, predykat i limit 100 ms są odwracalne i zapisane w AD-8 (`[ticket 8.20]`) i w P8.20 (decyzje 1–3). Nic nie zapisano. Propozycja z rundy 3 (`adr-app-type-without-host-is-unavailable-not-failed`) stoi bez zmian, niezatwierdzona.
+
+## R4 Werdykt odbioru
+
+**accepted-with-open-items** (kryteria zadeklarowane; werdykt maszynowy bez decyzji człowieka, to nie odbiór użytkownika).
+
+Jedyny powód `rejected` z rundy 3 (R3-F17) jest zamknięty przez 8.20 (R4-F1). Wszystkie 20 wpisów są `done`. Done when 3 i R5 są spełnione także w sekwencji R3-F17 na poziomie testów na prawdziwych klasach (R4-F2). Pozostałe kryteria są jak w tabeli „R3 Werdykt odbioru”, bez regresji w E2E 8.20. Otwarte pozycje z właścicielem:
+- DW-284 (Winston): wciśnięcie przed pokazaniem okna;
+- DW-277: dryf żyroskopu, tolerancja ±1 px, wygasanie `_parkedAt`;
+- DW-156 (krok 14);
+- niestały test App.Tests (R4-F4);
+- luka żywego dowodu gałęzi odroczenia (R4-F2);
+- DW-262–DW-283 według tabeli „R3 Stan DW” (DW-265 dostał `Update` z 8.20, stan `closed` bez zmian);
+- uzgodnienia z rundy 3 (R3-F9 (a), (c)).
+
+Epikę zamyka dopiero „accepted” użytkownika po odbiorze na UM760.
+
+## R4 Lista odbioru (dla `fp-acceptance`, UM760; zastępuje listy rund 1–3)
+
+Na `master` `745eb05` albo nowszym z tym samym kodem. Warunek przebiegu: pilot odłożony i mysz w spoczynku przy kontrolach i wstrzykiwanych częściach pokazu (A9, DW-268); scenariusze z ręką użytkownika osobno. Pozycje ODB, które przeszły i których rundy 3–4 nie zmieniły (S4–S16, S18–S21, S25, S28, S31, S34, S35), wystarczy pokazać skrótem jako regresję. Każda pozycja jest wykonalna na opublikowanym produkcie (A13), poza 10, która jest „nie dotyczy” z powodem.
+
+1. **S1 na nowo: `tools/check-osk-netflix.ps1`** kod 0:
+   - krok 4 `cursor-center` `verdict ok`;
+   - krok 4.6: cztery rogi bez kliku strony;
+   - krok 7: kursor poza OSK bez podglądu, rekordy `reopen-click-*` (`atPark false` z `Note` to wynik oczekiwany, R4-F2).
+
+   Problem `moving` to ruch z ręki: powtórzyć z odłożonym pilotem.
+2. **S2 na nowo: `tools/check-netflix-dpad.ps1`** kod 0, kroki 1–17. Klawisz `device`: zapisać nazwę klawisza (R3-F1). Krok 13 to obserwacja DW-262. Pojedynczy czerwony krok 14 `watch-keys-*` to DW-156: powtórzyć raz i nazwać.
+3. **Kształt klawiszy (8.14, DW-269): ocena wzrokowa na TV z 3 m.** Litery, „Usuń”, „Spacja”, „123”, „Gotowe”, warstwa cyfr, rząd wariantów i `focus-pill` mają kształt poziomej kapsuły, kropki wariantów są wewnątrz.
+4. **Kursor po zamknięciu (8.15, DW-263, R14).** Kursor żyroskopu nad kartą wyników w oknie OSK, potem zamknięcie: „Gotowe”, Back, Home i zdjęcie fokusu.
+   - Oczekiwane: brak podglądu, kursor w lewym górnym rogu.
+   - To samo z żyroskopem w ruchu w chwili zamknięcia (warunek powrotu DW-263, DW-276).
+   - Ponowne otwarcie: kursor wraca w okno klawiatury (DW-277).
+5. **Klik i OK w rogach oraz pierwszy klik po ponownym otwarciu (8.18, 8.20, DW-265, R5).**
+   - (a) Kursor żyroskopu w każdym z czterech rogów, OK pilota i klik myszy: klawiatura zostaje, pole bez zmiany (S24, S27 uwaga 1).
+   - (b) **Nowy scenariusz:** zamknąć OSK Backiem z pilota (kursor skacze w lewy górny róg), otworzyć ją znowu (OK na polu wyszukiwania D-padem albo klawisz Keyboard), a zaraz potem, bez ruszania żyroskopem, nacisnąć OK pilota w trybie myszy. Wariant: fizyczna mysz w spoczynku i od razu klik.
+     - Oczekiwane: OSK zostaje otwarta, pole ma fokus, strona nie reaguje, w logu nie ma `oskClosed` ani utraty fokusu pola po otwarciu.
+     - Kursor zwykle wraca w okno przed klikiem, więc klik może wpisać klawisz pod kursorem. To zachowanie poprawne (klik w oknie idzie do panelu, R5).
+     - Z drgnięciem ręki kursor może stanąć na krawędzi okna. Klik w rogu jest wtedy połknięty.
+     - Która gałąź zadziałała, nie widać (R4-F2).
+     - Zamknięcie OSK tylko przy OK w ciągu milisekund od otwarcia, zanim okno się pokaże, to DW-284 (Winston), nie regresja 8.20.
+     - Każde inne zamknięcie przy pierwszym kliku przywraca DW-265 do `open`.
+6. **Długi klik i przytrzymania (8.16, R15, DW-264, DW-241, DW-242).**
+   - Długi klik myszy albo żyroskopu na literze z wariantami otwiera rząd bez litery bazowej.
+   - Przytrzymane „Usuń” kasuje seryjnie z OK pilota i z przycisku myszy, a puszczenie kończy serię.
+   - Przytrzymane „Gotowe” i litera bez wariantów nic nie robią.
+   - **Decyzja do potwierdzenia: na „Usuń” kolizja S27 wygrała na korzyść (c) „zmienić”, nie (d) „nic”** (Notes epiki, 2026-11-15 (auto), Sofia).
+7. **Kafelek PC „Niedostępne” (8.17, R16, Done when 10).**
+   - OK na kafelku `moonlight-pc` daje od razu chip „Niedostępne” i linię „Jeszcze nie w tej wersji”.
+   - Long OK nie otwiera AppMenu, a fokus schodzi z kafelka swobodnie.
+   - W logu jest tylko `appStateChanged … to: unavailable` `info`, zero `warn`.
+   - **Decyzja do pokazania:** stan trwa do restartu MediaStation i nie ma „Zamknij” (AD-10).
+8. **S32 na nowo (prywatność, Done when 5).** Liczyć tylko wpisy OSK (bez globalnego FORBID) i skanować surowe linie bez ścieżek profilu (DW-268 punkt 4). Wymagane zera jak w S32 z 2026-11-14, plus `preOpenActions` jako pomiar DW-261.
+9. **S33 na nowo (cichy log).** Liczone globalnie; każdy dozwolony `warn` ma nazwę i przyczynę (`appIconMissing`). Próba kafelka PC nie może dać `warn` ani `commandFailed`.
+10. **S30: Klawiatura nad Moonlightem „nie dotyczy”** z powodem: produkt nie ma hosta `moonlight` poza dev harnessem. DW-247, DW-248 i część `moonlight` Done when 6–7 przechodzą do epic-moonlight-native.
+11. **Prawdziwego PIN-u nie wpisywać przez OSK**, dopóki DW-260 nie jest rozstrzygnięty.
+12. **Decyzje `(auto)` rund 3 i 4 do uchylenia** (listy „R3 Decyzje `(auto)` rundy” i niżej).
+
+## R4 Decyzje `(auto)` rundy
+
+- 2026-11-15, plan 8.20, decyzja 1: polityka dostaje zmierzony prostokąt odroczonego clipu. Odrzucony wariant to zakładanie clipu od razu przy wciśnięciu, bo `ClipCursor` przyciągnąłby kursor przed przywróceniem.
+- 2026-11-15, plan 8.20, decyzje 2–3: odroczenie tylko przy punkcie zdarzenia ±1 px od punktu odsunięcia, najwyżej 100 ms. W przeciwnym razie przywrócenie przepada, a kursor może zostać przyciągnięty do krawędzi okna (DW-277).
+- 2026-11-15, plan 8.20, decyzja 5: wciśnięcie przed pokazaniem okna zostaje w DW-284, bo zmiana reguły AD-8 „Ważny prostokąt” należy do Winstona.
+- 2026-11-15, dev 8.20: bez `eventPoint` w hooku predykat nie jest oceniany (zachowanie sprzed 8.20, tylko API testów).
+- 2026-11-15, Sofia (W8.20 Notes): R3-F17 idzie do remediacji, nie do DW; ryzyko `high`, P2; `after` na 15 i 18.
+- 2026-11-15, E2E 8.20: przebieg 1 D-pada (krok 14) wykluczony powtórzeniem bez zmiany kodu, z nazwą DW-156.
+- 2026-11-15, to retro: `dotnet test` nie uruchomione (R4-F4); werdykt `accepted-with-open-items` bez remediacji.
+
+Niezależny przegląd 8.20 nie biegł z decyzji użytkownika (R4-F5), więc to nie jest decyzja `(auto)`. Decyzje rund 1–3 obowiązują bez zmian.
+
+## R4 Otwarte pytania
+
+- Czy użytkownik chce żywego dowodu gałęzi odroczenia (R4-A3, nowy wpis logu), czy przyjmuje dowód z testów (R4-F2)?
+- Reguła przeglądu z rundy 3 (R3-F10) zostaje pytaniem do użytkownika. W 8.20 flaga `false` wynikała z reguły Finalize i przegląd dev nie miał `high`.
+
+## R4 Założenia
+
+- Epika wskazana jawnie, ta sama co w rundach 1–3; `tickets.py status`: 20/20 `done`, `pending_tickets` puste.
+- Werdykt maszynowy **accepted-with-open-items** wydany bez decyzji człowieka. Zamknięcie R3-F17 sprawdziłem czytaniem źródła na `745eb05` i z dowodów P8.20 (testy, mutacje). Testów sam nie uruchomiłem.
+- Jednorazowego czerwonego testu (R4-F4) znam tylko ze słów briefu (raport Build leada). W repo nie ma jego śladu, więc go nie identyfikuję.
+- Rekordy E2E sprawdzone na dysku tylko dla `reopen-click-*` i `cursor-after-*` w `-074739`; reszta tabeli E2E przyjęta z P8.20.
+- Każda pozycja „R4 Action items” jest propozycją; poza tym dokumentem nic nie zostało zmienione.
 
 # Runda 3: remediacja po odbiorze UM760 (2026-11-15)
 
