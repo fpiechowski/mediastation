@@ -268,3 +268,21 @@ Status: `built`. Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series).
 **Weryfikacja (UM760).** `dotnet build MediaStation.slnx -c Release`: 0 ostrzeżeń, 0 błędów. `dotnet test MediaStation.slnx`: kod 0, 3841 zielonych, 0 nieudanych (po łatkach przeglądu). Mutacje A–D oraz dwie mutacje zegara padają. Parser AST `tools/check-osk-netflix.ps1` w `powershell` 5.1 i `pwsh` 7.7: 0 błędów; `check-checks-module.ps1` i `check-run-entries.ps1` w obu powłokach: kod 0. `git diff --stat 106c335 -- web/`: puste. Żywe kontrole (`check-osk-netflix.ps1`, `check-netflix-dpad.ps1`) zostają dla etapu E2E.
 
 **Ryzyka.** (1) Podkrok kroku 7 może przy otwarciu klawiszami nie osiągnąć `atPark` (wpis w `deferred`); ścieżkę pokrywa `dotnet test`. (2) Wciśnięcie przed pokazaniem okna zostaje w DW-284 (Winston, AD-8). (3) Tolerancja ±1 px i limit 100 ms nie są zmierzone na żywo (DW-277). (4) `eventPoint == null` w hooku daje zachowanie sprzed 8.20; hub zawsze podaje punkt.
+
+## E2E checks
+
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `a0fe63446e5f4543f9ff2e55e5d55ee5e1675da3`. Data 2026-11-15, ok. 07:45-08:03 (zegar maszyny). Sesja E2E 8.20, próba 1.
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Brak zmian w `web/` | `git diff --stat 106c335 -- web/` | pass | puste; kontrola pauzy nie biegnie (DW-166, DW-230) |
+| Publikacja z HEAD | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass | kod 0 |
+| OSK nad Netflixem, krok 1-7, AC4 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` (pilot odłożony, mysz w spoczynku) | pass | kod 0, `VERDICT PASS`; okno OSK nigdy nie zgłosiło aktywacji (`oskWindowActivated` 0); rekordy `cursor-*` (8.15) i `cursor-corner-*` (8.18) bez regresji, 0 problemów; `osk-netflix-evidence-20261115-074739` (`measurements.jsonl`, zrzuty `osk-cursor-corners.png`, `results-*-cursor-after.png`) |
+| Podkrok `reopen-click-*` w kroku 7 (AC4) | ten sam przebieg | pass (z notatką) | rekordy `reopen-click-done` i `reopen-click-back`, w obu `atPark false`, `clicked false`, z `Note` z pozycją (3048,1924 i 1193,1594, nie punkt odsunięcia 2,2); `Note` po pętli: ścieżka odroczenia nie biegła na żywo. Zgodne z AC4 (przy `atPark false` jest `Note`, bez kliku) i z przewidzianym w `deferred` planu: pierwszy klik po ponownym otwarciu klawiszami nie dochodzi do odroczenia, bo przywrócenie kursora przychodzi z routingu poza hookiem przed kliknięciem. Ścieżkę odroczenia pokrywają `dotnet test` (AC1) i prawdziwe okno w `OskWindowCornerClickTests`; pomiar na żywo zostaje dla odbioru. |
+| Regresja D-pada Netflixa, kroki 1-17 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | przebieg 1: fail (krok 14), przebieg 2: pass | przebieg 1 (`netflix-dpad-evidence-20261115-075128`): kod 1, jedyny problem `[14] watch-keys-held: 10.05 s from t0 after 0 presses, expected within 10`. Przebieg 2 bez zmiany kodu (`netflix-dpad-evidence-20261115-075711`): kod 0, `VERDICT PASS`, kroki 1-17 bez problemów. Krok 13 bez wykluczeń. |
+| `moonlight`, `native` na żywo | n/d | not-applicable | brak hosta `moonlight` (DW-36), brak kafelka `native`; pokrywa `dotnet test` |
+| `check-netflix-pause.ps1` | nie biegnie | not-applicable | DW-166, DW-230; diff nie dotyka `web/` |
+
+**Uwaga o kroku 14.** Pierwszy przebieg `check-netflix-dpad.ps1` padł raz na `watch-keys-held` (przytrzymana strzałka na odtwarzaczu Netflixa, 0 naciśnięć w 10 s od t0). Ta sama rodzina niestabilnych pomiarów kroku 14 jest już w rejestrze (DW-156; aktualizacja 2026-11-14 z 8.9: raz czerwony, powtórzony przebieg bez zmiany kodu zielony). Zmiana 8.20 nie dotyka `web/`, odtwarzacza ani D-pada, a diff dotyka tylko ścieżki wskaźnika OSK. Powtórzenie jednego przebiegu bez zmiany kodu dało kod 0, więc werdykt liczę z przebiegu 2. To moja ocena (zgadywana przyczyna: tempo odtwarzacza); powód pierwszego czerwonego nie jest zbadany.
+
+E2E verdict: pass
