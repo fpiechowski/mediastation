@@ -48,31 +48,30 @@ public class OskWindowCornerClickTests
 
         public InputPolicy Policy { get; }
 
-        /// <summary>A left click at the point through the hook sequence: the swallow decision of the press and of the release.</summary>
+        /// <summary>A left click at the point through the hook sequence, with the click gate the hub hands to the policy: the swallow decision of the press and of the release.</summary>
         public (bool Down, bool Up) Click(int x, int y)
         {
             var down = Pointer.Process(PInvoke.WM_LBUTTONDOWN, x, y, mouseData: 0, flags: 0, time: 1000, extraInfo: 0)
                 ?? throw new InvalidOperationException("No stroke for the press.");
-            var downDecision = Policy.OnPointer(down, Pointer.Clip);
+            var downDecision = Policy.OnPointer(down, Pointer.ClickClip);
             var up = Pointer.Process(PInvoke.WM_LBUTTONUP, x, y, mouseData: 0, flags: 0, time: 1050, extraInfo: 0)
                 ?? throw new InvalidOperationException("No stroke for the release.");
-            var upDecision = Policy.OnPointer(up, Pointer.Clip);
+            var upDecision = Policy.OnPointer(up, Pointer.ClickClip);
             return (downDecision.Swallow, upDecision.Swallow);
         }
     }
 
     /// <summary>
-    /// The same sequence after a park and a reopen (ticket 8.20): the keyboard closed over a blocked page and the cursor stands at the park point, left of and
-    /// above the window; the osk row is back and the first clip waits for the restore sync. The cursor seams are stubbed (the defaults would move the real
-    /// cursor of the machine), the click region is the real one of the window.
+    /// The same sequence for a keyboard that opens while the cursor stands outside its window (tickets 8.20 and 8.23): the cursor is left of and above the
+    /// window, the <c>osk</c> row is current and the clip has not engaged. The cursor read is stubbed (the default would read the real cursor of the machine),
+    /// the click region is the real one of the window.
     /// </summary>
     private sealed class ReopenedSeam
     {
         public ReopenedSeam(OskWindow window)
         {
             var rectangle = Rectangle(window);
-            ParkPoint = new ScreenPoint(rectangle.Left - 40, rectangle.Top - 40);
-            Cursor = new ScreenPoint((rectangle.Left + rectangle.Right) / 2, (rectangle.Top + rectangle.Bottom) / 2);
+            OutsidePoint = new ScreenPoint(rectangle.Left - 40, rectangle.Top - 40);
             Routing.Apply(new SetInputRouting(1, InputMode.Osk, null, PointerPolicy.Allowed, 1, window.Hwnd));
             Pointer = new PointerInput(
                 new InputClock(),
@@ -86,36 +85,16 @@ public class OskWindowCornerClickTests
                     SystemClip = clip ?? new ScreenRectangle(-10_000, -10_000, 10_000, 10_000);
                     return true;
                 },
-                readCursor: () => Cursor,
-                moveCursor: point =>
-                {
-                    Moved.Add(point);
-                    Cursor = point;
-                    return true;
-                },
-                parkPointOf: _ => ParkPoint,
-                requestSync: () => true);
+                readCursor: () => OutsidePoint);
             Policy = new InputPolicy(
                 new InputConfig([], []),
                 new FakeTimeProvider(new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero)),
                 Routing);
-
-            // The keyboard was open over the cursor, closes over a blocked web page (the cursor is parked) and opens again.
-            Pointer.SyncClip();
-            Routing.Apply(new SetInputRouting(2, InputMode.App, AppType.Web, PointerPolicy.Blocked, 2, null));
-            Pointer.SyncClip();
-            Assert.Equal(ParkPoint, Cursor);
-            Moved.Clear();
-            Routing.Apply(new SetInputRouting(3, InputMode.Osk, null, PointerPolicy.Allowed, 3, window.Hwnd));
         }
 
-        public ScreenPoint ParkPoint { get; }
-
-        public ScreenPoint Cursor { get; private set; }
+        public ScreenPoint OutsidePoint { get; }
 
         public ScreenRectangle SystemClip { get; private set; } = new(-10_000, -10_000, 10_000, 10_000);
-
-        public List<ScreenPoint> Moved { get; } = [];
 
         public InputRoutingState Routing { get; } = new();
 
@@ -234,43 +213,40 @@ public class OskWindowCornerClickTests
     }
 
     [Fact]
-    public void After_a_park_and_a_reopen_a_click_at_the_park_point_is_swallowed_and_does_not_move_the_cursor_in_the_hook()
+    public void A_click_outside_the_window_before_the_clip_engages_is_swallowed_and_a_move_into_the_window_engages_it_without_moving_the_cursor()
     {
         WithWindow(window =>
         {
             var seam = new ReopenedSeam(window);
 
             Assert.True(
-                seam.Click(seam.ParkPoint.X, seam.ParkPoint.Y) is (true, true),
-                $"The click at the park point {seam.ParkPoint} of the reopened keyboard must be swallowed with its release.");
-            Assert.Empty(seam.Moved);
+                seam.Click(seam.OutsidePoint.X, seam.OutsidePoint.Y) is (true, true),
+                $"The click at {seam.OutsidePoint}, outside the keyboard that has just opened, must be swallowed with its release.");
             Assert.Null(seam.Pointer.Clip);
             Assert.Equal(Rectangle(window), seam.Pointer.ClickClip);
 
-            // The requested sync brings the cursor back into the window and then clips it.
-            seam.Pointer.SyncClip();
-            Assert.Equal(Rectangle(window), seam.Pointer.Clip);
-            Assert.Single(seam.Moved);
+            // The cursor comes into the window by the user's hand: the clip engages in that event, with no move by the product.
+            var rectangle = Rectangle(window);
+            seam.Pointer.Process(PInvoke.WM_MOUSEMOVE, (rectangle.Left + rectangle.Right) / 2, (rectangle.Top + rectangle.Bottom) / 2, 0, 0, 1100, 0);
+            Assert.Equal(rectangle, seam.Pointer.Clip);
         });
     }
 
     [Fact]
-    public void After_a_park_and_a_reopen_a_click_in_the_corner_is_swallowed_and_a_click_on_a_key_passes()
+    public void After_the_keyboard_opens_a_click_in_the_corner_is_swallowed_and_a_click_on_a_key_passes()
     {
         WithWindow(window =>
         {
             var rectangle = Rectangle(window);
 
-            // The cursor was moved into the corner since the park: the clip comes at once and the region rule of 8.18 decides.
+            // The cursor enters at the corner: the clip engages in the same event and the region rule of 8.18 decides.
             var corner = new ReopenedSeam(window);
             var (name, x, y) = Corners(rectangle)[0];
-            Assert.True(corner.Click(x, y) is (true, true), $"The click in the {name} corner ({x},{y}) after the reopen must be swallowed with its release.");
-            Assert.Empty(corner.Moved);
+            Assert.True(corner.Click(x, y) is (true, true), $"The click in the {name} corner ({x},{y}) after the keyboard opened must be swallowed with its release.");
 
             var key = new ReopenedSeam(window);
             var (keyName, keyX, keyY) = InsideTheWindow(window, rectangle)[1];
-            Assert.True(key.Click(keyX, keyY) is (false, false), $"The click on the {keyName} ({keyX},{keyY}) after the reopen must reach the keyboard window.");
-            Assert.Empty(key.Moved);
+            Assert.True(key.Click(keyX, keyY) is (false, false), $"The click on the {keyName} ({keyX},{keyY}) after the keyboard opened must reach the keyboard window.");
         });
     }
 

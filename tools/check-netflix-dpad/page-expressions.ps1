@@ -82,7 +82,19 @@ $StateTemplate = @'
   }
   lines.sort((a, b) => a.top - b.top);
   const lineIndex = el ? lines.findIndex((l) => l.cards.includes(el)) : -1;
-  const hit = box ? document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2) : null;
+  // Ticket 8.23: while the cursor is hidden the page holds a constructed sheet with `pointer-events: none` on everything but the root, so a hit test lands on
+  // `html`. The probe turns those sheets off for this one synchronous hit test and back on in `finally` (nothing renders in between), which is a fix of the
+  // measurement, not of the assertion: the ring is still asked to be the top element at its own center.
+  const hitAt = (x, y) => {
+    const held = [...(document.adoptedStyleSheets || [])].filter((s) => { try { return !s.disabled && [...s.cssRules].some((r) => r.cssText.includes('pointer-events')); } catch (e) { return false; } });
+    try {
+      held.forEach((s) => { s.disabled = true; });
+      return document.elementFromPoint(x, y);
+    } finally {
+      held.forEach((s) => { s.disabled = false; });
+    }
+  };
+  const hit = box ? hitAt((box.left + box.right) / 2, (box.top + box.bottom) / 2) : null;
   return JSON.stringify({
     ringCount: ringed.length,
     foreignShadow: foreign,

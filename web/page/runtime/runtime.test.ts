@@ -1146,15 +1146,33 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
   const driver = (passesRawKeys: ServiceDriver['passesRawKeys'] = () => false): ServiceDriver => ({ onAction: () => 'none', onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys });
 
   class FakeSheet {
+    static instances: FakeSheet[] = [];
     disabled = false;
-    replaceSync() {}
+    css = '';
+
+    constructor() {
+      FakeSheet.instances.push(this);
+    }
+
+    replaceSync(css: string) {
+      this.css = css;
+    }
   }
 
   function withSheets(win: FakeWindow): FakeWindow {
+    FakeSheet.instances = [];
     (win as { CSSStyleSheet: unknown }).CSSStyleSheet = FakeSheet;
     win.document.adoptedStyleSheets = [];
     return win;
   }
+
+  /** Whether the constructed sheet with this rule is adopted by the document and not disabled. */
+  const sheetOn = (win: FakeWindow, rule: string): boolean =>
+    FakeSheet.instances.some((sheet) => sheet.css.includes(rule) && win.document.adoptedStyleSheets.includes(sheet as unknown as CSSStyleSheet) && !sheet.disabled);
+  const cursorHidden = (win: FakeWindow) => sheetOn(win, 'cursor: none');
+  const hoverHeld = (win: FakeWindow) => sheetOn(win, 'pointer-events: none');
+  const moveBy = (win: FakeWindow, screenX: number) => win.listening.find(({ type }) => type === 'mousemove')!.listener({ screenX, screenY: 0 });
+  const oskMessage = (id: string, active: boolean) => JSON.stringify({ v: 1, type: 'osk', id, payload: { active } });
 
   it('usługa z driverem połyka klawisze w capture i pyta driver o bieżący ekran', () => {
     const win = fakeWindow();
@@ -1186,14 +1204,91 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
     start({ ...config, service, pointer: 'blocked' }, win, { netflix: driver() });
 
     expect(listening(win, POINTER_EVENTS)).toEqual(POINTER_EVENTS);
-    expect(win.document.adoptedStyleSheets).toHaveLength(1);
+    expect(win.document.adoptedStyleSheets).toHaveLength(2);
   });
 
   it('pointer brak w configu: jak blocked', () => {
     const win = withSheets(fakeWindow());
     start(config, win, { netflix: driver() });
 
-    expect(win.document.adoptedStyleSheets).toHaveLength(1);
+    expect(win.document.adoptedStyleSheets).toHaveLength(2);
+  });
+
+  it('pointer blocked: the cursor sheet and the hover sheet are on from the start', () => {
+    const win = withSheets(fakeWindow());
+    start({ ...config, pointer: 'blocked' }, win, { netflix: driver() });
+
+    expect(cursorHidden(win)).toBe(true);
+    expect(hoverHeld(win)).toBe(true);
+  });
+
+  it('opening the keyboard holds the hover sheet through a move, and the cursor may show (ticket 8.23)', () => {
+    const win = withSheets(fakeWindow());
+    const runtime = start({ ...config, pointer: 'blocked' }, win, { netflix: driver() })!;
+    moveBy(win, 1);
+
+    expect(runtime.deliver(oskMessage('a', true))).toBe('handled');
+    moveBy(win, 2);
+
+    expect(cursorHidden(win)).toBe(false);
+    expect(hoverHeld(win)).toBe(true);
+  });
+
+  it.each(['osk', 'action', 'back', 'pagehide'])('osk{false} (%s) after the open: the cursor is hidden, the hover held off, the first trusted move only sets the reference point', (how) => {
+    const win = withSheets(fakeWindow());
+    const runtime = start({ ...config, pointer: 'blocked' }, win, { netflix: driver() })!;
+    moveBy(win, 1);
+    runtime.deliver(oskMessage('a', true));
+    moveBy(win, 2);
+    expect(cursorHidden(win)).toBe(false);
+
+    if (how === 'osk') runtime.deliver(oskMessage('b', false));
+    else if (how === 'action') runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'b', payload: { key: 'up' } }));
+    else if (how === 'back') runtime.deliver(JSON.stringify({ v: 1, type: 'back', id: 'b', payload: null }));
+    else for (const entry of win.listening) if (entry.type === 'pagehide') entry.listener({});
+
+    expect(cursorHidden(win)).toBe(true);
+    expect(hoverHeld(win)).toBe(true);
+
+    moveBy(win, 500);
+    expect(cursorHidden(win)).toBe(true);
+    expect(hoverHeld(win)).toBe(true);
+    moveBy(win, 501);
+    expect(cursorHidden(win)).toBe(false);
+    expect(hoverHeld(win)).toBe(false);
+  });
+
+  it('action and back without an open keyboard leave the sheets alone', () => {
+    const win = withSheets(fakeWindow());
+    const runtime = start({ ...config, pointer: 'blocked' }, win, { netflix: driver() })!;
+    moveBy(win, 1);
+    moveBy(win, 2);
+    expect(cursorHidden(win)).toBe(false);
+
+    runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up' } }));
+    runtime.deliver(JSON.stringify({ v: 1, type: 'back', id: 'b', payload: null }));
+
+    expect(cursorHidden(win)).toBe(false);
+    expect(hoverHeld(win)).toBe(false);
+  });
+
+  it('pointer allowed: osk{true} and osk{false} create no sheets and are safe', () => {
+    const win = withSheets(fakeWindow());
+    const runtime = start({ ...config, pointer: 'allowed' }, win, { netflix: driver() })!;
+
+    expect(runtime.deliver(oskMessage('a', true))).toBe('handled');
+    expect(runtime.deliver(oskMessage('b', false))).toBe('handled');
+
+    expect(FakeSheet.instances).toEqual([]);
+    expect(win.document.adoptedStyleSheets).toEqual([]);
+  });
+
+  it('no CSSStyleSheet: osk{true} and osk{false} are safe', () => {
+    const win = fakeWindow();
+    const runtime = start({ ...config, pointer: 'blocked' }, win, { netflix: driver() })!;
+
+    expect(runtime.deliver(oskMessage('a', true))).toBe('handled');
+    expect(runtime.deliver(oskMessage('b', false))).toBe('handled');
   });
 
   it('pointer allowed: bez arkusza i bez nasłuchu', () => {

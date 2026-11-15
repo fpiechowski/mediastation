@@ -22,10 +22,7 @@ public class PointerInputTests
 
     private sealed class Rig
     {
-        /// <summary>The clock of the restore deferral (milliseconds), advanced by the test.</summary>
-        public long Now { get; set; }
-
-        public Rig(InputMode mode = InputMode.Osk, long? clipHwnd = 0x1234, global::System.Func<long, int, int, bool?>? hitWindow = null, bool realHitWindow = false, bool deferring = false)
+        public Rig(InputMode mode = InputMode.Osk, long? clipHwnd = 0x1234, global::System.Func<long, int, int, bool?>? hitWindow = null, bool realHitWindow = false)
         {
             Routing.Apply(new SetInputRouting(1, mode, null, PointerPolicy.Allowed, 1, clipHwnd));
             Pointer = new PointerInput(
@@ -51,28 +48,12 @@ public class PointerInputTests
                     return true;
                 },
                 isManaged: () => Managed,
-                // The cursor seams are stubbed for every Rig: the default ones would move the real cursor of the machine.
+                // The cursor seam is stubbed for every Rig: the default one would read the real cursor of the machine.
                 readCursor: () =>
                 {
                     Order.Add("readCursor");
                     return Cursor;
                 },
-                moveCursor: point =>
-                {
-                    Order.Add($"moveCursor:{point.X},{point.Y}");
-                    Cursor = point;
-                    return true;
-                },
-                // Outside the window (0,0)-(100,100): a park point inside the keyboard does not move the cursor.
-                parkPointOf: _ => new ScreenPoint(150, 2),
-                requestSync: deferring
-                    ? () =>
-                    {
-                        Order.Add("requestSync");
-                        return true;
-                    }
-                    : null,
-                nowMs: () => Now,
                 // The default seam runs Win32 on the handle; a fixed small handle may name a live window of the machine, so the Rig stubs it unless asked.
                 hitWindow: realHitWindow ? null : hitWindow ?? ((_, _, _) => null));
         }
@@ -105,107 +86,102 @@ public class PointerInputTests
     public void A_click_outside_the_window_after_another_process_dropped_the_clip_reads_the_system_clip_before_the_clip_is_recomputed_and_is_swallowed()
     {
         var rig = new Rig();
+        rig.Pointer.SyncClip();
+        Assert.Equal(Window, rig.Pointer.Clip);
 
+        // Another process replaces the clip: the system holds the whole screen again.
+        rig.SystemClip = Screen;
+        rig.Order.Clear();
         var stroke = rig.Click(500, 500);
 
         Assert.NotNull(stroke);
 
-        // The system clip is read first (the landing point), then the clip is measured and applied; the gate reads the clip once more to see what the system kept.
-        Assert.Equal(["readClip", "measure:1234", "apply:clip"], rig.Order.Take(3));
+        // The system clip is read first (the landing point), then the window is measured.
+        Assert.Equal(["readClip", "measure:1234"], rig.Order.Take(2));
 
-        // The landing is clipped to the clip the system held before this event (the whole screen), not to the window the recomputation then applied.
+        // The landing is clipped to the clip the system held before this event (the whole screen). The gate forgets its clip and, with the event point outside the
+        // window, does not engage it again (ticket 8.23); the click gate is still the window, so the press is swallowed.
         Assert.Equal((500, 500), (stroke.LandX, stroke.LandY));
-        Assert.Equal(Window, rig.Pointer.Clip);
-        var decision = PolicyOver(rig.Routing).OnPointer(stroke, rig.Pointer.Clip);
+        Assert.Null(rig.Pointer.Clip);
+        Assert.Equal(Window, rig.Pointer.ClickClip);
+        Assert.DoesNotContain("apply:clip", rig.Order);
+        var decision = PolicyOver(rig.Routing).OnPointer(stroke, rig.Pointer.ClickClip);
         Assert.True(decision.Swallow);
     }
 
+    [Theory]
+    [InlineData(500, 500)]
+    [InlineData(150, 2)]
+    public void Opening_the_keyboard_with_the_cursor_outside_its_window_does_not_clip_and_swallows_a_press_outside_it(int x, int y)
+    {
+        // Ticket 8.23 (AD-8, "Kursor stoi tam, gdzie go zostawiono"): the clip engages only when the cursor is already inside the window.
+        var rig = new Rig { Cursor = new ScreenPoint(x, y) };
+        var policy = PolicyOver(rig.Routing);
+        rig.Pointer.SyncClip();
+
+        Assert.DoesNotContain("apply:clip", rig.Order);
+        Assert.Null(rig.Pointer.Clip);
+        Assert.Equal(Window, rig.Pointer.ClickClip);
+
+        var down = rig.Click(x, y);
+        Assert.NotNull(down);
+        Assert.True(policy.OnPointer(down, rig.Pointer.ClickClip).Swallow);
+        var up = rig.Click(x, y, PInvoke.WM_LBUTTONUP);
+        Assert.NotNull(up);
+        Assert.True(policy.OnPointer(up, rig.Pointer.ClickClip).Swallow);
+
+        Assert.DoesNotContain("apply:clip", rig.Order);
+        Assert.Equal(new ScreenPoint(x, y), rig.Cursor);
+        Assert.Empty(rig.Reports);
+    }
+
+    [Theory]
+    [InlineData(InputMode.App, AppType.Web, PointerPolicy.Blocked)]
+    [InlineData(InputMode.App, AppType.Web, PointerPolicy.Allowed)]
+    [InlineData(InputMode.App, AppType.Moonlight, PointerPolicy.Blocked)]
+    [InlineData(InputMode.App, AppType.Native, PointerPolicy.Allowed)]
+    [InlineData(InputMode.Shell, null, PointerPolicy.Blocked)]
+    [InlineData(InputMode.Shell, null, PointerPolicy.Allowed)]
+    public void Closing_the_keyboard_only_releases_the_clip_and_leaves_the_cursor_where_it_is(InputMode mode, AppType? appType, PointerPolicy pointer)
+    {
+        var rig = new Rig();
+        rig.Pointer.SyncClip();
+        Assert.Equal(Window, rig.Pointer.Clip);
+        rig.Order.Clear();
+
+        rig.Routing.Apply(new SetInputRouting(2, mode, appType, pointer, 2, null));
+        rig.Pointer.SyncClip();
+
+        Assert.Equal(["readClip", "apply:release"], rig.Order);
+        Assert.Equal(new ScreenPoint(50, 50), rig.Cursor);
+        Assert.Null(rig.Pointer.Clip);
+        Assert.Empty(rig.Reports);
+    }
+
     [Fact]
-    public void A_row_that_leaves_osk_over_a_blocked_pointer_releases_the_clip_and_then_moves_the_cursor_out_of_the_window()
+    public void A_row_that_leaves_osk_over_a_blocked_pointer_releases_the_clip_and_does_not_read_or_move_the_cursor()
     {
         var rig = new Rig();
         rig.Pointer.SyncClip();
         rig.Order.Clear();
 
-        // Ticket 8.15: the keyboard closes over a web page; the next event of the Input thread sees the new row.
+        // Ticket 8.23 (replaces the park of 8.15): the keyboard closes over a web page and the cursor stays where it is.
         rig.Routing.Apply(new SetInputRouting(2, InputMode.App, AppType.Web, PointerPolicy.Blocked, 2, null));
         rig.Pointer.SyncClip();
 
-        Assert.Equal(["readClip", "apply:release", "readCursor", "moveCursor:150,2"], rig.Order);
-        Assert.Equal(new ScreenPoint(150, 2), rig.Cursor);
+        Assert.Equal(["readClip", "apply:release"], rig.Order);
+        Assert.Equal(new ScreenPoint(50, 50), rig.Cursor);
         Assert.Null(rig.Pointer.Clip);
+        Assert.Null(rig.Pointer.ClickClip);
         Assert.Empty(rig.Reports);
     }
 
     [Fact]
-    public void A_park_that_falls_on_a_mouse_move_is_not_made_inside_the_hook_and_runs_on_the_requested_sync()
+    public void A_press_and_its_release_outside_a_window_the_clip_has_not_engaged_on_are_swallowed_by_the_click_gate()
     {
-        // The event the hook passes on is applied after the callback and would put the cursor back at its point over the card (review of 8.15).
-        var rig = new Rig(deferring: true);
-        rig.Pointer.SyncClip();
-        rig.Routing.Apply(new SetInputRouting(2, InputMode.App, AppType.Web, PointerPolicy.Blocked, 2, null));
-        rig.Order.Clear();
-
-        Assert.NotNull(rig.Pointer.Process(PInvoke.WM_MOUSEMOVE, 51, 51, 0, 0, 1000, 0));
-
-        Assert.Equal(["apply:release", "requestSync"], rig.Order.Where(entry => entry != "readClip"));
-        Assert.Equal(new ScreenPoint(50, 50), rig.Cursor);
-
-        rig.Order.Clear();
-        rig.Cursor = new ScreenPoint(51, 51);
-        rig.Pointer.SyncClip();
-
-        Assert.Equal(["readCursor", "moveCursor:150,2"], rig.Order.Where(entry => entry != "readClip"));
-        Assert.Equal(new ScreenPoint(150, 2), rig.Cursor);
-        Assert.Empty(rig.Reports);
-    }
-
-    [Fact]
-    public void A_restore_that_falls_on_a_mouse_move_waits_for_the_requested_sync_and_comes_before_the_clip()
-    {
-        var rig = new Rig(deferring: true);
-        rig.Pointer.SyncClip();
-        rig.Routing.Apply(new SetInputRouting(2, InputMode.App, AppType.Web, PointerPolicy.Blocked, 2, null));
-        rig.Pointer.SyncClip();
-        Assert.Equal(new ScreenPoint(150, 2), rig.Cursor);
-
-        rig.Routing.Apply(new SetInputRouting(3, InputMode.Osk, null, PointerPolicy.Allowed, 3, 0x1234));
-        rig.Order.Clear();
-        rig.Pointer.Process(PInvoke.WM_MOUSEMOVE, 150, 2, 0, 0, 1000, 0);
-
-        Assert.DoesNotContain("apply:clip", rig.Order);
-        Assert.DoesNotContain(rig.Order, entry => entry.StartsWith("moveCursor", StringComparison.Ordinal));
-        Assert.Contains("requestSync", rig.Order);
-        Assert.Null(rig.Pointer.Clip);
-
-        rig.Order.Clear();
-        rig.Pointer.SyncClip();
-
-        Assert.Equal(["measure:1234", "readCursor", "moveCursor:50,50", "apply:clip"], rig.Order.Where(entry => entry != "readClip"));
-        Assert.Equal(new ScreenPoint(50, 50), rig.Cursor);
-        Assert.Equal(Window, rig.Pointer.Clip);
-    }
-
-    /// <summary>A rig with the keyboard closed over a blocked web page (the cursor parked at (150,2), it came from (50,50)) and the osk row back, the restore deferred.</summary>
-    private static Rig ReopenedAfterPark()
-    {
-        var rig = new Rig(deferring: true);
-        rig.Pointer.SyncClip();
-        rig.Routing.Apply(new SetInputRouting(2, InputMode.App, AppType.Web, PointerPolicy.Blocked, 2, null));
-        rig.Pointer.SyncClip();
-        Assert.Equal(new ScreenPoint(150, 2), rig.Cursor);
-
-        rig.Routing.Apply(new SetInputRouting(3, InputMode.Osk, null, PointerPolicy.Allowed, 3, 0x1234));
-        rig.Order.Clear();
-        return rig;
-    }
-
-    [Fact]
-    public void A_press_at_the_park_point_after_the_reopen_is_swallowed_with_its_release_and_the_cursor_comes_back_on_the_sync()
-    {
-        // Ticket 8.20 (R5, R6): the first event of the reopened keyboard waits for the restore, so the clip is still empty in the hook; the press must not
-        // reach the page under the closed keyboard (it would take the focus from the field and the keyboard would close again).
-        var rig = ReopenedAfterPark();
+        // Ticket 8.20 and 8.23 (R5, R6): the first events of a reopened keyboard come before the cursor is in the window; the press must not reach the page under
+        // the keyboard (it would take the focus from the field and the keyboard would close again).
+        var rig = new Rig { Cursor = new ScreenPoint(150, 2) };
         var policy = PolicyOver(rig.Routing);
 
         var down = rig.Click(150, 2);
@@ -216,56 +192,32 @@ public class PointerInputTests
         Assert.NotNull(up);
         Assert.True(policy.OnPointer(up, rig.Pointer.ClickClip).Swallow);
 
-        // Nothing moved the cursor or clipped it inside the hook; the sync was asked for once.
-        Assert.DoesNotContain(rig.Order, entry => entry.StartsWith("moveCursor", StringComparison.Ordinal));
         Assert.DoesNotContain("apply:clip", rig.Order);
-        Assert.Single(rig.Order, "requestSync");
+        Assert.DoesNotContain("readCursor", rig.Order);
         Assert.Null(rig.Pointer.Clip);
         Assert.Equal(Window, rig.Pointer.ClickClip);
-
-        rig.Order.Clear();
-        rig.Pointer.SyncClip();
-
-        Assert.Equal(["measure:1234", "readCursor", "moveCursor:50,50", "apply:clip"], rig.Order.Where(entry => entry != "readClip"));
-        Assert.Equal(Window, rig.Pointer.Clip);
-        Assert.Equal(new ScreenPoint(50, 50), rig.Cursor);
+        Assert.Equal(new ScreenPoint(150, 2), rig.Cursor);
         Assert.Empty(rig.Reports);
     }
 
     [Fact]
-    public void A_move_into_the_window_after_the_reopen_clips_at_once_and_the_press_that_follows_passes()
+    public void A_move_into_the_window_engages_the_clip_from_the_point_of_the_event_and_the_press_that_follows_passes()
     {
-        var rig = ReopenedAfterPark();
+        var rig = new Rig { Cursor = new ScreenPoint(150, 2) };
         var policy = PolicyOver(rig.Routing);
+        rig.Pointer.SyncClip();
+        Assert.Null(rig.Pointer.Clip);
+        rig.Order.Clear();
 
-        // The cursor the hook reads is the one before the event; the event's own point is what shows that the user moved it.
+        // The cursor the hook would read is the one before the event; the event's own point is what shows that the cursor is inside.
         Assert.NotNull(rig.Pointer.Process(PInvoke.WM_MOUSEMOVE, 50, 50, 0, 0, 1000, 0));
 
-        Assert.DoesNotContain("requestSync", rig.Order);
-        Assert.DoesNotContain(rig.Order, entry => entry.StartsWith("moveCursor", StringComparison.Ordinal));
+        Assert.DoesNotContain("readCursor", rig.Order);
         Assert.Equal(Window, rig.Pointer.Clip);
 
         var down = rig.Click(50, 50);
         Assert.NotNull(down);
         Assert.False(policy.OnPointer(down, rig.Pointer.ClickClip).Swallow);
-    }
-
-    [Fact]
-    public void A_deferral_that_the_timer_does_not_end_gives_way_to_the_clip_after_100_ms_without_a_move_in_the_hook()
-    {
-        var rig = ReopenedAfterPark();
-        var policy = PolicyOver(rig.Routing);
-        rig.Now = 10_000;
-        Assert.NotNull(rig.Click(150, 2));
-        Assert.Null(rig.Pointer.Clip);
-
-        rig.Now = 10_100;
-        var down = rig.Click(150, 2);
-
-        Assert.NotNull(down);
-        Assert.Equal(Window, rig.Pointer.Clip);
-        Assert.DoesNotContain(rig.Order, entry => entry.StartsWith("moveCursor", StringComparison.Ordinal));
-        Assert.True(policy.OnPointer(down, rig.Pointer.ClickClip).Swallow);
     }
 
     [Fact]
@@ -287,7 +239,7 @@ public class PointerInputTests
     }
 
     [Fact]
-    public void A_row_that_leaves_osk_over_an_allowed_pointer_does_not_move_the_cursor()
+    public void A_row_that_leaves_osk_over_an_allowed_pointer_only_releases_the_clip()
     {
         var rig = new Rig();
         rig.Pointer.SyncClip();
@@ -296,20 +248,23 @@ public class PointerInputTests
         rig.Routing.Apply(new SetInputRouting(2, InputMode.App, AppType.Native, PointerPolicy.Allowed, 2, null));
         rig.Pointer.SyncClip();
 
-        Assert.DoesNotContain(rig.Order, entry => entry.StartsWith("moveCursor", StringComparison.Ordinal));
+        Assert.Equal(["readClip", "apply:release"], rig.Order);
         Assert.Equal(new ScreenPoint(50, 50), rig.Cursor);
     }
 
     [Fact]
-    public void A_cursor_that_cannot_be_read_is_left_alone_without_a_report()
+    public void A_cursor_that_cannot_be_read_does_not_engage_the_clip_and_is_reported_nowhere()
     {
         var rig = new Rig { Cursor = null };
         rig.Pointer.SyncClip();
 
+        Assert.Null(rig.Pointer.Clip);
+        Assert.Equal(Window, rig.Pointer.ClickClip);
+
         rig.Routing.Apply(new SetInputRouting(2, InputMode.Shell, null, PointerPolicy.Blocked, 2, null));
         rig.Pointer.SyncClip();
 
-        Assert.DoesNotContain(rig.Order, entry => entry.StartsWith("moveCursor", StringComparison.Ordinal));
+        Assert.DoesNotContain("apply:clip", rig.Order);
         Assert.Empty(rig.Reports);
     }
 
@@ -329,7 +284,7 @@ public class PointerInputTests
         var rig = new Rig();
         rig.OnReadClip = () => rig.Routing.Apply(new SetInputRouting(2, InputMode.Shell, null, PointerPolicy.Blocked, 2, null));
 
-        var stroke = rig.Click(500, 500);
+        var stroke = rig.Click(50, 50);
 
         // The stroke was built for the osk row, so the clip follows that row: a second read would have seen shell and released the clip.
         Assert.NotNull(stroke);
@@ -484,9 +439,9 @@ public class PointerInputTests
     }
 
     [Fact]
-    public void The_default_cursor_seams_do_not_throw_or_report_for_a_cursor_outside_the_window()
+    public void The_default_cursor_read_does_not_throw_or_report_and_does_not_engage_for_a_cursor_outside_the_window()
     {
-        // The default seams run real Win32 on this machine: the window sits far off every screen, so the real cursor is never inside it and is never moved.
+        // The default seams run real Win32 on this machine: the window sits far off every screen, so the real cursor is never inside it and the clip never engages.
         // The real cursor is not compared before and after: the mouse or a live check may move it while the tests run on the shared machine.
         var routing = new InputRoutingState();
         routing.Apply(new SetInputRouting(1, InputMode.Osk, null, PointerPolicy.Allowed, 1, 0x1234));
@@ -499,6 +454,7 @@ public class PointerInputTests
             readSystemClip: () => Screen,
             apply: _ => true);
         pointer.SyncClip();
+        Assert.Null(pointer.Clip);
 
         routing.Apply(new SetInputRouting(2, InputMode.App, AppType.Web, PointerPolicy.Blocked, 2, null));
         pointer.SyncClip();
@@ -507,16 +463,27 @@ public class PointerInputTests
     }
 
     [Fact]
-    public void The_default_park_point_is_the_top_left_corner_of_the_monitor_of_the_window_plus_two_pixels()
+    public void The_product_source_never_calls_SetCursorPos_and_does_not_import_it()
     {
-        var point = PointerInput.ParkPointOf(new ScreenRectangle(10, 10, 100, 100));
+        // Ticket 8.23 (AD-8, "Kursor stoi tam, gdzie go zostawiono"): the product never moves the cursor; the only move is a clip that shrinks with the window.
+        // A check of the source text, because a seam that is not there cannot be stubbed in a test.
+        var directory = new global::System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !global::System.IO.File.Exists(global::System.IO.Path.Combine(directory.FullName, "MediaStation.slnx")))
+        {
+            directory = directory.Parent;
+        }
 
-        Assert.NotNull(point);
-        using var dpi = PerMonitorDpiScope.Enter();
-        var monitor = PInvoke.MonitorFromPoint(new global::System.Drawing.Point(10, 10), global::Windows.Win32.Graphics.Gdi.MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
-        Assert.False(monitor.IsNull);
-        var info = new global::Windows.Win32.Graphics.Gdi.MONITORINFO { cbSize = (uint)global::System.Runtime.InteropServices.Marshal.SizeOf<global::Windows.Win32.Graphics.Gdi.MONITORINFO>() };
-        Assert.True(PInvoke.GetMonitorInfo(monitor, ref info));
-        Assert.Equal(new ScreenPoint(info.rcMonitor.left + 2, info.rcMonitor.top + 2), point);
+        Assert.NotNull(directory);
+        var source = global::System.IO.Path.Combine(directory.FullName, "src");
+        var separator = global::System.IO.Path.DirectorySeparatorChar;
+        bool Built(string path) => path.Contains($"{separator}obj{separator}", StringComparison.Ordinal) || path.Contains($"{separator}bin{separator}", StringComparison.Ordinal);
+
+        var lists = global::System.IO.Directory.EnumerateFiles(source, "NativeMethods.txt", global::System.IO.SearchOption.AllDirectories).Where(path => !Built(path)).ToList();
+        var code = global::System.IO.Directory.EnumerateFiles(source, "*.cs", global::System.IO.SearchOption.AllDirectories).Where(path => !Built(path)).ToList();
+
+        Assert.NotEmpty(lists);
+        Assert.NotEmpty(code);
+        Assert.DoesNotContain(lists, path => global::System.IO.File.ReadAllLines(path).Any(line => line.Trim() == "SetCursorPos"));
+        Assert.DoesNotContain(code, path => global::System.IO.File.ReadAllText(path).Contains("SetCursorPos(", StringComparison.Ordinal));
     }
 }

@@ -265,3 +265,50 @@ describe('przechadzka przerwana i poza rzędem', () => {
     expect(String(evaluate(markExpression))).toBe('true');
   });
 });
+
+// Ticket 8.23 (review): the page holds a `pointer-events: none` sheet while the cursor is hidden, so the probe turns such sheets off for its one hit test.
+describe('ringOnTop under the hover hold of the idle cursor', () => {
+  interface FakeSheet {
+    disabled: boolean;
+    cssRules: { cssText: string }[];
+  }
+
+  const sheet = (cssText: string, disabled = false): FakeSheet => ({ disabled, cssRules: [{ cssText }] });
+
+  afterEach(() => {
+    delete (document as unknown as { adoptedStyleSheets?: unknown }).adoptedStyleSheets;
+  });
+
+  it('turns the enabled pointer-events sheets off only for the hit test, restores them, and leaves other sheets alone', () => {
+    row([1, 2, 3]);
+    ringOn(cardOf(2));
+    const hover = sheet(':not(:root) { pointer-events: none !important; }');
+    const cursor = sheet('* { cursor: none !important; }');
+    const off = sheet(':not(:root) { pointer-events: none !important; }', true);
+    Object.defineProperty(document, 'adoptedStyleSheets', { value: [cursor, hover, off], configurable: true, writable: true });
+    const seen: boolean[][] = [];
+    document.elementFromPoint = () => {
+      seen.push([hover.disabled, cursor.disabled, off.disabled]);
+      return hover.disabled ? cardOf(2)! : document.documentElement;
+    };
+
+    const result = JSON.parse(evaluate(stateExpression) as string) as { ringOnTop: boolean };
+
+    expect(result.ringOnTop).toBe(true);
+    expect(seen).toEqual([[true, false, true]]);
+    expect([hover.disabled, cursor.disabled, off.disabled]).toEqual([false, false, true]);
+  });
+
+  it('restores the sheets when the hit test throws', () => {
+    row([1, 2]);
+    ringOn(cardOf(1));
+    const hover = sheet(':not(:root) { pointer-events: none !important; }');
+    Object.defineProperty(document, 'adoptedStyleSheets', { value: [hover], configurable: true, writable: true });
+    document.elementFromPoint = () => {
+      throw new Error('hit test failed');
+    };
+
+    expect(() => evaluate(stateExpression)).toThrow('hit test failed');
+    expect(hover.disabled).toBe(false);
+  });
+});

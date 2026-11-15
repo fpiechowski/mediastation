@@ -83,8 +83,6 @@ EnumChildWindows
 PostMessage
 GetClipCursor
 GetCursorPos
-SetCursorPos
-GetMonitorInfo
 ClipCursor
 MonitorFromRect
 MonitorFromPoint

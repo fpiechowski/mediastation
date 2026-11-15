@@ -2672,6 +2672,7 @@ owner: Sofia (nowy wpis do epiki, decyzja UX/AD-9: zdjęcie lub osłabienie clip
 status: closed
 Update (2026-11-15 (auto), [ticket 8.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): przyczyna z kodu: zamknięcie zdejmowało tylko clip, w `src/` nic nie przesuwało kursora, a PageRuntime chowa go stylem CSS (`web/page/runtime/idle-cursor.ts`), który hovera nie wyłącza; kontrola nie widziała błędu, bo przed krokami 5 i 7 parkowała kursor sama. Poprawka: `ClipCursorGate` po zwolnieniu clipu przy wyjściu z `osk` do wiersza `pointer: blocked` odsuwa kursor z prostokąta okna OSK do lewego górnego rogu monitora +2 px, a przy następnym clipie przywraca go na zapamiętane miejsce, o ile nikt nim nie ruszył (AD-8, `PointerPark`, szwy `readCursor`/`moveCursor`/`parkPointOf` w `PointerInput`); `moonlight` i `native` (`pointer: allowed`) bez zmian; `web/` bez zmian. Krok 7 `check-osk-netflix.ps1` mierzy kursor, kartę pod nim i brak podglądu po „Gotowe” i po Back, z kontrolą pozytywną `preview-control`. Uwaga użytkownika o ograniczaniu kursora do ramki OSK (clip mało potrzebny) zostaje decyzją z Notes ticketu 8.15 (R5, następny odbiór). Wynik na żywo: plan 8.15, E2E checks.
 Update (2026-11-15 (auto), Review 8.15, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): niezależny przegląd znalazł, że odsunięcie i przywrócenie mogły biec w callbacku `WH_MOUSE_LL` ruchu, który callback potem przepuszcza; system stosuje taki ruch po powrocie z callbacku, więc cofnąłby `SetCursorPos` i kursor wróciłby nad kartę. To przypadek pilota z żyroskopem w ruchu w chwili zamknięcia; krok 7 kontroli trzymał kursor w bezruchu i zamykał klawiszem, więc tej ścieżki nie mierzył. Poprawka przeglądu: bramka nie rusza kursora w callbacku myszy i odkłada odsunięcie albo przywrócenie na jednorazowy timer wątku Input (~10 ms, `InputHub.CursorSyncTimerId`), a przy ponownym otwarciu clip czeka na ten timer; testy `ClipCursorGateTests` i `PointerInputTests` (ścieżka `Process(WM_MOUSEMOVE)`). Na żywo nie biegło (DW-276). Wpis wraca do `open`, jeśli odbiór epiki na UM760 pokaże podgląd karty albo kursor w obszarze zamkniętej OSK po zamknięciu przy poruszanym żyroskopie (Gotowe, Back, Home), z logiem od `oskOpened` do `oskClosed` i zrzutem.
+Update (2026-11-15 (auto), [ticket 8.23], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): odsunięcie z 8.15 zastąpione: MediaStation w ogóle nie rusza kursora (nie woła `SetCursorPos`), a zamknięcie tylko zwalnia clip, w `web`, `moonlight`, `native` i `shell`; autoodtwarzaniu miniaturki zapobiega strona (drugi konstruowany arkusz `:not(:root) { pointer-events: none !important; }` przy ukrytym kursorze i przez całe `osk{active:true}`). Clip zostaje (R5), ale zaczepia dopiero z kursorem w zwężonym prostokącie okna. Dowód: testy jednostkowe i kontrole na żywo `check-osk-netflix.ps1` (`cursor-still-*`, `cursor-after-*`, `preview-control`); wynik z E2E zapisuje plan wpisu 8.23.
 
 ### DW-264: Mysz nie otwiera wariantów długim klikiem, a "Usuń" nie powtarza się z przytrzymania; użytkownik chce obu zmian.
 origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), plan epic-osk-um760-acceptance.md, wiersz S27 (b) i (c), ran on UM760
@@ -2806,6 +2807,7 @@ reason: Jeśli żyroskop pilota dryfuje w spoczynku o więcej niż 1 px, przywr�
 owner: bmad-build (pomiar dryfu żyroskopu przy odbiorze, ewentualna tolerancja albo okno czasowe)
 status: open
 Update (2026-11-15 (auto), [ticket 8.20], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): odroczenie przywrócenia w hooku nie zależy już od samego `_parkedAt`: wymaga, żeby punkt zdarzenia stał ±1 px od punktu odsunięcia i żeby miejsce powrotu leżało w nowym prostokącie okna, i trwa najwyżej 100 ms (`RestoreDeferralLimitMs`), po czym bramka zapomina przywrócenie bez ruchu kursora i zakłada clip. Tolerancja ±1 px i wygasanie `_parkedAt` między zamknięciem a otwarciem dalej czekają na pomiar dryfu żyroskopu na UM760. `status: open`.
+Update (2026-11-15 (auto), [ticket 8.23], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): nieaktualne: przywrócenie kursora, punkt odsunięcia (`_parkedAt`, `_cameFrom`, `RestoreTolerancePx`) i odroczenie clipu zniknęły razem z odsunięciem, więc nie ma już granicy ±1 px ani dryfu żyroskopu, który by je rozstrzygał. Clip zaczepia wtedy, gdy punkt (`pt` zdarzenia w hooku, `GetCursorPos` poza nim) leży w zwężonym prostokącie, i nic nie przesuwa kursora.
 
 ### DW-278: Czas przytrzymania myszy w OSK liczy się od obsłużenia komunikatu na wątku okna, nie od chwili wejścia, więc zajęty wątek może zamienić szybki klik w długi klik.
 origin: niezależny przegląd ticketu 8.16 (sesja Review 8.16, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2897,6 +2899,7 @@ severity: medium (zmiana wymagania co do kursora; nie regresja kontraktu 8.15)
 reason: Użytkownik (dosłownie): „kiedy otwieram klawiaturę klikając ok na polu wyszukiwania netflix, kursor przechodzi w miejsce górnego prawego rogu ramki klawiatury co umieszcza go nad jedną z miniaturek Netflix w wynikach wyszukiwania co uruchamia autoodtwarzanie tej miniaturki. Uważam, że kursor nie powinien w ogóle zmieniać swojego położenia podczas otwierania klawiatury. Najlepiej jakby on cały czas był w miejscu, gdzie został pozostawiony. Po zamknięciu klawiatury kursor przenosi się w górny lewy róg ekranu i nie powoduje żadnego autoodtwarzania, ale to ma feeling bardziej workaroundu, a nie docelowego rozwiązania.” Na zrzucie `b12-open.png` zaraz po otwarciu klawiatury widać miniaturkę z podglądem pod prawym górnym rogiem okna klawiatury. To jest sprzeczne z decyzją (auto) planu 8.15 (kursor odsuwany po zamknięciu i wracający w okno po otwarciu, DW-263/DW-277), którą D1 użytkownik wcześniej zostawił bez uchylenia; teraz zgłasza zastrzeżenie. Wiersze B16–B22 jeszcze nie przeszły w tej rundzie.
 owner: Sofia (zmiana wymagania R5/R14), Winston (AD-8), Sally (EXPERIENCE), potem bmad-build
 status: open
+Update (2026-11-15 (auto), [ticket 8.23], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): zbudowane według AD-8 „Kursor stoi tam, gdzie go zostawiono” (Winston): otwarcie OSK nie przesuwa kursora, bo clip zaczepia dopiero z punktem kursora w zwężonym prostokącie okna, a bramka kliku to prostokąt okna także przed zaczepem (klik poza oknem połykany, R5, R6). Podgląd pod kursorem nie startuje, bo strona nie dostaje najechania od ukrytego kursora ani przy otwartej klawiaturze (drugi arkusz `:not(:root) { pointer-events: none !important; }`). Punkt odbioru UM760: kursor nad miniaturką wyników przy otwarciu klawiatury zostaje na miejscu, miniaturka nie gra, a pierwszy ruch myszy pokazuje kursor i najechanie. Status zostaje `open` do odbioru epiki.
 
 ### DW-288: Kursor w dolnych rogach okna klawiatury (poza zaokrąglonym regionem) uruchamia podgląd miniaturki Netflixa pod oknem, choć klik w rogu jest połykany.
 origin: odbiór epic-osk runda 2 na UM760, wiersz B23 (2026-11-15, HEAD 776bb05), uwaga użytkownika, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2916,6 +2919,7 @@ severity: medium
 reason: Trzy rundy Home wstrzykniętego (OK na kafelku Netflix i otwarcie klawiatury między nimi): `oskClosed` `reason=exit` x3, `windowCommand` `ShowShell` `completed` x3, `foregroundChanged` `owner=shell` x6, `owner=app` netflix x3, `oskOpened` x3, `appLaunch` 0, `oskWindowActivated` 0, czyli sam przebieg Home jest poprawny. Pomiar `osk-clip.ps1 -Expect parked` po trzecim Home: kursor 3372,1611 (wewnątrz okna klawiatury 224,1388-3616,2052), nie w rogu; to samo położenie w dwóch niezależnych przebiegach i po 1, 3 i 5 s od Home; clip zwolniony (0,0,3840,2160). Ten sam pomiar po „Gotowe” (B17) i Back (B20) dał kursor 2,2. Bez diagnozy przyczyny.
 owner: bmad-build (ticket z wiersza B32), Winston (jeśli Home ma inne zasady odsunięcia niż Gotowe i Back)
 status: open
+Update (2026-11-15 (auto), [ticket 8.23], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): rozstrzygnięte przez zmianę zasady: kursor nie jest odsuwany po żadnym zamknięciu (Gotowe, Back ani Home), więc Home zachowuje się jak pozostałe. Dowód zamiast kodu to rekordy `cursor-still-home-<i>` z kroku 6 `tools/check-osk-netflix.ps1` (`drift` 0 po każdym Home); wynik z E2E zapisuje plan wpisu 8.23, a wpis 8.24 nie wymaga zmiany kodu.
 
 ### DW-290: Back nie ma okna zlewania, które Home ma (`HomeCoalesceMs` 250): dwa szybkie key-down/key-up 0xA6 zamkną klawiaturę, a drugi Back w trybie `app` + `web` pójdzie do strony, która może wyjść do ekranu głównego MediaStation (`ExitBackToHome`).
 origin: ticket 8.21 (DW-285), decyzja 4 planu, 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2950,5 +2954,50 @@ location: `tools/check-osk-netflix.ps1` (`Assert-NoShellAfterBack`), `tools/chec
 source_spec: epic-osk, ticket 8.21, AC5 (1,5 s)
 severity: low (unverified)
 reason: Soczewki adversarial i edge-case. AC5 planu 8.21 ustala 1,5 s, więc przegląd okna nie wydłużył (każdy Back kosztowałby więcej, a w `check-osk-netflix.ps1` jest ich około dziesięciu). `ShowShell` zalogowany później niż 1,5 s po zamknięciu nie zaczerwieni kontroli. Do rozstrzygnięcia: budżet równy terminowi strony plus najdłuższej drodze wykonawcy (odczyt `settings.json`) i `Wait-For` zamiast jednego odczytu.
+owner: bmad-build (kontrole)
+status: open
+
+### DW-294: Rachunek porażek `ClipCursorGate` po 8.23: `_failing` zostaje `true` po udanym pomiarze bez zaczepu, a `FailApply` nie zapisuje wyniku `ClipCursor(NULL)`.
+origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Platform/Input/ClipCursorGate.cs` (`Apply`, gałąź bez zaczepu; `FailApply`, `ReportOnce`)
+source_spec: epic-osk, ticket 8.23 (DW-287), AD-8 („raz na przejście w porażkę”)
+severity: low
+reason: Soczewki edge-case i adversarial. (1) `GetWindowRect` zawodzi (raport, `_failing = true`), potem przychodzi ważny pomiar z kursorem poza oknem: gałąź bez zaczepu wraca bez zerowania `_failing`, więc następna porażka pomiaru albo `ClipCursor` nie da wpisu. Przed 8.23 ważny pomiar zawsze zakładał clip i zerował flagę. Samo zerowanie w tej gałęzi nie wystarczy: po porażce `ClipCursor` kursor wchodzący i wychodzący z okna dawałby wpis przy każdym wejściu, więc poprawka to osobne flagi porażki pomiaru i porażki `ClipCursor`. (2) `FailApply` woła `_apply(null)` i pomija wynik (bez `_releasePending`), a przy trwałej porażce każde zdarzenie myszy w oknie ponawia `ClipCursor` w callbacku hooka; to zachowanie sprzed 8.23 (kod `FailApply` bez zmian). Skutek tylko w logu i w kosztach callbacku, bez ruchu kursora. Nie poprawione w przeglądzie, bo zmiana `src/` wymaga powtórki E2E dla gałęzi, której żywa kontrola nie wywołuje.
+owner: bmad-build
+status: open
+
+### DW-295: W `osk` z kursorem poza oknem klawiatury (teraz zwykły stan po otwarciu) kółko myszy idzie do strony i przewija wyniki pod klawiaturą.
+origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Input/InputPolicy.cs` (`OnPointer`, bramka kliku), `src/MediaStation.App/Platform/Input/ClipCursorGate.cs` (`ClickGate`), AD-8
+source_spec: epic-osk, ticket 8.23 (DW-287), AD-8 („Bramka kliku bez zaczepu”), R5, R6
+severity: low (unverified)
+reason: Soczewka adversarial. Przed 8.23 kursor był przy otwarciu w oknie klawiatury (clip od razu, potem przywrócenie 8.20), więc kółko trafiało w okno. Teraz kursor zostaje poza oknem, bramka kliku połyka tylko wciśnięcie i zwolnienie, a kółko przechodzi; przy arkuszu `pointer-events` cel to `html`, więc przewija się dokument pod klawiaturą. Na żywo nie mierzone (kontrole nie kręcą kółkiem w `osk`). Plan 8.23 zabrania zmiany `InputPolicy.OnPointer`, więc decyzja, czy bramka połyka też kółko poza oknem, należy do Winstona. Punkt odbioru UM760: kółko przy otwartej klawiaturze z kursorem nad wynikami.
+owner: Winston (AD-8: kółko poza oknem w `osk`), potem bmad-build
+status: open
+
+### DW-296: Po zamknięciu klawiatury drugi zaufany `mousemove` z inną pozycją budzi oba arkusze, także drganie żyroskopu o 1 px; najechanie i podgląd karty pod kursorem mogą wtedy ruszyć bez zamiaru użytkownika.
+origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `web/page/runtime/idle-cursor.ts` (`osk(false)`, `moved`, `wake`), AD-8 („Kursor stoi tam, gdzie go zostawiono”), R14
+source_spec: epic-osk, ticket 8.23 (DW-287), R14
+severity: low (unverified)
+reason: Soczewka adversarial. E2E 8.23 dowiodło braku podglądu tylko z myszą w spoczynku (A9, DW-268); ruch pilota `source=remote` jest na liście gałęzi bez przebiegu na żywo. Każda zmiana `screenX/screenY` budzi kursor, więc drżenie żyroskopu G20S przy naciśnięciu Back mogłoby od razu zdjąć arkusz najechania nad kartą, która leżała pod klawiaturą. Do rozstrzygnięcia (Winston, Sally): próg przesunięcia do obudzenia po zamknięciu albo trzymanie arkusza, dopóki kursor nie wyjdzie z dawnego prostokąta klawiatury. Punkt odbioru UM760: zamknięcie Back z pilotem w ręce nad kartą wyników.
+owner: odbiór epiki na UM760 (pilot z żyroskopem), potem Winston i Sally
+status: open
+
+### DW-297: EXPERIENCE → Pointer i A22 mówią wciąż „kursor ograniczony do okna OSK (`ClipCursor`)” bez warunku, a po 8.23 clip zaczepia dopiero z kursorem w oknie, kursor nie jest przesuwany, a pierwszy klik albo kółko po bezruchu tylko budzi kursor.
+origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md` (Pointer, wiersz „Pointer w OSK”, A22); AD-8 („Ryzyka przyjęte”: „EXPERIENCE → Pointer, Sally”)
+source_spec: epic-osk, ticket 8.23 (DW-287), AD-8
+severity: low
+reason: Soczewka adversarial. AD-8 samo odsyła widoczną zmianę dla myszy do EXPERIENCE (Sally), a plan 8.23 zabrania budowie edycji EXPERIENCE. Bez dopisku odbiór UM760 porównuje zachowanie z nieaktualnym opisem.
+owner: Sally (EXPERIENCE → Pointer, A22)
+status: open
+
+### DW-298: Dwie asercje `check-osk-netflix.ps1` nie sprawdzają, gdzie naprawdę stoi kursor: `cursor-band` nie pyta, czy kursor jest w pasie wcięcia, a `reopen-open-back` wymaga zaczepu bez sprawdzenia, że kursor jest w ponownie otwartym oknie.
+origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-osk-netflix.ps1` (krok 4.0 `cursor-band`; runda `back`, `reopen-open-back`)
+source_spec: epic-osk, ticket 8.23, AC2
+severity: low
+reason: Soczewka edge-case. (1) Gdy ruch bezwzględny wyląduje poza prostokątem okna albo za pasem wcięcia, „bez zaczepu” w `cursor-band` przejdzie bez sprawdzenia reguły (fałszywa zieleń) albo da fałszywy zaczep. W E2E 8.23 kursor stał w pasie (224 przy `rect.Left` 224, wcięcie 13), więc przebieg był ważny. (2) Gdy ponownie otwarte okno ma inny prostokąt i punkt karty wypada poza nim, kontrola zgłosi „clip did not engage” mimo poprawnego produktu (fałszywa czerwień). Poprawka: `Problem`, gdy `$bandFirst` nie leży w `[rect.Left, clip.Left)`, i `Test-InRect` przed asercją zaczepu w rundzie `back`. Nie poprawione w przeglądzie, bo zmiana `tools/check-*` wymaga powtórki E2E, a obecny przebieg był ważny.
 owner: bmad-build (kontrole)
 status: open

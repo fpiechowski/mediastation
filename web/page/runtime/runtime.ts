@@ -25,7 +25,7 @@ import { markClose, takeClose } from './close';
 import type { DriverApi, ServiceDriver } from './driver';
 import type { DeliverResult } from './envelope';
 import { createFocusEngine, type FocusWindow } from './focus';
-import { hideIdleCursor, type IdleCursorWindow } from './idle-cursor';
+import { hideIdleCursor, NO_IDLE_CURSOR, type IdleCursor, type IdleCursorWindow } from './idle-cursor';
 import { trackKeySystems, watchMedia, type MediaKeysWindow } from './media';
 import { createPause } from './pause';
 import { reloadPaused, takePausedReload } from './paused-reload';
@@ -101,8 +101,14 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   // Przed `hello`: znacznik zużywa pierwszy dokument, także gdy ekran nigdy nie zostanie rozpoznany, a zamknięcie da wtedy termin w Core.
   let closeId = takeClose(win);
   const textFocus = watchTextFocus(win, (active) => bridge.send('textFocus', { active } satisfies PageTextFocus), driver !== undefined);
+  // Ticket 8.23: the idle cursor holds the hover sheet while the keyboard is open and hides the cursor again when it closes; empty for `pointer: allowed`.
+  let idle: IdleCursor = NO_IDLE_CURSOR;
   // Zgubione `osk{false}`: `action` i `back` nie idą w trybie `osk` (AD-8), a dokument z bfcache nie może wrócić zawieszony, więc OSK już nie ma. Bez przejścia na wyniki.
-  const dropOsk = (): void => textFocus.osk(false, () => focus.suspend(false));
+  const dropOsk = (): void =>
+    textFocus.osk(false, () => {
+      idle.osk(false);
+      focus.suspend(false);
+    });
 
   const hello = (): void => {
     const payload: PageHello = {
@@ -178,6 +184,7 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     const active = (payload as Partial<PageOsk> | null)?.active;
     if (typeof active !== 'boolean') throw new Error('osk: zły payload');
     textFocus.osk(active, () => {
+      idle.osk(active);
       focus.suspend(active);
       if (!active) driver?.onOskClosed?.(api);
     });
@@ -200,7 +207,7 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   });
 
   if (driver !== undefined) ignoreRawKeys(win, () => driver.passesRawKeys({ document: win.document, location: win.location }));
-  if (config.pointer !== 'allowed') hideIdleCursor(win);
+  if (config.pointer !== 'allowed') idle = hideIdleCursor(win);
 
   hello();
   if (driver !== undefined) {

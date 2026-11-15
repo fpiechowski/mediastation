@@ -94,20 +94,3 @@ public static class PointerClip
             : null;
     }
 }
-
-/// <summary>
-/// Cursor park rule (AD-8, R14, ticket 8.15): after the keyboard closes, PageRuntime hides the cursor only with CSS, and the hover under it keeps working,
-/// so a cursor left in the rectangle of the vanished keyboard starts the preview of the card beneath. A row that leaves the <c>osk</c> mode moves the cursor
-/// away when the pointer is blocked (<c>pointer: blocked</c>); a row with an allowed pointer (moonlight, native) is left alone, because the cursor is meant
-/// to work there.
-/// </summary>
-public static class PointerPark
-{
-    /// <summary>Whether leaving <c>osk</c> for this row parks the cursor: a row outside <c>osk</c> with a blocked pointer.</summary>
-    public static bool ParksOnLeave(InputRouting routing)
-    {
-        ArgumentNullException.ThrowIfNull(routing);
-
-        return routing.Mode != InputMode.Osk && routing.Pointer == PointerPolicy.Blocked;
-    }
-}

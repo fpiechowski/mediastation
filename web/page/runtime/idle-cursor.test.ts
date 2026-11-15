@@ -30,11 +30,15 @@ function fakeWindow() {
       options.set(type, option);
     },
   };
-  const sheet = () => FakeSheet.instances.at(-1)!;
-  const hidden = () => win.document.adoptedStyleSheets.includes(sheet() as unknown as CSSStyleSheet) && !sheet().disabled;
+  const find = (css: string) => FakeSheet.instances.find((one) => one.css === css)!;
+  const sheet = () => find('* { cursor: none !important; }');
+  const hoverSheet = () => find(':not(:root) { pointer-events: none !important; }');
+  const on = (one: FakeSheet) => win.document.adoptedStyleSheets.includes(one as unknown as CSSStyleSheet) && !one.disabled;
+  const hidden = () => on(sheet());
+  const held = () => on(hoverSheet());
   const fire = (type: string, event: object = {}) => listeners.get(type)!(event);
   const move = (screenX: number, screenY: number) => fire('mousemove', { screenX, screenY });
-  return { win: win as unknown as IdleCursorWindow, raw: win, listeners, options, sheet, hidden, fire, move };
+  return { win: win as unknown as IdleCursorWindow, raw: win, listeners, options, sheet, hoverSheet, hidden, held, fire, move };
 }
 
 beforeEach(() => {
@@ -44,25 +48,27 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('hideIdleCursor', () => {
-  it('start: ukryty od razu, arkusz chowa kursor na wszystkim, bez nowego węzła', () => {
+  it('start: hidden at once, one sheet hides the cursor everywhere and a second one holds the hover off, no new node', () => {
     const before = document.documentElement.outerHTML;
-    const { win, hidden, sheet } = fakeWindow();
+    const { win, hidden, held, sheet, hoverSheet } = fakeWindow();
 
     hideIdleCursor(win);
 
     expect(hidden()).toBe(true);
+    expect(held()).toBe(true);
     expect(sheet().css).toBe('* { cursor: none !important; }');
+    expect(hoverSheet().css).toBe(':not(:root) { pointer-events: none !important; }');
     expect(document.documentElement.outerHTML).toBe(before);
   });
 
-  it('dopisuje arkusz do cudzych, a ich nie rusza', () => {
-    const { win, raw, sheet } = fakeWindow();
+  it('appends both sheets to the foreign ones and leaves those alone', () => {
+    const { win, raw, sheet, hoverSheet } = fakeWindow();
     const foreign = {} as CSSStyleSheet;
     raw.document.adoptedStyleSheets = [foreign];
 
     hideIdleCursor(win);
 
-    expect(raw.document.adoptedStyleSheets).toEqual([foreign, sheet()]);
+    expect(raw.document.adoptedStyleSheets).toEqual([foreign, sheet(), hoverSheet()]);
   });
 
   it.each([
@@ -89,19 +95,23 @@ describe('hideIdleCursor', () => {
     for (const option of options.values()) expect(option).toEqual({ capture: true, passive: true });
   });
 
-  it('ruch pokazuje kursor, a po IDLE_CURSOR_MS znów go chowa', () => {
-    const { win, hidden, move } = fakeWindow();
+  it('a move shows the cursor and releases the hover, and after IDLE_CURSOR_MS hides the cursor and holds the hover off again', () => {
+    const { win, hidden, held, move } = fakeWindow();
     hideIdleCursor(win);
     move(10, 10);
     expect(hidden()).toBe(true);
+    expect(held()).toBe(true);
 
     move(11, 10);
     expect(hidden()).toBe(false);
+    expect(held()).toBe(false);
 
     vi.advanceTimersByTime(IDLE_CURSOR_MS - 1);
     expect(hidden()).toBe(false);
+    expect(held()).toBe(false);
     vi.advanceTimersByTime(1);
     expect(hidden()).toBe(true);
+    expect(held()).toBe(true);
     expect(IDLE_CURSOR_MS).toBe(3000);
   });
 
@@ -199,22 +209,42 @@ describe('hideIdleCursor', () => {
     expect(hidden()).toBe(false);
   });
 
-  it('strona nadpisała adoptedStyleSheets: następne ukrycie dokłada arkusz, a nie tworzy nowego', () => {
-    const { win, raw, hidden, sheet, fire } = fakeWindow();
+  it('the page overwrote adoptedStyleSheets: the next hide appends both sheets instead of creating new ones', () => {
+    const { win, raw, hidden, held, sheet, hoverSheet, fire } = fakeWindow();
     hideIdleCursor(win);
     const foreign = {} as CSSStyleSheet;
 
     raw.document.adoptedStyleSheets = [foreign];
     expect(hidden()).toBe(false);
+    expect(held()).toBe(false);
     fire('mousedown');
     vi.advanceTimersByTime(IDLE_CURSOR_MS);
 
     expect(hidden()).toBe(true);
-    expect(raw.document.adoptedStyleSheets).toEqual([foreign, sheet()]);
-    expect(FakeSheet.instances).toHaveLength(1);
+    expect(held()).toBe(true);
+    expect(raw.document.adoptedStyleSheets).toEqual([foreign, sheet(), hoverSheet()]);
+    expect(FakeSheet.instances).toHaveLength(2);
   });
 
-  it('kolejne ukrycia nie dokładają arkusza drugi raz', () => {
+  it('the page overwrote adoptedStyleSheets with the keyboard open: the hover sheet comes back at the next wake and the cursor stays shown', () => {
+    const { win, raw, hidden, held, hoverSheet, fire, move } = fakeWindow();
+    const idle = hideIdleCursor(win);
+    move(1, 1);
+    move(2, 1);
+    idle.osk(true);
+    const foreign = {} as CSSStyleSheet;
+
+    raw.document.adoptedStyleSheets = [foreign];
+    idle.osk(true);
+    expect(held()).toBe(false);
+    fire('mousedown');
+
+    expect(hidden()).toBe(false);
+    expect(held()).toBe(true);
+    expect(raw.document.adoptedStyleSheets).toEqual([foreign, hoverSheet()]);
+  });
+
+  it('later hides do not append the sheets a second time', () => {
     const { win, raw, fire } = fakeWindow();
     hideIdleCursor(win);
 
@@ -223,7 +253,7 @@ describe('hideIdleCursor', () => {
       vi.advanceTimersByTime(IDLE_CURSOR_MS);
     }
 
-    expect(raw.document.adoptedStyleSheets).toHaveLength(1);
+    expect(raw.document.adoptedStyleSheets).toHaveLength(2);
   });
 
   it('zdarzenia myszy dochodzą do strony: bez preventDefault i bez stopPropagation', () => {
@@ -242,5 +272,121 @@ describe('hideIdleCursor', () => {
       expect(one.stopPropagation).not.toHaveBeenCalled();
       expect(one.stopImmediatePropagation).not.toHaveBeenCalled();
     }
+  });
+
+  describe('osk (ticket 8.23)', () => {
+    it('osk{true}: the hover sheet holds through a move and a click, and the cursor may show', () => {
+      const { win, hidden, held, fire, move } = fakeWindow();
+      const idle = hideIdleCursor(win);
+      move(1, 1);
+
+      idle.osk(true);
+      move(2, 1);
+      expect(hidden()).toBe(false);
+      expect(held()).toBe(true);
+
+      fire('mousedown');
+      fire('wheel');
+      vi.advanceTimersByTime(IDLE_CURSOR_MS - 1);
+      expect(hidden()).toBe(false);
+      expect(held()).toBe(true);
+
+      // The idle clock hides the cursor again, and the hover stays held.
+      vi.advanceTimersByTime(1);
+      expect(hidden()).toBe(true);
+      expect(held()).toBe(true);
+    });
+
+    it('osk{false} after true: the cursor is hidden, the hover held off, the clock stopped, and the first trusted move only sets the reference point', () => {
+      const { win, hidden, held, move } = fakeWindow();
+      const idle = hideIdleCursor(win);
+      move(1, 1);
+      idle.osk(true);
+      move(2, 1);
+      expect(hidden()).toBe(false);
+      expect(vi.getTimerCount()).toBe(1);
+
+      idle.osk(false);
+
+      expect(hidden()).toBe(true);
+      expect(held()).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // A move far from the old reference point is only the new one; the second one wakes both sheets.
+      move(900, 500);
+      expect(hidden()).toBe(true);
+      expect(held()).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+      move(901, 500);
+      expect(hidden()).toBe(false);
+      expect(held()).toBe(false);
+      expect(vi.getTimerCount()).toBe(1);
+    });
+
+    it('osk{false} without an earlier true and a repeated osk{true} change nothing', () => {
+      const { win, hidden, held, move } = fakeWindow();
+      const idle = hideIdleCursor(win);
+      move(1, 1);
+      move(2, 1);
+      expect(hidden()).toBe(false);
+
+      idle.osk(false);
+      expect(hidden()).toBe(false);
+      expect(held()).toBe(false);
+
+      idle.osk(true);
+      idle.osk(true);
+      expect(hidden()).toBe(false);
+      expect(held()).toBe(true);
+    });
+
+    it('osk{true} with the cursor hidden: the hover stays held off and the cursor stays hidden', () => {
+      const { win, hidden, held } = fakeWindow();
+      const idle = hideIdleCursor(win);
+
+      idle.osk(true);
+
+      expect(hidden()).toBe(true);
+      expect(held()).toBe(true);
+    });
+
+    it('an untrusted event changes nothing with the keyboard open either', () => {
+      const { win, hidden, held, fire } = fakeWindow();
+      const idle = hideIdleCursor(win);
+      idle.osk(true);
+
+      fire('mousedown', { isTrusted: false });
+      fire('wheel', { isTrusted: false });
+      fire('mousemove', { isTrusted: false, screenX: 5, screenY: 5 });
+
+      expect(hidden()).toBe(true);
+      expect(held()).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('without the API the handle is empty: osk is safe and appends nothing', () => {
+      const { win, raw } = fakeWindow();
+      Object.assign(raw, { CSSStyleSheet: undefined });
+
+      const idle = hideIdleCursor(win);
+
+      expect(() => {
+        idle.osk(true);
+        idle.osk(false);
+      }).not.toThrow();
+      expect(raw.document.adoptedStyleSheets).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('the document does not change: no node and no attribute at osk', () => {
+      const before = document.documentElement.outerHTML;
+      const { win } = fakeWindow();
+      const idle = hideIdleCursor(win);
+
+      idle.osk(true);
+      idle.osk(false);
+
+      expect(document.documentElement.outerHTML).toBe(before);
+    });
   });
 });
