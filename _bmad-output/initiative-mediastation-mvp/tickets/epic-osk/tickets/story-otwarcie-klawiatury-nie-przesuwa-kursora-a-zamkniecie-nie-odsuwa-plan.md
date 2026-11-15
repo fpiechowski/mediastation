@@ -422,3 +422,31 @@ Dev #2 (2026-11-15, sesja Dev 8.23 #2, `bmad-build-auto`, route full): status `b
 - Przy okazji: poprawka `page-expressions.ps1` (`document.adoptedStyleSheets || []`), bo 9 testów `check-title-walk` w `web/` padało w jsdom (z 30af6c6).
 - Wynik na żywo: drugi przebieg diagnostyczny `check-osk-netflix.ps1` VERDICT PASS, kod 0 (zob. Implementation Notes, „Dev #2”). `dotnet test` 3876 bez niepowodzeń, `vitest` 2007 bez niepowodzeń, parser AST w `powershell` i `pwsh` 0 błędów.
 - Do etapu E2E: powtórka na końcowym HEAD (A14) zmienionych `check-osk-netflix.ps1` i `page-expressions.ps1`, czyli `check-osk-netflix.ps1` i `check-netflix-dpad.ps1`, bez `check-netflix-pause.ps1` (zgoda użytkownika dotyczy jednego przebiegu). Kod `src/` i `web/` bez zmian względem `0376a62`, więc przeglądu nie trzeba powtarzać dla kodu produktu; zmieniły się tylko kontrole.
+
+## E2E checks
+
+### Attempt 2
+
+- Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series, komenda z AGENTS.md). HEAD `3e87882570326af227fa25235d349d5c85551806`. Czas: 2026-11-15, 18:33-18:50 (czas lokalny; znaczniki skryptów w UTC 17:33-17:50). Pilot odłożony, mysz w spoczynku (A9, DW-268). Sierota: przed startem nie było Edge z profilem `netflix` ani `MediaStation.exe` (jedyny Edge to proces tła użytkownika `--no-startup-window`, nietknięty); po przebiegach też brak.
+- Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` z HEAD: kod 0 (bundle strony zbudowany).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Kursor stoi przy otwarciu i zamknięciu OSK, zaczep tylko z kursorem w środku (AC2), klik poza oknem połknięty (AC4), arkusz najechania i podgląd (AC3), 8.22 rogi | `check-osk-netflix.ps1` (raz) | **pass**, kod 0, VERDICT PASS | `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261115-173341`, `measurements.jsonl`, wyjście `%TEMP%\8.23-e2e2-osk.txt` |
+| Zaufany mousemove dociera do `window` przy włączonym arkuszu `pointer-events`; D-pad bez regresji (krok 9 kursor, krok 11 `ringOnTop` z poprawką `hit`) | `check-netflix-dpad.ps1` (raz) | **pass**, kod 0, kroki 1-17, VERDICT PASS; krok 14 bez ponowienia | `netflix-dpad-evidence-20261115-173842`, `%TEMP%\8.23-e2e2-dpad.txt` |
+| Pauza Netflixa bez regresji po zmianie myszy/kursora (jedyny przebieg z decyzji użytkownika 2026-11-15, krok 9b wyłączony z werdyktu) | `check-netflix-pause.ps1` (raz) | **pass**, kod 0, VERDICT PASS (krok 9b też zielony, więc wyłączenie nie było potrzebne) | `netflix-pause-evidence-20261115-174456`, `%TEMP%\8.23-e2e2-pause.txt` |
+
+Szczegóły `check-osk-netflix.ps1` (rekordy `measurements.jsonl` i wyjście):
+- Drift 0 px: `cursor-open` (2,2), `cursor-band` (224,1720, pasmo `d`: bez zaczepu), `cursor-engage` (1920,1720), `cursor-still-click-outside`, `cursor-still-back`, `cursor-still-home-1/2/3` (dowód 8.24, DW-289: kursor 237,1401 bez ruchu po każdym Home), `cursor-still-open-done`, `cursor-still-reopen-done`, `cursor-still-reopen-click-done`, `cursor-still-reopen-back-done`, `cursor-still-open-back`, `cursor-still-reopen-back-back`, `reopen-open-back`.
+- Zaczep: `cursor-clip` okno [224,1388,3616,2052], clip [237,1401,3603,2039], wcięcie 13, `insetOk` true, `cornersOnKeyboard` true; `clip-reengage` `clipRestored` true (po ruchu na środek, nie wcześniej); `results-back`: „clip engaged True, inset 1..max True”.
+- Rogi 8.22 (runda `back`): 4 × `reached` true, `on the keyboard` true, `page moves 0`, `preview open False`, karta pod rogiem okna True (`previewBranchLive` na tym przebiegu: tak).
+- Po zamknięciu (`cursor-after-done`, `cursor-after-back`): drift 0, `cardHovered` false, `pointerSheetOn` true, `previewOpen` false, `cursorHandleZero` true; `inKeyboard`/`inCard` true (tylko zapis).
+- `reopen-click-done`: klik w punkcie kontroli po otwarciu: `page events 0, field ended 0, keyboard closed 0, open True`.
+- Kontrola dodatnia `preview-control`: `wakeSeen` true (trace: dwa zaufane mousemove w `window`), `pointerSheetOn` false, `cursorHandleZero` false, `cardHovered` true, `previewOpen` true po 1,9 s. Warunek `blocked` z Never (zaufane zdarzenia nie docierają do `window` przy arkuszu) nie wystąpił: **zweryfikowane na żywo**.
+- `oskWindowActivated` 0 (rekord `end-log`); warn/error przebiegu: tylko `appIconMissing` x1. Zrzuty obejrzane nie były potrzebne do kryteriów wizualnych (kryteria są pomiarowe); ścieżki: `results-preview-control.png`, `results-back-cursor-after.png`, `results-done-cursor-after.png`, `osk-cursor-corners.png` w folderze dowodów.
+- `check-netflix-dpad.ps1`: krok 9 `cursor: still 0, after a move 65567, still again 0` (kursor budzi się po ruchu przy włączonym arkuszu), krok 10 mysz otwiera kartę, krok 11 `ringOnTop` bez zmian asercji, krok 13 PASS (DW-262 nie wystąpił), krok 15 `not applicable, no -EpisodePrompts`.
+- `check-netflix-pause.ps1`: jedyny przebieg w tym wpisie; pozycje przesunięte przez kontrolę zostają (DW-168).
+
+Gałęzie bez przebiegu na żywo (jawnie): zamknięcie przez `Keyboard`, `textFocusLost` i siatkę wyjść (pokrywa `dotnet test`); `moonlight` i `native`; porażka `ClipCursor` i odczytu kursora; prostokąt nieważny (DW-284); ruch pilota `source=remote`. Żywa ścieżka (wstrzyknięty ruch względny i bezwzględny, prawdziwy hook, clip, okno, strona): przeszła. Zamknięcia Gotowe, Back i Home przeszły na żywo.
+
+E2E verdict: pass
