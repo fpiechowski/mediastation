@@ -71,6 +71,7 @@ public sealed class OskPanelController
     private readonly int _repeatIntervalMs;
     private (int X, int Y)? _lastPosition;
     private OskKey? _pressed;
+    private long _pressedAtMs;
     private bool _clickSpent;
     private Hold? _hold;
 
@@ -129,9 +130,11 @@ public sealed class OskPanelController
     /// <c>press</c> (focus, then the key), a release on another key or outside any key cancels it. A click does not depend on the position base.
     /// <para>
     /// The hold (AD-8, "Przytrzymanie w `osk`", ticket 8.16): a press on a key the panel takes (<see cref="OskPanelModel.CanPoint"/>) arms the threshold. A move to
-    /// another key or a gap disarms it, and the release on the pressed key still clicks. Past the threshold the held button is the long click: <see cref="Tick"/> takes it
-    /// at the threshold, or the release does when it comes first and the timer is late; from then on the release is no click, so "Gotowe" held past the threshold never
-    /// closes the keyboard. <see cref="OskPointerKind.Leave"/> ends the hold and cancels the click in progress.
+    /// another key or a gap disarms it, and the release on the pressed key before the threshold still clicks; back on the pressed key with the button down the
+    /// threshold counts again from the press. Past the threshold the held button is the long click: <see cref="Tick"/> takes it at the threshold, or the release
+    /// on the pressed key does when it comes first (the timer is late, or the cursor came back); from then on the release is no click, so "Gotowe" held past the
+    /// threshold never closes the keyboard. A key the cursor can no longer act on (the remote opened the variants row or switched the layer) ends the hold.
+    /// <see cref="OskPointerKind.Leave"/> ends the hold and cancels the click in progress.
     /// </para>
     /// </summary>
     public OskDelivery Pointer(OskPointerEvent pointer, long nowMs)
@@ -159,6 +162,12 @@ public sealed class OskPanelController
                 {
                     _hold = null;
                 }
+                else if (_hold is null && !_clickSpent && _pressed is { } pressed && pointer.Key == pressed && _model.CanPoint(pressed))
+                {
+                    // Back on the pressed key with the button still down and no long click yet (a gyro that drifted over the edge, review of 8.16): the
+                    // threshold counts again from the press, so a hold past it is the long click and "Gotowe" never closes from a hold.
+                    _hold = new Hold(pressed, _pressedAtMs, _pressedAtMs + _longPressMs, Fired: false);
+                }
 
                 return new OskDelivery(
                     previous is { } last && last != position && pointer.Key is { } over ? _model.PointAt(over) : OskStep.Nothing,
@@ -166,6 +175,7 @@ public sealed class OskPanelController
             case OskPointerKind.Down:
                 // The key is remembered even when the panel cannot act on it: with the variants row open a click on a key outside the row closes the row.
                 _pressed = pointer.Key;
+                _pressedAtMs = nowMs;
                 _clickSpent = false;
                 _hold = pointer.Key is { } key && _model.CanPoint(key)
                     ? new Hold(key, nowMs, nowMs + _longPressMs, Fired: false)
@@ -178,11 +188,13 @@ public sealed class OskPanelController
         }
     }
 
-    /// <summary>The release of the left button: no click after the long click, the long click itself when the threshold passed before the timer ran, a click otherwise.</summary>
+    /// <summary>
+    /// The release of the left button: no click after the long click; on the pressed key past the threshold the long click itself (the timer did not run yet, or
+    /// the cursor left the key and came back while the button was down), so the release is never a click from a hold; a click otherwise.
+    /// </summary>
     private OskDelivery Release(OskPointerEvent pointer, long nowMs)
     {
         var pressed = _pressed;
-        var hold = _hold;
         var spent = _clickSpent;
         _pressed = null;
         _hold = null;
@@ -192,10 +204,15 @@ public sealed class OskPanelController
             return new OskDelivery(OskStep.Nothing, null);
         }
 
-        if (hold is { Fired: false } waiting && pointer.Key == waiting.Key && nowMs >= waiting.NextMs)
+        if (pressed is { } held && pointer.Key == held && nowMs - _pressedAtMs >= _longPressMs && _model.CanPoint(held))
         {
-            // The threshold passed but the timer of the window did not run yet: the release must not turn into a click.
-            var step = FireLongClick(waiting, nowMs);
+            if (nowMs - _pressedAtMs >= InputPolicy.MaxRepeatHoldMs)
+            {
+                // The hold outlived its limit without a step; its release is no click either.
+                return new OskDelivery(OskStep.Nothing, null);
+            }
+
+            var step = FireLongClick(new Hold(held, _pressedAtMs, _pressedAtMs + _longPressMs, Fired: false), nowMs);
             _hold = null;
             return new OskDelivery(step, null, FromHold: true);
         }
@@ -240,6 +257,14 @@ public sealed class OskPanelController
         if (nowMs - hold.DownMs >= InputPolicy.MaxRepeatHoldMs)
         {
             // The release may have been lost (the secure desktop, a UAC prompt): the series ends without a step, like the grid of InputHub.
+            _hold = null;
+            return new OskDelivery(OskStep.Nothing, null);
+        }
+
+        if (!_model.CanPoint(hold.Key))
+        {
+            // The remote or the pad opened the variants row or switched the layer under the held key: the cursor can no longer act on it, so the hold ends
+            // without a step (review of 8.16).
             _hold = null;
             return new OskDelivery(OskStep.Nothing, null);
         }

@@ -598,18 +598,113 @@ public class OskPointerTests
     }
 
     [Fact]
-    public void A_move_to_another_key_before_the_threshold_disarms_it_and_the_release_on_the_pressed_key_still_clicks()
+    public void A_move_to_another_key_before_the_threshold_disarms_it_and_the_release_on_the_pressed_key_before_the_threshold_still_clicks()
     {
         var controller = Shown();
         var key = Letter("a");
 
         Down(controller, 100, 10, key, nowMs: 0);
-        Move(controller, 200, 10, Letter("s"));
-        Move(controller, 100, 10, key);
+        Move(controller, 200, 10, Letter("s"), nowMs: 100);
+        Assert.Null(controller.HoldDeadlineMs);
+        Move(controller, 100, 10, key, nowMs: 200);
+
+        Assert.Equal("a", Up(controller, 100, 10, key, nowMs: LongPressMs - 1).Text);
+        Assert.False(controller.View.VariantsOpen);
+    }
+
+    [Fact]
+    public void Back_on_the_pressed_key_the_threshold_counts_from_the_press_and_the_hold_is_the_long_click()
+    {
+        var controller = Shown();
+        var key = Letter("a");
+
+        // A gyro that drifts over the gap and back while the button is down (review of 8.16).
+        Down(controller, 100, 10, key, nowMs: 0);
+        Move(controller, 140, 10, null, nowMs: 100);
+        Move(controller, 100, 10, key, nowMs: 150);
+        Assert.Equal(LongPressMs, controller.HoldDeadlineMs);
+
+        var delivery = Tick(controller, LongPressMs);
+
+        Assert.True(delivery.FromHold);
+        Assert.True(controller.View.VariantsOpen);
+        Assert.Equal(OskStep.Nothing, Up(controller, 100, 10, key, nowMs: LongPressMs + 300));
+    }
+
+    [Fact]
+    public void Done_pressed_and_released_on_it_past_the_threshold_after_the_cursor_left_it_never_closes_the_keyboard()
+    {
+        var controller = Shown();
+        var done = Special(OskKeyKind.Done);
+
+        Down(controller, 100, 10, done, nowMs: 0);
+        Move(controller, 140, 10, null, nowMs: 100);
+        Assert.Equal(OskStep.Nothing, Tick(controller, LongPressMs).Step);
+
+        // Back on "Gotowe" past the threshold: the hold is armed again for a term that already passed, and the release that beats the timer is the long click.
+        Move(controller, 100, 10, done, nowMs: LongPressMs + 400);
+        Assert.Equal(LongPressMs, controller.HoldDeadlineMs);
+        var up = controller.Pointer(new OskPointerEvent(OskPointerKind.Up, 100, 10, done), LongPressMs + 450);
+
+        Assert.True(up.FromHold);
+        Assert.Null(up.Step.Close);
+        Assert.Equal(done, controller.Focus);
+        Assert.Null(controller.HoldDeadlineMs);
+    }
+
+    [Fact]
+    public void Back_on_delete_after_its_series_ended_on_another_key_does_not_start_it_again()
+    {
+        var controller = Shown();
+        var delete = Special(OskKeyKind.Delete);
+
+        Down(controller, 100, 10, delete, nowMs: 0);
+        Assert.True(Tick(controller, LongPressMs).Step.Delete);
+        Move(controller, 140, 10, null, nowMs: LongPressMs + 10);
+        Move(controller, 100, 10, delete, nowMs: LongPressMs + 20);
 
         Assert.Null(controller.HoldDeadlineMs);
-        Assert.Equal(OskStep.Nothing, Tick(controller, LongPressMs + 100).Step);
-        Assert.Equal("a", Up(controller, 100, 10, key, nowMs: LongPressMs + 200).Text);
+        Assert.Equal(OskStep.Nothing, Up(controller, 100, 10, delete, nowMs: LongPressMs + 500));
+    }
+
+    [Fact]
+    public void A_release_on_delete_past_the_threshold_before_the_timer_ran_deletes_once_and_starts_no_series()
+    {
+        var controller = Shown();
+        var delete = Special(OskKeyKind.Delete);
+
+        Down(controller, 100, 10, delete, nowMs: 0);
+        var up = controller.Pointer(new OskPointerEvent(OskPointerKind.Up, 100, 10, delete), LongPressMs + 30);
+
+        Assert.True(up.FromHold);
+        Assert.True(up.Step.Delete);
+        Assert.Null(controller.HoldDeadlineMs);
+        Assert.Equal(OskStep.Nothing, Tick(controller, LongPressMs + RepeatIntervalMs + 30).Step);
+    }
+
+    [Fact]
+    public void The_series_on_delete_ends_without_a_step_when_the_remote_switches_the_layer_under_the_held_key()
+    {
+        var controller = Shown();
+        var delete = Special(OskKeyKind.Delete);
+
+        Down(controller, 100, 10, delete, nowMs: 0);
+        Assert.True(Tick(controller, LongPressMs).Step.Delete);
+
+        // The remote walks to "123" and presses OK while the button is still held on "Usuń".
+        controller.Deliver(1, Act(ActionKind.Down), 1000);
+        for (var i = 0; i < 6 && controller.Focus.Kind != OskKeyKind.Layer; i++)
+        {
+            controller.Deliver(1, Act(ActionKind.Left), 1000);
+        }
+
+        Assert.Equal(OskKeyKind.Layer, controller.Focus.Kind);
+        controller.Deliver(1, Act(ActionKind.Ok), 1000);
+        Assert.Equal(OskLayer.Symbols, controller.View.Layer);
+
+        Assert.Equal(OskStep.Nothing, Tick(controller, LongPressMs + RepeatIntervalMs).Step);
+        Assert.Null(controller.HoldDeadlineMs);
+        Assert.Equal(OskStep.Nothing, Up(controller, 100, 10, delete, nowMs: LongPressMs + 500));
     }
 
     [Fact]

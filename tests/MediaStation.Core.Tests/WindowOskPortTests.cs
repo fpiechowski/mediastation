@@ -1264,6 +1264,50 @@ public class WindowOskPortTests
     }
 
     [Fact]
+    public void A_release_on_delete_after_the_threshold_but_before_the_timer_ran_deletes_once_and_arms_no_series()
+    {
+        var rig = ShownRig();
+        var delete = Special(OskKeyKind.Delete);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, delete));
+        rig.Now += LongPressMs + 20;
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, delete));
+
+        Assert.Single(rig.Sink.Deleted);
+        Assert.Null(rig.Timer.Armed);
+        Assert.Equal(OskPointerKind.Hold, Assert.Single(PointerEntries(rig)).Event);
+    }
+
+    [Fact]
+    public void An_ok_repeat_that_changes_nothing_leaves_no_entry_and_one_in_the_series_on_delete_deletes_with_one()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb());
+
+        // A held OK on a letter: the long leaves its entry, the repeats after it change nothing and leave none (review of 8.16).
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok, ActionPhase.Long)));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok, ActionPhase.Repeat)));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok, ActionPhase.Repeat)));
+        rig.RunWindowThread();
+        Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskActionApplied");
+
+        // q, down to a, down to z, seven to the right is "Usuń": the long deletes, the repeat of its series deletes again, each with one entry.
+        foreach (var kind in new[] { ActionKind.Down, ActionKind.Down, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right })
+        {
+            rig.Port.Deliver(Send(1, Act(kind)));
+        }
+
+        rig.RunWindowThread();
+        var before = rig.Log.Entries.Count(entry => entry.Msg == "oskActionApplied");
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok, ActionPhase.Long)));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok, ActionPhase.Repeat)));
+        rig.RunWindowThread();
+
+        Assert.Equal(2, rig.Sink.Deleted.Count);
+        Assert.Equal(before + 2, rig.Log.Entries.Count(entry => entry.Msg == "oskActionApplied"));
+    }
+
+    [Fact]
     public void A_release_after_the_threshold_but_before_the_timer_ran_is_the_long_click_with_a_hold_entry()
     {
         var rig = ShownRig();

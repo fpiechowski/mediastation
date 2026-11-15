@@ -266,6 +266,9 @@ if ((Split-Path -Leaf $profileDir) -ne 'netflix-osk-check' -or $profileDir -ieq 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $LongPressMs = if ($null -ne $inputConfig.timing -and $null -ne $inputConfig.timing.longPressMs) { [int]$inputConfig.timing.longPressMs } else { 600 }
 $RepeatIntervalMs = if ($null -ne $inputConfig.timing -and $null -ne $inputConfig.timing.repeatIntervalMs) { [int]$inputConfig.timing.repeatIntervalMs } else { 120 }
+# A hold of LongPressMs + 2.5 intervals on "Usun" deletes on the threshold and on 2 repeats: 3, plus one for the jitter of the injected hold. More is a series
+# that did not stop at the release (review of 8.16).
+$MaxHoldDeletions = 1 + 2 + 1
 $vks = @{}
 foreach ($kind in 'left', 'right', 'up', 'down', 'ok', 'home', 'back', 'keyboard') {
     $vks[$kind] = Get-KeyCode -Kind $kind
@@ -395,9 +398,12 @@ function Test-QueryIs {
 }
 
 function Get-QueryLength {
-    # The length of the typed text, measured on the page: the text never leaves it. -1 when the address has no `q`.
-    $length = Invoke-PageEvaluate -Expression "(function(){var q=new URLSearchParams(location.search).get('q');return q===null?-1:q.length})()"
-    return [int]$length
+    # The length of the typed text, measured on the page: the text never leaves it. -1 when the address has no `q`; -EmptyAsZero counts that as 0, because
+    # the page drops `q` from the address when the field is emptied (the deletion counts of 4.7c and 4c).
+    param([switch]$EmptyAsZero)
+    $length = [int](Invoke-PageEvaluate -Expression "(function(){var q=new URLSearchParams(location.search).get('q');return q===null?-1:q.length})()")
+    if ($EmptyAsZero -and $length -lt 0) { return 0 }
+    return $length
 }
 
 function Test-QueryIsPrefixOf {
@@ -424,7 +430,8 @@ function Invoke-MouseHold {
 
 function Press-OskKey {
     # One key while the panel is open: one new `oskActionApplied` (no Event reaches the page). Returns the new entry. -Long holds OK past the long-press
-    # threshold of input.json: the product sends one `long` Action, and releasing the key after it sends nothing more.
+    # threshold of input.json: the product sends one `long` Action and, in `osk`, an OK `repeat` every interval until the key-up (ticket 8.16). Off "Usun"
+    # those repeats change nothing and leave no entry, so -Long is for the keys that are not "Usun" (4c holds OK on "Usun" itself).
     param([string]$Key, [string]$Step, [switch]$Long)
     $before = Get-Count -App $app -Msg 'oskActionApplied'
     Note "injected $Key$(if ($Long) { ' (long)' }), $Step"
@@ -1104,18 +1111,19 @@ try {
     Move-CursorTo -X $usunAt.x -Y $usunAt.y
     Start-Sleep -Milliseconds 250
     $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
-    $lengthBefore = Get-QueryLength
+    $lengthBefore = Get-QueryLength -EmptyAsZero
     Invoke-MouseHold -HoldMs ($LongPressMs + [int](2.5 * $RepeatIntervalMs))
     Start-Sleep -Milliseconds 1000
-    $lengthAfter = Get-QueryLength
+    $lengthAfter = Get-QueryLength -EmptyAsZero
     $deleteEntries = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore | Where-Object { $_.data.deleted -eq $true })
     $dropped = $lengthBefore - $lengthAfter
     $isPrefix = Test-QueryIsPrefixOf -Full $padded
     Start-Sleep -Milliseconds 1000
-    $lengthLater = Get-QueryLength
+    $lengthLater = Get-QueryLength -EmptyAsZero
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-hold-delete'; lengthBefore = $lengthBefore; lengthAfter = $lengthAfter; dropped = $dropped; deletedEntries = $deleteEntries.Count; holdEntries = @($deleteEntries | Where-Object { [string]$_.data.event -ceq 'hold' }).Count; prefix = $isPrefix; lengthOneSecondLater = $lengthLater })
     Note "mouse held on Usun: the field lost $dropped characters, $($deleteEntries.Count) deletions logged, still a prefix: $isPrefix"
     if ($dropped -lt 2) { Problem "cursor-hold-delete: the field lost $dropped characters, expected at least 2" }
+    if ($dropped -gt $MaxHoldDeletions) { Problem "cursor-hold-delete: the field lost $dropped characters, expected at most $MaxHoldDeletions for the hold" }
     if ($dropped -ne $deleteEntries.Count) { Problem "cursor-hold-delete: the field lost $dropped characters but $($deleteEntries.Count) deletions were logged" }
     if (-not $isPrefix) { Problem 'cursor-hold-delete: the field is not a prefix of what was typed' }
     if ($lengthLater -ne $lengthAfter) { Problem "cursor-hold-delete: the field kept losing characters after the release ($lengthAfter, then $lengthLater)" }
@@ -1197,25 +1205,26 @@ try {
     # From `a`: down is z (the nearest key of the row below), seven keys to the right is "Usun" (as in the word above).
     [void](Invoke-OskWalk -Keys (@('down') + @('right') * 7) -Step 'hold-to-usun')
     $actionsBeforeHold = Get-Count -App $app -Msg 'oskActionApplied'
-    $lengthBefore = Get-QueryLength
+    $lengthBefore = Get-QueryLength -EmptyAsZero
     Note "injected ok held on Usun for $($LongPressMs + [int](2.5 * $RepeatIntervalMs)) ms"
     Send-Key -Vk $vks['ok'] -HoldMs ($LongPressMs + [int](2.5 * $RepeatIntervalMs))
     Start-Sleep -Milliseconds 1000
-    $lengthAfter = Get-QueryLength
+    $lengthAfter = Get-QueryLength -EmptyAsZero
     $okDeletes = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskActionApplied' | Select-Object -Skip $actionsBeforeHold | Where-Object { $_.data.deleted -eq $true })
     $dropped = $lengthBefore - $lengthAfter
     $isPrefix = Test-QueryIsPrefixOf -Full $padded
     Start-Sleep -Milliseconds 1000
-    $lengthLater = Get-QueryLength
+    $lengthLater = Get-QueryLength -EmptyAsZero
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'ok-hold-delete'; lengthBefore = $lengthBefore; lengthAfter = $lengthAfter; dropped = $dropped; deletedEntries = $okDeletes.Count; prefix = $isPrefix; lengthOneSecondLater = $lengthLater })
     Note "OK held on Usun: the field lost $dropped characters, $($okDeletes.Count) deletions logged, still a prefix: $isPrefix"
     if ($dropped -lt 2) { Problem "ok-hold-delete: the field lost $dropped characters, expected at least 2" }
+    if ($dropped -gt $MaxHoldDeletions) { Problem "ok-hold-delete: the field lost $dropped characters, expected at most $MaxHoldDeletions for the hold" }
     if ($dropped -ne $okDeletes.Count) { Problem "ok-hold-delete: the field lost $dropped characters but $($okDeletes.Count) deletions were logged" }
     if (-not $isPrefix) { Problem 'ok-hold-delete: the field is not a prefix of what was typed' }
     if ($lengthLater -ne $lengthAfter) { Problem "ok-hold-delete: the field kept losing characters after the key-up ($lengthAfter, then $lengthLater)" }
     if (-not (Get-OskState).open) { Problem 'ok-hold-delete: the keyboard closed' }
     # What is left of the text is a prefix of the word, so the later steps may go on; the Backspaces of the hold are accounted for as above.
-    $word = $padded.Substring(0, [math]::Max(0, $lengthAfter))
+    $word = $padded.Substring(0, [math]::Min($padded.Length, [math]::Max(0, $lengthAfter)))
     [void](Install-Recorder)
     Save-Evidence -Stage 'osk-ok-hold-delete' -Window $window
 

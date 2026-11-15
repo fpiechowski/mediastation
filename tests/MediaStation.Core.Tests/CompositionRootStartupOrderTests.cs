@@ -106,7 +106,10 @@ public class CompositionRootStartupOrderTests
         Assert.True(port >= 0 && router > port, "the port is built before the router");
         var span = source[port..router];
 
-        Assert.Matches(@"new OskHoldSettings\(\s*config\.Input\.Timing\.LongPressMs,\s*config\.Input\.Timing\.RepeatIntervalMs,\s*oskWindow\)", span);
+        // Named arguments: both thresholds are int, so only the names keep a reordered record from swapping them (review of 8.16).
+        Assert.Matches(
+            @"new OskHoldSettings\(\s*LongPressMs:\s*config\.Input\.Timing\.LongPressMs,\s*RepeatIntervalMs:\s*config\.Input\.Timing\.RepeatIntervalMs,\s*Timer:\s*oskWindow\)",
+            span);
     }
 
     /// <summary>Ticket 8.7: the foreground text sink is built and started before the keyboard port that feeds it, and the port gets it.</summary>

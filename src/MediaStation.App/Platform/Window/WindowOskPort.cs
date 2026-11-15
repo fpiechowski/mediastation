@@ -469,6 +469,13 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         var step = delivery.Step;
 
+        // An OK repeat outside the series of "Usuń" changes nothing (AD-8, "Przytrzymanie w `osk`"): a held OK gives one every interval for as long as it is held,
+        // so an entry for each would flood the log and count the length of the hold (review of 8.16). The long before it already left its entry.
+        if (command.Action is { Kind: ActionKind.Ok, Phase: ActionPhase.Repeat } && step == OskStep.Nothing)
+        {
+            return;
+        }
+
         // What the panel did, never which key: the focus position, the character and the Action's kind and phase would spell the typed text out (AD-9, AD-13).
         _log.Info(Src, "oskActionApplied", new Dictionary<string, object?>
         {
