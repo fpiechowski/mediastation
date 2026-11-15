@@ -289,3 +289,20 @@ Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contain
 Przyczyna S1/S2 (spoza zmiany): proces `msedge.exe` PID 54464 (start 2026-11-15 11:43:03, `--user-data-dir=...\MediaStation\profiles\netflix --remote-debugging-port=9224`) z dziećmi trzyma profil `netflix`; jego proces rodzica (PID 30652) już nie istnieje, nie ma procesu `MediaStation.exe`. Wygląda na osierocony Edge po wcześniejszej sesji odbioru (domysł). Nie zamykałem go: to okno konta użytkownika i decyzja Ticket lead; po jego zamknięciu wystarczy powtórzyć oba polecenia.
 
 E2E verdict: could-not-run
+
+### Attempt 2
+
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `f1a626707491ed9f9d3e736cbda2ac2cbeb52702` (kod z `311e317`). Czas: 2026-11-15, przebiegi 12:27-12:37Z. Sesja E2E 8.21 #2. Profil `netflix` wolny (żaden `msedge.exe` z `profiles\netflix`, port 9224 wolny, `MediaStation.exe` nie biegł); pilot odłożony, mysz w spoczynku.
+
+Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` kod 0.
+
+| Scenariusz | Co dowodzi | Polecenie | Wynik | Dowód |
+|---|---|---|---|---|
+| S1 | AC5: `oskClosed` z `action`, brak `ShowShell` po Back, Home `exit`/`home`, `oskWindowActivated` 0 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | pass | kod 0, `VERDICT PASS`; dowody `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261115-122703`; log `mediastation-2026-11-15.jsonl`, appId `netflix-osk-check`, 13 pokazów: `back/back` (5, 6, 8, 9, 11, 12, 13, a pokaz 1), `exit/home` (2, 3, 4, 7), `done/done` (10); `oskWindowActivated` 0; 0 wpisów `action` z klawiszem panelu |
+| S2 | AC5: `check-netflix-dpad.ps1` kroki 1-17, `Close-OskByBack` z `action back` i brakiem shella | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | pass | kod 0, `VERDICT PASS`, kroki 1-17 (15 „nie dotyczy”: brak `-EpisodePrompts`, jak w poleceniu); krok 13 przeszedł, bez wyłączenia DW-262; dowody `...\logs\netflix-dpad-evidence-20261115-123117`; `oskClosed` appId `netflix-dpad-check`, pokazy 1-4: `reason=back action=back` |
+| S3 | gałąź `source=remote` (Consumer HID) na żywo | nie biegnie z założenia (kontrola wstrzykuje `source=keyboard`) | not-applicable | pokrywa ją `InputHubOskBackTests` (AC1), odbiór UM760 (DW-285) |
+| S4 | kontrola pauzy | nie biegnie (DW-166, DW-230; bez zmian `web/`) | not-applicable | `git diff --stat 742907b -- web/` puste |
+
+Gałąź, która na żywo nie wystąpiła: `source=remote` z Consumer 0x0223 (S3). `action=home` w logu żywym pochodzi z kroku 6 `check-osk-netflix` (Home wstrzyknięty jako klawiatura). Brak `ShowShell` po Back sprawdziły same kontrole (`Assert-NoShellAfterBack` w S1, `Close-OskByBack` w S2); oba przeszły, więc po żadnym Back nie było `ShowShell` ani `foreground>background` Netflixa. Obserwacja: w logu S1 `ShowShell` występuje po Home (`exit/home`), jak w R6; żaden nie następuje po `back`. Uwaga: w wiersz „back/back” S1 numery pokazów 5, 6, 8, 9, 11, 12, 13 oraz 1 to osiem Back, nie siedem.
+
+E2E verdict: pass
