@@ -62,12 +62,23 @@ public class CompositionRootStartupOrderTests
         var handle = source.IndexOf("oskWindow.CreateHandle()", StringComparison.Ordinal);
         var known = source.IndexOf("foregroundLookup.SetOskHwnd(", StringComparison.Ordinal);
         var show = source.IndexOf("oskWindow.Show();", StringComparison.Ordinal);
-        var orchestrator = source.IndexOf("new CoreOrchestrator(config, time, foregroundLookup)", StringComparison.Ordinal);
+        var orchestrator = source.IndexOf("new CoreOrchestrator(config, time, foregroundLookup, HostSelection.HostedTypes(harnessValue))", StringComparison.Ordinal);
 
         Assert.True(window >= 0 && handle > window, "okno OSK powstaje, potem dostaje uchwyt");
         Assert.True(known > handle, "uchwyt trafia do lookupu zaraz po utworzeniu");
         Assert.True(show > known, "jedyny Show() po wpisaniu uchwytu");
         Assert.True(orchestrator > show, "Orchestrator dostaje lookup z uchwytem okna");
+    }
+
+    /// <summary>Ticket 8.17: the variable is read once, and the same value picks the hosts and the set of types the Orchestrator treats as hosted.</summary>
+    [Fact]
+    public void The_dev_harness_variable_is_read_once_and_feeds_both_the_hosts_and_the_hosted_set()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"GetEnvironmentVariable\(HostSelection\.DevHarnessEnvVar\)"));
+        Assert.Contains("HostSelection.HostedTypes(harnessValue)", source, StringComparison.Ordinal);
+        Assert.Matches(@"BuildHosts<IAppHostPort>\(\s+harnessValue,", source);
     }
 
     /// <summary>The keyboard port goes after the loop (it posts <c>OskCloseRequested</c> to it) and the window manager (visibility is its job), and the router gets the real one.</summary>

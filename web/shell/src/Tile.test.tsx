@@ -93,6 +93,14 @@ describe('Tile', () => {
     expect(out).not.toContain('Tytuł');
   });
 
+  it('unavailable: chip block „Niedostępne” and the line without a dot', () => {
+    const out = html(app({ state: 'unavailable', type: 'moonlight' }));
+
+    expect(out).toContain('<span class="chip"><span class="material-symbols" aria-hidden="true">block</span>Niedostępne</span>');
+    expect(lineText(out)).toBe('Jeszcze nie w tej wersji');
+    expect(out).not.toContain('state-dot');
+  });
+
   it('znaczniki w tytule to tekst, nie element', () => {
     const out = html(app({ state: 'background', contentTitle: '<b>X</b>' }));
 

@@ -31,6 +31,24 @@ internal static class OrchestratorTestSupport
         new InputConfig([], []),
         new Settings());
 
+    /// <summary>Config with one app per type: <c>web</c>, <c>moonlight</c> and <c>native</c> (ticket 8.17, tiles without a host).</summary>
+    internal static LoadedConfig WebMoonlightAndNative() => new(
+        new AppsConfig([
+            new WebApp("netflix", AppCategory.Video, "Netflix", "netflix.png", "netflix", BrowserKind.Edge, 9222),
+            new MoonlightApp("moonlight-pc", AppCategory.Game, "Moonlight", "moonlight.png", "192.168.1.10", "Desktop"),
+            new NativeApp("plex", AppCategory.Game, "Plex", "plex.png", "C:\\Plex\\Plex.exe"),
+        ]),
+        new InputConfig([], []),
+        new Settings());
+
+    /// <summary>The orchestrator of <paramref name="config"/> with <paramref name="hostedTypes"/> as the set of types that have a host.</summary>
+    internal static (CoreOrchestrator Orchestrator, ShellSnapshot Started) StartedWithHosts(LoadedConfig config, IReadOnlySet<AppType> hostedTypes)
+    {
+        var orchestrator = new CoreOrchestrator(config, new FakeTimeProvider(T0), hostedTypes: hostedTypes);
+        var started = Assert.IsType<ShellSnapshot>(orchestrator.Handle(new OrchestratorStarted()).Snapshot);
+        return (orchestrator, started);
+    }
+
     /// <summary>Config z dwiema aplikacjami webowymi i Moonlightem: kolejność <c>apps.json</c> i filtr typu w jednym miejscu.</summary>
     internal static LoadedConfig TwoWebAndMoonlight() => new(
         new AppsConfig([

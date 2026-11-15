@@ -40,6 +40,37 @@ public class HostSelectionTests
     public void Native_has_no_host(string? value) =>
         Assert.Equal(HostChoice.Missing, HostSelection.For(AppType.Native, value));
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0")]
+    [InlineData("1")]
+    public void Hosted_types_are_the_types_with_a_host_by_the_same_function(string? value)
+    {
+        var expected = Enum.GetValues<AppType>().Where(type => HostSelection.For(type, value) != HostChoice.Missing).Order();
+
+        Assert.Equal(expected, HostSelection.HostedTypes(value).Order());
+    }
+
+    [Fact]
+    public void Hosted_types_without_the_variable_are_web_only() =>
+        Assert.Equal([AppType.Web], HostSelection.HostedTypes(null));
+
+    [Fact]
+    public void Hosted_types_with_the_variable_add_moonlight() =>
+        Assert.Equal([AppType.Web, AppType.Moonlight], HostSelection.HostedTypes("1").Order());
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("1")]
+    public void Hosted_types_match_the_types_the_host_map_gives_a_real_host(string? value)
+    {
+        var map = new FactoryCalls().Build(value);
+
+        Assert.Equal(
+            map.Where(pair => pair.Value != "missing").Select(pair => pair.Key).Order(),
+            HostSelection.HostedTypes(value).Order());
+    }
+
     [Fact]
     public void Build_with_the_variable_maps_every_type_to_its_factory()
     {

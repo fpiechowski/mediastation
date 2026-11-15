@@ -223,7 +223,7 @@ public class ShellSnapshotContractTests
         var state = app["properties"]!["state"]!;
         Assert.Equal("AppLifecycleState", state["title"]!.GetValue<string>());
         Assert.Equal(
-            ["notRunning", "starting", "foreground", "background", "stopping", "failed"],
+            ["notRunning", "starting", "foreground", "background", "stopping", "failed", "unavailable"],
             state["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
 
         var focus = properties["focusRequest"]!;

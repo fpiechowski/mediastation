@@ -2830,3 +2830,30 @@ severity: low (unverified)
 reason: AC 3 mówi „mysz albo OK trzymane ponad próg na Gotowe”, a na żywo biegnie tylko mysz (4.7b); OK na „Gotowe” pokrywają testy modelu i polityki. Koniec serii przy `MouseLeave` ma test zachowania okna (`OskWindowHitTestTests`, przegląd 8.16) i testy kontrolera, ale żaden krok na żywo nie wyprowadza kursora z okna w trakcie serii (przy `ClipCursor` wyjście jest możliwe tylko przez zaokrąglone rogi). Żaden krok nie trzyma przycisku krócej od progu, a dłużej od `repeatIntervalMs`, co wykryłoby zamienione progi na żywo (w kodzie broni tego teraz wiązanie argumentów po nazwie w `CompositionRoot` i test źródła). Kroki wymagają chodzenia fokusem i geometrii, których przegląd nie mógł uruchomić.
 owner: bmad-build (kontrola) i fp-e2e (przebieg)
 status: open
+
+### DW-281: `OnPageTextFocus` i `ForgetTextFocusOfEndedApps` odrzucają stany listą zakazanych (`NotRunning`, `Stopping`, `Failed`), bez `Unavailable`, więc aplikacja `web` w `Unavailable` przyjęłaby fakt pola tekstowego.
+origin: niezależny przegląd ticketu 8.17 (sesja Review 8.17, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.Core/Orchestrator/Orchestrator.TextFocus.cs (linie 32 i 79)
+source_spec: epic-osk, ticket 8.17 (AD-10 „Typ bez hosta”, macierz planu: fakty hostów w `Unavailable` ignorowane)
+severity: low (nieosiągalne dziś)
+reason: Plan 8.17 twierdzi, że handlery same ignorują `Unavailable`, bo działają na jawnie wymienionych stanach; tekstowy handler działa odwrotnie (lista zakazanych). Dziś nieosiągalne: `HostSelection.For(Web)` zawsze daje `Browser`, więc `web` nigdy nie wchodzi w `Unavailable`. Gdy typ `web` dostanie wariant bez hosta albo zbiór przestanie pochodzić z `For`, dopisać `Unavailable` do obu warunków (albo zamienić je na listę dozwolonych `Starting`/`Foreground`/`Background`) z testem.
+owner: bmad-build
+status: open
+
+### DW-282: Wiązanie zbioru typów z hostem w `CompositionRoot` (ten sam `MEDIASTATION_DEV_HARNESS` dla Orchestratora i `BuildHosts`) pilnuje tylko test tekstu źródła.
+origin: niezależny przegląd ticketu 8.17 (sesja Review 8.17, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/CompositionRoot.cs (`harnessValue`, `new CoreOrchestrator(..., HostSelection.HostedTypes(harnessValue))`), tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs
+source_spec: epic-osk, ticket 8.17 (AD-10 „Skąd Orchestrator wie”)
+severity: low
+reason: Zgubienie argumentu (domyślne `null` = każdy typ ma host) przy refaktoryzacji wraca do błędu 8.17 (`Starting → Failed`, `warn startWithoutHost`, 45 s `Stopping`), a test regexu na źródle może tego nie złapać. Dziś wiązanie potwierdził E2E 8.17 na opublikowanym produkcie, ale żadna kontrola na żywo go nie powtarza. Do rozważenia: mała fabryka `CompositionRoot.CreateOrchestrator(config, time, lookup, harnessValue)` z testem zachowania (`LaunchApp("moonlight-pc")` → `Unavailable` dla `null`, `Starting` dla `"1"`), albo krok `unavailable` w `tools/check-smoke.ps1`. AD-10 zapisuje tę lukę świadomie.
+owner: bmad-build (fabryka i test) albo Winston (czy luka zostaje przyjęta)
+status: open
+
+### DW-283: EXPERIENCE (State Patterns → Unavailable) mówi, że `RestartApp` w `Unavailable` to „nowa próba → Unavailable”, a AD-10, że „nic się nie zmienia”; budowa 8.17 idzie za AD-10.
+origin: niezależny przegląd ticketu 8.17 (sesja Review 8.17, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: _bmad-output/initiative-mediastation-mvp/ (EXPERIENCE.md, State Patterns → Unavailable; architektura AD-10)
+source_spec: epic-osk, ticket 8.17 (Design Notes planu)
+severity: low
+reason: Obserwowalny stan jest ten sam (`unavailable`), ale EXPERIENCE sugeruje nowy krok (snapshot, wpis w logu), którego kod nie daje. Plan odbioru UM760 albo przyszły ticket zbudowany z EXPERIENCE może oczekiwać nowej próby. Wyrównać brzmienie EXPERIENCE z AD-10.
+owner: Sally (EXPERIENCE)
+status: open

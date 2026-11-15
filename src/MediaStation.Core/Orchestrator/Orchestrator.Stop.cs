@@ -28,6 +28,18 @@ public sealed partial class Orchestrator
             return Ignored(intent, appId, "nieznany appId");
         }
 
+        // Unavailable has no process to stop: close goes back to NotRunning with no commands, restart changes nothing (AD-10).
+        if (app.State == AppLifecycleState.Unavailable)
+        {
+            if (restart)
+            {
+                return OrchestratorResult.None;
+            }
+
+            app.State = AppLifecycleState.NotRunning;
+            return new OrchestratorResult([], Snapshot());
+        }
+
         if (app.State is not (AppLifecycleState.Background or AppLifecycleState.Failed))
         {
             return Ignored(intent, appId, $"stan {app.State} nie pozwala na zatrzymanie");

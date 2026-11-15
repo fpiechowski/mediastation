@@ -282,8 +282,11 @@ public static class CompositionRoot
         // więc adapter nie ma jak zgubić raportu ani wyprzedzić `OrchestratorStarted`. Pętla potrzebuje routera, a router
         // adapterów, stąd dispatch czyta go leniwie; pierwszy dispatch jest dopiero po `loop.Start()`.
         CommandRouter? router = null;
+
+        // Read once: the same value picks the hosts below and the set of types the Orchestrator treats as hosted.
+        var harnessValue = Environment.GetEnvironmentVariable(HostSelection.DevHarnessEnvVar);
         var loop = new OrchestratorLoop(
-            new CoreOrchestrator(config, time, foregroundLookup),
+            new CoreOrchestrator(config, time, foregroundLookup, HostSelection.HostedTypes(harnessValue)),
             commands => router!.Dispatch(commands),
             bridge.Publish,
             bridge.PublishAction,
@@ -298,7 +301,7 @@ public static class CompositionRoot
         }
 
         var hosts = HostSelection.BuildHosts<IAppHostPort>(
-            Environment.GetEnvironmentVariable(HostSelection.DevHarnessEnvVar),
+            harnessValue,
             () => CreateWebHost(log, config, time, loop.Post),
             () => CreateHarnessHost(log, config, loop.Post),
             () => new MissingHostPort(log, loop.Post));

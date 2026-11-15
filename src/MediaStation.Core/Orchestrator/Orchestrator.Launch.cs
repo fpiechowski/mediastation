@@ -24,6 +24,18 @@ public sealed partial class Orchestrator
             return Ignored(launch, "nieznany appId");
         }
 
+        // A type with no host ends in Unavailable at once, no commands (AD-10); before the guard, so another active app does not matter.
+        if (app.State == AppLifecycleState.Unavailable)
+        {
+            return OrchestratorResult.None;
+        }
+
+        if (app.State == AppLifecycleState.NotRunning && !HasHost(app))
+        {
+            app.State = AppLifecycleState.Unavailable;
+            return new OrchestratorResult([], Snapshot());
+        }
+
         if (AnotherAppIsActive(app))
         {
             return Ignored(launch, "inna aplikacja jest aktywna");

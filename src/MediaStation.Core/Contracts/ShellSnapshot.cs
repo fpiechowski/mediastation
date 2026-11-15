@@ -18,6 +18,9 @@ public enum AppLifecycleState
     Background,
     Stopping,
     Failed,
+
+    /// <summary>The app type has no host in this build (AD-10, "Typ bez hosta"): a tile that shows "not in this version yet", not a failure.</summary>
+    Unavailable,
 }
 
 /// <summary>

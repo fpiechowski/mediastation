@@ -121,7 +121,7 @@ describe('applyAction', () => {
   });
 
   it('OK na innym stanie nic nie robi', () => {
-    for (const state of ['starting', 'foreground', 'stopping', 'failed'] as const) {
+    for (const state of ['starting', 'foreground', 'stopping', 'failed', 'unavailable'] as const) {
       const list = [tile('a', state)];
       expect(applyAction(focused('a'), list, action('ok')).intent).toBeUndefined();
     }
@@ -301,7 +301,7 @@ describe('focusRequest i powrót na ostatni kafelek (AD-16)', () => {
 
   it('zmiana stanu kafelka pod fokusem nie przenosi fokusu', () => {
     const state = press(atFirst(apps), apps, 'right');
-    for (const next of ['starting', 'foreground', 'background', 'failed', 'notRunning'] as const) {
+    for (const next of ['starting', 'foreground', 'background', 'failed', 'notRunning', 'unavailable'] as const) {
       const list = apps.map((app) => (app.appId === 'b' ? { ...app, state: next } : app));
       expect(applyFocusRequest(state, snapshot(list, null, 5))).toBe(state);
       expect(applyFocusRequest(state, snapshot(list, { target: 'default', seq: 1 }, 6))).toBe(state);
@@ -328,7 +328,7 @@ describe('AppMenu', () => {
     expect(result.intent).toBeUndefined();
   });
 
-  it.each(['notRunning', 'starting', 'stopping', 'foreground'] as const)('długie OK na %s nic nie robi', (state) => {
+  it.each(['notRunning', 'starting', 'stopping', 'foreground', 'unavailable'] as const)('długie OK na %s nic nie robi', (state) => {
     const before = focused('a');
     expect(act(before, [tile('a', state)], 'ok', 'long')).toEqual({ state: before });
   });
@@ -384,7 +384,7 @@ describe('AppMenu', () => {
     const state = open([], 'a');
     expect(reconcileMenu(state, [tile('a', 'failed')])).toBe(state);
     expect(reconcileMenu(state, [tile('a', 'background')])).toBe(state);
-    for (const next of ['starting', 'stopping', 'notRunning', 'foreground'] as const) {
+    for (const next of ['starting', 'stopping', 'notRunning', 'foreground', 'unavailable'] as const) {
       expect(reconcileMenu(state, [tile('a', next)]).menu).toBeNull();
     }
     expect(reconcileMenu(state, [tile('b')]).menu).toBeNull();
