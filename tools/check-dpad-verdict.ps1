@@ -408,6 +408,7 @@ function Reset-Recording {
     $script:ExcludedSteps = $list
     $script:problems = New-Object System.Collections.Generic.List[object]
     $script:enteredSteps = New-Object System.Collections.Generic.List[string]
+    $script:stepStarts = New-Object System.Collections.Generic.List[object]
     $script:promptGaps = New-Object System.Collections.Generic.List[string]
     $script:currentStep = 'setup'; $script:stoppedIn = ''; $script:notApplicable = ''; $script:noGate = ''; $script:loginGap = ''; $script:breakStepEntered = $false
     $script:BreakStep = ''

@@ -26,7 +26,10 @@
       3. M3: a marker of 4 letters with the D-pad (arrows and OK): after each OK `/search?q=` holds the letters so far within 3 s, no key of the page.
       4. M4 and the cursor (ticket 8.6): `GetProcessDpiAwareness` of the product (evidence for DW-11); `GetClipCursor` equals the rectangle of the window;
          injected relative moves in four directions leave the cursor on the edge of the window (`GetCursorPos` in the per-monitor context, within 1 px of
-         the edge); an absolute move over `p` moves the focus (`oskPointerApplied`, no typing), a press alone types nothing and the release types `p`, a click
+         the edge); the absolute move to the center (within 3 px) and each push to an edge (within 1 px) read the cursor twice 80 ms apart with the check
+         idle and repeat up to 3 times (ticket 8.19, DW-267): a fixed offset at rest keeps the old problem ("the injected coordinates and GetCursorPos
+         disagree"), a cursor that never rests is the problem "another input source moved the cursor" (a remote or a mouse in a hand), and each attempt is
+         in `measurements.jsonl` (`cursor-center`, `cursor-edge-*`: `attempts`, `verdict`); an absolute move over `p` moves the focus (`oskPointerApplied`, no typing), a press alone types nothing and the release types `p`, a click
          on "Usun" deletes it; with the clip lifted by the check, a click above the panel is swallowed (the field keeps its focus) and the clip comes back.
          The foreground, the field, the address and the `oskWindowActivated` count stay. Moving the foreground to a foreign window is step 6c (ticket 8.8: the
          page no longer reports the loss of the window's activation as `textFocus false`); the clip is released over the foreign window and comes back with
@@ -548,6 +551,62 @@ function Move-CursorBy {
     $native::mouse_event(1, $Dx, $Dy, 0, [UIntPtr]::Zero)
 }
 
+function Get-CursorDrift {
+    # The larger of the two axis distances in px between two reads of the cursor.
+    param($From, $To)
+    return [math]::Max([math]::Abs($To.X - $From.X), [math]::Abs($To.Y - $From.Y))
+}
+
+$script:LandingAttempts = 3
+
+function Measure-CenterLanding {
+    # The absolute move to the center, read twice 80 ms apart with this check idle; up to 3 attempts, which end at the first one that rests within 3 px
+    # (ticket 8.19, DW-267). A cursor moved by another input source (a gyroscope in a hand, a mouse) shows as drift, not as a space mismatch.
+    param([int]$X, [int]$Y)
+    $attempts = New-Object System.Collections.Generic.List[object]
+    $landing = $null
+    for ($attempt = 0; $attempt -lt $script:LandingAttempts; $attempt++) {
+        Move-CursorTo -X $X -Y $Y
+        $first = Get-CursorPhysical
+        Start-Sleep -Milliseconds 80
+        $second = Get-CursorPhysical
+        $offX = [math]::Abs($first.X - $X)
+        $offY = [math]::Abs($first.Y - $Y)
+        $attempts.Add([pscustomobject]@{ offX = $offX; offY = $offY; off = [math]::Max($offX, $offY); drift = (Get-CursorDrift -From $first -To $second) })
+        $landing = Resolve-CursorLanding -Attempts $attempts.ToArray() -ThresholdPx 3
+        if ($landing.verdict -eq 'ok') { break }
+    }
+    return [pscustomobject]@{ landing = $landing; attempts = $attempts.ToArray() }
+}
+
+function Measure-EdgeLanding {
+    # Pushes toward one edge, reads twice 80 ms apart; up to 3 attempts, each with its own pushes. `gap` and `drift` come from the two reads, `inside` from
+    # the second (a drift does not take the cursor out of the clip, so a read outside the window is a problem of its own).
+    param($Edge, $Rect)
+    $attempts = New-Object System.Collections.Generic.List[object]
+    $landing = $null
+    $inside = $false
+    $at = $null
+    for ($attempt = 0; $attempt -lt $script:LandingAttempts; $attempt++) {
+        for ($push = 0; $push -lt 3; $push++) { Move-CursorBy -Dx $Edge.dx -Dy $Edge.dy; Start-Sleep -Milliseconds 60 }
+        Start-Sleep -Milliseconds 120
+        $first = Get-CursorPhysical
+        Start-Sleep -Milliseconds 80
+        $at = Get-CursorPhysical
+        $inside = ($at.X -ge $Rect.Left -and $at.X -lt $Rect.Right -and $at.Y -ge $Rect.Top -and $at.Y -lt $Rect.Bottom)
+        $gap = switch ($Edge.name) { 'right' { ($Rect.Right - 1) - $first.X } 'left' { $first.X - $Rect.Left } 'down' { ($Rect.Bottom - 1) - $first.Y } default { $first.Y - $Rect.Top } }
+        $attempts.Add([pscustomobject]@{ off = [math]::Abs($gap); drift = (Get-CursorDrift -From $first -To $at) })
+        $landing = Resolve-CursorLanding -Attempts $attempts.ToArray() -ThresholdPx 1
+        if ($landing.verdict -eq 'ok' -or -not $inside) { break }
+    }
+    return [pscustomobject]@{ landing = $landing; attempts = $attempts.ToArray(); inside = $inside; at = $at }
+}
+
+function Format-LandingAttempts {
+    param([object[]]$Attempts)
+    return (@($Attempts | ForEach-Object { 'off {0} drift {1}' -f $_.off, $_.drift }) -join '; ')
+}
+
 function Get-FrontWindowOfProcessName {
     return $native::GetForegroundWindow()
 }
@@ -679,26 +738,30 @@ try {
     if (-not $clipSame) { Problem "cursor: GetClipCursor is $($clip.Left),$($clip.Top),$($clip.Right),$($clip.Bottom), the window is $($rect.Left),$($rect.Top),$($rect.Right),$($rect.Bottom)" }
 
     # 4.2 The cursor pushed out of the window in four directions stops on the edge of the window (relative moves, as a gyroscope sends them).
-    Move-CursorTo -X ($rect.Left + [int]($panel.width * 0.5)) -Y ($rect.Top + [int]($panel.height * 0.5))
-    $centerAt = Get-CursorPhysical
-    $centerOff = [math]::Max([math]::Abs($centerAt.X - ($rect.Left + [int]($panel.width * 0.5))), [math]::Abs($centerAt.Y - ($rect.Top + [int]($panel.height * 0.5))))
-    Note "absolute move to the center lands $centerOff px away"
-    if ($centerOff -gt 3) { Problem "cursor: an absolute move to the center of the window landed $centerOff px away; the injected coordinates and GetCursorPos disagree" }
+    # Each measurement reads the cursor twice, 80 ms apart, with the check idle, and repeats up to 3 times (ticket 8.19, DW-267): a fixed offset at rest is
+    # a coordinate-space mismatch (the product's problem), a cursor that never rests was moved by another input source (a problem of the run, not a verdict).
+    $centerMeasure = Measure-CenterLanding -X ($rect.Left + [int]($panel.width * 0.5)) -Y ($rect.Top + [int]($panel.height * 0.5))
+    $centerLanding = $centerMeasure.landing
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-center'; verdict = $centerLanding.verdict; off = $centerLanding.off; maxDrift = $centerLanding.maxDrift; attempts = @($centerMeasure.attempts | ForEach-Object { [ordered]@{ offX = $_.offX; offY = $_.offY; off = $_.off; drift = $_.drift } }) })
+    Note "absolute move to the center lands $($centerLanding.off) px away ($($centerLanding.verdict), $(@($centerMeasure.attempts).Count) attempt(s): $(Format-LandingAttempts $centerMeasure.attempts))"
+    if ($centerLanding.verdict -eq 'mismatch') { Problem "cursor: an absolute move to the center of the window landed $($centerLanding.off) px away; the injected coordinates and GetCursorPos disagree" }
+    elseif ($centerLanding.verdict -eq 'moving') { Problem "cursor: another input source moved the cursor during the absolute move to the center (largest move $($centerLanding.maxDrift) px between two reads 80 ms apart, $(@($centerMeasure.attempts).Count) attempts); keep the remote and the mouse at rest" }
     $edges = @(
         @{ name = 'right'; dx = 4000; dy = 0 },
         @{ name = 'left'; dx = -4000; dy = 0 },
         @{ name = 'down'; dx = 0; dy = 3000 },
         @{ name = 'up'; dx = 0; dy = -3000 })
     foreach ($edge in $edges) {
-        for ($push = 0; $push -lt 3; $push++) { Move-CursorBy -Dx $edge.dx -Dy $edge.dy; Start-Sleep -Milliseconds 60 }
-        Start-Sleep -Milliseconds 120
-        $at = Get-CursorPhysical
-        $inside = ($at.X -ge $rect.Left -and $at.X -lt $rect.Right -and $at.Y -ge $rect.Top -and $at.Y -lt $rect.Bottom)
-        $gap = switch ($edge.name) { 'right' { ($rect.Right - 1) - $at.X } 'left' { $at.X - $rect.Left } 'down' { ($rect.Bottom - 1) - $at.Y } default { $at.Y - $rect.Top } }
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-edge-$($edge.name)"; inside = $inside; edgeGapPx = $gap })
-        Note ("pushed {0}: inside {1}, {2} px from the edge" -f $edge.name, $inside, $gap)
+        $edgeMeasure = Measure-EdgeLanding -Edge $edge -Rect $rect
+        $landing = $edgeMeasure.landing
+        $at = $edgeMeasure.at
+        $inside = $edgeMeasure.inside
+        $gap = $landing.off
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-edge-$($edge.name)"; inside = $inside; edgeGapPx = $gap; verdict = $landing.verdict; maxDrift = $landing.maxDrift; attempts = @($edgeMeasure.attempts | ForEach-Object { [ordered]@{ off = $_.off; drift = $_.drift } }) })
+        Note ("pushed {0}: inside {1}, {2} px from the edge ({3}, {4} attempt(s): {5})" -f $edge.name, $inside, $gap, $landing.verdict, @($edgeMeasure.attempts).Count, (Format-LandingAttempts $edgeMeasure.attempts))
         if (-not $inside) { Problem "cursor: pushed $($edge.name) the cursor is at $($at.X),$($at.Y), outside the window $($rect.Left),$($rect.Top),$($rect.Right),$($rect.Bottom)" }
-        elseif ($gap -gt 1) { Problem "cursor: pushed $($edge.name) the cursor stopped $gap px from the edge of the window (DPI spaces of the window and the clip differ?)" }
+        elseif ($landing.verdict -eq 'mismatch') { Problem "cursor: pushed $($edge.name) the cursor stopped $gap px from the edge of the window (DPI spaces of the window and the clip differ?)" }
+        elseif ($landing.verdict -eq 'moving') { Problem "cursor: another input source moved the cursor while it was pushed $($edge.name) (largest move $($landing.maxDrift) px between two reads 80 ms apart, $(@($edgeMeasure.attempts).Count) attempts); keep the remote and the mouse at rest" }
     }
 
     # 4.3 The focus follows a real move: the first message after the show only set the base, so the move to another key must change the focus.

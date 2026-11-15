@@ -4,7 +4,11 @@
 
      11. Header and search, each key with one ring. The page's `focusin` counter is asserted on the keys of a to d, of f up to the
          OK on a result, and of g. No header target or no card in `gallery` is code 2. Before each `Page.navigate` the page's
-         `[MediaStation]` entries and `keydown` are read, because the new document resets the recorder.
+         `[MediaStation]` entries and `keydown` are read, because the new document resets the recorder. A stray key (`before-search`,
+            `before-fresh-search`) is named by the step in which it came (the time `a` of the recorder against the `Enter-Step` times), the
+            foreground owner of the log at that time and its class: `product` (a navigation key or a code of input.json), `text` (`other`, a
+            typed character, no code) or `device` (a key outside the product's key map, e.g. `AudioVolumeUp`, which the product passes to the
+            page by design, AD-8). A `device` key is still a problem: a remote or keyboard in a hand, not the product (ticket 8.19, DW-267).
          a. up until the ring is in the header, then left when the nearest target was the search icon, because the held right of
             step 6 can end on the last column. On a `nav-*` link, whole inside the sticky header. Screenshot `ring-header.png`.
             No `focusin`.

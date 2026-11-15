@@ -28,6 +28,21 @@
       keys-modifiers-repeat  an ArrowRight with Alt held and a repeated one (story 7.39, DW-153):
                         `[ArrowRight x2; isTrusted 2; field 0; repeat 1; modifiers alt x1]`, and modifier sets counted apart in
                         the order they came (`alt x1, ctrl+shift x2`); no bare `trusted` label in the problem.
+                        Since ticket 8.19 each such problem also ends with the origins of the keys (`in step <id> x<n> [foreground
+                        <owner> <appId>; <class> x<n>]`), `unknown` for a key without a time or one with no step or foreground entry
+                        before it.
+      keys-origin-device     two volume keys (`AudioVolumeUp`, `AudioVolumeDown`, with times) in step 9 over an app foreground: the
+                        problem names `in step 9 x2`, the owner `app netflix-dpad-check` and `device x2`, adds that keys outside the
+                        product's key map come from a device, and the `page-keys` record carries the origins.
+      keys-origin-product    a navigation key and a code of input.json are `product`, another named key (`F5`) is `device`.
+      keys-origin-text       an `other` key has no code, is class `text` and does not add the device note.
+      keys-origin-no-time, -no-foreground, -before-first-step   the old entry without a time (step and owner `unknown`), a timeline
+                        that starts after the key (owner `unknown`, step known), a key before the first step (step `unknown`).
+      keys-origin-empty-owner   a foreground entry with no owner and no appId is `unknown`, not an empty name.
+      keys-times-merge, keys-record-carries-time-and-code   the recorder's parallel lists `keyTimes` and `keyCodes` go into the keys (a 0 or
+                        a missing list leaves the field out, an `other` key never has a code) and into the `page-keys` record.
+      keys-origin-groups-in-order, -ts-forms, -mapped-codes   groups in the order of their first key; the log's `ts` as a DateTime (also
+                        read by ConvertFrom-Json, also of an unspecified kind) and as a string; the hex codes of input.json as numbers.
       page-silent       no keydown and no entry: no problem and no record.
 
     Exit code 0 only when every case passes, else 1.
@@ -64,7 +79,7 @@ function Get-FunctionText {
 
 $helpers = Join-Path $PSScriptRoot 'check-netflix-dpad\helpers.ps1'
 $browse = Join-Path $PSScriptRoot 'check-netflix-dpad\steps-03-07-browse.ps1'
-foreach ($pair in @(@($helpers, 'Wait-RingBack'), @($helpers, 'Get-KeysBreakdown'), @($helpers, 'Assert-PageSilent'), @($browse, 'Assert-TitleStep'), @($browse, 'Assert-TitleWalk'))) {
+foreach ($pair in @(@($helpers, 'Wait-RingBack'), @($helpers, 'Get-KeysBreakdown'), @($helpers, 'Get-PageKeyOrigins'), @($helpers, 'Add-PageKeyTimes'), @($helpers, 'ConvertTo-UnixMs'), @($helpers, 'Get-MappedKeyCodes'), @($helpers, 'Assert-PageSilent'), @($browse, 'Assert-TitleStep'), @($browse, 'Assert-TitleWalk'))) {
     . ([ScriptBlock]::Create((Get-FunctionText -Path $pair[0] -Name $pair[1])))
 }
 $gapMatch = [regex]::Match((Get-Content -Raw (Join-Path $PSScriptRoot 'check-netflix-dpad.ps1')), '(?m)^\$RingGapMs = (\d+)\s*$')
@@ -86,6 +101,12 @@ function Get-State {
     return $reads.Peek()
 }
 function Get-PageFacts { return $script:facts }
+# Page key origins (ticket 8.19): the step times of Enter-Step, the foreground timeline of the app log and input.json, as the real functions read them.
+$stepStarts = New-Object System.Collections.Generic.List[object]
+$timeline = @()
+function Get-ForegroundTimeline { return @($script:timeline) }
+$inputPath = Join-Path ([System.IO.Path]::GetTempPath()) ('dpad-title-steps-input-' + [guid]::NewGuid().ToString('N') + '.json')
+Set-Content -LiteralPath $inputPath -Encoding UTF8 -Value '{"devices":[{"signature":"X","source":"remote","keys":{"0x25":"left","0xB3":"ok"},"hid":{}},{"signature":"*","source":"keyboard","keys":{"0x0D":"ok"}}]}'
 
 function Reset-Case {
     param([object[]]$States = @())
@@ -134,31 +155,141 @@ Assert-TitleWalk -State (New-State -Rings 1 -TitleStep 0 -WalkBroken $false) -St
 Report -Name 'walk-settled' -Ok ($problems.Count -eq 0) -Detail ($problems -join ' | ')
 
 Reset-Case
-function New-Key { param([string]$K, [bool]$T = $true, [bool]$F = $false, [string]$M = '', [bool]$R = $false) return [pscustomobject]@{ k = $K; t = $T; f = $F; m = $M; r = $R } }
+function New-Key {
+    # `A` (the time) and `C` (the keyCode) are left out of the entry when not given, as the recorder leaves `c` out of an `other` key and an old entry has no `a`.
+    param([string]$K, [bool]$T = $true, [bool]$F = $false, [string]$M = '', [bool]$R = $false, [long]$A = 0, [int]$C = 0)
+    $key = [ordered]@{ k = $K; t = $T; f = $F; m = $M; r = $R }
+    if ($A -gt 0) { $key.a = $A }
+    if ($C -gt 0) { $key.c = $C }
+    return [pscustomobject]$key
+}
+function New-Facts {
+    # What Get-PageFacts returns for these keys: the entries as the recorder keeps them (k, t, f, m, r), and beside them the lists of the times and
+    # codes (0 where a key has none: an old entry without a time, an `other` key).
+    param([object[]]$Keys = @())
+    $entries = @($Keys | ForEach-Object { $key = [ordered]@{}; foreach ($name in 'k', 't', 'f', 'm', 'r') { $key[$name] = $_.$name }; [pscustomobject]$key })
+    return [pscustomobject]@{
+        entries   = 0
+        keydown   = @($Keys).Count
+        keys      = $entries
+        keyTimes  = @($Keys | ForEach-Object { if ($null -ne $_.a) { [long]$_.a } else { 0 } })
+        keyCodes  = @($Keys | ForEach-Object { if ($null -ne $_.c) { [int]$_.c } else { 0 } })
+    }
+}
 
-$facts = [pscustomobject]@{ entries = 0; keydown = 24; keys = @(1..24 | ForEach-Object { New-Key -K 'ArrowRight' -R ($_ -gt 1) }) }
+$facts = New-Facts -Keys @(1..24 | ForEach-Object { New-Key -K 'ArrowRight' -R ($_ -gt 1) })
 Assert-PageSilent -Step 'before-search'
 $keysRecord = @($records | Where-Object { $_.stage -ceq 'page-keys' })
-$want = 'before-search: the page saw keydown x24 [ArrowRight x24; isTrusted 24; field 0; repeat 23; modifiers none]'
+$want = 'before-search: the page saw keydown x24 [ArrowRight x24; isTrusted 24; field 0; repeat 23; modifiers none] in step unknown x24 [foreground unknown; product x24]'
 Report -Name 'keys-breakdown' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want -and $keysRecord.Count -eq 1 -and $keysRecord[0].step -ceq 'before-search' -and $keysRecord[0].keydown -eq 24 -and @($keysRecord[0].keys).Count -eq 24 -and $keysRecord[0].breakdown -ceq '[ArrowRight x24; isTrusted 24; field 0; repeat 23; modifiers none]') -Detail ($problems -join ' | ')
 
 Reset-Case
-$facts = [pscustomobject]@{ entries = 0; keydown = 2; keys = @((New-Key -K 'Escape'), (New-Key -K 'other' -T $false -F $true)) }
+$facts = New-Facts -Keys @((New-Key -K 'Escape'), (New-Key -K 'other' -T $false -F $true))
 Assert-PageSilent -Step 'before-back-title'
-Report -Name 'keys-mixed' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq 'before-back-title: the page saw keydown x2 [Escape x1, other x1; isTrusted 1; field 1; repeat 0; modifiers none]') -Detail ($problems -join ' | ')
+Report -Name 'keys-mixed' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq 'before-back-title: the page saw keydown x2 [Escape x1, other x1; isTrusted 1; field 1; repeat 0; modifiers none] in step unknown x2 [foreground unknown; product x1, text x1]') -Detail ($problems -join ' | ')
 
 Reset-Case
-$facts = [pscustomobject]@{ entries = 0; keydown = 2; keys = @((New-Key -K 'ArrowRight' -M 'alt'), (New-Key -K 'ArrowRight' -R $true)) }
+$facts = New-Facts -Keys @((New-Key -K 'ArrowRight' -M 'alt'), (New-Key -K 'ArrowRight' -R $true))
 Assert-PageSilent -Step 'before-search'
 $sets = Get-KeysBreakdown -Keys @((New-Key -K 'ArrowDown' -M 'alt'), (New-Key -K 'ArrowDown' -M 'ctrl+shift'), (New-Key -K 'Enter'), (New-Key -K 'ArrowDown' -M 'ctrl+shift'))
-$want = 'before-search: the page saw keydown x2 [ArrowRight x2; isTrusted 2; field 0; repeat 1; modifiers alt x1]'
+$want = 'before-search: the page saw keydown x2 [ArrowRight x2; isTrusted 2; field 0; repeat 1; modifiers alt x1] in step unknown x2 [foreground unknown; product x2]'
 Report -Name 'keys-modifiers-repeat' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want -and $problems[0] -cnotmatch '\btrusted\b' -and $sets -ceq '[ArrowDown x3, Enter x1; isTrusted 4; field 0; repeat 0; modifiers alt x1, ctrl+shift x2]') -Detail (($problems -join ' | ') + ' / ' + $sets)
 
+# Origins of the stray keys (ticket 8.19, DW-267): the step of each key, the foreground owner and the class, from the times of the keys, of Enter-Step and of the app log.
+function Set-Origins {
+    param([object[]]$Steps, [object[]]$Foreground)
+    $stepStarts.Clear()
+    foreach ($s in $Steps) { $stepStarts.Add([pscustomobject]@{ id = $s[0]; at = [long]$s[1] }) }
+    $script:timeline = @($Foreground | ForEach-Object { [pscustomobject]@{ at = [long]$_[0]; owner = $_[1]; appId = $_[2] } })
+}
+$stepTimes = @(@('8', 1000), @('9', 2000), @('10', 5000))
+$ownerApp = @(, @(500, 'app', 'netflix-dpad-check'))
+$device = 'keys outside the product''s key map come from a device, not the product'
+
 Reset-Case
-$facts = [pscustomobject]@{ entries = 0; keydown = 0; keys = @() }
+Set-Origins -Steps $stepTimes -Foreground $ownerApp
+$facts = New-Facts -Keys @((New-Key -K 'AudioVolumeUp' -A 2100 -C 175), (New-Key -K 'AudioVolumeDown' -A 2300 -C 174))
+Assert-PageSilent -Step 'before-search'
+$keysRecord = @($records | Where-Object { $_.stage -ceq 'page-keys' })
+$want = "before-search: the page saw keydown x2 [AudioVolumeUp x1, AudioVolumeDown x1; isTrusted 2; field 0; repeat 0; modifiers none] in step 9 x2 [foreground app netflix-dpad-check; device x2]; $device"
+Report -Name 'keys-origin-device' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want -and $keysRecord.Count -eq 1 -and @($keysRecord[0].origins).Count -eq 1 -and $keysRecord[0].origins[0].step -ceq '9' -and $keysRecord[0].origins[0].count -eq 2) -Detail ($problems -join ' | ')
+
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground $ownerApp
+$facts = New-Facts -Keys @((New-Key -K 'ArrowRight' -A 2100 -C 39), (New-Key -K 'MediaPlayPause' -A 2200 -C 179), (New-Key -K 'F5' -A 2300 -C 116))
+Assert-PageSilent -Step 'before-search'
+$want = "before-search: the page saw keydown x3 [ArrowRight x1, MediaPlayPause x1, F5 x1; isTrusted 3; field 0; repeat 0; modifiers none] in step 9 x3 [foreground app netflix-dpad-check; product x2, device x1]; $device"
+Report -Name 'keys-origin-product' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want) -Detail ($problems -join ' | ')
+
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground $ownerApp
+$facts = New-Facts -Keys @((New-Key -K 'ArrowDown' -A 2100 -C 40), (New-Key -K 'other' -F $true -A 2200))
+Assert-PageSilent -Step 'before-search'
+$keysRecord = @($records | Where-Object { $_.stage -ceq 'page-keys' })
+$want = 'before-search: the page saw keydown x2 [ArrowDown x1, other x1; isTrusted 2; field 1; repeat 0; modifiers none] in step 9 x2 [foreground app netflix-dpad-check; product x1, text x1]'
+Report -Name 'keys-origin-text' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want -and $problems[0] -cnotmatch 'device') -Detail ($problems -join ' | ')
+
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground $ownerApp
+$facts = New-Facts -Keys @((New-Key -K 'AudioVolumeUp' -C 175))
+Assert-PageSilent -Step 'before-search'
+$want = "before-search: the page saw keydown x1 [AudioVolumeUp x1; isTrusted 1; field 0; repeat 0; modifiers none] in step unknown x1 [foreground unknown; device x1]; $device"
+Report -Name 'keys-origin-no-time' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want) -Detail ($problems -join ' | ')
+
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground @(, @(3000, 'app', 'netflix-dpad-check'))
+$facts = New-Facts -Keys @((New-Key -K 'AudioVolumeUp' -A 2100 -C 175))
+Assert-PageSilent -Step 'before-search'
+$want = "before-search: the page saw keydown x1 [AudioVolumeUp x1; isTrusted 1; field 0; repeat 0; modifiers none] in step 9 x1 [foreground unknown; device x1]; $device"
+Report -Name 'keys-origin-no-foreground' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want) -Detail ($problems -join ' | ')
+
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground @(, @(500, '', ''))
+$facts = New-Facts -Keys @((New-Key -K 'AudioVolumeUp' -A 2100 -C 175))
+Assert-PageSilent -Step 'before-search'
+$want = "before-search: the page saw keydown x1 [AudioVolumeUp x1; isTrusted 1; field 0; repeat 0; modifiers none] in step 9 x1 [foreground unknown; device x1]; $device"
+Report -Name 'keys-origin-empty-owner' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want) -Detail ($problems -join ' | ')
+
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground @()
+$facts = New-Facts -Keys @((New-Key -K 'AudioVolumeUp' -A 600 -C 175))
+Assert-PageSilent -Step 'before-search'
+$want = "before-search: the page saw keydown x1 [AudioVolumeUp x1; isTrusted 1; field 0; repeat 0; modifiers none] in step unknown x1 [foreground unknown; device x1]; $device"
+Report -Name 'keys-origin-before-first-step' -Ok ($problems.Count -eq 1 -and $problems[0] -ceq $want) -Detail ($problems -join ' | ')
+
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground @(@(500, 'app', 'netflix-dpad-check'), @(2050, 'shell', ''))
+$origins = Get-PageKeyOrigins -Keys @((New-Key -K 'ArrowUp' -A 1500 -C 38), (New-Key -K 'AudioVolumeUp' -A 2100 -C 175), (New-Key -K 'AudioVolumeDown' -A 2200 -C 174)) -Steps @($stepStarts.ToArray()) -Foreground @($timeline) -MappedCodes @(Get-MappedKeyCodes)
+Report -Name 'keys-origin-groups-in-order' -Ok ($origins.text -ceq 'in step 8 x1 [foreground app netflix-dpad-check; product x1], in step 9 x2 [foreground shell; device x2]' -and $origins.hasDevice) -Detail $origins.text
+
+# Add-PageKeyTimes: the recorder's parallel lists go into the keys; a 0 (no time, an `other` key) and a missing list leave the field out, and the
+# `page-keys` record of a problem carries `a` and `c` for the keys that have them.
+$merged = @(Add-PageKeyTimes -Keys @((New-Key -K 'AudioVolumeUp'), (New-Key -K 'other')) -Times @(2100, 0) -Codes @(175, 0))
+$bare = @(Add-PageKeyTimes -Keys @((New-Key -K 'Escape')))
+Report -Name 'keys-times-merge' -Ok ($merged[0].a -eq 2100 -and $merged[0].c -eq 175 -and $null -eq $merged[1].a -and $null -eq $merged[1].c -and $merged[1].k -ceq 'other' -and $bare.Count -eq 1 -and $null -eq $bare[0].a -and $null -eq $bare[0].c) -Detail (($merged | ConvertTo-Json -Compress) + ' / ' + ($bare | ConvertTo-Json -Compress))
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground $ownerApp
+$facts = New-Facts -Keys @((New-Key -K 'AudioVolumeUp' -A 2100 -C 175))
+Assert-PageSilent -Step 'before-search'
+$keysRecord = @($records | Where-Object { $_.stage -ceq 'page-keys' })
+Report -Name 'keys-record-carries-time-and-code' -Ok ($keysRecord.Count -eq 1 -and @($keysRecord[0].keys)[0].a -eq 2100 -and @($keysRecord[0].keys)[0].c -eq 175) -Detail ($keysRecord | ConvertTo-Json -Compress -Depth 4)
+
+# The log's `ts` is a DateTime in pwsh 7 and a string in Windows PowerShell 5.1; input.json keys are `0x` hex.
+$utcMs = [DateTimeOffset]::new(2026, 11, 15, 10, 0, 0, 250, [TimeSpan]::Zero).ToUnixTimeMilliseconds()
+$fromString = ConvertTo-UnixMs '2026-11-15T10:00:00.250Z'
+$fromDate = ConvertTo-UnixMs ([datetime]::SpecifyKind([datetime]'2026-11-15T10:00:00.250', [DateTimeKind]::Utc))
+$fromJson = ConvertTo-UnixMs (('{"ts":"2026-11-15T10:00:00.250Z"}' | ConvertFrom-Json).ts)
+$fromUnspecified = ConvertTo-UnixMs ([datetime]::SpecifyKind([datetime]'2026-11-15T10:00:00.250', [DateTimeKind]::Unspecified))
+Report -Name 'keys-origin-ts-forms' -Ok ($fromString -eq $utcMs -and $fromDate -eq $utcMs -and $fromJson -eq $utcMs -and $fromUnspecified -eq $utcMs) -Detail "string $fromString, date $fromDate, json $fromJson, unspecified $fromUnspecified, want $utcMs"
+$codes = @(Get-MappedKeyCodes)
+Report -Name 'keys-origin-mapped-codes' -Ok (($codes | Sort-Object) -join ',' -ceq '13,37,179') -Detail ($codes -join ',')
+
+Reset-Case
+$facts = New-Facts -Keys @()
 Assert-PageSilent -Step 'before-search'
 Report -Name 'page-silent' -Ok ($problems.Count -eq 0 -and $records.Count -eq 0) -Detail ($problems -join ' | ')
 
+Remove-Item -LiteralPath $inputPath -ErrorAction SilentlyContinue
 if ($BreakCase.Length -gt 0 -and $names -cnotcontains $BreakCase) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
 if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
 Write-Host 'All title-step cases passed.'

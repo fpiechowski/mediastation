@@ -28,6 +28,10 @@
     log shape is flagged and replays the marker, the shape of 8.13 gives zeros, and entries outside a show, another showId's
     close, a show without a close, other entries with a panel kind or a key code, a keyboard entry with a field outside its
     list and a log without oskOpened give what the gate expects.
+    Resolve-CursorLanding of the module (ticket 8.19) runs on synthetic cursor attempts: a cursor at rest and a rounding
+    of 1 px are `ok`, a brief move followed by an attempt at rest is `ok`, a fixed offset at rest of 4 px or of 1920 px is
+    `mismatch` (the old problem, the threshold stays 3 px and 1 px on an edge), a cursor that never rests and a single
+    attempt at rest that is too far are `moving`.
     Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
@@ -278,6 +282,33 @@ foreach ($c in $leakCases) {
     try { $got = Leak-Summary (Get-OskShowLeaks -Entries @(Leak-Entries $c.lines) -Marker 'zqzq') }
     catch { $got = 'THROW: ' + $_.Exception.Message }
     Report -Variant 'osk' -Name $c.name -Got $got -Expect $c.expect
+}
+
+# Resolve-CursorLanding of the module (ticket 8.19, DW-267): the verdict of one cursor measurement of step 4 of tools/check-osk-netflix.ps1 over synthetic
+# attempts (off = px from the target on the first read, drift = px the cursor moved between two reads 80 ms apart). A fixed offset at rest keeps the old
+# verdict `mismatch` (4 px, a whole screen half), a moving cursor is `moving`, never `mismatch`.
+function A([int]$Off, [int]$Drift) { [pscustomobject]@{ off = $Off; drift = $Drift } }
+$landingCases = @(
+    @{ name = 'landing-rest'; attempts = @((A 0 0)); threshold = 3; expect = 'ok off=0 still=1 drift=0' },
+    @{ name = 'landing-rounding'; attempts = @((A 1 0)); threshold = 3; expect = 'ok off=1 still=1 drift=0' },
+    @{ name = 'landing-at-the-threshold'; attempts = @((A 3 0)); threshold = 3; expect = 'ok off=3 still=1 drift=0' },
+    @{ name = 'landing-mismatch-4px'; attempts = @((A 4 0), (A 4 0), (A 4 0)); threshold = 3; expect = 'mismatch off=4 still=3 drift=0' },
+    @{ name = 'landing-mismatch-half-screen'; attempts = @((A 1920 0), (A 1920 0), (A 1920 0)); threshold = 3; expect = 'mismatch off=1920 still=3 drift=0' },
+    @{ name = 'landing-mismatch-uses-the-smallest-off'; attempts = @((A 5 0), (A 4 0)); threshold = 3; expect = 'mismatch off=4 still=2 drift=0' },
+    @{ name = 'landing-brief-move'; attempts = @((A 4 3), (A 0 0)); threshold = 3; expect = 'ok off=0 still=1 drift=3' },
+    @{ name = 'landing-continuous-move'; attempts = @((A 4 3), (A 9 2), (A 2 5)); threshold = 3; expect = 'moving off=2 still=0 drift=5' },
+    @{ name = 'landing-one-attempt-at-rest-too-far'; attempts = @((A 5 0), (A 7 2), (A 9 1)); threshold = 3; expect = 'moving off=5 still=1 drift=2' },
+    @{ name = 'landing-edge-one-px'; attempts = @((A 1 0)); threshold = 1; expect = 'ok off=1 still=1 drift=0' },
+    @{ name = 'landing-edge-gap-over-one-px'; attempts = @((A 30 0), (A 30 0), (A 30 0)); threshold = 1; expect = 'mismatch off=30 still=3 drift=0' },
+    @{ name = 'landing-edge-moving'; attempts = @((A 3 4), (A 2 6), (A 5 2)); threshold = 1; expect = 'moving off=2 still=0 drift=6' }
+)
+foreach ($c in $landingCases) {
+    try {
+        $landing = Resolve-CursorLanding -Attempts @($c.attempts) -ThresholdPx $c.threshold
+        $got = '{0} off={1} still={2} drift={3}' -f $landing.verdict, $landing.off, $landing.still, $landing.maxDrift
+    }
+    catch { $got = 'THROW: ' + $_.Exception.Message }
+    Report -Variant 'cursor' -Name $c.name -Got $got -Expect $c.expect
 }
 
 if ($Baseline.Length -gt 0) {
