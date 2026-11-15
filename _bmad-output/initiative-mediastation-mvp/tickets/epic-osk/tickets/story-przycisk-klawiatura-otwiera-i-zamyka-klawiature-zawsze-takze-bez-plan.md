@@ -3,7 +3,7 @@ title: 'Przycisk Klawiatura otwiera i zamyka klawiaturę zawsze, także bez foku
 type: 'feature'
 ticket: 25
 created: '2026-11-15'
-status: 'built'
+status: 'done'
 baseline_revision: '0777118d3a27fe816de59aa163a57f217e442264'
 route: 'full'
 route_source: 'pinned'
