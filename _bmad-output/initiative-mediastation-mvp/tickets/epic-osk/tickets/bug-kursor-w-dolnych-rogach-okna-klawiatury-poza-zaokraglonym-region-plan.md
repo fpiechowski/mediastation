@@ -365,3 +365,22 @@ Maszyna: UM760 (MEDIASTATION / F7BSI, sprawdzone komendą z AGENTS.md). HEAD `2f
 `followup_review_recommended`: bez zmian (false).
 
 E2E verdict: fail
+
+### Attempt 2
+
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series, z komendy AGENTS.md). HEAD `1f29364d920078ca7720fb87578688583bee53f9` (Dev #2, poprawka kroku 6c). Czas: 2026-11-15, 14:07-14:17 (zegar maszyny). Przed startem: brak MediaStation.exe; działające procesy Edge to Edge domyślnego profilu (`--no-startup-window`, rodzic 33376), nie `profiles\netflix`, więc nie osierocony Edge z profilem netflix i nic nie zamykałem. `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`: kod 0. Pilot odłożony, mysz w spoczynku (A9, DW-268); każda kontrola raz.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Clip zwężony o wcięcie z regionu (AC1, AC2) | `tools/check-osk-netflix.ps1`, krok 4.1 | pass | log: `clip inset 13 px (all four sides equal: True, at most 44), corner pixels of the clip on the keyboard window: True` |
+| Kursor w czterech rogach clipu, krok 4.6 (AC2, AC3) | j.w. | pass | `cursor-corner-*` bez problemów (klik połknięty, klawiatura otwarta, fokus bez zmian) |
+| Rogi nad wynikami, krok 7 (AC2, R4-F2, R4-F3) | j.w. | pass | runda `results-back`: cztery rogi (3602,1401; 237,1401; 237,2038; 3602,2038): `reached True`, `on the keyboard True`, `page moves 0`, `preview open False`, `card under the window corner True` |
+| Krok 6c, obcy okno na wierzchu (poprawka Dev #2, DW-243) | j.w. | pass | brak `PROBLEM` o clipie; clip wrócił na okno klawiatury (wcięcie 1..max) |
+| Cały przebieg `check-osk-netflix.ps1` | j.w. | pass | kod 0, `VERDICT PASS`; `oskWindowActivated` 0, `oskActionApplied` 0, w logu aplikacji tylko `appIconMissing` x1; dowody: `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261115-140700` |
+| `tools/check-netflix-dpad.ps1` (kroki 1-17) | j.w. | pass | kod 0, `VERDICT PASS`, kroki 1-17 (15 nie dotyczy: brak `-EpisodePrompts`); bez ponowienia kroku 14; dowody: `netflix-dpad-evidence-20261115-141130` |
+
+**Gałęzie, których na żywo nie było:** wcięcie `0` (brak regionu, inna skala, region spóźniony; pokrywa AC4 w `dotnet test`); ruch pilota `source=remote`. Podgląd przy rogu z kartą pod spodem wystąpił (`card under the window corner True`, `previewBranchLive` true), a podgląd się nie otworzył. Krok kontroli „deferred-restore” (kursor w punkcie parkowania po ponownym otwarciu) na żywo nie biegł; pokrywa go `dotnet test` (8.20), zapis w logu kontroli.
+
+`followup_review_recommended`: bez zmian (false).
+
+E2E verdict: pass
