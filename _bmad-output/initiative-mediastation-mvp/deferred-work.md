@@ -3022,3 +3022,12 @@ severity: low
 reason: Gdy późne pole zdejmuje wskazówkę, okno OSK maleje o 86 px sceny od góry. Clip, który był zaczepiony na większym oknie, idzie za zmianą prostokąta przy następnym zdarzeniu myszy, a kursor stojący w pasie wskazówki (nad kluczami, w górnej części okna) zostaje ściągnięty do mniejszego okna. To samo dzieje się przy zamknięciu rzędu wariantów i AD-9 to przyjmuje, ale nie ma na to pomiaru ani kontroli: nic nie sprawdza, że kursor nie wskakuje na klawisz (zmiana fokusu klawisza bez ruchu ręką). Obserwacja dla odbioru: czy po późnym polu kursor stojący w pasie wskazówki nie przeskakuje na klawisz.
 owner: bmad-build (kontrole) albo odbiór UM760
 status: open
+
+### DW-301: `ForegroundTextSinkNotepadTests.A_burst_of_keys_queued_without_waiting_reaches_a_real_notepad_in_order` pada na UM760 także na `master`, bez zmiany `ForegroundTextSink`.
+origin: Build lead, kontrola scalenia wpisu 8.25, 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tests/MediaStation.App.Tests` (`ForegroundTextSinkNotepadTests`, prawdziwy Notatnik, ok. 20 s do porażki)
+source_spec: epic-osk, ticket 8.25 (kontrola scalenia `dotnet test`)
+severity: low
+reason: Cały `dotnet test` dał 3926 z 3930 i 1 porażkę; trzy pełne powtórzenia: 1 przebieg zielony, 2 z tą samą porażką; sam test w grupie `ForegroundTextSinkNotepadTests` na gałęzi i na `master`: po 3 przebiegi, każdy z 1 porażką i 4 sukcesami. Diff 8.25 nie dotyka `ForegroundTextSink`, a dev 8.25 miał 3930 z 3930, więc test zależy od stanu środowiska (fokus okna, wersja Notatnika), nie od zmiany. Nie blokował scalenia.
+owner: bmad-build (stabilizacja testu) albo odbiór UM760
+status: open
