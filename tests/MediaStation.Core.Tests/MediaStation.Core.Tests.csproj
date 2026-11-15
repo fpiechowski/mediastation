@@ -34,6 +34,7 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\ActionPump.cs" Link="App\ActionPump.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\TracingInputTarget.cs" Link="App\TracingInputTarget.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\ClipCursorGate.cs" Link="App\ClipCursorGate.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\ClipCornerInset.cs" Link="App\ClipCornerInset.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\GamepadPoller.cs" Link="App\GamepadPoller.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\DevicePathCache.cs" Link="App\DevicePathCache.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputClock.cs" Link="App\InputClock.cs" />

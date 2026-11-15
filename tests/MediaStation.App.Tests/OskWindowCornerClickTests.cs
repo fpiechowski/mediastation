@@ -13,8 +13,9 @@ using Windows.Win32.System.Threading;
 namespace MediaStation.App.Tests;
 
 /// <summary>
-/// Ticket 8.18 (AD-8, "Narożniki"): the seam hook → <c>PointerStroke</c> → <c>InputPolicy.OnPointer</c> over the real keyboard window. The cursor clip is the
-/// whole window rectangle, but the window is clipped to a rounded region, so a click at a corner of the rectangle lands outside the window and the system hands
+/// Ticket 8.18 (AD-8, "Narożniki"): the seam hook → <c>PointerStroke</c> → <c>InputPolicy.OnPointer</c> over the real keyboard window. The cursor clip was the
+/// whole window rectangle (since ticket 8.22 it is drawn in from the corners, and this rule stays the net for a cursor that is not held by it: the clip lifted
+/// by another process, a region that does not match the window), but the window is clipped to a rounded region, so a click at a corner of the rectangle lands outside the window and the system hands
 /// it to the page underneath (which then drops the focus of the field and closes the keyboard). The click gate must swallow it; a click inside the region
 /// must pass to the keyboard window.
 /// </summary>

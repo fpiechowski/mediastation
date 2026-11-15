@@ -39,6 +39,9 @@
     (Measure-CenterLanding, Measure-EdgeLanding and Get-CursorDrift, taken out of its AST with its `$script:LandingAttempts`)
     run over stubbed cursor reads: `off` from the first read and `drift` between the two, a retry after a move ending at the
     first landing, three attempts for a fixed offset, and a push that leaves the window stopping at once as `outside`.
+    Test-ClipInsetOfWindow and Get-MaxClipInset of the module (ticket 8.22, DW-243) run on synthetic rectangles: a clip drawn in
+    by 13 px, by 0 and by the largest inset of the window is on it, one over the largest inset, unequal insets, the whole screen
+    (a foreign window on top) and a clip wider than the window are not; with -MinInset 1 a clip equal to the window is not either. Step 6c of tools/check-osk-netflix.ps1 relies on it.
     Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
@@ -350,6 +353,38 @@ foreach ($c in $landingCases) {
     }
     catch { $got = 'THROW: ' + $_.Exception.Message }
     Report -Variant 'cursor' -Name $c.name -Got $got -Expect $c.expect
+}
+
+# Test-ClipInsetOfWindow and Get-MaxClipInset of the module (ticket 8.22, DW-288, DW-243): the cursor clip of the app is the window rectangle drawn in by one
+# corner inset, so step 6c of tools/check-osk-netflix.ps1 asks whether the clip is on the window with this rule, not by comparing it with the window rectangle.
+# The window is the one of the E2E of ticket 8.22 at 200%: 224,1388-3616,2052, the clip 237,1401-3603,2039 (inset 13), the whole screen with a foreign window on top.
+function Rc([int]$Left, [int]$Top, [int]$Right, [int]$Bottom) { [pscustomobject]@{ Left = $Left; Top = $Top; Right = $Right; Bottom = $Bottom } }
+$clipWindow = Rc 224 1388 3616 2052
+$clipCases = @(
+    @{ name = 'clip-inset-13-is-on-the-window'; clip = (Rc 237 1401 3603 2039); expect = 'onWindow=True same=True inset=13' },
+    @{ name = 'clip-equal-to-the-window-is-on-the-window'; clip = (Rc 224 1388 3616 2052); expect = 'onWindow=True same=True inset=0' },
+    @{ name = 'clip-inset-at-the-maximum'; clip = (Rc 268 1432 3572 2008); expect = 'onWindow=True same=True inset=44' },
+    @{ name = 'clip-inset-over-the-maximum'; clip = (Rc 269 1433 3571 2007); expect = 'onWindow=False same=True inset=45' },
+    @{ name = 'clip-unequal-insets'; clip = (Rc 237 1401 3603 2052); expect = 'onWindow=False same=False inset=13' },
+    @{ name = 'clip-unequal-right-inset-only'; clip = (Rc 237 1401 3616 2039); expect = 'onWindow=False same=False inset=13' },
+    @{ name = 'clip-equal-to-the-window-is-not-drawn-in'; clip = (Rc 224 1388 3616 2052); minInset = 1; expect = 'onWindow=False same=True inset=0' },
+    @{ name = 'clip-inset-13-is-drawn-in'; clip = (Rc 237 1401 3603 2039); minInset = 1; expect = 'onWindow=True same=True inset=13' },
+    @{ name = 'clip-whole-screen-with-a-foreign-window'; clip = (Rc 0 0 3840 2160); expect = 'onWindow=False same=False inset=-224' },
+    @{ name = 'clip-wider-than-the-window-by-one-inset'; clip = (Rc 211 1375 3629 2065); expect = 'onWindow=False same=True inset=-13' }
+)
+foreach ($c in $clipCases) {
+    try {
+        $minInset = if ($c.ContainsKey('minInset')) { [int]$c.minInset } else { 0 }
+        $fit = Test-ClipInsetOfWindow -Clip $c.clip -Rect $clipWindow -MaxInset 44 -MinInset $minInset
+        $got = 'onWindow={0} same={1} inset={2}' -f $fit.onWindow, $fit.same, $fit.inset
+    }
+    catch { $got = 'THROW: ' + $_.Exception.Message }
+    Report -Variant 'cursor' -Name $c.name -Got $got -Expect $c.expect
+}
+foreach ($c in @(@{ width = 3392; expect = 44 }, @{ width = 1696; expect = 22 }, @{ width = 1697; expect = 23 })) {
+    try { $got = [string](Get-MaxClipInset -PanelWidth $c.width) }
+    catch { $got = 'THROW: ' + $_.Exception.Message }
+    Report -Variant 'cursor' -Name "clip-max-inset-$($c.width)" -Got $got -Expect ([string]$c.expect)
 }
 
 # The measuring loops of step 4 (ticket 8.19) over stubbed reads of the cursor: each read takes the next point, moves and pushes only count.

@@ -287,7 +287,8 @@ internal sealed class PointerInput
 
     /// <summary>
     /// The seam that measures the keyboard window: <c>GetWindowRect</c> in physical pixels (per-monitor v2 context), visibility,
-    /// minimization and intersection with a monitor (<c>MONITOR_DEFAULTTONULL</c>); <c>null</c> when <c>GetWindowRect</c> fails.
+    /// minimization and intersection with a monitor (<c>MONITOR_DEFAULTTONULL</c>), and the corner inset of the clip (<see cref="CornerInsetOf"/>, ticket 8.22),
+    /// measured on every call because the region changes with the variants row; <c>null</c> when <c>GetWindowRect</c> fails.
     /// </summary>
     private ClipWindowState? MeasureClipWindow(long handle)
     {
@@ -299,11 +300,61 @@ internal sealed class PointerInput
             return null;
         }
 
+        var visible = PInvoke.IsWindowVisible(window);
+        var minimized = PInvoke.IsIconic(window);
         return new ClipWindowState(
             new ScreenRectangle(rect.left, rect.top, rect.right, rect.bottom),
-            PInvoke.IsWindowVisible(window),
-            PInvoke.IsIconic(window),
-            !PInvoke.MonitorFromRect(in rect, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONULL).IsNull);
+            visible,
+            minimized,
+            !PInvoke.MonitorFromRect(in rect, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONULL).IsNull,
+            visible && !minimized ? CornerInsetOf(window, in rect) : 0);
+    }
+
+    /// <summary>
+    /// The corner inset of the cursor clip (ticket 8.22, AD-8 "Narożniki"): the smallest <c>d</c> for which the four corner pixels of the window rectangle drawn
+    /// in by <c>d</c> lie in the real region of the window (<c>GetWindowRgn</c>, <c>PtInRegion</c>, <see cref="ClipCornerInset"/>); it is the same region the click
+    /// rule of ticket 8.18 tests (<see cref="HitClipWindow"/>). It runs in the mouse hook callback, so it is GDI on a copy of the region only, no message to the
+    /// UI thread. <c>0</c> (the clip stays the rectangle and the click rule holds the corners) when the window has no region, when either side of the region box
+    /// differs from the rectangle by more than <see cref="RegionSpanTolerancePx"/> (another DPI, DW-11, or a region that lags the window), when no inset up to a
+    /// quarter of the shorter side puts the corners in the region, or when GDI fails. It never throws and never leaves a region behind. <paramref name="rect"/>
+    /// is the window rectangle in physical pixels (<c>GetWindowRect</c> in the per-monitor context, as <see cref="MeasureClipWindow"/> reads it); the region is
+    /// in the coordinates of the window itself, so only its size is compared with the rectangle.
+    /// </summary>
+    internal static int CornerInsetOf(HWND window, in RECT rect)
+    {
+        var width = rect.right - rect.left;
+        var height = rect.bottom - rect.top;
+        try
+        {
+            // The region is owned by the window: GetWindowRgn copies it into a region of ours, which is ours to delete.
+            var region = PInvoke.CreateRectRgn(0, 0, 0, 0);
+            if (region.IsNull)
+            {
+                return 0;
+            }
+
+            try
+            {
+                var kind = PInvoke.GetWindowRgn(window, region);
+                if (kind is GDI_REGION_TYPE.RGN_ERROR or GDI_REGION_TYPE.NULLREGION
+                    || !RegionBox(region, out var box)
+                    || global::System.Math.Abs(box.right - box.left - width) > RegionSpanTolerancePx
+                    || global::System.Math.Abs(box.bottom - box.top - height) > RegionSpanTolerancePx)
+                {
+                    return 0;
+                }
+
+                return ClipCornerInset.Of(width, height, (x, y) => PInvoke.PtInRegion(region, x, y));
+            }
+            finally
+            {
+                PInvoke.DeleteObject(region);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return 0;
+        }
     }
 
     /// <summary>

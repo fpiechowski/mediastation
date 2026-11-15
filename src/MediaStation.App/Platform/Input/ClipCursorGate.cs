@@ -19,13 +19,36 @@ internal enum ClipOutcome
 /// <summary>
 /// Measurement of the on-screen keyboard window (AD-8, "Ważny prostokąt"): <paramref name="Rectangle"/> from <c>GetWindowRect</c> in physical pixels
 /// and the facts without which the rectangle is not a clip: visibility (<c>IsWindowVisible</c>), minimization (<c>IsIconic</c>) and whether the
-/// rectangle intersects a monitor (<c>MonitorFromRect</c> with <c>MONITOR_DEFAULTTONULL</c>).
+/// rectangle intersects a monitor (<c>MonitorFromRect</c> with <c>MONITOR_DEFAULTTONULL</c>). <paramref name="CornerInset"/> (ticket 8.22, AD-8 "Narożniki")
+/// is how far the cursor clip is drawn in from each side of the rectangle so that its corners lie in the rounded region of the window
+/// (<see cref="ClipCornerInset"/>); <c>0</c> when the region cannot be measured.
 /// </summary>
-internal readonly record struct ClipWindowState(ScreenRectangle Rectangle, bool Visible, bool Minimized, bool OnMonitor)
+internal readonly record struct ClipWindowState(ScreenRectangle Rectangle, bool Visible, bool Minimized, bool OnMonitor, int CornerInset = 0)
 {
     /// <summary>The window is visible, not minimized, has a non-zero area and is on a monitor; otherwise there is no clip (DW-22).</summary>
     internal bool IsValid =>
         Visible && !Minimized && OnMonitor && Rectangle.Right > Rectangle.Left && Rectangle.Bottom > Rectangle.Top;
+
+    /// <summary>
+    /// The rectangle handed to <c>ClipCursor</c>: <see cref="Rectangle"/> drawn in by <see cref="CornerInset"/> on every side, so no pixel of the clip is
+    /// outside the rounded window (a cursor there is over the page underneath). <see cref="Rectangle"/> itself when there is no inset or the narrowed
+    /// rectangle would be empty.
+    /// </summary>
+    internal ScreenRectangle ClipRectangle
+    {
+        get
+        {
+            var d = CornerInset;
+            if (d <= 0
+                || Rectangle.Right - Rectangle.Left <= 2 * d
+                || Rectangle.Bottom - Rectangle.Top <= 2 * d)
+            {
+                return Rectangle;
+            }
+
+            return new ScreenRectangle(Rectangle.Left + d, Rectangle.Top + d, Rectangle.Right - d, Rectangle.Bottom - d);
+        }
+    }
 }
 
 /// <summary>
@@ -37,6 +60,11 @@ internal readonly record struct ClipWindowState(ScreenRectangle Rectangle, bool 
 /// the window changed its rectangle (a move, a resize, the variants row) or another process changed the system clip. A failure of the measurement or of
 /// <c>ClipCursor</c> releases the clip and is reported once per transition into failure, not on every mouse event. The Input thread is the only owner
 /// of the state.
+/// <para>
+/// Corner inset (ticket 8.22, DW-288): <see cref="Current"/> and the click gate stay the window rectangle, but <c>ClipCursor</c> gets the rectangle narrowed by
+/// the corner inset of the measurement (<see cref="ClipWindowState.ClipRectangle"/>), so the cursor never stands in the corners outside the rounded region,
+/// where a move goes to the page underneath. A change of the inset alone applies the clip again.
+/// </para>
 /// <para>
 /// Parking (ticket 8.15, AD-8, R14): when the row leaves <c>osk</c> for a row with a blocked pointer (<see cref="PointerPark.ParksOnLeave"/>) and the cursor
 /// stands in the rectangle the clip held, the gate moves it to the park point after the release (<c>SetCursorPos</c> is trimmed to the clip the system holds,
@@ -70,6 +98,9 @@ internal sealed class ClipCursorGate
     private readonly Func<ScreenPoint, bool>? _moveCursor;
     private readonly Func<ScreenRectangle, ScreenPoint?>? _parkPointOf;
     private ScreenRectangle? _expectedSystemClip;
+
+    // The rectangle really handed to ClipCursor (the window rectangle narrowed by the corner inset), so a change of the inset alone applies the clip again.
+    private ScreenRectangle? _appliedClip;
     private bool _failing;
     private bool _releasePending;
 
@@ -127,7 +158,7 @@ internal sealed class ClipCursorGate
         _nowMs = nowMs ?? (() => Environment.TickCount64);
     }
 
-    /// <summary>The current clip rectangle (the window), or <c>null</c> when the cursor is not confined.</summary>
+    /// <summary>The current clip rectangle (the window, not narrowed by the corner inset, ticket 8.22), or <c>null</c> when the cursor is not confined.</summary>
     internal ScreenRectangle? Current { get; private set; }
 
     /// <summary>
@@ -217,7 +248,8 @@ internal sealed class ClipCursorGate
         }
 
         var rectangle = state.Rectangle;
-        if (Current == rectangle && SystemClipUnchanged())
+        var clip = state.ClipRectangle;
+        if (Current == rectangle && _appliedClip == clip && SystemClipUnchanged())
         {
             // The clip still holds for this row (a new epoch with the same window): the stretch keeps its rectangle for the park on leaving.
             _oskRectangle = rectangle;
@@ -254,7 +286,7 @@ internal sealed class ClipCursorGate
             }
         }
 
-        if (!_apply(rectangle))
+        if (!_apply(clip))
         {
             return FailApply();
         }
@@ -262,11 +294,12 @@ internal sealed class ClipCursorGate
         _failing = false;
         _releasePending = false;
         Current = rectangle;
+        _appliedClip = clip;
         _oskRectangle = rectangle;
         _oskEpoch = routing.Epoch;
 
         // What the system really holds (it may trim the rectangle to the screen), so the next event does not apply the clip forever.
-        _expectedSystemClip = _readSystemClip() ?? rectangle;
+        _expectedSystemClip = _readSystemClip() ?? clip;
         return ClipOutcome.Changed;
     }
 
@@ -284,6 +317,7 @@ internal sealed class ClipCursorGate
         }
 
         Current = null;
+        _appliedClip = null;
         if (_expectedSystemClip is { } expected && _readSystemClip() is { } system && system != expected)
         {
             _expectedSystemClip = null;
@@ -310,6 +344,7 @@ internal sealed class ClipCursorGate
     internal bool ForceRelease()
     {
         Current = null;
+        _appliedClip = null;
         _deferredGate = null;
         _deferredSince = null;
         _oskRectangle = null;
@@ -453,6 +488,7 @@ internal sealed class ClipCursorGate
     private ClipOutcome FailApply()
     {
         Current = null;
+        _appliedClip = null;
         _expectedSystemClip = null;
 
         // The release is part of the failure: a clip that failed to apply must not hold the cursor anyway.

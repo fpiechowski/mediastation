@@ -607,4 +607,31 @@ function Resolve-CursorLanding {
     return [pscustomobject]@{ verdict = $verdict; off = $off; still = $still.Count; maxDrift = $maxDrift }
 }
 
-Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding
+function Get-MaxClipInset {
+    # The largest corner inset the app's cursor clip can have (ticket 8.22, AD-8 "Narozniki"): the radius of the panel, 22 of 1696 of its width, in px, rounded up.
+    param([Parameter(Mandatory)][int]$PanelWidth)
+    return [int][math]::Ceiling(22 * $PanelWidth / 1696)
+}
+
+function Test-ClipInsetOfWindow {
+    # How a cursor clip (GetClipCursor) sits in the rectangle of the keyboard window (ticket 8.22, DW-288). The app clips the cursor to the window rectangle
+    # drawn in by one corner inset on all four sides, so a check that asks whether the clip is "on the keyboard window" compares against that rectangle, not
+    # against the window rectangle (DW-243, step 6c). Rectangles are objects with Left, Top, Right, Bottom in physical px, the right and bottom edges outside.
+    # `insets`: left, top, right, bottom gap of the clip inside the window. `same`: all four are equal. `inset`: the left gap. `onWindow`: the gaps are equal,
+    # between -MinInset and -MaxInset. -MinInset 0 (the default) also takes the window rectangle itself, the app's rule for a window without a measurable region,
+    # which is what "the clip is still on the window with a foreign window on top" must tell from a released clip; -MinInset 1 asks for the clip drawn in, so a
+    # clip that came back as the whole window rectangle (the clip before ticket 8.22) is not "on the window". A clip outside the window or wider than it has
+    # a negative gap and is on the window for neither.
+    param(
+        [Parameter(Mandatory)]$Clip,
+        [Parameter(Mandatory)]$Rect,
+        [Parameter(Mandatory)][int]$MaxInset,
+        [int]$MinInset = 0
+    )
+    $insets = @(([int]$Clip.Left - [int]$Rect.Left), ([int]$Clip.Top - [int]$Rect.Top), ([int]$Rect.Right - [int]$Clip.Right), ([int]$Rect.Bottom - [int]$Clip.Bottom))
+    $inset = $insets[0]
+    $same = (@($insets | Where-Object { $_ -ne $inset }).Count -eq 0)
+    return [pscustomobject]@{ insets = $insets; inset = $inset; same = $same; onWindow = ($same -and $inset -ge $MinInset -and $inset -le $MaxInset) }
+}
+
+Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow

@@ -2,8 +2,8 @@
 .SYNOPSIS
     Tickets 8.4, 8.5, 8.6, 8.8 and 8.9 check (AD-1, AD-8, AD-9, AD-14; DW-11, DW-22, DW-220, DW-222): the on-screen keyboard window of the product over the search
     field of Netflix, measured on the real window: M1 the panel is the window under the pointer at 5 points, M2 it never takes the foreground or the page's
-    focus, M3 letters of the D-pad reach the field in 3 s, M4 the cursor (step 4, ticket 8.6): the clip is the rectangle of the window, a cursor pushed out
-    of it stops on its edge in the per-monitor DPI space, a move over a key moves the focus, a click types the key or deletes with "Usun", a click really
+    focus, M3 letters of the D-pad reach the field in 3 s, M4 the cursor (step 4, ticket 8.6): the clip is the rectangle of the window drawn in by the corner
+    inset (ticket 8.22), a cursor pushed out of it stops on its edge in the per-monitor DPI space, a move over a key moves the focus, a click types the key or deletes with "Usun", a click really
     outside the window (the clip lifted by the check) is swallowed, and none of it activates the window; step 4b a word with a digit, a space and a Polish
     letter through the "123" layer, "Usun", "Spacja" and long OK, M6 Home at least 3 times closes it and OK on the field opens it again. Live, on this
     machine, on a copy of the Netflix profile.
@@ -24,21 +24,25 @@
       2. open: up to the header, right to the search icon, OK. `oskOpened` (textFocus), the window is shown by the WindowManager (`oskWindowShown`, timings in
          the evidence). M1, M2 (foreground and `document.hasFocus()` and the field's focus unchanged, `input-active` and no ring), screenshot `osk-open.png`.
       3. M3: a marker of 4 letters with the D-pad (arrows and OK): after each OK `/search?q=` holds the letters so far within 3 s, no key of the page.
-      4. M4 and the cursor (ticket 8.6): `GetProcessDpiAwareness` of the product (evidence for DW-11); `GetClipCursor` equals the rectangle of the window;
-         injected relative moves in four directions leave the cursor on the edge of the window (`GetCursorPos` in the per-monitor context, within 1 px of
+      4. M4 and the cursor (ticket 8.6): `GetProcessDpiAwareness` of the product (evidence for DW-11); `GetClipCursor` is the rectangle of the window drawn in
+         by one inset on all four sides, `1 <= inset <= ceil(22 x panel width / 1696)` (the radius in px; ticket 8.22, DW-288), and the four corner pixels of the clip
+         have the keyboard window under them (`WindowFromPoint`; record `cursor-clip`: `inset`, `cornersOnKeyboard`);
+         injected relative moves in four directions leave the cursor on the edge of the clip (`GetCursorPos` in the per-monitor context, within 1 px of
          the edge); the absolute move to the center (within 3 px) and each push to an edge (within 1 px) read the cursor twice 80 ms apart with the check
          idle and repeat up to 3 times (ticket 8.19, DW-267): a fixed offset at rest keeps the old problem ("the injected coordinates and GetCursorPos
          disagree"), no landing and fewer than two attempts at rest is the problem "another input source moved the cursor" (a remote or a mouse in a hand), a push
          that leaves the window is `outside` (its own problem, no retry), and each attempt is
          in `measurements.jsonl` (`cursor-center`, `cursor-edge-*`: `attempts`, `verdict`); an absolute move over `p` moves the focus (`oskPointerApplied`, no typing), a press alone types nothing and the release types `p`, a click
          on "Usun" deletes it; with the clip lifted by the check, a click above the panel is swallowed (the field keeps its focus) and the clip comes back.
-         4.6 (ticket 8.18): the cursor pushed into each of the four corners of the clip (the corner pixel of the window rectangle, which the rounded window
-         region leaves out) and a click there: the keyboard stays open, the field keeps its focus and its text, the page sees no pointerdown, mousedown or click
+         4.6 (tickets 8.18, 8.22): the cursor pushed into each of the four corners of the clip (the corner pixel of the narrowed rectangle, which lies in the
+         rounded window region: `onKeyboard`, and the page sees no `mousemove` from the first push to the last corner: `pageMoves 0`) and a click there
+         (the click rule of 8.18 stays the net for a cursor that gets out of the clip anyway): the keyboard stays open, the field keeps its focus and its text, the page sees no pointerdown, mousedown or click
          and no `pageTextFocusHandled` that ends the field arrives, the keyboard applies nothing for it (no `oskPointerApplied` that types, deletes or
          closes) and it is still open 1 s after the last corner (`cursor-corner-*` records).
          The foreground, the field, the address and the `oskWindowActivated` count stay. Moving the foreground to a foreign window is step 6c (ticket 8.8: the
          page no longer reports the loss of the window's activation as `textFocus false`); the clip is released over the foreign window and comes back with
-         the app (DW-243; also a unit test, ClipCursorGateTests).
+         the app (DW-243; also a unit test, ClipCursorGateTests); "on the window" means the window rectangle drawn in by one equal inset up to the radius
+         (ticket 8.22, Test-ClipInsetOfWindow of the module), as the clip of the app is: 0..radius while a foreign window is on top, 1..radius when it comes back.
       4.7 the button held (ticket 8.16, AD-8 "Przytrzymanie w osk"; DW-241, DW-242, DW-264): held over `a` for longer than `timing.longPressMs` of input.json it
          opens the row of variants with the focus on the first one (one `oskPointerApplied` with `event` `hold`, `focusChanged` true, `typed` false; screenshot
          `osk-cursor-long-click`), the field is unchanged and the release is no click (`cursor-long-click`); held over "Gotowe" the keyboard stays open
@@ -75,7 +79,10 @@
          events over a foreign window.
       7. results: /search?q=<letter>, the panel opens by OK on the field; "Gotowe" closes it with the ring on the first result and the field blurred; again,
          Back closes it the same way. The cursor, too (ticket 8.15, AD-8, R14): for "Gotowe" it is on the key (the pointer sets the focus, OK presses it), for
-         Back over a result card under the keyboard window, at least 60 px from the edges of the window. 2.5 s after the close it must stand outside the
+         Back over a result card under the keyboard window, at least 60 px from the edges of the window. Before that, in the round of Back, the cursor is pushed
+         into each of the four corners of the clip for 3 s (ticket 8.22, DW-288): the page sees no `mousemove`, the keyboard window is under the cursor and no
+         preview opens (`results-corner-<name>`: `onKeyboard`, `pageMoves`, `previewOpen`, `cardUnderCorner` = a card lies under the corner pixel of the window
+         rectangle; when under no corner there is one, `previewBranchLive false` says the preview branch was not live and the move counter decides). 2.5 s after the close it must stand outside the
          rectangle of the window (the host moves it to the corner of the monitor, a point of the header without cards), over no card, with no hover preview open
          (`cursor-before-<name>`, `cursor-after-<name>` in `measurements.jsonl`, screenshots `results-<name>-cursor-after`, `GetCursorInfo` flags). Once, with
          the keyboard closed, the same point over the card for 3 s must open the preview (`preview-control`), or the detector is blind. Where the cursor
@@ -824,6 +831,13 @@ function Move-CursorIntoCorner {
     return [pscustomobject]@{ at = $at; reached = $reached; targetX = $targetX; targetY = $targetY }
 }
 
+function Get-RootWindowAt {
+    # The root window under a screen point in physical pixels (the space of the clip and the cursor, per-monitor context): what the system hands a mouse
+    # move there to. Ticket 8.22: a cursor over a corner of the window rectangle that is outside the rounded region has the page underneath it.
+    param([int]$X, [int]$Y)
+    return (Invoke-PerMonitor { $pt = New-Object OskCheck.Native+POINT; $pt.X = $X; $pt.Y = $Y; $native::GetAncestor($native::WindowFromPoint($pt), $GA_ROOT) })
+}
+
 function Get-FrontWindowOfProcessName {
     return $native::GetForegroundWindow()
 }
@@ -945,14 +959,26 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-dpi-awareness'; processAwareness = $awareness; name = $awarenessName; hresult = $awarenessResult })
     if ($awarenessResult -ne 0) { Problem "cursor: GetProcessDpiAwareness failed with $awarenessResult" }
 
-    # 4.1 The clip is the rectangle of the window (the D-pad keys of step 3 already went through the hook with the window on screen).
+    # 4.1 The clip is the rectangle of the window drawn in by one corner inset on all four sides (the D-pad keys of step 3 already went through the hook with
+    # the window on screen). Ticket 8.22 (AD-8, "Narozniki", DW-288): the rectangle reaches the corners that the rounded region leaves out, where the cursor is
+    # over the page underneath and a thumbnail under the window would start its hover preview; the inset is the smallest that puts the corner pixels of the
+    # clip in the region, so at most the radius in px (22 of the 1696 of the panel).
     $panel = Invoke-PerMonitor { Get-PanelPoints }
     $rect = $panel.rect
     $clip = Get-SystemClip
-    $clipSame = ($clip.Left -eq $rect.Left -and $clip.Top -eq $rect.Top -and $clip.Right -eq $rect.Right -and $clip.Bottom -eq $rect.Bottom)
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-clip'; window = @($rect.Left, $rect.Top, $rect.Right, $rect.Bottom); clip = @($clip.Left, $clip.Top, $clip.Right, $clip.Bottom); same = $clipSame })
-    Note ('clip equals the window rectangle: ' + $clipSame)
-    if (-not $clipSame) { Problem "cursor: GetClipCursor is $($clip.Left),$($clip.Top),$($clip.Right),$($clip.Bottom), the window is $($rect.Left),$($rect.Top),$($rect.Right),$($rect.Bottom)" }
+    $clipRect = $clip
+    $maxInset = Get-MaxClipInset -PanelWidth $panel.width
+    $clipFit = Test-ClipInsetOfWindow -Clip $clip -Rect $rect -MaxInset $maxInset -MinInset 1
+    $insets = $clipFit.insets
+    $inset = $clipFit.inset
+    $insetSame = $clipFit.same
+    $insetOk = $clipFit.onWindow
+    $clipCornerPixels = @(@($clip.Left, $clip.Top), @(($clip.Right - 1), $clip.Top), @($clip.Left, ($clip.Bottom - 1)), @(($clip.Right - 1), ($clip.Bottom - 1)))
+    $cornersOnKeyboard = (@($clipCornerPixels | Where-Object { (Get-RootWindowAt -X $_[0] -Y $_[1]) -ne $oskWindow }).Count -eq 0)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-clip'; window = @($rect.Left, $rect.Top, $rect.Right, $rect.Bottom); clip = @($clip.Left, $clip.Top, $clip.Right, $clip.Bottom); inset = $inset; insets = $insets; maxInset = $maxInset; insetOk = $insetOk; cornersOnKeyboard = $cornersOnKeyboard })
+    Note "clip inset $inset px (all four sides equal: $insetSame, at most $maxInset), corner pixels of the clip on the keyboard window: $cornersOnKeyboard"
+    if (-not $insetOk) { Problem "cursor: GetClipCursor is $($clip.Left),$($clip.Top),$($clip.Right),$($clip.Bottom), the window is $($rect.Left),$($rect.Top),$($rect.Right),$($rect.Bottom): not one inset of 1..$maxInset px on all four sides" }
+    if (-not $cornersOnKeyboard) { Problem 'cursor: a corner pixel of the clip has a window other than the keyboard window under it (the cursor there is over the page)' }
 
     # 4.2 The cursor pushed out of the window in four directions stops on the edge of the window (relative moves, as a gyroscope sends them).
     # Each measurement reads the cursor twice, 80 ms apart, with the check idle, and repeats up to 3 times (ticket 8.19, DW-267): a fixed offset at rest is
@@ -969,15 +995,15 @@ try {
         @{ name = 'down'; dx = 0; dy = 3000 },
         @{ name = 'up'; dx = 0; dy = -3000 })
     foreach ($edge in $edges) {
-        $edgeMeasure = Measure-EdgeLanding -Edge $edge -Rect $rect
+        $edgeMeasure = Measure-EdgeLanding -Edge $edge -Rect $clipRect
         $landing = $edgeMeasure.landing
         $at = $edgeMeasure.at
         $inside = $edgeMeasure.inside
         $gap = $landing.off
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-edge-$($edge.name)"; inside = $inside; edgeGapPx = $gap; verdict = $edgeMeasure.verdict; maxDrift = $landing.maxDrift; attempts = @($edgeMeasure.attempts | ForEach-Object { [ordered]@{ off = $_.off; drift = $_.drift } }) })
         Note ("pushed {0}: inside {1}, {2} px from the edge ({3}, {4} attempt(s): {5})" -f $edge.name, $inside, $gap, $edgeMeasure.verdict, @($edgeMeasure.attempts).Count, (Format-LandingAttempts $edgeMeasure.attempts))
-        if (-not $inside) { Problem "cursor: pushed $($edge.name) the cursor is at $($at.X),$($at.Y), outside the window $($rect.Left),$($rect.Top),$($rect.Right),$($rect.Bottom)" }
-        elseif ($landing.verdict -eq 'mismatch') { Problem "cursor: pushed $($edge.name) the cursor stopped $gap px from the edge of the window (DPI spaces of the window and the clip differ?)" }
+        if (-not $inside) { Problem "cursor: pushed $($edge.name) the cursor is at $($at.X),$($at.Y), outside the clip $($clipRect.Left),$($clipRect.Top),$($clipRect.Right),$($clipRect.Bottom)" }
+        elseif ($landing.verdict -eq 'mismatch') { Problem "cursor: pushed $($edge.name) the cursor stopped $gap px from the edge of the clip (DPI spaces of the window and the clip differ?)" }
         elseif ($landing.verdict -eq 'moving') { Problem "cursor: another input source moved the cursor while it was pushed $($edge.name) (largest move $($landing.maxDrift) px between two reads 80 ms apart, $(@($edgeMeasure.attempts).Count) attempts); keep the remote and the mouse at rest" }
     }
 
@@ -1032,18 +1058,22 @@ try {
     Start-Sleep -Milliseconds 600
     $afterOutside = Get-OskPageState
     $clipBack = Get-SystemClip
-    $clipRestored = ($clipBack.Left -eq $rect.Left -and $clipBack.Top -eq $rect.Top -and $clipBack.Right -eq $rect.Right -and $clipBack.Bottom -eq $rect.Bottom)
+    $clipRestored = ($clipBack.Left -eq $clipRect.Left -and $clipBack.Top -eq $clipRect.Top -and $clipBack.Right -eq $clipRect.Right -and $clipBack.Bottom -eq $clipRect.Bottom)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-click-outside'; clipLifted = $lifted; fieldStillFocused = $afterOutside.activeIsField; clipRestored = $clipRestored; pointerEntries = ((Get-Count -App $app -Msg 'oskPointerApplied') - $pointerBefore) })
     if (-not $lifted) { Problem 'cursor: the check could not lift the clip, so a click outside the window was not tested' }
     if ($afterOutside.activeIsField -ne $true) { Problem 'cursor: a click outside the window reached the page and blurred the field (it was not swallowed)' }
     if (-not $clipRestored) { Problem 'cursor: the clip was not put back by the events of the click' }
     if (-not (Test-QueryIs -Expected $Marker)) { Problem 'cursor: the field changed under a click outside the window' }
 
-    # 4.6 A click in each corner of the clip (ticket 8.18, AD-8, "Narozniki"): the clip is the rectangle of the window, but the window is a rounded region, so
-    # the corner pixel is not the window and the system would hand the click to the page underneath, which drops the focus of the field and closes the keyboard.
-    # The hook has to swallow it. The clip is back from 4.5, so the pushes stop on the rectangle. The page counts the pointer events it sees (none may arrive),
-    # and the keyboard, the field, its focus and its text must be as before.
+    # 4.6 The cursor and a click in each corner of the clip (tickets 8.18 and 8.22, AD-8, "Narozniki"). Since 8.22 the clip is drawn in, so its corner pixel is
+    # in the rounded region: the keyboard window is under the cursor there (`onKeyboard`) and the page sees no move (`pageMoves`, counted from the first push to
+    # the end of the four corners, after the clip came back in 4.5). The click rule of 8.18 is now the net for a cursor that is not held by the clip: the
+    # swallow of a click outside the rectangle is measured live in 4.5 (the clip lifted), the swallow of a click at a rectangle corner outside the region only
+    # by the unit tests on the real window (OskWindowCornerClickTests), because live the first event puts the clip back and draws the cursor in before a click
+    # could land there. The click here lands on the margin of the panel, which has no key (the clip corner is the inset, at most the radius, from the window
+    # corner and the margin is 36 DIP), so the page still sees no pointer event, and the keyboard, the field, its focus and its text must be as before.
     [void](Install-ClickRecorder)
+    $cornerMovesBase = Install-MouseRecorder
     $corners = @(
         @{ name = 'up-right'; dx = 4000; dy = -3000 },
         @{ name = 'up-left'; dx = -4000; dy = -3000 },
@@ -1053,13 +1083,16 @@ try {
     $closedBefore = Get-Count -App $app -Msg 'oskClosed'
     foreach ($corner in $corners) {
         if ($cornersSkipped) { Note "cursor: the $($corner.name) corner was not clicked, the keyboard is closed"; continue }
-        $cursorCorner = Move-CursorIntoCorner -Corner $corner -Rect $rect
+        $cursorCorner = Move-CursorIntoCorner -Corner $corner -Rect $clipRect
         if (-not $cursorCorner.reached) {
             # A click anywhere else could type a key or move the focus and would spoil the corners after it: no click, no verdict for this corner.
             Problem "cursor: pushed $($corner.name) the cursor is at $($cursorCorner.at.X),$($cursorCorner.at.Y), not in the corner of the window ($($cursorCorner.targetX),$($cursorCorner.targetY)); the corner was not clicked"
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-corner-$($corner.name)"; at = @($cursorCorner.at.X, $cursorCorner.at.Y); reached = $false; clicked = $false })
             continue
         }
+        $cornerRoot = Get-RootWindowAt -X $cursorCorner.at.X -Y $cursorCorner.at.Y
+        $onKeyboard = ($cornerRoot -eq $oskWindow)
+        $pageMoves = (Get-MouseSeen).n - $cornerMovesBase
         $clicksBefore = Get-ClickCount
         $focusLostBefore = Get-FocusLostCount
         $closedBefore = Get-Count -App $app -Msg 'oskClosed'
@@ -1073,8 +1106,11 @@ try {
         $pageClicks = (Get-ClickCount) - $clicksBefore
         $focusLost = (Get-FocusLostCount) - $focusLostBefore
         $closed = (Get-Count -App $app -Msg 'oskClosed') - $closedBefore
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-corner-$($corner.name)"; at = @($cursorCorner.at.X, $cursorCorner.at.Y); reached = $cursorCorner.reached; pageClicks = $pageClicks; focusLost = $focusLost; closed = $closed; open = $cornerState.open; fieldStillFocused = $pageState.activeIsField; pointerEntries = ((Get-Count -App $app -Msg 'oskPointerApplied') - $pointerBefore) })
-        Note ("click in the {0} corner at {1},{2}: page events {3}, field ended {4}, keyboard closed {5}, open {6}" -f $corner.name, $cursorCorner.at.X, $cursorCorner.at.Y, $pageClicks, $focusLost, $closed, $cornerState.open)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-corner-$($corner.name)"; at = @($cursorCorner.at.X, $cursorCorner.at.Y); reached = $cursorCorner.reached; onKeyboard = $onKeyboard; pageMoves = $pageMoves; pageClicks = $pageClicks; focusLost = $focusLost; closed = $closed; open = $cornerState.open; fieldStillFocused = $pageState.activeIsField; pointerEntries = ((Get-Count -App $app -Msg 'oskPointerApplied') - $pointerBefore) })
+        Note ("click in the {0} corner at {1},{2}: on the keyboard {3}, page moves {4}, page events {5}, field ended {6}, keyboard closed {7}, open {8}" -f $corner.name, $cursorCorner.at.X, $cursorCorner.at.Y, $onKeyboard, $pageMoves, $pageClicks, $focusLost, $closed, $cornerState.open)
+        if (-not $onKeyboard) { Problem "cursor: pushed $($corner.name) the cursor at $($cursorCorner.at.X),$($cursorCorner.at.Y) is not over the keyboard window (the page underneath would get the move)" }
+        if ($cornerMovesBase -lt 0 -or $pageMoves -lt 0) { Problem "cursor: the mousemove recorder was not in the page for the $($corner.name) corner" }
+        elseif ($pageMoves -gt 0) { Problem "cursor: the page saw $pageMoves mousemove while the cursor was pushed into the corners of the clip (the $($corner.name) corner)" }
         if ($clicksBefore -lt 0 -or $pageClicks -lt 0) { Problem "cursor: the click recorder was not in the page for the $($corner.name) corner" }
         elseif ($pageClicks -gt 0) { Problem "cursor: a click in the $($corner.name) corner reached the page" }
         if ($closed -gt 0 -or -not $cornerState.open) {
@@ -1398,7 +1434,11 @@ try {
     Start-Sleep -Milliseconds 800
     $beforeForeign = Get-OskPageState
     if ($beforeForeign.activeIsField -ne $true) { Problem "${label}: the field has no focus before the foreign window, so there is nothing to lose" }
-    $foreignRect = (Invoke-PerMonitor { Get-PanelPoints }).rect
+    $foreignPanel = Invoke-PerMonitor { Get-PanelPoints }
+    $foreignRect = $foreignPanel.rect
+    # The clip of the app is the window rectangle drawn in by the corner inset (ticket 8.22), so "the clip is on the keyboard window" is asked of
+    # Test-ClipInsetOfWindow, never by comparing GetClipCursor with the window rectangle (DW-243).
+    $foreignMaxInset = Get-MaxClipInset -PanelWidth $foreignPanel.width
     # Ticket 8.9 (DW-110): what Chromium fires at the loss and the return of the window's activation, with the keyboard open.
     $focusEventsForeign = Install-FocusRecorder
     $closedBefore = Get-Count -App $app -Msg 'oskClosed'
@@ -1429,8 +1469,9 @@ try {
         Move-CursorBy -Dx -2 -Dy 0
         Start-Sleep -Milliseconds 400
         $clipForeign = Get-SystemClip
-        $clipHeld = ($clipForeign.Left -eq $foreignRect.Left -and $clipForeign.Top -eq $foreignRect.Top -and $clipForeign.Right -eq $foreignRect.Right -and $clipForeign.Bottom -eq $foreignRect.Bottom)
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-clip'; window = @($foreignRect.Left, $foreignRect.Top, $foreignRect.Right, $foreignRect.Bottom); clip = @($clipForeign.Left, $clipForeign.Top, $clipForeign.Right, $clipForeign.Bottom); stillConfined = $clipHeld })
+        $clipForeignFit = Test-ClipInsetOfWindow -Clip $clipForeign -Rect $foreignRect -MaxInset $foreignMaxInset
+        $clipHeld = $clipForeignFit.onWindow
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-clip'; window = @($foreignRect.Left, $foreignRect.Top, $foreignRect.Right, $foreignRect.Bottom); clip = @($clipForeign.Left, $clipForeign.Top, $clipForeign.Right, $clipForeign.Bottom); inset = $clipForeignFit.inset; insets = $clipForeignFit.insets; maxInset = $foreignMaxInset; stillConfined = $clipHeld })
         Note "${label}: the clip is still the keyboard window with a foreign window on top: $clipHeld"
         if ($clipHeld) { Problem "${label}: the cursor clip stayed on the keyboard window with a foreign window on top (DW-243)" }
         Set-Front -Handle $window
@@ -1446,8 +1487,10 @@ try {
         Move-CursorBy -Dx -2 -Dy 0
         Start-Sleep -Milliseconds 400
         $clipBack = Get-SystemClip
-        $clipReturned = ($clipBack.Left -eq $foreignRect.Left -and $clipBack.Top -eq $foreignRect.Top -and $clipBack.Right -eq $foreignRect.Right -and $clipBack.Bottom -eq $foreignRect.Bottom)
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-clip-back'; clip = @($clipBack.Left, $clipBack.Top, $clipBack.Right, $clipBack.Bottom); confinedAgain = $clipReturned })
+        # The clip that comes back is the one drawn in (-MinInset 1): the whole window rectangle would be the clip from before ticket 8.22.
+        $clipBackFit = Test-ClipInsetOfWindow -Clip $clipBack -Rect $foreignRect -MaxInset $foreignMaxInset -MinInset 1
+        $clipReturned = $clipBackFit.onWindow
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-clip-back'; clip = @($clipBack.Left, $clipBack.Top, $clipBack.Right, $clipBack.Bottom); inset = $clipBackFit.inset; insets = $clipBackFit.insets; maxInset = $foreignMaxInset; confinedAgain = $clipReturned })
         if (-not $clipReturned) { Problem "${label}: the cursor clip did not come back on the keyboard window when the app came back (DW-243)" }
         if (-not (Get-OskState).open) { Problem "${label}: the keyboard closed when the app came back" }
         if ($afterForeign.activeIsField -ne $true) { Problem "${label}: the field lost its focus when the app came back" }
@@ -1656,6 +1699,41 @@ try {
             $cursorTarget = [pscustomobject]@{ x = $doneAt.x; y = $doneAt.y }
         }
         elseif ($null -ne $calibration) {
+            # Ticket 8.22 (AD-8, "Narozniki", DW-288): the cursor pushed into each corner of the clip of the open keyboard stays over the keyboard window, so the page
+            # under the corner of the window rectangle (which the rounded region leaves out) sees no move and starts no hover preview, with a card under that corner
+            # or not (`cardUnderCorner` is measured at the corner pixel of the window rectangle, the calibration of this step). The recorder is installed again,
+            # because the document of this round is a new one.
+            [void](Install-MouseRecorder)
+            $cornerClip = Get-SystemClip
+            $cornerMovesBase = (Get-MouseSeen).n
+            $cardsUnderCorners = 0
+            foreach ($corner in @(@{ name = 'up-right'; dx = 4000; dy = -3000 }, @{ name = 'up-left'; dx = -4000; dy = -3000 }, @{ name = 'down-left'; dx = -4000; dy = 3000 }, @{ name = 'down-right'; dx = 4000; dy = 3000 })) {
+                $pushed = Move-CursorIntoCorner -Corner $corner -Rect $cornerClip
+                Start-Sleep -Seconds 3
+                $cornerAt = Get-CursorPhysical
+                $cornerRoot = Get-RootWindowAt -X $cornerAt.X -Y $cornerAt.Y
+                $cornerOnKeyboard = ($cornerRoot -eq $oskWindow)
+                $cornerPageMoves = (Get-MouseSeen).n - $cornerMovesBase
+                $cornerCss = ConvertTo-CssPoint -Calibration $calibration -X $cornerAt.X -Y $cornerAt.Y
+                $cornerPreview = (Get-CssPointFacts -X $cornerCss.x -Y $cornerCss.y).previewOpen
+                $windowCornerX = if ($corner.dx -gt 0) { $oskRect.Right - 1 } else { $oskRect.Left }
+                $windowCornerY = if ($corner.dy -gt 0) { $oskRect.Bottom - 1 } else { $oskRect.Top }
+                $windowCornerCss = ConvertTo-CssPoint -Calibration $calibration -X $windowCornerX -Y $windowCornerY
+                $cardUnderCorner = (Get-CssPointFacts -X $windowCornerCss.x -Y $windowCornerCss.y).inCard
+                if ($cardUnderCorner -eq $true) { $cardsUnderCorners++ }
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "results-corner-$($corner.name)"; at = @($cornerAt.X, $cornerAt.Y); reached = $pushed.reached; onKeyboard = $cornerOnKeyboard; pageMoves = $cornerPageMoves; previewOpen = $cornerPreview; cardUnderCorner = $cardUnderCorner; windowCorner = @($windowCornerX, $windowCornerY) })
+                Note ("{0}: pushed {1}, cursor {2},{3}: reached {4}, on the keyboard {5}, page moves {6}, preview open {7}, card under the window corner {8}" -f $label, $corner.name, $cornerAt.X, $cornerAt.Y, $pushed.reached, $cornerOnKeyboard, $cornerPageMoves, $cornerPreview, $cardUnderCorner)
+                if (-not $pushed.reached) { Problem "${label}: pushed $($corner.name) the cursor is at $($cornerAt.X),$($cornerAt.Y), not in the corner of the clip ($($pushed.targetX),$($pushed.targetY))" }
+                if (-not $cornerOnKeyboard) { Problem "${label}: the cursor in the $($corner.name) corner of the clip is not over the keyboard window" }
+                if ($cornerMovesBase -lt 0 -or $cornerPageMoves -lt 0) { Problem "${label}: the mousemove recorder was not in the page for the $($corner.name) corner" }
+                elseif ($cornerPageMoves -gt 0) { Problem "${label}: the page saw $cornerPageMoves mousemove with the cursor in the corners of the clip (up to the $($corner.name) corner)" }
+                if ($cornerPreview -eq $true) { Problem "${label}: a hover preview opened with the cursor in the $($corner.name) corner of the clip" }
+            }
+            if ($cardsUnderCorners -eq 0) {
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'results-corner-preview-branch'; previewBranchLive = $false })
+                Note "${label}: no result card lies under any corner pixel of the keyboard window, so the preview branch was not live here; the count of page moves decides"
+            }
+            else { Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'results-corner-preview-branch'; previewBranchLive = $true; cornersWithCard = $cardsUnderCorners }) }
             $cursorTarget = Find-CardPointUnder -Calibration $calibration -Rect $oskRect
             if ($null -eq $cursorTarget) { Problem "${label}: no result card lies under the keyboard window, so the cursor could not be put over one" }
             else { Move-CursorTo -X $cursorTarget.x -Y $cursorTarget.y; Start-Sleep -Milliseconds 400 }
