@@ -158,7 +158,6 @@ public partial class OskWindowSourceTests
         var dictionary = Dictionary();
 
         Assert.Equal(Pixels(tokens["rounded.tile"]), double.Parse(dictionary["OskPanelRadius"].Value.Trim(), CultureInfo.InvariantCulture));
-        Assert.Equal(Pixels(tokens["rounded.full"]), double.Parse(dictionary["OskKeyRadius"].Value.Trim(), CultureInfo.InvariantCulture));
         Assert.Equal(Pixels(tokens["spacing.gutter"]), Number(dictionary, "OskGutter"));
         Assert.Equal(Pixels(tokens["spacing.title-safe-y"]), Number(dictionary, "OskSafeY"));
         Assert.Equal(Pixels(tokens["spacing.5"]), double.Parse(dictionary["OskPanelPadding"].Value.Trim(), CultureInfo.InvariantCulture));
@@ -166,6 +165,76 @@ public partial class OskWindowSourceTests
         Assert.Equal($"0,0,0,{Pixels(tokens["spacing.2"]).ToString(CultureInfo.InvariantCulture)}", dictionary["OskRowGap"].Value.Trim());
         Assert.Equal($"{(Pixels(tokens["spacing.2"]) / 2).ToString(CultureInfo.InvariantCulture)},0,{(Pixels(tokens["spacing.2"]) / 2).ToString(CultureInfo.InvariantCulture)},0", dictionary["OskKeyGapMargin"].Value.Trim());
     }
+
+    [Fact]
+    public void The_key_radius_is_the_css_clamp_of_rounded_full_to_half_the_key_height()
+    {
+        var tokens = DesignTokens();
+        var dictionary = Dictionary();
+
+        // One number: the same radius in every corner (WPF clamps an oversized radius per axis, which makes an ellipse of a key).
+        var radius = dictionary["OskKeyRadius"].Value.Trim();
+        Assert.DoesNotContain(',', radius);
+        var value = double.Parse(radius, CultureInfo.InvariantCulture);
+
+        // {rounded.full} is a radius no key reaches; CSS clamps it to half the shorter side, so a key is a capsule of radius height / 2.
+        var half = Number(dictionary, "OskKeyHeight") / 2;
+        Assert.True(Pixels(tokens["rounded.full"]) >= half);
+        Assert.Equal(Math.Min(Pixels(tokens["rounded.full"]), half), value);
+    }
+
+    [Fact]
+    public void Only_the_key_style_sets_the_key_radius_and_the_focus_and_source_styles_inherit_it()
+    {
+        var dictionary = Dictionary();
+        var window = File.ReadAllText(AppFile("Shell", "OskWindow.xaml"));
+        var code = File.ReadAllText(AppFile("Shell", "OskWindow.xaml.cs"));
+
+        Assert.Equal("OskKeyRadius", StyleSetter(dictionary, "OskKeyStyle", "CornerRadius"));
+        foreach (var style in new[] { "OskKeyFocusedStyle", "OskKeySourceStyle" })
+        {
+            Assert.Equal("{StaticResource OskKeyStyle}", (string)dictionary[style].Attribute("BasedOn")!);
+            Assert.DoesNotContain(dictionary[style].Elements(Presentation + "Setter"), s => (string)s.Attribute("Property")! == "CornerRadius");
+        }
+
+        // The key radius is used by that one style: no other style, and no file of the window, holds it or a radius of its own.
+        var users = dictionary.Where(entry => entry.Key != "OskKeyRadius" && entry.Value.DescendantsAndSelf().Any(d => d.Attributes().Any(a => a.Value.Contains("OskKeyRadius", StringComparison.Ordinal))))
+            .Select(entry => entry.Key)
+            .ToArray();
+        Assert.Equal(["OskKeyStyle"], users);
+        Assert.DoesNotContain("OskKeyRadius", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("OskKeyRadius", code, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"CornerRadius\s*=\s*""\s*\d", window);
+    }
+
+    [Fact]
+    public void The_variants_mark_stays_inside_the_capsule_of_the_key()
+    {
+        var dictionary = Dictionary();
+        var height = Number(dictionary, "OskKeyHeight");
+        var radius = double.Parse(dictionary["OskKeyRadius"].Value.Trim(), CultureInfo.InvariantCulture);
+        var size = Number(dictionary, "OskVariantMarkSize");
+        var margin = dictionary["OskVariantMarkMargin"].Value.Trim().Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+
+        // The mark is a dot in the top right corner: Right and Top aligned, margin left, top, right, bottom.
+        Assert.Equal("Right", StyleProperty(dictionary, "OskVariantMarkStyle", "HorizontalAlignment"));
+        Assert.Equal("Top", StyleProperty(dictionary, "OskVariantMarkStyle", "VerticalAlignment"));
+        Assert.Equal(4, margin.Length);
+
+        // The right half circle is centered on (W - r, height / 2); the box of the mark is inside the capsule when all four of its corners are.
+        foreach (var right in new[] { margin[2], margin[2] + size })
+        {
+            foreach (var top in new[] { margin[1], margin[1] + size })
+            {
+                var dx = radius - right;
+                var dy = (height / 2) - top;
+                Assert.True(Math.Sqrt((dx * dx) + (dy * dy)) <= radius, $"the corner of the mark {right} from the right and {top} from the top is outside the capsule");
+            }
+        }
+    }
+
+    private static string StyleProperty(Dictionary<string, XElement> dictionary, string style, string property) =>
+        dictionary[style].Elements(Presentation + "Setter").Single(s => (string)s.Attribute("Property")! == property).Attribute("Value")!.Value;
 
     [Fact]
     public void Typography_equals_the_tab_and_button_tokens_with_roboto_flex_medium()
