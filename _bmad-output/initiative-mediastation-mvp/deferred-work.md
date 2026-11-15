@@ -2449,6 +2449,7 @@ reason: Strzałki w OSK mają `repeat`, a „Usuń” wymaga jednego wciśnięci
 owner: odbiór epiki na UM760 / UX (Sally)
 status: open
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): odrzucone w sweepie: decyzja UX (powtarzanie na „Usuń”) zmienia zachowanie. Zostaje `open`, nowy właściciel: odbiór epiki na UM760 / UX (Sally).
+Update (2026-11-15 (auto), [ticket 8.16], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): zbudowane według decyzji Winstona (AD-8, „Przytrzymanie w `osk`”): OK trzymane w `osk` po `long` dostaje `repeat` co `timing.repeatIntervalMs` z siatki `InputHolds` (klawiatura i pad), Orchestrator przekazuje je tylko w `osk`, a `OskPanelModel` na „Usuń” kasuje jeden znak na `long` i po jednym na każdy `repeat`, dopóki fokus się nie zmieni. Dowód: `dotnet test` (siatka, Orchestrator, model) i krok 4c `tools/check-osk-netflix.ps1` (`ok-hold-delete`). Wpis zostaje `open` do odbioru epiki na UM760 (S27 (c), R15).
 
 ### DW-242: Kursor w OSK klika klawisz na zwolnieniu lewego przycisku, ale nie otwiera rzędu wariantów (długi klik), a prawy przycisk i kółko w panelu nic nie robią.
 origin: budowa 8.6 (Build 8.6, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2458,6 +2459,7 @@ severity: low
 reason: Plan 8.6 daje myszy ruch (fokus) i klik (litera, „Usuń”, „Spacja”, „123”/„abc”, „Gotowe”, wariant), ale polskie litery otwiera tylko long OK pilota; kursorem nie da się otworzyć rzędu wariantów, więc polski znak z samej myszy wymaga przełączenia na D-pad. EXPERIENCE (OSK 4) opisuje rząd wariantów dla long OK, nie dla myszy. Rozstrzygnięcie UX: czy przytrzymanie lewego przycisku na literze z wariantami (próg `longPressMs`) otwiera rząd, a prawy przycisk albo kółko coś robią; wtedy kontroler dostaje zegar przytrzymania, a `Click` rozróżnia krótki od długiego.
 owner: UX (Sally) przy następnej zmianie EXPERIENCE; odbiór epiki na UM760 pokaże, czy brak jest odczuwalny
 status: open
+Update (2026-11-15 (auto), [ticket 8.16], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): długi klik lewego przycisku zbudowany (AD-8, „Przytrzymanie w `osk`”; AD-9, „Kursor w panelu”): przycisk trzymany ponad `timing.longPressMs` nad literą z wariantami otwiera rząd z fokusem na pierwszym wariancie (bez litery bazowej), a zwolnienie po progu nie jest klikiem. Prawy przycisk i kółko zostają otwarte w tym wpisie. Dowód: `dotnet test` (kontroler, port) i krok 4.7 `tools/check-osk-netflix.ps1` (`cursor-long-click`). Wpis zostaje `open` do odbioru epiki na UM760 (S27 (b)).
 
 ### DW-243: Zwolnienie clipu przy obcym oknie na wierzchu (Alt+Tab, UAC) nie ma żywego dowodu, tylko testy jednostkowe `ClipCursorGate`.
 origin: budowa 8.6 (Build 8.6, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2678,6 +2680,7 @@ severity: low
 reason: Odbiór S27: (b) brak długiego kliku na warianty z myszy: użytkownik wybrał "zmienić"; (c) "Usuń" nie powtarza się z przytrzymania: "zmienić". Decyzja F27 (przytrzymane OK na Usuń, Gotowe i literze bez wariantów) zostaje "nic". Zmiana (b) i (c) wymaga decyzji w UX.
 owner: Sofia (nowe wpisy do epiki) po decyzji Sally (UX) i Winstona (AD-9)
 status: open
+Update (2026-11-15 (auto), [ticket 8.16], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): zbudowane: (b) długi klik myszy na literze z wariantami otwiera rząd, (c) przytrzymany lewy przycisk na „Usuń” kasuje jeden znak w progu i po jednym co `timing.repeatIntervalMs` do zwolnienia, `Leave`, zmiany klawisza pod kursorem albo `MaxRepeatHoldMs`; „Gotowe” przytrzymane ponad próg nie zamyka OSK, a F27 zostaje „nic” dla litery bez wariantu i „Gotowe”. Dowód: `dotnet test` i kroki 4.7 oraz 4c `tools/check-osk-netflix.ps1` (`cursor-long-click`, `cursor-hold-done`, `cursor-hold-delete`, `ok-hold-delete`). Wpis zostaje `open` do odbioru epiki na UM760 (S27, R15).
 
 ### DW-265: OK pilotem po przesunięciu fokusu klawiatury maksymalnie w górę i w prawo zamknęło okno klawiatury.
 origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), plan epic-osk-um760-acceptance.md, wiersz S27 (uwaga użytkownika), ran on UM760
