@@ -138,14 +138,17 @@ public class OrchestratorOskClosingTests
         var orchestrator = WebWithOsk();
         orchestrator.Handle(Focus(active: false));
 
-        var keyboard = orchestrator.Handle(Act(ActionKind.Keyboard));
         var late = orchestrator.Handle(new OskCloseRequested(1, OskCloseKey.Back));
         var navigation = orchestrator.Handle(Act(ActionKind.Up));
+        var keyboard = orchestrator.Handle(Act(ActionKind.Keyboard));
 
-        Assert.Empty(keyboard.Commands);
-        Assert.Equal(OskReasons.NoTextFocus, keyboard.Osk!.Reason);
         Assert.Equal(OskReasons.StaleShowId, late.Osk!.Reason);
         Assert.IsType<SendPageAction>(Assert.Single(navigation.Commands));
+
+        // The fact is forgotten, so the button opens the keyboard without a field (ticket 8.25), with a show of its own.
+        Assert.Equal(OskTarget.None, Assert.IsType<ShowOsk>(keyboard.Commands[0]).Target);
+        Assert.Equal(2, ((ShowOsk)keyboard.Commands[0]).ShowId);
+        Assert.Equal(false, keyboard.Osk!.Field);
     }
 
     [Fact]
@@ -157,7 +160,7 @@ public class OrchestratorOskClosingTests
         var reopened = orchestrator.Handle(Focus());
 
         Assert.Equal(2, Assert.IsType<ShowOsk>(reopened.Commands[0]).ShowId);
-        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.TextFocus), reopened.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.TextFocus) { Field = true }, reopened.Osk);
     }
 
     [Fact]

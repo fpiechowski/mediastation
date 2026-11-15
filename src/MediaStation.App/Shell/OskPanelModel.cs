@@ -65,10 +65,10 @@ public readonly record struct OskStep(bool FocusChanged, string? Text, OskCloseK
 }
 
 /// <summary>
-/// What the window draws: the layer, the key with the focus (the <c>focus-pill</c>) and, with a variants row open, its keys and the key they came from. No
-/// text of the field is in it, only the layout (AD-9, AD-13).
+/// What the window draws: the layer, the key with the focus (the <c>focus-pill</c>), with a variants row open its keys and the key they came from, and
+/// <see cref="Hint"/>, the line of the keyboard without a field. No text of the field is in it, only the layout (AD-9, AD-13).
 /// </summary>
-public sealed record OskView(OskLayer Layer, OskKey Focus, IReadOnlyList<OskKey> Variants, OskKey? Source)
+public sealed record OskView(OskLayer Layer, OskKey Focus, IReadOnlyList<OskKey> Variants, OskKey? Source, bool Hint = false)
 {
     /// <summary>Whether the variants row is open.</summary>
     public bool VariantsOpen => Variants.Count > 0;

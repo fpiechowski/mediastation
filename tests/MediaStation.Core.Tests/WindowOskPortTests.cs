@@ -27,11 +27,22 @@ public class WindowOskPortTests
 
         public string? Font { get; set; } = "Roboto Flex";
 
+        public string? BodyFont { get; set; } = "Roboto Flex";
+
+        /// <summary>Every view the port drew, in order (the hint of a keyboard without a field is part of it).</summary>
+        public List<OskView> Views { get; } = [];
+
         public void Reposition() => Calls.Add("reposition");
 
-        public void Present(OskView view) => Calls.Add($"present:{Name(view.Focus)}");
+        public void Present(OskView view)
+        {
+            Views.Add(view);
+            Calls.Add($"present:{Name(view.Focus)}");
+        }
 
         public string? LoadedFontFamily() => Font;
+
+        public string? LoadedBodyFontFamily() => BodyFont;
 
         public event global::System.Action<OskPointerEvent>? Pointer;
 
@@ -374,6 +385,8 @@ public class WindowOskPortTests
         public void Present(OskView view) => OnPresent?.Invoke();
 
         public string? LoadedFontFamily() => null;
+
+        public string? LoadedBodyFontFamily() => null;
 
         public event global::System.Action<OskPointerEvent>? Pointer
         {
@@ -747,7 +760,7 @@ public class WindowOskPortTests
             ["oskActionDropped"] = ["showId", "reason"],
             ["oskPointerApplied"] = ["showId", "event", "focusChanged", "typed", "deleted", "close"],
             ["oskPanelHidden"] = ["showId"],
-            ["oskFont"] = ["requested", "loaded", "error"],
+            ["oskFont"] = ["requested", "loaded", "loadedBody", "error"],
         };
         var seen = new HashSet<string>();
         var t0 = new DateTimeOffset(2026, 11, 14, 12, 0, 0, TimeSpan.Zero);
@@ -923,6 +936,8 @@ public class WindowOskPortTests
 
         public string? LoadedFontFamily() => throw new InvalidOperationException("boom");
 
+        public string? LoadedBodyFontFamily() => throw new InvalidOperationException("boom");
+
         public event global::System.Action<OskPointerEvent>? Pointer
         {
             add { }
@@ -951,6 +966,8 @@ public class WindowOskPortTests
         }
 
         public string? LoadedFontFamily() => null;
+
+        public string? LoadedBodyFontFamily() => null;
 
         public event global::System.Action<OskPointerEvent>? Pointer
         {
@@ -1461,6 +1478,8 @@ public class WindowOskPortTests
 
         public string? LoadedFontFamily() => null;
 
+        public string? LoadedBodyFontFamily() => null;
+
         public event global::System.Action<OskPointerEvent>? Pointer;
 
         public void Raise(OskPointerEvent pointer) => Pointer?.Invoke(pointer);
@@ -1695,6 +1714,175 @@ public class WindowOskPortTests
         rig.Port.Show(ShowWeb());
 
         Assert.Empty(rig.Scheduled);
+    }
+
+    // ── The keyboard without a field (ticket 8.25, AD-8 "Klawiatura bez pola", AD-9 "Wskazówka bez pola") ──
+
+    private static ShowOsk ShowNone(long showId = 1) => new(100 + showId, OskTarget.None, showId);
+
+    private static SetOskTarget SetWeb(long showId = 1, string appId = "netflix", long cmdId = 400) => new(cmdId, showId, OskTarget.Web(appId));
+
+    [Fact]
+    public void Show_without_a_target_draws_the_panel_with_the_hint_and_a_show_with_a_target_without_it()
+    {
+        var rig = new Rig();
+
+        rig.Port.Show(ShowNone(1));
+        rig.RunWindowThread();
+        rig.Port.Hide(new HideOsk(300, 1));
+        rig.Port.Show(ShowWeb(2));
+        rig.RunWindowThread();
+
+        Assert.Equal([true, false], rig.Surface.Views.Select(view => view.Hint));
+        Assert.Equal([(true, Hwnd, 1L), (true, Hwnd, 2L)], rig.Visibility.Requests.Where(request => request.Show));
+    }
+
+    [Fact]
+    public void Characters_of_a_keyboard_without_a_target_reach_no_sink_and_leave_no_warning_but_the_panel_answers()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowNone(1));
+
+        // A letter, Spacja (three keys right of the "123" key on the last row is "Spacja"), "Usuń" and a move: every one of them is applied by the panel.
+        Deliver(rig, 1, ActionKind.Ok);
+        Deliver(rig, 1, [.. DeleteWalk, ActionKind.Ok]);
+        Deliver(rig, 1, ActionKind.Left, ActionKind.Ok);
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Empty(rig.Sink.Deleted);
+        Assert.Empty(rig.ForegroundSink.Typed);
+        Assert.Empty(rig.ForegroundSink.Erased);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Level >= LogLevel.Warn);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg is "oskTextDropped" or "oskCommandFailed");
+        Assert.True(rig.Log.Entries.Count(entry => entry.Msg == "oskActionApplied") >= 3);
+        Assert.Empty(rig.Posted);
+    }
+
+    [Fact]
+    public void A_click_on_a_key_of_a_keyboard_without_a_target_is_applied_and_reaches_no_sink()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowNone(1));
+        rig.RunWindowThread();
+        var q = OskPanelModel.Rows[0][0];
+
+        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Move, 10, 10, q));
+        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Move, 12, 10, q));
+        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Down, 12, 10, q));
+        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Up, 12, 10, q));
+
+        Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskPointerApplied");
+        Assert.Empty(rig.Sink.Typed);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Level >= LogLevel.Warn);
+    }
+
+    [Fact]
+    public void Done_on_a_keyboard_without_a_target_still_asks_to_close()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowNone(1));
+
+        Deliver(rig, 1, [.. DoneWalk, ActionKind.Ok]);
+        rig.RunWindowThread();
+
+        Assert.Equal([new OskCloseRequested(1, OskCloseKey.Done)], rig.Posted);
+    }
+
+    [Fact]
+    public void Set_target_gives_the_open_show_a_web_target_without_a_reset_and_takes_the_hint_off()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowNone(1));
+        Deliver(rig, 1, ActionKind.Right, ActionKind.Right);
+        rig.RunWindowThread();
+        rig.Surface.Calls.Clear();
+        rig.Surface.Views.Clear();
+
+        rig.Port.SetTarget(SetWeb());
+        rig.RunWindowThread();
+
+        // The window is drawn again with no hint and the focus is still on "e" (two keys right of "q"); nothing is shown or hidden again.
+        var view = Assert.Single(rig.Surface.Views);
+        Assert.False(view.Hint);
+        Assert.Equal("e", view.Focus.Text);
+        Assert.Equal(["present:e"], rig.Surface.Calls);
+        Assert.Equal([(true, Hwnd, 1L)], rig.Visibility.Requests);
+        Deliver(rig, 1, ActionKind.Ok);
+        rig.RunWindowThread();
+        Assert.Equal([("netflix", "e")], rig.Sink.Typed);
+    }
+
+    [Fact]
+    public void Set_target_keeps_the_order_of_the_queue_so_an_action_sent_before_it_still_has_no_target()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowNone(1));
+        rig.RunWindowThread();
+
+        // One drain: the letter of the Action before the target goes nowhere, the one after it reaches the page.
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok)));
+        rig.Port.SetTarget(SetWeb());
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok)));
+        rig.RunWindowThread();
+
+        Assert.Equal([("netflix", "q")], rig.Sink.Typed);
+        Assert.Equal(["visibility:show:1", "type:netflix"], rig.Order);
+    }
+
+    [Fact]
+    public void Set_target_of_a_stale_or_closed_show_is_dropped_with_an_entry_and_changes_nothing()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowNone(2));
+        rig.RunWindowThread();
+        rig.Surface.Views.Clear();
+
+        rig.Port.SetTarget(SetWeb(showId: 1));
+        rig.RunWindowThread();
+
+        var stale = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskActionDropped");
+        Assert.Equal(1L, stale.Data!["showId"]);
+        Assert.Equal(OskDropReasons.StaleShowId, stale.Data["reason"]);
+        Assert.Empty(rig.Surface.Views);
+        Deliver(rig, 2, ActionKind.Ok);
+        rig.RunWindowThread();
+        Assert.Empty(rig.Sink.Typed);
+
+        rig.Port.Hide(new HideOsk(301, 2));
+        rig.Port.SetTarget(SetWeb(showId: 2));
+        rig.RunWindowThread();
+        Assert.Equal(2, rig.Log.Entries.Count(entry => entry.Msg == "oskActionDropped"));
+        Assert.Equal(OskDropReasons.Closed, rig.Log.Entries.Last(entry => entry.Msg == "oskActionDropped").Data!["reason"]);
+        Assert.Empty(rig.Surface.Views);
+    }
+
+    [Fact]
+    public void Set_target_before_the_window_thread_took_a_hide_of_its_show_is_dropped_as_closed()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowNone(1));
+        rig.Port.SetTarget(SetWeb());
+        rig.Port.Hide(new HideOsk(300, 1));
+
+        rig.RunWindowThread();
+
+        Assert.Equal(OskDropReasons.Closed, Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskActionDropped").Data!["reason"]);
+        Assert.Empty(rig.Surface.Views);
+    }
+
+    [Fact]
+    public void Font_entry_logs_the_family_of_the_hint_too()
+    {
+        var rig = new Rig();
+        rig.Surface.BodyFont = "Segoe UI";
+
+        rig.Port.Show(ShowNone(1));
+        rig.RunWindowThread();
+
+        var font = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskFont");
+        Assert.Equal("Roboto Flex", font.Data!["loaded"]);
+        Assert.Equal("Segoe UI", font.Data["loadedBody"]);
     }
 
     private sealed class ThrowingSink : IWebTextSink

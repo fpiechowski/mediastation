@@ -54,8 +54,15 @@ public sealed partial class Orchestrator
             return OpenOsk(app, OskTarget.Web(app.AppId), OskReasons.TextFocus) with { TextFocus = handled };
         }
 
+        if (reported.Active && _mode == InputMode.Osk
+            && _osk is { Target.Kind: OskTargetKind.None } bare && string.Equals(bare.AppId, app.AppId, StringComparison.Ordinal))
+        {
+            return GainOskField(app, bare) with { TextFocus = handled };
+        }
+
+        // Only a keyboard with a field closes with it (DW-227); one without a field has nothing to lose, so the fact is only remembered.
         if (!reported.Active && _mode == InputMode.Osk
-            && _osk is { } osk && string.Equals(osk.AppId, app.AppId, StringComparison.Ordinal))
+            && _osk is { Target.Kind: OskTargetKind.Web } osk && string.Equals(osk.AppId, app.AppId, StringComparison.Ordinal))
         {
             return CloseOsk(OskReasons.TextFocusLost, restoreRouting: true) with { TextFocus = handled };
         }

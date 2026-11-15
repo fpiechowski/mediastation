@@ -69,7 +69,8 @@ function isSnapshot(value: unknown): value is ShellSnapshot {
     Array.isArray(s.configErrors) &&
     Array.isArray(s.apps) &&
     s.apps.every(isAppSnapshot) &&
-    (s.focusRequest === null || isFocusRequest(s.focusRequest))
+    (s.focusRequest === null || isFocusRequest(s.focusRequest)) &&
+    typeof s.shellOsk === 'boolean'
   );
 }
 

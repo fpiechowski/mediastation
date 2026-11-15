@@ -47,7 +47,7 @@ describe('bridge', () => {
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
-      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null },
+      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false },
     });
 
     emit(snapshot([app], 1));
@@ -62,6 +62,23 @@ describe('bridge', () => {
     expect(onSnapshot).toHaveBeenCalledTimes(2);
   });
 
+  it('przyjmuje snapshot z shellOsk (boolean), a odrzuca bez niego lub z innym typem', () => {
+    const { emit } = stubWebview();
+    const onSnapshot = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(onSnapshot, () => {});
+    const payload = { rev: 1, screen: 'placeholder', configErrors: [], apps: [], focusRequest: null };
+
+    emit({ v: 1, type: 'snapshot', payload: { ...payload, shellOsk: true } });
+    emit({ v: 1, type: 'snapshot', payload: { ...payload, rev: 2, shellOsk: false } });
+    expect(onSnapshot).toHaveBeenCalledTimes(2);
+
+    emit({ v: 1, type: 'snapshot', payload: { ...payload, rev: 3 } });
+    emit({ v: 1, type: 'snapshot', payload: { ...payload, rev: 4, shellOsk: 'true' } });
+    emit({ v: 1, type: 'snapshot', payload: { ...payload, rev: 5, shellOsk: null } });
+    expect(onSnapshot).toHaveBeenCalledTimes(2);
+  });
+
   it('przyjmuje snapshot z contentTitle (string albo null), a odrzuca bez niego lub z innym typem', () => {
     const { emit } = stubWebview();
     const onSnapshot = vi.fn();
@@ -71,7 +88,7 @@ describe('bridge', () => {
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
-      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null },
+      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false },
     });
 
     emit(snapshot([app], 1));

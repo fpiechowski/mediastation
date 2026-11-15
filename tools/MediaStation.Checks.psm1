@@ -483,7 +483,9 @@ function Get-OskShowLeaks {
         oskActionDropped  = @('showId', 'reason')
         oskPointerApplied = @('showId', 'event', 'focusChanged', 'typed', 'deleted', 'close')
         oskPanelHidden    = @('showId')
-        oskFont           = @('requested', 'loaded', 'error')
+        oskFont           = @('requested', 'loaded', 'loadedBody', 'error')
+        oskOpened         = @('showId', 'appId', 'reason', 'field')
+        oskFieldGained    = @('showId', 'appId', 'reason')
     }
     $namesOf = {
         param($Data)

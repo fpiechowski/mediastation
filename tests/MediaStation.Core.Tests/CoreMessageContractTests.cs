@@ -126,6 +126,25 @@ public class CoreMessageContractTests
         Assert.Equal(send, ContractJson.DeserializeEnvelope<Command>(sendJson));
     }
 
+    [Fact]
+    public void Set_osk_target_envelope_round_trips_and_the_none_target_has_no_app_and_no_window()
+    {
+        var set = new SetOskTarget(25, 3, OskTarget.Web("netflix"));
+        var show = new ShowOsk(26, OskTarget.None, 4);
+
+        var setJson = ContractJson.SerializeEnvelope<Command>(set);
+        var showJson = ContractJson.SerializeEnvelope<Command>(show);
+
+        Assert.Equal(
+            """{"v":1,"type":"setOskTarget","payload":{"cmdId":25,"showId":3,"target":{"kind":"web","appId":"netflix","hwnd":null}}}""",
+            setJson);
+        Assert.Equal(
+            """{"v":1,"type":"showOsk","payload":{"cmdId":26,"target":{"kind":"none","appId":null,"hwnd":null},"showId":4}}""",
+            showJson);
+        Assert.Equal(set, ContractJson.DeserializeEnvelope<Command>(setJson));
+        Assert.Equal(show, ContractJson.DeserializeEnvelope<Command>(showJson));
+    }
+
     [Theory]
     [InlineData(OskCloseKey.Back, "back")]
     [InlineData(OskCloseKey.Done, "done")]
@@ -143,7 +162,7 @@ public class CoreMessageContractTests
     [Fact]
     public void Osk_records_have_no_text_property_besides_the_target_app_id()
     {
-        Type[] records = [typeof(ShowOsk), typeof(HideOsk), typeof(SendOskAction), typeof(OskCloseRequested), typeof(OskTarget)];
+        Type[] records = [typeof(ShowOsk), typeof(HideOsk), typeof(SetOskTarget), typeof(SendOskAction), typeof(OskCloseRequested), typeof(OskTarget)];
 
         var strings = records
             .SelectMany(type => type.GetProperties().Select(property => (type, property)))
@@ -164,11 +183,16 @@ public class CoreMessageContractTests
         var target = show["properties"]!["target"]!;
         Assert.Equal("OskTarget", target["title"]!.GetValue<string>());
         Assert.Equal(["kind", "appId", "hwnd"], Strings(target["required"]));
-        AssertNamedEnum(target["properties"]!["kind"], "OskTargetKind", ["web", "foreground"]);
+        AssertNamedEnum(target["properties"]!["kind"], "OskTargetKind", ["web", "foreground", "none"]);
 
         var hide = Schema("hide-osk.schema.json");
         Assert.Equal("HideOsk", hide["title"]!.GetValue<string>());
         Assert.Equal(["cmdId", "showId"], Strings(hide["required"]));
+
+        var setTarget = Schema("set-osk-target.schema.json");
+        Assert.Equal("SetOskTarget", setTarget["title"]!.GetValue<string>());
+        Assert.Equal(["cmdId", "showId", "target"], Strings(setTarget["required"]));
+        Assert.Equal("OskTarget", setTarget["properties"]!["target"]!["title"]!.GetValue<string>());
 
         var send = Schema("send-osk-action.schema.json");
         Assert.Equal("SendOskAction", send["title"]!.GetValue<string>());
@@ -569,7 +593,7 @@ public class CoreMessageContractTests
     public void Serializing_unregistered_type_is_rejected()
     {
         Assert.Throws<ArgumentException>(() =>
-            ContractJson.SerializeEnvelope<object>(new ShellSnapshot(1, ShellScreen.Placeholder, [], [], null)));
+            ContractJson.SerializeEnvelope<object>(new ShellSnapshot(1, ShellScreen.Placeholder, [], [], null, false)));
     }
 
     // ── Macierz I/O: odrzucane koperty ────────────────────────────────────────
@@ -679,7 +703,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1106,6 +1130,7 @@ public class CoreMessageContractTests
                 "send-page-prepare-close.schema.json",
                 "set-input-routing.schema.json",
                 "set-managed-windows.schema.json",
+                "set-osk-target.schema.json",
                 "settings.schema.json",
                 "shell-snapshot.schema.json",
                 "show-osk.schema.json",

@@ -1283,23 +1283,29 @@ public class OrchestratorLoopTests
         loop.Post(new Action(ActionKind.Down, ActionPhase.Press, ActionSource.Remote, 2));
         loop.Post(new OskCloseRequested(9, OskCloseKey.Done));
         loop.Post(new OskCloseRequested(1, OskCloseKey.Back));
-        WaitFor(() => log.Entries.Count(entry => entry.Msg == "oskCommand") >= 3);
+        WaitFor(() => log.Entries.Count(entry => entry.Msg == "oskCommand") >= 4);
 
-        string[] oskMessages = ["oskIgnored", "oskOpened", "oskCommand", "oskClosed"];
+        // The keyboard opens without a field (ticket 8.25), the page then reports one, and the same show gets its target: `SetOskTarget`, no new show.
+        string[] oskMessages = ["oskIgnored", "oskOpened", "oskFieldGained", "oskCommand", "oskClosed"];
         var osk = log.Entries.Where(entry => oskMessages.Contains(entry.Msg)).ToArray();
         Assert.Equal(
-            ["oskIgnored", "oskOpened", "oskCommand", "oskCommand", "oskIgnored", "oskClosed", "oskCommand"],
+            ["oskOpened", "oskCommand", "oskFieldGained", "oskCommand", "oskCommand", "oskIgnored", "oskClosed", "oskCommand"],
             osk.Select(entry => entry.Msg));
-        Assert.Equal(OskReasons.NoTextFocus, osk[0].Data!["reason"]);
-        Assert.Equal(1L, osk[1].Data!["showId"]);
-        Assert.Equal("netflix", osk[1].Data!["appId"]);
-        Assert.Equal(OskReasons.TextFocus, osk[1].Data!["reason"]);
-        Assert.Equal("ShowOsk", osk[2].Data!["type"]);
-        Assert.Equal("SendOskAction", osk[3].Data!["type"]);
-        Assert.Equal(OskReasons.StaleShowId, osk[4].Data!["reason"]);
-        Assert.Equal(9L, osk[4].Data!["showId"]);
-        Assert.Equal(OskReasons.Back, osk[5].Data!["reason"]);
-        Assert.Equal("HideOsk", osk[6].Data!["type"]);
+        Assert.Equal(1L, osk[0].Data!["showId"]);
+        Assert.Equal("netflix", osk[0].Data!["appId"]);
+        Assert.Equal(OskReasons.Keyboard, osk[0].Data!["reason"]);
+        Assert.Equal(false, osk[0].Data!["field"]);
+        Assert.Equal("ShowOsk", osk[1].Data!["type"]);
+        Assert.Equal(OskTargetKind.None, osk[1].Data!["targetKind"]);
+        Assert.Equal(1L, osk[2].Data!["showId"]);
+        Assert.Equal("netflix", osk[2].Data!["appId"]);
+        Assert.False(osk[2].Data!.ContainsKey("field"));
+        Assert.Equal("SetOskTarget", osk[3].Data!["type"]);
+        Assert.Equal("SendOskAction", osk[4].Data!["type"]);
+        Assert.Equal(OskReasons.StaleShowId, osk[5].Data!["reason"]);
+        Assert.Equal(9L, osk[5].Data!["showId"]);
+        Assert.Equal(OskReasons.Back, osk[6].Data!["reason"]);
+        Assert.Equal("HideOsk", osk[7].Data!["type"]);
         Assert.All(osk, entry => Assert.Equal(LogLevel.Info, entry.Level));
         Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn && entry.Msg.StartsWith("osk", StringComparison.Ordinal));
     }

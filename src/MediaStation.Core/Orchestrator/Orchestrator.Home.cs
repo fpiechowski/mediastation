@@ -16,7 +16,7 @@ public sealed partial class Orchestrator
     /// wejście należy do aplikacji, więc <see cref="OrchestratorResult.Actions"/> zostaje puste (w <c>osk</c> do panelu, nie do Shell). W trybie <c>app</c> z
     /// aplikacją <c>web</c> na pierwszym planie strzałki (<c>press</c>/<c>repeat</c>) i Ok (<c>press</c>) idą do strony jako
     /// <see cref="SendPageAction"/> (AD-7), bez snapshotu; <c>Back</c> (<c>press</c>) idzie według <see cref="OnBackPress"/>, a <c>Keyboard</c> do strony nie idzie.
-    /// <c>Keyboard</c> (<c>press</c>) opens the keyboard through <see cref="OnKeyboardInApp"/> (the AD-8 gate) and is ignored with a trace in <c>shell</c>;
+    /// <c>Keyboard</c> (<c>press</c>) opens the keyboard through <see cref="OnKeyboardInApp"/> over the app and over the home screen in <c>shell</c> (AD-8 "Klawiatura bez pola");
     /// in the <c>osk</c> mode <see cref="OnOskAction"/> handles every Action.
     /// </summary>
     private OrchestratorResult OnAction(ActionMessage action)
@@ -35,7 +35,7 @@ public sealed partial class Orchestrator
 
             if (_mode == InputMode.Shell)
             {
-                return IgnoredOsk(OskReasons.ShellNoTextFocus, null, null);
+                return OpenOsk(null, OskTarget.None, OskReasons.Keyboard);
             }
         }
 

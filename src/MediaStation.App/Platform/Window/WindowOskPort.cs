@@ -37,6 +37,9 @@ internal interface IOskSurface
     /// <summary>The font family WPF loaded for the panel (not the one asked for), or <c>null</c> when it cannot be told.</summary>
     string? LoadedFontFamily();
 
+    /// <summary>The font family WPF loaded for the hint line (<c>typography.body</c>, weight 400, ticket 8.25), or <c>null</c> when it cannot be told.</summary>
+    string? LoadedBodyFontFamily();
+
     /// <summary>
     /// A mouse message of the window (AD-9, "Wskaźnik"): the cursor moved, the left button went down or up, with the key under the cursor. Raised on the
     /// window's own thread; the port hands it to the panel, which decides what it means.
@@ -220,6 +223,14 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     }
 
     /// <inheritdoc />
+    /// <remarks>Queued with the shows and Actions, so it keeps their order: an Action sent after it already sees the new target.</remarks>
+    public void SetTarget(SetOskTarget command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        Enqueue(new Item.SetTargetItem(command));
+    }
+
+    /// <inheritdoc />
     public void Deliver(SendOskAction command)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -348,6 +359,9 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
             case Item.DeliverItem deliver:
                 OnDeliver(deliver.Command);
                 break;
+            case Item.SetTargetItem setTarget:
+                OnSetTarget(setTarget.Command);
+                break;
         }
     }
 
@@ -360,7 +374,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         }
 
         _target = command.Target;
-        _panel.Show(command.ShowId);
+        _panel.Show(command.ShowId, hint: command.Target.Kind == OskTargetKind.None);
         UpdateHoldTimer();
         try
         {
@@ -417,10 +431,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
             try
             {
                 font["loaded"] = _surface.LoadedFontFamily();
+                font["loadedBody"] = _surface.LoadedBodyFontFamily();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 font["loaded"] = null;
+                font["loadedBody"] = null;
                 font["error"] = ex.GetType().Name;
             }
 
@@ -446,6 +462,36 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         _target = null;
         _log.Info(Src, "oskPanelHidden", new Dictionary<string, object?> { ["showId"] = command.ShowId });
+    }
+
+    /// <summary>
+    /// The page reported a field after the keyboard opened without one (AD-8 "Klawiatura bez pola"), on the window's thread. A closed or unusable show, and any
+    /// <c>showId</c> but the open one, is dropped like an Action would be. Otherwise only the target changes: no <see cref="OskPanelController.Show"/>, so the panel
+    /// keeps its focus and layer, and the window is drawn again without the hint, which makes it shorter by the row of the hint.
+    /// </summary>
+    private void OnSetTarget(SetOskTarget command)
+    {
+        if (IsUnusable(command.ShowId))
+        {
+            DropClosed(command.ShowId);
+            return;
+        }
+
+        if (_panel.ShowId != command.ShowId)
+        {
+            _log.Info(Src, "oskActionDropped", new Dictionary<string, object?>
+            {
+                ["showId"] = command.ShowId,
+                ["reason"] = _panel.ShowId is null ? OskDropReasons.Closed : OskDropReasons.StaleShowId,
+            });
+            return;
+        }
+
+        _target = command.Target;
+        if (_panel.ClearHint(command.ShowId))
+        {
+            _surface.Present(_panel.View);
+        }
     }
 
     private void OnDeliver(SendOskAction command)
@@ -663,6 +709,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
             return;
         }
 
+        // A keyboard without a field (AD-8 "Klawiatura bez pola"): the panel answers, the character goes nowhere, and that is no failure, so no entry.
+        if (_target is { Kind: OskTargetKind.None })
+        {
+            return;
+        }
+
         DropNoSink(showId);
     }
 
@@ -691,6 +743,11 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
             return;
         }
 
+        if (_target is { Kind: OskTargetKind.None })
+        {
+            return;
+        }
+
         DropNoSink(showId);
     }
 
@@ -715,6 +772,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         public sealed record HideItem(HideOsk Command) : Item;
 
         public sealed record DeliverItem(SendOskAction Command) : Item;
+
+        public sealed record SetTargetItem(SetOskTarget Command) : Item;
     }
 }
 

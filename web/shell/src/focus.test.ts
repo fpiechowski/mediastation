@@ -34,6 +34,7 @@ const snapshot = (apps: AppTile[], focusRequest: ShellSnapshot['focusRequest'], 
   configErrors: [],
   apps,
   focusRequest,
+  shellOsk: false,
 });
 
 const action = (kind: Action['kind'], phase: Action['phase'] = 'press'): Action => ({
@@ -382,13 +383,29 @@ describe('AppMenu', () => {
 
   it('reconcileMenu zamyka menu przy zmianie stanu, zniknięciu aplikacji i foreground', () => {
     const state = open([], 'a');
-    expect(reconcileMenu(state, [tile('a', 'failed')])).toBe(state);
-    expect(reconcileMenu(state, [tile('a', 'background')])).toBe(state);
+    expect(reconcileMenu(state, [tile('a', 'failed')], false)).toBe(state);
+    expect(reconcileMenu(state, [tile('a', 'background')], false)).toBe(state);
     for (const next of ['starting', 'stopping', 'notRunning', 'foreground', 'unavailable'] as const) {
-      expect(reconcileMenu(state, [tile('a', next)]).menu).toBeNull();
+      expect(reconcileMenu(state, [tile('a', next)], false).menu).toBeNull();
     }
-    expect(reconcileMenu(state, [tile('b')]).menu).toBeNull();
-    expect(reconcileMenu(state, [tile('a', 'failed'), tile('b', 'foreground')]).menu).toBeNull();
+    expect(reconcileMenu(state, [tile('b')], false).menu).toBeNull();
+    expect(reconcileMenu(state, [tile('a', 'failed'), tile('b', 'foreground')], false).menu).toBeNull();
+  });
+
+  it('reconcileMenu zamyka menu, gdy nad ekranem głównym stoi klawiatura (shellOsk)', () => {
+    const state = open([], 'a');
+    expect(reconcileMenu(state, [tile('a', 'failed')], true).menu).toBeNull();
+    expect(reconcileMenu(state, [tile('a', 'background')], true).menu).toBeNull();
+  });
+
+  it('snapshot z shellOsk zamyka menu i nie rusza reszty fokusu; po false fokus stoi na tym samym elemencie', () => {
+    const list = [tile('a', 'failed'), tile('b')];
+    const state = open(list, 'a');
+    const withOsk = applySnapshot(state, { ...snapshot(list, null, 2), shellOsk: true });
+    expect(withOsk).toEqual({ ...state, menu: null });
+    const after = applySnapshot(withOsk, { ...snapshot(list, null, 3), shellOsk: false });
+    expect(after).toBe(withOsk);
+    expect(after).toMatchObject({ zone: 'tiles', focusedAppId: 'a', activeTab: 'video' });
   });
 
   it('nowy seq zamyka menu i stosuje fokus; ten sam seq zostawia menu', () => {

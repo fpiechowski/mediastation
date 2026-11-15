@@ -86,21 +86,26 @@ export function applyFocusRequest(state: FocusState, snapshot: ShellSnapshot): F
 
 /**
  * Samozamknięcie AppMenu: menu żyje tylko dla aplikacji w `background`/`failed`, więc znika, gdy jej stan jest inny
- * (albo aplikacji nie ma), oraz gdy jakakolwiek aplikacja jest na pierwszym planie.
+ * (albo aplikacji nie ma), gdy jakakolwiek aplikacja jest na pierwszym planie oraz gdy nad ekranem głównym stoi
+ * klawiatura ekranowa (`shellOsk`): jedyny fokus ma wtedy klawiatura (AD-8, „Klawiatura bez pola”).
  */
-export function reconcileMenu(state: FocusState, apps: readonly AppTile[]): FocusState {
+export function reconcileMenu(state: FocusState, apps: readonly AppTile[], shellOsk: boolean): FocusState {
   if (state.menu === null) return state;
   const menuApp = apps.find((app) => app.appId === state.menu?.appId);
   const open =
+    !shellOsk &&
     menuApp !== undefined &&
     (menuApp.state === 'background' || menuApp.state === 'failed') &&
     !apps.some((app) => app.state === 'foreground');
   return open ? state : { ...state, menu: null };
 }
 
-/** Snapshot → fokus: najpierw samozamknięcie menu, potem `focusRequest`. */
+/**
+ * Snapshot → fokus: najpierw samozamknięcie menu, potem `focusRequest`. Przy `shellOsk` stan fokusu (strefa, zakładka,
+ * kafelek, pamięć) zostaje nietknięty: Shell tylko go nie rysuje, więc po zamknięciu klawiatury fokus stoi na tym samym elemencie.
+ */
 export function applySnapshot(state: FocusState, snapshot: ShellSnapshot): FocusState {
-  return applyFocusRequest(reconcileMenu(state, snapshot.apps), snapshot);
+  return applyFocusRequest(reconcileMenu(state, snapshot.apps, snapshot.shellOsk), snapshot);
 }
 
 /** Intent do wysłania przez most. */

@@ -31,12 +31,18 @@
   </ItemGroup>
 
   <!--
-    Roboto Flex (AD-9, Stack): a static instance of the variable font of @fontsource-variable/roboto-flex 5.3.0 (wght 500, opsz 32, the latin and latin-ext
-    subsets merged), built with fonttools; the panel of the on-screen keyboard draws its text with it. A WPF resource, so no file is needed beside the exe.
+    Roboto Flex (AD-9, Stack): two static instances of the variable font of @fontsource-variable/roboto-flex 5.3.0 (the latin and latin-ext subsets merged),
+    built with fonttools; the panel of the on-screen keyboard draws its text with them: RobotoFlex-Medium.ttf (wght 500, opsz 32) for the keys and
+    RobotoFlex-Regular.ttf (wght 400, opsz 26, typography.body) for the hint of a keyboard without a field (ticket 8.25). A WPF resource, so no file is needed
+    beside the exe. Recipe of each: take roboto-flex-latin-full-normal.woff2 and roboto-flex-latin-ext-full-normal.woff2 from the package, cut each with
+    fontTools varLib.instancer to one point (every axis at its default except wght and opsz; run it with uv, packages fonttools and brotli), merge the two statics with
+    fontTools.merge, and set the names by hand because the name-table update of the instancer fails on this font: ID1 "Roboto Flex", ID2 "Regular", ID4 "Roboto Flex Medium|Regular",
+    ID6 "RobotoFlex-Medium|Regular", ID16 "Roboto Flex", ID17 "Medium|Regular", OS/2 usWeightClass 500|400, so WPF tells the faces of one family apart by weight.
     The licenses ship in the output folder (OFL for the font, Apache 2.0 for the Material Symbols icon path of OskResources.xaml).
   -->
   <ItemGroup>
     <Resource Include="Resources\Fonts\RobotoFlex-Medium.ttf" />
+    <Resource Include="Resources\Fonts\RobotoFlex-Regular.ttf" />
     <Content Include="Resources\Fonts\OFL.txt" Link="licenses\RobotoFlex-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Resources\Fonts\MaterialSymbols-LICENSE-Apache-2.0.txt" Link="licenses\MaterialSymbols-Apache-2.0.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

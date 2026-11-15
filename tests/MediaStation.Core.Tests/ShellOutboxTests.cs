@@ -5,7 +5,7 @@ namespace MediaStation.Core.Tests;
 
 public class ShellOutboxTests
 {
-    private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null);
+    private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false);
 
     private static Action Act(long ts, ActionKind kind = ActionKind.Right) =>
         new(kind, ActionPhase.Press, ActionSource.Keyboard, ts);

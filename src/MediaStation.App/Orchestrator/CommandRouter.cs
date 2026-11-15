@@ -157,6 +157,9 @@ public sealed class CommandRouter
                 case HideOsk hide:
                     _osk.Hide(hide);
                     break;
+                case SetOskTarget setTarget:
+                    _osk.SetTarget(setTarget);
+                    break;
                 case SendOskAction oskAction:
                     _osk.Deliver(oskAction);
                     break;

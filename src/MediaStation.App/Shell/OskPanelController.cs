@@ -98,15 +98,40 @@ public sealed class OskPanelController
     /// <summary>The key with the focus (the <c>focus-pill</c>).</summary>
     public OskKey Focus => _model.Focus;
 
-    /// <summary>What the window draws now: the layer, the focus and the variants row when one is open.</summary>
-    public OskView View => _model.View;
+    /// <summary>
+    /// Whether the open show has no target, so the window draws the hint line (AD-9, "Wskazówka bez pola"). The panel state, not the layout: the hint is no key,
+    /// so <see cref="OskPanelModel.CanPoint"/> never takes it and the focus never reaches it.
+    /// </summary>
+    public bool Hint { get; private set; }
 
-    /// <summary>Opens a show: the letters layer with the focus on the first letter and no variants row, and the new <paramref name="showId"/> replaces any previous one.</summary>
-    public void Show(long showId)
+    /// <summary>What the window draws now: the layer, the focus, the variants row when one is open and the hint of a keyboard without a field.</summary>
+    public OskView View => _model.View with { Hint = Hint };
+
+    /// <summary>
+    /// Opens a show: the letters layer with the focus on the first letter and no variants row, and the new <paramref name="showId"/> replaces any previous one.
+    /// <paramref name="hint"/> is <c>true</c> for a show without a target (<see cref="OskTargetKind.None"/>).
+    /// </summary>
+    public void Show(long showId, bool hint = false)
     {
         ShowId = showId;
+        Hint = hint;
         _model.Reset();
         ResetPointer();
+    }
+
+    /// <summary>
+    /// The show of <paramref name="showId"/> got a target (<see cref="SetOskTarget"/>): the hint goes, and nothing else changes, so the focus stays on the same
+    /// key and no click or hold in progress is lost. <c>false</c> for another or no open show, and when there was no hint.
+    /// </summary>
+    public bool ClearHint(long showId)
+    {
+        if (ShowId != showId || !Hint)
+        {
+            return false;
+        }
+
+        Hint = false;
+        return true;
     }
 
     /// <summary>Closes the show of <paramref name="showId"/>; any other <c>showId</c> is ignored (<c>false</c>), so a late hide cannot close a newer show.</summary>
@@ -118,6 +143,7 @@ public sealed class OskPanelController
         }
 
         ShowId = null;
+        Hint = false;
         ResetPointer();
         return true;
     }

@@ -14,10 +14,15 @@ const TAB_LABELS: Record<AppTile['category'], string> = { video: 'Video', audio:
 interface PlaceholderProps {
   apps: readonly AppTile[];
   focus: FocusState;
+  /** Klawiatura ekranowa stoi nad ekranem głównym: Shell nie rysuje żadnego fokusu, ma go tylko klawiatura (jeden fokus). */
+  shellOsk: boolean;
 }
 
-/** Rząd zakładek i kafelki aktywnej zakładki; jeden widoczny fokus (zakładka albo kafelek), bez handlerów myszy i klawiatury. */
-export function Placeholder({ apps, focus }: PlaceholderProps) {
+/**
+ * Rząd zakładek i kafelki aktywnej zakładki; jeden widoczny fokus (zakładka albo kafelek), bez handlerów myszy i klawiatury.
+ * Przy `shellOsk` żaden element nie ma fokusu, ale `focus` zostaje, więc rząd stoi, gdzie stał (`--row-offset`).
+ */
+export function Placeholder({ apps, focus, shellOsk }: PlaceholderProps) {
   const tiles = tilesOf(apps, focus.activeTab);
   const running = tabsWithBackground(apps);
   // Kafelek w fokusie (także pod otwartym menu) po skali musi mieścić się w title-safe; w strefie zakładek rząd stoi w spoczynku.
@@ -34,7 +39,7 @@ export function Placeholder({ apps, focus }: PlaceholderProps) {
       <ul className="tabs">
         {CATEGORIES.map((category) => {
           const active = category === focus.activeTab;
-          const pill = active && focus.zone === 'tabs';
+          const pill = active && focus.zone === 'tabs' && !shellOsk;
           return (
             <li
               key={category}
@@ -51,7 +56,7 @@ export function Placeholder({ apps, focus }: PlaceholderProps) {
       ) : (
         <ul className="tiles">
           {tiles.map((app) => (
-            <Tile key={app.appId} app={app} focused={focus.zone === 'tiles' && focus.menu === null && app.appId === focus.focusedAppId} />
+            <Tile key={app.appId} app={app} focused={!shellOsk && focus.zone === 'tiles' && focus.menu === null && app.appId === focus.focusedAppId} />
           ))}
         </ul>
       )}
@@ -59,7 +64,7 @@ export function Placeholder({ apps, focus }: PlaceholderProps) {
         <AppMenu
           title={apps.find((app) => app.appId === focus.menu?.appId)?.title ?? ''}
           index={Math.max(0, tiles.findIndex((app) => app.appId === focus.menu?.appId))}
-          item={focus.menu.item}
+          item={shellOsk ? -1 : focus.menu.item}
         />
       )}
     </main>

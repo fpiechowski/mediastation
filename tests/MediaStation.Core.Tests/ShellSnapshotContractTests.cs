@@ -11,14 +11,16 @@ public class ShellSnapshotContractTests
         ShellScreen.ConfigError,
         [new ConfigError("settings.json", null, "brak pliku"), new ConfigError("input.json", "$.a", "nieczytelny JSON")],
         [],
-        null);
+        null,
+        false);
 
     private static readonly ShellSnapshot PlaceholderSnapshot = new(
         1,
         ShellScreen.Placeholder,
         [],
         [new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.NotRunning, "Netflix", "netflix.png", AppType.Web, null)],
-        new FocusRequest(FocusRequest.DefaultTarget, 1));
+        new FocusRequest(FocusRequest.DefaultTarget, 1),
+        false);
 
     [Fact]
     public void Serializes_camel_case_enum_as_string_and_explicit_null()
@@ -26,8 +28,21 @@ public class ShellSnapshotContractTests
         var json = ContractJson.Serialize(ErrorSnapshot);
 
         Assert.Equal(
-            """{"rev":7,"screen":"configError","configErrors":[{"file":"settings.json","path":null,"reason":"brak pliku"},{"file":"input.json","path":"$.a","reason":"nieczytelny JSON"}],"apps":[],"focusRequest":null}""",
+            """{"rev":7,"screen":"configError","configErrors":[{"file":"settings.json","path":null,"reason":"brak pliku"},{"file":"input.json","path":"$.a","reason":"nieczytelny JSON"}],"apps":[],"focusRequest":null,"shellOsk":false}""",
             json);
+    }
+
+    [Fact]
+    public void Shell_osk_true_serializes_as_a_boolean_after_the_focus_request_and_round_trips()
+    {
+        var snapshot = PlaceholderSnapshot with { ShellOsk = true };
+
+        var json = ContractJson.Serialize(snapshot);
+
+        Assert.EndsWith("""focusRequest":{"target":"default","seq":1},"shellOsk":true}""", json, StringComparison.Ordinal);
+        Assert.True(ContractJson.Deserialize<ShellSnapshot>(json)!.ShellOsk);
+        var schema = JsonNode.Parse(ContractJson.ExportSchema())!.AsObject();
+        Assert.Equal("boolean", schema["properties"]!["shellOsk"]!["type"]!.GetValue<string>());
     }
 
     [Fact]
@@ -49,7 +64,7 @@ public class ShellSnapshotContractTests
         var json = ContractJson.Serialize(PlaceholderSnapshot);
 
         Assert.Equal(
-            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":"netflix.png","type":"web","contentTitle":null}],"focusRequest":{"target":"default","seq":1}}""",
+            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":"netflix.png","type":"web","contentTitle":null}],"focusRequest":{"target":"default","seq":1},"shellOsk":false}""",
             json);
         var back = ContractJson.Deserialize<ShellSnapshot>(json);
         Assert.NotNull(back);
@@ -96,7 +111,7 @@ public class ShellSnapshotContractTests
     public void App_without_content_title_is_rejected()
     {
         Assert.Throws<JsonException>(() => ContractJson.Deserialize<ShellSnapshot>(
-            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":null,"type":"web"}],"focusRequest":null}"""));
+            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":null,"type":"web"}],"focusRequest":null,"shellOsk":false}"""));
     }
 
     [Fact]
@@ -105,7 +120,7 @@ public class ShellSnapshotContractTests
         var json = ContractJson.Serialize(Envelope.Snapshot(PlaceholderSnapshot));
 
         Assert.Equal(
-            """{"v":1,"type":"snapshot","payload":{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":"netflix.png","type":"web","contentTitle":null}],"focusRequest":{"target":"default","seq":1}}}""",
+            """{"v":1,"type":"snapshot","payload":{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":"netflix.png","type":"web","contentTitle":null}],"focusRequest":{"target":"default","seq":1},"shellOsk":false}}""",
             json);
     }
 
@@ -145,8 +160,9 @@ public class ShellSnapshotContractTests
     }
 
     [Theory]
-    [InlineData("""{"rev":1,"screen":"placeholder","configErrors":[],"focusRequest":null}""")]
-    [InlineData("""{"rev":1,"screen":"placeholder","configErrors":[],"apps":[]}""")]
+    [InlineData("""{"rev":1,"screen":"placeholder","configErrors":[],"focusRequest":null,"shellOsk":false}""")]
+    [InlineData("""{"rev":1,"screen":"placeholder","configErrors":[],"apps":[],"shellOsk":false}""")]
+    [InlineData("""{"rev":1,"screen":"placeholder","configErrors":[],"apps":[],"focusRequest":null}""")]
     public void Missing_property_is_rejected(string json)
     {
         Assert.Throws<JsonException>(() => ContractJson.Deserialize<ShellSnapshot>(json));
@@ -156,18 +172,18 @@ public class ShellSnapshotContractTests
     public void Integer_enum_is_rejected()
     {
         Assert.Throws<JsonException>(() => ContractJson.Deserialize<ShellSnapshot>(
-            """{"rev":1,"screen":0,"configErrors":[],"apps":[],"focusRequest":null}"""));
+            """{"rev":1,"screen":0,"configErrors":[],"apps":[],"focusRequest":null,"shellOsk":false}"""));
     }
 
     [Fact]
     public void Unknown_app_lifecycle_state_is_rejected()
     {
         Assert.Throws<JsonException>(() => ContractJson.Deserialize<ShellSnapshot>(
-            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"sleeping"}],"focusRequest":null}"""));
+            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"sleeping"}],"focusRequest":null,"shellOsk":false}"""));
     }
 
     [Fact]
-    public void Schema_requires_rev_screen_config_errors_apps_and_focus_request()
+    public void Schema_requires_rev_screen_config_errors_apps_focus_request_and_shell_osk()
     {
         var schema = JsonNode.Parse(ContractJson.ExportSchema())!.AsObject();
 
@@ -177,9 +193,10 @@ public class ShellSnapshotContractTests
         Assert.True(properties.ContainsKey("configErrors"));
         Assert.True(properties.ContainsKey("apps"));
         Assert.True(properties.ContainsKey("focusRequest"));
+        Assert.True(properties.ContainsKey("shellOsk"));
 
         var required = schema["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
-        Assert.Equal(["rev", "screen", "configErrors", "apps", "focusRequest"], required);
+        Assert.Equal(["rev", "screen", "configErrors", "apps", "focusRequest", "shellOsk"], required);
 
         Assert.Equal("integer", properties["rev"]!["type"]!.GetValue<string>());
         var screens = properties["screen"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
