@@ -219,7 +219,7 @@ public class OrchestratorOskTests
         Assert.Equal(3, result.Commands.Count);
         Assert.Null(result.Snapshot);
         Assert.Empty(result.Actions);
-        Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, OskReasons.Keyboard), result.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, OskReasons.Keyboard) with { Action = OskCloseAction.Keyboard }, result.Osk);
     }
 
     [Fact]
@@ -415,7 +415,7 @@ public class OrchestratorOskTests
         AssertRouting(routing, InputMode.Shell, null, PointerPolicy.Blocked);
         Assert.Equal([home], result.Actions);
         Assert.Equal(AppLifecycleState.Background, StateOf(result.Snapshot!, Netflix));
-        Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, OskReasons.Exit), result.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, OskReasons.Exit) with { Action = OskCloseAction.Home }, result.Osk);
     }
 
     [Fact]
@@ -530,7 +530,7 @@ public class OrchestratorOskTests
         Assert.Equal(3, result.Commands.Count);
         Assert.Null(result.Snapshot);
         Assert.Empty(result.Actions);
-        Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, reason), result.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, reason) with { Action = key == OskCloseKey.Back ? OskCloseAction.Back : OskCloseAction.Done }, result.Osk);
     }
 
     [Fact]

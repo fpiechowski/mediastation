@@ -326,7 +326,7 @@ public class OrchestratorOskClosingTests
         AssertHideFirst(home, pageAlive: true);
         Assert.True(IndexOf<SendPagePause>(home) > 1);
         Assert.True(IndexOf<ShowShell>(home) > 1);
-        Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, OskReasons.Exit), home.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, OskReasons.Exit) with { Action = OskCloseAction.Home }, home.Osk);
     }
 
     [Fact]

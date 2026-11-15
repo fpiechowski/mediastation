@@ -158,9 +158,7 @@ internal sealed unsafe class RawInputReader
                     return;
                 }
 
-                var decision = _target.OnHidConsumer(new HidConsumerReport(devicePath, timeMs, HidConsumerUsagePage, usage));
-                _enqueue(decision.Actions);
-                _armTimer();
+                DeliverHidUsage(devicePath, timeMs, usage);
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -168,6 +166,17 @@ internal sealed unsafe class RawInputReader
             // Zły raport nie może wywrócić pętli komunikatów ani zgubić kolejnych klawiszy.
             _report(InputHubOperations.RawInput, null);
         }
+    }
+
+    /// <summary>
+    /// The HID Consumer step of <see cref="OnRawInput"/> (ticket 8.21): hands the report to the target, queues its Actions and arms the timer. A seam so a
+    /// test can feed a usage without a device; <paramref name="timeMs"/> is on the clock shared with the hooks.
+    /// </summary>
+    internal void DeliverHidUsage(string devicePath, long timeMs, int usage)
+    {
+        var decision = _target.OnHidConsumer(new HidConsumerReport(devicePath, timeMs, HidConsumerUsagePage, usage));
+        _enqueue(decision.Actions);
+        _armTimer();
     }
 
     /// <summary>Czas <c>WM_INPUT</c> w jednostce hooka (ms od startu systemu), po zdjęciu zawinięcia 32 bitów.</summary>

@@ -59,6 +59,14 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\ClipCursorGate.cs" Link="App\ClipCursorGate.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputClock.cs" Link="App\InputClock.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\GamepadPoller.cs" Link="App\GamepadPoller.cs" />
+    <!-- The real hub for the Back-on-OSK table (ticket 8.21): its seams take hook and HID events without hardware. -->
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputHub.cs" Link="App\InputHub.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\RawInputReader.cs" Link="App\RawInputReader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\DevicePathCache.cs" Link="App\DevicePathCache.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\RawInputBody.cs" Link="App\RawInputBody.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\RawInputReport.cs" Link="App\RawInputReport.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\XInputGamepadReader.cs" Link="App\XInputGamepadReader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputTimerDelay.cs" Link="App\InputTimerDelay.cs" />
   </ItemGroup>
 
   <!--

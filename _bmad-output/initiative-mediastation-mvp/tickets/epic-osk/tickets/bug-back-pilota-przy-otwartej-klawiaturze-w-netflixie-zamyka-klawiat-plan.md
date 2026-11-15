@@ -3,19 +3,26 @@ title: 'Back pilota przy otwartej klawiaturze w Netflixie zamyka klawiaturę i c
 type: 'bugfix'
 ticket: '21'
 created: '2026-11-15'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: '742907b1f964e1b49fe5a86731ee6cade98d57e6'
 route: 'full'
 route_source: 'pinned'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      Szybki podwójny Back (dwa key-down 0xA6) zamyka klawiaturę, a drugi Back w trybie app + web idzie do strony, która może wyjść do shella; Back nie ma okna zlewania, które ma Home (HomeCoalesceMs).
+    evidence: |-
+      Nie zmierzone na żywo. InputPolicy.OnKey zlewa tylko Home (HomeCoalesceMs 250); test InputHubOskBackTests podaje całe naciśnięcie przed obsługą Orchestratora, więc wyścigu nie odtwarza. W B11 (DW-285) tego nie było: tam była jedna Action home/remote. Rozstrzygnięcie: zmiana reguły AD-8 o Back należy do Winstona.
+    location: >-
+      src/MediaStation.Core/Input/InputPolicy.cs (HomeCoalesceMs, OnKey); DW-290
+    severity: low (unverified)
 ---
 
 <intent-contract>
@@ -115,13 +122,13 @@ Tabela kodów z `tools/samples/config/input.json`. Plik na UM760 w `%LOCALAPPDAT
 Kolejność 1 → 7. Wykonane zadanie oznaczyć `[x]`.
 
 **Execution:**
-- [ ] `InputHub.cs`, `RawInputReader.cs` -- szwy bez zmiany zachowania -- AC1
-- [ ] `MediaStation.App.Tests.csproj`, `NativeMethods.txt`, `InputHubOskBackTests.cs` -- test tabeli z macierzy na stanie z zadania 1, czyli przed zmianą `OskTrace`. Asercje `action` dochodzą w zadaniu 4. Plik ma też strażnika: każdy klucz `back`/`home` w `keys` i `gamepad` pliku `input.json` ma przypadek w teście. Wynik idzie do Implementation Notes: test przechodzi, a `git diff --stat 7c4f632 -- src/` pokazuje tylko szwy (dowód kryterium 3) -- AC1, AC4
-- [ ] `OrchestratorLoopTests.cs` -- test wpisów `oskClosed` z `action` przed zmianą. Zapisać FAIL w Implementation Notes -- AC2
-- [ ] `Orchestrator.Osk.cs`, `OrchestratorLoop.cs` i istniejące oczekiwania z Code Map. Do testów z zadania 2 dochodzą asercje `action`. Mutacje, każda ma dać FAIL i wrócić: (A) Home bez `Action`; (B) `Action` przy `CloseOskAfterExit` -- AC2
-- [ ] `check-osk-netflix.ps1`, `steps-11-search.ps1`, `check-run-entries.ps1` -- według Code Map -- AC2, AC5
-- [ ] `architecture-mediastation.md`, `.memlog.md`, `deferred-work.md` -- według Code Map i Design Notes -- AC6
-- [ ] Verification -- uruchomić polecenia i zapisać wyniki w Implementation Notes -- AC3
+- [x] `InputHub.cs`, `RawInputReader.cs` -- szwy bez zmiany zachowania -- AC1
+- [x] `MediaStation.App.Tests.csproj`, `NativeMethods.txt`, `InputHubOskBackTests.cs` -- test tabeli z macierzy na stanie z zadania 1, czyli przed zmianą `OskTrace`. Asercje `action` dochodzą w zadaniu 4. Plik ma też strażnika: każdy klucz `back`/`home` w `keys` i `gamepad` pliku `input.json` ma przypadek w teście. Wynik idzie do Implementation Notes: test przechodzi, a `git diff --stat 7c4f632 -- src/` pokazuje tylko szwy (dowód kryterium 3) -- AC1, AC4
+- [x] `OrchestratorLoopTests.cs` -- test wpisów `oskClosed` z `action` przed zmianą. Zapisać FAIL w Implementation Notes -- AC2
+- [x] `Orchestrator.Osk.cs`, `OrchestratorLoop.cs` i istniejące oczekiwania z Code Map. Do testów z zadania 2 dochodzą asercje `action`. Mutacje, każda ma dać FAIL i wrócić: (A) Home bez `Action`; (B) `Action` przy `CloseOskAfterExit` -- AC2
+- [x] `check-osk-netflix.ps1`, `steps-11-search.ps1`, `check-run-entries.ps1` -- według Code Map -- AC2, AC5
+- [x] `architecture-mediastation.md`, `.memlog.md`, `deferred-work.md` -- według Code Map i Design Notes -- AC6
+- [x] Verification -- uruchomić polecenia i zapisać wyniki w Implementation Notes -- AC3
 
 **Acceptance Criteria:**
 - AC1: Given test `InputHubOskBackTests` na prawdziwych `InputHub` (szwy) i `InputPolicy` z sample `input.json` oraz prawdziwym `Orchestrator`, when biegnie każdy wiersz macierzy, then:
@@ -145,9 +152,56 @@ Kolejność 1 → 7. Wykonane zadanie oznaczyć `[x]`.
 
 ## Implementation Notes
 
+**Maszyna:** UM760 (MEDIASTATION / F7BSI / EliteMini Series), sprawdzone komendą z AGENTS.md 2026-11-15 w sesji Dev 8.21. `baseline_revision` zostaje `742907b1f964e1b49fe5a86731ee6cade98d57e6`.
+
+**Zadanie 1, szwy.** `InputHub.DeliverKeyboardHook(uint message, in KBDLLHOOKSTRUCT data)` przejął to, co callback robił po `SyncClip()` (`KeyStroke`, `OnKey`, `Enqueue`, `ArmTimer`, wynik to `Swallow`); `HookCallback` czyta strukturę i woła szew. `InputHub.DeliverHidConsumer(string, uint, int)` normalizuje czas zegarem huba i woła `RawInputReader.DeliverHidUsage(string, long, int)`, które robi to, co `OnRawInput` robił po odczycie raportu (`OnHidConsumer`, `_enqueue`, `_armTimer`). Typ `usage` to `int`, jak w `HidConsumerReport` (plan mówił `ushort`). **Odchylenie od Code Map:** `ArmTimer` przy `_window.IsNull` nie milczał, tylko wołał `KillTimer`/`SetTimer` na pustym oknie (z `SetTimer` powstałby timer wątku testu), więc dostał wczesny `return` przy braku okna. Produkcja bez zmiany: hook i Raw Input istnieją dopiero po oknie (`Run`), a po `ReleaseNativeResources` hook jest już zdjęty.
+
+**Zadanie 2, dowód kryterium 3.** `InputHubOskBackTests` (12 przypadków) przechodzi na stanie z zadania 1, przed zmianą `OskTrace`: 12/12 zielone. `git diff --stat 7c4f632 -- src/` w tym stanie: tylko `InputHub.cs` i `RawInputReader.cs` (49 dodań, 18 usunięć, same szwy i wczesny `return`). Projekt testów linkuje `InputHub.cs`, `RawInputReader.cs`, `DevicePathCache.cs`, `RawInputBody.cs`, `RawInputReport.cs`, `XInputGamepadReader.cs` i `InputTimerDelay.cs`; do `NativeMethods.txt` doszło 22 symboli (okno, Raw Input, XInput, `KBDLLHOOKSTRUCT_FLAGS`). Rig: prawdziwy `InputHub` bez `Start()` (bez okna i hooków), `InputPolicy` z `tools/samples/config/input.json` przez `ConfigValidation.Validate`, prawdziwy `Orchestrator` z `netflix` w `Foreground` i otwartą OSK (`PageTextFocusReported`). Pętla testu robi to, co produkcyjna: stosuje `SetInputRouting` do `InputRoutingState`, odpowiada `PagePauseAnswered` na `SendPagePause` i, dla `SendOskAction` z Back, symuluje jedyną regułę panelu (Back zamyka pokaz: `OskCloseRequested{Back}`); osobny test pokazuje Back, którego panel nie zamienia w zamknięcie (rząd wariantów). Pad nie idzie przez hub (jego odpytywanie wymaga okna): `InputPolicy.OnGamepad`, a Actions do kolejki huba, jak w macierzy. Strażnik `Every_back_and_home_code_of_input_json_has_a_case` czyta klucze `back`/`home` z `devices[].keys`, `gamepad` i `gamepadHome` pliku i porównuje je z listą pokrytych kodów (0xA6, 0xAC, 0x1B, 0x24, `pad:b`, `pad:gamepadHome`).
+
+**Zadanie 3, FAIL przed zmianą.** `OrchestratorLoopTests.Osk_closed_entries_name_the_closing_action_and_a_back_does_not_show_the_shell` na stanie bez `action`: `KeyNotFoundException: The given key 'action' was not present in the dictionary` przy pierwszej asercji `back["action"]` (reason `back` przeszedł, więc rig działa). Test prowadzi jedną pętlę przez Back, „Gotowe”, `Keyboard`, `textFocusLost`, Home i `ProcessExited`; przy Back sprawdza brak `windowCommand ShowShell` i brak nowego `appStateChanged`.
+
+**Zadanie 4, `action`.** `OskCloseAction` (`Back`, `Home`, `Keyboard`, `Done`) i właściwość `init` `OskTrace.Action`; `CloseOsk(reason, restoreRouting, OskCloseAction? action = null)`; ustawiają ją Home, `Keyboard` i `OskCloseRequested` (Back, Done). `CloseOskAfterExit` i `textFocusLost` bez `Action`. `LogOsk` pisze `data["action"]` małymi literami. Oczekiwania z `with { Action = … }` i nic więcej: `OrchestratorOskTests` (`Keyboard`, Home, teoria Back/Done) i `OrchestratorOskClosingTests` (Home); test `Osk_trace_has_no_text_property_besides_reason_and_app_id` i `LogActionSinkTests` bez zmian i zielone. Mutacje: **(A)** Home bez `Action` daje 3 FAIL (`Home_in_osk_over_web_app_hides_first_then_leaves_the_app_with_one_routing`, `Home_closes_with_hide_osk_then_page_osk_before_the_pause_and_the_window_commands`, nowy test pętli); **(B)** `Action = Home` w `CloseOskAfterExit` daje FAIL w co najmniej 10 testach (m.in. `Every_exit_hides_the_keyboard_first_and_leaves_the_routing_to_the_exit` i `Every_exit_orders_hide_osk_then_page_osk_before_everything_else` dla `cdpLost`, `processExited`, `versionRejected`, `resumed`, oba `Switch_from_outside_*`). Obie cofnięte, kod bez mutacji.
+
+**Zadanie 5, kontrole.** `Wait-OskClosed` dostaje `-Action` (domyślnie `back`→`back`, `done`→`done`, `keyboard`→`keyboard`; przy `exit` pusty znaczy „bez pola `action`”); krok 6 (Home) podaje `home`. Nowa funkcja `Assert-NoShellAfterBack` czeka 1,5 s po `oskClosed` i szuka w następnych wpisach `windowCommand ShowShell` i `appStateChanged` aplikacji `foreground>background`; woła ją `Wait-OskClosed` po każdym Back (dotyczy też kroków kursora). `Close-OskByBack` w `steps-11-search.ps1` sprawdza `action back`. `check-run-entries.ps1`: przypadek `leaks-oskClosed-with-an-action-name-is-not-a-panel-key`, wynik `shows=1 action=0 applied=0 other=0 fields=0 marker=False`. Opis kroków 5 i 6 na górze `check-osk-netflix.ps1` ma zdanie o tym. Żywe kontrole biegną w etapie E2E, tu tylko parsowanie i testy sondy.
+
+**Zadanie 6, dokumenty.** AD-8 (ślad logu OSK) i AD-13 (wpis `action` panelu) ze znacznikiem `[ticket 8.21, 2026-11-15 (auto)]`, wpis `event` w `.memlog.md`, `Update` w DW-285 (dowód z logu, hipoteza (a), punkt odbioru) i nowy DW-290 (Back bez okna zlewania, severity low (unverified), owner Winston).
+
+**Zadanie 7, weryfikacja (UM760).**
+- `dotnet build MediaStation.slnx -c Release`: kod 0, 0 ostrzeżeń, 0 błędów.
+- `dotnet test MediaStation.slnx`: pierwszy przebieg 3852/3854; padły `ForegroundTextSinkNotepadTests.The_foreground_gate_accepts_a_child_of_the_target_and_rejects_zero_and_a_closed_window` (20,9 s) i `ForegroundTextSinkNotepadTests.Polish_letters_a_space_and_one_erase_land_in_a_real_notepad_and_the_hook_gives_no_action` (24,8 s), oba z prawdziwym Notatnikiem w przebiegu równoległym z `MediaStation.Core.Tests`. Trzy powtórzenia samej klasy `ForegroundTextSinkNotepadTests`: 5/5, 5/5, 5/5. Cały `MediaStation.App.Tests`: 104/104. Drugi pełny przebieg `MediaStation.slnx`: 3854/3854, kod 0. Te testy nie dotykają zmienionego kodu (bramka foreground i wpisywanie do Notatnika), więc to niestabilność pod obciążeniem, nie skutek zmiany; zapisane jako obserwacja, bez DW.
+- `tools/check-run-entries.ps1` i `tools/check-checks-module.ps1`: kod 0 w `powershell` i w `pwsh`.
+- Parser AST `tools/check-osk-netflix.ps1` i `tools/check-netflix-dpad/steps-11-search.ps1`: 0 błędów w `powershell` i w `pwsh`.
+- `git diff --stat 742907b -- web/`: puste, więc kontrola pauzy nie biegnie (DW-166, DW-230).
+- Audyt macierzy: wiersze z OSK nad `netflix` mają testy w `InputHubOskBackTests` (Back: `remote-0xA6+consumer-0x0224`, `remote-0xA6-no-consumer`, `keyboard-0x1B`, `pad-b`; autorepeat: `remote-0xA6-autorepeat` i `A_remote_back_key_held_down_gives_one_close_and_no_action_from_autorepeat`; Home: `remote-0xAC+consumer-0x0223`, `keyboard-0x24`, `pad-gamepadHome`; sam Consumer 0x0223: `Consumer_home_alone_gives_no_action_and_leaves_the_keyboard_open`). Wiersze `Keyboard`/„Gotowe” pokrywają `OrchestratorOskTests` (teoria Back/Done, `Keyboard`) i test pętli; `textFocusLost` i siatka `CloseOskAfterExit`: `OrchestratorOskClosingTests` (`Action` `null`) i test pętli (`textFocusLost`, `ProcessExited`). Wszystkie uruchomione i zielone w pełnym przebiegu.
+- E2E (fp-e2e): nie biegło w tym etapie (aplikacja, `check-osk-netflix.ps1`, `check-netflix-dpad.ps1`).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-15 — Review pass
+- verdicts: 20 findings — high 0, medium 5, low 9, false 6, maybe-false 0
+- findings:
+  - `[low]` `[defer]` Blind: tabela nie odtwarza wyścigu dwóch Back (DW-290), bo `Rig.Feed` dostarcza całe naciśnięcie przed `Pump` — prawdziwe, ale to znany wpis DW-290 (Back bez okna zlewania, owner Winston, zmiana reguły AD-8 poza zakresem); liczbę Action przy autorepeat sprawdza przypadek `remote-0xA6-autorepeat` teorii (`Assert.Single(actions)`), więc część o autorepeat jest `false`; trafia do `deferred`.
+  - `[medium]` `[patch]` Blind: strażnik `Every_back_and_home_code_of_input_json_has_a_case` porównuje `input.json` z ręczną listą `CoveredCodes`, a nie z przypadkami — usunięty przypadek nie wywala strażnika. Poprawka: jedna mapa przypadek→kod (`BackCaseCodes`, `HomeCaseCodes`) zasila teorie i strażnika, a strażnik sprawdza też liczbę przypadków.
+  - `[low]` `[reject]` Blind: strażnik czyta tylko `tools/samples/config/input.json`, nie plik wdrożony na UM760 — plan zapisuje, że plik w `%LOCALAPPDATA%\MediaStation\config` ma tę samą treść, a kod kafelka `0xA6`→`home` nie istnieje w żadnym z nich; łatanie wymagałoby czytania konfiguracji użytkownika w teście.
+  - `[false]` `[reject]` Blind: nowe pole tylko powtarza to, co log już pokazał, brak opt-in śladu surowego zdarzenia — `TracingInputTarget` (`MS_INPUT_TRACE=1`) milczy w trybie `osk` z założenia AD-13, więc nie złapałby tego zdarzenia, a ticket prosi o rodzaj Action w `oskClosed`, nie o ślad klawisza.
+  - `[low]` `[reject]` Blind: DW-285 `Update` powołuje się na wiersz logu, którego nie ma w repo — `Update` podaje numer wiersza, czas, treść Action i następujące wpisy; kopiowanie logu do repo to dane użytkownika (R7), nie warto.
+  - `[low]` `[patch]` Blind: DW-290 ma `low (unverified)`, brak wyzwalacza i punktu odbioru dla dwóch szybkich Back — severity zostaje (decyzja 4 planu), do `reason` dopisany punkt odbioru z dwoma szybkimi Back i oczekiwanym logiem.
+  - `[low]` `[patch]` Blind: asercje negatywne testu pętli bez czekania mogą przejść pustą — krok Back kończy się routingiem `app`, a `ShowShell` mógłby wyjść tylko z późniejszego kroku; na końcu testu doszła asercja na cały przebieg (po wszystkich krokach: `ShowShell` tylko z Home i wyjścia procesu, jedno `foreground>background`).
+  - `[false]` `[reject]` Blind: `Assert-NoShellAfterBack` ma nieokreślone `$AppId`, liczy wpisy od początku logu i porównuje `-eq` — `$AppId` jest zdefiniowane w `check-osk-netflix.ps1:119` w zakresie skryptu, `Get-Count` i `Get-RunEntries -ProcessId` liczą wpisy tego samego przebiegu (ten sam strumień), a `-eq` vs `-ceq` na `appId` jest bez skutku; 1,5 s snu na każdy Back to koszt wymagany przez plan (AC5).
+  - `[false]` `[reject]` Blind: ostrzejszy kontrakt `Wait-OskClosed` fałszywie czerwieni inne wywołania z `exit` — jedyne wywołanie z `-Reason 'exit'` to krok 6 (Home), który dostał `-Action 'home'` (grep po pliku).
+  - `[medium]` `[patch]` Blind: `check-netflix-dpad/steps-11-search.ps1` sprawdza `action back`, ale nie brak `ShowShell` po Back, a AC5 tego wymaga w obu kontrolach — `Close-OskByBack` szuka teraz po zamknięciu `windowCommand ShowShell` i `appStateChanged` `foreground>background`.
+  - `[false]` `[reject]` Blind: produkcja zmieniona pod testy (`ArmTimer`, sprzężenie projektu testów, `Dispose` bez `Start`, pad poza hubem) — wczesny `return` w `ArmTimer` jest opisany w Implementation Notes i nie zmienia produkcji (okno istnieje przed hookiem); `Dispose` bez `Start` kończy się na `!_started` i biegnie w każdym teście; pad idzie przez `InputPolicy.OnGamepad` zgodnie z macierzą planu.
+  - `[low]` `[patch]` Blind: `OskCloseAction` opiera się na konwencji (parametr opcjonalny, `ToLowerInvariant`), doc zbitka — doc enuma poprawiony; parametr opcjonalny to świadomy wybór dla `textFocusLost` i siatki, a cztery napisy przypina test pętli.
+  - `[low]` `[patch]` Edge: `WindowOskPort` prosi o zamknięcie `OskCloseKey.Back` także po nieudanym pokazaniu okna, więc `action=back` nie zawsze oznacza klawisz — `reason` już dziś miał to samo znaczenie; doc `OskCloseAction.Back` mówi o tym wprost.
+  - `[medium]` `[patch]` Edge: strażnik porównuje `input.json` z ręczną tablicą, nie z przypadkami — ten sam korzeń co drugi wiersz, ta sama poprawka.
+  - `[medium]` `[patch]` Edge: `Close-OskByBack` nie sprawdza braku `ShowShell` po Back — ten sam korzeń co wiersz o `check-netflix-dpad`, ta sama poprawka.
+  - `[low]` `[reject]` Edge: jawne odwzorowanie `switch` zamiast `ToString().ToLowerInvariant()` — zmiana nazwy członka enuma wywali test pętli, który pinuje wszystkie cztery napisy; dodatkowy kod bez nowej ochrony.
+  - `[medium]` `[patch]` Verification-gap: strażnik nie wiąże list przypadków z kodami — ten sam korzeń co drugi wiersz, ta sama poprawka.
+  - `[false]` `[reject]` Intent: kryteria 3 i 4 każą testowi przechodzić na `7c4f632`, a nowy test się tam nie skompiluje — szwy są jedyną zmianą w `src/` poza polem logu; plan (decyzja 2 i zadanie 2) zapisuje dowód jako przejście testu na stanie z samymi szwami, a `git diff --stat 7c4f632 -- src/` w tym stanie pokazuje tylko `InputHub.cs` i `RawInputReader.cs`.
+  - `[false]` `[reject]` Intent: oczekiwanie leży na sprzęcie (przycisk pilota), a test na modelu programowym — plan wprost zostawia kod przycisku (hipoteza (a)) następnemu odbiorowi UM760 (decyzja 5, kryterium 3 ticketu); kontrola na żywo wstrzykuje `source=keyboard`.
+  - `[low]` `[defer]` Intent: szybki podwójny Back (hipoteza (b)) nie ma przypadku — to samo co pierwszy wiersz: DW-290, Winston; w B11 tego nie było.
 
 ## Design Notes
 
@@ -189,3 +243,32 @@ Etap planowania (2026-11-15): status `ready-for-dev` (halt after planning). Masz
 - zapis w AD-8 i AD-13 („Zmiana AD w budowie”), `Update` DW-285 oraz nowy DW-290 (Back bez okna zlewania, właściciel Winston).
 
 Bez zmian `web/`, więc kontrola pauzy nie biegnie. Ten etap nie biegł na żywo i nie zmienił kodu. `followup_review_recommended: false` (decyzja 6); niezależny przegląd z Notes ticketu zleca Ticket lead.
+
+### Etap budowy (Dev 8.21, 2026-11-15, UM760 (MEDIASTATION / F7BSI / EliteMini Series))
+
+Status: `built`. Przegląd `thorough` (cztery soczewki: Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment) wykonany w tej sesji; niezależny przegląd w osobnej sesji z Notes ticketu zleca Ticket lead.
+
+**Zmiana.** Ticket rozstrzygnięty według kryterium 3 (bez zmiany zachowania Back i Home) plus kryteria 2 i 4:
+- `oskClosed` niesie `action` (`back`, `home`, `keyboard`, `done`; brak przy `textFocusLost` i wyjściu bez Home);
+- test `InputHubOskBackTests` jedzie przez prawdziwy `InputHub` (szwy), `InputPolicy` z `input.json` i `Orchestrator` dla każdego kodu `back` i `home` (0xA6, 0xAC, 0x1B, 0x24, pad `b`, `gamepadHome`) i przechodzi też na stanie z samymi szwami;
+- kontrole `check-osk-netflix.ps1` i `check-netflix-dpad` sprawdzają `action` i brak `ShowShell` po Back;
+- AD-8, AD-13, `.memlog.md`, DW-285 `Update` (przyczyna: jedna Action `home`/`remote`, hipoteza (a)) i nowy DW-290.
+
+**Pliki.**
+- `src/MediaStation.App/Platform/Input/InputHub.cs`, `RawInputReader.cs`: szwy `DeliverKeyboardHook`, `DeliverHidConsumer`, `DeliverHidUsage`, wczesny `return` w `ArmTimer` bez okna.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Osk.cs`: `OskCloseAction`, `OskTrace.Action`, `CloseOsk` z akcją.
+- `src/MediaStation.App/Orchestrator/OrchestratorLoop.cs`: `action` w wpisie `oskClosed`.
+- `tests/MediaStation.App.Tests/` (`InputHubOskBackTests.cs`, `MediaStation.App.Tests.csproj`, `NativeMethods.txt`), `tests/MediaStation.Core.Tests/` (`OrchestratorLoopTests.cs`, `OrchestratorOskTests.cs`, `OrchestratorOskClosingTests.cs`).
+- `tools/check-osk-netflix.ps1`, `tools/check-netflix-dpad/steps-11-search.ps1`, `tools/check-run-entries.ps1`.
+- `architecture-mediastation.md`, `.memlog.md`, `deferred-work.md`.
+
+**Przegląd (20 findings: medium 5, low 9, false 6).**
+- Patche (5 wpisów po zgrupowaniu): strażnik wiązany z przypadkami (3 soczewki), brak `ShowShell` po Back w `check-netflix-dpad` (2 soczewki), asercja na cały przebieg w teście pętli, punkt odbioru w DW-290, doc `OskCloseAction` (w tym Back z portu OSK).
+- Odroczone: szybki podwójny Back (DW-290, `deferred` we frontmatterze).
+- Odrzucone: wszystkie wiersze `reject` w Review Triage Log, każdy z powodem.
+
+**Weryfikacja (UM760, po poprawkach przeglądu).** `dotnet build MediaStation.slnx -c Release`: kod 0, 0 ostrzeżeń. `dotnet test MediaStation.slnx`: 3854/3854 (pierwszy przebieg przed przeglądem 3852/3854 z dwiema niestabilnymi próbami z prawdziwym Notatnikiem w `ForegroundTextSinkNotepadTests`, 3x5/5 w izolacji, dalsze dwa pełne przebiegi zielone). `check-run-entries.ps1`, `check-checks-module.ps1`: kod 0; parser AST obu zmienionych skryptów: 0 błędów w `powershell` i `pwsh`; `git diff --stat 742907b -- web/`: puste. Mutacje A i B padają, test pętli padał przed zmianą (Implementation Notes). Żywe kontrole (E2E) nie biegły.
+
+**`followup_review_recommended: true`.** Dwa wpisy `medium` zostały załatane. Niezweryfikowane ryzyko: poprawka przeglądu w `Close-OskByBack` (`check-netflix-dpad/steps-11-search.ps1`) i `Assert-NoShellAfterBack` (`check-osk-netflix.ps1`) szukają `ShowShell` i `foreground>background` po zamknięciu liczonym porządkowo w logu przebiegu; biegły tylko testy parsera i `check-run-entries`, żywo dopiero w etapie E2E.
+
+**Ryzyka resztkowe.** Przyczyna B11 (kod przycisku Back pilota, hipoteza (a)) zostaje do odbioru UM760 (DW-285 `Update`); gałąź `source=remote` na żywo nie biegnie, bo kontrola wstrzykuje `source=keyboard`, pokrywa ją `InputHubOskBackTests`. Dwa testy `ForegroundTextSinkNotepadTests` wolniejsze pod obciążeniem (przebieg równoległy z `MediaStation.Core.Tests`).

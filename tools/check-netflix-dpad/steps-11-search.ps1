@@ -73,8 +73,24 @@ function Close-OskByBack {
     if (-not (Wait-For -Seconds 4 -Condition { (Get-Count -App $App -Msg 'oskClosed') -gt $closedBefore })) { Problem "${Step}: no oskClosed within 4 s of Back"; return }
     $last = @(Get-RunEntries -ProcessId $App.Id -Msg 'oskClosed' | Select-Object -Skip $closedBefore)[0]
     if ([string]$last.data.reason -cne 'back') { Problem "${Step}: oskClosed reason $($last.data.reason), expected back" }
+    # Ticket 8.21 (DW-285): the entry names what closed the keyboard.
+    if ([string]$last.data.action -cne 'back') { Problem "${Step}: oskClosed action $($last.data.action), expected back" }
     if (-not (Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $App.Id -Msg 'pageOskDelivered' | Select-Object -Skip $deliveredBefore | Where-Object { $_.data.active -eq $false }).Count -ge 1 })) { Problem "${Step}: no pageOskDelivered {active: false} within 4 s" }
     Start-Sleep -Milliseconds 1000
+    # Ticket 8.21 (DW-285): a Back that closes the keyboard leaves the app in the foreground, so nothing that follows the close shows the shell or sends the app to the background.
+    $entries = @(Get-RunEntries -ProcessId $App.Id)
+    $seen = 0
+    $from = -1
+    for ($i = 0; $i -lt $entries.Count; $i++) {
+        if ($entries[$i].msg -ceq 'oskClosed') {
+            $seen++
+            if ($seen -eq $closedBefore + 1) { $from = $i; break }
+        }
+    }
+    if ($from -lt 0) { Problem "${Step}: the oskClosed to look after was not found in the log"; return }
+    $after = @($entries | Select-Object -Skip ($from + 1))
+    if (@($after | Where-Object { $_.msg -ceq 'windowCommand' -and [string]$_.data.type -ceq 'ShowShell' }).Count -gt 0) { Problem "${Step}: ShowShell after Back: Back took the app to the shell" }
+    if (@($after | Where-Object { $_.msg -ceq 'appStateChanged' -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'foreground>background' }).Count -gt 0) { Problem "${Step}: the app went foreground>background after Back" }
 }
 
 function Walk-RingToField {

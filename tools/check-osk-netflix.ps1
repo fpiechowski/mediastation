@@ -53,8 +53,9 @@
          of what was typed and nothing more is lost 1 s after the key-up (`ok-hold-delete`); the Polish letter of step 4b is not affected.
       3-4c also count the `pageTextFocusHandled` entries that end a field (ticket 8.8, DW-227: with the keyboard open each one closes it): none may arrive while
          the keyboard types or deletes, or the run is blocked with that measurement.
-      5. Back closes it (`oskClosed back`, `osk{false}` delivered, window hidden, field blurred).
-      6. M6: Home 3 times with the panel open: the shell on top, `oskClosed exit`, `osk{false}` delivered, the window hidden; OK on the tile brings the page
+      5. Back closes it (`oskClosed back` with `action back`, `osk{false}` delivered, window hidden, field blurred; ticket 8.21: and no `ShowShell` or
+         foreground>background of the app within 1.5 s of it, here and after every other Back of the check).
+      6. M6: Home 3 times with the panel open: the shell on top, `oskClosed exit` with `action home` (ticket 8.21), `osk{false}` delivered, the window hidden; OK on the tile brings the page
          back with the foreground on Edge, and the way back to the field and OK opens it again.
       6b. a new document with the keyboard open (ticket 8.8, DW-112 part two): the same address is opened again, the host sends `osk{active:true}` to the new
          document (a second `pageOskDelivered {active: true}`), the keyboard stays open and the field is `input-active` (the check focuses the field when the late
@@ -566,15 +567,46 @@ function Assert-M2 {
 }
 
 function Wait-OskClosed {
-    # `oskClosed` with this reason, `osk{false}` delivered by the host, the window hidden.
-    param([int]$ClosedBefore, [int]$DeliveredBefore, [string]$Reason, [string]$Step)
+    # `oskClosed` with this reason and this `action` (ticket 8.21, DW-285), `osk{false}` delivered by the host, the window hidden. The action is what closed the
+    # keyboard: it follows the reason for back, done and keyboard; a Home (reason exit) is named by the caller as 'home'; an empty action with reason exit means
+    # no Action closed it, so the entry has no `action` field. After a Back no `ShowShell` and no foreground>background of the app may follow the close for 1.5 s.
+    param([int]$ClosedBefore, [int]$DeliveredBefore, [string]$Reason, [string]$Step, [string]$Action = '')
+    if ($Action.Length -eq 0 -and $Reason -cin @('back', 'done', 'keyboard')) { $Action = $Reason }
     $closed = Wait-For -Seconds 4 -Condition { (Get-Count -App $app -Msg 'oskClosed') -gt $ClosedBefore }
     if (-not $closed) { Problem "${Step}: no oskClosed within 4 s"; return }
     $last = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskClosed' | Select-Object -Skip $ClosedBefore)[0]
     if ([string]$last.data.reason -cne $Reason) { Problem "${Step}: oskClosed reason $($last.data.reason), expected $Reason" }
+    $hasAction = $null -ne $last.data.PSObject.Properties['action']
+    if ($Action.Length -gt 0) {
+        if (-not $hasAction -or [string]$last.data.action -cne $Action) { Problem "${Step}: oskClosed action $(if ($hasAction) { $last.data.action } else { '(none)' }), expected $Action" }
+    }
+    elseif ($hasAction) { Problem "${Step}: oskClosed has action $($last.data.action) though no Action closed the keyboard" }
+    if ($Reason -ceq 'back') { Assert-NoShellAfterBack -ClosedBefore $ClosedBefore -Step $Step }
     $told = Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'pageOskDelivered' | Select-Object -Skip $DeliveredBefore | Where-Object { $_.data.active -eq $false }).Count -ge 1 }
     if (-not $told) { Problem "${Step}: no pageOskDelivered {active: false} within 4 s" }
     if (-not (Wait-For -Seconds 3 -Condition { -not (Get-WindowVisible) })) { Problem "${Step}: the keyboard window is still visible 3 s after oskClosed" }
+}
+
+function Assert-NoShellAfterBack {
+    # Ticket 8.21 (DW-285): a Back that closes the keyboard leaves the app in the foreground. Waits 1.5 s after the `oskClosed` that is number ClosedBefore + 1, then
+    # looks at the entries that follow it: no `windowCommand ShowShell` and no `appStateChanged` foreground>background of the app under test.
+    param([int]$ClosedBefore, [string]$Step)
+    Start-Sleep -Milliseconds 1500
+    $entries = @(Get-RunEntries -ProcessId $app.Id)
+    $seen = 0
+    $from = -1
+    for ($i = 0; $i -lt $entries.Count; $i++) {
+        if ($entries[$i].msg -ceq 'oskClosed') {
+            $seen++
+            if ($seen -eq $ClosedBefore + 1) { $from = $i; break }
+        }
+    }
+    if ($from -lt 0) { Problem "${Step}: the oskClosed to look after was not found in the log"; return }
+    $after = @($entries | Select-Object -Skip ($from + 1))
+    $shell = @($after | Where-Object { $_.msg -ceq 'windowCommand' -and [string]$_.data.type -ceq 'ShowShell' })
+    if ($shell.Count -gt 0) { Problem "${Step}: ShowShell after Back ($($shell.Count) windowCommand entries): Back took the app to the shell" }
+    $left = @($after | Where-Object { $_.msg -ceq 'appStateChanged' -and $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'foreground>background' })
+    if ($left.Count -gt 0) { Problem "${Step}: $AppId went foreground>background after Back" }
 }
 
 function Invoke-PerMonitor {
@@ -1264,7 +1296,7 @@ try {
         $changesBefore = Get-Count -App $app -Msg 'appStateChanged'
         Note "injected home, $label"
         Send-Key -Vk $vks['home']
-        Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'exit' -Step $label
+        Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'exit' -Action 'home' -Step $label
         $shellFront = Wait-For -Seconds 6 -Condition { (Get-Foreground).hwnd -eq $shell.ToInt64() }
         if (-not $shellFront) { Problem "${label}: the shell is not on top within 6 s of Home: $((Get-Foreground) | ConvertTo-Json -Compress)" }
         Save-Evidence -Stage "home-$round-shell" -Window $window
