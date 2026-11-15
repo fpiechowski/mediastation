@@ -3,7 +3,7 @@ title: 'Kursor w dolnych rogach okna klawiatury, poza zaokrąglonym regionem, ur
 type: 'bugfix'
 ticket: '22'
 created: '2026-11-15'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '048c09e7d06b5d06401b4d3ca5cf31f32ef98a71'
 route: 'full'
 route_source: 'pinned'
@@ -193,6 +193,18 @@ Etap Dev 8.22 (2026-11-15, sesja Dev 8.22). Maszyna: UM760 (płyta F7BSI, model 
 
 **Gałęzie, których na żywo nie ma (do zapisania w E2E):** wcięcie `0` (brak regionu, inna skala, region spóźniony) pokrywa AC4 w `dotnet test`; ruch pilota `source=remote`; podgląd przy rogu bez karty (`previewBranchLive false`).
 
+### Próba 2 (Dev 8.22 #2, 2026-11-15): poprawka kontroli po E2E próba 1
+
+Maszyna: UM760 (z komendy AGENTS.md w sesji Plan 8.22; ta sama maszyna). HEAD przy starcie `32d8ffc`. Naprawa wady kontroli z `## E2E checks` / Attempt 1 (krok 6c, DW-243). Kod aplikacji bez zmian.
+
+- `tools/MediaStation.Checks.psm1`: nowe `Get-MaxClipInset` (promień panelu 22 z 1696 szerokości, w górę) i `Test-ClipInsetOfWindow` (clip leży w oknie z jednym równym wcięciem `-MinInset..-MaxInset`; `-MinInset 0` domyślnie bierze też sam prostokąt okna, `1` wymaga clipu wciągniętego). Reguła ta sama co w aplikacji: prostokąt okna zwężony o wcięcie.
+- `tools/check-osk-netflix.ps1`: krok 6c pytał `GetClipCursor` o równość z pełnym prostokątem okna (`$foreignRect`) w dwóch miejscach: „clip nadal na oknie przy obcym oknie na wierzchu” (`$clipHeld`, `0..promień`) i „clip wrócił” (`$clipReturned`, `1..promień`, bo wrócić ma clip wciągnięty, nie ten sprzed 8.22). Oba idą teraz przez `Test-ClipInsetOfWindow`; rekordy `foreign-window-clip` i `foreign-window-clip-back` mają `inset`, `insets`, `maxInset`. Krok 4.1 używa tej samej funkcji z `-MinInset 1` (jedno źródło reguły).
+- Przegląd innych porównań clipu z oknem w `tools/check-*` i `tools/*`: w `check-osk-netflix.ps1` 4.5 (`clipRestored`, l. ~1059) i 4.6 porównują z clipem zmierzonym w 4.1 (`$clipRect`), nie z oknem; l. ~1050 sprawdza zdjęcie clipu, krok 7 (`$cornerClip`) czyta clip do rogów. Żaden inny skrypt `check-*` nie woła `GetClipCursor`; `tools/osk-overlay-probe/run.mjs` to sonda spoza `check-*` (poza zakresem). `check-netflix-dpad.ps1` nietknięty (could-not-run to stan konta).
+- Autotesty `tools/check-run-entries.ps1`: 10 nowych przypadków `clip-*` (wcięcie 13, 0, maksymalne, o jeden za duże, nierówne, tylko prawy bok, cały ekran przy obcym oknie, szerszy niż okno, `-MinInset 1` dla okna i dla wcięcia 13) i 3 `clip-max-inset-*`; `tools/check-checks-module.ps1`: obie funkcje na liście `$moved` (jedno źródło w module).
+- Decyzja (2026-11-15 (auto)): przegląd próby 2 obejmuje tylko różnicę tej próby (`git diff HEAD -- tools`); kod z próby 1 przeszedł pełny przegląd i jego wiersze zostają w logu.
+
+**Weryfikacja próby 2 (UM760):** `tools/check-run-entries.ps1` i `tools/check-checks-module.ps1` kod 0 w `powershell` i w `pwsh`; parser AST `check-osk-netflix.ps1` 0 błędów w obu; `git diff --stat 048c09e -- web/` puste. `dotnet build` i `dotnet test` nie biegły ponownie: zmiany tylko w `tools/`, kod aplikacji i testów jak w `2f32878`. E2E (`check-osk-netflix.ps1`, `check-netflix-dpad.ps1`) powtarza `fp-e2e` na końcowym HEAD, bo zmieniły się `tools/check-*`.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -227,6 +239,26 @@ Etap Dev 8.22 (2026-11-15, sesja Dev 8.22). Maszyna: UM760 (płyta F7BSI, model 
   - `[false]` `[reject]` Intent: kursor w paśmie `d` przy otwarciu jest wciągany do clipu, co dotyka granicy „położenie kursora przy otwarciu” — to skutek clipu (najwyżej 13 px), nie nowa reguła; wiersz macierzy i decyzja 4 planu, DW-287 nierozstrzygnięte.
   - `[false]` `[reject]` Intent: zwężony pas nieosiągalny dla kursora — pas to margines panelu o szerokości najwyżej promienia, 36 DIP marginesu bez klawiszy; plan decyzja 1.
   - `[false]` `[reject]` Intent: przyczyna zapisana jako ustalona, choć wpis mówi „nie rozstrzygnięty” — test obwodu pokazuje 336 pikseli clipu bez okna pod nimi na stanie sprzed zmiany, a odbiór B23 na UM760 zostaje otwarty w DW-288.
+
+### 2026-11-15 — Review pass (próba 2, różnica `tools/` po E2E próba 1)
+- verdicts: 16 findings — high 0, medium 0, low 14, false 2, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind: krok 4.1 ma własną kopię arytmetyki wcięcia obok `Test-ClipInsetOfWindow` — 4.1 woła teraz funkcję z `-MinInset 1`, jedno źródło reguły.
+  - `[low]` `[patch]` Blind: 4.1 wymaga wcięcia ≥ 1, a 6c przyjmuje 0..max bez uzasadnienia — dodany `-MinInset`; 6c „clip wrócił” używa `-MinInset 1` (komentarz w kodzie), „nadal na oknie” zostaje 0..max (clip sprzed 8.22 też trzyma mysz na oknie).
+  - `[low]` `[patch]` Blind: rekordy 6c mają tylko `inset`, bez `insets` — dopisane `insets` w obu rekordach.
+  - `[low]` `[patch]` Blind: luki w autotestach — dodany przypadek tylko prawego boku i dwa przypadki `-MinInset 1`; `$null`, ujemne `MaxInset` i puste prostokąty odrzucone (`Get-SystemClip` zawsze oddaje strukturę RECT, wywołanie z `$null` nie występuje).
+  - `[low]` `[reject]` Blind: brak testu, że 6c woła `Test-ClipInsetOfWindow`, a nie starą równość — nowy test wymagałby parsowania AST skryptu na jedno wywołanie; ryzyko powrotu starej równości łapie żywy przebieg E2E (próba 1 pokazała dokładnie ten błąd).
+  - `[low]` `[reject]` Blind: stare `$clipHeld` i `$clipReturned` mogły dawać fałszywy zielony/czerwony — dotyczy historii przebiegów sprzed 8.22, a tylko `$clipHeld` mogło przejść bez prawdy; od 8.22 obie mają pomiar, zapis w `## E2E checks` próba 1 wskazuje przyczynę.
+  - `[low]` `[reject]` Blind: nazwa `Rc` i stałe 22/1696 w funkcji — `Rc` jest lokalne w skrypcie autotestów (inne `R` kolidowało z aliasem `r`), stałe to token DESIGN zapisany w planie i kontroli 4.1 od próby 1.
+  - `[false]` `[reject]` Blind: `$foreignMaxInset` zestarzeje się przy zmianie panelu lub monitora — mierzone w tym samym kroku co `$foreignRect`, a panel w kroku 6c się nie zmienia.
+  - `[false]` `[reject]` Edge: `$null` w `-Clip` lub `-Rect` przerwie 6c — `Get-SystemClip` i `Get-PanelPoints` zawsze oddają obiekt; przy błędzie `GetClipCursor` oddany RECT zer daje `onWindow` false i `Problem`, nie wyjątek.
+  - `[low]` `[patch]` Edge: 0..max przepuszcza clip wrócony jako cały prostokąt okna — to samo co drugi wiersz Blind: `-MinInset 1` dla „clip wrócił”.
+  - `[low]` `[reject]` Edge: zerowa szerokość panelu daje `MaxInset` 0 i mylący komunikat — okno bez rozmiaru wywala wcześniejsze kroki (`Get-PanelPoints`, `Assert-OskShown`) z własną przyczyną; guard to nowa gałąź.
+  - `[low]` `[reject]` Edge: usunięta ścisła równość, wymagać wcięcia równego 4.1 — wcięcie zależy od pomiaru regionu przy rzędzie wariantów; ścisła równość wiązałaby 6c z pomiarem, który sprawdza 4.1 (`cornersOnKeyboard`, `insetOk`).
+  - `[low]` `[patch]` Intent: tolerancja 0..max w 6c a AC „wcięcie 1..ceil(r)” — jak wiersz 2 Blind (`-MinInset 1` przy powrocie clipu).
+  - `[low]` `[patch]` Intent: sweep po innych porównaniach clipu z oknem bez zapisanego powodu — zapis w Implementation Notes (próba 2): 4.5, 4.6, l. ~1050, krok 7 i sonda `osk-overlay-probe` poza `check-*`.
+  - `[low]` `[reject]` Intent: oczekiwania intencji leżą na żywo, a różnica zmienia skrypty i autotesty na prostokątach — próba 2 jest naprawą wady kontroli; E2E powtarza `fp-e2e` na końcowym HEAD (wymóg briefu).
+  - `[low]` `[reject]` Intent: `Get-MaxClipInset` to stały stosunek, nie region — 4.1 sprawdza `cornersOnKeyboard` na prawdziwym oknie, górna granica 22/1696 jest z AC2.
 
 ## Design Notes
 
@@ -293,6 +325,18 @@ Ryzyko podniesione z `medium` do `high` (decyzja 5). Bez zmian `web/`, więc kon
 - Wcięcie `0` (brak regionu, inna skala w trakcie sesji, region spóźniony, błąd GDI) przywraca stary skutek (hover w rogach); siatką jest reguła 8.18, ryzyko przyjęte w DW-11.
 - Kursor stojący w paśmie `d` w chwili otwarcia jest wciągany do clipu o najwyżej 13 px (nie rozstrzyga DW-287).
 - Pomiar GDI w callbacku `WH_MOUSE_LL`: 8,3 µs w typowym przypadku, około 100 µs w najgorszym szacowanym; kontrola na żywo sprawdzi, że hook nie jest zdejmowany.
+
+### Wynik próby 2 etapu Dev (2026-11-15, sesja Dev 8.22 #2, `bmad-build-auto`, route full, review thorough na różnicy próby)
+
+**Zmiana.** Poprawka wady kontroli z E2E próba 1: krok 6c `check-osk-netflix.ps1` porównywał clip z pełnym prostokątem okna. Teraz pyta o clip wciągnięty o wcięcie (`Test-ClipInsetOfWindow`, `Get-MaxClipInset` w module), tak samo jak 4.1. Kod aplikacji bez zmian. Pliki: `tools/MediaStation.Checks.psm1`, `tools/check-osk-netflix.ps1`, `tools/check-run-entries.ps1`, `tools/check-checks-module.ps1`.
+
+**Przegląd (4 soczewki, 16 ustaleń):** 7 łatek (wszystkie `low`) zastosowane, 0 odroczonych, 9 odrzuconych z zapisanym powodem w `## Review Triage Log` (7 `low`, 2 `false`). Soczewka luk w weryfikacji: bez ustaleń. Bez nowego DW.
+
+**Zalecenie przeglądu uzupełniającego:** `followup_review_recommended: false` (łatki: 0 `high`, 0 `medium`).
+
+**Weryfikacja (UM760):** `check-run-entries.ps1` i `check-checks-module.ps1` kod 0 w `powershell` i `pwsh`; parser AST `check-osk-netflix.ps1` 0 błędów w obu; `git diff --stat 048c09e -- web/` puste. Nie biegłem `dotnet build/test` (zmiany tylko w `tools/`). Etap E2E powtarza `fp-e2e` na końcowym HEAD.
+
+**Ryzyka resztkowe:** krok 6c po poprawce nie biegł na żywo (do potwierdzenia w E2E próba 2); `check-netflix-dpad.ps1` could-not-run z próby 1 to stan konta Netflix, nietknięty.
 
 ## E2E checks
 

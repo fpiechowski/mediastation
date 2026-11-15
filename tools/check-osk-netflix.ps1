@@ -41,7 +41,8 @@
          closes) and it is still open 1 s after the last corner (`cursor-corner-*` records).
          The foreground, the field, the address and the `oskWindowActivated` count stay. Moving the foreground to a foreign window is step 6c (ticket 8.8: the
          page no longer reports the loss of the window's activation as `textFocus false`); the clip is released over the foreign window and comes back with
-         the app (DW-243; also a unit test, ClipCursorGateTests).
+         the app (DW-243; also a unit test, ClipCursorGateTests); "on the window" means the window rectangle drawn in by one equal inset up to the radius
+         (ticket 8.22, Test-ClipInsetOfWindow of the module), as the clip of the app is: 0..radius while a foreign window is on top, 1..radius when it comes back.
       4.7 the button held (ticket 8.16, AD-8 "Przytrzymanie w osk"; DW-241, DW-242, DW-264): held over `a` for longer than `timing.longPressMs` of input.json it
          opens the row of variants with the focus on the first one (one `oskPointerApplied` with `event` `hold`, `focusChanged` true, `typed` false; screenshot
          `osk-cursor-long-click`), the field is unchanged and the release is no click (`cursor-long-click`); held over "Gotowe" the keyboard stays open
@@ -966,11 +967,12 @@ try {
     $rect = $panel.rect
     $clip = Get-SystemClip
     $clipRect = $clip
-    $insets = @(($clip.Left - $rect.Left), ($clip.Top - $rect.Top), ($rect.Right - $clip.Right), ($rect.Bottom - $clip.Bottom))
-    $inset = $insets[0]
-    $insetSame = (@($insets | Where-Object { $_ -ne $inset }).Count -eq 0)
-    $maxInset = [int][math]::Ceiling(22 * $panel.width / 1696)
-    $insetOk = ($insetSame -and $inset -ge 1 -and $inset -le $maxInset)
+    $maxInset = Get-MaxClipInset -PanelWidth $panel.width
+    $clipFit = Test-ClipInsetOfWindow -Clip $clip -Rect $rect -MaxInset $maxInset -MinInset 1
+    $insets = $clipFit.insets
+    $inset = $clipFit.inset
+    $insetSame = $clipFit.same
+    $insetOk = $clipFit.onWindow
     $clipCornerPixels = @(@($clip.Left, $clip.Top), @(($clip.Right - 1), $clip.Top), @($clip.Left, ($clip.Bottom - 1)), @(($clip.Right - 1), ($clip.Bottom - 1)))
     $cornersOnKeyboard = (@($clipCornerPixels | Where-Object { (Get-RootWindowAt -X $_[0] -Y $_[1]) -ne $oskWindow }).Count -eq 0)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-clip'; window = @($rect.Left, $rect.Top, $rect.Right, $rect.Bottom); clip = @($clip.Left, $clip.Top, $clip.Right, $clip.Bottom); inset = $inset; insets = $insets; maxInset = $maxInset; insetOk = $insetOk; cornersOnKeyboard = $cornersOnKeyboard })
@@ -1432,7 +1434,11 @@ try {
     Start-Sleep -Milliseconds 800
     $beforeForeign = Get-OskPageState
     if ($beforeForeign.activeIsField -ne $true) { Problem "${label}: the field has no focus before the foreign window, so there is nothing to lose" }
-    $foreignRect = (Invoke-PerMonitor { Get-PanelPoints }).rect
+    $foreignPanel = Invoke-PerMonitor { Get-PanelPoints }
+    $foreignRect = $foreignPanel.rect
+    # The clip of the app is the window rectangle drawn in by the corner inset (ticket 8.22), so "the clip is on the keyboard window" is asked of
+    # Test-ClipInsetOfWindow, never by comparing GetClipCursor with the window rectangle (DW-243).
+    $foreignMaxInset = Get-MaxClipInset -PanelWidth $foreignPanel.width
     # Ticket 8.9 (DW-110): what Chromium fires at the loss and the return of the window's activation, with the keyboard open.
     $focusEventsForeign = Install-FocusRecorder
     $closedBefore = Get-Count -App $app -Msg 'oskClosed'
@@ -1463,8 +1469,9 @@ try {
         Move-CursorBy -Dx -2 -Dy 0
         Start-Sleep -Milliseconds 400
         $clipForeign = Get-SystemClip
-        $clipHeld = ($clipForeign.Left -eq $foreignRect.Left -and $clipForeign.Top -eq $foreignRect.Top -and $clipForeign.Right -eq $foreignRect.Right -and $clipForeign.Bottom -eq $foreignRect.Bottom)
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-clip'; window = @($foreignRect.Left, $foreignRect.Top, $foreignRect.Right, $foreignRect.Bottom); clip = @($clipForeign.Left, $clipForeign.Top, $clipForeign.Right, $clipForeign.Bottom); stillConfined = $clipHeld })
+        $clipForeignFit = Test-ClipInsetOfWindow -Clip $clipForeign -Rect $foreignRect -MaxInset $foreignMaxInset
+        $clipHeld = $clipForeignFit.onWindow
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-clip'; window = @($foreignRect.Left, $foreignRect.Top, $foreignRect.Right, $foreignRect.Bottom); clip = @($clipForeign.Left, $clipForeign.Top, $clipForeign.Right, $clipForeign.Bottom); inset = $clipForeignFit.inset; insets = $clipForeignFit.insets; maxInset = $foreignMaxInset; stillConfined = $clipHeld })
         Note "${label}: the clip is still the keyboard window with a foreign window on top: $clipHeld"
         if ($clipHeld) { Problem "${label}: the cursor clip stayed on the keyboard window with a foreign window on top (DW-243)" }
         Set-Front -Handle $window
@@ -1480,8 +1487,10 @@ try {
         Move-CursorBy -Dx -2 -Dy 0
         Start-Sleep -Milliseconds 400
         $clipBack = Get-SystemClip
-        $clipReturned = ($clipBack.Left -eq $foreignRect.Left -and $clipBack.Top -eq $foreignRect.Top -and $clipBack.Right -eq $foreignRect.Right -and $clipBack.Bottom -eq $foreignRect.Bottom)
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-clip-back'; clip = @($clipBack.Left, $clipBack.Top, $clipBack.Right, $clipBack.Bottom); confinedAgain = $clipReturned })
+        # The clip that comes back is the one drawn in (-MinInset 1): the whole window rectangle would be the clip from before ticket 8.22.
+        $clipBackFit = Test-ClipInsetOfWindow -Clip $clipBack -Rect $foreignRect -MaxInset $foreignMaxInset -MinInset 1
+        $clipReturned = $clipBackFit.onWindow
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window-clip-back'; clip = @($clipBack.Left, $clipBack.Top, $clipBack.Right, $clipBack.Bottom); inset = $clipBackFit.inset; insets = $clipBackFit.insets; maxInset = $foreignMaxInset; confinedAgain = $clipReturned })
         if (-not $clipReturned) { Problem "${label}: the cursor clip did not come back on the keyboard window when the app came back (DW-243)" }
         if (-not (Get-OskState).open) { Problem "${label}: the keyboard closed when the app came back" }
         if ($afterForeign.activeIsField -ne $true) { Problem "${label}: the field lost its focus when the app came back" }
