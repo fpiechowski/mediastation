@@ -3,7 +3,7 @@ title: 'Pierwszy klik po ponownym otwarciu OSK przechodzi do strony, gdy odroczo
 type: 'bugfix'
 ticket: '20'
 created: '2026-11-15'
-status: 'built'
+status: 'done'
 baseline_revision: '106c335a2b4ac5d2a2d7b5c175c1ade0c5006f71'
 route: 'full'
 route_source: 'pinned'
