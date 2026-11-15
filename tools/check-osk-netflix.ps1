@@ -616,8 +616,12 @@ function Get-CssPointFacts {
 }
 
 function Get-GalleryCardRects {
-    # The CSS rectangles of the result cards (numbers only).
-    return (Invoke-PageEvaluate -Expression "JSON.stringify([...document.querySelectorAll('[data-uia=`"gallery`"] a[data-uia`$=`"-card`"]')].map((c)=>{const b=c.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height};}))") | ConvertFrom-Json
+    # The CSS rectangles of the result cards (numbers only), one object per card. `return (...) | ConvertFrom-Json` would hand Windows PowerShell 5.1 the whole
+    # array as ONE item, so `$card.x` became an array of every card's x and `originX + $card.x * dpr` threw op_Addition (ticket 8.15, E2E attempt 1): the array
+    # goes through ForEach-Object, which emits its items one by one in both editions.
+    $json = Invoke-PageEvaluate -Expression "JSON.stringify([...document.querySelectorAll('[data-uia=`"gallery`"] a[data-uia`$=`"-card`"]')].map((c)=>{const b=c.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height};}))"
+    $cards = $json | ConvertFrom-Json
+    return @($cards | ForEach-Object { $_ })
 }
 
 function Find-CardPointUnder {

@@ -362,6 +362,43 @@ foreach ($c in $loopCases) {
     Report -Variant 'cursor' -Name $c.name -Got $got -Expect $c.expect
 }
 
+# Find-CardPointUnder and Get-GalleryCardRects of step 7 (ticket 8.15, E2E attempt 1): over a stubbed page, with none, one and several cards. In Windows PowerShell 5.1
+# the cards used to reach the loop as one array, and `originX + $card.x * dpr` threw op_Addition on the first run with two cards in the gallery.
+foreach ($name in 'Get-GalleryCardRects', 'Find-CardPointUnder', 'ConvertTo-CssPoint', 'Get-CssPointFacts') {
+    $found = @($oskAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))
+    if ($found.Count -ne 1) { Report -Variant 'cursor' -Name "card-function $name" -Got "$($found.Count) definitions" -Expect '1 definitions'; continue }
+    . ([ScriptBlock]::Create($found[0].Extent.Text))
+}
+$pageCards = '[]'
+$pageInCard = $true
+function Invoke-PageEvaluate {
+    param([string]$Expression)
+    if ($Expression.Contains('getBoundingClientRect')) { return $script:pageCards }
+    return ('{{"inCard":{0},"inGallery":true,"previewOpen":false,"hit":"a"}}' -f $script:pageInCard.ToString().ToLowerInvariant())
+}
+$calibration = [pscustomobject]@{ dpr = 2.0; originX = 10.0; originY = 20.0 }
+$keyboardRect = [pscustomobject]@{ Left = 0; Top = 1000; Right = 2000; Bottom = 1400 }
+$oneCard = '{"x":100,"y":480,"w":300,"h":200}'
+$twoCards = '[' + $oneCard + ',{"x":420,"y":480,"w":400,"h":200}]'
+$cardCases = @(
+    @{ name = 'cards-none'; json = '[]'; inCard = $true; expect = 'cards=0 point=none' },
+    @{ name = 'cards-one'; json = "[$oneCard]"; inCard = $true; expect = 'cards=1 point=510,1200' },
+    @{ name = 'cards-two-the-larger-overlap-wins'; json = $twoCards; inCard = $true; expect = 'cards=2 point=1250,1200' },
+    @{ name = 'cards-the-page-sees-no-card'; json = $twoCards; inCard = $false; expect = 'cards=2 point=none' },
+    @{ name = 'cards-outside-the-keyboard'; json = '[{"x":100,"y":100,"w":300,"h":200},{"x":420,"y":100,"w":300,"h":200}]'; inCard = $true; expect = 'cards=2 point=none' }
+)
+foreach ($c in $cardCases) {
+    try {
+        $script:pageCards = $c.json
+        $script:pageInCard = $c.inCard
+        $cards = @(Get-GalleryCardRects)
+        $point = Find-CardPointUnder -Calibration $calibration -Rect $keyboardRect
+        $got = 'cards={0} point={1}' -f $cards.Count, $(if ($null -eq $point) { 'none' } else { '{0},{1}' -f $point.x, $point.y })
+    }
+    catch { $got = 'THROW: ' + $_.Exception.Message }
+    Report -Variant 'cursor' -Name $c.name -Got $got -Expect $c.expect
+}
+
 if ($Baseline.Length -gt 0) {
     foreach ($s in $baselineScripts) {
         $source = (git -C $repoRoot show "${Baseline}:tools/$s.ps1") -join "`n"

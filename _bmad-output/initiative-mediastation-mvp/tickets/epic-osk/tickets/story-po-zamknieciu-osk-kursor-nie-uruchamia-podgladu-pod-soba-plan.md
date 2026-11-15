@@ -3,7 +3,7 @@ title: 'Po zamknięciu OSK kursor nie uruchamia podglądu pod sobą'
 type: 'bugfix'
 ticket: '15'
 created: '2026-11-15'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '0149ab17a7971e7613d7144a4287c0abb0d46431'
 route: 'full'
 route_source: 'pinned'
@@ -105,6 +105,8 @@ Mutacje (zadanie 3): (A) `ParksOnLeave` bez warunku `Pointer == Blocked` → FAI
 Zadanie 4: `OrchestratorOskTests` (teoria `WebClosings`: Done, Back, `Keyboard`, `textFocusLost`, Home nad `web` → ostatni `SetInputRouting` ma `ParksOnLeave` true; `native` Done/Back/`Keyboard` → false; Home nad `native` → wiersz `shell` true; wiersz `osk` nigdy). Zadanie 5: `check-osk-netflix.ps1` krok 7 (kalibracja CSS→piksele fizyczne przez `mousemove` strony w punkcie parkingu, bo kontrola nie zna początku CSS; `Find-CardPointUnder` z marginesem 60 px od krawędzi okna; `cursor-before-*`, `cursor-after-*`, `preview-control`, `GetCursorInfo`, zrzuty `results-*-cursor-after`; runda „Gotowe” prowadzi kursor na klawisz zamiast klawiszy kierunkowych, z układu sceny: środek „Gotowe” 564/1696 szerokości, 268/332 wysokości). Parser AST: 0 błędów w `powershell` (Desktop) i `pwsh` (Core). `check-checks-module.ps1`: kod 0 w obu. Zadania 6–7: AD-8 (zdanie w punkcie „Wskaźnik nigdy nie jest połykany”, `[ticket 8.15, 2026-11-15 (auto)]`), wpis `event` w `.memlog.md`, DW-263 `Update` i `status: closed`.
 
 Weryfikacja (UM760, 2026-11-15): `dotnet build MediaStation.slnx -c Release` kod 0, 0 ostrzeżeń; `dotnet test MediaStation.slnx` 3711 z 3711 zielonych (w tym `ClipCursorGateTests` 54, `PointerInputTests` 15, `OrchestratorOskTests` 72); `git diff --stat 0149ab1 -- web/` puste. Krok 7 kontroli (rekordy AC3) i obie kontrole żywe biegną w etapie E2E.
+
+**Dev, próba 2 (2026-11-15, UM760: MEDIASTATION, F7BSI, EliteMini Series).** Przyczyna błędu E2E z próby 1 (`op_Addition` w rundzie `back` kroku 7): `Get-GalleryCardRects` kończyło się `return (Invoke-PageEvaluate ...) | ConvertFrom-Json`. W Windows PowerShell 5.1 taka postać oddaje tablicę kart jako jeden element, więc `$card` w pętli `Find-CardPointUnder` było całą tablicą, `$card.x` tablicą x wszystkich kart, a `originX + $card.x * dpr` rzucało `op_Addition` (odtworzone na funkcjach wyjętych z AST przy dwóch kartach; jedna karta i `pwsh` działały). Runda „Gotowe” nie używa kart, stąd przeszła. Poprawka: JSON przez `ForEach-Object` (`return @($cards | ForEach-Object { $_ })`), który wysyła elementy pojedynczo w obu edycjach. Pozostałe `return (...) | ConvertFrom-Json` w skrypcie zwracają obiekt, nie tablicę, więc nie dotyczy. Test regresji w `tools/check-run-entries.ps1` (`cards-none`, `cards-one`, `cards-two-the-larger-overlap-wins`, `cards-the-page-sees-no-card`, `cards-outside-the-keyboard`, strona zastąpiona atrapą) przechodzi w `powershell` i `pwsh`. Kod produktu bez zmian. Weryfikacja: parser AST `check-osk-netflix.ps1` i `check-run-entries.ps1` w obu powłokach 0 błędów; `check-checks-module.ps1` kod 0 w obu (55 PASS); `check-run-entries.ps1` kod 0 w obu; `dotnet test MediaStation.slnx` 3720 z 3720. Kontrole żywe nie biegły (próba 2 E2E).
 
 ## Plan Change Log
 
@@ -218,6 +220,8 @@ Planning stage (2026-11-15): status `ready-for-dev` (halt after planning). Maszy
 *Weryfikacja (UM760).* `dotnet build MediaStation.slnx -c Release` kod 0, 0 ostrzeżeń; `dotnet test MediaStation.slnx` 3720 z 3720; parser AST `check-osk-netflix.ps1` w `powershell` i `pwsh` 0 błędów; `check-checks-module.ps1` kod 0 w obu; `git diff --stat 0149ab1 -- web/` puste. FAIL nowych przypadków przed regułą i mutacje: Implementation Notes. Krok 7 i obie kontrole żywe: etap E2E (AC3).
 
 *Follow-up review: `followup_review_recommended: false`.* Reguła Finalize liczy tylko wpisy z tego przebiegu triażowane jako patch: jeden `medium` (epoka), zero `high`, więc `false`; wcześniejsze `true` z planowania (decyzja 7) było oceną przed budową. Ryzyka niepotwierdzone, które zostają do E2E i odbioru: (1) wyścig wątków z decyzji 6 (okno chowa się kilka ms przed odsunięciem; krótki ruch Edge nad kartą) potwierdza tylko krok 7 na żywo; (2) `SetCursorPos` w callbacku hooka (jak `ClipCursor` od 8.6) generuje wstrzyknięty ruch, którego zachowania na UM760 nie mierzono; (3) punkt parkingu zakłada nagłówek strony bez kart w rogu monitora, a kontrola parkuje względem okna przeglądarki; (4) stan przywrócenia nie wygasa (kursor spoczywający ±1 px od rogu do następnego `osk` zostałby przeniesiony; przyjęte jako `low`).
+
+*Dev, próba 2 (2026-11-15).* Naprawiony błąd skryptu z E2E próby 1 (`Get-GalleryCardRects`, `tools/check-osk-netflix.ps1`), test regresji w `tools/check-run-entries.ps1`; szczegóły w Implementation Notes. Nie biegł przegląd (brief: osobna sesja po E2E, jeśli flaga) i nie biegły kontrole żywe. `followup_review_recommended: false`: zmiana to jedna funkcja skryptu kontrolnego z testem regresji, bez patchy z przeglądu `high` ani `medium` w tym przebiegu; ryzyka niezmierzone zostają jak wyżej (wyścig wątków z decyzji 6, kontrola pozytywna `preview-control`) i rozstrzyga je E2E próby 2.
 
 ## E2E checks
 
