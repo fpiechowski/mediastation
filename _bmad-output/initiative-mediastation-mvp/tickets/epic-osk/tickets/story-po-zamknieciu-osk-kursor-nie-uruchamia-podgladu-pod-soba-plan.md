@@ -272,3 +272,45 @@ Zrzuty obejrzane:
 Wyścig wątków z decyzji 6 nie dał podglądu w żadnej z rund; kursor stał w 2,2 (róg monitora +2) po obu zamknięciach.
 
 E2E verdict: pass
+
+## Independent review
+
+**Review 8.15 (2026-11-15 (auto), UM760: MEDIASTATION, F7BSI, EliteMini Series).** `bmad-review`, pełny przegląd bez wskazanych soczewek, na diffie `0149ab1..e362b98` (gałąź ticketu względem `master`), plan jako `claims` tylko dla edge-case. Soczewki: adversarial (16), edge-case-hunter (11, w tym 3 `claim`), verification-gap (2); razem 29. Sekcja przeglądu z budowy nie była brana za dowód. Triaż: **patch 13, defer 10, reject 6**.
+
+**Główne znalezisko (wszystkie trzy soczewki niezależnie).** Odsunięcie i przywrócenie mogły biec w callbacku `WH_MOUSE_LL`: `PointerInput.ProcessCore` wołał `SyncClip(routing)` przy każdym zdarzeniu myszy, a `InputHub.MouseHookCallback` potem przepuszcza ruch (`CallNextHookEx`). System stosuje przepuszczony ruch po powrocie z callbacku, więc cofnąłby `SetCursorPos`, a kursor wróciłby nad kartę (DW-263). Wywołania hooka są wysyłane, więc wyprzedzają zakolejkowany `RoutingChangedMessage`, i przy żyroskopie w ruchu w chwili zamknięcia nowy wiersz pierwszy widzi właśnie callback myszy. Przy ponownym otwarciu przywrócenie zostałoby cofnięte tak samo, a `ClipCursor` przyciągnąłby kursor do rogu prostokąta poza regionem (8.18). E2E tego nie widziało: krok 7 trzyma kursor w bezruchu i zamyka OSK klawiszem.
+
+| # | Soczewka | Znalezisko | Triaż | Uzasadnienie / poprawka |
+|---|---|---|---|---|
+| 1 | verification-gap 1, edge-case 1, adversarial 1 | odsunięcie w callbacku ruchu cofane przez przepuszczone zdarzenie | patch | `ClipCursorGate.Apply(routing, inPointerHook)`: w callbacku myszy bramka nie rusza kursora. Odsunięcie zostaje w `_pendingPark`, a bramka prosi o synchronizację poza hookiem (`requestSync`, raz do następnego wywołania poza hookiem). `InputHub` ustawia jednorazowy timer `CursorSyncTimerId` (~10 ms), nie `PostMessage`, bo komunikat wysłany z callbacku mógłby się wykonać, zanim system zastosuje ruch. Bez szwu albo przy porażce prośby bramka działa od razu. |
+| 2 | edge-case 2 | `GetCursorPos` w callbacku zwraca pozycję sprzed zdarzenia | patch | jak 1: odczyt biegnie w synchronizacji po zastosowaniu ruchu |
+| 3 | edge-case 3, adversarial 2 | przywrócenie w callbacku ruchu cofane, potem `ClipCursor` do rogu | patch | przy `Current is null`, z odsuniętym kursorem i w callbacku myszy, clip czeka na synchronizację (`Unchanged`), więc przywrócenie nadal poprzedza `ClipCursor` |
+| 4 | edge-case `claim` 9, adversarial 14 | triaż budowy odrzucił reentrancję jako `false`, a AD-8 nie mówi, w jakim kontekście biegnie odsunięcie | patch | AD-8 dostaje zdanie o braku ruchu kursora w callbacku `WH_MOUSE_LL` i o timerze; wpis `event` w `.memlog.md` |
+| 5 | edge-case 5 | punkt odsunięcia w prostokącie OSK | patch | `Park` nie rusza kursora, gdy `keyboard.Contains(park)` |
+| 6 | adversarial 12 (część) | przestarzały stan przywraca kursor w nieodpowiednie miejsce | patch + defer | przywrócenie tylko wtedy, gdy zapamiętane miejsce leży w nowym prostokącie okna; wygasanie stanu → DW-277 |
+| 7 | adversarial 8 | test domyślnych szwów porównuje prawdziwy kursor przed i po (niestabilny na wspólnej maszynie) i obiecuje więcej, niż sprawdza | patch | test przemianowany na `The_default_cursor_seams_do_not_throw_or_report_for_a_cursor_outside_the_window`, bez porównania prawdziwego kursora |
+| 8 | edge-case `claim` 11, adversarial 10 (część) | AD-8 i komentarze mówią „ten sam punkt co parking kontroli”, a kontrola parkuje w rogu okna przeglądarki | patch + defer | sformułowanie poprawione w AD-8 i `PointerInput.cs` (ten sam punkt tylko przy oknie na cały monitor); asercja punktu w kontroli → DW-276 |
+| 9 | adversarial 15 | DW-263 zamknięty bez warunku powrotu do `open` | patch | `Update` DW-263 z poprawką przeglądu i warunkiem powrotu (podgląd albo kursor w obszarze OSK przy poruszanym żyroskopie w odbiorze) |
+| 10 | verification-gap 2 | kontrola nie zapisuje pozycji po przywróceniu | defer | DW-276 (1) |
+| 11 | edge-case 7 | runda `done` nie sprawdza fokusu na „Gotowe” | defer | DW-276 (3) |
+| 12 | edge-case 8 | punkt CSS poza widokiem daje `inCard` false bez pomiaru | defer | DW-276 (4) |
+| 13 | edge-case `claim` 10, adversarial 7 | ścieżka hooka i zamknięcie przy ruchu nie biegły na żywo | defer | DW-276 (runda z drganiem); przegląd nie uruchamia kontroli żywych (brief) |
+| 14 | adversarial 3 | tolerancja ±1 px wobec dryfu żyroskopu | defer | DW-277, wymaga pomiaru na UM760 |
+| 15 | adversarial 4 | `cursorFlags` 0/1 po rundach niewyjaśnione | defer | DW-276 (5) |
+| 16 | adversarial 5 | jedna próbka po 2,5 s nie widzi krótkiego podglądu w wyścigu z decyzji 6 | defer | DW-276 (2) |
+| 17 | adversarial 6 | próbka negatywna 2,5 s krótsza niż kontrola pozytywna 3 s | defer | DW-276 (2); zmiana kontroli bez przebiegu na żywo nie jest dowodem |
+| 18 | adversarial 10 (asercja) | kontrola nie asertuje punktu odsunięcia | defer | DW-276 (6) |
+| 19 | edge-case 4, adversarial 13 (dwa wpisy) | obcy clip przycina `SetCursorPos`, a `_parkedAt` zapisuje cel | reject | przywrócenie i tak porównuje pozycję z punktem odsunięcia, więc przycięty ruch nigdy nie przywraca; położenie kursora pod obcym clipem należy do tamtej aplikacji |
+| 20 | edge-case 6 | jednorazowa porażka odczytu nie jest ponawiana | reject | macierz planu („Porażka Win32: bez ruchu, stan wyczyszczony”) to zamierzone zachowanie; ponawianie dawałoby ruch kursora długo po zamknięciu |
+| 21 | adversarial 9 | test punktu odsunięcia jest tautologią | reject | szew to cienka obudowa Win32; test porównuje `MonitorFromRect` z `MonitorFromPoint`, czyli inne API, i jest testem dymnym; UM760 ma jeden monitor |
+| 22 | adversarial 11 | fizyczna mysz zamykająca „Gotowe” też jest odsuwana; Home z `native` odsuwa | reject | decyzja 4 i AD-8: odsunięcie tylko w wierszach `pointer: blocked` (D-pad), mysz działa dalej, a przywrócenie przy następnym `osk`; wiersz `shell` po Home jest `blocked` z założenia |
+| 23 | adversarial 16 | brak logu odsunięcia | reject | AD-14 i „Never” planu: bez nowego wpisu logu, poziomu ani pola kontraktu (AD-16) |
+
+**Zmienione pliki (przegląd).** `src/MediaStation.App/Platform/Input/ClipCursorGate.cs` (`inPointerHook`, `_pendingPark`, `Defer`, `requestSync`, ochrona punktu w prostokącie, warunek przywrócenia); `src/MediaStation.App/Platform/Input/PointerInput.cs` (szew `requestSync`, `SyncClip(routing, inPointerHook)`, wywołanie z `ProcessCore` z `true`, komentarze punktu); `src/MediaStation.App/Platform/Input/InputHub.cs` (`CursorSyncTimerId`, `RequestCursorSync`, obsługa `WM_TIMER`, `KillTimer` przy zamknięciu); testy `ClipCursorGateTests` (+8) i `PointerInputTests` (+2, punkt odsunięcia rigu przeniesiony poza okno na 150,2, test domyślnych szwów bez prawdziwego kursora); AD-8 i `.memlog.md`; `deferred-work.md` (DW-263 `Update`, DW-276, DW-277). `web/` i `tools/` bez zmian.
+
+**Weryfikacja (UM760: MEDIASTATION, F7BSI, EliteMini Series, 2026-11-15).**
+- `dotnet build MediaStation.slnx -c Release`: kod 0, 0 ostrzeżeń.
+- `dotnet test MediaStation.slnx`: 3730 z 3730 (przed przeglądem 3720 z 3720).
+- Mutacja: `ProcessCore` z `inPointerHook: false` → FAIL obu nowych testów `PointerInputTests` (ścieżka `Process(WM_MOUSEMOVE)`); po przywróceniu zielono. Pierwszy pełny przebieg po przeglądzie złapał też błąd cofnięcia mutacji (przeciążenie `SyncClip(routing)` z `true`), poprawiony przed ostatnim przebiegiem.
+- `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1`: kod 0 w `powershell -NoProfile` (5.1) i `pwsh -NoProfile`.
+- `git diff --stat 0149ab1 -- web/`: puste.
+- Kontrole żywe nie biegły (brief: nie dotykać żywej maszyny; E2E próby 2 przeszło na kodzie sprzed przeglądu). Poprawka zmienia tylko ścieżkę, w której park albo przywrócenie wypada w callbacku myszy; ścieżka klawiszowa i komunikatu routingu, którą mierzył krok 7, działa jak przedtem (wywołania poza hookiem bez odroczenia). Pomiar zamknięcia przy poruszanym kursorze: DW-276 i odbiór epiki (warunek w DW-263).
