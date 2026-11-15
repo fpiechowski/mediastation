@@ -239,3 +239,16 @@ hitl = false
 refine = true
 risk = "medium"
 references = ["architecture-mediastation/architecture-mediastation.md, AD-4 (`ErrorCode`, `CommandFailed`), AD-14 (poziomy logu), AD-15", "ux-mediastation/EXPERIENCE.md, State Patterns (stany kafelka), Klawisz Home", "deferred-work.md, DW-36, DW-247, DW-248, DW-266", "tickets/epic-osk/epic-osk-um760-acceptance.md, S29, S30, S32, S33"]
+
+[[entry]]
+id = 20
+type = "bug"
+title = "Pierwszy klik po ponownym otwarciu OSK przechodzi do strony, gdy odroczone przywrócenie kursora zostawia clip pusty"
+description = "Retro rundy 3, R3-F17 i remediacja R3-R1 (8.15 × 8.18, `04f967f`): po zamknięciu OSK pilotem kursor jest odsunięty (`_parkedAt`). Gdy po ponownym otwarciu pierwsze zdarzenie myszy w callbacku hooka zastaje `Current == null`, `ClipCursorGate.Apply(..., inPointerHook: true)` woła `Defer()` i zwraca `Unchanged` bez `ClipCursor` (`ClipCursorGate.cs:191-196`, łatka przeglądu 8.15 `0718870`). Hook podaje polityce `_pointer.Clip`, czyli `_clipGate.Current` = `null` (`PointerInput.cs:93`, `InputHub.cs:381-383`), a `outsideClip` wymaga `clip is { } rectangle` (`InputPolicy.cs:390-392`), więc wciśnięcie dostaje `PassDecision`: ani reguła prostokąta, ani reguła regionu 8.18 nie działają. Gdy tym zdarzeniem jest wciśnięcie lewego przycisku (OK pilota w trybie myszy żyroskopu to klik), klik przechodzi do strony w punkcie odsunięcia, `mousedown` zdejmuje fokus z pola, a `textFocusLost` zamyka OSK, czyli objaw DW-265, który 8.18 usunęło i który użytkownik odrzucił w S27. Wada jest regresją 8.15 wobec 8.18; test `ClipCursorGateTests.cs:993` sprawdza tylko, że `Current` jest `null` po odroczeniu. Pewność: ścieżka kodu potwierdzona, że okno jest jeszcze niewidoczne przy pierwszym zdarzeniu i że jest nim wciśnięcie, prawdopodobne, nie zmierzone. Decision (2026-11-15 (auto), Sofia): R3-F17 nie jest odroczone, bo to objaw DW-265 odrzucony przez użytkownika w S27; idzie do remediacji przed odbiorem. Kryteria i reprodukcja w pliku wpisu."
+verify = "`dotnet test` na prawdziwych `PointerInput` i `ClipCursorGate` z odroczeniem: po odsunięciu kursora i nowym wierszu `osk` pierwsze zdarzenie w hooku to `WM_LBUTTONDOWN` w punkcie odsunięcia, decyzja to `Swallow` z połkniętym zwolnieniem (test pada na `b77f978`); ten sam test z wciśnięciem w regionie okna przechodzi. Łatka, która dodaje gałąź na wspólnym stanie, ma test, że reguły innych wpisów na tym stanie (bramka kliku 8.18, przywrócenie przed `ClipCursor` z 8.15) dalej działają (A14 retro). Na bieżącej maszynie w `tools/check-osk-netflix.ps1` krok 7 po każdej rundzie otwiera OSK znowu i od razu, bez ruchu, klika w punkcie odsunięcia: OSK zostaje otwarta, `pageClicks 0`, brak `textFocusLost`; potem raz `tools/check-osk-netflix.ps1` i `tools/check-netflix-dpad.ps1`, obie z kodem 0. Kontrola pauzy nie biegnie (`web/page` bez zmian). Niezależny przegląd przed scaleniem (Notes wpisu)."
+covers = ["R5", "R6"]
+after = [15, 18]
+hitl = false
+refine = true
+risk = "high"
+references = ["tickets/epic-osk/epic-osk-retrospective.md, R3-F17, R3-R1, A14", "architecture-mediastation/architecture-mediastation.md, AD-8 (klik poza oknem OSK w `osk` jest połykany; zmiana AD w budowie), AD-9 („Wskaźnik”)", "deferred-work.md, DW-265, DW-277, DW-276", "tickets/epic-osk/epic-osk-um760-acceptance.md, S27"]
