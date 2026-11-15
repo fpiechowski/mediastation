@@ -28,7 +28,7 @@ internal sealed class PointerInput
     /// <summary>How far the box of the window region may be from the size of the window rectangle (rounding of the region edges) and still be a measurement.</summary>
     private const int RegionSpanTolerancePx = 2;
 
-    /// <summary>How far inside the monitor corner the cursor is parked, in physical pixels (the live check parks at the same point).</summary>
+    /// <summary>How far inside the monitor corner the cursor is parked, in physical pixels (the live check parks at the corner of the browser window plus 2 px: the same point when the window fills the monitor).</summary>
     private const int ParkInsetPx = 2;
 
     /// <param name="clock">The hub's clock, shared with the keyboard hook and Raw Input.</param>
@@ -52,6 +52,11 @@ internal sealed class PointerInput
     /// Seam: the point the cursor is moved to when the keyboard window closes over a blocked pointer, from the window rectangle (default: the top-left corner of
     /// the monitor of the rectangle, plus 2 px; <c>null</c> when the monitor cannot be read), ticket 8.15.
     /// </param>
+    /// <param name="requestSync">
+    /// Seam: asks for a <see cref="SyncClip()"/> outside the mouse hook (InputHub arms a short one-shot timer on the Input thread); <c>false</c> when it cannot. A park or
+    /// restore that falls on a mouse event waits for it, because the event passed on after the callback would undo <c>SetCursorPos</c>. Without the seam the
+    /// gate acts inside the callback.
+    /// </param>
     internal PointerInput(
         InputClock clock,
         InputRoutingState routing,
@@ -64,7 +69,8 @@ internal sealed class PointerInput
         global::System.Func<long, int, int, bool?>? hitWindow = null,
         global::System.Func<ScreenPoint?>? readCursor = null,
         global::System.Func<ScreenPoint, bool>? moveCursor = null,
-        global::System.Func<ScreenRectangle, ScreenPoint?>? parkPointOf = null)
+        global::System.Func<ScreenRectangle, ScreenPoint?>? parkPointOf = null,
+        global::System.Func<bool>? requestSync = null)
     {
         _clock = clock;
         _routing = routing;
@@ -79,7 +85,8 @@ internal sealed class PointerInput
             isManaged ?? IsForegroundManaged,
             readCursor ?? ReadCursor,
             moveCursor ?? MoveCursor,
-            parkPointOf ?? ParkPointOf);
+            parkPointOf ?? ParkPointOf,
+            requestSync);
     }
 
     /// <summary>The current clip rectangle, or <c>null</c> when the cursor is not confined.</summary>
@@ -112,7 +119,7 @@ internal sealed class PointerInput
             return null;
         }
 
-        SyncClip(routing);
+        SyncClip(routing, inPointerHook: true);
         return stroke;
     }
 
@@ -190,13 +197,19 @@ internal sealed class PointerInput
     internal void SyncClip() => SyncClip(_routing.Current);
 
     /// <summary>The same recomputation for a routing row the caller already read (one read per hook event, <c>Process</c>).</summary>
-    internal void SyncClip(InputRouting routing)
+    internal void SyncClip(InputRouting routing) => SyncClip(routing, inPointerHook: false);
+
+    /// <summary>
+    /// The recomputation from inside the <c>WH_MOUSE_LL</c> callback (<paramref name="inPointerHook"/>): the gate does not move the cursor there and leaves the
+    /// park or the restore to the sync it requests.
+    /// </summary>
+    internal void SyncClip(InputRouting routing, bool inPointerHook)
     {
         // The code of this call's failure only: a code left by an earlier event must not label a later report.
         _clipErrorCode = null;
         try
         {
-            if (_clipGate.Apply(routing) == ClipOutcome.Failed)
+            if (_clipGate.Apply(routing, inPointerHook) == ClipOutcome.Failed)
             {
                 _report(InputHubOperations.ClipCursor, _clipErrorCode);
             }
@@ -386,7 +399,7 @@ internal sealed class PointerInput
 
     /// <summary>
     /// The park point seam: the top-left corner of the monitor of the keyboard rectangle plus 2 px, the strip of the page header without cards or menu (the
-    /// same point the live check parks at); <c>null</c> when the monitor cannot be read. It never throws.
+    /// point the live check parks at when the browser window fills the monitor); <c>null</c> when the monitor cannot be read. It never throws.
     /// </summary>
     internal static unsafe ScreenPoint? ParkPointOf(ScreenRectangle rectangle)
     {

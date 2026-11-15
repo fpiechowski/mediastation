@@ -23,7 +23,7 @@ public class ClipCursorGateTests
 
     private sealed class Rig
     {
-        public Rig()
+        public Rig(bool deferring = false)
         {
             Gate = new ClipCursorGate(
                 handle =>
@@ -72,8 +72,17 @@ public class ClipCursorGateTests
 
                     return MoveSucceeds;
                 },
-                rectangle => ParkPoint ?? new ScreenPoint(Screen.Left + 2, Screen.Top + 2));
+                rectangle => ParkPoint ?? new ScreenPoint(Screen.Left + 2, Screen.Top + 2),
+                deferring
+                    ? () =>
+                    {
+                        Events.Add("sync");
+                        return SyncSucceeds;
+                    }
+                    : null);
         }
+
+        public bool SyncSucceeds { get; set; } = true;
 
         public ClipCursorGate Gate { get; }
 
@@ -918,5 +927,123 @@ public class ClipCursorGateTests
         gate.Apply(Web());
 
         Assert.Equal(new ScreenPoint(60, 120), cursor);
+    }
+
+    // ── No cursor move inside the mouse hook (review of 8.15): the event passed on after the callback would undo it ──────
+
+    [Fact]
+    public void A_park_inside_the_mouse_hook_is_deferred_to_the_next_call_outside_it()
+    {
+        var rig = new Rig(deferring: true);
+        rig.Gate.Apply(Osk());
+
+        rig.Events.Clear();
+        Assert.Equal(ClipOutcome.Changed, rig.Gate.Apply(Web(), inPointerHook: true));
+        Assert.Equal(["release", "sync"], rig.Events);
+
+        // More mouse events before the sync: the park stays pending and the sync is not asked for again.
+        rig.Events.Clear();
+        rig.Gate.Apply(Web(), inPointerHook: true);
+        Assert.Empty(rig.Events);
+
+        rig.Gate.Apply(Web());
+        Assert.Equal(["read", "move:2,2"], rig.Events);
+        Assert.Equal(Park, rig.Cursor);
+    }
+
+    [Fact]
+    public void A_sync_that_cannot_be_requested_parks_at_once()
+    {
+        var rig = new Rig(deferring: true) { SyncSucceeds = false };
+        rig.Gate.Apply(Osk());
+
+        rig.Events.Clear();
+        rig.Gate.Apply(Web(), inPointerHook: true);
+
+        Assert.Equal(["release", "sync", "read", "move:2,2"], rig.Events);
+    }
+
+    [Fact]
+    public void A_keyboard_back_before_the_deferred_park_drops_it()
+    {
+        var rig = new Rig(deferring: true);
+        rig.Gate.Apply(Osk());
+        rig.Gate.Apply(Web(), inPointerHook: true);
+
+        rig.Gate.Apply(Osk(epoch: 3));
+        rig.Gate.Apply(Native(epoch: 4));
+
+        Assert.Empty(rig.Moves);
+    }
+
+    [Fact]
+    public void An_allowed_pointer_row_after_the_deferred_park_drops_it()
+    {
+        var rig = new Rig(deferring: true);
+        rig.Gate.Apply(Osk());
+        rig.Gate.Apply(Web(), inPointerHook: true);
+
+        rig.Gate.Apply(Native(epoch: 3));
+
+        Assert.Empty(rig.Moves);
+        Assert.Equal(new ScreenPoint(60, 120), rig.Cursor);
+    }
+
+    [Fact]
+    public void A_restore_inside_the_mouse_hook_holds_the_clip_until_the_sync_and_then_comes_before_it()
+    {
+        var rig = new Rig(deferring: true);
+        rig.Gate.Apply(Osk());
+        rig.Close(Web());
+        Assert.Equal(Park, rig.Cursor);
+
+        rig.Events.Clear();
+        Assert.Equal(ClipOutcome.Unchanged, rig.Gate.Apply(Osk(epoch: 3), inPointerHook: true));
+        Assert.Equal(["sync"], rig.Events);
+        Assert.Null(rig.Gate.Current);
+
+        rig.Events.Clear();
+        rig.Gate.Apply(Osk(epoch: 3));
+        Assert.Equal(["read", "move:60,120", "clip"], rig.Events);
+        Assert.Equal(Rect, rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_clip_inside_the_mouse_hook_without_a_parked_cursor_is_applied_at_once()
+    {
+        var rig = new Rig(deferring: true);
+
+        rig.Gate.Apply(Osk(), inPointerHook: true);
+
+        Assert.Equal(["clip"], rig.Events);
+        Assert.Equal(Rect, rig.Gate.Current);
+    }
+
+    [Fact]
+    public void A_park_point_inside_the_keyboard_rectangle_does_not_move_the_cursor()
+    {
+        var rig = new Rig { ParkPoint = new ScreenPoint(12, 22) };
+        rig.Gate.Apply(Osk());
+
+        rig.Close(Web());
+
+        Assert.Empty(rig.Moves);
+        Assert.Equal(new ScreenPoint(60, 120), rig.Cursor);
+    }
+
+    [Fact]
+    public void A_way_back_outside_the_new_keyboard_rectangle_is_not_restored()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.Close(Web());
+        rig.State = Valid(new ScreenRectangle(1000, 1000, 1100, 1200));
+
+        rig.Events.Clear();
+        rig.Moves.Clear();
+        rig.Gate.Apply(Osk(epoch: 3));
+
+        Assert.Empty(rig.Moves);
+        Assert.Equal(["read", "clip"], rig.Events);
     }
 }

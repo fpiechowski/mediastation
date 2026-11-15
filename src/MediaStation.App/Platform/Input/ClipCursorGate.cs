@@ -43,7 +43,13 @@ internal readonly record struct ClipWindowState(ScreenRectangle Rectangle, bool 
 /// so a move before the release would stay in the window); the cursor would otherwise sit over the page under the closed keyboard and wake the hover of the
 /// card there. The gate moves nothing when the clip was never held in the row, when a foreign window is on top, when the release failed or when a seam
 /// fails. The first clip of the next <c>osk</c> puts the cursor back where it came from, before <c>ClipCursor</c>, if nobody moved it from the park point
-/// (within 1 px) in the meantime. A gate without cursor seams never parks.
+/// (within 1 px) in the meantime and the point lies in the new rectangle. A gate without cursor seams never parks.
+/// </para>
+/// <para>
+/// Neither the park nor the restore moves the cursor inside a <c>WH_MOUSE_LL</c> callback (<c>inPointerHook</c>): the event the callback passes on is
+/// applied after it returns and puts the cursor back at the event's point, over the card. The gate keeps the work pending, asks for a sync outside the
+/// callback (<c>requestSync</c>, a short one-shot timer of the Input thread) and does it on the next call that is not a mouse event; on reopen the clip waits for
+/// that call too, so the restore still comes before <c>ClipCursor</c>. Without <c>requestSync</c>, or when the request fails, the gate acts at once.
 /// </para>
 /// </summary>
 internal sealed class ClipCursorGate
@@ -68,6 +74,11 @@ internal sealed class ClipCursorGate
     private ScreenPoint? _parkedAt;
     private ScreenPoint? _cameFrom;
 
+    // A park that a mouse-hook call left for the next call outside the hook (the keyboard rectangle), and whether that sync was already requested.
+    private ScreenRectangle? _pendingPark;
+    private bool _syncRequested;
+    private readonly Func<bool>? _requestSync;
+
     /// <summary>How far from the park point a cursor may be and still count as untouched since the park (a rounding of the position, not a move).</summary>
     private const int RestoreTolerancePx = 1;
 
@@ -78,7 +89,8 @@ internal sealed class ClipCursorGate
         Func<bool>? isManaged = null,
         Func<ScreenPoint?>? readCursor = null,
         Func<ScreenPoint, bool>? moveCursor = null,
-        Func<ScreenRectangle, ScreenPoint?>? parkPointOf = null)
+        Func<ScreenRectangle, ScreenPoint?>? parkPointOf = null,
+        Func<bool>? requestSync = null)
     {
         ArgumentNullException.ThrowIfNull(measure);
         ArgumentNullException.ThrowIfNull(readSystemClip);
@@ -91,6 +103,7 @@ internal sealed class ClipCursorGate
         _readCursor = readCursor;
         _moveCursor = moveCursor;
         _parkPointOf = parkPointOf;
+        _requestSync = requestSync;
     }
 
     /// <summary>The current clip rectangle (the window), or <c>null</c> when the cursor is not confined.</summary>
@@ -101,9 +114,15 @@ internal sealed class ClipCursorGate
     /// a <c>GetWindowRect</c> failure releases it and reports; an invalid window (hidden, minimized, empty, off every monitor) releases it without a
     /// report, and when it becomes valid the next call applies the clip. A change of the window rectangle or of the system clip applies the clip again.
     /// </summary>
-    internal ClipOutcome Apply(InputRouting routing)
+    internal ClipOutcome Apply(InputRouting routing, bool inPointerHook = false)
     {
         ArgumentNullException.ThrowIfNull(routing);
+
+        // A call outside the mouse hook is the sync a deferred park or restore asked for (or does its work anyway): a later deferral asks again.
+        if (!inPointerHook)
+        {
+            _syncRequested = false;
+        }
 
         // A new osk row (another epoch) is a new stretch: a rectangle held for the previous one is not this row's keyboard.
         if (routing.Mode == InputMode.Osk && routing.Epoch != _oskEpoch)
@@ -114,7 +133,8 @@ internal sealed class ClipCursorGate
         if (PointerClip.WindowOf(routing) is not { } handle)
         {
             _failing = false;
-            var leaving = routing.Mode == InputMode.Osk ? null : _oskRectangle;
+            var leaving = routing.Mode == InputMode.Osk ? null : _oskRectangle ?? _pendingPark;
+            _pendingPark = null;
             if (routing.Mode != InputMode.Osk)
             {
                 _oskRectangle = null;
@@ -123,11 +143,21 @@ internal sealed class ClipCursorGate
             var released = Release();
             if (leaving is { } keyboard && PointerPark.ParksOnLeave(routing) && !_releasePending && _isManaged())
             {
-                Park(keyboard);
+                if (inPointerHook && Defer())
+                {
+                    _pendingPark = keyboard;
+                }
+                else
+                {
+                    Park(keyboard);
+                }
             }
 
             return released;
         }
+
+        // The keyboard is back before a deferred park ran: the cursor is in it on purpose.
+        _pendingPark = null;
 
         // A foreign window (Alt+Tab, UAC): a physical mouse over it must not be locked in the keyboard rectangle. This is not a failure.
         if (!_isManaged())
@@ -157,9 +187,15 @@ internal sealed class ClipCursorGate
         }
 
         // The first clip after a park: the cursor goes back before ClipCursor, which would otherwise pull it from the monitor corner into the window corner.
+        // Inside a mouse event the clip waits for the requested sync, so the restore is not undone by the event and still comes before ClipCursor.
         if (Current is null)
         {
-            RestoreCursor();
+            if (inPointerHook && _parkedAt is not null && Defer())
+            {
+                return ClipOutcome.Unchanged;
+            }
+
+            RestoreCursor(rectangle);
         }
 
         if (!_apply(rectangle))
@@ -240,7 +276,11 @@ internal sealed class ClipCursorGate
 
         try
         {
-            if (_readCursor() is not { } at || !keyboard.Contains(at.X, at.Y) || _parkPointOf(keyboard) is not { } park)
+            // A park point inside the keyboard (a window in the monitor corner) would leave the cursor over the same page.
+            if (_readCursor() is not { } at
+                || !keyboard.Contains(at.X, at.Y)
+                || _parkPointOf(keyboard) is not { } park
+                || keyboard.Contains(park.X, park.Y))
             {
                 return;
             }
@@ -258,10 +298,11 @@ internal sealed class ClipCursorGate
     }
 
     /// <summary>
-    /// Puts the cursor back where the park took it from, once, when it still stands at the park point; a cursor that was moved in the meantime stays where
-    /// the user put it. The decision is made at the first clip after the park, whatever it finds.
+    /// Puts the cursor back where the park took it from, once, when it still stands at the park point and that point lies in the new keyboard rectangle; a
+    /// cursor that was moved in the meantime stays where the user put it, and a point outside the window (it moved or another monitor) is not a way back.
+    /// The decision is made at the first clip after the park, whatever it finds.
     /// </summary>
-    private void RestoreCursor()
+    private void RestoreCursor(ScreenRectangle keyboard)
     {
         if (_parkedAt is not { } parked || _cameFrom is not { } origin)
         {
@@ -274,7 +315,8 @@ internal sealed class ClipCursorGate
         {
             if (_readCursor?.Invoke() is { } at
                 && Math.Abs(at.X - parked.X) <= RestoreTolerancePx
-                && Math.Abs(at.Y - parked.Y) <= RestoreTolerancePx)
+                && Math.Abs(at.Y - parked.Y) <= RestoreTolerancePx
+                && keyboard.Contains(origin.X, origin.Y))
             {
                 _moveCursor?.Invoke(origin);
             }
@@ -283,6 +325,34 @@ internal sealed class ClipCursorGate
         {
             // The clip goes on without the restore.
         }
+    }
+
+    /// <summary>
+    /// Asks for a sync outside the mouse hook for a deferred park or restore, once until the next call outside the hook; <c>false</c> (no seam, no cursor
+    /// seams, a failed or throwing request) means the caller acts at once.
+    /// </summary>
+    private bool Defer()
+    {
+        if (_requestSync is null || _readCursor is null || _moveCursor is null || _parkPointOf is null)
+        {
+            return false;
+        }
+
+        if (_syncRequested)
+        {
+            return true;
+        }
+
+        try
+        {
+            _syncRequested = _requestSync();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _syncRequested = false;
+        }
+
+        return _syncRequested;
     }
 
     /// <summary>Whether the system holds the clip we applied; an unreadable system clip is not a reason to apply it again.</summary>
