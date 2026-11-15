@@ -255,13 +255,20 @@ function Wait-GateOrBrowse {
 # page; `t` is `isTrusted`, which the CDP `Input.dispatchKeyEvent` of the product and of the probe also sets, so it is no proof
 # of where a key came from; `f` whether the target is a text field. Since story 7.39 (DW-153) also `m`, the modifiers held
 # (`ctrl`, `alt`, `shift`, `meta` in that order, joined by `+`, '' without any), and `r`, the key's `repeat`.
+# Since ticket 8.19 (DW-267) `k` is also the key's UI Events name (`AudioVolumeUp`, `F5`, `ContextMenu`) when `e.key` is longer than one
+# character, starts with a capital and has only letters and digits, so a key of a device is told from a typed one; a key whose `e.key` is
+# one character (a letter, a digit, a Polish letter), lower-case text of a layout's ligature, or a key of typing (`Dead`, `Process` of an
+# IME, `Compose`) stays `other`: no text leaves the page. Beside `msKeys` (whose entries keep their shape, which
+# web/page/drivers/netflix/check-recorder.test.ts pins) two lists of the same length hold each key's time (`msKeyTimes`, `Date.now()`, ms
+# UTC) and `keyCode` (`msKeyCodes`, 0 for `other`), so the check can say in which step and over which foreground a key came and whether
+# input.json maps it. Get-PageFacts returns them as `keyTimes` and `keyCodes`, Add-PageKeyTimes puts them into the keys.
 function Install-Recorder {
-    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msKeys=[];f.msControl=0;f.msFocusin=0;f.msRing=null;f.msMark=null;f.msPage=[];f.msTileClicks=0;console.info=f;const nav=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Tab',' ','Backspace','PageUp','PageDown','Home','End'];window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt'){f.msKeydown++;const t=e.target;f.msKeys.push({k:nav.includes(e.key)?(e.key===' '?'Space':e.key):'other',t:e.isTrusted===true,f:!!t&&typeof t.matches==='function'&&(t.matches('input, textarea, select')||t.isContentEditable===true),m:[e.ctrlKey?'ctrl':'',e.altKey?'alt':'',e.shiftKey?'shift':'',e.metaKey?'meta':''].filter((x)=>x!=='').join('+'),r:e.repeat===true});if(f.msKeys.length>500)f.msKeys.shift();}},true);window.addEventListener('focusin',()=>{f.msFocusin++;},true);document.addEventListener('click',(e)=>{if(e.target&&e.target.closest&&e.target.closest('$TileSelector'))f.msTileClicks++;},true);return 'installed';})()"
+    return Invoke-PageEvaluate -Expression "(()=>{const o=console.info;const f=function(...a){f.msEntries.push(a.join(' '));return o.apply(console,a);};f.msEntries=[];f.msKeydown=0;f.msKeys=[];f.msKeyTimes=[];f.msKeyCodes=[];f.msControl=0;f.msFocusin=0;f.msRing=null;f.msMark=null;f.msPage=[];f.msTileClicks=0;console.info=f;const nav=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Tab',' ','Backspace','PageUp','PageDown','Home','End'];window.addEventListener('keydown',(e)=>{if(e.key==='Shift')f.msControl++;else if(e.key!=='Alt'){f.msKeydown++;const t=e.target;const n=nav.includes(e.key)?(e.key===' '?'Space':e.key):((typeof e.key==='string'&&e.key.length>1&&/^[A-Z]/.test(e.key)&&e.key.replace(/[A-Za-z0-9]/g,'').length===0&&!['Dead','Process','Compose'].includes(e.key))?e.key:'other');f.msKeys.push({k:n,t:e.isTrusted===true,f:!!t&&typeof t.matches==='function'&&(t.matches('input, textarea, select')||t.isContentEditable===true),m:[e.ctrlKey?'ctrl':'',e.altKey?'alt':'',e.shiftKey?'shift':'',e.metaKey?'meta':''].filter((x)=>x!=='').join('+'),r:e.repeat===true});f.msKeyTimes.push(Date.now());f.msKeyCodes.push(n==='other'?0:(Number(e.keyCode)||0));if(f.msKeys.length>500){f.msKeys.shift();f.msKeyTimes.shift();f.msKeyCodes.shift();}}},true);window.addEventListener('focusin',()=>{f.msFocusin++;},true);document.addEventListener('click',(e)=>{if(e.target&&e.target.closest&&e.target.closest('$TileSelector'))f.msTileClicks++;},true);return 'installed';})()"
 }
 
 function Get-PageFacts {
     # `keys` are the entries of `msKeys` behind the `keydown` counter: steps 14 and 15 zero the counter, not the list.
-    return (Invoke-PageEvaluate -Expression "JSON.stringify({entries:(console.info.msEntries||[]).filter((e)=>String(e).startsWith('[MediaStation]')).length,keydown:console.info.msKeydown,keys:(()=>{const n=console.info.msKeydown||0;return n>0?(console.info.msKeys||[]).slice(-n):[];})(),control:console.info.msControl,visibility:document.visibilityState,webdriver:navigator.webdriver,recorder:Array.isArray(console.info.msEntries)})") | ConvertFrom-Json
+    return (Invoke-PageEvaluate -Expression "JSON.stringify({entries:(console.info.msEntries||[]).filter((e)=>String(e).startsWith('[MediaStation]')).length,keydown:console.info.msKeydown,keys:(()=>{const n=console.info.msKeydown||0;return n>0?(console.info.msKeys||[]).slice(-n):[];})(),keyTimes:(()=>{const n=console.info.msKeydown||0;return n>0?(console.info.msKeyTimes||[]).slice(-n):[];})(),keyCodes:(()=>{const n=console.info.msKeydown||0;return n>0?(console.info.msKeyCodes||[]).slice(-n):[];})(),control:console.info.msControl,visibility:document.visibilityState,webdriver:navigator.webdriver,recorder:Array.isArray(console.info.msEntries)})") | ConvertFrom-Json
 }
 
 function Get-State { return (Invoke-PageEvaluate -Expression $StateExpression) | ConvertFrom-Json }
@@ -303,26 +310,133 @@ function Get-KeysBreakdown {
     # modifier sets (`alt x1, ctrl+shift x2`) in the order they first came. `isTrusted` is named as the property it counts:
     # CDP `Input.dispatchKeyEvent` sets it too, so it does not tell a key's source (DW-153).
     param([object[]]$Keys = @())
-    $byKey = @($Keys | Group-Object -Property k | ForEach-Object { '{0} x{1}' -f $_.Name, $_.Count }) -join ', '
+    # Counted by hand, in the order of the first key: Group-Object of PowerShell 7 sorts its groups by name, Windows PowerShell 5.1 does not.
+    $counts = { param([string[]]$Names) $o = [ordered]@{}; foreach ($n in $Names) { $o[$n] = 1 + [int]$o[$n] }; (@($o.Keys | ForEach-Object { '{0} x{1}' -f $_, $o[$_] }) -join ', ') }
+    $byKey = & $counts @($Keys | ForEach-Object { [string]$_.k })
     $trusted = @($Keys | Where-Object { $_.t -eq $true }).Count
     $field = @($Keys | Where-Object { $_.f -eq $true }).Count
     $repeat = @($Keys | Where-Object { $_.r -eq $true }).Count
-    $byModifiers = @($Keys | Where-Object { ([string]$_.m).Length -gt 0 } | Group-Object -Property m | ForEach-Object { '{0} x{1}' -f $_.Name, $_.Count }) -join ', '
+    $byModifiers = & $counts @($Keys | Where-Object { ([string]$_.m).Length -gt 0 } | ForEach-Object { [string]$_.m })
     if ($byModifiers.Length -eq 0) { $byModifiers = 'none' }
     return '[{0}; isTrusted {1}; field {2}; repeat {3}; modifiers {4}]' -f $byKey, $trusted, $field, $repeat, $byModifiers
 }
 
+function ConvertTo-UnixMs {
+    # A log `ts` as ms since the epoch UTC: pwsh 7 hands ConvertFrom-Json a DateTime, Windows PowerShell 5.1 a string.
+    param($Value)
+    # The log writes `Z`, but a stamp without a zone is still UTC, not the local time ToUniversalTime would assume.
+    if ($Value -is [datetime] -and $Value.Kind -eq [System.DateTimeKind]::Unspecified) { $Value = [datetime]::SpecifyKind($Value, [System.DateTimeKind]::Utc) }
+    if ($Value -is [datetime]) { return [int64]([DateTimeOffset]::new($Value.ToUniversalTime())).ToUnixTimeMilliseconds() }
+    return [int64]([DateTimeOffset]::Parse([string]$Value, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal)).ToUnixTimeMilliseconds()
+}
+
+function Add-PageKeyTimes {
+    # Pure: the `keys` of Get-PageFacts with the time `a` (ms UTC) and the `keyCode` `c` of each key put in from the parallel lists `keyTimes` and
+    # `keyCodes` of the recorder. A missing list, or a 0 in it (a key with no time, an `other` key), leaves the field out: `other` never has a code.
+    param([object[]]$Keys = @(), [object[]]$Times = @(), [object[]]$Codes = @())
+    $result = New-Object System.Collections.Generic.List[object]
+    for ($i = 0; $i -lt @($Keys).Count; $i++) {
+        $entry = [ordered]@{}
+        foreach ($property in $Keys[$i].PSObject.Properties) { $entry[$property.Name] = $property.Value }
+        if ($i -lt @($Times).Count -and [int64]$Times[$i] -gt 0) { $entry['a'] = [int64]$Times[$i] }
+        if ($i -lt @($Codes).Count -and [int]$Codes[$i] -gt 0) { $entry['c'] = [int]$Codes[$i] }
+        $result.Add([pscustomobject]$entry)
+    }
+    return $result.ToArray()
+}
+
+function Get-ForegroundTimeline {
+    # The `foregroundChanged` entries of the run as { at (ms UTC), owner, appId }, oldest first: who held the foreground, and since when.
+    $entries = @(Get-RunEntries -ProcessId $script:app.Id -Msg 'foregroundChanged')
+    return @($entries | ForEach-Object { [pscustomobject]@{ at = (ConvertTo-UnixMs $_.ts); owner = [string]$_.data.owner; appId = [string]$_.data.appId } })
+}
+
+function Get-MappedKeyCodes {
+    # The key codes of input.json (`devices[].keys`, `"0x25"`) as numbers: the keys the product itself acts on. None without the file.
+    $codes = New-Object System.Collections.Generic.List[int]
+    if (-not (Test-Path -LiteralPath $inputPath)) { return @() }
+    $config = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($device in @($config.devices)) {
+        if ($null -eq $device.keys) { continue }
+        foreach ($property in $device.keys.PSObject.Properties) {
+            $text = [string]$property.Name
+            try { $codes.Add([Convert]::ToInt32($(if ($text -match '^0[xX]') { $text.Substring(2) } else { $text }), $(if ($text -match '^0[xX]') { 16 } else { 10 }))) } catch { }
+        }
+    }
+    return @($codes.ToArray() | Select-Object -Unique)
+}
+
+function Get-PageKeyOrigins {
+    # Pure (ticket 8.19, DW-267): where each key of the page's recorder came from. `Keys` are the `keys` of Get-PageFacts, `Steps` the
+    # { id, at } of every Enter-Step, `Foreground` the { at, owner, appId } of Get-ForegroundTimeline, `MappedCodes` the key codes of input.json.
+    # A key's step is the last one entered at or before its time `a` and its owner the last foreground entry at or before it; `unknown` for a key
+    # with no time or nothing before it. Its class is `product` (a navigation name the product swallows, or a VK code of any device's `keys` in
+    # input.json; the HID usages of `hid` have no browser keyCode and are not compared), `text` (`other`:
+    # a typed character) or `device` (any other name, e.g. `AudioVolumeUp`: a key of a device the product never mapped, not the product's own).
+    param([object[]]$Keys = @(), [object[]]$Steps = @(), [object[]]$Foreground = @(), [object[]]$MappedCodes = @())
+    $nav = @('ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Tab', 'Space', 'Backspace', 'PageUp', 'PageDown', 'Home', 'End')
+    $mapped = @($MappedCodes | ForEach-Object { [int]$_ })
+    $perKey = New-Object System.Collections.Generic.List[object]
+    foreach ($key in @($Keys)) {
+        $step = 'unknown'
+        $owner = 'unknown'
+        if ($null -ne $key.a) {
+            $at = [int64]$key.a
+            $lastStep = @($Steps | Where-Object { [int64]$_.at -le $at } | Select-Object -Last 1)
+            if ($lastStep.Count -gt 0) { $step = [string]$lastStep[0].id }
+            $lastForeground = @($Foreground | Where-Object { [int64]$_.at -le $at } | Select-Object -Last 1)
+            if ($lastForeground.Count -gt 0) {
+                $named = ('{0} {1}' -f $lastForeground[0].owner, $lastForeground[0].appId).Trim()
+                if ($named.Length -gt 0) { $owner = $named }
+            }
+        }
+        $name = [string]$key.k
+        $class = if ($nav -contains $name -or ($null -ne $key.c -and $mapped -contains [int]$key.c)) { 'product' } elseif ($name -ceq 'other') { 'text' } else { 'device' }
+        $perKey.Add([pscustomobject]@{ k = $name; step = $step; owner = $owner; class = $class })
+    }
+    # Groups by step and owner in the order their first key came: `in step 9 x2 [foreground app netflix-dpad-check; device x2]`.
+    # By hand and in the order of the first key (Group-Object of PowerShell 7 sorts by name).
+    $byGroup = [ordered]@{}
+    foreach ($entry in $perKey) {
+        $id = '{0}|{1}' -f $entry.step, $entry.owner
+        if (-not $byGroup.Contains($id)) { $byGroup[$id] = New-Object System.Collections.Generic.List[object] }
+        $byGroup[$id].Add($entry)
+    }
+    $groups = New-Object System.Collections.Generic.List[object]
+    foreach ($id in $byGroup.Keys) {
+        $members = $byGroup[$id]
+        $first = $members[0]
+        $classCounts = [ordered]@{}
+        foreach ($member in $members) { $classCounts[$member.class] = 1 + [int]$classCounts[$member.class] }
+        $classes = @($classCounts.Keys | ForEach-Object { '{0} x{1}' -f $_, $classCounts[$_] }) -join ', '
+        $groups.Add([pscustomobject]@{ step = $first.step; owner = $first.owner; count = $members.Count; classes = $classes; text = ('in step {0} x{1} [foreground {2}; {3}]' -f $first.step, $members.Count, $first.owner, $classes) })
+    }
+    return [pscustomobject]@{
+        text      = (@($groups | ForEach-Object { $_.text }) -join ', ')
+        hasDevice = (@($perKey | Where-Object { $_.class -eq 'device' }).Count -gt 0)
+        keys      = $perKey.ToArray()
+        groups    = $groups.ToArray()
+    }
+}
+
 function Assert-PageSilent {
     # A new document resets the recorder, so its counters are read before each one. A keydown gets its keys in the problem and a
-    # `page-keys` record (story 7.35), so the next stray key shows its cause.
+    # `page-keys` record (story 7.35), so the next stray key shows its cause. Since ticket 8.19 (DW-267) the problem also names the step
+    # in which each key came, the foreground owner and the class (`product`, `device`, `text`), and a key of a device is said to be one.
     param([string]$Step)
     $facts = Get-PageFacts
     if ($facts.entries -ne 0) { Problem "${Step}: console.info got [MediaStation] x$($facts.entries)" }
     if ($facts.keydown -ne 0) {
-        $keys = @($facts.keys)
+        $keys = @(Add-PageKeyTimes -Keys @($facts.keys) -Times @($facts.keyTimes) -Codes @($facts.keyCodes))
         $breakdown = Get-KeysBreakdown -Keys $keys
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-keys'; step = $Step; keydown = $facts.keydown; keys = $keys; breakdown = $breakdown })
-        Problem "${Step}: the page saw keydown x$($facts.keydown) $breakdown"
+        # The origins are a diagnosis: an unreadable log or input.json loses only its part (the owner, the map), never the step or the problem.
+        $foreground = @(); try { $foreground = @(Get-ForegroundTimeline) } catch { Note "page key origins: no foreground timeline: $($_.Exception.Message)" }
+        $mapped = @(); try { $mapped = @(Get-MappedKeyCodes) } catch { Note "page key origins: no key map of input.json: $($_.Exception.Message)" }
+        $origins = try { Get-PageKeyOrigins -Keys $keys -Steps @($stepStarts.ToArray()) -Foreground $foreground -MappedCodes $mapped }
+        catch { Note "page key origins unavailable: $($_.Exception.Message)"; [pscustomobject]@{ text = 'origins unavailable'; hasDevice = $false; groups = @() } }
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-keys'; step = $Step; keydown = $facts.keydown; keys = $keys; breakdown = $breakdown; origins = $origins.groups })
+        $note = if ($origins.hasDevice) { "; keys outside the product's key map come from a device, not the product" } else { '' }
+        Problem "${Step}: the page saw keydown x$($facts.keydown) $breakdown $($origins.text)$note"
     }
 }
 

@@ -6,7 +6,7 @@
 # gives it (check-run-entries.ps1 reads only tools/*.ps1).
 @{
     'check-dpad-login-step.ps1'   = @('Note', 'Add-Jsonl', 'Save-Evidence')
-    'check-dpad-title-steps.ps1'  = @('Note', 'Add-Jsonl')
+    'check-dpad-title-steps.ps1'  = @('Note', 'Add-Jsonl', 'Get-RunEntries')
     'check-netflix-pause.ps1'     = @('Note', 'Add-Jsonl', 'Wait-For')
     'check-watch-keys-prompt.ps1' = @('Note', 'Add-Jsonl', 'Wait-For', 'Get-RunEntries', 'Send-Key', 'Save-Evidence')
 }

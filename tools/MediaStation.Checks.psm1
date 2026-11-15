@@ -530,4 +530,33 @@ function Get-OskShowLeaks {
     return [pscustomobject]$result
 }
 
-Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks
+function Resolve-CursorLanding {
+    # Rules on the attempts of one cursor measurement (ticket 8.19, DW-267). An attempt is @{ off; drift }: `off` is the distance in px of the
+    # first read from the target (the edge), `drift` the largest move in px between two reads taken 80 ms apart with the check itself idle.
+    # `ok`: an attempt at rest (drift 0) landed within the threshold. `mismatch`: at least two attempts at rest and none landed, so the injected
+    # coordinates and GetCursorPos really disagree (the old problem). `moving`: too few attempts at rest to tell, another input source (a gyroscope
+    # in a hand, a mouse) moved the cursor, which is a problem of its own, not a verdict on the product.
+    param(
+        [Parameter(Mandatory)][object[]]$Attempts,
+        [Parameter(Mandatory)][int]$ThresholdPx
+    )
+    $still = @($Attempts | Where-Object { [int]$_.drift -eq 0 })
+    $landed = @($still | Where-Object { [int]$_.off -le $ThresholdPx })
+    $maxDrift = 0
+    foreach ($attempt in $Attempts) { if ([int]$attempt.drift -gt $maxDrift) { $maxDrift = [int]$attempt.drift } }
+    if ($landed.Count -gt 0) {
+        $verdict = 'ok'
+        $off = [int](($landed | ForEach-Object { [int]$_.off } | Measure-Object -Minimum).Minimum)
+    }
+    elseif ($still.Count -ge 2) {
+        $verdict = 'mismatch'
+        $off = [int](($still | ForEach-Object { [int]$_.off } | Measure-Object -Minimum).Minimum)
+    }
+    else {
+        $verdict = 'moving'
+        $off = [int](($Attempts | ForEach-Object { [int]$_.off } | Measure-Object -Minimum).Minimum)
+    }
+    return [pscustomobject]@{ verdict = $verdict; off = $off; still = $still.Count; maxDrift = $maxDrift }
+}
+
+Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Resolve-CursorLanding

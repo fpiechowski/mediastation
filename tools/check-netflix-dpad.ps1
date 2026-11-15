@@ -73,8 +73,8 @@
     excluded step. No verdict line claims an excluded step passed: the PASS line names them and leaves out their claims.
     The verdict is the pure `Get-DpadVerdict`, tested without Netflix by `tools/check-dpad-verdict.ps1`; the flow of step 14
     around the guard of the player's buttons is tested without Netflix by `tools/check-watch-keys-prompt.ps1`, and the ring
-    wait, the title assertions of steps 5 and 6 and the key breakdown of a stray keydown by
-    `tools/check-dpad-title-steps.ps1`, and the paths of the login of step 17 by `tools/check-dpad-login-step.ps1`.
+    wait, the title assertions of steps 5 and 6 and the key breakdown of a stray keydown, with the step, the foreground owner and the class
+    (`product`, `device`, `text`) of each key (ticket 8.19), by `tools/check-dpad-title-steps.ps1`, and the paths of the login of step 17 by `tools/check-dpad-login-step.ps1`.
     `summary` in `measurements.jsonl` has `problems` (the counted ones, `[<step>] <problem>`) and `excluded` (`step`,
     `name`, `dw`, `result` excluded|excluded-passed|not-run, `problems`).
 
@@ -212,6 +212,8 @@ $ExcludedSteps = @()
 # Records { step, message, abort }: the step is the one current when the problem was raised (`Enter-Step`).
 $problems = New-Object System.Collections.Generic.List[object]
 $enteredSteps = New-Object System.Collections.Generic.List[string]
+# { id, at } per Enter-Step (`at` ms since the epoch UTC, the clock of the page's `Date.now()`): which step a stray key of the page came in (ticket 8.19).
+$stepStarts = New-Object System.Collections.Generic.List[object]
 $script:currentStep = 'setup'
 # Where the catch of the run found it, or '' when the run got to its end.
 $script:stoppedIn = ''
@@ -376,6 +378,7 @@ function Enter-Step {
     param([string]$Id, [string]$Title)
     $script:currentStep = $Id
     $enteredSteps.Add($Id)
+    $stepStarts.Add([pscustomobject]@{ id = $Id; at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() })
     Note "=== $Id. $Title ==="
     if ($BreakStep.Length -gt 0 -and $Id -ceq $BreakStep) {
         $script:breakStepEntered = $true
