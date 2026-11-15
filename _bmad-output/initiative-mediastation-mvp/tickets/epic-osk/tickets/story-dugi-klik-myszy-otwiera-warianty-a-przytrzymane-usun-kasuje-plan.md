@@ -192,3 +192,28 @@ Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). Status: `built`. Bazą
 - **Follow-up review: `true`.** Zostają dwie poprawki medium (test wiązania w `CompositionRoot`, asercja `MouseLeave`), a ryzyko niezweryfikowane na żywo to zachowanie prawdziwego okna: jednorazowy `DispatcherTimer`, `MouseLeave` bez przechwycenia myszy i kroki 4.7 i 4c kontroli, które biegną dopiero w etapie E2E.
 - **Weryfikacja (UM760).** `dotnet build MediaStation.slnx -c Release`: 0 błędów, 0 ostrzeżeń. `dotnet test MediaStation.slnx -c Release`: 3786 z 3786 po poprawkach z review. Parser AST `tools/check-osk-netflix.ps1` w `powershell -NoProfile` i `pwsh -NoProfile`: 0 błędów. `tools/check-checks-module.ps1` przez oba powłoki: kod 0. `git diff c4bf568 -- web/`: puste. FAIL nowych przypadków na bazie: Implementation Notes. Nie biegło (etap E2E, `fp-e2e`): publikacja i `tools/check-osk-netflix.ps1` (rekordy `cursor-long-click`, `cursor-hold-done`, `cursor-hold-delete`, `ok-hold-delete`, `end-replay`, `end-log`), `tools/check-netflix-dpad.ps1`; `check-netflix-pause.ps1` nie biegnie (DW-166, DW-230); żyroskop pilota i pad na żywo: nie dotyczy na tej maszynie, pokrywa je `dotnet test`, a odbiór epiki UM760.
 - **Ryzyka.** (1) Krok 4.7 i 4c kontroli nie były uruchomione, więc geometria klawiszy `a` i „Gotowe” (stałe jak `p` i „Usuń” z 8.6) i zachowanie okna pod prawdziwą myszą są niezmierzone do E2E. (2) Zgubione zwolnienie myszy bez `MouseLeave` albo key-up OK kasuje do `MaxRepeatHoldMs` (ryzyko przyjęte w AD-8). (3) Jednoczesne trzymanie OK i myszy na „Usuń” daje dwie niezależne serie (AD-8).
+
+
+## E2E checks
+
+### Attempt 1
+
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series; sprawdzone komendą z AGENTS.md). HEAD: `8e74ae73ce099a9458fd28f2fbc5c31119a1e60f`. Czas: 2026-11-15, 05:23-05:33 (czas lokalny). Aplikacja zbudowana z HEAD (`dotnet publish`); pierwszy start potwierdził `msg=start` z `data.version` = `1.0.0+8e74ae73ce099a9458fd28f2fbc5c31119a1e60f`.
+
+| Scenariusz | Co dowodzi | Komenda | Wynik | Dowód |
+|---|---|---|---|---|
+| Publikacja | aplikacja buduje się z HEAD | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass (kod 0) | `publish\MediaStation.exe` z 05:24 |
+| `check-osk-netflix.ps1` | AC 1-4: prawdziwe okno OSK nad polem Netflixa, długi klik, przytrzymane „Usuń” myszą i OK, brak wycieku do logu | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | pass (kod 0, `VERDICT PASS`) | `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\osk-netflix-evidence-20261115-042412` (`measurements.jsonl`) |
+| `cursor-long-click` | długi klik na `a` otwiera rząd wariantów w progu, fokus zmieniony, nic nie wpisane | krok 4.7 kontroli | pass: 1 wpis, 1 `hold`, `focusChanged` [true], `typed` [false], długość pola 4 | `osk-cursor-long-click.png` obejrzany: rząd wariantów nad klawiaturą, `ą` podświetlone na pierwszym wariancie, litera bazowa nie wpisana (pole `zqzq`) |
+| `cursor-hold-done` | „Gotowe” trzymane myszą nie zamyka OSK | krok 4.7 | pass: `oskClosed` 0, `open` true, `closeRequested` 0, 0 wpisów | `measurements.jsonl` |
+| `cursor-hold-delete` | mysz trzymana na „Usuń” kasuje serię | krok 4.7 | pass: 8 → 5 znaków (3 skasowane, 3 wpisy `hold`), `prefix` true, po sekundzie nadal 5 (seria stanęła przy Up) | `measurements.jsonl` |
+| `ok-hold-delete` | OK trzymane na „Usuń” w `osk` kasuje serię | krok 4c | pass: 8 → 5 znaków (3 wpisy), `prefix` true, po sekundzie nadal 5 | `osk-ok-hold-delete.png` obejrzany: „Usuń” podświetlone, pole `zqzq1` (5 znaków) |
+| `end-log` | log aplikacji bez aktywacji okna OSK | koniec kontroli | pass: 662 linie, `oskWindowActivated` 0; ostrzeżenia: tylko `appIconMissing` x1 | `measurements.jsonl` |
+| `end-replay` | log nie ujawnia klawiszy, liter ani pól | koniec kontroli | pass: 11 pokazań, 0 wpisów klawiszy panelu, 0 `oskActionApplied` z `kind`/`phase`, 0 pozostałych wpisów z kodem klawisza, 0 pól poza listą, `replayHoldsMarker` false | `measurements.jsonl` |
+| `check-netflix-dpad.ps1` | kroki 1-17 pilota na Netflixie (bez regresji D-pada, Back, wideo) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | pass (kod 0, `VERDICT PASS`); krok 15 „nie dotyczy” (brak `-EpisodePrompts`, opcja kontroli, nie przyczyna w kodzie) | `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\netflix-dpad-evidence-20261115-042739` |
+| `check-netflix-pause.ps1` | — | — | nie biegnie (DW-166, DW-230; diff nie dotyka `web/`) | decyzja z briefu |
+| Żyroskop pilota i pad na żywo | — | — | nie dotyczy: brak fizycznego wejścia w tej sesji; pokrywa `dotnet test` (`GamepadPolicyTests`), odbiór epiki na UM760 sprawdzi na żywo | — |
+
+Kontrole biegły po jednym razie, nie było wyłączonych kroków znanych jako czerwone. Nic nie zmieniono w kodzie, testach ani skryptach.
+
+E2E verdict: pass
