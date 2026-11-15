@@ -141,3 +141,6 @@ public sealed record ScreenRectangle(int Left, int Top, int Right, int Bottom)
     /// <summary>Czy punkt ekranowy leży wewnątrz prostokąta (krawędzie prawa i dolna wyłączna)?</summary>
     public bool Contains(int x, int y) => x >= Left && x < Right && y >= Top && y < Bottom;
 }
+
+/// <summary>A point of the screen in physical pixels (the cursor position, ticket 8.15).</summary>
+public readonly record struct ScreenPoint(int X, int Y);

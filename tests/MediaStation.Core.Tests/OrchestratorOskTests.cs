@@ -1,5 +1,6 @@
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
 using MediaStation.Core.Orchestrator;
 using Microsoft.Extensions.Time.Testing;
 using static MediaStation.Core.Tests.OrchestratorTestSupport;
@@ -440,6 +441,74 @@ public class OrchestratorOskTests
 
         AssertNothing(result);
         Assert.Equal(OskReasons.ShellNoTextFocus, result.Osk!.Reason);
+    }
+
+    // ── Parking the cursor after the keyboard closes (ticket 8.15, AD-8, R14) ──
+
+    public static TheoryData<string> WebClosings => ["done", "back", "keyboard", "textFocusLost", "home"];
+
+    private static OrchestratorResult CloseOsk(CoreOrchestrator orchestrator, string how) => how switch
+    {
+        "done" => orchestrator.Handle(new OskCloseRequested(1, OskCloseKey.Done)),
+        "back" => orchestrator.Handle(new OskCloseRequested(1, OskCloseKey.Back)),
+        "keyboard" => orchestrator.Handle(Act(ActionKind.Keyboard)),
+        "textFocusLost" => orchestrator.Handle(Focus(active: false)),
+        "home" => orchestrator.Handle(Act(ActionKind.Home)),
+        _ => throw new ArgumentOutOfRangeException(nameof(how)),
+    };
+
+    /// <summary>The routing row the Input thread ends up with after the close: the last <c>SetInputRouting</c>, as <c>InputRoutingState</c> copies it.</summary>
+    private static InputRouting RowAfter(OrchestratorResult result)
+    {
+        var routing = result.Commands.OfType<SetInputRouting>().Last();
+        return new InputRouting(routing.Mode, routing.AppType, routing.Pointer, routing.Epoch, routing.ClipHwnd);
+    }
+
+    [Theory]
+    [MemberData(nameof(WebClosings))]
+    public void Every_close_of_the_keyboard_over_a_web_app_ends_in_a_row_that_parks_the_cursor(string how)
+    {
+        var orchestrator = WebWithOsk();
+
+        var row = RowAfter(CloseOsk(orchestrator, how));
+
+        Assert.NotEqual(InputMode.Osk, row.Mode);
+        Assert.True(PointerPark.ParksOnLeave(row));
+    }
+
+    [Theory]
+    [InlineData("done")]
+    [InlineData("back")]
+    [InlineData("keyboard")]
+    public void A_close_of_the_keyboard_over_a_native_app_does_not_park_the_cursor(string how)
+    {
+        var orchestrator = NativeWithOsk();
+
+        var row = RowAfter(CloseOsk(orchestrator, how));
+
+        Assert.Equal(PointerPolicy.Allowed, row.Pointer);
+        Assert.False(PointerPark.ParksOnLeave(row));
+    }
+
+    [Fact]
+    public void Home_over_a_native_app_goes_to_the_shell_row_that_parks_the_cursor()
+    {
+        var orchestrator = NativeWithOsk();
+
+        var row = RowAfter(orchestrator.Handle(Act(ActionKind.Home)));
+
+        Assert.Equal(InputMode.Shell, row.Mode);
+        Assert.True(PointerPark.ParksOnLeave(row));
+    }
+
+    [Fact]
+    public void The_osk_row_itself_never_parks()
+    {
+        var orchestrator = WebWithFocus();
+
+        var opened = orchestrator.Handle(Act(ActionKind.Keyboard));
+
+        Assert.False(PointerPark.ParksOnLeave(RowAfter(opened)));
     }
 
     // ── OskCloseRequested ────────────────────────────────────────────────────

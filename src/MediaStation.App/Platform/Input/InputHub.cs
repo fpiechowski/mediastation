@@ -41,6 +41,16 @@ internal sealed unsafe class InputHub : IDisposable
     /// <summary><c>WM_APP + 1</c>: powiadomienie z wątku Orchestratora, że wiersz routingu się zmienił.</summary>
     private const uint RoutingChangedMessage = 0x8000 + 1;
 
+    /// <summary>
+    /// One-shot timer of a clip sync outside the mouse hook, armed by the Input thread itself when a cursor park or restore fell on a mouse event (ticket
+    /// 8.15). A timer, not a posted message: the system applies the event the hook passed on in its own input thread after the callback returns, and a
+    /// message posted from the callback could run before that and be undone like a move inside the callback.
+    /// </summary>
+    private static readonly nuint CursorSyncTimerId = 3;
+
+    /// <summary>The delay of <see cref="CursorSyncTimerId"/> (<c>USER_TIMER_MINIMUM</c>; the system rounds it up to its timer tick).</summary>
+    private const uint CursorSyncDelayMs = 10;
+
     /// <summary>Okres pollingu XInput; bez <c>timeBeginPeriod</c> ziarno zegara systemowego jest większe.</summary>
     private const uint GamepadPollMs = 10;
 
@@ -91,7 +101,7 @@ internal sealed unsafe class InputHub : IDisposable
         _time = time;
         _routing = routing;
         _gamepad = new GamepadPoller(Report, DeliverGamepad, XInputGamepadReader.Read);
-        _pointer = new PointerInput(_clock, routing, Report, foreground);
+        _pointer = new PointerInput(_clock, routing, Report, foreground, requestSync: RequestCursorSync);
         _rawInput = new RawInputReader(target, _clock, registrationTraceLog, Report, Enqueue, ArmTimer);
         _thread = new Thread(Run)
         {
@@ -304,6 +314,12 @@ internal sealed unsafe class InputHub : IDisposable
         {
             _gamepad.PollGamepad();
         }
+        else if (message == PInvoke.WM_TIMER && (nuint)wParam == CursorSyncTimerId)
+        {
+            // The deferred park or restore of the cursor (ticket 8.15), once: the gate asks again if a later mouse event defers it anew.
+            PInvoke.KillTimer(_window, CursorSyncTimerId);
+            _pointer.SyncClip();
+        }
         else if (message == RoutingChangedMessage)
         {
             // Powiadomienie z wątku Orchestratora: clip przelicza wyłącznie wątek Input (jeden właściciel cache).
@@ -379,6 +395,12 @@ internal sealed unsafe class InputHub : IDisposable
 
         return PInvoke.CallNextHookEx(_mouseHook, code, wParam, lParam);
     }
+
+    /// <summary>
+    /// The <c>requestSync</c> seam of <see cref="PointerInput"/>: arms <see cref="CursorSyncTimerId"/> on the Input window, which fires after the mouse event
+    /// the hook passed on was applied; <c>false</c> before the window exists or when <c>SetTimer</c> fails.
+    /// </summary>
+    private bool RequestCursorSync() => !_window.IsNull && PInvoke.SetTimer(_window, CursorSyncTimerId, CursorSyncDelayMs, default) != 0;
 
     /// <summary>
     /// Powiadomienie o nowym wierszu routingu z wątku Orchestratora: tylko nieblokujące <c>PostMessage</c>, bo zapis
@@ -495,6 +517,7 @@ internal sealed unsafe class InputHub : IDisposable
 
         PInvoke.KillTimer(_window, DeadlineTimerId);
         PInvoke.KillTimer(_window, GamepadTimerId);
+        PInvoke.KillTimer(_window, CursorSyncTimerId);
         PInvoke.DestroyWindow(_window);
         _window = default;
     }

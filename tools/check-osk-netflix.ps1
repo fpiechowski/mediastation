@@ -63,8 +63,13 @@
          reports in Background is remembered: the return opens nothing by itself, and the keyboard button (F2) opens the keyboard (`oskOpened`, reason
          `keyboard`). When Chromium gives the page no fact in Background, the round is not applicable and the events are in the evidence. 6c records the same
          events over a foreign window.
-      7. results: /search?q=<letter>, the panel opens by OK on the field; "Gotowe" (down 3, right 2, OK) closes it with the ring on the first result and the field
-         blurred; again, Back closes it the same way.
+      7. results: /search?q=<letter>, the panel opens by OK on the field; "Gotowe" closes it with the ring on the first result and the field blurred; again,
+         Back closes it the same way. The cursor, too (ticket 8.15, AD-8, R14): for "Gotowe" it is on the key (the pointer sets the focus, OK presses it), for
+         Back over a result card under the keyboard window, at least 60 px from the edges of the window. 2.5 s after the close it must stand outside the
+         rectangle of the window (the host moves it to the corner of the monitor, a point of the header without cards), over no card, with no hover preview open
+         (`cursor-before-<name>`, `cursor-after-<name>` in `measurements.jsonl`, screenshots `results-<name>-cursor-after`, `GetCursorInfo` flags). Once, with
+         the keyboard closed, the same point over the card for 3 s must open the preview (`preview-control`), or the detector is blind. Where the cursor
+         is on the page comes from a calibration with the page's `mousemove` at the parking point, since the check does not know the CSS origin.
       8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex, the marker is nowhere in the app log or the evidence, and the typed text cannot be
          replayed from the app log (ticket 8.13, retro F25; Get-OskShowLeaks of the module): inside every show (`oskOpened` to `oskClosed` of its showId) there
          is no `action` entry of a panel key (up, down, left, right, ok, back; Home and Keyboard stay), no `kind` or `phase` in `oskActionApplied`, no other entry
@@ -147,6 +152,8 @@ if (-not ('OskCheck.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
 [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
+[StructLayout(LayoutKind.Sequential)] public struct CURSORINFO { public int cbSize; public int flags; public IntPtr hCursor; public POINT ptScreenPos; }
+[DllImport("user32.dll")] public static extern bool GetCursorInfo(ref CURSORINFO info);
 [DllImport("user32.dll")] public static extern bool GetClipCursor(out RECT rect);
 [DllImport("user32.dll")] public static extern bool ClipCursor(IntPtr rect);
 [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -560,6 +567,95 @@ function Get-CursorDrift {
     # The larger of the two axis distances in px between two reads of the cursor.
     param($From, $To)
     return [math]::Max([math]::Abs($To.X - $From.X), [math]::Abs($To.Y - $From.Y))
+}
+
+function Install-MouseRecorder {
+    # Ticket 8.15: the last `mousemove` the page saw, as CSS client coordinates, on the wrapper of console.info like the other recorders (no key on window).
+    # Returns the number of moves so far; nothing of the page content is read.
+    return [int](Invoke-PageEvaluate -Expression "(()=>{const f=console.info;if(!f.msMouse){f.msMouse={x:-1,y:-1,n:0};window.addEventListener('mousemove',(e)=>{f.msMouse.x=e.clientX;f.msMouse.y=e.clientY;f.msMouse.n+=1;},true);}return f.msMouse.n;})()")
+}
+
+function Get-MouseSeen {
+    return (Invoke-PageEvaluate -Expression "JSON.stringify(console.info.msMouse||{x:-1,y:-1,n:0})") | ConvertFrom-Json
+}
+
+function Get-ClientCalibration {
+    # Ticket 8.15: where the CSS origin of the page is on the screen. The page is system-DPI independent from the check, so the mapping is measured: an injected
+    # move to a known physical point, and the client point of the `mousemove` the page then sees. Physical px = origin + CSS px * dpr (per-monitor v2 context,
+    # the space of the cursor). The point is the parking point of this check, a strip of the header without cards, so no hover starts here. Needs the keyboard
+    # closed: its clip would hold the cursor inside the keyboard. Returns $null (with a problem) when the page saw no move.
+    param([int]$ParkX, [int]$ParkY)
+    [void](Install-MouseRecorder)
+    $before = (Get-MouseSeen).n
+    Move-CursorTo -X ($ParkX + 12) -Y ($ParkY + 4)
+    Move-CursorTo -X $ParkX -Y $ParkY
+    if (-not (Wait-For -Seconds 3 -Condition { (Get-MouseSeen).n -gt $before })) { Problem 'cursor-after: the page saw no mousemove for the calibration move'; return $null }
+    Start-Sleep -Milliseconds 150
+    $seen = Get-MouseSeen
+    $dpr = [double](Invoke-PageEvaluate -Expression 'window.devicePixelRatio')
+    if ($dpr -le 0) { Problem 'cursor-after: devicePixelRatio is not positive'; return $null }
+    $at = Get-CursorPhysical
+    $calibration = [pscustomobject]@{ dpr = $dpr; originX = $at.X - $seen.x * $dpr; originY = $at.Y - $seen.y * $dpr }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-calibration'; dpr = $dpr; parkX = $at.X; parkY = $at.Y; clientX = $seen.x; clientY = $seen.y; originX = $calibration.originX; originY = $calibration.originY })
+    return $calibration
+}
+
+function ConvertTo-CssPoint {
+    param($Calibration, [double]$X, [double]$Y)
+    return [pscustomobject]@{ x = ($X - $Calibration.originX) / $Calibration.dpr; y = ($Y - $Calibration.originY) / $Calibration.dpr }
+}
+
+function Get-CssPointFacts {
+    # What the page has at a CSS point: whether it is inside a result card (the gallery of /search) and whether Netflix's hover preview is open. Only data-uia
+    # names and booleans, no title or text.
+    param([double]$X, [double]$Y)
+    $cx = $X.ToString([cultureinfo]::InvariantCulture)
+    $cy = $Y.ToString([cultureinfo]::InvariantCulture)
+    $expression = "(()=>{const e=document.elementFromPoint($cx,$cy);const card=e?e.closest('a[data-uia`$=`"-card`"]'):null;const root=card?card.closest('[data-uia=`"gallery`"]'):null;const preview=!!document.querySelector('.previewModal--wrapper, [data-uia^=`"preview-modal-container`"]');return JSON.stringify({inCard:!!card,inGallery:!!root,previewOpen:preview,hit:e?(e.getAttribute('data-uia')||e.localName):null});})()"
+    return (Invoke-PageEvaluate -Expression $expression) | ConvertFrom-Json
+}
+
+function Get-GalleryCardRects {
+    # The CSS rectangles of the result cards (numbers only), one object per card. `return (...) | ConvertFrom-Json` would hand Windows PowerShell 5.1 the whole
+    # array as ONE item, so `$card.x` became an array of every card's x and `originX + $card.x * dpr` threw op_Addition (ticket 8.15, E2E attempt 1): the array
+    # goes through ForEach-Object, which emits its items one by one in both editions.
+    $json = Invoke-PageEvaluate -Expression "JSON.stringify([...document.querySelectorAll('[data-uia=`"gallery`"] a[data-uia`$=`"-card`"]')].map((c)=>{const b=c.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height};}))"
+    $cards = $json | ConvertFrom-Json
+    return @($cards | ForEach-Object { $_ })
+}
+
+function Find-CardPointUnder {
+    # A point (physical px) over a result card inside the keyboard rectangle and at least $MarginPx from its edges, so away from the rounded corners (ticket
+    # 8.18): the biggest overlap of a card with the shrunk rectangle wins, and the page confirms that a card is at that point. $null when there is none.
+    param($Calibration, $Rect, [int]$MarginPx = 60)
+    $best = $null
+    foreach ($card in @(Get-GalleryCardRects)) {
+        $left = [math]::Max($Calibration.originX + $card.x * $Calibration.dpr, $Rect.Left + $MarginPx)
+        $top = [math]::Max($Calibration.originY + $card.y * $Calibration.dpr, $Rect.Top + $MarginPx)
+        $right = [math]::Min($Calibration.originX + ($card.x + $card.w) * $Calibration.dpr, $Rect.Right - $MarginPx)
+        $bottom = [math]::Min($Calibration.originY + ($card.y + $card.h) * $Calibration.dpr, $Rect.Bottom - $MarginPx)
+        if ($right - $left -lt 8 -or $bottom - $top -lt 8) { continue }
+        $area = ($right - $left) * ($bottom - $top)
+        if ($null -eq $best -or $area -gt $best.area) { $best = [pscustomobject]@{ x = [int][math]::Round(($left + $right) / 2); y = [int][math]::Round(($top + $bottom) / 2); area = $area } }
+    }
+    if ($null -eq $best) { return $null }
+    $css = ConvertTo-CssPoint -Calibration $Calibration -X $best.x -Y $best.y
+    if (-not (Get-CssPointFacts -X $css.x -Y $css.y).inCard) { return $null }
+    return $best
+}
+
+function Get-CursorFlags {
+    # `GetCursorInfo`: whether the system shows the cursor (CURSOR_SHOWING = 1) and whether its handle is zero, for the evidence only.
+    $info = New-Object OskCheck.Native+CURSORINFO
+    $info.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf([type]'OskCheck.Native+CURSORINFO')
+    if (-not $native::GetCursorInfo([ref]$info)) { return [pscustomobject]@{ ok = $false; flags = 0; handleZero = $true } }
+    return [pscustomobject]@{ ok = $true; flags = $info.flags; handleZero = ($info.hCursor -eq [IntPtr]::Zero) }
+}
+
+function Test-InRect {
+    # The rectangle of a window: the right and bottom edges are outside, like the clip.
+    param($Point, $Rect)
+    return ($Point.X -ge $Rect.Left -and $Point.X -lt $Rect.Right -and $Point.Y -ge $Rect.Top -and $Point.Y -lt $Rect.Bottom)
 }
 
 $script:LandingAttempts = 3
@@ -1316,9 +1412,23 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'home-field-summary'; roundsWithRememberedField = $rememberedRounds })
     if ($rememberedRounds -eq 0) { $stepsNotApplicable.Add('6d: no round reached a field remembered outside Foreground (no textFocus fact came while the app was in Background), so the keyboard button after the return was not measured; the memory is covered by dotnet test') }
 
-    # 7. Results: "Gotowe" and Back close the keyboard with the ring on the results.
-    Enter-Step -Id '7' -Title 'Gotowe and Back with results'
-    foreach ($closing in @(@{ name = 'done'; keys = @('down', 'down', 'down', 'right', 'right', 'ok'); reason = 'done' }, @{ name = 'back'; keys = @('back'); reason = 'back' })) {
+    # 7. Results: "Gotowe" and Back close the keyboard with the ring on the results, and the cursor that was over the keyboard does not stay over the page
+    # under it (ticket 8.15, AD-8, R14): the host moves it to the corner of the monitor, so no hover preview starts under a closed keyboard.
+    Enter-Step -Id '7' -Title 'Gotowe and Back with results, the cursor after the close'
+    $parkWindowRect = New-Object OskCheck.Native+RECT
+    [void]$native::GetWindowRect($window, [ref]$parkWindowRect)
+    $parkX = $parkWindowRect.Left + 2
+    $parkY = $parkWindowRect.Top + 2
+    # The keyboard closed, so its clip does not hold the cursor away from the calibration point.
+    if ((Get-OskState).open) {
+        $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+        $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+        [void](Press-OskKey -Key 'back' -Step 'cursor-calibration-back')
+        Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'back' -Step 'cursor-calibration-back'
+    }
+    $calibration = Get-ClientCalibration -ParkX $parkX -ParkY $parkY
+    $activatedBeforeCursorRounds = Get-Count -App $app -Msg 'oskWindowActivated'
+    foreach ($closing in @(@{ name = 'done'; keys = @(); reason = 'done' }, @{ name = 'back'; keys = @('back'); reason = 'back' })) {
         $label = "results-$($closing.name)"
         Open-Address -Path "/search?q=$ProbeLetter" -Step $label
         if (-not (Wait-For -Seconds 20 -Condition { try { Confirm-Recorder; $probe = Get-State; $probe.onSearch -eq $true -and $probe.galleryCards -gt 0 } catch { $false } })) { Stop-NotApplicable "no results of /search within 20 s on $label" }
@@ -1332,9 +1442,39 @@ try {
         }
         else { Note "${label}: the keyboard opened by itself (late autofocus)" }
         Start-Sleep -Milliseconds 800
+
+        # Where the cursor stands when the keyboard closes. The round of "Gotowe" puts it on the key (the pointer sets the focus, OK presses it); the round of
+        # Back puts it over a result card under the keyboard window, away from the rounded corners, which is the place the hover preview starts from.
+        $cursorPanel = Invoke-PerMonitor { Get-PanelPoints }
+        $oskRect = $cursorPanel.rect
+        $cursorTarget = $null
+        $cardUnder = $null
+        if ($closing.name -eq 'done') {
+            $doneAt = @{ x = $oskRect.Left + [int]($cursorPanel.width * (0.5 + 564 / 1696)); y = $oskRect.Top + [int]($cursorPanel.height * (268 / 332)) }
+            # The first message of the panel after a show only sets the base: a preparatory move over the row, then the move onto the key changes the focus.
+            Move-CursorTo -X ($oskRect.Left + [int]($cursorPanel.width * 0.2)) -Y $doneAt.y
+            Start-Sleep -Milliseconds 250
+            Move-CursorTo -X $doneAt.x -Y $doneAt.y
+            Start-Sleep -Milliseconds 400
+            $cursorTarget = [pscustomobject]@{ x = $doneAt.x; y = $doneAt.y }
+        }
+        elseif ($null -ne $calibration) {
+            $cursorTarget = Find-CardPointUnder -Calibration $calibration -Rect $oskRect
+            if ($null -eq $cursorTarget) { Problem "${label}: no result card lies under the keyboard window, so the cursor could not be put over one" }
+            else { Move-CursorTo -X $cursorTarget.x -Y $cursorTarget.y; Start-Sleep -Milliseconds 400 }
+        }
+        $beforeAt = Get-CursorPhysical
+        if ($null -ne $calibration -and $null -ne $cursorTarget) {
+            $css = ConvertTo-CssPoint -Calibration $calibration -X $cursorTarget.x -Y $cursorTarget.y
+            $cardUnder = (Get-CssPointFacts -X $css.x -Y $css.y).inCard
+        }
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-before-$($closing.name)"; x = $beforeAt.X; y = $beforeAt.Y; inKeyboard = (Test-InRect -Point $beforeAt -Rect $oskRect); cardUnder = $cardUnder; target = $cursorTarget })
+        if (-not (Test-InRect -Point $beforeAt -Rect $oskRect)) { Problem "${label}: the cursor is not inside the keyboard window before the close ($($beforeAt.X),$($beforeAt.Y) in $($oskRect.Left),$($oskRect.Top),$($oskRect.Right),$($oskRect.Bottom))" }
+
         $closedBefore = Get-Count -App $app -Msg 'oskClosed'
         $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
-        foreach ($key in $closing.keys) { [void](Press-OskKey -Key $key -Step $label) }
+        if ($closing.name -eq 'done') { [void](Press-OskKey -Key 'ok' -Step $label) }
+        else { foreach ($key in $closing.keys) { [void](Press-OskKey -Key $key -Step $label) } }
         Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason $closing.reason -Step $label
         Start-Sleep -Milliseconds 1000
         $state = Get-State
@@ -1343,7 +1483,44 @@ try {
         if ($state.inGallery -ne $true -or $state.line -ne 0 -or $state.column -ne 0) { Problem "${label}: the ring is on $($state.uia), line $($state.line), column $($state.column), expected the first result" }
         if ($state.activeIsField -eq $true) { Problem "${label}: the field still has focus" }
         Save-Evidence -Stage "$label-ring-results" -Window $window
+
+        # The cursor, 2.5 s after the close: out of the keyboard rectangle, over no result card, and no hover preview open.
+        Start-Sleep -Milliseconds 1500
+        $afterAt = Get-CursorPhysical
+        $flags = Get-CursorFlags
+        $inKeyboard = Test-InRect -Point $afterAt -Rect $oskRect
+        $inCard = $null
+        $previewOpen = $null
+        if ($null -ne $calibration) {
+            $afterCss = ConvertTo-CssPoint -Calibration $calibration -X $afterAt.X -Y $afterAt.Y
+            $facts = Get-CssPointFacts -X $afterCss.x -Y $afterCss.y
+            $inCard = $facts.inCard
+            $previewOpen = $facts.previewOpen
+        }
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-after-$($closing.name)"; x = $afterAt.X; y = $afterAt.Y; inKeyboard = $inKeyboard; inCard = $inCard; previewOpen = $previewOpen; cursorFlags = $flags.flags; cursorHandleZero = $flags.handleZero; cursorInfoOk = $flags.ok })
+        Note ("{0}: cursor after the close {1},{2}: inKeyboard {3}, inCard {4}, previewOpen {5}, flags {6}" -f $label, $afterAt.X, $afterAt.Y, $inKeyboard, $inCard, $previewOpen, $flags.flags)
+        Save-Evidence -Stage "$label-cursor-after" -Window $window
+        if ($inKeyboard) { Problem "${label}: the cursor is still inside the area of the closed keyboard ($($afterAt.X),$($afterAt.Y))" }
+        if ($null -eq $calibration) { Problem "${label}: the cursor could not be placed on the page (no calibration), so inCard and previewOpen were not measured" }
+        else {
+            if ($inCard -eq $true) { Problem "${label}: the cursor stands over a result card after the close" }
+            if ($previewOpen -eq $true) { Problem "${label}: a hover preview opened under the closed keyboard" }
+        }
+
+        # The positive control of the detector, once, with the keyboard closed: the same point over the card for 3 s must open the preview, or the detector sees nothing.
+        if ($closing.name -eq 'back' -and $null -ne $calibration -and $null -ne $cursorTarget) {
+            Move-CursorTo -X $cursorTarget.x -Y $cursorTarget.y
+            Start-Sleep -Seconds 3
+            $controlCss = ConvertTo-CssPoint -Calibration $calibration -X $cursorTarget.x -Y $cursorTarget.y
+            $control = Get-CssPointFacts -X $controlCss.x -Y $controlCss.y
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'preview-control'; x = $cursorTarget.x; y = $cursorTarget.y; inCard = $control.inCard; previewOpen = $control.previewOpen })
+            Save-Evidence -Stage 'results-preview-control' -Window $window
+            if ($control.previewOpen -ne $true) { Problem 'preview-control: the preview detector saw no preview over a card' }
+            Move-CursorTo -X $parkX -Y $parkY
+            Start-Sleep -Milliseconds 500
+        }
     }
+    if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBeforeCursorRounds) { Problem '7: the keyboard window reported an activation during the cursor rounds' }
 }
 catch {
     if ($script:notApplicable.Length -eq 0) { $problems.Add(('[{0}] run aborted: {1}' -f $script:currentStep, $_.Exception.Message)) }
