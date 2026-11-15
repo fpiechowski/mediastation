@@ -247,3 +247,28 @@ Zrzut `results-done-cursor-after.png` nie został obejrzany; kryterium rundy mie
 - Prawdopodobna przyczyna (przypuszczenie): błąd w nowym kodzie kroku 7 w `tools/check-osk-netflix.ps1`, w ścieżce tylko rundy `back` (`Find-CardPointUnder`/`Get-GalleryCardRects`, ok. l. 618–641 i 1457–1461), gdzie wartość tablicowa trafia do dodawania. Nie badano ani nie naprawiano (E2E nie zmienia skryptów). Wyścig wątków z decyzji 6 i kontrola pozytywna pozostają niezmierzone.
 
 E2E verdict: fail
+
+### Attempt 2
+
+- Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `e9b612af0ecce65954936af9da6322d4fe523949`. Data 2026-11-15, 04:04–04:13 (czas lokalny; logi kontroli w UTC 03:04–03:13).
+- Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, kod 0.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| AC3: `check-osk-netflix.ps1`, krok 7 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | pass (kod 0, `VERDICT PASS`) | `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261115-030448` (`measurements.jsonl`), log `%TEMP%\e2e815b\osk.log` |
+| Runda „Gotowe” | j.w. | pass | `cursor-before-done` 3048,1924 (`inKeyboard true`, `cardUnder true`); `cursor-after-done` 2,2: `inKeyboard false`, `inCard false`, `previewOpen false`, `cursorFlags 0` |
+| Runda Back | j.w. | pass | `cursor-before-back` 1193,1594 (`inKeyboard true`, `cardUnder true`); `cursor-after-back` 2,2: `inKeyboard false`, `inCard false`, `previewOpen false`, `cursorFlags 1` |
+| Kontrola pozytywna | j.w. | pass | `preview-control` 1193,1594: `previewOpen true` |
+| `oskWindowActivated` | j.w. | pass | rekord `end-log`: `oskWindowActivated` 0 |
+| `check-netflix-dpad.ps1` (kroki 1–17) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | pass (kod 0, `VERDICT PASS`) | `%LOCALAPPDATA%\MediaStation\logs\netflix-dpad-evidence-20261115-030805`, log `%TEMP%\e2e815b\dpad.log` |
+| `moonlight`/`native` na żywo | — | not-applicable | brak hosta `moonlight` (DW-36), brak kafelka `native`; pokrywa `dotnet test` (AC2) |
+| `check-netflix-pause.ps1` | — | nie biegnie | DW-166, DW-230; diff nie dotyka `web/` |
+
+Zrzuty obejrzane:
+- `results-done-cursor-after.png`: wyniki wyszukiwania „a”, żadna karta bez podglądu, pierwsza karta (Arcane) z pierścieniem D-pada; brak okna podglądu ani okna OSK.
+- `results-back-cursor-after.png`: jak wyżej, brak podglądu po Back.
+- `results-preview-control.png`: kursor nad kartą „The One About Matthew Perry”, otwarty modal podglądu (wideo, przyciski, opis), więc detektor działa.
+
+Wyścig wątków z decyzji 6 nie dał podglądu w żadnej z rund; kursor stał w 2,2 (róg monitora +2) po obu zamknięciach.
+
+E2E verdict: pass
