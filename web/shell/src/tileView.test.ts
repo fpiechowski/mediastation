@@ -70,6 +70,19 @@ describe('tileStatus', () => {
   });
 });
 
+describe('tileStatus unavailable', () => {
+  it.each(['web', 'moonlight', 'native'] as const)('unavailable: block „Niedostępne” and a line without a dot (%s)', (type) => {
+    expect(status('unavailable', type)).toEqual({
+      chip: { icon: 'block', label: 'Niedostępne' },
+      line: { text: 'Jeszcze nie w tej wersji', dot: false },
+    });
+  });
+
+  it('unavailable ignores the content title', () => {
+    expect(status('unavailable', 'moonlight', 'X')).toEqual(status('unavailable', 'moonlight'));
+  });
+});
+
 describe('iconUrl', () => {
   it('buduje adres z hosta ikon i zakodowanej nazwy pliku', () => {
     expect(iconUrl('netflix.png')).toBe('https://icons.mediastation.example/netflix.png');

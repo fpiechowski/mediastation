@@ -997,6 +997,84 @@ public class OrchestratorLoopTests
     }
 
     [Fact]
+    public void Missing_host_tiles_end_in_unavailable_without_a_warning()
+    {
+        var log = new RecordingLog();
+        var published = new ConcurrentQueue<ShellSnapshot>();
+        var config = OrchestratorTestSupport.WebMoonlightAndNative();
+
+        // As in the composition root: the Orchestrator gets the set of types that have a host from the same selection as the host map.
+        OrchestratorLoop? postsTo = null;
+        var time = new FakeTimeProvider(T0);
+        using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
+        var hosts = new Dictionary<AppType, IAppHostPort>
+        {
+            [AppType.Web] = new MissingHostPort(log, message => postsTo?.Post(message)),
+            [AppType.Moonlight] = new MissingHostPort(log, message => postsTo?.Post(message)),
+            [AppType.Native] = new MissingHostPort(log, message => postsTo?.Post(message)),
+        };
+        var router = new CommandRouter(
+            new Dictionary<string, AppType>(StringComparer.Ordinal)
+            {
+                ["netflix"] = AppType.Web,
+                ["moonlight-pc"] = AppType.Moonlight,
+                ["plex"] = AppType.Native,
+            },
+            hosts,
+            new LogWindowManagerPort(log),
+            new FakeAudioRouter(),
+            new InputHubRoutingPort(new InputRoutingState(), log),
+            new FakeKeyInjection(),
+            timers,
+            new LogOskPort(log),
+            log);
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(config, time, hostedTypes: HostSelection.HostedTypes(null)),
+            router.Dispatch,
+            published.Enqueue,
+            _ => { },
+            log);
+        postsTo = loop;
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+
+        foreach (var appId in new[] { "moonlight-pc", "plex" })
+        {
+            loop.Post(new LaunchApp(appId));
+            WaitFor(() => published.Last().Apps.Single(app => app.AppId == appId).State == AppLifecycleState.Unavailable);
+            loop.Post(new RestartApp(appId));
+            loop.Post(new LaunchApp(appId));
+            loop.Post(new CloseApp(appId));
+            WaitFor(() => published.Last().Apps.Single(app => app.AppId == appId).State == AppLifecycleState.NotRunning);
+        }
+
+        // Two attempts per tile: one snapshot into unavailable and one back; the restart and the second launch in unavailable publish nothing.
+        var snapshots = published.ToArray();
+        Assert.Equal(5, snapshots.Length);
+        Assert.DoesNotContain(snapshots.SelectMany(snapshot => snapshot.Apps), app => app.State is AppLifecycleState.Starting or AppLifecycleState.Stopping or AppLifecycleState.Failed);
+
+        var changes = log.Entries.Where(entry => entry.Msg == "appStateChanged").ToArray();
+        Assert.Equal(4, changes.Length);
+        Assert.All(changes, entry => Assert.Equal(LogLevel.Info, entry.Level));
+        Assert.Collection(
+            changes,
+            entry => AssertChange(entry, "moonlight-pc", AppLifecycleState.NotRunning, AppLifecycleState.Unavailable, "LaunchApp"),
+            entry => AssertChange(entry, "moonlight-pc", AppLifecycleState.Unavailable, AppLifecycleState.NotRunning, "CloseApp"),
+            entry => AssertChange(entry, "plex", AppLifecycleState.NotRunning, AppLifecycleState.Unavailable, "LaunchApp"),
+            entry => AssertChange(entry, "plex", AppLifecycleState.Unavailable, AppLifecycleState.NotRunning, "CloseApp"));
+        Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);
+        Assert.DoesNotContain(log.Entries, entry => entry.Msg is "startWithoutHost" or "stopWithoutHost" or "commandFailed" or "intentIgnored");
+    }
+
+    private static void AssertChange(LogEntry entry, string appId, AppLifecycleState from, AppLifecycleState to, string cause)
+    {
+        Assert.Equal(appId, entry.Data!["appId"]);
+        Assert.Equal(from, entry.Data["from"]);
+        Assert.Equal(to, entry.Data["to"]);
+        Assert.Equal(cause, entry.Data["cause"]);
+    }
+
+    [Fact]
     public void Start_timeout_without_host_response_publishes_failed_snapshot()
     {
         var time = new FakeTimeProvider(T0);

@@ -3,14 +3,14 @@ title: "Kafelek bez hosta (`moonlight-pc`) kończy się `warn` i `unexpected`, a
 type: 'bugfix'
 ticket: 17
 created: '2026-11-15'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: 'a9f2c5af960f90019b4583a07be44810d7080deb'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: true
 context: []
@@ -99,9 +99,38 @@ deferred: []
 
 ## Implementation Notes
 
+Dev 8.17 #2, 2026-11-15, ran on UM760 (MEDIASTATION / F7BSI / EliteMini Series). Plan zrealizowany jak napisany; `baseline_revision` zostaje `a9f2c5a` (HEAD gałęzi to dalej commit dokumentacji planu).
+
+- Core: `AppLifecycleState.Unavailable` na końcu enumu (`ShellSnapshot.cs`); `Orchestrator` dostał opcjonalny `IReadOnlySet<AppType>? hostedTypes` i `HasHost(AppState)`; `OnLaunchApp` — gałąź `Unavailable` → `None`, potem `NotRunning` spoza zbioru → `Unavailable` + snapshot, przed strażnikiem „inna aplikacja jest aktywna”; `OnStop` — `Unavailable`: close → `NotRunning` + snapshot, restart → `None`, przed sprawdzeniem `Background or Failed`.
+- App: `HostSelection.HostedTypes(harnessValue)` przez `For != Missing`; `CompositionRoot` czyta `MEDIASTATION_DEV_HARNESS` raz do `harnessValue` i podaje ją i do `HostedTypes`, i do `BuildHosts`.
+- Web: `tileView.ts` gałąź `unavailable` (chip `block` „Niedostępne”, linia „Jeszcze nie w tej wersji”, bez kropki). `focus.ts`, `web/page` bez zmian (`git diff a9f2c5a -- web/page` puste).
+- Testy: nowy plik `OrchestratorUnavailableTests.cs` zamiast dopisków do `OrchestratorLaunchTests.cs` i `OrchestratorStopTests.cs` (wszystkie wiersze macierzy dla `moonlight` i `native`, plus `moonlight` z harnessem i `web`, plus brak zbioru); `OrchestratorLoopTests` — test pętli z mapą `MissingHostPort` dla obu typów (dwa kafelki, więc cztery wpisy `appStateChanged`, nie dwa); `HostSelectionTests`, `ShellSnapshotContractTests`, `CompositionRootStartupOrderTests` (zmieniony literał konstruktora Orchestratora, nowy test „zmienna czytana raz”); `tileView.test.ts`, `Tile.test.tsx`, `focus.test.ts`, `Placeholder.test.tsx` (kropka zakładki).
+- Nowe testy kryteriów 1 i 2 na `baseline_revision` nie przechodzą (brak enumu i parametru; kompilacja pada).
+- `npm ci` w `web/` wykonane (świeży worktree, lockfile bez zmian); generowane `shell-snapshot.ts` ma `unavailable`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-15 — Review pass
+- verdicts: 16 findings — high 0, medium 0, low 3, false 13, maybe-false 0
+- findings:
+  - `[false]` `[reject]` (Blind) kafelek `Unavailable` bez wyjścia z poziomu UI — to zdecydowany projekt (AD-10, EXPERIENCE → Unavailable: stan spoczynkowy, OK i long OK nic nie wysyłają; `CloseApp`/`RestartApp` docierają tylko jako Intent spoza Shella), odbicie ścieżki w testach to wiersze macierzy z planu; plan zakazuje ponownego otwierania decyzji.
+  - `[false]` `[reject]` (Blind) wykrycie braku hosta dopiero po OK — AD-14 „Wejście w `Unavailable`” definiuje wejście przez `LaunchApp`; start z `NotRunning` jest zamierzony i w intencie.
+  - `[low]` `[reject]` (Blind) `HostedTypes` zwraca zmienny `HashSet` jako `IReadOnlySet` — nikt w kodzie nie rzutuje go z powrotem; naprawa (`ToFrozenSet`/kopia) to dodatkowa złożoność bez realnego szkodnika.
+  - `[false]` `[reject]` (Blind) domyślne `hostedTypes = null` wyłącza funkcję po cichu — domyślne `null` = „każdy typ ma host” jest wymogiem intencji (zachowanie sprzed zmiany, wszystkie istniejące testy); wiązanie w `CompositionRoot` pilnuje test zmiennej czytanej raz.
+  - `[low]` `[reject]` (Blind) słabe/kruche testy (powielenie `For` w teście, `Assert.Equal` tablicy ze zbiorem jednoelementowym, regex na układ źródła) — jednoelementowy zbiór nie zależy od kolejności, a testy przeszły; regex jest konwencją tego pliku (`CompositionRootStartupOrderTests`); poprawki nie dają realnej ochrony.
+  - `[false]` `[reject]` (Blind) niepełne pokrycie faktów w `Unavailable` — plan wymienia dokładnie pięć faktów w macierzy i wszystkie są w teście; pozostałe handlery same filtrują po stanie (Code Map).
+  - `[false]` `[reject]` (Blind) brak weryfikacji ikony `block` i CSS dla `unavailable` — Code Map potwierdza ligaturę `block` w foncie, chip i linia używają istniejących klas, a zrzut kafelka jest w E2E (ostatnie AC).
+  - `[false]` `[reject]` (Blind) brak logu przy powtórnym `LaunchApp`/`RestartApp` w `Unavailable` — intencja: `OrchestratorResult.None` bez `IgnoredIntent` i bez wpisu w logu.
+  - `[false]` `[reject]` (Blind) brak dokumentacji w diffie — AD-10/AD-14/AD-16, EXPERIENCE i DESIGN są już zapisane i zacommitowane (4159e10, 8adc57c, 2026-11-15 (auto)).
+  - `[low]` `[reject]` (Edge) fakt `PageTextFocusReported` dla `web` w `Unavailable` — wymaga zbioru bez `Web`, a `For` zawsze daje `Web` → `Browser`; nieosiągalne w produkcji, naprawa to nowe strażniki.
+  - `[false]` `[reject]` (Edge) jedyne wyjście z `Unavailable` to `CloseApp` z testów — jak pierwszy wiersz; zamierzone.
+  - `[false]` `[reject]` (Edge) `Assert.Equal([AppType.Web], …)` może się nie skompilować — zbudowało się i przeszło (`dotnet test`, 3822 testy).
+  - `[low]` `[reject]` (Gap) wiązanie `CompositionRoot` sprawdzone tylko tekstem źródła — AD-10 (architektura) zapisuje tę lukę świadomie, a ostatnie AC (E2E na opublikowanym produkcie) sprawdza wiązanie na żywo; wydzielenie pomocnika to refaktoryzacja większa niż poprawka.
+  - `[false]` `[reject]` (Intent) „Bez zbioru” testowane tylko po stronie Orchestratora — `Missing_host_start_failure_returns_to_the_queue_as_failed` (bez zmian) dowodzi całej ścieżki `Starting → Failed` z `warn`.
+  - `[false]` `[reject]` (Intent) rozbieżność słów restartu (EXPERIENCE „nowa próba” vs AD-10 „nic się nie zmienia”) — rozstrzygnięta w Design Notes planu: budowa idzie za AD-10.
+  - `[false]` `[reject]` (Intent) Shell sprawdzony tylko jako widok (ręcznie zbudowany snapshot) — `bridge.ts` przepuszcza każdy `string` w `state`, a wiązanie snapshotu `unavailable` do Shella pokrywa E2E (zrzut).
 
 ## Design Notes
 
@@ -134,3 +163,13 @@ Generowane typy TS biorą `unavailable` dopiero z `dotnet test` (eksport schemat
 ## Auto Run Result
 
 Status: `ready-for-dev` (etap planu, `bmad-build-auto 8.17 full`, halt po planowaniu; próba 2). Ran on UM760 (MEDIASTATION / F7BSI / EliteMini Series), 2026-11-15, gałąź `ticket/8.17-kafelek-bez-hosta-moonlight-pc-konczy-sie-warn-i-unexpected-2`, HEAD `a9f2c5af960f90019b4583a07be44810d7080deb`. Kodu nie zmieniono. Plan próby 1 (`blocked`, intent gap) zastąpiony; luka rozstrzygnięta przez Sally i Winstona 2026-11-15 (auto). `followup_review_recommended: true`: ścieżka zamknięcia Orchestratora (A6), niezależny przegląd wymagany przez brief.
+
+### Dev 8.17 #2 (bmad-build-auto 8.17 full, 2026-11-15, ran on UM760)
+
+Status: `built`. Stan `Unavailable` zbudowany jak w planie; `Starting → Failed` z `warn` zostaje tylko dla typu, który ma host, albo dla Orchestratora bez zbioru.
+
+- Zmienione pliki: `src/MediaStation.Core/Contracts/ShellSnapshot.cs` (enum), `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Launch.cs`, `Orchestrator.Stop.cs` (zbiór, gałęzie `Unavailable`), `src/MediaStation.App/Hosts/HostSelection.cs` (`HostedTypes`), `src/MediaStation.App/CompositionRoot.cs` (jedna zmienna, zbiór do Orchestratora), `web/shell/src/tileView.ts` (chip i linia); testy: `OrchestratorUnavailableTests.cs` (nowy), `OrchestratorLoopTests.cs`, `HostSelectionTests.cs`, `ShellSnapshotContractTests.cs`, `CompositionRootStartupOrderTests.cs`, `OrchestratorTestSupport.cs`, `tileView.test.ts`, `Tile.test.tsx`, `focus.test.ts`, `Placeholder.test.tsx`.
+- Przegląd (thorough, 4 soczewki): 16 uwag, 0 poprawek, 0 odroczonych; 13 `false` i 3 `low` odrzucone z powodami w `## Review Triage Log`.
+- Weryfikacja: `dotnet test` — 3822 zielone (App.Tests i Core.Tests), 0 pominiętych; `npm ci` (lockfile bez zmian), `npm run contracts` (`shell-snapshot.ts` ma `unavailable`), `npm run typecheck` kod 0, `npm test` — 1990 zielone w 52 plikach; `git diff --stat a9f2c5a -- web/page` puste. Kontrola pauzy nie biegła (DW-166, DW-230).
+- `followup_review_recommended: true` (zostawione z planu, niezależny przegląd wymagany przez brief, ścieżka zamknięcia A6). Nazwane niezweryfikowane ryzyko: wiązanie `CompositionRoot` (zbiór z tej samej zmiennej co `BuildHosts`) pilnują tylko testy tekstu źródła; działanie na opublikowanym produkcie sprawdza dopiero etap E2E (ostatnie AC i bramka `check-osk-netflix`/`check-netflix-dpad`). Patche tego przebiegu: 0.
+- Ryzyka resztkowe: stan `Unavailable` nie ma wyjścia z poziomu Shella (zamierzone, AD-10); etap E2E (`fp-e2e`) jeszcze nie biegł, więc zrzuty chipa „Niedostępne” i log od znacznika są do zebrania.

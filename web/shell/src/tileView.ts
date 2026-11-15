@@ -52,6 +52,12 @@ export function tileStatus(app: Pick<AppSnapshot, 'state' | 'type' | 'contentTit
         chip: { icon: 'error', label: 'Nie odpowiada' },
         line: { text: 'Coś się zacięło. Wciśnij OK', dot: false },
       };
+    case 'unavailable':
+      // The app type has no host in this version (AD-10): a plain statement, not a failure, and no hint to press OK.
+      return {
+        chip: { icon: 'block', label: 'Niedostępne' },
+        line: { text: 'Jeszcze nie w tej wersji', dot: false },
+      };
     default:
       return NONE;
   }

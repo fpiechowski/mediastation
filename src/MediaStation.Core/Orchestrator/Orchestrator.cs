@@ -157,15 +157,18 @@ public sealed partial class Orchestrator
     private bool _reportNeeded;
     private bool _windowsChanged;
     private long? _publishedOskHwnd;
+    private readonly IReadOnlySet<AppType>? _hostedTypes;
 
     /// <param name="foreground">Uchwyt shella i PID okna dla <see cref="ForegroundChanged"/>; bez niego okno jest rozpoznane tylko po <c>hwnd</c> aplikacji, a shell i dopasowanie po PID nie działają.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null)
+    /// <param name="hostedTypes">Types that have a host in this build (AD-10, "Skąd Orchestrator wie"); a launch of any other type ends in <see cref="AppLifecycleState.Unavailable"/> with no commands. <c>null</c> means every type has a host.</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
 
         _time = time;
         _foreground = foreground;
+        _hostedTypes = hostedTypes;
         _foregroundSettle = TimeSpan.FromMilliseconds(config.Settings.ForegroundSettleMs);
         _windowResultTimeout = TimeSpan.FromSeconds(config.Settings.WindowResultTimeout);
         _pauseConfirm = TimeSpan.FromMilliseconds(config.Settings.PauseConfirmMs);
@@ -251,6 +254,9 @@ public sealed partial class Orchestrator
     private bool AnotherAppIsActive(AppState app) =>
         _apps.Exists(other => !ReferenceEquals(other, app)
             && other.State is AppLifecycleState.Foreground or AppLifecycleState.Starting);
+
+    /// <summary>Whether the app's type has a host in this build; with no set given every type has one.</summary>
+    private bool HasHost(AppState app) => _hostedTypes is null || _hostedTypes.Contains(app.Type);
 
     /// <summary>Snapshot bieżącego stanu; powtarza ostatni <see cref="FocusRequest"/>, bo UI stosuje <c>seq</c> raz.</summary>
     private ShellSnapshot Snapshot()

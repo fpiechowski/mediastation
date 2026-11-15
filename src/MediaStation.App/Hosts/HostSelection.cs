@@ -37,6 +37,21 @@ internal static class HostSelection
         _ => HostChoice.Missing,
     };
 
+    /// <summary>Types that have a real or harness host for <paramref name="harnessValue"/>: those for which <see cref="For"/> is not <see cref="HostChoice.Missing"/>.</summary>
+    public static IReadOnlySet<AppType> HostedTypes(string? harnessValue)
+    {
+        var hosted = new HashSet<AppType>();
+        foreach (var type in Enum.GetValues<AppType>())
+        {
+            if (For(type, harnessValue) != HostChoice.Missing)
+            {
+                hosted.Add(type);
+            }
+        }
+
+        return hosted;
+    }
+
     /// <summary>
     /// Host dla każdego <see cref="AppType"/> według <see cref="For"/>; fabryki bez zastosowania nie są wołane, a
     /// <paramref name="missing"/> daje osobny adapter na typ. Typ <typeparamref name="T"/> pozwala testować mapę bez portów.

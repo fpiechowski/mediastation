@@ -32,7 +32,7 @@ describe('kropka „w tle” na zakładce', () => {
     expect(tabsWithDot(apps)).toEqual(['Video']);
   });
 
-  it.each(['foreground', 'failed', 'starting', 'stopping', 'notRunning'] as const)(
+  it.each(['foreground', 'failed', 'starting', 'stopping', 'notRunning', 'unavailable'] as const)(
     '%s nie zapala kropki',
     (state) => {
       const apps = [app('netflix', 'video', state)];
