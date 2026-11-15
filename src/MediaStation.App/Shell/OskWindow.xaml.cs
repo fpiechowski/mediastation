@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Logging;
 
@@ -22,11 +23,13 @@ namespace MediaStation.App.Shell;
 /// from <c>OskResources.xaml</c>. The panel is laid out in stage pixels and scaled with the window, which sits where the stage of the shell puts the bottom of its
 /// 1920x1080 area (scale and centering as <c>fitStage</c>, in DIPs); an open variants row makes the window taller upward, so the panel does not move down.
 /// The cursor is visible over the panel (DW-232), and the window hands its own mouse messages to the panel with the key under the cursor (<see cref="Pointer"/>,
-/// ticket 8.6); what they mean is the panel's decision, not the window's.
+/// ticket 8.6); what they mean is the panel's decision, not the window's. The window also owns the one-shot <see cref="DispatcherTimer"/> that measures the hold of
+/// the left button for the port (<see cref="IOskHoldTimer"/>, ticket 8.16): it only elapses when the panel asked for a term, and the panel decides what the term means.
 /// </summary>
-internal sealed partial class OskWindow : Window, IOskSurface
+internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
 {
     private readonly ILog _log;
+    private readonly DispatcherTimer _holdTimer = new(DispatcherPriority.Normal);
     private readonly Dictionary<OskKey, KeyVisual> _keys = [];
     private readonly Dictionary<OskLayer, List<StackPanel>> _layerRows = [];
     private readonly Dictionary<Border, OskKey> _keyOfRoot = [];
@@ -45,10 +48,31 @@ internal sealed partial class OskWindow : Window, IOskSurface
         PreviewMouseMove += (_, e) => RaisePointer(OskPointerKind.Move, e);
         PreviewMouseLeftButtonDown += (_, e) => RaisePointer(OskPointerKind.Down, e);
         PreviewMouseLeftButtonUp += (_, e) => RaisePointer(OskPointerKind.Up, e);
+        MouseLeave += (_, e) => RaisePointer(OskPointerKind.Leave, e);
+        _holdTimer.Tick += (_, _) =>
+        {
+            // One-shot: the port arms the next term itself after it has handled this one.
+            _holdTimer.Stop();
+            Elapsed?.Invoke();
+        };
     }
 
     /// <inheritdoc />
     public event Action<OskPointerEvent>? Pointer;
+
+    /// <inheritdoc />
+    public event global::System.Action? Elapsed;
+
+    /// <inheritdoc />
+    public void Arm(TimeSpan delay)
+    {
+        _holdTimer.Stop();
+        _holdTimer.Interval = delay;
+        _holdTimer.Start();
+    }
+
+    /// <inheritdoc />
+    public void Cancel() => _holdTimer.Stop();
 
     /// <summary>How many times the system reported an activation of the window (the check wants zero, DW-222).</summary>
     public int Activations => _chrome?.Activations ?? 0;

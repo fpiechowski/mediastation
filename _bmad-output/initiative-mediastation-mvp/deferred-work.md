@@ -2449,6 +2449,7 @@ reason: Strzałki w OSK mają `repeat`, a „Usuń” wymaga jednego wciśnięci
 owner: odbiór epiki na UM760 / UX (Sally)
 status: open
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): odrzucone w sweepie: decyzja UX (powtarzanie na „Usuń”) zmienia zachowanie. Zostaje `open`, nowy właściciel: odbiór epiki na UM760 / UX (Sally).
+Update (2026-11-15 (auto), [ticket 8.16], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): zbudowane według decyzji Winstona (AD-8, „Przytrzymanie w `osk`”): OK trzymane w `osk` po `long` dostaje `repeat` co `timing.repeatIntervalMs` z siatki `InputHolds` (klawiatura i pad), Orchestrator przekazuje je tylko w `osk`, a `OskPanelModel` na „Usuń” kasuje jeden znak na `long` i po jednym na każdy `repeat`, dopóki fokus się nie zmieni. Dowód: `dotnet test` (siatka, Orchestrator, model) i krok 4c `tools/check-osk-netflix.ps1` (`ok-hold-delete`). Wpis zostaje `open` do odbioru epiki na UM760 (S27 (c), R15).
 
 ### DW-242: Kursor w OSK klika klawisz na zwolnieniu lewego przycisku, ale nie otwiera rzędu wariantów (długi klik), a prawy przycisk i kółko w panelu nic nie robią.
 origin: budowa 8.6 (Build 8.6, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2458,6 +2459,7 @@ severity: low
 reason: Plan 8.6 daje myszy ruch (fokus) i klik (litera, „Usuń”, „Spacja”, „123”/„abc”, „Gotowe”, wariant), ale polskie litery otwiera tylko long OK pilota; kursorem nie da się otworzyć rzędu wariantów, więc polski znak z samej myszy wymaga przełączenia na D-pad. EXPERIENCE (OSK 4) opisuje rząd wariantów dla long OK, nie dla myszy. Rozstrzygnięcie UX: czy przytrzymanie lewego przycisku na literze z wariantami (próg `longPressMs`) otwiera rząd, a prawy przycisk albo kółko coś robią; wtedy kontroler dostaje zegar przytrzymania, a `Click` rozróżnia krótki od długiego.
 owner: UX (Sally) przy następnej zmianie EXPERIENCE; odbiór epiki na UM760 pokaże, czy brak jest odczuwalny
 status: open
+Update (2026-11-15 (auto), [ticket 8.16], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): długi klik lewego przycisku zbudowany (AD-8, „Przytrzymanie w `osk`”; AD-9, „Kursor w panelu”): przycisk trzymany ponad `timing.longPressMs` nad literą z wariantami otwiera rząd z fokusem na pierwszym wariancie (bez litery bazowej), a zwolnienie po progu nie jest klikiem. Prawy przycisk i kółko zostają otwarte w tym wpisie. Dowód: `dotnet test` (kontroler, port) i krok 4.7 `tools/check-osk-netflix.ps1` (`cursor-long-click`). Wpis zostaje `open` do odbioru epiki na UM760 (S27 (b)).
 
 ### DW-243: Zwolnienie clipu przy obcym oknie na wierzchu (Alt+Tab, UAC) nie ma żywego dowodu, tylko testy jednostkowe `ClipCursorGate`.
 origin: budowa 8.6 (Build 8.6, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2678,6 +2680,7 @@ severity: low
 reason: Odbiór S27: (b) brak długiego kliku na warianty z myszy: użytkownik wybrał "zmienić"; (c) "Usuń" nie powtarza się z przytrzymania: "zmienić". Decyzja F27 (przytrzymane OK na Usuń, Gotowe i literze bez wariantów) zostaje "nic". Zmiana (b) i (c) wymaga decyzji w UX.
 owner: Sofia (nowe wpisy do epiki) po decyzji Sally (UX) i Winstona (AD-9)
 status: open
+Update (2026-11-15 (auto), [ticket 8.16], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): zbudowane: (b) długi klik myszy na literze z wariantami otwiera rząd, (c) przytrzymany lewy przycisk na „Usuń” kasuje jeden znak w progu i po jednym co `timing.repeatIntervalMs` do zwolnienia, `Leave`, zmiany klawisza pod kursorem albo `MaxRepeatHoldMs`; „Gotowe” przytrzymane ponad próg nie zamyka OSK, a F27 zostaje „nic” dla litery bez wariantu i „Gotowe”. Dowód: `dotnet test` i kroki 4.7 oraz 4c `tools/check-osk-netflix.ps1` (`cursor-long-click`, `cursor-hold-done`, `cursor-hold-delete`, `ok-hold-delete`). Wpis zostaje `open` do odbioru epiki na UM760 (S27, R15).
 
 ### DW-265: OK pilotem po przesunięciu fokusu klawiatury maksymalnie w górę i w prawo zamknęło okno klawiatury.
 origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), plan epic-osk-um760-acceptance.md, wiersz S27 (uwaga użytkownika), ran on UM760
@@ -2798,4 +2801,31 @@ source_spec: epic-osk, ticket 8.15 (decyzja 5 planu, R5)
 severity: low (unverified)
 reason: Jeśli żyroskop pilota dryfuje w spoczynku o więcej niż 1 px, przywrócenie prawie nigdy nie zadziała i `ClipCursor` przy ponownym otwarciu przyciągnie kursor z rogu monitora do rogu prostokąta okna, poza zaokrąglony region (8.18), czego decyzja 5 miała uniknąć. W drugą stronę: stan odsunięcia trwa do następnego `osk`, więc kursor odłożony godziny później ±1 px od rogu zostałby przeniesiony. Przegląd dodał tylko warunek, że zapamiętane miejsce musi leżeć w nowym prostokącie okna. Granica tolerancji i ewentualne wygasanie stanu wymagają pomiaru drgań żyroskopu na UM760.
 owner: bmad-build (pomiar dryfu żyroskopu przy odbiorze, ewentualna tolerancja albo okno czasowe)
+status: open
+
+### DW-278: Czas przytrzymania myszy w OSK liczy się od obsłużenia komunikatu na wątku okna, nie od chwili wejścia, więc zajęty wątek może zamienić szybki klik w długi klik.
+origin: niezależny przegląd ticketu 8.16 (sesja Review 8.16, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Platform/Window/WindowOskPort.cs (`OnPointer`, `_panel.Pointer(pointer, _nowMs())`), src/MediaStation.App/Shell/OskWindow.xaml.cs (`RaisePointer` pomija `MouseEventArgs.Timestamp`)
+source_spec: epic-osk, ticket 8.16 (AD-8 „Przytrzymanie w `osk`”, Design Notes planu)
+severity: low (unverified)
+reason: Down i Up dostają czas `Environment.TickCount64` w chwili obsłużenia, a nie `MouseEventArgs.Timestamp`. Gdy wątek okna (to `app.Dispatcher`) stoi dłużej niż `longPressMs` między Down a Up, zwolnienie wygląda na spóźnione i staje się długim klikiem: `a` otwiera rząd zamiast wpisać literę, „Gotowe” nie zamyka. Zdanie z Design Notes, że wynik „nie zależy od drgań `DispatcherTimer`”, jest prawdziwe tylko przy zerowym opóźnieniu kolejki; AD-8 „Ryzyka przyjęte” mówi o spowolnieniu serii, nie o zamianie kliku. Poprawka: nieść `Timestamp` w `OskPointerEvent` (rozwinięty do skali `TickCount64`) i podawać go jako `nowMs`. Na E2E 8.16 nie zaobserwowano.
+owner: bmad-build (zmiana w panelu OSK), Winston (zdanie w AD-8 „Ryzyka przyjęte”, jeśli zostaje)
+status: open
+
+### DW-279: Seria kasowania z przytrzymania nie zna długości pola ani zaległości ujścia: po opróżnieniu pola wysyła dalej Backspace, a przy celu `foreground` trafia on do aplikacji natywnej.
+origin: niezależny przegląd ticketu 8.16 (sesja Review 8.16, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: src/MediaStation.App/Shell/OskPanelController.cs (`Tick`), src/MediaStation.App/Shell/OskPanelModel.cs (OK `repeat`), src/MediaStation.App/Platform/Window/WindowOskPort.cs (`Perform`, `Delete`), src/MediaStation.App/Hosts/Browser/BrowserHost.TextSink.cs (`DeleteBackwardAsync` bez czekania)
+source_spec: epic-osk, ticket 8.16 (AD-8 „Ryzyka przyjęte”)
+severity: low (unverified)
+reason: AD-8 przyjmuje, że zgubione zwolnienie kasuje do `MaxRepeatHoldMs` („w praktyce całe pole”). Nie omawia dwóch skutków: (1) przy celu `foreground` każdy krok to `VK_BACK` przez `SendInput`, a w aplikacji natywnej Backspace po pustym polu może znaczyć „wstecz” albo „poziom wyżej”, więc zablokowane przytrzymanie może nawigować w aplikacji; (2) seria myszy nie czeka na zakończenie poprzedniego kasowania (CDP), więc przy wolnym rendererze Netflixa kasowania mogą zostać zastosowane po zwolnieniu. Kontrola 8.16 dostała górną granicę liczby kasowań (`$MaxHoldDeletions`), ale nie mierzy chwili zaraz po zwolnieniu. Do rozważenia: krótsza granica serii kasowania niż 60 s, koniec serii przy zmianie okna `foreground`, najwyżej jedno kasowanie w locie.
+owner: Winston (czy to ryzyko przyjęte), bmad-build (granica serii albo przeciwciśnienie)
+status: open
+
+### DW-280: Kontrola na żywo 8.16 nie trzyma OK na „Gotowe”, nie wyprowadza kursora z okna w trakcie serii i nie robi przytrzymania krótszego od progu.
+origin: niezależny przegląd ticketu 8.16 (sesja Review 8.16, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: tools/check-osk-netflix.ps1 (kroki 4.7 i 4c)
+source_spec: epic-osk, ticket 8.16 (AC 3, macierz planu: koniec serii myszy przy `Leave`)
+severity: low (unverified)
+reason: AC 3 mówi „mysz albo OK trzymane ponad próg na Gotowe”, a na żywo biegnie tylko mysz (4.7b); OK na „Gotowe” pokrywają testy modelu i polityki. Koniec serii przy `MouseLeave` ma test zachowania okna (`OskWindowHitTestTests`, przegląd 8.16) i testy kontrolera, ale żaden krok na żywo nie wyprowadza kursora z okna w trakcie serii (przy `ClipCursor` wyjście jest możliwe tylko przez zaokrąglone rogi). Żaden krok nie trzyma przycisku krócej od progu, a dłużej od `repeatIntervalMs`, co wykryłoby zamienione progi na żywo (w kodzie broni tego teraz wiązanie argumentów po nazwie w `CompositionRoot` i test źródła). Kroki wymagają chodzenia fokusem i geometrii, których przegląd nie mógł uruchomić.
+owner: bmad-build (kontrola) i fp-e2e (przebieg)
 status: open

@@ -39,10 +39,19 @@
          The foreground, the field, the address and the `oskWindowActivated` count stay. Moving the foreground to a foreign window is step 6c (ticket 8.8: the
          page no longer reports the loss of the window's activation as `textFocus false`); the clip is released over the foreign window and comes back with
          the app (DW-243; also a unit test, ClipCursorGateTests).
+      4.7 the button held (ticket 8.16, AD-8 "Przytrzymanie w osk"; DW-241, DW-242, DW-264): held over `a` for longer than `timing.longPressMs` of input.json it
+         opens the row of variants with the focus on the first one (one `oskPointerApplied` with `event` `hold`, `focusChanged` true, `typed` false; screenshot
+         `osk-cursor-long-click`), the field is unchanged and the release is no click (`cursor-long-click`); held over "Gotowe" the keyboard stays open
+         (`cursor-hold-done`); with 4 characters typed after the marker, held over "Usun" for `longPressMs` + 2.5 x `timing.repeatIntervalMs` it deletes one
+         character on the threshold and one every interval, so the field loses at least 2 characters, as many as the `deleted` entries, it is a prefix of what
+         was typed and nothing more is lost 1 s after the release (`cursor-hold-delete`); the field is then restored to the marker.
       4b. the word (ticket 8.5): from the first letter `1` through "123" (the symbols layer, back with "abc"), a `z` that "Usun" deletes, "Spacja" and the
          variant of `a` with a long OK; `/search?q=` is compared on the page after each part (the text is never printed, logged or put in the evidence),
          the long OK types nothing until OK picks the variant, and the Polish letter is nowhere in the app log.
-      3-4b also count the `pageTextFocusHandled` entries that end a field (ticket 8.8, DW-227: with the keyboard open each one closes it): none may arrive while
+      4c. OK held on "Usun" (ticket 8.16; the `long` of OK in `osk` starts the repeats of the held key): with at least 4 characters after the marker, OK held for
+         `longPressMs` + 2.5 x `repeatIntervalMs` deletes at least 2 characters, as many as the `oskActionApplied` entries that deleted, the text left is a prefix
+         of what was typed and nothing more is lost 1 s after the key-up (`ok-hold-delete`); the Polish letter of step 4b is not affected.
+      3-4c also count the `pageTextFocusHandled` entries that end a field (ticket 8.8, DW-227: with the keyboard open each one closes it): none may arrive while
          the keyboard types or deletes, or the run is blocked with that measurement.
       5. Back closes it (`oskClosed back`, `osk{false}` delivered, window hidden, field blurred).
       6. M6: Home 3 times with the panel open: the shell on top, `oskClosed exit`, `osk{false}` delivered, the window hidden; OK on the tile brings the page
@@ -256,6 +265,10 @@ if ((Split-Path -Leaf $profileDir) -ne 'netflix-osk-check' -or $profileDir -ieq 
 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $LongPressMs = if ($null -ne $inputConfig.timing -and $null -ne $inputConfig.timing.longPressMs) { [int]$inputConfig.timing.longPressMs } else { 600 }
+$RepeatIntervalMs = if ($null -ne $inputConfig.timing -and $null -ne $inputConfig.timing.repeatIntervalMs) { [int]$inputConfig.timing.repeatIntervalMs } else { 120 }
+# A hold of LongPressMs + 2.5 intervals on "Usun" deletes on the threshold and on 2 repeats: 3, plus one for the jitter of the injected hold. More is a series
+# that did not stop at the release (review of 8.16).
+$MaxHoldDeletions = 1 + 2 + 1
 $vks = @{}
 foreach ($kind in 'left', 'right', 'up', 'down', 'ok', 'home', 'back', 'keyboard') {
     $vks[$kind] = Get-KeyCode -Kind $kind
@@ -384,9 +397,41 @@ function Test-QueryIs {
     return (Invoke-PageEvaluate -Expression ("new URLSearchParams(location.search).get('q')===" + (ConvertTo-JsString -Text $Expected))) -eq $true
 }
 
+function Get-QueryLength {
+    # The length of the typed text, measured on the page: the text never leaves it. -1 when the address has no `q`; -EmptyAsZero counts that as 0, because
+    # the page drops `q` from the address when the field is emptied (the deletion counts of 4.7c and 4c).
+    param([switch]$EmptyAsZero)
+    $length = [int](Invoke-PageEvaluate -Expression "(function(){var q=new URLSearchParams(location.search).get('q');return q===null?-1:q.length})()")
+    if ($EmptyAsZero -and $length -lt 0) { return 0 }
+    return $length
+}
+
+function Test-QueryIsPrefixOf {
+    # Whether the typed text is a prefix of Full (deleting from the end leaves one), compared on the page.
+    param([string]$Full)
+    return (Invoke-PageEvaluate -Expression ("(" + (ConvertTo-JsString -Text $Full) + ").startsWith(new URLSearchParams(location.search).get('q')||'')")) -eq $true
+}
+
+function Invoke-MouseClick {
+    # A click of the left button: the press and the release 60 ms apart, well below the long-press threshold.
+    $native::mouse_event($MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+function Invoke-MouseHold {
+    # The left button held for HoldMs and released; the cursor stays where it is.
+    param([int]$HoldMs, [scriptblock]$WhileHeld)
+    $native::mouse_event($MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds $HoldMs
+    if ($null -ne $WhileHeld) { & $WhileHeld }
+    $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+}
+
 function Press-OskKey {
     # One key while the panel is open: one new `oskActionApplied` (no Event reaches the page). Returns the new entry. -Long holds OK past the long-press
-    # threshold of input.json: the product sends one `long` Action, and releasing the key after it sends nothing more.
+    # threshold of input.json: the product sends one `long` Action and, in `osk`, an OK `repeat` every interval until the key-up (ticket 8.16). Off "Usun"
+    # those repeats change nothing and leave no entry, so -Long is for the keys that are not "Usun" (4c holds OK on "Usun" itself).
     param([string]$Key, [string]$Step, [switch]$Long)
     $before = Get-Count -App $app -Msg 'oskActionApplied'
     Note "injected $Key$(if ($Long) { ' (long)' }), $Step"
@@ -1010,6 +1055,82 @@ try {
     }
     Save-Evidence -Stage 'osk-cursor-corners' -Window $window
 
+    # 4.7 The button held past the long-press threshold (ticket 8.16, AD-8 "Przytrzymanie w osk", DW-241, DW-242, DW-264). The panel measures the hold with the
+    # thresholds of input.json (`timing.longPressMs`, `timing.repeatIntervalMs`), so the holds here use the same two numbers. Every record is lengths and counts,
+    # never the text. The keyboard produces no Action for the mouse, so the `oskActionApplied` count of this step stays as it was.
+    # Where the keys are (the layout is fixed in stage units like `p` and "Usun" above): row 2 at 132 of 332 with `a` 560 left of the center, row 4 at 268 with
+    # "Gotowe" 564 right of it.
+    $aAt = @{ x = $rect.Left + [int]($panel.width * (0.5 - 560 / 1696)); y = $rect.Top + [int]($panel.height * (132 / 332)) }
+    $doneAt = @{ x = $rect.Left + [int]($panel.width * (0.5 + 564 / 1696)); y = $rect.Top + [int]($panel.height * (268 / 332)) }
+
+    # 4.7a A long click on `a` opens the variants row on the threshold, before the release: the focus is on the first variant, the field is as before, and the
+    # release is no click (the row stays; one click on `p` closes it without typing).
+    Move-CursorTo -X $aAt.x -Y $aAt.y
+    Start-Sleep -Milliseconds 250
+    $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
+    Invoke-MouseHold -HoldMs ($LongPressMs + 300) -WhileHeld { Save-Evidence -Stage 'osk-cursor-long-click' -Window $window }
+    Start-Sleep -Milliseconds 400
+    $longEntries = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore)
+    $holdEntries = @($longEntries | Where-Object { [string]$_.data.event -ceq 'hold' })
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-long-click'; entries = $longEntries.Count; holdEntries = $holdEntries.Count; focusChanged = @($holdEntries | ForEach-Object { $_.data.focusChanged }); typed = @($holdEntries | ForEach-Object { $_.data.typed }); fieldLength = (Get-QueryLength) })
+    Note ("long click on a: {0} entries, {1} hold" -f $longEntries.Count, $holdEntries.Count)
+    if ($holdEntries.Count -ne 1) { Problem "cursor-long-click: expected one oskPointerApplied with event hold, got $($holdEntries.Count) of $($longEntries.Count)" }
+    elseif ($holdEntries[0].data.focusChanged -ne $true -or $holdEntries[0].data.typed -ne $false -or $holdEntries[0].data.deleted -ne $false -or $null -ne $holdEntries[0].data.close) { Problem 'cursor-long-click: the hold did not only move the focus to the first variant' }
+    if ($longEntries.Count -ne $holdEntries.Count) { Problem 'cursor-long-click: the release after the hold took a step (it must not be a click)' }
+    if (-not (Test-QueryIs -Expected $Marker)) { Problem 'cursor-long-click: the field changed, so the base letter was typed' }
+    if (-not (Get-OskState).open) { Problem 'cursor-long-click: the keyboard closed' }
+    # One click on `p` (outside the row) closes the row without typing.
+    Move-CursorTo -X $pAt.x -Y $pAt.y
+    Start-Sleep -Milliseconds 250
+    Invoke-MouseClick
+    Start-Sleep -Milliseconds 400
+    if (-not (Test-QueryIs -Expected $Marker)) { Problem 'cursor-long-click: a click outside the row typed or changed the field' }
+
+    # 4.7b "Gotowe" held past the threshold does not close the keyboard.
+    Move-CursorTo -X $doneAt.x -Y $doneAt.y
+    Start-Sleep -Milliseconds 250
+    $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+    $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
+    Invoke-MouseHold -HoldMs ($LongPressMs + 300)
+    Start-Sleep -Milliseconds 800
+    $doneEntries = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore)
+    $doneClosed = (Get-Count -App $app -Msg 'oskClosed') - $closedBefore
+    $doneOpen = (Get-OskState).open
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-hold-done'; oskClosed = $doneClosed; open = $doneOpen; entries = $doneEntries.Count; closeRequested = @($doneEntries | Where-Object { $_.data.close -eq $true }).Count; fieldLength = (Get-QueryLength) })
+    Note "Gotowe held: oskClosed $doneClosed, open $doneOpen"
+    if ($doneClosed -gt 0 -or -not $doneOpen) { Problem 'cursor-hold-done: "Gotowe" held past the threshold closed the keyboard' }
+    if (@($doneEntries | Where-Object { $_.data.close -eq $true -or $_.data.typed -eq $true -or $_.data.deleted -eq $true }).Count -gt 0) { Problem 'cursor-hold-done: the hold on "Gotowe" closed, typed or deleted' }
+    if (-not (Test-QueryIs -Expected $Marker)) { Problem 'cursor-hold-done: the field changed' }
+
+    # 4.7c The button held on "Usun": the click of `p` adds 4 characters, then the hold deletes one on the threshold and one every interval until the release.
+    Move-CursorTo -X $pAt.x -Y $pAt.y
+    Start-Sleep -Milliseconds 250
+    for ($i = 0; $i -lt 4; $i++) { Invoke-MouseClick; Start-Sleep -Milliseconds 200 }
+    $padded = $Marker + 'pppp'
+    Assert-Field -Expected $padded -Step 'cursor-hold-delete-pad'
+    Move-CursorTo -X $usunAt.x -Y $usunAt.y
+    Start-Sleep -Milliseconds 250
+    $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
+    $lengthBefore = Get-QueryLength -EmptyAsZero
+    Invoke-MouseHold -HoldMs ($LongPressMs + [int](2.5 * $RepeatIntervalMs))
+    Start-Sleep -Milliseconds 1000
+    $lengthAfter = Get-QueryLength -EmptyAsZero
+    $deleteEntries = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore | Where-Object { $_.data.deleted -eq $true })
+    $dropped = $lengthBefore - $lengthAfter
+    $isPrefix = Test-QueryIsPrefixOf -Full $padded
+    Start-Sleep -Milliseconds 1000
+    $lengthLater = Get-QueryLength -EmptyAsZero
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-hold-delete'; lengthBefore = $lengthBefore; lengthAfter = $lengthAfter; dropped = $dropped; deletedEntries = $deleteEntries.Count; holdEntries = @($deleteEntries | Where-Object { [string]$_.data.event -ceq 'hold' }).Count; prefix = $isPrefix; lengthOneSecondLater = $lengthLater })
+    Note "mouse held on Usun: the field lost $dropped characters, $($deleteEntries.Count) deletions logged, still a prefix: $isPrefix"
+    if ($dropped -lt 2) { Problem "cursor-hold-delete: the field lost $dropped characters, expected at least 2" }
+    if ($dropped -gt $MaxHoldDeletions) { Problem "cursor-hold-delete: the field lost $dropped characters, expected at most $MaxHoldDeletions for the hold" }
+    if ($dropped -ne $deleteEntries.Count) { Problem "cursor-hold-delete: the field lost $dropped characters but $($deleteEntries.Count) deletions were logged" }
+    if (-not $isPrefix) { Problem 'cursor-hold-delete: the field is not a prefix of what was typed' }
+    if ($lengthLater -ne $lengthAfter) { Problem "cursor-hold-delete: the field kept losing characters after the release ($lengthAfter, then $lengthLater)" }
+    # Back to the marker with clicks on "Usun".
+    for ($i = 0; $i -lt 8 -and (Get-QueryLength) -gt $Marker.Length; $i++) { Invoke-MouseClick; Start-Sleep -Milliseconds 300 }
+    Assert-Field -Expected $Marker -Step 'cursor-hold-delete-restore'
+
     [void]$native::SetCursorPos($windowRect.Left + 2, $windowRect.Top + 2)
     Start-Sleep -Milliseconds 500
     if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBefore) { Problem 'M4: the keyboard window reported an activation after the pointer moves and clicks' }
@@ -1073,6 +1194,39 @@ try {
     # The Backspace is accounted for; a fresh recorder keeps it from counting against the silence checks that follow.
     [void](Install-Recorder)
     Save-Evidence -Stage 'osk-word' -Window $window
+
+    # 4c. OK held on "Usun" (ticket 8.16, AD-8 "Przytrzymanie w osk", DW-264): one deletion on the long, one more for every repeat the held key gives until it is
+    # released. A fifth character is typed first (OK on `a`, where the focus came back), so the field has at least 4 characters after the marker.
+    Enter-Step -Id '4c' -Title 'OK held on Usun deletes in a series (ticket 8.16)'
+    $entry = Invoke-OskWalk -Keys @('ok') -Step 'hold-pad'
+    if ($null -ne $entry -and $entry.data.typed -ne $true) { Problem 'hold-pad: OK on the letter typed nothing' }
+    $padded = $word + 'a'
+    Assert-Field -Expected $padded -Step 'hold-pad'
+    # From `a`: down is z (the nearest key of the row below), seven keys to the right is "Usun" (as in the word above).
+    [void](Invoke-OskWalk -Keys (@('down') + @('right') * 7) -Step 'hold-to-usun')
+    $actionsBeforeHold = Get-Count -App $app -Msg 'oskActionApplied'
+    $lengthBefore = Get-QueryLength -EmptyAsZero
+    Note "injected ok held on Usun for $($LongPressMs + [int](2.5 * $RepeatIntervalMs)) ms"
+    Send-Key -Vk $vks['ok'] -HoldMs ($LongPressMs + [int](2.5 * $RepeatIntervalMs))
+    Start-Sleep -Milliseconds 1000
+    $lengthAfter = Get-QueryLength -EmptyAsZero
+    $okDeletes = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskActionApplied' | Select-Object -Skip $actionsBeforeHold | Where-Object { $_.data.deleted -eq $true })
+    $dropped = $lengthBefore - $lengthAfter
+    $isPrefix = Test-QueryIsPrefixOf -Full $padded
+    Start-Sleep -Milliseconds 1000
+    $lengthLater = Get-QueryLength -EmptyAsZero
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'ok-hold-delete'; lengthBefore = $lengthBefore; lengthAfter = $lengthAfter; dropped = $dropped; deletedEntries = $okDeletes.Count; prefix = $isPrefix; lengthOneSecondLater = $lengthLater })
+    Note "OK held on Usun: the field lost $dropped characters, $($okDeletes.Count) deletions logged, still a prefix: $isPrefix"
+    if ($dropped -lt 2) { Problem "ok-hold-delete: the field lost $dropped characters, expected at least 2" }
+    if ($dropped -gt $MaxHoldDeletions) { Problem "ok-hold-delete: the field lost $dropped characters, expected at most $MaxHoldDeletions for the hold" }
+    if ($dropped -ne $okDeletes.Count) { Problem "ok-hold-delete: the field lost $dropped characters but $($okDeletes.Count) deletions were logged" }
+    if (-not $isPrefix) { Problem 'ok-hold-delete: the field is not a prefix of what was typed' }
+    if ($lengthLater -ne $lengthAfter) { Problem "ok-hold-delete: the field kept losing characters after the key-up ($lengthAfter, then $lengthLater)" }
+    if (-not (Get-OskState).open) { Problem 'ok-hold-delete: the keyboard closed' }
+    # What is left of the text is a prefix of the word, so the later steps may go on; the Backspaces of the hold are accounted for as above.
+    $word = $padded.Substring(0, [math]::Min($padded.Length, [math]::Max(0, $lengthAfter)))
+    [void](Install-Recorder)
+    Save-Evidence -Stage 'osk-ok-hold-delete' -Window $window
 
     # Ticket 8.8, DW-227: typing and deleting never gave the page a reason to report the end of the field. If one did, the keyboard closed under the
     # keys, and the run is blocked with this measurement instead of the rule being softened.

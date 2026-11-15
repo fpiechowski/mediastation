@@ -15,6 +15,10 @@ public class WindowOskPortTests
 {
     private const long Hwnd = 0x7777;
 
+    // The thresholds of the shipped input.json, handed to the port the way CompositionRoot hands them.
+    private const int LongPressMs = 600;
+    private const int RepeatIntervalMs = 120;
+
     private sealed class FakeSurface : IOskSurface
     {
         public long Hwnd => WindowOskPortTests.Hwnd;
@@ -35,6 +39,39 @@ public class WindowOskPortTests
         public void Raise(OskPointerEvent pointer) => Pointer?.Invoke(pointer);
 
         public bool Subscribed => Pointer is not null;
+    }
+
+    /// <summary>The one-shot timer of the window thread: the test fires it by hand, and it records what the port armed.</summary>
+    private sealed class FakeHoldTimer : IOskHoldTimer
+    {
+        public TimeSpan? Armed { get; private set; }
+
+        public int ArmCount { get; private set; }
+
+        public int CancelCount { get; private set; }
+
+        public event global::System.Action? Elapsed;
+
+        public void Arm(TimeSpan delay)
+        {
+            Armed = delay;
+            ArmCount++;
+        }
+
+        public void Cancel()
+        {
+            Armed = null;
+            CancelCount++;
+        }
+
+        /// <summary>The term passed: one-shot, so the timer is idle until the port arms it again.</summary>
+        public void Fire()
+        {
+            Armed = null;
+            Elapsed?.Invoke();
+        }
+
+        public bool Subscribed => Elapsed is not null;
     }
 
     private sealed class FakeVisibility(List<string> order) : IOskWindowVisibility
@@ -116,8 +153,19 @@ public class WindowOskPortTests
             Visibility = new FakeVisibility(Order);
             Sink = new FakeSink(Order);
             ForegroundSink = new FakeForegroundSink(Order);
-            Port = new WindowOskPort(Surface, Visibility, Sink, ForegroundSink, Posted.Add, () => Now, work => Scheduled.Enqueue(work), Log);
+            Port = new WindowOskPort(
+                Surface,
+                Visibility,
+                Sink,
+                ForegroundSink,
+                Posted.Add,
+                () => Now,
+                work => Scheduled.Enqueue(work),
+                Log,
+                new OskHoldSettings(LongPressMs, RepeatIntervalMs, Timer));
         }
+
+        public FakeHoldTimer Timer { get; } = new();
 
         public List<string> Order { get; } = [];
 
@@ -1070,6 +1118,327 @@ public class WindowOskPortTests
 
         Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskPointerFailed");
         Assert.Equal([("netflix", "w")], rig.Sink.Typed);
+    }
+
+    // ── Ticket 8.16 (AD-8, "Przytrzymanie w osk"): the hold of the left button through the one-shot timer of the window ──
+
+    private static OskKey Special(OskKeyKind kind) =>
+        OskPanelModel.Rows.SelectMany(row => row).Single(key => key.Kind == kind);
+
+    private static List<LogEntryView> PointerEntries(Rig rig) =>
+        rig.Log.Entries.Where(entry => entry.Msg == "oskPointerApplied").Select(entry => new LogEntryView(entry)).ToList();
+
+    private sealed class LogEntryView(LogEntry entry)
+    {
+        public object? Event => entry.Data!["event"];
+
+        public bool FocusChanged => (bool)entry.Data!["focusChanged"]!;
+
+        public bool Typed => (bool)entry.Data!["typed"]!;
+
+        public bool Deleted => (bool)entry.Data!["deleted"]!;
+
+        public object? Close => entry.Data!["close"];
+
+        public IEnumerable<string> Keys => entry.Data!.Keys;
+    }
+
+    [Fact]
+    public void The_port_listens_to_the_hold_timer_from_its_creation_and_stops_after_dispose()
+    {
+        var rig = new Rig();
+        Assert.True(rig.Timer.Subscribed);
+
+        rig.Port.Dispose();
+
+        Assert.False(rig.Timer.Subscribed);
+    }
+
+    [Fact]
+    public void A_button_held_on_a_letter_with_variants_opens_the_row_from_the_timer_with_one_hold_entry_and_the_release_does_nothing()
+    {
+        var rig = ShownRig();
+        var a = Letter("a");
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Move, 90, a));
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, a));
+
+        // The port armed the timer for the threshold, on its own clock.
+        Assert.Equal(TimeSpan.FromMilliseconds(LongPressMs), rig.Timer.Armed);
+        Assert.Empty(PointerEntries(rig));
+
+        rig.Now += LongPressMs;
+        rig.Timer.Fire();
+
+        var hold = Assert.Single(PointerEntries(rig), entry => Equals(entry.Event, OskPointerKind.Hold));
+        Assert.True(hold.FocusChanged);
+        Assert.False(hold.Typed);
+        Assert.False(hold.Deleted);
+        Assert.Null(hold.Close);
+        Assert.Equal(["showId", "event", "focusChanged", "typed", "deleted", "close"], hold.Keys);
+        Assert.Contains("present:ą", rig.Surface.Calls);
+        Assert.Null(rig.Timer.Armed);
+
+        rig.Now += 200;
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, a));
+
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Empty(rig.Posted);
+        Assert.Single(PointerEntries(rig));
+    }
+
+    [Fact]
+    public void A_button_held_on_delete_deletes_at_the_threshold_and_every_interval_and_the_release_ends_it()
+    {
+        var rig = ShownRig();
+        var delete = Special(OskKeyKind.Delete);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, delete));
+        rig.Now += LongPressMs;
+        rig.Timer.Fire();
+
+        Assert.Equal(["netflix"], rig.Sink.Deleted);
+        Assert.Equal(TimeSpan.FromMilliseconds(RepeatIntervalMs), rig.Timer.Armed);
+
+        for (var n = 2; n <= 4; n++)
+        {
+            rig.Now += RepeatIntervalMs;
+            rig.Timer.Fire();
+            Assert.Equal(n, rig.Sink.Deleted.Count);
+        }
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, delete));
+        Assert.Null(rig.Timer.Armed);
+        Assert.Equal(4, rig.Sink.Deleted.Count);
+        rig.Now += 500;
+        rig.Timer.Fire();
+        Assert.Equal(4, rig.Sink.Deleted.Count);
+
+        var entries = PointerEntries(rig);
+        Assert.Equal(4, entries.Count);
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(OskPointerKind.Hold, entry.Event);
+            Assert.True(entry.Deleted);
+            Assert.False(entry.Typed);
+            Assert.Equal(["showId", "event", "focusChanged", "typed", "deleted", "close"], entry.Keys);
+        });
+        Assert.True(entries[0].FocusChanged);
+        Assert.False(entries[1].FocusChanged);
+    }
+
+    [Fact]
+    public void A_foreground_target_is_erased_by_the_series_of_the_mouse_through_the_foreground_sink()
+    {
+        var rig = new Rig();
+        rig.Port.Show(new ShowOsk(100, OskTarget.Foreground(0x3C4D), 1));
+        rig.RunWindowThread();
+        var delete = Special(OskKeyKind.Delete);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, delete));
+        rig.Now += LongPressMs;
+        rig.Timer.Fire();
+        rig.Now += RepeatIntervalMs;
+        rig.Timer.Fire();
+
+        Assert.Equal([0x3C4DL, 0x3C4DL], rig.ForegroundSink.Erased);
+        Assert.Empty(rig.Sink.Deleted);
+    }
+
+    [Fact]
+    public void A_late_timer_deletes_once_and_arms_the_next_term_after_now()
+    {
+        var rig = ShownRig();
+        var delete = Special(OskKeyKind.Delete);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, delete));
+        rig.Now += LongPressMs;
+        rig.Timer.Fire();
+
+        // The window thread was busy for 3.5 intervals.
+        rig.Now += (3 * RepeatIntervalMs) + 60;
+        rig.Timer.Fire();
+
+        Assert.Equal(2, rig.Sink.Deleted.Count);
+        Assert.Equal(TimeSpan.FromMilliseconds(60), rig.Timer.Armed);
+    }
+
+    [Fact]
+    public void A_release_on_delete_after_the_threshold_but_before_the_timer_ran_deletes_once_and_arms_no_series()
+    {
+        var rig = ShownRig();
+        var delete = Special(OskKeyKind.Delete);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, delete));
+        rig.Now += LongPressMs + 20;
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, delete));
+
+        Assert.Single(rig.Sink.Deleted);
+        Assert.Null(rig.Timer.Armed);
+        Assert.Equal(OskPointerKind.Hold, Assert.Single(PointerEntries(rig)).Event);
+    }
+
+    [Fact]
+    public void An_ok_repeat_that_changes_nothing_leaves_no_entry_and_one_in_the_series_on_delete_deletes_with_one()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb());
+
+        // A held OK on a letter: the long leaves its entry, the repeats after it change nothing and leave none (review of 8.16).
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok, ActionPhase.Long)));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok, ActionPhase.Repeat)));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok, ActionPhase.Repeat)));
+        rig.RunWindowThread();
+        Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskActionApplied");
+
+        // q, down to a, down to z, seven to the right is "Usuń": the long deletes, the repeat of its series deletes again, each with one entry.
+        foreach (var kind in new[] { ActionKind.Down, ActionKind.Down, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right })
+        {
+            rig.Port.Deliver(Send(1, Act(kind)));
+        }
+
+        rig.RunWindowThread();
+        var before = rig.Log.Entries.Count(entry => entry.Msg == "oskActionApplied");
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok, ActionPhase.Long)));
+        rig.Port.Deliver(Send(1, Act(ActionKind.Ok, ActionPhase.Repeat)));
+        rig.RunWindowThread();
+
+        Assert.Equal(2, rig.Sink.Deleted.Count);
+        Assert.Equal(before + 2, rig.Log.Entries.Count(entry => entry.Msg == "oskActionApplied"));
+    }
+
+    [Fact]
+    public void A_release_after_the_threshold_but_before_the_timer_ran_is_the_long_click_with_a_hold_entry()
+    {
+        var rig = ShownRig();
+        var a = Letter("a");
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, a));
+        rig.Now += LongPressMs + 20;
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, a));
+
+        var entry = Assert.Single(PointerEntries(rig));
+        Assert.Equal(OskPointerKind.Hold, entry.Event);
+        Assert.True(entry.FocusChanged);
+        Assert.False(entry.Typed);
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Null(rig.Timer.Armed);
+    }
+
+    [Fact]
+    public void A_button_held_on_done_never_closes_the_keyboard()
+    {
+        var rig = ShownRig();
+        var done = Special(OskKeyKind.Done);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, done));
+        rig.Now += LongPressMs + 100;
+        rig.Timer.Fire();
+        rig.Now += 300;
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, done));
+
+        Assert.Empty(rig.Posted);
+        Assert.All(PointerEntries(rig), entry => Assert.Null(entry.Close));
+    }
+
+    [Fact]
+    public void A_term_that_passes_after_hide_osk_deletes_nothing_says_closed_and_arms_no_timer()
+    {
+        var rig = ShownRig();
+        var delete = Special(OskKeyKind.Delete);
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, delete));
+        rig.Now += LongPressMs;
+        rig.Timer.Fire();
+        Assert.Single(rig.Sink.Deleted);
+
+        // HideOsk reaches the port on the caller's thread before the window thread has reset the panel.
+        rig.Port.Hide(new HideOsk(300, 1));
+        rig.Now += RepeatIntervalMs;
+        rig.Timer.Fire();
+
+        Assert.Single(rig.Sink.Deleted);
+        var dropped = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskActionDropped");
+        Assert.Equal(OskDropReasons.Closed, dropped.Data!["reason"]);
+        Assert.Null(rig.Timer.Armed);
+
+        rig.RunWindowThread();
+        Assert.Null(rig.Timer.Armed);
+        Assert.Single(rig.Sink.Deleted);
+    }
+
+    [Fact]
+    public void Hide_drops_the_timer_of_a_hold_in_progress()
+    {
+        var rig = ShownRig();
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Special(OskKeyKind.Delete)));
+        Assert.NotNull(rig.Timer.Armed);
+
+        rig.Port.Hide(new HideOsk(300, 1));
+        rig.RunWindowThread();
+
+        Assert.Null(rig.Timer.Armed);
+    }
+
+    [Fact]
+    public void The_cursor_leaving_the_window_drops_the_timer_and_nothing_is_deleted()
+    {
+        var rig = ShownRig();
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Special(OskKeyKind.Delete)));
+        Assert.NotNull(rig.Timer.Armed);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Leave, 0, null));
+
+        Assert.Null(rig.Timer.Armed);
+        rig.Now += LongPressMs + 100;
+        rig.Timer.Fire();
+        Assert.Empty(rig.Sink.Deleted);
+        Assert.Empty(PointerEntries(rig));
+    }
+
+    [Fact]
+    public void A_press_on_a_letter_arms_the_timer_and_a_quick_release_still_types_it_and_drops_the_timer()
+    {
+        var rig = ShownRig();
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Letter("k")));
+        Assert.NotNull(rig.Timer.Armed);
+        rig.Now += 100;
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, Letter("k")));
+
+        Assert.Equal([("netflix", "k")], rig.Sink.Typed);
+        Assert.Null(rig.Timer.Armed);
+    }
+
+    [Fact]
+    public void A_timer_that_is_a_few_milliseconds_early_deletes_nothing_and_arms_again_for_the_rest()
+    {
+        var rig = ShownRig();
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Special(OskKeyKind.Delete)));
+
+        rig.Now += LongPressMs - 7;
+        rig.Timer.Fire();
+
+        Assert.Empty(rig.Sink.Deleted);
+        Assert.Equal(TimeSpan.FromMilliseconds(7), rig.Timer.Armed);
+    }
+
+    [Fact]
+    public void A_port_without_the_hold_settings_never_arms_a_timer_and_a_long_press_on_a_letter_is_a_click()
+    {
+        var rig = new Rig();
+
+        // The rig's own port (with the hold settings) listens to the same surface; it never shows, so its panel is closed and it ignores the mouse.
+        rig.Port.Dispose();
+        var port = new WindowOskPort(rig.Surface, rig.Visibility, rig.Sink, rig.ForegroundSink, rig.Posted.Add, () => rig.Now, work => rig.Scheduled.Enqueue(work), rig.Log);
+        port.Show(ShowWeb(1));
+        rig.RunWindowThread();
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Letter("a")));
+        rig.Now += 5000;
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, Letter("a")));
+
+        Assert.Contains(("netflix", "a"), rig.Sink.Typed);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskPointerApplied" && Equals(entry.Data!["event"], OskPointerKind.Hold));
     }
 
     private sealed class PresentThrowingSurface : IOskSurface

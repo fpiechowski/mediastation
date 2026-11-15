@@ -222,6 +222,34 @@ internal sealed class InputHolds
     }
 
     /// <summary>
+    /// After the <c>long</c> of a held OK was emitted in the <c>osk</c> mode, arms the <c>repeat</c> grid on its entry (AD-8, "Przytrzymanie w `osk`", ticket 8.16):
+    /// the first <c>repeat</c> comes one interval after the long deadline and the nth is stamped key-down + <c>longPressMs</c> + n · <c>repeatIntervalMs</c>. The grid
+    /// ends like the grid of an arrow (key-up, <see cref="SyncMode"/>, <see cref="InputPolicy.MaxRepeatHoldMs"/> from the key-down), because it is the same grid.
+    /// Does nothing when the entry is gone, its press was not swallowed or the interval is not positive.
+    /// </summary>
+    internal void ArmRepeatAfterLong(PendingLong emitted)
+    {
+        ArgumentNullException.ThrowIfNull(emitted);
+
+        if (_repeatIntervalMs <= 0
+            || !_held.TryGetValue(emitted.Id, out var held)
+            || !held.Swallow
+            || held.NextRepeatAt is not null)
+        {
+            return;
+        }
+
+        var downAt = emitted.Deadline.AddMilliseconds(-LongPressMs);
+        _held[emitted.Id] = held with
+        {
+            NextRepeatAt = emitted.Deadline.AddMilliseconds(_repeatIntervalMs),
+            RepeatIndex = 0,
+            RepeatEndsAt = downAt.AddMilliseconds(InputPolicy.MaxRepeatHoldMs),
+            FirstRepeatOffsetMs = LongPressMs + _repeatIntervalMs,
+        };
+    }
+
+    /// <summary>
     /// Wpis trzymanego klawisza albo przycisku pada: repeat uzbraja się tylko dla strzałek należących do MediaStation
     /// (klawisz połknięty, pad w wierszu dającym Actions) i dodatnich progów z configu, a decyzja naciśnięcia zostaje
     /// w <c>Swallow</c> na zwolnienie i autorepeat.
@@ -244,7 +272,10 @@ internal sealed class InputHolds
             swallow);
     }
 
-    /// <summary><c>repeat</c> mają wyłącznie strzałki; OK, Back, Home i Keyboard zostają przy jednej Action.</summary>
+    /// <summary>
+    /// Only the arrows get <c>repeat</c> from the key-down; Back, Home and Keyboard stay at one Action, and OK gets <c>repeat</c> only after its <c>long</c> in the
+    /// <c>osk</c> mode (<see cref="ArmRepeatAfterLong"/>).
+    /// </summary>
     internal static bool IsRepeatable(ActionKind kind) =>
         kind is ActionKind.Up or ActionKind.Down or ActionKind.Left or ActionKind.Right;
 
@@ -297,7 +328,7 @@ internal sealed class InputHolds
                 held.Kind,
                 ActionPhase.Repeat,
                 held.Source,
-                held.DownTimeMs + _repeatDelayMs + (index * (long)_repeatIntervalMs)));
+                held.DownTimeMs + (held.FirstRepeatOffsetMs ?? _repeatDelayMs) + (index * (long)_repeatIntervalMs)));
 
             var following = nextRepeatAt.AddMilliseconds((missed + 1) * _repeatIntervalMs);
             var finished = held.RepeatEndsAt is { } limit && following >= limit;
@@ -349,6 +380,8 @@ internal sealed record PendingLong(
 /// korelacji), decyzja naciśnięcia oraz siatka repeat — termin następnego <c>repeat</c>, jego indeks 0-based
 /// i termin końca siatki (<see cref="InputPolicy.MaxRepeatHoldMs"/>). Wpisy bez repeat mają <c>null</c> w terminach i służą
 /// tylko do prowadzenia zwolnienia za decyzją naciśnięcia (dla klawiatury także do połykania autorepeatu systemu).
+/// <paramref name="FirstRepeatOffsetMs"/> is the offset of the first <c>repeat</c> from the key-down; <c>null</c> means <c>timing.repeatDelayMs</c> (an arrow),
+/// and an OK whose grid was armed after its <c>long</c> has <c>longPressMs</c> + <c>repeatIntervalMs</c>.
 /// </summary>
 internal sealed record HeldKey(
     ActionKind Kind,
@@ -357,4 +390,5 @@ internal sealed record HeldKey(
     DateTimeOffset? NextRepeatAt,
     int RepeatIndex,
     DateTimeOffset? RepeatEndsAt,
-    bool Swallow);
+    bool Swallow,
+    long? FirstRepeatOffsetMs = null);

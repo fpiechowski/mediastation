@@ -332,6 +332,7 @@ public class OrchestratorOskTests
         { ActionKind.Right, ActionPhase.Repeat },
         { ActionKind.Ok, ActionPhase.Press },
         { ActionKind.Ok, ActionPhase.Long },
+        { ActionKind.Ok, ActionPhase.Repeat },
         { ActionKind.Back, ActionPhase.Press },
     };
 
@@ -356,9 +357,10 @@ public class OrchestratorOskTests
     [Theory]
     [InlineData(ActionKind.Up, ActionPhase.Long)]
     [InlineData(ActionKind.Left, ActionPhase.Long)]
-    [InlineData(ActionKind.Ok, ActionPhase.Repeat)]
     [InlineData(ActionKind.Back, ActionPhase.Repeat)]
     [InlineData(ActionKind.Back, ActionPhase.Long)]
+    [InlineData(ActionKind.Keyboard, ActionPhase.Repeat)]
+    [InlineData(ActionKind.Keyboard, ActionPhase.Long)]
     public void Other_phases_of_actions_are_dropped_in_osk_mode(ActionKind kind, ActionPhase phase)
     {
         var orchestrator = WebWithOsk();

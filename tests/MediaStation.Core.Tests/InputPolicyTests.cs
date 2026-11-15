@@ -193,11 +193,14 @@ public partial class InputPolicyTests
         Assert.Equal(
             new Action(ActionKind.Ok, ActionPhase.Long, ActionSource.Keyboard, 1600),
             Assert.Single(timer.Actions));
-        Assert.Null(policy.NextDeadline);
+
+        // The long of OK in osk starts the repeat grid of the held key (AD-8, ticket 8.16): the first repeat is one interval later.
+        Assert.Equal(T0.AddMilliseconds(720), policy.NextDeadline);
 
         var up = policy.OnKey(Up(0x0D, 1850));
         Assert.True(up.Swallow);
         Assert.Empty(up.Actions);
+        Assert.Null(policy.NextDeadline);
     }
 
     [Fact]

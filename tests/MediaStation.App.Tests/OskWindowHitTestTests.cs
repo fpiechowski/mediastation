@@ -106,7 +106,13 @@ public class OskWindowHitTestTests
                 RoutedEvent = UIElement.PreviewMouseMoveEvent,
             });
 
-            Assert.Equal([OskPointerKind.Down, OskPointerKind.Up, OskPointerKind.Move], kinds);
+            // The cursor leaving the window ends a hold of the button (ticket 8.16): the real window must hand it on, not only register for it.
+            window.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+            {
+                RoutedEvent = System.Windows.Input.Mouse.MouseLeaveEvent,
+            });
+
+            Assert.Equal([OskPointerKind.Down, OskPointerKind.Up, OskPointerKind.Move, OskPointerKind.Leave], kinds);
         });
     }
 

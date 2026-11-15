@@ -65,7 +65,9 @@ public partial class InputPolicyTests
         var atBound = policy.OnKey(Down(0x0D, 1000 + InputPolicy.MaxRepeatHoldMs));
         Assert.True(atBound.Swallow);
         Assert.Empty(atBound.Actions);
-        Assert.Null(policy.NextDeadline);
+
+        // In osk the long armed the repeat grid (ticket 8.16), which the autorepeat does not move.
+        Assert.Equal(mode == InputMode.Osk ? T0.AddMilliseconds(720) : null, policy.NextDeadline);
 
         time.Advance(TimeSpan.FromMilliseconds(InputPolicy.MaxRepeatHoldMs));
         var again = policy.OnKey(Down(0x0D, 1000 + StaleGapMs));
@@ -99,7 +101,7 @@ public partial class InputPolicyTests
         Assert.Equal(
             new Action(ActionKind.Ok, ActionPhase.Long, ActionSource.Keyboard, 1000 + StaleGapMs + 600),
             Assert.Single(policy.OnTimer(time.GetUtcNow()).Actions));
-        Assert.Null(policy.NextDeadline);
+        Assert.Equal(mode == InputMode.Osk ? time.GetUtcNow().AddMilliseconds(120) : null, policy.NextDeadline);
     }
 
     [Theory]

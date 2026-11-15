@@ -367,4 +367,101 @@ public partial class InputPolicyTests
         Assert.Empty(up.Actions);
         Assert.Null(policy.NextDeadline);
     }
+
+    // ── Ticket 8.16 (AD-8, "Przytrzymanie w osk"): the held OK repeats after its long ──────────────────────
+
+    [Fact]
+    public void Held_ok_in_osk_repeats_on_the_grid_after_long_and_key_up_ends_it()
+    {
+        var (policy, time, _) = Create(InputMode.Osk);
+
+        Assert.True(policy.OnKey(Down(0x0D, 1000)).Swallow);
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        Assert.Equal(
+            new Action(ActionKind.Ok, ActionPhase.Long, ActionSource.Keyboard, 1600),
+            Assert.Single(policy.OnTimer(time.GetUtcNow()).Actions));
+
+        // The first repeat is one interval after the long deadline; the nth is down + longPressMs + n * repeatIntervalMs.
+        Assert.Equal(time.GetUtcNow().AddMilliseconds(120), policy.NextDeadline);
+        for (var n = 1; n <= 3; n++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(120));
+            var timer = policy.OnTimer(time.GetUtcNow());
+            Assert.False(timer.Swallow);
+            Assert.Equal(Repeat(ActionKind.Ok, ActionSource.Keyboard, 1600 + (n * 120)), Assert.Single(timer.Actions));
+        }
+
+        var up = policy.OnKey(Up(0x0D, 1960));
+        Assert.True(up.Swallow);
+        Assert.Empty(up.Actions);
+        Assert.Null(policy.NextDeadline);
+
+        time.Advance(TimeSpan.FromMilliseconds(360));
+        Assert.Empty(policy.OnTimer(time.GetUtcNow()).Actions);
+    }
+
+    [Fact]
+    public void Held_ok_in_osk_gets_one_repeat_from_a_late_timer_and_skips_the_missed_terms()
+    {
+        var (policy, time, _) = Create(InputMode.Osk);
+
+        policy.OnKey(Down(0x0D, 1000));
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        policy.OnTimer(time.GetUtcNow());
+
+        // The window thread was busy for 3.5 intervals: one repeat, stamped with the latest term that passed.
+        time.Advance(TimeSpan.FromMilliseconds(420));
+        var late = policy.OnTimer(time.GetUtcNow());
+        Assert.Equal(Repeat(ActionKind.Ok, ActionSource.Keyboard, 1600 + (3 * 120)), Assert.Single(late.Actions));
+        Assert.Equal(T0.AddMilliseconds(600 + 480), policy.NextDeadline);
+    }
+
+    [Fact]
+    public void Held_ok_in_osk_stops_repeating_when_the_mode_leaves_osk()
+    {
+        var (policy, time, routing) = Create(InputMode.Osk);
+
+        policy.OnKey(Down(0x0D, 1000));
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        policy.OnTimer(time.GetUtcNow());
+        time.Advance(TimeSpan.FromMilliseconds(120));
+        Assert.Single(policy.OnTimer(time.GetUtcNow()).Actions);
+
+        Assert.True(routing.Apply(Route(2, InputMode.App, AppType.Web)));
+        time.Advance(TimeSpan.FromMilliseconds(240));
+
+        Assert.Empty(policy.OnTimer(time.GetUtcNow()).Actions);
+        Assert.Null(policy.NextDeadline);
+    }
+
+    [Fact]
+    public void Held_ok_in_osk_without_a_key_up_stops_at_the_max_hold_from_the_key_down()
+    {
+        var (policy, time, _) = Create(InputMode.Osk);
+
+        policy.OnKey(Down(0x0D, 1000));
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        policy.OnTimer(time.GetUtcNow());
+
+        // The key-up is lost: the grid ends without emission once MaxRepeatHoldMs from the key-down has passed.
+        time.Advance(TimeSpan.FromMilliseconds(InputPolicy.MaxRepeatHoldMs));
+        var guard = policy.OnTimer(time.GetUtcNow());
+
+        Assert.Empty(guard.Actions);
+        Assert.Null(policy.NextDeadline);
+    }
+
+    [Fact]
+    public void Ok_pressed_before_the_threshold_in_osk_arms_no_grid()
+    {
+        var (policy, time, _) = Create(InputMode.Osk);
+
+        policy.OnKey(Down(0x0D, 1000));
+        time.Advance(TimeSpan.FromMilliseconds(300));
+        Assert.Equal(Press(ActionKind.Ok, ActionSource.Keyboard, 1300), Assert.Single(policy.OnKey(Up(0x0D, 1300)).Actions));
+
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        Assert.Empty(policy.OnTimer(time.GetUtcNow()).Actions);
+        Assert.Null(policy.NextDeadline);
+    }
 }

@@ -115,7 +115,7 @@ public sealed partial class Orchestrator
 
     /// <summary>
     /// An Action in the <c>osk</c> mode (AD-8): Home hides the keyboard and then goes the usual way, without a second routing; <c>Keyboard</c> (<c>press</c>)
-    /// closes it; the navigation Actions go to the keyboard only (<see cref="SendOskAction"/>); everything else is dropped. The Shell and the page get nothing,
+    /// closes it; the navigation Actions and OK <c>repeat</c> go to the keyboard only (<see cref="SendOskAction"/>); everything else is dropped. The Shell and the page get nothing,
     /// except the Home that the Shell always gets.
     /// </summary>
     private OrchestratorResult OnOskAction(ActionMessage action, OskSession osk)
@@ -132,8 +132,9 @@ public sealed partial class Orchestrator
             return CloseOsk(OskReasons.Keyboard, restoreRouting: true);
         }
 
-        // The panel consumes the same Actions as the Shell does in its mode (AD-8): arrows, OK by phase, Back.
-        return IsShellAction(action)
+        // The panel consumes the same Actions as the Shell does in its mode (AD-8): arrows, OK by phase, Back. OK repeat is the series of a held OK
+        // on "Usuń" (AD-8, "Przytrzymanie w `osk`", ticket 8.16): only here it is forwarded, so the Shell and the other modes keep dropping it.
+        return IsShellAction(action) || action is { Kind: ActionKind.Ok, Phase: ActionPhase.Repeat }
             ? new OrchestratorResult([new SendOskAction(NextCmdId(), osk.ShowId, action)], null)
             : OrchestratorResult.None;
     }
