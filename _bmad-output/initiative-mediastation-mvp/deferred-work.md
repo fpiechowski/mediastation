@@ -2868,3 +2868,48 @@ severity: low (unverified)
 reason: Wiersz `osk` z `clipHwnd` jest już w routingu, ale okno jeszcze nie jest pokazane (`WindowOskPort.OnShow` czeka w kolejce wątku UI), więc `GetWindowRect` daje okno niewidoczne i prostokąt jest nieważny: bez clipu i bez prostokąta bramki kliku wciśnięcie przechodzi do strony (AD-8 „Ważny prostokąt”: bez ważnego, zmierzonego prostokąta nic nie jest połykane). Luka trwa milisekundy i jest starsza niż 8.15 i 8.20; ticket 8.20 jej nie zmienia, bo to zmiana reguły AD-8, nie bramki. To ten sam scenariusz „pierwszy klik po ponownym otwarciu” co w 8.20, tylko z oknem jeszcze niewidocznym w chwili zdarzenia: poprawka 8.20 (prostokąt bramki w odroczeniu) działa dopiero od zmierzenia okna jako ważnego, więc AC1 tego ticketu nie domyka tego wariantu. Wciśnięcie w tej chwili zdejmuje fokus z pola i zamyka OSK z `textFocusLost` (DW-227), ale tylko jeśli ktoś kliknie w ciągu kilku ms od otwarcia. Nie zaobserwowane.
 owner: Winston (AD-8: czy wiersz `osk` bez widocznego okna ma połykać wciśnięcia), potem bmad-build
 status: open
+
+### DW-285: Back pilota przy otwartej klawiaturze w Netflixie zamyka klawiaturę i dodatkowo cofa do ekranu głównego MediaStation (`oskClosed` `reason=exit`, `ShowShell`), zamiast zostać w Netflixie.
+origin: odbiór epic-osk runda 2 na UM760, wiersz B11 (2026-11-15, HEAD 776bb05), uwaga użytkownika, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: obserwacja z odbioru; log `%LOCALAPPDATA%\MediaStation\logs\mediastation-2026-11-15.jsonl`, 10:55:08.451Z–10:55:08.470Z (bez diagnozy przyczyny)
+source_spec: epic-osk, Done when 2 i 4 (zamykanie Backiem), R-zamykanie; plan `epic-osk-um760-acceptance-2.md` wiersz B11
+severity: medium (unverified: użytkownik nie powtórzył wady w kolejnej próbie, 2026-11-15)
+reason: Użytkownik, otwierając klawiaturę z wyszukiwarki Netflixa (ekran główny) i naciskając Back na swoim pilocie (G20S Pro), dostał zamknięcie klawiatury i powrót do MediaStation Home zamiast pozostania w Netflixie z samą zamkniętą klawiaturą. Słowa użytkownika: „Back nie tylko zamyka klawiaturę odpaloną na głównym ekranie neflixa (wyszykiwarka) - w dodatku cofa on MediaStation, przez co cofamy się do MediaStation Home, zamiast pozostać w Netflixie tylko z wyłączoną klawiaturą.” W logu od 10:55:08.451Z: `appStateChanged` netflix foreground→background `cause=Action`, `oskClosed` `reason=exit` (showId 6), `windowCommand` `ShowShell` `completed`, `foregroundChanged` `owner=shell`; w trybie `osk` wpis `action` nie powstaje (AD-13), więc log nie nazywa naciśniętego klawisza. W B13 (ten sam build, ta sama sesja) Back wstrzyknięty przez agenta (`source=keyboard`) zamknął klawiaturę z `reason=back` i Netflix został na wierzchu; wada zaobserwowana tylko z Backiem pilota użytkownika. Użytkownik (po części 2): „Nie udało mi się powtórzyć przed chwilą zgłoszonego błędu, gdzie Back na klawiature zamykał klawiaturę ORAZ cofał ekran do home MediaStation. Nie wiem co powodowało, że ten przycisk tak działał przy poprzedniej próbie.” Przyczyna i klawisz (Back czy Home) nie są ustalone; log z 10:55:08Z (`reason=exit`) nie nazywa klawisza. Odbiór: B11 niezaliczony, zapisany jako zaobserwowany.
+owner: bmad-build (ticket z wiersza B11), Winston (jeśli rozstrzygnięcie dotyczy mapowania klawisza Back pilota w AD-13)
+status: open
+
+### DW-286: Przycisk Klawiatura (F2) działa tylko jako zamykanie; użytkownik chce, żeby otwierał i zamykał klawiaturę zawsze, także bez fokusu na polu tekstowym.
+origin: odbiór epic-osk runda 2 na UM760, wiersz B14 (2026-11-15, HEAD 776bb05), uwaga użytkownika po części 2, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: obserwacja z odbioru; kontrakt R8 epiki (F2 bez pola: `oskIgnored` `reason=noTextFocus`), EXPERIENCE (przycisk Klawiatura), AD-13
+source_spec: epic-osk R8, Done when 6; plan `epic-osk-um760-acceptance-2.md` wiersz B14
+severity: medium (zmiana wymagania, nie regresja: B14 przeszedł skrypt zgodnie z dotychczasowym kontraktem)
+reason: Skrypt B14 zaliczył zgodnie z kontraktem R8 (F2 bez pola nic nie otwiera: `oskIgnored` `noTextFocus` x1; F2 przy otwartej klawiaturze zamyka: `oskClosed` `reason=keyboard` x1). Użytkownik uważa to za wadę, dosłownie: „Przycisk klawiatura powinien otwierać klawiaturę bez względu na to, czy jesteśmy focusem na polu tekstowym - on powinien ją otwierać i zamykać zawsze w każdej sytuacji. Aktualnie widzę że służy tylko do zamykania.” Wiersz B14 zapisany z `user: fail` obok zielonego skryptu. Decyzja o zmianie R8 (co robi przycisk bez pola: otwiera klawiaturę nad czym?) należy do Sofii i Sally.
+owner: Sofia (zmiana wymagania R8), Sally (EXPERIENCE), potem bmad-build
+status: open
+
+### DW-287: Przy otwieraniu klawiatury kursor skacze w okno klawiatury (nad miniaturkę wyników, która zaczyna grać); użytkownik chce, żeby kursor w ogóle nie zmieniał położenia, a odsunięcie w lewy górny róg po zamknięciu ocenia jako obejście.
+origin: odbiór epic-osk runda 2 na UM760, część 2 (po wierszach B12 i B13) i B16–B22 (2026-11-15, HEAD 776bb05), uwaga użytkownika, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: obserwacja z odbioru; AD-8 (kursor w oknie klawiatury, clip, odsunięcie po zamknięciu), wpisy 8.15 i 8.20, DW-263, DW-277; zrzuty `%TEMP%\ms-accept\b12-open.png` (miniaturka z podglądem w prawym górnym rogu okna klawiatury) poza repo
+source_spec: epic-osk R5 i R14, plan wiersze B16–B22
+severity: medium (zmiana wymagania co do kursora; nie regresja kontraktu 8.15)
+reason: Użytkownik (dosłownie): „kiedy otwieram klawiaturę klikając ok na polu wyszukiwania netflix, kursor przechodzi w miejsce górnego prawego rogu ramki klawiatury co umieszcza go nad jedną z miniaturek Netflix w wynikach wyszukiwania co uruchamia autoodtwarzanie tej miniaturki. Uważam, że kursor nie powinien w ogóle zmieniać swojego położenia podczas otwierania klawiatury. Najlepiej jakby on cały czas był w miejscu, gdzie został pozostawiony. Po zamknięciu klawiatury kursor przenosi się w górny lewy róg ekranu i nie powoduje żadnego autoodtwarzania, ale to ma feeling bardziej workaroundu, a nie docelowego rozwiązania.” Na zrzucie `b12-open.png` zaraz po otwarciu klawiatury widać miniaturkę z podglądem pod prawym górnym rogiem okna klawiatury. To jest sprzeczne z decyzją (auto) planu 8.15 (kursor odsuwany po zamknięciu i wracający w okno po otwarciu, DW-263/DW-277), którą D1 użytkownik wcześniej zostawił bez uchylenia; teraz zgłasza zastrzeżenie. Wiersze B16–B22 jeszcze nie przeszły w tej rundzie.
+owner: Sofia (zmiana wymagania R5/R14), Winston (AD-8), Sally (EXPERIENCE), potem bmad-build
+status: open
+
+### DW-288: Kursor w dolnych rogach okna klawiatury (poza zaokrąglonym regionem) uruchamia podgląd miniaturki Netflixa pod oknem, choć klik w rogu jest połykany.
+origin: odbiór epic-osk runda 2 na UM760, wiersz B23 (2026-11-15, HEAD 776bb05), uwaga użytkownika, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: obserwacja z odbioru; AD-8 „Narożniki” (połykanie kliku w rogu poza regionem, plan 8.18, DW-265, DW-273), DW-263
+source_spec: epic-osk, plan `epic-osk-um760-acceptance-2.md` wiersz B23
+severity: medium (działanie niepożądane wg użytkownika; klik w rogu działa zgodnie z kontraktem)
+reason: Użytkownik ustawił kursor żyroskopu w czterech rogach okna klawiatury i naciskał OK. Klik w rogach nie robił nic (pageClicks 0, klawiatura zostawała), ale w dolnych rogach pod oknem leżały miniaturki Netflixa, a samo najechanie kursorem na rogu uruchamiało odtwarzanie podglądu miniaturki. Słowa użytkownika: „na dolnych rogach okna klawiatury, pod którymi były miniaturki netflix, kursor powodował rozpoczęcie odtwarzania miniaturki. To działanie niepożądane. Kliknięcia w tych miejscach nie powodowały żadnej akcji.” Rogi leżą poza zaokrąglonym regionem okna, więc ruch kursora trafia do strony; połykany jest tylko klik. Bez diagnozy.
+owner: Winston (AD-8 Narożniki), Sally (EXPERIENCE), potem bmad-build
+status: open
+
+### DW-289: Home przy otwartej klawiaturze (`oskClosed` `reason=exit`) nie odsuwa kursora do lewego górnego rogu; kursor zostaje w oknie klawiatury, choć „Gotowe” i Back odsuwają.
+origin: odbiór epic-osk runda 2 na UM760, wiersz B32 (2026-11-15, HEAD 776bb05), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: obserwacja z odbioru; AD-8 / 8.15 (odsunięcie kursora po zamknięciu), 8.9 (Home zamyka klawiaturę), DW-263, R10, `tools/check-osk-netflix.ps1` krok 6
+source_spec: epic-osk, plan `epic-osk-um760-acceptance-2.md` wiersz B32 (warunek: po trzecim Home kursor ≤ 8 px od lewego górnego rogu)
+severity: medium
+reason: Trzy rundy Home wstrzykniętego (OK na kafelku Netflix i otwarcie klawiatury między nimi): `oskClosed` `reason=exit` x3, `windowCommand` `ShowShell` `completed` x3, `foregroundChanged` `owner=shell` x6, `owner=app` netflix x3, `oskOpened` x3, `appLaunch` 0, `oskWindowActivated` 0, czyli sam przebieg Home jest poprawny. Pomiar `osk-clip.ps1 -Expect parked` po trzecim Home: kursor 3372,1611 (wewnątrz okna klawiatury 224,1388-3616,2052), nie w rogu; to samo położenie w dwóch niezależnych przebiegach i po 1, 3 i 5 s od Home; clip zwolniony (0,0,3840,2160). Ten sam pomiar po „Gotowe” (B17) i Back (B20) dał kursor 2,2. Bez diagnozy przyczyny.
+owner: bmad-build (ticket z wiersza B32), Winston (jeśli Home ma inne zasady odsunięcia niż Gotowe i Back)
+status: open
