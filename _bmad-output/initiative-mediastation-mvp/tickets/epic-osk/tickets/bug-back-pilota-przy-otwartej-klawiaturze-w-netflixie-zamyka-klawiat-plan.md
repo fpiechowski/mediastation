@@ -3,7 +3,7 @@ title: 'Back pilota przy otwartej klawiaturze w Netflixie zamyka klawiaturę i c
 type: 'bugfix'
 ticket: '21'
 created: '2026-11-15'
-status: 'built'
+status: 'done'
 baseline_revision: '742907b1f964e1b49fe5a86731ee6cade98d57e6'
 route: 'full'
 route_source: 'pinned'
