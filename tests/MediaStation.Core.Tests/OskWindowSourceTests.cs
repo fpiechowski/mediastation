@@ -252,6 +252,77 @@ public partial class OskWindowSourceTests
     }
 
     [Fact]
+    public void Body_typography_of_the_hint_equals_the_design_token_with_roboto_flex_regular()
+    {
+        var tokens = DesignTokens();
+        var dictionary = Dictionary();
+
+        Assert.Equal(Pixels(tokens["typography.body.fontSize"]), Number(dictionary, "OskBodyFontSize"));
+        Assert.Equal("400", tokens["typography.body.fontWeight"]);
+        Assert.Equal("Normal", dictionary["OskBodyFontWeight"].Value.Trim());
+        Assert.Equal("Roboto Flex", tokens["typography.body.fontFamily"]);
+        Assert.EndsWith("#Roboto Flex", dictionary["OskBodyFontFamily"].Value.Trim(), StringComparison.Ordinal);
+        Assert.Equal(dictionary["OskFontFamily"].Value.Trim(), dictionary["OskBodyFontFamily"].Value.Trim());
+        Assert.Equal(double.Parse(tokens["typography.body.lineHeight"], CultureInfo.InvariantCulture) * Number(dictionary, "OskBodyFontSize"), Number(dictionary, "OskBodyLineHeight"), 6);
+    }
+
+    [Fact]
+    public void The_hint_style_follows_osk_hint_text_2_body_no_background_and_no_focus()
+    {
+        var tokens = DesignTokens();
+        var dictionary = Dictionary();
+
+        Assert.Equal("{colors.text-2}", tokens["components.osk-hint.textColor"]);
+        Assert.Equal("{typography.body}", tokens["components.osk-hint.typography"]);
+        Assert.Equal("OskText2", StyleSetter(dictionary, "OskHintStyle", "Foreground"));
+        Assert.Equal("OskBodyFontFamily", StyleSetter(dictionary, "OskHintStyle", "FontFamily"));
+        Assert.Equal("OskBodyFontWeight", StyleSetter(dictionary, "OskHintStyle", "FontWeight"));
+        Assert.Equal("OskBodyFontSize", StyleSetter(dictionary, "OskHintStyle", "FontSize"));
+        Assert.Equal("OskBodyLineHeight", StyleSetter(dictionary, "OskHintStyle", "LineHeight"));
+        Assert.DoesNotContain(dictionary["OskHintStyle"].Elements(Presentation + "Setter"), setter => (string)setter.Attribute("Property")! is "Background" or "BorderBrush");
+        Assert.Equal("False", StyleProperty(dictionary, "OskHintStyle", "Focusable"));
+    }
+
+    [Fact]
+    public void The_hint_has_the_height_of_the_variants_row_and_starts_at_the_left_edge_of_the_first_key()
+    {
+        var tokens = DesignTokens();
+        var dictionary = Dictionary();
+        var padding = Pixels(tokens["spacing.5"]);
+
+        Assert.Equal(Number(dictionary, "OskVariantsRowHeight"), Number(dictionary, "OskHintHeight"));
+
+        // The top row is centered in the panel, each key with half the gap on both sides: the left edge of its first key is where the line starts.
+        var row = OskPanelModel.Rows[0];
+        var width = row.Sum(key => key.Width + OskPanelModel.KeyGap);
+        var left = ((Number(dictionary, "OskPanelWidth") - (2 * padding) - width) / 2) + (OskPanelModel.KeyGap / 2);
+        var inset = dictionary["OskHintPadding"].Value.Trim().Split(',').Select(value => double.Parse(value, CultureInfo.InvariantCulture)).ToArray();
+        Assert.Equal(left, inset[0]);
+        Assert.Equal("{StaticResource OskHintPadding}", StyleProperty(dictionary, "OskHintStyle", "Padding"));
+
+        // The line sits on the center of a key row: the line height inside the 56 of a key.
+        Assert.Equal((Number(dictionary, "OskKeyHeight") - Number(dictionary, "OskBodyLineHeight")) / 2, inset[1], 0);
+    }
+
+    [Fact]
+    public void The_hint_is_declared_in_the_slot_of_the_variants_row_beside_it_in_xaml_with_a_constant_text()
+    {
+        var document = XDocument.Load(AppFile("Shell", "OskWindow.xaml"));
+        var rows = document.Descendants(Presentation + "StackPanel").Single(e => (string?)e.Attribute(Xaml + "Name") == "Rows");
+        var slot = rows.Elements().First();
+        var hint = slot.Elements(Presentation + "TextBlock").Single();
+
+        Assert.Equal("Grid", slot.Name.LocalName);
+        Assert.Equal("HintText", (string)hint.Attribute(Xaml + "Name")!);
+        Assert.Equal("VariantsHost", (string)slot.Elements(Presentation + "Border").Single().Attribute(Xaml + "Name")!);
+        Assert.Equal("False", (string)hint.Attribute("Focusable")!);
+        Assert.Equal("{StaticResource OskHintStyle}", (string)hint.Attribute("Style")!);
+        Assert.Equal("Collapsed", (string)hint.Attribute("Visibility")!);
+        Assert.Equal("Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.", (string)hint.Attribute("Text")!);
+        Assert.Null(hint.Attribute("Background"));
+    }
+
+    [Fact]
     public void Panel_geometry_follows_the_stage_the_gutter_and_the_mockup_rows()
     {
         var tokens = DesignTokens();
@@ -301,6 +372,17 @@ public partial class OskWindowSourceTests
     }
 
     [Fact]
+    public void The_window_code_gives_the_hint_the_slot_of_the_variants_row_and_the_row_wins()
+    {
+        var code = Code("Shell/OskWindow.xaml.cs");
+
+        // The hint and the variants row share the slot and its height; the row hides the hint, and the window grows when either is there.
+        Assert.Contains("view.Hint && !open", code, StringComparison.Ordinal);
+        Assert.Contains("open || view.Hint", code, StringComparison.Ordinal);
+        Assert.Contains("OskVariantsRowHeight", code, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_window_grows_by_the_variants_row_upward_from_the_same_bottom_edge()
     {
         var dictionary = Dictionary();
@@ -319,6 +401,8 @@ public partial class OskWindowSourceTests
 
         Assert.Contains("<Resource Include=\"Resources\\Fonts\\RobotoFlex-Medium.ttf\" />", project, StringComparison.Ordinal);
         Assert.True(File.Exists(AppFile("Resources", "Fonts", "RobotoFlex-Medium.ttf")));
+        Assert.Contains("<Resource Include=\"Resources\\Fonts\\RobotoFlex-Regular.ttf\" />", project, StringComparison.Ordinal);
+        Assert.True(File.Exists(AppFile("Resources", "Fonts", "RobotoFlex-Regular.ttf")));
         Assert.Contains("SIL OPEN FONT LICENSE", File.ReadAllText(AppFile("Resources", "Fonts", "OFL.txt")), StringComparison.Ordinal);
         Assert.Contains("Roboto Flex", File.ReadAllText(AppFile("Resources", "Fonts", "OFL.txt")), StringComparison.Ordinal);
     }

@@ -156,7 +156,7 @@ function Invoke-Evaluate {
 # The synthetic title: 120 ASCII characters, so the script needs no encoding of its own. The bridge rejects a snapshot with a wrong field, and then no tile appears.
 $longTitle = ('Long synthetic title ' + ('x' * 120)).Substring(0, 120)
 $snapshotJson = @{
-    rev = 1; screen = 'placeholder'; configErrors = @(); focusRequest = @{ target = 'default'; seq = 1 }
+    rev = 1; screen = 'placeholder'; configErrors = @(); focusRequest = @{ target = 'default'; seq = 1 }; shellOsk = $false
     apps = @(
         @{ appId = 'titled'; category = 'video'; state = 'background'; title = 'Titled'; icon = $null; type = 'web'; contentTitle = $longTitle },
         @{ appId = 'untitled'; category = 'video'; state = 'background'; title = 'Untitled'; icon = $null; type = 'web'; contentTitle = $null }

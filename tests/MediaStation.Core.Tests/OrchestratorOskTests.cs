@@ -106,31 +106,37 @@ public class OrchestratorOskTests
         Assert.True(result.Commands[2].CmdId > result.Commands[1].CmdId);
         Assert.Null(result.Snapshot);
         Assert.Empty(result.Actions);
-        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.Keyboard), result.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.Keyboard) { Field = true }, result.Osk);
     }
 
     [Fact]
-    public void Keyboard_over_web_app_without_text_focus_is_ignored_with_a_trace()
+    public void Keyboard_over_web_app_without_text_focus_shows_the_keyboard_without_a_target()
     {
         var (orchestrator, _) = Started();
         Foreground(orchestrator, Netflix);
 
         var result = orchestrator.Handle(Act(ActionKind.Keyboard));
 
-        AssertNothing(result);
-        Assert.Equal(new OskTrace(OskTraceKind.Ignored, null, Netflix, OskReasons.NoTextFocus), result.Osk);
+        var show = Assert.IsType<ShowOsk>(result.Commands[0]);
+        Assert.Equal(OskTarget.None, show.Target);
+        Assert.Equal([typeof(ShowOsk), typeof(SendPageOsk), typeof(SetInputRouting)], result.Commands.Select(command => command.GetType()));
+        Assert.Equal(new SendPageOsk(show.CmdId + 1, Netflix, Active: true, AdoptionPending: false), result.Commands[1]);
+        AssertRouting(result.Commands[2], InputMode.Osk, AppType.Web, PointerPolicy.Allowed);
+        Assert.Null(result.Snapshot);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Netflix, OskReasons.Keyboard) { Field = false }, result.Osk);
     }
 
     [Fact]
-    public void Keyboard_after_the_text_focus_ended_is_ignored()
+    public void Keyboard_after_the_text_focus_ended_shows_the_keyboard_without_a_target()
     {
         var orchestrator = WebWithFocus();
+        orchestrator.Handle(Act(ActionKind.Keyboard));
         orchestrator.Handle(Focus(active: false));
 
         var result = orchestrator.Handle(Act(ActionKind.Keyboard));
 
-        AssertNothing(result);
-        Assert.Equal(OskReasons.NoTextFocus, result.Osk!.Reason);
+        Assert.Equal(OskTarget.None, Assert.IsType<ShowOsk>(result.Commands[0]).Target);
+        Assert.Equal(false, result.Osk!.Field);
     }
 
     [Fact]
@@ -146,7 +152,7 @@ public class OrchestratorOskTests
         Assert.Equal(OskTarget.Foreground(hwnd), show.Target);
         Assert.Equal(1, show.ShowId);
         AssertRouting(result.Commands[1], InputMode.Osk, AppType.Native, PointerPolicy.Allowed);
-        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Plex, OskReasons.Keyboard), result.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Plex, OskReasons.Keyboard) { Field = true }, result.Osk);
     }
 
     [Fact]
@@ -161,27 +167,48 @@ public class OrchestratorOskTests
         AssertRouting(result.Commands[1], InputMode.Osk, AppType.Moonlight, PointerPolicy.Allowed);
     }
 
-    [Fact]
-    public void Keyboard_over_native_app_without_a_known_window_is_ignored_with_a_trace()
+    [Theory]
+    [InlineData(0)]
+    public void Keyboard_over_native_app_without_a_known_window_shows_the_keyboard_without_a_target(long hwnd)
     {
         var (orchestrator, _) = Started();
-        Foreground(orchestrator, Plex, hwnd: 0);
+        Foreground(orchestrator, Plex, hwnd);
 
         var result = orchestrator.Handle(Act(ActionKind.Keyboard));
 
-        AssertNothing(result);
-        Assert.Equal(new OskTrace(OskTraceKind.Ignored, null, Plex, OskReasons.NoWindow), result.Osk);
+        Assert.Equal(OskTarget.None, Assert.IsType<ShowOsk>(result.Commands[0]).Target);
+        AssertRouting(result.Commands[1], InputMode.Osk, AppType.Native, PointerPolicy.Allowed);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Plex, OskReasons.Keyboard) { Field = false }, result.Osk);
     }
 
     [Fact]
-    public void Keyboard_in_shell_mode_is_ignored_with_a_trace_and_goes_nowhere()
+    public void Keyboard_over_moonlight_app_without_a_known_window_shows_the_keyboard_without_a_target()
+    {
+        var (orchestrator, _) = StartedWith(WebAndMoonlight());
+        Foreground(orchestrator, Moonlight, hwnd: 0);
+
+        var result = orchestrator.Handle(Act(ActionKind.Keyboard));
+
+        Assert.Equal(OskTarget.None, Assert.IsType<ShowOsk>(result.Commands[0]).Target);
+        AssertRouting(result.Commands[1], InputMode.Osk, AppType.Moonlight, PointerPolicy.Allowed);
+        Assert.Equal(false, result.Osk!.Field);
+    }
+
+    [Fact]
+    public void Keyboard_in_shell_mode_shows_the_keyboard_over_the_home_screen_with_a_snapshot()
     {
         var (orchestrator, _) = Started();
 
         var result = orchestrator.Handle(Act(ActionKind.Keyboard));
 
-        AssertNothing(result);
-        Assert.Equal(new OskTrace(OskTraceKind.Ignored, null, null, OskReasons.ShellNoTextFocus), result.Osk);
+        var show = Assert.IsType<ShowOsk>(result.Commands[0]);
+        Assert.Equal(OskTarget.None, show.Target);
+        Assert.Equal(1, show.ShowId);
+        Assert.Equal([typeof(ShowOsk), typeof(SetInputRouting)], result.Commands.Select(command => command.GetType()));
+        AssertRouting(result.Commands[1], InputMode.Osk, null, PointerPolicy.Allowed);
+        Assert.True(result.Snapshot!.ShellOsk);
+        Assert.Empty(result.Actions);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, null, OskReasons.Keyboard) { Field = false }, result.Osk);
     }
 
     [Theory]
@@ -264,7 +291,7 @@ public class OrchestratorOskTests
         Assert.Empty(result.Actions);
         Assert.Null(result.Snapshot);
         Assert.Equal(new TextFocusHandled(Netflix, true, Ignored: false), result.TextFocus);
-        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Netflix, OskReasons.TextFocus), result.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Netflix, OskReasons.TextFocus) { Field = true }, result.Osk);
     }
 
     [Fact]
@@ -434,15 +461,15 @@ public class OrchestratorOskTests
     }
 
     [Fact]
-    public void After_home_the_keyboard_is_closed_and_keyboard_is_ignored_in_shell()
+    public void After_home_the_keyboard_is_closed_and_keyboard_opens_it_over_the_home_screen()
     {
         var orchestrator = NativeWithOsk();
         orchestrator.Handle(Act(ActionKind.Home));
 
         var result = orchestrator.Handle(Act(ActionKind.Keyboard));
 
-        AssertNothing(result);
-        Assert.Equal(OskReasons.ShellNoTextFocus, result.Osk!.Reason);
+        Assert.Equal(OskTarget.None, Assert.IsType<ShowOsk>(result.Commands[0]).Target);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, null, OskReasons.Keyboard) { Field = false }, result.Osk);
     }
 
     // ── The row a closed keyboard ends in; the cursor is not moved (ticket 8.15, superseded by 8.23, AD-8, R14) ──
@@ -577,7 +604,7 @@ public class OrchestratorOskTests
         var reopened = orchestrator.Handle(Focus());
 
         Assert.Equal(2, Assert.IsType<ShowOsk>(reopened.Commands[0]).ShowId);
-        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.TextFocus), reopened.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.TextFocus) { Field = true }, reopened.Osk);
     }
 
     [Fact]
@@ -630,7 +657,7 @@ public class OrchestratorOskTests
 
         // Closed for good: neither a late request nor the next `Keyboard` finds a keyboard.
         Assert.Equal(OskReasons.StaleShowId, orchestrator.Handle(new OskCloseRequested(1, OskCloseKey.Back)).Osk!.Reason);
-        Assert.Equal(OskReasons.ShellNoTextFocus, orchestrator.Handle(Act(ActionKind.Keyboard)).Osk!.Reason);
+        Assert.Equal(OskTraceKind.Opened, orchestrator.Handle(Act(ActionKind.Keyboard)).Osk!.Kind);
     }
 
     [Fact]

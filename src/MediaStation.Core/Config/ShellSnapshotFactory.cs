@@ -21,7 +21,8 @@ public static class ShellSnapshotFactory
             hasErrors ? ShellScreen.ConfigError : ShellScreen.Placeholder,
             result.Errors,
             apps,
-            null);
+            null,
+            false);
     }
 
     private static AppSnapshot[] Apps(LoadedConfig? config)

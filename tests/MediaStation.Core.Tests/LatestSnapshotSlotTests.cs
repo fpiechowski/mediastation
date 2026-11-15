@@ -6,7 +6,7 @@ namespace MediaStation.Core.Tests;
 public class LatestSnapshotSlotTests
 {
     private static ShellSnapshot Snapshot(long rev) =>
-        new(rev, ShellScreen.Placeholder, [], [], null);
+        new(rev, ShellScreen.Placeholder, [], [], null, false);
 
     [Fact]
     public void Initial_snapshot_is_latest_and_nothing_is_pending()

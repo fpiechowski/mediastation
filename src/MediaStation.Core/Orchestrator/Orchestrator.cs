@@ -228,6 +228,7 @@ public sealed partial class Orchestrator
         };
 
         // Before the managed windows, so the step that hides the keyboard also withdraws `oskHwnd`.
+        var hadShellOsk = _osk is { AppId: null };
         var exitHide = CloseOskAfterExit(out var exitTrace);
         var result = WithManagedWindows(step);
         if (leaveCommands.Count > 0)
@@ -238,6 +239,11 @@ public sealed partial class Orchestrator
         if (exitHide.Count > 0)
         {
             result = result with { Commands = [.. exitHide, .. result.Commands], Osk = exitTrace };
+            if (hadShellOsk)
+            {
+                // The step's own snapshot, if any, was built while the keyboard was still open, so it still says `shellOsk: true`.
+                result = result with { Snapshot = Snapshot() };
+            }
         }
 
         result = ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult);
@@ -275,7 +281,8 @@ public sealed partial class Orchestrator
             ShellScreen.Placeholder,
             Array.Empty<ConfigError>(),
             apps,
-            _focus);
+            _focus,
+            _osk is { AppId: null });
     }
 
     private long NextCmdId() => ++_cmdId;

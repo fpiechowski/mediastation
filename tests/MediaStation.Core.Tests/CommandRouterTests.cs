@@ -599,6 +599,8 @@ public class CommandRouterTests
 
         public string? LoadedFontFamily() => null;
 
+        public string? LoadedBodyFontFamily() => null;
+
         public event global::System.Action<OskPointerEvent>? Pointer
         {
             add { }
@@ -651,6 +653,8 @@ public class CommandRouterTests
         public void Show(ShowOsk command) => Executed.Add(command);
 
         public void Hide(HideOsk command) => Executed.Add(command);
+
+        public void SetTarget(SetOskTarget command) => Executed.Add(command);
 
         public void Deliver(SendOskAction command) => Executed.Add(command);
     }

@@ -342,6 +342,8 @@ public class OskWindowHarnessTests
 
         public string? LoadedFontFamily() => null;
 
+        public string? LoadedBodyFontFamily() => null;
+
         public event Action<MediaStation.App.Shell.OskPointerEvent>? Pointer
         {
             add { }

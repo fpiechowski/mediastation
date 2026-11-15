@@ -31,6 +31,7 @@ public static class MessageTypes
         typeof(SendPageOsk),
         typeof(ShowOsk),
         typeof(HideOsk),
+        typeof(SetOskTarget),
         typeof(SendOskAction),
         typeof(ActivateWindow),
         typeof(MinimizeWindow),

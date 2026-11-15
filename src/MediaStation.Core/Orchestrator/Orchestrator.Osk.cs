@@ -5,12 +5,15 @@ using ActionMessage = MediaStation.Core.Contracts.Action;
 
 namespace MediaStation.Core.Orchestrator;
 
-/// <summary>What happened to the on-screen keyboard in one step: the kind of the <c>oskOpened</c>, <c>oskClosed</c> and <c>oskIgnored</c> log entries.</summary>
+/// <summary>What happened to the on-screen keyboard in one step: the kind of the <c>oskOpened</c>, <c>oskClosed</c>, <c>oskIgnored</c> and <c>oskFieldGained</c> log entries.</summary>
 public enum OskTraceKind
 {
     Opened,
     Closed,
     Ignored,
+
+    /// <summary>The page reported a field after the keyboard had opened without one (<see cref="SetOskTarget"/>; AD-8 "Klawiatura bez pola").</summary>
+    FieldGained,
 }
 
 /// <summary>
@@ -48,6 +51,12 @@ public sealed record OskTrace(OskTraceKind Kind, long? ShowId, string? AppId, st
     /// trace without it is the same value as before ticket 8.21.
     /// </summary>
     public OskCloseAction? Action { get; init; }
+
+    /// <summary>
+    /// For an opening: whether the keyboard has a target to type into (<c>false</c> is the keyboard without a field, ticket 8.25); <c>null</c> for the
+    /// other kinds. An <c>init</c> property for the same reason as <see cref="Action"/>.
+    /// </summary>
+    public bool? Field { get; init; }
 }
 
 /// <summary>Reasons of an <see cref="OskTrace"/>; the log carries them as they are.</summary>
@@ -68,15 +77,6 @@ public static class OskReasons
     /// <summary>Closed because the app left the foreground or the mode left <c>osk</c> (Home, <see cref="CdpLost"/>, <see cref="ProcessExited"/>, a switch from outside).</summary>
     public const string Exit = "exit";
 
-    /// <summary><c>Keyboard</c> over a <c>web</c> app whose page reported no text field.</summary>
-    public const string NoTextFocus = "noTextFocus";
-
-    /// <summary><c>Keyboard</c> over a <c>moonlight</c> or <c>native</c> app whose window handle is unknown.</summary>
-    public const string NoWindow = "noWindow";
-
-    /// <summary><c>Keyboard</c> in the <c>shell</c> mode: the Shell reports no <c>textFocus</c> (AD-9, DW-17).</summary>
-    public const string ShellNoTextFocus = "shellNoTextFocus";
-
     /// <summary><see cref="OskCloseRequested"/> of another show than the current one, or of a closed keyboard.</summary>
     public const string StaleShowId = "staleShowId";
 
@@ -91,10 +91,15 @@ public sealed partial class Orchestrator
     private long _showId;
 
     /// <summary>
-    /// The keyboard is open over <see cref="AppId"/> with the show <see cref="ShowId"/>. The mode before it is not stored: the keyboard opens only
-    /// over the app in <c>Foreground</c> in the <c>app</c> mode, so the way back is that app (<see cref="RouteBeforeOsk"/>).
+    /// The keyboard is open over <see cref="AppId"/> with the show <see cref="ShowId"/> and types into <see cref="Target"/>. <see cref="AppId"/> is <c>null</c>
+    /// over the home screen (AD-8 "Klawiatura bez pola", ticket 8.25); <see cref="Target"/> is <see cref="OskTargetKind.None"/> while the page reports
+    /// no field. The mode before it is not stored: the keyboard opens over the app in <c>Foreground</c> in the <c>app</c> mode or over the shell in the
+    /// <c>shell</c> mode, so the way back is that app or the shell (<see cref="RouteBeforeOsk"/>).
     /// </summary>
-    private sealed record OskSession(long ShowId, string AppId);
+    private sealed record OskSession(long ShowId, string? AppId, OskTarget Target);
+
+    /// <summary>The app the keyboard is over, or <c>null</c> over the home screen.</summary>
+    private AppState? OskApp(OskSession osk) => osk.AppId is { } appId ? _appsById[appId] : null;
 
     /// <summary>
     /// The page of a <c>web</c> app learns about the keyboard (AD-7, AD-9; ticket 8.4, DW-112): <see cref="SendPageOsk"/> with the app's own adoption flag,
@@ -104,43 +109,57 @@ public sealed partial class Orchestrator
         app.Type == AppType.Web ? new SendPageOsk(NextCmdId(), app.AppId, active, app.AdoptionPending) : null;
 
     /// <summary>
-    /// <c>Keyboard</c> (<c>press</c>) in the <c>app</c> mode (AD-8, AD-9): a <c>web</c> app needs the page's <c>textFocus</c>, <c>moonlight</c> and
-    /// <c>native</c> apps need only a known window. Without them nothing is sent and the trace says why.
+    /// <c>Keyboard</c> (<c>press</c>) in the <c>app</c> mode (AD-8 "Klawiatura bez pola", AD-9) always opens the keyboard: over a <c>web</c> app with the
+    /// page's <c>textFocus</c> it types into the page, over <c>moonlight</c> and <c>native</c> apps with a known window it types into that window, and
+    /// otherwise it opens without a target (<see cref="OskTarget.None"/>, with the hint of the panel).
     /// </summary>
     private OrchestratorResult OnKeyboardInApp(AppState app)
     {
         if (app.Type == AppType.Web)
         {
-            return HasTextFocus(app.AppId)
-                ? OpenOsk(app, OskTarget.Web(app.AppId), OskReasons.Keyboard)
-                : IgnoredOsk(OskReasons.NoTextFocus, null, app.AppId);
+            return OpenOsk(app, HasTextFocus(app.AppId) ? OskTarget.Web(app.AppId) : OskTarget.None, OskReasons.Keyboard);
         }
 
-        return app.Hwnd is { } hwnd and not 0
-            ? OpenOsk(app, OskTarget.Foreground(hwnd), OskReasons.Keyboard)
-            : IgnoredOsk(OskReasons.NoWindow, null, app.AppId);
+        return OpenOsk(app, app.Hwnd is { } hwnd and not 0 ? OskTarget.Foreground(hwnd) : OskTarget.None, OskReasons.Keyboard);
     }
 
     /// <summary>
-    /// Shows the keyboard over <paramref name="app"/>: <see cref="ShowOsk"/> with a new <c>showId</c>, then routing <c>osk</c> with the app's type and a
-    /// visible pointer (AD-8). It changes no <c>transitionId</c>, snapshot or app state. The routing carries <c>clipHwnd</c>, the handle of the keyboard
-    /// window, so InputHub confines the cursor to it (AD-8, ticket 8.6); an unknown handle (<c>0</c>) leaves <c>clipHwnd</c> <c>null</c>, which is no confinement.
+    /// Shows the keyboard over <paramref name="app"/> (<c>null</c>: over the home screen, in the <c>shell</c> mode): <see cref="ShowOsk"/> with a new
+    /// <c>showId</c>, then routing <c>osk</c> with the app's type (<c>null</c> without an app) and a visible pointer (AD-8). It changes no <c>transitionId</c>
+    /// or app state, and no snapshot over an app; over the home screen the snapshot carries <c>shellOsk</c> (AD-8 "Klawiatura bez pola"). The routing carries
+    /// <c>clipHwnd</c>, the handle of the keyboard window, so InputHub confines the cursor to it (AD-8, ticket 8.6); an unknown handle (<c>0</c>) leaves
+    /// <c>clipHwnd</c> <c>null</c>, which is no confinement.
     /// </summary>
-    private OrchestratorResult OpenOsk(AppState app, OskTarget target, string reason)
+    private OrchestratorResult OpenOsk(AppState? app, OskTarget target, string reason)
     {
         var showId = ++_showId;
-        _osk = new OskSession(showId, app.AppId);
+        _osk = new OskSession(showId, app?.AppId, target);
         var commands = new List<Command> { new ShowOsk(NextCmdId(), target, showId) };
-        if (PageOsk(app, active: true) is { } page)
+        if (app is not null && PageOsk(app, active: true) is { } page)
         {
             commands.Add(page);
         }
 
         long? clipHwnd = _foreground is { OskHwnd: not 0 and var oskHwnd } ? oskHwnd : null;
-        commands.Add(Route(InputMode.Osk, app.Type, PointerPolicy.Allowed, clipHwnd));
-        return new OrchestratorResult(commands, null)
+        commands.Add(Route(InputMode.Osk, app?.Type, PointerPolicy.Allowed, clipHwnd));
+        return new OrchestratorResult(commands, app is null ? Snapshot() : null)
         {
-            Osk = new OskTrace(OskTraceKind.Opened, showId, app.AppId, reason),
+            Osk = new OskTrace(OskTraceKind.Opened, showId, app?.AppId, reason) { Field = target.Kind != OskTargetKind.None },
+        };
+    }
+
+    /// <summary>
+    /// The page of the app the keyboard is over reported a field after the keyboard had opened without one (AD-8 "Klawiatura bez pola"): the open show gets
+    /// a <c>web</c> target with <see cref="SetOskTarget"/>, with no new <c>showId</c>, routing or <see cref="SendPageOsk"/>. Only from <see cref="OskTargetKind.None"/>
+    /// and only for the app the keyboard is over.
+    /// </summary>
+    private OrchestratorResult GainOskField(AppState app, OskSession osk)
+    {
+        var target = OskTarget.Web(app.AppId);
+        _osk = osk with { Target = target };
+        return new OrchestratorResult([new SetOskTarget(NextCmdId(), osk.ShowId, target)], null)
+        {
+            Osk = new OskTrace(OskTraceKind.FieldGained, osk.ShowId, app.AppId, OskReasons.TextFocus),
         };
     }
 
@@ -153,7 +172,8 @@ public sealed partial class Orchestrator
     {
         if (action.Kind == ActionKind.Home)
         {
-            var hidden = CloseOsk(OskReasons.Exit, restoreRouting: false, OskCloseAction.Home);
+            // Over an app, LeaveForeground routes on its own; over the home screen nothing does, so the keyboard puts the shell routing back first.
+            var hidden = CloseOsk(OskReasons.Exit, restoreRouting: osk.AppId is null, OskCloseAction.Home, withSnapshot: false);
             var home = OnHome(action);
             return home with { Commands = [.. hidden.Commands, .. home.Commands], Actions = [action], Osk = hidden.Osk };
         }
@@ -190,12 +210,12 @@ public sealed partial class Orchestrator
     /// Hides the keyboard: <see cref="HideOsk"/> with the current <c>showId</c> and, unless the caller routes on its own (Home), routing back to the
     /// mode before the keyboard (<see cref="RouteBeforeOsk"/>).
     /// </summary>
-    private OrchestratorResult CloseOsk(string reason, bool restoreRouting, OskCloseAction? action = null)
+    private OrchestratorResult CloseOsk(string reason, bool restoreRouting, OskCloseAction? action = null, bool withSnapshot = true)
     {
         var osk = _osk!;
         _osk = null;
         var commands = new List<Command> { new HideOsk(NextCmdId(), osk.ShowId) };
-        if (PageOsk(_appsById[osk.AppId], active: false) is { } page)
+        if (OskApp(osk) is { } app && PageOsk(app, active: false) is { } page)
         {
             commands.Add(page);
         }
@@ -205,7 +225,8 @@ public sealed partial class Orchestrator
             commands.Add(RouteBeforeOsk(osk));
         }
 
-        return new OrchestratorResult(commands, null)
+        // Over the home screen the snapshot carries `shellOsk`, so its closing is one too (Home builds its own, after the keyboard is gone).
+        return new OrchestratorResult(commands, osk.AppId is null && withSnapshot ? Snapshot() : null)
         {
             Osk = new OskTrace(OskTraceKind.Closed, osk.ShowId, osk.AppId, reason) { Action = action },
         };
@@ -213,21 +234,24 @@ public sealed partial class Orchestrator
 
     /// <summary>The app, when it is still in <c>Foreground</c>, gets its routing back; otherwise the Shell does.</summary>
     private SetInputRouting RouteBeforeOsk(OskSession osk) =>
-        _appsById[osk.AppId] is { State: AppLifecycleState.Foreground } app
+        OskApp(osk) is { State: AppLifecycleState.Foreground } app
             ? Route(InputMode.App, app.Type, app.Pointer)
             : Route(InputMode.Shell, null, PointerPolicy.Blocked);
 
     /// <summary>
     /// Safety net, run once per step after the decision: when the keyboard is open but the mode is no longer <c>osk</c> or its app is no longer in
     /// <c>Foreground</c> (<see cref="CdpLost"/>, <see cref="ProcessExited"/>, a switch from outside, resume), the step gets <see cref="HideOsk"/> (and,
-    /// for a <c>web</c> app, <see cref="SendPageOsk"/> with <c>active: false</c>) as its first commands. The mode was already settled by <see cref="Route"/>,
-    /// so there is no routing here. Returns an empty list when nothing is open or nothing left.
+    /// for a <c>web</c> app, <see cref="SendPageOsk"/> with <c>active: false</c>) as its first commands. The keyboard over the home screen (no app)
+    /// lives while the mode is <c>osk</c> and no app is in <c>Foreground</c>; an app that comes to the foreground closes it, with no <see cref="SendPageOsk"/>.
+    /// The mode was already settled by <see cref="Route"/>, so there is no routing here. Returns an empty list when nothing is open or nothing left.
     /// </summary>
     private List<Command> CloseOskAfterExit(out OskTrace? trace)
     {
         trace = null;
         if (_osk is not { } osk
-            || (_mode == InputMode.Osk && _appsById[osk.AppId].State == AppLifecycleState.Foreground))
+            || (_mode == InputMode.Osk && (OskApp(osk) is { } over
+                ? over.State == AppLifecycleState.Foreground
+                : !_apps.Exists(candidate => candidate.State == AppLifecycleState.Foreground))))
         {
             return [];
         }
@@ -237,8 +261,8 @@ public sealed partial class Orchestrator
         var commands = new List<Command> { new HideOsk(NextCmdId(), osk.ShowId) };
 
         // A page that is gone (Failed, NotRunning, Stopping) has nobody to tell; the one still alive in the background gets its field back.
-        var app = _appsById[osk.AppId];
-        if (app.State is AppLifecycleState.Foreground or AppLifecycleState.Background && PageOsk(app, active: false) is { } page)
+        var app = OskApp(osk);
+        if (app is { State: AppLifecycleState.Foreground or AppLifecycleState.Background } && PageOsk(app, active: false) is { } page)
         {
             commands.Add(page);
         }

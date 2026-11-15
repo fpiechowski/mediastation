@@ -55,6 +55,21 @@ public sealed class LogOskPort : IOskPort
     }
 
     /// <inheritdoc />
+    public void SetTarget(SetOskTarget command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        var data = Entry(command, command.ShowId);
+        data["targetKind"] = command.Target.Kind;
+        if (command.Target.AppId is { } appId)
+        {
+            data["appId"] = appId;
+        }
+
+        _log.Info(Src, "oskCommand", data);
+    }
+
+    /// <inheritdoc />
     public void Deliver(SendOskAction command)
     {
         ArgumentNullException.ThrowIfNull(command);

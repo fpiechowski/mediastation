@@ -271,7 +271,6 @@ public class OrchestratorHomeTests
     // Back aplikacji `web` idzie do strony (OrchestratorBackTests), a aplikacji natywnej jeszcze nic nie robi.
     [Theory]
     [InlineData(ActionKind.Back, "plex")]
-    [InlineData(ActionKind.Keyboard, "netflix")]
     public void Action_other_than_home_is_ignored(ActionKind kind, string appId)
     {
         var (orchestrator, _) = Started();

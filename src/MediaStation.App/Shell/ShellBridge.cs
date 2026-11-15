@@ -114,6 +114,7 @@ public sealed class ShellBridge
                     _log.Info(Src, "snapshotPublished", new Dictionary<string, object?>
                     {
                         ["rev"] = pending.Rev,
+                        ["shellOsk"] = pending.ShellOsk,
                         ["focusRequest"] = pending.FocusRequest is { } focus
                             ? new Dictionary<string, object?>
                             {

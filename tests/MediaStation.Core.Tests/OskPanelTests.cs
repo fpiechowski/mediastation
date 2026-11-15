@@ -875,4 +875,64 @@ public class OskPanelTests
     {
         Assert.Equal(ActionAge.MaxMs, ShellOutbox.MaxActionAgeMs);
     }
+
+    // ── The hint of a keyboard without a field (ticket 8.25, AD-9 "Wskazówka bez pola") ──
+
+    [Fact]
+    public void A_show_without_a_target_carries_the_hint_and_a_show_with_one_does_not()
+    {
+        var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
+
+        panel.Show(1, hint: true);
+        Assert.True(panel.View.Hint);
+        panel.Show(2);
+        Assert.False(panel.View.Hint);
+    }
+
+    [Fact]
+    public void Clearing_the_hint_changes_only_the_hint_the_focus_the_layer_and_the_show_stay()
+    {
+        var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
+        panel.Show(3, hint: true);
+        panel.Deliver(3, Act(ActionKind.Right), 1000);
+        panel.Deliver(3, Act(ActionKind.Down), 1000);
+        var before = panel.View;
+
+        var cleared = panel.ClearHint(3);
+
+        Assert.True(cleared);
+        Assert.Equal(before with { Hint = false }, panel.View);
+        Assert.Equal(3, panel.ShowId);
+        Assert.False(panel.ClearHint(3));
+    }
+
+    [Fact]
+    public void Clearing_the_hint_of_another_or_a_closed_show_does_nothing()
+    {
+        var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
+        Assert.False(panel.ClearHint(1));
+        panel.Show(2, hint: true);
+
+        Assert.False(panel.ClearHint(1));
+        Assert.True(panel.View.Hint);
+        panel.Hide(2);
+        Assert.False(panel.ClearHint(2));
+        Assert.False(panel.View.Hint);
+    }
+
+    [Fact]
+    public void Actions_move_the_focus_the_same_with_the_hint_as_without_it()
+    {
+        var withHint = new OskPanelController(LongPressMs, RepeatIntervalMs);
+        var without = new OskPanelController(LongPressMs, RepeatIntervalMs);
+        withHint.Show(1, hint: true);
+        without.Show(1);
+
+        foreach (var kind in new[] { ActionKind.Down, ActionKind.Right, ActionKind.Right, ActionKind.Up, ActionKind.Left })
+        {
+            Assert.Equal(without.Deliver(1, Act(kind), 1000), withHint.Deliver(1, Act(kind), 1000));
+        }
+
+        Assert.Equal(without.View, withHint.View with { Hint = false });
+    }
 }

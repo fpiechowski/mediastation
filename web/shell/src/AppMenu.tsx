@@ -6,7 +6,7 @@ interface AppMenuProps {
   title: string;
   /** Pozycja kafelka w rzędzie aktywnej zakładki; menu leży nad nim. */
   index: number;
-  /** Pozycja menu w fokusie (pigułka). */
+  /** Pozycja menu w fokusie (pigułka); `-1`, gdy fokus ma klawiatura ekranowa (`shellOsk`), więc żadna pozycja go nie ma. */
   item: number;
 }
 

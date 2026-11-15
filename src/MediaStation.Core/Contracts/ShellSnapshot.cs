@@ -51,11 +51,13 @@ public sealed record FocusRequest(string Target, long Seq)
 
 /// <summary>
 /// Pełny snapshot widoku wysyłany z Core do Shell (AD-16). UI odrzuca snapshot ze starszym <see cref="Rev"/>.
-/// Kolejność pól jest kontraktem JSON i schematu.
+/// Kolejność pól jest kontraktem JSON i schematu. <see cref="ShellOsk"/> is <c>true</c> while the on-screen keyboard is open over the home screen
+/// (AD-8 "Klawiatura bez pola", ticket 8.25): the Shell then draws no focus, so only the keyboard has one.
 /// </summary>
 public sealed record ShellSnapshot(
     long Rev,
     ShellScreen Screen,
     IReadOnlyList<ConfigError> ConfigErrors,
     IReadOnlyList<AppSnapshot> Apps,
-    FocusRequest? FocusRequest);
+    FocusRequest? FocusRequest,
+    bool ShellOsk);

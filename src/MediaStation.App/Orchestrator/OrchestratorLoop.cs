@@ -235,7 +235,10 @@ public sealed class OrchestratorLoop : IDisposable
         }
     }
 
-    /// <summary>The <c>oskOpened</c>, <c>oskClosed</c> and <c>oskIgnored</c> entries (<c>info</c>): the show, the app and why; never text (AD-9).</summary>
+    /// <summary>
+    /// The <c>oskOpened</c>, <c>oskClosed</c>, <c>oskIgnored</c> and <c>oskFieldGained</c> entries (<c>info</c>): the show, the app (none over the home screen) and why;
+    /// <c>oskOpened</c> also says whether it has a field; never text (AD-9).
+    /// </summary>
     private void LogOsk(OskTrace osk)
     {
         var data = new Dictionary<string, object?> { ["reason"] = osk.Reason };
@@ -255,10 +258,16 @@ public sealed class OrchestratorLoop : IDisposable
             data["action"] = action.ToString().ToLowerInvariant();
         }
 
+        if (osk.Field is { } field)
+        {
+            data["field"] = field;
+        }
+
         var message = osk.Kind switch
         {
             OskTraceKind.Opened => "oskOpened",
             OskTraceKind.Closed => "oskClosed",
+            OskTraceKind.FieldGained => "oskFieldGained",
             _ => "oskIgnored",
         };
         _log.Info(Src, message, data);

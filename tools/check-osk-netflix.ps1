@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Tickets 8.4, 8.5, 8.6, 8.8, 8.9 and 8.23 check (AD-1, AD-8, AD-9, AD-14; DW-11, DW-22, DW-220, DW-222, DW-287): the on-screen keyboard window of the product over the search
+    Tickets 8.4, 8.5, 8.6, 8.8, 8.9, 8.23 and 8.25 check (AD-1, AD-8, AD-9, AD-14; DW-11, DW-22, DW-220, DW-222, DW-286, DW-287): the on-screen keyboard window of the product over the search
     field of Netflix, measured on the real window: M1 the panel is the window under the pointer at 5 points, M2 it never takes the foreground or the page's
     focus, M3 letters of the D-pad reach the field in 3 s, M4 the cursor (step 4, ticket 8.6): the clip is the rectangle of the window drawn in by the corner
     inset (ticket 8.22), a cursor pushed out of it stops on its edge in the per-monitor DPI space, a move over a key moves the focus, a click types the key or deletes with "Usun", a click really
@@ -21,6 +21,11 @@
     end of the run looks for it in the app log and in the evidence.
 
       1. start: the keyboard window exists from the start (`oskWindowCreated`), is hidden, has the extended style of AD-9; gate and /browse.
+      1b. the keyboard button over a page without a field (ticket 8.25, AD-8 "Klawiatura bez pola", AD-9 "Wskazowka bez pola", DW-286): on /browse, no field with the
+         focus, F2 opens the keyboard (`oskOpened` with `appId`, reason `keyboard`, `field` false, no `oskIgnored`), the window is shown, 86 stage pixels higher than
+         the show over the field of step 2 (+- 2 physical pixels after the scale, the hint line in its place, screenshot `osk-hint.png`); the D-pad types the marker,
+         "Usun" and "Spacja" (the panel answers: `oskActionApplied` grows), and nothing reaches the page: no `textInsertDropped`, no `oskTextDropped`, no keydown, the
+         address stays; F2 again closes it (`oskClosed` reason `keyboard`, action `keyboard`).
       2. open: up to the header, right to the search icon, OK. `oskOpened` (textFocus), the window is shown by the WindowManager (`oskWindowShown`, timings in
          the evidence). M1, M2 (foreground and `document.hasFocus()` and the field's focus unchanged, `input-active` and no ring), screenshot `osk-open.png`.
          Ticket 8.23 (AD-8, "Kursor stoi tam, gdzie go zostawiono", DW-287): the cursor stood at the corner of the browser window, outside the keyboard window, and it
@@ -65,6 +70,12 @@
          the keyboard types or deletes, or the run is blocked with that measurement.
       5. Back closes it (`oskClosed back` with `action back`, `osk{false}` delivered, window hidden, field blurred; ticket 8.21: and no `ShowShell` or
          foreground>background of the app within 1.5 s of it, here and after every other Back of the check). Ticket 8.23: the cursor stays where it was (`cursor-still-back`).
+      5b. (ticket 8.25) a field that shows up after the keyboard opened without one: on the results after step 5, F2 opens the keyboard (`field` false), the check
+         focuses the search field itself, `oskFieldGained` names the same show and `oskClosed` does not come between, the window shrinks by the hint row (86 stage
+         pixels, +- 2 px), a letter of the panel reaches `?q=`, Back closes it like a keyboard with a field.
+      6 (round 1, ticket 8.25) Over the home screen, after the first Home: F2, F2, F2 and Home: `oskOpened` without `appId` (`field` false) with `snapshotPublished` `shellOsk` true,
+         `oskClosed` reason `keyboard`, `shellOsk` false, a second `oskOpened`, then Home closes it (`oskClosed` reason `exit`, action `home`, `shellOsk` false); the
+         shell stays on top and OK on the tile brings the same app back.
       6. M6: Home 3 times with the panel open: the shell on top, `oskClosed exit` with `action home` (ticket 8.21), `osk{false}` delivered, the window hidden; OK on the tile brings the page
          back with the foreground on Edge, and the way back to the field and OK opens it again. Ticket 8.23 (DW-289, ticket 8.24): after every Home the cursor stands
          where it stood at the open (`cursor-still-home-<i>`: `drift` 0).
@@ -79,7 +90,7 @@
          (foreground lock), the step is not applicable and the run goes on with steps 7 and 8.
       6d. a field with the focus outside Foreground (ticket 8.9, DW-110, DW-254; AD-7 "Kierunek DW-110"), in three rounds, each with the focus recorder of the page
          (`focusin`, `focusout`, `focus`, `blur` of the window and `document.hasFocus()`, no field value) over Home and the way back: Home over the open keyboard
-         (the keyboard closes, the late `false` forgets the field, the keyboard button then says `noTextFocus`); Home with the keyboard closed, the field focused
+         (the keyboard closes, the late `false` forgets the field, the keyboard button then opens the keyboard without a field: `oskOpened` `field` false, no `oskIgnored`, ticket 8.25); Home with the keyboard closed, the field focused
          by CDP in Background, the way back by the tile; the same with the way back by a switch from outside (`SetForegroundWindow`). A fact `true` the page
          reports in Background is remembered: the return opens nothing by itself, and the keyboard button (F2) opens the keyboard (`oskOpened`, reason
          `keyboard`). When Chromium gives the page no fact in Background, the round is not applicable and the events are in the evidence. 6c records the same
@@ -104,7 +115,7 @@
          (`preview-control`: `wakeSeen`, `hovered`, `previewOpen`), or the detector is blind; `wakeSeen false` means the sheet swallows the trusted mouse, and the
          run is `blocked` for the ticket (it does not soften the rule). Where the cursor is on the page comes from a calibration with the page's `mousemove` at the
          control point, since the check does not know the CSS origin.
-      8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex, the marker is nowhere in the app log or the evidence, and the typed text cannot be
+      8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex (`loaded` and, ticket 8.25, `loadedBody`), the marker is nowhere in the app log or the evidence, and the typed text cannot be
          replayed from the app log (ticket 8.13, retro F25; Get-OskShowLeaks of the module): inside every show (`oskOpened` to `oskClosed` of its showId) there
          is no `action` entry of a panel key (up, down, left, right, ok, back; Home and Keyboard stay), no `kind` or `phase` in `oskActionApplied`, no other entry
          with a panel `kind` or a raw key code (`vk`, `usage`), and no keyboard entry with a field outside its list. As diagnostic evidence only, the text that
@@ -401,6 +412,12 @@ function Test-FrontIsEdge {
     return ($name -ieq 'msedge')
 }
 
+function Get-ShellOskSnapshotCount {
+    # `snapshotPublished` entries with `shellOsk` of the given value (ticket 8.25): the Shell is told when the keyboard stands over the home screen.
+    param([bool]$Value)
+    return @(Get-RunEntries -ProcessId $app.Id -Msg 'snapshotPublished' | Where-Object { $null -ne $_.data.PSObject.Properties['shellOsk'] -and $_.data.shellOsk -eq $Value }).Count
+}
+
 function Get-OskPageState {
     # The page's own view: DOM focus of the window and of the field, the ring, the address' typed text compared on the page only.
     $facts = (Invoke-PageEvaluate -Expression "JSON.stringify({hasFocus:document.hasFocus(),visibility:document.visibilityState,onSearch:/^\/search/.test(location.pathname),query:new URLSearchParams(location.search).get('q')===null?-1:new URLSearchParams(location.search).get('q').length})") | ConvertFrom-Json
@@ -613,6 +630,55 @@ function Wait-OskClosed {
         $script:pendingBackClose = @{ ShowId = [string]$last.data.showId; SeenAt = $seenAt; Step = $Step }
         if (-not $DeferShellCheck) { Complete-BackShellCheck }
     }
+}
+
+function Test-ShellKeyboard {
+    # Ticket 8.25 (AD-8 "Klawiatura bez pola", DW-286): the shell on top, F2 opens the keyboard over the home screen (`oskOpened` without `appId`, `field` false,
+    # `snapshotPublished` `shellOsk` true), F2 closes it (`shellOsk` false), F2 opens it again and Home closes it (`oskClosed` reason exit, action home). The shell stays
+    # on top and the keyboard window comes and goes with the show. The way back to the app (OK on the tile) is the caller's.
+    param([IntPtr]$Shell, [IntPtr]$Window)
+    $ignoredBefore = Get-Count -App $app -Msg 'oskIgnored'
+    $activatedBefore = Get-Count -App $app -Msg 'oskWindowActivated'
+    foreach ($round in 1..2) {
+        $label = "shell-osk-$round"
+        $openedBefore = Get-Count -App $app -Msg 'oskOpened'
+        $shownBefore = Get-Count -App $app -Msg 'oskWindowShown'
+        $onBefore = Get-ShellOskSnapshotCount -Value $true
+        $offBefore = Get-ShellOskSnapshotCount -Value $false
+        Note "injected the keyboard button (F2) over the home screen, $label"
+        Send-Key -Vk $vks['keyboard']
+        if (-not (Wait-OskOpened -Before $openedBefore -Step $label)) { Problem "${label}: no oskOpened on the keyboard button over the home screen"; return }
+        $entry = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskOpened' | Select-Object -Skip $openedBefore)[0]
+        if ($null -ne $entry.data.PSObject.Properties['appId']) { Problem "${label}: oskOpened over the home screen has an appId ($($entry.data.appId))" }
+        if ([string]$entry.data.reason -cne 'keyboard' -or $entry.data.field -ne $false) { Problem "${label}: oskOpened reason $($entry.data.reason), field $($entry.data.field); expected keyboard and false" }
+        if (-not (Wait-For -Seconds 4 -Condition { (Get-ShellOskSnapshotCount -Value $true) -gt $onBefore })) { Problem "${label}: no snapshotPublished with shellOsk true after the open" }
+        Assert-OskShown -Step $label -ShownBefore $shownBefore
+        if ((Get-Foreground).hwnd -ne $Shell.ToInt64()) { Problem "${label}: the shell is not on top with the keyboard over it: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+        if ($round -eq 1) { Save-Evidence -Stage 'shell-osk' -Window $Window }
+        $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+        if ($round -eq 1) {
+            Note "injected the keyboard button (F2) to close the keyboard over the home screen, $label"
+            Send-Key -Vk $vks['keyboard']
+            $expectedReason = 'keyboard'
+            $expectedAction = 'keyboard'
+        }
+        else {
+            Note "injected home to close the keyboard over the home screen, $label"
+            Send-Key -Vk $vks['home']
+            $expectedReason = 'exit'
+            $expectedAction = 'home'
+        }
+        if (-not (Wait-For -Seconds 4 -Condition { (Get-Count -App $app -Msg 'oskClosed') -gt $closedBefore })) { Problem "${label}: no oskClosed within 4 s"; return }
+        $last = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskClosed' | Select-Object -Skip $closedBefore)[0]
+        if ([string]$last.data.reason -cne $expectedReason -or [string]$last.data.action -cne $expectedAction) { Problem "${label}: oskClosed reason $($last.data.reason) action $($last.data.action), expected $expectedReason and $expectedAction" }
+        if ($null -ne $last.data.PSObject.Properties['appId']) { Problem "${label}: oskClosed over the home screen has an appId" }
+        if (-not (Wait-For -Seconds 4 -Condition { (Get-ShellOskSnapshotCount -Value $false) -gt $offBefore })) { Problem "${label}: no snapshotPublished with shellOsk false after the close" }
+        if (-not (Wait-For -Seconds 3 -Condition { -not (Get-WindowVisible) })) { Problem "${label}: the keyboard window is still visible 3 s after oskClosed" }
+        if ((Get-Foreground).hwnd -ne $Shell.ToInt64()) { Problem "${label}: the shell is not on top after the close: $((Get-Foreground) | ConvertTo-Json -Compress)" }
+        Start-Sleep -Milliseconds 500
+    }
+    if ((Get-Count -App $app -Msg 'oskIgnored') -ne $ignoredBefore) { Problem 'shell-osk: the keyboard button over the home screen was ignored (oskIgnored)' }
+    if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBefore) { Problem 'shell-osk: the keyboard window reported an activation over the home screen' }
 }
 
 function Complete-BackShellCheck {
@@ -949,6 +1015,51 @@ try {
     $browseCursor = Get-CursorPhysical
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'browse'; edgePid = $edgePid })
 
+    # 1b. The keyboard button over a page without a field (ticket 8.25, AD-8 "Klawiatura bez pola", DW-286): F2 opens the keyboard, the panel works, nothing is typed.
+    Enter-Step -Id '1b' -Title 'the keyboard button over a page without a field (ticket 8.25)'
+    $bareFront = Get-Foreground
+    $bareAddress = [string](Invoke-PageEvaluate -Expression 'location.pathname + location.search')
+    $bareKeydownBefore = Get-PageKeydown
+    $bareOpenedBefore = Get-Count -App $app -Msg 'oskOpened'
+    $bareIgnoredBefore = Get-Count -App $app -Msg 'oskIgnored'
+    $bareShownBefore = Get-Count -App $app -Msg 'oskWindowShown'
+    $bareActivatedBefore = Get-Count -App $app -Msg 'oskWindowActivated'
+    $bareDroppedBefore = (Get-Count -App $app -Msg 'textInsertDropped') + (Get-Count -App $app -Msg 'oskTextDropped')
+    Note 'injected the keyboard button (F2) over the page without a field, bare'
+    Send-Key -Vk $vks['keyboard']
+    if (-not (Wait-OskOpened -Before $bareOpenedBefore -Step 'bare')) { throw 'bare: the keyboard did not open on the keyboard button without a field, so the rest cannot run' }
+    $bareEntry = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskOpened' | Select-Object -Skip $bareOpenedBefore)[0]
+    if ([string]$bareEntry.data.reason -cne 'keyboard') { Problem "bare: oskOpened reason $($bareEntry.data.reason), expected keyboard" }
+    if ($null -eq $bareEntry.data.PSObject.Properties['field'] -or $bareEntry.data.field -ne $false) { Problem "bare: oskOpened field is $($bareEntry.data.field), expected false" }
+    if ([string]$bareEntry.data.appId -cne $AppId) { Problem "bare: oskOpened appId $($bareEntry.data.appId), expected $AppId" }
+    if ((Get-Count -App $app -Msg 'oskIgnored') -ne $bareIgnoredBefore) { Problem 'bare: the keyboard button over a page without a field was ignored (oskIgnored)' }
+    Assert-OskShown -Step 'bare' -ShownBefore $bareShownBefore
+    $barePanel = Invoke-PerMonitor { Get-PanelPoints }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'bare-window'; left = $barePanel.rect.Left; top = $barePanel.rect.Top; width = $barePanel.width; height = $barePanel.height })
+    Save-Evidence -Stage 'osk-hint' -Window $window
+    $bareActionsBefore = Get-Count -App $app -Msg 'oskActionApplied'
+    foreach ($i in 0..($Marker.Length - 1)) {
+        foreach ($key in $MarkerWalk[$i]) { [void](Press-OskKey -Key $key -Step ('bare-type-{0}' -f $i)) }
+    }
+    # "Usun" (down x2 to z, right x7) and "Spacja" (down, left): the panel answers each, no sink is called.
+    [void](Invoke-OskWalk -Keys (@('down', 'down') + @('right') * 7 + @('ok')) -Step 'bare-delete')
+    [void](Invoke-OskWalk -Keys @('down', 'left', 'ok') -Step 'bare-space')
+    $bareApplied = (Get-Count -App $app -Msg 'oskActionApplied') - $bareActionsBefore
+    Note "bare: the panel applied $bareApplied actions"
+    if ($bareApplied -lt 8) { Problem "bare: the panel applied only $bareApplied actions of the walk" }
+    Start-Sleep -Milliseconds 500
+    if (((Get-Count -App $app -Msg 'textInsertDropped') + (Get-Count -App $app -Msg 'oskTextDropped')) -ne $bareDroppedBefore) { Problem 'bare: the keyboard without a field logged textInsertDropped or oskTextDropped' }
+    if ((Get-PageKeydown) -ne $bareKeydownBefore) { Problem 'bare: the page saw a keydown while the keyboard without a field took the keys' }
+    if ([string](Invoke-PageEvaluate -Expression 'location.pathname + location.search') -cne $bareAddress) { Problem 'bare: the address of the page changed while the keyboard without a field took the keys' }
+    if ((Get-Foreground).hwnd -ne $bareFront.hwnd) { Problem "bare: the foreground changed to $((Get-Foreground).hwnd)" }
+    if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $bareActivatedBefore) { Problem 'bare: the keyboard window reported an activation' }
+    $bareClosedBefore = Get-Count -App $app -Msg 'oskClosed'
+    $bareDeliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+    Note 'injected the keyboard button (F2) again, bare close'
+    Send-Key -Vk $vks['keyboard']
+    Wait-OskClosed -ClosedBefore $bareClosedBefore -DeliveredBefore $bareDeliveredBefore -Reason 'keyboard' -Step 'bare-close'
+    Start-Sleep -Milliseconds 800
+
     # 2. Open: M1, M2.
     Enter-Step -Id '2' -Title 'open over the search field (M1, M2)'
     $frontBefore = Get-Foreground
@@ -966,12 +1077,18 @@ try {
     $fontEntry = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskFont')
     if ($fontEntry.Count -lt 1) { Problem 'open: no oskFont entry after the first show' }
     elseif ([string]$fontEntry[0].data.loaded -cne 'Roboto Flex') { Problem "open: the font WPF loaded is '$($fontEntry[0].data.loaded)', expected Roboto Flex" }
+    elseif ([string]$fontEntry[0].data.loadedBody -cne 'Roboto Flex') { Problem "open: the font WPF loaded for the hint is '$($fontEntry[0].data.loadedBody)', expected Roboto Flex" }
     Save-Evidence -Stage 'osk-open' -Window $window
     $focusLostBaseline = Get-FocusLostCount
 
     # Ticket 8.23 (AD-8, "Kursor stoi tam, gdzie go zostawiono", R14): the keyboard opened with the cursor at the corner of the browser window, outside the keyboard
     # window. The cursor has not moved, and the clip has not engaged (it engages only with the cursor inside the window), so GetClipCursor is not the keyboard window.
     $openPanel = Invoke-PerMonitor { Get-PanelPoints }
+    # Ticket 8.25 (AD-9, "Wskazowka bez pola"): the show without a field is the height of the hint row (86 stage pixels, the variants row) taller than this one, +- 2 px.
+    $hintExpected = 86 * ($openPanel.width / 1696)
+    $hintDelta = $barePanel.height - $openPanel.height
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'hint-height'; bareHeight = $barePanel.height; fieldHeight = $openPanel.height; delta = $hintDelta; expected = [math]::Round($hintExpected, 1) })
+    if ([math]::Abs($hintDelta - $hintExpected) -gt 2) { Problem "hint-height: the window without a field is $hintDelta px taller than the one over the field, expected $([math]::Round($hintExpected, 1)) +- 2" }
     $openEngagement = Get-ClipEngagement -Rect $openPanel.rect -MaxInset (Get-MaxClipInset -PanelWidth $openPanel.width)
     $openInside = Test-InRect -Point $browseCursor -Rect $openPanel.rect
     [void](Assert-CursorStill -Stage 'cursor-open' -Before $browseCursor -Extra @{ engaged = $openEngagement.engaged; cursorInsideWindow = $openInside; clip = @($openEngagement.clip.Left, $openEngagement.clip.Top, $openEngagement.clip.Right, $openEngagement.clip.Bottom) })
@@ -1421,6 +1538,53 @@ try {
     Complete-BackShellCheck
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'osk-closed-back'; activeIsField = $after.activeIsField; ringCount = $after.ringCount })
 
+    # 5b. A field that shows up after the keyboard opened without one (ticket 8.25, AD-8 "Klawiatura bez pola", "Pole, ktore sie pojawi"): on the results after step 5,
+    # the field blurred. F2 opens the keyboard without a field; the check focuses the field itself (the page reports textFocus true); the same show gets the target
+    # (`oskFieldGained`, no `oskClosed` between), the window shrinks by the hint row, a letter of the panel reaches `?q=`, and Back closes it like a keyboard with a field.
+    Enter-Step -Id '5b' -Title 'a field that shows up after the keyboard opened without one (ticket 8.25)'
+    $lateState = Get-OskPageState
+    if ($lateState.onSearch -ne $true) { $stepsNotApplicable.Add('5b: the page is not on /search after step 5, so a field that shows up after the keyboard opened without one was not measured; the order is covered by dotnet test') }
+    else {
+        $lateOpenedBefore = Get-Count -App $app -Msg 'oskOpened'
+        $lateIgnoredBefore = Get-Count -App $app -Msg 'oskIgnored'
+        $lateShownBefore = Get-Count -App $app -Msg 'oskWindowShown'
+        Note 'injected the keyboard button (F2) on the results with the field blurred'
+        Send-Key -Vk $vks['keyboard']
+        if (-not (Wait-OskOpened -Before $lateOpenedBefore -Step 'late-field')) { throw 'late-field: the keyboard did not open on the keyboard button, so the rest cannot run' }
+        $lateEntry = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskOpened' | Select-Object -Skip $lateOpenedBefore)[0]
+        if ([string]$lateEntry.data.reason -cne 'keyboard' -or $lateEntry.data.field -ne $false) { Problem "late-field: oskOpened reason $($lateEntry.data.reason), field $($lateEntry.data.field); expected keyboard and false (the field is blurred after Back)" }
+        if ((Get-Count -App $app -Msg 'oskIgnored') -ne $lateIgnoredBefore) { Problem 'late-field: the keyboard button was ignored (oskIgnored)' }
+        Assert-OskShown -Step 'late-field' -ShownBefore $lateShownBefore
+        $latePanelBare = Invoke-PerMonitor { Get-PanelPoints }
+        $lateGainedBefore = Get-Count -App $app -Msg 'oskFieldGained'
+        $lateClosedBefore = Get-Count -App $app -Msg 'oskClosed'
+        $lateLength = Get-QueryLength -EmptyAsZero
+        Note 'the check focuses the search field of the page'
+        [void](Invoke-PageEvaluate -Expression "(()=>{const f=document.querySelector('input[data-uia=`"$FieldUia`"]');if(!f)return false;f.focus();return document.activeElement===f;})()")
+        if (-not (Wait-For -Seconds 4 -Condition { (Get-Count -App $app -Msg 'oskFieldGained') -gt $lateGainedBefore })) { Problem 'late-field: no oskFieldGained within 4 s of the field getting the focus' }
+        else {
+            $gained = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskFieldGained' | Select-Object -Skip $lateGainedBefore)[0]
+            if ([string]$gained.data.showId -cne [string]$lateEntry.data.showId) { Problem "late-field: oskFieldGained showId $($gained.data.showId), expected the show of the open ($($lateEntry.data.showId))" }
+            if ([string]$gained.data.appId -cne $AppId) { Problem "late-field: oskFieldGained appId $($gained.data.appId), expected $AppId" }
+        }
+        if ((Get-Count -App $app -Msg 'oskClosed') -ne $lateClosedBefore) { Problem 'late-field: the keyboard closed when the field appeared' }
+        $lateExpected = 86 * ($latePanelBare.width / 1696)
+        $shrunk = Wait-For -Seconds 3 -Condition { $now = Invoke-PerMonitor { Get-PanelPoints }; [math]::Abs(($latePanelBare.height - $now.height) - $lateExpected) -le 2 }
+        $lateNow = Invoke-PerMonitor { Get-PanelPoints }
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'late-field-window'; heightBefore = $latePanelBare.height; heightAfter = $lateNow.height; expected = [math]::Round($lateExpected, 1); shrunk = $shrunk })
+        if (-not $shrunk) { Problem "late-field: the window did not shrink by the hint row ($($latePanelBare.height) -> $($lateNow.height) px, expected $([math]::Round($lateExpected, 1)) +- 2)" }
+        # The letter goes to the field now: OK on the first key of the panel (the focus is where Open left it).
+        $lateEntryKey = Press-OskKey -Key 'ok' -Step 'late-field-letter'
+        if ($null -ne $lateEntryKey -and $lateEntryKey.data.typed -ne $true) { Problem 'late-field: OK on the key typed nothing' }
+        if (-not (Wait-For -Seconds $TypeSeconds -Condition { (Get-QueryLength -EmptyAsZero) -eq ($lateLength + 1) })) { Problem "late-field: /search?q= did not grow by one character within $TypeSeconds s of the letter" }
+        $lateCloseBefore = Get-Count -App $app -Msg 'oskClosed'
+        $lateDeliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+        [void](Press-OskKey -Key 'back' -Step 'late-field-back')
+        Wait-OskClosed -ClosedBefore $lateCloseBefore -DeliveredBefore $lateDeliveredBefore -Reason 'back' -Step 'late-field-back'
+        Start-Sleep -Milliseconds 800
+        Save-Evidence -Stage 'osk-late-field' -Window $window
+    }
+
     # 6. M6: Home with the panel open, again and again.
     Enter-Step -Id '6' -Title 'Home with the keyboard open (M6)'
     $homeResults = New-Object System.Collections.Generic.List[object]
@@ -1444,6 +1608,7 @@ try {
         # Ticket 8.23 (DW-289, ticket 8.24): Home with the keyboard open leaves the cursor where it is, so no preview starts under the shell's return.
         [void](Assert-CursorStill -Stage "cursor-still-home-$round" -Before $homeCursorBefore)
         if (-not (Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesBefore | Where-Object { $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'foreground>background' }).Count -ge 1 })) { Problem "${label}: no appStateChanged foreground>background" }
+        if ($round -eq 1) { Test-ShellKeyboard -Shell $shell -Window $window }
         # The way back is the tile of the shell; the product's WindowManager puts the app on top, the check does not.
         $changesBefore = Get-Count -App $app -Msg 'appStateChanged'
         Start-Sleep -Milliseconds 800
@@ -1734,15 +1899,28 @@ try {
             }
         }
         elseif ($round.kind -ceq 'open') {
-            $ignored = Wait-For -Seconds 4 -Condition { (Get-Count -App $app -Msg 'oskIgnored') -gt $ignoredBeforeKey }
-            $keyEntry = if ($ignored) { @(Get-RunEntries -ProcessId $app.Id -Msg 'oskIgnored' | Select-Object -Skip $ignoredBeforeKey)[0] } else { $null }
-            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$label-keyboard-button"; ignored = $ignored; reason = $(if ($null -ne $keyEntry) { [string]$keyEntry.data.reason } else { '' }); opened = ((Get-Count -App $app -Msg 'oskOpened') - $openedBeforeKey) })
-            if (-not $ignored -or [string]$keyEntry.data.reason -cne 'noTextFocus') { Problem "${label}: the keyboard button after Home over the open keyboard did not say noTextFocus (ignored $ignored)" }
-            if ((Get-Count -App $app -Msg 'oskOpened') -ne $openedBeforeKey) { Problem "${label}: the keyboard button opened the keyboard on a field the keyboard had taken down" }
+            # Ticket 8.25: the field the keyboard took down is forgotten, so the button opens the keyboard without a field (the button was ignored before ticket 8.25).
+            $opened = Wait-For -Seconds 4 -Condition { (Get-Count -App $app -Msg 'oskOpened') -gt $openedBeforeKey }
+            $keyEntry = if ($opened) { @(Get-RunEntries -ProcessId $app.Id -Msg 'oskOpened' | Select-Object -Skip $openedBeforeKey)[0] } else { $null }
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$label-keyboard-button"; opened = $opened; reason = $(if ($null -ne $keyEntry) { [string]$keyEntry.data.reason } else { '' }); field = $(if ($null -ne $keyEntry) { $keyEntry.data.field } else { $null }); ignored = ((Get-Count -App $app -Msg 'oskIgnored') - $ignoredBeforeKey) })
+            if (-not $opened) { Problem "${label}: the keyboard button after Home over the open keyboard did not open the keyboard without a field" }
+            else {
+                if ([string]$keyEntry.data.reason -cne 'keyboard' -or $keyEntry.data.field -ne $false) { Problem "${label}: oskOpened reason $($keyEntry.data.reason), field $($keyEntry.data.field); expected keyboard and false" }
+                if (-not (Wait-For -Seconds 3 -Condition { (Get-WindowVisible) })) { Problem "${label}: the keyboard window is not visible after the keyboard button without a field" }
+                Save-Evidence -Stage "$label-keyboard-opened" -Window $window
+                $closedBefore = Get-Count -App $app -Msg 'oskClosed'
+                $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
+                Send-Key -Vk $vks['keyboard']
+                Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'keyboard' -Step "$label-key-close"
+            }
+            if ((Get-Count -App $app -Msg 'oskIgnored') -ne $ignoredBeforeKey) { Problem "${label}: the keyboard button was ignored (oskIgnored)" }
         }
         else {
             Start-Sleep -Milliseconds 1000
             Note "${label}: the keyboard button without a remembered field: oskOpened +$((Get-Count -App $app -Msg 'oskOpened') - $openedBeforeKey), oskIgnored +$((Get-Count -App $app -Msg 'oskIgnored') - $ignoredBeforeKey)"
+            # Ticket 8.25: the button always opens the keyboard now; it is never ignored.
+            if ((Get-Count -App $app -Msg 'oskIgnored') -ne $ignoredBeforeKey) { Problem "${label}: the keyboard button without a remembered field was ignored (oskIgnored)" }
+            if ((Get-Count -App $app -Msg 'oskOpened') -le $openedBeforeKey) { Problem "${label}: the keyboard button without a remembered field opened nothing" }
             if ((Get-OskState).open) {
                 $closedBefore = Get-Count -App $app -Msg 'oskClosed'
                 $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
@@ -2128,6 +2306,6 @@ if ($stepsNotApplicable.Count -gt 0) {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 2; stepsNotApplicable = @($stepsNotApplicable) })
     exit 2
 }
-Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the cursor stopped on the edge of the window, followed the keys, clicked and deleted without activating anything and a click outside was swallowed, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, a new document with the keyboard open got osk{active:true} again and the keyboard stayed open, no end of the field was reported while it typed, a foreign window on top changed nothing, a field remembered outside Foreground opened nothing on the return and the keyboard button opened the keyboard, Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
+Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the cursor stopped on the edge of the window, followed the keys, clicked and deleted without activating anything and a click outside was swallowed, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, a new document with the keyboard open got osk{active:true} again and the keyboard stayed open, no end of the field was reported while it typed, a foreign window on top changed nothing, a field remembered outside Foreground opened nothing on the return and the keyboard button opened the keyboard, the keyboard button also opened and closed it without a field over the page (with the hint, 86 stage pixels higher, nothing typed) and over the home screen (shellOsk in the snapshot), Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 0 })
 exit 0

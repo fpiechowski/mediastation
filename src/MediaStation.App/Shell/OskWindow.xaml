@@ -27,16 +27,24 @@
                 Padding="{StaticResource OskPanelPadding}"
                 Width="{StaticResource OskPanelWidth}"
                 Height="{StaticResource OskPanelHeight}">
-            <!-- The variants row (osk-variants-row) is the first child, above the rows of the layer, hidden until a long OK opens it (AD-9: part of the panel, no popup). -->
+            <!-- The first child of Rows is the slot above the rows of the layer, hidden until it is needed (AD-9: part of the panel, no popup). It holds the
+                 variants row (osk-variants-row), which a long OK opens, and the hint of a keyboard without a field (osk-hint), which shows while the row is closed. -->
             <StackPanel x:Name="Rows" Orientation="Vertical">
-                <Border x:Name="VariantsHost"
-                        Visibility="Collapsed"
-                        BorderBrush="{StaticResource OskLine}"
-                        BorderThickness="{StaticResource OskSeparatorThickness}"
-                        Padding="{StaticResource OskVariantsPadding}"
-                        Margin="{StaticResource OskVariantsMargin}">
-                    <Canvas x:Name="VariantsCanvas" Height="{StaticResource OskKeyHeight}" />
-                </Border>
+                <Grid x:Name="TopSlot">
+                    <Border x:Name="VariantsHost"
+                            Visibility="Collapsed"
+                            BorderBrush="{StaticResource OskLine}"
+                            BorderThickness="{StaticResource OskSeparatorThickness}"
+                            Padding="{StaticResource OskVariantsPadding}"
+                            Margin="{StaticResource OskVariantsMargin}">
+                        <Canvas x:Name="VariantsCanvas" Height="{StaticResource OskKeyHeight}" />
+                    </Border>
+                    <TextBlock x:Name="HintText"
+                               Visibility="Collapsed"
+                               Focusable="False"
+                               Style="{StaticResource OskHintStyle}"
+                               Text="Tu nie ma pola do pisania. Gotowe zamyka klawiaturę." />
+                </Grid>
             </StackPanel>
         </Border>
     </Viewbox>

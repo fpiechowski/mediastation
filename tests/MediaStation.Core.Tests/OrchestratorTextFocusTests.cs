@@ -100,7 +100,7 @@ public class OrchestratorTextFocusTests
         Assert.Null(result.Snapshot);
         Assert.Empty(result.Actions);
         Assert.Equal([typeof(ShowOsk), typeof(SendPageOsk), typeof(SetInputRouting)], result.Commands.Select(command => command.GetType()));
-        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Netflix, OskReasons.TextFocus), result.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Netflix, OskReasons.TextFocus) { Field = true }, result.Osk);
     }
 
     [Theory]
@@ -142,7 +142,7 @@ public class OrchestratorTextFocusTests
         AssertNothingButTheEntry(result);
         Assert.Equal(new TextFocusHandled(Netflix, false, Ignored: false), result.TextFocus);
         orchestrator.Handle(new LaunchApp(Netflix));
-        Assert.Equal(new OskTrace(OskTraceKind.Ignored, null, Netflix, OskReasons.NoTextFocus), PressKeyboard(orchestrator).Osk);
+        AssertKeyboardWithoutField(PressKeyboard(orchestrator));
     }
 
     [Fact]
@@ -158,11 +158,18 @@ public class OrchestratorTextFocusTests
         Assert.Empty(attached.Commands.OfType<ShowOsk>());
         Assert.Empty(attached.Commands.OfType<SendPageOsk>());
         Assert.Null(attached.Osk);
-        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Netflix, OskReasons.Keyboard), PressKeyboard(orchestrator).Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 1, Netflix, OskReasons.Keyboard) { Field = true }, PressKeyboard(orchestrator).Osk);
     }
 
     private static OrchestratorResult PressKeyboard(CoreOrchestrator orchestrator) =>
         orchestrator.Handle(new Action(ActionKind.Keyboard, ActionPhase.Press, ActionSource.Remote, 2));
+
+    /// <summary>The <c>Keyboard</c> gate reads no field: the keyboard opens without a target (ticket 8.25), where it used to be ignored.</summary>
+    private static void AssertKeyboardWithoutField(OrchestratorResult result)
+    {
+        Assert.Equal(OskTarget.None, Assert.IsType<ShowOsk>(result.Commands[0]).Target);
+        Assert.Equal(false, result.Osk!.Field);
+    }
 
     [Fact]
     public void Another_app_in_foreground_is_ignored_and_leaves_the_active_one_alone()
@@ -394,7 +401,7 @@ public class OrchestratorTextFocusTests
         Assert.Null(back.Osk);
 
         var opened = PressKeyboard(orchestrator);
-        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.Keyboard), opened.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.Keyboard) { Field = true }, opened.Osk);
         Assert.Equal([typeof(ShowOsk), typeof(SendPageOsk), typeof(SetInputRouting)], opened.Commands.Select(command => command.GetType()));
     }
 
@@ -408,7 +415,7 @@ public class OrchestratorTextFocusTests
         // The page repeats no fact on the return (AD-7), so the Keyboard gate rests on the remembered one alone.
         var result = PressKeyboard(orchestrator);
 
-        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.Keyboard), result.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.Keyboard) { Field = true }, result.Osk);
     }
 
     [Fact]
@@ -428,7 +435,7 @@ public class OrchestratorTextFocusTests
         Assert.False(orchestrator.HasTextFocus(Netflix));
 
         orchestrator.Handle(new LaunchApp(Netflix));
-        Assert.Equal(new OskTrace(OskTraceKind.Ignored, null, Netflix, OskReasons.NoTextFocus), PressKeyboard(orchestrator).Osk);
+        AssertKeyboardWithoutField(PressKeyboard(orchestrator));
     }
 
     [Fact]
@@ -440,7 +447,7 @@ public class OrchestratorTextFocusTests
 
         var result = orchestrator.Handle(Reported());
 
-        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.TextFocus), result.Osk);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, 2, Netflix, OskReasons.TextFocus) { Field = true }, result.Osk);
     }
 
     [Fact]
@@ -454,7 +461,7 @@ public class OrchestratorTextFocusTests
 
         Assert.False(orchestrator.HasTextFocus(Netflix));
         orchestrator.Handle(new LaunchApp(Netflix));
-        Assert.Equal(new OskTrace(OskTraceKind.Ignored, null, Netflix, OskReasons.NoTextFocus), PressKeyboard(orchestrator).Osk);
+        AssertKeyboardWithoutField(PressKeyboard(orchestrator));
     }
 
     [Fact]

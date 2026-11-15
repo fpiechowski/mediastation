@@ -35,7 +35,7 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     private readonly Dictionary<Border, OskKey> _keyOfRoot = [];
     private OskWindowChrome? _chrome;
     private OskLayer _layer = OskLayer.Letters;
-    private bool _variantsOpen;
+    private bool _topSlotOpen;
     private OskKey? _focused;
     private OskKey? _source;
 
@@ -98,8 +98,9 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     /// <inheritdoc />
     public void Reposition()
     {
-        // The variants row is above the keys, so the panel is taller by its height and the window grows upward from the same bottom edge.
-        var panelHeight = Number("OskPanelHeight") + (_variantsOpen ? Number("OskVariantsRowHeight") : 0);
+        // The variants row, or the hint of a keyboard without a field in its place, is above the keys, so the panel is taller by its height and the window grows
+        // upward from the same bottom edge.
+        var panelHeight = Number("OskPanelHeight") + (_topSlotOpen ? Number("OskVariantsRowHeight") : 0);
         Panel.Height = panelHeight;
         var placement = OskPlacement.Compute(
             SystemParameters.PrimaryScreenWidth,
@@ -143,16 +144,26 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     }
 
     /// <inheritdoc />
-    public string? LoadedFontFamily()
+    public string? LoadedFontFamily() => LoadedFamilyOf("OskFontFamily", "OskFontWeight");
+
+    /// <inheritdoc />
+    public string? LoadedBodyFontFamily() => LoadedFamilyOf("OskBodyFontFamily", "OskBodyFontWeight");
+
+    private string? LoadedFamilyOf(string familyKey, string weightKey)
     {
-        var typeface = new Typeface((FontFamily)FindResource("OskFontFamily"), FontStyles.Normal, (FontWeight)FindResource("OskFontWeight"), FontStretches.Normal);
+        var typeface = new Typeface((FontFamily)FindResource(familyKey), FontStyles.Normal, (FontWeight)FindResource(weightKey), FontStretches.Normal);
         if (!typeface.TryGetGlyphTypeface(out var glyphs))
         {
             return null;
         }
 
         var english = CultureInfo.GetCultureInfo("en-US");
-        return glyphs.FamilyNames.TryGetValue(english, out var name) ? name : glyphs.FamilyNames.Values.FirstOrDefault();
+        var family = glyphs.FamilyNames.TryGetValue(english, out var name) ? name : glyphs.FamilyNames.Values.FirstOrDefault();
+
+        // The two faces of the panel share one family name (ticket 8.25), so the name alone cannot tell them apart: a face at another weight than asked for is
+        // reported with it, and the live check, which wants the plain family, then fails.
+        var asked = (FontWeight)FindResource(weightKey);
+        return glyphs.Weight == asked ? family : $"{family} (weight {glyphs.Weight.ToOpenTypeWeight()})";
     }
 
     /// <summary>
@@ -268,7 +279,7 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         _layer = layer;
     }
 
-    /// <summary>Opens, fills or closes the variants row as <paramref name="view"/> says; the window changes height when the row opens or closes.</summary>
+    /// <summary>Opens, fills or closes the variants row and the hint as <paramref name="view"/> says; the window changes height when the slot above the keys opens or closes.</summary>
     private void ShowVariants(OskView view)
     {
         var open = view.VariantsOpen;
@@ -294,9 +305,14 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         }
 
         VariantsHost.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        if (open != _variantsOpen)
+
+        // The hint (AD-9, "Wskazówka bez pola") sits in the slot of the variants row and gives way to it; both are the same height, so opening a row over the hint
+        // or closing it back does not move the window.
+        HintText.Visibility = view.Hint && !open ? Visibility.Visible : Visibility.Collapsed;
+        var slotOpen = open || view.Hint;
+        if (slotOpen != _topSlotOpen)
         {
-            _variantsOpen = open;
+            _topSlotOpen = slotOpen;
             Reposition();
         }
     }

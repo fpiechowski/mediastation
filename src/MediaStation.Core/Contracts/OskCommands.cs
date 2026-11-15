@@ -8,11 +8,17 @@ public enum OskTargetKind
 
     /// <summary>The window in the foreground: <c>SendInput</c> with <c>KEYEVENTF_UNICODE</c> (Plex, the Moonlight UI, a Shell field).</summary>
     Foreground,
+
+    /// <summary>
+    /// No target: the keyboard is open without a field to type into (AD-8 "Klawiatura bez pola", ticket 8.25). The panel works (focus, variants, click),
+    /// but the characters go nowhere: there is no <c>TextSink</c> to call, so nothing is typed, buffered or logged.
+    /// </summary>
+    None,
 }
 
 /// <summary>
 /// Target of the on-screen keyboard (AD-9): <see cref="OskTargetKind.Web"/> carries <see cref="AppId"/>,
-/// <see cref="OskTargetKind.Foreground"/> carries <see cref="Hwnd"/>; the other field is <c>null</c>.
+/// <see cref="OskTargetKind.Foreground"/> carries <see cref="Hwnd"/>; the other field is <c>null</c>, and <see cref="OskTargetKind.None"/> carries neither.
 /// It never carries text (AD-9): the typed characters go straight from the panel to the <c>TextSink</c>.
 /// </summary>
 public sealed record OskTarget(OskTargetKind Kind, string? AppId, long? Hwnd)
@@ -22,6 +28,9 @@ public sealed record OskTarget(OskTargetKind Kind, string? AppId, long? Hwnd)
 
     /// <summary>Target of the window with the given handle, typed through <c>SendInput</c>.</summary>
     public static OskTarget Foreground(long hwnd) => new(OskTargetKind.Foreground, null, hwnd);
+
+    /// <summary>No target (AD-8 "Klawiatura bez pola"): the keyboard shows with a hint and types nowhere.</summary>
+    public static OskTarget None { get; } = new(OskTargetKind.None, null, null);
 }
 
 /// <summary>
@@ -30,6 +39,14 @@ public sealed record OskTarget(OskTargetKind Kind, string? AppId, long? Hwnd)
 /// earlier show is dropped. Fire-and-forget: no <see cref="CommandCompleted"/> and no <see cref="CommandFailed"/> (AD-4).
 /// </summary>
 public sealed record ShowOsk(long CmdId, OskTarget Target, long ShowId) : Command(CmdId);
+
+/// <summary>
+/// Command of the Orchestrator to the on-screen keyboard (AD-8 "Klawiatura bez pola", ticket 8.25): the page of the app the keyboard is over reported a
+/// field after the keyboard had opened without one, so the open show of <see cref="ShowId"/> gets <see cref="Target"/> (a <c>web</c> target). It is
+/// not a new show: no new <c>showId</c>, no routing, no <see cref="SendPageOsk"/>, and the panel keeps its focus and state. The port runs it in the same
+/// queue as <see cref="ShowOsk"/> and <see cref="SendOskAction"/>; a stale or closed <see cref="ShowId"/> is dropped. Fire-and-forget.
+/// </summary>
+public sealed record SetOskTarget(long CmdId, long ShowId, OskTarget Target) : Command(CmdId);
 
 /// <summary>
 /// Command of the Orchestrator to the on-screen keyboard (AD-9): hide the panel of the show <see cref="ShowId"/>; the port ignores a
