@@ -3,7 +3,7 @@ title: 'Kursor w dolnych rogach okna klawiatury, poza zaokrąglonym regionem, ur
 type: 'bugfix'
 ticket: '22'
 created: '2026-11-15'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '048c09e7d06b5d06401b4d3ca5cf31f32ef98a71'
 route: 'full'
 route_source: 'pinned'
@@ -293,3 +293,31 @@ Ryzyko podniesione z `medium` do `high` (decyzja 5). Bez zmian `web/`, więc kon
 - Wcięcie `0` (brak regionu, inna skala w trakcie sesji, region spóźniony, błąd GDI) przywraca stary skutek (hover w rogach); siatką jest reguła 8.18, ryzyko przyjęte w DW-11.
 - Kursor stojący w paśmie `d` w chwili otwarcia jest wciągany do clipu o najwyżej 13 px (nie rozstrzyga DW-287).
 - Pomiar GDI w callbacku `WH_MOUSE_LL`: 8,3 µs w typowym przypadku, około 100 µs w najgorszym szacowanym; kontrola na żywo sprawdzi, że hook nie jest zdejmowany.
+
+## E2E checks
+
+### Attempt 1
+
+Maszyna: UM760 (MEDIASTATION / F7BSI, sprawdzone komendą z AGENTS.md). HEAD `2f32878d72e939a02a003cee7cf9c107731f5384`. Czas: 2026-11-15, 13:46-14:00. Przed startem: brak procesów MediaStation.exe i osieroconego Edge na profilu netflix (nic do zamknięcia). `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`: kod 0. Pilot odłożony, mysz w spoczynku.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Clip zwężony o wcięcie z regionu (AC1, AC2) | `tools/check-osk-netflix.ps1`, krok 4.1 | pass | `cursor-clip`: okno 224,1388-3616,2052, clip 237,1401-3603,2039, `inset` 13, `insets` 13x4, `maxInset` 44, `insetOk` true, `cornersOnKeyboard` true |
+| Kursor w czterech rogach clipu, krok 4.6 (AC2, AC3) | j.w. | pass | `cursor-corner-*`: `reached` true, `onKeyboard` true, `pageMoves` 0, `pageClicks` 0, klawiatura otwarta, fokus pola bez zmian, `pointerEntries` 0; zrzut `osk-cursor-corners.png` |
+| Rogi nad wynikami, krok 7 (AC2, R4-F2, R4-F3) | j.w. | pass | rundy `results-done` i `results-back`: cztery rogi, `page moves` 0, `preview open` False, `card under the window corner` True (gałąź podglądu wystąpiła na żywo: `previewBranchLive` true) |
+| Cały przebieg `check-osk-netflix.ps1` | j.w. | **fail** | kod 1, `VERDICT FAIL (1 problems)`, dowody: `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261115-134926` |
+| `tools/check-netflix-dpad.ps1` (kroki 1-17) | j.w. | could-not-run | kod 2, `VERDICT not applicable: the profile gate is still showing after 8 clicks`; dowody: `netflix-dpad-evidence-20261115-135404` |
+
+**Fail: krok 6c (obcy okno na wierzchu przy otwartej klawiaturze, AD-7).**
+- Oczekiwane: po powrocie aplikacji clip wraca na okno klawiatury.
+- Zaobserwowane: `PROBLEM: foreign: the cursor clip did not come back on the keyboard window when the app came back (DW-243)`. Rekord `foreign-window-clip-back`: `clip [237,1401,3603,2039]`, `confinedAgain false`. Przy obcym oknie `foreign-window-clip`: `clip [0,0,3840,2160]`, `stillConfined false` (to oczekiwane).
+- Przyczyna (przypuszczenie): clip wrócił, ale jako zwężony prostokąt (wcięcie 13 px), a `check-osk-netflix.ps1` l. 1466 i 1483 porównuje `GetClipCursor` z pełnym prostokątem okna `$foreignRect` (224,1388,3616,2052). Zmiana 8.22 poprawiła 4.1, 4.2, 4.5 i 4.6, ale nie 6c. To wada kontroli, nie aplikacji; nie naprawiałem jej (E2E nie zmienia skryptów).
+- Pozostałe asercje przebiegu (m.in. `oskWindowActivated` 0, `oskActionApplied` 0, w logu aplikacji tylko `appIconMissing` x1) bez problemów.
+
+**Could-not-run: `check-netflix-dpad.ps1`.** Krok 2/back-deadline: bramka profilu Netflixa nadal widoczna po 8 kliknięciach OK (stan konta, nie zmiana kodu; osobno nieanalizowane). Kroki 1-17 nie dały kodu 0, więc wymóg „raz na próbę, kod 0” nie jest spełniony w próbie 1. Nie powtarzałem (jeden bieg na próbę).
+
+**Gałęzie, których na żywo nie było:** wcięcie `0` (brak regionu, inna skala, region spóźniony; pokrywa AC4 w `dotnet test`); ruch pilota `source=remote`. Podgląd przy rogu z kartą pod spodem wystąpił (`card under the window corner True`), więc `previewBranchLive` true, a podgląd i tak się nie otworzył.
+
+`followup_review_recommended`: bez zmian (false).
+
+E2E verdict: fail
