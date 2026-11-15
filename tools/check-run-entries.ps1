@@ -28,6 +28,10 @@
     log shape is flagged and replays the marker, the shape of 8.13 gives zeros, and entries outside a show, another showId's
     close, a show without a close, other entries with a panel kind or a key code, a keyboard entry with a field outside its
     list and a log without oskOpened give what the gate expects.
+    Get-ShellAfterOskClose (the "no shell after Back" scan of ticket 8.21) runs on synthetic entries: the show is found by its
+    showId, a foreground>background logged before the close in the closing step is counted, an earlier Home's ShowShell and
+    another app's state change are not, the scan ends 1.5 s after the close by `ts` or at the next oskOpened, and an unknown
+    showId is not found.
     Resolve-CursorLanding of the module (ticket 8.19) runs on synthetic cursor attempts: a cursor at rest and a rounding
     of 1 px are `ok`, a brief move followed by an attempt at rest is `ok`, a fixed offset at rest of 4 px or of 1920 px is
     `mismatch` (the old problem, the threshold stays 3 px and 1 px on an edge), a cursor that never rests and a single
@@ -284,6 +288,39 @@ $leakCases = @(
 )
 foreach ($c in $leakCases) {
     try { $got = Leak-Summary (Get-OskShowLeaks -Entries @(Leak-Entries $c.lines) -Marker 'zqzq') }
+    catch { $got = 'THROW: ' + $_.Exception.Message }
+    Report -Variant 'osk' -Name $c.name -Got $got -Expect $c.expect
+}
+
+# Get-ShellAfterOskClose of the module (ticket 8.21, independent review): the "no shell after Back" scan of tools/check-osk-netflix.ps1 and
+# tools/check-netflix-dpad over synthetic log entries. The show is found by its showId; the loop logs a step's `appStateChanged` before its `oskClosed`,
+# so a foreground>background in the closing step is counted; an earlier Home's ShowShell (another show) and another app's state change are not.
+$sOpen1 = '{"msg":"oskOpened","data":{"reason":"textFocus","showId":1,"appId":"netflix"}}'
+$sOpen2 = '{"msg":"oskOpened","data":{"reason":"textFocus","showId":2,"appId":"netflix"}}'
+$sBack2 = '{"msg":"oskClosed","data":{"reason":"back","showId":2,"appId":"netflix","action":"back"}}'
+$sHome1 = '{"msg":"oskClosed","data":{"reason":"exit","showId":1,"appId":"netflix","action":"home"}}'
+$sLeft = '{"msg":"appStateChanged","data":{"appId":"netflix","from":"Foreground","to":"Background","cause":"Action"}}'
+$sLeftOther = '{"msg":"appStateChanged","data":{"appId":"other","from":"Foreground","to":"Background","cause":"Action"}}'
+$sShell = '{"msg":"windowCommand","data":{"type":"ShowShell","result":"completed"}}'
+$sOtherCmd = '{"msg":"windowCommand","data":{"type":"FocusApp","result":"completed"}}'
+$shellCases = @(
+    @{ name = 'shell-clean-back'; lines = @($sOpen2, $sBack2, $sOtherCmd); show = '2'; expect = 'found=True shell=0 left=0' },
+    @{ name = 'shell-state-change-before-the-close-is-counted'; lines = @($sOpen2, $sLeft, $sBack2, $sShell); show = '2'; expect = 'found=True shell=1 left=1' },
+    @{ name = 'shell-an-earlier-home-of-another-show-is-not-counted'; lines = @($sOpen1, $sLeft, $sHome1, $sShell, $sOpen2, $sBack2); show = '2'; expect = 'found=True shell=0 left=0' },
+    @{ name = 'shell-the-earlier-home-itself-is-counted'; lines = @($sOpen1, $sLeft, $sHome1, $sShell, $sOpen2, $sBack2); show = '1'; expect = 'found=True shell=1 left=1' },
+    @{ name = 'shell-another-app-does-not-count'; lines = @($sOpen2, $sLeftOther, $sBack2); show = '2'; expect = 'found=True shell=0 left=0' },
+    @{ name = 'shell-a-shell-after-the-close-is-counted'; lines = @($sOpen2, $sBack2, $sLeft, $sShell); show = '2'; expect = 'found=True shell=1 left=1' },
+    @{ name = 'shell-the-next-show-ends-the-scan'; lines = @($sOpen1, '{"msg":"oskClosed","data":{"reason":"back","showId":1}}', $sOpen2, $sShell); show = '1'; expect = 'found=True shell=0 left=0' },
+    @{ name = 'shell-no-open-starts-after-the-previous-close'; lines = @($sShell, $sHome1, $sLeft, $sBack2); show = '2'; expect = 'found=True shell=0 left=1' },
+    @{ name = 'shell-an-unknown-show-is-not-found'; lines = @($sOpen2, $sBack2); show = '3'; expect = 'found=False shell=0 left=0' },
+    @{ name = 'shell-within-the-window-after-the-close-is-counted'; lines = @($sOpen2, '{"ts":"2026-11-15T12:00:00.000Z","msg":"oskClosed","data":{"reason":"back","showId":2}}', '{"ts":"2026-11-15T12:00:01.400Z","msg":"windowCommand","data":{"type":"ShowShell"}}'); show = '2'; expect = 'found=True shell=1 left=0' },
+    @{ name = 'shell-past-the-window-after-the-close-is-not-counted'; lines = @($sOpen2, '{"ts":"2026-11-15T12:00:00.000Z","msg":"oskClosed","data":{"reason":"back","showId":2}}', '{"ts":"2026-11-15T12:00:03.000Z","msg":"windowCommand","data":{"type":"ShowShell"}}', $sLeft); show = '2'; expect = 'found=True shell=0 left=0' }
+)
+foreach ($c in $shellCases) {
+    try {
+        $shell = Get-ShellAfterOskClose -Entries @(Leak-Entries $c.lines) -ShowId $c.show -AppId 'netflix'
+        $got = 'found={0} shell={1} left={2}' -f $shell.found, $shell.showShell, $shell.leftForeground
+    }
     catch { $got = 'THROW: ' + $_.Exception.Message }
     Report -Variant 'osk' -Name $c.name -Got $got -Expect $c.expect
 }

@@ -569,11 +569,15 @@ function Assert-M2 {
 function Wait-OskClosed {
     # `oskClosed` with this reason and this `action` (ticket 8.21, DW-285), `osk{false}` delivered by the host, the window hidden. The action is what closed the
     # keyboard: it follows the reason for back, done and keyboard; a Home (reason exit) is named by the caller as 'home'; an empty action with reason exit means
-    # no Action closed it, so the entry has no `action` field. After a Back no `ShowShell` and no foreground>background of the app may follow the close for 1.5 s.
-    param([int]$ClosedBefore, [int]$DeliveredBefore, [string]$Reason, [string]$Step, [string]$Action = '')
+    # no Action closed it, so the entry has no `action` field. After a Back no `ShowShell` and no foreground>background of the app may come with the close or
+    # within 1.5 s of it (Assert-NoShellAfterBack), checked after the waits above so their budgets still count from the close. -DeferShellCheck leaves that
+    # check to the caller (Complete-BackShellCheck), for a step that measures something at a fixed time after the close and must not be delayed by it.
+    param([int]$ClosedBefore, [int]$DeliveredBefore, [string]$Reason, [string]$Step, [string]$Action = '', [switch]$DeferShellCheck)
+    $script:pendingBackClose = $null
     if ($Action.Length -eq 0 -and $Reason -cin @('back', 'done', 'keyboard')) { $Action = $Reason }
     $closed = Wait-For -Seconds 4 -Condition { (Get-Count -App $app -Msg 'oskClosed') -gt $ClosedBefore }
     if (-not $closed) { Problem "${Step}: no oskClosed within 4 s"; return }
+    $seenAt = [DateTime]::UtcNow
     $last = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskClosed' | Select-Object -Skip $ClosedBefore)[0]
     if ([string]$last.data.reason -cne $Reason) { Problem "${Step}: oskClosed reason $($last.data.reason), expected $Reason" }
     $hasAction = $null -ne $last.data.PSObject.Properties['action']
@@ -581,32 +585,34 @@ function Wait-OskClosed {
         if (-not $hasAction -or [string]$last.data.action -cne $Action) { Problem "${Step}: oskClosed action $(if ($hasAction) { $last.data.action } else { '(none)' }), expected $Action" }
     }
     elseif ($hasAction) { Problem "${Step}: oskClosed has action $($last.data.action) though no Action closed the keyboard" }
-    if ($Reason -ceq 'back') { Assert-NoShellAfterBack -ClosedBefore $ClosedBefore -Step $Step }
     $told = Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'pageOskDelivered' | Select-Object -Skip $DeliveredBefore | Where-Object { $_.data.active -eq $false }).Count -ge 1 }
     if (-not $told) { Problem "${Step}: no pageOskDelivered {active: false} within 4 s" }
     if (-not (Wait-For -Seconds 3 -Condition { -not (Get-WindowVisible) })) { Problem "${Step}: the keyboard window is still visible 3 s after oskClosed" }
+    if ($Reason -ceq 'back') {
+        $script:pendingBackClose = @{ ShowId = [string]$last.data.showId; SeenAt = $seenAt; Step = $Step }
+        if (-not $DeferShellCheck) { Complete-BackShellCheck }
+    }
+}
+
+function Complete-BackShellCheck {
+    # Runs the Assert-NoShellAfterBack that the last Wait-OskClosed of a Back left pending (none after any other close); a second call does nothing.
+    if ($null -eq $script:pendingBackClose) { return }
+    $pending = $script:pendingBackClose
+    $script:pendingBackClose = $null
+    Assert-NoShellAfterBack -ShowId $pending.ShowId -SeenAt $pending.SeenAt -Step $pending.Step
 }
 
 function Assert-NoShellAfterBack {
-    # Ticket 8.21 (DW-285): a Back that closes the keyboard leaves the app in the foreground. Waits 1.5 s after the `oskClosed` that is number ClosedBefore + 1, then
-    # looks at the entries that follow it: no `windowCommand ShowShell` and no `appStateChanged` foreground>background of the app under test.
-    param([int]$ClosedBefore, [string]$Step)
-    Start-Sleep -Milliseconds 1500
-    $entries = @(Get-RunEntries -ProcessId $app.Id)
-    $seen = 0
-    $from = -1
-    for ($i = 0; $i -lt $entries.Count; $i++) {
-        if ($entries[$i].msg -ceq 'oskClosed') {
-            $seen++
-            if ($seen -eq $ClosedBefore + 1) { $from = $i; break }
-        }
-    }
-    if ($from -lt 0) { Problem "${Step}: the oskClosed to look after was not found in the log"; return }
-    $after = @($entries | Select-Object -Skip ($from + 1))
-    $shell = @($after | Where-Object { $_.msg -ceq 'windowCommand' -and [string]$_.data.type -ceq 'ShowShell' })
-    if ($shell.Count -gt 0) { Problem "${Step}: ShowShell after Back ($($shell.Count) windowCommand entries): Back took the app to the shell" }
-    $left = @($after | Where-Object { $_.msg -ceq 'appStateChanged' -and $_.data.appId -eq $AppId -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'foreground>background' })
-    if ($left.Count -gt 0) { Problem "${Step}: $AppId went foreground>background after Back" }
+    # Ticket 8.21 (DW-285): a Back that closes the keyboard leaves the app in the foreground. Waits until 1.5 s have passed since the close was seen, then reads
+    # the show of that showId with Get-ShellAfterOskClose of the module: no `windowCommand ShowShell` and no `appStateChanged` foreground>background of the app
+    # under test, from the show's opening on (the loop logs a step's state change before its oskClosed) up to now.
+    param([string]$ShowId, [DateTime]$SeenAt, [string]$Step)
+    $left = 1500 - ([DateTime]::UtcNow - $SeenAt).TotalMilliseconds
+    if ($left -gt 0) { Start-Sleep -Milliseconds ([int][Math]::Ceiling($left)) }
+    $shell = Get-ShellAfterOskClose -Entries @(Get-RunEntries -ProcessId $app.Id) -ShowId $ShowId -AppId $AppId
+    if (-not $shell.found) { Problem "${Step}: the oskClosed of show $ShowId was not found in the log"; return }
+    if ($shell.showShell -gt 0) { Problem "${Step}: ShowShell with or after Back ($($shell.showShell) windowCommand entries): Back took the app to the shell" }
+    if ($shell.leftForeground -gt 0) { Problem "${Step}: $AppId went foreground>background with or after Back" }
 }
 
 function Invoke-PerMonitor {
@@ -1275,10 +1281,11 @@ try {
     $closedBefore = Get-Count -App $app -Msg 'oskClosed'
     $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
     [void](Press-OskKey -Key 'back' -Step 'back')
-    Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'back' -Step 'back'
+    Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason 'back' -Step 'back' -DeferShellCheck
     Start-Sleep -Milliseconds 800
     $after = Get-OskPageState
     if ($after.activeIsField -eq $true) { Problem 'back: the field still has focus after the keyboard closed' }
+    Complete-BackShellCheck
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'osk-closed-back'; activeIsField = $after.activeIsField; ringCount = $after.ringCount })
 
     # 6. M6: Home with the panel open, again and again.
@@ -1665,7 +1672,8 @@ try {
         $deliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
         if ($closing.name -eq 'done') { [void](Press-OskKey -Key 'ok' -Step $label) }
         else { foreach ($key in $closing.keys) { [void](Press-OskKey -Key $key -Step $label) } }
-        Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason $closing.reason -Step $label
+        # The shell check after a Back waits until the cursor is measured, so the 2.5 s below still count from the close.
+        Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason $closing.reason -Step $label -DeferShellCheck
         Start-Sleep -Milliseconds 1000
         $state = Get-State
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$label-closed"; state = $state })
@@ -1696,6 +1704,7 @@ try {
             if ($inCard -eq $true) { Problem "${label}: the cursor stands over a result card after the close" }
             if ($previewOpen -eq $true) { Problem "${label}: a hover preview opened under the closed keyboard" }
         }
+        Complete-BackShellCheck
 
         # The keyboard opens again and the first click comes without a move (ticket 8.20, AD-8, R5, R6): when the cursor still stands at the park point the first
         # click of the reopened keyboard is the press the gate judges while the restore of the cursor is deferred. It must be swallowed, so the page sees nothing,

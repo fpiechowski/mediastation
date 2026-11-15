@@ -77,20 +77,13 @@ function Close-OskByBack {
     if ([string]$last.data.action -cne 'back') { Problem "${Step}: oskClosed action $($last.data.action), expected back" }
     if (-not (Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $App.Id -Msg 'pageOskDelivered' | Select-Object -Skip $deliveredBefore | Where-Object { $_.data.active -eq $false }).Count -ge 1 })) { Problem "${Step}: no pageOskDelivered {active: false} within 4 s" }
     Start-Sleep -Milliseconds 1000
-    # Ticket 8.21 (DW-285): a Back that closes the keyboard leaves the app in the foreground, so nothing that follows the close shows the shell or sends the app to the background.
-    $entries = @(Get-RunEntries -ProcessId $App.Id)
-    $seen = 0
-    $from = -1
-    for ($i = 0; $i -lt $entries.Count; $i++) {
-        if ($entries[$i].msg -ceq 'oskClosed') {
-            $seen++
-            if ($seen -eq $closedBefore + 1) { $from = $i; break }
-        }
-    }
-    if ($from -lt 0) { Problem "${Step}: the oskClosed to look after was not found in the log"; return }
-    $after = @($entries | Select-Object -Skip ($from + 1))
-    if (@($after | Where-Object { $_.msg -ceq 'windowCommand' -and [string]$_.data.type -ceq 'ShowShell' }).Count -gt 0) { Problem "${Step}: ShowShell after Back: Back took the app to the shell" }
-    if (@($after | Where-Object { $_.msg -ceq 'appStateChanged' -and ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -eq 'foreground>background' }).Count -gt 0) { Problem "${Step}: the app went foreground>background after Back" }
+    # Ticket 8.21 (DW-285): a Back that closes the keyboard leaves the app in the foreground: neither with the close nor after it does the show of this
+    # showId hold a `windowCommand ShowShell` or a foreground>background of the app (Get-ShellAfterOskClose of the module; the loop logs a step's state
+    # change before its oskClosed, so the scan starts at the show's opening).
+    $shell = Get-ShellAfterOskClose -Entries @(Get-RunEntries -ProcessId $App.Id) -ShowId ([string]$last.data.showId) -AppId $AppId
+    if (-not $shell.found) { Problem "${Step}: the oskClosed of show $($last.data.showId) was not found in the log"; return }
+    if ($shell.showShell -gt 0) { Problem "${Step}: ShowShell with or after Back: Back took the app to the shell" }
+    if ($shell.leftForeground -gt 0) { Problem "${Step}: $AppId went foreground>background with or after Back" }
 }
 
 function Walk-RingToField {

@@ -2923,3 +2923,30 @@ severity: low (unverified)
 reason: Obserwacja z budowy 8.21, nie zmierzona na żywo. Home ma okno zlewania `HomeCoalesceMs`, a Back go nie ma: drugie naciśnięcie 0xA6 po zamknięciu klawiatury przez pierwsze trafia w `app` + `web` do strony, a strona może na Back wyjść do shella (`ExitBackToHome`). Objaw byłby podobny do B11 (DW-285), ale z innym logiem: `oskClosed reason=back`, potem `PageBackAnswered` albo `TimerElapsed`, a nie `reason=exit` z `action=home`. W B11 tego nie było. Punkt odbioru, gdy Winston zdecyduje o sprawdzeniu: dwa szybkie Back (dwa naciśnięcia 0xA6 w kilkaset ms) przy otwartej klawiaturze nad Netflixem; objaw to `oskClosed reason=back action=back`, a zaraz potem `appStateChanged` netflix foreground→background albo `ShowShell`. Do rozstrzygnięcia: czy Back po zamknięciu klawiatury ma mieć okno zlewania jak Home. Bez zmiany w 8.21 (zmiana reguły AD-8 o Back należy do Winstona).
 owner: Winston (AD-8: okno zlewania dla Back), potem bmad-build
 status: open
+
+### DW-291: Skan „bez shella po Back” (`Get-ShellAfterOskClose`) nie patrzy na `foregroundChanged owner=shell`, więc shell, który wyszedł na wierzch bez `ShowShell` i bez `appStateChanged`, przejdzie kontrolę.
+origin: niezależny przegląd ticketu 8.21 (Review 8.21), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/MediaStation.Checks.psm1` (`Get-ShellAfterOskClose`), `tools/check-osk-netflix.ps1` (`Assert-NoShellAfterBack`), `tools/check-netflix-dpad/steps-11-search.ps1` (`Close-OskByBack`)
+source_spec: epic-osk, ticket 8.21 (DW-285), AC5
+severity: low (unverified)
+reason: Soczewka adversarial. Skan liczy tylko `windowCommand ShowShell` i `appStateChanged` foreground>background aplikacji. Back, który obsłużyłaby strona albo Edge (zamknięcie albo zminimalizowanie okna), mógłby dać na wierzchu shell z samym `foregroundChanged owner=shell`. Nie dodane w przeglądzie, bo nie da się sprawdzić bez żywego przebiegu, czy `foregroundChanged owner=shell` nie pojawia się w zwykłym przebiegu kontroli po Back (fałszywa czerwień bramki). Do zrobienia: odczyt logów E2E 8.21 (`mediastation-2026-11-15.jsonl`, pid 38836 i 6320) pod kątem `foregroundChanged` w pokazach zamkniętych przez Back, potem trzeci licznik w `Get-ShellAfterOskClose` z przypadkiem w `tools/check-run-entries.ps1`.
+owner: bmad-build (kontrole)
+status: open
+
+### DW-292: `oskClosed action=back` nie zawsze znaczy klawisz Back: `WindowOskPort` prosi o zamknięcie `OskCloseKey.Back` sam, gdy pokazanie albo ukrycie okna klawiatury się nie uda.
+origin: niezależny przegląd ticketu 8.21 (Review 8.21), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.Osk.cs` (`OskCloseAction.Back`, `OnOskCloseRequested`), `WindowOskPort`; AD-8, AD-16
+source_spec: epic-osk, ticket 8.21 (DW-285)
+severity: low
+reason: Soczewka adversarial. Dokumentacja `OskCloseAction.Back` mówi o tym wprost, a `reason=back` miał to samo znaczenie przed 8.21. Dla odbioru UM760 (punkt z DW-285: „oczekiwane `oskClosed back/back`”) samozamknięcie portu po błędzie liczyłoby się jak udany Back; kontrola `check-osk-netflix.ps1` sprawdza też ukrycie okna i `pageOskDelivered`, więc tam to widać, ale sam wpis `oskClosed` tego nie rozróżnia. Rozróżnienie (np. osobne `action` dla zamknięcia przez port) zmienia kontrakt `OskCloseRequested` (AD-16), więc należy do Winstona.
+owner: Winston (AD-8, AD-16), potem bmad-build
+status: open
+
+### DW-293: Okno „bez shella po Back” w kontrolach to 1,5 s od zauważenia zamknięcia; najdłuższa droga do `ShowShell` po Back (termin odpowiedzi strony 500 ms, potem wykonawca z ponowieniem i `ForegroundSettleMs` do 2000) może być dłuższa.
+origin: niezależny przegląd ticketu 8.21 (Review 8.21), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-osk-netflix.ps1` (`Assert-NoShellAfterBack`), `tools/check-netflix-dpad/steps-11-search.ps1` (`Close-OskByBack`), `tools/MediaStation.Checks.psm1` (`Get-ShellAfterOskClose -WindowMs`)
+source_spec: epic-osk, ticket 8.21, AC5 (1,5 s)
+severity: low (unverified)
+reason: Soczewki adversarial i edge-case. AC5 planu 8.21 ustala 1,5 s, więc przegląd okna nie wydłużył (każdy Back kosztowałby więcej, a w `check-osk-netflix.ps1` jest ich około dziesięciu). `ShowShell` zalogowany później niż 1,5 s po zamknięciu nie zaczerwieni kontroli. Do rozstrzygnięcia: budżet równy terminowi strony plus najdłuższej drodze wykonawcy (odczyt `settings.json`) i `Wait-For` zamiast jednego odczytu.
+owner: bmad-build (kontrole)
+status: open

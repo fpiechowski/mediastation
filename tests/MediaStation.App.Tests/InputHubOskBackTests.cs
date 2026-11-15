@@ -19,6 +19,8 @@ namespace MediaStation.App.Tests;
 /// sample <c>input.json</c> through the production loader, and handled by the real <see cref="CoreOrchestrator"/> with the on-screen keyboard open over
 /// <c>netflix</c>. A Back closes the keyboard only (<c>reason=back</c>, no <c>ShowShell</c>, Netflix stays in <c>Foreground</c>); a Home closes it with
 /// <c>reason=exit</c> and shows the shell. The panel is simulated by its one rule for Back: a <see cref="SendOskAction"/> with Back closes the show.
+/// Not through the hub: the gamepad cases go to <see cref="InputPolicy.OnGamepad"/> directly (polling needs the window), and with no window the hub arms
+/// no timer, so Actions that only a deadline gives (long phase, repeat, the Home coalescing window) are outside this table.
 /// </summary>
 public sealed class InputHubOskBackTests
 {
@@ -184,11 +186,26 @@ public sealed class InputHubOskBackTests
         var codes = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var device in root.GetProperty("devices").EnumerateArray())
         {
-            foreach (var key in device.GetProperty("keys").EnumerateObject())
+            if (device.TryGetProperty("keys", out var keys))
             {
-                if (key.Value.GetString() is "back" or "home")
+                foreach (var key in keys.EnumerateObject())
                 {
-                    codes.Add(NormalizeKey(key.Name));
+                    if (key.Value.GetString() is "back" or "home")
+                    {
+                        codes.Add(NormalizeKey(key.Name));
+                    }
+                }
+            }
+
+            // A direct HID mapping of back or home (none in the sample today) is a code too: it needs its own case before the guard passes.
+            if (device.TryGetProperty("hid", out var hid))
+            {
+                foreach (var usage in hid.EnumerateObject())
+                {
+                    if (usage.Value.GetString() is "back" or "home")
+                    {
+                        codes.Add($"hid:{usage.Name}");
+                    }
                 }
             }
         }
@@ -206,10 +223,9 @@ public sealed class InputHubOskBackTests
             codes.Add("pad:gamepadHome");
         }
 
-        // The codes of the file are exactly the codes the cases feed, and the cases are the ones the theories run.
+        // The codes of the file are exactly the codes the cases feed; the theories read the same maps, so a case cannot leave them without its code going missing here.
         var covered = new SortedSet<string>(BackCaseCodes.Values.Concat(HomeCaseCodes.Values), StringComparer.Ordinal);
         Assert.Equal(covered, codes);
-        Assert.Equal(BackCaseCodes.Count + HomeCaseCodes.Count, BackCases().Count + HomeCases().Count);
     }
 
     private static string NormalizeKey(string key) => "0x" + Convert.ToInt32(key, 16).ToString("X2", System.Globalization.CultureInfo.InvariantCulture);

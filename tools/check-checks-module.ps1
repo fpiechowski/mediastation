@@ -31,7 +31,7 @@
       - The five checks of DW-143 stop with `VERDICT could not run` and exit 2, not a throw, when MediaStation already runs,
         a browser holds the profile or the CDP port listens (DW-185; rule `preconditions-could-not-run`, run on six short
         sources).
-      - The module imports and exports exactly Set-CheckContext and the 12 helpers.
+      - The module imports and exports exactly Set-CheckContext and the moved helpers.
       - Get-ForegroundLockState: free, own, dead pid, pid reused after the lock was written, live foreign owner, an empty
         new file (a writer at work) and an empty file older than 5 s. pid 4, whose StartTime this user cannot read
         (DW-138): held with startedAt now, dead (reused) with startedAt before the boot.
@@ -63,7 +63,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Resolve-CursorLanding')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding')
 $failures = 0
 
 function Report {

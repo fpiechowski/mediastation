@@ -306,3 +306,59 @@ Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contain
 Gałąź, która na żywo nie wystąpiła: `source=remote` z Consumer 0x0223 (S3). `action=home` w logu żywym pochodzi z kroku 6 `check-osk-netflix` (Home wstrzyknięty jako klawiatura). Brak `ShowShell` po Back sprawdziły same kontrole (`Assert-NoShellAfterBack` w S1, `Close-OskByBack` w S2); oba przeszły, więc po żadnym Back nie było `ShowShell` ani `foreground>background` Netflixa. Obserwacja: w logu S1 `ShowShell` występuje po Home (`exit/home`), jak w R6; żaden nie następuje po `back`.
 
 E2E verdict: pass
+
+## Independent review
+
+Sesja Review 8.21 (`bmad-review`, pełny przegląd), 2026-11-15, ran on UM760 (MEDIASTATION / F7BSI / EliteMini Series). Treść: diff gałęzi względem `742907b` (bez planu), `claims` = ten plan, `also_consider` = ryzyko z `## Auto Run Result` (skan `ShowShell` i `foreground>background` po zamknięciu liczonym porządkowo). Soczewki: adversarial, edge-case-hunter, verification-gap (structure i prose nie dotyczą diffu kodu). Przegląd z planu bez zaufania; żywe kontrole nie biegły (E2E próba 2 przeszła na `f1a6267`).
+
+**Wynik: 26 findings (adversarial 16, edge-case 8, verification-gap 2): patch 16 (w 10 grupach niżej, bo kilka ma wspólny korzeń), defer 4 (DW-291 1, DW-292 1, DW-293 2), reject 6.**
+
+**Patche:**
+1. **Skan „bez shella po Back” nie widział zmiany stanu z kroku zamknięcia** (wszystkie trzy soczewki: adv 1, edge 1 i claim AC5, vg 1). `OrchestratorLoop` pisze `appStateChanged` (l. 332) przed `oskClosed` (l. 414), a oba helpery patrzyły tylko na wpisy po `oskClosed`. Poprawka: nowa czysta funkcja `Get-ShellAfterOskClose` w `tools/MediaStation.Checks.psm1`; skan od `oskOpened` pokazu (bez niego od wpisu po poprzednim `oskClosed`) do zamknięcia i 1,5 s po nim według `ts`, nigdy dalej niż do następnego `oskOpened`.
+2. **Kotwica porządkowa i dwie kopie kodu** (adv 2, 6; edge 4; vg 2). Pokaz znajduje się po `showId` z wpisu `oskClosed`, a nie po liczeniu zamknięć. `Assert-NoShellAfterBack` i `Close-OskByBack` wołają tę samą funkcję z tym samym filtrem `appId` (dpad: `netflix-dpad-check`, wcześniej bez filtra).
+3. **Okno bez granicy** (adv 3). Po zamknięciu skan biegnie najwyżej `-WindowMs` 1500 według `ts`. Ślad: odtworzenie bez granicy na prawdziwym logu E2E fałszywie czerwieniło pokaz 8 `check-osk-netflix` i pokaz 4 `check-netflix-dpad` (późniejsze kroki), a z granicą już nie.
+4. **Sen 1,5 s przesuwał budżety i pomiary** (adv 8, edge 3). `Wait-OskClosed` sprawdza shell po czekaniu na `pageOskDelivered` i ukrycie okna, i śpi tylko resztę z 1,5 s od zauważenia zamknięcia. Krok 5 (blur pola po 800 ms) i krok kursora („2,5 s po zamknięciu”) odkładają sprawdzenie (`-DeferShellCheck`, `Complete-BackShellCheck`) na po swoim pomiarze.
+5. **Brak testu offline helperów** (vg 1, 2). `tools/check-run-entries.ps1` dostał 11 przypadków `shell-*`: czysty Back, zmiana stanu przed zamknięciem, Home innego pokazu, sam Home, inna aplikacja, shell po zamknięciu, następny pokaz kończy skan, brak `oskOpened`, nieznany `showId`, w oknie i poza oknem czasu.
+6. **Strażnik pomijał mapy `hid`** (adv 9, edge 5 i claim AC4). Strażnik czyta też `devices[].hid` (`back`/`home` jako `hid:<klucz>`) i bierze `keys` przez `TryGetProperty`. W sample nie ma takiego wpisu, więc lista kodów się nie zmienia.
+7. **Tautologiczna asercja strażnika** (adv 13): usunięta, a komentarz mówi, co naprawdę wiąże mapy z teoriami.
+8. **Teza „prawdziwy hub” w summary klasy** (adv 11). Summary `InputHubOskBackTests` mówi teraz, że pad idzie do `InputPolicy.OnGamepad`, a Actions z terminów (long, repeat, okno zlewania Home) są poza tabelą, bo hub bez okna nie uzbraja timera.
+9. **Lista eksportów modułu**: `check-checks-module.ps1` zna nową funkcję (`$moved`), a opis nie podaje już nieaktualnej liczby „12 helpers”.
+10. **Komentarze kroków** `Wait-OskClosed`, `Assert-NoShellAfterBack` i `Close-OskByBack` opisują nowy zakres skanu.
+
+**Odroczone (rejestr):**
+- **DW-291:** brak licznika `foregroundChanged owner=shell` (adv 5). Bez żywego przebiegu nie da się wykluczyć fałszywej czerwieni.
+- **DW-292:** `action=back` także przy samozamknięciu `WindowOskPort` po błędzie (adv 15). Rozróżnienie zmienia kontrakt (AD-16), a decyzja należy do Winstona.
+- **DW-293:** budżet 1,5 s krótszy od najdłuższej drogi `ShowShell` (adv 4, edge 2). AC5 ustala 1,5 s.
+- Szybki podwójny Back zostaje w DW-290 bez zmian (wcześniejszy przegląd; ta sesja nie dała o nim nowego findingu).
+
+**Odrzucone (z powodem):**
+- **Adv 7, parsowanie całego logu przy każdym Back:** E2E próba 2 przeszła w normalnym czasie (S1 12:27-12:31Z z 13 pokazami). Zła linia JSON nie przesuwa już kotwicy, bo kotwicą jest `showId`.
+- **Adv 10, DW-285 oparty na sample zamiast na wdrożonym `input.json`:** sprawdzone na UM760. `%LOCALAPPDATA%\MediaStation\config\input.json` (993 B, 2026-10-26) i `tools/samples/config/input.json` mają ten sam SHA-256 `11b305b3…a5c577`, a `diff` jest pusty.
+- **Adv 12, panel symulowany zawsze zamyka na Back:** przypadek `A_back_the_panel_does_not_turn_into_a_close_leaves_the_keyboard_and_the_app_alone` pokrywa Back bez zamknięcia. Reguły panelu ma `OskPanelModel` z własnymi testami, a ticket dotyczy Orchestratora.
+- **Adv 14, test pętli bez czasu na ustalenie:** `LogWindowManagerPort` w teście loguje synchronicznie, a na końcu testu jest asercja na cały przebieg (wcześniejszy przegląd).
+- **Adv 16, brak testu `Action == null` dla każdego wyjścia:** vg potwierdza, że równość rekordów w `OrchestratorOskClosingTests` i `OrchestratorOskTests` przypina `Action` `null` dla `cdpLost`, `processExited`, `versionRejected`, `resumed` i przełączeń z zewnątrz. Mutacja B z Implementation Notes dała FAIL w co najmniej 10 z tych testów.
+- **Edge 6, `ArmTimer` bez okna po `ReleaseNativeResources` gubi termin bez błędu:** przed zmianą to samo wywołanie szło do `KillTimer`/`SetTimer` z pustym oknem, też bez zgłoszenia. Hook jest wtedy zdjęty, więc nowe zdarzenia nie przychodzą.
+
+**Weryfikacja (UM760, po patchach):**
+- `dotnet build MediaStation.slnx -c Release`: kod 0, 0 ostrzeżeń, 0 błędów.
+- `dotnet test MediaStation.slnx`: kod 0, 3854/3854.
+- `tools/check-run-entries.ps1`: kod 0 w `powershell` i `pwsh`, 99 PASS, w tym 11 nowych `shell-*`.
+- `tools/check-checks-module.ps1`: kod 0 w `powershell` i `pwsh`.
+- `tools/check-dpad-verdict.ps1`, `check-watch-keys-prompt.ps1`, `check-dpad-title-steps.ps1` i `check-dpad-login-step.ps1` (merge check dla `tools/check-netflix-dpad/`): każdy kod 0, 0 FAIL. W `web/` `npm run contracts` kod 0, a `npm test` 52 pliki i 1990/1990.
+- Parser AST pięciu zmienionych skryptów: 0 błędów w obu edycjach.
+- `git diff --stat 742907b -- web/`: puste.
+- **Odtworzenie offline na prawdziwym logu** `mediastation-2026-11-15.jsonl`, tylko odczyt, bez aplikacji. `Get-ShellAfterOskClose` dla każdego `oskClosed`:
+  - E2E S1 (pid 38836): 8 zamknięć Back i jedno `done`, każde `shell=0 left=0`; 4 zamknięcia Home, każde `shell=1 left=1`.
+  - E2E S2 (pid 6320): 4 zamknięcia Back, każde `0/0`.
+  - B11 (pid 30652): każde zamknięcie `back` daje `0/0`, a każde `exit` daje `shell≥1 left=1`.
+
+  Nowy skan daje więc zero na zielonych przebiegach i liczy `foreground>background` z kroku zamknięcia przez Home. Stary skan, który patrzył tylko na wpisy po `oskClosed`, tego by nie zobaczył.
+- Żywe kontrole nie biegły ponownie (brief). Zmiana w `check-osk-netflix.ps1` i `steps-11-search.ps1` dotyczy tylko asercji po Back i kolejności czekania. Kolejny żywy przebieg obu kontroli (E2E albo odbiór) potwierdzi ją na żywo.
+
+**Zmienione pliki:**
+- `tools/MediaStation.Checks.psm1`, `tools/check-checks-module.ps1`, `tools/check-run-entries.ps1`;
+- `tools/check-osk-netflix.ps1`, `tools/check-netflix-dpad/steps-11-search.ps1`;
+- `tests/MediaStation.App.Tests/InputHubOskBackTests.cs`;
+- `deferred-work.md` (DW-291, DW-292, DW-293) i ten plan.
+
+Bez zmian w `src/`.

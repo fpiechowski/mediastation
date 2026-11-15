@@ -530,6 +530,54 @@ function Get-OskShowLeaks {
     return [pscustomobject]$result
 }
 
+function Get-ShellAfterOskClose {
+    # Ticket 8.21 (DW-285, independent review): what of one show's log says that its close took the app to the shell. A pure function over parsed log
+    # entries (Get-RunEntries), used after every Back by tools/check-osk-netflix.ps1 (Assert-NoShellAfterBack) and tools/check-netflix-dpad
+    # (Close-OskByBack), and tested in tools/check-run-entries.ps1.
+    # The show is found by -ShowId, not by counting closes. The scan runs from the show's `oskOpened` (or, without one, from the entry after the
+    # previous `oskClosed`) to the close, because OrchestratorLoop writes a step's `appStateChanged` before its `oskClosed`: a Back that also left the
+    # app shows up before the close, not after it. After the close it runs for -WindowMs by the entries' `ts` (an entry without a readable `ts` counts),
+    # and never past the next `oskOpened`. The result counts `windowCommand ShowShell` entries and `appStateChanged` foreground>background entries (of
+    # -AppId when given) in that range; `found` is false when no `oskClosed` has that showId.
+    param([object[]]$Entries = @(), [Parameter(Mandatory)][string]$ShowId, [string]$AppId = '', [int]$WindowMs = 1500)
+
+    $result = [ordered]@{ found = $false; showShell = 0; leftForeground = 0 }
+    $close = -1
+    for ($i = 0; $i -lt $Entries.Count; $i++) {
+        if ($Entries[$i].msg -ceq 'oskClosed' -and $null -ne $Entries[$i].data -and [string]$Entries[$i].data.showId -ceq $ShowId) { $close = $i; break }
+    }
+    if ($close -lt 0) { return [pscustomobject]$result }
+    $result.found = $true
+
+    $start = 0
+    for ($i = $close - 1; $i -ge 0; $i--) {
+        if ($Entries[$i].msg -ceq 'oskOpened') { $start = $i + 1; break }
+        if ($Entries[$i].msg -ceq 'oskClosed') { $start = $i + 1; break }
+    }
+    $tsOf = {
+        param($Entry)
+        if ($Entry.ts -is [DateTime]) { return [DateTimeOffset]::new([DateTime]::SpecifyKind($Entry.ts, 'Utc')) }
+        $parsed = [DateTimeOffset]::MinValue
+        if ([DateTimeOffset]::TryParse([string]$Entry.ts, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) { return $parsed }
+        return $null
+    }
+    $closedAt = & $tsOf $Entries[$close]
+    $end = $Entries.Count
+    for ($i = $close + 1; $i -lt $Entries.Count; $i++) {
+        if ($Entries[$i].msg -ceq 'oskOpened') { $end = $i; break }
+        $at = & $tsOf $Entries[$i]
+        if ($null -ne $closedAt -and $null -ne $at -and ($at - $closedAt).TotalMilliseconds -gt $WindowMs) { $end = $i; break }
+    }
+
+    for ($i = $start; $i -lt $end; $i++) {
+        $entry = $Entries[$i]
+        if ($null -eq $entry.data) { continue }
+        if ($entry.msg -ceq 'windowCommand' -and [string]$entry.data.type -ceq 'ShowShell') { $result.showShell++ }
+        elseif ($entry.msg -ceq 'appStateChanged' -and ('{0}>{1}' -f $entry.data.from, $entry.data.to).ToLowerInvariant() -ceq 'foreground>background' -and ($AppId.Length -eq 0 -or [string]$entry.data.appId -ceq $AppId)) { $result.leftForeground++ }
+    }
+    return [pscustomobject]$result
+}
+
 function Resolve-CursorLanding {
     # Rules on the attempts of one cursor measurement (ticket 8.19, DW-267). An attempt is @{ off; drift }: `off` is the distance in px of the
     # first read from the target (the edge), `drift` the largest move in px between two reads taken 80 ms apart with the check itself idle.
@@ -559,4 +607,4 @@ function Resolve-CursorLanding {
     return [pscustomobject]@{ verdict = $verdict; off = $off; still = $still.Count; maxDrift = $maxDrift }
 }
 
-Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Resolve-CursorLanding
+Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding
