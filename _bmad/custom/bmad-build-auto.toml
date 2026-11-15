@@ -15,5 +15,7 @@ Real-process checks are a separate stage (fp-e2e), run in its own session after 
 - When planning: write each acceptance criterion that needs the running app, a window, a screenshot, a log assertion or a `tools/check-*.ps1` live check so it can be executed as written, and list those checks under `## Verification` in a bullet list headed `E2E (fp-e2e stage)`, separate from the commands this build runs.
 - When implementing and verifying: run the build, unit, integration and self-test commands of `## Verification`; do not launch the app or run the live checks listed for the E2E stage, and do not halt for their missing evidence.
 - When the plan holds an `## E2E checks` section whose last verdict is `fail`: fix every failure it lists, and turn each one into a regression test or a repeatable smoke check before you finish.
+
+`followup_review_recommended` is set only by step-04's Finalize, from the count of findings that pass patched, as that step says. When planning, leave it as the template sets it (`false`). Never set it, or write that an independent review is needed, because of the ticket's `risk`, the path it touches, a brief, an entry's or epic's Notes or a retrospective lesson: the flag is the only trigger of the independent review (the user's decision, 2026-11-15).
 """
 ]
