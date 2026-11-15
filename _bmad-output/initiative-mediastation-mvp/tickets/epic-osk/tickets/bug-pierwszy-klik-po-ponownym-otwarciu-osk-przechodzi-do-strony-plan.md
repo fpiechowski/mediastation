@@ -3,19 +3,26 @@ title: 'Pierwszy klik po ponownym otwarciu OSK przechodzi do strony, gdy odroczo
 type: 'bugfix'
 ticket: '20'
 created: '2026-11-15'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: '106c335a2b4ac5d2a2d7b5c175c1ade0c5006f71'
 route: 'full'
 route_source: 'pinned'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      Krok 7 `check-osk-netflix.ps1` przy otwarciu klawiszami najpewniej zawsze da `atPark false`, więc podkrok `reopen-click-*` nie kliknie, a ścieżka odroczenia nie biegnie na żywo.
+    evidence: |-
+      Zmiana wiersza routingu na `osk` woła `SyncClip` poza hookiem i przywraca kursor przed pierwszym kliknięciem; podkrok z Design Notes klika tylko przy kursorze ±1 px od `cursor-after-<name>` i inaczej zapisuje `Note`. Rozstrzygnie to przebieg E2E (liczba rekordów `atPark true`); gdy żaden, AC4 wymaga innego sposobu wymuszenia odroczenia (np. zdarzenie myszy o 0 px wstrzyknięte przed kliknięciem) albo zostaje przy `dotnet test`.
+    location: >-
+      tools/check-osk-netflix.ps1 (krok 7, podkrok `reopen-click-*`)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -93,23 +100,23 @@ Wiersze na `106c335` (kod jak na `b77f978`).
 Kolejność 1 → 8. Wykonane zadanie oznaczyć `[x]`.
 
 **Execution:**
-- [ ] `PointerInput.cs`, `ClipCursorGate.cs`, `InputHub.cs` -- najpierw sam szew bez zmiany zachowania: `ClickGate`/`ClickClip` zwraca `Current`, hub go używa, `Apply` przyjmuje `eventPoint`, ctor przyjmuje `nowMs` (nieużywane) -- AC1
-- [ ] `PointerInputTests.cs`, `ClipCursorGateTests.cs`, `OskWindowCornerClickTests.cs` -- przypadki macierzy i test AC1 na stanie z zadania 1. W Implementation Notes zapisać, które padają, a wśród nich test AC1 (`Swallow` false w punkcie odsunięcia, jak na `b77f978`) -- AC1, AC3
-- [ ] `ClipCursorGate.cs` -- prostokąt bramki w odroczeniu, predykat, limit, komentarz klasy. Mutacje, każda daje FAIL testu, potem przywrócić:
+- [x] `PointerInput.cs`, `ClipCursorGate.cs`, `InputHub.cs` -- najpierw sam szew bez zmiany zachowania: `ClickGate`/`ClickClip` zwraca `Current`, hub go używa, `Apply` przyjmuje `eventPoint`, ctor przyjmuje `nowMs` (nieużywane) -- AC1
+- [x] `PointerInputTests.cs`, `ClipCursorGateTests.cs`, `OskWindowCornerClickTests.cs` -- przypadki macierzy i test AC1 na stanie z zadania 1. W Implementation Notes zapisać, które padają, a wśród nich test AC1 (`Swallow` false w punkcie odsunięcia, jak na `b77f978`) -- AC1, AC3
+- [x] `ClipCursorGate.cs` -- prostokąt bramki w odroczeniu, predykat, limit, komentarz klasy. Mutacje, każda daje FAIL testu, potem przywrócić:
   - (A) `ClickGate` = `Current`;
   - (B) odroczenie przy samym `_parkedAt`;
   - (C) bez limitu;
   - (D) `RestoreCursor` w hooku przy fałszywym predykacie.
   -- AC1, AC2
-- [ ] `MediaStation.slnx` -- pełne `dotnet test MediaStation.slnx`. W Implementation Notes wymienić, że przeszły bez zmiany asercji: `OskWindowCornerClickTests`, `PointerPolicyTests`, `PointerLandingTests` (8.18), `ClipCursorGateTests` i `PointerInputTests` z 8.15, `OskPointerTests`, `WindowOskPortTests`, `InputPolicyTests.StaleHold` (8.16) -- AC3
-- [ ] `tools/check-osk-netflix.ps1` -- podkrok ponownego otwarcia według Design Notes i opis kroku 7 -- AC4
-- [ ] `architecture-mediastation.md`, `.memlog.md` -- zdanie w AD-8 jako „Zmiana AD w budowie” (wykonanie zapisanej reguły: klik poza oknem OSK w `osk` połykany), wpis `event` -- AC5
-- [ ] `deferred-work.md`:
+- [x] `MediaStation.slnx` -- pełne `dotnet test MediaStation.slnx`. W Implementation Notes wymienić, że przeszły bez zmiany asercji: `OskWindowCornerClickTests`, `PointerPolicyTests`, `PointerLandingTests` (8.18), `ClipCursorGateTests` i `PointerInputTests` z 8.15, `OskPointerTests`, `WindowOskPortTests`, `InputPolicyTests.StaleHold` (8.16) -- AC3
+- [x] `tools/check-osk-netflix.ps1` -- podkrok ponownego otwarcia według Design Notes i opis kroku 7 -- AC4
+- [x] `architecture-mediastation.md`, `.memlog.md` -- zdanie w AD-8 jako „Zmiana AD w budowie” (wykonanie zapisanej reguły: klik poza oknem OSK w `osk` połykany), wpis `event` -- AC5
+- [x] `deferred-work.md`:
   - DW-265 `Update (2026-11-15 (auto), [ticket 8.20])`: regresja przez odroczenie 8.15 usunięta, warunek powrotu do `open` bez zmian;
   - DW-277 `Update`: odroczenie już nie zależy od samego `_parkedAt` i ma limit, a tolerancja ±1 px i wygasanie `_parkedAt` dalej czekają na pomiar; `status: open`;
   - nowy DW-284 według Design Notes.
   -- AC5
-- [ ] `tools/check-osk-netflix.ps1`, `tools/check-checks-module.ps1`, `tools/check-run-entries.ps1` -- parser AST skryptu kontroli i oba testy modułu w `powershell` i `pwsh` według Verification, wyniki w Implementation Notes -- AC4
+- [x] `tools/check-osk-netflix.ps1`, `tools/check-checks-module.ps1`, `tools/check-run-entries.ps1` -- parser AST skryptu kontroli i oba testy modułu w `powershell` i `pwsh` według Verification, wyniki w Implementation Notes -- AC4
 
 **Acceptance Criteria:**
 - AC1: Given `dotnet test MediaStation.slnx` na bieżącej maszynie, when biegnie test AC1 z prawdziwymi `PointerInput`, `ClipCursorGate` i `InputPolicy`, then wciśnięcie w punkcie odsunięcia po ponownym otwarciu dostaje `Swallow`, a jego zwolnienie też. W hooku nie ma `moveCursor` ani `apply:clip`, a synchronizacja daje `moveCursor` przed `apply:clip`. Na stanie z zadania 1 test pada (zapis w Implementation Notes).
@@ -129,9 +136,66 @@ Kolejność 1 → 8. Wykonane zadanie oznaczyć `[x]`.
 
 ## Implementation Notes
 
+**Maszyna:** UM760 (MEDIASTATION / F7BSI / EliteMini Series), komenda z AGENTS.md, 2026-11-15, sesja Dev 8.20 (Amelia). Bez żywych kontroli (robi je E2E).
+
+**Zadanie 1 (szew bez zmiany zachowania).** `ClipCursorGate.ClickGate` (= `Current ?? _deferredGate`), `PointerInput.ClickClip`, `InputHub` podaje polityce `ClickClip`; `Apply(routing, inPointerHook, eventPoint)`, ctor bramki i `PointerInput` przyjmują `nowMs` (domyślnie `Environment.TickCount64`); `ProcessCore` przekazuje punkt zdarzenia hooka.
+
+**Zadanie 2 (testy na stanie z zadania 1; co pada przed poprawką).**
+- `ClipCursorGateTests`: 7 z 11 nowych przypadków padło (m.in. `A_press_at_the_park_point_after_the_reopen_defers_the_clip_and_the_click_gate_is_the_measured_rectangle`: `ClickGate` null; `A_cursor_moved_since_the_park_...`: `Unchanged` zamiast `Changed`, bo odroczenie nie patrzyło na punkt zdarzenia; limit 100 ms; okno niemierzalne/nieważne).
+- `PointerInputTests`: 3 padły, w tym **test AC1** `A_press_at_the_park_point_after_the_reopen_is_swallowed_with_its_release_and_the_cursor_comes_back_on_the_sync` (`Swallow` false w punkcie odsunięcia, jak na `b77f978`), `A_move_into_the_window_...` i `A_deferral_that_the_timer_does_not_end_...`.
+- `OskWindowCornerClickTests` (prawdziwe okno, nowy `ReopenedSeam` ze stubami kursora): 2 padły (klik w punkcie odsunięcia i klik w rogu po ponownym otwarciu).
+
+**Zadanie 3 (poprawka w `ClipCursorGate.Apply`).** Gałąź `Current is null` w hooku przy `_parkedAt` (i gdy bramka ma szwy do odroczenia): predykat `RestoreStillDue` (punkt zdarzenia ±`RestoreTolerancePx` od punktu odsunięcia i `_cameFrom` w nowym prostokącie, wspólny z `RestoreCursor` przez `WayBackHolds`) albo wygaśnięcie limitu (`RestoreDeferralLimitMs = 100`, `DeferralExpired`) → `ForgetPark()` bez ruchu kursora i clip od razu; w przeciwnym razie `Defer()` → `_deferredGate = rectangle`, `Unchanged`; `Defer()` false (porażka prośby) → `RestoreCursor` jak dziś. Bez szwu `requestSync` albo poza hookiem: bez zmian (`RestoreCursor` przed `ClipCursor`). `_deferredGate` zerowane na początku każdego `Apply` i w `ForceRelease`; `_deferredSince` czyszczone w `ForgetPark` (decyzja o przywróceniu, nowy `Park`) i przy wyjściu z `osk`.
+- Odstępstwo od planu (decyzja dev, 2026-11-15 (auto)): gdy `eventPoint` jest `null` w hooku, predykat nie jest oceniany (odroczenie jak w 8.15), zamiast `_readCursor()`. Powód: istniejący test `A_restore_inside_the_mouse_hook_holds_the_clip_until_the_sync_and_then_comes_before_it` woła `Apply(..., inPointerHook: true)` bez punktu i asertuje `["sync"]` bez `read`; odczyt kursora zmieniłby asercję (A14). Hub zawsze podaje punkt, więc produkcja nie jest dotknięta.
+- Mutacje (każda przywrócona po sprawdzeniu), wynik testów:
+  - (A) `ClickGate` = `Current`: pada 5 testów bramki, `PointerInputTests` (AC1) i `OskWindowCornerClickTests` (park point);
+  - (B) odroczenie przy samym `_parkedAt` (bez predykatu): padają 2 testy bramki i `A_move_into_the_window_...`;
+  - (C) bez limitu: pada `A_deferral_lasts_at_most_100_ms_...` w bramce i w `PointerInputTests`;
+  - (D) `RestoreCursor` w hooku przy fałszywym predykacie: padają 3 testy bramki, 2 w `PointerInputTests` i test rogu po ponownym otwarciu w `OskWindowCornerClickTests`.
+
+**Zadanie 4 (pełne `dotnet test MediaStation.slnx`).** Kod 0, 3838 zielonych, 0 nieudanych. Bez zmiany asercji przeszły: `OskWindowCornerClickTests` (4 istniejące), `PointerPolicyTests`, `PointerLandingTests` (8.18), `ClipCursorGateTests` i `PointerInputTests` z 8.15, `OskPointerTests`, `WindowOskPortTests`, `InputPolicyTests.StaleHold` (8.16). W testach usunięto jedną linię, `: null);` w konstruktorze `Rig` (dopisany argument zegara); żadnej asercji. `dotnet build MediaStation.slnx -c Release`: 0 ostrzeżeń, 0 błędów (pierwszy build wyłapał CS8602 w `Defer()` po refaktoryzacji; naprawione przez wzorzec `_requestSync is not { } requestSync`).
+
+**Zadanie 5 (`check-osk-netflix.ps1`).** Podkrok po `cursor-after-<name>`, przed `preview-control`: `Install-ClickRecorder`, liczniki przed, `Open-OskByDpad` + `Wait-OskOpened`, `atPark` = ±1 px od `cursor-after-<name>`; przy `atPark` klik bez ruchu (down, 60 ms, up, 600 ms) i rekord `reopen-click-<name>` (`at`, `atPark`, `pageClicks`, `focusLost`, `closed`, `open`, `pointerEntries`, `cursorAfter`) z czterema problemami z Design Notes; bez `atPark` rekord z `atPark false` i `Note`; potem `Press-OskKey back`, `Wait-OskClosed`, 1 s. Po pętli `Note`, gdy żadna runda nie miała `atPark`. Opis kroku 7 uzupełniony. Uwaga dla E2E: przy zwykłym otwarciu klawiszami routing zmienia wiersz na `osk` poza hookiem, więc przywrócenie najpewniej przychodzi przed kliknięciem i rekordy będą miały `atPark false`; wtedy ścieżkę pokrywa `dotnet test` (AC1).
+
+**Zadanie 6 (AD-8, `.memlog.md`)** i **zadanie 7 (`deferred-work.md`)**: zdanie w AD-8 po `[Review 8.15, ...]` ze znacznikiem `[ticket 8.20, 2026-11-15 (auto)]`, wpis `event` w `.memlog.md`; DW-265 i DW-277 `Update`, nowy DW-284 (wciśnięcie przed pokazaniem okna, owner Winston).
+
+**Zadanie 8 (parser i testy modułu).** Parser AST `tools/check-osk-netflix.ps1`: 0 błędów w `powershell` 5.1.26100 i `pwsh` 7.7.0. `check-checks-module.ps1` i `check-run-entries.ps1`: kod 0 w obu powłokach. `git diff --stat 106c335 -- web/`: puste.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-15 — Review pass
+- verdicts: 28 findings — high 0, medium 2, low 11, false 11, maybe-false 4
+- findings:
+  - `[medium]` `[patch]` Blind: jedyna linia produkcyjna (`InputHub` podaje `ClickClip`) bez testu; powrót do `Clip` zostawia testy zielone — realne: testy wołają `OnPointer(.., ClickClip)` ręcznie. Dodany test tekstu źródła `The_hub_hands_the_click_gate_rectangle_not_the_clip_to_the_policy` (wzór `CompositionRootStartupOrderTests`).
+  - `[maybe-false]` `[defer]` Blind: krok 7 przy otwarciu klawiszami pewnie nie osiąga `atPark`, więc AC4 opiera się na kontroli, która może nic nie mierzyć — rozstrzygnie przebieg E2E (liczba rekordów `atPark true`); if-true medium, wpis w `deferred`.
+  - `[low]` `[patch]` Blind: DW-265 `Update` cytuje dowód z E2E, który jeszcze nie biegł — realne; zdanie przepisane (dowód `dotnet test`, podkrok czeka na E2E, pomiar na żywo w odbiorze S27).
+  - `[false]` `[reject]` Blind: plan niespójny (status `in-review` kontra `Auto Run Result` z planowania, `lenses_ran`, puste logi) — te sekcje zapisuje Finalize tego kroku, a odstępstwo (`eventPoint` null) jest w Implementation Notes z datą i powodem.
+  - `[low]` `[patch]` Blind: `eventPoint` opcjonalny zmienia zachowanie po cichu — realne jako dokumentacja; `Apply` dostało opis `eventPoint` i `inPointerHook` (wymuszenie parametru zmieniłoby asercję testu 8.15, A14, więc odpada).
+  - `[low]` `[patch]` Blind: zerowanie `_deferredSince` przy wyjściu z `osk` bez testu — realne (usunięcie linii zostawiało testy zielone); test `A_deferral_that_ended_by_leaving_osk_does_not_shorten_the_next_one` (mutacja potwierdzona).
+  - `[low]` `[reject]` Blind: wiersz „róg poza regionem w czasie odroczenia” nie pokryty wprost — kombinacja nieosiągalna w praktyce (punkt odsunięcia leży poza prostokątem okna, bo `Park` odmawia przy punkcie w środku), a składniki są pokryte: `ClickGate == rectangle` w odroczeniu (testy bramki) i reguła regionu 8.18 (`OskWindowCornerClickTests`, `PointerPolicyTests`); fix wymagałby nowego rigu.
+  - `[false]` `[reject]` Blind: wygaśnięcie i fałszywy predykat mogą przyciągnąć kursor z rogu monitora do rogu okna (`ClipCursor`) — to wybrana w planie droga (decyzja 3, wiersze macierzy „kursor ruszony” i „timer nie przychodzi”), opisana w DW-277; klik w takim rogu i tak połyka reguła regionu 8.18.
+  - `[low]` `[patch]` Blind: braki w dokumentacji (`eventPoint`, brak odesłania `ClickGate`/`ClickClip`) — realne; opis w `Apply`, komentarze `ClickGate` i `ClickClip` opisują ten sam pojęciowo prostokąt.
+  - `[low]` `[reject]` Blind: luki w bloku `reopen-click` (ujemny delta licznika, `Press-OskKey back` po zamknięciu klikiem, `if/elseif` raportuje jedno) — dotyczą wyłącznie biegu, który już ma Problem; poprawka to dodatkowe gałęzie bez wpływu na werdykt.
+  - `[low]` `[patch]` Blind: DW-284 nie mówi, że to ten sam scenariusz pierwszego kliku przy niewidocznym oknie — realne; zdanie dopisane do `reason` DW-284.
+  - `[low]` `[patch]` Edge: `_deferredSince` zostaje po innych drogach zwolnienia (okno nieważne, obce okno, `ForceRelease`), więc następne odroczenie mogłoby wygasnąć od razu i przywrócenie przepada — realne, skutek: kursor przyciągnięty do rogu okna, klik tam połknięty (niska szkoda). Poprawka: zerowanie przy każdym `Apply` poza hookiem i w `ForceRelease`; testy `A_deferral_that_ended_by_leaving_osk_...` (przypadek migotania okna) i `A_forced_release_drops_the_click_gate_and_the_deferral_clock`, mutacje potwierdzone.
+  - `[false]` `[reject]` Edge: odsunięcie kursora z rogu do rogu okna po wygaśnięciu/fałszywym predykacie — to samo co wiersz Blind o `ClipCursor` (decyzja 3 planu, DW-277).
+  - `[low]` `[patch]` Edge: `eventPoint == null` w hooku pomija predykat — to samo co wiersz Blind o `eventPoint` (opis w `Apply`; hub zawsze podaje punkt).
+  - `[false]` `[reject]` Edge: limit 100 ms sprawdzany tylko przy zdarzeniu hooka — bez kolejnego zdarzenia nie ma wciśnięcia do oceny, a timer synchronizacji zakłada clip; limit chroni bramkę kliku przy zdarzeniach, nie sam clip.
+  - `[false]` `[reject]` Edge: `ClickGate` może być nieświeży między `Apply` — hub czyta go zaraz po `Process` na tym samym wątku Input, a każde `Apply` zeruje `_deferredGate`; wyjątek w `Apply` kończy `ForceRelease`.
+  - `[low]` `[patch]` Edge (claim): „odroczenie najwyżej 100 ms” fałszywe po drodze bez zerowania zegara — ta sama przyczyna co wiersz o `_deferredSince`, naprawiona razem z nim.
+  - `[false]` `[reject]` Edge (claim): „odroczenie tylko gdy przywrócenie nastąpi” bez warunku dla `eventPoint == null` — udokumentowane odstępstwo (A14); hub zawsze podaje punkt.
+  - `[medium]` `[patch]` Verification-gap: hub bez testu okablowania `ClickClip` — to samo co pierwszy wiersz Blind (test tekstu źródła).
+  - `[low]` `[patch]` Verification-gap: zerowanie zegara przy wyjściu z `osk` bez testu — to samo co wiersz Blind o zegarze (test dodany, plus `ForceRelease`).
+  - `[low]` `[reject]` Verification-gap (inne): `OskWindowCornerClickTests` róg nie ćwiczy odroczenia — to samo co wiersz Blind o rogu (kombinacja nieosiągalna, składniki pokryte).
+  - `[low]` `[patch]` Verification-gap (inne): `eventPoint == null` ćwiczy tylko jeden test 8.15 — to samo co wiersz Blind o `eventPoint` (opis w `Apply`).
+  - `[maybe-false]` `[reject]` Intent: kroku 7 nie da się wykonać na żywo od razu po otwarciu klawiszami (powierzchnia AC5) — to samo co wiersz Blind o kroku 7 (patrz `deferred`).
+  - `[maybe-false]` `[reject]` Intent: okablowanie huba poza testem (powierzchnia intencji to hook i polityka) — to samo co pierwszy wiersz Blind (naprawione).
+  - `[false]` `[reject]` Intent: test AC1 padał na stanie z zadaniem 1, nie na `b77f978` (`ClickClip` tam nie istnieje) — tak określa to plan (AC1: „na stanie z zadania 1 test pada”); na `b77f978` zachowanie jest to samo (`Clip` = `null`), więc dowód jest równoważny.
+  - `[maybe-false]` `[reject]` Intent: wariant z oknem jeszcze niewidocznym w chwili zdarzenia (krok 2 reprodukcji) nie jest domknięty — to DW-284 z decyzji 5 planu (zmiana reguły AD-8 należy do Winstona, wciśnięcie przed pokazaniem okna trwa ms); zdanie w DW-284 dopisane.
+  - `[false]` `[reject]` Intent: odroczenie bez punktu zdarzenia pozostaje osiągalne przez API bramki — jak wiersz Blind o `eventPoint`; produkcja zawsze podaje punkt.
+  - `[false]` `[reject]` Intent: AC5 wymaga biegów `dotnet test` i kontroli na żywo, których diff nie pokazuje — wyniki `dotnet test` są w Implementation Notes, a kontrole na żywo robi osobna sesja E2E (brief).
 
 ## Design Notes
 
@@ -184,3 +248,23 @@ Planning stage (2026-11-15): status `ready-for-dev` (halt after planning). Maszy
 **Droga.** W odroczeniu polityka dostaje zmierzony prostokąt okna (decyzja 1). Odroczenie zachodzi tylko wtedy, gdy przywrócenie nastąpi, i trwa najwyżej 100 ms (decyzje 2, 3). Core, `InputPolicy`, `PointerStroke` i reguła 8.15 zostają bez zmian. Krok 7 `check-osk-netflix.ps1` dostaje podkrok kliku po ponownym otwarciu. AD-8 to „Zmiana AD w budowie” (decyzja 4). Do rejestru idą `Update` DW-265 i DW-277 oraz nowy DW-284: wciśnięcie przed pokazaniem okna, decyzja 5, właściciel Winston.
 
 Bez zmian `web/`, więc kontrola pauzy nie biegnie. Ten etap nie biegł na żywo i nie zmienił kodu. `followup_review_recommended: false` (decyzja 6). Niezależny przegląd z Notes ticketu zleca Ticket lead.
+
+### Etap budowy (Dev 8.20, 2026-11-15)
+
+Status: `built`. Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series).
+
+**Zmiana.** Bramka kliku dostaje zmierzony prostokąt okna także wtedy, gdy clip czeka na timer przywrócenia (`ClipCursorGate.ClickGate`, `PointerInput.ClickClip`, `InputHub` podaje je polityce). Odroczenie w hooku zachodzi tylko, gdy przywrócenie naprawdę nastąpi (punkt zdarzenia ±1 px od punktu odsunięcia i miejsce powrotu w nowym prostokącie), i najwyżej 100 ms (`RestoreDeferralLimitMs`, szew `nowMs`); w przeciwnym razie bramka zapomina przywrócenie bez ruchu kursora i zakłada clip od razu. Core, `InputPolicy`, `PointerStroke` i `web/` bez zmian.
+
+**Pliki.**
+- `src/MediaStation.App/Platform/Input/ClipCursorGate.cs`, `PointerInput.cs`, `InputHub.cs`: poprawka i szwy.
+- `tests/MediaStation.Core.Tests/ClipCursorGateTests.cs` (13 nowych przypadków, fałszywy zegar w `Rig`), `tests/MediaStation.App.Tests/PointerInputTests.cs` (test AC1, ruch do okna, limit, okablowanie huba), `OskWindowCornerClickTests.cs` (prawdziwe okno, `ReopenedSeam`).
+- `tools/check-osk-netflix.ps1`: podkrok `reopen-click-<name>` w kroku 7 i opis kroku.
+- `architecture-mediastation.md` (AD-8, `[ticket 8.20]`), `.memlog.md`, `deferred-work.md` (DW-265 i DW-277 `Update`, nowy DW-284).
+
+**Przegląd (thorough, 4 soczewki, 28 findingów):** high 0, medium 2, low 11, false 11, maybe-false 4. Załatane: test okablowania huba (`medium`), zerowanie zegara odroczenia przy każdej synchronizacji poza hookiem i w `ForceRelease` oraz testy zegara (`low`), opis `eventPoint` w `Apply`, poprawione zdania DW-265 i DW-284. Odroczone (w `deferred` planu): krok 7 przy otwarciu klawiszami może nie osiągnąć `atPark` (medium, nieweryfikowane; rozstrzygnie E2E). Odrzucone z uzasadnieniem w logu: przyciągnięcie kursora po wygaśnięciu (wybrana droga, DW-277), wiersz „róg w odroczeniu” (kombinacja nieosiągalna, składniki pokryte), luki bloku kontroli po już zapisanym Problem, nieświeżość `ClickGate`, limit tylko na zdarzeniach, uwagi o planie (zapisuje je Finalize), test AC1 na stanie z zadania 1.
+
+**Follow-up review: `false`.** Załatany jeden `medium` (okablowanie huba, test tekstu źródła) i zero `high`.
+
+**Weryfikacja (UM760).** `dotnet build MediaStation.slnx -c Release`: 0 ostrzeżeń, 0 błędów. `dotnet test MediaStation.slnx`: kod 0, 3841 zielonych, 0 nieudanych (po łatkach przeglądu). Mutacje A–D oraz dwie mutacje zegara padają. Parser AST `tools/check-osk-netflix.ps1` w `powershell` 5.1 i `pwsh` 7.7: 0 błędów; `check-checks-module.ps1` i `check-run-entries.ps1` w obu powłokach: kod 0. `git diff --stat 106c335 -- web/`: puste. Żywe kontrole (`check-osk-netflix.ps1`, `check-netflix-dpad.ps1`) zostają dla etapu E2E.
+
+**Ryzyka.** (1) Podkrok kroku 7 może przy otwarciu klawiszami nie osiągnąć `atPark` (wpis w `deferred`); ścieżkę pokrywa `dotnet test`. (2) Wciśnięcie przed pokazaniem okna zostaje w DW-284 (Winston, AD-8). (3) Tolerancja ±1 px i limit 100 ms nie są zmierzone na żywo (DW-277). (4) `eventPoint == null` w hooku daje zachowanie sprzed 8.20; hub zawsze podaje punkt.

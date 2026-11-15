@@ -380,7 +380,9 @@ internal sealed unsafe class InputHub : IDisposable
                 var data = *(MSLLHOOKSTRUCT*)(nint)lParam;
                 if (_pointer.Process((uint)wParam, in data) is { } pointer)
                 {
-                    var decision = _target.OnPointer(pointer, _pointer.Clip);
+                    // ClickClip, not Clip: while the first clip of a stretch waits for the restore sync the window is measured and valid, and a press
+                    // outside it must not reach the page (ticket 8.20, AD-8).
+                    var decision = _target.OnPointer(pointer, _pointer.ClickClip);
                     Enqueue(decision.Actions);
 
                     return decision.Swallow ? (LRESULT)1 : PInvoke.CallNextHookEx(_mouseHook, code, wParam, lParam);

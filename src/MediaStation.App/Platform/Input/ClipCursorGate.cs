@@ -51,6 +51,14 @@ internal readonly record struct ClipWindowState(ScreenRectangle Rectangle, bool 
 /// callback (<c>requestSync</c>, a short one-shot timer of the Input thread) and does it on the next call that is not a mouse event; on reopen the clip waits for
 /// that call too, so the restore still comes before <c>ClipCursor</c>. Without <c>requestSync</c>, or when the request fails, the gate acts at once.
 /// </para>
+/// <para>
+/// While the first clip of a stretch waits (ticket 8.20) <see cref="Current"/> stays <c>null</c>, so <see cref="ClickGate"/> is the measured keyboard
+/// rectangle: the click gate of the policy needs a rectangle to swallow a press outside the window, and the press at the park point is the first event
+/// of a reopened keyboard. The wait happens only when the restore will really move the cursor (the point of the mouse event is within 1 px of the park
+/// point and the point it came from lies in the new rectangle) and lasts at most <see cref="RestoreDeferralLimitMs"/>; otherwise the gate forgets the
+/// restore without moving the cursor and clips at once, as when the cursor was moved. A window without a valid measured rectangle has no wait and no
+/// click gate (AD-8, "Ważny prostokąt").
+/// </para>
 /// </summary>
 internal sealed class ClipCursorGate
 {
@@ -74,13 +82,24 @@ internal sealed class ClipCursorGate
     private ScreenPoint? _parkedAt;
     private ScreenPoint? _cameFrom;
 
+    // The keyboard rectangle the clip is waiting with for the restore sync, when a mouse-hook call deferred it (ticket 8.20), and when the wait began.
+    private ScreenRectangle? _deferredGate;
+    private long? _deferredSince;
+
     // A park that a mouse-hook call left for the next call outside the hook (the keyboard rectangle), and whether that sync was already requested.
     private ScreenRectangle? _pendingPark;
     private bool _syncRequested;
     private readonly Func<bool>? _requestSync;
+    private readonly Func<long> _nowMs;
 
     /// <summary>How far from the park point a cursor may be and still count as untouched since the park (a rounding of the position, not a move).</summary>
     private const int RestoreTolerancePx = 1;
+
+    /// <summary>
+    /// The longest a clip waits inside the mouse hook for the restore sync (ticket 8.20): the timer is set to 10 ms and the system rounds it up to about 16 ms,
+    /// so this is a few of its periods and still less than a person takes to react. After it the restore is forgotten without a move and the clip is applied.
+    /// </summary>
+    internal const long RestoreDeferralLimitMs = 100;
 
     internal ClipCursorGate(
         Func<long, ClipWindowState?> measure,
@@ -90,7 +109,8 @@ internal sealed class ClipCursorGate
         Func<ScreenPoint?>? readCursor = null,
         Func<ScreenPoint, bool>? moveCursor = null,
         Func<ScreenRectangle, ScreenPoint?>? parkPointOf = null,
-        Func<bool>? requestSync = null)
+        Func<bool>? requestSync = null,
+        Func<long>? nowMs = null)
     {
         ArgumentNullException.ThrowIfNull(measure);
         ArgumentNullException.ThrowIfNull(readSystemClip);
@@ -104,24 +124,40 @@ internal sealed class ClipCursorGate
         _moveCursor = moveCursor;
         _parkPointOf = parkPointOf;
         _requestSync = requestSync;
+        _nowMs = nowMs ?? (() => Environment.TickCount64);
     }
 
     /// <summary>The current clip rectangle (the window), or <c>null</c> when the cursor is not confined.</summary>
     internal ScreenRectangle? Current { get; private set; }
 
     /// <summary>
+    /// The rectangle the click gate (<see cref="InputPolicy.OnPointer"/>) judges a press against (ticket 8.20): <see cref="Current"/>, or the measured keyboard
+    /// rectangle while the first clip of the stretch waits for the restore sync, when <see cref="Current"/> is still <c>null</c>. Without it the press that
+    /// opens the stretch would pass to the page under a window whose rectangle is valid. It is recomputed by every <see cref="Apply"/> and is <c>null</c>
+    /// when there is no valid measured rectangle.
+    /// </summary>
+    internal ScreenRectangle? ClickGate => Current ?? _deferredGate;
+
+    /// <summary>
     /// Recomputes the clip for a routing row (AD-8). A row without <c>clipHwnd</c> and a foreign window on top release the clip without a measurement;
     /// a <c>GetWindowRect</c> failure releases it and reports; an invalid window (hidden, minimized, empty, off every monitor) releases it without a
     /// report, and when it becomes valid the next call applies the clip. A change of the window rectangle or of the system clip applies the clip again.
+    /// <paramref name="inPointerHook"/> is a call from the <c>WH_MOUSE_LL</c> callback; <paramref name="eventPoint"/> is the point of that mouse event
+    /// (<c>MSLLHOOKSTRUCT.pt</c>, ticket 8.20), which decides whether a restore of the cursor that waits for the sync is still due: the cursor position read
+    /// in the callback is the one before the event. The hub always passes it. A hook call without it does not judge and defers as before 8.20 (the wait is
+    /// still bounded by <see cref="RestoreDeferralLimitMs"/>).
     /// </summary>
-    internal ClipOutcome Apply(InputRouting routing, bool inPointerHook = false)
+    internal ClipOutcome Apply(InputRouting routing, bool inPointerHook = false, ScreenPoint? eventPoint = null)
     {
         ArgumentNullException.ThrowIfNull(routing);
+        _deferredGate = null;
 
         // A call outside the mouse hook is the sync a deferred park or restore asked for (or does its work anyway): a later deferral asks again.
+        // The wait for that sync ends with it, whatever the call then finds (a window that is not valid yet only releases): the next wait measures its own 100 ms.
         if (!inPointerHook)
         {
             _syncRequested = false;
+            _deferredSince = null;
         }
 
         // A new osk row (another epoch) is a new stretch: a rectangle held for the previous one is not this row's keyboard.
@@ -138,6 +174,9 @@ internal sealed class ClipCursorGate
             if (routing.Mode != InputMode.Osk)
             {
                 _oskRectangle = null;
+
+                // A wait for the restore sync ends with the stretch; the next stretch measures its own 100 ms (the park itself is kept, DW-277).
+                _deferredSince = null;
             }
 
             var released = Release();
@@ -190,12 +229,29 @@ internal sealed class ClipCursorGate
         // Inside a mouse event the clip waits for the requested sync, so the restore is not undone by the event and still comes before ClipCursor.
         if (Current is null)
         {
-            if (inPointerHook && _parkedAt is not null && Defer())
+            if (inPointerHook && _parkedAt is not null && CanDefer)
             {
-                return ClipOutcome.Unchanged;
+                // Ticket 8.20: the clip waits only when the restore is going to happen, and not for long. Otherwise the press that opens the stretch would be
+                // judged against no rectangle at all and would pass to the page under a valid window.
+                if (!RestoreStillDue(rectangle, eventPoint) || DeferralExpired())
+                {
+                    ForgetPark();
+                }
+                else if (Defer())
+                {
+                    _deferredSince ??= _nowMs();
+                    _deferredGate = rectangle;
+                    return ClipOutcome.Unchanged;
+                }
+                else
+                {
+                    RestoreCursor(rectangle);
+                }
             }
-
-            RestoreCursor(rectangle);
+            else
+            {
+                RestoreCursor(rectangle);
+            }
         }
 
         if (!_apply(rectangle))
@@ -254,6 +310,8 @@ internal sealed class ClipCursorGate
     internal bool ForceRelease()
     {
         Current = null;
+        _deferredGate = null;
+        _deferredSince = null;
         _oskRectangle = null;
         _expectedSystemClip = null;
         var released = _apply(null);
@@ -267,8 +325,7 @@ internal sealed class ClipCursorGate
     /// </summary>
     private void Park(ScreenRectangle keyboard)
     {
-        _parkedAt = null;
-        _cameFrom = null;
+        ForgetPark();
         if (_readCursor is null || _moveCursor is null || _parkPointOf is null)
         {
             return;
@@ -309,14 +366,10 @@ internal sealed class ClipCursorGate
             return;
         }
 
-        _parkedAt = null;
-        _cameFrom = null;
+        ForgetPark();
         try
         {
-            if (_readCursor?.Invoke() is { } at
-                && Math.Abs(at.X - parked.X) <= RestoreTolerancePx
-                && Math.Abs(at.Y - parked.Y) <= RestoreTolerancePx
-                && keyboard.Contains(origin.X, origin.Y))
+            if (WayBackHolds(_readCursor?.Invoke(), parked, origin, keyboard))
             {
                 _moveCursor?.Invoke(origin);
             }
@@ -327,13 +380,38 @@ internal sealed class ClipCursorGate
         }
     }
 
+    /// <summary>The restore rule in one place: the cursor is still at the park point (within the tolerance) and the point it came from lies in the keyboard rectangle.</summary>
+    private static bool WayBackHolds(ScreenPoint? cursor, ScreenPoint parked, ScreenPoint origin, ScreenRectangle keyboard) =>
+        cursor is { } at
+        && Math.Abs(at.X - parked.X) <= RestoreTolerancePx
+        && Math.Abs(at.Y - parked.Y) <= RestoreTolerancePx
+        && keyboard.Contains(origin.X, origin.Y);
+
+    /// <summary>
+    /// Whether the restore deferred inside the mouse hook will really move the cursor, judged by the point of the event, because the cursor position the
+    /// callback reads is the one before the event (ticket 8.20). A call without the event point does not judge: the restore is due, as it was before.
+    /// </summary>
+    private bool RestoreStillDue(ScreenRectangle keyboard, ScreenPoint? eventPoint) =>
+        eventPoint is null || (_parkedAt is { } parked && _cameFrom is { } origin && WayBackHolds(eventPoint, parked, origin, keyboard));
+
+    /// <summary>The wait for the restore sync has lasted <see cref="RestoreDeferralLimitMs"/> or more: the timer did not come (the Input thread is busy) and the clip must not wait for it.</summary>
+    private bool DeferralExpired() => _deferredSince is { } since && _nowMs() - since >= RestoreDeferralLimitMs;
+
+    /// <summary>Drops the park and the deferral without a move: the decision about the restore is made.</summary>
+    private void ForgetPark()
+    {
+        _parkedAt = null;
+        _cameFrom = null;
+        _deferredSince = null;
+    }
+
     /// <summary>
     /// Asks for a sync outside the mouse hook for a deferred park or restore, once until the next call outside the hook; <c>false</c> (no seam, no cursor
     /// seams, a failed or throwing request) means the caller acts at once.
     /// </summary>
     private bool Defer()
     {
-        if (_requestSync is null || _readCursor is null || _moveCursor is null || _parkPointOf is null)
+        if (_requestSync is not { } requestSync || !CanDefer)
         {
             return false;
         }
@@ -345,7 +423,7 @@ internal sealed class ClipCursorGate
 
         try
         {
-            _syncRequested = _requestSync();
+            _syncRequested = requestSync();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -354,6 +432,9 @@ internal sealed class ClipCursorGate
 
         return _syncRequested;
     }
+
+    /// <summary>Whether the gate has the seams to defer a park or a restore to a sync outside the mouse hook.</summary>
+    private bool CanDefer => _requestSync is not null && _readCursor is not null && _moveCursor is not null && _parkPointOf is not null;
 
     /// <summary>Whether the system holds the clip we applied; an unreadable system clip is not a reason to apply it again.</summary>
     private bool SystemClipUnchanged() => _readSystemClip() is not { } system || system == _expectedSystemClip;

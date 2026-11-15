@@ -70,7 +70,8 @@ internal sealed class PointerInput
         global::System.Func<ScreenPoint?>? readCursor = null,
         global::System.Func<ScreenPoint, bool>? moveCursor = null,
         global::System.Func<ScreenRectangle, ScreenPoint?>? parkPointOf = null,
-        global::System.Func<bool>? requestSync = null)
+        global::System.Func<bool>? requestSync = null,
+        global::System.Func<long>? nowMs = null)
     {
         _clock = clock;
         _routing = routing;
@@ -86,11 +87,19 @@ internal sealed class PointerInput
             readCursor ?? ReadCursor,
             moveCursor ?? MoveCursor,
             parkPointOf ?? ParkPointOf,
-            requestSync);
+            requestSync,
+            nowMs);
     }
 
     /// <summary>The current clip rectangle, or <c>null</c> when the cursor is not confined.</summary>
     internal ScreenRectangle? Clip => _clipGate.Current;
+
+    /// <summary>
+    /// The rectangle the click gate of the policy is given (<see cref="ClipCursorGate.ClickGate"/>, ticket 8.20): <see cref="Clip"/>, or the measured keyboard
+    /// rectangle while the first clip of the stretch waits for the restore sync. The cursor is still clipped to nothing then, but the window is valid, so a
+    /// press outside it is swallowed (AD-8).
+    /// </summary>
+    internal ScreenRectangle? ClickClip => _clipGate.ClickGate;
 
     /// <summary>
     /// One <c>WH_MOUSE_LL</c> event of the hook callback (the fields of <c>MSLLHOOKSTRUCT</c> as scalars, so the sequence runs without a hook):
@@ -119,7 +128,7 @@ internal sealed class PointerInput
             return null;
         }
 
-        SyncClip(routing, inPointerHook: true);
+        SyncClip(routing, inPointerHook: true, new ScreenPoint(x, y));
         return stroke;
     }
 
@@ -201,15 +210,16 @@ internal sealed class PointerInput
 
     /// <summary>
     /// The recomputation from inside the <c>WH_MOUSE_LL</c> callback (<paramref name="inPointerHook"/>): the gate does not move the cursor there and leaves the
-    /// park or the restore to the sync it requests.
+    /// park or the restore to the sync it requests. <paramref name="eventPoint"/> is the point of the mouse event (<c>MSLLHOOKSTRUCT.pt</c>): the cursor position
+    /// read in the callback is the one before the event.
     /// </summary>
-    internal void SyncClip(InputRouting routing, bool inPointerHook)
+    internal void SyncClip(InputRouting routing, bool inPointerHook, ScreenPoint? eventPoint = null)
     {
         // The code of this call's failure only: a code left by an earlier event must not label a later report.
         _clipErrorCode = null;
         try
         {
-            if (_clipGate.Apply(routing, inPointerHook) == ClipOutcome.Failed)
+            if (_clipGate.Apply(routing, inPointerHook, eventPoint) == ClipOutcome.Failed)
             {
                 _report(InputHubOperations.ClipCursor, _clipErrorCode);
             }
