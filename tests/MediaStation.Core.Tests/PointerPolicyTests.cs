@@ -137,6 +137,75 @@ public class PointerPolicyTests
     }
 
     [Fact]
+    public void A_press_inside_the_clip_rectangle_but_outside_the_window_shape_is_swallowed_with_its_release()
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+        var corner = Stroke(PointerMessage.ButtonDown, x: 99, y: 0, button: PointerButton.Left) with { LandsOnWindow = false };
+
+        AssertSwallowed(policy.OnPointer(corner, Clip));
+
+        // The release follows its press even though the release is not asked about the window.
+        AssertSwallowed(policy.OnPointer(Stroke(PointerMessage.ButtonUp, x: 99, y: 0, button: PointerButton.Left), Clip));
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonUp, x: 99, y: 0, button: PointerButton.Left), Clip));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public void A_press_inside_the_clip_rectangle_that_lands_on_the_window_or_has_no_answer_is_passed(bool? landsOnWindow)
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonDown, x: 99, y: 0, button: PointerButton.Left) with { LandsOnWindow = landsOnWindow }, Clip));
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonUp, x: 99, y: 0, button: PointerButton.Left), Clip));
+    }
+
+    [Theory]
+    [InlineData(InputMode.Shell, null)]
+    [InlineData(InputMode.App, AppType.Web)]
+    [InlineData(InputMode.App, AppType.Moonlight)]
+    public void An_answer_that_the_point_is_outside_the_window_swallows_nothing_outside_the_osk_mode(InputMode mode, AppType? appType)
+    {
+        var (policy, _) = Create(mode, appType, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonDown, x: 99, y: 0, button: PointerButton.Left) with { LandsOnWindow = false }, Clip));
+    }
+
+    [Fact]
+    public void An_answer_that_the_point_is_outside_the_window_swallows_nothing_when_the_clip_is_released()
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonDown, x: 99, y: 0, button: PointerButton.Left) with { LandsOnWindow = false }, clip: null));
+    }
+
+    [Fact]
+    public void Our_own_injected_press_passes_even_when_it_lands_outside_the_window_shape()
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+        var own = Stroke(PointerMessage.ButtonDown, x: 99, y: 0, button: PointerButton.Left, injected: true, extraInfo: InjectionMarker.MediaStation) with { LandsOnWindow = false };
+
+        AssertPassed(policy.OnPointer(own, Clip));
+    }
+
+    [Fact]
+    public void An_answer_that_the_point_is_on_the_window_does_not_rescue_a_click_outside_the_clip_rectangle()
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertSwallowed(policy.OnPointer(Stroke(PointerMessage.ButtonDown, x: 100, y: 50, button: PointerButton.Left) with { LandsOnWindow = true }, Clip));
+    }
+
+    [Fact]
+    public void Movement_and_wheel_are_passed_in_a_corner_outside_the_window_shape()
+    {
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.Move, x: 99, y: 0) with { LandsOnWindow = false }, Clip));
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.Wheel, x: 99, y: 0, wheelDelta: 120) with { LandsOnWindow = false }, Clip));
+    }
+
+    [Fact]
     public void Movement_and_wheel_are_passed_even_outside_the_clip_rectangle()
     {
         var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);

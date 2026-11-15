@@ -9,6 +9,7 @@ namespace MediaStation.App.Tests;
 /// Ticket 8.6 (AD-9, "Wskaźnik"): the hit test of the real keyboard window. The key under a point is the key of the layer that is drawn or of the open variants
 /// row; a point in the gap between keys is no key. The window is created, given its handle and shown parked off every screen, as the harness of the chrome does.
 /// </summary>
+[Collection("ForegroundHarness")]
 public class OskWindowHitTestTests
 {
     private static OskKey Letter(string letter) =>
