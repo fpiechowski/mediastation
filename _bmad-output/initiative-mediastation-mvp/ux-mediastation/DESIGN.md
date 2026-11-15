@@ -3,7 +3,7 @@ name: MediaStation
 description: Ciemny 10-foot UI na TV 1920×1080 w kanonie Google TV / Apple TV — kafelki aplikacji, wiersz „Do oceny”, biały fokus widoczny z kanapy.
 status: final
 created: 2026-10-16
-updated: 2026-11-11
+updated: 2026-11-15
 sources:
   - ../brief-mediastation/brief-mediastation.md
   - ../brief-mediastation/addendum.md
@@ -239,6 +239,10 @@ components:
     icon: error
     label: 'Nie odpowiada'
     note: 'Bez koloru błędu — ikona + tekst.'
+  chip-unavailable:
+    icon: block
+    label: 'Niedostępne'
+    note: 'Typ aplikacji bez hosta w tej wersji (8.17, 2026-11-15 (auto)). Nie awaria: inna ikona niż chip-failed, bez koloru błędu.'
   state-dot:
     size: 10px
     radius: '{rounded.full}'
@@ -508,6 +512,9 @@ Obrys fokusu przyjmuje promień elementu (`outline-offset: 0`) — w shellu i w 
 | Background | `pause` „Wstrzymane” — wyłącznie typ `web` (Netflix) / `volume_off` „Wyciszony” — Moonlight (sesja żyje, nie jest wstrzymana) i aplikacje natywne (`native`, np. Plex). AD-5 pauzuje przy wyjściu tylko `web`; natywna aplikacja gra dalej wyciszona i zminimalizowana | `{components.state-dot}` + „W tle · <tytuł>, wstrzymane” (`web`, tytuł z `contentTitle`, epic-netflix-dpad): jedna linia, wielokropek ucina tylko tytuł, a „W tle · ” i „, wstrzymane” są zawsze widoczne; „W tle · wstrzymane”, gdy tytuł treści nie jest znany albo został skasowany; „W tle · wyciszony” (Moonlight, `native`) |
 | Stopping | `close` „Zamykam…” | — |
 | Failed | `error` „Nie odpowiada” | „Coś się zacięło. Wciśnij OK” |
+| Unavailable | `block` „Niedostępne” | „Jeszcze nie w tej wersji” |
+
+Unavailable (8.17, 2026-11-15 (auto)): ta wersja nie ma hosta dla typu aplikacji; zachowanie: `EXPERIENCE.md` → State Patterns → Unavailable. Etykieta w rodzaju nijakim, jak „Wstrzymane”. Linia nie mówi „Wciśnij OK”, bo OK nic tu nie zmieni, a słowo „jeszcze” mówi, że to nie awaria. Ikona `block` ma inny kształt niż `error` (koło z „!”), więc z 3 m stanów nie da się pomylić. Ikona `info` odpada, bo „i” i „!” w kole 22px z kanapy wyglądają tak samo, a zegar odpada, bo kojarzy się ze startem („Chwilka…”).
 
 **Stany przycisku aktualizacji**. Przycisk istnieje tylko przy `update.available` (EXPERIENCE.md → Przycisk aktualizacji).
 

@@ -2,7 +2,7 @@
 name: MediaStation
 status: final
 created: 2026-10-16
-updated: 2026-11-11
+updated: 2026-11-15
 sources:
   - ../brief-mediastation/brief-mediastation.md
   - ../brief-mediastation/addendum.md
@@ -84,7 +84,7 @@ Behawioralne. Wygląd: `DESIGN.md` → Components (te same nazwy komponentów).
 | Komponent | Zachowanie |
 |---|---|
 | **Focus ring** | Dokładnie jeden fokus na ekranie. Kafelek: `{components.focus-ring}`. Małe kontrolki (button, klawisz OSK, pozycja AppMenu, zakładka): `{components.focus-pill}`. Netflix: `{components.focus-ring-injected}` rysowany przez PageRuntime (bez skali, promień elementu). W trybie `osk` pole Netflixa dostaje `{components.input-active}`, a jedyny fokus stoi na klawiszu OSK. W Plexie i UI Moonlighta pole zachowuje własny styl aplikacji (świadomy wyjątek, patrz Accessibility Floor). Nigdy nie znika podczas nawigacji |
-| **Tile** | OK: NotRunning → start leniwy (Starting → Foreground); Background → przywróć na pierwszy plan; Failed → AppMenu z fokusem na „Uruchom ponownie”; Starting → brak akcji. Long-press OK → AppMenu. Plex: MediaStation tylko go uruchamia i przywraca (`back=home`) |
+| **Tile** | OK: NotRunning → start leniwy (Starting → Foreground; typ bez hosta w tej wersji → Unavailable); Background → przywróć na pierwszy plan; Failed → AppMenu z fokusem na „Uruchom ponownie”; Starting i Unavailable → brak akcji. Long-press OK → AppMenu. Plex: MediaStation tylko go uruchamia i przywraca (`back=home`) |
 | **Chip** | Tylko odczyt stanu aplikacji (snapshot view-modelu, AD-16); nie fokusowalny. Treść wg `DESIGN.md` → Components → Stany kafelka |
 | **State dot** | Tylko odczyt; zawsze z tekstem „W tle · …”; nie fokusowalny |
 | **Tab** | Lewo/Prawo w rzędzie zakładek. Zakładka aktywuje się, gdy dostaje fokus. Dół → zapamiętany element tej zakładki (albo nic, gdy zakładka ma tylko Empty state). Kropka `{components.tab-running-dot}` = aplikacja z tej zakładki działa w tle |
@@ -93,7 +93,7 @@ Behawioralne. Wygląd: `DESIGN.md` → Components (te same nazwy komponentów).
 | **QR** | Nigdy nie dostaje fokusu; payload: minimalny URL wyszukiwarki filmweb.pl z tytułem, bez zewnętrznego skracacza (AD-12). Otwarte: test skanu z 3 m na prawdziwym TV dwoma telefonami — w story „Do oceny” |
 | **Button** | OK = akcja. Bez long-press |
 | **OSK** | Patrz Interaction Primitives → OSK. Znaki trafiają od razu do aplikacji: w Netflixie przez CDP `Input.insertText`, w Plexie, UI Moonlighta i polach MediaStation przez `SendInput` Unicode (AD-9); tekst nie trafia do view-modelu |
-| **AppMenu** | Otwiera się nad kafelkiem; Góra/Dół między pozycjami; OK wykonuje; Back zamyka i wraca na kafelek. Dostępne dla aplikacji uruchomionej lub Failed; na NotRunning long-press nic nie robi. Przy Failed otwiera się z fokusem na „Uruchom ponownie”, w pozostałych stanach z fokusem na pierwszej pozycji |
+| **AppMenu** | Otwiera się nad kafelkiem; Góra/Dół między pozycjami; OK wykonuje; Back zamyka i wraca na kafelek. Dostępne dla aplikacji uruchomionej lub Failed; na NotRunning i Unavailable long-press nic nie robi. Przy Failed otwiera się z fokusem na „Uruchom ponownie”, w pozostałych stanach z fokusem na pierwszej pozycji |
 | **Empty state** | Jedno zdanie w pasie kafelków; nie fokusowalny — fokus zostaje na zakładce, Dół nic nie robi |
 | **Logo** | Dekoracja, bez fokusu |
 | **Avatar + powitanie** | Dekoracja, bez fokusu i bez logiki kont |
@@ -114,6 +114,14 @@ Chip + linia stanu: copy, ikony i wygląd ma jedno źródło — `DESIGN.md` →
 | Background | Aplikacja schowana i wyciszona (Netflix: pause → mute → minimize; Moonlight: mute → minimize, sesja żyje; natywne, np. Plex: mute → minimize, aplikacja gra dalej wyciszona); kropka na zakładce. OK przywraca; Netflix stoi na pauzie, OK wznawia (nigdy autowznowienie) |
 | Stopping | Fokus zostaje na kafelku |
 | Failed | Ikona + tekst, bez koloru błędu. OK → AppMenu z fokusem na „Uruchom ponownie”; wyjście z Failed tylko przez AppMenu. Failed także przy niezgodnej wersji major protokołu |
+| Unavailable | Typ aplikacji, dla którego ta wersja nie ma hosta (dziś `moonlight` bez dev harnessu i `native`; oba hosty buduje epic-moonlight-native). To nie awaria i nie Failed: inny chip, a linia nie mówi „Wciśnij OK”. Kafelek wchodzi w ten stan od razu po OK na NotRunning. OK i long-press nic nie robią, AppMenu się nie otwiera, bo nie ma czego restartować ani zamykać; fokus zostaje na kafelku i schodzi z niego zwykłą nawigacją. Bez kropki na zakładce. Trwa do restartu MediaStation (stan nietrwały, AD-10) |
+
+**Unavailable** (8.17, DW-36, DW-266; 2026-11-15 (auto)). Na odbiorze epic-osk (S30, ran on UM760) kafelek PC bez hosta wyglądał jak awaria („Nie odpowiada”, „Coś się zacięło. Wciśnij OK”), a „Zamknij” z AppMenu trzymał „Zamykam…” ok. 45 s. Rozstrzygnięcia:
+- **Kafelek zostaje na ekranie głównym.** Autor skonfigurował go w `apps.json`; ukryty kafelek zniknąłby bez śladu, a zakładka Game zostałaby pusta. Przed pierwszym OK wygląda jak NotRunning.
+- **Wejście.** OK na kafelku NotRunning bez hosta pokazuje Unavailable od razu: „Uruchamiam…” najwyżej przez jeden krok pętli, bez Foreground i bez zmiany trybu (zostaje `shell`). Chip i linia: `DESIGN.md` → Stany kafelka.
+- **Wyjście.** Unavailable to stan spoczynku z wyjaśnieniem, a nie blokada. Eliza po prostu idzie fokusem dalej i nic jej nie trzyma. Stan znika dopiero po restarcie MediaStation, np. po aktualizacji. Wersja z hostem startuje wtedy kafelek normalnie, a bez hosta kafelek znów wygląda jak NotRunning do pierwszego OK.
+- **Bez „Zamykam…”.** Stopping nie występuje, bo nie ma procesu. Intents `RestartApp` i `CloseApp`, które mimo to dotrą do Orchestratora dla aplikacji w Unavailable (test, AppMenu otwarte jeszcze w Starting), kończą się w jednym kroku pętli: `CloseApp` → NotRunning, `RestartApp` → nowa próba → Unavailable.
+- **Odrzucone.** Failed z innym powodem: chip „Nie odpowiada” i „Wciśnij OK” obiecują naprawę, której nie ma, a „Uruchom ponownie” nic by nie dał. Powrót od razu do NotRunning: kafelek nic nie mówi, więc Eliza wciska OK w kółko. Ukrycie kafelka. Chip „Wkrótce” z zegarem: myli się ze Starting („Chwilka…”). Stan widoczny już od zimnego startu: lepiej uprzedza, ale wymaga, żeby snapshot znał dostępność typu przed pierwszą komendą, czyli zmiany szerszej niż ten bug.
 
 ### Awarie w trakcie użycia
 
@@ -369,6 +377,7 @@ DW-198, 2026-11-11 (auto). Uwaga użytkownika z odbioru epiki 12 (UM760, 2026-11
 | Komunikat po rollbacku | Snapshot musi nieść informację o rollbacku z wersją, która nie wystartowała (np. `update.rolledBack{ version }`), przekazaną przez `--supervise` przy starcie poprzedniej wersji. **Do dopisania w AD-17** | AD-17 |
 | OK na kafelku Failed | Shell otwiera AppMenu z fokusem na „Uruchom ponownie”; stan otwartego AppMenu trzyma Shell jako efemeryczny stan nawigacji, bez Intentu `OpenAppMenu`. Pozycje menu → Intents `RestartApp` i `CloseApp`. Home w trybie `shell` dociera do Shell jako Action i zamyka nakładkę | AD-8, AD-10, AD-16 |
 | Foreground → Failed | Orchestrator sam pokazuje Home, fokus na kafelku Failed przez `focusRequest{appId, seq}` (R7) | AD-10, AD-15, AD-16 |
+| Kafelek Unavailable (8.17, 2026-11-15 (auto)) | Snapshot odróżnia Unavailable od NotRunning i Failed: Shell rysuje inny chip i inną linię, a OK i long-press nic na nim nie robią. Rekomendacja UX: osobna wartość `AppLifecycleState`. Powód w `Failed` kazałby Shellowi rozgałęziać każdą regułę Failed (OK → AppMenu, R7, wpis `warn` przy wejściu w Failed z AD-14). Wejście w Unavailable nie jest awarią. Bez `StopApp` i bez Stopping; `CloseApp` → NotRunning, a `RestartApp` → Unavailable w jednym kroku pętli. Reprezentację w kontrakcie i przejścia rozstrzyga architektura | AD-4, AD-10, AD-14, AD-16 |
 | Przełączenie z zewnątrz (Alt+Tab) | Na shell: aplikacja z pierwszego planu przechodzi w tło jak po Home, tryb `shell`, fokus shella bez zmian (bez `focusRequest`). Na okno aplikacji w Background: aktywacja jak po OK na kafelku, bez autowznowienia. Obce okno: bez zmiany trybu, stanu i dźwięku; działa tylko Home z pilota. OSK zamykana przed przełączeniem na shell albo aplikację (U2/DW-44, 2026-10-27) | AD-5, AD-8, AD-15 |
 | Fokus startowy | Zimny start, restart, wybudzenie → `focusRequest{default, seq}` (Video, pierwszy kafelek; bez kafelków Video pierwszy kafelek pierwszej niepustej zakładki); UI stosuje każde nowe `seq` raz (R7, L31) | AD-10, AD-16 |
 | Zerwane CDP | Bez UI; D-pad niebuforowany; po `cdpReconnectTimeout` (30 s) → Failed (R8) | AD-7, AD-10, AD-11 |
