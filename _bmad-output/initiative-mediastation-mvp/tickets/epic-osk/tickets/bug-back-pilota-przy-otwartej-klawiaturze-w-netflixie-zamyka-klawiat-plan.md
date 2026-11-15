@@ -272,3 +272,20 @@ Status: `built`. Przegląd `thorough` (cztery soczewki: Blind Hunter, Edge Case 
 **`followup_review_recommended: true`.** Dwa wpisy `medium` zostały załatane. Niezweryfikowane ryzyko: poprawka przeglądu w `Close-OskByBack` (`check-netflix-dpad/steps-11-search.ps1`) i `Assert-NoShellAfterBack` (`check-osk-netflix.ps1`) szukają `ShowShell` i `foreground>background` po zamknięciu liczonym porządkowo w logu przebiegu; biegły tylko testy parsera i `check-run-entries`, żywo dopiero w etapie E2E.
 
 **Ryzyka resztkowe.** Przyczyna B11 (kod przycisku Back pilota, hipoteza (a)) zostaje do odbioru UM760 (DW-285 `Update`); gałąź `source=remote` na żywo nie biegnie, bo kontrola wstrzykuje `source=keyboard`, pokrywa ją `InputHubOskBackTests`. Dwa testy `ForegroundTextSinkNotepadTests` wolniejsze pod obciążeniem (przebieg równoległy z `MediaStation.Core.Tests`).
+
+## E2E checks
+
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series). HEAD `311e3175a7b4590da26d3fb42fce4e006e75467d`. Czas: 2026-11-15 ok. 13:25-13:35 (czas lokalny). Sesja E2E 8.21, próba 1.
+
+Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` kod 0.
+
+| Scenariusz | Co dowodzi | Polecenie | Wynik | Dowód |
+|---|---|---|---|---|
+| S1 | AC5: `oskClosed` z `action`, brak `ShowShell` po Back, Home `exit`/`home`, `oskWindowActivated` 0 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | could-not-run | kod 2, `VERDICT not applicable: ...\MediaStation\profiles\netflix is in use; close its browser and retry`; skrypt nie wystartował żadnego kroku |
+| S2 | AC5: `check-netflix-dpad.ps1` kroki 1-17 (`Close-OskByBack` z `action back` i brakiem shella) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | could-not-run | kod 2, ten sam komunikat, żaden krok nie biegł |
+| S3 | gałąź `source=remote` na żywo | nie biegnie z założenia (kontrola wstrzykuje `source=keyboard`) | not-applicable | pokrywa ją `InputHubOskBackTests` (AC1) i odbiór UM760 (DW-285) |
+| S4 | kontrola pauzy | nie biegnie (DW-166, DW-230; bez zmian `web/`) | not-applicable | `git diff --stat 742907b -- web/` puste |
+
+Przyczyna S1/S2 (spoza zmiany): proces `msedge.exe` PID 54464 (start 2026-11-15 11:43:03, `--user-data-dir=...\MediaStation\profiles\netflix --remote-debugging-port=9224`) z dziećmi trzyma profil `netflix`; jego proces rodzica (PID 30652) już nie istnieje, nie ma procesu `MediaStation.exe`. Wygląda na osierocony Edge po wcześniejszej sesji odbioru (domysł). Nie zamykałem go: to okno konta użytkownika i decyzja Ticket lead; po jego zamknięciu wystarczy powtórzyć oba polecenia.
+
+E2E verdict: could-not-run
