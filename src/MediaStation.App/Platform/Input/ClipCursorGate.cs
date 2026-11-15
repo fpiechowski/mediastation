@@ -190,6 +190,13 @@ internal sealed class ClipCursorGate
         // The clip engages only with the cursor already inside the narrowed rectangle; an engaged clip follows the window without the check.
         if (Current is null && !CursorInside(clip, inPointerHook, eventPoint))
         {
+            // A release that failed earlier is tried again here: the clip it left in the system would hold the cursor in a rectangle this gate no longer tracks.
+            var retried = _releasePending ? Release() : ClipOutcome.Unchanged;
+            if (retried != ClipOutcome.Unchanged)
+            {
+                return retried;
+            }
+
             return forgotten ? ClipOutcome.Changed : ClipOutcome.Unchanged;
         }
 

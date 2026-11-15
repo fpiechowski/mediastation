@@ -108,6 +108,7 @@ public class PointerInputTests
         var decision = PolicyOver(rig.Routing).OnPointer(stroke, rig.Pointer.ClickClip);
         Assert.True(decision.Swallow);
     }
+
     [Theory]
     [InlineData(500, 500)]
     [InlineData(150, 2)]
@@ -218,6 +219,7 @@ public class PointerInputTests
         Assert.NotNull(down);
         Assert.False(policy.OnPointer(down, rig.Pointer.ClickClip).Swallow);
     }
+
     [Fact]
     public void The_hub_hands_the_click_gate_rectangle_not_the_clip_to_the_policy()
     {

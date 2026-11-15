@@ -114,6 +114,7 @@ public class OskWindowCornerClickTests
             return (downDecision.Swallow, upDecision.Swallow);
         }
     }
+
     /// <summary>The window rectangle in physical pixels, the same measurement the clip uses.</summary>
     private static ScreenRectangle Rectangle(OskWindow window)
     {
@@ -248,6 +249,7 @@ public class OskWindowCornerClickTests
             Assert.True(key.Click(keyX, keyY) is (false, false), $"The click on the {keyName} ({keyX},{keyY}) after the keyboard opened must reach the keyboard window.");
         });
     }
+
     [Fact]
     public void A_window_without_a_region_is_its_rectangle_so_a_click_in_the_corner_passes_to_it()
     {

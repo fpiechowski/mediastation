@@ -1214,7 +1214,7 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
     expect(win.document.adoptedStyleSheets).toHaveLength(2);
   });
 
-  it('pointer blocked: arkusz kursora i arkusz najechania włączone od startu', () => {
+  it('pointer blocked: the cursor sheet and the hover sheet are on from the start', () => {
     const win = withSheets(fakeWindow());
     start({ ...config, pointer: 'blocked' }, win, { netflix: driver() });
 
@@ -1222,7 +1222,7 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
     expect(hoverHeld(win)).toBe(true);
   });
 
-  it('otwarcie OSK trzyma arkusz najechania mimo ruchu, a kursor może się pokazać (ticket 8.23)', () => {
+  it('opening the keyboard holds the hover sheet through a move, and the cursor may show (ticket 8.23)', () => {
     const win = withSheets(fakeWindow());
     const runtime = start({ ...config, pointer: 'blocked' }, win, { netflix: driver() })!;
     moveBy(win, 1);
@@ -1234,7 +1234,7 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
     expect(hoverHeld(win)).toBe(true);
   });
 
-  it.each(['osk', 'action', 'back', 'pagehide'])('osk{false} (%s) po otwarciu: kursor ukryty, najechanie gaszone, pierwszy zaufany ruch tylko ustawia punkt', (how) => {
+  it.each(['osk', 'action', 'back', 'pagehide'])('osk{false} (%s) after the open: the cursor is hidden, the hover held off, the first trusted move only sets the reference point', (how) => {
     const win = withSheets(fakeWindow());
     const runtime = start({ ...config, pointer: 'blocked' }, win, { netflix: driver() })!;
     moveBy(win, 1);
@@ -1258,7 +1258,7 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
     expect(hoverHeld(win)).toBe(false);
   });
 
-  it('action i back bez otwartej OSK nie ruszają arkuszy', () => {
+  it('action and back without an open keyboard leave the sheets alone', () => {
     const win = withSheets(fakeWindow());
     const runtime = start({ ...config, pointer: 'blocked' }, win, { netflix: driver() })!;
     moveBy(win, 1);
@@ -1272,7 +1272,7 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
     expect(hoverHeld(win)).toBe(false);
   });
 
-  it('pointer allowed: osk{true} i osk{false} nie tworzą arkuszy i są bezpieczne', () => {
+  it('pointer allowed: osk{true} and osk{false} create no sheets and are safe', () => {
     const win = withSheets(fakeWindow());
     const runtime = start({ ...config, pointer: 'allowed' }, win, { netflix: driver() })!;
 
@@ -1283,13 +1283,14 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
     expect(win.document.adoptedStyleSheets).toEqual([]);
   });
 
-  it('brak CSSStyleSheet: osk{true} i osk{false} są bezpieczne', () => {
+  it('no CSSStyleSheet: osk{true} and osk{false} are safe', () => {
     const win = fakeWindow();
     const runtime = start({ ...config, pointer: 'blocked' }, win, { netflix: driver() })!;
 
     expect(runtime.deliver(oskMessage('a', true))).toBe('handled');
     expect(runtime.deliver(oskMessage('b', false))).toBe('handled');
   });
+
   it('pointer allowed: bez arkusza i bez nasłuchu', () => {
     const win = withSheets(fakeWindow());
     start({ ...config, pointer: 'allowed' }, win, { netflix: driver() });

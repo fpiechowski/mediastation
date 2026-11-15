@@ -103,7 +103,8 @@
          keyboard closed, two trusted relative moves on the card (+4, -4 px) wake the page and then a 1 px move every 700 ms for at most 4 s must open the preview
          (`preview-control`: `wakeSeen`, `hovered`, `previewOpen`), or the detector is blind; `wakeSeen false` means the sheet swallows the trusted mouse, and the
          run is `blocked` for the ticket (it does not soften the rule). Where the cursor is on the page comes from a calibration with the page's `mousemove` at the
-         control point, since the check does not know the CSS origin.      8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex, the marker is nowhere in the app log or the evidence, and the typed text cannot be
+         control point, since the check does not know the CSS origin.
+      8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex, the marker is nowhere in the app log or the evidence, and the typed text cannot be
          replayed from the app log (ticket 8.13, retro F25; Get-OskShowLeaks of the module): inside every show (`oskOpened` to `oskClosed` of its showId) there
          is no `action` entry of a panel key (up, down, left, right, ok, back; Home and Keyboard stay), no `kind` or `phase` in `oskActionApplied`, no other entry
          with a panel `kind` or a raw key code (`vk`, `usage`), and no keyboard entry with a field outside its list. As diagnostic evidence only, the text that
@@ -1021,7 +1022,7 @@ try {
     # leaves between the rectangle and the clip: that is the side of the rounded window, so the clip does not engage and nothing moves the cursor (`cursor-band`:
     # drift 0). Then an injected absolute move to the middle of the window engages it in the same event, again without a move (`cursor-engage`: drift 0 and a clip
     # drawn in by 1..max px). The strip is empty for a window without a measurable region (inset 0), where the left edge is inside the clip: then the band is not a
-    # problem, and `cursor-engage` still holds.
+    # problem, but `cursor-engage` asks for the inset of 1..max px of the plan (AC2) and reports that window as a problem to look at.
     $panel = Invoke-PerMonitor { Get-PanelPoints }
     $rect = $panel.rect
     $bandMaxInset = Get-MaxClipInset -PanelWidth $panel.width
@@ -1044,8 +1045,6 @@ try {
     # (AD-8, "Narozniki", DW-288): the rectangle reaches the corners that the rounded region leaves out, where the cursor is
     # over the page underneath and a thumbnail under the window would start its hover preview; the inset is the smallest that puts the corner pixels of the
     # clip in the region, so at most the radius in px (22 of the 1696 of the panel).
-    $clip = Get-SystemClip
-    $clipRect = $clip
     $clip = Get-SystemClip
     $clipRect = $clip
     $maxInset = Get-MaxClipInset -PanelWidth $panel.width
@@ -1124,7 +1123,9 @@ try {
     if (-not (Wait-For -Seconds 3 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore | Where-Object { $_.data.deleted -eq $true }).Count -ge 1 })) { Problem 'cursor: a click on "Usun" did not delete' }
     Assert-Field -Expected $Marker -Step 'cursor-delete'
 
-    # 4.5 A click really outside the window, with the clip lifted by "another process", is swallowed by the click gate (the window rectangle, with or without the clip,\n    # ticket 8.23) and the clip does not come back while the cursor stands outside; it engages again when the cursor returns into the window (clip-reengage). The point is just
+    # 4.5 A click really outside the window, with the clip lifted by "another process", is swallowed by the click gate (the window rectangle, with or without the clip,
+    # ticket 8.23) and the clip does not come back while the cursor stands outside; it engages again when the cursor returns into the window (`clip-reengage`).
+    # The point is just
     # above the panel, where the page of a search with no match has nothing to click; a click that got through would blur the field.
     $aboveAt = @{ x = $rect.Left + [int]($panel.width * 0.5); y = $rect.Top - 20 }
     $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
@@ -2016,7 +2017,8 @@ try {
             if ($control.previewOpen -ne $true) { Problem 'preview-control: the preview detector saw no preview over a card' }
             Move-CursorTo -X $parkX -Y $parkY
             Start-Sleep -Milliseconds 500
-        }    }
+        }
+    }
     if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBeforeCursorRounds) { Problem '7: the keyboard window reported an activation during the cursor rounds' }
 }
 catch {

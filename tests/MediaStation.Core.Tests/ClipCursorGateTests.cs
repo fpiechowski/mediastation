@@ -336,6 +336,7 @@ public class ClipCursorGateTests
         Assert.Equal(Rect, rig.Gate.Current);
         Assert.Equal(Rect, rig.Gate.ClickGate);
     }
+
     // ── Degenerate rectangle (DW-22) ──────────────────────────────────────────
 
     /// <summary>Left, top, right, bottom, visible, minimized, on a monitor: a window that is not a clip (the rows are named by their first column).</summary>
@@ -966,6 +967,27 @@ public class ClipCursorGateTests
 
         Assert.Equal(ClipOutcome.Failed, outcome);
         Assert.Equal(new ScreenPoint(60, 120), rig.Cursor);
+    }
+
+    [Fact]
+    public void A_release_that_failed_is_tried_again_by_the_next_osk_call_even_when_the_cursor_is_outside_the_window()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+        rig.ReleaseSucceeds = false;
+        Assert.Equal(ClipOutcome.Failed, rig.Close(Web()));
+
+        // The keyboard comes back while the cursor stands outside it: the clip it left in the system is released, not kept.
+        rig.ReleaseSucceeds = true;
+        rig.Cursor = new ScreenPoint(500, 500);
+        rig.Events.Clear();
+        var outcome = rig.Gate.Apply(Osk(epoch: 3));
+
+        Assert.Equal(ClipOutcome.Changed, outcome);
+        Assert.Equal(["read", "release"], rig.Events);
+        Assert.Equal(Screen, rig.SystemClip);
+        Assert.Null(rig.Gate.Current);
+        Assert.Equal(Rect, rig.Gate.ClickGate);
     }
 
     [Fact]
