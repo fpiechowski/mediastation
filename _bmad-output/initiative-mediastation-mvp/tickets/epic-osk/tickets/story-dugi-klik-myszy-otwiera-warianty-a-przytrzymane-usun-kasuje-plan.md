@@ -218,6 +218,28 @@ Kontrole biegły po jednym razie, nie było wyłączonych kroków znanych jako c
 
 E2E verdict: pass
 
+### Attempt 2
+
+Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series; sprawdzone komendą z AGENTS.md). HEAD: `9b121dcea7d66a7a5f46a8bde439540e4b8eacda` (po łatkach przeglądu w `src/` i krokach 4.7c i 4c). Czas: 2026-11-15, 05:49-05:59 (czas lokalny). Aplikacja zbudowana z HEAD (`dotnet publish`, kod 0); start potwierdził `msg=start` z `data.version` = `1.0.0+9b121dcea7d66a7a5f46a8bde439540e4b8eacda`.
+
+| Scenariusz | Co dowodzi | Komenda | Wynik | Dowód |
+|---|---|---|---|---|
+| Publikacja | aplikacja buduje się z HEAD | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass (kod 0) | `publish\MediaStation.exe` |
+| `check-osk-netflix.ps1` | AC 1-4 na prawdziwym oknie OSK nad polem Netflixa | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | pass (kod 0, `VERDICT PASS`) | `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\osk-netflix-evidence-20261115-045006` (`measurements.jsonl`) |
+| `cursor-long-click` | długi klik na `a` otwiera rząd wariantów, nic nie wpisane | krok 4.7 | pass: 1 wpis, 1 `hold`, `focusChanged` [true], `typed` [false], długość pola 4 | `osk-cursor-long-click.png` obejrzany: rząd wariantów (`ą`) nad klawiaturą, pole `zqzq` bez nowej litery |
+| `cursor-hold-done` | „Gotowe” trzymane myszą nie zamyka OSK | krok 4.7 | pass: `oskClosed` 0, `open` true, `closeRequested` 0, 0 wpisów | `measurements.jsonl` |
+| `cursor-hold-delete` | mysz trzymana na „Usuń” kasuje serię (granica górna 4) | krok 4.7c | pass: 8 → 5 (3 skasowane, 3 wpisy `hold`), `prefix` true, po sekundzie nadal 5 | `measurements.jsonl` |
+| `ok-hold-delete` | OK trzymane na „Usuń” w `osk` kasuje serię | krok 4c | pass: 8 → 5 (3 wpisy), `prefix` true, po sekundzie 5 | `osk-ok-hold-delete.png` obejrzany: „Usuń” podświetlone, pole `zqzq1` |
+| `end-log` | log bez aktywacji okna OSK | koniec kontroli | pass: 660 linii, `oskWindowActivated` 0; ostrzeżenia: tylko `appIconMissing` x1 | `measurements.jsonl` |
+| `end-replay` | log nie ujawnia klawiszy, liter ani pól | koniec kontroli | pass: 11 pokazań, 0 wpisów klawiszy panelu, 0 `oskActionApplied` z `kind`/`phase`, 0 innych z kodem klawisza, 0 pól poza listą, `replayHoldsMarker` false | `measurements.jsonl` |
+| `check-netflix-dpad.ps1` | kroki 1-17 pilota na Netflixie, bez regresji | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | pass (kod 0, `VERDICT PASS`); krok 15 „nie dotyczy” (brak `-EpisodePrompts`, opcja kontroli) | `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\netflix-dpad-evidence-20261115-045329` |
+| `check-netflix-pause.ps1` | — | — | nie biegnie (DW-166, DW-230) | decyzja z briefu |
+| Żyroskop pilota i pad na żywo | — | — | nie dotyczy: brak fizycznego wejścia; pokrywają testy jednostkowe, odbiór epiki na UM760 | — |
+
+Każda kontrola biegła raz, bez wyłączonych kroków. Nic nie zmieniono w kodzie, testach ani skryptach.
+
+E2E verdict: pass
+
 ## Independent review
 
 Sesja „Review 8.16”, 2026-11-15, `bmad-review` (pełny przegląd: soczewki adversarial, edge-case-hunter z `claims` = ten plan, verification-gap) na diffie `master...ticket/8.16-dugi-klik-myszy-otwiera-warianty-a-przytrzymane-usun-kasuje-2` (HEAD `3a7f765`). Maszyna: UM760 (MEDIASTATION / F7BSI / EliteMini Series; komenda z AGENTS.md). Sekcji „Review Triage Log” nie brano za dobrą monetę; ryzyka z „Auto Run Result” były w `also_consider`. AD-8/AD-9 Winstona nie otwierano ponownie.
