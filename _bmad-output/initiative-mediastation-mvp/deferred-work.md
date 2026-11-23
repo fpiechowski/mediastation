@@ -3031,3 +3031,21 @@ severity: low
 reason: Cały `dotnet test` dał 3926 z 3930 i 1 porażkę; trzy pełne powtórzenia: 1 przebieg zielony, 2 z tą samą porażką; sam test w grupie `ForegroundTextSinkNotepadTests` na gałęzi i na `master`: po 3 przebiegi, każdy z 1 porażką i 4 sukcesami. Diff 8.25 nie dotyka `ForegroundTextSink`, a dev 8.25 miał 3930 z 3930, więc test zależy od stanu środowiska (fokus okna, wersja Notatnika), nie od zmiany. Nie blokował scalenia.
 owner: bmad-build (stabilizacja testu) albo odbiór UM760
 status: open
+
+### DW-302: W jednym z dwóch przebiegów `tools/check-osk-netflix.ps1` strona dostała `keydown`, gdy klawiatura ekranowa przyjmowała klawisze (kroki 1b i 3); powtórka bez problemu.
+origin: odbiór UM760 epic-osk runda 3, wiersz C1, 2026-11-23 (HEAD 5e46b99), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-osk-netflix.ps1` (kroki `1b bare` i `3 type`), granica klawiatury ekranowej i strony Netflixa (tłumienie klawiszy w trybie `osk`)
+source_spec: epic-osk, Done when 1 i 2 (klawisze idą tylko do klawiatury), AD-13
+severity: low
+reason: Pierwszy przebieg C1 (folder `osk-netflix-evidence-20261123-190533`, exit 1): `[1b] bare: the page saw a keydown while the keyboard without a field took the keys` (po 25 akcjach panelu, 19:05:57.887) i `[3] type: the page saw a keydown while the keyboard took the keys` (po czterech literach, 19:06:06.367). Powtórka (`-191636`, exit 0, `VERDICT PASS`) bez problemu. Pozostałe pomiary w obu przebiegach zielone (dryf kursora 0, rogi, prywatność). Niestały, 1 z 2 przebiegów; porównaj z DW-126 i DW-150 (strony `keydown` w kontroli D-pada, także niestałe). Nie zdiagnozowano.
+owner: bmad-build (powtórzenia kontroli, sprawdzić tłumienie klawiszy przy szybkich wstrzyknięciach) albo odbiór UM760
+status: open
+
+### DW-303: Back z pilota G20S Pro dociera do aplikacji jako `source=remote`, a plany odbioru i AD-13 zakładają `source=keyboard` (tylko Home i Klawiatura jako HID `remote`).
+origin: odbiór UM760 epic-osk runda 3, wiersz C13, 2026-11-23 (HEAD 5e46b99), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `epic-osk-um760-acceptance-3.md` (legenda i reguły: „Back, strzałki i OK pilota docierają jako `source=keyboard`”), architektura AD-13
+source_spec: epic-osk, DW-285, AD-13
+severity: low
+reason: W logu z odbioru: `action` `kind=back` `phase=press` `source=remote` o 19:33:19.470, gdy użytkownik zamknął Backiem pilota panel tytułu w Netflixie (poza klawiaturą). Założenie planu, że Back pilota nie da się odróżnić od klawiatury w logu, jest więc nieprawdziwe dla zamknięcia panelu; w trybie `osk` Back nie zostawia wpisu `action`, więc przy zamknięciu klawiatury źródło dalej znane tylko z odpowiedzi użytkownika (C11, C12). Wpływ: kontrola „ręka w pilocie w trakcie wstrzyknięć” może używać `source=remote` dla Backa; plan i AD-13 do korekty.
+owner: bmad-architecture (AD-13) i bmad-agent-po (plany odbioru)
+status: open
