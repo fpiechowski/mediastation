@@ -49,6 +49,8 @@ voice = ""
 #   "auto"   the agent narrates and drives the app with injected keys; the user presses only what proves their
 #            device, guided by a hint without countdown, and confirms each feature;
 #   "legacy" the user makes every press, after their "start" and a countdown.
+# This is the style of an interactive acceptance. A run asks first whether the user wants it or a quick one
+# (they test alone from a written list); a quick plan carries `mode: quick` in its own frontmatter.
 mode = "auto"
 
 # The app's actions as keys for `press` in auto mode, ACTION=KEY (names from `acceptance.py press --help`),

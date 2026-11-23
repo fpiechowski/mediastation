@@ -1366,11 +1366,21 @@ def row_problems(cells: list[str]) -> list[str]:
     return problems
 
 
+def is_quick(lines: list[str]) -> bool:
+    return (front_value(lines, "mode") or "").lower() == "quick"
+
+
 def scenario_table(lines: list[str], plan: Path) -> Table | None:
     # The scenarios table is the first `#` table with at least five columns; preparation and results tables have three.
+    # A quick plan's points table is the last such table above the results, since a quick pass may be appended
+    # under an interactive plan whose scenarios table stays where it was.
     results = results_table(lines, plan)
-    return next((table for table in find_tables(lines)
-                 if table.header and table.header[0] == "#" and len(table.header) >= 5 and table.start != results.start), None)
+    tables = [table for table in find_tables(lines)
+              if table.header and table.header[0] == "#" and len(table.header) >= 5 and table.start != results.start]
+    if is_quick(lines):
+        above = [table for table in tables if table.start < results.start]
+        return above[-1] if above else None
+    return tables[0] if tables else None
 
 
 def cmd_next(args: argparse.Namespace) -> tuple[int, dict]:
@@ -1380,13 +1390,17 @@ def cmd_next(args: argparse.Namespace) -> tuple[int, dict]:
     empty = [cells[0] for _, cells in table.rows if len(cells) < 2 or not cells[1]]
     upcoming = empty[0] if empty else None
     scenarios = scenario_table(lines, plan)
+    quick = is_quick(lines)
     problems: list[str] = []
     row: dict | list | None = None
     if scenarios is None:
-        problems.append("no scenarios table (first column '#', five or more columns)")
+        problems.append("no points table (first column '#', five or more columns) above the results table" if quick
+                        else "no scenarios table (first column '#', five or more columns)")
     else:
         header = scenarios.header
-        if len(header) < 7:
+        if quick:
+            pass  # A quick plan's points carry no Actor or Assertion: the user tests and judges them alone.
+        elif len(header) < 7:
             problems.append(f"the scenarios table has {len(header)} columns, without Actor and Assertion: derive both at each announcement")
         else:
             for _, cells in scenarios.rows:
@@ -1401,9 +1415,10 @@ def cmd_next(args: argparse.Namespace) -> tuple[int, dict]:
     missing_keys = [key for key in PLAN_KEYS if front_value(lines, key) is None]
     if missing_keys:
         problems.append(f"frontmatter lacks {', '.join(missing_keys)}")
+    if scenarios is not None:
         for _, cells in scenarios.rows:
             if cells and cells[0] == upcoming:
-                row = dict(zip(header, cells))
+                row = dict(zip(scenarios.header, cells))
     if row is None and upcoming:
         # A preparation row such as P0 stands for its steps P0.1, P0.2, ...
         steps = [dict(zip(other.header, cells)) for other in find_tables(lines)
@@ -1739,7 +1754,8 @@ def build_parser() -> argparse.ArgumentParser:
     shot.add_argument("--out", required=True, help="PNG path")
     shot.add_argument("--scale", type=float, default=0.5, help="size of the image relative to the screen (default 0.5)")
 
-    nxt = commands.add_parser("next", help="first empty row of the results table")
+    nxt = commands.add_parser("next", help="first empty row of the results table, its scenario row and the plan's problems; "
+                                           "a `mode: quick` plan reads its points table, the last one above the results")
     nxt.add_argument("plan")
 
     fill = commands.add_parser("fill", help="write one row of the results table")

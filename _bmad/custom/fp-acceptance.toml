@@ -21,5 +21,8 @@ persistent_facts = [
   "Run check scripts as `powershell -NoProfile -ExecutionPolicy Bypass -File tools/<script>.ps1`; `check-home-s10.ps1` has `-SelfTest` for P0. If execution policy still blocks: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.",
   "MediaStation started from a terminal does not take the foreground by itself: `focus --pid` it before any press.",
   "Keys from `press` reach MediaStation as `source=keyboard` (the injection carries no device), like the keys `tools/MediaStation.Checks.psm1` sends: a row asserting `data.source=remote`, the remote's Home/Back (HID Consumer), waking UM760 or the G20S Pro's own key repeat stays `user-hardware` in an auto plan.",
+  "Every OK over Netflix (an `agent-input` row) has a precondition asserted just before it, e.g. `pageScreen` `search`, or `pageTextFocus` `active=true` before `OPEN`; an unmet one stops the row (epic-osk retro R5-A6 (1)).",
+  "At the end of a run, after `close`, confirm and record that neither `MediaStation.exe` nor an `msedge.exe` whose command line holds `profiles\\netflix` is still running (R5-A6 (2)).",
+  "Ask the user a question only while the on-screen keyboard is closed and the product is in a neutral state (R5-A6 (3)).",
   "Schema export now runs as the `Category=SchemaExport` test inside `dotnet test` (no unsigned SchemaExport exe), so the unsigned SchemaExport exe no longer blocks `dotnet publish`; the test host (`dotnet test`) is still a fresh unsigned exe, so if Application Control blocks it the build fails loudly. Plain `dotnet publish` was verified on UM760 in ticket 4.1; the old `SkipWebBuild` + manual copy workaround is only the fallback if the test host is blocked (DW-28).",
 ]

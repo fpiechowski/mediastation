@@ -21,5 +21,10 @@
   {"query": "Set up an automated acceptance test suite that runs the shell scenarios in CI.", "should_trigger": false},
   {"query": "Zrób odbiór epic-osk jako automatyczną prezentację: ty pokazujesz funkcje na żywo i opowiadasz, ja tylko patrzę i potwierdzam.", "should_trigger": true},
   {"query": "Run the acceptance of epic-netflix-dpad in legacy mode, with the countdown, I want to press everything myself.", "should_trigger": true},
-  {"query": "Record a narrated screencast of the home screen for the README.", "should_trigger": false}
+  {"query": "Record a narrated screencast of the home screen for the README.", "should_trigger": false},
+  {"query": "zróbmy szybki odbiór epic-osk: napisz mi, co dowiozła, jak ma działać i jak to sprawdzić, przeklikam sam i dam znać", "should_trigger": true},
+  {"query": "Quick acceptance of epic-netflix-dpad please, no live demo: give me the list of what to try with the remote and I'll tell you if it all works.", "should_trigger": true},
+  {"query": "Przeklikałem wszystko z listy odbioru epic-osk, działa poza Q3, klawiatura się nie chowa po Back. Zapisz werdykt.", "should_trigger": true},
+  {"query": "Write release notes for epic-osk: what it delivered, in plain words, for the changelog.", "should_trigger": false},
+  {"query": "napisz instrukcję obsługi pilota do MediaStation dla domowników", "should_trigger": false}
 ]

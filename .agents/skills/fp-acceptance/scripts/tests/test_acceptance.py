@@ -385,6 +385,40 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertFalse(data["captioned"])
 
+    def test_next_returns_the_row_of_a_plan_with_complete_frontmatter(self) -> None:
+        self.plan.write_text(PLAN.replace("status: planned", "machine: UM760\nbase_head: abc1234\ncreated: 2026-10-24\nstatus: planned"),
+                             encoding="utf-8")
+        _, data = run("next", str(self.plan))
+        self.assertEqual(data["row"]["Aktor"], "agent")
+        self.assertFalse([problem for problem in data["problems"] if problem.startswith("frontmatter")])
+
+    def test_quick_pass_appended_under_an_interactive_plan(self) -> None:
+        quick = PLAN.replace("status: planned", "machine: UM760\nbase_head: abc1234\ncreated: 2026-10-24\nstatus: in-progress\nmode: quick")
+        quick += """
+## Szybki odbiór, 2026-10-25, HEAD def5678
+
+| # | Funkcja | Jak powinna działać | Jak przetestować | Done when |
+|---|---|---|---|---|
+| Q1 | Home | wraca do ekranu głównego | naciśnij Home na pilocie | 2 |
+| Q2 | kafelki | fokus przechodzi | strzałka w prawo | 1 |
+
+| # | Wynik | Dowód |
+|---|-------|-------|
+| Q1 | | |
+"""
+        self.plan.write_text(quick, encoding="utf-8")
+        _, data = run("next", str(self.plan))
+        self.assertEqual(data["next"], "Q1")
+        self.assertEqual(data["row"]["Jak przetestować"], "naciśnij Home na pilocie")
+        # The interactive scenarios above (S3's actor, S4's spec) are not this pass's problems.
+        self.assertEqual(data["problems"], ["Q2 has no row in the results table"])
+        result, _ = run("fill", str(self.plan), "Q1", "--result", "fail (2026-10-25, HEAD def5678) user: nie wraca; DW-9",
+                        "--evidence", "user: \"Home nic nie robi\"")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = self.plan.read_text(encoding="utf-8")
+        self.assertIn("| Q1 | fail (2026-10-25, HEAD def5678) user: nie wraca; DW-9 |", text)
+        self.assertIn("| S1 | | |", text)
+
     def test_next_checks_agent_input_rows(self) -> None:
         self.plan.write_text(PLAN.replace("| S3 | cursor | user | stays | — | obserwacja | — |",
                                           "| S3 | tiles | agent-input | focus moves | `--expect msg=action:1` | pass/fail | 2 |"), encoding="utf-8")
