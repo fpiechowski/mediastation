@@ -6,6 +6,7 @@ covers: [CAP-11, CAP-6]
 after: []
 assignee: ""
 risk: medium
+status: dropped
 ---
 
 # „Do oceny”
@@ -44,3 +45,4 @@ Eliza ma powód, żeby woleć MediaStation od VIDAA: ocenia obejrzany tytuł tel
 - Waits on epic-netflix-dpad because: fakty `playback` z `title` serialu, `seriesId`, `lastInSeason`, `position`, `duration`.
 - Decision: fakt `playback` z niepoprawnym `duration` dociera do Orchestratora (kafelek potrzebuje tytułu), a bramkę „`duration` skończona i > 0” z AD-7 trzyma `RatingPolicy` tej epiki (inception epic-netflix-dpad, 2026-10-30).
 - Deferred (2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad): przy refinementie tej epiki rozstrzygnąć DW-98 (sezon w trakcie emisji daje `lastInSeason: true` przy ostatnim dostępnym odcinku, więc pod AD-12 może powstać przedwczesna karta) i DW-99 (zmiana modelu odtwarzacza Netflixa odcina fakty `playback` po cichu, bez śladu w logu). Fakty z `/watch` załadowanego z adresu (DW-135) i pozycję po wybudzeniu naprawiają wpisy 12.4 i 12.5 epic-netflix-stabilization, która buduje się wcześniej.
+- Dropped (2026-11-24, decyzja użytkownika z 2026-11-15, wykonanie Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): epika wyjęta z inicjatywy MVP jako nice-to-have (CAP-11 „Do oceny”, karta z QR do Filmwebu). Nie ma wpisów do zbudowania; epika, Notes i wpisy rejestru (m.in. DW-98, DW-99, DW-134) zostają jako materiał na przyszłą inicjatywę, nic nie jest skasowane. Powód: karta z QR nie jest potrzebna do success signal MVP (Eliza ogląda Netflixa pilotem). Wykonanie `(auto)`: epika zostaje w `tickets.toml`, a `after` na nią w `epic-moonlight-native` usunięte.

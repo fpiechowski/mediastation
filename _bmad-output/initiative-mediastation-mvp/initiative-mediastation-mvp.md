@@ -2,7 +2,7 @@
 type: initiative
 title: "MediaStation MVP"
 parent: none
-covers: [CAP-1, CAP-2, CAP-3, CAP-4, CAP-5, CAP-6, CAP-7, CAP-8, CAP-9, CAP-10, CAP-11, CAP-12]
+covers: [CAP-1, CAP-2, CAP-3, CAP-4, CAP-5, CAP-6, CAP-7, CAP-8, CAP-9, CAP-10, CAP-12]
 after: []
 assignee: ""
 risk: high
@@ -12,7 +12,7 @@ risk: high
 
 ## Description
 
-UM760 pod TV przejmuje rolę TV boxa: pełnoekranowy shell obsługiwany pilotem, Netflix w Edge sterowany D-padem przez CDP, audio focus, OSK, Moonlight i aplikacje natywne oraz „Do oceny” z QR do Filmwebu. Kontrakt jest w specu `spec-mediastation` i jego companions (architecture spine, `EXPERIENCE.md`, `DESIGN.md`, digest spike'a UM760); ta inicjatywa dostarcza CAP-1–CAP-12 w jedenastu epikach, w kolejności z `tickets.toml`.
+UM760 pod TV przejmuje rolę TV boxa: pełnoekranowy shell obsługiwany pilotem, Netflix w Edge sterowany D-padem przez CDP, audio focus, OSK, Moonlight i aplikacje natywne. „Do oceny” z QR do Filmwebu (CAP-11) jest poza MVP od 2026-11-15. Kontrakt jest w specu `spec-mediastation` i jego companions (architecture spine, `EXPERIENCE.md`, `DESIGN.md`, digest spike'a UM760); ta inicjatywa dostarcza CAP-1–CAP-10 i CAP-12 w epikach z `tickets.toml` (po zamknięciu epic-osk zostają `epic-moonlight-native`, `epic-deploy-resilience` i `epic-netflix-player`), w ich kolejności.
 
 ## Outcome
 
@@ -23,7 +23,7 @@ Eliza, nietechniczna codzienna użytkowniczka VIDAA, sama wybiera MediaStation d
 1. Success signal specu: Eliza przez 7 kolejnych seansów z Netflixem sama wybiera MediaStation zamiast VIDAA i przez tydzień ani razu nie prosi autora o pomoc.
 2. Na UM760 przy TV cały wieczór z Netflixem (profil, przeglądanie, wyszukiwanie, odtwarzanie, Back, wyjście) przechodzi D-padem, bez trybu myszy, w co najmniej 1080p.
 3. Home zawsze przywraca ekran główny, także gdy fokus ukradło inne okno, przy zawieszonym UI i przy zerwanym CDP.
-4. Każda capability CAP-1–CAP-12 działa w buildzie zainstalowanym przez `tools/install.ps1` i startującym „at logon” z `--supervise`.
+4. Każda capability CAP-1–CAP-10 i CAP-12 (CAP-11 jest poza MVP) działa w buildzie zainstalowanym przez `tools/install.ps1` i startującym „at logon” z `--supervise`.
 
 ## Boundaries
 
@@ -31,7 +31,6 @@ Granica: capabilities specu, jedna na epikę, poza CAP-4 + CAP-5 (jeden właści
 
 - Touch point: Netflix (serwis, tylko konsumowany przez stronę) — owner: epic-netflix-dpad
 - Touch point: Microsoft Edge / Chrome (przeglądarka evergreen, uruchamiana i sterowana) — owner: epic-browserhost
-- Touch point: wyszukiwarka filmweb.pl (tylko cel URL w QR) — owner: epic-do-oceny
 - Touch point: Moonlight-qt 6.2.0 i host Sunshine/Apollo w LAN (klient uruchamiany z CLI, host konfigurowany) — owner: epic-moonlight-native
 - Touch point: Plex HTPC (uruchamiany przez `Process.Start`) — owner: epic-moonlight-native
 - Touch point: Windows Task Scheduler (zadanie „at logon”) — owner: epic-deploy-resilience
@@ -58,3 +57,5 @@ Granica: capabilities specu, jedna na epikę, poza CAP-4 + CAP-5 (jeden właści
 - Decision: każdy ticket z `risk = "medium"` dostaje pełne lenses review zamiast `quick`; `quick` zostaje dla `low` (retro epiki 1, N4/A12, R5, 2026-10-21).
 - Decision: kanoniczne miejsce wyniku HITL to sekcja `Verification` w planie ticketu, z datą i środowiskiem; commit body tylko streszcza, nie jest źródłem (retro epiki 1, N5/A10, R5, 2026-10-21).
 - Decision (2026-11-11 (auto), Sofia, replan epic-osk po epice 12): nowa epika 13 `epic-netflix-player` (CAP-8, pasek kontrolek odtwarzacza Netflixa, DW-198 i DW-219) jako szkielet po `epic-deploy-resilience`, bez cięcia na wpisy; rekomendacja UX z `8992f66`: po epikach MVP, które jeszcze czekają, z pomiarem, architekturą i refinementem UX w inception. DW-219 wcześniej jako hotfix drivera (AD-13), jeśli DW-134 pokaże nakładkę i przycisk naraz.
+- Decision (2026-11-24, decyzja użytkownika z 2026-11-15; wykonanie `(auto)`, Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): `epic-do-oceny` (CAP-11) wyjęta z MVP jako nice-to-have po zamknięciu epic-osk. Epika, jej Notes i wpisy rejestru zostają jako materiał na przyszłą inicjatywę (`status: dropped` w pliku epiki, wpis w `tickets.toml` zostaje); „Done when” i `covers` poprawione, `after` na nią w epic-moonlight-native usunięte, touch point filmweb.pl skreślony. Spec `spec-mediastation` nadal opisuje CAP-11, bo spec jest źródłem także dla przyszłej inicjatywy.
+- Decision (2026-11-24, decyzja użytkownika; wykonanie Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): epic-osk zamknięta (`status: done`), odbiór rundy 3 przerwany przez użytkownika i przyjęty (`epic-osk-um760-acceptance-3.md`).

@@ -98,14 +98,14 @@ Epik może grupować kilka CAP-N (np. CAP-4 i CAP-5), a ID się przy tym nie zmi
   - **AD:** AD-5, AD-6, AD-7, AD-12
 
 - **CAP-9**: Klawiatura ekranowa (OSK)
-  - **intent:** Gdy trzeba coś wpisać w Netflixie, w Plexie, w UI klienta Moonlight albo w polu MediaStation, pojawia się jedna klawiatura ekranowa MediaStation, obsługiwana D-padem, a opcjonalnie także kursorem pilota. Polskie znaki są dostępne. W Netflixie OSK otwiera się sama na polu tekstowym, a wszędzie indziej przyciskiem Klawiatura.
+  - **intent:** Gdy trzeba coś wpisać w Netflixie, w Plexie, w UI klienta Moonlight albo w polu MediaStation, pojawia się jedna klawiatura ekranowa MediaStation, obsługiwana D-padem, a opcjonalnie także kursorem pilota. Polskie znaki są dostępne. W Netflixie OSK otwiera się sama na polu tekstowym, a przyciskiem Klawiatura otwiera się i zamyka zawsze, także bez pola (R8).
   - **success:**
     - OSK pojawia się automatycznie na `textFocus` w Netflixie i nie zabiera fokusu z pola.
     - Każdy znak od razu trafia do strony i wyniki `/search?q=` się aktualizują. Long OK wstawia polski wariant bez litery bazowej.
-    - Na ekranie jest jeden fokus. Kursor nie wychodzi poza okno OSK.
+    - Na ekranie jest jeden fokus. Kursor, który wszedł do okna OSK, nie wychodzi z niego do zamknięcia OSK; kursor stojący poza oknem przy otwarciu zostaje tam, a klik poza oknem jest połykany.
     - Back zamyka rząd wariantów, a potem OSK. Home zamyka OSK i pokazuje ekran główny.
     - Wpisany tekst nie pojawia się w logach, Intents ani w view-modelu.
-    - Przycisk Klawiatura otwiera OSK nad Plexem i nad UI klienta Moonlight. Znaki trafiają do pola aplikacji, w tym polskie warianty, a fokus systemowy zostaje w aplikacji.
+    - Przycisk Klawiatura otwiera OSK nad Plexem i nad UI klienta Moonlight, także w Netflixie i na ekranie głównym bez pola (znaki bez pola: EXPERIENCE). Znaki trafiają do pola aplikacji, w tym polskie warianty, a fokus systemowy zostaje w aplikacji.
     - Kontrakt przewiduje pola tekstowe w UI MediaStation (`textFocus` z Shell). W MVP takich pól nie ma.
   - **AD:** AD-7, AD-8, AD-9
 

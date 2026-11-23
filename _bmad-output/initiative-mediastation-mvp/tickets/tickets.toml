@@ -112,7 +112,6 @@ after = [
   { epic = 5, needs = "WindowManager i AudioRouter" },
   { epic = 7, needs = "ścieżka pauzy Netflixa dla produktowego sprawdzenia audio" },
   { epic = 8, needs = "wspólny kod polityki pointer w InputHub; okno OSK, TextSink foreground i obsługa Action Keyboard" },
-  { epic = 9, needs = "kolejność ze specu (CAP-11 → CAP-10); wspólne rozszerzenia Orchestratora" },
 ]
 
 [[epic]]
