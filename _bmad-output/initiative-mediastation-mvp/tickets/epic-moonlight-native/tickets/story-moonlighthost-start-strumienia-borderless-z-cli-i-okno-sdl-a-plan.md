@@ -3,7 +3,7 @@ title: 'MoonlightHost: start strumienia borderless z CLI i okno SDL_app'
 type: 'feature'
 ticket: '3'
 created: '2026-11-24'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '1663f1eca192cb7386425f4236acf20f6c0fc6af'
 route: 'full'
 route_source: 'pinned'
@@ -230,6 +230,8 @@ Status: built (2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series; dev sta
 - Nie uruchamiano (etap E2E): `dotnet publish`, `check-moonlight-host.ps1`, `check-moonlight-return.ps1 -MoonlightHost alder -Cycles 2`.
 
 **Odstępstwa od planu.** Walidacja „pełnej ścieżki” wzorcem (Core nie używa `System.IO.Path`, AD-3); seamy hosta `configuredExe` + `programFiles` + `fileExists` zamiast `clientExe` (żeby `clientNotFound` zalogował ścieżkę); `Process.Start`, które rzuca, daje `processStartFailed` z polem `error`.
+
+**Próba 2 (dev, 2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series).** Poprawka z `## E2E checks` (fail: M2 `check-moonlight-host.ps1`): `Get-UnexpectedLogProblems` dostał parametr `-AllowedCommandErrors`, a M2 przekazuje `windowNotFound`, więc warn `commandFailed {errorCode: windowNotFound}` (Orchestrator loguje tak `CommandFailed(WindowNotFound)` hosta, zgodnie z macierzą planu) nie jest już „nieoczekiwany”. Inny `errorCode` i `commandFailed` w M1 nadal są błędem. `-SelfTest` ma trzy nowe przypadki (dozwolony w M2, niedozwolony poza M2, inny kod w M2). Zmieniony tylko `tools/check-moonlight-host.ps1` (src bez zmian, więc bez `dotnet test`). `check-moonlight-host.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1`: exit 0 w `powershell` 5.1 i `pwsh` 7. Kontroli na żywo nie uruchamiano (etap E2E powtórzy). Przeglądu nie powtarzano: zmiana to jedna linia filtra w skrypcie kontroli, a brief ogranicza próbę do poprawki z `## E2E checks`.
 
 **Ryzyka resztkowe.** Patrz `deferred` i rekomendacja wyżej; kontrola na żywo nie była uruchomiona na tej maszynie.
 

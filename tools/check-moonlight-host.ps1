@@ -23,7 +23,7 @@
           `windowTimeout` or `exitedBeforeWindow` and `appStateChanged` `starting>failed`. No `appWindowAttached`, no Moonlight
           process, and MediaStation is alive and still publishes snapshots. Screenshot `m2-failed.png`.
     Each phase starts its own MediaStation and checks its own log run: no warn/error but `appIconMissing` (and, in M2,
-    `moonlightStartFailed`). Evidence (`measurements.jsonl`, screenshots) goes to `logs\moonlight-host-evidence-<ts>`.
+    `moonlightStartFailed` and the `commandFailed` with `errorCode` `windowNotFound` that goes with it). Evidence (`measurements.jsonl`, screenshots) goes to `logs\moonlight-host-evidence-<ts>`.
     Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation or Moonlight already running, no `moonlight`
     entry and no -MoonlightHost, no client). Exit 0 with M1 not applicable is a pass on M2 alone and says so.
 
@@ -151,9 +151,11 @@ function Get-FailureProblems {
     return $problems
 }
 
+# A warn or error is expected when its message is in -Allowed, or when it is a `commandFailed` whose `errorCode` is in
+# -AllowedCommandErrors (M2: the Orchestrator logs the host's CommandFailed(WindowNotFound) as warn `commandFailed`).
 function Get-UnexpectedLogProblems {
-    param([object[]]$Entries, [string[]]$Allowed)
-    return @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $Allowed -notcontains $_.msg } | ForEach-Object { 'unexpected log {0}: {1} {2}' -f $_.level, $_.msg, ($_.data | ConvertTo-Json -Compress -Depth 4) })
+    param([object[]]$Entries, [string[]]$Allowed, [string[]]$AllowedCommandErrors = @())
+    return @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $Allowed -notcontains $_.msg -and -not ($_.msg -eq 'commandFailed' -and $AllowedCommandErrors -contains [string]$_.data.errorCode) } | ForEach-Object { 'unexpected log {0}: {1} {2}' -f $_.level, $_.msg, ($_.data | ConvertTo-Json -Compress -Depth 4) })
 }
 
 if ($SelfTest) {
@@ -204,6 +206,10 @@ if ($SelfTest) {
     Expect 'failure: a window attached' (@(Get-FailureProblems -Entries @($failedEntry, $toFailed, (E 'appWindowAttached' @{ class = 'SDL_app' })) -AppId 'x')) 'appWindowAttached x1'
     Expect 'log: warn outside the allowed' (@(Get-UnexpectedLogProblems -Entries @((E 'boom' @{ a = 1 } 'warn'), (E 'appIconMissing' @{} 'warn')) -Allowed @('appIconMissing'))) 'unexpected log warn: boom'
     Expect 'log: only allowed warns' (@(Get-UnexpectedLogProblems -Entries @((E 'appIconMissing' @{} 'warn')) -Allowed @('appIconMissing')))
+    $windowNotFound = E 'commandFailed' @{ cmdId = 4; errorCode = 'windowNotFound' } 'warn'
+    Expect 'log: windowNotFound command failure allowed in M2' (@(Get-UnexpectedLogProblems -Entries @($windowNotFound) -Allowed @('appIconMissing', 'moonlightStartFailed') -AllowedCommandErrors @('windowNotFound')))
+    Expect 'log: windowNotFound command failure not allowed elsewhere' (@(Get-UnexpectedLogProblems -Entries @($windowNotFound) -Allowed @('appIconMissing'))) 'unexpected log warn: commandFailed'
+    Expect 'log: another command failure in M2' (@(Get-UnexpectedLogProblems -Entries @((E 'commandFailed' @{ cmdId = 4; errorCode = 'unexpected' } 'warn')) -Allowed @('appIconMissing', 'moonlightStartFailed') -AllowedCommandErrors @('windowNotFound'))) 'unexpected log warn: commandFailed'
     if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
     exit 0
@@ -488,7 +494,7 @@ try {
     [void](Save-Evidence -Stage 'm2-failed' -Extra @{ reason = $reason; moonlightGone = $gone; mediaStationAlive = $alive; snapshotsSinceOk = $snapshotsSince })
     $all = @(Get-RunEntries -ProcessId $app.Id)
     Add-Problems (Get-HostLogProblems -Entries $all)
-    Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing', 'moonlightStartFailed'))
+    Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing', 'moonlightStartFailed') -AllowedCommandErrors @('windowNotFound'))
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; m1 = $(if ($m1Reason.Length -gt 0) { "not applicable: $m1Reason" } else { 'run' }); problems = @($problems) })
 }
 catch {
