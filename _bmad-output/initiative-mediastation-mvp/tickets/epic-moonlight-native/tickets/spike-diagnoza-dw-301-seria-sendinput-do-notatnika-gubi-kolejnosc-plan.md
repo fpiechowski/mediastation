@@ -3,7 +3,7 @@ title: 'Diagnoza DW-301: seria SendInput do Notatnika gubi kolejność znaków t
 type: 'bugfix'
 ticket: '8'
 created: '2026-11-24'
-status: 'built'
+status: 'done'
 baseline_revision: '7923629c23b360a9a31e76dee0440f0f2c3c15fb'
 route: 'full'
 route_source: 'pinned'
@@ -218,6 +218,8 @@ Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), Notatnik `Microsoft.Wind
 Porażka "foreground utracony" (DW-310) nie wystąpiła w żadnym przebiegu, więc nie było powtórek.
 
 E2E verdict: pass
+
+Powtórka E2E na końcowym HEAD `4899af7` (po przeglądzie, zmiana tylko w `tests/` i dokumentach; `git diff 7923629 -- src/ tools/ _bmad/custom/` puste), Ticket lead, 2026-11-25, UM760: test-przedmiot sam 20/20, grupa klasy 3/3, pełne `dotnet test` zielone (exit 0); DW-310 nie wystąpiło. DW-301 `done`.
 
 ## Independent review
 
