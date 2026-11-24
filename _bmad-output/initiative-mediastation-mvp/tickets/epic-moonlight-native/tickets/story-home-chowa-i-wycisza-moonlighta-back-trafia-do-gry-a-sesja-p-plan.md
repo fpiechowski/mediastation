@@ -3,7 +3,7 @@ title: 'Home chowa i wycisza Moonlighta, Back trafia do gry, a sesja po powrocie
 type: 'feature'
 ticket: '5'
 created: '2026-11-24'
-status: 'built'
+status: done
 baseline_revision: '14efc6d07b2a047659558079bc7be5582c9ca0b5'
 route: 'full'
 route_source: 'pinned'
