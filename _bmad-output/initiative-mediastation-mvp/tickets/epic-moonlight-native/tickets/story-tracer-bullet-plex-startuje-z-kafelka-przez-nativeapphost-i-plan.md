@@ -3,7 +3,7 @@ title: 'Tracer bullet: Plex startuje z kafelka przez NativeAppHost i znika po za
 type: 'feature'
 ticket: '1'
 created: '2026-11-24'
-status: 'built'
+status: done
 baseline_revision: '8e5de86fde3ca0ef4404ab29ddcded72296ed251'
 route: 'full'
 route_source: 'pinned'
