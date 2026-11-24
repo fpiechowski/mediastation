@@ -211,3 +211,27 @@ Status: built (2026-11-24, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series).
 **Decyzje (auto) z tego dev (do listy odbioru epiki).** Bez nowych poza decyzjami planu (`adopted` tylko w logu do czasu DW-191; adopcja tylko dla ścieżki bezwzględnej; `WM_CLOSE` na dołączonym oknie; własna kontrola `check-native-tracer.ps1`). Dodatkowo: `windowTimeout` i `exitedBeforeWindow` dają `CommandFailed(WindowNotFound)`, reszta `Unexpected` (macierz I/O); `Stop` wraca do `CloseMainWindow`, gdy `hwnd` nieznany albo post się nie udał.
 
 **Ryzyka rezydualne.** (1) Korzeń-launcher kończący się przed oknem (`deferred`). (2) Gałęzie bez przebiegu na żywo w E2E: adopcja `ProbeExisting` z `adopted:true` (Notatnik ma `ExecutablePath` w `WindowsApps`, inny niż `exe`) i kill po limicie; pokrywają je testy jednostkowe. (3) Procesy pomocnicze Plexa po wyjściu korzenia (Design Notes) sprawdza dopiero odbiór epiki z prawdziwym Plexem na UM760. (4) `WindowClose.Post` i `ProcessImagePaths.All` nie mają testu jednostkowego (P/Invoke i WMI); pokrywa je kontrola na żywo.
+
+## E2E checks
+
+Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`). HEAD: `38f61b5e6a9a46899d73b4594c7bf4fa782610b5`. Czas: 2026-11-24 07:13 (czas lokalny maszyny). Przed startem: brak procesów MediaStation i Notatnika.
+
+Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` -- exit 0.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| N1: przed OK brak `appWindowAttached` i procesu Notatnika | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-native-tracer.ps1` | pass | `appWindowAttached 0, Notepad processes 0` |
+| N2 (AC 3): OK na kafelku startuje Notatnik przez `NativeAppHost` | j.w. | pass | jedno `appLaunch`, jedno `appWindowAttached` z `rootPid` 1312 (= pid z `appLaunch`), okno `0x1F0688` „mediastation-native-tracer-5ac4f761235e.txt - Notatnik”, klasa `Notepad`, `adopted: False`; `appStateChanged` notRunning>starting, starting>foreground; okno na pierwszym planie (`True`). Zrzut `n2-foreground.png` obejrzany: okno Notatnika z kartą pliku kontroli (plus karta „Bez tytułu” przywrócona przez Notatnik, nietknięta) |
+| N3: Home wynosi aplikację w tło | j.w. | pass | `appStateChanged` foreground>background, powłoka na pierwszym planie (`True`); `n3-home.png` |
+| N4 (AC 4): „Zamknij” z AppMenu zamyka okno łagodnie | j.w. (long-press OK 900 ms, Down, OK) | pass | `appStateChanged` background>stopping, stopping>notRunning; `appStopped` 1 `graceful: True`; `processExited` 1 `cause: stop`; okno nie istnieje (`IsWindow` false), pid 1312 zniknął, brak procesów Notatnika, brak `processKillTimedOut`; `n4-appmenu.png`, `n4-closed.png` (obejrzany: powłoka z kafelkiem Plex, brak okna Notatnika) |
+| Całość: jedno `appLaunch`, jedno `appWindowAttached`, jedno `processExited`, brak warn/error poza `appIconMissing` | j.w. | pass | `log: appLaunch=1 appWindowAttached=1 processExited=1`; exit 0 |
+
+Skrypt: exit **0**, `PASS`. Dowody: `%LOCALAPPDATA%\MediaStation\logs\native-tracer-evidence-20261124-071326` (`measurements.jsonl`, `n2-foreground.png`, `n3-home.png`, `n4-appmenu.png`, `n4-closed.png`). Po przebiegu: brak procesów MediaStation i Notatnika, prawdziwy `apps.json` przywrócony przez skrypt.
+
+Gałęzie, które nie wystąpiły na żywo (zapis jawny, zgodnie z briefem):
+- Adopcja `ProbeExisting` (`adopted:true`): `ExecutablePath` pakietowego Notatnika leży w `WindowsApps`, nie jest `exe` wpisu, więc nie do pokazania na żywo; pokrywają ją testy jednostkowe `NativeAppHostTests`.
+- Kill po limicie (`processKillTimedOut`): zamknięcie przyszło łagodnie (`graceful: True`); pokrywa to test jednostkowy.
+- Wariant „korzeń-launcher kończy się przed oknem” (`exitedBeforeWindow` mimo okna potomka, pole `deferred`): nie wystąpił -- korzeń Notatnika (pid 1312) żył do `WM_CLOSE`; rozstrzygnie go odbiór epiki z prawdziwym Plexem na UM760.
+- Prawdziwy Plex i jego procesy pomocnicze: poza E2E (odbiór epiki).
+
+E2E verdict: pass
