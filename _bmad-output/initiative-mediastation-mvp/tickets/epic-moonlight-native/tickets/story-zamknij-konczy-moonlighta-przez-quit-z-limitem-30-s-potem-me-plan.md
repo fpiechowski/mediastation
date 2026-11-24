@@ -3,14 +3,14 @@ title: 'Zamknij kończy Moonlighta przez quit z limitem 30 s, potem MediaStation
 type: 'feature'
 ticket: '6'
 created: '2026-11-24'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '927f972f9b47abf079df09b6aff3d03fce50cf3a'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
 review: 'thorough'
 review_source: 'pinned'
-lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
+lenses_ran: [blind-hunter, edge-case-hunter]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -19,7 +19,7 @@ deferred:
   - summary: >-
       `quit` jest uruchamiany z `ProcessStartInfo.WindowStyle = Hidden`, ale przy `UseShellExecute = false` .NET nie przekazuje go do `CreateProcess`, więc okno Qt może mignąć albo zasłonić shell.
     evidence: |-
-      Edge Case Hunter, `MoonlightHost.StartQuit`: WindowStyle działa w .NET tylko z `UseShellExecute = true`, a ten tryb nie pozwala usunąć `MEDIASTATION_*` ze środowiska dziecka. Plan (Design Notes) zakłada, że rozstrzygną M1 (shell na wierzchu 2 s po Zamknij) i M7 (okna drzewa po 3 s); widoczne okno to nowy wpis DW (od DW-307), bez zmiany w tym tickecie.
+      Edge Case Hunter, `MoonlightHost.StartQuit`: WindowStyle działa w .NET tylko z `UseShellExecute = true`, a ten tryb nie pozwala usunąć `MEDIASTATION_*` ze środowiska dziecka. Plan (Design Notes) zakłada, że rozstrzygną M1 (shell na wierzchu 2 s po Zamknij) i M7 (okna drzewa po 3 s); widoczne okno to nowy wpis DW (od DW-307), bez zmiany w tym tickecie. Zapisane jako DW-307 po E2E 10.6 (M7: okno `Qt6120QWindowIcon` widoczne po 3 s).
     location: >-
       src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs (StartQuit)
     severity: medium (unverified)
@@ -141,6 +141,19 @@ Maszyna: **UM760** (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), sesja Dev 2026
   - `[low]` `[reject]` Intent: the live evidence is not in this diff — the E2E stage supplies it (this build runs no E2E, by its brief).
 - Verification-gap lens: no findings.
 
+### 2026-11-24 — Review pass 2 (Dev #2, po E2E podejście 1; przyrostowy diff od d629c32)
+- zakres: poprawka kontroli po porażce M4 (`tools/check-moonlight-host.ps1`: `Stop-MediaStation` po M3, strażnik w `Start-MediaStation`) i wpis DW-307. Produkt bez zmian od `d333efc`, więc soczewki uruchomione tylko dwie (Blind, Edge Case) na samym przyrostowym diffie, bo pełny diff przeszedł 4 soczewki w pass 1; Verification-gap i Intent nie uruchamiane (bez zmiany testów ani intencji).
+- verdicts: 8 findings — high 0, medium 0, low 3, false 0, maybe-false 0; 5 odrzuconych jako zaprojektowane lub poza zakresem (nie `false`, bo fakt prawdziwy, ale bez szkody)
+- findings:
+  - `[low]` `[patch]` Blind: DW-307 opiera się na M7, który uruchamia klienta przez `Start-Process -WindowStyle Hidden`, nie ścieżką produktu — wpis przepisany: M7 obserwuje klienta, wniosek o `StartQuit` oznaczony jako wnioskowanie, ścieżka produktu do sprawdzenia w odbiorze.
+  - `[low]` `[patch]` Edge: DW-307 pisze „małej poprawki w produkcie nie ma”, a sam proponuje małą zmianę (`ShowShell` po `quit`, `SW_HIDE` drzewa) — zdanie usunięte, propozycja nazwana „mała zmiana w hoście”.
+  - `[low]` `[patch]` Blind, Edge: strażnik w `Start-MediaStation` rzuca bez pid — komunikat nazywa teraz pidy.
+  - `[low]` `[reject]` Blind, Edge: strażnik dopasowuje `Get-Process -Name 'MediaStation'`, nie ścieżkę ani pid poprzedniej instancji — kontrola już na starcie kończy się exit 2, gdy działa jakikolwiek `MediaStation` (linia 869), a blokada pojedynczej instancji jest maszynowa, więc obca instancja jest właśnie tym, czego strażnik ma pilnować.
+  - `[low]` `[reject]` Edge: po timeoucie strażnika kolejne fazy abortują łańcuchem — pierwszy `throw` jest pierwszym problemem w wyniku, a zabijanie obcego procesu łamie zasadę kontroli (nie zamykać cudzych procesów).
+  - `[low]` `[reject]` Blind: 15 s to „magiczna liczba” — taka sama skala jak inne `Wait-For` skryptu (10–45 s), zamknięcie okna po `CloseMainWindow` trwa do 8 s.
+  - `[low]` `[reject]` Blind: błędy z zamykania M3 nie są sprawdzane — `Get-HostLogProblems` i `Get-UnexpectedLogProblems` przed stopem objęły całe zamknięcie z `Failed`; zamknięcie aplikacji nie jest przedmiotem M3.
+  - `[low]` `[reject]` Blind: brak asercji regresyjnej, że M4 dostał nowy pid — strażnik rzuca głośno, gdy poprzednia instancja żyje, a przebieg M4 sam jest asercją (trzy przebiegi 18:02, 18:05, 18:13 przeszły).
+
 ## Design Notes
 
 - **Czekanie pełne 30 s mimo błędu `quit` (2026-11-24 (auto)).** Opis ticketu mówi „po limicie klient i tak jest zamykany”, więc błąd `quit` limitu nie skraca. Klient może jeszcze wyjść sam, a odpowiedź hosta mogła dojść przed błędem.
@@ -199,6 +212,20 @@ Status: built. Etap E2E (fp-e2e) i oznaczenie ticketu jako done należą do nast
 **Weryfikacja.** `dotnet build` 0/0; stand-in build 0 błędów; `dotnet test` 4080/4080 (przed i po poprawkach z review); `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w PowerShell 5.1 i 7; `check-moonlight-host.ps1 -SelfTest` exit 0 w obu. Stand-in sprawdzony ręcznie poza produktem. Nie uruchamiano M1/M4–M7 ani żadnej kontroli na żywo (to etap E2E).
 
 **Ryzyka resztkowe.** (1) `WindowStyle.Hidden` może nie ukryć okna Qt (defer wyżej): E2E M1 patrzy na pierwszy plan 2 s po Zamknij, M7 na okna drzewa. (2) Prawdziwy `quit` z żywą sesją nie był jeszcze uruchomiony (host `alder` do sprawdzenia sondą w E2E); stand-in zna tylko zachowanie z planu, nie klienta Moonlight. (3) `stoppingTimeout` krótszy niż 40 s da `TimerElapsed` → `Failed` przy kliencie ignorującym `quit` (Never: bez walidacji).
+
+### Dev #2 po E2E podejście 1 (bmad-build-auto, full), 2026-11-24, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built. E2E (fp-e2e) rusza ponownie po tej sesji; ticket nie jest oznaczony jako done.
+
+**Przyczyna porażki M4 (E2E podejście 1).** Błąd kontroli, nie produktu. Przed 10.6 M3 było ostatnią fazą i jego MediaStation zatrzymywał blok `finally`; M4 dodane w 10.6 startuje nową instancję zaraz po M3 (1,2 s po Zamknij), a poprzednia jeszcze trzymała blokadę pojedynczej instancji, więc nowa kończyła się `instanceRejected` (exit 3), a kontrola miała `No snapshotPublished within 30s`. Poprawka w `tools/check-moonlight-host.ps1`: (1) `Stop-MediaStation` + `$app = $null` na końcu M3, jak po M2; (2) `Start-MediaStation` czeka do 15 s, aż nie będzie procesu `MediaStation`, a gdy jest, rzuca z pidem zamiast milcząco zacząć od odrzuconej instancji (powtarzalny strażnik, na wypadek innej fazy bez stopu).
+
+**Dowód po poprawce (UM760, host `alder:47989` nie odpowiada: `TcpTestSucceeded=False` o 19:02 czasu lokalnego, więc M1 not applicable).** `tools/check-moonlight-host.ps1` trzy razy exit 0 (18:02, 18:05, 18:13 UTC): M4 `quit to processExited 0.1 s, stage [quit], left []` w trzech z trzech (AC 2); M5 35 s / 35,1 s / 35 s, `stage [kill]` (AC 3); M6 30 s, `stage [close]` (AC 4); sprawdzenie skrótów `settings.json` i `apps.json` (AC 5) bez problemu w trzech przebiegach; M7 `alive after 40 s`, okno `Qt6120QWindowIcon visible=True` po 3 s, na koniec brak procesu (AC 6). Foldery dowodów: `moonlight-host-evidence-20261124-180218`, `-180533`, `-181308`. Merge checks: `dotnet build` 0/0, `dotnet test` 4080/4080 (DW-301 nie wystąpił), `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w PowerShell 5.1 i pwsh 7, `check-moonlight-host.ps1 -SelfTest` exit 0 w obu.
+
+**M7: okno klienta.** Okno Qt jest widoczne mimo ukrycia przy starcie. Małej poprawki w ramach tego ticketu nie ma (decyzja (auto), 2026-11-24): zapisane jako DW-307 (`deferred-work.md`), do oceny w odbiorze epiki z prawdziwym hostem (shell na wierzchu po Zamknij).
+
+**Review pass 2.** 8 wierszy: patch 3 (wszystkie `low`: dwa przeredagowania DW-307, pid w komunikacie strażnika), reject 5. Follow-up review recommended: false (0 `high`, 0 `medium`).
+
+**Pliki.** `tools/check-moonlight-host.ps1` (stop po M3, strażnik), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-307), ten plan.
 
 ## E2E checks
 

@@ -841,6 +841,10 @@ function Invoke-RealQuitObservation {
 
 # A fresh MediaStation with the tile; the dev harness variable is on for the whole run (the product must ignore it).
 function Start-MediaStation {
+    # The single-instance lock is released when the previous process is gone; a start before that is rejected (instanceRejected, exit 3).
+    if (-not (Wait-For -Seconds 15 -Condition { @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -eq 0 })) {
+        throw ('MediaStation is still running (pid {0}); a new instance would be rejected.' -f ((Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) -join ','))
+    }
     $env:MEDIASTATION_DEV_HARNESS = '1'
     $started = Start-Process -FilePath $MediaStation -PassThru
     if (-not (Wait-For -Seconds 30 -Condition { $started.Refresh(); $started.MainWindowHandle -ne 0 })) { throw 'MediaStation window did not appear within 30s.' }
@@ -1071,6 +1075,9 @@ try {
     $all = @(Get-RunEntries -ProcessId $app.Id)
     Add-Problems (Get-HostLogProblems -Entries $all)
     Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing') -AllowedCommandErrors @('clientNotFound'))
+    # MediaStation is a single instance: the M3 one must be gone before M4 starts its own (a second one is rejected with instanceRejected, exit 3).
+    Stop-MediaStation -App $app
+    $app = $null
     # M4-M6 (ticket 10.6): Zamknij of a stand-in session, over `quit <host>` with the 30 s limit; no stream host is needed.
     $script:StandInExe = Build-StandIn
     if ($null -ne $script:StandInExe) {
