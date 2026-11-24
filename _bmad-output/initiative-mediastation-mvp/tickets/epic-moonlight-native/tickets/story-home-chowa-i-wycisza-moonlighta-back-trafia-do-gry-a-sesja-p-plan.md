@@ -3,7 +3,7 @@ title: 'Home chowa i wycisza Moonlighta, Back trafia do gry, a sesja po powrocie
 type: 'feature'
 ticket: '5'
 created: '2026-11-24'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '14efc6d07b2a047659558079bc7be5582c9ca0b5'
 route: 'full'
 route_source: 'pinned'
@@ -327,3 +327,33 @@ Uwaga do 3e: Alt (vk 18) pochodzi z odblokowania pierwszego planu przez produkt 
 - Home z pada: brak pada (`GamepadPolicyTests`).
 
 E2E verdict: pass
+### Podejście 3
+
+Podejścia 1–2 skrótowo: 1 (`e86bc8a`) fail, 31 klawiszy w stand-inie (Alt z `SimulateAlt` produktu); 2 (`60948a4`) pass tylko dlatego, że kontrola tolerowała Alt (jeden na Home). Dev #3 zmienił kolejność odblokowania na direct → attach → alt, dodał pole `unlock` do wpisu `windowCommand` i cofnął tolerancję: stand-in ma dostać dokładnie 16 × Escape i nic więcej.
+
+Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), HEAD `cb5e0607c527f4640751473ee7496080ab5bd452`, 2026-11-24, 14:49–15:05 (czas lokalny; `run.log` i `standin-events.jsonl` w UTC, godzinę wcześniej).
+
+Sondy hosta `alder:47989` (`Test-NetConnection`, 100.125.156.59): **14:49:30 → `TcpTestSucceeded False`**; **15:00:52 → `TcpTestSucceeded False`** (11 min później). Obie zawiodły, więc ścieżka `-StandIn`. Przebieg na prawdziwym hoście (AC 2) w tym etapie się nie wydarzył.
+
+| # | Scenariusz | Polecenie | Wynik | Dowód |
+|---|-----------|-----------|-------|-------|
+| 1 | Publikacja z HEAD | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` (14:50) | pass (exit 0) | `...\publish\` |
+| 2 | AC 4: host nieosiągalny | `check-moonlight-return.ps1 -MoonlightHost mediastation-no-such-host.invalid` (14:50:20) | pass: exit 2 | `VERDICT could not run: Sunshine not reachable: mediastation-no-such-host.invalid:47989` |
+| 3 | AC 3: 16 cykli Home/OK/Back ze stand-inem | `check-moonlight-return.ps1 -StandIn` (15:01:54–15:04:14) | **fail** (exit 1, 17 problemów) | `%LOCALAPPDATA%\MediaStation\logs\moonlight-return-20261124-140154\` (`run.log`, `standin\standin-events.jsonl`) |
+| 3a | Pozostałe części przebiegu: Home (log, `IsIconic`, shell na wierzchu) , OK (to samo `hwnd`), Back (`keyInjection`, jeden Escape na cykl), log `appLaunch`=1 `appWindowAttached`=1 `processExited`=0 `warn/error`=0 | j.w. | pass 16/16 | `run.log`: `log: appWindowAttached=1 processExited=0 warnOrError=0 entries=350` |
+| 4 | Zrzut `cycle1-home.png` | obejrzany | pass | kafelek „Return” z plakietką „Wyciszony” i podpisem „W tle · wyciszony”, „Other host” bez stanu |
+| 5 | Regresja Home S10 (shell zawieszony i na wierzchu) | `check-home-s10.ps1 -InjectHome` (15:01:26–15:01:51) | pass (exit 0): shell-hung 4/4, shell-top 4/4 | `OK (shell-hung only; edge, moonlight, desktop not run: DW-75)`; `unlock=direct` ×8 |
+| 5a | Home S10 nad `edge`, `moonlight`, `desktop` | `check-home-s10.ps1` bez `-InjectHome` (14:50, przerwany) | not-applicable | skrypt czeka na fizyczny Home człowieka (beep, 45 s, „no action”); nikt nie naciska, a `-InjectHome` nad obcym oknem odrzuca bramka AD-8 (DW-75). Odbiór na UM760 |
+| 6 | Home nad `native` (ta sama `TakeForeground`) | `check-native-tracer.ps1` (15:04:31) | pass (exit 0) | `PASS`, N1–N4; `unlock=direct` ×4 (ShowShell 2, ActivateWindow 2); dowody `native-tracer-evidence-20261124-140431` |
+| 7 | Pliki po przebiegach | SHA-256 | pass | `settings.json` `AA2BF71F…3256`, `apps.json` `AB69FD61…A69D` jak przed; brak `*.restore-bak`; brak procesów `MediaStation`, `sdl-app-standin`, `notepad` |
+
+**Wartości `unlock`, które wystąpiły** (wpisy `windowCommand` z okna czasowego przebiegu): stand-in: ShowShell `alt` ×15, ShowShell `direct` ×2, ActivateWindow `alt` ×17, **`attach` ×0**; Home S10: ShowShell `direct` ×8; native-tracer: `direct` ×4 (po 2 ShowShell i ActivateWindow).
+
+**Fail: scenariusz 3 (AC 3, stray Alt).**
+- Oczekiwane: stand-in dostaje dokładnie 16 × Escape (vk 27) i żadnego innego klawisza; w logu brak `unlock=alt`.
+- Zaobserwowane (`run.log`): `FAIL: cycle 2 Home: the stand-in got 1 key events, expected none (the product must not send a key to the window it leaves)` dla cykli 2–16; `FAIL: the stand-in got keys other than Escape: [18 ×15]`; `FAIL: the stand-in got 31 key events, expected exactly 16 Escape`. W cyklu 1 Alt nie było (`unlock=direct`). Z logu produktu: ShowShell `unlock=alt` w cyklach 2–16 i ActivateWindow `unlock=alt` ×17; `unlock=attach` nie wystąpiło ani razu. Przykład: `ShowShell {"hwnd":87163982,"unlock":"alt"}` 14:02:17, a w `standin-events.jsonl` `key vk:18` o 14:02:17.18, tuż przed `activate active:false`.
+- Prawdopodobna przyczyna (przypuszczenie): ścieżka „attach” nie wystarcza lub nie jest osiągana, gdy Home trafia w okno, które nadal ma pierwszy plan (kolejne cykle po pierwszym), więc `TakeForeground` spada do Alt i wysyła go do opuszczanej aplikacji (DW-306). Ryzyko nazwane w Auto Run Result, teraz potwierdzone na żywo. Alt przy ActivateWindow (powrót) idzie do shella, nie do stand-ina; sprawdza to odbiór.
+
+**Gałęzie bez przebiegu na żywo (n/a):** prawdziwy host i klient Moonlight (AC 2; host nie odpowiadał w obu sondach); kilka monitorów i TV (jeden monitor, DW-40 best-effort, TV w odbiorze); słyszalny dźwięk gry (stand-in bez audio, brak urządzenia audio; dowodem `audioRuleApplied`); klawisz w prawdziwym kliencie (klient nie loguje klawiszy); Home z pada (`GamepadPolicyTests`); Home S10 nad obcymi oknami (wyżej, 5a).
+
+E2E verdict: fail
