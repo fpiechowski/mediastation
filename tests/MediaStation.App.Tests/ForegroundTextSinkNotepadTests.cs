@@ -150,20 +150,287 @@ public class ForegroundTextSinkNotepadTests
         try
         {
             notepad.AssertOwnDocumentIsActive();
-            sink.TypeText(notepad.Hwnd, "a");
-            sink.TypeText(notepad.Hwnd, "ł");
-            sink.EraseBackward(notepad.Hwnd);
-            sink.TypeText(notepad.Hwnd, "c");
-            sink.TypeText(notepad.Hwnd, "ź");
+            var sinceForeground = notepad.SinceForeground;
+            Burst(sink, notepad.Hwnd);
 
-            Assert.True(WaitFor(() => log.Entries.Count >= 5), $"the sink logged {log.Entries.Count} of 5 entries: {Describe(log)}");
+            // DW-301 (ticket 10.8): a failure names what the control holds (only the text this test typed into its own document), the log of the sink and the time
+            // from the foreground to the first call, so the next failure is a measurement and not a length.
+            var logged = WaitFor(() => log.Entries.Count >= 5);
+            Assert.True(logged, logged ? string.Empty : $"the sink logged {log.Entries.Count} of 5 entries: {Describe(log)}; {FailureContext(notepad, baseline, sinceForeground)}");
+            // A drop is named apart from an order failure: a foregroundMismatch drop is the foreground lost after the take (DW-310), not the order of SendInput.
+            var drops = log.Entries.Count(entry => entry.Msg == "textInsertDropped");
+            Assert.True(drops == 0, drops == 0 ? string.Empty : $"the sink dropped {drops} of 5 entries (foregroundMismatch: the foreground was lost after the take, DW-310): {Describe(log)}; {FailureContext(notepad, baseline, sinceForeground)}");
             Assert.All(log.Entries, entry => Assert.Equal("foregroundTextSent", entry.Msg));
-            Assert.True(WaitFor(() => Appended(notepad.Text(), baseline, "acź")), $"Notepad holds {notepad.Text().Length} characters, not the burst in order");
+            var inOrder = WaitFor(() => Appended(notepad.Text(), baseline, "acź"));
+            Assert.True(inOrder, inOrder ? string.Empty : $"Notepad does not hold the burst in order; {FailureContext(notepad, baseline, sinceForeground)}; the sink logged: {Describe(log)}");
         }
         finally
         {
             RestoreBaseline(sink, notepad, baseline);
         }
+    }
+
+    /// <summary>DW-301 (review of ticket 10.8): the rule of the Alt tap of the take, with no desktop: never the first attempt, at most three taps, never at a Notepad.</summary>
+    [Theory]
+    [InlineData(0, 0, false, false)]
+    [InlineData(1, 0, false, true)]
+    [InlineData(3, 2, false, true)]
+    [InlineData(4, 3, false, false)]
+    [InlineData(50, 3, false, false)]
+    [InlineData(10, 0, false, true)]
+    [InlineData(1, 0, true, false)]
+    [InlineData(2, 1, true, false)]
+    public void The_alt_tap_of_the_take_is_bounded_and_never_goes_to_a_notepad(int attempt, int tapsSoFar, bool foregroundIsNotepad, bool expected) =>
+        Assert.Equal(expected, ForegroundHelper.ShouldTapAlt(attempt, tapsSoFar, foregroundIsNotepad));
+
+    /// <summary>DW-301 (review of ticket 10.8): the classes of the opt-in measurement, with no desktop; <c>wrongOrder</c> is only what no other class explains.</summary>
+    [Theory]
+    [InlineData(true, false, true, 5, 0, 0, true, true, "ok")]
+    [InlineData(true, false, true, 3, 2, 0, true, true, "foregroundLost")]
+    [InlineData(false, false, true, 0, 5, 0, true, true, "foregroundLost")]
+    [InlineData(false, false, true, 3, 1, 1, true, true, "foregroundLost")]
+    [InlineData(false, false, true, 4, 0, 1, true, true, "sendFailed")]
+    [InlineData(false, false, false, 3, 0, 0, true, true, "sinkIncomplete")]
+    [InlineData(true, false, true, 4, 0, 0, true, true, "sinkIncomplete")]
+    [InlineData(false, true, true, 5, 0, 0, true, true, "slowArrival")]
+    [InlineData(false, false, true, 5, 0, 0, false, true, "ownTabLost")]
+    [InlineData(false, false, true, 5, 0, 0, true, false, "foregroundLostAfterSend")]
+    [InlineData(false, false, true, 5, 0, 0, true, true, "wrongOrder")]
+    public void A_burst_of_the_measurement_is_classed_wrong_order_only_when_nothing_else_explains_it(
+        bool arrived, bool arrivedLate, bool logged, int sent, int mismatch, int failed, bool ownActive, bool stillForeground, string expected) =>
+        Assert.Equal(expected, ClassifyBurst(new BurstObservation(arrived, arrivedLate, logged, sent, mismatch, failed, ownActive, stillForeground)));
+
+    /// <summary>The burst of the subject test: five calls, none of them waits for the one before.</summary>
+    private static void Burst(ForegroundTextSink sink, long hwnd)
+    {
+        sink.TypeText(hwnd, "a");
+        sink.TypeText(hwnd, "ł");
+        sink.EraseBackward(hwnd);
+        sink.TypeText(hwnd, "c");
+        sink.TypeText(hwnd, "ź");
+    }
+
+    /// <summary>What a failed burst reports: the text of the own document (the active tab is the test's, or the text is empty and says so), the baseline length and the time since the foreground.</summary>
+    private static string FailureContext(NotepadWindow notepad, string baseline, TimeSpan sinceForegroundAtFirstCall)
+    {
+        try
+        {
+            var active = notepad.IsOwnDocumentActive();
+            var text = notepad.Text();
+            return $"own document active: {active}, text '{text}' ({text.Length} characters, baseline {baseline.Length}), " +
+                $"{sinceForegroundAtFirstCall.TotalMilliseconds:F0} ms from the foreground to the first call, Notepad {notepad.Version}";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or global::System.ComponentModel.Win32Exception or ArgumentException)
+        {
+            return $"the state of the window could not be read ({ex.GetType().Name})";
+        }
+    }
+
+    // ── DW-301 (ticket 10.8): the opt-in measurement ─────────────────────────
+
+    /// <summary>
+    /// The measurement of ticket 10.8 (DW-301): skipped unless <c>MEDIASTATION_DW301_RUNS</c> is set. It repeats the burst of the subject test on this rig,
+    /// one fresh Notepad window per run, and appends one JSON line per run to <c>MEDIASTATION_DW301_OUT</c>. Conditions (all optional): <c>MEDIASTATION_DW301_GAP_MS</c>
+    /// (the sink's least gap, 10), <c>MEDIASTATION_DW301_HOOK</c> (1: a <c>WH_KEYBOARD_LL</c> hook as the <c>InputHub</c> has it), <c>MEDIASTATION_DW301_WARMUP</c>
+    /// (1: one key typed and erased, waiting for each, before the burst), <c>MEDIASTATION_DW301_SETTLE_MS</c> (the wait after the foreground, 500) and
+    /// <c>MEDIASTATION_DW301_SECOND_THREAD</c> (1: a second thread sends <c>KeyInjector.TrySendKey(VK_SHIFT)</c> during the burst, the model of DW-251).
+    /// Run it with the filter of this method only; it changes nothing of the regular run beyond one skipped test.
+    /// </summary>
+    [Fact]
+    public void Dw301_burst_measurement_opt_in()
+    {
+        var runsText = Environment.GetEnvironmentVariable("MEDIASTATION_DW301_RUNS");
+        if (string.IsNullOrWhiteSpace(runsText))
+        {
+            Assert.Skip("The DW-301 measurement runs only with MEDIASTATION_DW301_RUNS set.");
+        }
+
+        SkipWithoutDesktop();
+
+        Assert.True(
+            int.TryParse(runsText, global::System.Globalization.NumberStyles.Integer, global::System.Globalization.CultureInfo.InvariantCulture, out var runs) && runs >= 1,
+            "MEDIASTATION_DW301_RUNS must be a whole number of at least 1");
+        var outFile = Environment.GetEnvironmentVariable("MEDIASTATION_DW301_OUT");
+        Assert.False(string.IsNullOrEmpty(outFile), "MEDIASTATION_DW301_OUT must name the file the measurement writes to");
+        outFile = global::System.IO.Path.GetFullPath(outFile!);
+        global::System.IO.Directory.CreateDirectory(global::System.IO.Path.GetDirectoryName(outFile)!);
+        var gap = TimeSpan.FromMilliseconds(Math.Max(0, EnvInt("MEDIASTATION_DW301_GAP_MS", 10)));
+        var withHook = EnvInt("MEDIASTATION_DW301_HOOK", 0) == 1;
+        var warmup = EnvInt("MEDIASTATION_DW301_WARMUP", 0) == 1;
+        var settle = TimeSpan.FromMilliseconds(Math.Max(0, EnvInt("MEDIASTATION_DW301_SETTLE_MS", 500)));
+        var secondThread = EnvInt("MEDIASTATION_DW301_SECOND_THREAD", 0) == 1;
+        var cell = Environment.GetEnvironmentVariable("MEDIASTATION_DW301_CELL") ?? string.Empty;
+
+        for (var run = 1; run <= runs; run++)
+        {
+            var record = MeasureOneBurst(gap, withHook, warmup, settle, secondThread);
+            record["cell"] = cell;
+            record["run"] = run;
+            record["gapMs"] = gap.TotalMilliseconds;
+            record["hook"] = withHook;
+            record["warmup"] = warmup;
+            record["settleMs"] = settle.TotalMilliseconds;
+            record["secondThread"] = secondThread;
+            var line = global::System.Text.Json.JsonSerializer.Serialize(record);
+            global::System.IO.File.AppendAllText(outFile, line + Environment.NewLine);
+
+            // A second thread that did not stop would tap Shift into the next runs: the cell stops here instead of measuring with it.
+            Assert.False(record.TryGetValue("secondJoined", out var joined) && joined is false, $"run {run}: the second SendInput thread did not stop within 2 s, so the cell stops");
+        }
+    }
+
+    private static int EnvInt(string name, int fallback) =>
+        int.TryParse(Environment.GetEnvironmentVariable(name), global::System.Globalization.NumberStyles.Integer, global::System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : fallback;
+
+    /// <summary>What one burst of the measurement saw, the input of <see cref="ClassifyBurst"/>.</summary>
+    internal readonly record struct BurstObservation(bool Arrived, bool ArrivedLate, bool Logged, int Sent, int Mismatch, int Failed, bool OwnActive, bool StillForeground);
+
+    /// <summary>
+    /// The class of one burst (DW-301), in this order: a drop wins over the text, so a drop the text hides is never <c>ok</c> (<c>foregroundLost</c> for
+    /// <c>foregroundMismatch</c>, <c>sendFailed</c> for any other reason); fewer than five sent entries is <c>sinkIncomplete</c>; the burst in order within 3 s is
+    /// <c>ok</c>, within 10 s <c>slowArrival</c>; the own tab no longer active is <c>ownTabLost</c>; Notepad no longer the foreground is
+    /// <c>foregroundLostAfterSend</c>; only what is left, five sent entries, no drop, the own tab active and Notepad still the foreground, is <c>wrongOrder</c>.
+    /// </summary>
+    internal static string ClassifyBurst(BurstObservation seen) =>
+        seen.Mismatch > 0 ? "foregroundLost"
+        : seen.Failed > 0 ? "sendFailed"
+        : !seen.Logged || seen.Sent < 5 ? "sinkIncomplete"
+        : seen.Arrived ? "ok"
+        : seen.ArrivedLate ? "slowArrival"
+        : !seen.OwnActive ? "ownTabLost"
+        : !seen.StillForeground ? "foregroundLostAfterSend"
+        : "wrongOrder";
+
+    /// <summary>One run: a fresh window, the burst, and the class of the outcome (<see cref="ClassifyBurst"/>), or, when the window could not be prepared, <c>foregroundTakeFailed</c> (Notepad could not be put in the foreground before the burst), <c>ownTabNotActive</c> or <c>noWindow</c>.</summary>
+    private static Dictionary<string, object?> MeasureOneBurst(TimeSpan gap, bool withHook, bool warmup, TimeSpan settle, bool secondThread)
+    {
+        var record = new Dictionary<string, object?>();
+        var log = new RecordingLog();
+        NotepadWindow notepad;
+        try
+        {
+            notepad = NotepadWindow.Open(settle);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            record["class"] = ex.Message.Contains("could not be put in the foreground", StringComparison.OrdinalIgnoreCase) ? "foregroundTakeFailed"
+                : ex.Message.Contains("is not the document of the test", StringComparison.OrdinalIgnoreCase) ? "ownTabNotActive"
+                : "noWindow";
+            record["ok"] = false;
+            record["error"] = ex.Message;
+            return record;
+        }
+
+        KeyHookProbe? hook = null;
+        ForegroundTextSink? sink = null;
+        try
+        {
+            hook = withHook ? new KeyHookProbe(NewPolicy()) : null;
+            sink = NewSink(log, gap);
+            var baseline = notepad.Text();
+            try
+            {
+                if (warmup)
+                {
+                    Step(notepad, () => sink.TypeText(notepad.Hwnd, "w"), delta: 1);
+                    Step(notepad, () => sink.EraseBackward(notepad.Hwnd), delta: -1);
+                }
+
+                var before = log.Entries.Count;
+                notepad.AssertOwnDocumentIsActive();
+                var sinceForeground = notepad.SinceForeground;
+                var stopSecond = new ManualResetEventSlim();
+                Thread? second = null;
+                var secondSent = 0;
+                if (secondThread)
+                {
+                    second = new Thread(() =>
+                    {
+                        while (!stopSecond.IsSet)
+                        {
+                            if (KeyInjector.TrySendKey(0x10))
+                            {
+                                Interlocked.Increment(ref secondSent);
+                            }
+
+                            Thread.Sleep(3);
+                        }
+                    }) { IsBackground = true, Name = "dw301-second-sendinput" };
+                    second.Start();
+                }
+
+                var watch = Stopwatch.StartNew();
+                bool logged;
+                TimeSpan loggedAt;
+                bool arrived;
+                TimeSpan arrivedAt;
+                var secondJoined = true;
+                try
+                {
+                    Burst(sink, notepad.Hwnd);
+                    logged = WaitFor(() => log.Entries.Count >= before + 5, timeout: TimeSpan.FromSeconds(5));
+                    loggedAt = watch.Elapsed;
+                    arrived = WaitFor(() => Appended(notepad.Text(), baseline, "acź"), timeout: TimeSpan.FromSeconds(3));
+                    arrivedAt = watch.Elapsed;
+                }
+                finally
+                {
+                    stopSecond.Set();
+                    secondJoined = second?.Join(TimeSpan.FromSeconds(2)) ?? true;
+                }
+
+                // The state right after the wait, before any longer wait can change it: the own tab and the foreground.
+                var ownActive = notepad.IsOwnDocumentActive();
+                var stillForeground = Win32ForegroundTarget.IsForeground(notepad.Hwnd);
+                var arrivedLate = !arrived && WaitFor(() => Appended(notepad.Text(), baseline, "acź"), timeout: TimeSpan.FromSeconds(7));
+                var entries = log.Entries.Skip(before).ToArray();
+                string Reason(LogEntry entry) => entry.Data is { } data && data.TryGetValue("reason", out var reason) ? reason?.ToString() ?? "?" : "?";
+                string Op(LogEntry entry) => entry.Data is { } data && data.TryGetValue("op", out var op) ? op?.ToString() ?? "?" : "?";
+                var sent = entries.Count(entry => entry.Msg == "foregroundTextSent");
+                var mismatch = entries.Count(entry => entry.Msg == "textInsertDropped" && Reason(entry) == ForegroundTextSink.ForegroundMismatch);
+                var failed = entries.Count(entry => entry.Msg == "textInsertDropped" && Reason(entry) != ForegroundTextSink.ForegroundMismatch);
+                var outcome = ClassifyBurst(new BurstObservation(arrived, arrivedLate, logged, sent, mismatch, failed, ownActive, stillForeground));
+                record["ok"] = outcome == "ok";
+                record["class"] = outcome;
+                record["text"] = notepad.Text();
+                record["ownActive"] = ownActive;
+                record["stillForeground"] = stillForeground;
+                record["secondJoined"] = secondJoined;
+                record["logged"] = logged;
+                record["entries"] = string.Join(",", entries.Select(entry => entry.Msg == "foregroundTextSent" ? "s:" + Op(entry) : "d:" + Reason(entry)));
+                record["foregroundToFirstCallMs"] = Math.Round(sinceForeground.TotalMilliseconds);
+                record["loggedMs"] = Math.Round(loggedAt.TotalMilliseconds);
+                record["arrivedMs"] = Math.Round(arrivedAt.TotalMilliseconds);
+                record["secondSent"] = secondSent;
+            }
+            finally
+            {
+                try
+                {
+                    RestoreBaseline(sink, notepad, baseline);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    // The result of the burst is already recorded: a failed clean-up is a note of its own, never the result.
+                    record["cleanupError"] = ex.Message;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            record["ok"] = false;
+            record["class"] = "error";
+            record["error"] = ex.Message;
+        }
+        finally
+        {
+            record["notepad"] = notepad.Version;
+            sink?.Dispose();
+            hook?.Dispose();
+            notepad.Dispose();
+        }
+
+        return record;
     }
 
     [Fact]
@@ -268,9 +535,9 @@ public class ForegroundTextSinkNotepadTests
         }
     }
 
-    private static ForegroundTextSink NewSink(RecordingLog log)
+    private static ForegroundTextSink NewSink(RecordingLog log, TimeSpan? minGap = null)
     {
-        var sink = new ForegroundTextSink(Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey, log);
+        var sink = new ForegroundTextSink(Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey, log, minGap);
         sink.Start();
         return sink;
     }
@@ -472,6 +739,7 @@ public class ForegroundTextSinkNotepadTests
         private readonly HWND _window;
         private readonly string _stem;
         private readonly string _file;
+        private readonly Stopwatch _sinceForeground = new();
         private bool _disposed;
 
         private NotepadWindow(HWND window, string stem, string file)
@@ -483,7 +751,35 @@ public class ForegroundTextSinkNotepadTests
 
         public unsafe long Hwnd => (long)(nint)_window.Value;
 
-        public static NotepadWindow Open()
+        /// <summary>The time since this window was put in the foreground and settled (DW-301 diagnostics).</summary>
+        public TimeSpan SinceForeground => _sinceForeground.Elapsed;
+
+        /// <summary>The version of Notepad: the folder of its package in the path of the process of the window (DW-301 diagnostics); "unknown" when it cannot be read.</summary>
+        public unsafe string Version
+        {
+            get
+            {
+                try
+                {
+                    uint pid;
+                    if (PInvoke.GetWindowThreadProcessId(_window, &pid) == 0)
+                    {
+                        return "unknown";
+                    }
+
+                    using var process = Process.GetProcessById((int)pid);
+                    var path = process.MainModule?.FileName ?? string.Empty;
+                    var match = global::System.Text.RegularExpressions.Regex.Match(path, @"Microsoft\.WindowsNotepad_([0-9.]+)_");
+                    return match.Success ? match.Groups[1].Value : "unknown";
+                }
+                catch (Exception ex) when (ex is global::System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException or NotSupportedException)
+                {
+                    return "unknown";
+                }
+            }
+        }
+
+        public static NotepadWindow Open(TimeSpan? settle = null)
         {
             var directory = global::System.IO.Path.Combine(global::System.IO.Path.GetTempPath(), "MediaStation.App.Tests");
             global::System.IO.Directory.CreateDirectory(directory);
@@ -521,8 +817,10 @@ public class ForegroundTextSinkNotepadTests
             try
             {
                 Assert.Equal(0, ReadText(window).Length);
-                Assert.True(ForegroundHelper.Take(window, () => { }), "Notepad could not be put in the foreground");
-                Thread.Sleep(500);
+                var taken = ForegroundHelper.Take(window, () => { });
+                Assert.True(taken, taken ? string.Empty : "Notepad could not be put in the foreground; " + ForegroundHelper.Diagnose(window));
+                opened._sinceForeground.Restart();
+                Thread.Sleep(settle ?? TimeSpan.FromMilliseconds(500));
                 opened.AssertOwnDocumentIsActive();
                 return opened;
             }
@@ -793,7 +1091,8 @@ public class ForegroundTextSinkNotepadTests
         public static bool Take(HWND window, global::System.Action whileWaiting)
         {
             var watch = Stopwatch.StartNew();
-            while (watch.Elapsed < Timeout)
+            var taps = 0;
+            for (var attempt = 0; watch.Elapsed < Timeout; attempt++)
             {
                 if (IsForeground(window))
                 {
@@ -807,6 +1106,18 @@ public class ForegroundTextSinkNotepadTests
                 try
                 {
                     PInvoke.ShowWindowAsync(window, SHOW_WINDOW_CMD.SW_SHOW);
+                    // DW-301 (ticket 10.8): when the first attempt did not take the foreground, a tap of Alt (the classic unlock of the foreground lock, one key
+                    // with no character) comes before the next attempts, at most three taps per take. Without it the take failed for 20 s whenever the window of
+                    // another application (an Electron window on UM760) held the foreground, the first time a test process asked (29 of 31 runs of the test alone).
+                    // The tap goes to the window that holds the foreground, read again right before it, and never when that window belongs to a Notepad process
+                    // (a person's or this test's own; best effort: the foreground can still change between that read and the tap).
+                    var now = PInvoke.GetForegroundWindow();
+                    if (ShouldTapAlt(attempt, taps, IsNotepadProcess(now)))
+                    {
+                        TapAlt();
+                        taps++;
+                    }
+
                     PInvoke.SetForegroundWindow(window);
                 }
                 finally
@@ -824,7 +1135,79 @@ public class ForegroundTextSinkNotepadTests
             return IsForeground(window);
         }
 
+        /// <summary>The rule of the Alt tap (DW-301): never on the first attempt, at most three taps per take, never while a Notepad process holds the foreground.</summary>
+        internal static bool ShouldTapAlt(int attempt, int tapsSoFar, bool foregroundIsNotepad) =>
+            attempt >= 1 && tapsSoFar < MaxAltTaps && !foregroundIsNotepad;
+
+        internal const int MaxAltTaps = 3;
+
+        private static unsafe bool IsNotepadProcess(HWND window)
+        {
+            if (window.IsNull)
+            {
+                return false;
+            }
+
+            uint pid;
+            if (PInvoke.GetWindowThreadProcessId(window, &pid) == 0 || pid == 0)
+            {
+                return false;
+            }
+
+            try
+            {
+                using var owner = Process.GetProcessById((int)pid);
+                return string.Equals(owner.ProcessName, "Notepad", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or global::System.ComponentModel.Win32Exception)
+            {
+                // A foreground window that cannot be read is not taken for a Notepad of the person; the take goes on as it did.
+                return false;
+            }
+        }
+
+        /// <summary>One tap of Alt (down and up in one <c>SendInput</c>, with the marker of the application so no hook of it takes it for an Action).</summary>
+        private static unsafe void TapAlt()
+        {
+            INPUT Key(bool up)
+            {
+                var input = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
+                input.Anonymous.ki = new KEYBDINPUT { wVk = VIRTUAL_KEY.VK_MENU, dwFlags = up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : default, dwExtraInfo = (nuint)InjectionMarker.MediaStation };
+                return input;
+            }
+
+            INPUT[] inputs = [Key(false), Key(true)];
+            PInvoke.SendInput(inputs, sizeof(INPUT));
+        }
+
         public static bool Take(nint window, global::System.Action whileWaiting) => Take(new HWND(window), whileWaiting);
+
+        /// <summary>DW-301 (ticket 10.8): who holds the foreground when a take fails (its class and process, never its title) and the state of the window the test wanted.</summary>
+        public static unsafe string Diagnose(HWND window)
+        {
+            var foreground = PInvoke.GetForegroundWindow();
+            var buffer = stackalloc char[256];
+            var classLength = foreground.IsNull ? 0 : PInvoke.GetClassName(foreground, new PWSTR(buffer), 256);
+            var className = classLength > 0 ? new string(buffer, 0, classLength) : string.Empty;
+            uint pid = 0;
+            var thread = foreground.IsNull ? 0u : PInvoke.GetWindowThreadProcessId(foreground, &pid);
+            // Pid 0 is checked first: Process.GetProcessById(0) does not throw on Windows, it returns the Idle process.
+            string process = "none";
+            if (pid != 0)
+            {
+                try
+                {
+                    using var owner = Process.GetProcessById((int)pid);
+                    process = owner.ProcessName;
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or global::System.ComponentModel.Win32Exception)
+                {
+                    process = "gone";
+                }
+            }
+
+            return $"foreground is class '{className}' of process '{process}' (thread {thread}); the target is visible {PInvoke.IsWindowVisible(window)}, minimized {PInvoke.IsIconic(window)}";
+        }
 
         private static unsafe bool IsForeground(HWND window) => Win32ForegroundTarget.IsForeground((long)(nint)window.Value);
 

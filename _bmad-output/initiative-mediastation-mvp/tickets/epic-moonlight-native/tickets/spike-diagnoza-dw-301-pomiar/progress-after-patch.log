@@ -1,0 +1,48 @@
+23:38:51 START M2a
+23:38:57 M2a run 1 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:39:03 M2a run 2 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:39:10 M2a run 3 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:39:16 M2a run 4 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:39:22 M2a run 5 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:39:28 M2a run 6 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:39:34 M2a run 7 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:39:41 M2a run 8 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:39:47 M2a run 9 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:39:53 M2a run 10 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:39:59 M2a run 11 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:40:07 M2a run 12 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:40:13 M2a run 13 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:40:19 M2a run 14 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:40:25 M2a run 15 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:40:31 M2a run 16 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:40:38 M2a run 17 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:40:44 M2a run 18 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:40:50 M2a run 19 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:40:56 M2a run 20 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:41:02 M2a run 21 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:41:08 M2a run 22 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:41:15 M2a run 23 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:41:21 M2a run 24 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:41:27 M2a run 25 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:41:33 M2a run 26 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:41:39 M2a run 27 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:41:46 M2a run 28 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:41:52 M2a run 29 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:41:58 M2a run 30 rc=0 failedTests=0  suma: 1 subject=[zakończone powodzeniem MediaStation.App]
+23:41:58 END M2a
+23:41:58 START M1a
+23:42:17 M1a run 1 rc=0 failedTests=0  suma: 6 subject=[zakończone powodzeniem MediaStation.App]
+23:42:35 M1a run 2 rc=0 failedTests=0  suma: 6 subject=[zakończone powodzeniem MediaStation.App]
+23:42:54 M1a run 3 rc=0 failedTests=0  suma: 6 subject=[zakończone powodzeniem MediaStation.App]
+23:43:12 M1a run 4 rc=0 failedTests=0  suma: 6 subject=[zakończone powodzeniem MediaStation.App]
+23:43:31 M1a run 5 rc=0 failedTests=0  suma: 6 subject=[zakończone powodzeniem MediaStation.App]
+23:43:49 M1a run 6 rc=0 failedTests=0  suma: 6 subject=[zakończone powodzeniem MediaStation.App]
+23:44:08 M1a run 7 rc=0 failedTests=0  suma: 6 subject=[zakończone powodzeniem MediaStation.App]
+23:44:26 M1a run 8 rc=0 failedTests=0  suma: 6 subject=[zakończone powodzeniem MediaStation.App]
+23:44:45 M1a run 9 rc=0 failedTests=0  suma: 6 subject=[zakończone powodzeniem MediaStation.App]
+23:45:03 M1a run 10 rc=0 failedTests=0  suma: 6 subject=[zakończone powodzeniem MediaStation.App]
+23:45:03 END M1a
+23:45:03 START M3a
+23:48:45 M3a lines=50 notOk=0
+23:48:45 END M3a
+23:48:45 ALL DONE
