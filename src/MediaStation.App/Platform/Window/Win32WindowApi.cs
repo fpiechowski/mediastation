@@ -32,11 +32,13 @@ internal sealed class Win32WindowApi : IWindowApi
 
     public bool ShowAsync(long hwnd, WindowShow show)
     {
-        // Minimalizacja to zawsze SW_SHOWMINNOACTIVE: SW_HIDE zdejmuje okno przeglądarki z paska i z widoczności (AD-5).
+        // Minimizing never uses SW_HIDE, which takes a browser window off the taskbar and out of sight (AD-5). The window on top gets
+        // SW_MINIMIZE (it hands the foreground over itself), every other window SW_SHOWMINNOACTIVE.
         var command = show switch
         {
             WindowShow.Restore => SHOW_WINDOW_CMD.SW_RESTORE,
             WindowShow.Show => SHOW_WINDOW_CMD.SW_SHOW,
+            WindowShow.Minimize => SHOW_WINDOW_CMD.SW_MINIMIZE,
             WindowShow.MinimizeNoActivate => SHOW_WINDOW_CMD.SW_SHOWMINNOACTIVE,
             WindowShow.HideOsk => SHOW_WINDOW_CMD.SW_HIDE,
             _ => throw new ArgumentOutOfRangeException(nameof(show)),

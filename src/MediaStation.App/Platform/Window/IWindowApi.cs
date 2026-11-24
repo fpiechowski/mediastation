@@ -11,7 +11,13 @@ internal enum WindowShow
     /// <summary>Pokazanie okna w obecnym rozmiarze (<c>SW_SHOW</c>).</summary>
     Show,
 
-    /// <summary>Minimalizacja bez aktywacji (<c>SW_SHOWMINNOACTIVE</c>); nigdy <c>SW_HIDE</c> (AD-5).</summary>
+    /// <summary>
+    /// Minimizes the window that is on top (<c>SW_MINIMIZE</c>): the window's own thread passes the foreground to the next window in the Z-order,
+    /// with no input event (the handoff, DW-306). Never <c>SW_HIDE</c> (AD-5).
+    /// </summary>
+    Minimize,
+
+    /// <summary>Minimizes every other window without activating it (<c>SW_SHOWMINNOACTIVE</c>); never <c>SW_HIDE</c> (AD-5).</summary>
     MinimizeNoActivate,
 
     /// <summary>

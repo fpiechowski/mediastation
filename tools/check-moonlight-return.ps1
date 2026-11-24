@@ -14,11 +14,15 @@
       Home    an injected Home. In the log, new since the key: `audioRuleApplied {rootPid, muted: true}` as the last rule of the stream's
               root pid, `appStateChanged` foreground>background, `windowCommand` MinimizeWindow and ShowShell, all `completed`. On screen: the
               stream window is `IsIconic` and visible, the shell is on top. Cycle 1 also saves the whole shell as `cycle1-home.png`
-              (the tile has the line "W tle · wyciszony").
+              (the tile has the line "W tle · wyciszony"). Gate G2: exactly one `MinimizeWindow` of the stream window with `show=minimize`
+              (SW_MINIMIZE of the window on top, which hands the foreground over itself) and every `ShowShell` with `unlock` handoff,
+              direct or attach, never alt.
       OK      an injected OK on the tile. New: `appStateChanged` background>foreground, `windowCommand` ActivateWindow with the `hwnd` of
               the attached window, `completed`, and `audioRuleApplied {muted: false}` as the last rule of that root pid. On screen: the same
               `hwnd` is the foreground window, not iconic, covers its whole monitor (GetWindowRect against the monitor rectangle, per-monitor
-              DPI) and stands on the monitor of the shell. One monitor: `info: several monitors not applicable`.
+              DPI) and stands on the monitor of the shell. One monitor: `info: several monitors not applicable`. Gate G3: no
+              `ActivateWindow` of the stream window with `unlock=alt`. The check calls Set-FrontWindow (an Alt to the shell) only when the
+              shell is not on top, and says why in a `Note`, because that Alt would take the product's right to `direct` away.
       Back    an injected Escape (0x1B) while the stream window is on top, with no Set-FrontWindow before it. Within 5 s exactly one new
               `action {kind: back}`, one `backPolicyApplied {policy: key, vk: 27, cmdId}` and a `keyInjection` of that `cmdId`. A second
               later the same `hwnd` is still on top and not iconic, and the app has no new `appStateChanged`. With -StandIn the stand-in
@@ -34,9 +38,9 @@
     MediaStation as the client (`settings.json` `moonlightExe` points at it; the file is copied first and put back in `finally`, or removed
     when there was none). It opens one black borderless window of the class `SDL_app` over the primary monitor and writes `start`, `key`,
     `activate` and `close` events to `standin-events.jsonl`; the check demands one `start` with the stream arguments and exactly -Cycles
-    `key` events with `vk` 27 and nothing else: no key at all on Home, which the product leaves to the shell (an Alt there would be the
-    product's foreground unlock reaching the stream window, DW-306), and exactly one Escape on Back. There is no client log and no audio session. The host of the tile is
-    `mediastation-standin.invalid`, so the Sunshine probe is skipped.
+    `key` events with `vk` 27 and nothing else (gate G1): no key at all on Home, which the product leaves to the shell (an Alt there would
+    be the product's foreground unlock reaching the stream window, DW-306), and exactly one Escape on Back. There is no client log and no
+    audio session. The host of the tile is `mediastation-standin.invalid`, so the Sunshine probe is skipped.
 
     Without -StandIn, a host that does not answer on -SunshinePort ends the run with `VERDICT could not run: Sunshine not reachable:
     <host>:<port>` (exit 2) before MediaStation starts. Before it starts anything else it waits up to -LockWaitMinutes (default 240)
@@ -252,12 +256,41 @@ function Get-StandInProblems {
     return $problems
 }
 
-# Home takes the foreground from the stream window without sending it any key: the unlock order is direct, AttachThreadInput, Alt last
-# (DW-306), so the stand-in must see none on Home. -KeyDelta is -1 when the stand-in is not used.
+# Home takes the foreground from the stream window without sending it any key: the window on top is minimized with SW_MINIMIZE and hands the
+# foreground over itself (K1; direct, AttachThreadInput and Alt stay as a fallback, DW-306), so the stand-in must see none on Home (G1).
+# -KeyDelta is -1 when the stand-in is not used.
 function Get-HomeKeyProblems {
     param([int]$KeyDelta, [string]$Label)
     if ($KeyDelta -gt 0) { return @("$Label Home: the stand-in got $KeyDelta key events, expected none (the product must not send a key to the window it leaves)") }
     return @()
+}
+
+# G2 (K1, ticket 10.5): Home hands the foreground over by minimizing the stream window on top with SW_MINIMIZE. The log has exactly one
+# MinimizeWindow of the stream window with show=minimize, and every ShowShell took the foreground by handoff (the shell was already on
+# top), direct or attach; `alt` or no `unlock` at all fails the run (Alt would reach the window that is left).
+function Get-HomeUnlockProblems {
+    param([object[]]$Entries, [int64]$Hwnd, [string]$Label)
+    $problems = @()
+    $minimize = @(Get-WindowCommandsOf -Entries $Entries -Type 'MinimizeWindow' | Where-Object { [int64]$_.data.hwnd -eq $Hwnd })
+    if ($minimize.Count -ne 1) { $problems += ('{0} Home: MinimizeWindow of hwnd 0x{1:X} x{2}, expected 1' -f $Label, $Hwnd, $minimize.Count) }
+    elseif ([string]$minimize[0].data.show -ne 'minimize') { $problems += ("$Label Home: MinimizeWindow show='$($minimize[0].data.show)', expected 'minimize' (SW_MINIMIZE of the window on top)") }
+    $shells = @(Get-WindowCommandsOf -Entries $Entries -Type 'ShowShell')
+    foreach ($shell in $shells) {
+        $unlock = [string]$shell.data.unlock
+        if ($unlock -eq '') { $problems += "$Label Home: ShowShell has no unlock" }
+        elseif (@('handoff', 'direct', 'attach') -notcontains $unlock) { $problems += "$Label Home: ShowShell unlock=$unlock, expected handoff, direct or attach" }
+    }
+    return $problems
+}
+
+# G3: the return does not need an Alt either.
+function Get-ReturnUnlockProblems {
+    param([object[]]$Entries, [int64]$Hwnd, [string]$Label)
+    $problems = @()
+    foreach ($activate in @(Get-WindowCommandsOf -Entries $Entries -Type 'ActivateWindow' | Where-Object { [int64]$_.data.hwnd -eq $Hwnd })) {
+        if ([string]$activate.data.unlock -eq 'alt') { $problems += "$Label OK: ActivateWindow unlock=alt" }
+    }
+    return $problems
 }
 
 # Hash of a file or 'absent'; the files of the run are compared by it before and after.
@@ -295,7 +328,14 @@ if ($SelfTest) {
     $muteOff = E 'audioRuleApplied' @{ rootPid = $rootPid; muted = $false; sessions = 1 }
     $toBackground = E 'appStateChanged' @{ appId = $app; from = 'foreground'; to = 'background' }
     $toForeground = E 'appStateChanged' @{ appId = $app; from = 'background'; to = 'foreground' }
-    function WindowCommand { param([string]$Type, [int64]$At = 0, [string]$Result = 'completed') $d = @{ type = $Type; cmdId = 1; result = $Result }; if ($At -ne 0) { $d['hwnd'] = $At }; return (E 'windowCommand' $d) }
+    function WindowCommand {
+        param([string]$Type, [int64]$At = 0, [string]$Result = 'completed', [string]$Unlock = '', [string]$Show = '')
+        $d = @{ type = $Type; cmdId = 1; result = $Result }
+        if ($At -ne 0) { $d['hwnd'] = $At }
+        if ($Unlock -ne '') { $d['unlock'] = $Unlock }
+        if ($Show -ne '') { $d['show'] = $Show }
+        return (E 'windowCommand' $d)
+    }
     $homeOk = @($muteOn, $toBackground, (WindowCommand 'MinimizeWindow' $hwnd), (WindowCommand 'ShowShell'))
     $returnOk = @((WindowCommand 'ActivateWindow' $hwnd), $muteOff, $toForeground)
 
@@ -375,6 +415,19 @@ if ($SelfTest) {
     $standAlt = [pscustomobject]@{ event = 'key'; vk = 18 }
     Expect 'stand-in: an Alt next to the Escapes fails' (@(Get-StandInProblems -Events (@($standStart) + $standKeys + @($standAlt)) -Cycles 4 -ExpectedArgs $expectedArgs)) 'other than Escape: [18]'
     Expect 'stand-in: an Alt on every Home fails' (@(Get-StandInProblems -Events (@($standStart) + @(1..4 | ForEach-Object { $standKey; $standAlt })) -Cycles 4 -ExpectedArgs $expectedArgs)) 'other than Escape: [18, 18, 18, 18]'
+    $minimizeOn = WindowCommand 'MinimizeWindow' $hwnd 'completed' '' 'minimize'
+    Expect 'home unlock: handoff' (@(Get-HomeUnlockProblems -Entries @($minimizeOn, (WindowCommand 'ShowShell' 0 'completed' 'handoff')) -Hwnd $hwnd -Label 'cycle 2'))
+    Expect 'home unlock: direct is allowed' (@(Get-HomeUnlockProblems -Entries @($minimizeOn, (WindowCommand 'ShowShell' 0 'completed' 'direct')) -Hwnd $hwnd -Label 'cycle 2'))
+    Expect 'home unlock: attach is allowed' (@(Get-HomeUnlockProblems -Entries @($minimizeOn, (WindowCommand 'ShowShell' 0 'completed' 'attach')) -Hwnd $hwnd -Label 'cycle 2'))
+    Expect 'home unlock: ShowShell alt fails' (@(Get-HomeUnlockProblems -Entries @($minimizeOn, (WindowCommand 'ShowShell' 0 'completed' 'alt')) -Hwnd $hwnd -Label 'cycle 2')) 'ShowShell unlock=alt'
+    Expect 'home unlock: ShowShell without unlock fails' (@(Get-HomeUnlockProblems -Entries @($minimizeOn, (WindowCommand 'ShowShell')) -Hwnd $hwnd -Label 'cycle 2')) 'ShowShell has no unlock'
+    Expect 'home unlock: minimize without activation fails' (@(Get-HomeUnlockProblems -Entries @((WindowCommand 'MinimizeWindow' $hwnd 'completed' '' 'minimizeNoActivate'), (WindowCommand 'ShowShell' 0 'completed' 'handoff')) -Hwnd $hwnd -Label 'cycle 2')) "show='minimizeNoActivate'"
+    Expect 'home unlock: minimize without show fails' (@(Get-HomeUnlockProblems -Entries @((WindowCommand 'MinimizeWindow' $hwnd), (WindowCommand 'ShowShell' 0 'completed' 'handoff')) -Hwnd $hwnd -Label 'cycle 2')) "show='', expected 'minimize'"
+    Expect 'home unlock: no MinimizeWindow of the stream fails' (@(Get-HomeUnlockProblems -Entries @((WindowCommand 'MinimizeWindow' 99 'completed' '' 'minimize'), (WindowCommand 'ShowShell' 0 'completed' 'handoff')) -Hwnd $hwnd -Label 'cycle 2')) 'MinimizeWindow of hwnd 0x1A2B x0'
+    Expect 'home unlock: two MinimizeWindow fail' (@(Get-HomeUnlockProblems -Entries @($minimizeOn, $minimizeOn, (WindowCommand 'ShowShell' 0 'completed' 'handoff')) -Hwnd $hwnd -Label 'cycle 2')) 'x2, expected 1'
+    Expect 'return unlock: direct' (@(Get-ReturnUnlockProblems -Entries @((WindowCommand 'ActivateWindow' $hwnd 'completed' 'direct')) -Hwnd $hwnd -Label 'cycle 2'))
+    Expect 'return unlock: alt fails' (@(Get-ReturnUnlockProblems -Entries @((WindowCommand 'ActivateWindow' $hwnd 'completed' 'alt')) -Hwnd $hwnd -Label 'cycle 2')) 'ActivateWindow unlock=alt'
+    Expect 'return unlock: an alt of another window is not this return' (@(Get-ReturnUnlockProblems -Entries @((WindowCommand 'ActivateWindow' 99 'completed' 'alt')) -Hwnd $hwnd -Label 'cycle 2'))
     Expect 'home keys: none' (@(Get-HomeKeyProblems -KeyDelta 0 -Label 'cycle 2'))
     Expect 'home keys: not measured (no stand-in)' (@(Get-HomeKeyProblems -KeyDelta -1 -Label 'cycle 2'))
     Expect 'home keys: one Alt' (@(Get-HomeKeyProblems -KeyDelta 1 -Label 'cycle 2')) 'cycle 2 Home: the stand-in got 1 key events'
@@ -473,6 +526,21 @@ function Set-FrontWindow {
     $native::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
     $native::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
     return $native::SetForegroundWindow($Handle)
+}
+
+# Set-FrontWindow sends an Alt to the shell, which takes the product's right to `direct` away on the next return. A real remote does not,
+# so the check calls it only when the shell is not on top, and says why.
+function Set-FrontWindowIfNeeded {
+    param([IntPtr]$Handle, [string]$Label)
+
+    $top = $native::GetForegroundWindow()
+    if ($top -eq $Handle) {
+        Note "${Label}: shell already on top, no Set-FrontWindow"
+        return $true
+    }
+
+    Note ('{0}: shell not on top (foreground 0x{1:X}, class {2}), Set-FrontWindow' -f $Label, $top.ToInt64(), (Get-WindowClass -Handle $top))
+    return (Set-FrontWindow -Handle $Handle)
 }
 
 function Get-WindowClass {
@@ -688,7 +756,7 @@ try {
     if ($null -ne $managed) { $shell = [IntPtr]([int64]$managed.data.hwnd) }
 
     Start-Sleep -Seconds 2
-    [void](Set-FrontWindow -Handle $shell)
+    [void](Set-FrontWindowIfNeeded -Handle $shell -Label 'start')
     Start-Sleep -Milliseconds 800
     Note 'injected OK (start the stream)'
     Send-KeyPress -VirtualKey 0x0D
@@ -731,14 +799,17 @@ try {
         $visible = $native::IsWindowVisible($streamWindow)
         $shellTop = ($native::GetForegroundWindow() -eq $shell)
         $homeKeyDelta = if ($StandIn) { @(Read-StandInEvents -Path $standInEventsPath | Where-Object { $_.event -eq 'key' }).Count - $homeKeysBefore } else { -1 }
-        $homeUnlock = (@(Get-WindowCommandsOf -Entries @(Get-Since -App $app -Mark $mark) -Type 'ShowShell' | ForEach-Object { [string]$_.data.unlock }) -join ',')
-        Note ('{0}: Home -> logged={1} IsIconic={2} IsWindowVisible={3} shellOnTop={4} unlock={5} standInKeys+{6}' -f $label, $homeDone, $iconic, $visible, $shellTop, $homeUnlock, $homeKeyDelta)
+        $homeEntries = @(Get-Since -App $app -Mark $mark)
+        $homeUnlock = (@(Get-WindowCommandsOf -Entries $homeEntries -Type 'ShowShell' | ForEach-Object { [string]$_.data.unlock }) -join ',')
+        $homeShow = (@(Get-WindowCommandsOf -Entries $homeEntries -Type 'MinimizeWindow' | Where-Object { [int64]$_.data.hwnd -eq $hwndValue } | ForEach-Object { [string]$_.data.show }) -join ',')
+        Note ('{0}: Home -> logged={1} IsIconic={2} IsWindowVisible={3} shellOnTop={4} show={5} unlock={6} standInKeys+{7}' -f $label, $homeDone, $iconic, $visible, $shellTop, $homeShow, $homeUnlock, $homeKeyDelta)
         Add-Problems (Get-HomeKeyProblems -KeyDelta $homeKeyDelta -Label $label)
+        Add-Problems (Get-HomeUnlockProblems -Entries $homeEntries -Hwnd $hwndValue -Label $label)
         if ($cycle -eq 1) { Note ('{0}: shell shot {1}' -f $label, (Save-Shot -Handle $shell -Name 'cycle1-home' -Full)) }
         Add-Problems (Get-HomeCycleProblems -Entries @(Get-Since -App $app -Mark $mark) -AppId $appId -RootPid $rootPid -Iconic $iconic -Visible $visible -ShellTop $shellTop -Label $label)
 
         # OK on the Background tile: back to the same session, not a new stream.
-        [void](Set-FrontWindow -Handle $shell)
+        [void](Set-FrontWindowIfNeeded -Handle $shell -Label $label)
         Start-Sleep -Milliseconds 800
         $mark = Get-Mark -App $app
         Send-KeyPress -VirtualKey 0x0D
@@ -751,7 +822,11 @@ try {
         $iconic = $native::IsIconic($streamWindow)
         $foregroundHandle = $native::GetForegroundWindow().ToInt64()
         Note ('{0}: OK -> logged={1} IsIconic={2} foreground=0x{3:X} (stream 0x{4:X})' -f $label, $okDone, $iconic, $foregroundHandle, $hwndValue)
-        Add-Problems (Get-ReturnCycleProblems -Entries @(Get-Since -App $app -Mark $mark) -AppId $appId -RootPid $rootPid -Hwnd $hwndValue -ForegroundHwnd $foregroundHandle -Iconic $iconic -Label $label)
+        $returnEntries = @(Get-Since -App $app -Mark $mark)
+        $returnUnlock = (@(Get-WindowCommandsOf -Entries $returnEntries -Type 'ActivateWindow' | ForEach-Object { [string]$_.data.unlock }) -join ',')
+        Note ('{0}: OK unlock={1}' -f $label, $returnUnlock)
+        Add-Problems (Get-ReturnCycleProblems -Entries $returnEntries -AppId $appId -RootPid $rootPid -Hwnd $hwndValue -ForegroundHwnd $foregroundHandle -Iconic $iconic -Label $label)
+        Add-Problems (Get-ReturnUnlockProblems -Entries $returnEntries -Hwnd $hwndValue -Label $label)
         if (-not $native::IsWindow($streamWindow)) { Problem "$label OK: stream window is gone" }
         $geometry = Get-WindowGeometry -Handle $streamWindow
         $shellGeometry = Get-WindowGeometry -Handle $shell
