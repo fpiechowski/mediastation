@@ -691,6 +691,37 @@ public class ConfigValidationTests
         Assert.Contains("„home” albo „key:<nazwa>”", error.Reason);
     }
 
+    [Theory]
+    [InlineData("moonlight", "key:Foo")]
+    [InlineData("moonlight", "key:escape")]
+    [InlineData("native", "key:Foo")]
+    [InlineData("native", "key:escape")]
+    public void An_unknown_key_name_is_one_error_with_the_allowed_names(string type, string back)
+    {
+        var entry = type == "moonlight"
+            ? $$"""{ "type": "moonlight", "id": "pc", "category": "game", "title": "PC", "icon": "i", "host": "h", "app": "a", "back": "{{back}}" }"""
+            : $$"""{ "type": "native", "id": "plex", "category": "video", "title": "P", "icon": "i", "exe": "p.exe", "back": "{{back}}" }""";
+
+        var error = SingleError(apps: AppsJson(entry));
+
+        Assert.Equal("$.apps[0].back", error.Path);
+        Assert.Contains($"klawisz „{back["key:".Length..]}” nie jest znany", error.Reason);
+        Assert.Contains("(dozwolone: Backspace, BrowserBack, Escape)", error.Reason);
+    }
+
+    [Theory]
+    [InlineData("key:Escape", 0x1B)]
+    [InlineData("key:Backspace", 0x08)]
+    [InlineData("key:BrowserBack", 0xA6)]
+    [InlineData("home", null)]
+    public void A_known_back_policy_passes_and_parses(string back, int? vk)
+    {
+        var config = Loaded(apps: AppsJson(
+            $$"""{ "type": "native", "id": "plex", "category": "video", "title": "P", "icon": "i", "exe": "p.exe", "back": "{{back}}" }"""));
+
+        Assert.Equal(vk, BackAction.Parse(Assert.IsType<NativeApp>(config.Apps.Apps[0]).Back).Vk);
+    }
+
     [Fact]
     public void Native_back_is_validated_too()
     {

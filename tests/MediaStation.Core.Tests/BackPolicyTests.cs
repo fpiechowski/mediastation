@@ -1,3 +1,4 @@
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Orchestrator;
 
@@ -15,12 +16,27 @@ public class BackPolicyTests
     [Theory]
     [InlineData(AppType.Web, null, BackDecision.SendToPage)]
     [InlineData(AppType.Web, 7L, BackDecision.Ignore)]
-    [InlineData(AppType.Native, null, BackDecision.Ignore)]
-    [InlineData(AppType.Moonlight, null, BackDecision.Ignore)]
-    [InlineData(AppType.Native, 7L, BackDecision.Ignore)]
-    public void On_press_sends_only_from_web_with_nothing_waiting(AppType type, long? waiting, BackDecision expected)
+    public void On_press_in_web_sends_to_the_page_with_nothing_waiting(AppType type, long? waiting, BackDecision expected)
     {
-        Assert.Equal(expected, BackPolicy.OnPress(type, waiting));
+        Assert.Equal(expected, BackPolicy.OnPress(type, null, waiting));
+    }
+
+    [Theory]
+    [InlineData(AppType.Native, "home", BackDecision.ExitToHome)]
+    [InlineData(AppType.Moonlight, "home", BackDecision.ExitToHome)]
+    [InlineData(AppType.Native, "key:Escape", BackDecision.SendKey)]
+    [InlineData(AppType.Moonlight, "key:Backspace", BackDecision.SendKey)]
+    public void On_press_in_moonlight_and_native_follows_the_back_policy(AppType type, string policy, BackDecision expected)
+    {
+        Assert.Equal(expected, BackPolicy.OnPress(type, BackAction.Parse(policy), null));
+    }
+
+    [Theory]
+    [InlineData(AppType.Native)]
+    [InlineData(AppType.Moonlight)]
+    public void On_press_without_a_policy_does_nothing_in_moonlight_and_native(AppType type)
+    {
+        Assert.Equal(BackDecision.Ignore, BackPolicy.OnPress(type, null, null));
     }
 
     [Theory]

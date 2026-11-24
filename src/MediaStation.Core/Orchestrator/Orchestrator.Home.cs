@@ -15,7 +15,7 @@ public sealed partial class Orchestrator
     /// (<c>press</c>/<c>repeat</c>), Ok (<c>press</c>/<c>long</c>) i Back (<c>press</c>). W trybie <c>app</c>/<c>osk</c>
     /// wejście należy do aplikacji, więc <see cref="OrchestratorResult.Actions"/> zostaje puste (w <c>osk</c> do panelu, nie do Shell). W trybie <c>app</c> z
     /// aplikacją <c>web</c> na pierwszym planie strzałki (<c>press</c>/<c>repeat</c>) i Ok (<c>press</c>) idą do strony jako
-    /// <see cref="SendPageAction"/> (AD-7), bez snapshotu; <c>Back</c> (<c>press</c>) idzie według <see cref="OnBackPress"/>, a <c>Keyboard</c> do strony nie idzie.
+    /// <see cref="SendPageAction"/> (AD-7), bez snapshotu; <c>Back</c> (<c>press</c>) idzie według <see cref="OnBackPress"/> (over <c>moonlight</c>/<c>native</c> by the <c>back</c> field of the entry), a <c>Keyboard</c> do strony nie idzie.
     /// <c>Keyboard</c> (<c>press</c>) opens the keyboard through <see cref="OnKeyboardInApp"/> over the app and over the home screen in <c>shell</c> (AD-8 "Klawiatura bez pola");
     /// in the <c>osk</c> mode <see cref="OnOskAction"/> handles every Action.
     /// </summary>
@@ -79,22 +79,30 @@ public sealed partial class Orchestrator
     };
 
     /// <summary>
-    /// Back w trybie <c>app</c> (AD-7): strona dostaje <see cref="SendPageBack"/>, a Orchestrator nie czeka, tylko planuje termin
-    /// <see cref="BackPolicy.PageAnswerTimeout"/>. Bez snapshotu i Actions. Back w trakcie czekania niczego nie zmienia, więc zawieszona
-    /// strona nie odsunie wyjścia.
+    /// Back in the <c>app</c> mode with an app in the foreground (AD-7, AD-8). <c>web</c>: the page gets <see cref="SendPageBack"/> and the Orchestrator does not wait,
+    /// it schedules the deadline <see cref="BackPolicy.PageAnswerTimeout"/>; no snapshot and no Actions, and a Back while one is waiting changes nothing,
+    /// so a hung page cannot postpone the exit. <c>moonlight</c>/<c>native</c> (Back swallowed by the hook): the <c>back</c> field of the entry decides,
+    /// <c>home</c> leaves like Home (<see cref="LeaveByBack"/>), <c>key:&lt;name&gt;</c> gives one <see cref="SendKey"/> with no snapshot, routing,
+    /// Actions or state change (the key carries the marker, so the hook does not turn it into an Action).
     /// </summary>
     private OrchestratorResult OnBackPress(ActionMessage press, AppState app)
     {
-        if (BackPolicy.OnPress(app.Type, _back?.CmdId) != BackDecision.SendToPage)
+        switch (BackPolicy.OnPress(app.Type, app.Back, _back?.CmdId))
         {
-            return OrchestratorResult.None;
+            case BackDecision.SendToPage:
+                // The flag only changes the host's level of a drop (DW-189); the deadline below and its backTimeout stay as they are.
+                var send = new SendPageBack(NextCmdId(), app.AppId, app.AdoptionPending);
+                var timerId = ++_timerId;
+                _back = new PendingBack(send.CmdId, app.AppId, timerId, _transitionId, press);
+                return new OrchestratorResult([send, new ScheduleTimer(NextCmdId(), timerId, BackTimerOwner, _time.GetUtcNow() + BackPolicy.PageAnswerTimeout)], null);
+            case BackDecision.ExitToHome:
+                return LeaveByBack(app, press, cancelDeadline: null) with { BackApplied = new BackApplied(app.AppId, app.Back!, null) };
+            case BackDecision.SendKey:
+                var key = new SendKey(NextCmdId(), app.Back!.Vk!.Value);
+                return new OrchestratorResult([key], null) { BackApplied = new BackApplied(app.AppId, app.Back, key.CmdId) };
+            default:
+                return OrchestratorResult.None;
         }
-
-        // The flag only changes the host's level of a drop (DW-189); the deadline below and its backTimeout stay as they are.
-        var send = new SendPageBack(NextCmdId(), app.AppId, app.AdoptionPending);
-        var timerId = ++_timerId;
-        _back = new PendingBack(send.CmdId, app.AppId, timerId, _transitionId, press);
-        return new OrchestratorResult([send, new ScheduleTimer(NextCmdId(), timerId, BackTimerOwner, _time.GetUtcNow() + BackPolicy.PageAnswerTimeout)], null);
     }
 
     /// <summary>
@@ -119,27 +127,28 @@ public sealed partial class Orchestrator
         }
     }
 
-    /// <summary>
-    /// Wyjście Back: ten sam kod co Home z pierwszego planu (<see cref="LeaveForeground"/>), a Shell dostaje Action <c>home</c>,
-    /// więc otwarte AppMenu się zamyka (AD-8). Termin, który sam wywołał wyjście, nie ma czego anulować.
-    /// </summary>
+    /// <summary>Back exit after the page's answer or the deadline (AD-7): <see cref="LeaveByBack"/> and the <c>backResolved</c> trace. A deadline that caused the exit has nothing to cancel.</summary>
     private OrchestratorResult ExitBackToHome(PendingBack pending, BackOutcome outcome, bool cancelDeadline)
     {
         _back = null;
-        var commands = new List<Command>();
-        if (cancelDeadline)
-        {
-            commands.Add(new CancelTimer(NextCmdId(), pending.TimerId));
-        }
+        Command? cancel = cancelDeadline ? new CancelTimer(NextCmdId(), pending.TimerId) : null;
+        return LeaveByBack(_appsById[pending.AppId], pending.Press, cancel)
+            with { BackResolved = new BackResolved(pending.AppId, pending.CmdId, outcome) };
+    }
 
+    /// <summary>
+    /// Back exit: the same code as Home from the foreground (<see cref="LeaveForeground"/>), and the Shell gets the Action <c>home</c>
+    /// (with the phase, source and timestamp of the Back press), so an open AppMenu closes (AD-8). Shared by <c>web</c> and the <c>home</c> policy of <c>moonlight</c>/<c>native</c>.
+    /// </summary>
+    private OrchestratorResult LeaveByBack(AppState app, ActionMessage press, Command? cancelDeadline)
+    {
         NextTransitionId();
-        var left = LeaveForeground(_appsById[pending.AppId]);
-        commands.AddRange(left.Commands);
+        var left = LeaveForeground(app);
+        IReadOnlyList<Command> commands = cancelDeadline is null ? left.Commands : [cancelDeadline, .. left.Commands];
         return left with
         {
             Commands = commands,
-            Actions = [pending.Press with { Kind = ActionKind.Home }],
-            BackResolved = new BackResolved(pending.AppId, pending.CmdId, outcome),
+            Actions = [press with { Kind = ActionKind.Home }],
         };
     }
 

@@ -291,6 +291,27 @@ public partial class InputPolicyTests
         Assert.Null(policy.NextDeadline);
     }
 
+    /// <summary>
+    /// The Back policy <c>key:Escape</c> of a moonlight/native app (AD-8, AD-11) injects Escape with the marker; when the hook sees it again, it gives no Action
+    /// and does not swallow it, so the injected key reaches the app and Back does not loop. A real Escape (no marker) is Back, swallowed in the same row.
+    /// </summary>
+    [Theory]
+    [InlineData(AppType.Moonlight)]
+    [InlineData(AppType.Native)]
+    public void Marked_escape_in_app_mode_passes_to_the_app_without_an_action_while_a_real_one_is_back(AppType appType)
+    {
+        var (policy, _) = RoutedWildcard(InputMode.App, appType);
+
+        var marked = policy.OnKey(Down(0x1B, 1000, extraInfo: InjectionMarker.MediaStation));
+        Assert.False(marked.Swallow);
+        Assert.Empty(marked.Actions);
+        Assert.False(policy.OnKey(Up(0x1B, 1050, extraInfo: InjectionMarker.MediaStation)).Swallow);
+
+        var real = policy.OnKey(Down(0x1B, 2000));
+        Assert.True(real.Swallow);
+        Assert.Equal(Press(ActionKind.Back, ActionSource.Keyboard, 2000), Assert.Single(real.Actions));
+    }
+
     [Fact]
     public void Marked_key_up_leaves_real_hold_untouched()
     {

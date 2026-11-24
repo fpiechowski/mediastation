@@ -12,6 +12,7 @@ using MediaStation.Core.Logging;
 using MediaStation.Core.Orchestrator;
 using MediaStation.Core.Ports;
 using Microsoft.Extensions.Time.Testing;
+using static MediaStation.Core.Tests.OrchestratorTestSupport;
 using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
 
 namespace MediaStation.Core.Tests;
@@ -132,6 +133,66 @@ public class OrchestratorLoopTests
         Assert.Equal(outcome, entry.Data["outcome"]);
         Assert.Equal(3, entry.Data.Count);
         Assert.DoesNotContain(log.Entries, candidate => candidate.Msg == "backTimeout");
+    }
+
+    /// <summary>The app in <c>Foreground</c> of <c>WebMoonlightAndNative()</c> with its <c>back</c> policy at the AD-11 default; returns the loop, its log and the dispatched commands, after Back.</summary>
+    private static (OrchestratorLoop Loop, RecordingLog Log, ConcurrentQueue<Command> Dispatched) BackOn(string appId)
+    {
+        var log = new RecordingLog();
+        var published = new ConcurrentQueue<ShellSnapshot>();
+        var dispatched = new ConcurrentQueue<Command>();
+        var loop = new OrchestratorLoop(
+            new CoreOrchestrator(WebMoonlightAndNative(), new FakeTimeProvider(T0)),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    dispatched.Enqueue(command);
+                }
+            },
+            published.Enqueue,
+            _ => { },
+            log);
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+        loop.Post(new LaunchApp(appId));
+        loop.Post(new AppWindowAttached(appId, 0x3C4D, 4321));
+        WaitFor(() => published.Any(snapshot => snapshot.Apps.Single(app => app.AppId == appId).State == AppLifecycleState.Foreground));
+        loop.Post(new Action(ActionKind.Back, ActionPhase.Press, ActionSource.Remote, 1));
+        return (loop, log, dispatched);
+    }
+
+    [Fact]
+    public void Back_policy_key_logs_back_policy_applied_with_the_vk_and_the_cmd_id()
+    {
+        var (loop, log, dispatched) = BackOn("moonlight-pc");
+        using var disposable = loop;
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "backPolicyApplied"));
+
+        var entry = Assert.Single(log.Entries, candidate => candidate.Msg == "backPolicyApplied");
+        Assert.Equal(LogLevel.Info, entry.Level);
+        Assert.Equal("orchestrator", entry.Src);
+        Assert.Equal("moonlight-pc", entry.Data!["appId"]);
+        Assert.Equal("key", entry.Data["policy"]);
+        Assert.Equal(0x1B, entry.Data["vk"]);
+        Assert.Equal(Assert.Single(dispatched.OfType<SendKey>()).CmdId, entry.Data["cmdId"]);
+        Assert.Equal(4, entry.Data.Count);
+        Assert.DoesNotContain(log.Entries, candidate => candidate.Msg == "backResolved");
+    }
+
+    [Fact]
+    public void Back_policy_home_logs_back_policy_applied_without_the_vk_and_the_cmd_id()
+    {
+        var (loop, log, _) = BackOn("plex");
+        using var disposable = loop;
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "backPolicyApplied"));
+
+        var entry = Assert.Single(log.Entries, candidate => candidate.Msg == "backPolicyApplied");
+        Assert.Equal(LogLevel.Info, entry.Level);
+        Assert.Equal("plex", entry.Data!["appId"]);
+        Assert.Equal("home", entry.Data["policy"]);
+        Assert.Equal(2, entry.Data.Count);
+        Assert.DoesNotContain(log.Entries, candidate => candidate.Msg == "backResolved");
     }
 
     [Fact]

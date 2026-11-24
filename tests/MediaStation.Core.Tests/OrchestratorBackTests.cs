@@ -95,24 +95,6 @@ public class OrchestratorBackTests
     }
 
     [Fact]
-    public void Back_in_native_does_nothing_as_before()
-    {
-        var (orchestrator, _) = Started();
-        Foreground(orchestrator, "plex");
-
-        AssertNothing(orchestrator.Handle(Press()));
-    }
-
-    [Fact]
-    public void Back_in_moonlight_does_nothing_as_before()
-    {
-        var (orchestrator, _) = StartedWith(WebAndMoonlight());
-        Foreground(orchestrator, "moonlight-pc");
-
-        AssertNothing(orchestrator.Handle(Press()));
-    }
-
-    [Fact]
     public void Back_in_shell_goes_to_shell_without_commands()
     {
         var (orchestrator, _) = Started();

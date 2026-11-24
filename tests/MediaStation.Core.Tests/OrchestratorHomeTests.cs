@@ -268,9 +268,10 @@ public class OrchestratorHomeTests
         }
     }
 
-    // Back aplikacji `web` idzie do strony (OrchestratorBackTests), a aplikacji natywnej jeszcze nic nie robi.
+    // Back goes by the app's type: `web` to the page (OrchestratorBackTests), `moonlight`/`native` by their `back` policy (OrchestratorBackPolicyTests).
+    // An Action of any other kind, here Left over a native app, is not Home's business.
     [Theory]
-    [InlineData(ActionKind.Back, "plex")]
+    [InlineData(ActionKind.Left, "plex")]
     public void Action_other_than_home_is_ignored(ActionKind kind, string appId)
     {
         var (orchestrator, _) = Started();

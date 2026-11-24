@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Ticket 10.1 check: a `native` tile starts its exe through NativeAppHost, takes the foreground, and Zamknij closes it, live on this machine.
+    Ticket 10.1 and 10.2 check: a `native` tile starts its exe through NativeAppHost, takes the foreground, Back leaves it for the home screen (the `home` policy), and Zamknij closes it, live on this machine.
 
 .DESCRIPTION
     Plex is not on the development machine, so the check uses Notepad as its stand-in: a generated `apps.json` has one
@@ -17,13 +17,21 @@
       N2  OK on the tile: one `appLaunch` (its `pid`), one `appWindowAttached` with `rootPid` equal to that pid and
           `adopted: false`, `appStateChanged` notRunning>starting>foreground, and the attached window (a Notepad window
           that names the temporary file in its title) is the foreground window. Screenshot.
+      N2b Back (Escape, the keyboard's `back`), with the attached window still on top: the `back` policy of a `native` tile
+          is `home` (AD-11), so the log has `action {kind: back}`, `backPolicyApplied {appId, policy: home}` (no `vk`,
+          no `cmdId`) and `appStateChanged` foreground>background, no `keyInjection`; the shell is the foreground window
+          and the Notepad window exists and is minimized (`IsIconic`). The hook swallows Back over a managed window, so
+          Notepad never gets the key. Screenshot.
+      N2c OK on the tile: background>foreground with the same window on top, still one `appLaunch` and one `appWindowAttached`.
+          Screenshot.
       N3  Home: foreground>background, the shell is the foreground window. Screenshot.
       N4  Long-press OK on the tile (`timing.longPressMs` of input.json + 300 ms) opens the AppMenu, Down, OK ("Zamknij"):
           the log has `appStopped {graceful: true}`, one `processExited {cause: stop}`, `appStateChanged` through
           `stopping` to `notRunning`, no `processKillTimedOut`; the attached window no longer exists (`IsWindow` false),
           the root pid is gone and no Notepad process is left. Screenshot.
     The whole run has one `appWindowAttached`, one `processExited`, one `appLaunch` and no warn/error but `appIconMissing`.
-    Branches that this run does not reach live: the adoption of `ProbeExisting` (`adopted: true`; the packaged Notepad's
+    Branches that this run does not reach live: the `key:<VK>` policy and the `moonlight` Back (no MoonlightHost before
+    10.3; unit tests of the Orchestrator and the loop cover them), Home from a gamepad (no pad), the adoption of `ProbeExisting` (`adopted: true`; the packaged Notepad's
     image path is in WindowsApps, not the `exe` of the entry, so only the unit tests cover it) and the kill after the
     grace period. Evidence (`measurements.jsonl`, screenshots) goes to `logs\native-tracer-evidence-<ts>`.
     Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation or Notepad already running).
@@ -62,6 +70,7 @@ if ([string]::IsNullOrWhiteSpace($MediaStation)) {
 if (-not ('NativeTracer.Native' -as [type])) {
     Add-Type -Namespace NativeTracer -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
@@ -236,6 +245,43 @@ try {
     if (-not $edgeFront) { Problem ("N2: the attached window is not the foreground window ({0})" -f ((Get-Foreground) | ConvertTo-Json -Compress)) }
     [void](Save-Evidence -Stage 'n2-foreground' -Window $window -Extra @{ rootPid = $rootPid; title = $title; transitions = $transitions; windowForeground = $edgeFront })
 
+    # N2b: Back (Escape) over the attached window runs the `home` policy of a native tile. Notepad stays on top, so no Set-Front.
+    Note '=== N2b. Back ==='
+    $mark = Get-Mark -App $app
+    Start-Sleep -Seconds 2
+    Note 'injected Back (Escape)'
+    Send-Key -Vk 0x1B
+    if (-not (Wait-State -App $app -Mark $mark -To 'background' -Seconds 10)) { Problem 'N2b: the tile did not reach background on Back' }
+    $shellTop = Wait-For -Seconds 5 -Condition { (Get-Foreground).pid -eq $app.Id }
+    $minimized = Wait-For -Seconds 5 -Condition { $native::IsWindow($window) -and $native::IsIconic($window) }
+    $transitions = @(Get-Transitions -App $app -Mark $mark)
+    $backActions = @(Get-Since -App $app -Mark $mark -Msg 'action' | Where-Object { [string]$_.data.kind -eq 'back' })
+    $applied = @(Get-Since -App $app -Mark $mark -Msg 'backPolicyApplied')
+    $injected = @(Get-Since -App $app -Mark $mark -Msg 'keyInjection')
+    Note ('N2b: action back x{0}, backPolicyApplied {1}, keyInjection x{2}, appStateChanged [{3}], shell foreground {4}, window minimized {5}' -f $backActions.Count, (@($applied | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join ' '), $injected.Count, ($transitions -join ', '), $shellTop, $minimized)
+    if ($backActions.Count -ne 1) { Problem "N2b: action {kind: back} x$($backActions.Count), expected 1" }
+    if ($applied.Count -ne 1) { Problem "N2b: backPolicyApplied x$($applied.Count), expected 1" }
+    elseif ($applied[0].data.appId -ne $AppId -or $applied[0].data.policy -ne 'home' -or $null -ne $applied[0].data.vk -or $null -ne $applied[0].data.cmdId) { Problem ("N2b: backPolicyApplied is {0}, expected {{appId: {1}, policy: home}} only" -f ($applied[0].data | ConvertTo-Json -Compress), $AppId) }
+    if ($injected.Count -ne 0) { Problem "N2b: keyInjection x$($injected.Count) on a home policy" }
+    if (($transitions -join ' ') -ne 'foreground>background') { Problem ("N2b: appStateChanged [{0}], expected [foreground>background]" -f ($transitions -join ', ')) }
+    if (-not $shellTop) { Problem 'N2b: the shell is not the foreground window after Back' }
+    if (-not $minimized) { Problem 'N2b: the Notepad window is not minimized after Back' }
+    [void](Save-Evidence -Stage 'n2b-back' -Window $window -Extra @{ transitions = $transitions; backActions = $backActions.Count; policy = @($applied | ForEach-Object { $_.data }); shellForeground = $shellTop; minimized = $minimized })
+
+    # N2c: OK on the tile brings the same window back.
+    Note '=== N2c. OK on the tile (back to the app) ==='
+    $mark = Get-Mark -App $app
+    Send-ShellKey -App $app -Vk 0x0D -Name 'OK (resume)'
+    if (-not (Wait-State -App $app -Mark $mark -To 'foreground' -Seconds 15)) { Problem 'N2c: the tile did not return to foreground' }
+    $edgeFront = Wait-For -Seconds 10 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() }
+    $transitions = @(Get-Transitions -App $app -Mark $mark)
+    $again = @(Get-Since -App $app -Mark $mark | Where-Object { $_.msg -in @('appLaunch', 'appWindowAttached') })
+    Note ('N2c: appStateChanged [{0}], window foreground {1}, appLaunch/appWindowAttached since Back {2}' -f ($transitions -join ', '), $edgeFront, $again.Count)
+    if (($transitions -join ' ') -ne 'background>foreground') { Problem ("N2c: appStateChanged [{0}], expected [background>foreground]" -f ($transitions -join ', ')) }
+    if (-not $edgeFront) { Problem ("N2c: the same window is not the foreground window ({0})" -f ((Get-Foreground) | ConvertTo-Json -Compress)) }
+    if ($again.Count -ne 0) { Problem "N2c: a second appLaunch or appWindowAttached ($($again.Count)) on the return" }
+    [void](Save-Evidence -Stage 'n2c-resumed' -Window $window -Extra @{ transitions = $transitions; windowForeground = $edgeFront })
+
     # N3: Home sends it to the background and puts the shell on top.
     Note '=== N3. Home ==='
     $mark = Get-Mark -App $app
@@ -317,5 +363,5 @@ if ($problems.Count -gt 0) {
     exit 1
 }
 
-Write-Host 'PASS: OK on a native tile started its exe through NativeAppHost (one appWindowAttached with the root pid, adopted false, foreground), Home sent it to the background, and Zamknij closed the window gracefully with one processExited.' -ForegroundColor Green
+Write-Host 'PASS: OK on a native tile started its exe through NativeAppHost (one appWindowAttached with the root pid, adopted false, foreground), Back ran the home policy (backPolicyApplied, shell on top, window minimized), OK brought the same window back, Home sent it to the background, and Zamknij closed the window gracefully with one processExited.' -ForegroundColor Green
 exit 0

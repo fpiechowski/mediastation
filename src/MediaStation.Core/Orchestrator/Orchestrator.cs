@@ -39,6 +39,9 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
     /// <summary>Jak skończyło się czekanie na odpowiedź strony na Back (<c>backResolved</c> albo <c>backTimeout</c> w logu) albo <c>null</c>.</summary>
     public BackResolved? BackResolved { get; init; }
 
+    /// <summary>How Back was applied to a <c>moonlight</c> or <c>native</c> app by its <c>back</c> policy (<c>backPolicyApplied</c> in the log), or <c>null</c>. A trace, not a Core contract.</summary>
+    public BackApplied? BackApplied { get; init; }
+
     /// <summary>Jak skończyło się czekanie na wynik <c>pause</c> strony (<c>pauseResolved</c> w logu) albo <c>null</c>.</summary>
     public PauseResolved? PauseResolved { get; init; }
 
@@ -57,6 +60,9 @@ public sealed record ForegroundSwitch(ForegroundOwner Owner, string? AppId, long
 
 /// <summary>Rozstrzygnięcie Back (AD-7): aplikacja, <c>cmdId</c> z <see cref="SendPageBack"/> albo z odpowiedzi strony i wynik.</summary>
 public sealed record BackResolved(string AppId, long CmdId, BackOutcome Outcome);
+
+/// <summary>Back applied by the <c>back</c> policy of a <c>moonlight</c>/<c>native</c> entry (AD-8): the app, the policy, and the <c>cmdId</c> of the <see cref="SendKey"/> for <c>key:&lt;name&gt;</c> (<c>null</c> for <c>home</c>).</summary>
+public sealed record BackApplied(string AppId, BackAction Policy, long? CmdId);
 
 /// <summary>Jak skończyło się czekanie na pauzę strony: <c>outcome</c> we wpisie <c>pauseResolved</c> w logu (AD-14).</summary>
 public enum PauseOutcome
@@ -178,8 +184,8 @@ public sealed partial class Orchestrator
         _appsById = new Dictionary<string, AppState>(config.Apps.Apps.Count, StringComparer.Ordinal);
         foreach (var app in config.Apps.Apps)
         {
-            var (type, pointer) = Describe(app);
-            var state = new AppState(app.Id, app.Category, app.Title, config.IconOf(app), type, pointer);
+            var (type, pointer, back) = Describe(app);
+            var state = new AppState(app.Id, app.Category, app.Title, config.IconOf(app), type, pointer, back);
             _apps.Add(state);
             _appsById.Add(state.AppId, state);
         }
@@ -321,16 +327,16 @@ public sealed partial class Orchestrator
         return new SetInputRouting(NextCmdId(), mode, appType, pointer, NextEpoch(), clipHwnd);
     }
 
-    /// <summary>Typ i polityka wskaźnika z rekordu <c>apps.json</c>, z których żyje routing i mapa routera (AD-11).</summary>
-    private static (AppType Type, PointerPolicy Pointer) Describe(AppEntry app) => app switch
+    /// <summary>Type, pointer policy and (for <c>moonlight</c>/<c>native</c>) the <c>back</c> policy of an <c>apps.json</c> record, which routing and the router map live on (AD-11).</summary>
+    private static (AppType Type, PointerPolicy Pointer, BackAction? Back) Describe(AppEntry app) => app switch
     {
-        WebApp web => (AppEntry.AppTypeOf(web), web.Pointer),
-        MoonlightApp moonlight => (AppEntry.AppTypeOf(moonlight), moonlight.Pointer),
-        NativeApp native => (AppEntry.AppTypeOf(native), native.Pointer),
+        WebApp web => (AppEntry.AppTypeOf(web), web.Pointer, null),
+        MoonlightApp moonlight => (AppEntry.AppTypeOf(moonlight), moonlight.Pointer, BackAction.Parse(moonlight.Back)),
+        NativeApp native => (AppEntry.AppTypeOf(native), native.Pointer, BackAction.Parse(native.Back)),
         _ => throw new InvalidOperationException($"Nieznany typ aplikacji {app.GetType().FullName}."),
     };
 
-    private sealed class AppState(string appId, AppCategory category, string title, string? icon, AppType type, PointerPolicy pointer)
+    private sealed class AppState(string appId, AppCategory category, string title, string? icon, AppType type, PointerPolicy pointer, BackAction? back)
     {
         public string AppId { get; } = appId;
 
@@ -343,6 +349,9 @@ public sealed partial class Orchestrator
         public AppType Type { get; } = type;
 
         public PointerPolicy Pointer { get; } = pointer;
+
+        /// <summary>Parsed <c>back</c> policy of a <c>moonlight</c>/<c>native</c> entry; <c>null</c> for <c>web</c>, whose Back goes to the page (AD-7).</summary>
+        public BackAction? Back { get; } = back;
 
         /// <summary>Jedyne miejsce reguły tytułu treści: wejście w stan inny niż <c>Foreground</c> i <c>Background</c> go kasuje, więc snapshot tego kroku ma już <c>null</c>.</summary>
         public AppLifecycleState State
