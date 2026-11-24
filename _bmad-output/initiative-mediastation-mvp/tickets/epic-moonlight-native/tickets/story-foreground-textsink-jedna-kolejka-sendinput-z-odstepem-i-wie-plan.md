@@ -197,3 +197,21 @@ Status: built.
 - Follow-up review recommended: `true`. Powód: pięć wpisów medium załatanych po przeglądzie, w tym cały scenariusz `foreground.ps1` (okno obce znajdowane po tytule, werdykt exit 2, odczyt długości), którego nie dało się uruchomić w tym etapie (żywa kontrola należy do E2E); patched: high 0, medium 5 (po grupowaniu), low 8.
 - Verification: `dotnet build MediaStation.slnx` 0 błędów, 0 ostrzeżeń; `dotnet test` całe rozwiązanie 4185 testów (4184 przeszło, 1 pominięty `Dw301_burst_measurement_opt_in`), po poprawkach z przeglądu ponownie; filtr Core.Tests z planu 162 testy zielone; `check-checks-module.ps1` i `check-run-entries.ps1` w Windows PowerShell 5.1 i `pwsh` exit 0; parsowanie zmienionych `tools/*.ps1`/`.psm1` 0 błędów w obu edycjach; `-Target foreground -MediaStation C:\nope.exe` kończy się `VERDICT not applicable`, exit 2 (kompilacja `Add-Type` przeszła); `git diff a1d44ca351352a3755caffbfae44815b23c5cc47 --stat -- src/MediaStation.Core/Ports/ web/` puste.
 - Residual risks: żywa kontrola `-Target foreground` (F1-F6), 20 przebiegów testu serii na Notatniku i `check-native-tracer.ps1` (zmieniony przy przenosinach helperów) nie biegły w tym etapie; F5 zależy od tego, czy hook produktu przepuści Ctrl+Shift+S (inaczej krok not applicable z powodem); gałąź `targetChanged` nie występuje na żywo, tylko w testach jednostkowych; `tools/pause-measure.ps1` nie parsuje się w Windows PowerShell 5.1 (stan sprzed zmiany).
+
+## E2E checks
+
+### Attempt 1
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), HEAD `45ac663e7261797730ed5d808140e77c1d814b1d`, 2026-11-25 ok. 00:56-01:05 (+01:00). Build: `dotnet build tests/MediaStation.App.Tests` 0 błędów. Wyjścia testów: `%TEMP%\e2e109\burst-<n>.txt`, `group-<n>.txt`.
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Seria klawiszy na Notatniku, 20 z rzędu | `dotnet test tests/MediaStation.App.Tests --no-build --filter "FullyQualifiedName~ForegroundTextSinkNotepadTests.A_burst_of_keys_queued_without_waiting_reaches_a_real_notepad_in_order"` w pętli | could-not-run: przebiegi 1-15 pass (suma 1, powodzenie 1, exit 0); przebiegi 16-20 pominięte (suma 1, pominięto 1, exit 0) z komunikatem „There is no window in the foreground (a locked session): SendInput has no desktop to type into.” | `burst-1..20.txt` |
+| Grupa `ForegroundTextSinkNotepadTests` 3 razy | `dotnet test ... --filter "FullyQualifiedName~ForegroundTextSinkNotepadTests"` | could-not-run: każdy z 3 przebiegów exit 0, ale 25 testów = 19 zielonych (bez ddostępu do pulpitu) i 6 pominiętych (w tym wszystkie testy na żywym Notatniku); żaden nie dotknął Notatnika | `group-1..3.txt` |
+| `tools/check-osk-netflix.ps1 -Target foreground` (F1-F6) | nie uruchomiono | could-not-run: `GetForegroundWindow()` zwraca 0 przez ponad 30 s, sesja `console` (id 2) aktywna, ale bez okna na wierzchu (zablokowany lub uśpiony pulpit); kontrola wymaga foreground | pomiar `GetForegroundWindow` = 0 (7 prób) |
+| `tools/check-native-tracer.ps1` (regresja `SendKey`) | nie uruchomiono | could-not-run: ta sama przyczyna | j.w. |
+| Gałąź `targetChanged` na żywo | z założenia nie występuje na żywo | not-applicable: pokryta testami jednostkowymi (`WindowOskPortTests`) | plan, Dev 10.9 |
+
+Brak porażki tekstu testu ani komunikatu DW-310/DW-311/DW-301; powód to stan maszyny (zablokowana sesja od przebiegu 16), poza zmianą. Przyczyna zablokowania pulpitu: nie ustalona (domysł: blokada ekranu po bezczynności sesji, `IDLE TIME 9+01:15`).
+
+E2E verdict: could-not-run
