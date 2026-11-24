@@ -233,35 +233,37 @@ Status: built.
 
 ## E2E checks
 
-Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; `COMPUTERNAME` = MEDIASTATION), HEAD `e86bc8a594fad0202c8a4202eee0f5a4b9ff0ec6`, 2026-11-24, 13:59–14:13 (czas lokalny). Podejście 1.
+### Podejście 1 (skrót)
 
-Sondy hosta strumienia `alder:47989` (`Test-NetConnection`, adres 100.125.156.59): **13:59:51 → `TcpTestSucceeded False`**; **14:10:05 → `TcpTestSucceeded False`**. Obie zawiodły, więc przebieg poszedł ścieżką `-StandIn`. Przebieg na prawdziwym hoście (AC 2) w tym etapie się nie wydarzył; prawdziwy klient Moonlight, jego log, RTSP i klatki nie były sprawdzone.
+UM760, HEAD `e86bc8a`, 13:59–14:13. Obie sondy hosta zawiodły, więc `-StandIn`. Wynik: **fail** w AC 3 (31 klawiszy w stand-inie: 16 × vk 27 i 15 × vk 18; Alt z `ShowShell` → `SimulateAlt` produktu, patrz Plan Change Log). Reszta (publikacja, AC 4, Home/OK/Back 16/16 po stronie logu, zrzut, przywrócenie plików) przeszła.
+
+### Podejście 2
+
+Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; `COMPUTERNAME` = MEDIASTATION), HEAD `60948a40e4d95c14e81c2799f7e7a1ff047de15c`, 2026-11-24, 14:24–14:38 (czas lokalny; znaczniki w `run.log` i `standin-events.jsonl` są w UTC, godzinę wcześniej).
+
+Sondy hosta strumienia `alder:47989` (`Test-NetConnection`, adres 100.125.156.59): **14:24:11 → `TcpTestSucceeded False`**; **14:34:33 → `TcpTestSucceeded False`**. Obie zawiodły, więc przebieg poszedł ścieżką `-StandIn`. Przebieg na prawdziwym hoście (AC 2) w tym etapie znów się nie wydarzył: prawdziwy klient Moonlight, jego log, RTSP, klatki i `sessions >= 1` nie były sprawdzone.
 
 | # | Scenariusz | Polecenie | Wynik | Dowód |
 |---|-----------|-----------|-------|-------|
-| 1 | Publikacja aplikacji | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass (exit 0) | `...\publish\MediaStation.exe` |
-| 2 | AC 4: host nieosiągalny, bez `-StandIn` | `check-moonlight-return.ps1 -MoonlightHost mediastation-no-such-host.invalid` (14:00:46) | pass: exit 2 | `VERDICT could not run: Sunshine not reachable: mediastation-no-such-host.invalid:47989`, bez startu MediaStation |
-| 3 | AC 3: 16 cykli Home / OK / Back ze stand-inem | `check-moonlight-return.ps1 -StandIn` (14:10:39–14:12:57) | **fail** (exit 1, 2 problemy) | `%LOCALAPPDATA%\MediaStation\logs\moonlight-return-20261124-131040\` (`run.log`, `standin\standin-events.jsonl`), niżej |
-| 3a | w tym: Home w każdym z 16 cykli (`audioRuleApplied muted:true`, `appStateChanged`, okno `IsIconic` i widoczne, shell na wierzchu) | j.w. | pass 16/16 | `run.log` linie `cycle N: Home -> logged=True IsIconic=True IsWindowVisible=True shellOnTop=True` |
-| 3b | w tym: powrót (`muted:false`, `ActivateWindow` `completed`, to samo `hwnd` 0x137016A na wierzchu, pokrycie monitora) | j.w. | pass 16/16 | `cycle N: OK -> logged=True IsIconic=False foreground=0x137016A (stream 0x137016A)` |
-| 3c | w tym: Back jako `action back` + `backPolicyApplied {policy:key, vk:27}` + `keyInjection`, ten sam `hwnd`, bez zmiany stanu | j.w. | pass 16/16 po stronie logu MediaStation | `cycle N: Back -> logged=True IsIconic=False foreground=0x137016A standInKeys+1` |
-| 3d | w tym: log: `appWindowAttached`=1, `processExited`=0, `warn`/`error`=0 | j.w. | pass | `log: appWindowAttached=1 processExited=0 warnOrError=0 entries=350` |
-| 3e | w tym: stand-in dostał dokładnie 16 klawiszy 0x1B i nic więcej | j.w. | **fail** | niżej |
-| 4 | Zrzut `cycle1-home.png` (linia „W tle · wyciszony”) | obejrzany | pass | `...\moonlight-return-20261124-131040\cycle1-home.png`: kafelek Return z plakietką „Wyciszony” i podpisem „W tle · wyciszony”; kafelek „Other host” bez stanu |
-| 5 | Przywrócenie plików po przebiegu | po scenariuszu 3 | pass | `settings.json` i `apps.json` w `%LOCALAPPDATA%\MediaStation\config` mają dawne czasy zapisu (26.10 i 6.11.2026), brak `.restore-bak`; kontrola sama porównuje skróty i nie zgłosiła różnicy; po przebiegu brak procesów `MediaStation`, `sdl-app-standin`, `Moonlight` |
+| 1 | Publikacja aplikacji z HEAD | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` (14:2x) | pass (exit 0) | `...\publish\` |
+| 2 | AC 4: host nieosiągalny, bez `-StandIn` | `check-moonlight-return.ps1 -MoonlightHost mediastation-no-such-host.invalid` (14:24:58) | pass: exit 2 | `VERDICT could not run: Sunshine not reachable: mediastation-no-such-host.invalid:47989`, bez startu MediaStation |
+| 3 | AC 3: 16 cykli Home / OK / Back ze stand-inem | `check-moonlight-return.ps1 -StandIn` (14:35:09–14:37:28) | **pass** (exit 0, `OK: 16/16 cycles`) | `%LOCALAPPDATA%\MediaStation\logs\moonlight-return-20261124-133509\` (`run.log`, `standin\standin-events.jsonl`) |
+| 3a | Home w 16 cyklach: `audioRuleApplied muted:true`, `appStateChanged`, okno `IsIconic` i widoczne, shell na wierzchu, Alt co najwyżej 1 na Home | j.w. | pass 16/16 | `cycle N: Home -> logged=True IsIconic=True IsWindowVisible=True shellOnTop=True standInAlt+1` |
+| 3b | Powrót w 16 cyklach: `muted:false`, `ActivateWindow` `completed`, to samo `hwnd` 0x1D106C4 na wierzchu, pokrycie monitora | j.w. | pass 16/16 | `cycle N: OK -> logged=True IsIconic=False foreground=0x1D106C4 (stream 0x1D106C4)` |
+| 3c | Back 16 razy: `action back` + `backPolicyApplied {policy:key, vk:27}` + `keyInjection`, to samo `hwnd`, bez zmiany stanu, dokładnie jeden nowy klawisz w stand-inie | j.w. | pass 16/16 | `cycle N: Back -> logged=True IsIconic=False foreground=0x1D106C4 standInKeys+1` |
+| 3d | Log: `appLaunch`=1, `appWindowAttached`=1, `processExited`=0, `warn`/`error`=0 | j.w. | pass | `log: appWindowAttached=1 processExited=0 warnOrError=0 entries=350` |
+| 3e | Klawisze stand-ina: Escape dokładnie 16, Alt co najwyżej jeden na Home, nic innego | analiza `standin-events.jsonl` | pass | 31 zdarzeń `key`: 16 × vk 27, 15 × vk 18 (`standInAlt+1` w cyklach 2–16, cykl 1 bez Alt); zdarzenia `start` 1 (`args` z `stream mediastation-standin.invalid Desktop --display-mode ...`), `close` 1 |
+| 3f | Drugi kafelek (`moonlight-other`) bez `appStateChanged`/`appLaunch` | wbudowana asercja kontroli | pass | brak zgłoszonego problemu |
+| 4 | Zrzut `cycle1-home.png` (linia „W tle · wyciszony”) | obejrzany | pass | `...\moonlight-return-20261124-133509\cycle1-home.png`: kafelek „Return” z plakietką „Wyciszony” i podpisem „W tle · wyciszony”, kafelek „Other host” bez stanu |
+| 5 | Przywrócenie plików po przebiegu | skróty SHA-256 przed i po | pass | `settings.json` `AA2BF71F…3256` i `apps.json` `AB69FD61…A69D` identyczne przed i po; brak `*.restore-bak`; brak procesów `MediaStation`, `sdl-app-standin`, `Moonlight` |
 
-**fail, scenariusz 3e (AC 3: „dokładnie 16 klawiszy 0x1B i nic więcej”).**
-- Oczekiwane: stand-in dostaje 16 zdarzeń `key {vk:27}` i żadnych innych.
-- Zaobserwowane: 31 zdarzeń `key`: 16 × vk 27 oraz 15 × vk 18 (Alt). Wyjście kontroli: `PROBLEM: the stand-in got keys other than Escape: [18, 18, ... ×15]` i `PROBLEM: the stand-in got 31 key events, expected exactly 16 Escape`; `FAILED: 2 problem(s)`. Przykład w `standin-events.jsonl`: `13:11:00.74 key 27`, `13:11:01.89 key 18`, `13:11:01.92 activate false` (Home).
-- Przypuszczalna przyczyna (domysł): Alt wysyła `Set-FrontWindow` kontroli (`tools/check-moonlight-return.ps1:457-458`, `keybd_event(0x12)` jako „Alt unlock”), wołany z shella (`:721`) i na początku każdego cyklu, gdy okno stand-ina jest jeszcze na wierzchu, więc Alt trafia do stand-ina tuż przed Home; Alt jest po Escape i przed `activate false`. Mniej prawdopodobne: produktowe `WindowCommandExecutor.cs:216` `SimulateAlt` przy `ActivateWindow`. Wada leży więc w kontroli (asercja liczy każdy klawisz stand-ina), nie w ścieżce Home/powrót/Back. Liczba 15, nie 16, pasuje do tego, że przed cyklem 1 stand-in nie ma jeszcze okna na wierzchu przy pierwszym Alt. Kod produktu i kontroli nie zmieniałem (etap E2E).
-- Do poprawy w buildzie: asercja klawiszy stand-ina ma ignorować Alt (vk 18) z `Set-FrontWindow`, albo `Set-FrontWindow` ma nie wysyłać Alt, gdy okno stand-ina jest na wierzchu; test w `-SelfTest`.
+Uwaga do 3e: Alt (vk 18) pochodzi z odblokowania pierwszego planu przez produkt (`ShowShell` → `TakeForeground` → `SimulateAlt`), tolerowanego przez AC 3 po zmianie z podejścia 2 (DW-306: czy Alt dociera do prawdziwej gry, sprawdza odbiór).
 
 **Gałęzie bez przebiegu na żywo (jawnie, n/a):**
-- Prawdziwy host i klient Moonlight (AC 2: log klienta, RTSP, klatki, `sessions >= 1`): nie wydarzyły się, host nie odpowiadał w obu sondach.
-- Kilka monitorów i TV: jeden monitor 3840×2160; `info` w kontroli, TV w odbiorze na UM760 (DW-40 best-effort).
-- Słyszalny dźwięk gry i sesje audio: stand-in nie ma audio (`info: audio sessions not applicable`), brak domyślnego urządzenia audio; odbiór na UM760. Dowodem wyciszenia są wpisy `audioRuleApplied`.
-- Klawisz w prawdziwym kliencie: klient nie loguje klawiszy; w tym przebiegu widoczny tylko w stand-inie.
+- Prawdziwy host i klient Moonlight (AC 2: log klienta, RTSP, klatki, `sessions >= 1`): nie wydarzyły się, host nie odpowiadał w obu sondach (14:24:11, 14:34:33).
+- Kilka monitorów i TV: jeden monitor 3840×2160; `info: several monitors not applicable: 1 monitor; TV is in the UM760 acceptance` (DW-40 best-effort).
+- Słyszalny dźwięk gry i sesje audio: `info: audio sessions not applicable: the stand-in window has no audio`; brak domyślnego urządzenia audio, odbiór na UM760. Dowodem wyciszenia są wpisy `audioRuleApplied`.
+- Klawisz w prawdziwym kliencie i log klienta: `info: the Moonlight client log not applicable: the stand-in is not the client`; klient nie loguje klawiszy.
 - Home z pada: brak pada (`GamepadPolicyTests`).
-- Drugi kafelek (`moonlight-other`) bez zmiany stanu: asercja kontroli nie zgłosiła problemu.
 
-E2E verdict: fail
+E2E verdict: pass
