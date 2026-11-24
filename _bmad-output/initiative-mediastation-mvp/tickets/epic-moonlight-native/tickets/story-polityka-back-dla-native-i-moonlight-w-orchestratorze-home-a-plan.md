@@ -3,7 +3,7 @@ title: 'Polityka back dla native i moonlight w Orchestratorze: home albo klawisz
 type: 'feature'
 ticket: '2'
 created: '2026-11-24'
-status: 'built'
+status: done
 baseline_revision: '8ba451ac3484674f44949c5a3bdbc45c28e62e49'
 route: 'full'
 route_source: 'pinned'
