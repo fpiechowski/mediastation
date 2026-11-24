@@ -1,0 +1,150 @@
+# Moonlight & native apps — entries w kolejności budowy. tickets.py reads it.
+# Kolejność tabel = kolejność budowy; `id` nie jest kolejnością (tu jest, bo nic nie wstawiono po fakcie).
+# Lane natywny: 1 (tracer) → 2 (polityka back). Lane Moonlight: 3 → 4, 5, 6, 7 → 11. Lane OSK: 8 (diagnoza) → 9 → 10.
+# Lane Moonlight i lane OSK schodzą się w 10 (UI Moonlighta); 12 Refactor sweep na końcu.
+# Decyzje przecinające kilka stories (tracer, sweep, brak zamykającego e2e, DW-249) są w Notes epiki.
+# Ścieżki w `references` są względne do folderu inicjatywy.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Tracer bullet: Plex startuje z kafelka przez NativeAppHost i znika po zamknięciu"
+description = "Najcieńsza ścieżka przez warstwy epiki. `NativeAppHost` w `Hosts/Native` (port hosta z AD-4: wykonuje i raportuje fakty) uruchamia `Process.Start` z `exe` i `args` wpisu `native` w `apps.json` (AD-11), znajduje okno najwyższego poziomu drzewa procesów tak jak host harnessu (okno z właścicielem i niewidoczne pomija; helper wspólny z `Hosts/DevHarness`, a nie kopia) i raportuje `AppWindowAttached{ appId, hwnd, rootPid, adopted:false }`; `StopApp` zamyka drzewo (`WM_CLOSE`, po limicie kill) i raportuje `ProcessExited`; `ProbeExisting` podpina żywy proces o tej samej ścieżce `exe` z `adopted:true`, inaczej milczy; `RenewSession` milczy zawsze. `HostSelection` mapuje `AppType.Native` na ten host (dziś `Missing`), a zbiór typów z hostem w `CompositionRoot` obejmuje `native`, więc kafelek przestaje być `Unavailable` (AD-10, stan 8.17). Pola `exe`, `host` i `app` w `apps.json` puste albo z samych spacji odrzuca walidacja configu z komunikatem, a nie start z błędem (F18 z retro epic-foundation-contracts; `host` i `app` dla `moonlight` dołoży story 3 do tej samej reguły)."
+verify = "`dotnet test` przechodzi z testami: start z `exe` i `args` z wpisu, pominięcie okien z właścicielem i niewidocznych, `StopApp` kończy `ProcessExited`, `ProbeExisting` podpina żywy proces o tej ścieżce z `adopted:true` i milczy bez niego, walidacja odrzuca puste i białe `exe`, `HostSelection.For(Native)` nie jest `Missing`. Na bieżącej maszynie z sample `apps.json`, w którym kafelek `native` wskazuje na `notepad.exe` jako zastępnik Plexa: OK na kafelku daje w logu `appWindowAttached` z `rootPid` i stan `Foreground`, a Zamknij daje `processExited` i stan `NotRunning`. Plex na UM760 jest w odbiorze epiki."
+covers = ["CAP-10"]
+after = ["epic-home-screen", "epic-input"]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-4, AD-10 (stan `Unavailable`, adopcja), AD-11 (`native`: `{ exe, args }`), AD-15", "tickets/epic-windows-audio/tickets/tickets.toml, wpis 1 (dev harness: wybór okna drzewa procesów)"]
+
+[[entry]]
+id = 2
+type = "story"
+title = "Polityka back dla native i moonlight w Orchestratorze: home albo klawisz VK"
+description = "Orchestrator rozstrzyga Back w `app` + `moonlight` / `native` (AD-8, tabela routingu: Back „połykany → polityka `back`”; dziś gałąź nic nie robi, `BackPolicy` obsługuje tylko `web`). `back: home` daje tę samą sekwencję co Home z pilota (AD-5), `back: key:<VK>` daje `SendKey{ cmdId, vk }` ze znacznikiem `dwExtraInfo` do aplikacji na pierwszym planie (helper `SendInput` z 3.7), więc hook go ignoruje i Action nie wraca w pętli. Domyślne wartości z AD-11 (`moonlight` → `key:Escape`, `native` → `home`) stosuje loader configu, jeśli wpis pola nie ma. Back w `Starting` i `Stopping` nie wysyła klawisza. Kombinacja Home z pada działa w `moonlight` i `native` jak w każdym trybie (AD-8)."
+verify = "`dotnet test` przechodzi z testami: Back w `native` z `home` daje sekwencję Home, Back w `moonlight` z `key:Escape` daje jeden `SendKey` z VK Escape i nie zmienia trybu ani stanu, Back w `Starting` i `Stopping` niczego nie wysyła, nieznany VK odrzuca walidacja configu, domyślne polityki z AD-11 trafiają do wpisu bez pola `back`. Na bieżącej maszynie ze stand-inem `notepad.exe` z story 1: Back na kafelku `native` wraca na ekran główny (log `action back` → sekwencja Home, shell na pierwszym planie, Notatnik zminimalizowany)."
+covers = ["CAP-10"]
+after = [1, "epic-input"]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-8 (tabela routingu, `SendKey` ze znacznikiem, kombinacja Home z pada), AD-11 (domyślne polityki `back`)"]
+
+[[entry]]
+id = 3
+type = "story"
+title = "MoonlightHost: start strumienia borderless z CLI i okno SDL_app"
+description = "Najmniej pewna część epiki (Decision w Notes epiki). `MoonlightHost` w `Hosts/Moonlight` zastępuje harness Moonlighta (`Hosts/DevHarness/HarnessMoonlight.cs`) w produkcji: `Moonlight.exe stream <host> <app> --display-mode borderless --mute-on-focus-loss` według wpisu `moonlight` z `apps.json` (AD-5, AD-11; bez przełączania trybu monitora, S11), ścieżka klienta ze zmiennej konfiguracyjnej albo z domyślnej instalacji. Raportuje `AppWindowAttached` dla okna strumienia klasy `SDL_app`, a nie dla pierwszego widocznego okna procesu (DW-47, błąd 5.8: po Home i powrocie stoi „Uruchamianie”), `ProcessExited` po zakończeniu procesu i `RenewSession` milczy. Pola `host` i `app` puste albo z samych spacji odrzuca walidacja configu jak w story 1. `HostSelection` mapuje `moonlight` na ten host bez `MEDIASTATION_DEV_HARNESS`; harness zostaje dla `web` w kontrolach i nie podmienia produkcyjnego hosta (DW-282: wiązanie zbioru typów z hostem w `CompositionRoot` dostaje test zachowania, a nie tylko test tekstu źródła)."
+verify = "`dotnet test` przechodzi z testami: argumenty CLI (borderless, `--mute-on-focus-loss`, host i aplikacja z wpisu), wybór okna `SDL_app` spośród okien procesu (okno ładowania klasy innej niż `SDL_app` pomijane, okno z właścicielem i niewidoczne pomijane), puste `host` i `app` odrzucone, `HostSelection.For(Moonlight)` to host produkcyjny przy zmiennej harnessu ustawionej i bez niej. Na bieżącej maszynie z hostem z `apps.json` (alder, gdy odpowiada): OK na kafelku PC daje `appWindowAttached` z `hwnd` klasy `SDL_app`, okno strumienia jest na pierwszym planie bez ramki, a tryb monitora (rozdzielczość i częstotliwość) jest taki sam przed startem i w trakcie; przy niedostępnym hoście ta część jest best-effort, a test jednostkowy i start z nieistniejącym hostem (stan błędu, nie zawieszenie) zostają dowodem."
+covers = ["CAP-10"]
+after = [1, "epic-windows-audio"]
+hitl = false
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-5 (Moonlight borderless), AD-10, AD-11, AD-15", "research-browser-control-for-streaming-services/digests/spike-um760.md, claim S11", "deferred-work.md, DW-47, DW-282", "../backlog/story-moonlight-production-picks-sdl-window.md (zastąpione tym wpisem)"]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Kafelek Moonlighta bez klienta albo bez osiągalnego hosta: czytelny stan zamiast warn i unexpected"
+description = "Host, który jest, ale nie ma czego uruchomić (`Moonlight.exe` nie zainstalowany albo ścieżka błędna), nie kończy się `commandFailed unexpected` ani zawieszeniem „Uruchamianie” do timeoutu (DW-266: `startWithoutHost`, po Zamknij plakietka „Zamykanie” ok. 45 s). Rozstrzygnięcie, które AD-10 (punkt o hoście bez czego uruchomić) zostawiło tej epice razem z UX: brak klienta daje `CommandFailed` z kodem błędu hosta i `Failed` z jednym `warn` (AD-10, wejście w `Failed`) i wyjście przez AppMenu, a brak osiągalnego hosta strumienia daje to samo po terminie startu, nie po 45 s. Linia stanu kafelka zgodna z EXPERIENCE (State Patterns). Rozstrzygnięcie jest zapisane w Notes epiki jako `(auto)` z datą, a nie jako nowy AD."
+verify = "`dotnet test` przechodzi z testami: brak pliku klienta daje `CommandFailed` hosta bez wyjątku, start bez odpowiedzi hosta kończy się w terminie startu, Zamknij z `Failed` kończy w `stoppingTimeout`, a nie po 45 s; w logu dokładnie jeden `warn` wejścia w `Failed` na przypadek. Na bieżącej maszynie z `apps.json` wskazującym nieistniejący `Moonlight.exe`: OK na kafelku PC daje `Failed` z jednym `warn`, a Zamknij z AppMenu wraca do `NotRunning` w kilka sekund; z poprawną ścieżką i nieosiągalnym hostem (zmieniony host na nieistniejący) to samo po terminie startu."
+covers = ["CAP-10"]
+after = [3]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-10 (`Unavailable`, wejście w `Failed`)", "ux-mediastation/EXPERIENCE.md, State Patterns", "deferred-work.md, DW-266, DW-36", "../backlog/bug-netflix-moonlight-start-without-host.md"]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Home chowa i wycisza Moonlighta, Back trafia do gry, a sesja po powrocie żyje"
+description = "Produktowa weryfikacja i naprawa na prawdziwym `MoonlightHost` (story 3), nie na harnessie: Home z `moonlight` na pierwszym planie wykonuje sekwencję AD-5 (`mute` drzewa procesów → `minimize` bez `SW_HIDE`, shell na wierzchu), kafelek `Background` ma linię „Wyciszony”, a OK na kafelku wraca do tej samej sesji strumienia (`restore` → foreground → `unmute`), a nie do nowego `stream`. Back (polityka `key:Escape` z story 2) trafia do okna strumienia jako klawisz, a nie do shella. `tools/check-moonlight-return.ps1` (dziś na harnessie) dostaje przebieg na produkcyjnym hoście: 16 przebiegów Home i powrotu, po każdym okno `SDL_app` to to samo `hwnd`, a `--mute-on-focus-loss` i reguła AudioRoutera nie wyciszają go po powrocie. Kafelki per host, wiele monitorów i TV (DW-40) są sprawdzone best-effort na bieżącej maszynie (jeden monitor), a TV zostaje w odbiorze."
+verify = "`dotnet test` przechodzi z testami sekwencji Home i powrotu dla `moonlight` (kolejność komend AD-5, `Background` → `Foreground` bez `LaunchApp`). Na bieżącej maszynie z hostem strumienia osiągalnym: `tools/check-moonlight-return.ps1` na produkcyjnym hoście daje 16 z 16 powrotów do tego samego `hwnd` okna strumienia, w logu `audioRuleApplied muted:true` po Home i `muted:false` po powrocie, brak `unexpected`; przy hoście nieosiągalnym przebieg dowodzi tego na stand-inie okna klasy `SDL_app` (best-effort, powód w planie), a sesja gry na UM760 jest w odbiorze."
+covers = ["CAP-10", "CAP-5"]
+after = [2, 3]
+hitl = false
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-5, AD-8 (tabela routingu), AD-10", "deferred-work.md, DW-40 (część monitory i TV)", "tools/check-moonlight-return.ps1"]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Zamknij kończy Moonlighta przez quit z limitem 30 s, potem MediaStation zamyka klienta"
+description = "`StopApp` dla `moonlight` w `MoonlightHost`: `unmute` drzewa idzie pierwsze (AD-5, Orchestrator), potem host wysyła `Moonlight.exe quit <host>` (kończy sesję strumienia po stronie hosta gry i klienta), czeka na koniec procesu do 30 s (stała hosta, jak 3 s `prepareClose` w AD-14, nie ustawienie), a po limicie zamyka drzewo klienta (`WM_CLOSE`, potem kill) i raportuje `ProcessExited`. Wynik `quit` z kodem błędu nie zatrzymuje zamknięcia: po limicie klient i tak jest zamykany, a `warn` bez treści opisuje powód. Plakietka „Zamykanie” znika razem z `ProcessExited` (nie wisi do `stoppingTimeout`, DW-266)."
+verify = "`dotnet test` przechodzi z testami: `quit` z poprawnymi argumentami, koniec procesu przed limitem kończy zamknięcie bez kill, po 30 s (`FakeTimeProvider`) drzewo jest zamykane, błąd `quit` nie blokuje zamknięcia, `unmute` poprzedza zamknięcie. Na bieżącej maszynie z żywą sesją (host osiągalny): Zamknij z AppMenu daje w logu `quit` i `processExited` w czasie krótszym niż 30 s, a gdy klient ignoruje `quit` (stand-in procesu, który ignoruje `WM_CLOSE`), `processExited` po ok. 30 s od `quit`; kafelek wraca do `NotRunning`."
+covers = ["CAP-10"]
+after = [3]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-5 (zamykanie: unmute przed zamknięciem), AD-10 (Moonlight: `quit` z limitem 30 s)", "deferred-work.md, DW-266"]
+
+[[entry]]
+id = 7
+type = "story"
+title = "Adopcja żywego Moonlighta po restarcie MediaStation przez ProbeExisting"
+description = "`ProbeExisting` w `MoonlightHost` podpina żywy `Moonlight.exe` ze strumieniem (proces z oknem `SDL_app`, bez drugiego `stream`) i raportuje `AppWindowAttached{ adopted:true }`; Orchestrator wchodzi w `Background` albo `Foreground` zgodnie z oknem na wierzchu (AD-10), nakłada regułę audio (`MuteProcessTree` dla adoptowanej aplikacji w tle, AD-5) i kafelek wraca do sesji, a nie do nowego startu. Gdy proces żyje, a okna strumienia już nie ma (sesja zakończona po stronie hosta), `ProbeExisting` milczy, więc OK startuje nowy `stream`. Aktualizacja i `--supervise` zostawiają Moonlighta przy życiu (AD-10, AD-17)."
+verify = "`dotnet test` przechodzi z testami: adopcja żywego procesu z oknem `SDL_app` daje `adopted:true`, proces bez okna strumienia i brak procesu dają milczenie, adoptowana aplikacja w tle dostaje `MuteProcessTree`. Na bieżącej maszynie z żywą sesją (host osiągalny): restart MediaStation przy żywym Moonlighcie daje w logu adopcję, `audioRuleApplied muted:true` i kafelek w `Background`, a OK wraca do tego samego `hwnd` bez nowego `stream`; przy hoście nieosiągalnym ta część jest best-effort na stand-inie okna `SDL_app`, a adopcja żywej sesji na UM760 jest w odbiorze (Done when 4)."
+covers = ["CAP-10"]
+after = [3, 5, "epic-orchestrator-lifecycle"]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-10 (adopcja, `adopted` w `AppWindowAttached`), AD-5, AD-17"]
+
+[[entry]]
+id = 8
+type = "spike"
+title = "Diagnoza DW-301: seria SendInput do Notatnika gubi kolejność znaków także na master"
+description = "Przed pracą nad `foreground` w Plexie wyjaśnia, dlaczego test `ForegroundTextSinkNotepadTests.A_burst_of_keys_queued_without_waiting_reaches_a_real_notepad_in_order` pada na UM760 także na `master` (kategoria `LiveDesktop`, poza `merge_checks`). Wada kolejności znaków w serii `SendInput` byłaby wadą produktu, bo `foreground` `TextSink` wysyła znaki jedną kolejką (AD-9, kontrakt `TextSink`). Spike mierzy na bieżącej maszynie: czy to wada testu (Notatnik pakietowy, `RichEditD2DPT`, odstęp 10 ms z DW-247), kolejki `foreground-text` (DW-251: dwa wątki `SendInput`) czy samego `SendInput`, i zapisuje wynik oraz zalecaną poprawkę w Notes epiki i w DW-301. Wynik odblokowuje story 9. Nie zmienia kodu produktu poza testem, jeśli wada leży w teście."
+verify = "Zapis w Notes epiki i w DW-301: przyczyna, pomiar (liczba przebiegów, odsetek błędnej kolejności, odstęp, wersja Notatnika) na bieżącej maszynie i decyzja: poprawka testu albo poprawka produktu w story 9. Jeśli poprawka leży w teście, test przechodzi 20 razy z rzędu na bieżącej maszynie."
+covers = ["CAP-9"]
+after = []
+hitl = false
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-9 (kontrakt `TextSink`, pomiar 8.7)", "deferred-work.md, DW-301, DW-247, DW-251"]
+
+[[entry]]
+id = 9
+type = "story"
+title = "Foreground TextSink: jedna kolejka SendInput z odstępem i wiedzą o zmianie okna celu"
+description = "Porządkuje `foreground` `TextSink` przed Plexem i UI Moonlighta według wyniku spike'a 8: jedna wspólna kolejka `SendInput` dla `key-injection` i `foreground-text` z odstępem między pozycjami (DW-247, DW-251), wpis `warn` przy przekroczeniu 10 s w `Dispose` zamiast ciszy, oraz reakcja na zmianę uchwytu okna aplikacji `foreground` względem `ShowOsk.target` z chwili pokazania (DW-250: znak, który po zmianie okna nie ma pola z fokusem, nie staje się skrótem). Zmiana kształtu portu `IForegroundTextSink` (`showId` w `TypeText` i `EraseBackward` dla DW-249) wymaga decyzji Winstona przed budową, więc ten wpis jej nie robi: jeśli wynik spike'a pokaże, że bez niej nie da się domknąć DW-250, wpis kończy się `Status: blocked` z pytaniem do Winstona (Decision w Notes epiki)."
+verify = "`dotnet test` przechodzi z testami: pozycje z dwóch wątków wychodzą jedną kolejką w kolejności wołania z odstępem, przekroczenie 10 s w `Dispose` daje `warn`, zmiana `hwnd` celu nie wysyła znaku do nowego okna. Na bieżącej maszynie test Notatnika z DW-301 przechodzi 20 razy z rzędu (lub poprawka testu ze spike'a 8), a kontrola `tools/check-osk-*` dla `foreground` w Notatniku daje zero znaków w obcym oknie."
+covers = ["CAP-9"]
+after = [8]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-9 (kontrakt `TextSink`, `foreground(hwnd)`)", "deferred-work.md, DW-247, DW-249, DW-250, DW-251, DW-301"]
+
+[[entry]]
+id = 10
+type = "story"
+title = "OSK w Plexie i UI Moonlighta: przycisk Klawiatura i wpisywanie samym pilotem"
+description = "Rozstrzyga pytanie otwarte epiki (czy nakładka OSK działa nad pełnoekranowym Plexem i czy polskie znaki przez `SendInput` Unicode dochodzą do Plexa i UI Moonlighta). Przycisk Klawiatura (Action `Keyboard`) w `app` + `native` i w `app` + `moonlight` otwiera OSK nad aplikacją uruchomioną z kafelka (Plex, UI klienta Moonlight: lista hostów, dodanie hosta, PIN parowania) z celem `foreground(hwnd)` z `AppWindowAttached` (AD-8, AD-9); znaki, w tym polskie warianty z długiego OK, trafiają do pola przez `TextSink` `foreground`, fokus systemowy zostaje w aplikacji, a log nie zawiera tekstu. Pomiar rozstrzyga DW-248 (VK_PACKET i `VK_BACK` w Plexie i UI Moonlighta, dotąd tylko Notatnik). Gdy nakładka nie działa nad pełnoekranowym Plexem, rozwiązaniem jest tryb okna bez ramki z `apps.json` (AD-9, fallback), czyli pole wpisu `apps.json` i jego obsługa w `NativeAppHost`; wynik zapisany w Notes epiki i w spec (Open Questions, OSK w aplikacjach natywnych). OSK w trakcie sesji streamu zostaje poza zakresem (Non-goals)."
+verify = "`dotnet test` przechodzi z testami: `Keyboard` w `native` i `moonlight` z `hwnd` daje `ShowOsk{ foreground(hwnd) }`, bez `hwnd` daje `none`, a po `HideOsk` nic nie trafia do aplikacji. Na bieżącej maszynie: z Plexem (gdy zainstalowany; inaczej stand-in `notepad.exe` z polem wyszukiwania i UI Moonlighta z `Moonlight.exe` bez sesji) „Pamiętniki wampirów” wpisane samym pilotem trafia do pola, a w logu zero `oskWindowActivated`, zero tekstu i `foregroundTextSent` zgodne z liczbą znaków; adres hosta w UI Moonlighta wpisany tak samo. Plex na UM760 i parowanie na UM760 są w odbiorze epiki (Done when 5)."
+covers = ["CAP-9", "CAP-10"]
+after = [1, 2, 3, 9, "epic-osk"]
+hitl = false
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-8 (Keyboard w `app`), AD-9 (`foreground(hwnd)`, fallback dla aplikacji natywnych)", "spec-mediastation/spec-mediastation.md, Open Questions (OSK w aplikacjach natywnych)", "ux-mediastation/EXPERIENCE.md, Interaction Primitives → OSK", "deferred-work.md, DW-248"]
+
+[[entry]]
+id = 11
+type = "story"
+title = "Audio przez kafelki: po przełączeniu Netflix ↔ Moonlight słychać tylko pierwszy plan"
+description = "Produktowe powtórzenie checku CAP-5 przez kafelki, z prawdziwymi hostami (epic-windows-audio sprawdza go na dev harness; Decision w Notes epiki). Nowa kontrola `tools/check-audio-tiles.ps1` przełącza OK na kafelkach Netflix i Moonlight oraz Home w kilku przebiegach i po każdym asercją na stanie AudioRoutera i mikserze Windows: sesje drzewa procesów aplikacji z pierwszego planu są niewyciszone, sesje drzewa aplikacji w tle są wyciszone, w tym nowe sesje po zmianie odcinka (reguła AD-5, skan co ok. 1 s). Ścieżka pauzy Netflixa (z epic-netflix-dpad) biegnie przed `mute`; kontrola używa jej tak, jak ją daje produkt, i wyłącza z werdyktu znany czerwony krok z nazwą i DW (reguła AGENTS.md)."
+verify = "Na bieżącej maszynie `tools/check-audio-tiles.ps1` kończy się kodem 0: po każdym z co najmniej 8 przełączeń Netflix ↔ Moonlight i Home dokładnie jedno drzewo ma niewyciszone sesje (to z pierwszego planu), reguła w logu (`audioRuleApplied`) zgadza się z odczytem miksera, a nowa sesja w tle jest wyciszona w ok. 1 s. Gdy host Moonlighta jest nieosiągalny albo nie ma sesji Netflixa, kontrola kończy się „nie dotyczy” z powodem, a asercję zastępuje stand-in grający ton z `tools/fixtures/` (best-effort); słyszalność przy prawdziwych aplikacjach na UM760 jest w odbiorze (Done when 4)."
+covers = ["CAP-5"]
+after = [3, 5, 7, "epic-netflix-dpad"]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-5 (audio, reguła stanu docelowego), AD-10", "spec-mediastation/spec-mediastation.md, CAP-5", "tickets/epic-windows-audio/tickets/tickets.toml (kontrole audio na harnessie)"]
+
+[[entry]]
+id = 12
+type = "story"
+title = "Refactor sweep"
+description = "Zamyka epikę: sprzątanie bez nowego zakresu. Zakres ustala się na starcie z planów i znalezisk przeglądów, które epika odłożyła (Notes epiki, `deferred-work.md`, wpisy z właścicielem `epic-moonlight-native`): usunięcie zdublowanego kodu wyboru okna procesu między `Hosts/Native`, `Hosts/Moonlight` i `Hosts/DevHarness`, wspólny helper uruchamiania i zamykania drzewa procesów, martwy kod harnessu Moonlighta po wejściu hosta produkcyjnego, nazwy i komentarze. Zakres wypchnięty z innego wpisu to nowy wpis, nie ten."
+verify = "`dotnet build` i `dotnet test` przechodzą bez zmiany zachowania, a kontrole `tools/check-moonlight-return.ps1` i `tools/check-audio-tiles.ps1` dają ten sam werdykt co przed sweepem na bieżącej maszynie."
+covers = ["CAP-10"]
+after = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+hitl = false
+risk = "low"
+references = ["deferred-work.md, wpisy z właścicielem epic-moonlight-native"]
