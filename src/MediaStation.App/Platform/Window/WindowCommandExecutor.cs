@@ -7,10 +7,11 @@ using MediaStation.Core.Logging;
 namespace MediaStation.App.Platform.Window;
 
 /// <summary>
-/// Wykonawca komend okienkowych (AD-15) nad <see cref="IWindowApi"/>: planuje wywołania, odblokowuje foreground
-/// (bezpośrednio, potem Alt, potem <c>AttachThreadInput</c>), odpowiada <see cref="CommandCompleted"/> albo
-/// <see cref="CommandFailed"/> i zostawia wpis <c>windowCommand {type, cmdId, hwnd, result}</c>. Nie rzuca (AD-4).
-/// Nie zna wątków ani Win32: wołany z wątku WindowManagera.
+/// Window command executor (AD-15) over <see cref="IWindowApi"/>: schedules the calls, unlocks the foreground
+/// (direct, then <c>AttachThreadInput</c>, Alt last), answers <see cref="CommandCompleted"/> or
+/// <see cref="CommandFailed"/> and leaves a <c>windowCommand {type, cmdId, hwnd, result}</c> entry, with <c>unlock</c>
+/// (<c>direct</c>, <c>attach</c>, <c>alt</c>) once the foreground was taken. Does not throw (AD-4).
+/// Knows neither threads nor Win32: called from the WindowManager thread.
 /// </summary>
 internal sealed class WindowCommandExecutor
 {
@@ -19,6 +20,10 @@ internal sealed class WindowCommandExecutor
 
     /// <summary>Wartość <c>result</c> dla sukcesu.</summary>
     public const string CompletedResult = "completed";
+
+    private const string UnlockDirect = "direct";
+    private const string UnlockAttach = "attach";
+    private const string UnlockAlt = "alt";
 
     private const int RestorePolls = 10;
     private static readonly TimeSpan RestorePollInterval = TimeSpan.FromMilliseconds(50);
@@ -30,6 +35,7 @@ internal sealed class WindowCommandExecutor
     private readonly Func<long?> _shellHwnd;
     private readonly Action<TimeSpan> _delay;
     private long? _minimizePosted;
+    private string? _unlock;
 
     public WindowCommandExecutor(
         IWindowApi api,
@@ -63,6 +69,7 @@ internal sealed class WindowCommandExecutor
             _ => ShellHwndOrNull(),
         };
         ErrorCode? error;
+        _unlock = null;
         try
         {
             (hwnd, error) = Run(command, hwnd);
@@ -205,11 +212,22 @@ internal sealed class WindowCommandExecutor
         return (handle, TakeForeground(handle));
     }
 
-    /// <summary>Kolejność odblokowania: bezpośrednie, Alt i ponowienie, <c>AttachThreadInput</c> i ponowienie.</summary>
+    /// <summary>
+    /// Unlock order: direct, <c>AttachThreadInput</c>, then Alt and a retry last. Alt goes to the window that still has the focus, which on Home
+    /// is the app being left (with Moonlight it reaches the host desktop through the stream), so it is the last resort (DW-306).
+    /// The way the foreground was taken stays in <see cref="_unlock"/> for the log entry.
+    /// </summary>
     private ErrorCode? TakeForeground(long hwnd)
     {
         if (_api.SetForeground(hwnd))
         {
+            _unlock = UnlockDirect;
+            return null;
+        }
+
+        if (_api.SetForegroundAttached(hwnd))
+        {
+            _unlock = UnlockAttach;
             return null;
         }
 
@@ -218,11 +236,12 @@ internal sealed class WindowCommandExecutor
             _delay(RetryDelay);
             if (_api.SetForeground(hwnd))
             {
+                _unlock = UnlockAlt;
                 return null;
             }
         }
 
-        return _api.SetForegroundAttached(hwnd) ? null : ErrorCode.ForegroundDenied;
+        return ErrorCode.ForegroundDenied;
     }
 
     private void Report(WindowCommand command, long? hwnd, ErrorCode? error)
@@ -239,6 +258,10 @@ internal sealed class WindowCommandExecutor
         }
 
         data["result"] = error?.ToString() ?? CompletedResult;
+        if (_unlock is { } unlock)
+        {
+            data["unlock"] = unlock;
+        }
 
         if (error is { } code)
         {
