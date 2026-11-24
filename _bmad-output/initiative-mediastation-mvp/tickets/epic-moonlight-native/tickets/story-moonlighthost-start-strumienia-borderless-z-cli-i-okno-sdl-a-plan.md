@@ -12,7 +12,7 @@ review: 'thorough'
 review_source: 'pinned'
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context: []
 warnings: [oversized]
 deferred:
@@ -181,6 +181,47 @@ Maszyna: **UM760** (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). Etap dev: bez 
     - `[low]` `[reject]` DW-282 pokryty testem zachowania fabryki `CreateOrchestrator`, a sam `CompositionRoot` regexem — decyzja `(auto)` planu: zbiór i mapa z jednej funkcji, root tylko woła fabrykę.
     - `[low]` `[reject]` Część „na żywo” (SDL_app, ramka, tryb monitora, błąd hosta) bez testu jednostkowego — należy do etapu E2E (`check-moonlight-host.ps1`), nieuruchamianego w dev.
 
+### 2026-11-24 — Review pass (attempt 2, after the M2 check fix)
+- verdicts: 32 findings — high 0, medium 0, low 23, false 9, maybe-false 0
+- Rows marked `carried` have the same location and claim as the first pass of 2026-11-24, and the code there is unchanged.
+- findings:
+  - Blind Hunter
+    - `[low]` `[defer]` `carried` Stop racing the window attach, `Hwnd` without a lock, `StopSessionAsync` with no `Process` yet — same design as `NativeAppHost` (10.1), already in `deferred`.
+    - `[false]` `[reject]` `clientNotFound`/`processStartFailed`/`unknownApp` give `ErrorCode.Unexpected` — the I/O matrix prescribes `CommandFailed(Unexpected)` for these and `WindowNotFound` only for the window reasons; the reason and path are logged; a readable state is ticket 10.4.
+    - `[low]` `[reject]` Adoption of a live client dropped in `Probe` — decision (auto) of the plan and the brief: adoption is ticket 10.7; the harness adopted only with the dev flag, the product never.
+    - `[low]` `[reject]` `carried` Shallow `moonlightExe` validation (drive root, no `.exe`) and `host`/`app` with a leading `-` — the matrix names exactly which validations exist; a bad value ends in `clientNotFound` or a start timeout with diagnostics.
+    - `[low]` `[reject]` Missing client is silent until first use, the default path comes only from `ProgramFiles` — a readable state for a missing client is ticket 10.4; a configured path is the fallback the plan gives.
+    - `[low]` `[reject]` `carried` `ReadClientLogLines` reads the newest log (possibly of an earlier run) whole — moved unchanged from the harness, diagnostics only.
+    - `[low]` `[reject]` `Process.Start` failure keeps only the message; the poll uses `Task.Delay(...).GetResult()` on a pool thread — same pattern as `NativeAppHost`; the matrix asks for `processStartFailed` with the error text.
+    - `[low]` `[reject]` Root not exited after `KillTree` still ends in `ProcessExited` — the `processKillTimedOut` warn is the plan's behaviour (Stop row), copied from `NativeAppHost`; E2E run 1 showed no Moonlight left after Zamknij.
+    - `[low]` `[reject]` `carried` Time-based negative assertions, a 100-round test, a process environment variable set in a test — same pattern as `NativeAppHostTests`; no failure seen.
+    - `[low]` `[reject]` `carried` Source-text tests in `CompositionRootStartupOrderTests` and the `src` scan for the variable — decision (auto) of the plan: the set and the map come from one function, and behaviour is tested at `CreateOrchestrator`.
+    - `[low]` `[reject]` The hosted set now covers every type, so the `Unavailable` path is unreachable in production and the loop tests use `{Web, Native}` — plan decision; AD-10 stays as a safety net and the tests say so.
+    - `[low]` `[reject]` Scripts still set `MEDIASTATION_DEV_HARNESS`; `tools/samples/config/settings.json` has no `moonlightExe` — the plan keeps the variable in the checks on purpose; the field is optional and in the schema.
+    - `[low]` `[reject]` `check-moonlight-host.ps1` header on `taskkill`, M1 not applicable without Sunshine, `check-moonlight-return.ps1` dropped `-MoonlightExe` — `Stop-Process` only touches a Moonlight the check itself started (the run refuses to start while one is running); n/a for an unreachable host is the plan's rule; `-MoonlightExe` had no callers.
+  - Edge Case Hunter
+    - `[low]` `[reject]` An exception in `WaitForWindow` or `StopSessionAsync(previous)` leaves the client running — needs a Win32 enumeration failure; same structure as `NativeAppHost`; the next start or Stop closes the session; a guard adds branches.
+    - `[false]` `[reject]` `carried` Empty `ProgramFiles` makes the constructor throw at startup — `Environment.GetFolderPath(ProgramFiles)` returns a path on every Windows install the product supports.
+    - `[low]` `[defer]` Plain `long` `Hwnd` read by Stop between the pick and the assignment — same root cause as the attach/Stop race above, already in `deferred`; the fallback is `CloseMainWindow`, then the tree kill.
+    - `[low]` `[reject]` Kill timeout still ends with `ProcessExited` — same as the Blind Hunter row on `processKillTimedOut`.
+    - `[low]` `[patch]` Test `Settings_moonlight_exe_must_be_a_full_path`: the C# case `@"\\Moonlight.exe"` reaches the JSON as an escaped backslash pair, so it decodes to one backslash and never tested a UNC path without a share — added cases whose decoded value is `\\Moonlight.exe` and `\\server`; both pass.
+    - `[low]` `[patch]` Stale "harness" wording in the `WindowTreePicker` and `WindowInfo` class comments — reworded (comments only).
+  - Verification Gap
+    - `[low]` `[patch]` UNC-without-share case not tested (same root as the Edge Case Hunter test row) — fixed with it.
+    - `[low]` `[reject]` Composition-root wiring of `postClose` and `clientLogLines` is checked only by source text — decision (auto) of the plan; E2E run 1 exercised the real wiring (graceful Zamknij, `processExited {cause: stop}`, no Moonlight left); an extraction would add an internal surface.
+    - `[low]` `[reject]` The source scan for the variable name stands in for behaviour — a declared safety net; behaviour is `CreateOrchestrator`'s test.
+    - `[false]` `[reject]` Blank `ProgramFiles` fails startup — see the Edge Case Hunter row.
+  - Intent Alignment (descriptive; each divergence has a row)
+    - `[low]` `[reject]` `carried` The `For(Moonlight, variable)` surface is removed, so "with and without the variable" holds by deletion — decision (auto): the variable has no reader; the source scan and the E2E runs with `=1` show it.
+    - `[false]` `[reject]` "Harness stays for web in the checks" reduces to the checks still setting the variable — decision (auto) of the plan: `web` never used the harness in code.
+    - `[low]` `[reject]` `carried` The DW-282 behaviour test lives at `CreateOrchestrator`, the root binding stays text — decision (auto) of the plan.
+    - `[false]` `[reject]` "Zmienna konfiguracyjna" read as a `settings.json` field — decision (auto) of the plan (AD-11), recorded.
+    - `[false]` `[reject]` Window-selection tests go through `MoonlightHost` and the real picker with fakes — what the matrix asks; live window classes are proven by E2E.
+    - `[false]` `[reject]` Foreground, no frame and monitor mode only in the live check — the verify line puts them on the live machine; E2E run 1 proved them.
+    - `[false]` `[reject]` The live check uses a generated tile, not the real PC tile — host and app come from the real entry; the plan prescribes the generated `apps.json`.
+    - `[low]` `[reject]` Behaviour not named in the intent (adoption removed from `Probe`, 5 s close, `WindowNotFound`) — all in the plan's matrix and decisions.
+    - `[false]` `[reject]` Unreachable host at unit and live level — both exist (`windowTimeout`, `exitedBeforeWindow`, M2).
+
 ## Design Notes
 
 - **Kopia struktury `NativeAppHost`, a nie wspólna baza (2026-11-24 (auto)).** Wpis 6 zmieni Stop Moonlighta na `quit` z limitem 30 s, a wpis 7 doda Probe po linii poleceń, więc cykle obu hostów się rozejdą. Wspólna klasa teraz przebudowałaby host zamknięty z E2E w 10.1. Usunięty harness (ok. 600 linii) równoważy nowy host. Ewentualne scalenie to wpis 12 (Refactor sweep).
@@ -231,7 +272,17 @@ Status: built (2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series; dev sta
 
 **Odstępstwa od planu.** Walidacja „pełnej ścieżki” wzorcem (Core nie używa `System.IO.Path`, AD-3); seamy hosta `configuredExe` + `programFiles` + `fileExists` zamiast `clientExe` (żeby `clientNotFound` zalogował ścieżkę); `Process.Start`, które rzuca, daje `processStartFailed` z polem `error`.
 
-**Próba 2 (dev, 2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series).** Poprawka z `## E2E checks` (fail: M2 `check-moonlight-host.ps1`): `Get-UnexpectedLogProblems` dostał parametr `-AllowedCommandErrors`, a M2 przekazuje `windowNotFound`, więc warn `commandFailed {errorCode: windowNotFound}` (Orchestrator loguje tak `CommandFailed(WindowNotFound)` hosta, zgodnie z macierzą planu) nie jest już „nieoczekiwany”. Inny `errorCode` i `commandFailed` w M1 nadal są błędem. `-SelfTest` ma trzy nowe przypadki (dozwolony w M2, niedozwolony poza M2, inny kod w M2). Zmieniony tylko `tools/check-moonlight-host.ps1` (src bez zmian, więc bez `dotnet test`). `check-moonlight-host.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1`: exit 0 w `powershell` 5.1 i `pwsh` 7. Kontroli na żywo nie uruchamiano (etap E2E powtórzy). Przeglądu nie powtarzano: zmiana to jedna linia filtra w skrypcie kontroli, a brief ogranicza próbę do poprawki z `## E2E checks`.
+**Próba 2 (dev, 2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series).** Poprawka z `## E2E checks` (fail: M2 `check-moonlight-host.ps1`): `Get-UnexpectedLogProblems` dostał parametr `-AllowedCommandErrors`, a M2 przekazuje `windowNotFound`, więc warn `commandFailed {errorCode: windowNotFound}` (Orchestrator loguje tak `CommandFailed(WindowNotFound)` hosta, zgodnie z macierzą) nie jest „nieoczekiwany”. Inny `errorCode` i `commandFailed` w M1 nadal są błędem. `-SelfTest` ma trzy nowe przypadki. Commit `18000a73`.
+
+**Przegląd próby 2 (thorough, 4 soczewki, cały diff od `baseline_revision`).** 32 wiersze: high 0, medium 0, low 23, false 9, maybe-false 0. Poprawione (patch, 3 wiersze, 2 przyczyny, oba low): przypadki testu `Settings_moonlight_exe_must_be_a_full_path` kodowały UNC jako jeden backslash po JSON, więc dodane przypadki UNC bez udziału (`\\Moonlight.exe`, `\\server`); zdezaktualizowane „harness” w komentarzach `WindowTreePicker` i `WindowInfo`. Odłożone: wyścig attach/Stop (już w `deferred`, wiersze `carried`). Reszta odrzucona z powodem w logu triage (decyzje (auto) planu, wzór `NativeAppHost`, zakres wpisów 10.4 i 10.7).
+
+**Rekomendacja przeglądu uzupełniającego: `false`.** Ten przebieg załatał 0 wpisów `high` i 0 `medium`.
+
+**Weryfikacja próby 2 (UM760).**
+- `dotnet build`: 0 błędów, 0 ostrzeżeń. `dotnet test`: 4025 przechodzą, 0 niepowodzeń (w tym dwa nowe przypadki UNC).
+- `check-moonlight-host.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1`: exit 0 w `powershell` 5.1 i `pwsh` 7 (po poprawce M2); `check-home-s10.ps1` bez zmian od pierwszego przebiegu.
+- `rg` po `src` na nazwy harnessu w plikach `.cs`: brak trafień.
+- Nie uruchamiano (etap E2E, powtórka po poprawce M2): `dotnet publish`, `check-moonlight-host.ps1`, `check-moonlight-return.ps1 -MoonlightHost alder -Cycles 2`.
 
 **Ryzyka resztkowe.** Patrz `deferred` i rekomendacja wyżej; kontrola na żywo nie była uruchomiona na tej maszynie.
 

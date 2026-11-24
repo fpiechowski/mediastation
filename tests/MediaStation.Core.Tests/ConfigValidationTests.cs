@@ -789,6 +789,8 @@ public class ConfigValidationTests
     [InlineData(@"Moonlight Game Streaming\\Moonlight.exe")]
     [InlineData("C:Moonlight.exe")]
     [InlineData(@"\\Moonlight.exe")]
+    [InlineData(@"\\\\Moonlight.exe")]
+    [InlineData(@"\\\\server")]
     [InlineData("/Moonlight.exe")]
     public void Settings_moonlight_exe_must_be_a_full_path(string value)
     {
