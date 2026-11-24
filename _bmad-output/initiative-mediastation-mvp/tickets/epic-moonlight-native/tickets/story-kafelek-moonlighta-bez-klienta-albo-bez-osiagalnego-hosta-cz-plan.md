@@ -185,6 +185,8 @@ Status: built (2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series; etap de
 
 ## E2E checks
 
+### Attempt 1
+
 Maszyna: **UM760** (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), HEAD `c04dd1eebf5c53848919831edd059a2afd7d9841`, 2026-11-24 13:18-13:21 (czas lokalny). Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` exit 0. Tryb monitora bez zmian (AMD Radeon 760M 3840x2160@60).
 
 | Scenariusz | Polecenie / działanie | Wynik | Dowód |
@@ -200,6 +202,26 @@ Maszyna: **UM760** (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), HEAD `c04dd1ee
 Kontrola: exit 0, `PASS (M1 not applicable: ...)`, `problems: []`. Dowody: `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\moonlight-host-evidence-20261124-121902` (`m2-failed.png`, `m3-failed.png`, `measurements.jsonl`) oraz `%LOCALAPPDATA%\MediaStation\logs\mediastation-2026-11-24.jsonl`. Uwaga poza zmianą: w logu z 11:52 (wcześniejszy przebieg innej sesji, nie ten) jest `dispatcherUnhandledException` WebView2 po zamknięciu; w tym przebiegu go nie ma.
 
 Gałęzie, które na żywo nie wystąpiły: `exitedBeforeWindow` (UM760 daje `windowTimeout`); krótki `startingTimeout` i dolna granica 1 s (tylko testy jednostkowe); Uruchom ponownie z `Failed` (test pętli); M1 z odpowiadającym hostem (`alder` nie odpowiada); prawdziwy pilot i TV zostają dla odbioru epiki.
+
+E2E verdict: pass
+
+### Attempt 2
+
+Powtórka po niezależnym przeglądzie (zmiany w `MoonlightHost.cs` i `tools/check-moonlight-host.ps1`). Maszyna: **UM760** (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), HEAD `e4c34d7c97229dd61470af80e1d956847d59b1c1`, 2026-11-24 13:30-13:32 (czas lokalny). Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` exit 0; log `start` w obu procesach: `version` `1.0.0+e4c34d7c97229dd61470af80e1d956847d59b1c1`. Tryb monitora bez zmian (AMD Radeon 760M 3840x2160@60).
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| M1 regresja (odpowiadający host) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-moonlight-host.ps1` | not-applicable | host `alder:47989` nie odpowiada na UM760 (`M1 not applicable`); M2 i M3 dają werdykt |
+| M2 nieosiągalny host (AC 3) | ta sama kontrola, kafelek `mediastation-no-such-host.invalid` | pass | log: `moonlightStartFailed` `info` `reason: windowTimeout`, jedyny `warn` = `commandFailed {cmdId 4, errorCode windowNotFound}`; `starting>failed` `cause: CommandFailed` 20,1 s po `starting` (12:30:52.659Z do 12:31:12.801Z), przy `startingTimeout` 30; proces Moonlight nieobecny, MediaStation żywe |
+| M2 Zamknij z Failed | OK, Down, OK w AppMenu | pass | `failed>stopping` (`CloseApp`) i `stopping>notRunning` (`ProcessExited`) w 3 ms, bez nowego `warn` |
+| M3 brak klienta (AC 2) | kafelek z hostem, `moonlightExe` = nieistniejący plik | pass | `moonlightStartFailed` `info` `reason: clientNotFound` z tą ścieżką; jedyny `warn` = `commandFailed {errorCode: clientNotFound}`; `starting>failed` `CommandFailed` po 9 ms; bez `appLaunch` i procesu Moonlight |
+| M3 Zamknij z Failed | OK, Down, OK | pass | `failed>stopping>notRunning` w 3 ms, bez `warn` |
+| Zrzuty | `m2-failed.png`, `m3-failed.png` (obejrzane) | pass | kafelek „Moonlight host check”, plakietka „Nie odpowiada”, podpis „Coś się zacięło. Wciśnij OK” (stan Failed z DESIGN) |
+| `settings.json` / `apps.json` po przebiegu | SHA-256 przed i po (`%LOCALAPPDATA%\MediaStation\config`), brak `.restore-bak` | pass | `settings.json` AA2BF71F1FB1859E949B10E464B60EFE624CC9B4A62D70D5A66F282FB2531256 i `apps.json` AB69FD619521E628681AFCA61E4BDBFDDCCC388027D674A50754C7C0CC56A69D, bez zmian |
+
+Kontrola: exit 0, `PASS (M1 not applicable: ...)`, `problems: []`. Dowody: `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\moonlight-host-evidence-20261124-123046` (`m2-failed.png`, `m3-failed.png`, `measurements.jsonl`) oraz `%LOCALAPPDATA%\MediaStation\logs\mediastation-2026-11-24.jsonl`. Po przebiegu brak procesów MediaStation i Moonlight.
+
+Gałęzie, które na żywo nie wystąpiły: `exitedBeforeWindow` (UM760 daje `windowTimeout`); krótki `startingTimeout`, dolna granica 1 s i margines 2 s na żywo (przy `startingTimeout` 30 zapas ok. 10 s; DW-304, tylko testy jednostkowe); ostatnie `FindWindow` przed porzuceniem sesji i liczenie od `StartApp` (testy jednostkowe, brak okna na żywo); Uruchom ponownie z `Failed` (test pętli); M1 z odpowiadającym hostem (`alder` nie odpowiada); prawdziwy pilot i TV zostają dla odbioru epiki.
 
 E2E verdict: pass
 
