@@ -63,16 +63,17 @@
     `edge, chrome, moonlight, desktop`) a fresh MediaStation instance starts with MEDIASTATION_DEV_HARNESS=1 and a
     generated `apps.json` with one tile (the real file is copied and put back in `finally`; an orphaned copy
     of an interrupted run is put back first). The variable stays on for every target: `web` tiles (edge, chrome,
-    desktop) must go through BrowserHost anyway, and only `moonlight` goes through the dev harness, so one pass
-    proves Home over the window and the host choice. An injected OK opens the tile, the script waits for the
+    desktop) must go through BrowserHost anyway, and `moonlight` goes through MoonlightHost whether the variable is set or not (ticket 10.3: the product
+    ignores it), so one pass proves Home over the window and the host choice. An injected OK opens the tile, the script waits for the
     `appWindowAttached` entry (target window = `hwnd`/`rootPid` of that entry, filtered by the OS window list)
     and then, -Presses times: target to the front, injected Home, verdict from the OS: shell in the foreground,
     target `IsIconic` and visible, no new browser window (desktop: no target-window condition). `windowCommand`
     entries are listed as extra evidence only. After the presses the log must show the expected host
     (Get-RestoreHostProblems): `web` has `browserHostEnabled`, `appLaunch` with `src=browser`, `cdpConnected`, `pageHello` of the tile and no
-    `devHarnessEnabled{type:Web}`; `moonlight` has one `devHarnessEnabled{type:Moonlight}` and `appLaunch` with
-    `src=host`. Moonlight needs MEDIASTATION_HARNESS_MOONLIGHT, -MoonlightHost and a reachable Sunshine port
-    (-SunshinePort), otherwise it is "n/a" with the reason and is not counted.
+    no `devHarnessEnabled` of any type; `moonlight` has one `moonlightHostEnabled`, no `devHarnessEnabled` and `appLaunch` with
+    `src=host`. Moonlight needs the client (`Get-MoonlightClientPath`: `moonlightExe` of settings.json, else the default
+    installation), -MoonlightHost and a reachable Sunshine port (-SunshinePort), otherwise it is "n/a" with the reason
+    ("Moonlight.exe not found: <path>", ...) and is not counted.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-home-s10.ps1 -SelfTest
@@ -459,11 +460,7 @@ function Get-RestoreSkipReason {
         return ''
     }
 
-    if ([string]::IsNullOrWhiteSpace($MoonlightExe)) {
-        return 'MEDIASTATION_HARNESS_MOONLIGHT is not set'
-    }
-
-    if (-not (Test-Path -LiteralPath $MoonlightExe)) {
+    if ([string]::IsNullOrWhiteSpace($MoonlightExe) -or -not (Test-Path -LiteralPath $MoonlightExe)) {
         return "Moonlight.exe not found: $MoonlightExe"
     }
 
@@ -485,19 +482,24 @@ function Get-RestoreHostProblems {
         [object[]]$Entries = @()
     )
 
-    # Which host served the tile, from the log of this run. MEDIASTATION_DEV_HARNESS=1 is on for every target, so a
-    # `devHarnessEnabled{type:Moonlight}` entry is normal for a web tile; only the `Web` type would be the old route.
+    # Which host served the tile, from the log of this run. MEDIASTATION_DEV_HARNESS=1 is on for every target, and the product ignores it
+    # (ticket 10.3): no `devHarnessEnabled` of any type may appear. `moonlightHostEnabled` is logged once per run for the tile set (apps 0 in
+    # a web run), so it is judged for the moonlight target only.
     $problems = @()
-    $harnessOf = { param($type) @($Entries | Where-Object { $_.msg -eq 'devHarnessEnabled' -and $_.data.type -eq $type }).Count }
+    $harness = @($Entries | Where-Object { $_.msg -eq 'devHarnessEnabled' }).Count
+    if ($harness -ne 0) {
+        $problems += ('devHarnessEnabled x{0}, expected 0' -f $harness)
+    }
+
     $launches = @($Entries | Where-Object { $_.msg -eq 'appLaunch' -and $_.data.appId -eq $AppId })
     if ($launches.Count -eq 0) {
         $problems += 'no appLaunch entry'
     }
 
     if ($Target -eq 'moonlight') {
-        $harness = & $harnessOf 'Moonlight'
-        if ($harness -ne 1) {
-            $problems += ('devHarnessEnabled{{type:Moonlight}} x{0}, expected 1' -f $harness)
+        $hostEnabled = @($Entries | Where-Object { $_.msg -eq 'moonlightHostEnabled' }).Count
+        if ($hostEnabled -ne 1) {
+            $problems += ('moonlightHostEnabled x{0}, expected 1' -f $hostEnabled)
         }
 
         foreach ($launch in $launches) {
@@ -526,10 +528,6 @@ function Get-RestoreHostProblems {
     # `pageHello` comes from PageRuntime itself: the page really has it, not only an open CDP channel.
     if (@($Entries | Where-Object { $_.msg -eq 'pageHello' -and $_.data.appId -eq $AppId }).Count -eq 0) {
         $problems += 'no pageHello entry'
-    }
-
-    if ((& $harnessOf 'Web') -gt 0) {
-        $problems += 'devHarnessEnabled{type:Web} present: the web tile went through the harness'
     }
 
     return $problems
@@ -890,6 +888,7 @@ function Invoke-SelfTest {
     # Which host served the tile (log of the run).
     $hostEntry = { param($msg, $src = 'host', $data = @{}) [pscustomobject]@{ msg = $msg; src = $src; data = [pscustomobject]$data } }
     $browserHost = & $hostEntry 'browserHostEnabled' 'app' @{ apps = 1 }
+    $moonHost = & $hostEntry 'moonlightHostEnabled' 'app' @{ apps = 0; clientExe = $null }
     $moonHarness = & $hostEntry 'devHarnessEnabled' 'app' @{ type = 'Moonlight'; apps = 0 }
     $webHarness = & $hostEntry 'devHarnessEnabled' 'app' @{ type = 'Web'; apps = 1 }
     $browserLaunch = & $hostEntry 'appLaunch' 'browser' @{ appId = 'restore-edge' }
@@ -897,26 +896,28 @@ function Invoke-SelfTest {
     $cdp = & $hostEntry 'cdpConnected' 'browser' @{ appId = 'restore-edge' }
     $hello = & $hostEntry 'pageHello' 'browser' @{ appId = 'restore-edge'; service = 'netflix' }
     $otherHello = & $hostEntry 'pageHello' 'browser' @{ appId = 'other'; service = 'netflix' }
-    $webOk = @($browserHost, $moonHarness, $browserLaunch, $cdp, $hello)
-    & $expect 'host check: web through BrowserHost passes, Moonlight harness entry allowed' (@(Get-RestoreHostProblems -Target 'edge' -AppId 'restore-edge' -Entries $webOk) -join ';') ''
+    $webOk = @($browserHost, $moonHost, $browserLaunch, $cdp, $hello)
+    & $expect 'host check: web through BrowserHost passes, the Moonlight host entry is allowed' (@(Get-RestoreHostProblems -Target 'edge' -AppId 'restore-edge' -Entries $webOk) -join ';') ''
     & $expect 'host check: desktop and chrome are web tiles too' (@(Get-RestoreHostProblems -Target 'desktop' -AppId 'restore-edge' -Entries $webOk) -join ';') ''
     & $expect 'host check: web without browserHostEnabled' (@(Get-RestoreHostProblems -Target 'edge' -AppId 'restore-edge' -Entries @($browserLaunch, $cdp, $hello)) -join ';') 'no browserHostEnabled entry'
     & $expect 'host check: web without appLaunch' (@(Get-RestoreHostProblems -Target 'edge' -AppId 'restore-edge' -Entries @($browserHost, $cdp, $hello)) -join ';') 'no appLaunch entry'
     & $expect 'host check: web launched by another source' (@(Get-RestoreHostProblems -Target 'chrome' -AppId 'restore-edge' -Entries @($browserHost, $hostLaunch, $cdp, $hello)) -join ';') "appLaunch src is 'host', expected 'browser'"
     & $expect 'host check: web without cdpConnected' (@(Get-RestoreHostProblems -Target 'edge' -AppId 'restore-edge' -Entries @($browserHost, $browserLaunch, $hello)) -join ';') 'no cdpConnected entry'
     & $expect 'host check: cdpConnected of another app does not count' (@(Get-RestoreHostProblems -Target 'edge' -AppId 'other' -Entries @($browserHost, (& $hostEntry 'appLaunch' 'browser' @{ appId = 'other' }), $cdp, $otherHello)) -join ';') 'no cdpConnected entry'
-    & $expect 'host check: web through the harness fails' (@(Get-RestoreHostProblems -Target 'edge' -AppId 'restore-edge' -Entries @($browserHost, $webHarness, $browserLaunch, $cdp, $hello)) -join ';') 'devHarnessEnabled{type:Web} present: the web tile went through the harness'
+    & $expect 'host check: web with a harness entry fails' (@(Get-RestoreHostProblems -Target 'edge' -AppId 'restore-edge' -Entries @($browserHost, $webHarness, $browserLaunch, $cdp, $hello)) -join ';') 'devHarnessEnabled x1, expected 0'
+    & $expect 'host check: web with a Moonlight harness entry fails too' (@(Get-RestoreHostProblems -Target 'edge' -AppId 'restore-edge' -Entries @($browserHost, $moonHarness, $browserLaunch, $cdp, $hello)) -join ';') 'devHarnessEnabled x1, expected 0'
     & $expect 'host check: web without pageHello' (@(Get-RestoreHostProblems -Target 'edge' -AppId 'restore-edge' -Entries @($browserHost, $browserLaunch, $cdp)) -join ';') 'no pageHello entry'
     & $expect 'host check: pageHello of another app does not count' (@(Get-RestoreHostProblems -Target 'edge' -AppId 'restore-edge' -Entries @($browserHost, $browserLaunch, $cdp, $otherHello)) -join ';') 'no pageHello entry'
     $moonLaunch = & $hostEntry 'appLaunch' 'host' @{ appId = 'restore-moonlight' }
-    & $expect 'host check: moonlight through the harness passes' (@(Get-RestoreHostProblems -Target 'moonlight' -AppId 'restore-moonlight' -Entries @($browserHost, $moonHarness, $moonLaunch)) -join ';') ''
-    & $expect 'host check: moonlight without the harness' (@(Get-RestoreHostProblems -Target 'moonlight' -AppId 'restore-moonlight' -Entries @($browserHost, $moonLaunch)) -join ';') 'devHarnessEnabled{type:Moonlight} x0, expected 1'
-    & $expect 'host check: moonlight with two harness entries' (@(Get-RestoreHostProblems -Target 'moonlight' -AppId 'restore-moonlight' -Entries @($moonHarness, $moonHarness, $moonLaunch)) -join ';') 'devHarnessEnabled{type:Moonlight} x2, expected 1'
-    & $expect 'host check: moonlight launched by another source' (@(Get-RestoreHostProblems -Target 'moonlight' -AppId 'restore-moonlight' -Entries @($moonHarness, (& $hostEntry 'appLaunch' 'browser' @{ appId = 'restore-moonlight' }))) -join ';') "appLaunch src is 'browser', expected 'host'"
+    & $expect 'host check: moonlight through MoonlightHost passes' (@(Get-RestoreHostProblems -Target 'moonlight' -AppId 'restore-moonlight' -Entries @($browserHost, $moonHost, $moonLaunch)) -join ';') ''
+    & $expect 'host check: moonlight without moonlightHostEnabled' (@(Get-RestoreHostProblems -Target 'moonlight' -AppId 'restore-moonlight' -Entries @($browserHost, $moonLaunch)) -join ';') 'moonlightHostEnabled x0, expected 1'
+    & $expect 'host check: moonlight with two host entries' (@(Get-RestoreHostProblems -Target 'moonlight' -AppId 'restore-moonlight' -Entries @($moonHost, $moonHost, $moonLaunch)) -join ';') 'moonlightHostEnabled x2, expected 1'
+    & $expect 'host check: moonlight with a harness entry (the old route)' (@(Get-RestoreHostProblems -Target 'moonlight' -AppId 'restore-moonlight' -Entries @($moonHost, $moonHarness, $moonLaunch)) -join ';') 'devHarnessEnabled x1, expected 0'
+    & $expect 'host check: moonlight launched by another source' (@(Get-RestoreHostProblems -Target 'moonlight' -AppId 'restore-moonlight' -Entries @($moonHost, (& $hostEntry 'appLaunch' 'browser' @{ appId = 'restore-moonlight' }))) -join ';') "appLaunch src is 'browser', expected 'host'"
 
     # Moonlight "n/a" (not counted) and the generated apps.json.
     $existingFile = $Fixture
-    & $expect 'moonlight n/a without the variable' (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe '' -MoonlightHostName 'pc' -SunshineReachable $true) 'MEDIASTATION_HARNESS_MOONLIGHT is not set'
+    & $expect 'moonlight n/a without a client path' (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe '' -MoonlightHostName 'pc' -SunshineReachable $true) 'Moonlight.exe not found: '
     & $expect 'moonlight n/a without the file' ((Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe 'Z:\no\Moonlight.exe' -MoonlightHostName 'pc' -SunshineReachable $true) -like 'Moonlight.exe not found*') $true
     & $expect 'moonlight n/a without the host' (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe $existingFile -MoonlightHostName '' -SunshineReachable $true) 'no -MoonlightHost'
     & $expect 'moonlight n/a without Sunshine' (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe $existingFile -MoonlightHostName 'pc' -SunshineReachable $false) 'Sunshine port not reachable'
@@ -1371,7 +1372,7 @@ function Invoke-RestoreTarget {
     param([string]$Target)
 
     $result = [pscustomobject]@{ Target = $Target; Skipped = $false; Reason = ''; Passed = 0; Total = 0; Problems = @() }
-    $moonlightExe = [string]$env:MEDIASTATION_HARNESS_MOONLIGHT
+    $moonlightExe = Get-MoonlightClientPath -ConfigDir (Get-ConfigDirectory)
     if ($Target -eq 'moonlight') {
         $reachable = $false
         if (-not [string]::IsNullOrWhiteSpace($MoonlightHost)) {

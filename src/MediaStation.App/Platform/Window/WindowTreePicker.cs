@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace MediaStation.App.Platform.Window;
 
 /// <summary>
-/// Wybór głównego okna przeglądarki z drzewa procesów harnessu: tylko okno widoczne, bez właściciela, klasy
+/// Wybór głównego okna przeglądarki z drzewa procesów aplikacji: tylko okno widoczne, bez właściciela, klasy
 /// <c>Chrome_WidgetWin_1</c> i z procesu drzewa. Okna pomocnicze (z właścicielem, ukryte) nie są oknem aplikacji.
 /// </summary>
 internal static class WindowTreePicker
@@ -40,7 +40,7 @@ internal static class WindowTreePicker
 
     /// <summary>
     /// Main window of the process tree rooted at <paramref name="rootPid"/>: <see cref="Descendants"/> followed by
-    /// <see cref="Pick"/>. The one helper shared by the browser, dev harness and native hosts.
+    /// <see cref="Pick"/>. The one helper shared by the browser, Moonlight and native hosts.
     /// </summary>
     public static WindowInfo? FindInTree(
         IEnumerable<WindowInfo> candidates,

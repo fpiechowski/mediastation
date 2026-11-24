@@ -7,7 +7,7 @@ using MediaStation.App.Config;
 using MediaStation.App.Diagnostics;
 using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Browser;
-using MediaStation.App.Hosts.DevHarness;
+using MediaStation.App.Hosts.Moonlight;
 using MediaStation.App.Hosts.Native;
 using MediaStation.App.Logging;
 using MediaStation.App.Orchestrator;
@@ -284,10 +284,9 @@ public static class CompositionRoot
         // adapterów, stąd dispatch czyta go leniwie; pierwszy dispatch jest dopiero po `loop.Start()`.
         CommandRouter? router = null;
 
-        // Read once: the same value picks the hosts below and the set of types the Orchestrator treats as hosted.
-        var harnessValue = Environment.GetEnvironmentVariable(HostSelection.DevHarnessEnvVar);
+        // The Orchestrator comes from the one factory whose hosted set is the host map below (DW-282); nothing in the environment changes it.
         var loop = new OrchestratorLoop(
-            new CoreOrchestrator(config, time, foregroundLookup, HostSelection.HostedTypes(harnessValue)),
+            HostSelection.CreateOrchestrator(config, time, foregroundLookup),
             commands => router!.Dispatch(commands),
             bridge.Publish,
             bridge.PublishAction,
@@ -302,9 +301,8 @@ public static class CompositionRoot
         }
 
         var hosts = HostSelection.BuildHosts<IAppHostPort>(
-            harnessValue,
             () => CreateWebHost(log, config, time, loop.Post),
-            () => CreateHarnessHost(log, config, loop.Post),
+            () => CreateMoonlightHost(log, config, time, loop.Post),
             () => CreateNativeHost(log, config, time, loop.Post),
             () => new MissingHostPort(log, loop.Post));
 
@@ -434,7 +432,7 @@ public static class CompositionRoot
     }
 
     /// <summary>
-    /// Host aplikacji <c>web</c>, także z <c>MEDIASTATION_DEV_HARNESS=1</c> (<see cref="HostSelection"/>):
+    /// Host aplikacji <c>web</c> (<see cref="HostSelection"/>):
     /// <see cref="BrowserHost"/> (AD-1), czyli Edge/Chrome z CDP na loopbacku i zasoby strony z <c>page\</c> obok exe
     /// czytane przy każdym starcie (AD-13).
     /// </summary>
@@ -466,21 +464,33 @@ public static class CompositionRoot
             time);
     }
 
-    /// <summary>Dev harness aplikacji <c>moonlight</c> (<c>Moonlight.exe stream</c>, bez CDP) z <c>MEDIASTATION_DEV_HARNESS=1</c>.</summary>
-    private static IAppHostPort CreateHarnessHost(ILog log, LoadedConfig config, Action<IOrchestratorMessage> post)
+    /// <summary>
+    /// Host of <c>moonlight</c> apps (ticket 10.3): <c>Moonlight.exe stream</c> from <c>settings.json</c> <c>moonlightExe</c> or the default installation,
+    /// the SDL stream window from the process tree, <c>WM_CLOSE</c> on stop. The info entry says which client the run would start.
+    /// </summary>
+    private static IAppHostPort CreateMoonlightHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
     {
         var apps = config.Apps.Apps.OfType<MoonlightApp>().ToDictionary(app => app.Id, StringComparer.Ordinal);
-        log.Warn(Src, "devHarnessEnabled", new Dictionary<string, object?> { ["type"] = AppType.Moonlight.ToString(), ["apps"] = apps.Count });
-        return new DevHarnessHostPort(
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        log.Info(Src, "moonlightHostEnabled", new Dictionary<string, object?>
+        {
+            ["apps"] = apps.Count,
+            ["clientExe"] = MoonlightCli.ResolveExecutable(config.Settings.MoonlightExe, programFiles, File.Exists),
+        });
+        return new MoonlightHost(
             log,
             post,
             apps,
             new Win32WindowApi(),
             Win32ProcessSnapshot.ParentMap,
-            ProcessCommandLines.HarnessApps,
+            () => config.Settings.MoonlightExe,
+            programFiles,
+            File.Exists,
+            () => Environment.GetEnvironmentVariables().Keys.Cast<string>().ToList(),
             info => System.Diagnostics.Process.Start(info) is { } process ? new ProcessBrowserProcess(process) : null,
-            BrowserPlatform.OpenProcess,
-            () => HarnessMoonlight.ResolveExecutable(Environment.GetEnvironmentVariable(HarnessMoonlight.ExeEnvVarName), File.Exists));
+            WindowClose.Post,
+            MoonlightCli.ReadClientLogLines,
+            time);
     }
 
     /// <summary>Host of <c>native</c> apps (ticket 10.1): <c>Process.Start</c> of the entry's <c>exe</c>, the window from the process tree, <c>WM_CLOSE</c> on stop.</summary>

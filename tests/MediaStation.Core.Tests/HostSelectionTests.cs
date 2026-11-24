@@ -1,120 +1,118 @@
 using MediaStation.App.Hosts;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Orchestrator;
+using Microsoft.Extensions.Time.Testing;
+using static MediaStation.Core.Tests.OrchestratorTestSupport;
 
 namespace MediaStation.Core.Tests;
 
-/// <summary>Wybór hosta na <see cref="AppType"/>: <c>web</c> zawsze BrowserHost, <c>native</c> zawsze NativeAppHost, harness tylko dla <c>moonlight</c> i tylko przy <c>1</c>.</summary>
+/// <summary>
+/// Choice of the host per <see cref="AppType"/>: <c>web</c> always the BrowserHost, <c>moonlight</c> always MoonlightHost (ticket 10.3), <c>native</c> always
+/// NativeAppHost; no environment variable changes it (the dev harness is gone). DW-282: the Orchestrator's hosted set and the host map come from one function.
+/// </summary>
 public class HostSelectionTests
 {
-    [Theory]
-    [InlineData("1", true)]
-    [InlineData(" 1 ", true)]
-    [InlineData("0", false)]
-    [InlineData("true", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void Harness_is_enabled_only_by_one(string? value, bool expected) =>
-        Assert.Equal(expected, HostSelection.IsEnabled(value));
-
-    [Theory]
-    [InlineData("1")]
-    [InlineData("0")]
-    [InlineData(null)]
-    public void Web_always_gets_the_browser_host(string? value) =>
-        Assert.Equal(HostChoice.Browser, HostSelection.For(AppType.Web, value));
+    [Fact]
+    public void Web_gets_the_browser_host() =>
+        Assert.Equal(HostChoice.Browser, HostSelection.For(AppType.Web));
 
     [Fact]
-    public void Moonlight_gets_the_harness_with_the_variable() =>
-        Assert.Equal(HostChoice.DevHarness, HostSelection.For(AppType.Moonlight, "1"));
+    public void Moonlight_gets_its_production_host() =>
+        Assert.Equal(HostChoice.Moonlight, HostSelection.For(AppType.Moonlight));
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("0")]
-    [InlineData("true")]
-    public void Moonlight_without_the_variable_has_no_host(string? value) =>
-        Assert.Equal(HostChoice.Missing, HostSelection.For(AppType.Moonlight, value));
+    [Fact]
+    public void Native_gets_the_native_host() =>
+        Assert.Equal(HostChoice.Native, HostSelection.For(AppType.Native));
 
-    [Theory]
-    [InlineData("1")]
-    [InlineData(null)]
-    public void Native_always_gets_the_native_host(string? value) =>
-        Assert.Equal(HostChoice.Native, HostSelection.For(AppType.Native, value));
+    [Fact]
+    public void Every_app_type_has_a_host() =>
+        Assert.DoesNotContain(Enum.GetValues<AppType>(), type => HostSelection.For(type) == HostChoice.Missing);
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("0")]
-    [InlineData("1")]
-    public void Hosted_types_are_the_types_with_a_host_by_the_same_function(string? value)
+    [Fact]
+    public void Hosted_types_are_the_types_with_a_host_by_the_same_function()
     {
-        var expected = Enum.GetValues<AppType>().Where(type => HostSelection.For(type, value) != HostChoice.Missing).Order();
+        var expected = Enum.GetValues<AppType>().Where(type => HostSelection.For(type) != HostChoice.Missing).Order();
 
-        Assert.Equal(expected, HostSelection.HostedTypes(value).Order());
+        Assert.Equal(expected, HostSelection.HostedTypes().Order());
+        Assert.Equal([AppType.Web, AppType.Moonlight, AppType.Native], HostSelection.HostedTypes().Order());
     }
 
     [Fact]
-    public void Hosted_types_without_the_variable_are_web_and_native() =>
-        Assert.Equal([AppType.Web, AppType.Native], HostSelection.HostedTypes(null).Order());
-
-    [Fact]
-    public void Hosted_types_with_the_variable_add_moonlight() =>
-        Assert.Equal([AppType.Web, AppType.Moonlight, AppType.Native], HostSelection.HostedTypes("1").Order());
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("1")]
-    public void Hosted_types_match_the_types_the_host_map_gives_a_real_host(string? value)
+    public void Hosted_types_match_the_types_the_host_map_gives_a_real_host()
     {
-        var map = new FactoryCalls().Build(value);
+        var map = new FactoryCalls().Build();
 
         Assert.Equal(
             map.Where(pair => pair.Value != "missing").Select(pair => pair.Key).Order(),
-            HostSelection.HostedTypes(value).Order());
+            HostSelection.HostedTypes().Order());
     }
 
     [Fact]
-    public void Build_with_the_variable_maps_every_type_to_its_factory()
+    public void Build_maps_every_type_to_its_factory_and_calls_each_factory_once()
     {
         var calls = new FactoryCalls();
 
-        var hosts = calls.Build("1");
+        var hosts = calls.Build();
 
         Assert.Equal(Enum.GetValues<AppType>().Order(), hosts.Keys.Order());
         Assert.Equal("browser", hosts[AppType.Web]);
-        Assert.Equal("harness", hosts[AppType.Moonlight]);
+        Assert.Equal("moonlight", hosts[AppType.Moonlight]);
         Assert.Equal("native", hosts[AppType.Native]);
-        Assert.Equal((1, 1, 1, 0), (calls.Browser, calls.Harness, calls.Native, calls.Missing));
+        Assert.Equal((1, 1, 1, 0), (calls.Browser, calls.Moonlight, calls.Native, calls.Missing));
     }
 
+    /// <summary>DW-282, behaviour and not source text: the Orchestrator of the production factory starts a tile of every type with a host.</summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData("0")]
-    [InlineData("true")]
-    public void Build_without_the_variable_never_calls_the_harness_factory(string? value)
+    [InlineData("netflix")]
+    [InlineData("moonlight-pc")]
+    [InlineData("plex")]
+    public void The_production_orchestrator_starts_a_tile_of_every_hosted_type(string appId)
     {
-        var calls = new FactoryCalls();
+        var orchestrator = HostSelection.CreateOrchestrator(WebMoonlightAndNative(), new FakeTimeProvider(T0), foregroundLookup: null);
+        Assert.IsType<ShellSnapshot>(orchestrator.Handle(new OrchestratorStarted()).Snapshot);
 
-        var hosts = calls.Build(value);
+        var result = orchestrator.Handle(new LaunchApp(appId));
 
-        Assert.Equal(Enum.GetValues<AppType>().Order(), hosts.Keys.Order());
-        Assert.Equal("browser", hosts[AppType.Web]);
-        Assert.Equal("missing", hosts[AppType.Moonlight]);
-        Assert.Equal("native", hosts[AppType.Native]);
-        Assert.Equal((1, 0, 1, 1), (calls.Browser, calls.Harness, calls.Native, calls.Missing));
+        Assert.Contains(result.Commands, command => command is StartApp start && start.AppId == appId);
+        Assert.Equal(AppLifecycleState.Starting, StateOf(Assert.IsType<ShellSnapshot>(result.Snapshot), appId));
+    }
+
+    /// <summary>The dev harness variable is no longer read by the product, so the host choice is the same with it set and without it.</summary>
+    [Fact]
+    public void No_source_file_of_the_app_reads_the_dev_harness_variable()
+    {
+        var root = FindRepositoryRoot();
+        var offenders = Directory.EnumerateFiles(Path.Combine(root, "src", "MediaStation.App"), "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(path => File.ReadAllText(path).Contains("MEDIASTATION_DEV_HARNESS", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.Empty(offenders);
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "MediaStation.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new InvalidOperationException("MediaStation.slnx not found above the test output");
     }
 
     private sealed class FactoryCalls
     {
         public int Browser { get; private set; }
 
-        public int Harness { get; private set; }
+        public int Moonlight { get; private set; }
 
         public int Native { get; private set; }
 
         public int Missing { get; private set; }
 
-        public IReadOnlyDictionary<AppType, string> Build(string? harnessValue) =>
+        public IReadOnlyDictionary<AppType, string> Build() =>
             HostSelection.BuildHosts(
-                harnessValue,
                 () =>
                 {
                     Browser++;
@@ -122,8 +120,8 @@ public class HostSelectionTests
                 },
                 () =>
                 {
-                    Harness++;
-                    return "harness";
+                    Moonlight++;
+                    return "moonlight";
                 },
                 () =>
                 {

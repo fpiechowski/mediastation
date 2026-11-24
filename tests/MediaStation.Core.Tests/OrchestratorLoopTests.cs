@@ -1090,7 +1090,7 @@ public class OrchestratorLoopTests
             new LogOskPort(log),
             log);
         using var loop = new OrchestratorLoop(
-            new CoreOrchestrator(config, time, hostedTypes: HostSelection.HostedTypes(null)),
+            new CoreOrchestrator(config, time, hostedTypes: new HashSet<AppType> { AppType.Web, AppType.Native }),
             router.Dispatch,
             published.Enqueue,
             _ => { },

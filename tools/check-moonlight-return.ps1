@@ -3,16 +3,19 @@
     Bug 5.8 check: the Moonlight stream keeps running after Home and a return through the tile, every time.
 
 .DESCRIPTION
-    Starts MediaStation with MEDIASTATION_DEV_HARNESS=1 and a generated `apps.json` with one Moonlight tile (the real
-    file is copied and put back in `finally`). An injected OK opens the tile and the script waits for the single
+    Starts MediaStation with a generated `apps.json` with one Moonlight tile (the real file is copied and put back in
+    `finally`). MEDIASTATION_DEV_HARNESS=1 stays set on purpose: since ticket 10.3 the product ignores it and always hosts a
+    `moonlight` tile with MoonlightHost, which the log must show (`moonlightHostEnabled` once, `devHarnessEnabled` never).
+    The client is the one the product starts (`Get-MoonlightClientPath`: `moonlightExe` of `settings.json`, else the default
+    installation); a missing client stops the run as could-not-run. An injected OK opens the tile and the script waits for the single
     `appWindowAttached`. The attached window must be the SDL stream window (class `SDL_app`), not the Qt connecting
     window that Moonlight hides once the stream is up. Then -Cycles times: injected Home (the stream window must end
     up `IsIconic` and visible, the shell on top), injected OK on the tile (the stream window must come back
     not iconic and in the foreground) and two screenshots of the window a few seconds apart.
 
     The verdict is the application log (`windowCommand` MinimizeWindow/ShowShell after Home and ActivateWindow after
-    OK, all `completed`; `appWindowAttached` exactly once; no `warn`/`error` except `appIconMissing` and
-    `devHarnessEnabled`; `devHarnessEnabled` exactly once with `type=Moonlight`; no `processExited`) and the Moonlight client log (`%TEMP%\Moonlight-*.log`, flushed when the
+    OK, all `completed`; `appWindowAttached` exactly once, with `class` `SDL_app`; no `warn`/`error` except `appIconMissing`;
+    `moonlightHostEnabled` exactly once and `devHarnessEnabled` never; `appLaunch` from `src` `host`; no `processExited`) and the Moonlight client log (`%TEMP%\Moonlight-*.log`, flushed when the
     client closes): one RTSP handshake, one "Starting input stream..." and a non-zero incoming and rendering frame
     rate, i.e. the connection went through the input stream establishment and was not restarted. The screenshots
     (-ShotsDir) are extra evidence; they can match when the host desktop is static.
@@ -26,7 +29,6 @@
 param(
     [Parameter(Mandatory)][string]$MoonlightHost,
     [string]$MoonlightApp = 'Desktop',
-    [string]$MoonlightExe = [string]$env:MEDIASTATION_HARNESS_MOONLIGHT,
     [ValidateRange(1, 100)][int]$Cycles = 4,
     [int]$SunshinePort = 47989,
     [string]$MediaStation = '',
@@ -83,7 +85,7 @@ public static uint SendKey(ushort vk, bool extended, bool up)
 
 $native = [MoonlightReturn.Native]
 $problems = New-Object System.Collections.Generic.List[string]
-$allowedWarnings = @('appIconMissing', 'devHarnessEnabled')
+$allowedWarnings = @('appIconMissing')
 
 function Send-KeyPress {
     param([int]$VirtualKey, [bool]$Extended = $false)
@@ -161,7 +163,9 @@ function Test-TcpPort {
 }
 
 if (-not (Test-Path -LiteralPath $MediaStation)) { throw "MediaStation.exe not found: $MediaStation - publish Release first." }
-if ([string]::IsNullOrWhiteSpace($MoonlightExe) -or -not (Test-Path -LiteralPath $MoonlightExe)) { throw 'Set MEDIASTATION_HARNESS_MOONLIGHT (or -MoonlightExe) to Moonlight.exe.' }
+# The client is resolved as the product does (ticket 10.3); without it there is no stream to test.
+$MoonlightExe = Get-MoonlightClientPath -ConfigDir (Join-Path $env:LOCALAPPDATA 'MediaStation\config')
+if (-not (Test-Path -LiteralPath $MoonlightExe)) { Write-Host "VERDICT could not run: Moonlight.exe not found: $MoonlightExe"; exit 2 }
 if (-not (Test-TcpPort -HostName $MoonlightHost -Port $SunshinePort)) { throw "Sunshine not reachable: ${MoonlightHost}:$SunshinePort" }
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
 # so the checks of what it may find running come after it.
@@ -183,8 +187,8 @@ try {
     Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
 
+    # Set on purpose: the product no longer reads it, and the run must show that (no `devHarnessEnabled`, one `moonlightHostEnabled`).
     $env:MEDIASTATION_DEV_HARNESS = '1'
-    $env:MEDIASTATION_HARNESS_MOONLIGHT = $MoonlightExe
     $app = Start-Process -FilePath $MediaStation -PassThru
     Note ('MediaStation pid {0}, tile {1} -> {2}/{3}' -f $app.Id, $appId, $MoonlightHost, $MoonlightApp)
 
@@ -254,9 +258,13 @@ try {
     $attachedCount = @($entries | Where-Object { $_.msg -eq 'appWindowAttached' }).Count
     $exited = @($entries | Where-Object { $_.msg -eq 'processExited' }).Count
     $harness = @($entries | Where-Object { $_.msg -eq 'devHarnessEnabled' })
-    Note ('log: appWindowAttached={0} processExited={1} windowCommandNotCompleted={2} warnOrError={3} devHarnessEnabled={4}' -f $attachedCount, $exited, $badWindow.Count, $badLevel.Count, (@($harness | ForEach-Object { $_.data.type }) -join ','))
-    # The harness serves only Moonlight: `web` always goes through BrowserHost, so one entry of that type is the whole story.
-    if ($harness.Count -ne 1 -or $harness[0].data.type -ne 'Moonlight') { $problems.Add("devHarnessEnabled entries: $(@($harness | ForEach-Object { $_.data.type }) -join ','), expected exactly one of type Moonlight") }
+    $hostEnabled = @($entries | Where-Object { $_.msg -eq 'moonlightHostEnabled' })
+    $launches = @($entries | Where-Object { $_.msg -eq 'appLaunch' })
+    Note ('log: appWindowAttached={0} processExited={1} windowCommandNotCompleted={2} warnOrError={3} devHarnessEnabled={4} moonlightHostEnabled={5} appLaunch={6}' -f $attachedCount, $exited, $badWindow.Count, $badLevel.Count, $harness.Count, $hostEnabled.Count, $launches.Count)
+    # MEDIASTATION_DEV_HARNESS=1 is set and the product must ignore it: MoonlightHost serves the tile (AC 2, ticket 10.3).
+    if ($harness.Count -ne 0) { $problems.Add("devHarnessEnabled x$($harness.Count), expected 0") }
+    if ($hostEnabled.Count -ne 1) { $problems.Add("moonlightHostEnabled x$($hostEnabled.Count), expected 1") }
+    if ($launches.Count -ne 1 -or $launches[0].src -ne 'host') { $problems.Add("appLaunch entries: $($launches.Count) from [$(@($launches | ForEach-Object { $_.src }) -join ',')], expected one from host") }
     if ($attachedCount -ne 1) { $problems.Add("appWindowAttached x$attachedCount, expected 1") }
     if ($exited -ne 0) { $problems.Add("processExited x$exited, expected 0") }
     if ($badWindow.Count -gt 0) { $problems.Add("$($badWindow.Count) windowCommand entries not completed") }
@@ -267,7 +275,6 @@ catch {
 }
 finally {
     Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
-    Remove-Item Env:\MEDIASTATION_HARNESS_MOONLIGHT -ErrorAction SilentlyContinue
     # Moonlight flushes its client log when it closes: ask it to quit (WM_CLOSE), then stop what is left.
     foreach ($moon in @(Get-Process -Name 'Moonlight' -ErrorAction SilentlyContinue)) {
         & taskkill.exe /PID $moon.Id 2>&1 | Out-Null

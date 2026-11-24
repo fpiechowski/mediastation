@@ -49,6 +49,8 @@
         `iconic` and `visible` false, no other window fields, and the record returned only with -PassThru. With a
         minimized window of its own: alive, iconic, visible and the Geometry callback's value for that handle; after the
         window is destroyed: not alive, not iconic, not visible.
+      - Get-MoonlightClientPath (ticket 10.3): `moonlightExe` of settings.json when it is a non-empty string; the default
+        installation under -ProgramFiles for no settings.json, an unreadable one, no field, `null` and a blank value.
       - Stop-Profile: a dead root pid does not throw, a live root is gone when it returns, no callback throws.
 
     Exit code 0 only when every case passes, else 1.
@@ -63,7 +65,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath')
 $failures = 0
 
 function Report {
@@ -272,7 +274,7 @@ Report -Name 'lock-callers-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: '
 # it has one. The six of DW-143 first, then every other script that called it when the list was made (ticket 12.10).
 $foregroundChecks = @(
     'check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-restart.ps1', 'check-browserhost-tracer.ps1',
-    'check-home-s10.ps1', 'check-moonlight-return.ps1', 'check-native-tracer.ps1',
+    'check-home-s10.ps1', 'check-moonlight-host.ps1', 'check-moonlight-return.ps1', 'check-native-tracer.ps1',
     'check-browserhost-action.ps1', 'check-browserhost-adopt.ps1', 'check-browserhost-reload.ps1', 'check-foreground-report.ps1',
     'check-netflix-dpad.ps1', 'check-netflix-pause.ps1', 'check-netflix-playback.ps1', 'check-netflix-screens.ps1', 'check-smoke.ps1',
     'bug23-monitor.ps1'
@@ -690,6 +692,25 @@ try {
     Report -Name 'save-evidence-window' -Ok ($shown.browserWindowAlive -eq $true -and $shown.iconic -eq $true -and $shown.visible -eq $true -and $shown.browserWindow -eq $handle.ToInt64() -and $shown.geometry.left -eq 7 -and $geometrySeen.Count -eq 1 -and [IntPtr]$geometrySeen[0] -eq $handle) -Detail ("alive=$($shown.browserWindowAlive) iconic=$($shown.iconic) visible=$($shown.visible) geometry=$($shown.geometry.left) callback=" + ($geometrySeen -join ','))
     $gone = Save-Evidence -Stage 'window-gone' -Window $handle -PassThru
     Report -Name 'save-evidence-window-gone' -Ok ($gone.browserWindowAlive -eq $false -and $gone.iconic -eq $false -and $gone.visible -eq $false) -Detail "alive=$($gone.browserWindowAlive) iconic=$($gone.iconic) visible=$($gone.visible)"
+
+    # --- Get-MoonlightClientPath (ticket 10.3). ---
+
+    $moonDefault = Join-Path 'C:\Program Files' 'Moonlight Game Streaming\Moonlight.exe'
+    $moonCases = [ordered]@{
+        'no settings.json'   = @{ json = $null; expected = $moonDefault }
+        'unreadable'         = @{ json = '{ not json'; expected = $moonDefault }
+        'no field'           = @{ json = '{}'; expected = $moonDefault }
+        'null'               = @{ json = '{ "moonlightExe": null }'; expected = $moonDefault }
+        'blank'              = @{ json = '{ "moonlightExe": "  " }'; expected = $moonDefault }
+        'configured'         = @{ json = '{ "moonlightExe": "D:\\Games\\Moonlight.exe" }'; expected = 'D:\Games\Moonlight.exe' }
+    }
+    foreach ($name in $moonCases.Keys) {
+        $moonDir = Join-Path $temp ('moon-' + ($name -replace '\W', '-'))
+        [void](New-Item -ItemType Directory -Path $moonDir)
+        if ($null -ne $moonCases[$name].json) { [System.IO.File]::WriteAllText((Join-Path $moonDir 'settings.json'), $moonCases[$name].json, (New-Object System.Text.UTF8Encoding $false)) }
+        $moonGot = Get-MoonlightClientPath -ConfigDir $moonDir -ProgramFiles 'C:\Program Files'
+        Report -Name "moonlight-client-path ($name)" -Ok ($moonGot -ceq $moonCases[$name].expected) -Detail "got '$moonGot', expected '$($moonCases[$name].expected)'"
+    }
 
     # --- Stop-Profile. ---
 

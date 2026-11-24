@@ -1,7 +1,7 @@
 namespace MediaStation.App.Platform.Window;
 
 /// <summary>
-/// Opis okna najwyższego poziomu bez typów Win32: dane, na których decyzje WindowManagera i harnessu są czystymi funkcjami.
+/// Opis okna najwyższego poziomu bez typów Win32: dane, na których decyzje WindowManagera i hostów aplikacji są czystymi funkcjami.
 /// </summary>
 /// <param name="Hwnd">Uchwyt okna jako <c>long</c> (kontrakty JSON nie niosą <c>IntPtr</c>).</param>
 /// <param name="Pid">PID procesu właściciela okna.</param>
