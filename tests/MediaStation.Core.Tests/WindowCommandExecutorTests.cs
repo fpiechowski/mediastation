@@ -21,6 +21,8 @@ public class WindowCommandExecutorTests
 
         public bool ForegroundAttached { get; set; }
 
+        public bool AltResult { get; set; } = true;
+
         public bool RaiseResult { get; set; } = true;
 
         public List<string> Calls { get; } = [];
@@ -37,14 +39,46 @@ public class WindowCommandExecutorTests
         /// <summary>Po minimalizacji okno staje się iconic dopiero po tylu odczytach <see cref="IsIconic"/>; <c>null</c> = nigdy.</summary>
         public int? PollsUntilMinimized { get; set; }
 
+        /// <summary>
+        /// When the posted minimize lands and the minimized window is the one on top, the foreground passes to this window
+        /// (SW_MINIMIZE of the window on top hands it over); <c>null</c> = the foreground does not change. Leaves a "handoff" call.
+        /// </summary>
+        public long? MinimizeHandsOverTo { get; set; }
+
+        /// <summary>The foreground passes on only this many <see cref="IsIconic"/> reads after the window became iconic (0 = at once).</summary>
+        public int HandoffExtraPolls { get; set; }
+
         private bool _minimizing;
+        private int _handoffPollsLeft;
+
+        private void HandOver()
+        {
+            Calls.Add("handoff");
+            Foreground = new(MinimizeHandsOverTo!.Value, 4242);
+        }
 
         public bool IsIconic(long hwnd)
         {
+            if (_handoffPollsLeft > 0 && Foreground.Hwnd == hwnd && --_handoffPollsLeft == 0)
+            {
+                HandOver();
+            }
+
             if (_minimizing && --PollsUntilMinimized <= 0)
             {
                 _minimizing = false;
                 Iconic.Add(hwnd);
+                if (MinimizeHandsOverTo is not null && Foreground.Hwnd == hwnd)
+                {
+                    if (HandoffExtraPolls > 0)
+                    {
+                        _handoffPollsLeft = HandoffExtraPolls;
+                    }
+                    else
+                    {
+                        HandOver();
+                    }
+                }
             }
 
             if (_restoring && Iconic.Contains(hwnd) && --PollsUntilRestored <= 0)
@@ -69,7 +103,7 @@ public class WindowCommandExecutorTests
         {
             Calls.Add($"show:{show}");
             Shows.Add(show);
-            if (show == WindowShow.MinimizeNoActivate && PollsUntilMinimized is not null)
+            if ((show == WindowShow.Minimize || show == WindowShow.MinimizeNoActivate) && PollsUntilMinimized is not null)
             {
                 _minimizing = true;
             }
@@ -110,7 +144,7 @@ public class WindowCommandExecutorTests
         public bool SimulateAlt()
         {
             Calls.Add("alt");
-            return true;
+            return AltResult;
         }
 
         public bool SetForegroundAttached(long hwnd)
@@ -163,14 +197,18 @@ public class WindowCommandExecutorTests
         Assert.Equal<IOrchestratorMessage[]>([new ForegroundChanged(0, 0), new CommandCompleted(8)], rig.Posted.ToArray());
     }
 
-    [Fact]
-    public void Minimize_uses_show_min_no_active_and_never_hides()
+    [Theory]
+    [InlineData(false, "MinimizeNoActivate")]
+    [InlineData(true, "Minimize")]
+    public void Minimize_uses_show_min_no_active_or_sw_minimize_and_never_hides(bool onTop, string expected)
     {
         var rig = new Rig();
+        rig.Api.Foreground = new(onTop ? 100 : 200, 4242);
 
         rig.Executor.Execute(new MinimizeWindow(1, 100));
 
-        Assert.Equal([WindowShow.MinimizeNoActivate], rig.Api.Shows);
+        Assert.Equal([Enum.Parse<WindowShow>(expected)], rig.Api.Shows);
+        Assert.DoesNotContain(WindowShow.HideOsk, rig.Api.Shows);
         Assert.Equal(new CommandCompleted(1), Assert.Single(rig.Posted));
         var entry = Assert.Single(rig.Log.Entries);
         Assert.Equal("windowCommand", entry.Msg);
@@ -178,6 +216,162 @@ public class WindowCommandExecutorTests
         Assert.Equal(1L, entry.Data["cmdId"]);
         Assert.Equal(100L, entry.Data["hwnd"]);
         Assert.Equal("completed", entry.Data["result"]);
+    }
+
+    [Fact]
+    public void Minimize_of_the_foreground_window_uses_sw_minimize_and_logs_show_minimize()
+    {
+        var rig = new Rig();
+
+        rig.Executor.Execute(new MinimizeWindow(1, 100));
+
+        Assert.Equal(["show:Minimize"], rig.Api.Calls);
+        var entry = Assert.Single(rig.Log.Entries);
+        Assert.Equal("minimize", entry.Data!["show"]);
+        Assert.False(entry.Data.ContainsKey("unlock"));
+    }
+
+    [Fact]
+    public void Minimize_of_a_background_window_uses_show_min_no_active_and_logs_show_minimize_no_activate()
+    {
+        var rig = new Rig();
+        rig.Api.Foreground = new(200, 4242);
+
+        rig.Executor.Execute(new MinimizeWindow(1, 100));
+
+        Assert.Equal(["show:MinimizeNoActivate"], rig.Api.Calls);
+        Assert.Equal("minimizeNoActivate", Assert.Single(rig.Log.Entries).Data!["show"]);
+    }
+
+    [Fact]
+    public void A_minimize_the_system_refuses_still_logs_how_it_was_requested()
+    {
+        var rig = new Rig();
+        rig.Api.ShowResult = false;
+
+        rig.Executor.Execute(new MinimizeWindow(1, 100));
+
+        Assert.Equal(new CommandFailed(1, ErrorCode.Unexpected), Assert.Single(rig.Posted));
+        Assert.Equal("minimize", Assert.Single(rig.Log.Entries).Data!["show"]);
+    }
+
+    [Fact]
+    public void Show_shell_after_a_handoff_minimize_waits_then_logs_unlock_handoff_without_unlocking()
+    {
+        var rig = new Rig();
+        var delays = new List<TimeSpan>();
+        var executor = new WindowCommandExecutor(rig.Api, rig.Log, rig.Posted.Add, () => rig.Shell, delays.Add);
+        rig.Api.PollsUntilMinimized = 3;
+        rig.Api.MinimizeHandsOverTo = 200;
+
+        executor.Execute(new MinimizeWindow(1, 100));
+        executor.Execute(new ShowShell(2));
+
+        // The shell is shown and raised only after the minimize landed and handed the foreground over.
+        Assert.Equal(["show:Minimize", "handoff", "show:Show", "raise"], rig.Api.Calls);
+        Assert.Equal(2, delays.Count);
+        Assert.Equal<IOrchestratorMessage[]>([new CommandCompleted(1), new CommandCompleted(2)], rig.Posted.ToArray());
+        Assert.Equal("handoff", rig.Log.Entries[1].Data!["unlock"]);
+        Assert.Equal(200L, rig.Log.Entries[1].Data!["hwnd"]);
+    }
+
+    [Fact]
+    public void Show_shell_keeps_waiting_after_the_minimize_landed_until_the_foreground_moved()
+    {
+        var rig = new Rig();
+        var delays = new List<TimeSpan>();
+        var executor = new WindowCommandExecutor(rig.Api, rig.Log, rig.Posted.Add, () => rig.Shell, delays.Add);
+        rig.Api.PollsUntilMinimized = 1;
+        rig.Api.HandoffExtraPolls = 2;
+        rig.Api.MinimizeHandsOverTo = 200;
+
+        executor.Execute(new MinimizeWindow(1, 100));
+        executor.Execute(new ShowShell(2));
+
+        // Iconic is not enough: the shell is shown and raised only once the window is no longer on top, with no key and no unlock call.
+        Assert.Equal(["show:Minimize", "handoff", "show:Show", "raise"], rig.Api.Calls);
+        Assert.Equal(2, delays.Count);
+        Assert.Equal("handoff", rig.Log.Entries[1].Data!["unlock"]);
+    }
+
+    [Fact]
+    public void Show_shell_after_a_handoff_to_a_third_window_falls_back_to_the_unlock_chain()
+    {
+        var rig = new Rig();
+        rig.Api.PollsUntilMinimized = 1;
+        rig.Api.MinimizeHandsOverTo = 300;
+        rig.Api.DirectForeground = false;
+        rig.Api.ForegroundAttached = true;
+
+        rig.Executor.Execute(new MinimizeWindow(1, 100));
+        rig.Executor.Execute(new ShowShell(2));
+
+        Assert.Equal(["show:Minimize", "handoff", "show:Show", "raise", "foreground", "attach"], rig.Api.Calls);
+        Assert.Equal("attach", rig.Log.Entries[1].Data!["unlock"]);
+    }
+
+    [Fact]
+    public void Show_shell_after_a_minimize_that_never_lands_waits_ten_polls_then_unlocks()
+    {
+        var rig = new Rig();
+        var delays = new List<TimeSpan>();
+        var executor = new WindowCommandExecutor(rig.Api, rig.Log, rig.Posted.Add, () => rig.Shell, delays.Add);
+
+        executor.Execute(new MinimizeWindow(1, 100));
+        executor.Execute(new ShowShell(2));
+
+        Assert.Equal(10, delays.Count);
+        Assert.All(delays, delay => Assert.Equal(TimeSpan.FromMilliseconds(50), delay));
+        Assert.Equal(["show:Minimize", "show:Show", "raise", "foreground"], rig.Api.Calls);
+        Assert.Equal("direct", rig.Log.Entries[1].Data!["unlock"]);
+        Assert.Equal(new CommandCompleted(2), rig.Posted[^1]);
+    }
+
+    [Fact]
+    public void Show_shell_with_the_shell_already_on_top_logs_handoff_and_does_not_wait()
+    {
+        var rig = new Rig();
+        var delays = new List<TimeSpan>();
+        var executor = new WindowCommandExecutor(rig.Api, rig.Log, rig.Posted.Add, () => rig.Shell, delays.Add);
+        rig.Api.Foreground = new(200, 4242);
+
+        executor.Execute(new ShowShell(1));
+
+        Assert.Empty(delays);
+        Assert.Equal(["show:Show", "raise"], rig.Api.Calls);
+        Assert.Equal(new CommandCompleted(1), Assert.Single(rig.Posted));
+        Assert.Equal("handoff", Assert.Single(rig.Log.Entries).Data!["unlock"]);
+    }
+
+    [Fact]
+    public void A_pending_handoff_is_dropped_by_the_next_window_command()
+    {
+        var rig = new Rig();
+        var delays = new List<TimeSpan>();
+        var executor = new WindowCommandExecutor(rig.Api, rig.Log, rig.Posted.Add, () => rig.Shell, delays.Add);
+
+        executor.Execute(new MinimizeWindow(1, 100));
+        executor.Execute(new ReportForeground(2));
+        executor.Execute(new ShowShell(3));
+
+        Assert.Empty(delays);
+        Assert.Equal(["show:Minimize", "show:Show", "raise", "foreground"], rig.Api.Calls);
+        Assert.Equal("direct", rig.Log.Entries[2].Data!["unlock"]);
+    }
+
+    [Fact]
+    public void Activate_right_after_a_foreground_minimize_still_waits_for_it()
+    {
+        var rig = new Rig();
+        rig.Api.PollsUntilMinimized = 3;
+        rig.Api.MinimizeHandsOverTo = 200;
+
+        rig.Executor.Execute(new MinimizeWindow(1, 100));
+        rig.Executor.Execute(new ActivateWindow(2, 100));
+
+        Assert.Equal(["show:Minimize", "handoff", "show:Restore", "foreground", "isChromium", "raise"], rig.Api.Calls);
+        Assert.DoesNotContain(100L, rig.Api.Iconic);
+        Assert.Equal<IOrchestratorMessage[]>([new CommandCompleted(1), new CommandCompleted(2)], rig.Posted.ToArray());
     }
 
     [Theory]
@@ -218,7 +412,7 @@ public class WindowCommandExecutorTests
         rig.Executor.Execute(new MinimizeWindow(1, 100));
         rig.Executor.Execute(new ActivateWindow(2, 100));
 
-        Assert.Equal(["show:MinimizeNoActivate", "show:Restore", "foreground", "isChromium", "raise"], rig.Api.Calls);
+        Assert.Equal(["show:Minimize", "show:Restore", "foreground", "isChromium", "raise"], rig.Api.Calls);
         Assert.DoesNotContain(100L, rig.Api.Iconic);
         Assert.Equal<IOrchestratorMessage[]>([new CommandCompleted(1), new CommandCompleted(2)], rig.Posted.ToArray());
     }
@@ -233,7 +427,7 @@ public class WindowCommandExecutorTests
         executor.Execute(new MinimizeWindow(1, 100));
         executor.Execute(new ActivateWindow(2, 100));
 
-        Assert.Equal(["show:MinimizeNoActivate", "foreground", "isChromium", "raise"], rig.Api.Calls);
+        Assert.Equal(["show:Minimize", "foreground", "isChromium", "raise"], rig.Api.Calls);
         Assert.Equal(10, delays.Count);
         Assert.Equal(new CommandCompleted(2), rig.Posted[^1]);
     }
@@ -257,44 +451,121 @@ public class WindowCommandExecutorTests
     }
 
     [Fact]
-    public void Foreground_unlock_order_is_direct_then_alt_then_attach()
-    {
-        var rig = new Rig();
-        rig.Api.DirectForeground = false;
-        rig.Api.ForegroundAttached = true;
-
-        rig.Executor.Execute(new ActivateWindow(4, 100));
-
-        Assert.Equal(["foreground", "alt", "foreground", "attach", "isChromium", "raise"], rig.Api.Calls);
-        Assert.Equal(new CommandCompleted(4), Assert.Single(rig.Posted));
-    }
-
-    [Fact]
-    public void Alt_retry_success_skips_attach()
+    public void Foreground_unlock_order_is_direct_then_attach_then_alt()
     {
         var rig = new Rig();
         rig.Api.DirectForeground = false;
         rig.Api.ForegroundAfterAlt = true;
 
-        rig.Executor.Execute(new ActivateWindow(5, 100));
+        rig.Executor.Execute(new ActivateWindow(4, 100));
 
-        Assert.DoesNotContain("attach", rig.Api.Calls);
-        Assert.Equal("raise", rig.Api.Calls[^1]);
-        Assert.Equal(new CommandCompleted(5), Assert.Single(rig.Posted));
+        Assert.Equal(["foreground", "attach", "alt", "foreground", "isChromium", "raise"], rig.Api.Calls);
+        Assert.Equal(new CommandCompleted(4), Assert.Single(rig.Posted));
+        Assert.Equal("alt", Assert.Single(rig.Log.Entries).Data!["unlock"]);
     }
 
     [Fact]
-    public void Refusal_after_alt_and_attach_is_foreground_denied()
+    public void Attach_success_skips_alt()
+    {
+        var rig = new Rig();
+        rig.Api.DirectForeground = false;
+        rig.Api.ForegroundAttached = true;
+
+        rig.Executor.Execute(new ActivateWindow(5, 100));
+
+        Assert.Equal(["foreground", "attach", "isChromium", "raise"], rig.Api.Calls);
+        Assert.DoesNotContain("alt", rig.Api.Calls);
+        Assert.Equal(new CommandCompleted(5), Assert.Single(rig.Posted));
+        Assert.Equal("attach", Assert.Single(rig.Log.Entries).Data!["unlock"]);
+    }
+
+    [Fact]
+    public void Refusal_after_attach_and_alt_is_foreground_denied()
     {
         var rig = new Rig();
         rig.Api.DirectForeground = false;
 
         rig.Executor.Execute(new ActivateWindow(6, 100));
 
+        Assert.Equal(["foreground", "attach", "alt", "foreground"], rig.Api.Calls);
         Assert.Equal(new CommandFailed(6, ErrorCode.ForegroundDenied), Assert.Single(rig.Posted));
         Assert.DoesNotContain("isChromium", rig.Api.Calls);
         Assert.DoesNotContain("raise", rig.Api.Calls);
-        Assert.Equal("ForegroundDenied", Assert.Single(rig.Log.Entries).Data!["result"]);
+        var entry = Assert.Single(rig.Log.Entries);
+        Assert.Equal("ForegroundDenied", entry.Data!["result"]);
+        Assert.False(entry.Data.ContainsKey("unlock"));
+    }
+
+    [Fact]
+    public void Alt_send_failure_is_foreground_denied_without_a_retry()
+    {
+        var rig = new Rig();
+        rig.Api.DirectForeground = false;
+        rig.Api.AltResult = false;
+
+        rig.Executor.Execute(new ActivateWindow(20, 100));
+
+        Assert.Equal(["foreground", "attach", "alt"], rig.Api.Calls);
+        Assert.Equal(new CommandFailed(20, ErrorCode.ForegroundDenied), Assert.Single(rig.Posted));
+    }
+
+    [Fact]
+    public void Unlock_is_logged_when_the_foreground_was_taken_but_the_raise_failed()
+    {
+        var rig = new Rig();
+        rig.Api.RaiseResult = false;
+
+        rig.Executor.Execute(new ActivateWindow(21, 100));
+
+        Assert.Equal(new CommandFailed(21, ErrorCode.Unexpected), Assert.Single(rig.Posted));
+        var entry = Assert.Single(rig.Log.Entries);
+        Assert.Equal("Unexpected", entry.Data!["result"]);
+        Assert.Equal("direct", entry.Data["unlock"]);
+    }
+
+    [Fact]
+    public void Direct_foreground_sends_no_alt_and_logs_unlock_direct()
+    {
+        var rig = new Rig();
+
+        rig.Executor.Execute(new ActivateWindow(15, 100));
+
+        Assert.DoesNotContain("alt", rig.Api.Calls);
+        Assert.DoesNotContain("attach", rig.Api.Calls);
+        Assert.Equal("direct", Assert.Single(rig.Log.Entries).Data!["unlock"]);
+    }
+
+    [Theory]
+    [InlineData(false, "attach")]
+    [InlineData(true, "alt")]
+    public void Show_shell_unlocks_attach_before_alt_and_logs_how(bool attachFails, string expected)
+    {
+        var rig = new Rig();
+        rig.Api.DirectForeground = false;
+        rig.Api.ForegroundAttached = !attachFails;
+        rig.Api.ForegroundAfterAlt = true;
+
+        rig.Executor.Execute(new ShowShell(16));
+
+        var tail = attachFails
+            ? new[] { "foreground", "attach", "alt", "foreground" }
+            : new[] { "foreground", "attach" };
+        Assert.Equal(["show:Show", "raise", .. tail], rig.Api.Calls);
+        Assert.Equal(new CommandCompleted(16), Assert.Single(rig.Posted));
+        Assert.Equal(expected, Assert.Single(rig.Log.Entries).Data!["unlock"]);
+    }
+
+    [Fact]
+    public void Commands_without_a_foreground_take_log_no_unlock()
+    {
+        var rig = new Rig();
+
+        rig.Executor.Execute(new ActivateWindow(17, 100));
+        rig.Executor.Execute(new MinimizeWindow(18, 100));
+        rig.Executor.Execute(new ReportForeground(19));
+
+        Assert.False(rig.Log.Entries[1].Data!.ContainsKey("unlock"));
+        Assert.False(rig.Log.Entries[2].Data!.ContainsKey("unlock"));
     }
 
     [Fact]

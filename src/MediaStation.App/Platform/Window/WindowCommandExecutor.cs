@@ -7,10 +7,12 @@ using MediaStation.Core.Logging;
 namespace MediaStation.App.Platform.Window;
 
 /// <summary>
-/// Wykonawca komend okienkowych (AD-15) nad <see cref="IWindowApi"/>: planuje wywołania, odblokowuje foreground
-/// (bezpośrednio, potem Alt, potem <c>AttachThreadInput</c>), odpowiada <see cref="CommandCompleted"/> albo
-/// <see cref="CommandFailed"/> i zostawia wpis <c>windowCommand {type, cmdId, hwnd, result}</c>. Nie rzuca (AD-4).
-/// Nie zna wątków ani Win32: wołany z wątku WindowManagera.
+/// Window command executor (AD-15) over <see cref="IWindowApi"/>: schedules the calls, takes the foreground
+/// (handoff, else direct, then <c>AttachThreadInput</c>, Alt last), answers <see cref="CommandCompleted"/> or
+/// <see cref="CommandFailed"/> and leaves a <c>windowCommand {type, cmdId, hwnd, result}</c> entry, with <c>unlock</c>
+/// (<c>handoff</c>, <c>direct</c>, <c>attach</c>, <c>alt</c>) once the foreground was taken and <c>show</c>
+/// (<c>minimize</c>, <c>minimizeNoActivate</c>) for a <see cref="MinimizeWindow"/>. Does not throw (AD-4).
+/// Knows neither threads nor Win32: called from the WindowManager thread.
 /// </summary>
 internal sealed class WindowCommandExecutor
 {
@@ -19,6 +21,13 @@ internal sealed class WindowCommandExecutor
 
     /// <summary>Wartość <c>result</c> dla sukcesu.</summary>
     public const string CompletedResult = "completed";
+
+    private const string UnlockDirect = "direct";
+    private const string UnlockAttach = "attach";
+    private const string UnlockAlt = "alt";
+    private const string UnlockHandoff = "handoff";
+    private const string ShowMinimize = "minimize";
+    private const string ShowMinimizeNoActivate = "minimizeNoActivate";
 
     private const int RestorePolls = 10;
     private static readonly TimeSpan RestorePollInterval = TimeSpan.FromMilliseconds(50);
@@ -30,6 +39,9 @@ internal sealed class WindowCommandExecutor
     private readonly Func<long?> _shellHwnd;
     private readonly Action<TimeSpan> _delay;
     private long? _minimizePosted;
+    private string? _unlock;
+    private string? _show;
+    private long? _handoffFrom;
 
     public WindowCommandExecutor(
         IWindowApi api,
@@ -63,9 +75,16 @@ internal sealed class WindowCommandExecutor
             _ => ShellHwndOrNull(),
         };
         ErrorCode? error;
+        _unlock = null;
+        _show = null;
+
+        // A handoff from a minimized foreground window is consumed by the next command, whatever it is: only a ShowShell
+        // that follows the minimize directly waits for it, so a stale one never delays a later Home.
+        var handoffFrom = _handoffFrom;
+        _handoffFrom = null;
         try
         {
-            (hwnd, error) = Run(command, hwnd);
+            (hwnd, error) = Run(command, hwnd, handoffFrom);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -96,11 +115,11 @@ internal sealed class WindowCommandExecutor
         }
     }
 
-    private (long? Hwnd, ErrorCode? Error) Run(WindowCommand command, long? hwnd) => command switch
+    private (long? Hwnd, ErrorCode? Error) Run(WindowCommand command, long? hwnd, long? handoffFrom) => command switch
     {
         MinimizeWindow minimize => (minimize.Hwnd, Minimize(minimize.Hwnd)),
         ActivateWindow activate => (activate.Hwnd, Activate(activate.Hwnd)),
-        ShowShell => ShowShellWindow(),
+        ShowShell => ShowShellWindow(handoffFrom),
         ReportForeground => ReportForegroundWindow(),
         _ => (hwnd, ErrorCode.Unexpected),
     };
@@ -120,12 +139,22 @@ internal sealed class WindowCommandExecutor
             return ErrorCode.WindowNotFound;
         }
 
-        if (!_api.ShowAsync(hwnd, WindowShow.MinimizeNoActivate))
+        // The window on top is minimized with SW_MINIMIZE: its own thread then passes the foreground to the next window in the Z-order
+        // (the shell below it) with no input event, so Home sends no key to the app it leaves (DW-306). Any other window keeps
+        // SW_SHOWMINNOACTIVE, so minimizing never steals the window the user picked.
+        var onTop = _api.GetForeground().Hwnd == hwnd;
+        _show = onTop ? ShowMinimize : ShowMinimizeNoActivate;
+        if (!_api.ShowAsync(hwnd, onTop ? WindowShow.Minimize : WindowShow.MinimizeNoActivate))
         {
             return ErrorCode.Unexpected;
         }
 
         _minimizePosted = hwnd;
+        if (onTop)
+        {
+            _handoffFrom = hwnd;
+        }
+
         return null;
     }
 
@@ -188,12 +217,22 @@ internal sealed class WindowCommandExecutor
             : null;
     }
 
-    private (long? Hwnd, ErrorCode? Error) ShowShellWindow()
+    private (long? Hwnd, ErrorCode? Error) ShowShellWindow(long? handoffFrom)
     {
         var shell = _shellHwnd();
         if (shell is not { } handle || !_api.IsWindow(handle))
         {
             return (shell, ErrorCode.WindowNotFound);
+        }
+
+        if (handoffFrom is { } left)
+        {
+            // The minimize of the window on top is asynchronous: wait (at most 10 x 50 ms) until it is iconic and no longer on top,
+            // so its thread has passed the foreground on before the shell is shown and raised.
+            for (var i = 0; i < RestorePolls && !(_api.IsIconic(left) && _api.GetForeground().Hwnd != left); i++)
+            {
+                _delay(RestorePollInterval);
+            }
         }
 
         var show = _api.IsIconic(handle) ? WindowShow.Restore : WindowShow.Show;
@@ -202,14 +241,32 @@ internal sealed class WindowCommandExecutor
             return (handle, ErrorCode.Unexpected);
         }
 
+        if (_api.GetForeground().Hwnd == handle)
+        {
+            // The shell is already on top (handed over, or Home in shell mode): nothing to unlock, no key to any window.
+            _unlock = UnlockHandoff;
+            return (handle, null);
+        }
+
         return (handle, TakeForeground(handle));
     }
 
-    /// <summary>Kolejność odblokowania: bezpośrednie, Alt i ponowienie, <c>AttachThreadInput</c> i ponowienie.</summary>
+    /// <summary>
+    /// Unlock order when the target is not already on top (see <see cref="ShowShellWindow"/> for the handoff): direct, <c>AttachThreadInput</c>, then Alt
+    /// and a retry last. Alt goes to the window that still has the focus, which on Home is the app being left (with Moonlight it reaches the host
+    /// desktop through the stream), so it is the last resort (DW-306). The way the foreground was taken stays in <see cref="_unlock"/> for the log entry.
+    /// </summary>
     private ErrorCode? TakeForeground(long hwnd)
     {
         if (_api.SetForeground(hwnd))
         {
+            _unlock = UnlockDirect;
+            return null;
+        }
+
+        if (_api.SetForegroundAttached(hwnd))
+        {
+            _unlock = UnlockAttach;
             return null;
         }
 
@@ -218,11 +275,12 @@ internal sealed class WindowCommandExecutor
             _delay(RetryDelay);
             if (_api.SetForeground(hwnd))
             {
+                _unlock = UnlockAlt;
                 return null;
             }
         }
 
-        return _api.SetForegroundAttached(hwnd) ? null : ErrorCode.ForegroundDenied;
+        return ErrorCode.ForegroundDenied;
     }
 
     private void Report(WindowCommand command, long? hwnd, ErrorCode? error)
@@ -239,6 +297,15 @@ internal sealed class WindowCommandExecutor
         }
 
         data["result"] = error?.ToString() ?? CompletedResult;
+        if (_unlock is { } unlock)
+        {
+            data["unlock"] = unlock;
+        }
+
+        if (_show is { } show)
+        {
+            data["show"] = show;
+        }
 
         if (error is { } code)
         {

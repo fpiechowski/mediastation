@@ -11,7 +11,13 @@ internal enum WindowShow
     /// <summary>Pokazanie okna w obecnym rozmiarze (<c>SW_SHOW</c>).</summary>
     Show,
 
-    /// <summary>Minimalizacja bez aktywacji (<c>SW_SHOWMINNOACTIVE</c>); nigdy <c>SW_HIDE</c> (AD-5).</summary>
+    /// <summary>
+    /// Minimizes the window that is on top (<c>SW_MINIMIZE</c>): the window's own thread passes the foreground to the next window in the Z-order,
+    /// with no input event (the handoff, DW-306). Never <c>SW_HIDE</c> (AD-5).
+    /// </summary>
+    Minimize,
+
+    /// <summary>Minimizes every other window without activating it (<c>SW_SHOWMINNOACTIVE</c>); never <c>SW_HIDE</c> (AD-5).</summary>
     MinimizeNoActivate,
 
     /// <summary>
@@ -57,7 +63,7 @@ internal interface IWindowApi
     /// <summary>Symulowany Alt ze znacznikiem MediaStation (odblokowanie foregroundu, helper <c>KeyInjector</c>).</summary>
     bool SimulateAlt();
 
-    /// <summary>Fallback: <c>AttachThreadInput</c> do wątku okna pierwszego planu, <c>SetForegroundWindow</c> i odpięcie.</summary>
+    /// <summary>Drugi stopień odblokowania (po bezpośrednim, przed Alt): <c>AttachThreadInput</c> do wątku okna pierwszego planu, <c>SetForegroundWindow</c> i odpięcie.</summary>
     bool SetForegroundAttached(long hwnd);
 
     /// <summary>Okno na wierzchu (<c>GA_ROOT</c>) i jego PID; <c>(0, 0)</c>, gdy brak okna.</summary>
