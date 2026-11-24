@@ -3,7 +3,7 @@ title: 'MoonlightHost: start strumienia borderless z CLI i okno SDL_app'
 type: 'feature'
 ticket: '3'
 created: '2026-11-24'
-status: 'built'
+status: done
 baseline_revision: '1663f1eca192cb7386425f4236acf20f6c0fc6af'
 route: 'full'
 route_source: 'pinned'
