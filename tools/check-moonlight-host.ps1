@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Ticket 10.3, 10.4 and 10.6 check: a `moonlight` tile starts the stream through MoonlightHost, borderless, with the SDL stream window attached, and Zamknij ends it through `Moonlight.exe quit <host>` with a 30 s limit; an unreachable host or a missing client ends in `Failed` with one warn, and Zamknij leaves it in seconds, live on this machine.
+    Ticket 10.3, 10.4, 10.6 and 10.7 check: a `moonlight` tile starts the stream through MoonlightHost, borderless, with the SDL stream window attached, and Zamknij ends it through `Moonlight.exe quit <host>` with a 30 s limit; an unreachable host or a missing client ends in `Failed` with one warn, and Zamknij leaves it in seconds; a MediaStation that goes away leaves the stream alone and the next instance adopts it (M8-M10), live on this machine.
 
 .DESCRIPTION
     The published MediaStation runs with MEDIASTATION_DEV_HARNESS=1 for the whole run on purpose: the product no longer reads
@@ -43,6 +43,17 @@
           `processExited` 30-32 s after `moonlightQuit` with `stage: close`, then `notRunning`.
       M7  (needs the real client; an observation) `Moonlight.exe quit mediastation-no-such-host.invalid`, hidden, at most 40 s: the exit code and time (or "alive after 40 s")
           and the windows of its tree (class, no titles) after 3 s are written to `measurements.jsonl`; only a process left behind fails it.
+      M8  (ticket 10.7; the stand-in, after M4-M6) A starts the tile (`appWindowAttached {adopted: false}`) and is killed with the stream on top. The stand-in lives on (its pid, its window).
+          B starts: within 20 s of its first `snapshotPublished` one `appWindowAttached {adopted: true, class: SDL_app}` with the same `hwnd` and `rootPid`, `audioRuleApplied {rootPid, muted: true}`,
+          `appStateChanged` to `background`, no `appLaunch`, no change to `starting`; the window is minimized and the shell is on top. Screenshot `m8-adopted.png`. OK: `foreground` within 10 s,
+          `windowCommand ActivateWindow` of that `hwnd` completed, `audioRuleApplied {muted: false}`, the same `hwnd` on top, still no `appLaunch`. Screenshot `m8-returned.png`. Home, and B closes the
+          ordinary way (its log has `stop`); the stand-in lives on, and C adopts it from the minimized window and returns the same way. The stand-in logs exactly one `stream` start. Home, Zamknij:
+          `moonlightQuit`, `stage: quit`, one `processExited {cause: stop}` in under 10 s, no stand-in left.
+      M9  (the stand-in, after M8) D starts and is killed, then the stand-in window is hidden (`SW_HIDE`). E starts: for 15 s no `appWindowAttached` and no state change of the tile, and one info
+          `moonlightAdoptionSkipped {pid: hidden, reason: noStreamWindow, trigger: probe}`. OK: one more `moonlightAdoptionSkipped {trigger: start}`, one `appLaunch` with a new `pid`, one
+          `appWindowAttached {adopted: false}` of that `pid`, `foreground`; the stand-in logs two `stream` starts. Screenshot `m9-new-stream.png`.
+      M10 (the real client and the real settings.json, after M1; not applicable, with the reason of M1, when the host does not answer) The M8 sequence with the real stream: A starts it, is killed,
+          B adopts it (`m10-adopted.png`), OK returns, Home, Zamknij is judged as in M1 (`stage` `quit` or `close`), and no Moonlight process is left.
       After the run `settings.json` and `apps.json` are byte for byte what they were before it (SHA-256).
     Each phase starts its own MediaStation and checks its own log run: no warn/error but `appIconMissing` (and, in M2,
     the `commandFailed` with `errorCode` `windowNotFound`; in M3 the one with `clientNotFound`). Evidence (`measurements.jsonl`, screenshots) goes to `logs\moonlight-host-evidence-<ts>`.
@@ -362,6 +373,106 @@ function Get-ConfigRestoreProblems {
     return $problems
 }
 
+# Ticket 10.7 (AD-10, AD-5): a MediaStation instance that starts while a client of the instance before it still streams takes that client over. In the log of the
+# new instance (whole run): within -LimitSeconds of its first snapshotPublished exactly one appWindowAttached of the app with adopted true, class SDL_app and the
+# window and root pid the old instance reported, the audio rule of the tree (audioRuleApplied {rootPid, muted: true}), the tile in background, and no appLaunch
+# and no state change to starting.
+function Get-AdoptionProblems {
+    param([object[]]$Entries, [string]$AppId, [int64]$Hwnd, [int]$RootPid, [double]$LimitSeconds = 20)
+    $problems = @()
+    $firsts = @($Entries | Where-Object { $_.msg -eq 'snapshotPublished' })
+    $attached = @($Entries | Where-Object { $_.msg -eq 'appWindowAttached' -and $_.data.appId -eq $AppId })
+    $launches = @($Entries | Where-Object { $_.msg -eq 'appLaunch' -and $_.data.appId -eq $AppId })
+    $changes = @($Entries | Where-Object { $_.msg -eq 'appStateChanged' -and $_.data.appId -eq $AppId })
+    if ($firsts.Count -eq 0) { $problems += 'no snapshotPublished in the log of the new instance' }
+    if ($attached.Count -ne 1) { $problems += "appWindowAttached x$($attached.Count), expected 1 (the adoption)" }
+    else {
+        $window = $attached[0].data
+        if ($window.adopted -ne $true) { $problems += "appWindowAttached adopted is '$($window.adopted)', expected true" }
+        if ([string]$window.class -ne $StreamClass) { $problems += "appWindowAttached class is '$($window.class)', expected $StreamClass" }
+        if ([int64]$window.hwnd -ne $Hwnd) { $problems += "appWindowAttached hwnd is $($window.hwnd), expected $Hwnd (the window before the restart)" }
+        if ([int]$window.rootPid -ne $RootPid) { $problems += "appWindowAttached rootPid is $($window.rootPid), expected $RootPid (the process before the restart)" }
+        if ($firsts.Count -gt 0) {
+            $seconds = Get-SecondsBetween -From $firsts[0] -To $attached[0]
+            if ($seconds -gt $LimitSeconds) { $problems += ('appWindowAttached came {0} s after the first snapshotPublished, expected at most {1} s' -f (Format-Seconds $seconds), $LimitSeconds) }
+        }
+    }
+    $muted = @($Entries | Where-Object { $_.msg -eq 'audioRuleApplied' -and $_.data.muted -eq $true -and [int]$_.data.rootPid -eq $RootPid })
+    if ($muted.Count -lt 1) { $problems += "no audioRuleApplied {rootPid: $RootPid, muted: true} (the audio rule of an adopted app in the background)" }
+    if (@($changes | Where-Object { $_.data.to -eq 'background' }).Count -lt 1) { $problems += ("appStateChanged [{0}], expected one to background" -f (@($changes | ForEach-Object { '{0}>{1}' -f $_.data.from, $_.data.to }) -join ', ')) }
+    if (@($changes | Where-Object { $_.data.to -eq 'starting' }).Count -gt 0) { $problems += 'appStateChanged to starting, expected none (an adoption is not a start)' }
+    if ($launches.Count -ne 0) { $problems += "appLaunch x$($launches.Count), expected 0 (no second stream)" }
+    return $problems
+}
+
+# Ticket 10.7: OK on the adopted tile returns to the same window: foreground, ActivateWindow of the adopted hwnd completed, the tree unmuted, and still no appLaunch
+# (whole run of the new instance). The 10 s limit is the caller's wait for the state.
+function Get-AdoptedReturnProblems {
+    param([object[]]$Entries, [string]$AppId, [int64]$Hwnd, [int]$RootPid)
+    $problems = @()
+    $changes = @($Entries | Where-Object { $_.msg -eq 'appStateChanged' -and $_.data.appId -eq $AppId })
+    $activations = @($Entries | Where-Object { $_.msg -eq 'windowCommand' -and [string]$_.data.type -eq 'ActivateWindow' -and [int64]$_.data.hwnd -eq $Hwnd -and [string]$_.data.result -eq 'completed' })
+    $unmuted = @($Entries | Where-Object { $_.msg -eq 'audioRuleApplied' -and $_.data.muted -eq $false -and [int]$_.data.rootPid -eq $RootPid })
+    $launches = @($Entries | Where-Object { $_.msg -eq 'appLaunch' -and $_.data.appId -eq $AppId })
+    if (@($changes | Where-Object { $_.data.to -eq 'foreground' }).Count -lt 1) { $problems += ("appStateChanged [{0}], expected one to foreground" -f (@($changes | ForEach-Object { '{0}>{1}' -f $_.data.from, $_.data.to }) -join ', ')) }
+    if ($activations.Count -lt 1) { $problems += "no windowCommand ActivateWindow {hwnd: $Hwnd} completed" }
+    if ($unmuted.Count -lt 1) { $problems += "no audioRuleApplied {rootPid: $RootPid, muted: false}" }
+    if ($launches.Count -ne 0) { $problems += "appLaunch x$($launches.Count), expected 0 (OK returned to the adopted window)" }
+    return $problems
+}
+
+# Ticket 10.7, M9, before OK: the client lives but its stream window is hidden (the session ended on the host side), so the probe leaves it: one info
+# moonlightAdoptionSkipped {pid, reason: noStreamWindow, trigger: probe}, no appWindowAttached and no state change of the app.
+function Get-NoWindowProbeProblems {
+    param([object[]]$Entries, [string]$AppId, [int]$HiddenPid)
+    $problems = @()
+    $skipped = @($Entries | Where-Object { $_.msg -eq 'moonlightAdoptionSkipped' -and [string]$_.data.trigger -eq 'probe' })
+    $attached = @($Entries | Where-Object { $_.msg -eq 'appWindowAttached' -and $_.data.appId -eq $AppId })
+    $changes = @($Entries | Where-Object { $_.msg -eq 'appStateChanged' -and $_.data.appId -eq $AppId })
+    $launches = @($Entries | Where-Object { $_.msg -eq 'appLaunch' -and $_.data.appId -eq $AppId })
+    if ($skipped.Count -ne 1) { $problems += "moonlightAdoptionSkipped {trigger: probe} x$($skipped.Count), expected 1" }
+    else {
+        if ([int]$skipped[0].data.pid -ne $HiddenPid) { $problems += "moonlightAdoptionSkipped pid is $($skipped[0].data.pid), expected $HiddenPid (the client with the hidden window)" }
+        if ([string]$skipped[0].data.reason -ne 'noStreamWindow') { $problems += "moonlightAdoptionSkipped reason is '$($skipped[0].data.reason)', expected noStreamWindow" }
+        if ($skipped[0].level -ne 'info') { $problems += "moonlightAdoptionSkipped level is '$($skipped[0].level)', expected info" }
+    }
+    if ($attached.Count -ne 0) { $problems += "appWindowAttached x$($attached.Count) before OK, expected 0 (a client without a stream window is not adopted)" }
+    if ($changes.Count -ne 0) { $problems += ("appStateChanged [{0}] before OK, expected none" -f (@($changes | ForEach-Object { '{0}>{1}' -f $_.data.from, $_.data.to }) -join ', ')) }
+    if ($launches.Count -ne 0) { $problems += "appLaunch x$($launches.Count) before OK, expected 0" }
+    return $problems
+}
+
+# Ticket 10.7, M9, after OK: the start found the same client without a window and started a new stream: one more moonlightAdoptionSkipped {trigger: start},
+# one appLaunch whose pid is not the hidden one, one appWindowAttached {adopted: false} of that pid, and the tile in foreground.
+function Get-NoWindowStartProblems {
+    param([object[]]$Entries, [string]$AppId, [int]$HiddenPid)
+    $problems = @()
+    $skipped = @($Entries | Where-Object { $_.msg -eq 'moonlightAdoptionSkipped' -and [string]$_.data.trigger -eq 'start' })
+    $launches = @($Entries | Where-Object { $_.msg -eq 'appLaunch' -and $_.data.appId -eq $AppId })
+    $attached = @($Entries | Where-Object { $_.msg -eq 'appWindowAttached' -and $_.data.appId -eq $AppId })
+    $changes = @($Entries | Where-Object { $_.msg -eq 'appStateChanged' -and $_.data.appId -eq $AppId })
+    if ($skipped.Count -ne 1) { $problems += "moonlightAdoptionSkipped {trigger: start} x$($skipped.Count), expected 1" }
+    elseif ([int]$skipped[0].data.pid -ne $HiddenPid -or [string]$skipped[0].data.reason -ne 'noStreamWindow') { $problems += "moonlightAdoptionSkipped {trigger: start} is pid $($skipped[0].data.pid) reason '$($skipped[0].data.reason)', expected pid $HiddenPid noStreamWindow" }
+    if ($launches.Count -ne 1) { $problems += "appLaunch x$($launches.Count), expected 1 (a new stream)" }
+    elseif ([int]$launches[0].data.pid -eq $HiddenPid) { $problems += "appLaunch pid is the hidden client $HiddenPid, expected a new process" }
+    if ($attached.Count -ne 1) { $problems += "appWindowAttached x$($attached.Count), expected 1" }
+    else {
+        if ($attached[0].data.adopted -ne $false) { $problems += "appWindowAttached adopted is '$($attached[0].data.adopted)', expected false" }
+        if ([int]$attached[0].data.rootPid -eq $HiddenPid) { $problems += "appWindowAttached rootPid is the hidden client $HiddenPid, expected the new process" }
+        if ($launches.Count -eq 1 -and [int]$attached[0].data.rootPid -ne [int]$launches[0].data.pid) { $problems += "appWindowAttached rootPid $($attached[0].data.rootPid) differs from the appLaunch pid $($launches[0].data.pid)" }
+    }
+    if (@($changes | Where-Object { $_.data.to -eq 'foreground' }).Count -lt 1) { $problems += ("appStateChanged [{0}], expected one to foreground" -f (@($changes | ForEach-Object { '{0}>{1}' -f $_.data.from, $_.data.to }) -join ', ')) }
+    return $problems
+}
+
+# Ticket 10.7: the stand-in recorded -Expected `stream` instances (the `quit` instances are not counted): an adoption starts no second one.
+function Get-StandInStartProblems {
+    param([object[]]$Events, [int]$Expected)
+    $streams = @($Events | Where-Object { $_.event -eq 'start' -and @($_.args).Count -gt 0 -and [string]@($_.args)[0] -eq 'stream' })
+    if ($streams.Count -ne $Expected) { return @("stand-in start of a stream x$($streams.Count), expected $Expected") }
+    return @()
+}
+
 if ($SelfTest) {
     $failures = 0
     function Expect {
@@ -501,6 +612,64 @@ if ($SelfTest) {
     Expect 'config: unchanged' (@(Get-ConfigRestoreProblems -Before @{ 'settings.json' = 'AA'; 'apps.json' = 'absent' } -After @{ 'settings.json' = 'AA'; 'apps.json' = 'absent' }))
     Expect 'config: settings changed' (@(Get-ConfigRestoreProblems -Before @{ 'settings.json' = 'AA'; 'apps.json' = 'BB' } -After @{ 'settings.json' = 'CC'; 'apps.json' = 'BB' })) 'settings.json differs'
     Expect 'config: apps left behind' (@(Get-ConfigRestoreProblems -Before @{ 'settings.json' = 'AA'; 'apps.json' = 'absent' } -After @{ 'settings.json' = 'AA'; 'apps.json' = 'BB' })) 'apps.json differs'
+    # Ticket 10.7: adoption after a restart.
+    $adoptLog = @(
+        (S 'snapshotPublished' 0 @{ rev = 1 }),
+        (S 'appWindowAttached' 1.5 @{ appId = 'x'; hwnd = 4660; class = 'SDL_app'; rootPid = 700; adopted = $true }),
+        (S 'audioRuleApplied' 1.6 @{ rootPid = 700; muted = $true; sessions = 1 }),
+        (S 'appStateChanged' 1.7 @{ appId = 'x'; from = 'notRunning'; to = 'background'; cause = 'AppWindowAttached' }))
+    $adoptArgs = @{ AppId = 'x'; Hwnd = 4660; RootPid = 700 }
+    Expect 'adoption: good run' (@(Get-AdoptionProblems -Entries $adoptLog @adoptArgs))
+    Expect 'adoption: not flagged adopted' (@(Get-AdoptionProblems -Entries (@($adoptLog[0], (S 'appWindowAttached' 1.5 @{ appId = 'x'; hwnd = 4660; class = 'SDL_app'; rootPid = 700; adopted = $false })) + @($adoptLog | Select-Object -Skip 2)) @adoptArgs)) 'adopted is'
+    Expect 'adoption: another window' (@(Get-AdoptionProblems -Entries (@($adoptLog[0], (S 'appWindowAttached' 1.5 @{ appId = 'x'; hwnd = 99; class = 'SDL_app'; rootPid = 700; adopted = $true })) + @($adoptLog | Select-Object -Skip 2)) @adoptArgs)) 'hwnd is 99'
+    Expect 'adoption: another process' (@(Get-AdoptionProblems -Entries (@($adoptLog[0], (S 'appWindowAttached' 1.5 @{ appId = 'x'; hwnd = 4660; class = 'SDL_app'; rootPid = 701; adopted = $true })) + @($adoptLog | Select-Object -Skip 2)) @adoptArgs)) 'rootPid is 701'
+    Expect 'adoption: the Qt window class' (@(Get-AdoptionProblems -Entries (@($adoptLog[0], (S 'appWindowAttached' 1.5 @{ appId = 'x'; hwnd = 4660; class = 'Qt6QWindowIcon'; rootPid = 700; adopted = $true })) + @($adoptLog | Select-Object -Skip 2)) @adoptArgs)) 'class is'
+    Expect 'adoption: after 25 s' (@(Get-AdoptionProblems -Entries (@($adoptLog[0], (S 'appWindowAttached' 25 @{ appId = 'x'; hwnd = 4660; class = 'SDL_app'; rootPid = 700; adopted = $true })) + @($adoptLog | Select-Object -Skip 2)) @adoptArgs)) 'came 25.0 s after'
+    Expect 'adoption: no attach' (@(Get-AdoptionProblems -Entries @($adoptLog[0], $adoptLog[2], $adoptLog[3]) @adoptArgs)) 'appWindowAttached x0'
+    Expect 'adoption: attached twice' (@(Get-AdoptionProblems -Entries (@($adoptLog) + @($adoptLog[1])) @adoptArgs)) 'appWindowAttached x2'
+    Expect 'adoption: no mute' (@(Get-AdoptionProblems -Entries @($adoptLog[0], $adoptLog[1], $adoptLog[3]) @adoptArgs)) 'muted: true'
+    Expect 'adoption: mute of another tree' (@(Get-AdoptionProblems -Entries @($adoptLog[0], $adoptLog[1], (S 'audioRuleApplied' 1.6 @{ rootPid = 701; muted = $true }), $adoptLog[3]) @adoptArgs)) 'muted: true'
+    Expect 'adoption: not in the background' (@(Get-AdoptionProblems -Entries @($adoptLog[0], $adoptLog[1], $adoptLog[2], (S 'appStateChanged' 1.7 @{ appId = 'x'; from = 'notRunning'; to = 'foreground' })) @adoptArgs)) 'to background'
+    Expect 'adoption: went through starting' (@(Get-AdoptionProblems -Entries (@($adoptLog) + @(S 'appStateChanged' 1.2 @{ appId = 'x'; from = 'notRunning'; to = 'starting' })) @adoptArgs)) 'to starting'
+    Expect 'adoption: a second stream' (@(Get-AdoptionProblems -Entries (@($adoptLog) + @(S 'appLaunch' 1.1 @{ appId = 'x'; pid = 800 })) @adoptArgs)) 'appLaunch x1'
+    Expect 'adoption: no snapshot' (@(Get-AdoptionProblems -Entries @($adoptLog | Select-Object -Skip 1) @adoptArgs)) 'no snapshotPublished'
+    $returnLog = @($adoptLog) + @(
+        (S 'windowCommand' 30 @{ type = 'ActivateWindow'; cmdId = 12; hwnd = 4660; result = 'completed' }),
+        (S 'audioRuleApplied' 30.1 @{ rootPid = 700; muted = $false; sessions = 1 }),
+        (S 'appStateChanged' 30.2 @{ appId = 'x'; from = 'background'; to = 'foreground'; cause = 'LaunchApp' }))
+    Expect 'return: good run' (@(Get-AdoptedReturnProblems -Entries $returnLog @adoptArgs))
+    Expect 'return: no activation' (@(Get-AdoptedReturnProblems -Entries @($returnLog | Where-Object { $_.msg -ne 'windowCommand' }) @adoptArgs)) 'ActivateWindow {hwnd: 4660}'
+    Expect 'return: activation of another window' (@(Get-AdoptedReturnProblems -Entries (@($returnLog | Where-Object { $_.msg -ne 'windowCommand' }) + @(S 'windowCommand' 30 @{ type = 'ActivateWindow'; hwnd = 5; result = 'completed' })) @adoptArgs)) 'ActivateWindow {hwnd: 4660}'
+    Expect 'return: activation failed' (@(Get-AdoptedReturnProblems -Entries (@($returnLog | Where-Object { $_.msg -ne 'windowCommand' }) + @(S 'windowCommand' 30 @{ type = 'ActivateWindow'; hwnd = 4660; result = 'WindowNotFound' } 'warn')) @adoptArgs)) 'ActivateWindow {hwnd: 4660}'
+    Expect 'return: no unmute' (@(Get-AdoptedReturnProblems -Entries @($returnLog | Where-Object { -not ($_.msg -eq 'audioRuleApplied' -and $_.data.muted -eq $false) }) @adoptArgs)) 'muted: false'
+    Expect 'return: still background' (@(Get-AdoptedReturnProblems -Entries @($returnLog | Where-Object { -not ($_.msg -eq 'appStateChanged' -and $_.data.to -eq 'foreground') }) @adoptArgs)) 'to foreground'
+    Expect 'return: a new stream' (@(Get-AdoptedReturnProblems -Entries (@($returnLog) + @(S 'appLaunch' 31 @{ appId = 'x'; pid = 800 })) @adoptArgs)) 'appLaunch x1'
+    $skippedProbe = S 'moonlightAdoptionSkipped' 1 @{ appId = 'x'; pid = 700; reason = 'noStreamWindow'; trigger = 'probe' }
+    Expect 'no window probe: good run' (@(Get-NoWindowProbeProblems -Entries @((S 'snapshotPublished' 0), $skippedProbe) -AppId 'x' -HiddenPid 700))
+    Expect 'no window probe: nothing logged' (@(Get-NoWindowProbeProblems -Entries @((S 'snapshotPublished' 0)) -AppId 'x' -HiddenPid 700)) 'x0'
+    Expect 'no window probe: another pid' (@(Get-NoWindowProbeProblems -Entries @($skippedProbe) -AppId 'x' -HiddenPid 701)) 'pid is 700'
+    Expect 'no window probe: another reason' (@(Get-NoWindowProbeProblems -Entries @((S 'moonlightAdoptionSkipped' 1 @{ pid = 700; reason = 'processGone'; trigger = 'probe' })) -AppId 'x' -HiddenPid 700)) "reason is 'processGone'"
+    Expect 'no window probe: a warn' (@(Get-NoWindowProbeProblems -Entries @((S 'moonlightAdoptionSkipped' 1 @{ pid = 700; reason = 'noStreamWindow'; trigger = 'probe' } 'warn')) -AppId 'x' -HiddenPid 700)) 'level is'
+    Expect 'no window probe: adopted anyway' (@(Get-NoWindowProbeProblems -Entries @($skippedProbe, (S 'appWindowAttached' 2 @{ appId = 'x'; adopted = $true })) -AppId 'x' -HiddenPid 700)) 'appWindowAttached x1'
+    Expect 'no window probe: the tile changed state' (@(Get-NoWindowProbeProblems -Entries @($skippedProbe, (S 'appStateChanged' 2 @{ appId = 'x'; from = 'notRunning'; to = 'background' })) -AppId 'x' -HiddenPid 700)) 'appStateChanged [notRunning>background]'
+    Expect 'no window probe: a launch' (@(Get-NoWindowProbeProblems -Entries @($skippedProbe, (S 'appLaunch' 2 @{ appId = 'x'; pid = 9 })) -AppId 'x' -HiddenPid 700)) 'appLaunch x1'
+    $startLog = @(
+        (S 'moonlightAdoptionSkipped' 20 @{ appId = 'x'; pid = 700; reason = 'noStreamWindow'; trigger = 'start' }),
+        (S 'appLaunch' 20.1 @{ appId = 'x'; pid = 800 }),
+        (S 'appWindowAttached' 21 @{ appId = 'x'; hwnd = 5; class = 'SDL_app'; rootPid = 800; adopted = $false }),
+        (S 'appStateChanged' 21.1 @{ appId = 'x'; from = 'starting'; to = 'foreground' }))
+    Expect 'no window start: good run' (@(Get-NoWindowStartProblems -Entries $startLog -AppId 'x' -HiddenPid 700))
+    Expect 'no window start: no skip entry' (@(Get-NoWindowStartProblems -Entries @($startLog | Select-Object -Skip 1) -AppId 'x' -HiddenPid 700)) 'trigger: start} x0'
+    Expect 'no window start: the hidden client launched again' (@(Get-NoWindowStartProblems -Entries @($startLog[0], (S 'appLaunch' 20 @{ appId = 'x'; pid = 700 }), $startLog[2], $startLog[3]) -AppId 'x' -HiddenPid 700)) 'hidden client 700'
+    Expect 'no window start: adopted the hidden client' (@(Get-NoWindowStartProblems -Entries @($startLog[0], $startLog[1], (S 'appWindowAttached' 21 @{ appId = 'x'; class = 'SDL_app'; rootPid = 700; adopted = $true }), $startLog[3]) -AppId 'x' -HiddenPid 700)) 'adopted is'
+    Expect 'no window start: no new stream' (@(Get-NoWindowStartProblems -Entries @($startLog[0]) -AppId 'x' -HiddenPid 700)) 'appLaunch x0'
+    Expect 'no window start: not foreground' (@(Get-NoWindowStartProblems -Entries @($startLog | Select-Object -First 3) -AppId 'x' -HiddenPid 700)) 'to foreground'
+    $standStream = V 'start' @{ pid = 800; args = @('stream', 'h', 'Desktop', '--display-mode', 'borderless') }
+    $standQuitStart = V 'start' @{ pid = 801; args = @('quit', 'h') }
+    Expect 'stand-in starts: one stream' (@(Get-StandInStartProblems -Events @($standStream, $standQuitStart) -Expected 1))
+    Expect 'stand-in starts: a second stream' (@(Get-StandInStartProblems -Events @($standStream, $standStream) -Expected 1)) 'x2'
+    Expect 'stand-in starts: two expected' (@(Get-StandInStartProblems -Events @($standStream, $standStream, $standQuitStart) -Expected 2))
+    Expect 'stand-in starts: none' (@(Get-StandInStartProblems -Events @() -Expected 1)) 'x0'
     if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
     exit 0
@@ -516,6 +685,8 @@ if (-not ('MoonlightHostCheck.Native' -as [type])) {
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
 [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowLong(IntPtr hWnd, int index);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 public delegate bool EnumProc(IntPtr hWnd, IntPtr param);
 [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr param);
 // The windows (class and visibility, no titles) of the given processes, for the M7 observation of the real client's quit.
@@ -839,6 +1010,227 @@ function Invoke-RealQuitObservation {
     }
 }
 
+# --- Ticket 10.7: a MediaStation that goes away leaves the stream alone, and the next instance takes it over (M8-M10). ---
+
+# The warn/error and host-entry verdicts of one instance's own log (a killed instance has no `stop`, which is fine here).
+function Add-InstanceLogProblems {
+    param($Instance)
+    $all = @(Get-RunEntries -ProcessId $Instance.Id)
+    Add-Problems (Get-HostLogProblems -Entries $all)
+    Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing'))
+}
+
+# Instance A: OK on the tile starts the stream. Returns the window and the root the next instance must take over.
+function Start-AdoptionClient {
+    param([string]$Phase, [string]$AppId, [string]$StreamHost, [System.Collections.Generic.List[int]]$ClientPids = $null)
+    $script:app = Start-MediaStation
+    Note ('{0}: MediaStation A pid {1}, tile {2} -> {3}/{4}' -f $Phase, $script:app.Id, $AppId, $StreamHost, $MoonlightApp)
+    $mark = Get-Mark -App $script:app
+    Send-ShellKey -App $script:app -Vk 0x0D -Name "OK (start the stream, $Phase A)"
+    # The pid of the stream is kept as soon as the log has it, so a phase that fails before the window shows still stops its own client.
+    if ((Wait-For -Seconds 20 -Condition { @(Get-Since -App $script:app -Mark $mark -Msg 'appLaunch').Count -ge 1 }) -and $null -ne $ClientPids) {
+        foreach ($launch in @(Get-Since -App $script:app -Mark $mark -Msg 'appLaunch')) { $ClientPids.Add([int]$launch.data.pid) }
+    }
+    if (-not (Wait-For -Seconds 45 -Condition { @(Get-Since -App $script:app -Mark $mark -Msg 'appWindowAttached').Count -ge 1 })) { throw "${Phase}: no appWindowAttached within 45 s (the stream window never appeared)." }
+    [void](Wait-State -App $script:app -Mark $mark -AppId $AppId -To 'foreground' -Seconds 15)
+    $entries = @(Get-Since -App $script:app -Mark $mark)
+    Add-Problems (Get-StartProblems -Entries $entries -StreamHost $StreamHost -App $MoonlightApp)
+    $attached = @($entries | Where-Object { $_.msg -eq 'appWindowAttached' })[0]
+    return [pscustomobject]@{ Hwnd = [int64]$attached.data.hwnd; RootPid = [int]$attached.data.rootPid }
+}
+
+# A crash: the MediaStation that runs is killed with the stream on top. The client is not a child job of it, so it must still be there.
+function Stop-InstanceByKill {
+    param([string]$Phase, $Client)
+    $dead = $script:app
+    Note "${Phase}: killing MediaStation pid $($dead.Id) (a crash; the client keeps streaming)"
+    Stop-Process -Id $dead.Id -Force
+    [void]$dead.WaitForExit(8000)
+    $script:app = $null
+    Add-InstanceLogProblems -Instance $dead
+    if ($null -eq (Get-Process -Id $Client.RootPid -ErrorAction SilentlyContinue)) { Problem "${Phase}: the client $($Client.RootPid) did not survive the kill of MediaStation" }
+    if (-not $native::IsWindow([IntPtr]$Client.Hwnd)) { Problem "${Phase}: the stream window 0x$($Client.Hwnd.ToString('X')) is gone after the kill of MediaStation" }
+}
+
+# A new MediaStation instance with the same tile: it must adopt the client (AC 2) with the window minimized and the shell on top.
+function Start-AdoptingInstance {
+    param([string]$Phase, [string]$Instance, [string]$AppId, $Client, [string]$Shot = '')
+    $script:app = Start-MediaStation
+    Note ('{0}: MediaStation {1} pid {2} adopts the client {3} (window 0x{4})' -f $Phase, $Instance, $script:app.Id, $Client.RootPid, $Client.Hwnd.ToString('X'))
+    $adopted = Wait-For -Seconds 20 -Condition { @(Get-RunEntries -ProcessId $script:app.Id -Msg 'appStateChanged' | Where-Object { $_.data.appId -eq $AppId -and $_.data.to -eq 'background' }).Count -ge 1 }
+    if (-not $adopted) { Problem "${Phase} ${Instance}: the tile did not reach background within 20 s of the first snapshot (no adoption)" }
+    Start-Sleep -Seconds 2
+    $entries = @(Get-RunEntries -ProcessId $script:app.Id)
+    Add-Problems (Get-HostLogProblems -Entries $entries)
+    Add-Problems (Get-AdoptionProblems -Entries $entries -AppId $AppId -Hwnd $Client.Hwnd -RootPid $Client.RootPid)
+    $iconic = Wait-For -Seconds 5 -Condition { $native::IsIconic([IntPtr]$Client.Hwnd) }
+    $shellFront = Wait-For -Seconds 10 -Condition { (Get-Foreground).pid -eq $script:app.Id }
+    Note "${Phase} ${Instance}: adopted $adopted, window minimized $iconic, shell foreground $shellFront"
+    if (-not $iconic) { Problem "${Phase} ${Instance}: the adopted window is not minimized" }
+    if (-not $shellFront) { Problem ("${Phase} ${Instance}: the shell is not the foreground window after the adoption ({0})" -f ((Get-Foreground) | ConvertTo-Json -Compress)) }
+    if ($Shot.Length -gt 0) { [void](Save-Evidence -Stage $Shot -Extra @{ phase = $Phase; instance = $Instance; adopted = $adopted; windowMinimized = $iconic; shellForeground = $shellFront; hwnd = $Client.Hwnd; rootPid = $Client.RootPid }) }
+}
+
+# OK on the adopted tile (AC 3): foreground within 10 s, the same window on top, no second stream.
+function Confirm-ReturnToAdopted {
+    param([string]$Phase, [string]$Instance, [string]$AppId, $Client, [string]$Shot = '')
+    $mark = Get-Mark -App $script:app
+    Send-ShellKey -App $script:app -Vk 0x0D -Name "OK (return to the adopted stream, $Phase $Instance)"
+    if (-not (Wait-State -App $script:app -Mark $mark -AppId $AppId -To 'foreground' -Seconds 10)) { Problem "${Phase} ${Instance}: the tile did not reach foreground within 10 s of OK" }
+    $front = Wait-For -Seconds 10 -Condition { (Get-Foreground).hwnd -eq $Client.Hwnd }
+    Start-Sleep -Seconds 1
+    $entries = @(Get-RunEntries -ProcessId $script:app.Id)
+    Add-Problems (Get-AdoptedReturnProblems -Entries $entries -AppId $AppId -Hwnd $Client.Hwnd -RootPid $Client.RootPid)
+    Note "${Phase} ${Instance}: the adopted window is the foreground window $front"
+    if (-not $front) { Problem ("${Phase} ${Instance}: the adopted window is not the foreground window after OK ({0})" -f ((Get-Foreground) | ConvertTo-Json -Compress)) }
+    if ($Shot.Length -gt 0) { [void](Save-Evidence -Stage $Shot -Window ([IntPtr]$Client.Hwnd) -Extra @{ phase = $Phase; instance = $Instance; windowForeground = $front; hwnd = $Client.Hwnd; rootPid = $Client.RootPid }) }
+}
+
+# Home: the tile goes to background (the stream is muted and minimized by the Orchestrator).
+function Send-HomeToBackground {
+    param([string]$Phase, [string]$AppId)
+    $mark = Get-Mark -App $script:app
+    Start-Sleep -Seconds 2
+    Note 'injected Home'
+    Send-Key -Vk 0x24
+    if (-not (Wait-State -App $script:app -Mark $mark -AppId $AppId -To 'background' -Seconds 10)) { Problem "${Phase}: the tile did not reach background on Home" }
+}
+
+# Home, then Zamknij from the AppMenu of the adopted tile (AC 4). Returns the entries since the OK on Zamknij; the caller judges them.
+function Close-AdoptedTile {
+    param([string]$Phase, [string]$AppId, [double]$WaitSeconds)
+    Send-HomeToBackground -Phase $Phase -AppId $AppId
+    Send-ShellKey -App $script:app -Vk 0x0D -Name ('long OK ({0} ms, AppMenu)' -f ($LongPressMs + 300)) -HoldMs ($LongPressMs + 300)
+    Start-Sleep -Milliseconds 1200
+    $mark = Get-Mark -App $script:app
+    Send-MenuKey -Vk 0x28 -Name 'Down'
+    Send-MenuKey -Vk 0x0D -Name 'OK (Zamknij)'
+    if (-not (Wait-State -App $script:app -Mark $mark -AppId $AppId -To 'notRunning' -Seconds $WaitSeconds)) { Problem "${Phase}: the tile did not reach notRunning within $WaitSeconds s of Zamknij" }
+    Start-Sleep -Milliseconds 500
+    return @(Get-Since -App $script:app -Mark $mark)
+}
+
+# M8 (stand-in): the stream outlives MediaStation (a crash and an ordinary close), every next instance adopts it, OK returns to it without a second start, and
+# Zamknij ends it through `quit`.
+function Invoke-StandInAdoption {
+    $phase = 'M8'
+    $appId = 'moonlight-adopt'
+    $clientPids = New-Object System.Collections.Generic.List[int]
+    try {
+        Note '=== M8. stand-in: a MediaStation restart leaves the stream alone and the next instance adopts it ==='
+        Write-Apps -AppId $appId -StreamHost $StandInHost -App $MoonlightApp
+        Use-Client -ClientExe $script:StandInExe
+        if (Test-Path -LiteralPath $script:StandInEvents) { Remove-Item -LiteralPath $script:StandInEvents -Force }
+        Remove-Item "Env:$StandInModeVariable" -ErrorAction SilentlyContinue
+        $client = Start-AdoptionClient -Phase $phase -AppId $appId -StreamHost $StandInHost -ClientPids $clientPids
+
+        # A crashed, B adopts.
+        Stop-InstanceByKill -Phase $phase -Client $client
+        Start-AdoptingInstance -Phase $phase -Instance 'B' -AppId $appId -Client $client -Shot 'm8-adopted'
+        Confirm-ReturnToAdopted -Phase $phase -Instance 'B' -AppId $appId -Client $client -Shot 'm8-returned'
+
+        # B is closed the ordinary way with the stream in the background; C adopts it from the minimized window.
+        Send-HomeToBackground -Phase $phase -AppId $appId
+        $closing = $script:app
+        Stop-MediaStation -App $closing
+        $script:app = $null
+        $stopLogged = Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $closing.Id -Msg 'stop').Count -ge 1 }
+        if (-not $stopLogged) { Problem 'M8: the log of the ordinary close of B has no `stop` entry' }
+        Add-InstanceLogProblems -Instance $closing
+        if ($null -eq (Get-Process -Id $client.RootPid -ErrorAction SilentlyContinue)) { Problem "M8: the client $($client.RootPid) did not survive the ordinary close of MediaStation" }
+        Start-AdoptingInstance -Phase $phase -Instance 'C' -AppId $appId -Client $client
+        Confirm-ReturnToAdopted -Phase $phase -Instance 'C' -AppId $appId -Client $client
+        Add-Problems (Get-StandInStartProblems -Events (Read-StandInEvents -Path $script:StandInEvents) -Expected 1)
+
+        $entries = Close-AdoptedTile -Phase $phase -AppId $appId -WaitSeconds 30
+        foreach ($entry in @($entries | Where-Object { $_.msg -eq 'moonlightQuit' })) { $clientPids.Add([int]$entry.data.pid) }
+        [void](Wait-For -Seconds 10 -Condition { (Get-ClientProcessNames).Count -eq 0 })
+        Add-Problems (Get-QuitStopProblems -Entries $entries -AppId $appId -StreamHost $StandInHost -RootPid $client.RootPid -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0 -NotRunningLagSeconds 1)
+        Add-Problems (Get-CloseProblems -Entries $entries -AppId $appId)
+        Add-Problems (Get-LeftoverClientProblems -Phase $phase -Names @(Get-ClientProcessNames))
+        Add-Problems (Get-StandInEventProblems -Events (Read-StandInEvents -Path $script:StandInEvents) -Scenario 'quit' -StreamHost $StandInHost)
+        Add-Problems (Get-StandInStartProblems -Events (Read-StandInEvents -Path $script:StandInEvents) -Expected 1)
+        Add-InstanceLogProblems -Instance $script:app
+        Note "M8: adopted twice (crash, ordinary close), returned twice, closed through quit; left [$((Get-ClientProcessNames) -join ',')]"
+    }
+    catch { $problems.Add('M8 aborted: ' + $_.Exception.Message) }
+    finally {
+        Stop-MediaStation -App $script:app
+        $script:app = $null
+        Stop-RunClients -Pids $clientPids
+    }
+}
+
+# M9 (stand-in): the client lives but its stream window is hidden, as when the session ended on the host side. The probe leaves it, and OK starts a new stream.
+function Invoke-StandInHiddenWindow {
+    $phase = 'M9'
+    $appId = 'moonlight-hidden'
+    $clientPids = New-Object System.Collections.Generic.List[int]
+    try {
+        Note '=== M9. stand-in: a live client without a stream window is not adopted ==='
+        Write-Apps -AppId $appId -StreamHost $StandInHost -App $MoonlightApp
+        Use-Client -ClientExe $script:StandInExe
+        if (Test-Path -LiteralPath $script:StandInEvents) { Remove-Item -LiteralPath $script:StandInEvents -Force }
+        Remove-Item "Env:$StandInModeVariable" -ErrorAction SilentlyContinue
+        $client = Start-AdoptionClient -Phase $phase -AppId $appId -StreamHost $StandInHost -ClientPids $clientPids
+        Stop-InstanceByKill -Phase $phase -Client $client
+        [void]$native::ShowWindow([IntPtr]$client.Hwnd, 0)
+        if (-not (Wait-For -Seconds 5 -Condition { -not $native::IsWindowVisible([IntPtr]$client.Hwnd) })) { Problem 'M9: the stand-in window could not be hidden' }
+
+        $script:app = Start-MediaStation
+        Note "M9: MediaStation E pid $($script:app.Id); watching 15 s for an adoption that must not come"
+        Start-Sleep -Seconds 15
+        Add-Problems (Get-NoWindowProbeProblems -Entries @(Get-RunEntries -ProcessId $script:app.Id) -AppId $appId -HiddenPid $client.RootPid)
+
+        $mark = Get-Mark -App $script:app
+        Send-ShellKey -App $script:app -Vk 0x0D -Name 'OK (start a new stream beside the hidden client)'
+        if (-not (Wait-For -Seconds 45 -Condition { @(Get-Since -App $script:app -Mark $mark -Msg 'appWindowAttached').Count -ge 1 })) { throw 'M9: no appWindowAttached within 45 s (the new stream never showed a window).' }
+        [void](Wait-State -App $script:app -Mark $mark -AppId $appId -To 'foreground' -Seconds 15)
+        $all = @(Get-RunEntries -ProcessId $script:app.Id)
+        foreach ($entry in @($all | Where-Object { $_.msg -eq 'appLaunch' })) { $clientPids.Add([int]$entry.data.pid) }
+        Add-Problems (Get-NoWindowStartProblems -Entries $all -AppId $appId -HiddenPid $client.RootPid)
+        Add-Problems (Get-StandInStartProblems -Events (Read-StandInEvents -Path $script:StandInEvents) -Expected 2)
+        [void](Save-Evidence -Stage 'm9-new-stream' -Extra @{ phase = $phase; hiddenPid = $client.RootPid })
+        Add-InstanceLogProblems -Instance $script:app
+    }
+    catch { $problems.Add('M9 aborted: ' + $_.Exception.Message) }
+    finally {
+        Stop-MediaStation -App $script:app
+        $script:app = $null
+        Stop-RunClients -Pids $clientPids
+    }
+}
+
+# M10 (real client, real settings.json): the same restart as M8 with the real stream: adoption, return and Zamknij, as M1 judges the stop.
+function Invoke-RealAdoption {
+    $phase = 'M10'
+    $appId = 'moonlight-host'
+    try {
+        Note '=== M10. the real client: a MediaStation restart leaves the stream alone and the next instance adopts it ==='
+        Write-Apps -AppId $appId -StreamHost $MoonlightHost -App $MoonlightApp
+        $client = Start-AdoptionClient -Phase $phase -AppId $appId -StreamHost $MoonlightHost
+        Stop-InstanceByKill -Phase $phase -Client $client
+        Start-AdoptingInstance -Phase $phase -Instance 'B' -AppId $appId -Client $client -Shot 'm10-adopted'
+        Confirm-ReturnToAdopted -Phase $phase -Instance 'B' -AppId $appId -Client $client
+        $entries = Close-AdoptedTile -Phase $phase -AppId $appId -WaitSeconds 45
+        $gone = Wait-For -Seconds 15 -Condition { (Get-MoonlightCount) -eq 0 }
+        $stopStage = [string](@($entries | Where-Object { $_.msg -eq 'appStopped' } | ForEach-Object { $_.data.stage }) | Select-Object -First 1)
+        $closedByClose = ($stopStage -eq 'close')
+        Add-Problems (Get-QuitStopProblems -Entries $entries -AppId $appId -StreamHost $MoonlightHost -RootPid $client.RootPid -Stages @('quit', 'close') -MinSeconds 0 `
+                -MaxSeconds $(if ($closedByClose) { 36 } else { 29.9 }) -TimedOut $(if ($closedByClose) { 1 } else { 0 }))
+        Add-Problems (Get-CloseProblems -Entries $entries -AppId $appId)
+        if (-not $gone) { Problem 'M10: a Moonlight process is left after Zamknij' }
+        Add-InstanceLogProblems -Instance $script:app
+        Note "M10: Moonlight gone $gone, stage [$stopStage]"
+    }
+    catch { $problems.Add('M10 aborted: ' + $_.Exception.Message) }
+    finally {
+        Stop-MediaStation -App $script:app
+        $script:app = $null
+        Close-LeftoverMoonlight
+    }
+}
+
 # A fresh MediaStation with the tile; the dev harness variable is on for the whole run (the product must ignore it).
 function Start-MediaStation {
     # The single-instance lock is released when the previous process is gone; a start before that is rejected (instanceRejected, exit 3).
@@ -1014,6 +1406,10 @@ try {
      }
     }
 
+    # M10 (ticket 10.7): the real stream outlives a killed MediaStation and the next instance adopts it. It uses the real settings.json, so it runs before M3.
+    if ($m1Reason.Length -eq 0) { Invoke-RealAdoption }
+    else { Note "M10 not applicable: $m1Reason" }
+
     # M2: a host that does not exist ends in an error state, not a hang.
     Note '=== M2. a host that does not exist ==='
     $AppId = 'moonlight-host-missing'
@@ -1085,11 +1481,14 @@ try {
         [void](Invoke-StandInScenario -Phase 'M4' -Mode '' -Scenario 'quit' -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)
         [void](Invoke-StandInScenario -Phase 'M5' -Mode 'ignore-close' -Scenario 'ignore-close' -Stages @('kill') -MinSeconds 30 -MaxSeconds 37 -TimedOut 1)
         [void](Invoke-StandInScenario -Phase 'M6' -Mode 'quit-fails' -Scenario 'quit-fails' -Stages @('close') -MinSeconds 30 -MaxSeconds 32 -TimedOut 1 -ExitCode 3)
+        # M8-M9 (ticket 10.7): a client that outlives MediaStation is adopted by the next instance; one without a stream window is left alone.
+        Invoke-StandInAdoption
+        Invoke-StandInHiddenWindow
     }
 
     # M7 (ticket 10.6): the real client's own `quit` against a host that does not exist, an observation.
     Invoke-RealQuitObservation
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; m1 = $(if ($m1Reason.Length -gt 0) { "not applicable: $m1Reason" } else { 'run' }); problems = @($problems) })
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; m1 = $(if ($m1Reason.Length -gt 0) { "not applicable: $m1Reason" } else { 'run' }); m10 = $(if ($m1Reason.Length -gt 0) { "not applicable: $m1Reason" } else { 'run' }); problems = @($problems) })
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
@@ -1117,9 +1516,9 @@ if ($problems.Count -gt 0) {
 }
 
 if ($m1Reason.Length -gt 0) {
-    Write-Host "PASS (M1 not applicable: $m1Reason): M2 a tile of a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, no window and no Moonlight process, and Zamknij left Failed in seconds. M4-M6 on the stand-in: Zamknij ran quit with the 30 s limit (M4 quit ended the client at once, M5 a client that ignores quit and WM_CLOSE was killed after the limit, M6 a quit that fails warned once and WM_CLOSE closed the client after the limit); M7 observed the real quit." -ForegroundColor Green
+    Write-Host "PASS (M1 not applicable: $m1Reason): M2 a tile of a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, no window and no Moonlight process, and Zamknij left Failed in seconds. M4-M6 on the stand-in: Zamknij ran quit with the 30 s limit (M4 quit ended the client at once, M5 a client that ignores quit and WM_CLOSE was killed after the limit, M6 a quit that fails warned once and WM_CLOSE closed the client after the limit); M7 observed the real quit. M8-M9 on the stand-in: a stream that outlived a killed or closed MediaStation was adopted (adopted, background, muted, window minimized, no second start), OK returned to the same window, Zamknij ended it through quit, and a client with a hidden window was left alone until OK started a new stream. M10 not applicable (the real client was not exercised)." -ForegroundColor Green
 }
 else {
-    Write-Host 'PASS: M1 OK on a moonlight tile started the stream borderless through MoonlightHost (one appLaunch with the CLI arguments, one appWindowAttached of the SDL_app window with the launch pid, foreground, no caption, the monitor mode unchanged) and Zamknij closed it through quit in under 30 s with one processExited and the tree unmuted first; M2 a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, and Zamknij left Failed in seconds. M4-M6 on the stand-in: Zamknij ran quit with the 30 s limit (M4 quit ended the client at once, M5 a client that ignores quit and WM_CLOSE was killed after the limit, M6 a quit that fails warned once and WM_CLOSE closed the client after the limit); M7 observed the real quit.' -ForegroundColor Green
+    Write-Host 'PASS: M1 OK on a moonlight tile started the stream borderless through MoonlightHost (one appLaunch with the CLI arguments, one appWindowAttached of the SDL_app window with the launch pid, foreground, no caption, the monitor mode unchanged) and Zamknij closed it through quit in under 30 s with one processExited and the tree unmuted first; M2 a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, and Zamknij left Failed in seconds. M4-M6 on the stand-in: Zamknij ran quit with the 30 s limit (M4 quit ended the client at once, M5 a client that ignores quit and WM_CLOSE was killed after the limit, M6 a quit that fails warned once and WM_CLOSE closed the client after the limit); M7 observed the real quit. M8-M10: a stream that outlived a killed or closed MediaStation was adopted (adopted, background, muted, window minimized, no second start), OK returned to the same window, Zamknij ended it through quit, and a client with a hidden window was left alone until OK started a new stream (the real client in M10).' -ForegroundColor Green
 }
 exit 0
