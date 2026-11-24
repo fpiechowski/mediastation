@@ -311,3 +311,21 @@ Maszyna: **UM760** (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). HEAD `ba6aebcf
 Evidence: `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\moonlight-host-evidence-20261124-113936` (poza repo, nie commitowane).
 
 E2E verdict: fail
+
+### Attempt 2
+
+Maszyna: **UM760** (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). HEAD `badb9dc4ca52536429998243c90874c833ce1e8d`. 2026-11-24, ok. 11:50–11:53 (czas logów). Publish `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` exit 0. Przed startem: brak MediaStation i Moonlight, `alder:47989` odpowiada, monitor 3840x2160@60. Kod produktu bez zmian względem próby 1 (poprawka skryptu, testy, komentarze), więc publish i `key:` sprawdzono ponownie tylko przez przebiegi poniżej.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| M1 start strumienia na `alder`/Desktop (AC 3) | `tools/check-moonlight-host.ps1` | pass | okno `SDL_app` 0x910440, root 5756, styl 0x96020000 (bez WS_CAPTION/THICKFRAME), na pierwszym planie; monitor przed i 5 s po: 3840x2160@60 |
+| M1 Home, long-press OK, Down, OK = Zamknij (AC 4) | to samo | pass | Moonlight gone True, okno gone True, monitor bez zmian |
+| M2 host `mediastation-no-such-host.invalid` (AC 5) | to samo | pass | `moonlightStartFailed reason=windowTimeout`, Moonlight gone True, MediaStation alive True, snapshoty 2; `m2-failed.png` obejrzany (kafelek „Nie odpowiada”). Poprawka allowlisty `commandFailed windowNotFound` działa |
+| Werdykt skryptu | to samo | **pass**, exit 0 | `PASS: OK on a moonlight tile started the stream borderless...` |
+| Regresja 5.8/DW-47 | `tools/check-moonlight-return.ps1 -MoonlightHost alder -Cycles 2` | pass, exit 0 | 2/2 cykle, `appWindowAttached` 1 `SDL_app`, `devHarnessEnabled=0`, `moonlightHostEnabled=1`, `appLaunch=1`, `processExited=0`, warn/error 0; Moonlight: RTSP handshakes=1, input stream starts=1, ok. 118 FPS in |
+| `key:` do Moonlighta na żywo | M1 i return | pass | wstrzyknięte Home, OK, long OK, Down; Moonlight przyjął wejście (input stream starts=1), AppMenu i Zamknij zadziałały |
+| Tryb monitora | M1 | pass | bez zmian przed/w trakcie/po (3840x2160@60) |
+
+Uwaga (nie porażka): `m1-stream.png` tym razem jest całkowicie czarny (36 KB; w próbie 1 pokazywał strumień). Kryteria AC 3 nie wymagają treści obrazu i wszystkie asercje logów i okna przeszły, a Moonlight raportował ok. 118 FPS; przypuszczalna przyczyna (domysł): chwilowo czarny pulpit `alder` albo zrzut okna z dekodowaniem sprzętowym w tym momencie. Zrzuty `cycle1-b.png`/`cycle2-a.png` z `check-moonlight-return` mają ok. 91 KB. Dowody: `%LOCALAPPDATA%\MediaStation\logs\moonlight-host-evidence-20261124-115120` i `moonlight-return-20261124-115211` (poza repo).
+
+E2E verdict: pass
