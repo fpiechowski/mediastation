@@ -177,3 +177,21 @@ Status: built (2026-11-24, Dev, UM760: MEDIASTATION, F7BSI, EliteMini Series).
 **Follow-up review:** `followup_review_recommended: false` (jeden patch medium, żaden high; nazwane ryzyko: brak).
 
 **Ryzyka szczątkowe:** żywy Back z `key:<VK>` i `moonlight` do odbioru epiki z prawdziwym Moonlightem (MoonlightHost to 10.3); N2b/N2c nie były jeszcze uruchomione na żywo (etap E2E).
+
+## E2E checks
+
+Machine: **UM760** (`MEDIASTATION`, board `F7BSI`, model `EliteMini Series`). HEAD: `081185ea22385b141050d34782791e48f1d74865`. Run 2026-11-24 about 07:40 (check took 18.9 s). Evidence folder: `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\native-tracer-evidence-20261124-074006`.
+
+| Scenario | Command / action | Result | Evidence |
+|---|---|---|---|
+| Build of HEAD | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass (exit 0) | publish folder built |
+| N1 before OK | `tools/check-native-tracer.ps1`, no Notepad, no appWindowAttached | pass | log: appWindowAttached 0, Notepad processes 0 |
+| N2 OK on the tile starts Notepad stand-in (own file) | check step N2 | pass | appStateChanged notRunning>starting, starting>foreground; root 7252, adopted False; `n2-foreground.png` |
+| N2b Back (Escape) on native `back` default = home | check step N2b | pass | `action back` x1, `backPolicyApplied {appId: plex, policy: home}` (no vk/cmdId), `keyInjection` x0, appStateChanged foreground>background, shell foreground, Notepad window minimized; `n2b-back.png` viewed: shell with Plex tile "W tle, wyciszony" |
+| N2c OK on tile returns the same window | check step N2c | pass | appStateChanged background>foreground, window foreground, no new appLaunch/appWindowAttached; `n2c-resumed.png` |
+| N3 Home, N4 Zamknij (as in 10.1) | check steps N3, N4 | pass | foreground>background; stopping>notRunning, appStopped graceful, processExited 1 cause stop, window and Notepad gone |
+| Whole check | exit code | pass (exit 0) | appLaunch=1 appWindowAttached=1 processExited=1; no warn/error entries in the evidence log |
+
+Branches that did not occur live (recorded explicitly): `key:<VK>` `SendKey` to Moonlight (no MoonlightHost until 10.3; covered by unit tests `OrchestratorBackPolicyTests`, `OrchestratorLoopTests`, `InputPolicyTests.Source`); `home` for `moonlight` and `key:` for `native` (non-default policies, unit tests); Home from a gamepad combination (no pad, `GamepadPolicyTests` + Orchestrator test). Real Plex and Moonlight belong to the epic acceptance on UM760. Unit tests were not rerun (the build's, passed there).
+
+E2E verdict: pass
