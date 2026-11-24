@@ -467,6 +467,8 @@ public static class CompositionRoot
     /// <summary>
     /// Host of <c>moonlight</c> apps (ticket 10.3): <c>Moonlight.exe stream</c> from <c>settings.json</c> <c>moonlightExe</c> or the default installation,
     /// the SDL stream window from the process tree, <c>WM_CLOSE</c> on stop. The info entry says which client the run would start.
+    /// A client that still streams after a MediaStation restart is adopted by path and command line (ticket 10.7): the WMI list and
+    /// <see cref="BrowserPlatform.OpenProcess"/> are the seams of that search.
     /// </summary>
     private static IAppHostPort CreateMoonlightHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
     {
@@ -488,6 +490,8 @@ public static class CompositionRoot
             File.Exists,
             () => Environment.GetEnvironmentVariables().Keys.Cast<string>().ToList(),
             info => System.Diagnostics.Process.Start(info) is { } process ? new ProcessBrowserProcess(process) : null,
+            ProcessCommandLines.All,
+            BrowserPlatform.OpenProcess,
             WindowClose.Post,
             MoonlightCli.ReadClientLogLines,
             time,

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using MediaStation.App.Hosts.Browser;
 using MediaStation.App.Hosts.Moonlight;
+using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -833,7 +834,7 @@ public class MoonlightHostTests
     }
 
     [Fact]
-    public async Task Probe_without_a_session_is_silent_and_does_not_adopt_a_live_client()
+    public async Task Probe_without_a_session_and_without_a_client_process_is_silent()
     {
         var rig = new Rig();
         rig.Windows.Add(new WindowInfo(777, 700, SdlClass, Visible: true, HasOwner: false));
@@ -892,6 +893,444 @@ public class MoonlightHostTests
         Assert.Equal(0, rig.Windows.RaiseCalls);
     }
 
+    // --- Adoption of a live client after a MediaStation restart (ticket 10.7) ---
+
+    private const int LivePid = 300;
+
+    private static ProbeExisting ProbeCommand(long cmdId = 5) => new(cmdId, AppId);
+
+    /// <summary>Probes and waits until the host has listed the processes, then gives the background work time to finish.</summary>
+    private static async Task ProbeAndSettle(Rig rig, int listings = 1)
+    {
+        rig.Port.Probe(ProbeCommand());
+        var deadline = DateTime.UtcNow + Wait;
+        while (rig.ProcessListings < listings)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "The host did not list the processes.");
+            await Task.Delay(5, Ct);
+        }
+
+        await Task.Delay(150, Ct);
+    }
+
+    [Fact]
+    public async Task Probe_adopts_a_live_client_with_a_stream_window_and_starts_nothing()
+    {
+        var rig = new Rig();
+        var client = rig.Client(LivePid);
+
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid), rig.Posted[0]);
+        var attached = Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+        Assert.Equal(MoonlightHost.Src, attached.Src);
+        Assert.Equal(true, attached.Data!["adopted"]);
+        Assert.Equal(SdlClass, attached.Data["class"]);
+        Assert.Equal((long)(LivePid + 1), attached.Data["hwnd"]);
+        Assert.Equal(LivePid, attached.Data["rootPid"]);
+        Assert.Equal(AppId, attached.Data["appId"]);
+        Assert.Empty(rig.Starts);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appLaunch");
+        Assert.False(client.HasExited);
+    }
+
+    [Fact]
+    public async Task Probe_adopts_the_root_of_the_client_and_ignores_a_child_with_the_same_image_and_line()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid);
+        rig.Client(LivePid + 10);
+        rig.Parents.Add(new KeyValuePair<int, int>(LivePid + 10, LivePid));
+
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid), rig.Posted[0]);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+    }
+
+    [Fact]
+    public async Task Probe_adopts_the_first_root_in_pid_order_that_has_a_stream_window()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid + 100);
+        rig.Client(LivePid, window: false);
+
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 101, LivePid + 100), rig.Posted[0]);
+        var skipped = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped");
+        Assert.Equal(LivePid, skipped.Data!["pid"]);
+        Assert.Equal("noStreamWindow", skipped.Data["reason"]);
+    }
+
+    /// <summary>A minimized window is still visible and without an owner: the client that was minimized behind the shell is adopted all the same.</summary>
+    [Fact]
+    public async Task Probe_adopts_a_client_whose_stream_window_is_minimized()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid);
+        rig.Windows.Minimize(LivePid + 1);
+
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid), rig.Posted[0]);
+    }
+
+    [Fact]
+    public async Task Probe_leaves_a_client_that_has_only_the_qt_window_and_says_why()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid, window: false);
+        rig.Windows.Add(new WindowInfo(LivePid + 1, LivePid, QtClass, Visible: true, HasOwner: false));
+
+        await ProbeAndSettle(rig);
+
+        Assert.Empty(rig.Posted);
+        var skipped = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped");
+        Assert.Equal(LogLevel.Info, skipped.Level);
+        Assert.Equal(AppId, skipped.Data!["appId"]);
+        Assert.Equal(LivePid, skipped.Data["pid"]);
+        Assert.Equal("noStreamWindow", skipped.Data["reason"]);
+        Assert.Equal("probe", skipped.Data["trigger"]);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Probe_leaves_a_client_whose_sdl_window_is_hidden_or_owned(bool hidden, bool owned)
+    {
+        var rig = new Rig();
+        rig.Client(LivePid, window: false);
+        rig.Windows.Add(new WindowInfo(LivePid + 1, LivePid, SdlClass, Visible: !hidden, HasOwner: owned));
+
+        await ProbeAndSettle(rig);
+
+        Assert.Empty(rig.Posted);
+        Assert.Equal("noStreamWindow", Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped").Data!["reason"]);
+    }
+
+    [Fact]
+    public async Task Probe_without_a_matching_process_posts_and_logs_nothing()
+    {
+        var rig = new Rig();
+        rig.Processes.Add(new ProcessCommandLine(700, @"C:\Windows\notepad.exe", "notepad.exe"));
+        rig.Windows.Add(new WindowInfo(701, 700, SdlClass, Visible: true, HasOwner: false));
+
+        await ProbeAndSettle(rig);
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Theory]
+    [InlineData("stream beta Desktop --display-mode borderless")]
+    [InlineData("stream alder Other --display-mode borderless")]
+    [InlineData("stream alder \"Desktop Big Picture\"")]
+    [InlineData("stream alder Desktop2")]
+    [InlineData("quit alder")]
+    [InlineData("alder stream Desktop")]
+    public async Task Probe_leaves_a_client_of_another_host_app_or_command(string arguments)
+    {
+        var rig = new Rig();
+        rig.Client(LivePid, commandLine: $"\"{DefaultExe}\" {arguments}");
+
+        await ProbeAndSettle(rig);
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Fact]
+    public async Task Probe_leaves_a_client_with_another_image_path()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid, exe: @"D:\Other\Moonlight.exe");
+
+        await ProbeAndSettle(rig);
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Fact]
+    public async Task Probe_matches_the_image_path_without_regard_to_case_and_dots()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid, exe: @"c:\program files\MOONLIGHT GAME STREAMING\..\Moonlight Game Streaming\moonlight.exe");
+
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid), rig.Posted[0]);
+    }
+
+    [Fact]
+    public async Task Probe_is_silent_when_the_client_file_is_missing()
+    {
+        var rig = new Rig { ExistingFiles = [] };
+        rig.Client(LivePid);
+
+        rig.Port.Probe(ProbeCommand());
+        await Task.Delay(300, Ct);
+
+        Assert.Empty(rig.Posted);
+        Assert.Equal(0, rig.ProcessListings);
+    }
+
+    [Fact]
+    public async Task A_candidate_that_cannot_be_opened_is_skipped_for_the_next_one()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid);
+        rig.Client(LivePid + 100);
+        rig.Unopenable.Add(LivePid);
+
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 101, LivePid + 100), rig.Posted[0]);
+        var skipped = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped");
+        Assert.Equal(LivePid, skipped.Data!["pid"]);
+        Assert.Equal("processGone", skipped.Data["reason"]);
+    }
+
+    [Fact]
+    public async Task Without_another_candidate_a_process_that_cannot_be_opened_is_reported_as_gone()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid);
+        rig.Unopenable.Add(LivePid);
+
+        await ProbeAndSettle(rig);
+
+        Assert.Empty(rig.Posted);
+        var skipped = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped");
+        Assert.Equal("processGone", skipped.Data!["reason"]);
+        Assert.Equal("probe", skipped.Data["trigger"]);
+    }
+
+    [Fact]
+    public async Task A_probe_whose_process_list_throws_logs_the_error_and_posts_nothing()
+    {
+        var rig = new Rig { ProcessesThrow = true };
+
+        var exception = Record.Exception(() => rig.Port.Probe(ProbeCommand()));
+        await rig.WaitLog("moonlightProbeFailed");
+
+        Assert.Null(exception);
+        Assert.Empty(rig.Posted);
+        Assert.Equal(LogLevel.Error, Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightProbeFailed").Level);
+    }
+
+    [Fact]
+    public async Task Start_with_a_live_client_reports_it_and_starts_no_second_stream()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Equal([new AppWindowAttached(AppId, LivePid + 1, LivePid), new CommandCompleted(1)], rig.Posted);
+        Assert.Empty(rig.Starts);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appLaunch");
+        var attached = Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+        Assert.Equal(true, attached.Data!["adopted"]);
+        Assert.Equal(LivePid, attached.Data["rootPid"]);
+    }
+
+    [Fact]
+    public async Task Start_after_an_adopting_probe_reports_the_same_window_without_a_second_search()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid);
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        rig.Port.Start(new StartApp(2, AppId));
+        await rig.Settled(3);
+
+        Assert.Equal([new AppWindowAttached(AppId, LivePid + 1, LivePid), new CommandCompleted(2)], rig.Posted.Skip(1));
+        Assert.Equal(1, rig.ProcessListings);
+        Assert.Empty(rig.Starts);
+    }
+
+    [Fact]
+    public async Task Start_after_an_adoption_whose_window_is_gone_starts_a_new_stream_and_closes_the_old_client()
+    {
+        var rig = new Rig();
+        var client = rig.Client(LivePid);
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+        rig.Windows.Remove(LivePid + 1);
+
+        var started = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(started.Id + 1, started.Id, SdlClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(2, AppId));
+        await rig.Settled(3);
+
+        Assert.Equal([new AppWindowAttached(AppId, started.Id + 1, started.Id), new CommandCompleted(2)], rig.Posted.Skip(1));
+        Assert.Single(rig.Starts);
+        Assert.True(client.HasExited);
+        Assert.Equal(1, rig.ProcessListings);
+        Assert.DoesNotContain(rig.Posted, m => m is ProcessExited);
+    }
+
+    [Fact]
+    public async Task Start_with_a_client_that_has_no_stream_window_starts_a_new_stream_and_says_why()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid, window: false);
+        rig.Windows.Add(new WindowInfo(LivePid + 1, LivePid, QtClass, Visible: true, HasOwner: false));
+
+        var started = await rig.StartAttached(1);
+
+        Assert.Equal(new AppWindowAttached(AppId, started.Id + 1, started.Id), rig.Posted[0]);
+        Assert.Single(rig.Starts);
+        var skipped = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped");
+        Assert.Equal(LivePid, skipped.Data!["pid"]);
+        Assert.Equal("noStreamWindow", skipped.Data["reason"]);
+        Assert.Equal("start", skipped.Data["trigger"]);
+        Assert.Equal(false, Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached").Data!["adopted"]);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "appLaunch");
+    }
+
+    [Fact]
+    public async Task Start_whose_search_throws_logs_the_error_and_starts_a_new_stream()
+    {
+        var rig = new Rig { ProcessesThrow = true };
+
+        await rig.StartAttached(1);
+
+        Assert.Equal(LogLevel.Error, Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSearchFailed").Level);
+        Assert.Single(rig.Starts);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "appLaunch");
+        Assert.IsType<CommandCompleted>(rig.Posted[1]);
+    }
+
+    [Fact]
+    public async Task Stop_of_an_adopted_session_runs_quit_for_the_host_and_reports_one_exit()
+    {
+        var rig = new Rig();
+        var client = rig.Client(LivePid);
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(3);
+
+        var quit = Assert.Single(rig.QuitStarts);
+        Assert.Equal(DefaultExe, quit.FileName);
+        Assert.Equal(["quit", "alder"], quit.ArgumentList);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(1));
+        Assert.True(client.HasExited);
+        Assert.Equal("stop", Assert.Single(rig.Log.Entries, e => e.Msg == "processExited").Data!["cause"]);
+        Assert.Equal("quit", Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+        var logged = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightQuit");
+        Assert.Equal(["quit", "alder"], Assert.IsAssignableFrom<IReadOnlyList<string>>(logged.Data!["args"]));
+        Assert.Equal(0, client.KillCalls);
+    }
+
+    [Fact]
+    public async Task An_adopted_client_that_exits_on_its_own_reports_one_exit_and_a_later_stop_only_completes()
+    {
+        var rig = new Rig();
+        var client = rig.Client(LivePid);
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        client.Exit();
+        await rig.Settled(2);
+        Assert.Equal(new ProcessExited(AppId), rig.Posted[1]);
+        Assert.Equal("exit", Assert.Single(rig.Log.Entries, e => e.Msg == "processExited").Data!["cause"]);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(3);
+
+        Assert.Equal(new CommandCompleted(2), rig.Posted[2]);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "exitAlreadyReported");
+        Assert.Empty(rig.QuitStarts);
+    }
+
+    /// <summary>An exit the watcher reported before the adoption must not make the Stop of the adopted client look reported: the Orchestrator would never get its exit.</summary>
+    [Fact]
+    public async Task Stop_of_an_adopted_client_reports_its_exit_after_an_earlier_own_session_exited()
+    {
+        var rig = new Rig();
+        var own = await rig.StartAttached(1);
+        own.Exit();
+        await rig.WaitPosted(3);
+        rig.Client(LivePid);
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(4);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(6);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(4));
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "exitAlreadyReported");
+    }
+
+    /// <summary>The reuse of an adopted session reads its window; when that read throws, the start goes on as a new stream instead of failing.</summary>
+    [Fact]
+    public async Task Start_whose_reuse_of_an_adopted_session_throws_logs_the_error_and_starts_a_new_stream()
+    {
+        var rig = new Rig();
+        var client = rig.Client(LivePid);
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+        var started = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(started.Id + 1, started.Id, SdlClass, Visible: true, HasOwner: false));
+        rig.Windows.ThrowOnNextEnumeration();
+
+        rig.Port.Start(new StartApp(2, AppId));
+        await rig.Settled(3);
+
+        Assert.Equal(LogLevel.Error, Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSearchFailed").Level);
+        Assert.Equal([new AppWindowAttached(AppId, started.Id + 1, started.Id), new CommandCompleted(2)], rig.Posted.Skip(1));
+        Assert.Single(rig.Starts);
+        Assert.True(client.HasExited);
+    }
+
+    /// <summary>A probe and an OK that arrive together find the same client: one session, no process start, and one quit on stop.</summary>
+    [Fact]
+    public async Task A_probe_racing_a_start_gives_one_session_and_no_process_start()
+    {
+        for (var round = 0; round < 100; round++)
+        {
+            var rig = new Rig();
+            rig.Client(LivePid);
+
+            var probe = Task.Run(() => rig.Port.Probe(ProbeCommand()), Ct);
+            var start = Task.Run(() => rig.Port.Start(new StartApp(1, AppId)), Ct);
+            await Task.WhenAll(probe, start);
+            var deadline = DateTime.UtcNow + Wait;
+            while (!rig.Posted.Any(m => m is CommandCompleted))
+            {
+                Assert.True(DateTime.UtcNow < deadline, "The start did not complete.");
+                await Task.Delay(2, Ct);
+            }
+
+            await Task.Delay(20, Ct);
+
+            Assert.Empty(rig.Starts);
+            Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appLaunch");
+            Assert.Single(rig.Posted, m => m is CommandCompleted);
+            Assert.All(rig.Posted.OfType<AppWindowAttached>(), m => Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid), m));
+
+            rig.Port.Stop(new StopApp(2, AppId));
+            await rig.WaitLog("appStopped");
+            await Task.Delay(20, Ct);
+
+            Assert.Single(rig.QuitStarts);
+            Assert.Single(rig.Posted, m => m is ProcessExited);
+        }
+    }
+
     /// <summary>Port with a fake world: every start gives a new process and, for <see cref="StartAttached"/>, an SDL window of the root.</summary>
     internal sealed class Rig
     {
@@ -906,6 +1345,7 @@ public class MoonlightHostTests
         private readonly List<ITimer> _timers = [];
         private int _nextPid = FirstPid;
         private FakeProcess? _pendingStart;
+        private readonly Dictionary<int, FakeProcess> _live = [];
 
         public Rig(TimeSpan? windowTimeout = null)
         {
@@ -921,6 +1361,8 @@ public class MoonlightHostTests
                 path => ExistingFiles is null ? path == DefaultExe : ExistingFiles.Contains(path, StringComparer.OrdinalIgnoreCase),
                 Names,
                 StartProcess,
+                ListProcesses,
+                OpenProcess,
                 PostClose,
                 () => ClientLog,
                 Time,
@@ -959,6 +1401,23 @@ public class MoonlightHostTests
         public volatile bool EnvironmentThrows;
 
         public volatile bool ParentsThrow;
+
+        /// <summary>The running processes the host's search sees (<see cref="Client"/> adds the entries of a live client).</summary>
+        public List<ProcessCommandLine> Processes { get; } = [];
+
+        public volatile bool ProcessesThrow;
+
+        /// <summary>Pids <c>openProcess</c> cannot open (the process went away meanwhile).</summary>
+        public HashSet<int> Unopenable { get; } = [];
+
+        /// <summary>How many times the host listed the processes.</summary>
+        public int ProcessListings => Volatile.Read(ref _listings);
+
+        /// <summary>How many times the host opened a process by pid.</summary>
+        public int ProcessOpens => Volatile.Read(ref _opens);
+
+        private int _listings;
+        private int _opens;
 
         public volatile bool IgnoreClose;
 
@@ -1047,6 +1506,29 @@ public class MoonlightHostTests
             return process;
         }
 
+        /// <summary>
+        /// A live client of the entry left by an earlier MediaStation instance: a process <paramref name="pid"/> with the entry's <c>stream</c> command
+        /// line, and, when <paramref name="window"/> is set, a visible SDL window <c>pid + 1</c>. <see cref="Start"/> never hands it out.
+        /// </summary>
+        public FakeProcess Client(int pid, string? exe = null, string? commandLine = null, bool window = true, string windowClass = SdlClass)
+        {
+            var process = new FakeProcess(pid);
+            exe ??= DefaultExe;
+            lock (_gate)
+            {
+                _all.Add(process);
+                _live[pid] = process;
+            }
+
+            Processes.Add(new ProcessCommandLine(pid, exe, commandLine ?? $"\"{exe}\" stream alder Desktop --display-mode borderless --mute-on-focus-loss"));
+            if (window)
+            {
+                Windows.Add(new WindowInfo(pid + 1, pid, windowClass, Visible: true, HasOwner: false));
+            }
+
+            return process;
+        }
+
         public async Task<FakeProcess> StartAttached(long cmdId)
         {
             var before = Posted.Count;
@@ -1115,6 +1597,26 @@ public class MoonlightHostTests
             await WaitPosted(count);
             await Task.Delay(150, Ct);
             Assert.Equal(count, Posted.Count);
+        }
+
+        private IReadOnlyList<ProcessCommandLine> ListProcesses()
+        {
+            Interlocked.Increment(ref _listings);
+            if (ProcessesThrow)
+            {
+                throw new InvalidOperationException("process list failed");
+            }
+
+            return Processes.ToArray();
+        }
+
+        private IBrowserProcess? OpenProcess(int pid)
+        {
+            Interlocked.Increment(ref _opens);
+            lock (_gate)
+            {
+                return Unopenable.Contains(pid) || !_live.TryGetValue(pid, out var process) ? null : process;
+            }
         }
 
         private IReadOnlyList<KeyValuePair<int, int>> ParentMap()
@@ -1305,9 +1807,28 @@ public class MoonlightHostTests
     {
         private readonly object _gate = new();
         private readonly List<WindowInfo> _windows = [];
+        private readonly HashSet<long> _minimized = [];
+        private bool _throwNext;
         private int _raiseCalls;
 
         public int RaiseCalls => Volatile.Read(ref _raiseCalls);
+
+        public void Remove(long hwnd)
+        {
+            lock (_gate)
+            {
+                _windows.RemoveAll(w => w.Hwnd == hwnd);
+            }
+        }
+
+        /// <summary>The window stays in the list (a minimized window is still visible) and <see cref="IsIconic"/> says it is minimized.</summary>
+        public void Minimize(long hwnd)
+        {
+            lock (_gate)
+            {
+                _minimized.Add(hwnd);
+            }
+        }
 
         public void Add(WindowInfo window)
         {
@@ -1317,17 +1838,38 @@ public class MoonlightHostTests
             }
         }
 
+        /// <summary>The next <see cref="EnumerateTopLevel"/> throws once (a window snapshot that fails in the middle of a start).</summary>
+        public void ThrowOnNextEnumeration()
+        {
+            lock (_gate)
+            {
+                _throwNext = true;
+            }
+        }
+
         public IReadOnlyList<WindowInfo> EnumerateTopLevel()
         {
             lock (_gate)
             {
+                if (_throwNext)
+                {
+                    _throwNext = false;
+                    throw new InvalidOperationException("window snapshot failed");
+                }
+
                 return _windows.ToArray();
             }
         }
 
         public bool IsWindow(long hwnd) => true;
 
-        public bool IsIconic(long hwnd) => false;
+        public bool IsIconic(long hwnd)
+        {
+            lock (_gate)
+            {
+                return _minimized.Contains(hwnd);
+            }
+        }
 
         public bool IsVisible(long hwnd) => true;
 

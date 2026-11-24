@@ -1,4 +1,5 @@
 using MediaStation.App.Hosts.Moonlight;
+using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
 
 namespace MediaStation.Core.Tests;
@@ -90,32 +91,116 @@ public class MoonlightCliTests
     }
 
     [Theory]
-    [InlineData(@"""C:\M\Moonlight.exe"" stream desktop Desktop --display-mode borderless", true)]
-    [InlineData(@"C:\M\Moonlight.exe stream DESKTOP desktop", true)]
-    [InlineData(@"C:\M\Moonlight.exe stream desktop Desktop", true)]
-    [InlineData(@"C:\M\Moonlight.exe stream desktop ""Steam Big Picture"" --quit-after", true)]
-    [InlineData(@"C:\M\Moonlight.exe stream desktop Desktop2", false)]
-    [InlineData(@"C:\M\Moonlight.exe stream other Desktop", false)]
-    [InlineData(@"C:\M\Moonlight.exe", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void Moonlight_command_line_matcher(string? commandLine, bool expected)
+    [InlineData(@"""C:\M\Moonlight.exe"" stream desktop Desktop --display-mode borderless", "desktop", "Desktop", true)]
+    [InlineData(@"C:\M\Moonlight.exe stream DESKTOP desktop", "desktop", "Desktop", true)]
+    [InlineData(@"C:\M\Moonlight.exe stream desktop Desktop", "desktop", "Desktop", true)]
+    [InlineData(@"C:\M\Moonlight.exe stream desktop ""Steam Big Picture"" --quit-after", "desktop", "Steam Big Picture", true)]
+    [InlineData(@"C:\M\Moonlight.exe stream desktop ""Steam Big Picture"" --quit-after", "desktop", "Steam", false)]
+    [InlineData(@"C:\M\Moonlight.exe stream desktop Desktop2", "desktop", "Desktop", false)]
+    [InlineData(@"C:\M\Moonlight.exe stream other Desktop", "desktop", "Desktop", false)]
+    [InlineData(@"C:\M\Moonlight.exe stream desktop2 Desktop", "desktop", "Desktop", false)]
+    [InlineData(@"stream desktop Desktop", "desktop", "Desktop", false)]
+    [InlineData(@"C:\M\Moonlight.exe quit desktop", "desktop", "Desktop", false)]
+    [InlineData(@"C:\M\Moonlight.exe --flag stream desktop Desktop", "desktop", "Desktop", false)]
+    [InlineData(@"C:\M\Moonlight.exe stream desktop", "desktop", "Desktop", false)]
+    [InlineData(@"C:\M\Moonlight.exe", "desktop", "Desktop", false)]
+    [InlineData("", "desktop", "Desktop", false)]
+    [InlineData(null, "desktop", "Desktop", false)]
+    public void Command_line_is_a_stream_of_the_entry_only_by_whole_tokens(string? commandLine, string host, string app, bool expected)
     {
-        var app = commandLine?.Contains("Steam", StringComparison.Ordinal) == true ? "Steam Big Picture" : "Desktop";
-        Assert.Equal(expected, MoonlightCli.CommandLineMatches(commandLine, "desktop", app));
+        Assert.Equal(expected, MoonlightCli.IsStreamOf(commandLine, host, app));
+    }
+
+    [Theory]
+    [InlineData(@"a b  c", new[] { "a", "b", "c" })]
+    [InlineData(@"  a   b ", new[] { "a", "b" })]
+    [InlineData(@"""a b"" c", new[] { "a b", "c" })]
+    [InlineData(@"a""b c""d e", new[] { "ab cd", "e" })]
+    [InlineData(@"""C:\Program Files\M\Moonlight.exe"" stream h", new[] { @"C:\Program Files\M\Moonlight.exe", "stream", "h" })]
+    [InlineData(@"a\b c", new[] { @"a\b", "c" })]
+    [InlineData(@"a\\b", new[] { @"a\\b" })]
+    [InlineData(@"a\""b c", new[] { @"a""b", "c" })]
+    [InlineData(@"a\\""b c"" d", new[] { @"a\b c", "d" })]
+    [InlineData(@"a\\\""b", new[] { @"a\""b" })]
+    [InlineData(@"""C:\dir\\"" next", new[] { @"C:\dir\", "next" })]
+    [InlineData(@"a """" b", new[] { "a", "", "b" })]
+    [InlineData("a\tb", new[] { "a", "b" })]
+    [InlineData("", new string[0])]
+    [InlineData(null, new string[0])]
+    public void Command_line_splits_by_the_windows_rules(string? commandLine, string[] expected)
+    {
+        Assert.Equal(expected, MoonlightCli.SplitCommandLine(commandLine));
+    }
+
+    private static ProcessCommandLine Client(int pid, string exe = @"C:\M\Moonlight.exe", string arguments = "stream desktop Desktop") =>
+        new(pid, exe, $"\"{exe}\" {arguments}");
+
+    [Fact]
+    public void Adoption_roots_keep_the_clients_of_the_entry_in_pid_order()
+    {
+        ProcessCommandLine[] processes =
+        [
+            Client(30),
+            Client(10),
+            Client(20, arguments: "stream other Desktop"),
+            Client(40, arguments: "quit desktop"),
+            new(50, @"C:\Windows\msedge.exe", @"msedge.exe --user-data-dir=C:\p"),
+        ];
+
+        Assert.Equal([10, 30], MoonlightCli.AdoptionRoots(processes, [], @"C:\M\Moonlight.exe", "desktop", "Desktop"));
     }
 
     [Fact]
-    public void Moonlight_roots_keep_only_matching_streams()
+    public void Adoption_roots_drop_a_child_whose_parent_matches_too()
     {
-        KeyValuePair<int, string>[] lines =
-        [
-            new(1, @"Moonlight.exe stream desktop Desktop"),
-            new(2, @"Moonlight.exe stream other Desktop"),
-            new(3, @"msedge.exe --user-data-dir=C:\p"),
-        ];
+        ProcessCommandLine[] processes = [Client(10), Client(11), Client(12)];
+        KeyValuePair<int, int>[] parents = [new(11, 10), new(12, 11), new(10, 4)];
 
-        Assert.Equal([1], MoonlightCli.MatchingRoots(lines, "desktop", "Desktop"));
+        Assert.Equal([10], MoonlightCli.AdoptionRoots(processes, parents, @"C:\M\Moonlight.exe", "desktop", "Desktop"));
+    }
+
+    [Fact]
+    public void Adoption_roots_keep_a_match_whose_parent_is_another_process()
+    {
+        ProcessCommandLine[] processes = [Client(10), new(4, @"C:\Windows\explorer.exe", "explorer.exe")];
+
+        Assert.Equal([10], MoonlightCli.AdoptionRoots(processes, [new KeyValuePair<int, int>(10, 4)], @"C:\M\Moonlight.exe", "desktop", "Desktop"));
+    }
+
+    [Fact]
+    public void Adoption_roots_compare_normalized_full_paths_without_regard_to_case()
+    {
+        ProcessCommandLine[] processes = [Client(10, exe: @"c:\m\sub\..\MOONLIGHT.EXE")];
+
+        Assert.Equal([10], MoonlightCli.AdoptionRoots(processes, [], @"C:\M\Moonlight.exe", "desktop", "Desktop"));
+    }
+
+    [Fact]
+    public void Adoption_roots_resolve_a_relative_client_path_against_the_current_directory()
+    {
+        var relative = Path.Combine("sub", "Moonlight.exe");
+        ProcessCommandLine[] processes = [Client(10, exe: Path.GetFullPath(relative))];
+
+        Assert.Equal([10], MoonlightCli.AdoptionRoots(processes, [], relative, "desktop", "Desktop"));
+    }
+
+    [Fact]
+    public void Adoption_roots_skip_a_client_with_another_image_path()
+    {
+        ProcessCommandLine[] processes = [Client(10, exe: @"D:\Other\Moonlight.exe")];
+
+        Assert.Empty(MoonlightCli.AdoptionRoots(processes, [], @"C:\M\Moonlight.exe", "desktop", "Desktop"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("bad|path?.exe")]
+    public void Adoption_roots_are_empty_without_a_usable_client_path(string exe)
+    {
+        ProcessCommandLine[] processes = [Client(10), new(11, "", "x stream desktop Desktop")];
+
+        Assert.Empty(MoonlightCli.AdoptionRoots(processes, [], exe, "desktop", "Desktop"));
     }
 
     [Fact]

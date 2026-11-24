@@ -2,13 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
 
 namespace MediaStation.App.Hosts.Moonlight;
 
 /// <summary>
 /// Pure decisions of the Moonlight client without I/O (AD-5, AD-11, ticket 10.3): the executable's path, the <c>stream</c> arguments,
-/// the child's working directory and environment, the stream window class, the timeout diagnostics, and matching a live process to an entry.
+/// the child's working directory and environment, the stream window class, the timeout diagnostics, and matching a live client to an entry (adoption, ticket 10.7).
 /// </summary>
 internal static class MoonlightCli
 {
@@ -217,47 +218,158 @@ internal static class MoonlightCli
     private static string? WorkingDirectoryOf(string exe) => Path.GetDirectoryName(exe) is { Length: > 0 } dir ? dir : null;
 
     /// <summary>
-    /// Whether a command line is <c>Moonlight.exe stream &lt;host&gt; &lt;app&gt;</c> for the entry: the tokens after <c>stream</c> equal
-    /// the host and the app (case-insensitive, quotes ignored; the app may contain spaces). Kept for adopting a live client (ticket 10.7).
+    /// Splits a Windows command line into arguments by the argument rules of <c>CommandLineToArgvW</c>: white space outside quotes separates, a quote
+    /// toggles quoting and disappears, <c>2n</c> backslashes before a quote give <c>n</c> backslashes and toggle, <c>2n+1</c> give <c>n</c>
+    /// backslashes and a literal quote. The same rules apply to token 0 (the program); its own special rule is not used, which is enough for a
+    /// quoted or plain program path, and a doubled quote inside quotes is not special.
     /// </summary>
-    public static bool CommandLineMatches(string? commandLine, string host, string app)
+    public static IReadOnlyList<string> SplitCommandLine(string? commandLine)
     {
+        var tokens = new List<string>();
         if (string.IsNullOrEmpty(commandLine))
+        {
+            return tokens;
+        }
+
+        var current = new System.Text.StringBuilder();
+        var inQuotes = false;
+        var started = false;
+        var i = 0;
+        while (i < commandLine.Length)
+        {
+            var c = commandLine[i];
+            if (c == '\\')
+            {
+                var start = i;
+                while (i < commandLine.Length && commandLine[i] == '\\')
+                {
+                    i++;
+                }
+
+                var slashes = i - start;
+                started = true;
+                if (i < commandLine.Length && commandLine[i] == '"')
+                {
+                    current.Append('\\', slashes / 2);
+                    if (slashes % 2 == 1)
+                    {
+                        current.Append('"');
+                    }
+                    else
+                    {
+                        inQuotes = !inQuotes;
+                    }
+
+                    i++;
+                }
+                else
+                {
+                    current.Append('\\', slashes);
+                }
+
+                continue;
+            }
+
+            if (c == '"')
+            {
+                inQuotes = !inQuotes;
+                started = true;
+            }
+            else if (char.IsWhiteSpace(c) && !inQuotes)
+            {
+                if (started)
+                {
+                    tokens.Add(current.ToString());
+                    current.Clear();
+                    started = false;
+                }
+            }
+            else
+            {
+                current.Append(c);
+                started = true;
+            }
+
+            i++;
+        }
+
+        if (started)
+        {
+            tokens.Add(current.ToString());
+        }
+
+        return tokens;
+    }
+
+    /// <summary>
+    /// Whether a command line is <c>&lt;client&gt; stream &lt;host&gt; &lt;app&gt; ...</c> for the entry: <c>stream</c>, the host and the app are
+    /// the three tokens right after token 0 (case-insensitive). Whole tokens, so an app that is a word prefix of another
+    /// (<c>Steam</c> against <c>Steam Big Picture</c>) does not match (deferred from ticket 10.3).
+    /// </summary>
+    public static bool IsStreamOf(string? commandLine, string host, string app)
+    {
+        var tokens = SplitCommandLine(commandLine);
+        return tokens.Count >= 4
+            && string.Equals(tokens[1], "stream", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(tokens[2], host, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(tokens[3], app, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Roots of the live clients of the entry (ticket 10.7): processes whose image path equals <paramref name="exe"/> (full paths, case-insensitive)
+    /// and whose command line is <see cref="IsStreamOf"/> the entry, minus those whose parent is such a process itself; in pid order.
+    /// </summary>
+    public static IReadOnlyList<int> AdoptionRoots(
+        IEnumerable<ProcessCommandLine> processes,
+        IEnumerable<KeyValuePair<int, int>> parents,
+        string exe,
+        string host,
+        string app)
+    {
+        ArgumentNullException.ThrowIfNull(processes);
+        ArgumentNullException.ThrowIfNull(parents);
+
+        if (!TryFullPath(exe, out var exeFull))
+        {
+            return [];
+        }
+
+        var matching = new HashSet<int>();
+        foreach (var process in processes)
+        {
+            if (IsStreamOf(process.CommandLine, host, app)
+                && TryFullPath(process.ExecutablePath, out var full)
+                && string.Equals(full, exeFull, StringComparison.OrdinalIgnoreCase))
+            {
+                matching.Add(process.Pid);
+            }
+        }
+
+        var parentOf = new Dictionary<int, int>();
+        foreach (var (pid, parent) in parents)
+        {
+            parentOf[pid] = parent;
+        }
+
+        return matching.Where(pid => !parentOf.TryGetValue(pid, out var parent) || !matching.Contains(parent)).Order().ToList();
+    }
+
+    private static bool TryFullPath(string? path, out string full)
+    {
+        full = string.Empty;
+        if (string.IsNullOrWhiteSpace(path))
         {
             return false;
         }
 
-        var line = commandLine.Replace("\"", string.Empty, StringComparison.Ordinal);
-        var needle = $" stream {host} {app}";
-        var from = 0;
-        while (line.IndexOf(needle, from, StringComparison.OrdinalIgnoreCase) is var at and >= 0)
+        try
         {
-            var end = at + needle.Length;
-            if (end == line.Length || line[end] == ' ')
-            {
-                return line.Contains("moonlight", StringComparison.OrdinalIgnoreCase);
-            }
-
-            from = at + 1;
+            full = Path.GetFullPath(path);
+            return true;
         }
-
-        return false;
-    }
-
-    /// <summary>Pids of the <c>Moonlight.exe</c> processes for the entry, in the order of <paramref name="commandLines"/>.</summary>
-    public static IReadOnlyList<int> MatchingRoots(IEnumerable<KeyValuePair<int, string>> commandLines, string host, string app)
-    {
-        ArgumentNullException.ThrowIfNull(commandLines);
-
-        var roots = new List<int>();
-        foreach (var (pid, line) in commandLines)
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            if (CommandLineMatches(line, host, app))
-            {
-                roots.Add(pid);
-            }
+            return false;
         }
-
-        return roots;
     }
 }

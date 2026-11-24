@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaStation.App.Hosts.Browser;
+using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -23,8 +24,13 @@ namespace MediaStation.App.Hosts.Moonlight;
 /// gives one <c>moonlightQuitFailed</c> warning and does not shorten the wait. A stop without a window, a restart and a stop without a session keep
 /// the <c>WM_CLOSE</c> and kill path.
 /// The Qt connection window that shows first is not the app window (DW-47, bug 5.8), so the class is explicit. It never switches the monitor mode (S11).
-/// <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (the stream has no page); <see cref="ProbeExisting"/> re-reports the
-/// own live window and stays silent without one (adopting a live client is ticket 10.7). The host reports facts and never raises a window itself
+/// <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (the stream has no page). <see cref="ProbeExisting"/> re-reports the
+/// own live window and, without a session, adopts a live client left by a previous MediaStation instance (ticket 10.7, AD-10): the process whose image
+/// is the resolved client and whose command line is <c>stream &lt;host&gt; &lt;app&gt;</c> of the entry, with a visible <c>SDL_app</c> window of its own
+/// in its tree; it is reported as <see cref="AppWindowAttached"/> and logged with <c>adopted: true</c>, and the Orchestrator decides the state and the
+/// audio rule. A client without that window (the session ended on the host side) or with another command line is left alone (silence). A <see cref="StartApp"/>
+/// does the same search before it starts a process, so an OK that comes before the probe does not start a second <c>stream</c>. The exit of MediaStation
+/// never stops the client (AD-17: no job object, no stop on exit). The host reports facts and never raises a window itself
 /// (AD-14, AD-15). Work runs on background tasks, so the port methods do not block the Orchestrator loop, and no exception crosses the port (AD-4).
 /// <see cref="ProcessExited"/> is sent at most once per started process (DW-58, the rule of <c>NativeAppHost</c>): a Stop after an exit the watcher
 /// already reported logs <c>exitAlreadyReported</c> and sends only <see cref="CommandCompleted"/>. The <c>adopted</c> flag goes to the
@@ -58,6 +64,8 @@ internal sealed class MoonlightHost : IAppHostPort
     private readonly Func<string, bool> _fileExists;
     private readonly Func<IEnumerable<string>> _environmentNames;
     private readonly Func<ProcessStartInfo, IBrowserProcess?> _startProcess;
+    private readonly Func<IReadOnlyList<ProcessCommandLine>> _processes;
+    private readonly Func<int, IBrowserProcess?> _openProcess;
     private readonly Func<long, bool> _postClose;
     private readonly Func<IReadOnlyList<string>> _clientLogLines;
     private readonly TimeProvider _time;
@@ -79,6 +87,8 @@ internal sealed class MoonlightHost : IAppHostPort
         Func<string, bool> fileExists,
         Func<IEnumerable<string>> environmentNames,
         Func<ProcessStartInfo, IBrowserProcess?> startProcess,
+        Func<IReadOnlyList<ProcessCommandLine>> processes,
+        Func<int, IBrowserProcess?> openProcess,
         Func<long, bool> postClose,
         Func<IReadOnlyList<string>> clientLogLines,
         TimeProvider time,
@@ -94,6 +104,8 @@ internal sealed class MoonlightHost : IAppHostPort
         ArgumentNullException.ThrowIfNull(fileExists);
         ArgumentNullException.ThrowIfNull(environmentNames);
         ArgumentNullException.ThrowIfNull(startProcess);
+        ArgumentNullException.ThrowIfNull(processes);
+        ArgumentNullException.ThrowIfNull(openProcess);
         ArgumentNullException.ThrowIfNull(postClose);
         ArgumentNullException.ThrowIfNull(clientLogLines);
         ArgumentNullException.ThrowIfNull(time);
@@ -109,6 +121,8 @@ internal sealed class MoonlightHost : IAppHostPort
         _fileExists = fileExists;
         _environmentNames = environmentNames;
         _startProcess = startProcess;
+        _processes = processes;
+        _openProcess = openProcess;
         _postClose = postClose;
         _clientLogLines = clientLogLines;
         _time = time;
@@ -152,8 +166,8 @@ internal sealed class MoonlightHost : IAppHostPort
     }
 
     /// <summary>
-    /// Re-reports the window of the own live session and stays silent without one (adopting a live client is ticket 10.7). The search is slow,
-    /// so it runs off the Orchestrator loop.
+    /// Re-reports the window of the own live session; without a session it adopts a live client of the entry (ticket 10.7) and stays silent when
+    /// there is none. The search is slow, so it runs off the Orchestrator loop.
     /// </summary>
     public void Probe(ProbeExisting command)
     {
@@ -271,12 +285,30 @@ internal sealed class MoonlightHost : IAppHostPort
                 _sessions.TryGetValue(command.AppId, out session);
             }
 
-            // Own session: either still starting (Process not set yet, and Start reports the window itself) or alive. Without a session
-            // there is nothing to attach: adopting a live client is ticket 10.7.
-            if (session?.Process is { } own && !own.HasExited && FindWindow(own.Id) is { } ownWindow)
+            if (session is not null)
             {
-                _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id));
+                // Own session: either still starting (Process not set yet, and Start reports the window itself) or alive.
+                if (session.Process is { } own && !own.HasExited && FindWindow(own.Id) is { } ownWindow)
+                {
+                    _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id));
+                }
+
+                return;
             }
+
+            // No session: a client left by the previous MediaStation instance may still stream (ticket 10.7). Without the client file or an
+            // entry there is nothing to compare an image path with.
+            if (!_apps.TryGetValue(command.AppId, out var app)
+                || MoonlightCli.ResolveExecutable(_configuredExe(), _programFiles, _fileExists) is not { } exe)
+            {
+                return;
+            }
+
+            TryAdopt(
+                app,
+                exe,
+                "probe",
+                (window, pid) => _post(new AppWindowAttached(command.AppId, window.Hwnd, pid)));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -301,6 +333,12 @@ internal sealed class MoonlightHost : IAppHostPort
                 {
                     ["path"] = configured ?? MoonlightCli.DefaultExecutable(_programFiles),
                 });
+                return;
+            }
+
+            // A client that still streams this entry (left by a previous MediaStation instance) is reported, not started a second time.
+            if (TryReportExisting(command, app, exe))
+            {
                 return;
             }
 
@@ -415,6 +453,160 @@ internal sealed class MoonlightHost : IAppHostPort
         {
             Fail(command, ex);
         }
+    }
+
+    /// <summary>
+    /// Finds a live client of the entry that has a stream window and no owner here, registers it as the session and calls
+    /// <paramref name="report"/> with its window and root pid (after the <c>appWindowAttached</c> entry with <c>adopted: true</c>, before the exit watcher
+    /// starts). A candidate without a stream window or that cannot be opened is skipped with a <c>moonlightAdoptionSkipped</c> info entry; the first
+    /// candidate in pid order that qualifies wins. Returns <c>false</c> when nothing was adopted, also when an app that got a session meanwhile
+    /// keeps it (the first registration wins). Slow (WMI): off the Orchestrator loop.
+    /// </summary>
+    private bool TryAdopt(MoonlightApp app, string exe, string trigger, Action<WindowInfo, int> report)
+    {
+        var parents = _processParents();
+        var roots = MoonlightCli.AdoptionRoots(_processes(), parents, exe, app.Host, app.App);
+        if (roots.Count == 0)
+        {
+            return false;
+        }
+
+        var snapshot = _windows.EnumerateTopLevel().ToList();
+        foreach (var pid in roots)
+        {
+            if (WindowTreePicker.FindInTree(snapshot, parents, pid, MoonlightCli.StreamWindowClass) is not { } window)
+            {
+                LogAdoptionSkipped(app.Id, pid, "noStreamWindow", trigger);
+                continue;
+            }
+
+            var process = OpenCandidate(pid);
+            if (process is null)
+            {
+                LogAdoptionSkipped(app.Id, pid, "processGone", trigger);
+                continue;
+            }
+
+            var adopted = new Session { Process = process, Exe = exe, Host = app.Host, Hwnd = window.Hwnd, Adopted = true };
+            lock (_gate)
+            {
+                if (_sessions.ContainsKey(app.Id))
+                {
+                    return false;
+                }
+
+                // A new session process: an old exit report must not silence its ProcessExited.
+                _exitsReported.Remove(app.Id);
+                _sessions[app.Id] = adopted;
+            }
+
+            LogAttached(app.Id, window, pid, adopted: true);
+            report(window, pid);
+            WatchExit(app.Id, adopted, process);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The process of <paramref name="pid"/> when it can be opened and is still alive; <c>null</c> otherwise (also when reading its state throws).</summary>
+    private IBrowserProcess? OpenCandidate(int pid)
+    {
+        try
+        {
+            return _openProcess(pid) is { HasExited: false } process ? process : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    private void LogAdoptionSkipped(string appId, int pid, string reason, string trigger)
+    {
+        _log.Info(Src, "moonlightAdoptionSkipped", new Dictionary<string, object?>
+        {
+            ["appId"] = appId,
+            ["pid"] = pid,
+            ["reason"] = reason,
+            ["trigger"] = trigger,
+        });
+    }
+
+    /// <summary>
+    /// The start of an app that already has a live client: reports it (<see cref="AppWindowAttached"/>, <see cref="CommandCompleted"/>) and starts
+    /// nothing. The client is the session an earlier <see cref="ProbeExisting"/> adopted, or one found now when the start came first; a search
+    /// that throws is logged and the start goes on as a new <c>stream</c>.
+    /// </summary>
+    private bool TryReportExisting(StartApp command, MoonlightApp app, string exe)
+    {
+        try
+        {
+            if (ReportAdoptedSession(command, app))
+            {
+                return true;
+            }
+
+            lock (_gate)
+            {
+                // Another kind of session (own or starting) is closed by the regular start below, as before.
+                if (_sessions.ContainsKey(app.Id))
+                {
+                    return false;
+                }
+            }
+
+            if (TryAdopt(
+                app,
+                exe,
+                "start",
+                (window, pid) =>
+                {
+                    _post(new AppWindowAttached(app.Id, window.Hwnd, pid));
+                    _post(new CommandCompleted(command.CmdId));
+                }))
+            {
+                return true;
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "moonlightAdoptionSearchFailed", ex, new Dictionary<string, object?> { ["appId"] = app.Id });
+            return false;
+        }
+
+        // The search lost the registration to a probe that adopted the same client a moment earlier.
+        try
+        {
+            return ReportAdoptedSession(command, app);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "moonlightAdoptionSearchFailed", ex, new Dictionary<string, object?> { ["appId"] = app.Id });
+            return false;
+        }
+    }
+
+    /// <summary>Reports the live adopted session of the app with its window; <c>false</c> when there is none or its window is gone.</summary>
+    private bool ReportAdoptedSession(StartApp command, MoonlightApp app)
+    {
+        Session? session;
+        lock (_gate)
+        {
+            _sessions.TryGetValue(app.Id, out session);
+        }
+
+        if (session is not { Adopted: true, Stopping: false, Process: { } process } || process.HasExited
+            || FindWindow(process.Id) is not { } window)
+        {
+            return false;
+        }
+
+        session.Hwnd = window.Hwnd;
+        LogAttached(app.Id, window, process.Id, adopted: true);
+        _post(new AppWindowAttached(app.Id, window.Hwnd, process.Id));
+        _post(new CommandCompleted(command.CmdId));
+        return true;
     }
 
     /// <summary>
@@ -776,6 +968,9 @@ internal sealed class MoonlightHost : IAppHostPort
     private sealed class Session
     {
         public volatile IBrowserProcess? Process;
+
+        /// <summary>The client was found running (ticket 10.7), not started by this instance.</summary>
+        public bool Adopted;
 
         /// <summary>The client file the session was started with; <c>quit</c> uses the same one.</summary>
         public string? Exe;
