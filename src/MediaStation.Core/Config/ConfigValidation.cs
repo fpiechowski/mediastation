@@ -342,6 +342,10 @@ public static class ConfigValidation
         {
             errors.Add(backPath, $"{Quote(back)} nie jest polityką Back (dozwolone: „home” albo „key:<nazwa>”)");
         }
+        else if (!BackAction.TryParse(back, out _))
+        {
+            errors.Add(backPath, $"klawisz {Quote(back[BackAction.KeyPrefix.Length..])} nie jest znany (dozwolone: {BackAction.AllowedNames})");
+        }
     }
 
     private static void CheckInput(InputConfig config, FileErrors errors)

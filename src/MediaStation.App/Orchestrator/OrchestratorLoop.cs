@@ -405,6 +405,28 @@ public sealed class OrchestratorLoop : IDisposable
                     }
                 }
 
+                // Back of a moonlight/native app decided by its `back` policy (AD-8): the trace tells a Back exit from the Home key in the log.
+                // `vk` and `cmdId` exist only for `key:<name>`; JsonLinesLog writes a null value, so the keys are left out.
+                if (result.BackApplied is { } applied)
+                {
+                    var fields = new Dictionary<string, object?>
+                    {
+                        ["appId"] = applied.AppId,
+                        ["policy"] = applied.Policy.IsHome ? "home" : "key",
+                    };
+                    if (applied.Policy.Vk is { } vk)
+                    {
+                        fields["vk"] = vk;
+                    }
+
+                    if (applied.CmdId is { } cmdId)
+                    {
+                        fields["cmdId"] = cmdId;
+                    }
+
+                    _log.Info(Src, "backPolicyApplied", fields);
+                }
+
                 // Rozstrzygnięcie pauzy przed dispatch (AD-14): wpis poprzedza `mute` i `minimize` tego kroku w logu.
                 if (result.PauseResolved is { } pause)
                 {
