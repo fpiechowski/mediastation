@@ -3,7 +3,7 @@ title: 'Adopcja żywego Moonlighta po restarcie MediaStation przez ProbeExisting
 type: 'feature'
 ticket: '7'
 created: '2026-11-24'
-status: 'built'
+status: 'done'
 baseline_revision: '2f5d924bcc13be561bfcb34e8edc1cde3163ab27'
 route: 'full'
 route_source: 'pinned'
