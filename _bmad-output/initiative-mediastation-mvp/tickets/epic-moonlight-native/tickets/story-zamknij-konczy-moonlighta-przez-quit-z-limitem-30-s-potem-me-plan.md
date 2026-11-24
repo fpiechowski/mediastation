@@ -3,7 +3,7 @@ title: 'Zamknij kończy Moonlighta przez quit z limitem 30 s, potem MediaStation
 type: 'feature'
 ticket: '6'
 created: '2026-11-24'
-status: 'built'
+status: done
 baseline_revision: '927f972f9b47abf079df09b6aff3d03fce50cf3a'
 route: 'full'
 route_source: 'pinned'
