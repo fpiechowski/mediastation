@@ -226,4 +226,7 @@ public enum ErrorCode
 
     /// <summary>Usługa audio systemu jest niedostępna (enumeracja urządzeń rzuca); stan reguły AudioRoutera zostaje (AD-4, AD-15).</summary>
     AudioUnavailable,
+
+    /// <summary>The client executable the host would start (today only <c>Moonlight.exe</c>, from MoonlightHost) does not exist: an expected reason, not a failure (AD-4, AD-10, DW-36).</summary>
+    ClientNotFound,
 }

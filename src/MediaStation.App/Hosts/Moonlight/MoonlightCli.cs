@@ -38,6 +38,14 @@ internal static class MoonlightCli
     }
 
     /// <summary>
+    /// How long the host waits for the stream window: <c>startingTimeout − 2 s</c> clamped to 1–20 s, so the failure (<c>CommandFailed</c>) arrives
+    /// before the <c>Starting</c> deadline and the tile enters <c>Failed</c> with a cause instead of <c>TimerElapsed</c> (ticket 10.4). The 2 s margin
+    /// covers the diagnostics and the tree kill.
+    /// </summary>
+    public static TimeSpan WindowTimeout(int startingTimeoutSeconds) =>
+        TimeSpan.FromSeconds(Math.Clamp(startingTimeoutSeconds - 2, 1, 20));
+
+    /// <summary>
     /// The client to start: the configured path (<c>settings.json</c> <c>moonlightExe</c>) or, when it is <c>null</c>, the default installation;
     /// <c>null</c> when that file does not exist.
     /// </summary>

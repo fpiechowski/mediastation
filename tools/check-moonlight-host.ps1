@@ -1,13 +1,13 @@
 <#
 .SYNOPSIS
-    Ticket 10.3 check: a `moonlight` tile starts the stream through MoonlightHost, borderless, with the SDL stream window attached, and Zamknij closes it; an unreachable host ends in an error state, live on this machine.
+    Ticket 10.3 and 10.4 check: a `moonlight` tile starts the stream through MoonlightHost, borderless, with the SDL stream window attached, and Zamknij closes it; an unreachable host or a missing client ends in `Failed` with one warn, and Zamknij leaves it in seconds, live on this machine.
 
 .DESCRIPTION
     The published MediaStation runs with MEDIASTATION_DEV_HARNESS=1 for the whole run on purpose: the product no longer reads
     that variable, so every run must still log one `moonlightHostEnabled` and no `devHarnessEnabled` (AC 2). A generated
     `apps.json` has one `moonlight` tile per phase (id `moonlight-host`, the host and app of the first `moonlight` entry of the real
-    `apps.json` or of -MoonlightHost/-MoonlightApp); the real file is copied and put back in `finally`, and `settings.json` is never
-    touched. The client is resolved like the product does (`Get-MoonlightClientPath`: `moonlightExe` of `settings.json`, else the default
+    `apps.json` or of -MoonlightHost/-MoonlightApp); the real file is copied and put back in `finally`. `settings.json` is copied the
+    same way and only M3 writes it (`moonlightExe` pointing at a file that does not exist, every other field kept); `finally` puts it back byte for byte. The client is resolved like the product does (`Get-MoonlightClientPath`: `moonlightExe` of `settings.json`, else the default
     installation). The monitor mode (`Win32_VideoController`: resolution and refresh rate of every monitor) is recorded before the start and
     compared later; the check never changes it.
 
@@ -19,11 +19,18 @@
           Home, long-press OK on the tile (`timing.longPressMs` of input.json + 300 ms) opens the AppMenu, Down, OK ("Zamknij"):
           `appStopped`, one `processExited {cause: stop}`, `appStateChanged` through `stopping` to `notRunning`, no Moonlight process
           is left, and the monitor mode is again the one from before. Screenshot `m1-closed.png`.
-      M2  A tile whose host is `mediastation-no-such-host.invalid`: OK, and within 60 s a warn `moonlightStartFailed` with `reason`
-          `windowTimeout` or `exitedBeforeWindow` and `appStateChanged` `starting>failed`. No `appWindowAttached`, no Moonlight
-          process, and MediaStation is alive and still publishes snapshots. Screenshot `m2-failed.png`.
+      M2  A tile whose host is `mediastation-no-such-host.invalid`: OK, and within 60 s an info `moonlightStartFailed` with `reason`
+          `windowTimeout` or `exitedBeforeWindow` and `appStateChanged` `starting>failed` with `cause: CommandFailed`, less than
+          `startingTimeout` (of the real `settings.json`, 30 by default) after `starting`. The one warn of the attempt is the loop's
+          `commandFailed {errorCode: windowNotFound}`. No `appWindowAttached`, no Moonlight process, and MediaStation is alive and still
+          publishes snapshots. Screenshot `m2-failed.png`. Then OK on the Failed tile opens the AppMenu, Down, OK ("Zamknij"):
+          `failed>stopping>notRunning` within 10 s and no new warn.
+      M3  (ticket 10.4; runs always, needs no reachable stream host: the tile points at the missing host) `settings.json` with `moonlightExe` = `<evidence>\no-such-client\Moonlight.exe`,
+          the tile of M1: OK, and within 5 s `starting>failed` with `cause: CommandFailed`, one info `moonlightStartFailed {reason:
+          clientNotFound, path}`, `moonlightHostEnabled.clientExe` null, no `appLaunch`, no Moonlight process, and one warn
+          `commandFailed {errorCode: clientNotFound}`. Screenshot `m3-failed.png`. Zamknij as in M2.
     Each phase starts its own MediaStation and checks its own log run: no warn/error but `appIconMissing` (and, in M2,
-    `moonlightStartFailed` and the `commandFailed` with `errorCode` `windowNotFound` that goes with it). Evidence (`measurements.jsonl`, screenshots) goes to `logs\moonlight-host-evidence-<ts>`.
+    the `commandFailed` with `errorCode` `windowNotFound`; in M3 the one with `clientNotFound`). Evidence (`measurements.jsonl`, screenshots) goes to `logs\moonlight-host-evidence-<ts>`.
     Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation or Moonlight already running, no `moonlight`
     entry and no -MoonlightHost, no client). Exit 0 with M1 not applicable is a pass on M2 alone and says so.
 
@@ -137,17 +144,79 @@ function Get-CloseProblems {
     return $problems
 }
 
-# AC 5: an unreachable host ends in an error state: a warn with a window reason, starting>failed, no window.
+# Ticket 10.4: the start failed for one of -Reasons: one `moonlightStartFailed` (info, the diagnostics only; any level is accepted here, because
+# the single-warn verdict below is the one that counts warnings), starting>failed, no window.
 function Get-FailureProblems {
-    param([object[]]$Entries, [string]$AppId)
+    param([object[]]$Entries, [string]$AppId, [string[]]$Reasons = @('windowTimeout', 'exitedBeforeWindow'))
     $problems = @()
-    $failed = @($Entries | Where-Object { $_.msg -eq 'moonlightStartFailed' -and $_.level -eq 'warn' })
+    $failed = @($Entries | Where-Object { $_.msg -eq 'moonlightStartFailed' })
     $transitions = @($Entries | Where-Object { $_.msg -eq 'appStateChanged' -and $_.data.appId -eq $AppId } | ForEach-Object { '{0}>{1}' -f $_.data.from, $_.data.to })
     $attached = @($Entries | Where-Object { $_.msg -eq 'appWindowAttached' })
-    if ($failed.Count -ne 1) { $problems += "moonlightStartFailed (warn) x$($failed.Count), expected 1" }
-    elseif (@('windowTimeout', 'exitedBeforeWindow') -notcontains [string]$failed[0].data.reason) { $problems += "moonlightStartFailed reason is '$($failed[0].data.reason)', expected windowTimeout or exitedBeforeWindow" }
+    if ($failed.Count -ne 1) { $problems += "moonlightStartFailed x$($failed.Count), expected 1" }
+    elseif ($Reasons -notcontains [string]$failed[0].data.reason) { $problems += "moonlightStartFailed reason is '$($failed[0].data.reason)', expected $($Reasons -join ' or ')" }
     if ($transitions -notcontains 'starting>failed') { $problems += ("appStateChanged [{0}], expected starting>failed" -f ($transitions -join ', ')) }
     if ($attached.Count -ne 0) { $problems += "appWindowAttached x$($attached.Count), expected 0" }
+    return $problems
+}
+
+# Ticket 10.4: exactly one warn or error in the entries (`appIconMissing` aside), and it is the loop's `commandFailed` with the expected error code.
+function Get-SingleWarnProblems {
+    param([object[]]$Entries, [string]$ErrorCode)
+    $bad = @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $_.msg -ne 'appIconMissing' })
+    if ($bad.Count -ne 1) { return @("warn/error entries x$($bad.Count) [$((@($bad | ForEach-Object { $_.msg }) -join ', '))], expected exactly 1 commandFailed") }
+    if ($bad[0].msg -ne 'commandFailed') { return @("the one warn/error is '$($bad[0].msg)', expected commandFailed") }
+    if ([string]$bad[0].data.errorCode -ne $ErrorCode) { return @("commandFailed errorCode is '$($bad[0].data.errorCode)', expected $ErrorCode") }
+    if ($bad[0].level -ne 'warn') { return @("commandFailed level is '$($bad[0].level)', expected warn") }
+    return @()
+}
+
+function Get-EntryTime {
+    param($Entry)
+    if ($Entry.ts -is [DateTime]) { return [DateTimeOffset]::new([DateTime]::SpecifyKind($Entry.ts, 'Utc')) }
+    return [DateTimeOffset]::Parse([string]$Entry.ts, [Globalization.CultureInfo]::InvariantCulture)
+}
+
+# Ticket 10.4: starting>failed comes from the host's CommandFailed (not TimerElapsed), less than -LimitSeconds after starting (the Starting deadline).
+function Get-FailTimingProblems {
+    param([object[]]$Entries, [string]$AppId, [double]$LimitSeconds)
+    $changes = @($Entries | Where-Object { $_.msg -eq 'appStateChanged' -and $_.data.appId -eq $AppId })
+    $starting = @($changes | Where-Object { $_.data.to -eq 'starting' }) | Select-Object -First 1
+    $failed = @($changes | Where-Object { $_.data.from -eq 'starting' -and $_.data.to -eq 'failed' }) | Select-Object -First 1
+    if ($null -eq $starting) { return @('no appStateChanged to starting') }
+    if ($null -eq $failed) { return @('no appStateChanged starting>failed') }
+    $problems = @()
+    if ([string]$failed.data.cause -ne 'CommandFailed') { $problems += "starting>failed cause is '$($failed.data.cause)', expected CommandFailed" }
+    $seconds = ((Get-EntryTime -Entry $failed) - (Get-EntryTime -Entry $starting)).TotalSeconds
+    if ($seconds -ge $LimitSeconds) { $problems += ('starting>failed after {0:N1} s, expected under {1} s' -f $seconds, $LimitSeconds) }
+    return $problems
+}
+
+# Ticket 10.4: Zamknij from Failed goes failed>stopping>notRunning within -LimitSeconds and logs no new warn or error.
+function Get-CloseFromFailedProblems {
+    param([object[]]$Entries, [string]$AppId, [double]$LimitSeconds = 10)
+    $problems = @()
+    $changes = @($Entries | Where-Object { $_.msg -eq 'appStateChanged' -and $_.data.appId -eq $AppId })
+    $transitions = [string[]]@($changes | ForEach-Object { '{0}>{1}' -f $_.data.from, $_.data.to })
+    $stoppingAt = [Array]::FindIndex($transitions, [Predicate[string]]{ param($t) $t -eq 'failed>stopping' })
+    $notRunningAt = [Array]::FindIndex($transitions, [Predicate[string]]{ param($t) $t -eq 'stopping>notRunning' })
+    if ($stoppingAt -lt 0 -or $notRunningAt -le $stoppingAt) { return @(("appStateChanged [{0}], expected failed>stopping and then stopping>notRunning" -f ($transitions -join ', '))) }
+    $seconds = ((Get-EntryTime -Entry $changes[$notRunningAt]) - (Get-EntryTime -Entry $changes[$stoppingAt])).TotalSeconds
+    if ($seconds -ge $LimitSeconds) { $problems += ('Zamknij took {0:N1} s, expected under {1} s' -f $seconds, $LimitSeconds) }
+    $warns = @($Entries | Where-Object { $_.level -in @('warn', 'error') })
+    if ($warns.Count -gt 0) { $problems += "warn/error after Zamknij: $((@($warns | ForEach-Object { $_.msg }) -join ', '))" }
+    return $problems
+}
+
+# Ticket 10.4, M3: the client file is missing, so nothing was started and the host named the path it looked for.
+function Get-NoClientProblems {
+    param([object[]]$Entries, [string]$ExpectedPath)
+    $problems = @()
+    $enabled = @($Entries | Where-Object { $_.msg -eq 'moonlightHostEnabled' })
+    $failed = @($Entries | Where-Object { $_.msg -eq 'moonlightStartFailed' })
+    $launch = @($Entries | Where-Object { $_.msg -eq 'appLaunch' })
+    if ($enabled.Count -eq 1 -and $null -ne $enabled[0].data.clientExe) { $problems += "moonlightHostEnabled clientExe is '$($enabled[0].data.clientExe)', expected null" }
+    if ($failed.Count -eq 1 -and [string]$failed[0].data.path -ne $ExpectedPath) { $problems += "moonlightStartFailed path is '$($failed[0].data.path)', expected '$ExpectedPath'" }
+    if ($launch.Count -ne 0) { $problems += "appLaunch x$($launch.Count), expected 0" }
     return $problems
 }
 
@@ -197,11 +266,13 @@ if ($SelfTest) {
     Expect 'close: graceful stop' (@(Get-CloseProblems -Entries $closeOk -AppId 'x'))
     Expect 'close: exit by itself' (@(Get-CloseProblems -Entries (@((E 'appStopped' @{ appId = 'x' }), (E 'processExited' @{ appId = 'x'; cause = 'exit' })) + $transitions) -AppId 'x')) 'processExited'
     Expect 'close: no stopping' (@(Get-CloseProblems -Entries @((E 'appStopped' @{ appId = 'x' }), (E 'processExited' @{ appId = 'x'; cause = 'stop' }), (E 'appStateChanged' @{ appId = 'x'; from = 'foreground'; to = 'notRunning' })) -AppId 'x')) 'stopping and then notRunning'
-    $failedEntry = E 'moonlightStartFailed' @{ reason = 'windowTimeout' } 'warn'
+    $failedEntry = E 'moonlightStartFailed' @{ reason = 'windowTimeout' } 'info'
     $toFailed = E 'appStateChanged' @{ appId = 'x'; from = 'starting'; to = 'failed' }
     Expect 'failure: window timeout' (@(Get-FailureProblems -Entries @($failedEntry, $toFailed) -AppId 'x'))
-    Expect 'failure: exited before the window' (@(Get-FailureProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'exitedBeforeWindow' } 'warn'), $toFailed) -AppId 'x'))
-    Expect 'failure: another reason' (@(Get-FailureProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'clientNotFound' } 'warn'), $toFailed) -AppId 'x')) 'clientNotFound'
+    Expect 'failure: exited before the window' (@(Get-FailureProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'exitedBeforeWindow' } 'info'), $toFailed) -AppId 'x'))
+    Expect 'failure: another reason' (@(Get-FailureProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'clientNotFound' } 'info'), $toFailed) -AppId 'x')) 'clientNotFound'
+    Expect 'failure: no client reason' (@(Get-FailureProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'clientNotFound' } 'info'), $toFailed) -AppId 'x' -Reasons @('clientNotFound')))
+    Expect 'failure: two host entries' (@(Get-FailureProblems -Entries @($failedEntry, $failedEntry, $toFailed) -AppId 'x')) 'moonlightStartFailed x2'
     Expect 'failure: still starting' (@(Get-FailureProblems -Entries @($failedEntry) -AppId 'x')) 'starting>failed'
     Expect 'failure: a window attached' (@(Get-FailureProblems -Entries @($failedEntry, $toFailed, (E 'appWindowAttached' @{ class = 'SDL_app' })) -AppId 'x')) 'appWindowAttached x1'
     Expect 'log: warn outside the allowed' (@(Get-UnexpectedLogProblems -Entries @((E 'boom' @{ a = 1 } 'warn'), (E 'appIconMissing' @{} 'warn')) -Allowed @('appIconMissing'))) 'unexpected log warn: boom'
@@ -210,6 +281,32 @@ if ($SelfTest) {
     Expect 'log: windowNotFound command failure allowed in M2' (@(Get-UnexpectedLogProblems -Entries @($windowNotFound) -Allowed @('appIconMissing', 'moonlightStartFailed') -AllowedCommandErrors @('windowNotFound')))
     Expect 'log: windowNotFound command failure not allowed elsewhere' (@(Get-UnexpectedLogProblems -Entries @($windowNotFound) -Allowed @('appIconMissing'))) 'unexpected log warn: commandFailed'
     Expect 'log: another command failure in M2' (@(Get-UnexpectedLogProblems -Entries @((E 'commandFailed' @{ cmdId = 4; errorCode = 'unexpected' } 'warn')) -Allowed @('appIconMissing', 'moonlightStartFailed') -AllowedCommandErrors @('windowNotFound'))) 'unexpected log warn: commandFailed'
+    $winFail = E 'commandFailed' @{ cmdId = 4; errorCode = 'windowNotFound' } 'warn'
+    $noClientFail = E 'commandFailed' @{ cmdId = 4; errorCode = 'clientNotFound' } 'warn'
+    Expect 'single warn: the one commandFailed' (@(Get-SingleWarnProblems -Entries @($winFail, (E 'appIconMissing' @{} 'warn'), $failedEntry) -ErrorCode 'windowNotFound'))
+    Expect 'single warn: two warns' (@(Get-SingleWarnProblems -Entries @($winFail, (E 'moonlightStartFailed' @{ reason = 'windowTimeout' } 'warn')) -ErrorCode 'windowNotFound')) 'x2'
+    Expect 'single warn: none' (@(Get-SingleWarnProblems -Entries @($failedEntry) -ErrorCode 'windowNotFound')) 'x0'
+    Expect 'single warn: wrong code' (@(Get-SingleWarnProblems -Entries @($noClientFail) -ErrorCode 'windowNotFound')) "errorCode is 'clientNotFound'"
+    Expect 'single warn: unexpected code' (@(Get-SingleWarnProblems -Entries @((E 'commandFailed' @{ errorCode = 'unexpected' } 'warn')) -ErrorCode 'clientNotFound')) "errorCode is 'unexpected'"
+    Expect 'single warn: another message' (@(Get-SingleWarnProblems -Entries @((E 'boom' @{} 'warn')) -ErrorCode 'clientNotFound')) "'boom'"
+    function T { param([string]$Msg, [string]$From, [string]$To, [double]$At, [string]$Cause = 'CommandFailed') $e = E $Msg @{ appId = 'x'; from = $From; to = $To; cause = $Cause }; $e | Add-Member -NotePropertyName ts -NotePropertyValue ([DateTimeOffset]::Parse('2026-11-24T12:00:00Z').AddSeconds($At).ToString('o')) -PassThru }
+    $startingAt = T 'appStateChanged' 'notRunning' 'starting' 0 'LaunchApp'
+    Expect 'timing: failed in 21 s' (@(Get-FailTimingProblems -Entries @($startingAt, (T 'appStateChanged' 'starting' 'failed' 21)) -AppId 'x' -LimitSeconds 30))
+    Expect 'timing: failed at the deadline by TimerElapsed' (@(Get-FailTimingProblems -Entries @($startingAt, (T 'appStateChanged' 'starting' 'failed' 30 'TimerElapsed')) -AppId 'x' -LimitSeconds 30)) 'cause is ''TimerElapsed'''
+    Expect 'timing: too late' (@(Get-FailTimingProblems -Entries @($startingAt, (T 'appStateChanged' 'starting' 'failed' 31)) -AppId 'x' -LimitSeconds 30)) 'expected under 30 s'
+    Expect 'timing: never failed' (@(Get-FailTimingProblems -Entries @($startingAt) -AppId 'x' -LimitSeconds 30)) 'no appStateChanged starting>failed'
+    Expect 'timing: never started' (@(Get-FailTimingProblems -Entries @() -AppId 'x' -LimitSeconds 30)) 'no appStateChanged to starting'
+    $stopping = T 'appStateChanged' 'failed' 'stopping' 100 'CloseApp'
+    Expect 'close from failed: in 2 s' (@(Get-CloseFromFailedProblems -Entries @($stopping, (T 'appStateChanged' 'stopping' 'notRunning' 102 'ProcessExited')) -AppId 'x'))
+    Expect 'close from failed: after stoppingTimeout' (@(Get-CloseFromFailedProblems -Entries @($stopping, (T 'appStateChanged' 'stopping' 'notRunning' 145 'TimerElapsed')) -AppId 'x')) 'Zamknij took 45'
+    Expect 'close from failed: a warn after Zamknij' (@(Get-CloseFromFailedProblems -Entries @($stopping, (T 'appStateChanged' 'stopping' 'notRunning' 102 'ProcessExited'), (E 'boom' @{} 'warn')) -AppId 'x')) 'warn/error after Zamknij: boom'
+    Expect 'close from failed: no notRunning' (@(Get-CloseFromFailedProblems -Entries @($stopping) -AppId 'x')) 'failed>stopping and then stopping>notRunning'
+    Expect 'close from failed: not from failed' (@(Get-CloseFromFailedProblems -Entries @((T 'appStateChanged' 'foreground' 'stopping' 100), (T 'appStateChanged' 'stopping' 'notRunning' 102)) -AppId 'x')) 'failed>stopping'
+    $enabledNull = E 'moonlightHostEnabled' @{ apps = 1; clientExe = $null }
+    Expect 'no client: nothing started' (@(Get-NoClientProblems -Entries @($enabledNull, (E 'moonlightStartFailed' @{ reason = 'clientNotFound'; path = 'C:\none\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe'))
+    Expect 'no client: client resolved' (@(Get-NoClientProblems -Entries @((E 'moonlightHostEnabled' @{ clientExe = 'C:\real\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe')) 'clientExe is'
+    Expect 'no client: other path' (@(Get-NoClientProblems -Entries @($enabledNull, (E 'moonlightStartFailed' @{ reason = 'clientNotFound'; path = 'C:\other\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe')) 'path is'
+    Expect 'no client: a launch' (@(Get-NoClientProblems -Entries @($enabledNull, $launch) -ExpectedPath 'C:\none\Moonlight.exe')) 'appLaunch x1'
     if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
     exit 0
@@ -238,6 +335,12 @@ $appsPath = Join-Path $configDir 'apps.json'
 $backupPath = $appsPath + '.restore-bak'
 # Whether a real apps.json exists is decided before anything is written: `finally` deletes a generated file only when there was none.
 $hadApps = Test-Path -LiteralPath $appsPath
+# Same for settings.json (ticket 10.4): only M3 writes it, and `finally` puts the copy back, so its bytes are the ones from before the run.
+$settingsPath = Join-Path $configDir 'settings.json'
+$settingsBackupPath = $settingsPath + '.restore-bak'
+# A backup left by an aborted M3 is put back first, so the run starts from, and `$hadSettings` describes, the real file.
+if (Test-Path -LiteralPath $settingsBackupPath) { Move-Item -LiteralPath $settingsBackupPath -Destination $settingsPath -Force }
+$hadSettings = Test-Path -LiteralPath $settingsPath
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 function Add-Problems { param([string[]]$Messages) foreach ($message in @($Messages)) { Problem $message } }
@@ -331,6 +434,30 @@ function Write-Apps {
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
 }
 
+# M3: the real settings.json (or an empty object) with `moonlightExe` set and every other field kept.
+function Write-SettingsWithClient {
+    param([string]$ClientExe)
+    $settings = [ordered]@{}
+    if ($hadSettings) {
+        $real = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($property in $real.PSObject.Properties) { $settings[$property.Name] = $property.Value }
+    }
+    $settings['moonlightExe'] = $ClientExe
+    Set-Content -LiteralPath $settingsPath -Value ($settings | ConvertTo-Json -Depth 10) -Encoding UTF8
+}
+
+# Zamknij on a Failed tile: OK opens the AppMenu with the focus on "Uruchom ponownie", Down moves to "Zamknij", OK closes. Returns the entries since the OK.
+function Close-FailedTile {
+    param($App, [string]$AppId, [string]$Phase)
+    $mark = Get-Mark -App $App
+    Send-ShellKey -App $App -Vk 0x0D -Name "OK (AppMenu of the Failed tile, $Phase)"
+    Start-Sleep -Milliseconds 1200
+    Send-MenuKey -Vk 0x28 -Name 'Down'
+    Send-MenuKey -Vk 0x0D -Name 'OK (Zamknij)'
+    if (-not (Wait-State -App $App -Mark $mark -AppId $AppId -To 'notRunning' -Seconds 10)) { Problem "${Phase}: the tile did not reach notRunning within 10 s of Zamknij" }
+    return @(Get-Since -App $App -Mark $mark)
+}
+
 # A fresh MediaStation with the tile; the dev harness variable is on for the whole run (the product must ignore it).
 function Start-MediaStation {
     $env:MEDIASTATION_DEV_HARNESS = '1'
@@ -392,6 +519,16 @@ Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); sta
 if ($m1Reason.Length -gt 0) { Note "M1 not applicable: $m1Reason" }
 
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+
+# The Starting deadline of M2 and the real timeouts: `startingTimeout` of the real settings.json (30 when missing), read before M3 touches the file.
+$startingTimeout = 30
+if ($hadSettings) {
+    try {
+        $realSettings = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -ne $realSettings.startingTimeout) { $startingTimeout = [int]$realSettings.startingTimeout }
+    }
+    catch { Write-Host "settings.json is unreadable, startingTimeout 30 assumed: $($_.Exception.Message)" }
+}
 $app = $null
 try {
     if ($hadApps) { Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force }
@@ -488,13 +625,47 @@ try {
     $reason = @($entries | Where-Object { $_.msg -eq 'moonlightStartFailed' } | ForEach-Object { $_.data.reason }) -join ','
     Note ('M2: moonlightStartFailed reason [{0}], Moonlight gone {1}, MediaStation alive {2}, snapshots since OK {3}' -f $reason, $gone, $alive, $snapshotsSince)
     Add-Problems (Get-FailureProblems -Entries $entries -AppId $AppId)
+    Add-Problems (Get-FailTimingProblems -Entries $entries -AppId $AppId -LimitSeconds $startingTimeout)
+    Add-Problems (Get-SingleWarnProblems -Entries $entries -ErrorCode 'windowNotFound')
     if (-not $gone) { Problem 'M2: a Moonlight process is left after the failed start' }
     if (-not $alive) { Problem 'M2: MediaStation is not running after the failed start' }
     if ($snapshotsSince -lt 1) { Problem 'M2: MediaStation published no snapshot after OK' }
-    [void](Save-Evidence -Stage 'm2-failed' -Extra @{ reason = $reason; moonlightGone = $gone; mediaStationAlive = $alive; snapshotsSinceOk = $snapshotsSince })
+    [void](Save-Evidence -Stage 'm2-failed' -Extra @{ reason = $reason; moonlightGone = $gone; mediaStationAlive = $alive; snapshotsSinceOk = $snapshotsSince; startingTimeout = $startingTimeout })
+    Note '=== M2. Zamknij from Failed ==='
+    Add-Problems (Get-CloseFromFailedProblems -Entries (Close-FailedTile -App $app -AppId $AppId -Phase 'M2') -AppId $AppId)
     $all = @(Get-RunEntries -ProcessId $app.Id)
     Add-Problems (Get-HostLogProblems -Entries $all)
-    Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing', 'moonlightStartFailed') -AllowedCommandErrors @('windowNotFound'))
+    Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing') -AllowedCommandErrors @('windowNotFound'))
+    Stop-MediaStation -App $app
+    $app = $null
+
+    # M3 (ticket 10.4): the client file does not exist, whatever the host does. Only `moonlightExe` of settings.json changes, and `finally` puts the file back.
+    Note '=== M3. a client that does not exist ==='
+    $missingClient = Join-Path $evidenceDir 'no-such-client\Moonlight.exe'
+    $AppId = 'moonlight-host'
+    # The client is checked before any connection, so the stream host of this tile is never contacted.
+    Write-Apps -AppId $AppId -StreamHost $MissingHost -App $MoonlightApp
+    if ($hadSettings) { Copy-Item -LiteralPath $settingsPath -Destination $settingsBackupPath -Force }
+    Write-SettingsWithClient -ClientExe $missingClient
+    $app = Start-MediaStation
+    Note ('MediaStation pid {0}, tile {1} -> {2}/{3}, moonlightExe {4}' -f $app.Id, $AppId, $MissingHost, $MoonlightApp, $missingClient)
+    Add-Problems (Get-HostLogProblems -Entries @(Get-RunEntries -ProcessId $app.Id))
+    $mark = Get-Mark -App $app
+    Send-ShellKey -App $app -Vk 0x0D -Name 'OK (start with a missing client)'
+    if (-not (Wait-State -App $app -Mark $mark -AppId $AppId -To 'failed' -Seconds 5)) { Problem 'M3: the tile did not reach failed within 5 s' }
+    $gone = (Get-MoonlightCount) -eq 0
+    $entries = @(Get-Since -App $app -Mark $mark)
+    Add-Problems (Get-FailureProblems -Entries $entries -AppId $AppId -Reasons @('clientNotFound'))
+    Add-Problems (Get-FailTimingProblems -Entries $entries -AppId $AppId -LimitSeconds 5)
+    Add-Problems (Get-SingleWarnProblems -Entries $entries -ErrorCode 'clientNotFound')
+    Add-Problems (Get-NoClientProblems -Entries @(Get-RunEntries -ProcessId $app.Id) -ExpectedPath $missingClient)
+    if (-not $gone) { Problem 'M3: a Moonlight process runs although the client does not exist' }
+    [void](Save-Evidence -Stage 'm3-failed' -Extra @{ moonlightExe = $missingClient; moonlightGone = $gone })
+    Note '=== M3. Zamknij from Failed ==='
+    Add-Problems (Get-CloseFromFailedProblems -Entries (Close-FailedTile -App $app -AppId $AppId -Phase 'M3') -AppId $AppId)
+    $all = @(Get-RunEntries -ProcessId $app.Id)
+    Add-Problems (Get-HostLogProblems -Entries $all)
+    Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing') -AllowedCommandErrors @('clientNotFound'))
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; m1 = $(if ($m1Reason.Length -gt 0) { "not applicable: $m1Reason" } else { 'run' }); problems = @($problems) })
 }
 catch {
@@ -506,6 +677,8 @@ finally {
     Close-LeftoverMoonlight
     if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
     elseif (-not $hadApps -and (Test-Path -LiteralPath $appsPath)) { Remove-Item -LiteralPath $appsPath -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $settingsBackupPath) { Move-Item -LiteralPath $settingsBackupPath -Destination $settingsPath -Force }
+    elseif (-not $hadSettings -and (Test-Path -LiteralPath $settingsPath)) { Remove-Item -LiteralPath $settingsPath -Force -ErrorAction SilentlyContinue }
 }
 
 Write-Host ''
@@ -517,9 +690,9 @@ if ($problems.Count -gt 0) {
 }
 
 if ($m1Reason.Length -gt 0) {
-    Write-Host "PASS (M1 not applicable: $m1Reason): a tile of a host that does not exist ended in moonlightStartFailed and starting>failed, with no window and no Moonlight process." -ForegroundColor Green
+    Write-Host "PASS (M1 not applicable: $m1Reason): M2 a tile of a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, no window and no Moonlight process, and Zamknij left Failed in seconds." -ForegroundColor Green
 }
 else {
-    Write-Host 'PASS: OK on a moonlight tile started the stream borderless through MoonlightHost (one appLaunch with the CLI arguments, one appWindowAttached of the SDL_app window with the launch pid, foreground, no caption, the monitor mode unchanged), Zamknij closed it with one processExited, and a host that does not exist ended in moonlightStartFailed and starting>failed.' -ForegroundColor Green
+    Write-Host 'PASS: M1 OK on a moonlight tile started the stream borderless through MoonlightHost (one appLaunch with the CLI arguments, one appWindowAttached of the SDL_app window with the launch pid, foreground, no caption, the monitor mode unchanged) and Zamknij closed it with one processExited; M2 a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, and Zamknij left Failed in seconds.' -ForegroundColor Green
 }
 exit 0

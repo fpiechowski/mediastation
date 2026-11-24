@@ -154,7 +154,7 @@ public class MoonlightHostTests
         Assert.Equal(new CommandFailed(1, ErrorCode.Unexpected), rig.Posted[0]);
         var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
         Assert.Equal("unknownApp", failed.Data!["reason"]);
-        Assert.Equal(LogLevel.Warn, failed.Level);
+        Assert.Equal(LogLevel.Info, failed.Level);
         Assert.Empty(rig.Starts);
     }
 
@@ -168,8 +168,9 @@ public class MoonlightHostTests
         rig.Port.Start(new StartApp(1, AppId));
         await rig.Settled(1);
 
-        Assert.Equal(new CommandFailed(1, ErrorCode.Unexpected), rig.Posted[0]);
+        Assert.Equal(new CommandFailed(1, ErrorCode.ClientNotFound), rig.Posted[0]);
         var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
+        Assert.Equal(LogLevel.Info, failed.Level);
         Assert.Equal("clientNotFound", failed.Data!["reason"]);
         Assert.Equal(configured ? @"D:\M\Moonlight.exe" : DefaultExe, failed.Data["path"]);
         Assert.Empty(rig.Starts);
@@ -241,10 +242,77 @@ public class MoonlightHostTests
         Assert.Equal(["serverinfo request failed: HostNotFoundError"], Assert.IsAssignableFrom<IReadOnlyList<string>>(failed.Data["moonlightLogHints"]));
         var windows = Assert.IsAssignableFrom<IReadOnlyList<string>>(failed.Data["windows"]);
         Assert.Equal([$"hwnd=901 pid={process.Id} class={QtClass} visible=True owner=False"], windows);
-        Assert.Equal(LogLevel.Warn, failed.Level);
+        Assert.Equal(LogLevel.Info, failed.Level);
         Assert.Equal(1, process.KillCalls);
         Assert.DoesNotContain(rig.Posted, m => m is ProcessExited or AppWindowAttached);
         Assert.True(rig.Time.GetUtcNow() - rig.Started >= TimeSpan.FromSeconds(20));
+    }
+
+    /// <summary>Ticket 10.4: the wait for the window follows <c>startingTimeout</c>, so the failure arrives before the <c>Starting</c> deadline.</summary>
+    [Fact]
+    public async Task A_shorter_window_timeout_fails_the_start_after_that_time_and_not_earlier()
+    {
+        var rig = new Rig(TimeSpan.FromSeconds(8));
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(901, process.Id, QtClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        await rig.AdvanceFor(TimeSpan.FromSeconds(7));
+        await Task.Delay(100, Ct);
+        Assert.Empty(rig.Posted);
+
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, ErrorCode.WindowNotFound), rig.Posted[0]);
+        var elapsed = rig.Time.GetUtcNow() - rig.Started;
+        Assert.True(elapsed >= TimeSpan.FromSeconds(8) && elapsed < TimeSpan.FromSeconds(9), $"elapsed {elapsed}");
+        Assert.Equal(1, process.KillCalls);
+    }
+
+    [Theory]
+    [InlineData("clientNotFound")]
+    [InlineData("windowTimeout")]
+    [InlineData("exitedBeforeWindow")]
+    [InlineData("processStartFailed")]
+    [InlineData("unknownApp")]
+    public async Task No_failed_start_reason_logs_a_warning_from_the_host(string reason)
+    {
+        var rig = reason switch
+        {
+            "clientNotFound" => new Rig { ExistingFiles = [] },
+            _ => new Rig(TimeSpan.FromSeconds(1)),
+        };
+        var appId = AppId;
+        switch (reason)
+        {
+            case "windowTimeout":
+                rig.Prepare();
+                break;
+            case "exitedBeforeWindow":
+                rig.Prepare().Exit();
+                break;
+            case "unknownApp":
+                appId = "other";
+                break;
+            case "processStartFailed":
+                // Nothing is prepared, so the rig's start seam returns no process.
+                break;
+        }
+
+        rig.Port.Start(new StartApp(1, appId));
+        if (reason == "windowTimeout")
+        {
+            await rig.WaitLog("appLaunch");
+            await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
+        }
+
+        await rig.Settled(1);
+
+        Assert.Equal(reason, Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed").Data!["reason"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+        Assert.IsType<CommandFailed>(rig.Posted[0]);
     }
 
     [Fact]
@@ -297,6 +365,7 @@ public class MoonlightHostTests
         Assert.Contains(new CommandFailed(1, ErrorCode.Unexpected), rig.Posted);
         var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
         Assert.Equal("stoppedDuringStart", failed.Data!["reason"]);
+        Assert.Equal(LogLevel.Info, failed.Level);
         Assert.False(failed.Data.ContainsKey("failedStage"));
         Assert.Single(rig.Posted, m => m is ProcessExited);
         Assert.True(rig.Posted.ToList().FindIndex(m => m is ProcessExited) < rig.Posted.ToList().IndexOf(new CommandCompleted(2)));
@@ -573,7 +642,7 @@ public class MoonlightHostTests
     }
 
     /// <summary>Port with a fake world: every start gives a new process and, for <see cref="StartAttached"/>, an SDL window of the root.</summary>
-    private sealed class Rig
+    internal sealed class Rig
     {
         private readonly object _gate = new();
         private readonly List<IOrchestratorMessage> _posted = [];
@@ -583,7 +652,7 @@ public class MoonlightHostTests
         private int _nextPid = FirstPid;
         private FakeProcess? _pendingStart;
 
-        public Rig()
+        public Rig(TimeSpan? windowTimeout = null)
         {
             Started = Time.GetUtcNow();
             Port = new MoonlightHost(
@@ -599,7 +668,8 @@ public class MoonlightHostTests
                 StartProcess,
                 PostClose,
                 () => ClientLog,
-                Time);
+                Time,
+                windowTimeout ?? TimeSpan.FromSeconds(20));
         }
 
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
@@ -613,6 +683,9 @@ public class MoonlightHostTests
         public List<KeyValuePair<int, int>> Parents { get; } = [];
 
         public IAppHostPort Port { get; }
+
+        /// <summary>Gets every fact the host posts, in order, after it is recorded (the Orchestrator loop in the loop tests).</summary>
+        public Action<IOrchestratorMessage>? Forward { get; set; }
 
         public string? ConfiguredExe { get; set; }
 
@@ -776,6 +849,8 @@ public class MoonlightHostTests
             {
                 _posted.Add(message);
             }
+
+            Forward?.Invoke(message);
         }
 
         private IBrowserProcess? StartProcess(ProcessStartInfo info)
@@ -821,7 +896,7 @@ public class MoonlightHostTests
         }
     }
 
-    private sealed class FakeProcess(int id) : IBrowserProcess
+    internal sealed class FakeProcess(int id) : IBrowserProcess
     {
         private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _closeCalls;
@@ -866,7 +941,7 @@ public class MoonlightHostTests
     }
 
     /// <summary>List of windows and a counter of the operations that would raise one (the host has no right to use them, AD-14/15).</summary>
-    private sealed class FakeWindows : IWindowApi
+    internal sealed class FakeWindows : IWindowApi
     {
         private readonly object _gate = new();
         private readonly List<WindowInfo> _windows = [];

@@ -3,16 +3,16 @@ title: 'Kafelek Moonlighta bez klienta albo bez osiągalnego hosta: czytelny sta
 type: 'bugfix'
 ticket: '4'
 created: '2026-11-24'
-status: 'ready-for-dev'
-baseline_revision: ''
+status: 'built'
+baseline_revision: 'baba5714875b71034b48fd38720001adb060ecec'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: [oversized]
 deferred: []
@@ -75,15 +75,15 @@ Maszyna planu: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Serie
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Contracts/Messages.cs` -- `ErrorCode.ClientNotFound` („plik klienta aplikacji natywnej, np. `Moonlight.exe`, nie istnieje”) -- czytelny kod zamiast `unexpected` (DW-36).
-- [ ] `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` -- `internal static TimeSpan WindowTimeout(int startingTimeoutSeconds)` według Always -- czekanie kończy się w terminie startu.
-- [ ] `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` -- parametr `TimeSpan windowTimeout` (walidacja > 0) zamiast stałej, `FailWith` na `Info` z mapą kodów z macierzy, komentarz klasy -- jeden `warn` na próbę.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- przekazanie `WindowTimeout(config.Settings.StartingTimeout)` -- podłączenie.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightCliTests.cs` -- `WindowTimeout`: 30→20, 22→20, 10→8, 3→1, 1→1, 600→20.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` -- istniejące testy niepowodzeń: `moonlightStartFailed` na `Info`, kod `ClientNotFound` dla `clientNotFound`, `WindowNotFound` / `Unexpected` jak w macierzy; nowy test: host z `windowTimeout` 8 s nie odpowiada przed 8 s, a po 8 s daje `CommandFailed(WindowNotFound)`; brak `Warn` w logu hosta dla każdego `reason`.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightFailedStartLoopTests.cs` (nowy) -- pętla jak w `Missing_host_start_failure_returns_to_the_queue_as_failed`, ale z prawdziwym `MoonlightHost` na fake'ach rigu (rig albo jego fake'i wydzielić jako `internal`, jeśli trzeba). Przypadki z macierzy: brak klienta, brak okna przy `startingTimeout` 30 i 10, Zamknij z `Failed` (oba), Uruchom ponownie przy braku klienta. Asercje na log i snapshoty: dokładnie jeden wpis `Warn`+ na próbę (`commandFailed` z kodem), `starting>failed` z `cause: CommandFailed` przy czasie zegara < `startingTimeout`, Zamknij → `notRunning` bez przesunięcia zegara, bez nowego `Warn` -- powierzchnia z verify (log i stan kafelka).
-- [ ] `tests/MediaStation.Core.Tests/CoreMessageContractTests.cs` -- lista kodów `command-failed` z `clientNotFound`; serializacja `CommandFailed(…, ClientNotFound)` → `"errorCode":"clientNotFound"`.
-- [ ] `tools/check-moonlight-host.ps1` -- nagłówek (10.4, M3, `settings.json` kopiowany i przywracany). Verdykty: `Get-FailureProblems` przyjmuje `-Reasons` i `-ErrorCode`, bez wymogu poziomu `moonlightStartFailed`; nowe `Get-SingleWarnProblems` (dokładnie jeden `warn`/`error` poza `appIconMissing`, a jest to `commandFailed` z oczekiwanym `errorCode`); `Get-FailTimingProblems` (od `starting` do `failed` w ts logu < limit, `cause` = `CommandFailed`); `Get-CloseFromFailedProblems` (`failed>stopping>notRunning`, bez `warn` po Zamknij). M2: limit = `startingTimeout` z prawdziwego `settings.json` (domyślnie 30), potem OK na kafelku `Failed`, Down, OK (Zamknij) → `notRunning` w 10 s. M3 (biegnie zawsze, nie potrzebuje hosta): `settings.json` = prawdziwy z `moonlightExe` = `<evidenceDir>\no-such-client\Moonlight.exe`, kafelek z hostem i aplikacją M1, OK → `failed` w 5 s, `reason: clientNotFound` z tą ścieżką, `moonlightHostEnabled.clientExe` = `null`, bez `appLaunch` i procesu Moonlight, zrzut `m3-failed.png`, Zamknij jak w M2. `-SelfTest`: nowe przypadki każdej funkcji (dobry przebieg, dwa `warn`, zły kod, `TimerElapsed`, za późno, Zamknij z `warn`, brak `notRunning`). PASS wymienia M3 -- powtarzalny E2E wpisu.
+- [x] `src/MediaStation.Core/Contracts/Messages.cs` -- `ErrorCode.ClientNotFound` („plik klienta aplikacji natywnej, np. `Moonlight.exe`, nie istnieje”) -- czytelny kod zamiast `unexpected` (DW-36).
+- [x] `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` -- `internal static TimeSpan WindowTimeout(int startingTimeoutSeconds)` według Always -- czekanie kończy się w terminie startu.
+- [x] `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` -- parametr `TimeSpan windowTimeout` (walidacja > 0) zamiast stałej, `FailWith` na `Info` z mapą kodów z macierzy, komentarz klasy -- jeden `warn` na próbę.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- przekazanie `WindowTimeout(config.Settings.StartingTimeout)` -- podłączenie.
+- [x] `tests/MediaStation.Core.Tests/MoonlightCliTests.cs` -- `WindowTimeout`: 30→20, 22→20, 10→8, 3→1, 1→1, 600→20.
+- [x] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` -- istniejące testy niepowodzeń: `moonlightStartFailed` na `Info`, kod `ClientNotFound` dla `clientNotFound`, `WindowNotFound` / `Unexpected` jak w macierzy; nowy test: host z `windowTimeout` 8 s nie odpowiada przed 8 s, a po 8 s daje `CommandFailed(WindowNotFound)`; brak `Warn` w logu hosta dla każdego `reason`.
+- [x] `tests/MediaStation.Core.Tests/MoonlightFailedStartLoopTests.cs` (nowy) -- pętla jak w `Missing_host_start_failure_returns_to_the_queue_as_failed`, ale z prawdziwym `MoonlightHost` na fake'ach rigu (rig albo jego fake'i wydzielić jako `internal`, jeśli trzeba). Przypadki z macierzy: brak klienta, brak okna przy `startingTimeout` 30 i 10, Zamknij z `Failed` (oba), Uruchom ponownie przy braku klienta. Asercje na log i snapshoty: dokładnie jeden wpis `Warn`+ na próbę (`commandFailed` z kodem), `starting>failed` z `cause: CommandFailed` przy czasie zegara < `startingTimeout`, Zamknij → `notRunning` bez przesunięcia zegara, bez nowego `Warn` -- powierzchnia z verify (log i stan kafelka).
+- [x] `tests/MediaStation.Core.Tests/CoreMessageContractTests.cs` -- lista kodów `command-failed` z `clientNotFound`; serializacja `CommandFailed(…, ClientNotFound)` → `"errorCode":"clientNotFound"`.
+- [x] `tools/check-moonlight-host.ps1` -- nagłówek (10.4, M3, `settings.json` kopiowany i przywracany). Verdykty: `Get-FailureProblems` przyjmuje `-Reasons` i `-ErrorCode`, bez wymogu poziomu `moonlightStartFailed`; nowe `Get-SingleWarnProblems` (dokładnie jeden `warn`/`error` poza `appIconMissing`, a jest to `commandFailed` z oczekiwanym `errorCode`); `Get-FailTimingProblems` (od `starting` do `failed` w ts logu < limit, `cause` = `CommandFailed`); `Get-CloseFromFailedProblems` (`failed>stopping>notRunning`, bez `warn` po Zamknij). M2: limit = `startingTimeout` z prawdziwego `settings.json` (domyślnie 30), potem OK na kafelku `Failed`, Down, OK (Zamknij) → `notRunning` w 10 s. M3 (biegnie zawsze, nie potrzebuje hosta): `settings.json` = prawdziwy z `moonlightExe` = `<evidenceDir>\no-such-client\Moonlight.exe`, kafelek z hostem i aplikacją M1, OK → `failed` w 5 s, `reason: clientNotFound` z tą ścieżką, `moonlightHostEnabled.clientExe` = `null`, bez `appLaunch` i procesu Moonlight, zrzut `m3-failed.png`, Zamknij jak w M2. `-SelfTest`: nowe przypadki każdej funkcji (dobry przebieg, dwa `warn`, zły kod, `TimerElapsed`, za późno, Zamknij z `warn`, brak `notRunning`). PASS wymienia M3 -- powtarzalny E2E wpisu.
 
 **Acceptance Criteria:**
 - Given zbudowana aplikacja i `dotnet test`, when biegną testy pętli z prawdziwym `MoonlightHost`, then każdy przypadek macierzy ma w logu dokładnie jeden wpis `warn` (`commandFailed` z `clientNotFound` albo `windowNotFound`), `starting>failed` z `cause: CommandFailed` przed `startingTimeout`, a Zamknij z `Failed` daje `notRunning` bez dojścia do `stoppingTimeout`.
@@ -93,9 +93,53 @@ Maszyna planu: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Serie
 
 ## Implementation Notes
 
+Zbudowano na UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), 2026-11-24, baseline `baba5714875b71034b48fd38720001adb060ecec`.
+
+- `ErrorCode.ClientNotFound` na końcu enumu (`Messages.cs`). `MoonlightCli.WindowTimeout(int)` = `Clamp(startingTimeout − 2, 1, 20)` s. `MoonlightHost` bierze `TimeSpan windowTimeout` w konstruktorze (walidacja > 0), `FailWith` loguje `moonlightStartFailed` na `Info` i mapuje `clientNotFound` → `ClientNotFound`, `windowTimeout` / `exitedBeforeWindow` → `WindowNotFound`, reszta → `Unexpected`. `CompositionRoot` liczy okno z `config.Settings.StartingTimeout`.
+- Testy: `MoonlightHostTests` (Info zamiast Warn, kod `ClientNotFound`, nowe: okno 8 s i teoria „żaden powód nie daje `Warn` hosta”); `Rig`, `FakeProcess` i `FakeWindows` są teraz `internal` (z parametrem `windowTimeout` i hakiem `Forward`), żeby użył ich `MoonlightFailedStartLoopTests` (prawdziwy `MoonlightHost` pod prawdziwym `OrchestratorLoop` i `CommandRouter` na fake'owym zegarze: brak klienta, brak okna przy `startingTimeout` 30 i 10, Zamknij z `Failed` bez przesunięcia zegara, Uruchom ponownie); `MoonlightCliTests` (`WindowTimeout`); `CoreMessageContractTests` (lista kodów, serializacja `clientNotFound`).
+- `tools/check-moonlight-host.ps1`: `Get-FailureProblems -Reasons` (poziom `moonlightStartFailed` nie ma znaczenia), `Get-SingleWarnProblems`, `Get-FailTimingProblems`, `Get-CloseFromFailedProblems`, `Get-NoClientProblems` plus `Get-EntryTime`; M2 ma limit `startingTimeout` z prawdziwego `settings.json` i Zamknij z `Failed`; nowe M3 (`settings.json` kopiowany, `moonlightExe` na nieistniejący plik, przywracany w `finally` razem ze sprzątaniem po przerwanym przebiegu). Komunikaty o czasie używają kultury bieżącej (`45,0`), więc asercja self-testu sprawdza prefiks „Zamknij took 45”.
+- Weryfikacja na UM760: `dotnet build MediaStation.slnx` 0 błędów, 0 ostrzeżeń; `dotnet test MediaStation.slnx` 4042 testów, 0 niepowodzeń (test Notatnika DW-301 przeszedł); `check-moonlight-host.ps1 -SelfTest` exit 0 w `powershell` i `pwsh`; `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu. E2E (żywe M1–M3, publish Release) zostaje dla etapu `fp-e2e`.
+- Audyt macierzy: każdy wiersz ma test, który się wykonał (brak klienta, nieosiągalny host 30 s i 10 s, termin ≤ 3 s przez `WindowTimeout` 3→1 i 1→1, Zamknij z `Failed` w obu, Uruchom ponownie, inne powody, wyjątek seamu).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-24 — Review pass
+- verdicts: 28 findings — high 0, medium 2, low 10, false 14, maybe-false 2
+- findings:
+  - Blind Hunter (12):
+    - `[low]` `[reject]` Zacisk `WindowTimeout` daje 1 s dla `startingTimeout` 1–2, więc porażka może przyjść po terminie — to wiersz „Termin ≤ 3 s” macierzy planu (spóźniony `CommandFailed` daje sam `warn`); poprawka (przeliczanie lub walidacja `startingTimeout`) dodałaby gałąź, a termin < 3 s jest nierealny w użyciu.
+    - `[maybe-false]` `[reject]` Margines 2 s nie jest sprawdzony na prawdziwym zabiciu drzewa — ścieżka porażki woła `KillTree` bez czekania na wyjście (5 s czekania jest tylko w `StopSessionAsync`), a M2 na żywo mierzy `starting>failed` względem `startingTimeout`; gdyby zachodziło, byłoby `low` (`TimerElapsed` i `Failed` bez `warn` po spóźnieniu, wykryte przez kontrolę).
+    - `[false]` `[reject]` Ścieżka wyjątku (`Fail`) może dać dwa `warn` — zmiana nie dotyczy `Fail`, a macierz wprost zostawia wyjątek seamu jako `error moonlightCommandFailed` plus `CommandFailed(Unexpected)` „bez zmiany”.
+    - `[low]` `[patch]` Przypadek `processStartFailed` w teorii bez ustawienia — dopisany komentarz, że start bez przygotowanego procesu zwraca null.
+    - `[false]` `[reject]` Zejście na `Info` ukrywa diagnostykę, jeśli log ma wyższy próg — w `src` nie ma progu poziomu (zapisuje wszystko), a `moonlightHostEnabled` i `appLaunch` są `Info` i kontrola na nich polega.
+    - `[low]` `[patch]` M3 „nie potrzebuje hosta”, a używa `$MoonlightHost` — kafelek M3 dostał `$MissingHost` (klient jest sprawdzany przed połączeniem), nagłówek mówi „bez osiągalnego hosta”; wymóg nazwy hosta i klienta dla M1/M2 zostaje.
+    - `[low]` `[patch]` Odtworzenie `settings.json.restore-bak` po przerwanym M3 następowało za M1 — przeniesione przed `$hadSettings`, więc przebieg startuje od prawdziwego pliku.
+    - `[false]` `[reject]` `Write-SettingsWithClient` przepisuje JSON użytkownika — plik przywraca kopia bajt w bajt, a zapis dotyczy tylko M3; błąd odczytu kończy M3 jako problem przebiegu.
+    - `[low]` `[patch]` Komentarz `ErrorCode.ClientNotFound` po polsku wbrew AGENTS.md — przepisany po angielsku (łącznie z E8).
+    - `[false]` `[reject]` Brak mapowania `clientNotFound` w web/UI — `web/src` nie używa `errorCode` (plan, Code Map), a stan `Failed` kafelka jest ten sam dla każdego kodu.
+    - `[false]` `[reject]` Nawigacja AppMenu w `Close-FailedTile` na sztywno — zła pozycja nie daje fałszywego PASS: bez `stopping>notRunning` w 10 s kontrola zgłasza problem (`Get-CloseFromFailedProblems`); nawigację sprawdza E2E.
+    - `[false]` `[reject]` `StateTrail` może rzucić na wadliwym wpisie — pomocnik testu czyta wpisy `appStateChanged`, które pętla zawsze pisze z `to`; błąd byłby głośny, nie ukryty.
+  - Edge Case Hunter (8):
+    - `[medium]` `[patch]` Zegar fake w `AdvanceUntil` pętli (krok 100 ms i 2 ms snu) może wyprzedzić wątek odpytywania hosta pod obciążeniem, a termin `Starting` 10 s wygrałby (`TimerElapsed`) — flaky test; krok snu 5 ms i komentarz.
+    - `[low]` `[patch]` `stoppedDuringStart` bez asercji poziomu `Info` — dopisana asercja w teście `Stop_during_the_window_wait...`.
+    - `[low]` `[reject]` Czekanie na okno zaczyna się po zatrzymaniu poprzedniej sesji tej samej aplikacji — Orchestrator zawsze przechodzi przez `Stopping` (host nie ma wtedy sesji); to obrona przed wyścigiem, a poprawka (odejmowanie czasu) dodałaby stan.
+    - `[low]` `[patch]` Przerwany M3 bez oryginalnego `settings.json` zostawia wygenerowany plik — część o kolejności odtwarzania poprawiona (jak wyżej); wykrywanie wygenerowanego pliku po ścieżce odrzucone jako zbędna złożoność, bo `finally` go usuwa.
+    - `[low]` `[patch]` Zalegająca kopia ustawień psuła wybór M1 — ta sama poprawka kolejności co wyżej.
+    - `[false]` `[reject]` Odczyt/zapis JSON ustawień (nieczytelny, daty) — jak wiersz Blind Hunter 8.
+    - `[maybe-false]` `[reject]` Margines 2 s nie obejmuje startu procesu i diagnostyki — jak wiersz Blind Hunter 2; M2 na żywo to zmierzy, a skutek byłby `low`.
+    - `[low]` `[patch]` Opis `ClientNotFound` sugeruje klienta natywnego, a emituje go tylko `MoonlightHost` — opis przepisany („today only Moonlight.exe, from MoonlightHost”); `NativeAppHost` poza zakresem (Never).
+  - Verification Gap (1 + 1):
+    - `[medium]` `[patch]` Okablowanie `CompositionRoot` → `WindowTimeout(config.Settings.StartingTimeout)` nie ma testu, który padłby przy stałej albo innym ustawieniu — dopisana asercja w `CompositionRootStartupOrderTests` obok `moonlightExe`.
+    - `[false]` `[reject]` Asercja `elapsed < startingTimeout` liczy od `Rig.Started` — pętla startuje na tym samym zegarze bez przesunięcia, więc czasy są równe (lens sam to zapisał jako niewadę).
+  - Intent Alignment (6, opisowe):
+    - `[false]` `[reject]` Brak zmian w web/linii stanu kafelka — Never planu zakazuje zmian w `tileView.ts`; stan `Failed` z DESIGN już istnieje, a `m3-failed.png` ogląda E2E.
+    - `[false]` `[reject]` Ścieżka klienta w `settings.json`, nie `apps.json` — rozstrzygnięte w briefie (`moonlightExe`), kontrola sama wskazuje nieistniejący plik.
+    - `[false]` `[reject]` Jedyny `warn` to `commandFailed` pętli, nie osobny `warn` wejścia w `Failed` — decyzja planu `(auto)` zapisana w Notes epiki; testy liczą wszystkie `warn`.
+    - `[false]` `[reject]` Zapisu `(auto)` w Notes epiki nie ma w diffie — wpis jest od `baba571` (przed baseline).
+    - `[false]` `[reject]` Weryfikacja na żywo poza diffem — należy do etapu `fp-e2e` (Append Steps), a verify części jednostkowej spełniają testy pętli.
+    - `[false]` `[reject]` „Po terminie startu” a mechanizm okna `startingTimeout − 2 s` — host kończy przed terminem `Starting`, tak jak opisuje plan; test asercją czasu < `startingTimeout`.
 
 ## Design Notes
 
@@ -119,6 +163,22 @@ Maszyna planu: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Serie
 
 ## Auto Run Result
 
-Status: ready-for-dev (2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series; etap planu, „Halt after planning”).
+Status: built (2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series; etap dev, review `thorough`).
 
-Plan gotowy do budowy (route `full`, pinned; risk `medium` jak w drzewie). Decyzje (auto) planu do listy odbioru epiki: nowy `ErrorCode.ClientNotFound`; jedynym `warn` próby jest `commandFailed` pętli, a `moonlightStartFailed` hosta schodzi na `info`; czekanie na okno = `startingTimeout` − 2 s, w granicach 1–20 s; Zamknij z `Failed` „w kilka sekund” zamiast dosłownego „w `stoppingTimeout`”; `check-moonlight-host.ps1` dostaje M3 (brak klienta, `settings.json` kopiowany i przywracany) oraz czas i Zamknij w M2. Rozstrzygnięcie AD-10 dopisane w Notes epiki jako `(auto)`. `followup_review_recommended` zostaje `false` (ustawia go tylko Finalize kroku 4).
+**Zmiana.** Kafelek `moonlight` bez klienta albo bez osiągalnego hosta kończy w `Failed` z jednym `warn` (`commandFailed` pętli z kodem `clientNotFound` albo `windowNotFound`), a Zamknij z `Failed` wraca do `NotRunning` po potwierdzeniu hosta, bez dojścia do `stoppingTimeout`. Wpis hosta `moonlightStartFailed` schodzi na `info` (zachowuje diagnostykę), czekanie hosta na okno `SDL_app` to `startingTimeout − 2 s` w granicach 1–20 s, więc porażka przychodzi przed terminem `Starting`.
+
+**Pliki.**
+- `src/MediaStation.Core/Contracts/Messages.cs` -- `ErrorCode.ClientNotFound`.
+- `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` -- `WindowTimeout(int)`.
+- `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` -- `windowTimeout` w konstruktorze, `moonlightStartFailed` na `Info`, mapa kodów.
+- `src/MediaStation.App/CompositionRoot.cs` -- okno z `config.Settings.StartingTimeout`.
+- `tests/MediaStation.Core.Tests/MoonlightFailedStartLoopTests.cs` (nowy), `MoonlightHostTests.cs`, `MoonlightCliTests.cs`, `CoreMessageContractTests.cs`, `CompositionRootStartupOrderTests.cs` -- testy pętli z prawdziwym hostem, poziomy i kody, `WindowTimeout`, kontrakt, pin okablowania.
+- `tools/check-moonlight-host.ps1` -- verdykty czasu, pojedynczego `warn` i Zamknij z `Failed`; M2 rozszerzone, nowe M3 (brak klienta, `settings.json` kopiowany i przywracany).
+
+**Review (4 soczewki, 28 wpisów).** Patche (8 wpisów): 2 `medium` (pin okablowania `WindowTimeout(config.Settings.StartingTimeout)`; krok zegara fake w pętli testów, żeby termin `Starting` nie wyprzedził wątku hosta) i 6 `low` (komentarz przypadku `processStartFailed`, M3 z hostem `$MissingHost` i dokładniejszy nagłówek, odtworzenie kopii `settings.json` przed `$hadSettings`, angielski opis `ClientNotFound`, asercja `Info` dla `stoppedDuringStart`, ta sama kolejność odtwarzania w drugim wpisie krawędziowym). Odroczone: 0 (`deferred: []`). Odrzucone z powodem: zacisk 1 s dla `startingTimeout` ≤ 2 (wiersz macierzy), margines 2 s i start procesu przed oknem (mierzy to M2 na żywo; skutek `low`), poprzednia sesja przed oknem (Orchestrator przechodzi przez `Stopping`), a także 14 `false`: wyjątek seamu bez zmiany, próg poziomu logu (brak), przepisanie JSON ustawień, mapowanie w web (`web/src` nie używa `errorCode`), nawigacja AppMenu bez fałszywego PASS, pomocnik `StateTrail`, asercja `elapsed` na tym samym zegarze i sześć opisowych rozbieżności zamiaru (Never planu, brief, decyzja `(auto)` w Notes od `baba571`, E2E w osobnym etapie). Pełne wiersze w `## Review Triage Log`.
+
+**Zalecenie przeglądu niezależnego: `followup_review_recommended: true`.** Zapatchowane: 0 `high`, 2 `medium`. Niezweryfikowane ryzyko: margines 2 s między końcem czekania hosta (diagnostyka, `KillTree`, start procesu) a terminem `Starting` sprawdzają tylko testy na fake'owym zegarze i procesie; prawdziwy czas daje dopiero M2 na żywo (E2E). Patch kroku zegara w teście pętli (`Thread.Sleep(5)`) zmniejsza, ale nie wyklucza flaky na mocno obciążonej maszynie.
+
+**Weryfikacja na UM760** (po patchach): `dotnet build MediaStation.slnx` 0 błędów, 0 ostrzeżeń; `dotnet test MediaStation.slnx` 4042 testy, 0 niepowodzeń (w tym `ForegroundTextSinkNotepadTests...`, DW-301 nie wystąpił); `check-moonlight-host.ps1 -SelfTest` exit 0 w `powershell` i `pwsh`; `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu; parser PowerShell bez błędów. Nie uruchamiano aplikacji ani żywych kontroli (etap `fp-e2e`).
+
+**Ryzyka rezydualne.** Żywe M1–M3 i zrzuty `m2-failed.png`, `m3-failed.png` czekają na E2E; nawigacja AppMenu z `Failed` (OK, Down, OK) jest sprawdzona dopiero tam. `NativeAppHost` przy braku `exe` nadal daje `warn` i `Unexpected` (poza zakresem). Po DW-175 trzeba poprawić `Get-SingleWarnProblems` i testy pętli (drugi `warn` przy wejściu w `Failed`).
