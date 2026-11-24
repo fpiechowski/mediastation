@@ -172,6 +172,23 @@ internal static class MoonlightCli
         return new MoonlightLaunch(exe, BuildArguments(host, app), WorkingDirectoryOf(exe), EnvironmentToRemove(environmentNames));
     }
 
+    /// <summary>Stop arguments: <c>quit &lt;host&gt;</c> ends the stream session on the game host and in the client (AD-10).</summary>
+    public static IReadOnlyList<string> BuildQuitArguments(string host)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(host);
+
+        return ["quit", host];
+    }
+
+    /// <summary>The <c>quit</c> launch: the same file, working directory and child environment as <see cref="BuildLaunch"/>, only the arguments differ.</summary>
+    public static MoonlightLaunch BuildQuitLaunch(string exe, string host, IEnumerable<string> environmentNames)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(exe);
+        ArgumentNullException.ThrowIfNull(environmentNames);
+
+        return new MoonlightLaunch(exe, BuildQuitArguments(host), WorkingDirectoryOf(exe), EnvironmentToRemove(environmentNames));
+    }
+
     /// <summary>Names of the <c>MEDIASTATION_*</c> variables (case-insensitive) to remove from the child.</summary>
     public static IReadOnlyList<string> EnvironmentToRemove(IEnumerable<string> names)
     {

@@ -6,8 +6,17 @@ namespace SdlAppStandIn;
 /// <summary>
 /// Stand-in for the Moonlight stream window (ticket 10.5): one borderless, black, top-level window of the class <c>SDL_app</c> that covers the
 /// primary monitor, with no owner. It writes one JSON line per event to <c>standin-events.jsonl</c> next to the exe:
-/// <c>start {pid, args}</c>, <c>key {vk}</c> (once per key press, auto-repeat ignored), <c>activate {active}</c> and <c>close</c>.
+/// <c>start {pid, args}</c>, <c>key {vk}</c> (once per key press, auto-repeat ignored), <c>activate {active}</c> and <c>close {ignored}</c>.
 /// <c>WM_CLOSE</c> destroys the window and ends the process with exit code 0. It has no audio.
+/// Ticket 10.6 adds the <c>quit</c> side of Moonlight, so the product's Close can be checked without a game host. The product builds the arguments
+/// (<c>stream ...</c>, <c>quit &lt;host&gt;</c>), so a mode comes from the environment variable <c>SDL_APP_STANDIN_MODE</c>, which MediaStation passes on:
+/// <list type="bullet">
+/// <item>No mode: <c>quit &lt;host&gt;</c> opens no window, logs <c>quit {pid, args}</c>, sets the named event <c>Local\MediaStation.SdlAppStandIn.Quit</c> and
+/// lives until it is killed (the real client does not end by itself, spike S11). A <c>stream</c> instance resets the event at its start, and on the signal logs
+/// <c>quitReceived {ignored:false}</c> and ends its window without a <c>close</c> event.</item>
+/// <item><c>ignore-close</c>: the <c>stream</c> instance ignores the signal (<c>quitReceived {ignored:true}</c>) and <c>WM_CLOSE</c> (<c>close {ignored:true}</c>), so only a kill ends it.</item>
+/// <item><c>quit-fails</c>: <c>quit &lt;host&gt;</c> logs <c>quit</c> and ends with exit code 3 without the signal.</item>
+/// </list>
 /// </summary>
 internal static class Program
 {
@@ -18,6 +27,9 @@ internal static class Program
     private const uint WmDestroy = 0x0002;
     private const uint WmActivate = 0x0006;
     private const uint WmClose = 0x0010;
+    private const uint WmQuitSignal = 0x8001;
+    private const string ModeVariable = "SDL_APP_STANDIN_MODE";
+    private const string QuitEventName = @"Local\MediaStation.SdlAppStandIn.Quit";
     private const uint WmKeyDown = 0x0100;
     private const uint WmSysKeyDown = 0x0104;
     private const int BlackBrush = 4;
@@ -35,6 +47,21 @@ internal static class Program
         // -4 = DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: the window covers the physical pixels of the monitor, as SDL does.
         _ = SetProcessDpiAwarenessContext(new IntPtr(-4));
         Log("start", ("pid", Environment.ProcessId), ("args", args));
+        var mode = Environment.GetEnvironmentVariable(ModeVariable) ?? string.Empty;
+        if (args.Length > 0 && args[0] == "quit")
+        {
+            return RunQuit(args, mode);
+        }
+
+        var listenForQuit = args.Length > 0 && args[0] == "stream";
+        _ignoreClose = mode == "ignore-close";
+        EventWaitHandle? quitEvent = null;
+        if (listenForQuit)
+        {
+            // Reset before the window exists, so the signal of an earlier session cannot end this one.
+            quitEvent = new EventWaitHandle(false, EventResetMode.ManualReset, QuitEventName);
+            quitEvent.Reset();
+        }
 
         var instance = GetModuleHandleW(null);
         var windowClass = new WndClassEx
@@ -75,6 +102,12 @@ internal static class Program
             return 4;
         }
 
+        if (quitEvent is not null)
+        {
+            var watcher = new Thread(() => WatchQuit(quitEvent, hwnd)) { IsBackground = true };
+            watcher.Start();
+        }
+
         while (GetMessageW(out var message, IntPtr.Zero, 0, 0) > 0)
         {
             _ = TranslateMessage(ref message);
@@ -82,6 +115,33 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    private static volatile bool _ignoreClose;
+
+    /// <summary><c>quit &lt;host&gt;</c>: no window; in the default mode it signals the <c>stream</c> instance and then lives until it is killed.</summary>
+    private static int RunQuit(string[] args, string mode)
+    {
+        Log("quit", ("pid", Environment.ProcessId), ("args", args));
+        if (mode == "quit-fails")
+        {
+            return 3;
+        }
+
+        using var quitEvent = new EventWaitHandle(false, EventResetMode.ManualReset, QuitEventName);
+        quitEvent.Set();
+        Thread.Sleep(Timeout.Infinite);
+        return 0;
+    }
+
+    private static void WatchQuit(EventWaitHandle quitEvent, IntPtr hwnd)
+    {
+        quitEvent.WaitOne();
+        Log("quitReceived", ("ignored", _ignoreClose));
+        if (!_ignoreClose)
+        {
+            _ = PostMessageW(hwnd, WmQuitSignal, IntPtr.Zero, IntPtr.Zero);
+        }
     }
 
     private static IntPtr Proc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam)
@@ -100,7 +160,14 @@ internal static class Program
                 Log("activate", ("active", ((long)wParam & 0xFFFF) != 0));
                 break;
             case WmClose:
-                Log("close");
+                Log("close", ("ignored", _ignoreClose));
+                if (!_ignoreClose)
+                {
+                    _ = DestroyWindow(hwnd);
+                }
+
+                return IntPtr.Zero;
+            case WmQuitSignal:
                 _ = DestroyWindow(hwnd);
                 return IntPtr.Zero;
             case WmDestroy:
@@ -215,6 +282,9 @@ internal static class Program
 
     [DllImport("user32.dll")]
     private static extern bool DestroyWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll")]
     private static extern void PostQuitMessage(int exitCode);

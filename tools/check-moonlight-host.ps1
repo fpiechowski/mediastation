@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Ticket 10.3 and 10.4 check: a `moonlight` tile starts the stream through MoonlightHost, borderless, with the SDL stream window attached, and Zamknij closes it; an unreachable host or a missing client ends in `Failed` with one warn, and Zamknij leaves it in seconds, live on this machine.
+    Ticket 10.3, 10.4 and 10.6 check: a `moonlight` tile starts the stream through MoonlightHost, borderless, with the SDL stream window attached, and Zamknij ends it through `Moonlight.exe quit <host>` with a 30 s limit; an unreachable host or a missing client ends in `Failed` with one warn, and Zamknij leaves it in seconds, live on this machine.
 
 .DESCRIPTION
     The published MediaStation runs with MEDIASTATION_DEV_HARNESS=1 for the whole run on purpose: the product no longer reads
@@ -29,6 +29,21 @@
           the tile of M1: OK, and within 5 s `starting>failed` with `cause: CommandFailed`, one info `moonlightStartFailed {reason:
           clientNotFound, path}`, `moonlightHostEnabled.clientExe` null, no `appLaunch`, no Moonlight process, and one warn
           `commandFailed {errorCode: clientNotFound}`. Screenshot `m3-failed.png`. Zamknij as in M2.
+      M1 (ticket 10.6): the close is `quit`. In the log of the stop: one `moonlightQuit {args: quit <host>}` and one `processExited {cause: stop}` less than 30 s later,
+          `appStopped {stage: quit}`, `audioRuleApplied {rootPid, muted: false}` before `processExited`, `stopping>notRunning` with the cause `ProcessExited`; the shell is the
+          foreground 2 s after Zamknij, no Moonlight process is left and the monitor mode is unchanged. A run closed by `stage: close` (the client's "connection terminated"
+          window, spike S11) is kept with the client log and a screenshot and repeated once; a second one fails.
+      M4  (ticket 10.6; needs no stream host: the stand-in `tools/sdl-app-standin`, built to `<evidence>\standin`, is the client; `moonlightExe` in `settings.json`, the host is
+          `mediastation-standin.invalid`) Home, Zamknij: `moonlightQuit` then `processExited` in under 10 s, `stage: quit`; the stand-in recorded `quit <host>` and
+          `quitReceived {ignored: false}` and no `close`; `muted: false` before `processExited`; no warn; no `sdl-app-standin` process left (the `quit` instance too, which the host kills);
+          `stopping>notRunning` at most 1 s after `processExited`. Screenshot `m4-closed.png` (evidence for the eye: the tile without the "Zamykanie" badge; the verdict is the log).
+      M5  (stand-in mode `ignore-close` through `SDL_APP_STANDIN_MODE`) `processExited` 30-37 s after `moonlightQuit`, one `moonlightQuitTimedOut`, `stage: kill`,
+          the stand-in logged `close {ignored: true}`; no warn, `notRunning` at most 1 s after `processExited`, nothing left.
+      M6  (stand-in mode `quit-fails`: `quit` ends with exit code 3) the only warn is `moonlightQuitFailed {reason: exitCode, exitCode: 3}` with no other field of text;
+          `processExited` 30-32 s after `moonlightQuit` with `stage: close`, then `notRunning`.
+      M7  (needs the real client; an observation) `Moonlight.exe quit mediastation-no-such-host.invalid`, hidden, at most 40 s: the exit code and time (or "alive after 40 s")
+          and the windows of its tree (class, no titles) after 3 s are written to `measurements.jsonl`; only a process left behind fails it.
+      After the run `settings.json` and `apps.json` are byte for byte what they were before it (SHA-256).
     Each phase starts its own MediaStation and checks its own log run: no warn/error but `appIconMissing` (and, in M2,
     the `commandFailed` with `errorCode` `windowNotFound`; in M3 the one with `clientNotFound`). Evidence (`measurements.jsonl`, screenshots) goes to `logs\moonlight-host-evidence-<ts>`.
     Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation or Moonlight already running, no `moonlight`
@@ -228,6 +243,125 @@ function Get-UnexpectedLogProblems {
     return @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $Allowed -notcontains $_.msg -and -not ($_.msg -eq 'commandFailed' -and $AllowedCommandErrors -contains [string]$_.data.errorCode) } | ForEach-Object { 'unexpected log {0}: {1} {2}' -f $_.level, $_.msg, ($_.data | ConvertTo-Json -Compress -Depth 4) })
 }
 
+function Get-EntryIndex {
+    param([object[]]$Entries, [scriptblock]$Where)
+    $all = @($Entries)
+    for ($i = 0; $i -lt $all.Count; $i++) { if (& $Where $all[$i]) { return $i } }
+    return -1
+}
+
+# Ticket 10.6: seconds with one decimal and a point, whatever the culture of the machine.
+function Format-Seconds { param([double]$Value) return $Value.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) }
+
+# Ticket 10.6: the seconds from one log entry to another.
+function Get-SecondsBetween {
+    param($From, $To)
+    return ((Get-EntryTime -Entry $To) - (Get-EntryTime -Entry $From)).TotalSeconds
+}
+
+# Ticket 10.6 (AD-10, AD-5, DW-266): Zamknij of a live session is `quit <host>` with a 30 s limit. The log of the stop, from the OK on Zamknij:
+# one moonlightQuit with the arguments `quit <host>`, one processExited {cause: stop} that comes -MinSeconds..-MaxSeconds after it, one appStopped
+# whose `stage` is one of -Stages, -TimedOut moonlightQuitTimedOut, the unmute of the tree (audioRuleApplied {rootPid, muted: false}) before processExited,
+# and stopping>notRunning with the cause ProcessExited (at most -NotRunningLagSeconds after processExited when that is not negative).
+function Get-QuitStopProblems {
+    param([object[]]$Entries, [string]$AppId, [string]$StreamHost, [int]$RootPid, [string[]]$Stages, [double]$MinSeconds, [double]$MaxSeconds, [int]$TimedOut, [double]$NotRunningLagSeconds = -1)
+    $problems = @()
+    $quit = @($Entries | Where-Object { $_.msg -eq 'moonlightQuit' -and $_.data.appId -eq $AppId })
+    $exited = @($Entries | Where-Object { $_.msg -eq 'processExited' -and $_.data.appId -eq $AppId })
+    $stopped = @($Entries | Where-Object { $_.msg -eq 'appStopped' -and $_.data.appId -eq $AppId })
+    $timedOutEntries = @($Entries | Where-Object { $_.msg -eq 'moonlightQuitTimedOut' -and $_.data.appId -eq $AppId })
+    if ($quit.Count -ne 1) { return @("moonlightQuit x$($quit.Count), expected 1") }
+    if ((Join-Args $quit[0].data.args) -ne (Join-Args @('quit', $StreamHost))) { $problems += ("moonlightQuit args [{0}], expected [quit {1}]" -f (@($quit[0].data.args) -join ' '), $StreamHost) }
+    if ($exited.Count -ne 1 -or [string]$exited[0].data.cause -ne 'stop') { return $problems + @("processExited x$($exited.Count) cause [$(@($exited | ForEach-Object { $_.data.cause }) -join ',')], expected one {cause: stop}") }
+    $seconds = Get-SecondsBetween -From $quit[0] -To $exited[0]
+    if ($seconds -lt $MinSeconds -or $seconds -gt $MaxSeconds) { $problems += ('processExited came {0} s after moonlightQuit, expected {1}..{2} s' -f (Format-Seconds $seconds), $MinSeconds, $MaxSeconds) }
+    if ($stopped.Count -ne 1) { $problems += "appStopped x$($stopped.Count), expected 1" }
+    elseif ($Stages -notcontains [string]$stopped[0].data.stage) { $problems += "appStopped stage is '$($stopped[0].data.stage)', expected $($Stages -join ' or ')" }
+    if ($timedOutEntries.Count -ne $TimedOut) { $problems += "moonlightQuitTimedOut x$($timedOutEntries.Count), expected $TimedOut" }
+    $exitAt = Get-EntryIndex -Entries $Entries -Where { param($e) $e.msg -eq 'processExited' -and $e.data.appId -eq $AppId }
+    $unmuteAt = Get-EntryIndex -Entries $Entries -Where { param($e) $e.msg -eq 'audioRuleApplied' -and $e.data.muted -eq $false -and [int]$e.data.rootPid -eq $RootPid }
+    if ($unmuteAt -lt 0) { $problems += "no audioRuleApplied {rootPid: $RootPid, muted: false} (the unmute of the tree before the stop)" }
+    elseif ($unmuteAt -gt $exitAt) { $problems += 'audioRuleApplied {muted: false} came after processExited, expected before' }
+    $notRunning = @($Entries | Where-Object { $_.msg -eq 'appStateChanged' -and $_.data.appId -eq $AppId -and $_.data.from -eq 'stopping' -and $_.data.to -eq 'notRunning' })
+    if ($notRunning.Count -lt 1) { $problems += 'no appStateChanged stopping>notRunning' }
+    else {
+        if ([string]$notRunning[0].data.cause -ne 'ProcessExited') { $problems += "stopping>notRunning cause is '$($notRunning[0].data.cause)', expected ProcessExited" }
+        if ($NotRunningLagSeconds -ge 0) {
+            $lag = Get-SecondsBetween -From $exited[0] -To $notRunning[0]
+            if ($lag -gt $NotRunningLagSeconds) { $problems += ('stopping>notRunning came {0} s after processExited, expected at most {1} s' -f (Format-Seconds $lag), $NotRunningLagSeconds) }
+        }
+    }
+    return $problems
+}
+
+# Ticket 10.6, M6: the one warn of the run is moonlightQuitFailed {reason: exitCode, exitCode} with no field that carries text.
+function Get-QuitFailedWarnProblems {
+    param([object[]]$Entries, [int]$ExitCode)
+    $bad = @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $_.msg -ne 'appIconMissing' })
+    if ($bad.Count -ne 1) { return @("warn/error entries x$($bad.Count) [$((@($bad | ForEach-Object { $_.msg }) -join ', '))], expected exactly 1 moonlightQuitFailed") }
+    if ($bad[0].msg -ne 'moonlightQuitFailed') { return @("the one warn/error is '$($bad[0].msg)', expected moonlightQuitFailed") }
+    $problems = @()
+    if ($bad[0].level -ne 'warn') { $problems += "moonlightQuitFailed level is '$($bad[0].level)', expected warn" }
+    if ([string]$bad[0].data.reason -ne 'exitCode') { $problems += "moonlightQuitFailed reason is '$($bad[0].data.reason)', expected exitCode" }
+    if ([string]$bad[0].data.exitCode -ne [string]$ExitCode) { $problems += "moonlightQuitFailed exitCode is '$($bad[0].data.exitCode)', expected $ExitCode" }
+    $names = @($bad[0].data.PSObject.Properties | ForEach-Object { $_.Name } | Sort-Object)
+    if (($names -join ',') -ne 'appId,cmdId,exitCode,reason') { $problems += "moonlightQuitFailed fields [$($names -join ',')], expected appId,cmdId,exitCode,reason" }
+    return $problems
+}
+
+# Ticket 10.6: the stand-in's own record of a stop. -Scenario `quit` (no mode): the quit instance ran with `quit <host>`, the window got the signal and ended
+# without a close event. `ignore-close`: the signal and WM_CLOSE both arrived and were ignored. `quit-fails`: the quit instance ran, no signal came, WM_CLOSE
+# closed the window.
+function Get-StandInEventProblems {
+    param([object[]]$Events, [string]$Scenario, [string]$StreamHost)
+    $problems = @()
+    $quit = @($Events | Where-Object { $_.event -eq 'quit' })
+    $received = @($Events | Where-Object { $_.event -eq 'quitReceived' })
+    $closes = @($Events | Where-Object { $_.event -eq 'close' })
+    if ($quit.Count -ne 1) { return @("stand-in quit x$($quit.Count), expected 1") }
+    if ((Join-Args $quit[0].args) -ne (Join-Args @('quit', $StreamHost))) { $problems += ("stand-in quit args [{0}], expected [quit {1}]" -f (@($quit[0].args) -join ' '), $StreamHost) }
+    switch ($Scenario) {
+        'quit' {
+            if ($received.Count -ne 1 -or $received[0].ignored -ne $false) { $problems += "stand-in quitReceived x$($received.Count), expected one {ignored: false}" }
+            if ($closes.Count -ne 0) { $problems += "stand-in close x$($closes.Count), expected 0 (the window ended on quit, not on WM_CLOSE)" }
+        }
+        'ignore-close' {
+            if ($received.Count -ne 1 -or $received[0].ignored -ne $true) { $problems += "stand-in quitReceived x$($received.Count), expected one {ignored: true}" }
+            if ($closes.Count -lt 1 -or @($closes | Where-Object { $_.ignored -ne $true }).Count -ne 0) { $problems += "stand-in close x$($closes.Count), expected at least one and all {ignored: true}" }
+        }
+        'quit-fails' {
+            if ($received.Count -ne 0) { $problems += "stand-in quitReceived x$($received.Count), expected 0 (the failing quit sends no signal)" }
+            if ($closes.Count -ne 1 -or $closes[0].ignored -ne $false) { $problems += "stand-in close x$($closes.Count), expected one {ignored: false}" }
+        }
+        default { $problems += "unknown stand-in scenario '$Scenario'" }
+    }
+    return $problems
+}
+
+# Ticket 10.6, M7: a client left behind by the observation (any pid of the tree that still exists) is the only thing the observation gates.
+function Get-QuitCleanupProblems {
+    param([int[]]$LeftPids)
+    if (@($LeftPids).Count -gt 0) { return @("the quit observation left the process(es) $(@($LeftPids) -join ', ')") }
+    return @()
+}
+
+# Ticket 10.6: sdl-app-standin or Moonlight processes still alive after a scenario.
+function Get-LeftoverClientProblems {
+    param([string]$Phase, [object[]]$Names)
+    if (@($Names).Count -gt 0) { return @("${Phase}: client process(es) left after Zamknij: $(@($Names) -join ', ')") }
+    return @()
+}
+
+# Ticket 10.6: the settings.json and apps.json of the run compared with their state before it (`absent` or the SHA-256 of the bytes).
+function Get-ConfigRestoreProblems {
+    param([hashtable]$Before, [hashtable]$After)
+    $problems = @()
+    foreach ($name in @($Before.Keys | Sort-Object)) {
+        if ($Before[$name] -ne $After[$name]) { $problems += "$name differs after the run: before [$($Before[$name])], after [$($After[$name])]" }
+    }
+    return $problems
+}
+
 if ($SelfTest) {
     $failures = 0
     function Expect {
@@ -311,6 +445,62 @@ if ($SelfTest) {
     Expect 'no client: other path' (@(Get-NoClientProblems -Entries @($enabledNull, (E 'moonlightStartFailed' @{ reason = 'clientNotFound'; path = 'C:\other\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe')) 'path is'
     Expect 'no client: no moonlightHostEnabled' (@(Get-NoClientProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'clientNotFound'; path = 'C:\none\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe')) 'moonlightHostEnabled x0'
     Expect 'no client: a launch' (@(Get-NoClientProblems -Entries @($enabledNull, $launch) -ExpectedPath 'C:\none\Moonlight.exe')) 'appLaunch x1'
+    # Ticket 10.6: the stop of a live session through `quit`.
+    function S { param([string]$Msg, [double]$At, $Data = @{}, [string]$Level = 'info') $e = E $Msg $Data $Level; $e | Add-Member -NotePropertyName ts -NotePropertyValue ([DateTimeOffset]::Parse('2026-11-24T12:00:00Z').AddSeconds($At).ToString('o')) -PassThru }
+    function QuitRun {
+        param([double]$QuitAt = 100, [double]$ExitAfter = 2, [string]$Stage = 'quit', [double]$NotRunningAfter = 0.2, [bool]$Unmute = $true, [int]$TimedOut = 0)
+        $run = @()
+        if ($Unmute) { $run += S 'audioRuleApplied' ($QuitAt - 0.5) @{ rootPid = 700; muted = $false } }
+        $run += S 'moonlightQuit' $QuitAt @{ appId = 'x'; cmdId = 9; host = 'h'; args = @('quit', 'h'); pid = 800 }
+        for ($i = 0; $i -lt $TimedOut; $i++) { $run += S 'moonlightQuitTimedOut' ($QuitAt + 30) @{ appId = 'x'; cmdId = 9; timeoutSeconds = 30 } }
+        $run += S 'appStopped' ($QuitAt + $ExitAfter) @{ appId = 'x'; cmdId = 9; graceful = $true; stage = $Stage }
+        $run += S 'processExited' ($QuitAt + $ExitAfter) @{ appId = 'x'; cause = 'stop' }
+        $run += S 'appStateChanged' ($QuitAt + $ExitAfter + $NotRunningAfter) @{ appId = 'x'; from = 'stopping'; to = 'notRunning'; cause = 'ProcessExited' }
+        return $run
+    }
+    $quitArgs = @{ AppId = 'x'; StreamHost = 'h'; RootPid = 700 }
+    Expect 'quit stop: M4 in 2 s' (@(Get-QuitStopProblems -Entries (QuitRun) @quitArgs -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0 -NotRunningLagSeconds 1))
+    Expect 'quit stop: M4 too slow' (@(Get-QuitStopProblems -Entries (QuitRun -ExitAfter 12) @quitArgs -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)) 'came 12.0 s after moonlightQuit'
+    Expect 'quit stop: M1 under 30 s' (@(Get-QuitStopProblems -Entries (QuitRun -ExitAfter 8) @quitArgs -Stages @('quit', 'close') -MinSeconds 0 -MaxSeconds 29.9 -TimedOut 0))
+    Expect 'quit stop: M1 stage close allowed once' (@(Get-QuitStopProblems -Entries (QuitRun -ExitAfter 31 -Stage 'close' -TimedOut 1) @quitArgs -Stages @('quit', 'close') -MinSeconds 0 -MaxSeconds 40 -TimedOut 1))
+    Expect 'quit stop: M1 stage close not allowed again' (@(Get-QuitStopProblems -Entries (QuitRun -ExitAfter 8 -Stage 'close') @quitArgs -Stages @('quit') -MinSeconds 0 -MaxSeconds 29.9 -TimedOut 0)) "stage is 'close'"
+    Expect 'quit stop: M5 kill after 35 s' (@(Get-QuitStopProblems -Entries (QuitRun -ExitAfter 35 -Stage 'kill' -TimedOut 1) @quitArgs -Stages @('kill') -MinSeconds 30 -MaxSeconds 37 -TimedOut 1 -NotRunningLagSeconds 1))
+    Expect 'quit stop: M5 exit before the limit' (@(Get-QuitStopProblems -Entries (QuitRun -ExitAfter 5 -Stage 'kill' -TimedOut 1) @quitArgs -Stages @('kill') -MinSeconds 30 -MaxSeconds 37 -TimedOut 1)) 'expected 30..37 s'
+    Expect 'quit stop: M5 no timed out entry' (@(Get-QuitStopProblems -Entries (QuitRun -ExitAfter 35 -Stage 'kill') @quitArgs -Stages @('kill') -MinSeconds 30 -MaxSeconds 37 -TimedOut 1)) 'moonlightQuitTimedOut x0'
+    Expect 'quit stop: M6 close after 31 s' (@(Get-QuitStopProblems -Entries (QuitRun -ExitAfter 31 -Stage 'close' -TimedOut 1) @quitArgs -Stages @('close') -MinSeconds 30 -MaxSeconds 32 -TimedOut 1))
+    Expect 'quit stop: wrong quit args' (@(Get-QuitStopProblems -Entries (@(S 'moonlightQuit' 100 @{ appId = 'x'; args = @('quit', 'other') }) + (QuitRun | Select-Object -Skip 2)) @quitArgs -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)) 'moonlightQuit args'
+    Expect 'quit stop: no quit entry' (@(Get-QuitStopProblems -Entries @((S 'processExited' 100 @{ appId = 'x'; cause = 'stop' })) @quitArgs -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)) 'moonlightQuit x0'
+    Expect 'quit stop: no unmute' (@(Get-QuitStopProblems -Entries (QuitRun -Unmute $false) @quitArgs -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)) 'no audioRuleApplied'
+    Expect 'quit stop: unmute after the exit' (@(Get-QuitStopProblems -Entries ((QuitRun -Unmute $false) + @(S 'audioRuleApplied' 103 @{ rootPid = 700; muted = $false })) @quitArgs -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)) 'came after processExited'
+    Expect 'quit stop: unmute of another tree' (@(Get-QuitStopProblems -Entries ((QuitRun -Unmute $false) + @(S 'audioRuleApplied' 99 @{ rootPid = 701; muted = $false })) @quitArgs -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)) 'no audioRuleApplied'
+    Expect 'quit stop: notRunning after 5 s' (@(Get-QuitStopProblems -Entries (QuitRun -NotRunningAfter 5) @quitArgs -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0 -NotRunningLagSeconds 1)) 'stopping>notRunning came 5.0 s'
+    Expect 'quit stop: notRunning by the timer' (@(Get-QuitStopProblems -Entries ((QuitRun | Select-Object -SkipLast 1) + @(S 'appStateChanged' 102 @{ appId = 'x'; from = 'stopping'; to = 'notRunning'; cause = 'TimerElapsed' })) @quitArgs -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)) "cause is 'TimerElapsed'"
+    Expect 'quit stop: exit by itself' (@(Get-QuitStopProblems -Entries ((QuitRun | Where-Object { $_.msg -ne 'processExited' }) + @(S 'processExited' 102 @{ appId = 'x'; cause = 'exit' })) @quitArgs -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)) 'cause [exit]'
+    $quitFailed = S 'moonlightQuitFailed' 100 @{ appId = 'x'; cmdId = 9; reason = 'exitCode'; exitCode = 3 } 'warn'
+    Expect 'quit failed: the one warn' (@(Get-QuitFailedWarnProblems -Entries @($quitFailed, (E 'appIconMissing' @{} 'warn')) -ExitCode 3))
+    Expect 'quit failed: another exit code' (@(Get-QuitFailedWarnProblems -Entries @($quitFailed) -ExitCode 4)) "exitCode is '3'"
+    Expect 'quit failed: an extra field' (@(Get-QuitFailedWarnProblems -Entries @((S 'moonlightQuitFailed' 100 @{ appId = 'x'; cmdId = 9; reason = 'exitCode'; exitCode = 3; output = 'text' } 'warn')) -ExitCode 3)) 'fields'
+    Expect 'quit failed: info level' (@(Get-QuitFailedWarnProblems -Entries @((S 'moonlightQuitFailed' 100 @{ appId = 'x'; cmdId = 9; reason = 'exitCode'; exitCode = 3 } 'info')) -ExitCode 3)) 'x0'
+    Expect 'quit failed: a second warn' (@(Get-QuitFailedWarnProblems -Entries @($quitFailed, (E 'processKillTimedOut' @{} 'warn')) -ExitCode 3)) 'x2'
+    Expect 'quit failed: start failed reason' (@(Get-QuitFailedWarnProblems -Entries @((S 'moonlightQuitFailed' 100 @{ appId = 'x'; cmdId = 9; reason = 'startFailed' } 'warn')) -ExitCode 3)) "reason is 'startFailed'"
+    function V { param([string]$Kind, $Fields = @{}) return [pscustomobject](@{ event = $Kind } + $Fields) }
+    $standQuit = V 'quit' @{ pid = 9; args = @('quit', 'h') }
+    Expect 'stand-in: quit received and window ended' (@(Get-StandInEventProblems -Events @((V 'start'), $standQuit, (V 'quitReceived' @{ ignored = $false })) -Scenario 'quit' -StreamHost 'h'))
+    Expect 'stand-in: quit but WM_CLOSE came' (@(Get-StandInEventProblems -Events @($standQuit, (V 'quitReceived' @{ ignored = $false }), (V 'close' @{ ignored = $false })) -Scenario 'quit' -StreamHost 'h')) 'close x1'
+    Expect 'stand-in: quit not received' (@(Get-StandInEventProblems -Events @($standQuit) -Scenario 'quit' -StreamHost 'h')) 'quitReceived x0'
+    Expect 'stand-in: ignore-close' (@(Get-StandInEventProblems -Events @($standQuit, (V 'quitReceived' @{ ignored = $true }), (V 'close' @{ ignored = $true })) -Scenario 'ignore-close' -StreamHost 'h'))
+    Expect 'stand-in: ignore-close that closed' (@(Get-StandInEventProblems -Events @($standQuit, (V 'quitReceived' @{ ignored = $true }), (V 'close' @{ ignored = $false })) -Scenario 'ignore-close' -StreamHost 'h')) 'all {ignored: true}'
+    Expect 'stand-in: quit-fails closed by WM_CLOSE' (@(Get-StandInEventProblems -Events @($standQuit, (V 'close' @{ ignored = $false })) -Scenario 'quit-fails' -StreamHost 'h'))
+    Expect 'stand-in: quit-fails with a signal' (@(Get-StandInEventProblems -Events @($standQuit, (V 'quitReceived' @{ ignored = $false }), (V 'close' @{ ignored = $false })) -Scenario 'quit-fails' -StreamHost 'h')) 'quitReceived x1'
+    Expect 'stand-in: other host' (@(Get-StandInEventProblems -Events @((V 'quit' @{ args = @('quit', 'other') }), (V 'quitReceived' @{ ignored = $false })) -Scenario 'quit' -StreamHost 'h')) 'stand-in quit args'
+    Expect 'stand-in: no quit instance' (@(Get-StandInEventProblems -Events @((V 'start')) -Scenario 'quit' -StreamHost 'h')) 'stand-in quit x0'
+    Expect 'quit cleanup: nothing left' (@(Get-QuitCleanupProblems -LeftPids @()))
+    Expect 'quit cleanup: a pid left' (@(Get-QuitCleanupProblems -LeftPids @(4242))) '4242'
+    Expect 'leftover: none' (@(Get-LeftoverClientProblems -Phase 'M4' -Names @()))
+    Expect 'leftover: a quit instance' (@(Get-LeftoverClientProblems -Phase 'M4' -Names @('sdl-app-standin'))) 'sdl-app-standin'
+    Expect 'config: unchanged' (@(Get-ConfigRestoreProblems -Before @{ 'settings.json' = 'AA'; 'apps.json' = 'absent' } -After @{ 'settings.json' = 'AA'; 'apps.json' = 'absent' }))
+    Expect 'config: settings changed' (@(Get-ConfigRestoreProblems -Before @{ 'settings.json' = 'AA'; 'apps.json' = 'BB' } -After @{ 'settings.json' = 'CC'; 'apps.json' = 'BB' })) 'settings.json differs'
+    Expect 'config: apps left behind' (@(Get-ConfigRestoreProblems -Before @{ 'settings.json' = 'AA'; 'apps.json' = 'absent' } -After @{ 'settings.json' = 'AA'; 'apps.json' = 'BB' })) 'apps.json differs'
     if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
     exit 0
@@ -325,6 +515,24 @@ if (-not ('MoonlightHostCheck.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
 [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowLong(IntPtr hWnd, int index);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+public delegate bool EnumProc(IntPtr hWnd, IntPtr param);
+[DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr param);
+// The windows (class and visibility, no titles) of the given processes, for the M7 observation of the real client's quit.
+public static string[] WindowsOfPids(int[] pids) {
+    var found = new System.Collections.Generic.List<string>();
+    EnumWindows(delegate (IntPtr hWnd, IntPtr param) {
+        uint owner;
+        GetWindowThreadProcessId(hWnd, out owner);
+        if (Array.IndexOf(pids, (int)owner) >= 0) {
+            var text = new System.Text.StringBuilder(256);
+            GetClassNameW(hWnd, text, 256);
+            found.Add(text.ToString() + " visible=" + IsWindowVisible(hWnd));
+        }
+        return true;
+    }, IntPtr.Zero);
+    return found.ToArray();
+}
 '@
 }
 
@@ -462,8 +670,181 @@ function Close-FailedTile {
     return @(Get-Since -App $App -Mark $mark)
 }
 
+# --- Ticket 10.6: the stop through `quit` on the stand-in (M4-M6) and the real client (M7). ---
+
+$StandInHost = 'mediastation-standin.invalid'
+$StandInModeVariable = 'SDL_APP_STANDIN_MODE'
+$ClientProcessNames = @('Moonlight', 'sdl-app-standin')
+
+function Get-FileDigest {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return 'absent' }
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+}
+
+function Get-ClientProcessNames { return @(Get-Process -Name $ClientProcessNames -ErrorAction SilentlyContinue | ForEach-Object { '{0}#{1}' -f $_.ProcessName, $_.Id }) }
+
+# Builds the stand-in once; $null and a problem when it does not build.
+function Build-StandIn {
+    $dir = Join-Path $evidenceDir 'standin'
+    $project = Join-Path $PSScriptRoot 'sdl-app-standin\sdl-app-standin.csproj'
+    Note "building the stand-in: $project -> $dir"
+    $output = @(& dotnet build $project -c Release -o $dir 2>&1 | ForEach-Object { [string]$_ })
+    $exe = Join-Path $dir 'sdl-app-standin.exe'
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
+        $output | Select-Object -Last 15 | ForEach-Object { Note $_ }
+        Problem 'M4-M6: the stand-in did not build'
+        return $null
+    }
+    return $exe
+}
+
+function Read-StandInEvents {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return @() }
+    return @(Get-Content -LiteralPath $Path -Encoding UTF8 | Where-Object { $_.Trim().Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json })
+}
+
+# The settings.json of the run, with the first copy kept as the one `finally` puts back.
+function Use-Client {
+    param([string]$ClientExe)
+    if ($hadSettings -and -not (Test-Path -LiteralPath $settingsBackupPath)) { Copy-Item -LiteralPath $settingsPath -Destination $settingsBackupPath -Force }
+    Write-SettingsWithClient -ClientExe $ClientExe
+}
+
+# One stop on the stand-in: Home, then Zamknij from the AppMenu; the verdicts are the AC of the scenario. Returns the entries since the OK on Zamknij.
+function Invoke-StandInScenario {
+    param([string]$Phase, [string]$Mode, [string[]]$Stages, [double]$MinSeconds, [double]$MaxSeconds, [int]$TimedOut, [string]$Scenario, [int]$ExitCode = 0, [double]$NotRunningLagSeconds = 1)
+    $appId = 'moonlight-standin'
+    $clientPids = New-Object System.Collections.Generic.List[int]
+    try {
+        Note "=== $Phase. stand-in, mode [$Mode] ==="
+        Write-Apps -AppId $appId -StreamHost $StandInHost -App $MoonlightApp
+        Use-Client -ClientExe $script:StandInExe
+        if (Test-Path -LiteralPath $script:StandInEvents) { Remove-Item -LiteralPath $script:StandInEvents -Force }
+        if ($Mode.Length -gt 0) { Set-Item -Path "Env:$StandInModeVariable" -Value $Mode } else { Remove-Item "Env:$StandInModeVariable" -ErrorAction SilentlyContinue }
+        $script:app = Start-MediaStation
+        Add-Problems (Get-HostLogProblems -Entries @(Get-RunEntries -ProcessId $script:app.Id))
+        $mark = Get-Mark -App $script:app
+        Send-ShellKey -App $script:app -Vk 0x0D -Name "OK (start the stand-in, $Phase)"
+        if (-not (Wait-For -Seconds 30 -Condition { @(Get-Since -App $script:app -Mark $mark -Msg 'appWindowAttached').Count -ge 1 })) { throw "${Phase}: no appWindowAttached within 30s (the stand-in window never appeared)." }
+        [void](Wait-State -App $script:app -Mark $mark -AppId $appId -To 'foreground' -Seconds 15)
+        $attached = @(Get-Since -App $script:app -Mark $mark -Msg 'appWindowAttached')[0]
+        $rootPid = [int]$attached.data.rootPid
+        $clientPids.Add($rootPid)
+
+        Start-Sleep -Seconds 2
+        Note 'injected Home'
+        Send-Key -Vk 0x24
+        if (-not (Wait-State -App $script:app -Mark $mark -AppId $appId -To 'background' -Seconds 10)) { throw "${Phase}: the tile did not reach background on Home" }
+        Send-ShellKey -App $script:app -Vk 0x0D -Name ('long OK ({0} ms, AppMenu)' -f ($LongPressMs + 300)) -HoldMs ($LongPressMs + 300)
+        Start-Sleep -Milliseconds 1200
+        $mark = Get-Mark -App $script:app
+        Send-MenuKey -Vk 0x28 -Name 'Down'
+        Send-MenuKey -Vk 0x0D -Name 'OK (Zamknij)'
+        if (-not (Wait-State -App $script:app -Mark $mark -AppId $appId -To 'notRunning' -Seconds ($MaxSeconds + 20))) { Problem "${Phase}: the tile did not reach notRunning within $($MaxSeconds + 20) s of Zamknij" }
+        Start-Sleep -Milliseconds 500
+        $entries = @(Get-Since -App $script:app -Mark $mark)
+        foreach ($entry in @($entries | Where-Object { $_.msg -eq 'moonlightQuit' })) { $clientPids.Add([int]$entry.data.pid) }
+        [void](Wait-For -Seconds 10 -Condition { (Get-ClientProcessNames).Count -eq 0 })
+        Add-Problems (Get-QuitStopProblems -Entries $entries -AppId $appId -StreamHost $StandInHost -RootPid $rootPid -Stages $Stages -MinSeconds $MinSeconds -MaxSeconds $MaxSeconds -TimedOut $TimedOut -NotRunningLagSeconds $NotRunningLagSeconds)
+        Add-Problems (Get-LeftoverClientProblems -Phase $Phase -Names @(Get-ClientProcessNames))
+        Add-Problems (Get-StandInEventProblems -Events (Read-StandInEvents -Path $script:StandInEvents) -Scenario $Scenario -StreamHost $StandInHost)
+        if ($Scenario -eq 'quit-fails') { Add-Problems (Get-QuitFailedWarnProblems -Entries $entries -ExitCode $ExitCode) }
+        else { Add-Problems (Get-UnexpectedLogProblems -Entries @(Get-RunEntries -ProcessId $script:app.Id) -Allowed @('appIconMissing')) }
+        $exitedAt = @($entries | Where-Object { $_.msg -eq 'processExited' })
+        $quitAt = @($entries | Where-Object { $_.msg -eq 'moonlightQuit' })
+        $seconds = if ($exitedAt.Count -eq 1 -and $quitAt.Count -eq 1) { [math]::Round((Get-SecondsBetween -From $quitAt[0] -To $exitedAt[0]), 1) } else { $null }
+        $stages = (@($entries | Where-Object { $_.msg -eq 'appStopped' } | ForEach-Object { $_.data.stage }) -join ',')
+        $leftNames = (Get-ClientProcessNames) -join ','
+        Note "${Phase}: quit to processExited $seconds s, stage [$stages], left [$leftNames]"
+        [void](Save-Evidence -Stage ($Phase.ToLowerInvariant() + '-closed') -Extra @{ phase = $Phase; mode = $Mode; quitToExitedSeconds = $seconds })
+        Add-Problems (Get-CloseProblems -Entries $entries -AppId $appId)
+        return $entries
+    }
+    catch {
+        $problems.Add("$Phase aborted: " + $_.Exception.Message)
+        return @()
+    }
+    finally {
+        Remove-Item "Env:$StandInModeVariable" -ErrorAction SilentlyContinue
+        Stop-MediaStation -App $script:app
+        $script:app = $null
+        Stop-RunClients -Pids $clientPids
+    }
+}
+
+# Only pids this scenario saw in its own log (appLaunch root, quit instance) are stopped, and only while they are still a client of the run.
+function Stop-RunClients {
+    param([int[]]$Pids)
+    foreach ($id in @($Pids | Where-Object { $_ -gt 0 })) {
+        $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if ($null -ne $process -and $ClientProcessNames -contains $process.ProcessName) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Get-ProcessTreePids {
+    param([int]$RootPid)
+    $all = @(Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{ Id = [int]$_.ProcessId; Parent = [int]$_.ParentProcessId } })
+    $seen = New-Object System.Collections.Generic.List[int]
+    $queue = New-Object System.Collections.Generic.Queue[int]
+    $queue.Enqueue($RootPid)
+    while ($queue.Count -gt 0) {
+        $id = $queue.Dequeue()
+        if ($seen.Contains($id)) { continue }
+        $seen.Add($id)
+        foreach ($child in @($all | Where-Object { $_.Parent -eq $id })) { $queue.Enqueue($child.Id) }
+    }
+    return @($seen)
+}
+
+# The windows of the pids as `class visible=<bool>`, no titles.
+function Get-WindowsOfPids {
+    param([int[]]$Pids)
+    return @([MoonlightHostCheck.Native]::WindowsOfPids($Pids))
+}
+
+# M7: the real client runs `quit <missing host>` by itself, hidden, for at most 40 s. An observation: the exit code and time (or alive after 40 s) and the windows
+# of its tree after 3 s are recorded; only a process left behind fails the phase.
+function Invoke-RealQuitObservation {
+    Note '=== M7. the real client: quit against a host that does not exist ==='
+    $treePids = @()
+    $started = $null
+    try {
+        Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
+        $started = Start-Process -FilePath $clientPath -ArgumentList @('quit', $MissingHost) -WorkingDirectory (Split-Path -Parent $clientPath) -WindowStyle Hidden -PassThru
+        # Reading the handle keeps it open, so ExitCode is not lost when the process ends before WaitForExit (a known Start-Process -PassThru quirk).
+        $null = $started.Handle
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        Start-Sleep -Seconds 3
+        $treePids = @(Get-ProcessTreePids -RootPid $started.Id)
+        $windows = @(Get-WindowsOfPids -Pids $treePids)
+        $exited = $started.WaitForExit(37000)
+        $clock.Stop()
+        $outcome = if ($exited) { 'exitCode {0} after {1:N1} s' -f $started.ExitCode, $clock.Elapsed.TotalSeconds } else { 'alive after 40 s' }
+        Note ("M7: quit {0}, tree [{1}], windows after 3 s [{2}]" -f $outcome, ($treePids -join ','), ($windows -join '; '))
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'm7-real-quit'; host = $MissingHost; outcome = $outcome; exited = $exited
+                exitCode = $(if ($exited) { $started.ExitCode } else { $null }); treePids = $treePids; windowsAfter3s = $windows })
+    }
+    catch { Note ('M7: the observation aborted: ' + $_.Exception.Message) }
+    finally {
+        foreach ($id in @($treePids)) {
+            $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+            if ($null -ne $process) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+        }
+        if ($null -ne $started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 500
+        $left = @(@($treePids) + @($(if ($null -ne $started) { $started.Id })) | Where-Object { $_ -gt 0 -and $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) } | Sort-Object -Unique)
+        Add-Problems (Get-QuitCleanupProblems -LeftPids $left)
+    }
+}
+
 # A fresh MediaStation with the tile; the dev harness variable is on for the whole run (the product must ignore it).
 function Start-MediaStation {
+    # The single-instance lock is released when the previous process is gone; a start before that is rejected (instanceRejected, exit 3).
+    if (-not (Wait-For -Seconds 15 -Condition { @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -eq 0 })) {
+        throw ('MediaStation is still running (pid {0}); a new instance would be rejected.' -f ((Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) -join ','))
+    }
     $env:MEDIASTATION_DEV_HARNESS = '1'
     $started = Start-Process -FilePath $MediaStation -PassThru
     if (-not (Wait-For -Seconds 30 -Condition { $started.Refresh(); $started.MainWindowHandle -ne 0 })) { throw 'MediaStation window did not appear within 30s.' }
@@ -489,7 +870,7 @@ if (-not (Test-Path -LiteralPath $MediaStation)) { throw "MediaStation.exe not f
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
-if (@(Get-Process -Name 'MediaStation', 'Moonlight' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation or Moonlight is already running; close it and retry.'; exit 2 }
+if (@(Get-Process -Name 'MediaStation', 'Moonlight', 'sdl-app-standin' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation, Moonlight or sdl-app-standin is already running; close it and retry.'; exit 2 }
 
 # The host and app of M1: the parameters, else the first `moonlight` entry of the real apps.json.
 if ($hadApps -and ([string]::IsNullOrWhiteSpace($MoonlightHost) -or [string]::IsNullOrWhiteSpace($MoonlightApp))) {
@@ -523,6 +904,7 @@ Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); sta
 if ($m1Reason.Length -gt 0) { Note "M1 not applicable: $m1Reason" }
 
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+$configBefore = @{ 'apps.json' = (Get-FileDigest -Path $appsPath); 'settings.json' = (Get-FileDigest -Path $settingsPath) }
 
 # The Starting deadline of M2 and the real timeouts: `startingTimeout` of the real settings.json (30 when missing), read before M3 touches the file.
 $startingTimeout = 30
@@ -539,9 +921,13 @@ try {
 
     # M1: the stream starts borderless with the SDL window attached; Zamknij closes it. An abort of M1 is a problem of its own and does not skip M2.
     if ($m1Reason.Length -eq 0) {
+     # A run that closes by `stage: close` (the client's "connection terminated" window, spike S11) is recorded with the client log and a screenshot and
+     # repeated once; a second one fails.
+     for ($attempt = 1; $attempt -le 2; $attempt++) {
+      $closeStage = ''
       try {
         $AppId = 'moonlight-host'
-        Note '=== M1. OK on the tile ==='
+        Note "=== M1 (attempt $attempt). OK on the tile ==="
         Write-Apps -AppId $AppId -StreamHost $MoonlightHost -App $MoonlightApp
         $app = Start-MediaStation
         Note ('MediaStation pid {0}, tile {1} -> {2}/{3}, client {4}' -f $app.Id, $AppId, $MoonlightHost, $MoonlightApp, $clientPath)
@@ -584,16 +970,33 @@ try {
         $mark = Get-Mark -App $app
         Send-MenuKey -Vk 0x28 -Name 'Down'
         Send-MenuKey -Vk 0x0D -Name 'OK (Zamknij)'
-        if (-not (Wait-State -App $app -Mark $mark -AppId $AppId -To 'notRunning' -Seconds 40)) { Problem 'M1: the tile did not reach notRunning after Zamknij' }
+        if (-not (Wait-State -App $app -Mark $mark -AppId $AppId -To 'notRunning' -Seconds 45)) { Problem 'M1: the tile did not reach notRunning after Zamknij' }
         $gone = Wait-For -Seconds 15 -Condition { (Get-MoonlightCount) -eq 0 }
         $windowGone = Wait-For -Seconds 5 -Condition { -not $native::IsWindow($window) }
         $modeAfter = Get-MonitorMode
-        Add-Problems (Get-CloseProblems -Entries @(Get-Since -App $app -Mark $mark) -AppId $AppId)
+        $closeEntries = @(Get-Since -App $app -Mark $mark)
+        Add-Problems (Get-CloseProblems -Entries $closeEntries -AppId $AppId)
+        # The stop is `quit` with a limit of 30 s: processExited comes less than 30 s after it, unless the client ignored it (stage close, once).
+        $stopStage = [string](@($closeEntries | Where-Object { $_.msg -eq 'appStopped' } | ForEach-Object { $_.data.stage }) | Select-Object -First 1)
+        $closedByClose = ($stopStage -eq 'close' -and $attempt -eq 1)
+        if ($closedByClose) { $closeStage = 'close' }
+        $stages = if ($attempt -eq 1) { @('quit', 'close') } else { @('quit') }
+        Add-Problems (Get-QuitStopProblems -Entries $closeEntries -AppId $AppId -StreamHost $MoonlightHost -RootPid $rootPid -Stages $stages -MinSeconds 0 `
+                -MaxSeconds $(if ($closedByClose) { 36 } else { 29.9 }) -TimedOut $(if ($closedByClose) { 1 } else { 0 }))
         if (-not $gone) { Problem 'M1: a Moonlight process is left after Zamknij' }
         if (-not $windowGone) { Problem 'M1: the stream window still exists after Zamknij' }
         Add-Problems (Get-ModeProblems -Before $modeBefore -After $modeAfter -When 'after Zamknij')
-        Note "M1: Moonlight gone $gone, window gone $windowGone, monitor mode after [$modeAfter]"
-        [void](Save-Evidence -Stage 'm1-closed' -Extra @{ moonlightGone = $gone; windowGone = $windowGone; modeAfter = $modeAfter })
+        Start-Sleep -Seconds 2
+        $shellFront = (Get-Foreground).pid -eq $app.Id
+        if (-not $shellFront) { Problem ("M1: the shell is not the foreground 2 s after Zamknij ({0})" -f ((Get-Foreground) | ConvertTo-Json -Compress)) }
+        Note "M1: Moonlight gone $gone, window gone $windowGone, shell foreground $shellFront, stage [$stopStage], monitor mode after [$modeAfter]"
+        [void](Save-Evidence -Stage 'm1-closed' -Extra @{ moonlightGone = $gone; windowGone = $windowGone; shellForeground = $shellFront; stage = $stopStage; modeAfter = $modeAfter })
+        if ($closedByClose) {
+            [void](Save-Evidence -Stage 'm1-stage-close' -Extra @{ attempt = $attempt })
+            $clientLog = Get-ChildItem -Path $env:TEMP -Filter 'Moonlight-*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+            if ($null -ne $clientLog) { Copy-Item -LiteralPath $clientLog.FullName -Destination (Join-Path $evidenceDir 'm1-stage-close-client.log') -Force }
+            Note 'M1: the stop ended by stage close (the client ignored quit); the client log and a screenshot are kept, and M1 runs once more'
+        }
 
         $all = @(Get-RunEntries -ProcessId $app.Id)
         Add-Problems (Get-HostLogProblems -Entries $all)
@@ -607,6 +1010,8 @@ try {
         $app = $null
         Close-LeftoverMoonlight
       }
+      if ($closeStage -ne 'close') { break }
+     }
     }
 
     # M2: a host that does not exist ends in an error state, not a hang.
@@ -670,6 +1075,20 @@ try {
     $all = @(Get-RunEntries -ProcessId $app.Id)
     Add-Problems (Get-HostLogProblems -Entries $all)
     Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing') -AllowedCommandErrors @('clientNotFound'))
+    # MediaStation is a single instance: the M3 one must be gone before M4 starts its own (a second one is rejected with instanceRejected, exit 3).
+    Stop-MediaStation -App $app
+    $app = $null
+    # M4-M6 (ticket 10.6): Zamknij of a stand-in session, over `quit <host>` with the 30 s limit; no stream host is needed.
+    $script:StandInExe = Build-StandIn
+    if ($null -ne $script:StandInExe) {
+        $script:StandInEvents = Join-Path (Split-Path -Parent $script:StandInExe) 'standin-events.jsonl'
+        [void](Invoke-StandInScenario -Phase 'M4' -Mode '' -Scenario 'quit' -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)
+        [void](Invoke-StandInScenario -Phase 'M5' -Mode 'ignore-close' -Scenario 'ignore-close' -Stages @('kill') -MinSeconds 30 -MaxSeconds 37 -TimedOut 1)
+        [void](Invoke-StandInScenario -Phase 'M6' -Mode 'quit-fails' -Scenario 'quit-fails' -Stages @('close') -MinSeconds 30 -MaxSeconds 32 -TimedOut 1 -ExitCode 3)
+    }
+
+    # M7 (ticket 10.6): the real client's own `quit` against a host that does not exist, an observation.
+    Invoke-RealQuitObservation
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; m1 = $(if ($m1Reason.Length -gt 0) { "not applicable: $m1Reason" } else { 'run' }); problems = @($problems) })
 }
 catch {
@@ -677,6 +1096,7 @@ catch {
 }
 finally {
     Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
+    Remove-Item "Env:$StandInModeVariable" -ErrorAction SilentlyContinue
     Stop-MediaStation -App $app
     Close-LeftoverMoonlight
     if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
@@ -684,6 +1104,9 @@ finally {
     if (Test-Path -LiteralPath $settingsBackupPath) { Move-Item -LiteralPath $settingsBackupPath -Destination $settingsPath -Force }
     elseif (-not $hadSettings -and (Test-Path -LiteralPath $settingsPath)) { Remove-Item -LiteralPath $settingsPath -Force -ErrorAction SilentlyContinue }
 }
+
+# AC 5: the configuration files are what they were before the run.
+Add-Problems (Get-ConfigRestoreProblems -Before $configBefore -After @{ 'apps.json' = (Get-FileDigest -Path $appsPath); 'settings.json' = (Get-FileDigest -Path $settingsPath) })
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
@@ -694,9 +1117,9 @@ if ($problems.Count -gt 0) {
 }
 
 if ($m1Reason.Length -gt 0) {
-    Write-Host "PASS (M1 not applicable: $m1Reason): M2 a tile of a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, no window and no Moonlight process, and Zamknij left Failed in seconds." -ForegroundColor Green
+    Write-Host "PASS (M1 not applicable: $m1Reason): M2 a tile of a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, no window and no Moonlight process, and Zamknij left Failed in seconds. M4-M6 on the stand-in: Zamknij ran quit with the 30 s limit (M4 quit ended the client at once, M5 a client that ignores quit and WM_CLOSE was killed after the limit, M6 a quit that fails warned once and WM_CLOSE closed the client after the limit); M7 observed the real quit." -ForegroundColor Green
 }
 else {
-    Write-Host 'PASS: M1 OK on a moonlight tile started the stream borderless through MoonlightHost (one appLaunch with the CLI arguments, one appWindowAttached of the SDL_app window with the launch pid, foreground, no caption, the monitor mode unchanged) and Zamknij closed it with one processExited; M2 a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, and Zamknij left Failed in seconds.' -ForegroundColor Green
+    Write-Host 'PASS: M1 OK on a moonlight tile started the stream borderless through MoonlightHost (one appLaunch with the CLI arguments, one appWindowAttached of the SDL_app window with the launch pid, foreground, no caption, the monitor mode unchanged) and Zamknij closed it through quit in under 30 s with one processExited and the tree unmuted first; M2 a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, and Zamknij left Failed in seconds. M4-M6 on the stand-in: Zamknij ran quit with the 30 s limit (M4 quit ended the client at once, M5 a client that ignores quit and WM_CLOSE was killed after the limit, M6 a quit that fails warned once and WM_CLOSE closed the client after the limit); M7 observed the real quit.' -ForegroundColor Green
 }
 exit 0
