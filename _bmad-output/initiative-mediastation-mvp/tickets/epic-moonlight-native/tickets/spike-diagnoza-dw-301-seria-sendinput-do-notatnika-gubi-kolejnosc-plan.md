@@ -203,3 +203,18 @@ Status: built (Dev 10.8, 2026-11-24 (auto), ran on UM760 (MEDIASTATION, F7BSI, E
 **Follow-up review recommended: true.** Powód: co najmniej dwa wpisy `medium` zostały załatane w tym przebiegu (11 wierszy, w tym Alt w obcym oknie i leniwy `Diagnose`), a poprawki `Take` (limit stuknięć Alt, pominięcie Notatnika osoby, `IsNotepadProcess`) i klasy wyników pomiaru powstały po przeglądzie, więc ich nie oglądała żadna niezależna soczewka; zweryfikowane tylko 90 przebiegami na UM760 (30 + 10 grupy + 50 serii). Załatane: medium 11, low 17 (wg wierszy dziennika).
 
 **Ryzyka resztkowe.** (1) Stuknięcie Alt trafia do okna, które trzyma foreground (inny program niż Notatnik), do 3 razy na uruchomienie testu, tylko gdy pierwsze przejęcie zawiodło. (2) Foreground utracony po przejęciu (DW-310) zostaje i bywa przyczyną rzadkiej porażki innego testu klasy (1 z 20 przebiegów grupy). (3) Pomiar dotyczy Notatnika 11.2609.11.0; Plex i Moonlight (DW-248) bez pomiaru. (4) Porażka z 8.25 jest przypisana pierwszemu testowi grupy z wnioskowania, bez logu.
+
+## E2E checks
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), Notatnik `Microsoft.WindowsNotepad` 11.2609.11.0, HEAD `6aafef705d9c975b6fbe30f5ca1eab071332b1fb`, 2026-11-24. Budowa `dotnet build MediaStation.slnx`: 0 błędów, 0 ostrzeżeń. Ścieżka aplikacji MediaStation nie wystąpiła: spike nie ma żywej kontroli aplikacji (brak `tools/check-*` w `verify`), więc nie uruchamiano aplikacji, Edge'a ani konta Netflix. Przebiegi bez obciążenia (z obciążeniem 30/30 już w M2b). Logi: `%TEMP%\e2e108\` i `/tmp/e2e108` (poza repo).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Test-przedmiot sam ×20 z rzędu, dokładnie 1 test na przebieg | `dotnet test tests/MediaStation.App.Tests --no-build --filter "FullyQualifiedName~ForegroundTextSinkNotepadTests.A_burst_of_keys_queued_without_waiting_reaches_a_real_notepad_in_order"` | pass: 20/20, exit 0, 0 porażek, w każdym wyjściu "zakończone powodzeniem: 1" | single-1..20.log |
+| Grupa klasy `ForegroundTextSinkNotepadTests` ×3 | tak samo, filtr `FullyQualifiedName~ForegroundTextSinkNotepadTests` | pass: 3/3, exit 0, każdy przebieg 5 zielonych i 1 pominięty (`Dw301_burst_measurement_opt_in`), 0 porażek | group-1..3.log |
+| Pełne `dotnet test` ×1 | `dotnet test --no-build` | pass: 4144 testy, 4143 zielone, 1 pominięty (pomiar opt-in), 0 niepowodzeń | full.log |
+| `src/`, `tools/`, `_bmad/custom/` bez zmian | `git diff 7923629 --stat -- src/ tools/ _bmad/custom/` | pass: puste | – |
+
+Porażka "foreground utracony" (DW-310) nie wystąpiła w żadnym przebiegu, więc nie było powtórek.
+
+E2E verdict: pass
