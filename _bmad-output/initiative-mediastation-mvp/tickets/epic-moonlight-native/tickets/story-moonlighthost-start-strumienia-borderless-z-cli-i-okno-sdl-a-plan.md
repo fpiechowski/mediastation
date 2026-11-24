@@ -3,7 +3,7 @@ title: 'MoonlightHost: start strumienia borderless z CLI i okno SDL_app'
 type: 'feature'
 ticket: '3'
 created: '2026-11-24'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '1663f1eca192cb7386425f4236acf20f6c0fc6af'
 route: 'full'
 route_source: 'pinned'
@@ -234,3 +234,27 @@ Status: built (2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series; dev sta
 **Ryzyka resztkowe.** Patrz `deferred` i rekomendacja wyżej; kontrola na żywo nie była uruchomiona na tej maszynie.
 
 **Decyzje (auto) planu (do listy odbioru epiki):** ścieżka klienta w `settings.json` `moonlightExe` z domyślną instalacją; harness i odczyt `MEDIASTATION_DEV_HARNESS` usunięte z kodu App, a skrypty dalej ustawiają zmienną; `MoonlightHost` kopiuje strukturę `NativeAppHost` zamiast wspólnej bazy (scalenie to wpis 12); Stop zastępczo przez `WM_CLOSE` z kill po limicie do wpisu 6; Probe bez adopcji żywego procesu do wpisu 7; DW-282 przez `HostSelection.CreateOrchestrator` z testem zachowania.
+
+## E2E checks
+
+Maszyna: **UM760** (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). HEAD `ba6aebcf9618ee6f77584b37bb8d886c6edb4bba`. 2026-11-24, ok. 11:39–11:41. Publish `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` exit 0. Przed startem: brak MediaStation i Moonlight, `alder:47989` odpowiada, Moonlight.exe 6.2.0.0 jest, monitor 3840x2160@60 (`Win32_VideoController`).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| M1 start strumienia na `alder`/Desktop (AC 3) | `tools/check-moonlight-host.ps1` | pass | okno `SDL_app` 0x21B0552, root 9372, styl 0x96020000 (bez WS_CAPTION/THICKFRAME), na pierwszym planie; monitor przed i 5 s po: 3840x2160@60; zrzut `m1-stream.png` obejrzany (strumień z `alder`, nakładka statystyk Moonlighta, 3840x2160 120 FPS) |
+| M1 Home, long-press OK, Down, OK = Zamknij (AC 4) | to samo | pass | po Zamknij: Moonlight gone True, okno gone True, monitor bez zmian; `m1-closed.png` — brak procesu potomnego Moonlighta, więc deferred „potomne procesy po WM_CLOSE” nie wystąpiło |
+| M2 host `mediastation-no-such-host.invalid` (AC 5) | to samo | pass w produkcie, fail w skrypcie | `moonlightStartFailed reason=windowTimeout` po ok. 20 s, Moonlight gone True, MediaStation alive True, snapshoty 2; `m2-failed.png` (kafelek „Nie odpowiada”) |
+| Werdykt skryptu | to samo | **fail**, exit 1 | patrz niżej |
+| Regresja 5.8/DW-47 na hoście produkcyjnym | `tools/check-moonlight-return.ps1 -MoonlightHost alder -Cycles 2` | pass, exit 0 | 2/2 cykle, `appWindowAttached` 1, `class=SDL_app`, `devHarnessEnabled=0`, `moonlightHostEnabled=1`, `appLaunch=1`, `processExited=0`, warn/error 0; dowody `%LOCALAPPDATA%\MediaStation\logs\moonlight-return-20261124-114041` |
+| `key:` do Moonlighta na żywo | M1 i return | pass | wstrzyknięte Home, OK, long OK, Down; Moonlight log: RTSP handshakes=1, input stream starts=1 |
+| Tryb monitora | M1 | pass | bez zmian przed/w trakcie/po (3840x2160@60) |
+
+### fail: `check-moonlight-host.ps1` M2 — nieoczekiwane ostrzeżenie
+
+- Oczekiwane: exit 0 przy M2 z `moonlightStartFailed windowTimeout`.
+- Zaobserwowane: `PROBLEM: unexpected log warn: commandFailed {"cmdId":4,"errorCode":"windowNotFound"}`, `FAIL (1 problems)`, exit 1.
+- Przypuszczalna przyczyna (domysł): skrypt `check-moonlight-host.ps1:491` dopuszcza w M2 tylko `appIconMissing` i `moonlightStartFailed`, a plan (macierz I/O) wprost przewiduje `CommandFailed(WindowNotFound)`, które Orchestrator loguje jako warn `commandFailed`. Zachowanie produktu jest zgodne z planem; poprawka to dopisanie `commandFailed` (z `errorCode=windowNotFound`) do listy dozwolonych w M2 i do przypadku `-SelfTest`.
+
+Evidence: `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\moonlight-host-evidence-20261124-113936` (poza repo, nie commitowane).
+
+E2E verdict: fail
