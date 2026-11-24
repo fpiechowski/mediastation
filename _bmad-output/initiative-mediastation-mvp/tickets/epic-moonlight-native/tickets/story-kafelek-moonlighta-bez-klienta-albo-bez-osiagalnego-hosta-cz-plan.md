@@ -182,3 +182,23 @@ Status: built (2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series; etap de
 **Weryfikacja na UM760** (po patchach): `dotnet build MediaStation.slnx` 0 błędów, 0 ostrzeżeń; `dotnet test MediaStation.slnx` 4042 testy, 0 niepowodzeń (w tym `ForegroundTextSinkNotepadTests...`, DW-301 nie wystąpił); `check-moonlight-host.ps1 -SelfTest` exit 0 w `powershell` i `pwsh`; `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu; parser PowerShell bez błędów. Nie uruchamiano aplikacji ani żywych kontroli (etap `fp-e2e`).
 
 **Ryzyka rezydualne.** Żywe M1–M3 i zrzuty `m2-failed.png`, `m3-failed.png` czekają na E2E; nawigacja AppMenu z `Failed` (OK, Down, OK) jest sprawdzona dopiero tam. `NativeAppHost` przy braku `exe` nadal daje `warn` i `Unexpected` (poza zakresem). Po DW-175 trzeba poprawić `Get-SingleWarnProblems` i testy pętli (drugi `warn` przy wejściu w `Failed`).
+
+## E2E checks
+
+Maszyna: **UM760** (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), HEAD `c04dd1eebf5c53848919831edd059a2afd7d9841`, 2026-11-24 13:18-13:21 (czas lokalny). Build: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` exit 0. Tryb monitora bez zmian (AMD Radeon 760M 3840x2160@60).
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| M1 regresja (odpowiadający host) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-moonlight-host.ps1` | not-applicable | host `alder:47989` nie odpowiada na UM760 (kontrola zapisała `M1 not applicable`); weryfikacja zakłada ten wariant (M2 i M3 dają werdykt) |
+| M2 nieosiągalny host (AC 3) | ta sama kontrola, kafelek `mediastation-no-such-host.invalid` | pass | log: `moonlightStartFailed` `info` `reason: windowTimeout`, jedyny `warn` = `commandFailed {cmdId 4, errorCode windowNotFound}`; `starting>failed` `cause: CommandFailed` 20,1 s po `starting` (12:19:09.379 do 12:19:29.518), przy `startingTimeout` 30; proces Moonlight nieobecny, MediaStation żywe |
+| M2 Zamknij z Failed | OK, Down, OK w AppMenu | pass | `failed>stopping` (`CloseApp`) i `stopping>notRunning` (`ProcessExited`) w 9 ms, bez nowego `warn` |
+| M3 brak klienta (AC 2) | kafelek z hostem, `moonlightExe` = nieistniejący plik | pass | `moonlightStartFailed` `info` `reason: clientNotFound` z tą ścieżką; jedyny `warn` = `commandFailed {errorCode: clientNotFound}`; `starting>failed` `CommandFailed` po 9 ms; bez `appLaunch` i procesu Moonlight |
+| M3 Zamknij z Failed | OK, Down, OK | pass | `failed>stopping>notRunning` w 4 ms, bez `warn` |
+| Zrzuty | `m2-failed.png`, `m3-failed.png` (obejrzane) | pass | kafelek „Moonlight host check”, plakietka „Nie odpowiada”, podpis „Coś się zacięło. Wciśnij OK” (stan Failed z DESIGN) |
+| `settings.json` / `apps.json` po przebiegu | SHA-256 przed i po | pass | `settings.json` AA2BF71F...1256 i `apps.json` AB69FD61...A69D, bez zmian (plik `moonlightExe` przywrócony) |
+
+Kontrola: exit 0, `PASS (M1 not applicable: ...)`, `problems: []`. Dowody: `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\moonlight-host-evidence-20261124-121902` (`m2-failed.png`, `m3-failed.png`, `measurements.jsonl`) oraz `%LOCALAPPDATA%\MediaStation\logs\mediastation-2026-11-24.jsonl`. Uwaga poza zmianą: w logu z 11:52 (wcześniejszy przebieg innej sesji, nie ten) jest `dispatcherUnhandledException` WebView2 po zamknięciu; w tym przebiegu go nie ma.
+
+Gałęzie, które na żywo nie wystąpiły: `exitedBeforeWindow` (UM760 daje `windowTimeout`); krótki `startingTimeout` i dolna granica 1 s (tylko testy jednostkowe); Uruchom ponownie z `Failed` (test pętli); M1 z odpowiadającym hostem (`alder` nie odpowiada); prawdziwy pilot i TV zostają dla odbioru epiki.
+
+E2E verdict: pass
