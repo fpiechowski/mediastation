@@ -254,3 +254,25 @@ Obserwacja M7: okno klasy `Qt6120QWindowIcon` jest widoczne po 3 s, więc `Windo
 - Przypuszczalna przyczyna (zgadywanie): w skrypcie `tools/check-moonlight-host.ps1` M4 startuje MediaStation (`Start-MediaStation`, ok. linii 1055–1075) zanim poprzednia instancja z M3 zwolniła blokadę pojedynczej instancji, albo M3 jej nie zamknęło przed M4. To błąd kontroli, nie produktu; AC 2 nie ma więc dowodu. Wynik powtarzalny (2 z 2), nie przypadkowy.
 
 E2E verdict: fail
+
+### Attempt 2
+
+Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), 2026-11-24, przebiegi 19:17–19:28 (czas lokalny). HEAD `b8c12e436df1667d61d3c10a3995cef792a07fb6` (po poprawce kontroli z Dev #2). Publish `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`: exit 0. Przy starcie nie działał żaden proces `MediaStation`, `Moonlight` ani `sdl-app-standin`.
+
+Sonda hosta `Test-NetConnection alder -Port 47989`: 19:17:26 `TcpTestSucceeded=False` (ping False); 19:27:38 `TcpTestSucceeded=False` (ping False). Obie padły, więc M1 not applicable; żywe `quit` z prawdziwą sesją idzie do odbioru epiki na UM760. Gałęzie „quit działa na żywo, `stage: quit`" i „okno Połączenie przerwane" nie wystąpiły na żywo.
+
+| Scenariusz | Polecenie / akcja | Wynik | Dowód |
+|---|---|---|---|
+| M1 (AC 1): Zamknij żywej sesji z `quit` | `tools/check-moonlight-host.ps1` | not-applicable | „M1 not applicable: the host alder:47989 does not answer"; dwie sondy wyżej |
+| M2, M3 (regresja 10.4) | ten sam przebieg | pass | M2 `moonlightStartFailed windowTimeout`, M3 brak `moonlightExe`; Zamknij z `Failed` w kilka sekund; `m2-failed.png`, `m3-failed.png` |
+| M4 (AC 2): stand-in bez trybu | ten sam przebieg (exit 0, 19:18:11–19:21:21) | pass | `M4: quit to processExited 0.1 s, stage [quit], left []`; wcześniej padało na `instanceRejected`, teraz M4 startuje po `Stop-MediaStation` z M3 |
+| M5 (AC 3): `ignore-close` | ten sam przebieg | pass | `quit to processExited 35 s, stage [kill], left []`; `m5-closed.png` |
+| M6 (AC 4): `quit-fails` | ten sam przebieg | pass | `quit to processExited 30 s, stage [close], left []`; `m6-closed.png` |
+| AC 5: `settings.json` i `apps.json` bez zmian po M4–M6 | skrót SHA-256 w kontroli | pass | podsumowanie kontroli `problems: []`; zrzut `m4-closed.png` obejrzany: kafelek „Moonlight host check" w zakładce Game, bez plakietki „Zamykanie" |
+| M7 (AC 6): prawdziwy `Moonlight.exe quit <host nieistniejący>` | ten sam przebieg | pass (obserwacja) | `alive after 40 s`, drzewo `[17488]`, po 3 s okno `Qt6120QWindowIcon visible=True`, reszta niewidoczna; na koniec brak procesu |
+| Regresja 10.5 po zmianie stand-ina | `tools/check-moonlight-return.ps1 -StandIn -Cycles 2` | pass | exit 0, 2/2 cykle, `warnOrError=0`; `moonlight-return-20261124-182131` |
+| Bez przebiegu na żywo | rzucający i `null` start `quit`, `processKillTimedOut`, wyjście korzenia w trakcie stopu | not-applicable | gałęzie mają testy jednostkowe (4080/4080 u Dev) |
+
+Folder dowodów: `%LOCALAPPDATA%\MediaStation\logs\moonlight-host-evidence-20261124-181811` (`measurements.jsonl`, `m2`–`m6` PNG, `standin\standin-events.jsonl`). Po przebiegach nie został żaden proces `MediaStation`, `Moonlight` ani `sdl-app-standin`. Obserwacja M7 (widoczne okno Qt) jest już zapisana jako DW-307.
+
+E2E verdict: pass
