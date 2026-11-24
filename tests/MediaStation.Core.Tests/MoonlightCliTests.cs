@@ -256,4 +256,17 @@ public class MoonlightCliTests
         Assert.Null(WindowWait.FindWindow<string>(() => null, () => false, () => false, first.Sleep, () => first.Now, TimeSpan.FromSeconds(1)));
         Assert.Equal("w2", WindowWait.FindWindow(() => ++secondPolls == 2 ? "w2" : null, () => false, () => false, second.Sleep, () => second.Now, TimeSpan.FromSeconds(1)));
     }
+
+    /// <summary>Ticket 10.4: the window wait ends two seconds before the <c>Starting</c> deadline, within 1-20 s.</summary>
+    [Theory]
+    [InlineData(30, 20)]
+    [InlineData(22, 20)]
+    [InlineData(10, 8)]
+    [InlineData(3, 1)]
+    [InlineData(1, 1)]
+    [InlineData(600, 20)]
+    public void The_window_timeout_ends_before_the_starting_deadline_within_one_to_twenty_seconds(int startingTimeout, int expectedSeconds)
+    {
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), MoonlightCli.WindowTimeout(startingTimeout));
+    }
 }

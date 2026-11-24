@@ -532,6 +532,17 @@ public class CoreMessageContractTests
     }
 
     [Fact]
+    public void Client_not_found_command_failed_serializes_as_camel_case()
+    {
+        Event failed = new CommandFailed(9, ErrorCode.ClientNotFound);
+
+        var json = ContractJson.SerializeEnvelope(failed);
+
+        Assert.Equal("""{"v":1,"type":"commandFailed","payload":{"cmdId":9,"errorCode":"clientNotFound"}}""", json);
+        Assert.Equal(failed, ContractJson.DeserializeEnvelope<Event>(json));
+    }
+
+    [Fact]
     public void Schedule_timer_command_envelope_serializes_with_cmd_id_first_and_round_trips()
     {
         var due = new DateTimeOffset(2026, 10, 22, 12, 0, 30, TimeSpan.Zero);
@@ -1238,7 +1249,7 @@ public class CoreMessageContractTests
         AssertNamedEnum(
             schema["properties"]!["errorCode"],
             "ErrorCode",
-            ["unexpected", "portInUse", "profileInUse", "cdpUnavailable", "updateDownloadFailed", "updateChecksumMismatch", "windowNotFound", "foregroundDenied", "audioUnavailable"]);
+            ["unexpected", "portInUse", "profileInUse", "cdpUnavailable", "updateDownloadFailed", "updateChecksumMismatch", "windowNotFound", "foregroundDenied", "audioUnavailable", "clientNotFound"]);
     }
 
     [Fact]

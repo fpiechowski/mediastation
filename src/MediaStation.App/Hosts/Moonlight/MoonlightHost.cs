@@ -25,13 +25,15 @@ namespace MediaStation.App.Hosts.Moonlight;
 /// <see cref="ProcessExited"/> is sent at most once per started process (DW-58, the rule of <c>NativeAppHost</c>): a Stop after an exit the watcher
 /// already reported logs <c>exitAlreadyReported</c> and sends only <see cref="CommandCompleted"/>. The <c>adopted</c> flag goes to the
 /// <c>appWindowAttached</c> log entry, because the fact record is DW-191's.
+/// A start that cannot succeed ends in <see cref="CommandFailed"/> with <see cref="ErrorCode.ClientNotFound"/> (no client file) or
+/// <see cref="ErrorCode.WindowNotFound"/> (no stream window within the window timeout, which stays below the <c>Starting</c> deadline); the host
+/// logs the diagnostics as <c>moonlightStartFailed</c> at info, and the Orchestrator loop's <c>commandFailed</c> is the one warning of the attempt (ticket 10.4).
 /// </summary>
 internal sealed class MoonlightHost : IAppHostPort
 {
     /// <summary>Source of the host's log entries.</summary>
     public const string Src = "host";
 
-    private static readonly TimeSpan WindowTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan GracefulCloseTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan KillExitTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
@@ -49,6 +51,7 @@ internal sealed class MoonlightHost : IAppHostPort
     private readonly Func<long, bool> _postClose;
     private readonly Func<IReadOnlyList<string>> _clientLogLines;
     private readonly TimeProvider _time;
+    private readonly TimeSpan _windowTimeout;
     private readonly object _gate = new();
     private readonly Dictionary<string, Session> _sessions = new(StringComparer.Ordinal);
 
@@ -68,7 +71,8 @@ internal sealed class MoonlightHost : IAppHostPort
         Func<ProcessStartInfo, IBrowserProcess?> startProcess,
         Func<long, bool> postClose,
         Func<IReadOnlyList<string>> clientLogLines,
-        TimeProvider time)
+        TimeProvider time,
+        TimeSpan windowTimeout)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(post);
@@ -83,6 +87,7 @@ internal sealed class MoonlightHost : IAppHostPort
         ArgumentNullException.ThrowIfNull(postClose);
         ArgumentNullException.ThrowIfNull(clientLogLines);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(windowTimeout, TimeSpan.Zero);
 
         _log = log;
         _post = post;
@@ -97,6 +102,7 @@ internal sealed class MoonlightHost : IAppHostPort
         _postClose = postClose;
         _clientLogLines = clientLogLines;
         _time = time;
+        _windowTimeout = windowTimeout;
     }
 
     /// <summary>Starts the client and waits for the stream window in the background; the result comes back as an Event with the same <c>cmdId</c>.</summary>
@@ -104,9 +110,12 @@ internal sealed class MoonlightHost : IAppHostPort
     {
         ArgumentNullException.ThrowIfNull(command);
 
+        // The window timeout counts from here, where the command arrives, not from the process start: the thread-pool dispatch, the stop of
+        // a previous session and Process.Start come out of the same budget as the Starting deadline (ticket 10.4 review).
+        var received = _time.GetTimestamp();
         try
         {
-            _ = Task.Run(() => StartCoreAsync(command));
+            _ = Task.Run(() => StartCoreAsync(command, received));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -264,7 +273,7 @@ internal sealed class MoonlightHost : IAppHostPort
         }
     }
 
-    private async Task StartCoreAsync(StartApp command)
+    private async Task StartCoreAsync(StartApp command, long received)
     {
         try
         {
@@ -359,7 +368,15 @@ internal sealed class MoonlightHost : IAppHostPort
                 ["pid"] = started.Id,
             });
 
-            var window = session.Stopping ? null : WaitForWindow(session, started);
+            var window = session.Stopping ? null : WaitForWindow(session, started, received);
+
+            // The wait ends on the clock without a last look, so a window that came up during the final poll sleep (or a wait whose budget was
+            // used up before it began) would be killed as `windowTimeout`: one more search before the session is given up.
+            if (window is null && !session.Stopping && !started.HasExited)
+            {
+                window = FindWindow(started.Id);
+            }
+
             if (window is null || session.Stopping)
             {
                 // Only our own session is removed (by reference): a newer start may have written the next one already.
@@ -466,17 +483,19 @@ internal sealed class MoonlightHost : IAppHostPort
         });
     }
 
-    /// <summary>Waits for the stream window in the process tree; the process exiting or the session being stopped ends the wait at once.</summary>
-    private WindowInfo? WaitForWindow(Session session, IBrowserProcess process)
+    /// <summary>
+    /// Waits for the stream window in the process tree until <c>_windowTimeout</c> after <paramref name="received"/> (the arrival of the
+    /// <see cref="StartApp"/>); the process exiting or the session being stopped ends the wait at once.
+    /// </summary>
+    private WindowInfo? WaitForWindow(Session session, IBrowserProcess process, long received)
     {
-        var start = _time.GetTimestamp();
         return WindowWait.FindWindow(
             () => FindWindow(process.Id),
             () => process.HasExited,
             () => session.Stopping,
             () => Task.Delay(PollInterval, _time).GetAwaiter().GetResult(),
-            () => _time.GetElapsedTime(start),
-            WindowTimeout);
+            () => _time.GetElapsedTime(received),
+            _windowTimeout);
     }
 
     private WindowInfo? FindWindow(int rootPid) =>
@@ -574,8 +593,16 @@ internal sealed class MoonlightHost : IAppHostPort
             }
         }
 
-        _log.Warn(Src, "moonlightStartFailed", data);
-        _post(new CommandFailed(command.CmdId, reason is "windowTimeout" or "exitedBeforeWindow" ? ErrorCode.WindowNotFound : ErrorCode.Unexpected));
+        // Info, not warn: the Orchestrator loop logs the one `warn` of the attempt (`commandFailed {cmdId, errorCode}`), and this entry only carries
+        // the diagnostics (ticket 10.4, AD-10).
+        _log.Info(Src, "moonlightStartFailed", data);
+        var code = reason switch
+        {
+            "clientNotFound" => ErrorCode.ClientNotFound,
+            "windowTimeout" or "exitedBeforeWindow" => ErrorCode.WindowNotFound,
+            _ => ErrorCode.Unexpected,
+        };
+        _post(new CommandFailed(command.CmdId, code));
     }
 
     private void Fail(Command command, Exception ex)

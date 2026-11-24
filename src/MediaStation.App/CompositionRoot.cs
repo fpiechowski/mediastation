@@ -490,7 +490,8 @@ public static class CompositionRoot
             info => System.Diagnostics.Process.Start(info) is { } process ? new ProcessBrowserProcess(process) : null,
             WindowClose.Post,
             MoonlightCli.ReadClientLogLines,
-            time);
+            time,
+            MoonlightCli.WindowTimeout(config.Settings.StartingTimeout));
     }
 
     /// <summary>Host of <c>native</c> apps (ticket 10.1): <c>Process.Start</c> of the entry's <c>exe</c>, the window from the process tree, <c>WM_CLOSE</c> on stop.</summary>
