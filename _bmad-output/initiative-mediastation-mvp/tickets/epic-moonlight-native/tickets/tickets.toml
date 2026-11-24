@@ -138,13 +138,25 @@ risk = "medium"
 references = ["architecture-mediastation/architecture-mediastation.md, AD-5 (audio, reguła stanu docelowego), AD-10", "spec-mediastation/spec-mediastation.md, CAP-5", "tickets/epic-windows-audio/tickets/tickets.toml (kontrole audio na harnessie)"]
 
 [[entry]]
+id = 13
+type = "story"
+title = "Zamknij kończy prawdziwego klienta Moonlight przez quit bez czekania na limit 30 s (DW-309)"
+description = "Remediacja DW-309 (decyzja 2026-11-24 (auto), Sofia). Na prawdziwym kliencie (Moonlight 6.2.0, host `alder`) host odpowiada na `quit` 200 `cancel 1`, ale proces `quit` i klient `stream` żyją do limitu 30 s (`moonlightQuitTimedOut`), dopiero `WM_CLOSE` kończy sesję (`appStopped {stage: close}`); Zamknij działa, lecz zawsze trwa ok. 30 s ze znaczkiem „Zamykanie”, a krok M1 `tools/check-moonlight-host.ps1` jest czerwony (10.7 wyłączył go z werdyktu z nazwy, DW-309). Najpierw diagnoza z logiem prawdziwego klienta: czy po odpowiedzi hosta `quit` zostaje w pętli zdarzeń Qt (jak w DW-307), czy klient `stream` kończy się sam, i po jakim sygnale (zniknięcie okna `SDL_app`, koniec procesu `stream`) host może uznać stop za zrobiony. Potem poprawka w `MoonlightHost` (`StopSessionWithQuitAsync`, `StartQuit`): nie czekać na proces `quit` ponad to, co potrzebne, a po zniknięciu okna `SDL_app` albo po końcu klienta `stream` zakończyć drzewo `quit` po pidzie i ogłosić stop etapem `quit`, nie `close`; limit 30 s i zamknięcie `WM_CLOSE` zostają jako zabezpieczenie, gdy klient nie reaguje (AD-10). Gdy diagnoza pokaże, że klient `stream` naprawdę czeka na koniec `quit`, poprawka to skrócenie tego czekania (zabicie `quit` po odpowiedzi hosta), nie zmiana protokołu. DW-307 (okno Qt procesu `quit`) wchodzi w zakres tylko tyle, ile trzeba, by shell był na wierzchu po Zamknij. DW-308 poza zakresem."
+verify = "`dotnet test` przechodzi z testami na stand-inie: `quit`, który nie kończy się po zniknięciu okna `SDL_app` i końcu klienta `stream`, jest kończony po pidzie bez czekania na limit i stop idzie etapem `quit`; `quit`, przy którym klient nie znika, nadal kończy się po 30 s etapem `close`. Na bieżącej maszynie z hostem `alder`, gdy odpowiada: `tools/check-moonlight-host.ps1` ma M1 zielone (Zamknij daje w logu `quit` i jedno `processExited` w czasie krótszym niż 30 s, shell na wierzchu 2 s po Zamknij) i M10 (sesja adoptowana) tak samo; przy nieodpowiadającym hoście ta część jest best-effort, a test na stand-inie i log z diagnozą w planie zostają dowodem."
+covers = ["CAP-10"]
+after = [6, 7]
+hitl = false
+risk = "medium"
+references = ["deferred-work.md, DW-309 i DW-307", "architecture-mediastation/architecture-mediastation.md, AD-10"]
+
+[[entry]]
 id = 12
 type = "story"
 title = "Refactor sweep"
 description = "Zamyka epikę: sprzątanie bez nowego zakresu. Zakres ustala się na starcie z planów i znalezisk przeglądów, które epika odłożyła (Notes epiki, `deferred-work.md`, wpisy z właścicielem `epic-moonlight-native`): usunięcie zdublowanego kodu wyboru okna procesu między `Hosts/Native`, `Hosts/Moonlight` i `Hosts/DevHarness`, wspólny helper uruchamiania i zamykania drzewa procesów, martwy kod harnessu Moonlighta po wejściu hosta produkcyjnego, nazwy i komentarze. Zakres wypchnięty z innego wpisu to nowy wpis, nie ten."
 verify = "`dotnet build` i `dotnet test` przechodzą bez zmiany zachowania, a kontrole `tools/check-moonlight-return.ps1` i `tools/check-audio-tiles.ps1` dają ten sam werdykt co przed sweepem na bieżącej maszynie."
 covers = ["CAP-10"]
-after = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+after = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13]
 hitl = false
 risk = "low"
 references = ["deferred-work.md, wpisy z właścicielem epic-moonlight-native"]
