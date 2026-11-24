@@ -482,3 +482,34 @@ Status: built.
 **Weryfikacja (UM760).** `dotnet build` 0 ostrzeżeń, 0 błędów; `dotnet test` 4067 z 4067 (DW-301 nie wystąpił); `dotnet build tools/sdl-app-standin/sdl-app-standin.csproj -c Release` 0/0; `check-moonlight-return.ps1 -SelfTest` exit 0 w `powershell` i `pwsh` (85 wierszy w `pwsh`); `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu edycjach; AC 4 exit 2 `Sunshine not reachable`; sonda K1 wynik (a). Nie uruchomiono przebiegów na żywo (host, `-StandIn`, `check-home-s10.ps1 -InjectHome`, `check-native-tracer.ps1`): to etap E2E.
 
 **Pozostałe ryzyka.** (1) `SW_MINIMIZE` w prawdziwym kliencie Moonlight (fullscreen SDL) może inaczej oddać foreground niż stand-in; G2 to zgłosi (`unlock=alt`/`direct`/`attach` zamiast `handoff`), a decyzja K2 należy do Ticket lead po E2E. (2) Przekazanie niezużyte (minimalizacja bez `ShowShell`) może raz opóźnić następny `ShowShell` o ≤ 500 ms w trybie `web`. (3) `check-home-s10.ps1` i `check-native-tracer.ps1` mogą pokazać `unlock=handoff` w miejscach, gdzie wcześniej było `direct` (Design Notes): zmiana tylko w logu.
+### Podejście 4
+
+Podejścia 1–3 skrótowo: 1 (`e86bc8a`) fail, 31 klawiszy w stand-inie; 2 (`60948a4`) pass dzięki tolerancji Alt; 3 (`cb5e060`) fail, Alt ×15 na Home (`unlock=alt` ×32, `attach` 0). Re-drive #2 wdrożył K1 (przekazanie foreground przez `SW_MINIMIZE`, `unlock=handoff`, bramka G1–G3).
+
+Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), HEAD `e72d73379d033e62af458a2379f683ee359bc5e7`, 2026-11-24, 18:01–18:15 (czas lokalny; `run.log` i logi aplikacji w UTC, godzinę wcześniej).
+
+Sondy hosta `alder:47989` (`Test-NetConnection`, 100.125.156.59): **18:01:31 → `TcpTestSucceeded False`**; **18:11:47 → `TcpTestSucceeded False`** (10 min 16 s później). Obie zawiodły, więc ścieżka `-StandIn`. Przebieg na prawdziwym hoście (AC 2) w tym etapie się nie wydarzył: prawdziwy klient Moonlight, log klienta, RTSP, klatki i `sessions >= 1` nie były sprawdzone.
+
+| # | Scenariusz | Polecenie | Wynik | Dowód |
+|---|-----------|-----------|-------|-------|
+| 1 | Publikacja z HEAD | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` (18:02) | pass (exit 0) | `...\publish\` |
+| 2 | `dotnet test` | `dotnet test` (18:02–18:03) | pass (exit 0) | 4067 z 4067, 0 niepowodzeń; DW-301 nie wystąpił |
+| 3 | `-SelfTest` kontroli | `check-moonlight-return.ps1 -SelfTest` w `powershell` 5.1 i `pwsh` | pass (exit 0 w obu) | „All self-test cases passed.” |
+| 4 | AC 4: host nieosiągalny, bez `-StandIn` | `check-moonlight-return.ps1 -MoonlightHost mediastation-no-such-host.invalid` (18:02) | pass: exit 2 | `VERDICT could not run: Sunshine not reachable: mediastation-no-such-host.invalid:47989` |
+| 5 | AC 5: regresja Home S10 | `check-home-s10.ps1 -InjectHome` (18:03:42–18:04:09) | pass (exit 0): shell-hung 4/4, shell-top 4/4 | `OK (shell-hung only; edge, moonlight, desktop not run: DW-75)`; `windowCommand` z okna przebiegu: `ShowShell unlock=handoff` ×8, zero `alt` |
+| 5a | Home S10 nad `edge`, `moonlight`, `desktop` | — | not-applicable | czeka na fizyczny Home człowieka; `-InjectHome` nad obcym oknem odrzuca bramka AD-8 (DW-75); odbiór na UM760 |
+| 6 | AC 5: Home nad `native` | `check-native-tracer.ps1` (18:04:21–18:04:39) | pass (exit 0): N1–N4 | `native-tracer-evidence-20261124-170421`; `MinimizeWindow show=minimize` ×2, `ShowShell unlock=handoff` ×2, `ActivateWindow unlock=direct` ×2, zero `alt` |
+| 7 | AC 3 / bramka G1–G3: 16 cykli Home/OK/Back ze stand-inem | `check-moonlight-return.ps1 -StandIn` (18:12:22–18:14:40) | **pass** (exit 0, `OK: 16/16 cycles`) | `%LOCALAPPDATA%\MediaStation\logs\moonlight-return-20261124-171222\` (`run.log`, `standin\standin-events.jsonl`) |
+| 7a | **G1**: klawisze w stand-inie | analiza `standin-events.jsonl` | pass | `key`: 16 × vk 27 i nic więcej (zero vk 18); `start` 1 (`stream mediastation-standin.invalid Desktop --display-mode borderless --mute-on-focus-loss`), `close` 1; w każdym cyklu Home `standInKeys+0`, w każdym Back `standInKeys+1` |
+| 7b | **G2**: Home | wpisy `windowCommand` z okna przebiegu | pass | `MinimizeWindow show=minimize` ×16; `ShowShell unlock=handoff` ×17 (16 Home + 1 przy starcie lub zamknięciu); `direct`/`attach`/`alt` = 0; w wierszach cykli `show=minimize unlock=handoff` 16/16 |
+| 7c | **G3**: powrót | j.w. | pass | `ActivateWindow unlock=direct` ×17, zero `alt`; kontrola: `shell already on top, no Set-FrontWindow` w 16 cyklach, więc Alt kontroli nie poprzedza OK |
+| 7d | Home: `audioRuleApplied muted:true`, `IsIconic`, shell na wierzchu; powrót: `muted:false`, to samo `hwnd` 0xE60174 na wierzchu; Back: `backPolicyApplied key vk 27` + `keyInjection`, to samo `hwnd`, bez zmiany stanu | j.w. | pass 16/16 | `cycle N: Home -> logged=True IsIconic=True ... shellOnTop=True`, `OK -> ... foreground=0xE60174 (stream 0xE60174)`, `Back -> logged=True IsIconic=False foreground=0xE60174 standInKeys+1` |
+| 7e | Log: `appLaunch`=1, `appWindowAttached`=1, `processExited`=0, `warn`/`error`=0; drugi kafelek bez zmian | j.w. | pass | `log: appWindowAttached=1 processExited=0 warnOrError=0 entries=348` |
+| 8 | Zrzut `cycle1-home.png` | obejrzany | pass | `...\moonlight-return-20261124-171222\cycle1-home.png`: kafelek „Return” z plakietką „Wyciszony” i podpisem „W tle · wyciszony”, „Other host” bez stanu |
+| 9 | Pliki po przebiegu | stan przed i po | pass | `settings.json` i `apps.json` nie istniały przed ani po; brak `*.restore-bak`; brak procesów `MediaStation`, `sdl-app-standin`, `Moonlight`, `notepad` |
+
+**Wartości `show` i `unlock`, które wystąpiły** (wpisy `windowCommand` z okien czasowych przebiegów): stand-in: `MinimizeWindow show=minimize` ×16, `ShowShell unlock=handoff` ×17, `ActivateWindow unlock=direct` ×17, `alt` ×0, `attach` ×0; Home S10: `ShowShell unlock=handoff` ×8; native-tracer: `MinimizeWindow show=minimize` ×2, `ShowShell handoff` ×2, `ActivateWindow direct` ×2. Gałąź, która w tym etapie wystąpiła na żywo: `handoff` przy `show=minimize`. Nie wystąpiły: rezerwa łańcucha (`attach`, `alt`) i `minimizeNoActivate`.
+
+**Gałęzie bez przebiegu na żywo (n/a):** prawdziwy host i klient Moonlight (AC 2; host nie odpowiadał w obu sondach, 18:01:31 i 18:11:47), więc zachowanie `SW_MINIMIZE` na prawdziwym oknie SDL klienta nie było sprawdzone, tylko na stand-inie; kilka monitorów i TV (jeden monitor 3840×2160, `info: several monitors not applicable: 1 monitor; TV is in the UM760 acceptance`, DW-40 best-effort); słyszalny dźwięk gry i sesje audio (stand-in bez audio; dowodem `audioRuleApplied`); klawisz w prawdziwym kliencie (klient nie loguje klawiszy); Home z pada (`GamepadPolicyTests`); Home S10 nad obcymi oknami (5a).
+
+E2E verdict: pass
