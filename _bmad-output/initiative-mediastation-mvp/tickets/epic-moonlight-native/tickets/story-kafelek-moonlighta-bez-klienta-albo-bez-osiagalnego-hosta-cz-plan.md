@@ -3,7 +3,7 @@ title: 'Kafelek Moonlighta bez klienta albo bez osiągalnego hosta: czytelny sta
 type: 'bugfix'
 ticket: '4'
 created: '2026-11-24'
-status: 'built'
+status: done
 baseline_revision: 'baba5714875b71034b48fd38720001adb060ecec'
 route: 'full'
 route_source: 'pinned'
