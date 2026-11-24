@@ -745,6 +745,71 @@ public class ConfigValidationTests
         Assert.Equal("exe nie może być pusty", error.Reason);
     }
 
+    /// <summary>F18 for <c>moonlight</c> (ticket 10.3): an empty or whitespace-only <c>host</c> or <c>app</c> is a config error with the field's own path.</summary>
+    [Theory]
+    [InlineData("host", "", "host nie może być pusty")]
+    [InlineData("host", "   ", "host nie może być pusty")]
+    [InlineData("app", "", "app nie może być pusty")]
+    [InlineData("app", "   ", "app nie może być pusty")]
+    public void Moonlight_host_and_app_empty_or_whitespace_are_rejected(string field, string value, string reason)
+    {
+        var host = field == "host" ? value : "alder";
+        var app = field == "app" ? value : "Desktop";
+
+        var error = SingleError(apps: AppsJson(
+            $$"""{ "type": "moonlight", "id": "pc", "category": "game", "title": "P", "icon": "i", "host": "{{host}}", "app": "{{app}}" }"""));
+
+        Assert.Equal($"$.apps[0].{field}", error.Path);
+        Assert.Equal(reason, error.Reason);
+    }
+
+    [Fact]
+    public void Moonlight_with_both_host_and_app_empty_reports_both_in_document_order()
+    {
+        var result = Validate(apps: AppsJson(
+            """{ "type": "moonlight", "id": "pc", "category": "game", "title": "P", "icon": "i", "host": " ", "app": "" }"""));
+
+        Assert.Equal(
+            [("$.apps[0].host", "host nie może być pusty"), ("$.apps[0].app", "app nie może być pusty")],
+            result.Errors.Select(e => (e.Path, e.Reason)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void Settings_moonlight_exe_empty_or_whitespace_is_rejected(string value)
+    {
+        var error = SingleError(settings: $$"""{ "moonlightExe": "{{value}}" }""");
+
+        Assert.Equal(new ConfigError(SettingsJson, "$.moonlightExe", "moonlightExe nie może być pusty"), error);
+    }
+
+    [Theory]
+    [InlineData("Moonlight.exe")]
+    [InlineData(@"Moonlight Game Streaming\\Moonlight.exe")]
+    [InlineData("C:Moonlight.exe")]
+    [InlineData(@"\\Moonlight.exe")]
+    [InlineData("/Moonlight.exe")]
+    public void Settings_moonlight_exe_must_be_a_full_path(string value)
+    {
+        var error = SingleError(settings: $$"""{ "moonlightExe": "{{value}}" }""");
+
+        Assert.Equal(new ConfigError(SettingsJson, "$.moonlightExe", "moonlightExe musi być pełną ścieżką do Moonlight.exe"), error);
+    }
+
+    [Theory]
+    [InlineData("{}", null)]
+    [InlineData("""{ "moonlightExe": null }""", null)]
+    [InlineData("""{ "moonlightExe": "C:\\x\\Moonlight.exe" }""", @"C:\x\Moonlight.exe")]
+    [InlineData("""{ "moonlightExe": "D:/Games/Moonlight.exe" }""", "D:/Games/Moonlight.exe")]
+    [InlineData("""{ "moonlightExe": "\\\\nas\\share\\Moonlight.exe" }""", @"\\nas\share\Moonlight.exe")]
+    public void Settings_moonlight_exe_absent_null_or_a_full_path_passes(string settings, string? expected)
+    {
+        var config = Loaded(settings: settings);
+
+        Assert.Equal(expected, config.Settings.MoonlightExe);
+    }
+
     [Fact]
     public void Native_exe_with_a_value_passes_and_a_second_native_entry_reports_its_own_path()
     {
@@ -1480,7 +1545,7 @@ public class ConfigValidationTests
         Assert.Null(schema["required"]);
         Assert.False(schema["additionalProperties"]!.GetValue<bool>());
         Assert.Equal(
-            ["ratingPendingDays", "startingTimeout", "stoppingTimeout", "cdpConnectTimeout", "cdpReconnectTimeout", "foregroundSettleMs", "pauseConfirmMs", "windowResultTimeout", "update"],
+            ["ratingPendingDays", "startingTimeout", "stoppingTimeout", "cdpConnectTimeout", "cdpReconnectTimeout", "foregroundSettleMs", "pauseConfirmMs", "windowResultTimeout", "moonlightExe", "update"],
             schema["properties"]!.AsObject().Select(p => p.Key));
         Assert.Equal("integer", schema["properties"]!["startingTimeout"]!["type"]!.GetValue<string>());
         Assert.Equal("integer", schema["properties"]!["stoppingTimeout"]!["type"]!.GetValue<string>());

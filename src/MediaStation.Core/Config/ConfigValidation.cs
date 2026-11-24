@@ -219,6 +219,9 @@ public static class ConfigValidation
     private static readonly Regex VirtualKey = new(@"^0x[0-9A-Fa-f]{2}\z", RegexOptions.CultureInvariant);
     private static readonly Regex GitHubRepo = new(@"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant);
 
+    // A drive path (`C:\x`, `C:/x`) or a UNC path (`\\server\share`). Core does not use System.IO.Path (AD-3), so `moonlightExe` is checked by shape.
+    private static readonly Regex FullyQualifiedWindowsPath = new(@"^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/])", RegexOptions.CultureInvariant);
+
     // Core nie używa System.IO.Path (AD-3), więc lista znaków niedozwolonych w nazwie pliku Windows jest jawna.
     private static readonly char[] InvalidIconChars =
         [.. "/\\:*?\"<>|", .. Enumerable.Range(0, 32).Select(static c => (char)c)];
@@ -297,6 +300,17 @@ public static class ConfigValidation
                     break;
 
                 case MoonlightApp moonlight:
+                    // F18 for `moonlight` (ticket 10.3): an empty or whitespace `host` or `app` is a config error, not a start that fails.
+                    if (string.IsNullOrWhiteSpace(moonlight.Host))
+                    {
+                        errors.Add(JsonErrorPath.Property(entryPath, "host"), "host nie może być pusty");
+                    }
+
+                    if (string.IsNullOrWhiteSpace(moonlight.App))
+                    {
+                        errors.Add(JsonErrorPath.Property(entryPath, "app"), "app nie może być pusty");
+                    }
+
                     CheckBack(moonlight.Back, entryPath, errors);
                     break;
 
@@ -579,6 +593,19 @@ public static class ConfigValidation
             errors.Add(
                 JsonErrorPath.Property("$", "cdpConnectTimeout"),
                 $"musi być mniejsze niż startingTimeout ({settings.StartingTimeout})");
+        }
+
+        if (settings.MoonlightExe is { } moonlightExe)
+        {
+            var moonlightExePath = JsonErrorPath.Property("$", "moonlightExe");
+            if (string.IsNullOrWhiteSpace(moonlightExe))
+            {
+                errors.Add(moonlightExePath, "moonlightExe nie może być pusty");
+            }
+            else if (!FullyQualifiedWindowsPath.IsMatch(moonlightExe))
+            {
+                errors.Add(moonlightExePath, "moonlightExe musi być pełną ścieżką do Moonlight.exe");
+            }
         }
 
         if (!GitHubRepo.IsMatch(settings.Update.Repo))

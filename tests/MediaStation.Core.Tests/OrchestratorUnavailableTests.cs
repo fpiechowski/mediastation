@@ -9,8 +9,11 @@ namespace MediaStation.Core.Tests;
 /// <summary>An app type with no host ends in <c>Unavailable</c> with no commands and no failure (AD-10, ticket 8.17).</summary>
 public class OrchestratorUnavailableTests
 {
-    private static (CoreOrchestrator Orchestrator, ShellSnapshot Started) StartedWithHostSet(string? harnessValue = null) =>
-        StartedWithHosts(WebMoonlightAndNative(), HostSelection.HostedTypes(harnessValue));
+    /// <summary>Production hosts every type, so the AD-10 net is exercised with an explicit set that leaves <c>moonlight</c> without a host.</summary>
+    private static readonly IReadOnlySet<AppType> WebAndNative = new HashSet<AppType> { AppType.Web, AppType.Native };
+
+    private static (CoreOrchestrator Orchestrator, ShellSnapshot Started) StartedWithHostSet(IReadOnlySet<AppType>? hosted = null) =>
+        StartedWithHosts(WebMoonlightAndNative(), hosted ?? WebAndNative);
 
     [Fact]
     public void Launch_of_a_type_without_a_host_ends_in_unavailable_with_no_commands()
@@ -110,9 +113,9 @@ public class OrchestratorUnavailableTests
     }
 
     [Fact]
-    public void Launch_of_moonlight_with_the_harness_starts_normally()
+    public void Launch_of_moonlight_with_the_production_hosted_set_starts_normally()
     {
-        var (orchestrator, _) = StartedWithHostSet("1");
+        var (orchestrator, _) = StartedWithHostSet(HostSelection.HostedTypes());
 
         var result = orchestrator.Handle(new LaunchApp("moonlight-pc"));
 
@@ -121,13 +124,13 @@ public class OrchestratorUnavailableTests
         Assert.Equal(AppLifecycleState.Starting, StateOf(Assert.IsType<ShellSnapshot>(result.Snapshot), "moonlight-pc"));
     }
 
-    /// <summary>Ticket 10.1: native has a host without the harness, so its tile starts instead of ending in <c>Unavailable</c>.</summary>
+    /// <summary>Ticket 10.1: native has a host, so its tile starts instead of ending in <c>Unavailable</c>, with either hosted set.</summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData("1")]
-    public void Launch_of_a_native_app_sends_start_app_and_enters_starting(string? harnessValue)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Launch_of_a_native_app_sends_start_app_and_enters_starting(bool production)
     {
-        var (orchestrator, _) = StartedWithHostSet(harnessValue);
+        var (orchestrator, _) = StartedWithHostSet(production ? HostSelection.HostedTypes() : null);
 
         var result = orchestrator.Handle(new LaunchApp("plex"));
 
@@ -136,7 +139,7 @@ public class OrchestratorUnavailableTests
     }
 
     [Fact]
-    public void Launch_of_web_starts_normally_without_the_harness()
+    public void Launch_of_web_starts_normally()
     {
         var (orchestrator, _) = StartedWithHostSet();
 

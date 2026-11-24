@@ -31,6 +31,12 @@ public sealed record Settings
     /// <summary>Czas czekania oceny foreground na wyniki komend okiennych, zanim zostaną uznane za zgubione, w sekundach (AD-15).</summary>
     public int WindowResultTimeout { get; init; } = 5;
 
+    /// <summary>
+    /// Full path of <c>Moonlight.exe</c> (AD-11, ticket 10.3); <c>null</c> or absent means the default installation under
+    /// <c>%ProgramFiles%\Moonlight Game Streaming</c>. The file's existence is checked by the host at start, not by validation (AD-3).
+    /// </summary>
+    public string? MoonlightExe { get; init; }
+
     public UpdateSettings Update { get; init; } = new();
 }
 

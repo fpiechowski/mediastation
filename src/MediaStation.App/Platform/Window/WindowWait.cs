@@ -2,7 +2,7 @@ using System;
 
 namespace MediaStation.App.Platform.Window;
 
-/// <summary>Pętla oczekiwania na okno aplikacji (dev harness, host natywny) z wstrzykiwanymi zależnościami (czas, uśpienie, stan procesu).</summary>
+/// <summary>Pętla oczekiwania na okno aplikacji (host Moonlighta, host natywny) z wstrzykiwanymi zależnościami (czas, uśpienie, stan procesu).</summary>
 internal static class WindowWait
 {
     /// <summary>

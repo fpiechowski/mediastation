@@ -40,7 +40,7 @@ internal static class WindowTreePicker
 
     /// <summary>
     /// Main window of the process tree rooted at <paramref name="rootPid"/>: <see cref="Descendants"/> followed by
-    /// <see cref="Pick"/>. The one helper shared by the browser, dev harness and native hosts.
+    /// <see cref="Pick"/>. The one helper shared by the browser, Moonlight and native hosts.
     /// </summary>
     public static WindowInfo? FindInTree(
         IEnumerable<WindowInfo> candidates,

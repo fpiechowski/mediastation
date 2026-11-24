@@ -81,8 +81,8 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserVersion.cs" Link="App\BrowserVersion.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserPreflight.cs" Link="App\BrowserPreflight.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\HostSelection.cs" Link="App\HostSelection.cs" />
-    <Compile Include="..\..\src\MediaStation.App\Hosts\DevHarness\DevHarnessHostPort.cs" Link="App\DevHarnessHostPort.cs" />
-    <Compile Include="..\..\src\MediaStation.App\Hosts\DevHarness\HarnessMoonlight.cs" Link="App\HarnessMoonlight.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Moonlight\MoonlightHost.cs" Link="App\MoonlightHost.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Moonlight\MoonlightCli.cs" Link="App\MoonlightCli.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowWait.cs" Link="App\WindowWait.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Native\NativeAppHost.cs" Link="App\NativeAppHost.cs" />
     <Compile Include="..\..\src\MediaStation.App\Smoke\SmokeMode.cs" Link="App\SmokeMode.cs" />

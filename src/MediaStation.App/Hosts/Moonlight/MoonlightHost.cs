@@ -1,0 +1,603 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using MediaStation.App.Hosts.Browser;
+using MediaStation.App.Platform.Window;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Logging;
+using MediaStation.Core.Ports;
+
+namespace MediaStation.App.Hosts.Moonlight;
+
+/// <summary>
+/// Production host of <c>moonlight</c> apps (AD-4, AD-5, AD-11, ticket 10.3; it replaces the dev harness): starts
+/// <c>Moonlight.exe stream &lt;host&gt; &lt;app&gt; --display-mode borderless --mute-on-focus-loss</c> from the entry, finds the stream window
+/// (class <see cref="MoonlightCli.StreamWindowClass"/>) in the process tree and reports <see cref="AppWindowAttached"/>, and on
+/// <see cref="StopApp"/> posts <c>WM_CLOSE</c> to that window, kills the tree after a grace period and reports <see cref="ProcessExited"/>.
+/// The Qt connection window that shows first is not the app window (DW-47, bug 5.8), so the class is explicit. It never switches the monitor mode (S11).
+/// <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (the stream has no page); <see cref="ProbeExisting"/> re-reports the
+/// own live window and stays silent without one (adopting a live client is ticket 10.7). The host reports facts and never raises a window itself
+/// (AD-14, AD-15). Work runs on background tasks, so the port methods do not block the Orchestrator loop, and no exception crosses the port (AD-4).
+/// <see cref="ProcessExited"/> is sent at most once per started process (DW-58, the rule of <c>NativeAppHost</c>): a Stop after an exit the watcher
+/// already reported logs <c>exitAlreadyReported</c> and sends only <see cref="CommandCompleted"/>. The <c>adopted</c> flag goes to the
+/// <c>appWindowAttached</c> log entry, because the fact record is DW-191's.
+/// </summary>
+internal sealed class MoonlightHost : IAppHostPort
+{
+    /// <summary>Source of the host's log entries.</summary>
+    public const string Src = "host";
+
+    private static readonly TimeSpan WindowTimeout = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan GracefulCloseTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan KillExitTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
+
+    private readonly ILog _log;
+    private readonly Action<IOrchestratorMessage> _post;
+    private readonly IReadOnlyDictionary<string, MoonlightApp> _apps;
+    private readonly IWindowApi _windows;
+    private readonly Func<IReadOnlyList<KeyValuePair<int, int>>> _processParents;
+    private readonly Func<string?> _configuredExe;
+    private readonly string _programFiles;
+    private readonly Func<string, bool> _fileExists;
+    private readonly Func<IEnumerable<string>> _environmentNames;
+    private readonly Func<ProcessStartInfo, IBrowserProcess?> _startProcess;
+    private readonly Func<long, bool> _postClose;
+    private readonly Func<IReadOnlyList<string>> _clientLogLines;
+    private readonly TimeProvider _time;
+    private readonly object _gate = new();
+    private readonly Dictionary<string, Session> _sessions = new(StringComparer.Ordinal);
+
+    /// <summary>Apps whose exit the watcher reported and that got neither a Stop nor a new session since; under <see cref="_gate"/>.</summary>
+    private readonly HashSet<string> _exitsReported = new(StringComparer.Ordinal);
+
+    internal MoonlightHost(
+        ILog log,
+        Action<IOrchestratorMessage> post,
+        IReadOnlyDictionary<string, MoonlightApp> apps,
+        IWindowApi windows,
+        Func<IReadOnlyList<KeyValuePair<int, int>>> processParents,
+        Func<string?> configuredExe,
+        string programFiles,
+        Func<string, bool> fileExists,
+        Func<IEnumerable<string>> environmentNames,
+        Func<ProcessStartInfo, IBrowserProcess?> startProcess,
+        Func<long, bool> postClose,
+        Func<IReadOnlyList<string>> clientLogLines,
+        TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(apps);
+        ArgumentNullException.ThrowIfNull(windows);
+        ArgumentNullException.ThrowIfNull(processParents);
+        ArgumentNullException.ThrowIfNull(configuredExe);
+        ArgumentException.ThrowIfNullOrWhiteSpace(programFiles);
+        ArgumentNullException.ThrowIfNull(fileExists);
+        ArgumentNullException.ThrowIfNull(environmentNames);
+        ArgumentNullException.ThrowIfNull(startProcess);
+        ArgumentNullException.ThrowIfNull(postClose);
+        ArgumentNullException.ThrowIfNull(clientLogLines);
+        ArgumentNullException.ThrowIfNull(time);
+
+        _log = log;
+        _post = post;
+        _apps = apps;
+        _windows = windows;
+        _processParents = processParents;
+        _configuredExe = configuredExe;
+        _programFiles = programFiles;
+        _fileExists = fileExists;
+        _environmentNames = environmentNames;
+        _startProcess = startProcess;
+        _postClose = postClose;
+        _clientLogLines = clientLogLines;
+        _time = time;
+    }
+
+    /// <summary>Starts the client and waits for the stream window in the background; the result comes back as an Event with the same <c>cmdId</c>.</summary>
+    public void Start(StartApp command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        try
+        {
+            _ = Task.Run(() => StartCoreAsync(command));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Fail(command, ex);
+        }
+    }
+
+    /// <summary>
+    /// Closes the stream in the background (<c>WM_CLOSE</c>, then the process tree) and confirms with <see cref="CommandCompleted"/>, preceded by
+    /// <see cref="ProcessExited"/> unless the watcher reported that exit already; no session is success too (nothing to close).
+    /// </summary>
+    public void Stop(StopApp command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        try
+        {
+            _ = Task.Run(() => StopCoreAsync(command));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Fail(command, ex);
+        }
+    }
+
+    /// <summary>
+    /// Re-reports the window of the own live session and stays silent without one (adopting a live client is ticket 10.7). The search is slow,
+    /// so it runs off the Orchestrator loop.
+    /// </summary>
+    public void Probe(ProbeExisting command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        try
+        {
+            _ = Task.Run(() => ProbeCore(command));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "moonlightProbeFailed", ex, new Dictionary<string, object?> { ["appId"] = command.AppId });
+        }
+    }
+
+    /// <summary>A stream has no session to renew: silence is the right answer.</summary>
+    public void Renew(RenewSession command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
+    /// <summary>A stream has no page and the Orchestrator sends this command to <c>web</c> apps only: it stays silent like <see cref="Renew"/>.</summary>
+    public void SendAction(SendPageAction command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
+    /// <summary>A stream has no page and the Orchestrator sends this command to <c>web</c> apps only: it stays silent like <see cref="Renew"/>.</summary>
+    public void SendBack(SendPageBack command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
+    /// <summary>A stream has no page and the Orchestrator sends this command to <c>web</c> apps only: it stays silent like <see cref="Renew"/>.</summary>
+    public void SendPause(SendPagePause command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
+    /// <summary>A stream has no page: it stays silent like <see cref="Renew"/>, and <see cref="StopApp"/> gets its deadline in the Orchestrator.</summary>
+    public void SendPrepareClose(SendPagePrepareClose command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
+    /// <summary>A stream has no page and the Orchestrator sends this command to <c>web</c> apps only: it stays silent like <see cref="Renew"/>.</summary>
+    public void SendOsk(SendPageOsk command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
+    private async Task StopCoreAsync(StopApp command)
+    {
+        try
+        {
+            Session? session;
+            bool exitReported;
+            lock (_gate)
+            {
+                _sessions.Remove(command.AppId, out session);
+                exitReported = _exitsReported.Remove(command.AppId);
+            }
+
+            if (session is not null)
+            {
+                var graceful = await StopSessionAsync(session).ConfigureAwait(false);
+                _log.Info(Src, "appStopped", new Dictionary<string, object?>
+                {
+                    ["appId"] = command.AppId,
+                    ["cmdId"] = command.CmdId,
+                    ["graceful"] = graceful,
+                });
+            }
+
+            // DW-58: the watcher sets the flag and sends the fact in one section under `_gate`, and after `Stopping` it stays silent. A flag seen
+            // here means the fact is already queued before CommandCompleted; no flag means we send it only here.
+            lock (_gate)
+            {
+                exitReported |= session?.ExitReported == true;
+                if (exitReported)
+                {
+                    _log.Info(Src, "exitAlreadyReported", new Dictionary<string, object?>
+                    {
+                        ["appId"] = command.AppId,
+                        ["cmdId"] = command.CmdId,
+                    });
+                }
+                else
+                {
+                    _log.Info(Src, "processExited", new Dictionary<string, object?>
+                    {
+                        ["appId"] = command.AppId,
+                        ["cause"] = "stop",
+                    });
+                    _post(new ProcessExited(command.AppId));
+                }
+            }
+
+            _post(new CommandCompleted(command.CmdId));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Fail(command, ex);
+        }
+    }
+
+    private void ProbeCore(ProbeExisting command)
+    {
+        try
+        {
+            Session? session;
+            lock (_gate)
+            {
+                _sessions.TryGetValue(command.AppId, out session);
+            }
+
+            // Own session: either still starting (Process not set yet, and Start reports the window itself) or alive. Without a session
+            // there is nothing to attach: adopting a live client is ticket 10.7.
+            if (session?.Process is { } own && !own.HasExited && FindWindow(own.Id) is { } ownWindow)
+            {
+                _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id));
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "moonlightProbeFailed", ex, new Dictionary<string, object?> { ["appId"] = command.AppId });
+        }
+    }
+
+    private async Task StartCoreAsync(StartApp command)
+    {
+        try
+        {
+            if (!_apps.TryGetValue(command.AppId, out var app))
+            {
+                FailWith(command, "unknownApp");
+                return;
+            }
+
+            var configured = _configuredExe();
+            if (MoonlightCli.ResolveExecutable(configured, _programFiles, _fileExists) is not { } exe)
+            {
+                FailWith(command, "clientNotFound", new Dictionary<string, object?>
+                {
+                    ["path"] = configured ?? MoonlightCli.DefaultExecutable(_programFiles),
+                });
+                return;
+            }
+
+            var launch = MoonlightCli.BuildLaunch(exe, app.Host, app.App, _environmentNames());
+
+            // The session is registered before the process starts, so a Stop from the gap is not lost; a second start of the same app
+            // first closes the previous session instead of orphaning it.
+            var session = new Session();
+            Session? previous;
+            lock (_gate)
+            {
+                _sessions.Remove(app.Id, out previous);
+
+                // In the same section as the removal: the old process exiting after this point must not send ProcessExited during the new
+                // `Starting`, because the Orchestrator would go to `Failed`.
+                if (previous is not null)
+                {
+                    previous.Stopping = true;
+                    previous.StopRequested = true;
+                }
+
+                // A new session process: an old exit report must not silence its ProcessExited.
+                _exitsReported.Remove(app.Id);
+                _sessions[app.Id] = session;
+            }
+
+            if (previous is not null)
+            {
+                await StopSessionAsync(previous).ConfigureAwait(false);
+            }
+
+            var info = new ProcessStartInfo(exe) { UseShellExecute = false };
+            foreach (var arg in launch.Args)
+            {
+                info.ArgumentList.Add(arg);
+            }
+
+            MoonlightCli.Apply(info, launch);
+
+            IBrowserProcess? started = null;
+            string? startError = null;
+            try
+            {
+                started = _startProcess(info);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                startError = ex.Message;
+            }
+            finally
+            {
+                if (started is null)
+                {
+                    Unregister(app.Id, session);
+                }
+            }
+
+            if (started is null)
+            {
+                FailWith(
+                    command,
+                    "processStartFailed",
+                    startError is null ? null : new Dictionary<string, object?> { ["error"] = startError });
+                return;
+            }
+
+            session.Process = started;
+
+            _log.Info(Src, "appLaunch", new Dictionary<string, object?>
+            {
+                ["appId"] = app.Id,
+                ["commandLine"] = $"\"{exe}\" {string.Join(' ', launch.Args)}",
+                ["args"] = launch.Args,
+                ["workingDirectory"] = info.WorkingDirectory,
+                ["removedEnvironment"] = launch.EnvironmentToRemove,
+                ["pid"] = started.Id,
+            });
+
+            var window = session.Stopping ? null : WaitForWindow(session, started);
+            if (window is null || session.Stopping)
+            {
+                // Only our own session is removed (by reference): a newer start may have written the next one already.
+                Unregister(app.Id, session);
+                var stoppedFromOutside = session.StopRequested;
+                var exitedEarly = started.HasExited;
+                var reason = stoppedFromOutside ? "stoppedDuringStart" : exitedEarly ? "exitedBeforeWindow" : "windowTimeout";
+
+                // The diagnostics are read before the kill, because the tree's windows go with it.
+                var diagnostics = stoppedFromOutside ? null : TimeoutDiagnostics(started);
+                session.Stopping = true;
+                started.KillTree();
+                FailWith(command, reason, diagnostics);
+                return;
+            }
+
+            session.Hwnd = window.Hwnd;
+            LogAttached(app.Id, window, started.Id, adopted: false);
+            _post(new AppWindowAttached(app.Id, window.Hwnd, started.Id));
+            _post(new CommandCompleted(command.CmdId));
+
+            WatchExit(app.Id, session, started);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Fail(command, ex);
+        }
+    }
+
+    /// <summary>
+    /// Why no stream window came up: the stage (<c>handshake</c> or <c>windowAttach</c>), the last warning lines of the client's log and the
+    /// tree's windows (<c>hwnd/pid/class/visible/owner</c>, no titles). A failure to read them must not hide the start failure itself.
+    /// </summary>
+    private IReadOnlyDictionary<string, object?>? TimeoutDiagnostics(IBrowserProcess process)
+    {
+        try
+        {
+            var tree = WindowTreePicker.Descendants(process.Id, _processParents());
+            var snapshot = _windows.EnumerateTopLevel().ToList();
+            var data = new Dictionary<string, object?>(MoonlightCli.TimeoutDiagnostics(snapshot, tree, MoonlightCli.StreamWindowClass, _clientLogLines()))
+            {
+                ["windows"] = snapshot
+                    .Where(w => tree.Contains(w.Pid))
+                    .Select(w => $"hwnd={w.Hwnd} pid={w.Pid} class={w.ClassName} visible={w.Visible} owner={w.HasOwner}")
+                    .ToList(),
+            };
+            return data;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "moonlightDiagnosticsFailed", ex, new Dictionary<string, object?> { ["pid"] = process.Id });
+            return null;
+        }
+    }
+
+    private void LogAttached(string appId, WindowInfo window, int rootPid, bool adopted)
+    {
+        _log.Info(Src, "appWindowAttached", new Dictionary<string, object?>
+        {
+            ["appId"] = appId,
+            ["hwnd"] = window.Hwnd,
+            ["class"] = window.ClassName,
+            ["rootPid"] = rootPid,
+            ["adopted"] = adopted,
+        });
+    }
+
+    private void WatchExit(string appId, Session session, IBrowserProcess process)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+
+                // DW-58: decision, flag, deregistration and ProcessExited in one section under `_gate` (the DW-3 rule of the browser host).
+                // `_post` only enqueues to the loop, so it does not block under the lock.
+                lock (_gate)
+                {
+                    if (session.Stopping)
+                    {
+                        return;
+                    }
+
+                    session.ExitReported = true;
+                    if (_sessions.TryGetValue(appId, out var current) && ReferenceEquals(current, session))
+                    {
+                        _sessions.Remove(appId);
+                        _exitsReported.Add(appId);
+                    }
+
+                    _log.Info(Src, "processExited", new Dictionary<string, object?>
+                    {
+                        ["appId"] = appId,
+                        ["cause"] = "exit",
+                    });
+                    _post(new ProcessExited(appId));
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _log.Error(Src, "moonlightWatchFailed", ex, new Dictionary<string, object?> { ["appId"] = appId });
+            }
+        });
+    }
+
+    /// <summary>Waits for the stream window in the process tree; the process exiting or the session being stopped ends the wait at once.</summary>
+    private WindowInfo? WaitForWindow(Session session, IBrowserProcess process)
+    {
+        var start = _time.GetTimestamp();
+        return WindowWait.FindWindow(
+            () => FindWindow(process.Id),
+            () => process.HasExited,
+            () => session.Stopping,
+            () => Task.Delay(PollInterval, _time).GetAwaiter().GetResult(),
+            () => _time.GetElapsedTime(start),
+            WindowTimeout);
+    }
+
+    private WindowInfo? FindWindow(int rootPid) =>
+        WindowTreePicker.FindInTree(_windows.EnumerateTopLevel(), _processParents(), rootPid, MoonlightCli.StreamWindowClass);
+
+    private void Unregister(string appId, Session session)
+    {
+        lock (_gate)
+        {
+            if (_sessions.TryGetValue(appId, out var current) && ReferenceEquals(current, session))
+            {
+                _sessions.Remove(appId);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Graceful close (<c>WM_CLOSE</c> to the attached window, up to 5 s for the root to exit), then killing the whole process tree and waiting up
+    /// to 5 s for the root. Returns whether the root exited on its own.
+    /// </summary>
+    private async Task<bool> StopSessionAsync(Session session)
+    {
+        // Under `_gate`, because the watcher decides on the report in a section under the same lock: after this point it stays silent.
+        lock (_gate)
+        {
+            session.Stopping = true;
+            session.StopRequested = true;
+        }
+
+        if (session.Process is not { } process)
+        {
+            return false;
+        }
+
+        var hwnd = session.Hwnd;
+        if (hwnd == 0 || !_postClose(hwnd))
+        {
+            process.CloseMainWindow();
+        }
+
+        var graceful = false;
+        using (var grace = new CancellationTokenSource(GracefulCloseTimeout, _time))
+        {
+            try
+            {
+                await process.WaitForExitAsync(grace.Token).ConfigureAwait(false);
+                graceful = true;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // The window did not close in 5 s or the process cannot be observed: the tree is killed, because the session is already
+                // removed and the watcher silenced.
+            }
+        }
+
+        if (graceful)
+        {
+            return true;
+        }
+
+        process.KillTree();
+        using var killed = new CancellationTokenSource(KillExitTimeout, _time);
+        try
+        {
+            await process.WaitForExitAsync(killed.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            if (ex is OperationCanceledException)
+            {
+                _log.Warn(Src, "processKillTimedOut", new Dictionary<string, object?>
+                {
+                    ["pid"] = process.Id,
+                    ["timeoutSeconds"] = KillExitTimeout.TotalSeconds,
+                });
+            }
+        }
+
+        return false;
+    }
+
+    private void FailWith(StartApp command, string reason, IReadOnlyDictionary<string, object?>? extra = null)
+    {
+        var data = new Dictionary<string, object?>
+        {
+            ["cmdId"] = command.CmdId,
+            ["appId"] = command.AppId,
+            ["reason"] = reason,
+        };
+        if (extra is not null)
+        {
+            foreach (var (key, value) in extra)
+            {
+                data[key] = value;
+            }
+        }
+
+        _log.Warn(Src, "moonlightStartFailed", data);
+        _post(new CommandFailed(command.CmdId, reason is "windowTimeout" or "exitedBeforeWindow" ? ErrorCode.WindowNotFound : ErrorCode.Unexpected));
+    }
+
+    private void Fail(Command command, Exception ex)
+    {
+        _log.Error(Src, "moonlightCommandFailed", ex, new Dictionary<string, object?> { ["cmdId"] = command.CmdId });
+        _post(new CommandFailed(command.CmdId, ErrorCode.Unexpected));
+    }
+
+    private sealed class Session
+    {
+        public volatile IBrowserProcess? Process;
+
+        /// <summary>Handle of the attached window for the graceful close; 0 while the window is not found yet.</summary>
+        public long Hwnd;
+
+        /// <summary>The session is being closed (Stop, restart or window timeout): the watcher does not report <see cref="ProcessExited"/>.</summary>
+        public volatile bool Stopping;
+
+        /// <summary>Closing was requested from outside (Stop or restart), not by the window timeout.</summary>
+        public volatile bool StopRequested;
+
+        /// <summary>The watcher reported this process's exit; read and set under the host's <c>_gate</c>.</summary>
+        public bool ExitReported;
+    }
+}

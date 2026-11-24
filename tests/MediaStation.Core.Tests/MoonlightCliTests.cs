@@ -1,10 +1,10 @@
-using MediaStation.App.Hosts.DevHarness;
+using MediaStation.App.Hosts.Moonlight;
 using MediaStation.App.Platform.Window;
 
 namespace MediaStation.Core.Tests;
 
-/// <summary>Czyste decyzje dev harnessu: wybór okna z drzewa procesów, argumenty, środowisko i diagnostyka Moonlighta, czekanie na okno.</summary>
-public class DevHarnessTests
+/// <summary>Pure decisions of the Moonlight client: window pick from the process tree, arguments, environment, executable path, timeout diagnostics, waiting for a window.</summary>
+public class MoonlightCliTests
 {
     private static readonly HashSet<int> Tree = [10, 11];
 
@@ -59,16 +59,34 @@ public class DevHarnessTests
     {
         Assert.Equal(
             ["stream", "desktop", "Desktop", "--display-mode", "borderless", "--mute-on-focus-loss"],
-            HarnessMoonlight.BuildArguments("desktop", "Desktop"));
+            MoonlightCli.BuildArguments("desktop", "Desktop"));
     }
 
     [Fact]
-    public void Moonlight_executable_comes_from_env_when_file_exists()
+    public void Default_executable_is_the_moonlight_game_streaming_folder_under_program_files()
     {
-        Assert.Equal(@"C:\M\Moonlight.exe", HarnessMoonlight.ResolveExecutable(@" ""C:\M\Moonlight.exe"" ", _ => true));
-        Assert.Null(HarnessMoonlight.ResolveExecutable(@"C:\M\Moonlight.exe", _ => false));
-        Assert.Null(HarnessMoonlight.ResolveExecutable(null, _ => true));
-        Assert.Null(HarnessMoonlight.ResolveExecutable("  ", _ => true));
+        Assert.Equal(@"C:\Program Files\Moonlight Game Streaming\Moonlight.exe", MoonlightCli.DefaultExecutable(@"C:\Program Files"));
+    }
+
+    [Fact]
+    public void Resolved_executable_is_the_configured_path_or_the_default_installation_when_the_file_exists()
+    {
+        const string programFiles = @"C:\Program Files";
+        var defaultPath = @"C:\Program Files\Moonlight Game Streaming\Moonlight.exe";
+
+        Assert.Equal(@"D:\M\Moonlight.exe", MoonlightCli.ResolveExecutable(@"D:\M\Moonlight.exe", programFiles, _ => true));
+        Assert.Equal(defaultPath, MoonlightCli.ResolveExecutable(null, programFiles, _ => true));
+        Assert.Null(MoonlightCli.ResolveExecutable(@"D:\M\Moonlight.exe", programFiles, path => path == defaultPath));
+        Assert.Null(MoonlightCli.ResolveExecutable(null, programFiles, _ => false));
+    }
+
+    [Fact]
+    public void Resolved_executable_does_not_fall_back_to_the_default_when_a_configured_file_is_missing()
+    {
+        var seen = new List<string>();
+
+        Assert.Null(MoonlightCli.ResolveExecutable(@"D:\M\Moonlight.exe", @"C:\Program Files", path => { seen.Add(path); return false; }));
+        Assert.Equal([@"D:\M\Moonlight.exe"], seen);
     }
 
     [Theory]
@@ -84,7 +102,7 @@ public class DevHarnessTests
     public void Moonlight_command_line_matcher(string? commandLine, bool expected)
     {
         var app = commandLine?.Contains("Steam", StringComparison.Ordinal) == true ? "Steam Big Picture" : "Desktop";
-        Assert.Equal(expected, HarnessMoonlight.CommandLineMatches(commandLine, "desktop", app));
+        Assert.Equal(expected, MoonlightCli.CommandLineMatches(commandLine, "desktop", app));
     }
 
     [Fact]
@@ -97,13 +115,13 @@ public class DevHarnessTests
             new(3, @"msedge.exe --user-data-dir=C:\p"),
         ];
 
-        Assert.Equal([1], HarnessMoonlight.MatchingRoots(lines, "desktop", "Desktop"));
+        Assert.Equal([1], MoonlightCli.MatchingRoots(lines, "desktop", "Desktop"));
     }
 
     [Fact]
     public void Moonlight_picker_skips_the_qt_connecting_window_and_waits_for_the_sdl_stream_window()
     {
-        var moonClass = HarnessMoonlight.StreamWindowClass;
+        var moonClass = MoonlightCli.StreamWindowClass;
         WindowInfo qt = new(1, 10, "Qt6120QWindowIcon", Visible: true, HasOwner: false);
         WindowInfo sdl = new(2, 10, "SDL_app", Visible: true, HasOwner: false);
 
@@ -116,47 +134,11 @@ public class DevHarnessTests
     }
 
     [Fact]
-    public void Moonlight_launch_differs_from_manual_only_by_borderless_and_mute_args()
-    {
-        var exe = @"C:\M\Moonlight.exe";
-        var manual = HarnessMoonlight.ManualLaunch(exe, "desktop", "Desktop");
-        var actual = HarnessMoonlight.BuildLaunch(exe, "desktop", "Desktop", ["PATH", "MEDIASTATION_DEV_HARNESS"]);
-
-        Assert.Equal(@"C:\M", actual.WorkingDirectory);
-        Assert.Equal(
-            ["arg+: --display-mode", "arg+: borderless", "arg+: --mute-on-focus-loss"],
-            HarnessMoonlight.Differences(manual, actual));
-    }
-
-    [Fact]
-    public void Moonlight_launch_without_working_directory_is_reported_as_a_difference()
-    {
-        var exe = @"C:\M\Moonlight.exe";
-        var manual = HarnessMoonlight.ManualLaunch(exe, "desktop", "Desktop");
-        var baseline = HarnessMoonlight.BuildLaunch(exe, "desktop", "Desktop", []) with { WorkingDirectory = null };
-
-        Assert.Contains(HarnessMoonlight.Differences(manual, baseline), d => d.StartsWith("cwd:", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public void Moonlight_environment_removal_lists_only_mediastation_variables()
     {
         Assert.Equal(
             ["MEDIASTATION_DEV_HARNESS", "mediastation_harness_moonlight"],
-            HarnessMoonlight.EnvironmentToRemove(["MEDIASTATION_DEV_HARNESS", "PATH", "mediastation_harness_moonlight"]));
-    }
-
-    [Fact]
-    public void Moonlight_environment_description_redacts_secrets()
-    {
-        var described = HarnessMoonlight.DescribeEnvironment(
-        [
-            new("FOO_TOKEN", "abc"),
-            new("my_password", "x"),
-            new("PATH", @"C:\bin"),
-        ]);
-
-        Assert.Equal(["FOO_TOKEN=<redacted>", "my_password=<redacted>", @"PATH=C:\bin"], described);
+            MoonlightCli.EnvironmentToRemove(["MEDIASTATION_DEV_HARNESS", "PATH", "mediastation_harness_moonlight"]));
     }
 
     [Fact]
@@ -166,23 +148,13 @@ public class DevHarnessTests
         var info = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false };
         info.Environment["MEDIASTATION_X"] = "1";
         info.Environment["KEEP_ME"] = "2";
-        var launch = HarnessMoonlight.BuildLaunch(exe, "desktop", "Desktop", info.Environment.Keys);
+        var launch = MoonlightCli.BuildLaunch(exe, "desktop", "Desktop", info.Environment.Keys);
 
-        HarnessMoonlight.Apply(info, launch);
+        MoonlightCli.Apply(info, launch);
 
         Assert.Equal(@"C:\M", info.WorkingDirectory);
         Assert.False(info.Environment.ContainsKey("mediastation_x"));
         Assert.True(info.Environment.ContainsKey("KEEP_ME"));
-    }
-
-    [Fact]
-    public void Moonlight_differences_report_extra_environment_removals()
-    {
-        var exe = @"C:\M\Moonlight.exe";
-        var manual = HarnessMoonlight.ManualLaunch(exe, "desktop", "Desktop");
-        var actual = HarnessMoonlight.BuildLaunch(exe, "desktop", "Desktop", []) with { EnvironmentToRemove = ["FOO"] };
-
-        Assert.Contains("env-: FOO", HarnessMoonlight.Differences(manual, actual));
     }
 
     [Fact]
@@ -191,9 +163,9 @@ public class DevHarnessTests
         WindowInfo[] qtOnly = [new(1, 10, "Qt6QWindowIcon", Visible: true, HasOwner: false), new(2, 99, "SDL_app", Visible: true, HasOwner: false)];
         WindowInfo[] hiddenSdl = [new(1, 10, "Qt6QWindowIcon", Visible: true, HasOwner: false), new(3, 11, "SDL_app", Visible: false, HasOwner: false)];
 
-        Assert.Equal("handshake", HarnessMoonlight.ClassifyStage(qtOnly, Tree, "SDL_app"));
-        Assert.Equal("windowAttach", HarnessMoonlight.ClassifyStage(hiddenSdl, Tree, "SDL_app"));
-        Assert.Equal("handshake", HarnessMoonlight.ClassifyStage([], Tree, "SDL_app"));
+        Assert.Equal("handshake", MoonlightCli.ClassifyStage(qtOnly, Tree, "SDL_app"));
+        Assert.Equal("windowAttach", MoonlightCli.ClassifyStage(hiddenSdl, Tree, "SDL_app"));
+        Assert.Equal("handshake", MoonlightCli.ClassifyStage([], Tree, "SDL_app"));
     }
 
     [Fact]
@@ -203,8 +175,8 @@ public class DevHarnessTests
         WindowInfo[] hiddenSdl = [new(3, 11, "SDL_app", Visible: false, HasOwner: false)];
         string[] log = ["noise", "serverinfo request failed: HostNotFoundError"];
 
-        var qt = HarnessMoonlight.TimeoutDiagnostics(qtOnly, Tree, "SDL_app", log);
-        var sdl = HarnessMoonlight.TimeoutDiagnostics(hiddenSdl, Tree, "SDL_app", log);
+        var qt = MoonlightCli.TimeoutDiagnostics(qtOnly, Tree, "SDL_app", log);
+        var sdl = MoonlightCli.TimeoutDiagnostics(hiddenSdl, Tree, "SDL_app", log);
 
         Assert.Equal("handshake", qt["failedStage"]);
         Assert.Equal("windowAttach", sdl["failedStage"]);
@@ -217,8 +189,8 @@ public class DevHarnessTests
     {
         string[] lines = ["noise", "Warning a", "x", "Error b", "serverinfo request failed c", "d FAILED", "Warning e", "Error f", "tail"];
 
-        Assert.Equal(["Error b", "serverinfo request failed c", "d FAILED", "Warning e", "Error f"], HarnessMoonlight.LogHints(lines));
-        Assert.Empty(HarnessMoonlight.LogHints(["a", "b"]));
+        Assert.Equal(["Error b", "serverinfo request failed c", "d FAILED", "Warning e", "Error f"], MoonlightCli.LogHints(lines));
+        Assert.Empty(MoonlightCli.LogHints(["a", "b"]));
     }
 
     [Fact]
@@ -226,8 +198,8 @@ public class DevHarnessTests
     {
         var t = new DateTime(2026, 10, 28, 12, 0, 0, DateTimeKind.Utc);
 
-        Assert.Equal("b", HarnessMoonlight.LatestLogFile([new("a", t), new("b", t.AddMinutes(1)), new("c", t.AddMinutes(-1))]));
-        Assert.Null(HarnessMoonlight.LatestLogFile([]));
+        Assert.Equal("b", MoonlightCli.LatestLogFile([new("a", t), new("b", t.AddMinutes(1)), new("c", t.AddMinutes(-1))]));
+        Assert.Null(MoonlightCli.LatestLogFile([]));
     }
 
     private sealed class Clock

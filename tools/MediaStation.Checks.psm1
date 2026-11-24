@@ -636,4 +636,21 @@ function Test-ClipInsetOfWindow {
     return [pscustomobject]@{ insets = $insets; inset = $inset; same = $same; onWindow = ($same -and $inset -ge $MinInset -and $inset -le $MaxInset) }
 }
 
-Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow
+function Get-MoonlightClientPath {
+    # The Moonlight client the product would start (ticket 10.3, AD-11): `moonlightExe` of settings.json when it is a non-empty string, otherwise the default
+    # installation under %ProgramFiles%. A settings.json that is missing or unreadable means the default, so the checks resolve the client like MoonlightHost.
+    # The file's existence is the caller's to test (Test-Path).
+    param([Parameter(Mandatory)][string]$ConfigDir, [string]$ProgramFiles = $env:ProgramFiles)
+    $settingsPath = Join-Path $ConfigDir 'settings.json'
+    if (Test-Path -LiteralPath $settingsPath) {
+        try {
+            $settings = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $configured = $settings.moonlightExe
+            if ($configured -is [string] -and -not [string]::IsNullOrWhiteSpace($configured)) { return $configured }
+        }
+        catch { Write-Verbose "settings.json is unreadable: $($_.Exception.Message)" }
+    }
+    return Join-Path $ProgramFiles 'Moonlight Game Streaming\Moonlight.exe'
+}
+
+Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath

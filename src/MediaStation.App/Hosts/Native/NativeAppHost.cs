@@ -15,13 +15,13 @@ namespace MediaStation.App.Hosts.Native;
 
 /// <summary>
 /// Host of <c>native</c> apps (AD-4, AD-10, AD-11, ticket 10.1): starts the entry's <c>exe</c> with its <c>args</c>, finds the main window of
-/// the process tree with the helper shared with the dev harness and the browser host (<see cref="WindowTreePicker"/>) and reports
+/// the process tree with the helper shared with the Moonlight and browser hosts (<see cref="WindowTreePicker"/>) and reports
 /// <see cref="AppWindowAttached"/>; on <see cref="StopApp"/> it posts <c>WM_CLOSE</c> to the attached window, kills the tree after a grace
 /// period and reports <see cref="ProcessExited"/>. <see cref="ProbeExisting"/> adopts a live process with the same absolute <c>exe</c> path and
 /// stays silent without one; <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (a native app has no page).
 /// The host reports facts and never raises a window itself (AD-14, AD-15): the WindowManager does that after the Orchestrator's command.
 /// Work runs on background tasks, so the port methods do not block the Orchestrator loop, and no exception crosses the port (AD-4).
-/// <see cref="ProcessExited"/> is sent at most once per started or adopted process (DW-58, the rule of <c>DevHarnessHostPort</c>): a Stop after an exit
+/// <see cref="ProcessExited"/> is sent at most once per started or adopted process (DW-58, the rule shared with <c>MoonlightHost</c>): a Stop after an exit
 /// the watcher already reported logs <c>exitAlreadyReported</c> and sends only <see cref="CommandCompleted"/>. The <c>adopted</c> flag goes
 /// to the <c>appWindowAttached</c> log entry, because the fact record is DW-191's.
 /// </summary>
