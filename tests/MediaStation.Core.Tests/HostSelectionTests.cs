@@ -3,7 +3,7 @@ using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Tests;
 
-/// <summary>Wybór hosta na <see cref="AppType"/>: <c>web</c> zawsze BrowserHost, harness tylko dla <c>moonlight</c> i tylko przy <c>1</c>.</summary>
+/// <summary>Wybór hosta na <see cref="AppType"/>: <c>web</c> zawsze BrowserHost, <c>native</c> zawsze NativeAppHost, harness tylko dla <c>moonlight</c> i tylko przy <c>1</c>.</summary>
 public class HostSelectionTests
 {
     [Theory]
@@ -37,8 +37,8 @@ public class HostSelectionTests
     [Theory]
     [InlineData("1")]
     [InlineData(null)]
-    public void Native_has_no_host(string? value) =>
-        Assert.Equal(HostChoice.Missing, HostSelection.For(AppType.Native, value));
+    public void Native_always_gets_the_native_host(string? value) =>
+        Assert.Equal(HostChoice.Native, HostSelection.For(AppType.Native, value));
 
     [Theory]
     [InlineData(null)]
@@ -52,12 +52,12 @@ public class HostSelectionTests
     }
 
     [Fact]
-    public void Hosted_types_without_the_variable_are_web_only() =>
-        Assert.Equal([AppType.Web], HostSelection.HostedTypes(null));
+    public void Hosted_types_without_the_variable_are_web_and_native() =>
+        Assert.Equal([AppType.Web, AppType.Native], HostSelection.HostedTypes(null).Order());
 
     [Fact]
     public void Hosted_types_with_the_variable_add_moonlight() =>
-        Assert.Equal([AppType.Web, AppType.Moonlight], HostSelection.HostedTypes("1").Order());
+        Assert.Equal([AppType.Web, AppType.Moonlight, AppType.Native], HostSelection.HostedTypes("1").Order());
 
     [Theory]
     [InlineData(null)]
@@ -81,8 +81,8 @@ public class HostSelectionTests
         Assert.Equal(Enum.GetValues<AppType>().Order(), hosts.Keys.Order());
         Assert.Equal("browser", hosts[AppType.Web]);
         Assert.Equal("harness", hosts[AppType.Moonlight]);
-        Assert.Equal("missing", hosts[AppType.Native]);
-        Assert.Equal((1, 1, 1), (calls.Browser, calls.Harness, calls.Missing));
+        Assert.Equal("native", hosts[AppType.Native]);
+        Assert.Equal((1, 1, 1, 0), (calls.Browser, calls.Harness, calls.Native, calls.Missing));
     }
 
     [Theory]
@@ -98,8 +98,8 @@ public class HostSelectionTests
         Assert.Equal(Enum.GetValues<AppType>().Order(), hosts.Keys.Order());
         Assert.Equal("browser", hosts[AppType.Web]);
         Assert.Equal("missing", hosts[AppType.Moonlight]);
-        Assert.Equal("missing", hosts[AppType.Native]);
-        Assert.Equal((1, 0, 2), (calls.Browser, calls.Harness, calls.Missing));
+        Assert.Equal("native", hosts[AppType.Native]);
+        Assert.Equal((1, 0, 1, 1), (calls.Browser, calls.Harness, calls.Native, calls.Missing));
     }
 
     private sealed class FactoryCalls
@@ -107,6 +107,8 @@ public class HostSelectionTests
         public int Browser { get; private set; }
 
         public int Harness { get; private set; }
+
+        public int Native { get; private set; }
 
         public int Missing { get; private set; }
 
@@ -122,6 +124,11 @@ public class HostSelectionTests
                 {
                     Harness++;
                     return "harness";
+                },
+                () =>
+                {
+                    Native++;
+                    return "native";
                 },
                 () =>
                 {

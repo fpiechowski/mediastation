@@ -1,0 +1,884 @@
+using System.Diagnostics;
+using MediaStation.App.Hosts.Browser;
+using MediaStation.App.Hosts.Native;
+using MediaStation.App.Platform.Window;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Logging;
+using MediaStation.Core.Ports;
+using Microsoft.Extensions.Time.Testing;
+
+namespace MediaStation.Core.Tests;
+
+/// <summary>
+/// <see cref="NativeAppHost"/> (ticket 10.1) through <see cref="IAppHostPort"/>: fake process, windows, clock and log, no system processes. The
+/// number and order of facts are checked once the background work settles (<see cref="Rig.Settled"/>).
+/// </summary>
+public class NativeAppHostTests
+{
+    private const string AppId = "plex";
+    private const int FirstPid = 500;
+    private const string Exe = @"C:\Apps\Plex\Plex.exe";
+
+    private static readonly NativeApp Plex = new(AppId, AppCategory.Video, "Plex", "plex.png", Exe) { Args = ["--fullscreen", "--tv"] };
+
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Start_runs_the_exe_with_the_entry_args_in_its_folder_and_reports_the_window_of_the_root()
+    {
+        var rig = new Rig();
+
+        var process = await rig.StartAttached(1);
+
+        var info = Assert.Single(rig.Starts);
+        Assert.Equal(Exe, info.FileName);
+        Assert.Equal(["--fullscreen", "--tv"], info.ArgumentList);
+        Assert.Equal(@"C:\Apps\Plex", info.WorkingDirectory);
+        Assert.False(info.UseShellExecute);
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id), new CommandCompleted(1)], rig.Posted);
+        var launch = Assert.Single(rig.Log.Entries, e => e.Msg == "appLaunch");
+        Assert.Equal(NativeAppHost.Src, launch.Src);
+        Assert.Equal(process.Id, launch.Data!["pid"]);
+        var attached = Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+        Assert.Equal(NativeAppHost.Src, attached.Src);
+        Assert.Equal(process.Id, attached.Data!["rootPid"]);
+        Assert.Equal(false, attached.Data["adopted"]);
+        Assert.Equal(AppId, attached.Data["appId"]);
+    }
+
+    [Fact]
+    public async Task Start_of_a_bare_exe_name_leaves_the_working_directory_alone()
+    {
+        var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "notepad.exe"));
+
+        await rig.StartAttached(1);
+
+        var info = Assert.Single(rig.Starts);
+        Assert.Equal("notepad.exe", info.FileName);
+        Assert.Equal(string.Empty, info.WorkingDirectory);
+        Assert.Empty(info.ArgumentList);
+    }
+
+    [Fact]
+    public async Task The_window_is_picked_from_the_tree_skipping_owned_and_hidden_windows()
+    {
+        var rig = new Rig();
+        var process = rig.Prepare();
+        rig.Parents.Add(new(process.Id + 5, process.Id));
+        rig.Windows.Add(new WindowInfo(901, process.Id + 5, "Dialog", Visible: true, HasOwner: true));
+        rig.Windows.Add(new WindowInfo(902, process.Id + 5, "Splash", Visible: false, HasOwner: false));
+        rig.Windows.Add(new WindowInfo(903, process.Id + 999, "Foreign", Visible: true, HasOwner: false));
+        rig.Windows.Add(new WindowInfo(904, process.Id + 5, "PlexMain", Visible: true, HasOwner: false));
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Equal([new AppWindowAttached(AppId, 904, process.Id), new CommandCompleted(1)], rig.Posted);
+    }
+
+    [Fact]
+    public async Task A_window_that_appears_later_is_waited_for()
+    {
+        var rig = new Rig();
+        var process = rig.Prepare();
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        rig.AddWindow(process.Id);
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 2);
+        await rig.Settled(2);
+
+        Assert.IsType<AppWindowAttached>(rig.Posted[0]);
+        Assert.Equal(new CommandCompleted(1), rig.Posted[1]);
+    }
+
+    [Fact]
+    public async Task An_unknown_app_fails_the_start_with_its_reason()
+    {
+        var rig = new Rig();
+
+        rig.Port.Start(new StartApp(1, "other"));
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, ErrorCode.Unexpected), rig.Posted[0]);
+        var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed");
+        Assert.Equal("unknownApp", failed.Data!["reason"]);
+        Assert.Equal(LogLevel.Warn, failed.Level);
+        Assert.Empty(rig.Starts);
+    }
+
+    [Fact]
+    public async Task A_start_that_returns_no_process_fails_and_leaves_no_session()
+    {
+        var rig = new Rig();
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, ErrorCode.Unexpected), rig.Posted[0]);
+        Assert.Equal("processStartFailed", Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed").Data!["reason"]);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(3);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(1));
+    }
+
+    [Fact]
+    public async Task A_start_that_throws_fails_the_command_and_nothing_crosses_the_port()
+    {
+        var rig = new Rig { StartThrows = true };
+
+        var exception = Record.Exception(() => rig.Port.Start(new StartApp(1, AppId)));
+        await rig.Settled(1);
+
+        Assert.Null(exception);
+        Assert.Equal(new CommandFailed(1, ErrorCode.Unexpected), rig.Posted[0]);
+        Assert.Contains(rig.Log.Entries, e => e.Msg == "nativeCommandFailed" && e.Level == LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task No_window_in_20_seconds_kills_the_tree_and_fails_without_an_exit_fact()
+    {
+        var rig = new Rig();
+        var process = rig.Prepare();
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, ErrorCode.WindowNotFound), rig.Posted[0]);
+        Assert.Equal("windowTimeout", Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed").Data!["reason"]);
+        Assert.Equal(1, process.KillCalls);
+        Assert.DoesNotContain(rig.Posted, m => m is ProcessExited or AppWindowAttached);
+        Assert.True(rig.Time.GetUtcNow() - rig.Started >= TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task A_process_exiting_before_its_window_fails_the_start_at_once()
+    {
+        var rig = new Rig();
+        var process = rig.Prepare();
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        process.Exit();
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, ErrorCode.WindowNotFound), rig.Posted[0]);
+        Assert.Equal("exitedBeforeWindow", Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed").Data!["reason"]);
+        Assert.DoesNotContain(rig.Posted, m => m is ProcessExited);
+        Assert.True(rig.Time.GetUtcNow() - rig.Started < TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task Stop_during_the_window_wait_fails_the_start_and_reports_one_exit()
+    {
+        var rig = new Rig();
+        var process = rig.Prepare();
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 3);
+        await rig.Settled(3);
+
+        Assert.Contains(new CommandFailed(1, ErrorCode.Unexpected), rig.Posted);
+        Assert.Equal("stoppedDuringStart", Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed").Data!["reason"]);
+        Assert.Single(rig.Posted, m => m is ProcessExited);
+        Assert.True(rig.Posted.ToList().FindIndex(m => m is ProcessExited) < rig.Posted.ToList().IndexOf(new CommandCompleted(2)));
+        Assert.True(process.KillCalls >= 1);
+    }
+
+    [Fact]
+    public async Task Stop_posts_wm_close_to_the_attached_window_and_reports_the_exit_once()
+    {
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+        Assert.Equal([process.Id + 1], rig.PostedCloses);
+        Assert.Equal(0, process.CloseCalls);
+        Assert.Equal(0, process.KillCalls);
+        var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
+        Assert.Equal(true, stopped.Data!["graceful"]);
+        Assert.Equal(2L, stopped.Data["cmdId"]);
+        var exited = Assert.Single(rig.Log.Entries, e => e.Msg == "processExited");
+        Assert.Equal("stop", exited.Data!["cause"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg is "exitAlreadyReported" or "processKillTimedOut");
+    }
+
+    [Fact]
+    public async Task Stop_kills_the_tree_when_the_window_ignores_wm_close_for_five_seconds()
+    {
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+        rig.IgnoreClose = true;
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+        Assert.Equal(1, process.KillCalls);
+        Assert.Equal(false, Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped").Data!["graceful"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "processKillTimedOut");
+    }
+
+    [Fact]
+    public async Task A_root_that_survives_the_kill_logs_a_warning_after_five_more_seconds()
+    {
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+        rig.IgnoreClose = true;
+        process.IgnoreKill = true;
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        var warning = Assert.Single(rig.Log.Entries, e => e.Msg == "processKillTimedOut");
+        Assert.Equal(LogLevel.Warn, warning.Level);
+        Assert.Equal(process.Id, warning.Data!["pid"]);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+    }
+
+    [Fact]
+    public async Task A_stop_whose_graceful_wait_cannot_observe_the_process_still_kills_the_tree()
+    {
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+        rig.IgnoreClose = true;
+        process.ThrowOnTimedWait = true;
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        Assert.Equal(1, process.KillCalls);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+    }
+
+    [Fact]
+    public async Task A_window_that_cannot_be_closed_by_message_falls_back_to_close_main_window()
+    {
+        var rig = new Rig { PostCloseSucceeds = false };
+        var process = await rig.StartAttached(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        Assert.Equal(1, process.CloseCalls);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+    }
+
+    [Fact]
+    public async Task A_process_exiting_on_its_own_reports_one_exit_with_its_cause()
+    {
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+
+        process.Exit();
+        await rig.Settled(3);
+
+        Assert.Equal(new ProcessExited(AppId), rig.Posted[2]);
+        var exited = Assert.Single(rig.Log.Entries, e => e.Msg == "processExited");
+        Assert.Equal("exit", exited.Data!["cause"]);
+    }
+
+    [Fact]
+    public async Task Stop_after_a_reported_exit_sends_only_command_completed()
+    {
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+        process.Exit();
+        await rig.WaitPosted(3);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        Assert.Equal(new CommandCompleted(2), rig.Posted[3]);
+        Assert.Single(rig.Posted, m => m is ProcessExited);
+        var already = Assert.Single(rig.Log.Entries, e => e.Msg == "exitAlreadyReported");
+        Assert.Equal(AppId, already.Data!["appId"]);
+        Assert.Equal(2L, already.Data["cmdId"]);
+    }
+
+    /// <summary>An exit the watcher reported must not silence the <c>ProcessExited</c> of the next process of the same app (the flag is cleared by a new session).</summary>
+    [Fact]
+    public async Task A_stop_of_a_relaunched_app_reports_its_exit_after_an_earlier_self_exit()
+    {
+        var rig = new Rig();
+        var first = await rig.StartAttached(1);
+        first.Exit();
+        await rig.WaitPosted(3);
+        Assert.Equal(new ProcessExited(AppId), rig.Posted[2]);
+        await rig.StartAttached(2);
+
+        rig.Port.Stop(new StopApp(3, AppId));
+        await rig.Settled(7);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(3)], rig.Posted.Skip(5));
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "exitAlreadyReported");
+    }
+
+    [Fact]
+    public async Task A_stop_of_an_adopted_app_reports_its_exit_after_an_earlier_self_exit()
+    {
+        var rig = new Rig();
+        var first = await rig.StartAttached(1);
+        first.Exit();
+        await rig.WaitPosted(3);
+        rig.Adoptable(700);
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.WaitPosted(4);
+        Assert.Equal(700, ((AppWindowAttached)rig.Posted[3]).RootPid);
+
+        rig.Port.Stop(new StopApp(6, AppId));
+        await rig.Settled(6);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(6)], rig.Posted.Skip(4));
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "exitAlreadyReported");
+    }
+
+    [Fact]
+    public async Task Stop_without_a_session_sends_both_facts()
+    {
+        var rig = new Rig();
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(2);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted);
+        Assert.Empty(rig.PostedCloses);
+    }
+
+    [Fact]
+    public async Task A_second_start_closes_the_first_session_first_and_the_old_exit_stays_silent()
+    {
+        var rig = new Rig();
+        var first = await rig.StartAttached(1);
+
+        var second = await rig.StartAttached(2);
+
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.True(first.HasExited);
+        Assert.Equal(2, rig.Starts.Count);
+        Assert.DoesNotContain(rig.Posted, m => m is ProcessExited);
+        Assert.Equal(new AppWindowAttached(AppId, second.Id + 1, second.Id), rig.Posted[2]);
+    }
+
+    [Fact]
+    public async Task Probe_adopts_the_root_of_a_live_process_with_the_same_exe_path()
+    {
+        var rig = new Rig();
+        var root = rig.Adoptable(700, withWindow: false);
+        rig.Images.Add(new(701, Exe));
+        rig.Parents.Add(new(701, 700));
+        rig.Windows.Add(new WindowInfo(7010, 701, "PlexWindow", Visible: true, HasOwner: false));
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal(new AppWindowAttached(AppId, 7010, 700), rig.Posted[0]);
+        var attached = Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+        Assert.Equal(true, attached.Data!["adopted"]);
+        Assert.Equal(700, attached.Data["rootPid"]);
+
+        root.Exit();
+        await rig.Settled(2);
+        Assert.Equal(new ProcessExited(AppId), rig.Posted[1]);
+    }
+
+    [Fact]
+    public async Task Probe_matches_the_path_without_regard_to_case_and_path_form()
+    {
+        var rig = new Rig();
+        rig.Adoptable(700, @"c:\apps\plex\..\Plex\PLEX.EXE");
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal(700, ((AppWindowAttached)rig.Posted[0]).RootPid);
+    }
+
+    [Fact]
+    public async Task An_adopted_session_stops_like_a_started_one()
+    {
+        var rig = new Rig();
+        var root = rig.Adoptable(700);
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(1);
+
+        rig.Port.Stop(new StopApp(6, AppId));
+        await rig.Settled(3);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(6)], rig.Posted.Skip(1));
+        Assert.Equal([7001L], rig.PostedCloses);
+        Assert.True(root.HasExited);
+    }
+
+    [Fact]
+    public async Task Probe_is_silent_without_a_live_process_of_that_path()
+    {
+        var rig = new Rig();
+        rig.Images.Add(new(700, @"C:\Other\Plex.exe"));
+        rig.Windows.Add(new WindowInfo(7000, 700, "Other", Visible: true, HasOwner: false));
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(0);
+
+        Assert.Empty(rig.Posted);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+    }
+
+    [Fact]
+    public async Task Probe_is_silent_when_the_matching_process_has_no_window_or_cannot_be_opened()
+    {
+        var rig = new Rig();
+        rig.Images.Add(new(700, Exe));
+        rig.Images.Add(new(710, Exe));
+        rig.Windows.Add(new WindowInfo(7100, 710, "Plex", Visible: true, HasOwner: false));
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(0);
+
+        Assert.Empty(rig.Posted);
+    }
+
+    [Fact]
+    public async Task Probe_is_silent_for_an_exe_without_a_path_and_for_an_unknown_app()
+    {
+        var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe"));
+        rig.Adoptable(700, @"C:\Apps\Plex\Plex.exe");
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        rig.Port.Probe(new ProbeExisting(6, "other"));
+        await rig.Settled(0);
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Fact]
+    public async Task Probe_of_a_live_own_session_reports_its_window_again_without_a_second_log_entry()
+    {
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(3);
+
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id), rig.Posted[2]);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+    }
+
+    [Fact]
+    public async Task A_probe_whose_seam_throws_logs_and_stays_silent()
+    {
+        var rig = new Rig { ImagePathsThrow = true };
+
+        var exception = Record.Exception(() => rig.Port.Probe(new ProbeExisting(5, AppId)));
+        await rig.WaitLog("nativeProbeFailed");
+
+        Assert.Null(exception);
+        Assert.Empty(rig.Posted);
+    }
+
+    [Fact]
+    public void Renew_and_the_page_commands_publish_nothing_and_log_nothing()
+    {
+        var rig = new Rig();
+
+        var exception = Record.Exception(() =>
+        {
+            rig.Port.Renew(new RenewSession(1, AppId));
+            rig.Port.SendBack(new SendPageBack(2, AppId, AdoptionPending: false));
+            rig.Port.SendPause(new SendPagePause(3, AppId, AdoptionPending: false));
+            rig.Port.SendPrepareClose(new SendPagePrepareClose(4, AppId, AppFailed: false, AdoptionPending: false));
+        });
+
+        Assert.Null(exception);
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Fact]
+    public async Task The_host_never_raises_a_window_by_itself()
+    {
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+        process.Exit();
+        await rig.WaitPosted(3);
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        Assert.Equal(0, rig.Windows.RaiseCalls);
+    }
+
+    [Fact]
+    public void Matching_roots_are_the_matching_pids_whose_parent_does_not_match()
+    {
+        KeyValuePair<int, string>[] images = [new(10, Exe), new(11, Exe.ToUpperInvariant()), new(12, Exe), new(20, @"C:\Other.exe")];
+        KeyValuePair<int, int>[] parents = [new(10, 1), new(11, 10), new(12, 99), new(20, 1)];
+
+        var roots = NativeAppHost.MatchingRoots(images, parents, Exe);
+
+        Assert.Equal([10, 12], roots);
+    }
+
+    /// <summary>Port with a fake world: every start gives a new process and, for <see cref="StartAttached"/>, a window of the root.</summary>
+    private sealed class Rig
+    {
+        private readonly object _gate = new();
+        private readonly List<IOrchestratorMessage> _posted = [];
+        private readonly List<ProcessStartInfo> _starts = [];
+        private readonly List<long> _closes = [];
+        private readonly Dictionary<int, FakeProcess> _openable = [];
+        private readonly List<FakeProcess> _all = [];
+        private int _nextPid = FirstPid;
+        private FakeProcess? _pendingStart;
+
+        public Rig(NativeApp? app = null)
+        {
+            Started = Time.GetUtcNow();
+            Port = new NativeAppHost(
+                Log,
+                Post,
+                new Dictionary<string, NativeApp>(StringComparer.Ordinal) { [AppId] = app ?? Plex },
+                Windows,
+                () => Parents.ToArray(),
+                ImagePaths,
+                StartProcess,
+                OpenProcess,
+                PostClose,
+                Time);
+        }
+
+        public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
+
+        public DateTimeOffset Started { get; }
+
+        public RecordingLog Log { get; } = new();
+
+        public FakeWindows Windows { get; } = new();
+
+        public List<KeyValuePair<int, int>> Parents { get; } = [];
+
+        public List<KeyValuePair<int, string>> Images { get; } = [];
+
+        public IAppHostPort Port { get; }
+
+        public volatile bool StartThrows;
+
+        public volatile bool ImagePathsThrow;
+
+        public volatile bool IgnoreClose;
+
+        public volatile bool PostCloseSucceeds = true;
+
+        public IReadOnlyList<IOrchestratorMessage> Posted
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _posted.ToArray();
+                }
+            }
+        }
+
+        public IReadOnlyList<ProcessStartInfo> Starts
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _starts.ToArray();
+                }
+            }
+        }
+
+        public IReadOnlyList<long> PostedCloses
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _closes.ToArray();
+                }
+            }
+        }
+
+        /// <summary>The next start returns this process; its window is added by the caller or by <see cref="StartAttached"/>.</summary>
+        public FakeProcess Prepare()
+        {
+            var process = new FakeProcess(_nextPid);
+            lock (_gate)
+            {
+                _pendingStart = process;
+                _all.Add(process);
+                _nextPid += 100;
+            }
+
+            return process;
+        }
+
+        public async Task<FakeProcess> StartAttached(long cmdId)
+        {
+            var before = Posted.Count;
+            var process = Prepare();
+            AddWindow(process.Id);
+            Port.Start(new StartApp(cmdId, AppId));
+            await WaitPosted(before + 2);
+            Assert.Equal(new CommandCompleted(cmdId), Posted[before + 1]);
+            return process;
+        }
+
+        /// <summary>A live process of <paramref name="image"/> with a window: the probe can open and adopt it.</summary>
+        public FakeProcess Adoptable(int pid, string image = Exe, bool withWindow = true)
+        {
+            var process = new FakeProcess(pid);
+            lock (_gate)
+            {
+                _openable[pid] = process;
+                _all.Add(process);
+            }
+
+            Images.Add(new(pid, image));
+            if (withWindow)
+            {
+                Windows.Add(new WindowInfo((pid * 10) + 1, pid, "PlexWindow", Visible: true, HasOwner: false));
+            }
+
+            return process;
+        }
+
+        public void AddWindow(int pid) => Windows.Add(new WindowInfo(pid + 1, pid, "PlexWindow", Visible: true, HasOwner: false));
+
+        public async Task WaitLog(string msg)
+        {
+            var deadline = DateTime.UtcNow + Wait;
+            while (!Log.Entries.Any(e => e.Msg == msg))
+            {
+                if (DateTime.UtcNow > deadline)
+                {
+                    Assert.Fail($"No log entry {msg}.");
+                }
+
+                await Task.Delay(5, Ct);
+            }
+        }
+
+        public async Task WaitPosted(int count)
+        {
+            var deadline = DateTime.UtcNow + Wait;
+            while (Posted.Count < count)
+            {
+                if (DateTime.UtcNow > deadline)
+                {
+                    Assert.Fail($"Expected {count} facts, got: {string.Join(", ", Posted)}.");
+                }
+
+                await Task.Delay(5, Ct);
+            }
+        }
+
+        /// <summary>Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds.</summary>
+        public async Task AdvanceUntil(Func<bool> done)
+        {
+            var deadline = DateTime.UtcNow + Wait;
+            while (!done())
+            {
+                if (DateTime.UtcNow > deadline)
+                {
+                    Assert.Fail($"The condition did not hold; facts: {string.Join(", ", Posted)}.");
+                }
+
+                Time.Advance(TimeSpan.FromMilliseconds(100));
+                await Task.Delay(2, Ct);
+            }
+        }
+
+        /// <summary>Waits for <paramref name="count"/> facts and gives the background work time for an extra one.</summary>
+        public async Task Settled(int count)
+        {
+            await WaitPosted(count);
+            await Task.Delay(150, Ct);
+            Assert.Equal(count, Posted.Count);
+        }
+
+        private void Post(IOrchestratorMessage message)
+        {
+            lock (_gate)
+            {
+                _posted.Add(message);
+            }
+        }
+
+        private IReadOnlyList<KeyValuePair<int, string>> ImagePaths()
+        {
+            if (ImagePathsThrow)
+            {
+                throw new InvalidOperationException("wmi failed");
+            }
+
+            return Images.ToArray();
+        }
+
+        private IBrowserProcess? StartProcess(ProcessStartInfo info)
+        {
+            if (StartThrows)
+            {
+                throw new InvalidOperationException("start failed");
+            }
+
+            lock (_gate)
+            {
+                _starts.Add(info);
+                var process = _pendingStart;
+                _pendingStart = null;
+                return process;
+            }
+        }
+
+        private IBrowserProcess? OpenProcess(int pid)
+        {
+            lock (_gate)
+            {
+                return _openable.GetValueOrDefault(pid);
+            }
+        }
+
+        private bool PostClose(long hwnd)
+        {
+            FakeProcess[] processes;
+            lock (_gate)
+            {
+                _closes.Add(hwnd);
+                processes = _all.ToArray();
+            }
+
+            if (!PostCloseSucceeds)
+            {
+                return false;
+            }
+
+            if (!IgnoreClose)
+            {
+                // The window of process `pid` has the handle `pid + 1` (started) or `pid * 10 + 1` (adopted).
+                foreach (var process in processes.Where(p => hwnd == p.Id + 1 || hwnd == (p.Id * 10) + 1))
+                {
+                    process.Exit();
+                }
+            }
+
+            return true;
+        }
+    }
+
+    private sealed class FakeProcess(int id) : IBrowserProcess
+    {
+        private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _closeCalls;
+        private int _killCalls;
+
+        public volatile bool IgnoreKill;
+
+        /// <summary>A wait with a cancellable token (the stop's grace window, not the watcher) throws like a dead process handle.</summary>
+        public volatile bool ThrowOnTimedWait;
+
+        public int Id => id;
+
+        public bool HasExited => _exited.Task.IsCompleted;
+
+        public int? ExitCode => HasExited ? 0 : null;
+
+        public int CloseCalls => Volatile.Read(ref _closeCalls);
+
+        public int KillCalls => Volatile.Read(ref _killCalls);
+
+        public Task WaitForExitAsync(CancellationToken cancellationToken) =>
+            ThrowOnTimedWait && cancellationToken.CanBeCanceled
+                ? throw new InvalidOperationException("no process handle")
+                : _exited.Task.WaitAsync(cancellationToken);
+
+        public void CloseMainWindow()
+        {
+            Interlocked.Increment(ref _closeCalls);
+            Exit();
+        }
+
+        public void KillTree()
+        {
+            Interlocked.Increment(ref _killCalls);
+            if (!IgnoreKill)
+            {
+                Exit();
+            }
+        }
+
+        public void Exit() => _exited.TrySetResult();
+    }
+
+    /// <summary>List of windows and a counter of the operations that would raise one (the host has no right to use them, AD-14/15).</summary>
+    private sealed class FakeWindows : IWindowApi
+    {
+        private readonly object _gate = new();
+        private readonly List<WindowInfo> _windows = [];
+        private int _raiseCalls;
+
+        public int RaiseCalls => Volatile.Read(ref _raiseCalls);
+
+        public void Add(WindowInfo window)
+        {
+            lock (_gate)
+            {
+                _windows.Add(window);
+            }
+        }
+
+        public IReadOnlyList<WindowInfo> EnumerateTopLevel()
+        {
+            lock (_gate)
+            {
+                return _windows.ToArray();
+            }
+        }
+
+        public bool IsWindow(long hwnd) => true;
+
+        public bool IsIconic(long hwnd) => false;
+
+        public bool IsVisible(long hwnd) => true;
+
+        public bool IsChromiumKiosk(long hwnd) => false;
+
+        public bool ShowAsync(long hwnd, WindowShow show) => Raised();
+
+        public bool RaiseAsync(long hwnd) => Raised();
+
+        public bool ShowOskWindow(long hwnd) => Raised();
+
+        public bool SetForeground(long hwnd) => Raised();
+
+        public bool SimulateAlt() => Raised();
+
+        public bool SetForegroundAttached(long hwnd) => Raised();
+
+        public ForegroundWindow GetForeground() => new(0, 0);
+
+        private bool Raised()
+        {
+            Interlocked.Increment(ref _raiseCalls);
+            return true;
+        }
+    }
+}

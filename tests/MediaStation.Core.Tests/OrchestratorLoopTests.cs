@@ -1038,30 +1038,26 @@ public class OrchestratorLoopTests
         loop.Start();
         WaitFor(() => published.Count >= 1);
 
-        foreach (var appId in new[] { "moonlight-pc", "plex" })
-        {
-            loop.Post(new LaunchApp(appId));
-            WaitFor(() => published.Last().Apps.Single(app => app.AppId == appId).State == AppLifecycleState.Unavailable);
-            loop.Post(new RestartApp(appId));
-            loop.Post(new LaunchApp(appId));
-            loop.Post(new CloseApp(appId));
-            WaitFor(() => published.Last().Apps.Single(app => app.AppId == appId).State == AppLifecycleState.NotRunning);
-        }
+        const string appId = "moonlight-pc";
+        loop.Post(new LaunchApp(appId));
+        WaitFor(() => published.Last().Apps.Single(app => app.AppId == appId).State == AppLifecycleState.Unavailable);
+        loop.Post(new RestartApp(appId));
+        loop.Post(new LaunchApp(appId));
+        loop.Post(new CloseApp(appId));
+        WaitFor(() => published.Last().Apps.Single(app => app.AppId == appId).State == AppLifecycleState.NotRunning);
 
-        // Two attempts per tile: one snapshot into unavailable and one back; the restart and the second launch in unavailable publish nothing.
+        // One attempt on the one tile without a host (native has one since 10.1): one snapshot into unavailable and one back; the restart and the second launch in unavailable publish nothing.
         var snapshots = published.ToArray();
-        Assert.Equal(5, snapshots.Length);
+        Assert.Equal(3, snapshots.Length);
         Assert.DoesNotContain(snapshots.SelectMany(snapshot => snapshot.Apps), app => app.State is AppLifecycleState.Starting or AppLifecycleState.Stopping or AppLifecycleState.Failed);
 
         var changes = log.Entries.Where(entry => entry.Msg == "appStateChanged").ToArray();
-        Assert.Equal(4, changes.Length);
+        Assert.Equal(2, changes.Length);
         Assert.All(changes, entry => Assert.Equal(LogLevel.Info, entry.Level));
         Assert.Collection(
             changes,
             entry => AssertChange(entry, "moonlight-pc", AppLifecycleState.NotRunning, AppLifecycleState.Unavailable, "LaunchApp"),
-            entry => AssertChange(entry, "moonlight-pc", AppLifecycleState.Unavailable, AppLifecycleState.NotRunning, "CloseApp"),
-            entry => AssertChange(entry, "plex", AppLifecycleState.NotRunning, AppLifecycleState.Unavailable, "LaunchApp"),
-            entry => AssertChange(entry, "plex", AppLifecycleState.Unavailable, AppLifecycleState.NotRunning, "CloseApp"));
+            entry => AssertChange(entry, "moonlight-pc", AppLifecycleState.Unavailable, AppLifecycleState.NotRunning, "CloseApp"));
         Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);
         Assert.DoesNotContain(log.Entries, entry => entry.Msg is "startWithoutHost" or "stopWithoutHost" or "commandFailed" or "intentIgnored");
     }

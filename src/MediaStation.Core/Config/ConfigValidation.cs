@@ -301,6 +301,12 @@ public static class ConfigValidation
                     break;
 
                 case NativeApp native:
+                    // F18 (retro epic-foundation-contracts): an empty or whitespace `exe` is a config error, not a start that fails.
+                    if (string.IsNullOrWhiteSpace(native.Exe))
+                    {
+                        errors.Add(JsonErrorPath.Property(entryPath, "exe"), "exe nie może być pusty");
+                    }
+
                     var argsPath = JsonErrorPath.Property(entryPath, "args");
                     if (native.Args is null)
                     {

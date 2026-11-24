@@ -248,7 +248,7 @@ public class DevHarnessTests
         var clock = new Clock();
         var polls = 0;
 
-        var result = HarnessWait.FindWindow(() => ++polls == 4 ? "w" : null, () => false, () => false, clock.Sleep, () => clock.Now, TimeSpan.FromSeconds(20));
+        var result = WindowWait.FindWindow(() => ++polls == 4 ? "w" : null, () => false, () => false, clock.Sleep, () => clock.Now, TimeSpan.FromSeconds(20));
 
         Assert.Equal("w", result);
         Assert.Equal(3, clock.Sleeps);
@@ -259,7 +259,7 @@ public class DevHarnessTests
     {
         var clock = new Clock();
 
-        var result = HarnessWait.FindWindow<string>(() => null, () => false, () => false, clock.Sleep, () => clock.Now, TimeSpan.FromSeconds(1));
+        var result = WindowWait.FindWindow<string>(() => null, () => false, () => false, clock.Sleep, () => clock.Now, TimeSpan.FromSeconds(1));
 
         Assert.Null(result);
         Assert.Equal(10, clock.Sleeps);
@@ -270,8 +270,8 @@ public class DevHarnessTests
     {
         var clock = new Clock();
 
-        Assert.Null(HarnessWait.FindWindow(() => "w", () => true, () => false, clock.Sleep, () => clock.Now, TimeSpan.FromSeconds(20)));
-        Assert.Null(HarnessWait.FindWindow(() => "w", () => false, () => true, clock.Sleep, () => clock.Now, TimeSpan.FromSeconds(20)));
+        Assert.Null(WindowWait.FindWindow(() => "w", () => true, () => false, clock.Sleep, () => clock.Now, TimeSpan.FromSeconds(20)));
+        Assert.Null(WindowWait.FindWindow(() => "w", () => false, () => true, clock.Sleep, () => clock.Now, TimeSpan.FromSeconds(20)));
     }
 
     [Fact]
@@ -281,7 +281,7 @@ public class DevHarnessTests
         var second = new Clock();
         var secondPolls = 0;
 
-        Assert.Null(HarnessWait.FindWindow<string>(() => null, () => false, () => false, first.Sleep, () => first.Now, TimeSpan.FromSeconds(1)));
-        Assert.Equal("w2", HarnessWait.FindWindow(() => ++secondPolls == 2 ? "w2" : null, () => false, () => false, second.Sleep, () => second.Now, TimeSpan.FromSeconds(1)));
+        Assert.Null(WindowWait.FindWindow<string>(() => null, () => false, () => false, first.Sleep, () => first.Now, TimeSpan.FromSeconds(1)));
+        Assert.Equal("w2", WindowWait.FindWindow(() => ++secondPolls == 2 ? "w2" : null, () => false, () => false, second.Sleep, () => second.Now, TimeSpan.FromSeconds(1)));
     }
 }

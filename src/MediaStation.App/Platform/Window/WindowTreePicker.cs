@@ -38,6 +38,19 @@ internal static class WindowTreePicker
         return null;
     }
 
+    /// <summary>
+    /// Main window of the process tree rooted at <paramref name="rootPid"/>: <see cref="Descendants"/> followed by
+    /// <see cref="Pick"/>. The one helper shared by the browser, dev harness and native hosts.
+    /// </summary>
+    public static WindowInfo? FindInTree(
+        IEnumerable<WindowInfo> candidates,
+        IEnumerable<KeyValuePair<int, int>> parentOf,
+        int rootPid,
+        string? windowClass = BrowserWindowClass)
+    {
+        return Pick(candidates, Descendants(rootPid, parentOf), windowClass);
+    }
+
     /// <summary>Korzeń i wszyscy potomkowie z par <c>(pid, ppid)</c>; odporny na cykle (ponowne użycie PID).</summary>
     public static HashSet<int> Descendants(int rootPid, IEnumerable<KeyValuePair<int, int>> parentOf)
     {

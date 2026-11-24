@@ -8,6 +8,7 @@ using MediaStation.App.Diagnostics;
 using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Browser;
 using MediaStation.App.Hosts.DevHarness;
+using MediaStation.App.Hosts.Native;
 using MediaStation.App.Logging;
 using MediaStation.App.Orchestrator;
 using MediaStation.App.Platform.Audio;
@@ -304,6 +305,7 @@ public static class CompositionRoot
             harnessValue,
             () => CreateWebHost(log, config, time, loop.Post),
             () => CreateHarnessHost(log, config, loop.Post),
+            () => CreateNativeHost(log, config, time, loop.Post),
             () => new MissingHostPort(log, loop.Post));
 
         // Scheduler timerów liczy termin na tym samym zegarze co log i power.
@@ -479,6 +481,23 @@ public static class CompositionRoot
             info => System.Diagnostics.Process.Start(info) is { } process ? new ProcessBrowserProcess(process) : null,
             BrowserPlatform.OpenProcess,
             () => HarnessMoonlight.ResolveExecutable(Environment.GetEnvironmentVariable(HarnessMoonlight.ExeEnvVarName), File.Exists));
+    }
+
+    /// <summary>Host of <c>native</c> apps (ticket 10.1): <c>Process.Start</c> of the entry's <c>exe</c>, the window from the process tree, <c>WM_CLOSE</c> on stop.</summary>
+    private static IAppHostPort CreateNativeHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
+    {
+        var apps = config.Apps.Apps.OfType<NativeApp>().ToDictionary(app => app.Id, StringComparer.Ordinal);
+        return new NativeAppHost(
+            log,
+            post,
+            apps,
+            new Win32WindowApi(),
+            Win32ProcessSnapshot.ParentMap,
+            ProcessImagePaths.All,
+            info => System.Diagnostics.Process.Start(info) is { } process ? new ProcessBrowserProcess(process) : null,
+            BrowserPlatform.OpenProcess,
+            WindowClose.Post,
+            time);
     }
 
     private static void AttachLifecycleLogging(Application app, ILog log, DispatcherExceptionLog dispatcherExceptions)

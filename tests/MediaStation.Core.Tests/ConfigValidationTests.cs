@@ -700,6 +700,32 @@ public class ConfigValidationTests
         Assert.Equal("$.apps[0].back", error.Path);
     }
 
+    /// <summary>F18 (retro epic-foundation-contracts, ticket 10.1): an empty or whitespace-only <c>exe</c> is a config error, not a start that fails.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("\\t ")]
+    public void Native_exe_empty_or_whitespace_is_rejected(string exe)
+    {
+        var error = SingleError(apps: AppsJson(
+            $$"""{ "type": "native", "id": "plex", "category": "video", "title": "P", "icon": "i", "exe": "{{exe}}" }"""));
+
+        Assert.Equal("$.apps[0].exe", error.Path);
+        Assert.Equal("exe nie może być pusty", error.Reason);
+    }
+
+    [Fact]
+    public void Native_exe_with_a_value_passes_and_a_second_native_entry_reports_its_own_path()
+    {
+        Assert.NotNull(Loaded(apps: AppsJson(Netflix, Plex)));
+
+        var error = SingleError(apps: AppsJson(
+            Plex,
+            """{ "type": "native", "id": "other", "category": "video", "title": "P", "icon": "i", "exe": " " }"""));
+
+        Assert.Equal("$.apps[1].exe", error.Path);
+    }
+
     [Fact]
     public void All_semantic_errors_of_a_file_are_reported_in_document_order()
     {

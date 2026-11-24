@@ -13,13 +13,17 @@ internal enum HostChoice
     /// <summary>Dev harness: <c>Moonlight.exe stream</c> bez natywnego hosta (do epic-moonlight-native).</summary>
     DevHarness,
 
+    /// <summary>Host of <c>native</c> apps (<c>NativeAppHost</c>, AD-4, AD-11): starts the entry's <c>exe</c>, attaches its window, closes the tree.</summary>
+    Native,
+
     /// <summary>Adapter „brak hosta”: start i stop odpowiadają <c>CommandFailed</c>.</summary>
     Missing,
 }
 
 /// <summary>
 /// Czysta decyzja, który host dostaje dany <see cref="AppType"/>. Aplikacja <c>web</c> zawsze idzie przez BrowserHost, bo
-/// tylko on ma PageRuntime; <c>MEDIASTATION_DEV_HARNESS=1</c> włącza harness wyłącznie dla <c>moonlight</c>.
+/// tylko on ma PageRuntime; <c>native</c> zawsze przez NativeAppHost (ticket 10.1), więc jej kafelek nie jest <c>Unavailable</c> (AD-10);
+/// <c>MEDIASTATION_DEV_HARNESS=1</c> włącza harness wyłącznie dla <c>moonlight</c>.
 /// </summary>
 internal static class HostSelection
 {
@@ -34,6 +38,7 @@ internal static class HostSelection
     {
         AppType.Web => HostChoice.Browser,
         AppType.Moonlight when IsEnabled(harnessValue) => HostChoice.DevHarness,
+        AppType.Native => HostChoice.Native,
         _ => HostChoice.Missing,
     };
 
@@ -56,10 +61,11 @@ internal static class HostSelection
     /// Host dla każdego <see cref="AppType"/> według <see cref="For"/>; fabryki bez zastosowania nie są wołane, a
     /// <paramref name="missing"/> daje osobny adapter na typ. Typ <typeparamref name="T"/> pozwala testować mapę bez portów.
     /// </summary>
-    public static IReadOnlyDictionary<AppType, T> BuildHosts<T>(string? harnessValue, Func<T> browser, Func<T> devHarness, Func<T> missing)
+    public static IReadOnlyDictionary<AppType, T> BuildHosts<T>(string? harnessValue, Func<T> browser, Func<T> devHarness, Func<T> native, Func<T> missing)
     {
         ArgumentNullException.ThrowIfNull(browser);
         ArgumentNullException.ThrowIfNull(devHarness);
+        ArgumentNullException.ThrowIfNull(native);
         ArgumentNullException.ThrowIfNull(missing);
 
         var hosts = new Dictionary<AppType, T>();
@@ -69,6 +75,7 @@ internal static class HostSelection
             {
                 HostChoice.Browser => browser(),
                 HostChoice.DevHarness => devHarness(),
+                HostChoice.Native => native(),
                 _ => missing(),
             };
         }
