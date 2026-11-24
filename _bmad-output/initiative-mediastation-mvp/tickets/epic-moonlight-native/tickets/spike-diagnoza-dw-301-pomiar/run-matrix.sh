@@ -1,6 +1,8 @@
 #!/bin/bash
-# DW-301 / ticket 10.8 measurement driver (kept outside the repo). Usage: run-matrix.sh <cell>...  (cells: M0 M1a M1b M2a M2b M3a M3b M4 M5 M6 M7 M8 M1x)
-cd "C:/Users/Użytkownik/mediastation_worktrees/mellow-cardinal" || exit 1
+# DW-301 / ticket 10.8 measurement driver. Usage: run-matrix.sh <cell>...  (cells: M0 M1a M1b M2a M2b M3a M3b M4 M5 M6 M7 M8 M1x)
+# Run from bash inside the repository. The dotnet test failure count reads the Polish console output of this machine (informative only; a run counts as
+# failed by its exit code). A run whose tests were all skipped (SkipWithoutDesktop, a locked session) exits 0: check the log before counting it.
+cd "$(git rev-parse --show-toplevel)" || exit 1
 D="$TEMP/dw301"; mkdir -p "$D/logs"
 SUMMARY="$D/summary.tsv"
 APP=tests/MediaStation.App.Tests
@@ -34,8 +36,11 @@ run_measure() {
   local out="$D/$cell.jsonl"; rm -f "$out"
   env "$@" MEDIASTATION_DW301_RUNS="$runs" MEDIASTATION_DW301_OUT="$out" MEDIASTATION_DW301_CELL="$cell" \
     dotnet test $APP --no-build --filter "FullyQualifiedName~Dw301_burst_measurement_opt_in" > "$D/logs/$cell.txt" 2>&1
+  local rc=$?
+  [ -f "$out" ] || : > "$out"
   local n bad; n=$(wc -l < "$out"); bad=$(grep -c '"ok":false' "$out")
-  echo "$(date +%T) $cell lines=$n notOk=$bad" >> "$D/progress.log"
+  local note=""; if [ "$rc" != 0 ] || [ "$n" != "$runs" ]; then note=" MISMATCH(rc=$rc, expected $runs lines)"; fi
+  echo "$(date +%T) $cell lines=$n notOk=$bad$note" >> "$D/progress.log"
   printf "%s\t%s\t%s\n" "$cell" "$n" "$bad" >> "$SUMMARY"
 }
 

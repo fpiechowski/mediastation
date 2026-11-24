@@ -15,7 +15,7 @@ review_loop_iteration: 0
 followup_review_recommended: true
 context: []
 warnings: ['oversized']
-deferred: []
+deferred: ['DW-311']
 ---
 
 <intent-contract>
@@ -71,7 +71,7 @@ deferred: []
 
 ## Implementation Notes
 
-Dev 10.8 (2026-11-24 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), Windows 11 10.0.26300, Notatnik `Microsoft.WindowsNotepad` 11.2609.11.0 (odczytane z ścieżki procesu okna testu w każdym przebiegu pomiaru). Surowe linie JSON i logi przebiegów leżą w `%TEMP%\dw301\` (poza repo); sterownik `run-matrix.sh` też.
+Dev 10.8 (2026-11-24 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), Windows 11 10.0.26300, Notatnik `Microsoft.WindowsNotepad` 11.2609.11.0 (odczytane z ścieżki procesu okna testu w każdym przebiegu pomiaru). Sterownik `run-matrix.sh`, linie JSON serii i `summary-matrix.tsv` są w `spike-diagnoza-dw-301-pomiar/` (README tam); logi pełnych przebiegów `dotnet test` (M0, M1, M2 i kolumna „przed”) zostały w `%TEMP%\dw301\` i nie są w repozytorium, więc liczby „przed” (29/31, 9/10, 10/10) nie mają tu archiwum.
 
 ### Co zmieniono (tylko test)
 
@@ -88,7 +88,7 @@ Porażka testu na UM760 **nie jest złą kolejnością znaków**. W 500 seriach 
 
 ### Macierz pomiaru
 
-Kolumna „przed” to kod testu sprzed poprawki (`Take` bez Alt, ten sam rig, `minGap` 10 ms), kolumna „po” to HEAD z poprawką. Obciążenie = `dotnet test tests/MediaStation.Core.Tests --no-build` w pętli równolegle. „Zła kolejność” = treść dokumentu różna od `acź` przy 5 wpisach `foregroundTextSent` w logu sinka.
+Kolumna „przed” to kod testu sprzed poprawki (`Take` bez Alt, ten sam rig, `minGap` 10 ms), kolumna „po” to HEAD z poprawką. Rewizja kodu (Review 10.8): M3b-M8 biegły na pierwszej wersji poprawki (stuknięcie Alt przed każdą próbą od drugiej, bez limitu) i z wcześniejszym klasyfikatorem; M3a, M2a i M1a „po” na wersji z limitem 3. Seria sama (`Burst`, sink, `minGap`) jest w obu wersjach ta sama, a linie JSON mają surowe wpisy logu sinka: we wszystkich 500 jest 5 wpisów (498× pięć `foregroundTextSent`, 2× pięć `foregroundMismatch`) i `ownActive: true`, więc klasyfikator po przeglądzie dałby te same klasy. Obciążenie = `dotnet test tests/MediaStation.Core.Tests --no-build` w pętli równolegle. „Zła kolejność” = treść dokumentu różna od `acź` przy 5 wpisach `foregroundTextSent` w logu sinka.
 
 | Komórka | Warunek | Przebiegi | Porażki | Klasa i treść porażek |
 |---|---|---|---|---|
@@ -202,7 +202,7 @@ Status: built (Dev 10.8, 2026-11-24 (auto), ran on UM760 (MEDIASTATION, F7BSI, E
 
 **Follow-up review recommended: true.** Powód: co najmniej dwa wpisy `medium` zostały załatane w tym przebiegu (11 wierszy, w tym Alt w obcym oknie i leniwy `Diagnose`), a poprawki `Take` (limit stuknięć Alt, pominięcie Notatnika osoby, `IsNotepadProcess`) i klasy wyników pomiaru powstały po przeglądzie, więc ich nie oglądała żadna niezależna soczewka; zweryfikowane tylko 90 przebiegami na UM760 (30 + 10 grupy + 50 serii). Załatane: medium 11, low 17 (wg wierszy dziennika).
 
-**Ryzyka resztkowe.** (1) Stuknięcie Alt trafia do okna, które trzyma foreground (inny program niż Notatnik), do 3 razy na uruchomienie testu, tylko gdy pierwsze przejęcie zawiodło. (2) Foreground utracony po przejęciu (DW-310) zostaje i bywa przyczyną rzadkiej porażki innego testu klasy (1 z 20 przebiegów grupy). (3) Pomiar dotyczy Notatnika 11.2609.11.0; Plex i Moonlight (DW-248) bez pomiaru. (4) Porażka z 8.25 jest przypisana pierwszemu testowi grupy z wnioskowania, bez logu.
+**Ryzyka resztkowe.** (1) Stuknięcie Alt trafia do okna, które trzyma foreground (inny program niż Notatnik), do 3 razy na jedno przejęcie (`Take`, czyli na każde `NotepadWindow.Open`: grupa klasy do 15, pomiar do 3 na serię), tylko gdy pierwsza próba przejęcia zawiodła. (2) Foreground utracony po przejęciu (DW-310) zostaje i bywa przyczyną rzadkiej porażki innego testu klasy (1 z 20 przebiegów grupy). (3) Pomiar dotyczy Notatnika 11.2609.11.0; Plex i Moonlight (DW-248) bez pomiaru. (4) Porażka z 8.25 jest przypisana pierwszemu testowi grupy z wnioskowania, bez logu.
 
 ## E2E checks
 
@@ -218,3 +218,48 @@ Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), Notatnik `Microsoft.Wind
 Porażka "foreground utracony" (DW-310) nie wystąpiła w żadnym przebiegu, więc nie było powtórek.
 
 E2E verdict: pass
+
+## Independent review
+
+Review 10.8 (`bmad-review`, przegląd pełny), 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Treść: diff `master...ticket/10.8-diagnoza-dw-301-seria-sendinput-do-notatnika-gubi` (HEAD 43a46f8, bez plików `*.jsonl` z danymi), klasa `code`; soczewki Adversarial (ADV, 17 ustaleń), Edge-Case Hunter (EC, 17, z tym planem jako `claims`) i Verification Gap (VG, 4); Structure i Prose nie biegły (stosują się tylko do `docs`). `also_consider`: ryzyka z `## Auto Run Result` (poprawki `Take` po przeglądzie, klasy pomiaru). Sekcji przeglądu tego planu nie brano za dowód. Razem 38 ustaleń: patch 29, defer 3 (jeden wpis DW-311), reject 6. Ustalenia kilku soczewek o tym samym miejscu są zebrane w jednym wierszu z listą soczewek (zbieżność to sygnał).
+
+### Triage
+
+- `[patch]` (ADV, EC, EC claim) limit stuknięć Alt liczył próby, nie stuknięcia: gdy w próbach 1-3 foreground miał Notatnik, Alt nie szedł już nigdy. Teraz licznik `taps` i reguła `ShouldTapAlt(attempt, taps, foregroundIsNotepad)`: od próby 1, najwyżej 3 stuknięcia na jedno `Take`.
+- `[patch]` (ADV, EC, EC claim) foreground był czytany na początku iteracji, a Alt szedł po `ShowWindowAsync` i przyłączeniu wątku. Teraz `GetForegroundWindow` jest czytany ponownie tuż przed stuknięciem; komentarz mówi wprost, że to best effort (foreground może się zmienić między odczytem a `SendInput`).
+- `[patch]` (VG) reguła stuknięcia nie miała testu: `ShouldTapAlt` jest czystą funkcją z `[Theory]` bez pulpitu (8 przypadków: próba 0, limit 3, Notatnik).
+- `[patch]` (VG, EC, EC claim, ADV) `Diagnose`: `Process.GetProcessById(0)` na Windows nie rzuca, tylko zwraca proces Idle, więc gałąź `none` z poprzedniego przeglądu była martwa. Pid 0 jest teraz sprawdzany przed wywołaniem.
+- `[patch]` (VG) klasy pomiaru nie miały testu: `ClassifyBurst(BurstObservation)` jest czystą funkcją z `[Theory]` bez pulpitu (11 przypadków).
+- `[patch]` (ADV) upuszczenie ukryte przez tekst (`ł` i kasowanie upuszczone, a w dokumencie i tak `acź`) dawało `ok`. Teraz upuszczenie wygrywa z tekstem, a mniej niż 5 wpisów `foregroundTextSent` to `sinkIncomplete`. Sprawdzone na danych w repo: 0 takich serii w 500 (498× pięć `foregroundTextSent`, 2× pięć `foregroundMismatch`).
+- `[patch]` (ADV, EC claim) `wrongOrder` jako reszta obejmował wolne dotarcie i inne wpisy. Teraz wymaga 5 wysłanych wpisów, a dotarcie w 3-10 s to `slowArrival`.
+- `[patch]` (EC) gdy aktywna przestała być własna karta, tekst był pusty i wynik `wrongOrder`. Nowa klasa `ownTabLost` (stan odczytany zaraz po czekaniu).
+- `[patch]` (EC) foreground utracony po bramce sinka, przed dostarczeniem: nowa klasa `foregroundLostAfterSend` i pole `stillForeground`.
+- `[patch]` (EC) porażka `AssertOwnDocumentIsActive` w `Open` była klasyfikowana jako `noWindow`. Nowa klasa `ownTabNotActive`.
+- `[patch]` (EC) katalog `MEDIASTATION_DW301_OUT` nie istnieje albo ścieżka jest względna: `Path.GetFullPath` i `Directory.CreateDirectory`.
+- `[patch]` (EC, ADV) drugi wątek niezatrzymany w 2 s stukałby Shift w kolejne serie. Nowe pole `secondJoined`; komórka zatrzymuje się asercją po zapisie linii.
+- `[patch]` (ADV) w teście-przedmiocie upuszczenie przez sink (DW-310) padało na `Assert.All` bez kontekstu. Nowa osobna asercja „the sink dropped … (foregroundMismatch … DW-310)” z `FailureContext`, przed asercją kolejności.
+- `[patch]` (ADV) reguła ponowienia Build leada („komunikat o foreground”) pasowała też do porażki kolejności, bo `FailureContext` zawiera słowo foreground. Zawężona w DW-310 i w Notes epiki do „could not be put in the foreground”, „is not the foreground” i „the sink dropped … foregroundMismatch”; nigdy przy „does not hold the burst in order”. Gdzie ta reguła ma się znaleźć: Open w handoffie.
+- `[patch]` (ADV) objaw z 8.25 (test-przedmiot pada w grupie) nie został odtworzony: Update DW-301 z warunkiem ponownego otwarcia.
+- `[patch]` (ADV) pochodzenie danych: M3b-M8 biegły na pierwszej wersji `Take` i wcześniejszym klasyfikatorze, a liczby „przed” nie mają archiwum w repo. Rewizja i brak archiwum są zapisane w `### Macierz pomiaru` i w `Implementation Notes`; przeliczenie z surowych wpisów daje te same klasy.
+- `[patch]` (ADV, EC) `run-matrix.sh`: ścieżka worktree na sztywno, nagłówek „kept outside the repo”, polskie wyjście konsoli, pomijany kod wyjścia pomiaru, przebieg z samymi pominiętymi testami liczony jako zielony. Teraz `cd "$(git rev-parse --show-toplevel)"`, nagłówek i README opisują zależność od języka i od pominięć, a komórka pomiaru z kodem wyjścia różnym od 0 albo ze złą liczbą linii dostaje `MISMATCH`. Wykrywania pominięć z wyjścia nie dodano: jest zapis w README zamiast zgadywania formatu.
+- `[patch]` (EC claim) „do 3 razy na uruchomienie testu”: limit jest na jedno `Take`, czyli grupa klasy do 15 stuknięć, pomiar do 3 na serię (`## Auto Run Result`, ryzyko 1).
+- `[patch]` (VG, EC claim) komentarz „never to a Notepad of the person” mówi teraz, że pominięcie obejmuje każdy proces `Notepad` (także własny testu) i że to best effort.
+- `[defer]` DW-311 (ADV, EC) Notatnik osoby trzyma foreground: Alt jest pominięty i wraca porażka 20 s. Nie zmierzone; `Diagnose` nazywa proces `Notepad`; granica planu zabrania klawisza do Notatnika osoby.
+- `[defer]` DW-311 (VG) `IsNotepadProcess` nie odróżnia własnego Notatnika testu, więc `Take(foreignHwnd)` w teście obcego okna nie ma odblokowania. Test obcego okna nie padł w ponad 40 przebiegach grupy; ten sam wpis.
+- `[reject]` (ADV) Alt miałby docierać po `SetForegroundWindow` do własnego Notatnika i włączać tryb klawiszy dostępu. Przed poprawką test sam padał na przejęciu w 29 z 31 przebiegów, po niej 0 porażek w 30 + 30 + 20 (E2E) + 20 (ten przegląd) przebiegach i 0 złej kolejności w 530 seriach. Alt w Notatniku zamieniłby `a` z serii w skrót menu i test by padł.
+- `[reject]` (ADV) brak zapisu, czy w zielonych przebiegach biegła ścieżka Alt. Dowodem jest kontrast w tych samych warunkach (29/31 porażek przed, 0/30 po); licznik w wyjściu testu niczego by nie bramkował.
+- `[reject]` (ADV) Alt do Edge, Moonlighta albo MediaStation w czasie żywej kontroli. Klasa i tak przejmuje foreground od każdego okna (tak było przed 10.8), więc nie może biec obok żywej kontroli (AGENTS.md: jedna sesja na żywej maszynie); Alt nie dodaje nowej kategorii konfliktu.
+- `[reject]` (ADV) DW-301 zostaje `open` mimo zielonego E2E, a E2E biegło bez obciążenia. Zamknięcie należy do Ticket leada (tak mówi Update DW-301); porażka przed poprawką odtwarzała się bez obciążenia (M2a przed: 29/31), więc E2E biegło w warunku, który ją odtwarzał.
+- `[reject]` (ADV) `MEDIASTATION_DW301_RUNS` pozostawione w powłoce uruchomi pomiar w kontroli scalenia. Sterownik zeruje te zmienne, a bez `MEDIASTATION_DW301_OUT` pomiar pada asercją, więc nie przejdzie po cichu; trwa minuty i widać go w wyniku.
+- `[reject]` (EC) wynik `SendInput` stuknięcia Alt nie trafia do `Diagnose`. Powtórzone odrzucenie z poprzedniego przeglądu: zablokowane `SendInput` (UIPI) oznacza podwyższone okno w foreground, a `Diagnose` podaje jego klasę i proces.
+
+### Weryfikacja po poprawkach (UM760, MEDIASTATION, F7BSI, EliteMini Series, 2026-11-25)
+
+- `dotnet build MediaStation.slnx`: 0 błędów, 0 ostrzeżeń.
+- Nowe testy bez pulpitu (`The_alt_tap_of_the_take_…`, `A_burst_of_the_measurement_is_classed_…`): 19/19.
+- `verify` wpisu 8: test-przedmiot sam 20 razy z rzędu (`--filter "FullyQualifiedName~ForegroundTextSinkNotepadTests.A_burst_of_keys_queued_without_waiting_reaches_a_real_notepad_in_order"`, 1 test na przebieg): 20/20, 0 pominięć. Zapis w Notes epiki i w DW-301 jest (Dev 10.8) i ma Update z Review 10.8.
+- Grupa klasy `ForegroundTextSinkNotepadTests` 3 razy: 3/3 (po 25 testów, 0 porażek, 1 pominięty pomiar opt-in).
+- Pomiar opt-in na kodzie po poprawkach: R1 (domyślny) 20 serii, wszystkie `ok`; R2 (hook i drugi wątek `VK_SHIFT`) 10 serii, wszystkie `ok`, wszędzie `secondJoined: true`; kod wyjścia 0, liczba linii się zgadza.
+- `merge_checks`: `dotnet test` (całe rozwiązanie): 4163 testy, 4162 zielone, 0 porażek, 1 pominięty (pomiar opt-in). Pozostałe wpisy nie dotyczą (bez zmian w `web/` i `tools/`).
+- `git diff 7923629 --stat -- src/ tools/ _bmad/custom/ web/`: puste, więc E2E nie trzeba powtarzać (zmiany są tylko w teście, danych i dokumentach).
+- Notatnika osoby nikt nie dotykał: test pracuje tylko na własnym pliku i własnej karcie (ta część się nie zmieniła).
