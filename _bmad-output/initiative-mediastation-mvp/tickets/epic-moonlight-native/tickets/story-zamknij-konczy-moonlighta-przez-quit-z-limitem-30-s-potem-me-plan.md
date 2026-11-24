@@ -3,7 +3,7 @@ title: 'Zamknij kończy Moonlighta przez quit z limitem 30 s, potem MediaStation
 type: 'feature'
 ticket: '6'
 created: '2026-11-24'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '927f972f9b47abf079df09b6aff3d03fce50cf3a'
 route: 'full'
 route_source: 'pinned'
@@ -199,3 +199,31 @@ Status: built. Etap E2E (fp-e2e) i oznaczenie ticketu jako done należą do nast
 **Weryfikacja.** `dotnet build` 0/0; stand-in build 0 błędów; `dotnet test` 4080/4080 (przed i po poprawkach z review); `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w PowerShell 5.1 i 7; `check-moonlight-host.ps1 -SelfTest` exit 0 w obu. Stand-in sprawdzony ręcznie poza produktem. Nie uruchamiano M1/M4–M7 ani żadnej kontroli na żywo (to etap E2E).
 
 **Ryzyka resztkowe.** (1) `WindowStyle.Hidden` może nie ukryć okna Qt (defer wyżej): E2E M1 patrzy na pierwszy plan 2 s po Zamknij, M7 na okna drzewa. (2) Prawdziwy `quit` z żywą sesją nie był jeszcze uruchomiony (host `alder` do sprawdzenia sondą w E2E); stand-in zna tylko zachowanie z planu, nie klienta Moonlight. (3) `stoppingTimeout` krótszy niż 40 s da `TimerElapsed` → `Failed` przy kliencie ignorującym `quit` (Never: bez walidacji).
+
+## E2E checks
+
+Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), 2026-11-24. HEAD `d333efc9ea17efef9977ccd468563407529fdbce`. Publish `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`: exit 0; log `start` ma `version 1.0.0+d333efc9ea17efef9977ccd468563407529fdbce`. Przebiegi 18:50–19:00 (czas lokalny).
+
+Sonda hosta `Test-NetConnection alder -Port 47989`: 18:50:18 `TcpTestSucceeded=False` (ping False); 18:59:07 `TcpTestSucceeded=False`. Obie padły, więc M1 not applicable; żywe `quit` z prawdziwą sesją Moonlighta idzie do odbioru epiki na UM760 (gałąź „quit działa na żywo, `stage: quit`" i „okno Połączenie przerwane" nie wystąpiły na żywo).
+
+| Scenariusz | Polecenie / akcja | Wynik | Dowód |
+|---|---|---|---|
+| M1 (AC 1): Zamknij żywej sesji z `quit` | `tools/check-moonlight-host.ps1` | not-applicable | host `alder:47989` nie odpowiada (dwie sondy wyżej); kontrola: „M1 not applicable: the host alder:47989 does not answer" |
+| M2, M3 (regresja 10.4): Zamknij z `Failed` | ten sam przebieg, dwa razy | pass | M2 `moonlightStartFailed windowTimeout`, M3 `moonlightExe` brak; `m2-failed.png`, `m3-failed.png`, `processExited {cause:stop}` → `stopping>notRunning ProcessExited` w ciągu 10 ms; w folderze `moonlight-host-evidence-20261124-175109` i `-175450` |
+| M4 (AC 2): stand-in bez trybu | ten sam przebieg | **fail** | patrz niżej, dwa przebiegi |
+| M5 (AC 3): stand-in `ignore-close` | ten sam przebieg | pass | `quit to processExited 35.1 s` (przebieg 1) i `35 s` (przebieg 2), `stage [kill]`, `left []`; `m5-closed.png` |
+| M6 (AC 4): stand-in `quit-fails` | ten sam przebieg | pass | `quit to processExited 30 s`, `stage [close]`, `left []`, w obu przebiegach; `m6-closed.png`; `standin-events.jsonl`: `quit`, `close {ignored:false}` |
+| M7 (AC 6): prawdziwy `Moonlight.exe quit <host nieistniejący>` | ten sam przebieg | pass (obserwacja) | `alive after 40 s`, drzewo `[9868]` / `[8104]`, okna po 3 s: `Qt6120QWindowIcon visible=True`, reszta niewidoczna; na koniec brak procesu (`left`) |
+| Regresja 10.5, stand-in zmieniony | `tools/check-moonlight-return.ps1 -StandIn -Cycles 2` | pass | exit 0, 2/2 cykle, `warnOrError=0`; `moonlight-return-20261124-175829` |
+| AC 5: `settings.json` / `apps.json` bez zmian po M4–M6 | skrót SHA-256 w kontroli | could-not-run | M4 przerwane, kontrola nie doszła do podsumowania M4; M5/M6 nie zgłosiły różnicy |
+| Bez przebiegu na żywo | rzucający i `null` start `quit`, `processKillTimedOut`, wyjście korzenia w trakcie stopu | not-applicable | gałęzie mają testy jednostkowe (`MoonlightHostTests`, 4080/4080 u Dev); nie wystąpiły na żywo |
+
+Obserwacja M7: okno klasy `Qt6120QWindowIcon` jest widoczne po 3 s, więc `WindowStyle.Hidden` przy `UseShellExecute = false` nie ukrywa okna Qt klienta (zgodnie z odroczonym ryzykiem). Prawdziwy `quit` bez osiągalnego hosta żyje po 40 s i jest sprzątany przez kontrolę. Nie nowy wpis DW w tym etapie: decyzję podejmuje Ticket lead (numery od DW-307).
+
+### Porażka: M4 (AC 2)
+
+- Oczekiwane: stand-in bez trybu, Zamknij po Home → `moonlightQuit` → `processExited` < 10 s, `stage: quit`, `quitReceived {ignored:false}`, `muted:false` przed `processExited`.
+- Zaobserwowane (dwa przebiegi, 17:52:23 i 17:56:04 UTC; wynik kontroli `M4 aborted: No snapshotPublished within 30s.`, exit 1): kontrola nie doszła do Zamknij. Log `mediastation-2026-11-24.jsonl`, nowa instancja MediaStation startuje 1,2 s po Zamknij z M3 i się odrzuca: `{"msg":"start","data":{"pid":3920...}}` → `{"level":"warn","msg":"instanceRejected","data":{"mode":"run"}}` → `{"msg":"stop","data":{"exitCode":3}}` (17:51:53 i 17:55:33). M5 i M6 w tych samych przebiegach przeszły, więc host i stand-in działają.
+- Przypuszczalna przyczyna (zgadywanie): w skrypcie `tools/check-moonlight-host.ps1` M4 startuje MediaStation (`Start-MediaStation`, ok. linii 1055–1075) zanim poprzednia instancja z M3 zwolniła blokadę pojedynczej instancji, albo M3 jej nie zamknęło przed M4. To błąd kontroli, nie produktu; AC 2 nie ma więc dowodu. Wynik powtarzalny (2 z 2), nie przypadkowy.
+
+E2E verdict: fail
