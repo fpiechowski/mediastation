@@ -3170,3 +3170,12 @@ severity: low
 reason: Po czekaniu host zbiera mapę rodziców procesów, listę okien, skanuje `%TEMP%` i czyta cały log klienta, potem synchronicznie zabija drzewo, zanim wyśle `CommandFailed`. Przy zapchanym `%TEMP%` albo dużym logu na wolnym dysku to może zająć ponad 2 s i przy `startingTimeout` ≤ 22 wygra `TimerElapsed` (`Failed` bez przyczyny i spóźniony `warn`). Na UM760 przy 30 s nie wystąpiło. Propozycja: czytać tylko koniec logu (np. 64 KB), limit czasu diagnostyki albo `CommandFailed` przed diagnostyką, oraz pole `diagnosticsMs` w `moonlightStartFailed`, żeby kontrola widziała zużycie marginesu.
 owner: epic-moonlight-native
 status: open
+
+### DW-306: Home wstrzykuje Alt (`SimulateAlt`) do okna, które ma jeszcze pierwszy plan, czyli przy `moonlight` do okna strumienia, a przez Sunshine na pulpit hosta.
+origin: Dev 10.5 #2 (bmad-build-auto, review `thorough`; E2E 10.5 podejście 1 na stand-inie `SDL_app`), 2026-11-24 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Platform/Window/WindowCommandExecutor.cs` (`ShowShellWindow` → `TakeForeground` → `SimulateAlt`, linia 216), `Win32WindowApi.cs:76` (`KeyInjector.TrySendKey(0x12)`)
+source_spec: epic-moonlight-native, ticket 10.5 (AD-5, Home `moonlight`)
+severity: low
+reason: Przy Home komendy `MinimizeWindow` i `ShowShell` idą w jednej partii, a minimalizacja jest asynchroniczna i `ShowShell` na nią nie czeka, więc (przyczyna nieudowodniona, wniosek z kolejności w logu) `SetForeground(shell)` się nie udaje, a ścieżka odblokowania wysyła Alt do okna na wierzchu. W E2E 10.5 stand-in dostał 15 takich Alt w 16 cyklach (nie w cyklu 1), w logu między `action home` a `windowCommand ShowShell`. Prawdziwy klient Moonlight przekaże Alt przez Sunshine do pulpitu hosta (menu w oknie gry, „zaklejony” modyfikator), czego stand-in nie pokaże, a kontrola 10.5 tego nie ocenia: toleruje co najwyżej jeden Alt na Home. Propozycja: poczekać na `IsIconic` okna aplikacji przed `ShowShell` (jak robi to `WaitForPostedMinimize` przy powrocie) albo w `TakeForeground` pominąć Alt, gdy okno na wierzchu należy do aplikacji `AppType.Moonlight` i minimalizacja jest już wysłana. Do sprawdzenia na prawdziwym hoście strumienia w odbiorze (czy Alt dociera do gry).
+owner: epic-moonlight-native
+status: open

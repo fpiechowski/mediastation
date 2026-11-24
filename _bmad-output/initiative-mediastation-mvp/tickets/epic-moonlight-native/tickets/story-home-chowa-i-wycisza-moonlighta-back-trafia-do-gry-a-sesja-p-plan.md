@@ -3,7 +3,7 @@ title: 'Home chowa i wycisza Moonlighta, Back trafia do gry, a sesja po powrocie
 type: 'feature'
 ticket: '5'
 created: '2026-11-24'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '14efc6d07b2a047659558079bc7be5582c9ca0b5'
 route: 'full'
 route_source: 'pinned'
@@ -12,10 +12,17 @@ review: 'thorough'
 review_source: 'pinned'
 lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context: []
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      Home wstrzykuje Alt (`SimulateAlt` w `TakeForeground`) do okna, które ma jeszcze pierwszy plan; przy `moonlight` trafia on przez Sunshine na pulpit hosta.
+    evidence: |-
+      E2E podejście 1: stand-in dostał 15 zdarzeń vk 18 w 16 cyklach, w logu między `action home` a `windowCommand ShowShell` (13:11:01.877, .889, .915). Przyczyna (czy `ShowShell` nie czeka na minimalizację) wynika z kolejności w logu, nie jest udowodniona. Wpis DW-306 w deferred-work.md.
+    location: >-
+      src/MediaStation.App/Platform/Window/WindowCommandExecutor.cs:216
+    severity: low
 ---
 
 Maszyna planu: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), sprawdzone poleceniem z AGENTS.md 2026-11-24. Moonlight.exe 6.2.0.0 w domyślnej instalacji, monitor 3840×2160 @ 60 Hz (jeden). W przebiegach E2E 10.3 (11:40–11:52) każde `audioRuleApplied` Moonlighta miało `sessions: 0`, bo log klienta mówi `Failed to open audio device: No default audio device available`; o 12:51 log klienta miał `"alder" is now offline`.
@@ -89,7 +96,7 @@ Maszyna planu: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Serie
 **Acceptance Criteria:**
 - Given gałąź zbudowana na UM760, when `dotnet test`, then przechodzą testy `OrchestratorMoonlightReturnTests` (kolejność AD-5 Home i powrotu, 16 cykli bez `StartApp`, Back `SendKey(0x1B)` po powrocie i jego brak w tle) oraz reszta zestawu (wyjątek DW-301 z Verification).
 - Given UM760, host strumienia odpowiada na 47989, MediaStation i Moonlight nie działają, when `tools/check-moonlight-return.ps1` (16 cykli), then exit 0. Każdy z 16 powrotów daje to samo `hwnd` okna `SDL_app` na wierzchu. Log ma `audioRuleApplied muted:true` po każdym Home i `muted:false` po każdym powrocie dla `rootPid` strumienia oraz każde Back jako `backPolicyApplied {policy: key, vk: 27}` z `keyInjection`, bez zmiany stanu. Jest jedno `appLaunch`, jedno `appWindowAttached`, zero `processExited` i żadnego `warn`/`error` poza `appIconMissing`. Log klienta ma jedno połączenie RTSP i klatki.
-- Given host strumienia nie odpowiada w obu sondach E2E, when `tools/check-moonlight-return.ps1 -StandIn`, then exit 0 z tymi samymi asercjami okna, audio (`muted`), Back i logu. Stand-in dostał dokładnie 16 klawiszy 0x1B i nic więcej, a `settings.json` i `apps.json` są po przebiegu bajt w bajt takie jak przed nim.
+- Given host strumienia nie odpowiada w obu sondach E2E, when `tools/check-moonlight-return.ps1 -StandIn`, then exit 0 z tymi samymi asercjami okna, audio (`muted`), Back i logu. Stand-in dostał dokładnie 16 klawiszy 0x1B i żadnego innego poza Alt (vk 18, co najwyżej jeden na Home) z odblokowania pierwszego planu przez produkt (zmiana z podejścia 2, patrz Plan Change Log), a `settings.json` i `apps.json` są po przebiegu bajt w bajt takie jak przed nim.
 - Given host nie odpowiada i brak `-StandIn`, when kontrola startuje, then kończy się exit 2 z `VERDICT could not run: Sunshine not reachable`, bez uruchamiania MediaStation.
 
 ## Implementation Notes
@@ -103,6 +110,13 @@ Dev, 2026-11-24, UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; sprawdzone 
 - Weryfikacja (UM760): `dotnet build` 0 ostrzeżeń 0 błędów; `dotnet test` 4050 z 4050 (w tym 6 nowych); `dotnet build tools/sdl-app-standin -c Release` 0/0; `check-moonlight-return.ps1 -SelfTest` exit 0 w `powershell` i `pwsh`; `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu edycjach; AC 4 (`-MoonlightHost mediastation-no-such-host.invalid`, bez `-StandIn`): exit 2 `VERDICT could not run: Sunshine not reachable: mediastation-no-such-host.invalid:47989`. DW-301 nie wystąpił. Przebiegi na żywo (host, `-StandIn`) należą do etapu E2E.
 
 ## Plan Change Log
+
+### 2026-11-24 (auto) — Dev 10.5 #2, po E2E podejście 1
+- Wyzwalacz: E2E 3e (AC 3): stand-in dostał 16 × vk 27 i 15 × vk 18.
+- Przyczyna (ustalona w logu, nie w domyśle E2E): Alt wysyła produkt, nie kontrola. `Set-FrontWindow` kontroli (`:721`) idzie po Home, gdy na wierzchu jest już shell, więc jego Alt trafia do shella. Stand-in dostaje Alt między `action home` (13:11:01.877) a `windowCommand ShowShell` (.915): `ShowShell` → `TakeForeground` → `SimulateAlt` (`WindowCommandExecutor.cs:216`), gdy okno strumienia ma jeszcze pierwszy plan. W cyklu 1 Alt nie było (pierwsze `SetForeground` się udało).
+- Zmiana (AC 3, poza `<intent-contract>`): „nic więcej” znaczy „żaden klawisz poza Alt z odblokowania pierwszego planu, co najwyżej jeden na Home”. Escape dokładnie 16, każdy klawisz inny niż vk 27 i 18 to porażka; Alt na Home > 1 to porażka (`Get-HomeAltProblems`); krok Back liczy nadal wszystkie klawisze (jeden nowy), więc Alt w Back jest porażką. Produkt bez zmian: Alt to udokumentowana ścieżka odblokowania, a jego skutek w prawdziwej grze jest w DW-306 (odbiór).
+- Znany zły stan, którego unikamy: asercja ignorująca Alt w całości albo zliczająca tylko Escape w kroku Back (review ustalił, że wtedy Alt w Back byłby niewidoczny).
+- KEEP: 16 cykli Home/OK/Back, werdykty z funkcji czystych, `Get-StandInProblems` z limitem sumy Alt jako siatką bezpieczeństwa.
 
 ## Review Triage Log
 
@@ -140,6 +154,26 @@ Dev, 2026-11-24, UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; sprawdzone 
   - `[false]` `[reject]` Intent Alignment 5: the stand-in has no audio and no client log — the plan's own branch for a host that does not answer, recorded in E2E with both probes.
   - `[low]` `[reject]` Intent Alignment 6: the second tile is never opened — the plan's own decision (DW-40 best-effort).
   - `[low]` `[reject]` Intent Alignment 7: multi-monitor is `n/a` on one monitor — the plan's own decision, TV in the user's acceptance.
+
+### 2026-11-24 — Review pass (Dev 10.5 #2, diff = poprawka podejścia 2)
+- verdicts: 16 findings — high 0, medium 6, low 9, false 1, maybe-false 0 (Blind Hunter 8, Edge Case Hunter 4, Verification Gap 2 + 1 w „Other findings”, Intent Alignment 1)
+- findings:
+  - `[medium]` `[patch]` Blind Hunter 1: „co najwyżej jeden Alt na Home” nie jest egzekwowane, bo limit liczył sumę — real. Poprawka: `Get-HomeAltProblems` w pętli (delta Alt w każdym Home ≤ 1), z trzema przypadkami self-testu.
+  - `[medium]` `[patch]` Blind Hunter 2: komentarz „Back nie niesie Alt, bo ma deltę 1” jest fałszywy po zawężeniu delty do Escape — real. Poprawka: delta Back znów liczy wszystkie klawisze (jak w podejściu 1), komentarz i opis przepisane.
+  - `[low]` `[patch]` Blind Hunter 3: tolerancja Alt może ukrywać wadę produktu, bez wpisu DW — real. Poprawka: DW-306 (`low`, odbiór sprawdza, czy Alt dociera do gry).
+  - `[low]` `[reject]` Blind Hunter 4: Alt bez ograniczenia położenia i kolejności — limit na Home i delta Back wystarczają, a znaczniki czasu stand-ina i logu mają różne formaty, więc asercja czasu byłaby krucha.
+  - `[low]` `[patch]` Blind Hunter 5: magiczne 18 i trzykrotna kopia filtra — real. Poprawka: `$AltVk`; kopie filtra Escape zniknęły przez powrót do pierwotnej delty (wszystkie klawisze).
+  - `[low]` `[patch]` Blind Hunter 6: luki self-testu — real. Poprawka: przypadek granicy (4 Alt przy 4 cyklach), Alt przy brakującym Escape, dwa Alt w jednym Home, Alt obok Escape w Back; Alt razem z innym klawiszem pokrywa przypadek `another key` (vk 36).
+  - `[low]` `[patch]` Blind Hunter 7: diagnostyka nie pokazuje liczby Alt — real. Poprawka: wiersz Home ma `standInAlt+N`, a `standInKeys+N` w Back znów znaczy wszystkie klawisze.
+  - `[low]` `[patch]` Blind Hunter 8: długi, powtarzany opis i nagłówek komentarza sprzeczny z treścią — real. Poprawka: opis i komentarz przepisane, z powołaniem na „E2E attempt 1 of ticket 10.5”.
+  - `[medium]` `[patch]` Edge Case Hunter 1: Alt w Back niewykrywalny — ten sam korzeń co Blind Hunter 2, naprawione razem.
+  - `[medium]` `[patch]` Edge Case Hunter 2: limit Alt tylko sumaryczny — ten sam korzeń co Blind Hunter 1.
+  - `[low]` `[patch]` Edge Case Hunter 3 (claim): AC 3 nadal mówi „nic więcej” — real. Poprawka: AC 3 i Plan Change Log (poza `<intent-contract>`).
+  - `[medium]` `[patch]` Edge Case Hunter 4 (claim): komentarz przecenia gwarancję — ten sam korzeń co Blind Hunter 2.
+  - `[low]` `[patch]` Verification Gap 1: delta Back liczona inline bez self-testu — rozwiązane przez cofnięcie zmiany; delta jest taka jak w podejściu 1 (16 z 16), a `Get-BackCycleProblems` ma przypadki 0, 1 i 2.
+  - `[medium]` `[patch]` Verification Gap 2: Alt w Back nigdzie niewidoczny — ten sam korzeń co Blind Hunter 2.
+  - `[false]` `[reject]` Verification Gap, Other findings: być może `SimulateAlt` wysyła vk 164 lub 165, nie 18 — `Win32WindowApi.cs:76` wysyła `0x12`, a `standin-events.jsonl` z E2E ma `vk` 18 w 15 zdarzeniach.
+  - `[low]` `[defer]` Intent Alignment 1: diff wybiera odczyt „Alt to tolerowany szum”, a odczyt „Alt to wada produktu” zostaje bez decyzji — DW-306 (produkt bez zmian zgodnie z intencją, dopóki E2E nie wykaże wpływu na grę; stand-in tego nie pokaże).
 
 ## Design Notes
 
@@ -184,6 +218,18 @@ Status: built (2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series; etap de
 **Weryfikacja (UM760).** `dotnet build` 0 ostrzeżeń, 0 błędów; `dotnet test` 4050 z 4050 (6 nowych; DW-301 nie wystąpił); `dotnet build tools/sdl-app-standin/sdl-app-standin.csproj -c Release` 0/0; `check-moonlight-return.ps1 -SelfTest` exit 0 w `powershell` i `pwsh` (także po poprawkach); `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu edycjach (także po poprawkach); AC 4 (`-MoonlightHost mediastation-no-such-host.invalid`, bez `-StandIn`): exit 2, `VERDICT could not run: Sunshine not reachable: mediastation-no-such-host.invalid:47989`. Stand-in uruchomiony ręcznie: start, `WM_CLOSE` → exit 0, zdarzenia w pliku. Nie uruchomiono przebiegów na żywo (host, `-StandIn`): to etap E2E.
 
 **Pozostałe ryzyka.** (1) Pętla na żywo nieuruchomiona (wyżej). (2) Okno SDL prawdziwego klienta może nie pokrywać monitora co do piksela: kontrola żąda, by prostokąt okna OBEJMOWAŁ `rcMonitor`. (3) Escape wstrzyknięty do prawdziwego klienta trafia na pulpit hosta strumienia przez Sunshine, 16 razy; dowodem dotarcia jest tylko `keyInjection` (klient nie loguje klawiszy), co plan uznaje za `n/a`.
+
+### Dev 10.5 #2 (po E2E podejście 1), 2026-11-24, UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built.
+
+**Zmiana.** Alt (vk 18) w stand-inie wysłał produkt, nie kontrola: log pokazuje `action home` 13:11:01.877, Alt 01.889 i `windowCommand ShowShell` 01.915 (`ShowShell` → `TakeForeground` → `SimulateAlt`, `WindowCommandExecutor.cs:216`); `Set-FrontWindow` kontroli idzie po Home do shella. Plan zmieniony w AC 3 i w Plan Change Log (Alt z odblokowania pierwszego planu, co najwyżej jeden na Home). Tylko `tools/check-moonlight-return.ps1`: `Get-StandInProblems` (Escape dokładnie `-Cycles`, Alt co najwyżej `-Cycles`, inny klawisz to porażka), nowe `Get-HomeAltProblems` (Alt na Home co najwyżej 1, wiersz `standInAlt+N`), delta Back bez zmian względem podejścia 1 (wszystkie klawisze, więc Alt w Back to porażka), `$AltVk`, opis i komentarze, 8 nowych przypadków self-testu. Kod produktu bez zmian. DW-306 (Alt do prawdziwego klienta).
+
+**Przegląd (thorough, 4 soczewki, diff poprawki).** 16 ustaleń (medium 6, low 9, false 1). Załatane: 13 wierszy, w tym jeden wpis `medium` (6 wierszy o wspólnym korzeniu: pierwsza wersja poprawki liczyła Alt tylko w sumie i zawężała deltę Back do Escape, więc Alt w Back był niewidoczny; delta Back wróciła do wszystkich klawiszy, a Alt na Home dostał własny limit) i low (7, w tym DW-306 jako wpis o produkcie). Odroczone: 1 (Intent Alignment 1, DW-306). Odrzucone: 2 (Blind Hunter 4, kolejność Alt po czasie, krucha; vk 164/165, bo `SimulateAlt` wysyła 0x12).
+
+**Follow-up review: `followup_review_recommended: false`.** Załatano jeden wpis `medium` (korzeń: tolerancja Alt zbyt luźna), zero `high`, więc reguła pierwszego przebiegu daje `false`. Nazwane ryzyko, nie powód do przeglądu: nowa pętla na żywo z `Get-HomeAltProblems` nie była uruchomiona w dev, a jej tor ćwiczy etap E2E.
+
+**Weryfikacja (UM760).** `check-moonlight-return.ps1 -SelfTest` exit 0 w `powershell` i `pwsh` (75 przypadków PASS); `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu edycjach; `dotnet build` 0 ostrzeżeń 0 błędów; `dotnet test` 4050 z 4050 (DW-301 nie wystąpił); `dotnet build tools/sdl-app-standin/sdl-app-standin.csproj -c Release` 0/0; AC 4 exit 2 `Sunshine not reachable`. Regresja z E2E 3e: przypadki self-testu `stand-in: Alt unlocks do not count as keys` i `home alt: two in one Home`. Przebiegi na żywo (host, `-StandIn`) wracają do etapu E2E.
 
 ## E2E checks
 
