@@ -19,7 +19,7 @@ deferred:
   - summary: >-
       Home wstrzykuje Alt (`SimulateAlt` w `TakeForeground`) do okna, które ma jeszcze pierwszy plan; przy `moonlight` trafia on przez Sunshine na pulpit hosta.
     evidence: |-
-      E2E podejście 1: stand-in dostał 15 zdarzeń vk 18 w 16 cyklach, w logu między `action home` a `windowCommand ShowShell` (13:11:01.877, .889, .915). Przyczyna (czy `ShowShell` nie czeka na minimalizację) wynika z kolejności w logu, nie jest udowodniona. Wpis DW-306 w deferred-work.md.
+      E2E podejście 1: stand-in dostał 15 zdarzeń vk 18 w 16 cyklach, w logu między `action home` a `windowCommand ShowShell` (13:11:01.877, .889, .915). Przyczyna (czy `ShowShell` nie czeka na minimalizację) wynika z kolejności w logu, nie jest udowodniona. Wpis DW-306 w deferred-work.md. Zamknięte w Dev 10.5 #3 (kolejność odblokowania: bezpośrednie, `AttachThreadInput`, Alt na końcu).
     location: >-
       src/MediaStation.App/Platform/Window/WindowCommandExecutor.cs:216
     severity: low
@@ -45,7 +45,29 @@ Maszyna planu: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Serie
 - Kod, komentarze, nazwy testów i wyjście skryptów po angielsku.
 
 **Never:**
-- Nie zmieniać `MoonlightHost`, `MoonlightCli`, `Orchestrator*`, `AudioRouterEngine`, `WindowCommandExecutor`, kontraktów Core ani `web/`, chyba że `## E2E checks` wskaże wadę produktu. Etykieta „W tle · wyciszony” ma już testy w `web/shell/src/tileView.test.ts`.
+- Nie zmieniać `MoonlightHost`, `MoonlightCli`, `Orchestrator*`, `AudioRouterEngine`, `WindowCommandExecutor`, kontraktów Core ani `web/`, chyba że `### Dev 10.5 #3 (po E2E podejście 2, decyzja Winstona), 2026-11-24, UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built.
+
+**Zmiana.** Produkt: `TakeForeground` idzie `SetForeground` → `AttachThreadInput` → Alt z ponowieniem na końcu (`ShowShell` i `ActivateWindow`), więc Home nie wysyła klawisza do okna opuszczanej aplikacji, dopóki `AttachThreadInput` wystarcza; `windowCommand` niesie `unlock` (`direct`, `attach`, `alt`). Kontrola `tools/check-moonlight-return.ps1`: cofnięta tolerancja Alt z `60948a4` (dokładnie `-Cycles` × Escape, zero klawiszy na Home, `Get-HomeKeyProblems`), wiersz Home pokazuje `unlock=`. DW-306 zamknięte.
+
+**Pliki.**
+- `src/MediaStation.App/Platform/Window/WindowCommandExecutor.cs`: nowa kolejność odblokowania, pole `unlock`.
+- `src/MediaStation.App/Platform/Window/IWindowApi.cs`: komentarz `SetForegroundAttached`.
+- `tests/MediaStation.Core.Tests/WindowCommandExecutorTests.cs`: testy kolejności direct → attach → alt, `Attach_success_skips_alt`, `unlock`, porażka Alt.
+- `tools/check-moonlight-return.ps1`: cofnięcie tolerancji Alt, `Get-HomeKeyProblems`, przypadki self-testu.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-306 zamknięte.
+- plan (ten plik): AC 3, Plan Change Log, dziennik przeglądu, wynik.
+
+**Przegląd (thorough, 4 soczewki, diff zmiany).** 21 ustaleń: 12 `low`, 3 `false`, 6 opisowych różnic z audytu zgodności. Załatane: 6 wpisów, wszystkie `low` (komentarze po angielsku, `unlock` także przy porażce `Raise`, test porażki Alt, `unlock=` w wierszu Home, komentarz `IWindowApi`, zdanie w DW-306). Odroczone: 0. Odrzucone: 15 wierszy, z powodami w `## Review Triage Log` (m.in. fix to edycja planu, decyzja Winstona, kosmetyka, zadanie etapu E2E).
+
+**Follow-up review: `followup_review_recommended: false`.** Załatane tylko wpisy `low` (high 0, medium 0, low 6), więc reguła pierwszego przebiegu daje `false`. Ryzyko nazwane, nie powód do przeglądu: czy `AttachThreadInput` wystarcza na prawdziwym Home, widać dopiero w E2E (`unlock=attach`, zero Alt w stand-inie), bo testy jednostkowe używają atrapy `IWindowApi`.
+
+**Weryfikacja (UM760).** `dotnet build` 0 ostrzeżeń 0 błędów; `dotnet test` 4056 z 4056 (DW-301 nie wystąpił); `dotnet build tools/sdl-app-standin/sdl-app-standin.csproj -c Release` 0/0; `check-moonlight-return.ps1 -SelfTest`, `check-checks-module.ps1` i `check-run-entries.ps1`: exit 0 w `powershell` i `pwsh` (po poprawkach z przeglądu także). Nie uruchomiono przebiegów na żywo (host, `-StandIn`): to etap E2E.
+
+**Pozostałe ryzyka.** (1) `AttachThreadInput` może nie wystarczać przy wyścigu minimalizacji z `ShowShell`: wtedy Alt nadal pójdzie do opuszczanej aplikacji, a kontrola `-StandIn` to zgłosi (zamierzone). (2) Zmiana kolejności dotyczy też `ActivateWindow` na powrocie; pilnują jej testy z atrapą, nie żywy Win32.
+
+## E2E checks` wskaże wadę produktu. Etykieta „W tle · wyciszony” ma już testy w `web/shell/src/tileView.test.ts`.
 - Nie robić rzeczy innych wpisów: `quit` z limitem 30 s (6), adopcja w `ProbeExisting` (7), audio Netflix ↔ Moonlight (11), sesja TV (odbiór).
 - Stand-in nie trafia do `MediaStation.slnx` i nie wchodzi w `dotnet build`/`dotnet test` repozytorium. Kontrola nie używa `taskkill` na cudzych procesach.
 
@@ -96,7 +118,7 @@ Maszyna planu: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Serie
 **Acceptance Criteria:**
 - Given gałąź zbudowana na UM760, when `dotnet test`, then przechodzą testy `OrchestratorMoonlightReturnTests` (kolejność AD-5 Home i powrotu, 16 cykli bez `StartApp`, Back `SendKey(0x1B)` po powrocie i jego brak w tle) oraz reszta zestawu (wyjątek DW-301 z Verification).
 - Given UM760, host strumienia odpowiada na 47989, MediaStation i Moonlight nie działają, when `tools/check-moonlight-return.ps1` (16 cykli), then exit 0. Każdy z 16 powrotów daje to samo `hwnd` okna `SDL_app` na wierzchu. Log ma `audioRuleApplied muted:true` po każdym Home i `muted:false` po każdym powrocie dla `rootPid` strumienia oraz każde Back jako `backPolicyApplied {policy: key, vk: 27}` z `keyInjection`, bez zmiany stanu. Jest jedno `appLaunch`, jedno `appWindowAttached`, zero `processExited` i żadnego `warn`/`error` poza `appIconMissing`. Log klienta ma jedno połączenie RTSP i klatki.
-- Given host strumienia nie odpowiada w obu sondach E2E, when `tools/check-moonlight-return.ps1 -StandIn`, then exit 0 z tymi samymi asercjami okna, audio (`muted`), Back i logu. Stand-in dostał dokładnie 16 klawiszy 0x1B i żadnego innego poza Alt (vk 18, co najwyżej jeden na Home) z odblokowania pierwszego planu przez produkt (zmiana z podejścia 2, patrz Plan Change Log), a `settings.json` i `apps.json` są po przebiegu bajt w bajt takie jak przed nim.
+- Given host strumienia nie odpowiada w obu sondach E2E, when `tools/check-moonlight-return.ps1 -StandIn`, then exit 0 z tymi samymi asercjami okna, audio (`muted`), Back i logu. Stand-in dostał dokładnie 16 klawiszy 0x1B i żadnego innego, także Alt (vk 18) na Home (tolerancja z podejścia 2 cofnięta w Dev 10.5 #3, patrz Plan Change Log), a `settings.json` i `apps.json` są po przebiegu bajt w bajt takie jak przed nim.
 - Given host nie odpowiada i brak `-StandIn`, when kontrola startuje, then kończy się exit 2 z `VERDICT could not run: Sunshine not reachable`, bez uruchamiania MediaStation.
 
 ## Implementation Notes
@@ -109,6 +131,13 @@ Dev, 2026-11-24, UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; sprawdzone 
 - Decyzje (2026-11-24 (auto)): (1) test „zamknięte okno strumienia pokrywa swój monitor” sprawdza, że `GetWindowRect` OBEJMUJE `rcMonitor` (nie równość co do piksela), bo prawdziwe okno SDL może wystawać o ramkę; (2) test Escape w stand-inie liczy tylko `WM_KEYDOWN` bez bitu powtórzenia, jeden klawisz = jedno zdarzenie; (3) sprawdzenie `MediaStation.exe` przeniesione za sondę Sunshine, żeby AC 4 (exit 2) działało bez opublikowanej aplikacji.
 - Weryfikacja (UM760): `dotnet build` 0 ostrzeżeń 0 błędów; `dotnet test` 4050 z 4050 (w tym 6 nowych); `dotnet build tools/sdl-app-standin -c Release` 0/0; `check-moonlight-return.ps1 -SelfTest` exit 0 w `powershell` i `pwsh`; `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu edycjach; AC 4 (`-MoonlightHost mediastation-no-such-host.invalid`, bez `-StandIn`): exit 2 `VERDICT could not run: Sunshine not reachable: mediastation-no-such-host.invalid:47989`. DW-301 nie wystąpił. Przebiegi na żywo (host, `-StandIn`) należą do etapu E2E.
 
+Dev #3, 2026-11-24, UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; sprawdzone poleceniem z AGENTS.md na początku etapu). Zmiana produktu na polecenie Build lead (decyzja Winstona 2026-11-24 (auto), wpis 5 w `tickets.toml`, scalone jako `e56ed98`), mimo punktu „Never” w intencji.
+- `src/MediaStation.App/Platform/Window/WindowCommandExecutor.cs`: `TakeForeground` idzie `SetForeground` → `SetForegroundAttached` → `SimulateAlt` z ponowieniem `SetForeground` na końcu, dla `ShowShell` i `ActivateWindow`. Sposób odblokowania (`direct`, `attach`, `alt`) trafia do pola `unlock` wpisu `windowCommand`, gdy foreground został wzięty (także gdy późniejszy `Raise` Chromium zawiedzie). Komentarze klasy i `TakeForeground` po angielsku.
+- `src/MediaStation.App/Platform/Window/IWindowApi.cs`: komentarz `SetForegroundAttached` (drugi stopień, nie ostatni fallback).
+- `tests/MediaStation.Core.Tests/WindowCommandExecutorTests.cs`: zamiast `Foreground_unlock_order_is_direct_then_alt_then_attach`, `Alt_retry_success_skips_attach` i `Refusal_after_alt_and_attach_is_foreground_denied` są `Foreground_unlock_order_is_direct_then_attach_then_alt`, `Attach_success_skips_alt`, `Refusal_after_attach_and_alt_is_foreground_denied`, `Alt_send_failure_is_foreground_denied_without_a_retry`, `Direct_foreground_sends_no_alt_and_logs_unlock_direct`, `Show_shell_unlocks_attach_before_alt_and_logs_how` (2 przypadki), `Unlock_is_logged_when_the_foreground_was_taken_but_the_raise_failed`, `Commands_without_a_foreground_take_log_no_unlock`.
+- `tools/check-moonlight-return.ps1`: cofnięta tolerancja Alt z `60948a4` (`Get-StandInProblems` znów wymaga dokładnie `-Cycles` × Escape i żadnego innego klawisza), `Get-HomeAltProblems` zastąpione przez `Get-HomeKeyProblems` (na Home stand-in nie dostaje żadnego klawisza; wiersz Home ma `unlock=` z wpisu `ShowShell` i `standInKeys+N`), przypadki self-testu dopasowane (Alt przy Escape, Alt na każdym Home, `home keys: …`, Alt obok Escape w Back).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-306 `done 2026-11-24` z linią `resolution`.
+
 ## Plan Change Log
 
 ### 2026-11-24 (auto) — Dev 10.5 #2, po E2E podejście 1
@@ -117,6 +146,12 @@ Dev, 2026-11-24, UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; sprawdzone 
 - Zmiana (AC 3, poza `<intent-contract>`): „nic więcej” znaczy „żaden klawisz poza Alt z odblokowania pierwszego planu, co najwyżej jeden na Home”. Escape dokładnie 16, każdy klawisz inny niż vk 27 i 18 to porażka; Alt na Home > 1 to porażka (`Get-HomeAltProblems`); krok Back liczy nadal wszystkie klawisze (jeden nowy), więc Alt w Back jest porażką. Produkt bez zmian: Alt to udokumentowana ścieżka odblokowania, a jego skutek w prawdziwej grze jest w DW-306 (odbiór).
 - Znany zły stan, którego unikamy: asercja ignorująca Alt w całości albo zliczająca tylko Escape w kroku Back (review ustalił, że wtedy Alt w Back byłby niewidoczny).
 - KEEP: 16 cykli Home/OK/Back, werdykty z funkcji czystych, `Get-StandInProblems` z limitem sumy Alt jako siatką bezpieczeństwa.
+
+### 2026-11-24 (auto) — Dev 10.5 #3, po E2E podejście 2, decyzja Winstona (Build lead)
+- Wyzwalacz: E2E podejście 2 przeszło tylko dzięki tolerancji Alt z `60948a4`; Build lead tę tolerancję odrzucił: Alt pochodzi z `TakeForeground` → `SimulateAlt` do okna, które jeszcze ma fokus (z prawdziwym Moonlightem trafia na pulpit hosta). Decyzja Winstona jest we wpisie 5 `tickets.toml`.
+- Zmiana (poza `<intent-contract>`): AC 3 znów wymaga dokładnie 16 klawiszy 0x1B i żadnego innego, także Alt na Home. Produkt zmieniony wbrew „Never” w intencji na wyraźną decyzję: kolejność odblokowania `SetForeground` → `AttachThreadInput` → Alt na końcu, pole `unlock` w logu (Implementation Notes, Dev #3).
+- Znany zły stan, którego unikamy: tolerancja Alt w kontroli (ukrywa wadę produktu) i Alt wysyłany do okna opuszczanej aplikacji, gdy `AttachThreadInput` wystarcza.
+- KEEP: 16 cykli Home/OK/Back, werdykty z funkcji czystych, `Get-StandInProblems` z dokładnym licznikiem, `Get-BackCycleProblems` z deltą wszystkich klawiszy.
 
 ## Review Triage Log
 
@@ -174,6 +209,31 @@ Dev, 2026-11-24, UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; sprawdzone 
   - `[medium]` `[patch]` Verification Gap 2: Alt w Back nigdzie niewidoczny — ten sam korzeń co Blind Hunter 2.
   - `[false]` `[reject]` Verification Gap, Other findings: być może `SimulateAlt` wysyła vk 164 lub 165, nie 18 — `Win32WindowApi.cs:76` wysyła `0x12`, a `standin-events.jsonl` z E2E ma `vk` 18 w 15 zdarzeniach.
   - `[low]` `[defer]` Intent Alignment 1: diff wybiera odczyt „Alt to tolerowany szum”, a odczyt „Alt to wada produktu” zostaje bez decyzji — DW-306 (produkt bez zmian zgodnie z intencją, dopóki E2E nie wykaże wpływu na grę; stand-in tego nie pokaże).
+
+### 2026-11-24 — Review pass (Dev 10.5 #3, diff = zmiana kolejności odblokowania i cofnięcie tolerancji Alt)
+- verdicts: 21 findings — high 0, medium 0, low 12, false 3, maybe-false 0, descriptive 6 (Blind Hunter 7, Edge Case Hunter 7, Verification Gap 0 + 2 w „Other findings”, Intent Alignment 5 różnic opisowych)
+- findings:
+  - `[low]` `[reject]` Blind Hunter 1: DW-306 `done`, a skuteczność `AttachThreadInput` zależy od E2E — polecenie (e) Build lead każe zamknąć wpis; resolution mówi wprost, że E2E to sprawdzi.
+  - `[low]` `[patch]` Blind Hunter 2: przyczyna wyścigu (`ShowShell` nie czeka na `IsIconic`) nie jest zmieniona, Alt zostaje możliwy po porażce `AttachThreadInput` — real. Poprawka: zdanie w resolution DW-306.
+  - `[low]` `[patch]` Blind Hunter 3: kontrola nie czyta pola `unlock` — real (dowód dla E2E, bez bramki). Poprawka: wiersz Home ma `unlock=<wartość z wpisu ShowShell>`.
+  - `[false]` `[reject]` Blind Hunter 4: odczyt delty klawiszy tuż po oczekiwaniu na log — przed odczytem jest `Start-Sleep -Seconds 2`, więc późny Alt zdąży się zapisać.
+  - `[low]` `[patch]` Blind Hunter 5: przepisane komentarze po polsku — real (AGENTS.md: kod i komentarze po angielsku). Poprawka: komentarz klasy i `TakeForeground` po angielsku.
+  - `[low]` `[reject]` Blind Hunter 6: `_unlock` to stan instancji — resetowany w `Execute`, wykonawca jest jednowątkowy, `Commands_without_a_foreground_take_log_no_unlock` pilnuje resetu; zwracanie krotki to większa zmiana bez widocznej szkody.
+  - `[low]` `[reject]` Blind Hunter 7: drobiazgi nazewnicze i wording („1 key events”, `-1` jako wartownik, parametr `attachFails`) — kosmetyka bez szkody.
+  - `[low]` `[reject]` Edge Case Hunter 1: wpis `ForegroundDenied` nie mówi, które stopnie próbowano — kolejność jest stała, a `unlock` jest tylko przy sukcesie; dodatkowe pola to nowa powierzchnia logu.
+  - `[low]` `[patch]` Edge Case Hunter 2: `unlock` gubione, gdy foreground wzięty, a `Raise` Chromium zawiedzie — real. Poprawka: pole pisane zawsze, gdy foreground wzięty, test `Unlock_is_logged_when_the_foreground_was_taken_but_the_raise_failed`.
+  - `[low]` `[reject]` Edge Case Hunter 3: `AttachThreadInput` do zawieszonego wątku może zablokować WindowManager — ścieżka istniała jako fallback, a kolejność jest decyzją Winstona; strażnik `IsHungAppWindow` to nowa gałąź bez pomiaru.
+  - `[low]` `[patch]` Edge Case Hunter 4: nieaktualny komentarz `SetForegroundAttached` w `IWindowApi` — real. Poprawka: komentarz przepisany.
+  - `[false]` `[reject]` Edge Case Hunter 5: opóźniony zapis Alt po odczycie delty Home — jak Blind Hunter 4 (2 s przed odczytem).
+  - `[low]` `[reject]` Edge Case Hunter 6 (claim): AC 3 w planie tolerowało Alt — fix to edycja planu; AC 3 i Plan Change Log zostały zmienione i tak, z polecenia decyzji (nie jako poprawka przeglądu).
+  - `[low]` `[reject]` Edge Case Hunter 7 (claim): intencja „bez zmiany produktu” — j.w.; „Never” ustąpiło decyzji Winstona zapisanej we wpisie 5 i w Plan Change Log.
+  - `[low]` `[patch]` Verification Gap, Other 1: porażka `SimulateAlt` bez ponowienia niepokryta, a kolejność się zmieniła — real. Poprawka: test `Alt_send_failure_is_foreground_denied_without_a_retry`.
+  - `[low]` `[patch]` Verification Gap, Other 2: brak odczytu `unlock` w kontroli — ten sam korzeń co Blind Hunter 3.
+  - `[low]` `[reject]` Intent Alignment 1: oczekiwanie „Home nie wysyła klawisza” żyje na żywym Win32, a testy to atrapa `IWindowApi` — to robi etap E2E (ten dev go nie uruchamia).
+  - `[low]` `[reject]` Intent Alignment 2: przyczyna wyścigu (batch Minimize+ShowShell) nietknięta — decyzja Winstona wybiera kolejność odblokowania, nie czekanie na `IsIconic`; zapisane w DW-306.
+  - `[low]` `[reject]` Intent Alignment 3: kontrola nie wiąże logu produktu z oraklem — pole `unlock` jest teraz drukowane, bramką jest licznik klawiszy stand-ina.
+  - `[low]` `[reject]` Intent Alignment 4: DW `done` przy dowodzie na później — jak Blind Hunter 1.
+  - `[low]` `[reject]` Intent Alignment 5: nie wiadomo, czy `AttachThreadInput` ma skutki uboczne dla opuszczanej aplikacji — do zmierzenia w E2E (`unlock=attach` w logu).
 
 ## Design Notes
 

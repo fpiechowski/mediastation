@@ -21,6 +21,8 @@ public class WindowCommandExecutorTests
 
         public bool ForegroundAttached { get; set; }
 
+        public bool AltResult { get; set; } = true;
+
         public bool RaiseResult { get; set; } = true;
 
         public List<string> Calls { get; } = [];
@@ -110,7 +112,7 @@ public class WindowCommandExecutorTests
         public bool SimulateAlt()
         {
             Calls.Add("alt");
-            return true;
+            return AltResult;
         }
 
         public bool SetForegroundAttached(long hwnd)
@@ -257,44 +259,121 @@ public class WindowCommandExecutorTests
     }
 
     [Fact]
-    public void Foreground_unlock_order_is_direct_then_alt_then_attach()
-    {
-        var rig = new Rig();
-        rig.Api.DirectForeground = false;
-        rig.Api.ForegroundAttached = true;
-
-        rig.Executor.Execute(new ActivateWindow(4, 100));
-
-        Assert.Equal(["foreground", "alt", "foreground", "attach", "isChromium", "raise"], rig.Api.Calls);
-        Assert.Equal(new CommandCompleted(4), Assert.Single(rig.Posted));
-    }
-
-    [Fact]
-    public void Alt_retry_success_skips_attach()
+    public void Foreground_unlock_order_is_direct_then_attach_then_alt()
     {
         var rig = new Rig();
         rig.Api.DirectForeground = false;
         rig.Api.ForegroundAfterAlt = true;
 
-        rig.Executor.Execute(new ActivateWindow(5, 100));
+        rig.Executor.Execute(new ActivateWindow(4, 100));
 
-        Assert.DoesNotContain("attach", rig.Api.Calls);
-        Assert.Equal("raise", rig.Api.Calls[^1]);
-        Assert.Equal(new CommandCompleted(5), Assert.Single(rig.Posted));
+        Assert.Equal(["foreground", "attach", "alt", "foreground", "isChromium", "raise"], rig.Api.Calls);
+        Assert.Equal(new CommandCompleted(4), Assert.Single(rig.Posted));
+        Assert.Equal("alt", Assert.Single(rig.Log.Entries).Data!["unlock"]);
     }
 
     [Fact]
-    public void Refusal_after_alt_and_attach_is_foreground_denied()
+    public void Attach_success_skips_alt()
+    {
+        var rig = new Rig();
+        rig.Api.DirectForeground = false;
+        rig.Api.ForegroundAttached = true;
+
+        rig.Executor.Execute(new ActivateWindow(5, 100));
+
+        Assert.Equal(["foreground", "attach", "isChromium", "raise"], rig.Api.Calls);
+        Assert.DoesNotContain("alt", rig.Api.Calls);
+        Assert.Equal(new CommandCompleted(5), Assert.Single(rig.Posted));
+        Assert.Equal("attach", Assert.Single(rig.Log.Entries).Data!["unlock"]);
+    }
+
+    [Fact]
+    public void Refusal_after_attach_and_alt_is_foreground_denied()
     {
         var rig = new Rig();
         rig.Api.DirectForeground = false;
 
         rig.Executor.Execute(new ActivateWindow(6, 100));
 
+        Assert.Equal(["foreground", "attach", "alt", "foreground"], rig.Api.Calls);
         Assert.Equal(new CommandFailed(6, ErrorCode.ForegroundDenied), Assert.Single(rig.Posted));
         Assert.DoesNotContain("isChromium", rig.Api.Calls);
         Assert.DoesNotContain("raise", rig.Api.Calls);
-        Assert.Equal("ForegroundDenied", Assert.Single(rig.Log.Entries).Data!["result"]);
+        var entry = Assert.Single(rig.Log.Entries);
+        Assert.Equal("ForegroundDenied", entry.Data!["result"]);
+        Assert.False(entry.Data.ContainsKey("unlock"));
+    }
+
+    [Fact]
+    public void Alt_send_failure_is_foreground_denied_without_a_retry()
+    {
+        var rig = new Rig();
+        rig.Api.DirectForeground = false;
+        rig.Api.AltResult = false;
+
+        rig.Executor.Execute(new ActivateWindow(20, 100));
+
+        Assert.Equal(["foreground", "attach", "alt"], rig.Api.Calls);
+        Assert.Equal(new CommandFailed(20, ErrorCode.ForegroundDenied), Assert.Single(rig.Posted));
+    }
+
+    [Fact]
+    public void Unlock_is_logged_when_the_foreground_was_taken_but_the_raise_failed()
+    {
+        var rig = new Rig();
+        rig.Api.RaiseResult = false;
+
+        rig.Executor.Execute(new ActivateWindow(21, 100));
+
+        Assert.Equal(new CommandFailed(21, ErrorCode.Unexpected), Assert.Single(rig.Posted));
+        var entry = Assert.Single(rig.Log.Entries);
+        Assert.Equal("Unexpected", entry.Data!["result"]);
+        Assert.Equal("direct", entry.Data["unlock"]);
+    }
+
+    [Fact]
+    public void Direct_foreground_sends_no_alt_and_logs_unlock_direct()
+    {
+        var rig = new Rig();
+
+        rig.Executor.Execute(new ActivateWindow(15, 100));
+
+        Assert.DoesNotContain("alt", rig.Api.Calls);
+        Assert.DoesNotContain("attach", rig.Api.Calls);
+        Assert.Equal("direct", Assert.Single(rig.Log.Entries).Data!["unlock"]);
+    }
+
+    [Theory]
+    [InlineData(false, "attach")]
+    [InlineData(true, "alt")]
+    public void Show_shell_unlocks_attach_before_alt_and_logs_how(bool attachFails, string expected)
+    {
+        var rig = new Rig();
+        rig.Api.DirectForeground = false;
+        rig.Api.ForegroundAttached = !attachFails;
+        rig.Api.ForegroundAfterAlt = true;
+
+        rig.Executor.Execute(new ShowShell(16));
+
+        var tail = attachFails
+            ? new[] { "foreground", "attach", "alt", "foreground" }
+            : new[] { "foreground", "attach" };
+        Assert.Equal(["show:Show", "raise", .. tail], rig.Api.Calls);
+        Assert.Equal(new CommandCompleted(16), Assert.Single(rig.Posted));
+        Assert.Equal(expected, Assert.Single(rig.Log.Entries).Data!["unlock"]);
+    }
+
+    [Fact]
+    public void Commands_without_a_foreground_take_log_no_unlock()
+    {
+        var rig = new Rig();
+
+        rig.Executor.Execute(new ActivateWindow(17, 100));
+        rig.Executor.Execute(new MinimizeWindow(18, 100));
+        rig.Executor.Execute(new ReportForeground(19));
+
+        Assert.False(rig.Log.Entries[1].Data!.ContainsKey("unlock"));
+        Assert.False(rig.Log.Entries[2].Data!.ContainsKey("unlock"));
     }
 
     [Fact]

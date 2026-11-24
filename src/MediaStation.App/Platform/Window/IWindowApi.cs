@@ -57,7 +57,7 @@ internal interface IWindowApi
     /// <summary>Symulowany Alt ze znacznikiem MediaStation (odblokowanie foregroundu, helper <c>KeyInjector</c>).</summary>
     bool SimulateAlt();
 
-    /// <summary>Fallback: <c>AttachThreadInput</c> do wątku okna pierwszego planu, <c>SetForegroundWindow</c> i odpięcie.</summary>
+    /// <summary>Drugi stopień odblokowania (po bezpośrednim, przed Alt): <c>AttachThreadInput</c> do wątku okna pierwszego planu, <c>SetForegroundWindow</c> i odpięcie.</summary>
     bool SetForegroundAttached(long hwnd);
 
     /// <summary>Okno na wierzchu (<c>GA_ROOT</c>) i jego PID; <c>(0, 0)</c>, gdy brak okna.</summary>

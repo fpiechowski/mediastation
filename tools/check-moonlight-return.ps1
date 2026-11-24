@@ -34,10 +34,8 @@
     MediaStation as the client (`settings.json` `moonlightExe` points at it; the file is copied first and put back in `finally`, or removed
     when there was none). It opens one black borderless window of the class `SDL_app` over the primary monitor and writes `start`, `key`,
     `activate` and `close` events to `standin-events.jsonl`; the check demands one `start` with the stream arguments and exactly -Cycles
-    `key` events with `vk` 27, and no other key except Alt (`vk` 18), at most one in each Home: that Alt is the product's own foreground
-    unlock (ShowShell falls back to SimulateAlt while the stream window is still on top; seen in E2E attempt 1 of ticket 10.5, 15 in 16
-    cycles, never in cycle 1) and is not an input of this check. The Back step still counts every key: exactly one new key, the Escape,
-    so an Alt during Back fails it. There is no client log and no audio session. The host of the tile is
+    `key` events with `vk` 27 and nothing else: no key at all on Home, which the product leaves to the shell (an Alt there would be the
+    product's foreground unlock reaching the stream window, DW-306), and exactly one Escape on Back. There is no client log and no audio session. The host of the tile is
     `mediastation-standin.invalid`, so the Sunshine probe is skipped.
 
     Without -StandIn, a host that does not answer on -SunshinePort ends the run with `VERDICT could not run: Sunshine not reachable:
@@ -82,7 +80,6 @@ $StreamClass = 'SDL_app'
 $StandInHost = 'mediastation-standin.invalid'
 $OtherHost = 'mediastation-other-host.invalid'
 $EscapeVk = 27
-$AltVk = 18
 $allowedWarnings = @('appIconMissing')
 
 # --- Verdicts: pure functions over log entries and measured values, run by -SelfTest. ---
@@ -241,12 +238,7 @@ function Get-AudioNotApplicableReason {
     return ''
 }
 
-# The stand-in's own record: one start with the stream arguments, exactly -Cycles Escape key events and no key but the Alt below.
-# Alt (vk 18) is the product's own foreground unlock, not an input of this check: on Home the shell cannot take the foreground from the
-# stream window that is still on top, so ShowShell falls back to SimulateAlt (WindowCommandExecutor.TakeForeground: direct, Alt and
-# retry, AttachThreadInput) and the Alt reaches the window on top. E2E attempt 1 saw 15 of them in 16 cycles, between `action home`
-# and the `ShowShell` windowCommand in the log (not in cycle 1, where the first SetForeground succeeds). Here only the total is bounded
-# (at most -Cycles); the live loop bounds each Home (Get-HomeAltProblems) and the Back step counts every key, Alt included.
+# The stand-in's own record: one start with the stream arguments, exactly -Cycles Escape key events and no other key.
 function Get-StandInProblems {
     param([object[]]$Events, [int]$Cycles, [string[]]$ExpectedArgs)
     $problems = @()
@@ -254,19 +246,17 @@ function Get-StandInProblems {
     $keys = @($Events | Where-Object { $_.event -eq 'key' })
     if ($starts.Count -ne 1) { $problems += "the stand-in logged start x$($starts.Count), expected 1" }
     elseif ((Join-Args $starts[0].args) -ne (Join-Args $ExpectedArgs)) { $problems += ("the stand-in started with [{0}], expected [{1}]" -f (@($starts[0].args) -join ' '), ($ExpectedArgs -join ' ')) }
-    $escapes = @($keys | Where-Object { [int]$_.vk -eq 27 })
-    $unlocks = @($keys | Where-Object { [int]$_.vk -eq 18 })
-    $others = @($keys | Where-Object { [int]$_.vk -ne 27 -and [int]$_.vk -ne 18 })
-    if ($others.Count -gt 0) { $problems += "the stand-in got keys other than Escape and the product's Alt unlock: [$((@($others | ForEach-Object { $_.vk }) -join ', '))]" }
-    if ($escapes.Count -ne $Cycles) { $problems += "the stand-in got $($escapes.Count) Escape key events, expected exactly $Cycles" }
-    if ($unlocks.Count -gt $Cycles) { $problems += "the stand-in got $($unlocks.Count) Alt key events, at most one per Home ($Cycles) is the product's foreground unlock" }
+    $others = @($keys | Where-Object { [int]$_.vk -ne 27 })
+    if ($others.Count -gt 0) { $problems += "the stand-in got keys other than Escape: [$((@($others | ForEach-Object { $_.vk }) -join ', '))]" }
+    if ($keys.Count -ne $Cycles) { $problems += "the stand-in got $($keys.Count) key events, expected exactly $Cycles Escape" }
     return $problems
 }
 
-# The product's foreground unlock (Alt) may reach the stream window once while Home takes the shell to the front, never more.
-function Get-HomeAltProblems {
-    param([int]$AltDelta, [string]$Label)
-    if ($AltDelta -gt 1) { return @("$Label Home: the stand-in got $AltDelta Alt key events, expected at most 1 (the product's foreground unlock)") }
+# Home takes the foreground from the stream window without sending it any key: the unlock order is direct, AttachThreadInput, Alt last
+# (DW-306), so the stand-in must see none on Home. -KeyDelta is -1 when the stand-in is not used.
+function Get-HomeKeyProblems {
+    param([int]$KeyDelta, [string]$Label)
+    if ($KeyDelta -gt 0) { return @("$Label Home: the stand-in got $KeyDelta key events, expected none (the product must not send a key to the window it leaves)") }
     return @()
 }
 
@@ -379,21 +369,16 @@ if ($SelfTest) {
     $standKey = [pscustomobject]@{ event = 'key'; vk = 27 }
     $standKeys = @(1..4 | ForEach-Object { $standKey })
     Expect 'stand-in: good run' (@(Get-StandInProblems -Events (@($standStart) + $standKeys) -Cycles 4 -ExpectedArgs $expectedArgs))
+    Expect 'stand-in: one key short' (@(Get-StandInProblems -Events (@($standStart) + @($standKeys[0..2])) -Cycles 4 -ExpectedArgs $expectedArgs)) 'got 3 key events, expected exactly 4'
+    Expect 'stand-in: an extra key' (@(Get-StandInProblems -Events (@($standStart) + $standKeys + @($standKey)) -Cycles 4 -ExpectedArgs $expectedArgs)) 'got 5 key events'
+    Expect 'stand-in: another key' (@(Get-StandInProblems -Events (@($standStart) + @($standKeys[0..2]) + @([pscustomobject]@{ event = 'key'; vk = 36 })) -Cycles 4 -ExpectedArgs $expectedArgs)) 'other than Escape: [36]'
     $standAlt = [pscustomobject]@{ event = 'key'; vk = 18 }
-    # The product's Alt unlock lands after the Escape of a cycle, on its Home (E2E attempt 1: 16 Escape and 15 Alt).
-    $standWithAlt = @($standStart) + @(1..4 | ForEach-Object { $standKey; $standAlt })
-    Expect 'stand-in: Alt unlocks do not count as keys' (@(Get-StandInProblems -Events $standWithAlt -Cycles 4 -ExpectedArgs $expectedArgs))
-    Expect 'stand-in: an Alt on three of four Homes' (@(Get-StandInProblems -Events (@($standStart) + $standKeys + @($standAlt, $standAlt, $standAlt)) -Cycles 4 -ExpectedArgs $expectedArgs))
-    Expect 'stand-in: more Alt than Homes' (@(Get-StandInProblems -Events ($standWithAlt + @($standAlt)) -Cycles 4 -ExpectedArgs $expectedArgs)) '5 Alt key events'
-    Expect 'home alt: none' (@(Get-HomeAltProblems -AltDelta 0 -Label 'cycle 2'))
-    Expect 'home alt: one unlock' (@(Get-HomeAltProblems -AltDelta 1 -Label 'cycle 2'))
-    Expect 'home alt: two in one Home' (@(Get-HomeAltProblems -AltDelta 2 -Label 'cycle 2')) 'cycle 2 Home: the stand-in got 2 Alt key events'
+    Expect 'stand-in: an Alt next to the Escapes fails' (@(Get-StandInProblems -Events (@($standStart) + $standKeys + @($standAlt)) -Cycles 4 -ExpectedArgs $expectedArgs)) 'other than Escape: [18]'
+    Expect 'stand-in: an Alt on every Home fails' (@(Get-StandInProblems -Events (@($standStart) + @(1..4 | ForEach-Object { $standKey; $standAlt })) -Cycles 4 -ExpectedArgs $expectedArgs)) 'other than Escape: [18, 18, 18, 18]'
+    Expect 'home keys: none' (@(Get-HomeKeyProblems -KeyDelta 0 -Label 'cycle 2'))
+    Expect 'home keys: not measured (no stand-in)' (@(Get-HomeKeyProblems -KeyDelta -1 -Label 'cycle 2'))
+    Expect 'home keys: one Alt' (@(Get-HomeKeyProblems -KeyDelta 1 -Label 'cycle 2')) 'cycle 2 Home: the stand-in got 1 key events'
     Expect 'back: an Alt next to the Escape' (@(Get-BackCycleProblems -Entries $backOk -AppId $app -Hwnd $hwnd -ForegroundHwnd $hwnd -Iconic $false -StandInKeyDelta 2 -Label 'cycle 3')) 'got 2 new key events'
-    Expect 'stand-in: Alt count at the cycle bound' (@(Get-StandInProblems -Events (@($standStart) + $standKeys + @($standAlt, $standAlt, $standAlt, $standAlt)) -Cycles 4 -ExpectedArgs $expectedArgs))
-    Expect 'stand-in: one Escape short with Alt' (@(Get-StandInProblems -Events (@($standStart) + @($standKeys[0..2]) + @($standAlt, $standAlt, $standAlt)) -Cycles 4 -ExpectedArgs $expectedArgs)) 'got 3 Escape key events, expected exactly 4'
-    Expect 'stand-in: one key short' (@(Get-StandInProblems -Events (@($standStart) + @($standKeys[0..2])) -Cycles 4 -ExpectedArgs $expectedArgs)) 'got 3 Escape key events, expected exactly 4'
-    Expect 'stand-in: an extra key' (@(Get-StandInProblems -Events (@($standStart) + $standKeys + @($standKey)) -Cycles 4 -ExpectedArgs $expectedArgs)) 'got 5 Escape key events'
-    Expect 'stand-in: another key' (@(Get-StandInProblems -Events (@($standStart) + @($standKeys[0..2]) + @([pscustomobject]@{ event = 'key'; vk = 36 })) -Cycles 4 -ExpectedArgs $expectedArgs)) 'other than Escape and the product'
     Expect 'stand-in: no start' (@(Get-StandInProblems -Events $standKeys -Cycles 4 -ExpectedArgs $expectedArgs)) 'start x0'
     Expect 'stand-in: started twice' (@(Get-StandInProblems -Events (@($standStart, $standStart) + $standKeys) -Cycles 4 -ExpectedArgs $expectedArgs)) 'start x2'
     Expect 'stand-in: other arguments' (@(Get-StandInProblems -Events (@([pscustomobject]@{ event = 'start'; pid = 5; args = @('stream', 'x') }) + $standKeys) -Cycles 4 -ExpectedArgs $expectedArgs)) 'started with [stream x]'
@@ -733,7 +718,7 @@ try {
 
         # Home.
         $mark = Get-Mark -App $app
-        $altBefore = if ($StandIn) { @(Read-StandInEvents -Path $standInEventsPath | Where-Object { $_.event -eq 'key' -and [int]$_.vk -eq $AltVk }).Count } else { 0 }
+        $homeKeysBefore = if ($StandIn) { @(Read-StandInEvents -Path $standInEventsPath | Where-Object { $_.event -eq 'key' }).Count } else { -1 }
         Send-KeyPress -VirtualKey 0x24 -Extended $true
         $homeDone = Wait-For -Seconds 10 -Condition {
             $since = @(Get-Since -App $app -Mark $mark)
@@ -745,9 +730,10 @@ try {
         $iconic = $native::IsIconic($streamWindow)
         $visible = $native::IsWindowVisible($streamWindow)
         $shellTop = ($native::GetForegroundWindow() -eq $shell)
-        $altDelta = if ($StandIn) { @(Read-StandInEvents -Path $standInEventsPath | Where-Object { $_.event -eq 'key' -and [int]$_.vk -eq $AltVk }).Count - $altBefore } else { 0 }
-        Note ('{0}: Home -> logged={1} IsIconic={2} IsWindowVisible={3} shellOnTop={4} standInAlt+{5}' -f $label, $homeDone, $iconic, $visible, $shellTop, $altDelta)
-        Add-Problems (Get-HomeAltProblems -AltDelta $altDelta -Label $label)
+        $homeKeyDelta = if ($StandIn) { @(Read-StandInEvents -Path $standInEventsPath | Where-Object { $_.event -eq 'key' }).Count - $homeKeysBefore } else { -1 }
+        $homeUnlock = (@(Get-WindowCommandsOf -Entries @(Get-Since -App $app -Mark $mark) -Type 'ShowShell' | ForEach-Object { [string]$_.data.unlock }) -join ',')
+        Note ('{0}: Home -> logged={1} IsIconic={2} IsWindowVisible={3} shellOnTop={4} unlock={5} standInKeys+{6}' -f $label, $homeDone, $iconic, $visible, $shellTop, $homeUnlock, $homeKeyDelta)
+        Add-Problems (Get-HomeKeyProblems -KeyDelta $homeKeyDelta -Label $label)
         if ($cycle -eq 1) { Note ('{0}: shell shot {1}' -f $label, (Save-Shot -Handle $shell -Name 'cycle1-home' -Full)) }
         Add-Problems (Get-HomeCycleProblems -Entries @(Get-Since -App $app -Mark $mark) -AppId $appId -RootPid $rootPid -Iconic $iconic -Visible $visible -ShellTop $shellTop -Label $label)
 
