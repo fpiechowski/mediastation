@@ -272,7 +272,7 @@ Report -Name 'lock-callers-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: '
 # it has one. The six of DW-143 first, then every other script that called it when the list was made (ticket 12.10).
 $foregroundChecks = @(
     'check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-restart.ps1', 'check-browserhost-tracer.ps1',
-    'check-home-s10.ps1', 'check-moonlight-return.ps1',
+    'check-home-s10.ps1', 'check-moonlight-return.ps1', 'check-native-tracer.ps1',
     'check-browserhost-action.ps1', 'check-browserhost-adopt.ps1', 'check-browserhost-reload.ps1', 'check-foreground-report.ps1',
     'check-netflix-dpad.ps1', 'check-netflix-pause.ps1', 'check-netflix-playback.ps1', 'check-netflix-screens.ps1', 'check-smoke.ps1',
     'bug23-monitor.ps1'

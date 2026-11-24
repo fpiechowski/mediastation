@@ -79,6 +79,7 @@ public class CompositionRootStartupOrderTests
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"GetEnvironmentVariable\(HostSelection\.DevHarnessEnvVar\)"));
         Assert.Contains("HostSelection.HostedTypes(harnessValue)", source, StringComparison.Ordinal);
         Assert.Matches(@"BuildHosts<IAppHostPort>\(\s+harnessValue,", source);
+        Assert.Matches(@"CreateHarnessHost\(log, config, loop\.Post\),\s+\(\) => CreateNativeHost\(log, config, time, loop\.Post\),\s+\(\) => new MissingHostPort", source);
     }
 
     /// <summary>The keyboard port goes after the loop (it posts <c>OskCloseRequested</c> to it) and the window manager (visibility is its job), and the router gets the real one.</summary>

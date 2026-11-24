@@ -1,9 +1,9 @@
 using System;
 
-namespace MediaStation.App.Hosts.DevHarness;
+namespace MediaStation.App.Platform.Window;
 
-/// <summary>Pętla oczekiwania harnessu na okno aplikacji z wstrzykiwanymi zależnościami (czas, uśpienie, stan procesu).</summary>
-internal static class HarnessWait
+/// <summary>Pętla oczekiwania na okno aplikacji (dev harness, host natywny) z wstrzykiwanymi zależnościami (czas, uśpienie, stan procesu).</summary>
+internal static class WindowWait
 {
     /// <summary>
     /// Odpytuje <paramref name="find"/> aż do znalezienia okna; zwraca <c>null</c> po <paramref name="timeout"/>,
@@ -13,7 +13,7 @@ internal static class HarnessWait
         Func<T?> find,
         Func<bool> hasExited,
         Func<bool> stopping,
-        System.Action sleep,
+        global::System.Action sleep,
         Func<TimeSpan> elapsed,
         TimeSpan timeout)
         where T : class

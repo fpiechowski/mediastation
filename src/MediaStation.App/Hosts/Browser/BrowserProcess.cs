@@ -65,11 +65,8 @@ internal static class BrowserPlatform
     public static Func<int, WindowInfo?> WindowFinder(IWindowApi windows)
     {
         ArgumentNullException.ThrowIfNull(windows);
-        return rootPid =>
-        {
-            var tree = WindowTreePicker.Descendants(rootPid, Win32ProcessSnapshot.ParentMap());
-            return WindowTreePicker.Pick(windows.EnumerateTopLevel(), tree, WindowTreePicker.BrowserWindowClass);
-        };
+        return rootPid => WindowTreePicker.FindInTree(
+            windows.EnumerateTopLevel(), Win32ProcessSnapshot.ParentMap(), rootPid, WindowTreePicker.BrowserWindowClass);
     }
 }
 

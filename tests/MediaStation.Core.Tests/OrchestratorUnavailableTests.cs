@@ -12,11 +12,10 @@ public class OrchestratorUnavailableTests
     private static (CoreOrchestrator Orchestrator, ShellSnapshot Started) StartedWithHostSet(string? harnessValue = null) =>
         StartedWithHosts(WebMoonlightAndNative(), HostSelection.HostedTypes(harnessValue));
 
-    [Theory]
-    [InlineData("moonlight-pc")]
-    [InlineData("plex")]
-    public void Launch_of_a_type_without_a_host_ends_in_unavailable_with_no_commands(string appId)
+    [Fact]
+    public void Launch_of_a_type_without_a_host_ends_in_unavailable_with_no_commands()
     {
+        const string appId = "moonlight-pc";
         var (orchestrator, started) = StartedWithHostSet();
 
         var result = orchestrator.Handle(new LaunchApp(appId));
@@ -48,11 +47,10 @@ public class OrchestratorUnavailableTests
         Assert.Equal(StateOf(last, "netflix"), StateOf(snapshot, "netflix"));
     }
 
-    [Theory]
-    [InlineData("moonlight-pc")]
-    [InlineData("plex")]
-    public void Close_in_unavailable_returns_to_not_running_with_no_commands(string appId)
+    [Fact]
+    public void Close_in_unavailable_returns_to_not_running_with_no_commands()
     {
+        const string appId = "moonlight-pc";
         var (orchestrator, _) = StartedWithHostSet();
         var unavailable = Assert.IsType<ShellSnapshot>(orchestrator.Handle(new LaunchApp(appId)).Snapshot);
 
@@ -121,6 +119,20 @@ public class OrchestratorUnavailableTests
         Assert.Contains(result.Commands, command => command is StartApp);
         Assert.Contains(result.Commands, command => command is ScheduleTimer);
         Assert.Equal(AppLifecycleState.Starting, StateOf(Assert.IsType<ShellSnapshot>(result.Snapshot), "moonlight-pc"));
+    }
+
+    /// <summary>Ticket 10.1: native has a host without the harness, so its tile starts instead of ending in <c>Unavailable</c>.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("1")]
+    public void Launch_of_a_native_app_sends_start_app_and_enters_starting(string? harnessValue)
+    {
+        var (orchestrator, _) = StartedWithHostSet(harnessValue);
+
+        var result = orchestrator.Handle(new LaunchApp("plex"));
+
+        Assert.Contains(result.Commands, command => command is StartApp { AppId: "plex" });
+        Assert.Equal(AppLifecycleState.Starting, StateOf(Assert.IsType<ShellSnapshot>(result.Snapshot), "plex"));
     }
 
     [Fact]

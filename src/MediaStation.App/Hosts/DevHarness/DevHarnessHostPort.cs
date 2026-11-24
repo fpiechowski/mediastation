@@ -434,7 +434,7 @@ internal sealed class DevHarnessHostPort : IAppHostPort
     private WindowInfo? WaitForWindow(Session session, IBrowserProcess process)
     {
         var clock = Stopwatch.StartNew();
-        return HarnessWait.FindWindow(
+        return WindowWait.FindWindow(
             () => FindWindow(process.Id),
             () => process.HasExited,
             () => session.Stopping,
@@ -527,8 +527,7 @@ internal sealed class DevHarnessHostPort : IAppHostPort
 
     private WindowInfo? FindWindow(int rootPid)
     {
-        var tree = WindowTreePicker.Descendants(rootPid, _processParents());
-        return WindowTreePicker.Pick(_windows.EnumerateTopLevel(), tree, HarnessMoonlight.StreamWindowClass);
+        return WindowTreePicker.FindInTree(_windows.EnumerateTopLevel(), _processParents(), rootPid, HarnessMoonlight.StreamWindowClass);
     }
 
     private void Unregister(string appId, Session session)
