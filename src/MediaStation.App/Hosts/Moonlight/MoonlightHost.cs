@@ -17,7 +17,11 @@ namespace MediaStation.App.Hosts.Moonlight;
 /// Production host of <c>moonlight</c> apps (AD-4, AD-5, AD-11, ticket 10.3; it replaces the dev harness): starts
 /// <c>Moonlight.exe stream &lt;host&gt; &lt;app&gt; --display-mode borderless --mute-on-focus-loss</c> from the entry, finds the stream window
 /// (class <see cref="MoonlightCli.StreamWindowClass"/>) in the process tree and reports <see cref="AppWindowAttached"/>, and on
-/// <see cref="StopApp"/> posts <c>WM_CLOSE</c> to that window, kills the tree after a grace period and reports <see cref="ProcessExited"/>.
+/// <see cref="StopApp"/> of a live session with a window runs <c>Moonlight.exe quit &lt;host&gt;</c> (AD-10), waits up to <see cref="QuitTimeout"/> for the
+/// client to end and, only after that limit, posts <c>WM_CLOSE</c> to the window and kills the tree after a grace period, then reports
+/// <see cref="ProcessExited"/> right after the client's exit (ticket 10.6; the "Closing" badge goes away with it, DW-266). A failed <c>quit</c>
+/// gives one <c>moonlightQuitFailed</c> warning and does not shorten the wait. A stop without a window, a restart and a stop without a session keep
+/// the <c>WM_CLOSE</c> and kill path.
 /// The Qt connection window that shows first is not the app window (DW-47, bug 5.8), so the class is explicit. It never switches the monitor mode (S11).
 /// <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (the stream has no page); <see cref="ProbeExisting"/> re-reports the
 /// own live window and stays silent without one (adopting a live client is ticket 10.7). The host reports facts and never raises a window itself
@@ -34,9 +38,15 @@ internal sealed class MoonlightHost : IAppHostPort
     /// <summary>Source of the host's log entries.</summary>
     public const string Src = "host";
 
+    /// <summary>How long the client gets to end after <c>quit</c>; a constant of the host, not a setting, like the 3 s <c>prepareClose</c> of AD-14.</summary>
+    internal static readonly TimeSpan QuitTimeout = TimeSpan.FromSeconds(30);
+
     private static readonly TimeSpan GracefulCloseTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan KillExitTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>The worst case of one stop: <c>quit</c> limit, <c>WM_CLOSE</c> grace and the wait after the kill. It must stay below <c>stoppingTimeout</c> (default 45 s).</summary>
+    internal static TimeSpan StopBudget => QuitTimeout + GracefulCloseTimeout + KillExitTimeout;
 
     private readonly ILog _log;
     private readonly Action<IOrchestratorMessage> _post;
@@ -124,7 +134,7 @@ internal sealed class MoonlightHost : IAppHostPort
     }
 
     /// <summary>
-    /// Closes the stream in the background (<c>WM_CLOSE</c>, then the process tree) and confirms with <see cref="CommandCompleted"/>, preceded by
+    /// Closes the stream in the background (<c>quit</c> with a 30 s limit, then <c>WM_CLOSE</c> and the process tree) and confirms with <see cref="CommandCompleted"/>, preceded by
     /// <see cref="ProcessExited"/> unless the watcher reported that exit already; no session is success too (nothing to close).
     /// </summary>
     public void Stop(StopApp command)
@@ -209,12 +219,13 @@ internal sealed class MoonlightHost : IAppHostPort
 
             if (session is not null)
             {
-                var graceful = await StopSessionAsync(session).ConfigureAwait(false);
+                var outcome = await StopSessionWithQuitAsync(session, command).ConfigureAwait(false);
                 _log.Info(Src, "appStopped", new Dictionary<string, object?>
                 {
                     ["appId"] = command.AppId,
                     ["cmdId"] = command.CmdId,
-                    ["graceful"] = graceful,
+                    ["graceful"] = outcome.Graceful,
+                    ["stage"] = outcome.Stage,
                 });
             }
 
@@ -297,7 +308,7 @@ internal sealed class MoonlightHost : IAppHostPort
 
             // The session is registered before the process starts, so a Stop from the gap is not lost; a second start of the same app
             // first closes the previous session instead of orphaning it.
-            var session = new Session();
+            var session = new Session { Exe = exe, Host = app.Host };
             Session? previous;
             lock (_gate)
             {
@@ -512,11 +523,10 @@ internal sealed class MoonlightHost : IAppHostPort
         }
     }
 
-    /// <summary>
-    /// Graceful close (<c>WM_CLOSE</c> to the attached window, up to 5 s for the root to exit), then killing the whole process tree and waiting up
-    /// to 5 s for the root. Returns whether the root exited on its own.
-    /// </summary>
-    private async Task<bool> StopSessionAsync(Session session)
+    /// <summary>Stage that ended the client: <c>quit</c> (it exited after the command), <c>close</c> (<c>WM_CLOSE</c>), <c>kill</c> (tree kill) or <c>none</c> (no process).</summary>
+    private readonly record struct StopOutcome(bool Graceful, string Stage);
+
+    private void MarkStopping(Session session)
     {
         // Under `_gate`, because the watcher decides on the report in a section under the same lock: after this point it stays silent.
         lock (_gate)
@@ -524,10 +534,162 @@ internal sealed class MoonlightHost : IAppHostPort
             session.Stopping = true;
             session.StopRequested = true;
         }
+    }
 
+    /// <summary>The close of a previous session on restart: <c>WM_CLOSE</c> and kill, without <c>quit</c>. Returns whether the root exited on its own.</summary>
+    private async Task<bool> StopSessionAsync(Session session)
+    {
+        MarkStopping(session);
+        return (await CloseAndKillAsync(session).ConfigureAwait(false)).Graceful;
+    }
+
+    /// <summary>
+    /// Stop of a live session (AD-10): <c>Moonlight.exe quit &lt;host&gt;</c> and up to <see cref="QuitTimeout"/> for the root to exit; after the
+    /// limit the close of <see cref="CloseAndKillAsync"/>. Only a session with an attached window and a live root gets <c>quit</c>.
+    /// </summary>
+    private async Task<StopOutcome> StopSessionWithQuitAsync(Session session, StopApp command)
+    {
+        MarkStopping(session);
+        if (session.Process is not { } process || session.Hwnd == 0 || session.Exe is null || session.Host is null)
+        {
+            return await CloseAndKillAsync(session).ConfigureAwait(false);
+        }
+
+        if (process.HasExited)
+        {
+            return new StopOutcome(true, "quit");
+        }
+
+        var quit = StartQuit(session, command);
+        var exited = false;
+        var timedOut = false;
+        try
+        {
+            using var limit = new CancellationTokenSource(QuitTimeout, _time);
+            try
+            {
+                await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+                exited = true;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // The limit passed or the process cannot be observed: the close below decides, because the session is already removed.
+                timedOut = ex is OperationCanceledException;
+            }
+        }
+        finally
+        {
+            // The state of `quit` is read before it is killed (a kill gives its own exit code). A late `quit` must not outlive the stop,
+            // because it would end the session of the next start.
+            ReportQuitFailure(command, quit);
+            KillQuit(quit);
+        }
+
+        if (exited)
+        {
+            return new StopOutcome(true, "quit");
+        }
+
+        if (timedOut)
+        {
+            _log.Info(Src, "moonlightQuitTimedOut", new Dictionary<string, object?>
+            {
+                ["appId"] = command.AppId,
+                ["cmdId"] = command.CmdId,
+                ["timeoutSeconds"] = QuitTimeout.TotalSeconds,
+            });
+        }
+
+        return await CloseAndKillAsync(session).ConfigureAwait(false);
+    }
+
+    /// <summary>Starts <c>quit &lt;host&gt;</c> with the client file of the session; <c>null</c> when it did not start (<see cref="ReportQuitFailure"/> reports it).</summary>
+    private IBrowserProcess? StartQuit(Session session, StopApp command)
+    {
+        try
+        {
+            var launch = MoonlightCli.BuildQuitLaunch(session.Exe!, session.Host!, _environmentNames());
+            var info = new ProcessStartInfo(launch.Exe) { UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden };
+            foreach (var arg in launch.Args)
+            {
+                info.ArgumentList.Add(arg);
+            }
+
+            MoonlightCli.Apply(info, launch);
+            var started = _startProcess(info);
+            if (started is null)
+            {
+                return null;
+            }
+
+            _log.Info(Src, "moonlightQuit", new Dictionary<string, object?>
+            {
+                ["appId"] = command.AppId,
+                ["cmdId"] = command.CmdId,
+                ["host"] = session.Host,
+                ["args"] = launch.Args,
+                ["workingDirectory"] = info.WorkingDirectory,
+                ["removedEnvironment"] = launch.EnvironmentToRemove,
+                ["pid"] = started.Id,
+            });
+            return started;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>One warning without text when <c>quit</c> did not start or ended with a non-zero code; a <c>quit</c> that is still alive is not a failure.</summary>
+    private void ReportQuitFailure(StopApp command, IBrowserProcess? quit)
+    {
+        var data = new Dictionary<string, object?> { ["appId"] = command.AppId, ["cmdId"] = command.CmdId };
+        if (quit is null)
+        {
+            data["reason"] = "startFailed";
+        }
+        else if (quit.HasExited && quit.ExitCode is int code && code != 0)
+        {
+            data["reason"] = "exitCode";
+            data["exitCode"] = code;
+        }
+        else
+        {
+            return;
+        }
+
+        _log.Warn(Src, "moonlightQuitFailed", data);
+    }
+
+    private static void KillQuit(IBrowserProcess? quit)
+    {
+        if (quit is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!quit.HasExited)
+            {
+                quit.KillTree();
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // The process ended in the meantime or cannot be observed: nothing left to kill.
+        }
+    }
+
+    /// <summary>
+    /// Graceful close (<c>WM_CLOSE</c> to the attached window, up to 5 s for the root to exit), then killing the whole process tree and waiting up
+    /// to 5 s for the root. The caller has marked the session as stopping.
+    /// </summary>
+    private async Task<StopOutcome> CloseAndKillAsync(Session session)
+    {
         if (session.Process is not { } process)
         {
-            return false;
+            return new StopOutcome(false, "none");
         }
 
         var hwnd = session.Hwnd;
@@ -553,7 +715,7 @@ internal sealed class MoonlightHost : IAppHostPort
 
         if (graceful)
         {
-            return true;
+            return new StopOutcome(true, "close");
         }
 
         process.KillTree();
@@ -574,7 +736,7 @@ internal sealed class MoonlightHost : IAppHostPort
             }
         }
 
-        return false;
+        return new StopOutcome(false, "kill");
     }
 
     private void FailWith(StartApp command, string reason, IReadOnlyDictionary<string, object?>? extra = null)
@@ -614,6 +776,12 @@ internal sealed class MoonlightHost : IAppHostPort
     private sealed class Session
     {
         public volatile IBrowserProcess? Process;
+
+        /// <summary>The client file the session was started with; <c>quit</c> uses the same one.</summary>
+        public string? Exe;
+
+        /// <summary>The game host of the entry, the argument of <c>quit</c>.</summary>
+        public string? Host;
 
         /// <summary>Handle of the attached window for the graceful close; 0 while the window is not found yet.</summary>
         public long Hwnd;

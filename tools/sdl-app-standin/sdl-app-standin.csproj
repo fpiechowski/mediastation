@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Ticket 10.5: a window of the class SDL_app that stands in for the Moonlight stream window when no stream host answers.
-       Used only by tools/check-moonlight-return.ps1 -StandIn; not part of MediaStation.slnx. -->
+       Used by tools/check-moonlight-return.ps1 -StandIn and (the quit side, ticket 10.6, modes in Program.cs) tools/check-moonlight-host.ps1 M4-M6; not part of MediaStation.slnx. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
