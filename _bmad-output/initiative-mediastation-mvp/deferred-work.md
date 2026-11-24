@@ -3152,3 +3152,21 @@ reason: W logu z odbioru: `action` `kind=back` `phase=press` `source=remote` o 1
 owner: architecture (Winston)
 status: open
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `architecture (Winston)` (był: bmad-architecture (AD-13) i bmad-agent-po (plany odbioru)); Winston: rozstrzygnięcie w AD-8, AD-9, AD-13 albo AD-14; zapis właściciela przy zamknięciu epic-osk, bez edycji architektury.
+
+### DW-304: Margines 2 s między końcem czekania `MoonlightHost` na okno a terminem `Starting` nie jest sprawdzony na żywo ani testem wyścigu przegranego.
+origin: Review 10.4 (bmad-review, soczewki verification-gap, adversarial, edge-case-hunter), 2026-11-24 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-moonlight-host.ps1` (M2, `Get-FailTimingProblems`), `tests/MediaStation.Core.Tests/MoonlightFailedStartLoopTests.cs`, `MoonlightCli.WindowTimeout`
+source_spec: epic-moonlight-native, ticket 10.4 (verify: start bez odpowiedzi hosta kończy się w terminie startu)
+severity: low
+reason: M2 czyta prawdziwy `startingTimeout` (30 na UM760), więc czekanie to 20 s, a zapas 10 s; margines 2 s działa dopiero przy `startingTimeout` ≤ 22 i nikt go nie zmierzył na prawdziwych procesach (E2E 10.4: 20,1 s z 30). `Get-FailTimingProblems` nie ma dolnej granicy, więc powrót do stałych 20 s też przechodzi przy 30. Brak testu pętli dla przegranego wyścigu (`startingTimeout` 1–2: `TimerElapsed`, potem spóźniony `CommandFailed` jako jedyny `warn`, Zamknij bez `stoppingTimeout`). Propozycja: wariant M2 z `startingTimeout` 10 przez kopię `settings.json` jak w M3 (`starting>failed` z `CommandFailed` w [8 s, 10 s)), `-MinSeconds` w `Get-FailTimingProblems` z przypadkiem self-testu, test pętli przegranego wyścigu. Review 10.4 przesunął początek czekania na przyjście `StartApp`, więc start procesu i zatrzymanie poprzedniej sesji są już w budżecie.
+owner: epic-moonlight-native
+status: open
+
+### DW-305: Praca `MoonlightHost` po końcu czekania na okno (diagnostyka, `KillTree`) nie ma limitu czasu ani pomiaru, a mieści się w marginesie 2 s.
+origin: Review 10.4 (bmad-review, soczewki adversarial i edge-case-hunter), 2026-11-24 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`TimeoutDiagnostics`), `MoonlightCli.ReadClientLogLines` (skan `%TEMP%` po `Moonlight-*.log` i czytanie całego najnowszego logu klienta)
+source_spec: epic-moonlight-native, ticket 10.4
+severity: low
+reason: Po czekaniu host zbiera mapę rodziców procesów, listę okien, skanuje `%TEMP%` i czyta cały log klienta, potem synchronicznie zabija drzewo, zanim wyśle `CommandFailed`. Przy zapchanym `%TEMP%` albo dużym logu na wolnym dysku to może zająć ponad 2 s i przy `startingTimeout` ≤ 22 wygra `TimerElapsed` (`Failed` bez przyczyny i spóźniony `warn`). Na UM760 przy 30 s nie wystąpiło. Propozycja: czytać tylko koniec logu (np. 64 KB), limit czasu diagnostyki albo `CommandFailed` przed diagnostyką, oraz pole `diagnosticsMs` w `moonlightStartFailed`, żeby kontrola widziała zużycie marginesu.
+owner: epic-moonlight-native
+status: open

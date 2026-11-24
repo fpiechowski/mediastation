@@ -202,3 +202,40 @@ Kontrola: exit 0, `PASS (M1 not applicable: ...)`, `problems: []`. Dowody: `C:\U
 Gałęzie, które na żywo nie wystąpiły: `exitedBeforeWindow` (UM760 daje `windowTimeout`); krótki `startingTimeout` i dolna granica 1 s (tylko testy jednostkowe); Uruchom ponownie z `Failed` (test pętli); M1 z odpowiadającym hostem (`alder` nie odpowiada); prawdziwy pilot i TV zostają dla odbioru epiki.
 
 E2E verdict: pass
+
+## Independent review
+
+Maszyna: **UM760** (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), 2026-11-24, sesja „Review 10.4”. `bmad-review` (pełny, bez wskazanych soczewek) na diffie `master...ticket/10.4-kafelek-moonlighta-bez-klienta-albo-bez` przy HEAD `db4470c`, klasa `code`; soczewki: adversarial (13), edge-case-hunter (9, w tym 3 o twierdzeniach planu, `claims` = ten plan), verification-gap (2). also_consider: margines 2 s między czekaniem hosta na okno a terminem `Starting`. Decyzje triażu `(auto)`.
+
+**Triaż** (A = adversarial, E = edge-case-hunter, V = verification-gap; nakładanie się soczewek zaznaczone):
+
+| # | Wpis | Decyzja | Uzasadnienie / zmiana |
+|---|---|---|---|
+| A1, E2 | Zegar czekania na okno startuje w `WaitForWindow`, a termin `Starting` przy wejściu w `Starting`; dyspozycja wątku, zatrzymanie poprzedniej sesji (do 10 s) i `Process.Start` są poza budżetem | patch | `MoonlightHost.Start` bierze znacznik czasu przy przyjściu `StartApp` i `WaitForWindow` liczy od niego; test `The_window_timeout_counts_from_the_start_command_and_not_from_the_process_start` (start procesu zajmuje 3 s fake'owego czasu, porażka nadal w [8 s, 9 s)) |
+| A3, E1, E3 | Okno, które pojawi się w ostatnim uśpieniu pętli (albo gdy budżet zużył się przed czekaniem), jest zabijane jako `windowTimeout` | patch | Jedno ostatnie `FindWindow` przed porzuceniem sesji (bez zmiany wspólnego `WindowWait`); test `A_window_present_when_the_wait_runs_out_is_attached_and_not_killed` |
+| A2, E4 | Diagnostyka po czekaniu (skan `%TEMP%`, cały log klienta) i `KillTree` bez limitu w marginesie 2 s | defer | DW-305 (limit/ogon logu, `diagnosticsMs`); na UM760 przy 30 s bez skutku |
+| V1, A7, E7 | Margines 2 s nigdy nie sprawdzony na żywo (M2 przy `startingTimeout` 30 ma zapas 10 s), brak dolnej granicy w `Get-FailTimingProblems`; twierdzenie triażu deva „M2 to zmierzy” nie zachodzi | defer | DW-304 (wariant M2 z `startingTimeout` 10, `-MinSeconds`); brief zabrania żywych kontroli w tej sesji |
+| A10 | Brak testu pętli dla przegranego wyścigu (`startingTimeout` 1–2) | defer | DW-304 (ta sama luka: zachowanie przy terminie ≤ 3 s jest wierszem macierzy, ale bez testu pętli) |
+| A9 | Żaden test nie zużywa czasu przed czekaniem | patch | Hak `Rig.StartDelay` i test z wiersza A1 |
+| E8 | Dokumentacja `WindowTimeout` obiecuje porażkę przed terminem bez zastrzeżeń | patch | XML doc: liczone od `StartApp`, margines tylko na pracę po czekaniu i niezmierzony, przy 1–2 s może wygrać `TimerElapsed` |
+| A8 | `AdvanceUntil` w teście pętli może przesunąć zegar fake za termin `Starting`, zanim wątek hosta zdąży (flaky `TimerElapsed`) | patch | `AdvanceUntil(done, limit)`: zegar nie dochodzi do `startingTimeout − 200 ms`, dalej płynie tylko czas rzeczywisty |
+| E6 | Nieudany test zostawia wątek hosta w opóźnieniu na zegarze fake | patch | `Fixture.Dispose` przesuwa zegar o minutę przed zwolnieniem pętli |
+| V2 | Przypadki self-testu „in M2” nadal z dawnym `-Allowed moonlightStartFailed`; brak przypadków: `warn` hosta odrzucony w M2, `windowNotFound` odrzucony w M3 | patch | Trzy przypadki poprawione/dopisane w `tools/check-moonlight-host.ps1 -SelfTest` |
+| E5 | `Get-NoClientProblems` przechodzi bez `moonlightHostEnabled` (liczność ≠ 1 milczy) | patch | Problem `moonlightHostEnabled xN, expected 1` i przypadek self-testu |
+| E9 | Nagłówek „M3 runs always” — kontrola i tak kończy exit 2 bez zainstalowanego klienta | patch | Opis M3 poprawiony; samo M3 symuluje brak klienta konfiguracją, a M1/M2 wymagają klienta, więc exit 2 zostaje (reject części „uruchamiaj M3 bez klienta”) |
+| A12 | Opis `ErrorCode.ClientNotFound` „an expected reason, not a failure”, a pętla daje `warn` i `Failed` | patch | Opis: problem konfiguracji zgłoszony przez host, odróżniony od `Unexpected`, kafelek i tak w `Failed` z `warn` pętli |
+| A4 | Przy `startingTimeout` ≤ 22 okno w ostatnich 2 s przed terminem kończy start porażką, a wcześniej by się dołączyło | reject | Zamierzone (Always planu, AD-10): porażka ma przyjść przed terminem z przyczyną; ostatnie `FindWindow` (A3) zmniejsza okno strat do pracy po czekaniu |
+| A5 | Górny zacisk 20 s: `startingTimeout` > 22 nie wydłuża czekania | reject | Zacisk przypięty w Always planu (20 s to wartość z 10.3); wydłużenie czekania to zmiana produktu poza zakresem |
+| A6 | `KillTree` klienta w trakcie handshake zostawia aplikację na hoście strumienia | reject | Zabicie na ścieżce timeoutu jest z 10.3; `quit` hosta to wpis 6 epiki (Never planu) |
+| A11 | Twarde przerwanie kontroli zostawia zły `settings.json` | reject | Ten sam mechanizm kopii co `apps.json` od 10.3; następny przebieg najpierw odtwarza `.restore-bak` (patch triażu deva) |
+| A13 | Pin okablowania w `CompositionRootStartupOrderTests` to dopasowanie tekstu | reject | Test zachowania wymagałby wystawienia wnętrza hosta; arytmetykę pilnuje `MoonlightCliTests`, a czas z prawdziwego okablowania — DW-304 (dolna granica w M2) |
+
+Podsumowanie (24 wpisy w 18 wierszach): 10 wierszy patch, 3 defer (DW-304 w dwóch wierszach, DW-305), 5 reject (oraz część E9). Zmiany w `src/` (`MoonlightHost.cs`, `MoonlightCli.cs` doc, `Messages.cs` doc) i w `tools/check-moonlight-host.ps1` (self-test, `Get-NoClientProblems`, opis), więc E2E trzeba powtórzyć.
+
+**Weryfikacja na UM760 po patchach:**
+- `dotnet build MediaStation.slnx`: 0 błędów, 0 ostrzeżeń.
+- `dotnet test --filter Moonlight` (Core.Tests): 137/137.
+- `dotnet test MediaStation.slnx`: 4044 testy, 0 niepowodzeń (4042 + 2 nowe; test Notatnika DW-301 przeszedł).
+- `tools/check-moonlight-host.ps1 -SelfTest`: exit 0 w `powershell` 5.1 i `pwsh`.
+- `tools/check-checks-module.ps1`, `tools/check-run-entries.ps1`: exit 0 w `powershell` 5.1 i `pwsh`.
+- Bez żywych kontroli i bez uruchamiania aplikacji (brief).

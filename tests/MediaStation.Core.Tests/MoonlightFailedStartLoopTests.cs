@@ -67,7 +67,9 @@ public class MoonlightFailedStartLoopTests
 
         fixture.Loop.Post(new LaunchApp(AppId));
         fixture.WaitForLog("appLaunch");
-        fixture.AdvanceUntil(() => fixture.Rig.Log.Entries.Any(e => e.Msg == "commandFailed"));
+        fixture.AdvanceUntil(
+            () => fixture.Rig.Log.Entries.Any(e => e.Msg == "commandFailed"),
+            TimeSpan.FromSeconds(startingTimeout) - TimeSpan.FromMilliseconds(200));
         fixture.WaitForState(AppLifecycleState.Failed);
 
         var elapsed = fixture.Elapsed;
@@ -167,10 +169,15 @@ public class MoonlightFailedStartLoopTests
             }
         }
 
-        /// <summary>Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds.</summary>
-        public void AdvanceUntil(Func<bool> done)
+        /// <summary>
+        /// Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds, but never to <paramref name="limit"/>
+        /// (fake time since the rig was created) or past it: there the clock stops and only real time passes, so a host thread lagging under load
+        /// finishes its work instead of the fake clock reaching the <c>Starting</c> deadline first (TimerElapsed instead of the host's CommandFailed).
+        /// </summary>
+        public void AdvanceUntil(Func<bool> done, TimeSpan limit)
         {
             var deadline = DateTime.UtcNow.AddSeconds(20);
+            var step = TimeSpan.FromMilliseconds(100);
             while (!done())
             {
                 if (DateTime.UtcNow > deadline)
@@ -178,9 +185,11 @@ public class MoonlightFailedStartLoopTests
                     throw new TimeoutException($"The condition did not hold; log: {string.Join(", ", Rig.Log.Messages())}.");
                 }
 
-                // The host's poll thread must observe each step before the next one: a lagging thread under load would let the fake clock pass
-                // the Starting deadline first (TimerElapsed instead of the host's CommandFailed).
-                Rig.Time.Advance(TimeSpan.FromMilliseconds(100));
+                if (Elapsed + step < limit)
+                {
+                    Rig.Time.Advance(step);
+                }
+
                 Thread.Sleep(5);
             }
         }
@@ -203,6 +212,8 @@ public class MoonlightFailedStartLoopTests
 
         public void Dispose()
         {
+            // A failed test can leave the host's poll thread in a fake-clock delay: a long step ends that wait before the loop goes away.
+            Rig.Time.Advance(TimeSpan.FromMinutes(1));
             _loop?.Dispose();
             _timers.Dispose();
         }

@@ -271,6 +271,42 @@ public class MoonlightHostTests
         Assert.Equal(1, process.KillCalls);
     }
 
+    /// <summary>Ticket 10.4 review: the window timeout counts from the arrival of <c>StartApp</c>, so a slow process start is inside it.</summary>
+    [Fact]
+    public async Task The_window_timeout_counts_from_the_start_command_and_not_from_the_process_start()
+    {
+        var rig = new Rig(TimeSpan.FromSeconds(8)) { StartDelay = TimeSpan.FromSeconds(3) };
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(901, process.Id, QtClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, ErrorCode.WindowNotFound), rig.Posted[0]);
+        var elapsed = rig.Time.GetUtcNow() - rig.Started;
+        Assert.True(elapsed >= TimeSpan.FromSeconds(8) && elapsed < TimeSpan.FromSeconds(9), $"elapsed {elapsed}, the 3 s start must not extend the wait");
+    }
+
+    /// <summary>Ticket 10.4 review: a window that is there when the wait runs out is attached, not killed as <c>windowTimeout</c>.</summary>
+    [Fact]
+    public async Task A_window_present_when_the_wait_runs_out_is_attached_and_not_killed()
+    {
+        // The start uses up the whole budget, so the wait loop never searches; only the last look can find the window.
+        var rig = new Rig(TimeSpan.FromSeconds(2)) { StartDelay = TimeSpan.FromSeconds(3) };
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, SdlClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(1, AppId));
+
+        await rig.Settled(2);
+
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id), rig.Posted[0]);
+        Assert.Equal(new CommandCompleted(1), rig.Posted[1]);
+        Assert.Equal(0, process.KillCalls);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
+    }
+
     [Theory]
     [InlineData("clientNotFound")]
     [InlineData("windowTimeout")]
@@ -698,6 +734,9 @@ public class MoonlightHostTests
 
         public volatile bool StartThrows;
 
+        /// <summary>Fake time the process start takes (a slow <c>Process.Start</c>), advanced inside the start seam.</summary>
+        public TimeSpan StartDelay { get; set; }
+
         public volatile bool EnvironmentThrows;
 
         public volatile bool ParentsThrow;
@@ -858,6 +897,11 @@ public class MoonlightHostTests
             if (StartThrows)
             {
                 throw new InvalidOperationException("start failed");
+            }
+
+            if (StartDelay > TimeSpan.Zero)
+            {
+                Time.Advance(StartDelay);
             }
 
             lock (_gate)

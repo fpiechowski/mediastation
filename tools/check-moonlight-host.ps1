@@ -25,7 +25,7 @@
           `commandFailed {errorCode: windowNotFound}`. No `appWindowAttached`, no Moonlight process, and MediaStation is alive and still
           publishes snapshots. Screenshot `m2-failed.png`. Then OK on the Failed tile opens the AppMenu, Down, OK ("Zamknij"):
           `failed>stopping>notRunning` within 10 s and no new warn.
-      M3  (ticket 10.4; runs always, needs no reachable stream host: the tile points at the missing host) `settings.json` with `moonlightExe` = `<evidence>\no-such-client\Moonlight.exe`,
+      M3  (ticket 10.4; runs whenever the check runs, needs no reachable stream host: the tile points at the missing host; the check still needs an installed client and a moonlight entry or -MoonlightHost, else exit 2 before M1) `settings.json` with `moonlightExe` = `<evidence>\no-such-client\Moonlight.exe`,
           the tile of M1: OK, and within 5 s `starting>failed` with `cause: CommandFailed`, one info `moonlightStartFailed {reason:
           clientNotFound, path}`, `moonlightHostEnabled.clientExe` null, no `appLaunch`, no Moonlight process, and one warn
           `commandFailed {errorCode: clientNotFound}`. Screenshot `m3-failed.png`. Zamknij as in M2.
@@ -214,7 +214,8 @@ function Get-NoClientProblems {
     $enabled = @($Entries | Where-Object { $_.msg -eq 'moonlightHostEnabled' })
     $failed = @($Entries | Where-Object { $_.msg -eq 'moonlightStartFailed' })
     $launch = @($Entries | Where-Object { $_.msg -eq 'appLaunch' })
-    if ($enabled.Count -eq 1 -and $null -ne $enabled[0].data.clientExe) { $problems += "moonlightHostEnabled clientExe is '$($enabled[0].data.clientExe)', expected null" }
+    if ($enabled.Count -ne 1) { $problems += "moonlightHostEnabled x$($enabled.Count), expected 1" }
+    elseif ($null -ne $enabled[0].data.clientExe) { $problems += "moonlightHostEnabled clientExe is '$($enabled[0].data.clientExe)', expected null" }
     if ($failed.Count -eq 1 -and [string]$failed[0].data.path -ne $ExpectedPath) { $problems += "moonlightStartFailed path is '$($failed[0].data.path)', expected '$ExpectedPath'" }
     if ($launch.Count -ne 0) { $problems += "appLaunch x$($launch.Count), expected 0" }
     return $problems
@@ -278,9 +279,11 @@ if ($SelfTest) {
     Expect 'log: warn outside the allowed' (@(Get-UnexpectedLogProblems -Entries @((E 'boom' @{ a = 1 } 'warn'), (E 'appIconMissing' @{} 'warn')) -Allowed @('appIconMissing'))) 'unexpected log warn: boom'
     Expect 'log: only allowed warns' (@(Get-UnexpectedLogProblems -Entries @((E 'appIconMissing' @{} 'warn')) -Allowed @('appIconMissing')))
     $windowNotFound = E 'commandFailed' @{ cmdId = 4; errorCode = 'windowNotFound' } 'warn'
-    Expect 'log: windowNotFound command failure allowed in M2' (@(Get-UnexpectedLogProblems -Entries @($windowNotFound) -Allowed @('appIconMissing', 'moonlightStartFailed') -AllowedCommandErrors @('windowNotFound')))
+    Expect 'log: windowNotFound command failure allowed in M2' (@(Get-UnexpectedLogProblems -Entries @($windowNotFound) -Allowed @('appIconMissing') -AllowedCommandErrors @('windowNotFound')))
+    Expect 'log: a host warn moonlightStartFailed is not allowed in M2' (@(Get-UnexpectedLogProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'windowTimeout' } 'warn')) -Allowed @('appIconMissing') -AllowedCommandErrors @('windowNotFound'))) 'unexpected log warn: moonlightStartFailed'
+    Expect 'log: windowNotFound command failure not allowed in M3' (@(Get-UnexpectedLogProblems -Entries @($windowNotFound) -Allowed @('appIconMissing') -AllowedCommandErrors @('clientNotFound'))) 'unexpected log warn: commandFailed'
     Expect 'log: windowNotFound command failure not allowed elsewhere' (@(Get-UnexpectedLogProblems -Entries @($windowNotFound) -Allowed @('appIconMissing'))) 'unexpected log warn: commandFailed'
-    Expect 'log: another command failure in M2' (@(Get-UnexpectedLogProblems -Entries @((E 'commandFailed' @{ cmdId = 4; errorCode = 'unexpected' } 'warn')) -Allowed @('appIconMissing', 'moonlightStartFailed') -AllowedCommandErrors @('windowNotFound'))) 'unexpected log warn: commandFailed'
+    Expect 'log: another command failure in M2' (@(Get-UnexpectedLogProblems -Entries @((E 'commandFailed' @{ cmdId = 4; errorCode = 'unexpected' } 'warn')) -Allowed @('appIconMissing') -AllowedCommandErrors @('windowNotFound'))) 'unexpected log warn: commandFailed'
     $winFail = E 'commandFailed' @{ cmdId = 4; errorCode = 'windowNotFound' } 'warn'
     $noClientFail = E 'commandFailed' @{ cmdId = 4; errorCode = 'clientNotFound' } 'warn'
     Expect 'single warn: the one commandFailed' (@(Get-SingleWarnProblems -Entries @($winFail, (E 'appIconMissing' @{} 'warn'), $failedEntry) -ErrorCode 'windowNotFound'))
@@ -306,6 +309,7 @@ if ($SelfTest) {
     Expect 'no client: nothing started' (@(Get-NoClientProblems -Entries @($enabledNull, (E 'moonlightStartFailed' @{ reason = 'clientNotFound'; path = 'C:\none\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe'))
     Expect 'no client: client resolved' (@(Get-NoClientProblems -Entries @((E 'moonlightHostEnabled' @{ clientExe = 'C:\real\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe')) 'clientExe is'
     Expect 'no client: other path' (@(Get-NoClientProblems -Entries @($enabledNull, (E 'moonlightStartFailed' @{ reason = 'clientNotFound'; path = 'C:\other\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe')) 'path is'
+    Expect 'no client: no moonlightHostEnabled' (@(Get-NoClientProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'clientNotFound'; path = 'C:\none\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe')) 'moonlightHostEnabled x0'
     Expect 'no client: a launch' (@(Get-NoClientProblems -Entries @($enabledNull, $launch) -ExpectedPath 'C:\none\Moonlight.exe')) 'appLaunch x1'
     if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'

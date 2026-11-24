@@ -110,9 +110,12 @@ internal sealed class MoonlightHost : IAppHostPort
     {
         ArgumentNullException.ThrowIfNull(command);
 
+        // The window timeout counts from here, where the command arrives, not from the process start: the thread-pool dispatch, the stop of
+        // a previous session and Process.Start come out of the same budget as the Starting deadline (ticket 10.4 review).
+        var received = _time.GetTimestamp();
         try
         {
-            _ = Task.Run(() => StartCoreAsync(command));
+            _ = Task.Run(() => StartCoreAsync(command, received));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -270,7 +273,7 @@ internal sealed class MoonlightHost : IAppHostPort
         }
     }
 
-    private async Task StartCoreAsync(StartApp command)
+    private async Task StartCoreAsync(StartApp command, long received)
     {
         try
         {
@@ -365,7 +368,15 @@ internal sealed class MoonlightHost : IAppHostPort
                 ["pid"] = started.Id,
             });
 
-            var window = session.Stopping ? null : WaitForWindow(session, started);
+            var window = session.Stopping ? null : WaitForWindow(session, started, received);
+
+            // The wait ends on the clock without a last look, so a window that came up during the final poll sleep (or a wait whose budget was
+            // used up before it began) would be killed as `windowTimeout`: one more search before the session is given up.
+            if (window is null && !session.Stopping && !started.HasExited)
+            {
+                window = FindWindow(started.Id);
+            }
+
             if (window is null || session.Stopping)
             {
                 // Only our own session is removed (by reference): a newer start may have written the next one already.
@@ -472,16 +483,18 @@ internal sealed class MoonlightHost : IAppHostPort
         });
     }
 
-    /// <summary>Waits for the stream window in the process tree; the process exiting or the session being stopped ends the wait at once.</summary>
-    private WindowInfo? WaitForWindow(Session session, IBrowserProcess process)
+    /// <summary>
+    /// Waits for the stream window in the process tree until <c>_windowTimeout</c> after <paramref name="received"/> (the arrival of the
+    /// <see cref="StartApp"/>); the process exiting or the session being stopped ends the wait at once.
+    /// </summary>
+    private WindowInfo? WaitForWindow(Session session, IBrowserProcess process, long received)
     {
-        var start = _time.GetTimestamp();
         return WindowWait.FindWindow(
             () => FindWindow(process.Id),
             () => process.HasExited,
             () => session.Stopping,
             () => Task.Delay(PollInterval, _time).GetAwaiter().GetResult(),
-            () => _time.GetElapsedTime(start),
+            () => _time.GetElapsedTime(received),
             _windowTimeout);
     }
 
