@@ -51,6 +51,8 @@
         window is destroyed: not alive, not iconic, not visible.
       - Get-MoonlightClientPath (ticket 10.3): `moonlightExe` of settings.json when it is a non-empty string; the default
         installation under -ProgramFiles for no settings.json, an unreadable one, no field, `null` and a blank value.
+      - Get-RunEntriesSince, Get-WindowTitleText and Get-NotepadProcessCount (ticket 10.9, moved from check-native-tracer.ps1): the entries after a mark and of one message, ''
+        for the title of no window, and a Notepad count that is a number.
       - Stop-Profile: a dead root pid does not throw, a live root is gone when it returns, no callback throws.
 
     Exit code 0 only when every case passes, else 1.
@@ -65,7 +67,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince')
 $failures = 0
 
 function Report {
@@ -712,6 +714,24 @@ try {
         Report -Name "moonlight-client-path ($name)" -Ok ($moonGot -ceq $moonCases[$name].expected) -Detail "got '$moonGot', expected '$($moonCases[$name].expected)'"
     }
 
+    # --- Helpers moved from check-native-tracer.ps1 (ticket 10.9). ---
+
+    $sinceLog = Join-Path $temp 'since-log'
+    [void](New-Item -ItemType Directory -Path $sinceLog)
+    $sinceLines = @('{"msg":"start","pid":4242}', '{"msg":"a","n":1}', '{"msg":"b","n":2}', '{"msg":"a","n":3}')
+    [System.IO.File]::WriteAllText((Join-Path $sinceLog 'mediastation-20260101.jsonl'), ($sinceLines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding $false))
+    Set-CheckContext -LogsDir $sinceLog
+    $sinceAll = @(Get-RunEntriesSince -ProcessId 4242 -Mark 2)
+    $sinceOne = @(Get-RunEntriesSince -ProcessId 4242 -Mark 1 -Msg 'a')
+    Report -Name 'run-entries-since' -Ok ($sinceAll.Count -eq 2 -and $sinceAll[0].n -eq 2 -and $sinceOne.Count -eq 2 -and $sinceOne[1].n -eq 3 -and @(Get-RunEntriesSince -ProcessId 4242 -Mark 9).Count -eq 0) -Detail "all $($sinceAll.Count), one $($sinceOne.Count)"
+    Report -Name 'window-title-text-no-window' -Ok ((Get-WindowTitleText -Handle ([IntPtr]::Zero)) -ceq '') -Detail 'a zero handle has a title'
+    $shellLines = @('{"msg":"start","pid":4243}', '{"msg":"managedShell","data":{"hwnd":1234}}')
+    [System.IO.File]::WriteAllText((Join-Path $sinceLog 'mediastation-20260102.jsonl'), ($shellLines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding $false))
+    $shellApp = [pscustomobject]@{ Id = 4243; MainWindowHandle = [IntPtr]77 }
+    $noShellApp = [pscustomobject]@{ Id = 9999; MainWindowHandle = [IntPtr]88 }
+    Report -Name 'managed-shell-handle' -Ok ((Get-ManagedShellHandle -App $shellApp) -eq [IntPtr]1234) -Detail 'the managedShell entry did not win'
+    Report -Name 'managed-shell-handle-fallback' -Ok ((Get-ManagedShellHandle -App $noShellApp) -eq [IntPtr]88) -Detail 'no managedShell entry did not fall back to the main window'
+    Report -Name 'notepad-process-count' -Ok ((Get-NotepadProcessCount) -is [int]) -Detail 'not an int'
     # --- Stop-Profile. ---
 
     $script:profileCalls = 0

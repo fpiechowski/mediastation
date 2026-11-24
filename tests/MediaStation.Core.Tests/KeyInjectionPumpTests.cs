@@ -6,8 +6,8 @@ using MediaStation.Core.Logging;
 namespace MediaStation.Core.Tests;
 
 /// <summary>
-/// Pompa wstrzyknięć (AD-3, AD-4, AD-8, AD-14): <c>Execute</c> tylko kolejkuje, <c>SendInput</c> idzie na własnym
-/// wątku <c>key-injection</c> w kolejności komend, a wpisy logu niosą wyłącznie <c>cmdId</c> (AD-13). Wyjątek
+/// Pompa wstrzyknięć (AD-3, AD-4, AD-8, AD-14): <c>Execute</c> tylko kolejkuje, <c>SendInput</c> idzie na wspólnym
+/// wątku <c>input-injection</c> kolejki (ticket 10.9) w kolejności komend, a wpisy logu niosą wyłącznie <c>cmdId</c> (AD-13). Wyjątek
 /// i kod spoza 1–255 kończą się <c>warn keyInjectionFailed</c> i nie zatrzymują wątku ani nie przechodzą przez port.
 /// Testy nie dotykają Win32: wstrzyknięcie jest delegatem <c>Func&lt;int, bool&gt;</c>.
 /// </summary>
@@ -19,14 +19,17 @@ public class KeyInjectionPumpTests
     public void Execute_only_queues_and_injects_on_a_different_thread()
     {
         var injector = new RecordingInjector();
-        using var pump = new KeyInjectionPump(injector.Send, new RecordingLog());
-        pump.Start();
+        var log = new RecordingLog();
+        using var queue = new InputInjectionQueue(log);
+        queue.Start();
+        using var pump = new KeyInjectionPump(queue, injector.Send, log);
 
         var callingThread = Environment.CurrentManagedThreadId;
         pump.Execute(new SendKey(1, 0xAC));
 
         Assert.True(injector.WaitForAttempts(1, Timeout));
         Assert.NotEqual(callingThread, injector.AttemptThread);
+        Assert.Equal("input-injection", injector.AttemptThreadName);
     }
 
     [Fact]
@@ -34,8 +37,9 @@ public class KeyInjectionPumpTests
     {
         var injector = new RecordingInjector();
         var log = new RecordingLog();
-        using var pump = new KeyInjectionPump(injector.Send, log);
-        pump.Start();
+        using var queue = new InputInjectionQueue(log);
+        queue.Start();
+        using var pump = new KeyInjectionPump(queue, injector.Send, log);
 
         pump.Execute(new SendKey(11, 0x41));
         pump.Execute(new SendKey(12, 0x42));
@@ -50,8 +54,9 @@ public class KeyInjectionPumpTests
     {
         var injector = new RecordingInjector();
         var log = new RecordingLog();
-        using var pump = new KeyInjectionPump(injector.Send, log);
-        pump.Start();
+        using var queue = new InputInjectionQueue(log);
+        queue.Start();
+        using var pump = new KeyInjectionPump(queue, injector.Send, log);
 
         pump.Execute(new SendKey(21, 0xAC));
 
@@ -73,8 +78,9 @@ public class KeyInjectionPumpTests
     {
         var injector = new RecordingInjector();
         var log = new RecordingLog();
-        using var pump = new KeyInjectionPump(injector.Send, log);
-        pump.Start();
+        using var queue = new InputInjectionQueue(log);
+        queue.Start();
+        using var pump = new KeyInjectionPump(queue, injector.Send, log);
 
         pump.Execute(new SendKey(31, virtualKey));
         pump.Execute(new SendKey(32, 0x41));
@@ -104,8 +110,9 @@ public class KeyInjectionPumpTests
     {
         var injector = new RecordingInjector { FailOnVk = 0xAC };
         var log = new RecordingLog();
-        using var pump = new KeyInjectionPump(injector.Send, log);
-        pump.Start();
+        using var queue = new InputInjectionQueue(log);
+        queue.Start();
+        using var pump = new KeyInjectionPump(queue, injector.Send, log);
 
         pump.Execute(new SendKey(41, 0xAC));
 
@@ -122,8 +129,9 @@ public class KeyInjectionPumpTests
     {
         var injector = new RecordingInjector { ThrowOnVk = 0xAC };
         var log = new RecordingLog();
-        using var pump = new KeyInjectionPump(injector.Send, log);
-        pump.Start();
+        using var queue = new InputInjectionQueue(log);
+        queue.Start();
+        using var pump = new KeyInjectionPump(queue, injector.Send, log);
 
         pump.Execute(new SendKey(51, 0xAC));
         Assert.True(injector.WaitForAttempts(1, Timeout));
@@ -139,10 +147,12 @@ public class KeyInjectionPumpTests
     }
 
     [Fact]
-    public void Dispose_without_start_and_twice_does_not_throw_or_inject()
+    public void Dispose_without_a_started_queue_and_twice_does_not_throw_or_inject()
     {
         var injector = new RecordingInjector();
-        var pump = new KeyInjectionPump(injector.Send, new RecordingLog());
+        var log = new RecordingLog();
+        using var queue = new InputInjectionQueue(log);
+        var pump = new KeyInjectionPump(queue, injector.Send, log);
 
         var exception = Record.Exception(() =>
         {
@@ -158,8 +168,10 @@ public class KeyInjectionPumpTests
     public void Execute_after_dispose_is_a_no_op()
     {
         var injector = new RecordingInjector();
-        var pump = new KeyInjectionPump(injector.Send, new RecordingLog());
-        pump.Start();
+        var log = new RecordingLog();
+        using var queue = new InputInjectionQueue(log);
+        queue.Start();
+        var pump = new KeyInjectionPump(queue, injector.Send, log);
         pump.Dispose();
 
         var exception = Record.Exception(() => pump.Execute(new SendKey(61, 0xAC)));
@@ -168,6 +180,62 @@ public class KeyInjectionPumpTests
         Assert.Empty(injector.Sent);
     }
 
+    [Fact]
+    public void A_closed_pump_drops_its_queued_commands_and_the_queue_goes_on()
+    {
+        var injector = new RecordingInjector();
+        var log = new RecordingLog();
+        using var queue = new InputInjectionQueue(log);
+        queue.Start();
+        var pump = new KeyInjectionPump(queue, injector.Send, log);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        queue.Enqueue(() =>
+        {
+            entered.Set();
+            release.Wait(Timeout);
+            return false;
+        });
+        Assert.True(entered.Wait(Timeout, TestContext.Current.CancellationToken), "the blocking item did not start");
+
+        pump.Execute(new SendKey(71, 0x41));
+        pump.Dispose();
+        release.Set();
+        using var other = new ManualResetEventSlim();
+        queue.Enqueue(() =>
+        {
+            other.Set();
+            return false;
+        });
+
+        Assert.True(other.Wait(Timeout, TestContext.Current.CancellationToken), "the queue did not go on after the pump was closed");
+        Assert.Empty(injector.Sent);
+        Assert.Empty(log.Entries);
+    }
+
+    /// <summary>
+    /// The contract between the adapter and the queue (DW-247): a key whose send was tried restarts the gap, also one that failed, and a code outside 1-255, which
+    /// sends nothing, does not.
+    /// </summary>
+    [Fact]
+    public void A_failed_send_restarts_the_gap_and_a_rejected_code_does_not()
+    {
+        var gap = TimeSpan.FromMilliseconds(300);
+        var injector = new RecordingInjector { FailOnVk = 0x41 };
+        var log = new RecordingLog();
+        using var queue = new InputInjectionQueue(log, gap);
+        queue.Start();
+        using var pump = new KeyInjectionPump(queue, injector.Send, log);
+
+        // 0x41 is tried and fails; 0 is rejected by the range check; 0x42 follows. The failed send restarts the gap, the rejected code does not.
+        pump.Execute(new SendKey(81, 0x41));
+        pump.Execute(new SendKey(82, 0));
+        pump.Execute(new SendKey(83, 0x42));
+
+        Assert.True(injector.WaitForAttempts(2, Timeout));
+        var at = injector.AttemptedAt;
+        Assert.True(at[1] - at[0] >= gap - TimeSpan.FromMilliseconds(10), $"the send after a failed one came {at[1] - at[0]} later");
+    }
     private static bool WaitFor(Func<bool> condition)
     {
         var watch = Stopwatch.StartNew();
@@ -189,8 +257,11 @@ public class KeyInjectionPumpTests
     {
         private readonly object _gate = new();
         private readonly List<int> _sent = [];
+        private readonly List<TimeSpan> _attemptedAt = [];
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
         private int _attempts;
         private int _attemptThread;
+        private string? _attemptThreadName;
 
         /// <summary>VK, dla którego delegat rzuca (tak zachowa się przyszły wariant Unicode/Alt).</summary>
         public int? ThrowOnVk { get; init; }
@@ -211,13 +282,29 @@ public class KeyInjectionPumpTests
 
         public int Attempts => Volatile.Read(ref _attempts);
 
+        /// <summary>When each attempt was made, on the clock of the injector; the attempt that failed is in it too.</summary>
+        public IReadOnlyList<TimeSpan> AttemptedAt
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _attemptedAt.ToArray();
+                }
+            }
+        }
+
         public int AttemptThread => Volatile.Read(ref _attemptThread);
+
+        public string? AttemptThreadName => Volatile.Read(ref _attemptThreadName);
 
         public bool Send(int virtualKey)
         {
             lock (_gate)
             {
                 _attemptThread = Environment.CurrentManagedThreadId;
+                _attemptThreadName = Thread.CurrentThread.Name;
+                _attemptedAt.Add(_clock.Elapsed);
             }
 
             Interlocked.Increment(ref _attempts);

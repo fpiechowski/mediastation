@@ -5,7 +5,7 @@ namespace MediaStation.App;
 
 /// <summary>
 /// Kolejność zwalniania adapterów przy wyjściu z aplikacji (DW-5): hub wejścia, pompa Actions, pompa wstrzyknięć,
-/// port OSK (przestaje przyjmować komendy, zanim WindowManager zniknie), ujście tekstu `foreground` (porzuca niewysłane znaki), WindowManager, AudioRouter (odcisza to, co wyciszył), adapter power, scheduler timerów i pętla Orchestratora. Composition root zna tę kolejność, ale typ jest wolny od
+/// port OSK (przestaje przyjmować komendy, zanim WindowManager zniknie), ujście tekstu `foreground` (porzuca niewysłane znaki), wspólna kolejka `SendInput` (jedno czekanie na wątek, z `warn` przy przekroczeniu; producenci porzucili już swoje pozycje), WindowManager, AudioRouter (odcisza to, co wyciszył), adapter power, scheduler timerów i pętla Orchestratora. Composition root zna tę kolejność, ale typ jest wolny od
 /// WPF/Win32, więc testy Core linkują go tak jak <c>UiHang.cs</c> i <c>ClipCursorGate.cs</c>.
 /// </summary>
 /// <remarks>
@@ -27,6 +27,7 @@ internal sealed class TeardownSequence : IDisposable
     private readonly IDisposable? _audioRouter;
     private readonly IDisposable? _oskPort;
     private readonly IDisposable? _foregroundText;
+    private readonly IDisposable? _inputQueue;
 
     /// <summary>
     /// Sloty opcjonalne (<c>null</c>) odpowiadają adapterom, których start padł albo jeszcze się nie odbył; pola
@@ -43,7 +44,8 @@ internal sealed class TeardownSequence : IDisposable
         IDisposable? windowManager = null,
         IDisposable? audioRouter = null,
         IDisposable? oskPort = null,
-        IDisposable? foregroundText = null)
+        IDisposable? foregroundText = null,
+        IDisposable? inputQueue = null)
     {
         ArgumentNullException.ThrowIfNull(keyInjection);
         ArgumentNullException.ThrowIfNull(timers);
@@ -60,6 +62,7 @@ internal sealed class TeardownSequence : IDisposable
         _audioRouter = audioRouter;
         _oskPort = oskPort;
         _foregroundText = foregroundText;
+        _inputQueue = inputQueue;
     }
 
     /// <summary>
@@ -77,6 +80,10 @@ internal sealed class TeardownSequence : IDisposable
         Release(_keyInjection, ref first);
         Release(_oskPort, ref first);
         Release(_foregroundText, ref first);
+
+        // Both producers of the shared SendInput queue (the pump above, the text sink) have dropped their items; the queue waits once for its thread (ticket 10.9).
+        Release(_inputQueue, ref first);
+
         Release(_windowManager, ref first);
         Release(_audioRouter, ref first);
         Release(_notifications, ref first);

@@ -32,7 +32,7 @@ namespace MediaStation.App.Tests;
 /// The keys are sent one call at a time and each is waited for, as the keyboard does when a person presses its keys: Notepad (a WinUI window) reads the character
 /// of a Unicode packet when it translates the message, not when the message is queued, so several separate calls queued faster than it translates them all
 /// come out as the last character (measured on UM760, ticket 8.7). One call with several characters, such as a surrogate pair, is not affected. The sink keeps
-/// the least gap between two sends for that (<see cref="ForegroundTextSink.DefaultMinGap"/>, DW-247), and the burst case queues keys with no wait at all.
+/// the least gap between two sends for that (<see cref="InputInjectionQueue.DefaultMinGap"/>, DW-247), and the burst case queues keys with no wait at all.
 /// </remarks>
 [Collection("ForegroundHarness")]
 public class ForegroundTextSinkNotepadTests
@@ -201,7 +201,7 @@ public class ForegroundTextSinkNotepadTests
         Assert.Equal(expected, ClassifyBurst(new BurstObservation(arrived, arrivedLate, logged, sent, mismatch, failed, ownActive, stillForeground)));
 
     /// <summary>The burst of the subject test: five calls, none of them waits for the one before.</summary>
-    private static void Burst(ForegroundTextSink sink, long hwnd)
+    private static void Burst(SinkOnQueue sink, long hwnd)
     {
         sink.TypeText(hwnd, "a");
         sink.TypeText(hwnd, "ł");
@@ -322,7 +322,7 @@ public class ForegroundTextSinkNotepadTests
         }
 
         KeyHookProbe? hook = null;
-        ForegroundTextSink? sink = null;
+        SinkOnQueue? sink = null;
         try
         {
             hook = withHook ? new KeyHookProbe(NewPolicy()) : null;
@@ -450,11 +450,22 @@ public class ForegroundTextSinkNotepadTests
             Assert.True(Win32ForegroundTarget.IsForeground(edit), "the text control of Notepad is not taken for the foreground window");
             Assert.False(Win32ForegroundTarget.IsForeground(0));
 
+            // The owner the keyboard keeps from the moment of the show (DW-250): a real window has one (its process and thread), a zero handle none.
+            var owner = Win32ForegroundTarget.OwnerOf(top);
+            Assert.NotEqual(0, owner);
+            Assert.Equal(notepad.ProcessId, owner >> 32);
+            Assert.NotEqual(Environment.ProcessId, owner >> 32);
+            // The text control may live on another thread of the same process (a WinUI island), so only the process is shared; the port compares a handle with itself over time.
+            Assert.Equal(owner >> 32, Win32ForegroundTarget.OwnerOf(edit) >> 32);
+            Assert.Equal(Win32ForegroundTarget.OwnerOf(edit), Win32ForegroundTarget.OwnerOf(edit));
+            Assert.Equal(0, Win32ForegroundTarget.OwnerOf(0));
+
             // Only the tab and the window this test opened are closed; nothing was typed, so neither asks to save.
             notepad.Dispose();
             Assert.True(WaitFor(() => !PInvoke.IsWindow(new HWND((nint)top)), timeout: TimeSpan.FromSeconds(5)), "the Notepad window of the test did not close");
             Assert.False(Win32ForegroundTarget.IsForeground(top));
             Assert.False(Win32ForegroundTarget.IsForeground(edit));
+            Assert.Equal(0, Win32ForegroundTarget.OwnerOf(top));
         }
         finally
         {
@@ -535,11 +546,33 @@ public class ForegroundTextSinkNotepadTests
         }
     }
 
-    private static ForegroundTextSink NewSink(RecordingLog log, TimeSpan? minGap = null)
+    private static SinkOnQueue NewSink(RecordingLog log, TimeSpan? minGap = null) => new(log, minGap);
+
+    /// <summary>
+    /// The sink on its own <see cref="InputInjectionQueue"/> (ticket 10.9), started here and closed with it: the sink first, then the queue, as the teardown does.
+    /// The queue gets the same <c>minGap</c> the sink had of its own before, so the measurements of DW-301 stay comparable.
+    /// </summary>
+    private sealed class SinkOnQueue : IDisposable
     {
-        var sink = new ForegroundTextSink(Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey, log, minGap);
-        sink.Start();
-        return sink;
+        private readonly InputInjectionQueue _queue;
+        private readonly ForegroundTextSink _sink;
+
+        public SinkOnQueue(RecordingLog log, TimeSpan? minGap)
+        {
+            _queue = new InputInjectionQueue(log, minGap);
+            _queue.Start();
+            _sink = new ForegroundTextSink(_queue, Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey, log);
+        }
+
+        public void TypeText(long hwnd, string text) => _sink.TypeText(hwnd, text);
+
+        public void EraseBackward(long hwnd) => _sink.EraseBackward(hwnd);
+
+        public void Dispose()
+        {
+            _sink.Dispose();
+            _queue.Dispose();
+        }
     }
 
     /// <summary>
@@ -559,7 +592,7 @@ public class ForegroundTextSinkNotepadTests
     /// Erases what the test typed (the control is longer than at the start) through the same sink, so the document of the test closes without a dialog. Only
     /// while the document of the test is the active tab and the target is the foreground window: a key sent elsewhere would be a key sent to someone else.
     /// </summary>
-    private static void RestoreBaseline(ForegroundTextSink sink, NotepadWindow notepad, string baseline)
+    private static void RestoreBaseline(SinkOnQueue sink, NotepadWindow notepad, string baseline)
     {
         for (var guard = 0; guard < 64 && notepad.IsOwnDocumentActive() && notepad.Text().Length > baseline.Length; guard++)
         {
@@ -750,6 +783,17 @@ public class ForegroundTextSinkNotepadTests
         }
 
         public unsafe long Hwnd => (long)(nint)_window.Value;
+
+        /// <summary>The process that owns the window.</summary>
+        public unsafe long ProcessId
+        {
+            get
+            {
+                uint pid;
+                PInvoke.GetWindowThreadProcessId(_window, &pid);
+                return pid;
+            }
+        }
 
         /// <summary>The time since this window was put in the foreground and settled (DW-301 diagnostics).</summary>
         public TimeSpan SinceForeground => _sinceForeground.Elapsed;

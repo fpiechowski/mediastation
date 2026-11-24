@@ -42,6 +42,7 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\System\WakeSignalGate.cs" Link="App\WakeSignalGate.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\KeyInjector.cs" Link="App\KeyInjector.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\ForegroundTextSink.cs" Link="App\ForegroundTextSink.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputInjectionQueue.cs" Link="App\InputInjectionQueue.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\Win32ForegroundTarget.cs" Link="App\Win32ForegroundTarget.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\ForegroundReporter.cs" Link="App\ForegroundReporter.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\IWindowApi.cs" Link="App\IWindowApi.cs" />
