@@ -214,3 +214,29 @@ Status: built (2026-11-24, Dev 10.7 #1, ran on UM760: MEDIASTATION, F7BSI, Elite
 Status: ready-for-dev (2026-11-24, UM760: MEDIASTATION, F7BSI, EliteMini Series; etap planu, wywołanie „Halt after planning.”).
 
 Plan przeszedł bramkę READY FOR DEVELOPMENT po jednej poprawce (AC o przywróceniu plików bez „when”). Trasa `full` (pinned), `risk: high` (wpis ma `medium`; podniesione, bo zmiana dotyka ścieżki `Start` każdego Moonlighta i zamykania adoptowanego procesu przez `quit`). Kod produktu bez zmian w tym etapie. Decyzje `(auto)` są w Design Notes: odczyt „Background albo Foreground” jako AD-10 + AD-15, wyszukanie adopcji także w `Start`, dopasowanie po ścieżce i tokenach linii poleceń, wpisy `moonlightAdoptionSkipped`, dowód AD-17 przez zwykłe zamknięcie i kill, DW-308 jako granica adopcji.
+
+## E2E checks
+
+### Attempt 1
+
+Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), polecenie z AGENTS.md uruchomione w tej sesji. HEAD `6d86e311cdfccb1917f1443ebb454a64a9614ceb`. Etap 2026-11-24, 20:04-20:16 (czas lokalny; log kontroli liczy czas o godzinę wcześniej).
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Publish Release | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass (exit 0) | `...\publish\MediaStation.exe` |
+| Sonda hosta 1 | `TcpClient alder:47989`, limit 2 s, 20:04:23 | brak połączenia | — |
+| Sonda hosta 2 | to samo, 20:14:36 (ok. 10 min później) | połączenie udane | — |
+| Przebieg 1 kontroli (host nieosiągalny w chwili startu) | `tools/check-moonlight-host.ps1`, 20:04:41-20:08:50 | exit 0, PASS | `%LOCALAPPDATA%\MediaStation\logs\moonlight-host-evidence-20261124-190445` |
+| M1, M10 (prawdziwy klient) w przebiegu 1 | — | not-applicable: host `alder:47989` nie odpowiadał | log kontroli |
+| M2-M6 | w przebiegu 1 | pass | `m2-failed.png` ... `m6-closed.png` |
+| M8 (AC 2-4 na stand-inie) | adopcja po kill (B) i po zwykłym zamknięciu (C), powrót OK, Zamknij przez `quit` | pass: `adopted True, window minimized True, shell foreground True` dla B i C, okno adoptowane na wierzchu po OK, `left []` | `m8-adopted.png`, `m8-returned.png` |
+| M9 (AC 5, stand-in z ukrytym oknem) | 15 s ciszy, potem OK startuje nowy `stream` | pass | `m9-new-stream.png` |
+| M7 (obserwacja prawdziwego `quit` na nieistniejący host) | przebieg 1 | zakończony (obserwacja), bez werdyktu | log kontroli |
+| Oględziny zrzutów | obejrzane | `m8-adopted.png`: kafelek „Moonlight host check”, „W tle · wyciszony”, plakietka „Wyciszony”. `m8-returned.png` i `m9-new-stream.png`: w całości czarne, co jest obrazem stand-ina (tło `BlackBrush` w `tools/sdl-app-standin/Program.cs:72`); same w sobie nie rozróżniają stand-ina od pustego ekranu, rozstrzygają asercje logu | pliki wyżej |
+| Przebieg 2 kontroli (M1 i M10 na prawdziwym hoście) | `tools/check-moonlight-host.ps1`, start 20:14:36 | **could-not-run**: przebieg przerwany (sesja przerwana) w M1 próba 2, przed M10 | `%LOCALAPPDATA%\MediaStation\logs\moonlight-host-evidence-20261124-191439` (M1 próba 1: `stage close`, zapisany problem „shell is not the foreground 2 s after Zamknij”; to tylko wejście do próby 2 i nie jest werdyktem M10) |
+
+Stan po przerwanym przebiegu 2: w `%LOCALAPPDATA%\MediaStation\config` leży `apps.json.restore-bak` z przerwanego przebiegu; nie sprawdziłem, czy `apps.json` i `settings.json` są bajt w bajt jak przed nim (AC 6 dla tego przebiegu nieudowodnione). Przebieg 1 zakończył się exit 0 z PASS, a jego własne porównanie `apps.json` i `settings.json` nie zgłosiło problemu.
+
+Gałęzie bez przebiegu na żywo: adopcja prawdziwego klienta przy hoście nieosiągalnym (odbiór, Done when 4); wyjście do aktualizacji i `--supervise` (niezbudowane; zastępczo zwykłe zamknięcie i kill w M8); Start wyprzedzający sondę i wyjątek WMI (testy jednostkowe); słyszalny dźwięk (brak urządzenia audio, odbiór); proces bez okna przy prawdziwym kliencie (M9 tylko na stand-inie); **M10 na prawdziwym kliencie nie przebiegł**, choć host odpowiedział w sondzie 2.
+
+E2E verdict: could-not-run
