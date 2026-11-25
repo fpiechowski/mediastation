@@ -174,3 +174,21 @@ Status: built (2026-11-25, Dev 10.12, ran on UM760 (MEDIASTATION, F7BSI, EliteMi
 **Weryfikacja (Dev, UM760).** `dotnet build`: 0 błędów, 0 ostrzeżeń (także po poprawkach przeglądu). `dotnet test`: 4245 testów (4244 przeszło, 1 pominięty `Dw301_burst_measurement_opt_in`, 0 niepowodzeń); bazowo 4228 na `59a29d8` (wpis 10.13) + 17 nowych (`ProcessTreeStopTests` 8, `ProcessRootsTests` 9); test DW-301 nie padł. `git grep -n -E "IBrowserProcess\b|ProcessBrowserProcess|HarnessApps|BrowserPlatform\.OpenProcess" -- src tests`: pusty; `git grep -n -i harness -- src/MediaStation.App`: tylko `BrowserHost.TrustedKeys.cs` (`spike/harness`) i `Shell/OskWindow.xaml.cs` („harness tests”). `git diff --stat 59a29d813a804df15469458eb0c4014fcd284256 -- tools web spike`: pusty. `workflow.merge_checks`: `dotnet test` jak wyżej; gałąź nie zmienia `web/` ani `tools/`, więc pozostałe punkty nie dotyczą.
 
 **Ryzyka resztkowe.** Zachowanie hostów w żywym procesie (zamknięcie `Moonlight.exe`, adopcja Edge po zmianie zapytania WMI, start przez `SystemHostProcess.Start`) dowodzą dopiero kontrole E2E z planu (`check-moonlight-return`, `check-audio-tiles` względem bazy, `check-moonlight-host`, `check-native-tracer`, `check-browserhost-adopt`). `SystemHostProcess` i `ProcessCommandLines.Browsers` nie są linkowane do testów (jak przedtem).
+
+## E2E checks
+
+Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), sprawdzone poleceniem z AGENTS.md. HEAD gałęzi `c22420c4fdc5811d812257b6c56f103858dadca6` (`ticket/10.12-refactor-sweep`), baza `59a29d813a804df15469458eb0c4014fcd284256` w osobnym, odłączonym worktree (publikacja z niego, gałąź nietknięta; worktree usunięty po przebiegach). Czas: 2026-11-25, ok. 05:30-05:44 (czas lokalny). Obie publikacje: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, kod 0. Sonda `Test-NetConnection alder -Port 47989` przed każdą parą i przed kontrolami jednorazowymi: `TcpTestSucceeded True` (alder odpowiada), więc audio-tiles bez przełączników (Netflix prawdziwy, Moonlight prawdziwy), a return z `-StandIn -Cycles 2` jak w planie. Stan `alder` nie zmienił się między bazą a gałęzią.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Baza: powrót z Moonlighta (stand-in) | `tools/check-moonlight-return.ps1 -StandIn -Cycles 2` na `59a29d8` | kod 0, `OK: 2/2 cycles`, bez `warn`/`error` w logu | `%LOCALAPPDATA%\MediaStation\logs\moonlight-return-20261125-053137` |
+| Baza: audio kafelków | `tools/check-audio-tiles.ps1` (bez przełączników) na `59a29d8` | kod 0, `VERDICT PASS` (13 przełączeń) | `...\logs\audio-tiles-20261125-053219` |
+| Gałąź: powrót z Moonlighta | to samo, `-StandIn -Cycles 2` | kod 0, `OK: 2/2 cycles`, ta sama liczba wpisów hosta (`appWindowAttached=1 processExited=0 warnOrError=0`) | `...\logs\moonlight-return-20261125-053444` |
+| Gałąź: audio kafelków | to samo, bez przełączników | kod 0, `VERDICT PASS` (13 przełączeń) | `...\logs\audio-tiles-20261125-053520` |
+| Gałąź: host Moonlighta | `tools/check-moonlight-host.ps1` | kod 0, PASS; M1 i M10 na prawdziwym kliencie (alder odpowiada): zamknięcie przez `quit` poniżej 30 s | `...\logs\moonlight-host-evidence-20261125-053743` |
+| Gałąź: host natywny | `tools/check-native-tracer.ps1` | kod 0, PASS (zamknięcie łagodne, jedno `processExited`) | `...\logs\native-tracer-evidence-20261125-054316` |
+| Gałąź: adopcja Edge (`ProcessCommandLines.Browsers`) | `tools/check-browserhost-adopt.ps1` | kod 0, PASS (adopcja po crashu bez drugiego startu) | `...\logs\browserhost-adopt-evidence-20261125-054334` |
+
+Porównanie z bazą: kody wyjścia i linie werdyktu identyczne (return: 0 / `OK: 2/2 cycles` na obu; audio-tiles: 0 / `VERDICT PASS` na obu). Żadna z kontrol nie ma znanego czerwonego kroku w tym przebiegu, nic nie wykluczono. Żywa gałąź, która nie wystąpiła, nie została zapisana. Kontrole nie zostawiły działających procesów MediaStation ani Moonlight. Nie zmieniono kodu produktu, testów ani skryptów.
+
+E2E verdict: pass
