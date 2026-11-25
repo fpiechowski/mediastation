@@ -1151,7 +1151,7 @@ public partial class BrowserHostTests
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageNavigated" or "cdpDocumentForeign");
     }
 
-    /// <summary>DW-206: the app's own host with one trailing dot, and the bare host the shipped manifest lists, are documents of the app: the question, no navigation.</summary>
+    /// <summary>DW-206: the app's own host with one trailing dot is a document of the app: the question, no navigation. The bare host of the shipped manifest is covered in <c>MatchPatternTests</c>.</summary>
     [Theory]
     [InlineData("https://www.netflix.com./browse")]
     [InlineData("https://WWW.NETFLIX.COM./watch/1?x=2")]
