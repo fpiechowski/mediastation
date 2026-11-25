@@ -1596,6 +1596,40 @@ public class ConfigValidationTests
         throw new InvalidOperationException("Nie znaleziono MediaStation.slnx.");
     }
 
+    // ── tools/check-smoke.ps1 ─────────────────────────────────────────────────
+
+    // Ticket 11.8, E2E attempt 1: the default -CdpPort 9243 of check-smoke.ps1 lay outside 9220–9239, so every --smoke process of the
+    // check ended with configInvalid. The script keeps its own copy of the range (Get-CheckConfigProblems); this test pins that copy,
+    // the -CdpPort parameter range and its default to ConfigValidation, and validates a config on those ports with the real rules.
+    [Fact]
+    public void The_smoke_check_script_keeps_its_ports_inside_the_range_of_ConfigValidation()
+    {
+        var script = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "check-smoke.ps1"));
+
+        var min = int.Parse(System.Text.RegularExpressions.Regex.Match(script, @"\$cdpPortMin = (\d+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var max = int.Parse(System.Text.RegularExpressions.Regex.Match(script, @"\$cdpPortMax = (\d+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(ConfigValidation.CdpPortMin, min);
+        Assert.Equal(ConfigValidation.CdpPortMax, max);
+
+        var parameter = System.Text.RegularExpressions.Regex.Match(script, @"\[ValidateRange\((\d+), (\d+)\)\]\[int\]\$CdpPort = (\d+),");
+        Assert.True(parameter.Success, "The -CdpPort parameter of check-smoke.ps1 has no ValidateRange and default.");
+        var lowest = int.Parse(parameter.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var highest = int.Parse(parameter.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var fallback = int.Parse(parameter.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.InRange(fallback, lowest, highest);
+
+        // The tile of the check is on -CdpPort; the browser of the profileInUse case is on -CdpPort + 1, and it is in the range too.
+        foreach (var port in new[] { lowest, fallback, highest })
+        {
+            Loaded(apps: AppsJson(Web("netflix", port.ToString(System.Globalization.CultureInfo.InvariantCulture)), Moonlight));
+            Assert.InRange(port + 1, ConfigValidation.CdpPortMin, ConfigValidation.CdpPortMax);
+        }
+
+        Assert.Equal(
+            $"port {ConfigValidation.CdpPortMax + 1} poza zakresem 9220–9239",
+            SingleError(apps: AppsJson(Web("netflix", (ConfigValidation.CdpPortMax + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)))).Reason);
+    }
+
     private static JsonNode Schema(string file) => JsonNode.Parse(ContractJson.ExportSchemas()[file])!;
 
     private static string[] Strings(JsonNode? array) => array!.AsArray().Select(n => n!.GetValue<string>()).ToArray();

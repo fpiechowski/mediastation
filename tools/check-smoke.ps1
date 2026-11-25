@@ -93,15 +93,18 @@
     + 22 (back) + 3 (prepareClose) + 45 (stop at the `stoppingTimeout` of UM760), hence 360.
 
 .PARAMETER CdpPort
-    The `cdpPort` of the `netflix` tile of the check (default 9243); the check also uses `<CdpPort>+1` for the browser of the
-    `profileInUse` case. Neither may be a `cdpPort` of the user's `apps.json` or listen already; otherwise the check could not run.
+    The `cdpPort` of the `netflix` tile of the check (default 9233). It must lie in 9220-9238, so that it and `<CdpPort>+1` (the
+    browser of the `profileInUse` case) are both in the range 9220-9239 that `ConfigValidation` accepts (AD-11): a port outside it
+    makes every `--smoke` process end with `configInvalid` (6). Neither port may be a `cdpPort` of the user's `apps.json` or listen
+    already; otherwise the check could not run.
 
 .PARAMETER EvidenceDir
     Where the evidence goes (default: a new folder under -LogsDir).
 
 .PARAMETER SelfTest
     Runs the pure rules of the check on synthetic entries (error-code assertions for the codes 12, 13 and 14, the quality gate, the
-    browser versions of the report and the OK targets by `cmdId`), with no application, browser or Netflix account, and exits.
+    browser versions of the report, the OK targets by `cmdId` and the rules that `ConfigValidation` applies to the config of the
+    check), with no application, browser or Netflix account, and exits.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish
@@ -117,7 +120,7 @@ param(
     [ValidateRange(0, 1440)][int]$LockWaitMinutes = 30,
     [ValidateRange(30, 900)][int]$RunSeconds = 360,
     [ValidateRange(1, 10)][int]$LiveRuns = 2,
-    [ValidateRange(1024, 65533)][int]$CdpPort = 9243,
+    [ValidateRange(9220, 9238)][int]$CdpPort = 9233,
     [string]$EvidenceDir = '',
     [switch]$SelfTest
 )
@@ -307,6 +310,53 @@ function Test-PortListening {
     # .NET instead of Get-NetTCPConnection: no CIM module, the same in both editions.
     param([int]$Port)
     return (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $Port }).Count -gt 0)
+}
+
+function Get-CheckConfigProblems {
+    # The rules of ConfigValidation (AD-11) that the tiles of this check can break. The app rejects a config that breaks one with
+    # `configInvalid` (6) before any browser starts. The port range is the one of ConfigValidation.CdpPortMin/CdpPortMax; a unit
+    # test of the repo pins both numbers here to those constants.
+    param([object[]]$Apps)
+    $cdpPortMin = 9220
+    $cdpPortMax = 9239
+    $kebab = '^[a-z][a-z0-9]*(-[a-z0-9]+)*\z'
+    $problems = New-Object System.Collections.Generic.List[string]
+    $ids = @{}
+    $ports = @{}
+    for ($i = 0; $i -lt $Apps.Count; $i++) {
+        $app = $Apps[$i]
+        $at = "apps[$i]"
+        if ([string]::IsNullOrWhiteSpace([string]$app.title)) { $problems.Add("$at.title is empty") }
+        $icon = [string]$app.icon
+        if ([string]::IsNullOrWhiteSpace($icon)) { $problems.Add("$at.icon is empty") }
+        elseif ($icon.Contains('..') -or $icon.IndexOfAny([char[]]'/\:*?"<>|') -ge 0) { $problems.Add("$at.icon '$icon' is not a plain file name") }
+        if ([string]$app.id -cnotmatch $kebab) { $problems.Add("$at.id '$($app.id)' is not kebab-case") }
+        elseif ($ids.ContainsKey([string]$app.id)) { $problems.Add("$at.id '$($app.id)' is used twice") }
+        else { $ids[[string]$app.id] = $true }
+        switch ([string]$app.type) {
+            'web' {
+                if ([string]$app.service -cnotmatch $kebab) { $problems.Add("$at.service '$($app.service)' is not kebab-case") }
+                $port = [int]$app.cdpPort
+                if ($port -lt $cdpPortMin -or $port -gt $cdpPortMax) { $problems.Add("$at.cdpPort $port is outside $cdpPortMin-$cdpPortMax") }
+                elseif ($ports.ContainsKey($port)) { $problems.Add("$at.cdpPort $port is used twice") }
+                else { $ports[$port] = $true }
+            }
+            'moonlight' {
+                if ([string]::IsNullOrWhiteSpace([string]$app.host)) { $problems.Add("$at.host is empty") }
+                if ([string]::IsNullOrWhiteSpace([string]$app.app)) { $problems.Add("$at.app is empty") }
+            }
+            default { $problems.Add("$at.type '$($app.type)' is not a type of this check") }
+        }
+    }
+    return $problems.ToArray()
+}
+
+function New-CheckTiles {
+    # The two tiles of the config of the check: the web tile on the check's own port, and a moonlight tile that the mode cannot run.
+    param([int]$Port)
+    $web = [ordered]@{ type = 'web'; id = $LiveAppId; category = 'video'; title = 'Smoke check'; icon = 'netflix.png'; service = 'netflix'; browser = 'edge'; cdpPort = $Port }
+    $moonlight = [ordered]@{ type = 'moonlight'; id = $MoonlightAppId; category = 'game'; title = 'PC'; icon = 'pc.png'; host = 'desktop'; app = 'Desktop' }
+    return , @($web, $moonlight)
 }
 
 function Get-CheckBlocker {
@@ -726,6 +776,25 @@ function Invoke-SelfTest {
     $noResult = Get-LastScreenTargets -Entries @((New-ScreenEntry 'browse'), (New-DeliveredEntry 4), (New-DeliveredEntry 5), (New-ResultEntry 5 'ring')) -LastScreen 'browse'
     Assert-Case 'OK targets: an OK without a result gives no target' ((@($noResult) -join ',') -ceq 'ring') "got [$(@($noResult) -join ',')]"
 
+    # The config of the check passes the rules of ConfigValidation. The first default port, 9243, did not: every --smoke process ended with configInvalid.
+    $range = @((Get-Command $PSCommandPath).Parameters['CdpPort'].Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateRangeAttribute] })[0]
+    $defaultPort = [int]$CdpPort
+    Assert-Case "config: the CdpPort $defaultPort and its +1 are in 9220-9239" ($defaultPort -ge 9220 -and ($defaultPort + 1) -le 9239) 'the port or its +1 is outside the range of ConfigValidation'
+    Assert-Case "config: the whole -CdpPort range ($($range.MinRange)-$($range.MaxRange)) and its +1 are in 9220-9239" ($range.MinRange -ge 9220 -and ($range.MaxRange + 1) -le 9239) 'a -CdpPort that the parameter accepts can be rejected by ConfigValidation'
+    foreach ($port in @($range.MinRange, $defaultPort, $range.MaxRange)) {
+        $own = @(Get-CheckConfigProblems -Apps (New-CheckTiles -Port $port))
+        Assert-Case "config: the config of the check on port $port passes ConfigValidation" ($own.Count -eq 0) ($own -join '; ')
+    }
+    $oldPort = @(Get-CheckConfigProblems -Apps (New-CheckTiles -Port 9243))
+    Assert-Case 'config: port 9243 (the first default) is a problem' ($oldPort.Count -ge 1) 'the rules let a port outside 9220-9239 through'
+    $webTile = (New-CheckTiles -Port 9233)[0]
+    $twice = @(Get-CheckConfigProblems -Apps @($webTile, $webTile))
+    Assert-Case 'config: two tiles with one id and one port are problems' ($twice.Count -ge 2) "got [$($twice -join '; ')]"
+    $badTile = (New-CheckTiles -Port 9233)[0]; $badTile.id = 'Smoke_Check'; $badTile.icon = '..\x.png'; $badTile.title = ' '
+    Assert-Case 'config: a bad id, icon and title are problems' (@(Get-CheckConfigProblems -Apps @($badTile)).Count -ge 3) 'the rules let a bad id, icon or title through'
+    $noHost = (New-CheckTiles -Port 9233)[1]; $noHost.host = ''
+    Assert-Case 'config: a moonlight tile without a host is a problem' (@(Get-CheckConfigProblems -Apps @($noHost)).Count -ge 1) 'the rules let an empty host through'
+
     if ($script:failed -gt 0) { Write-Host "FAILED: $($script:failed) case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
     exit 0
@@ -773,8 +842,10 @@ $system = Get-CimInstance Win32_ComputerSystem
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'machine'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; exe = $MediaStation; sha256 = (Get-FileHash -LiteralPath $MediaStation -Algorithm SHA256).Hash })
 Note ("machine {0} / {1} / {2}" -f $env:COMPUTERNAME, $board.Product, $system.Model)
 
-$netflixTile = [ordered]@{ type = 'web'; id = $LiveAppId; category = 'video'; title = 'Smoke check'; icon = 'netflix.png'; service = 'netflix'; browser = 'edge'; cdpPort = $CdpPort }
-$moonlightTile = [ordered]@{ type = 'moonlight'; id = $MoonlightAppId; category = 'game'; title = 'PC'; icon = 'pc.png'; host = 'desktop'; app = 'Desktop' }
+$checkTiles = New-CheckTiles -Port $CdpPort
+# A config of the check that ConfigValidation would reject ends every --smoke process with configInvalid (6): stop before any process starts.
+$configProblems = @(Get-CheckConfigProblems -Apps $checkTiles)
+if ($configProblems.Count -gt 0) { Stop-CouldNotRun ('the config of the check would not pass ConfigValidation: ' + ($configProblems -join '; ')) }
 $notBefore = [DateTimeOffset]::UtcNow
 $userConfigHashBefore = Get-FolderHash -Folder $userConfigDir
 
@@ -783,7 +854,7 @@ try {
     [void](New-Item -ItemType Directory -Path (Split-Path -Parent $appDir) -Force)
     Copy-Item -LiteralPath (Split-Path -Parent $MediaStation) -Destination $appDir -Recurse -Force
     [System.IO.File]::WriteAllText((Join-Path $tmp 'app\install.json'), (([ordered]@{ schemaVersion = 1; dataRoot = $dataRoot } | ConvertTo-Json -Compress)), $utf8)
-    Write-CheckConfig -DataRoot $dataRoot -Apps @($netflixTile, $moonlightTile)
+    Write-CheckConfig -DataRoot $dataRoot -Apps $checkTiles
     [void](New-Item -ItemType Directory -Path $checkLogsDir -Force)
     Note "data root $dataRoot, app copy $appDir, CDP port $CdpPort"
 
