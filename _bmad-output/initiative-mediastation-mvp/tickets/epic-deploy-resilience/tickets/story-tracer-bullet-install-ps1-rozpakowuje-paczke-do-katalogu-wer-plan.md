@@ -3,7 +3,7 @@ title: 'Tracer bullet: install.ps1 rozpakowuje paczkę do katalogu wersji, zadan
 type: 'feature'
 ticket: 1
 created: '2026-11-25'
-status: 'built'
+status: done
 baseline_revision: '5e33d7ca8997e902e87bad3bdbd4ced8d02c15aa'
 route: 'full'
 route_source: 'pinned'
