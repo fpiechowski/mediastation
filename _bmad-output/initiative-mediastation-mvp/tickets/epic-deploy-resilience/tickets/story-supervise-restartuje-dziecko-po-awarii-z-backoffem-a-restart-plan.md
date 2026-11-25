@@ -310,4 +310,28 @@ Gałęzie, które na żywo nie zaszły (tylko testy, zgodnie z Design Notes): ko
 - Prawdopodobna przyczyna (domysł): asercja kroku 8 w `tools/check-supervise.ps1` szuka `appWindowAttached {adopted: true}` (wpis hosta natywnego, który działa w kroku 3), a `BrowserAppHost` loguje adopcję jako `appAdopted`. To błąd kontroli (albo niezgodność planu z kodem), nie produktu. Naprawa: asercja kroku 8 ma akceptować `appAdopted` z `hwnd`/`rootPid` kroku C1 i dołożyć fixture/selftest dla ścieżki przeglądarkowej.
 - Wyjście: `%TEMP%\e2e-11.2-supervise.txt`, `VERDICT FAIL (1 problems)`, exit 1.
 
-E2E verdict: fail
+E2E verdict (podejście 1, zastąpiony werdyktem podejścia 2): fail
+
+### Attempt 2
+
+Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), 2026-11-25, 09:15-09:18. HEAD: `fd38f30d86065f0a5dfc3d2d04a7b8d1c386d32a` (dev #2: krok 8 ocenia `appAdopted` hosta przeglądarkowego). Etap E2E (`fp-e2e`), podejście 2; uruchomiono całość od nowa. Przed biegiem: brak procesów `MediaStation`/`sdl-app-standin`, brak zadań `*MediaStation*`, brak `%LOCALAPPDATA%\Programs\MediaStation`.
+
+Hash `config\` użytkownika (7 plików, SHA-256) przed i po obu kontrolach identyczny (`%TEMP%\e2e-11.2-cfg-before2.txt` i `-after2.txt`); m.in. `apps.json` `AB69FD61…56A69D`, `input.json` `11B305B3…5E5EBA`, `settings.json` `AA2BF71F…B2531256`. `profiles\` użytkownika bez zmian (`chrome-test`, `netflix`, `restore-chrome`, `restore-desktop`, `restore-edge`, `restore-game`); `Programs\MediaStation` nie powstał; po biegach brak zadań `*MediaStation*`, brak procesów, brak `ms-check-*` w Temp.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Instalacja w izolowanym data root, biegi A-C, brak zapisu w danych użytkownika | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1` | pass, exit 0, `VERDICT PASS`, kroki 1-7 pass (~40 s) | `%LOCALAPPDATA%\MediaStation\logs\install-evidence-20261125091520`; wyjście `%TEMP%\e2e-11.2-install-2.txt` |
+| Bieg K: 3 × zabicie dziecka, restart z backoffem, adopcja stand-inu, zamknięcie → 0 bez restartu | `tools/check-supervise.ps1 -Netflix`, krok 3 | pass (38 próbek: nigdy dwa dzieci naraz; okno na wierzchu po restartach 1-3 należy do dziecka) | `supervise-evidence-20261125091603\steps.jsonl`, `samples-K.jsonl` |
+| Bieg W: błąd shella pod supervisorem, bez okna dialogowego | krok 4 | pass | `steps.jsonl` |
+| Bieg U: zajęty mutex → exit 3 bez restartu | krok 5 | pass | `steps.jsonl`, `check-data-logs\mediastation-2026-11-25.jsonl` |
+| Bieg I: `install.json` niepoprawny → kod 10, bez restartu; naprawa | krok 6 | pass | `steps.jsonl` |
+| Ostrzeżenia tylko z listy | krok 7 | pass | `steps.jsonl` |
+| Netflix (kopia profilu, kafelek `supervise-check-netflix`, `cdpPort` 9239, bez odtwarzania): adopcja po zabiciu dziecka | krok 8 | **pass**: C1 `appLaunch` + `appWindowAttached {hwnd 26870136, rootPid 15332}`; po restarcie C2 `appAdopted {rootPid 15332, hwnd 26870136}`, `adoptionProbed {unhandled, ready}`, bez drugiego `appLaunch` (ten sam hwnd i rootPid) | `check-data-logs\mediastation-2026-11-25.jsonl` |
+| Sprzątanie i izolacja | krok 9 | pass | `steps.jsonl` |
+| Prawdziwy Moonlight po restarcie, restart Windows | — | not-applicable: zbiorczy odbiór użytkownika na UM760 | brief |
+
+`check-supervise.ps1 -Netflix`: `VERDICT PASS`, exit 0, kroki 0-9; wyjście `%TEMP%\e2e-11.2-supervise-2.txt`, dowody `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-20261125091603`.
+
+Gałęzie, które na żywo nie zaszły (tylko testy, zgodnie z Design Notes): kody 2 i 6, `0xE0434352`, wyjątek startu dziecka, sufit 30 s i zerowanie po 60 s, `install.json` nieczytelny, `mutexAbandoned`.
+
+E2E verdict: pass
