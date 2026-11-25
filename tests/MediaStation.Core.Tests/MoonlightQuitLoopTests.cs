@@ -70,6 +70,54 @@ public class MoonlightQuitLoopTests
         Assert.Contains(fixture.Rig.Log.Entries, e => e.Msg == "moonlightQuitTimedOut");
     }
 
+    /// <summary>Ticket 10.13 (DW-309): the real client's stream window goes, the client stays: the tile leaves <c>Stopping</c> with the exit, not at the timers.</summary>
+    [Fact]
+    public void A_client_that_stays_after_its_window_is_gone_leaves_stopping_before_five_seconds_without_a_timer()
+    {
+        using var fixture = new Fixture();
+        fixture.Rig.QuitRootExitsAfter = null;
+        fixture.Rig.QuitExitCode = null;
+        fixture.Rig.QuitRemovesWindowAfter = TimeSpan.FromSeconds(0.5);
+        var process = fixture.ToBackground();
+        var closedAt = fixture.Elapsed;
+
+        fixture.Loop.Post(new CloseApp(AppId));
+        fixture.WaitForState(AppLifecycleState.Stopping);
+        fixture.AdvanceUntil(() => fixture.State == AppLifecycleState.NotRunning);
+
+        var took = fixture.Elapsed - closedAt;
+        Assert.True(took < TimeSpan.FromSeconds(5), $"stopped after {took}");
+        Assert.Equal(1, process.KillCalls);
+        Assert.Equal("ProcessExited", fixture.Transition("stopping", "notRunning")!.Data!["cause"]);
+        Assert.DoesNotContain(fixture.Rig.Log.Entries, e => e.Msg is "stoppingTimeout" or "moonlightQuitTimedOut" || e.Level >= LogLevel.Warn);
+        Assert.Equal("quit", Assert.Single(fixture.Rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+        Assert.Empty(fixture.Rig.PostedCloses);
+    }
+
+    /// <summary>Ticket 10.13: the host's answer in the log of <c>quit</c> and a client that waits for the end of <c>quit</c> end the stop after about a second.</summary>
+    [Fact]
+    public void An_answer_in_the_quit_log_and_a_client_that_waits_for_quit_leave_stopping_after_about_a_second()
+    {
+        using var fixture = new Fixture();
+        fixture.Rig.QuitRootExitsAfter = null;
+        fixture.Rig.QuitExitCode = null;
+        fixture.Rig.QuitAnswerAfter = TimeSpan.FromSeconds(1);
+        fixture.Rig.RootExitsWhenQuitEnds = true;
+        fixture.ToBackground();
+        var closedAt = fixture.Elapsed;
+
+        fixture.Loop.Post(new CloseApp(AppId));
+        fixture.WaitForState(AppLifecycleState.Stopping);
+        fixture.AdvanceUntil(() => fixture.State == AppLifecycleState.NotRunning);
+
+        var took = fixture.Elapsed - closedAt;
+        Assert.True(took >= TimeSpan.FromSeconds(1) && took < TimeSpan.FromSeconds(1.6), $"stopped after {took}");
+        Assert.Equal("ProcessExited", fixture.Transition("stopping", "notRunning")!.Data!["cause"]);
+        Assert.Single(fixture.Rig.Log.Entries, e => e.Msg == "moonlightQuitAnswered");
+        Assert.DoesNotContain(fixture.Rig.Log.Entries, e => e.Msg is "stoppingTimeout" or "moonlightQuitTimedOut" || e.Level >= LogLevel.Warn);
+        Assert.Empty(fixture.Rig.PostedCloses);
+    }
+
     /// <summary>The host, the router and the loop wired as in the composition root, over a fake world and a fake clock.</summary>
     private sealed class Fixture : IDisposable
     {

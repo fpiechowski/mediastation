@@ -19,6 +19,12 @@ namespace SdlAppStandIn;
 /// <c>quitReceived {ignored:false}</c> and ends its window without a <c>close</c> event.</item>
 /// <item><c>ignore-close</c>: the <c>stream</c> instance ignores the signal (<c>quitReceived {ignored:true}</c>) and <c>WM_CLOSE</c> (<c>close {ignored:true}</c>), so only a kill ends it.</item>
 /// <item><c>quit-fails</c>: <c>quit &lt;host&gt;</c> logs <c>quit</c> and ends with exit code 3 without the signal.</item>
+/// <item>Ticket 10.13 (DW-309), the two ways the real client behaves after the host answered <c>quit</c>. <c>linger</c>: the <c>stream</c> instance
+/// logs <c>quitReceived {ignored:false}</c>, destroys its window, logs <c>linger {pid}</c> and stays alive without a window (like the real client with its Qt
+/// error window) until it is killed; <c>PostQuitMessage</c> is not called. <c>wait-quit</c>: the <c>quit</c> instance owns the named mutex
+/// <c>Local\MediaStation.SdlAppStandIn.QuitAlive</c> for its whole life, writes <c>%TEMP%\Moonlight-&lt;unix s&gt;-standin.log</c> with the host's answer line
+/// (the format of the real log, one second after its start), logs <c>quitLog {path}</c>, sets the event and lives until it is killed; the <c>stream</c> instance
+/// logs <c>quitReceived {ignored:false}</c>, waits until that mutex is free or abandoned (the end of <c>quit</c>), logs <c>quitEnded</c> and destroys its window.</item>
 /// </list>
 /// </summary>
 internal static class Program
@@ -34,6 +40,7 @@ internal static class Program
     private const string ModeVariable = "SDL_APP_STANDIN_MODE";
     private const string ToneVariable = "SDL_APP_STANDIN_TONE";
     private const string QuitEventName = @"Local\MediaStation.SdlAppStandIn.Quit";
+    private const string QuitAliveMutexName = @"Local\MediaStation.SdlAppStandIn.QuitAlive";
     private const uint WmKeyDown = 0x0100;
     private const uint WmSysKeyDown = 0x0104;
     private const int BlackBrush = 4;
@@ -59,12 +66,18 @@ internal static class Program
 
         var listenForQuit = args.Length > 0 && args[0] == "stream";
         _ignoreClose = mode == "ignore-close";
+        _linger = mode == "linger";
         EventWaitHandle? quitEvent = null;
         if (listenForQuit)
         {
             // Reset before the window exists, so the signal of an earlier session cannot end this one.
             quitEvent = new EventWaitHandle(false, EventResetMode.ManualReset, QuitEventName);
             quitEvent.Reset();
+            if (mode == "wait-quit")
+            {
+                // A handle from the start, so the mutex outlives the `quit` instance and its end is seen as an abandoned mutex.
+                _quitAlive = new Mutex(false, QuitAliveMutexName);
+            }
         }
 
         var instance = GetModuleHandleW(null);
@@ -192,6 +205,8 @@ internal static class Program
     }
 
     private static volatile bool _ignoreClose;
+    private static volatile bool _linger;
+    private static Mutex? _quitAlive;
 
     /// <summary><c>quit &lt;host&gt;</c>: no window; in the default mode it signals the <c>stream</c> instance and then lives until it is killed.</summary>
     private static int RunQuit(string[] args, string mode)
@@ -202,6 +217,27 @@ internal static class Program
             return 3;
         }
 
+        if (mode == "wait-quit")
+        {
+            return RunQuitThatTheClientWaitsFor();
+        }
+
+        using var quitEvent = new EventWaitHandle(false, EventResetMode.ManualReset, QuitEventName);
+        quitEvent.Set();
+        Thread.Sleep(Timeout.Infinite);
+        return 0;
+    }
+
+    /// <summary>Ticket 10.13: <c>quit</c> of the <c>wait-quit</c> mode: owns the mutex, answers in a log file after a second, signals and lives until it is killed.</summary>
+    private static int RunQuitThatTheClientWaitsFor()
+    {
+        using var alive = new Mutex(false, QuitAliveMutexName);
+        alive.WaitOne();
+        var path = Path.Combine(Path.GetTempPath(), $"Moonlight-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}-standin.log");
+        File.WriteAllText(path, "00:00:00 - Qt Info: Stand-in quit started\n");
+        Log("quitLog", ("path", path));
+        Thread.Sleep(1000);
+        File.AppendAllText(path, "00:00:01 - Qt Info: Quit response: \"<?xml version=\\\"1.0\\\" encoding=\\\"utf-8\\\"?>\\n<root status_code=\\\"200\\\"><cancel>1</cancel></root>\"\n");
         using var quitEvent = new EventWaitHandle(false, EventResetMode.ManualReset, QuitEventName);
         quitEvent.Set();
         Thread.Sleep(Timeout.Infinite);
@@ -212,10 +248,27 @@ internal static class Program
     {
         quitEvent.WaitOne();
         Log("quitReceived", ("ignored", _ignoreClose));
-        if (!_ignoreClose)
+        if (_ignoreClose)
         {
-            _ = PostMessageW(hwnd, WmQuitSignal, IntPtr.Zero, IntPtr.Zero);
+            return;
         }
+
+        if (_quitAlive is { } alive)
+        {
+            // The client of the `wait-quit` mode ends only when `quit` has ended: the mutex of that process is then abandoned (or free).
+            try
+            {
+                alive.WaitOne();
+            }
+            catch (AbandonedMutexException)
+            {
+                // The `quit` process was killed while it owned the mutex: that is the end this client waits for.
+            }
+
+            Log("quitEnded");
+        }
+
+        _ = PostMessageW(hwnd, WmQuitSignal, IntPtr.Zero, IntPtr.Zero);
     }
 
     private static IntPtr Proc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam)
@@ -245,6 +298,13 @@ internal static class Program
                 _ = DestroyWindow(hwnd);
                 return IntPtr.Zero;
             case WmDestroy:
+                if (_linger)
+                {
+                    // The real client keeps its process (and a Qt error window) after the stream window is gone; no WM_QUIT, so only a kill ends it.
+                    Log("linger", ("pid", Environment.ProcessId));
+                    return IntPtr.Zero;
+                }
+
                 PostQuitMessage(0);
                 return IntPtr.Zero;
             default:

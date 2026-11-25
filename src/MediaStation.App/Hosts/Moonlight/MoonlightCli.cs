@@ -11,7 +11,7 @@ namespace MediaStation.App.Hosts.Moonlight;
 /// Pure decisions of the Moonlight client without I/O (AD-5, AD-11, ticket 10.3): the executable's path, the <c>stream</c> arguments,
 /// the child's working directory and environment, the stream window class, the timeout diagnostics, and matching a live client to an entry (adoption, ticket 10.7).
 /// </summary>
-internal static class MoonlightCli
+internal static partial class MoonlightCli
 {
     private const string MediaStationEnvPrefix = "MEDIASTATION_";
 
@@ -127,25 +127,89 @@ internal static class MoonlightCli
         {
             var files = new DirectoryInfo(Path.GetTempPath()).GetFiles("Moonlight-*.log")
                 .Select(f => new KeyValuePair<string, DateTime>(f.FullName, f.LastWriteTimeUtc));
-            if (LatestLogFile(files) is not { } latest)
-            {
-                return [];
-            }
-
-            using var stream = new FileStream(latest, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            var lines = new List<string>();
-            while (reader.ReadLine() is { } line)
-            {
-                lines.Add(line);
-            }
-
-            return lines;
+            return LatestLogFile(files) is { } latest ? ReadLines(latest) : [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return [];
         }
+    }
+
+    /// <summary>The slack of <see cref="LatestLogFileSince"/>: a log file may be created a moment before the caller reads its clock (file system times are coarse).</summary>
+    private static readonly TimeSpan LogCreationSlack = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Path of the newest log file (by write time) among those created at or after <paramref name="sinceUtc"/> minus one second, or <c>null</c>.
+    /// A client log is created when the client starts, so this finds the log of the <c>quit</c> that was started at <paramref name="sinceUtc"/> and
+    /// never the log of an earlier run, which the newest-by-write-time pick could return before the new client has created its own (DW-309).
+    /// </summary>
+    public static string? LatestLogFileSince(IEnumerable<(string Path, DateTime CreatedUtc, DateTime WrittenUtc)> files, DateTime sinceUtc)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+
+        var threshold = sinceUtc - LogCreationSlack;
+        string? best = null;
+        var bestTime = DateTime.MinValue;
+        foreach (var (path, created, written) in files)
+        {
+            if (created < threshold)
+            {
+                continue;
+            }
+
+            if (best is null || written > bestTime)
+            {
+                best = path;
+                bestTime = written;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>Lines of the newest <c>%TEMP%\Moonlight-*.log</c> created since <paramref name="since"/> (see <see cref="LatestLogFileSince"/>); empty when there is none or it cannot be read.</summary>
+    public static IReadOnlyList<string> ReadClientLogLinesSince(DateTimeOffset since) => ReadClientLogLinesSince(Path.GetTempPath(), since);
+
+    /// <summary>The same in <paramref name="directory"/> (the temp folder in production); a folder that cannot be read gives an empty list.</summary>
+    internal static IReadOnlyList<string> ReadClientLogLinesSince(string directory, DateTimeOffset since)
+    {
+        try
+        {
+            var files = new DirectoryInfo(directory).GetFiles("Moonlight-*.log")
+                .Select(f => (f.FullName, f.CreationTimeUtc, f.LastWriteTimeUtc));
+            return LatestLogFileSince(files, since.UtcDateTime) is { } latest ? ReadLines(latest) : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The host answered <c>quit</c>: a <c>Quit response:</c> line of the client log whose <c>status_code</c> is 200 (the log escapes the quotes of the XML, <c>status_code=\"200\"</c>;
+    /// plain quotes and none are read too). Any other code, no such line, or an empty list is not an answer. The <c>cancel</c> value does not matter.
+    /// </summary>
+    public static bool IsQuitAnswered(IReadOnlyList<string> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+
+        return lines.Any(l => l.Contains("Quit response:", StringComparison.Ordinal) && QuitStatusOk().IsMatch(l));
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("status_code=\\\\?\"?200(?![0-9])", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex QuitStatusOk();
+
+    private static List<string> ReadLines(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        var lines = new List<string>();
+        while (reader.ReadLine() is { } line)
+        {
+            lines.Add(line);
+        }
+
+        return lines;
     }
 
     /// <summary>Start arguments: <c>stream &lt;host&gt; &lt;app&gt;</c> in borderless mode, muted when the focus is lost (AD-5).</summary>

@@ -287,6 +287,95 @@ public class MoonlightCliTests
         Assert.Null(MoonlightCli.LatestLogFile([]));
     }
 
+    // --- The answer of the host to `quit` and the log of that `quit` (ticket 10.13, DW-309) ---
+
+    [Theory]
+    [InlineData("00:00:01 - Qt Info: Quit response: \"<?xml version=\\\"1.0\\\" encoding=\\\"utf-8\\\"?>\\n<root status_code=\\\"200\\\"><cancel>1</cancel></root>\"", true)]
+    [InlineData("Qt Info: Quit response: <root status_code=\"200\"><cancel>1</cancel></root>", true)]
+    [InlineData("Qt Info: Quit response: <root status_code=200><cancel>1</cancel></root>", true)]
+    [InlineData("Qt Info: Quit response: <root status_code=\"200\"><cancel>0</cancel></root>", true)]
+    [InlineData("Qt Info: Quit response: <root status_code=\"503\"></root>", false)]
+    [InlineData("Qt Info: Quit response: <root status_code=\"2000\"></root>", false)]
+    [InlineData("Qt Info: Sent WoL packet to alder via 192.168.0.64:9", false)]
+    [InlineData("Qt Info: <root status_code=\"200\">", false)]
+    public void IsQuitAnswered_needs_a_quit_response_line_with_status_200(string line, bool expected)
+    {
+        Assert.Equal(expected, MoonlightCli.IsQuitAnswered(["00:00:00 - Qt Info: Loaded unique ID", line]));
+    }
+
+    [Fact]
+    public void IsQuitAnswered_is_false_for_an_empty_list()
+    {
+        Assert.False(MoonlightCli.IsQuitAnswered([]));
+    }
+
+    [Fact]
+    public void LatestLogFileSince_skips_logs_created_before_the_start_and_picks_the_newest_by_write_time()
+    {
+        var since = new DateTime(2026, 11, 25, 12, 0, 0, DateTimeKind.Utc);
+
+        var picked = MoonlightCli.LatestLogFileSince(
+            [
+                ("older-run", since.AddSeconds(-2), since.AddSeconds(5)),
+                ("the-quit", since.AddMilliseconds(40), since.AddSeconds(1)),
+                ("the-stream", since.AddMilliseconds(-900), since.AddSeconds(3)),
+                ("late", since.AddSeconds(0.5), since.AddSeconds(2)),
+            ],
+            since);
+
+        Assert.Equal("the-stream", picked);
+    }
+
+    [Fact]
+    public void LatestLogFileSince_ignores_a_log_that_only_a_late_write_ties_to_the_new_run()
+    {
+        var since = new DateTime(2026, 11, 25, 12, 0, 0, DateTimeKind.Utc);
+
+        Assert.Null(MoonlightCli.LatestLogFileSince([("older-run", since.AddSeconds(-30), since.AddSeconds(10))], since));
+    }
+
+    /// <summary>The adapter on real files: a log of an earlier run that holds a 200 answer is not returned, however late it was written to.</summary>
+    [Fact]
+    public void ReadClientLogLinesSince_reads_the_log_created_after_the_start_and_not_an_older_one_with_an_answer()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "mediastation-cli-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var since = new DateTime(2026, 11, 25, 12, 0, 0, DateTimeKind.Utc);
+            var older = Path.Combine(directory, "Moonlight-100.log");
+            File.WriteAllText(older, "00:00:01 - Qt Info: Quit response: <root status_code=\"200\"><cancel>1</cancel></root>\n");
+            File.SetCreationTimeUtc(older, since.AddMinutes(-5));
+            File.SetLastWriteTimeUtc(older, since.AddSeconds(30));
+            var current = Path.Combine(directory, "Moonlight-200.log");
+            File.WriteAllText(current, "00:00:00 - Qt Info: Loaded unique ID\n");
+            File.SetCreationTimeUtc(current, since.AddMilliseconds(80));
+            File.SetLastWriteTimeUtc(current, since.AddSeconds(1));
+            File.WriteAllText(Path.Combine(directory, "notes.txt"), "Quit response: status_code=200");
+
+            var lines = MoonlightCli.ReadClientLogLinesSince(directory, new DateTimeOffset(since));
+
+            Assert.Equal(["00:00:00 - Qt Info: Loaded unique ID"], lines);
+            Assert.False(MoonlightCli.IsQuitAnswered(lines));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ReadClientLogLinesSince_of_a_missing_folder_or_without_a_new_log_is_empty()
+    {
+        Assert.Empty(MoonlightCli.ReadClientLogLinesSince(Path.Combine(Path.GetTempPath(), "mediastation-no-such-" + Guid.NewGuid().ToString("N")), DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public void LatestLogFileSince_of_an_empty_list_is_null()
+    {
+        Assert.Null(MoonlightCli.LatestLogFileSince([], DateTime.UtcNow));
+    }
+
     private sealed class Clock
     {
         public TimeSpan Now;

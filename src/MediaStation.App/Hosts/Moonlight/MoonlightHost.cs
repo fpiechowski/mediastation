@@ -47,7 +47,14 @@ internal sealed class MoonlightHost : IAppHostPort
     /// <summary>How long the client gets to end after <c>quit</c>; a constant of the host, not a setting, like the 3 s <c>prepareClose</c> of AD-14.</summary>
     internal static readonly TimeSpan QuitTimeout = TimeSpan.FromSeconds(30);
 
-    private static readonly TimeSpan GracefulCloseTimeout = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// How long the client gets to end by itself once its stream window is gone (ticket 10.13, DW-309). The real client keeps its Qt
+    /// "connection terminated" window alive after the host cancelled the session, so it is killed after this grace. It stays below
+    /// <see cref="GracefulCloseTimeout"/>, so a window that disappears just before the limit still ends the stop inside <see cref="StopBudget"/>.
+    /// </summary>
+    internal static readonly TimeSpan QuitSettleTimeout = TimeSpan.FromSeconds(3);
+
+    internal static readonly TimeSpan GracefulCloseTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan KillExitTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
 
@@ -68,6 +75,7 @@ internal sealed class MoonlightHost : IAppHostPort
     private readonly Func<int, IBrowserProcess?> _openProcess;
     private readonly Func<long, bool> _postClose;
     private readonly Func<IReadOnlyList<string>> _clientLogLines;
+    private readonly Func<DateTimeOffset, IReadOnlyList<string>> _quitLogLines;
     private readonly TimeProvider _time;
     private readonly TimeSpan _windowTimeout;
     private readonly object _gate = new();
@@ -91,6 +99,7 @@ internal sealed class MoonlightHost : IAppHostPort
         Func<int, IBrowserProcess?> openProcess,
         Func<long, bool> postClose,
         Func<IReadOnlyList<string>> clientLogLines,
+        Func<DateTimeOffset, IReadOnlyList<string>> quitLogLines,
         TimeProvider time,
         TimeSpan windowTimeout)
     {
@@ -108,6 +117,7 @@ internal sealed class MoonlightHost : IAppHostPort
         ArgumentNullException.ThrowIfNull(openProcess);
         ArgumentNullException.ThrowIfNull(postClose);
         ArgumentNullException.ThrowIfNull(clientLogLines);
+        ArgumentNullException.ThrowIfNull(quitLogLines);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(windowTimeout, TimeSpan.Zero);
 
@@ -125,6 +135,7 @@ internal sealed class MoonlightHost : IAppHostPort
         _openProcess = openProcess;
         _postClose = postClose;
         _clientLogLines = clientLogLines;
+        _quitLogLines = quitLogLines;
         _time = time;
         _windowTimeout = windowTimeout;
     }
@@ -736,8 +747,13 @@ internal sealed class MoonlightHost : IAppHostPort
     }
 
     /// <summary>
-    /// Stop of a live session (AD-10): <c>Moonlight.exe quit &lt;host&gt;</c> and up to <see cref="QuitTimeout"/> for the root to exit; after the
-    /// limit the close of <see cref="CloseAndKillAsync"/>. Only a session with an attached window and a live root gets <c>quit</c>.
+    /// Stop of a live session (AD-10, ticket 10.13): <c>Moonlight.exe quit &lt;host&gt;</c>, then the first of three signals ends the wait (DW-309).
+    /// The root exits by itself: stage <c>quit</c>, graceful. The host answers <c>quit</c> (<c>status_code</c> 200 in the log of that <c>quit</c>):
+    /// <c>quit</c> is killed at once, because the answer is all the session on the host needs from it, and the wait goes on. The stream window is
+    /// gone for two polls in a row (the real client then shows only its Qt "connection terminated" window and stays alive): <c>quit</c> is killed
+    /// when the answer comes or, at the latest, after <see cref="QuitSettleTimeout"/>, and a root that is still alive then is killed too, stage
+    /// <c>quit</c>, not graceful. When none of them comes in <see cref="QuitTimeout"/> the close of <see cref="CloseAndKillAsync"/> decides (the safety net).
+    /// Only a session with an attached window and a live root gets <c>quit</c>.
     /// </summary>
     private async Task<StopOutcome> StopSessionWithQuitAsync(Session session, StopApp command)
     {
@@ -752,34 +768,91 @@ internal sealed class MoonlightHost : IAppHostPort
             return new StopOutcome(true, "quit");
         }
 
+        var quitStartedAt = _time.GetUtcNow();
+        var clock = _time.GetTimestamp();
         var quit = StartQuit(session, command);
+        var quitReported = false;
         var exited = false;
         var timedOut = false;
+        var settled = false;
         try
         {
-            using var limit = new CancellationTokenSource(QuitTimeout, _time);
-            try
+            var answered = false;
+            var windowGone = false;
+            var missingReads = 0;
+            long goneClock = 0;
+            while (true)
             {
-                await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
-                exited = true;
+                // The wait for the exit is the poll: an exit ends it at once, a quiet interval ends it after PollInterval.
+                if (await WaitForRootExitAsync(process, PollInterval).ConfigureAwait(false))
+                {
+                    exited = true;
+                    break;
+                }
+
+                var elapsed = _time.GetElapsedTime(clock);
+                if (!answered && IsAlive(quit) && MoonlightCli.IsQuitAnswered(ReadQuitLog(quitStartedAt)))
+                {
+                    answered = true;
+                    LogQuitSignal("moonlightQuitAnswered", command, elapsed);
+                    quitReported = true;
+                    ReportQuitFailure(command, quit);
+                    KillQuit(quit);
+                }
+
+                if (!windowGone)
+                {
+                    missingReads = StreamWindowMissing(session.Hwnd) ? missingReads + 1 : 0;
+                    if (missingReads >= 2)
+                    {
+                        windowGone = true;
+                        goneClock = _time.GetTimestamp();
+                        LogQuitSignal("moonlightStreamWindowGone", command, elapsed);
+                    }
+                }
+
+                // A window missing for one read gets one more look before the limit decides, so one that goes just before it is still seen.
+                if (windowGone)
+                {
+                    if (_time.GetElapsedTime(goneClock) >= QuitSettleTimeout)
+                    {
+                        settled = true;
+                        break;
+                    }
+                }
+                else if (missingReads == 0 && elapsed >= QuitTimeout)
+                {
+                    timedOut = true;
+                    break;
+                }
             }
-            catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // The limit passed or the process cannot be observed: the close below decides, because the session is already removed.
-                timedOut = ex is OperationCanceledException;
-            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // The root cannot be observed: the close below decides, because the session is already removed.
         }
         finally
         {
-            // The state of `quit` is read before it is killed (a kill gives its own exit code). A late `quit` must not outlive the stop,
+            // The state of `quit` is read once, before it is killed (a kill gives its own exit code). A late `quit` must not outlive the stop,
             // because it would end the session of the next start.
-            ReportQuitFailure(command, quit);
+            if (!quitReported)
+            {
+                ReportQuitFailure(command, quit);
+            }
+
             KillQuit(quit);
         }
 
         if (exited)
         {
             return new StopOutcome(true, "quit");
+        }
+
+        if (settled)
+        {
+            // The window is gone and the client stays (its Qt error window): the session on the host is over, so the leftover process is cleaned by pid.
+            await KillTreeAndWaitAsync(process).ConfigureAwait(false);
+            return new StopOutcome(false, "quit");
         }
 
         if (timedOut)
@@ -794,6 +867,68 @@ internal sealed class MoonlightHost : IAppHostPort
 
         return await CloseAndKillAsync(session).ConfigureAwait(false);
     }
+
+    /// <summary>Waits up to <paramref name="span"/> for the root to exit; <c>true</c> when it did. A root that cannot be observed throws, as the exit wait does.</summary>
+    private async Task<bool> WaitForRootExitAsync(IBrowserProcess process, TimeSpan span)
+    {
+        using var poll = new CancellationTokenSource(span, _time);
+        try
+        {
+            await process.WaitForExitAsync(poll.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary><c>true</c> while the <c>quit</c> process runs; one that cannot be observed counts as gone (nothing to kill, nothing to read).</summary>
+    private static bool IsAlive(IBrowserProcess? process)
+    {
+        try
+        {
+            return process is not null && !process.HasExited;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The stream window does not exist or is not visible (a minimized window is visible, so it does not count).</summary>
+    private bool StreamWindowMissing(long hwnd)
+    {
+        try
+        {
+            return !_windows.IsWindow(hwnd) || !_windows.IsVisible(hwnd);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Lines of the log of the <c>quit</c> started at <paramref name="startedAt"/>; a reader that fails is an empty list.</summary>
+    private IReadOnlyList<string> ReadQuitLog(DateTimeOffset startedAt)
+    {
+        try
+        {
+            return _quitLogLines(startedAt);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return [];
+        }
+    }
+
+    private void LogQuitSignal(string message, StopApp command, TimeSpan afterQuit) =>
+        _log.Info(Src, message, new Dictionary<string, object?>
+        {
+            ["appId"] = command.AppId,
+            ["cmdId"] = command.CmdId,
+            ["afterMs"] = (long)afterQuit.TotalMilliseconds,
+        });
 
     /// <summary>Starts <c>quit &lt;host&gt;</c> with the client file of the session; <c>null</c> when it did not start (<see cref="ReportQuitFailure"/> reports it).</summary>
     private IBrowserProcess? StartQuit(Session session, StopApp command)
@@ -840,7 +975,7 @@ internal sealed class MoonlightHost : IAppHostPort
         {
             data["reason"] = "startFailed";
         }
-        else if (quit.HasExited && quit.ExitCode is int code && code != 0)
+        else if (TryGetFailureExitCode(quit) is int code)
         {
             data["reason"] = "exitCode";
             data["exitCode"] = code;
@@ -851,6 +986,19 @@ internal sealed class MoonlightHost : IAppHostPort
         }
 
         _log.Warn(Src, "moonlightQuitFailed", data);
+    }
+
+    /// <summary>The exit code of a <c>quit</c> that ended with a non-zero code; <c>null</c> when it is alive, ended with 0 or cannot be observed.</summary>
+    private static int? TryGetFailureExitCode(IBrowserProcess quit)
+    {
+        try
+        {
+            return quit.HasExited && quit.ExitCode is int code && code != 0 ? code : null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
     }
 
     private static void KillQuit(IBrowserProcess? quit)
@@ -910,6 +1058,13 @@ internal sealed class MoonlightHost : IAppHostPort
             return new StopOutcome(true, "close");
         }
 
+        await KillTreeAndWaitAsync(process).ConfigureAwait(false);
+        return new StopOutcome(false, "kill");
+    }
+
+    /// <summary>Kills the whole tree of the root and waits up to 5 s for the root; the wait that runs out logs <c>processKillTimedOut</c> (warn).</summary>
+    private async Task KillTreeAndWaitAsync(IBrowserProcess process)
+    {
         process.KillTree();
         using var killed = new CancellationTokenSource(KillExitTimeout, _time);
         try
@@ -927,8 +1082,6 @@ internal sealed class MoonlightHost : IAppHostPort
                 });
             }
         }
-
-        return new StopOutcome(false, "kill");
     }
 
     private void FailWith(StartApp command, string reason, IReadOnlyDictionary<string, object?>? extra = null)
