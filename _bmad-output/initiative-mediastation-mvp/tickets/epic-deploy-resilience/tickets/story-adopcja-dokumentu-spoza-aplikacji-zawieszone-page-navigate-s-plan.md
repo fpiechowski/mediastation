@@ -3,7 +3,7 @@ title: 'Adopcja dokumentu spoza aplikacji: zawieszone Page.navigate, strona bł�
 type: 'feature'
 ticket: 6
 created: '2026-11-25'
-status: 'built'
+status: 'in-progress'
 baseline_revision: 'e55e271bc5908553a17aa5cd58dd81a570d3bd70'
 route: 'full'
 route_source: 'pinned'
@@ -256,5 +256,29 @@ Dev 11.6, 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series
 - Zaobserwowane: `9b: Page.navigate errorText 'net::ERR_UNSAFE_PORT'`; wynik kontroli: `FAIL (1 problems) - run aborted: 9b: the page did not reach ^chrome-error:// within 10 s (it shows 'http://127.0.0.1:1/', errorText 'net::ERR_UNSAFE_PORT')`, exit 1.
 - Przyczyna (domysł): port 1 jest na liście portów zablokowanych przez Chromium/Edge (`ERR_UNSAFE_PORT`, usługa tcpmux), więc Edge odmawia nawigacji przed połączeniem i nie tworzy strony `chrome-error://chromewebdata/`; wybór `127.0.0.1:1` w Design Notes jest błędny dla Edge. To wada kontroli/planu, nie produktu (kod hosta w tym biegu nie dotarł do przypadku 9b). Poprawka (domysł): inny port bez nasłuchu spoza listy zablokowanych portów Chromium (np. wysoki, jak 49151, z preflightem braku nasłuchu), wraz z `unreachableOrigin` w punktacji 9b, selftestem i helpem; zapas AD-13 „Odrzucone” (przypadek nieobjęty) tu nie pasuje, bo strona błędu da się wywołać innym portem. Porty 1-bezpieczny wybór wymaga decyzji Ticket leada (zmiana skryptu).
 - Gałęzie bez dowodu na żywo w tej próbie: 9b-9e (DW-203, DW-204, DW-205 Renew).
+
+E2E verdict: fail
+
+### Attempt 2
+
+- Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). HEAD `2e1239eda8005aaf7b68b58b63a59ea8aaab7e0c`. Czas: 2026-11-25, 21:36 (czas lokalny maszyny, bieg 20:35-20:37). Sesja `E2E 11.6 #2`.
+- Przed biegiem: brak procesu MediaStation, nic nie nasłuchuje na 9237 ani 49151. Publikacja `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, exit 0.
+- Komenda: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1` (domyślne parametry), **exit 1**, ok. 88 s. Dowody: `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\browserhost-adopt-evidence-20261125-203510` (poza repo: `mediastation.jsonl`, `measurements.jsonl`, `fetch-holds-9a.jsonl`, `after-9a.png` i zrzuty kroków 1-8). Wyjście kontroli: `%TEMP%\adopt-live-11.6-a2.log`.
+- Po biegu: żaden proces spod `<tmp>` ani MediaStation nie żyje, porty 9237 i 49151 wolne, katalog `ms-check-adopt-*` usunięty, drzewo git czyste.
+
+| Scenariusz | Co dowodzi | Wynik | Dowód |
+|---|---|---|---|
+| Kroki 1-8 | brak regresji adopcji, Renew, reloadu, obcego dokumentu | pass | log kontroli: kroki 1-8 bez `FAIL`; krok 7 `adoptionProbed {foreign, navigate, origin: https://ntp.msn.com, target: startUrl}` + `pageNavigated {trigger: adoption}` |
+| 9a nowa karta | DW-205/12.3 | pass (przebieg żywy; punktacja 9a niewykonana, bieg przerwany w 9b) | `adoptionProbed {foreign, navigate, origin: https://ntp.msn.com, target: startUrl}`, `pageNavigated {trigger: adoption}`, `pageSessionReady`; `fetch-holds-9a.jsonl` |
+| 9b błąd sieci, obcy adres | DW-204 `target: startUrl`, `unreachableOrigin` | **fail** | niżej |
+| 9c, 9d, 9e | DW-204 na adresie aplikacji, DW-205 Renew po `hello`, DW-203 `navigateTimeout` | could-not-run (bieg przerwany po 9b) | brak |
+| Krok 10 punktacja końcowa | izolacja kontroli | could-not-run (sprzątanie `finally` wykonane) | brak |
+
+#### Fail: 9b
+
+- Oczekiwane: po `Page.navigate` na `http://127.0.0.1:49151/` własnym CDP kontroli strona pokazuje `chrome-error://…` w ≤ 10 s.
+- Zaobserwowane: `9b: Page.navigate errorText 'net::ERR_CONNECTION_REFUSED'`; wynik: `FAIL (1 problems) - run aborted: 9b: the page did not reach ^chrome-error:// within 10 s (it shows 'http://127.0.0.1:49151/', errorText 'net::ERR_CONNECTION_REFUSED')`, exit 1. Port 49151 nie jest już zablokowany (Edge połączył się i dostał odmowę), więc strona błędu prawdopodobnie powstała.
+- Przyczyna (domysł): `Wait-PageUrl` czyta adres celu z `/json/list` (`Get-PageUrl`) albo `location.href`, a dla strony błędu Chromium oba podają nieudany adres (`http://127.0.0.1:49151/`), nie `chrome-error://chromewebdata/`; `chrome-error://` widać dopiero w `Page.getFrameTree` (co czyta produkt). Wada oczekiwania kontroli, nie produktu (kod hosta nie dotarł do 9b). Poprawka (domysł): kontrola czeka na stronę błędu przez własne CDP `Page.getFrameTree` (`frame.url` `chrome-error://` albo `unreachableUrl`) zamiast `location.href`; tak samo w 9c. Decyzja i zmiana skryptu należą do Ticket leada.
+- Gałęzie bez dowodu na żywo: 9b-9e (DW-203, DW-204, DW-205 Renew) i krok 10.
 
 E2E verdict: fail
