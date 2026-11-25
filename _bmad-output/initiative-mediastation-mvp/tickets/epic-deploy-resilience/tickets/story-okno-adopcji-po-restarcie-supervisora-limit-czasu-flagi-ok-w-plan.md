@@ -3,7 +3,7 @@ title: 'Okno adopcji po restarcie supervisora: limit czasu flagi, OK w trakcie P
 type: 'feature'
 ticket: 5
 created: '2026-11-25'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '78b4b869e91dfa81deca7d7dae7869ceb47080c8'
 route: 'full'
 route_source: 'pinned'
@@ -212,3 +212,24 @@ Status: built (`bmad-build-auto` route `full`, etap dev), 2026-11-25, ran on UM7
 **E2E (dla etapu fp-e2e).** Ścieżka na żywo jest ćwiczona przez krok 8 `check-browserhost-adopt.ps1` (restart z żywym Edge na stronie spoza aplikacji, OK, strzałka i Back w oknie) i bieg F `check-supervise.ps1`; obie kontrole zapisują gałąź OK (`starting`/`resumed`). Gałęzie, które na żywo nie zachodzą (tylko testy): upływ terminu okna (host zawsze daje werdykt), Renew albo zerwanie przy otwartym pytaniu (1-2 ms), `closeResolved {timeout}` w oknie, wpis `*Dropped` w oknie (zależy od tego, czy Chromium wykona `evaluate` w starym dokumencie).
 
 **Ryzyka.** Kontrole na żywo nie były uruchamiane w tym etapie: sekwencje klawiszy (OK bez wstępnej przerwy, Back po 500 ms) i izolacja `install.json` pierwszy raz pójdą na żywo w E2E. `check-browserhost-adopt.ps1` kopiuje cały katalog publikacji do `%TEMP%` (rozmiar publikacji).
+
+## E2E checks
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-25. HEAD `31bd368c496fcf7693da37bd300df4330d724ee2`. Publikacja: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, exit 0. Przed biegiem: brak procesu MediaStation, porty 9237 i 9233 wolne, brak zadań `MediaStation-Check-*`; po biegach: brak procesów pod katalogami kontroli, brak zadań kontroli, hash `config\apps.json` użytkownika bez zmian (`AB69FD61…56A69D`).
+
+| Scenariusz | Komenda | Wynik | Dowód |
+|---|---|---|---|
+| Kroki 1-7 `check-browserhost-adopt.ps1` (start, adopcja, resume, reload, adopcja dokumentu bez PageRuntime i spoza aplikacji; izolowany data root) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1` | pass (kroki 1-7) | `%LOCALAPPDATA%\MediaStation\logs\browserhost-adopt-evidence-20261125-153142`; `adoptionProbed {noRuntime, reload}`, `{foreign, navigate}`, `pageSessionReady`, `pageActionDelivered` |
+| Krok 8: okno adopcji z wolną stroną startową (OK, strzałka, Back w oknie; `backTimeout {info, adoptionPending}`) | to samo, exit 1 | **fail** | ten sam folder, `mediastation.jsonl`; `VERDICT FAIL`: `run aborted: step 8: no appWindowAttached within 30s` |
+| Bieg F `check-supervise.ps1 -Netflix` (restart dziecka, adopcja `about:`, OK i Back w oknie) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -Netflix`, exit 1 | **fail** (krok 10); kroki 1-9, 11-13 pass, krok Netflix (12) pass | `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-20261125153316` (`check-data-logs\mediastation-2026-11-25.jsonl`); `PROBLEM: no pageHello of the slow page within 60 s of OK` |
+| Gałęzie nie na żywo (upływ terminu okna, Renew przy pytaniu, `closeResolved {timeout}` w oknie, `*Dropped` w oknie) | — | not-applicable | tylko testy (Design Notes) |
+
+Ścieżka na żywo była ćwiczona (restart z żywym Edge, adopcja dokumentu spoza aplikacji w krokach 1-7), ale nowa część biletu (okno z wolną stroną, OK/Back w oknie, flaga z faktu `adopted`) nie została sprawdzona: oba biegi padły, zanim aplikacja wystartowała.
+
+### Błąd 1 (krok 8 adopt i bieg F supervise, ta sama przyczyna)
+
+- Oczekiwano: OK na kafelku wolnej strony uruchamia aplikację (`appWindowAttached`, potem `pageHello`), a kontrola trafia w okno adopcji po restarcie.
+- Zaobserwowano: po OK `appStateChanged starting` i od razu `browserStartFailed {reason: pageAssetInvalid}`, `commandFailed {errorCode: unexpected}`, `appStateChanged failed`. Wpis w logu adopt: `"file":"...\\app\\current\\page\\drivers\\browserhost-slow\\manifest.json","detail":"startUrl „http://127.0.0.1:63374/” nie jest bezwzględnym adresem https"`. W biegu F ten sam wpis dla `supervise-slow` (`startUrl „http://127.0.0.1:65096/” …`). Strona startowa nigdy nie dostała żądania, więc nie było `appWindowAttached` (adopt) ani `pageHello` (supervise).
+- Prawdopodobna przyczyna (przypuszczenie): `Write-SlowPageDriver` w `tools/MediaStation.Checks.psm1` zapisuje manifest z `startUrl` i `matches` po `http://127.0.0.1`, a walidacja manifestu w BrowserHost przyjmuje tylko bezwzględny `https`. Testy jednostkowe i self-testy kontroli tego nie widzą, bo nie ładują manifestu przez host. Wymaga decyzji: kontrola nie może używać `http` (strona `https` na loopbacku wymagałaby certyfikatu), albo walidacja ma dopuścić loopback `http` (zmiana produktu i AD-10).
+
+E2E verdict: fail
