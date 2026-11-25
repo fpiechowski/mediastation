@@ -363,11 +363,49 @@ public partial class BrowserHostTests
         await StartOnDocument(h);
 
         var reloadAt = await ReconnectAndReload(h, h.Transport, next);
+        h.Time.Advance(reloadAt.AddMilliseconds(29_900) - h.Time.GetUtcNow());
+        await Task.Delay(150, Ct);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageReloadFailed");
         var lost = await AssertLostExactlyAtTheDeadline(h, reloadAt, posted: 2);
 
-        Assert.Equal("helloTimeout", lost.Data!["reason"]);
-        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageReloaded" or "pageReloadFailed");
+        // DW-203: a failure entry at the deadline and the reason of the failed send, not `helloTimeout`.
+        var failed = Assert.Single(h.Log.Entries, e => e.Msg == "pageReloadFailed");
+        Assert.Equal(LogLevel.Warn, failed.Level);
+        Assert.Equal(AppId, failed.Data!["appId"]);
+        Assert.Equal("cdpClosed", failed.Data["trigger"]);
+        Assert.Equal("reloadTimeout", failed.Data["reason"]);
+        Assert.Equal(3, failed.Data.Count);
+        Assert.Equal("reloadFailed", lost.Data!["reason"]);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageReloaded");
         Assert.True(next.Disposed);
+    }
+
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("exit")]
+    public async Task Document_reload_reply_that_never_comes_then_stop_or_exit_gives_neither_failure_nor_cdp_lost(string end)
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameLoaderId = "L2", HoldMethod = "Page.reload" };
+        h.Reconnects.Enqueue(next);
+        await StartOnDocument(h);
+        await ReconnectAndReload(h, h.Transport, next);
+
+        var posted = h.Posted.Count;
+        if (end == "stop")
+        {
+            h.Host.Stop(new StopApp(8, AppId));
+            await h.WaitPosted(posted + 2);
+        }
+        else
+        {
+            h.Process.Exit(0);
+            await h.WaitPosted(posted + 1);
+        }
+
+        h.Time.Advance(TimeSpan.FromSeconds(60));
+        await Task.Delay(150, Ct);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageReloadFailed" or "cdpLost");
     }
 
     [Fact]

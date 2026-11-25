@@ -94,7 +94,7 @@ internal sealed partial class BrowserHost
 
         // Reconnect dotyczy tylko sesji po zakończonym starcie: zamknięcie w trakcie setupu to ścieżka CdpUnavailable.
         // Od teraz sesja jest gotowa, więc RenewSession może ją odświeżyć.
-        session.MarkReady(initScript);
+        session.MarkReady(initScript, manifest);
         _post(new CommandCompleted(command.CmdId));
         WatchCdp(session, app, initScript, cdp);
     }
