@@ -139,6 +139,12 @@ public static class CompositionRoot
         {
             UiHang.Schedule(hang, log, action => app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, action));
         }
+
+        // The unhandled exception on demand for the live check of the last chance (AD-5); only a set environment variable plans it.
+        if (DebugCrash.Parse(Environment.GetEnvironmentVariable(DebugCrash.EnvVarName)) is { } crash)
+        {
+            DebugCrashSchedule.Schedule(crash, log, action => app.Dispatcher.BeginInvoke(DispatcherPriority.Normal, action));
+        }
     }
 
     /// <summary>
@@ -385,8 +391,11 @@ public static class CompositionRoot
             windowOwner: Win32ForegroundTarget.OwnerOf);
 
         // AudioRouter na własnym wątku MTA (AD-14, AD-15): wycisza drzewo procesów od `rootPid` z komendy.
-        var audioRouter = new Win32AudioRouterPort(log, loop.Post);
+        var audioRouter = new Win32AudioRouterPort(log, loop.Post, Paths.AudioMuteJournal);
         audioRouter.Start();
+
+        // The last chance of an unhandled exception (AD-5): both handlers of AttachLifecycleLogging call it, so a crash does not leave a mute behind in Windows.
+        _lastChanceUnmute = new LastChanceUnmute(() => audioRouter.UnmuteAllBeforeExit(LastChanceUnmute.Budget), log);
 
         router = new CommandRouter(
             appTypes,
@@ -552,6 +561,9 @@ public static class CompositionRoot
             time);
     }
 
+    // Set once the AudioRouter exists; a crash before that has nothing muted to undo.
+    private static volatile LastChanceUnmute? _lastChanceUnmute;
+
     private static void AttachLifecycleLogging(Application app, ILog log, DispatcherExceptionLog dispatcherExceptions)
     {
         AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
@@ -575,6 +587,12 @@ public static class CompositionRoot
             }
 
             log.Error(Src, "unhandledException", e.ExceptionObject as Exception, data);
+
+            // After the entry, so a log that gets stuck cannot take the unmuting with it; the budget bounds the wait (a dispatcher exception already ran it).
+            if (e.IsTerminating)
+            {
+                _lastChanceUnmute?.Run();
+            }
         };
 
         // Bez `Handled = true`: logujemy i zostawiamy domyślne zachowanie WPF (crash, restart przez --supervise).
@@ -582,6 +600,9 @@ public static class CompositionRoot
         {
             dispatcherExceptions.Mark(e.Exception);
             log.Error(Src, "dispatcherUnhandledException", e.Exception);
+
+            // The exception stays unhandled and ends the process, so this is the last moment to unmute (AD-5).
+            _lastChanceUnmute?.Run();
         };
 
         TaskScheduler.UnobservedTaskException += (_, e) => log.Error(Src, "unobservedTaskException", e.Exception);

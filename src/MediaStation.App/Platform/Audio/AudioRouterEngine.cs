@@ -30,6 +30,8 @@ internal sealed class AudioRouterEngine : IDisposable
     private readonly Func<IAudioSessionBackend> _backendFactory;
     private readonly Func<IReadOnlyList<KeyValuePair<int, int>>> _processSnapshot;
     private readonly ILog _log;
+    private readonly AudioMuteJournal? _journal;
+    private readonly IProcessIdentitySource? _identities;
     private readonly AudioRule _rule = new();
     private readonly Dictionary<string, Assigned> _assigned = new(StringComparer.Ordinal);
     private readonly HashSet<(string Key, string Msg)> _reported = [];
@@ -38,10 +40,14 @@ internal sealed class AudioRouterEngine : IDisposable
     private bool _unavailableLogged;
     private bool _dropBackendAfterSweep;
 
+    /// <param name="journal">The journal of the processes this engine muted (AD-5); <c>null</c> means none, so no file and no cleanup.</param>
+    /// <param name="identities">Who a pid is now, for the cleanup of the journal of an earlier instance; needed with <paramref name="journal"/>.</param>
     public AudioRouterEngine(
         Func<IAudioSessionBackend> backendFactory,
         Func<IReadOnlyList<KeyValuePair<int, int>>> processSnapshot,
-        ILog log)
+        ILog log,
+        AudioMuteJournal? journal = null,
+        IProcessIdentitySource? identities = null)
     {
         ArgumentNullException.ThrowIfNull(backendFactory);
         ArgumentNullException.ThrowIfNull(processSnapshot);
@@ -50,6 +56,8 @@ internal sealed class AudioRouterEngine : IDisposable
         _backendFactory = backendFactory;
         _processSnapshot = processSnapshot;
         _log = log;
+        _journal = journal;
+        _identities = identities;
     }
 
     /// <summary>Czy istnieje jakakolwiek reguła (także „odcisz”).</summary>
@@ -84,6 +92,8 @@ internal sealed class AudioRouterEngine : IDisposable
                 break;
             case ForgetProcessTree forget:
                 return Forget(forget);
+            case ClearStaleAudioMutes:
+                return ClearStaleMutes();
             default:
                 return ErrorCode.Unexpected;
         }
@@ -152,8 +162,17 @@ internal sealed class AudioRouterEngine : IDisposable
     {
         var result = SweepCore();
         LastSweepUnresolved = result.Unresolved;
+        if (!result.Unavailable)
+        {
+            // The journal writes only when the set of muted processes changed; a scan without a change writes nothing.
+            _journal?.Update(MutedPids());
+        }
+
         return result;
     }
+
+    /// <summary>Pids with a session assigned to a rule that mutes: the processes whose mute this engine holds (AD-5).</summary>
+    private HashSet<int> MutedPids() => _assigned.Values.Where(entry => entry.Value && entry.Pid > 0).Select(entry => entry.Pid).ToHashSet();
 
     private SweepResult SweepCore()
     {
@@ -204,17 +223,127 @@ internal sealed class AudioRouterEngine : IDisposable
     /// <summary>Koniec wszystkich reguł (wyjście z aplikacji nie zostawia przeglądarki bez dźwięku): odciszenie przypisanych sesji i zwolnienie backendu.</summary>
     public void Dispose()
     {
-        if (_assigned.Count > 0)
-        {
-            foreach (var root in _rule.Roots.ToArray())
-            {
-                _rule.Remove(root);
-            }
+        UnmuteAll();
+        DropBackend();
+    }
 
-            Sweep();
+    /// <summary>
+    /// Ends every rule and unmutes the assigned sessions, without releasing the backend: the last chance before the process dies (AD-5) and the first half
+    /// of <see cref="Dispose"/>. Returns <c>true</c> when no assigned session is left, <c>false</c> when the audio service did not answer or a session
+    /// could not be unmuted. Does not throw.
+    /// </summary>
+    public bool UnmuteAll()
+    {
+        // Also a rule without a session yet goes: a session that appears in the last moments must not be muted again.
+        foreach (var root in _rule.Roots.ToArray())
+        {
+            _rule.Remove(root);
         }
 
-        DropBackend();
+        if (_assigned.Count == 0)
+        {
+            return true;
+        }
+
+        var result = Sweep();
+        return !result.Unavailable && _assigned.Count == 0;
+    }
+
+    /// <summary>
+    /// The cleanup of the mutes an earlier instance left in the journal (AD-5), once per process and after the adoption window, when the trees with a rule
+    /// are known. A live process outside every rule tree gets its sessions unmuted; one inside a tree with a rule stays (the rule holds its mute); one that is gone,
+    /// or whose pid another process has taken, is reported and not repaired. Sessions of processes outside the journal are not touched: they belong to the user.
+    /// </summary>
+    private ErrorCode? ClearStaleMutes()
+    {
+        if (_journal is null || _identities is null)
+        {
+            return null;
+        }
+
+        // The service is asked before the journal is taken, so a failed enumeration leaves the entries in the file for the next instance.
+        IReadOnlyList<IAudioSession> sessions;
+        try
+        {
+            _backend ??= _backendFactory();
+            sessions = _backend.Enumerate();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            DropBackend();
+            _log.Warn(Src, "audioUnavailable", error: ex);
+            return ErrorCode.AudioUnavailable;
+        }
+
+        var entries = _journal.TakeStale();
+        int cleared = 0, kept = 0, unrecoverable = 0;
+        try
+        {
+            var parents = ReadParents();
+            foreach (var entry in entries)
+            {
+                try
+                {
+                    var identity = _identities.TryGet(entry.Pid);
+                    if (identity is null || identity.StartTime != entry.StartTime)
+                    {
+                        unrecoverable++;
+                        _log.Warn(Src, "audioStaleMuteUnrecoverable", new Dictionary<string, object?> { ["exe"] = entry.Exe });
+                        continue;
+                    }
+
+                    if (_rule.Governing(entry.Pid, parents) is { } root)
+                    {
+                        kept++;
+                        _log.Info(Src, "audioStaleMuteKeptByRule", new Dictionary<string, object?>
+                        {
+                            ["pid"] = entry.Pid,
+                            ["rootPid"] = root,
+                        });
+                        continue;
+                    }
+
+                    var unmuted = 0;
+                    foreach (var session in sessions.Where(candidate => candidate.Pid == entry.Pid))
+                    {
+                        if (TryUnmute(session, remembered: null))
+                        {
+                            unmuted++;
+                        }
+                    }
+
+                    cleared++;
+                    _log.Info(Src, "audioStaleMuteCleared", new Dictionary<string, object?>
+                    {
+                        ["pid"] = entry.Pid,
+                        ["sessions"] = unmuted,
+                    });
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    // A session that went away between the enumeration and the call (a lost device): this entry cannot be repaired now, and the others still get their turn.
+                    unrecoverable++;
+                    _log.Warn(Src, "audioStaleMuteUnrecoverable", new Dictionary<string, object?> { ["exe"] = entry.Exe }, ex);
+                }
+            }
+        }
+        finally
+        {
+            foreach (var session in sessions)
+            {
+                ReleaseHandle(session);
+            }
+        }
+
+        _log.Info(Src, "audioStaleMuteCleanup", new Dictionary<string, object?>
+        {
+            ["entries"] = entries.Count,
+            ["cleared"] = cleared,
+            ["kept"] = kept,
+            ["unrecoverable"] = unrecoverable,
+        });
+        _journal.CompleteCleanup();
+        return null;
     }
 
     private SweepResult Apply(IReadOnlyList<IAudioSession> sessions)
@@ -380,7 +509,7 @@ internal sealed class AudioRouterEngine : IDisposable
             });
         }
 
-        _assigned[session.Key] = new Assigned(root, desired, desired ? remembered : null) { OverrideReported = reported };
+        _assigned[session.Key] = new Assigned(root, session.Pid, desired, desired ? remembered : null) { OverrideReported = reported };
     }
 
     /// <summary>
@@ -389,20 +518,25 @@ internal sealed class AudioRouterEngine : IDisposable
     /// </summary>
     private void Unassign(IAudioSession session, Assigned entry)
     {
+        TryUnmute(session, entry.Levels);
+        _assigned.Remove(session.Key);
+    }
+
+    /// <summary>
+    /// Unmutes the session if it is muted, whoever muted it: by <c>ISimpleAudioVolume</c>, or by channels at 0 (back to <paramref name="remembered"/>,
+    /// or to 1.0 without them). Returns whether the session was muted and the call succeeded.
+    /// </summary>
+    private static bool TryUnmute(IAudioSession session, float[]? remembered)
+    {
         var simple = session.TryGetMute();
         if (simple is { } muted)
         {
-            if (muted)
-            {
-                session.TrySetMute(false);
-            }
-        }
-        else if (session.TryGetChannelVolumes() is { Length: > 0 } levels && levels.All(level => level == 0f))
-        {
-            session.TrySetChannelVolumes(RestoredLevels(entry.Levels, levels.Length));
+            return muted && session.TrySetMute(false);
         }
 
-        _assigned.Remove(session.Key);
+        return session.TryGetChannelVolumes() is { Length: > 0 } levels
+            && levels.All(level => level == 0f)
+            && session.TrySetChannelVolumes(RestoredLevels(remembered, levels.Length));
     }
 
     /// <summary>Poziomy do przywrócenia: zapamiętane sprzed wyciszenia albo 1.0, gdy ich brak (np. po awarii poprzedniej instancji).</summary>
@@ -486,7 +620,7 @@ internal sealed class AudioRouterEngine : IDisposable
     /// Sesja przypisana do drzewa z regułą: korzeń, ostatnia wymuszona wartość reguły, poziomy kanałów sprzed
     /// wyciszenia (tylko w pamięci; <c>null</c> przy zwykłym wyciszeniu) i znacznik zgłoszonego nadpisania.
     /// </summary>
-    private sealed record Assigned(int Root, bool Value, float[]? Levels)
+    private sealed record Assigned(int Root, int Pid, bool Value, float[]? Levels)
     {
         public int Root { get; set; } = Root;
 

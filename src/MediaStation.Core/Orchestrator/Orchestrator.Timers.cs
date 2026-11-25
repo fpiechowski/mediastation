@@ -20,6 +20,11 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnTimerElapsed(TimerElapsed elapsed)
     {
+        if (elapsed.TimerId == StaleMuteCleanupPolicy.TimerId)
+        {
+            return OnStaleMuteCheck();
+        }
+
         if (_settleTimerId != 0 && elapsed.TimerId == _settleTimerId)
         {
             return OnSettled();

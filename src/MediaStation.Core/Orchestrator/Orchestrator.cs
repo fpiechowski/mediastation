@@ -158,6 +158,10 @@ public sealed partial class Orchestrator
     private long _settleTimerId;
     private long _settleTransition;
     private long _windowResultTimerId;
+
+    // The cleanup of the mutes left by an earlier instance (AD-5): the start of the first loop and whether the command went.
+    private DateTimeOffset? _staleMuteStartedAt;
+    private bool _staleMuteCleared;
     private readonly Dictionary<long, long> _pendingWindow = [];
     private readonly HashSet<long> _reportCmds = [];
     private bool _reportNeeded;

@@ -1,6 +1,7 @@
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using Microsoft.Extensions.Time.Testing;
+using MediaStation.Core.Orchestrator;
 using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
 using static MediaStation.Core.Tests.OrchestratorTestSupport;
 
@@ -8,6 +9,10 @@ namespace MediaStation.Core.Tests;
 
 public class OrchestratorStartupTests
 {
+    /// <summary>The check of the end of the adoption window (AD-5, AD-14): a reserved timer id and no cmdId, so it shifts no number of the other commands.</summary>
+    private static ScheduleTimer StaleMuteCheckAt(int seconds) =>
+        new(0, StaleMuteCleanupPolicy.TimerId, StaleMuteCleanupPolicy.TimerOwner, T0.AddSeconds(seconds));
+
     [Fact]
     public void Snapshot_carries_icon_and_type_from_the_same_entries_as_the_factory()
     {
@@ -34,7 +39,8 @@ public class OrchestratorStartupTests
                 new SetInputRouting(1, InputMode.Shell, null, PointerPolicy.Blocked, 1),
                 command),
             command => Assert.Equal(new ProbeExisting(2, "netflix"), command),
-            command => Assert.Equal(new ProbeExisting(3, "plex"), command));
+            command => Assert.Equal(new ProbeExisting(3, "plex"), command),
+            command => Assert.Equal(StaleMuteCheckAt(10), command));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(1, snapshot.Rev);
         Assert.Equal(ShellScreen.Placeholder, snapshot.Screen);
@@ -76,7 +82,10 @@ public class OrchestratorStartupTests
                 new SetInputRouting(1, InputMode.Shell, null, PointerPolicy.Blocked, 1),
                 command),
             command => Assert.Equal(new ProbeExisting(2, "netflix"), command),
-            command => Assert.Equal(new ProbeExisting(3, "plex"), command));
+            command => Assert.Equal(new ProbeExisting(3, "plex"), command),
+            command => Assert.Equal(StaleMuteCheckAt(10), command));
+
+        // The second start plans no second cleanup: the command goes once per process (AD-5).
         Assert.Collection(
             secondResult.Commands,
             command => Assert.Equal(

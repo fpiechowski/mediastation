@@ -20,4 +20,10 @@ public sealed class DataPaths(string root)
     public string Profiles { get; } = Path.Combine(root, "profiles");
 
     public string WebView2 { get; } = Path.Combine(root, "webview2");
+
+    /// <summary>
+    /// The journal of the sessions the AudioRouter muted (AD-5, AD-13): Windows remembers a mute per exe path, so after a crash the next start reads this file and
+    /// clears what is left. Not under <c>config\</c>: the user does not edit it.
+    /// </summary>
+    public string AudioMuteJournal { get; } = Path.Combine(root, "audio-muted.json");
 }

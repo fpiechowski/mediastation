@@ -76,7 +76,7 @@ public class OrchestratorLoopTests
         lock (order)
         {
             Assert.Equal(
-                ["dispatch:SetInputRouting", "dispatch:ProbeExisting", "dispatch:ProbeExisting", "publish"],
+                ["dispatch:SetInputRouting", "dispatch:ProbeExisting", "dispatch:ProbeExisting", "dispatch:ScheduleTimer", "publish"],
                 order);
         }
     }
@@ -89,11 +89,12 @@ public class OrchestratorLoopTests
         WaitFor(() => published.Count >= 1);
 
         loop.Post(new LaunchApp("netflix"));
-        WaitFor(() => dispatched.Count >= 5);
+        WaitFor(() => dispatched.Count >= 6);
         WaitFor(() => published.Count >= 2);
 
-        Assert.Equal(new StartApp(4, "netflix"), dispatched.ElementAt(3));
-        Assert.Equal(new ScheduleTimer(5, 1, "netflix", T0.AddSeconds(30)), dispatched.ElementAt(4));
+        // Index 3 is the check of the end of the adoption window that the start plans (AD-5).
+        Assert.Equal(new StartApp(4, "netflix"), dispatched.ElementAt(4));
+        Assert.Equal(new ScheduleTimer(5, 1, "netflix", T0.AddSeconds(30)), dispatched.ElementAt(5));
         Assert.Equal(
             AppLifecycleState.Starting,
             published.ElementAt(1).Apps.Single(app => app.AppId == "netflix").State);
@@ -1604,8 +1605,7 @@ public class OrchestratorLoopTests
         Assert.DoesNotContain(dispatched, command => command is ActivateWindow);
 
         // Aplikacja `web` czeka na gotowość sesji; bez niej termin wypuszcza wyciszenie i minimalizację, a `sessionPending` to nie ostrzeżenie.
-        var pauseTimer = Assert.Single(dispatched.OfType<ScheduleTimer>());
-        Assert.Equal("pause", pauseTimer.Owner);
+        var pauseTimer = Assert.Single(dispatched.OfType<ScheduleTimer>(), timer => timer.Owner == "pause");
         loop.Post(new TimerElapsed(pauseTimer.TimerId));
         WaitFor(() => dispatched.Any(command => command is MinimizeWindow minimize && minimize.Hwnd == 0x1A2B));
         Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);

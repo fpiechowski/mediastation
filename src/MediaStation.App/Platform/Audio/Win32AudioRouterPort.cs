@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
+using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
@@ -21,6 +22,7 @@ internal sealed class Win32AudioRouterPort : IAudioRouterPort, IDisposable
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
 
     private readonly ILog _log;
+    private readonly string _journalPath;
     private readonly Action<IOrchestratorMessage> _post;
     private readonly ConcurrentQueue<AudioCommand> _queue = new();
     private readonly AutoResetEvent _wake = new(initialState: false);
@@ -30,14 +32,18 @@ internal sealed class Win32AudioRouterPort : IAudioRouterPort, IDisposable
     private volatile bool _dead;
     private volatile bool _started;
     private volatile bool _disposed;
+    private readonly UnmuteAllHandoff _unmuteAll = new();
 
-    public Win32AudioRouterPort(ILog log, Action<IOrchestratorMessage> post)
+    /// <param name="journalPath">The journal of the sessions this router muted (<c>audio-muted.json</c> in the data root, AD-5, AD-17).</param>
+    public Win32AudioRouterPort(ILog log, Action<IOrchestratorMessage> post, string journalPath)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(post);
+        ArgumentException.ThrowIfNullOrEmpty(journalPath);
 
         _log = log;
         _post = post;
+        _journalPath = journalPath;
         _thread = new Thread(Run)
         {
             IsBackground = true,
@@ -92,6 +98,31 @@ internal sealed class Win32AudioRouterPort : IAudioRouterPort, IDisposable
         {
             _log.Error(AudioRouterEngine.Src, "audioCommandQueueFailed", ex);
         }
+    }
+
+    /// <summary>
+    /// The last chance before the process dies (AD-5): asks the <c>audio-router</c> thread to end every rule and unmute what it muted, and waits at most
+    /// <paramref name="timeout"/> for it. <c>false</c> when the thread is not running, did not answer in time or could not unmute everything. Does not
+    /// throw, and does not touch the engine from any other thread: the engine is single-threaded.
+    /// </summary>
+    public bool UnmuteAllBeforeExit(TimeSpan timeout)
+    {
+        if (_dead || _disposed || !_started)
+        {
+            return false;
+        }
+
+        return _unmuteAll.Ask(timeout, () =>
+        {
+            try
+            {
+                _wake.Set();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The port was disposed meanwhile: the handoff is closed by the thread that ends, or the wait runs out.
+            }
+        });
     }
 
     /// <summary>Kończy wątek i czeka na niego; nieodebrane komendy są logowane.</summary>
@@ -166,10 +197,13 @@ internal sealed class Win32AudioRouterPort : IAudioRouterPort, IDisposable
         AudioRouterEngine? engine = null;
         try
         {
+            var identities = new Win32ProcessIdentity();
             engine = new AudioRouterEngine(
                 () => new CoreAudioSessionBackend(new global::System.Action(RequestSweep)),
                 () => Win32ProcessSnapshot.ParentMap(),
-                _log);
+                _log,
+                new AudioMuteJournal(new AudioMuteJournalFile(_journalPath), identities, _log),
+                identities);
             var schedule = new AudioSweepSchedule();
             long? sweepDue = null;
             while (!_stopping)
@@ -189,6 +223,11 @@ internal sealed class Win32AudioRouterPort : IAudioRouterPort, IDisposable
                 {
                     executed = true;
                     Execute(engine, command);
+                }
+
+                if (_unmuteAll.Serve(engine.UnmuteAll))
+                {
+                    executed = true;
                 }
 
                 // Komenda już przeskanowała sesje; skan na żądanie dokłada się tylko bez komendy albo po notyfikacji.
@@ -214,6 +253,9 @@ internal sealed class Win32AudioRouterPort : IAudioRouterPort, IDisposable
         {
             _dead = true;
             engine?.Dispose();
+
+            // A caller waiting for the last-chance unmute must not wait for a thread that is gone.
+            _unmuteAll.Close();
 
             // Komendy, które nie zdążyły się wykonać, dostają porażkę zamiast ciszy.
             FailQueued();
