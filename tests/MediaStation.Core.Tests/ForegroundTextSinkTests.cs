@@ -466,6 +466,25 @@ public class ForegroundTextSinkTests
     }
 
     [Fact]
+    public void A_send_that_threw_still_restarts_the_gap()
+    {
+        // A SendInput that threw may have injected part of its events, so the next send still keeps the gap (Review 10.9).
+        var gap = TimeSpan.FromMilliseconds(200);
+        var rig = new Rig(gap);
+        rig.Start();
+        using var _ = rig;
+        rig.TextResult = text => text == "a" ? throw new InvalidOperationException("boom") : true;
+
+        rig.Sink.TypeText(Target, "a");
+        rig.Sink.TypeText(Target, "b");
+        WaitForLog(rig, 2);
+
+        var times = rig.Calls.Select((call, index) => (call, at: rig.Times[index])).Where(entry => entry.call.StartsWith("text:", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(["text:a", "text:b"], times.Select(entry => entry.call));
+        Assert.True(times[1].at - times[0].at >= gap - TimeSpan.FromMilliseconds(10), $"the send after one that threw came {times[1].at - times[0].at} later");
+    }
+
+    [Fact]
     public void Calls_only_queue_and_never_wait_for_a_blocked_send()
     {
         var rig = Started();

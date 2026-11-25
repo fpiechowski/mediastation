@@ -2600,6 +2600,7 @@ status: open
 Update 2026-11-14 (auto), budowa 8.8 [ticket 8.8], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): część (1) zostaje we wpisie 8.9 (DW-110, fakt pola po aktywacji), część (2) (inne okno najwyższego poziomu aplikacji `foreground`) w odbiorze epiki na UM760 nad prawdziwym Moonlightem i Plexem. 8.8 dała regułę utraty pola tylko dla `web` (`textFocus{false}`); aplikacje `foreground` nie zgłaszają faktu pola, więc ich OSK zamykają Back, „Gotowe”, `Keyboard`, Home i siatka wyjść, a znak do obcego okna zatrzymuje porównanie `GA_ROOT` (8.7).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-moonlight-native` (był: epic-osk, wpis 8.9 (DW-110, wiedza o polu po aktywacji) i odbiór epiki na UM760 (okno `foreground`, Moonlight i Plex)); foreground `TextSink`, OSK w Plexie i UI Moonlighta, test Notatnika (DW-301: jeden właściciel, R5-A4) i kafelek bez hosta.
 Update 2026-11-25 (auto), Dev 10.9, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): część „znak nie trafia do nowego okna” zbudowana bez zmiany portu `IForegroundTextSink`: port OSK zapamiętuje przy pokazaniu właściciela okna celu `foreground(hwnd)` (proces i wątek, `Win32ForegroundTarget.OwnerOf`), a przed każdym znakiem i „Usuń” porównuje go z bieżącym; inny właściciel albo brak okna daje `warn oskTextDropped {showId, reason: targetChanged}` i sink nie jest wołany. Inne okno najwyższego poziomu tego samego procesu przy tym samym uchwycie łapie bramka `GA_ROOT` (`foregroundMismatch`). Zostaje `open`: część (1) (wiedza o polu `foreground`) oraz reakcja panelu (zamknięcie OSK po powtórnym `foregroundMismatch`, sygnał w panelu, ponowne ustalenie celu z `AppWindowAttached`), które zmieniają AD-9 i wymagają decyzji Winstona.
+Update 2026-11-25 (auto), Review 10.9, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dwie szczeliny zbudowanej części „znak nie trafia do nowego okna” (soczewki adversarial i edge-case-hunter): (a) właściciel okna celu jest czytany na wątku okna przy `OnShow`, a nie tam, gdzie Orchestrator wybrał cel, więc uchwyt, który już wtedy nazywa inne okno, staje się wzorcem; (b) porównanie właściciela idzie przy kliknięciu (wątek okna), a `SendInput` później na wątku `input-injection`, po zaległości kolejki i odstępach 10 ms, a bramka sinka porównuje tylko `GA_ROOT`. Domknięcie obu wymaga przeniesienia oczekiwanego właściciela w `OskTarget` albo w pozycji sinka, czyli zmiany kształtu `ShowOsk`/`IForegroundTextSink` (DW-249, Winston); 10.9 tego nie robi z założenia (Never planu). Ponowne użycie wartości `HWND` przez nowe okno w tym czasie jest rzadkie (licznik unikalności w górnych bitach), więc wagi wpisu nie zmienia. Status bez zmian: `open`.
 
 ### DW-251: Dwa wątki wołają `SendInput` niezależnie (`key-injection` i `foreground-text`), bez wspólnej kolejności i odstępu, a każdy ma w `Dispose` własne 10 s czekania bez wpisu o przekroczeniu.
 origin: niezależny przegląd 8.7 (Review 8.7, 2026-11-14 (auto); soczewka adversarial), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3244,5 +3245,32 @@ location: `src/MediaStation.App/Platform/Window/Win32WindowApi.cs` (`SimulateAlt
 source_spec: epic-moonlight-native, ticket 10.9 (DW-247, DW-251, DW-306)
 severity: low
 reason: Odblokowanie foreground (Alt) musi zajść synchronicznie na wątku WindowManagera tuż przed `SetForegroundWindow` (DW-306); asynchroniczna kolejka kazałaby ścieżce Home czekać na swoją kolej, czego 10.9 nie mierzy. Skutek: stuknięcie Alt (`SendInput` z `TrySendKey`) może trafić do systemu w odstępie poniżej 10 ms od znaku OSK albo `SendKey` z kolejki. Nie zmierzone: Alt idzie przy Home i przejęciu foreground, nie w trakcie pisania.
+owner: epic-moonlight-native
+status: open
+
+### DW-313: Kontrola `check-osk-netflix.ps1 -Target foreground` kończona przed F6 zostawia Notatnik z niezapisanym znacznikiem i usuwa plik pod nim, bez wpisu w werdykcie.
+origin: Review 10.9 (2026-11-25 (auto); soczewki verification-gap, edge-case-hunter, adversarial), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-osk-netflix/foreground.ps1` (blok `finally`, F6)
+source_spec: epic-moonlight-native, ticket 10.9 (plan, `deferred` we frontmatterze)
+severity: medium (unverified)
+reason: Po F3 dokument Notatnika trzyma znacznik, a zapis jest dopiero w F6. Przebieg, który kończy się wcześniej (`Stop-NotApplicable` w F4 albo F5, `throw` z `Assert-FgOwnDocument`), albo F6 bez udanego Ctrl+S, w `finally` tylko woła `CloseMainWindow` na Notatniku (z tytułem zawierającym nazwę pliku), nie czeka na jego wyjście i od razu usuwa plik tymczasowy. Brudny Notatnik pokazuje pytanie o zapis i zostaje (następny przebieg: exit 2 „Notepad is already running”) albo zachowuje niezapisaną kartę ze znacznikiem w stanie sesji; werdykt tego nie zgłasza. Poprawka: przed zamknięciem zapisać własną kartę (Ctrl+S po `Assert-FgOwnDocument`) albo ją opróżnić, po `CloseMainWindow` czekać na wyjście Notatnika, a pozostały Notatnik zgłaszać jako problem z poleceniem zamknięcia; plik usuwać dopiero po wyjściu Notatnika. Nie zaobserwowane na żywo: E2E 10.9 (próba 3) doszło do F6 i zamknęło Notatnik. Odłożone, bo zmiana `tools/check-*` wymaga ponownego E2E, a przebieg zielony; dotyczy tylko kontroli.
+owner: epic-moonlight-native
+status: open
+
+### DW-314: Kroki F4 i F5 kontroli `check-osk-netflix.ps1 -Target foreground` nie sprawdzają, w co trafiły: klik F4 z ustalonych proporcji okna OSK, „Zapisz jako” w F5 to każde nowe okno Notatnika, a pola dialogu porównywane jako dwa puste napisy.
+origin: Review 10.9 (2026-11-25 (auto); soczewki adversarial i edge-case-hunter), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-osk-netflix/foreground.ps1` (F4: `Move-FgCursorTo`, `oskPointerApplied` czekane z `[void]`; F5: wykrycie okna dialogu, `ReadAllEdits`; preflight: `throw` dla `apps.json` bez wpisu `native`)
+source_spec: epic-moonlight-native, ticket 10.9
+severity: low
+reason: F4 liczy punkt kliknięcia litery z proporcji sceny i nie sprawdza, czy wskaźnik stanął na klawiszu znaku (inny układ, DPI albo monitor: fałszywy FAIL bez `foregroundMismatch`). F5 przyjmuje jako dialog każde okno procesu Notatnika inne niż główne (wysuwane menu, podpowiedź) i porównuje pola `Edit` przed i po, co przy oknie bez pól daje pusty PASS; poprawka: klasa `#32770` (albo oczekiwana klasa dialogu) i co najmniej jedno pole `Edit`, inaczej not applicable z klasą w dowodzie. Preflight z `throw` poza `try` daje błąd PowerShella zamiast linii `VERDICT`. Na UM760 (E2E 10.9, próba 3) F4 przeszedł z `foregroundMismatch` x1, a F5 był not applicable (klawiatura nie otworzyła się nad drugim oknem), więc gałąź „inne okno tej samej aplikacji” nie jest zmierzona na żywo; pokrywają ją testy jednostkowe i ta sama bramka `GA_ROOT` co w F4.
+owner: epic-moonlight-native
+status: open
+
+### DW-315: Zawieszony `SendInput` jednej pozycji wspólnej kolejki `InputInjectionQueue` zatrzymuje wszystkie wstrzyknięcia (`SendKey` Orchestratora i znaki OSK) bez wpisu w logu aż do wyjścia.
+origin: Review 10.9 (2026-11-25 (auto); soczewki adversarial i edge-case-hunter), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Platform/Input/InputInjectionQueue.cs` (`Run`)
+source_spec: epic-moonlight-native, ticket 10.9 (DW-247, DW-251)
+severity: low
+reason: Przed 10.9 zawieszone wysyłanie znaku na wątku `foreground-text` nie blokowało `SendKey` na wątku `key-injection`; teraz oba idą jednym wątkiem (cena jednej kolejności i odstępu, DW-251), więc hak niskiego poziomu, który przytrzyma `SendInput` (Moonlight, Plex), wstrzymuje też nawigację wstrzykiwaną. System ogranicza czas haka (`LowLevelHooksTimeout`), więc zawieszenie jest ograniczone, ale log milczy aż do `inputInjectionShutdownTimedOut` przy wyjściu. Poprawka do rozważenia: pomiar czasu pozycji i jeden `warn inputInjectionItemSlow {ms}` powyżej progu (np. 500 ms), bez tekstu i klawisza (AD-13). Nie zaobserwowane.
 owner: epic-moonlight-native
 status: open

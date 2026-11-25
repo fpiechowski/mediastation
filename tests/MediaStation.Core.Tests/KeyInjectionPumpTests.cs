@@ -239,6 +239,25 @@ public class KeyInjectionPumpTests
         Assert.True(at[1] - at[0] < gap * 1.5, $"the send after a failed one and a rejected code came {at[1] - at[0]} later, the rejected code restarted the gap");
     }
 
+    [Fact]
+    public void A_send_that_threw_still_restarts_the_gap()
+    {
+        // A SendInput that threw may have injected part of its events, so the next key still keeps the gap (Review 10.9).
+        var gap = TimeSpan.FromMilliseconds(200);
+        var injector = new RecordingInjector { ThrowOnVk = 0x41 };
+        var log = new RecordingLog();
+        using var queue = new InputInjectionQueue(log, gap);
+        queue.Start();
+        using var pump = new KeyInjectionPump(queue, injector.Send, log);
+
+        pump.Execute(new SendKey(91, 0x41));
+        pump.Execute(new SendKey(92, 0x42));
+
+        Assert.True(injector.WaitForAttempts(2, Timeout));
+        var at = injector.AttemptedAt;
+        Assert.True(at[1] - at[0] >= gap - TimeSpan.FromMilliseconds(10), $"the send after one that threw came {at[1] - at[0]} later");
+    }
+
     private static bool WaitFor(Func<bool> condition)
     {
         var watch = Stopwatch.StartNew();
