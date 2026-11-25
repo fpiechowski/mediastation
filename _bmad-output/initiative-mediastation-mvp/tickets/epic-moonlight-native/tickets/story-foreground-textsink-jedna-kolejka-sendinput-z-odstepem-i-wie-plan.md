@@ -3,7 +3,7 @@ title: 'Foreground TextSink: jedna kolejka SendInput z odstępem i wiedzą o zmi
 type: 'feature'
 ticket: '9'
 created: '2026-11-25'
-status: 'built'
+status: 'in-progress'
 baseline_revision: 'a1d44ca351352a3755caffbfae44815b23c5cc47'
 route: 'full'
 route_source: 'pinned'
@@ -215,3 +215,26 @@ Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), HEAD `45ac663e7261797730
 Brak porażki tekstu testu ani komunikatu DW-310/DW-311/DW-301; powód to stan maszyny (zablokowana sesja od przebiegu 16), poza zmianą. Przyczyna zablokowania pulpitu: nie ustalona (domysł: blokada ekranu po bezczynności sesji, `IDLE TIME 9+01:15`).
 
 E2E verdict: could-not-run
+
+### Attempt 2
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), HEAD `12ec2bb0174a1a26b02f138f799c892248526357` (kod `45ac663`, dalej tylko dokumenty), 2026-11-25 ok. 00:00-00:05 (+01:00). Sesja nie zablokowana (`query user`: Active). Wyjścia: `%TEMP%\e2e109b\` (`burst-1..20.txt`, `group-1..3.txt`, `osk-fg.txt`, `osk-fg-2.txt`, `tracer.txt`).
+
+Foreground: `GetForegroundWindow()` sprawdzone przed każdym przebiegiem i po nim; zawsze okno Nimbalyst (0x2702FA), ani razu 0, więc `SetForegroundWindow` nie było potrzebne (0 razy). Spadek foreground do 0 z próby 1 nie powtórzył się, więc nowy wpis DW nie powstał.
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Seria klawiszy na Notatniku, 20 z rzędu | `dotnet test tests/MediaStation.App.Tests --no-build --filter "FullyQualifiedName~ForegroundTextSinkNotepadTests.A_burst_of_keys_queued_without_waiting_reaches_a_real_notepad_in_order"` w pętli | pass: 20/20, każdy przebieg 1 test, 1 powodzenie, 0 pominiętych, exit 0 (ok. 5,1-5,2 s) | `burst-1..20.txt` |
+| Grupa `ForegroundTextSinkNotepadTests` 3 razy | `... --filter "FullyQualifiedName~ForegroundTextSinkNotepadTests"` | pass: 3/3, każdy 24 powodzeń, 0 porażek, 1 pominięty (`Dw301_burst_measurement_opt_in`, opt-in), exit 0; bez komunikatów DW-310/DW-311/DW-301 | `group-1..3.txt` |
+| `dotnet publish` | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass: exit 0 | publish\MediaStation.exe |
+| `tools/check-osk-netflix.ps1 -Target foreground` (F1-F6) | dwa przebiegi (00:04:07 i 00:04:45) | fail: oba przebiegi exit 1 w F1; F2-F6 nie biegły | `osk-fg.txt`, `osk-fg-2.txt`, foldery dowodów `osk-foreground-evidence-20261125-000406` i `-000444` |
+| `tools/check-native-tracer.ps1` (regresja `SendKey` przez wspólną kolejkę) | pełny przebieg | pass: exit 0, N1-N4 (`keyInjection x0` przy Back, Zamknij: `appStopped graceful True`, Notatnik zniknął) | `tracer.txt` |
+| Gałąź `targetChanged` na żywo | z założenia nie występuje na żywo | not-applicable: pokryta testami jednostkowymi (`WindowOskPortTests`) | plan, Dev 10.9 |
+
+Fail `check-osk-netflix.ps1 -Target foreground`, krok F1:
+- Oczekiwane: po OK na kafelku okno Notatnika na własnym pliku, tytuł zawiera nazwę pliku (`mediastation-osk-foreground-<id>`).
+- Zaobserwowane (oba przebiegi, to samo): `F1: window 0x70806D6 "Notatnik", root pid 4628` (drugi: `0x5B70308 "Notatnik", root pid 13412`), potem `VERDICT FAIL (1 problems) - [F1] run aborted: F1: the attached window title 'Notatnik' does not name the file of the check (mediastation-osk-foreground-176117413219), so no key is sent`. Odczyt tytułu następuje ok. 0,47 s po `injected OK (start)`. Do Notatnika nie wysłano żadnego klawisza; kontrola posprzątała (Notatnik zamknięty, plik tymczasowy usunięty, brak procesów po przebiegu).
+- Dla porównania `check-native-tracer.ps1` na tym samym kafelku w tej sesji czyta tytuł `mediastation-native-tracer-12ba9df07386.txt — Notatnik` (N2, ok. 0,6 s po OK).
+- Domniemana przyczyna (domysł): F1 czyta tytuł (`Get-WindowTitleText`) zaraz po `appWindowAttached`, zanim Notatnik (WinUI) ustawi tytuł z nazwą pliku, i nie czeka na niego; wymaga krótkiego ponawiania odczytu do nazwy pliku. Nie wynika ze zmiany w `src/` (kolejka, sink, port).
+
+E2E verdict: fail
