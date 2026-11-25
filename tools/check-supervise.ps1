@@ -31,9 +31,9 @@
          W adds `webView2StartFailed`; U adds `mutexUnavailable` and `instanceRejected`).
       8. Netflix (only with -Netflix, otherwise `notApplicable: not requested`): the Netflix profile of the user is copied (read only, robocopy) to
          `<tmp>\data\profiles\supervise-check-netflix`; a `web` tile `supervise-check-netflix` (Edge, cdpPort 9239, nothing of apps.json of the user)
-         is the only one. OK on the tile opens the page of the copy; with `pageHello` the child is killed; the next child adopts the browser:
-         `appWindowAttached` `adopted: true` with the same window and root pid, `adoptionProbed`, `pageSessionReady`, no `appLaunch`, one browser root on
-         the copy. The check does nothing on the page (no playback, no profile choice, no click). No `pageHello` within 60 s, a `limit` screen or a
+         is the only one. OK on the tile opens the page of the copy; with `pageHello` the child is killed; the next child adopts the browser: the
+         browser host logs `appAdopted` (not `appWindowAttached` `adopted: true`, which is the native host's entry) with the same window and root pid,
+         `probeExisting` outcome `adopted`, `adoptionProbed`, `pageSessionReady`, no `appLaunch`, one browser root on the copy. The check does nothing on the page (no playback, no profile choice, no click). No `pageHello` within 60 s, a `limit` screen or a
          login: `notApplicable` with the reason, not a failure. Then the child is closed and the browser of the copy is stopped.
       9. `finally`: the event and the mutex are released, the test task is unregistered, the processes of `<tmp>` (exe under it, or a browser with a
          --user-data-dir under it, and their children) are killed and nothing else, `<tmp>` is removed (best effort; it holds the copy of the profile),
@@ -260,6 +260,29 @@ function Get-RestartRunProblems {
     return $problems.ToArray()
 }
 
+function Get-BrowserAdoptionProblems {
+    # Step 8: the child after a restart adopts the browser of the tile. The browser host (BrowserHost.Probe.cs) logs the adoption as `appAdopted`
+    # {appId, rootPid, hwnd, class} and ends the probe with `probeExisting` {outcome: adopted}; `appWindowAttached` with `adopted: true` is the
+    # native host's entry (run K) and is not evidence of a browser adoption. $First is the `appWindowAttached` entry of the first child (the launch),
+    # $Entries are all entries of the new child. `pageSessionReady` is waited for by the live step, not scored here.
+    param([object]$First, [object[]]$Entries, [string]$AppId)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($null -eq $First -or $null -eq $First.data.hwnd -or $null -eq $First.data.rootPid) { return @('the first child has no appWindowAttached with hwnd and rootPid to compare the adoption with') }
+    $adopted = @($Entries | Where-Object { $_.msg -ceq 'appAdopted' -and [string]$_.data.appId -ceq $AppId })
+    if ($adopted.Count -lt 1) { $problems.Add("no appAdopted of $AppId in the new child (the running browser was not adopted)") }
+    elseif ($null -eq $adopted[0].data.hwnd -or $null -eq $adopted[0].data.rootPid) { $problems.Add('appAdopted has no hwnd or rootPid') }
+    else {
+        if ([int64]$adopted[0].data.hwnd -ne [int64]$First.data.hwnd) { $problems.Add("adopted window $($adopted[0].data.hwnd), expected $($First.data.hwnd)") }
+        if ([int]$adopted[0].data.rootPid -ne [int]$First.data.rootPid) { $problems.Add("adopted rootPid $($adopted[0].data.rootPid), expected $($First.data.rootPid)") }
+    }
+    $probes = @($Entries | Where-Object { $_.msg -ceq 'probeExisting' -and [string]$_.data.appId -ceq $AppId })
+    if ($probes.Count -lt 1) { $problems.Add("no probeExisting of $AppId in the new child") }
+    elseif ([string]$probes[0].data.outcome -cne 'adopted') { $problems.Add("probeExisting outcome '$($probes[0].data.outcome)', expected adopted") }
+    if (@($Entries | Where-Object { $_.msg -ceq 'adoptionProbed' -and [string]$_.data.appId -ceq $AppId }).Count -lt 1) { $problems.Add("no adoptionProbed of $AppId in the new child") }
+    if (@($Entries | Where-Object { $_.msg -ceq 'appLaunch' }).Count -ne 0) { $problems.Add('the new child launched the browser again (appLaunch)') }
+    return $problems.ToArray()
+}
+
 function Get-ShellFailureRunProblems {
     # Run W: the shell fails to start under the supervisor, with no dialog (the live part checks that), and the supervisor restarts the child until it works.
     param([object]$Run, [string]$Version, [DateTimeOffset]$NotBefore, [int]$MaxDelayMs)
@@ -383,6 +406,13 @@ function Invoke-SelfTest {
     function Score-K { param([string[]]$Lines, [DateTimeOffset]$NotBefore = $before) $runs = Get-Runs $Lines; return @(Get-RestartRunProblems -Run $runs[0] -Version $version -NotBefore $NotBefore -AppId $NativeAppId -MaxDelayMs $MaxDelayMs) }
     function Score-W { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-ShellFailureRunProblems -Run $runs[1] -Version $version -NotBefore $before -MaxDelayMs $MaxDelayMs) }
     function Score-U { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-RejectedRunProblems -Run $runs[2] -Version $version -NotBefore $before) }
+    # Run N (the Netflix tile, browser host): the first child's `appWindowAttached` and all entries of the second child go to the scoring of step 8.
+    function Score-N {
+        param([string[]]$Lines)
+        $run = (Get-Runs $Lines)[3]
+        $first = @($run.Children[0].Entries | Where-Object { $_.msg -ceq 'appWindowAttached' -and [string]$_.data.appId -ceq $NetflixAppId })[0]
+        return @(Get-BrowserAdoptionProblems -First $first -Entries $run.Children[1].Entries -AppId $NetflixAppId)
+    }
     function Drop { param([string[]]$Lines, [string]$Needle) return [string[]]@($Lines | Where-Object { $_ -notlike "*$Needle*" }) }
     function MutateLine {
         # Replaces $Old by $New in the lines that contain $Match (one line of the fixture, found by its timestamp or message).
@@ -405,8 +435,8 @@ function Invoke-SelfTest {
     }
 
     $runs = Get-Runs $lines
-    Assert-Case 'fixture: three runs, 4 + 3 + 1 children' ($runs.Count -eq 3 -and $runs[0].Children.Count -eq 4 -and $runs[1].Children.Count -eq 3 -and $runs[2].Children.Count -eq 1) "runs $($runs.Count)"
-    Assert-Case 'fixture: the supervisor stops are its own' ($null -ne $runs[0].Stop -and $null -ne $runs[1].Stop -and $null -ne $runs[2].Stop -and $null -eq $runs[0].Children[0].Stop -and $null -ne $runs[0].Children[3].Stop)
+    Assert-Case 'fixture: four runs, 4 + 3 + 1 + 2 children' ($runs.Count -eq 4 -and $runs[0].Children.Count -eq 4 -and $runs[1].Children.Count -eq 3 -and $runs[2].Children.Count -eq 1 -and $runs[3].Children.Count -eq 2) "runs $($runs.Count)"
+    Assert-Case 'fixture: the supervisor stops are its own' ($null -ne $runs[0].Stop -and $null -ne $runs[1].Stop -and $null -ne $runs[2].Stop -and $null -ne $runs[3].Stop -and $null -eq $runs[0].Children[0].Stop -and $null -ne $runs[0].Children[3].Stop)
     Assert-Case 'run K fixture has no problems' ((Score-K $lines).Count -eq 0) ((Score-K $lines) -join ' | ')
     Assert-Case 'run W fixture has no problems' ((Score-W $lines).Count -eq 0) ((Score-W $lines) -join ' | ')
     Assert-Case 'run U fixture has no problems' ((Score-U $lines).Count -eq 0) ((Score-U $lines) -join ' | ')
@@ -438,6 +468,22 @@ function Invoke-SelfTest {
     Assert-One 'U: no instanceRejected' (Score-U (Drop $lines 'instanceRejected')) 'instanceRejected'
     Assert-One 'U: no mutexUnavailable' (Score-U (Drop $lines 'mutexUnavailable')) 'mutexUnavailable'
     Assert-Case 'U: the list of warnings passes the fixture' (@(Get-LevelProblems -Run $runs[2] -Allowed @('mutexUnavailable', 'instanceRejected')).Count -eq 0)
+
+    # Run N: the browser host adopts after a restart (step 8). It logs `appAdopted`, never `appWindowAttached` with `adopted: true`.
+    Assert-Case 'run N fixture has no problems' ((Score-N $lines).Count -eq 0) ((Score-N $lines) -join ' | ')
+    Assert-Case 'N: the fixture shape (one failure, a clean end) passes the shared scorers' ((@(Get-FailureSequenceProblems -Run $runs[3] -ExitCode -1 -MaxDelayMs $MaxDelayMs).Count + @(Get-ClosingProblems -Run $runs[3] -ExitCode 0).Count) -eq 0) ((@(Get-FailureSequenceProblems -Run $runs[3] -ExitCode -1 -MaxDelayMs $MaxDelayMs) + @(Get-ClosingProblems -Run $runs[3] -ExitCode 0)) -join ' | ')
+    Assert-One 'N: no appAdopted in the new child' (Score-N (Drop $lines '"msg":"appAdopted"')) 'no appAdopted'
+    Assert-One 'N: the native wording (appWindowAttached adopted true) is not accepted' (Score-N (MutateLine $lines '12:15:23.400Z' '"msg":"appAdopted","data":{"appId":"supervise-check-netflix","rootPid":16708,"hwnd":16450018,"class":"Chrome_WidgetWin_1"}' '"msg":"appWindowAttached","data":{"appId":"supervise-check-netflix","hwnd":16450018,"class":"Chrome_WidgetWin_1","rootPid":16708,"adopted":true}')) 'no appAdopted'
+    Assert-One 'N: another window after a restart' (Score-N (MutateLine $lines '12:15:23.400Z' '"hwnd":16450018' '"hwnd":999')) 'adopted window'
+    Assert-One 'N: another process after a restart' (Score-N (MutateLine $lines '12:15:23.400Z' '"rootPid":16708' '"rootPid":16709')) 'adopted rootPid'
+    Assert-One 'N: the probe found nothing to adopt' (Score-N (MutateLine $lines '12:15:23.450Z' '"outcome":"adopted"' '"outcome":"noWindow"')) "outcome 'noWindow'"
+    Assert-One 'N: no probeExisting' (Score-N (Drop $lines '"msg":"probeExisting"')) 'no probeExisting'
+    Assert-One 'N: no adoptionProbed' (Score-N (Drop $lines '"msg":"adoptionProbed"')) 'no adoptionProbed'
+    Assert-One 'N: an adoptionProbed of another app does not count' (Score-N (MutateLine $lines '"msg":"adoptionProbed"' '"appId":"supervise-check-netflix"' '"appId":"other"')) 'no adoptionProbed'
+    Assert-One 'N: the first child has no appWindowAttached to compare with' (Score-N (Drop $lines '12:15:09.000Z')) 'no appWindowAttached'
+    Assert-One 'N: appAdopted without hwnd and rootPid' (Score-N (MutateLine $lines '12:15:23.400Z' '"rootPid":16708,"hwnd":16450018,' '')) 'no hwnd or rootPid'
+    Assert-One 'N: the restarted child launched the browser again' (Score-N (InsertAfter $lines '12:15:23.000Z' '{"ts":"2026-11-25T12:15:23.100Z","level":"info","src":"browser","msg":"appLaunch","data":{"appId":"supervise-check-netflix","pid":1}}')) 'appLaunch'
+    Assert-Case 'N: the list of warnings passes the fixture' (@(Get-LevelProblems -Run $runs[3] -Allowed @('supervisorChildExited', 'appIconMissing')).Count -eq 0)
 
     # Sampling, dialogs, log growth, preflight.
     $good = @(1..5 | ForEach-Object { [pscustomobject]@{ Children = ($_ % 2); StandIns = 1; PAlive = $true } })
@@ -561,9 +607,10 @@ function Get-SEntries {
 }
 
 function Get-ChildEntries {
-    param([int]$ChildPid, [string]$Msg)
+    # All entries of the child when $Msg is empty.
+    param([int]$ChildPid, [string]$Msg = '')
     foreach ($run in @(Split-SupervisorRuns -Entries (Read-CheckLog))) {
-        foreach ($child in @($run.Children)) { if ($child.Pid -eq $ChildPid) { return @($child.Entries | Where-Object { $_.msg -ceq $Msg }) } }
+        foreach ($child in @($run.Children)) { if ($child.Pid -eq $ChildPid) { return @($child.Entries | Where-Object { $Msg.Length -eq 0 -or $_.msg -ceq $Msg }) } }
     }
     return @()
 }
@@ -941,15 +988,10 @@ try {
                             $c2 = [int]@(Get-SEntries -SupervisorPid $sPidN -Msg 'superviseChildStarted')[-1].data.pid
                             if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the new child' -Condition { @(Get-ChildEntries -ChildPid $c2 -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the new child within 60 s') }
                             if (-not (Wait-For -Seconds 60 -What 'pageSessionReady of the new child' -Condition { @(Get-ChildEntries -ChildPid $c2 -Msg 'pageSessionReady').Count -ge 1 })) { $found.Add('no pageSessionReady of the new child within 60 s (the adopted page did not answer)') }
-                            $adopted = @(Get-ChildEntries -ChildPid $c2 -Msg 'appWindowAttached' | Where-Object { [string]$_.data.appId -ceq $NetflixAppId }) | Select-Object -First 1
-                            if ($null -eq $adopted) { $found.Add('no appWindowAttached of the Netflix tile in the new child') }
-                            else {
-                                if ($adopted.data.adopted -ne $true) { $found.Add("appWindowAttached adopted '$($adopted.data.adopted)', expected true") }
-                                if ([int64]$adopted.data.hwnd -ne [int64]$first.data.hwnd) { $found.Add("adopted window $($adopted.data.hwnd), expected $($first.data.hwnd)") }
-                                if ([int]$adopted.data.rootPid -ne [int]$first.data.rootPid) { $found.Add("adopted rootPid $($adopted.data.rootPid), expected $($first.data.rootPid)") }
-                            }
-                            if (@(Get-ChildEntries -ChildPid $c2 -Msg 'adoptionProbed').Count -lt 1) { $found.Add('no adoptionProbed entry of the new child') }
-                            if (@(Get-ChildEntries -ChildPid $c2 -Msg 'appLaunch').Count -ne 0) { $found.Add('the new child launched the browser again (appLaunch)') }
+                            # `probeExisting` and `adoptionProbed` are logged by tasks of the probe, so they can lag behind `pageSessionReady`: wait for them before the entries are read once.
+                            [void](Wait-For -Seconds 15 -What 'appAdopted, probeExisting and adoptionProbed of the new child' -Condition { @(Get-ChildEntries -ChildPid $c2 | Where-Object { $_.msg -ceq 'appAdopted' -or $_.msg -ceq 'probeExisting' -or $_.msg -ceq 'adoptionProbed' }).Count -ge 3 })
+                            # The browser host logs a restart's adoption as `appAdopted`, not as `appWindowAttached` with `adopted: true` (the native host's entry).
+                            foreach ($problem in (Get-BrowserAdoptionProblems -First $first -Entries @(Get-ChildEntries -ChildPid $c2) -AppId $NetflixAppId)) { $found.Add($problem) }
                             $roots = @(Get-ProcessesUnder -Folder $dataRoot | Where-Object { [string]$_.Name -ieq 'msedge.exe' -and ([string]$_.CommandLine) -notmatch '--type=' })
                             if ($roots.Count -ne 1) { $found.Add("$($roots.Count) browser roots on the copied profile, expected 1") }
                             Close-ShellWindow -ChildPid $c2

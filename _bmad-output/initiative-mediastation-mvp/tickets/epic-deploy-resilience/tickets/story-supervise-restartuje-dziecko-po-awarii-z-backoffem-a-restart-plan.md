@@ -3,7 +3,7 @@ title: '--supervise restartuje dziecko po awarii z backoffem, a restart wraca na
 type: 'feature'
 ticket: 2
 created: '2026-11-25'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '14218eb66472de4ad76b3d1f45ce5c0d8fd46135'
 route: 'full'
 route_source: 'pinned'
@@ -133,6 +133,13 @@ Decyzje i odstępstwa (2026-11-25 (auto), etap dev):
 
 Wyniki weryfikacji (szczegóły w `## Auto Run Result`): `dotnet test MediaStation.slnx` 4358 zaliczone, 0 błędów, 1 pominięty (opt-in DW-301); `-SelfTest` obu kontroli exit 0 w obu edycjach; `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu edycjach. Kontrole na żywo należą do etapu E2E.
 
+Dev #2 (2026-11-25, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series) — poprawka po porażce E2E (podejście 1, krok 8 `check-supervise.ps1 -Netflix`):
+- Przyczyna: asercja kroku 8 szukała `appWindowAttached {adopted: true}` (wpis hosta natywnego), a host przeglądarkowy loguje adopcję jako `appAdopted {appId, rootPid, hwnd, class}` (`BrowserHost.Probe.cs:130-136`) i kończy sondę wpisem `probeExisting {appId, outcome}` (l. 150-160). Produkt był poprawny (log E2E: ten sam `hwnd`/`rootPid`, `probeExisting adopted`, `pageSessionReady`, brak `appLaunch`); błąd był w kontroli.
+- Poprawka (tylko `tools/check-supervise.ps1` i fixture, kod produktu bez zmian): czysta funkcja `Get-BrowserAdoptionProblems` (używana przez krok 8 i selftest) wymaga `appAdopted` kafelka z `hwnd`/`rootPid` pierwszego dziecka, `probeExisting` z `outcome` `adopted`, `adoptionProbed` kafelka i braku `appLaunch`; wpis natywny `appWindowAttached {adopted: true}` nie jest dowodem adopcji przeglądarki (przypadek selftestu). Krok czeka do 15 s na trzy wpisy sondy przed jednorazowym odczytem. `Get-ChildEntries` bez `-Msg` zwraca wszystkie wpisy dziecka. Bieg K (host natywny) bez zmian: `appWindowAttached {adopted: true}`.
+- Fixture: nowy bieg N (dwa dzieci, jedna awaria, kafelek Netflixa, `appAdopted` po restarcie) i 14 przypadków selftestu (`run N fixture`, kształt biegu, brak `appAdopted`, wpis natywny nie wystarcza, inne okno, inny proces, `probeExisting` bez adopcji lub brak, brak `adoptionProbed`, `adoptionProbed` innej aplikacji, `appLaunch`, brak `appWindowAttached` pierwszego dziecka, `appAdopted` bez `hwnd`/`rootPid`, lista ostrzeżeń).
+- Weryfikacja: `check-supervise.ps1 -SelfTest` 65 przypadków i `check-install.ps1 -SelfTest` 44 przypadki, exit 0 w Windows PowerShell 5.1 i w pwsh 7; `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu edycjach; `dotnet test MediaStation.slnx` (przed poprawką skryptu, kod produktu nietknięty): 4359 testów, 4358 zaliczone, 0 błędów, 1 pominięty (opt-in DW-301). Kontroli na żywo nie uruchomiono (robi to etap E2E, podejście 2).
+- Przegląd: cztery soczewki na delcie poprawki (zakres uzasadniony w `## Review Triage Log`): 18 uwag, 4 poprawione (null `$First`, filtr `appId` w `adoptionProbed`, czekanie na wpisy sondy, brakujące przypadki negatywne), 14 odrzuconych z powodami; `followup_review_recommended: false`.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -168,6 +175,29 @@ Wyniki weryfikacji (szczegóły w `## Auto Run Result`): `dotnet test MediaStati
   - `[low]` `[patch]` Intent: the wiring `CompositionRoot` → `ShellWindow` (`supervised`) is proved only by run W live — `CompositionRootStartupOrderTests` now pins that the variable name and the parser feed the constructor.
   - `[low]` `[reject]` Intent: `InstallInvalid` before the log is proved by source order and run I — the same as the "other" row of the verification-gap lens.
   - `[low]` `[reject]` Intent: the environment variable is a mechanism chosen by the diff — it is the plan's decision (Design Notes, 2026-11-25 (auto)): the launcher takes no arguments, and AD-17 forbids the variable only as a source of the data root.
+
+### 2026-11-25 — Review pass (dev #2, poprawka kroku 8; diff = zmiana względem HEAD `83fd847`, nie względem `baseline_revision`)
+- verdicts: 18 findings — high 0, medium 0, low 13, false 5, maybe-false 0 (4 patched, 14 rejected, 0 deferred)
+- Zakres: soczewki widziały tylko deltę poprawki (`tools/check-supervise.ps1`, fixture), bo reszta ticketu przeszła przegląd powyżej, a ten przegląd nie zmienia kodu produktu (decyzja (auto), dev #2).
+- findings:
+  - `[false]` `[reject]` Blind: pola `appAdopted`/`probeExisting` sprawdzane tylko względem fixture napisanego razem ze skryptem — `BrowserHost.Probe.cs:130-136` loguje `appAdopted {appId, rootPid, hwnd, class}`, l. 150-160 `probeExisting {appId, outcome, rootPid}`, a log E2E z podejścia 1 (sekcja `## E2E checks`) ma te same pola; fixture jest ich kopią.
+  - `[low]` `[reject]` Blind: oceniany tylko pierwszy `appAdopted`/`probeExisting` (kontrakt „dowolny/ostatni”) — sonda loguje po jednym wpisie na start dziecka, drugiego nie ma skąd wziąć; strażnik dodałby gałąź bez przypadku, który zachodzi.
+  - `[low]` `[patch]` Blind: `$First` bez strażnika null (komunikat „expected 0”) — `Get-BrowserAdoptionProblems` zwraca własny problem, gdy brak `appWindowAttached` pierwszego dziecka albo `hwnd`/`rootPid`; przypadek selftestu „N: the first child has no appWindowAttached”.
+  - `[low]` `[patch]` Blind: brak przypadków negatywnych (inny `appId`, brak `hwnd`/`rootPid`) — dodane: „adoptionProbed of another app does not count”, „appAdopted without hwnd and rootPid”, brak `appWindowAttached` pierwszego dziecka; brak `Children[1]` w fixture odrzucony (fixture jest stały).
+  - `[low]` `[reject]` Blind: `class` i `probeExisting.rootPid` nieoceniane — pole `class` nie niesie dowodu adopcji (okno i korzeń to `hwnd`/`rootPid`).
+  - `[low]` `[reject]` Blind: kolejność `appAdopted`/`probeExisting` względem `pageSessionReady` nie jest sprawdzana — kolejność nie jest wymaganiem ticketu; liczy się obecność wpisów, a `pageSessionReady` ma własne czekanie.
+  - `[low]` `[reject]` Blind: kaskada problemów, gdy czekanie na `snapshotPublished`/`pageSessionReady` zawiedzie — dodatkowe „no appAdopted” to właśnie przyczyna (strona nie odpowiada, bo nie zaadoptowano); ucięcie punktacji ukryłoby ją.
+  - `[low]` `[reject]` Blind: długa linia nagłówka kroku 8 i brak notatki o liczbie biegów fixture — kosmetyka; liczba biegów jest przypięta przypadkiem „fixture: four runs”.
+  - `[low]` `[reject]` Edge: tylko `[0]` z `appAdopted`/`probeExisting` — jak drugi wiersz Blind.
+  - `[low]` `[patch]` Edge: `adoptionProbed` bez filtra `appId` — filtr `-ceq $AppId` w funkcji, przypadek selftestu „an adoptionProbed of another app does not count”.
+  - `[low]` `[patch]` Edge: odczyt wpisów raz po `pageSessionReady` może wyprzedzić `probeExisting`/`adoptionProbed` (zadania sondy) — przed odczytem krok czeka do 15 s na trzy wpisy (`appAdopted`, `probeExisting`, `adoptionProbed`); brak wpisu po czekaniu daje precyzyjny problem funkcji.
+  - `[low]` `[reject]` Edge: kaskada przy timeoucie `pageSessionReady` — jak Blind (kaskada).
+  - `[low]` `[reject]` Edge: `Score-N` rzuca przy braku drugiego dziecka — fixture jest stały i ma dwoje dzieci; przypadek „fixture: four runs, 4 + 3 + 1 + 2 children” to przypina.
+  - `[false]` `[reject]` Edge (claim): `adoptionProbed` i `pageSessionReady` mają być „tej aplikacji” — `adoptionProbed` ma teraz filtr; `pageSessionReady` bez filtra wystarcza, bo config kontroli ma jeden kafelek (`supervise-check-netflix`), więc wpis innej aplikacji nie może wystąpić.
+  - `[low]` `[reject]` Verification gap: `Get-ChildEntries` z pustym `-Msg` nie jest w selftescie — funkcja czyta żywy log (`Read-CheckLog`, zdefiniowany po wyjściu selftestu), więc pokrycie wymaga refaktoru wstrzykiwania; ścieżkę ćwiczy sam etap E2E (krok 8).
+  - `[false]` `[reject]` Verification gap, other: fixture zgodny z produktem — potwierdzone (l. 130-136, 150-160 i `BrowserHostTests.Probe.cs:55-66`), brak uwag.
+  - `[false]` `[reject]` Intent: skutek rozbieżności „fixture pisany razem ze skryptem” — jak pierwszy wiersz (pola potwierdzone w źródle i w logu E2E).
+  - `[false]` `[reject]` Intent: asercja `probeExisting {outcome: adopted}` wykracza poza listę intencji — wpis jest jedynym podsumowaniem sondy w kodzie; zaostrza kontrolę, nie osłabia (intencja: adopcja, nie `appLaunch`).
 
 ## Design Notes
 
@@ -238,6 +268,20 @@ Status: built (route `full`, review `thorough`, jedno przejście).
 - Nie uruchomiono: kontroli na żywo (`check-install.ps1`, `check-supervise.ps1 -Netflix`) i budowy stand-inu: to etap E2E (`fp-e2e`). Prawdziwy Moonlight po restarcie i restart Windows: not applicable w budowie, do zbiorczego odbioru użytkownika na UM760.
 
 **Ryzyka resztkowe.** (1) Skrypt `check-supervise.ps1` nie biegł na żywo: sposób wskazania kafelka (`Send-ShellTileKey` Enter na jedynym kafelku), pomiar procesu rodzica stand-inu po `Stop-Process` bez drzewa i rzeczywiste logi `appWindowAttached` po restarcie potwierdzi dopiero E2E. (2) Trwała awaria (np. brak WebView2) restartuje się co 30 s bez końca do wpisu 12 (rollback); pod supervisorem nie ma wtedy okna z powodem, tylko `webView2StartFailed` w logu. (3) `mutexAbandoned` po zabiciu dziecka może nie wystąpić; kontrola go nie wymaga.
+
+### Etap dev #2 (2026-11-25, ran on UM760)
+
+Status: built (poprawka po `E2E verdict: fail`, podejście 1; route `full`, jedno przejście przeglądu na delcie).
+
+**Zmiana.** Krok 8 `check-supervise.ps1 -Netflix` ocenia adopcję przeglądarki po restarcie wpisem hosta przeglądarkowego (`appAdopted`, `probeExisting` `adopted`, `adoptionProbed`, brak `appLaunch`, ten sam `hwnd`/`rootPid`), nie wpisem hosta natywnego; funkcja `Get-BrowserAdoptionProblems`, fixture z biegiem N i przypadki selftestu. Kod produktu bez zmian (zachowanie było poprawne).
+
+**Pliki.** `tools/check-supervise.ps1` (funkcja, krok 8, `Get-ChildEntries`, nagłówek, selftest), `tools/fixtures/check-supervise.fixture.jsonl` (bieg N), ten plan.
+
+**Przegląd.** 18 uwag (high 0, medium 0, low 13, false 5): 4 poprawione, 14 odrzuconych z powodami w `## Review Triage Log`; odroczone: 0. `followup_review_recommended: false` (żaden patch `high`, żaden `medium`).
+
+**Weryfikacja (ran on UM760, 2026-11-25).** `check-supervise.ps1 -SelfTest` 65 przypadków i `check-install.ps1 -SelfTest` 44, exit 0 w 5.1 i pwsh 7; `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu edycjach; `dotnet test MediaStation.slnx` 4358 zaliczone, 0 błędów, 1 pominięty. Nie uruchomiono: kontroli na żywo (etap E2E, podejście 2).
+
+**Ryzyka resztkowe.** (1) `Get-ChildEntries` z pustym `-Msg` i czekanie na wpisy sondy ćwiczy dopiero bieg na żywo (selftest nie ma dostępu do `Read-CheckLog`). (2) Reszta ryzyk z etapu dev #1 bez zmian.
 
 ## E2E checks
 
