@@ -3,7 +3,7 @@ title: '--smoke zgłasza CdpUnavailable, PortInUse i ProfileInUse osobnymi kodam
 type: 'feature'
 ticket: 8
 created: '2026-11-25'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '93221f018658bda52a82258bfa4c8d52c42b598d'
 route: 'full'
 route_source: 'pinned'
@@ -230,3 +230,35 @@ Status: built. Wywołanie `11.8 full`.
 - Nie uruchomiono (etap E2E, osobna sesja): `tools/check-smoke.ps1 -Publish` na żywo (trzy żywe przypadki kodów, przebiegi grające na kopii profilu). Kod kroków żywych jest sprawdzony tylko parsowaniem i samotestem.
 
 **Ryzyka.** (1) Kontrola kopiuje profil Netflixa użytkownika do `%TEMP%`; po twardym zabiciu skryptu kopia ciasteczek zostaje, dopóki ktoś nie usunie `ms-check-smoke-*`. (2) Żywe przypadki 12-14 i nowy przebieg w data root nie były jeszcze uruchomione: pierwszy żywy bieg może ujawnić błąd skryptu (np. tile bez ikon: `appIconMissing` jest dozwolonym warn). (3) Czy Netflix koduje pasy w obrazie, nadal niezmierzone (DW-121 zamknięty regułą „wysokość albo szerokość”).
+
+## E2E checks
+
+### Attempt 1
+
+Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), sprawdzone 2026-11-25. HEAD: `df62064d94ad2c6ef5919542e094e25b00c5fe31`. Czas: 2026-11-25 23:13–23:14 (czas lokalny). Sesja E2E 11.8.
+
+Polecenie: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish` (exit: VERDICT FAIL, 72 problemów). Dowody: `%LOCALAPPDATA%\MediaStation\logs\smoke-evidence-20261125-231332` (`steps.jsonl`, `run-*.jsonl`); wyjście skryptu w `%TEMP%\e2e118\out.txt`. Skrypt nie dotknął profilu ani configu użytkownika: `<tmp>` (`ms-check-smoke-20261125-231332-20036`) po przebiegu nie istnieje, żaden proces `MediaStation` nie został, `git status` czysty.
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Publikacja Release z HEAD, `contracts`, build web | krok `-Publish` | pass | wyjście skryptu, kopia do `<tmp>\app\current` |
+| Krok 1: `--smoke " "` i `"a b"` | kod 2 | pass | `run-bad-space.jsonl`, `run-bad-inner-space.jsonl` |
+| Krok 2: nieznana aplikacja i `moonlight-pc` | kod 8, `unknownApp` / `notWebApp` | fail | kod 6, `configInvalid` |
+| Krok „error code 13 portInUse” | listener na `cdpPort`, `--smoke netflix` | fail | kod 6, brak `browserStartFailed` |
+| Krok „error code 14 profileInUse” | Edge kontroli na profilu, `--smoke netflix` | fail | kod 6, brak `browserStartFailed`; dodatkowo lista procesów profilu zmieniła się |
+| Krok „error code 12 cdpUnavailable” | `Local State` z wyłączonym CDP | fail | kod 6, brak `appLaunch` i `cdpUnavailable` |
+| Krok 4: druga instancja (`instanceRejected`, kod 3) i `"a b"` (kod 2) | przy żywej instancji kontroli | pass | `run-bad-with-instance.jsonl`, `run-instance-held.jsonl` |
+| Przebiegi grające 1 i 2 na kopii profilu | `--smoke netflix` x2 | fail | kod 6, `configInvalid`, 0 `appLaunch` |
+| Higiena: hash `config\` użytkownika, log użytkownika, `<tmp>` usunięty | koniec skryptu | pass | żaden z tych punktów nie jest na liście problemów |
+| Gałąź `browserVersionMismatch` i tytuł panoramiczny na żywo | — | not-applicable | nie występują na żywo (plan, `Verification`); pokrycie testami jednostkowymi `SmokeFlowTests.Resilience` |
+
+**Fail (wszystkie kroki 2, 3 i 5 z jednej przyczyny).**
+- Oczekiwano: `MediaStation.exe --smoke ...` w data root kontroli czyta config kontroli, a kody wyjścia to 8, 13, 14, 12 i 0.
+- Zaobserwowano: każdy proces `--smoke` z configiem kontroli kończy się kodem 6 (`configInvalid`). Log: `configError {"file":"apps.json","path":"$.apps[0].cdpPort","reason":"port 9243 poza zakresem 9220–9239"}`, potem `smokeReport {"failure":"configInvalid","exitCode":6,"steps":[]}`.
+- Przyczyna (pewna z logu): domyślne `-CdpPort 9243` w `tools/check-smoke.ps1` leży poza zakresem, który waliduje `ConfigValidation` (`CdpPortMin = 9220`, `CdpPortMax = 9239`, AD-11). Config kontroli jest odrzucany jeszcze przed startem przeglądarki, więc żaden z trzech żywych przypadków kodów ani przebieg grający nie dochodzi do kodu, który testuje ticket.
+- Przyczyna (przypuszczenie): brak testu, który waliduje config kontroli przez `ConfigValidation`; `-SelfTest` nie startuje aplikacji. Zmiana domyślnego `-CdpPort` na wolny port z 9220–9239 spoza `apps.json` użytkownika (tam `Get-UserCdpPorts`) wymaga też, by `<CdpPort>+1` dla przypadku 14 (Edge kontroli, bez walidacji configu) był wolny; port +1 poza zakresem jest dla `Start-CheckBrowser` dopuszczalny, ale zakres 9220–9239 ma tylko 20 portów, więc trzeba wybrać parę wolną od portów użytkownika.
+- Zmiana listy porównania procesów w przypadku 14 (`the processes on ... changed`) to prawdopodobnie skutek uboczny: kontrola zabiła Edge kontroli po kodzie 6, zanim porównała listy. Do potwierdzenia po poprawce.
+
+Nie sprawdzone w tym przebiegu (przez przyczynę powyżej): trzy żywe kody 12/13/14 na prawdziwym `MediaStation.exe`, pełny przebieg grający, `maxHeight`/`maxWidth` i wersje przeglądarki w `steps.jsonl`.
+
+E2E verdict: fail
