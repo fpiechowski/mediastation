@@ -3,16 +3,16 @@ title: 'Audio przez kafelki: po przełączeniu Netflix ↔ Moonlight słychać t
 type: 'feature'
 ticket: '11'
 created: '2026-11-25'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: 'e19989f25b67ab8cdcdd4d04f706bfd20bcef580'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: [oversized]
 deferred: []
@@ -110,9 +110,69 @@ Maszyna planu: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Serie
 
 ## Implementation Notes
 
+Dev 10.11, 2026-11-25, UM760 (MEDIASTATION, F7BSI, EliteMini Series). Bez przebiegu na żywo: etap E2E robi go sam (polecenie briefu).
+
+**Pliki.**
+- [tools/audio-probe/audio-probe.csproj](../../../../../tools/audio-probe/audio-probe.csproj), [Program.cs](../../../../../tools/audio-probe/Program.cs) (nowe): `sessions [--roots]`, `tone [--seconds]`, `spawn-tone --parent`. Odczyt przez COM na wątku MTA, `muted` = flaga albo wszystkie kanały 0 (kanały czytane zawsze, flaga tylko gdy sesja odpowiada na `ISimpleAudioVolume`; sesja bez kanałów nie jest wyciszona). Ton przez `PlaySound(SND_MEMORY|SND_ASYNC|SND_LOOP)`.
+- [tools/sdl-app-standin/Program.cs](../../../../../tools/sdl-app-standin/Program.cs): `SDL_APP_STANDIN_TONE` w trybie `stream` startuje `audio-probe tone --seconds 3600` jako dziecko w obiekcie zadania `KILL_ON_JOB_CLOSE`, zdarzenie `tone {pid}` (albo `toneFailed {reason}`). Bez zmiennej bez zmian.
+- [tools/samples/page/drivers/audio-tone-sample/manifest.json](../../../../../tools/samples/page/drivers/audio-tone-sample/manifest.json) (nowy).
+- [tools/check-audio-tiles.ps1](../../../../../tools/check-audio-tiles.ps1) (nowy), [tools/check-checks-module.ps1](../../../../../tools/check-checks-module.ps1) (kontrola na trzech listach).
+
+**Decyzje przy implementacji (auto), 2026-11-25.**
+- `audioSessionMuted` dla nowej sesji w tle jest wymagane, chyba że sesja po raz pierwszy była widziana już wyciszona (pamięć wyciszenia Windows albo wyciszenie przed pierwszym odczytem); produkt loguje je tylko, gdy sam zmienia stan (`AudioRouterEngine.cs:372`), więc samo wymaganie dałoby fałszywą porażkę.
+- Przebieg 1 przerwany powodem n/a Netflixa zostawia swoje problemy, a przebieg z kafelkiem `audio-tone-check` liczy przełączenia od zera (≥ 8 w tym przebiegu).
+- Wznowienie po powrocie (OK na wstrzymanym `/watch`) jest po ocenie przełączenia, nie w nim; brak postępu w 10 s to problem (chyba że strona pokazuje `limit`/logowanie).
+- Tylko `Wait-GateOrBrowse`, `Wait-Browse`, `Wait-PageScreen`, `Stop-IfBlocked`, `Invoke-ProbeCommand`, `Copy-Profile`, `Remove-TestProfile`, `Start-Run` z `check-netflix-dpad/helpers.ps1`; przejście na `/watch` przez `Page.navigate` bez rejestratora (`Open-Address` czyta rejestrator i `Assert-PageSilent`, których ta kontrola nie potrzebuje), stan wideo własnym wyrażeniem (`paused`, `currentTime`, `readyState`).
+
+**Weryfikacja na UM760 (dev, bez aplikacji i bez konta).**
+- `dotnet build` 0 ostrzeżeń, 0 błędów; `dotnet test`: 4197 testów, 0 niepowodzeń, 1 pominięty (`Dw301_burst_measurement_opt_in`, opt-in); test Notepada przeszedł, DW-301 nie wystąpił.
+- `dotnet build tools/audio-probe/audio-probe.csproj -c Release` i `tools/sdl-app-standin/sdl-app-standin.csproj -c Release`: po 0 ostrzeżeń, 0 błędów.
+- AC 2: `audio-probe spawn-tone --parent $PID --seconds 6` dał `{"pid":15304}`; `Win32_Process` pokazał `ParentProcessId` = pid powłoki (16484); `audio-probe sessions --roots 16484` dał `defaultRenderDevice:true` i sesję `pid 15304 root 16484 state active muted:false method channel` (build 26300: `muteFlag` null, kanały `[1,1]`). `spawn-tone --parent 99999999` dał `{"error":"OpenProcess(99999999) failed: 87 ..."}` i kod 1.
+- `check-audio-tiles.ps1 -SelfTest`: 56 przypadków, exit 0 w Windows PowerShell 5.1 i w pwsh 7.7.
+- `check-checks-module.ps1` i `check-run-entries.ps1`: exit 0 w obu edycjach.
+
+**Audyt macierzy.** Wiersze zapisane w funkcjach czystych i pokryte przypadkami `-SelfTest`, które przeszły: przełączenie na aplikację, Home, nowa sesja w tle i na pierwszym planie, zamknięcie MediaStation. Wiersze, których dowodem jest tylko przebieg na żywo (E2E): start procesu tonu odmówiony (kod narzędzia sprawdzony ręcznie wyżej, mapowanie na problem w skrypcie), host nieosiągalny, brak grającej sesji Netflixa, Netflix nie wznawia się po OK, brak urządzenia audio, blokada albo działający MediaStation.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-25 — Review pass
+- verdicts: 33 findings — high 0, medium 4, low 29, false 0, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind 1: powody „own audio sessions not applicable” nie wpływają na werdykt — to jest zapisane w planie (macierz i zadanie: wiersz `info:`), a asercje nowych sesji i tak biegną na procesach tonu pod każdym drzewem; zmiana semantyki werdyktu to edycja planu.
+  - `[low]` `[reject]` Blind 2: sesja bez obu interfejsów wygląda na niewyciszoną — na buildzie 26300 sesje odpowiadają na `IChannelAudioVolume` (zmierzone, AC 2); skutek to głośna fałszywa porażka, nie cicha, i nieprawdopodobna.
+  - `[medium]` `[patch]` Blind 3 + Edge 2: jedna znikająca sesja kończy cały odczyt błędem — `tools/audio-probe/Program.cs`: odczyt każdej sesji w `try/catch (COMException)`, sesja pomijana.
+  - `[low]` `[patch]` Blind 4: nieaktualne komentarze „five scripts” w `tools/check-checks-module.ps1` — komentarze poprawione.
+  - `[low]` `[patch]` Blind 5 + Edge 1: `StartTone` stand-ina może go przewrócić albo zostawić dziecko poza zadaniem — `try/catch` wokół (zdarzenie `toneFailed`), sprawdzenie `CreateJobObjectW`, zabicie dziecka, gdy przypisanie do zadania zawiedzie; sprawdzone na żywo: dziecko ginie z procesem stand-ina.
+  - `[low]` `[reject]` Blind 6: słaby pomiar czasu nowej sesji (opóźnienie startu procesów, pierwszy odczyt już wyciszony) — próg 2 s i pomiar od pojawienia się są decyzją planu (Design Notes); dopisane tylko dwa wzmocnienia (patrz Edge 4 i 5).
+  - `[low]` `[patch]` Blind 7: stan przebiegu 1 przecieka do drugiego (`ownSeen`, `launchedApps`) — zerowane na początku każdego przebiegu; statystyki czasów zostają łączne (opisane w podsumowaniu).
+  - `[low]` `[reject]` Blind 8: strumień po stronie hosta po zamknięciu klienta — Zamknij przez `quit` (6, 13; DW-309) wyłączone z tego wpisu w planie („Never”).
+  - `[low]` `[reject]` Blind 9: narzędzie C# bez testu — kontrola buduje je w każdym przebiegu, a polecenia sprawdzone ręcznie (AC 2); test projektu to więcej, niż wymaga plan.
+  - `[low]` `[reject]` Blind 10: `--seconds abc` wraca do domyślnych — narzędzie wewnętrzne, nikt tak go nie woła.
+  - `[medium]` `[patch]` Blind 11 + Edge 7: strona z tonem bez sieci kończyła się problemem, a przebieg tonu n/a podawał „stand-in assertions passed” bez asercji — brak sesji w 15 s to teraz `Stop-NotApplicable`, a przebieg tonu n/a kończy się `VERDICT could not run` (exit 2); `SDL_APP_STANDIN_TONE` czyszczone na początku każdego przebiegu.
+  - `[low]` `[patch]` Edge 3: pusty wynik sondy dawał miks bez sesji i pustą zgodność — `Get-Mixer` rzuca przy pustym wyniku (puste drzewo bez sesji pozostaje dozwolone: wstrzymany Netflix; sesje nowych tonów są sprawdzane po `pid`).
+  - `[low]` `[patch]` Edge 4: nowa sesja na pierwszym planie sprawdzana tylko do pierwszego odczytu zgodnego — po zgodności kolejny odczyt po 1,5 s (przejście skanu), wyciszenie w tym czasie to porażka.
+  - `[low]` `[patch]` Edge 5: wpis `audioSessionMuted` może trafić do logu chwilę po wyciszeniu — czekanie do 1,5 s na wpis, zanim brak będzie porażką.
+  - `[medium]` `[patch]` Edge 6: powrót przez OK mógłby uruchomić aplikację od nowa (nowy `rootPid`) bez śladu — drugi `appLaunch` tej samej aplikacji w przebiegu to problem.
+  - `[low]` `[patch]` Edge 9: `AllowedApps` zawsze zawiera obie aplikacje, więc ponowny `appLaunch` drugiej nie byłby zgłoszony — ta sama przyczyna i ta sama poprawka co Edge 6 (reguła „drugi `appLaunch` tej samej aplikacji”).
+  - `[low]` `[patch]` Edge 8 (wymuszone zamknięcie): MediaStation zabity po 8 s nie odcisza drzew — problem z nazwą wpisów miksera do sprawdzenia (Windows pamięta wyciszenie aplikacji).
+  - `[low]` `[patch]` Edge 10 + Edge 11 (twierdzenie): wznowienie po OK sprawdzało tylko `paused=false` — dochodzi `Test-VideoTimeGrows` (5 s).
+  - `[low]` `[reject]` Edge 12: `ownSeen` liczy też lingering ton — wpływa tylko na wiersz `info:`, nie na werdykt.
+  - `[medium]` `[patch]` VG 1 + Intent 1: brak zapisu tone stand-ina w kontroli — `Get-StandInToneProblems` (zdarzenia `tone`/`toneFailed` z `standin-events.jsonl`, 4 przypadki w `-SelfTest`); werdykt przy braku sesji własnych zostaje informacją (plan).
+  - `[low]` `[patch]` VG 2 (inne): sformułowanie „the stand-in has no session of its own” — poprawione na „the stand-in's tone child was not seen in the mixer”.
+  - `[low]` `[reject]` VG 3 (inne): `-SelfTest` nie jest uruchamiany przez `check-checks-module.ps1` — tak jak inne kontrole.
+  - `[low]` `[reject]` Intent 2: progi 3 s i 2 s luźniejsze niż „ok. 1 s” — decyzja planu (Design Notes), zmierzone czasy idą do dowodów.
+  - `[low]` `[reject]` Intent 3: Home bez drzewa niewyciszonego — AD-5 i macierz planu.
+  - `[low]` `[reject]` Intent 4: ścieżka pauzy nie jest asercją (`pauseResolved`) — zamiar mówi „używa jej tak, jak ją daje produkt”; plan nie każe jej pilnować, a reguła mute i tak czeka na jej wynik.
+  - `[low]` `[reject]` Intent 5: exit 2 dla przebiegu ze stand-inem — decyzja planu (Design Notes, „Exit 2 dla zielonego przebiegu na stand-inie”).
+  - `[low]` `[reject]` Intent 6: strona z tonem zależy od sieci i używa przykładowego sterownika — decyzja planu (Design Notes), skutek braku sieci opisany przy Blind 11.
+  - `[low]` `[reject]` Intent 7 (brak zapisanego przebiegu na żywo): to etap E2E, wyłączony z tego etapu briefem; ryzyko zapisane w Auto Run Result.
+  - `[low]` `[reject]` Blind 11 (część): fałszywy element `#status` i regex `<script>` wiążą kontrolę z wnętrzem fixture'a — plan każe wykonać skrypt fixture'a przez CDP; zmiana fixture'a wymagałaby zmiany kontroli i tak.
+  - `[low]` `[reject]` Blind 6 (część): brak sprawdzenia, że tło zostaje wyciszone po pierwszym odczycie — kolejny przełączenie i odczyt miksera sprawdzają stan tła ponownie.
+  - `[low]` `[reject]` Edge 4 (część, kolejność z logiem): załatwione Edge 5.
+  - `[low]` `[reject]` VG 2 (część): `Get-OwnSessionReason` dla stand-ina — zob. VG 2 (inne).
+  - `[low]` `[reject]` Intent 1 (część „sesje własne”): zob. Blind 1.
 
 ## Design Notes
 
@@ -154,3 +214,17 @@ Status: ready-for-dev (HALT po planowaniu, zgodnie z wywołaniem `10.11 full. Ha
 **Decyzje (auto), 2026-11-25.** Kopia `profiles\netflix` i własny kafelek (9230) zamiast prawdziwego kafelka `netflix` (9224), jak każda istniejąca kontrola Netflixa; nowa sesja w tle = proces tonu z `PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`, nie zmiana odcinka; próg 2 s dla „ok. 1 s”; nowa sesja na pierwszym planie odciszona w ≤ 2 s (pamięć wyciszenia Windows); ton stand-inów z `harness-audio.html` (Netflix, przez CDP na `https://example.com/`) i ten sam 440 Hz z `audio-probe` (Moonlight); zielony przebieg na stand-inie to exit 2. Szczegóły w Design Notes. `risk` zostaje `medium` (z wpisu; zmiana tylko w `tools/`).
 
 **Weryfikacja.** Brak poleceń budowy w tym etapie (tylko plan). Fakty maszyny przy planowaniu: domyślne urządzenie odtwarzania jest (`S_OK`), `alder:47989` odpowiadał o 03:03:19; E2E sonduje host sam.
+
+### Dev 10.11 (bmad-build-auto, full), 2026-11-25, UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built.
+
+**Zmiana.** Narzędzie `tools/audio-probe` (mikser: sesje z drzewem procesów, ton 440 Hz, ton pod wskazanym rodzicem), ton w `tools/sdl-app-standin` (`SDL_APP_STANDIN_TONE`, dziecko w zadaniu `KILL_ON_JOB_CLOSE`), sterownik próbny `audio-tone-sample`, kontrola `tools/check-audio-tiles.ps1` (≥ 8 przełączeń Netflix ↔ Moonlight i Home, log `audioRuleApplied` porównany z mikserem, nowa sesja w tle wyciszona w ≤ 2 s od pojawienia się, odciszenie po zamknięciu MediaStation, stand-iny z tonem i werdykt n/a, `-SelfTest`), wpis na trzech listach `tools/check-checks-module.ps1`. Kod produktu bez zmian.
+
+**Pliki.** `tools/audio-probe/audio-probe.csproj`, `tools/audio-probe/Program.cs`, `tools/sdl-app-standin/Program.cs`, `tools/samples/page/drivers/audio-tone-sample/manifest.json`, `tools/check-audio-tiles.ps1`, `tools/check-checks-module.ps1`, plik planu.
+
+**Przegląd (thorough, 4 soczewki).** 33 ustalenia (high 0, medium 4, low 29): 14 poprawionych (medium 4: znikająca sesja w odczycie miksera, ton-strona bez sieci i werdykt n/a bez asercji, drugi `appLaunch` tej samej aplikacji (z Edge 9), zapis zdarzenia `tone` stand-ina; low 10), 0 odroczonych, 19 odrzuconych z uzasadnieniem w `## Review Triage Log` (opisane przez plan, poza zakresem zamiaru albo bez kosztu w codziennym użyciu).
+
+**Weryfikacja po poprawkach.** `dotnet build tools/audio-probe` i `tools/sdl-app-standin` (Release): po 0 ostrzeżeń, 0 błędów. `check-audio-tiles.ps1 -SelfTest` exit 0 w Windows PowerShell 5.1 i pwsh 7.7 (bez aplikacji i konta). `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu edycjach. `dotnet test` przed poprawkami: 4197, 0 niepowodzeń, 1 pominięty (opt-in); poprawki dotykają tylko `tools/`, poza `slnx`. Ręcznie: stand-in z `SDL_APP_STANDIN_TONE` dał zdarzenie `tone`, sesję `root` = pid stand-ina, a po zabiciu stand-ina proces tonu zginął.
+
+**Ryzyko resztkowe (powód `followup_review_recommended: true`).** Ścieżka na żywo `check-audio-tiles.ps1` (start MediaStation, klawisze, Netflix i Moonlight, zapis i odczyt miksera, sprzątanie) nie była uruchomiona w tym etapie (brief: przebieg na żywo należy do etapu E2E); sprawdzone są funkcje czyste, narzędzia i składnia w dwóch edycjach PowerShella. Słyszalność przy prawdziwych aplikacjach na UM760 jest w odbiorze (Done when 4).

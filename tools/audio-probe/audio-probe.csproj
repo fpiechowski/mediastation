@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Ticket 10.11: reads the Windows mixer (audio sessions with their process tree), plays a tone and starts a tone process under a chosen parent.
+       Used by tools/check-audio-tiles.ps1 and by tools/sdl-app-standin (SDL_APP_STANDIN_TONE); not part of MediaStation.slnx. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>

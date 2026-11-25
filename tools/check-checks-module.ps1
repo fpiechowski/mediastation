@@ -281,7 +281,7 @@ $foregroundChecks = @(
     'check-home-s10.ps1', 'check-moonlight-host.ps1', 'check-moonlight-return.ps1', 'check-native-tracer.ps1',
     'check-browserhost-action.ps1', 'check-browserhost-adopt.ps1', 'check-browserhost-reload.ps1', 'check-foreground-report.ps1',
     'check-netflix-dpad.ps1', 'check-netflix-pause.ps1', 'check-netflix-playback.ps1', 'check-netflix-screens.ps1', 'check-smoke.ps1',
-    'bug23-monitor.ps1'
+    'bug23-monitor.ps1', 'check-audio-tiles.ps1'
 )
 function Get-LockGaps {
     # Why $Ast is no guarded foreground check: no Wait-ForegroundLock call, or its first call after the first top-level
@@ -388,8 +388,8 @@ $wrong = @($requiredProbes.Keys | Where-Object { @(Get-LockGaps -Ast ([System.Ma
 Report -Name 'lock-required-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 
 # DW-182: a check that calls Get-NetTCPConnection or Get-FileHash from a PowerShell 7 parent needs the PSModulePath of Windows
-# PowerShell. The five scripts that lacked the line call the module's helper; the list is explicit, like the foreground checks.
-$psModulePathScripts = @('check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-tracer.ps1', 'check-smoke.ps1', 'bug23-monitor.ps1')
+# PowerShell. The scripts that lacked the line call the module's helper (check-audio-tiles.ps1 since ticket 10.11 too); the list is explicit, like the foreground checks.
+$psModulePathScripts = @('check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-tracer.ps1', 'check-smoke.ps1', 'bug23-monitor.ps1', 'check-audio-tiles.ps1')
 function Test-CallsPSModulePathHelper {
     param([System.Management.Automation.Language.Ast]$Ast)
     return @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Set-ChecksPSModulePath' }, $true)).Count -gt 0
@@ -406,8 +406,8 @@ Report -Name 'psmodulepath-callers-rule' -Ok ($wrong.Count -eq 0) -Detail ('misj
 
 # DW-185: the preconditions after the lock wait (MediaStation already running, a browser on the profile, a listening CDP port)
 # are could-not-run (exit 2), as in the other checks of the first plan, not a throw (exit 1, which reads as FAIL). In the
-# five scripts of DW-143 no top-level `if` after the first Wait-ForegroundLock may throw on one of those tests.
-$preconditionScripts = @('check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-restart.ps1', 'check-browserhost-tracer.ps1', 'check-moonlight-return.ps1')
+# scripts of this list (the five of DW-143, check-moonlight-return.ps1 and check-audio-tiles.ps1) no top-level `if` after the first Wait-ForegroundLock may throw on one of those tests.
+$preconditionScripts = @('check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-restart.ps1', 'check-browserhost-tracer.ps1', 'check-moonlight-return.ps1', 'check-audio-tiles.ps1')
 function Get-PreconditionThrows {
     # file:line of every top-level if after the first Wait-ForegroundLock call with a clause (if or elseif) whose condition asks
     # for a process, a profile browser or a listening port and whose body stops another way than exit 2: a throw, an exit with

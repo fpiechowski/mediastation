@@ -7,7 +7,10 @@ namespace SdlAppStandIn;
 /// Stand-in for the Moonlight stream window (ticket 10.5): one borderless, black, top-level window of the class <c>SDL_app</c> that covers the
 /// primary monitor, with no owner. It writes one JSON line per event to <c>standin-events.jsonl</c> next to the exe:
 /// <c>start {pid, args}</c>, <c>key {vk}</c> (once per key press, auto-repeat ignored), <c>activate {active}</c> and <c>close {ignored}</c>.
-/// <c>WM_CLOSE</c> destroys the window and ends the process with exit code 0. It has no audio.
+/// <c>WM_CLOSE</c> destroys the window and ends the process with exit code 0. It has no audio, except as the ticket 10.11 variable below asks.
+/// Ticket 10.11: when <c>SDL_APP_STANDIN_TONE</c> names an existing <c>audio-probe.exe</c> (tools/audio-probe), a <c>stream</c> instance starts
+/// <c>audio-probe tone</c> as its child, in a job object that kills it when this process ends, and logs <c>tone {pid}</c>. That is the audio session of
+/// the stand-in, so tools/check-audio-tiles.ps1 can check the mute rule without a stream host. Without the variable nothing changes.
 /// Ticket 10.6 adds the <c>quit</c> side of Moonlight, so the product's Close can be checked without a game host. The product builds the arguments
 /// (<c>stream ...</c>, <c>quit &lt;host&gt;</c>), so a mode comes from the environment variable <c>SDL_APP_STANDIN_MODE</c>, which MediaStation passes on:
 /// <list type="bullet">
@@ -29,6 +32,7 @@ internal static class Program
     private const uint WmClose = 0x0010;
     private const uint WmQuitSignal = 0x8001;
     private const string ModeVariable = "SDL_APP_STANDIN_MODE";
+    private const string ToneVariable = "SDL_APP_STANDIN_TONE";
     private const string QuitEventName = @"Local\MediaStation.SdlAppStandIn.Quit";
     private const uint WmKeyDown = 0x0100;
     private const uint WmSysKeyDown = 0x0104;
@@ -108,6 +112,11 @@ internal static class Program
             watcher.Start();
         }
 
+        if (listenForQuit)
+        {
+            StartTone();
+        }
+
         while (GetMessageW(out var message, IntPtr.Zero, 0, 0) > 0)
         {
             _ = TranslateMessage(ref message);
@@ -115,6 +124,71 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    // Kept in statics: the job handle must live as long as this process, because closing it ends the tone process.
+    private static IntPtr _toneJob;
+    private static System.Diagnostics.Process? _toneProcess;
+
+    /// <summary>Ticket 10.11: starts <c>audio-probe tone</c> as a child in a kill-on-close job when <c>SDL_APP_STANDIN_TONE</c> names the exe.</summary>
+    private static void StartTone()
+    {
+        var path = Environment.GetEnvironmentVariable(ToneVariable);
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            return;
+        }
+
+        try
+        {
+            StartToneProcess(path);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            // The tone is a side feature: a failure must not take down the window the other checks rely on.
+            Log("toneFailed", ("reason", ex.Message));
+        }
+    }
+
+    private static void StartToneProcess(string path)
+    {
+        _toneJob = CreateJobObjectW(IntPtr.Zero, null);
+        if (_toneJob == IntPtr.Zero)
+        {
+            Log("toneFailed", ("reason", $"CreateJobObjectW {Marshal.GetLastWin32Error()}"));
+            return;
+        }
+
+        var limits = new JobObjectExtendedLimitInformation();
+        limits.BasicLimitInformation.LimitFlags = JobObjectLimitKillOnJobClose;
+        var size = Marshal.SizeOf<JobObjectExtendedLimitInformation>();
+        var buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.StructureToPtr(limits, buffer, false);
+            if (!SetInformationJobObject(_toneJob, JobObjectExtendedLimitInformationClass, buffer, (uint)size))
+            {
+                Log("toneFailed", ("reason", $"SetInformationJobObject {Marshal.GetLastWin32Error()}"));
+                return;
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+
+        var start = new System.Diagnostics.ProcessStartInfo(path, "tone --seconds 3600") { UseShellExecute = false, CreateNoWindow = true };
+        _toneProcess = System.Diagnostics.Process.Start(start);
+        if (_toneProcess is null || !AssignProcessToJobObject(_toneJob, _toneProcess.Handle))
+        {
+            var reason = $"AssignProcessToJobObject {Marshal.GetLastWin32Error()}";
+            // Not in the job, so nothing would end it with this process: end it here.
+            try { _toneProcess?.Kill(); } catch (InvalidOperationException) { }
+            Log("toneFailed", ("reason", reason));
+            return;
+        }
+
+        Log("tone", ("pid", _toneProcess.Id));
     }
 
     private static volatile bool _ignoreClose;
@@ -294,6 +368,54 @@ internal static class Program
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool GetMonitorInfoW(IntPtr monitor, ref MonitorInfo info);
+
+    private const uint JobObjectLimitKillOnJobClose = 0x00002000;
+    private const int JobObjectExtendedLimitInformationClass = 9;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobObjectBasicLimitInformation
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoCounters
+    {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobObjectExtendedLimitInformation
+    {
+        public JobObjectBasicLimitInformation BasicLimitInformation;
+        public IoCounters IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateJobObjectW(IntPtr attributes, string? name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
 
     [DllImport("gdi32.dll")]
     private static extern IntPtr GetStockObject(int index);
