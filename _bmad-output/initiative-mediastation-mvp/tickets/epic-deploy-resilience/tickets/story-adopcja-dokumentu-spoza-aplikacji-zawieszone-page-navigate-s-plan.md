@@ -329,3 +329,25 @@ E2E verdict: fail
 - Gałęzie bez dowodu na żywo: 9b-9e (DW-203, DW-204, DW-205 Renew) i krok 10.
 
 E2E verdict: fail
+
+### Attempt 3
+
+- Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). HEAD `77ec2c2e8c28b0d3bb56401adf8881d67c8b954c`. Czas: 2026-11-25, bieg 21:14-21:17 (czas lokalny maszyny). Sesja `E2E 11.6 #3`.
+- Przed biegiem: brak procesu MediaStation, nic nie nasłuchuje na 9237 ani 49151 (ani na 1). Publikacja `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, exit 0.
+- Komenda: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1` (domyślne parametry), **exit 0**, ok. 151 s, końcowy `PASS`. Dowody: `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\browserhost-adopt-evidence-20261125-211429` (poza repo: `mediastation.jsonl`, `measurements.jsonl`, `fetch-holds-9a/9b/9c/9e.jsonl`, `after-9a.png` … `after-9e.png` i zrzuty kroków 1-8). Wyjście kontroli: `%TEMP%\adopt-live-11.6-a3.log`.
+- Po biegu: żaden proces MediaStation ani spod `<tmp>` nie żyje, porty 9237 i 49151 wolne, katalog `ms-check-adopt-*` usunięty, drzewo git czyste. Krok 10 (hash `config\`, `Get-UserLogStartProblems`, `Get-TrustProblems`, brak `dw-204` w logu kontroli, brak procesów) wchodzi w werdykt kontroli; w `mediastation.jsonl` kontroli 0 wpisów z `dw-204` (sprawdzone osobno).
+
+| Scenariusz | Co dowodzi | Wynik | Dowód |
+|---|---|---|---|
+| Kroki 1-8 | brak regresji adopcji, Renew, reloadu, obcego dokumentu, okna adopcji | pass | log kontroli bez `FAIL`; werdykt PASS |
+| 9a nowa karta | DW-205/12.3: obcy dokument → jedna nawigacja na `startUrl` | pass | `adoptionProbed {foreign, navigate, origin: https://ntp.msn.com, target: startUrl}`, `pageNavigated {trigger: adoption}`, `pageSessionReady`; `fetch-holds-9a.jsonl`: 1 wstrzymanie `<origin>/`, `fulfilled`, 1057 ms |
+| 9b błąd sieci, obcy adres | DW-204: `target: startUrl`, `unreachableOrigin` | pass | kontrola przez `Page.getFrameTree`: ramka `chrome-error://chromewebdata/`, `unreachableUrl http://127.0.0.1:49151/`; `adoptionProbed {foreign, navigate, origin: chrome-error:, target: startUrl, unreachableOrigin: http://127.0.0.1:49151}`, `pageNavigated {trigger: adoption}`; wstrzymanie `<origin>/` 1044 ms |
+| 9c błąd sieci na adresie aplikacji | DW-204: nawigacja na dokładny `unreachableUrl`, log bez ścieżki | pass | ramka `chrome-error://`, `unreachableUrl .../watch/dw-204?case=9c`; `adoptionProbed {foreign, navigate, origin: chrome-error:, target: unreachableUrl, unreachableOrigin: https://browserhost-slow.mediastation.invalid}`, `pageNavigated {trigger: adoption}`; `fetch-holds-9c.jsonl`: 1. wstrzymanie dokładnie `<origin>/watch/dw-204?case=9c` (1049 ms); 0 wpisów `dw-204` w logu MediaStation |
+| 9d Renew po `hello` na obcej stronie | DW-205: Renew sprawdza origin po `hello` | pass | `cdpReconnected {trigger: renewSession}`, `cdpDocumentForeign {trigger: renewSession, origin: about:, target: startUrl}`, `pageNavigated {trigger: renewSession}`, `pageHello`, `pageSessionReady`; bez `pageNavigateFailed`, `cdpLost`; drugie wstrzymanie pliku 9c: `<origin>/` |
+| 9e zawieszona nawigacja | DW-203: `navigateTimeout` w terminie, nie `helloTimeout` | pass | `adoptionProbed {foreign, navigate, origin: about:, target: startUrl}`, `pageNavigateFailed {trigger: adoption, reason: navigateTimeout}`, `cdpLost {reason: navigateFailed, timeoutSeconds: 30}`, bez `pageNavigated`; wstrzymanie 45103 ms; termin sprawdzony przez punktację kontroli (okno od `cdpReconnectTimeout − 1 s`); w żadnym biegu kroku 9 `cdpLost {helloTimeout}` |
+| Krok 10 | izolacja kontroli (config użytkownika, log użytkownika, zaufanie, procesy) | pass | w werdykcie PASS kontroli; po biegu brak procesów i katalogu `<tmp>` |
+
+- Gałęzie bez dowodu na żywo (zgodnie z Design Notes „Gałęzie nie na żywo”, pokryte testami hosta): zawieszony `Page.reload` (DW-56 i adopcja `null`), obcy dokument bez celu, `cdpClosed` po `hello` na obcym dokumencie, DW-206 (`netflix.com`, `www.netflix.com.`). Nie są to gałęzie, które miały wystąpić na żywo, a nie wystąpiły; brak nowego wpisu DW.
+- Nie uruchamiano innych `check-browserhost-*` (DW-322). Anomalia testu Orchestratora w tym worktree (poza E2E) nie była ścigana.
+
+E2E verdict: pass
