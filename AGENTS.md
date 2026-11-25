@@ -3,6 +3,7 @@
 ## Languages
 
 - At the start of a session read `_bmad/custom/languages.toml`; it is the only place that says which language to use for what (conversation with the user, git, BMad artifacts, other documentation, code and comments). Apply it to everything you write, and do not guess from the language of earlier files or messages. If the file and an older note disagree, the file wins.
+- The same file sets the writing standard (`[style].writing_standard`, now ASD-STE100 Simplified Technical English). It sets the style only, not the language. Write all prose to its rules (short sentences, one meaning per word, active voice, approved vocabulary, one instruction per sentence), in the language that `[languages]` gives for that text: for example the standard translated to Polish in conversation and BMad artifacts, and the standard as it is (English) in git, documentation and code comments. Code, identifiers and fixed keywords are not prose.
 - Since 2026-11-07: conversation Polish; git English; BMad artifacts Polish; other documentation English; code and comments English. Existing text is not rewritten for this; change a file's language only when you edit it for another reason and the change is small.
 
 ## Current machine

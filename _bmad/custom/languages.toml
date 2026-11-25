@@ -16,6 +16,13 @@ documentation = "English"
 # Source code: identifiers, comments, log messages, test names, script output.
 code = "English"
 
+[style]
+# Writing style for all prose the agents write. The value names the style only,
+# not a language. The language of a text comes from [languages]: apply the rules
+# of the standard translated to that language (for English, the standard as it is).
+# Change a value here, nowhere else.
+writing_standard = "ASD-STE100 Simplified Technical English"
+
 # Agent-to-agent traffic (delegate briefs, [handoff] messages) follows
 # the language of the artifact it is about: bmad_artifacts for BMad work.
 # Fixed keywords and field names (Status:, Open, Done when, hitl, verify, (auto))
