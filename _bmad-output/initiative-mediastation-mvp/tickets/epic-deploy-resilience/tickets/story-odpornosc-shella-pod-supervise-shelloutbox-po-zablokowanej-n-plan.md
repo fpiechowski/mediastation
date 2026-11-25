@@ -3,7 +3,7 @@ title: 'Odporność shella pod --supervise: ShellOutbox po zablokowanej nawigacj
 type: 'bugfix'
 ticket: 4
 created: '2026-11-25'
-status: 'built'
+status: 'done'
 baseline_revision: 'c459a973c1d52ab06868bfa9f78fb88f6acf3820'
 route: 'full'
 route_source: 'pinned'
