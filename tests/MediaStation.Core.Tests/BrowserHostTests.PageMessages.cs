@@ -288,6 +288,23 @@ public partial class BrowserHostTests
         }
     }
 
+    // Ticket 11.5 (AD-6, AD-13 "Manifest kontroli"): the slow start page of the live checks is `https://<service>.mediastation.invalid/`, so the real
+    // parser accepts the manifest Write-SlowPageDriver writes (tools/MediaStation.Checks.psm1; check-checks-module.ps1 compares its output with this
+    // file). DriverManifest.Parse stays https-only: Bad_manifest_is_rejected above still refuses an http start URL.
+    [Fact]
+    public void Check_slow_page_driver_fixture_parses()
+    {
+        var text = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "fixtures", "slow-page-driver.manifest.json"));
+
+        var parsed = DriverManifest.Parse(text, "slow-check");
+
+        Assert.Null(parsed.Reason);
+        Assert.Equal("slow-check", parsed.Manifest!.Service);
+        Assert.Equal("https://slow-check.mediastation.invalid/", parsed.Manifest.StartUrl);
+        Assert.Equal(["https://slow-check.mediastation.invalid/*"], parsed.Manifest.Matches);
+        Assert.Equal("0.0.0", parsed.Manifest.DriverVersion);
+    }
+
     [Fact]
     public async Task Hello_from_the_page_is_logged_with_webdriver()
     {
