@@ -119,7 +119,30 @@ Dev 10.11, 2026-11-25, UM760 (MEDIASTATION, F7BSI, EliteMini Series). Bez przebi
 - [tools/check-audio-tiles.ps1](../../../../../tools/check-audio-tiles.ps1) (nowy), [tools/check-checks-module.ps1](../../../../../tools/check-checks-module.ps1) (kontrola na trzech listach).
 
 **Decyzje przy implementacji (auto), 2026-11-25.**
-- (Uchylone w niezależnym przeglądzie 2026-11-25, patrz `## Independent review`: każdy ton ma teraz własny exe, a `audioSessionMuted` jest wymagane zawsze.) `audioSessionMuted` dla nowej sesji w tle jest wymagane, chyba że sesja po raz pierwszy była widziana już wyciszona (pamięć wyciszenia Windows albo wyciszenie przed pierwszym odczytem); produkt loguje je tylko, gdy sam zmienia stan (`AudioRouterEngine.cs:372`), więc samo wymaganie dałoby fałszywą porażkę.
+- (Uchylone w niezależnym przeglądzie 2026-11-25, patrz `
+
+### Attempt 3
+
+Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`). HEAD `0ac87f8a1c809bc5080eca6a97fee2e5f2583049` (po niezależnym przeglądzie). Czas 2026-11-25 04:33-04:40 (czas lokalny; dziennik kontroli w UTC, 03:33-03:37).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| publish | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass | exit 0 |
+| Sonda hosta | TcpClient `alder:47989`, 2 s, 04:33:05 | odpowiada | druga sonda (~10 min później) pominięta: przebieg 1 poszedł z prawdziwym klientem |
+| Przebieg 1 (prawdziwy Netflix na kopii profilu, 9230, + prawdziwy Moonlight) | `check-audio-tiles.ps1` | **pass**, exit 0, `VERDICT PASS` | `%LOCALAPPDATA%\MediaStation\logs\audio-tiles-20261125-033320\` (`run.log`, `audio-tiles.jsonl`); 13 przełączeń, wszystkie `rule=ok`, `fg=k/k` niewyciszone, tło `bg=k/k` wyciszone; po zamknięciu MediaStation 2 sesje, 0 wyciszonych; pozycja Netflixa przywrócona (-0,29 s, w 5 s); bez wierszy `info: ... not applicable`; `apps.json` AB69FD619521 i `settings.json` AA2BF71F1FB1 przed i po |
+| Nowe sesje (rekordy `newSession` z przeglądu) | z przebiegu 1 | pass | 26 tonów pod drzewami tła i pierwszego planu; każdy ton tła `expectMuted:true`, `logged:true` (jest `audioSessionMuted {rootPid, pid}` produktu), `firstSeenMuted:true` przy pierwszym odczycie po ok. 240-300 ms od startu procesu (`appearMs`=`settledMs`); każdy ton pierwszego planu `expectMuted:false`, `logged:false`. Kontrola podaje newBg min 0 max 1 ms, newFg min 0 max 1 ms od pojawienia się w mikserze (wymagane ≤ 2 s). Wyciszenie produktu jest dowiedzione wpisem logu, nie pamięcią Windows (każdy ton ma własny exe) |
+| Przebieg 2 (stand-iny) | `check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn` | pass, exit 2, `VERDICT not applicable: stand-ins requested; stand-in assertions passed` | `...\audio-tiles-20261125-033541\`; 13 przełączeń, newBg/newFg min 0 max 0, po zamknięciu 2 sesje 0 wyciszonych; skróty plików jak wyżej |
+| AC 5 | `check-audio-tiles.ps1` przy działającym MediaStation | pass | exit 2 `VERDICT could not run: MediaStation or Moonlight is already running; close it and retry.`, bez nowego procesu MediaStation (1 przed, 1 po; proces testowy zabity po teście) |
+| `dotnet test` | wszystkie | pass | exit 0 (podsumowanie liczb nie przechwycone; dev i przegląd: 4197 testów, 0 niepowodzeń, 1 pominięty) |
+| `check-checks-module`, `check-run-entries` | Windows PowerShell 5.1 i pwsh | pass | 4 x exit 0 |
+| `check-audio-tiles.ps1 -SelfTest` | 5.1 i pwsh | pass | 2 x exit 0 |
+
+Po przebiegach: brak procesów MediaStation, Moonlight, tonów i audio-probe; `apps.json` i `settings.json` bez zmian.
+
+Gałęzie bez przebiegu na żywo (jawnie): słyszalność przy prawdziwych aplikacjach (odbiór na UM760, Done when 4); prawdziwa nowa sesja po zmianie odcinka Netflixa (zastąpiona procesem tonu, Design Notes); brak urządzenia audio (urządzenie jest); gałąź stand-inu z powodu n/a (host odpowiadał, Netflix grał) nie wystąpiła w przebiegu 1; drugie sondowanie hosta pominięte, bo pierwsze odpowiedziało; zamknięcie prawdziwego klienta przez „Zamknij” (DW-309) nieużywane.
+
+E2E verdict: pass
+## Independent review`: każdy ton ma teraz własny exe, a `audioSessionMuted` jest wymagane zawsze.) `audioSessionMuted` dla nowej sesji w tle jest wymagane, chyba że sesja po raz pierwszy była widziana już wyciszona (pamięć wyciszenia Windows albo wyciszenie przed pierwszym odczytem); produkt loguje je tylko, gdy sam zmienia stan (`AudioRouterEngine.cs:372`), więc samo wymaganie dałoby fałszywą porażkę.
 - Przebieg 1 przerwany powodem n/a Netflixa zostawia swoje problemy, a przebieg z kafelkiem `audio-tone-check` liczy przełączenia od zera (≥ 8 w tym przebiegu).
 - Wznowienie po powrocie (OK na wstrzymanym `/watch`) jest po ocenie przełączenia, nie w nim; brak postępu w 10 s to problem (chyba że strona pokazuje `limit`/logowanie).
 - Tylko `Wait-GateOrBrowse`, `Wait-Browse`, `Wait-PageScreen`, `Stop-IfBlocked`, `Invoke-ProbeCommand`, `Copy-Profile`, `Remove-TestProfile`, `Start-Run` z `check-netflix-dpad/helpers.ps1`; przejście na `/watch` przez `Page.navigate` bez rejestratora (`Open-Address` czyta rejestrator i `Assert-PageSilent`, których ta kontrola nie potrzebuje), stan wideo własnym wyrażeniem (`paused`, `currentTime`, `readyState`).
