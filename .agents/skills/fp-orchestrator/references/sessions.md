@@ -10,7 +10,7 @@ Do not build on `send_prompt` with `messageKind: "report"` or `"status"`: those 
 
 ## Launching
 
-1. **Route.** `{workflow.routes}` maps the skill the delegate runs to a `model` and an `effort`; a persona session goes by its skill (Sofia by `bmad-agent-po`), a Build lead by `fp-orchestrator`, a Ticket lead by `ticket-lead` and a ticket build's stage by its key in `references/ticket.md` (`build-plan`, `build-dev`, `build-e2e`). No key for the skill: `default`.
+1. **Route.** `{workflow.routes}` maps the skill the delegate runs to a `model` and an `effort`; a persona session goes by its skill (Sofia by `bmad-agent-po`), a Build lead by `build-lead` (the Orchestrator itself goes by `fp-orchestrator`), a Ticket lead by `ticket-lead` and a ticket build's stage by its key in `references/ticket.md` (`build-plan`, `build-dev`, `build-e2e`). No key for the skill: `default`.
 2. **Brief.** Self-contained, because the delegate starts cold with only the brief and the repository, in the language `_bmad/custom/languages.toml` gives agent-to-agent traffic. In this order:
    - the activation line, first: "Use the `<skill>` skill for this task: invoke it before doing anything else." In words, not `/<skill>`, which only a person's typing expands;
    - who launched it and why: your session's title and `sessionId` (`list_recent_sessions` marks yours `[CURRENT]`; `get_session_summary` on it gives the delegate more context);

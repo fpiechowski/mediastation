@@ -19,6 +19,8 @@ merge_checks = [
 [workflow.routes]
 fp-orchestrator = { model = "claude-code:sonnet", effort = "low" }
 ticket-lead = { model = "claude-code:sonnet", effort = "low" }
+# The Build lead has its own key (2026-11-25): it builds an epic's tickets one after another and merges them.
+build-lead = { model = "claude-code:sonnet", effort = "low" }
 build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
 build-e2e = { model = "claude-code:sonnet", effort = "medium" }
