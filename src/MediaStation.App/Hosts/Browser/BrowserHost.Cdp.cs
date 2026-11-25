@@ -127,6 +127,7 @@ internal sealed partial class BrowserHost
         catch (CdpException ex)
         {
             VersionUnconfirmed(app, ex.Message);
+            PostVersionConfirmed(app, session, null);
             return null;
         }
 
@@ -139,6 +140,7 @@ internal sealed partial class BrowserHost
         if (actual is null)
         {
             VersionUnconfirmed(app, "unparsableProduct");
+            PostVersionConfirmed(app, session, null);
             return null;
         }
 
@@ -152,8 +154,20 @@ internal sealed partial class BrowserHost
             });
         }
 
+        PostVersionConfirmed(app, session, actual);
         return actual;
     }
+
+    /// <summary>
+    /// The result of the version check as an Event, before the start command completes: `--smoke` fails on a mismatch (ticket 11.8, AD-13) and
+    /// the Orchestrator ignores it. The comparison is the one above (<see cref="BrowserVersion.Changed"/>), made once; an unknown version is no mismatch.
+    /// </summary>
+    private void PostVersionConfirmed(WebApp app, Session session, Version? actual) =>
+        _post(new BrowserVersionConfirmed(
+            app.Id,
+            session.BrowserVersion?.ToString(),
+            actual?.ToString(),
+            BrowserVersion.Changed(session.BrowserVersion, actual)));
 
     private void VersionUnconfirmed(WebApp app, string reason) =>
         _log.Warn(Src, "browserVersionUnconfirmed", new Dictionary<string, object?>

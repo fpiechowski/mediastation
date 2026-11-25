@@ -1,30 +1,48 @@
 <#
 .SYNOPSIS
-    Stories 7.22 and 7.23 check: `MediaStation.exe --smoke <appId>` as a real process, on the Release publish and the real config.
+    Stories 7.22 and 7.23 and ticket 11.8 check: `MediaStation.exe --smoke <appId>` as a real process, in a data root of its own.
 
 .DESCRIPTION
-    Windows PowerShell, no elevation. The script only reads `apps.json`, and it needs no key input. Steps:
+    Windows PowerShell, no elevation. The check runs entirely in a data root of its own (ticket 11.8, AD-17): a copy of the
+    Release publish under `<tmp>\app\current`, an `install.json` beside it that names `<tmp>\data`, a `config\` of its own
+    (a `netflix` tile on `-CdpPort`, a `moonlight-pc` tile and the sample `input.json` and `settings.json`), and profiles and
+    log under `<tmp>\data`. It never starts, locks or kills a browser on the user's `profiles\netflix`, never writes to the
+    user's `config\`, never installs and never touches the Task Scheduler. It only reads the user's `profiles\netflix` (a copy
+    for the live runs), the user's `apps.json` (the ports it must not use) and the user's log folder (to prove that no process of
+    the check wrote to it). `<tmp>` is deleted at the end, with the copy of the account's cookies in it. Steps:
       1. `--smoke " "` and `--smoke "a b"`: code 2, `invalidArguments` with the kebab-case reason, no `instanceRejected`.
-      2. An app outside `apps.json` and `moonlight-pc`: code 8, one `smokeReport` with `unknownApp` / `notWebApp`, no
-         `browserHostEnabled`, no `appLaunch`, no new browser on a MediaStation profile. With no `apps.json` or no such
-         entry the step is skipped with the reason.
-      3. While the main instance runs: `--smoke netflix` gives code 3 with `instanceRejected {mode: smoke}` and no browser,
-         `--smoke "a b"` still gives code 2 (the mutex is not read for bad arguments), and the instance stays alive.
-      4. After it closes: -LiveRuns runs of `--smoke netflix` in a row, each with code 0, one `appLaunch` and, in this order,
-         `appWindowAttached`, `pageHello {service: netflix, webdriver: false}`,
+      2. An app outside the check's `apps.json` and `moonlight-pc`: code 8, one `smokeReport` with `unknownApp` / `notWebApp`, no
+         `browserHostEnabled`, no `appLaunch`, no new browser on a profile of the check.
+      3. Error codes (`error code 13 portInUse`, `error code 14 profileInUse`, `error code 12 cdpUnavailable`), each with one
+         `--smoke netflix` process on an empty profile of the check, one `smokeReport` with the matching `errorCode`, `exitCode`
+         and `stop {exitCode}`:
+           - 13: a listener of the check on `127.0.0.1:<CdpPort>`; `browserStartFailed {reason: portInUse}`, no `appLaunch`;
+           - 14: a browser of the check on the profile (port `<CdpPort>+1`); `browserStartFailed {reason: profileInUse}`, no
+             `appLaunch`, and the processes of that profile are the same after the run (they are then killed by the check);
+           - 12: `Local State` of the profile turns remote debugging off; one `appLaunch`, one `cdpUnavailable` with a
+             `browserVersion`, and no browser is left on the profile of the check after the process ends.
+         The assertions are `Get-ErrorCodeRunProblems`, which `-SelfTest` runs on synthetic entries.
+      4. While the main instance of the check runs: `--smoke netflix` gives code 3 with `instanceRejected {mode: smoke}` and no
+         browser, `--smoke "a b"` still gives code 2 (the mutex is not read for bad arguments), and the instance stays alive.
+      5. After it closes: -LiveRuns runs of `--smoke netflix` in a row on a copy of the user's Netflix profile, each with code 0,
+         one `appLaunch` and, in this order, `appWindowAttached`, `pageHello {service: netflix, webdriver: false}`,
          `pageScreen profiles` (only when the report says `profileGate: shown`), `pageActionDelivered`, `pageScreen watch`,
-         then `pagePlayback playing` and `pageMedia` with `height >= 1080` in either order, `pagePlayback paused`,
-         `pageBackResult {handled: true}`, the last `pageBackResult {handled: false}`, `smokeReport {passed: true}` with a
-         non-empty `keySystem`, `maxHeight >= 1080` and the steps of its `profileGate`, and `stop {exitCode: 0}`; the
-         `appLaunch` is followed by its completed `windowCommand ActivateWindow` (in any order with `pageHello`), no process is left on `profiles\netflix` and there is
-         no `warn` or `error`. A screenshot is taken as soon as the check sees the first `pageScreen watch` of the run (the
-         video area of DRM content may be black). A run that fails with `navigationStuck` or `navigationTimeout` gets one more
-         problem naming its `lastScreen` and the `target` of every `pageActionResult` of the last screen visit, which starts at
+         then `pagePlayback playing` and `pageMedia` with `height >= 1080` or `width >= 1920` in either order,
+         `pagePlayback paused`, `pageBackResult {handled: true}`, the last `pageBackResult {handled: false}`,
+         `smokeReport {passed: true}` with a non-empty `keySystem`, `maxHeight >= 1080` or `maxWidth >= 1920`, equal
+         `browserVersionExpected` and `browserVersionActual` (as `System.Version`) and the steps of its `profileGate`, and
+         `stop {exitCode: 0}`; the `appLaunch` is followed by its completed `windowCommand ActivateWindow` (in any order with
+         `pageHello`), no process is left on the profile of the check and there is no `warn` or `error` (`appIconMissing` excepted:
+         the tiles of the check have no icon files). A screenshot is taken as soon as the check sees the first `pageScreen watch`
+         of the run (the video area of DRM content may be black). A run that fails with `navigationStuck` or `navigationTimeout`
+         gets one more problem naming its `lastScreen` and the `target` of every OK of the last screen visit, which starts at
          the last `pageScreen` named `lastScreen` that differs from the one before it, so a screen logged while the browser
-         stops does not count (what each OK on that screen hit, a kind of element only:
-         no titles, addresses or account data). A run that fails with `unexpectedScreen` or `errorScreen` gets no OK on
-         that screen, so its problem names the targets of the visit before it ("OK targets on the screen before
-         '<lastScreen>'"), and none when no screen came before (DW-163). The screenshot is in physical pixels (DW-139).
+         stops does not count. An OK belongs to the visit that holds its `pageActionDelivered`, and its `target` is the
+         `pageActionResult` with the same `cmdId` anywhere in the log, so a late result is not counted on the next screen
+         (DW-209). What each OK on that screen hit is a kind of element only: no titles, addresses or account data. A run that
+         fails with `unexpectedScreen` or `errorScreen` gets no OK on that screen, so its problem names the targets of the visit
+         before it ("OK targets on the screen before '<lastScreen>'"), and none when no screen came before (DW-163). The
+         screenshot is in physical pixels (DW-139).
     Netflix sometimes skips the profile gate (remembered profile), and the gate comes back unpredictably on Netflix's side:
     neither a restart alone, nor a session through `/watch` and `prepareClose`, nor a 35 min pause restored it (17 starts,
     UM760, 2026-11-05). The user decided (2026-11-05) that such a run passes without the `profile` step:
@@ -34,32 +52,62 @@
     Any other value, or none, in a passed report is a problem. The verdict names the runs without the gate, and when no
     run had it a remark says that the `profile` step was not checked live; the epic acceptance on UM760 checks it.
     A run picks the highlighted profile, plays the first card of `/browse` for about a second, pauses it with OK and backs
-    out to `/browse`. The account is real: the position of that title moves by about a second per run.
+    out to `/browse`. The account is real, and so is the copied profile: the position of that title moves by about a second per run.
 
     The run waits for `foreground.lock` of the pause measurement to be free before the "MediaStation is already running" test
     (DW-184): gone, naming a dead pid or a pid that started after the lock, or an unreadable file older than 5 s
     (`Wait-ForegroundLock` in `tools/MediaStation.Checks.psm1`). A lock still held after -LockWaitMinutes is could not run
-    (exit 2) before any step. Steps 3 and 4 check it again before each live run. A browser already on `profiles\netflix`, a busy
-    CDP port, a lock taken again meanwhile, a Netflix `limit` screen (`failure: limit`) or a missing Netflix session
-    (`failure: errorScreen` with `profileGate: null`) behind a failed run make them not applicable, with the reason, and
-    end the live runs. Steps 1 and 2 still run then.
+    (exit 2) before any step. Steps 3 to 5 check it again before each run. A browser of the user on `profiles\netflix`, a busy
+    CDP port, a lock taken again meanwhile, no Netflix profile to copy, a Netflix `limit` screen (`failure: limit`) or a missing
+    Netflix session (`failure: errorScreen` with `profileGate: null`) behind a failed run make them not applicable, with the
+    reason, and end the live runs. Steps 1 and 2 still run then.
 
-    Evidence goes to `logs\smoke-evidence-<ts>`: `steps.jsonl` (with `keySystem`, `maxHeight` and `profileGate`, no
-    titles or ids), one log slice per process and `watching-<n>.png` per live run.
+    At the end the check proves that the user's `config\` folder has the same hash as before, that the user's log has no
+    `start` entry of a process of the check, and that `<tmp>` is gone. A leftover is a problem.
+
+    Evidence goes to `<LogsDir>\smoke-evidence-<ts>`: `steps.jsonl` (with `keySystem`, `maxHeight`, `maxWidth`, both browser
+    versions and `profileGate`, no titles or ids), one log slice per process and `watching-<n>.png` per live run.
     Exit code: 0 = PASS, 1 = FAIL, 2 = not applicable, skipped or could not run, with the reason named in the verdict.
 
 .PARAMETER Publish
     Runs `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained` first.
 
+.PARAMETER MediaStation
+    The published `MediaStation.exe` to copy into the data root of the check (default: the Release publish of this repository).
+
+.PARAMETER LogsDir
+    The user's log folder. The evidence goes into a folder under it, and the check reads it at the end to prove that no process of
+    the check wrote to it. The processes of the check log to `<tmp>\data\logs`.
+
+.PARAMETER LockPath
+    `foreground.lock` of the pause measurement (default `%LOCALAPPDATA%\MediaStation\pause-measure\foreground.lock`).
+
+.PARAMETER LockWaitMinutes
+    How long the check waits for that lock to be free; after it the check could not run (exit 2).
+
 .PARAMETER LiveRuns
-    Live `--smoke netflix` runs of step 4, one straight after the other (default 2).
+    Live `--smoke netflix` runs of step 5, one straight after the other (default 2).
 
 .PARAMETER RunSeconds
     Budget of one `--smoke` process. The longest path is about 289 s: 60 (hello) + 60 (navigation) + 90 (playback) + 9 (pause)
     + 22 (back) + 3 (prepareClose) + 45 (stop at the `stoppingTimeout` of UM760), hence 360.
 
+.PARAMETER CdpPort
+    The `cdpPort` of the `netflix` tile of the check (default 9243); the check also uses `<CdpPort>+1` for the browser of the
+    `profileInUse` case. Neither may be a `cdpPort` of the user's `apps.json` or listen already; otherwise the check could not run.
+
+.PARAMETER EvidenceDir
+    Where the evidence goes (default: a new folder under -LogsDir).
+
+.PARAMETER SelfTest
+    Runs the pure rules of the check on synthetic entries (error-code assertions for the codes 12, 13 and 14, the quality gate, the
+    browser versions of the report and the OK targets by `cmdId`), with no application, browser or Netflix account, and exits.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -SelfTest
 #>
 param(
     [switch]$Publish,
@@ -69,7 +117,9 @@ param(
     [ValidateRange(0, 1440)][int]$LockWaitMinutes = 30,
     [ValidateRange(30, 900)][int]$RunSeconds = 360,
     [ValidateRange(1, 10)][int]$LiveRuns = 2,
-    [string]$EvidenceDir = ''
+    [ValidateRange(1024, 65533)][int]$CdpPort = 9243,
+    [string]$EvidenceDir = '',
+    [switch]$SelfTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,13 +134,26 @@ if ([string]::IsNullOrWhiteSpace($MediaStation)) {
 $LiveAppId = 'netflix'
 $MissingAppId = 'smoke-check-absent'
 $MoonlightAppId = 'moonlight-pc'
-$profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
+# The user's data root: read only, and only what the header names.
+$userDataRoot = Join-Path $env:LOCALAPPDATA 'MediaStation'
+$userConfigDir = Join-Path $userDataRoot 'config'
+$userProfileDir = Join-Path $userDataRoot 'profiles\netflix'
+# The data root of the check (AD-17): the copy of the app, its install.json, the config, the profiles and the log all live under $tmp.
+$stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ms-check-smoke-{0}-{1}" -f $stamp, $PID)
+$dataRoot = Join-Path $tmp 'data'
+$appDir = Join-Path $tmp 'app\current'
+$checkLogsDir = Join-Path $dataRoot 'logs'
+$profilesRoot = Join-Path $dataRoot 'profiles'
 $profileDir = Join-Path $profilesRoot $LiveAppId
-$appsPath = Join-Path $env:LOCALAPPDATA 'MediaStation\config\apps.json'
-$evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('smoke-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
+$appExe = Join-Path $appDir (Split-Path -Leaf $MediaStation)
+$evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('smoke-evidence-' + $stamp) } else { $EvidenceDir }
 $stepsJsonl = Join-Path $evidenceDir 'steps.jsonl'
 $utf8 = New-Object System.Text.UTF8Encoding $false
-Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $stepsJsonl -LockPath $LockPath -LockWaitMinutes $LockWaitMinutes
+Set-CheckContext -LogsDir $checkLogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $stepsJsonl -LockPath $LockPath -LockWaitMinutes $LockWaitMinutes
+
+# Guard: this script only ever starts, locks and kills things under its own throwaway folder.
+if ((Split-Path -Leaf $profileDir) -cne 'netflix' -or -not (Test-PathUnderFolder -Path $profileDir -Folder $tmp) -or $profileDir -ieq $userProfileDir) { throw "Refusing to use profile $profileDir." }
 
 $failures = New-Object System.Collections.Generic.List[string]
 $notApplicable = New-Object System.Collections.Generic.List[string]
@@ -122,7 +185,7 @@ function Save-RunLog {
 }
 
 function Get-MediaStationBrowsers {
-    # Browsers on a MediaStation profile; the user's own Edge and foreign browsers do not count.
+    # Browsers on a profile of the check; the user's own Edge and foreign browsers do not count.
     param([string]$Under = $profilesRoot)
     return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
         Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '').IndexOf("--user-data-dir=$Under", [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
@@ -131,12 +194,13 @@ function Get-MediaStationBrowsers {
 
 function Start-App {
     # Process.Start and not Start-Process: an argument with a space stays one argument, and ExitCode is always readable.
+    # Always the copy of the app in the data root of the check.
     param([string]$Arguments)
     $info = New-Object System.Diagnostics.ProcessStartInfo
-    $info.FileName = $MediaStation
+    $info.FileName = $appExe
     $info.Arguments = $Arguments
     $info.UseShellExecute = $false
-    $info.WorkingDirectory = Split-Path -Parent $MediaStation
+    $info.WorkingDirectory = Split-Path -Parent $appExe
     return [System.Diagnostics.Process]::Start($info)
 }
 
@@ -239,16 +303,40 @@ function Find-InOrder {
     return -1
 }
 
-function Get-LiveBlocker {
-    # The lock wait of the module (AGENTS.md: free when gone, dead, reused or an old unreadable file), then the profile and the port.
-    param([int]$CdpPort)
+function Test-PortListening {
+    # .NET instead of Get-NetTCPConnection: no CIM module, the same in both editions.
+    param([int]$Port)
+    return (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $Port }).Count -gt 0)
+}
+
+function Get-CheckBlocker {
+    # The lock wait of the module (AGENTS.md: free when gone, dead, reused or an old unreadable file), then the ports of the check.
     $lockReason = Wait-ForegroundLock
     if ($lockReason) { return $lockReason }
-
-    $held = @(Get-MediaStationBrowsers -Under $profileDir)
-    if ($held.Count -gt 0) { return "a browser already holds $profileDir (pids $($held -join ','))" }
-    if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { return "CDP port $CdpPort is already listening" }
+    foreach ($port in @($CdpPort, ($CdpPort + 1))) {
+        if (Test-PortListening -Port $port) { return "port $port is already listening" }
+    }
     return $null
+}
+
+function Get-LiveBlocker {
+    # The blockers of the check, then a browser of the user on the profile that the live runs copy.
+    $reason = Get-CheckBlocker
+    if ($reason) { return $reason }
+    $held = @(Get-MediaStationBrowsers -Under $userProfileDir)
+    if ($held.Count -gt 0) { return "a browser already holds $userProfileDir (pids $($held -join ','))" }
+    if (-not (Test-Path -LiteralPath $userProfileDir -PathType Container)) { return "there is no Netflix profile to copy at $userProfileDir" }
+    return $null
+}
+
+function Remove-CheckProfile {
+    # Only the profile of the check under $tmp: the browsers on it first, then the folder.
+    foreach ($browserPid in @(Get-MediaStationBrowsers -Under $profileDir)) { & { $ErrorActionPreference = 'Continue'; try { & taskkill.exe /PID $browserPid /T /F 2>&1 | Out-Null } catch { } } }
+    [void](Wait-For -Seconds 10 -Condition { @(Get-MediaStationBrowsers -Under $profileDir).Count -eq 0 })
+    if (Test-Path -LiteralPath $profileDir) {
+        [void](Wait-For -Seconds 10 -Condition { Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $profileDir) })
+        if (Test-Path -LiteralPath $profileDir) { throw "Could not delete $profileDir." }
+    }
 }
 
 function Find-FirstWatch {
@@ -269,10 +357,76 @@ function Find-Sequence {
     return $previous
 }
 
+function Test-QualityOk {
+    # The gate of the `quality` step (ticket 11.8, DW-121): a height of at least 1080 or a width of at least 1920, so a panorama cropped to
+    # about 1920x800 passes and a 1280x720 stream does not. A missing value (an old PageRuntime sends no width) counts as 0.
+    param([object]$Height, [object]$Width)
+    $h = 0
+    $w = 0
+    if ($null -ne $Height) { $h = [int]$Height }
+    if ($null -ne $Width) { $w = [int]$Width }
+    return ($h -ge 1080 -or $w -ge 1920)
+}
+
+function Get-ReportVersionProblems {
+    # The browser versions of a passed report (ticket 11.8, AD-13): both present and equal as System.Version.
+    param([object]$Report)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $expected = [string]$Report.browserVersionExpected
+    $actual = [string]$Report.browserVersionActual
+    if ([string]::IsNullOrWhiteSpace($expected)) { $problems.Add('smokeReport has no browserVersionExpected') }
+    if ([string]::IsNullOrWhiteSpace($actual)) { $problems.Add('smokeReport has no browserVersionActual') }
+    if ($problems.Count -eq 0) {
+        $a = $null
+        $b = $null
+        if (-not [version]::TryParse($expected, [ref]$a) -or -not [version]::TryParse($actual, [ref]$b)) { $problems.Add("smokeReport browser versions '$expected' and '$actual' do not parse") }
+        elseif ($a -ne $b) { $problems.Add("smokeReport browserVersionExpected '$expected' differs from browserVersionActual '$actual'") }
+    }
+    return $problems.ToArray()
+}
+
+function Get-ErrorCodeRunProblems {
+    # What a `--smoke netflix` run that has to end on one of the three start errors left in its log (ticket 11.8, AD-13), as a list of problems.
+    # -Entries are the parsed entries of the run (Get-RunEntries -ThroughOtherStarts), -Code the exit code of the case (12 cdpUnavailable,
+    # 13 portInUse, 14 profileInUse), -ExitCode the code the process gave, -ErrorCode the camelCase name in the report and -Launched whether the
+    # browser was started: only cdpUnavailable starts it. portInUse and profileInUse end before the start, with `browserStartFailed {reason}`.
+    param([object[]]$Entries, [int]$Code, [object]$ExitCode, [string]$ErrorCode, [bool]$Launched)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($null -eq $ExitCode -or [int]$ExitCode -ne $Code) { $found.Add("process code '$ExitCode', expected $Code") }
+    $reports = @($Entries | Where-Object { $_.msg -ceq 'smokeReport' })
+    if ($reports.Count -ne 1) { $found.Add("$($reports.Count) smokeReport entries, expected 1") }
+    else {
+        $report = $reports[0].data
+        if ($report.passed -ne $false) { $found.Add('smokeReport passed is not false') }
+        if ($report.failure -cne 'commandFailed') { $found.Add("smokeReport failure '$($report.failure)', expected commandFailed") }
+        if ($report.errorCode -cne $ErrorCode) { $found.Add("smokeReport errorCode '$($report.errorCode)', expected $ErrorCode") }
+        if ($report.exitCode -ne $Code) { $found.Add("smokeReport exitCode '$($report.exitCode)', expected $Code") }
+    }
+    $stops = @($Entries | Where-Object { $_.msg -ceq 'stop' })
+    if ($stops.Count -ne 1) { $found.Add("$($stops.Count) stop entries, expected 1") }
+    elseif ($stops[0].data.exitCode -ne $Code) { $found.Add("stop exitCode '$($stops[0].data.exitCode)', expected $Code") }
+    $expectedLaunches = if ($Launched) { 1 } else { 0 }
+    $launches = @($Entries | Where-Object { $_.msg -ceq 'appLaunch' }).Count
+    if ($launches -ne $expectedLaunches) { $found.Add("$launches appLaunch entries, expected $expectedLaunches") }
+    if ($ErrorCode -ceq 'cdpUnavailable') {
+        $unavailable = @($Entries | Where-Object { $_.msg -ceq 'cdpUnavailable' })
+        if ($unavailable.Count -ne 1) { $found.Add("$($unavailable.Count) cdpUnavailable entries, expected 1") }
+        elseif ([string]::IsNullOrEmpty([string]$unavailable[0].data.browserVersion) -or $unavailable[0].data.browserVersion -ceq 'unknown') { $found.Add('cdpUnavailable has no browserVersion') }
+    }
+    else {
+        $startFailed = @($Entries | Where-Object { $_.msg -ceq 'browserStartFailed' })
+        if ($startFailed.Count -ne 1) { $found.Add("$($startFailed.Count) browserStartFailed entries, expected 1") }
+        elseif ($startFailed[0].data.reason -cne $ErrorCode) { $found.Add("browserStartFailed reason '$($startFailed[0].data.reason)', expected $ErrorCode") }
+    }
+    return $found.ToArray()
+}
+
 function Get-LastScreenTargets {
-    # The `target` of every `pageActionResult` of the last screen visit of the run, in log order: what the OKs on the screen the
-    # run ended on hit. The visit starts at the last `pageScreen`, skipping back over a `pageScreen` equal (name and root) to the one
-    # before it, because SmokeFlow ignores such a repeat and keeps counting the OKs of that visit. SmokeFlow stops reading screens
+    # The `target` of every OK of the last screen visit of the run, in log order: what the OKs on the screen the run ended on hit. The visit starts at
+    # the last `pageScreen`, skipping back over a `pageScreen` equal (name and root) to the one before it, because SmokeFlow ignores such a repeat and
+    # keeps counting the OKs of that visit. An OK belongs to the visit that holds its `pageActionDelivered`, and its target is the `pageActionResult`
+    # with the same `cmdId` anywhere in the log (ticket 11.8, DW-209): a result that comes after the next `pageScreen` is the answer to an OK of the
+    # visit before, so it is not counted on the next one. An OK without a result gives no target. SmokeFlow stops reading screens
     # at the failure, so with -LastScreen (the report's `lastScreen`) the trailing `pageScreen` entries of another name, logged while
     # the browser stopped (a late modal), are skipped. Only the kind of element leaves the page (AD-6), so nothing else is read.
     # -PreviousVisit gives the targets of the visit before that one instead, up to the `pageScreen` that started it: a run that
@@ -307,7 +461,44 @@ function Get-LastScreenTargets {
         }
     }
     elseif ($PreviousVisit) { return $null }
-    return , @(for ($i = $from; $i -lt $to; $i++) { if ($Entries[$i].msg -ceq 'pageActionResult') { [string]$Entries[$i].data.target } })
+    # The first result of each cmdId in the whole log, wherever it came.
+    $results = @{}
+    foreach ($entry in $Entries) {
+        if ($entry.msg -ceq 'pageActionResult' -and $null -ne $entry.data.cmdId -and -not $results.ContainsKey([long]$entry.data.cmdId)) { $results[[long]$entry.data.cmdId] = [string]$entry.data.target }
+    }
+    return , @(for ($i = $from; $i -lt $to; $i++) {
+            if ($Entries[$i].msg -ceq 'pageActionDelivered' -and $null -ne $Entries[$i].data.cmdId -and $results.ContainsKey([long]$Entries[$i].data.cmdId)) { $results[[long]$Entries[$i].data.cmdId] }
+        })
+}
+
+function Test-ErrorCode {
+    # One case of step 3: a `--smoke netflix` process in the empty profile of the check, which has to end on the error code. -Prepare runs before the
+    # process (its ready result is a hashtable for -Cleanup, or a string: a reason to make the case not applicable), -Cleanup after it, with that result.
+    param([int]$Code, [string]$ErrorCode, [bool]$Launched, [scriptblock]$Prepare, [scriptblock]$Cleanup)
+    $name = "error code $Code ($ErrorCode)"
+    $found = New-Found
+    $context = $null
+    try {
+        Remove-CheckProfile
+        # A failing -Prepare (a listener that cannot start, a browser that does not come up) makes only this case not applicable.
+        try { $context = & $Prepare } catch { $context = "the setup of the case failed: $($_.Exception.Message)" }
+        if ($context -is [string]) { Complete-Step -Name $name -Found $found -Status 'notApplicable' -Reason $context; return }
+        $before = @(Get-MediaStationBrowsers -Under $profileDir)
+        $run = Invoke-App -Arguments "--smoke $LiveAppId" -Name ("code-$Code")
+        $entries = @(Get-RunEntries -ThroughOtherStarts -ProcessId $run.Id)
+        foreach ($problem in @(Get-ErrorCodeRunProblems -Entries $entries -Code $Code -ExitCode $run.Code -ErrorCode $ErrorCode -Launched $Launched)) { $found.Add($problem) }
+        $after = @(Get-MediaStationBrowsers -Under $profileDir)
+        if ($Launched) {
+            # The run started the browser and its stop closes it: nothing may be left on the profile of the check.
+            if (-not (Wait-For -Seconds 10 -Condition { @(Get-MediaStationBrowsers -Under $profileDir).Count -eq 0 })) { $found.Add("processes left on $profileDir`: $(@(Get-MediaStationBrowsers -Under $profileDir) -join ',')") }
+        }
+        elseif ((($before | Sort-Object) -join ',') -cne (($after | Sort-Object) -join ',')) { $found.Add("the processes on $profileDir changed: [$($before -join ',')] before, [$($after -join ',')] after") }
+        Complete-Step -Name $name -Found $found -Detail ([ordered]@{ pid = $run.Id; code = $run.Code; report = @($entries | Where-Object { $_.msg -ceq 'smokeReport' } | ForEach-Object { $_.data }) })
+    }
+    finally {
+        if ($null -ne $Cleanup) { try { & $Cleanup $context } catch { Note "cleanup of $name failed: $($_.Exception.Message)" } }
+        Remove-CheckProfile
+    }
 }
 
 function Test-LiveRun {
@@ -345,7 +536,7 @@ function Test-LiveRun {
         if ($report.failure -ceq 'limit') { $naReason = "the Netflix limit screen is showing: code $($live.Code)" }
         elseif ($report.failure -ceq 'errorScreen' -and $null -eq $gateValue) { $naReason = "no Netflix session (error screen before the profile gate): code $($live.Code)" }
     }
-    $detail = [ordered]@{ pid = $live.Id; code = $live.Code; seconds = $liveSeconds; keySystem = $report.keySystem; maxHeight = $report.maxHeight; profileGate = $gateValue; report = $report }
+    $detail = [ordered]@{ pid = $live.Id; code = $live.Code; seconds = $liveSeconds; keySystem = $report.keySystem; maxHeight = $report.maxHeight; maxWidth = $report.maxWidth; browserVersionExpected = $report.browserVersionExpected; browserVersionActual = $report.browserVersionActual; profileGate = $gateValue; report = $report }
     if ($null -ne $naReason) {
         Complete-Step -Name "live run $Index" -Found (New-Found) -Status 'notApplicable' -Reason $naReason -Detail $detail
         return $false
@@ -368,7 +559,7 @@ function Test-LiveRun {
     $before = if ($skipped) { @($window, $hello, $action, $watch) } else { @($window, $hello, $gate, $action, $watch) }
     $playing = @(
         @{ name = 'pagePlayback playing'; match = { param($e) $e.msg -ceq 'pagePlayback' -and $e.data.state -ceq 'playing' } },
-        @{ name = 'pageMedia height>=1080'; match = { param($e) $e.msg -ceq 'pageMedia' -and [int]$e.data.height -ge 1080 } }
+        @{ name = 'pageMedia height>=1080 or width>=1920'; match = { param($e) $e.msg -ceq 'pageMedia' -and (Test-QualityOk -Height $e.data.height -Width $e.data.width) } }
     )
     $after = @(
         @{ name = 'pagePlayback paused'; match = { param($e) $e.msg -ceq 'pagePlayback' -and $e.data.state -ceq 'paused' } },
@@ -406,7 +597,8 @@ function Test-LiveRun {
         $expectedSteps = if ($skipped) { 'window,hello,play,quality,pause,back,stop' } else { 'window,hello,profile,play,quality,pause,back,stop' }
         if (@($report.steps) -join ',' -cne $expectedSteps) { $found.Add("smokeReport steps '$(@($report.steps) -join ',')', expected $expectedSteps") }
         if ([string]::IsNullOrWhiteSpace([string]$report.keySystem)) { $found.Add('smokeReport has no keySystem') }
-        if ($null -eq $report.maxHeight -or [int]$report.maxHeight -lt 1080) { $found.Add("smokeReport maxHeight '$($report.maxHeight)', expected >= 1080") }
+        if (-not (Test-QualityOk -Height $report.maxHeight -Width $report.maxWidth)) { $found.Add("smokeReport maxHeight '$($report.maxHeight)' and maxWidth '$($report.maxWidth)', expected maxHeight >= 1080 or maxWidth >= 1920") }
+        foreach ($problem in @(Get-ReportVersionProblems -Report $report)) { $found.Add($problem) }
         if ($report.passed -eq $true -and $gateValue -cne 'shown' -and $gateValue -cne 'skipped') { $found.Add("smokeReport profileGate '$gateValue', expected shown or skipped") }
         if ($report.failure -ceq 'navigationStuck' -or $report.failure -ceq 'navigationTimeout') {
             $targets = Get-LastScreenTargets -Entries $entries -LastScreen ([string]$report.lastScreen)
@@ -432,7 +624,8 @@ function Test-LiveRun {
         elseif ((Find-FirstWatch -Entries $entries) -lt 0) { $found.Add('no screenshot while watching: no pageScreen watch in the run') }
         else { $found.Add('no screenshot while watching: the process ended before the check saw pageScreen watch') }
     }
-    foreach ($entry in @($entries | Where-Object { $_.level -in @('warn', 'error') })) {
+    # The tiles of the check have no icon files, so `appIconMissing` is expected (as in check-browserhost-adopt.ps1).
+    foreach ($entry in @($entries | Where-Object { $_.level -in @('warn', 'error') -and $_.msg -cne 'appIconMissing' })) {
         $found.Add("log $($entry.level): $($entry.msg) $($entry.data | ConvertTo-Json -Compress -Depth 4)")
     }
 
@@ -461,6 +654,85 @@ function Stop-Main {
     }
 }
 
+function Invoke-SelfTest {
+    # No application, no browser and no account: the pure rules of the check on synthetic entries.
+    $script:failed = 0
+    function Assert-Case {
+        param([string]$Name, [bool]$Ok, [string]$Detail = '')
+        if ($Ok) { Write-Host ('PASS {0}' -f $Name) } else { $script:failed++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
+    }
+    function E([string]$Msg, [hashtable]$Data = @{}) { [pscustomobject]@{ msg = $Msg; level = 'info'; data = [pscustomobject]$Data } }
+    function Run-Entries([int]$Code, [string]$Err, [bool]$Launched) {
+        $entries = @(E 'start' @{ pid = 1 })
+        if ($Launched) { $entries += @(E 'appLaunch' @{ appId = 'netflix' }) }
+        if ($Err -ceq 'cdpUnavailable') { $entries += @(E 'cdpUnavailable' @{ appId = 'netflix'; browserVersion = '156.0.4314.42' }) }
+        else { $entries += @(E 'browserStartFailed' @{ appId = 'netflix'; reason = $Err }) }
+        $entries += @(E 'smokeReport' @{ appId = 'netflix'; passed = $false; exitCode = $Code; failure = 'commandFailed'; errorCode = $Err })
+        $entries += @(E 'stop' @{ exitCode = $Code })
+        return , $entries
+    }
+
+    # The three codes of the error-code step: a clean run passes, and each rule of the assertions has a case that fails.
+    foreach ($case in @(@{ Code = 12; Error = 'cdpUnavailable'; Launched = $true }, @{ Code = 13; Error = 'portInUse'; Launched = $false }, @{ Code = 14; Error = 'profileInUse'; Launched = $false })) {
+        $entries = Run-Entries -Code $case.Code -Err $case.Error -Launched $case.Launched
+        $problems = @(Get-ErrorCodeRunProblems -Entries $entries -Code $case.Code -ExitCode $case.Code -ErrorCode $case.Error -Launched $case.Launched)
+        Assert-Case "exit code $($case.Code) ($($case.Error)): a clean run is no problem" ($problems.Count -eq 0) ($problems -join '; ')
+    }
+    $entries13 = Run-Entries -Code 13 -Err 'portInUse' -Launched $false
+    $wrongExit = @(Get-ErrorCodeRunProblems -Entries $entries13 -Code 13 -ExitCode 8 -ErrorCode 'portInUse' -Launched $false)
+    Assert-Case 'exit code 13: the process code 8 is a problem' ($wrongExit.Count -ge 1) 'the assertions let code 8 through'
+    $killed = @(Get-ErrorCodeRunProblems -Entries $entries13 -Code 13 -ExitCode $null -ErrorCode 'portInUse' -Launched $false)
+    Assert-Case 'exit code 13: a process without a code (killed at the budget) is a problem' ($killed.Count -ge 1) 'the assertions let a missing code through'
+    $noReport = @(Get-ErrorCodeRunProblems -Entries @($entries13 | Where-Object { $_.msg -cne 'smokeReport' }) -Code 13 -ExitCode 13 -ErrorCode 'portInUse' -Launched $false)
+    Assert-Case 'exit code 13: no smokeReport is a problem' ($noReport.Count -ge 1) 'the assertions let a missing report through'
+    $twoReports = @(Get-ErrorCodeRunProblems -Entries @($entries13 + @($entries13 | Where-Object { $_.msg -ceq 'smokeReport' })) -Code 13 -ExitCode 13 -ErrorCode 'portInUse' -Launched $false)
+    Assert-Case 'exit code 13: two smokeReport entries are a problem' ($twoReports.Count -ge 1) 'the assertions let two reports through'
+    $launched = @(Get-ErrorCodeRunProblems -Entries @($entries13 + @(E 'appLaunch' @{ appId = 'netflix' })) -Code 13 -ExitCode 13 -ErrorCode 'portInUse' -Launched $false)
+    Assert-Case 'exit code 13: an appLaunch is a problem' ($launched.Count -ge 1) 'the assertions let an appLaunch through'
+    $wrongName = @(Get-ErrorCodeRunProblems -Entries (Run-Entries -Code 14 -Err 'portInUse' -Launched $false) -Code 14 -ExitCode 14 -ErrorCode 'profileInUse' -Launched $false)
+    Assert-Case 'exit code 14: the errorCode of the other case is a problem' ($wrongName.Count -ge 1) 'the assertions let a wrong errorCode through'
+    $noLaunch12 = @(Get-ErrorCodeRunProblems -Entries @((Run-Entries -Code 12 -Err 'cdpUnavailable' -Launched $true) | Where-Object { $_.msg -cne 'appLaunch' }) -Code 12 -ExitCode 12 -ErrorCode 'cdpUnavailable' -Launched $true)
+    Assert-Case 'exit code 12: no appLaunch is a problem' ($noLaunch12.Count -ge 1) 'the assertions let a missing appLaunch through'
+    $noVersion12 = @(Get-ErrorCodeRunProblems -Entries @((Run-Entries -Code 12 -Err 'cdpUnavailable' -Launched $true) | ForEach-Object { if ($_.msg -ceq 'cdpUnavailable') { E 'cdpUnavailable' @{ appId = 'netflix'; browserVersion = 'unknown' } } else { $_ } }) -Code 12 -ExitCode 12 -ErrorCode 'cdpUnavailable' -Launched $true)
+    Assert-Case 'exit code 12: cdpUnavailable without a browserVersion is a problem' ($noVersion12.Count -ge 1) 'the assertions let an unknown browserVersion through'
+
+    # The quality gate: a height of 1080 or a width of 1920, and nothing else.
+    foreach ($case in @(@{ H = 800; W = 1920; Ok = $true }, @{ H = 1080; W = 1280; Ok = $true }, @{ H = 1080; W = $null; Ok = $true }, @{ H = 2160; W = 3840; Ok = $true },
+            @{ H = 720; W = 1280; Ok = $false }, @{ H = 534; W = 1280; Ok = $false }, @{ H = 1079; W = 1919; Ok = $false }, @{ H = 800; W = $null; Ok = $false }, @{ H = $null; W = $null; Ok = $false })) {
+        Assert-Case ("quality gate: {0}x{1} is {2}" -f $case.W, $case.H, $(if ($case.Ok) { 'enough' } else { 'too low' })) ((Test-QualityOk -Height $case.H -Width $case.W) -eq $case.Ok) 'the gate judged it the other way'
+    }
+
+    # The browser versions of a passed report.
+    $same = [pscustomobject]@{ browserVersionExpected = '156.0.4314.42'; browserVersionActual = '156.0.4314.42' }
+    $differ = [pscustomobject]@{ browserVersionExpected = '156.0.4314.42'; browserVersionActual = '157.0.1.2' }
+    $missing = [pscustomobject]@{ browserVersionExpected = $null; browserVersionActual = '156.0.4314.42' }
+    $shortForm = [pscustomobject]@{ browserVersionExpected = '156.0.4314'; browserVersionActual = '156.0.4314.0' }
+    Assert-Case 'browser versions: equal versions are no problem' (@(Get-ReportVersionProblems -Report $same).Count -eq 0) 'equal versions were a problem'
+    Assert-Case 'browser versions: different versions are a problem' (@(Get-ReportVersionProblems -Report $differ).Count -ge 1) 'different versions passed'
+    Assert-Case 'browser versions: a missing version is a problem' (@(Get-ReportVersionProblems -Report $missing).Count -ge 1) 'a missing version passed'
+    Assert-Case 'browser versions: 156.0.4314 and 156.0.4314.0 differ as System.Version (the host sends four parts)' (@(Get-ReportVersionProblems -Report $shortForm).Count -ge 1) 'the short form was taken as equal'
+
+    # The OK targets bind to their cmdId (DW-209): a result that comes after the next screen is not counted on the next visit.
+    function New-ScreenEntry([string]$Name, [bool]$Root = $true) { [pscustomobject]@{ msg = 'pageScreen'; data = [pscustomobject]@{ name = $Name; root = $Root } } }
+    function New-DeliveredEntry([long]$Cmd) { [pscustomobject]@{ msg = 'pageActionDelivered'; data = [pscustomobject]@{ cmdId = $Cmd; key = 'ok' } } }
+    function New-ResultEntry([long]$Cmd, [string]$Target) { [pscustomobject]@{ msg = 'pageActionResult'; data = [pscustomobject]@{ cmdId = $Cmd; target = $Target } } }
+    $late = @((New-ScreenEntry 'browse'), (New-DeliveredEntry 4), (New-ScreenEntry 'modal' $false), (New-ResultEntry 4 'card'), (New-DeliveredEntry 5), (New-ResultEntry 5 'modalAction'))
+    $onModal = Get-LastScreenTargets -Entries $late -LastScreen 'modal'
+    Assert-Case 'OK targets: the late result of an OK of browse is not counted on modal' ((@($onModal) -join ',') -ceq 'modalAction') "got [$(@($onModal) -join ',')]"
+    $onBrowse = Get-LastScreenTargets -Entries $late -LastScreen 'modal' -PreviousVisit
+    Assert-Case 'OK targets: the result that comes after the next screen is counted on the visit of its OK (the visit before modal)' ((@($onBrowse) -join ',') -ceq 'card') "got [$(@($onBrowse) -join ',')]"
+    $lateOnly = Get-LastScreenTargets -Entries @((New-ScreenEntry 'browse'), (New-DeliveredEntry 4), (New-ScreenEntry 'modal' $false), (New-ResultEntry 4 'card')) -LastScreen 'modal'
+    Assert-Case 'OK targets: a late result with no OK on the screen gives no target, and an array' (@($lateOnly).Count -eq 0 -and $lateOnly -is [array]) "got [$(@($lateOnly) -join ',')]"
+    $noResult = Get-LastScreenTargets -Entries @((New-ScreenEntry 'browse'), (New-DeliveredEntry 4), (New-DeliveredEntry 5), (New-ResultEntry 5 'ring')) -LastScreen 'browse'
+    Assert-Case 'OK targets: an OK without a result gives no target' ((@($noResult) -join ',') -ceq 'ring') "got [$(@($noResult) -join ',')]"
+
+    if ($script:failed -gt 0) { Write-Host "FAILED: $($script:failed) case(s)"; exit 1 }
+    Write-Host 'All self-test cases passed.'
+    exit 0
+}
+
+if ($SelfTest) { Invoke-SelfTest }
+
 # --- Preflight ---
 
 if ($Publish) {
@@ -471,12 +743,29 @@ if ($Publish) {
 
 if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first (or pass -Publish)" }
 if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
+# The ports of the check are the check's: never a cdpPort of a tile of the user.
+$userPorts = @()
+$userAppsPath = Join-Path $userConfigDir 'apps.json'
+if (Test-Path -LiteralPath $userAppsPath -PathType Leaf) {
+    # An apps.json that cannot be read gives no list of the user's ports, so the check could take one of them: it does not run.
+    try { $userPorts = @((Get-Content -LiteralPath $userAppsPath -Raw -Encoding UTF8 | ConvertFrom-Json).apps | Where-Object { $null -ne $_.cdpPort } | ForEach-Object { [int]$_.cdpPort }) }
+    catch { Stop-CouldNotRun "the apps.json of the user cannot be read, so the check cannot tell which ports are the user's: $($_.Exception.Message)" }
+}
+foreach ($port in @($CdpPort, ($CdpPort + 1))) {
+    if ($userPorts -contains $port) { Stop-CouldNotRun "port $port is a cdpPort in the apps.json of the user; pass another -CdpPort" }
+}
 # The lock wait comes before the "already running" test (DW-184): while the pause measurement holds the lock, its own
 # MediaStation is the one that runs, and the check waits for it instead of stopping at once.
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Stop-CouldNotRun $lockReason }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
 Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
+Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue
+$edgeExe = @(
+    (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
+    (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'),
+    (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\Application\msedge.exe')
+) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $board = Get-CimInstance Win32_BaseBoard
@@ -484,14 +773,20 @@ $system = Get-CimInstance Win32_ComputerSystem
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'machine'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; exe = $MediaStation; sha256 = (Get-FileHash -LiteralPath $MediaStation -Algorithm SHA256).Hash })
 Note ("machine {0} / {1} / {2}" -f $env:COMPUTERNAME, $board.Product, $system.Model)
 
-$apps = @()
-$configReason = ''
-if (Test-Path -LiteralPath $appsPath) {
-    try { $apps = @((Get-Content -LiteralPath $appsPath -Raw -Encoding UTF8 | ConvertFrom-Json).apps) }
-    catch { $configReason = "apps.json does not parse: $($_.Exception.Message)" }
-} else { $configReason = "$appsPath does not exist" }
+$netflixTile = [ordered]@{ type = 'web'; id = $LiveAppId; category = 'video'; title = 'Smoke check'; icon = 'netflix.png'; service = 'netflix'; browser = 'edge'; cdpPort = $CdpPort }
+$moonlightTile = [ordered]@{ type = 'moonlight'; id = $MoonlightAppId; category = 'game'; title = 'PC'; icon = 'pc.png'; host = 'desktop'; app = 'Desktop' }
+$notBefore = [DateTimeOffset]::UtcNow
+$userConfigHashBefore = Get-FolderHash -Folder $userConfigDir
 
 try {
+    # The copy of the published app and its install.json (AD-17: beside the version folder), then the check's own config.
+    [void](New-Item -ItemType Directory -Path (Split-Path -Parent $appDir) -Force)
+    Copy-Item -LiteralPath (Split-Path -Parent $MediaStation) -Destination $appDir -Recurse -Force
+    [System.IO.File]::WriteAllText((Join-Path $tmp 'app\install.json'), (([ordered]@{ schemaVersion = 1; dataRoot = $dataRoot } | ConvertTo-Json -Compress)), $utf8)
+    Write-CheckConfig -DataRoot $dataRoot -Apps @($netflixTile, $moonlightTile)
+    [void](New-Item -ItemType Directory -Path $checkLogsDir -Force)
+    Note "data root $dataRoot, app copy $appDir, CDP port $CdpPort"
+
     # --- 1. Bad arguments ---
     $found = New-Found
     Test-BadArgument -Arguments '--smoke " "' -Name 'bad-space' -Found $found
@@ -499,28 +794,41 @@ try {
     Complete-Step -Name 'bad arguments' -Found $found
 
     # --- 2. Apps the mode cannot run ---
-    if ($configReason.Length -gt 0) {
-        Complete-Step -Name 'unknown app' -Found (New-Found) -Status 'skipped' -Reason $configReason
-    } elseif (@($apps | Where-Object { $_.id -ceq $MissingAppId }).Count -gt 0) {
-        Complete-Step -Name 'unknown app' -Found (New-Found) -Status 'skipped' -Reason "apps.json has an entry $MissingAppId"
+    Test-Rejected -AppId $MissingAppId -Failure 'unknownApp' -Name 'unknown app' -RunLog 'unknown-app'
+    Test-Rejected -AppId $MoonlightAppId -Failure 'notWebApp' -Name 'not web' -RunLog 'not-web'
+
+    # --- 3. The three error codes, on the empty profile of the check ---
+    $blocker = Get-CheckBlocker
+    if ($null -ne $blocker) {
+        Complete-Step -Name 'error codes' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
     } else {
-        Test-Rejected -AppId $MissingAppId -Failure 'unknownApp' -Name 'unknown app' -RunLog 'unknown-app'
+        Test-ErrorCode -Code 13 -ErrorCode 'portInUse' -Launched $false -Prepare {
+            $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $CdpPort)
+            $listener.Start()
+            return @{ Listener = $listener }
+        } -Cleanup { param($context) if ($null -ne $context -and $context -is [hashtable]) { $context.Listener.Stop() } }
+
+        Test-ErrorCode -Code 14 -ErrorCode 'profileInUse' -Launched $false -Prepare {
+            if ($null -eq $edgeExe) { return 'msedge.exe not found, so there is no browser to hold the profile' }
+            try { $edge = Start-CheckBrowser -EdgeExe $edgeExe -ProfileDir $profileDir -Port ($CdpPort + 1) -CheckFolder $tmp -UserConfigDir $userConfigDir }
+            catch { return "the browser of the check did not start: $($_.Exception.Message)" }
+            return @{ Edge = $edge }
+        } -Cleanup {
+            param($context)
+            # Only the tree of the browser that this case started; Remove-CheckProfile after it kills the rest under the profile of the check.
+            if ($null -ne $context -and $context -is [hashtable]) { & { $ErrorActionPreference = 'Continue'; try { & taskkill.exe /PID $context.Edge.rootPid /T /F 2>&1 | Out-Null } catch { } } }
+        }
+
+        Test-ErrorCode -Code 12 -ErrorCode 'cdpUnavailable' -Launched $true -Prepare {
+            # The same file as scenario E of check-browserhost-errors.ps1: remote debugging is off in the profile of the check.
+            [void](New-Item -ItemType Directory -Path $profileDir -Force)
+            [System.IO.File]::WriteAllText((Join-Path $profileDir 'Local State'), '{"devtools":{"remote_debugging":{"allowed":false}}}', $utf8)
+            return @{}
+        } -Cleanup $null
     }
 
-    if ($configReason.Length -gt 0) {
-        Complete-Step -Name 'not web' -Found (New-Found) -Status 'skipped' -Reason $configReason
-    } elseif (@($apps | Where-Object { $_.id -ceq $MoonlightAppId -and $_.type -cne 'web' }).Count -eq 0) {
-        Complete-Step -Name 'not web' -Found (New-Found) -Status 'skipped' -Reason "apps.json has no non-web entry $MoonlightAppId"
-    } else {
-        Test-Rejected -AppId $MoonlightAppId -Failure 'notWebApp' -Name 'not web' -RunLog 'not-web'
-    }
-
-    # --- 3 and 4. The live steps ---
-    $liveApp = @($apps | Where-Object { $_.id -ceq $LiveAppId -and $_.type -ceq 'web' }) | Select-Object -First 1
-    $blocker = if ($configReason.Length -gt 0) { $configReason }
-        elseif ($null -eq $liveApp) { "apps.json has no web entry $LiveAppId" }
-        else { Get-LiveBlocker -CdpPort ([int]$liveApp.cdpPort) }
-
+    # --- 4 and 5. The live steps ---
+    $blocker = Get-LiveBlocker
     if ($null -ne $blocker) {
         Complete-Step -Name 'live instance' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
         Complete-Step -Name 'live run' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
@@ -553,10 +861,13 @@ try {
         Save-RunLog -Name 'main-instance' -ProcessId $main.Id
         $main = $null
 
-        # The full passes on the real profile, one straight after the other. The pause measurement can take the lock while
-        # the main instance or a previous run is on screen, so each run checks the blockers again.
+        # The full passes on a copy of the user's profile (read only on the source), one straight after the other. The pause measurement
+        # can take the lock while the main instance or a previous run is on screen, so each run checks the blockers again.
+        Remove-CheckProfile
+        Note "copying the Netflix profile of the user to $profileDir"
+        Copy-NetflixProfile -Source $userProfileDir -Destination $profileDir
         for ($n = 1; $n -le $LiveRuns; $n++) {
-            $blocker = Get-LiveBlocker -CdpPort ([int]$liveApp.cdpPort)
+            $blocker = Get-LiveBlocker
             if ($null -ne $blocker) {
                 Complete-Step -Name "live run $n" -Found (New-Found) -Status 'notApplicable' -Reason $blocker
                 break
@@ -571,10 +882,19 @@ catch {
 }
 finally {
     Stop-Main
-    if ($liveStarted) {
-        foreach ($browserPid in @(Get-MediaStationBrowsers -Under $profileDir)) { & { $ErrorActionPreference = 'Continue'; & taskkill.exe /PID $browserPid /T /F 2>&1 | Out-Null } }
+    # The pids of the processes the check saw, before the log folder goes with $tmp.
+    $checkStartPids = @(Get-StartPids -LogsDir $checkLogsDir)
+    # Only what runs from under the folder of the check or on a profile under it; then the folder with the copy of the account's cookies.
+    try { [void](Stop-ProcessesUnder -Folder $tmp) } catch { Note "stopping the processes of the check failed: $($_.Exception.Message)" }
+    if (Test-Path -LiteralPath $tmp) {
+        [void](Wait-For -Seconds 20 -Condition { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $tmp) })
     }
 }
+
+# --- The user's data stays as it was ---
+if ((Get-FolderHash -Folder $userConfigDir) -cne $userConfigHashBefore) { $failures.Add("the user's config folder $userConfigDir changed during the run") }
+foreach ($problem in @(Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $checkStartPids)) { $failures.Add($problem) }
+if (Test-Path -LiteralPath $tmp) { $failures.Add("the folder of the check is still there: $tmp") }
 
 if ($liveStarted) {
     $gateNote = $null
@@ -601,4 +921,4 @@ if ($notApplicable.Count -gt 0) {
 }
 
 $gateText = if ($liveGateSkipped.Count -gt 0) { " (without the profile gate, which Netflix skipped: $($liveGateSkipped -join ', '); such a run passes without the profile step, which the epic acceptance on UM760 checks)" } else { '' }
-Write-Host ("VERDICT PASS: --smoke rejects bad arguments before the mutex, respects a live instance, and $LiveRuns runs in a row pass the profile gate or its skip, play >= 1080p, pause, back out to browse, close the browser and exit 0" + $gateText + '.') -ForegroundColor Green
+Write-Host ("VERDICT PASS: --smoke rejects bad arguments before the mutex, ends on its own exit code for a busy port (13), a busy profile (14) and an unreachable CDP (12), respects a live instance, and $LiveRuns runs in a row pass the profile gate or its skip, play >= 1080p (or full width), pause, back out to browse, close the browser and exit 0, all in a data root of its own" + $gateText + '.') -ForegroundColor Green

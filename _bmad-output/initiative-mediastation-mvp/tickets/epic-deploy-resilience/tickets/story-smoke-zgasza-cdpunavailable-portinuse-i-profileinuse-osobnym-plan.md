@@ -1,0 +1,232 @@
+---
+title: '--smoke zgłasza CdpUnavailable, PortInUse i ProfileInUse osobnymi kodami wyjścia, nie przechodzi przy różnicy Browser.getVersion i ma bramkę jakości odporną na panoramę'
+type: 'feature'
+ticket: 8
+created: '2026-11-25'
+status: 'built'
+baseline_revision: '93221f018658bda52a82258bfa4c8d52c42b598d'
+route: 'full'
+route_source: 'pinned'
+risk: 'medium'
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
+warnings: [oversized]
+deferred:
+  - summary: >-
+      `tools/check-smoke.ps1 -SelfTest` nie jest w `workflow.merge_checks` ani w żadnej kontroli, którą uruchamia merge.
+    evidence: |-
+      Samotest ma przypadki kodów 12-14, bramki jakości, wersji i celów OK i przechodzi w 5.1 i pwsh 7, ale tylko `Verification` planu 11.8 go woła. Regresja reguł nie zostanie zauważona w następnych ticketach. Poprawka to wpis w `_bmad/custom/fp-orchestrator.toml` (plik konfiguracji agentów), więc idzie do decyzji Ticket leada.
+    location: >-
+      _bmad/custom/fp-orchestrator.toml (merge_checks)
+    severity: low
+---
+
+Maszyna planu: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), sprawdzone poleceniem z AGENTS.md 2026-11-25.
+
+<intent-contract>
+
+## Intent
+
+**Problem:** `--smoke` kończy każdą porażkę kodem `SmokeFailed` (8), także `CdpUnavailable` (trigger planu C, AD-1), `PortInUse` i `ProfileInUse`, które host już zwraca jako `CommandFailed`. Smoke przechodzi mimo różnicy `Browser.getVersion`, bo host tylko ją loguje. Bramka `quality` patrzy tylko na `videoHeight >= 1080` (DW-121). OK z wynikiem `none` zużywają budżet 6 OK na ekran (DW-208). Przy wolnym modalu kolejne OK klikają tę samą kartę na zmianę z ringiem (DW-162). `pageActionResult` nie jest wiązany z `cmdId` dostarczonej akcji (DW-209). `tools/check-smoke.ps1` nie zna nowych kodów, nie ma `-SelfTest` i biegnie na danych użytkownika.
+
+**Approach:** Trzy nowe wartości `ExitCode` po `ShellProcessFailed`. `SmokeFlow` mapuje na nie `ErrorCode` z `CommandFailed` startu. Host wysyła dwa nowe Eventy, które czyta tylko smoke, a Orchestrator ignoruje (wzór `PageMediaReported`): `BrowserVersionConfirmed` i `PageActionAnswered`. `media` dostaje opcjonalne `width`. `check-smoke.ps1` biegnie w całości we własnym data root (`install.json`), ma trzy żywe przypadki kodów i `-SelfTest`.
+
+## Boundaries & Constraints
+
+**Always:**
+- Istniejące wartości `ExitCode` (0, 2, 3, 5–11) zostają bez zmiany. Nowe: `CdpUnavailable = 12`, `PortInUse = 13`, `ProfileInUse = 14`. `SmokeFailed` (8) zostaje na każdą inną porażkę, także `browserVersionMismatch`.
+- Kod wyjścia idzie za pierwszym powodem porażki: tylko gdy pierwszy powód to `commandFailed` komendy startu z jednym z trzech `ErrorCode`, kod to jego odpowiednik. Porażka stopu po nim zostaje w `stopFailure` i nie zmienia kodu.
+- `SupervisorBackoff.ShouldRestart` daje `true` dla 12, 13 i 14: to kody tylko trybu `--smoke`, dziecko `--supervise` ich nie zwraca, więc nie są „intended” (2026-11-25 (auto)).
+- Nowe pola kontraktu są wstecznie zgodne (AD-7: „Pola dodaje się wstecznie zgodnie”): `PageMedia.Width` jest opcjonalne (`int? Width = null`), brak pola to `null`. PageRuntime zawsze je wysyła.
+- Bramka `quality`: ostatni `media` ma `Height >= 1080` albo `Width >= 1920` (`MinWidth`), i znany `keySystem`. `Width` `null` daje regułę tylko z wysokością. `resolutionTooLow`, gdy żadne z dwóch.
+- Kontrola w całości we własnym data root: kopia publikacji w `<tmp>\app\current`, `<tmp>\app\install.json` z `dataRoot` `<tmp>\data`, własny config (`Write-CheckConfig`), własny `cdpPort` spoza `apps.json` użytkownika, własny profil w `<tmp>\data\profiles\netflix`. Pełny przebieg grający używa kopii profilu Netflixa użytkownika (`Copy-NetflixProfile`, tylko odczyt źródła). `<tmp>` z kopią profilu (ciasteczka konta) jest usuwany w `finally`.
+- Kontrola zabija tylko procesy, które sama uruchomiła, albo przeglądarki na profilach pod `<tmp>`.
+
+**Never:**
+- Zmiana znaczenia istniejących kodów wyjścia, `ErrorCode` albo listy metod CDP AD-1.
+- Start, blokada albo zabicie Edge na `%LOCALAPPDATA%\MediaStation\profiles\netflix` użytkownika; zapis w `config\` użytkownika; instalacja do `%LOCALAPPDATA%\Programs\MediaStation`; zadanie Task Scheduler; certyfikaty i polityki Edge/systemu (wyłączenie CDP to plik `Local State` we własnym profilu kontroli, jak scenariusz E `check-browserhost-errors.ps1`).
+- Zmiany w `web/page/drivers/netflix/` (DW-162 rozwiązuje `SmokeFlow`, nie driver) i w skryptach `check-netflix-*`.
+- Logika Orchestratora dla nowych Eventów: zostają w gałęzi `_ => OrchestratorResult.None`.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Port zajęty | `CommandFailed{1, PortInUse}` w `Starting` | stop, raport `failure: commandFailed`, `errorCode: portInUse`, kod 13 | stop bez sesji daje `CommandCompleted` |
+| Profil zajęty | `CommandFailed{1, ProfileInUse}` | jak wyżej, `profileInUse`, kod 14 | — |
+| CDP niedostępne | `CommandFailed{1, CdpUnavailable}` | jak wyżej, `cdpUnavailable`, kod 12; stop zamyka żywą przeglądarkę | — |
+| Inny `ErrorCode` startu | `Unexpected` | kod 8 | — |
+| Pierwszy powód inny | `helloTimeout`, potem stop `CommandFailed` | kod 8 | — |
+| Wersja różna | `BrowserVersionConfirmed{expected 156.0.4314.42, actual 157.0.1.2, Mismatch: true}` | porażka `browserVersionMismatch`, kod 8, raport niesie obie wersje | pierwszy powód wygrywa |
+| Wersja nieznana | `Expected` albo `Actual` `null`, `Mismatch: false` | przebieg idzie dalej; raport niesie `null` | — |
+| Panorama | `playing`, `media{1920x800, keySystem}` | krok `quality`, przebieg przechodzi | — |
+| Za mało | `media{1280x534}` albo `{1280x720}` do terminu | `resolutionTooLow` | — |
+| Stary PageRuntime | `media` bez `width`, `height 800` | `resolutionTooLow` (tylko wysokość) | brak pola to nie `payload` |
+| OK bez skutku | OK na `browse`, `PageActionAnswered{cmdId, none}` | OK nie liczy się do `MaxOksPerScreen` | brak odpowiedzi: OK się liczy |
+| Klik karty | OK na `browse`, odpowiedź `card` | następne OK tej wizyty nie wcześniej niż `CardOpenWait` (10 s) od odpowiedzi | po terminie OK idą jak dziś |
+| Spóźniona odpowiedź | `PageActionAnswered` dla OK poprzedniej wizyty ekranu | nic się nie zmienia (DW-209) | — |
+
+</intent-contract>
+
+## Code Map
+
+- `src/MediaStation.Core/Cli/ExitCode.cs` -- enum kodów; doc w `<remarks>` mówi, że epika dopisze trzy kody smoke.
+- `src/MediaStation.Core/Supervise/SupervisorBackoff.cs:28` -- `ShouldRestart`: lista „intended”; bez zmiany kodu, tylko doc o 12–14.
+- `src/MediaStation.Core/Smoke/SmokeFlow.cs` -- automat. `HandleStarting` (`CommandFailed` startu → `_errorCode`, `Fail("commandFailed")`), `Finish` (dziś zawsze `SmokeFailed`), `WakeNavigating` (`_oksOnScreen`, `MaxOksPerScreen`), `OnNavigationScreen` (nowa wizyta), `CheckWatching`/`WatchingFailure` (`MinHeight`), `OnMedia` (`_maxHeight`), `SmokeReport.ToLogData`. `Ok()` nadaje `cmdId` z `_nextCmdId`.
+- `src/MediaStation.Core/Contracts/Messages.cs` -- Eventy; wzór: `PageMediaReported` (l. 176–179, „Czyta go tryb `--smoke`; Orchestrator go ignoruje”).
+- `src/MediaStation.Core/Contracts/MessageTypes.cs` -- rejestr `All`; nowe Eventy trzeba dopisać (eksport schematu, AD-16).
+- `src/MediaStation.Core/Contracts/PageMessages.cs:584` -- `PageMedia(int Height, string? KeySystem)`; `ReadMedia` (l. 327) waliduje pola.
+- `src/MediaStation.App/Hosts/Browser/BrowserHost.Cdp.cs:120` -- `ConfirmVersionAsync`: porównanie `BrowserVersion.Changed(session.BrowserVersion, actual)`, log `browserVersionMismatch`/`browserVersionUnconfirmed`. Biegnie przed `Page.navigate`, więc Event wysłany tu jest w kolejce przed `CommandCompleted` startu.
+- `src/MediaStation.App/Hosts/Browser/BrowserHost.PageMessages.cs:225` -- `OnActionResult`: dziś tylko log `pageActionResult {appId, cmdId, target}`; l. 116–122 log `pageMedia` i `PageMediaReported`.
+- `src/MediaStation.App/Hosts/Browser/BrowserVersion.cs` -- `Format` (`unknown` dla `null`), `Changed`.
+- `src/MediaStation.App/Hosts/Browser/BrowserHost.Launch.cs:71–81` -- kolejność preflightu: najpierw profil (`profileInUse`), potem port (`portInUse`); log `browserStartFailed` (`warn`).
+- `src/MediaStation.App/Smoke/SmokeMode.cs` -- zapisuje `smokeReport` i `shutdown((int)report.ExitCode)`; bez zmiany logiki, kod idzie z raportu.
+- `web/page/runtime/media.ts` -- `watchMedia`: para `height`+`keySystem`; dodać `videoWidth`. Test: `web/page/runtime/media.test.ts`. Typ z `web/contracts/generated/page-media.ts` (generowany, `npm run contracts`).
+- `tools/check-smoke.ps1` -- dziś: dane użytkownika (`$profilesRoot`, `$appsPath`), kroki 1–4, `Get-LastScreenTargets` (l. 272, kolejność w logu), `Test-LiveRun` (l. 371 `pageMedia height>=1080`, l. 409 `maxHeight`). Brak `-SelfTest`.
+- `tools/check-browserhost-adopt.ps1:186–205, 1001–1005` -- wzór własnego data root: `$tmp`, `app\current`, `install.json`, `Write-CheckConfig`, `Get-FolderHash` configu użytkownika, `Get-UserLogStartProblems`.
+- `tools/check-browserhost-errors.ps1:404` -- wzór `CdpUnavailable`: `Local State` `{"devtools":{"remote_debugging":{"allowed":false}}}` w profilu kontroli; scenariusze C (listener) i D (obca Edge).
+- `tools/MediaStation.Checks.psm1` -- reuse: `Write-CheckConfig`, `Get-InstallJsonProblems`, `Get-UserLogStartProblems`, `Copy-NetflixProfile`, `Get-FolderHash`, `Start-CheckBrowser` (własna Edge, odmawia portu z `apps.json` użytkownika), `Test-TcpPortListening`, `Get-UserCdpPorts`, `Wait-ForegroundLock`, `Get-RunEntries`, `Stop-ProcessesUnder`.
+- `tools/check-run-entries.ps1:194+` -- testuje `Get-LastScreenTargets` z AST `check-smoke.ps1` na syntetycznych wpisach; po zmianie funkcji przypadki dostają `cmdId`.
+- `tools/check-checks-module.ps1:294–299, 408` -- `check-smoke.ps1` jest na liście kontroli z `Wait-ForegroundLock` przed top-level `Get-Process MediaStation` i na liście `Set-ChecksPSModulePath`; tej kolejności nie psuć.
+- Testy: `tests/MediaStation.Core.Tests/ExitCodeTests.cs` (przypięta lista), `SupervisorBackoffTests.cs:113–126`, `SmokeFlowTests*.cs`, `SmokeModeTests.cs` (fałszywy host, `Run.Execute`), `BrowserHostTests.Smoke.cs`, `BrowserHostTests.PageMessages.cs`, `CoreMessageContractTests.cs`, `OrchestratorPlaybackTests.cs` (wzór testu „Orchestrator ignoruje `PageMediaReported`”).
+
+## Tasks & Acceptance
+
+**Execution:**
+- [x] `src/MediaStation.Core/Cli/ExitCode.cs` -- dodać `CdpUnavailable = 12`, `PortInUse = 13`, `ProfileInUse = 14` z doc (tylko `--smoke`, źródło `ErrorCode` startu, supervisor je restartuje); `<remarks>` bez „dokłada”. -- Done when 4.
+- [x] `src/MediaStation.Core/Supervise/SupervisorBackoff.cs` -- tylko doc `ShouldRestart`: 12–14 to kody smoke, nie „intended”. -- decyzja (auto).
+- [x] `src/MediaStation.Core/Contracts/Messages.cs`, `MessageTypes.cs` -- Eventy `BrowserVersionConfirmed(string AppId, string? Expected, string? Actual, bool Mismatch)` i `PageActionAnswered(string AppId, long CmdId, PageActionTarget Target)`, z doc jak `PageMediaReported`; oba w `MessageTypes.All`. -- jedno źródło porównania wersji (`BrowserVersion.Changed` w hoście).
+- [x] `src/MediaStation.Core/Contracts/PageMessages.cs` -- `PageMedia(int Height, string? KeySystem, int? Width = null)`; `ReadMedia`: `width` `null`/brak albo całkowite ≥ 0, inaczej `payload`. -- DW-121.
+- [x] `src/MediaStation.App/Hosts/Browser/BrowserHost.Cdp.cs` -- `ConfirmVersionAsync` na każdej ścieżce bez anulowania wysyła `BrowserVersionConfirmed` (wersje przez `BrowserVersion.Format`, ale `null` zamiast `unknown`; `Mismatch` = `Changed`). Logi bez zmiany. -- AD-13.
+- [x] `src/MediaStation.App/Hosts/Browser/BrowserHost.PageMessages.cs` -- `OnActionResult` po logu wysyła `PageActionAnswered`; log `pageMedia` dostaje `width`. -- DW-208, DW-209.
+- [x] `src/MediaStation.Core/Smoke/SmokeFlow.cs` -- (a) `Finish`: mapowanie kodu wg Boundaries; (b) `BrowserVersionConfirmed` (dowolna faza przed `Stopping`): zapis obu wersji, `Mismatch` → `Fail("browserVersionMismatch")`; (c) numer wizyty ekranu nawigacji i mapa `cmdId` OK → wizyta; `PageActionAnswered` dla OK bieżącej wizyty w `Navigating`: `none` zwraca OK do budżetu, `card` na `browse` przesuwa `_nextTick` na co najmniej `now + CardOpenWait` (`public static readonly TimeSpan CardOpenWait = 10 s`); odpowiedź innej wizyty nic nie zmienia; (d) `MinWidth = 1920`, bramka i `WatchingFailure` wg Boundaries, `_maxWidth`; (e) `SmokeReport`: pola `MaxWidth`, `BrowserVersionExpected`, `BrowserVersionActual` w `ToLogData` (`maxWidth`, `browserVersionExpected`, `browserVersionActual`); doc klasy i stałych. -- Done when 4, DW-121/162/208/209.
+- [x] `web/page/runtime/media.ts`, `media.test.ts` -- fakt `{height, width: videoWidth, keySystem}`; zmiana trójki daje nowy fakt; gdy `videoWidth` nie jest liczbą całkowitą ≥ 0, fakt nie idzie, tak samo jak przy złym `height`. -- DW-121.
+- [x] `tests/MediaStation.Core.Tests/` -- `ExitCodeTests` (lista z 12–14), `SupervisorBackoffTests` (12–14 restartują), `SmokeFlowTests*` (każdy wiersz macierzy), `SmokeModeTests` (fałszywy host z każdym z trzech `ErrorCode` → `shutdown` z 12/13/14 i jeden `smokeReport` z `errorCode`; `Unexpected` → 8; różnica wersji → 8 z obiema wersjami), `BrowserHostTests.Smoke`/`PageMessages` (oba Eventy, kolejność `BrowserVersionConfirmed` przed `CommandCompleted` startu, `width` w `ReadMedia`), `CoreMessageContractTests`, `OrchestratorPlaybackTests` (Orchestrator ignoruje oba Eventy: bez zmiany snapshotu i komend).
+- [x] `tools/check-smoke.ps1` -- (1) cały przebieg we własnym data root wg Boundaries (`-CdpPort`, domyślnie 9243, odrzucony, gdy jest w `apps.json` użytkownika albo słucha); config kontroli: kafelek `netflix` (web, `service netflix`, `browser edge`, `cdpPort` kontroli) i `moonlight-pc` (moonlight, jak `tools/samples/config/apps.json`); hash `config\` użytkownika przed i po oraz `Get-UserLogStartProblems` jako problemy. (2) Nowy krok „error codes” przed przebiegami grającymi, na pustym profilu kontroli, każdy przypadek z jednym procesem `--smoke netflix`: `PortInUse` (TcpListener kontroli na `127.0.0.1:<cdpPort>`), `ProfileInUse` (`Start-CheckBrowser` na profilu kontroli, port `cdpPort+1`; odmowa `Start-CheckBrowser` to could not run tego przypadku z powodem; po przypadku zabić tylko drzewo tej Edge), `CdpUnavailable` (`Local State` z wyłączonym CDP); asercje w funkcji czystej `Get-ErrorCodeRunProblems -Entries -Code -ExitCode -ErrorCode -Launched`. (3) Przebiegi grające na kopii profilu; `pageMedia` i `maxHeight` wg nowej bramki (`height >= 1080` albo `width >= 1920`; w raporcie `maxHeight >= 1080` albo `maxWidth >= 1920`); raport z `browserVersionExpected` i `browserVersionActual` niepustymi i równymi (`System.Version`). (4) `Get-LastScreenTargets` wiąże wynik po `cmdId`: OK należy do wizyty, w której leży jego `pageActionDelivered`, a jego `target` to `pageActionResult` z tym `cmdId` w dowolnym miejscu logu. (5) `-SelfTest` przed preflightem: bez aplikacji, przeglądarki i konta; przypadki `Get-ErrorCodeRunProblems` dla 12, 13 i 14 (pass) i po jednym fail (kod 8, brak `smokeReport`, `appLaunch` przy `PortInUse`), bramka jakości (1920x800 pass, 1280x720 fail), `Get-LastScreenTargets` ze spóźnionym wynikiem po następnym `pageScreen`. (6) `.DESCRIPTION` i `.PARAMETER` po angielsku.
+- [x] `tools/check-run-entries.ps1` -- przypadki `Get-LastScreenTargets` z `cmdId` na `pageActionDelivered` i `pageActionResult`, plus przypadek DW-209.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` i `.memlog.md` -- AD-7 (`media` z `width`, tabela l. 257; `actionResult` z Eventem `PageActionAnswered`), AD-13 „Smoke” (kody 12–14 zbudowane, `browserVersionMismatch`, bramka z szerokością, `CardOpenWait`, budżet bez `none`, nowe pola raportu, kontrola we własnym data root), z dopiskiem `[ticket 11.8, 2026-11-25 (auto)]`.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-121, DW-162, DW-208, DW-209: `status: closed` z linią `Update 2026-11-25 (auto), ticket 11.8: …`.
+
+**Acceptance Criteria:**
+- Given fałszywy host z `CommandFailed{PortInUse|ProfileInUse|CdpUnavailable}` startu, when `SmokeMode.RunAsync` kończy przebieg, then `shutdown` dostaje 13/14/12, a jedyny `smokeReport` ma `exitCode` 13/14/12 i `errorCode` `portInUse`/`profileInUse`/`cdpUnavailable`.
+- Given `ExitCode`, when `dotnet test`, then przypięta lista ma wartości 0, 2, 3, 5–14, a `ShouldRestart(12..14)` daje `true`.
+- Given izolowany data root i listener na `cdpPort` kontroli, when `MediaStation.exe --smoke netflix`, then proces kończy się kodem 13, log ma jeden `smokeReport {errorCode: portInUse, exitCode: 13}`, `browserStartFailed {reason: portInUse}` i nie ma `appLaunch`.
+- Given Edge kontroli na profilu `<tmp>\data\profiles\netflix`, when `--smoke netflix`, then kod 14, jeden `smokeReport {errorCode: profileInUse}`, bez `appLaunch`, procesy profilu bez zmiany.
+- Given profil kontroli z wyłączonym CDP w `Local State`, when `--smoke netflix`, then kod 12, jeden `appLaunch`, `cdpUnavailable` z `browserVersion`, jeden `smokeReport {errorCode: cdpUnavailable}`, a po końcu procesu na profilu kontroli nie ma przeglądarki.
+- Given każdy przebieg kontroli, when się kończy, then hash `config\` użytkownika jest bez zmiany, log użytkownika nie ma `start` procesów kontroli, a `<tmp>` nie istnieje.
+- Given `tools/check-smoke.ps1 -SelfTest`, when biegnie w Windows PowerShell 5.1 i w pwsh 7, then kończy się kodem 0 i wypisuje przypadki 12, 13 i 14.
+
+## Implementation Notes
+
+Zbudowane 2026-11-25 (Dev 11.8, ran on UM760: `MEDIASTATION`, `F7BSI`, `EliteMini Series`).
+
+- `ExitCode` 12-14 z doc; `SupervisorBackoff` bez zmiany kodu (doc), test pinuje restart 12-14.
+- Eventy `BrowserVersionConfirmed` i `PageActionAnswered` (Messages.cs, MessageTypes.cs); host wysyła pierwszy z `ConfirmVersionAsync` na każdej ścieżce bez anulowania (`PostVersionConfirmed`, `null` zamiast `unknown`, `Mismatch` z `BrowserVersion.Changed`), drugi z `OnActionResult` po logu.
+- `PageMedia(Height, KeySystem, int? Width = null)`: schemat ma `width` opcjonalne (`required` bez zmiany: `height,keySystem`); `ReadMedia` odrzuca `width` ujemne i niecałkowite jako `payload`.
+- `SmokeFlow`: `_startErrorCode` ustawiane tylko, gdy start jest pierwszym powodem; `SmokeCodes` mapuje trzy `ErrorCode`; `_visit` i `_okVisits` (cmdId OK -> wizyta); `OnActionAnswered` (tylko `Navigating`, tylko ekran `browse`): `none` oddaje budżet, `card` ustawia `_nextTick >= now + CardOpenWait`; `ResolutionEnough()` dla bramki i `WatchingFailure`. `BrowserVersionConfirmed` w `Closing`/`Stopping` tylko zapisuje wersje.
+- Decyzja (auto, 2026-11-25): `none` oddaje budżet tylko na `browse` (tytuł DW-208 mówi o `/browse`; na `modal` i `title` budżet `navigationStuck` zostaje nietknięty, żeby nie zmienić powodu porażki na `navigationTimeout`).
+- `web/page/runtime/media.ts`: trójka `height`+`width`+`keySystem`; zła `videoWidth` to brak faktu. Testy jsdom (`bundle.dom.test.ts`, `playback.test.ts`) dostały `videoWidth`, bo jsdom daje 0.
+- `tools/check-smoke.ps1` przepisany na własny data root (wzór `check-browserhost-adopt.ps1`), krok `error code 13/14/12`, `Get-ErrorCodeRunProblems`, `Test-QualityOk`, `Get-ReportVersionProblems`, `Get-LastScreenTargets` wiązany z `cmdId`, `-CdpPort` (9243), `-SelfTest`. `appIconMissing` jest dozwolonym warn (kafelki kontroli nie mają ikon). Funkcje pomocnicze samotestu mają nazwy `New-*Entry`, bo `D`, `R` i `Del` to aliasy PowerShella (`Del` = `Remove-Item`).
+- Zaskoczenia: (1) testy `BrowserHostTests` liczą Eventy hosta przez `Posted`; oba nowe Eventy dopisane do filtra w `BrowserHostTests.Support.cs` (jak `PageMediaReported`); (2) `OrchestratorLoopAdoptionWindowTests.Pause_and_close_deadlines_...` pada sporadycznie także na `93221f0` bez zmian ticketu (1 z 6 uruchomień), zapisane jako DW-324, nie bramkuje; (3) wszystkie DW z ticketu (121, 162, 208, 209) zamknięte w `deferred-work.md`.
+- Nie uruchomiono (E2E, osobny etap): żywy `tools/check-smoke.ps1 -Publish`, w tym trzy żywe przypadki kodów 12-14 i przebiegi grające. Kod kroku `error code` jest sprawdzony tylko samotestem i parsowaniem w 5.1 i pwsh 7.
+
+## Plan Change Log
+
+## Review Triage Log
+
+### 2026-11-25 — Review pass
+- verdicts: 25 findings — high 0, medium 0, low 11, false 14, maybe-false 0
+- findings:
+  - `[false]` `[reject]` Blind 1: stop ściga się ze startem przy `browserVersionMismatch` — to zamierzone zachowanie z Design Notes (jak `webdriverDetected`): host obsługuje stop w trakcie startu (`stoppedDuringStart`, test `BrowserHostTests` ze wstrzymanym `Page.navigate`), a porażka ma przerwać nawigację.
+  - `[false]` `[reject]` Blind 2: „raz na start” może nie być prawdą — `ConfirmVersionAsync` ma jednego wołającego (`BrowserHost.Cdp.cs:58`, ścieżka startu); reconnect i adopcja go nie wołają.
+  - `[low]` `[reject]` Blind 3: zła `videoWidth` gubi cały fakt `media` — plan (Tasks, `media.ts`) każe tak zrobić, jak przy złym `height`; `videoWidth` przeglądarki jest zawsze liczbą całkowitą ≥ 0, więc skutek jest teoretyczny, a poprawka to nowa gałąź z polem opcjonalnym.
+  - `[low]` `[patch]` Blind 4: nowe doc-komentarze po polsku wbrew polityce języka (kod i komentarze po angielsku od 2026-11-07) — przetłumaczone nowe składowe (Eventy, `MinWidth`, `CardOpenWait`, parametry raportu, `PageMedia.Width`, komentarze testów i `media.ts`); istniejące polskie akapity, w których zmieniono tylko zdanie, zostają.
+  - `[low]` `[reject]` Blind 5: `none` zdejmuje limit OK na `browse` — granicą jest `NavigateTimeout` 60 s (porażka `navigationTimeout` z celami OK w kontroli); tak każe DW-208, bez szkody.
+  - `[low]` `[reject]` Blind 6: `_okVisits` nie jest czyszczony — najwyżej kilkanaście wpisów w przebiegu trwającym do 6 min, a odpowiedzi na innych ekranach usuwają wpis.
+  - `[low]` `[patch]` Blind 7: luki testów — brak testu `width: null` w hoście i brak testu faktu wersji w `Closing`; dodane `Media_without_a_width_is_accepted_with_a_null_width` i `A_version_fact_that_comes_while_the_run_closes_...`. Część o niezgodności schematów jest fałszywa: `required` (`height,keySystem`) i `properties` (`height,keySystem,width`) to dwa różne testy i oba przechodzą.
+  - `[low]` `[reject]` Blind 8: po twardym zabiciu kontroli kopia ciasteczek zostaje w `%TEMP%` — normalna ścieżka usuwa `<tmp>` w `finally`, a pozostałość to konto tego samego użytkownika na tej samej maszynie; sprzątanie starych katalogów przy starcie to nowa logika z ryzykiem usunięcia katalogu równoległego przebiegu. Ryzyko zapisane w residual risks.
+  - `[low]` `[defer]` Blind 9: `-SelfTest` nie jest w żadnej bramce — poprawka to wpis w `_bmad/custom/fp-orchestrator.toml` (plik konfiguracji agentów), więc zapisane w `deferred` i w `Open` handoffu.
+  - `[false]` `[reject]` Blind 10: inni konsumenci kodu 8 i brak dokumentacji — `grep` po `tools`, `src` i `tests` nie znajduje innego czytelnika kodów `--smoke` poza `check-smoke.ps1`; AD-7, AD-13, memlog i DW 121/162/208/209 są zaktualizowane (pliki w `_bmad-output` nie weszły do pliku diff przeglądu, więc soczewki ich nie widziały).
+  - `[low]` `[patch]` Blind 11: wyjątek w `-Prepare` przypadku kodu (np. `TcpListener.Start()`) kończy cały skrypt — `Test-ErrorCode` łapie teraz wyjątek `-Prepare` i robi z niego `notApplicable` tego przypadku (ten sam korzeń co Edge 4).
+  - `[false]` `[reject]` Blind 12: doc `ExitCode.cs` bez wyjaśnień — doc każdego z trzech kodów podaje źródło (`ErrorCode` komendy startu), tryb (`--smoke`) i skutek dla supervisora; to wystarcza, a notka z numerem ticketu jest zwykłym śladem w repo.
+  - `[low]` `[reject]` Edge 1: wolna odpowiedź `none` (po 3 s) zgubi zwrot budżetu i da fałszywe `navigationStuck` — `actionResult` wraca z drivera w ms po kliknięciu, a okno 3 s jest o rząd większe; jeśli wystąpi, kontrola wypisze cele OK.
+  - `[low]` `[reject]` Edge 2: odpowiedź `card` po wysłaniu następnego OK — j.w.; następny OK idzie 3 s po poprzednim, a odpowiedź przychodzi w ms.
+  - `[low]` `[reject]` Edge 3: j.w. jak Blind 3 (zła `videoWidth` gubi fakt) — ten sam powód odrzucenia.
+  - `[low]` `[patch]` Edge 4: `TcpListener.Start()` rzuca po sprawdzeniu blokerów i przerywa kroki 14, 12 i przebiegi grające — poprawione razem z Blind 11 (`try/catch` wokół `-Prepare`).
+  - `[low]` `[patch]` Edge 5: nieczytelny `apps.json` użytkownika daje pustą listę portów — `check-smoke.ps1` kończy teraz jako could not run z powodem.
+  - `[false]` `[reject]` Edge 6: zajęty `-CdpPort` „może dać PASS” — `Get-CheckBlocker` zwraca powód, kroki 3-5 są `notApplicable`, a werdykt z `notApplicable` to kod 2, nigdy 0; kroki 1 i 2 biegną dalej, jak w poprzedniej wersji skryptu przy zajętym porcie.
+  - `[false]` `[reject]` Intent 1 (mapowanie w `SmokeFlow`, nie `SmokeMode`): ticket opisuje skutek (kod wyjścia z raportu), `SmokeMode` bierze kod z `report.ExitCode`; decyzja planu, test `SmokeModeTests` sprawdza `shutdown` z 12/13/14.
+  - `[false]` `[reject]` Intent 2 (kontrola we własnym data root, nie na `profiles\netflix` użytkownika): zamierzone — brief Ticket leada i `Never` planu zabraniają dotykać profili i configu użytkownika; kody 12-14 są asercjonowane na prawdziwym `MediaStation.exe`.
+  - `[false]` `[reject]` Intent 3 (różna ścisłość wersji: przepływ toleruje `null`, kontrola wymaga obu wersji w zaliczonym przebiegu): zamierzone — AD-13 mówi o różnicy, a nieznana wersja jej nie dowodzi; kontrola żywa wymaga wersji, bo jej Edge zawsze je zna.
+  - `[false]` `[reject]` Intent 4 (DW-209 na dwóch powierzchniach: Event w przepływie i wiązanie w logu kontroli): zamierzone, oba miejsca czytały wynik bez `cmdId`.
+  - `[false]` `[reject]` Intent 5 (DW-162 jako stałe 10 s po `card`, bez dowodu na żywo): decyzja planu z sondą 12.1; test na zegarze testowym, żywy tytuł to best-effort.
+  - `[false]` `[reject]` Intent 6 (supervisor: tylko doc i testy dla 12-14): decyzja (auto) planu; nic do zmiany w kodzie.
+  - `[false]` `[reject]` Intent 7 (bramka `quality` czyta ostatni `media`, `MaxWidth` tylko dla raportu): zgodne z istniejącą regułą ostatniej wysokości i z `Verification` planu.
+
+## Design Notes
+
+Decyzje (2026-11-25 (auto), Plan 11.8):
+- Nowe kody 12–14 w kolejności z ticketu; nie są „intended” dla supervisora, bo dziecko `--supervise` ich nie zwraca, a zatrzymanie supervisora na kodzie, którego dziecko nie daje, byłoby błędem bez sygnału.
+- Wersja przez Event z gotowym `Mismatch`: porównanie po `System.Version` zostaje w jednym miejscu (`BrowserVersion.Changed`). Porażka od razu w `Starting`, jak `webdriverDetected`; stop w trakcie startu host obsługuje (`stoppedDuringStart`). `browserVersionUnconfirmed` nie jest porażką: AD-13 mówi o różnicy, a nieznana wersja jej nie dowodzi.
+- DW-121 szerokością 1920 zamiast pomiaru: stream 720p ma `videoWidth` 1280, więc reguła „wysokość albo szerokość” nie przepuszcza niższej jakości. Czy Netflix koduje pasy w obrazie, nie jest zmierzone; żywy tytuł 2.39:1 to best-effort i zbiorczy odbiór na UM760.
+- DW-162 w `SmokeFlow`, nie w driverze: driver służy też pilotowi, a zmiana `web/page/drivers/netflix/` uruchamia ciężkie kontrole. `CardOpenWait` 10 s: sonda 12.1 z `/graphql` wstrzymanym 8 s przeszła, a utracony klik kosztuje 10 s z 60 s nawigacji.
+- Cała kontrola we własnym data root z kopią profilu, bo brief Ticket leada zakłada „copied profile, own tile and `cdpPort`”, a dzisiejszy skrypt pracuje na profilu i configu użytkownika; wzór 11.5/11.6 (DW-322).
+
+Mapowanie kodu w `Finish` (szkic; `_startErrorCode` to `ErrorCode` z `CommandFailed` komendy startu, a `SmokeCodes` to statyczny słownik trzech par `ErrorCode` → `ExitCode`):
+
+```csharp
+var code = (_failure, stopFailure) switch
+{
+    (null, null) => ExitCode.Ok,
+    ("commandFailed", _) when _startErrorCode is { } e && SmokeCodes.TryGetValue(e, out var c) => c,
+    _ => ExitCode.SmokeFailed,
+};
+```
+
+## Verification
+
+**Commands:**
+- `dotnet test` -- expected: wszystkie testy przechodzą; gdy pada tylko `ForegroundTextSinkNotepadTests` (gałąź nie dotyka tego kodu), zapisać nazwy i powtórzenia, to nie bramkuje.
+- `cd web && npm run contracts && npm run typecheck && npm test` -- expected: exit 0 (`npm ci` tylko przy zmianie `package-lock.json`).
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -SelfTest` i `pwsh -NoProfile -File tools/check-smoke.ps1 -SelfTest` -- expected: exit 0, przypadki 12, 13, 14.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1`, `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-run-entries.ps1`, `pwsh -NoProfile -File tools/check-checks-module.ps1`, `pwsh -NoProfile -File tools/check-run-entries.ps1` -- expected: każdy exit 0.
+
+**E2E (fp-e2e stage):**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish` na bieżącej maszynie -- expected: kroki 1–3 pass; krok „error codes” pass we wszystkich trzech przypadkach (kod 13 `PortInUse`, 14 `ProfileInUse`, 12 `CdpUnavailable`, każdy z jednym `smokeReport`); przebiegi grające pass albo notApplicable z powodem (`limit`, brak sesji Netflixa w kopii profilu); w `steps.jsonl` przy przebiegu grającym `maxHeight`, `maxWidth` i obie wersje przeglądarki. Pełny przebieg z odtworzeniem to best-effort; gdy nie wychodzi z powodu konta, zapisać go jako not applicable dla zbiorczego odbioru na UM760.
+- Gałąź `browserVersionMismatch` i tytuł panoramiczny nie wystąpią na żywo: zapisać je w E2E jako nieobjęte na żywo, z dowodem z testów jednostkowych.
+
+## Auto Run Result
+
+Status: ready-for-dev (2026-11-25, Plan 11.8, ran on UM760: `MEDIASTATION`, `F7BSI`, `EliteMini Series`). Wywołanie `11.8 full. Halt after planning.`: plan przeszedł bramkę Ready for Development i przebieg zatrzymał się po kroku 2. Kod nie jest zmieniony. Ostrzeżenie `oversized`: plan łączy kody wyjścia, wersję przeglądarki i cztery wpisy DW, bo ticket je łączy.
+
+### Dev 11.8 (2026-11-25, ran on UM760: `MEDIASTATION`, `F7BSI`, `EliteMini Series`)
+
+Status: built. Wywołanie `11.8 full`.
+
+**Zmiana.** `ExitCode` ma `CdpUnavailable` 12, `PortInUse` 13 i `ProfileInUse` 14. `SmokeFlow` mapuje na nie `ErrorCode` komendy startu, gdy to pierwszy powód porażki (porażka stopu po nim nie zmienia kodu; inne powody zostają przy 8). Host wysyła dwa Eventy czytane tylko przez smoke: `BrowserVersionConfirmed` (jedno porównanie `BrowserVersion.Changed`, przed `CommandCompleted` startu; `Mismatch` daje porażkę `browserVersionMismatch`, raport niesie obie wersje) i `PageActionAnswered` (odpowiedź `actionResult` z `cmdId`). `PageMedia` ma opcjonalne `width`, bramka `quality` to `height >= 1080` albo `width >= 1920`. DW-208: `none` na `browse` oddaje budżet; DW-162: po `card` następne OK po `CardOpenWait` (10 s); DW-209: odpowiedź wiązana z `cmdId` OK i jego wizytą. `tools/check-smoke.ps1` biegnie we własnym data root, ma krok `error code 13/14/12`, `-CdpPort` i `-SelfTest`.
+
+**Pliki.**
+- `src/MediaStation.Core/Cli/ExitCode.cs`, `Supervise/SupervisorBackoff.cs`: kody 12-14, doc o supervisorze.
+- `src/MediaStation.Core/Contracts/Messages.cs`, `MessageTypes.cs`, `PageMessages.cs`: dwa Eventy, `PageMedia.Width`, odczyt `width`.
+- `src/MediaStation.Core/Smoke/SmokeFlow.cs`: mapowanie kodu, wersja, bramka z szerokością, wizyty i odpowiedzi na OK, nowe pola `SmokeReport`.
+- `src/MediaStation.App/Hosts/Browser/BrowserHost.Cdp.cs`, `BrowserHost.PageMessages.cs`: wysyłka Eventów, `width` w logu `pageMedia`.
+- `web/page/runtime/media.ts` i trzy pliki testów web: `videoWidth` w fakcie `media`.
+- `tests/MediaStation.Core.Tests/`: `SmokeFlowTests.Resilience.cs` (nowy), `SmokeModeTests`, `ExitCodeTests`, `SupervisorBackoffTests`, `CoreMessageContractTests`, `BrowserHostTests.*`, `OrchestratorPlaybackTests`, `SmokeFlowTests*`.
+- `tools/check-smoke.ps1` (przepisany), `tools/check-run-entries.ps1` (cele OK po `cmdId`).
+- `_bmad-output/.../architecture-mediastation.md` i `.memlog.md` (AD-7, AD-13), `deferred-work.md` (DW-121, 162, 208, 209 zamknięte; DW-324 nowy).
+
+**Przegląd (thorough, cztery soczewki).** 25 wpisów: high 0, medium 0, low 11, false 14. Patche (5 wpisów, wszystkie `low`): tłumaczenie nowych komentarzy na angielski, dwa nowe testy (`width: null`, fakt wersji w `Closing`), `try/catch` wokół `-Prepare` przypadku kodu, could not run przy nieczytelnym `apps.json`. Odroczone: 1 (`-SelfTest` poza `merge_checks`, plik konfiguracji agentów). Odrzucone: pozostałe, z powodami w `## Review Triage Log`. `followup_review_recommended: false`: patche tylko `low`.
+
+**Weryfikacja (na UM760).**
+- `dotnet test`: 4705 testów, wszystkie przechodzą poza `OrchestratorLoopAdoptionWindowTests.Pause_and_close_deadlines_in_the_window_are_info_and_the_others_stay_warnings`, który pada sporadycznie także na bazowym `93221f0` (1 z 6 uruchomień w osobnym worktree; DW-324). Nie dotyka go ten ticket i nie jest `ForegroundTextSinkNotepadTests`, więc zapisany jako znany błąd, nie bramka.
+- `web`: `npm run contracts`, `npm run typecheck`, `npm test`: 2020 testów, exit 0.
+- `check-smoke.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1` w Windows PowerShell 5.1 i pwsh 7: wszystkie exit 0; samotest wypisuje przypadki 12, 13 i 14.
+- Audyt macierzy I/O: każdy z 12 wierszy ma test (`SmokeFlowTests.Resilience`, `SmokeModeTests`).
+- Nie uruchomiono (etap E2E, osobna sesja): `tools/check-smoke.ps1 -Publish` na żywo (trzy żywe przypadki kodów, przebiegi grające na kopii profilu). Kod kroków żywych jest sprawdzony tylko parsowaniem i samotestem.
+
+**Ryzyka.** (1) Kontrola kopiuje profil Netflixa użytkownika do `%TEMP%`; po twardym zabiciu skryptu kopia ciasteczek zostaje, dopóki ktoś nie usunie `ms-check-smoke-*`. (2) Żywe przypadki 12-14 i nowy przebieg w data root nie były jeszcze uruchomione: pierwszy żywy bieg może ujawnić błąd skryptu (np. tile bez ikon: `appIconMissing` jest dozwolonym warn). (3) Czy Netflix koduje pasy w obrazie, nadal niezmierzone (DW-121 zamknięty regułą „wysokość albo szerokość”).

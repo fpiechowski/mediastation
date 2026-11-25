@@ -179,6 +179,24 @@ public sealed record PageScreenReported(string AppId, PageScreen Screen) : Event
 public sealed record PageMediaReported(string AppId, PageMedia Media) : Event;
 
 /// <summary>
+/// The host compared the browser version read before the start with the one read when CDP attached (<c>Browser.getVersion</c>, AD-13) [ticket 11.8]. It comes once per
+/// start, before the <see cref="CommandCompleted"/> of the start command. The <c>--smoke</c> mode reads it and fails the run on a <see cref="Mismatch"/>; the Orchestrator
+/// ignores it, so the app state, the snapshot and the commands do not change.
+/// </summary>
+/// <param name="AppId">The browser app.</param>
+/// <param name="Expected">The version read before the start, or <c>null</c> when it is not known.</param>
+/// <param name="Actual">The version from <c>Browser.getVersion</c>, or <c>null</c> when the reply has none.</param>
+/// <param name="Mismatch"><c>true</c> when both versions are known and differ (the host compares: <c>BrowserVersion.Changed</c>); an unknown version is no difference.</param>
+public sealed record BrowserVersionConfirmed(string AppId, string? Expected, string? Actual, bool Mismatch) : Event;
+
+/// <summary>
+/// The page answered a delivered <see cref="SendPageAction"/> (<c>actionResult</c>, AD-7) [ticket 11.8]. <see cref="CmdId"/> is the id of the delivered command,
+/// <see cref="Target"/> is what the action hit. The <c>--smoke</c> mode reads it (the budget of OKs without effect, the wait after a card click); the Orchestrator
+/// ignores it, so the app state, the snapshot and the commands do not change.
+/// </summary>
+public sealed record PageActionAnswered(string AppId, long CmdId, PageActionTarget Target) : Event;
+
+/// <summary>
 /// Termin timera zaplanowanego przez Orchestrator (<see cref="ScheduleTimer"/>) minął. Timer jest jednorazowy,
 /// a <see cref="TimerId"/> nieznany albo już anulowany jest ignorowany: nie daje komend ani snapshotu.
 /// </summary>

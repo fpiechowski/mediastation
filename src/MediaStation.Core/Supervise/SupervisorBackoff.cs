@@ -23,7 +23,9 @@ public sealed class SupervisorBackoff(TimeProvider time)
     /// <summary>
     /// An exit code that ends the run on purpose: <c>Ok</c> 0, <c>InvalidArguments</c> 2, <c>AlreadyRunning</c> 3,
     /// <c>ConfigInvalid</c> 6 and <c>InstallInvalid</c> 10. Every other code (including -1 after a kill and the .NET
-    /// unhandled-exception code) is a failure to restart from.
+    /// unhandled-exception code) is a failure to restart from. That includes <c>CdpUnavailable</c> 12, <c>PortInUse</c> 13 and
+    /// <c>ProfileInUse</c> 14: they are codes of <c>--smoke</c> only, the supervised child never returns them, so they are not
+    /// an intended end (ticket 11.8, 2026-11-25 (auto)).
     /// </summary>
     public static bool ShouldRestart(int exitCode) =>
         (ExitCode)exitCode is not (ExitCode.Ok or ExitCode.InvalidArguments or ExitCode.AlreadyRunning or ExitCode.ConfigInvalid or ExitCode.InstallInvalid);

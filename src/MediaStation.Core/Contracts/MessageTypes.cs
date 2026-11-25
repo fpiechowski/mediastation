@@ -62,6 +62,8 @@ public static class MessageTypes
         typeof(PageTextFocusReported),
         typeof(PageScreenReported),
         typeof(PageMediaReported),
+        typeof(BrowserVersionConfirmed),
+        typeof(PageActionAnswered),
         typeof(TimerElapsed),
         typeof(ForegroundChanged),
         typeof(OskCloseRequested),

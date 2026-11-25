@@ -18,6 +18,9 @@ namespace MediaStation.Core.Smoke;
 /// <param name="StopFailure">Powód porażki zamknięcia przeglądarki albo <c>null</c>.</param>
 /// <param name="KeySystem">Ostatni znany system kluczy z faktu <c>media</c> albo <c>null</c>.</param>
 /// <param name="MaxHeight">Największa wysokość obrazu z faktów <c>media</c> albo <c>null</c>, gdy żaden nie przyszedł.</param>
+/// <param name="MaxWidth">The largest picture width of the <c>media</c> facts, or <c>null</c> when none carried one (an old PageRuntime) or none came.</param>
+/// <param name="BrowserVersionExpected">The browser version read before the start (<see cref="BrowserVersionConfirmed"/>), or <c>null</c> when it was not known or the fact did not come.</param>
+/// <param name="BrowserVersionActual">The version from <c>Browser.getVersion</c> when CDP attached, or <c>null</c> when there is none or the fact did not come.</param>
 /// <param name="LastScreen">Ostatni ekran strony przed końcem przebiegu (nazwa z protokołu) albo <c>null</c>.</param>
 /// <param name="ProfileGate">
 /// <c>shown</c>, gdy przebieg wysłał OK na bramce profilu; <c>skipped</c>, gdy Netflix ją pominął (OK na innym ekranie nawigacji bez OK na bramce
@@ -33,7 +36,10 @@ public sealed record SmokeReport(
     string? KeySystem = null,
     int? MaxHeight = null,
     string? LastScreen = null,
-    string? ProfileGate = null)
+    string? ProfileGate = null,
+    int? MaxWidth = null,
+    string? BrowserVersionExpected = null,
+    string? BrowserVersionActual = null)
 {
     public bool Passed => ExitCode == ExitCode.Ok;
 
@@ -50,6 +56,9 @@ public sealed record SmokeReport(
         ["maxHeight"] = MaxHeight,
         ["lastScreen"] = LastScreen,
         ["profileGate"] = ProfileGate,
+        ["maxWidth"] = MaxWidth,
+        ["browserVersionExpected"] = BrowserVersionExpected,
+        ["browserVersionActual"] = BrowserVersionActual,
     };
 }
 
@@ -69,11 +78,14 @@ public sealed record SmokeFlowStep(IReadOnlyList<Command> Commands, TimeSpan? Wa
 /// <see cref="AppWindowAttached"/> daje <see cref="ActivateWindow"/>, bo zasłonięte okno ma <c>visibilityState=hidden</c>, a Netflix wtedy nie startuje (AD-1, AD-15).
 /// Stop przed potwierdzeniem startu przerwałby <c>Page.navigate</c>. <see cref="PageSessionReady"/> nie jest dowodem: przychodzi też po reconnekcie bez <c>hello</c>.</item>
 /// <item><c>Navigating</c>: OK co <see cref="ActionInterval"/> na <c>profiles</c>, <c>browse</c>, <c>modal</c> i <c>title</c>, najwyżej <see cref="MaxOksPerScreen"/> (6) na wizytę ekranu,
-/// aż strona zgłosi <c>watch</c>, w <see cref="NavigateTimeout"/>. Krok <c>profile</c> to wyjście z bramki po OK. Netflix czasem pomija bramkę
+/// aż strona zgłosi <c>watch</c>, w <see cref="NavigateTimeout"/>. OK na <c>browse</c>, na które strona odpowiedziała <c>none</c> (<see cref="PageActionAnswered"/>),
+/// nie liczy się do budżetu (DW-208), a po odpowiedzi <c>card</c> następne OK tej wizyty idzie najwcześniej po <see cref="CardOpenWait"/> (DW-162); odpowiedź
+/// wiąże się z <c>cmdId</c> OK, więc odpowiedź na OK wcześniejszej wizyty ekranu nic nie zmienia (DW-209). Krok <c>profile</c> to wyjście z bramki po OK. Netflix czasem pomija bramkę
 /// (profil zapamiętany) i wraca nieprzewidywalnie po stronie Netflixa: ani sam restart, ani sesja przez <c>/watch</c> i <c>prepareClose</c>,
 /// ani 35 min przerwy jej nie przywróciły (17 startów na UM760, 2026-11-05), więc przebieg bez bramki idzie tak samo, tylko bez kroku <c>profile</c>. Raport nazywa to polem <see cref="SmokeReport.ProfileGate"/>: <c>shown</c> po OK na <c>profiles</c>, inaczej
 /// <c>skipped</c> po tiku OK na <c>browse</c>, <c>modal</c> albo <c>title</c> albo po <c>watch</c> bez kroku <c>profile</c>.</item>
-/// <item><c>Watching</c>: <c>playing</c> i ostatni obraz ≥ <see cref="MinHeight"/> ze znanym systemem kluczy w <see cref="PlaybackTimeout"/>, potem OK.</item>
+/// <item><c>Watching</c>: <c>playing</c> i ostatni obraz o wysokości ≥ <see cref="MinHeight"/> albo szerokości ≥ <see cref="MinWidth"/> ze znanym systemem kluczy
+/// w <see cref="PlaybackTimeout"/>, potem OK. Szerokość ratuje panoramę (np. 1920x800, DW-121); stary PageRuntime bez szerokości daje regułę samej wysokości.</item>
 /// <item><c>Pausing</c>: <c>playback{paused}</c> po OK, do <see cref="PauseAttempts"/> prób po <see cref="PauseTimeout"/>.</item>
 /// <item><c>Backing</c>: Back do <c>handled:false</c>; każda odpowiedź w <see cref="BackAnswerTimeout"/> musi mieć <c>handled == !root</c> ekranu z chwili wysłania,
 /// a po <c>true</c> ekran musi się zmienić i ustać (<see cref="BackSettle"/>) w <see cref="BackLeaveTimeout"/>; najwyżej <see cref="MaxBacks"/>.</item>
@@ -114,6 +126,30 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
 
     /// <summary>Najmniejsza wysokość obrazu, która zalicza krok <c>quality</c> (CAP-8: ≥ 1080p).</summary>
     public const int MinHeight = 1080;
+
+    /// <summary>
+    /// The smallest picture width that passes the <c>quality</c> step even with a lower height (ticket 11.8, DW-121): a panorama title has a picture
+    /// cropped to about 1920x800. A 720p stream is 1280 wide, so the rule "height or width" does not let a lower quality through.
+    /// </summary>
+    public const int MinWidth = 1920;
+
+    /// <summary>
+    /// The shortest wait from a <c>card</c> answer on <c>/browse</c> to the next OK of that screen visit (ticket 11.8, DW-162): a clicked card opens the modal
+    /// only after the <c>/graphql</c> reply, and further OKs in that time would click the same card by turns with the ring. The probe of 12.1 with <c>/graphql</c>
+    /// held for 8 s passed, and a lost click costs 10 s of <see cref="NavigateTimeout"/>.
+    /// </summary>
+    public static readonly TimeSpan CardOpenWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The exit code of a failed start command by its <see cref="ErrorCode"/> (AD-1, AD-13, ticket 11.8). Any other <see cref="ErrorCode"/> stays
+    /// <see cref="ExitCode.SmokeFailed"/>.
+    /// </summary>
+    private static readonly Dictionary<ErrorCode, ExitCode> SmokeCodes = new()
+    {
+        [ErrorCode.CdpUnavailable] = ExitCode.CdpUnavailable,
+        [ErrorCode.PortInUse] = ExitCode.PortInUse,
+        [ErrorCode.ProfileInUse] = ExitCode.ProfileInUse,
+    };
 
     /// <summary>Termin <c>playback{paused}</c> po jednym OK.</summary>
     public static readonly TimeSpan PauseTimeout = TimeSpan.FromSeconds(3);
@@ -162,6 +198,11 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
     private bool _windowActivated;
     private string? _failure;
     private ErrorCode? _errorCode;
+
+    /// <summary><see cref="ErrorCode"/> of the failed start command; set only when that failure is the first reason of the run.</summary>
+    private ErrorCode? _startErrorCode;
+    private string? _browserVersionExpected;
+    private string? _browserVersionActual;
     private long _nextCmdId = FirstPageCmdId;
 
     private TimeSpan _wakeAt;
@@ -176,11 +217,19 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
     private PagePlaybackState? _playbackState;
     private PageMedia? _media;
     private int? _maxHeight;
+    private int? _maxWidth;
     private string? _keySystem;
 
     private TimeSpan _phaseDeadline;
     private TimeSpan _nextTick;
     private int _oksOnScreen;
+
+    /// <summary>Number of the current visit of a navigation screen; it grows on every screen change in <c>Navigating</c> (DW-209).</summary>
+    private int _visit;
+
+    /// <summary><c>cmdId</c> of each navigation OK by the visit it was sent in; an answer counts only for the OK of the current visit.</summary>
+    private readonly Dictionary<long, int> _okVisits = [];
+
     private bool _okOnProfiles;
 
     /// <summary>Nawigacja poszła dalej bez OK na bramce: tik OK na innym ekranie albo <c>watch</c> bez kroku <c>profile</c>.</summary>
@@ -276,6 +325,10 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
             case PageMediaReported reported when reported.AppId == appId:
                 OnMedia(reported.Media);
                 return _phase is Phase.Watching ? CheckWatching(now) : Nothing;
+            case BrowserVersionConfirmed confirmed when confirmed.AppId == appId:
+                return OnBrowserVersion(confirmed, now);
+            case PageActionAnswered answered when answered.AppId == appId:
+                return _phase is Phase.Navigating ? OnActionAnswered(answered, now) : Nothing;
             case PagePlaybackReported reported when reported.AppId == appId:
                 return OnPlayback(reported.Playback.State, now);
             case PageBackAnswered answered when answered.AppId == appId:
@@ -327,6 +380,7 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
                 return NavigateWhenStartedAndGreeted(now);
             case CommandFailed failed when failed.CmdId == StartCmdId:
                 _errorCode = failed.ErrorCode;
+                _startErrorCode = _failure is null ? failed.ErrorCode : null;
                 return Fail("commandFailed", now);
             default:
                 return Nothing;
@@ -403,10 +457,57 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
         };
     }
 
+    /// <summary>
+    /// The host compared the versions once (<c>BrowserVersion.Changed</c>); the flow only records both and fails on a mismatch. An unknown version
+    /// (<c>null</c>) is no mismatch (AD-13). In <c>Closing</c> and <c>Stopping</c> the versions are recorded and the failure reason stays.
+    /// </summary>
+    private SmokeFlowStep OnBrowserVersion(BrowserVersionConfirmed confirmed, TimeSpan now)
+    {
+        RecordBrowserVersion(confirmed);
+        return confirmed.Mismatch ? Fail("browserVersionMismatch", now) : Nothing;
+    }
+
+    private void RecordBrowserVersion(BrowserVersionConfirmed confirmed)
+    {
+        _browserVersionExpected = confirmed.Expected;
+        _browserVersionActual = confirmed.Actual;
+    }
+
+    /// <summary>
+    /// The page answered an OK of the current visit of a navigation screen (DW-208, DW-209). <c>none</c> on <c>browse</c> gives the OK back to the
+    /// <see cref="MaxOksPerScreen"/> budget. <c>card</c> on <c>browse</c> clicked a card: the next OK of this visit comes no earlier than
+    /// <see cref="CardOpenWait"/> after the answer (DW-162). An answer to an OK of an earlier visit, or one that came twice, changes nothing.
+    /// </summary>
+    private SmokeFlowStep OnActionAnswered(PageActionAnswered answered, TimeSpan now)
+    {
+        if (!_okVisits.TryGetValue(answered.CmdId, out var visit) || visit != _visit || _screen?.Name != PageScreenName.Browse)
+        {
+            return Nothing;
+        }
+
+        _okVisits.Remove(answered.CmdId);
+        switch (answered.Target)
+        {
+            case PageActionTarget.None:
+                _oksOnScreen = Math.Max(0, _oksOnScreen - 1);
+                return Nothing;
+            case PageActionTarget.Card:
+                _nextTick = _nextTick > now + CardOpenWait ? _nextTick : now + CardOpenWait;
+                return ScheduleNavigation();
+            default:
+                return Nothing;
+        }
+    }
+
     private void OnMedia(PageMedia media)
     {
         _media = media;
         _maxHeight = _maxHeight is { } max ? Math.Max(max, media.Height) : media.Height;
+        if (media.Width is { } width)
+        {
+            _maxWidth = _maxWidth is { } maxWidth ? Math.Max(maxWidth, width) : width;
+        }
+
         if (media.KeySystem is { } keySystem)
         {
             _keySystem = keySystem;
@@ -435,6 +536,7 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
 
     private SmokeFlowStep OnNavigationScreen(PageScreen screen, TimeSpan now)
     {
+        _visit++;
         _oksOnScreen = 0;
         _nextTick = _screenChangedAt + ActionInterval;
 
@@ -482,7 +584,9 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
         _gateSkipped |= !_okOnProfiles;
         _nextTick = now + ActionInterval;
         SetNavigationWake();
-        return Emit(Ok());
+        var ok = Ok();
+        _okVisits[ok.CmdId] = _visit;
+        return Emit(ok);
     }
 
     private SmokeFlowStep ScheduleNavigation()
@@ -517,7 +621,7 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
         }
 
         AddStep(PlayStep);
-        if (_media is not { Height: >= MinHeight } || _keySystem is null)
+        if (!ResolutionEnough() || _keySystem is null)
         {
             return Nothing;
         }
@@ -537,9 +641,15 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
             return "playbackTimeout";
         }
 
-        // Te same dane co bramka `quality`: wysokość z ostatniego `media`, system kluczy ostatni niepusty.
-        return (_media?.Height ?? 0) < MinHeight ? "resolutionTooLow" : "keySystemUnknown";
+        // Te same dane co bramka `quality`: wysokość i szerokość z ostatniego `media`, system kluczy ostatni niepusty.
+        return ResolutionEnough() ? "keySystemUnknown" : "resolutionTooLow";
     }
+
+    /// <summary>
+    /// Bramka obrazu kroku <c>quality</c> (DW-121): ostatni <c>media</c> ma wysokość ≥ <see cref="MinHeight"/> albo szerokość ≥ <see cref="MinWidth"/>.
+    /// Brak szerokości (stary PageRuntime) zostawia samą wysokość.
+    /// </summary>
+    private bool ResolutionEnough() => _media is { } media && (media.Height >= MinHeight || media.Width >= MinWidth);
 
     private SmokeFlowStep RetryPause(TimeSpan now)
     {
@@ -670,6 +780,9 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
             case PageMediaReported reported when reported.AppId == appId:
                 FillKeySystem(reported.Media);
                 return Nothing;
+            case BrowserVersionConfirmed confirmed when confirmed.AppId == appId:
+                RecordBrowserVersion(confirmed);
+                return Nothing;
             default:
                 return Nothing;
         }
@@ -698,17 +811,32 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
             case PageMediaReported reported when reported.AppId == appId:
                 FillKeySystem(reported.Media);
                 return Nothing;
+            case BrowserVersionConfirmed confirmed when confirmed.AppId == appId:
+                RecordBrowserVersion(confirmed);
+                return Nothing;
             default:
                 return Nothing;
         }
     }
 
+    /// <summary>
+    /// The exit code follows the first reason of the failure: only when that is the <c>commandFailed</c> of the start command with one of the three
+    /// <see cref="SmokeCodes"/>, the code is its counterpart. A stop failure after it stays in <c>stopFailure</c> and changes nothing; every other failure is
+    /// <see cref="ExitCode.SmokeFailed"/>.
+    /// </summary>
     private SmokeFlowStep Finish(string? stopFailure)
     {
         _phase = Phase.Done;
-        var code = _failure is null && stopFailure is null ? ExitCode.Ok : ExitCode.SmokeFailed;
+        var code = (_failure, stopFailure) switch
+        {
+            (null, null) => ExitCode.Ok,
+            ("commandFailed", _) when _startErrorCode is { } startError && SmokeCodes.TryGetValue(startError, out var smokeCode) => smokeCode,
+            _ => ExitCode.SmokeFailed,
+        };
         var lastScreen = _screen is { } screen ? JsonNamingPolicy.CamelCase.ConvertName(screen.Name.ToString()) : null;
-        return new SmokeFlowStep([], null, new SmokeReport(appId, code, _steps.ToArray(), _failure, _errorCode, stopFailure, _keySystem, _maxHeight, lastScreen, ProfileGateValue()));
+        return new SmokeFlowStep([], null, new SmokeReport(
+            appId, code, _steps.ToArray(), _failure, _errorCode, stopFailure, _keySystem, _maxHeight, lastScreen, ProfileGateValue(),
+            _maxWidth, _browserVersionExpected, _browserVersionActual));
     }
 
     /// <summary><c>shown</c> wygrywa z wcześniejszym <c>skipped</c>: bramka pokazana później w tym samym przebiegu też jest bramką.</summary>

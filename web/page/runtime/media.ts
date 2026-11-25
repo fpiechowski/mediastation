@@ -1,5 +1,6 @@
-// Fakty `media` PageRuntime (AD-7, story 7.23): wysokość obrazu pierwszego `<video>` i system kluczy EME, który utworzył jego `MediaKeys`.
-// Czyta je tryb `--smoke` (AD-13), który sprawdza ≥ 1080p bez błędu DRM i loguje system kluczy przy każdym przebiegu; Orchestrator je ignoruje.
+// Fakty `media` PageRuntime (AD-7, story 7.23): wysokość i szerokość obrazu pierwszego `<video>` (szerokość od ticketu 11.8) i system kluczy EME, który
+// utworzył jego `MediaKeys`. Czyta je tryb `--smoke` (AD-13), który sprawdza ≥ 1080p (albo szerokość ≥ 1920) bez błędu DRM i loguje system kluczy
+// przy każdym przebiegu; Orchestrator je ignoruje.
 // `MediaKeys` nie zna swojego systemu kluczy, więc łatka `MediaKeySystemAccess.prototype.createMediaKeys` stoi przed stroną (skrypt startowy)
 // i zapamiętuje go w `WeakMap` domknięcia, bez globala. Łatka zwraca ten sam `Promise`, więc odtwarzacz dostaje te same `MediaKeys` i to samo
 // odrzucenie. Strona może ją wykryć (`toString` nie jest natywny); ukrywania nie ma z wyboru (AD-7). Obserwator tylko czyta: bez `currentTime`,
@@ -61,7 +62,7 @@ export interface MediaWindow extends ScreenContext {
 
 /**
  * Obserwator co {@link PLAYBACK_CHECK_MS} i na zdarzeniach `<video>` z {@link VIDEO_EVENTS} (capture, bo nie bąbelkują): gdy driver zna odtwarzany
- * tytuł (`playbackInfo` nie daje `null`), wysyła parę `height` + `keySystem` pierwszego `<video>` przy każdej jej zmianie. Fakt idzie, gdy obraz
+ * tytuł (`playbackInfo` nie daje `null`), wysyła trójkę `height` + `width` + `keySystem` pierwszego `<video>` przy każdej jej zmianie. Fakt idzie, gdy obraz
  * ma wysokość (`videoHeight > 0`) albo `<video>` ma już `MediaKeys` ze znanym systemem kluczy, więc błąd DRM przed pierwszą klatką też loguje
  * system kluczy (`height: 0`). `runtime.ts` rejestruje ten obserwator przed `watchPlayback`, więc przy tym samym zdarzeniu `media` wyprzedza
  * `playback{error}`. Brak tytułu i `pagehide` zapominają ostatnią parę, więc następny tytuł albo powrót z bfcache daje nowy fakt. Wyjątek drivera,
@@ -78,11 +79,14 @@ export function watchMedia(win: MediaWindow, driver: ServiceDriver, keySystemOf:
 
     const video = win.document.querySelector('video');
     const height = video?.videoHeight;
+    const width = video?.videoWidth;
     if (video === null || typeof height !== 'number' || !Number.isInteger(height) || height < 0) return;
+    // The width lets `--smoke` pass a panorama title (a picture cropped to about 1920x800, DW-121); a wrong width is no fact, like a wrong height.
+    if (typeof width !== 'number' || !Number.isInteger(width) || width < 0) return;
 
-    const media: PageMedia = { height, keySystem: keySystemOf(video.mediaKeys) };
+    const media: PageMedia = { height, width, keySystem: keySystemOf(video.mediaKeys) };
     if (media.height === 0 && media.keySystem === null) return;
-    if (last !== null && last.height === media.height && last.keySystem === media.keySystem) return;
+    if (last !== null && last.height === media.height && last.width === media.width && last.keySystem === media.keySystem) return;
     send(media);
     last = media;
   };

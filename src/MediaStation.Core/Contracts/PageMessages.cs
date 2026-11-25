@@ -322,13 +322,14 @@ public static class PageProtocol
 
     /// <summary>
     /// Payload <c>media</c> przez ścisłe <see cref="ContractJson.ReadOptions"/>, z tych samych powodów co <see cref="ReadScreen"/>.
-    /// Ułamkowa wysokość nie przechodzi odczytu <c>int</c>; ujemna wysokość i pusty albo biały system kluczy to <c>payload</c>.
+    /// Ułamkowa wysokość albo szerokość nie przechodzi odczytu <c>int</c>; ujemna wysokość, ujemna szerokość (brak pola i <c>null</c> są dozwolone)
+    /// i pusty albo biały system kluczy to <c>payload</c>.
     /// </summary>
     private static PageMessageResult ReadMedia(JsonElement payload)
     {
         try
         {
-            return payload.Deserialize<PageMedia>(ContractJson.ReadOptions) is { } media && media.Height >= 0 && !IsBlank(media.KeySystem)
+            return payload.Deserialize<PageMedia>(ContractJson.ReadOptions) is { } media && media.Height >= 0 && (media.Width is null or >= 0) && !IsBlank(media.KeySystem)
                 ? new PageMessageResult(null, null, Media: media)
                 : PageMessageResult.Rejected("payload");
         }
@@ -500,7 +501,7 @@ public enum PageActionTarget
 
 /// <summary>
 /// Payload <c>actionResult</c>, the page's reply to <see cref="PageProtocol.ActionType"/> (AD-7), sent after the ServiceDriver handled the key.
-/// The host only logs it (<c>pageActionResult</c>); no Event reaches the Orchestrator. The record is exported to the schema, so PageRuntime takes
+/// The host logs it (<c>pageActionResult</c>) and posts <see cref="PageActionAnswered"/>, which only <c>--smoke</c> reads; the Orchestrator ignores it. The record is exported to the schema, so PageRuntime takes
 /// its type from <c>web/contracts/generated/page-action-result.ts</c> (AD-16).
 /// </summary>
 public sealed record PageActionResult(PageActionTarget Target);
@@ -581,7 +582,11 @@ public sealed record PageTextFocus(bool Active);
 /// </summary>
 /// <param name="Height"><c>videoHeight</c> w pikselach, liczba całkowita ≥ 0.</param>
 /// <param name="KeySystem">Np. <c>com.microsoft.playready.recommendation</c>; niepusty albo <c>null</c>, gdy wideo nie ma <c>MediaKeys</c> albo ich źródło jest nieznane.</param>
-public sealed record PageMedia(int Height, string? KeySystem);
+/// <param name="Width">
+/// <c>videoWidth</c> in pixels, an integer ≥ 0 [ticket 11.8, DW-121]. Optional and backward compatible (AD-7): a missing field is <c>null</c>
+/// (an old PageRuntime); PageRuntime always sends it. A panorama title has a picture cropped to a height below 1080 at full width.
+/// </param>
+public sealed record PageMedia(int Height, string? KeySystem, int? Width = null);
 
 /// <summary>
 /// Payload <c>osk</c> host → page (AD-7, AD-9), przy pokazaniu i schowaniu OSK, bez odpowiedzi strony. Rekord jest eksportowany do

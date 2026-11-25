@@ -367,18 +367,42 @@ public class SmokeModeTests
         Assert.Equal("stopTimeout", Assert.Single(log.Entries, e => e.Msg == "smokeReport").Data!["stopFailure"]);
     }
 
-    [Fact]
-    public async Task Failed_start_reports_the_error_code_in_camel_case()
+    [Theory]
+    [InlineData(ErrorCode.CdpUnavailable, 12, "cdpUnavailable")]
+    [InlineData(ErrorCode.PortInUse, 13, "portInUse")]
+    [InlineData(ErrorCode.ProfileInUse, 14, "profileInUse")]
+    [InlineData(ErrorCode.Unexpected, 8, "unexpected")]
+    public async Task Failed_start_reports_the_error_code_in_camel_case_and_its_own_exit_code(ErrorCode code, int exitCode, string name)
     {
         var run = new Run();
 
         await run.Execute(createHost: post => new SmokeTestHost(
-            start => post(new CommandFailed(start.CmdId, ErrorCode.ProfileInUse)),
+            start => post(new CommandFailed(start.CmdId, code)),
+            stop => post(new CommandCompleted(stop.CmdId))));
+
+        AssertOneReportBeforeOneShutdown(run, exitCode);
+        Assert.Equal("commandFailed", run.Report.Data!["failure"]);
+        Assert.Equal(name, run.Report.Data["errorCode"]);
+        Assert.Equal(exitCode, run.Report.Data["exitCode"]);
+    }
+
+    [Fact]
+    public async Task Browser_version_mismatch_fails_the_run_and_the_report_carries_both_versions()
+    {
+        var run = new Run();
+
+        await run.Execute(createHost: post => new SmokeTestHost(
+            start =>
+            {
+                post(new BrowserVersionConfirmed(start.AppId, "156.0.4314.42", "157.0.1.2", Mismatch: true));
+                post(new CommandCompleted(start.CmdId));
+            },
             stop => post(new CommandCompleted(stop.CmdId))));
 
         AssertOneReportBeforeOneShutdown(run, 8);
-        Assert.Equal("commandFailed", run.Report.Data!["failure"]);
-        Assert.Equal("profileInUse", run.Report.Data["errorCode"]);
+        Assert.Equal("browserVersionMismatch", run.Report.Data!["failure"]);
+        Assert.Equal("156.0.4314.42", run.Report.Data["browserVersionExpected"]);
+        Assert.Equal("157.0.1.2", run.Report.Data["browserVersionActual"]);
     }
 }
 

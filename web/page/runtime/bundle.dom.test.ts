@@ -469,11 +469,12 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     const video = win.document.querySelector('video');
     Object.defineProperty(video, 'mediaKeys', { value: mediaKeys });
     Object.defineProperty(video, 'videoHeight', { value: 1080 });
+    Object.defineProperty(video, 'videoWidth', { value: 1920 });
     w.netflix = filmModel();
 
     await vi.waitFor(() => expect(sent.some((message) => message.type === 'media')).toBe(true), { timeout: 3000, interval: 20 });
     expect(sent.filter((message) => message.type === 'media')).toStrictEqual([
-      { v: 1, type: 'media', id: null, payload: { height: 1080, keySystem: 'com.microsoft.playready.recommendation' } },
+      { v: 1, type: 'media', id: null, payload: { height: 1080, width: 1920, keySystem: 'com.microsoft.playready.recommendation' } },
     ]);
     expect(Object.keys(win).filter((key) => key !== 'netflix').sort()).toEqual(keys);
   });
@@ -506,7 +507,7 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
 
     const facts = sent.filter((message) => message.type === 'media' || message.type === 'playback');
     expect(facts.map((message) => message.type)).toEqual(['media', 'playback']);
-    expect(facts[0]!.payload).toStrictEqual({ height: 0, keySystem: 'com.microsoft.playready.recommendation.3000' });
+    expect(facts[0]!.payload).toStrictEqual({ height: 0, width: 0, keySystem: 'com.microsoft.playready.recommendation.3000' });
     expect((facts[1]!.payload as { state: string }).state).toBe('error');
   });
 

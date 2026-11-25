@@ -183,12 +183,12 @@ public partial class SmokeFlowTests
     }
 
     /// <summary>Raport porażki po stopie: komenda stopu poszła i wynik ją potwierdził.</summary>
-    private static SmokeReport FailedAndStopped(Run run, string failure)
+    private static SmokeReport FailedAndStopped(Run run, string failure, ExitCode exitCode = ExitCode.SmokeFailed)
     {
         AssertSent(run, ExpectedStop);
         var report = run.Finish();
         Assert.False(report.Passed);
-        Assert.Equal(ExitCode.SmokeFailed, report.ExitCode);
+        Assert.Equal(exitCode, report.ExitCode);
         Assert.Equal(failure, report.Failure);
         return report;
     }
@@ -469,17 +469,18 @@ public partial class SmokeFlowTests
     // ── Porażka startu i padnięta przeglądarka: zawsze stop ───────────────────
 
     [Theory]
-    [InlineData(ErrorCode.ProfileInUse)]
-    [InlineData(ErrorCode.PortInUse)]
-    [InlineData(ErrorCode.CdpUnavailable)]
-    [InlineData(ErrorCode.Unexpected)]
-    public void Start_failure_stops_and_reports_the_error_code(ErrorCode code)
+    [InlineData(ErrorCode.ProfileInUse, ExitCode.ProfileInUse)]
+    [InlineData(ErrorCode.PortInUse, ExitCode.PortInUse)]
+    [InlineData(ErrorCode.CdpUnavailable, ExitCode.CdpUnavailable)]
+    [InlineData(ErrorCode.Unexpected, ExitCode.SmokeFailed)]
+    [InlineData(ErrorCode.ClientNotFound, ExitCode.SmokeFailed)]
+    public void Start_failure_stops_and_reports_the_error_code(ErrorCode code, ExitCode exitCode)
     {
         var run = new Run();
         run.Take();
 
         run.Handle(new CommandFailed(StartCmd, code));
-        var report = FailedAndStopped(run, "commandFailed");
+        var report = FailedAndStopped(run, "commandFailed", exitCode);
 
         Assert.Equal(code, report.ErrorCode);
         Assert.Equal(["stop"], report.Steps);
@@ -797,7 +798,7 @@ public partial class SmokeFlowTests
 
         var data = FailedAndClosed(run, "resolutionTooLow").ToLogData();
 
-        Assert.Equal(11, data.Count);
+        Assert.Equal(14, data.Count);
         Assert.Equal(AppId, data["appId"]);
         Assert.Equal(false, data["passed"]);
         Assert.Equal(8, data["exitCode"]);
@@ -809,6 +810,9 @@ public partial class SmokeFlowTests
         Assert.Equal(720, data["maxHeight"]);
         Assert.Equal("watch", data["lastScreen"]);
         Assert.Equal("shown", data["profileGate"]);
+        Assert.Null(data["maxWidth"]);
+        Assert.Null(data["browserVersionExpected"]);
+        Assert.Null(data["browserVersionActual"]);
     }
 
     [Fact]
@@ -820,13 +824,16 @@ public partial class SmokeFlowTests
         var data = run.Finish().ToLogData();
 
         Assert.Equal(false, data["passed"]);
-        Assert.Equal(8, data["exitCode"]);
+        Assert.Equal(14, data["exitCode"]);
         Assert.Equal("commandFailed", data["failure"]);
         Assert.Equal("profileInUse", data["errorCode"]);
         Assert.Null(data["keySystem"]);
         Assert.Null(data["maxHeight"]);
         Assert.Null(data["lastScreen"]);
         Assert.Null(data["profileGate"]);
+        Assert.Null(data["maxWidth"]);
+        Assert.Null(data["browserVersionExpected"]);
+        Assert.Null(data["browserVersionActual"]);
     }
 
     [Fact]

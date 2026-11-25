@@ -117,6 +117,7 @@ internal sealed partial class BrowserHost
             {
                 ["appId"] = session.AppId,
                 ["height"] = media.Height,
+                ["width"] = media.Width,
                 ["keySystem"] = media.KeySystem,
             });
             _post(new PageMediaReported(session.AppId, media));
@@ -219,7 +220,8 @@ internal sealed partial class BrowserHost
     }
 
     /// <summary>
-    /// Reply to <c>action</c> (AD-7): only the log entry, so a failed navigation names what each OK hit; the Orchestrator gets no Event. An <c>id</c>
+    /// Reply to <c>action</c> (AD-7): the log entry, so a failed navigation names what each OK hit, and the Event <see cref="PageActionAnswered"/>, which
+    /// only <c>--smoke</c> reads (the Orchestrator ignores it). An <c>id</c>
     /// with a foreign prefix or without a number after <c>-a</c> is rejected. Without PageAnswered, like <c>backResult</c>: the reply may come from an old document.
     /// </summary>
     private void OnActionResult(Session session, string id, PageActionResult result)
@@ -238,6 +240,9 @@ internal sealed partial class BrowserHost
             ["cmdId"] = cmdId,
             ["target"] = JsonNamingPolicy.CamelCase.ConvertName(result.Target.ToString()),
         });
+
+        // The fact follows the entry: `--smoke` reads it to bind the result to the OK it answers (DW-208, DW-209); the Orchestrator ignores it.
+        _post(new PageActionAnswered(session.AppId, cmdId, result.Target));
     }
 
     /// <summary>

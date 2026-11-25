@@ -210,13 +210,13 @@ public partial class BrowserHostTests
         public IReadOnlyList<DateTimeOffset> ReconnectAt => _reconnectAt.ToArray();
 
         /// <summary>
-        /// Fakty hosta bez <see cref="PageSessionReady"/>, <see cref="PageHelloAccepted"/>, <see cref="PageScreenReported"/> i <see cref="PageMediaReported"/>, które liczą testy
+        /// Fakty hosta bez <see cref="PageSessionReady"/>, <see cref="PageHelloAccepted"/>, <see cref="PageScreenReported"/>, <see cref="PageMediaReported"/>, <see cref="BrowserVersionConfirmed"/> i <see cref="PageActionAnswered"/>, które liczą testy
         /// cyklu życia; gotowość sesji sprawdza <see cref="SessionReadyCount"/> i <see cref="PostedWithSessionReady"/>, a fakty trybu <c>--smoke</c> <see cref="PostedAll"/>.
         /// </summary>
-        public IReadOnlyList<IOrchestratorMessage> Posted => _posted.Where(message => message is not (PageSessionReady or PageHelloAccepted or PageScreenReported or PageMediaReported)).ToArray();
+        public IReadOnlyList<IOrchestratorMessage> Posted => _posted.Where(message => message is not (PageSessionReady or PageHelloAccepted or PageScreenReported or PageMediaReported or BrowserVersionConfirmed or PageActionAnswered)).ToArray();
 
-        /// <summary>Fakty hosta bez <see cref="PageHelloAccepted"/>, <see cref="PageScreenReported"/> i <see cref="PageMediaReported"/>, w kolejności wysłania.</summary>
-        public IReadOnlyList<IOrchestratorMessage> PostedWithSessionReady => _posted.Where(message => message is not (PageHelloAccepted or PageScreenReported or PageMediaReported)).ToArray();
+        /// <summary>Fakty hosta bez <see cref="PageHelloAccepted"/>, <see cref="PageScreenReported"/>, <see cref="PageMediaReported"/>, <see cref="BrowserVersionConfirmed"/> i <see cref="PageActionAnswered"/>, w kolejności wysłania.</summary>
+        public IReadOnlyList<IOrchestratorMessage> PostedWithSessionReady => _posted.Where(message => message is not (PageHelloAccepted or PageScreenReported or PageMediaReported or BrowserVersionConfirmed or PageActionAnswered)).ToArray();
 
         /// <summary>Wszystkie fakty hosta w kolejności wysłania.</summary>
         public IReadOnlyList<IOrchestratorMessage> PostedAll => _posted.ToArray();
