@@ -235,7 +235,10 @@ public class KeyInjectionPumpTests
         Assert.True(injector.WaitForAttempts(2, Timeout));
         var at = injector.AttemptedAt;
         Assert.True(at[1] - at[0] >= gap - TimeSpan.FromMilliseconds(10), $"the send after a failed one came {at[1] - at[0]} later");
+        // The rejected code in between restarted nothing: 0x42 follows 0x41 by about one gap, not two.
+        Assert.True(at[1] - at[0] < gap * 1.5, $"the send after a failed one and a rejected code came {at[1] - at[0]} later, the rejected code restarted the gap");
     }
+
     private static bool WaitFor(Func<bool> condition)
     {
         var watch = Stopwatch.StartNew();

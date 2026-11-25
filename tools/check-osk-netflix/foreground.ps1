@@ -550,7 +550,8 @@ function Invoke-ForegroundScenario {
         if (Get-FgOskOpen) { [void](Close-FgOsk -Step 'F6-close'); Start-Sleep -Milliseconds 400 }
         Assert-FgOwnDocument
         Send-FgChord -Modifiers @([byte]0x11) -Vk ([byte]0x53)
-        $saved = Wait-For -Seconds 6 -Condition { (Test-Path -LiteralPath $tempFile) -and ([System.IO.File]::ReadAllText($tempFile).Contains($FgMarker)) }
+        # Notepad may still hold the file while it writes: a read that fails is not yet saved, not an abort.
+        $saved = Wait-For -Seconds 6 -Condition { try { (Test-Path -LiteralPath $tempFile) -and ([System.IO.File]::ReadAllText($tempFile).Contains($FgMarker)) } catch { $false } }
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f6-saved'; fileHoldsDocument = $saved })
         Note "F6: the file holds the document: $saved"
         if (-not $saved) { Problem 'F6: Ctrl+S did not save the document to the file of the check' }

@@ -675,10 +675,10 @@ function Wait-WindowTitle {
     # -TitleReader (a scriptblock taking the handle) replaces the window read in the self-test.
     param([IntPtr]$Handle, [string]$Contains, [double]$Seconds = 5, [scriptblock]$TitleReader = $null)
     $script:lastWaitedTitle = ''
-    $found = Wait-For -Seconds $Seconds -Condition {
+    [void](Wait-For -Seconds $Seconds -Condition {
         $script:lastWaitedTitle = if ($null -ne $TitleReader) { [string](& $TitleReader $Handle) } else { Get-WindowTitleText -Handle $Handle }
         $script:lastWaitedTitle.IndexOf($Contains, [StringComparison]::OrdinalIgnoreCase) -ge 0
-    }
+    })
     return $script:lastWaitedTitle
 }
 
@@ -719,4 +719,5 @@ function Get-RunEntriesSince {
     }
     return $out
 }
+
 Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince

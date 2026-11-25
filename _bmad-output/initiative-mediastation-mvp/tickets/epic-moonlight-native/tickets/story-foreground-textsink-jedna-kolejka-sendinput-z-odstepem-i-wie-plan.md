@@ -15,7 +15,14 @@ review_loop_iteration: 0
 followup_review_recommended: true
 context: []
 warnings: ['oversized']
-deferred: []
+deferred:
+  - summary: >-
+      A run that ends early (abort or not-applicable) after F3 leaves the marker unsaved in the Notepad tab of the check, which may keep Notepad alive after CloseMainWindow, so the next run exits 2 with 'Notepad already running'.
+    evidence: |-
+      Maybe-false: the packaged Notepad may restore its tabs without a save prompt and close on its window message. What would settle it: abort a run after F3 on UM760 and see whether Notepad is gone after the finally block.
+    location: >-
+      tools/check-osk-netflix/foreground.ps1 (finally block)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -149,6 +156,33 @@ Dev 10.9 (bmad-build-auto, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI
   - `[low]` `[patch]` Verification gap, other: formatting regressions of the test files — same root as row 10 (patched).
   - `[low]` `[patch]` Verification gap, other: `The_first_item_after_a_long_pause_does_not_wait` overstates what it covers — renamed `The_first_item_does_not_wait_for_the_gap` (patched).
 
+### 2026-11-25 — Review pass (Dev 10.9 #2, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series))
+- verdicts: 22 findings — high 0, medium 3, low 14, false 4, maybe-false 1
+- lenses: blind-hunter (15), edge-case-hunter (5), verification-gap (1 gap + 1 other = 2), intent-alignment (descriptive report, no findings: it records that `targetChanged` compares one handle with itself over time, that F4/F5 hit the older `GA_ROOT` gate, and that the `-Target foreground` check had no passing run in the diff yet; the plan states the first two in Design Notes and DW-250, and E2E #3 owns the third)
+- findings:
+  - `[false]` `[reject]` Blind: unvoided `Save-Evidence` calls could return a value and corrupt the exit code — `Save-Evidence` returns only with `-PassThru` and `Add-Jsonl` writes a file; nothing reaches the pipeline.
+  - `[medium]` `[patch]` Blind: the pump test's "a rejected code does not restart the gap" half has only a lower bound — added the upper bound `< gap * 1.5` like the sink test (patched).
+  - `[low]` `[reject]` Blind: the pump returns `true` after a delegate threw, the sink returns the `tried` flag — a thrown delegate may have sent; same reasoning as the carried row "the sink restarts the gap when a delegate throws" of the first pass.
+  - `[low]` `[reject]` Blind: a hung `SendInput` blocks every injection with no runtime diagnostic — carried: inherent to the single queue the intent asks for (DW-251); the intent asks for the shutdown `warn` only.
+  - `[low]` `[reject]` Blind: `targetChanged` covers three causes and the lookup exception is swallowed — carried: the panel reaction and richer reasons are the AD-9 change that belongs to Winston (DW-250 stays open); the safe direction is logged.
+  - `[low]` `[reject]` Blind: owner check at click time, send later on the queue thread — the plan accepts this in Design Notes and the `GA_ROOT` gate runs right before `SendInput`, so a changed window is caught there.
+  - `[low]` `[reject]` Blind: AC2 not tested at `TeardownSequence` level — the slot order is tested there and the hung-delegate budget at the queue, the one place that waits; a combined test adds no new behaviour.
+  - `[false]` `[reject]` Blind: DW-247/DW-251 `done` and plan statuses ahead of the evidence — carried: the plan prescribes the DW entries, and the plan's status and logs are written by Finalize; a fix edits the plan.
+  - `[false]` `[reject]` Blind: `build-metrics.jsonl` stops at the first pass — written by `scripts/build_metrics.py` for the Ticket lead, not by this build.
+  - `[false]` `[reject]` Blind: E2E timestamps inconsistent — the E2E section is the E2E stage's record; a fix edits it.
+  - `[low]` `[reject]` Blind: F4 geometry hard-coded and never confirms the click hit `q` — the same fractions of the stage layout the web scenario uses; a miss ends in an explicit F4 problem message, not a false pass.
+  - `[low]` `[reject]` Blind: the leak check can trip on `ą` in unrelated Polish text — the check fails loudly with its own message and the log holds no tile titles; a guard would add complexity for a case not shown.
+  - `[low]` `[patch]` Blind: member spacing regressions still present in `ForegroundTextSinkTests.cs`, `KeyInjectionPumpTests.cs`, `MediaStation.Checks.psm1` — blank lines added (patched; the first pass's row said patched but the code did not read so).
+  - `[low]` `[reject]` Blind: startup-order test is a source-text match — carried: the repository guards the composition root this way.
+  - `[low]` `[patch]` Blind: `Wait-WindowTitle` assigns an unused `$found` — now `[void](...)` (patched); the rest (title not boolean, weak `notepad-process-count` case, no cases for the key senders) is by design and carried from the first pass (live checks cover the key senders).
+  - `[medium]` `[patch]` Edge: F6 `ReadAllText` inside `Wait-For` can throw on a sharing violation and abort a good save — the condition now catches and returns `false` (patched).
+  - `[maybe-false]` `[defer]` Edge: an early end after F3 leaves the marker unsaved, which may keep Notepad alive after `CloseMainWindow` — settled only by aborting a run after F3 on UM760; deferred as medium (unverified).
+  - `[low]` `[reject]` Edge: `minGap` or `shutdownTimeout` above `int.MaxValue` ms throws in `Thread.Sleep` or `Join` — no caller passes them (defaults 10 ms and 10 s), a guard adds complexity for no reachable case.
+  - `[low]` `[reject]` Edge: dropped items of a closed producer still wait the gap — the gap is counted from the last tried send and a dropped item does not restart it, so a backlog of drops waits at most one gap in total.
+  - `[low]` `[patch]` Edge: the triage log claims the member spacing was fixed but the diff still lacks it — same root as the Blind row on spacing (patched).
+  - `[medium]` `[patch]` Verification gap: the pump's rejected-code half has no upper-bound assertion — same root as the second Blind row (patched).
+  - `[low]` `[reject]` Verification gap, other: the thrown-delegate path of the pump and sink is not timed — same as the third Blind row.
+
 ## Design Notes
 
 Dlaczego tożsamość w porcie, a nie w sinku: tylko port wie, kiedy było pokazanie (`ShowOsk.target`), a port Core `IForegroundTextSink` ma zostać bez zmian (DW-249, Winston). Port sprawdza przy kliku (wątek okna), sink tuż przed `SendInput`; zostaje tylko ponowne użycie wartości uchwytu przez okno tego samego wątku w milisekundach między kliknięciem a wysyłką, przyjęte jako pomijalne (unikalny licznik w górnych bitach `HWND`). Okno tego samego procesu inne niż cel (dialog, okno strumienia, logowanie) łapie bramka `GA_ROOT`, bo nie idzie po właścicielach; to dziś „bezpieczny kierunek” DW-250, a widoczny sygnał albo zamknięcie OSK to decyzja Winstona.
@@ -206,7 +240,18 @@ Fix of the E2E attempt 2 fail (F1 of `tools/check-osk-netflix.ps1 -Target foregr
 - Fix: new helper `Wait-WindowTitle` in `tools/MediaStation.Checks.psm1` (polls the title through `Wait-For` until it contains the text, returns the last title read, so the failure names it); F1 in `tools/check-osk-netflix/foreground.ps1` waits up to 8 s and fails only after that with "... does not name the file of the check (<stem>) within 8 s, so no key is sent". The helper is a new moved name (exported, listed in `$moved` of `check-checks-module.ps1`), with three self-test cases (title appears after three reads of the bare title, never appears, no window).
 - F2-F6 read again for the same kind of race: every later title read (`Get-FgDocument`, `Assert-FgOwnDocument`) happens after F1 has seen the file name in the title of the same window, and F4 and F5 already wait for their windows (`Wait-For` 20 s and 8 s). Nothing else changed.
 - Verification: parse of `check-osk-netflix.ps1`, `check-osk-netflix/foreground.ps1`, `MediaStation.Checks.psm1`, `check-checks-module.ps1` 0 errors in 5.1 and 7; `check-checks-module.ps1` and `check-run-entries.ps1` in Windows PowerShell 5.1 and `pwsh` exit 0 (the three new `wait-window-title-*` cases pass). Not run: the live check (E2E #3), `dotnet` build and tests (no `src/` or `tests/` change since the previous Dev pass).
-- Review: the four-lens pass of Dev #1 stays the record (`## Review Triage Log`); this fix is one helper and one call site, so no new lens pass was run; `followup_review_recommended` stays `true` for the independent review the Ticket lead decides on.
+- Review: a second four-lens pass (blind-hunter, edge-case-hunter, verification-gap, intent-alignment) ran on the whole diff since the baseline; see the `## Review Triage Log` entry of Dev #2 and the Auto Run Result below. Its patches followed the fix above and were verified again.
+
+### Dev 10.9 #2 (bmad-build-auto, full, review thorough), 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built.
+
+- Summary: fixed the E2E attempt 2 fail at F1 of `tools/check-osk-netflix.ps1 -Target foreground`: the check read the Notepad title once, before the file name was in it; the new helper `Wait-WindowTitle` (module) polls it for up to 8 s and F1 fails only after that. No `src/` change.
+- Files changed: `tools/MediaStation.Checks.psm1` (`Wait-WindowTitle`, spacing), `tools/check-checks-module.ps1` (moved-name list, three cases), `tools/check-osk-netflix/foreground.ps1` (F1 wait, F6 read guard), `tests/MediaStation.Core.Tests/KeyInjectionPumpTests.cs` (upper bound), `tests/MediaStation.Core.Tests/ForegroundTextSinkTests.cs` (spacing).
+- Review findings (second four-lens pass over the whole diff since the baseline): 22 findings, high 0, medium 3, low 14, false 4, maybe-false 1. Patched: 2 medium entries (pump timing bound with its verification-gap twin; F6 file read guard) and 2 low (member spacing, unused `$found`). Deferred: 1 (unsaved marker after an early end, medium unverified, in `deferred`). Rejected: 4 false (return value of `Save-Evidence`, plan statuses ahead of evidence, build-metrics rows, E2E timestamps) and 10 low with the reasons in the log.
+- Follow-up review recommended: `true`. Two medium entries were patched in this pass (first-pass rule), and the risk that no review can settle is the live `-Target foreground` run: F2-F6 have never run green, so F4 (geometry, foreign window), F5 (Ctrl+Shift+S hook) and the F6 save and close are unverified until E2E #3.
+- Verification: `dotnet build MediaStation.slnx` 0 errors, 0 warnings (before and after the patches); Core.Tests 4041 passed, App.Tests without `ForegroundTextSinkNotepadTests` 119 passed (live Notepad tests not run here, E2E drives the foreground); the plan's Core.Tests filter 162 green after the patches; `check-checks-module.ps1` and `check-run-entries.ps1` exit 0 in Windows PowerShell 5.1 and `pwsh`; parse of the changed and related `tools/*.ps1`/`.psm1` 0 errors in both; `git diff a1d44ca --stat -- src/MediaStation.Core/Ports/ web/` empty.
+- Residual risks: the live check and the 20-run Notepad burst have not been rerun since the F1 fix (E2E #3); F5 depends on the product hook letting Ctrl+Shift+S through (else not applicable with a reason); the deferred early-end Notepad case.
 
 ## E2E checks
 

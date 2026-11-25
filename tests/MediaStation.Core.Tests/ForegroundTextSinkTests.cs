@@ -464,6 +464,7 @@ public class ForegroundTextSinkTests
         Assert.Equal(["text:a", "text:b"], times.Select(entry => entry.call));
         Assert.True(times[1].at - times[0].at >= gap - TimeSpan.FromMilliseconds(10), $"the send after a failed one came {times[1].at - times[0].at} later");
     }
+
     [Fact]
     public void Calls_only_queue_and_never_wait_for_a_blocked_send()
     {
