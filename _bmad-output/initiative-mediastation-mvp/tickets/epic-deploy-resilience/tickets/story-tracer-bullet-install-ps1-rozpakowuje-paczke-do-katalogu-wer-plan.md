@@ -3,14 +3,14 @@ title: 'Tracer bullet: install.ps1 rozpakowuje paczkę do katalogu wersji, zadan
 type: 'feature'
 ticket: 1
 created: '2026-11-25'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: '5e33d7ca8997e902e87bad3bdbd4ced8d02c15aa'
 route: 'full'
 route_source: 'pinned'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -74,19 +74,19 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Cli/CliArgs.cs` -- `SuperviseFlag = "--supervise"`, `CliMode.Supervise` (`LogName` `supervise`), kształt `--supervise` bez dalszych argumentów; nowa flaga w obu sprawdzeniach duplikatu; doc-komentarz: cztery kształty -- AD-2.
-- [ ] `src/MediaStation.Core/Cli/ExitCode.cs` -- `SuperviseChildStartFailed = 9` z opisem (supervisor nie uruchomił dziecka) -- jeden słownik kodów.
-- [ ] `src/MediaStation.Core/Cli/StartDecision.cs` -- rekord `Supervise`; po udanym parse `CliMode.Supervise` zwraca `Supervise` przed `tryAcquireInstance`; komentarze `Decide` i klasy poprawione -- AD-2 „supervisor nie trzyma mutexu”.
-- [ ] `src/MediaStation.Core/Supervise/SupervisorRun.cs` (nowy) -- czysty przebieg (AD-3): port `IChildLauncher` (`IChildProcess Start(string exePath, string workingDirectory)`, bez parametru argumentów, więc dziecko nie może dostać `--supervise`) i `IChildProcess : IDisposable` (`int Id`, `Task<int> WaitForExitAsync(CancellationToken)`); `RunAsync(launcher, log, exePath, workingDirectory, ct)` loguje `superviseChildStarted{pid}`, czeka, loguje `superviseChildExited{pid, exitCode}`, zwraca kod; wyjątek startu → `superviseChildStartFailed` (error, z wyjątkiem) i `(int)ExitCode.SuperviseChildStartFailed`; `src` wpisów `supervise` -- logika testowalna bez procesów.
-- [ ] `src/MediaStation.App/Supervise/SuperviseMode.cs` (nowy) -- `ProcessChildLauncher` (`ProcessStartInfo(exePath)`, `UseShellExecute=false`, bez argumentów, `WorkingDirectory`) i `Start(Application app, ILog log)`: `SupervisorRun.RunAsync` z `Environment.ProcessPath` i `AppContext.BaseDirectory` na puli wątków, potem `app.Dispatcher.BeginInvoke(() => app.Shutdown(code))`; plik nie odwołuje się do `SingleInstance`, `LoadConfig`, `ConfigDir`, `WebView2`, `ShellWindow` -- minimalny rodzic.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- gałąź `StartDecision.Supervise` zaraz po gałęzi `Exit`, przed kalibracją: `AttachStopLogging(app, log)`, `SuperviseMode.Start(app, log)`, `return` -- jedyny punkt wpięcia.
-- [ ] `tests/MediaStation.Core.Tests/CliArgsTests.cs`, `StartDecisionTests.cs`, `ExitCodeTests.cs` -- wiersze macierzy: parse, nadmiar, oba duplikaty, decyzja bez wywołania delegatu (licznik wywołań 0, delegat zwracający `false`), `--supervise x` jako `InvalidArguments` bez mutexu, przypięte `("SuperviseChildStartFailed", 9)`.
-- [ ] `tests/MediaStation.Core.Tests/SupervisorRunTests.cs` (nowy) -- fake launcher: kody 0, 6, 3, -532462766 przekazane bez zmian; exe i katalog roboczy przekazane launcherowi; wpisy w kolejności; wyjątek startu → 9 i jeden `superviseChildStartFailed`; dispose dziecka po zakończeniu.
-- [ ] `tests/MediaStation.Core.Tests/SuperviseModeSourceTests.cs` (nowy) -- strażnik źródła jak `CompositionRootStartupOrderTests`: `SuperviseMode.cs` nie zawiera `SingleInstance`, `LoadConfig`, `ConfigDir`, `WebView2`, `CoreWebView2`, `ShellWindow`; w `CompositionRoot.cs` gałąź `StartDecision.Supervise` leży przed `StartCalibration(` i `StartRun(` -- „bez configu i WebView2” bez uruchamiania WPF.
-- [ ] `tools/package.ps1` (nowy) -- `-Version <semver>` (walidacja wzorca z macierzy), `-OutDir` (domyślnie `<repo>\artifacts`, dopisać `artifacts/` do `.gitignore`): `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained -p:Version=<v> -p:IncludeSourceRevisionInInformationalVersion=false -o <OutDir>\publish-<v>`, potem `[System.IO.Compression.ZipFile]::CreateFromDirectory` do `<OutDir>\MediaStation-<v>-win-x64.zip` (zip z zawartością katalogu, bez folderu nadrzędnego; istniejący zip nadpisany); wypisuje ścieżkę zipa ostatnią linią; exit≠0 przy błędzie publish -- jedno polecenie dla 11.10.
-- [ ] `tools/install.ps1` (nowy) -- `-Package <zip>` (wymagany), `-InstallRoot` (domyślnie `%LOCALAPPDATA%\Programs\MediaStation`), `-TaskName` (domyślnie `MediaStation`): wersja z nazwy zipa; zachowanie wg macierzy; katalogi data rootu; zadanie wg Always; komunikaty po angielsku; exit 0/1 -- AD-13, AD-17.
-- [ ] `tools/check-install.ps1` (nowy) -- kontrola wg Design Notes; `-SelfTest`; funkcje oceny wspólne dla biegu i self-testu; help (`.SYNOPSIS`, `.DESCRIPTION` z listą kroków, kody wyjścia, `-SelfTest`, „restart Windows: not applicable”).
-- [ ] `tools/fixtures/check-install.fixture.jsonl` (nowy) -- zapisany poprawny bieg (start S z `--supervise`, start C z `[]` i wersją, `superviseChildStarted`, `snapshotPublished`, `stop` obu) plus wersja z `instanceRejected`; bez danych użytkownika.
+- [x] `src/MediaStation.Core/Cli/CliArgs.cs` -- `SuperviseFlag = "--supervise"`, `CliMode.Supervise` (`LogName` `supervise`), kształt `--supervise` bez dalszych argumentów; nowa flaga w obu sprawdzeniach duplikatu; doc-komentarz: cztery kształty -- AD-2.
+- [x] `src/MediaStation.Core/Cli/ExitCode.cs` -- `SuperviseChildStartFailed = 9` z opisem (supervisor nie uruchomił dziecka) -- jeden słownik kodów.
+- [x] `src/MediaStation.Core/Cli/StartDecision.cs` -- rekord `Supervise`; po udanym parse `CliMode.Supervise` zwraca `Supervise` przed `tryAcquireInstance`; komentarze `Decide` i klasy poprawione -- AD-2 „supervisor nie trzyma mutexu”.
+- [x] `src/MediaStation.Core/Supervise/SupervisorRun.cs` (nowy) -- czysty przebieg (AD-3): port `IChildLauncher` (`IChildProcess Start(string exePath, string workingDirectory)`, bez parametru argumentów, więc dziecko nie może dostać `--supervise`) i `IChildProcess : IDisposable` (`int Id`, `Task<int> WaitForExitAsync(CancellationToken)`); `RunAsync(launcher, log, exePath, workingDirectory, ct)` loguje `superviseChildStarted{pid}`, czeka, loguje `superviseChildExited{pid, exitCode}`, zwraca kod; wyjątek startu → `superviseChildStartFailed` (error, z wyjątkiem) i `(int)ExitCode.SuperviseChildStartFailed`; `src` wpisów `supervise` -- logika testowalna bez procesów.
+- [x] `src/MediaStation.App/Supervise/SuperviseMode.cs` (nowy) -- `ProcessChildLauncher` (`ProcessStartInfo(exePath)`, `UseShellExecute=false`, bez argumentów, `WorkingDirectory`) i `Start(Application app, ILog log)`: `SupervisorRun.RunAsync` z `Environment.ProcessPath` i `AppContext.BaseDirectory` na puli wątków, potem `app.Dispatcher.BeginInvoke(() => app.Shutdown(code))`; plik nie odwołuje się do `SingleInstance`, `LoadConfig`, `ConfigDir`, `WebView2`, `ShellWindow` -- minimalny rodzic.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- gałąź `StartDecision.Supervise` zaraz po gałęzi `Exit`, przed kalibracją: `AttachStopLogging(app, log)`, `SuperviseMode.Start(app, log)`, `return` -- jedyny punkt wpięcia.
+- [x] `tests/MediaStation.Core.Tests/CliArgsTests.cs`, `StartDecisionTests.cs`, `ExitCodeTests.cs` -- wiersze macierzy: parse, nadmiar, oba duplikaty, decyzja bez wywołania delegatu (licznik wywołań 0, delegat zwracający `false`), `--supervise x` jako `InvalidArguments` bez mutexu, przypięte `("SuperviseChildStartFailed", 9)`.
+- [x] `tests/MediaStation.Core.Tests/SupervisorRunTests.cs` (nowy) -- fake launcher: kody 0, 6, 3, -532462766 przekazane bez zmian; exe i katalog roboczy przekazane launcherowi; wpisy w kolejności; wyjątek startu → 9 i jeden `superviseChildStartFailed`; dispose dziecka po zakończeniu.
+- [x] `tests/MediaStation.Core.Tests/SuperviseModeSourceTests.cs` (nowy) -- strażnik źródła jak `CompositionRootStartupOrderTests`: `SuperviseMode.cs` nie zawiera `SingleInstance`, `LoadConfig`, `ConfigDir`, `WebView2`, `CoreWebView2`, `ShellWindow`; w `CompositionRoot.cs` gałąź `StartDecision.Supervise` leży przed `StartCalibration(` i `StartRun(` -- „bez configu i WebView2” bez uruchamiania WPF.
+- [x] `tools/package.ps1` (nowy) -- `-Version <semver>` (walidacja wzorca z macierzy), `-OutDir` (domyślnie `<repo>\artifacts`, dopisać `artifacts/` do `.gitignore`): `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained -p:Version=<v> -p:IncludeSourceRevisionInInformationalVersion=false -o <OutDir>\publish-<v>`, potem `[System.IO.Compression.ZipFile]::CreateFromDirectory` do `<OutDir>\MediaStation-<v>-win-x64.zip` (zip z zawartością katalogu, bez folderu nadrzędnego; istniejący zip nadpisany); wypisuje ścieżkę zipa ostatnią linią; exit≠0 przy błędzie publish -- jedno polecenie dla 11.10.
+- [x] `tools/install.ps1` (nowy) -- `-Package <zip>` (wymagany), `-InstallRoot` (domyślnie `%LOCALAPPDATA%\Programs\MediaStation`), `-TaskName` (domyślnie `MediaStation`): wersja z nazwy zipa; zachowanie wg macierzy; katalogi data rootu; zadanie wg Always; komunikaty po angielsku; exit 0/1 -- AD-13, AD-17.
+- [x] `tools/check-install.ps1` (nowy) -- kontrola wg Design Notes; `-SelfTest`; funkcje oceny wspólne dla biegu i self-testu; help (`.SYNOPSIS`, `.DESCRIPTION` z listą kroków, kody wyjścia, `-SelfTest`, „restart Windows: not applicable”).
+- [x] `tools/fixtures/check-install.fixture.jsonl` (nowy) -- zapisany poprawny bieg (start S z `--supervise`, start C z `[]` i wersją, `superviseChildStarted`, `snapshotPublished`, `stop` obu) plus wersja z `instanceRejected`; bez danych użytkownika.
 
 **Acceptance Criteria:**
 - Given czyste drzewo na bieżącej maszynie, when `dotnet test`, then przechodzą wszystkie testy, w tym nowe przypadki macierzy, `SupervisorRunTests` i strażnik źródła.
@@ -97,9 +97,53 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev, 2026-11-25, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), baseline `5e33d7ca8997e902e87bad3bdbd4ced8d02c15aa`.
+
+Zmienione i nowe pliki:
+- Core: `Cli/CliArgs.cs` (`--supervise`, `CliMode.Supervise`, `SuperviseFlag` w obu sprawdzeniach duplikatu), `Cli/ExitCode.cs` (`SuperviseChildStartFailed = 9`), `Cli/StartDecision.cs` (`Supervise` zwracane przed `tryAcquireInstance`), `Supervise/SupervisorRun.cs` (porty `IChildLauncher`/`IChildProcess`, `RunAsync`).
+- App: `Supervise/SuperviseMode.cs` (`ProcessChildLauncher`, `Start` na puli wątków, `app.Shutdown(code)` przez Dispatcher), `CompositionRoot.cs` (gałąź `StartDecision.Supervise` po gałęzi `Exit`, przed kalibracją).
+- Testy: `CliArgsTests`, `StartDecisionTests`, `ExitCodeTests` (nowe wiersze macierzy), `SupervisorRunTests`, `SuperviseModeSourceTests` (nowe).
+- Narzędzia: `tools/package.ps1`, `tools/install.ps1`, `tools/check-install.ps1`, `tools/fixtures/check-install.fixture.jsonl`; `.gitignore` (`artifacts/`).
+
+Decyzje i odstępstwa (2026-11-25 (auto)):
+- `package.ps1` buduje zip wpis po wpisie z nazwami `/` zamiast `ZipFile.CreateFromDirectory`: Windows PowerShell 5.1 zapisuje tam `\`, a pakiet ma być identyczny, którą edycją go zbudowano (i dla workflow wpisu 10).
+- `install.ps1` sprawdza zip (nazwa, plik, `MediaStation.exe` w korzeniu) przed zapisem czegokolwiek, więc zła paczka nie tworzy nawet `InstallRoot`; folder `.<v>.partial-<guid>` jest tylko dla poprawnej paczki.
+- Kontrola: asercja „bez `config\ data\ profiles\ logs\` poza data rootem” sprawdza katalog wersji i `InstallRoot` (bezpośrednio), nie cały `$tmp` rekurencyjnie: publish może mieć własne podkatalogi o takich nazwach.
+- Kontrola: bieg B znajduje supervisora po jego wpisie `start` (`--supervise` w `args`) w logu, nie po liście procesów, bo odrzucone dziecko kończy się w ciągu sekundy lub dwóch; pid dziecka bierze z `superviseChildStarted`.
+- Kontrola: preflight nie dotyka żadnego procesu ani zadania; `MediaStation.exe` spoza `$tmp` (także z przerwanego biegu tej kontroli) to could-not-run.
+- Efekt uboczny weryfikacji dev: ręczny bieg `install.ps1` do katalogu tymczasowego z zadaniem `MediaStation-Check-dev-<pid>` (usunięte) utworzył na UM760 brakujący, pusty `%LOCALAPPDATA%\MediaStation\data` (to zachowanie AD-17: „tworzy tylko brakujące katalogi”).
+
+Wyniki weryfikacji (dev, bez aplikacji na żywo): `dotnet test MediaStation.slnx`: 4268 testów, 4267 zielonych, 1 pominięty (istniejący `Dw301_burst_measurement_opt_in`), 0 błędów. `tools/package.ps1 -Version 0.0.0-check.1` (Windows PowerShell 5.1): exit 0, zip z `MediaStation.exe`, `shell/index.html`, `page/runtime.js` w korzeniu, brak nazw z `\`, `ProductVersion` `0.0.0-check.1`. `check-install.ps1 -SelfTest`: 28 PASS, exit 0 w Windows PowerShell 5.1 i pwsh 7. `check-checks-module.ps1` i `check-run-entries.ps1`: exit 0 w obu edycjach. Ręcznie `install.ps1` na prawdziwej paczce do katalogu tymczasowego: exit 0, wyzwalacz `MSFT_TaskLogonTrigger` bieżącego użytkownika, akcja `<v>\MediaStation.exe --supervise` z katalogiem roboczym wersji, `Interactive`/`Limited`, `PT0S`, priorytet 4, `IgnoreNew`; drugi bieg: „already installed”, exe z datą 2001-01-01 nietknięty; zadanie i katalog usunięte po próbie.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-25 — Review pass
+- verdicts: 33 findings — high 0, medium 5, low 20, false 8, maybe-false 0 (the 8 `false` rows are the descriptive intent-alignment items, which carry no defect; the rows below group findings that share a cause, ids as the lenses numbered them)
+- findings:
+  - `[low]` `[patch]` BH1 preflight exemption never matches `$tmp` — the behavior (any running MediaStation.exe, also a leftover of an earlier check run, is could-not-run) is what the plan asks; only the comment at the call was misleading. Patched: comment at the call.
+  - `[low]` `[patch]` BH2 PASS text says "nothing of the user changed" while only `config\` is hashed — overclaim in the verdict text. Patched: the text says the config files are unchanged. The data-root folders the install creates are AD-17 by design (the second half of the finding is rejected).
+  - `[low]` `[patch]` BH3 `Get-FolderHash` in `finally` can throw and skip the cleanup verdict — patched: try/catch turns it into a cleanup problem.
+  - `[low]` `[patch]` BH4 new doc comments in Core Cli files are Polish — AGENTS.md says English for code and comments since 2026-11-07. Patched: the new members' comments are English.
+  - `[medium]` `[patch]` BH5/EC2 a relative `-InstallRoot` reaches the task action and `ExtractToDirectory` unresolved — the task would start from another directory. Patched: `install.ps1` resolves it against the PowerShell location first; verified by a run with `.\ms-dev-install-<pid>`.
+  - `[low]` `[reject]` BH6 version comes from the zip name only, "already installed" trusts any folder with an exe, no package hash — the name is the version by the plan (AD-13 pattern), a half-extracted folder cannot exist (partial folder + rename), the checksum is entry 10; a fix is more than a direct correction.
+  - `[low]` `[reject]` BH7 `.partial-<guid>` left after a kill or power loss — pre-existing shape of any extract-then-rename; a sweep adds logic for a rare case.
+  - `[low]` `[patch]` BH8 `.gitignore` `artifacts/` matches anywhere in the tree — patched to `/artifacts/`.
+  - `[low]` `[reject]` BH9 thin failure-path tests (wait throws, null Process.Start, source guard substrings) — `WaitForExitAsync` only throws on cancellation and the token is `None`; `Process.Start` null maps to `Win32Exception`, which the start-failure test covers through the port; the adapter and wiring gaps are VG1.
+  - `[low]` `[reject]` BH10 fire-and-forget `Task.Run`, `InvokeAsync` outside try, bare `1` — `Write` never throws (port contract) and the wait cannot throw, so the catch is unreachable in practice; a dispatcher that is shutting down means the process is already ending; `1` is the documented general-failure code.
+  - `[low]` `[patch]` BH11 `package.ps1` leaves a truncated zip under the final name when zipping fails midway (same as EC4) — patched: zip is written as `<zip>.partial` and renamed at the end; checksum, sort order and a package self-test are entry 10's (rejected).
+  - `[low]` `[reject]` BH12 no docs for the new mode and exit code — no document outside `_bmad-output` lists CLI modes; AD-2 already specifies `--supervise`; the matrix is the plan's.
+  - `[low]` `[reject]` BH13 run C assumes Task Scheduler leaves an orphaned child alone — that is exactly what run C proves live; not a defect of the diff.
+  - `[medium]` `[patch]` EC1/EC9 `config\` absent before the run and created empty by `install.ps1` makes the hash differ: false FAIL on a clean machine — patched: a folder with no files hashes as `absent`.
+  - `[low]` `[patch]` EC3 `Move-Item` nests the partial folder when the version folder appears between the check and the move — patched: `[System.IO.Directory]::Move`.
+  - `[low]` `[reject]` EC5 `ProcessPath` null or a post-start exception leaves exit 1 / an orphan — unreachable on Windows (`ProcessPath` is set; log writes and `WaitForExitAsync` with `None` do not throw); same as BH10.
+  - `[low]` `[reject]` EC6 `Local\` mutex is per session, so a check started from another session (SSH) sees no rejection — the app itself uses `Local\` by design (AD-2) and the E2E session runs in the interactive session; a session test adds a P/Invoke. Residual risk, named in Auto Run Result.
+  - `[low]` `[reject]` EC7 one process sample in the 10 s window of run C — the log's start count also covers a process that starts and exits within the window.
+  - `[low]` `[reject]` EC8 cleanup force-kills without `CloseMainWindow` — runs only after a failure; the normal runs close the windows themselves.
+  - `[medium]` `[patch]` VG1 the adapter that builds the child's `ProcessStartInfo` and the stop-entry order in the supervise branch have no failing test: `Arguments = "--supervise"` would make a fork loop and stay green. Patched: `SuperviseMode.CreateStartInfo` (pure) with `SuperviseStartInfoTests` in the App tests (linked source), and a source-order test for `AttachStopLogging` before `SuperviseMode.Start`.
+  - `[low]` `[reject]` VG2 the bare `1` and the self-test not being in CI — repository convention: self-tests are merge checks run by hand (`fp-orchestrator.toml`).
+  - `[false]` `[reject]` IA1–IA8 (intent alignment: exit-code pass-through proven through a fake, the mutex claim by `Decide` plus live runs, `start` entry from existing code, install shape proven live, surface added beyond the text, could-not-run vs not-applicable, restart only registered shape, live check not run in dev) — descriptive, no defect: the live parts are the E2E stage's by the plan; `package.ps1`, exit code 9 and run C are named in the plan; the restart goes to the batch acceptance.
 
 ## Design Notes
 
@@ -145,3 +189,17 @@ Status: ready-for-dev (etap plan, próba 2, `bmad-build-auto`, route `full`, pin
 Próba 1 (gałąź `ticket/11.1-tracer-bullet-install-ps1-rozpakowuje-paczke-do`, commit 5949074) zatrzymała się `blocked` na luce intencji (data root, izolacja kontroli); Winston rozstrzygnął ją w AD-17 (d582b88), więc ten plan jest napisany od nowa, a ustalenia próby 1 (`start`, `snapshotPublished`, mutex po parse) są w Code Map.
 
 Decyzje planu (auto) są w Design Notes: wersja z nazwy zipa i `IncludeSourceRevisionInInformationalVersion=false`, kod `SuperviseChildStartFailed = 9`, ustawienia zadania (limit czasu zero, priorytet 4), bieg kontroli z mutexem trzymanym przez nią.
+
+### Etap dev (próba 2), 2026-11-25, UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built. Review `thorough` (4 soczewki, jedna runda): 33 uwagi; 10 grup poprawek (patch) wykonanych (3 grupy medium, 7 low), 0 odroczonych, reszta odrzucona z powodem w Review Triage Log. Poprawki z przeglądu: `install.ps1` rozwiązuje względny `-InstallRoot` i używa `Directory.Move`; `package.ps1` zapisuje zip jako `.partial` i zmienia nazwę; `check-install.ps1` (hash pustego `config\` = `absent`, try/catch w sprzątaniu, tekst werdyktu, komentarz preflightu); `SuperviseMode.CreateStartInfo` z testem (dziecko bez argumentów) i test kolejności `AttachStopLogging` przed `SuperviseMode.Start`; komentarze nowych członków po angielsku; `.gitignore` `/artifacts/`.
+
+Zaimplementowano: tryb `--supervise` (parser, `StartDecision.Supervise` przed mutexem, `ExitCode.SuperviseChildStartFailed = 9`, `SupervisorRun` w Core, `SuperviseMode` w App, gałąź w `CompositionRoot`), `tools/package.ps1`, `tools/install.ps1`, `tools/check-install.ps1` z `-SelfTest` i fixture. Lista plików w Implementation Notes.
+
+Weryfikacja (dev, po poprawkach): `dotnet test MediaStation.slnx`: 4270 testów, 4269 zielonych, 1 pominięty (istniejący), 0 błędów. `tools/package.ps1 -Version 0.0.0-check.1` (Windows PowerShell 5.1): exit 0, zip z `MediaStation.exe`, `shell/index.html`, `page/runtime.js` w korzeniu, bez `\` w nazwach, `ProductVersion` `0.0.0-check.1`. `check-install.ps1 -SelfTest`: 28 PASS, exit 0 w 5.1 i pwsh 7. `check-checks-module.ps1`, `check-run-entries.ps1`: exit 0 w obu edycjach. Ręczny `install.ps1` na prawdziwej paczce do katalogu tymczasowego (także ze względnym `-InstallRoot`) z zadaniem `MediaStation-Check-dev-<pid>`: exit 0, kształt zadania zgodny (wyzwalacz at logon bieżącego użytkownika, `<v>\MediaStation.exe --supervise`, katalog wersji, Interactive/Limited, PT0S, priorytet 4, IgnoreNew), drugi bieg „already installed”; zadanie i katalog usunięte. Audyt macierzy: wiersze parse, nadmiar, duplikat, decyzja, kod dziecka i start dziecka padł pokryte testami Core (uruchomione, zielone); wiersze instalacji: zła nazwa, brak pliku i zip bez exe w self-teście; „Instalacja” i „Ta sama wersja” ręcznie jak wyżej oraz w E2E (`check-install.ps1` na żywo).
+
+Nie wykonano w dev (etap `fp-e2e`): `tools/check-install.ps1` na żywo (kroki 0–7) i `## E2E checks`. Restart Windows: not applicable w budowie, idzie do zbiorczego odbioru użytkownika na UM760.
+
+Ryzyka resztkowe: `Local\` mutex jest per sesja, więc kontrola uruchomiona z innej sesji niż interaktywna (np. SSH) może dać fałszywe FAIL w biegu B (E2E biegnie w sesji interaktywnej); zadanie at logon sprawdzane ręcznym `Start-ScheduledTask`, nie prawdziwym logowaniem; ręczna próba `install.ps1` w dev utworzyła na UM760 brakujący, pusty `%LOCALAPPDATA%\MediaStation\data` (zachowanie AD-17).
+
+Follow-up review recommended: false. Poprawki: 3 medium (względny `-InstallRoot`, pusty `config\` w haszu, test dziecka bez argumentów), żadna nie ma niezweryfikowanego ryzyka: pierwsze dwie sprawdzone ręcznym biegiem, trzecia testem; zmieniony kod `src/` to tylko wydzielona `CreateStartInfo`.

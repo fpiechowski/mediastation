@@ -16,6 +16,7 @@ public class ExitCodeTests
             ("ConfigInvalid", 6),
             ("InputHubFailed", 7),
             ("SmokeFailed", 8),
+            ("SuperviseChildStartFailed", 9),
         ];
 
         var actual = Enum.GetValues<ExitCode>()

@@ -69,6 +69,8 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\RawInputReport.cs" Link="App\RawInputReport.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\XInputGamepadReader.cs" Link="App\XInputGamepadReader.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputTimerDelay.cs" Link="App\InputTimerDelay.cs" />
+    <!-- The child start info of the supervise mode (ticket 11.1): the child never gets arguments, so it can never become a supervisor. -->
+    <Compile Include="..\..\src\MediaStation.App\Supervise\SuperviseMode.cs" Link="App\SuperviseMode.cs" />
   </ItemGroup>
 
   <!--

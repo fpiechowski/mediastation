@@ -17,6 +17,7 @@ using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
 using MediaStation.App.Shell;
 using MediaStation.App.Smoke;
+using MediaStation.App.Supervise;
 using MediaStation.Core.Cli;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -84,6 +85,14 @@ public static class CompositionRoot
             log.Write(exit.Level, Src, exit.Msg, exit.Data);
             AttachStopLogging(app, log);
             app.Shutdown((int)exit.Code);
+            return;
+        }
+
+        if (decision is StartDecision.Supervise)
+        {
+            // Supervisor (AD-2): no mutex, no config, no window; the stop entry is registered before the child starts.
+            AttachStopLogging(app, log);
+            SuperviseMode.Start(app, log);
             return;
         }
 

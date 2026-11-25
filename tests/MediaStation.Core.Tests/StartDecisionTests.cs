@@ -136,6 +136,39 @@ public class StartDecisionTests
     }
 
     [Fact]
+    public void Supervise_decision_never_touches_the_instance_mutex()
+    {
+        var acquireCalls = 0;
+
+        // A delegate that would report a busy instance: the supervisor must not even ask.
+        var decision = StartDecision.Decide(["--supervise"], () =>
+        {
+            acquireCalls++;
+            return false;
+        });
+
+        Assert.IsType<StartDecision.Supervise>(decision);
+        Assert.Equal(0, acquireCalls);
+    }
+
+    [Fact]
+    public void Supervise_with_extra_argument_exits_invalid_arguments_without_the_mutex()
+    {
+        var acquireCalls = 0;
+
+        var decision = StartDecision.Decide(["--supervise", "x"], () =>
+        {
+            acquireCalls++;
+            return true;
+        });
+
+        var exit = Assert.IsType<StartDecision.Exit>(decision);
+        Assert.Equal(ExitCode.InvalidArguments, exit.Code);
+        Assert.Equal("nadmiarowy argument: x", exit.Data["reason"]);
+        Assert.Equal(0, acquireCalls);
+    }
+
+    [Fact]
     public void Calibration_exit_code_is_config_invalid_when_config_has_errors()
     {
         Assert.Equal(ExitCode.ConfigInvalid, StartDecision.CalibrationExit(new ConfigResult(null, [])));
