@@ -70,7 +70,12 @@ public sealed record SystemResumed(string Source) : Event;
 /// </summary>
 /// <param name="Hwnd">Uchwyt okna; <c>long</c>, bo <c>IntPtr</c> nie jest kontraktem JSON, a HWND nie mieści się w <c>int</c>.</param>
 /// <param name="RootPid">PID korzenia drzewa procesów aplikacji; WindowManager i AudioRouter dostają go w dalszych komendach.</param>
-public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid) : Event;
+/// <param name="Adopted">
+/// <c>true</c> when the process was not started by this instance (a probe found it alive, a repeated fact of an adopted session, a client taken over);
+/// <c>false</c> after a start by this instance. The same value as <c>adopted</c> in the host's <c>appWindowAttached</c> entry. For a <c>web</c> app the
+/// Orchestrator raises the adoption window (<c>AdoptionPending</c>, AD-14) on the first applied fact with <c>true</c>. Required by the contract (AD-16).
+/// </param>
+public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid, [property: JsonRequired] bool Adopted) : Event;
 
 /// <summary>
 /// Proces aplikacji zakończył się (AD-4): host raportuje fakt, który zamyka <c>Stopping</c> (AD-10) bez czekania

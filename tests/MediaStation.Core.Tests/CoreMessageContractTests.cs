@@ -431,12 +431,12 @@ public class CoreMessageContractTests
     [Fact]
     public void App_window_attached_event_envelope_serializes_exactly_and_round_trips()
     {
-        Event attached = new AppWindowAttached("netflix", 6699, 4321);
+        Event attached = new AppWindowAttached("netflix", 6699, 4321, Adopted: true);
 
         var json = ContractJson.SerializeEnvelope(attached);
 
         Assert.Equal(
-            """{"v":1,"type":"appWindowAttached","payload":{"appId":"netflix","hwnd":6699,"rootPid":4321}}""",
+            """{"v":1,"type":"appWindowAttached","payload":{"appId":"netflix","hwnd":6699,"rootPid":4321,"adopted":true}}""",
             json);
         var back = ContractJson.DeserializeEnvelope<Event>(json);
         Assert.IsType<AppWindowAttached>(back);
@@ -607,7 +607,7 @@ public class CoreMessageContractTests
         Assert.IsAssignableFrom<IOrchestratorMessage>(new LaunchApp("netflix"));
         Assert.IsAssignableFrom<IOrchestratorMessage>(new CloseApp("netflix"));
         Assert.IsAssignableFrom<IOrchestratorMessage>(new RestartApp("netflix"));
-        Assert.IsAssignableFrom<IOrchestratorMessage>(new AppWindowAttached("netflix", 1, 2));
+        Assert.IsAssignableFrom<IOrchestratorMessage>(new AppWindowAttached("netflix", 1, 2, Adopted: false));
         Assert.IsAssignableFrom<IOrchestratorMessage>(new ProcessExited("netflix"));
         Assert.IsAssignableFrom<IOrchestratorMessage>(new CdpLost("netflix"));
         Assert.IsAssignableFrom<IOrchestratorMessage>(new TimerElapsed(1));
@@ -1323,7 +1323,7 @@ public class CoreMessageContractTests
     [InlineData("schedule-timer.schema.json", "ScheduleTimer", "cmdId,timerId,owner,due")]
     [InlineData("cancel-timer.schema.json", "CancelTimer", "cmdId,timerId")]
     [InlineData("timer-elapsed.schema.json", "TimerElapsed", "timerId")]
-    [InlineData("app-window-attached.schema.json", "AppWindowAttached", "appId,hwnd,rootPid")]
+    [InlineData("app-window-attached.schema.json", "AppWindowAttached", "appId,hwnd,rootPid,adopted")]
     [InlineData("process-exited.schema.json", "ProcessExited", "appId")]
     [InlineData("cdp-lost.schema.json", "CdpLost", "appId")]
     [InlineData("page-version-rejected.schema.json", "PageVersionRejected", "appId,version")]
@@ -1366,6 +1366,7 @@ public class CoreMessageContractTests
         Assert.Equal("string", attached["appId"]!["type"]!.GetValue<string>());
         Assert.Equal("integer", attached["hwnd"]!["type"]!.GetValue<string>());
         Assert.Equal("integer", attached["rootPid"]!["type"]!.GetValue<string>());
+        Assert.Equal("boolean", attached["adopted"]!["type"]!.GetValue<string>());
 
         Assert.Equal("integer", Schema("foreground-changed.schema.json")["properties"]!["hwnd"]!["type"]!.GetValue<string>());
         Assert.Equal("integer", Schema("activate-window.schema.json")["properties"]!["hwnd"]!["type"]!.GetValue<string>());

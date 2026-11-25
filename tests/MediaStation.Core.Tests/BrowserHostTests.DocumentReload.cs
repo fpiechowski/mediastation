@@ -879,7 +879,7 @@ public partial class BrowserHostTests
         h.Host.Start(new StartApp(7, AppId));
         await h.WaitPosted(4);
 
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242), new CommandCompleted(7)], h.Posted.Skip(2));
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandCompleted(7)], h.Posted.Skip(2));
         Assert.True(orphan.HasExited);
         Assert.Single(h.Launcher.Starts);
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "startReusedAdopted");

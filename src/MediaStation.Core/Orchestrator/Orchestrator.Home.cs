@@ -90,10 +90,10 @@ public sealed partial class Orchestrator
         switch (BackPolicy.OnPress(app.Type, app.Back, _back?.CmdId))
         {
             case BackDecision.SendToPage:
-                // The flag only changes the host's level of a drop (DW-189); the deadline below and its backTimeout stay as they are.
+                // The flag changes the host's level of a drop (DW-189) and, remembered in the pending Back, the level of its deadline (DW-192); the deadline stays 500 ms.
                 var send = new SendPageBack(NextCmdId(), app.AppId, app.AdoptionPending);
                 var timerId = ++_timerId;
-                _back = new PendingBack(send.CmdId, app.AppId, timerId, _transitionId, press);
+                _back = new PendingBack(send.CmdId, app.AppId, timerId, _transitionId, press, send.AdoptionPending);
                 return new OrchestratorResult([send, new ScheduleTimer(NextCmdId(), timerId, BackTimerOwner, _time.GetUtcNow() + BackPolicy.PageAnswerTimeout)], null);
             case BackDecision.ExitToHome:
                 return LeaveByBack(app, press, cancelDeadline: null) with { BackApplied = new BackApplied(app.AppId, app.Back!, null) };
@@ -133,7 +133,7 @@ public sealed partial class Orchestrator
         _back = null;
         Command? cancel = cancelDeadline ? new CancelTimer(NextCmdId(), pending.TimerId) : null;
         return LeaveByBack(_appsById[pending.AppId], pending.Press, cancel)
-            with { BackResolved = new BackResolved(pending.AppId, pending.CmdId, outcome) };
+            with { BackResolved = new BackResolved(pending.AppId, pending.CmdId, outcome, outcome == BackOutcome.Timeout && pending.AdoptionPending ? PageDropReasons.AdoptionPending : null) };
     }
 
     /// <summary>

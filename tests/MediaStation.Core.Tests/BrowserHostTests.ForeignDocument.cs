@@ -329,7 +329,7 @@ public partial class BrowserHostTests
 
         Assert.Equal(LogLevel.Info, dropped.Level);
         Assert.Equal("adoptionPending", DropReason(dropped));
-        Assert.Equal(3, dropped.Data!.Count);
+        Assert.Equal(4, dropped.Data!.Count);
         Assert.Equal(new PagePrepareCloseDropped(AppId, prepare.CmdId, "adoptionPending"), h.Posted[1]);
         var close = Assert.Single(pump.Closes);
         Assert.Equal(CloseOutcome.Dropped, close.Outcome);
@@ -374,7 +374,7 @@ public partial class BrowserHostTests
         {
             Assert.Equal(LogLevel.Info, e.Level);
             Assert.Equal("adoptionPending", e.Data!["reason"]);
-            Assert.Equal(4, e.Data.Count);
+            Assert.Equal(5, e.Data.Count);
         });
         // Deliveries are fire-and-forget, so their entries may come in any order.
         Assert.Equal(
@@ -450,6 +450,65 @@ public partial class BrowserHostTests
         Assert.Equal(LogLevel.Warn, after.Level);
         Assert.Equal("noRuntime", after.Data!["reason"]);
         Assert.Equal(AppLifecycleState.Background, pump.State);
+    }
+
+    /// <summary>
+    /// DW-191 (AD-14, ticket 11.5): OK on the tile comes before the probe's fact, so the Orchestrator is in <c>Starting</c> when the fact
+    /// <c>adopted: true</c> arrives. The tile goes to <c>Foreground</c> with the adoption window up, so a key, Back, Home and a close while the
+    /// adoption waits for <c>hello</c> are <c>info</c> entries with <c>reason: adoptionPending</c> and <c>result</c> of the delivery, and nothing is a warning.
+    /// </summary>
+    [Fact]
+    public async Task ForeignDocument_ok_before_the_probe_fact_gets_the_window_and_key_back_home_and_close_in_it_are_info()
+    {
+        using var fresh = new FakeTransport();
+        var orchestrator = OrchestratorTestSupport.Create();
+        var probe = orchestrator.Handle(new OrchestratorStarted()).Commands.OfType<ProbeExisting>().Single(p => p.AppId == AppId);
+        Harness? harness = null;
+        var connects = 0;
+        using var h = harness = new Harness(connect: (_, _) =>
+            Task.FromResult<ICdpTransport?>(Interlocked.Increment(ref connects) == 1 ? harness!.Transport : fresh));
+        h.Transport.FrameUrl = NewTab;
+        h.Transport.HoldMethod = "Page.navigate";
+        h.Transport.EvaluateResult = EvaluateNull;
+        h.AddOrphan();
+        var pump = new J4Pump(h, orchestrator) { RealPrepareClose = true, RealPauseAndBack = true };
+
+        h.Host.Probe(probe);
+        await h.WaitLog("probeExisting");
+        pump.Handle(new LaunchApp(AppId));
+        Assert.Equal(AppLifecycleState.Starting, pump.State);
+        await Eventually(() => h.Transport.HeldCount == 1);
+        await pump.Feed(1);
+
+        // The probe's fact of the adopted process arrives in Starting: the tile is in Foreground, with the window.
+        Assert.True(Assert.IsType<AppWindowAttached>(h.Posted[0]).Adopted);
+        Assert.Equal(AppLifecycleState.Foreground, pump.State);
+        pump.Handle(new Action(ActionKind.Ok, ActionPhase.Press, ActionSource.Remote, 1));
+        pump.Handle(new Action(ActionKind.Back, ActionPhase.Press, ActionSource.Remote, 2));
+        await Eventually(() => Entries(h, "pageActionDropped").Length == 1 && Entries(h, "pageBackDropped").Length == 1);
+        Assert.All(pump.Actions, a => Assert.True(a.AdoptionPending));
+        Assert.True(Assert.Single(pump.PausesAndBacks.OfType<SendPageBack>()).AdoptionPending);
+
+        pump.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 3));
+        Assert.Equal(AppLifecycleState.Background, pump.State);
+        await Eventually(() => Entries(h, "pagePauseDropped").Length == 1);
+        await pump.Feed(h.Posted.Count);
+        pump.Handle(new CloseApp(AppId));
+        var prepare = Assert.Single(pump.Prepares);
+        Assert.True(prepare.AdoptionPending);
+        await WaitPrepareCloseDropped(h, prepare.CmdId);
+        await FeedUntil(h, pump, AppLifecycleState.NotRunning);
+
+        foreach (var entry in new[] { "pageActionDropped", "pageBackDropped", "pagePauseDropped", "pagePrepareCloseDropped" }.SelectMany(name => Entries(h, name)))
+        {
+            Assert.Equal(LogLevel.Info, entry.Level);
+            Assert.Equal("adoptionPending", entry.Data!["reason"]);
+            Assert.Equal("noRuntime", entry.Data["result"]);
+        }
+
+        Assert.Equal(PauseOutcome.Dropped, Assert.Single(pump.PauseResolutions).Outcome);
+        Assert.Equal("adoptionPending", Assert.Single(pump.Closes).Reason);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Level is LogLevel.Warn or LogLevel.Error);
     }
 
     /// <summary>
@@ -694,7 +753,7 @@ public partial class BrowserHostTests
         await h.WaitSessionReady(1);
 
         var ready = orchestrator.Handle(h.PostedWithSessionReady[1]);
-        var pause = Assert.IsType<SendPagePause>(Assert.Single(ready.Commands));
+        var pause = Assert.IsType<SendPagePause>(Assert.Single(ready.Commands.OfType<SendPagePause>()));
         h.Host.SendPause(pause);
         await h.WaitLog("pagePauseDelivered");
 

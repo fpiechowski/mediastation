@@ -136,7 +136,7 @@ public class OrchestratorCloseTests
 
         Assert.Single(stopped.Commands.OfType<StartApp>());
         Assert.Equal(AppLifecycleState.Starting, StateOf(stopped.Snapshot!, "netflix"));
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x99, 7));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x99, 7, Adopted: false));
         Assert.Contains(attached.Commands, command => command is ActivateWindow { Hwnd: 0x99 });
     }
 
@@ -151,7 +151,7 @@ public class OrchestratorCloseTests
         var released = orchestrator.Handle(new PageCloseReady("netflix", PrepareOf(decision).CmdId));
         AssertReleased(released, decision);
         orchestrator.Handle(new CommandCompleted(released.Commands[0].CmdId));
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x99, 7));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x99, 7, Adopted: false));
 
         Assert.DoesNotContain(attached.Commands, command => command is ActivateWindow);
         Assert.Contains(attached.Commands, command => command is MinimizeWindow { Hwnd: 0x99 });
@@ -460,7 +460,7 @@ public class OrchestratorCloseTests
 
         var plex = orchestrator.Handle(new LaunchApp("plex"));
         Assert.Single(plex.Commands.OfType<StartApp>());
-        orchestrator.Handle(new AppWindowAttached("plex", 0x55, 55));
+        orchestrator.Handle(new AppWindowAttached("plex", 0x55, 55, Adopted: false));
 
         var released = orchestrator.Handle(new PageCloseReady("netflix", PrepareOf(decision).CmdId));
         var stopped = orchestrator.Handle(new CommandCompleted(released.Commands[0].CmdId));

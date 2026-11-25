@@ -701,8 +701,9 @@ function Get-ManagedShellHandle {
 
 function Send-ShellTileKey {
     # A key on the shell: brings the shell window to the front first, then presses it (-HoldMs > 60 for a long press).
-    param($App, [byte]$Vk, [string]$Name, [int]$HoldMs = 60)
-    Start-Sleep -Seconds 2
+    param($App, [byte]$Vk, [string]$Name, [int]$HoldMs = 60, [switch]$NoLeadIn)
+    # -NoLeadIn: no 2 s pause first (a check that must land the key in a window of a fraction of a second after the shell is up).
+    if (-not $NoLeadIn) { Start-Sleep -Seconds 2 }
     Set-Front -Handle (Get-ManagedShellHandle -App $App)
     Start-Sleep -Milliseconds 800
     Note "injected $Name"
@@ -1000,4 +1001,392 @@ function Get-StartPids {
     return $found.ToArray()
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry
+# --- Adoption window checks (ticket 11.5): shared by tools/check-browserhost-adopt.ps1 and tools/check-supervise.ps1 ---
+
+# The slow start page of a check is not a server (ticket 11.5, decision of 2026-11-25, AD-13 "Wlasne CDP kontroli"): the check starts its own Edge with
+# the list of BrowserLaunch.BuildArguments, holds the document request of the page's start URL with a CDP Fetch interceptor of its own and answers it after
+# a delay. The start URL is `https://<service>.mediastation.invalid/` (RFC 6761: it resolves nowhere), so nothing leaves the machine, no certificate and
+# no Edge policy is needed, and the product is not changed (DriverManifest.Parse stays https-only).
+
+function Get-SlowPageOrigin {
+    # The one origin of the manifest of a check's page and of its interceptor.
+    param([string]$Service)
+    return "https://$Service.mediastation.invalid"
+}
+
+function Write-SlowPageDriver {
+    # The driver manifest of a check's page: `matches` and `startUrl` on the origin of Get-SlowPageOrigin, which DriverManifest.Parse accepts as it is.
+    param([string]$AppDir, [string]$Service)
+    $origin = Get-SlowPageOrigin -Service $Service
+    $folder = Join-Path $AppDir ('page\drivers\' + $Service)
+    [void](New-Item -ItemType Directory -Path $folder -Force)
+    $manifest = [ordered]@{ service = $Service; matches = @("$origin/*"); startUrl = "$origin/"; driverVersion = '0.0.0' }
+    [System.IO.File]::WriteAllText((Join-Path $folder 'manifest.json'), ($manifest | ConvertTo-Json -Depth 4), $script:Utf8)
+    return (Join-Path $folder 'manifest.json')
+}
+
+function Get-CheckBrowserArguments {
+    # BrowserLaunch.BuildArguments(profileDir, cdpPort) of src/MediaStation.App/Hosts/Browser/BrowserLaunch.cs, item by item in its order: the profile, the
+    # CDP port, no first run, no default browser check, autoplay, --kiosk, InitialUrl last. check-checks-module.ps1 compares this list with the source.
+    # The list comes out item by item, so callers wrap the call in @().
+    param([string]$ProfileDir, [int]$Port)
+    return @("--user-data-dir=$ProfileDir", "--remote-debugging-port=$Port", '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--kiosk', 'about:blank')
+}
+
+function Join-CheckCommandLine {
+    # One command line from the arguments: an argument with a space is quoted whole.
+    param([string[]]$Arguments)
+    return (@($Arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')
+}
+
+function Test-TcpPortListening {
+    # .NET instead of Get-NetTCPConnection: no CIM module, the same in both editions.
+    param([int]$Port)
+    return (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $Port }).Count -gt 0)
+}
+
+function Get-UserCdpPorts {
+    # The cdpPort of every tile in the user's apps.json: read only; no file, an unreadable one or no tiles give none.
+    param([string]$ConfigDir)
+    if ([string]::IsNullOrEmpty($ConfigDir)) { return @() }
+    $path = Join-Path $ConfigDir 'apps.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
+    try { $json = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { return @() }
+    if ($null -eq $json -or $null -eq $json.apps) { return @() }
+    return @($json.apps | Where-Object { $null -ne $_.cdpPort } | ForEach-Object { [int]$_.cdpPort })
+}
+
+function Get-CdpJson {
+    # One GET of a CDP HTTP endpoint (`/json/version`, `/json/list`) on the loopback. A list comes out item by item in both editions
+    # (Windows PowerShell 5.1 emits a JSON array as one object), so callers wrap the call in @().
+    param([string]$Url)
+    $client = New-Object System.Net.WebClient
+    $client.Proxy = $null
+    try { $text = $client.DownloadString($Url) } finally { $client.Dispose() }
+    $parsed = $text | ConvertFrom-Json
+    return $parsed
+}
+
+function Start-CheckBrowser {
+    # The check's own Edge (AD-13 "Bez wyscigu"): started with Get-CheckBrowserArguments on a profile under -CheckFolder and a port of the check's own, up
+    # to one `page` target on `about:blank`. MediaStation, started afterwards, adopts it (ProbeExisting) like a browser that outlived a crash. Refuses (throws,
+    # starts nothing) when the profile is not under -CheckFolder, when -Port is the cdpPort of a tile of the user's apps.json (-UserConfigDir, read only) or
+    # when the port listens. Returns @{ pid; rootPid }: the pid of the process it started and the one browser root on that profile.
+    param([string]$EdgeExe, [string]$ProfileDir, [int]$Port, [string]$CheckFolder, [string]$UserConfigDir)
+    # Full paths: a .. segment or a mixed form must not slip past the containment test below.
+    $ProfileDir = [System.IO.Path]::GetFullPath($ProfileDir).TrimEnd('\')
+    $CheckFolder = [System.IO.Path]::GetFullPath($CheckFolder).TrimEnd('\')
+    if (-not (Test-PathUnderFolder -Path $ProfileDir -Folder $CheckFolder)) { throw "Start-CheckBrowser: the profile $ProfileDir is outside the check's folder $CheckFolder" }
+    if (@(Get-UserCdpPorts -ConfigDir $UserConfigDir) -contains $Port) { throw "Start-CheckBrowser: port $Port is a cdpPort in the apps.json of the user" }
+    if (Test-TcpPortListening -Port $Port) { throw "Start-CheckBrowser: port $Port is already listening" }
+    [void](New-Item -ItemType Directory -Path $ProfileDir -Force)
+    $browserArguments = @(Get-CheckBrowserArguments -ProfileDir $ProfileDir -Port $Port)
+    $started = Start-Process -FilePath $EdgeExe -ArgumentList (Join-CheckCommandLine -Arguments $browserArguments) -PassThru
+    # The profile ends at a space, the end of the line or a slash: a sibling profile whose name starts with this one is not this profile.
+    $profilePattern = '--user-data-dir=' + [regex]::Escape($ProfileDir) + '[\\/]*(\s|$)'
+    $findRoots = {
+        @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object {
+            $_.CommandLine -and $_.CommandLine -notmatch ' --type=' -and $_.CommandLine.Replace('"', '') -match $profilePattern
+        })
+    }
+    $onBlank = Wait-For -Seconds 20 -Condition {
+        try {
+            [void](Get-CdpJson -Url "http://127.0.0.1:$Port/json/version")
+            $pages = @(Get-CdpJson -Url "http://127.0.0.1:$Port/json/list" | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
+            $pages.Count -eq 1 -and [string]$pages[0].url -ceq 'about:blank'
+        }
+        catch { $false }
+    }
+    $roots = @(& $findRoots)
+    if (-not $onBlank -or $roots.Count -ne 1) {
+        # Only what this call started: its process and the roots on its profile, each with its tree.
+        foreach ($processId in @(@([int]$started.Id) + @($roots | ForEach-Object { [int]$_.ProcessId }) | Select-Object -Unique)) {
+            & { $ErrorActionPreference = 'Continue'; try { & taskkill.exe /PID $processId /T /F 2>&1 | Out-Null } catch { } }
+        }
+        throw "Start-CheckBrowser: no single page on about:blank within 20 s on port $Port (root processes on the profile: $($roots.Count))"
+    }
+    return [ordered]@{ pid = [int]$started.Id; rootPid = [int]$roots[0].ProcessId }
+}
+
+function Get-FetchPausedAction {
+    # What the interceptor does with a paused request: `hold` only for a document of -Origin (scheme, host and port, the case of neither counts; any path),
+    # `continue` for everything else (another origin, the same host on another scheme, a host with a suffix, any other resource type).
+    param([string]$Url, [string]$ResourceType, [string]$Origin)
+    if ($ResourceType -cne 'Document') { return 'continue' }
+    $uri = $null
+    $wanted = $null
+    if (-not [Uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$uri)) { return 'continue' }
+    if (-not [Uri]::TryCreate($Origin, [UriKind]::Absolute, [ref]$wanted)) { return 'continue' }
+    if ($uri.Scheme -ine $wanted.Scheme -or $uri.Host -ine $wanted.Host -or $uri.Port -ne $wanted.Port) { return 'continue' }
+    return 'hold'
+}
+
+function Start-FetchInterceptor {
+    # A process of the check's own that holds the document request of -Origin (AD-13 "Czego kontrola nie robi"): the same edition of PowerShell as the caller,
+    # its script written into -ScriptDir (the check's temp folder), the module imported from -ModulePath. It connects to the one `page` target of -Port,
+    # sends Fetch.enable {patterns: [{urlPattern: '<Origin>/*', resourceType: 'Document', requestStage: 'Request'}]} and then writes its ready file. For each
+    # Fetch.requestPaused it asks Get-FetchPausedAction: `hold` is answered after -DelayMs with Fetch.fulfillRequest (200, text/html, a small page),
+    # `continue` at once with Fetch.continueRequest. It never blocks the receive while it holds (a pending ReceiveAsync, a loop of at most 100 ms) and ends
+    # when the socket closes. Every request it saw is a JSON line in -HoldsFile: {url, resourceType, action, pausedAt, answeredAt, heldMs, result:
+    # fulfilled|continued|error, error?}. Waits up to 15 s for the ready file, else stops its own pid and throws. Returns @{ pid }.
+    param([int]$Port, [string]$Origin, [int]$DelayMs = 8000, [string]$ScriptDir, [string]$HoldsFile, [string]$ModulePath = '')
+    if ([string]::IsNullOrEmpty($ModulePath)) { $ModulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1' }
+    [void](New-Item -ItemType Directory -Path $ScriptDir -Force)
+    [void](New-Item -ItemType Directory -Path (Split-Path -Parent $HoldsFile) -Force)
+    $scriptPath = Join-Path $ScriptDir 'fetch-interceptor.ps1'
+    $readyFile = Join-Path $ScriptDir 'fetch-interceptor.ready'
+    $errorFile = Join-Path $ScriptDir 'fetch-interceptor.err.txt'
+    foreach ($stale in @($readyFile, $errorFile, $HoldsFile)) { Remove-Item -LiteralPath $stale -Force -ErrorAction SilentlyContinue }
+    $interceptor = @'
+param([int]$Port, [string]$Origin, [int]$DelayMs, [string]$HoldsFile, [string]$ReadyFile, [string]$ModulePath)
+$ErrorActionPreference = 'Stop'
+Import-Module -Name $ModulePath -Force -DisableNameChecking
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$none = [System.Threading.CancellationToken]::None
+$page = $null
+$deadline = [DateTime]::UtcNow.AddSeconds(10)
+while ($null -eq $page -and [DateTime]::UtcNow -lt $deadline) {
+    $client = New-Object System.Net.WebClient
+    $client.Proxy = $null
+    try { $targets = $client.DownloadString("http://127.0.0.1:$Port/json/list") | ConvertFrom-Json } catch { $targets = @() } finally { $client.Dispose() }
+    $pages = @($targets | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
+    if ($pages.Count -eq 1) { $page = $pages[0] } else { Start-Sleep -Milliseconds 200 }
+}
+if ($null -eq $page) { throw "no single page target on port $Port" }
+$socket = New-Object System.Net.WebSockets.ClientWebSocket
+$socket.Options.Proxy = $null
+[void]$socket.ConnectAsync([Uri][string]$page.webSocketDebuggerUrl, $none).GetAwaiter().GetResult()
+$script:nextId = 0
+function Send-Command {
+    param([string]$Method, [hashtable]$Params)
+    $script:nextId++
+    $bytes = $utf8.GetBytes((@{ id = $script:nextId; method = $Method; params = $Params } | ConvertTo-Json -Compress -Depth 8))
+    [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $none).GetAwaiter().GetResult()
+    return $script:nextId
+}
+function Write-Hold {
+    param($Record)
+    [System.IO.File]::AppendAllText($HoldsFile, ($Record | ConvertTo-Json -Compress -Depth 4) + "`n", $utf8)
+}
+$body = [Convert]::ToBase64String($utf8.GetBytes('<!doctype html><html><head><title>slow page</title></head><body>slow page</body></html>'))
+$pending = New-Object System.Collections.Generic.List[object]
+$inflight = @{}
+$enableId = Send-Command -Method 'Fetch.enable' -Params @{ patterns = @(@{ urlPattern = "$Origin/*"; resourceType = 'Document'; requestStage = 'Request' }) }
+$buffer = New-Object byte[] 262144
+$text = New-Object System.Text.StringBuilder
+$receive = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $none)
+while ($true) {
+    $done = $false
+    try { $done = $receive.Wait(100) } catch { break }
+    if ($done) {
+        $received = $receive.Result
+        if ($received.MessageType -eq [System.Net.WebSockets.WebSocketMessageType]::Close) { break }
+        [void]$text.Append($utf8.GetString($buffer, 0, $received.Count))
+        if ($received.EndOfMessage) {
+            $message = $text.ToString() | ConvertFrom-Json
+            [void]$text.Clear()
+            if ($null -ne $message.id) {
+                $id = [int]$message.id
+                if ($id -eq $enableId) {
+                    if ($null -ne $message.error) { throw ('Fetch.enable failed: ' + ($message.error | ConvertTo-Json -Compress)) }
+                    [System.IO.File]::WriteAllText($ReadyFile, 'ready', $utf8)
+                }
+                elseif ($inflight.Contains($id)) {
+                    $entry = $inflight[$id]
+                    $inflight.Remove($id)
+                    $answered = [DateTimeOffset]::UtcNow
+                    $entry.record.answeredAt = $answered.ToString('o')
+                    $entry.record.heldMs = [int]($answered - $entry.pausedAt).TotalMilliseconds
+                    if ($null -ne $message.error) { $entry.record.result = 'error'; $entry.record.error = [string]$message.error.message }
+                    else { $entry.record.result = $entry.success }
+                    Write-Hold -Record $entry.record
+                }
+            }
+            elseif ([string]$message.method -ceq 'Fetch.requestPaused') {
+                $paused = $message.params
+                $now = [DateTimeOffset]::UtcNow
+                $action = Get-FetchPausedAction -Url ([string]$paused.request.url) -ResourceType ([string]$paused.resourceType) -Origin $Origin
+                $record = [ordered]@{ url = [string]$paused.request.url; resourceType = [string]$paused.resourceType; action = $action; pausedAt = $now.ToString('o'); answeredAt = ''; heldMs = 0; result = '' }
+                if ($action -ceq 'hold') { $pending.Add(@{ requestId = [string]$paused.requestId; record = $record; pausedAt = $now; due = $now.AddMilliseconds($DelayMs) }) }
+                else {
+                    $id = Send-Command -Method 'Fetch.continueRequest' -Params @{ requestId = [string]$paused.requestId }
+                    $inflight[$id] = @{ record = $record; pausedAt = $now; success = 'continued' }
+                }
+            }
+        }
+        $receive = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $none)
+    }
+    $now = [DateTimeOffset]::UtcNow
+    for ($i = $pending.Count - 1; $i -ge 0; $i--) {
+        if ($now -lt $pending[$i].due) { continue }
+        $held = $pending[$i]
+        $pending.RemoveAt($i)
+        $id = Send-Command -Method 'Fetch.fulfillRequest' -Params @{ requestId = $held.requestId; responseCode = 200; responseHeaders = @(@{ name = 'Content-Type'; value = 'text/html; charset=utf-8' }); body = $body }
+        $inflight[$id] = @{ record = $held.record; pausedAt = $held.pausedAt; success = 'fulfilled' }
+    }
+}
+# The socket closed: what was not answered is an error in the evidence, never silence.
+foreach ($held in @($pending)) { $held.record.result = 'error'; $held.record.error = 'the socket closed before the answer'; Write-Hold -Record $held.record }
+foreach ($entry in @($inflight.Values)) { $entry.record.result = 'error'; $entry.record.error = 'the socket closed before the reply'; Write-Hold -Record $entry.record }
+'@
+    [System.IO.File]::WriteAllText($scriptPath, $interceptor, $script:Utf8)
+    $exe = if ($PSVersionTable.PSEdition -eq 'Core') { (Get-Process -Id $PID).Path } else { 'powershell.exe' }
+    $processArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath, '-Port', [string]$Port, '-Origin', $Origin, '-DelayMs', [string]$DelayMs, '-HoldsFile', $HoldsFile, '-ReadyFile', $readyFile, '-ModulePath', $ModulePath)
+    $process = Start-Process -FilePath $exe -ArgumentList (Join-CheckCommandLine -Arguments $processArguments) -WindowStyle Hidden -RedirectStandardError $errorFile -PassThru
+    $isReady = Wait-For -Seconds 15 -Condition { (Test-Path -LiteralPath $readyFile) -or $process.HasExited }
+    if (-not (Test-Path -LiteralPath $readyFile)) {
+        $why = if (Test-Path -LiteralPath $errorFile) { ([System.IO.File]::ReadAllText($errorFile)).Trim() } else { '' }
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        throw "Start-FetchInterceptor: not ready within 15 s on port $Port (ready $isReady, exited $($process.HasExited)): $why"
+    }
+    return [ordered]@{ pid = [int]$process.Id }
+}
+
+function Stop-FetchInterceptor {
+    # Stops the one process Start-FetchInterceptor started (its pid), nothing else.
+    param([int]$InterceptorPid)
+    if ($InterceptorPid -gt 0) { Stop-Process -Id $InterceptorPid -Force -ErrorAction SilentlyContinue }
+}
+
+function Read-FetchHolds {
+    # The lines of a holds file as objects; none for a missing file.
+    param([string]$HoldsFile)
+    if ([string]::IsNullOrEmpty($HoldsFile) -or -not (Test-Path -LiteralPath $HoldsFile -PathType Leaf)) { return @() }
+    $lines = @(Read-LogLines -Path $HoldsFile | Where-Object { $_.Trim().Length -gt 0 })
+    return @($lines | ForEach-Object { $_ | ConvertFrom-Json })
+}
+
+function Get-FetchHoldProblems {
+    # The rule for the holds of a check: exactly -Expected entries that were held (`action: hold`), answered (`result: fulfilled`), for a document of
+    # -Origin, at least -MinHeldMs long. Every other entry (continued, an error, another origin, held too short) is a problem of its own. Pure.
+    param([object[]]$Holds, [string]$Origin, [int]$Expected, [int]$MinHeldMs)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $wanted = $null
+    [void][Uri]::TryCreate($Origin, [UriKind]::Absolute, [ref]$wanted)
+    $good = 0
+    foreach ($hold in @($Holds | Where-Object { $null -ne $_ })) {
+        $label = '{0} {1}' -f $hold.action, $hold.url
+        $uri = $null
+        $sameOrigin = $null -ne $wanted -and [Uri]::TryCreate([string]$hold.url, [UriKind]::Absolute, [ref]$uri) -and $uri.Scheme -ieq $wanted.Scheme -and $uri.Host -ieq $wanted.Host -and $uri.Port -eq $wanted.Port
+        if ([string]$hold.action -cne 'hold') { $problems.Add("fetch: $label was not held ($($hold.result))") }
+        elseif ([string]$hold.result -cne 'fulfilled') { $problems.Add("fetch: $label ended as $($hold.result): $($hold.error)") }
+        elseif (-not $sameOrigin) { $problems.Add("fetch: $label is not a document of $Origin") }
+        elseif ([int]$hold.heldMs -lt $MinHeldMs) { $problems.Add("fetch: $label was held $($hold.heldMs) ms, expected at least $MinHeldMs") }
+        else { $good++ }
+    }
+    if ($good -ne $Expected) { $problems.Add("fetch: $good held and answered document(s) of $Origin, expected $Expected") }
+    return $problems.ToArray()
+}
+
+function Get-TrustSnapshot {
+    # What a check must leave as it found it (AD-13 "Czego kontrola nie robi"): the thumbprints with subject and DNS names of the certificate stores
+    # CurrentUser\Root, CurrentUser\My and LocalMachine\Root, and every name and value under the Edge policy keys of HKCU and HKLM (a missing key is empty).
+    # @{ Certificates = @{ Store; Thumbprint; Subject; Dns }; Policies = @{ '<key>|<name>' = '<value>' } }.
+    $certificates = New-Object System.Collections.Generic.List[object]
+    foreach ($store in @('Cert:\CurrentUser\Root', 'Cert:\CurrentUser\My', 'Cert:\LocalMachine\Root')) {
+        foreach ($certificate in @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)) {
+            $dns = @()
+            try { $dns = @($certificate.DnsNameList | ForEach-Object { [string]$_.Unicode }) } catch { $dns = @() }
+            $certificates.Add([pscustomobject]@{ Store = $store; Thumbprint = [string]$certificate.Thumbprint; Subject = [string]$certificate.Subject; Dns = $dns })
+        }
+    }
+    $policies = @{}
+    foreach ($root in @('HKCU:\SOFTWARE\Policies\Microsoft\Edge', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge')) {
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        foreach ($key in @(Get-Item -LiteralPath $root) + @(Get-ChildItem -LiteralPath $root -Recurse -ErrorAction SilentlyContinue)) {
+            foreach ($name in @($key.GetValueNames())) { $policies["$($key.Name)|$name"] = (@($key.GetValue($name)) | ForEach-Object { [string]$_ }) -join ',' }
+        }
+    }
+    return [pscustomobject]@{ Certificates = $certificates.ToArray(); Policies = $policies }
+}
+
+function Get-TrustProblems {
+    # The proof of "no certificate, no policy": every difference in the Edge policies is a problem, and so is an added certificate whose subject or DNS names
+    # hold `mediastation`, `.invalid`, `127.0.0.1` or `localhost` (a name a check could have used). Any other added or removed certificate is only a note for
+    # the evidence, because Windows updates its root store by itself. Pure: -Before and -After are Get-TrustSnapshot results.
+    param([object]$Before, [object]$After)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $notes = New-Object System.Collections.Generic.List[string]
+    $beforePolicies = if ($null -ne $Before.Policies) { $Before.Policies } else { @{} }
+    $afterPolicies = if ($null -ne $After.Policies) { $After.Policies } else { @{} }
+    foreach ($key in @($afterPolicies.Keys)) {
+        if (-not $beforePolicies.Contains($key)) { $problems.Add("an Edge policy was added: $key = $($afterPolicies[$key])") }
+        elseif ([string]$beforePolicies[$key] -cne [string]$afterPolicies[$key]) { $problems.Add("an Edge policy changed: $key from '$($beforePolicies[$key])' to '$($afterPolicies[$key])'") }
+    }
+    foreach ($key in @($beforePolicies.Keys)) {
+        if (-not $afterPolicies.Contains($key)) { $problems.Add("an Edge policy was removed: $key") }
+    }
+    $beforeCertificates = @($Before.Certificates | Where-Object { $null -ne $_ })
+    $afterCertificates = @($After.Certificates | Where-Object { $null -ne $_ })
+    $beforeKeys = @{}
+    foreach ($certificate in $beforeCertificates) { $beforeKeys["$($certificate.Store)|$($certificate.Thumbprint)"] = $true }
+    $afterKeys = @{}
+    foreach ($certificate in $afterCertificates) { $afterKeys["$($certificate.Store)|$($certificate.Thumbprint)"] = $true }
+    foreach ($certificate in $afterCertificates) {
+        if ($beforeKeys.Contains("$($certificate.Store)|$($certificate.Thumbprint)")) { continue }
+        $names = (@([string]$certificate.Subject) + @($certificate.Dns | ForEach-Object { [string]$_ })) -join ' '
+        $label = "$($certificate.Store) $($certificate.Thumbprint) '$($certificate.Subject)'"
+        if ($names -match '(?i)mediastation|\.invalid|127\.0\.0\.1|localhost') { $problems.Add("a certificate was added: $label") }
+        else { $notes.Add("a certificate was added (not a name of the check): $label") }
+    }
+    foreach ($certificate in $beforeCertificates) {
+        if (-not $afterKeys.Contains("$($certificate.Store)|$($certificate.Thumbprint)")) { $notes.Add("a certificate was removed: $($certificate.Store) $($certificate.Thumbprint) '$($certificate.Subject)'") }
+    }
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Notes = $notes.ToArray() }
+}
+
+$script:DroppedMessages = @('pageActionDropped', 'pageBackDropped', 'pagePauseDropped', 'pagePrepareCloseDropped', 'pageOskDropped')
+$script:PageNotReached = @('noSession', 'noChannel', 'noRuntime', 'sendFailed')
+
+function Get-DropEntryProblems {
+    # The rule of the five `page*Dropped` entries (ticket 11.5, DW-216, AD-14): each has `result`, the real result of the delivery; `reason: adoptionPending`
+    # stands only for a result of "page not reached" and is `info`; any other reason is the result itself.
+    param([object[]]$Entries)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in @($Entries | Where-Object { $null -ne $_ -and $script:DroppedMessages -ccontains [string]$_.msg })) {
+        $data = $entry.data
+        $label = '{0} {1}' -f $entry.msg, ($data | ConvertTo-Json -Compress -Depth 3)
+        $result = if ($null -ne $data -and $null -ne $data.result) { [string]$data.result } else { '' }
+        $reason = if ($null -ne $data -and $null -ne $data.reason) { [string]$data.reason } else { '' }
+        if ($result.Length -eq 0) { $problems.Add("$label has no result"); continue }
+        if ($reason -ceq 'adoptionPending') {
+            if ([string]$entry.level -cne 'info') { $problems.Add("$label is $($entry.level), expected info") }
+            if ($script:PageNotReached -cnotcontains $result) { $problems.Add("$label`: reason adoptionPending for a result of a live page") }
+        }
+        elseif ($reason -cne $result) { $problems.Add("$label`: reason is not the result") }
+    }
+    return $problems.ToArray()
+}
+
+function Get-AdoptionWindowProblems {
+    # What an adoption window must leave in a log (ticket 11.5, DW-190, DW-191, DW-192): no warn from the entries a command sent in the window can
+    # end with, and every `backTimeout` of the app on info with `reason: adoptionPending`. Returns the problems and the facts the check keeps in its
+    # evidence: the branch of OK (`starting`: the tile left Starting for a window, `resumed`: Background to Foreground, `none`: the tile never took OK)
+    # and how many `backTimeout` and `*Dropped` entries carried the adoption reason.
+    param([object[]]$Entries, [string]$AppId)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $watched = @('backTimeout', 'pauseResolved', 'closeResolved', 'adoptionWindowExpired') + $script:DroppedMessages
+    $backTimeouts = 0
+    $dropped = 0
+    $branch = 'none'
+    foreach ($entry in @($Entries | Where-Object { $null -ne $_ -and $null -ne $_.data -and [string]$_.data.appId -ceq $AppId })) {
+        $msg = [string]$entry.msg
+        if ($msg -ceq 'appStateChanged') {
+            if ($branch -ceq 'none' -and [string]$entry.data.from -ceq 'starting' -and @('foreground', 'background') -ccontains [string]$entry.data.to) { $branch = 'starting' }
+            elseif ($branch -ceq 'none' -and [string]$entry.data.from -ceq 'background' -and [string]$entry.data.to -ceq 'foreground') { $branch = 'resumed' }
+            continue
+        }
+        if ($watched -cnotcontains $msg) { continue }
+        $level = [string]$entry.level
+        $label = '{0} {1}' -f $msg, ($entry.data | ConvertTo-Json -Compress -Depth 3)
+        if (@('warn', 'error') -ccontains $level) { $problems.Add("$label is $level in the adoption window") }
+        if ($msg -ceq 'backTimeout') {
+            $backTimeouts++
+            if ($level -cne 'info' -or [string]$entry.data.reason -cne 'adoptionPending') { $problems.Add("$label is not info with reason adoptionPending") }
+        }
+        elseif ($script:DroppedMessages -ccontains $msg -and [string]$entry.data.reason -ceq 'adoptionPending') { $dropped++ }
+    }
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Branch = $branch; BackTimeouts = $backTimeouts; Dropped = $dropped }
+}
+
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems

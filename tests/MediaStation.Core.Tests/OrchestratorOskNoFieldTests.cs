@@ -227,7 +227,7 @@ public class OrchestratorOskNoFieldTests
         var orchestrator = ShellBare();
 
         orchestrator.Handle(new LaunchApp(Netflix));
-        var attached = orchestrator.Handle(new AppWindowAttached(Netflix, 0x1A2B, 4321));
+        var attached = orchestrator.Handle(new AppWindowAttached(Netflix, 0x1A2B, 4321, Adopted: false));
 
         var hide = Assert.Single(attached.Commands.OfType<HideOsk>());
         Assert.Equal(1, hide.ShowId);

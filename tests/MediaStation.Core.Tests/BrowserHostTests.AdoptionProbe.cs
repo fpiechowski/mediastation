@@ -282,34 +282,126 @@ public partial class BrowserHostTests
         Assert.DoesNotContain(h.Log.Entries, e => e.Data is { } data && data.Values.Any(v => v is string s && (s.Contains("weird") || s.Contains("Uncaught") || s.Contains("Cannot find"))));
     }
 
-    [Fact]
-    public async Task AdoptionProbe_answer_on_a_renewed_channel_is_no_channel_without_a_reload_and_the_reconnect_reports_ready()
+    /// <summary>
+    /// DW-137: a Renew or a CDP drop while the adoption question is open on a document without the page runtime carries the question to the next channel.
+    /// The answer of the replaced channel is <c>{noChannel, carried}</c> on <c>info</c> and has no effect; the reconnect asks again, the <c>null</c> of the new
+    /// channel gives the one reload of the adoption, and the readiness comes with <c>hello</c> (one <see cref="PageSessionReady"/>).
+    /// </summary>
+    [Theory]
+    [InlineData(Dropped)]
+    [InlineData(Renewed)]
+    public async Task AdoptionProbe_question_open_on_an_interrupted_channel_is_asked_again_and_reloads_once(string trigger)
     {
         using var h = new Harness();
-        var second = new FakeTransport();
-        h.Reconnects.Enqueue(second);
+        var next = new FakeTransport();
+        next.EvaluateResults.Enqueue(EvaluateNull);
+        h.Reconnects.Enqueue(next);
         await AdoptWithHeldQuestion(h, EvaluateNull);
 
-        // Odświeżenie zdejmuje kanał adopcji przed odpowiedzią: wstrzymany `null` już nie przeładowuje.
-        var renewedAt = h.Time.GetUtcNow();
-        h.Host.Renew(new RenewSession(2, AppId));
-        var probed = await h.WaitLog("adoptionProbed");
-        Assert.Equal(LogLevel.Warn, probed.Level);
-        Assert.Equal("noChannel", probed.Data!["result"]);
-        Assert.Equal("ready", probed.Data["action"]);
-        Assert.Equal(0, h.SessionReadyCount);
+        await InterruptAndAttempt(h, h.Transport, trigger);
+        await Eventually(() => Reloads(next) == 1);
+        var reloaded = await h.WaitLog("pageReloaded");
 
-        await StepToAttempt(h, renewedAt, 250, 1);
-        await h.WaitLog("cdpReconnected");
+        var probed = AdoptionProbed(h);
+        Assert.Equal(2, probed.Length);
+        var carriedAnswer = probed[0].Data!;
+        var reloadAnswer = probed[1].Data!;
+        Assert.Equal(("noChannel", "carried", LogLevel.Info), (carriedAnswer["result"], carriedAnswer["action"], probed[0].Level));
+        Assert.Equal(("noRuntime", "reload", LogLevel.Info), (reloadAnswer["result"], reloadAnswer["action"], probed[1].Level));
+        Assert.Equal("adoption", reloaded.Data!["trigger"]);
+        Assert.Equal(0, h.SessionReadyCount);
+        Assert.Equal(0, Reloads(h.Transport));
+
+        // The new document: main frame navigation and `hello` with the page runtime.
+        await NavigateAndSettle(next, "L2");
+        next.PushBinding("__msBridge", HelloPayload);
         await h.WaitSessionReady(1);
         await AssertQuietAfterMinute(h, posted: 1);
 
-        Assert.Equal(1, h.SessionReadyCount);
-        Assert.Single(AdoptionProbed(h));
+        Assert.Equal([OrphanAttached, new PageSessionReady(AppId)], h.PostedWithSessionReady);
+        Assert.Equal(1, Reloads(next));
+        Assert.Single(h.Log.Entries, e => e.Msg == "pageReloaded");
+        Assert.Single(Evaluates(next));
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "cdpDocumentReplaced" or "cdpLost" || e.Level is LogLevel.Warn or LogLevel.Error);
+    }
+
+    /// <summary>
+    /// DW-137: an accepted <c>hello</c> closes the open question, so a Renew or a drop after it on the same document reports the session ready at once and
+    /// asks nothing on the new channel.
+    /// </summary>
+    [Theory]
+    [InlineData(Dropped)]
+    [InlineData(Renewed)]
+    public async Task AdoptionProbe_hello_closes_the_open_question_so_a_later_interruption_asks_nothing(string trigger)
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameLoaderId = "L2" };
+        h.Reconnects.Enqueue(next);
+        await AdoptWithHeldQuestion(h, EvaluateNull);
+        await NavigateAndSettle(h.Transport, "L2");
+        h.Transport.PushBinding("__msBridge", HelloPayload);
+        await h.WaitSessionReady(1);
+
+        await InterruptAndAttempt(h, h.Transport, trigger);
+        await h.WaitSessionReady(2);
+        await Task.Delay(150, Ct);
+
+        Assert.Empty(Evaluates(next));
+        Assert.Equal(0, Reloads(next));
+        Assert.DoesNotContain(AdoptionProbed(h), e => e.Data!["action"] is "reload");
+        Assert.Equal(2, h.SessionReadyCount);
+    }
+
+    /// <summary>DW-137: the carried question answered by a document with the page runtime is ready without a reload.</summary>
+    [Theory]
+    [InlineData(Dropped)]
+    [InlineData(Renewed)]
+    public async Task AdoptionProbe_carried_question_answered_by_a_document_with_the_runtime_is_ready_without_a_reload(string trigger)
+    {
+        using var h = new Harness();
+        var next = new FakeTransport();
+        next.EvaluateResults.Enqueue(EvaluateString("unhandled"));
+        h.Reconnects.Enqueue(next);
+        await AdoptWithHeldQuestion(h, EvaluateNull);
+
+        await InterruptAndAttempt(h, h.Transport, trigger);
+        await h.WaitSessionReady(1);
+        await AssertQuietAfterMinute(h, posted: 1);
+
+        var probed = AdoptionProbed(h);
+        Assert.Equal(2, probed.Length);
+        var carriedAnswer = probed[0].Data!;
+        var readyAnswer = probed[1].Data!;
+        Assert.Equal(("noChannel", "carried"), (carriedAnswer["result"], carriedAnswer["action"]));
+        Assert.Equal(("unhandled", "ready", LogLevel.Info), (readyAnswer["result"], readyAnswer["action"], probed[1].Level));
+        Assert.Equal(0, Reloads(next));
         Assert.Equal(0, Reloads(h.Transport));
-        Assert.Equal(0, Reloads(second));
-        Assert.Equal(ReconnectSetup, second.Methods());
-        second.Dispose();
+        Assert.Equal([OrphanAttached, new PageSessionReady(AppId)], h.PostedWithSessionReady);
+    }
+
+    /// <summary>
+    /// DW-137: a document replaced in the gap is the DW-56 case: the reconnect reloads it (its own trigger) and the open question closes, so the
+    /// adoption asks nothing on the new channel and reloads no second time.
+    /// </summary>
+    [Theory]
+    [InlineData(Dropped)]
+    [InlineData(Renewed)]
+    public async Task AdoptionProbe_open_question_on_a_replaced_document_is_left_to_the_reload_of_the_reconnect(string trigger)
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameLoaderId = "L9" };
+        h.Reconnects.Enqueue(next);
+        await AdoptWithHeldQuestion(h, EvaluateNull);
+
+        await InterruptAndAttempt(h, h.Transport, trigger);
+        await Eventually(() => Reloads(next) == 1);
+        var reloaded = await h.WaitLog("pageReloaded");
+
+        Assert.Equal(trigger, reloaded.Data!["trigger"]);
+        await Task.Delay(150, Ct);
+        Assert.Empty(Evaluates(next));
+        Assert.Equal(1, Reloads(next));
+        Assert.Equal(0, h.SessionReadyCount);
     }
 
     // ── Czekające pytanie ─────────────────────────────────────────────────────
@@ -365,7 +457,7 @@ public partial class BrowserHostTests
         await h.WaitSessionReady(1);
 
         var ready = orchestrator.Handle(h.PostedWithSessionReady[1]);
-        var pause = Assert.IsType<SendPagePause>(Assert.Single(ready.Commands));
+        var pause = Assert.IsType<SendPagePause>(Assert.Single(ready.Commands.OfType<SendPagePause>()));
         h.Host.SendPause(pause);
         await h.WaitLog("pagePauseDelivered");
 

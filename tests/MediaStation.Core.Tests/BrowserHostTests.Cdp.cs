@@ -121,7 +121,7 @@ public partial class BrowserHostTests
         await h.WaitPosted(2);
 
         // Rozróżnienie AD-13: okno najpierw, potem CdpUnavailable; bez ProcessExited i bez zabicia procesu.
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242), new CommandFailed(7, ErrorCode.CdpUnavailable)], h.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandFailed(7, ErrorCode.CdpUnavailable)], h.Posted);
         var warn = h.Log.Entries.Single(e => e.Msg == "cdpUnavailable");
         Assert.Equal(LogLevel.Warn, warn.Level);
         Assert.Equal(9222, warn.Data!["cdpPort"]);
@@ -159,7 +159,7 @@ public partial class BrowserHostTests
 
         // Rozróżnienie AD-13: wyjście procesu w trakcie czekania na CDP to ProcessExited, a nie CdpUnavailable.
         Assert.Equal(
-            [new AppWindowAttached(AppId, 0x1234, 4242), new ProcessExited(AppId), new CommandFailed(7, ErrorCode.Unexpected)],
+            [new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new ProcessExited(AppId), new CommandFailed(7, ErrorCode.Unexpected)],
             h.Posted);
         Assert.Equal(LogLevel.Info, (await h.WaitLog("cdpAbandoned")).Level);
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "cdpUnavailable");
@@ -206,7 +206,7 @@ public partial class BrowserHostTests
         await h.WaitPosted(4);
         await Task.Delay(100, Ct);
 
-        Assert.Equal(new AppWindowAttached(AppId, 0x1234, 4242), h.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), h.Posted[0]);
         AssertStoppedDuringStart(h, expectedPosted: 4);
     }
 
@@ -254,7 +254,7 @@ public partial class BrowserHostTests
         await Eventually(() => h.Transport.HeldCount > 0);
         h.Time.Advance(TimeSpan.FromSeconds(30));
         await Task.Delay(100, Ct);
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242)], h.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false)], h.Posted);
 
         h.Transport.ReleaseHeld();
         await h.WaitPosted(2);
@@ -291,7 +291,7 @@ public partial class BrowserHostTests
         await h.WaitPosted(4);
         await Task.Delay(100, Ct);
 
-        Assert.Equal(new AppWindowAttached(AppId, 0x1234, 4242), h.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), h.Posted[0]);
         AssertStoppedDuringStart(h, expectedPosted: 4);
         Assert.True(h.Transport.Disposed);
     }
@@ -308,7 +308,7 @@ public partial class BrowserHostTests
         await h.WaitPosted(3);
 
         Assert.Equal(
-            [new AppWindowAttached(AppId, 0x1234, 4242), new ProcessExited(AppId), new CommandFailed(7, ErrorCode.Unexpected)],
+            [new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new ProcessExited(AppId), new CommandFailed(7, ErrorCode.Unexpected)],
             h.Posted);
         Assert.Equal(LogLevel.Info, (await h.WaitLog("cdpAbandoned")).Level);
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "cdpUnavailable");
@@ -342,7 +342,7 @@ public partial class BrowserHostTests
             h.Time.Advance(TimeSpan.FromMilliseconds(100));
         }
 
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242)], h.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false)], h.Posted);
         h.Time.Advance(Harness.T0 + TimeSpan.FromMilliseconds(14_900) - h.Time.GetUtcNow());
         await Task.Delay(100, Ct);
         Assert.Single(h.Posted);
@@ -362,7 +362,7 @@ public partial class BrowserHostTests
         h.Host.Start(new StartApp(7, AppId));
         await h.WaitPosted(2);
 
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242), new CommandCompleted(7)], h.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandCompleted(7)], h.Posted);
         var mismatch = h.Log.Entries.Single(e => e.Msg == "browserVersionMismatch");
         Assert.Equal(LogLevel.Warn, mismatch.Level);
         Assert.Equal(AppId, mismatch.Data!["appId"]);
@@ -394,7 +394,7 @@ public partial class BrowserHostTests
         h.Host.Start(new StartApp(7, AppId));
         await h.WaitPosted(2);
 
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242), new CommandCompleted(7)], h.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandCompleted(7)], h.Posted);
         var unconfirmed = h.Log.Entries.Single(e => e.Msg == "browserVersionUnconfirmed");
         Assert.Equal(LogLevel.Warn, unconfirmed.Level);
         Assert.Equal(AppId, unconfirmed.Data!["appId"]);

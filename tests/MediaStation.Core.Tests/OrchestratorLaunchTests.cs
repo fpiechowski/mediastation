@@ -40,7 +40,7 @@ public class OrchestratorLaunchTests
         Assert.NotNull(orchestrator.Handle(new LaunchApp("netflix")).Snapshot);
         if (state == "foreground")
         {
-            Assert.NotNull(orchestrator.Handle(new AppWindowAttached("netflix", 10, 20)).Snapshot);
+            Assert.NotNull(orchestrator.Handle(new AppWindowAttached("netflix", 10, 20, Adopted: false)).Snapshot);
         }
 
         var ignored = orchestrator.Handle(new LaunchApp("netflix"));
@@ -119,7 +119,7 @@ public class OrchestratorLaunchTests
         var (orchestrator, started) = Started();
         orchestrator.Handle(new LaunchApp("netflix"));
 
-        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         Assert.Collection(
             result.Commands,
@@ -142,7 +142,7 @@ public class OrchestratorLaunchTests
         var (orchestrator, _) = Started();
         orchestrator.Handle(new LaunchApp("plex"));
 
-        var result = orchestrator.Handle(new AppWindowAttached("plex", 42, 24));
+        var result = orchestrator.Handle(new AppWindowAttached("plex", 42, 24, Adopted: false));
 
         Assert.Collection(
             result.Commands,
@@ -223,7 +223,7 @@ public class OrchestratorLaunchTests
             : Foreground(orchestrator, "plex");
 
         var launch = orchestrator.Handle(new LaunchApp("netflix"));
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x2B3C, 8765));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x2B3C, 8765, Adopted: false));
 
         Assert.Empty(launch.Commands);
         Assert.Null(launch.Snapshot);

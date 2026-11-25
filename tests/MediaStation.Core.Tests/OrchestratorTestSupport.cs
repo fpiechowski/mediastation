@@ -97,7 +97,7 @@ internal static class OrchestratorTestSupport
     internal static ShellSnapshot Foreground(CoreOrchestrator orchestrator, string appId, long hwnd = 0x1A2B)
     {
         orchestrator.Handle(new LaunchApp(appId));
-        return Assert.IsType<ShellSnapshot>(orchestrator.Handle(new AppWindowAttached(appId, hwnd, 4321)).Snapshot);
+        return Assert.IsType<ShellSnapshot>(orchestrator.Handle(new AppWindowAttached(appId, hwnd, 4321, Adopted: false)).Snapshot);
     }
 
     /// <summary>Aplikacja w <c>Background</c>: <see cref="Foreground"/>, Home i, dla aplikacji <c>web</c>, wynik <c>pause</c> strony, więc nic już nie czeka.</summary>

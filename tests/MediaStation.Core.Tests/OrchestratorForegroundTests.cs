@@ -46,7 +46,7 @@ public class OrchestratorForegroundTests
     private static OrchestratorResult StartForeground(CoreOrchestrator orchestrator, string appId, long hwnd, int pid)
     {
         orchestrator.Handle(new LaunchApp(appId));
-        var attached = orchestrator.Handle(new AppWindowAttached(appId, hwnd, pid));
+        var attached = orchestrator.Handle(new AppWindowAttached(appId, hwnd, pid, Adopted: false));
         CompleteWindowCommands(orchestrator, attached);
         return attached;
     }
@@ -132,7 +132,7 @@ public class OrchestratorForegroundTests
     {
         var orchestrator = NewOrchestrator();
         orchestrator.Handle(new LaunchApp("netflix"));
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid, Adopted: false));
         var activate = attached.Commands.OfType<ActivateWindow>().Single();
         orchestrator.Handle(new CommandCompleted(activate.CmdId));
 
@@ -234,7 +234,7 @@ public class OrchestratorForegroundTests
         Observe(orchestrator, ShellHwnd, 10, out var timerId);
 
         AssertNoEffect(orchestrator.Handle(new TimerElapsed(timerId)));
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid, Adopted: false));
         var activate = attached.Commands.OfType<ActivateWindow>().Single();
         Assert.Empty(attached.Commands.OfType<ReportForeground>());
 
@@ -250,7 +250,7 @@ public class OrchestratorForegroundTests
         StartForeground(orchestrator, "netflix", NetflixHwnd, NetflixPid);
         Observe(orchestrator, ShellHwnd, 10, out var timerId);
 
-        var adopted = orchestrator.Handle(new AppWindowAttached("plex", PlexHwnd, PlexPid));
+        var adopted = orchestrator.Handle(new AppWindowAttached("plex", PlexHwnd, PlexPid, Adopted: false));
         Assert.Contains(adopted.Commands.OfType<CancelTimer>(), cancel => cancel.TimerId == timerId);
         Assert.Empty(adopted.Commands.OfType<ReportForeground>());
         AssertNoEffect(orchestrator.Handle(new TimerElapsed(timerId)));
@@ -670,7 +670,7 @@ public class OrchestratorForegroundTests
         Observe(orchestrator, 0x9999, 5, out var settleTimer);
         AssertNoEffect(orchestrator.Handle(new TimerElapsed(settleTimer)));
 
-        var late = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid));
+        var late = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid, Adopted: false));
         var minimize = late.Commands.OfType<MinimizeWindow>().Single();
         var showShell = late.Commands.OfType<ShowShell>().Single();
 
@@ -776,7 +776,7 @@ public class OrchestratorForegroundTests
 
         // Adopcja nie zmienia transitionId: stara komenda zostaje, a dochodzą nowe.
         time.Advance(TimeSpan.FromSeconds(3));
-        var adopted = orchestrator.Handle(new AppWindowAttached("plex", PlexHwnd, PlexPid));
+        var adopted = orchestrator.Handle(new AppWindowAttached("plex", PlexHwnd, PlexPid, Adopted: false));
 
         Assert.Contains(adopted.Commands.OfType<CancelTimer>(), cancel => cancel.TimerId == old.TimerId);
         var restarted = DeadlineOf(adopted);
@@ -797,7 +797,7 @@ public class OrchestratorForegroundTests
         orchestrator.Handle(new LaunchApp("netflix"));
 
         // Adopcja w trakcie startu daje komendę okienną bieżącego transitionId, bez ShowShell.
-        var adopted = orchestrator.Handle(new AppWindowAttached("plex", PlexHwnd, PlexPid));
+        var adopted = orchestrator.Handle(new AppWindowAttached("plex", PlexHwnd, PlexPid, Adopted: false));
         var minimize = adopted.Commands.OfType<MinimizeWindow>().Single();
         var observed = Observe(orchestrator, ShellHwnd, 10, out _);
 
@@ -806,7 +806,7 @@ public class OrchestratorForegroundTests
         Assert.Equal([minimize.CmdId], lost.WindowResultsLost);
         Assert.Empty(lost.Commands.OfType<ReportForeground>());
 
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid, Adopted: false));
         Assert.Empty(attached.Commands.OfType<ReportForeground>());
         var completed = CompleteWindowCommands(orchestrator, attached);
         Assert.Single(completed.Commands.OfType<ReportForeground>());
@@ -818,7 +818,7 @@ public class OrchestratorForegroundTests
         var orchestrator = NewOrchestrator();
 
         var launch = orchestrator.Handle(new LaunchApp("netflix"));
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid, Adopted: false));
         var attachedDone = CompleteWindowCommands(orchestrator, attached);
         var home = HomeConfirmed(orchestrator);
         var homeDone = CompleteWindowCommands(orchestrator, home);

@@ -439,7 +439,7 @@ public partial class BrowserHostTests
         await h.WaitPosted(4);
 
         Assert.Equal(
-            [OrphanAttached, new CdpLost(AppId), new AppWindowAttached(AppId, 0x1234, 4242), new CommandCompleted(7)],
+            [OrphanAttached, new CdpLost(AppId), new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandCompleted(7)],
             h.Posted);
         Assert.True(orphan.HasExited);
         Assert.Equal(1, orphan.CloseCalls);
@@ -466,7 +466,7 @@ public partial class BrowserHostTests
         h.Host.Start(new StartApp(7, AppId));
         await h.WaitPosted(4);
 
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242), new CommandCompleted(7)], h.Posted.Skip(2));
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandCompleted(7)], h.Posted.Skip(2));
         Assert.True(orphan.HasExited);
         Assert.Equal(1, orphan.CloseCalls);
         Assert.Single(h.Launcher.Starts);
@@ -497,8 +497,8 @@ public partial class BrowserHostTests
         // Host zgłasza gotową sesję, `pause` idzie do strony, a wyciszenie i minimalizacja po terminie, bo atrapa strony nie odpowiada.
         await h.WaitSessionReady(1);
         var ready = orchestrator.Handle(Assert.Single(h.PostedWithSessionReady, message => message is PageSessionReady));
-        Assert.Equal(AppId, Assert.IsType<SendPagePause>(Assert.Single(ready.Commands)).AppId);
-        var rest = orchestrator.Handle(new TimerElapsed(commands.OfType<ScheduleTimer>().Single().TimerId));
+        Assert.Equal(AppId, Assert.IsType<SendPagePause>(Assert.Single(ready.Commands.OfType<SendPagePause>())).AppId);
+        var rest = orchestrator.Handle(new TimerElapsed(commands.OfType<ScheduleTimer>().First().TimerId));
         var mute = rest.Commands.ToList().FindIndex(c => c is MuteProcessTree { RootPid: Harness.OrphanPid });
         var minimize = rest.Commands.ToList().FindIndex(c => c is MinimizeWindow m && m.Hwnd == Harness.OrphanHwnd);
         Assert.True(mute >= 0 && mute < minimize);
@@ -516,7 +516,7 @@ public partial class BrowserHostTests
 
         Assert.Equal(AppLifecycleState.Background, OrchestratorTestSupport.StateOf(adopted.Snapshot!, AppId));
         Assert.DoesNotContain(adopted.Commands, c => c is ShowShell or ActivateWindow);
-        var rest = orchestrator.Handle(new TimerElapsed(adopted.Commands.OfType<ScheduleTimer>().Single().TimerId));
+        var rest = orchestrator.Handle(new TimerElapsed(adopted.Commands.OfType<ScheduleTimer>().First().TimerId));
         Assert.Contains(rest.Commands, c => c is MuteProcessTree { RootPid: Harness.OrphanPid });
         Assert.Contains(rest.Commands, c => c is MinimizeWindow m && m.Hwnd == Harness.OrphanHwnd);
     }

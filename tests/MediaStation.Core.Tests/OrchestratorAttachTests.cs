@@ -19,7 +19,7 @@ public class OrchestratorAttachTests
     {
         var (orchestrator, started) = Started();
 
-        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         Assert.Collection(
             result.Commands,
@@ -54,7 +54,7 @@ public class OrchestratorAttachTests
     {
         var (orchestrator, _) = Started();
         var adopted = Assert.IsType<ShellSnapshot>(
-            orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321)).Snapshot);
+            orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false)).Snapshot);
 
         var result = orchestrator.Handle(new LaunchApp("netflix"));
 
@@ -84,8 +84,8 @@ public class OrchestratorAttachTests
     {
         var (orchestrator, started) = Started();
 
-        var first = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
-        var second = orchestrator.Handle(new AppWindowAttached("plex", 0x2B3C, 24));
+        var first = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
+        var second = orchestrator.Handle(new AppWindowAttached("plex", 0x2B3C, 24, Adopted: false));
 
         Assert.Collection(
             first.Commands,
@@ -127,7 +127,7 @@ public class OrchestratorAttachTests
             : Assert.IsType<ShellSnapshot>(orchestrator.Handle(new LaunchApp("plex")).Snapshot);
         var expectedTimerCmdId = other == "foreground" ? 11L : 6L;
 
-        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         var timer = Assert.IsType<ScheduleTimer>(result.Commands[0]);
         Assert.Equal(expectedTimerCmdId, timer.CmdId);
@@ -159,7 +159,7 @@ public class OrchestratorAttachTests
     {
         var (orchestrator, started) = StartedWith(WebAndMoonlight());
 
-        var result = orchestrator.Handle(new AppWindowAttached("moonlight-pc", 0x3C4D, 77));
+        var result = orchestrator.Handle(new AppWindowAttached("moonlight-pc", 0x3C4D, 77, Adopted: false));
 
         Assert.Collection(
             result.Commands,
@@ -184,7 +184,7 @@ public class OrchestratorAttachTests
         var (orchestrator, _) = Started();
         var starting = Assert.IsType<ShellSnapshot>(orchestrator.Handle(new LaunchApp("plex")).Snapshot);
 
-        var adopted = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var adopted = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         Assert.Collection(
             adopted.Commands,
@@ -195,7 +195,7 @@ public class OrchestratorAttachTests
         Assert.Equal(AppLifecycleState.Starting, StateOf(afterAdoption, "plex"));
         Assert.Equal(starting.FocusRequest, afterAdoption.FocusRequest);
 
-        var attached = orchestrator.Handle(new AppWindowAttached("plex", 0x2B3C, 24));
+        var attached = orchestrator.Handle(new AppWindowAttached("plex", 0x2B3C, 24, Adopted: false));
 
         Assert.Collection(
             attached.Commands,
@@ -233,7 +233,7 @@ public class OrchestratorAttachTests
                 break;
         }
 
-        var result = orchestrator.Handle(new AppWindowAttached("netflix", 10, 20));
+        var result = orchestrator.Handle(new AppWindowAttached("netflix", 10, 20, Adopted: false));
 
         Assert.Empty(result.Commands);
         Assert.Null(result.Snapshot);
@@ -260,7 +260,7 @@ public class OrchestratorAttachTests
         var (orchestrator, _) = Started();
         TimedOut(orchestrator);
 
-        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         // Bez snapshotu nie ma też nowego żądania fokusu; bez `hwnd` nie ma SetManagedWindows ani routingu.
         Assert.Collection(
@@ -290,7 +290,7 @@ public class OrchestratorAttachTests
             orchestrator.Handle(new LaunchApp("plex"));
         }
 
-        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x77, 77));
+        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x77, 77, Adopted: false));
 
         Assert.Collection(
             result.Commands,
@@ -308,7 +308,7 @@ public class OrchestratorAttachTests
     {
         var (orchestrator, _) = Started();
         TimedOut(orchestrator);
-        orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         var restart = orchestrator.Handle(new RestartApp("netflix"));
 
@@ -347,7 +347,7 @@ public class OrchestratorAttachTests
         switch (when)
         {
             case "second":
-                Assert.NotEmpty(orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321)).Commands);
+                Assert.NotEmpty(orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false)).Commands);
                 break;
             case "afterProcessExited":
                 orchestrator.Handle(new ProcessExited("netflix"));
@@ -360,7 +360,7 @@ public class OrchestratorAttachTests
                 break;
         }
 
-        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x77, 77));
+        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x77, 77, Adopted: false));
 
         Assert.Empty(result.Commands);
         Assert.Null(result.Snapshot);
@@ -381,7 +381,7 @@ public class OrchestratorAttachTests
         var failed = Assert.IsType<ShellSnapshot>(orchestrator.Handle(new TimerElapsed(timer.TimerId)).Snapshot);
         Assert.Equal(AppLifecycleState.Failed, StateOf(failed, "netflix"));
 
-        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x77, 77));
+        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x77, 77, Adopted: false));
 
         Assert.Empty(result.Commands);
         Assert.Null(result.Snapshot);

@@ -484,7 +484,7 @@ public partial class BrowserHostTests
         var runner = new SmokeRunner(new SmokeFlow(AppId, "netflix", SmokeStopTimeout), time);
         var run = runner.RunAsync(host, new SmokeTestWindowManager());
 
-        runner.Post(new AppWindowAttached(AppId, 0x1234, 4242));
+        runner.Post(new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false));
         runner.Post(new PageHelloAccepted(AppId, new PageHello("netflix", "0.0.0", true)));
         await Eventually(() => host.Stops == 1);
 

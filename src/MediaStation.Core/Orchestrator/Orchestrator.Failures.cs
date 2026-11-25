@@ -112,7 +112,7 @@ public sealed partial class Orchestrator
         var wasStopping = app.State == AppLifecycleState.Stopping;
         app.Hwnd = null;
         app.State = AppLifecycleState.Failed;
-        app.AdoptionPending = false;
+        var cancelWindow = LowerAdoptionWindow(app);
         DropPendingStarts(app.AppId);
         DropPendingStops(app.AppId);
 
@@ -146,6 +146,11 @@ public sealed partial class Orchestrator
         if (CancelStartTimeout(app.AppId) is { } cancel)
         {
             commands.Add(cancel);
+        }
+
+        if (cancelWindow is not null)
+        {
+            commands.Add(cancelWindow);
         }
 
         // Timeout `Stopping` w czekaniu na stronę: stop przepadł z korelacją, więc termin nie ma czego wypuszczać.
