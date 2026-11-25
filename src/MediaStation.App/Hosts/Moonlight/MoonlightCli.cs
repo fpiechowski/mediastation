@@ -393,7 +393,7 @@ internal static partial class MoonlightCli
         ArgumentNullException.ThrowIfNull(processes);
         ArgumentNullException.ThrowIfNull(parents);
 
-        if (!TryFullPath(exe, out var exeFull))
+        if (!ProcessRoots.TryFullPath(exe, out var exeFull))
         {
             return [];
         }
@@ -402,38 +402,13 @@ internal static partial class MoonlightCli
         foreach (var process in processes)
         {
             if (IsStreamOf(process.CommandLine, host, app)
-                && TryFullPath(process.ExecutablePath, out var full)
+                && ProcessRoots.TryFullPath(process.ExecutablePath, out var full)
                 && string.Equals(full, exeFull, StringComparison.OrdinalIgnoreCase))
             {
                 matching.Add(process.Pid);
             }
         }
 
-        var parentOf = new Dictionary<int, int>();
-        foreach (var (pid, parent) in parents)
-        {
-            parentOf[pid] = parent;
-        }
-
-        return matching.Where(pid => !parentOf.TryGetValue(pid, out var parent) || !matching.Contains(parent)).Order().ToList();
-    }
-
-    private static bool TryFullPath(string? path, out string full)
-    {
-        full = string.Empty;
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return false;
-        }
-
-        try
-        {
-            full = Path.GetFullPath(path);
-            return true;
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return false;
-        }
+        return ProcessRoots.Topmost(matching, parents);
     }
 }

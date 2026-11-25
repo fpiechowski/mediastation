@@ -12,7 +12,7 @@ internal sealed partial class BrowserHost
     private static readonly TimeSpan GracefulCloseTimeout = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan KillExitTimeout = TimeSpan.FromSeconds(5);
 
-    private void WatchExit(Session session, IBrowserProcess process)
+    private void WatchExit(Session session, IHostProcess process)
     {
         _ = Task.Run(async () =>
         {

@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using MediaStation.App.Hosts.Browser;
+using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -41,8 +40,8 @@ internal sealed class NativeAppHost : IAppHostPort
     private readonly IWindowApi _windows;
     private readonly Func<IReadOnlyList<KeyValuePair<int, int>>> _processParents;
     private readonly Func<IReadOnlyList<KeyValuePair<int, string>>> _imagePaths;
-    private readonly Func<global::System.Diagnostics.ProcessStartInfo, IBrowserProcess?> _startProcess;
-    private readonly Func<int, IBrowserProcess?> _openProcess;
+    private readonly Func<global::System.Diagnostics.ProcessStartInfo, IHostProcess?> _startProcess;
+    private readonly Func<int, IHostProcess?> _openProcess;
     private readonly Func<long, bool> _postClose;
     private readonly TimeProvider _time;
     private readonly object _gate = new();
@@ -58,8 +57,8 @@ internal sealed class NativeAppHost : IAppHostPort
         IWindowApi windows,
         Func<IReadOnlyList<KeyValuePair<int, int>>> processParents,
         Func<IReadOnlyList<KeyValuePair<int, string>>> imagePaths,
-        Func<global::System.Diagnostics.ProcessStartInfo, IBrowserProcess?> startProcess,
-        Func<int, IBrowserProcess?> openProcess,
+        Func<global::System.Diagnostics.ProcessStartInfo, IHostProcess?> startProcess,
+        Func<int, IHostProcess?> openProcess,
         Func<long, bool> postClose,
         TimeProvider time)
     {
@@ -250,7 +249,7 @@ internal sealed class NativeAppHost : IAppHostPort
             }
 
             // Without an absolute path there is nothing to compare an image path with, so the host cannot tell whose process it is.
-            if (!_apps.TryGetValue(command.AppId, out var entry) || !TryFullPath(entry.Exe, out var exePath) || !Path.IsPathFullyQualified(entry.Exe))
+            if (!_apps.TryGetValue(command.AppId, out var entry) || !ProcessRoots.TryFullPath(entry.Exe, out var exePath) || !Path.IsPathFullyQualified(entry.Exe))
             {
                 return;
             }
@@ -301,38 +300,13 @@ internal sealed class NativeAppHost : IAppHostPort
         var matching = new HashSet<int>();
         foreach (var (pid, path) in imagePaths)
         {
-            if (TryFullPath(path, out var full) && string.Equals(full, exePath, StringComparison.OrdinalIgnoreCase))
+            if (ProcessRoots.TryFullPath(path, out var full) && string.Equals(full, exePath, StringComparison.OrdinalIgnoreCase))
             {
                 matching.Add(pid);
             }
         }
 
-        var parents = new Dictionary<int, int>();
-        foreach (var (pid, parent) in parentOf)
-        {
-            parents[pid] = parent;
-        }
-
-        return matching.Where(pid => !parents.TryGetValue(pid, out var parent) || !matching.Contains(parent)).Order().ToList();
-    }
-
-    private static bool TryFullPath(string path, out string full)
-    {
-        full = string.Empty;
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return false;
-        }
-
-        try
-        {
-            full = Path.GetFullPath(path);
-            return true;
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return false;
-        }
+        return ProcessRoots.Topmost(matching, parentOf);
     }
 
     private async Task StartCoreAsync(StartApp command)
@@ -384,7 +358,7 @@ internal sealed class NativeAppHost : IAppHostPort
                 info.WorkingDirectory = directory;
             }
 
-            IBrowserProcess? started = null;
+            IHostProcess? started = null;
             try
             {
                 started = _startProcess(info);
@@ -452,7 +426,7 @@ internal sealed class NativeAppHost : IAppHostPort
         });
     }
 
-    private void WatchExit(string appId, Session session, IBrowserProcess process)
+    private void WatchExit(string appId, Session session, IHostProcess process)
     {
         _ = Task.Run(async () =>
         {
@@ -492,7 +466,7 @@ internal sealed class NativeAppHost : IAppHostPort
     }
 
     /// <summary>Waits for the app window in the process tree; the process exiting or the session being stopped ends the wait at once.</summary>
-    private WindowInfo? WaitForWindow(Session session, IBrowserProcess process)
+    private WindowInfo? WaitForWindow(Session session, IHostProcess process)
     {
         var start = _time.GetTimestamp();
         return WindowWait.FindWindow(
@@ -536,51 +510,8 @@ internal sealed class NativeAppHost : IAppHostPort
             return false;
         }
 
-        var hwnd = session.Hwnd;
-        if (hwnd == 0 || !_postClose(hwnd))
-        {
-            process.CloseMainWindow();
-        }
-
-        var graceful = false;
-        using (var grace = new CancellationTokenSource(GracefulCloseTimeout, _time))
-        {
-            try
-            {
-                await process.WaitForExitAsync(grace.Token).ConfigureAwait(false);
-                graceful = true;
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // The window did not close in 5 s or the process cannot be observed: the tree is killed, because the session is already
-                // removed and the watcher silenced.
-            }
-        }
-
-        if (graceful)
-        {
-            return true;
-        }
-
-        process.KillTree();
-        using var killed = new CancellationTokenSource(KillExitTimeout, _time);
-        try
-        {
-            await process.WaitForExitAsync(killed.Token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            if (ex is OperationCanceledException)
-            {
-                _log.Warn(Src, "processKillTimedOut", new Dictionary<string, object?>
-                {
-                    ["pid"] = process.Id,
-                    ["timeoutSeconds"] = KillExitTimeout.TotalSeconds,
-                });
-            }
-        }
-
-        return false;
+        return await ProcessTreeStop.CloseThenKillAsync(
+            process, session.Hwnd, _postClose, _time, _log, Src, GracefulCloseTimeout, KillExitTimeout).ConfigureAwait(false);
     }
 
     private void FailWith(StartApp command, string reason)
@@ -602,7 +533,7 @@ internal sealed class NativeAppHost : IAppHostPort
 
     private sealed class Session
     {
-        public volatile IBrowserProcess? Process;
+        public volatile IHostProcess? Process;
 
         /// <summary>Handle of the attached window for the graceful close; 0 while the window is not found yet.</summary>
         public long Hwnd;

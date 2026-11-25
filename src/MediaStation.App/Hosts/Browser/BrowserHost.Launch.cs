@@ -206,7 +206,7 @@ internal sealed partial class BrowserHost
     }
 
     /// <summary>Czeka do 20 s na główne okno w drzewie procesu; <c>null</c> po timeoucie, wyjściu procesu albo stopie.</summary>
-    private async Task<WindowInfo?> WaitForWindowAsync(Session session, IBrowserProcess process)
+    private async Task<WindowInfo?> WaitForWindowAsync(Session session, IHostProcess process)
     {
         var started = _time.GetTimestamp();
         while (!session.Stopping)

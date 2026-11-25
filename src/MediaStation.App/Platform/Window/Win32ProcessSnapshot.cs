@@ -7,7 +7,7 @@ using Windows.Win32.System.Diagnostics.ToolHelp;
 
 namespace MediaStation.App.Platform.Window;
 
-/// <summary>Migawka procesów (<c>CreateToolhelp32Snapshot</c>) jako pary <c>(pid, ppid)</c> dla drzewa procesów harnessu.</summary>
+/// <summary>Process snapshot (<c>CreateToolhelp32Snapshot</c>) as <c>(pid, ppid)</c> pairs, for the process tree of an app a host started or adopted.</summary>
 internal static class Win32ProcessSnapshot
 {
     public static unsafe IReadOnlyList<KeyValuePair<int, int>> ParentMap()

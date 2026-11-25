@@ -3,15 +3,15 @@ using System.Management;
 
 namespace MediaStation.App.Platform.System;
 
-/// <summary>Linie poleceń procesów przeglądarek i klienta Moonlight przez WMI (<c>Win32_Process</c>), dla adopcji okna harnessu po restarcie.</summary>
+/// <summary>Command lines of processes through WMI (<c>Win32_Process</c>), for adopting a live app after a restart.</summary>
 internal static class ProcessCommandLines
 {
-    /// <summary>Pary <c>(pid, commandLine)</c> procesów <c>msedge.exe</c>, <c>chrome.exe</c> i <c>Moonlight.exe</c>; wolne, wołać poza pętlą Orchestratora.</summary>
-    public static IReadOnlyList<KeyValuePair<int, string>> HarnessApps()
+    /// <summary>Pairs <c>(pid, commandLine)</c> of the <c>msedge.exe</c> and <c>chrome.exe</c> processes (browser adoption, story 6.5); slow: call off the Orchestrator loop.</summary>
+    public static IReadOnlyList<KeyValuePair<int, string>> Browsers()
     {
         var result = new List<KeyValuePair<int, string>>();
         using var searcher = new ManagementObjectSearcher(
-            "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'msedge.exe' OR Name = 'chrome.exe' OR Name = 'Moonlight.exe'");
+            "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'msedge.exe' OR Name = 'chrome.exe'");
         using var rows = searcher.Get();
         foreach (var row in rows)
         {

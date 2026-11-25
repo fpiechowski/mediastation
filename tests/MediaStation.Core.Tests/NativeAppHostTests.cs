@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Browser;
 using MediaStation.App.Hosts.Native;
 using MediaStation.App.Platform.Window;
@@ -247,7 +248,9 @@ public class NativeAppHostTests
 
         var warning = Assert.Single(rig.Log.Entries, e => e.Msg == "processKillTimedOut");
         Assert.Equal(LogLevel.Warn, warning.Level);
+        Assert.Equal(NativeAppHost.Src, warning.Src);
         Assert.Equal(process.Id, warning.Data!["pid"]);
+        Assert.Equal(5.0, warning.Data["timeoutSeconds"]);
         Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
     }
 
@@ -733,7 +736,7 @@ public class NativeAppHostTests
             return Images.ToArray();
         }
 
-        private IBrowserProcess? StartProcess(ProcessStartInfo info)
+        private IHostProcess? StartProcess(ProcessStartInfo info)
         {
             if (StartThrows)
             {
@@ -749,7 +752,7 @@ public class NativeAppHostTests
             }
         }
 
-        private IBrowserProcess? OpenProcess(int pid)
+        private IHostProcess? OpenProcess(int pid)
         {
             lock (_gate)
             {
@@ -784,7 +787,7 @@ public class NativeAppHostTests
         }
     }
 
-    private sealed class FakeProcess(int id) : IBrowserProcess
+    private sealed class FakeProcess(int id) : IHostProcess
     {
         private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _closeCalls;

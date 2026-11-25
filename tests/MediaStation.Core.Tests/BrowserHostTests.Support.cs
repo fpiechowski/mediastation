@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
+using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Browser;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Config;
@@ -426,7 +427,7 @@ public partial class BrowserHostTests
             get { lock (_gate) { return _processes.ToArray(); } }
         }
 
-        public IBrowserProcess? Start(string executable, IReadOnlyList<string> arguments)
+        public IHostProcess? Start(string executable, IReadOnlyList<string> arguments)
         {
             lock (_gate)
             {
@@ -443,7 +444,7 @@ public partial class BrowserHostTests
         }
     }
 
-    private sealed class FakeProcess(int id = 4242) : IBrowserProcess
+    private sealed class FakeProcess(int id = 4242) : IHostProcess
     {
         private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _closeCalls;
