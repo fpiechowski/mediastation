@@ -133,6 +133,10 @@ public sealed class ShellBridge
                 if (TrySend(ContractJson.Serialize(Envelope.Snapshot(latest)), "ready", latest.Rev, null))
                 {
                     _log.Info(Src, "shellReady", new Dictionary<string, object?> { ["rev"] = latest.Rev });
+                    // The snapshot the page got on ready is a published snapshot too. A publication before Attach logs nothing
+                    // (nothing was sent), so without this entry a child whose home screen is up has no snapshotPublished and the
+                    // checks that wait for it as the home-screen marker never see it (11.4, E2E attempt 1).
+                    LogSnapshotPublished(latest);
                 }
 
                 break;
@@ -155,18 +159,7 @@ public sealed class ShellBridge
                 case ShellDelivery.SnapshotDelivery { Snapshot: var pending }:
                     if (TrySend(ContractJson.Serialize(Envelope.Snapshot(pending)), "snapshot", pending.Rev, null))
                     {
-                        _log.Info(Src, "snapshotPublished", new Dictionary<string, object?>
-                        {
-                            ["rev"] = pending.Rev,
-                            ["shellOsk"] = pending.ShellOsk,
-                            ["focusRequest"] = pending.FocusRequest is { } focus
-                                ? new Dictionary<string, object?>
-                                {
-                                    ["target"] = focus.Target,
-                                    ["seq"] = focus.Seq,
-                                }
-                                : null,
-                        });
+                        LogSnapshotPublished(pending);
                     }
 
                     break;
@@ -184,6 +177,20 @@ public sealed class ShellBridge
             }
         }
     }
+
+    private void LogSnapshotPublished(ShellSnapshot snapshot) =>
+        _log.Info(Src, "snapshotPublished", new Dictionary<string, object?>
+        {
+            ["rev"] = snapshot.Rev,
+            ["shellOsk"] = snapshot.ShellOsk,
+            ["focusRequest"] = snapshot.FocusRequest is { } focus
+                ? new Dictionary<string, object?>
+                {
+                    ["target"] = focus.Target,
+                    ["seq"] = focus.Seq,
+                }
+                : null,
+        });
 
     private void Reject(int? v, string? type, string reason) =>
         _log.Warn(Src, "bridgeMessageRejected", new Dictionary<string, object?>

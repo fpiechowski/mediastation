@@ -119,6 +119,7 @@ public class ShellBridgeTests
 
         Assert.Equal(1, rig.Sent("action"));
         var ready = rig.Entries("shellReady").Last();
+        Assert.Equal(3L, rig.Entries("snapshotPublished").Last().Data!["rev"]);
         Assert.Equal(LogLevel.Info, ready.Level);
         Assert.Equal(3L, ready.Data!["rev"]);
     }
@@ -128,6 +129,7 @@ public class ShellBridgeTests
     {
         var rig = new Rig();
         rig.SendReady();
+        var publishedOnReady = rig.Entries("snapshotPublished").Length;
         rig.View.ThrowNext = new COMException("webview gone");
 
         rig.Bridge.Publish(Snap(1));
@@ -138,7 +140,7 @@ public class ShellBridgeTests
         Assert.Equal("snapshot", failed.Data!["type"]);
         Assert.Equal(1L, failed.Data["rev"]);
         Assert.Contains("COMException", (string)failed.Data["error"]!, StringComparison.Ordinal);
-        Assert.Empty(rig.Entries("snapshotPublished"));
+        Assert.Equal(publishedOnReady, rig.Entries("snapshotPublished").Length);
         Assert.Equal(1, rig.Sent("action"));
     }
 
@@ -147,6 +149,7 @@ public class ShellBridgeTests
     {
         var rig = new Rig();
         rig.SendReady();
+        var publishedOnReady = rig.Entries("snapshotPublished").Length;
         rig.View.ThrowNext = new InvalidOperationException("closing");
 
         rig.Bridge.PublishAction(Act(ActionKind.Left));
@@ -155,7 +158,7 @@ public class ShellBridgeTests
         var failed = Assert.Single(rig.Entries("shellSendFailed"));
         Assert.Equal("action", failed.Data!["type"]);
         Assert.Equal(ActionKind.Left, failed.Data["kind"]);
-        Assert.Equal(1, rig.Entries("snapshotPublished").Length);
+        Assert.Equal(publishedOnReady + 1, rig.Entries("snapshotPublished").Length);
     }
 
     [Fact]
@@ -168,6 +171,7 @@ public class ShellBridgeTests
 
         Assert.Equal("ready", Assert.Single(rig.Entries("shellSendFailed")).Data!["type"]);
         Assert.Empty(rig.Entries("shellReady"));
+        Assert.Empty(rig.Entries("snapshotPublished"));
     }
 
     [Fact]
@@ -187,6 +191,8 @@ public class ShellBridgeTests
         Assert.Equal(1, rig.Sent("snapshot"));
         Assert.Contains("\"rev\":5", rig.View.Sent.Single(), StringComparison.Ordinal);
         Assert.Equal(5L, Assert.Single(rig.Entries("shellReady")).Data!["rev"]);
+        // The snapshot sent on ready is the first one logged as published: the home-screen marker of the checks.
+        Assert.Equal(5L, Assert.Single(rig.Entries("snapshotPublished")).Data!["rev"]);
     }
 
     [Fact]
@@ -197,9 +203,11 @@ public class ShellBridgeTests
 
         rig.Bridge.Publish(Snap(1));
 
-        var published = Assert.Single(rig.Entries("snapshotPublished"));
-        Assert.Equal(LogLevel.Info, published.Level);
-        Assert.Equal(1L, published.Data!["rev"]);
+        // Two entries: the snapshot sent on ready and the published one.
+        var published = rig.Entries("snapshotPublished");
+        Assert.Equal(2, published.Length);
+        Assert.Equal(LogLevel.Info, published[1].Level);
+        Assert.Equal(1L, published[1].Data!["rev"]);
         Assert.Equal(2, rig.Sent("snapshot"));
     }
 

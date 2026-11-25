@@ -120,6 +120,8 @@ if (-not ('SuperviseCheck.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string windowClass, string title);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateWindowExW(uint exStyle, string windowClass, string title, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+[DllImport("user32.dll")] public static extern bool DestroyWindow(IntPtr hWnd);
 '@
 }
 
@@ -556,6 +558,34 @@ function Get-DialogProblems {
     return @()
 }
 
+# PowerShell passes $null to a string parameter of a .NET method as '', so FindWindowExW would match only windows with an EMPTY title: [NullString]::Value is the real null (11.4).
+function Get-DialogOwnerPids {
+    # The pids that own a top-level dialog window (class #32770) at this moment.
+    $owners = New-Object System.Collections.Generic.List[int]
+    $handle = [IntPtr]::Zero
+    while ($true) {
+        $handle = [SuperviseCheck.Native]::FindWindowExW([IntPtr]::Zero, $handle, '#32770', [NullString]::Value)
+        if ($handle -eq [IntPtr]::Zero) { break }
+        [uint32]$windowPid = 0
+        [void][SuperviseCheck.Native]::GetWindowThreadProcessId($handle, [ref]$windowPid)
+        $owners.Add([int]$windowPid)
+    }
+    return $owners.ToArray()
+}
+
+function Test-WindowOfPid {
+    # Whether a top-level window of the class is owned by the pid.
+    param([string]$WindowClass, [int]$ProcessId)
+    $handle = [IntPtr]::Zero
+    while ($true) {
+        $handle = [SuperviseCheck.Native]::FindWindowExW([IntPtr]::Zero, $handle, $WindowClass, [NullString]::Value)
+        if ($handle -eq [IntPtr]::Zero) { return $false }
+        [uint32]$windowPid = 0
+        [void][SuperviseCheck.Native]::GetWindowThreadProcessId($handle, [ref]$windowPid)
+        if ([int]$windowPid -eq $ProcessId) { return $true }
+    }
+}
+
 # --- Self-test ---
 
 function Invoke-SelfTest {
@@ -773,6 +803,17 @@ function Invoke-SelfTest {
     Assert-One 'user log: a start of a check pid' @(Get-UserLogStartProblems -Lines $userLines -Since $before -Pids @(100, 300)) 'pid 100'
     Assert-Case 'user log: the pid of another process' (@(Get-UserLogStartProblems -Lines $userLines -Since $before -Pids @(200)).Count -eq 0)
 
+    # Window lookup by class with a title (11.4, E2E attempt 1): a real top-level window with a non-empty title must be found by class and pid alone.
+    # Passing $null as the title searched for windows with an EMPTY title only, so run A's second stand-in was never found and the dialog check of runs W and L saw nothing.
+    $probe = [SuperviseCheck.Native]::CreateWindowExW(0, 'Static', 'selftest window', 0x10000000, 0, 0, 10, 10, [IntPtr]::Zero, [IntPtr]::Zero, [IntPtr]::Zero, [IntPtr]::Zero)
+    try {
+        Assert-Case 'window lookup: the probe window was created' ($probe -ne [IntPtr]::Zero)
+        Assert-Case 'window lookup: a window with a title is found by class and its owner pid' (Test-WindowOfPid -WindowClass 'Static' -ProcessId $PID)
+        Assert-Case 'window lookup: another pid does not own it' (-not (Test-WindowOfPid -WindowClass 'Static' -ProcessId 1))
+        Assert-Case 'window lookup: another class does not match' (-not (Test-WindowOfPid -WindowClass 'SuperviseCheckNoSuchClass' -ProcessId $PID))
+    }
+    finally { if ($probe -ne [IntPtr]::Zero) { [void][SuperviseCheck.Native]::DestroyWindow($probe) } }
+
     # The check's ports and ids against the user's apps.json sample (a fixed list of what the user has): none is shared.
     Assert-Case 'isolation: the check shares no appId or port with the apps of the user' (@('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $NativeAppId -and @('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $NetflixAppId -and @(9223, 9224, 9236) -notcontains $NetflixPort)
 
@@ -890,19 +931,6 @@ function Wait-SupervisorEnded {
     return (Wait-For -Seconds $Seconds -What "the supervisor $SupervisorPid ends" -Condition { $null -eq (Get-Process -Id $SupervisorPid -ErrorAction SilentlyContinue) })
 }
 
-function Get-DialogOwnerPids {
-    # The pids that own a top-level dialog window (class #32770) at this moment.
-    $owners = New-Object System.Collections.Generic.List[int]
-    $handle = [IntPtr]::Zero
-    while ($true) {
-        $handle = [SuperviseCheck.Native]::FindWindowExW([IntPtr]::Zero, $handle, '#32770', $null)
-        if ($handle -eq [IntPtr]::Zero) { break }
-        [uint32]$windowPid = 0
-        [void][SuperviseCheck.Native]::GetWindowThreadProcessId($handle, [ref]$windowPid)
-        $owners.Add([int]$windowPid)
-    }
-    return $owners.ToArray()
-}
 
 function Get-ForegroundPid {
     [uint32]$windowPid = 0
@@ -960,18 +988,6 @@ function Stop-RenderersOf {
     return $killed
 }
 
-function Test-WindowOfPid {
-    # Whether a top-level window of the class is owned by the pid.
-    param([string]$WindowClass, [int]$ProcessId)
-    $handle = [IntPtr]::Zero
-    while ($true) {
-        $handle = [SuperviseCheck.Native]::FindWindowExW([IntPtr]::Zero, $handle, $WindowClass, $null)
-        if ($handle -eq [IntPtr]::Zero) { return $false }
-        [uint32]$windowPid = 0
-        [void][SuperviseCheck.Native]::GetWindowThreadProcessId($handle, [ref]$windowPid)
-        if ([int]$windowPid -eq $ProcessId) { return $true }
-    }
-}
 
 function Test-ProcessIsStandIn {
     # The pid is a stand-in of this check: its exe is under <tmp>\standin. Nothing else is ever killed by run A.
