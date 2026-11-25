@@ -142,6 +142,47 @@ public sealed record DriverManifest(string Service, IReadOnlyList<string> Matche
         return false;
     }
 
+    /// <summary>
+    /// Classifies the main frame document from the frame tree's <c>url</c> and <c>unreachableUrl</c> (AD-10, "Dokument spoza
+    /// aplikacji"). A document of the app is <see cref="FrameKind.App"/> and an unknown or unparsable <c>url</c> is
+    /// <see cref="FrameKind.Unknown"/> (both go the document path). Any other known URL is <see cref="FrameKind.Foreign"/>
+    /// with the one navigation that leads back: <see cref="StartUrl"/>, or, for a network error page (<c>chrome-error</c>
+    /// scheme) whose <c>unreachableUrl</c> is itself a document of the app, that address in full (DW-204). An
+    /// <c>unreachableUrl</c> next to any other scheme is ignored. The origins in the result are for the log and never
+    /// carry a path or a query.
+    /// </summary>
+    public FrameClassification ClassifyFrame(string? url, string? unreachableUrl)
+    {
+        switch (IsAppDocument(url))
+        {
+            case true:
+                return new FrameClassification(FrameKind.App, null, null, MatchPattern.LogOrigin(url), null);
+            case null:
+                return new FrameClassification(FrameKind.Unknown, null, null, null, null);
+        }
+
+        var origin = MatchPattern.LogOrigin(url);
+        string? unreachableOrigin = null;
+        var navigateUrl = StartUrl;
+        var target = FrameTarget.StartUrl;
+        if (MatchPattern.TryParseUrl(url, out var uri)
+            && string.Equals(uri.Scheme, ErrorPageScheme, StringComparison.OrdinalIgnoreCase)
+            && MatchPattern.TryParseUrl(unreachableUrl, out _))
+        {
+            unreachableOrigin = MatchPattern.LogOrigin(unreachableUrl);
+            if (IsAppDocument(unreachableUrl) == true)
+            {
+                navigateUrl = unreachableUrl!;
+                target = FrameTarget.UnreachableUrl;
+            }
+        }
+
+        return new FrameClassification(FrameKind.Foreign, navigateUrl, target, origin, unreachableOrigin);
+    }
+
+    /// <summary>The scheme of Chromium's network error page (<c>chrome-error://chromewebdata/</c>).</summary>
+    private const string ErrorPageScheme = "chrome-error";
+
     private static bool TryString(JsonElement root, string name, out string value)
     {
         value = string.Empty;

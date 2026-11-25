@@ -87,7 +87,9 @@ public static class MatchPattern
 
     /// <summary>
     /// The scheme and the host of <paramref name="url"/> match <paramref name="pattern"/>; the path and the port do not
-    /// count. An invalid pattern matches nothing.
+    /// count. The host is compared exactly, as in a Chromium match pattern (no implicit <c>www</c>), except that one
+    /// trailing dot of the URL's host is ignored; a host with two trailing dots or only a dot matches nothing (DW-206).
+    /// An invalid pattern matches nothing.
     /// </summary>
     public static bool Matches(string pattern, Uri url)
     {
@@ -112,7 +114,17 @@ public static class MatchPattern
             return false;
         }
 
+        // One trailing dot is the same host (`www.netflix.com.` = `www.netflix.com`, DW-206); two dots or a bare dot are not a host.
         var urlHost = url.IdnHost.ToLowerInvariant();
+        if (urlHost.EndsWith('.'))
+        {
+            urlHost = urlHost[..^1];
+            if (urlHost.Length == 0 || urlHost.EndsWith('.'))
+            {
+                return false;
+            }
+        }
+
         if (host == "*")
         {
             return urlHost.Length > 0;

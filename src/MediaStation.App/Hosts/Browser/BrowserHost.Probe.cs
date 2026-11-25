@@ -178,8 +178,9 @@ internal sealed partial class BrowserHost
     /// sesja jest gotowa od razu, a <see cref="PageSessionReady"/> albo reload rozstrzyga pytanie strony
     /// (<see cref="ProbeAdoptedDocumentAsync"/>), które biegnie poza zadaniem sondy. A main frame URL from the same tree
     /// read that is outside the manifest's <c>matches</c> (AD-10, "Dokument spoza aplikacji") gets no question: one
-    /// navigation to <c>startUrl</c> (<see cref="NavigateForeignDocumentAsync"/>), also outside the probe task, and the
-    /// session remembers it until the first accepted <c>hello</c>.
+    /// navigation to <c>startUrl</c>, or to the <c>unreachableUrl</c> of a network error page that is a document of the app
+    /// (<see cref="NavigateForeignDocumentAsync"/>, DW-204), also outside the probe task, and the session remembers it until
+    /// the first accepted <c>hello</c> (<c>trigger: adoption</c> up to then, DW-205).
     /// </summary>
     private async Task AdoptCdpAsync(WebApp app, Session session, string rootLine)
     {
@@ -228,8 +229,7 @@ internal sealed partial class BrowserHost
         }
 
         cdp.Start();
-        string? loaderId = null;
-        string? frameUrl = null;
+        FrameTree? tree = null;
         try
         {
             // The page already runs: no Browser.getVersion ("not at adoption", AD-13); Page.navigate only for a document outside the app, after MarkReady.
@@ -237,7 +237,7 @@ internal sealed partial class BrowserHost
             session.MarkInstalled(cdp);
             try
             {
-                (loaderId, frameUrl) = await ReadFrameTreeAsync(cdp, token).ConfigureAwait(false);
+                tree = await ReadFrameTreeAsync(cdp, token).ConfigureAwait(false);
             }
             catch (CdpException ex)
             {
@@ -267,9 +267,9 @@ internal sealed partial class BrowserHost
         }
 
         // Tylko zapis odniesienia: o reloadzie adopcji decyduje pytanie strony, nie porównanie dokumentów (AD-1, AD-10).
-        if (loaderId is not null)
+        if (tree is { } read)
         {
-            _ = session.CheckDocument(loaderId);
+            _ = session.CheckDocument(read.LoaderId);
         }
 
         _log.Info(Src, "cdpConnected", new Dictionary<string, object?>
@@ -280,22 +280,23 @@ internal sealed partial class BrowserHost
         });
 
         // Only a known URL outside `matches` is foreign; an unread tree or a tree without `url` takes the question (AD-10).
-        // The mark comes before the channel is watched, so a drop right after it already checks the origin.
-        var foreign = manifest.IsAppDocument(frameUrl) == false;
+        // The mark comes before the channel is watched, so a drop right after it already carries `trigger: adoption`.
+        var frame = tree is { } t ? manifest.ClassifyFrame(t.Url, t.UnreachableUrl) : null;
+        var foreign = frame is { Kind: FrameKind.Foreign };
         if (foreign)
         {
-            session.MarkForeign(manifest);
+            session.MarkForeign();
         }
 
-        session.MarkReady(initScript);
+        session.MarkReady(initScript, manifest);
         WatchCdp(session, app, initScript, cdp);
 
-        if (foreign)
+        if (frame is { Kind: FrameKind.Foreign })
         {
-            LogAdoptionProbed(session, "foreign", "navigate", MatchPattern.LogOrigin(frameUrl));
+            LogAdoptionProbed(session, "foreign", "navigate", frame);
 
             // Fire-and-forget like the question: Start, actions, Home, reconnect and Stop do not wait for the navigation.
-            _ = NavigateForeignDocumentAsync(session, cdp, manifest.StartUrl);
+            _ = NavigateForeignDocumentAsync(session, cdp, frame, AdoptionTrigger);
             return;
         }
 
@@ -372,9 +373,11 @@ internal sealed partial class BrowserHost
     /// <summary>
     /// Wpis wyniku pytania adopcji: <c>Info</c> dla wyników AD-7 i <c>noRuntime</c> oraz dla odpowiedzi przeniesionej na następny kanał
     /// (<c>action: carried</c>, DW-137), <c>Warn</c> dla braku dowodu. A
-    /// document outside the app is <c>{foreign, navigate, origin}</c> on <c>Info</c>, with the origin and never a path.
+    /// document outside the app is <c>{foreign, navigate, origin, target}</c> on <c>Info</c>, with the origin, the <c>target</c>
+    /// of the navigation (<c>startUrl</c> | <c>unreachableUrl</c>) and, for a network error page with a known address, its
+    /// <c>unreachableOrigin</c>; never a path.
     /// </summary>
-    private void LogAdoptionProbed(Session session, string result, string action, string? origin = null)
+    private void LogAdoptionProbed(Session session, string result, string action, FrameClassification? frame = null)
     {
         var data = new Dictionary<string, object?>
         {
@@ -382,9 +385,14 @@ internal sealed partial class BrowserHost
             ["result"] = result,
             ["action"] = action,
         };
-        if (result == "foreign")
+        if (result == "foreign" && frame is not null)
         {
-            data["origin"] = origin;
+            data["origin"] = frame.Origin;
+            data["target"] = frame.TargetName;
+            if (frame.UnreachableOrigin is not null)
+            {
+                data["unreachableOrigin"] = frame.UnreachableOrigin;
+            }
         }
 
         if (result is "noRuntime" or "foreign" || DeliverResults.Contains(result) || action == "carried")

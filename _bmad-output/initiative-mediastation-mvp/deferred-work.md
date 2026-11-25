@@ -2096,7 +2096,8 @@ source_spec: `epic-netflix-stabilization/epic-netflix-stabilization-retrospectiv
 severity: low
 reason: Raport soczewki bez ponownego odczytu źródła (retro, Assumptions). Diagnoza awarii adopcji nie odróżni zawieszonej nawigacji od strony bez `hello`.
 owner: epic-deploy-resilience (adopcja po awarii pod `--supervise`, AD-10)
-status: open
+status: closed
+Update 2026-11-25 (auto), Dev 11.6, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zbudowane w tickecie 11.6 [ticket 11.6]: `Page.navigate` (obcy dokument) i `Page.reload` (DW-56, adopcja `null`) bez odpowiedzi do końca terminu `cdpReconnectTimeout` dają w nim `pageNavigateFailed {reason: navigateTimeout}` albo `pageReloadFailed {reason: reloadTimeout}` na `warn`, potem `cdpLost {reason: navigateFailed | reloadFailed}` i jeden `CdpLost` (`SendAndAwaitHelloAsync`, `BrowserHost.Document.cs`); Stop, wyjście procesu, zerwanie kanału i Renew w trakcie nie dają ani wpisu porażki, ani `cdpLost`. Testy na fake'ach CDP w `BrowserHostTests.ForeignDocument.cs` i `BrowserHostTests.DocumentReload.cs`; dowód na żywo: krok 9e `tools/check-browserhost-adopt.ps1` (etap E2E).
 
 ### DW-204: Strona błędu sieci Chromium (`chrome-error://chromewebdata/`) liczy się przy adopcji jako dokument obcy, a prawdziwy adres (`unreachableUrl`, np. `/watch/<id>`) ginie.
 origin: retro epic-netflix-stabilization, runda 1 (2026-11-10, `09d06fc`), F2.9
@@ -2105,7 +2106,8 @@ source_spec: `epic-netflix-stabilization/epic-netflix-stabilization-retrospectiv
 severity: low
 reason: Raport soczewki. Po awarii sieci w czasie przerwy MediaStation adopcja nawiguje na `startUrl` zamiast odtworzyć adres, na którym stał kiosk.
 owner: epic-deploy-resilience (adopcja po awarii pod `--supervise`, AD-10)
-status: open
+status: closed
+Update 2026-11-25 (auto), Dev 11.6, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zbudowane w tickecie 11.6 [ticket 11.6]: `Page.getFrameTree` czyta też `frame.unreachableUrl`, a `DriverManifest.ClassifyFrame` (Core) daje dla dokumentu `chrome-error` z `unreachableUrl` będącym dokumentem aplikacji cel nawigacji `unreachableUrl` w całości, inaczej `startUrl`; `adoptionProbed {foreign}` i `cdpDocumentForeign` dostają `target` i `unreachableOrigin` (sama postać originu, bez ścieżki i query). Testy w `MatchPatternTests.cs` i `BrowserHostTests.ForeignDocument.cs`; dowód na żywo: kroki 9b i 9c `tools/check-browserhost-adopt.ps1` (etap E2E).
 
 ### DW-205: Kontrola originu dokumentu działa tylko do pierwszego przyjętego `hello`, a `Foreign` z manifestem `null` wpada w `default:` i daje gotową sesję.
 origin: retro epic-netflix-stabilization, runda 1 (2026-11-10, `09d06fc`), F2.10, F2.11
@@ -2114,7 +2116,8 @@ source_spec: `epic-netflix-stabilization/epic-netflix-stabilization-retrospectiv
 severity: low
 reason: Raporty soczewek; F2.11 dziś nieosiągalne (manifest jest zawsze walidowany w `DriverManifest.Parse`). Strona, która po `hello` przejdzie na inny origin, nie jest wykrywana.
 owner: epic-deploy-resilience (adopcja i reconnect, AD-10)
-status: open
+status: closed
+Update 2026-11-25 (auto), Dev 11.6, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zbudowane w tickecie 11.6 [ticket 11.6]: sesja zna manifest od `MarkReady` (start i adopcja), każdy reconnect i Renew sprawdza dokument przed porównaniem `loaderId`, także po pierwszym `hello` i w sesji uruchomionej przez host; `trigger` nawigacji to `adoption` tylko do pierwszego `hello` po obcej adopcji. Decyzja po reconnekcie to czysta funkcja `DecideReconnectStep` (`Navigate` | `Reload` | `Ask` | `Ready`), więc `Foreign` bez celu daje `Reload`, nigdy gotowość od razu (F2.11). AD-10 zaktualizowane (decyzja (auto); Winston może cofnąć przy przeglądzie epiki). Testy w `BrowserHostTests.ForeignDocument.cs`; dowód na żywo: krok 9d `tools/check-browserhost-adopt.ps1` (etap E2E).
 
 ### DW-206: Dokładne dopasowanie hosta w `MatchPattern` przy manifeście `https://www.netflix.com/*` uznaje `netflix.com` i host z kropką na końcu za obce.
 origin: retro epic-netflix-stabilization, runda 1 (2026-11-10, `09d06fc`), F2.20
@@ -2123,7 +2126,8 @@ source_spec: `epic-netflix-stabilization/epic-netflix-stabilization-retrospectiv
 severity: low
 reason: Raport soczewki. Przekierowanie Netflixa na host bez `www` dałoby przy adopcji `foreign` i jedną nawigację na `startUrl`, czyli powrót na stronę startową zamiast odcinka.
 owner: epic-deploy-resilience (adopcja, AD-10)
-status: open
+status: closed
+Update 2026-11-25 (auto), Dev 11.6, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zbudowane w tickecie 11.6 [ticket 11.6]: `MatchPattern.Matches` pomija jedną kropkę na końcu hosta adresu (`www.netflix.com.` pasuje, dwie kropki i sama kropka nie), host zostaje porównywany dokładnie, a manifest Netflixa (`web/page/drivers/netflix/manifest.json`) ma `https://netflix.com/*` obok `https://www.netflix.com/*` (wzorzec `https://*.netflix.com/*` odrzucony: robiłby dokumentem aplikacji `help.netflix.com`). Testy w `MatchPatternTests.cs` na dostarczonym manifeście; bez dowodu na prawdziwym Netfliksie (poza krokami 1-7 kontroli).
 
 ### DW-207: Zamknięty enum `PageActionTarget` kontra hotfix bundla strony (AD-13): nowy cel z poprawionego drivera daje `pageMessageRejected` na `warn`.
 origin: retro epic-netflix-stabilization, runda 1 (2026-11-10, `09d06fc`), F2.12

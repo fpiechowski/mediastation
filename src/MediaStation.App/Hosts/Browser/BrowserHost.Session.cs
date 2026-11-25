@@ -75,11 +75,18 @@ internal sealed partial class BrowserHost
         private TaskCompletionSource? _pageAnswer;
 
         /// <summary>
-        /// The adoption found a document outside the app (AD-10, "Dokument spoza aplikacji"): the manifest whose
-        /// <c>matches</c> and <c>startUrl</c> a reconnect or Renew uses before the first accepted <c>hello</c>; under
-        /// <see cref="_gate"/>. <see cref="TryAttach"/> keeps it, so it crosses channels; only <see cref="NoteHello"/> clears it.
+        /// The manifest whose <c>matches</c> and <c>startUrl</c> every reconnect and Renew uses to tell a document outside the
+        /// app (AD-10, "Dokument spoza aplikacji"); set by <see cref="MarkReady"/> for a started and for an adopted session and
+        /// kept to the end; under <see cref="_gate"/>.
         /// </summary>
-        private DriverManifest? _foreignManifest;
+        private DriverManifest? _manifest;
+
+        /// <summary>
+        /// The adoption found a document outside the app and no <c>hello</c> has been accepted since (DW-205): only the
+        /// <c>trigger</c> of the one navigation back is <c>adoption</c> in this window (12.3). <see cref="TryAttach"/> keeps it,
+        /// so it crosses channels; only <see cref="NoteHello"/> clears it; under <see cref="_gate"/>.
+        /// </summary>
+        private bool _foreignWindow;
 
         public string AppId { get; } = appId;
 
@@ -98,7 +105,28 @@ internal sealed partial class BrowserHost
         /// <summary>Trwa pętla reconnectu (po zamknięciu socketu albo odświeżeniu); ustawiana przed jej startem.</summary>
         public volatile bool Reconnecting;
 
-        public void MarkReady(string initScript) => _initScript = initScript;
+        /// <summary>The session is ready (start or adoption done); it keeps the manifest to the end, for the origin check of every reconnect and Renew (DW-205).</summary>
+        public void MarkReady(string initScript, DriverManifest manifest)
+        {
+            lock (_gate)
+            {
+                _manifest = manifest;
+            }
+
+            _initScript = initScript;
+        }
+
+        /// <summary>The manifest of <see cref="MarkReady"/>; <c>null</c> before the session is ready.</summary>
+        public DriverManifest? Manifest
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _manifest;
+                }
+            }
+        }
 
         /// <summary>Sesja ma bieżący kanał CDP i nie jest zamykana.</summary>
         public bool HasChannel
@@ -257,7 +285,7 @@ internal sealed partial class BrowserHost
 
         /// <summary>
         /// Przyjęte <c>hello</c> na <paramref name="cdp"/> po <see cref="MarkInstalled"/>: dokument ma PageRuntime. It also
-        /// ends the window in which a reconnect checks the origin (<see cref="ForeignManifest"/>).
+        /// ends the window of a foreign adoption (<see cref="ForeignWindow"/>).
         /// </summary>
         public void NoteHello(CdpSession cdp)
         {
@@ -266,7 +294,7 @@ internal sealed partial class BrowserHost
                 if (ReferenceEquals(_cdp, cdp) && _scriptInstalled)
                 {
                     _scriptDocumentSeen = true;
-                    _foreignManifest = null;
+                    _foreignWindow = false;
                     _adoptionQuestionOpen = false;
                 }
             }
@@ -327,23 +355,23 @@ internal sealed partial class BrowserHost
             }
         }
 
-        /// <summary>The adoption found a document outside the app: until the first accepted <c>hello</c> a reconnect checks the origin.</summary>
-        public void MarkForeign(DriverManifest manifest)
+        /// <summary>The adoption found a document outside the app: until the first accepted <c>hello</c> the navigation back has <c>trigger: adoption</c>.</summary>
+        public void MarkForeign()
         {
             lock (_gate)
             {
-                _foreignManifest = manifest;
+                _foreignWindow = true;
             }
         }
 
-        /// <summary>The manifest of <see cref="MarkForeign"/> while no <c>hello</c> has been accepted since; otherwise <c>null</c>.</summary>
-        public DriverManifest? ForeignManifest
+        /// <summary>Whether <see cref="MarkForeign"/> was called and no <c>hello</c> has been accepted since.</summary>
+        public bool ForeignWindow
         {
             get
             {
                 lock (_gate)
                 {
-                    return _foreignManifest;
+                    return _foreignWindow;
                 }
             }
         }

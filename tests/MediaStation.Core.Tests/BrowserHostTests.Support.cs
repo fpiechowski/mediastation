@@ -544,6 +544,9 @@ public partial class BrowserHostTests
         /// <summary>The main frame <c>url</c> in the <c>Page.getFrameTree</c> reply (by default a page of the app, AD-10), read when the request is sent.</summary>
         public volatile string FrameUrl = "https://www.netflix.com/browse";
 
+        /// <summary>The main frame <c>unreachableUrl</c> in the <c>Page.getFrameTree</c> reply (a network error page, DW-204); absent when <c>null</c>.</summary>
+        public volatile string? FrameUnreachableUrl;
+
         /// <summary>Cały wynik <c>Page.getFrameTree</c> (zły kształt odpowiedzi) zamiast drzewa z <see cref="FrameLoaderId"/>.</summary>
         public volatile string? FrameTreeResult;
 
@@ -595,7 +598,7 @@ public partial class BrowserHostTests
                     : method == "Browser.getVersion"
                         ? "\"result\":" + VersionResult
                         : method == "Page.getFrameTree"
-                            ? "\"result\":" + (FrameTreeResult ?? "{\"frameTree\":{\"frame\":{\"id\":\"main\",\"loaderId\":\"" + FrameLoaderId + "\",\"url\":" + JsonSerializer.Serialize(FrameUrl) + "}}}")
+                            ? "\"result\":" + (FrameTreeResult ?? "{\"frameTree\":{\"frame\":{\"id\":\"main\",\"loaderId\":\"" + FrameLoaderId + "\",\"url\":" + JsonSerializer.Serialize(FrameUrl) + (FrameUnreachableUrl is { } unreachable ? ",\"unreachableUrl\":" + JsonSerializer.Serialize(unreachable) : string.Empty) + "}}}")
                             : method == "Runtime.evaluate"
                                 ? (EvaluateResults.TryDequeue(out var queued) && queued.StartsWith("\"error\"", StringComparison.Ordinal)
                                     ? queued
