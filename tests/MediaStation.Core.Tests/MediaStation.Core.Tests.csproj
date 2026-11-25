@@ -27,6 +27,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\MediaStation.App\Config\AppIcons.cs" Link="App\AppIcons.cs" />
     <Compile Include="..\..\src\MediaStation.App\Diagnostics\UiHang.cs" Link="App\UiHang.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Diagnostics\DebugCrashSchedule.cs" Link="App\DebugCrashSchedule.cs" />
     <Compile Include="..\..\src\MediaStation.App\TeardownSequence.cs" Link="App\TeardownSequence.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\MissingHostPort.cs" Link="App\MissingHostPort.cs" />
     <Compile Include="..\..\src\MediaStation.App\Orchestrator\CommandRouter.cs" Link="App\CommandRouter.cs" />
@@ -52,6 +53,11 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\System\WakeSignalGate.cs" Link="App\WakeSignalGate.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Audio\AudioChangeContext.cs" Link="App\AudioChangeContext.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Audio\AudioManagerCache.cs" Link="App\AudioManagerCache.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Audio\AudioMuteJournal.cs" Link="App\AudioMuteJournal.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Audio\ProcessIdentity.cs" Link="App\ProcessIdentity.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Audio\AudioMuteJournalFile.cs" Link="App\AudioMuteJournalFile.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Audio\LastChanceUnmute.cs" Link="App\LastChanceUnmute.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Audio\UnmuteAllHandoff.cs" Link="App\UnmuteAllHandoff.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Audio\AudioRouterEngine.cs" Link="App\AudioRouterEngine.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Audio\AudioRule.cs" Link="App\AudioRule.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Audio\AudioSweepSchedule.cs" Link="App\AudioSweepSchedule.cs" />

@@ -76,6 +76,9 @@
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellStartFailure.cs" Link="App\ShellStartFailure.cs" />
     <Compile Include="..\..\src\MediaStation.App\Config\InstallFileReader.cs" Link="App\InstallFileReader.cs" />
     <Compile Include="..\..\src\MediaStation.App\DataPaths.cs" Link="App\DataPaths.cs" />
+    <!-- Ticket 11.3: the identity of a process by pid (creation time and image path) behind the journal of the muted sessions (AD-5, AD-15). -->
+    <Compile Include="..\..\src\MediaStation.App\Platform\Audio\ProcessIdentity.cs" Link="App\ProcessIdentity.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\Win32ProcessIdentity.cs" Link="App\Win32ProcessIdentity.cs" />
   </ItemGroup>
 
   <!--

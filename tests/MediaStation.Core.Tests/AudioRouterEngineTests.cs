@@ -9,7 +9,7 @@ namespace MediaStation.Core.Tests;
 /// Silnik AudioRoutera bez COM: reguła drzewa, przypisanie sesji po łańcuchu PID, wybór wyciszenia (mute albo
 /// kanały), nowe sesje w wyciszonym i odciszonym drzewie oraz brak usługi audio.
 /// </summary>
-public class AudioRouterEngineTests
+public partial class AudioRouterEngineTests
 {
     // Drzewo: 100 (korzeń) → 200 → 300; obcy proces: 900 (rodzic 1).
     private static readonly KeyValuePair<int, int>[] Processes =

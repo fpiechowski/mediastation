@@ -495,6 +495,19 @@ public class CoreMessageContractTests
     }
 
     [Fact]
+    public void Clear_stale_audio_mutes_command_envelope_serializes_exactly_and_round_trips()
+    {
+        Command clear = new ClearStaleAudioMutes(9);
+
+        var json = ContractJson.SerializeEnvelope(clear);
+
+        Assert.Equal("""{"v":1,"type":"clearStaleAudioMutes","payload":{"cmdId":9}}""", json);
+        var back = ContractJson.DeserializeEnvelope<Command>(json);
+        Assert.IsType<ClearStaleAudioMutes>(back);
+        Assert.Equal(clear, back);
+    }
+
+    [Fact]
     public void Forget_process_tree_command_envelope_serializes_exactly_and_round_trips()
     {
         Command forget = new ForgetProcessTree(8, 4321);
@@ -714,7 +727,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1091,6 +1104,7 @@ public class CoreMessageContractTests
                 "apps-config.schema.json",
                 "cancel-timer.schema.json",
                 "cdp-lost.schema.json",
+                "clear-stale-audio-mutes.schema.json",
                 "close-app.schema.json",
                 "command-completed.schema.json",
                 "command-failed.schema.json",
@@ -1322,6 +1336,7 @@ public class CoreMessageContractTests
     [InlineData("mute-process-tree.schema.json", "MuteProcessTree", "cmdId,rootPid")]
     [InlineData("unmute-process-tree.schema.json", "UnmuteProcessTree", "cmdId,rootPid")]
     [InlineData("forget-process-tree.schema.json", "ForgetProcessTree", "cmdId,rootPid")]
+    [InlineData("clear-stale-audio-mutes.schema.json", "ClearStaleAudioMutes", "cmdId")]
     public void Launch_path_schemas_have_title_required_fields_and_no_additional_properties(
         string file,
         string title,

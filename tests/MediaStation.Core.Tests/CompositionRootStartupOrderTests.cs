@@ -227,6 +227,54 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("new ShellWindow(bridge, WebView2UserDataDir, IconsDir, log, supervised)", source, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Ticket 11.3 (AD-5): the AudioRouter gets the journal path of the data root, the last-chance hook unmutes through that router with the budget constant, and both
+    /// unhandled-exception handlers call it after their log entry (the AppDomain one only when the process is ending). The live check of the crash relies on all of this.
+    /// </summary>
+    [Fact]
+    public void The_audio_router_gets_the_journal_and_both_unhandled_exception_handlers_call_the_last_chance_unmute()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Contains("new Win32AudioRouterPort(log, loop.Post, Paths.AudioMuteJournal)", source, StringComparison.Ordinal);
+        Assert.Contains("new LastChanceUnmute(() => audioRouter.UnmuteAllBeforeExit(LastChanceUnmute.Budget), log)", source, StringComparison.Ordinal);
+
+        var domain = source.IndexOf("AppDomain.CurrentDomain.UnhandledException +=", StringComparison.Ordinal);
+        var dispatcher = source.IndexOf("app.DispatcherUnhandledException +=", StringComparison.Ordinal);
+        var end = source.IndexOf("TaskScheduler.UnobservedTaskException", StringComparison.Ordinal);
+        Assert.True(domain >= 0 && dispatcher > domain && end > dispatcher, "both handlers sit in AttachLifecycleLogging");
+
+        var domainSpan = source[domain..dispatcher];
+        var logged = domainSpan.IndexOf("log.Error(Src, \"unhandledException\"", StringComparison.Ordinal);
+        var chance = domainSpan.IndexOf("_lastChanceUnmute?.Run();", StringComparison.Ordinal);
+        Assert.True(logged >= 0 && chance > logged, "the AppDomain handler unmutes after its entry");
+        Assert.Matches(@"if \(e\.IsTerminating\)\s+\{\s+_lastChanceUnmute\?\.Run\(\);", domainSpan);
+
+        var dispatcherSpan = source[dispatcher..end];
+        var dispatcherLogged = dispatcherSpan.IndexOf("log.Error(Src, \"dispatcherUnhandledException\"", StringComparison.Ordinal);
+        var dispatcherChance = dispatcherSpan.IndexOf("_lastChanceUnmute?.Run();", StringComparison.Ordinal);
+        Assert.True(dispatcherLogged >= 0 && dispatcherChance > dispatcherLogged, "the dispatcher handler unmutes after its entry");
+
+        // The exception stays unhandled: a `Handled = true` would turn the last chance into a continued run with every rule gone.
+        Assert.DoesNotContain("Handled = true", dispatcherSpan, StringComparison.Ordinal);
+    }
+
+    /// <summary>Ticket 11.3 (AD-5): the crash switch is read once, in the main mode only, after <c>StartRun</c>, and nothing else plans an exception.</summary>
+    [Fact]
+    public void The_debug_crash_switch_is_read_once_after_the_main_mode_starts()
+    {
+        var source = ReadCompositionRoot();
+
+        var run = source.IndexOf("StartRun(app, log, time);", StringComparison.Ordinal);
+        var read = source.IndexOf("DebugCrash.Parse(Environment.GetEnvironmentVariable(DebugCrash.EnvVarName))", StringComparison.Ordinal);
+
+        Assert.True(run >= 0, "the main mode calls StartRun");
+        Assert.True(read > run, "the switch is read after StartRun");
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, "DebugCrash.EnvVarName"));
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"DebugCrashSchedule\.Schedule\("));
+        Assert.DoesNotContain("MEDIASTATION_DEBUG_CRASH", source, StringComparison.Ordinal);
+    }
+
     private static string ReadCompositionRoot() =>
         File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "MediaStation.App", "CompositionRoot.cs"));
 

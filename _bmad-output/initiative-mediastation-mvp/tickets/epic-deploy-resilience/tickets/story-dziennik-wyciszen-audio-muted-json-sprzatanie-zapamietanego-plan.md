@@ -3,20 +3,27 @@ title: 'Dziennik wyciszeń audio-muted.json: sprzątanie zapamiętanego wyciszen
 type: 'feature'
 ticket: 3
 created: '2026-11-25'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: '1e6dc17a9b35605811c49cde13ed280d7a29281d'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      Dziennik traci wpis procesu, gdy jego sesja znika z miksera, choć proces żyje (DW-321).
+    evidence: |-
+      Pidy dziennika liczą się z `_assigned` (`MutedPids`), a `Apply` usuwa z niego sesję, której nie ma już w wyliczeniu. Gdy sesja wyciszonego procesu zniknie, a proces żyje i Windows zapamiętał wyciszenie jego exe, awaria nie zostawia wpisu i następny start nie ma czego sprzątać. Do rozstrzygnięcia: czy sesja Edge'a albo Moonlighta znika z miksera, gdy aplikacja w tle przestaje grać, i czy Windows zapisuje wtedy wyciszenie per exe w chwili znikania sesji.
+    location: >-
+      src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs (MutedPids, Apply)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -112,9 +119,58 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev (`bmad-build-auto`, route `full`), 2026-11-25, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; komenda z AGENTS.md powtórzona na starcie etapu). Plan wykonany w sesji dev, bez podagenta implementacji.
+
+Decyzje etapu dev (2026-11-25 (auto)):
+- Timer końca okna adopcji ma stałe `timerId = -1` i `cmdId = 0` (`StaleMuteCleanupPolicy.TimerId`), a nie kolejne numery Orchestratora. Numery `cmdId` i `timerId` rosną od 1 i są wpisane na sztywno w kilkuset asercjach istniejących testów: nowy timer na starcie przesunąłby każdy z nich. Zmieniły się tylko testy, które liczą komendy startu (`OrchestratorStartupTests` 2, `OrchestratorLoopTests` 2, `CoreMessageContractTests` 3 wiersze listy). Komenda `ClearStaleAudioMutes` dostaje zwykły `NextCmdId()`.
+- `ProcessIdentity` i `IProcessIdentitySource` leżą w osobnym pliku (`ProcessIdentity.cs`), żeby `Win32ProcessIdentityTests` w App.Tests nie ciągnął silnika.
+- `LastChanceUnmuteTests` i `DebugCrashTests` są w Core.Tests (nie w App.Tests, jak mówiło zadanie): `LastChanceUnmute` i `DebugCrashSchedule` nie mają Win32, a Core.Tests linkuje już silnik, z którego bierze `Src`. W App.Tests są `DataPathsTests` i `Win32ProcessIdentityTests` (CsWin32 w jego `NativeMethods.txt`).
+- Z przeglądu: `UnmuteAllHandoff` (nowy plik, bez Win32) trzyma przekazanie żądania „odcisz wszystko” między umierającym procesem a wątkiem `audio-router`; port tylko go woła. Dzięki temu jest testowalne (`UnmuteAllHandoffTests`) i zamknięcie wątku zwalnia czekającego oraz odpowiada `false` na każde późniejsze żądanie.
+- Z przeglądu: sprzątanie łapie wyjątek pojedynczego wpisu (sesja zniknęła między wyliczeniem a wywołaniem): wpis idzie jako `audioStaleMuteUnrecoverable`, a reszta dostaje swoją kolej i `CompleteCleanup`.
+- Z przeglądu: `DebugCrash.Parse` odrzuca wartość, która zaokrągla się do zerowego czasu (`dispatcher:1e-9`).
+- Cały nowy tekst w kodzie jest po angielsku (`languages.toml`), także doc nowej komendy w `AppCommands.cs` (plan mówił „po polsku jak sąsiedzi”; plik języków wygrywa).
+- `check-audio-tiles.ps1`: parametr `-MediaStation` zniknął, bo kontrola sama pakuje (`package.ps1`) i instaluje (`install.ps1 -DataRoot`); przebieg trwa o minuty dłużej. Start `MediaStation.exe` w przebiegach awarii idzie funkcją `Start-CrashRun` (bez `browserHostEnabled`, bo nie ma kafelka `web`). `-CrashRecovery` nie szuka Netflixa ani Moonlighta. Na żywo ten etap niczego nie uruchamiał (rola E2E).
+
+Pliki (Code Map → zmiana): `AudioMuteJournal.cs`, `AudioMuteJournalFile.cs`, `ProcessIdentity.cs`, `LastChanceUnmute.cs`, `UnmuteAllHandoff.cs` (Platform/Audio); `Win32ProcessIdentity.cs` + `NativeMethods.txt` (Platform/System); `DebugCrashSchedule.cs` (Diagnostics); `DebugCrash.cs` (Core/Diagnostics); `StaleMuteCleanupPolicy.cs`, `Orchestrator.Startup.cs`, `Orchestrator.Timers.cs`, `Orchestrator.cs` (Core/Orchestrator); `AppCommands.cs`, `MessageTypes.cs` (komenda); `AudioRouterEngine.cs`, `Win32AudioRouterPort.cs`, `DataPaths.cs`, `CompositionRoot.cs`; `tools/check-audio-tiles.ps1`; testy w `tests/MediaStation.Core.Tests` (dziennik, silnik, polityka, okno adopcji, `DebugCrash`, ostatnia szansa, uchwyt, kontrakty, źródło `CompositionRoot`) i `tests/MediaStation.App.Tests`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-25 — Review pass
+- verdicts: 31 findings — high 0, medium 2, low 20, false 8, maybe-false 1
+- findings:
+  - `[low]` `[reject]` `UnmuteAll` zgłasza sukces, gdy `TrySetMute(false)` zwróciło `false` (`Unassign` zawsze zdejmuje wpis) — `TryGetMute` zwróciło wartość, więc interfejs jest; porażka bez wyjątku jest nieosiągalna w praktyce, a wyjątek zostawia sesję w rejestrze; poprawka to nowa gałąź i test.
+  - `[low]` `[reject]` dziennik pisany po wyciszeniu, nie przed (okno ms przy twardym zabiciu) — to zaakceptowane ryzyko AD-5 (twarde zabicie razem z aplikacją), zapis przed wyciszeniem to nowy protokół poza planem.
+  - `[false]` `[reject]` pole `exe` zapisane, a nieużyte do naprawy — intencja mówi wprost „bez próby naprawy” dla martwego procesu; `exe` idzie do `audioStaleMuteUnrecoverable {exe}`, które kontrola K sprawdza.
+  - `[low]` `[reject]` sprzątanie bez ponowienia przy `AudioUnavailable` — wymaga awarii MediaStation i jednocześnie braku usługi audio 10 s po starcie; wpisy zostają w pliku dla następnej instancji; plan: „raz na proces”; ponowienie to nowy stan i test.
+  - `[low]` `[reject]` pid bez tożsamości jest pytany o `OpenProcess` przy każdym skanie i nie ma o tym wpisu — koszt to jedno wywołanie na pid na sekundę, a plan każe go pominąć „bez wyjątku”.
+  - `[low]` `[reject]` budżet 500 ms „liczony dwa razy” — wywołanie na wątku tła czeka najwyżej `Budget`, więc zewnętrzne `Join` obejmuje całość; wynik `timedOut` przy ~500 ms jest zgodny z „bez gwarancji”.
+  - `[low]` `[patch]` komentarze po polsku w nowych plikach (`DebugCrash`, `DebugCrashSchedule`, `StaleMuteCleanupPolicy`, doc `ClearStaleAudioMutes`) wbrew `languages.toml` — przetłumaczone na angielski.
+  - `[low]` `[reject]` bufor 64 KB na wywołanie `Win32ProcessIdentity.TryGet` — jedno wywołanie na nowo wyciszony pid, więc koszt jest pomijalny.
+  - `[false]` `[reject]` brak pliku schematu `clear-stale-audio-mutes` w diffie — schematy są generowane (`web/contracts/schema/` w `.gitignore`), `npm run contracts` je tworzy, a `typecheck` i `npm test` przeszły; `timerId = -1` przyjmuje `TimerScheduler` (klucz `long`).
+  - `[false]` `[reject]` usunięcie `-MediaStation` łamie wywołujących — poza testem składni żaden skrypt, dokument ani plan nie wywołuje kontroli z tym parametrem (grep), a usunięcie jest w planie (Design Notes „Izolacja”).
+  - `[false]` `[reject]` niepewność, czy `Get-PreflightReason` i reszta helperów istnieją — są w `MediaStation.Checks.psm1` i używa ich `check-supervise.ps1`; `check-checks-module.ps1` przeszedł w obu edycjach.
+  - `[low]` `[patch]` `Wait-ToneState` miał nieużywaną zmienną lokalną `$last` obok `$script:last` — zmienna przeniesiona do zakresu skryptu i wyzerowana na wejściu (twierdzenie o „starej wartości” jest nieprawdziwe: warunek biegnie co najmniej raz).
+  - `[medium]` `[patch]` wyjątek jednej sesji w `ClearStaleMutes` przerywa sprzątanie po `TakeStale`, więc kolejne wpisy ginęłyby z dziennika — pętla ma `try/catch` na wpis (wpis → `audioStaleMuteUnrecoverable`, reszta idzie dalej); test `A_session_that_throws_during_the_cleanup_is_reported_and_the_next_entry_still_gets_its_turn`.
+  - `[low]` `[reject]` nieudana migawka procesów daje pustą mapę rodziców i chwilowe odciszenie drzewa z regułą — następny skan wymusza regułę z powrotem (`audioSessionOverridden`); wymaga porażki `CreateToolhelp32Snapshot` w jednej chwili po awarii; poprawka to nowa gałąź.
+  - `[low]` `[reject]` `cleared` liczy wpis także przy braku sesji albo `TryUnmute` = `false` — plan (a): żywy proces spoza reguły jest „odciszony”, a `sessions` w logu mówi, ile ich było; proces bez sesji nie ma czego odciszać.
+  - `[low]` `[reject]` `_staleMuteCleared = true` przed wynikiem (to samo źródło co wiersz o braku ponowienia przy `AudioUnavailable`) — ta sama odpowiedź.
+  - `[maybe-false]` `[defer]` pid wypada z dziennika, gdy sesja znika z miksera przy żywym procesie — gdyby Windows zapisywał wyciszenie per exe w chwili znikania sesji, awaria nie zostawiłaby wpisu; do rozstrzygnięcia na żywo (DW-321), if-true `medium`.
+  - `[false]` `[reject]` `log.Error` przed `_lastChanceUnmute?.Run()` może zablokować odciszenie — `FileLogSink.Append` dopisuje synchronicznie i połyka `IOException`, `UnauthorizedAccessException` i `SecurityException`; kolejność „po wpisie” jest w planie.
+  - `[low]` `[patch]` wyścig w `UnmuteAllBeforeExit`: wątek kończy się między `_dead` a zapisem żądania, więc wołający czeka cały budżet — `UnmuteAllHandoff.Ask` sprawdza `_closed` po zapisie, a `Close` ustawia flagę przed zwolnieniem żądania; testy `Closing_releases_a_caller_that_waits_...` i `A_request_after_the_close_...`.
+  - `[low]` `[patch]` `DebugCrash.Parse` przyjmuje `dispatcher:1e-9` jako dodatni czas, który zaokrągla się do zera (awaria od razu) — `delay > Zero` w parserze i wiersz `dispatcher:1e-9` w teście.
+  - `[low]` `[reject]` `$CrashDelaySeconds = 30` może nie wystarczyć przy wolnym starcie — wartość jest z planu, każda nieudana asercja wstępna daje nazwany problem (`Get-CrashPreconditionProblems`), nie ciche przejście.
+  - `[low]` `[reject]` ponowne pytanie o tożsamość pid bez negatywnego cache (ten sam korzeń co wiersz o pidzie bez tożsamości) — ta sama odpowiedź.
+  - `[low]` `[patch]` DW-318 nie ma `status: done` ani linii `Update` — to zadanie planu: wpis zamknięty w `deferred-work.md` (z numerem commitu).
+  - `[false]` `[reject]` `UnmuteAll` usuwa reguły do końca życia procesu — tak ma być: jest wołane tylko przy `IsTerminating` albo `DispatcherUnhandledException` bez `Handled = true`, czyli tuż przed końcem procesu.
+  - `[medium]` `[patch]` przekazanie żądania portu do wątku `audio-router` (`UnmuteAllBeforeExit`) nie ma testu wykonywanego — wydzielone do `UnmuteAllHandoff` (bez Win32) z `UnmuteAllHandoffTests` (odpowiedź, `false` przy niepełnym odciszeniu i wyjątku, limit czasu, zamknięcie zwalnia czekającego, żądanie po zamknięciu, drugie żądanie, `Serve` bez żądania); pętla portu woła `Serve(engine.UnmuteAll)`.
+  - `[low]` `[reject]` obsługa wyjątków w `CompositionRoot` pilnowana tylko testem tekstu źródła — wzorzec repo (DW-60); zachowanie sprawdzają przebiegi D i T na żywo; wydzielenie typu to refaktor poza zakresem.
+  - `[low]` `[reject]` sprzątanie bez ponowienia przy `AudioUnavailable` (z „Other findings” soczewki luk) — ta sama odpowiedź co wyżej.
+  - `[low]` `[reject]` sprzątanie porównuje tylko czas startu, nie `exe` — pid i czas startu co do tika to tożsamość z AD-15; zgodny czas startu przy innej ścieżce jest nieosiągalny.
+  - `[false]` `[reject]` w diffie brak wiersza self-testu „wyciszona sesja po zamknięciu → problem” — wiersz istnieje bez zmian w pliku (`close fail: a muted session`), więc nie leży w diffie.
+  - `[low]` `[reject]` testy jednostkowe ćwiczą szwy czyste, a powierzchnia z intencji (handlery, wątek, mikser) tylko przebiegi na żywo — przebiegi K, D i T to etap E2E planu; wiersze o porcie i handlerach wyżej.
+  - `[false]` `[reject]` powierzchnia ponad intencję (komenda, timer `-1`, przepisanie skryptu, `-MediaStation`) — każdy element jest w planie (Always, Design Notes „Izolacja”) i w wpisie ticketu.
 
 ## Design Notes
 
@@ -176,5 +232,13 @@ Gałęzie, które na żywo nie zachodzą (tylko testy): pid ponownie użyty z in
 - Po E2E w mikserze Windows nie ma wyciszonej sesji `msedge.exe` ani `Moonlight.exe`, a w `%LOCALAPPDATA%\MediaStation` nie ma `audio-muted.json` z wpisami procesów kontroli.
 
 ## Auto Run Result
+
+Etap dev (`bmad-build-auto`, route `full`, przegląd `thorough`), 2026-11-25, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Status: `built`.
+
+- Zmiana: dziennik `audio-muted.json` (AudioMuteJournal, zapis atomowy, trzy pola, zapis tylko przy zmianie zbioru wyciszonych pidów), komenda `ClearStaleAudioMutes` wysyłana przez Orchestrator po końcu okna adopcji (10 s, ponawianie co 1 s przy adopcji i opuszczeniu, najpóźniej 60 s), sprzątanie w silniku (`audioStaleMuteCleared`, `...KeptByRule`, `...Unrecoverable`, `...Cleanup`), ostatnia szansa 500 ms (`LastChanceUnmute`, `UnmuteAllHandoff`, `Win32AudioRouterPort.UnmuteAllBeforeExit`, oba handlery w `CompositionRoot`), przełącznik `MEDIASTATION_DEBUG_CRASH`, ścieżka `DataPaths.AudioMuteJournal`, tożsamość procesu przez CsWin32. `tools/check-audio-tiles.ps1`: izolowana instalacja (package + install z `-DataRoot`), wiersz `close not applicable`, przebieg `-CrashRecovery` (K, D, T) i self-test (115 przypadków).
+- Przegląd: 31 ustaleń (medium 2, low 20, false 8, maybe-false 1). Patche: 6 (medium 2: wyjątek wpisu w sprzątaniu, przekazanie żądania portu; low 4: komentarze po angielsku, zmienna `$last`, zerowe opóźnienie `DebugCrash`, DW-318). Odroczone: 1 (DW-321, `maybe-false`, if-true medium, niezweryfikowane). Odrzucone: wszystkie pozostałe z powodem w `## Review Triage Log`.
+- `followup_review_recommended: true`: dwa wpisy `medium` zostały załatane. Niezweryfikowane ryzyko: ścieżka ostatniej szansy przez nowe `UnmuteAllHandoff` w pętli portu oraz obsługa wyjątku pojedynczego wpisu sprzątania przeszły testy jednostkowe, ale nie przebiegi na żywo D, T i K.
+- Weryfikacja (ran on UM760): `dotnet test MediaStation.slnx` 4477 testów, 0 błędów, 1 pominięty (DW-301, opt-in), po patchach; w `web/` `npm run contracts`, `npm run typecheck` (exit 0) i `npm test` (2015 zaliczonych); `tools/check-audio-tiles.ps1 -SelfTest` exit 0 w Windows PowerShell 5.1 i pwsh 7 (115 przypadków); `tools/check-checks-module.ps1`, `tools/check-run-entries.ps1`, `tools/check-supervise.ps1 -SelfTest`, `tools/check-install.ps1 -SelfTest` exit 0 w obu edycjach.
+- Reszta ryzyk: przebiegi na żywo (`-CrashRecovery`, `-NetflixStandIn -MoonlightStandIn`, `check-supervise.ps1`) nie były uruchamiane w tym etapie (rola E2E). Gałęzie, których na żywo nie ma: pid użyty ponownie, dziennik nieczytelny, przerwany i nieudany zapis, sesje z samym `IChannelAudioVolume`, ponawianie okna adopcji i sufit 60 s, `timedOut` i `failed` ostatniej szansy, proces bez dostępu do `OpenProcess`.
 
 Etap plan (`bmad-build-auto`, route `full`, „Halt after planning”), 2026-11-25, ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). Status: `ready-for-dev`. Bazowa rewizja `1e6dc17a9b35605811c49cde13ed280d7a29281d` (master po 11.1 i 11.2). Ticket rozwiązany przez `tickets.py find _bmad-output/initiative-mediastation-mvp 11.3`, bo worktree nie ma aktywnej inicjatywy w `config.user.toml`. Render skilla po `[WinError 5]` przez `tools/render-skill-retry.py` (AGENTS.md). Decyzje `(auto)` są w Design Notes. Nie przydzielono nowych numerów DW.

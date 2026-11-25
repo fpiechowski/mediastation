@@ -27,7 +27,39 @@ public sealed partial class Orchestrator
             commands.Add(new ProbeExisting(NextCmdId(), app.AppId));
         }
 
+        // Once per process: a second start (never in the app, only in tests) does not plan a second cleanup.
+        if (_staleMuteStartedAt is null)
+        {
+            _staleMuteStartedAt = _time.GetUtcNow();
+            commands.Add(ScheduleStaleMuteCheck(StaleMuteCleanupPolicy.FirstCheck));
+        }
+
         return OnDefaultFocus(commands);
+    }
+
+    private ScheduleTimer ScheduleStaleMuteCheck(TimeSpan after) =>
+        new(0, StaleMuteCleanupPolicy.TimerId, StaleMuteCleanupPolicy.TimerOwner, _time.GetUtcNow() + after);
+
+    /// <summary>
+    /// End of the adoption window after the start (AD-14): once nothing waits for an adopted page or a leave, the AudioRouter clears the mutes the earlier
+    /// instance left behind (AD-5). It waits at most <see cref="StaleMuteCleanupPolicy.Latest"/> from the start and sends the command once.
+    /// </summary>
+    private OrchestratorResult OnStaleMuteCheck()
+    {
+        if (_staleMuteStartedAt is not { } started || _staleMuteCleared)
+        {
+            return OrchestratorResult.None;
+        }
+
+        var elapsed = _time.GetUtcNow() - started;
+        var pending = _apps.Exists(app => app.AdoptionPending);
+        if (!StaleMuteCleanupPolicy.ShouldClear(elapsed, pending, _leaves.Count > 0))
+        {
+            return new OrchestratorResult([ScheduleStaleMuteCheck(StaleMuteCleanupPolicy.Recheck)], null);
+        }
+
+        _staleMuteCleared = true;
+        return new OrchestratorResult([new ClearStaleAudioMutes(NextCmdId())], null);
     }
 
     /// <summary>

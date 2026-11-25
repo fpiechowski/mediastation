@@ -136,3 +136,8 @@ PtInRegion
 CreateRectRgn
 DeleteObject
 GetRgnBox
+OpenProcess
+GetProcessTimes
+QueryFullProcessImageName
+PROCESS_ACCESS_RIGHTS
+PROCESS_NAME_FORMAT

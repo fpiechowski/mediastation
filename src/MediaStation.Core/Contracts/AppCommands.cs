@@ -136,6 +136,13 @@ public sealed record UnmuteProcessTree(long CmdId, int RootPid) : AudioCommand(C
 public sealed record ForgetProcessTree(long CmdId, int RootPid) : AudioCommand(CmdId);
 
 /// <summary>
+/// The AudioRouter, once per process, clears what an earlier instance muted and left in the journal <c>audio-muted.json</c> after a crash (AD-5): a live process outside
+/// the trees with a rule gets its sessions unmuted, a process under a rule stays, a dead one gives one log entry and no repair. The Orchestrator sends it after the end
+/// of the adoption window at start (AD-14), because only then is it known which trees have a rule.
+/// </summary>
+public sealed record ClearStaleAudioMutes(long CmdId) : AudioCommand(CmdId);
+
+/// <summary>
 /// Baza komend schedulera timerów: Orchestrator planuje i anuluje terminy, a scheduler w Core
 /// publikuje <see cref="TimerElapsed"/> z powrotem do kolejki. <c>cmdId</c> nie ma korelacji —
 /// timer nie jest zadanym efektem, tylko terminem, więc scheduler nie odpowiada <see cref="CommandCompleted"/>.

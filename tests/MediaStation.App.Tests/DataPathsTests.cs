@@ -15,4 +15,13 @@ public class DataPathsTests
         Assert.Equal(@"C:\r\profiles", paths.Profiles);
         Assert.Equal(@"C:\r\webview2", paths.WebView2);
     }
+
+    /// <summary>The journal of the muted sessions (AD-5, AD-13) sits in the data root itself, not under <c>config\</c>: the user does not edit it, and a check reads it by this name.</summary>
+    [Fact]
+    public void The_audio_mute_journal_is_audio_muted_json_in_the_data_root()
+    {
+        var paths = new DataPaths(@"C:\r");
+
+        Assert.Equal(@"C:\r\audio-muted.json", paths.AudioMuteJournal);
+    }
 }

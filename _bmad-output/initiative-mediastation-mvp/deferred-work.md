@@ -3333,3 +3333,12 @@ severity: low
 reason: Okno ma szerokość milisekund, a Orchestrator ignoruje `AppWindowAttached` poza `Starting`, ale stop wywołany dokładnie między ustawieniem `Hwnd` a postem mógłby zobaczyć sesję z oknem, o którym Orchestrator jeszcze nie wie. Poprawka dotyka obu hostów i wymaga decyzji, czy ustawienie pola i post mają być jedną sekcją pod `_gate` (post pod lockiem to ryzyko zakleszczenia z pętlą Orchestratora). Zakres tego sweepu (bez zmiany zachowania) tego nie obejmuje.
 owner: epic-moonlight-native
 status: open
+
+### DW-321: Dziennik `audio-muted.json` traci wpis procesu, gdy jego sesja znika z miksera, choć proces żyje, więc po awarii sprzątanie go nie zna.
+origin: Dev 11.3 (przegląd, soczewka edge-case-hunter, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs` (`MutedPids`, usuwanie nieobecnych sesji z `_assigned` w `Apply`)
+source_spec: epic-deploy-resilience, ticket 11.3 (plan, `deferred`)
+severity: medium (niezweryfikowane)
+reason: Pidy dziennika liczą się z sesji, które AudioRouter trzyma w `_assigned`, a `Apply` usuwa z niego sesję, której nie ma już w wyliczeniu. Jeśli sesja wyciszonego procesu zniknie z miksera (proces przestał grać i zamknął sesję), a proces żyje i Windows zapamiętał wyciszenie jego exe, pid wypada z dziennika: awaria w tym stanie nie zostawia wpisu, więc następny start nie ma czego sprzątać. Do rozstrzygnięcia na żywo: (1) czy sesja Edge'a albo Moonlighta znika z miksera, gdy aplikacja w tle przestaje grać, a proces żyje; (2) czy Windows zapisuje wtedy wyciszenie per exe w chwili znikania sesji. Gdyby oba tak, wpis dziennika powinien trwać do końca procesu albo reguły, a nie do końca sesji (zmiana `MutedPids` i `AudioMuteJournal.Update`, test z sesją znikającą przy żywym procesie).
+owner: epic-deploy-resilience
+status: open

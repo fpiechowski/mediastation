@@ -40,6 +40,7 @@ public static class MessageTypes
         typeof(MuteProcessTree),
         typeof(UnmuteProcessTree),
         typeof(ForgetProcessTree),
+        typeof(ClearStaleAudioMutes),
         typeof(ScheduleTimer),
         typeof(CancelTimer),
         typeof(CommandCompleted),
