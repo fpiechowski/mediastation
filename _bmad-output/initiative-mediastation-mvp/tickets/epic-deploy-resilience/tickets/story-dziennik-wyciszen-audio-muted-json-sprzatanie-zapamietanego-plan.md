@@ -267,6 +267,8 @@ Etap plan (`bmad-build-auto`, route `full`, „Halt after planning”), 2026-11-
 
 ## E2E checks
 
+### Attempt 1 (HEAD 3b5b710, werdykt fail, zastąpiony przez Attempt 2)
+
 Etap E2E (`fp-e2e`), 2026-11-25, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; komenda z AGENTS.md), HEAD `3b5b71061694d20a9340b7dbfdf5cd731a0cd839`, start 11:20 czasu lokalnego. Przed biegiem: brak procesu MediaStation i zadań `MediaStation-Check-*`. Dowody w `%LOCALAPPDATA%\MediaStation\logs\<katalog>` (`run.log`, `audio-tiles.jsonl`, `check-data-logs`).
 
 | Scenariusz | Komenda | Wynik | Dowód |
@@ -275,15 +277,38 @@ Etap E2E (`fp-e2e`), 2026-11-25, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Se
 | Stand-iny Netflix i Moonlight, pokrycie zamknięcia (czwarte AC) | `... check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn` | pass (exit 2, `VERDICT not applicable: stand-ins requested; stand-in assertions passed`, tak z założenia skryptu, linia 64 opisu) | `audio-tiles-20261125-102228` |
 | Regresja restartu z nowym AudioRouterem | `... check-supervise.ps1` (bez `-Netflix`) | pass (exit 0, `VERDICT PASS`, kroki 1-9, krok 8 netflix not applicable: not requested) | `supervise-evidence-20261125102447` |
 
-### Awaria: `-CrashRecovery` (przebieg K, pierwszy krok)
+#### Awaria: `-CrashRecovery` (przebieg K, pierwszy krok), attempt 1
 - Oczekiwano: start M1, ton A pod korzeniem RA z kopii `tones\tone-a.exe`, dalej asercje K, potem D i T.
 - Zaobserwowano: `The application to execute does not exist: '...\tones\audio-probe.dll'.`, potem `PROBLEM: run aborted: could not start the tone tone-a under 7440: no pid in the output of spawn-tone`, `VERDICT FAIL (1 problems)`. Przebiegi K (dalsze kroki), D i T nie zostały wykonane na żywo, więc dziennik, sprzątanie i ostatnia szansa nie mają dowodu z żywego procesu.
 - Prawdopodobna przyczyna (zgadnięcie): defekt skryptu testowego, a nie produktu. `tonesDir\tone-a.exe` to kopia samego apphosta `audio-probe.exe` (linie ~1010-1018 skryptu), który szuka `audio-probe.dll` obok siebie, a kopia go nie ma. Do naprawy w `tools/check-audio-tiles.ps1` (kopiować też `audio-probe.dll` i pliki `.runtimeconfig.json`/`.deps.json` albo publikować samodzielnie), dev ostrzegał, że gałąź na żywo nigdy nie była uruchomiona.
 - Po biegu: brak procesów, zadania `MediaStation-Check-*` i katalogu `ms-check-audio-*` (skrypt posprzątał).
 
-### Notatki
+#### Notatki (attempt 1)
 - Pierwszy bieg stand-inów (`audio-tiles-20261125-102135`) dał FAIL (`audio-probe.exe` nie istnieje), bo ten sam bieg skasowałem sam: przy przerwaniu sesji usunąłem jego katalog `ms-check-audio-*` w trakcie działania. To nie jest wynik kontroli; wynik w tabeli pochodzi z czystego biegu `...102228`.
 - Gałęzie, które na żywo nie zaszły: wszystko po pierwszym kroku K (dziennik 3 wpisy, `audioStaleMuteCleanup`, `Cleared`/`KeptByRule`/`Unrecoverable`, `lastChanceUnmute` w D i T), czyli także te z listy planu „nie zachodzą na żywo” (pid użyty ponownie, dziennik nieczytelny, `timedOut`, `failed`). W biegu stand-inów oba drzewa miały sesję przed `CloseMainWindow`, więc wiersz `close not applicable ... no session` na żywo nie wystąpił (pokryty self-testem). Po zamknięciu 2 sesje, 0 wyciszonych.
 - Najlepszy wysiłek z prawdziwym Netflixem i Moonlightem: nie uruchomiono (pierwszy krok `-CrashRecovery` nie przechodzi), do zbiorczego odbioru na UM760.
 
-E2E verdict: fail
+Attempt 1 verdict: fail (zastąpiony).
+
+### Attempt 2
+
+Etap E2E (`fp-e2e`, próba 2), 2026-11-25, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; komenda z AGENTS.md), HEAD `bc0361de339f093d5dbcb02c1b76c170f2f739c8` (po dev #2), start 11:33 czasu lokalnego (logi mają czas UTC 10:33-10:39). Przed biegami: brak procesu MediaStation, zadań `MediaStation-Check-*` i katalogów `ms-check-*`. Po biegach: brak procesów MediaStation, `audio-probe` i tonów, brak zadań `MediaStation-Check-*`, brak `%LOCALAPPDATA%\MediaStation\audio-muted.json` użytkownika, drzewo robocze czyste. Dowody w `%LOCALAPPDATA%\MediaStation\logs\<katalog>`.
+
+| Scenariusz | Komenda | Wynik | Dowód |
+|---|---|---|---|
+| Przebiegi K, D, T (trzecie AC) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1 -CrashRecovery` | **pass** (exit 0, `VERDICT PASS`) | `audio-tiles-20261125-103332` (`run.log`, `audio-tiles.jsonl`, `journal-*.json`, `check-data-logs`) |
+| Stand-iny Netflix i Moonlight, pokrycie zamknięcia (czwarte AC) | `... check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn` | **pass** (exit 2, `VERDICT not applicable: stand-ins requested; stand-in assertions passed`, wynik z założenia skryptu, przyjęty w Plan Change Log; zero `problem`) | `audio-tiles-20261125-103548` |
+| Regresja restartu z nowym AudioRouterem | `... check-supervise.ps1` (bez `-Netflix`) | **pass** (exit 0, `VERDICT PASS`, kroki 1-7 i 9 pass, krok 8 netflix not applicable: not requested) | `supervise-evidence-20261125103758` |
+
+Asercje żywe z logu aplikacji (`check-data-logs`, `audio-tiles.jsonl`):
+- K po twardym zabiciu i starcie M2: `audioStaleMuteKeptByRule {pid: 14828 (ton A), rootPid: 11504}`, `audioStaleMuteUnrecoverable {exe: ...\tones\tone-c.exe}` (warn), `audioStaleMuteCleared {pid: 18524 (ton B), sessions: 1}`, `audioStaleMuteCleanup {entries: 3, cleared: 1, kept: 1, unrecoverable: 1}`; po zamknięciu M2 dziennik `[]` (`journal-K-after-close.json`). Wcześniejszy start M1 bez dziennika: `audioStaleMuteCleanup {entries: 0}`.
+- D (`MEDIASTATION_DEBUG_CRASH=dispatcher:30`): `debugCrashScheduled {mode: dispatcher, delayMs: 30000}`, `dispatcherUnhandledException` (`DebugCrashException`), `lastChanceUnmute {outcome: completed, elapsedMs: 11}`; ton A odciszony, dziennik bez tonu A (`journal-D-after-crash.json`).
+- T (`thread:30`): `debugCrashScheduled {mode: thread}`, `unhandledException {isTerminating: true}`, `lastChanceUnmute {outcome: completed, elapsedMs: 11}`; dziennik bez tonu (`journal-T-after-crash.json`). Kody wyjścia, mikser i hash `config\` ocenia skrypt (werdykt PASS), więc izolacja (config, log użytkownika, zadania, procesy) przeszła.
+- Stand-iny: przed `CloseMainWindow` oba drzewa miały po 1 sesji, po zamknięciu 2 sesje, 0 wyciszonych.
+- Po biegach dziennik użytkownika `%LOCALAPPDATA%\MediaStation\audio-muted.json` nie powstał.
+
+Gałęzie, które na żywo nie zaszły (pokryte testami jednostkowymi): wiersz `info: close not applicable for <tree>: no session` (w biegu stand-inów oba drzewa miały sesję; pokryty self-testem), pid użyty ponownie z innym `startTime`, dziennik nieczytelny, przerwany i nieudany zapis, sesje z samym `IChannelAudioVolume`, ponawianie timera przy `AdoptionPending` i sufit 60 s, `lastChanceUnmute` `timedOut` i `failed`, proces bez dostępu do `OpenProcess`, wpis sprzątania rzucający wyjątek (`audioStaleMuteUnrecoverable` z wyjątku), przekazanie żądania w pętli portu poza przypadkiem `completed`.
+
+Nie uruchomiono (do zbiorczego odbioru na UM760): best-effort z prawdziwym Netflixem (kopia profilu, kafelek 9230) i sprawdzenie mixera po nim, oraz prawdziwy Moonlight po awarii (not applicable: brak hosta w sondach E2E 10.5). W przebiegach wyciszano tylko tony z kopii exe pod własną nazwą (`tone-*.exe`), więc żaden prawdziwy `msedge.exe` ani `Moonlight.exe` nie został wyciszony.
+
+E2E verdict: pass
