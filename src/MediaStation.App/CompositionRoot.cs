@@ -23,9 +23,11 @@ using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Diagnostics;
 using MediaStation.Core.Input;
+using MediaStation.Core.Install;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Orchestrator;
 using MediaStation.Core.Ports;
+using MediaStation.Core.Supervise;
 using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
 
 namespace MediaStation.App;
@@ -46,17 +48,21 @@ public static class CompositionRoot
 
     private static readonly DispatcherExceptionLog DispatcherExceptions = new();
 
-    public static string DataRoot { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaStation");
+    // Resolved as the first step of Start (AD-17): before the log, which already writes under this data root.
+    private static DataPaths? _paths;
 
-    public static string ConfigDir { get; } = Path.Combine(DataRoot, "config");
+    private static DataPaths Paths => _paths ?? throw new InvalidOperationException("The data root is resolved in CompositionRoot.Start.");
+
+    public static string DataRoot => Paths.Root;
+
+    public static string ConfigDir => Paths.Config;
 
     /// <summary>Ikony kafelków (<c>icon</c> z <c>apps.json</c> to nazwa pliku tutaj); shell czyta je przez <see cref="ShellOrigin.IconsHost"/>.</summary>
-    public static string IconsDir { get; } = Path.Combine(ConfigDir, "icons");
+    public static string IconsDir => Paths.Icons;
 
-    public static string LogsDir { get; } = Path.Combine(DataRoot, "logs");
+    public static string LogsDir => Paths.Logs;
 
-    public static string WebView2UserDataDir { get; } = Path.Combine(DataRoot, "webview2");
+    public static string WebView2UserDataDir => Paths.WebView2;
 
     /// <summary>
     /// Config po walidacji (AD-11) dla kolejnych epik; <c>null</c>, gdy start pokazał ekran błędu konfiguracji.
@@ -68,6 +74,19 @@ public static class CompositionRoot
 
     public static void Start(Application app, string[] args)
     {
+        // AD-17: install.json beside the version folder is the only source of a data root other than the default. An invalid
+        // file ends the process before any log entry or mutex (there is no data root to write to), and the supervisor does
+        // not restart it. Supervisor and child both go through this path.
+        var installFile = InstallFileReader.Read(InstallFileReader.PathBesideVersionFolder(AppContext.BaseDirectory));
+        var resolution = DataRootResolution.Resolve(installFile, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        if (resolution is not DataRootResolution.Resolved resolved)
+        {
+            app.Shutdown((int)ExitCode.InstallInvalid);
+            return;
+        }
+
+        _paths = new DataPaths(resolved.DataRoot);
+
         var time = TimeProvider.System;
         var log = new JsonLinesLog(time, new FileLogSink(LogsDir));
         _log = log;
@@ -253,7 +272,8 @@ public static class CompositionRoot
         // Przy błędzie configu pętli nie ma, a intenty nie mają dokąd iść. Zegar mostu ma skalę Action.TsMono (ms od startu systemu, jak `time` hooka LL), żeby próg świeżości był spójny.
         OrchestratorLoop? postsTo = null;
         var bridge = new ShellBridge(snapshot, log, app.Dispatcher, static () => Environment.TickCount64, intent => postsTo?.Post(intent));
-        var window = new ShellWindow(bridge, WebView2UserDataDir, IconsDir, log);
+        var supervised = SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
+        var window = new ShellWindow(bridge, WebView2UserDataDir, IconsDir, log, supervised);
         app.MainWindow = window;
         // Jedyny wyjątek od R4 (AD-14, AD-15): pierwsze pokazanie shella przy starcie, bez Activate i Topmost;
         // każde późniejsze wyniesienie shella robi WindowManager (`ShowShell`), a przed nim nie ma jeszcze uchwytu do wpisania.
@@ -460,7 +480,7 @@ public static class CompositionRoot
             log,
             post,
             apps,
-            Path.Combine(DataRoot, "profiles"),
+            Paths.Profiles,
             Path.Combine(AppContext.BaseDirectory, "page"),
             TimeSpan.FromSeconds(config.Settings.CdpConnectTimeout),
             TimeSpan.FromSeconds(config.Settings.CdpReconnectTimeout),

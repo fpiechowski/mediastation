@@ -1,0 +1,1060 @@
+<#
+.SYNOPSIS
+    Ticket 11.2 check (AD-2, AD-10, AD-14, AD-17): `--supervise` restarts its child after a crash with a backoff, and the restarted child returns to the home screen and adopts the apps that are still running.
+
+.DESCRIPTION
+    Windows PowerShell 5.1 or PowerShell 7, no elevation. The live run installs a package of its own into a temporary folder with a test task and a
+    data root of its own (`<tmp>\data`, from `install.json`, AD-17), a `config\` of its own and a stand-in app of its own, so it never touches the
+    install, the config, the profiles, the log or the apps.json of the user. `<tmp>` is `<LocalApplicationData>\Temp\ms-check-supervise-<ts>-<pid>`, the
+    task `MediaStation-Check-<same suffix>`, the version `0.0.0-check.<ts>`. Every step writes a record to steps.jsonl in the evidence folder.
+      0. Preflight as check-install: foreground.lock free, the instance mutex `Local\MediaStation.SingleInstance` free, no MediaStation.exe outside
+         `<tmp>`; otherwise `VERDICT could not run: <reason>` (exit 2) before anything is built, and nothing is stopped. The hash of the user's
+         `config\` and the folders the user's data root lacks are recorded. With -Netflix the reasons that make step 8 not applicable are found here
+         (no `profiles\netflix` of the user, no Edge, port 9239 busy); they do not stop the other steps.
+      1. `tools/package.ps1`; `dotnet build tools/sdl-app-standin -c Release -o <tmp>\standin` (the stand-in app: a window of class SDL_app).
+      2. `tools/install.ps1 -DataRoot <tmp>\data`; `<tmp>\data\config` with one `native` tile `supervise-check-native` whose exe is the stand-in.
+      3. Run K (kill): the task starts the supervisor S and its child C1; C1 shows the home screen; OK on the tile starts the stand-in (`appWindowAttached`
+         `adopted: false`, window H, root pid P). Three times the check kills the current child (`Stop-Process -Force`): S logs `supervisorChildExited`
+         (`exitCode` -1, `attempt` n, `restartInMs`), the next child starts no sooner than `restartInMs` - 100 ms later, publishes a snapshot (the home
+         screen) and logs `appWindowAttached` `adopted: true` with the same H and P and no `appLaunch`. Every 250 ms: at most one MediaStation.exe
+         under S, P alive, exactly one stand-in process. `attempt` 1, 2, 3, `restartInMs` strictly rising and at most 30000. Measured and only
+         reported: whether the window on top after each restart is the stand-in or the child. Then the last child's window is closed: it exits 0, S logs
+         `superviseChildExited` 0 and ends with 0, nothing starts for 10 s, the task result is 0.
+      4. Run W (the shell cannot start): `<tmp>\data\webview2` is an empty file, so the shell of each child fails (`webView2StartFailed`, exit 5). The
+         check removes the file right after the second `supervisorChildExited`. Each failed child ends within 15 s of its start and no dialog window
+         (class #32770) of its pid ever exists; `attempt` 1, 2 and `restartInMs` rising; the next child shows the home screen; closing it gives 0.
+      5. Run U (instance mutex): the check creates an event named `Local\MediaStation.SingleInstance`; the child logs `mutexUnavailable` and
+         `instanceRejected` and exits 3; S logs `superviseChildExited` 3, no `supervisorChildExited`, no second child, the task result is 3.
+      6. Run I (install.json invalid): `<tmp>\install\install.json` is `{"schemaVersion":2}`; the task result is 10 and no process of the folder
+         runs, the log gets no new line; then `tools/install.ps1` with the same arguments repairs the file.
+      7. Warnings: in runs K, W and U `warn`/`error` entries only from the list of the run (`supervisorChildExited`, `mutexAbandoned`, `appIconMissing`;
+         W adds `webView2StartFailed`; U adds `mutexUnavailable` and `instanceRejected`).
+      8. Netflix (only with -Netflix, otherwise `notApplicable: not requested`): the Netflix profile of the user is copied (read only, robocopy) to
+         `<tmp>\data\profiles\supervise-check-netflix`; a `web` tile `supervise-check-netflix` (Edge, cdpPort 9239, nothing of apps.json of the user)
+         is the only one. OK on the tile opens the page of the copy; with `pageHello` the child is killed; the next child adopts the browser: the
+         browser host logs `appAdopted` (not `appWindowAttached` `adopted: true`, which is the native host's entry) with the same window and root pid,
+         `probeExisting` outcome `adopted`, `adoptionProbed`, `pageSessionReady`, no `appLaunch`, one browser root on the copy. The check does nothing on the page (no playback, no profile choice, no click). No `pageHello` within 60 s, a `limit` screen or a
+         login: `notApplicable` with the reason, not a failure. Then the child is closed and the browser of the copy is stopped.
+      9. `finally`: the event and the mutex are released, the test task is unregistered, the processes of `<tmp>` (exe under it, or a browser with a
+         --user-data-dir under it, and their children) are killed and nothing else, `<tmp>` is removed (best effort; it holds the copy of the profile),
+         the user's log has no `start` entry of a pid the check's data root saw, the folders the user lacked are still missing, the hash of `config\`
+         is the one of step 0 and `Programs\MediaStation` was not created.
+    A real Moonlight after a restart and the restart of Windows are not applicable here (the user's batch acceptance on UM760). The verdict says so.
+    Branches that do not occur live (unit tests only): exit codes 2 and 6 (the child gets no arguments, and a bad config of the main mode shows
+    the error screen instead of exiting), the .NET unhandled-exception code 0xE0434352, a child whose start throws, the 30 s ceiling and the reset
+    after 60 s (time), an unreadable install.json.
+
+    Evidence goes to `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-<ts>` (`steps.jsonl`, the log of `<tmp>\data\logs` and the samples).
+
+    -SelfTest needs no app, task or log: the scoring runs on `tools/fixtures/check-supervise.fixture.jsonl` and short mutations of it (one problem
+    each), the sampling and preflight on artificial lists, install.json and the user's log as in check-install. Every case prints PASS or FAIL.
+
+    Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (reason in the verdict).
+
+.PARAMETER SelfTest
+    Runs the self-test and exits.
+
+.PARAMETER Netflix
+    Adds step 8, the adoption of a browser on a copy of the Netflix profile (best effort, no playback).
+
+.PARAMETER LockWaitMinutes
+    How long to wait for foreground.lock (default 30).
+
+.PARAMETER LogsDir
+    The log folder of the user's data root: the evidence goes there and the check asserts that it wrote nothing to it.
+
+.PARAMETER EvidenceDir
+    Evidence folder (default: <LogsDir>\supervise-evidence-<ts>).
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -Netflix
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -SelfTest
+#>
+param(
+    [switch]$SelfTest,
+    [switch]$Netflix,
+    [ValidateRange(0, 1440)][int]$LockWaitMinutes = 30,
+    [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
+    [string]$LockPath = (Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'),
+    [string]$EvidenceDir = ''
+)
+
+$ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+Set-ChecksPSModulePath
+
+$MutexName = 'Local\MediaStation.SingleInstance'
+$DataFolders = @('config', 'data', 'profiles', 'logs')
+$NativeAppId = 'supervise-check-native'
+$NetflixAppId = 'supervise-check-netflix'
+$NetflixPort = 9239
+$MaxDelayMs = 30000
+$utf8 = New-Object System.Text.UTF8Encoding $false
+
+if (-not ('SuperviseCheck.Native' -as [type])) {
+    Add-Type -Namespace SuperviseCheck -Name Native -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string windowClass, string title);
+'@
+}
+
+function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow; exit 2 }
+
+# --- Scoring: pure functions, shared by the live run and -SelfTest ---
+
+function Split-SupervisorRuns {
+    # The entries of the log (parsed, in order) as one object per supervisor run: S's own entries (its `start`, everything of src `supervise`, its `stop`)
+    # and one segment per child (from its `start` to the next `start`; its first `stop` is its own, a later one is the supervisor's).
+    param([object[]]$Entries)
+    $runs = New-Object System.Collections.Generic.List[object]
+    $run = $null
+    $child = $null
+    foreach ($entry in @($Entries)) {
+        if ($entry.msg -ceq 'start' -and (@($entry.data.args | ForEach-Object { [string]$_ }) -contains '--supervise')) {
+            $run = [pscustomobject]@{ Pid = [int]$entry.data.pid; Start = $entry; SEntries = (New-Object System.Collections.Generic.List[object]); Children = (New-Object System.Collections.Generic.List[object]); Stop = $null }
+            $run.SEntries.Add($entry)
+            $runs.Add($run)
+            $child = $null
+            continue
+        }
+        if ($null -eq $run) { continue }
+        if ($entry.msg -ceq 'start') {
+            $child = [pscustomobject]@{ Pid = [int]$entry.data.pid; Entries = (New-Object System.Collections.Generic.List[object]); Stop = $null }
+            $child.Entries.Add($entry)
+            $run.Children.Add($child)
+            continue
+        }
+        if ([string]$entry.src -ceq 'supervise') { $run.SEntries.Add($entry); continue }
+        if ($entry.msg -ceq 'stop') {
+            if ($null -ne $child -and $null -eq $child.Stop) { $child.Stop = $entry; $child.Entries.Add($entry) }
+            else { $run.Stop = $entry; $run.SEntries.Add($entry) }
+            continue
+        }
+        if ($null -ne $child) { $child.Entries.Add($entry) } else { $run.SEntries.Add($entry) }
+    }
+    # Plain arrays for the callers: @() over a List held in a custom object fails in PowerShell 7.
+    foreach ($finished in $runs) {
+        foreach ($c in $finished.Children) { $c.Entries = $c.Entries.ToArray() }
+        $finished.SEntries = $finished.SEntries.ToArray()
+        $finished.Children = $finished.Children.ToArray()
+    }
+    return $runs.ToArray()
+}
+
+function Get-RunStartProblems {
+    # The supervisor's own `start` and the way its child began: args, version, not older than the check.
+    param([object]$Run, [string]$Version, [DateTimeOffset]$NotBefore)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $data = $Run.Start.data
+    $argList = @($data.args | ForEach-Object { [string]$_ })
+    if ($argList.Count -ne 1 -or $argList[0] -cne '--supervise') { $problems.Add("supervisor: start args [$($argList -join ' ')], expected [--supervise]") }
+    if ([string]$data.version -cne $Version) { $problems.Add("supervisor: start version '$($data.version)', expected '$Version'") }
+    if ((ConvertTo-UtcOffset $Run.Start.ts) -lt $NotBefore) { $problems.Add('supervisor: the start entry is older than this check') }
+    foreach ($child in @($Run.Children)) {
+        $childData = $child.Entries[0].data
+        $childArgs = @($childData.args | ForEach-Object { [string]$_ })
+        if ($childArgs.Count -ne 0) { $problems.Add("child $($child.Pid): start args [$($childArgs -join ' ')], expected none") }
+        if ([string]$childData.version -cne $Version) { $problems.Add("child $($child.Pid): start version '$($childData.version)', expected '$Version'") }
+    }
+    return $problems.ToArray()
+}
+
+function Get-FailureSequenceProblems {
+    # The `supervisorChildExited` entries of S against its children: one per child but the last, the exit code, `attempt` 1..n, `restartInMs`
+    # strictly rising and within the ceiling, the pid of the child it belongs to, and the next child started no sooner than `restartInMs` - 100 ms.
+    param([object]$Run, [int]$ExitCode, [int]$MaxDelayMs)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $children = @($Run.Children)
+    $failures = @($Run.SEntries | Where-Object { $_.msg -ceq 'supervisorChildExited' })
+    $started = @($Run.SEntries | Where-Object { $_.msg -ceq 'superviseChildStarted' })
+    if ($started.Count -ne $children.Count) { $problems.Add("supervisor: $($started.Count) superviseChildStarted entries for $($children.Count) children") }
+    else {
+        for ($i = 0; $i -lt $children.Count; $i++) {
+            if ([int]$started[$i].data.pid -ne $children[$i].Pid) { $problems.Add("supervisor: superviseChildStarted #$($i + 1) says pid $($started[$i].data.pid), the child's start says pid $($children[$i].Pid)") }
+        }
+    }
+    if ($failures.Count -ne [Math]::Max(0, $children.Count - 1)) { $problems.Add("supervisor: $($failures.Count) supervisorChildExited entries for $($children.Count) children, expected $([Math]::Max(0, $children.Count - 1))") }
+    $previous = 0
+    for ($i = 0; $i -lt $failures.Count; $i++) {
+        $failure = $failures[$i]
+        $n = $i + 1
+        if ([string]$failure.level -cne 'warn') { $problems.Add("supervisor: supervisorChildExited #$n is level '$($failure.level)', expected warn") }
+        if ([int]$failure.data.exitCode -ne $ExitCode) { $problems.Add("supervisor: supervisorChildExited #$n exitCode $($failure.data.exitCode), expected $ExitCode") }
+        if ([int]$failure.data.attempt -ne $n) { $problems.Add("supervisor: supervisorChildExited #$n attempt $($failure.data.attempt), expected $n") }
+        $delay = [int]$failure.data.restartInMs
+        if ($delay -le $previous) { $problems.Add("supervisor: supervisorChildExited #$n restartInMs $delay does not rise above $previous") }
+        if ($delay -gt $MaxDelayMs) { $problems.Add("supervisor: supervisorChildExited #$n restartInMs $delay is above the ceiling $MaxDelayMs") }
+        $previous = $delay
+        if ($i -lt $children.Count -and [int]$failure.data.pid -ne $children[$i].Pid) { $problems.Add("supervisor: supervisorChildExited #$n says pid $($failure.data.pid), the child is $($children[$i].Pid)") }
+        if ($started.Count -gt $i + 1) {
+            $gap = ((ConvertTo-UtcOffset $started[$i + 1].ts) - (ConvertTo-UtcOffset $failure.ts)).TotalMilliseconds
+            if ($gap -lt $delay - 100) { $problems.Add("supervisor: child #$($n + 1) started $([int]$gap) ms after the failure, restartInMs was $delay") }
+        }
+    }
+    return $problems.ToArray()
+}
+
+function Get-ClosingProblems {
+    # The last child ends with $ExitCode, S passes it on, and S's own stop has it too; no failure entry after the intended end.
+    param([object]$Run, [int]$ExitCode)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $children = @($Run.Children)
+    if ($children.Count -eq 0) { return @('no child at all') }
+    $last = $children[-1]
+    if ($null -eq $last.Stop) { $problems.Add("child $($last.Pid): no stop entry") }
+    elseif ([int]$last.Stop.data.exitCode -ne $ExitCode) { $problems.Add("child $($last.Pid): stop exitCode $($last.Stop.data.exitCode), expected $ExitCode") }
+    $exited = @($Run.SEntries | Where-Object { $_.msg -ceq 'superviseChildExited' })
+    if ($exited.Count -ne 1) { $problems.Add("supervisor: $($exited.Count) superviseChildExited entries, expected 1") }
+    else {
+        if ([int]$exited[0].data.exitCode -ne $ExitCode) { $problems.Add("supervisor: superviseChildExited exitCode $($exited[0].data.exitCode), expected $ExitCode") }
+        if ([int]$exited[0].data.pid -ne $last.Pid) { $problems.Add("supervisor: superviseChildExited pid $($exited[0].data.pid), expected $($last.Pid)") }
+        $seen = $false
+        $later = 0
+        foreach ($entry in @($Run.SEntries)) {
+            if ([object]::ReferenceEquals($entry, $exited[0])) { $seen = $true; continue }
+            if ($seen -and ($entry.msg -ceq 'supervisorChildExited' -or $entry.msg -ceq 'superviseChildStarted')) { $later++ }
+        }
+        if ($later -ne 0) { $problems.Add('supervisor: it logged a failure or a start after the intended end') }
+    }
+    if ($null -eq $Run.Stop) { $problems.Add('supervisor: no stop entry of its own') }
+    elseif ([int]$Run.Stop.data.exitCode -ne $ExitCode) { $problems.Add("supervisor: stop exitCode $($Run.Stop.data.exitCode), expected $ExitCode") }
+    return $problems.ToArray()
+}
+
+function Get-RestartRunProblems {
+    # Run K: three kills, the home screen again after each, the stand-in adopted by the same window and process.
+    param([object]$Run, [string]$Version, [DateTimeOffset]$NotBefore, [string]$AppId, [int]$MaxDelayMs)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($problem in (Get-RunStartProblems -Run $Run -Version $Version -NotBefore $NotBefore)) { $problems.Add($problem) }
+    foreach ($problem in (Get-FailureSequenceProblems -Run $Run -ExitCode -1 -MaxDelayMs $MaxDelayMs)) { $problems.Add($problem) }
+    $children = @($Run.Children)
+    $hwnd = $null
+    $rootPid = $null
+    for ($i = 0; $i -lt $children.Count; $i++) {
+        $child = $children[$i]
+        $label = "child $($i + 1) (pid $($child.Pid))"
+        if (@($child.Entries | Where-Object { $_.msg -ceq 'snapshotPublished' }).Count -lt 1) { $problems.Add("${label}: no snapshotPublished (the home screen got no snapshot)") }
+        $attached = @($child.Entries | Where-Object { $_.msg -ceq 'appWindowAttached' -and [string]$_.data.appId -ceq $AppId })
+        $launches = @($child.Entries | Where-Object { $_.msg -ceq 'appLaunch' })
+        if ($i -eq 0) {
+            if ($attached.Count -ne 1) { $problems.Add("${label}: $($attached.Count) appWindowAttached entries of $AppId, expected 1") }
+            else {
+                if ($attached[0].data.adopted -ne $false) { $problems.Add("${label}: appWindowAttached adopted '$($attached[0].data.adopted)', expected false") }
+                $hwnd = [int64]$attached[0].data.hwnd
+                $rootPid = [int]$attached[0].data.rootPid
+            }
+            if ($launches.Count -ne 1) { $problems.Add("${label}: $($launches.Count) appLaunch entries, expected 1") }
+        }
+        else {
+            if ($attached.Count -lt 1) { $problems.Add("${label}: no appWindowAttached of $AppId (the running app was not adopted)") }
+            else {
+                if ($attached[0].data.adopted -ne $true) { $problems.Add("${label}: appWindowAttached adopted '$($attached[0].data.adopted)', expected true") }
+                if ($null -ne $hwnd -and [int64]$attached[0].data.hwnd -ne $hwnd) { $problems.Add("${label}: adopted window $($attached[0].data.hwnd), expected $hwnd") }
+                if ($null -ne $rootPid -and [int]$attached[0].data.rootPid -ne $rootPid) { $problems.Add("${label}: adopted rootPid $($attached[0].data.rootPid), expected $rootPid") }
+            }
+            if ($launches.Count -ne 0) { $problems.Add("${label}: $($launches.Count) appLaunch entries, expected none (the app runs already)") }
+        }
+    }
+    foreach ($problem in (Get-ClosingProblems -Run $Run -ExitCode 0)) { $problems.Add($problem) }
+    return $problems.ToArray()
+}
+
+function Get-BrowserAdoptionProblems {
+    # Step 8: the child after a restart adopts the browser of the tile. The browser host (BrowserHost.Probe.cs) logs the adoption as `appAdopted`
+    # {appId, rootPid, hwnd, class} and ends the probe with `probeExisting` {outcome: adopted}; `appWindowAttached` with `adopted: true` is the
+    # native host's entry (run K) and is not evidence of a browser adoption. $First is the `appWindowAttached` entry of the first child (the launch),
+    # $Entries are all entries of the new child. `pageSessionReady` is waited for by the live step, not scored here.
+    param([object]$First, [object[]]$Entries, [string]$AppId)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($null -eq $First -or $null -eq $First.data.hwnd -or $null -eq $First.data.rootPid) { return @('the first child has no appWindowAttached with hwnd and rootPid to compare the adoption with') }
+    $adopted = @($Entries | Where-Object { $_.msg -ceq 'appAdopted' -and [string]$_.data.appId -ceq $AppId })
+    if ($adopted.Count -lt 1) { $problems.Add("no appAdopted of $AppId in the new child (the running browser was not adopted)") }
+    elseif ($null -eq $adopted[0].data.hwnd -or $null -eq $adopted[0].data.rootPid) { $problems.Add('appAdopted has no hwnd or rootPid') }
+    else {
+        if ([int64]$adopted[0].data.hwnd -ne [int64]$First.data.hwnd) { $problems.Add("adopted window $($adopted[0].data.hwnd), expected $($First.data.hwnd)") }
+        if ([int]$adopted[0].data.rootPid -ne [int]$First.data.rootPid) { $problems.Add("adopted rootPid $($adopted[0].data.rootPid), expected $($First.data.rootPid)") }
+    }
+    $probes = @($Entries | Where-Object { $_.msg -ceq 'probeExisting' -and [string]$_.data.appId -ceq $AppId })
+    if ($probes.Count -lt 1) { $problems.Add("no probeExisting of $AppId in the new child") }
+    elseif ([string]$probes[0].data.outcome -cne 'adopted') { $problems.Add("probeExisting outcome '$($probes[0].data.outcome)', expected adopted") }
+    if (@($Entries | Where-Object { $_.msg -ceq 'adoptionProbed' -and [string]$_.data.appId -ceq $AppId }).Count -lt 1) { $problems.Add("no adoptionProbed of $AppId in the new child") }
+    if (@($Entries | Where-Object { $_.msg -ceq 'appLaunch' }).Count -ne 0) { $problems.Add('the new child launched the browser again (appLaunch)') }
+    return $problems.ToArray()
+}
+
+function Get-ShellFailureRunProblems {
+    # Run W: the shell fails to start under the supervisor, with no dialog (the live part checks that), and the supervisor restarts the child until it works.
+    param([object]$Run, [string]$Version, [DateTimeOffset]$NotBefore, [int]$MaxDelayMs)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($problem in (Get-RunStartProblems -Run $Run -Version $Version -NotBefore $NotBefore)) { $problems.Add($problem) }
+    foreach ($problem in (Get-FailureSequenceProblems -Run $Run -ExitCode 5 -MaxDelayMs $MaxDelayMs)) { $problems.Add($problem) }
+    $children = @($Run.Children)
+    if ($children.Count -lt 3) { $problems.Add("$($children.Count) children, expected at least 3 (two that fail and one that shows the home screen)") }
+    for ($i = 0; $i -lt $children.Count; $i++) {
+        $child = $children[$i]
+        $label = "child $($i + 1) (pid $($child.Pid))"
+        $failedStart = @($child.Entries | Where-Object { $_.msg -ceq 'webView2StartFailed' })
+        $snapshots = @($child.Entries | Where-Object { $_.msg -ceq 'snapshotPublished' })
+        if ($i -lt $children.Count - 1) {
+            if ($failedStart.Count -ne 1) { $problems.Add("${label}: $($failedStart.Count) webView2StartFailed entries, expected 1") }
+            else {
+                if ([string]$failedStart[0].level -cne 'error') { $problems.Add("${label}: webView2StartFailed is level '$($failedStart[0].level)', expected error") }
+                if ($failedStart[0].data.supervised -ne $true) { $problems.Add("${label}: webView2StartFailed supervised '$($failedStart[0].data.supervised)', expected true") }
+            }
+            if ($null -eq $child.Stop) { $problems.Add("${label}: no stop entry") }
+            else {
+                if ([int]$child.Stop.data.exitCode -ne 5) { $problems.Add("${label}: stop exitCode $($child.Stop.data.exitCode), expected 5") }
+                $lived = ((ConvertTo-UtcOffset $child.Stop.ts) - (ConvertTo-UtcOffset $child.Entries[0].ts)).TotalSeconds
+                if ($lived -gt 15) { $problems.Add("${label}: ended $([int]$lived) s after its start, expected within 15 s (an open dialog?)") }
+            }
+            if ($snapshots.Count -ne 0) { $problems.Add("${label}: snapshotPublished although the shell failed") }
+        }
+        else {
+            if ($failedStart.Count -ne 0) { $problems.Add("${label}: webView2StartFailed in the child that should work") }
+            if ($snapshots.Count -lt 1) { $problems.Add("${label}: no snapshotPublished (the home screen after the file was removed)") }
+        }
+    }
+    foreach ($problem in (Get-ClosingProblems -Run $Run -ExitCode 0)) { $problems.Add($problem) }
+    return $problems.ToArray()
+}
+
+function Get-RejectedRunProblems {
+    # Run U: the instance mutex is not available, the child is rejected with 3, the supervisor passes 3 on and does not restart.
+    param([object]$Run, [string]$Version, [DateTimeOffset]$NotBefore)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($problem in (Get-RunStartProblems -Run $Run -Version $Version -NotBefore $NotBefore)) { $problems.Add($problem) }
+    $children = @($Run.Children)
+    if ($children.Count -ne 1) { $problems.Add("$($children.Count) children, expected 1 (no restart after exit 3)") }
+    if (@($Run.SEntries | Where-Object { $_.msg -ceq 'supervisorChildExited' }).Count -ne 0) { $problems.Add('supervisor: a supervisorChildExited entry, expected none (exit 3 ends on purpose)') }
+    if ($children.Count -ge 1) {
+        $child = $children[0]
+        $unavailable = @($child.Entries | Where-Object { $_.msg -ceq 'mutexUnavailable' })
+        if ($unavailable.Count -ne 1) { $problems.Add("child: $($unavailable.Count) mutexUnavailable entries, expected 1") }
+        elseif ([string]$unavailable[0].level -cne 'error') { $problems.Add("child: mutexUnavailable is level '$($unavailable[0].level)', expected error") }
+        if (@($child.Entries | Where-Object { $_.msg -ceq 'instanceRejected' }).Count -ne 1) { $problems.Add('child: no single instanceRejected entry') }
+        if (@($child.Entries | Where-Object { $_.msg -ceq 'snapshotPublished' }).Count -ne 0) { $problems.Add('child: snapshotPublished although the mutex was unavailable') }
+    }
+    foreach ($problem in (Get-ClosingProblems -Run $Run -ExitCode 3)) { $problems.Add($problem) }
+    return $problems.ToArray()
+}
+
+function Get-LevelProblems {
+    # `warn` and `error` entries of a run whose message is not in the list of the run.
+    param([object]$Run, [string[]]$Allowed)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $entries = @($Run.SEntries) + @($Run.Children | ForEach-Object { $_.Entries })
+    foreach ($entry in $entries) {
+        if (@('warn', 'error') -contains [string]$entry.level -and $Allowed -cnotcontains [string]$entry.msg) { $problems.Add("$($entry.level) entry '$($entry.msg)' is not on the list of the run") }
+    }
+    return $problems.ToArray()
+}
+
+function Get-SamplingProblems {
+    # Samples of the process list (every 250 ms during run K): at most one child of the supervisor, the stand-in alive and the only one.
+    param([object[]]$Samples)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $two = @($Samples | Where-Object { [int]$_.Children -gt 1 })
+    if ($two.Count -gt 0) { $problems.Add("$($two.Count) samples with two children of the supervisor at once (max $(($two | ForEach-Object { $_.Children } | Measure-Object -Maximum).Maximum))") }
+    $dead = @($Samples | Where-Object { -not $_.PAlive })
+    if ($dead.Count -gt 0) { $problems.Add("$($dead.Count) samples in which the stand-in process was not alive") }
+    $odd = @($Samples | Where-Object { [int]$_.StandIns -ne 1 })
+    if ($odd.Count -gt 0) { $problems.Add("$($odd.Count) samples with $(($odd | ForEach-Object { $_.StandIns } | Select-Object -First 1)) stand-in processes, expected exactly 1") }
+    return $problems.ToArray()
+}
+
+function Get-LogGrowthProblems {
+    # Run I: the log of the data root has the same files with the same sizes after the run (name -> length hashtables).
+    param([hashtable]$Before, [hashtable]$After)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($name in $After.Keys) {
+        if (-not $Before.ContainsKey($name)) { $problems.Add("a new log file $name") }
+        elseif ([int64]$After[$name] -ne [int64]$Before[$name]) { $problems.Add("$name grew from $($Before[$name]) to $($After[$name]) bytes") }
+    }
+    return $problems.ToArray()
+}
+
+function Get-DialogProblems {
+    # Pids that owned a dialog window (#32770) while a failing child ran, against the pids of the children.
+    param([int[]]$DialogOwners, [int[]]$ChildPids)
+    $hit = @($DialogOwners | Where-Object { $ChildPids -contains $_ } | Select-Object -Unique)
+    if ($hit.Count -gt 0) { return @("a dialog window (#32770) of pid $($hit -join ', ') existed: a child showed a modal dialog") }
+    return @()
+}
+
+# --- Self-test ---
+
+function Invoke-SelfTest {
+    $failed = New-Object System.Collections.Generic.List[string]
+    $script:caseNo = 0
+    function Assert-Case {
+        param([string]$Name, [bool]$Ok, [string]$Detail = '')
+        $script:caseNo++
+        if ($Ok) { Write-Host ("PASS {0}" -f $Name) } else { Write-Host ("FAIL {0} {1}" -f $Name, $Detail) -ForegroundColor Red; $failed.Add($Name) }
+    }
+    function Assert-One {
+        param([string]$Name, [object[]]$Problems, [string]$Needle)
+        Assert-Case $Name ($Problems.Count -eq 1 -and $Problems[0] -like "*$Needle*") "got $($Problems.Count): $($Problems -join ' | ')"
+    }
+
+    $fixture = Join-Path $PSScriptRoot 'fixtures\check-supervise.fixture.jsonl'
+    $version = '0.0.0-selftest'
+    $before = [DateTimeOffset]::Parse('2026-11-25T11:00:00Z')
+    $lines = [string[]]@(Get-Content -LiteralPath $fixture -Encoding UTF8 | Where-Object { $_.Trim().Length -gt 0 })
+
+    function Get-Runs { param([string[]]$Lines) return @(Split-SupervisorRuns -Entries (ConvertTo-Entries $Lines)) }
+    function Score-K { param([string[]]$Lines, [DateTimeOffset]$NotBefore = $before) $runs = Get-Runs $Lines; return @(Get-RestartRunProblems -Run $runs[0] -Version $version -NotBefore $NotBefore -AppId $NativeAppId -MaxDelayMs $MaxDelayMs) }
+    function Score-W { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-ShellFailureRunProblems -Run $runs[1] -Version $version -NotBefore $before -MaxDelayMs $MaxDelayMs) }
+    function Score-U { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-RejectedRunProblems -Run $runs[2] -Version $version -NotBefore $before) }
+    # Run N (the Netflix tile, browser host): the first child's `appWindowAttached` and all entries of the second child go to the scoring of step 8.
+    function Score-N {
+        param([string[]]$Lines)
+        $run = (Get-Runs $Lines)[3]
+        $first = @($run.Children[0].Entries | Where-Object { $_.msg -ceq 'appWindowAttached' -and [string]$_.data.appId -ceq $NetflixAppId })[0]
+        return @(Get-BrowserAdoptionProblems -First $first -Entries $run.Children[1].Entries -AppId $NetflixAppId)
+    }
+    function Drop { param([string[]]$Lines, [string]$Needle) return [string[]]@($Lines | Where-Object { $_ -notlike "*$Needle*" }) }
+    function MutateLine {
+        # Replaces $Old by $New in the lines that contain $Match (one line of the fixture, found by its timestamp or message).
+        param([string[]]$Lines, [string]$Match, [string]$Old, [string]$New)
+        $hit = @($Lines | Where-Object { $_.Contains($Match) -and $_.Contains($Old) })
+        if ($hit.Count -lt 1) { throw "mutation anchor not found: $Match / $Old" }
+        return [string[]]@($Lines | ForEach-Object { if ($_.Contains($Match) -and $_.Contains($Old)) { $_.Replace($Old, $New) } else { $_ } })
+    }
+    function InsertAfter {
+        param([string[]]$Lines, [string]$Match, [string]$Line)
+        $out = New-Object System.Collections.Generic.List[string]
+        $done = $false
+        foreach ($l in $Lines) { $out.Add($l); if (-not $done -and $l.Contains($Match)) { $out.Add($Line); $done = $true } }
+        if (-not $done) { throw "insert anchor not found: $Match" }
+        return $out.ToArray()
+    }
+    function Assert-Has {
+        param([string]$Name, [object[]]$Problems, [string]$Needle)
+        Assert-Case $Name (@($Problems | Where-Object { $_ -like "*$Needle*" }).Count -ge 1) "got $($Problems.Count): $($Problems -join ' | ')"
+    }
+
+    $runs = Get-Runs $lines
+    Assert-Case 'fixture: four runs, 4 + 3 + 1 + 2 children' ($runs.Count -eq 4 -and $runs[0].Children.Count -eq 4 -and $runs[1].Children.Count -eq 3 -and $runs[2].Children.Count -eq 1 -and $runs[3].Children.Count -eq 2) "runs $($runs.Count)"
+    Assert-Case 'fixture: the supervisor stops are its own' ($null -ne $runs[0].Stop -and $null -ne $runs[1].Stop -and $null -ne $runs[2].Stop -and $null -ne $runs[3].Stop -and $null -eq $runs[0].Children[0].Stop -and $null -ne $runs[0].Children[3].Stop)
+    Assert-Case 'run K fixture has no problems' ((Score-K $lines).Count -eq 0) ((Score-K $lines) -join ' | ')
+    Assert-Case 'run W fixture has no problems' ((Score-W $lines).Count -eq 0) ((Score-W $lines) -join ' | ')
+    Assert-Case 'run U fixture has no problems' ((Score-U $lines).Count -eq 0) ((Score-U $lines) -join ' | ')
+
+    # Run K, one problem each.
+    Assert-One 'K: restartInMs not rising' (Score-K (MutateLine $lines '12:00:30.000Z' '"restartInMs":2000' '"restartInMs":1000')) 'does not rise'
+    Assert-Has 'K: restartInMs above the ceiling' (Score-K (MutateLine $lines '12:00:40.000Z' '"restartInMs":4000' '"restartInMs":40000')) 'above the ceiling'
+    Assert-One 'K: a wrong attempt' (Score-K (MutateLine $lines '12:00:30.000Z' '"attempt":2' '"attempt":5')) 'attempt 5, expected 2'
+    Assert-One 'K: the child exit code is not -1' (Score-K (MutateLine $lines '12:00:20.000Z' '"exitCode":-1' '"exitCode":1')) 'exitCode 1, expected -1'
+    Assert-One 'K: no snapshotPublished after a restart' (Score-K (Drop $lines '12:00:23.000Z')) 'child 2'
+    Assert-One 'K: the restarted child launched the app again' (Score-K (InsertAfter $lines '12:00:23.000Z' '{"ts":"2026-11-25T12:00:23.100Z","level":"info","src":"native","msg":"appLaunch","data":{"appId":"x","pid":1}}')) 'appLaunch'
+    Assert-One 'K: not adopted after a restart' (Score-K (MutateLine $lines '12:00:23.500Z' '"adopted":true' '"adopted":false')) 'adopted'
+    Assert-One 'K: another window after a restart' (Score-K (MutateLine $lines '12:00:23.500Z' '"hwnd":1311222' '"hwnd":999')) 'adopted window'
+    Assert-One 'K: another process after a restart' (Score-K (MutateLine $lines '12:00:34.500Z' '"rootPid":7777' '"rootPid":7778')) 'adopted rootPid'
+    Assert-One 'K: a restart before the backoff passed' (Score-K (MutateLine $lines '12:00:32.100Z' '12:00:32.100Z' '12:00:30.500Z')) 'restartInMs was 2000'
+    Assert-Has 'K: a failure after the intended end' (Score-K (InsertAfter $lines '12:01:00.100Z' '{"ts":"2026-11-25T12:01:00.200Z","level":"warn","src":"supervise","msg":"supervisorChildExited","data":{"pid":7004,"exitCode":-1,"restartInMs":1000,"attempt":1}}')) 'after the intended end'
+    Assert-One 'K: older than the check' (Score-K $lines -NotBefore ([DateTimeOffset]::Parse('2026-11-25T13:00:00Z'))) 'older than this check'
+    Assert-One 'K: the last child did not exit 0' (Score-K (MutateLine $lines '12:01:00.000Z' '"exitCode":0' '"exitCode":9')) 'stop exitCode 9'
+    Assert-One 'K: a warn that is not on the list' @(Get-LevelProblems -Run ((Get-Runs (MutateLine $lines 'mutexAbandoned' '"msg":"mutexAbandoned"' '"msg":"somethingOdd"'))[0]) -Allowed @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')) 'somethingOdd'
+    Assert-Case 'K: the list of warnings passes the fixture' (@(Get-LevelProblems -Run $runs[0] -Allowed @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')).Count -eq 0)
+
+    # Run W and run U.
+    Assert-One 'W: no webView2StartFailed in a failing child' (Score-W (Drop $lines '12:05:03.000Z')) 'webView2StartFailed'
+    Assert-One 'W: the failing child was not supervised' (Score-W (MutateLine $lines '12:05:03.000Z' '"supervised":true' '"supervised":false')) 'supervised'
+    Assert-One 'W: a failing child lived too long' (Score-W (MutateLine $lines '12:05:03.100Z' '12:05:03.100Z' '12:05:40.100Z')) 'within 15 s'
+    Assert-One 'W: no home screen at the end' (Score-W (Drop $lines '12:05:12.000Z')) 'no snapshotPublished'
+    Assert-One 'W: the exit code of a failing child' (Score-W (MutateLine $lines '12:05:03.100Z' '"exitCode":5' '"exitCode":1')) 'stop exitCode 1, expected 5'
+    Assert-Has 'U: a restart after exit 3' (Score-U (MutateLine $lines '12:10:00.650Z' '"msg":"superviseChildExited"' '"msg":"supervisorChildExited"')) 'supervisorChildExited'
+    Assert-One 'U: no instanceRejected' (Score-U (Drop $lines 'instanceRejected')) 'instanceRejected'
+    Assert-One 'U: no mutexUnavailable' (Score-U (Drop $lines 'mutexUnavailable')) 'mutexUnavailable'
+    Assert-Case 'U: the list of warnings passes the fixture' (@(Get-LevelProblems -Run $runs[2] -Allowed @('mutexUnavailable', 'instanceRejected')).Count -eq 0)
+
+    # Run N: the browser host adopts after a restart (step 8). It logs `appAdopted`, never `appWindowAttached` with `adopted: true`.
+    Assert-Case 'run N fixture has no problems' ((Score-N $lines).Count -eq 0) ((Score-N $lines) -join ' | ')
+    Assert-Case 'N: the fixture shape (one failure, a clean end) passes the shared scorers' ((@(Get-FailureSequenceProblems -Run $runs[3] -ExitCode -1 -MaxDelayMs $MaxDelayMs).Count + @(Get-ClosingProblems -Run $runs[3] -ExitCode 0).Count) -eq 0) ((@(Get-FailureSequenceProblems -Run $runs[3] -ExitCode -1 -MaxDelayMs $MaxDelayMs) + @(Get-ClosingProblems -Run $runs[3] -ExitCode 0)) -join ' | ')
+    Assert-One 'N: no appAdopted in the new child' (Score-N (Drop $lines '"msg":"appAdopted"')) 'no appAdopted'
+    Assert-One 'N: the native wording (appWindowAttached adopted true) is not accepted' (Score-N (MutateLine $lines '12:15:23.400Z' '"msg":"appAdopted","data":{"appId":"supervise-check-netflix","rootPid":16708,"hwnd":16450018,"class":"Chrome_WidgetWin_1"}' '"msg":"appWindowAttached","data":{"appId":"supervise-check-netflix","hwnd":16450018,"class":"Chrome_WidgetWin_1","rootPid":16708,"adopted":true}')) 'no appAdopted'
+    Assert-One 'N: another window after a restart' (Score-N (MutateLine $lines '12:15:23.400Z' '"hwnd":16450018' '"hwnd":999')) 'adopted window'
+    Assert-One 'N: another process after a restart' (Score-N (MutateLine $lines '12:15:23.400Z' '"rootPid":16708' '"rootPid":16709')) 'adopted rootPid'
+    Assert-One 'N: the probe found nothing to adopt' (Score-N (MutateLine $lines '12:15:23.450Z' '"outcome":"adopted"' '"outcome":"noWindow"')) "outcome 'noWindow'"
+    Assert-One 'N: no probeExisting' (Score-N (Drop $lines '"msg":"probeExisting"')) 'no probeExisting'
+    Assert-One 'N: no adoptionProbed' (Score-N (Drop $lines '"msg":"adoptionProbed"')) 'no adoptionProbed'
+    Assert-One 'N: an adoptionProbed of another app does not count' (Score-N (MutateLine $lines '"msg":"adoptionProbed"' '"appId":"supervise-check-netflix"' '"appId":"other"')) 'no adoptionProbed'
+    Assert-One 'N: the first child has no appWindowAttached to compare with' (Score-N (Drop $lines '12:15:09.000Z')) 'no appWindowAttached'
+    Assert-One 'N: appAdopted without hwnd and rootPid' (Score-N (MutateLine $lines '12:15:23.400Z' '"rootPid":16708,"hwnd":16450018,' '')) 'no hwnd or rootPid'
+    Assert-One 'N: the restarted child launched the browser again' (Score-N (InsertAfter $lines '12:15:23.000Z' '{"ts":"2026-11-25T12:15:23.100Z","level":"info","src":"browser","msg":"appLaunch","data":{"appId":"supervise-check-netflix","pid":1}}')) 'appLaunch'
+    Assert-Case 'N: the list of warnings passes the fixture' (@(Get-LevelProblems -Run $runs[3] -Allowed @('supervisorChildExited', 'appIconMissing')).Count -eq 0)
+
+    # Sampling, dialogs, log growth, preflight.
+    $good = @(1..5 | ForEach-Object { [pscustomobject]@{ Children = ($_ % 2); StandIns = 1; PAlive = $true } })
+    Assert-Case 'sampling: one child at most, the stand-in alive' (@(Get-SamplingProblems -Samples $good).Count -eq 0)
+    Assert-One 'sampling: two children at once' @(Get-SamplingProblems -Samples ($good + @([pscustomobject]@{ Children = 2; StandIns = 1; PAlive = $true }))) 'two children'
+    Assert-One 'sampling: the stand-in died' @(Get-SamplingProblems -Samples ($good + @([pscustomobject]@{ Children = 1; StandIns = 1; PAlive = $false }))) 'not alive'
+    Assert-One 'sampling: two stand-ins' @(Get-SamplingProblems -Samples ($good + @([pscustomobject]@{ Children = 1; StandIns = 2; PAlive = $true }))) 'stand-in processes'
+    Assert-Case 'dialog: none of a child' (@(Get-DialogProblems -DialogOwners @(10, 11) -ChildPids @(20, 21)).Count -eq 0)
+    Assert-One 'dialog: one of a child' @(Get-DialogProblems -DialogOwners @(10, 21) -ChildPids @(20, 21)) '#32770'
+    Assert-Case 'log growth: same sizes' (@(Get-LogGrowthProblems -Before @{ 'a.jsonl' = 10 } -After @{ 'a.jsonl' = 10 }).Count -eq 0)
+    Assert-One 'log growth: a file grew' @(Get-LogGrowthProblems -Before @{ 'a.jsonl' = 10 } -After @{ 'a.jsonl' = 12 }) 'grew'
+    Assert-One 'log growth: a new file' @(Get-LogGrowthProblems -Before @{} -After @{ 'b.jsonl' = 1 }) 'new log file'
+
+    $exeProc = [pscustomobject]@{ ProcessId = 10; ParentProcessId = 4; ExecutablePath = 'C:\t\install\1.0.0\MediaStation.exe'; CommandLine = '"C:\t\install\1.0.0\MediaStation.exe"' }
+    $elsewhere = [pscustomobject]@{ ProcessId = 11; ParentProcessId = 4; ExecutablePath = 'C:\other\MediaStation.exe'; CommandLine = '' }
+    Assert-Case 'preflight: nothing runs' ((Get-PreflightReason -MutexExists $false -Processes @() -TempRoot 'C:\t') -eq '')
+    Assert-Case 'preflight: an exe under the temp folder is free' ((Get-PreflightReason -MutexExists $false -Processes @($exeProc) -TempRoot 'C:\t') -eq '')
+    Assert-Case 'preflight: an exe elsewhere stops it' ((Get-PreflightReason -MutexExists $false -Processes @($elsewhere) -TempRoot 'C:\t') -like 'MediaStation.exe already runs*')
+    Assert-Case 'preflight: a held mutex stops it' ((Get-PreflightReason -MutexExists $true -Processes @() -TempRoot 'C:\t') -like '*mutex*')
+
+    # install.json and the user's log, as in check-install.
+    $jsonDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Temp\ms-check-supervise-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        [void](New-Item -ItemType Directory -Path $jsonDir -Force)
+        $jsonPath = Join-Path $jsonDir 'install.json'
+        [System.IO.File]::WriteAllText($jsonPath, '{"schemaVersion":1,"dataRoot":"C:\\t\\data","taskName":"T"}', $utf8)
+        Assert-Case 'install.json: a correct file' (@(Get-InstallJsonProblems -Path $jsonPath -DataRoot 'C:\t\data' -TaskName 'T').Count -eq 0)
+        Assert-One 'install.json: another dataRoot' @(Get-InstallJsonProblems -Path $jsonPath -DataRoot 'C:\u\data' -TaskName 'T') 'dataRoot'
+        [System.IO.File]::WriteAllText($jsonPath, '{"schemaVersion":2}', $utf8)
+        Assert-Case 'install.json: the invalid file of run I has problems' (@(Get-InstallJsonProblems -Path $jsonPath -DataRoot 'C:\t\data' -TaskName 'T').Count -ge 1)
+
+        # The check's own config: only the given tile, no tile of the user's apps.json.
+        Write-CheckConfig -DataRoot $jsonDir -Apps @([ordered]@{ type = 'native'; id = $NativeAppId; category = 'video'; title = 'Supervise check'; icon = 'supervise-check.png'; exe = 'C:\t\standin\sdl-app-standin.exe'; args = @() })
+        $written = Get-Content -LiteralPath (Join-Path $jsonDir 'config\apps.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        Assert-Case 'config: one tile, the stand-in, no args' (@($written.apps).Count -eq 1 -and $written.apps[0].id -ceq $NativeAppId -and @($written.apps[0].args).Count -eq 0)
+        Assert-Case 'config: input.json and settings.json come with it' ((Test-Path -LiteralPath (Join-Path $jsonDir 'config\input.json')) -and (Test-Path -LiteralPath (Join-Path $jsonDir 'config\settings.json')))
+        $bytes = [System.IO.File]::ReadAllBytes((Join-Path $jsonDir 'config\apps.json'))
+        Assert-Case 'config: apps.json has no BOM' (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF))
+    }
+    finally { if (Test-Path -LiteralPath $jsonDir) { Remove-Item -LiteralPath $jsonDir -Recurse -Force -ErrorAction SilentlyContinue } }
+    $userLines = @('{"ts":"2026-11-25T12:00:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"1.0.0","pid":100,"args":[]}}')
+    Assert-One 'user log: a start of a check pid' @(Get-UserLogStartProblems -Lines $userLines -Since $before -Pids @(100, 300)) 'pid 100'
+    Assert-Case 'user log: the pid of another process' (@(Get-UserLogStartProblems -Lines $userLines -Since $before -Pids @(200)).Count -eq 0)
+
+    # The check's ports and ids against the user's apps.json sample (a fixed list of what the user has): none is shared.
+    Assert-Case 'isolation: the check shares no appId or port with the apps of the user' (@('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $NativeAppId -and @('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $NetflixAppId -and @(9223, 9224, 9236) -notcontains $NetflixPort)
+
+    Write-Host ''
+    if ($failed.Count -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1} cases" -f $failed.Count, $script:caseNo) -ForegroundColor Red; return 1 }
+    Write-Host ("SELFTEST PASS: {0} cases" -f $script:caseNo) -ForegroundColor Green
+    return 0
+}
+
+if ($SelfTest) { exit (Invoke-SelfTest) }
+
+# --- Live run ---
+
+$failures = New-Object System.Collections.Generic.List[string]
+$remarks = New-Object System.Collections.Generic.List[string]
+$stamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
+$unique = "$stamp-$PID"
+$localApp = [Environment]::GetFolderPath('LocalApplicationData')
+$tmp = Join-Path $localApp "Temp\ms-check-supervise-$unique"
+$taskName = "MediaStation-Check-$unique"
+$version = "0.0.0-check.$stamp"
+$userDataRoot = Join-Path $localApp 'MediaStation'
+$dataRoot = Join-Path $tmp 'data'
+$checkLogsDir = Join-Path $dataRoot 'logs'
+$installRoot = Join-Path $tmp 'install'
+$versionDir = Join-Path $installRoot $version
+$exePath = Join-Path $versionDir 'MediaStation.exe'
+$standinDir = Join-Path $tmp 'standin'
+$standinExe = Join-Path $standinDir 'sdl-app-standin.exe'
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('supervise-evidence-' + $stamp) } else { $EvidenceDir }
+$stepsJsonl = Join-Path $evidenceDir 'steps.jsonl'
+Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $stepsJsonl -LockPath $LockPath -LockWaitMinutes $LockWaitMinutes
+
+function Complete-Step {
+    param([string]$Name, [System.Collections.Generic.List[string]]$Found, [string]$Detail = '', [string]$Status = '')
+    if ($Status.Length -eq 0) { $Status = if ($Found.Count -gt 0) { 'fail' } else { 'pass' } }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = $Name; status = $Status; problems = @($Found); detail = $Detail })
+    Note ("{0}: {1}" -f $Name, $Status)
+    foreach ($problem in $Found) { $failures.Add("${Name}: $problem"); Note "  PROBLEM: $problem" }
+}
+
+function New-Found { return , (New-Object System.Collections.Generic.List[string]) }
+
+function Read-CheckLog {
+    # Every entry of the check's own data root, in order (the files are shared for reading: the app keeps its log open).
+    $entries = New-Object System.Collections.Generic.List[object]
+    if (-not (Test-Path -LiteralPath $checkLogsDir -PathType Container)) { return @() }
+    foreach ($file in @(Get-ChildItem -LiteralPath $checkLogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name)) {
+        $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite')
+        try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
+        foreach ($line in ($text -split "`n")) {
+            if ($line.Trim().Length -eq 0) { continue }
+            try { $entries.Add(($line | ConvertFrom-Json)) } catch { }
+        }
+    }
+    return $entries.ToArray()
+}
+
+function Get-RunOf {
+    # The run of one supervisor pid, from the log of the check.
+    param([int]$SupervisorPid)
+    return @(Split-SupervisorRuns -Entries (Read-CheckLog) | Where-Object { $_.Pid -eq $SupervisorPid }) | Select-Object -First 1
+}
+
+function Get-LogSizes {
+    $sizes = @{}
+    if (Test-Path -LiteralPath $checkLogsDir -PathType Container) { foreach ($file in @(Get-ChildItem -LiteralPath $checkLogsDir -File)) { $sizes[$file.Name] = [int64]$file.Length } }
+    return $sizes
+}
+
+function Get-SEntries {
+    param([int]$SupervisorPid, [string]$Msg = '')
+    $run = Get-RunOf -SupervisorPid $SupervisorPid
+    if ($null -eq $run) { return @() }
+    return @($run.SEntries | Where-Object { $Msg.Length -eq 0 -or $_.msg -ceq $Msg })
+}
+
+function Get-ChildEntries {
+    # All entries of the child when $Msg is empty.
+    param([int]$ChildPid, [string]$Msg = '')
+    foreach ($run in @(Split-SupervisorRuns -Entries (Read-CheckLog))) {
+        foreach ($child in @($run.Children)) { if ($child.Pid -eq $ChildPid) { return @($child.Entries | Where-Object { $Msg.Length -eq 0 -or $_.msg -ceq $Msg }) } }
+    }
+    return @()
+}
+
+function Start-TestTask {
+    Note "Start-ScheduledTask $taskName"
+    Start-ScheduledTask -TaskName $taskName
+}
+
+function Wait-TaskDone {
+    # The task has run since $Since and is not running any more; returns its LastTaskResult, or $null on a timeout.
+    param([DateTimeOffset]$Since, [double]$Seconds = 60)
+    $done = Wait-For -Seconds $Seconds -Condition {
+        $info = Get-ScheduledTaskInfo -TaskName $taskName
+        ([DateTimeOffset]$info.LastRunTime) -ge $Since -and (Get-ScheduledTask -TaskName $taskName).State -ne 'Running'
+    }
+    if (-not $done) { return $null }
+    return [int](Get-ScheduledTaskInfo -TaskName $taskName).LastTaskResult
+}
+
+function Close-ShellWindow {
+    # Closes the main window of a child the way a user would.
+    param([int]$ChildPid)
+    $process = Get-Process -Id $ChildPid -ErrorAction SilentlyContinue
+    if ($null -eq $process) { return }
+    if (-not (Wait-For -Seconds 20 -Condition { $process.Refresh(); $process.MainWindowHandle -ne [IntPtr]::Zero })) { Note 'the child has no main window yet; closing it anyway' }
+    [void]$process.CloseMainWindow()
+}
+
+function Wait-SupervisorEnded {
+    param([int]$SupervisorPid, [double]$Seconds = 60)
+    return (Wait-For -Seconds $Seconds -What "the supervisor $SupervisorPid ends" -Condition { $null -eq (Get-Process -Id $SupervisorPid -ErrorAction SilentlyContinue) })
+}
+
+function Get-DialogOwnerPids {
+    # The pids that own a top-level dialog window (class #32770) at this moment.
+    $owners = New-Object System.Collections.Generic.List[int]
+    $handle = [IntPtr]::Zero
+    while ($true) {
+        $handle = [SuperviseCheck.Native]::FindWindowExW([IntPtr]::Zero, $handle, '#32770', $null)
+        if ($handle -eq [IntPtr]::Zero) { break }
+        [uint32]$windowPid = 0
+        [void][SuperviseCheck.Native]::GetWindowThreadProcessId($handle, [ref]$windowPid)
+        $owners.Add([int]$windowPid)
+    }
+    return $owners.ToArray()
+}
+
+function Get-ForegroundPid {
+    [uint32]$windowPid = 0
+    [void][SuperviseCheck.Native]::GetWindowThreadProcessId([SuperviseCheck.Native]::GetForegroundWindow(), [ref]$windowPid)
+    return [int]$windowPid
+}
+
+# The sampler of run K: one sample of the process list every 250 ms while a wait runs.
+$script:samplerS = 0
+$script:samplerP = 0
+$script:samples = New-Object System.Collections.Generic.List[object]
+
+function Get-ProcessSample {
+    $all = @(Get-CimInstance Win32_Process)
+    $under = @(Get-ProcessesUnder -Folder $tmp -Processes $all)
+    return [pscustomobject]@{
+        Utc = [DateTimeOffset]::UtcNow.ToString('o')
+        Children = @($under | Where-Object { [string]$_.Name -ieq 'MediaStation.exe' -and [int]$_.ParentProcessId -eq $script:samplerS }).Count
+        StandIns = @($under | Where-Object { [string]$_.Name -ieq 'sdl-app-standin.exe' }).Count
+        PAlive = (@($all | Where-Object { [int]$_.ProcessId -eq $script:samplerP }).Count -eq 1)
+    }
+}
+
+function Wait-Sampled {
+    # Wait-For that takes a sample first on every pass while the sampler is on (the supervisor and the stand-in are known).
+    param([scriptblock]$Condition, [double]$Seconds = 10, [string]$What = '')
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
+    while ([DateTimeOffset]::UtcNow -lt $deadline) {
+        if ($script:samplerS -gt 0 -and $script:samplerP -gt 0) { $script:samples.Add((Get-ProcessSample)) }
+        if (& $Condition) { return $true }
+        Start-Sleep -Milliseconds 250
+    }
+    if (& $Condition) { return $true }
+    if ($What.Length -gt 0) { Note "timeout: $What" }
+    return $false
+}
+
+function Stop-AllOfCheck {
+    return (Stop-ProcessesUnder -Folder $tmp)
+}
+
+function Get-NotApplicableReasons {
+    # Why step 8 cannot run here (empty when it can).
+    $reasons = New-Object System.Collections.Generic.List[string]
+    if (-not (Test-Path -LiteralPath (Join-Path $userDataRoot 'profiles\netflix') -PathType Container)) { $reasons.Add('no profiles\netflix in the data of the user (nothing to copy)') }
+    $edgeFound = $false
+    foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if (-not [string]::IsNullOrEmpty($root) -and (Test-Path -LiteralPath (Join-Path $root 'Microsoft\Edge\Application\msedge.exe'))) { $edgeFound = $true }
+    }
+    if (-not $edgeFound) { $reasons.Add('Edge is not installed') }
+    $listeners = @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $NetflixPort })
+    if ($listeners.Count -gt 0) { $reasons.Add("port $NetflixPort is busy") }
+    return $reasons.ToArray()
+}
+
+# --- Preflight (before anything is built) ---
+
+$lockReason = Wait-ForegroundLock
+if ($lockReason) { Stop-CouldNotRun $lockReason }
+$mutexProbe = $null
+$mutexExists = [System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)
+if ($mutexExists) { $mutexProbe.Dispose() }
+$running = @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'")
+# $tmp does not exist yet, so any running MediaStation.exe (also a leftover of an earlier run of this check) stops the run.
+$preflight = Get-PreflightReason -MutexExists $mutexExists -Processes $running -TempRoot $tmp
+if ($preflight) { Stop-CouldNotRun $preflight }
+
+[void](New-Item -ItemType Directory -Path $evidenceDir -Force)
+$board = Get-CimInstance Win32_BaseBoard
+$system = Get-CimInstance Win32_ComputerSystem
+$configDir = Join-Path $userDataRoot 'config'
+$configHashBefore = Get-FolderHash -Folder $configDir
+$userFoldersAbsent = @($DataFolders | Where-Object { -not (Test-Path -LiteralPath (Join-Path $userDataRoot $_)) })
+$installRootExisted = Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation')
+$netflixReasons = @()
+if ($Netflix) { $netflixReasons = @(Get-NotApplicableReasons) }
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; programsFolderExisted = $installRootExisted; userFoldersAbsent = $userFoldersAbsent; netflixRequested = [bool]$Netflix; netflixNotApplicable = $netflixReasons })
+Note ("machine {0} / {1} / {2}; version {3}; task {4}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $version, $taskName)
+$notBefore = [DateTimeOffset]::UtcNow.AddSeconds(-1)
+$mutex = $null
+$instanceEvent = $null
+$taskRegistered = $false
+$allowedK = @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')
+$allowedW = @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing', 'webView2StartFailed')
+$allowedU = @('mutexUnavailable', 'instanceRejected')
+$runsToScore = @{}
+
+try {
+    [void](New-Item -ItemType Directory -Path $tmp -Force)
+
+    # --- 1. Package and the stand-in app ---
+    $found = New-Found
+    $pkgDir = Join-Path $tmp 'pkg'
+    $pkg = Invoke-ToolScript (Join-Path $PSScriptRoot 'package.ps1') @('-Version', $version, '-OutDir', $pkgDir)
+    [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'package-output.txt'), [string[]]$pkg.Output, $utf8)
+    $zip = Join-Path $pkgDir "MediaStation-$version-win-x64.zip"
+    if ($pkg.ExitCode -ne 0) { $found.Add("package.ps1 exit $($pkg.ExitCode)") }
+    elseif (-not (Test-Path -LiteralPath $zip)) { $found.Add("no zip at $zip") }
+    else {
+        $productVersion = (Get-Item -LiteralPath (Join-Path $pkgDir "publish-$version\MediaStation.exe")).VersionInfo.ProductVersion
+        if ($productVersion -cne $version) { $found.Add("ProductVersion '$productVersion', expected '$version'") }
+    }
+    $standinProject = Join-Path $PSScriptRoot 'sdl-app-standin\sdl-app-standin.csproj'
+    $build = @(& dotnet build $standinProject -c Release -o $standinDir 2>&1 | ForEach-Object { [string]$_ })
+    $buildExit = $LASTEXITCODE
+    [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'standin-build-output.txt'), [string[]]$build, $utf8)
+    if ($buildExit -ne 0 -or -not (Test-Path -LiteralPath $standinExe)) { $found.Add("the stand-in app did not build (exit $buildExit)") }
+    Complete-Step -Name '1 package' -Found $found -Detail $zip
+    if ($found.Count -gt 0) { throw 'no package or no stand-in, the next steps cannot run' }
+
+    # --- 2. Install into the data root of the check ---
+    $found = New-Found
+    $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
+    [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'install-output.txt'), [string[]]$install.Output, $utf8)
+    $taskRegistered = $null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)
+    if ($install.ExitCode -ne 0) { $found.Add("install.ps1 exit $($install.ExitCode)") }
+    if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) { $found.Add("no $exePath") }
+    foreach ($name in $DataFolders) {
+        if (-not (Test-Path -LiteralPath (Join-Path $dataRoot $name) -PathType Container)) { $found.Add("no $name\ in the data root $dataRoot") }
+        if (Test-Path -LiteralPath (Join-Path $versionDir $name)) { $found.Add("$name\ is inside the version folder") }
+        if ($userFoldersAbsent -contains $name -and (Test-Path -LiteralPath (Join-Path $userDataRoot $name))) { $found.Add("$name\ was created in the data of the user") }
+    }
+    foreach ($problem in (Get-InstallJsonProblems -Path (Join-Path $installRoot 'install.json') -DataRoot $dataRoot -TaskName $taskName)) { $found.Add($problem) }
+    if (-not $taskRegistered) { $found.Add("the task $taskName is not registered") }
+    else { foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePath -VersionDir $versionDir -User $user)) { $found.Add($problem) } }
+    Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = $NativeAppId; category = 'video'; title = 'Supervise check'; icon = 'supervise-check.png'; exe = $standinExe; args = @() })
+    Set-CheckContext -LogsDir $checkLogsDir
+    Complete-Step -Name '2 install' -Found $found -Detail $versionDir
+    if ($found.Count -gt 0 -and -not $taskRegistered) { throw 'the task is not registered, the runs cannot start' }
+
+    # --- 3. Run K: kill the child three times ---
+    $found = New-Found
+    $markK = [DateTimeOffset]::UtcNow.AddSeconds(-1)
+    Start-TestTask
+    $pair = $null
+    if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child' -Condition { $script:pair = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pair.Supervisor -and $null -ne $script:pair.Child })) {
+        $found.Add('no supervisor with a child of the version folder within 60 s')
+    }
+    else {
+        $sPid = [int]$pair.Supervisor.ProcessId
+        $currentPid = [int]$pair.Child.ProcessId
+        Note "supervisor pid $sPid, child pid $currentPid"
+        if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the first child' -Condition { @(Get-ChildEntries -ChildPid $currentPid -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the first child within 60 s') }
+        Send-ShellTileKey -App (Get-Process -Id $currentPid) -Vk 0x0D -Name 'OK (start the stand-in)'
+        if (-not (Wait-For -Seconds 30 -What 'appWindowAttached of the stand-in' -Condition { @(Get-ChildEntries -ChildPid $currentPid -Msg 'appWindowAttached').Count -ge 1 })) { $found.Add('no appWindowAttached of the stand-in within 30 s of OK') }
+        else {
+            $attached = @(Get-ChildEntries -ChildPid $currentPid -Msg 'appWindowAttached')[0]
+            $script:samplerS = $sPid
+            $script:samplerP = [int]$attached.data.rootPid
+            Note "stand-in window $($attached.data.hwnd), root pid $($attached.data.rootPid)"
+            $measure = New-Object System.Collections.Generic.List[string]
+            for ($n = 1; $n -le 3; $n++) {
+                Stop-Process -Id $currentPid -Force
+                Note "killed the child $currentPid (kill $n)"
+                if (-not (Wait-Sampled -Seconds 30 -What "supervisorChildExited $n" -Condition { @(Get-SEntries -SupervisorPid $sPid -Msg 'supervisorChildExited').Count -ge $n })) { $found.Add("no supervisorChildExited #$n within 30 s of the kill"); break }
+                if (-not (Wait-Sampled -Seconds 60 -What "superviseChildStarted $($n + 1)" -Condition { @(Get-SEntries -SupervisorPid $sPid -Msg 'superviseChildStarted').Count -ge $n + 1 })) { $found.Add("no new child after kill $n within 60 s"); break }
+                $currentPid = [int]@(Get-SEntries -SupervisorPid $sPid -Msg 'superviseChildStarted')[-1].data.pid
+                $pidNow = $currentPid
+                if (-not (Wait-Sampled -Seconds 60 -What "snapshotPublished of child $($n + 1)" -Condition { @(Get-ChildEntries -ChildPid $pidNow -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add("no snapshotPublished of child $($n + 1) within 60 s") }
+                if (-not (Wait-Sampled -Seconds 30 -What "appWindowAttached of child $($n + 1)" -Condition { @(Get-ChildEntries -ChildPid $pidNow -Msg 'appWindowAttached').Count -ge 1 })) { $found.Add("no appWindowAttached (adoption) of child $($n + 1) within 30 s") }
+                Start-Sleep -Milliseconds 500
+                $front = Get-ForegroundPid
+                $who = if ($front -eq $currentPid) { 'child' } elseif ($front -eq $script:samplerP) { 'stand-in' } else { "other pid $front" }
+                $measure.Add("restart ${n}: the window on top belongs to the $who")
+            }
+            foreach ($line in $measure) { Note "MEASURED $line" }
+            $remarks.Add('Window on top after each restart (measured, not a gate): ' + ($measure -join '; '))
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '3 window on top'; status = 'measured'; detail = @($measure) })
+            # The sampler stops before the window is closed: the product may stop the stand-in on a normal exit.
+            $script:samplerS = 0
+            Close-ShellWindow -ChildPid $currentPid
+            if (-not (Wait-For -Seconds 60 -What 'the supervisor ends after the child closed' -Condition { $null -eq (Get-Process -Id $sPid -ErrorAction SilentlyContinue) })) { $found.Add('the supervisor did not end within 60 s of the last child closing') }
+            $startsAtEnd = @(Get-SEntries -SupervisorPid $sPid -Msg 'superviseChildStarted').Count
+            Start-Sleep -Seconds 10
+            if (@(Get-SEntries -SupervisorPid $sPid -Msg 'superviseChildStarted').Count -ne $startsAtEnd -or @(Get-MediaStationProcessesUnder -Folder $versionDir).Count -ne 0) { $found.Add('something started or still runs 10 s after the intended end') }
+            foreach ($problem in (Get-SamplingProblems -Samples @($script:samples.ToArray()))) { $found.Add($problem) }
+            [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'samples-K.jsonl'), [string[]]@($script:samples | ForEach-Object { $_ | ConvertTo-Json -Compress }), $utf8)
+            Note "samples: $($script:samples.Count)"
+        }
+        $result = Wait-TaskDone -Since $markK -Seconds 30
+        if ($null -eq $result -or $result -ne 0) { $found.Add("LastTaskResult $result, expected 0") }
+        $runK = Get-RunOf -SupervisorPid $sPid
+        if ($null -eq $runK) { $found.Add('the log of the check has no run of this supervisor') }
+        else {
+            $runsToScore['K'] = $runK
+            foreach ($problem in (Get-RestartRunProblems -Run $runK -Version $version -NotBefore $notBefore -AppId $NativeAppId -MaxDelayMs $MaxDelayMs)) { $found.Add($problem) }
+        }
+    }
+    Complete-Step -Name '3 run K (kill and restart)' -Found $found
+    [void](Stop-AllOfCheck)
+
+    # --- 4. Run W: the shell cannot start ---
+    $found = New-Found
+    $webView2 = Join-Path $dataRoot 'webview2'
+    $dialogOwners = New-Object System.Collections.Generic.List[int]
+    try {
+        if (Test-Path -LiteralPath $webView2) { Remove-Item -LiteralPath $webView2 -Recurse -Force }
+        [System.IO.File]::WriteAllBytes($webView2, [byte[]]@())
+    }
+    catch { $found.Add("could not make $webView2 an empty file: $($_.Exception.Message)") }
+    if ($found.Count -eq 0) {
+        $markW = [DateTimeOffset]::UtcNow.AddSeconds(-1)
+        Start-TestTask
+        $sPidW = 0
+        if (-not (Wait-For -Seconds 60 -What 'the start entry of the supervisor (run W)' -Condition { $script:sPidW = Get-SupervisorPidSince -Since $markW; $script:sPidW -gt 0 })) { $found.Add('no start entry of a supervisor within 60 s') }
+        else {
+            $removed = $false
+            $sampleDialogs = {
+                foreach ($owner in (Get-DialogOwnerPids)) { $dialogOwners.Add($owner) }
+                if (-not $removed -and @(Get-SEntries -SupervisorPid $sPidW -Msg 'supervisorChildExited').Count -ge 2) {
+                    # Inside the 2 s backoff after the second failure: the next child can create the folder.
+                    Remove-Item -LiteralPath $webView2 -Force
+                    $script:removed = $true
+                    Note 'removed the webview2 file after the second supervisorChildExited'
+                }
+                return (@(Get-ChildEntries -ChildPid ([int]@(Get-SEntries -SupervisorPid $sPidW -Msg 'superviseChildStarted')[-1].data.pid) -Msg 'snapshotPublished').Count -ge 1)
+            }
+            if (-not (Wait-For -Seconds 120 -What 'the first working child of run W' -Condition $sampleDialogs)) { $found.Add('no child showed the home screen within 120 s of the start') }
+            Close-ShellWindow -ChildPid ([int]@(Get-SEntries -SupervisorPid $sPidW -Msg 'superviseChildStarted')[-1].data.pid)
+            if (-not (Wait-SupervisorEnded -SupervisorPid $sPidW -Seconds 60)) { $found.Add('the supervisor did not end within 60 s of the child closing') }
+            $result = Wait-TaskDone -Since $markW -Seconds 30
+            if ($null -eq $result -or $result -ne 0) { $found.Add("LastTaskResult $result, expected 0") }
+            $runW = Get-RunOf -SupervisorPid $sPidW
+            if ($null -eq $runW) { $found.Add('the log of the check has no run of this supervisor') }
+            else {
+                $runsToScore['W'] = $runW
+                foreach ($problem in (Get-ShellFailureRunProblems -Run $runW -Version $version -NotBefore $notBefore -MaxDelayMs $MaxDelayMs)) { $found.Add($problem) }
+                foreach ($problem in (Get-DialogProblems -DialogOwners @($dialogOwners.ToArray()) -ChildPids @($runW.Children | ForEach-Object { $_.Pid }))) { $found.Add($problem) }
+            }
+        }
+    }
+    if (Test-Path -LiteralPath $webView2 -PathType Leaf) { Remove-Item -LiteralPath $webView2 -Force -ErrorAction SilentlyContinue }
+    Complete-Step -Name '4 run W (shell start fails, no dialog)' -Found $found
+    [void](Stop-AllOfCheck)
+
+    # --- 5. Run U: the instance mutex is not available ---
+    $found = New-Found
+    $instanceEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, $MutexName)
+    $markU = [DateTimeOffset]::UtcNow.AddSeconds(-1)
+    Start-TestTask
+    $sPidU = 0
+    if (-not (Wait-For -Seconds 60 -What 'the start entry of the supervisor (run U)' -Condition { $script:sPidU = Get-SupervisorPidSince -Since $markU; $script:sPidU -gt 0 })) { $found.Add('no start entry of a supervisor within 60 s') }
+    else {
+        if (-not (Wait-SupervisorEnded -SupervisorPid $sPidU -Seconds 60)) { $found.Add('the supervisor did not end within 60 s of the rejected child') }
+        $result = Wait-TaskDone -Since $markU -Seconds 30
+        if ($null -eq $result -or $result -ne 3) { $found.Add("LastTaskResult $result, expected 3") }
+        Start-Sleep -Seconds 3
+        $runU = Get-RunOf -SupervisorPid $sPidU
+        if ($null -eq $runU) { $found.Add('the log of the check has no run of this supervisor') }
+        else {
+            $runsToScore['U'] = $runU
+            foreach ($problem in (Get-RejectedRunProblems -Run $runU -Version $version -NotBefore $notBefore)) { $found.Add($problem) }
+        }
+    }
+    $instanceEvent.Dispose()
+    $instanceEvent = $null
+    Complete-Step -Name '5 run U (instance mutex unavailable)' -Found $found
+    [void](Stop-AllOfCheck)
+
+    # --- 6. Run I: install.json invalid ---
+    $found = New-Found
+    $installJson = Join-Path $installRoot 'install.json'
+    [System.IO.File]::WriteAllText($installJson, '{"schemaVersion":2}', $utf8)
+    $sizesBefore = Get-LogSizes
+    $markI = [DateTimeOffset]::UtcNow.AddSeconds(-1)
+    Start-TestTask
+    $result = Wait-TaskDone -Since $markI -Seconds 45
+    if ($null -eq $result -or $result -ne 10) { $found.Add("LastTaskResult $result, expected 10 (InstallInvalid)") }
+    Start-Sleep -Seconds 2
+    foreach ($problem in (Get-LogGrowthProblems -Before $sizesBefore -After (Get-LogSizes))) { $found.Add("the log of the check: $problem") }
+    if (@(Get-ProcessesUnder -Folder $tmp).Count -ne 0) { $found.Add('a process of the check runs although install.json is invalid') }
+    $repair = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
+    if ($repair.ExitCode -ne 0) { $found.Add("the repairing install.ps1 exit $($repair.ExitCode)") }
+    foreach ($problem in (Get-InstallJsonProblems -Path $installJson -DataRoot $dataRoot -TaskName $taskName)) { $found.Add("after the repair: $problem") }
+    Complete-Step -Name '6 run I (install.json invalid)' -Found $found
+
+    # --- 7. Warnings of the runs ---
+    $found = New-Found
+    foreach ($entry in @(@('K', $allowedK), @('W', $allowedW), @('U', $allowedU))) {
+        if (-not $runsToScore.ContainsKey($entry[0])) { continue }
+        foreach ($problem in (Get-LevelProblems -Run $runsToScore[$entry[0]] -Allowed $entry[1])) { $found.Add("run $($entry[0]): $problem") }
+    }
+    Complete-Step -Name '7 warnings' -Found $found
+
+    # --- 8. Netflix: the browser of a copied profile is adopted after a restart ---
+    $found = New-Found
+    if (-not $Netflix) {
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '8 netflix'; status = 'notApplicable'; reason = 'not requested (-Netflix)' })
+        Note '8 netflix: notApplicable (not requested)'
+    }
+    elseif ($netflixReasons.Count -gt 0) {
+        $reason = $netflixReasons -join '; '
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '8 netflix'; status = 'notApplicable'; reason = $reason })
+        Note "8 netflix: notApplicable ($reason)"
+        $remarks.Add("Step 8 (Netflix) not applicable: $reason")
+    }
+    else {
+        $naReason = ''
+        try {
+            Copy-NetflixProfile -Source (Join-Path $userDataRoot 'profiles\netflix') -Destination (Join-Path $dataRoot "profiles\$NetflixAppId")
+            Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'web'; id = $NetflixAppId; category = 'video'; title = 'Supervise check Netflix'; icon = 'supervise-check-netflix.png'; service = 'netflix'; browser = 'edge'; cdpPort = $NetflixPort })
+        }
+        catch { $naReason = "the profile could not be copied: $($_.Exception.Message)" }
+        if ($naReason.Length -eq 0) {
+            $markN = [DateTimeOffset]::UtcNow.AddSeconds(-1)
+            Start-TestTask
+            $pairN = $null
+            if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child (Netflix)' -Condition { $script:pairN = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pairN.Supervisor -and $null -ne $script:pairN.Child })) { $found.Add('no supervisor with a child within 60 s') }
+            else {
+                $sPidN = [int]$pairN.Supervisor.ProcessId
+                $c1 = [int]$pairN.Child.ProcessId
+                if (-not (Wait-For -Seconds 60 -What 'snapshotPublished (Netflix)' -Condition { @(Get-ChildEntries -ChildPid $c1 -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the first child within 60 s') }
+                Send-ShellTileKey -App (Get-Process -Id $c1) -Vk 0x0D -Name 'OK (open the Netflix tile)'
+                if (-not (Wait-For -Seconds 60 -What 'pageHello of the Netflix page' -Condition { @(Get-ChildEntries -ChildPid $c1 -Msg 'pageHello').Count -ge 1 })) {
+                    $naReason = 'no pageHello within 60 s of OK (login, a limit screen or the page did not load); nothing was done on the page'
+                }
+                elseif (@(Get-ChildEntries -ChildPid $c1 -Msg 'pageScreen' | Where-Object { [string]$_.data.name -ceq 'limit' }).Count -gt 0) {
+                    $naReason = 'Netflix shows its screen limit; the check did not touch the page'
+                }
+                else {
+                    $first = @(Get-ChildEntries -ChildPid $c1 -Msg 'appWindowAttached' | Where-Object { [string]$_.data.appId -ceq $NetflixAppId }) | Select-Object -First 1
+                    if ($null -eq $first) { $found.Add('no appWindowAttached of the Netflix tile in the first child') }
+                    else {
+                        Stop-Process -Id $c1 -Force
+                        Note "killed the child $c1 (Netflix)"
+                        if (-not (Wait-For -Seconds 90 -What 'a new child (Netflix)' -Condition { @(Get-SEntries -SupervisorPid $sPidN -Msg 'superviseChildStarted').Count -ge 2 })) { $found.Add('no new child within 90 s of the kill') }
+                        else {
+                            $c2 = [int]@(Get-SEntries -SupervisorPid $sPidN -Msg 'superviseChildStarted')[-1].data.pid
+                            if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the new child' -Condition { @(Get-ChildEntries -ChildPid $c2 -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the new child within 60 s') }
+                            if (-not (Wait-For -Seconds 60 -What 'pageSessionReady of the new child' -Condition { @(Get-ChildEntries -ChildPid $c2 -Msg 'pageSessionReady').Count -ge 1 })) { $found.Add('no pageSessionReady of the new child within 60 s (the adopted page did not answer)') }
+                            # `probeExisting` and `adoptionProbed` are logged by tasks of the probe, so they can lag behind `pageSessionReady`: wait for them before the entries are read once.
+                            [void](Wait-For -Seconds 15 -What 'appAdopted, probeExisting and adoptionProbed of the new child' -Condition { @(Get-ChildEntries -ChildPid $c2 | Where-Object { $_.msg -ceq 'appAdopted' -or $_.msg -ceq 'probeExisting' -or $_.msg -ceq 'adoptionProbed' }).Count -ge 3 })
+                            # The browser host logs a restart's adoption as `appAdopted`, not as `appWindowAttached` with `adopted: true` (the native host's entry).
+                            foreach ($problem in (Get-BrowserAdoptionProblems -First $first -Entries @(Get-ChildEntries -ChildPid $c2) -AppId $NetflixAppId)) { $found.Add($problem) }
+                            $roots = @(Get-ProcessesUnder -Folder $dataRoot | Where-Object { [string]$_.Name -ieq 'msedge.exe' -and ([string]$_.CommandLine) -notmatch '--type=' })
+                            if ($roots.Count -ne 1) { $found.Add("$($roots.Count) browser roots on the copied profile, expected 1") }
+                            Close-ShellWindow -ChildPid $c2
+                            if (-not (Wait-SupervisorEnded -SupervisorPid $sPidN -Seconds 60)) { $found.Add('the supervisor did not end within 60 s of the child closing') }
+                        }
+                    }
+                }
+            }
+            [void](Stop-AllOfCheck)
+        }
+        if ($naReason.Length -gt 0 -and $found.Count -eq 0) {
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '8 netflix'; status = 'notApplicable'; reason = $naReason })
+            Note "8 netflix: notApplicable ($naReason)"
+            $remarks.Add("Step 8 (Netflix) not applicable: $naReason")
+        }
+        else { Complete-Step -Name '8 netflix' -Found $found }
+    }
+
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'moonlight and windows restart'; status = 'notApplicable'; reason = "a real Moonlight after a restart and the restart of Windows go to the user's batch acceptance on UM760" })
+    $remarks.Add("A real Moonlight after a restart and the restart of Windows: not applicable here; they go to the user's batch acceptance on UM760")
+}
+catch {
+    $failures.Add('run aborted: ' + $_.Exception.Message)
+}
+finally {
+    # --- 9. Clean up: only what this run created ---
+    $stepFound = New-Found
+    if ($null -ne $instanceEvent) { $instanceEvent.Dispose() }
+    if ($null -ne $mutex) { try { $mutex.ReleaseMutex() } catch { } ; $mutex.Dispose() }
+    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+        try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
+    }
+    if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
+    # The pids the data root of the check saw and its log, before that folder is removed.
+    $checkPids = @(Get-StartPids -LogsDir $checkLogsDir)
+    try { if (Test-Path -LiteralPath $checkLogsDir) { Copy-Item -LiteralPath $checkLogsDir -Destination (Join-Path $evidenceDir 'check-data-logs') -Recurse -Force } } catch { Note "the log of the check could not be copied: $($_.Exception.Message)" }
+    for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
+        try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
+    }
+    if (Test-Path -LiteralPath $tmp) {
+        Note "the temporary folder $tmp could not be removed"
+        # With -Netflix it holds a copy of the Netflix profile of the user (sign-in cookies): say so loudly, so that the folder is deleted by hand.
+        $remarks.Add("The temporary folder $tmp could not be removed; it may hold a copy of the Netflix profile (sign-in data): delete it")
+    }
+    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { $stepFound.Add('the test task is still registered') }
+    try { foreach ($problem in (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $checkPids)) { $stepFound.Add($problem) } }
+    catch { $stepFound.Add("the log of the user could not be read after the run: $($_.Exception.Message)") }
+    foreach ($name in $userFoldersAbsent) { if (Test-Path -LiteralPath (Join-Path $userDataRoot $name)) { $stepFound.Add("$name\ appeared in the data of the user") } }
+    try {
+        if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder changed during the run') }
+    }
+    catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
+    if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
+    Complete-Step -Name '9 cleanup' -Found $stepFound
+}
+
+Write-Host ''
+Write-Host ('Evidence: ' + $evidenceDir)
+foreach ($remark in $remarks) { Write-Host ('REMARK: ' + $remark) -ForegroundColor Yellow }
+if ($failures.Count -gt 0) {
+    Write-Host ('VERDICT FAIL ({0} problems)' -f $failures.Count) -ForegroundColor Red
+    $failures | ForEach-Object { Write-Host ('  - ' + $_) }
+    exit 1
+}
+Write-Host 'VERDICT PASS: after each kill the supervisor restarts the child with a rising backoff, the child shows the home screen and adopts the running app (same window, same process); a shell that cannot start never shows a dialog under the supervisor; exit 3 and an invalid install.json are not restarted; nothing reached the log, the folders or the config of the user.' -ForegroundColor Green
+exit 0

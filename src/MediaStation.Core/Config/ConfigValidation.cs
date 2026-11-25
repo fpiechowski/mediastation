@@ -219,9 +219,6 @@ public static class ConfigValidation
     private static readonly Regex VirtualKey = new(@"^0x[0-9A-Fa-f]{2}\z", RegexOptions.CultureInvariant);
     private static readonly Regex GitHubRepo = new(@"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant);
 
-    // A drive path (`C:\x`, `C:/x`) or a UNC path (`\\server\share`). Core does not use System.IO.Path (AD-3), so `moonlightExe` is checked by shape.
-    private static readonly Regex FullyQualifiedWindowsPath = new(@"^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/])", RegexOptions.CultureInvariant);
-
     // Core nie używa System.IO.Path (AD-3), więc lista znaków niedozwolonych w nazwie pliku Windows jest jawna.
     private static readonly char[] InvalidIconChars =
         [.. "/\\:*?\"<>|", .. Enumerable.Range(0, 32).Select(static c => (char)c)];
@@ -602,7 +599,7 @@ public static class ConfigValidation
             {
                 errors.Add(moonlightExePath, "moonlightExe nie może być pusty");
             }
-            else if (!FullyQualifiedWindowsPath.IsMatch(moonlightExe))
+            else if (!WindowsPaths.IsFullyQualified(moonlightExe))
             {
                 errors.Add(moonlightExePath, "moonlightExe musi być pełną ścieżką do Moonlight.exe");
             }

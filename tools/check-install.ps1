@@ -1,36 +1,44 @@
 <#
 .SYNOPSIS
-    Ticket 11.1 check (AD-2, AD-13, AD-17): package -> tools/install.ps1 -> "at logon" task -> `--supervise` -> the child shows the home screen.
+    Tickets 11.1 and 11.2 check (AD-2, AD-13, AD-17): package -> tools/install.ps1 -DataRoot -> "at logon" task -> `--supervise` -> the child shows the home screen,
+    all inside a data root of the check's own.
 
 .DESCRIPTION
     Windows PowerShell 5.1 or PowerShell 7, no elevation. The live run installs a package of its own into a temporary folder with
-    a test task, so it never touches the install of the user. Steps (each one writes a record to steps.jsonl):
+    a test task and a data root of its own (`<tmp>\data`, from `install.json`, AD-17), so it never touches the install or the data of
+    the user. Steps (each one writes a record to steps.jsonl):
       0. Preflight: foreground.lock free (`Wait-ForegroundLock`), the instance mutex `Local\MediaStation.SingleInstance` free,
          and no MediaStation.exe running from outside the temporary folder; otherwise `VERDICT could not run: <reason>` (exit 2)
-         before anything is built, and nothing is stopped. The hash of the files of the user's `config\` is taken.
+         before anything is built, and nothing is stopped. The hash of the files of the user's `config\` is taken, and which of
+         `config data profiles logs` the user's data root lacks (they must still be missing at the end).
       1. `tools/package.ps1 -Version 0.0.0-check.<ts>`: the zip exists, its MediaStation.exe has that ProductVersion.
-      2. `tools/install.ps1 -Package <zip> -InstallRoot <tmp>\install -TaskName MediaStation-Check-<unique>`: exit 0,
-         <tmp>\install\<version>\MediaStation.exe; config\ data\ profiles\ logs\ in the data root `%LOCALAPPDATA%\MediaStation`
-         (AD-17) and none of them in the version folder or the install root; the task (only that one is read) has exactly one
+      2. `tools/install.ps1 -Package <zip> -InstallRoot <tmp>\install -DataRoot <tmp>\data -TaskName MediaStation-Check-<unique>`:
+         exit 0, <tmp>\install\<version>\MediaStation.exe; `<tmp>\install\install.json` with `dataRoot` = `<tmp>\data`;
+         config\ data\ profiles\ logs\ in `<tmp>\data` (AD-17) and none of them in the version folder, the install root or the
+         data of the user; the check writes its own `<tmp>\data\config` (one native tile whose exe does not exist, no tile of the
+         user's apps.json); the task (only that one is read) has exactly one
          at-logon trigger of the current user, one action <version>\MediaStation.exe with the argument `--supervise` and the
          version folder as working directory, an interactive limited principal, no time limit and priority 4.
-      3. Second install of the same version: exit 0, "already installed", the exe keeps its (back-dated) timestamp.
+      3. Second install of the same version (same -DataRoot): exit 0, "already installed", the exe keeps its (back-dated) timestamp,
+         install.json still correct.
       4. Run A: Start-ScheduledTask. The supervisor S (`--supervise`) and one child C from the same folder with
-         `Win32_Process.ParentProcessId` = S, no other child of S and no WebView2Loader.dll in S; the log (from the start of the
+         `Win32_Process.ParentProcessId` = S, no other child of S and no WebView2Loader.dll in S; the log of `<tmp>\data\logs` (from the start of the
          check) has S's `start` (`args` = ["--supervise"], the package version), C's `start` (no args, same version) and
-         C's `snapshotPublished` (the home screen), no `instanceRejected`. The main window of C is closed: both stop with 0 and
-         the task result is 0.
+         C's `snapshotPublished` (the home screen), no `instanceRejected`, no `supervisorChildExited` (the run ends on purpose) and
+         one `superviseChildStarted`. The main window of C is closed: both stop with 0 and the task result is 0.
       5. Run B: the check holds the instance mutex itself, then starts the task: S starts and starts C anyway (no mutex in
          S), C logs `instanceRejected` and exits 3, S passes 3 on, the task result is 3.
       6. Run C: S is killed after C showed the home screen: C is still the only process of the folder and nothing
          new starts for 10 s.
-      7. `finally`: the mutex is released, the test task is unregistered, the processes whose exe is in the temporary folder
-         (and their children) are killed, the folder is removed, and the hash of `config\` is compared with step 0.
+      7. `finally`: the mutex is released, the test task is unregistered, the processes of the temporary folder (exe under it,
+         or a browser with a --user-data-dir under it, and their children) are killed, the folder is removed, the user's log
+         has no `start` entry of any pid the check's data root saw since the check began, the user's folders that were missing
+         are still missing, and the hash of `config\` is compared with step 0.
     The restart of Windows (Done when 1 of the epic) is not applicable here: the real restart goes to the user's batch acceptance
     on UM760. The verdict says so.
 
     Evidence goes to `%LOCALAPPDATA%\MediaStation\logs\install-evidence-<ts>`: `steps.jsonl` and the log slices of S and C.
-    The child writes to the real log of the data root, as a normal start does.
+    The child writes to the log of `<tmp>\data`, not to the log of the user (step 7 asserts it).
 
     -SelfTest needs no app, task or log: the scoring functions run on `tools/fixtures/check-install.fixture.jsonl` and short
     mutations of it (one problem each), the preflight on artificial process lists, the process and task scoring on artificial
@@ -46,7 +54,7 @@
     How long to wait for foreground.lock (default 30).
 
 .PARAMETER LogsDir
-    The log folder of the data root; the child writes there.
+    The log folder of the user's data root: the evidence goes there and step 7 asserts that the check wrote nothing to it.
 
 .PARAMETER EvidenceDir
     Evidence folder (default: <LogsDir>\install-evidence-<ts>).
@@ -70,42 +78,11 @@ Set-ChecksPSModulePath
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $MutexName = 'Local\MediaStation.SingleInstance'
 $DataFolders = @('config', 'data', 'profiles', 'logs')
-$psExe = (Get-Process -Id $PID).Path
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
 function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow; exit 2 }
 
 # --- Scoring: pure functions, shared by the live run and -SelfTest ---
-
-function ConvertTo-UtcOffset {
-    param([object]$Value)
-    if ($Value -is [DateTime]) { return ([DateTimeOffset]$Value).ToUniversalTime() }
-    return [DateTimeOffset]::Parse([string]$Value, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal).ToUniversalTime()
-}
-
-function Test-PathUnder {
-    # Case-insensitive prefix test on a folder boundary; a path that cannot be read is under nothing.
-    param([string]$Path, [string]$Folder)
-    if ([string]::IsNullOrEmpty($Path) -or [string]::IsNullOrEmpty($Folder)) { return $false }
-    return $Path.StartsWith($Folder.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
-}
-
-function Get-PreflightReason {
-    # '' when it is safe to run: the mutex is free and every MediaStation.exe runs from under $TempRoot (an earlier run of this check).
-    param([bool]$MutexExists, [object[]]$Processes, [string]$TempRoot)
-    if ($MutexExists) { return 'the instance mutex Local\MediaStation.SingleInstance is held: another MediaStation instance runs' }
-    foreach ($process in @($Processes)) {
-        if (Test-PathUnder -Path $process.ExecutablePath -Folder $TempRoot) { continue }
-        if ([string]::IsNullOrEmpty($process.ExecutablePath)) { return "a MediaStation.exe runs and its path cannot be read (pid $($process.ProcessId))" }
-        return "MediaStation.exe already runs (pid $($process.ProcessId), $($process.ExecutablePath))"
-    }
-    return ''
-}
-
-function ConvertTo-Entries {
-    param([string[]]$Lines)
-    return @($Lines | Where-Object { $_.Trim().Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json })
-}
 
 function Get-SupervisedRunProblems {
     # S = the entries of the supervisor's run (start .. its own stop, the child's run nested in it), C = the child's run.
@@ -148,6 +125,10 @@ function Get-SupervisedRunProblems {
         if ($snapshots.Count -ne 0) { $problems.Add('child: snapshotPublished although the mutex was held') }
     }
 
+    # Ticket 11.2: these runs end on purpose (0 or 3), so the supervisor logs no failure and starts exactly one child.
+    $failed = @($SEntries | Where-Object { $_.msg -ceq 'supervisorChildExited' })
+    if ($failed.Count -ne 0) { $problems.Add("supervisor: $($failed.Count) supervisorChildExited entries, expected none") }
+
     $exited = @($SEntries | Where-Object { $_.msg -ceq 'superviseChildExited' })
     if ($exited.Count -ne 1) { $problems.Add("supervisor: $($exited.Count) superviseChildExited entries, expected 1") }
     elseif ([int]$exited[0].data.exitCode -ne $expectedExit) { $problems.Add("supervisor: superviseChildExited exitCode $($exited[0].data.exitCode), expected $expectedExit") }
@@ -161,91 +142,6 @@ function Get-SupervisedRunProblems {
     if ($sStops.Count -lt 2) { $problems.Add('supervisor: no stop entry of its own') }
     elseif ([int]$sStops[-1].data.exitCode -ne $expectedExit) { $problems.Add("supervisor: stop exitCode $($sStops[-1].data.exitCode), expected $expectedExit") }
     return $problems.ToArray()
-}
-
-function Get-ParentageProblems {
-    # S and C are Win32_Process-like objects: ProcessId, ParentProcessId, ExecutablePath, CommandLine.
-    param([object]$Supervisor, [object]$Child, [string]$VersionDir, [object[]]$ChildrenOfSupervisor)
-    $problems = New-Object System.Collections.Generic.List[string]
-    if (-not (Test-PathUnder -Path $Supervisor.ExecutablePath -Folder $VersionDir)) { $problems.Add('supervisor: the exe is not in the version folder') }
-    if (-not (Test-PathUnder -Path $Child.ExecutablePath -Folder $VersionDir)) { $problems.Add('child: the exe is not in the version folder') }
-    if ([int]$Child.ParentProcessId -ne [int]$Supervisor.ProcessId) { $problems.Add("child: ParentProcessId $($Child.ParentProcessId), expected the supervisor $($Supervisor.ProcessId)") }
-    if ([string]$Child.CommandLine -match '--supervise') { $problems.Add('child: the command line has --supervise') }
-    if (@($ChildrenOfSupervisor).Count -ne 1) { $problems.Add("supervisor: $(@($ChildrenOfSupervisor).Count) child processes, expected 1") }
-    return $problems.ToArray()
-}
-
-function Get-TaskProblems {
-    # Facts of the test task (see Get-TaskFacts): one at-logon trigger of the user, one `--supervise` action, the kiosk settings.
-    param([object]$Facts, [string]$ExePath, [string]$VersionDir, [string]$User)
-    $problems = New-Object System.Collections.Generic.List[string]
-    if (@($Facts.TriggerClasses).Count -ne 1 -or @($Facts.TriggerClasses)[0] -cne 'MSFT_TaskLogonTrigger') { $problems.Add("task: triggers [$(@($Facts.TriggerClasses) -join ',')], expected one MSFT_TaskLogonTrigger") }
-    elseif ([string]$Facts.TriggerUser -ine $User) { $problems.Add("task: the trigger is for '$($Facts.TriggerUser)', expected '$User'") }
-    if ([int]$Facts.ActionCount -ne 1) { $problems.Add("task: $($Facts.ActionCount) actions, expected 1") }
-    else {
-        if (([string]$Facts.Execute).Trim('"') -ine $ExePath) { $problems.Add("task: action runs '$($Facts.Execute)', expected '$ExePath'") }
-        if ([string]$Facts.Arguments -cne '--supervise') { $problems.Add("task: action arguments '$($Facts.Arguments)', expected exactly --supervise") }
-        if (([string]$Facts.WorkingDirectory).Trim('"').TrimEnd('\') -ine $VersionDir.TrimEnd('\')) { $problems.Add("task: working directory '$($Facts.WorkingDirectory)', expected '$VersionDir'") }
-    }
-    if ([string]$Facts.LogonType -cne 'Interactive') { $problems.Add("task: logon type '$($Facts.LogonType)', expected Interactive") }
-    if ([string]$Facts.RunLevel -cne 'Limited') { $problems.Add("task: run level '$($Facts.RunLevel)', expected Limited") }
-    if ([string]$Facts.TimeLimit -cne 'PT0S') { $problems.Add("task: execution time limit '$($Facts.TimeLimit)', expected PT0S (none)") }
-    if ([int]$Facts.Priority -ne 4) { $problems.Add("task: priority $($Facts.Priority), expected 4") }
-    if ([string]$Facts.MultipleInstances -cne 'IgnoreNew') { $problems.Add("task: multiple instances '$($Facts.MultipleInstances)', expected IgnoreNew") }
-    return $problems.ToArray()
-}
-
-function Get-TaskFacts {
-    # Reads only the task of that exact name.
-    param([string]$TaskName)
-    $task = Get-ScheduledTask -TaskName $TaskName
-    $triggers = @($task.Triggers)
-    $actions = @($task.Actions)
-    return [pscustomobject]@{
-        TriggerClasses = @($triggers | ForEach-Object { $_.CimClass.CimClassName })
-        TriggerUser = if ($triggers.Count -gt 0) { [string]$triggers[0].UserId } else { '' }
-        ActionCount = $actions.Count
-        Execute = if ($actions.Count -gt 0) { [string]$actions[0].Execute } else { '' }
-        Arguments = if ($actions.Count -gt 0) { [string]$actions[0].Arguments } else { '' }
-        WorkingDirectory = if ($actions.Count -gt 0) { [string]$actions[0].WorkingDirectory } else { '' }
-        LogonType = [string]$task.Principal.LogonType
-        RunLevel = [string]$task.Principal.RunLevel
-        TimeLimit = [string]$task.Settings.ExecutionTimeLimit
-        Priority = [int]$task.Settings.Priority
-        MultipleInstances = [string]$task.Settings.MultipleInstances
-    }
-}
-
-function Get-FolderHash {
-    # One hash over the relative names and the bytes of every file under a folder; 'absent' when there is no folder or no file in it
-    # (install.ps1 may create an empty config\ on a machine that had none, and that is not a change of the user's files).
-    param([string]$Folder)
-    if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { return 'absent' }
-    if (@(Get-ChildItem -LiteralPath $Folder -Recurse -File).Count -eq 0) { return 'absent' }
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        $prefix = (Resolve-Path -LiteralPath $Folder).ProviderPath.TrimEnd('\') + '\'
-        foreach ($file in @(Get-ChildItem -LiteralPath $Folder -Recurse -File | Sort-Object FullName)) {
-            $nameBytes = $utf8.GetBytes($file.FullName.Substring($prefix.Length).ToLowerInvariant() + "`n")
-            [void]$sha.TransformBlock($nameBytes, 0, $nameBytes.Length, $null, 0)
-            $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
-            [void]$sha.TransformBlock($bytes, 0, $bytes.Length, $null, 0)
-        }
-        [void]$sha.TransformFinalBlock([byte[]]@(), 0, 0)
-        return ([System.BitConverter]::ToString($sha.Hash)).Replace('-', '')
-    }
-    finally { $sha.Dispose() }
-}
-
-function Invoke-ToolScript {
-    # Runs another tools script in a new process of the same edition; returns its exit code and its output lines.
-    param([string]$Script, [string[]]$ScriptArgs)
-    $result = & {
-        $ErrorActionPreference = 'Continue'
-        $lines = @(& $psExe -NoProfile -ExecutionPolicy Bypass -File $Script @ScriptArgs 2>&1 | ForEach-Object { "$_" })
-        [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $lines }
-    }
-    return $result
 }
 
 # --- Self-test ---
@@ -307,7 +203,7 @@ function Invoke-SelfTest {
     Assert-Case 'preflight: an exe elsewhere stops it' ((Get-PreflightReason -MutexExists $false -Processes @($elsewhere) -TempRoot 'C:\t') -like 'MediaStation.exe already runs*')
     Assert-Case 'preflight: an exe with no readable path stops it' ((Get-PreflightReason -MutexExists $false -Processes @([pscustomobject]@{ ProcessId = 7; ExecutablePath = $null }) -TempRoot 'C:\t') -like '*path cannot be read*')
     Assert-Case 'preflight: a held mutex stops it' ((Get-PreflightReason -MutexExists $true -Processes @() -TempRoot 'C:\t') -like '*mutex*')
-    Assert-Case 'path prefix needs a folder boundary' (-not (Test-PathUnder -Path 'C:\t2\a.exe' -Folder 'C:\t'))
+    Assert-Case 'path prefix needs a folder boundary' (-not (Test-PathUnderFolder -Path 'C:\t2\a.exe' -Folder 'C:\t'))
 
     $exe = 'C:\t\install\1.0.0\MediaStation.exe'
     $good = [pscustomobject]@{ TriggerClasses = @('MSFT_TaskLogonTrigger'); TriggerUser = 'PC\user'; ActionCount = 1; Execute = $exe; Arguments = '--supervise'; WorkingDirectory = $dir
@@ -319,6 +215,56 @@ function Invoke-SelfTest {
     Assert-One 'task: the default time limit' @(Get-TaskProblems $bad $exe $dir 'PC\user') 'time limit'
     $bad = $good.PSObject.Copy(); $bad.TriggerClasses = @('MSFT_TaskBootTrigger')
     Assert-One 'task: not an at-logon trigger' @(Get-TaskProblems $bad $exe $dir 'PC\user') 'triggers'
+
+    # A mutation of run A (ticket 11.2): a failure entry in a run that ends on purpose.
+    $failedLine = '{"ts":"2026-11-25T12:00:10.000Z","level":"warn","src":"supervise","msg":"supervisorChildExited","data":{"pid":5001,"exitCode":-1,"restartInMs":1000,"attempt":1}}'
+    Assert-One 'A with supervisorChildExited' (Score (@($aLines[0..2]) + @($failedLine) + @($aLines[3..($aLines.Count - 1)])) $aChild 'home') 'supervisorChildExited'
+
+    # The processes of a folder (ticket 11.2): exe under it, a browser with --user-data-dir under it, and descendants; nothing else.
+    function New-Proc { param([int]$Id, [int]$Parent, [string]$Exe, [string]$Cmd = '') return [pscustomobject]@{ ProcessId = $Id; ParentProcessId = $Parent; ExecutablePath = $Exe; CommandLine = $Cmd; Name = [System.IO.Path]::GetFileName($Exe) } }
+    $procs = @(
+        (New-Proc 1 4 'C:\t\a\MediaStation.exe' '"C:\t\a\MediaStation.exe" --supervise'),
+        (New-Proc 2 1 'C:\x\other.exe'),
+        (New-Proc 3 99 'C:\Program Files\Edge\msedge.exe' '"msedge.exe" --user-data-dir=C:\t\data\profiles\x --remote-debugging-port=9999'),
+        (New-Proc 4 3 'C:\Program Files\Edge\msedge.exe' '"msedge.exe" --type=renderer'),
+        (New-Proc 5 99 'C:\Program Files\Edge\msedge.exe' '"msedge.exe" --user-data-dir=C:\Users\me\AppData\Local\MediaStation\profiles\netflix'),
+        (New-Proc 6 1000 'C:\other\MediaStation.exe' '"C:\other\MediaStation.exe"'),
+        (New-Proc 7 99 'C:\t2\MediaStation.exe' '"C:\t2\MediaStation.exe"'))
+    $under = @(Get-ProcessesUnder -Folder 'C:\t' -Processes $procs | ForEach-Object { [int]$_.ProcessId } | Sort-Object)
+    Assert-Case 'processes under a folder: exe, browser profile and descendants only' (($under -join ',') -ceq '1,2,3,4') "got $($under -join ',')"
+    Assert-Case 'processes under a folder: an empty folder name selects nothing' (@(Get-ProcessesUnder -Folder '' -Processes $procs).Count -eq 0)
+
+    # install.json of a check install (AD-17).
+    $jsonDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Temp\ms-check-install-selftest-json-' + [guid]::NewGuid().ToString('N'))
+    try {
+        [void](New-Item -ItemType Directory -Path $jsonDir -Force)
+        $jsonPath = Join-Path $jsonDir 'install.json'
+        function Set-InstallJson { param([string]$Text) [System.IO.File]::WriteAllText($jsonPath, $Text, (New-Object System.Text.UTF8Encoding $false)) }
+        Set-InstallJson '{"schemaVersion":1,"dataRoot":"C:\\t\\data","taskName":"T"}'
+        Assert-Case 'install.json: a correct file' (@(Get-InstallJsonProblems -Path $jsonPath -DataRoot 'C:\t\data' -TaskName 'T').Count -eq 0)
+        Assert-One 'install.json: another dataRoot' @(Get-InstallJsonProblems -Path $jsonPath -DataRoot 'C:\u\data' -TaskName 'T') 'dataRoot'
+        Assert-One 'install.json: a dataRoot nobody asked for' @(Get-InstallJsonProblems -Path $jsonPath -DataRoot '' -TaskName 'T') 'although none was asked for'
+        Assert-One 'install.json: another taskName' @(Get-InstallJsonProblems -Path $jsonPath -DataRoot 'C:\t\data' -TaskName 'U') 'taskName'
+        Set-InstallJson '{"schemaVersion":1,"taskName":"T"}'
+        Assert-Case 'install.json: no dataRoot when none was asked for' (@(Get-InstallJsonProblems -Path $jsonPath -DataRoot '' -TaskName 'T').Count -eq 0)
+        Assert-One 'install.json: no dataRoot although one was asked for' @(Get-InstallJsonProblems -Path $jsonPath -DataRoot 'C:\t\data' -TaskName 'T') 'no dataRoot'
+        Set-InstallJson '{"schemaVersion":2,"taskName":"T"}'
+        Assert-One 'install.json: a wrong schemaVersion' @(Get-InstallJsonProblems -Path $jsonPath -DataRoot '' -TaskName 'T') 'schemaVersion'
+        Set-InstallJson 'not json'
+        Assert-One 'install.json: not JSON' @(Get-InstallJsonProblems -Path $jsonPath -DataRoot '' -TaskName 'T') 'not valid JSON'
+        Remove-Item -LiteralPath $jsonPath
+        Assert-One 'install.json: no file' @(Get-InstallJsonProblems -Path $jsonPath -DataRoot '' -TaskName 'T') 'no file'
+    }
+    finally { if (Test-Path -LiteralPath $jsonDir) { Remove-Item -LiteralPath $jsonDir -Recurse -Force -ErrorAction SilentlyContinue } }
+
+    # The user's log must hold no start entry of the check's processes (ticket 11.2).
+    $userLines = @(
+        '{"ts":"2026-11-25T12:00:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"1.0.0","pid":100,"args":[]}}',
+        '{"ts":"2026-11-25T12:00:01.000Z","level":"info","src":"shell","msg":"snapshotPublished","data":{"pid":200}}')
+    $since = [DateTimeOffset]::Parse('2026-11-25T11:00:00Z')
+    Assert-One 'user log: a start of a check pid' @(Get-UserLogStartProblems -Lines $userLines -Since $since -Pids @(100, 300)) 'pid 100'
+    Assert-Case 'user log: the pid of another process' (@(Get-UserLogStartProblems -Lines $userLines -Since $since -Pids @(200, 300)).Count -eq 0)
+    Assert-Case 'user log: a start older than the check' (@(Get-UserLogStartProblems -Lines $userLines -Since ([DateTimeOffset]::Parse('2026-11-25T13:00:00Z')) -Pids @(100)).Count -eq 0)
 
     # install.ps1 on bad packages: it must stop before it writes anything, so no install root appears and no task is reached.
     $work = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Temp\ms-check-install-selftest-' + [guid]::NewGuid().ToString('N'))
@@ -344,6 +290,9 @@ function Invoke-SelfTest {
         finally { $archive.Dispose() }
         $r = Invoke-ToolScript $installScript @('-Package', $noExe, '-InstallRoot', $root, '-TaskName', $taskName)
         Assert-Case 'install.ps1: a zip without MediaStation.exe exits 1, nothing written' ($r.ExitCode -eq 1 -and -not (Test-Path -LiteralPath $root)) "exit $($r.ExitCode)"
+        $dataRootArg = Join-Path $work 'data-root'
+        $r = Invoke-ToolScript $installScript @('-Package', $noExe, '-InstallRoot', $root, '-DataRoot', $dataRootArg, '-TaskName', $taskName)
+        Assert-Case 'install.ps1: a bad package with -DataRoot exits 1, no install root and no data root' ($r.ExitCode -eq 1 -and -not (Test-Path -LiteralPath $root) -and -not (Test-Path -LiteralPath $dataRootArg)) "exit $($r.ExitCode)"
     }
     finally { if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue } }
 
@@ -364,8 +313,11 @@ $unique = "$stamp-$PID"
 $localApp = [Environment]::GetFolderPath('LocalApplicationData')
 $tmp = Join-Path $localApp "Temp\ms-check-install-$unique"
 $taskName = "MediaStation-Check-$unique"
+$defaultTaskName = "$taskName-default"
 $version = "0.0.0-check.$stamp"
-$dataRoot = Join-Path $localApp 'MediaStation'
+$userDataRoot = Join-Path $localApp 'MediaStation'
+$dataRoot = Join-Path $tmp 'data'
+$checkLogsDir = Join-Path $dataRoot 'logs'
 $installRoot = Join-Path $tmp 'install'
 $versionDir = Join-Path $installRoot $version
 $exePath = Join-Path $versionDir 'MediaStation.exe'
@@ -384,51 +336,10 @@ function Complete-Step {
 
 function New-Found { return , (New-Object System.Collections.Generic.List[string]) }
 
-function Get-CheckProcesses {
-    # MediaStation.exe processes whose exe is under $Folder: only the check's own.
-    param([string]$Folder)
-    return @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'" | Where-Object { Test-PathUnder -Path $_.ExecutablePath -Folder $Folder })
-}
-
-function Find-Pair {
-    # The supervisor (`--supervise` in its command line) and its child, as Win32_Process objects, or $null for what is not there yet.
-    $all = Get-CheckProcesses -Folder $versionDir
-    $supervisor = @($all | Where-Object { ([string]$_.CommandLine) -match '--supervise' }) | Select-Object -First 1
-    $child = $null
-    if ($null -ne $supervisor) { $child = @($all | Where-Object { [int]$_.ParentProcessId -eq [int]$supervisor.ProcessId }) | Select-Object -First 1 }
-    return [pscustomobject]@{ Supervisor = $supervisor; Child = $child; All = $all }
-}
-
-function Get-SupervisorPidSince {
-    # The pid of the newest `start` entry with --supervise in args written since $Since, or 0. The log is read as the module does it:
-    # the two newest files, shared for reading, because the app keeps its log open.
-    param([DateTimeOffset]$Since)
-    $files = @(Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 2)
-    $found = 0
-    foreach ($file in $files) {
-        $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite')
-        try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-        foreach ($line in ($text -split "`n")) {
-            if (-not $line.Contains('"msg":"start"') -or -not $line.Contains('--supervise')) { continue }
-            try { $entry = $line | ConvertFrom-Json } catch { continue }
-            if ((ConvertTo-UtcOffset $entry.ts) -ge $Since) { $found = [int]$entry.data.pid }
-        }
-    }
-    return $found
-}
-
 function Save-RunSlices {
     param([string]$Name, [int]$SupervisorPid, [int]$ChildPid)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir "run-$Name-supervisor.jsonl"), [string[]]@(Get-RunEntries -ProcessId $SupervisorPid -ThroughOtherStarts -Raw), $utf8)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir "run-$Name-child.jsonl"), [string[]]@(Get-RunEntries -ProcessId $ChildPid -ThroughOtherStarts -Raw), $utf8)
-}
-
-function Stop-OwnProcesses {
-    # Only processes whose exe is in the check's own temporary folder, with their children.
-    if ([string]::IsNullOrEmpty($tmp)) { return }
-    foreach ($process in @(Get-CheckProcesses -Folder $tmp)) {
-        & { $ErrorActionPreference = 'Continue'; & taskkill.exe /PID $process.ProcessId /T /F 2>&1 | Out-Null }
-    }
 }
 
 function Close-Child {
@@ -462,10 +373,11 @@ if ($preflight) { Stop-CouldNotRun $preflight }
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $board = Get-CimInstance Win32_BaseBoard
 $system = Get-CimInstance Win32_ComputerSystem
-$configDir = Join-Path $dataRoot 'config'
+$configDir = Join-Path $userDataRoot 'config'
+$userFoldersAbsent = @($DataFolders | Where-Object { -not (Test-Path -LiteralPath (Join-Path $userDataRoot $_)) })
 $configHashBefore = Get-FolderHash -Folder $configDir
 $installRootExisted = Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation')
-Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; programsFolderExisted = $installRootExisted })
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; programsFolderExisted = $installRootExisted; userFoldersAbsent = $userFoldersAbsent; checkDataRoot = $dataRoot })
 Note ("machine {0} / {1} / {2}; version {3}; task {4}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $version, $taskName)
 $notBefore = [DateTimeOffset]::UtcNow.AddSeconds(-1)
 $mutex = $null
@@ -491,18 +403,23 @@ try {
 
     # --- 2. Install ---
     $found = New-Found
-    $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-TaskName', $taskName)
+    $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'install-output.txt'), [string[]]$install.Output, $utf8)
     $taskRegistered = $null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)
     if ($install.ExitCode -ne 0) { $found.Add("install.ps1 exit $($install.ExitCode)") }
     if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) { $found.Add("no $exePath") }
     foreach ($name in $DataFolders) {
-        if (-not (Test-Path -LiteralPath (Join-Path $dataRoot $name) -PathType Container)) { $found.Add("no $name\ in the data root") }
+        if (-not (Test-Path -LiteralPath (Join-Path $dataRoot $name) -PathType Container)) { $found.Add("no $name\ in the data root $dataRoot") }
+        if ($userFoldersAbsent -contains $name -and (Test-Path -LiteralPath (Join-Path $userDataRoot $name))) { $found.Add("$name\ was created in the data of the user") }
         if (Test-Path -LiteralPath (Join-Path $versionDir $name)) { $found.Add("$name\ is inside the version folder") }
         if (Test-Path -LiteralPath (Join-Path $installRoot $name)) { $found.Add("$name\ is inside the install root") }
     }
+    foreach ($problem in (Get-InstallJsonProblems -Path (Join-Path $installRoot 'install.json') -DataRoot $dataRoot -TaskName $taskName)) { $found.Add($problem) }
     if (-not $taskRegistered) { $found.Add("the task $taskName is not registered") }
     else { foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePath -VersionDir $versionDir -User $user)) { $found.Add($problem) } }
+    # The check's own config: one tile whose exe does not exist, so nothing is ever launched from it (and no tile of the user's apps.json).
+    Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = 'install-check-native'; category = 'video'; title = 'Install check'; icon = 'install-check.png'; exe = (Join-Path $tmp 'none\none.exe'); args = @() })
+    Set-CheckContext -LogsDir $checkLogsDir
     Complete-Step -Name '2 install' -Found $found -Detail $versionDir
     if ($found.Count -gt 0 -and -not $taskRegistered) { throw 'the task is not registered, the runs cannot start' }
 
@@ -510,17 +427,35 @@ try {
     $found = New-Found
     $old = [DateTime]::new(2001, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
     (Get-Item -LiteralPath $exePath).LastWriteTimeUtc = $old
-    $again = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-TaskName', $taskName)
+    $again = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
     if ($again.ExitCode -ne 0) { $found.Add("the second install.ps1 exit $($again.ExitCode)") }
     if (-not (($again.Output -join "`n") -match 'already installed')) { $found.Add('the second install.ps1 did not say "already installed"') }
     if ((Get-Item -LiteralPath $exePath).LastWriteTimeUtc -ne $old) { $found.Add('the second install.ps1 replaced MediaStation.exe') }
+    foreach ($problem in (Get-InstallJsonProblems -Path (Join-Path $installRoot 'install.json') -DataRoot $dataRoot -TaskName $taskName)) { $found.Add($problem) }
+
+    # The default install, without -DataRoot (the one the user will run): install.json without dataRoot, and the folders in the default data root,
+    # which here sits under a LOCALAPPDATA of the check's own so that nothing is written to the data of the user. Its own task, removed at once.
+    $defaultLocal = Join-Path $tmp 'default-local'
+    $defaultRoot = Join-Path $tmp 'install-default'
+    $savedLocal = $env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA = $defaultLocal
+        $default = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $defaultRoot, '-TaskName', $defaultTaskName)
+    }
+    finally { $env:LOCALAPPDATA = $savedLocal }
+    if ($default.ExitCode -ne 0) { $found.Add("the install.ps1 without -DataRoot exit $($default.ExitCode)") }
+    foreach ($problem in (Get-InstallJsonProblems -Path (Join-Path $defaultRoot 'install.json') -DataRoot '' -TaskName $defaultTaskName)) { $found.Add("install without -DataRoot: $problem") }
+    foreach ($name in $DataFolders) {
+        if (-not (Test-Path -LiteralPath (Join-Path $defaultLocal "MediaStation\$name") -PathType Container)) { $found.Add("install without -DataRoot: no $name\ in the default data root") }
+    }
+    if ($null -ne (Get-ScheduledTask -TaskName $defaultTaskName -ErrorAction SilentlyContinue)) { Unregister-ScheduledTask -TaskName $defaultTaskName -Confirm:$false }
     Complete-Step -Name '3 reinstall' -Found $found
 
     # --- 4. Run A: the task starts the supervisor, the child shows the home screen ---
     $found = New-Found
     Start-TestTask
     $pair = $null
-    if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child' -Condition { $script:pair = Find-Pair; $null -ne $script:pair.Supervisor -and $null -ne $script:pair.Child })) {
+    if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child' -Condition { $script:pair = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pair.Supervisor -and $null -ne $script:pair.Child })) {
         $found.Add('no supervisor with a child of the version folder within 60 s')
     }
     else {
@@ -546,7 +481,7 @@ try {
         if (-not (Wait-For -Seconds 15 -Condition { (Get-ScheduledTaskInfo -TaskName $taskName).LastTaskResult -eq 0 })) { $found.Add("LastTaskResult $((Get-ScheduledTaskInfo -TaskName $taskName).LastTaskResult), expected 0") }
     }
     Complete-Step -Name '4 run A (home screen)' -Found $found
-    [void](Wait-For -Seconds 30 -Condition { @(Get-CheckProcesses -Folder $versionDir).Count -eq 0 })
+    [void](Wait-For -Seconds 30 -Condition { @(Get-MediaStationProcessesUnder -Folder $versionDir).Count -eq 0 })
 
     # --- 5. Run B: the mutex is held, the supervisor starts its child anyway ---
     $found = New-Found
@@ -578,13 +513,13 @@ try {
     $mutex.Dispose()
     $mutex = $null
     Complete-Step -Name '5 run B (mutex held)' -Found $found
-    [void](Wait-For -Seconds 30 -Condition { @(Get-CheckProcesses -Folder $versionDir).Count -eq 0 })
+    [void](Wait-For -Seconds 30 -Condition { @(Get-MediaStationProcessesUnder -Folder $versionDir).Count -eq 0 })
 
     # --- 6. Run C: the supervisor dies, the child stays and nothing else starts ---
     $found = New-Found
     Start-TestTask
     $pair = $null
-    if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child (run C)' -Condition { $script:pair = Find-Pair; $null -ne $script:pair.Supervisor -and $null -ne $script:pair.Child })) {
+    if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child (run C)' -Condition { $script:pair = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pair.Supervisor -and $null -ne $script:pair.Child })) {
         $found.Add('no supervisor with a child of the version folder within 60 s')
     }
     else {
@@ -596,7 +531,7 @@ try {
         Stop-Process -Id $s.ProcessId -Force
         Note "killed the supervisor $($s.ProcessId)"
         Start-Sleep -Seconds 10
-        $left = @(Get-CheckProcesses -Folder $versionDir)
+        $left = @(Get-MediaStationProcessesUnder -Folder $versionDir)
         if ($left.Count -ne 1 -or [int]$left[0].ProcessId -ne [int]$c.ProcessId) { $found.Add("after the supervisor was killed: $($left.Count) processes of the folder ($(@($left | ForEach-Object { $_.ProcessId }) -join ',')), expected only the child $($c.ProcessId)") }
         $cEntries = @(Get-RunEntries -ProcessId $c.ProcessId -ThroughOtherStarts)
         $newStarts = @($cEntries | Where-Object { $_.msg -ceq 'start' }).Count - 1
@@ -620,13 +555,20 @@ finally {
     if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
         try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
     }
-    Stop-OwnProcesses
-    if (-not (Wait-For -Seconds 15 -Condition { @(Get-CheckProcesses -Folder $tmp).Count -eq 0 })) { $stepFound.Add('processes of the temporary folder are still running') }
+    if ($null -ne (Get-ScheduledTask -TaskName $defaultTaskName -ErrorAction SilentlyContinue)) {
+        try { Unregister-ScheduledTask -TaskName $defaultTaskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task of the default install: $($_.Exception.Message)") }
+    }
+    if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
+    # The pids this run saw, from the log of its own data root, before that folder is removed.
+    $checkPids = @(Get-StartPids -LogsDir $checkLogsDir)
     for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
         try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
     }
     if (Test-Path -LiteralPath $tmp) { Note "the temporary folder $tmp could not be removed" }
     if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { $stepFound.Add('the test task is still registered') }
+    try { foreach ($problem in (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $checkPids)) { $stepFound.Add($problem) } }
+    catch { $stepFound.Add("the log of the user could not be read after the run: $($_.Exception.Message)") }
+    foreach ($name in $userFoldersAbsent) { if (Test-Path -LiteralPath (Join-Path $userDataRoot $name)) { $stepFound.Add("$name\ appeared in the data of the user") } }
     try {
         if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder changed during the run') }
     }
@@ -643,5 +585,5 @@ if ($failures.Count -gt 0) {
     $failures | ForEach-Object { Write-Host ('  - ' + $_) }
     exit 1
 }
-Write-Host 'VERDICT PASS: the package installs to a version folder with a test task; the task starts the supervisor, which starts one child that shows the home screen, passes on the exit code (0, and 3 with the mutex held), holds no mutex, and leaves the child alone when it dies; the files of the config folder are unchanged.' -ForegroundColor Green
+Write-Host 'VERDICT PASS: the package installs to a version folder with a data root of its own (install.json) and a test task; the task starts the supervisor, which starts one child that shows the home screen, passes on the exit code (0, and 3 with the mutex held), holds no mutex, and leaves the child alone when it dies; nothing reaches the log or the folders of the user and the files of the config folder are unchanged.' -ForegroundColor Green
 exit 0

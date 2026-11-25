@@ -189,6 +189,44 @@ public class CompositionRootStartupOrderTests
         Assert.Equal(-1, source.IndexOf("new InputRoutingState()", afterShared, hub - afterShared, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Ticket 11.2 (AD-17): the data root is resolved from <c>install.json</c> before the first log entry exists, an invalid file ends the
+    /// process with <c>InstallInvalid</c> before the log (so no entry and no mutex), and nothing else asks the OS for the local data folder.
+    /// </summary>
+    [Fact]
+    public void The_data_root_is_resolved_before_the_log_and_an_invalid_install_file_ends_the_process_before_it()
+    {
+        var source = ReadCompositionRoot();
+
+        var read = source.IndexOf("InstallFileReader.Read(", StringComparison.Ordinal);
+        var resolve = source.IndexOf("DataRootResolution.Resolve(", StringComparison.Ordinal);
+        var invalid = source.IndexOf("ExitCode.InstallInvalid", StringComparison.Ordinal);
+        var paths = source.IndexOf("_paths = new DataPaths(", StringComparison.Ordinal);
+        var log = source.IndexOf("new JsonLinesLog(", StringComparison.Ordinal);
+        var mutex = source.IndexOf("SingleInstance.TryAcquire(", StringComparison.Ordinal);
+
+        Assert.True(read >= 0 && resolve > read, "the file is read, then resolved");
+        Assert.True(invalid > resolve, "an invalid resolution ends the process");
+        Assert.True(paths > invalid, "the paths are set only for a valid resolution");
+        Assert.True(log > paths, "the log is created after the data root is known");
+        Assert.True(mutex > log, "the mutex comes after the log");
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"SpecialFolder\.LocalApplicationData"));
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"new JsonLinesLog\("));
+    }
+
+    /// <summary>
+    /// Ticket 11.2 (review): the shell learns that it runs under a supervisor from the one variable the supervisor sets, read through the one parser.
+    /// A dropped argument would compile, and the dialog under a supervisor would come back with no unit test noticing.
+    /// </summary>
+    [Fact]
+    public void The_shell_window_is_told_whether_it_runs_under_a_supervisor_from_the_supervisor_variable()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Contains("SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable))", source, StringComparison.Ordinal);
+        Assert.Contains("new ShellWindow(bridge, WebView2UserDataDir, IconsDir, log, supervised)", source, StringComparison.Ordinal);
+    }
+
     private static string ReadCompositionRoot() =>
         File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "MediaStation.App", "CompositionRoot.cs"));
 
