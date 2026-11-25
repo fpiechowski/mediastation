@@ -73,7 +73,6 @@ if (-not ('NativeTracer.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
 '@
 }
 
@@ -102,26 +101,12 @@ function Get-Foreground {
     return [ordered]@{ hwnd = $window.ToInt64(); pid = [int]$owner }
 }
 
-function Get-WindowTitle {
-    param([IntPtr]$Handle)
-    $text = New-Object System.Text.StringBuilder 512
-    [void]$native::GetWindowTextW($Handle, $text, 512)
-    return $text.ToString()
-}
-
-function Get-NotepadCount { return @(Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue).Count }
-
-# Phase marker: the number of the run's entries so far; Get-Since returns only what the phase added.
+# Phase marker: the number of the run's entries so far; Get-Since returns only what the phase added (the module's Get-RunEntriesSince).
 function Get-Mark { param($App) return @(Get-RunEntries -ProcessId $App.Id).Count }
 
 function Get-Since {
     param($App, [int]$Mark, [string]$Msg = '')
-    $all = @(Get-RunEntries -ProcessId $App.Id)
-    $out = @()
-    for ($i = $Mark; $i -lt $all.Count; $i++) {
-        if ($Msg.Length -eq 0 -or $all[$i].msg -eq $Msg) { $out += $all[$i] }
-    }
-    return $out
+    return Get-RunEntriesSince -ProcessId $App.Id -Mark $Mark -Msg $Msg
 }
 
 # The tile's `appStateChanged` entries of the phase as `from>to`.
@@ -135,31 +120,6 @@ function Wait-State {
     return Wait-For -Seconds $Seconds -Condition { @(Get-Since -App $App -Mark $Mark -Msg 'appStateChanged' | Where-Object { $_.data.appId -eq $script:AppId -and $_.data.to -eq $To }).Count -ge 1 }
 }
 
-function Get-ShellHandle {
-    param($App)
-    $shell = [IntPtr]$App.MainWindowHandle
-    $managed = @(Get-RunEntries -ProcessId $App.Id -Msg 'managedShell') | Select-Object -Last 1
-    if ($null -ne $managed) { $shell = [IntPtr]([int64]$managed.data.hwnd) }
-    return $shell
-}
-
-# A key on the shell: brings the shell window to the front first, then presses it (-HoldMs > 60 for a long press).
-function Send-ShellKey {
-    param($App, [byte]$Vk, [string]$Name, [int]$HoldMs = 60)
-    Start-Sleep -Seconds 2
-    Set-Front -Handle (Get-ShellHandle -App $App)
-    Start-Sleep -Milliseconds 800
-    Note "injected $Name"
-    Send-Key -Vk $Vk -HoldMs $HoldMs
-}
-
-# A key inside the open AppMenu: the shell is foreground, so no Set-Front (its Alt tap) between menu keys.
-function Send-MenuKey {
-    param([byte]$Vk, [string]$Name)
-    Start-Sleep -Milliseconds 700
-    Note "injected $Name"
-    Send-Key -Vk $Vk
-}
 
 function Test-InTree {
     # The process or one of its ancestors (up to 16 levels) is the root.
@@ -181,7 +141,7 @@ if (-not (Test-Path -LiteralPath $notepadExe)) { Write-Host "VERDICT could not r
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation is already running; close it and retry.'; exit 2 }
-if ((Get-NotepadCount) -gt 0) { Write-Host 'VERDICT could not run: Notepad is already running (its tabs are a person''s work); close it and retry.'; exit 2 }
+if ((Get-NotepadProcessCount) -gt 0) { Write-Host 'VERDICT could not run: Notepad is already running (its tabs are a person''s work); close it and retry.'; exit 2 }
 
 $sample = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'samples\config\apps.json') -Raw -Encoding UTF8 | ConvertFrom-Json).apps | Where-Object { $_.type -eq 'native' })
 if ($sample.Count -lt 1) { throw 'tools/samples/config/apps.json has no native entry.' }
@@ -216,7 +176,7 @@ try {
     # N1: nothing attached and no Notepad before OK.
     Note '=== N1. before OK ==='
     $beforeAttached = @(Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached').Count
-    $beforeNotepad = Get-NotepadCount
+    $beforeNotepad = Get-NotepadProcessCount
     Note ('N1: appWindowAttached {0}, Notepad processes {1}' -f $beforeAttached, $beforeNotepad)
     if ($beforeAttached -ne 0) { Problem "N1: appWindowAttached x$beforeAttached before OK" }
     if ($beforeNotepad -ne 0) { Problem "N1: $beforeNotepad Notepad process(es) before OK" }
@@ -224,7 +184,7 @@ try {
     # N2: OK starts the tile.
     Note '=== N2. OK on the tile ==='
     $mark = Get-Mark -App $app
-    Send-ShellKey -App $app -Vk 0x0D -Name 'OK (start)'
+    Send-ShellTileKey -App $app -Vk 0x0D -Name 'OK (start)'
     if (-not (Wait-For -Seconds 30 -Condition { @(Get-Since -App $app -Mark $mark -Msg 'appWindowAttached').Count -ge 1 })) { throw 'N2: no appWindowAttached within 30s (the Notepad window never appeared).' }
     if (-not (Wait-State -App $app -Mark $mark -To 'foreground' -Seconds 15)) { Problem 'N2: the tile did not reach foreground' }
     $attachedList = @(Get-Since -App $app -Mark $mark -Msg 'appWindowAttached')
@@ -233,7 +193,7 @@ try {
     $window = [IntPtr]([int64]$attached.data.hwnd)
     $rootPid = [int]$attached.data.rootPid
     $edgeFront = Wait-For -Seconds 10 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() }
-    $title = Get-WindowTitle -Handle $window
+    $title = Get-WindowTitleText -Handle $window
     $transitions = @(Get-Transitions -App $app -Mark $mark)
     Note ('N2: root {0}, window 0x{1:X} "{2}", class {3}, adopted {4}, appStateChanged [{5}], window foreground {6}' -f $rootPid, $window.ToInt64(), $title, $attached.data.class, $attached.data.adopted, ($transitions -join ', '), $edgeFront)
     if ($attachedList.Count -ne 1) { Problem "N2: appWindowAttached x$($attachedList.Count), expected 1" }
@@ -271,7 +231,7 @@ try {
     # N2c: OK on the tile brings the same window back.
     Note '=== N2c. OK on the tile (back to the app) ==='
     $mark = Get-Mark -App $app
-    Send-ShellKey -App $app -Vk 0x0D -Name 'OK (resume)'
+    Send-ShellTileKey -App $app -Vk 0x0D -Name 'OK (resume)'
     if (-not (Wait-State -App $app -Mark $mark -To 'foreground' -Seconds 15)) { Problem 'N2c: the tile did not return to foreground' }
     $edgeFront = Wait-For -Seconds 10 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() }
     $transitions = @(Get-Transitions -App $app -Mark $mark)
@@ -298,16 +258,16 @@ try {
 
     # N4: long-press OK opens the AppMenu, Down, OK = Zamknij.
     Note '=== N4. Zamknij ==='
-    Send-ShellKey -App $app -Vk 0x0D -Name ('long OK ({0} ms, AppMenu)' -f ($LongPressMs + 300)) -HoldMs ($LongPressMs + 300)
+    Send-ShellTileKey -App $app -Vk 0x0D -Name ('long OK ({0} ms, AppMenu)' -f ($LongPressMs + 300)) -HoldMs ($LongPressMs + 300)
     Start-Sleep -Milliseconds 1200
     [void](Save-Evidence -Stage 'n4-appmenu' -Window ([IntPtr]::Zero))
     $mark = Get-Mark -App $app
-    Send-MenuKey -Vk 0x28 -Name 'Down'
-    Send-MenuKey -Vk 0x0D -Name 'OK (Zamknij)'
+    Send-AppMenuKey -Vk 0x28 -Name 'Down'
+    Send-AppMenuKey -Vk 0x0D -Name 'OK (Zamknij)'
     if (-not (Wait-State -App $app -Mark $mark -To 'notRunning' -Seconds 30)) { Problem 'N4: the tile did not reach notRunning' }
     $windowGone = Wait-For -Seconds 10 -Condition { -not $native::IsWindow($window) }
     $rootGone = Wait-For -Seconds 10 -Condition { $null -eq (Get-Process -Id $rootPid -ErrorAction SilentlyContinue) }
-    $notepadGone = Wait-For -Seconds 10 -Condition { (Get-NotepadCount) -eq 0 }
+    $notepadGone = Wait-For -Seconds 10 -Condition { (Get-NotepadProcessCount) -eq 0 }
     $transitions = @(Get-Transitions -App $app -Mark $mark)
     $stopped = @(Get-Since -App $app -Mark $mark -Msg 'appStopped' | Where-Object { $_.data.appId -eq $AppId })
     $exited = @(Get-Since -App $app -Mark $mark -Msg 'processExited' | Where-Object { $_.data.appId -eq $AppId })

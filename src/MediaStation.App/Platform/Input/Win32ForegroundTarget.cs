@@ -36,6 +36,35 @@ internal static class Win32ForegroundTarget
         return Root(foreground) == Root(target);
     }
 
+    /// <summary>
+    /// The owner of a window as <c>(process id &lt;&lt; 32) | thread id</c> (DW-250, ticket 10.9): the on-screen keyboard keeps it from the moment it was shown
+    /// for <c>foreground(hwnd)</c> and compares it before every character, so a handle that now names a window of another process or thread, or no window
+    /// at all, gets nothing typed. <c>0</c> for a zero handle, a handle that is no window any more, or a failed lookup.
+    /// </summary>
+    /// <param name="hwnd">Handle of the window (<c>OskTarget.Hwnd</c>).</param>
+    public static unsafe long OwnerOf(long hwnd)
+    {
+        if (hwnd == 0)
+        {
+            return 0;
+        }
+
+        var window = new Windows.Win32.Foundation.HWND((nint)hwnd);
+        if (!PInvoke.IsWindow(window))
+        {
+            return 0;
+        }
+
+        uint pid = 0;
+        var tid = PInvoke.GetWindowThreadProcessId(window, &pid);
+        if (tid == 0)
+        {
+            return 0;
+        }
+
+        return ((long)pid << 32) | tid;
+    }
+
     private static unsafe nint Root(Windows.Win32.Foundation.HWND window)
     {
         var root = PInvoke.GetAncestor(window, GET_ANCESTOR_FLAGS.GA_ROOT);

@@ -159,7 +159,7 @@ public class WindowOskPortTests
 
     private sealed class Rig
     {
-        public Rig()
+        public Rig(Func<long, long>? windowOwner = null)
         {
             Visibility = new FakeVisibility(Order);
             Sink = new FakeSink(Order);
@@ -173,7 +173,8 @@ public class WindowOskPortTests
                 () => Now,
                 work => Scheduled.Enqueue(work),
                 Log,
-                new OskHoldSettings(LongPressMs, RepeatIntervalMs, Timer));
+                new OskHoldSettings(LongPressMs, RepeatIntervalMs, Timer),
+                windowOwner);
         }
 
         public FakeHoldTimer Timer { get; } = new();
@@ -1569,6 +1570,135 @@ public class WindowOskPortTests
 
         Assert.Equal(["ftype:1234", "ferase:1234"], rig.Order.Where(entry => entry.StartsWith('f')));
         Assert.All(rig.Log.Entries, entry => Assert.DoesNotContain("q", (entry.Data?.Values ?? []).OfType<string>().Where(value => value.Length == 1)));
+    }
+
+    // ── The window of a foreground target is the one that was shown (DW-250, ticket 10.9) ─────────────
+
+    [Fact]
+    public void A_foreground_target_whose_handle_keeps_its_owner_gets_the_character_and_the_deletion()
+    {
+        var rig = new Rig(hwnd => hwnd == 0x1234 ? 0x1000_0000_0042 : 0);
+        rig.Port.Show(new ShowOsk(1, OskTarget.Foreground(0x1234), 1));
+        Deliver(rig, 1, [ActionKind.Ok, .. DeleteWalk, ActionKind.Ok]);
+        rig.RunWindowThread();
+
+        Assert.Equal(["ftype:1234", "ferase:1234"], rig.Order.Where(entry => entry.StartsWith('f')));
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
+    }
+
+    [Fact]
+    public void A_handle_that_now_names_a_window_of_another_owner_gets_no_character_and_no_deletion_and_a_warn_without_text()
+    {
+        var owner = 0x1000_0000_0042L;
+        var rig = new Rig(_ => owner);
+        rig.Port.Show(new ShowOsk(7, OskTarget.Foreground(0x1234), 7));
+        rig.RunWindowThread();
+        owner = 0x2000_0000_0043L;
+        Deliver(rig, 7, [ActionKind.Ok, .. DeleteWalk, ActionKind.Ok]);
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.ForegroundSink.Typed);
+        Assert.Empty(rig.ForegroundSink.Erased);
+        Assert.Empty(rig.Sink.Typed);
+        var dropped = rig.Log.Entries.Where(entry => entry.Msg == "oskTextDropped").ToArray();
+        Assert.Equal(2, dropped.Length);
+        Assert.All(dropped, entry =>
+        {
+            Assert.Equal(LogLevel.Warn, entry.Level);
+            Assert.Equal(["showId", "reason"], entry.Data!.Keys);
+            Assert.Equal(7L, entry.Data["showId"]);
+            Assert.Equal("targetChanged", entry.Data["reason"]);
+        });
+    }
+
+    [Fact]
+    public void A_handle_whose_window_is_gone_after_the_show_counts_as_changed()
+    {
+        var owner = 0x1000_0000_0042L;
+        var rig = new Rig(_ => owner);
+        rig.Port.Show(new ShowOsk(1, OskTarget.Foreground(0x1234), 1));
+        rig.RunWindowThread();
+        owner = 0;
+        Deliver(rig, 1, ActionKind.Ok);
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.ForegroundSink.Typed);
+        Assert.Equal("targetChanged", Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskTextDropped").Data!["reason"]);
+    }
+
+    [Fact]
+    public void A_window_that_was_already_gone_at_the_show_drops_every_character_of_that_show()
+    {
+        var owner = 0L;
+        var rig = new Rig(_ => owner);
+        rig.Port.Show(new ShowOsk(1, OskTarget.Foreground(0x1234), 1));
+        rig.RunWindowThread();
+
+        // Even when the handle names a window by the time of the click, it is not the window the person saw the keyboard for.
+        owner = 0x1000_0000_0042L;
+        Deliver(rig, 1, [ActionKind.Ok, .. DeleteWalk, ActionKind.Ok]);
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.ForegroundSink.Typed);
+        Assert.Empty(rig.ForegroundSink.Erased);
+        Assert.Equal(2, rig.Log.Entries.Count(entry => entry.Msg == "oskTextDropped" && (string?)entry.Data!["reason"] == "targetChanged"));
+    }
+
+    [Fact]
+    public void A_lookup_that_throws_counts_as_changed_at_the_show_and_after_it()
+    {
+        var throwNow = false;
+        var rig = new Rig(_ => throwNow ? throw new InvalidOperationException("lookup failed") : 0x1000_0000_0042L);
+        rig.Port.Show(new ShowOsk(1, OskTarget.Foreground(0x1234), 1));
+        rig.RunWindowThread();
+        throwNow = true;
+        Deliver(rig, 1, ActionKind.Ok);
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.ForegroundSink.Typed);
+        Assert.Equal("targetChanged", Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskTextDropped").Data!["reason"]);
+
+        var throwing = new Rig(_ => throw new InvalidOperationException("lookup failed"));
+        throwing.Port.Show(new ShowOsk(1, OskTarget.Foreground(0x1234), 1));
+        Deliver(throwing, 1, ActionKind.Ok);
+        throwing.RunWindowThread();
+
+        Assert.Empty(throwing.ForegroundSink.Typed);
+        Assert.Equal("targetChanged", Assert.Single(throwing.Log.Entries, entry => entry.Msg == "oskTextDropped").Data!["reason"]);
+    }
+
+    [Fact]
+    public void The_next_show_remembers_the_owner_of_its_own_window()
+    {
+        var owner = 0x1000_0000_0042L;
+        var rig = new Rig(_ => owner);
+        rig.Port.Show(new ShowOsk(1, OskTarget.Foreground(0x1234), 1));
+        rig.Port.Hide(new HideOsk(300, 1));
+        rig.RunWindowThread();
+        owner = 0x2000_0000_0043L;
+        rig.Port.Show(new ShowOsk(2, OskTarget.Foreground(0x1234), 2));
+        Deliver(rig, 2, ActionKind.Ok);
+        rig.RunWindowThread();
+
+        Assert.Equal([(0x1234L, "q")], rig.ForegroundSink.Typed);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
+    }
+
+    [Fact]
+    public void A_web_target_never_asks_for_the_owner_of_a_window()
+    {
+        var asked = 0;
+        var rig = new Rig(_ =>
+        {
+            asked++;
+            return 1;
+        });
+        rig.Port.Show(ShowWeb(1, "netflix"));
+        Deliver(rig, 1, ActionKind.Ok);
+        rig.RunWindowThread();
+
+        Assert.Equal(0, asked);
+        Assert.Equal(["q"], rig.Sink.Typed.Select(typed => typed.Text));
     }
 
     [Fact]

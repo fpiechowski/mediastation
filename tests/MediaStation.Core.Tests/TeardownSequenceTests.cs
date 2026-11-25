@@ -17,7 +17,7 @@ public class TeardownSequenceTests
         sequence.Dispose();
 
         Assert.Equal(
-            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
+            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "inputQueue", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
             order);
     }
 
@@ -33,7 +33,7 @@ public class TeardownSequenceTests
         // Ta sama instancja wyjątku, a nie opakowanie; reszta adapterów i tak zwolniona.
         Assert.Same(failure, thrown);
         Assert.Equal(
-            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
+            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "inputQueue", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
             order);
     }
 
@@ -50,7 +50,7 @@ public class TeardownSequenceTests
         // Dawna siatka `try/finally` przepuściłaby ostatni wyjątek; macierz Intent wymaga pierwszego.
         Assert.Same(first, thrown);
         Assert.Equal(
-            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
+            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "inputQueue", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
             order);
     }
 
@@ -65,7 +65,7 @@ public class TeardownSequenceTests
 
         Assert.Same(failure, thrown);
         Assert.Equal(
-            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
+            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "inputQueue", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
             order);
     }
 
@@ -80,7 +80,7 @@ public class TeardownSequenceTests
 
         Assert.Same(failure, thrown);
         Assert.Equal(
-            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
+            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "inputQueue", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
             order);
     }
 
@@ -96,7 +96,7 @@ public class TeardownSequenceTests
 
         Assert.Same(failure, thrown);
         Assert.Equal(
-            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
+            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "inputQueue", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
             order);
     }
 
@@ -112,7 +112,7 @@ public class TeardownSequenceTests
 
         Assert.Same(failure, thrown);
         Assert.Equal(
-            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
+            ["inputHub", "actionPump", "keyInjection", "oskPort", "foregroundText", "inputQueue", "windowManager", "audioRouter", "notifications", "reporter", "timers", "loop"],
             order);
     }
 
@@ -149,7 +149,8 @@ public class TeardownSequenceTests
             windowManager: new Recorder("windowManager", order, Failure("windowManager", failed, alsoFailed)),
             audioRouter: new Recorder("audioRouter", order, Failure("audioRouter", failed, alsoFailed)),
             oskPort: new Recorder("oskPort", order, Failure("oskPort", failed, alsoFailed)),
-            foregroundText: new Recorder("foregroundText", order, Failure("foregroundText", failed, alsoFailed)));
+            foregroundText: new Recorder("foregroundText", order, Failure("foregroundText", failed, alsoFailed)),
+            inputQueue: new Recorder("inputQueue", order, Failure("inputQueue", failed, alsoFailed)));
 
     private static Exception? Failure(
         string name,

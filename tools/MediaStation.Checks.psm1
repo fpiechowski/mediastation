@@ -32,6 +32,7 @@ if (-not ('MediaStationChecks.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
 '@
 }
 
@@ -653,4 +654,70 @@ function Get-MoonlightClientPath {
     return Join-Path $ProgramFiles 'Moonlight Game Streaming\Moonlight.exe'
 }
 
-Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath
+function Get-NotepadProcessCount {
+    # Notepad processes now (ticket 10.9, moved from check-native-tracer.ps1): a check that drives Notepad never starts while a person's one runs, because Notepad
+    # of Windows 11 restores the tabs of the last session.
+    return @(Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue).Count
+}
+
+function Get-WindowTitleText {
+    # The title of a window, '' when it has none or is gone.
+    param([IntPtr]$Handle)
+    $text = New-Object System.Text.StringBuilder 512
+    [void]$script:Native::GetWindowTextW($Handle, $text, 512)
+    return $text.ToString()
+}
+
+function Wait-WindowTitle {
+    # The title of a window once it contains -Contains (case-insensitive), polled for up to -Seconds; the last title read
+    # otherwise ('' for no window), so the caller can name it in its failure. A packaged Notepad shows a bare 'Notepad'
+    # for a moment after its window exists, before the file name is in the title (10.9, E2E attempt 2, F1).
+    # -TitleReader (a scriptblock taking the handle) replaces the window read in the self-test.
+    param([IntPtr]$Handle, [string]$Contains, [double]$Seconds = 5, [scriptblock]$TitleReader = $null)
+    $script:lastWaitedTitle = ''
+    [void](Wait-For -Seconds $Seconds -Condition {
+        $script:lastWaitedTitle = if ($null -ne $TitleReader) { [string](& $TitleReader $Handle) } else { Get-WindowTitleText -Handle $Handle }
+        $script:lastWaitedTitle.IndexOf($Contains, [StringComparison]::OrdinalIgnoreCase) -ge 0
+    })
+    return $script:lastWaitedTitle
+}
+
+function Get-ManagedShellHandle {
+    # The window of the shell of a running MediaStation: the `managedShell` entry of its log (the handle the WindowManager manages), else its main window.
+    param($App)
+    $shell = [IntPtr]$App.MainWindowHandle
+    $managed = @(Get-RunEntries -ProcessId $App.Id -Msg 'managedShell') | Select-Object -Last 1
+    if ($null -ne $managed) { $shell = [IntPtr]([int64]$managed.data.hwnd) }
+    return $shell
+}
+
+function Send-ShellTileKey {
+    # A key on the shell: brings the shell window to the front first, then presses it (-HoldMs > 60 for a long press).
+    param($App, [byte]$Vk, [string]$Name, [int]$HoldMs = 60)
+    Start-Sleep -Seconds 2
+    Set-Front -Handle (Get-ManagedShellHandle -App $App)
+    Start-Sleep -Milliseconds 800
+    Note "injected $Name"
+    Send-Key -Vk $Vk -HoldMs $HoldMs
+}
+
+function Send-AppMenuKey {
+    # A key inside the open AppMenu: the shell is the foreground window, so no Set-Front (its Alt tap) between menu keys.
+    param([byte]$Vk, [string]$Name)
+    Start-Sleep -Milliseconds 700
+    Note "injected $Name"
+    Send-Key -Vk $Vk
+}
+
+function Get-RunEntriesSince {
+    # The entries of the run (-Msg: only that message) after the first -Mark entries; -Mark is the count of Get-RunEntries at the start of a phase.
+    param([int]$ProcessId, [int]$Mark, [string]$Msg = '')
+    $all = @(Get-RunEntries -ProcessId $ProcessId)
+    $out = @()
+    for ($i = $Mark; $i -lt $all.Count; $i++) {
+        if ($Msg.Length -eq 0 -or $all[$i].msg -eq $Msg) { $out += $all[$i] }
+    }
+    return $out
+}
+
+Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince

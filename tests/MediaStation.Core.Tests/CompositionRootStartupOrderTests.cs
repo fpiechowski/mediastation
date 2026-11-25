@@ -108,7 +108,7 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("loop.Post,", source[port..router], StringComparison.Ordinal);
         Assert.Contains("            oskPort,", source[router..], StringComparison.Ordinal);
         Assert.DoesNotContain("LogOskPort", source, StringComparison.Ordinal);
-        Assert.Matches(@"oskPort,\s+foregroundText\)\.Dispose\(\);", source);
+        Assert.Matches(@"oskPort,\s+foregroundText,\s+inputQueue\)\.Dispose\(\);", source);
     }
 
     /// <summary>
@@ -132,21 +132,34 @@ public class CompositionRootStartupOrderTests
             span);
     }
 
-    /// <summary>Ticket 8.7: the foreground text sink is built and started before the keyboard port that feeds it, and the port gets it.</summary>
+    /// <summary>
+    /// Tickets 8.7 and 10.9: the shared <c>SendInput</c> queue is built and started before the pump and the sink that queue on it, both get the same
+    /// variable, the sink is built before the keyboard port that feeds it, and the port gets it and the window-owner lookup of DW-250.
+    /// </summary>
     [Fact]
-    public void The_foreground_text_sink_is_started_before_the_osk_port_and_given_to_it()
+    public void The_input_queue_is_started_before_both_producers_and_given_to_them_and_the_sink_goes_to_the_osk_port()
     {
         var source = ReadCompositionRoot();
 
+        var queue = source.IndexOf("new InputInjectionQueue(", StringComparison.Ordinal);
+        var start = source.IndexOf("inputQueue.Start();", StringComparison.Ordinal);
+        var pump = source.IndexOf("new KeyInjectionPump(", StringComparison.Ordinal);
         var sink = source.IndexOf("new ForegroundTextSink(", StringComparison.Ordinal);
-        var start = source.IndexOf("foregroundText.Start();", StringComparison.Ordinal);
         var port = source.IndexOf("new WindowOskPort(", StringComparison.Ordinal);
         var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
 
-        Assert.True(sink >= 0 && start > sink, "the sink starts right after it is built");
-        Assert.True(port > start, "the port comes after the started sink");
+        Assert.True(queue >= 0 && start > queue, "the queue starts right after it is built");
+        Assert.True(pump > start, "the pump comes after the started queue");
+        Assert.True(sink > start, "the sink comes after the started queue");
+        Assert.True(port > sink && port < router, "the port comes after the sink and before the router");
+        Assert.Contains("new KeyInjectionPump(inputQueue, KeyInjector.TrySendKey, log)", source, StringComparison.Ordinal);
+        Assert.Contains("new ForegroundTextSink(inputQueue, Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey, log)", source, StringComparison.Ordinal);
         Assert.Contains("foregroundText,", source[port..router], StringComparison.Ordinal);
-        Assert.Contains("Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey", source[sink..start], StringComparison.Ordinal);
+        Assert.Contains("windowOwner: Win32ForegroundTarget.OwnerOf", source[port..router], StringComparison.Ordinal);
+
+        // Neither producer starts a thread of its own any more.
+        Assert.DoesNotContain("foregroundText.Start();", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("keyInjection.Start();", source, StringComparison.Ordinal);
     }
 
     /// <summary>

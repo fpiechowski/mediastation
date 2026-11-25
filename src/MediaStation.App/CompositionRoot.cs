@@ -313,9 +313,14 @@ public static class CompositionRoot
         // czekania na Orchestrator (AD-8), a port odrzuca `epoch` równy i starszy.
         var routing = new InputRoutingState();
 
-        // Wstrzyknięcia klawiszy idą na własny wątek pompy (AD-14): router tylko kolejkuje, więc pętla Orchestratora
-        // nie woła Win32 i Home nie czeka na SendInput. Pompa powstaje przed routerem, a startuje przed pętlą.
-        var keyInjection = new KeyInjectionPump(KeyInjector.TrySendKey, log);
+        // One queue and one thread (input-injection) call SendInput for both keyboard routes (ticket 10.9, DW-247, DW-251): a SendKey of the Orchestrator and a
+        // character of the on-screen keyboard leave in the order of the calls, at least a gap apart. It is built and started before its two producers.
+        var inputQueue = new InputInjectionQueue(log);
+        inputQueue.Start();
+
+        // Wstrzyknięcia klawiszy idą przez wspólną kolejkę (AD-14): router tylko kolejkuje, więc pętla Orchestratora
+        // nie woła Win32 i Home nie czeka na SendInput. Pompa powstaje przed routerem.
+        var keyInjection = new KeyInjectionPump(inputQueue, KeyInjector.TrySendKey, log);
 
         // Prawdziwy WindowManager na własnym wątku (AD-15); uchwyt shella znamy po `window.Show()`.
         var windowManager = new Win32WindowManagerPort(log, loop.Post);
@@ -325,10 +330,9 @@ public static class CompositionRoot
         // The keyboard window starts hidden: the one Show() above left it off-screen, and from here visibility is the WindowManager's.
         windowManager.HideOsk(oskHwnd, 0);
 
-        // The foreground text route of the keyboard (AD-9, ticket 8.7): its own thread, the foreground check right before every SendInput, started
-        // before the port so the first character has a thread to go to.
-        var foregroundText = new ForegroundTextSink(Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey, log);
-        foregroundText.Start();
+        // The foreground text route of the keyboard (AD-9, ticket 8.7): it queues on the shared input queue, whose thread makes the foreground check right
+        // before every SendInput.
+        var foregroundText = new ForegroundTextSink(inputQueue, Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey, log);
 
         // The keyboard port: the window, its visibility through the WindowManager, the text sinks (web host and foreground) and the loop for OskCloseRequested.
         var oskPort = new WindowOskPort(
@@ -346,7 +350,10 @@ public static class CompositionRoot
             new OskHoldSettings(
                 LongPressMs: config.Input.Timing.LongPressMs,
                 RepeatIntervalMs: config.Input.Timing.RepeatIntervalMs,
-                Timer: oskWindow));
+                Timer: oskWindow),
+
+            // The owner of the target window as it was at the show (DW-250, ticket 10.9): a handle that names another window later gets no character.
+            windowOwner: Win32ForegroundTarget.OwnerOf);
 
         // AudioRouter na własnym wątku MTA (AD-14, AD-15): wycisza drzewo procesów od `rootPid` z komendy.
         var audioRouter = new Win32AudioRouterPort(log, loop.Post);
@@ -363,8 +370,6 @@ public static class CompositionRoot
             oskPort,
             log);
 
-        keyInjection.Start();
-
         loop.Start();
 
         PowerSignalReporter? reporter = null;
@@ -375,7 +380,8 @@ public static class CompositionRoot
         // Handler przed startem adapterów: wyjątek w konstrukcji nie może zostawić pętli bez zwolnienia.
         // Sekwencję buduje się w chwili wyjścia, bo część slotów jest `null` przy rejestracji; kolejność zna
         // TeardownSequence: najpierw hub wejścia (żadnych nowych Actions), potem pompa Actions (domyka kolejkę),
-        // pompa wstrzyknięć (porzuca niewstrzyknięte komendy), dalej adapter power, scheduler timerów i na końcu pętla.
+        // pompa wstrzyknięć (porzuca niewstrzyknięte komendy), ujście tekstu foreground, wspólna kolejka SendInput (jedno czekanie na wątek),
+        // dalej adapter power, scheduler timerów i na końcu pętla.
         app.Exit += (_, _) => new TeardownSequence(
             inputHub,
             actionPump,
@@ -387,7 +393,8 @@ public static class CompositionRoot
             windowManager,
             audioRouter,
             oskPort,
-            foregroundText).Dispose();
+            foregroundText,
+            inputQueue).Dispose();
 
         try
         {

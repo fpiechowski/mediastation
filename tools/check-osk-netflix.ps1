@@ -125,12 +125,32 @@
 
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\osk-netflix-evidence-<ts>`; the screenshots show the field, so they stay outside the repo.
 
+    -Target foreground (ticket 10.9, AD-9, DW-247, DW-250, DW-251, DW-221) is another scenario of the same script: the keyboard over a `native` tile whose exe is
+    Notepad, on its own empty temporary file (tools/check-osk-netflix/foreground.ps1, dot-sourced before the web preflight, so no Edge, profile or Netflix account is
+    touched). The check stops with exit 2 when Notepad already runs (its tabs are a person's) or `foreground.lock` is held.
+      F1. OK on the tile: the window of the file is the foreground window.
+      F2. The Keyboard key: `oskOpened` with `field` true and `oskPanelShown` `targetKind` foreground; the foreground stays.
+      F3. The D-pad types a marker of 4 letters, a Polish variant (long OK) and "Usun": the document of Notepad (read with WM_GETTEXT) holds exactly the marker, one
+          `foregroundTextSent` per call, no `textInsertDropped`.
+      F4. A foreign window of the check (a WinForms window with a text box that writes only the length of its text to a file) on top, a mouse click on a key of the
+          panel: at least one `textInsertDropped` `foregroundMismatch`, the foreign window holds 0 characters, the document is unchanged.
+      F5. "Save as" of Notepad on top (another window of the same process, the same handle of the target), the keyboard opened over it, OK: `foregroundMismatch`,
+          the text fields of the dialog and the document unchanged, the keyboard stays open.
+      F6. Ctrl+S saves the file, Home and Zamknij of the AppMenu close Notepad through the product (no taskkill).
+    Over the whole run the marker is in neither the app log nor the evidence, and there is no `oskWindowActivated`, `inputInjectionShutdownTimedOut` or
+    `oskTextDropped` (the `targetChanged` branch needs a handle that names another window and is covered by unit tests). A step the system does not let the check take
+    (foreground lock, no second window) is not applicable with its reason in the evidence and does not fail the run, but a run that ends before F6 is not a pass.
+    Evidence goes to `logs\osk-foreground-evidence-<ts>`.
+
     Exit code: 0 = every step passed. 1 = FAIL: at least one problem. 2 = not applicable, with the reason (login, `limit`, the profile gate, a held
     `foreground.lock`, no page state, a missing build, or a step 6b/6c not measured while the rest ran without a problem); then the measurements of the
     Netflix field go to the epic's acceptance (DW-222).
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground
 #>
 param(
     [string]$MediaStation = '',
@@ -139,7 +159,8 @@ param(
     [ValidateRange(10, 300)][int]$CardsSeconds = 60,
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
     [ValidateRange(3, 10)][int]$HomeRounds = 3,
-    [string]$EvidenceDir = ''
+    [string]$EvidenceDir = '',
+    [ValidateSet('web', 'foreground')][string]$Target = 'web'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -228,7 +249,7 @@ $runIds = New-Object System.Collections.Generic.List[int]
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $sourceProfile = Join-Path $profilesRoot 'netflix'
 $profileDir = Join-Path $profilesRoot $AppId
-$evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('osk-netflix-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
+$evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ($(if ($Target -eq 'foreground') { 'osk-foreground-evidence-' } else { 'osk-netflix-evidence-' }) + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
 $configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
 $appsPath = Join-Path $configDir 'apps.json'
@@ -264,6 +285,12 @@ function Enter-Step {
 
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
     -OnProblem { param($Message) Problem $Message } -Foreground { Get-Foreground } -ProfileProcesses { Get-ProfileProcesses }
+
+# -Target foreground (ticket 10.9): the keyboard over a `native` tile with Notepad, before any web preflight, so no Edge, profile or Netflix account is touched.
+if ($Target -eq 'foreground') {
+    . (Join-Path $PSScriptRoot 'check-osk-netflix\foreground.ps1')
+    exit (Invoke-ForegroundScenario)
+}
 
 # The probe's helpers and page expressions, dot-sourced into this scope (they use the variables above).
 foreach ($borrowed in @('helpers.ps1', 'page-expressions.ps1')) {

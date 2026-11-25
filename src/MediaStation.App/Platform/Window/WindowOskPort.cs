@@ -114,6 +114,11 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     private OskTarget? _target;
     private bool _fontLogged;
 
+    // The owner (process and thread) of the window a `foreground(hwnd)` target named when it was shown (DW-250, ticket 10.9); `0` when it had none then, or
+    // the lookup failed. Read and written on the window's thread only, like `_target`.
+    private readonly Func<long, long>? _windowOwner;
+    private long _targetOwner;
+
     // Thresholds of a port without the hold: far beyond any press, so the controller never reaches them (the port arms no timer either).
     private const int NoHoldMs = int.MaxValue / 4;
 
@@ -122,6 +127,11 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     /// <param name="hold">
     /// The thresholds and the timer of the hold of the left button (ticket 8.16). Without it the port has no long click and no series of the mouse; the thresholds of
     /// the panel then only serve the rules, which never run a timer.
+    /// </param>
+    /// <param name="windowOwner">
+    /// The owner of a window handle as one number (<c>Win32ForegroundTarget.OwnerOf</c>: process and thread, <c>0</c> for no window), DW-250 of ticket 10.9.
+    /// The port reads it when a <c>foreground(hwnd)</c> target is shown and again before every character and deletion; a handle that names another owner
+    /// now (or none, or whose lookup threw) gets nothing, with <c>warn oskTextDropped {showId, reason: targetChanged}</c>. Without it the port does not check.
     /// </param>
     public WindowOskPort(
         IOskSurface surface,
@@ -132,7 +142,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         Func<long> nowMs,
         Action<global::System.Action> runOnWindowThread,
         ILog log,
-        OskHoldSettings? hold = null)
+        OskHoldSettings? hold = null,
+        Func<long, long>? windowOwner = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(visibility);
@@ -147,6 +158,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         _visibility = visibility;
         _textSink = textSink;
         _foregroundSink = foregroundSink;
+        _windowOwner = windowOwner;
         _post = post;
         _nowMs = nowMs;
         _runOnWindowThread = runOnWindowThread;
@@ -374,6 +386,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         }
 
         _target = command.Target;
+        _targetOwner = OwnerOfTarget(command.Target);
         _panel.Show(command.ShowId, hint: command.Target.Kind == OskTargetKind.None);
         UpdateHoldTimer();
         try
@@ -488,6 +501,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         }
 
         _target = command.Target;
+        _targetOwner = OwnerOfTarget(command.Target);
         if (_panel.ClearHint(command.ShowId))
         {
             _surface.Present(_panel.View);
@@ -705,6 +719,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         if (_target is { Kind: OskTargetKind.Foreground, Hwnd: { } hwnd })
         {
+            if (TargetChanged(hwnd))
+            {
+                DropTargetChanged(showId);
+                return;
+            }
+
             _foregroundSink.TypeText(hwnd, text);
             return;
         }
@@ -739,6 +759,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         if (_target is { Kind: OskTargetKind.Foreground, Hwnd: { } hwnd })
         {
+            if (TargetChanged(hwnd))
+            {
+                DropTargetChanged(showId);
+                return;
+            }
+
             _foregroundSink.EraseBackward(hwnd);
             return;
         }
@@ -756,6 +782,61 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         {
             ["showId"] = showId,
             ["reason"] = OskDropReasons.Closed,
+        });
+
+    /// <summary>
+    /// The owner of the window a <c>foreground</c> target names, read when it is shown (DW-250); <c>0</c> for any other target, without a delegate, without a
+    /// handle, for a window that is gone, and when the lookup threw (which then counts as "changed" at every character, the safe direction).
+    /// </summary>
+    private long OwnerOfTarget(OskTarget target)
+    {
+        if (_windowOwner is null || target is not { Kind: OskTargetKind.Foreground, Hwnd: { } hwnd })
+        {
+            return 0;
+        }
+
+        try
+        {
+            return _windowOwner(hwnd);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Whether the handle of a <c>foreground</c> target now names a window of another owner than at the show, or no window (DW-250). Only the handle's
+    /// owner is compared; which top-level window of that process is in the foreground stays the business of the <c>GA_ROOT</c> gate of the sink. Without
+    /// the delegate the port does not check.
+    /// </summary>
+    private bool TargetChanged(long hwnd)
+    {
+        if (_windowOwner is null)
+        {
+            return false;
+        }
+
+        if (_targetOwner == 0)
+        {
+            return true;
+        }
+
+        try
+        {
+            return _windowOwner(hwnd) != _targetOwner;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return true;
+        }
+    }
+
+    private void DropTargetChanged(long showId) =>
+        _log.Warn(Src, "oskTextDropped", new Dictionary<string, object?>
+        {
+            ["showId"] = showId,
+            ["reason"] = "targetChanged",
         });
 
     private void DropNoSink(long showId) =>
