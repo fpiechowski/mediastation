@@ -269,37 +269,18 @@ Stan pozostały: `check-supervise.ps1 -Netflix` (krok 11) nie był uruchamiany w
 
 ## E2E checks
 
-Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD `b9c33219a51bfc8c62a4362d4fe2d1aec24f0ca6`, 2026-11-25 ok. 12:40-12:56 (czas lokalny z logów kontroli). Przed biegiem: brak procesu `MediaStation`, brak zadania `*MediaStation*`, brak `%LOCALAPPDATA%\Programs\MediaStation`. Po biegach kontroli: brak procesu i zadania (krok 12 cleanup `pass` w obu kontrolach). Hash `config\apps.json` użytkownika przed: `AB69FD61...6A69D`; po biegu nie sprawdzono osobno (kontrola sama go nie zapisuje).
+Próba 1 (HEAD `b9c3321`) dała `fail`: dziecko nie logowało `snapshotPublished` w żadnym biegu (most nie logował migawki wysłanej po `ready`, a `check-supervise` szukał okna po pustym tytule); poprawił to dev #2 (`24c1d56`).
+
+### Próba 2
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD `ba09ec96b00eb86430e6a9e2faec3cdcb2d8d7c3`, 2026-11-25, biegi 14:10-14:13 czasu lokalnego (13:10-13:13 UTC w logach kontroli). Przed biegiem: brak procesu `MediaStation*`, brak zadania `*MediaStation*`, brak `%LOCALAPPDATA%\Programs\MediaStation`, hash `config\apps.json` `AB69FD61...6A69D`. Po biegach: to samo (brak procesu, zadania i `Programs\MediaStation`, hash bez zmian).
 
 | Scenariusz | Polecenie | Wynik | Dowód |
 |---|---|---|---|
-| Biegi R, A, L i kroki 11.2 (K, W) oraz Netflix | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -Netflix` | fail (exit 1, `VERDICT FAIL (23 problems)`, 13 min 23 s) | `%TEMP%\e2e-11.4-supervise.txt`; folder `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-20261125124026` |
-| Regresja modułu instalacji | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1` | fail (exit 1, `VERDICT FAIL (1 problems)`: krok 6, bieg C) | `%TEMP%\e2e-11.4-install.txt`; folder `%LOCALAPPDATA%\MediaStation\logs\install-evidence-20261125125418`; kroki 1-5 i 7 `pass` |
-| Przebiegi na żywo `check-moonlight-host` (M2, M3), `check-browserhost-*`, prawdziwy Moonlight | -- | not-applicable | przepisują `config\apps.json` użytkownika (plan, Design Notes); do zbiorczego odbioru |
+| Kroki 0-12 `check-supervise.ps1`: K, W, U, I z 11.2; R (renderer → `Reload` i `shellReady`; drugi w 60 s → kod 11 i restart; przeglądarka WebView2 → kod 11 i restart, ekran główny po każdym); A (`Foreground` i `Background`: `info processExited` i jeden `warn appStateChanged … failed`, bez restartu); L (kod 5 bez okna, potem ekran główny); 10 ostrzeżenia; 11 Netflix; 12 sprzątanie | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -Netflix` | pass (exit 0, `VERDICT PASS`, ok. 2 min 4 s; krok 11 `pass`: kafelek Netflix otwarty, dziecko zabite; „moonlight and windows restart” `notApplicable`) | `%TEMP%\e2e-11.4-supervise-2.txt`; `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-20261125131032` (`steps.jsonl`: wszystkie kroki 0-12 `pass`, bez problemów); okno na wierzchu po 3 restartach należy do dziecka (pomiar) |
+| Regresja modułu instalacji | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1` | pass (exit 0, `VERDICT PASS`, kroki 1-7 `pass`) | `%TEMP%\e2e-11.4-install-2.txt`; `%LOCALAPPDATA%\MediaStation\logs\install-evidence-20261125131245` |
+| Przebiegi na żywo `check-moonlight-host` (M2, M3), `check-browserhost-*`, prawdziwy Moonlight po padnięciu shella | -- | not-applicable | przepisują `config\apps.json` użytkownika; do zbiorczego odbioru użytkownika na UM760 |
 
-### Fail: check-supervise.ps1 -Netflix
+Ścieżka na żywo zachodzi w całości: zabicie rendererów (R1, R2) i przeglądarki WebView2 (R3) potomka dziecka pod supervisorem, zabicie stand-inu w `Foreground` (A1) i w `Background` po adopcji (A2), brakujący `index.html` (L, kod 5 bez okna). Gałęzie, które na żywo nie wystąpiły (tylko testy jednostkowe, jak w planie): zablokowana nawigacja głównej ramki (DW-114), `RenderProcessUnresponsive`, wyjątek z `Reload()`, `loadFailed` po udanym załadowaniu, `shellSendFailed`, rodzaje padnięć „inne”, `ProcessExited` w `Starting`.
 
-Oczekiwane: `VERDICT PASS`, exit 0, kroki 0-12, biegi R, A, L z wpisami z kryteriów.
-Zaobserwowane (cytat z wyjścia kontroli):
-- krok 3 (bieg K, 11.2): `PROBLEM: no snapshotPublished of the first child within 60 s`
-- krok 4 (W): `no child showed the home screen within 120 s of the start`
-- krok 7 (R): `no snapshotPublished of the first child within 60 s`, takie samo dla drugiego i trzeciego dziecka; `supervisorChildExited #2 attempt 1, expected 2`; `restartInMs 1000 does not rise above 1000`
-- krok 8 (A): `no snapshotPublished of the first child within 60 s`; `A2: the second stand-in showed no SDL_app window within 15 s`; `the supervisor did not end within 60 s of the last child closing`; `0 superviseChildExited entries, expected 1`
-- krok 9 (L): `no child showed the home screen within 120 s of the start`
-- krok 10: `run A: 1 warn appStateChanged entries to failed in the run, expected 2`
-- krok 11 (Netflix): `no snapshotPublished of the first child within 60 s`
-- krok 12 cleanup: `pass`.
-
-Wspólny objaw: dziecko nie loguje `snapshotPublished` (ekran główny) w żadnym biegu, także w biegu K z 11.2. Przez to żadne z nowych oczekiwań 11.4 (R1-R3, A1-A2, L) nie zostało ocenione na żywo: nie wiadomo, czy `Reload`, kod 11 i `warn` dla `failed` działają.
-
-### Fail: check-install.ps1
-
-Oczekiwane: `VERDICT PASS`. Zaobserwowane: kroki 1-5 `pass` (w tym bieg A, ekran główny: `pass`), krok 6 (bieg C, supervisor zabity): `PROBLEM: no snapshotPublished of the child within 60 s`.
-
-### Przypuszczenie przyczyny (domysł, nie ustalone)
-
-Dowodu w logach dziecka nie czytano (odczyt folderu dowodów został w tej sesji odrzucony przez użytkownika). Możliwe: (1) regresja w `ShellBridge` z 11.4: `snapshotPublished` jest teraz logowany tylko po udanej wysyłce, a brak widoku (przed `Attach`) lub nieudane `TrySend` nie loguje go, więc dziecko może nie logować `snapshotPublished`, mimo że ekran się rysuje; check-install bieg A przeszedł, ale tam być może `snapshotPublished` pada przy innym czasie `ready`; (2) stan maszyny (okno, sesja). Rozróżni to bieg `check-supervise.ps1` (krok K) na master `c459a97` i odczyt logu dziecka z folderu dowodów. Kod i kontrole nie zostały zmienione w tym etapie.
-
-Gałęzie, które na żywo nie wystąpiły: wszystkie nowe (R, A, L) nie zostały oceniane z powodu powyższego; gałęzie z listy planu "tylko testy" (DW-114, `RenderProcessUnresponsive`, wyjątek z `Reload()`, `loadFailed`, `shellSendFailed`, rodzaje inne, `ProcessExited` w `Starting`) bez zmian: tylko testy jednostkowe.
-
-E2E verdict: fail
+E2E verdict: pass
