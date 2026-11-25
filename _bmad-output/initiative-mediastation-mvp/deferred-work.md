@@ -3321,7 +3321,8 @@ location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs`, `src/MediaStatio
 source_spec: epic-moonlight-native, ticket 10.12 (Boundaries & Constraints, Never)
 severity: low
 reason: Sweep 10.12 wydzielił tylko to, co nie dotyka stanu sesji: zamknięcie drzewa procesu (`ProcessTreeStop`), wybór korzeni (`ProcessRoots`) i start/otwarcie procesu (`SystemHostProcess`). Wspólna baza sesji to kod pod `_gate` z regułą DW-58 (`ProcessExited` najwyżej raz na proces) i z różnymi wpisami porażek startu (`nativeStartFailed` i `moonlightStartFailed`), więc zmiana jest zmianą zachowania pod współbieżnością, nie sprzątaniem. `BrowserHost.StopSessionAsync` ma ten sam wzorzec zamknięcia, ale świadomie nie używa `ProcessTreeStop` (grace 3 s, zawsze `CloseMainWindow`, zawsze zabija drzewo i dodaje `appId` do wpisu), więc włączenie go do wspólnej podstawy też zmienia zachowanie. Do zrobienia: osobny ticket z testami wyścigu stop / wyjście / start dla obu hostów.
-owner: epic-moonlight-native
+Update 2026-11-25 (auto), Sofia (retro epic-moonlight-native), ran on MEDIASTATION (F7BSI, EliteMini Series): przeniesiony do epic-deploy-resilience, wpis 20 (parytet hostów, F1, F2) buduje wspólną bazę sesji z testami wyścigu.
+owner: epic-deploy-resilience
 status: open
 
 ### DW-320: `Hwnd` sesji i post `AppWindowAttached` nie są pod `_gate` w `NativeAppHost` i `MoonlightHost`.
