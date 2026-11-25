@@ -39,4 +39,10 @@ public enum ExitCode
     /// zamknięcia przeglądarki po <c>hello</c>.
     /// </summary>
     SmokeFailed = 8,
+
+    /// <summary>
+    /// The supervisor (<c>--supervise</c>) could not start its child process (no file, access denied); the exception
+    /// is in the <c>superviseChildStartFailed</c> entry. Restart with backoff is a separate entry of the epic.
+    /// </summary>
+    SuperviseChildStartFailed = 9,
 }

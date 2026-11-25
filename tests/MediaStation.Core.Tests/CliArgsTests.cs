@@ -54,6 +54,45 @@ public class CliArgsTests
     }
 
     [Fact]
+    public void Supervise_is_supervise_mode()
+    {
+        var mode = ParsedMode("--supervise");
+
+        Assert.IsType<CliMode.Supervise>(mode);
+        Assert.Equal("supervise", mode.LogName);
+    }
+
+    [Fact]
+    public void Supervise_with_extra_argument_is_invalid()
+    {
+        Assert.Equal("nadmiarowy argument: x", InvalidReason("--supervise", "x"));
+    }
+
+    [Fact]
+    public void Supervise_then_smoke_is_a_repeated_mode()
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--supervise", "--smoke"));
+    }
+
+    [Fact]
+    public void Smoke_then_supervise_is_a_repeated_mode()
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--smoke", "--supervise"));
+    }
+
+    [Fact]
+    public void Smoke_with_app_id_then_supervise_is_a_repeated_mode()
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--smoke", "netflix", "--supervise"));
+    }
+
+    [Fact]
+    public void Repeated_supervise_mode_is_invalid()
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--supervise", "--supervise"));
+    }
+
+    [Fact]
     public void Smoke_without_app_id_is_invalid()
     {
         Assert.Equal("brak appId po --smoke", InvalidReason("--smoke"));

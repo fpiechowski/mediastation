@@ -11,7 +11,7 @@ public abstract record CliMode
     {
     }
 
-    /// <summary>Nazwa trybu w logu: <c>run</c>, <c>smoke</c> albo <c>calibrateInput</c>.</summary>
+    /// <summary>Nazwa trybu w logu: <c>run</c>, <c>smoke</c>, <c>calibrateInput</c> albo <c>supervise</c>.</summary>
     public abstract string LogName { get; }
 
     /// <summary>Zwykły start: config, snapshot i okno shella.</summary>
@@ -31,6 +31,15 @@ public abstract record CliMode
     {
         public override string LogName => "calibrateInput";
     }
+
+    /// <summary>
+    /// The minimal parent process (AD-2): starts a child from the same exe, waits for it and passes on its exit code.
+    /// It holds no instance mutex, reads no config and loads no WebView2.
+    /// </summary>
+    public sealed record Supervise : CliMode
+    {
+        public override string LogName => "supervise";
+    }
 }
 
 /// <summary>Wynik <see cref="CliArgs.Parse"/>: rozpoznany tryb albo polski powód odrzucenia.</summary>
@@ -46,9 +55,9 @@ public abstract record CliParseResult
 }
 
 /// <summary>
-/// Czysty parser argumentów CLI (AD-3: bez I/O). Rozpoznaje dokładnie trzy kształty, z rozróżnianiem wielkości liter:
+/// Czysty parser argumentów CLI (AD-3: bez I/O). Rozpoznaje dokładnie cztery kształty, z rozróżnianiem wielkości liter:
 /// brak argumentów → <see cref="CliMode.Run"/>; <c>--calibrate-input</c> → <see cref="CliMode.CalibrateInput"/>;
-/// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
+/// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>; <c>--supervise</c> → <see cref="CliMode.Supervise"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
 /// z polskim powodem. <c>appId</c> musi spełniać <see cref="AppIdRule"/>, tak jak <c>id</c> w <c>apps.json</c>, więc
 /// <c>--smoke " "</c> nie jest trybem; to, czy taka aplikacja jest w <c>apps.json</c>, sprawdza dopiero tryb Smoke.
 /// </summary>
@@ -57,6 +66,8 @@ public static class CliArgs
     public const string SmokeFlag = "--smoke";
 
     public const string CalibrateInputFlag = "--calibrate-input";
+
+    public const string SuperviseFlag = "--supervise";
 
     private const string MissingAppIdReason = "brak appId po --smoke";
     private const string EmptyAppIdReason = "appId nie może być pusty";
@@ -79,6 +90,13 @@ public static class CliArgs
                 : new CliParseResult.Invalid(ExtraArgumentReason(args, 1));
         }
 
+        if (args[0] == SuperviseFlag)
+        {
+            return args.Count == 1
+                ? new CliParseResult.Parsed(new CliMode.Supervise())
+                : new CliParseResult.Invalid(ExtraArgumentReason(args, 1));
+        }
+
         if (args[0] == SmokeFlag)
         {
             if (args.Count == 1)
@@ -87,7 +105,7 @@ public static class CliArgs
             }
 
             var appId = args[1];
-            if (appId is SmokeFlag or CalibrateInputFlag)
+            if (appId is SmokeFlag or CalibrateInputFlag or SuperviseFlag)
             {
                 return new CliParseResult.Invalid(DuplicateModeReason);
             }
@@ -116,7 +134,7 @@ public static class CliArgs
     }
 
     private static string ExtraArgumentReason(IReadOnlyList<string> args, int index) =>
-        args[index] is SmokeFlag or CalibrateInputFlag
+        args[index] is SmokeFlag or CalibrateInputFlag or SuperviseFlag
             ? DuplicateModeReason
             : $"nadmiarowy argument: {args[index]}";
 

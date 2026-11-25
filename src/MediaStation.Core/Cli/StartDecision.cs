@@ -6,7 +6,7 @@ using MediaStation.Core.Logging;
 namespace MediaStation.Core.Cli;
 
 /// <summary>
-/// Czysta decyzja startu (AD-3): argumenty → tryb, mutex sprawdzany dopiero po poprawnym parse, a komunikaty
+/// Czysta decyzja startu (AD-3): argumenty → tryb, mutex sprawdzany dopiero po poprawnym parse (poza supervisorem, który go nie bierze), a komunikaty
 /// i kody wyjścia odpowiadają wierszom macierzy I/O. App tylko wykonuje decyzję: loguje i kończy proces.
 /// </summary>
 public abstract record StartDecision
@@ -30,6 +30,12 @@ public abstract record StartDecision
     /// </summary>
     public sealed record Smoke(string AppId) : StartDecision;
 
+    /// <summary>
+    /// The supervisor (AD-2): a parent with no instance mutex, config or WebView2; starts a child from its own
+    /// version folder and passes on its exit code.
+    /// </summary>
+    public sealed record Supervise : StartDecision;
+
     /// <summary>Zakończenie procesu z wpisem logu <paramref name="Msg"/> i kodem <paramref name="Code"/>.</summary>
     public sealed record Exit(
         ExitCode Code,
@@ -39,7 +45,8 @@ public abstract record StartDecision
 
     /// <summary>
     /// Rozstrzyga start bez I/O: <paramref name="tryAcquireInstance"/> (mutex w App) jest wołane wyłącznie po
-    /// poprawnym parse, więc złe argumenty nie blokują się na działającej instancji.
+    /// poprawnym parse, więc złe argumenty nie blokują się na działającej instancji. Never called for
+    /// <see cref="CliMode.Supervise"/> (AD-2): the supervisor holds no mutex, so that its child can take it.
     /// </summary>
     public static StartDecision Decide(IReadOnlyList<string> args, Func<bool> tryAcquireInstance)
     {
@@ -57,6 +64,11 @@ public abstract record StartDecision
         }
 
         var mode = ((CliParseResult.Parsed)parsed).Mode;
+        if (mode is CliMode.Supervise)
+        {
+            return new Supervise();
+        }
+
         if (!tryAcquireInstance())
         {
             return new Exit(

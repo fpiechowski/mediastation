@@ -18,3 +18,6 @@ __pycache__/
 
 # Codex adapter hooks (per-machine absolute paths, like .claude/)
 .codex/
+
+# Local install packages (tools/package.ps1)
+/artifacts/

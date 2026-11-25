@@ -1,0 +1,14 @@
+{"ts":"2026-11-25T12:00:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-selftest","pid":5000,"args":["--supervise"]}}
+{"ts":"2026-11-25T12:00:00.400Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-selftest","pid":5001,"args":[]}}
+{"ts":"2026-11-25T12:00:00.450Z","level":"info","src":"supervise","msg":"superviseChildStarted","data":{"pid":5001}}
+{"ts":"2026-11-25T12:00:03.000Z","level":"info","src":"shell","msg":"snapshotPublished","data":{"rev":1,"shellOsk":false}}
+{"ts":"2026-11-25T12:00:20.000Z","level":"info","src":"app","msg":"stop","data":{"exitCode":0}}
+{"ts":"2026-11-25T12:00:20.050Z","level":"info","src":"supervise","msg":"superviseChildExited","data":{"pid":5001,"exitCode":0}}
+{"ts":"2026-11-25T12:00:20.100Z","level":"info","src":"app","msg":"stop","data":{"exitCode":0}}
+{"ts":"2026-11-25T12:01:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-selftest","pid":6000,"args":["--supervise"]}}
+{"ts":"2026-11-25T12:01:00.300Z","level":"info","src":"supervise","msg":"superviseChildStarted","data":{"pid":6001}}
+{"ts":"2026-11-25T12:01:00.400Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-selftest","pid":6001,"args":[]}}
+{"ts":"2026-11-25T12:01:00.500Z","level":"warn","src":"app","msg":"instanceRejected","data":{"mode":"run"}}
+{"ts":"2026-11-25T12:01:00.600Z","level":"info","src":"app","msg":"stop","data":{"exitCode":3}}
+{"ts":"2026-11-25T12:01:00.650Z","level":"info","src":"supervise","msg":"superviseChildExited","data":{"pid":6001,"exitCode":3}}
+{"ts":"2026-11-25T12:01:00.700Z","level":"info","src":"app","msg":"stop","data":{"exitCode":3}}
