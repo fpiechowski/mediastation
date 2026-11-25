@@ -8,11 +8,12 @@ namespace AudioProbe;
 /// <list type="bullet">
 /// <item><c>sessions [--roots pid,pid,...]</c>: JSON <c>{defaultRenderDevice, sessions:[{pid, root, state, muteFlag, channels, muted, method}]}</c> for every active render device.
 /// <c>root</c> is the nearest of the given roots in the parent chain of the session's process (itself first, up to 64 levels, as the AudioRouter's ProcessTreeMatcher does), or null.
-/// <c>muted</c> is the mute flag or every channel at 0 (Windows 11 build 26300 sessions no longer answer ISimpleAudioVolume; the channel volumes are the fallback of the product).</item>
+/// <c>muted</c> is the mute flag or every channel at 0 (the product mutes by the flag and falls back to the channel volumes when a session does not answer ISimpleAudioVolume).</item>
 /// <item><c>tone [--seconds N]</c>: a 440 Hz sine (as tools/fixtures/harness-audio.html), looped, no window; ends after N seconds (default 10) or when it is killed.</item>
+/// <item><c>selftest</c>: starts a tone child, mutes its session through the mixer, checks that the reading follows the write (muted, then unmuted) and prints <c>{ok, steps}</c>; exit 1 when it does not (a wrong COM interface id once made every session read as unmuted, ticket 10.11).</item>
 /// <item><c>spawn-tone --parent pid [--seconds N]</c>: starts this exe as <c>tone</c> with the given process as its parent (PROC_THREAD_ATTRIBUTE_PARENT_PROCESS) and prints <c>{pid}</c>.</item>
 /// </list>
-/// Output is JSON on stdout. Exit code 0, or 1 with <c>{error}</c>. Nothing here writes a session's state.
+/// Output is JSON on stdout. Exit code 0, or 1 with <c>{error}</c>. Only <c>selftest</c> writes a session's state, and only that of its own tone child.
 /// </summary>
 internal static class Program
 {
@@ -26,7 +27,7 @@ internal static class Program
         {
             if (args.Length == 0)
             {
-                return Fail("usage: audio-probe sessions [--roots pid,pid] | tone [--seconds N] | spawn-tone --parent pid [--seconds N]");
+                return Fail("usage: audio-probe sessions [--roots pid,pid] | tone [--seconds N] | spawn-tone --parent pid [--seconds N] | selftest");
             }
 
             var options = ParseOptions(args.Skip(1).ToArray());
@@ -38,6 +39,8 @@ internal static class Program
                     return Tone(options);
                 case "spawn-tone":
                     return SpawnTone(options);
+                case "selftest":
+                    return SelfTest();
                 default:
                     return Fail($"unknown command '{args[0]}'");
             }
@@ -275,6 +278,176 @@ internal static class Program
         return 0;
     }
 
+    // ---- selftest ----
+
+    private static readonly Guid SelfTestContext = new("5E1F7A62-3B1C-4C3D-9E0A-0A10B10C0A11");
+
+    private static int SelfTest()
+    {
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("no process path");
+        // The child outlives every wait below (4 s + 2 x 2 s plus the reads); its output is discarded so it cannot mix into the JSON of this command.
+        using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "tone --seconds 20") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })
+            ?? throw new InvalidOperationException("could not start the tone child");
+        try
+        {
+            var steps = new List<string>();
+            if (!WaitFor(() => ReadChild(child.Id) is not null, TimeSpan.FromSeconds(4)))
+            {
+                return Fail($"selftest: the tone child {child.Id} has no session in the mixer after 4 s");
+            }
+
+            // Windows remembers a mute per application, and every tone child is this exe: a tone left muted by an earlier run starts muted. The test starts from unmuted.
+            if (!WriteChild(child.Id, false, out _) || !WaitFor(() => ReadChild(child.Id) is { Muted: false }, TimeSpan.FromSeconds(2)))
+            {
+                return Fail($"selftest: the session of {child.Id} could not be set unmuted before the test (no ISimpleAudioVolume on it, the call failed, or the reading does not follow)");
+            }
+
+            foreach (var mute in new[] { true, false })
+            {
+                if (!WriteChild(child.Id, mute, out var how))
+                {
+                    return Fail($"selftest: the mute flag of the session of {child.Id} could not be set: it does not answer ISimpleAudioVolume or the call failed ({string.Join("; ", steps)})");
+                }
+
+                var followed = WaitFor(() => ReadChild(child.Id) is { } row && row.Muted == mute, TimeSpan.FromSeconds(2));
+                var after = ReadChild(child.Id);
+                if (after is null)
+                {
+                    return Fail($"selftest: the session of {child.Id} vanished from the mixer ({string.Join("; ", steps)})");
+                }
+
+                steps.Add($"set mute={mute} by {how}: read muteFlag={after.MuteFlag?.ToString() ?? "null"} channels=[{string.Join(",", after.Channels)}] muted={after.Muted}");
+                if (!followed)
+                {
+                    return Fail($"selftest: sessions does not read muted={mute} after it was set by {how} ({string.Join("; ", steps)})");
+                }
+            }
+
+            Console.WriteLine(JsonSerializer.Serialize(new { ok = true, steps }, Json));
+            return 0;
+        }
+        finally
+        {
+            try
+            {
+                // A failed step may leave the child muted, and Windows would carry that mute to the next tone of this exe.
+                _ = WriteChild(child.Id, false, out _);
+                child.Kill();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or COMException or System.ComponentModel.Win32Exception)
+            {
+                _ = ex;
+            }
+        }
+    }
+
+    private static bool WaitFor(Func<bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (true)
+        {
+            if (condition())
+            {
+                return true;
+            }
+
+            if (DateTime.UtcNow >= deadline)
+            {
+                return false;
+            }
+
+            Thread.Sleep(150);
+        }
+    }
+
+    private static SessionRow? ReadChild(int pid)
+    {
+        SessionRow? found = null;
+        var parents = ParentMap();
+        OnMta(control =>
+        {
+            control.GetProcessId(out var sessionPid);
+            if (sessionPid == (uint)pid)
+            {
+                found = ReadSession(control, parents, new HashSet<uint>());
+            }
+        });
+        return found;
+    }
+
+    private static bool WriteChild(int pid, bool mute, out string how)
+    {
+        var done = false;
+        var method = "none";
+        OnMta(control =>
+        {
+            control.GetProcessId(out var sessionPid);
+            if (sessionPid != (uint)pid)
+            {
+                return;
+            }
+
+            // Only the mute flag: it is what the product writes (CoreAudioSessionBackend.TrySetMute) when the session answers ISimpleAudioVolume, and every Windows 11
+            // build seen answers it (26300 included). A session that does not answer it fails the selftest by name, so a wrong interface id here cannot hide behind the
+            // channel-volume reading.
+            var context = SelfTestContext;
+            if (control is ISimpleAudioVolume simple)
+            {
+                simple.SetMute(mute, ref context);
+                method = "flag";
+                done = true;
+            }
+        });
+        how = method;
+        return done;
+    }
+
+    /// <summary>Runs <paramref name="visit"/> for every session of every active render device on an MTA thread; an error of the enumeration is rethrown here.</summary>
+    private static void OnMta(Action<IAudioSessionControl2> visit)
+    {
+        Exception? error = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                var enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"))!)!;
+                enumerator.EnumAudioEndpoints(ERender, DeviceStateActive, out var devices);
+                devices.GetCount(out var deviceCount);
+                for (uint i = 0; i < deviceCount; i++)
+                {
+                    devices.Item(i, out var device);
+                    var iid = typeof(IAudioSessionManager2).GUID;
+                    device.Activate(ref iid, ClsctxAll, IntPtr.Zero, out var manager);
+                    ((IAudioSessionManager2)manager).GetSessionEnumerator(out var sessions);
+                    sessions.GetCount(out var count);
+                    for (var j = 0; j < count; j++)
+                    {
+                        // A session that ends between the enumeration and the read is skipped.
+                        try
+                        {
+                            sessions.GetSession(j, out var control);
+                            visit(control);
+                        }
+                        catch (COMException)
+                        {
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+        });
+        worker.SetApartmentState(ApartmentState.MTA);
+        worker.Start();
+        worker.Join();
+        if (error is not null)
+        {
+            throw error;
+        }
+    }
+
     // ---- spawn-tone ----
 
     private static int SpawnTone(Dictionary<string, string> options)
@@ -418,7 +591,9 @@ internal static class Program
         void GetProcessId(out uint pid);
     }
 
-    [ComImport, Guid("87CE5498-68D6-44E5-9215-6F187E86F7F2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    // IID of ISimpleAudioVolume (audioclient.h). Ticket 10.11: this probe and spike/win/AudioMute.cs once carried 6F187E86F7F2 here (a mistyped tail), so the
+    // session never answered the QueryInterface and every session read as unmuted whatever the product had set.
+    [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface ISimpleAudioVolume
     {
         void SetMasterVolume(float level, ref Guid context);

@@ -3,7 +3,7 @@ title: 'Audio przez kafelki: po przełączeniu Netflix ↔ Moonlight słychać t
 type: 'feature'
 ticket: '11'
 created: '2026-11-25'
-status: 'in-progress'
+status: 'built'
 baseline_revision: 'e19989f25b67ab8cdcdd4d04f706bfd20bcef580'
 route: 'full'
 route_source: 'pinned'
@@ -133,6 +133,20 @@ Dev 10.11, 2026-11-25, UM760 (MEDIASTATION, F7BSI, EliteMini Series). Bez przebi
 
 **Audyt macierzy.** Wiersze zapisane w funkcjach czystych i pokryte przypadkami `-SelfTest`, które przeszły: przełączenie na aplikację, Home, nowa sesja w tle i na pierwszym planie, zamknięcie MediaStation. Wiersze, których dowodem jest tylko przebieg na żywo (E2E): start procesu tonu odmówiony (kod narzędzia sprawdzony ręcznie wyżej, mapowanie na problem w skrypcie), host nieosiągalny, brak grającej sesji Netflixa, Netflix nie wznawia się po OK, brak urządzenia audio, blokada albo działający MediaStation.
 
+### Dev 10.11 #2 (po E2E próba 1: fail), 2026-11-25, UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+
+**Przyczyna: wada czytnika, nie produktu.** `tools/audio-probe` miał w `ISimpleAudioVolume` IID `87CE5498-68D6-44E5-9215-6F187E86F7F2` (skopiowany ze `spike/win/AudioMute.cs`); poprawny to `87CE5498-68D6-44E5-9215-6DA47EF883D8`. Sesja nie odpowiadała na `QueryInterface` (`E_NOINTERFACE`, sprawdzone `Marshal.QueryInterface` na surowym wskaźniku), więc sonda zwracała `muteFlag` null i kanały `[1,1]` (czyli `muted:false`) dla każdej sesji, także tej, którą produkt wyciszył flagą. Zdanie ze spike'a i z planu „build 26300 nie odpowiada na `ISimpleAudioVolume`” było fałszywe. Dowody, rozstrzygnięcie przez dowód (auto):
+- Ten sam proces tonu, kod produktu (`CoreAudioSessionBackend` wywołany refleksją na wątku MTA): `TryGetMute` false, `TrySetMute(true)` true, `TryGetMute` true; ten sam moment sonda ze starym IID: `muteFlag:null, muted:false`; sonda z poprawnym IID: `muteFlag:true, muted:true, method:simple`.
+- Log E2E: 0 × `audioChannelFallback`, więc produkt wyciszał flagą przez cały przebieg; log i reguła zgadzały się (`rule=ok`), nie zgadzał się tylko odczyt.
+- Produkt (`src/`) bez zmian: wady w ścieżce wyciszania nie ma, więc nie ma testu regresji produktu do dopisania.
+
+**Zmiany.**
+- [tools/audio-probe/Program.cs](../../../../../tools/audio-probe/Program.cs): poprawny IID z komentarzem o przyczynie; opisy „build 26300 bez flagi” poprawione; nowe polecenie `selftest` (uruchamia własne dziecko z tonem, wycisza jego sesję flagą, jak produkt, sprawdza, że `sessions` czyta wyciszoną, potem niewyciszoną; sesja bez `ISimpleAudioVolume` to porażka z nazwą, żeby zły IID nie schował się za odczytem kanałów).
+- [tools/check-audio-tiles.ps1](../../../../../tools/check-audio-tiles.ps1): po sprawdzeniu urządzenia i przed startem MediaStation `audio-probe selftest`; porażka to `VERDICT could not run: the mixer reader does not follow a write: ...` (exit 2); komentarze o buildzie 26300 poprawione. To jest powtarzalna kontrola z `## E2E checks` (regresja czytnika).
+- [deferred-work.md](../../../deferred-work.md): DW-316 (błędny IID w spike'u i powtórzony wniosek o buildzie 26300).
+
+**Weryfikacja (UM760).** `dotnet build tools/audio-probe` i `tools/sdl-app-standin` (Release): po 0 ostrzeżeń, 0 błędów. `audio-probe selftest` z poprawnym IID: exit 0 (`set mute=True by flag: read muteFlag=True ... muted=True`, potem `False`); ta sama kompilacja ze starym IID: exit 1 z komunikatem o braku `ISimpleAudioVolume`. `check-audio-tiles.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1`: exit 0 w Windows PowerShell 5.1 i pwsh. Zapis produktu odczytany poprawioną sondą: zgodny. Przebieg na żywo `check-audio-tiles.ps1` należy do etapu E2E (nie uruchamiany tu).
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -173,6 +187,41 @@ Dev 10.11, 2026-11-25, UM760 (MEDIASTATION, F7BSI, EliteMini Series). Bez przebi
   - `[low]` `[reject]` Edge 4 (część, kolejność z logiem): załatwione Edge 5.
   - `[low]` `[reject]` VG 2 (część): `Get-OwnSessionReason` dla stand-ina — zob. VG 2 (inne).
   - `[low]` `[reject]` Intent 1 (część „sesje własne”): zob. Blind 1.
+
+### 2026-11-25 — Review pass (Dev #2; diff of this run only, `git diff HEAD`, because the pass above reviewed the earlier diff (auto))
+- verdicts: 30 findings — high 0, medium 3, low 27, false 0, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind 1: `$selfTest` koliduje z przełącznikiem `-SelfTest` (zmienne PowerShella nie rozróżniają wielkości liter) — blok wyniesiony do funkcji `Get-ProbeReaderProblem`, bez zmiennej o tej nazwie (fix applied).
+  - `[low]` `[patch]` Blind 2: dziecko z tonem żyło 8 s, a czekania sumują się do 8 s i więcej — `tone --seconds 20` (fix applied).
+  - `[low]` `[patch]` Blind 3: dziecko dziedziczy stdout i mogłoby wmieszać się w JSON — wyjście i błędy przekierowane (fix applied).
+  - `[low]` `[reject]` Blind 4: skrypt nie czyta kodu wyjścia selftestu — błąd narzędzia to JSON `{error}` z powodem, a puste wyjście daje „unreadable output”; kod wyjścia nic by nie zmienił w werdykcie.
+  - `[low]` `[patch]` Blind 5 (null po `WaitFor`) + Edge 3: `ReadChild(...)!` mógł rzucić NRE — jawny `Fail` „vanished from the mixer” (fix applied).
+  - `[low]` `[reject]` Blind 5 (reszta): `throw error` gubi ślad stosu, brak zwalniania COM, `ParentMap` co 150 ms — narzędzie jednorazowe, kilka sekund życia, bez kosztu w użyciu.
+  - `[low]` `[reject]` Blind 6: `OnMta` powiela przejście po urządzeniach z `sessions` — prawda, ale ujednolicenie to refaktor odczytu, który już działa; koszt większy niż zysk.
+  - `[low]` `[defer]` Blind 7: ten sam błędny IID zostaje w `spike/win/AudioMute.cs` i powtórzone zdanie w notatkach — wada sprzed zmiany, zapisana jako DW-316.
+  - `[low]` `[reject]` Blind 8: brak testu offline GUID — gwarancją jest `selftest` w każdym przebiegu kontroli (zły IID kończy go błędem, sprawdzone na kopii); test porównujący GUID z CsWin32 wymagałby projektu testowego dla narzędzia poza `slnx`.
+  - `[low]` `[reject]` Blind 8 (część): bramka po decyzji o stand-inie — jest przed startem MediaStation, a czytnik jest potrzebny w obu trybach.
+  - `[medium]` `[patch]` Edge 1: ton startuje wyciszony, gdy poprzedni przebieg zostawił wyciszenie (Windows pamięta je per aplikacja, a każdy ton to ten sam exe) — selftest zaczyna od odciszenia dziecka i czeka na potwierdzenie odczytem (fix applied).
+  - `[medium]` `[patch]` Edge 2: porażka po `mute=true` zostawiała dziecko zabite wyciszone, a wyciszenie przechodzi na następne tony — `finally` odcisza sesję przed `Kill` (fix applied).
+  - `[low]` `[patch]` Edge 4 + VG other 1: `SetMute` rzucający `COMException` opisany jako „brak interfejsu” — komunikat mówi „nie odpowiada na `ISimpleAudioVolume` albo wywołanie zawiodło” (fix applied).
+  - `[low]` `[reject]` Edge 5: `Kill` rzucający inny wyjątek — filtr w `finally` poszerzony (`COMException`, `Win32Exception`) przy poprawce Edge 2; nic więcej.
+  - `[low]` `[reject]` Edge 6: `ProcessPath` = `dotnet.exe` — narzędzie jest wołane tylko jako zbudowany `audio-probe.exe`.
+  - `[low]` `[reject]` Edge 7: urządzenie znikające w trakcie przejścia — ta sama luka ma `sessions`; porażka selftestu jest widoczna i powtarzalna.
+  - `[low]` `[reject]` Edge 8: selftest bez limitu czasu w skrypcie — ta sama klasa co każde wywołanie `sessions` (stojąca usługa audio zatrzymałaby kontrolę wszędzie).
+  - `[low]` `[reject]` Edge claim 1: plan mówi „bez zapisu stanu sesji” — selftest zapisuje stan własnego dziecka (nagłówek pliku to mówi); poprawka to edycja planu.
+  - `[low]` `[reject]` Edge claim 2: plan powtarza „build 26300 bez flagi” — poprawka to edycja planu; sprostowanie jest w Implementation Notes i DW-316.
+  - `[medium]` `[patch]` VG 1: bramka selftestu bez testu — funkcja czysta `Get-ProbeReaderProblem` i pięć przypadków w `-SelfTest` (pass, błąd narzędzia, puste, nie JSON, `ok` nie `true`); `-SelfTest` exit 0 w 5.1 i pwsh (fix applied).
+  - `[low]` `[defer]` VG other 2: `spike/win/AudioMute.cs:66` i `spike/win/audio-mute.ps1:16` — jak Blind 7 (DW-316).
+  - `[low]` `[reject]` Intent 1: brak dowodu e2e w diffie — przebieg na żywo to etap E2E (brief).
+  - `[low]` `[reject]` Intent 2: selftest pisze i czyta tą samą definicją interfejsu, nie zapisem produktu — zgodność zapisu produktu z odczytem sprawdzona ręcznie (`TrySetMute` produktu → poprawiona sonda `muteFlag:true`), a każdy przebieg kontroli porównuje log produktu z odczytem; kodowanie tego w selftest wymagałoby kodu produktu w narzędziu.
+  - `[low]` `[reject]` Intent 3: zakres selftestu węższy niż przebieg (jedna sesja, bez rodzica, raz) — selftest sprawdza czytnik, asercje przełączeń sprawdzają produkt.
+  - `[low]` `[reject]` Intent 4: `muted` nadal „flaga albo kanały 0” — to odczyt zapasu produktu (AD-5); selftest wymusza flagę, więc zapas nie ukryje błędu IID.
+  - `[low]` `[reject]` Intent 5: trzeci wynik „could not run” obok PASS i „n/a” — zgodne z macierzą planu (wiersze „Brak urządzenia audio”, „Blokada…”).
+  - `[low]` `[reject]` Intent 6: `selftest` poza listą poleceń zamiaru i zapis w narzędziu — decyzja dev (auto) uzasadniona wadą E2E; poprawka to edycja planu.
+  - `[low]` `[reject]` Intent 7: `spike` i notatki z błędnym zdaniem — DW-316.
+  - `[low]` `[reject]` Blind (powtórzony wpis o regresji GUID): zob. Blind 8.
+  - `[low]` `[reject]` Edge (powtórzona ścieżka null): zob. Edge 3.
+  - `[low]` `[reject]` Intent 8 (opis czytnika vs rzeczywistość): rozbieżność opisana wyżej, bez nowej treści.
 
 ## Design Notes
 
@@ -228,6 +277,20 @@ Status: built.
 **Weryfikacja po poprawkach.** `dotnet build tools/audio-probe` i `tools/sdl-app-standin` (Release): po 0 ostrzeżeń, 0 błędów. `check-audio-tiles.ps1 -SelfTest` exit 0 w Windows PowerShell 5.1 i pwsh 7.7 (bez aplikacji i konta). `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu edycjach. `dotnet test` przed poprawkami: 4197, 0 niepowodzeń, 1 pominięty (opt-in); poprawki dotykają tylko `tools/`, poza `slnx`. Ręcznie: stand-in z `SDL_APP_STANDIN_TONE` dał zdarzenie `tone`, sesję `root` = pid stand-ina, a po zabiciu stand-ina proces tonu zginął.
 
 **Ryzyko resztkowe (powód `followup_review_recommended: true`).** Ścieżka na żywo `check-audio-tiles.ps1` (start MediaStation, klawisze, Netflix i Moonlight, zapis i odczyt miksera, sprzątanie) nie była uruchomiona w tym etapie (brief: przebieg na żywo należy do etapu E2E); sprawdzone są funkcje czyste, narzędzia i składnia w dwóch edycjach PowerShella. Słyszalność przy prawdziwych aplikacjach na UM760 jest w odbiorze (Done when 4).
+
+### Dev 10.11 #2 (bmad-build-auto, full, po E2E próba 1: fail), 2026-11-25, UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built.
+
+**Zmiana.** Przyczyną 61 „problemów” był błędny IID `ISimpleAudioVolume` w `tools/audio-probe` (skopiowany ze `spike/win/AudioMute.cs`): sesja nie odpowiadała na `QueryInterface`, więc sonda czytała każdą sesję jako niewyciszoną, także tę, którą produkt wyciszył flagą. Produkt (`src/`) jest poprawny: ten sam proces tonu, `CoreAudioSessionBackend.TrySetMute(true)` → `TryGetMute` true → poprawiona sonda `muteFlag:true, muted:true`. Poprawiono IID, dodano `audio-probe selftest` (wycisza własne dziecko flagą jak produkt i sprawdza odczyt) i bramkę w `check-audio-tiles.ps1` przed startem MediaStation (`VERDICT could not run: the mixer reader does not follow a write`, exit 2) z funkcją czystą `Get-ProbeReaderProblem` i pięcioma przypadkami `-SelfTest`. To jest powtarzalna kontrola regresyjna dla porażki z `## E2E checks`. DW-316: ten sam błąd i fałszywy wniosek o buildzie 26300 w spike'u.
+
+**Pliki.** `tools/audio-probe/Program.cs` (IID, `selftest`), `tools/check-audio-tiles.ps1` (bramka, funkcja czysta, przypadki, komentarze), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-316), plik planu. Bez zmian w `src/`; testu regresji produktu nie ma, bo wady produktu nie ma.
+
+**Przegląd (thorough, 4 soczewki, diff tego przebiegu).** 30 ustaleń (high 0, medium 3, low 27): 8 poprawionych (medium 3: odciszenie dziecka przed testem i w `finally`, test bramki; low 5), 2 odroczone (DW-316), 20 odrzuconych z uzasadnieniem w `## Review Triage Log`.
+
+**Weryfikacja po poprawkach.** `dotnet build tools/audio-probe` i `tools/sdl-app-standin` (Release): po 0 ostrzeżeń, 0 błędów. `audio-probe selftest`: exit 0 z poprawnym IID, exit 1 ze starym IID (kopia), bez procesów tonu po przebiegu. `check-audio-tiles.ps1 -SelfTest` (z nowymi przypadkami), `check-checks-module.ps1`, `check-run-entries.ps1`: exit 0 w Windows PowerShell 5.1 i pwsh. `dotnet test` nie powtarzany: zmiany tylko w `tools/` poza `slnx` (przed E2E: 4197 testów, 0 niepowodzeń). Zgodność zapisu produktu z odczytem poprawionej sondy sprawdzona ręcznie.
+
+**Ryzyko resztkowe (powód `followup_review_recommended: true`, 3 poprawki medium).** Bramka selftestu i cała ścieżka na żywo `check-audio-tiles.ps1` po poprawce IID nie były uruchomione (przebieg na żywo należy do etapu E2E). Oczekiwanie E2E: zero problemów „tło niewyciszone”, bo odczyt ma teraz `muteFlag`. Słyszalność przy prawdziwych aplikacjach na UM760 jest w odbiorze (Done when 4).
 
 ## E2E checks
 

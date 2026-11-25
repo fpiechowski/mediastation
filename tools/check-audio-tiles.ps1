@@ -10,7 +10,7 @@
       rule    the log has a new `audioRuleApplied` for each tree whose state changed, and the last rule of each tree is the expected one: `muted:false` for the
               app in the foreground, `muted:true` for the app in the background and for both on Home (AD-5; for Netflix after `pauseResolved`);
       mixer   `tools/audio-probe sessions --roots <web>,<moonlight>` (polled every ~200 ms for up to 3 s) shows every session (not Expired) of the foreground
-              tree unmuted and every session of the other tree muted; "muted" is the mute flag or all channels at 0 (Windows 11 build 26300). Sessions outside the
+              tree unmuted and every session of the other tree muted; "muted" is the mute flag or all channels at 0 (the product's fallback). Sessions outside the
               two trees are not judged. The mixer agrees with the last `audioRuleApplied` of each tree;
       new     a tone process started with `audio-probe spawn-tone --parent <rootPid>` is a new audio session of that tree. Under the app in the background it
               appears in at most 3 s, is muted within 2 s of appearing, and the log has `audioSessionMuted {rootPid, pid}` (unless it was first seen muted);
@@ -34,7 +34,8 @@
     A problem in an aborted or stand-in pass counts too. A pass that went to the stand-in is not repeated.
 
     Before it starts anything it waits up to -LockWaitMinutes for foreground.lock (AGENTS.md, DW-143); MediaStation or Moonlight already running, no publish, a build of
-    audio-probe or the stand-in that fails, or no default audio render device end the run with `VERDICT could not run`. Closes only the processes it started or whose pid
+    audio-probe or the stand-in that fails, no default audio render device, or an `audio-probe selftest` that fails (the reader does not follow a mute written on its own tone
+    session, so its readings cannot be trusted) end the run with `VERDICT could not run`. Closes only the processes it started or whose pid
     `appLaunch` gave; no `taskkill` of others.
 
     Exit code: 0 `VERDICT PASS` (both sides real, no problem); 1 `VERDICT FAIL (n problems)`; 2 `VERDICT not applicable: <reasons>; stand-in assertions passed` or
@@ -213,6 +214,18 @@ function Get-SwitchCountProblems {
     return @()
 }
 
+# The output of `audio-probe selftest` (the tool mutes its own tone child and reads it back): '' when the reader followed the write, else the reason to stop.
+# Not named $selfTest: PowerShell variables are case-insensitive and the script has a -SelfTest switch.
+function Get-ProbeReaderProblem {
+    param([string]$Text)
+    $reading = $null
+    try { $reading = $Text | ConvertFrom-Json } catch { $reading = $null }
+    if ($null -eq $reading) { return "unreadable output '$("$Text".Trim())'" }
+    if ($null -ne $reading.error) { return [string]$reading.error }
+    if ($reading.ok -ne $true) { return "no ok in the output '$("$Text".Trim())'" }
+    return ''
+}
+
 # After MediaStation closed: AD-5 unmutes every tree with a rule, so no session of a tree is muted.
 function Get-CloseProblems {
     param([object[]]$Sessions, [int[]]$Roots)
@@ -317,7 +330,7 @@ if ($SelfTest) {
     Expect 'mixer pass: an Expired session is skipped' (Get-MixerProblems -Sessions @((S 71 $web $false), (S 72 $ml $false 'expired')) -Expect (Get-ExpectedMutes -State 'web' -Roots $roots) -Label 's')
     Expect 'mixer pass: a session outside the trees is skipped' (Get-MixerProblems -Sessions @((S 9 $null $false), (S 10 12345 $false)) -Expect (Get-ExpectedMutes -State 'home' -Roots $roots) -Label 's')
     Expect 'mixer fail: Home with an unmuted session in a tree' (Get-MixerProblems -Sessions @((S 71 $web $false), (S 72 $ml $true)) -Expect (Get-ExpectedMutes -State 'home' -Roots $roots) -Label 's') -Contains "pid 71 of rootPid $web is unmuted, expected muted"
-    # A session whose channels are all 0 comes from audio-probe as muted:true (the mute flag is absent on build 26300); the function reads `muted` only.
+    # A session whose channels are all 0 comes from audio-probe as muted:true (the product's fallback for a session without the mute flag); the function reads `muted` only.
     Expect 'mixer pass: muted by channels only' (Get-MixerProblems -Sessions @((S 72 $ml $true)) -Expect (Get-ExpectedMutes -State 'web' -Roots $roots) -Label 's')
     Expect 'agreement pass' (Get-AgreementProblems -All @($webOff, $mlOn) -Sessions @((S 71 $web $true), (S 72 $ml $false)) -Expect $toMl -Label 's')
     Expect 'agreement fail: the mixer differs from the log' (Get-AgreementProblems -All @($webOff, $mlOn) -Sessions @((S 71 $web $false)) -Expect $toMl -Label 's') -Contains "pid 71 of rootPid $web is muted:False, the log's last rule says muted:True"
@@ -344,6 +357,11 @@ if ($SelfTest) {
     Expect 'stand-in tone pass: never started' (Get-StandInToneProblems -Events @())
 
     # The run.
+    Expect 'reader pass: the selftest followed the write' (Get-ProbeReaderProblem -Text '{"ok":true,"steps":["a","b"]}')
+    Expect 'reader fail: an error of the tool' (Get-ProbeReaderProblem -Text '{"error":"selftest: the session of 7 does not answer ISimpleAudioVolume"}') -Contains 'does not answer ISimpleAudioVolume'
+    Expect 'reader fail: empty output' (Get-ProbeReaderProblem -Text '') -Contains 'unreadable output'
+    Expect 'reader fail: not JSON' (Get-ProbeReaderProblem -Text 'oops') -Contains 'unreadable output'
+    Expect 'reader fail: ok is not true' (Get-ProbeReaderProblem -Text '{"ok":false}') -Contains 'no ok in the output'
     Expect 'count pass: 13' (Get-SwitchCountProblems -Count 13 -Min 8)
     Expect 'count pass: 8' (Get-SwitchCountProblems -Count 8 -Min 8)
     Expect 'count fail: 7' (Get-SwitchCountProblems -Count 7 -Min 8) -Contains 'only 7 switches'
@@ -508,6 +526,16 @@ function Get-Mixer {
 
 $initialMixer = Get-Mixer -Roots @()
 if ($initialMixer.defaultRenderDevice -ne $true) { Write-Host 'VERDICT could not run: no default audio render device'; exit 2 }
+
+# The reader must follow a write before any reading of it is trusted (ticket 10.11: a mistyped COM interface id made every session read as unmuted, so the first
+# live run reported 61 problems about a product that muted correctly). The tool mutes its own tone child by the flag the product writes and reads it back.
+$probeReaderText = (& $probeExe selftest | Out-String)
+$probeReaderReason = Get-ProbeReaderProblem -Text $probeReaderText
+if ($probeReaderReason) {
+    Write-Host "VERDICT could not run: the mixer reader does not follow a write: $probeReaderReason"
+    exit 2
+}
+Note "audio-probe selftest ok: $(@(($probeReaderText | ConvertFrom-Json).steps) -join ' | ')"
 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $vks = @{}

@@ -3276,3 +3276,12 @@ severity: low
 reason: Przed 10.9 zawieszone wysyłanie znaku na wątku `foreground-text` nie blokowało `SendKey` na wątku `key-injection`; teraz oba idą jednym wątkiem (cena jednej kolejności i odstępu, DW-251), więc hak niskiego poziomu, który przytrzyma `SendInput` (Moonlight, Plex), wstrzymuje też nawigację wstrzykiwaną. System ogranicza czas haka (`LowLevelHooksTimeout`), więc zawieszenie jest ograniczone, ale log milczy aż do `inputInjectionShutdownTimedOut` przy wyjściu. Poprawka do rozważenia: pomiar czasu pozycji i jeden `warn inputInjectionItemSlow {ms}` powyżej progu (np. 500 ms), bez tekstu i klawisza (AD-13). Nie zaobserwowane.
 owner: epic-moonlight-native
 status: open
+
+### DW-316: `spike/win/AudioMute.cs` ma błędny IID `ISimpleAudioVolume` (`...9215-6F187E86F7F2`, poprawny `...9215-6DA47EF883D8`), więc wniosek spike'a „build 26300 nie odpowiada na `ISimpleAudioVolume`” jest fałszywy.
+origin: Dev 10.11 #2 (2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `spike/win/AudioMute.cs:66` (poprawiony ten sam błąd w `tools/audio-probe/Program.cs`); wniosek powtórzony w notatkach spike'a i epic-windows-audio
+source_spec: epic-moonlight-native, ticket 10.11 (E2E próba 1: 61 problemów „tło niewyciszone”)
+severity: low
+reason: Sonda `tools/audio-probe` skopiowała IID ze spike'a; sesja nie odpowiadała na `QueryInterface`, więc odczyt dawał `muteFlag` null, kanały `[1,1]` i `muted:false` dla każdej sesji, także tej, którą produkt wyciszył (`SetMute`, `audioSessionMuted`). Produkt nie ma wady: `CoreAudioSessionBackend.TryGetMute`/`TrySetMute` używają IID z CsWin32 i na buildzie 26300 działają (zmierzone: `TrySetMute(true)` → `TryGetMute` true → poprawiona sonda czyta `muteFlag:true`). Ścieżka zapasowa `IChannelAudioVolume` w produkcie pozostaje (zapas przy sesji bez flagi), ale na tej maszynie nie jest używana (`audioChannelFallback` 0 w logach). Do zrobienia: poprawić IID w spike'u i sprostować zdanie o buildzie 26300 tam, gdzie je powtórzono.
+owner: epic-moonlight-native
+status: open
