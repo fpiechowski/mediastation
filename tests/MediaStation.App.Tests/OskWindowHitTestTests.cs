@@ -1,6 +1,8 @@
 using System.Windows;
+using MediaStation.App.Platform.Input;
 using MediaStation.App.Shell;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
 using MediaStation.Core.Tests;
 
 namespace MediaStation.App.Tests;
@@ -116,6 +118,65 @@ public class OskWindowHitTestTests
         });
     }
 
+    [Fact]
+    public void A_move_is_reported_at_the_position_the_system_holds_for_the_mouse_not_at_one_derived_from_the_message()
+    {
+        // Ticket 10.10: with the mouse left over `q`, OK on a variant (the window gets shorter, WPF raises a move) put the focus on `q`, because the position
+        // derived from that move differed from the previous one although the mouse had not moved. The panel only compares positions, so the window must hand it the
+        // real one: the same position for the same mouse, whatever the message says (here also after the window changed its height and place, as it does when the
+        // variants row closes), and the new one as soon as the mouse is somewhere else. The harness cannot move the real mouse, so the seam stands for it; the default
+        // wiring of the seam is pinned by the test below, and the whole path by the F3v step of tools/check-osk-netflix.ps1 -Target foreground.
+        WithWindow(window =>
+        {
+            var seen = new List<(int X, int Y)>();
+            window.Pointer += pointer => seen.Add((pointer.X, pointer.Y));
+            var mouse = new ScreenPoint(1234, 567);
+            window.ReadMouse = () => mouse;
+
+            void Move() => window.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+            {
+                RoutedEvent = UIElement.PreviewMouseMoveEvent,
+            });
+
+            Move();
+            window.Height -= 40;
+            window.Top += 40;
+            window.UpdateLayout();
+            Move();
+            mouse = new ScreenPoint(1300, 600);
+            Move();
+
+            Assert.Equal([(1234, 567), (1234, 567), (1300, 600)], seen);
+        });
+    }
+
+    [Fact]
+    public void The_window_reads_the_mouse_from_the_system_by_default()
+    {
+        WithWindow(window => Assert.Equal((Func<ScreenPoint?>)PointerInput.ReadCursor, window.ReadMouse));
+    }
+
+    [Fact]
+    public void A_move_is_still_reported_at_the_position_of_the_message_when_the_system_cannot_tell_where_the_mouse_is()
+    {
+        WithWindow(window =>
+        {
+            var seen = new List<OskPointerEvent>();
+            window.Pointer += seen.Add;
+            window.ReadMouse = () => null;
+
+            window.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+            {
+                RoutedEvent = UIElement.PreviewMouseMoveEvent,
+            });
+
+            var derived = window.PointToScreen(System.Windows.Input.Mouse.PrimaryDevice.GetPosition(window));
+            var moved = Assert.Single(seen);
+            Assert.Equal(OskPointerKind.Move, moved.Kind);
+            Assert.Equal((int)Math.Round(derived.X), moved.X);
+            Assert.Equal((int)Math.Round(derived.Y), moved.Y);
+        });
+    }
     [Fact]
     public void A_key_of_the_hidden_layer_is_not_drawn_and_the_symbols_layer_is_hit_after_it_is_presented()
     {

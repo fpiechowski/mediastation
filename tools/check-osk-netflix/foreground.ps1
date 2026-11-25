@@ -431,18 +431,76 @@ function Invoke-ForegroundScenario {
         if (-not (Get-FgOskOpen)) { Problem 'F3: the keyboard closed while the word was typed' }
         Save-Evidence -Stage 'f3-typed' -Window $fgWindow
 
+        # --- F3v. Ticket 10.10 (E2E 2026-11-25): OK on a variant closes the row and the focus goes back to the BASE key (as Back does, EXPERIENCE -> OSK), for every letter with
+        # variants, with the mouse left over `q`. WPF raises a move when the window changes its height, and the panel used to take it for a move of the mouse (the focus
+        # went to `q`). Per letter: no `oskPointerApplied` after OK on the variant, and the next OK types the base letter. ---
+        Enter-Step -Id 'F3v' -Title 'OK on a variant: the focus returns to the base key for a c e l n o s z, with the mouse standing over q'
+        $variantCases = @(
+            [pscustomobject]@{ letter = 'a'; variant = [string][char]0x0105; walk = @('down') },
+            [pscustomobject]@{ letter = 'c'; variant = [string][char]0x0107; walk = @('down', 'down', 'right', 'right') },
+            [pscustomobject]@{ letter = 'e'; variant = [string][char]0x0119; walk = @('right', 'right') },
+            [pscustomobject]@{ letter = 'l'; variant = [string][char]0x0142; walk = @('down') + @('right') * 8 },
+            [pscustomobject]@{ letter = 'n'; variant = [string][char]0x0144; walk = @('down', 'down') + @('right') * 5 },
+            [pscustomobject]@{ letter = 'o'; variant = [string][char]0x00F3; walk = @('right') * 8 },
+            [pscustomobject]@{ letter = 's'; variant = [string][char]0x015B; walk = @('down', 'right') },
+            [pscustomobject]@{ letter = 'z'; variant = [string][char]0x017A; walk = @('down', 'down') }
+        )
+        $variantBase = $FgMarker
+        $script:FgDocBase = $FgMarker
+        $sentBefore = Get-FgCount -Msg 'foregroundTextSent'
+        $droppedBefore = Get-FgCount -Msg 'textInsertDropped'
+        # The mouse over `q` of the keyboard (the layout is fixed in stage units, as in F4); the rectangle is measured with the row closed.
+        $rect = Get-FgOskRect
+        $width = $rect.Right - $rect.Left
+        $height = $rect.Bottom - $rect.Top
+        Move-FgCursorTo -X ($rect.Left + [int]($width * (0.5 - 630 / 1696))) -Y ($rect.Top + [int]($height * (64 / 332)))
+        foreach ($case in $variantCases) {
+            $step = "F3v-$($case.letter)"
+            if (Get-FgOskOpen) { if (-not (Close-FgOsk -Step "$step-close")) { throw "${step}: the keyboard did not close" }; Start-Sleep -Milliseconds 500 }
+            if (-not (Open-FgOsk -Step $step)) { throw "${step}: no oskOpened and oskPanelShown within 5 s of the keyboard key" }
+            Assert-FgOwnDocument
+            [void](Invoke-FgWalk -Keys ($case.walk + @('long-ok')) -Step "$step-long")
+            Start-Sleep -Milliseconds 300
+            $pointerBefore = Get-FgCount -Msg 'oskPointerApplied'
+            $entry = Invoke-FgWalk -Keys @('ok') -Step "$step-variant"
+            if ($null -ne $entry -and $entry.data.typed -ne $true) { Problem "${step}: OK on the variant typed nothing" }
+            $variantBase += $case.variant
+            [void](Assert-FgDocument -Expected $variantBase -Step "$step-variant")
+            Start-Sleep -Milliseconds 700
+            $moved = (Get-FgCount -Msg 'oskPointerApplied') - $pointerBefore
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$step-pointer"; oskPointerApplied = $moved })
+            Note "${step}: oskPointerApplied x$moved after OK on the variant (expected 0)"
+            if ($moved -ne 0) { Problem "${step}: oskPointerApplied x$moved after OK on the variant, the mouse moved the focus away from the base key" }
+            # The focus is on the base key when OK types the base letter.
+            Assert-FgOwnDocument
+            $entry = Invoke-FgWalk -Keys @('ok') -Step "$step-base"
+            if ($null -ne $entry -and $entry.data.typed -ne $true) { Problem "${step}: OK on the base key typed nothing" }
+            $variantBase += $case.letter
+            [void](Assert-FgDocument -Expected $variantBase -Step "$step-base")
+        }
+        $script:FgDocBase = $variantBase
+        Start-Sleep -Milliseconds 500
+        $sentCalls = (Get-FgCount -Msg 'foregroundTextSent') - $sentBefore
+        $droppedCalls = (Get-FgCount -Msg 'textInsertDropped') - $droppedBefore
+        $expectedCalls = 2 * $variantCases.Count
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f3v-sink'; foregroundTextSent = $sentCalls; textInsertDropped = $droppedCalls; expected = $expectedCalls })
+        Note "F3v: foregroundTextSent x$sentCalls (expected $expectedCalls), textInsertDropped x$droppedCalls (expected 0)"
+        if ($sentCalls -ne $expectedCalls) { Problem "F3v: foregroundTextSent x$sentCalls, expected $expectedCalls (a variant and a base letter per case)" }
+        if ($droppedCalls -ne 0) { Problem "F3v: textInsertDropped x$droppedCalls over the window itself, expected 0" }
+        if (-not (Wait-FgForeground -Handle $fgWindow -Seconds 3)) { Problem 'F3v: Notepad lost the foreground while the variants were typed' }
+
         # --- F3p. Ticket 10.10 (DW-248): a Polish phrase by D-pad on a fresh keyboard, small letters only (the panel has no Shift). ---
         Enter-Step -Id 'F3p' -Title 'D-pad typing of a phrase with Polish letters (fixture walk fg-phrase-walk): the document holds it, one sink call per character'
         if (-not (Close-FgOsk -Step 'F3p-close')) { throw 'F3p: the keyboard did not close' }
         Start-Sleep -Milliseconds 400
-        if ((Get-FgDocument) -cne $FgMarker) { Problem 'F3p: the document changed while the keyboard closed' }
+        if ((Get-FgDocument) -cne $script:FgDocBase) { Problem 'F3p: the document changed while the keyboard closed' }
         if (-not (Open-FgOsk -Step 'F3p')) { throw 'F3p: no oskOpened and oskPanelShown within 5 s of the keyboard key' }
         $phrase = Get-FgFixtureWalk -Name 'fg-phrase-walk'
         $sentBefore = Get-FgCount -Msg 'foregroundTextSent'
         $droppedBefore = Get-FgCount -Msg 'textInsertDropped'
         Assert-FgOwnDocument
         [void](Invoke-FgWalk -Keys $phrase.walk -Step 'F3p-phrase')
-        $script:FgDocAfterF3p = $FgMarker + $phrase.expect
+        $script:FgDocAfterF3p = $script:FgDocBase + $phrase.expect
         [void](Assert-FgDocument -Expected $script:FgDocAfterF3p -Step 'F3p')
         Start-Sleep -Milliseconds 500
         $sentCalls = (Get-FgCount -Msg 'foregroundTextSent') - $sentBefore
@@ -548,7 +606,15 @@ function Invoke-ForegroundScenario {
                 $stepsNotApplicable.Add($reason)
             }
             elseif (-not (Open-FgOsk -Step 'F5')) {
-                $reason = 'F5: the keyboard did not open over the second window of Notepad (no oskOpened within 5 s), so it was not measured'
+                # The cause (ticket 10.10, E2E 2026-11-25 on UM760): the second window of the app is not the window the host attached, so the foreground gate holds it
+                # as foreign (`foregroundChanged owner=foreign`, `foregroundGate managed=false`) and the Keyboard key passes through to the dialog; AD-8, by design.
+                $gateEntry = @(Get-RunEntries -ProcessId $fgApp.Id -Msg 'foregroundGate' | Select-Object -Last 1)
+                $gateManaged = if ($gateEntry.Count -gt 0) { [string]$gateEntry[0].data.managed } else { 'unknown' }
+                $reason = if ($gateManaged -ieq 'false') {
+                    'F5: the keyboard did not open over the second window of Notepad (no oskOpened within 5 s): the foreground gate holds that window as managed=false (a window of the app other than the attached one is foreign, so the Keyboard key passes through to it, AD-8), so it was not measured'
+                } else {
+                    "F5: the keyboard did not open over the second window of Notepad (no oskOpened within 5 s) and the foreground gate does not say managed=false (last foregroundGate: managed=$gateManaged), so the cause is not established and it was not measured"
+                }
                 Note $reason
                 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f5-not-applicable'; reason = $reason })
                 $stepsNotApplicable.Add($reason)
