@@ -313,7 +313,7 @@ E2E verdict: fail
 
 ### Attempt 2
 
-Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; polecenie z AGENTS.md, `COMPUTERNAME` `MEDIASTATION`). HEAD: `af5e2d6cb124d34964a79a9a0a9b3e4a6da68977`. Czas: 2026-11-25 23:29-23:30 UTC-1 (czas lokalny skryptu; wyjście skryptu ma czasy 23:29:06-23:30:30). Sesja E2E 11.8 #2.
+Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; polecenie z AGENTS.md, `COMPUTERNAME` `MEDIASTATION`). HEAD: `af5e2d6cb124d34964a79a9a0a9b3e4a6da68977`. Czas: 2026-11-26 00:29-00:30 czasu lokalnego (wyjście skryptu i `steps.jsonl` podają UTC: 23:29:06-23:30:30). Sesja E2E 11.8 #2.
 
 Polecenie: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish` (exit 0, `VERDICT PASS`). Dowody: `%LOCALAPPDATA%\MediaStation\logs\smoke-evidence-20261125-232906` (`steps.jsonl`, `run-*.jsonl`, `watching-1.png`, `watching-2.png`); wyjście skryptu w `%TEMP%\e2e118b\out.txt`. Data root kontroli: `<tmp>\data`, `-CdpPort` 9233. Po przebiegu `<tmp>` nie istnieje, żaden proces `MediaStation` nie został, `git status` czysty (przed zapisem tej sekcji).
 
@@ -330,6 +330,6 @@ Polecenie: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smok
 | Higiena: hash `config\` użytkownika, log użytkownika, `<tmp>` usunięty | koniec skryptu | pass | żaden z tych punktów nie jest na liście problemów; `<tmp>` nie istnieje |
 | Zrzut `watching-1.png` | obejrzany | uwaga | pokazuje czarny ekran z kołem ładowania (buforowanie), nie klatkę wideo; jakość dowodzi log (`maxHeight`/`maxWidth` z `pageMedia`), nie zrzut |
 | Gałąź `browserVersionMismatch` i tytuł panoramiczny na żywo | - | not-applicable | nie występują na żywo (plan, `Verification`); pokrycie testami jednostkowymi `SmokeFlowTests.Resilience`; przebieg na żywo dał 1920x1080 |
-| `Get-ErrorCodeRunProblems`, pozostałe (DW-162 `CardOpenWait`, DW-208 budżet) na żywo | - | not-applicable | żaden przebieg nie wszedł w wolny modal; pokrycie testami jednostkowymi; do zbiorczego odbioru na UM760 |
+| DW-162 (`CardOpenWait`) i DW-208 (budżet OK) na żywo | - | not-applicable | żaden przebieg nie wszedł w wolny modal; pokrycie testami jednostkowymi; do zbiorczego odbioru na UM760 |
 
 E2E verdict: pass
