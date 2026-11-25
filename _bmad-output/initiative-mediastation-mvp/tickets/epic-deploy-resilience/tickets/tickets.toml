@@ -1,0 +1,234 @@
+# Deploy & resilience — entries w kolejności budowy. tickets.py czyta ten plik.
+# Kolejność tabel = kolejność budowy; `id` nadano po kolei, nic nie wstawiono po fakcie.
+# Lane wdrożenia: 1 (tracer: install.ps1 + --supervise + zadanie at logon) → 2 (restart z backoffem) → 3 (dziennik wyciszeń, DW-318), 4 (odporność shella), 5 → 6 (adopcja po awarii).
+# Lane wydania: 10 (release workflow) → 11 (handoff, gotowość) → 12 (rollback, sprzątanie) → 13 (Updater) → 14 (przycisk na Home).
+# Pozostałe: 7 (DW-250, cel `foreground`), 8 (kody wyjścia smoke), 9 (hotfix drivera), 15–18 (odporność wejścia i OSK, przegląd kontroli z rejestru), 19 Refactor sweep na końcu.
+# Decyzje przecinające kilka stories (cięcie, tracer, sweep, DW poza epiką, brak zamykającego e2e) są w Notes epiki.
+# Ścieżki w `references` są względne do folderu inicjatywy. Wszystkie wpisy `hitl = false`: sprawdzenie wymagające sprzętu jest w `verify` jako best-effort na bieżącej maszynie.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Tracer bullet: install.ps1 rozpakowuje paczkę do katalogu wersji, zadanie at logon uruchamia --supervise, a dziecko pokazuje ekran główny"
+description = "Najcieńsza ścieżka przez warstwy epiki (Done when 1). `tools/install.ps1` rozpakowuje zip paczki (zbudowanej lokalnie `dotnet publish` self-contained win-x64 i spakowanej tym samym poleceniem, którego użyje release workflow, wpis 10) do `%LOCALAPPDATA%\\Programs\\MediaStation\\<wersja>\\`, tworzy `config/`, `data/`, `profiles/` i `logs/` poza katalogiem wersji (AD-17) i rejestruje zadanie Task Scheduler „at logon” (tylko zalogowany użytkownik, `--supervise`), bez nadpisywania działającej wersji. Nowy tryb CLI `--supervise` (`CliArgs`, `ExitCode`, AD-2) uruchamia minimalny proces rodzica z tego samego exe: startuje dziecko `MediaStation.exe` z katalogu swojej wersji bez `--supervise`, czeka na jego koniec i przekazuje jego kod wyjścia. Supervisor nie trzyma mutexu instancji (AD-2), nie ładuje WebView2 ani configu. Skrypt przyjmuje parametrem katalog docelowy i nazwę zadania, żeby test nie dotykał instalacji autora. Restart z backoffem, handoff i rollback to wpisy 2, 11 i 12. Skrypt zostaje do pierwszej instalacji i naprawy (AD-13)."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami: parsowanie `--supervise` w `CliArgs`, supervisor przekazuje kod wyjścia dziecka (0, `ConfigInvalid`, `AlreadyRunning`), supervisor nie bierze mutexu instancji (dziecko startuje jako jedyna instancja). Skrypt `tools/check-install.ps1` (nowy; `-SelfTest` z fixture'ami) robi: pakiet z `dotnet publish` → `install.ps1` do katalogu tymczasowego z nazwą zadania testowej → asercje: katalog wersji ma `MediaStation.exe`, `config/` `data/` `profiles/` `logs/` leżą obok, zadanie ma wyzwalacz at logon i akcję `<wersja>\\MediaStation.exe --supervise`, drugie uruchomienie skryptu na tej samej wersji nie nadpisuje exe. Potem `Start-ScheduledTask` zadania testowego: w logu `logs/` jest `appStart` dziecka z `parentPid` supervisora i snapshot ekranu głównego, a zabicie supervisora nie zostawia drugiej instancji. Restart Windows (Done when 1) to best-effort na UM760: bieżąca maszyna sprawdza zadanie ręcznym startem, a pełny restart wchodzi do zbiorczego odbioru. Zadanie testowe usuwa skrypt w `finally`."
+covers = ["CAP-12"]
+after = ["epic-home-screen"]
+hitl = false
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-2 (tryb `--supervise`, mutex), AD-13 (Deploy, `install.ps1`), AD-17 (katalogi wersji, `config/` `data/` `profiles/` `logs/` poza wersją)", "../../src/MediaStation.Core/Cli/ExitCode.cs (słownik kodów wyjścia)"]
+
+[[entry]]
+id = 2
+type = "story"
+title = "--supervise restartuje dziecko po awarii z backoffem, a restart wraca na ekran główny z adopcją żywych aplikacji"
+description = "Done when 2. Supervisor z wpisu 1 odróżnia koniec zamierzony (kod `Ok` po „Zamknij” z menu, kody trybów bez restartu: `InvalidArguments`, `ConfigInvalid`, `AlreadyRunning`) od awarii (zabicie, nieobsłużony wyjątek, `ShellStartFailed`, kod .NET `0xE0434352`) i po awarii startuje dziecko ponownie z backoffem. Polityka (`SupervisorBackoff`, czysta, w Core, z `TimeProvider`) ma wartości w stałych z testem granic i licznik porażek zerowany po udanym starcie (sygnał gotowości powstaje dopiero we wpisie 11, więc do tego czasu „udany” znaczy: dziecko żyło dłużej niż próg). Supervisor loguje `supervisorChildExited {exitCode, restartInMs, attempt}` na `warn` przy awarii. Dziecko po restarcie robi to, co dziś robi po zimnym starcie: `ProbeExisting` i adopcja żywych aplikacji (AD-10), z pokazaniem ekranu głównego. Pokrywa też dwa odroczone wpisy z Notes epiki: (1) `SingleInstance` (`mutexUnavailable`) dostaje test i pełne pokrycie ręczne, bo supervisor może wystartować dziecko, gdy poprzednie jeszcze trzyma mutex (R4/N3 z retro epic-foundation-contracts); (2) modalny `MessageBox` przy awarii WebView2 nie blokuje startu w trybie bezobsługowym (R7/N8): przy dziecku pod `--supervise` błąd startu shella kończy proces kodem `ShellStartFailed` z wpisem w logu, bez okna dialogowego."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami `SupervisorBackoff` (kolejne porażki rosną do sufitu i nie przekraczają go, zerowanie po udanym starcie, `FakeTimeProvider`), klasyfikacji kodów wyjścia (restart tylko po awarii), `SingleInstance` z drugim właścicielem mutexu (`mutexUnavailable` ma test i wpis w logu) oraz ścieżki `ShellStartFailed` bez `MessageBox` pod `--supervise`. Skrypt `tools/check-supervise.ps1` (nowy, `-SelfTest`): uruchamia supervisora z zainstalowanej wersji z wpisu 1 na tymczasowym katalogu, zabija proces dziecka trzy razy (`Stop-Process -Force`) i asercje z logu: trzy `supervisorChildExited` z rosnącym `restartInMs`, po każdym snapshot ekranu głównego, brak dwóch żywych dzieci naraz; z aplikacją `native` (stand-in `notepad.exe` z `tools/samples`) uruchomioną z kafelka przed zabiciem dziecka: po restarcie `adopted: true` i okno stand-inu to samo (`hwnd`). Zabicie dziecka podczas działającego Netflixa (żywy Edge na `cdpPort` kafelka `netflix`) to best-effort na bieżącej maszynie, a prawdziwy Moonlight po restarcie wchodzi do zbiorczego odbioru na UM760."
+covers = ["CAP-12"]
+after = [1]
+hitl = false
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-2, AD-10 (adopcja, restart pod `--supervise`), AD-14 (okno adopcji)", "deferred-work.md, wpisy z Notes epiki: R4/N3 i R7/N8 z retro epic-foundation-contracts (przytoczone w Notes epiki)"]
+
+[[entry]]
+id = 3
+type = "story"
+title = "Dziennik wyciszeń audio-muted.json: sprzątanie zapamiętanego wyciszenia po awarii i odciszenie przy nieobsłużonym wyjątku (DW-318)"
+description = "Decyzja Winstona z 2026-11-25 (AD-5, punkt „Awaria MediaStation a wyciszenie zapamiętane przez Windows”), ticket obok story `--supervise` (Done when 2). Windows pamięta wyciszenie sesji per ścieżka exe, więc awaria MediaStation może zostawić wyciszone `msedge.exe` albo `Moonlight.exe` także poza MediaStation. Środki w tej kolejności. (1) Dziennik: AudioRouter zapisuje w `%LOCALAPPDATA%\\MediaStation\\audio-muted.json` (zapis atomowy: plik tymczasowy i podmiana) każdy proces, którego sesję sam wyciszył, z polami `pid`, czas startu procesu i ścieżka exe i niczym więcej (AD-13), a usuwa wpis przy odciszeniu; zapis idzie przy zmianie reguły, nie przy skanie co 1 s. (2) Sprzątanie przy starcie: po końcu okna adopcji (AD-14) AudioRouter raz odcisza każdą sesję procesu z dziennika, który żyje (ten sam `pid` i czas startu) i nie należy do drzewa z regułą, z wpisem `audioStaleMuteCleared {pid}`, i czyści dziennik; wpis procesu, który nie żyje, daje jeden `audioStaleMuteUnrecoverable {exe}` bez próby naprawy; sesji spoza dziennika sprzątanie nie dotyka (należą do użytkownika). (3) Ostatnia szansa: `AppDomain.UnhandledException` i `DispatcherUnhandledException` przed końcem procesu odciszają każde drzewo z regułą z budżetem 500 ms i bez gwarancji (budżet to stała z testem, wątek odcisza z limitem czasu, nie blokuje końca procesu dłużej). (4) Poprawka luki w `tools/check-audio-tiles.ps1` (DW-318 z przeglądu 10.11): odczyt po zamknięciu MediaStation ocenia tylko sesje istniejące w tej chwili, więc przed `CloseMainWindow` kontrola zapewnia sesję każdego drzewa albo zapisuje wiersz `info: close not applicable for <tree>: no session`, i dodaje kontrolę po sprzątaniu z dziennika (proces zabity po wyciszeniu, restart, `audioStaleMuteCleared`). Zaakceptowane ryzyko (zapis w AD-5): twarde zabicie albo utrata zasilania razem z aplikacją."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami: zapis dziennika jest atomowy (przerwanie po pliku tymczasowym zostawia stary dziennik), wpis ma tylko trzy pola, zapis idzie przy zmianie reguły i nie przy skanie, sprzątanie odcisza żywy proces z dziennika spoza drzew z regułą (`audioStaleMuteCleared`), martwy daje jeden `audioStaleMuteUnrecoverable`, sesji spoza dziennika nie rusza, ostatnia szansa kończy się w budżecie 500 ms także przy zawieszonym odcisleniu (fake portu audio z opóźnieniem) i nie zawiesza końca procesu. `tools/check-audio-tiles.ps1 -SelfTest` ma przypadki: drzewo bez sesji → wiersz `close not applicable`, wyciszona sesja po zamknięciu → problem. Na bieżącej maszynie (Windows, prawdziwy mikser): kontrola na żywo uruchamia ton testowy z kopii exe pod własną nazwą, wycisza go przez AudioRouter, zabija MediaStation twardo (`Stop-Process -Force`), uruchamia ją z powrotem i po oknie adopcji asercja z logu i miksera: `audioStaleMuteCleared`, sesja odciszona; osobny przebieg z nieobsłużonym wyjątkiem wywołanym przełącznikiem testowym odcisza w ≤ 500 ms. Prawdziwe `msedge.exe` i `Moonlight.exe` po awarii to best-effort na bieżącej maszynie."
+covers = ["CAP-12"]
+after = [2]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-5 (punkt „Awaria MediaStation a wyciszenie zapamiętane przez Windows”), AD-13 (dziennik nie niesie niczego poza trzema polami), AD-14 (okno adopcji)", "deferred-work.md, DW-318 (z przeglądu 10.11)"]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Odporność shella pod --supervise: ShellOutbox po zablokowanej nawigacji, padnięcie WebView2 z Reload i kodem awarii, luki mostu shella i warn przy awarii procesu aplikacji"
+description = "Rozstrzygnięcie wpisów z Notes epiki (2026-11-09 (auto)), tak jak ich nazwy i opisy w rejestrze. (1) DW-114: zablokowana nawigacja w głównej ramce shella nie zostawia `ShellOutbox` w stanie „bez `ready`”; shell dalej przyjmuje Actions albo kończy się przewidywalnie. (2) DW-115: padnięcie procesu WebView2 shella (`ProcessFailed`) daje najpierw `Reload` shella ze wpisem na `warn`, a gdy reload się nie uda albo padnięcie się powtarza w oknie czasowym, wyjście procesu z kodem awarii (nowy kod w `ExitCode`, bez zmiany znaczenia istniejących), żeby `--supervise` z wpisu 2 uruchomił dziecko od nowa. (3) DW-116: `Flush` mostu z obsługą wyjątku wysyłki, `snapshotPublished` nie przy `_webView == null`, wpis `ready`, nieudane załadowanie shella nie tylko loguje. (4) DW-175: nagłe zakończenie procesu żywej aplikacji (`ProcessExited` w `Foreground` albo `Background`) daje jeden `warn` z regułą AD-14 „Wejście w `Failed`”: pętla, test i lista dozwolonych `warn` kontroli i planów odbioru. Zakres to konfiguracja, błędy i logowanie; nie zmienia kontraktów (AD-16)."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami: nawigacja zablokowana → `ShellOutbox` nie zostaje bez `ready` (fake WebView), `ProcessFailed` → `Reload`, drugie w oknie → kod awarii, `Flush` z wyjątkiem nie przerywa pętli, `ProcessExited` w `Foreground` i `Background` daje dokładnie jeden `warn`, a `info` w stanach, gdzie tak jest dziś, zostaje. Na żywo (bieżąca maszyna): `tools/check-supervise.ps1` z wpisu 2 dostaje przypadek zabicia procesu WebView2 shella (`msedgewebview2.exe` potomek dziecka): w logu `webViewProcessFailed` na `warn`, `Reload` albo restart dziecka pod supervisorem i ekran główny z powrotem; zabicie procesu natywnej aplikacji (stand-in) daje jeden `warn processExited`."
+covers = ["CAP-12"]
+after = [2]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-2 (zawieszony UI nie blokuje Home), AD-14 („Wejście w `Failed`”), AD-16", "deferred-work.md, DW-114, DW-115, DW-116, DW-175"]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Okno adopcji po restarcie supervisora: limit czasu flagi, OK w trakcie ProbeExisting, Back i diagnostyka czekania na hello"
+description = "Adopcja po awarii jest drogą każdego restartu pod `--supervise` (AD-2, AD-10), więc cykl życia okna adopcji (`adoptionPending`, AD-14) dostaje domknięcia z rejestru, razem: DW-190 (flaga `AppState.AdoptionPending` bez limitu czasu: adopcja, która kończy się błędem programu bez `PageSessionReady` i bez `CdpLost`, nie zostawia flagi do stopu; limit i wpis na `warn`), DW-191 (OK na kafelku `web` w trakcie `ProbeExisting` po restarcie nie przejmuje adoptowanej sesji bez `OnAdopt`, więc okno czekania ma `adoptionPending`), DW-192 (Back w oknie czekania na `hello` po adopcji nie czeka na termin 500 ms bez Eventu: host zgłasza niedostarczone `back`, `warn backTimeout` znika w tym oknie), DW-216 (zamiana prawdziwego wyniku `noChannel`, `noRuntime`, `sendFailed` na `adoptionPending` nie gubi diagnostyki, a poziom logu wybiera powód, nie flaga) i DW-137 (Renew albo spadek CDP, gdy pytanie adopcyjne jest jeszcze otwarte, na dokumencie bez PageRuntime nie zostawia dokumentu bez reloadu). Reguły na wspólnym kodzie `OnAdopt`, `OnPageSessionReady` i `EnterFailed`, więc jeden wpis, jedna linia."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami Orchestratora i hosta na fake'ach: flaga zdjęta po limicie czasu z `warn` (`FakeTimeProvider`), OK na `web` w `ProbeExisting` kończy się z `adoptionPending`, Back w oknie czekania na `hello` nie daje `backTimeout`, wyniki `noChannel`/`noRuntime`/`sendFailed` zachowują diagnostykę i właściwy poziom, Renew z otwartym pytaniem adopcyjnym przeładowuje dokument. `tools/check-browserhost-adopt.ps1` (istniejąca kontrola) przechodzi z nowymi przypadkami, a `tools/check-supervise.ps1` z wpisu 2 dostaje przypadek: restart dziecka z żywym Edge na stronie spoza aplikacji i OK w trakcie adopcji; asercje z logu jak wyżej. Żywy Netflix po restarcie to best-effort na bieżącej maszynie (bez dotykania prawdziwego konta ponad to, co robią istniejące kontrole)."
+covers = ["CAP-12"]
+after = [2, "epic-moonlight-native"]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-10 (adopcja), AD-14 (okno adopcji `adoptionPending`)", "deferred-work.md, DW-137, DW-190, DW-191, DW-192, DW-216"]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Adopcja dokumentu spoza aplikacji: zawieszone Page.navigate, strona błędu sieci, kontrola originu po hello i dopasowanie hosta manifestu"
+description = "Reszta zakresu adopcji z rejestru, te wpisy dotykają tego samego kodu `BrowserHost` (adopcja dokumentu, `MatchPattern`) i idą razem: DW-203 (zawieszone `Page.navigate` przy adopcji dokumentu spoza aplikacji raportowane jako `pageNavigated` albo `pageNavigateFailed`, a nie `helloTimeout`), DW-204 (strona błędu sieci `chrome-error://chromewebdata/` liczy się jako dokument obcy, ale prawdziwy adres `unreachableUrl` nie ginie), DW-205 (kontrola originu działa także po pierwszym przyjętym `hello`, a `Foreign` z manifestem `null` nie daje gotowej sesji), DW-206 (dokładne dopasowanie hosta w `MatchPattern` przy manifeście `https://www.netflix.com/*` nie uznaje `netflix.com` ani hosta z kropką na końcu za obce). Nie zmienia kontraktów (AD-16)."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami `BrowserHost` na fake'ach CDP: zawieszone `Page.navigate` kończy się `pageNavigateFailed` w terminie, `chrome-error://` zachowuje `unreachableUrl` w wpisie, `Foreign` z manifestem `null` nie daje gotowej sesji, `netflix.com` i `www.netflix.com.` mają wynik ustalony w teście zgodny z DW-206. `tools/check-browserhost-adopt.ps1` ma przypadek żywego Edge na `edge://newtab/` i na stronie błędu sieci (`http://127.0.0.1:1`) po restarcie: wpisy `pageNavigated` albo `pageNavigateFailed` zamiast `helloTimeout`."
+covers = ["CAP-12"]
+after = [5]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-1, AD-10 (adopcja, „Dokument spoza aplikacji”)", "deferred-work.md, DW-203, DW-204, DW-205, DW-206"]
+
+[[entry]]
+id = 7
+type = "story"
+title = "Cel foreground: port OSK sprawdza właściciela okna i GA_ROOT przed każdym znakiem, a pierwsze odrzucenie zamyka OSK z powodem targetLost (DW-250)"
+description = "Decyzja Winstona z 2026-11-25 (AD-9, „Cel `foreground` po zmianie okna”; AD-8 „Ślad w logu”; AD-16 `OskCloseRequested`), część (2) DW-250. Przed każdym znakiem i „Usuń” celu `foreground(hwnd)` port OSK (`WindowOskPort`) sprawdza na wątku okna dwie rzeczy: właściciela uchwytu zapamiętanego przy pokazaniu (10.9, `targetChanged`) i to, czy `GA_ROOT` okna na pierwszym planie jest oknem celu (`Win32ForegroundTarget.IsForeground`, ta sama funkcja co w sinku). Przy różnicy w drugiej sink nie jest wołany, a log ma `warn oskTextDropped {showId, reason: targetNotForeground}`. Pierwsze takie odrzucenie (`targetChanged` albo `targetNotForeground`) w danym pokazaniu zamyka OSK: port wysyła `OskCloseRequested{ showId, key: targetLost }` (nowa wartość na końcu `key`, kontrakt i typy TS z `npm run contracts`), Orchestrator zamyka OSK jak „Gotowe”: `[HideOsk, SetInputRouting]` z powrotem na aplikację, bez `SendPageOsk` (cel nie jest `web`), z wpisem `oskClosed {reason: targetLost}` bez `action`. Nieaktualny `showId` daje jak dziś `oskIgnored staleShowId`. `foregroundMismatch` w sinku zostaje samym wpisem (wyścig po sprawdzeniu w porcie). Odrzucone przez Winstona i nie do robienia: ponowne ustalenie celu z `AppWindowAttached` i osobny sygnał w panelu. Część (1) DW-250 (wiedza o polu w aplikacji `foreground`) przyjęta bez zmian."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami: port przy innym oknie na wierzchu nie woła sinku, loguje `warn oskTextDropped {reason: targetNotForeground}` i wysyła dokładnie jedno `OskCloseRequested{targetLost}` na pokazanie (drugi znak nie wysyła drugiego), Orchestrator na `targetLost` daje `[HideOsk, SetInputRouting]` i `oskClosed {reason: targetLost}` bez `action` i bez `SendPageOsk`, nieaktualny `showId` daje `oskIgnored staleShowId`, schemat `osk-close-requested` ma `targetLost`, a testy kontraktów TS przechodzą. `tools/check-osk-netflix.ps1` ani żadna kontrola nie traci przypadków. Na bieżącej maszynie z Notatnikiem jako celem `foreground` (testy z prawdziwym Notatnikiem, wzorzec `ForegroundTextSinkNotepadTests`): okno obce przejmuje foreground po pokazaniu OSK, pierwszy klik znaku zamyka OSK z `targetLost`, nic nie trafia do obcego okna. Plex i klient Moonlight jako cel (pole w osobnym oknie najwyższego poziomu, reakcja Plexa na `VK_BACK` bez pola, DW-248) to best-effort na bieżącej maszynie i zbiorczy odbiór na UM760."
+covers = ["CAP-12"]
+after = []
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-9 (Cel `foreground` po zmianie okna), AD-8 (Ślad w logu), AD-16 (`OskCloseRequested`)", "deferred-work.md, DW-250, DW-248"]
+
+[[entry]]
+id = 8
+type = "story"
+title = "--smoke zgłasza CdpUnavailable, PortInUse i ProfileInUse osobnymi kodami wyjścia, nie przechodzi przy różnicy Browser.getVersion i ma bramkę jakości odporną na panoramę"
+description = "Done when 4. `ExitCode` dostaje trzy osobne kody (`CdpUnavailable`, `PortInUse`, `ProfileInUse`, bez zmiany znaczenia istniejących, `SmokeFailed` (8) zostaje na inne porażki) i `SmokeMode` mapuje na nie `CommandFailed` hosta z `ErrorCode` z AD-13 (BrowserHost już je zwraca przed startem i przy czekaniu na port). Smoke nie przechodzi, gdy `Browser.getVersion` przy podpięciu różni się od wersji odczytanej przed startem (`smokeReport` niesie obie wersje i powód). Razem, bo dotykają tego samego `Smoke/` i Notes epiki wiąże je z kodami wyjścia: DW-121 (bramka quality patrzy nie tylko na `videoHeight >= 1080`: tytuł panoramiczny przycięty do ok. 1920x800 nie daje `resolutionTooLow`), DW-162 (kolejne OK smoke na `browse` przy wolnym modalu nie klikają tej samej karty na zmianę z ringiem), DW-208 (OK z wynikiem `none` na `/browse` nie liczą się do budżetu `MaxOksPerScreen = 6`) i DW-209 (`pageActionResult` wiązany z `cmdId` dostarczonej akcji, więc smoke nie przypisuje wyniku poprzedniego OK następnemu). `tools/check-smoke.ps1` zna nowe kody i je asercjonuje."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami `SmokeFlow` i `SmokeMode`: każdy z trzech `ErrorCode` daje swój kod wyjścia (nie 8), różnica `Browser.getVersion` daje porażkę z obiema wersjami w `smokeReport`, bramka quality przy 1920x800 z szerokością pełną przechodzi, a przy wysokości i szerokości poniżej progu nie, `pageActionResult` jest wiązany z `cmdId`, wyniki `none` nie zużywają budżetu. `tools/check-smoke.ps1 -SelfTest` ma przypadki wszystkich trzech kodów. Na bieżącej maszynie: żywy `MediaStation.exe --smoke netflix` przy zajętym `cdpPort` (listener na porcie) kończy się kodem `PortInUse`, przy działającym Edge na profilu `profiles\\netflix` kodem `ProfileInUse`, a przy Edge, który wstał bez CDP, `CdpUnavailable`, każdy z jednym `smokeReport`. Pełny przebieg `--smoke netflix` z odtworzeniem to best-effort na bieżącej maszynie (konto Netflixa, `check-smoke.ps1` jak dziś)."
+covers = ["CAP-12"]
+after = ["epic-browserhost", "epic-netflix-dpad"]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-1 (trigger planu C), AD-13 (Smoke, Aktualizacja przeglądarki i dostępność CDP)", "deferred-work.md, DW-121, DW-162, DW-208, DW-209"]
+
+[[entry]]
+id = 9
+type = "story"
+title = "Hotfix drivera: podmiana pliku w page/ bieżącej wersji i Uruchom ponownie z pilota wdrażają poprawkę bez reinstalacji, a nowy cel z poprawionego drivera nie psuje Core"
+description = "Done when 3 (AD-13, „Hotfix drivera”). Page bundle jest czytany z dysku przy każdym wstrzyknięciu, więc hotfix to podmiana pliku w `page/` bieżącej wersji i „Uruchom ponownie” z AppMenu (epic-home-screen). Ticket (1) dowodzi tej ścieżki kontrolą `tools/check-hotfix-driver.ps1` na zainstalowanej wersji z wpisu 1; (2) dopisuje procedurę hotfixu do dokumentacji w `docs/` (po angielsku: z tagu zainstalowanej wersji, jedna poprawka drivera, nigdy z `master`, `npm run contracts` z tagu, zastępstwa `other`/`null`; następna aktualizacja go nadpisze, więc poprawka musi trafić też do repo); (3) rozstrzyga DW-207 zgodnie z AD-13 („Hotfix nie zmienia kontraktów”): zamknięty enum `PageActionTarget` kontra hotfix: nowy cel z poprawionego drivera nie powinien być `warn`-owym `pageMessageRejected` bez śladu w procedurze, więc test strażnik sprawdza, że lista celów w page bundle i w Core jest ta sama, a nieznany cel daje `pageMessageRejected` z jedną diagnozą wskazującą hotfix; (4) mutex i `--smoke` nie przeszkadzają: hotfix nie wymaga zatrzymania supervisora."
+verify = "Na bieżącej maszynie `dotnet test` i `npm test` przechodzą z testem strażnikiem listy celów (Core ↔ page bundle) i z testem odrzucenia nieznanego celu. `tools/check-hotfix-driver.ps1`: z zainstalowanej wersji (wpis 1) i działającego stand-inu aplikacji `web` (strona testowa z `tools/fixtures`) podmienia plik drivera w `page/` na wersję z innym znacznikiem (np. inna wartość `driverVersion` w `hello`), wysyła „Uruchom ponownie” tą samą ścieżką, co AppMenu (Action z OK na pozycji, jak istniejące kontrole), i asercje z logu: nowy `hello` niesie znacznik hotfixu, MediaStation nie została zainstalowana ponownie (katalog wersji ten sam, exe bez zmian po hash), supervisor ten sam `pid`. Pilot fizyczny i prawdziwy Netflix po hotfixie to best-effort (bieżąca maszyna: Action z `InputHub`, bez fizycznego pilota)."
+covers = ["CAP-12"]
+after = [1, "epic-home-screen"]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-13 (Hotfix drivera), AD-16", "deferred-work.md, DW-176, DW-207"]
+
+[[entry]]
+id = 10
+type = "story"
+title = "Release workflow w GitHub Actions: tag v<semver> daje GitHub Release z zipem i .sha256, a MediaStation.exe raportuje wersję z tagu"
+description = "Decyzja z inception (2026-10-18), Done when 5. `.github/workflows/release.yml` na tagu `v<semver>` na runnerze Windows: `dotnet test` (Core), testy web (`npm test` w `web/` po `npm ci`; `npm run contracts` przed `typecheck`), `dotnet publish` self-contained win-x64 z `Version` z tagu (build web jako target MSBuild przed publish, AD-13), zip `MediaStation-<wersja>-win-x64.zip` z page bundle w `page/` i plik `.sha256`, publikacja jako GitHub Release z dwoma assetami. To jedyny CI w projekcie. `MediaStation.exe` raportuje wersję przez `FileVersion`/`InformationalVersion` zgodną z tagiem i przez `--version` (kod `Ok`), bo Updater (wpis 13) porównuje semver z własną wersją. Polecenie pakowania jest jednym skryptem `tools/package-release.ps1`, którego używa też lokalny przebieg z wpisu 1, żeby workflow i instalacja lokalna nie rozjechały się."
+verify = "Na bieżącej maszynie `tools/package-release.ps1 -Version 0.0.0-test.1` buduje zip i `.sha256` lokalnie, `.sha256` zgadza się z `Get-FileHash`, `MediaStation.exe --version` z paczki daje `0.0.0-test.1`, a w paczce jest `page/` z page bundle. Plik workflow przechodzi lint (`actionlint`, jeśli dostępny, inaczej parsowanie YAML w teście skryptu: wyzwalacz tagu `v*`, kroki testów przed publish, dwa assety). Tag testowy w repo (Done when 5) wymaga zdalnego GitHub: best-effort, jeśli zdalne repo jest dostępne i `gh auth status` jest dobry na bieżącej maszynie, push tagu `v0.0.0-test.1` na koniec sprawdza `gh release view` (dwa assety), po czym usuwa tag testowy i release; bez dostępu to nie dotyczy, z powodem zapisanym w planie, a workflow zostaje sprawdzony lokalnie i na UM760 w zbiorczym odbiorze."
+covers = ["CAP-12"]
+after = []
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-13 (Build, release), AD-17"]
+
+[[entry]]
+id = 11
+type = "story"
+title = "Wersjonowana instalacja: handoff supervisora przepina zadanie na nowy katalog wersji, dziecko sygnalizuje gotowość po ekranie głównym, a ApplyUpdate kończy dziecko kodem „zastosuj wersję”"
+description = "Decyzja z inception (2026-10-18) „Wersjonowana instalacja, handoff i rollback”, pierwsza połowa (Done when 6). Dziecko po pierwszym wyrenderowanym snapshocie ekranu głównego sygnalizuje supervisorowi gotowość (named event, AD-17); supervisor z wpisu 2 zastępuje próg „dziecko żyło dłużej niż X” z wpisu 2 tą gotowością. `ApplyUpdate` (Command, AD-17) kończy dziecko kodem „zastosuj wersję <path>” (nowy kod w `ExitCode` z argumentem w pliku albo w nazwie, bez zmiany znaczenia istniejących). Supervisor robi **handoff**: przepina akcję zadania Task Scheduler na `<wersja>\\MediaStation.exe --supervise`, uruchamia nowego supervisora z `--rollback-to <poprzednia>` i sam się kończy; działający exe nigdy nie jest nadpisywany, bo każda wersja ma własny katalog; przeglądarki i Moonlight żyją dalej i nowa instancja je adoptuje (AD-10). Ręczne zastosowanie wersji N+1 nad N to ten sam kod bez Updatera: `MediaStation.exe --apply-version <path>` dla autora (zastępuje ręczne kopiowanie)."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami: sygnał gotowości po pierwszym snapshocie ekranu głównego i nie wcześniej (fake), kod „zastosuj wersję” niesie ścieżkę, handoff buduje poprawne polecenie przepięcia zadania i `--rollback-to`, nieistniejąca ścieżka daje błąd bez handoffu. `tools/check-supervise.ps1` dostaje przebieg: dwie wersje (ta sama paczka z wpisu 10 z dwoma numerami, N i N+1) w katalogu tymczasowym z zadaniem testowym; `--apply-version` nad N: asercje z logu i z zadania: akcja zadania wskazuje `N+1\\MediaStation.exe`, stary supervisor się zakończył, nowy supervisor ma `--rollback-to N`, dziecko N+1 zgłosiło gotowość i ekran główny, aplikacja `native` (stand-in) uruchomiona przed handoffem po nim `adopted: true`. Adopcja Netflixa po handoffie na UM760 to best-effort na bieżącej maszynie i zbiorczy odbiór."
+covers = ["CAP-12"]
+after = [2, 10]
+hitl = false
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-2, AD-10, AD-17 (handoff, gotowość)"]
+
+[[entry]]
+id = 12
+type = "story"
+title = "Rollback po trzech nieudanych startach nowej wersji i sprzątanie starszych katalogów wersji"
+description = "Decyzja z inception (2026-10-18), druga połowa „Wersjonowanej instalacji, handoffu i rollbacku” (Done when 6). Jeśli nowa wersja 3 razy z rzędu nie zgłosi gotowości (wpis 11), supervisor robi rollback tym samym handoffem do wersji z `--rollback-to` (poprzednia), a zła wersja nie jest ponownie proponowana (lista odrzuconych wersji w `%LOCALAPPDATA%\\MediaStation\\`, poza katalogami wersji, czytana przez Updater, wpis 13). Na dysku zostają bieżąca i poprzednia wersja; starsze katalogi usuwa supervisor po zgłoszeniu gotowości, a `config/`, `data/`, `profiles/` i `logs/` zostają nietknięte (AD-17). Polityka rollbacku to czysta klasa w Core z `TimeProvider`, a usuwanie katalogów ma osłonę: nigdy bieżący, poprzedni ani katalog, w którym działa jakikolwiek proces MediaStation."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami: trzy porażki gotowości z rzędu → rollback, dwie i udany start → bez rollbacku i licznik zerowany, odrzucona wersja zapisana i nieproponowana, sprzątanie usuwa tylko starsze katalogi i omija katalog z żywym procesem. `tools/check-supervise.ps1` dostaje przebieg z celowo zepsutą N+2 (paczka z N+1 z dopiętym plikiem, który ubija start przed gotowością, albo przełącznik testowy w zmiennej środowiskowej dziecka): po zastosowaniu N+2 trzy nieudane starty, potem akcja zadania wskazuje N+1, ekran główny wersji N+1, `config/` `data/` `profiles/` `logs/` bez zmian (hash plików), po zgłoszeniu gotowości wersji, która działa, zostają tylko bieżąca i poprzednia, a starsze katalogi są usunięte. Pełna ścieżka na UM760 (Done when 6) to best-effort na bieżącej maszynie i zbiorczy odbiór."
+covers = ["CAP-12"]
+after = [11]
+hitl = false
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-17 (Gotowość, rollback, sprzątanie)"]
+
+[[entry]]
+id = 13
+type = "story"
+title = "Updater: CheckForUpdate z GitHub Releases, DownloadUpdate z weryfikacją sha256 i pole update w snapshocie"
+description = "Decyzja z inception (2026-10-18), pierwsza połowa „Updater i przycisk aktualizacji na Home” (Done when 7). Updater to wykonawca (AD-4): `CheckForUpdate` (Command wysyłany przez Orchestrator przy starcie i raz na dobę przez `TimerElapsed`, AD-14) pyta publiczne API `releases/latest` repo z `settings.json` → `update.repo` bez tokenu i porównuje semver z własną wersją (wpis 10); wynik to Event `UpdateAvailable{ version }` albo nic, a błąd sieci trafia tylko do logu. `DownloadUpdate` pobiera zip i `.sha256` do `%LOCALAPPDATA%\\MediaStation\\staging\\`, weryfikuje sumę i rozpakowuje do `Programs\\MediaStation\\<wersja>\\`; wynik `UpdateStaged{ version, path }` albo `CommandFailed{ UpdateDownloadFailed | UpdateChecksumMismatch }` (zła suma = brak podmiany i stan błędu). Nie proponuje wersji z listy odrzuconych (wpis 12). Snapshot dostaje `update{ available, version, phase: idle|downloading|applying|failed }` (kontrakty AD-16, typy TS), Debug nie sprawdza aktualizacji. Walidacja `update.repo` w `settings.json` przyjmuje tylko `owner/repo` (Deferred F18 z Notes epiki, 2026-10-20), zanim Updater zbuduje z niej URL. Transport HTTP za portem, żeby testy szły na fake'u."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami na fake'u HTTP: nowszy release → `UpdateAvailable`, ten sam lub starszy → nic, `releases/latest` z błędem sieci → tylko wpis w logu, zła suma sha256 → `UpdateChecksumMismatch` bez rozpakowania i bez katalogu wersji, dobra → `UpdateStaged`, wersja z listy odrzuconych nie jest proponowana, `update.repo` bez `owner/repo` (puste, ze spacją, z `..`, z `/` na końcu) odrzuca walidacja configu, snapshot niesie `update` w przejściach `idle → downloading → …`, kontrakty i typy TS przechodzą `npm run contracts`. Na bieżącej maszynie: lokalny serwer HTTP (z `tools/fixtures`) udaje `releases/latest` z paczką z wpisu 10, a prawdziwy `MediaStation.exe` z `update.repo` wskazującym go (zmienną środowiskową hosta testowego) loguje `updateAvailable` i po `DownloadUpdate` ma katalog nowej wersji; prawdziwe GitHub API (Done when 7, publiczne repo) to best-effort na bieżącej maszynie z dostępem do sieci."
+covers = ["CAP-12"]
+after = [10]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-4, AD-14 (`TimerElapsed`), AD-16, AD-17", "tickets/epic-foundation-contracts/epic-foundation-contracts-retrospective.md, F18 (walidacja `update.repo`)"]
+
+[[entry]]
+id = 14
+type = "story"
+title = "Przycisk aktualizacji na ekranie głównym: jedno OK pobiera, stosuje wersję i kończy na ekranie głównym nowej wersji"
+description = "Decyzja z inception (2026-10-18), druga połowa „Updater i przycisk aktualizacji na Home” (Done when 7). Shell pokazuje przycisk aktualizacji w nagłówku Home wyłącznie przy `update.available: true` (Component Patterns → Przycisk aktualizacji, State Patterns → Powierzchnie w EXPERIENCE.md i `update-button` w DESIGN.md; model fokusu epic-home-screen, fokus nie ląduje na przycisku sam, głos i ton wg „Voice and Tone”). Jedno OK to intent `InstallUpdate` → Command `DownloadUpdate` (wpis 13) → po `UpdateStaged` Orchestrator wysyła `ApplyUpdate` (wpis 11), a stan `update.phase` pokazuje `downloading`, `applying` i `failed` (zła suma sha256 = stan błędu bez podmiany, zgodnie z EXPERIENCE.md). Bez nowszego release przycisku nie ma. Layout nagłówka Home należy do epic-home-screen i nie jest zmieniany poza dołożeniem przycisku."
+verify = "Na bieżącej maszynie `npm test` w `web/` przechodzi z testami modelu fokusu i widoku przycisku na snapshotach testowych (`available:false` → brak przycisku, `true` → przycisk, fokus nie przechwycony, `phase: failed` → stan błędu z komunikatem z EXPERIENCE.md), `dotnet test` z testami Orchestratora: `InstallUpdate` → `DownloadUpdate` → `ApplyUpdate` na fake'ach, `CommandFailed` daje `phase: failed` bez `ApplyUpdate`. Kontrola `tools/check-update.ps1` na bieżącej maszynie (lokalny serwer HTTP z wpisu 13, dwie wersje N i N+1 w katalogu tymczasowym, zadanie testowe): na Home przy N+1 w serwerze pojawia się przycisk (zrzut ekranu shella w planie), OK z `InputHub` (Action) daje: katalog N+1, handoff, ekran główny N+1 z logu (`version` w `appStart`); bez N+1 przycisku nie ma; serwer z błędną sumą daje stan błędu, brak katalogu N+1 i dalszą pracę N. Pilot fizyczny i prawdziwy GitHub Release (Done when 7) to best-effort, a zbiorczy odbiór pokaże to na UM760."
+covers = ["CAP-12"]
+after = [13, 11, "epic-home-screen"]
+hitl = false
+risk = "high"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-14, AD-17", "ux-mediastation/EXPERIENCE.md, Component Patterns → Przycisk aktualizacji, State Patterns → Powierzchnie, Interaction Primitives (model fokusu), Voice and Tone", "ux-mediastation/DESIGN.md, `update-button`"]
+
+[[entry]]
+id = 15
+type = "story"
+title = "Odporność hooka wejścia: reset InputPolicy przy ponownej rejestracji i watchdog hooka oraz testy adapterów Win32 bez Win32"
+description = "Rozstrzygnięcie wpisów z Notes epiki (2026-11-24 (auto)) dla wejścia, razem, bo dotykają `Platform/Input` i `InputPolicy`: DW-6 (reset stanu `InputPolicy`, `_held`/`_pendingLong`, przy (re)rejestracji hooka i watchdog hooka, żeby utracony key-up, np. blokada sesji w trakcie trzymania klawisza, nie zamrażał VK do końca procesu; reszta zakresu DW-6 zamknięta w 8.10), DW-244 (adapter hooka myszy `PointerInput`, `InputHub.MouseHookCallback`: test bez Win32 kolejności odczytu clipu systemu i przeliczenia clipu, jeden odczyt routingu na zdarzenie, kontekst DPI szwów i wiązanie sondy foreground), DW-256 (`RawInputReader.OnRawInput`: rozbiór bajtów `RAWINPUTHEADER` i `GetRawInputData` bez Win32), DW-294 (rachunek porażek `ClipCursorGate`: `_failing` nie zostaje `true` po udanym pomiarze bez zaczepu, `FailApply` zapisuje wynik `ClipCursor(NULL)`) i DW-300 (zaczepiony clip kursora po `SetOskTarget` nie maleje razem z oknem OSK o rząd wskazówki). Kodem App w całości źródła linkowane do `MediaStation.Core.Tests` (AD-13, Consistency Conventions), bez nowych zależności."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z nowymi testami: reset `_held` i `_pendingLong` po ponownej rejestracji i po wyzwoleniu watchdoga (fake zegara), watchdog nie resetuje trzymanego klawisza z aktywnym hookiem, kolejność odczytu clipu w `PointerInput` i jeden odczyt routingu na zdarzenie na fake'ach, rozbiór `RAWINPUTHEADER` z bajtów fixture'a, `ClipCursorGate` po udanym pomiarze bez zaczepu ma `_failing == false`, a wynik `ClipCursor(NULL)` trafia do wpisu, clip po `SetOskTarget` stoi w oknie OSK z zachowanym pasem wskazówki. `tools/check-osk-netflix.ps1 -SelfTest` bez zmian i bez nowych porażek. Na bieżącej maszynie żywa kontrola wejścia (`tools/hook-probe` z istniejącego repo) pokazuje, że utracony key-up (symulowany blokadą stanu przez `inject-foreign-input.ps1` w trakcie trzymania) nie zamraża VK po watchdogu."
+covers = ["CAP-12"]
+after = []
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-8 (hook, Raw Input, routing, `ClipCursorGate`), AD-9", "deferred-work.md, DW-6, DW-244, DW-256, DW-294, DW-300"]
+
+[[entry]]
+id = 16
+type = "story"
+title = "Okno OSK: osłona utworzenia okna, rozmieszczenie przy innym monitorze i DPI, zwolnienie wciśniętego klawisza poza oknem i stany odrzucane listą zakazanych"
+description = "Rozstrzygnięcie wpisów z Notes epiki (2026-11-24 (auto)) dla okna OSK i jego stanu: DW-235 (utworzenie okna OSK w `StartRun` w `try/catch`, wpis `oskWindowCreateFailed`, port tylko z logiem i `OskHwnd = 0`, zamiast zatrzymania startu po pokazaniu shella), DW-236 (rozmieszczenie i zaokrąglenie okna z monitora shella, nie z ekranu głównego przy DPI okna w chwili `Reposition`; wynik `SetWindowRgn` sprawdzany, a uchwyt GDI zwalniany, gdy system nie przejmie regionu), DW-246 (`_pressed` czyszczone także przy `Move` z `e.LeftButton == Released`, więc samo zwolnienie nad klawiszem po wyjściu kursora poza okno nie jest klikiem) i DW-281 (`OnPageTextFocus` i `ForgetTextFocusOfEndedApps` przyjmują stany listą dozwolonych, nie zakazanych, więc aplikacja `web` w `Unavailable` nie przyjmuje faktu pola). DW-257 (limit 200 ms na widoczność okna po zimnym starcie) ma właściciela Winstona i nie wchodzi do tego wpisu."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami: wyjątek przy tworzeniu okna daje `oskWindowCreateFailed` i start aplikacji idzie dalej z portem bez okna (`OskHwnd = 0`), rozmieszczenie z monitora shella przy dwóch fake'owych monitorach o różnym DPI, `SetWindowRgn == 0` zwalnia uchwyt i loguje, zwolnienie przycisku nad klawiszem po wyjściu kursora nie daje kliku, `Unavailable` nie przyjmuje faktu pola. Na bieżącej maszynie `tools/check-osk-netflix.ps1` przechodzi bez nowych porażek. Telewizor jako drugi ekran i mieszane DPI (DW-236) to best-effort: jeden ekran na bieżącej maszynie, test na fake'ach, reszta w zbiorczym odbiorze na UM760."
+covers = ["CAP-12"]
+after = []
+hitl = false
+risk = "low"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-2 (wyjątek OSK w WPF), AD-9", "deferred-work.md, DW-235, DW-236, DW-246, DW-281"]
+
+[[entry]]
+id = 17
+type = "story"
+title = "Przegląd kontroli check-osk-netflix i check-netflix-dpad: asercje kursora i zamknięcia, okna oczekiwania, niestały keydown i nowe pola z 8.19"
+description = "Jeden wpis „przegląd kontroli” z Notes epiki (2026-11-24 (auto)), dla kontroli `tools/check-osk-netflix.ps1` i `tools/check-netflix-dpad.ps1`; wszystkie wpisy rejestru z poniższej listy dotyczą wyłącznie kontroli, nie produktu. Do rozstrzygnięcia według opisów w rejestrze: DW-225 (runner `tools/osk-overlay-probe/run.mjs`: luki przy ponownym użyciu), DW-238 (późny autofokus Netflixa sprawdzany we wszystkich krokach, nie tylko 11h i 13c), DW-271 (krok 4: ruch kursora z innego źródła nie liczy się jako próba w spoczynku), DW-272 (`check-netflix-dpad.ps1`: problemy klawiszy strony poza `Assert-PageSilent`, kroki 8, 14 i 16, mają rozbicie i pochodzenie klawiszy z 8.19), DW-275 (krok 4.6 dowodzi, że wykrywa klik w rogu docierający do strony, przez przebieg na kodzie bez poprawki albo test z fixture'em), DW-276 (krok 7 mierzy zamknięcie OSK z poruszanym kursorem, przywrócenie kursora po ponownym otwarciu i podgląd między zamknięciem a próbką po 2,5 s), DW-280 (kontrola 8.16 trzyma OK na „Gotowe”, wyprowadza kursor z okna w trakcie serii i robi przytrzymanie krótsze od progu), DW-291 (`Get-ShellAfterOskClose` patrzy też na `foregroundChanged owner=shell`), DW-293 (okno „bez shella po Back” wynika z najdłuższej drogi do `ShowShell`: 500 ms odpowiedzi strony plus wykonawca z ponowieniem i `ForegroundSettleMs`), DW-298 (`cursor-band` i `reopen-open-back` sprawdzają, gdzie naprawdę stoi kursor) i DW-302 (niestały `keydown` na stronie przy przyjmowaniu klawiszy przez OSK, kroki 1b i 3: powtórzenia z diagnozą). Asercje dostają przypadki `-SelfTest` tam, gdzie kontrola je ma."
+verify = "Na bieżącej maszynie `tools/check-osk-netflix.ps1 -SelfTest` i `tools/check-netflix-dpad.ps1 -SelfTest` przechodzą z przypadkami dla każdej poprawionej asercji (zielony i czerwony fixture), a każdy z wpisów rejestru z listy w opisie ma w planie jedno zdanie: poprawiony kodem z `-SelfTest`, albo odrzucony z powodem. Kontrole na żywo (Netflix na bieżącej maszynie, kafelek 1 jak w pozostałych kontrolach, konto jak dziś, kontrola `check-netflix-dpad.ps1` z krokiem 5 wyłączonym przez DW-96, zgodnie z AGENTS.md) nie dają nowych porażek względem linii bazowej z 10.12."
+covers = ["CAP-12"]
+after = [7]
+hitl = false
+risk = "low"
+references = ["deferred-work.md, DW-225, DW-238, DW-271, DW-272, DW-275, DW-276, DW-280, DW-291, DW-293, DW-298, DW-302"]
+
+[[entry]]
+id = 18
+type = "story"
+title = "Kontrole kończące się throw na warunkach wstępnych, test JS rejestratora klawiszy strony i stabilność testów z prawdziwym Notatnikiem"
+description = "Reszta wpisów z Notes epiki (2026-11-24 (auto)), dotyczących kontroli i testów, nie produktu: DW-258 (pięć kontroli z DW-185 kończy się `throw`, kodem 1 jak FAIL, na brakujących warunkach wstępnych: brak `MediaStation.exe`, zasobu publikacji, `msedge.exe`, Moonlight albo Sunshine; to ma być could-not-run z osobnym kodem i wierszem, jak w pozostałych kontrolach `MediaStation.Checks.psm1`), DW-270 (nowe części rejestratora klawiszy strony z 8.19 mają test JS w repo: nazwa klawisza nazwanego, listy `msKeyTimes` i `msKeyCodes`, kod 0 dla `other`), DW-310 (testy `ForegroundTextSinkNotepadTests` nie tracą foreground po jego przejęciu, gdy okno innej aplikacji, np. host agenta, odbiera go z powrotem) i DW-311 (przejęcie foreground w tych testach ma odblokowanie, gdy foreground trzyma Notatnik). Poziom `info` w logach nie jest zmieniany."
+verify = "Na bieżącej maszynie `tools/check-checks-module.ps1` i `-SelfTest` kontroli z DW-258 przechodzą z przypadkiem każdego brakującego warunku wstępnego: kod could-not-run i wiersz z powodem, nie `throw`; `npm test` w `web/` przechodzi z nowym testem rejestratora klawiszy (nazwa, `msKeyTimes`, `msKeyCodes`, kod 0 dla `other`); `dotnet test --filter ForegroundTextSinkNotepadTests` na bieżącej maszynie przechodzi trzykrotnie z rzędu także wtedy, gdy w trakcie testu inne okno (host agenta) przejmuje foreground, albo test oznacza przypadek jako niepewny z powodem, zamiast porażki po 20 s."
+covers = ["CAP-12"]
+after = []
+hitl = false
+risk = "low"
+references = ["deferred-work.md, DW-258, DW-270, DW-310, DW-311"]
+
+[[entry]]
+id = 19
+type = "story"
+title = "Refactor sweep"
+description = "Zamykający przegląd epiki: sprzątanie bez zmiany zachowania. Zakres ustala się na starcie z planów i ustaleń przeglądów, które epika odroczyła (sekcje `deferred` w planach wpisów 1–18, wpisy rejestru otwarte na `owner: epic-deploy-resilience` po tych wpisach), z regułą: tylko sprzątanie; zakres wypchnięty z innego wpisu to nowy wpis, nie sweep. Wprost w zakresie: jedno miejsce na wspólne stałe i parsowanie ścieżek między `install.ps1`, supervisorem i Updaterem (katalog wersji, `staging`, lista odrzuconych), usunięcie duplikatów w kontrolach `tools/check-*.ps1` dołożonych przez epikę (wspólny moduł `MediaStation.Checks.psm1`), i przegląd kodów w `ExitCode` (opisy, kolejność, brak powtórzonych wartości)."
+verify = "Na bieżącej maszynie `dotnet test` i `npm test` przechodzą bez zmiany liczby i wyniku testów produktu poza przeniesionymi, kontrole `-SelfTest` przechodzą, a diff wpisu nie zmienia zachowania: w planie lista przeniesień z uzasadnieniem i brak zmian w logowanych wpisach (porównanie nazw wpisów `warn` przed i po)."
+covers = ["CAP-12"]
+after = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+hitl = false
+risk = "low"
