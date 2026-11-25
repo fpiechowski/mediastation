@@ -3,7 +3,7 @@ title: 'OSK w Plexie i UI Moonlighta: przycisk Klawiatura i wpisywanie samym pil
 type: 'feature'
 ticket: '10'
 created: '2026-11-25'
-status: 'built'
+status: done
 baseline_revision: 'c8992a5c46d5ea178fdc6ef3139820d062cbcd56'
 route: 'full'
 route_source: 'pinned'
