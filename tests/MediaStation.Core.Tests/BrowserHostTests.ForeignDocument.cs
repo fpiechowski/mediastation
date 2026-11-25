@@ -10,8 +10,11 @@ namespace MediaStation.Core.Tests;
 /// <summary>
 /// Ticket 12.3 (AD-10, "Dokument spoza aplikacji", DW-160): an adoption whose main frame URL is outside the manifest's
 /// <c>matches</c> (<c>edge://newtab/</c>, <c>about:blank</c>, the MSN start page) gets no question and no reload, but one
-/// <c>Page.navigate</c> to <c>startUrl</c> and the reload's wait for <c>hello</c>; a reconnect or Renew before the first
-/// <c>hello</c> checks the origin again. Names start with <c>ForeignDocument_</c>, so this file can run on its own.
+/// <c>Page.navigate</c> to <c>startUrl</c> and the reload's wait for <c>hello</c>. Ticket 11.6 (DW-203..DW-206) adds to this file: a network error
+/// page whose <c>unreachableUrl</c> is an address of the app gets its exact address as the target; a <c>Page.navigate</c> or <c>Page.reload</c> without a
+/// reply ends in <c>pageNavigateFailed</c> / <c>pageReloadFailed</c> at the deadline; and every reconnect and Renew of a session with a manifest, also
+/// one started by the host and also after the first <c>hello</c>, checks the origin again (the <c>trigger</c> of the navigation is <c>adoption</c> only
+/// until that first <c>hello</c>, then the trigger of the reconnect). Names start with <c>ForeignDocument_</c>, so this file can run on its own.
 /// </summary>
 public partial class BrowserHostTests
 {

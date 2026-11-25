@@ -90,6 +90,11 @@
            9e  `about:blank` and a document held for cdpReconnectTimeout + 15 s: one `pageNavigateFailed {trigger: adoption, reason: navigateTimeout}`
                between cdpReconnectTimeout - 1 s and + 5 s after `adoptionProbed`, one `cdpLost {reason: navigateFailed}`, the tile `failed`, no
                `pageNavigated`; the only warnings are those three and `appIconMissing`. The check waits for the interceptor's answer.
+         The check waits for the error pages of 9b and 9c through its own CDP, `Page.getFrameTree` (the source the product reads): the main frame's url
+         starts with `chrome-error://` and its `unreachableUrl` has the origin of the address it navigated to. `/json/list` and `location.href` show the address
+         that failed on such a page, never `chrome-error://`, so they are not used there (E2E 2). Before the adoption of 9c the frame is read once more: Chromium
+         reloads an error page by itself after a while, and a reload once the interceptor runs would load the held document, so the case would score the
+         wrong run (the run aborts with that reason).
          If Edge refuses `Page.navigate` to a page of a case (for example `edge://newtab/`) the run aborts with that reason; the E2E stage then records the case
          as not covered (AD-13 "Odrzucone"), the product is not worked around.
      10. Close MediaStation, the interceptor (by its pid) and the profile's browser tree. The certificate stores and the Edge
@@ -449,14 +454,78 @@ function Wait-PageUrl {
 }
 
 function Set-ForeignPage {
-    # Takes the check's browser to -Url with its own CDP and waits for the page target to match -Pattern. A page that does not get there is a setup failure
-    # (the run aborts with the reason), never a result of the product.
+    # Takes the check's browser to -Url with its own CDP and waits for the page target to match -Pattern (the address `/json/list` shows). A page that does not
+    # get there is a setup failure (the run aborts with the reason), never a result of the product. Not for a network error page: `/json/list` and
+    # `location.href` show the address that failed there, never `chrome-error://` (see Set-ErrorPage).
     param([string]$Case, [string]$Url, [string]$Pattern)
     $errorText = ''
     try { $errorText = Set-PageUrl -Url $Url } catch { throw "${Case}: Page.navigate of the check's browser failed: $($_.Exception.Message)" }
     Note ("{0}: Page.navigate errorText '{1}'" -f $Case, $errorText)
     if (-not (Wait-PageUrl -Pattern $Pattern)) { throw "${Case}: the page did not reach $Pattern within 10 s (it shows '$script:lastPageUrl', errorText '$errorText')" }
     return $errorText
+}
+
+function ConvertTo-MainFrame {
+    # The main frame of the `result` of a Page.getFrameTree reply: Url is the frame's own document (`chrome-error://chromewebdata/` on a network error page) and
+    # UnreachableUrl the address that failed (set only on an error page). Pure; $null when the reply has no main frame.
+    param($Result)
+    $frame = $Result.frameTree.frame
+    if ($null -eq $frame) { return $null }
+    return [pscustomobject]@{ Url = [string]$frame.url; UnreachableUrl = [string]$frame.unreachableUrl }
+}
+
+function Get-MainFrame {
+    # The main frame of the check's browser from its own CDP (Page.getFrameTree, the source the product reads), not from `/json/list` or `location.href`.
+    return ConvertTo-MainFrame -Result (Invoke-PageCdp -Method 'Page.getFrameTree' -Params @{})
+}
+
+function Get-ErrorPageProblem {
+    # Whether -Frame is the network error page of -ExpectedUrl: the frame's url starts with chrome-error:// and its unreachableUrl has the origin of -ExpectedUrl.
+    # '' when it is, else the reason. Pure: the frame is the only input, which is what the -SelfTest feeds it.
+    param($Frame, [string]$ExpectedUrl)
+    if ($null -eq $Frame) { return 'Page.getFrameTree has no main frame' }
+    if ($Frame.Url -notmatch '^chrome-error://') { return "the main frame shows '$($Frame.Url)', not chrome-error://" }
+    if ([string]::IsNullOrEmpty($Frame.UnreachableUrl)) { return 'the error page has no unreachableUrl' }
+    $got = Get-UrlOrigin -Url $Frame.UnreachableUrl
+    $want = Get-UrlOrigin -Url $ExpectedUrl
+    if ($got -cne $want) { return "the unreachableUrl of the error page has origin '$got', expected '$want'" }
+    return ''
+}
+
+function Wait-ErrorPage {
+    # Waits until the main frame of the check's browser is a network error page (its Page.getFrameTree url starts with chrome-error://); the last frame read is in
+    # $script:lastFrame.
+    param([double]$Seconds = 10)
+    $script:lastFrame = $null
+    return Wait-For -Seconds $Seconds -Condition {
+        try { $script:lastFrame = Get-MainFrame } catch { $script:lastFrame = $null }
+        $null -ne $script:lastFrame -and $script:lastFrame.Url -match '^chrome-error://'
+    }
+}
+
+function Set-ErrorPage {
+    # Takes the check's browser to -Url, an address that fails to load, and waits for the network error page through the check's own CDP (Page.getFrameTree:
+    # the frame's url is chrome-error://..., its unreachableUrl the failed address). Chromium's `/json/list` and `location.href` show the failed address on that
+    # page (E2E 2 of ticket 11.6), so Wait-PageUrl never sees it. A page that does not get there, or whose unreachableUrl has another origin, is a setup
+    # failure (the run aborts with the reason), never a result of the product.
+    param([string]$Case, [string]$Url)
+    $errorText = ''
+    try { $errorText = Set-PageUrl -Url $Url } catch { throw "${Case}: Page.navigate of the check's browser failed: $($_.Exception.Message)" }
+    Note ("{0}: Page.navigate errorText '{1}'" -f $Case, $errorText)
+    $reached = Wait-ErrorPage
+    $shown = if ($null -eq $script:lastFrame) { 'no main frame' } else { "frame url '$($script:lastFrame.Url)', unreachableUrl '$($script:lastFrame.UnreachableUrl)'" }
+    if (-not $reached) { throw "${Case}: the main frame did not reach chrome-error:// within 10 s (Page.getFrameTree shows $shown, errorText '$errorText')" }
+    $problem = Get-ErrorPageProblem -Frame $script:lastFrame -ExpectedUrl $Url
+    if ($problem) { throw "${Case}: $problem ($shown, errorText '$errorText')" }
+    Note ("{0}: error page, {1}" -f $Case, $shown)
+}
+
+function Assert-ErrorPage {
+    # The page is still the network error page of -Url: Chromium reloads an error page by itself after a while (an error page of a name that does not resolve
+    # among them), and once the interceptor of the case runs such a reload would load the held document before the adoption, so the case would score the wrong run.
+    param([string]$Case, [string]$Url)
+    $problem = Get-ErrorPageProblem -Frame (Get-MainFrame) -ExpectedUrl $Url
+    if ($problem) { throw "${Case}: before the adoption the page is no longer the error page: $problem" }
 }
 
 function Start-HoldingInterceptor {
@@ -846,6 +915,33 @@ function Invoke-SelfTest {
     foreach ($name in $mutationsD.Keys) {
         $result = @(Get-RenewForeignProblems -Entries (& $entriesOf @(& $mutationsD[$name] $linesD)) -Holds $holdsD -HoldsOrigin $origin -HoldUrls $urlsD)
         Assert-Case "step 9: 9d $name" ($result.Count -ge 1) 'the scoring let the run through'
+    }
+    # The wait for a network error page (E2E 2 of 11.6): the page is read from Page.getFrameTree, where the frame's url is chrome-error://chromewebdata/ and the failed
+    # address is the unreachableUrl. The replies are the JSON Chromium sends, through the same ConvertFrom-Json as Invoke-PageCdp.
+    $frameReply = {
+        param([string]$FrameUrl, [string]$Unreachable)
+        $extra = if ($Unreachable.Length -gt 0) { ',"unreachableUrl":"' + $Unreachable + '"' } else { '' }
+        '{"frameTree":{"frame":{"id":"F1","loaderId":"L1","url":"' + $FrameUrl + '","domainAndRegistry":"","securityOrigin":"://","mimeType":"text/html"' + $extra + '}}}' | ConvertFrom-Json
+    }
+    $errorUrl = "$ErrorOrigin/"
+    $errorFrame = ConvertTo-MainFrame -Result (& $frameReply 'chrome-error://chromewebdata/' $errorUrl)
+    Assert-Case 'error page: the frame of a network error page is read from Page.getFrameTree' ($errorFrame.Url -ceq 'chrome-error://chromewebdata/' -and $errorFrame.UnreachableUrl -ceq $errorUrl) ($errorFrame | ConvertTo-Json -Compress)
+    Assert-Case 'error page: a network error page of the expected address is clean' ((Get-ErrorPageProblem -Frame $errorFrame -ExpectedUrl $errorUrl) -ceq '') (Get-ErrorPageProblem -Frame $errorFrame -ExpectedUrl $errorUrl)
+    $pathUrl = "$origin/watch/dw-204?case=9c"
+    $pathFrame = ConvertTo-MainFrame -Result (& $frameReply 'chrome-error://chromewebdata/' $pathUrl)
+    Assert-Case 'error page: the error page of an address with a path and a query is clean' ((Get-ErrorPageProblem -Frame $pathFrame -ExpectedUrl $pathUrl) -ceq '') (Get-ErrorPageProblem -Frame $pathFrame -ExpectedUrl $pathUrl)
+    $frameMutations = [ordered]@{
+        'the failed address as the frame url (what /json/list shows)' = @{ Frame = ConvertTo-MainFrame -Result (& $frameReply $errorUrl ''); Url = $errorUrl }
+        'the app page' = @{ Frame = ConvertTo-MainFrame -Result (& $frameReply "$origin/" ''); Url = $errorUrl }
+        'about:blank' = @{ Frame = ConvertTo-MainFrame -Result (& $frameReply 'about:blank' ''); Url = $errorUrl }
+        'an error page without unreachableUrl' = @{ Frame = ConvertTo-MainFrame -Result (& $frameReply 'chrome-error://chromewebdata/' ''); Url = $errorUrl }
+        'an error page of another origin' = @{ Frame = ConvertTo-MainFrame -Result (& $frameReply 'chrome-error://chromewebdata/' 'http://127.0.0.1:2/'); Url = $errorUrl }
+        'an error page of another host of the app' = @{ Frame = ConvertTo-MainFrame -Result (& $frameReply 'chrome-error://chromewebdata/' 'https://elsewhere.mediastation.invalid/'); Url = $pathUrl }
+        'a reply without a main frame' = @{ Frame = ConvertTo-MainFrame -Result ('{"frameTree":{}}' | ConvertFrom-Json); Url = $errorUrl }
+    }
+    foreach ($name in $frameMutations.Keys) {
+        $mutation = $frameMutations[$name]
+        Assert-Case "error page: $name is a problem" ((Get-ErrorPageProblem -Frame $mutation.Frame -ExpectedUrl $mutation.Url).Length -gt 0) 'the check let the page through'
     }
     $wrongHoldsD = @(Get-RenewForeignProblems -Entries (& $entriesOf $linesD) -Holds @((& $hold "$origin/watch/dw-204?case=9c")) -HoldsOrigin $origin -HoldUrls $urlsD)
     Assert-Case 'step 9: 9d a hold of the Renew is missing' ($wrongHoldsD.Count -ge 1) 'the scoring let the holds through'
@@ -1322,7 +1418,7 @@ try {
     Stop-RunKeepingBrowser -App $sixth -RootPid $slowRoot
     $sixth = $null
     Stop-HoldingInterceptor
-    [void](Set-ForeignPage -Case '9b' -Url "$ErrorOrigin/" -Pattern '^chrome-error://')
+    Set-ErrorPage -Case '9b' -Url "$ErrorOrigin/"
     $holds9b = Start-HoldingInterceptor -Name '9b' -DelayMs 1000
     $seventh = Start-Run
     [void](Complete-ForeignRun -Case '9b' -App $seventh -Origins @('chrome-error:') -Target 'startUrl' -UnreachableOrigin $ErrorOrigin -HoldsFile $holds9b -HoldUrls @($slowStartUrl))
@@ -1331,8 +1427,9 @@ try {
     Stop-RunKeepingBrowser -App $seventh -RootPid $slowRoot
     $seventh = $null
     Stop-HoldingInterceptor
-    [void](Set-ForeignPage -Case '9c' -Url $case9cUrl -Pattern '^chrome-error://')
+    Set-ErrorPage -Case '9c' -Url $case9cUrl
     $holds9c = Start-HoldingInterceptor -Name '9c' -DelayMs 1000
+    Assert-ErrorPage -Case '9c' -Url $case9cUrl
     $eighth = Start-Run
     [void](Complete-ForeignRun -Case '9c' -App $eighth -Origins @('chrome-error:') -Target 'unreachableUrl' -UnreachableOrigin $slowOrigin -Forbidden 'dw-204' -HoldsFile $holds9c -HoldUrls @($case9cUrl))
 
