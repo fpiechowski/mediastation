@@ -64,7 +64,7 @@ public sealed partial class Orchestrator
         // AppFailed wins: a close from Failed carries no adoptionPending (ticket 12.12).
         var appFailed = app.State == AppLifecycleState.Failed;
         var adoptionPending = !appFailed && app.AdoptionPending;
-        app.AdoptionPending = false;
+        var cancelWindow = LowerAdoptionWindow(app);
         app.LateWindowExpected = false;
         app.State = AppLifecycleState.Stopping;
         _pendingStops.Add(stop.CmdId, new PendingStop(app.AppId, restart, transitionId));
@@ -75,6 +75,11 @@ public sealed partial class Orchestrator
         else
         {
             commands.Add(stop);
+        }
+
+        if (cancelWindow is not null)
+        {
+            commands.Add(cancelWindow);
         }
 
         commands.Add(ScheduleTimeout(_stopTimers, app.AppId, _stoppingTimeout));

@@ -6,11 +6,13 @@
     the remote took to a page outside the app while MediaStation was down gets one navigation back to `startUrl`.
 
 .DESCRIPTION
-    Uses a throwaway web tile `browserhost-check` (service `-Service`, default netflix; cdpPort 9237) with its own profile
-    `profiles\browserhost-check`, deleted before and after the run (never `profiles\netflix`). The real `apps.json` is
-    copied and put back in `finally`. The published MediaStation runs with the harness off. While `foreground.lock` of the
-    pause measurement names a live process the script waits (at most -LockWaitMinutes), because a live browser check
-    needs the foreground.
+    Runs in a data root of its own (ticket 11.5, AD-17): a copy of the published app under `<tmp>\app\current` with an
+    `install.json` beside it that names `<tmp>\data`, so the `config\`, the profiles and the log are the check's, never the
+    user's (the user's `config\` is hashed before and after, and the user's log must hold no `start` of the check's
+    processes). Throwaway web tile `browserhost-check` (service `-Service`, default netflix; cdpPort 9237) with its own profile
+    `<tmp>\data\profiles\browserhost-check`, deleted before and after the run. The published MediaStation runs with the
+    harness off. While `foreground.lock` of the pause measurement names a live process the script waits (at most
+    -LockWaitMinutes), because a live browser check needs the foreground.
 
       1. Start MediaStation, OK on the tile, wait for `pageHello`; Home.
       2. Kill MediaStation (`Stop-Process -Force`); Edge stays alive (no job object). Record the profile's root PIDs.
@@ -53,11 +55,26 @@
          decision and no `cdpLost`. Screenshot `after-foreign-adoption.png` (the shell on top, Edge minimized). Then OK on
          the tile brings the Edge window to the foreground, `/json/list` shows a page on the origin of `startUrl`, and a
          Right arrow gives a new `pageActionDelivered`; screenshot `after-foreign-adoption-ok.png`.
-      8. Close MediaStation and the profile's browser tree.
-    Warnings and errors fail the run in every adopting run (steps 3-5, step 6 and step 7).
-    Evidence (`measurements.jsonl`, screenshots) goes to `logs\browserhost-adopt-evidence-<ts>`.
+      8. The adoption window (ticket 11.5, AD-14 "Okno adopcji", DW-191, DW-192, DW-216): the tile `browserhost-check-slow`
+         (service `browserhost-slow`, a manifest written into the copy) starts on a page server of the check's own on
+         127.0.0.1 that answers after 8 s. After the first run reaches `pageHello`, the check kills MediaStation, the
+         tool's own CDP takes the page to `about:blank`, and MediaStation starts again. At once after the shell is up the
+         check sends OK, 500 ms later Right, 500 ms later Back, so they land in the wait for the slow page's `hello`. The run
+         must log `adoptionProbed {foreign, navigate, origin: about:}`, one `pageNavigated {trigger: adoption}`, exactly one
+         `backTimeout` on info with `reason: adoptionPending`, no warning from `pauseResolved`, `closeResolved` or any
+         `page*Dropped` entry (each with `result`; the counts and results are in the evidence), no `adoptionWindowExpired`,
+         no `appLaunch`, then `pageHello` and `pageSessionReady`. The branch of OK (`starting`: OK came before the probe's
+         fact, `resumed`: after it) is recorded; both give the same assertions. Then OK shows the page and Right reaches it.
+      9. Close MediaStation and the profile's browser tree.
+    Warnings and errors fail the run in every adopting run (steps 3-5, step 6, step 7 and step 8).
+    Evidence (`measurements.jsonl`, screenshots, `mediastation.jsonl` = the log of the check's own data root) goes to
+    `logs\browserhost-adopt-evidence-<ts>` of the user's data root unless -EvidenceDir says otherwise.
+    Branches that cannot occur live (they have unit tests only): the window running out (DW-190: the host always ends the
+    wait with a verdict), a Renew or a drop while the adoption question is open (DW-137: 1-2 ms), `closeResolved {timeout}`
+    in the window (a close comes only from the tile's AppMenu), a `*Dropped` entry in the window (it depends on whether
+    Chromium runs `evaluate` in the old document or waits for the navigation; it is written when it happens, not required).
     Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (the pause measurement holds `foreground.lock`, no Edge, port 9237
-    busy, no publish, MediaStation already running).
+    busy, no publish, a MediaStation of the user already runs or holds the instance mutex).
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
@@ -69,16 +86,20 @@
 .PARAMETER LockWaitMinutes
     How long to wait for a `foreground.lock` held by the pause measurement before stopping as could-not-run (default 240).
 
+.PARAMETER SelfTest
+    Runs the rules of the module and the scoring of step 8 on artificial log entries, with no application, no browser and no
+    page server; every case prints PASS or FAIL. Exit code 0 only when every case passes.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1
 #>
 param(
     [string]$MediaStation = '',
-    [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
     [ValidateRange(10, 120)][int]$HelloSeconds = 45,
     [string]$Service = 'netflix',
     [string]$EvidenceDir = '',
-    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240
+    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
+    [switch]$SelfTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -88,6 +109,8 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
 
 $AppId = 'browserhost-check'
+$SlowAppId = 'browserhost-check-slow'
+$SlowService = 'browserhost-slow'
 $CdpPort = 9237
 $WM_POWERBROADCAST = 0x0218
 $PBT_APMRESUMEAUTOMATIC = 0x0012
@@ -118,15 +141,22 @@ $native = [BrowserAdopt.Native]
 [void]$native::SetProcessDPIAware()
 $problems = New-Object System.Collections.Generic.List[string]
 $allowed = @('appIconMissing')
-$profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
+# The check's own data root (AD-17): the copy of the app, its install.json, the config, the profiles and the log all live under $tmp.
+$userDataRoot = Join-Path $env:LOCALAPPDATA 'MediaStation'
+$userLogsDir = Join-Path $userDataRoot 'logs'
+$stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ms-check-adopt-{0}-{1}" -f $stamp, $PID)
+$dataRoot = Join-Path $tmp 'data'
+$appDir = Join-Path $tmp 'app\current'
+$checkLogsDir = Join-Path $dataRoot 'logs'
+$profilesRoot = Join-Path $dataRoot 'profiles'
 $profileDir = Join-Path $profilesRoot $AppId
-$evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-adopt-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
+$evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $userLogsDir ('browserhost-adopt-evidence-' + $stamp) } else { $EvidenceDir }
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
-$configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
-$appsPath = Join-Path $configDir 'apps.json'
-$backupPath = $appsPath + '.restore-bak'
-$lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
-Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
+$userConfigDir = Join-Path $userDataRoot 'config'
+$lockPath = Join-Path $userDataRoot 'pause-measure\foreground.lock'
+$MutexName = 'Local\MediaStation.SingleInstance'
+Set-CheckContext -LogsDir $checkLogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
     -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-Foreground } -ProfileProcesses { Get-ProfileProcesses }
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
@@ -175,7 +205,7 @@ function Remove-TestProfile {
 }
 
 function Start-Run {
-    $app = Start-Process -FilePath $MediaStation -PassThru
+    $app = Start-Process -FilePath $appExe -PassThru
     Note ("MediaStation pid {0}" -f $app.Id)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'mediastation-start'; pid = $app.Id })
     if (-not (Wait-For -Seconds 30 -Condition { $app.Refresh(); $app.MainWindowHandle -ne 0 })) { throw 'MediaStation window did not appear within 30s.' }
@@ -296,6 +326,103 @@ function Get-EntryIndex {
     return -1
 }
 
+function Get-SlowAdoptionProblems {
+    # Scores the adopting run of step 8 on its log entries (ticket 11.5, DW-191, DW-192, DW-216): the document of the slow page was taken to `about:blank`
+    # by the tool while MediaStation was down, so the adoption navigates it back and the wait for `hello` lasts as long as the slow server's delay. OK, the
+    # arrow and Back in that wait must leave only `info` entries with `reason: adoptionPending`, and exactly one `backTimeout`. Pure: the entries are the
+    # only input, which is what the -SelfTest feeds it. Returns @{ Problems; Branch; BackTimeouts; Dropped }.
+    param([object[]]$Entries, [int]$RootPid, [string]$TileId)
+    $found = New-Object System.Collections.Generic.List[string]
+    $entries = @($Entries | Where-Object { $null -ne $_ })
+    $probe = @($entries | Where-Object { $_.msg -ceq 'probeExisting' })
+    $adoptedEntry = @($entries | Where-Object { $_.msg -ceq 'appAdopted' })
+    $probed = @($entries | Where-Object { $_.msg -ceq 'adoptionProbed' })
+    $navigated = @($entries | Where-Object { $_.msg -ceq 'pageNavigated' -and $_.data.trigger -ceq 'adoption' })
+    if ($probe.Count -ne 1 -or $probe[0].data.outcome -cne 'adopted' -or [int]$probe[0].data.rootPid -ne $RootPid) { $found.Add("probeExisting is not {adopted, rootPid: $RootPid}") }
+    if ($adoptedEntry.Count -ne 1 -or [int]$adoptedEntry[0].data.rootPid -ne $RootPid) { $found.Add("appAdopted is not for root $RootPid") }
+    if ($probed.Count -ne 1 -or $probed[0].data.result -cne 'foreign' -or $probed[0].data.action -cne 'navigate' -or [string]$probed[0].data.origin -cne 'about:') { $found.Add('expected one adoptionProbed {foreign, navigate, origin: about:}, got: ' + (@($probed | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+    if ($navigated.Count -ne 1) { $found.Add("expected one pageNavigated {trigger: adoption}, got $($navigated.Count)") }
+    foreach ($name in @('pageReloaded', 'appLaunch', 'cdpLost', 'adoptionWindowExpired')) {
+        $count = @($entries | Where-Object { $_.msg -ceq $name }).Count
+        if ($count -ne 0) { $found.Add("$name x$count") }
+    }
+    $window = Get-AdoptionWindowProblems -Entries $entries -AppId $TileId
+    foreach ($problem in @($window.Problems)) { $found.Add($problem) }
+    if ($window.Branch -ceq 'none') { $found.Add('the tile never took OK (no appStateChanged to foreground)') }
+    if ($window.BackTimeouts -ne 1) { $found.Add("expected exactly one backTimeout, got $($window.BackTimeouts)") }
+    foreach ($problem in @(Get-DropEntryProblems -Entries $entries)) { $found.Add($problem) }
+    foreach ($entry in @($entries | Where-Object { $_.level -cin @('warn', 'error') -and $allowed -cnotcontains [string]$_.msg })) {
+        $found.Add(('unexpected log {0}: {1} {2}' -f $entry.level, $entry.msg, ($entry.data | ConvertTo-Json -Compress -Depth 4)))
+    }
+    $probedAt = Get-EntryIndex -Entries $entries -Msg 'adoptionProbed'
+    $helloAt = if ($probedAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pageHello' -From ($probedAt + 1) } else { -1 }
+    $readyAt = if ($helloAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pageSessionReady' -From ($helloAt + 1) } else { -1 }
+    $readyBefore = if ($probedAt -ge 0) { @($entries[0..$probedAt] | Where-Object { $_.msg -ceq 'pageSessionReady' }).Count } else { 0 }
+    if ($helloAt -lt 0) { $found.Add('no pageHello after adoptionProbed') }
+    if ($readyAt -lt 0) { $found.Add('no pageSessionReady after that pageHello') }
+    if ($readyBefore -ne 0) { $found.Add("pageSessionReady x$readyBefore before the adoption's navigation") }
+    return [pscustomobject]@{ Problems = $found.ToArray(); Branch = $window.Branch; BackTimeouts = $window.BackTimeouts; Dropped = $window.Dropped }
+}
+
+function Invoke-SelfTest {
+    # No application and no browser: the rules of the module on artificial entries, and the scoring of step 8 on a log written here.
+    $script:failed = 0
+    function Assert-Case {
+        param([string]$Name, [bool]$Ok, [string]$Detail = '')
+        if ($Ok) { Write-Host ('PASS {0}' -f $Name) } else { $script:failed++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
+    }
+    $tile = 'browserhost-check-slow'
+    $lines = @(
+        '{"msg":"probeExisting","level":"info","data":{"appId":"browserhost-check-slow","outcome":"adopted","rootPid":4100}}',
+        '{"msg":"appAdopted","level":"info","data":{"appId":"browserhost-check-slow","rootPid":4100}}',
+        '{"msg":"adoptionProbed","level":"info","data":{"appId":"browserhost-check-slow","result":"foreign","action":"navigate","origin":"about:"}}',
+        '{"msg":"appStateChanged","level":"info","data":{"appId":"browserhost-check-slow","from":"background","to":"foreground","cause":"LaunchApp"}}',
+        '{"msg":"pageNavigated","level":"info","data":{"appId":"browserhost-check-slow","trigger":"adoption"}}',
+        '{"msg":"pageActionDropped","level":"info","data":{"appId":"browserhost-check-slow","cmdId":9,"key":"right","result":"noRuntime","reason":"adoptionPending"}}',
+        '{"msg":"backTimeout","level":"info","data":{"appId":"browserhost-check-slow","cmdId":10,"reason":"adoptionPending"}}',
+        '{"msg":"pageHello","level":"info","data":{"appId":"browserhost-check-slow"}}',
+        '{"msg":"pageSessionReady","level":"info","data":{"appId":"browserhost-check-slow"}}'
+    )
+    $entriesOf = { param([string[]]$Text) @($Text | ForEach-Object { $_ | ConvertFrom-Json }) }
+    $good = Get-SlowAdoptionProblems -Entries (& $entriesOf $lines) -RootPid 4100 -TileId $tile
+    Assert-Case 'step 8: a clean run' (@($good.Problems).Count -eq 0 -and $good.Branch -ceq 'resumed' -and $good.BackTimeouts -eq 1 -and $good.Dropped -eq 1) ("problems [{0}] branch {1}" -f (@($good.Problems) -join '; '), $good.Branch)
+    $mutations = [ordered]@{
+        'a warn backTimeout' = { param($l) $l -replace '"backTimeout","level":"info","data":\{"appId":"browserhost-check-slow","cmdId":10,"reason":"adoptionPending"\}', '"backTimeout","level":"warn","data":{"appId":"browserhost-check-slow","cmdId":10}' }
+        'no backTimeout' = { param($l) @($l | Where-Object { $_ -notlike '*backTimeout*' }) }
+        'two backTimeouts' = { param($l) @($l) + @($l | Where-Object { $_ -like '*backTimeout*' }) }
+        'a drop without result' = { param($l) $l -replace ',"result":"noRuntime"', '' }
+        'a drop with a wrong reason' = { param($l) @($l | ForEach-Object { if ($_ -like '*pageActionDropped*') { $_ -replace '"reason":"adoptionPending"\}\}$', '"reason":"version"}}' } else { $_ } }) }
+        'no navigation' = { param($l) @($l | Where-Object { $_ -notlike '*pageNavigated*' }) }
+        'a reload' = { param($l) @($l) + '{"msg":"pageReloaded","level":"info","data":{"appId":"browserhost-check-slow","trigger":"adoption"}}' }
+        'an expired window' = { param($l) @($l) + '{"msg":"adoptionWindowExpired","level":"warn","data":{"appId":"browserhost-check-slow"}}' }
+        'a launch' = { param($l) @($l) + '{"msg":"appLaunch","level":"info","data":{"appId":"browserhost-check-slow"}}' }
+        'a ready session before the decision' = { param($l) @('{"msg":"pageSessionReady","level":"info","data":{"appId":"browserhost-check-slow"}}') + @($l) }
+        'no hello' = { param($l) @($l | Where-Object { $_ -notlike '*pageHello*' }) }
+        'no OK' = { param($l) @($l | Where-Object { $_ -notlike '*appStateChanged*' }) }
+        'another origin' = { param($l) $l -replace '"origin":"about:"', '"origin":"https://ntp.msn.com"' }
+        'another root' = { param($l) $l -replace '"rootPid":4100\}\}$', '"rootPid":4101}}' }
+    }
+    foreach ($name in $mutations.Keys) {
+        $mutated = @(& $mutations[$name] $lines)
+        $score = Get-SlowAdoptionProblems -Entries (& $entriesOf $mutated) -RootPid 4100 -TileId $tile
+        Assert-Case "step 8: $name" (@($score.Problems).Count -ge 1) 'the scoring let the run through'
+    }
+    $starting = @($lines | ForEach-Object { $_ -replace '"from":"background","to":"foreground"', '"from":"starting","to":"foreground"' })
+    Assert-Case 'step 8: the starting branch is recorded' ((Get-SlowAdoptionProblems -Entries (& $entriesOf $starting) -RootPid 4100 -TileId $tile).Branch -ceq 'starting') ''
+    $dropEntries = & $entriesOf @(
+        '{"msg":"pageBackDropped","level":"warn","data":{"result":"noRuntime","reason":"noRuntime"}}',
+        '{"msg":"pagePauseDropped","level":"info","data":{"result":"noChannel","reason":"adoptionPending"}}')
+    Assert-Case 'drop entries: the rule accepts a warn without the flag and an info with it' (@(Get-DropEntryProblems -Entries $dropEntries).Count -eq 0) ''
+    Assert-Case 'drop entries: a missing result is a problem' (@(Get-DropEntryProblems -Entries (& $entriesOf @('{"msg":"pageOskDropped","level":"info","data":{"reason":"adoptionPending"}}'))).Count -eq 1) ''
+    $windowEntries = & $entriesOf @('{"msg":"closeResolved","level":"warn","data":{"appId":"x","outcome":"timeout"}}')
+    Assert-Case 'adoption window: a warn closeResolved is a problem' (@((Get-AdoptionWindowProblems -Entries $windowEntries -AppId 'x').Problems).Count -eq 1) ''
+    if ($script:failed -gt 0) { Write-Host "FAILED: $($script:failed) case(s)"; exit 1 }
+    Write-Host 'All self-test cases passed.'
+    exit 0
+}
+
+if ($SelfTest) { Invoke-SelfTest }
+
 # --- Preflight: a missing prerequisite is "could not run" (exit 2), not a FAIL. ---
 if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first" }
 foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) {
@@ -307,13 +434,16 @@ $edgeExe = @(
     (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\Application\msedge.exe')
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if ($null -eq $edgeExe) { Stop-CouldNotRun 'msedge.exe not found' }
-if (-not (Test-Path -LiteralPath $appsPath)) { Stop-CouldNotRun "$appsPath does not exist" }
-# The wait can be long, so the checks of what it may overwrite come after it.
+# The wait can be long, so the checks of what the run may disturb come after it.
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Stop-CouldNotRun $lockReason }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
+# A MediaStation of the user's (or any instance holding the mutex) is never touched: it ends the run before anything starts.
+$mutexProbe = $null
+$mutexExists = [System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)
+if ($mutexExists) { $mutexProbe.Dispose() }
+$preflight = Get-PreflightReason -MutexExists $mutexExists -Processes @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'") -TempRoot $tmp
+if ($preflight) { Stop-CouldNotRun $preflight }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
-if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $machine = [ordered]@{ computer = $env:COMPUTERNAME; board = (Get-CimInstance Win32_BaseBoard).Product; model = (Get-CimInstance Win32_ComputerSystem).Model; mediaStation = $MediaStation }
@@ -325,9 +455,19 @@ $first = $null
 $second = $null
 $third = $null
 $fourth = $null
+$fifth = $null
+$sixth = $null
+$slowServer = $null
+$notBefore = [DateTimeOffset]::UtcNow
+$userConfigHashBefore = Get-FolderHash -Folder $userConfigDir
+$appExe = Join-Path $appDir (Split-Path -Leaf $MediaStation)
 try {
-    Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
-    Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
+    # The copy of the published app and its install.json (AD-17: beside the version folder), then the check's own config.
+    [void](New-Item -ItemType Directory -Path (Split-Path -Parent $appDir) -Force)
+    Copy-Item -LiteralPath (Split-Path -Parent $MediaStation) -Destination $appDir -Recurse -Force
+    [System.IO.File]::WriteAllText((Join-Path $tmp 'app\install.json'), (([ordered]@{ schemaVersion = 1; dataRoot = $dataRoot } | ConvertTo-Json -Compress)), $utf8)
+    Write-CheckConfig -DataRoot $dataRoot -Apps @($tile)
+    Note "data root $dataRoot, app copy $appDir"
     Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
     Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue
     Remove-TestProfile
@@ -657,21 +797,113 @@ try {
 
     $entries = @(Get-RunEntries -ProcessId $fourth.Id)
     Assert-Levels -Stage 'foreign adoption run' -Entries $entries
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; rootPid = $rootPid; launchesInAdoptingRun = $launchesInAdoptingRun; pageReloadedInAdoptingRun = $reloadsInAdoptingRun; pageNavigatedInAdoptingRun = $navigationsInAdoptingRun; adoptionReloads = $reloaded3.Count; adoptionNavigationsOnReload = $navigated3.Count; foreignBy = $foreignBy; foreignOrigin = $foreignOrigin; foreignNavigations = $navigated4.Count; foreignReloads = $reloaded4.Count; problems = @($problems) })
+    # 8. Ticket 11.5 (AD-14 "Okno adopcji", DW-191, DW-192, DW-216): the wait for `hello` after an adoption lasts as long as the page is slow, so OK, an arrow
+    # and Back after the shell is up land in it deterministically. The start page of the tile is a page of the check's own that answers after 8 s; while MediaStation
+    # is down the tool takes it to about:blank, so the adoption navigates it back and waits for the slow page's hello. Those keys must leave info entries only.
+    Note '=== 8. adoption window with a slow start page ==='
+    $previousRoot = $fourth
+    if ($null -ne $previousRoot -and -not $previousRoot.HasExited) {
+        [void]$previousRoot.CloseMainWindow()
+        if (-not $previousRoot.WaitForExit(8000)) { Stop-Process -Id $previousRoot.Id -Force -ErrorAction SilentlyContinue }
+    }
+    $fourth = $null
+    Remove-TestProfile
+    if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { throw "port $CdpPort is still listening after the step 7 browser was closed" }
+    $slowServer = Start-SlowPageServer -DelayMs 8000 -ScriptDir (Join-Path $tmp 'slow')
+    [void](Write-SlowPageDriver -AppDir $appDir -Service $SlowService -Port $slowServer.port)
+    Note ("slow page server on 127.0.0.1:{0} (pid {1}), delay 8000 ms" -f $slowServer.port, $slowServer.pid)
+    $profileDir = Join-Path $dataRoot "profiles\$SlowAppId"
+    $slowTile = [ordered]@{ type = 'web'; id = $SlowAppId; category = 'video'; title = 'BrowserHost slow check'; icon = 'netflix.png'; service = $SlowService; browser = 'edge'; cdpPort = $CdpPort }
+    Write-CheckConfig -DataRoot $dataRoot -Apps @($slowTile)
+
+    $fifth = Start-Run
+    Send-Ok -App $fifth
+    if (-not (Wait-Log -App $fifth -Msg 'appWindowAttached' -Seconds 30)) { throw 'step 8: no appWindowAttached within 30s' }
+    if (-not (Wait-Log -App $fifth -Msg 'pageHello' -Seconds $HelloSeconds)) { throw "step 8: no pageHello of the slow page within ${HelloSeconds}s" }
+    $slowRoot = [int](Get-RunEntries -ProcessId $fifth.Id -Msg 'appWindowAttached' | Select-Object -First 1).data.rootPid
+    Start-Sleep -Seconds 1
+    Note 'injected Home'
+    Send-Key -Vk 0x24 -Extended $true
+    Start-Sleep -Seconds 1
+    Stop-Process -Id $fifth.Id -Force
+    [void]$fifth.WaitForExit(10000)
+    $fifth = $null
+    Start-Sleep -Seconds 2
+    $slowRoots = Get-ProfileRoots
+    if ($slowRoots.Count -ne 1 -or $slowRoots[0] -ne $slowRoot) { throw "step 8: after the kill the profile roots are [$($slowRoots -join ',')], expected [$slowRoot]" }
+    Note 'tool CDP: location.href = about:blank'
+    [void](Invoke-PageEvaluate -Expression "setTimeout(()=>{location.href='about:blank'},0); 'sent'")
+    if (-not (Wait-For -Seconds 15 -Condition { try { (Get-PageUrl) -eq 'about:blank' } catch { $false } })) { throw 'step 8: the page did not go to about:blank within 15 s' }
+
+    $sixth = Start-Run
+    $keysAt = [ordered]@{}
+    Send-ShellTileKey -App $sixth -Vk 0x0D -Name 'OK (no lead-in)' -NoLeadIn
+    $keysAt['ok'] = [DateTimeOffset]::UtcNow.ToString('o')
+    Start-Sleep -Milliseconds 500
+    Note 'injected Right'
+    Send-Key -Vk 0x27 -Extended $true
+    $keysAt['right'] = [DateTimeOffset]::UtcNow.ToString('o')
+    Start-Sleep -Milliseconds 500
+    Note 'injected Back'
+    Send-Key -Vk 0x1B
+    $keysAt['back'] = [DateTimeOffset]::UtcNow.ToString('o')
+    if (-not (Wait-Log -App $sixth -Msg 'probeExisting' -Seconds 30)) { Problem 'sixth run: no probeExisting within 30s' }
+    if (-not (Wait-Log -App $sixth -Msg 'backTimeout' -Seconds 15)) { Problem 'sixth run: no backTimeout within 15s' }
+    if (-not (Wait-Log -App $sixth -Msg 'pageSessionReady' -Seconds 30)) { Problem 'sixth run: no pageSessionReady within 30s' }
+    Start-Sleep -Seconds 2
+    $entries = @(Get-RunEntries -ProcessId $sixth.Id)
+    $scored = Get-SlowAdoptionProblems -Entries $entries -RootPid $slowRoot -TileId $SlowAppId
+    foreach ($problem in @($scored.Problems)) { Problem "sixth run: $problem" }
+    $dropResults = @($entries | Where-Object { $_.msg -in @('pageActionDropped', 'pageBackDropped', 'pagePauseDropped', 'pagePrepareCloseDropped', 'pageOskDropped') } | ForEach-Object { [ordered]@{ msg = $_.msg; level = $_.level; result = $_.data.result; reason = $_.data.reason } })
+    Note ("OK branch {0}, backTimeout x{1}, *Dropped with adoptionPending x{2}" -f $scored.Branch, $scored.BackTimeouts, $scored.Dropped)
+    $slowWindow = [IntPtr]([int64](Get-RunEntries -ProcessId $sixth.Id -Msg 'appAdopted' | Select-Object -First 1).data.hwnd)
+    [void](Save-Evidence -Stage 'after-slow-adoption' -Window $slowWindow -Extra @{ rootPid = $slowRoot; keysAt = $keysAt; okBranch = $scored.Branch; backTimeouts = $scored.BackTimeouts; droppedWithAdoptionPending = $scored.Dropped; dropped = $dropResults })
+
+    # After the readiness: OK puts the page on top and an arrow reaches it.
+    $deliveredBefore = @(Get-RunEntries -ProcessId $sixth.Id -Msg 'pageActionDelivered').Count
+    Send-Ok -App $sixth
+    if (-not (Wait-For -Seconds 10 -Condition { (Get-Foreground).hwnd -eq $slowWindow.ToInt64() })) { Problem 'sixth run: the page window is not foreground after OK on the ready session' }
+    Start-Sleep -Seconds 1
+    Note 'injected Right'
+    Send-Key -Vk 0x27 -Extended $true
+    if (-not (Wait-For -Seconds 5 -Condition { @(Get-RunEntries -ProcessId $sixth.Id -Msg 'pageActionDelivered').Count -gt $deliveredBefore })) { Problem 'sixth run: no new pageActionDelivered within 5 s of the Right arrow' }
+    Start-Sleep -Seconds 1
+    Send-Key -Vk 0x24 -Extended $true
+    Stop-SlowPageServer -ServerPid $slowServer.pid
+    $slowServer = $null
+    Assert-Levels -Stage 'slow adoption run' -Entries @(Get-RunEntries -ProcessId $sixth.Id)
+
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; rootPid = $rootPid; launchesInAdoptingRun = $launchesInAdoptingRun; pageReloadedInAdoptingRun = $reloadsInAdoptingRun; pageNavigatedInAdoptingRun = $navigationsInAdoptingRun; adoptionReloads = $reloaded3.Count; adoptionNavigationsOnReload = $navigated3.Count; foreignBy = $foreignBy; foreignOrigin = $foreignOrigin; foreignNavigations = $navigated4.Count; foreignReloads = $reloaded4.Count; slowOkBranch = $scored.Branch; slowBackTimeouts = $scored.BackTimeouts; slowDroppedWithAdoptionPending = $scored.Dropped; problems = @($problems) })
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    foreach ($app in @($first, $second, $third, $fourth)) {
+    foreach ($app in @($first, $second, $third, $fourth, $fifth, $sixth)) {
         if ($null -ne $app -and -not $app.HasExited) {
             [void]$app.CloseMainWindow()
             if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
         }
     }
-    if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Get-Process -Name 'MediaStation' | Stop-Process -Force -ErrorAction SilentlyContinue }
+    if ($null -ne $slowServer) { Stop-SlowPageServer -ServerPid $slowServer.pid }
     try { Remove-TestProfile } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-    if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+    # Only what runs from under the check's folder (the app copy, its browser, the page server), never anything else.
+    if (-not (Stop-ProcessesUnder -Folder $tmp)) { $problems.Add("cleanup: processes under $tmp are still alive") }
+    # The log of the check's own data root is the run's log, kept in the evidence.
+    try {
+        $runLog = @(Get-ChildItem -LiteralPath $checkLogsDir -Filter 'mediastation-*.jsonl' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName, $utf8) })
+        [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
+        [System.IO.File]::WriteAllText((Join-Path $evidenceDir 'mediastation.jsonl'), $(if ($runLog.Count -gt 0) { ($runLog -join "`n") + "`n" } else { '' }), $utf8)
+    }
+    catch { $problems.Add('cleanup: the run log was not kept: ' + $_.Exception.Message) }
+    # The user's own data stayed untouched: its config is byte for byte the same and its log has no start of a process of the check.
+    try {
+        if ((Get-FolderHash -Folder $userConfigDir) -cne $userConfigHashBefore) { $problems.Add("the user's config folder changed during the run") }
+        foreach ($problem in (Get-UserLogStartProblems -LogsDir $userLogsDir -Since $notBefore -Pids @(Get-StartPids -LogsDir $checkLogsDir))) { $problems.Add($problem) }
+    }
+    catch { $problems.Add('cleanup: the isolation check failed: ' + $_.Exception.Message) }
+    if (@(Get-ProcessesUnder -Folder $tmp).Count -ne 0) { $problems.Add("a process under $tmp is still alive after the run") }
+    try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Note ("could not remove $tmp (" + $_.Exception.Message + ')') }
 }
 
 Write-Host ''

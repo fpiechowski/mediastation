@@ -37,7 +37,7 @@ public partial class BrowserHostTests
         // Stop hosta: ProcessExited i CommandCompleted; dokładnie jeden StartApp, potem nowy korzeń na pierwszym planie.
         Assert.Equal([new ProcessExited(AppId), new CommandCompleted(stop.CmdId)], h.Posted.Skip(3).Take(2));
         var start = Assert.Single(results.SelectMany(result => result.Commands).OfType<StartApp>());
-        Assert.Equal([new AppWindowAttached(AppId, 0x1235, 4243), new CommandCompleted(start.CmdId)], h.Posted.Skip(5));
+        Assert.Equal([new AppWindowAttached(AppId, 0x1235, 4243, Adopted: false), new CommandCompleted(start.CmdId)], h.Posted.Skip(5));
         Assert.Contains(results[2].Commands, command => command is ActivateWindow { Hwnd: 0x1235 });
         Assert.Equal(
             [
@@ -142,7 +142,7 @@ public partial class BrowserHostTests
         else
         {
             await pump.Feed(6);
-            Assert.Equal(new AppWindowAttached(AppId, 0x1235, 4243), h.Posted[5]);
+            Assert.Equal(new AppWindowAttached(AppId, 0x1235, 4243, Adopted: false), h.Posted[5]);
             h.Launcher.Processes[1].Exit(3);
             var results = await pump.Feed(8);
 
@@ -231,7 +231,7 @@ public partial class BrowserHostTests
             Assert.Equal(1, process.KillCalls);
         });
         Assert.False(h.Launcher.Processes[4].HasExited);
-        Assert.Equal(new AppWindowAttached(AppId, 0x1234 + 4, 4246), h.Posted[^2]);
+        Assert.Equal(new AppWindowAttached(AppId, 0x1234 + 4, 4246, Adopted: false), h.Posted[^2]);
         AppLifecycleState[] cycle = [AppLifecycleState.Stopping, AppLifecycleState.Starting, AppLifecycleState.Foreground];
         Assert.Equal(
             [
@@ -307,7 +307,7 @@ public partial class BrowserHostTests
         Assert.Equal(
             [
                 new ProcessExited(AppId), new CommandCompleted(stop.CmdId),
-                new AppWindowAttached(AppId, 0x1235, 4243), new CommandCompleted(start.CmdId),
+                new AppWindowAttached(AppId, 0x1235, 4243, Adopted: false), new CommandCompleted(start.CmdId),
             ],
             h.Posted.Skip(2));
         Assert.Equal(stop.CmdId, Convert.ToInt64((await h.WaitLog("exitAlreadyReported")).Data!["cmdId"]));
@@ -362,7 +362,7 @@ public partial class BrowserHostTests
         }
 
         var attached = Assert.Single(await pump.Feed(1));
-        Assert.Equal(new AppWindowAttached(AppId, 0x1234, 4242), h.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), h.Posted[0]);
         Assert.Collection(
             attached.Commands,
             command => Assert.Equal(4242, Assert.IsType<MuteProcessTree>(command).RootPid),
@@ -390,7 +390,7 @@ public partial class BrowserHostTests
         Assert.Equal(
             [
                 new ProcessExited(AppId), new CommandCompleted(stop.CmdId),
-                new AppWindowAttached(AppId, 0x1235, 4243), new CommandCompleted(restarted.CmdId),
+                new AppWindowAttached(AppId, 0x1235, 4243, Adopted: false), new CommandCompleted(restarted.CmdId),
             ],
             h.Posted.Skip(2));
         Assert.Contains(results[0].Commands, command => command is ForgetProcessTree { RootPid: 4242 });

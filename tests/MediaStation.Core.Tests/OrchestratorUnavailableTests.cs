@@ -92,7 +92,7 @@ public class OrchestratorUnavailableTests
 
         IOrchestratorMessage[] facts =
         [
-            new AppWindowAttached("moonlight-pc", 0x1A2B, 100),
+            new AppWindowAttached("moonlight-pc", 0x1A2B, 100, Adopted: false),
             new ProcessExited("moonlight-pc"),
             new CdpLost("moonlight-pc"),
             new CommandFailed(99, ErrorCode.Unexpected),

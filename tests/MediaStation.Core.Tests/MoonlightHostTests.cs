@@ -99,7 +99,7 @@ public class MoonlightHostTests
         rig.Port.Start(new StartApp(1, AppId));
         await rig.Settled(2);
 
-        Assert.Equal([new AppWindowAttached(AppId, 902, process.Id), new CommandCompleted(1)], rig.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 902, process.Id, Adopted: false), new CommandCompleted(1)], rig.Posted);
         var attached = Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
         Assert.Equal(MoonlightHost.Src, attached.Src);
         Assert.Equal(SdlClass, attached.Data!["class"]);
@@ -126,7 +126,7 @@ public class MoonlightHostTests
         await rig.AdvanceUntil(() => rig.Posted.Count >= 2);
         await rig.Settled(2);
 
-        Assert.Equal(new AppWindowAttached(AppId, 902, process.Id), rig.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, 902, process.Id, Adopted: false), rig.Posted[0]);
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public class MoonlightHostTests
         rig.Port.Start(new StartApp(1, AppId));
         await rig.Settled(2);
 
-        Assert.Equal([new AppWindowAttached(AppId, 904, process.Id), new CommandCompleted(1)], rig.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 904, process.Id, Adopted: false), new CommandCompleted(1)], rig.Posted);
     }
 
     [Fact]
@@ -304,7 +304,7 @@ public class MoonlightHostTests
 
         await rig.Settled(2);
 
-        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id), rig.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), rig.Posted[0]);
         Assert.Equal(new CommandCompleted(1), rig.Posted[1]);
         Assert.Equal(0, process.KillCalls);
         Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
@@ -1160,7 +1160,7 @@ public class MoonlightHostTests
         rig.Port.Probe(new ProbeExisting(5, AppId));
         await rig.Settled(3);
 
-        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id), rig.Posted[2]);
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), rig.Posted[2]);
         Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
     }
 
@@ -1253,7 +1253,7 @@ public class MoonlightHostTests
         rig.Port.Probe(ProbeCommand());
         await rig.Settled(1);
 
-        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid), rig.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), rig.Posted[0]);
         var attached = Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
         Assert.Equal(MoonlightHost.Src, attached.Src);
         Assert.Equal(true, attached.Data!["adopted"]);
@@ -1277,7 +1277,7 @@ public class MoonlightHostTests
         rig.Port.Probe(ProbeCommand());
         await rig.Settled(1);
 
-        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid), rig.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), rig.Posted[0]);
         Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
     }
 
@@ -1291,7 +1291,7 @@ public class MoonlightHostTests
         rig.Port.Probe(ProbeCommand());
         await rig.Settled(1);
 
-        Assert.Equal(new AppWindowAttached(AppId, LivePid + 101, LivePid + 100), rig.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 101, LivePid + 100, Adopted: true), rig.Posted[0]);
         var skipped = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped");
         Assert.Equal(LivePid, skipped.Data!["pid"]);
         Assert.Equal("noStreamWindow", skipped.Data["reason"]);
@@ -1308,7 +1308,7 @@ public class MoonlightHostTests
         rig.Port.Probe(ProbeCommand());
         await rig.Settled(1);
 
-        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid), rig.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), rig.Posted[0]);
     }
 
     [Fact]
@@ -1396,7 +1396,7 @@ public class MoonlightHostTests
         rig.Port.Probe(ProbeCommand());
         await rig.Settled(1);
 
-        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid), rig.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), rig.Posted[0]);
     }
 
     [Fact]
@@ -1423,7 +1423,7 @@ public class MoonlightHostTests
         rig.Port.Probe(ProbeCommand());
         await rig.Settled(1);
 
-        Assert.Equal(new AppWindowAttached(AppId, LivePid + 101, LivePid + 100), rig.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 101, LivePid + 100, Adopted: true), rig.Posted[0]);
         var skipped = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped");
         Assert.Equal(LivePid, skipped.Data!["pid"]);
         Assert.Equal("processGone", skipped.Data["reason"]);
@@ -1466,7 +1466,7 @@ public class MoonlightHostTests
         rig.Port.Start(new StartApp(1, AppId));
         await rig.Settled(2);
 
-        Assert.Equal([new AppWindowAttached(AppId, LivePid + 1, LivePid), new CommandCompleted(1)], rig.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), new CommandCompleted(1)], rig.Posted);
         Assert.Empty(rig.Starts);
         Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appLaunch");
         var attached = Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
@@ -1485,7 +1485,7 @@ public class MoonlightHostTests
         rig.Port.Start(new StartApp(2, AppId));
         await rig.Settled(3);
 
-        Assert.Equal([new AppWindowAttached(AppId, LivePid + 1, LivePid), new CommandCompleted(2)], rig.Posted.Skip(1));
+        Assert.Equal([new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), new CommandCompleted(2)], rig.Posted.Skip(1));
         Assert.Equal(1, rig.ProcessListings);
         Assert.Empty(rig.Starts);
     }
@@ -1504,7 +1504,7 @@ public class MoonlightHostTests
         rig.Port.Start(new StartApp(2, AppId));
         await rig.Settled(3);
 
-        Assert.Equal([new AppWindowAttached(AppId, started.Id + 1, started.Id), new CommandCompleted(2)], rig.Posted.Skip(1));
+        Assert.Equal([new AppWindowAttached(AppId, started.Id + 1, started.Id, Adopted: false), new CommandCompleted(2)], rig.Posted.Skip(1));
         Assert.Single(rig.Starts);
         Assert.True(client.HasExited);
         Assert.Equal(1, rig.ProcessListings);
@@ -1520,7 +1520,7 @@ public class MoonlightHostTests
 
         var started = await rig.StartAttached(1);
 
-        Assert.Equal(new AppWindowAttached(AppId, started.Id + 1, started.Id), rig.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, started.Id + 1, started.Id, Adopted: false), rig.Posted[0]);
         Assert.Single(rig.Starts);
         var skipped = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped");
         Assert.Equal(LivePid, skipped.Data!["pid"]);
@@ -1622,7 +1622,7 @@ public class MoonlightHostTests
         await rig.Settled(3);
 
         Assert.Equal(LogLevel.Error, Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSearchFailed").Level);
-        Assert.Equal([new AppWindowAttached(AppId, started.Id + 1, started.Id), new CommandCompleted(2)], rig.Posted.Skip(1));
+        Assert.Equal([new AppWindowAttached(AppId, started.Id + 1, started.Id, Adopted: false), new CommandCompleted(2)], rig.Posted.Skip(1));
         Assert.Single(rig.Starts);
         Assert.True(client.HasExited);
     }
@@ -1651,7 +1651,7 @@ public class MoonlightHostTests
             Assert.Empty(rig.Starts);
             Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appLaunch");
             Assert.Single(rig.Posted, m => m is CommandCompleted);
-            Assert.All(rig.Posted.OfType<AppWindowAttached>(), m => Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid), m));
+            Assert.All(rig.Posted.OfType<AppWindowAttached>(), m => Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), m));
 
             rig.Port.Stop(new StopApp(2, AppId));
             await rig.WaitLog("appStopped");

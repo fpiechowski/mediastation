@@ -35,6 +35,18 @@ public sealed partial class Orchestrator
             return OnWindowResultTimeout();
         }
 
+        if (_adoptionTimers.Remove(elapsed.TimerId, out var windowAppId))
+        {
+            // A window that was lowered earlier removed its correlation, so only a live flag gets here (DW-190).
+            if (!_appsById.TryGetValue(windowAppId, out var windowApp) || !windowApp.AdoptionPending)
+            {
+                return OrchestratorResult.None;
+            }
+
+            windowApp.AdoptionPending = false;
+            return OrchestratorResult.None with { AdoptionWindowExpired = new AdoptionWindowExpired(windowAppId) };
+        }
+
         if (OnPauseDeadline(elapsed.TimerId) is { } paused)
         {
             return paused;
@@ -113,6 +125,36 @@ public sealed partial class Orchestrator
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The one place that raises <c>AdoptionPending</c> (AD-14, "Okno adopcji"): only for a <c>web</c> app, and it schedules the fixed deadline
+    /// <c>cdpConnectTimeout + 3 × cdpReconnectTimeout</c> that commands in the window do not move (DW-190). <c>null</c> when the app is not <c>web</c>
+    /// or a deadline is already running.
+    /// </summary>
+    private ScheduleTimer? RaiseAdoptionWindow(AppState app)
+    {
+        if (app.Type != AppType.Web)
+        {
+            return null;
+        }
+
+        app.AdoptionPending = true;
+        if (FindTimeout(_adoptionTimers, app.AppId) is not null)
+        {
+            return null;
+        }
+
+        var timerId = ++_timerId;
+        _adoptionTimers.Add(timerId, app.AppId);
+        return new ScheduleTimer(NextCmdId(), timerId, AdoptionWindowTimerOwner, _time.GetUtcNow() + _adoptionWindow);
+    }
+
+    /// <summary>The one place that lowers <c>AdoptionPending</c> by a decision: the flag goes down and the deadline is cancelled in the same result; <c>null</c> when no deadline was running.</summary>
+    private CancelTimer? LowerAdoptionWindow(AppState app)
+    {
+        app.AdoptionPending = false;
+        return CancelTimeout(_adoptionTimers, app.AppId);
     }
 
     /// <summary>Timeout <c>Starting</c> aplikacji na <c>startingTimeout</c>.</summary>

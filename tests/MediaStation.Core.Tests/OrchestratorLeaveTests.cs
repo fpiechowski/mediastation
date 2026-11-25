@@ -114,7 +114,7 @@ public class OrchestratorLeaveTests
         var home = orchestrator.Handle(Home());
 
         Assert.Equal([typeof(MuteProcessTree), typeof(MinimizeWindow), typeof(ShowShell), typeof(SetInputRouting)], home.Commands.Select(command => command.GetType()));
-        Assert.Null(orchestrator.Handle(new AppWindowAttached("plex", 1, 2)).PauseResolved);
+        Assert.Null(orchestrator.Handle(new AppWindowAttached("plex", 1, 2, Adopted: false)).PauseResolved);
     }
 
     [Theory]
@@ -477,7 +477,7 @@ public class OrchestratorLeaveTests
     public void Adoption_cdp_lost_gives_the_rest_and_failed()
     {
         var (orchestrator, _) = Started();
-        var adopted = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid));
+        var adopted = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid, Adopted: false));
 
         var failed = orchestrator.Handle(new CdpLost("netflix"));
 
@@ -490,8 +490,8 @@ public class OrchestratorLeaveTests
     public void Two_adoptions_wait_on_their_own_deadlines_and_a_failure_ends_only_its_own()
     {
         var (orchestrator, _) = StartedWith(TwoWebAndMoonlight());
-        var first = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid));
-        var second = orchestrator.Handle(new AppWindowAttached("plex-web", 0x2B3C, 24));
+        var first = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid, Adopted: false));
+        var second = orchestrator.Handle(new AppWindowAttached("plex-web", 0x2B3C, 24, Adopted: false));
 
         var failed = orchestrator.Handle(new CdpLost("netflix"));
         Assert.DoesNotContain(failed.Commands, command => command is CancelTimer cancel && cancel.TimerId == DeadlineOf(second).TimerId);
@@ -506,8 +506,8 @@ public class OrchestratorLeaveTests
     public void Home_ends_every_waiting_adoption_in_apps_json_order()
     {
         var (orchestrator, _) = StartedWith(TwoWebAndMoonlight());
-        orchestrator.Handle(new AppWindowAttached("plex-web", 0x2B3C, 24));
-        orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid));
+        orchestrator.Handle(new AppWindowAttached("plex-web", 0x2B3C, 24, Adopted: false));
+        orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid, Adopted: false));
 
         var home = orchestrator.Handle(Home());
 
@@ -523,7 +523,7 @@ public class OrchestratorLeaveTests
 
         var launch = orchestrator.Handle(new LaunchApp("netflix"));
         var homeInStarting = orchestrator.Handle(Home());
-        var compensated = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid));
+        var compensated = orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid, Adopted: false));
         Assert.DoesNotContain(homeInStarting.Commands.Concat(compensated.Commands), command => command is SendPagePause);
         Assert.DoesNotContain(compensated.Commands, command => command is ScheduleTimer { Owner: "pause" });
         AssertTail(compensated.Commands);
@@ -531,7 +531,7 @@ public class OrchestratorLeaveTests
         var (timedOut, _) = Started();
         var timer = timedOut.Handle(new LaunchApp("netflix")).Commands.OfType<ScheduleTimer>().Single();
         timedOut.Handle(new TimerElapsed(timer.TimerId));
-        var late = timedOut.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid));
+        var late = timedOut.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid, Adopted: false));
         Assert.DoesNotContain(late.Commands, command => command is SendPagePause or ScheduleTimer);
 
         var (failing, _) = Started();

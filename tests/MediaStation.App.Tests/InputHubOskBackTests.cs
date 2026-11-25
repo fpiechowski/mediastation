@@ -289,7 +289,7 @@ public sealed class InputHubOskBackTests
         public void OpenKeyboard()
         {
             _orchestrator.Handle(new LaunchApp(Netflix));
-            _orchestrator.Handle(new AppWindowAttached(Netflix, NetflixHwnd, 4321));
+            _orchestrator.Handle(new AppWindowAttached(Netflix, NetflixHwnd, 4321, Adopted: false));
             Handle(new PageTextFocusReported(Netflix, true));
             Assert.Equal(InputMode.Osk, Routing.Current.Mode);
             Assert.Equal(OskTraceKind.Opened, Assert.Single(Traces).Kind);

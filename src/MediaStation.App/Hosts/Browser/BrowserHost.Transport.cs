@@ -242,16 +242,10 @@ internal sealed partial class BrowserHost
             {
                 _log.Info(Src, "pageOskDelivered", data);
             }
-            else if (ExpectedWhileAdoptionPending(command.AdoptionPending, result))
-            {
-                // The adopted page has not answered yet (AD-14): a missing hello has its own cdpLost on warn.
-                data["reason"] = PageDropReasons.AdoptionPending;
-                _log.Info(Src, "pageOskDropped", data);
-            }
             else
             {
-                data["reason"] = result;
-                _log.Warn(Src, "pageOskDropped", data);
+                // While the adoption waits for the page a missing page is expected (AD-14): a missing hello has its own cdpLost on warn.
+                LogDropped("pageOskDropped", data, result, command.AdoptionPending);
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -276,16 +270,10 @@ internal sealed partial class BrowserHost
             {
                 _log.Info(Src, "pageBackDelivered", data);
             }
-            else if (ExpectedWhileAdoptionPending(command.AdoptionPending, result))
-            {
-                // The adopted page has not answered yet (DW-189): a missing hello has its own cdpLost on warn.
-                data["reason"] = PageDropReasons.AdoptionPending;
-                _log.Info(Src, "pageBackDropped", data);
-            }
             else
             {
-                data["reason"] = result;
-                _log.Warn(Src, "pageBackDropped", data);
+                // The adopted page has not answered yet (DW-189): a missing hello has its own cdpLost on warn.
+                LogDropped("pageBackDropped", data, result, command.AdoptionPending);
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -310,18 +298,11 @@ internal sealed partial class BrowserHost
             {
                 _log.Info(Src, "pagePauseDelivered", data);
             }
-            else if (ExpectedWhileAdoptionPending(command.AdoptionPending, result))
-            {
-                // The adopted page has not answered yet (DW-189): a missing hello has its own cdpLost on warn.
-                data["reason"] = PageDropReasons.AdoptionPending;
-                _log.Info(Src, "pagePauseDropped", data);
-                _post(new PagePauseDropped(command.AppId, command.CmdId, PageDropReasons.AdoptionPending));
-            }
             else
             {
-                data["reason"] = result;
-                _log.Warn(Src, "pagePauseDropped", data);
-                _post(new PagePauseDropped(command.AppId, command.CmdId, result));
+                // The adopted page has not answered yet (DW-189): a missing hello has its own cdpLost on warn.
+                var reason = LogDropped("pagePauseDropped", data, result, command.AdoptionPending);
+                _post(new PagePauseDropped(command.AppId, command.CmdId, reason));
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -346,27 +327,14 @@ internal sealed partial class BrowserHost
             {
                 _log.Info(Src, "pagePrepareCloseDelivered", data);
             }
-            else if (command.AppFailed)
+            else
             {
                 // A close from Failed expects no live page session (AD-14): the failure already has its own entry when the page was lost
                 // (cdpLost or pageMessageRejected, both warn). processExited is an info entry of the host, and appStateChanged to failed
-                // is a warn entry too, since DW-175 (AD-14, "Wejście w Failed").
-                data["reason"] = result;
-                _log.Info(Src, "pagePrepareCloseDropped", data);
-                _post(new PagePrepareCloseDropped(command.AppId, command.CmdId, result));
-            }
-            else if (ExpectedWhileAdoptionPending(command.AdoptionPending, result))
-            {
-                // The adopted page has not answered yet (ticket 12.12): a missing hello has its own cdpLost on warn.
-                data["reason"] = PageDropReasons.AdoptionPending;
-                _log.Info(Src, "pagePrepareCloseDropped", data);
-                _post(new PagePrepareCloseDropped(command.AppId, command.CmdId, PageDropReasons.AdoptionPending));
-            }
-            else
-            {
-                data["reason"] = result;
-                _log.Warn(Src, "pagePrepareCloseDropped", data);
-                _post(new PagePrepareCloseDropped(command.AppId, command.CmdId, result));
+                // is a warn entry too, since DW-175 (AD-14, "Wejście w Failed"). A close from Failed carries no adoption flag, so its
+                // reason is the result. Otherwise the adopted page has not answered yet (ticket 12.12): a missing hello has its own cdpLost on warn.
+                var reason = LogDropped("pagePrepareCloseDropped", data, result, command.AdoptionPending && !command.AppFailed, info: command.AppFailed);
+                _post(new PagePrepareCloseDropped(command.AppId, command.CmdId, reason));
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -413,18 +381,30 @@ internal sealed partial class BrowserHost
     private static bool ExpectedWhileAdoptionPending(bool adoptionPending, string result) =>
         adoptionPending && PageNotReachedResults.Contains(result);
 
-    private void DropAction(SendPageAction command, string reason)
+    private void DropAction(SendPageAction command, string result) =>
+        LogDropped("pageActionDropped", ActionData(command), result, command.AdoptionPending);
+
+    /// <summary>
+    /// The one entry of an undelivered page command (DW-216): <c>result</c> is what the delivery really gave, and <c>reason</c> is
+    /// <c>adoptionPending</c> when the command's flag was up and the result is one of "page not reached", otherwise the result itself. The level
+    /// follows the reason: <c>info</c> for <c>adoptionPending</c> (and for <paramref name="info"/>, a close from <c>Failed</c>), <c>warn</c> otherwise.
+    /// The host takes the flag only from the command (AD-4). Returns the reason, which the <c>Page*Dropped</c> Events carry.
+    /// </summary>
+    private string LogDropped(string entry, Dictionary<string, object?> data, string result, bool adoptionPending, bool info = false)
     {
-        var data = ActionData(command);
-        if (ExpectedWhileAdoptionPending(command.AdoptionPending, reason))
+        var reason = ExpectedWhileAdoptionPending(adoptionPending, result) ? PageDropReasons.AdoptionPending : result;
+        data["result"] = result;
+        data["reason"] = reason;
+        if (info || reason == PageDropReasons.AdoptionPending)
         {
-            data["reason"] = PageDropReasons.AdoptionPending;
-            _log.Info(Src, "pageActionDropped", data);
-            return;
+            _log.Info(Src, entry, data);
+        }
+        else
+        {
+            _log.Warn(Src, entry, data);
         }
 
-        data["reason"] = reason;
-        _log.Warn(Src, "pageActionDropped", data);
+        return reason;
     }
 
     private static Dictionary<string, object?> ActionData(SendPageAction command) => new()

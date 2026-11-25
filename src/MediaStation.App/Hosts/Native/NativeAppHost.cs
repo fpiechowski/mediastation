@@ -22,7 +22,7 @@ namespace MediaStation.App.Hosts.Native;
 /// Work runs on background tasks, so the port methods do not block the Orchestrator loop, and no exception crosses the port (AD-4).
 /// <see cref="ProcessExited"/> is sent at most once per started or adopted process (DW-58, the rule shared with <c>MoonlightHost</c>): a Stop after an exit
 /// the watcher already reported logs <c>exitAlreadyReported</c> and sends only <see cref="CommandCompleted"/>. The <c>adopted</c> flag goes
-/// to the <c>appWindowAttached</c> log entry, because the fact record is DW-191's.
+/// to the <c>appWindowAttached</c> log entry and to <see cref="AppWindowAttached.Adopted"/> (a start by this instance is <c>false</c>, a found process <c>true</c>).
 /// </summary>
 internal sealed class NativeAppHost : IAppHostPort
 {
@@ -242,7 +242,7 @@ internal sealed class NativeAppHost : IAppHostPort
                 // Own session: either still starting (Process not set yet, and Start reports the window itself) or alive.
                 if (session.Process is { } own && !own.HasExited && FindWindow(own.Id) is { } ownWindow)
                 {
-                    _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id));
+                    _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id, Adopted: session.Adopted));
                 }
 
                 return;
@@ -263,7 +263,7 @@ internal sealed class NativeAppHost : IAppHostPort
                     continue;
                 }
 
-                var adopted = new Session { Process = process, Hwnd = window.Hwnd };
+                var adopted = new Session { Process = process, Hwnd = window.Hwnd, Adopted = true };
                 lock (_gate)
                 {
                     if (_sessions.ContainsKey(command.AppId))
@@ -277,7 +277,7 @@ internal sealed class NativeAppHost : IAppHostPort
                 }
 
                 LogAttached(command.AppId, window, pid, adopted: true);
-                _post(new AppWindowAttached(command.AppId, window.Hwnd, pid));
+                _post(new AppWindowAttached(command.AppId, window.Hwnd, pid, Adopted: true));
                 WatchExit(command.AppId, adopted, process);
                 return;
             }
@@ -403,7 +403,7 @@ internal sealed class NativeAppHost : IAppHostPort
 
             session.Hwnd = window.Hwnd;
             LogAttached(app.Id, window, started.Id, adopted: false);
-            _post(new AppWindowAttached(app.Id, window.Hwnd, started.Id));
+            _post(new AppWindowAttached(app.Id, window.Hwnd, started.Id, Adopted: false));
             _post(new CommandCompleted(command.CmdId));
 
             WatchExit(app.Id, session, started);
@@ -534,6 +534,9 @@ internal sealed class NativeAppHost : IAppHostPort
     private sealed class Session
     {
         public volatile IHostProcess? Process;
+
+        /// <summary>The process was found alive by a probe, not started by this instance: the repeated fact of this session says so (<see cref="AppWindowAttached.Adopted"/>).</summary>
+        public bool Adopted;
 
         /// <summary>Handle of the attached window for the graceful close; 0 while the window is not found yet.</summary>
         public long Hwnd;

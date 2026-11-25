@@ -137,6 +137,7 @@ internal sealed partial class BrowserHost
                                         ["trigger"] = trigger,
                                         ["origin"] = reconnected.Origin,
                                     });
+                                    session.CloseAdoptionQuestion();
                                     await NavigateForeignDocumentAsync(session, reconnected.Cdp, manifest.StartUrl).ConfigureAwait(false);
                                     break;
                                 case ReconnectDocument.Replaced:
@@ -145,7 +146,13 @@ internal sealed partial class BrowserHost
                                         ["appId"] = session.AppId,
                                         ["trigger"] = trigger,
                                     });
+                                    session.CloseAdoptionQuestion();
                                     await ReloadReplacedDocumentAsync(session, reconnected.Cdp, trigger).ConfigureAwait(false);
+                                    break;
+                                case ReconnectDocument.Same when session.AdoptionQuestionOpen:
+                                    // The adoption question never got its answer on the earlier channel (DW-137): the document may still lack the
+                                    // page runtime, so the new channel asks it again instead of reporting a ready session. Fire-and-forget as at the adoption.
+                                    _ = ProbeAdoptedDocumentAsync(session, reconnected.Cdp);
                                     break;
                                 default:
                                     ReportSessionReady(session);

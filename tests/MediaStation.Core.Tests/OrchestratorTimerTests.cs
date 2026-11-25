@@ -34,7 +34,7 @@ public class OrchestratorTimerTests
         var time = new FakeTimeProvider(T0);
         var (orchestrator, _) = Started(time);
         orchestrator.Handle(new LaunchApp("netflix"));
-        orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         time.Advance(TimeSpan.FromSeconds(30));
 
         var result = orchestrator.Handle(new TimerElapsed(1));

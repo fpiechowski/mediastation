@@ -131,7 +131,7 @@ internal sealed partial class BrowserHost
                 ["class"] = window.ClassName,
                 ["rootPid"] = process.Id,
             });
-            _post(new AppWindowAttached(app.Id, window.Hwnd, process.Id));
+            _post(new AppWindowAttached(app.Id, window.Hwnd, process.Id, Adopted: false));
             WatchExit(session, process);
 
             await ConnectCdpAsync(command, app, manifest, initScript, session, cdpToken.Token).ConfigureAwait(false);

@@ -144,7 +144,7 @@ public class OrchestratorStopTests
         Assert.Equal(stopping.Rev + 1, snapshot.Rev);
         Assert.Equal(AppLifecycleState.Starting, StateOf(snapshot, "netflix"));
 
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x99, 7));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x99, 7, Adopted: false));
         Assert.Collection(
             attached.Commands,
             command => Assert.Equal(new ActivateWindow(29, 0x99), command),
@@ -201,7 +201,7 @@ public class OrchestratorStopTests
         var starting = Assert.IsType<ShellSnapshot>(stopped.Snapshot);
         Assert.Equal(AppLifecycleState.Starting, StateOf(starting, "netflix"));
 
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         Assert.Collection(
             attached.Commands,

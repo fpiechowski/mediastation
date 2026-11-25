@@ -456,7 +456,7 @@ public class OrchestratorPlaybackTests
         Assert.Equal(AppLifecycleState.Starting, Netflix(fact).State);
         Assert.Equal(X, Netflix(fact).ContentTitle);
 
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         Assert.Equal(AppLifecycleState.Foreground, Netflix(attached).State);
         Assert.Equal(X, Netflix(attached).ContentTitle);
@@ -467,7 +467,7 @@ public class OrchestratorPlaybackTests
     {
         var (orchestrator, _) = Started();
 
-        var adopted = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var adopted = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         Assert.Equal(AppLifecycleState.Background, Netflix(adopted).State);
         Assert.Null(Netflix(adopted).ContentTitle);

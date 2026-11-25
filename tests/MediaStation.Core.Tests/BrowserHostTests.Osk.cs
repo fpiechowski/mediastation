@@ -75,7 +75,8 @@ public partial class BrowserHostTests
         Assert.Equal(level, dropped.Level.ToString());
         Assert.Equal(reason, DropReason(dropped));
         Assert.Equal(AppId, dropped.Data!["appId"]);
-        Assert.Equal(4, dropped.Data.Count);
+        Assert.Equal(5, dropped.Data.Count);
+        Assert.Equal(result, dropped.Data["result"]);
         await Task.Delay(50, Ct);
         Assert.Equal(posted, h.Posted.Count);
     }

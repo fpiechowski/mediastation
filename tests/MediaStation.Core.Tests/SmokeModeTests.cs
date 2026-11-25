@@ -456,7 +456,7 @@ internal sealed class SmokeTestPage(Action<IOrchestratorMessage> post, string se
     {
         Interlocked.Increment(ref _starts);
         _commands.Enqueue(command);
-        post(new AppWindowAttached(command.AppId, Hwnd, 4242));
+        post(new AppWindowAttached(command.AppId, Hwnd, 4242, Adopted: false));
         post(new PageHelloAccepted(command.AppId, new PageHello(service, "0.0.0", webdriver)));
         post(new CommandCompleted(command.CmdId));
         Show(command.AppId, PageScreenName.Profiles);

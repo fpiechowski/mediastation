@@ -151,7 +151,7 @@ public class OrchestratorTextFocusTests
         var orchestrator = In("starting");
         orchestrator.Handle(Reported());
 
-        var attached = orchestrator.Handle(new AppWindowAttached(Netflix, 0x1A2B, 4321));
+        var attached = orchestrator.Handle(new AppWindowAttached(Netflix, 0x1A2B, 4321, Adopted: false));
 
         Assert.Equal(AppLifecycleState.Foreground, StateOf(attached.Snapshot!, Netflix));
         Assert.True(orchestrator.HasTextFocus(Netflix));
@@ -362,7 +362,7 @@ public class OrchestratorTextFocusTests
         var orchestrator = new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0), new FakeLookup());
         orchestrator.Handle(new OrchestratorStarted());
         orchestrator.Handle(new LaunchApp(Netflix));
-        var attached = orchestrator.Handle(new AppWindowAttached(Netflix, 0x1A2B, 4321));
+        var attached = orchestrator.Handle(new AppWindowAttached(Netflix, 0x1A2B, 4321, Adopted: false));
         foreach (var window in attached.Commands.OfType<WindowCommand>())
         {
             orchestrator.Handle(new CommandCompleted(window.CmdId));

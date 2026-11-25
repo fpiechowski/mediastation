@@ -100,7 +100,7 @@ public class OrchestratorOskPageTests
     public void Show_after_adoption_before_the_session_is_ready_carries_adoption_pending()
     {
         var (orchestrator, _) = Started();
-        orchestrator.Handle(new AppWindowAttached(Netflix, 0x1A2B, 4321));
+        orchestrator.Handle(new AppWindowAttached(Netflix, 0x1A2B, 4321, Adopted: true));
         var launch = orchestrator.Handle(new LaunchApp(Netflix));
         foreach (var window in launch.Commands.OfType<WindowCommand>())
         {

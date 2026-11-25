@@ -199,7 +199,7 @@ public class OrchestratorStartupTests
             new FocusRequest(FocusRequest.DefaultTarget, 2),
             Assert.IsType<ShellSnapshot>(resumed.Snapshot).FocusRequest);
 
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         Assert.Collection(
             attached.Commands,

@@ -57,7 +57,7 @@ public class OrchestratorOskClosingTests
         var orchestrator = new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0), new FakeLookup());
         orchestrator.Handle(new OrchestratorStarted());
         orchestrator.Handle(new LaunchApp(Netflix));
-        CompleteWindowCommands(orchestrator, orchestrator.Handle(new AppWindowAttached(Netflix, NetflixHwnd, NetflixPid)));
+        CompleteWindowCommands(orchestrator, orchestrator.Handle(new AppWindowAttached(Netflix, NetflixHwnd, NetflixPid, Adopted: false)));
         orchestrator.Handle(Focus());
         return orchestrator;
     }
@@ -304,7 +304,7 @@ public class OrchestratorOskClosingTests
     public void The_new_document_after_an_adoption_gets_osk_with_the_adoption_flag_lifted()
     {
         var (orchestrator, _) = Started();
-        orchestrator.Handle(new AppWindowAttached(Netflix, NetflixHwnd, NetflixPid));
+        orchestrator.Handle(new AppWindowAttached(Netflix, NetflixHwnd, NetflixPid, Adopted: true));
         var launch = orchestrator.Handle(new LaunchApp(Netflix));
         CompleteWindowCommands(orchestrator, launch);
         var opened = orchestrator.Handle(Focus());
@@ -366,10 +366,10 @@ public class OrchestratorOskClosingTests
         var orchestrator = new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0), new FakeLookup());
         orchestrator.Handle(new OrchestratorStarted());
         orchestrator.Handle(new LaunchApp(Plex));
-        CompleteWindowCommands(orchestrator, orchestrator.Handle(new AppWindowAttached(Plex, PlexHwnd, PlexPid)));
+        CompleteWindowCommands(orchestrator, orchestrator.Handle(new AppWindowAttached(Plex, PlexHwnd, PlexPid, Adopted: false)));
         CompleteWindowCommands(orchestrator, orchestrator.Handle(Act(ActionKind.Home)));
         orchestrator.Handle(new LaunchApp(Netflix));
-        CompleteWindowCommands(orchestrator, orchestrator.Handle(new AppWindowAttached(Netflix, NetflixHwnd, NetflixPid)));
+        CompleteWindowCommands(orchestrator, orchestrator.Handle(new AppWindowAttached(Netflix, NetflixHwnd, NetflixPid, Adopted: false)));
         orchestrator.Handle(Focus());
 
         var settled = Settle(orchestrator, PlexHwnd, PlexPid);

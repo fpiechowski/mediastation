@@ -34,7 +34,7 @@ namespace MediaStation.App.Hosts.Moonlight;
 /// (AD-14, AD-15). Work runs on background tasks, so the port methods do not block the Orchestrator loop, and no exception crosses the port (AD-4).
 /// <see cref="ProcessExited"/> is sent at most once per started process (DW-58, the rule of <c>NativeAppHost</c>): a Stop after an exit the watcher
 /// already reported logs <c>exitAlreadyReported</c> and sends only <see cref="CommandCompleted"/>. The <c>adopted</c> flag goes to the
-/// <c>appWindowAttached</c> log entry, because the fact record is DW-191's.
+/// <c>appWindowAttached</c> log entry and to <see cref="AppWindowAttached.Adopted"/> (a start by this instance is <c>false</c>, a taken-over client <c>true</c>).
 /// A start that cannot succeed ends in <see cref="CommandFailed"/> with <see cref="ErrorCode.ClientNotFound"/> (no client file) or
 /// <see cref="ErrorCode.WindowNotFound"/> (no stream window within the window timeout, which stays below the <c>Starting</c> deadline); the host
 /// logs the diagnostics as <c>moonlightStartFailed</c> at info, and the Orchestrator loop's <c>commandFailed</c> is the one warning of the attempt (ticket 10.4).
@@ -301,7 +301,7 @@ internal sealed class MoonlightHost : IAppHostPort
                 // Own session: either still starting (Process not set yet, and Start reports the window itself) or alive.
                 if (session.Process is { } own && !own.HasExited && FindWindow(own.Id) is { } ownWindow)
                 {
-                    _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id));
+                    _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id, Adopted: session.Adopted));
                 }
 
                 return;
@@ -319,7 +319,7 @@ internal sealed class MoonlightHost : IAppHostPort
                 app,
                 exe,
                 "probe",
-                (window, pid) => _post(new AppWindowAttached(command.AppId, window.Hwnd, pid)));
+                (window, pid) => _post(new AppWindowAttached(command.AppId, window.Hwnd, pid, Adopted: true)));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -455,7 +455,7 @@ internal sealed class MoonlightHost : IAppHostPort
 
             session.Hwnd = window.Hwnd;
             LogAttached(app.Id, window, started.Id, adopted: false);
-            _post(new AppWindowAttached(app.Id, window.Hwnd, started.Id));
+            _post(new AppWindowAttached(app.Id, window.Hwnd, started.Id, Adopted: false));
             _post(new CommandCompleted(command.CmdId));
 
             WatchExit(app.Id, session, started);
@@ -573,7 +573,7 @@ internal sealed class MoonlightHost : IAppHostPort
                 "start",
                 (window, pid) =>
                 {
-                    _post(new AppWindowAttached(app.Id, window.Hwnd, pid));
+                    _post(new AppWindowAttached(app.Id, window.Hwnd, pid, Adopted: true));
                     _post(new CommandCompleted(command.CmdId));
                 }))
             {
@@ -615,7 +615,7 @@ internal sealed class MoonlightHost : IAppHostPort
 
         session.Hwnd = window.Hwnd;
         LogAttached(app.Id, window, process.Id, adopted: true);
-        _post(new AppWindowAttached(app.Id, window.Hwnd, process.Id));
+        _post(new AppWindowAttached(app.Id, window.Hwnd, process.Id, Adopted: true));
         _post(new CommandCompleted(command.CmdId));
         return true;
     }

@@ -401,7 +401,7 @@ public partial class BrowserHostTests
             Assert.Equal(2, entry.Data["v"]);
         });
         Assert.Equal(
-            [new AppWindowAttached(AppId, 0x1234, 4242), new CommandCompleted(7), new PageVersionRejected(AppId, 2)],
+            [new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandCompleted(7), new PageVersionRejected(AppId, 2)],
             h.Posted);
     }
 

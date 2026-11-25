@@ -88,7 +88,7 @@ public partial class BrowserHostTests
 
     private static void AssertSetupFailed(Harness h)
     {
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242), new CommandFailed(7, ErrorCode.CdpUnavailable)], h.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandFailed(7, ErrorCode.CdpUnavailable)], h.Posted);
         var warn = h.Log.Entries.Single(e => e.Msg == "cdpUnavailable");
         Assert.Equal(LogLevel.Warn, warn.Level);
         Assert.Equal("setupFailed", warn.Data!["reason"]);
@@ -127,7 +127,7 @@ public partial class BrowserHostTests
     private static string NavigatedTo(string loaderId) =>
         """{"method":"Page.frameNavigated","params":{"frame":{"id":"main","loaderId":"LOADER","url":"https://www.netflix.com/browse"}}}""".Replace("LOADER", loaderId, StringComparison.Ordinal);
 
-    private static readonly AppWindowAttached OrphanAttached = new(AppId, Harness.OrphanHwnd, Harness.OrphanPid);
+    private static readonly AppWindowAttached OrphanAttached = new(AppId, Harness.OrphanHwnd, Harness.OrphanPid, Adopted: true);
 
     /// <summary>
     /// Sonda z osieroconym korzeniem (profil i port aplikacji, okno); czeka na wpis końca sondy, a po udanym CDP także na

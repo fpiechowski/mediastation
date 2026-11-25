@@ -21,7 +21,7 @@ public class OrchestratorMoonlightAdoptionTests
     private static (CoreOrchestrator Orchestrator, ShellSnapshot Adopted, OrchestratorResult Result) Adopted()
     {
         var (orchestrator, _) = StartedWith(WebAndMoonlight());
-        var result = orchestrator.Handle(new AppWindowAttached(Moonlight, StreamHwnd, StreamRootPid));
+        var result = orchestrator.Handle(new AppWindowAttached(Moonlight, StreamHwnd, StreamRootPid, Adopted: false));
         return (orchestrator, Assert.IsType<ShellSnapshot>(result.Snapshot), result);
     }
 
@@ -102,7 +102,7 @@ public class OrchestratorMoonlightAdoptionTests
         Assert.Equal(Moonlight, startApp.AppId);
         Assert.Equal(AppLifecycleState.Starting, StateOf(Assert.IsType<ShellSnapshot>(start.Snapshot), Moonlight));
 
-        var attached = orchestrator.Handle(new AppWindowAttached(Moonlight, StreamHwnd, StreamRootPid));
+        var attached = orchestrator.Handle(new AppWindowAttached(Moonlight, StreamHwnd, StreamRootPid, Adopted: false));
 
         Assert.Contains(attached.Commands, command => command is ActivateWindow activate && activate.Hwnd == StreamHwnd);
         Assert.Contains(attached.Commands, command => command is UnmuteProcessTree unmute && unmute.RootPid == StreamRootPid);

@@ -103,7 +103,7 @@ public class OrchestratorStaleMuteTests
     {
         var time = new FakeTimeProvider(T0);
         var (orchestrator, _) = Started(time);
-        var adopted = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var adopted = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         var pauseTimer = adopted.Commands.OfType<ScheduleTimer>().Single(timer => timer.Owner == "pause");
 
         time.Advance(TimeSpan.FromSeconds(10));
@@ -132,7 +132,7 @@ public class OrchestratorStaleMuteTests
     {
         var time = new FakeTimeProvider(T0);
         var (orchestrator, _) = Started(time);
-        orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         time.Advance(TimeSpan.FromSeconds(59));
         Assert.Equal(CheckAt(T0.AddSeconds(60)), Assert.Single(orchestrator.Handle(new TimerElapsed(TimerId)).Commands));
 
@@ -148,7 +148,7 @@ public class OrchestratorStaleMuteTests
         var time = new FakeTimeProvider(T0);
         var orchestrator = new CoreOrchestrator(WebAndMoonlight(), time);
         orchestrator.Handle(new OrchestratorStarted());
-        orchestrator.Handle(new AppWindowAttached("moonlight-pc", 0x3C4D, 5555));
+        orchestrator.Handle(new AppWindowAttached("moonlight-pc", 0x3C4D, 5555, Adopted: false));
         time.Advance(TimeSpan.FromSeconds(10));
 
         var result = orchestrator.Handle(new TimerElapsed(TimerId));

@@ -52,7 +52,7 @@ internal sealed partial class BrowserHost
             ["appId"] = app.Id,
             ["rootPid"] = process.Id,
         });
-        _post(new AppWindowAttached(app.Id, session.Hwnd, process.Id));
+        _post(new AppWindowAttached(app.Id, session.Hwnd, process.Id, Adopted: true));
         _post(new CommandCompleted(command.CmdId));
         return true;
     }
@@ -134,7 +134,7 @@ internal sealed partial class BrowserHost
                 ["hwnd"] = window.Hwnd,
                 ["class"] = window.ClassName,
             });
-            _post(new AppWindowAttached(app.Id, window.Hwnd, process.Id));
+            _post(new AppWindowAttached(app.Id, window.Hwnd, process.Id, Adopted: true));
             WatchExit(session, process);
 
             await AdoptCdpAsync(app, session, rootLine).ConfigureAwait(false);
@@ -300,6 +300,8 @@ internal sealed partial class BrowserHost
         }
 
         // Fire-and-forget: Start, akcje, reconnect i Stop nie czekają na wątek strony, a host nie ma własnego terminu (AD-10).
+        // The question stays open on the session until it is settled, so a Renew or a drop in between carries it to the next channel (DW-137).
+        session.OpenAdoptionQuestion();
         _ = ProbeAdoptedDocumentAsync(session, cdp);
     }
 
@@ -308,15 +310,11 @@ internal sealed partial class BrowserHost
     /// <c>noRuntime</c> (dokument załadowany w przerwie MediaStation, bez skryptu) daje jeden <c>Page.reload</c> z
     /// <c>trigger: adoption</c>, a gotowość przychodzi dopiero z <c>hello</c>; spóźniony <c>null</c> po nawigacji głównej ramki
     /// albo przyjętym <c>hello</c> (<c>lateNull</c>) i każdy inny wynik dają <see cref="PageSessionReady"/> bez reloadu.
-    /// Kanał podmieniony albo zamykany w chwili odpowiedzi nie ma skutku: rozstrzyga reconnect albo Stop. Jeden wpis
+    /// Kanał zamykany w chwili odpowiedzi nie ma skutku (Stop, <c>{noChannel, ready}</c>). The question is open from the send to the answer on the
+    /// current channel, an accepted <c>hello</c> or a Stop, and it survives a change of channel (DW-137): an answer from a replaced channel is
+    /// <c>{noChannel, carried}</c> on <c>info</c> and has no effect, and the reconnect or Renew that finds the same document asks the question again on the
+    /// new channel (<see cref="ReconnectAsync"/>), where a <c>null</c> gives the one reload of the adoption. Jeden wpis
     /// <c>adoptionProbed</c> na wynik; zadanie nie kończy się wyjątkiem, bo nikt go nie obserwuje.
-    /// <para>
-    /// Known limit (DW-137, left open by sweep 8.11): a Renew or a CDP drop while this question is still pending on a document without the page runtime
-    /// leaves that document unreloaded. The answer on the renewed channel is <c>noChannel</c>, which is ready without a reload, and the reconnect
-    /// (<see cref="Session.CheckDocument"/>) reports the same document. A fix needs a session state that carries the unanswered question to the next
-    /// channel, which AD-10 does not describe, so it is a behaviour change and not a cleanup. The test
-    /// <c>AdoptionProbe_answer_on_a_renewed_channel_is_no_channel_without_a_reload_and_the_reconnect_reports_ready</c> pins today's behaviour.
-    /// </para>
     /// </summary>
     private async Task ProbeAdoptedDocumentAsync(Session session, CdpSession cdp)
     {
@@ -329,11 +327,16 @@ internal sealed partial class BrowserHost
 
             if (result != "noRuntime")
             {
-                if (!session.IsCurrent(cdp))
+                switch (session.SettleAdoptionAnswer(cdp, channelGone: result == "sendFailed" && cdp.Closed.IsCompleted))
                 {
-                    // Bez reloadu i bez gotowości: reconnect wysyła własne PageSessionReady, a po Stopie nic nie idzie.
-                    LogAdoptionProbed(session, "noChannel", "ready");
-                    return;
+                    case AdoptionNullDecision.Stopped:
+                        // After a Stop nothing goes: neither a reload nor a readiness.
+                        LogAdoptionProbed(session, "noChannel", "ready");
+                        return;
+                    case AdoptionNullDecision.Carried:
+                        // Another channel is current and the question is still open: the reconnect asks it again, so this answer has no effect.
+                        LogAdoptionProbed(session, "noChannel", "carried");
+                        return;
                 }
 
                 LogAdoptionProbed(session, result, "ready");
@@ -344,8 +347,11 @@ internal sealed partial class BrowserHost
             // `null` rozstrzyga jedna decyzja sesji pod jej zamkiem: kanał, dowód dokumentu ze skryptem i jedyny reload naraz.
             switch (session.DecideAdoptionNull(cdp))
             {
-                case AdoptionNullDecision.NotCurrent:
+                case AdoptionNullDecision.Stopped:
                     LogAdoptionProbed(session, "noChannel", "ready");
+                    break;
+                case AdoptionNullDecision.Carried:
+                    LogAdoptionProbed(session, "noChannel", "carried");
                     break;
                 case AdoptionNullDecision.Reload:
                     LogAdoptionProbed(session, result, "reload");
@@ -364,7 +370,8 @@ internal sealed partial class BrowserHost
     }
 
     /// <summary>
-    /// Wpis wyniku pytania adopcji: <c>Info</c> dla wyników AD-7 i <c>noRuntime</c>, <c>Warn</c> dla braku dowodu. A
+    /// Wpis wyniku pytania adopcji: <c>Info</c> dla wyników AD-7 i <c>noRuntime</c> oraz dla odpowiedzi przeniesionej na następny kanał
+    /// (<c>action: carried</c>, DW-137), <c>Warn</c> dla braku dowodu. A
     /// document outside the app is <c>{foreign, navigate, origin}</c> on <c>Info</c>, with the origin and never a path.
     /// </summary>
     private void LogAdoptionProbed(Session session, string result, string action, string? origin = null)
@@ -380,7 +387,7 @@ internal sealed partial class BrowserHost
             data["origin"] = origin;
         }
 
-        if (result is "noRuntime" or "foreign" || DeliverResults.Contains(result))
+        if (result is "noRuntime" or "foreign" || DeliverResults.Contains(result) || action == "carried")
         {
             _log.Info(Src, "adoptionProbed", data);
         }

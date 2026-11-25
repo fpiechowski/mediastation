@@ -42,6 +42,9 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
     /// <summary>How Back was applied to a <c>moonlight</c> or <c>native</c> app by its <c>back</c> policy (<c>backPolicyApplied</c> in the log), or <c>null</c>. A trace, not a Core contract.</summary>
     public BackApplied? BackApplied { get; init; }
 
+    /// <summary>The adoption window of an app ran out with the flag still up (<c>adoptionWindowExpired</c> in the log, a warning) or <c>null</c> (DW-190).</summary>
+    public AdoptionWindowExpired? AdoptionWindowExpired { get; init; }
+
     /// <summary>Jak skończyło się czekanie na wynik <c>pause</c> strony (<c>pauseResolved</c> w logu) albo <c>null</c>.</summary>
     public PauseResolved? PauseResolved { get; init; }
 
@@ -58,8 +61,15 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
 /// <summary>Przełączenie z zewnątrz (AD-5, AD-15): właściciel okna na wierzchu, <c>appId</c> (tylko dla <c>app</c>) i nowy <c>transitionId</c>.</summary>
 public sealed record ForegroundSwitch(ForegroundOwner Owner, string? AppId, long TransitionId);
 
-/// <summary>Rozstrzygnięcie Back (AD-7): aplikacja, <c>cmdId</c> z <see cref="SendPageBack"/> albo z odpowiedzi strony i wynik.</summary>
-public sealed record BackResolved(string AppId, long CmdId, BackOutcome Outcome);
+/// <summary>
+/// Rozstrzygnięcie Back (AD-7): aplikacja, <c>cmdId</c> z <see cref="SendPageBack"/> albo z odpowiedzi strony i wynik. <see cref="Reason"/> is
+/// <see cref="PageDropReasons.AdoptionPending"/> when the deadline ran out for a Back sent while the adoption waited for the page (the page was expected not
+/// to answer, AD-14), otherwise <c>null</c>.
+/// </summary>
+public sealed record BackResolved(string AppId, long CmdId, BackOutcome Outcome, string? Reason = null);
+
+/// <summary>The adoption window of <see cref="AppId"/> expired with <c>AdoptionPending</c> still raised: the flag is down and the loop logs a warning (AD-14, DW-190).</summary>
+public sealed record AdoptionWindowExpired(string AppId);
 
 /// <summary>Back applied by the <c>back</c> policy of a <c>moonlight</c>/<c>native</c> entry (AD-8): the app, the policy, and the <c>cmdId</c> of the <see cref="SendKey"/> for <c>key:&lt;name&gt;</c> (<c>null</c> for <c>home</c>).</summary>
 public sealed record BackApplied(string AppId, BackAction Policy, long? CmdId);
@@ -132,6 +142,11 @@ public sealed partial class Orchestrator
     private readonly TimeProvider _time;
     private readonly TimeSpan _startingTimeout;
     private readonly TimeSpan _stoppingTimeout;
+
+    // The adoption window (AD-14, DW-190): one fixed deadline per raised `AdoptionPending`, `cdpConnectTimeout + 3 × cdpReconnectTimeout`.
+    private readonly TimeSpan _adoptionWindow;
+    private readonly Dictionary<long, string> _adoptionTimers = [];
+    private const string AdoptionWindowTimerOwner = "adoptionWindow";
     private long _rev;
     private long _focusSeq;
     private long _cmdId;
@@ -184,6 +199,7 @@ public sealed partial class Orchestrator
         _pauseConfirm = TimeSpan.FromMilliseconds(config.Settings.PauseConfirmMs);
         _startingTimeout = TimeSpan.FromSeconds(config.Settings.StartingTimeout);
         _stoppingTimeout = TimeSpan.FromSeconds(config.Settings.StoppingTimeout);
+        _adoptionWindow = TimeSpan.FromSeconds(config.Settings.CdpConnectTimeout + (3 * config.Settings.CdpReconnectTimeout));
         _apps = new List<AppState>(config.Apps.Apps.Count);
         _appsById = new Dictionary<string, AppState>(config.Apps.Apps.Count, StringComparer.Ordinal);
         foreach (var app in config.Apps.Apps)
@@ -404,8 +420,9 @@ public sealed partial class Orchestrator
         /// not answer yet (the wait for <c>hello</c> after the one <c>Page.navigate</c>, the adoption question, the DW-56 reload).
         /// It rides in every <c>SendPage*</c> command (<see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/>,
         /// <see cref="SendPagePrepareClose"/> and <see cref="SendPageOsk"/>; AD-14, "Okno adopcji"), where the host logs a page it cannot reach as
-        /// <c>info</c>. Set in <see cref="OnAdopt"/>; cleared by <see cref="OnPageSessionReady"/> in any state, by <see cref="OnStop"/> and by
-        /// <see cref="EnterFailed"/>.
+        /// <c>info</c>. Raised by <see cref="RaiseAdoptionWindow"/> (an <see cref="AppWindowAttached"/> with <c>Adopted: true</c> in <c>NotRunning</c> or
+        /// <c>Starting</c>), which also schedules the fixed deadline; lowered by <see cref="LowerAdoptionWindow"/> from <see cref="OnPageSessionReady"/> in any state,
+        /// <see cref="OnStop"/> and <see cref="EnterFailed"/>, and by the deadline itself (DW-190).
         /// </summary>
         public bool AdoptionPending { get; set; }
     }
@@ -419,6 +436,7 @@ public sealed partial class Orchestrator
     /// <summary>
     /// Back wysłany do strony: <see cref="CmdId"/> koreluje odpowiedź, <see cref="TimerId"/> to termin, <see cref="TransitionId"/>
     /// to decyzja o pierwszym planie z chwili wysłania, a <see cref="Press"/> daje Action <c>home</c> dla Shell przy wyjściu.
+    /// <see cref="AdoptionPending"/> is the flag of the <see cref="SendPageBack"/> that waits: a deadline then ends with <c>reason: adoptionPending</c> (AD-14).
     /// </summary>
-    private sealed record PendingBack(long CmdId, string AppId, long TimerId, long TransitionId, ActionMessage Press);
+    private sealed record PendingBack(long CmdId, string AppId, long TimerId, long TransitionId, ActionMessage Press, bool AdoptionPending);
 }

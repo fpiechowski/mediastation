@@ -9,7 +9,7 @@
     task `MediaStation-Check-<same suffix>`, the version `0.0.0-check.<ts>`. Every step writes a record to steps.jsonl in the evidence folder.
       0. Preflight as check-install: foreground.lock free, the instance mutex `Local\MediaStation.SingleInstance` free, no MediaStation.exe outside
          `<tmp>`; otherwise `VERDICT could not run: <reason>` (exit 2) before anything is built, and nothing is stopped. The hash of the user's
-         `config\` and the folders the user's data root lacks are recorded. With -Netflix the reasons that make step 11 not applicable are found here
+         `config\` and the folders the user's data root lacks are recorded. With -Netflix the reasons that make step 12 not applicable are found here
          (no `profiles\netflix` of the user, no Edge, port 9239 busy); they do not stop the other steps.
       1. `tools/package.ps1`; `dotnet build tools/sdl-app-standin -c Release -o <tmp>\standin` (the stand-in app: a window of class SDL_app).
       2. `tools/install.ps1 -DataRoot <tmp>\data`; `<tmp>\data\config` with one `native` tile `supervise-check-native` whose exe is the stand-in.
@@ -46,17 +46,25 @@
          the check; restored in `finally`), so every child logs `navigationFailed` (error) and then `webView2StartFailed {supervised: true}`, ends with
          5 within 15 s and shows no dialog (class #32770); the file is restored right after the second `supervisorChildExited` and the next child shows
          the home screen; closing it gives 0.
-     10. Warnings: in runs K, W, U, R, A and L `warn`/`error` entries only from the list of the run (`supervisorChildExited`, `mutexAbandoned`,
+     10. Run F (ticket 11.5, AD-14 "Okno adopcji", DW-191, DW-192, DW-216): a `web` tile `supervise-check-web` (service `supervise-slow`, Edge, cdpPort 9233,
+         an empty profile under `<tmp>\data\profiles`; the driver manifest is written into `<versionDir>\page\drivers`) starts on a page server of the check's
+         own on 127.0.0.1 that answers after 8 s. After `pageHello` of the first child the check kills it and, at once, takes the page to `about:blank` with its
+         own CDP; the supervisor starts the second child, and at once after its `snapshotPublished` the check sends OK (no lead-in) and, 500 ms later, Back.
+         The second child must log `appAdopted` (same window and root pid), `adoptionProbed {foreign, navigate}`, one `pageNavigated {trigger: adoption}`,
+         exactly one `backTimeout` on info with `reason: adoptionPending`, only info from `pauseResolved`, `closeResolved` and every `page*Dropped` entry
+         (each with `result`), no `adoptionWindowExpired`, no `appLaunch`, no `pageReloaded`, then `pageHello` and `pageSessionReady`; the branch of OK
+         (`starting` or `resumed`) is in steps.jsonl. `notApplicable` when Edge is missing or port 9233 is busy. Not live (tests only): the window running out.
+     11. Warnings: in runs K, W, U, R, A, L and F `warn`/`error` entries only from the list of the run (`supervisorChildExited`, `mutexAbandoned`,
          `appIconMissing`; W adds `webView2StartFailed`; U adds `mutexUnavailable` and `instanceRejected`; R adds `webViewProcessFailed`, `shellFailed`
          and `shellSendFailed`; L adds W's and `navigationFailed`; A adds the warn `appStateChanged` whose `data.to` is `failed` and no other
          `appStateChanged`, exactly two of them in the run).
-     11. Netflix (only with -Netflix, otherwise `notApplicable: not requested`): the Netflix profile of the user is copied (read only, robocopy) to
+     12. Netflix (only with -Netflix, otherwise `notApplicable: not requested`): the Netflix profile of the user is copied (read only, robocopy) to
          `<tmp>\data\profiles\supervise-check-netflix`; a `web` tile `supervise-check-netflix` (Edge, cdpPort 9239, nothing of apps.json of the user)
          is the only one. OK on the tile opens the page of the copy; with `pageHello` the child is killed; the next child adopts the browser: the
          browser host logs `appAdopted` (not `appWindowAttached` `adopted: true`, which is the native host's entry) with the same window and root pid,
          `probeExisting` outcome `adopted`, `adoptionProbed`, `pageSessionReady`, no `appLaunch`, one browser root on the copy. The check does nothing on the page (no playback, no profile choice, no click). No `pageHello` within 60 s, a `limit` screen or a
          login: `notApplicable` with the reason, not a failure. Then the child is closed and the browser of the copy is stopped.
-     12. `finally`: the event and the mutex are released, the test task is unregistered, the processes of `<tmp>` (exe under it, or a browser with a
+     13. `finally`: the event and the mutex are released, the test task is unregistered, the processes of `<tmp>` (exe under it, or a browser with a
          --user-data-dir under it, and their children) are killed and nothing else, `<tmp>` is removed (best effort; it holds the copy of the profile),
          the user's log has no `start` entry of a pid the check's data root saw, the folders the user lacked are still missing, the hash of `config\`
          is the one of step 0 and `Programs\MediaStation` was not created.
@@ -79,7 +87,7 @@
     Runs the self-test and exits.
 
 .PARAMETER Netflix
-    Adds step 11, the adoption of a browser on a copy of the Netflix profile (best effort, no playback).
+    Adds step 12, the adoption of a browser on a copy of the Netflix profile (best effort, no playback).
 
 .PARAMETER LockWaitMinutes
     How long to wait for foreground.lock (default 30).
@@ -112,6 +120,9 @@ $DataFolders = @('config', 'data', 'profiles', 'logs')
 $NativeAppId = 'supervise-check-native'
 $NetflixAppId = 'supervise-check-netflix'
 $NetflixPort = 9239
+$SlowAppId = 'supervise-check-web'
+$SlowService = 'supervise-slow'
+$SlowPort = 9233
 $MaxDelayMs = 30000
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
@@ -287,7 +298,7 @@ function Get-RestartRunProblems {
 }
 
 function Get-BrowserAdoptionProblems {
-    # Step 11: the child after a restart adopts the browser of the tile. The browser host (BrowserHost.Probe.cs) logs the adoption as `appAdopted`
+    # Step 12: the child after a restart adopts the browser of the tile. The browser host (BrowserHost.Probe.cs) logs the adoption as `appAdopted`
     # {appId, rootPid, hwnd, class} and ends the probe with `probeExisting` {outcome: adopted}; `appWindowAttached` with `adopted: true` is the
     # native host's entry (run K) and is not evidence of a browser adoption. $First is the `appWindowAttached` entry of the first child (the launch),
     # $Entries are all entries of the new child. `pageSessionReady` is waited for by the live step, not scored here.
@@ -307,6 +318,91 @@ function Get-BrowserAdoptionProblems {
     if (@($Entries | Where-Object { $_.msg -ceq 'adoptionProbed' -and [string]$_.data.appId -ceq $AppId }).Count -lt 1) { $problems.Add("no adoptionProbed of $AppId in the new child") }
     if (@($Entries | Where-Object { $_.msg -ceq 'appLaunch' }).Count -ne 0) { $problems.Add('the new child launched the browser again (appLaunch)') }
     return $problems.ToArray()
+}
+
+function Get-AdoptionWindowRunProblems {
+    # Run F (ticket 11.5, AD-14 "Okno adopcji", DW-191, DW-192, DW-216): the first child opened the tile, the check killed it and took its page to about:blank,
+    # the supervisor started a second child, and OK and Back after its shell was up landed in the wait for the slow page's `hello`. The second child must adopt the
+    # same window and process (`appAdopted`), navigate the foreign document back once, leave only info entries with `reason: adoptionPending` (one `backTimeout`),
+    # and end with `pageHello` and `pageSessionReady`. Pure: the run is the only input.
+    param([object]$Run, [string]$AppId)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($null -eq $Run -or $Run.Children.Count -ne 2) { return @("run F has $(if ($null -eq $Run) { 0 } else { $Run.Children.Count }) children, expected 2") }
+    $first = @($Run.Children[0].Entries | Where-Object { $_.msg -ceq 'appWindowAttached' -and [string]$_.data.appId -ceq $AppId })[0]
+    $entries = @($Run.Children[1].Entries)
+    foreach ($problem in (Get-BrowserAdoptionProblems -First $first -Entries $entries -AppId $AppId)) { $problems.Add($problem) }
+    $exited = @($Run.SEntries | Where-Object { $_.msg -ceq 'supervisorChildExited' })
+    if ($exited.Count -ne 1 -or [int]$exited[0].data.attempt -ne 1) { $problems.Add("expected one supervisorChildExited with attempt 1, got $($exited.Count)") }
+    $probed = @($entries | Where-Object { $_.msg -ceq 'adoptionProbed' -and [string]$_.data.appId -ceq $AppId })
+    if ($probed.Count -ne 1 -or [string]$probed[0].data.result -cne 'foreign' -or [string]$probed[0].data.action -cne 'navigate') { $problems.Add('expected one adoptionProbed {foreign, navigate}, got: ' + (@($probed | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+    $navigated = @($entries | Where-Object { $_.msg -ceq 'pageNavigated' -and [string]$_.data.trigger -ceq 'adoption' })
+    if ($navigated.Count -ne 1) { $problems.Add("expected one pageNavigated {trigger: adoption}, got $($navigated.Count)") }
+    foreach ($name in @('pageReloaded', 'cdpLost')) {
+        $count = @($entries | Where-Object { $_.msg -ceq $name }).Count
+        if ($count -ne 0) { $problems.Add("$name x$count in the second child") }
+    }
+    $window = Get-AdoptionWindowProblems -Entries $entries -AppId $AppId
+    foreach ($problem in @($window.Problems)) { $problems.Add($problem) }
+    if ($window.Branch -ceq 'none') { $problems.Add('the tile never took OK in the second child (no appStateChanged to foreground)') }
+    if ($window.BackTimeouts -ne 1) { $problems.Add("expected exactly one backTimeout, got $($window.BackTimeouts)") }
+    foreach ($problem in @(Get-DropEntryProblems -Entries $entries)) { $problems.Add($problem) }
+    $probedAt = @($entries | ForEach-Object { [string]$_.msg }).IndexOf('adoptionProbed')
+    $helloAt = -1
+    $readyAt = -1
+    for ($i = $probedAt + 1; $probedAt -ge 0 -and $i -lt $entries.Count; $i++) {
+        if ($helloAt -lt 0 -and $entries[$i].msg -ceq 'pageHello') { $helloAt = $i }
+        elseif ($helloAt -ge 0 -and $readyAt -lt 0 -and $entries[$i].msg -ceq 'pageSessionReady') { $readyAt = $i }
+    }
+    if ($helloAt -lt 0) { $problems.Add('no pageHello after adoptionProbed') }
+    if ($readyAt -lt 0) { $problems.Add('no pageSessionReady after that pageHello') }
+    if ($probedAt -ge 0 -and @($entries[0..$probedAt] | Where-Object { $_.msg -ceq 'pageSessionReady' }).Count -ne 0) { $problems.Add("pageSessionReady before the adoption's navigation") }
+    return $problems.ToArray()
+}
+
+function Get-SlowRunNotApplicableReasons {
+    # Why run F cannot run here (empty when it can): no Edge, or its port is busy.
+    $reasons = New-Object System.Collections.Generic.List[string]
+    $edgeFound = $false
+    foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
+        if (-not [string]::IsNullOrEmpty($root) -and (Test-Path -LiteralPath (Join-Path $root 'Microsoft\Edge\Application\msedge.exe'))) { $edgeFound = $true }
+    }
+    if (-not $edgeFound) { $reasons.Add('Edge is not installed') }
+    if (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $SlowPort }).Count -gt 0) { $reasons.Add("port $SlowPort is busy") }
+    return $reasons.ToArray()
+}
+
+function Get-CheckPageUrl {
+    # The URL of the only page of the browser on -Port, as /json/list shows it.
+    param([int]$Port)
+    $client = New-Object System.Net.WebClient
+    $client.Proxy = $null
+    try { $json = $client.DownloadString("http://127.0.0.1:$Port/json/list") } finally { $client.Dispose() }
+    $pages = @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
+    if ($pages.Count -ne 1) { throw "expected one page target on port $Port, found $($pages.Count)" }
+    return [string]$pages[0].url
+}
+
+function Invoke-CheckPageEvaluate {
+    # The tool's own short-lived CDP connection to the only page of the browser on -Port and one Runtime.evaluate (as check-browserhost-adopt.ps1 does).
+    param([int]$Port, [string]$Expression)
+    $client = New-Object System.Net.WebClient
+    $client.Proxy = $null
+    try { $json = $client.DownloadString("http://127.0.0.1:$Port/json/list") } finally { $client.Dispose() }
+    $pages = @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
+    if ($pages.Count -ne 1) { throw "expected one page target on port $Port, found $($pages.Count)" }
+    $cts = New-Object System.Threading.CancellationTokenSource 10000
+    $socket = New-Object System.Net.WebSockets.ClientWebSocket
+    $socket.Options.Proxy = $null
+    try {
+        [void]$socket.ConnectAsync([Uri]([string]$pages[0].webSocketDebuggerUrl), $cts.Token).GetAwaiter().GetResult()
+        $request = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $Expression; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($request)
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).GetAwaiter().GetResult()
+        $buffer = New-Object byte[] 65536
+        $received = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $cts.Token).GetAwaiter().GetResult()
+        return [System.Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count)
+    }
+    finally { $socket.Abort(); $socket.Dispose(); $cts.Dispose() }
 }
 
 function Get-ShellFailureRunProblems {
@@ -614,6 +710,7 @@ function Invoke-SelfTest {
     function Score-R { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-WebViewFailureRunProblems -Run $runs[4] -Version $version -NotBefore $before -MaxDelayMs $MaxDelayMs) }
     function Score-A { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-ProcessDeathRunProblems -Run $runs[5] -Version $version -NotBefore $before -AppId $NativeAppId -MaxDelayMs $MaxDelayMs) }
     function Score-L { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-ShellFailureRunProblems -Run $runs[6] -Version $version -NotBefore $before -MaxDelayMs $MaxDelayMs -DocumentMissing) }
+    function Score-F { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-AdoptionWindowRunProblems -Run $runs[7] -AppId $SlowAppId) }
     function Score-N {
         param([string[]]$Lines)
         $run = (Get-Runs $Lines)[3]
@@ -642,14 +739,15 @@ function Invoke-SelfTest {
     }
 
     $runs = Get-Runs $lines
-    Assert-Case 'fixture: seven runs, 4 + 3 + 1 + 2 + 3 + 2 + 3 children' ($runs.Count -eq 7 -and $runs[0].Children.Count -eq 4 -and $runs[1].Children.Count -eq 3 -and $runs[2].Children.Count -eq 1 -and $runs[3].Children.Count -eq 2 -and $runs[4].Children.Count -eq 3 -and $runs[5].Children.Count -eq 2 -and $runs[6].Children.Count -eq 3) "runs $($runs.Count)"
-    Assert-Case 'fixture: the supervisor stops are its own' ($null -ne $runs[0].Stop -and $null -ne $runs[1].Stop -and $null -ne $runs[2].Stop -and $null -ne $runs[3].Stop -and $null -ne $runs[4].Stop -and $null -ne $runs[5].Stop -and $null -ne $runs[6].Stop -and $null -eq $runs[0].Children[0].Stop -and $null -ne $runs[0].Children[3].Stop)
+    Assert-Case 'fixture: eight runs, 4 + 3 + 1 + 2 + 3 + 2 + 3 + 2 children' ($runs.Count -eq 8 -and $runs[7].Children.Count -eq 2 -and $runs[0].Children.Count -eq 4 -and $runs[1].Children.Count -eq 3 -and $runs[2].Children.Count -eq 1 -and $runs[3].Children.Count -eq 2 -and $runs[4].Children.Count -eq 3 -and $runs[5].Children.Count -eq 2 -and $runs[6].Children.Count -eq 3) "runs $($runs.Count)"
+    Assert-Case 'fixture: the supervisor stops are its own' ($null -ne $runs[0].Stop -and $null -ne $runs[1].Stop -and $null -ne $runs[2].Stop -and $null -ne $runs[3].Stop -and $null -ne $runs[4].Stop -and $null -ne $runs[5].Stop -and $null -ne $runs[6].Stop -and $null -ne $runs[7].Stop -and $null -eq $runs[0].Children[0].Stop -and $null -ne $runs[0].Children[3].Stop)
     Assert-Case 'run K fixture has no problems' ((Score-K $lines).Count -eq 0) ((Score-K $lines) -join ' | ')
     Assert-Case 'run W fixture has no problems' ((Score-W $lines).Count -eq 0) ((Score-W $lines) -join ' | ')
     Assert-Case 'run U fixture has no problems' ((Score-U $lines).Count -eq 0) ((Score-U $lines) -join ' | ')
     Assert-Case 'run R fixture has no problems' ((Score-R $lines).Count -eq 0) ((Score-R $lines) -join ' | ')
     Assert-Case 'run A fixture has no problems' ((Score-A $lines).Count -eq 0) ((Score-A $lines) -join ' | ')
     Assert-Case 'run L fixture has no problems' ((Score-L $lines).Count -eq 0) ((Score-L $lines) -join ' | ')
+    Assert-Case 'run F fixture has no problems' ((Score-F $lines).Count -eq 0) ((Score-F $lines) -join ' | ')
 
     # Run K, one problem each.
     Assert-One 'K: restartInMs not rising' (Score-K (MutateLine $lines '12:00:30.000Z' '"restartInMs":2000' '"restartInMs":1000')) 'does not rise'
@@ -693,6 +791,25 @@ function Invoke-SelfTest {
     Assert-One 'N: the first child has no appWindowAttached to compare with' (Score-N (Drop $lines '12:15:09.000Z')) 'no appWindowAttached'
     Assert-One 'N: appAdopted without hwnd and rootPid' (Score-N (MutateLine $lines '12:15:23.400Z' '"rootPid":16708,"hwnd":16450018,' '')) 'no hwnd or rootPid'
     Assert-One 'N: the restarted child launched the browser again' (Score-N (InsertAfter $lines '12:15:23.000Z' '{"ts":"2026-11-25T12:15:23.100Z","level":"info","src":"browser","msg":"appLaunch","data":{"appId":"supervise-check-netflix","pid":1}}')) 'appLaunch'
+    # Run F (ticket 11.5): the adoption window with a slow start page.
+    Assert-Has 'F: a warn backTimeout in the window' (Score-F (MutateLine $lines '12:50:29.900Z' '"level":"info"' '"level":"warn"')) 'backTimeout'
+    Assert-Has 'F: a backTimeout without the adoption reason' (Score-F (MutateLine $lines '12:50:29.900Z' ',"reason":"adoptionPending"' '')) 'backTimeout'
+    Assert-Has 'F: no backTimeout' (Score-F (Drop $lines '"msg":"backTimeout"')) 'exactly one backTimeout'
+    Assert-Has 'F: a dropped Back on warn' (Score-F (MutateLine $lines '12:50:29.800Z' '"level":"info"' '"level":"warn"')) 'pageBackDropped'
+    Assert-Has 'F: a drop without a result' (Score-F (MutateLine $lines '12:50:29.800Z' '"result":"noRuntime",' '')) 'no result'
+    Assert-Has 'F: a drop of a live page with the adoption reason' (Score-F (MutateLine $lines '12:50:29.800Z' '"result":"noRuntime"' '"result":"version"')) 'live page'
+    Assert-Has 'F: the window ran out' (Score-F (InsertAfter $lines '12:50:29.900Z' '{"ts":"2026-11-25T12:50:30.000Z","level":"warn","src":"orchestrator","msg":"adoptionWindowExpired","data":{"appId":"supervise-check-web"}}')) 'adoptionWindowExpired'
+    Assert-Has 'F: the tile never took OK' (Score-F (Drop $lines '12:50:29.100Z')) 'never took OK'
+    Assert-Has 'F: the document was not foreign' (Score-F (MutateLine $lines '12:50:28.700Z' '"result":"foreign","action":"navigate","origin":"about:"' '"result":"unhandled","action":"ready"')) 'adoptionProbed {foreign, navigate}'
+    Assert-Has 'F: no navigation back' (Score-F (Drop $lines '12:50:29.300Z')) 'pageNavigated'
+    Assert-Has 'F: a reload of the document' (Score-F (InsertAfter $lines '12:50:29.300Z' '{"ts":"2026-11-25T12:50:29.350Z","level":"info","src":"browser","msg":"pageReloaded","data":{"appId":"supervise-check-web","trigger":"adoption"}}')) 'pageReloaded'
+    Assert-Has 'F: the second child launched the browser again' (Score-F (InsertAfter $lines '12:50:28.000Z' '{"ts":"2026-11-25T12:50:28.100Z","level":"info","src":"browser","msg":"appLaunch","data":{"appId":"supervise-check-web","pid":1}}')) 'appLaunch'
+    Assert-Has 'F: another process adopted' (Score-F (MutateLine $lines '12:50:28.400Z' '"rootPid":17100' '"rootPid":17101')) 'adopted rootPid'
+    Assert-Has 'F: no pageSessionReady after the hello' (Score-F (Drop $lines '12:50:36.100Z')) 'no pageSessionReady'
+    Assert-Has 'F: a pageSessionReady before the navigation' (Score-F (InsertAfter $lines '12:50:28.000Z' '{"ts":"2026-11-25T12:50:28.050Z","level":"info","src":"browser","msg":"pageSessionReady","data":{"appId":"supervise-check-web"}}')) 'before the adoption'
+    Assert-Has 'F: the supervisor did not restart after the kill' (Score-F (MutateLine $lines '12:50:25.000Z' '"attempt":1' '"attempt":2')) 'attempt 1'
+    Assert-Case 'F: the list of warnings passes the fixture' (@(Get-LevelProblems -Run $runs[7] -Allowed @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')).Count -eq 0) ((Get-LevelProblems -Run $runs[7] -Allowed @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')) -join ' | ')
+    Assert-Case 'F: the free port and the not-applicable reasons are lists' ($SlowPort -ne $NetflixPort -and @(9223, 9224, 9236) -notcontains $SlowPort -and @(Get-SlowRunNotApplicableReasons) -is [array])
     Assert-Case 'N: the list of warnings passes the fixture' (@(Get-LevelProblems -Run $runs[3] -Allowed @('supervisorChildExited', 'appIconMissing')).Count -eq 0)
 
     # Run R (ticket 11.4, DW-115): a renderer that dies is reloaded, a second death within 60 s and a dead browser process end the child with 11.
@@ -815,7 +932,7 @@ function Invoke-SelfTest {
     finally { if ($probe -ne [IntPtr]::Zero) { [void][SuperviseCheck.Native]::DestroyWindow($probe) } }
 
     # The check's ports and ids against the user's apps.json sample (a fixed list of what the user has): none is shared.
-    Assert-Case 'isolation: the check shares no appId or port with the apps of the user' (@('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $NativeAppId -and @('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $NetflixAppId -and @(9223, 9224, 9236) -notcontains $NetflixPort)
+    Assert-Case 'isolation: the check shares no appId or port with the apps of the user' (@('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $NativeAppId -and @('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $NetflixAppId -and @(9223, 9224, 9236) -notcontains $NetflixPort -and @('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $SlowAppId)
 
     Write-Host ''
     if ($failed.Count -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1} cases" -f $failed.Count, $script:caseNo) -ForegroundColor Red; return 1 }
@@ -997,7 +1114,7 @@ function Test-ProcessIsStandIn {
 }
 
 function Get-NotApplicableReasons {
-    # Why step 11 cannot run here (empty when it can).
+    # Why step 12 cannot run here (empty when it can).
     $reasons = New-Object System.Collections.Generic.List[string]
     if (-not (Test-Path -LiteralPath (Join-Path $userDataRoot 'profiles\netflix') -PathType Container)) { $reasons.Add('no profiles\netflix in the data of the user (nothing to copy)') }
     $edgeFound = $false
@@ -1030,6 +1147,8 @@ $configHashBefore = Get-FolderHash -Folder $configDir
 $userFoldersAbsent = @($DataFolders | Where-Object { -not (Test-Path -LiteralPath (Join-Path $userDataRoot $_)) })
 $installRootExisted = Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation')
 $netflixReasons = @()
+$slowReasons = @(Get-SlowRunNotApplicableReasons)
+$slowServer = $null
 if ($Netflix) { $netflixReasons = @(Get-NotApplicableReasons) }
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; programsFolderExisted = $installRootExisted; userFoldersAbsent = $userFoldersAbsent; netflixRequested = [bool]$Netflix; netflixNotApplicable = $netflixReasons })
 Note ("machine {0} / {1} / {2}; version {3}; task {4}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $version, $taskName)
@@ -1043,6 +1162,8 @@ $allowedU = @('mutexUnavailable', 'instanceRejected')
 $allowedR = @('webViewProcessFailed', 'shellFailed', 'shellSendFailed', 'supervisorChildExited', 'mutexAbandoned', 'appIconMissing')
 $allowedA = @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')
 $allowedL = $allowedW + @('navigationFailed')
+# Run F is run K's restart with a browser tile: the same warnings (the supervisor's own exit of the killed child).
+$allowedF = $allowedK
 $runsToScore = @{}
 
 try {
@@ -1415,9 +1536,75 @@ try {
     Complete-Step -Name '9 run L (shell document missing, no dialog)' -Found $found
     [void](Stop-AllOfCheck)
 
-    # --- 10. Warnings of the runs ---
+    # --- 10. Run F: the adoption window with a slow start page (ticket 11.5, AD-14 "Okno adopcji") ---
     $found = New-Found
-    foreach ($entry in @(@('K', $allowedK), @('W', $allowedW), @('U', $allowedU), @('R', $allowedR), @('L', $allowedL))) {
+    if ($slowReasons.Count -gt 0) {
+        $reasonF = $slowReasons -join '; '
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '10 run F'; status = 'notApplicable'; reason = $reasonF })
+        Note "10 run F: notApplicable ($reasonF)"
+        $remarks.Add("Step 10 (run F) not applicable: $reasonF")
+    }
+    else {
+        try {
+            $slowServer = Start-SlowPageServer -DelayMs 8000 -ScriptDir (Join-Path $tmp 'slow')
+            [void](Write-SlowPageDriver -AppDir $versionDir -Service $SlowService -Port $slowServer.port)
+            Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'web'; id = $SlowAppId; category = 'video'; title = 'Supervise check slow page'; icon = 'supervise-check-web.png'; service = $SlowService; browser = 'edge'; cdpPort = $SlowPort })
+            Note ("slow page server on 127.0.0.1:{0} (pid {1}), delay 8000 ms" -f $slowServer.port, $slowServer.pid)
+            $markF = [DateTimeOffset]::UtcNow.AddSeconds(-1)
+            Start-TestTask
+            $pairF = $null
+            if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child (run F)' -Condition { $script:pairF = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pairF.Supervisor -and $null -ne $script:pairF.Child })) { $found.Add('no supervisor with a child within 60 s') }
+            else {
+                $sPidF = [int]$pairF.Supervisor.ProcessId
+                $f1 = [int]$pairF.Child.ProcessId
+                if (-not (Wait-For -Seconds 60 -What 'snapshotPublished (run F)' -Condition { @(Get-ChildEntries -ChildPid $f1 -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the first child within 60 s') }
+                Send-ShellTileKey -App (Get-Process -Id $f1) -Vk 0x0D -Name 'OK (open the slow page tile)'
+                if (-not (Wait-For -Seconds 60 -What 'pageHello of the slow page' -Condition { @(Get-ChildEntries -ChildPid $f1 -Msg 'pageHello').Count -ge 1 })) { $found.Add('no pageHello of the slow page within 60 s of OK') }
+                elseif (@(Get-ChildEntries -ChildPid $f1 -Msg 'appWindowAttached' | Where-Object { [string]$_.data.appId -ceq $SlowAppId }).Count -lt 1) { $found.Add('no appWindowAttached of the slow page tile in the first child') }
+                else {
+                    Stop-Process -Id $f1 -Force
+                    Note "killed the child $f1 (run F)"
+                    # At once, before the next child exists: the tool's own CDP takes the page to about:blank, so the adoption has a foreign document to navigate back.
+                    [void](Invoke-CheckPageEvaluate -Port $SlowPort -Expression "setTimeout(()=>{location.href='about:blank'},0); 'sent'")
+                    if (-not (Wait-For -Seconds 15 -What 'the page of run F at about:blank' -Condition { try { ((Get-CheckPageUrl -Port $SlowPort) -eq 'about:blank') } catch { $false } })) { $found.Add('the page did not go to about:blank within 15 s of the kill') }
+                    if (-not (Wait-For -Seconds 90 -What 'the second child (run F)' -Condition { @(Get-SEntries -SupervisorPid $sPidF -Msg 'superviseChildStarted').Count -ge 2 })) { $found.Add('no new child within 90 s of the kill') }
+                    else {
+                        $f2 = [int]@(Get-SEntries -SupervisorPid $sPidF -Msg 'superviseChildStarted')[-1].data.pid
+                        if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the second child' -Condition { @(Get-ChildEntries -ChildPid $f2 -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the second child within 60 s') }
+                        # OK at once after the shell is up, Back 500 ms later: both land in the wait for the slow page's hello.
+                        Send-ShellTileKey -App (Get-Process -Id $f2) -Vk 0x0D -Name 'OK (no lead-in)' -NoLeadIn
+                        Start-Sleep -Milliseconds 500
+                        Note 'injected Back'
+                        Send-Key -Vk 0x1B
+                        if (-not (Wait-For -Seconds 15 -What 'backTimeout of the second child' -Condition { @(Get-ChildEntries -ChildPid $f2 -Msg 'backTimeout').Count -ge 1 })) { $found.Add('no backTimeout within 15 s of Back') }
+                        if (-not (Wait-For -Seconds 60 -What 'pageSessionReady of the second child' -Condition { @(Get-ChildEntries -ChildPid $f2 -Msg 'pageSessionReady').Count -ge 1 })) { $found.Add('no pageSessionReady of the second child within 60 s') }
+                        [void](Wait-For -Seconds 15 -What 'appAdopted, probeExisting and adoptionProbed of the second child' -Condition { @(Get-ChildEntries -ChildPid $f2 | Where-Object { $_.msg -ceq 'appAdopted' -or $_.msg -ceq 'probeExisting' -or $_.msg -ceq 'adoptionProbed' }).Count -ge 3 })
+                        Close-ShellWindow -ChildPid $f2
+                        if (-not (Wait-SupervisorEnded -SupervisorPid $sPidF -Seconds 60)) { $found.Add('the supervisor did not end within 60 s of the child closing') }
+                        $runF = Get-RunOf -SupervisorPid $sPidF
+                        if ($null -eq $runF) { $found.Add('the log of the check has no run of this supervisor') }
+                        else {
+                            $runsToScore['F'] = $runF
+                            foreach ($problem in (Get-AdoptionWindowRunProblems -Run $runF -AppId $SlowAppId)) { $found.Add($problem) }
+                            $windowF = Get-AdoptionWindowProblems -Entries @($runF.Children[1].Entries) -AppId $SlowAppId
+                            Note ("run F: OK branch {0}, backTimeout x{1}, *Dropped with adoptionPending x{2}" -f $windowF.Branch, $windowF.BackTimeouts, $windowF.Dropped)
+                            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '10 run F evidence'; okBranch = $windowF.Branch; backTimeouts = $windowF.BackTimeouts; droppedWithAdoptionPending = $windowF.Dropped })
+                            $rootsF = @(Get-ProcessesUnder -Folder $dataRoot | Where-Object { [string]$_.Name -ieq 'msedge.exe' -and ([string]$_.CommandLine) -notmatch '--type=' })
+                            if ($rootsF.Count -ne 1) { $found.Add("$($rootsF.Count) browser roots on the profile of run F, expected 1") }
+                        }
+                    }
+                }
+            }
+        }
+        catch { $found.Add("run F aborted: $($_.Exception.Message)") }
+        if ($null -ne $slowServer) { Stop-SlowPageServer -ServerPid $slowServer.pid; $slowServer = $null }
+        Complete-Step -Name '10 run F (adoption window, slow start page)' -Found $found
+        [void](Stop-AllOfCheck)
+    }
+
+    # --- 11. Warnings of the runs ---
+    $found = New-Found
+    foreach ($entry in @(@('K', $allowedK), @('W', $allowedW), @('U', $allowedU), @('R', $allowedR), @('L', $allowedL), @('F', $allowedF))) {
         if (-not $runsToScore.ContainsKey($entry[0])) { continue }
         foreach ($problem in (Get-LevelProblems -Run $runsToScore[$entry[0]] -Allowed $entry[1])) { $found.Add("run $($entry[0]): $problem") }
     }
@@ -1426,19 +1613,19 @@ try {
         foreach ($problem in (Get-LevelProblems -Run $runsToScore['A'] -Allowed $allowedA -AllowFailedState)) { $found.Add("run A: $problem") }
         foreach ($problem in (Get-FailedStateCountProblems -Run $runsToScore['A'] -Expected 2)) { $found.Add("run A: $problem") }
     }
-    Complete-Step -Name '10 warnings' -Found $found
+    Complete-Step -Name '11 warnings' -Found $found
 
-    # --- 11. Netflix: the browser of a copied profile is adopted after a restart ---
+    # --- 12. Netflix: the browser of a copied profile is adopted after a restart ---
     $found = New-Found
     if (-not $Netflix) {
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '11 netflix'; status = 'notApplicable'; reason = 'not requested (-Netflix)' })
-        Note '11 netflix: notApplicable (not requested)'
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '12 netflix'; status = 'notApplicable'; reason = 'not requested (-Netflix)' })
+        Note '12 netflix: notApplicable (not requested)'
     }
     elseif ($netflixReasons.Count -gt 0) {
         $reason = $netflixReasons -join '; '
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '11 netflix'; status = 'notApplicable'; reason = $reason })
-        Note "11 netflix: notApplicable ($reason)"
-        $remarks.Add("Step 11 (Netflix) not applicable: $reason")
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '12 netflix'; status = 'notApplicable'; reason = $reason })
+        Note "12 netflix: notApplicable ($reason)"
+        $remarks.Add("Step 12 (Netflix) not applicable: $reason")
     }
     else {
         $naReason = ''
@@ -1489,11 +1676,11 @@ try {
             [void](Stop-AllOfCheck)
         }
         if ($naReason.Length -gt 0 -and $found.Count -eq 0) {
-            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '11 netflix'; status = 'notApplicable'; reason = $naReason })
-            Note "11 netflix: notApplicable ($naReason)"
-            $remarks.Add("Step 11 (Netflix) not applicable: $naReason")
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '12 netflix'; status = 'notApplicable'; reason = $naReason })
+            Note "12 netflix: notApplicable ($naReason)"
+            $remarks.Add("Step 12 (Netflix) not applicable: $naReason")
         }
-        else { Complete-Step -Name '11 netflix' -Found $found }
+        else { Complete-Step -Name '12 netflix' -Found $found }
     }
 
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'moonlight and windows restart'; status = 'notApplicable'; reason = "a real Moonlight after a restart and the restart of Windows go to the user's batch acceptance on UM760" })
@@ -1503,7 +1690,7 @@ catch {
     $failures.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    # --- 12. Clean up: only what this run created ---
+    # --- 13. Clean up: only what this run created ---
     $stepFound = New-Found
     if ($null -ne $instanceEvent) { $instanceEvent.Dispose() }
     if ($null -ne $mutex) { try { $mutex.ReleaseMutex() } catch { } ; $mutex.Dispose() }
@@ -1512,6 +1699,7 @@ finally {
     }
     # The shell document of run L, when the run was cut short between the move and the restore (the folder is removed below, so this is for the evidence only).
     try { if ($null -ne $shellOff -and $null -ne $shellIndex -and (Test-Path -LiteralPath $shellOff -PathType Leaf)) { Move-Item -LiteralPath $shellOff -Destination $shellIndex -Force } } catch { }
+    if ($null -ne $slowServer) { Stop-SlowPageServer -ServerPid $slowServer.pid }
     if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
     # The pids the data root of the check saw and its log, before that folder is removed.
     $checkPids = @(Get-StartPids -LogsDir $checkLogsDir)
@@ -1533,7 +1721,7 @@ finally {
     }
     catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
     if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
-    Complete-Step -Name '12 cleanup' -Found $stepFound
+    Complete-Step -Name '13 cleanup' -Found $stepFound
 }
 
 Write-Host ''

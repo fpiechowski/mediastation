@@ -126,7 +126,8 @@ public partial class BrowserHostTests
 
         var dropped = await WaitPauseDropped(h, 21);
         Assert.Equal("sendFailed", DropReason(dropped));
-        Assert.Equal(3, dropped.Data!.Count);
+        Assert.Equal(4, dropped.Data!.Count);
+        Assert.Equal("sendFailed", dropped.Data["result"]);
         await h.WaitPosted(3);
         Assert.Equal(new PagePauseDropped(AppId, 21, "sendFailed"), h.Posted[2]);
     }
@@ -429,7 +430,7 @@ public partial class BrowserHostTests
         Assert.DoesNotContain(adopted.Commands, c => c is MuteProcessTree or MinimizeWindow or SendPagePause);
 
         var ready = orchestrator.Handle(h.PostedWithSessionReady[1]);
-        h.Host.SendPause(Assert.IsType<SendPagePause>(Assert.Single(ready.Commands)));
+        h.Host.SendPause(Assert.IsType<SendPagePause>(Assert.Single(ready.Commands.OfType<SendPagePause>())));
         await h.WaitLog("pagePauseDelivered");
 
         // Pierwsze `evaluate` to pytanie adopcji (story 7.32), drugie to `pause`.
