@@ -3,7 +3,7 @@ title: 'Audio przez kafelki: po przełączeniu Netflix ↔ Moonlight słychać t
 type: 'feature'
 ticket: '11'
 created: '2026-11-25'
-status: 'built'
+status: done
 baseline_revision: 'e19989f25b67ab8cdcdd4d04f706bfd20bcef580'
 route: 'full'
 route_source: 'pinned'
