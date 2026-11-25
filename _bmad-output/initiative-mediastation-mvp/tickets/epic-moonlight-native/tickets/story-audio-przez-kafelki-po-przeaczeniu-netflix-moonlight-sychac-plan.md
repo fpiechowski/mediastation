@@ -3,7 +3,7 @@ title: 'Audio przez kafelki: po przełączeniu Netflix ↔ Moonlight słychać t
 type: 'feature'
 ticket: '11'
 created: '2026-11-25'
-status: 'built'
+status: 'in-progress'
 baseline_revision: 'e19989f25b67ab8cdcdd4d04f706bfd20bcef580'
 route: 'full'
 route_source: 'pinned'
@@ -228,3 +228,27 @@ Status: built.
 **Weryfikacja po poprawkach.** `dotnet build tools/audio-probe` i `tools/sdl-app-standin` (Release): po 0 ostrzeżeń, 0 błędów. `check-audio-tiles.ps1 -SelfTest` exit 0 w Windows PowerShell 5.1 i pwsh 7.7 (bez aplikacji i konta). `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu edycjach. `dotnet test` przed poprawkami: 4197, 0 niepowodzeń, 1 pominięty (opt-in); poprawki dotykają tylko `tools/`, poza `slnx`. Ręcznie: stand-in z `SDL_APP_STANDIN_TONE` dał zdarzenie `tone`, sesję `root` = pid stand-ina, a po zabiciu stand-ina proces tonu zginął.
 
 **Ryzyko resztkowe (powód `followup_review_recommended: true`).** Ścieżka na żywo `check-audio-tiles.ps1` (start MediaStation, klawisze, Netflix i Moonlight, zapis i odczyt miksera, sprzątanie) nie była uruchomiona w tym etapie (brief: przebieg na żywo należy do etapu E2E); sprawdzone są funkcje czyste, narzędzia i składnia w dwóch edycjach PowerShella. Słyszalność przy prawdziwych aplikacjach na UM760 jest w odbiorze (Done when 4).
+
+## E2E checks
+
+Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`). HEAD `719c78bbc3c3d6f9da3f745ddd70285c26f1c7cd`. Czas 2026-11-25 03:52-04:05 (czas lokalny).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| publish | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass | exit 0 |
+| Sonda hosta 1 | TcpClient `alder:47989`, 2 s, 03:52:11 | odpowiada | druga sonda (~10 min później) pominięta: przebieg 1 poszedł już z prawdziwym klientem |
+| Przebieg 1 (prawdziwy Netflix na kopii profilu + prawdziwy Moonlight, 9230) | `check-audio-tiles.ps1` | **fail**, exit 1, `VERDICT FAIL (61 problems)` | `%LOCALAPPDATA%\MediaStation\logs\audio-tiles-20261125-025228\` (`run.log`, `audio-tiles.jsonl`); 13 przełączeń, pozycja Netflixa przywrócona (-0,29 s), po zamknięciu 2 sesje, 0 wyciszonych (ok), `apps.json` i `settings.json` bajt w bajt (skróty AB69FD619521 / AA2BF71F1FB1 przed i po) |
+| Przebieg 2 (stand-iny) | `check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn` | **fail**, exit 1, `VERDICT FAIL (60 problems)` (tu kontrola nie dała exit 2 z n/a, bo asercje padły) | `...\audio-tiles-20261125-025648\` |
+| AC 5 | z działającym MediaStation | pass | exit 2 `VERDICT could not run: MediaStation or Moonlight is already running; close it and retry.`, bez nowego procesu |
+| `dotnet test` | wszystkie | pass | 4197 testów, 0 niepowodzeń, 4196 powodzeniem, 1 pominięty (opt-in); DW-301 nie wystąpił |
+| `check-checks-module`, `check-run-entries` | Windows PowerShell 5.1 i pwsh | pass | 4 × exit 0 |
+
+**Fail: tło niewyciszone w mikserze, mimo że log mówi „wyciszone”.**
+- Oczekiwane: po Home i po przełączeniu na drugą aplikację sesje drzewa w tle (i nowy ton pod jego `rootPid`) mają `muted:true` w `audio-probe sessions`, w ≤ 2 s od pojawienia się, zgodnie z ostatnim `audioRuleApplied`.
+- Zaobserwowane (przebieg 1, `run.log`): `switch 2 netflix-audio-check->home: mixer session pid 6924 of rootPid 9872 is unmuted, expected muted`; `... is muted:False, the log's last rule says muted:True`; `new session (background): not muted within 2000 ms of appearing (appeared after 190 ms)`. Log MediaStation w tym czasie ma `audioSessionMuted {rootPid 9872, pid 6924}` 02:52:57.316 i `audioRuleApplied {9872, muted:true, sessions:1}`; dla tonu `audioSessionMuted {9872, 19288}` 02:53:00.747. Moonlight: `audioSessionMuted {18748, 18748}` 02:53:32.401, a odczyt 02:53:35 mówi niewyciszona. Pierwszy plan (sesje niewyciszone) i odciszenie po zamknięciu przechodzą; wiersze `rule=ok` we wszystkich przełączeniach (log zgodny z regułą), nie zgadza się tylko odczyt miksera. `audioSessionFailed`/`audioSweepFailed`/`audioChannelFallback`: 0.
+- Ten sam wzór na stand-inach (przebieg 2, 60 problemów): to nie zależy od Netflixa ani Moonlighta, tylko od odczytu/zapisu wyciszenia na tej maszynie.
+- Prawdopodobna przyczyna (zgadywanie): rozbieżność między tym, co produkt zapisuje (`TrySetMute`, bo `TryGetMute` odpowiada, albo `SetAllVolumes`), a tym, co czyta `tools/audio-probe` (build 26300: `muteFlag` null, kanały `[1,1]`; `muted` z flagi albo kanałów 0) — albo produkt wycisza przez flagę `ISimpleAudioVolume`, której sonda nie czyta, albo sesja jest wyciszana flagą w innym kontekście niż odczyt kanałów. Do rozstrzygnięcia przez dev: odczyt `GetMute` w sondzie przy sesji, która odpowiada na `ISimpleAudioVolume`, i porównanie z `CoreAudioSessionBackend.TryGetMute`. Gdyby to była wada produktu (mute nie działa), poprawka z testem regresji.
+
+Gałęzie bez przebiegu na żywo (jawnie): słyszalność przy prawdziwych aplikacjach (odbiór na UM760, Done when 4); prawdziwa nowa sesja po zmianie odcinka Netflixa (zastąpiona procesem tonu, Design Notes); brak urządzenia audio (urządzenie jest, `defaultRenderDevice:true`); gałąź „Netflix/Moonlight na stand-inie z powodu n/a” nie wystąpiła w przebiegu 1 (obie strony prawdziwe); zamknięcie prawdziwego klienta przez „Zamknij” (DW-309) nieużywane.
+
+E2E verdict: fail
