@@ -3,7 +3,7 @@ title: 'Adopcja dokumentu spoza aplikacji: zawieszone Page.navigate, strona bł�
 type: 'feature'
 ticket: 6
 created: '2026-11-25'
-status: 'built'
+status: 'in-progress'
 baseline_revision: 'e55e271bc5908553a17aa5cd58dd81a570d3bd70'
 route: 'full'
 route_source: 'pinned'
@@ -191,3 +191,31 @@ Dev 11.6, 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series
 **Weryfikacja (UM760, bieżąca maszyna):** `dotnet build MediaStation.slnx -c Release`: 0 błędów, 0 ostrzeżeń. `dotnet test MediaStation.slnx -c Release`: 4645 testów, 4644 zielone, 1 pominięty (opt-in DW-301), 0 błędów. W `web/`: `npm ci`, `npm run contracts`, `npm run typecheck` i `npm test` (2015 testów) exit 0. `check-browserhost-adopt.ps1 -SelfTest`, `check-browserhost-e2e.ps1 -SelfTest`, `check-supervise.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1`: exit 0 w Windows PowerShell 5.1 i pwsh 7; self-test adopt ma PASS dla 5 czystych przypadków i 38 mutacji kroku 9 (43 linie PASS). `git diff e55e271 -- src/MediaStation.Core/Contracts`: pusty. Audyt macierzy: każdy wiersz I/O ma test, który przeszedł (kropka, host bez `www`, gołe dopasowanie, trzy wiersze błędu sieci, zawieszona nawigacja i reload, reconnect po `hello`, przed `hello`, dokument aplikacji, obcy bez celu). Nie uruchamiano na żywo żadnego `tools/check-*`, w tym kroku 9 kontroli adopt (etap E2E, `fp-e2e`).
 
 **Ryzyka resztkowe:** (a) Krok 9 nie biegł na żywo: Edge może odmówić `Page.navigate` na `edge://newtab/` albo nie pokazać `chrome-error://` z `unreachableUrl`; wtedy E2E stosuje zapas AD-13 „Odrzucone” (przypadek nieobjęty z powodem i wpisem DW). (b) Zbiorczy odbiór na UM760 (kiosk Netflixa na stronie błędu sieci po odłączeniu sieci, Renew po wybudzeniu na stronie obcej) czeka na koniec inicjatywy. (c) Kontrola originu na całej sesji jest decyzją (auto), której Winston może się sprzeciwić przy przeglądzie epiki; ryzyko: kiosk na legalnym originie spoza `matches` wraca na `startUrl` po wybudzeniu. (d) Trzy `warn` kroku 9e (`pageNavigateFailed`, `cdpLost`, `appStateChanged` do `failed`) są założeniem z kodu, E2E je potwierdzi albo skoryguje punktację.
+
+## E2E checks
+
+### Attempt 1
+
+- Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). HEAD `b97733e08ff47e3fa3331c764c68e2ee9958050a`. Czas: 2026-11-25, 20:20-20:22 (czas lokalny maszyny). Sesja `E2E 11.6`.
+- Przed biegiem: brak procesu MediaStation, nic nie nasłuchuje na 9237 ani na `127.0.0.1:1`. Publikacja: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, exit 0.
+- Komenda: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1` (domyślne parametry), **exit 1**, ok. 88 s. Dowody: `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\browserhost-adopt-evidence-20261125-202021` (poza repo: `mediastation.jsonl`, `measurements.jsonl`, `fetch-holds-9a.jsonl`, `after-9a.png`, inne zrzuty kroków 1-8). Wyjście kontroli: `%TEMP%\adopt-live-11.6.log`.
+- Po biegu: żaden proces spod `<tmp>` ani MediaStation nie żyje, port 9237 wolny, katalog `ms-check-adopt-*` usunięty, drzewo git czyste (sprzątanie kontroli zadziałało mimo przerwania).
+
+| Scenariusz | Co dowodzi | Wynik | Dowód |
+|---|---|---|---|
+| Kroki 1-8 (jak 11.5) | brak regresji adopcji, Renew, reloadu, obcego dokumentu (krok 7 `target: startUrl`), okna adopcji | pass | log kontroli: kroki 1-8 bez `FAIL`; krok 7 `adoptionProbed {foreign, navigate, origin: https://ntp.msn.com, target: startUrl}` + `pageNavigated {trigger: adoption}` |
+| 9a nowa karta | DW-205/12.3: obcy dokument adopcji → jedna nawigacja na `startUrl` | pass (częściowo oceniony: bieg przerwany po 9b, punktacja 9a nie wykonana) | `adoptionProbed {foreign, navigate, origin: https://ntp.msn.com, target: startUrl}`, `pageNavigated {trigger: adoption}`, `pageSessionReady`; `fetch-holds-9a.jsonl`: 1 wstrzymanie `https://browserhost-slow.mediastation.invalid/` `fulfilled` 1053 ms |
+| 9b błąd sieci, obcy adres | DW-204: `target: startUrl`, `unreachableOrigin: http://127.0.0.1:1` | **fail** | patrz niżej |
+| 9c błąd sieci na adresie aplikacji | DW-204: nawigacja na dokładny `unreachableUrl` | could-not-run (nieuruchomiony, kontrola przerwała bieg po 9b) | brak |
+| 9d Renew po `hello` na obcej stronie | DW-205 | could-not-run (jak wyżej) | brak |
+| 9e zawieszona nawigacja | DW-203 `navigateTimeout` w terminie | could-not-run (jak wyżej) | brak |
+| Krok 10 punktacja końcowa (hash `config\`, `Get-UserLogStartProblems`, `Get-TrustProblems`) | izolacja kontroli | could-not-run (po przerwaniu nie oceniona; sprzątanie `finally` wykonane) | brak |
+
+#### Fail: 9b
+
+- Oczekiwane: po `Page.navigate` na `http://127.0.0.1:1/` własnym CDP kontroli strona pokazuje `chrome-error://…` w ≤ 10 s.
+- Zaobserwowane: `9b: Page.navigate errorText 'net::ERR_UNSAFE_PORT'`; wynik kontroli: `FAIL (1 problems) - run aborted: 9b: the page did not reach ^chrome-error:// within 10 s (it shows 'http://127.0.0.1:1/', errorText 'net::ERR_UNSAFE_PORT')`, exit 1.
+- Przyczyna (domysł): port 1 jest na liście portów zablokowanych przez Chromium/Edge (`ERR_UNSAFE_PORT`, usługa tcpmux), więc Edge odmawia nawigacji przed połączeniem i nie tworzy strony `chrome-error://chromewebdata/`; wybór `127.0.0.1:1` w Design Notes jest błędny dla Edge. To wada kontroli/planu, nie produktu (kod hosta w tym biegu nie dotarł do przypadku 9b). Poprawka (domysł): inny port bez nasłuchu spoza listy zablokowanych portów Chromium (np. wysoki, jak 49151, z preflightem braku nasłuchu), wraz z `unreachableOrigin` w punktacji 9b, selftestem i helpem; zapas AD-13 „Odrzucone” (przypadek nieobjęty) tu nie pasuje, bo strona błędu da się wywołać innym portem. Porty 1-bezpieczny wybór wymaga decyzji Ticket leada (zmiana skryptu).
+- Gałęzie bez dowodu na żywo w tej próbie: 9b-9e (DW-203, DW-204, DW-205 Renew).
+
+E2E verdict: fail
