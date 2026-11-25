@@ -3,7 +3,7 @@ title: 'Dziennik wyciszeń audio-muted.json: sprzątanie zapamiętanego wyciszen
 type: 'feature'
 ticket: 3
 created: '2026-11-25'
-status: 'built'
+status: 'done'
 baseline_revision: '1e6dc17a9b35605811c49cde13ed280d7a29281d'
 route: 'full'
 route_source: 'pinned'
