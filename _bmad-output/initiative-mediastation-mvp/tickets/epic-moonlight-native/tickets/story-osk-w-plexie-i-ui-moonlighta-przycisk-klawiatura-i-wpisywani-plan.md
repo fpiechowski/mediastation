@@ -3,14 +3,14 @@ title: 'OSK w Plexie i UI Moonlighta: przycisk Klawiatura i wpisywanie samym pil
 type: 'feature'
 ticket: '10'
 created: '2026-11-25'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: 'c8992a5c46d5ea178fdc6ef3139820d062cbcd56'
 route: 'full'
 route_source: 'pinned'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -83,9 +83,50 @@ deferred: []
 
 ## Implementation Notes
 
+2026-11-25 (auto), Dev 10.10, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Bez zmian w `src/` i `web/` (`git diff c8992a5 --stat -- src/ web/` puste).
+
+- `tests/MediaStation.Core.Tests/OrchestratorOskTests.cs`: teoria `Keyboard_opens_and_closes_the_keyboard_over_a_native_or_moonlight_window_and_nothing_follows_the_hide` (`plex` jako `native` i `moonlight-pc`): `ShowOsk{foreground(hwnd)}` i routing `osk`; drugie `Keyboard` daje `HideOsk` tego samego `showId` i routing `app` z typem aplikacji; potem `Ok` i `Down` nie dają `SendOskAction`.
+- `tools/fixtures/osk-replay-walks.json`: cztery ścieżki (`fg-phrase-walk`, `ml-address-walk`, `ml-address-polish-walk`, `ml-address-polish-delete-walk`) wygenerowane przeszukaniem wszerz na kopii automatu `Get-OskReplayText` (jednorazowy skrypt w `%TEMP%`, poza repo), potem sprawdzone przez oba odbiorniki fikstury: `WindowOskPortTests` (17 przypadków przez model panelu produktu) i `tools/check-run-entries.ps1` (17 przypadków przez `Get-OskReplayText`). Liczba 13 → 17 w obu. W `check-run-entries.ps1` dochodzą `fg-phrase-text` i `fg-phrase-length` (fraza = 20 znaków z punktów kodowych), `ml-walks-count` i `ml-walk-extends-*` (każda ścieżka `ml-` zaczyna się od słów poprzedniej); ta sama zależność jest w `WindowOskPortTests` (`The_replay_fixture_pins_the_phrase_and_the_address_and_chains_the_moonlight_walks`).
+- `tools/check-osk-netflix/foreground.ps1`: `Get-FgFixtureWalk` (ścieżka po nazwie z fikstury, bez kopii `Steps`), krok F3p (F2 zamyka i otwiera klawiaturę, ścieżka `fg-phrase-walk`, dokument = znacznik + fraza, `foregroundTextSent` +20, `textInsertDropped` +0), F4 porównuje z dokumentem po F3p, końcowe sprawdzenie wycieku obejmuje `pamietniki` z `i` (z punktów kodowych), `wampir` oraz polskie `e` i `o`, dosłownie i jako zapis `\u0119`/`\u00f3`.
+- `tools/check-osk-netflix.ps1`: `-App notepad|moonlight` (`-App moonlight` przy `-Target web` to exit 2 przed uruchomieniem czegokolwiek), dot-source `moonlight-ui.ps1`, Synopsis, Description i przykład.
+- `tools/check-osk-netflix/moonlight-ui.ps1` (nowy): `Invoke-MoonlightUiScenario` M1-M7 jak w planie: preflight, kopia `reg export` i odcisk listy hostów, tymczasowy `apps.json` z jednym kafelkiem `native`, UI Automation dla pola (fokusowany `Edit`, `ValuePattern`), geometria per-monitor (`OskMoonlight.Win.Measure`), hit-test nakładki ułamkami z `Get-PanelPoints`, anulowanie dialogu przez `InvokePattern`, Home i Zamknij produktu, końcowe sprawdzenie wycieku, `finally` dotykający tylko procesów tego przebiegu i `Restore-MlHosts` (kasuje klucz `hosts` i importuje kopię, dopiero gdy klient zniknął). Liczniki: M4 +10, M5 +1 znak i +1 „Usuń”. Gałęzie not applicable (brak pola dialogu) idą przez `Stop-NotApplicable`; okno niepełnoekranowe zapisuje powód i nie jest porażką.
+- Notes epiki, Open Questions spec oraz DW-248 i DW-250 dostały wpisy (pomiar planu; potwierdzenie na żywo to etap E2E). Dev nie potrzebował nowych numerów DW (następny wolny: DW-316).
+- Nie uruchomione tutaj, zgodnie z planem: aplikacja, `tools/check-osk-netflix.ps1` na żywo (oba scenariusze), `dotnet publish`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-25 (auto) — Review pass (Dev 10.10, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series))
+- verdicts: 27 findings — high 0, medium 8, low 10, false 8, maybe-false 1
+- findings:
+  - `[medium]` `[patch]` (blind) fraza fikstury z literówką (`pamętniki`, 19 znaków) — prawda: generator wpisał `pam` + `ę`, bez `i`; poprawione: ścieżka wygenerowana na nowo dla ` pami`+`ę`+`tniki wampir`+`ó`+`w` (20 znaków), przypięta testem `The_replay_fixture_pins_the_phrase_and_the_address_and_chains_the_moonlight_walks` i przypadkami `fg-phrase-text` i `fg-phrase-length` w `check-run-entries.ps1`
+  - `[medium]` `[patch]` (blind) słowo wycieku F3p zbudowane z tej samej literówki — ta sama przyczyna; `$FgPhraseWord` to teraz `pami`+`ę`+`tniki`
+  - `[false]` `[reject]` (blind) gołe `ę` i `ó` w skanie wycieku mogą dać fałszywą porażkę przy innym polskim tekście w logu — log scenariusza F nie ma polskiego tekstu (skan F3 szuka `ą` tak samo i był zielony w E2E 10.9), plan wymienia te skany; trafienie byłoby prawdziwym wyciekiem albo ustaleniem etapu E2E
+  - `[low]` `[patch]` (blind) rejestry podają wyniki jak fakt przed E2E — tekst planu mówi, że to pomiar planu; punkt spec mówi teraz „pomiar planu, potwierdzany w E2E kontrolą ... -App moonlight”
+  - `[false]` `[reject]` (blind) nakładkę zmierzono oknem zastępczym — Design Notes planu to mówią, okno ma style produktu, a M3 powtarza pomiar oknem produktu w E2E; intencja niczego tu nie wyklucza
+  - `[false]` `[reject]` (blind) plan wewnętrznie niespójny (Auto Run Result, puste logi, lista zadań) — poprawka to edycja planu tego buildu, a Finalize te sekcje wypełnia
+  - `[low]` `[patch]` (blind) łańcuch ścieżek `ml-` sprawdza tylko PowerShell — dodane sprawdzenie w Core (`StartsWith` każdej ścieżki `ml-`) w tym samym teście co przypięcie frazy
+  - `[false]` `[reject]` (blind) nowy test Keyboard jest cienki (inne zamknięcia, `PointerPolicy`, `targetChanged`) — plan wskazuje dokładnie ten test (verify: po `HideOsk` nic nie trafia do aplikacji); Back, Home i `targetChanged` mają własne testy w tym pliku i w 10.9
+  - `[low]` `[reject]` (blind) `-App` obsłużone częściowo (`-App notepad -Target web` przechodzi, brak testu exit 2) — exit 2 jest w Verification planu i został uruchomiony; test wymagałby uruchomienia procesu bez zysku
+  - `[medium]` `[patch]` (blind) przywracanie listy hostów kruche (`reg import` scala, podklucz dodany w przebiegu zostaje; import przed wyjściem klienta) — `Restore-MlHosts` kasuje klucz `hosts` i importuje kopię, tylko w `finally` po zatrzymaniu klienta (usuwa też klucz, którego wcześniej nie było); odcisk zostaje taki, jak definiuje plan
+  - `[low]` `[reject]` (blind) odpytywanie UIA po drzewie 3840x2160 jest drogie — kilka odpytań na krok w kontroli trwającej minuty; brak wskazanej szkody
+  - `[medium]` `[patch]` (edge) fraza 19 znaków zamiast 20 — ta sama przyczyna co pierwszy wiersz
+  - `[medium]` `[patch]` (edge) słowo wycieku `pamętniki` — ta sama przyczyna co pierwszy wiersz
+  - `[medium]` `[patch]` (edge) `reg import` nie usuwa dodanych podkluczy — ta sama przyczyna co wiersz o liście hostów z soczewki blind; poprawione przez `Restore-MlHosts`
+  - `[low]` `[patch]` (edge) przerwany przebieg przy braku klucza `hosts` przed startem zostawia go — ta sama przyczyna; `Restore-MlHosts` usuwa klucz, gdy nie było kopii, w `finally`
+  - `[low]` `[patch]` (edge) przywracanie, gdy klient jeszcze działa — ta sama przyczyna; przywracanie przeniesione do `finally` po zatrzymaniu klienta
+  - `[low]` `[patch]` (edge) wyjątek UIA w `Get-MlEdit` przerywa przebieg — `Get-MlEdit` łapie go i zwraca `$null`
+  - `[maybe-false]` `[reject]` (edge) klient zapisujący hosty wykryte przez mDNS daje fałszywe „host list changed” — gdyby prawdziwe, byłoby low (porażka, którą etap E2E pokaże z licznikami, odcisk wyznacza plan); rozstrzygnie przebieg z wykrywalnym hostem online (na UM760 `alder` jest wyłączony)
+  - `[medium]` `[patch]` (gap) nic nie przypina frazy F3p do tekstu ticketu — dodane sprawdzenie w Core i przypadki `fg-phrase-text` oraz `fg-phrase-length`; ta sama przyczyna co pierwszy wiersz
+  - `[low]` `[reject]` (gap, inne) logika `moonlight-ui.ps1` na żywo nie ma taniego testu — soczewka sama się zgadza; jej testem jest etap E2E
+  - `[low]` `[reject]` (intent) sformułowanie „rozstrzygnięte” opiera się na nakładce zastępczej, potwierdzenie produktu jest w E2E — patrz czwarty wiersz; zapis podaje teraz pomiar planu i kontrolę E2E
+  - `[false]` `[reject]` (intent) nowy test jest na poziomie Orchestratora i powtarza zachowanie z 8.25 — zadanie planu prosi właśnie o ten test domykający, część portu to `WindowOskPortTests:420`
+  - `[low]` `[reject]` (intent) powierzchnia Moonlighta to samo pole „Dodaj komputer” (bez listy hostów i PIN, dialog przez Ctrl+N, ścieżka pilotem tylko informacyjnie) — tak rozstrzyga plan (Design Notes: Ctrl+N, M2a informacja); parowanie PIN jest w odbiorze epiki
+  - `[false]` `[reject]` (intent) stand-in Notatnik nie ma pola wyszukiwania — plan wybrał własny plik Notatnika (scenariusz 10.9), ticket mówi „stand-in notepad.exe”
+  - `[medium]` `[patch]` (intent) wierność frazy: 19 znaków, literówka — ta sama przyczyna co pierwszy wiersz
+  - `[false]` `[reject]` (intent) asercje logu biegną tylko w kontroli na żywo — tak jest w planie: uruchamia je etap E2E (Verification, `E2E (fp-e2e stage)`)
+  - `[false]` `[reject]` (intent) fallback AD-9 nie jest zbudowany — wg planu i pomiaru (Never: bez fallbacku, gdy nakładka działa); Dev #2 buduje go dopiero po porażce E2E
 
 ## Design Notes
 
@@ -122,3 +163,13 @@ Status: ready-for-dev (Plan 10.10, 2026-11-25 (auto), ran on UM760 (MEDIASTATION
 Decyzje planu (auto): (1) bez zmian `src/`: routing `Keyboard` nad `native`/`moonlight` jest od 8.25, a pomiar planu nad pełnoekranowym UI Moonlighta pokazał działającą nakładkę oraz znaki Unicode (z polskimi) i `VK_BACK` w polu Qt; (2) fallback AD-9 (tryb okna bez ramki z `apps.json`) i `wScan` dla `VK_BACK` nie są budowane, a E2E powtarza pomiar oknem i sinkiem produktu; (3) stand-iny: Notatnik na własnym pliku z frazą „pamiętniki wampirów” (małe litery, OSK nie ma Shift) i klient Moonlight bez sesji jako kafelek `native`, dialog „Dodaj komputer” otwierany Ctrl+N, adres `192.0.2.10` (TEST-NET-1), dialog anulowany, lista hostów pilnowana odciskiem i kopią `.reg` w `%TEMP%`; (4) ścieżki D-pada w fiksturze `tools/fixtures/osk-replay-walks.json`, którą sprawdza replika PowerShell i model panelu produktu; (5) rozszerzenie `tools/check-osk-netflix.ps1 -Target foreground` o `-App moonlight` (nowy `check-osk-netflix/moonlight-ui.ps1` na helperach `foreground.ps1`), bez zmian sceny web; (6) wynik w Notes epiki, w Open Questions spec i w DW-248/DW-250 (Update), bez zmiany AD; Plex i parowanie zostają w odbiorze (Done when 5).
 
 Sondy planu (PowerShell, poza MediaStation, w `%TEMP%\plan1010probe\`) uruchomiły klienta Moonlight trzy razy i za każdym razem go zamknęły; lista hostów została bez zmian (1 → 1), a ustawienia klienta nie były zmieniane.
+
+### Dev 10.10 (2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series))
+
+Status: built. Route `full` (pinned), review `thorough` (pinned), cztery soczewki: blind-hunter, edge-case-hunter, verification-gap, intent-alignment.
+
+- Zmiana: test Orchestratora (`Keyboard` nad `native`/`moonlight` z `hwnd`, `HideOsk`, nic po ukryciu), 4 ścieżki fikstury D-pada (13 → 17 przypadków w `WindowOskPortTests` i `check-run-entries.ps1`), krok F3p w `check-osk-netflix.ps1 -Target foreground`, nowy scenariusz `-App moonlight` (`check-osk-netflix/moonlight-ui.ps1`, M1-M7), wpisy w Notes epiki, spec (Open Questions) i DW-248/DW-250. `src/` i `web/` bez zmian.
+- Przegląd: 27 uwag (high 0, medium 8, low 10, false 8, maybe-false 1). Zastosowane łatki (6 wpisów): fraza fikstury z literówką `pamętniki` (pomyłka generatora, 19 znaków zamiast 20; ścieżka wygenerowana na nowo i przypięta testami), przywracanie listy hostów przez `Restore-MlHosts` po zatrzymaniu klienta, wyjątek UIA w `Get-MlEdit`, sformułowanie w spec (pomiar planu, potwierdzany w E2E), sprawdzenie łańcucha ścieżek `ml-` w Core. Odrzucone: wszystkie pozostałe wiersze, każdy z powodem w Review Triage Log (m.in. gołe `ę`/`ó` w skanie wycieku, okno zastępcze nakładki, cienki test Keyboard, mDNS jako maybe-false). Odroczone: brak.
+- Weryfikacja na UM760: `dotnet build MediaStation.slnx` 0 błędów, 0 ostrzeżeń; `dotnet test` całe rozwiązanie 4193 zielone, 1 pominięty (`Dw301_burst_measurement_opt_in`), 0 porażek; filtr `OrchestratorOskTests|WindowOskPortTests` 179 zielonych (w tym nowa teoria i 17 przypadków parytetu); `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1` exit 0 w Windows PowerShell 5.1 i `pwsh`; parse (`Parser.ParseFile`) `moonlight-ui.ps1`, `check-osk-netflix.ps1`, `foreground.ps1` = 0 błędów w obu powłokach; `check-osk-netflix.ps1 -Target web -App moonlight` exit 2 z komunikatem o `-App`; `git diff c8992a5 --stat -- src/ web/` puste. Aplikacja i kontrole na żywo nie biegły (etap E2E).
+- Follow-up review recommended: `false` (żadna łatka nie była high; medium z jednej przyczyny, objęte testami i ponownie zweryfikowane).
+- Ryzyka resztkowe dla E2E: (1) M2 zakłada, że Ctrl+N otwiera dialog z pustym polem po jednej strzałce w górę z M2a; (2) odcisk listy hostów może zareagować na hosty wykryte przez mDNS (maybe-false); (3) F5 not applicable tylko z powodem systemowym, jak w 10.9; (4) skan wycieku `ę`/`ó` zakłada brak polskich liter w logu aplikacji (jak skan `ą` z 10.9); (5) Plex nie jest zainstalowany: jego część zostaje w odbiorze epiki (Done when 5).

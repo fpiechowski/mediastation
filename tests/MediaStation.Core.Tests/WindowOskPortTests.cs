@@ -826,7 +826,23 @@ public class WindowOskPortTests
     [Fact]
     public void The_replay_fixture_holds_every_walk_the_powershell_cases_run()
     {
-        Assert.Equal(13, ReplayWalks().Count());
+        Assert.Equal(17, ReplayWalks().Count());
+    }
+
+    /// <summary>Ticket 10.10: the phrase of step F3p and the address of the Moonlight steps are the texts the ticket names, and the <c>ml-</c> walks are one session.</summary>
+    [Fact]
+    public void The_replay_fixture_pins_the_phrase_and_the_address_and_chains_the_moonlight_walks()
+    {
+        var walks = ReplayWalks().ToDictionary(row => row.Data.Item1, row => (Walk: row.Data.Item2, Expect: row.Data.Item3));
+
+        // " pamiętniki wampirów": a space, then "pamiętniki wampirów" (the F3p check expects 20 characters, one sink call each).
+        Assert.Equal(" pamiętniki wampirów", walks["fg-phrase-walk"].Expect);
+        Assert.Equal(20, walks["fg-phrase-walk"].Expect.Length);
+        Assert.Equal("192.0.2.10", walks["ml-address-walk"].Expect);
+        Assert.Equal("192.0.2.10ł", walks["ml-address-polish-walk"].Expect);
+        Assert.Equal("192.0.2.10", walks["ml-address-polish-delete-walk"].Expect);
+        Assert.StartsWith(walks["ml-address-walk"].Walk + " ", walks["ml-address-polish-walk"].Walk, StringComparison.Ordinal);
+        Assert.StartsWith(walks["ml-address-polish-walk"].Walk + " ", walks["ml-address-polish-delete-walk"].Walk, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -250,7 +250,7 @@ function Escape-Text([string]$Text) { -join ($Text.ToCharArray() | ForEach-Objec
 # then a with long OK and its variant.
 $replayFixture = Join-Path $PSScriptRoot 'fixtures\osk-replay-walks.json'
 $replayCases = @((Get-Content -LiteralPath $replayFixture -Raw -Encoding UTF8 | ConvertFrom-Json))
-Report -Variant 'osk' -Name 'replay-fixture-cases' -Got ([string]$replayCases.Count) -Expect '13'
+Report -Variant 'osk' -Name 'replay-fixture-cases' -Got ([string]$replayCases.Count) -Expect '17'
 foreach ($c in $replayCases) {
     $expect = Escape-Text ([string]$c.expect)
     try { $got = Escape-Text (Get-OskReplayText -Steps @(Steps ([string]$c.walk))) }
@@ -258,6 +258,18 @@ foreach ($c in $replayCases) {
     # Report compares with -eq, which ignores case; the replay must match exactly.
     if ($got -cne $expect -and $got -eq $expect) { $got = 'CASE: ' + $got }
     Report -Variant 'osk' -Name $c.name -Got $got -Expect $expect
+}
+# Ticket 10.10: the `ml-` walks are one session of the Moonlight address field (tools/check-osk-netflix.ps1 -App moonlight): each starts with the words of
+# the one before it, so the check types only the rest of each walk into the same open keyboard.
+# The phrase of step F3p of tools/check-osk-netflix.ps1 is the ticket's "pamietniki wampirow" with its Polish letters, built from code points here (20 characters).
+$fgPhrase = ' pami' + [string][char]0x0119 + 'tniki wampir' + [string][char]0x00F3 + 'w'
+Report -Variant 'osk' -Name 'fg-phrase-text' -Got (Escape-Text ([string]@($replayCases | Where-Object { $_.name -eq 'fg-phrase-walk' })[0].expect)) -Expect (Escape-Text $fgPhrase)
+Report -Variant 'osk' -Name 'fg-phrase-length' -Got ([string]@($replayCases | Where-Object { $_.name -eq 'fg-phrase-walk' })[0].expect.Length) -Expect '20'
+$mlCases = @($replayCases | Where-Object { $_.name -like 'ml-*' })
+Report -Variant 'osk' -Name 'ml-walks-count' -Got ([string]$mlCases.Count) -Expect '3'
+for ($i = 1; $i -lt $mlCases.Count; $i++) {
+    $before = ([string]$mlCases[$i - 1].walk) + ' '
+    Report -Variant 'osk' -Name ('ml-walk-extends-' + $mlCases[$i - 1].name) -Got ([string](([string]$mlCases[$i].walk).StartsWith($before, [System.StringComparison]::Ordinal))) -Expect 'True'
 }
 
 # Get-OskShowLeaks of the module (ticket 8.13, independent review): the scan of step 8 of tools/check-osk-netflix.ps1 over synthetic log entries, parsed
