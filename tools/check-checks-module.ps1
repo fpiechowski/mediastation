@@ -57,6 +57,8 @@
         false for info, for to 'background', for another message name, for an entry without data and for $null.
       - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
         first returns the bare 'Notepad'), the last title when it never does, and '' for no window.
+      - Test-PopupHostClass (ticket 11.7, E2E attempt 1, F6): true for the popup host class of a packaged Notepad (`Microsoft.UI.Content.PopupWindowSiteBridge`, with or
+        without a suffix), false for the "Save as" dialog class #32770, the Notepad window class, an empty name and a name that only contains the text.
       - Stop-Profile: a dead root pid does not throw, a live root is gone when it returns, no callback throws.
 
     Exit code 0 only when every case passes, else 1.
@@ -71,7 +73,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids')
 $failures = 0
 
 function Report {
@@ -748,6 +750,7 @@ try {
     $neverTitle = Wait-WindowTitle -Handle ([IntPtr]1) -Contains 'check-file' -Seconds 0.3 -TitleReader { 'Notepad' }
     Report -Name 'wait-window-title-never' -Ok ($neverTitle -ceq 'Notepad') -Detail "title '$neverTitle'"
     Report -Name 'wait-window-title-no-window' -Ok ((Wait-WindowTitle -Handle ([IntPtr]::Zero) -Contains 'x' -Seconds 0.3) -ceq '') -Detail 'a zero handle has a title'
+    Report -Name 'popup-host-class' -Ok ((Test-PopupHostClass -ClassName 'Microsoft.UI.Content.PopupWindowSiteBridge') -and (Test-PopupHostClass -ClassName 'Microsoft.UI.Content.PopupWindowSiteBridge2') -and -not (Test-PopupHostClass -ClassName '#32770') -and -not (Test-PopupHostClass -ClassName 'Notepad') -and -not (Test-PopupHostClass -ClassName '') -and -not (Test-PopupHostClass -ClassName 'My.Microsoft.UI.Content.PopupWindowSiteBridge')) -Detail 'the popup host of a packaged Notepad was taken for a dialog, or a dialog for a popup host'
     Report -Name 'notepad-process-count' -Ok ((Get-NotepadProcessCount) -is [int]) -Detail 'not an int'
     # --- Stop-Profile. ---
 

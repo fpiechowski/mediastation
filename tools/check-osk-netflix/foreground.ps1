@@ -275,6 +275,11 @@ function Close-FgOsk {
     return $true
 }
 
+function Get-FgExtraWindows {
+    # The top-level windows of Notepad besides the document window and the popup hosts of the packaged app: a dialog (Save as) that is still open.
+    return @(@($fgWin::TopLevelOf([uint32]$notepadPid)) | Where-Object { $_ -ne $fgWindow.ToInt64() -and -not (Test-PopupHostClass -ClassName $fgWin::ClassOf([IntPtr]$_)) })
+}
+
 function Get-FgForeignLength {
     # The length the foreign window wrote to its file; -1 when it cannot be read as a number (the writer rewrites the file every 200 ms, so a read may collide
     # with it, and an empty read must never count as "0 characters").
@@ -607,10 +612,12 @@ function Invoke-ForegroundScenario {
         Assert-FgOwnDocument
         Send-FgChord -Modifiers @([byte]0x11, [byte]0x10) -Vk ([byte]0x53)
         $dialog = [IntPtr]::Zero
+        # The popup hosts of the packaged Notepad (Microsoft.UI.Content.PopupWindowSiteBridge) are no second window: one of them can be the foreground window for a
+        # moment before the "Save as" dialog opens, and taking it for the dialog left the real dialog open for F6 (11.7, E2E attempt 1).
         $found = Wait-For -Seconds 8 -Condition {
             $fg = (Get-Foreground)
-            if ($fg.hwnd -ne $fgWindow.ToInt64() -and $fg.pid -eq $notepadPid) { $script:fgDialogHandle = [IntPtr]$fg.hwnd; return $true }
-            foreach ($candidate in @($fgWin::TopLevelOf([uint32]$notepadPid))) { if ($before -notcontains $candidate -and $candidate -ne $fgWindow.ToInt64()) { $script:fgDialogHandle = [IntPtr]$candidate; return $true } }
+            if ($fg.hwnd -ne $fgWindow.ToInt64() -and $fg.pid -eq $notepadPid -and -not (Test-PopupHostClass -ClassName $fgWin::ClassOf([IntPtr]$fg.hwnd))) { $script:fgDialogHandle = [IntPtr]$fg.hwnd; return $true }
+            foreach ($candidate in @($fgWin::TopLevelOf([uint32]$notepadPid))) { if ($before -notcontains $candidate -and $candidate -ne $fgWindow.ToInt64() -and -not (Test-PopupHostClass -ClassName $fgWin::ClassOf([IntPtr]$candidate))) { $script:fgDialogHandle = [IntPtr]$candidate; return $true } }
             return $false
         }
         if (-not $found) {
@@ -683,6 +690,12 @@ function Invoke-ForegroundScenario {
             if ($native::IsWindow($dialog)) {
                 [void]$fgWin::PostMessageW($dialog, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
                 [void](Wait-For -Seconds 5 -Condition { -not $native::IsWindow($dialog) })
+            }
+            # No window of Notepad but the document may stay: a dialog left open takes the Ctrl+S of F6 (the file is then not saved).
+            $extraLeft = Wait-For -Seconds 5 -Condition { @(Get-FgExtraWindows).Count -eq 0 }
+            if (-not $extraLeft) {
+                foreach ($extra in @(Get-FgExtraWindows)) { [void]$fgWin::PostMessageW([IntPtr]$extra, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+                if (-not (Wait-For -Seconds 5 -Condition { @(Get-FgExtraWindows).Count -eq 0 })) { Problem 'F5: a window of Notepad other than the document is still open after the second window was closed, so Ctrl+S of F6 would reach it' }
             }
             Set-Front -Handle $fgWindow
             if (-not (Wait-FgForeground -Handle $fgWindow -Seconds 8)) { Stop-NotApplicable 'F5: Notepad did not come back to the foreground after the second window closed (foreground lock)' }

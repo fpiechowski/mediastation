@@ -3,7 +3,7 @@ title: 'Cel foreground: port OSK sprawdza właściciela okna i GA_ROOT przed ka�
 type: 'feature'
 ticket: 7
 created: '2026-11-25'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '7f78cda42fd9b753884f86d9dcd4cd29c5ecd08b'
 route: 'full'
 route_source: 'pinned'
@@ -111,6 +111,23 @@ Dev 11.7, 2026-11-25, maszyna UM760 (MEDIASTATION, F7BSI, EliteMini Series; `bas
 - Odchylenie od planu: test Orchestratora „aplikacja już nie `Foreground` → routing `shell`” pominięty: `CloseOskAfterExit` zamyka OSK w tym samym kroku, w którym aplikacja opuszcza `Foreground`, więc `targetLost` przy otwartej OSK nad aplikacją poza `Foreground` nie jest osiągalny (`RouteBeforeOsk` zostaje pokryty istniejącymi testami zamknięcia).
 - Pliki `src/` zapisane w CRLF jak reszta kopii roboczej (test `OskWindowSourceTests` porównuje `\r\n`).
 
+### Dev 11.7 #2 (2026-11-25, maszyna UM760: MEDIASTATION, F7BSI, EliteMini Series; powtórka po `## E2E checks`, próba 1, `fail` w F6)
+
+**Przyczyna (zbadana, nie zgadnięta).** To błąd kontroli `tools/check-osk-netflix/foreground.ps1`, nie produktu; hipotezy E2E („`targetLost` zamyka OSK w F4” i „Notatnik bez fokusu przy `Ctrl+S`”) nie potwierdziły się. Ustalenia z logu aplikacji z biegów E2E (`%LOCALAPPDATA%\MediaStation\logs\mediastation-2026-11-25.jsonl`, 13:45 UTC nieudany bieg, 13:47 UTC bieg bazowy `7f78cda`), z własnych biegów powtórki (F6 `False` odtworzone) i z tymczasowego zrzutu okien procesu Notatnika (klasa, tytuł, okno na wierzchu, usunięty po badaniu):
+
+- F5 szuka „drugiego okna Notatnika” jako pierwszego okna procesu Notatnika, które jest na wierzchu i nie jest oknem dokumentu. Pakietowy (WinUI) Notatnik ma wiele ukrytych okien najwyższego poziomu `Microsoft.UI.Content.PopupWindowSiteBridge` („Host okna podręcznego”), a po `Ctrl+Shift+S` jedno z nich na chwilę wchodzi na wierzch, zanim otworzy się prawdziwe okno `#32770 „Zapisz jako”` (w zrzucie: popup `1246960` po 0,2 s, dialog `2230036` po ~1 s; w logu E2E dwa kolejne `foregroundChanged owner=foreign`: `127665592`, potem `67764684`).
+- Kontrola brała popup za `$dialog` i do niego słała `WM_CLOSE`. Prawdziwy dialog „Zapisz jako” zostawał otwarty (zrzut „po `WM_CLOSE`” i „przed `Ctrl+S`” w F6: `#32770 Zapisz jako vis=True`), więc `Ctrl+S` z F6 trafiał w modalny dialog i plik się nie zapisywał (`F6: the file holds the document: False`, 6 s czekania).
+- Dlaczego dopiero teraz: w bazie F5 zaczynało się ~0,5-0,8 s później, bo przed nim `Close-FgOsk` (klawisz + `Start-Sleep 500`) zamykał jeszcze otwartą klawiaturę, a popup nie wyprzedzał wtedy dialogu. W 11.7 klawiatura zamyka się już w F4 (`targetLost`), więc F5 startuje od razu po powrocie Notatnika i wyścig wychodzi na jaw. Sprawdzone: ten sam bieg z `Start-Sleep 700` po `Ctrl+Shift+S` przechodzi (F6 `True`), bez niego pada (F6 `False`), a okno z `$dialog` w zrzucie jest wtedy popupem. Wyścig tkwił w kontroli od 10.10 (kod F5 bez zmian), 11.7 tylko zmieniła jego czas.
+- Produkt: `oskClosed targetLost` i powrót routingu na `app` są poprawne (`[HideOsk, SetInputRouting]`, `inputRouting mode=app`, brak `oskWindowActivated`); nic z tego, co użytkownik widzi, się nie psuje, więc **AD-9 bez zmian** (2026-11-25 (auto), Dev #2: przyczyną jest wybór okna przez kontrolę, nie zamknięcie OSK przez port).
+
+**Poprawka (tylko `tools/`, `src/` bez zmian).**
+- `tools/MediaStation.Checks.psm1`: nowa `Test-PopupHostClass` (klasa `Microsoft.UI.Content.PopupWindowSiteBridge*`), wyeksportowana.
+- `tools/check-osk-netflix/foreground.ps1`: F5 pomija okna tej klasy przy szukaniu drugiego okna (okno na wierzchu i nowe okna najwyższego poziomu); nowy pomocnik `Get-FgExtraWindows` (okna procesu poza dokumentem i popupami); po zamknięciu dialogu F5 czeka, aż nie zostanie żadne takie okno, a pozostałe zamyka `WM_CLOSE`; jeśli któreś zostaje, jest to `Problem` F5 (zamiast niejasnej porażki F6). Żaden krok ani przypadek N/A nie zniknął.
+- `tools/check-checks-module.ps1`: przypadek `popup-host-class` (popup z sufiksem i bez: tak; `#32770`, `Notepad`, pusta nazwa, nazwa z cudzym prefiksem: nie) i wpis w liście przeniesionych funkcji i w opisie.
+- Regresja: przypadek samotestu `popup-host-class` (PASS na 5.1 i 7) plus sam F5/F6 kontroli, który teraz łapie pozostawiony dialog jako własny `Problem` F5.
+
+**Weryfikacja (UM760).** `tools/check-osk-netflix.ps1 -Target foreground` na HEAD z poprawką, dwa biegi pod rząd: F1-F4, F6 i `end` PASS (F6 `the file holds the document: True`, `notRunning True, window gone True, Notepad gone True`), F4 `oskTextDropped targetNotForeground` x1 i `oskClosed targetLost` x1 bez `action`, F5 N/A jak w 10.10 (`managed=false`), exit 0 oba razy (dowody `logs\osk-foreground-evidence-20261125-135837` i `-140027`). Pozostałe punkty niżej w `## Auto Run Result`.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -149,6 +166,43 @@ Dev 11.7, 2026-11-25, maszyna UM760 (MEDIASTATION, F7BSI, EliteMini Series; `bas
     - `[false]` `[reject]` routing poza `Foreground` — jak Edge Case 7.
     - `[low]` `[reject]` `targetChanged` tylko w testach jednostkowych — zapisane w planie i AD-9 („Nie wiadomo”).
     - `[false]` `[reject]` Plex i Moonlight bez dowodu, plik planu nieaktualny — best-effort i odbiór zbiorczy z intencji; plan zapisuje Finalize.
+
+### 2026-11-25 — Review pass (Dev 11.7 #2, powtórka po porażce F6 E2E; diff od `baseline_revision` bez `_bmad-output`, cztery soczewki)
+- verdicts: 29 findings — high 0, medium 0, low 21, false 8, maybe-false 0 (routes: 0 patch, 29 reject; 13 wierszy `carried` z przeglądu 1 powyżej)
+- findings:
+  - Blind Hunter (13):
+    - `[false]` `[reject]` `carried` `PortOnNotepad` na puli wątków bez szeregowania — `Enqueue`/`Drain` portu serializuje pracę (`_scheduled`), jak w wierszu z przeglądu 1.
+    - `[low]` `[reject]` test obcego okna polega na `Thread.Sleep(300)` i może przejść „pusto” — test czeka na dodatni sygnał (jeden `Posted()` `TargetLost`, dwa wpisy `oskTextDropped`), a nieobecność tekstu sprawdza po nim; zmiana na kolejkę sygnałów to większa przebudowa testu bez nazwanej szkody.
+    - `[low]` `[reject]` `carried` pierwsze odrzucenie zamyka klawiaturę na stałe (chwilowa zmiana okna, wyjątek delegata) — decyzja Winstona AD-9 („zamyka już pierwsze odrzucenie”), intencja wyklucza łagodniejszą regułę.
+    - `[low]` `[reject]` `carried` wyjątek `isForeground` logowany jak zwykłe `targetNotForeground` — wiersz macierzy intencji; osobny powód to nowa wartość listy zamkniętej AD-9.
+    - `[low]` `[reject]` kolejne odrzucone znaki do `HideOsk` logują `warn` każdy — to wymóg macierzy (wiersz 3: „po jednym `warn` każdy”); okno do `HideOsk` to jedna rundka w procesie.
+    - `[low]` `[reject]` `carried` `switch` w `OnOskCloseRequested` mapuje nieznany klucz na `Done` — zachowanie sprzed zmiany, wszystkie trzy wartości obsłużone.
+    - `[low]` `[reject]` użytkownik nie widzi, czemu klawiatura zniknęła, a routing wraca na aplikację bez okna na wierzchu — AD-9 odrzuca osobny sygnał w panelu, a `[HideOsk, SetInputRouting(app)]` jest wymogiem intencji.
+    - `[false]` `[reject]` `$script:FgMeasuredDrops` ustawiane tylko w F4 — przypisanie stoi zaraz po `Enter-Step F4`, przed gałęzią N/A; bieg kończący się przed F4 nie dociera do `end` (`Stop-NotApplicable`).
+    - `[low]` `[reject]` przy nieudanym oczekiwaniu na odrzucenie padają dwa `Problem` za jedną przyczynę — kosmetyka wyniku, brak szkody.
+    - `[low]` `[reject]` sprzątanie F5 zamyka `WM_CLOSE` każde dodatkowe okno procesu Notatnika bez sprawdzania klasy — to okna Notatnika uruchomionego przez kontrolę (kontrola kończy się kodem 2, gdy Notatnik już działa, więc nie ma kart osoby), a celem jest właśnie usunięcie pozostawionego dialogu przed `Ctrl+S`.
+    - `[low]` `[reject]` `carried` asercja tekstu źródłowego zamiast zachowania dla wiązania `isForeground` — wzorzec repo dla `windowOwner:`; żywa kontrola F4/F5 i tak wykryje brak argumentu.
+    - `[low]` `[reject]` drobne niespójności (`noSink` jako literał, kolejność stałych, powtórzona asercja, komentarze z historią „E2E attempt”) — kosmetyka; komentarze z numerem próby E2E to konwencja plików `tools/` (np. 10.9, próba 2).
+    - `[false]` `[reject]` dokumenty i typy TS poza diffem — artefakty BMad są poza tym diffem z założenia, a typy generuje `npm run contracts` poza git (zweryfikowane w przeglądzie 1: `contracts`, `typecheck`, `npm test` 0, `web/` bez zmian).
+  - Edge Case Hunter (5):
+    - `[low]` `[reject]` `carried` chwilowa zmiana okna zamyka klawiaturę na pokazanie — decyzja Winstona, jak wyżej.
+    - `[low]` `[reject]` przytrzymanie „Usuń” loguje `warn` przy każdym powtórzeniu do `HideOsk` — powtórzenie co kilkadziesiąt ms, rundka `OskCloseRequested`→`HideOsk` trwa milisekundy w procesie; wymóg macierzy to jeden `warn` na odrzucony znak.
+    - `[low]` `[reject]` `carried` wyjątek delegata `isForeground` jako `targetNotForeground` — jak wyżej.
+    - `[false]` `[reject]` `carried` zgubione żądanie `TargetLost` zostawia zatrzask — żądanie idzie `loop.Post` w procesie, a kolejne pokazanie ma nowy `showId`.
+    - `[low]` `[reject]` `TargetLost` od innego nadawcy albo dla celu `web` zamknie `web` bez `SendPageOsk` — port nie wysyła go dla `web` (wiersz macierzy), panel nigdy go nie zwraca; brak nazwanego nadawcy, a straż to nowa gałąź bez szkody.
+  - Verification Gap (4):
+    - `[low]` `[reject]` wiązanie `isForeground` w `CompositionRoot` tylko asercją tekstu źródłowego — soczewka sama przyjmuje wzorzec repo (`windowOwner:`), a mocniejszy test wymaga szwu w `CompositionRoot`; żywe F4/F5 są weryfikacją prawdziwą. Wiersz z przeglądu 1 (brak jakiegokolwiek testu) został załatwiony asercją.
+    - `[false]` `[reject]` `carried` `PortOnNotepad` na `ThreadPool` — jak w Blind Hunter 1.
+    - `[false]` `[reject]` w teście kontrolnym `Show` i `Ok` mogą się wyprzedzić — kolejka portu zachowuje kolejność dostarczenia, a `Show` przed `Ok` w jednym wątku testu jest kolejkowane w tej kolejności.
+    - `[low]` `[reject]` oba testy się pomijają bez pulpitu — to wzorzec `SkipWithoutDesktop`, a logikę gałęzi pokrywa `WindowOskPortTests`.
+  - Intent Alignment (7, opisowe):
+    - `[low]` `[reject]` `carried` test z Notatnikiem na powierzchni portu, nie całego łańcucha — łańcuch od kliku do `oskClosed` to F4 w E2E, jak w przeglądzie 1.
+    - `[low]` `[reject]` `carried` testy Orchestratora startują od ręcznego `OskCloseRequested` — oba końce mają testy, połączenie to `loop.Post`.
+    - `[false]` `[reject]` `carried` typy TS poza diffem — jak wyżej.
+    - `[low]` `[reject]` F4/F5 nie mierzą już `foregroundMismatch` sinka — wyścig sinka po sprawdzeniu w porcie nie da się wywołać na żywo, a „kontrola nie traci przypadków” (krok i przypadek N/A zostają, oczekiwanie zmienia się razem z zachowaniem produktu, jak planowano).
+    - `[low]` `[reject]` `carried` `targetChanged` tylko w testach jednostkowych — zapisane w planie i AD-9.
+    - `[low]` `[reject]` `Test-PopupHostClass` i sprzątanie F5 poza tekstem intencji — to poprawka z briefu Dev #2 (przyczyna porażki F6), w `tools/`, zapisana w `### Dev 11.7 #2`.
+    - `[false]` `[reject]` dokumenty z `references` poza diffem — diff z założenia bez `_bmad-output`; DW-250 i AD-8/9/16 były edytowane w Dev #1 (`built`).
 
 ## Design Notes
 
@@ -200,6 +254,27 @@ Status: built. Trasa `full`, przegląd `thorough` (pinned): cztery soczewki (`bl
 - Nie uruchomiono: żywych kontroli (`check-osk-netflix.ps1 -Target foreground`, `-Target web`, `-ForegroundApp moonlight`): należą do etapu E2E (`fp-e2e`).
 
 **Ryzyka resztkowe.** `targetChanged` na żywo nie wystąpi (tylko testy jednostkowe); F5 może zostać N/A (`managed=false`, jak w 10.10); Plex i okno strumienia Moonlighta do zbiorczego odbioru na UM760 (DW-248). Odchylenie od planu: brak testu Orchestratora „aplikacja poza `Foreground` → routing `shell`” (nieosiągalny przez `CloseOskAfterExit`).
+
+### Dev 11.7 #2 (2026-11-25, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built. Trasa `full`, przegląd `thorough` (pinned): cztery soczewki, jedna runda, bez pętli. Powód powtórki: `## E2E checks` próba 1, `fail` w F6.
+
+**Przyczyna i poprawka.** Opisane w `### Dev 11.7 #2` pod `## Implementation Notes`. W skrócie: F5 kontroli brało za „drugie okno Notatnika” ukryty popup `Microsoft.UI.Content.PopupWindowSiteBridge`, który na chwilę wchodzi na wierzch przed prawdziwym oknem „Zapisz jako”; `WM_CLOSE` szło w popup, dialog zostawał otwarty i `Ctrl+S` z F6 trafiał w niego. Błąd był w kontroli od 10.10, a 11.7 tylko skróciła czas przed F5 (OSK zamyka się już w F4). Produkt i AD-9 bez zmian; `src/` bez zmian w tej powtórce.
+
+**Pliki (Dev #2).**
+- `tools/MediaStation.Checks.psm1` — `Test-PopupHostClass` (wyeksportowana).
+- `tools/check-osk-netflix/foreground.ps1` — F5 pomija popupy przy szukaniu drugiego okna; `Get-FgExtraWindows`; po zamknięciu dialogu czekanie na brak okien poza dokumentem, pozostałe zamykane, a nieusunięte to `Problem` F5.
+- `tools/check-checks-module.ps1` — przypadek `popup-host-class`, wpis na liście przeniesionych funkcji i w opisie.
+
+**Przegląd.** 29 wierszy: patch 0, deferred 0, odrzucone 29 z uzasadnieniem w `## Review Triage Log` (high 0, medium 0, low 21, false 8; 13 wierszy `carried`). **Follow-up review recommended:** `false` (patched: high 0, medium 0).
+
+**Weryfikacja (UM760, po poprawce).**
+- `dotnet test MediaStation.slnx`: 4544 testów, 0 błędów, 1 pominięty (opt-in DW-301); w tym dwa testy z prawdziwym Notatnikiem (nie pominięte).
+- `web/`: bez zmian względem `7f78cda` (`git diff --stat 7f78cda… -- web/` puste, kontrakty bez zmian w tej powtórce), więc `npm run contracts`/`typecheck`/`npm test` nie były uruchamiane ponownie (zielone w Dev #1: 0, 0, 0).
+- `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1`: exit 0 na Windows PowerShell 5.1 i pwsh 7 (przypadek `popup-host-class` PASS na obu); parser 5.1 i 7 na `check-osk-netflix.ps1`, `foreground.ps1`, `MediaStation.Checks.psm1`, `check-checks-module.ps1`: 0 błędów.
+- Żywa kontrola `tools/check-osk-netflix.ps1 -Target foreground` (HEAD d665851 plus ta poprawka, opublikowana aplikacja z E2E, bo `src/` bez zmian): odtworzenie porażki przed poprawką (F6 `False`, trzykrotnie, w tym ze zrzutem okien: `$dialog` = popup, dialog „Zapisz jako” otwarty), z poprawką dwa biegi pod rząd exit 0, F6 `True`, F4 `oskTextDropped targetNotForeground` x1 i `oskClosed targetLost` x1 bez `action`, F5 N/A (`managed=false`, jak w 10.10). To nie zastępuje etapu E2E: `-Target web` i `-ForegroundApp moonlight` nie były uruchamiane, a E2E na końcowym HEAD powtarza Ticket lead.
+
+**Ryzyka resztkowe.** Bez zmian względem Dev #1 (`targetChanged` tylko w testach jednostkowych, F5 N/A, Plex i okno strumienia Moonlighta do zbiorczego odbioru UM760, DW-248). Kontrola F5 zależy od klasy popupu pakietowego Notatnika (`Microsoft.UI.Content.PopupWindowSiteBridge`): inna wersja Notatnika z innym hostem popupów dałaby ten sam wyścig, ale nowy `Problem` F5 (pozostawione okno) nazwie przyczynę zamiast porażki F6.
 
 ## E2E checks
 
