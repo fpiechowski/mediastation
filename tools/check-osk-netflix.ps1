@@ -7,7 +7,7 @@
     outside the window (the clip lifted by the check) is swallowed, and none of it activates the window; step 4b a word with a digit, a space and a Polish
     letter through the "123" layer, "Usun", "Spacja" and long OK, M6 Home at least 3 times closes it and OK on the field opens it again. Live, on this
     machine, on a copy of the Netflix profile.
-    -Target foreground (tickets 10.9, 10.10) types over a `native` tile instead: Notepad by default, the UI of the Moonlight client with -App moonlight.
+    -Target foreground (tickets 10.9, 10.10) types over a `native` tile instead: Notepad by default, the UI of the Moonlight client with -ForegroundApp moonlight.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. Same set-up as tools/check-netflix-dpad.ps1: the published app is copied to %TEMP% and runs a throwaway web tile
@@ -126,7 +126,7 @@
 
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\osk-netflix-evidence-<ts>`; the screenshots show the field, so they stay outside the repo.
 
-    -Target foreground -App moonlight (ticket 10.10, AD-9, DW-248, DW-250) runs the same keyboard over the UI of the real Moonlight client (no stream, no pairing,
+    -Target foreground -ForegroundApp moonlight (ticket 10.10, AD-9, DW-248, DW-250) runs the same keyboard over the UI of the real Moonlight client (no stream, no pairing,
     the host list unchanged) from a `native` tile: tools/check-osk-netflix/moonlight-ui.ps1, steps M1 to M7. The address of an unreachable host (192.0.2.10, RFC 5737)
     goes into the "Add computer" dialog (Ctrl+N) by the D-pad, then a Polish letter and "Usun"; the overlay is measured over the full-screen client window.
     The dialog is cancelled and the host list is compared before and after (a changed list is restored from a copy and fails the run). The address and the
@@ -163,7 +163,7 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground
 
 .EXAMPLE
-    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground -App moonlight
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight
 #>
 param(
     [string]$MediaStation = '',
@@ -174,14 +174,14 @@ param(
     [ValidateRange(3, 10)][int]$HomeRounds = 3,
     [string]$EvidenceDir = '',
     [ValidateSet('web', 'foreground')][string]$Target = 'web',
-    [ValidateSet('notepad', 'moonlight')][string]$App = 'notepad'
+    [ValidateSet('notepad', 'moonlight')][string]$ForegroundApp = 'notepad'
 )
 
 $ErrorActionPreference = 'Stop'
 
-# Ticket 10.10: -App picks the window of the foreground scenario; the web scenario has no such choice, so nothing is started for it.
-if ($App -ne 'notepad' -and $Target -ne 'foreground') {
-    Write-Host 'VERDICT not applicable: -App applies to -Target foreground only'
+# Ticket 10.10: -ForegroundApp picks the window of the foreground scenario; the web scenario has no such choice, so nothing is started for it.
+if ($ForegroundApp -ne 'notepad' -and $Target -ne 'foreground') {
+    Write-Host 'VERDICT not applicable: -ForegroundApp applies to -Target foreground only'
     exit 2
 }
 
@@ -309,7 +309,7 @@ Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evi
 # -Target foreground (ticket 10.9): the keyboard over a `native` tile with Notepad, before any web preflight, so no Edge, profile or Netflix account is touched.
 if ($Target -eq 'foreground') {
     . (Join-Path $PSScriptRoot 'check-osk-netflix\foreground.ps1')
-    if ($App -eq 'moonlight') {
+    if ($ForegroundApp -eq 'moonlight') {
         . (Join-Path $PSScriptRoot 'check-osk-netflix\moonlight-ui.ps1')
         exit (Invoke-MoonlightUiScenario)
     }

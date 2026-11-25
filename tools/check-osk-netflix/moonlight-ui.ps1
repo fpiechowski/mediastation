@@ -1,4 +1,4 @@
-# The `-Target foreground -App moonlight` scenario of tools/check-osk-netflix.ps1 (ticket 10.10, AD-9, DW-248, DW-250): the on-screen keyboard over the UI of the
+# The `-Target foreground -ForegroundApp moonlight` scenario of tools/check-osk-netflix.ps1 (ticket 10.10, AD-9, DW-248, DW-250): the on-screen keyboard over the UI of the
 # real Moonlight client, started by the product from a `native` tile (no stream, no pairing, no host added), whose characters and "Usun" go to the window in the
 # foreground through SendInput. The field is the one of the "Add computer" dialog of the client (Ctrl+N), read through UI Automation.
 # Dot-sourced by check-osk-netflix.ps1 after foreground.ps1, whose helpers it uses (`Get-FgCount`, `Press-FgKey`, `Invoke-FgWalk`, `Open-FgOsk`, `Close-FgOsk`,
