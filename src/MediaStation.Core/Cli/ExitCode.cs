@@ -41,8 +41,16 @@ public enum ExitCode
     SmokeFailed = 8,
 
     /// <summary>
-    /// The supervisor (<c>--supervise</c>) could not start its child process (no file, access denied); the exception
-    /// is in the <c>superviseChildStartFailed</c> entry. Restart with backoff is a separate entry of the epic.
+    /// Reserved. Until 11.2 the supervisor (<c>--supervise</c>) returned it when it could not start its child process
+    /// (no file, access denied). Since 11.2 a failed start is logged (<c>superviseChildStartFailed</c>) and retried with a
+    /// backoff, so a run never returns it; the value keeps its meaning so that an old record is not misread.
     /// </summary>
     SuperviseChildStartFailed = 9,
+
+    /// <summary>
+    /// <c>..\install.json</c> exists but is unreadable or invalid (AD-17). The process writes no log entry at all (it has no
+    /// data root to write it to) and the supervisor does not restart it: a restart cannot repair the file. The repair is
+    /// <c>install.ps1</c>, which rewrites it.
+    /// </summary>
+    InstallInvalid = 10,
 }

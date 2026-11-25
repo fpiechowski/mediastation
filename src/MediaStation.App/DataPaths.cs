@@ -1,0 +1,23 @@
+using System.IO;
+
+namespace MediaStation.App;
+
+/// <summary>
+/// The folders under the data root (AD-17): config, icons, logs, profiles and the shell's WebView2 data. The root itself
+/// comes from <see cref="MediaStation.Core.Install.DataRootResolution"/>; this type only joins names.
+/// </summary>
+public sealed class DataPaths(string root)
+{
+    public string Root { get; } = root;
+
+    public string Config { get; } = Path.Combine(root, "config");
+
+    /// <summary>Tile icons (<c>icon</c> in <c>apps.json</c> is a file name here); the shell reads them through <c>ShellOrigin.IconsHost</c>.</summary>
+    public string Icons { get; } = Path.Combine(root, "config", "icons");
+
+    public string Logs { get; } = Path.Combine(root, "logs");
+
+    public string Profiles { get; } = Path.Combine(root, "profiles");
+
+    public string WebView2 { get; } = Path.Combine(root, "webview2");
+}

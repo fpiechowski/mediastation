@@ -23,12 +23,29 @@ public static class SingleInstance
     /// </summary>
     public static bool TryAcquire(ILog log)
     {
+        if (!TryAcquire(log, MutexName, out var held))
+        {
+            return false;
+        }
+
+        // Trzymany do końca procesu; OS zwalnia mutex, więc nie ma ręcznego ReleaseMutex.
+        _mutex = held;
+        return true;
+    }
+
+    /// <summary>
+    /// The whole logic of <see cref="TryAcquire(ILog)"/> under a name the caller chooses, so a test can use a name of its own
+    /// and run on any machine. On <c>true</c> the caller owns <paramref name="held"/> (a mutex is owned by the thread that took it).
+    /// </summary>
+    internal static bool TryAcquire(ILog log, string mutexName, out Mutex? held)
+    {
         ArgumentNullException.ThrowIfNull(log);
 
+        held = null;
         Mutex? mutex = null;
         try
         {
-            mutex = new Mutex(initiallyOwned: false, MutexName);
+            mutex = new Mutex(initiallyOwned: false, mutexName);
             if (!mutex.WaitOne(0))
             {
                 mutex.Dispose();
@@ -46,8 +63,7 @@ public static class SingleInstance
             return false;
         }
 
-        // Trzymany do końca procesu; OS zwalnia mutex, więc nie ma ręcznego ReleaseMutex.
-        _mutex = mutex;
+        held = mutex;
         return true;
     }
 

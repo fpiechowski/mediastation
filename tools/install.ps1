@@ -11,16 +11,20 @@
       2. Extracts to <InstallRoot>\.<version>.partial-<guid>, then renames it to <InstallRoot>\<version>. A version that is
          already installed is not extracted again ("already installed"): a running version is never overwritten. A failure
          removes the partial folder.
-      3. Makes sure the data root folders config\, data\, profiles\ and logs\ exist under %LOCALAPPDATA%\MediaStation
-         (AD-17: outside the version folder, so a new version keeps them). Only missing folders are created, and nothing
-         is written inside them.
-      4. Registers the task <TaskName> (replacing a task of the same name, which repairs it): trigger at logon of the
+      3. Makes sure the data root folders config\, data\, profiles\ and logs\ exist under the data root (AD-17: outside
+         the version folder, so a new version keeps them). The data root is -DataRoot, or %LOCALAPPDATA%\MediaStation
+         without it. Only missing folders are created, and nothing is written inside them.
+      4. Writes <InstallRoot>\install.json (AD-17, beside the version folders, so the supervisor and its child read it from
+         `..\install.json`): schemaVersion 1, dataRoot only when -DataRoot was given, and taskName. The file is written to a
+         temporary file and moved over the old one, so it is never half written; an install without -DataRoot rewrites
+         it without dataRoot (a repair). A failure exits 1 before the task is touched.
+      5. Registers the task <TaskName> (replacing a task of the same name, which repairs it): trigger at logon of the
          current user, the user's own interactive session without elevation, action <InstallRoot>\<version>\MediaStation.exe
          with the argument `--supervise` and nothing else, working directory = the version folder. No time limit (the
          default 72 h would kill the kiosk), normal priority 4 (the default 7 is below normal and the child inherits it),
          no battery condition, a second start while it runs is ignored.
 
-    It builds no install.json, takes no data root parameter and never touches a task of another name.
+    It never touches a task of another name.
     Exit code 0 = installed (or already installed), 1 = error with the reason on stderr. Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER Package
@@ -28,6 +32,11 @@
 
 .PARAMETER InstallRoot
     Where the version folders go. Default: %LOCALAPPDATA%\Programs\MediaStation.
+
+.PARAMETER DataRoot
+    The data root: config\, data\, profiles\, logs\ and webview2\ live here, and the app reads it from install.json.
+    Resolved against the PowerShell location like -InstallRoot. Default: none, which means %LOCALAPPDATA%\MediaStation.
+    Meant for checks that must not touch the user's data; AD-17 allows no other source of a data root.
 
 .PARAMETER TaskName
     Name of the scheduled task. Default: MediaStation.
@@ -38,6 +47,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Package,
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'Programs\MediaStation'),
+    [string]$DataRoot = '',
     [string]$TaskName = 'MediaStation'
 )
 
@@ -55,6 +65,9 @@ function Write-Step { param([string]$Message) Write-Host "install: $Message" }
 
 # A relative path would end up in the task action, and the task starts from another working directory.
 $InstallRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallRoot)
+# The same for the data root, which ends up in install.json as an absolute path (the app accepts nothing else).
+$dataRootGiven = -not [string]::IsNullOrWhiteSpace($DataRoot)
+if ($dataRootGiven) { $DataRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DataRoot) }
 
 $packageName = [System.IO.Path]::GetFileName($Package)
 if ($packageName -notmatch '^MediaStation-(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)-win-x64\.zip$') {
@@ -104,16 +117,37 @@ else {
 
 # --- 3. Data root folders (AD-17) ---
 
-$dataRoot = Join-Path $env:LOCALAPPDATA 'MediaStation'
-foreach ($name in @('config', 'data', 'profiles', 'logs')) {
-    $folder = Join-Path $dataRoot $name
-    if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
-        [void](New-Item -ItemType Directory -Path $folder -Force)
-        Write-Step "created $folder"
+$dataRootFolder = if ($dataRootGiven) { $DataRoot } else { Join-Path $env:LOCALAPPDATA 'MediaStation' }
+try {
+    foreach ($name in @('config', 'data', 'profiles', 'logs')) {
+        $folder = Join-Path $dataRootFolder $name
+        if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+            [void](New-Item -ItemType Directory -Path $folder -Force)
+            Write-Step "created $folder"
+        }
     }
 }
+catch { Stop-Install "creating the data root folders under $dataRootFolder failed: $($_.Exception.Message)" }
 
-# --- 4. The "at logon" task ---
+# --- 4. install.json beside the version folders (AD-17) ---
+
+$installJson = Join-Path $InstallRoot 'install.json'
+$installJsonTmp = "$installJson.tmp"
+try {
+    $record = [ordered]@{ schemaVersion = 1 }
+    if ($dataRootGiven) { $record['dataRoot'] = $DataRoot }
+    $record['taskName'] = $TaskName
+    $json = $record | ConvertTo-Json
+    [System.IO.File]::WriteAllText($installJsonTmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+    Move-Item -LiteralPath $installJsonTmp -Destination $installJson -Force
+    Write-Step "wrote $installJson"
+}
+catch {
+    if (Test-Path -LiteralPath $installJsonTmp) { Remove-Item -LiteralPath $installJsonTmp -Force -ErrorAction SilentlyContinue }
+    Stop-Install "writing $installJson failed: $($_.Exception.Message)"
+}
+
+# --- 5. The "at logon" task ---
 
 try {
     $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name

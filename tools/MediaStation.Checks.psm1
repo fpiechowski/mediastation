@@ -720,4 +720,263 @@ function Get-RunEntriesSince {
     return $out
 }
 
-Export-ModuleMember -Function Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince
+# --- Install and supervise checks (tickets 11.1, 11.2): shared by tools/check-install.ps1 and tools/check-supervise.ps1 ---
+
+function ConvertTo-UtcOffset {
+    param([object]$Value)
+    if ($Value -is [DateTime]) { return ([DateTimeOffset]$Value).ToUniversalTime() }
+    return [DateTimeOffset]::Parse([string]$Value, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal).ToUniversalTime()
+}
+
+function ConvertTo-Entries {
+    param([string[]]$Lines)
+    return @($Lines | Where-Object { $_.Trim().Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json })
+}
+
+function Test-PathUnderFolder {
+    # Case-insensitive prefix test on a folder boundary; a path that cannot be read is under nothing.
+    param([string]$Path, [string]$Folder)
+    if ([string]::IsNullOrEmpty($Path) -or [string]::IsNullOrEmpty($Folder)) { return $false }
+    return $Path.StartsWith($Folder.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Get-PreflightReason {
+    # '' when it is safe to run: the mutex is free and every MediaStation.exe runs from under $TempRoot (an earlier run of the check).
+    param([bool]$MutexExists, [object[]]$Processes, [string]$TempRoot)
+    if ($MutexExists) { return 'the instance mutex Local\MediaStation.SingleInstance is held: another MediaStation instance runs' }
+    foreach ($process in @($Processes)) {
+        if (Test-PathUnderFolder -Path $process.ExecutablePath -Folder $TempRoot) { continue }
+        if ([string]::IsNullOrEmpty($process.ExecutablePath)) { return "a MediaStation.exe runs and its path cannot be read (pid $($process.ProcessId))" }
+        return "MediaStation.exe already runs (pid $($process.ProcessId), $($process.ExecutablePath))"
+    }
+    return ''
+}
+
+function Get-FolderHash {
+    # One hash over the relative names and the bytes of every file under a folder; 'absent' when there is no folder or no file in it
+    # (install.ps1 may create an empty config\ on a machine that had none, and that is not a change of the user's files).
+    param([string]$Folder)
+    if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { return 'absent' }
+    if (@(Get-ChildItem -LiteralPath $Folder -Recurse -File).Count -eq 0) { return 'absent' }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $prefix = (Resolve-Path -LiteralPath $Folder).ProviderPath.TrimEnd('\') + '\'
+        foreach ($file in @(Get-ChildItem -LiteralPath $Folder -Recurse -File | Sort-Object FullName)) {
+            $nameBytes = $script:Utf8.GetBytes($file.FullName.Substring($prefix.Length).ToLowerInvariant() + "`n")
+            [void]$sha.TransformBlock($nameBytes, 0, $nameBytes.Length, $null, 0)
+            $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+            [void]$sha.TransformBlock($bytes, 0, $bytes.Length, $null, 0)
+        }
+        [void]$sha.TransformFinalBlock([byte[]]@(), 0, 0)
+        return ([System.BitConverter]::ToString($sha.Hash)).Replace('-', '')
+    }
+    finally { $sha.Dispose() }
+}
+
+function Invoke-ToolScript {
+    # Runs another tools script in a new process of the same edition; returns its exit code and its output lines.
+    param([string]$Script, [string[]]$ScriptArgs)
+    $psExe = (Get-Process -Id $PID).Path
+    $result = & {
+        $ErrorActionPreference = 'Continue'
+        $lines = @(& $psExe -NoProfile -ExecutionPolicy Bypass -File $Script @ScriptArgs 2>&1 | ForEach-Object { "$_" })
+        [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $lines }
+    }
+    return $result
+}
+
+function Get-ProcessesUnder {
+    # The processes of a folder, as Win32_Process objects: the exe is under it, or the command line has --user-data-dir with a path under it
+    # (a browser on a copied profile), plus every descendant of those. -Processes is the seam of the self-test; nothing else is ever returned.
+    param([string]$Folder, [object[]]$Processes = $null)
+    if ([string]::IsNullOrEmpty($Folder)) { return @() }
+    if ($null -eq $Processes) { $Processes = @(Get-CimInstance Win32_Process) }
+    $needle = $Folder.TrimEnd('\') + '\'
+    $selected = @{}
+    foreach ($process in $Processes) {
+        $commandLine = [string]$process.CommandLine
+        $profileArg = $commandLine.IndexOf('--user-data-dir', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $commandLine.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0
+        if ((Test-PathUnderFolder -Path $process.ExecutablePath -Folder $Folder) -or $profileArg) { $selected[[int]$process.ProcessId] = $process }
+    }
+    do {
+        $added = $false
+        foreach ($process in $Processes) {
+            if (-not $selected.ContainsKey([int]$process.ProcessId) -and $selected.ContainsKey([int]$process.ParentProcessId) -and [int]$process.ProcessId -ne [int]$process.ParentProcessId) {
+                $selected[[int]$process.ProcessId] = $process
+                $added = $true
+            }
+        }
+    } while ($added)
+    return @($selected.Values)
+}
+
+function Stop-ProcessesUnder {
+    # Kills only what Get-ProcessesUnder returns (with their trees). Never anything else.
+    param([string]$Folder)
+    foreach ($process in @(Get-ProcessesUnder -Folder $Folder)) {
+        & { $ErrorActionPreference = 'Continue'; try { & taskkill.exe /PID $process.ProcessId /T /F 2>&1 | Out-Null } catch { } }
+    }
+    return (Wait-For -Seconds 15 -Condition { @(Get-ProcessesUnder -Folder $Folder).Count -eq 0 })
+}
+
+function Get-MediaStationProcessesUnder {
+    param([string]$Folder)
+    return @(Get-ProcessesUnder -Folder $Folder | Where-Object { [string]$_.Name -ieq 'MediaStation.exe' })
+}
+
+function Find-SupervisorPair {
+    # The supervisor (`--supervise` in its command line) of the folder and its child, as Win32_Process objects, or $null for what is not there yet.
+    param([string]$Folder)
+    $all = @(Get-MediaStationProcessesUnder -Folder $Folder)
+    $supervisor = @($all | Where-Object { ([string]$_.CommandLine) -match '--supervise' }) | Select-Object -First 1
+    $child = $null
+    if ($null -ne $supervisor) { $child = @($all | Where-Object { [int]$_.ParentProcessId -eq [int]$supervisor.ProcessId }) | Select-Object -First 1 }
+    return [pscustomobject]@{ Supervisor = $supervisor; Child = $child; All = $all }
+}
+
+function Get-ParentageProblems {
+    # S and C are Win32_Process-like objects: ProcessId, ParentProcessId, ExecutablePath, CommandLine.
+    param([object]$Supervisor, [object]$Child, [string]$VersionDir, [object[]]$ChildrenOfSupervisor)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not (Test-PathUnderFolder -Path $Supervisor.ExecutablePath -Folder $VersionDir)) { $problems.Add('supervisor: the exe is not in the version folder') }
+    if (-not (Test-PathUnderFolder -Path $Child.ExecutablePath -Folder $VersionDir)) { $problems.Add('child: the exe is not in the version folder') }
+    if ([int]$Child.ParentProcessId -ne [int]$Supervisor.ProcessId) { $problems.Add("child: ParentProcessId $($Child.ParentProcessId), expected the supervisor $($Supervisor.ProcessId)") }
+    if ([string]$Child.CommandLine -match '--supervise') { $problems.Add('child: the command line has --supervise') }
+    if (@($ChildrenOfSupervisor).Count -ne 1) { $problems.Add("supervisor: $(@($ChildrenOfSupervisor).Count) child processes, expected 1") }
+    return $problems.ToArray()
+}
+
+function Get-TaskFacts {
+    # Reads only the task of that exact name.
+    param([string]$TaskName)
+    $task = Get-ScheduledTask -TaskName $TaskName
+    $triggers = @($task.Triggers)
+    $actions = @($task.Actions)
+    return [pscustomobject]@{
+        TriggerClasses = @($triggers | ForEach-Object { $_.CimClass.CimClassName })
+        TriggerUser = if ($triggers.Count -gt 0) { [string]$triggers[0].UserId } else { '' }
+        ActionCount = $actions.Count
+        Execute = if ($actions.Count -gt 0) { [string]$actions[0].Execute } else { '' }
+        Arguments = if ($actions.Count -gt 0) { [string]$actions[0].Arguments } else { '' }
+        WorkingDirectory = if ($actions.Count -gt 0) { [string]$actions[0].WorkingDirectory } else { '' }
+        LogonType = [string]$task.Principal.LogonType
+        RunLevel = [string]$task.Principal.RunLevel
+        TimeLimit = [string]$task.Settings.ExecutionTimeLimit
+        Priority = [int]$task.Settings.Priority
+        MultipleInstances = [string]$task.Settings.MultipleInstances
+    }
+}
+
+function Get-TaskProblems {
+    # Facts of the test task (see Get-TaskFacts): one at-logon trigger of the user, one `--supervise` action, the kiosk settings.
+    param([object]$Facts, [string]$ExePath, [string]$VersionDir, [string]$User)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (@($Facts.TriggerClasses).Count -ne 1 -or @($Facts.TriggerClasses)[0] -cne 'MSFT_TaskLogonTrigger') { $problems.Add("task: triggers [$(@($Facts.TriggerClasses) -join ',')], expected one MSFT_TaskLogonTrigger") }
+    elseif ([string]$Facts.TriggerUser -ine $User) { $problems.Add("task: the trigger is for '$($Facts.TriggerUser)', expected '$User'") }
+    if ([int]$Facts.ActionCount -ne 1) { $problems.Add("task: $($Facts.ActionCount) actions, expected 1") }
+    else {
+        if (([string]$Facts.Execute).Trim('"') -ine $ExePath) { $problems.Add("task: action runs '$($Facts.Execute)', expected '$ExePath'") }
+        if ([string]$Facts.Arguments -cne '--supervise') { $problems.Add("task: action arguments '$($Facts.Arguments)', expected exactly --supervise") }
+        if (([string]$Facts.WorkingDirectory).Trim('"').TrimEnd('\') -ine $VersionDir.TrimEnd('\')) { $problems.Add("task: working directory '$($Facts.WorkingDirectory)', expected '$VersionDir'") }
+    }
+    if ([string]$Facts.LogonType -cne 'Interactive') { $problems.Add("task: logon type '$($Facts.LogonType)', expected Interactive") }
+    if ([string]$Facts.RunLevel -cne 'Limited') { $problems.Add("task: run level '$($Facts.RunLevel)', expected Limited") }
+    if ([string]$Facts.TimeLimit -cne 'PT0S') { $problems.Add("task: execution time limit '$($Facts.TimeLimit)', expected PT0S (none)") }
+    if ([int]$Facts.Priority -ne 4) { $problems.Add("task: priority $($Facts.Priority), expected 4") }
+    if ([string]$Facts.MultipleInstances -cne 'IgnoreNew') { $problems.Add("task: multiple instances '$($Facts.MultipleInstances)', expected IgnoreNew") }
+    return $problems.ToArray()
+}
+
+function Get-SupervisorPidSince {
+    # The pid of the newest `start` entry with --supervise in args written since $Since, or 0 (read from the context's LogsDir, as Get-RunEntries does).
+    param([DateTimeOffset]$Since)
+    $files = @(Get-ChildItem -LiteralPath ([string]$script:Context.LogsDir) -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 2)
+    $found = 0
+    foreach ($file in $files) {
+        foreach ($line in (Read-LogLines -Path $file.FullName)) {
+            if (-not $line.Contains('"msg":"start"') -or -not $line.Contains('--supervise')) { continue }
+            try { $entry = $line | ConvertFrom-Json } catch { continue }
+            if ((ConvertTo-UtcOffset $entry.ts) -ge $Since) { $found = [int]$entry.data.pid }
+        }
+    }
+    return $found
+}
+
+function Write-CheckConfig {
+    # A config\ of the check's own under <DataRoot>: apps.json with only the given tiles, input.json and settings.json from tools/samples/config.
+    # None of the tiles may share an appId, a cdpPort or a profile with the user's apps.json. UTF-8 without BOM.
+    param([string]$DataRoot, [object[]]$Apps)
+    $configDir = Join-Path $DataRoot 'config'
+    [void](New-Item -ItemType Directory -Path $configDir -Force)
+    $samples = Join-Path $PSScriptRoot 'samples\config'
+    $json = [ordered]@{ apps = @($Apps) } | ConvertTo-Json -Depth 8
+    [System.IO.File]::WriteAllText((Join-Path $configDir 'apps.json'), $json, $script:Utf8)
+    foreach ($name in @('input.json', 'settings.json')) { Copy-Item -LiteralPath (Join-Path $samples $name) -Destination (Join-Path $configDir $name) -Force }
+}
+
+function Get-InstallJsonProblems {
+    # install.json of a check install (AD-17): schemaVersion 1, dataRoot only when -DataRoot is given (and then exactly it), taskName, UTF-8 without BOM.
+    param([string]$Path, [string]$DataRoot = '', [string]$TaskName)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @("install.json: no file at $Path") }
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $problems.Add('install.json: the file starts with a BOM') }
+    try { $json = [System.Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF) | ConvertFrom-Json }
+    catch { return @("install.json: not valid JSON ($($_.Exception.Message))") }
+    $names = @($json.PSObject.Properties | ForEach-Object { $_.Name })
+    if ($names -notcontains 'schemaVersion' -or ($json.schemaVersion -isnot [int] -and $json.schemaVersion -isnot [long]) -or [int]$json.schemaVersion -ne 1) { $problems.Add("install.json: schemaVersion '$($json.schemaVersion)', expected the number 1") }
+    if ([string]::IsNullOrEmpty($DataRoot)) {
+        if ($names -contains 'dataRoot') { $problems.Add("install.json: dataRoot '$($json.dataRoot)' although none was asked for") }
+    }
+    elseif ($names -notcontains 'dataRoot') { $problems.Add("install.json: no dataRoot, expected '$DataRoot'") }
+    elseif (([string]$json.dataRoot).TrimEnd('\') -ine $DataRoot.TrimEnd('\')) { $problems.Add("install.json: dataRoot '$($json.dataRoot)', expected '$DataRoot'") }
+    if ($names -notcontains 'taskName' -or [string]$json.taskName -cne $TaskName) { $problems.Add("install.json: taskName '$($json.taskName)', expected '$TaskName'") }
+    return $problems.ToArray()
+}
+
+function Get-UserLogStartProblems {
+    # The user's own log must hold no `start` entry of the check's processes: the check runs in its own data root. -Lines is the seam of the self-test.
+    param([string]$LogsDir = '', [string[]]$Lines = $null, [DateTimeOffset]$Since, [int[]]$Pids)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($null -eq $Lines) {
+        $Lines = @()
+        if ($LogsDir.Length -gt 0 -and (Test-Path -LiteralPath $LogsDir -PathType Container)) {
+            foreach ($file in @(Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 2)) { $Lines += @(Read-LogLines -Path $file.FullName) }
+        }
+    }
+    foreach ($line in $Lines) {
+        if (-not $line.Contains('"msg":"start"')) { continue }
+        try { $entry = $line | ConvertFrom-Json } catch { continue }
+        if ([string]$entry.msg -cne 'start') { continue }
+        if ((ConvertTo-UtcOffset $entry.ts) -lt $Since) { continue }
+        if ($Pids -contains [int]$entry.data.pid) { $problems.Add("the user's log has a start entry of pid $($entry.data.pid) at $($entry.ts)") }
+    }
+    return $problems.ToArray()
+}
+
+function Copy-NetflixProfile {
+    # A copy of the user's Netflix browser profile for a check (read only on the source): the caches stay out, so does everything that locks.
+    param([string]$Source, [string]$Destination)
+    $excluded = @('Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache')
+    $arguments = @($Source, $Destination, '/E', '/XJ', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD') + $excluded + @('/XF', 'lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket')
+    $null = & robocopy @arguments
+    # Robocopy exit codes below 8 mean success.
+    $code = $LASTEXITCODE
+    $global:LASTEXITCODE = 0
+    if ($code -ge 8) { throw "robocopy exit code $code" }
+}
+
+function Get-StartPids {
+    # The pids of every `start` entry in the log files of a folder (the two newest, as Get-RunEntries reads them): the processes a check's own data root saw.
+    param([string]$LogsDir)
+    $found = New-Object System.Collections.Generic.List[int]
+    if ([string]::IsNullOrEmpty($LogsDir) -or -not (Test-Path -LiteralPath $LogsDir -PathType Container)) { return @() }
+    foreach ($file in @(Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name | Select-Object -Last 2)) {
+        foreach ($line in (Read-LogLines -Path $file.FullName)) {
+            if ($line.Contains('"msg":"start"') -and $line -match '"msg":"start".*"pid":(\d+)') { $found.Add([int]$Matches[1]) }
+        }
+    }
+    return $found.ToArray()
+}
+
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince

@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Windows;
-using MediaStation.Core.Cli;
 using MediaStation.Core.Logging;
 using Microsoft.Web.WebView2.Core;
 
@@ -20,13 +19,15 @@ public partial class ShellWindow : Window
     private readonly string _userDataDir;
     private readonly string _iconsDir;
     private readonly ILog _log;
+    private readonly bool _supervised;
 
-    public ShellWindow(ShellBridge bridge, string userDataDir, string iconsDir, ILog log)
+    public ShellWindow(ShellBridge bridge, string userDataDir, string iconsDir, ILog log, bool supervised)
     {
         _bridge = bridge;
         _userDataDir = userDataDir;
         _iconsDir = iconsDir;
         _log = log;
+        _supervised = supervised;
         InitializeComponent();
         Loaded += OnLoaded;
     }
@@ -66,10 +67,14 @@ public partial class ShellWindow : Window
         }
         catch (Exception ex)
         {
-            // Bez WebView2 albo plików shella nie ma UI; logujemy, pokazujemy powód i kończymy proces kodem awarii hosta.
-            _log.Error("shell", "webView2StartFailed", ex);
-            MessageBox.Show(this, $"Nie udało się uruchomić shella:\n{ex.Message}", "MediaStation", MessageBoxButton.OK, MessageBoxImage.Error);
-            Application.Current.Shutdown((int)ExitCode.ShellStartFailed);
+            // Without WebView2 or the shell files there is no UI: log it, show the reason (not under a supervisor, which
+            // restarts the child instead) and end the process with the host failure code.
+            ShellStartFailure.Report(
+                _log,
+                ex,
+                _supervised,
+                message => MessageBox.Show(this, message, "MediaStation", MessageBoxButton.OK, MessageBoxImage.Error),
+                code => Application.Current.Shutdown(code));
         }
     }
 

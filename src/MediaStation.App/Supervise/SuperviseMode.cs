@@ -7,8 +7,9 @@ using MediaStation.Core.Supervise;
 namespace MediaStation.App.Supervise;
 
 /// <summary>
-/// <c>--supervise</c> (AD-2): the minimal parent process. It starts the child from its own version folder, waits for it and
-/// ends with the child's exit code. It holds no instance mutex, reads no config, loads no browser control and shows no window.
+/// <c>--supervise</c> (AD-2): the minimal parent process. It starts the child from its own version folder, waits for it,
+/// starts it again after a failure (with a backoff) and ends with the child's intended exit code. It holds no instance mutex,
+/// reads no config, loads no browser control and shows no window.
 /// </summary>
 public static class SuperviseMode
 {
@@ -17,6 +18,7 @@ public static class SuperviseMode
     {
         var exePath = Environment.ProcessPath ?? string.Empty;
         var workingDirectory = AppContext.BaseDirectory;
+        var supervisorPid = Environment.ProcessId;
 
         // Task.Run: the wait must not block the dispatcher, which has to stay free to run the Shutdown below.
         _ = Task.Run(async () =>
@@ -25,7 +27,7 @@ public static class SuperviseMode
             try
             {
                 code = await SupervisorRun
-                    .RunAsync(new ProcessChildLauncher(), log, exePath, workingDirectory, CancellationToken.None)
+                    .RunAsync(new ProcessChildLauncher(supervisorPid), log, TimeProvider.System, exePath, workingDirectory, CancellationToken.None)
                     .ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -40,20 +42,25 @@ public static class SuperviseMode
 
     /// <summary>
     /// How the child is started: the same exe, no arguments (so it can never become a supervisor itself), in its own
-    /// folder, without the shell.
+    /// folder, without the shell. It learns that it runs under a supervisor from the environment variable that holds the
+    /// supervisor's pid (<see cref="SupervisedChild.EnvironmentVariable"/>).
     /// </summary>
-    public static ProcessStartInfo CreateStartInfo(string exePath, string workingDirectory) =>
-        new(exePath)
+    public static ProcessStartInfo CreateStartInfo(string exePath, string workingDirectory, int supervisorPid)
+    {
+        var info = new ProcessStartInfo(exePath)
         {
             UseShellExecute = false,
             WorkingDirectory = workingDirectory,
         };
+        info.Environment[SupervisedChild.EnvironmentVariable] = supervisorPid.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return info;
+    }
 
-    private sealed class ProcessChildLauncher : IChildLauncher
+    private sealed class ProcessChildLauncher(int supervisorPid) : IChildLauncher
     {
         public IChildProcess Start(string exePath, string workingDirectory)
         {
-            var process = Process.Start(CreateStartInfo(exePath, workingDirectory))
+            var process = Process.Start(CreateStartInfo(exePath, workingDirectory, supervisorPid))
                 ?? throw new Win32Exception("The system did not start the child process.");
             return new ProcessChild(process);
         }
