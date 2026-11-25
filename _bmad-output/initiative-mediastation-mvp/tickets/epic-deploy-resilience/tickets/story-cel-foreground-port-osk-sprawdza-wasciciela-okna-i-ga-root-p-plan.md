@@ -3,7 +3,7 @@ title: 'Cel foreground: port OSK sprawdza właściciela okna i GA_ROOT przed ka�
 type: 'feature'
 ticket: 7
 created: '2026-11-25'
-status: 'built'
+status: 'done'
 baseline_revision: '7f78cda42fd9b753884f86d9dcd4cd29c5ecd08b'
 route: 'full'
 route_source: 'pinned'
@@ -297,3 +297,25 @@ Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), 2026-
 - Przypuszczenie (do sprawdzenia przez build): różnica to zamknięcie OSK z `targetLost` w F4 zamiast pozostawienia jej otwartej do `Close-FgOsk` w F5/F6, albo zmiana kroków F4/F5 w `foreground.ps1` (np. po `targetLost` Notatnik nie ma fokusu przy `Ctrl+S` mimo `Wait-FgForeground`, albo fokus został w obcym oknie/oknie dialogowym). Przyczyny nie badano.
 
 E2E verdict: fail
+### Attempt 2
+
+Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), 2026-11-25 15:09-15:17 (czas lokalny; logi w UTC 14:09-14:17). HEAD: `776a8e861f42cf0e48a90fcd30d8acf325618904`. Publish Release z tego HEAD (`dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, exit 0). Żadnych zmian w `src/` ani `tools/check-*`; drzewo czyste przed biegiem.
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Żywa ścieżka OSK nad Notatnikiem, F1-F4, F6, `end` | `tools/check-osk-netflix.ps1 -Target foreground` | pass (exit 0, `VERDICT PASS`) | F3 `foregroundTextSent` x6, F3v x16, F3p x20 (dokument 40 znaków), `textInsertDropped` x0, brak `oskTextDropped` w F3/F3v/F3p (brak fałszywych zamknięć); F4: obce okno 0 znaków, `oskTextDropped targetNotForeground` x1, `oskClosed reason=targetLost` x1 bez `action`, `foregroundTextSent` x0; **F6 `the file holds the document: True`**, `notRunning True, window gone True, Notepad gone True`; `end`: `oskWindowActivated` x0, `inputInjectionShutdownTimedOut` x0, `oskTextDropped` x1 (targetNotForeground, zmierzone w F4+F5: 1), `targetChanged` x0; dowody `logs\osk-foreground-evidence-20261125-140940`, zrzut `f4-foreign.png` obejrzany: obce okno WPF puste, Notatnik bez zmian (40 znaków), OSK nie widać |
+| F5 (inne okno Notatnika, Zapisz jako) | to samo | not-applicable | klawiatura nie otwiera się nad drugim oknem (`foregroundGate managed=false`, AD-8), jak w 10.10 i w próbie 1; F5 nie zostawił okna (F6 przeszedł, więc poprawka 776a8e8 działa); gałąź „inne okno tego samego procesu” tylko w testach jednostkowych |
+| Regresja celu `web` | `tools/check-osk-netflix.ps1` (domyślny `-Target web`) | pass (exit 0, `VERDICT PASS`, bez N/A) | dowody `logs\osk-netflix-evidence-20261125-141134`; w logu `warn`: tylko `appIconMissing` x1 |
+| Moonlight UI (best-effort) | `tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight` | pass (exit 0, `VERDICT PASS`) | klient Moonlight (UI, bez strumienia): M3 5 z 5 punktów to okno klawiatury, M5 adres, litera polska i „Usuń” (`foregroundTextSent` x1 / x1), M7 klient zamknięty, lista hostów bez zmian; `end`: `oskWindowActivated` x0, `oskTextDropped` x0, `targetChanged` x0; dowody `logs\osk-foreground-evidence-20261125-141603` |
+| Sondowanie hosta Moonlight `alder` (100.125.156.59) | ping i TCP 47989/47984/47990 o 15:09 i 15:16 | host odpowiada | ping OK; porty Sunshine otwarte o 15:16 (7 min po starcie; druga sonda ok. 10 min po pierwszej nie była potrzebna, bo kontrola na UI klienta przeszła bez stand-inów); strumień nie był uruchamiany (poza zakresem istniejących kontroli) |
+
+Gałęzie, które nie wystąpiły na żywo (zapisane jawnie):
+- `targetChanged` (właściciel uchwytu zmieniony): x0 na żywo, żywe okno trzyma właściciela (AD-9 „Nie wiadomo”); tylko testy jednostkowe.
+- Wyjątek `Win32ForegroundTarget.IsForeground`: nie da się wywołać na żywo (`GetAncestor` bez wyjątków); tylko test jednostkowy.
+- Okno logowania Plexa: Plex niezainstalowany na tej maszynie.
+- Okno strumienia Moonlighta: host `alder` odpowiadał, ale istniejące kontrole nie uruchamiają strumienia (ruszenie go to sesja gry na prawdziwym hoście); do zbiorczego odbioru UM760.
+- F5 na żywo (drugie okno Notatnika): N/A jak wyżej (`managed=false`).
+
+Do zbiorczego odbioru użytkownika na UM760 (DW-248): okno logowania Plexa i okno strumienia Moonlighta jako cel `foreground`, po `targetLost` na żywo.
+
+E2E verdict: pass
