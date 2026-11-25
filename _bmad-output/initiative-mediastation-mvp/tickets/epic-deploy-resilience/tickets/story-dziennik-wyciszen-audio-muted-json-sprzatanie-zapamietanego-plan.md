@@ -3,7 +3,7 @@ title: 'Dziennik wyciszeń audio-muted.json: sprzątanie zapamiętanego wyciszen
 type: 'feature'
 ticket: 3
 created: '2026-11-25'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '1e6dc17a9b35605811c49cde13ed280d7a29281d'
 route: 'full'
 route_source: 'pinned'
@@ -242,3 +242,26 @@ Etap dev (`bmad-build-auto`, route `full`, przegląd `thorough`), 2026-11-25, ra
 - Reszta ryzyk: przebiegi na żywo (`-CrashRecovery`, `-NetflixStandIn -MoonlightStandIn`, `check-supervise.ps1`) nie były uruchamiane w tym etapie (rola E2E). Gałęzie, których na żywo nie ma: pid użyty ponownie, dziennik nieczytelny, przerwany i nieudany zapis, sesje z samym `IChannelAudioVolume`, ponawianie okna adopcji i sufit 60 s, `timedOut` i `failed` ostatniej szansy, proces bez dostępu do `OpenProcess`.
 
 Etap plan (`bmad-build-auto`, route `full`, „Halt after planning”), 2026-11-25, ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). Status: `ready-for-dev`. Bazowa rewizja `1e6dc17a9b35605811c49cde13ed280d7a29281d` (master po 11.1 i 11.2). Ticket rozwiązany przez `tickets.py find _bmad-output/initiative-mediastation-mvp 11.3`, bo worktree nie ma aktywnej inicjatywy w `config.user.toml`. Render skilla po `[WinError 5]` przez `tools/render-skill-retry.py` (AGENTS.md). Decyzje `(auto)` są w Design Notes. Nie przydzielono nowych numerów DW.
+
+## E2E checks
+
+Etap E2E (`fp-e2e`), 2026-11-25, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; komenda z AGENTS.md), HEAD `3b5b71061694d20a9340b7dbfdf5cd731a0cd839`, start 11:20 czasu lokalnego. Przed biegiem: brak procesu MediaStation i zadań `MediaStation-Check-*`. Dowody w `%LOCALAPPDATA%\MediaStation\logs\<katalog>` (`run.log`, `audio-tiles.jsonl`, `check-data-logs`).
+
+| Scenariusz | Komenda | Wynik | Dowód |
+|---|---|---|---|
+| Przebiegi K, D, T (trzecie AC) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1 -CrashRecovery` | **fail** (exit 1, `VERDICT FAIL (1 problems)`) | `audio-tiles-20261125-102049` |
+| Stand-iny Netflix i Moonlight, pokrycie zamknięcia (czwarte AC) | `... check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn` | pass (exit 2, `VERDICT not applicable: stand-ins requested; stand-in assertions passed`, tak z założenia skryptu, linia 64 opisu) | `audio-tiles-20261125-102228` |
+| Regresja restartu z nowym AudioRouterem | `... check-supervise.ps1` (bez `-Netflix`) | pass (exit 0, `VERDICT PASS`, kroki 1-9, krok 8 netflix not applicable: not requested) | `supervise-evidence-20261125102447` |
+
+### Awaria: `-CrashRecovery` (przebieg K, pierwszy krok)
+- Oczekiwano: start M1, ton A pod korzeniem RA z kopii `tones\tone-a.exe`, dalej asercje K, potem D i T.
+- Zaobserwowano: `The application to execute does not exist: '...\tones\audio-probe.dll'.`, potem `PROBLEM: run aborted: could not start the tone tone-a under 7440: no pid in the output of spawn-tone`, `VERDICT FAIL (1 problems)`. Przebiegi K (dalsze kroki), D i T nie zostały wykonane na żywo, więc dziennik, sprzątanie i ostatnia szansa nie mają dowodu z żywego procesu.
+- Prawdopodobna przyczyna (zgadnięcie): defekt skryptu testowego, a nie produktu. `tonesDir\tone-a.exe` to kopia samego apphosta `audio-probe.exe` (linie ~1010-1018 skryptu), który szuka `audio-probe.dll` obok siebie, a kopia go nie ma. Do naprawy w `tools/check-audio-tiles.ps1` (kopiować też `audio-probe.dll` i pliki `.runtimeconfig.json`/`.deps.json` albo publikować samodzielnie), dev ostrzegał, że gałąź na żywo nigdy nie była uruchomiona.
+- Po biegu: brak procesów, zadania `MediaStation-Check-*` i katalogu `ms-check-audio-*` (skrypt posprzątał).
+
+### Notatki
+- Pierwszy bieg stand-inów (`audio-tiles-20261125-102135`) dał FAIL (`audio-probe.exe` nie istnieje), bo ten sam bieg skasowałem sam: przy przerwaniu sesji usunąłem jego katalog `ms-check-audio-*` w trakcie działania. To nie jest wynik kontroli; wynik w tabeli pochodzi z czystego biegu `...102228`.
+- Gałęzie, które na żywo nie zaszły: wszystko po pierwszym kroku K (dziennik 3 wpisy, `audioStaleMuteCleanup`, `Cleared`/`KeptByRule`/`Unrecoverable`, `lastChanceUnmute` w D i T), czyli także te z listy planu „nie zachodzą na żywo” (pid użyty ponownie, dziennik nieczytelny, `timedOut`, `failed`). W biegu stand-inów oba drzewa miały sesję przed `CloseMainWindow`, więc wiersz `close not applicable ... no session` na żywo nie wystąpił (pokryty self-testem). Po zamknięciu 2 sesje, 0 wyciszonych.
+- Najlepszy wysiłek z prawdziwym Netflixem i Moonlightem: nie uruchomiono (pierwszy krok `-CrashRecovery` nie przechodzi), do zbiorczego odbioru na UM760.
+
+E2E verdict: fail
