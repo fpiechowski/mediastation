@@ -3,7 +3,7 @@ title: '--smoke zgłasza CdpUnavailable, PortInUse i ProfileInUse osobnymi kodam
 type: 'feature'
 ticket: 8
 created: '2026-11-25'
-status: done
+status: built
 baseline_revision: '93221f018658bda52a82258bfa4c8d52c42b598d'
 route: 'full'
 route_source: 'pinned'
@@ -278,6 +278,21 @@ Status: built. Wywołanie `11.8 full`, próba 2 etapu dev po nieudanym E2E (pró
 **Przegląd (thorough, cztery soczewki, próba 2).** Wpisy w `## Review Triage Log` (część jako `carried` z pierwszego przeglądu): high 0, medium 0, low 12, false 8 (20 wierszy, 4 `carried`). Patche (2 grupy `low`, bez zmiany publicznej powierzchni): (1) `.DESCRIPTION` `check-smoke.ps1` mówił, że kroki 3-5 sprawdzają blokadę przed każdym przebiegiem, a krok 3 robi to raz; opis poprawiony; (2) przypadek 14 porównywał pełną listę pidów Edge (procesy potomne wstają po `Start-CheckBrowser`), co prawdopodobnie dało zmianę listy z próby 1 E2E; teraz sprawdza, że proces główny przeglądarki kontroli żyje. Odroczone: 0 nowych (wpis `deferred` o `-SelfTest` poza `merge_checks` zostaje z pierwszego przeglądu). Odrzucone: pozostałe, z powodami w `## Review Triage Log`. `followup_review_recommended: false`: patche tylko `low`.
 
 **Weryfikacja po patchach (na UM760).** `check-smoke.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1` w 5.1 i pwsh 7: exit 0; `ConfigValidationTests`: 284 testy przechodzą. Po patchach zmienił się tylko `tools/check-smoke.ps1`, który czyta jedynie test `ConfigValidationTests`.
+
+### Dev 11.8 #3 (2026-11-26, ran on UM760: `MEDIASTATION`, `F7BSI`, `EliteMini Series`)
+
+Status: built. Wywołanie `11.8 full`, próba 3 etapu dev, po tym jak Build lead nie mógł scalić gałęzi (merge check `dotnet test` czerwony na HEAD `ef8d9a2`, zielony na `93221f0`).
+
+**Przyczyna.** To nie jest wpływ kodu ticketu, tylko wyścig w teście `OrchestratorLoopAdoptionWindowTests.Pause_and_close_deadlines_in_the_window_are_info_and_the_others_stay_warnings` (DW-324). Adopcja okna sama otwiera opuszczenie z własnym timerem `pause` (DW-189), a `LaunchApp` je kończy. Helper `TimerId(dispatched, "pause")` brał ostatni timer `pause` zaraz po `Post(Home)`. Gdy pętla nie zdążyła obsłużyć `Home`, był to stary timer 2: `TimerElapsed(2)` nie robił nic, a prawdziwy `pause:3` nie dostawał nigdy terminu, więc test czekał 10 s na `pauseResolved`. Diagnostyka (tymczasowy zrzut komend w komunikacie) potwierdziła kolejność `ScheduleTimer:pause:2 ... SendPagePause, ScheduleTimer:pause:3` w każdej porażce. Pełny przebieg obciąża procesor równoległymi testami, więc wyścig przegrywał niemal zawsze; sama klasa padała w ok. 3 z 8 przebiegów także przed zmianami ticketu. Produkt jest poprawny.
+
+**Poprawka.** `tests/MediaStation.Core.Tests/OrchestratorLoopAdoptionWindowTests.cs`: nowy helper `TimerIdAfter<TTrigger>` czeka na timer danego właściciela zaplanowany po ostatniej komendzie `TTrigger`; test pauzy używa `TimerIdAfter<SendPagePause>`. Bez zmian w `src/` i `tools/check-*`.
+
+**Weryfikacja (na UM760).**
+- Sama klasa: 15 z 15 przebiegów zielonych.
+- Pełny `dotnet test tests/MediaStation.Core.Tests`: 3 z 3 przebiegi zielone (4536 testów, 0 niepowodzeń).
+- Kontrole web i `tools/*.ps1` pominięte: ta próba zmienia tylko test i dokumenty.
+- DW-324 zamknięty z przyczyną w `deferred-work.md`.
+- E2E: nie trzeba powtarzać, bo nic w `src/` ani `tools/check-*` się nie zmieniło; wynik E2E próby 2 (`pass` na `af5e2d6`) zostaje ważny dla produktu.
 
 ## E2E checks
 
