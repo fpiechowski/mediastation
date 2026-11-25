@@ -3,7 +3,7 @@ title: 'Adopcja dokumentu spoza aplikacji: zawieszone Page.navigate, strona bł�
 type: 'feature'
 ticket: 6
 created: '2026-11-25'
-status: 'in-progress'
+status: 'built'
 baseline_revision: 'e55e271bc5908553a17aa5cd58dd81a570d3bd70'
 route: 'full'
 route_source: 'pinned'
@@ -111,9 +111,15 @@ Dev 11.6, 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series
 - **Kontrola:** `tools/check-browserhost-adopt.ps1`: krok 9 (9a-9e) i krok 10 (sprzątanie) w helpie; `Invoke-PageCdp` (jeden klient CDP dla `Runtime.evaluate` i `Page.navigate`), `Set-PageUrl`, `Stop-RunKeepingBrowser`, `Set-ForeignPage`, `Start-HoldingInterceptor`/`Stop-HoldingInterceptor`, `Wait-ForeignOrigins`, `Complete-ForeignRun`, czyste `Get-ForeignAdoptionProblems`, `Get-RenewForeignProblems`, `Test-HoldUrls`; preflight: nasłuch na porcie 1 to could-not-run; po biegu w całym logu kontroli nie ma `dw-204`; `-SelfTest` ma 5 czystych przypadków i mutacje (`helloTimeout`, brak `pageNavigated`, zły `target`, ścieżka w logu, zła ścieżka wstrzymanego dokumentu, `pageNavigateFailed` spoza terminu, `pageSessionReady` przed nawigacją i inne). Krok 9 nie był uruchamiany na żywo (to robi etap E2E, `fp-e2e`).
 - **Bez zmian:** `tools/check-browserhost-e2e.ps1` (jego reguły fazy `adopt` sprawdzają obecność wpisów, więc krok 9 ich nie psuje) i `tools/check-supervise.ps1` (nowe pola logu są addytywne).
 - **Dokumentacja:** AD-10 i `.memlog.md` (dokument aplikacji, strona błędu sieci, zawieszone nawigacja i reload, reconnect i Renew w całej sesji), DW-203–DW-206 zamknięte w `deferred-work.md`.
+- **Dev 11.6 #2 (2026-11-25, auto, UM760, Sonnet 5.5):** `tools/check-browserhost-adopt.ps1`: nowe zmienne `$ErrorPort = 49151` i `$ErrorOrigin`, użyte w kroku 9b (`Set-ForeignPage`, `-UnreachableOrigin`), w preflighcie (nasłuch na `$ErrorPort` → could-not-run), w helpie (9b, kody wyjścia) i w fixture oraz mutacjach `-SelfTest` (przypadek B, „missing/wrong unreachableOrigin”, „unreachableOrigin on a page without an address”). Wyniki: `check-browserhost-adopt.ps1 -SelfTest` exit 0 w 5.1 i pwsh (All self-test cases passed, 72 PASS), `check-browserhost-e2e.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1`: exit 0 w obu edycjach; nic nie nasłuchuje na 49151. `dotnet test` nie biegł ponownie (żaden plik `src/` ani testów nie zmieniony od `b97733e`). Krok 9 nie biegł na żywo.
 - **Decyzje (auto), Dev 11.6:** (1) `Uri` odrzuca `host..`, więc test „dwie kropki” sprawdza `NotEqual(true, IsAppDocument(...))` (nieznany), a nie `false`; (2) wpis porażki zawieszonej wysyłki jest pisany po `Detach`, żeby nie powstał, gdy kanał zabrał ktoś inny; (3) krok 9 przerywa bieg (`run aborted`), gdy Edge odmówi `Page.navigate` na stronę przypadku, a przypadek nieobjęty zapisuje E2E z powodem i wpisem DW (Design Notes), bez obejścia w produkcie; (4) 9e dopuszcza trzy `warn` (`pageNavigateFailed`, `cdpLost`, `appStateChanged` do `failed`) obok `appIconMissing`.
 
 ## Plan Change Log
+
+### 2026-11-25 (auto) — Dev 11.6 #2, po E2E próba 1 (fail 9b)
+
+- **Zmiana:** adres kroku 9b to `http://127.0.0.1:49151/` zamiast `http://127.0.0.1:1/`. Port 1 jest na liście portów zablokowanych przez Chromium (`net::ERR_UNSAFE_PORT`): Edge odmawia nawigacji przed połączeniem i nie tworzy strony `chrome-error://`. 49151 nie jest na tej liście i leży poniżej dynamicznego zakresu Windows (49152+), więc nic na maszynie nie zajmuje go samo; preflight „nic nie nasłuchuje na tym porcie” zostaje (could-not-run). Intencja AD-13 bez zmian: adres to port bez nasłuchu, kontrola nie startuje serwera. Wzmianki o `127.0.0.1:1` w `<intent-contract>` (Never), w zadaniu kontroli i w `verify` wpisu 6 zostają jako historia; obowiązuje ta pozycja.
+- **Przegląd 9c-9e i kroku 10 pod kątem tej samej klasy wady** (adres, który Edge odrzuca albo przepisuje przed połączeniem): 9a przeszło na żywo (`edge://newtab/`); 9c (`https://browserhost-slow.mediastation.invalid/...`, bez przechwytującego `ERR_NAME_NOT_RESOLVED`, port 443 i nazwa nie na liście blokad), 9d i 9e (`about:blank`) używają adresów, które Edge przyjmuje bez przepisywania; krok 10 nie nawiguje. Nic więcej do poprawy z samego rozumowania; dowód na żywo 9c-9e i kroku 10 należy do E2E próby 2.
 
 ## Review Triage Log
 
@@ -151,7 +157,7 @@ Dev 11.6, 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series
 | Przypadek | Przygotowanie | Wymagane w biegu | Wstrzymania |
 |---|---|---|---|
 | 9a nowa karta | zabij bieg 5; strona `edge://newtab/`; czekaj na origin spoza aplikacji (zapisz każdy widziany, jak krok 7); przechwytujący | jeden `adoptionProbed {foreign, navigate, target: startUrl}` z `origin` z widzianych, jeden `pageNavigated {trigger: adoption}`, zero `pageNavigateFailed`, zero `warn` poza dozwolonymi | 1 × `<origin>/`, `fulfilled`, ≥ 1000 ms |
-| 9b błąd sieci | zabij bieg 6; strona `http://127.0.0.1:1/`; czekaj na `chrome-error://`; przechwytujący | `{foreign, navigate, origin: chrome-error:, target: startUrl, unreachableOrigin: http://127.0.0.1:1}`, jeden `pageNavigated {trigger: adoption}`, zero `warn` poza dozwolonymi | 1 × `<origin>/` |
+| 9b błąd sieci | zabij bieg 6; strona `http://127.0.0.1:49151/` (port bez nasłuchu spoza listy portów zablokowanych przez Chromium; port 1 daje `ERR_UNSAFE_PORT`, patrz Plan Change Log); czekaj na `chrome-error://`; przechwytujący | `{foreign, navigate, origin: chrome-error:, target: startUrl, unreachableOrigin: http://127.0.0.1:49151}`, jeden `pageNavigated {trigger: adoption}`, zero `warn` poza dozwolonymi | 1 × `<origin>/` |
 | 9c błąd sieci na adresie aplikacji | zabij bieg 7; zatrzymaj przechwytującego; strona `<origin>/watch/dw-204?case=9c` (bez przechwycenia → `ERR_NAME_NOT_RESOLVED`); czekaj na `chrome-error://`; nowy przechwytujący | `{…, origin: chrome-error:, target: unreachableUrl, unreachableOrigin: <origin>}`, jeden `pageNavigated {trigger: adoption}`; żaden wpis biegu nie zawiera `dw-204` | 1 × dokładnie `<origin>/watch/dw-204?case=9c` |
 | 9d po `hello` (Renew) | bieg 8 żywy i gotowy, przechwytujący 9c żyje; strona `about:blank` własnym CDP; syntetyczny resume (krok 4) | po znaczniku: `cdpReconnected {trigger: renewSession}`, `cdpDocumentForeign {trigger: renewSession, origin: about:, target: startUrl}`, jeden `pageNavigated {trigger: renewSession}`, potem `pageHello`, `pageSessionReady`; zero `pageNavigateFailed`, `cdpLost` | drugi wpis pliku 9c: `<origin>/` |
 | 9e zawieszona nawigacja | zabij bieg 8; zatrzymaj przechwytującego; strona `about:blank`; przechwytujący z `-DelayMs` = (`cdpReconnectTimeout` z ustawień kontroli + 15) × 1000 | `{foreign, navigate, origin: about:, target: startUrl}`; jeden `pageNavigateFailed {trigger: adoption, reason: navigateTimeout}` od `cdpReconnectTimeout − 1 s` do `+ 5 s` po `adoptionProbed`; jeden `cdpLost {reason: navigateFailed}`; `appStateChanged` do `failed`; zero `pageNavigated`; dozwolone `warn` tylko te trzy i `appIconMissing` | 1 × `<origin>/`, `fulfilled`, ≥ (`cdpReconnectTimeout` + 15) s; kontrola czeka na odpowiedź przechwytującego |
@@ -177,6 +183,8 @@ Dev 11.6, 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series
 ## Auto Run Result
 
 Plan 11.6, 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), `bmad-build-auto` route `full` (pinned), zatrzymane po planowaniu na życzenie wywołania („Halt after planning”). Status: `ready-for-dev`. Bazowa rewizja `e55e271bc5908553a17aa5cd58dd81a570d3bd70`. `risk` podniesione z `medium` na `high` (Design Notes, decyzja 5). Kod nie był zmieniany.
+
+Dev 11.6 #2, 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): po E2E próba 1 zmieniono adres kroku 9b z portu 1 na 49151 (Plan Change Log); self-testy i kontrole narzędzi exit 0 w 5.1 i pwsh; status `built`, bez ponownego przeglądu (zmiana tylko w stałej kontroli).
 
 Dev 11.6, 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), `bmad-build-auto` route `full` (pinned), przegląd `thorough` (pinned). Status: `built`. Bazowa rewizja `e55e271bc5908553a17aa5cd58dd81a570d3bd70`.
 

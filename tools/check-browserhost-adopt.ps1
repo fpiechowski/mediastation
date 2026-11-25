@@ -80,8 +80,8 @@
          `adoptionProbed {foreign, navigate, origin, target}`, no `appLaunch`, `pageReloaded` and no `cdpLost {reason: helloTimeout}`, and `pageHello` and
          `pageSessionReady` only after the decision; the log never carries the path of an address (nothing of `dw-204` in `mediastation.jsonl`).
            9a  the new tab page (`edge://newtab/`; the origins it shows are recorded as in step 7): `target: startUrl`, one `pageNavigated {trigger: adoption}`.
-           9b  a network error page of `http://127.0.0.1:1/` (a port without a listener): `origin: chrome-error:`, `target: startUrl`,
-               `unreachableOrigin: http://127.0.0.1:1`.
+           9b  a network error page of `http://127.0.0.1:49151/` (a port without a listener, not on Chromium's blocked list; port 1 gives
+               `net::ERR_UNSAFE_PORT` and no error page): `origin: chrome-error:`, `target: startUrl`, `unreachableOrigin: http://127.0.0.1:49151`.
            9c  a network error page of `<origin>/watch/dw-204?case=9c` (the name does not resolve without the interceptor): `target: unreachableUrl`,
                `unreachableOrigin: <origin>`; the one held document is exactly that address, so the navigation went to the whole `unreachableUrl`.
            9d  the same run after its `hello`: the page is taken to `about:blank`, a synthetic resume (as in step 4) renews the session, and the reconnect
@@ -107,7 +107,7 @@
     `hello` on a foreign document (the check only renews), a foreign document without a target (a `Reload`, not reachable from the code), and DW-206
     (`netflix.com`, `www.netflix.com.` on the shipped manifest), because the evidence cannot be a visit to the real Netflix outside steps 1-7.
     Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (the pause measurement holds `foreground.lock`, no Edge, port 9237
-    busy, something listens on 127.0.0.1:1, no publish, a MediaStation of the user already runs or holds the instance mutex).
+    busy, something listens on 127.0.0.1:49151, no publish, a MediaStation of the user already runs or holds the instance mutex).
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
@@ -145,6 +145,10 @@ $AppId = 'browserhost-check'
 $SlowAppId = 'browserhost-check-slow'
 $SlowService = 'browserhost-slow'
 $CdpPort = 9237
+# Step 9b: a port without a listener that Chromium does not block. Port 1 is on its restricted list (net::ERR_UNSAFE_PORT: no connection, no error page); 49151 is
+# not on it and lies below the Windows dynamic range (49152+), so nothing of this machine takes it by itself.
+$ErrorPort = 49151
+$ErrorOrigin = "http://127.0.0.1:$ErrorPort"
 $WM_POWERBROADCAST = 0x0218
 $PBT_APMRESUMEAUTOMATIC = 0x0012
 
@@ -755,10 +759,10 @@ function Invoke-SelfTest {
     }
     $hold = { param([string]$Url, [int]$HeldMs = 1050) [pscustomobject]@{ url = $Url; resourceType = 'Document'; action = 'hold'; result = 'fulfilled'; heldMs = $HeldMs; error = '' } }
     $caseA = @{ Origins = @('edge:', 'https://ntp.msn.com'); Target = 'startUrl'; Outcome = 'navigated'; Holds = @(& $hold "$origin/"); HoldUrls = @("$origin/") }
-    $caseB = @{ Origins = @('chrome-error:'); Target = 'startUrl'; Unreachable = 'http://127.0.0.1:1'; Outcome = 'navigated'; Holds = @(& $hold "$origin/"); HoldUrls = @("$origin/") }
+    $caseB = @{ Origins = @('chrome-error:'); Target = 'startUrl'; Unreachable = $ErrorOrigin; Outcome = 'navigated'; Holds = @(& $hold "$origin/"); HoldUrls = @("$origin/") }
     $caseC = @{ Origins = @('chrome-error:'); Target = 'unreachableUrl'; Unreachable = $origin; Outcome = 'navigated'; Forbidden = 'dw-204'; Holds = @(& $hold "$origin/watch/dw-204?case=9c"); HoldUrls = @("$origin/watch/dw-204?case=9c") }
     $linesA = @(& $probeLines 'edge:' 'startUrl' '') + $navigatedTail
-    $linesB = @(& $probeLines 'chrome-error:' 'startUrl' 'http://127.0.0.1:1') + $navigatedTail
+    $linesB = @(& $probeLines 'chrome-error:' 'startUrl' $ErrorOrigin) + $navigatedTail
     $linesC = @(& $probeLines 'chrome-error:' 'unreachableUrl' $origin) + $navigatedTail
     foreach ($name in @('A', 'B', 'C')) {
         $clean = & $score (Get-Variable "lines$name" -ValueOnly) (Get-Variable "case$name" -ValueOnly)
@@ -771,9 +775,9 @@ function Invoke-SelfTest {
         'a wrong target' = @{ Lines = { param($l) $l -replace '"target":"startUrl"', '"target":"unreachableUrl"' }; Case = $caseA }
         'a wrong origin' = @{ Lines = { param($l) $l -replace '"origin":"edge:"', '"origin":"https://elsewhere.example"' }; Case = $caseA }
         'a path in the origin' = @{ Lines = { param($l) $l -replace '"origin":"edge:"', '"origin":"https://ntp.msn.com/edge/ntp"' }; Case = $caseA }
-        'an unreachableOrigin on a page without an address' = @{ Lines = { param($l) $l -replace '"target":"startUrl"', '"target":"startUrl","unreachableOrigin":"http://127.0.0.1:1"' }; Case = $caseA }
-        'a missing unreachableOrigin' = @{ Lines = { param($l) $l -replace ',"unreachableOrigin":"http://127.0.0.1:1"', '' }; Case = $caseB }
-        'a wrong unreachableOrigin' = @{ Lines = { param($l) $l -replace 'http://127.0.0.1:1"', 'http://127.0.0.1:2"' }; Case = $caseB }
+        'an unreachableOrigin on a page without an address' = @{ Lines = { param($l) $l -replace '"target":"startUrl"', ('"target":"startUrl","unreachableOrigin":"' + $ErrorOrigin + '"') }; Case = $caseA }
+        'a missing unreachableOrigin' = @{ Lines = { param($l) $l -replace (',"unreachableOrigin":"' + [regex]::Escape($ErrorOrigin) + '"'), '' }; Case = $caseB }
+        'a wrong unreachableOrigin' = @{ Lines = { param($l) $l -replace ([regex]::Escape($ErrorOrigin) + '"'), 'http://127.0.0.1:2"' }; Case = $caseB }
         'a reload' = @{ Lines = { param($l) @($l) + '{"msg":"pageReloaded","level":"info","data":{"appId":"browserhost-check-slow","trigger":"adoption"}}' }; Case = $caseA }
         'a launch' = @{ Lines = { param($l) @($l) + '{"msg":"appLaunch","level":"info","data":{"appId":"browserhost-check-slow"}}' }; Case = $caseA }
         'a ready session before the navigation' = @{ Lines = { param($l) @('{"msg":"pageSessionReady","level":"info","data":{"appId":"browserhost-check-slow"}}') + @($l) }; Case = $caseA }
@@ -873,8 +877,8 @@ if ($mutexExists) { $mutexProbe.Dispose() }
 $preflight = Get-PreflightReason -MutexExists $mutexExists -Processes @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'") -TempRoot $tmp
 if ($preflight) { Stop-CouldNotRun $preflight }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
-# Step 9b takes the browser to `http://127.0.0.1:1/`, which must refuse the connection: a listener on port 1 would make it a server (AD-13: the check starts none).
-if (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq 1 }).Count -gt 0) { Stop-CouldNotRun 'something listens on port 1 (step 9b needs 127.0.0.1:1 to refuse the connection); stop it and retry' }
+# Step 9b takes the browser to `$ErrorOrigin/`, which must refuse the connection: a listener on that port would make it a server (AD-13: the check starts none).
+if (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $ErrorPort }).Count -gt 0) { Stop-CouldNotRun "something listens on port $ErrorPort (step 9b needs 127.0.0.1:$ErrorPort to refuse the connection); stop it and retry" }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $machine = [ordered]@{ computer = $env:COMPUTERNAME; board = (Get-CimInstance Win32_BaseBoard).Product; model = (Get-CimInstance Win32_ComputerSystem).Model; mediaStation = $MediaStation }
@@ -1318,10 +1322,10 @@ try {
     Stop-RunKeepingBrowser -App $sixth -RootPid $slowRoot
     $sixth = $null
     Stop-HoldingInterceptor
-    [void](Set-ForeignPage -Case '9b' -Url 'http://127.0.0.1:1/' -Pattern '^chrome-error://')
+    [void](Set-ForeignPage -Case '9b' -Url "$ErrorOrigin/" -Pattern '^chrome-error://')
     $holds9b = Start-HoldingInterceptor -Name '9b' -DelayMs 1000
     $seventh = Start-Run
-    [void](Complete-ForeignRun -Case '9b' -App $seventh -Origins @('chrome-error:') -Target 'startUrl' -UnreachableOrigin 'http://127.0.0.1:1' -HoldsFile $holds9b -HoldUrls @($slowStartUrl))
+    [void](Complete-ForeignRun -Case '9b' -App $seventh -Origins @('chrome-error:') -Target 'startUrl' -UnreachableOrigin $ErrorOrigin -HoldsFile $holds9b -HoldUrls @($slowStartUrl))
 
     # 9c. A network error page of an address of the app (the name does not resolve without the interceptor): the one navigation goes to that exact address.
     Stop-RunKeepingBrowser -App $seventh -RootPid $slowRoot
