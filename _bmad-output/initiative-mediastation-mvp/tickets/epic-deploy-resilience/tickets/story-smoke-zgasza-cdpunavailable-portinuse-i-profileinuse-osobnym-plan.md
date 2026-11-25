@@ -168,6 +168,32 @@ Zbudowane 2026-11-25 (Dev 11.8, ran on UM760: `MEDIASTATION`, `F7BSI`, `EliteMin
   - `[false]` `[reject]` Intent 6 (supervisor: tylko doc i testy dla 12-14): decyzja (auto) planu; nic do zmiany w kodzie.
   - `[false]` `[reject]` Intent 7 (bramka `quality` czyta ostatni `media`, `MaxWidth` tylko dla raportu): zgodne z istniejącą regułą ostatniej wysokości i z `Verification` planu.
 
+### 2026-11-26 — Review pass (próba 2 etapu dev, diff od `93221f0`: src, tests, tools, web)
+- verdicts: 20 findings — high 0, medium 0, low 12, false 8, maybe-false 0 (4 wiersze `carried`)
+- findings:
+  - `[false]` `[reject]` `carried` Blind 1: stop ściga się ze startem przy `browserVersionMismatch` — wiersz Blind 1 z pierwszego przeglądu, kod bez zmiany.
+  - `[low]` `[reject]` Blind 2: pole `errorCode` raportu może nie zgadzać się z kodem wyjścia, gdy pierwszy powód jest inny (`helloTimeout`, `errorCode PortInUse`, kod 8) — zamierzone: macierz planu ("Pierwszy powód inny": kod 8) każe kodowi iść za pierwszym powodem, a `errorCode` jest ostatnim `ErrorCode` komendy, jak przed zmianą; zmiana jego znaczenia to nowa gałąź bez wskazanej szkody.
+  - `[low]` `[reject]` `carried` Blind 3: zła `videoWidth` gubi fakt `media` — wiersz Blind 3 z pierwszego przeglądu, ta sama odmowa.
+  - `[false]` `[reject]` Blind 4: bramka `quality` bez progu wysokości przy `Width >= 1920` — reguła z ticketu ("wysokość albo szerokość", 1920x800); obraz 1920x300 nie występuje w kodowaniu Netflixa, a próg wysokości przepuszczałby panoramę gorzej, niż ticket każe.
+  - `[low]` `[reject]` `carried` Blind 5: `none` zdejmuje limit OK na `browse` — wiersz Blind 5 z pierwszego przeglądu.
+  - `[low]` `[patch]` Blind 6 (z Edge 3 i Edge 4, jedna przyczyna): `.DESCRIPTION` mówi, że kroki 3-5 sprawdzają blokadę przed każdym przebiegiem, a krok 3 woła `Get-CheckBlocker` raz dla trzech przypadków — poprawiony opis (krok 3 raz, przebiegi grające kroku 5 przed każdym przebiegiem); sprawdzanie przed każdym przypadkiem to nowa logika, a pomiar pauzy nie jest zaplanowany od 2026-11-05.
+  - `[low]` `[reject]` `carried` Blind 7: kopia ciasteczek zostaje w `%TEMP%` po twardym zabiciu — wiersz Blind 8 z pierwszego przeglądu.
+  - `[false]` `[reject]` Blind 8: kopia reguł `ConfigValidation` w `Get-CheckConfigProblems` ma przypięty test tylko zakresu portu — zakres ma test jednostkowy, a reszta reguł (kebab-case, `icon`, `host`) nie zmieni się bez zmiany `ConfigValidation`, a `-SelfTest` pilnuje ich kopii; nowe przypięcie to dodatkowa gałąź bez wskazanej szkody.
+  - `[false]` `[reject]` Blind 9: test `The_smoke_check_script_keeps_its_ports_inside_the_range_of_ConfigValidation` "nic nie sprawdza" — `Loaded(...)` asercjuje brak błędów i typ `LoadedConfig`, więc rzuca przy błędzie walidacji; kruchość regexów jest `low`, a test pada głośno, gdy format się zmieni.
+  - `[low]` `[reject]` Blind 10: brak `browserVersionExpected` w raporcie przy `cdpUnavailable` (timeout `Browser.getVersion` nie wysyła faktu) — zamierzone i przypięte testem `Get_version_reply_missing_at_the_deadline_posts_no_version_fact`; log `cdpUnavailable` niesie `browserVersion`.
+  - `[false]` `[reject]` Blind 11: decyzja (auto) w komentarzu kodu, brak dokumentacji kodów 12-14, `Remove-Item Env:\__COMPAT_LAYER` bez komentarza — decyzja jest w `## Design Notes` planu i w AD-13 (zaktualizowane), a komentarz w kodzie ją powtarza; `__COMPAT_LAYER` ma wzór w `check-browserhost-adopt.ps1:1008` i w czterech innych kontrolach.
+  - `[low]` `[reject]` Blind 12: `PageActionAnswered` leci przy każdym `actionResult` także poza `--smoke` — Event jest mały, Orchestrator go ignoruje (`OrchestratorPlaybackTests`), `PageMediaReported` robi tak samo; brak testu wybuchu zdarzeń to nowa infrastruktura bez wskazanej szkody.
+  - `[low]` `[patch]` Edge 1: przypadek 14 porównuje pełną listę pidów Edge przed i po (procesy potomne wstają po `Start-CheckBrowser`), więc może dać fałszywe `processes changed` — to prawdopodobna przyczyna zmiany listy z próby 1 E2E; poprawione: dla przypadku z przeglądarką kontroli sprawdza się, że jej proces główny (`rootPid`) żyje po przebiegu, a pełne porównanie zostaje dla przypadku 13 (brak przeglądarki).
+  - `[low]` `[reject]` Edge 2: sześć OK `card` z `CardOpenWait` 10 s przekracza 60 s `NavigateTimeout`, więc porażka to `navigationTimeout`, nie `navigationStuck` — to nadal porażka z celami OK w kontroli, a poprawka to nowa gałąź w automacie.
+  - `[low]` `[patch]` Edge 3: blokada pierwszeństwa nie jest sprawdzana przed każdym przypadkiem kroku 3 — ta sama przyczyna co Blind 6, poprawiony opis.
+  - `[low]` `[patch]` Edge 4: opis "kroki 3-5 sprawdzają ponownie przed każdym przebiegiem" jest nieprawdziwy dla kroku 3 — ta sama przyczyna co Blind 6, poprawiony opis.
+  - `[false]` `[reject]` Edge 5: `BrowserVersion.Changed` wołane dwa razy w hoście — oba wywołania czytają `session.BrowserVersion` tej samej sesji w wątku startu, więc wyniki nie różnią się.
+  - `[low]` `[reject]` Edge 6: ponowne `pageActionDelivered` tego samego `cmdId` podwoi cel OK w tekście problemu — host nie dostarcza akcji drugi raz pod tym samym `cmdId`, a skutek to tylko tekst problemu.
+  - `[false]` `[reject]` Edge 7: kontrola nie sprawdza już prawdziwego `apps.json` użytkownika — zamierzone: brief Ticket leada i `Never` planu zabraniają dotykać configu i profilu użytkownika; prawdziwy config sprawdza epic acceptance na UM760.
+  - `[false]` `[reject]` Intent (odczyty A-F, rozbieżność powierzchni): zamierzone i zapisane w wierszach `Intent 1-7` pierwszego przeglądu: kontrola we własnym data root zamiast `profiles
+etflix` użytkownika, mapowanie w `SmokeFlow`, wersja przez Event hosta, brak testu pełnego mismatchu przez prawdziwego hosta (pokrycie testami hosta i `SmokeMode`).
+  - Verification gap: soczewka zgłosiła "No verification gaps found" — brak wiersza.
+
 ## Design Notes
 
 Decyzje (2026-11-25 (auto), Plan 11.8):
@@ -248,6 +274,10 @@ Status: built. Wywołanie `11.8 full`, próba 2 etapu dev po nieudanym E2E (pró
 - `check-smoke.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1` w Windows PowerShell 5.1 i w pwsh 7: wszystkie exit 0.
 - `web/` bez zmian w tej próbie, więc kontrole web pominięte.
 - Nie uruchomiono (etap E2E, próba 2): żywy `tools/check-smoke.ps1 -Publish`; po poprawce kroki 2, 3 i 5 i przypadek 14 (porównanie list procesów po kodzie 14) są do ponownego sprawdzenia na żywo. Przypuszczenie z próby 1, że zmiana listy procesów w przypadku 14 była skutkiem kodu 6, nie jest potwierdzone.
+
+**Przegląd (thorough, cztery soczewki, próba 2).** Wpisy w `## Review Triage Log` (część jako `carried` z pierwszego przeglądu): high 0, medium 0, low 12, false 8 (20 wierszy, 4 `carried`). Patche (2 grupy `low`, bez zmiany publicznej powierzchni): (1) `.DESCRIPTION` `check-smoke.ps1` mówił, że kroki 3-5 sprawdzają blokadę przed każdym przebiegiem, a krok 3 robi to raz; opis poprawiony; (2) przypadek 14 porównywał pełną listę pidów Edge (procesy potomne wstają po `Start-CheckBrowser`), co prawdopodobnie dało zmianę listy z próby 1 E2E; teraz sprawdza, że proces główny przeglądarki kontroli żyje. Odroczone: 0 nowych (wpis `deferred` o `-SelfTest` poza `merge_checks` zostaje z pierwszego przeglądu). Odrzucone: pozostałe, z powodami w `## Review Triage Log`. `followup_review_recommended: false`: patche tylko `low`.
+
+**Weryfikacja po patchach (na UM760).** `check-smoke.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1` w 5.1 i pwsh 7: exit 0; `ConfigValidationTests`: 284 testy przechodzą. Po patchach zmienił się tylko `tools/check-smoke.ps1`, który czyta jedynie test `ConfigValidationTests`.
 
 ## E2E checks
 

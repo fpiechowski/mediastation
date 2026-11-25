@@ -57,7 +57,8 @@
     The run waits for `foreground.lock` of the pause measurement to be free before the "MediaStation is already running" test
     (DW-184): gone, naming a dead pid or a pid that started after the lock, or an unreadable file older than 5 s
     (`Wait-ForegroundLock` in `tools/MediaStation.Checks.psm1`). A lock still held after -LockWaitMinutes is could not run
-    (exit 2) before any step. Steps 3 to 5 check it again before each run. A browser of the user on `profiles\netflix`, a busy
+    (exit 2) before any step. Step 3 checks the ports and the lock once for its three cases, and the live runs of step 5 check
+    them again before each run. A browser of the user on `profiles\netflix`, a busy
     CDP port, a lock taken again meanwhile, no Netflix profile to copy, a Netflix `limit` screen (`failure: limit`) or a missing
     Netflix session (`failure: errorScreen` with `profileGate: null`) behind a failed run make them not applicable, with the
     reason, and end the live runs. Steps 1 and 2 still run then.
@@ -541,6 +542,12 @@ function Test-ErrorCode {
         if ($Launched) {
             # The run started the browser and its stop closes it: nothing may be left on the profile of the check.
             if (-not (Wait-For -Seconds 10 -Condition { @(Get-MediaStationBrowsers -Under $profileDir).Count -eq 0 })) { $found.Add("processes left on $profileDir`: $(@(Get-MediaStationBrowsers -Under $profileDir) -join ',')") }
+        }
+        elseif ($context -is [hashtable] -and $context.ContainsKey('Edge')) {
+            # The browser of the check holds the profile (code 14): its root process has to be still there. Its child processes (renderer, GPU,
+            # utility) come and go while it settles, so the whole list is not compared; the run must not have stopped the browser.
+            $rootPid = [int]$context.Edge.rootPid
+            if ($after -notcontains $rootPid) { $found.Add("the browser of the check (pid $rootPid) on $profileDir was stopped: [$($before -join ',')] before, [$($after -join ',')] after") }
         }
         elseif ((($before | Sort-Object) -join ',') -cne (($after | Sort-Object) -join ',')) { $found.Add("the processes on $profileDir changed: [$($before -join ',')] before, [$($after -join ',')] after") }
         Complete-Step -Name $name -Found $found -Detail ([ordered]@{ pid = $run.Id; code = $run.Code; report = @($entries | Where-Object { $_.msg -ceq 'smokeReport' } | ForEach-Object { $_.data }) })
