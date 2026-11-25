@@ -3,7 +3,7 @@ title: '--supervise restartuje dziecko po awarii z backoffem, a restart wraca na
 type: 'feature'
 ticket: 2
 created: '2026-11-25'
-status: 'built'
+status: done
 baseline_revision: '14218eb66472de4ad76b3d1f45ce5c0d8fd46135'
 route: 'full'
 route_source: 'pinned'
