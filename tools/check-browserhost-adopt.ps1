@@ -4,6 +4,8 @@
     renews its CDP session (RenewSession), live on this machine. Story 7.32 (DW-72): the adoption asks the page, and a
     document loaded while MediaStation was down gets one silent reload. Ticket 12.3 (AD-10, DW-160): a kiosk that Home on
     the remote took to a page outside the app while MediaStation was down gets one navigation back to `startUrl`.
+    Ticket 11.6 (AD-10, DW-203, DW-204, DW-205): the new tab page, network error pages, a Renew after the hello on a page outside
+    the app and a navigation that gets no reply end as `pageNavigated` or `pageNavigateFailed`, never as `helloTimeout`.
 
 .DESCRIPTION
     Runs in a data root of its own (ticket 11.5, AD-17): a copy of the published app under `<tmp>\app\current` with an
@@ -71,18 +73,41 @@
          `fetch-holds.jsonl` in the evidence must hold exactly one held and answered document of that origin, held at least
          8 s. The branch of OK (`starting`: OK came before the probe's fact, `resumed`: after it) is recorded; both give the
          same assertions. Then OK shows the page and Right reaches it.
-      9. Close MediaStation, the interceptor (by its pid) and the profile's browser tree. The certificate stores and the Edge
+      9. Documents outside the app (ticket 11.6, AD-10 "Dokument spoza aplikacji", DW-203, DW-204, DW-205), on the browser and the manifest of step 8:
+         MediaStation is killed (`Stop-Process -Force`, the browser stays), the check's own CDP (`Page.navigate`, one short connection) takes the page
+         to the case's document, and the next run adopts it; the interceptor of the case (`-DelayMs 1000`, its file `fetch-holds-<case>.jsonl`) answers
+         the one navigation of the adoption. Every adopting run logs `probeExisting {adopted}` and `appAdopted` with the root of the check's browser, one
+         `adoptionProbed {foreign, navigate, origin, target}`, no `appLaunch`, `pageReloaded` and no `cdpLost {reason: helloTimeout}`, and `pageHello` and
+         `pageSessionReady` only after the decision; the log never carries the path of an address (nothing of `dw-204` in `mediastation.jsonl`).
+           9a  the new tab page (`edge://newtab/`; the origins it shows are recorded as in step 7): `target: startUrl`, one `pageNavigated {trigger: adoption}`.
+           9b  a network error page of `http://127.0.0.1:1/` (a port without a listener): `origin: chrome-error:`, `target: startUrl`,
+               `unreachableOrigin: http://127.0.0.1:1`.
+           9c  a network error page of `<origin>/watch/dw-204?case=9c` (the name does not resolve without the interceptor): `target: unreachableUrl`,
+               `unreachableOrigin: <origin>`; the one held document is exactly that address, so the navigation went to the whole `unreachableUrl`.
+           9d  the same run after its `hello`: the page is taken to `about:blank`, a synthetic resume (as in step 4) renews the session, and the reconnect
+               logs `cdpReconnected {renewSession}`, `cdpDocumentForeign {trigger: renewSession, origin: about:, target: startUrl}`, one `pageNavigated
+               {trigger: renewSession}`, then `pageHello` and `pageSessionReady` (never before the navigation); the second held document is `<origin>/`.
+           9e  `about:blank` and a document held for cdpReconnectTimeout + 15 s: one `pageNavigateFailed {trigger: adoption, reason: navigateTimeout}`
+               between cdpReconnectTimeout - 1 s and + 5 s after `adoptionProbed`, one `cdpLost {reason: navigateFailed}`, the tile `failed`, no
+               `pageNavigated`; the only warnings are those three and `appIconMissing`. The check waits for the interceptor's answer.
+         If Edge refuses `Page.navigate` to a page of a case (for example `edge://newtab/`) the run aborts with that reason; the E2E stage then records the case
+         as not covered (AD-13 "Odrzucone"), the product is not worked around.
+     10. Close MediaStation, the interceptor (by its pid) and the profile's browser tree. The certificate stores and the Edge
          policy keys are read before step 1 and after the cleanup: a changed policy or an added certificate with a name of the
          check is a problem; other added certificates are notes in the evidence (Windows updates its root store by itself).
-    Warnings and errors fail the run in every adopting run (steps 3-5, step 6, step 7 and step 8).
+    Warnings and errors fail the run in every adopting run (steps 3-5, step 6, step 7, step 8 and the runs of step 9; 9e allows its three).
     Evidence (`measurements.jsonl`, screenshots, `mediastation.jsonl` = the log of the check's own data root) goes to
     `logs\browserhost-adopt-evidence-<ts>` of the user's data root unless -EvidenceDir says otherwise.
     Branches that cannot occur live (they have unit tests only): the window running out (DW-190: the host always ends the
     wait with a verdict), a Renew or a drop while the adoption question is open (DW-137: 1-2 ms), `closeResolved {timeout}`
     in the window (a close comes only from the tile's AppMenu), a `*Dropped` entry in the window (it depends on whether
     Chromium runs `evaluate` in the old document or waits for the navigation; it is written when it happens, not required).
+    Ticket 11.6 branches that have unit tests only: a `Page.reload` that gets no reply (`pageReloadFailed {reloadTimeout}`; the reload of the adoption
+    needs a document without PageRuntime during a hold, which the check does not keep at the reload), a drop of the channel (`cdpClosed`) after the
+    `hello` on a foreign document (the check only renews), a foreign document without a target (a `Reload`, not reachable from the code), and DW-206
+    (`netflix.com`, `www.netflix.com.` on the shipped manifest), because the evidence cannot be a visit to the real Netflix outside steps 1-7.
     Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (the pause measurement holds `foreground.lock`, no Edge, port 9237
-    busy, no publish, a MediaStation of the user already runs or holds the instance mutex).
+    busy, something listens on 127.0.0.1:1, no publish, a MediaStation of the user already runs or holds the instance mutex).
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
@@ -95,7 +120,7 @@
     How long to wait for a `foreground.lock` held by the pause measurement before stopping as could-not-run (default 240).
 
 .PARAMETER SelfTest
-    Runs the rules of the module and the scoring of step 8 on artificial log entries and holds, with no application, no
+    Runs the rules of the module and the scoring of steps 8 and 9 on artificial log entries and holds, with no application, no
     browser and no interceptor; every case prints PASS or FAIL. Exit code 0 only when every case passes.
 
 .EXAMPLE
@@ -284,17 +309,18 @@ function Get-UrlOrigin {
     return '{0}://{1}:{2}' -f $scheme, $uri.Host, $uri.Port
 }
 
-function Invoke-PageEvaluate {
-    # The tool's own short-lived CDP connection and one Runtime.evaluate; the reply with id 1 is the only message without
-    # Runtime.enable. The product's only Runtime.evaluate is the AD-7 transport in BrowserHost.Transport.cs.
-    param([string]$Expression)
-    $cts = New-Object System.Threading.CancellationTokenSource 10000
+function Invoke-PageCdp {
+    # The tool's own short-lived CDP connection and one command on the browser of the check (the one page target of the port); the reply with id 1 is the
+    # only message without any domain enabled. Returns the reply's `result` object. The product's only Runtime.evaluate is the AD-7 transport in
+    # BrowserHost.Transport.cs; the product's Page.navigate calls are the ones of AD-1.
+    param([string]$Method, [hashtable]$Params, [int]$TimeoutMs = 10000)
+    $cts = New-Object System.Threading.CancellationTokenSource $TimeoutMs
     $socket = New-Object System.Net.WebSockets.ClientWebSocket
     $socket.Options.Proxy = $null
     try {
         # GetResult on these tasks writes a VoidTaskResult to the pipeline, which would become part of the return value.
         [void]$socket.ConnectAsync([Uri](Get-PageWebSocket), $cts.Token).GetAwaiter().GetResult()
-        $request = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $Expression; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5
+        $request = @{ id = 1; method = $Method; params = $Params } | ConvertTo-Json -Compress -Depth 5
         $bytes = [System.Text.Encoding]::UTF8.GetBytes($request)
         [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).GetAwaiter().GetResult()
         $buffer = New-Object byte[] 65536
@@ -304,13 +330,30 @@ function Invoke-PageEvaluate {
             [void]$text.Append([System.Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count))
         } while (-not $received.EndOfMessage)
         $reply = $text.ToString() | ConvertFrom-Json
-        if ($null -eq $reply.result -or $null -ne $reply.result.exceptionDetails) { throw ('Runtime.evaluate failed: ' + $text.ToString()) }
-        return $reply.result.result.value
+        if ($null -eq $reply.result) { throw ("$Method failed: " + $text.ToString()) }
+        return $reply.result
     }
     finally {
         $socket.Abort(); $socket.Dispose()
         $cts.Dispose()
     }
+}
+
+function Invoke-PageEvaluate {
+    # One Runtime.evaluate through Invoke-PageCdp: the value of the expression.
+    param([string]$Expression)
+    $result = Invoke-PageCdp -Method 'Runtime.evaluate' -Params @{ expression = $Expression; returnByValue = $true }
+    if ($null -ne $result.exceptionDetails) { throw ('Runtime.evaluate failed: ' + ($result | ConvertTo-Json -Compress -Depth 5)) }
+    return $result.result.value
+}
+
+function Set-PageUrl {
+    # One Page.navigate through Invoke-PageCdp: the page of the check's browser goes to -Url. Returns the reply's `errorText` ('' when there is none): a refused
+    # connection or an unresolved name is the error page's own cause, not a failure of the check. -TimeoutMs bounds the wait for the reply, which comes
+    # when the document commits.
+    param([string]$Url, [int]$TimeoutMs = 10000)
+    $result = Invoke-PageCdp -Method 'Page.navigate' -Params @{ url = $Url } -TimeoutMs $TimeoutMs
+    return [string]$result.errorText
 }
 
 function Get-DocumentOrigin {
@@ -381,8 +424,243 @@ function Get-SlowAdoptionProblems {
     return [pscustomobject]@{ Problems = $found.ToArray(); Branch = $window.Branch; BackTimeouts = $window.BackTimeouts; Dropped = $window.Dropped }
 }
 
+function Stop-RunKeepingBrowser {
+    # Step 9: the run of MediaStation dies as in step 2 (`Stop-Process -Force`) and the check's own browser stays, on its one root.
+    param($App, [int]$RootPid)
+    Stop-Process -Id $App.Id -Force
+    [void]$App.WaitForExit(10000)
+    Start-Sleep -Seconds 2
+    $roots = Get-ProfileRoots
+    if ($roots.Count -ne 1 -or $roots[0] -ne $RootPid) { throw "after the kill the profile roots are [$($roots -join ',')], expected [$RootPid]" }
+}
+
+function Wait-PageUrl {
+    # Waits until the one page target of the check's browser shows a URL that matches -Pattern (a regex); the last URL read is in $script:lastPageUrl.
+    param([string]$Pattern, [double]$Seconds = 10)
+    $script:lastPageUrl = $null
+    return Wait-For -Seconds $Seconds -Condition {
+        try { $script:lastPageUrl = Get-PageUrl } catch { $script:lastPageUrl = $null }
+        $null -ne $script:lastPageUrl -and $script:lastPageUrl -match $Pattern
+    }
+}
+
+function Set-ForeignPage {
+    # Takes the check's browser to -Url with its own CDP and waits for the page target to match -Pattern. A page that does not get there is a setup failure
+    # (the run aborts with the reason), never a result of the product.
+    param([string]$Case, [string]$Url, [string]$Pattern)
+    $errorText = ''
+    try { $errorText = Set-PageUrl -Url $Url } catch { throw "${Case}: Page.navigate of the check's browser failed: $($_.Exception.Message)" }
+    Note ("{0}: Page.navigate errorText '{1}'" -f $Case, $errorText)
+    if (-not (Wait-PageUrl -Pattern $Pattern)) { throw "${Case}: the page did not reach $Pattern within 10 s (it shows '$script:lastPageUrl', errorText '$errorText')" }
+    return $errorText
+}
+
+function Start-HoldingInterceptor {
+    # The check's own interceptor (AD-13 "Wlasne CDP kontroli") for one case: its holds file `fetch-holds-<name>.jsonl` goes to the evidence.
+    param([string]$Name, [int]$DelayMs)
+    $file = Join-Path $evidenceDir "fetch-holds-$Name.jsonl"
+    $script:interceptor = Start-FetchInterceptor -Port $CdpPort -Origin $slowOrigin -DelayMs $DelayMs -ScriptDir (Join-Path $tmp "fetch-$Name") -HoldsFile $file -ModulePath (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1')
+    Note ("{0}: interceptor pid {1}, origin {2}, delay {3} ms, holds {4}" -f $Name, $script:interceptor.pid, $slowOrigin, $DelayMs, $file)
+    return $file
+}
+
+function Stop-HoldingInterceptor {
+    if ($null -ne $script:interceptor) {
+        Stop-FetchInterceptor -InterceptorPid $script:interceptor.pid
+        $script:interceptor = $null
+        Start-Sleep -Seconds 1
+    }
+}
+
+function Wait-ForeignOrigins {
+    # Edge's new tab page: `/json/list` names it edge://newtab/ while the main frame's document may be https://ntp.msn.com/... and the page can move on by itself, so
+    # both origins are read until they hold for 2 s (at most 10 s) and every origin outside -AppOrigin that was seen is kept (as in step 7). Returns the list.
+    param([string]$AppOrigin)
+    $seen = New-Object System.Collections.Generic.List[string]
+    $read = {
+        $listOrigin = $null; $documentOrigin = $null
+        try { $listOrigin = Get-UrlOrigin -Url (Get-PageUrl) } catch { $listOrigin = $null }
+        try { $documentOrigin = Get-UrlOrigin -Url ([string](Invoke-PageEvaluate -Expression 'location.href')) } catch { $documentOrigin = $null }
+        foreach ($origin in @($listOrigin, $documentOrigin)) { if ($null -ne $origin -and $origin -ne $AppOrigin -and -not $seen.Contains($origin)) { $seen.Add($origin) } }
+        return '{0}|{1}' -f $listOrigin, $documentOrigin
+    }
+    $script:lastSeenOrigins = & $read
+    $script:stableOriginsSince = [DateTimeOffset]::UtcNow
+    [void](Wait-For -Seconds 10 -Condition {
+        $now = & $read
+        if ($now -ne $script:lastSeenOrigins) { $script:lastSeenOrigins = $now; $script:stableOriginsSince = [DateTimeOffset]::UtcNow }
+        ([DateTimeOffset]::UtcNow - $script:stableOriginsSince).TotalSeconds -ge 2
+    })
+    return $seen.ToArray()
+}
+
+function Complete-ForeignRun {
+    # Waits for what the adopting run of one case of step 9 must log, scores it with Get-ForeignAdoptionProblems, keeps the evidence and returns the scored entries.
+    # -Outcome navigated waits for the navigation, the page's `hello` and the readiness; -Outcome timeout for the failure entry, `cdpLost` and the answer of the
+    # interceptor that held the document longer than cdpReconnectTimeout.
+    param([string]$Case, $App, [string[]]$Origins, [string]$Target, [string]$UnreachableOrigin = '', [string]$Forbidden = '', [string]$HoldsFile, [string[]]$HoldUrls, [string]$Outcome = 'navigated', [int]$MinHeldMs = 1000)
+    if (-not (Wait-Log -App $App -Msg 'probeExisting' -Seconds 30)) { Problem "${Case}: no probeExisting within 30s" }
+    if ($Outcome -ceq 'navigated') {
+        if (-not (Wait-Log -App $App -Msg 'pageNavigated' -Seconds 30 -Where { $_.data.trigger -ceq 'adoption' })) { Problem "${Case}: no pageNavigated {trigger: adoption} within 30s" }
+        if (-not (Wait-Log -App $App -Msg 'pageHello' -Seconds $HelloSeconds)) { Problem "${Case}: no pageHello within ${HelloSeconds}s" }
+        if (-not (Wait-Log -App $App -Msg 'pageSessionReady' -Seconds 15)) { Problem "${Case}: no pageSessionReady within 15s" }
+    }
+    else {
+        if (-not (Wait-Log -App $App -Msg 'cdpLost' -Seconds ($reconnectTimeout + 40))) { Problem "${Case}: no cdpLost within $($reconnectTimeout + 40)s" }
+        if (-not (Wait-For -Seconds ($reconnectTimeout + 40) -Condition { @(Read-FetchHolds -HoldsFile $HoldsFile | Where-Object { $_.result -cne '' }).Count -ge 1 })) { Problem "${Case}: the interceptor did not answer the held document" }
+    }
+    Start-Sleep -Seconds 2
+    $entries = @(Get-RunEntries -ProcessId $App.Id)
+    $holds = @(Read-FetchHolds -HoldsFile $HoldsFile)
+    $rootPid = [int](@(Get-RunEntries -ProcessId $App.Id -Msg 'appAdopted' | Select-Object -First 1).data.rootPid)
+    $found = @(Get-ForeignAdoptionProblems -Entries $entries -RootPid $slowRoot -TileId $SlowAppId -Origins $Origins -Target $Target -UnreachableOrigin $UnreachableOrigin -Outcome $Outcome -ReconnectTimeoutSeconds $reconnectTimeout -Forbidden $Forbidden -Holds $holds -HoldsOrigin $slowOrigin -HoldUrls $HoldUrls -MinHeldMs $MinHeldMs)
+    foreach ($problem in $found) { Problem "${Case}: $problem" }
+    foreach ($e in @($entries | Where-Object { $_.msg -cin @('adoptionProbed', 'pageNavigated', 'pageNavigateFailed', 'cdpLost', 'cdpDocumentForeign', 'pageSessionReady') })) { Note ("{0} {1} {2}" -f $Case, $e.msg, ($e.data | ConvertTo-Json -Compress)) }
+    $window = [IntPtr]([int64](@(Get-RunEntries -ProcessId $App.Id -Msg 'appAdopted' | Select-Object -First 1).data.hwnd))
+    [void](Save-Evidence -Stage "after-$Case" -Window $window -Extra @{ case = $Case; rootPid = $rootPid; outcome = $Outcome; origins = $Origins; target = $Target; unreachableOrigin = $UnreachableOrigin; problems = $found; holds = $holds; adoptionProbed = @($entries | Where-Object { $_.msg -ceq 'adoptionProbed' } | ForEach-Object { $_.data }) })
+    return $entries
+}
+
+function Test-HoldUrls {
+    # The held requests of an interceptor file against the exact URLs the case expects, in order. Pure: -Holds are the lines of the holds file.
+    param([object[]]$Holds, [string[]]$Urls)
+    $found = New-Object System.Collections.Generic.List[string]
+    $actual = @($Holds | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_.url })
+    if ($actual.Count -ne @($Urls).Count) { $found.Add(('fetch: the held documents are [{0}], expected [{1}]' -f ($actual -join ', '), (@($Urls) -join ', '))); return $found.ToArray() }
+    for ($i = 0; $i -lt $actual.Count; $i++) {
+        if ($actual[$i] -cne $Urls[$i]) { $found.Add("fetch: held document $($i + 1) is $($actual[$i]), expected $($Urls[$i])") }
+    }
+    return $found.ToArray()
+}
+
+function Get-ForeignAdoptionProblems {
+    # Scores one adopting run of step 9 on its log entries (ticket 11.6, DW-203, DW-204; AD-10 "Dokument spoza aplikacji"): MediaStation adopts the check's browser, which
+    # stands on a page outside the app (`-Origins`: every origin that page showed), and navigates it once to `-Target` (startUrl, or the unreachableUrl of an error page).
+    #   -Outcome navigated: one `adoptionProbed {foreign, navigate, origin, target[, unreachableOrigin]}`, one `pageNavigated {trigger: adoption}`, then `pageHello` and
+    #     `pageSessionReady`; no `pageNavigateFailed`, `cdpLost`, `pageReloaded`, `appLaunch`, and no `pageSessionReady` before the decision.
+    #   -Outcome timeout (the document is held longer than cdpReconnectTimeout): one `pageNavigateFailed {trigger: adoption, reason: navigateTimeout}` between
+    #     cdpReconnectTimeout - 1 s and + 5 s after `adoptionProbed`, one `cdpLost {reason: navigateFailed}` (never `helloTimeout`), the tile `failed`, no `pageNavigated`.
+    # No entry of the run carries -Forbidden (the path of an address that must stay out of the log). -Holds, when given, are scored with Get-FetchHoldProblems for
+    # -HoldsOrigin and Test-HoldUrls for -HoldUrls. Pure: the entries and holds are the only input, which is what the -SelfTest feeds it. Returns the problems.
+    param(
+        [object[]]$Entries, [int]$RootPid, [string]$TileId, [string[]]$Origins, [string]$Target, [string]$UnreachableOrigin = '',
+        [string]$Outcome = 'navigated', [int]$ReconnectTimeoutSeconds = 30, [string]$Forbidden = '',
+        [object[]]$Holds = $null, [string]$HoldsOrigin = '', [string[]]$HoldUrls = @(), [int]$MinHeldMs = 1000)
+    $found = New-Object System.Collections.Generic.List[string]
+    $entries = @($Entries | Where-Object { $null -ne $_ })
+    $probe = @($entries | Where-Object { $_.msg -ceq 'probeExisting' })
+    $adoptedEntry = @($entries | Where-Object { $_.msg -ceq 'appAdopted' })
+    $probed = @($entries | Where-Object { $_.msg -ceq 'adoptionProbed' })
+    $navigated = @($entries | Where-Object { $_.msg -ceq 'pageNavigated' })
+    $failedNav = @($entries | Where-Object { $_.msg -ceq 'pageNavigateFailed' })
+    $lostEntries = @($entries | Where-Object { $_.msg -ceq 'cdpLost' })
+    if ($probe.Count -ne 1 -or $probe[0].data.outcome -cne 'adopted' -or [int]$probe[0].data.rootPid -ne $RootPid) { $found.Add("probeExisting is not {adopted, rootPid: $RootPid}") }
+    if ($adoptedEntry.Count -ne 1 -or [int]$adoptedEntry[0].data.rootPid -ne $RootPid) { $found.Add("appAdopted is not for root $RootPid") }
+    if ($probed.Count -ne 1 -or $probed[0].data.result -cne 'foreign' -or $probed[0].data.action -cne 'navigate') {
+        $found.Add('expected one adoptionProbed {foreign, navigate}, got: ' + (@($probed | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; '))
+    }
+    else {
+        $data = $probed[0].data
+        if (@($Origins) -cnotcontains [string]$data.origin) { $found.Add("adoptionProbed.origin '$($data.origin)' is not one of [$(@($Origins) -join ', ')]") }
+        if ([string]$data.origin -notmatch '^[a-z][a-z0-9+.-]*:(//[^/?#]+)?$') { $found.Add("adoptionProbed.origin '$($data.origin)' is not an origin") }
+        if ([string]$data.target -cne $Target) { $found.Add("adoptionProbed.target is '$($data.target)', expected '$Target'") }
+        $hasUnreachable = $null -ne $data.PSObject.Properties['unreachableOrigin']
+        if ($UnreachableOrigin.Length -gt 0) {
+            if (-not $hasUnreachable -or [string]$data.unreachableOrigin -cne $UnreachableOrigin) { $found.Add("adoptionProbed.unreachableOrigin is '$($data.unreachableOrigin)', expected '$UnreachableOrigin'") }
+        }
+        elseif ($hasUnreachable) { $found.Add("adoptionProbed has unreachableOrigin '$($data.unreachableOrigin)' for a page that is no error page") }
+    }
+    foreach ($name in @('pageReloaded', 'appLaunch', 'browserStartFailed', 'adoptionWindowExpired')) {
+        $count = @($entries | Where-Object { $_.msg -ceq $name }).Count
+        if ($count -ne 0) { $found.Add("$name x$count") }
+    }
+    if (@($lostEntries | Where-Object { [string]$_.data.reason -ceq 'helloTimeout' }).Count -ne 0) { $found.Add('cdpLost {reason: helloTimeout}: the hung or slow navigation was not reported as a navigation failure') }
+    $probedAt = Get-EntryIndex -Entries $entries -Msg 'adoptionProbed'
+    $readyBefore = if ($probedAt -ge 0) { @($entries[0..$probedAt] | Where-Object { $_.msg -ceq 'pageSessionReady' }).Count } else { 0 }
+    if ($readyBefore -ne 0) { $found.Add("pageSessionReady x$readyBefore before the adoption's navigation") }
+    $warnAllowed = @($allowed)
+    if ($Outcome -ceq 'navigated') {
+        if ($navigated.Count -ne 1 -or $navigated[0].data.trigger -cne 'adoption') { $found.Add('expected one pageNavigated {trigger: adoption}, got: ' + (@($navigated | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+        if ($failedNav.Count -ne 0) { $found.Add("pageNavigateFailed x$($failedNav.Count)") }
+        if ($lostEntries.Count -ne 0) { $found.Add("cdpLost x$($lostEntries.Count)") }
+        $helloAt = if ($probedAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pageHello' -From ($probedAt + 1) } else { -1 }
+        $readyAt = if ($helloAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pageSessionReady' -From ($helloAt + 1) } else { -1 }
+        if ($helloAt -lt 0) { $found.Add('no pageHello after adoptionProbed') }
+        if ($readyAt -lt 0) { $found.Add('no pageSessionReady after that pageHello') }
+    }
+    else {
+        $warnAllowed += @('pageNavigateFailed', 'cdpLost')
+        if ($navigated.Count -ne 0) { $found.Add("pageNavigated x$($navigated.Count) for a navigation that got no reply") }
+        if ($failedNav.Count -ne 1 -or $failedNav[0].data.trigger -cne 'adoption' -or $failedNav[0].data.reason -cne 'navigateTimeout' -or $failedNav[0].level -cne 'warn') {
+            $found.Add('expected one warn pageNavigateFailed {trigger: adoption, reason: navigateTimeout}, got: ' + (@($failedNav | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; '))
+        }
+        elseif ($probed.Count -eq 1) {
+            if ($null -eq $probed[0].ts -or $null -eq $failedNav[0].ts) { $found.Add('adoptionProbed or pageNavigateFailed has no ts: the deadline cannot be measured') }
+            else {
+                $afterMs = [int]((Get-Ts -Entry $failedNav[0]) - (Get-Ts -Entry $probed[0])).TotalMilliseconds
+                $minMs = ($ReconnectTimeoutSeconds - 1) * 1000
+                $maxMs = ($ReconnectTimeoutSeconds + 5) * 1000
+                if ($afterMs -lt $minMs -or $afterMs -gt $maxMs) { $found.Add("pageNavigateFailed came $afterMs ms after adoptionProbed, expected $minMs..$maxMs ms") }
+            }
+        }
+        if ($lostEntries.Count -ne 1 -or [string]$lostEntries[0].data.reason -cne 'navigateFailed') { $found.Add('expected one cdpLost {reason: navigateFailed}, got: ' + (@($lostEntries | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+        $failedState = @($entries | Where-Object { $_.msg -ceq 'appStateChanged' -and [string]$_.data.appId -ceq $TileId -and [string]$_.data.to -ceq 'failed' })
+        if ($failedState.Count -ne 1) { $found.Add("expected one appStateChanged to failed, got $($failedState.Count)") }
+        $warnAllowed += @('appStateChanged')
+    }
+    foreach ($entry in @($entries | Where-Object { $_.level -cin @('warn', 'error') -and $warnAllowed -cnotcontains [string]$_.msg })) {
+        $found.Add(('unexpected log {0}: {1} {2}' -f $entry.level, $entry.msg, ($entry.data | ConvertTo-Json -Compress -Depth 4)))
+    }
+    if ($Forbidden.Length -gt 0) {
+        $leaks = @($entries | Where-Object { ($_ | ConvertTo-Json -Compress -Depth 6) -clike "*$Forbidden*" })
+        if ($leaks.Count -ne 0) { $found.Add("the log carries '$Forbidden' in $($leaks.Count) entr$(if ($leaks.Count -eq 1) { 'y' } else { 'ies' }): the path of an address must stay out of it") }
+    }
+    if ($PSBoundParameters.ContainsKey('Holds') -and $null -ne $Holds) {
+        foreach ($problem in @(Get-FetchHoldProblems -Holds $Holds -Origin $HoldsOrigin -Expected @($HoldUrls).Count -MinHeldMs $MinHeldMs)) { $found.Add($problem) }
+        foreach ($problem in @(Test-HoldUrls -Holds $Holds -Urls $HoldUrls)) { $found.Add($problem) }
+    }
+    return $found.ToArray()
+}
+
+function Get-RenewForeignProblems {
+    # Scores the Renew of step 9d (ticket 11.6, DW-205) on the entries logged after the marker: the page was taken to `about:blank` by the check's own CDP, the
+    # session already got its `hello`, so the reconnect of the synthetic resume finds a document outside the app, logs `cdpDocumentForeign {trigger: renewSession,
+    # origin, target: startUrl}`, navigates once (`pageNavigated {trigger: renewSession}`, not `adoption`) and the session is ready only with the new `hello`.
+    # No `pageNavigateFailed`, `cdpLost`, `pageReloaded`, `cdpDocumentReplaced`, and no `pageSessionReady` before the navigation. Pure. Returns the problems.
+    param([object[]]$Entries, [string]$Origin = 'about:', [object[]]$Holds = $null, [string]$HoldsOrigin = '', [string[]]$HoldUrls = @(), [int]$MinHeldMs = 1000)
+    $found = New-Object System.Collections.Generic.List[string]
+    $entries = @($Entries | Where-Object { $null -ne $_ })
+    $reconnected = @($entries | Where-Object { $_.msg -ceq 'cdpReconnected' -and $_.data.trigger -ceq 'renewSession' })
+    $foreignEntries = @($entries | Where-Object { $_.msg -ceq 'cdpDocumentForeign' })
+    $navigated = @($entries | Where-Object { $_.msg -ceq 'pageNavigated' })
+    if ($reconnected.Count -ne 1) { $found.Add("expected one cdpReconnected {trigger: renewSession}, got $($reconnected.Count)") }
+    if ($foreignEntries.Count -ne 1 -or $foreignEntries[0].data.trigger -cne 'renewSession' -or [string]$foreignEntries[0].data.origin -cne $Origin -or $foreignEntries[0].data.target -cne 'startUrl') {
+        $found.Add('expected one cdpDocumentForeign {trigger: renewSession, origin: ' + $Origin + ', target: startUrl}, got: ' + (@($foreignEntries | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; '))
+    }
+    if ($navigated.Count -ne 1 -or $navigated[0].data.trigger -cne 'renewSession') { $found.Add('expected one pageNavigated {trigger: renewSession}, got: ' + (@($navigated | ForEach-Object { $_.data | ConvertTo-Json -Compress }) -join '; ')) }
+    foreach ($name in @('pageNavigateFailed', 'cdpLost', 'pageReloaded', 'cdpDocumentReplaced', 'appLaunch')) {
+        $count = @($entries | Where-Object { $_.msg -ceq $name }).Count
+        if ($count -ne 0) { $found.Add("$name x$count") }
+    }
+    $foreignAt = Get-EntryIndex -Entries $entries -Msg 'cdpDocumentForeign'
+    $readyBefore = if ($foreignAt -ge 0) { @($entries[0..$foreignAt] | Where-Object { $_.msg -ceq 'pageSessionReady' }).Count } else { 0 }
+    if ($readyBefore -ne 0) { $found.Add("pageSessionReady x$readyBefore before the navigation of the Renew") }
+    $helloAt = if ($foreignAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pageHello' -From ($foreignAt + 1) } else { -1 }
+    $readyAt = if ($helloAt -ge 0) { Get-EntryIndex -Entries $entries -Msg 'pageSessionReady' -From ($helloAt + 1) } else { -1 }
+    if ($helloAt -lt 0) { $found.Add('no pageHello after cdpDocumentForeign') }
+    if ($readyAt -lt 0) { $found.Add('no pageSessionReady after that pageHello') }
+    foreach ($entry in @($entries | Where-Object { $_.level -cin @('warn', 'error') -and $allowed -cnotcontains [string]$_.msg })) {
+        $found.Add(('unexpected log {0}: {1} {2}' -f $entry.level, $entry.msg, ($entry.data | ConvertTo-Json -Compress -Depth 4)))
+    }
+    if ($PSBoundParameters.ContainsKey('Holds') -and $null -ne $Holds) {
+        foreach ($problem in @(Get-FetchHoldProblems -Holds $Holds -Origin $HoldsOrigin -Expected @($HoldUrls).Count -MinHeldMs $MinHeldMs)) { $found.Add($problem) }
+        foreach ($problem in @(Test-HoldUrls -Holds $Holds -Urls $HoldUrls)) { $found.Add($problem) }
+    }
+    return $found.ToArray()
+}
+
 function Invoke-SelfTest {
-    # No application, no browser and no interceptor: the rules of the module on artificial entries, and the scoring of step 8 on a log and holds written here.
+    # No application, no browser and no interceptor: the rules of the module on artificial entries, and the scoring of steps 8 and 9 on logs and holds written here.
     $script:failed = 0
     function Assert-Case {
         param([string]$Name, [bool]$Ok, [string]$Detail = '')
@@ -453,6 +731,120 @@ function Invoke-SelfTest {
     Assert-Case 'drop entries: a missing result is a problem' (@(Get-DropEntryProblems -Entries (& $entriesOf @('{"msg":"pageOskDropped","level":"info","data":{"reason":"adoptionPending"}}'))).Count -eq 1) ''
     $windowEntries = & $entriesOf @('{"msg":"closeResolved","level":"warn","data":{"appId":"x","outcome":"timeout"}}')
     Assert-Case 'adoption window: a warn closeResolved is a problem' (@((Get-AdoptionWindowProblems -Entries $windowEntries -AppId 'x').Problems).Count -eq 1) ''
+
+    # Step 9 (ticket 11.6): five cases of a document outside the app, each scored on a clean log and on one mutation of it per rule.
+    $app = 'browserhost-check-slow'
+    $origin = 'https://browserhost-slow.mediastation.invalid'
+    $probeLines = {
+        param([string]$Origin, [string]$Target, [string]$Unreachable)
+        $extra = if ($Unreachable.Length -gt 0) { ',"unreachableOrigin":"' + $Unreachable + '"' } else { '' }
+        $probedLine = '{"ts":"2026-11-25T10:00:01.000Z","msg":"adoptionProbed","level":"info","data":{"appId":"browserhost-check-slow","result":"foreign","action":"navigate","origin":"' + $Origin + '","target":"' + $Target + '"' + $extra + '}}'
+        @('{"msg":"probeExisting","level":"info","data":{"appId":"browserhost-check-slow","outcome":"adopted","rootPid":4100}}',
+            '{"msg":"appAdopted","level":"info","data":{"appId":"browserhost-check-slow","rootPid":4100}}',
+            $probedLine)
+    }
+    $navigatedTail = @(
+        '{"ts":"2026-11-25T10:00:02.100Z","msg":"pageNavigated","level":"info","data":{"appId":"browserhost-check-slow","trigger":"adoption"}}',
+        '{"msg":"pageHello","level":"info","data":{"appId":"browserhost-check-slow"}}',
+        '{"msg":"pageSessionReady","level":"info","data":{"appId":"browserhost-check-slow"}}')
+    $score = {
+        param([string[]]$Lines, [hashtable]$Case)
+        $arguments = @{ Entries = (& $entriesOf $Lines); RootPid = 4100; TileId = $app; Origins = $Case.Origins; Target = $Case.Target; UnreachableOrigin = [string]$Case.Unreachable; Outcome = [string]$Case.Outcome; Forbidden = [string]$Case.Forbidden }
+        if ($Case.ContainsKey('Holds')) { $arguments.Holds = $Case.Holds; $arguments.HoldsOrigin = $origin; $arguments.HoldUrls = $Case.HoldUrls }
+        return @(Get-ForeignAdoptionProblems @arguments)
+    }
+    $hold = { param([string]$Url, [int]$HeldMs = 1050) [pscustomobject]@{ url = $Url; resourceType = 'Document'; action = 'hold'; result = 'fulfilled'; heldMs = $HeldMs; error = '' } }
+    $caseA = @{ Origins = @('edge:', 'https://ntp.msn.com'); Target = 'startUrl'; Outcome = 'navigated'; Holds = @(& $hold "$origin/"); HoldUrls = @("$origin/") }
+    $caseB = @{ Origins = @('chrome-error:'); Target = 'startUrl'; Unreachable = 'http://127.0.0.1:1'; Outcome = 'navigated'; Holds = @(& $hold "$origin/"); HoldUrls = @("$origin/") }
+    $caseC = @{ Origins = @('chrome-error:'); Target = 'unreachableUrl'; Unreachable = $origin; Outcome = 'navigated'; Forbidden = 'dw-204'; Holds = @(& $hold "$origin/watch/dw-204?case=9c"); HoldUrls = @("$origin/watch/dw-204?case=9c") }
+    $linesA = @(& $probeLines 'edge:' 'startUrl' '') + $navigatedTail
+    $linesB = @(& $probeLines 'chrome-error:' 'startUrl' 'http://127.0.0.1:1') + $navigatedTail
+    $linesC = @(& $probeLines 'chrome-error:' 'unreachableUrl' $origin) + $navigatedTail
+    foreach ($name in @('A', 'B', 'C')) {
+        $clean = & $score (Get-Variable "lines$name" -ValueOnly) (Get-Variable "case$name" -ValueOnly)
+        Assert-Case "step 9: case 9$($name.ToLowerInvariant()) is clean" ($clean.Count -eq 0) ("problems [{0}]" -f ($clean -join '; '))
+    }
+    $mutations9 = [ordered]@{
+        'a cdpLost helloTimeout' = @{ Lines = { param($l) @($l) + '{"msg":"cdpLost","level":"warn","data":{"appId":"browserhost-check-slow","reason":"helloTimeout","trigger":"adoption"}}' }; Case = $caseA }
+        'no pageNavigated' = @{ Lines = { param($l) @($l | Where-Object { $_ -notlike '*pageNavigated*' }) }; Case = $caseA }
+        'a navigation error' = @{ Lines = { param($l) @($l) + '{"msg":"pageNavigateFailed","level":"warn","data":{"appId":"browserhost-check-slow","trigger":"adoption","reason":"net::ERR_FAILED"}}' }; Case = $caseA }
+        'a wrong target' = @{ Lines = { param($l) $l -replace '"target":"startUrl"', '"target":"unreachableUrl"' }; Case = $caseA }
+        'a wrong origin' = @{ Lines = { param($l) $l -replace '"origin":"edge:"', '"origin":"https://elsewhere.example"' }; Case = $caseA }
+        'a path in the origin' = @{ Lines = { param($l) $l -replace '"origin":"edge:"', '"origin":"https://ntp.msn.com/edge/ntp"' }; Case = $caseA }
+        'an unreachableOrigin on a page without an address' = @{ Lines = { param($l) $l -replace '"target":"startUrl"', '"target":"startUrl","unreachableOrigin":"http://127.0.0.1:1"' }; Case = $caseA }
+        'a missing unreachableOrigin' = @{ Lines = { param($l) $l -replace ',"unreachableOrigin":"http://127.0.0.1:1"', '' }; Case = $caseB }
+        'a wrong unreachableOrigin' = @{ Lines = { param($l) $l -replace 'http://127.0.0.1:1"', 'http://127.0.0.1:2"' }; Case = $caseB }
+        'a reload' = @{ Lines = { param($l) @($l) + '{"msg":"pageReloaded","level":"info","data":{"appId":"browserhost-check-slow","trigger":"adoption"}}' }; Case = $caseA }
+        'a launch' = @{ Lines = { param($l) @($l) + '{"msg":"appLaunch","level":"info","data":{"appId":"browserhost-check-slow"}}' }; Case = $caseA }
+        'a ready session before the navigation' = @{ Lines = { param($l) @('{"msg":"pageSessionReady","level":"info","data":{"appId":"browserhost-check-slow"}}') + @($l) }; Case = $caseA }
+        'no hello' = @{ Lines = { param($l) @($l | Where-Object { $_ -notlike '*pageHello*' }) }; Case = $caseA }
+        'an unexpected warn' = @{ Lines = { param($l) @($l) + '{"msg":"audioRuleFailed","level":"warn","data":{"appId":"browserhost-check-slow"}}' }; Case = $caseA }
+        'a path in the log' = @{ Lines = { param($l) @($l) + '{"msg":"pageActionDelivered","level":"info","data":{"appId":"browserhost-check-slow","url":"https://x.invalid/watch/dw-204?case=9c"}}' }; Case = $caseC }
+        'a wrong target for an error page of the app' = @{ Lines = { param($l) $l -replace '"target":"unreachableUrl"', '"target":"startUrl"' }; Case = $caseC }
+        'no hold' = @{ Lines = { param($l) $l }; Case = @{ Origins = $caseA.Origins; Target = 'startUrl'; Outcome = 'navigated'; Holds = @(); HoldUrls = @("$origin/") } }
+        'a hold that was too short' = @{ Lines = { param($l) $l }; Case = @{ Origins = $caseA.Origins; Target = 'startUrl'; Outcome = 'navigated'; Holds = @(& $hold "$origin/" 200); HoldUrls = @("$origin/") } }
+        'a hold of a wrong path' = @{ Lines = { param($l) $l }; Case = @{ Origins = $caseC.Origins; Target = 'unreachableUrl'; Unreachable = $origin; Outcome = 'navigated'; Holds = @(& $hold "$origin/watch/other?case=9c"); HoldUrls = @("$origin/watch/dw-204?case=9c") } }
+        'a second hold' = @{ Lines = { param($l) $l }; Case = @{ Origins = $caseA.Origins; Target = 'startUrl'; Outcome = 'navigated'; Holds = @((& $hold "$origin/"), (& $hold "$origin/")); HoldUrls = @("$origin/") } }
+    }
+    foreach ($name in $mutations9.Keys) {
+        $mutation = $mutations9[$name]
+        $base = if ($mutation.Case.Target -ceq 'unreachableUrl') { $linesC } elseif ($mutation.Case.Unreachable) { $linesB } else { $linesA }
+        $result = & $score @(& $mutation.Lines $base) $mutation.Case
+        Assert-Case "step 9: $name" ($result.Count -ge 1) 'the scoring let the run through'
+    }
+
+    # 9e: the hung navigation (the document is held longer than cdpReconnectTimeout, 30 s here).
+    $linesE = @(& $probeLines 'about:' 'startUrl' '') + @(
+        '{"ts":"2026-11-25T10:00:31.000Z","msg":"pageNavigateFailed","level":"warn","data":{"appId":"browserhost-check-slow","trigger":"adoption","reason":"navigateTimeout"}}',
+        '{"ts":"2026-11-25T10:00:31.001Z","msg":"cdpLost","level":"warn","data":{"appId":"browserhost-check-slow","timeoutSeconds":30,"reason":"navigateFailed","trigger":"adoption"}}',
+        '{"msg":"appStateChanged","level":"warn","data":{"appId":"browserhost-check-slow","from":"background","to":"failed","cause":"CdpLost"}}')
+    $caseE = @{ Origins = @('about:'); Target = 'startUrl'; Outcome = 'timeout'; Holds = @(& $hold "$origin/" 45100); HoldUrls = @("$origin/") }
+    $cleanE = & $score $linesE $caseE
+    Assert-Case 'step 9: case 9e is clean' ($cleanE.Count -eq 0) ("problems [{0}]" -f ($cleanE -join '; '))
+    $mutationsE = [ordered]@{
+        'a cdpLost helloTimeout' = { param($l) $l -replace '"reason":"navigateFailed"', '"reason":"helloTimeout"' }
+        'no failure entry' = { param($l) @($l | Where-Object { $_ -notlike '*pageNavigateFailed*' }) }
+        'a failure entry before the deadline' = { param($l) $l -replace '2026-11-25T10:00:31.000Z', '2026-11-25T10:00:12.000Z' }
+        'a failure entry after the deadline' = { param($l) $l -replace '2026-11-25T10:00:31.000Z', '2026-11-25T10:00:40.000Z' }
+        'a failure entry with another reason' = { param($l) $l -replace '"reason":"navigateTimeout"', '"reason":"net::ERR_FAILED"' }
+        'a failure entry without ts' = { param($l) $l -replace '"ts":"2026-11-25T10:00:31.000Z",', '' }
+        'a navigation that was reported' = { param($l) @($l) + '{"msg":"pageNavigated","level":"info","data":{"appId":"browserhost-check-slow","trigger":"adoption"}}' }
+        'no cdpLost' = { param($l) @($l | Where-Object { $_ -notlike '*"msg":"cdpLost"*' }) }
+        'a tile that did not fail' = { param($l) @($l | Where-Object { $_ -notlike '*appStateChanged*' }) }
+    }
+    foreach ($name in $mutationsE.Keys) {
+        $result = & $score @(& $mutationsE[$name] $linesE) $caseE
+        Assert-Case "step 9: 9e $name" ($result.Count -ge 1) 'the scoring let the run through'
+    }
+
+    # 9d: the Renew after the hello, scored on the entries after the marker.
+    $linesD = @(
+        '{"msg":"renewSession","level":"info","data":{"appId":"browserhost-check-slow","outcome":"renewing"}}',
+        '{"msg":"cdpReconnected","level":"info","data":{"appId":"browserhost-check-slow","attempts":1,"trigger":"renewSession"}}',
+        '{"msg":"cdpDocumentForeign","level":"info","data":{"appId":"browserhost-check-slow","trigger":"renewSession","origin":"about:","target":"startUrl"}}',
+        '{"msg":"pageNavigated","level":"info","data":{"appId":"browserhost-check-slow","trigger":"renewSession"}}',
+        '{"msg":"pageHello","level":"info","data":{"appId":"browserhost-check-slow"}}',
+        '{"msg":"pageSessionReady","level":"info","data":{"appId":"browserhost-check-slow"}}')
+    $holdsD = @((& $hold "$origin/watch/dw-204?case=9c"), (& $hold "$origin/"))
+    $urlsD = @("$origin/watch/dw-204?case=9c", "$origin/")
+    $cleanD = @(Get-RenewForeignProblems -Entries (& $entriesOf $linesD) -Holds $holdsD -HoldsOrigin $origin -HoldUrls $urlsD)
+    Assert-Case 'step 9: case 9d is clean' ($cleanD.Count -eq 0) ("problems [{0}]" -f ($cleanD -join '; '))
+    $mutationsD = [ordered]@{
+        'an adoption trigger' = { param($l) $l -replace '"trigger":"renewSession"\}\}$', '"trigger":"adoption"}}' }
+        'no foreign document' = { param($l) @($l | Where-Object { $_ -notlike '*cdpDocumentForeign*' }) }
+        'no navigation' = { param($l) @($l | Where-Object { $_ -notlike '*pageNavigated*' }) }
+        'a wrong target' = { param($l) $l -replace '"target":"startUrl"', '"target":"unreachableUrl"' }
+        'a cdpLost' = { param($l) @($l) + '{"msg":"cdpLost","level":"warn","data":{"appId":"browserhost-check-slow","reason":"helloTimeout"}}' }
+        'a ready session before the navigation' = { param($l) @($l[0..1]) + '{"msg":"pageSessionReady","level":"info","data":{"appId":"browserhost-check-slow"}}' + @($l[2..5]) }
+        'no hello' = { param($l) @($l | Where-Object { $_ -notlike '*pageHello*' }) }
+        'a reload instead' = { param($l) @($l) + '{"msg":"pageReloaded","level":"info","data":{"appId":"browserhost-check-slow","trigger":"renewSession"}}' }
+    }
+    foreach ($name in $mutationsD.Keys) {
+        $result = @(Get-RenewForeignProblems -Entries (& $entriesOf @(& $mutationsD[$name] $linesD)) -Holds $holdsD -HoldsOrigin $origin -HoldUrls $urlsD)
+        Assert-Case "step 9: 9d $name" ($result.Count -ge 1) 'the scoring let the run through'
+    }
+    $wrongHoldsD = @(Get-RenewForeignProblems -Entries (& $entriesOf $linesD) -Holds @((& $hold "$origin/watch/dw-204?case=9c")) -HoldsOrigin $origin -HoldUrls $urlsD)
+    Assert-Case 'step 9: 9d a hold of the Renew is missing' ($wrongHoldsD.Count -ge 1) 'the scoring let the holds through'
     if ($script:failed -gt 0) { Write-Host "FAILED: $($script:failed) case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
     exit 0
@@ -481,6 +873,8 @@ if ($mutexExists) { $mutexProbe.Dispose() }
 $preflight = Get-PreflightReason -MutexExists $mutexExists -Processes @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'") -TempRoot $tmp
 if ($preflight) { Stop-CouldNotRun $preflight }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
+# Step 9b takes the browser to `http://127.0.0.1:1/`, which must refuse the connection: a listener on port 1 would make it a server (AD-13: the check starts none).
+if (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq 1 }).Count -gt 0) { Stop-CouldNotRun 'something listens on port 1 (step 9b needs 127.0.0.1:1 to refuse the connection); stop it and retry' }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $machine = [ordered]@{ computer = $env:COMPUTERNAME; board = (Get-CimInstance Win32_BaseBoard).Product; model = (Get-CimInstance Win32_ComputerSystem).Model; mediaStation = $MediaStation }
@@ -493,6 +887,10 @@ $second = $null
 $third = $null
 $fourth = $null
 $fifth = $null
+$sixth = $null
+$seventh = $null
+$eighth = $null
+$ninth = $null
 $slowBrowser = $null
 $interceptor = $null
 $trustBefore = Get-TrustSnapshot
@@ -898,13 +1296,82 @@ try {
     $interceptor = $null
     Assert-Levels -Stage 'slow adoption run' -Entries @(Get-RunEntries -ProcessId $fifth.Id)
 
+    # 9. Ticket 11.6 (AD-10 "Dokument spoza aplikacji", DW-203, DW-204, DW-205): the same check's browser, taken to a page outside the app by the check's own CDP
+    # while MediaStation is dead (`Stop-Process -Force`, the browser stays), then adopted by the next run. Each case has its own holds file in the evidence.
+    Note '=== 9. documents outside the app: new tab, error pages, Renew after hello, a navigation that gets no reply ==='
+    $reconnectTimeout = [int](([System.IO.File]::ReadAllText((Join-Path $dataRoot 'config\settings.json')) | ConvertFrom-Json).cdpReconnectTimeout)
+    $case9cUrl = "$slowOrigin/watch/dw-204?case=9c"
+    $slowStartUrl = "$slowOrigin/"
+
+    # 9a. The new tab page: the adoption navigates once to startUrl (target startUrl), as in step 7 for the browser's own page.
+    Stop-RunKeepingBrowser -App $fifth -RootPid $slowRoot
+    $fifth = $null
+    [void](Set-ForeignPage -Case '9a' -Url 'edge://newtab/' -Pattern '^(edge|chrome|about):|^https://(?!browserhost-slow\.)')
+    $origins9a = @(Wait-ForeignOrigins -AppOrigin $slowOrigin)
+    if ($origins9a.Count -eq 0) { throw "9a: the page never left $slowOrigin ($script:lastSeenOrigins)" }
+    Note ("9a: foreign origins seen [{0}], last {1}" -f ($origins9a -join ', '), $script:lastSeenOrigins)
+    $holds9a = Start-HoldingInterceptor -Name '9a' -DelayMs 1000
+    $sixth = Start-Run
+    [void](Complete-ForeignRun -Case '9a' -App $sixth -Origins $origins9a -Target 'startUrl' -HoldsFile $holds9a -HoldUrls @($slowStartUrl))
+
+    # 9b. A network error page of an address outside the app (a port without a listener): target startUrl, the unreachable origin only in the log.
+    Stop-RunKeepingBrowser -App $sixth -RootPid $slowRoot
+    $sixth = $null
+    Stop-HoldingInterceptor
+    [void](Set-ForeignPage -Case '9b' -Url 'http://127.0.0.1:1/' -Pattern '^chrome-error://')
+    $holds9b = Start-HoldingInterceptor -Name '9b' -DelayMs 1000
+    $seventh = Start-Run
+    [void](Complete-ForeignRun -Case '9b' -App $seventh -Origins @('chrome-error:') -Target 'startUrl' -UnreachableOrigin 'http://127.0.0.1:1' -HoldsFile $holds9b -HoldUrls @($slowStartUrl))
+
+    # 9c. A network error page of an address of the app (the name does not resolve without the interceptor): the one navigation goes to that exact address.
+    Stop-RunKeepingBrowser -App $seventh -RootPid $slowRoot
+    $seventh = $null
+    Stop-HoldingInterceptor
+    [void](Set-ForeignPage -Case '9c' -Url $case9cUrl -Pattern '^chrome-error://')
+    $holds9c = Start-HoldingInterceptor -Name '9c' -DelayMs 1000
+    $eighth = Start-Run
+    [void](Complete-ForeignRun -Case '9c' -App $eighth -Origins @('chrome-error:') -Target 'unreachableUrl' -UnreachableOrigin $slowOrigin -Forbidden 'dw-204' -HoldsFile $holds9c -HoldUrls @($case9cUrl))
+
+    # 9d. After the hello, the page is taken to about:blank and a synthetic resume renews the session: the reconnect checks the origin on the whole session.
+    $marker9d = @(Get-RunEntries -ProcessId $eighth.Id).Count
+    [void](Set-ForeignPage -Case '9d' -Url 'about:blank' -Pattern '^about:blank$')
+    $eighth.Refresh()
+    $msWindow = [IntPtr]$eighth.MainWindowHandle
+    if (-not $native::PostMessage($msWindow, $WM_POWERBROADCAST, [IntPtr]$PBT_APMRESUMEAUTOMATIC, [IntPtr]::Zero)) { throw "9d: PostMessage(WM_POWERBROADCAST) failed (Win32: $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error()))." }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'synthetic-resume-9d'; hwnd = $msWindow.ToInt64(); source = 'PBT_APMRESUMEAUTOMATIC'; synthetic = $true })
+    if (-not (Wait-Log -App $eighth -Msg 'cdpReconnected' -Seconds 35 -Where { $_.data.trigger -ceq 'renewSession' })) { Problem '9d: no cdpReconnected {trigger: renewSession} within 35s' }
+    if (-not (Wait-Log -App $eighth -Msg 'pageNavigated' -Seconds 30 -Where { $_.data.trigger -ceq 'renewSession' })) { Problem '9d: no pageNavigated {trigger: renewSession} within 30s' }
+    if (-not (Wait-For -Seconds $HelloSeconds -Condition { @(Get-RunEntries -ProcessId $eighth.Id -Msg 'pageHello').Count -gt 1 })) { Problem "9d: no new pageHello within ${HelloSeconds}s of the Renew" }
+    if (-not (Wait-For -Seconds 15 -Condition { @(Get-RunEntries -ProcessId $eighth.Id -Msg 'pageSessionReady').Count -gt 1 })) { Problem '9d: no new pageSessionReady within 15s of the hello' }
+    Start-Sleep -Seconds 2
+    $entries9d = @(Get-RunEntries -ProcessId $eighth.Id | Select-Object -Skip $marker9d)
+    $holds9d = @(Read-FetchHolds -HoldsFile $holds9c)
+    $found9d = @(Get-RenewForeignProblems -Entries $entries9d -Holds $holds9d -HoldsOrigin $slowOrigin -HoldUrls @($case9cUrl, $slowStartUrl))
+    foreach ($problem in $found9d) { Problem "9d: $problem" }
+    $facts9d = @($entries9d | Where-Object { $_.msg -cin @('renewSession', 'cdpReconnected', 'cdpDocumentForeign', 'pageNavigated', 'pageHello', 'pageSessionReady') })
+    foreach ($e in $facts9d) { Note ("9d {0} {1}" -f $e.msg, ($e.data | ConvertTo-Json -Compress)) }
+    $window9d = [IntPtr]([int64](@(Get-RunEntries -ProcessId $eighth.Id -Msg 'appAdopted' | Select-Object -First 1).data.hwnd))
+    [void](Save-Evidence -Stage 'after-9d' -Window $window9d -Extra @{ case = '9d'; problems = $found9d; holds = $holds9d; entries = @($facts9d | ForEach-Object { [ordered]@{ msg = $_.msg; data = $_.data } }) })
+    Assert-Levels -Stage 'step 9 (9c and 9d run)' -Entries @(Get-RunEntries -ProcessId $eighth.Id)
+
+    # 9e. The document of the navigation is held longer than cdpReconnectTimeout: no reply in the deadline is a navigation failure, not `helloTimeout`.
+    Stop-RunKeepingBrowser -App $eighth -RootPid $slowRoot
+    $eighth = $null
+    Stop-HoldingInterceptor
+    [void](Set-ForeignPage -Case '9e' -Url 'about:blank' -Pattern '^about:blank$')
+    $delay9e = ($reconnectTimeout + 15) * 1000
+    $holds9e = Start-HoldingInterceptor -Name '9e' -DelayMs $delay9e
+    $ninth = Start-Run
+    [void](Complete-ForeignRun -Case '9e' -App $ninth -Origins @('about:') -Target 'startUrl' -HoldsFile $holds9e -HoldUrls @($slowStartUrl) -Outcome 'timeout' -MinHeldMs ($delay9e - 1000))
+    Stop-HoldingInterceptor
+
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; rootPid = $rootPid; launchesInAdoptingRun = $launchesInAdoptingRun; pageReloadedInAdoptingRun = $reloadsInAdoptingRun; pageNavigatedInAdoptingRun = $navigationsInAdoptingRun; adoptionReloads = $reloaded3.Count; adoptionNavigationsOnReload = $navigated3.Count; foreignBy = $foreignBy; foreignOrigin = $foreignOrigin; foreignNavigations = $navigated4.Count; foreignReloads = $reloaded4.Count; slowOkBranch = $scored.Branch; slowBackTimeouts = $scored.BackTimeouts; slowDroppedWithAdoptionPending = $scored.Dropped; problems = @($problems) })
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    foreach ($app in @($first, $second, $third, $fourth, $fifth)) {
+    foreach ($app in @($first, $second, $third, $fourth, $fifth, $sixth, $seventh, $eighth, $ninth)) {
         if ($null -ne $app -and -not $app.HasExited) {
             [void]$app.CloseMainWindow()
             if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
@@ -920,6 +1387,8 @@ finally {
         $runLog = @(Get-ChildItem -LiteralPath $checkLogsDir -Filter 'mediastation-*.jsonl' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName, $utf8) })
         [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
         [System.IO.File]::WriteAllText((Join-Path $evidenceDir 'mediastation.jsonl'), $(if ($runLog.Count -gt 0) { ($runLog -join "`n") + "`n" } else { '' }), $utf8)
+        # Step 9c: the path of the address of an error page never reaches the log (AD-10), in any run of the check.
+        if (($runLog -join "`n") -clike '*dw-204*') { $problems.Add('cleanup: the log of the check carries dw-204, the path of the address of step 9c') }
     }
     catch { $problems.Add('cleanup: the run log was not kept: ' + $_.Exception.Message) }
     # The user's own data stayed untouched: its config is byte for byte the same and its log has no start of a process of the check.
@@ -947,5 +1416,5 @@ if ($problems.Count -gt 0) {
     exit 1
 }
 
-Write-Host 'PASS: the live Edge was adopted after a crash without a second launch, a synthetic wake renewed its CDP session, the bridge said hello after a reload, a document loaded while MediaStation was down got one silent reload from the adoption, a page outside the app got one navigation back to startUrl, and the adoption of a browser on about:blank waited for a start page held for 8 s without a warning in the window.' -ForegroundColor Green
+Write-Host 'PASS: the live Edge was adopted after a crash without a second launch, a synthetic wake renewed its CDP session, the bridge said hello after a reload, a document loaded while MediaStation was down got one silent reload from the adoption, a page outside the app got one navigation back to startUrl, and the adoption of a browser on about:blank waited for a start page held for 8 s without a warning in the window; the new tab page, network error pages (of a foreign address and of the app''s own, which went back to its exact address), a Renew after the hello on about:blank and a navigation that got no reply were each reported as a navigation, never as helloTimeout.' -ForegroundColor Green
 exit 0

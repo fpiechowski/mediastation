@@ -35,7 +35,7 @@ public partial class BrowserHostTests
         return orphan;
     }
 
-    private static void AssertForeignProbed(Harness h, string origin)
+    private static void AssertForeignProbed(Harness h, string origin, string target = "startUrl", string? unreachableOrigin = null)
     {
         var entry = Assert.Single(AdoptionProbed(h));
         Assert.Equal(LogLevel.Info, entry.Level);
@@ -43,7 +43,17 @@ public partial class BrowserHostTests
         Assert.Equal("foreign", entry.Data["result"]);
         Assert.Equal("navigate", entry.Data["action"]);
         Assert.Equal(origin, entry.Data["origin"]);
-        Assert.Equal(4, entry.Data.Count);
+        Assert.Equal(target, entry.Data["target"]);
+        if (unreachableOrigin is null)
+        {
+            Assert.False(entry.Data.ContainsKey("unreachableOrigin"));
+            Assert.Equal(5, entry.Data.Count);
+        }
+        else
+        {
+            Assert.Equal(unreachableOrigin, entry.Data["unreachableOrigin"]);
+            Assert.Equal(6, entry.Data.Count);
+        }
     }
 
     private static void AssertNavigatedToTheStartUrl(FakeTransport transport)
@@ -562,7 +572,8 @@ public partial class BrowserHostTests
         Assert.Equal(AppId, foreign.Data!["appId"]);
         Assert.Equal(trigger, foreign.Data["trigger"]);
         Assert.Equal("https://ntp.msn.com", foreign.Data["origin"]);
-        Assert.Equal(3, foreign.Data.Count);
+        Assert.Equal("startUrl", foreign.Data["target"]);
+        Assert.Equal(4, foreign.Data.Count);
         Assert.Equal([.. ReconnectSetup, "Page.navigate"], next.Methods());
         AssertNavigatedToTheStartUrl(next);
         Assert.All(Entries(h, "pageNavigated"), e => Assert.Equal("adoption", e.Data!["trigger"]));
@@ -677,13 +688,55 @@ public partial class BrowserHostTests
         next.Dispose();
     }
 
+    /// <summary>DW-205: the origin check covers the whole session; after the first `hello` the navigation back has the trigger of the reconnect.</summary>
+    [Theory]
+    [InlineData(Dropped, NewTab, "edge:")]
+    [InlineData(Renewed, NewTab, "edge:")]
+    [InlineData(Dropped, "about:blank", "about:")]
+    [InlineData(Renewed, "https://ntp.msn.com/edge/ntp?x=1", "https://ntp.msn.com")]
+    public async Task ForeignDocument_after_hello_a_reconnect_on_a_foreign_tree_navigates_with_the_trigger_of_the_reconnect(string trigger, string url, string origin)
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameLoaderId = "L2", FrameUrl = url };
+        h.Reconnects.Enqueue(next);
+        await AdoptForeign(h);
+        await NavigateAndSettle(h.Transport, "L2");
+        h.Transport.PushBinding("__msBridge", HelloPayload);
+        await h.WaitSessionReady(1);
+
+        await Reconnect(h, h.Transport, trigger);
+        await Eventually(() => Navigations(next).Length == 1);
+        var foreign = await h.WaitLog("cdpDocumentForeign");
+        await Eventually(() => Entries(h, "pageNavigated").Length == 2);
+
+        Assert.Equal(trigger, foreign.Data!["trigger"]);
+        Assert.Equal(origin, foreign.Data["origin"]);
+        Assert.Equal("startUrl", foreign.Data["target"]);
+        Assert.Equal(4, foreign.Data.Count);
+        Assert.Equal([.. ReconnectSetup, "Page.navigate"], next.Methods());
+        AssertNavigatedToTheStartUrl(next);
+        Assert.Equal(["adoption", trigger], Entries(h, "pageNavigated").Select(e => e.Data!["trigger"]));
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "cdpDocumentReplaced" or "pageReloaded");
+
+        // Ready only from the hello of the new document, never at once.
+        await Task.Delay(100, Ct);
+        Assert.Equal(1, h.SessionReadyCount);
+        await NavigateAndSettle(next, "L3");
+        next.PushBinding("__msBridge", HelloPayload);
+        await h.WaitSessionReady(2);
+        await AssertQuietAfterMinute(h, posted: 1);
+
+        Assert.Single(Navigations(next));
+        next.Dispose();
+    }
+
     [Theory]
     [InlineData(Dropped)]
     [InlineData(Renewed)]
-    public async Task ForeignDocument_after_hello_a_reconnect_does_not_check_the_origin(string trigger)
+    public async Task ForeignDocument_after_hello_a_reconnect_on_an_app_tree_takes_the_dw56_path(string trigger)
     {
         using var h = new Harness();
-        var next = new FakeTransport { FrameLoaderId = "L2", FrameUrl = NewTab };
+        var next = new FakeTransport { FrameLoaderId = "L2" };
         h.Reconnects.Enqueue(next);
         await AdoptForeign(h);
         await NavigateAndSettle(h.Transport, "L2");
@@ -695,10 +748,317 @@ public partial class BrowserHostTests
         await AssertQuietAfterMinute(h, posted: 1);
 
         Assert.Equal(ReconnectSetup, next.Methods());
-        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "cdpDocumentForeign");
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "cdpDocumentForeign" or "cdpDocumentReplaced");
         Assert.Single(Entries(h, "pageNavigated"));
         next.Dispose();
     }
+
+    /// <summary>DW-205: a session the host started knows the manifest too, so its reconnect and Renew bring a foreign document back.</summary>
+    [Theory]
+    [InlineData(Dropped)]
+    [InlineData(Renewed)]
+    public async Task ForeignDocument_started_by_the_host_a_reconnect_on_a_foreign_tree_navigates_with_the_trigger_of_the_reconnect(string trigger)
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameLoaderId = "L2", FrameUrl = "about:blank" };
+        h.Reconnects.Enqueue(next);
+        await StartOnDocument(h);
+
+        await Reconnect(h, h.Transport, trigger);
+        await Eventually(() => Navigations(next).Length == 1);
+        var navigated = await h.WaitLog("pageNavigated");
+        var foreign = await h.WaitLog("cdpDocumentForeign");
+
+        Assert.Equal(trigger, navigated.Data!["trigger"]);
+        Assert.Equal(trigger, foreign.Data!["trigger"]);
+        Assert.Equal("about:", foreign.Data["origin"]);
+        AssertNavigatedToTheStartUrl(next);
+        await Task.Delay(100, Ct);
+        Assert.Equal(0, h.SessionReadyCount);
+
+        await NavigateAndSettle(next, "L3");
+        next.PushBinding("__msBridge", HelloPayload);
+        await h.WaitSessionReady(1);
+        await AssertQuietAfterMinute(h, posted: 2);
+        next.Dispose();
+    }
+
+    // ── Network error page (DW-204) ───────────────────────────────────────────
+
+    private const string ErrorPage = "chrome-error://chromewebdata/";
+
+    private static void AssertNavigatedTo(FakeTransport transport, string url)
+    {
+        var navigate = Assert.Single(Navigations(transport));
+        Assert.Equal(url, navigate.GetProperty("params").GetProperty("url").GetString());
+    }
+
+    /// <summary>No log value carries the path or the query of the address the error page failed to load.</summary>
+    private static void AssertNoPathInTheLog(Harness h, params string[] fragments) =>
+        Assert.DoesNotContain(h.Log.Entries, e => e.Data is { } data && data.Values.Any(v => v is string s
+            && fragments.Any(f => s.Contains(f, StringComparison.Ordinal))));
+
+    [Fact]
+    public async Task ForeignDocument_error_page_of_an_app_address_navigates_to_that_exact_address_and_logs_only_origins()
+    {
+        using var h = new Harness();
+        h.Transport.FrameUrl = ErrorPage;
+        h.Transport.FrameUnreachableUrl = "https://www.netflix.com/watch/1?x=2";
+        await Adopt(h);
+        await Eventually(() => Navigations(h.Transport).Length == 1);
+        await h.WaitLog("pageNavigated");
+
+        AssertForeignProbed(h, "chrome-error:", "unreachableUrl", "https://www.netflix.com");
+        AssertNavigatedTo(h.Transport, "https://www.netflix.com/watch/1?x=2");
+        Assert.Equal("adoption", Assert.Single(Entries(h, "pageNavigated")).Data!["trigger"]);
+        AssertNoPathInTheLog(h, "/watch/1", "x=2", "chromewebdata");
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:1/", "http://127.0.0.1:1")]
+    [InlineData("https://help.netflix.com/en/node/1?x=2", "https://help.netflix.com")]
+    [InlineData("https://netflix.com.evil.example/watch/1", "https://netflix.com.evil.example")]
+    public async Task ForeignDocument_error_page_of_a_foreign_address_navigates_to_the_start_url(string unreachable, string unreachableOrigin)
+    {
+        using var h = new Harness();
+        h.Transport.FrameUrl = ErrorPage;
+        h.Transport.FrameUnreachableUrl = unreachable;
+        await Adopt(h);
+        await Eventually(() => Navigations(h.Transport).Length == 1);
+
+        AssertForeignProbed(h, "chrome-error:", "startUrl", unreachableOrigin);
+        AssertNavigatedToTheStartUrl(h.Transport);
+        AssertNoPathInTheLog(h, "/watch/1", "x=2", "/en/node");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not a url")]
+    public async Task ForeignDocument_error_page_without_a_usable_address_navigates_to_the_start_url_without_an_unreachable_origin(string? unreachable)
+    {
+        using var h = new Harness();
+        h.Transport.FrameUrl = ErrorPage;
+        h.Transport.FrameUnreachableUrl = unreachable;
+        await Adopt(h);
+        await Eventually(() => Navigations(h.Transport).Length == 1);
+
+        AssertForeignProbed(h, "chrome-error:");
+        AssertNavigatedToTheStartUrl(h.Transport);
+    }
+
+    [Fact]
+    public async Task ForeignDocument_unreachable_url_next_to_another_scheme_is_ignored()
+    {
+        using var h = new Harness();
+        h.Transport.FrameUrl = NewTab;
+        h.Transport.FrameUnreachableUrl = "https://www.netflix.com/watch/1?x=2";
+        await Adopt(h);
+        await Eventually(() => Navigations(h.Transport).Length == 1);
+
+        AssertForeignProbed(h, "edge:");
+        AssertNavigatedToTheStartUrl(h.Transport);
+        AssertNoPathInTheLog(h, "/watch/1", "x=2");
+    }
+
+    [Theory]
+    [InlineData(Dropped)]
+    [InlineData(Renewed)]
+    public async Task ForeignDocument_after_hello_a_reconnect_on_an_error_page_of_an_app_address_navigates_to_that_address(string trigger)
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameLoaderId = "L2", FrameUrl = ErrorPage, FrameUnreachableUrl = "https://www.netflix.com/watch/9?x=3" };
+        h.Reconnects.Enqueue(next);
+        await AdoptForeign(h);
+        await NavigateAndSettle(h.Transport, "L2");
+        h.Transport.PushBinding("__msBridge", HelloPayload);
+        await h.WaitSessionReady(1);
+
+        await Reconnect(h, h.Transport, trigger);
+        await Eventually(() => Navigations(next).Length == 1);
+        var foreign = await h.WaitLog("cdpDocumentForeign");
+
+        AssertNavigatedTo(next, "https://www.netflix.com/watch/9?x=3");
+        Assert.Equal(trigger, foreign.Data!["trigger"]);
+        Assert.Equal("chrome-error:", foreign.Data["origin"]);
+        Assert.Equal("unreachableUrl", foreign.Data["target"]);
+        Assert.Equal("https://www.netflix.com", foreign.Data["unreachableOrigin"]);
+        Assert.Equal(5, foreign.Data.Count);
+        await Eventually(() => Entries(h, "pageNavigated").Length == 2);
+        AssertNoPathInTheLog(h, "/watch/9", "x=3");
+        next.Dispose();
+    }
+
+    // ── A navigation that gets no reply (DW-203) ──────────────────────────────
+
+    private static async Task AssertNavigationTimedOut(Harness h, DateTimeOffset navigateAt, string trigger, int posted)
+    {
+        h.Time.Advance(navigateAt.AddMilliseconds(29_900) - h.Time.GetUtcNow());
+        await Task.Delay(150, Ct);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageNavigateFailed" or "cdpLost");
+
+        var lost = await AssertLostExactlyAtTheDeadline(h, navigateAt, posted);
+        var failed = Assert.Single(Entries(h, "pageNavigateFailed"));
+        Assert.Equal(LogLevel.Warn, failed.Level);
+        Assert.Equal(AppId, failed.Data!["appId"]);
+        Assert.Equal(trigger, failed.Data["trigger"]);
+        Assert.Equal("navigateTimeout", failed.Data["reason"]);
+        Assert.Equal(3, failed.Data.Count);
+        Assert.Equal("navigateFailed", lost.Data!["reason"]);
+        Assert.Equal(trigger, lost.Data["trigger"]);
+        Assert.Single(Entries(h, "cdpLost"));
+        Assert.Equal(posted + 1, h.Posted.Count);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Data is { } data && data.Values.Any(v => v is "helloTimeout"));
+    }
+
+    [Fact]
+    public async Task ForeignDocument_navigation_that_gets_no_reply_is_a_failure_entry_and_cdp_lost_at_the_deadline()
+    {
+        using var h = new Harness();
+        h.Transport.HoldMethod = "Page.navigate";
+        var orphan = await AdoptForeign(h);
+        var navigateAt = h.Time.GetUtcNow();
+
+        await AssertNavigationTimedOut(h, navigateAt, "adoption", posted: 1);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageNavigated");
+        Assert.Equal(0, h.SessionReadyCount);
+        Assert.True(h.Transport.Disposed);
+        Assert.False(orphan.HasExited);
+    }
+
+    [Theory]
+    [InlineData(Dropped)]
+    [InlineData(Renewed)]
+    public async Task ForeignDocument_reconnect_before_hello_with_a_navigation_that_gets_no_reply_is_a_failure_entry_and_cdp_lost(string trigger)
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameUrl = NewTab, HoldMethod = "Page.navigate" };
+        h.Reconnects.Enqueue(next);
+        await AdoptForeign(h);
+        await h.WaitLog("pageNavigated");
+
+        var navigateAt = await Reconnect(h, h.Transport, trigger);
+        await Eventually(() => Navigations(next).Length == 1);
+
+        await AssertNavigationTimedOut(h, navigateAt, "adoption", posted: 1);
+        Assert.Single(Entries(h, "pageNavigated"));
+        Assert.True(next.Disposed);
+    }
+
+    [Theory]
+    [InlineData(Dropped)]
+    [InlineData(Renewed)]
+    public async Task ForeignDocument_after_hello_a_navigation_that_gets_no_reply_has_the_trigger_of_the_reconnect(string trigger)
+    {
+        using var h = new Harness();
+        var next = new FakeTransport { FrameLoaderId = "L2", FrameUrl = NewTab, HoldMethod = "Page.navigate" };
+        h.Reconnects.Enqueue(next);
+        await AdoptForeign(h);
+        await NavigateAndSettle(h.Transport, "L2");
+        h.Transport.PushBinding("__msBridge", HelloPayload);
+        await h.WaitSessionReady(1);
+
+        var navigateAt = await Reconnect(h, h.Transport, trigger);
+        await Eventually(() => Navigations(next).Length == 1);
+
+        await AssertNavigationTimedOut(h, navigateAt, trigger, posted: 1);
+    }
+
+    /// <summary>The page's `hello` overtakes a navigation reply that is held until the deadline (a slow network): the session is ready, with no failure entry and no <c>cdpLost</c>.</summary>
+    [Fact]
+    public async Task ForeignDocument_hello_ahead_of_a_navigation_reply_that_never_comes_ends_the_wait_without_failure()
+    {
+        using var h = new Harness();
+        h.Transport.HoldMethod = "Page.navigate";
+        await AdoptForeign(h);
+
+        h.Transport.PushBinding("__msBridge", HelloPayload);
+        await h.WaitSessionReady(1);
+        await AssertQuietAfterMinute(h, posted: 1);
+
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageNavigateFailed" or "pageNavigated" or "cdpLost");
+        Assert.False(h.Transport.Disposed);
+    }
+
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("exit")]
+    [InlineData(Dropped)]
+    [InlineData(Renewed)]
+    public async Task ForeignDocument_navigation_that_gets_no_reply_then_stop_exit_drop_or_renew_gives_no_failure_entry(string end)
+    {
+        using var h = new Harness();
+        h.Transport.HoldMethod = "Page.navigate";
+        var next = new FakeTransport { FrameLoaderId = "L2" };
+        h.Reconnects.Enqueue(next);
+        var orphan = await AdoptForeign(h);
+        var posted = h.Posted.Count;
+
+        switch (end)
+        {
+            case "stop":
+                h.Host.Stop(new StopApp(8, AppId));
+                await h.WaitPosted(posted + 2);
+                break;
+            case "exit":
+                orphan.Exit(0);
+                await h.WaitPosted(posted + 1);
+                break;
+            default:
+                // The reconnect finds the app document with another loader, so it reloads and the page says hello.
+                await ReconnectAndReload(h, h.Transport, next, end);
+                next.PushBinding("__msBridge", HelloPayload);
+                await h.WaitSessionReady(1);
+                break;
+        }
+
+        h.Time.Advance(TimeSpan.FromSeconds(60));
+        await Task.Delay(150, Ct);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageNavigateFailed" or "cdpLost");
+        next.Dispose();
+    }
+
+    [Fact]
+    public async Task ForeignDocument_reload_of_the_adoption_that_gets_no_reply_is_a_failure_entry_and_cdp_lost_at_the_deadline()
+    {
+        using var h = new Harness();
+        h.Transport.HoldMethod = "Page.reload";
+        h.Transport.EvaluateResults.Enqueue(EvaluateNull);
+        await Adopt(h);
+        await Eventually(() => Reloads(h.Transport) == 1);
+        var reloadAt = h.Time.GetUtcNow();
+
+        h.Time.Advance(reloadAt.AddMilliseconds(29_900) - h.Time.GetUtcNow());
+        await Task.Delay(150, Ct);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageReloadFailed" or "cdpLost");
+        var lost = await AssertLostExactlyAtTheDeadline(h, reloadAt, posted: 1);
+
+        var failed = Assert.Single(Entries(h, "pageReloadFailed"));
+        Assert.Equal(LogLevel.Warn, failed.Level);
+        Assert.Equal("adoption", failed.Data!["trigger"]);
+        Assert.Equal("reloadTimeout", failed.Data["reason"]);
+        Assert.Equal("reloadFailed", lost.Data!["reason"]);
+        Assert.Equal("adoption", lost.Data["trigger"]);
+    }
+
+    // ── The decision after a reconnect (DW-205) ───────────────────────────────
+
+    [Theory]
+    [InlineData("Same", "https://x/", false, "Ready")]
+    [InlineData("Same", null, false, "Ready")]
+    [InlineData("Same", "https://x/", true, "Ask")]
+    [InlineData("Same", null, true, "Ask")]
+    [InlineData("Replaced", null, false, "Reload")]
+    [InlineData("Replaced", "https://x/", true, "Reload")]
+    [InlineData("Foreign", "https://x/", false, "Navigate")]
+    [InlineData("Foreign", "https://x/", true, "Navigate")]
+    [InlineData("Foreign", null, false, "Reload")]
+    [InlineData("Foreign", null, true, "Reload")]
+    public void ForeignDocument_the_step_after_a_reconnect_is_ready_only_for_the_same_document_without_an_open_question(
+        string document, string? navigateUrl, bool questionOpen, string expected) =>
+        Assert.Equal(
+            Enum.Parse<BrowserHost.ReconnectStep>(expected),
+            BrowserHost.DecideReconnectStep(Enum.Parse<BrowserHost.ReconnectDocument>(document), navigateUrl, questionOpen));
 
     // ── Pending navigation ────────────────────────────────────────────────────
 
@@ -787,6 +1147,25 @@ public partial class BrowserHostTests
         AssertAdoptionProbed(h, result, action, LogLevel.Info);
         string[] expected = result == "noRuntime" ? [.. AdoptSetup, "Page.reload"] : AdoptSetup;
         Assert.Equal(expected, h.Transport.Methods());
+        Assert.Empty(Navigations(h.Transport));
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageNavigated" or "cdpDocumentForeign");
+    }
+
+    /// <summary>DW-206: the app's own host with one trailing dot, and the bare host the shipped manifest lists, are documents of the app: the question, no navigation.</summary>
+    [Theory]
+    [InlineData("https://www.netflix.com./browse")]
+    [InlineData("https://WWW.NETFLIX.COM./watch/1?x=2")]
+    public async Task ForeignDocument_app_host_with_a_trailing_dot_takes_the_question_and_never_navigates(string url)
+    {
+        using var h = new Harness();
+        h.Transport.FrameUrl = url;
+        h.Transport.EvaluateResults.Enqueue(EvaluateString("unhandled"));
+
+        await Adopt(h);
+        await h.WaitSessionReady(1);
+
+        AssertAdoptionProbed(h, "unhandled", "ready", LogLevel.Info);
+        Assert.Equal(AdoptSetup, h.Transport.Methods());
         Assert.Empty(Navigations(h.Transport));
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageNavigated" or "cdpDocumentForeign");
     }
