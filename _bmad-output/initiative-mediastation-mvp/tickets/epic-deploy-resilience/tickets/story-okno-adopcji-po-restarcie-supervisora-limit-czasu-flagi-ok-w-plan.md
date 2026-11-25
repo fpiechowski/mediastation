@@ -3,7 +3,7 @@ title: 'Okno adopcji po restarcie supervisora: limit czasu flagi, OK w trakcie P
 type: 'feature'
 ticket: 5
 created: '2026-11-25'
-status: 'in-progress'
+status: blocked
 baseline_revision: '78b4b869e91dfa81deca7d7dae7869ceb47080c8'
 route: 'full'
 route_source: 'pinned'
@@ -17,6 +17,8 @@ context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: [oversized]
 deferred: []
+blocked_at: "2026-11-25"
+blocked_reason: "Fix for E2E error 1 needs a product decision: the slow check page (http://127.0.0.1) is refused by DriverManifest.Parse (https only); https needs certificate trust that only the host's Edge flags or the machine store could give. Question for Winston: may AD-6 allow http startUrl on the literal 127.0.0.1?"
 ---
 
 <intent-contract>
@@ -113,6 +115,15 @@ Dev 11.5, 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series
 - Kontrole: `MediaStation.Checks.psm1` (`Send-ShellTileKey -NoLeadIn`, `Start-SlowPageServer`/`Stop-SlowPageServer`/`Write-SlowPageDriver`, `Get-DropEntryProblems`, `Get-AdoptionWindowProblems`), `check-checks-module.ps1` (17 przypadków), `check-browserhost-adopt.ps1` (izolowany data root, krok 8, `-SelfTest`, bez `-LogsDir`), `check-browserhost-e2e.ps1` (nie nadpisuje logu fazy), `check-supervise.ps1` (bieg F jako krok 10, kroki 11-13 przesunięte, fixture z biegiem F, 135 przypadków self-testu).
 - Odchylenia od planu: (1) `PageSessionReady` dokłada `CancelTimer` na koniec wyniku (nie na początek), żeby `SendPagePause` został pierwszą komendą; (2) bieg F używa własnego `Get-AdoptionWindowRunProblems` i własnego `Invoke-CheckPageEvaluate` w `check-supervise.ps1` (moduł nie ma pomocników CDP, a plan nie przewidywał ich w module); (3) wartość `adopted` Native w „własnej sesji” to flaga sesji (`Session.Adopted`), nie stałe `false` (poprawka z przeglądu).
 - Nie uruchamiano: żywego E2E (`check-browserhost-adopt.ps1`, `check-supervise.ps1 -Netflix`) ani `check-browserhost-e2e.ps1` na żywo: robi to osobna sesja E2E.
+
+Dev 11.5 #2, 2026-11-25, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): błąd 1 z `## E2E checks` (strona kontroli na `http://127.0.0.1:<port>/` odrzucona przez `DriverManifest.Parse`, który przyjmuje tylko bezwzględny `https`) NIE został naprawiony; sesja kończy się `blocked`. Kod, testy, architektura i narzędzia są bez zmian względem `02d2082` (zmiany próbne wycofane).
+
+Zakres po decyzji Build leada (zakaz zmiany walidacji produktu bez zapisu w architekturze, zakaz importu certyfikatu do jakiegokolwiek magazynu Windows i zmiany polityk Edge, zaufanie tylko w obrębie własnej instancji Edge kontroli):
+- AD-6 ani AD-10 nie przewidują wyjątku dla loopbacka; `https` tylko w `DriverManifest.Parse` (test `Bad_manifest_is_rejected` pilnuje `http://a.example/`).
+- Strona `https` na loopbacku z certyfikatem samopodpisanym: Edge uruchamia host (`BrowserLaunch.BuildArguments`, AD-1), więc kontrola nie może dodać `--ignore-certificate-errors-spki-list` ani innego przełącznika do tej instancji. Bez przełącznika zaufanie dałby tylko wpis w magazynie certyfikatów (zakazane) albo polityka Edge (zakazane).
+- Przechwycenie `Fetch.fulfillRequest` przez własne CDP kontroli (strona `https` z nazwą, której nikt nie rozwiązuje, odpowiedź po 8 s): działa bez zmiany maszyny i produktu, ale przy pierwszym starcie kontrola musi włączyć `Fetch` na karcie zanim host wyśle `Page.navigate`, a to wyścig (kontrola odpytuje port, host robi te same kroki równolegle); kontrola byłaby niedeterministyczna. Nieprzyjęte bez decyzji.
+
+Pytanie do Winstona: czy AD-6 może dopuścić `http` w `startUrl` wyłącznie na literale `127.0.0.1` (z dowolnym portem)? Dowód za: `https` na loopbacku nie da się spełnić bez zaufania certyfikatu na maszynie, origin loopback jest potencjalnie zaufany (W3C Secure Contexts), dostarczone drivery są `https`, manifest czyta tylko host z dysku (AD-13). Gotowa, sprawdzona (4587 testów zielonych, self-testy 5.1 i 7) i wycofana wersja: `DriverManifest.IsAllowedStartScheme` (`https` albo `http` z `HostNameType == IPv4` i `Host == "127.0.0.1"`), testy przyjęcia `http://127.0.0.1:4321/` i odrzucenia `localhost`, `127.0.0.2`, `[::1]`, `127.0.0.1.example`, `a.example`, `ftp://127.0.0.1/`, fixture `tools/fixtures/slow-page-driver.manifest.json` (manifest, jaki `Write-SlowPageDriver` pisze dla `slow-check` i portu 4321) czytany prawdziwym `Parse` w teście jednostkowym i porównywany z wynikiem funkcji w `check-checks-module.ps1`, zdanie w AD-6 i wpis `.memlog.md`. Po decyzji "tak" wersja wraca w całości (około godzina pracy); po "nie" kontrola potrzebuje innej strony (np. odpowiedź przez `Fetch` z wyścigiem rozwiązanym przez start Edge pod kontrolą kontroli, co wymaga zmiany hosta albo AD-1).
 
 ## Plan Change Log
 
@@ -212,6 +223,10 @@ Status: built (`bmad-build-auto` route `full`, etap dev), 2026-11-25, ran on UM7
 **E2E (dla etapu fp-e2e).** Ścieżka na żywo jest ćwiczona przez krok 8 `check-browserhost-adopt.ps1` (restart z żywym Edge na stronie spoza aplikacji, OK, strzałka i Back w oknie) i bieg F `check-supervise.ps1`; obie kontrole zapisują gałąź OK (`starting`/`resumed`). Gałęzie, które na żywo nie zachodzą (tylko testy): upływ terminu okna (host zawsze daje werdykt), Renew albo zerwanie przy otwartym pytaniu (1-2 ms), `closeResolved {timeout}` w oknie, wpis `*Dropped` w oknie (zależy od tego, czy Chromium wykona `evaluate` w starym dokumencie).
 
 **Ryzyka.** Kontrole na żywo nie były uruchamiane w tym etapie: sekwencje klawiszy (OK bez wstępnej przerwy, Back po 500 ms) i izolacja `install.json` pierwszy raz pójdą na żywo w E2E. `check-browserhost-adopt.ps1` kopiuje cały katalog publikacji do `%TEMP%` (rozmiar publikacji).
+
+### Dev 11.5 #2, 2026-11-25: blocked (ran on UM760)
+
+Status: blocked. Blocking condition: naprawa błędu 1 z `## E2E checks` wymaga decyzji o produkcie (wyjątek `http` na `127.0.0.1` w `DriverManifest.Parse`), a Build lead zakazał go bez zapisu w architekturze; `https` z zaufaniem tylko w instancji Edge kontroli jest niewykonalne, bo Edge uruchamia host ze stałymi flagami. Pytanie do Winstona i opis wycofanej, sprawdzonej wersji: `## Implementation Notes` (wpis Dev 11.5 #2). Kod i testy bez zmian względem `02d2082`; przegląd nie ruszył (brak zmian do przeglądu).
 
 ## E2E checks
 
