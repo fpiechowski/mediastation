@@ -1,0 +1,170 @@
+---
+title: '--supervise restartuje dziecko po awarii z backoffem, a restart wraca na ekran główny z adopcją żywych aplikacji'
+type: 'feature'
+ticket: 2
+created: '2026-11-25'
+status: 'ready-for-dev'
+baseline_revision: '14218eb66472de4ad76b3d1f45ce5c0d8fd46135'
+route: 'full'
+route_source: 'pinned'
+risk: 'high'
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
+warnings: [oversized]
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Problem:** Supervisor z 11.1 kończy się razem z dzieckiem, więc zabicie albo crash MediaStation zostawia pulpit (Done when 2 epiki, CAP-12). Brakuje też nadpisania data rootu z `install.json` (AD-17), przez co kontrola instalacji pisze do logu użytkownika, a dwa odroczone wpisy epiki (`mutexUnavailable` bez testu, modalny `MessageBox` przy awarii WebView2) blokują pracę bezobsługową.
+
+**Approach:** Czysta polityka `SupervisorBackoff` i klasyfikacja kodów w Core, pętla restartu w `SupervisorRun`; data root rozstrzygany w Core z `..\install.json` przed pierwszym wpisem logu, z nowym kodem `InstallInvalid`; dziecko pod supervisorem (zmienna środowiskowa z pid supervisora) kończy awarię shella kodem bez okna; `install.ps1 -DataRoot` pisze `install.json`; `check-install.ps1` przechodzi na izolowany data root, a nowa `check-supervise.ps1` dowodzi restartu, backoffu i adopcji na żywo.
+
+## Boundaries & Constraints
+
+**Always:**
+- Maszyna: ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), zidentyfikowana 2026-11-25 w etapie plan; każdy etap identyfikuje ją ponownie komendą z AGENTS.md i zapisuje w planie.
+- Bez restartu (koniec zamierzony): `Ok` 0, `InvalidArguments` 2, `AlreadyRunning` 3, `ConfigInvalid` 6, `InstallInvalid` 10. Każdy inny kod (m.in. -1 po `Stop-Process -Force`, 1, `ShellStartFailed` 5, 7, 8, `-532462766` = `0xE0434352`) to awaria → restart z backoffem. Wyjątek startu dziecka też jest awarią (ponowienie z backoffem).
+- `SupervisorBackoff` (Core, `TimeProvider`): stałe `InitialDelay` 1 s, `MaxDelay` 30 s, `StableAfter` 60 s; opóźnienie próby n = min(1 s × 2^(n−1), 30 s) bez przepełnienia; dziecko, które żyło ≥ `StableAfter`, zeruje licznik (następna awaria to próba 1). Czekanie supervisora: `Task.Delay(delay, time, ct)`.
+- Log supervisora: start dziecka `superviseChildStarted {pid}` (info); zamierzony koniec `superviseChildExited {pid, exitCode}` (info) i ten kod jest kodem procesu; awaria `supervisorChildExited {pid, exitCode, restartInMs, attempt}` na `warn`; wyjątek startu `superviseChildStartFailed` (error, z wyjątkiem) z `{exePath, restartInMs, attempt}`. Następne dziecko startuje dopiero po zakończeniu poprzedniego (nigdy dwa naraz).
+- Data root (AD-17): jedna czysta funkcja w Core zna nazwę `MediaStation` pod `LocalApplicationData` (folder podaje App). Core nie używa `System.IO.Path` (BannedSymbols): łączy `\` i ocenia ścieżkę regexem `FullyQualifiedWindowsPath` z `ConfigValidation` (wydzielonym do wspólnego miejsca). App czyta `Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "install.json"))` przed `new JsonLinesLog(`; supervisor i dziecko idą tą samą ścieżką `CompositionRoot.Start`.
+- `InstallInvalid = 10` na końcu `ExitCode`: proces kończy się `app.Shutdown(10)` bez żadnego wpisu logu (także bez `start`/`stop`), bez mutexu, bez domyślnego data rootu.
+- Dziecko wie, że jest pod supervisorem, ze zmiennej `MEDIASTATION_SUPERVISOR_PID` (dodatnia liczba całkowita), którą supervisor ustawia w `ProcessStartInfo.Environment`; argumentów dziecko dalej nie dostaje. Pod supervisorem błąd startu shella: wpis `webView2StartFailed` (error) i `Shutdown(5)` bez `MessageBox`; bez supervisora jak dziś (wpis, okno, kod 5).
+- Mutex zostaje `Local\MediaStation.SingleInstance` (AD-2).
+- Bezpieczeństwo maszyny (kontrole i każdy etap): nigdy nie instalować do `%LOCALAPPDATA%\Programs\MediaStation`; zadania: tylko własne `MediaStation-Check-<unikat>` (inne nieczytane, niezmieniane); zamykać i zabijać tylko procesy z exe pod katalogiem kontroli, przeglądarki z `--user-data-dir` pod nim i ich potomków; nie pisać w `config\`, `profiles\` ani `data\` użytkownika (hash `config\` przed i po; profil Netflixa tylko czytany przez robocopy); żaden `appId`, `cdpPort` ani profil kontroli nie pokrywa się z `apps.json` użytkownika (dziś `netflix` 9224, `chrome-test` 9223, `moonlight-pc`).
+- Kod, komentarze, wyjście skryptów po angielsku; plan po polsku. Skrypty w Windows PowerShell 5.1 i pwsh 7.
+
+**Never:** sygnał gotowości (named event), handoff, `--rollback-to`, `ApplyUpdate` (11.11); rollback po 3 startach i sprzątanie wersji (11.12); limit liczby restartów; walidacja `taskName` w `install.json` (czyta go dopiero 11.11); flaga `--data-root` ani zmienna środowiskowa jako źródło data rootu (AD-17 odrzuca); mutex per data root; DW-308 (adopcja Moonlighta bez linii `stream`); prawdziwy Moonlight; restart Windows; odtwarzanie na Netfliksie (żadnego `/watch`, wyboru profilu ani klików w stronę).
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Brak `install.json` | plik i katalog o tej nazwie nie istnieją (build z `bin/`, publish) | data root `<LocalApplicationData>\MediaStation` | — |
+| `dataRoot` | `{"schemaVersion":1,"dataRoot":"C:\\x\\data","taskName":"T"}` | data root `C:\x\data`; config, ikony, `data\`, `profiles\`, `logs\`, `webview2\` pod nim | — |
+| Pole nieznane | `{"schemaVersion":1,"future":true}` | domyślny data root | pole pominięte |
+| Brak `taskName` | `{"schemaVersion":1}` | domyślny data root | nie walidowany w 11.2 |
+| Plik niepoprawny | zły JSON; korzeń nie-obiekt; brak `schemaVersion`; `schemaVersion` 2, `"1"`, `1.5`; `dataRoot` `""`, `"  "`, `null`, liczba, `"data"`, `"\\data"`, `"C:data"`; plik nieczytelny (blokada, katalog `install.json`) | `InstallInvalid` (10) | bez logu i bez domyślnego data rootu |
+| Klasyfikacja | kod dziecka 0 / 2 / 3 / 6 / 10 | brak restartu; `superviseChildExited`; supervisor kończy się tym kodem | — |
+| Awaria | kod -1 / 1 / 5 / 7 / 8 / 9 / `-532462766` | `supervisorChildExited` (warn), czekanie `restartInMs`, nowe dziecko | — |
+| Backoff | kolejne awarie dzieci żyjących < 60 s | `attempt` 1..n, `restartInMs` 1000, 2000, 4000, 8000, 16000, 30000, 30000… | bez przepełnienia przy 100 awariach |
+| Zerowanie | dziecko żyło 60 s (≥ próg) / 59,999 s | następna awaria: próba 1, 1000 ms / próba n+1 | — |
+| Start pada | launcher rzuca (`Win32Exception`, brak pliku) | `superviseChildStartFailed` z `restartInMs`/`attempt` (czas życia 0), ponowienie | bez kodu 9 z biegu |
+| `SingleInstance` | wolny / trzymany przez inny wątek / porzucony / nazwa zajęta obiektem innego typu (event) | `true` / `false` bez wpisu / `true` + `warn mutexAbandoned` / `false` + `error mutexUnavailable` | — |
+| Shell pada | wyjątek w `ShellWindow.OnLoaded`, `MEDIASTATION_SUPERVISOR_PID` ustawione / brak / `"abc"` / `"0"` | wpis `webView2StartFailed`, kod 5; okno tylko bez supervisora (brak, `abc`, `0`) | — |
+| Instalacja z `-DataRoot` | `-DataRoot .\d` (względny) | rozwiązany względem lokalizacji PowerShell; `<root>\install.json` z bezwzględnym `dataRoot`; katalogi w nim | zła paczka: exit 1, nic nie zapisane (także `DataRoot`) |
+| Instalacja bez `-DataRoot` | ponowna instalacja tej samej wersji | `install.json` przepisany bez `dataRoot` (naprawa), katalogi w domyślnym data root | zapis przez plik tymczasowy i `Move-Item -Force` |
+
+</intent-contract>
+
+## Code Map
+
+- `src/MediaStation.Core/Supervise/SupervisorRun.cs` -- dziś jeden start, czekanie, kod; porty `IChildLauncher.Start(exePath, workingDirectory)` (bez argumentów, zostaje) i `IChildProcess`; `Src = "supervise"`. Tu dochodzi pętla, `TimeProvider` i polityka.
+- `src/MediaStation.App/Supervise/SuperviseMode.cs` -- `Start(app, log)` na puli wątków, `CreateStartInfo(exePath, workingDirectory)` (pure, linkowany do `tests/MediaStation.App.Tests`), `ProcessChildLauncher`, `ProcessChild`; tu `TimeProvider.System` i pid supervisora (`Environment.ProcessId`) do `CreateStartInfo`.
+- `src/MediaStation.Core/Cli/ExitCode.cs` -- słownik kodów; `9` (`SuperviseChildStartFailed`) zostaje w enumie z poprawionym opisem; nowy `InstallInvalid = 10`; przypięte w `tests/MediaStation.Core.Tests/ExitCodeTests.cs`.
+- `src/MediaStation.App/CompositionRoot.cs:49-73` -- statyczne `DataRoot`, `ConfigDir`, `IconsDir`, `LogsDir`, `WebView2UserDataDir` liczone przy ładowaniu typu z `GetFolderPath` (jedyne miejsce w `src/` znające ścieżkę danych); użycia tylko w tym pliku (l. 72, 131, 146, 256, 463 `profiles`). `Start` tworzy log w pierwszej linii. Gałąź `StartDecision.Supervise` l. 91-97.
+- `src/MediaStation.App/Shell/ShellWindow.xaml.cs:67-73` -- catch w `OnLoaded`: `webView2StartFailed`, `MessageBox.Show`, `Shutdown(ShellStartFailed)`; `Directory.CreateDirectory(_userDataDir)` (l. 38) rzuca, gdy `webview2` jest plikiem: wyzwalacz kontroli na żywo.
+- `src/MediaStation.App/SingleInstance.cs` -- `TryAcquire(log)` ze stałą nazwą; `IsUnavailable` (Unauthorized, `WaitHandleCannotBeOpenedException`, IOException). Nazwa zajęta przez `EventWaitHandle` daje `WaitHandleCannotBeOpenedException` w `new Mutex`.
+- `src/MediaStation.Core/Config/ConfigValidation.cs:222-223` -- prywatny regex `FullyQualifiedWindowsPath` (`C:\`, `C:/`, UNC) do współdzielenia.
+- `src/MediaStation.App/Hosts/Native/NativeAppHost.cs:230-283` -- `ProbeExisting` adoptuje proces o tej samej pełnej ścieżce `exe` (korzeń drzewa) z oknem z drzewa; wpis `appWindowAttached {appId, hwnd, rootPid, adopted}`. Pakietowy Notatnik Windows 11 ma obraz w WindowsApps, więc nie da się go adoptować (`tools/check-native-tracer.ps1:34-35`).
+- `tools/sdl-app-standin/` -- okno klasy `SDL_app` na cały ekran główny, `args: []` daje okno, `WM_CLOSE` kończy; zapisuje `standin-events.jsonl` obok exe; budowany `dotnet build <csproj> -c Release -o <dir>` (`tools/check-moonlight-host.ps1:942`); `bin/`, `obj/` ignorowane.
+- `tools/install.ps1` -- walidacja paczki przed zapisem, rozpakowanie `.partial` + `Directory.Move`, katalogi data rootu (dziś stałe `%LOCALAPPDATA%\MediaStation`), zadanie; help mówi „no install.json, no data root parameter” (do zmiany).
+- `tools/check-install.ps1` -- kroki 0-7; czyta log użytkownika (`$LogsDir`, `Get-SupervisorPidSince`, `Get-RunEntries`); funkcje do przeniesienia do modułu: `Test-PathUnder`, `Get-PreflightReason`, `Get-FolderHash` (pusty katalog = `absent`), `Invoke-ToolScript`; `Get-CheckProcesses` filtruje tylko `MediaStation.exe`; `Get-SupervisedRunProblems` + fixture `tools/fixtures/check-install.fixture.jsonl`.
+- `tools/MediaStation.Checks.psm1` -- `Set-CheckContext -LogsDir`, `Get-RunEntries [-LogsDir] [-ThroughOtherStarts]` (wpisy logu nie mają pid poza `start`; run kończy się na `start` innego pid), `Send-ShellTileKey`, `Send-AppMenuKey`, `Stop-Profile`, `Wait-For`, `Add-Jsonl`, `Wait-ForegroundLock`; `Export-ModuleMember` z jawną listą.
+- `tools/check-checks-module.ps1:72` -- `$moved` (lista nazw modułu; żaden inny `tools/*.ps1` nie może ich definiować, moduł eksportuje dokładnie `Set-CheckContext` + `$moved`); reguła stop-funkcji i `Wait-ForegroundLock` sprawdzana AST.
+- `tools/check-netflix-playback.ps1:72,165-171` -- wzór kopii profilu: robocopy `/E /XJ /R:1 /W:1 ... /XD <cache dirs> /XF lockfile Singleton*`, kod ≥ 8 = błąd.
+- `tools/samples/config/{apps.json,input.json,settings.json}` -- wymagane trzy pliki configu (`ConfigPreflight.RequiredFiles`); kontrole kopiują `input.json` i `settings.json` stąd.
+- `tests/MediaStation.Core.Tests/{SupervisorRunTests,SuperviseModeSourceTests,CompositionRootStartupOrderTests,ExitCodeTests}.cs`, `RecordingLog.cs`; `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj` (linkuje źródła App, ma `FakeTimeProvider` i `RecordingLog`), `SuperviseStartInfoTests.cs`.
+- Stan UM760 przy planie: brak procesu `MediaStation`, brak zadania z `MediaStation` w nazwie, brak `%LOCALAPPDATA%\Programs\MediaStation`; wolne numery DW od DW-321.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `src/MediaStation.Core/Config/WindowsPaths.cs` (nowy) i `ConfigValidation.cs` -- `internal static bool IsFullyQualified(string)` z dzisiejszym regexem; `ConfigValidation` go używa -- jedna reguła ścieżki bez `System.IO.Path`.
+- [ ] `src/MediaStation.Core/Install/DataRootResolution.cs` (nowy) -- `InstallFile` (`Missing` | `Unreadable(reason)` | `Text(json)`), wynik `DataRootResolution.Resolved(string DataRoot)` | `Invalid(string Reason)`, `Resolve(InstallFile, string localApplicationData)` wg macierzy; `DefaultFolderName = "MediaStation"` -- AD-17, jedyne miejsce znające nazwę.
+- [ ] `src/MediaStation.Core/Cli/ExitCode.cs` -- `InstallInvalid = 10` (opis: niepoprawny `install.json`, bez logu, supervisor nie restartuje, naprawa = `install.ps1`); opis `9`: od 11.2 bieg go nie zwraca (start ponawiany z backoffem), wartość zarezerwowana -- jeden słownik.
+- [ ] `src/MediaStation.Core/Supervise/SupervisorBackoff.cs` (nowy) -- stałe z Always; `RecordStart()` (znacznik z `TimeProvider.GetTimestamp`), `Next()` po awarii → `(TimeSpan Delay, int Attempt)` z zerowaniem po `StableAfter`; `static bool ShouldRestart(int exitCode)` wg klasyfikacji -- czysta polityka.
+- [ ] `src/MediaStation.Core/Supervise/SupervisedChild.cs` (nowy) -- `EnvironmentVariable = "MEDIASTATION_SUPERVISOR_PID"`, `static bool IsSupervised(string? value)` (dodatnia liczba całkowita, invariant) -- znacznik dziecka w Core, odczyt zmiennej w App.
+- [ ] `src/MediaStation.Core/Supervise/SupervisorRun.cs` -- `RunAsync(launcher, log, time, exePath, workingDirectory, ct)`: pętla wg Always (start → `superviseChildStarted` → czekanie → `ShouldRestart` ? `supervisorChildExited` + delay : `superviseChildExited` + return); wyjątek startu → wpis i backoff; doc-komentarz klasy bez „No restart” -- AD-2.
+- [ ] `src/MediaStation.App/Supervise/SuperviseMode.cs` -- `CreateStartInfo(exePath, workingDirectory, supervisorPid)` ustawia `Environment[SupervisedChild.EnvironmentVariable]`; `Start` przekazuje `TimeProvider.System` i `Environment.ProcessId`; plik dalej bez `SingleInstance`, `LoadConfig`, `ConfigDir`, `WebView2`, `ShellWindow`.
+- [ ] `src/MediaStation.App/Config/InstallFileReader.cs` (nowy) i `src/MediaStation.App/DataPaths.cs` (nowy) -- reader: plik obok katalogu wersji → `InstallFile` (katalog o tej nazwie i błąd I/O → `Unreadable`); `DataPaths(root)` z `Config`, `Icons`, `Logs`, `Profiles`, `WebView2` (`Path.Combine`) -- I/O tylko w App.
+- [ ] `src/MediaStation.App/CompositionRoot.cs` -- pierwsze kroki `Start`: reader → `Resolve(…, GetFolderPath(LocalApplicationData))`; `Invalid` → `app.Shutdown((int)ExitCode.InstallInvalid)` i `return` przed logiem i `AttachLifecycleLogging`; `Resolved` → `_paths`; statyczne ścieżki czytają `_paths` (zamiast inicjalizatorów); `CreateWebHost` bierze `Profiles`; `ShellWindow` dostaje `supervised: SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(...))` -- jedno miejsce startu.
+- [ ] `src/MediaStation.App/Shell/ShellStartFailure.cs` (nowy) i `ShellWindow.xaml.cs` -- `Report(ILog, Exception, bool supervised, Action<string> showDialog, Action<int> shutdown)`: wpis `webView2StartFailed` (error, `data.supervised`), okno tylko bez supervisora, potem `shutdown(5)`; `ShellWindow` przyjmuje `supervised` i woła helper z `MessageBox.Show` -- testowalne bez WPF (R7/N8).
+- [ ] `src/MediaStation.App/SingleInstance.cs` -- `internal static bool TryAcquire(ILog log, string mutexName, out Mutex? held)` z całą dzisiejszą logiką; publiczne `TryAcquire(log)` woła je ze stałą nazwą i zapisuje `held` w `_mutex`, a test zwalnia i zamyka `held` sam; zachowanie bez zmian (R4/N3).
+- [ ] `tests/MediaStation.Core.Tests/` -- `DataRootResolutionTests.cs` (wszystkie wiersze macierzy data rootu), `SupervisorBackoffTests.cs` (`FakeTimeProvider`: sekwencja do sufitu, 100 awarii bez przepełnienia, granica 60 s i 59,999 s, start-fail = czas 0, `ShouldRestart` dla każdego kodu macierzy), `SupervisedChildTests.cs`, `SupervisorRunTests.cs` (fake launcher z kolejką kodów i `FakeTimeProvider`: trzy awarie potem 0 → trzy `supervisorChildExited` z 1000/2000/4000 i `attempt` 1-3, nowy start dopiero po `Advance` o `restartInMs`; 3, 6, 10 → bez restartu, kod przekazany; wyjątek startu → wpis z `restartInMs` i kolejna próba; dispose każdego dziecka), `ExitCodeTests.cs` (`("InstallInvalid", 10)`), `CompositionRootStartupOrderTests.cs` (odczyt i `Resolve` przed `new JsonLinesLog(`, `ExitCode.InstallInvalid` przed `new JsonLinesLog(`, brak `GetFolderPath` poza tym odczytem), `SuperviseModeSourceTests.cs` (bez zmian zakresu) -- macierz w testach.
+- [ ] `tests/MediaStation.App.Tests/` -- linki `SingleInstance.cs`, `Shell/ShellStartFailure.cs`, `Config/InstallFileReader.cs` w csproj; `SingleInstanceTests.cs` (unikalna nazwa `Local\MediaStation.Test.<guid>`: wolny → `true`; drugi właściciel na innym wątku → `false` bez wpisu; event o tej nazwie → `false` + `mutexUnavailable` error; porzucony przez zakończony wątek → `true` + `mutexAbandoned`), `ShellStartFailureTests.cs` (supervised → 0 wywołań okna, wpis przed `shutdown(5)`; bez → okno raz, potem 5), `InstallFileReaderTests.cs` (brak, plik, katalog, plik zablokowany `FileShare.None` → `Unreadable`), `SuperviseStartInfoTests.cs` (bez argumentów, zmienna = pid) -- ścieżki App-only z R4.
+- [ ] `tools/install.ps1` -- `-DataRoot` (rozwiązany jak `-InstallRoot`); kolejność: walidacja → rozpakowanie → katalogi w data root (`-DataRoot` albo domyślny) → `<InstallRoot>\install.json` (`schemaVersion` 1, `dataRoot` tylko przy `-DataRoot`, `taskName`; UTF-8 bez BOM, `ConvertTo-Json`, plik `.tmp` + `Move-Item -Force`; błąd → exit 1 przed zadaniem) → zadanie; help zaktualizowany -- AD-17 (a).
+- [ ] `tools/MediaStation.Checks.psm1` i `tools/check-checks-module.ps1` -- przenieść z `check-install.ps1`: `Test-PathUnder`, `Get-PreflightReason`, `Get-FolderHash`, `Invoke-ToolScript`; nowe: `Get-ProcessesUnder -Folder` (exe pod katalogiem albo `--user-data-dir` pod nim, plus potomkowie), `Stop-ProcessesUnder -Folder` (`taskkill /T /F` tylko na nich), `Write-CheckConfig -DataRoot -Apps` (`config\apps.json` z podanych kafelków, `input.json` i `settings.json` z `tools/samples/config`, UTF-8 bez BOM), `Get-InstallJsonProblems -Path -DataRoot -TaskName`, `Get-UserLogStartProblems -LogsDir -Since -Pids` (wpis `start` z którymkolwiek pid od znacznika), `Copy-NetflixProfile -Source -Destination` (robocopy jak w Code Map); dopisać do eksportu i `$moved` -- wspólne helpery zamiast kopii.
+- [ ] `tools/check-install.ps1` -- wg Design Notes „Zmiany check-install”; help i werdykt -- AD-17 (c).
+- [ ] `tools/check-supervise.ps1` (nowy) -- wg Design Notes „Kontrola check-supervise”; `-SelfTest`, `-Netflix`, `-LockWaitMinutes` 30, `-EvidenceDir`; help z listą kroków, kodami wyjścia i gałęziami, które na żywo nie zachodzą.
+- [ ] `tools/fixtures/check-supervise.fixture.jsonl` (nowy) -- zapisany poprawny bieg: S z trzema `supervisorChildExited` (1000/2000/4000, -1), C1-C4 z `start`, `snapshotPublished`, C2-C4 z `appWindowAttached {adopted: true}` o tym samym `hwnd`/`rootPid` co C1 `{adopted: false}`, `mutexAbandoned`, zamknięcie 0; bieg W (dwa `webView2StartFailed` + exit 5, potem dziecko z `snapshotPublished`); bieg U (`mutexUnavailable`, `instanceRejected`, exit 3, bez restartu); bez danych użytkownika.
+
+**Acceptance Criteria:**
+- Given czyste drzewo na bieżącej maszynie, when `dotnet test MediaStation.slnx`, then 0 błędów, a wśród zielonych są testy z Tasks (data root, backoff, klasyfikacja, `SupervisorRun`, `SingleInstance` z `mutexUnavailable`, `ShellStartFailure`, `InstallInvalid` bez restartu).
+- Given `check-install.ps1 -SelfTest` i `check-supervise.ps1 -SelfTest` w Windows PowerShell 5.1 i pwsh 7, when biegną bez aplikacji i zadań, then każdy przypadek PASS, exit 0, a `check-checks-module.ps1` i `check-run-entries.ps1` kończą się 0 w obu edycjach.
+- Given brak działającej MediaStation i wolny mutex, when `check-install.ps1` biegnie na żywo, then `VERDICT PASS` (exit 0): `install.json` z `dataRoot` = `<tmp>\data`, katalogi w `<tmp>\data`, wpis `start` dziecka w `<tmp>\data\logs`, w `%LOCALAPPDATA%\MediaStation\logs` od startu kontroli brak wpisu `start` z pid jej procesów, hash `config\` użytkownika ten sam, brak zadania `MediaStation-Check-*` i procesu pod `$tmp` po biegu.
+- Given to samo, when `check-supervise.ps1 -Netflix` biegnie na żywo, then `VERDICT PASS` (exit 0) z krokami z Design Notes: trzy `supervisorChildExited` z `attempt` 1-3 i rosnącym `restartInMs`, po każdym restarcie `snapshotPublished` nowego dziecka i `appWindowAttached {adopted: true}` kafelka stand-inu z tym samym `hwnd` i `rootPid`, nigdy dwa żywe dzieci naraz, zamknięcie okna daje 0 bez restartu; bieg W bez okna dialogowego; bieg U i bieg I bez restartu; te same asercje izolacji co `check-install`; krok Netflix `pass` albo `notApplicable` z powodem w werdykcie.
+- Given działająca MediaStation spoza katalogu kontroli albo zajęty mutex, when którakolwiek z dwóch kontroli startuje, then `VERDICT could not run: <powód>` (exit 2) przed pakowaniem i nic nie zostaje zatrzymane.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Decyzje planu (2026-11-25 (auto), etap plan, ran on UM760):
+- Stand-in `native` to `tools/sdl-app-standin` zbudowany do `<tmp>\standin`, nie Notatnik z `verify`: pakietowy Notatnik ma obraz w WindowsApps, więc `ProbeExisting` go nie adoptuje (`check-native-tracer.ps1:34-35`), a jego karty to dane użytkownika. Intencja `verify` (adopcja `native`, ten sam `hwnd`) zostaje; exe leży w katalogu kontroli, więc reguła „tylko własne procesy” obejmuje go wprost.
+- Wyjątek startu dziecka jest ponawiany z backoffem: wiersz macierzy 11.1 „bez ponowienia (backoff to wpis 2)” oddaje go temu wpisowi, a outcome epiki to brak pulpitu. Kod 9 zostaje w enumie (wartość nie zmienia znaczenia), ale bieg go nie zwraca.
+- Nazwy wpisów z ticketu: awaria `supervisorChildExited` (warn), koniec zamierzony dalej `superviseChildExited` (info, kontrakt 11.1 i `check-install`). Do pól ticketu dochodzi `pid`, bo kontrola łączy wpisy z dziećmi.
+- Znacznik dziecka to zmienna środowiskowa z pid supervisora: launcher z założenia nie ma argumentów, a AD-17 zapowiada przekazanie dziecku pid supervisora (named event 11.11). AD-17 odrzuca zmienną tylko jako źródło data rootu (Task Scheduler jej nie ustawia); tu ustawia ją supervisor.
+- Wartości backoffu: 1 s, sufit 30 s, próg 60 s (do zastąpienia gotowością z 11.11). Nieskończone ponawianie po 30 s przy trwałej awarii to świadoma granica do 11.12 (rollback).
+- Kafelek Netflixa kontroli: `supervise-check-netflix`, Edge, `cdpPort` 9239 (nieużywany przez żadną kontrolę ani `apps.json` użytkownika), profil = kopia `profiles\netflix` użytkownika w `<tmp>\data\profiles\supervise-check-netflix`.
+
+Zmiany `check-install.ps1` (kroki 0-7 bez zmiany kolejności):
+- 0: dodatkowo zapamiętuje, których z `config data profiles logs` brak w `%LOCALAPPDATA%\MediaStation`, i znacznik czasu dla asercji logu użytkownika. 2: `install.ps1 … -DataRoot $tmp\data`, potem `Write-CheckConfig` z jednym kafelkiem `install-check-native` (`exe` = `$tmp\none\none.exe`, plik nie istnieje, kafelek nigdy nie jest uruchamiany); katalogi w `$tmp\data`, żaden nowy w danych użytkownika, `Get-InstallJsonProblems`. Biegi A-C czytają `$tmp\data\logs` (`Set-CheckContext -LogsDir`, `Get-SupervisorPidSince`); `Get-SupervisedRunProblems` dokłada: brak `supervisorChildExited`, dokładnie jeden `superviseChildStarted`. 7: `Stop-ProcessesUnder $tmp`, `Get-UserLogStartProblems` dla pidów z `start` w `$tmp\data\logs`, hash `config\`. Dowody zostają w `%LOCALAPPDATA%\MediaStation\logs\install-evidence-<ts>` (jak dziś; skan logu użytkownika czyta tylko `mediastation-*.jsonl`).
+- Self-test: dotychczasowe przypadki plus `Get-InstallJsonProblems` (poprawny, bez `dataRoot`, zła `schemaVersion`, inny `dataRoot`), `Get-UserLogStartProblems` na sztucznych liniach, mutacja „`supervisorChildExited` w biegu A”, zła paczka z `-DataRoot` → brak katalogu data rootu.
+
+Kontrola `tools/check-supervise.ps1` (`$tmp` = `<LocalApplicationData>\Temp\ms-check-supervise-<yyyyMMddHHmmss>-<pid>`, zadanie `MediaStation-Check-<ten sam sufiks>`, wersja `0.0.0-check.<ts>`, logi z `$tmp\data\logs`; każdy krok pisze rekord do `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-<ts>\steps.jsonl` i wycinki logu):
+0. Preflight jak `check-install` (lock, mutex, `MediaStation.exe` spoza `$tmp`, hash `config\`, znacznik). Z `-Netflix` dodatkowo, jako powód not applicable kroku 8 (nie całej kontroli): brak `profiles\netflix` użytkownika, brak Edge, port 9239 zajęty.
+1. `package.ps1`; `dotnet build tools/sdl-app-standin/sdl-app-standin.csproj -c Release -o $tmp\standin`.
+2. `install.ps1 -DataRoot $tmp\data`; `Write-CheckConfig` z kafelkiem `supervise-check-native` (`exe` = `$tmp\standin\sdl-app-standin.exe`, `args` `[]`, kategoria `video`).
+3. Bieg K: `Start-ScheduledTask`; S i C1 (`Win32_Process`, jak `Find-Pair`); C1 `snapshotPublished` do 60 s; OK na kafelku (`Send-ShellTileKey`) → `appWindowAttached {appId, adopted: false}` (H, P). Trzy razy: `Stop-Process -Force` bieżącego dziecka; S `supervisorChildExited {pid, exitCode: -1, attempt: n, restartInMs}`; następne `superviseChildStarted` nie wcześniej niż `restartInMs` − 100 ms po nim; nowe dziecko `snapshotPublished` do 60 s i `appWindowAttached {adopted: true, hwnd: H, rootPid: P}` do 30 s, bez `appLaunch`. Przez cały bieg co 250 ms: najwyżej jeden `MediaStation.exe` z `ParentProcessId` = S, proces P żywy, dokładnie jeden proces `sdl-app-standin` pod `$tmp`. Oceniane: `attempt` 1, 2, 3, `restartInMs` ściśle rosnące i ≤ 30000 (dziecko, które żyło ≥ 60 s, to problem „za wolno na pomiar wzrostu”). Pomiar (nie bramka, w dowodach i REMARK): okno na wierzchu po każdym restarcie (pid dziecka vs stand-in). Potem `CloseMainWindow` ostatniego dziecka: S `superviseChildExited {exitCode: 0}`, koniec S do 30 s, brak nowego `start` przez 10 s, `LastTaskResult` 0.
+4. Bieg W: `$tmp\data\webview2` jako pusty plik; zadanie; kontrola usuwa plik zaraz po drugim `supervisorChildExited` S (okno 2 s backoffu). Oceniane: co najmniej dwa dzieci z `webView2StartFailed` i exit 5, ich `supervisorChildExited` z `attempt` 1, 2 (… n) i ściśle rosnącym `restartInMs`; każde padnięte dziecko kończy się do 15 s od swojego `start` i żadne okno klasy `#32770` z jego pid nie powstaje (próbkowanie co 250 ms); pierwsze dziecko po usunięciu pliku `snapshotPublished` do 60 s; zamknięcie → 0.
+5. Bieg U: kontrola tworzy `EventWaitHandle` o nazwie `Local\MediaStation.SingleInstance`; zadanie; dziecko `mutexUnavailable` (error), `instanceRejected`, `stop {exitCode: 3}`; S `superviseChildExited {exitCode: 3}`, brak `supervisorChildExited` i drugiego dziecka, `LastTaskResult` 3; event zwolniony.
+6. Bieg I: `$tmp\install\install.json` = `{"schemaVersion":2}`; zadanie; `LastTaskResult` 10 do 30 s, brak nowych linii w `$tmp\data\logs`, brak procesu pod `$tmp`; potem `install.ps1` z tymi samymi parametrami naprawia plik (`Get-InstallJsonProblems` czysty).
+7. Ostrzeżenia: w całym logu `$tmp\data\logs` `warn`/`error` tylko z listy kroku (`supervisorChildExited`, `mutexAbandoned`, `appIconMissing`; w W `webView2StartFailed`; w U `mutexUnavailable`, `instanceRejected`); inne to problem.
+8. Netflix (tylko `-Netflix`; inaczej `notApplicable: not requested`): `Copy-NetflixProfile`; `Write-CheckConfig` z samym kafelkiem `supervise-check-netflix`; zadanie; C1 `snapshotPublished`; OK na kafelku; do 60 s `pageHello {service: netflix}` i `appWindowAttached {adopted: false}` (H, P); `Stop-Process -Force` C1; C2: `snapshotPublished`, `appWindowAttached {adopted: true, hwnd: H, rootPid: P}`, `adoptionProbed` i `pageSessionReady` tej aplikacji, brak `appLaunch`, jeden korzeń przeglądarki na skopiowanym profilu; zamknięcie C2, potem `Stop-Profile` kopii. Bez `pageHello`, `pageScreen` `limit` albo login → `notApplicable` z powodem (nie FAIL). Żadnych akcji na stronie.
+9. `finally`: zwolnienie eventu i mutexu, `Unregister-ScheduledTask` własnego zadania, `Stop-ProcessesUnder $tmp`, usunięcie `$tmp` (best-effort, `Note`; kopia profilu w nim), `Get-UserLogStartProblems`, hash `config\`, `Programs\MediaStation` nie powstał.
+`-SelfTest`: funkcje oceny biegów K, W, U, I na fixture i mutacjach (po jednym problemie: `restartInMs` nierosnący, brak `snapshotPublished` po restarcie, dwoje dzieci naraz, `adopted: false` albo inny `hwnd` po restarcie, `warn` spoza listy, restart po kodzie 3, brak `webView2StartFailed`), preflight na sztucznych listach, `Get-InstallJsonProblems` i `Get-UserLogStartProblems` jak w `check-install`.
+
+Gałęzie, które na żywo nie zachodzą (tylko testy): kody 2 i 6 (dziecko nie dostaje argumentów, a zły config w trybie głównym daje ekran błędu, nie wyjście), `0xE0434352` (brak wyzwalacza nieobsłużonego wyjątku), wyjątek startu dziecka, sufit 30 s i zerowanie po 60 s (czas), `install.json` nieczytelny.
+
+## Verification
+
+**Commands:**
+- `powershell -NoProfile -Command "$env:COMPUTERNAME; (Get-CimInstance Win32_BaseBoard).Product; (Get-CimInstance Win32_ComputerSystem).Model"` -- expected: maszyna zapisana w Implementation Notes.
+- `dotnet test MediaStation.slnx` (z katalogu repo) -- expected: 0 błędów, nowe testy wśród przechodzących.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1 -SelfTest`, `pwsh -NoProfile -File tools/check-install.ps1 -SelfTest`, to samo dla `tools/check-supervise.ps1 -SelfTest` -- expected: exit 0 w każdym.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1`, `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-run-entries.ps1`, `pwsh -NoProfile -File tools/check-checks-module.ps1`, `pwsh -NoProfile -File tools/check-run-entries.ps1` -- expected: exit 0 w każdym (merge check dla `tools/*.ps1`).
+- `dotnet build tools/sdl-app-standin/sdl-app-standin.csproj -c Release -o <tmp>` -- expected: exit 0, `sdl-app-standin.exe`.
+
+**E2E (fp-e2e stage):**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1` na bieżącej maszynie -- expected: `VERDICT PASS`, exit 0, kroki 0-7 w `steps.jsonl`, asercje izolacji z AC; exit 2 z powodem, gdy działa inna MediaStation (wtedy not applicable z tym powodem).
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -Netflix` na bieżącej maszynie -- expected: `VERDICT PASS`, exit 0, kroki 0-9 w `steps.jsonl`; krok 8 `pass` albo `notApplicable` z powodem (Netflix: best-effort na kopii profilu w izolowanym data root, bez odtwarzania); po biegu `Get-ScheduledTask -TaskName 'MediaStation-Check-*'` pusty, brak procesu pod `$tmp`, hash `config\` bez zmian, `Test-Path "$env:LOCALAPPDATA\Programs\MediaStation"` jak przed biegiem.
+- Prawdziwy Moonlight po restarcie supervisora i restart Windows: not applicable w budowie, do zbiorczego odbioru użytkownika na UM760.
+
+**Manual checks (if no CLI):**
+- Po E2E: zadanie `MediaStation` (jeśli istnieje) nieruszone; w `%LOCALAPPDATA%\MediaStation\profiles` nie przybyło katalogu.
+
+## Auto Run Result
+
+Status: ready-for-dev (etap plan, `bmad-build-auto`, route `full`, pinned; halt po planowaniu). Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-25, baseline `14218eb66472de4ad76b3d1f45ce5c0d8fd46135`, gałąź `ticket/11.2-supervise-restartuje-dziecko-po-awarii-z-backoffem`. Kodu nie zmieniono. Decyzje planu (auto) są w Design Notes.
