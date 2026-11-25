@@ -684,6 +684,334 @@ public class MoonlightHostTests
         Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
     }
 
+    // --- Stop on the signals of the real client (ticket 10.13, DW-309) ---
+
+    private static double AfterMs(Rig rig, string msg) =>
+        Convert.ToDouble(Assert.Single(rig.Log.Entries, e => e.Msg == msg).Data!["afterMs"], System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The real client: the stream window goes, <c>quit</c> is not answered in the log and the root stays with its Qt error window (class <c>linger</c>).</summary>
+    [Fact]
+    public async Task A_client_that_stays_after_its_window_is_gone_is_killed_after_the_settle_time_and_the_stop_is_the_quit_stage()
+    {
+        var rig = new Rig { QuitRootExitsAfter = null, QuitExitCode = null, QuitRemovesWindowAfter = TimeSpan.FromSeconds(1) };
+        var process = await rig.StartAttached(1);
+        var quitKillsWhenRootKilled = -1;
+        process.OnKill = () => quitKillsWhenRootKilled = rig.QuitProcesses.Sum(p => p.KillCalls);
+        var stoppedAt = rig.Time.GetUtcNow();
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        var elapsed = rig.Time.GetUtcNow() - stoppedAt;
+        Assert.True(elapsed >= TimeSpan.FromSeconds(4) && elapsed < TimeSpan.FromSeconds(4.6), $"stopped after {elapsed}");
+        var goneAfter = AfterMs(rig, "moonlightStreamWindowGone");
+        Assert.InRange(goneAfter, 1000, 1300);
+        Assert.True(elapsed.TotalMilliseconds - goneAfter < 4000, "the exit comes less than 4 s after the window is gone");
+        Assert.Equal(1, quitKillsWhenRootKilled);
+        Assert.Equal(1, process.KillCalls);
+        Assert.Equal(1, Assert.Single(rig.QuitProcesses).KillCalls);
+        Assert.Empty(rig.PostedCloses);
+        var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
+        Assert.Equal(false, stopped.Data!["graceful"]);
+        Assert.Equal("quit", stopped.Data["stage"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg is "moonlightQuitTimedOut" or "moonlightQuitAnswered" or "processKillTimedOut");
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+    }
+
+    [Fact]
+    public async Task A_client_that_ends_by_itself_a_second_after_its_window_is_gone_is_not_killed()
+    {
+        var rig = new Rig
+        {
+            QuitRootExitsAfter = null,
+            QuitExitCode = null,
+            QuitRemovesWindowAfter = TimeSpan.FromSeconds(1),
+            RootExitsAfterWindowGone = TimeSpan.FromSeconds(1),
+        };
+        var process = await rig.StartAttached(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        Assert.Equal(0, process.KillCalls);
+        Assert.Equal(1, Assert.Single(rig.QuitProcesses).KillCalls);
+        var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
+        Assert.Equal(true, stopped.Data!["graceful"]);
+        Assert.Equal("quit", stopped.Data["stage"]);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStreamWindowGone");
+        Assert.Empty(rig.PostedCloses);
+    }
+
+    /// <summary>A client that waits for the end of <c>quit</c> (class <c>waitsForQuit</c>): the host's answer in the log kills <c>quit</c> and the root follows.</summary>
+    [Fact]
+    public async Task The_answer_of_the_host_kills_quit_at_once_and_a_client_that_waited_for_it_ends_the_stop_at_the_quit_stage()
+    {
+        var rig = new Rig
+        {
+            QuitRootExitsAfter = null,
+            QuitExitCode = null,
+            QuitAnswerAfter = TimeSpan.FromSeconds(1),
+            RootExitsWhenQuitEnds = true,
+        };
+        var process = await rig.StartAttached(1);
+        var stoppedAt = rig.Time.GetUtcNow();
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        var elapsed = rig.Time.GetUtcNow() - stoppedAt;
+        Assert.True(elapsed >= TimeSpan.FromSeconds(1) && elapsed < TimeSpan.FromSeconds(1.5), $"stopped after {elapsed}");
+        var answered = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightQuitAnswered");
+        Assert.Equal(LogLevel.Info, answered.Level);
+        Assert.Equal(AppId, answered.Data!["appId"]);
+        Assert.Equal(2L, answered.Data["cmdId"]);
+        Assert.Equal(3, answered.Data.Count);
+        Assert.InRange(AfterMs(rig, "moonlightQuitAnswered"), 1000, 1200);
+        Assert.Equal(1, Assert.Single(rig.QuitProcesses).KillCalls);
+        Assert.Equal(0, process.KillCalls);
+        var reads = rig.QuitLogReads;
+        Assert.NotEmpty(reads);
+        Assert.All(reads, since => Assert.Equal(stoppedAt, since));
+        var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
+        Assert.Equal(true, stopped.Data!["graceful"]);
+        Assert.Equal("quit", stopped.Data["stage"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg is "moonlightQuitTimedOut" or "moonlightStreamWindowGone");
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+        Assert.Empty(rig.PostedCloses);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+    }
+
+    /// <summary>The host answered, but the client and its window stay: <c>quit</c> is already gone, and after the limit the safety net of AD-10 closes the client.</summary>
+    [Fact]
+    public async Task After_the_answer_a_client_that_stays_with_its_window_is_closed_by_wm_close_at_the_limit()
+    {
+        var rig = new Rig { QuitRootExitsAfter = null, QuitExitCode = null, QuitAnswerAfter = TimeSpan.FromSeconds(1) };
+        var process = await rig.StartAttached(1);
+        var stoppedAt = rig.Time.GetUtcNow();
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceFor(TimeSpan.FromSeconds(2));
+        await Task.Delay(50, Ct);
+        Assert.Equal(1, Assert.Single(rig.QuitProcesses).KillCalls);
+        Assert.Equal(2, rig.Posted.Count);
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        var elapsed = rig.Time.GetUtcNow() - stoppedAt;
+        Assert.True(elapsed >= TimeSpan.FromSeconds(30) && elapsed < TimeSpan.FromSeconds(31), $"stopped after {elapsed}");
+        Assert.Equal([process.Id + 1], rig.PostedCloses);
+        Assert.Equal(1, Assert.Single(rig.QuitProcesses).KillCalls);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightQuitAnswered");
+        Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightQuitTimedOut");
+        Assert.Equal("close", Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightStreamWindowGone");
+    }
+
+    /// <summary>A window that goes just before the limit still ends the stop at the <c>quit</c> stage, inside <see cref="MoonlightHost.StopBudget"/>.</summary>
+    [Fact]
+    public async Task A_window_that_goes_just_before_the_limit_ends_the_stop_at_the_quit_stage_inside_the_stop_budget()
+    {
+        var rig = new Rig { QuitRootExitsAfter = null, QuitExitCode = null, QuitRemovesWindowAfter = TimeSpan.FromSeconds(29.9) };
+        await rig.StartAttached(1);
+        var stoppedAt = rig.Time.GetUtcNow();
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        var elapsed = rig.Time.GetUtcNow() - stoppedAt;
+        Assert.True(elapsed < MoonlightHost.StopBudget, $"stopped after {elapsed}");
+        Assert.True(elapsed >= TimeSpan.FromSeconds(32), $"stopped after {elapsed}");
+        Assert.Equal("quit", Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightQuitTimedOut");
+        Assert.Empty(rig.PostedCloses);
+    }
+
+    /// <summary>One read of a hidden window is not a disappearance (a window can be hidden for a moment); the stop goes on waiting.</summary>
+    [Fact]
+    public async Task A_window_that_is_hidden_for_one_read_does_not_end_the_wait()
+    {
+        var rig = new Rig { QuitRootExitsAfter = null, QuitExitCode = null };
+        var process = await rig.StartAttached(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceFor(TimeSpan.FromSeconds(1));
+        var readsBefore = rig.Windows.VisibleReads;
+        rig.Windows.Hide(process.Id + 1);
+        rig.Time.Advance(TimeSpan.FromMilliseconds(100));
+
+        // The host must have read the hidden state at least once before the window comes back, or the test would prove nothing.
+        var deadline = DateTime.UtcNow + Wait;
+        while (rig.Windows.VisibleReads <= readsBefore)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the host never read the visibility of the hidden window");
+            await Task.Delay(2, Ct);
+        }
+
+        rig.Windows.Unhide(process.Id + 1);
+        await rig.AdvanceFor(TimeSpan.FromSeconds(6));
+        await Task.Delay(50, Ct);
+
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightStreamWindowGone");
+        Assert.Equal(0, process.KillCalls);
+        Assert.Equal(2, rig.Posted.Count);
+        process.Exit();
+        await rig.Settled(4);
+        Assert.Equal("quit", Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+    }
+
+    /// <summary>The answer comes while the settle time after the vanished window runs: one kill of <c>quit</c> (at the answer), one kill of the root, one stop.</summary>
+    [Fact]
+    public async Task An_answer_during_the_settle_time_kills_quit_once_and_the_root_still_ends_at_the_settle_time()
+    {
+        var rig = new Rig
+        {
+            QuitRootExitsAfter = null,
+            QuitExitCode = null,
+            QuitRemovesWindowAfter = TimeSpan.FromSeconds(0.5),
+            QuitAnswerAfter = TimeSpan.FromSeconds(1.5),
+        };
+        var process = await rig.StartAttached(1);
+        var stoppedAt = rig.Time.GetUtcNow();
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceFor(TimeSpan.FromSeconds(2));
+        await Task.Delay(50, Ct);
+        var quit = Assert.Single(rig.QuitProcesses);
+        Assert.Equal(1, quit.KillCalls);
+        Assert.Equal(0, process.KillCalls);
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        var elapsed = rig.Time.GetUtcNow() - stoppedAt;
+        Assert.True(elapsed >= TimeSpan.FromSeconds(3.5) && elapsed < TimeSpan.FromSeconds(4), $"stopped after {elapsed}");
+        Assert.Equal(1, quit.KillCalls);
+        Assert.Equal(1, process.KillCalls);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStreamWindowGone");
+        Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightQuitAnswered");
+        var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
+        Assert.Equal(false, stopped.Data!["graceful"]);
+        Assert.Equal("quit", stopped.Data["stage"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+    }
+
+    [Fact]
+    public async Task A_minimized_window_is_still_there_and_does_not_end_the_wait()
+    {
+        var rig = new Rig { QuitRootExitsAfter = null, QuitExitCode = null };
+        var process = await rig.StartAttached(1);
+        rig.Windows.Minimize(process.Id + 1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceFor(TimeSpan.FromSeconds(8));
+        await Task.Delay(50, Ct);
+
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightStreamWindowGone");
+        Assert.Equal(0, process.KillCalls);
+        process.Exit();
+        await rig.Settled(4);
+    }
+
+    [Fact]
+    public async Task A_quit_that_did_not_start_does_not_stop_the_window_signal_and_reports_one_failure()
+    {
+        var rig = new Rig { QuitRootExitsAfter = null, QuitReturnsNull = true, QuitRemovesWindowAfter = TimeSpan.FromSeconds(1) };
+        var process = await rig.StartAttached(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        var warning = Assert.Single(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+        Assert.Equal("moonlightQuitFailed", warning.Msg);
+        Assert.Equal("startFailed", warning.Data!["reason"]);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStreamWindowGone");
+        Assert.Empty(rig.QuitLogReads);
+        Assert.Equal(1, process.KillCalls);
+        var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
+        Assert.Equal(false, stopped.Data!["graceful"]);
+        Assert.Equal("quit", stopped.Data["stage"]);
+    }
+
+    [Fact]
+    public async Task An_adopted_session_whose_window_goes_ends_the_stop_at_the_quit_stage_with_one_exit()
+    {
+        var rig = new Rig { QuitRootExitsAfter = null, QuitExitCode = null, QuitRemovesWindowAfter = TimeSpan.FromSeconds(1) };
+        var client = rig.Client(LivePid);
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 3);
+        await rig.Settled(3);
+
+        Assert.Equal(1, client.KillCalls);
+        Assert.Equal(["quit", "alder"], Assert.Single(rig.QuitStarts).ArgumentList);
+        var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
+        Assert.Equal(false, stopped.Data!["graceful"]);
+        Assert.Equal("quit", stopped.Data["stage"]);
+        Assert.Single(rig.Posted, m => m is ProcessExited);
+        Assert.Empty(rig.PostedCloses);
+    }
+
+    /// <summary>A log of an older run, a 503, a log without the line or one that cannot be read is no answer: <c>quit</c> lives until another signal ends the wait.</summary>
+    [Theory]
+    [InlineData("503")]
+    [InlineData("noLine")]
+    [InlineData("empty")]
+    public async Task Without_an_answer_in_the_log_quit_is_killed_only_when_the_stop_ends(string log)
+    {
+        var rig = new Rig
+        {
+            QuitRootExitsAfter = TimeSpan.FromSeconds(2),
+            QuitExitCode = null,
+            QuitLogLines = log switch
+            {
+                "503" => ["00:00:01 - Qt Info: Quit response: \"<root status_code=\\\"503\\\"></root>\""],
+                "noLine" => ["00:00:00 - Qt Info: Sent WoL packet to alder via 192.168.0.64:9", "00:00:01 - Qt Info: Quit failed"],
+                _ => [],
+            },
+        };
+        await rig.StartAttached(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceFor(TimeSpan.FromSeconds(1.5));
+        await Task.Delay(50, Ct);
+        var quit = Assert.Single(rig.QuitProcesses);
+        Assert.Equal(0, quit.KillCalls);
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        Assert.Equal(1, quit.KillCalls);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightQuitAnswered");
+        Assert.Equal("quit", Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+    }
+
+    [Fact]
+    public async Task A_log_reader_that_throws_is_no_answer_and_does_not_fail_the_stop()
+    {
+        var rig = new Rig { QuitRootExitsAfter = TimeSpan.FromSeconds(1), QuitExitCode = null, QuitLogThrows = true };
+        await rig.StartAttached(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg is "moonlightQuitAnswered" or "moonlightCommandFailed");
+        Assert.Equal("quit", Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+    }
+
+    [Fact]
+    public void The_settle_time_after_a_vanished_window_fits_inside_the_graceful_close_grace()
+    {
+        Assert.True(MoonlightHost.QuitSettleTimeout <= MoonlightHost.GracefulCloseTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(3), MoonlightHost.QuitSettleTimeout);
+    }
+
     [Fact]
     public void The_worst_stop_budget_stays_below_the_default_stopping_timeout()
     {
@@ -1365,6 +1693,7 @@ public class MoonlightHostTests
                 OpenProcess,
                 PostClose,
                 () => ClientLog,
+                QuitLog,
                 Time,
                 windowTimeout ?? TimeSpan.FromSeconds(20));
         }
@@ -1434,6 +1763,39 @@ public class MoonlightHostTests
         public volatile bool QuitReturnsNull;
 
         public volatile bool QuitIgnoresKill;
+
+        /// <summary>Fake time after the start of <c>quit</c> at which its client log holds the host's answer (200); <c>null</c> means it never does.</summary>
+        public TimeSpan? QuitAnswerAfter { get; set; }
+
+        /// <summary>The lines the <c>quit</c> log seam returns instead of the answer logic (a 503, a stale log); <c>null</c> keeps the answer logic.</summary>
+        public string[]? QuitLogLines { get; set; }
+
+        /// <summary>Fake time after the start of <c>quit</c> at which the window of every started root is destroyed; <c>null</c> keeps it.</summary>
+        public TimeSpan? QuitRemovesWindowAfter { get; set; }
+
+        /// <summary>How long after the window is destroyed (see <see cref="QuitRemovesWindowAfter"/>) the roots exit by themselves; <c>null</c> means they stay alive.</summary>
+        public TimeSpan? RootExitsAfterWindowGone { get; set; }
+
+        /// <summary>The roots exit when the <c>quit</c> process is killed (a client that waits for the end of <c>quit</c>).</summary>
+        public bool RootExitsWhenQuitEnds { get; set; }
+
+        /// <summary>The <c>quit</c> log seam throws (an unreadable log).</summary>
+        public volatile bool QuitLogThrows;
+
+        private DateTimeOffset _quitStartedAt;
+        private readonly List<DateTimeOffset> _quitLogSince = [];
+
+        /// <summary>The <c>since</c> argument of every read of the <c>quit</c> log, in order.</summary>
+        public IReadOnlyList<DateTimeOffset> QuitLogReads
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _quitLogSince.ToArray();
+                }
+            }
+        }
 
         /// <summary>Every <c>quit</c> start the host made, in order.</summary>
         public IReadOnlyList<ProcessStartInfo> QuitStarts
@@ -1661,13 +2023,47 @@ public class MoonlightHostTests
             lock (_gate)
             {
                 _quitStarts.Add(info);
+                _quitStartedAt = Time.GetUtcNow();
+                roots = _all.ToArray();
                 if (!QuitReturnsNull)
                 {
                     quit = new FakeProcess(_nextQuitPid++) { IgnoreKill = QuitIgnoresKill, ExitCodeValue = QuitExitCode };
+                    if (RootExitsWhenQuitEnds)
+                    {
+                        quit.OnKill = () => Array.ForEach(roots, root => root.Exit());
+                    }
+
                     _quits.Add(quit);
                 }
+            }
 
-                roots = _all.ToArray();
+            if (QuitRemovesWindowAfter is { } removeAfter)
+            {
+                var gone = RootExitsAfterWindowGone;
+                var removal = Time.CreateTimer(
+                    _ =>
+                    {
+                        foreach (var root in roots)
+                        {
+                            Windows.Remove(root.Id + 1);
+                        }
+
+                        if (gone is { } exitAfter)
+                        {
+                            var exit = Time.CreateTimer(_ => Array.ForEach(roots, root => root.Exit()), null, exitAfter, Timeout.InfiniteTimeSpan);
+                            lock (_gate)
+                            {
+                                _timers.Add(exit);
+                            }
+                        }
+                    },
+                    null,
+                    removeAfter,
+                    Timeout.InfiniteTimeSpan);
+                lock (_gate)
+                {
+                    _timers.Add(removal);
+                }
             }
 
             if (QuitExitCode is not null)
@@ -1695,6 +2091,28 @@ public class MoonlightHostTests
             }
 
             return quit;
+        }
+
+        private IReadOnlyList<string> QuitLog(DateTimeOffset since)
+        {
+            lock (_gate)
+            {
+                _quitLogSince.Add(since);
+            }
+
+            if (QuitLogThrows)
+            {
+                throw new InvalidOperationException("quit log failed");
+            }
+
+            if (QuitLogLines is { } lines)
+            {
+                return lines;
+            }
+
+            return QuitAnswerAfter is { } after && Time.GetUtcNow() - _quitStartedAt >= after
+                ? ["00:00:01 - Qt Info: Quit response: \"<?xml version=\\\"1.0\\\" encoding=\\\"utf-8\\\"?>\\n<root status_code=\\\"200\\\"><cancel>1</cancel></root>\""]
+                : [];
         }
 
         private IBrowserProcess? StartProcess(ProcessStartInfo info)
@@ -1790,12 +2208,16 @@ public class MoonlightHostTests
             Exit();
         }
 
+        /// <summary>Runs when the tree is killed (a client that waits for the end of <c>quit</c> exits with it).</summary>
+        public System.Action? OnKill { get; set; }
+
         public void KillTree()
         {
             Interlocked.Increment(ref _killCalls);
             if (!IgnoreKill)
             {
                 Exit();
+                OnKill?.Invoke();
             }
         }
 
@@ -1808,6 +2230,7 @@ public class MoonlightHostTests
         private readonly object _gate = new();
         private readonly List<WindowInfo> _windows = [];
         private readonly HashSet<long> _minimized = [];
+        private readonly HashSet<long> _hidden = [];
         private bool _throwNext;
         private int _raiseCalls;
 
@@ -1861,7 +2284,30 @@ public class MoonlightHostTests
             }
         }
 
-        public bool IsWindow(long hwnd) => true;
+        public bool IsWindow(long hwnd)
+        {
+            lock (_gate)
+            {
+                return _windows.Any(w => w.Hwnd == hwnd);
+            }
+        }
+
+        /// <summary>The window stays but is not visible (a window that is hidden for a moment).</summary>
+        public void Hide(long hwnd)
+        {
+            lock (_gate)
+            {
+                _hidden.Add(hwnd);
+            }
+        }
+
+        public void Unhide(long hwnd)
+        {
+            lock (_gate)
+            {
+                _hidden.Remove(hwnd);
+            }
+        }
 
         public bool IsIconic(long hwnd)
         {
@@ -1871,7 +2317,19 @@ public class MoonlightHostTests
             }
         }
 
-        public bool IsVisible(long hwnd) => true;
+        /// <summary>How many times the host asked whether a window is visible.</summary>
+        public int VisibleReads => Volatile.Read(ref _visibleReads);
+
+        private int _visibleReads;
+
+        public bool IsVisible(long hwnd)
+        {
+            Interlocked.Increment(ref _visibleReads);
+            lock (_gate)
+            {
+                return !_hidden.Contains(hwnd) && _windows.Any(w => w.Hwnd == hwnd);
+            }
+        }
 
         public bool IsChromiumKiosk(long hwnd) => false;
 

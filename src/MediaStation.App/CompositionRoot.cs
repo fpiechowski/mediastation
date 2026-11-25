@@ -501,6 +501,7 @@ public static class CompositionRoot
             BrowserPlatform.OpenProcess,
             WindowClose.Post,
             MoonlightCli.ReadClientLogLines,
+            MoonlightCli.ReadClientLogLinesSince,
             time,
             MoonlightCli.WindowTimeout(config.Settings.StartingTimeout));
     }

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Ticket 10.3, 10.4, 10.6 and 10.7 check: a `moonlight` tile starts the stream through MoonlightHost, borderless, with the SDL stream window attached, and Zamknij ends it through `Moonlight.exe quit <host>` with a 30 s limit; an unreachable host or a missing client ends in `Failed` with one warn, and Zamknij leaves it in seconds; a MediaStation that goes away leaves the stream alone and the next instance adopts it (M8-M10), live on this machine.
+    Ticket 10.3, 10.4, 10.6, 10.7 and 10.13 check: a `moonlight` tile starts the stream through MoonlightHost, borderless, with the SDL stream window attached, and Zamknij ends it through `Moonlight.exe quit <host>` with a 30 s limit; an unreachable host or a missing client ends in `Failed` with one warn, and Zamknij leaves it in seconds; a MediaStation that goes away leaves the stream alone and the next instance adopts it (M8-M10), live on this machine.
 
 .DESCRIPTION
     The published MediaStation runs with MEDIASTATION_DEV_HARNESS=1 for the whole run on purpose: the product no longer reads
@@ -31,8 +31,10 @@
           `commandFailed {errorCode: clientNotFound}`. Screenshot `m3-failed.png`. Zamknij as in M2.
       M1 (ticket 10.6): the close is `quit`. In the log of the stop: one `moonlightQuit {args: quit <host>}` and one `processExited {cause: stop}` less than 30 s later,
           `appStopped {stage: quit}`, `audioRuleApplied {rootPid, muted: false}` before `processExited`, `stopping>notRunning` with the cause `ProcessExited`; the shell is the
-          foreground 2 s after Zamknij, no Moonlight process is left and the monitor mode is unchanged. A run closed by `stage: close` (the client's "connection terminated"
-          window, spike S11) is kept with the client log and a screenshot and repeated once; a second one fails.
+          foreground 2 s after Zamknij, no Moonlight process is left and the monitor mode is unchanged.
+          Ticket 10.13 (DW-309): the stop is `stage: quit` in under 29.9 s without `moonlightQuitTimedOut` and on the first attempt (no repeat, `close` fails). The signal that ended it
+          (`answered`: the host's answer in the log of `quit`, `windowGone`: the stream window disappeared, `rootExit`: the client ended by itself) is written, with its time, to `measurements.jsonl` and the note,
+          and the client logs created since the OK are kept in the evidence folder.
       M4  (ticket 10.6; needs no stream host: the stand-in `tools/sdl-app-standin`, built to `<evidence>\standin`, is the client; `moonlightExe` in `settings.json`, the host is
           `mediastation-standin.invalid`) Home, Zamknij: `moonlightQuit` then `processExited` in under 10 s, `stage: quit`; the stand-in recorded `quit <host>` and
           `quitReceived {ignored: false}` and no `close`; `muted: false` before `processExited`; no warn; no `sdl-app-standin` process left (the `quit` instance too, which the host kills);
@@ -53,7 +55,12 @@
           `moonlightAdoptionSkipped {pid: hidden, reason: noStreamWindow, trigger: probe}`. OK: one more `moonlightAdoptionSkipped {trigger: start}`, one `appLaunch` with a new `pid`, one
           `appWindowAttached {adopted: false}` of that `pid`, `foreground`; the stand-in logs two `stream` starts. Screenshot `m9-new-stream.png`.
       M10 (the real client and the real settings.json, after M1; not applicable, with the reason of M1, when the host does not answer) The M8 sequence with the real stream: A starts it, is killed,
-          B adopts it (`m10-adopted.png`), OK returns, Home, Zamknij is judged as in M1 (`stage` `quit` or `close`), and no Moonlight process is left.
+          B adopts it (`m10-adopted.png`), OK returns, Home, Zamknij is judged exactly as in M1 since ticket 10.13 (`stage: quit` under 29.9 s, no `moonlightQuitTimedOut`, the shell on top 2 s after Zamknij),
+          and no Moonlight process is left.
+      M11 (ticket 10.13; the stand-in in mode `linger`: after `quit` its window is destroyed and the process stays) Home, Zamknij: `processExited` less than 10 s after `moonlightQuit`, one `moonlightStreamWindowGone`,
+          `appStopped {graceful: false, stage: quit}`, no `moonlightQuitTimedOut`, no warn; the stand-in logged `quitReceived {ignored: false}` and `linger` and no `close`; nothing left.
+      M12 (ticket 10.13; the stand-in in mode `wait-quit`: the client ends only when `quit` has ended, and `quit` writes the host's answer to a log in %TEMP%) Home, Zamknij: `processExited` less than 10 s after `moonlightQuit`,
+          one `moonlightQuitAnswered`, `appStopped {graceful: true, stage: quit}`, no `moonlightQuitTimedOut`; the stand-in logged `quitLog`, `quitReceived`, `quitEnded` and no `close`; nothing left, and the log file is removed.
       After the run `settings.json` and `apps.json` are byte for byte what they were before it (SHA-256).
     Each phase starts its own MediaStation and checks its own log run: no warn/error but `appIconMissing` (and, in M2,
     the `commandFailed` with `errorCode` `windowNotFound`; in M3 the one with `clientNotFound`). Evidence (`measurements.jsonl`, screenshots) goes to `logs\moonlight-host-evidence-<ts>`.
@@ -344,9 +351,57 @@ function Get-StandInEventProblems {
             if ($received.Count -ne 0) { $problems += "stand-in quitReceived x$($received.Count), expected 0 (the failing quit sends no signal)" }
             if ($closes.Count -ne 1 -or $closes[0].ignored -ne $false) { $problems += "stand-in close x$($closes.Count), expected one {ignored: false}" }
         }
+        'linger' {
+            # Ticket 10.13: the window is destroyed on the signal and the process lives on (no WM_QUIT), so only the host's kill ends it.
+            $lingers = @($Events | Where-Object { $_.event -eq 'linger' })
+            if ($received.Count -ne 1 -or $received[0].ignored -ne $false) { $problems += "stand-in quitReceived x$($received.Count), expected one {ignored: false}" }
+            if ($lingers.Count -ne 1) { $problems += "stand-in linger x$($lingers.Count), expected 1" }
+            if ($closes.Count -ne 0) { $problems += "stand-in close x$($closes.Count), expected 0 (the client was not closed by WM_CLOSE: its window was already gone)" }
+        }
+        'wait-quit' {
+            # Ticket 10.13: `quit` wrote the answer log, and the client ended only after `quit` had ended (quitEnded).
+            $logs = @($Events | Where-Object { $_.event -eq 'quitLog' })
+            $ended = @($Events | Where-Object { $_.event -eq 'quitEnded' })
+            if ($logs.Count -ne 1) { $problems += "stand-in quitLog x$($logs.Count), expected 1" }
+            if ($received.Count -ne 1 -or $received[0].ignored -ne $false) { $problems += "stand-in quitReceived x$($received.Count), expected one {ignored: false}" }
+            if ($ended.Count -ne 1) { $problems += "stand-in quitEnded x$($ended.Count), expected 1" }
+            if ($closes.Count -ne 0) { $problems += "stand-in close x$($closes.Count), expected 0 (the client ended with quit, not on WM_CLOSE)" }
+        }
         default { $problems += "unknown stand-in scenario '$Scenario'" }
     }
     return $problems
+}
+
+# Ticket 10.13 (DW-309): the signal that ended a stop. Exactly one entry of the signal (`windowGone`: moonlightStreamWindowGone, `answered`: moonlightQuitAnswered) and the
+# `graceful` of appStopped as expected (a client that had to be killed after its window went is not graceful).
+function Get-QuitSignalProblems {
+    param([object[]]$Entries, [string]$AppId, [ValidateSet('windowGone', 'answered')][string]$Signal, [bool]$Graceful)
+    $problems = @()
+    $message = if ($Signal -eq 'windowGone') { 'moonlightStreamWindowGone' } else { 'moonlightQuitAnswered' }
+    $signals = @($Entries | Where-Object { $_.msg -eq $message -and $_.data.appId -eq $AppId })
+    $stopped = @($Entries | Where-Object { $_.msg -eq 'appStopped' -and $_.data.appId -eq $AppId })
+    if ($signals.Count -ne 1) { $problems += "$message x$($signals.Count), expected 1" }
+    elseif ($signals[0].level -ne 'info') { $problems += "$message level is '$($signals[0].level)', expected info" }
+    if ($stopped.Count -eq 1 -and [bool]$stopped[0].data.graceful -ne $Graceful) { $problems += "appStopped graceful is '$($stopped[0].data.graceful)', expected $Graceful" }
+    return $problems
+}
+
+# Ticket 10.13: what ended a stop, as text for the note and measurements.jsonl: `answered@<ms>`, `windowGone@<ms>` (both when both happened) or `rootExit` (neither: the client ended by itself).
+function Get-StopSignals {
+    param([object[]]$Entries, [string]$AppId)
+    $found = @()
+    foreach ($pair in @(@('moonlightQuitAnswered', 'answered'), @('moonlightStreamWindowGone', 'windowGone'))) {
+        $entry = @($Entries | Where-Object { $_.msg -eq $pair[0] -and $_.data.appId -eq $AppId }) | Select-Object -First 1
+        if ($null -ne $entry) { $found += ('{0}@{1}' -f $pair[1], $entry.data.afterMs) }
+    }
+    if ($found.Count -eq 0) { return @('rootExit') }
+    return $found
+}
+
+# Ticket 10.13: the client logs created from -SinceUtc on (minus one second), newest first.
+function Get-ClientLogsSince {
+    param([DateTime]$SinceUtc)
+    return @(Get-ChildItem -Path $env:TEMP -Filter 'Moonlight-*.log' -ErrorAction SilentlyContinue | Where-Object { $_.CreationTimeUtc -ge $SinceUtc.AddSeconds(-1) } | Sort-Object LastWriteTimeUtc -Descending)
 }
 
 # Ticket 10.6, M7: a client left behind by the observation (any pid of the tree that still exists) is the only thing the observation gates.
@@ -605,6 +660,30 @@ if ($SelfTest) {
     Expect 'stand-in: quit-fails with a signal' (@(Get-StandInEventProblems -Events @($standQuit, (V 'quitReceived' @{ ignored = $false }), (V 'close' @{ ignored = $false })) -Scenario 'quit-fails' -StreamHost 'h')) 'quitReceived x1'
     Expect 'stand-in: other host' (@(Get-StandInEventProblems -Events @((V 'quit' @{ args = @('quit', 'other') }), (V 'quitReceived' @{ ignored = $false })) -Scenario 'quit' -StreamHost 'h')) 'stand-in quit args'
     Expect 'stand-in: no quit instance' (@(Get-StandInEventProblems -Events @((V 'start')) -Scenario 'quit' -StreamHost 'h')) 'stand-in quit x0'
+    # Ticket 10.13: the new stand-in scenarios, the stop signal and its note.
+    $lingerEvents = @($standQuit, (V 'quitReceived' @{ ignored = $false }), (V 'linger' @{ pid = 9 }))
+    Expect 'stand-in: linger' (@(Get-StandInEventProblems -Events $lingerEvents -Scenario 'linger' -StreamHost 'h'))
+    Expect 'stand-in: linger without the linger event' (@(Get-StandInEventProblems -Events @($standQuit, (V 'quitReceived' @{ ignored = $false })) -Scenario 'linger' -StreamHost 'h')) 'linger x0'
+    Expect 'stand-in: linger closed by WM_CLOSE' (@(Get-StandInEventProblems -Events ($lingerEvents + @(V 'close' @{ ignored = $false })) -Scenario 'linger' -StreamHost 'h')) 'close x1'
+    Expect 'stand-in: linger without a signal' (@(Get-StandInEventProblems -Events @($standQuit, (V 'linger' @{ pid = 9 })) -Scenario 'linger' -StreamHost 'h')) 'quitReceived x0'
+    $waitEvents = @($standQuit, (V 'quitLog' @{ path = 'C:\t\Moonlight-1-standin.log' }), (V 'quitReceived' @{ ignored = $false }), (V 'quitEnded'))
+    Expect 'stand-in: wait-quit' (@(Get-StandInEventProblems -Events $waitEvents -Scenario 'wait-quit' -StreamHost 'h'))
+    Expect 'stand-in: wait-quit without quitEnded' (@(Get-StandInEventProblems -Events @($waitEvents | Where-Object { $_.event -ne 'quitEnded' }) -Scenario 'wait-quit' -StreamHost 'h')) 'quitEnded x0'
+    Expect 'stand-in: wait-quit without the log' (@(Get-StandInEventProblems -Events @($waitEvents | Where-Object { $_.event -ne 'quitLog' }) -Scenario 'wait-quit' -StreamHost 'h')) 'quitLog x0'
+    Expect 'stand-in: wait-quit closed by WM_CLOSE' (@(Get-StandInEventProblems -Events ($waitEvents + @(V 'close' @{ ignored = $false })) -Scenario 'wait-quit' -StreamHost 'h')) 'close x1'
+    $goneEntry = S 'moonlightStreamWindowGone' 101 @{ appId = 'x'; cmdId = 9; afterMs = 1100 }
+    $answeredEntry = S 'moonlightQuitAnswered' 101 @{ appId = 'x'; cmdId = 9; afterMs = 1000 }
+    function Stopped { param([bool]$Graceful) return S 'appStopped' 103 @{ appId = 'x'; cmdId = 9; graceful = $Graceful; stage = 'quit' } }
+    Expect 'signal: windowGone, not graceful' (@(Get-QuitSignalProblems -Entries @($goneEntry, (Stopped $false)) -AppId 'x' -Signal 'windowGone' -Graceful $false))
+    Expect 'signal: windowGone but graceful' (@(Get-QuitSignalProblems -Entries @($goneEntry, (Stopped $true)) -AppId 'x' -Signal 'windowGone' -Graceful $false)) 'graceful is'
+    Expect 'signal: windowGone missing' (@(Get-QuitSignalProblems -Entries @((Stopped $false)) -AppId 'x' -Signal 'windowGone' -Graceful $false)) 'moonlightStreamWindowGone x0'
+    Expect 'signal: windowGone twice' (@(Get-QuitSignalProblems -Entries @($goneEntry, $goneEntry, (Stopped $false)) -AppId 'x' -Signal 'windowGone' -Graceful $false)) 'x2'
+    Expect 'signal: answered, graceful' (@(Get-QuitSignalProblems -Entries @($answeredEntry, (Stopped $true)) -AppId 'x' -Signal 'answered' -Graceful $true))
+    Expect 'signal: answered of another app' (@(Get-QuitSignalProblems -Entries @((S 'moonlightQuitAnswered' 101 @{ appId = 'y'; afterMs = 1000 }), (Stopped $true)) -AppId 'x' -Signal 'answered' -Graceful $true)) 'moonlightQuitAnswered x0'
+    Expect 'signal: a warn level' (@(Get-QuitSignalProblems -Entries @((S 'moonlightQuitAnswered' 101 @{ appId = 'x'; afterMs = 1000 } 'warn'), (Stopped $true)) -AppId 'x' -Signal 'answered' -Graceful $true)) 'level is'
+    Expect 'stop signals: answered' (@(Get-StopSignals -Entries @($answeredEntry) -AppId 'x') -join ',') 'answered@1000'
+    Expect 'stop signals: both' (@(Get-StopSignals -Entries @($goneEntry, $answeredEntry) -AppId 'x') -join ',') 'answered@1000,windowGone@1100'
+    Expect 'stop signals: root exit' (@(Get-StopSignals -Entries @((Stopped $true)) -AppId 'x') -join ',') 'rootExit'
     Expect 'quit cleanup: nothing left' (@(Get-QuitCleanupProblems -LeftPids @()))
     Expect 'quit cleanup: a pid left' (@(Get-QuitCleanupProblems -LeftPids @(4242))) '4242'
     Expect 'leftover: none' (@(Get-LeftoverClientProblems -Phase 'M4' -Names @()))
@@ -885,7 +964,7 @@ function Use-Client {
 
 # One stop on the stand-in: Home, then Zamknij from the AppMenu; the verdicts are the AC of the scenario. Returns the entries since the OK on Zamknij.
 function Invoke-StandInScenario {
-    param([string]$Phase, [string]$Mode, [string[]]$Stages, [double]$MinSeconds, [double]$MaxSeconds, [int]$TimedOut, [string]$Scenario, [int]$ExitCode = 0, [double]$NotRunningLagSeconds = 1)
+    param([string]$Phase, [string]$Mode, [string[]]$Stages, [double]$MinSeconds, [double]$MaxSeconds, [int]$TimedOut, [string]$Scenario, [int]$ExitCode = 0, [double]$NotRunningLagSeconds = 1, [string]$Signal = '', [bool]$Graceful = $true)
     $appId = 'moonlight-standin'
     $clientPids = New-Object System.Collections.Generic.List[int]
     try {
@@ -921,6 +1000,7 @@ function Invoke-StandInScenario {
         Add-Problems (Get-QuitStopProblems -Entries $entries -AppId $appId -StreamHost $StandInHost -RootPid $rootPid -Stages $Stages -MinSeconds $MinSeconds -MaxSeconds $MaxSeconds -TimedOut $TimedOut -NotRunningLagSeconds $NotRunningLagSeconds)
         Add-Problems (Get-LeftoverClientProblems -Phase $Phase -Names @(Get-ClientProcessNames))
         Add-Problems (Get-StandInEventProblems -Events (Read-StandInEvents -Path $script:StandInEvents) -Scenario $Scenario -StreamHost $StandInHost)
+        if ($Signal.Length -gt 0) { Add-Problems (Get-QuitSignalProblems -Entries $entries -AppId $appId -Signal $Signal -Graceful $Graceful) }
         if ($Scenario -eq 'quit-fails') { Add-Problems (Get-QuitFailedWarnProblems -Entries $entries -ExitCode $ExitCode) }
         else { Add-Problems (Get-UnexpectedLogProblems -Entries @(Get-RunEntries -ProcessId $script:app.Id) -Allowed @('appIconMissing')) }
         $exitedAt = @($entries | Where-Object { $_.msg -eq 'processExited' })
@@ -942,7 +1022,14 @@ function Invoke-StandInScenario {
         Stop-MediaStation -App $script:app
         $script:app = $null
         Stop-RunClients -Pids $clientPids
+        Remove-StandInQuitLogs
     }
+}
+
+# Ticket 10.13 (M12): the stand-in `quit` writes `Moonlight-<unix s>-standin.log` to %TEMP%; the product's start diagnostics read the newest client log there, so the check removes them.
+# Only the stand-in writes a log with this name, so every one in %TEMP% is the check's own, whether its `quitLog` event was written or not.
+function Remove-StandInQuitLogs {
+    foreach ($file in @(Get-ChildItem -Path $env:TEMP -Filter 'Moonlight-*-standin.log' -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue }
 }
 
 # Only pids this scenario saw in its own log (appLaunch root, quit instance) are stopped, and only while they are still a client of the run.
@@ -1212,16 +1299,22 @@ function Invoke-RealAdoption {
         Stop-InstanceByKill -Phase $phase -Client $client
         Start-AdoptingInstance -Phase $phase -Instance 'B' -AppId $appId -Client $client -Shot 'm10-adopted'
         Confirm-ReturnToAdopted -Phase $phase -Instance 'B' -AppId $appId -Client $client
+        $m10StartedUtc = [DateTime]::UtcNow
         $entries = Close-AdoptedTile -Phase $phase -AppId $appId -WaitSeconds 45
         $gone = Wait-For -Seconds 15 -Condition { (Get-MoonlightCount) -eq 0 }
         $stopStage = [string](@($entries | Where-Object { $_.msg -eq 'appStopped' } | ForEach-Object { $_.data.stage }) | Select-Object -First 1)
-        $closedByClose = ($stopStage -eq 'close')
-        Add-Problems (Get-QuitStopProblems -Entries $entries -AppId $appId -StreamHost $MoonlightHost -RootPid $client.RootPid -Stages @('quit', 'close') -MinSeconds 0 `
-                -MaxSeconds $(if ($closedByClose) { 36 } else { 29.9 }) -TimedOut $(if ($closedByClose) { 1 } else { 0 }))
+        # Ticket 10.13: judged exactly as M1 (no `close`, under 29.9 s, no moonlightQuitTimedOut) and the shell is on top 2 s after Zamknij (DW-307).
+        Add-Problems (Get-QuitStopProblems -Entries $entries -AppId $appId -StreamHost $MoonlightHost -RootPid $client.RootPid -Stages @('quit') -MinSeconds 0 -MaxSeconds 29.9 -TimedOut 0)
         Add-Problems (Get-CloseProblems -Entries $entries -AppId $appId)
         if (-not $gone) { Problem 'M10: a Moonlight process is left after Zamknij' }
+        Start-Sleep -Seconds 2
+        $shellFront = (Get-Foreground).pid -eq $script:app.Id
+        if (-not $shellFront) { Problem ("M10: the shell is not the foreground 2 s after Zamknij ({0})" -f ((Get-Foreground) | ConvertTo-Json -Compress)) }
+        $signals = @(Get-StopSignals -Entries $entries -AppId $appId)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'm10-stop'; stopStage = $stopStage; stopSignals = $signals; shellForeground = $shellFront })
+        foreach ($log in @(Get-ClientLogsSince -SinceUtc $m10StartedUtc)) { Copy-Item -LiteralPath $log.FullName -Destination (Join-Path $evidenceDir ('m10-client-' + $log.Name)) -Force -ErrorAction SilentlyContinue }
         Add-InstanceLogProblems -Instance $script:app
-        Note "M10: Moonlight gone $gone, stage [$stopStage]"
+        Note "M10: Moonlight gone $gone, shell foreground $shellFront, stage [$stopStage], stop signal [$($signals -join ', ')]"
     }
     catch { $problems.Add('M10 aborted: ' + $_.Exception.Message) }
     finally {
@@ -1313,10 +1406,8 @@ try {
 
     # M1: the stream starts borderless with the SDL window attached; Zamknij closes it. An abort of M1 is a problem of its own and does not skip M2.
     if ($m1Reason.Length -eq 0) {
-     # A run that closes by `stage: close` (the client's "connection terminated" window, spike S11) is recorded with the client log and a screenshot and
-     # repeated once; a second one fails.
-     for ($attempt = 1; $attempt -le 2; $attempt++) {
-      $closeStage = ''
+     # Ticket 10.13 (DW-309): one attempt. The stop is `stage: quit` in under 29.9 s; a `close` (the 30 s limit of an old client behavior) fails and is not repeated.
+     for ($attempt = 1; $attempt -le 1; $attempt++) {
       try {
         $AppId = 'moonlight-host'
         Note "=== M1 (attempt $attempt). OK on the tile ==="
@@ -1328,6 +1419,7 @@ try {
         if ($beforeAttached -ne 0) { Problem "M1: appWindowAttached x$beforeAttached before OK" }
         if ((Get-MoonlightCount) -ne 0) { Problem 'M1: a Moonlight process runs before OK' }
 
+        $m1StartedUtc = [DateTime]::UtcNow
         $mark = Get-Mark -App $app
         Send-ShellKey -App $app -Vk 0x0D -Name 'OK (start the stream)'
         if (-not (Wait-For -Seconds 45 -Condition { @(Get-Since -App $app -Mark $mark -Msg 'appWindowAttached').Count -ge 1 })) { throw 'M1: no appWindowAttached within 45s (the stream window never appeared).' }
@@ -1368,27 +1460,20 @@ try {
         $modeAfter = Get-MonitorMode
         $closeEntries = @(Get-Since -App $app -Mark $mark)
         Add-Problems (Get-CloseProblems -Entries $closeEntries -AppId $AppId)
-        # The stop is `quit` with a limit of 30 s: processExited comes less than 30 s after it, unless the client ignored it (stage close, once).
+        # The stop is `quit` on a signal (ticket 10.13): processExited comes less than 29.9 s after it, with no moonlightQuitTimedOut, on the first attempt.
         $stopStage = [string](@($closeEntries | Where-Object { $_.msg -eq 'appStopped' } | ForEach-Object { $_.data.stage }) | Select-Object -First 1)
-        $closedByClose = ($stopStage -eq 'close' -and $attempt -eq 1)
-        if ($closedByClose) { $closeStage = 'close' }
-        $stages = if ($attempt -eq 1) { @('quit', 'close') } else { @('quit') }
-        Add-Problems (Get-QuitStopProblems -Entries $closeEntries -AppId $AppId -StreamHost $MoonlightHost -RootPid $rootPid -Stages $stages -MinSeconds 0 `
-                -MaxSeconds $(if ($closedByClose) { 36 } else { 29.9 }) -TimedOut $(if ($closedByClose) { 1 } else { 0 }))
+        Add-Problems (Get-QuitStopProblems -Entries $closeEntries -AppId $AppId -StreamHost $MoonlightHost -RootPid $rootPid -Stages @('quit') -MinSeconds 0 -MaxSeconds 29.9 -TimedOut 0)
         if (-not $gone) { Problem 'M1: a Moonlight process is left after Zamknij' }
         if (-not $windowGone) { Problem 'M1: the stream window still exists after Zamknij' }
         Add-Problems (Get-ModeProblems -Before $modeBefore -After $modeAfter -When 'after Zamknij')
         Start-Sleep -Seconds 2
         $shellFront = (Get-Foreground).pid -eq $app.Id
         if (-not $shellFront) { Problem ("M1: the shell is not the foreground 2 s after Zamknij ({0})" -f ((Get-Foreground) | ConvertTo-Json -Compress)) }
-        Note "M1: Moonlight gone $gone, window gone $windowGone, shell foreground $shellFront, stage [$stopStage], monitor mode after [$modeAfter]"
-        [void](Save-Evidence -Stage 'm1-closed' -Extra @{ moonlightGone = $gone; windowGone = $windowGone; shellForeground = $shellFront; stage = $stopStage; modeAfter = $modeAfter })
-        if ($closedByClose) {
-            [void](Save-Evidence -Stage 'm1-stage-close' -Extra @{ attempt = $attempt })
-            $clientLog = Get-ChildItem -Path $env:TEMP -Filter 'Moonlight-*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
-            if ($null -ne $clientLog) { Copy-Item -LiteralPath $clientLog.FullName -Destination (Join-Path $evidenceDir 'm1-stage-close-client.log') -Force }
-            Note 'M1: the stop ended by stage close (the client ignored quit); the client log and a screenshot are kept, and M1 runs once more'
-        }
+        $signals = @(Get-StopSignals -Entries $closeEntries -AppId $AppId)
+        Note "M1: Moonlight gone $gone, window gone $windowGone, shell foreground $shellFront, stage [$stopStage], stop signal [$($signals -join ', ')], monitor mode after [$modeAfter]"
+        [void](Save-Evidence -Stage 'm1-closed' -Extra @{ moonlightGone = $gone; windowGone = $windowGone; shellForeground = $shellFront; stage = $stopStage; stopSignals = $signals; modeAfter = $modeAfter })
+        # The client logs of the run (the `stream` and the `quit` of Zamknij) go to the evidence every time, so the next diagnosis does not depend on a failure.
+        foreach ($log in @(Get-ClientLogsSince -SinceUtc $m1StartedUtc)) { Copy-Item -LiteralPath $log.FullName -Destination (Join-Path $evidenceDir ('m1-client-' + $log.Name)) -Force -ErrorAction SilentlyContinue }
 
         $all = @(Get-RunEntries -ProcessId $app.Id)
         Add-Problems (Get-HostLogProblems -Entries $all)
@@ -1402,7 +1487,6 @@ try {
         $app = $null
         Close-LeftoverMoonlight
       }
-      if ($closeStage -ne 'close') { break }
      }
     }
 
@@ -1481,6 +1565,9 @@ try {
         [void](Invoke-StandInScenario -Phase 'M4' -Mode '' -Scenario 'quit' -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)
         [void](Invoke-StandInScenario -Phase 'M5' -Mode 'ignore-close' -Scenario 'ignore-close' -Stages @('kill') -MinSeconds 30 -MaxSeconds 37 -TimedOut 1)
         [void](Invoke-StandInScenario -Phase 'M6' -Mode 'quit-fails' -Scenario 'quit-fails' -Stages @('close') -MinSeconds 30 -MaxSeconds 32 -TimedOut 1 -ExitCode 3)
+        # M11-M12 (ticket 10.13, DW-309): the two ways the real client behaves after the host answered `quit`; the stop ends on a signal, long before the 30 s limit.
+        [void](Invoke-StandInScenario -Phase 'M11' -Mode 'linger' -Scenario 'linger' -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0 -NotRunningLagSeconds 1 -Signal 'windowGone' -Graceful $false)
+        [void](Invoke-StandInScenario -Phase 'M12' -Mode 'wait-quit' -Scenario 'wait-quit' -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0 -NotRunningLagSeconds 1 -Signal 'answered' -Graceful $true)
         # M8-M9 (ticket 10.7): a client that outlives MediaStation is adopted by the next instance; one without a stream window is left alone.
         Invoke-StandInAdoption
         Invoke-StandInHiddenWindow
@@ -1516,9 +1603,9 @@ if ($problems.Count -gt 0) {
 }
 
 if ($m1Reason.Length -gt 0) {
-    Write-Host "PASS (M1 not applicable: $m1Reason): M2 a tile of a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, no window and no Moonlight process, and Zamknij left Failed in seconds. M4-M6 on the stand-in: Zamknij ran quit with the 30 s limit (M4 quit ended the client at once, M5 a client that ignores quit and WM_CLOSE was killed after the limit, M6 a quit that fails warned once and WM_CLOSE closed the client after the limit); M7 observed the real quit. M8-M9 on the stand-in: a stream that outlived a killed or closed MediaStation was adopted (adopted, background, muted, window minimized, no second start), OK returned to the same window, Zamknij ended it through quit, and a client with a hidden window was left alone until OK started a new stream. M10 not applicable (the real client was not exercised)." -ForegroundColor Green
+    Write-Host "PASS (M1 not applicable: $m1Reason): M2 a tile of a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, no window and no Moonlight process, and Zamknij left Failed in seconds. M4-M6 on the stand-in: Zamknij ran quit with the 30 s limit (M4 quit ended the client at once, M5 a client that ignores quit and WM_CLOSE was killed after the limit, M6 a quit that fails warned once and WM_CLOSE closed the client after the limit); M11-M12 on the stand-in: a client whose window went and stayed alive was killed after the settle time at the quit stage (M11), and a client that waits for the end of quit ended when quit was killed on the answer of the host (M12), both in under 10 s; M7 observed the real quit. M8-M9 on the stand-in: a stream that outlived a killed or closed MediaStation was adopted (adopted, background, muted, window minimized, no second start), OK returned to the same window, Zamknij ended it through quit, and a client with a hidden window was left alone until OK started a new stream. M10 not applicable (the real client was not exercised)." -ForegroundColor Green
 }
 else {
-    Write-Host 'PASS: M1 OK on a moonlight tile started the stream borderless through MoonlightHost (one appLaunch with the CLI arguments, one appWindowAttached of the SDL_app window with the launch pid, foreground, no caption, the monitor mode unchanged) and Zamknij closed it through quit in under 30 s with one processExited and the tree unmuted first; M2 a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, and Zamknij left Failed in seconds. M4-M6 on the stand-in: Zamknij ran quit with the 30 s limit (M4 quit ended the client at once, M5 a client that ignores quit and WM_CLOSE was killed after the limit, M6 a quit that fails warned once and WM_CLOSE closed the client after the limit); M7 observed the real quit. M8-M10: a stream that outlived a killed or closed MediaStation was adopted (adopted, background, muted, window minimized, no second start), OK returned to the same window, Zamknij ended it through quit, and a client with a hidden window was left alone until OK started a new stream (the real client in M10).' -ForegroundColor Green
+    Write-Host 'PASS: M1 OK on a moonlight tile started the stream borderless through MoonlightHost (one appLaunch with the CLI arguments, one appWindowAttached of the SDL_app window with the launch pid, foreground, no caption, the monitor mode unchanged) and Zamknij closed it through quit, at the quit stage and in under 30 s with one processExited and the tree unmuted first, with the shell on top 2 s later; M2 a host that does not exist and M3 a client that does not exist each ended in starting>failed before the Starting deadline with one warn commandFailed, and Zamknij left Failed in seconds. M4-M6 on the stand-in: Zamknij ran quit with the 30 s limit (M4 quit ended the client at once, M5 a client that ignores quit and WM_CLOSE was killed after the limit, M6 a quit that fails warned once and WM_CLOSE closed the client after the limit); M11-M12 on the stand-in: a client whose window went and stayed alive was killed after the settle time at the quit stage (M11), and a client that waits for the end of quit ended when quit was killed on the answer of the host (M12), both in under 10 s; M7 observed the real quit. M8-M10: a stream that outlived a killed or closed MediaStation was adopted (adopted, background, muted, window minimized, no second start), OK returned to the same window, Zamknij ended it through quit (in M10 as strictly as in M1: quit stage, under 29.9 s, the shell on top), and a client with a hidden window was left alone until OK started a new stream (the real client in M10).' -ForegroundColor Green
 }
 exit 0
