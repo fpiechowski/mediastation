@@ -3,7 +3,7 @@ title: 'Odporność shella pod --supervise: ShellOutbox po zablokowanej nawigacj
 type: 'bugfix'
 ticket: 4
 created: '2026-11-25'
-status: 'in-progress'
+status: 'built'
 baseline_revision: 'c459a973c1d52ab06868bfa9f78fb88f6acf3820'
 route: 'full'
 route_source: 'pinned'
@@ -146,6 +146,16 @@ Zmieniono (kontrole): `tools/MediaStation.Checks.psm1` (`Test-FailedStateEntry`,
 
 Zdarzenia: pierwsze uruchomienie `dotnet test` miało 4 testy czerwone z powodu `info` -> `warn` dla `Failed` (`MoonlightFailedStartLoopTests`, `OrchestratorLoopTests`); poprawione zgodnie z AD-14 (zmiana oczekiwana przez plan). Na żywo kodu nie uruchamiano (etap E2E osobno): bieg R, A i L oraz zachowanie 404 pod wirtualnym hostem czekają na E2E.
 
+### Etap dev, próba 2 (2026-11-25 (auto), ran on UM760: MEDIASTATION, F7BSI, EliteMini Series)
+
+Powód: E2E próby 1 (HEAD b9c3321) dało `fail`, w każdym biegu z dzieckiem brak `snapshotPublished`. Diagnoza z logów dziecka (`supervise-evidence-20261125124026\check-data-logs`), nie ze zgadywania:
+- Przyczyna 1 (regresja 11.4 w `ShellBridge`): `snapshotPublished` jest logowany tylko po udanej wysyłce przez `Flush`, a pierwsza publikacja Orchestratora przychodzi przed `Attach` (brak widoku, nic nie wysłano, nic nie zalogowano). Pierwszy snapshot dostawał potem strona na `ready` (wpis `shellReady {rev: 1}`), który nie jest wpisem `snapshotPublished`. Na starej wersji (c459a97) `Flush` logował `snapshotPublished` także bez widoku, więc było to zawsze pierwsze zdarzenie ekranu głównego, na które czekają kontrole (`Get-ChildEntries ... snapshotPublished`, kilkanaście `tools/check-*.ps1`). `check-install` bieg A przechodził, bo tam publikacja wypadła po `Attach` (wyścig). Poprawka: snapshot odesłany na `ready` jest też logowany jako `snapshotPublished` (`LogSnapshotPublished`, te same pola), po udanej wysyłce; bez widoku albo przy wyjątku wysyłki nadal nic. Znaczenie wpisu zostaje: snapshot, który doszedł do widoku.
+- Przyczyna 2 (błąd kontroli, 11.2 i 11.4): `FindWindowExW(..., $title = $null)` z PowerShella przekazuje `""`, więc pasują tylko okna o PUSTYM tytule. Bieg A2 nigdy nie znajdował okna drugiego stand-inu (`SDL_app stand-in`), a `Get-DialogOwnerPids` (kontrola „bez okna dialogowego” w biegach W i L) nie widziała żadnego okna z tytułem, czyli sprawdzała próżno. Poprawka: `[NullString]::Value`; obie funkcje przeniesione przed `Invoke-SelfTest` (selftest je woła); 4 nowe przypadki selftestu na prawdziwym oknie z tytułem (`Static`), więc ta klasa błędu jest łapana bez maszyny.
+- Krok 10 „run A: 1 warn … expected 2” był skutkiem przyczyny 2 (A2 nie zaszło), nie osobnym błędem; po poprawce `10 warnings: pass`.
+- Test, który by to złapał: `ShellBridgeTests.A_publication_before_attach_sends_nothing_and_ready_after_attach_returns_the_latest_snapshot` (teraz wymaga jednego `snapshotPublished` o `rev` snapshotu wysłanego na `ready`) oraz asercje wokół (`shellReady` po nieudanej wysyłce: brak także `snapshotPublished`; po `ready` liczone przyrostowo).
+
+Decyzja (2026-11-25 (auto)): nie ponawiałem pełnego przeglądu (4 soczewki), bo zmiana próby 2 to 15 linii w moście (wpis logu już istniejący, wołany z drugiego miejsca) i poprawka dwóch wywołań w kontroli; werdykty z `## Review Triage Log` zostają. `followup_review_recommended` zostaje `false` (flaga pochodzi tylko z liczby spatchowanych znalezisk przeglądu).
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -250,6 +260,12 @@ Weryfikacja (ran on UM760, po patchach, z katalogu repo):
 Ryzyka resztkowe: (1) zachowanie `NavigationCompleted` dla brakującego `index.html` pod wirtualnym hostem (404 z `IsSuccess = true` albo `IsSuccess = false`) ustali dopiero bieg L; kod obsługuje oba; (2) czy `Shutdown(11)` kończy proces, gdy WebView2 już padł (R3), pokaże bieg R; (3) odrzucone niskie znaleziska powyżej; (4) nazwy rodzajów `CoreWebView2ProcessFailedKind` sprawdza tylko bieg na żywo.
 
 Dla zbiorczego odbioru: plan odbioru po inicjatywie (nie istnieje jeszcze) musi sam dopuszczać `appStateChanged` z `data.to` = `failed` na `warn` (AD-14); przebiegi na żywo `check-moonlight-host.ps1` (M2, M3) i `check-browserhost-*` (przepisują `config\apps.json` użytkownika) idą do odbioru użytkownika.
+
+### Etap dev, próba 2 (`bmad-build-auto`, 2026-11-25 (auto), ran on UM760)
+
+Status: built. Commit poprawki `24c1d56a3e6cbac1183863f389bb512278e5f7ef` (gałąź `ticket/11.4-odpornosc-shella-pod-supervise-shelloutbox-po`), diagnoza i dwie przyczyny w Implementation Notes (próba 2). Weryfikacja po poprawce (z katalogu repo): `dotnet test MediaStation.slnx` 4529 testów, 0 czerwonych, 1 pominięty; `-SelfTest` w Windows PowerShell 5.1 i pwsh 7, exit 0 (`check-supervise.ps1` 116 przypadków z nowymi 4 na prawdziwym oknie, `check-moonlight-host.ps1`, `check-browserhost-e2e.ps1`, `check-install.ps1`); `check-checks-module.ps1` i `check-run-entries.ps1` w obu edycjach exit 0; `git diff --stat c459a97 -- web/ src/MediaStation.Core/Contracts` puste. Na żywo (tania kontrola z briefu, bez `-Netflix`; reszta reguł bezpieczeństwa jak w 11.2): `tools/check-supervise.ps1` pierwszy bieg po poprawce mostu: K, W, U, I, R, L, 12 `pass`, A `fail` (A2: brak okna stand-inu: przyczyna 2); po poprawce kontroli `VERDICT PASS` (exit 0), kroki 0-12: K, W, U, I, R (renderer: `Reload` i `shellReady`, drugi w 60 s: kod 11 i restart, przeglądarka WebView2: kod 11 i restart), A (`Foreground` i `Background`), L, 10 ostrzeżenia, 11 `notApplicable` (bez `-Netflix`); `tools/check-install.ps1` `VERDICT PASS` (exit 0, krok 6 `pass`). Pełne E2E (z `-Netflix`) biegnie w osobnym etapie.
+
+Stan pozostały: `check-supervise.ps1 -Netflix` (krok 11) nie był uruchamiany w tym etapie; zbiorczy odbiór po inicjatywie jak dotąd (przebiegi `check-moonlight-host` M2/M3 i `check-browserhost-*`).
 
 ## E2E checks
 
