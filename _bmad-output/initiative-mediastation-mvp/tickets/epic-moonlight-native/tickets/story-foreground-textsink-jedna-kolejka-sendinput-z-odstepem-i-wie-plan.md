@@ -293,3 +293,22 @@ Fail `check-osk-netflix.ps1 -Target foreground`, krok F1:
 - Domniemana przyczyna (domysł): F1 czyta tytuł (`Get-WindowTitleText`) zaraz po `appWindowAttached`, zanim Notatnik (WinUI) ustawi tytuł z nazwą pliku, i nie czeka na niego; wymaga krótkiego ponawiania odczytu do nazwy pliku. Nie wynika ze zmiany w `src/` (kolejka, sink, port).
 
 E2E verdict: fail
+
+### Attempt 3
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), HEAD `465aa3040718de2ad3c71a1928bf1d45ac935e43`, 2026-11-26 ok. 01:10-01:20 (+01:00). Sesja `console` Active. Wyjścia: `%TEMP%\e2e109c\` (`burst-1..20.txt`, `group-1..3.txt`, `publish.txt`, `tracer.txt`, `osk-fg.txt`); dowody żywej kontroli: `%LOCALAPPDATA%\MediaStation\logs\osk-foreground-evidence-20261125-001928` (f1-foreground.png, f2-osk-open.png, f3-typed.png, f4-foreign.png, measurements.jsonl).
+
+Foreground: `GetForegroundWindow()` sprawdzone przed każdym przebiegiem; za każdym razem okno Nimbalyst (0x2702FA), ani razu 0, więc `SetForegroundWindow` nie było potrzebne (0 razy); nowy wpis DW nie powstał.
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Seria klawiszy na Notatniku, 20 z rzędu | `dotnet test tests/MediaStation.App.Tests --no-build --filter "FullyQualifiedName~ForegroundTextSinkNotepadTests.A_burst_of_keys_queued_without_waiting_reaches_a_real_notepad_in_order"` w pętli | pass: 20/20, każdy 1 test, 1 powodzenie, 0 porażek, 0 pominiętych, exit 0 (ok. 5,2-5,5 s) | `burst-1..20.txt` |
+| Grupa `ForegroundTextSinkNotepadTests` 3 razy | `... --filter "FullyQualifiedName~ForegroundTextSinkNotepadTests"` | pass: 3/3, każdy 24 powodzeń, 0 porażek, 1 pominięty (`Dw301_burst_measurement_opt_in`), exit 0 | `group-1..3.txt` |
+| `dotnet publish` | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass: exit 0 | `publish.txt` |
+| `tools/check-native-tracer.ps1` | pełny przebieg | pass: exit 0, N1-N4 (Zamknij: `appStopped graceful True`, Notatnik zniknął) | `tracer.txt` |
+| `tools/check-osk-netflix.ps1 -Target foreground` | jeden przebieg | pass: exit 0, `VERDICT PASS`; F1 pass (tytuł `mediastation-osk-foreground-<id>.txt — Notatnik`, 0,6 s po OK; poprawka `Wait-WindowTitle` działa), F2 pass (OSK otwarta, `oskPanelShown foreground`), F3 pass (znacznik, wariant `ą`-long i „Usuń”: dokument zgodny po każdym kroku, `foregroundTextSent` x6 z 6, `textInsertDropped` x0), F4 pass (długość tekstu obcego okna 0, `foregroundMismatch` x1, `foregroundTextSent` x0 w oknie obcym), F5 not-applicable (powód systemowy: po zamknięciu OSK i Ctrl+Shift+S klawiatura nie otworzyła się nad drugim oknem Notatnika w 5 s, `oskOpened` nie wystąpiło, krok niezmierzony; dialog „Zapisz jako” bez znaku nie został więc sprawdzony na żywo), F6 pass (plik zawiera dokument, Zamknij z AppMenu: `notRunning`, okno i Notatnik zniknęły, bez `taskkill`). Na końcu: `oskWindowActivated` x0, `inputInjectionShutdownTimedOut` x0, `oskTextDropped` x0 (`targetChanged` x0). Po przebiegu brak procesu `notepad`. Zrzuty f3 i f4 obejrzane: f3 pokazuje znacznik w dokumencie Notatnika i panel, f4 puste okno obce nad Notatnikiem przy otwartej OSK. | `osk-fg.txt`, foldery dowodów j.w. |
+| Gałąź `targetChanged` na żywo | z założenia nie występuje na żywo | not-applicable: pokryta testami jednostkowymi (`WindowOskPortTests`) | plan, Dev 10.9 |
+
+Uwagi: (1) F5 jest not-applicable z powodem systemowym, zgodnie z kryterium 5 planu; gałąź „inne okno tej samej aplikacji” (`foregroundMismatch` przy dialogu „Zapisz jako”) jest pokryta testem jednostkowym i F4 (bramka `GA_ROOT` ta sama), ale żywo nie została zmierzona; dla porządku: to wymaga decyzji Ticket leada, czy dopisać follow-up. (2) Zrzut f3 pokazuje znacznik w oknie Notatnika (to dokument kontroli, nie log ani plik dowodu tekstowy; sprawdzenie „brak znacznika w logu i dowodach” w kontroli dotyczy logów i JSONL). (3) Odroczone ryzyko „kontrola kończy się po F3 i zostawia Notatnik”: nie wystąpiło, bo przebieg doszedł do F6; wciąż niezweryfikowane.
+
+E2E verdict: pass
