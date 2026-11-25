@@ -53,6 +53,8 @@
         installation under -ProgramFiles for no settings.json, an unreadable one, no field, `null` and a blank value.
       - Get-RunEntriesSince, Get-WindowTitleText and Get-NotepadProcessCount (ticket 10.9, moved from check-native-tracer.ps1): the entries after a mark and of one message, ''
         for the title of no window, and a Notepad count that is a number.
+      - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
+        first returns the bare 'Notepad'), the last title when it never does, and '' for no window.
       - Stop-Profile: a dead root pid does not throw, a live root is gone when it returns, no callback throws.
 
     Exit code 0 only when every case passes, else 1.
@@ -67,7 +69,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince')
 $failures = 0
 
 function Report {
@@ -731,6 +733,12 @@ try {
     $noShellApp = [pscustomobject]@{ Id = 9999; MainWindowHandle = [IntPtr]88 }
     Report -Name 'managed-shell-handle' -Ok ((Get-ManagedShellHandle -App $shellApp) -eq [IntPtr]1234) -Detail 'the managedShell entry did not win'
     Report -Name 'managed-shell-handle-fallback' -Ok ((Get-ManagedShellHandle -App $noShellApp) -eq [IntPtr]88) -Detail 'no managedShell entry did not fall back to the main window'
+    $script:titleReads = 0
+    $lateTitle = Wait-WindowTitle -Handle ([IntPtr]1) -Contains 'check-file' -Seconds 5 -TitleReader { $script:titleReads++; if ($script:titleReads -lt 4) { 'Notepad' } else { 'check-file.txt - Notepad' } }
+    Report -Name 'wait-window-title-late' -Ok ($lateTitle -ceq 'check-file.txt - Notepad' -and $script:titleReads -eq 4) -Detail "title '$lateTitle' after $($script:titleReads) reads"
+    $neverTitle = Wait-WindowTitle -Handle ([IntPtr]1) -Contains 'check-file' -Seconds 0.3 -TitleReader { 'Notepad' }
+    Report -Name 'wait-window-title-never' -Ok ($neverTitle -ceq 'Notepad') -Detail "title '$neverTitle'"
+    Report -Name 'wait-window-title-no-window' -Ok ((Wait-WindowTitle -Handle ([IntPtr]::Zero) -Contains 'x' -Seconds 0.3) -ceq '') -Detail 'a zero handle has a title'
     Report -Name 'notepad-process-count' -Ok ((Get-NotepadProcessCount) -is [int]) -Detail 'not an int'
     # --- Stop-Profile. ---
 

@@ -3,7 +3,7 @@ title: 'Foreground TextSink: jedna kolejka SendInput z odstępem i wiedzą o zmi
 type: 'feature'
 ticket: '9'
 created: '2026-11-25'
-status: 'in-progress'
+status: 'built'
 baseline_revision: 'a1d44ca351352a3755caffbfae44815b23c5cc47'
 route: 'full'
 route_source: 'pinned'
@@ -197,6 +197,16 @@ Status: built.
 - Follow-up review recommended: `true`. Powód: pięć wpisów medium załatanych po przeglądzie, w tym cały scenariusz `foreground.ps1` (okno obce znajdowane po tytule, werdykt exit 2, odczyt długości), którego nie dało się uruchomić w tym etapie (żywa kontrola należy do E2E); patched: high 0, medium 5 (po grupowaniu), low 8.
 - Verification: `dotnet build MediaStation.slnx` 0 błędów, 0 ostrzeżeń; `dotnet test` całe rozwiązanie 4185 testów (4184 przeszło, 1 pominięty `Dw301_burst_measurement_opt_in`), po poprawkach z przeglądu ponownie; filtr Core.Tests z planu 162 testy zielone; `check-checks-module.ps1` i `check-run-entries.ps1` w Windows PowerShell 5.1 i `pwsh` exit 0; parsowanie zmienionych `tools/*.ps1`/`.psm1` 0 błędów w obu edycjach; `-Target foreground -MediaStation C:\nope.exe` kończy się `VERDICT not applicable`, exit 2 (kompilacja `Add-Type` przeszła); `git diff a1d44ca351352a3755caffbfae44815b23c5cc47 --stat -- src/MediaStation.Core/Ports/ web/` puste.
 - Residual risks: żywa kontrola `-Target foreground` (F1-F6), 20 przebiegów testu serii na Notatniku i `check-native-tracer.ps1` (zmieniony przy przenosinach helperów) nie biegły w tym etapie; F5 zależy od tego, czy hook produktu przepuści Ctrl+Shift+S (inaczej krok not applicable z powodem); gałąź `targetChanged` nie występuje na żywo, tylko w testach jednostkowych; `tools/pause-measure.ps1` nie parsuje się w Windows PowerShell 5.1 (stan sprzed zmiany).
+
+### Dev 10.9 #2 (bmad-build-auto, full), 2026-11-25 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+
+Fix of the E2E attempt 2 fail (F1 of `tools/check-osk-netflix.ps1 -Target foreground`); no `src/` change (the failure was a race in the check, not a defect of the queue, sink or port).
+
+- Cause: F1 read the window title once, right after `appWindowAttached` (about 0.47 s after OK), before the packaged Notepad put the file name in it (it shows a bare `Notatnik` first); the tracer read it later (about 0.6 s) and got the full title.
+- Fix: new helper `Wait-WindowTitle` in `tools/MediaStation.Checks.psm1` (polls the title through `Wait-For` until it contains the text, returns the last title read, so the failure names it); F1 in `tools/check-osk-netflix/foreground.ps1` waits up to 8 s and fails only after that with "... does not name the file of the check (<stem>) within 8 s, so no key is sent". The helper is a new moved name (exported, listed in `$moved` of `check-checks-module.ps1`), with three self-test cases (title appears after three reads of the bare title, never appears, no window).
+- F2-F6 read again for the same kind of race: every later title read (`Get-FgDocument`, `Assert-FgOwnDocument`) happens after F1 has seen the file name in the title of the same window, and F4 and F5 already wait for their windows (`Wait-For` 20 s and 8 s). Nothing else changed.
+- Verification: parse of `check-osk-netflix.ps1`, `check-osk-netflix/foreground.ps1`, `MediaStation.Checks.psm1`, `check-checks-module.ps1` 0 errors in 5.1 and 7; `check-checks-module.ps1` and `check-run-entries.ps1` in Windows PowerShell 5.1 and `pwsh` exit 0 (the three new `wait-window-title-*` cases pass). Not run: the live check (E2E #3), `dotnet` build and tests (no `src/` or `tests/` change since the previous Dev pass).
+- Review: the four-lens pass of Dev #1 stays the record (`## Review Triage Log`); this fix is one helper and one call site, so no new lens pass was run; `followup_review_recommended` stays `true` for the independent review the Ticket lead decides on.
 
 ## E2E checks
 

@@ -358,9 +358,10 @@ function Invoke-ForegroundScenario {
         $script:fgWindow = [IntPtr]([int64]$attached.data.hwnd)
         # The process of the window itself: the packaged Notepad may run its window in another process than the root the host started.
         $notepadPid = [int]$fgWin::PidOf($fgWindow)
-        $title = Get-WindowTitleText -Handle $fgWindow
+        # The title carries the file name a moment after the window exists (the packaged Notepad shows a bare 'Notepad' first): wait for it, then fail with the last title read.
+        $title = Wait-WindowTitle -Handle $fgWindow -Contains $fgStem -Seconds 8
         Note ('F1: window 0x{0:X} "{1}", root pid {2}' -f $fgWindow.ToInt64(), $title, $notepadPid)
-        if ($title.IndexOf($fgStem, [StringComparison]::OrdinalIgnoreCase) -lt 0) { throw "F1: the attached window title '$title' does not name the file of the check ($fgStem), so no key is sent" }
+        if ($title.IndexOf($fgStem, [StringComparison]::OrdinalIgnoreCase) -lt 0) { throw "F1: the attached window title '$title' does not name the file of the check ($fgStem) within 8 s, so no key is sent" }
         if (-not (Wait-FgForeground -Handle $fgWindow -Seconds 15)) { Stop-NotApplicable 'F1: the system did not put the Notepad window in the foreground (foreground lock)' }
         Start-Sleep -Milliseconds 800
         if ((Get-FgDocument).Length -ne 0) { throw 'F1: the document of the check is not empty' }
