@@ -32,8 +32,8 @@
           `closeResolved {outcome: dropped}` are `info` with `reason: noSession` (ticket 12.7, AD-14);
           failed>stopping (RestartApp), stopping>starting, starting>foreground; root R5 != R4, exactly one root.
           Screenshot.
-    A dropped `prepareClose` from Failed is expected, so only `appIconMissing` and `pageMessageRejected {reason: version}`
-    may appear as warn/error. Long-press OK is never used. Evidence (`measurements.jsonl` with root PIDs and the
+    A dropped `prepareClose` from Failed is expected, so only `appIconMissing`, `pageMessageRejected {reason: version}` and the warn
+    `appStateChanged` to `failed` (ticket 11.4, DW-175, AD-14; found by `data.to`, not by name) may appear as warn/error. Long-press OK is never used. Evidence (`measurements.jsonl` with root PIDs and the
     `appStateChanged` sequence, screenshots) goes to `logs\browserhost-restart-evidence-<ts>`. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation already running, or the CDP port already listening; DW-185).
 
 .PARAMETER Service
@@ -529,7 +529,7 @@ try {
     # The whole run: only the expected warnings, and the full appStateChanged sequence for the record.
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     foreach ($entry in @($entries | Where-Object { $_.level -in @('warn', 'error') })) {
-        $expected = $entry.msg -eq 'appIconMissing' -or ($entry.msg -eq 'pageMessageRejected' -and $entry.data.reason -eq 'version')
+        $expected = $entry.msg -eq 'appIconMissing' -or ($entry.msg -eq 'pageMessageRejected' -and $entry.data.reason -eq 'version') -or (Test-FailedStateEntry -Entry $entry)
         if (-not $expected) { Problem ("unexpected log {0}: {1} {2}" -f $entry.level, $entry.msg, ($entry.data | ConvertTo-Json -Compress -Depth 4)) }
     }
     $all = @(Get-Transitions -App $app -Mark 0)

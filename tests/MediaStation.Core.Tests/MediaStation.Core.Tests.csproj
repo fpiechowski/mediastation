@@ -101,6 +101,10 @@
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellMessageGate.cs" Link="App\ShellMessageGate.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellNavigationPolicy.cs" Link="App\ShellNavigationPolicy.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellOutbox.cs" Link="App\ShellOutbox.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\ShellBridge.cs" Link="App\ShellBridge.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\ShellOrigin.cs" Link="App\ShellOrigin.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\IShellView.cs" Link="App\IShellView.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Shell\ShellRecovery.cs" Link="App\ShellRecovery.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ActionAge.cs" Link="App\ActionAge.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\OskPlacement.cs" Link="App\OskPlacement.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\Win32ForegroundLookup.cs" Link="App\Win32ForegroundLookup.cs" />

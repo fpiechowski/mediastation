@@ -27,6 +27,12 @@ public sealed class ShellNavigationPolicy
             && parsed.Port == origin.Port;
     }
 
+    /// <summary>
+    /// Whether the shell document loaded: <c>NavigationCompleted</c> succeeded and the server did not answer with an HTTP error. A file that is missing
+    /// under a virtual host mapping may complete "successfully" with status 404, which is still no shell (ticket 11.4, DW-116).
+    /// </summary>
+    public static bool IsLoaded(bool isSuccess, int httpStatusCode) => isSuccess && httpStatusCode < 400;
+
     /// <summary>Anulowana nawigacja (<c>OperationCanceled</c>) nie jest awarią; każdy inny błąd tak.</summary>
     public static bool ShouldLogFailure(bool isSuccess, bool operationCanceled) => !isSuccess && !operationCanceled;
 }

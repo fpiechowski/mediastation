@@ -45,6 +45,8 @@ Log: `%LOCALAPPDATA%\MediaStation\logs\mediastation-<data>.jsonl`. Wpisy w Asser
 | P0.6 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-home-s10.ps1 -SelfTest` | `Self-test passed`, exit 0 (skrypty działają przy Application Control) |
 | P0.7 | `A say "test głosu" --voice "pl-PL"` | system mówi po polsku |
 
+> Uwaga 2026-11-25 (auto), ticket 11.4 (DW-175): przy ponownym przebiegu dozwolony jest też wpis `appStateChanged` z `data.to` = `failed` na poziomie `warn` (AD-14, „Wejście w `Failed`”: wejście w `Failed` jest `warn` przy każdej przyczynie), w wierszach S5, S15 i S16; dopuszczamy go po polu `data.to`, nigdy po samej nazwie. Wyniki i werdykty wykonanych przebiegów bez zmian.
+
 ## Scenariusze
 
 Wspólne: wszystkie okna logu zaczynają się od `A mark` tuż przed czynnością; `--forbid-level warn,error` z `--allow "msg=appIconMissing"` (brak katalogu `config/icons/` daje celowy `warn` — kafelek bez ikony ma sam tytuł, decyzja epiki) i, gdzie podano, z `--allow "msg=startWithoutHost"` oraz `--allow "msg=stopWithoutHost"` (brak hosta to celowy `warn`, decyzja tracer bulleta). Aplikacja startuje raz w S1 i zostaje uruchomiona do S18.

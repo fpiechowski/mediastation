@@ -18,6 +18,7 @@ public class ExitCodeTests
             ("SmokeFailed", 8),
             ("SuperviseChildStartFailed", 9),
             ("InstallInvalid", 10),
+            ("ShellProcessFailed", 11),
         ];
 
         var actual = Enum.GetValues<ExitCode>()

@@ -224,7 +224,7 @@ public class CompositionRootStartupOrderTests
         var source = ReadCompositionRoot();
 
         Assert.Contains("SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable))", source, StringComparison.Ordinal);
-        Assert.Contains("new ShellWindow(bridge, WebView2UserDataDir, IconsDir, log, supervised)", source, StringComparison.Ordinal);
+        Assert.Contains("new ShellWindow(bridge, new ShellRecovery(time), WebView2UserDataDir, IconsDir, log, supervised)", source, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -273,6 +273,38 @@ public class CompositionRootStartupOrderTests
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, "DebugCrash.EnvVarName"));
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"DebugCrashSchedule\.Schedule\("));
         Assert.DoesNotContain("MEDIASTATION_DEBUG_CRASH", source, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Ticket 11.4 (DW-114): the window has one handler per navigation event and both ask the bridge, which owns the ready state. A second subscription
+    /// that marked a navigation itself (as the one before 11.4 did, also for a cancelled one) would leave the shell without <c>ready</c> again.
+    /// </summary>
+    [Fact]
+    public void The_shell_window_subscribes_navigation_once_per_event_through_the_bridge()
+    {
+        var source = File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "MediaStation.App", "Shell", "ShellWindow.xaml.cs"));
+
+        Assert.Equal(1, CountOf(source, "core.NavigationStarting +="));
+        Assert.Equal(1, CountOf(source, "core.FrameNavigationStarting +="));
+        Assert.Contains("core.NavigationStarting += (_, args) => args.Cancel = _bridge.OnNavigationStarting(args.Uri, isMainFrame: true);", source, StringComparison.Ordinal);
+        Assert.Contains("core.FrameNavigationStarting += (_, args) => args.Cancel = _bridge.OnNavigationStarting(args.Uri, isMainFrame: false);", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("MarkNavigated", source, StringComparison.Ordinal);
+        Assert.Contains("_bridge.Attach(new CoreWebView2ShellView(core));", source, StringComparison.Ordinal);
+        Assert.Contains("core.WebMessageReceived += (_, args) => _bridge.OnWebMessage(() => args.WebMessageAsJson, args.Source);", source, StringComparison.Ordinal);
+        Assert.Contains("ShellRecovery.Classify(e.ProcessFailedKind.ToString())", source, StringComparison.Ordinal);
+        Assert.Contains("_recovery.OnNavigationCompleted(e.IsSuccess, e.HttpStatusCode, canceled)", source, StringComparison.Ordinal);
+        Assert.Contains("Closing += (_, _) => _exiting = true;", source, StringComparison.Ordinal);
+    }
+
+    private static int CountOf(string text, string needle)
+    {
+        var count = 0;
+        for (var at = text.IndexOf(needle, StringComparison.Ordinal); at >= 0; at = text.IndexOf(needle, at + needle.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
     }
 
     private static string ReadCompositionRoot() =>

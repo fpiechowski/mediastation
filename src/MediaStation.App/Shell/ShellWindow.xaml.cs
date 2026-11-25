@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Windows;
+using MediaStation.Core.Cli;
 using MediaStation.Core.Logging;
 using Microsoft.Web.WebView2.Core;
 
@@ -13,23 +14,26 @@ public partial class ShellWindow : Window
 {
     private static readonly Uri ShellUri = ShellOrigin.Uri;
 
-    private static readonly ShellNavigationPolicy _policy = new(ShellUri);
-
     private readonly ShellBridge _bridge;
+    private readonly ShellRecovery _recovery;
     private readonly string _userDataDir;
     private readonly string _iconsDir;
     private readonly ILog _log;
     private readonly bool _supervised;
+    private bool _exiting;
 
-    public ShellWindow(ShellBridge bridge, string userDataDir, string iconsDir, ILog log, bool supervised)
+    public ShellWindow(ShellBridge bridge, ShellRecovery recovery, string userDataDir, string iconsDir, ILog log, bool supervised)
     {
         _bridge = bridge;
+        _recovery = recovery;
         _userDataDir = userDataDir;
         _iconsDir = iconsDir;
         _log = log;
         _supervised = supervised;
         InitializeComponent();
         Loaded += OnLoaded;
+        // An intended close or shutdown must not turn into a failure exit when WebView2 reports its processes going away while the window closes.
+        Closing += (_, _) => _exiting = true;
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -57,12 +61,14 @@ public partial class ShellWindow : Window
                 CoreWebView2HostResourceAccessKind.DenyCors);
 #endif
 
-            core.NavigationStarting += (_, args) => args.Cancel = IsBlocked(args.Uri, isMainFrame: true);
-            core.FrameNavigationStarting += (_, args) => args.Cancel = IsBlocked(args.Uri, isMainFrame: false);
+            // The bridge decides on navigation (it owns the ready state); the window only copies its verdict into Cancel.
+            core.NavigationStarting += (_, args) => args.Cancel = _bridge.OnNavigationStarting(args.Uri, isMainFrame: true);
+            core.FrameNavigationStarting += (_, args) => args.Cancel = _bridge.OnNavigationStarting(args.Uri, isMainFrame: false);
+            core.WebMessageReceived += (_, args) => _bridge.OnWebMessage(() => args.WebMessageAsJson, args.Source);
             core.NavigationCompleted += OnNavigationCompleted;
             core.ProcessFailed += OnProcessFailed;
             core.NewWindowRequested += OnNewWindowRequested;
-            _bridge.Attach(core);
+            _bridge.Attach(new CoreWebView2ShellView(core));
             core.Navigate(ShellUri.ToString());
         }
         catch (Exception ex)
@@ -78,45 +84,102 @@ public partial class ShellWindow : Window
         }
     }
 
-    private bool IsBlocked(string? uri, bool isMainFrame)
-    {
-        if (_policy.IsAllowed(uri))
-        {
-            return false;
-        }
-
-        _log.Warn("shell", "navigationBlocked", new Dictionary<string, object?>
-        {
-            ["uri"] = uri,
-            ["isMainFrame"] = isMainFrame,
-        });
-        return true;
-    }
-
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
-        if (!ShellNavigationPolicy.ShouldLogFailure(e.IsSuccess, e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled))
+        var canceled = e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled;
+        var action = _recovery.OnNavigationCompleted(e.IsSuccess, e.HttpStatusCode, canceled);
+        if (ShellNavigationPolicy.ShouldLogFailure(ShellNavigationPolicy.IsLoaded(e.IsSuccess, e.HttpStatusCode), canceled))
+        {
+            _log.Error("shell", "navigationFailed", data: new Dictionary<string, object?>
+            {
+                ["uri"] = ShellUri.ToString(),
+                ["webErrorStatus"] = e.WebErrorStatus,
+                ["httpStatusCode"] = e.HttpStatusCode,
+            });
+        }
+
+        if (_exiting || action.Kind == ShellRecoveryKind.None)
         {
             return;
         }
 
-        _log.Error("shell", "navigationFailed", data: new Dictionary<string, object?>
+        if (action.Kind == ShellRecoveryKind.StartFailed)
         {
-            ["uri"] = ShellUri.ToString(),
-            ["webErrorStatus"] = e.WebErrorStatus,
-            ["httpStatusCode"] = e.HttpStatusCode,
-        });
+            // Before the first successful load this is a start failure: the same entry and code 5 as a missing WebView2.
+            _exiting = true;
+            ShellStartFailure.Report(
+                _log,
+                new InvalidOperationException($"The shell document did not load ({e.WebErrorStatus}, HTTP {e.HttpStatusCode})."),
+                _supervised,
+                message => MessageBox.Show(this, message, "MediaStation", MessageBoxButton.OK, MessageBoxImage.Error),
+                code => Application.Current.Shutdown(code));
+            return;
+        }
+
+        ExitAfterFailure(action.Reason ?? ShellRecovery.LoadFailed);
     }
 
     private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
-        _log.Error("shell", "webViewProcessFailed", data: new Dictionary<string, object?>
+        var action = _exiting ? ShellRecoveryAction.None : _recovery.OnProcessFailed(ShellRecovery.Classify(e.ProcessFailedKind.ToString()));
+        var reloadFailed = false;
+        if (action.Kind == ShellRecoveryKind.Reload)
         {
-            ["kind"] = e.ProcessFailedKind,
-            ["reason"] = e.Reason,
+            // The entry goes first, so the log shows the failure even when Reload throws or the process exits right after.
+            LogProcessFailed(e, action);
+            try
+            {
+                WebView.CoreWebView2.Reload();
+            }
+            catch (Exception ex)
+            {
+                _log.Warn("shell", "shellReloadFailed", new Dictionary<string, object?> { ["error"] = $"{ex.GetType().Name}: {ex.Message}" });
+                reloadFailed = true;
+            }
+
+            if (reloadFailed)
+            {
+                ExitAfterFailure(_recovery.OnReloadFailed().Reason ?? ShellRecovery.ReloadFailed);
+            }
+
+            return;
+        }
+
+        LogProcessFailed(e, action);
+        if (action.Kind == ShellRecoveryKind.Exit)
+        {
+            ExitAfterFailure(action.Reason ?? ShellRecovery.BrowserProcessExited);
+        }
+    }
+
+    private void LogProcessFailed(CoreWebView2ProcessFailedEventArgs e, ShellRecoveryAction action) =>
+        _log.Warn("shell", "webViewProcessFailed", new Dictionary<string, object?>
+        {
+            ["kind"] = e.ProcessFailedKind.ToString(),
+            ["reason"] = e.Reason.ToString(),
             ["exitCode"] = e.ExitCode,
             ["processDescription"] = e.ProcessDescription,
+            ["action"] = action.Name,
         });
+
+    /// <summary>
+    /// The WebView2 cannot be brought back in this process: log <c>shellFailed</c> and end with the shell-failure code, without a dialog
+    /// in either mode (a modal window over an empty shell would only block). Under <c>--supervise</c> the supervisor restarts the process.
+    /// </summary>
+    private void ExitAfterFailure(string reason)
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        _exiting = true;
+        _log.Error("shell", "shellFailed", data: new Dictionary<string, object?>
+        {
+            ["reason"] = reason,
+            ["exitCode"] = (int)ExitCode.ShellProcessFailed,
+        });
+        Application.Current.Shutdown((int)ExitCode.ShellProcessFailed);
     }
 
     private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)

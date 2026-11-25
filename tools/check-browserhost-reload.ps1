@@ -86,6 +86,8 @@ $native = [BrowserReload.Native]
 [void]$native::SetProcessDPIAware()
 $problems = New-Object System.Collections.Generic.List[string]
 $allowed = @('appIconMissing')
+# From step 3 the tile fails once on purpose, and entering Failed is a warn on its own (ticket 11.4, DW-175): allowed by `data.to`, not by name.
+$allowFailedState = $false
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $profileDir = Join-Path $profilesRoot $AppId
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-reload-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
@@ -271,7 +273,7 @@ function Assert-Levels {
     param([object[]]$Entries)
     for ($i = 0; $i -lt $Entries.Count; $i++) {
         $entry = $Entries[$i]
-        if ($entry.level -notin @('warn', 'error') -or $allowed -contains $entry.msg) { continue }
+        if ($entry.level -notin @('warn', 'error') -or $allowed -contains $entry.msg -or ($allowFailedState -and (Test-FailedStateEntry -Entry $entry))) { continue }
         Problem ("unexpected log {0}: {1} {2}" -f $entry.level, $entry.msg, ($entry.data | ConvertTo-Json -Compress -Depth 4))
     }
 }
@@ -400,6 +402,7 @@ try {
     if ($hit) {
         # From here on one cdpLost is expected; steps 1 and 2 asserted a zero count themselves.
         $allowed += 'cdpLost'
+        $allowFailedState = $true
         for ($swap = 1; $swap -le $SwapAttempts -and -not $silentHit; $swap++) {
             Note ("=== 3. missing hello, pass {0} of {1} ===" -f $swap, $SwapAttempts)
             Wait-WakeGate

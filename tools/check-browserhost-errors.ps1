@@ -209,9 +209,9 @@ function Stop-Run {
 }
 
 function Assert-Levels {
-    param([string]$Scenario, [object[]]$Entries, [string[]]$Allowed)
+    param([string]$Scenario, [object[]]$Entries, [string[]]$Allowed, [switch]$AllowFailedState)
     $all = $baseAllowed + $Allowed
-    foreach ($entry in @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $all -notcontains $_.msg })) {
+    foreach ($entry in @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $all -notcontains $_.msg -and -not ($AllowFailedState -and (Test-FailedStateEntry -Entry $_)) })) {
         Problem $Scenario ("unexpected log {0}: {1} {2}" -f $entry.level, $entry.msg, ($entry.data | ConvertTo-Json -Compress -Depth 4))
     }
 }
@@ -322,7 +322,7 @@ function Invoke-HeldScenario {
         Note ("profile processes before={0} after={1}" -f ($before -join ','), ($after -join ','))
         if (($before -join ',') -ne ($after -join ',')) { Problem $Scenario "profile processes changed: before [$($before -join ',')] after [$($after -join ',')]" }
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Scenario; browserStartFailed = @($startFailed | ForEach-Object { $_.data }); commandFailed = @($failed | ForEach-Object { $_.data }); profileProcessesBefore = $before; profileProcessesAfter = $after })
-        Assert-Levels -Scenario $Scenario -Entries $entries -Allowed @('browserStartFailed', 'commandFailed')
+        Assert-Levels -Scenario $Scenario -Entries $entries -Allowed @('browserStartFailed', 'commandFailed') -AllowFailedState
     }
     finally { Stop-Run -App $app }
 }
@@ -445,7 +445,7 @@ try {
         if (-not ($shell.iconic -and $shell.visible)) { Problem 'E' 'Edge window is not IsIconic and IsWindowVisible' }
         if ($shell.foreground.pid -ne $app.Id) { Problem 'E' 'the shell is not foreground' }
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'E'; browserVersion = $version.data; cdpUnavailable = @($unavailable | ForEach-Object { $_.data }); commandFailed = @($failed | ForEach-Object { $_.data }); mutes = @($mutes | ForEach-Object { $_.data }); processExited = $exited.Count })
-        Assert-Levels -Scenario 'E' -Entries $entries -Allowed @('cdpUnavailable', 'commandFailed')
+        Assert-Levels -Scenario 'E' -Entries $entries -Allowed @('cdpUnavailable', 'commandFailed') -AllowFailedState
     }
     finally { Stop-Run -App $app }
 }

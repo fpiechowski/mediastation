@@ -277,9 +277,9 @@ public static class CompositionRoot
         // Most powstaje przed odczytem wyniku configu, a pętla po nim, więc tylko ten delegat czyta ją leniwie.
         // Przy błędzie configu pętli nie ma, a intenty nie mają dokąd iść. Zegar mostu ma skalę Action.TsMono (ms od startu systemu, jak `time` hooka LL), żeby próg świeżości był spójny.
         OrchestratorLoop? postsTo = null;
-        var bridge = new ShellBridge(snapshot, log, app.Dispatcher, static () => Environment.TickCount64, intent => postsTo?.Post(intent));
+        var bridge = new ShellBridge(snapshot, log, work => app.Dispatcher.BeginInvoke(work), static () => Environment.TickCount64, intent => postsTo?.Post(intent));
         var supervised = SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
-        var window = new ShellWindow(bridge, WebView2UserDataDir, IconsDir, log, supervised);
+        var window = new ShellWindow(bridge, new ShellRecovery(time), WebView2UserDataDir, IconsDir, log, supervised);
         app.MainWindow = window;
         // Jedyny wyjątek od R4 (AD-14, AD-15): pierwsze pokazanie shella przy starcie, bez Activate i Topmost;
         // każde późniejsze wyniesienie shella robi WindowManager (`ShowShell`), a przed nim nie ma jeszcze uchwytu do wpisania.

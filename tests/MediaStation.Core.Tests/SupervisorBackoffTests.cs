@@ -106,6 +106,7 @@ public class SupervisorBackoffTests
     [InlineData(7, true)]
     [InlineData(8, true)]
     [InlineData(9, true)]
+    [InlineData(11, true)]
     [InlineData(-532462766, true)]
     public void Only_the_intended_exit_codes_end_the_run(int exitCode, bool restart)
     {
@@ -117,7 +118,7 @@ public class SupervisorBackoffTests
     public void Every_exit_code_has_a_restart_decision()
     {
         ExitCode[] intended = [ExitCode.Ok, ExitCode.InvalidArguments, ExitCode.AlreadyRunning, ExitCode.ConfigInvalid, ExitCode.InstallInvalid];
-        ExitCode[] failures = [ExitCode.ShellStartFailed, ExitCode.InputHubFailed, ExitCode.SmokeFailed, ExitCode.SuperviseChildStartFailed];
+        ExitCode[] failures = [ExitCode.ShellStartFailed, ExitCode.InputHubFailed, ExitCode.SmokeFailed, ExitCode.SuperviseChildStartFailed, ExitCode.ShellProcessFailed];
 
         foreach (var code in Enum.GetValues<ExitCode>())
         {

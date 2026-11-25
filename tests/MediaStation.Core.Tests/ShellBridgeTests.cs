@@ -1,0 +1,226 @@
+using System.Runtime.InteropServices;
+using MediaStation.App.Shell;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Logging;
+
+namespace MediaStation.Core.Tests;
+
+/// <summary>
+/// Ticket 11.4 (DW-114, DW-116): the bridge over a fake <see cref="IShellView"/> and a synchronous UI, so the wiring of navigation to the
+/// ready state, the send errors and the log entries are tested, not just <see cref="ShellOutbox"/>.
+/// </summary>
+public class ShellBridgeTests
+{
+    private static readonly string ShellUri = ShellOrigin.Uri.ToString();
+    private const string Foreign = "https://example.com/";
+    private const string ReadyJson = "{\"v\":1,\"type\":\"ready\",\"payload\":null}";
+
+    private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false);
+
+    private static Action Act(ActionKind kind = ActionKind.Right) => new(kind, ActionPhase.Press, ActionSource.Keyboard, 100);
+
+    private sealed class FakeView : IShellView
+    {
+        public List<string> Sent { get; } = [];
+
+        /// <summary>When set, the next post throws it once.</summary>
+        public Exception? ThrowNext { get; set; }
+
+        public void PostWebMessageAsJson(string json)
+        {
+            if (ThrowNext is { } error)
+            {
+                ThrowNext = null;
+                throw error;
+            }
+
+            Sent.Add(json);
+        }
+    }
+
+    private sealed class Rig
+    {
+        public Rig(bool attach = true)
+        {
+            Log = new RecordingLog();
+            View = new FakeView();
+            Bridge = new ShellBridge(Snap(0), Log, work => work(), static () => 100, intent => Intents.Add(intent));
+            if (attach)
+            {
+                Bridge.Attach(View);
+            }
+        }
+
+        public RecordingLog Log { get; }
+
+        public FakeView View { get; }
+
+        public ShellBridge Bridge { get; }
+
+        public List<Intent> Intents { get; } = [];
+
+        public void SendReady() => Bridge.OnWebMessage(() => ReadyJson, ShellUri);
+
+        public int Sent(string type) => View.Sent.Count(json => json.Contains($"\"type\":\"{type}\"", StringComparison.Ordinal));
+
+        public LogEntry[] Entries(string msg) => Log.Entries.Where(entry => entry.Msg == msg).ToArray();
+    }
+
+    [Fact]
+    public void A_blocked_main_frame_navigation_leaves_the_bridge_ready_so_the_next_action_is_delivered()
+    {
+        var rig = new Rig();
+        rig.SendReady();
+
+        var cancel = rig.Bridge.OnNavigationStarting(Foreign, isMainFrame: true);
+        rig.Bridge.PublishAction(Act());
+
+        Assert.True(cancel);
+        var blocked = Assert.Single(rig.Entries("navigationBlocked"));
+        Assert.Equal(LogLevel.Warn, blocked.Level);
+        Assert.Equal(Foreign, blocked.Data!["uri"]);
+        Assert.Equal(true, blocked.Data["isMainFrame"]);
+        Assert.Equal(1, rig.Sent("action"));
+        Assert.Empty(rig.Entries("shellActionDropped"));
+    }
+
+    [Theory]
+    [InlineData(Foreign, false)]
+    [InlineData("https://shell.mediastation.example/index.html", false)]
+    public void A_frame_navigation_keeps_the_ready_state_whether_it_is_blocked_or_allowed(string uri, bool isMainFrame)
+    {
+        var rig = new Rig();
+        rig.SendReady();
+
+        var cancel = rig.Bridge.OnNavigationStarting(uri, isMainFrame);
+        rig.Bridge.PublishAction(Act());
+
+        Assert.Equal(!string.Equals(uri, ShellUri, StringComparison.OrdinalIgnoreCase), cancel);
+        Assert.Equal(1, rig.Sent("action"));
+        Assert.Empty(rig.Entries("shellActionDropped"));
+    }
+
+    [Fact]
+    public void An_allowed_main_frame_navigation_drops_actions_until_the_next_ready_and_then_delivers()
+    {
+        var rig = new Rig();
+        rig.SendReady();
+
+        var cancel = rig.Bridge.OnNavigationStarting(ShellUri, isMainFrame: true);
+        rig.Bridge.PublishAction(Act());
+
+        Assert.False(cancel);
+        Assert.Equal(0, rig.Sent("action"));
+        Assert.Equal("notReady", Assert.Single(rig.Entries("shellActionDropped")).Data!["reason"]);
+
+        rig.Bridge.Publish(Snap(3));
+        rig.SendReady();
+        rig.Bridge.PublishAction(Act());
+
+        Assert.Equal(1, rig.Sent("action"));
+        var ready = rig.Entries("shellReady").Last();
+        Assert.Equal(3L, rig.Entries("snapshotPublished").Last().Data!["rev"]);
+        Assert.Equal(LogLevel.Info, ready.Level);
+        Assert.Equal(3L, ready.Data!["rev"]);
+    }
+
+    [Fact]
+    public void A_send_that_throws_logs_shellSendFailed_without_a_published_entry_and_the_action_behind_it_is_still_sent()
+    {
+        var rig = new Rig();
+        rig.SendReady();
+        var publishedOnReady = rig.Entries("snapshotPublished").Length;
+        rig.View.ThrowNext = new COMException("webview gone");
+
+        rig.Bridge.Publish(Snap(1));
+        rig.Bridge.PublishAction(Act());
+
+        var failed = Assert.Single(rig.Entries("shellSendFailed"));
+        Assert.Equal(LogLevel.Warn, failed.Level);
+        Assert.Equal("snapshot", failed.Data!["type"]);
+        Assert.Equal(1L, failed.Data["rev"]);
+        Assert.Contains("COMException", (string)failed.Data["error"]!, StringComparison.Ordinal);
+        Assert.Equal(publishedOnReady, rig.Entries("snapshotPublished").Length);
+        Assert.Equal(1, rig.Sent("action"));
+    }
+
+    [Fact]
+    public void An_action_send_that_throws_is_logged_with_its_kind_and_does_not_stop_the_next_flush()
+    {
+        var rig = new Rig();
+        rig.SendReady();
+        var publishedOnReady = rig.Entries("snapshotPublished").Length;
+        rig.View.ThrowNext = new InvalidOperationException("closing");
+
+        rig.Bridge.PublishAction(Act(ActionKind.Left));
+        rig.Bridge.Publish(Snap(2));
+
+        var failed = Assert.Single(rig.Entries("shellSendFailed"));
+        Assert.Equal("action", failed.Data!["type"]);
+        Assert.Equal(ActionKind.Left, failed.Data["kind"]);
+        Assert.Equal(publishedOnReady + 1, rig.Entries("snapshotPublished").Length);
+    }
+
+    [Fact]
+    public void A_ready_whose_snapshot_cannot_be_sent_is_logged_and_does_not_throw()
+    {
+        var rig = new Rig();
+        rig.View.ThrowNext = new COMException("webview gone");
+
+        rig.SendReady();
+
+        Assert.Equal("ready", Assert.Single(rig.Entries("shellSendFailed")).Data!["type"]);
+        Assert.Empty(rig.Entries("shellReady"));
+        Assert.Empty(rig.Entries("snapshotPublished"));
+    }
+
+    [Fact]
+    public void A_publication_before_attach_sends_nothing_and_ready_after_attach_returns_the_latest_snapshot()
+    {
+        var rig = new Rig(attach: false);
+
+        rig.Bridge.Publish(Snap(5));
+
+        Assert.Empty(rig.View.Sent);
+        Assert.Empty(rig.Entries("snapshotPublished"));
+        Assert.Empty(rig.Entries("shellSendFailed"));
+
+        rig.Bridge.Attach(rig.View);
+        rig.SendReady();
+
+        Assert.Equal(1, rig.Sent("snapshot"));
+        Assert.Contains("\"rev\":5", rig.View.Sent.Single(), StringComparison.Ordinal);
+        Assert.Equal(5L, Assert.Single(rig.Entries("shellReady")).Data!["rev"]);
+        // The snapshot sent on ready is the first one logged as published: the home-screen marker of the checks.
+        Assert.Equal(5L, Assert.Single(rig.Entries("snapshotPublished")).Data!["rev"]);
+    }
+
+    [Fact]
+    public void A_published_snapshot_is_logged_once_after_it_was_sent()
+    {
+        var rig = new Rig();
+        rig.SendReady();
+
+        rig.Bridge.Publish(Snap(1));
+
+        // Two entries: the snapshot sent on ready and the published one.
+        var published = rig.Entries("snapshotPublished");
+        Assert.Equal(2, published.Length);
+        Assert.Equal(LogLevel.Info, published[1].Level);
+        Assert.Equal(1L, published[1].Data!["rev"]);
+        Assert.Equal(2, rig.Sent("snapshot"));
+    }
+
+    [Fact]
+    public void An_unreadable_message_is_rejected_and_an_intent_from_the_shell_origin_is_posted()
+    {
+        var rig = new Rig();
+
+        rig.Bridge.OnWebMessage(() => throw new ArgumentException("not json"), ShellUri);
+        rig.Bridge.OnWebMessage(() => "{\"v\":1,\"type\":\"launchApp\",\"payload\":{\"appId\":\"netflix\"}}", ShellUri);
+        rig.Bridge.OnWebMessage(() => "{\"v\":1,\"type\":\"launchApp\",\"payload\":{\"appId\":\"netflix\"}}", Foreign);
+
+        Assert.Equal(2, rig.Entries("bridgeMessageRejected").Length);
+        Assert.IsType<LaunchApp>(Assert.Single(rig.Intents));
+    }
+}

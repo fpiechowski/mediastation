@@ -720,6 +720,19 @@ function Get-RunEntriesSince {
     return $out
 }
 
+function Test-FailedStateEntry {
+    # True for the one warn entry that entering Failed leaves in the log (ticket 11.4, DW-175, AD-14 "Wejscie w Failed"):
+    # appStateChanged on warn with data.to 'failed'. The one place of the rule "allowed only with to: failed, never by the name
+    # alone": a check that lists its allowed warn entries lets this one through with this function, not with the name.
+    param([object]$Entry)
+    if ($null -eq $Entry) { return $false }
+    if ($null -eq $Entry.msg -or $null -eq $Entry.level) { return $false }
+    if (-not ([string]$Entry.msg -ceq 'appStateChanged' -and [string]$Entry.level -ceq 'warn')) { return $false }
+    $data = $Entry.data
+    if ($null -eq $data -or $null -eq $data.to) { return $false }
+    return ([string]$data.to -ceq 'failed')
+}
+
 # --- Install and supervise checks (tickets 11.1, 11.2): shared by tools/check-install.ps1 and tools/check-supervise.ps1 ---
 
 function ConvertTo-UtcOffset {
@@ -979,4 +992,4 @@ function Get-StartPids {
     return $found.ToArray()
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry

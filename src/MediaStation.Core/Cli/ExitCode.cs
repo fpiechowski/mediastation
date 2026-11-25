@@ -53,4 +53,11 @@ public enum ExitCode
     /// <c>install.ps1</c>, which rewrites it.
     /// </summary>
     InstallInvalid = 10,
+
+    /// <summary>
+    /// The shell's WebView2 failed while the app was running and a <c>Reload</c> did not bring it back (or the WebView2 browser
+    /// process itself died, or the shell document failed to load after it had loaded once). The process logs <c>shellFailed</c>
+    /// and exits, with no dialog; the supervisor (<c>--supervise</c>) restarts it, because the code is not an intended one.
+    /// </summary>
+    ShellProcessFailed = 11,
 }
