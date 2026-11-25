@@ -3,7 +3,7 @@ title: 'Foreground TextSink: jedna kolejka SendInput z odstępem i wiedzą o zmi
 type: 'feature'
 ticket: '9'
 created: '2026-11-25'
-status: 'built'
+status: done
 baseline_revision: 'a1d44ca351352a3755caffbfae44815b23c5cc47'
 route: 'full'
 route_source: 'pinned'
