@@ -3,7 +3,7 @@ title: 'Cel foreground: port OSK sprawdza właściciela okna i GA_ROOT przed ka�
 type: 'feature'
 ticket: 7
 created: '2026-11-25'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '7f78cda42fd9b753884f86d9dcd4cd29c5ecd08b'
 route: 'full'
 route_source: 'pinned'
@@ -201,3 +201,24 @@ Status: built. Trasa `full`, przegląd `thorough` (pinned): cztery soczewki (`bl
 
 **Ryzyka resztkowe.** `targetChanged` na żywo nie wystąpi (tylko testy jednostkowe); F5 może zostać N/A (`managed=false`, jak w 10.10); Plex i okno strumienia Moonlighta do zbiorczego odbioru na UM760 (DW-248). Odchylenie od planu: brak testu Orchestratora „aplikacja poza `Foreground` → routing `shell`” (nieosiągalny przez `CloseOskAfterExit`).
 
+## E2E checks
+
+Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), 2026-11-25 ok. 13:41-13:48. HEAD: `0fb7361749332230e51c0ad20cb158de232adbb1`. Publish Release z HEAD (`dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, exit 0). Żadnych zmian w `src/` ani `tools/check-*`.
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Żywa ścieżka OSK nad Notatnikiem, F1-F4, `end` | `tools/check-osk-netflix.ps1 -Target foreground` (bieg 1 i powtórka) | pass dla F1-F4 i `end`, bieg jako całość exit 1 | F3 `foregroundTextSent` x6, F3v x16, F3p x20 (dokument 40 znaków), `textInsertDropped` x0, brak `oskTextDropped` w F3/F3v/F3p; F4: obce okno 0 znaków, `oskTextDropped targetNotForeground` x1, `oskClosed reason=targetLost` x1 bez `action`, `foregroundTextSent` x0, dokument bez zmian; `end`: `oskTextDropped` x1 (targetNotForeground, zmierzone w F4+F5: 1), `targetChanged` x0, `oskWindowActivated` x0; dowody `logs\osk-foreground-evidence-20261125-134146` i `-20261125-134351`, zrzuty `f4-foreign.png` |
+| F5 (inne okno Notatnika, Zapisz jako) | to samo | not-applicable | klawiatura nie otwiera się nad drugim oknem (`foregroundGate managed=false`, AD-8), jak w 10.10; gałąź „inne okno tego samego procesu” tylko w testach jednostkowych |
+| F6 (Ctrl+S zapisuje plik kontroli, Zamknij) | to samo | **fail** | patrz niżej |
+| Regresja celu `web` | `check-osk-netflix.ps1` (domyślny `-Target web`) | not run | bieg zatrzymany po porażce F6 (decyzja Ticket leada po naprawie); do powtórzenia w następnej próbie |
+| Moonlight UI (best-effort) | `-ForegroundApp moonlight` | not run | j.w. |
+| `targetChanged`, wyjątek `IsForeground`, okno logowania Plexa, okno strumienia Moonlighta | — | nie wystąpiło na żywo | `targetChanged` x0 na żywo, tylko testy jednostkowe; Plex niezainstalowany, host `alder` nie sprawdzany; do zbiorczego odbioru UM760 (DW-248) |
+
+### Porażka F6
+
+- Oczekiwano: po F4/F5 `Ctrl+S` zapisuje dokument do pliku kontroli (`F6: the file holds the document: True`), kontrola exit 0 lub 2 tylko z N/A.
+- Zaobserwowano (oba biegi, powtarzalnie): `F6: the file holds the document: False` / `PROBLEM: F6: Ctrl+S did not save the document to the file of the check`, `VERDICT FAIL (1 problems)`, exit 1. Reszta F6 przeszła (`notRunning True, window gone True, Notepad gone True`).
+- Baza: ta sama kontrola ze starym skryptem na `7f78cda` (tymczasowy worktree, własny publish) dała `F6: the file holds the document: True`, `VERDICT PASS`, exit 0, z F5 N/A tak samo. Czyli regres wprowadzony przez 11.7, nie stan zastany.
+- Przypuszczenie (do sprawdzenia przez build): różnica to zamknięcie OSK z `targetLost` w F4 zamiast pozostawienia jej otwartej do `Close-FgOsk` w F5/F6, albo zmiana kroków F4/F5 w `foreground.ps1` (np. po `targetLost` Notatnik nie ma fokusu przy `Ctrl+S` mimo `Wait-FgForeground`, albo fokus został w obcym oknie/oknie dialogowym). Przyczyny nie badano.
+
+E2E verdict: fail
