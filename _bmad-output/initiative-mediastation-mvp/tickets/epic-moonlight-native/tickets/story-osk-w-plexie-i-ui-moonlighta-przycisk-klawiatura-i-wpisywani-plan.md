@@ -3,7 +3,7 @@ title: 'OSK w Plexie i UI Moonlighta: przycisk Klawiatura i wpisywanie samym pil
 type: 'feature'
 ticket: '10'
 created: '2026-11-25'
-status: 'built'
+status: 'in-progress'
 baseline_revision: 'c8992a5c46d5ea178fdc6ef3139820d062cbcd56'
 route: 'full'
 route_source: 'pinned'
@@ -220,6 +220,8 @@ Status: built. Route `full` (pinned), review `thorough` (pinned), cztery soczewk
 - Ryzyka resztkowe dla E2E #2: te same co po Dev #1 (M2 zakłada pusty `Edit` po Ctrl+N, odcisk listy hostów a mDNS, F5 z powodem systemowym, skan wycieku `ę`/`ó`, Plex niezainstalowany); dodatkowo strażnik dowodzi tylko, że wejście skryptu dochodzi do pierwszej bramki w obu powłokach, a M1-M7 i F1-F6 pierwszy raz biegną na żywo w E2E #2.
 ## E2E checks
 
+### Attempt 1
+
 Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: 95397c4bb8052c633465162957e1c481edce4279. Data: 2026-11-25. Drzewo czyste, żaden proces MediaStation/Moonlight/Notepad nie działał. `git diff c8992a5 --stat -- src/ web/` puste.
 
 | Scenariusz | Polecenie | Wynik | Dowód |
@@ -238,5 +240,34 @@ Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: 95397c4bb8052c6334
 - Nie wykonano żadnej akcji na żywo: Notatnik, klient Moonlight i `apps.json` nietknięte, lista hostów bez zmian.
 
 Nie wystąpiło na żywo (jawnie): F1-F6, F3p, M1-M7, pomiar nakładki nad pełnym ekranem, liczniki `foregroundTextSent`, adres w polu, asercje logu (kontrola nie wystartowała); Plex (niezainstalowany; Done when 5); gałąź `none` (testy jednostkowe).
+
+Attempt 1 verdict: fail (zastąpiony wynikiem Attempt 2)
+
+### Attempt 2
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: 828b7dfbb0b9ed7f9ee78e42569f52405d1de653. Data: 2026-11-25, 02:20-02:24 (czas lokalny; logi kontroli w UTC 01:20-01:23). Drzewo czyste, żaden proces MediaStation/Moonlight/Notepad nie działał. `-ForegroundApp` działa: obie kontrole wystartowały (porażka Attempt 1 usunięta).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Publikacja z HEAD | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass (exit 0, 11 s) | `src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\` |
+| F1, F2, F3 (Notatnik, własny plik) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground` | pass (F3: 5 liter, wariant, Usuń, `foregroundTextSent` 6/6, `textInsertDropped` 0) | folder dowodów `%LOCALAPPDATA%\MediaStation\logs\osk-foreground-evidence-20261125-012047` |
+| F3p fraza „pamiętniki wampirów” | ta sama kontrola | **fail**: `foregroundTextSent` x20 (zgodnie), `textInsertDropped` 0, ale dokument nie zgadza się (24 znaki oczekiwane, w 3 s zgodności brak) | `f3p-typed.png` (obejrzany), `measurements.jsonl` |
+| F4 obce okno na wierzchu | ta sama kontrola | **fail** (skutek F3p): `foregroundMismatch` x1, `foregroundTextSent` 0, obcy tekst 0 znaków; porównanie z dokumentem po F3p pada, bo ten dokument nigdy nie zgodził się z oczekiwanym | `f4-foreign.png` |
+| F5 drugie okno Notatnika | ta sama kontrola | not-applicable: klawiatura nie otworzyła się nad drugim oknem Notatnika (brak `oskOpened` w 5 s), nie mierzone | wyjście kontroli. Powód nie jest systemowy w sensie planu, tylko niezbadany (patrz uwaga niżej) |
+| F6 Ctrl+S i Zamknij | ta sama kontrola | pass (plik = dokument, `notRunning`, okno i Notatnik zniknęły) | `measurements.jsonl` |
+| Sprawdzenia końcowe F | ta sama kontrola | pass: `oskWindowActivated` 0, `inputInjectionShutdownTimedOut` 0, `oskTextDropped` 0 (`targetChanged` 0); log i JSONL bez frazy | `end-counts` w `measurements.jsonl` |
+| M1-M7 (UI Moonlighta) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight` | **pass** (exit 0, `VERDICT PASS`) | `...\osk-foreground-evidence-20261125-012210` (`m1-moonlight.png`, `m3-osk-over-moonlight.png`, `m5-typed.png`; M1 i M3 obejrzane) |
+| `ForegroundTextSinkNotepadTests` x3 | `dotnet test tests/MediaStation.App.Tests --filter "FullyQualifiedName~ForegroundTextSinkNotepadTests"` | pass 3/3 (exit 0 w każdym powtórzeniu) | wyjście poleceń |
+
+Wyniki M1-M7: `fullScreen` True (okno 0,0-3840,2160 = monitor, bez `WS_CAPTION`, `uidisplaymode` '2'); M2a: po jednej strzałce w górę fokus UIA NIE jest na przycisku paska (klasa `NavigableItemDelegate_QMLTYPE_62_QML_66`, czyli element listy hostów), informacja dla odbioru, nie porażka; M2 dialog „Dodaj komputer” z pustym polem; M3 hit-test 5 z 5 punktów = okno OSK, punkt 20 px nad nią = klient, widoczne, foreground bez zmian, zrzut pokazuje nakładkę rysowaną nad dialogiem; M4 pole ma oczekiwane 10 znaków, `foregroundTextSent` 10/10; M5 litera z wariantu 11 znaków (zgodnie), `foregroundTextSent` 1 dla litery, po Usuń 10 znaków, 1 dla kasowania; M6 OSK zamknięta, pole zachowało fokus i tekst; M7 `dialogCancelled` True, `notRunning` True, okno i proces klienta zniknęły, `graceful` True, lista hostów przed 1, po 1, bez zmian (nic nie przywracano, `reg import` nie był potrzebny); końcowe: `oskWindowActivated` 0, `inputInjectionShutdownTimedOut` 0, `oskTextDropped` 0 (`targetChanged` 0); log i dowody bez adresu i `ł`. Nic nie sparowano, host nie dodany.
+
+### Fail: F3p, dokument po ścieżce `fg-phrase-walk` różni się od oczekiwanego w ostatnim znaku
+- Oczekiwane: dokument = znacznik + „ pamiętniki wampirów”, 24 znaki, `Assert-FgDocument` zgodny w 3 s.
+- Zaobserwowane: `F3p: the document holds the expected 24 characters: False` oraz `PROBLEM: F3p: the document of Notepad does not hold the expected text within 3 s`; `foregroundTextSent x20 (expected 20)`, `textInsertDropped x0`. Zrzut `f3p-typed.png` pokazuje w dokumencie tekst kończący się „wampiróq” zamiast „wampirów”: wszystkie znaki łącznie z „ó” zgodne, a ostatni znak to `q` (pole fokusu panelu stoi po wpisaniu na `q`), nie `w`. Ostatnie siedem ruchów ścieżki to 7x `left` i `ok` po wariancie „ó”.
+- Prawdopodobna przyczyna (domysł): po wyborze wariantu „ó” (long OK, potem OK) fokus panelu wraca w żywej aplikacji o jedno pole dalej w lewo niż w modelu fikstury (albo jedno `left` zostało podwojone), więc 7x `left` z „o” kończy na `q`, a nie na `w`. Replika PowerShell i model panelu w `dotnet test` zgadzają się ze sobą, ale nie z żywym panelem, co sugeruje, że fiksturę trzeba przepisać wg zachowania produktu po wariancie (pozycja fokusu po long OK), albo że zachowanie produktu po wariancie różni się od repliki (F3-variant sprawdza tylko zawartość dokumentu, nie pozycję fokusu). Do rozstrzygnięcia przez Dev #2; wynik M5 (wariant `ł` w Qt, potem „Usuń”) nie zależy od pozycji po wariancie.
+- F4 jest skutkiem F3p (oczekiwany dokument po F3p nigdy nie powstał), nie osobną usterką produktu; zielone `foregroundMismatch` x1 i `foregroundTextSent` 0.
+- F5 nie otworzyło klawiatury nad drugim oknem (nie zmierzono): możliwy skutek porażki F3p/F4 (stan panelu po F4) albo osobna sprawa; do ponownej oceny po naprawie F3p.
+
+Nie wystąpiło na żywo (jawnie): Plex (niezainstalowany; Done when 5), kafelek `moonlight` ze strumieniem i OSK w sesji (Non-goals), gałąź `none` bez `hwnd` (testy jednostkowe), F5 (patrz wyżej). Hosty wykrywane przez mDNS nie wystąpiły (lista 1 → 1, `alder` wyłączony).
 
 E2E verdict: fail
