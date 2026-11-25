@@ -3,7 +3,7 @@ title: 'Adopcja dokumentu spoza aplikacji: zawieszone Page.navigate, strona bÅ‚Ä
 type: 'feature'
 ticket: 6
 created: '2026-11-25'
-status: 'built'
+status: 'done'
 baseline_revision: 'e55e271bc5908553a17aa5cd58dd81a570d3bd70'
 route: 'full'
 route_source: 'pinned'
