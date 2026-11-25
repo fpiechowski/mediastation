@@ -157,6 +157,9 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("foregroundText,", source[port..router], StringComparison.Ordinal);
         Assert.Contains("windowOwner: Win32ForegroundTarget.OwnerOf", source[port..router], StringComparison.Ordinal);
 
+        // The GA_ROOT check of the port is optional in its constructor, so dropping this argument would switch DW-250 off with every other test green (ticket 11.7).
+        Assert.Contains("isForeground: Win32ForegroundTarget.IsForeground", source[port..router], StringComparison.Ordinal);
+
         // Neither producer starts a thread of its own any more.
         Assert.DoesNotContain("foregroundText.Start();", source, StringComparison.Ordinal);
         Assert.DoesNotContain("keyInjection.Start();", source, StringComparison.Ordinal);

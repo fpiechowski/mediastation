@@ -143,12 +143,14 @@
           space, "pamietniki", a space, "wampirow", with the Polish letters, small letters only): the document holds the marker and the phrase, `foregroundTextSent`
           grows by the number of characters (20), no `textInsertDropped`; the phrase is nowhere in the log or the evidence.
       F4. A foreign window of the check (a WinForms window with a text box that writes only the length of its text to a file) on top, a mouse click on a key of the
-          panel: at least one `textInsertDropped` `foregroundMismatch`, the foreign window holds 0 characters, the document is unchanged.
-      F5. "Save as" of Notepad on top (another window of the same process, the same handle of the target), the keyboard opened over it, OK: `foregroundMismatch`,
-          the text fields of the dialog and the document unchanged, the keyboard stays open.
+          panel (ticket 11.7, DW-250): the port refuses the character, so exactly one `oskTextDropped` `targetNotForeground` and one `oskClosed` `reason=targetLost`
+          without an `action` field, the keyboard is closed, the foreign window holds 0 characters, no `foregroundTextSent`, the document is unchanged.
+      F5. "Save as" of Notepad on top (another window of the same process, the same handle of the target), the keyboard opened over it, OK: the same as F4
+          (`targetNotForeground` x1, `oskClosed` `targetLost` x1 without `action`, keyboard closed), the text fields of the dialog and the document unchanged.
       F6. Ctrl+S saves the file, Home and Zamknij of the AppMenu close Notepad through the product (no taskkill).
-    Over the whole run the marker is in neither the app log nor the evidence, and there is no `oskWindowActivated`, `inputInjectionShutdownTimedOut` or
-    `oskTextDropped` (the `targetChanged` branch needs a handle that names another window and is covered by unit tests). A step the system does not let the check take
+    Over the whole run the marker is in neither the app log nor the evidence, and there is no `oskWindowActivated` or `inputInjectionShutdownTimedOut`;
+    `oskTextDropped` appears only as `targetNotForeground`, exactly as often as F4 and F5 measured (the `targetChanged` branch needs a handle that names another
+    window and is covered by unit tests; a `foregroundMismatch` of the sink is a race after the port's check and stays tolerated). A step the system does not let the check take
     (foreground lock, no second window) is not applicable with its reason in the evidence and does not fail the run, but a run that ends before F6 is not a pass.
     Evidence goes to `logs\osk-foreground-evidence-<ts>`.
 

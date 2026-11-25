@@ -591,6 +591,55 @@ public class OrchestratorOskTests
         Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, reason) with { Action = key == OskCloseKey.Back ? OskCloseAction.Back : OskCloseAction.Done }, result.Osk);
     }
 
+    /// <summary>Ticket 11.7 (DW-250, AD-9): the port gave up on a foreground window; the keyboard closes like "Gotowe" but the entry has no <c>action</c>.</summary>
+    [Theory]
+    [InlineData(Plex, AppType.Native, 0x3C4D)]
+    [InlineData(Moonlight, AppType.Moonlight, 0x4D5E)]
+    public void Target_lost_over_a_native_or_moonlight_window_hides_and_gives_the_routing_back_without_a_page_command(string appId, AppType appType, long hwnd)
+    {
+        var (orchestrator, _) = appType == AppType.Moonlight ? StartedWith(WebAndMoonlight()) : Started();
+        Foreground(orchestrator, appId, hwnd);
+        var show = Assert.IsType<ShowOsk>(orchestrator.Handle(Act(ActionKind.Keyboard)).Commands[0]);
+
+        var result = orchestrator.Handle(new OskCloseRequested(show.ShowId, OskCloseKey.TargetLost));
+
+        Assert.Equal([typeof(HideOsk), typeof(SetInputRouting)], result.Commands.Select(command => command.GetType()));
+        Assert.Equal(show.ShowId, Assert.IsType<HideOsk>(result.Commands[0]).ShowId);
+        AssertRouting(result.Commands[1], InputMode.App, appType, PointerPolicy.Allowed);
+        Assert.DoesNotContain(result.Commands, command => command is SendPageOsk);
+        Assert.Null(result.Snapshot);
+        Assert.Empty(result.Actions);
+        Assert.Equal(new OskTrace(OskTraceKind.Closed, show.ShowId, appId, OskReasons.TargetLost), result.Osk);
+        Assert.Null(result.Osk!.Action);
+
+        // The keyboard is closed: a second request of the same show, and every key after it, is the app's.
+        var again = orchestrator.Handle(new OskCloseRequested(show.ShowId, OskCloseKey.TargetLost));
+        AssertNothing(again);
+        Assert.Equal(new OskTrace(OskTraceKind.Ignored, show.ShowId, null, OskReasons.StaleShowId), again.Osk);
+    }
+
+    [Fact]
+    public void Target_lost_of_another_show_or_of_a_closed_keyboard_is_ignored_and_leaves_the_keyboard_open()
+    {
+        var orchestrator = NativeWithOsk();
+
+        var other = orchestrator.Handle(new OskCloseRequested(99, OskCloseKey.TargetLost));
+        AssertNothing(other);
+        Assert.Equal(new OskTrace(OskTraceKind.Ignored, 99, null, OskReasons.StaleShowId), other.Osk);
+        Assert.IsType<SendOskAction>(Assert.Single(orchestrator.Handle(Act(ActionKind.Up)).Commands));
+
+        var closedKeyboard = WebWithFocus();
+        var late = closedKeyboard.Handle(new OskCloseRequested(1, OskCloseKey.TargetLost));
+        AssertNothing(late);
+        Assert.Equal(OskReasons.StaleShowId, late.Osk!.Reason);
+    }
+
+    [Fact]
+    public void The_target_lost_reason_constant_equals_the_logged_string()
+    {
+        Assert.Equal("targetLost", OskReasons.TargetLost);
+    }
+
     [Fact]
     public void Close_request_of_another_show_is_ignored_and_leaves_the_keyboard_open()
     {

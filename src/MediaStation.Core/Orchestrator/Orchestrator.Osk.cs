@@ -20,6 +20,7 @@ public enum OskTraceKind
 /// What closed the keyboard, for the <c>action</c> field of the <c>oskClosed</c> entry (ticket 8.21, DW-285). A closed list: <c>reason=exit</c> alone
 /// does not tell a Home from the app leaving; <c>back</c>, <c>done</c> and <c>keyboard</c> repeat their <see cref="OskReasons"/>. It never carries a
 /// character, so it is not a key of the panel (AD-13). The log writes the member's name in lower case; <c>OrchestratorLoopTests</c> pins all four strings.
+/// <c>textFocusLost</c> and <c>targetLost</c> (ticket 11.7, DW-250) have no member here: no Action caused them, so their entries have no <c>action</c>.
 /// </summary>
 public enum OskCloseAction
 {
@@ -47,7 +48,7 @@ public sealed record OskTrace(OskTraceKind Kind, long? ShowId, string? AppId, st
 {
     /// <summary>
     /// What closed the keyboard, set only by a close that an Action or the panel's request caused; <c>null</c> for an opening, an ignored request and
-    /// the closes no Action caused (<c>textFocusLost</c>, the safety net after an exit). An <c>init</c> property, not a positional field, so a
+    /// the closes no Action caused (<c>textFocusLost</c>, <c>targetLost</c>, which the port asks for on its own, the safety net after an exit). An <c>init</c> property, not a positional field, so a
     /// trace without it is the same value as before ticket 8.21.
     /// </summary>
     public OskCloseAction? Action { get; init; }
@@ -82,6 +83,9 @@ public static class OskReasons
 
     /// <summary>Closed by <c>textFocus{active:false}</c> of the app the keyboard is over (AD-8, "Utrata pola"; ticket 8.8, DW-227).</summary>
     public const string TextFocusLost = "textFocusLost";
+
+    /// <summary>Closed by <see cref="OskCloseRequested"/> with <see cref="OskCloseKey.TargetLost"/>: the window of a <c>foreground</c> target is no longer the one in front (AD-9, DW-250).</summary>
+    public const string TargetLost = "targetLost";
 }
 
 public sealed partial class Orchestrator
@@ -198,9 +202,13 @@ public sealed partial class Orchestrator
     {
         if (_osk is { } osk && osk.ShowId == requested.ShowId)
         {
-            return requested.Key == OskCloseKey.Back
-                ? CloseOsk(OskReasons.Back, restoreRouting: true, OskCloseAction.Back)
-                : CloseOsk(OskReasons.Done, restoreRouting: true, OskCloseAction.Done);
+            // `targetLost` is no key and no Action: the port gave up on a foreground window (AD-9), so the entry has a reason and no `action`.
+            return requested.Key switch
+            {
+                OskCloseKey.Back => CloseOsk(OskReasons.Back, restoreRouting: true, OskCloseAction.Back),
+                OskCloseKey.TargetLost => CloseOsk(OskReasons.TargetLost, restoreRouting: true),
+                _ => CloseOsk(OskReasons.Done, restoreRouting: true, OskCloseAction.Done),
+            };
         }
 
         return IgnoredOsk(OskReasons.StaleShowId, requested.ShowId, null);

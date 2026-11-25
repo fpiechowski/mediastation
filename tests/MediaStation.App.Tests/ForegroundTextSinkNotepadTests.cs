@@ -4,10 +4,13 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using MediaStation.App.Platform.Input;
+using MediaStation.App.Platform.Window;
+using MediaStation.App.Shell;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Input;
 using MediaStation.Core.Logging;
+using MediaStation.Core.Ports;
 using MediaStation.Core.Tests;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -536,6 +539,195 @@ public class ForegroundTextSinkNotepadTests
         });
     }
 
+    /// <summary>
+    /// Ticket 11.7 (DW-250, AD-9): the real <see cref="WindowOskPort"/> over a real Notepad. A foreign window takes the foreground after the keyboard was shown for
+    /// Notepad; the first character asked from the keyboard reaches nobody (not the foreign window, not Notepad, not the hook), the log has one
+    /// <c>oskTextDropped targetNotForeground</c> per refused key and no <c>foregroundTextSent</c>, and the port asks to close the keyboard with
+    /// <c>targetLost</c>, once.
+    /// </summary>
+    [Fact]
+    public void A_foreign_window_in_front_of_a_shown_foreground_keyboard_drops_the_character_and_asks_to_close_with_target_lost_once()
+    {
+        SkipWithoutDesktop();
+
+        var log = new RecordingLog();
+        var policy = NewPolicy();
+
+        using var notepad = NotepadWindow.Open();
+        using var hook = new KeyHookProbe(policy);
+        using var sink = NewSink(log);
+        using var port = new PortOnNotepad(log, sink.Sink, notepad.Hwnd);
+        var baseline = notepad.Text();
+        port.Show(showId: 1);
+
+        StaThread.Run(() =>
+        {
+            var box = new TextBox { Width = 300, Height = 40, AcceptsReturn = false };
+            var foreign = new Window
+            {
+                Title = "MediaStation test: foreign window",
+                Width = 400,
+                Height = 120,
+                Content = box,
+                Topmost = true,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            };
+            foreign.Show();
+            try
+            {
+                var foreignHwnd = new WindowInteropHelper(foreign).Handle;
+                Assert.True(
+                    ForegroundHelper.Take(foreignHwnd, () => Pump(foreign)),
+                    "the window of the test could not be put in the foreground");
+                box.Focus();
+                Pump(foreign);
+
+                port.Ok(showId: 1);
+                Assert.True(WaitFor(() => port.Posted().Length >= 1, () => Pump(foreign)), "the port did not ask to close the keyboard");
+                port.Ok(showId: 1);
+                Assert.True(WaitFor(() => port.Dropped(log) >= 2, () => Pump(foreign)), $"the port logged {port.Dropped(log)} of 2 drops: {Describe(log)}");
+
+                Pump(foreign);
+                Thread.Sleep(300);
+                Pump(foreign);
+                Assert.Equal(string.Empty, box.Text);
+                Assert.Equal(baseline, notepad.Text());
+                Assert.Empty(hook.Marked());
+                Assert.Equal([new OskCloseRequested(1, OskCloseKey.TargetLost)], port.Posted());
+                Assert.DoesNotContain(log.Entries, entry => entry.Msg == "foregroundTextSent" || entry.Msg == "textInsertDropped");
+                var dropped = log.Entries.Where(entry => entry.Msg == "oskTextDropped").ToArray();
+                Assert.Equal(2, dropped.Length);
+                Assert.All(dropped, entry =>
+                {
+                    Assert.Equal(LogLevel.Warn, entry.Level);
+                    Assert.Equal(["showId", "reason"], entry.Data!.Keys);
+                    Assert.Equal(1L, entry.Data["showId"]);
+                    Assert.Equal("targetNotForeground", entry.Data["reason"]);
+                });
+            }
+            finally
+            {
+                foreign.Close();
+            }
+        });
+    }
+
+    /// <summary>The control of the test above: Notepad in front, the same port types the character and asks for nothing.</summary>
+    [Fact]
+    public void A_foreground_keyboard_over_a_notepad_in_front_types_through_the_port_and_asks_for_nothing()
+    {
+        SkipWithoutDesktop();
+
+        var log = new RecordingLog();
+
+        using var notepad = NotepadWindow.Open();
+        using var sink = NewSink(log);
+        using var port = new PortOnNotepad(log, sink.Sink, notepad.Hwnd);
+        var baseline = notepad.Text();
+        try
+        {
+            port.Show(showId: 1);
+            notepad.AssertOwnDocumentIsActive();
+            port.Ok(showId: 1);
+
+            Assert.True(WaitFor(() => Appended(notepad.Text(), baseline, "q")), $"Notepad holds '{notepad.Text()}', baseline '{baseline}'");
+            Assert.Empty(port.Posted());
+            Assert.DoesNotContain(log.Entries, entry => entry.Msg == "oskTextDropped");
+        }
+        finally
+        {
+            RestoreBaseline(sink, notepad, baseline);
+        }
+    }
+
+    /// <summary>
+    /// The real <see cref="WindowOskPort"/> with the real owner and front-window checks, a window surface that only records and a visibility that accepts
+    /// every show, so a command of the port reaches the real <see cref="ForegroundTextSink"/> and nothing else on screen. The port runs on the thread pool
+    /// (it needs only that its work runs one at a time after the caller returns).
+    /// </summary>
+    private sealed class PortOnNotepad : IDisposable
+    {
+        private readonly WindowOskPort _port;
+        private readonly long _hwnd;
+        private readonly System.Collections.Concurrent.ConcurrentQueue<IOrchestratorMessage> _posted = new();
+
+        public PortOnNotepad(RecordingLog log, IForegroundTextSink sink, long hwnd)
+        {
+            _hwnd = hwnd;
+            _port = new WindowOskPort(
+                new SilentSurface(),
+                new AcceptingVisibility(),
+                new NoWebSink(),
+                sink,
+                _posted.Enqueue,
+                static () => Environment.TickCount64,
+                static work => ThreadPool.QueueUserWorkItem(_ => work()),
+                log,
+                hold: null,
+                windowOwner: Win32ForegroundTarget.OwnerOf,
+                isForeground: Win32ForegroundTarget.IsForeground);
+        }
+
+        public void Show(long showId) => _port.Show(new ShowOsk(100 + showId, OskTarget.Foreground(_hwnd), showId));
+
+        /// <summary>The OK of the panel's first key ("q"), fresh by the clock the port reads.</summary>
+        public void Ok(long showId) =>
+            _port.Deliver(new SendOskAction(200, showId, new Action(ActionKind.Ok, ActionPhase.Press, ActionSource.Remote, Environment.TickCount64)));
+
+        public IOrchestratorMessage[] Posted() => _posted.ToArray();
+
+        public int Dropped(RecordingLog log) => log.Entries.Count(entry => entry.Msg == "oskTextDropped");
+
+        public void Dispose() => _port.Dispose();
+
+        private sealed class SilentSurface : IOskSurface
+        {
+            public long Hwnd => 0x7777;
+
+            public void Reposition()
+            {
+            }
+
+            public void Present(OskView view)
+            {
+            }
+
+            public string? LoadedFontFamily() => null;
+
+            public string? LoadedBodyFontFamily() => null;
+
+#pragma warning disable CS0067
+            public event global::System.Action<OskPointerEvent>? Pointer;
+#pragma warning restore CS0067
+        }
+
+        private sealed class AcceptingVisibility : IOskWindowVisibility
+        {
+#pragma warning disable CS0067
+            public event global::System.Action<long>? OskShowFailed;
+#pragma warning restore CS0067
+
+            public void ShowOsk(long hwnd, long showId)
+            {
+            }
+
+            public void HideOsk(long hwnd, long showId)
+            {
+            }
+        }
+
+        private sealed class NoWebSink : IWebTextSink
+        {
+            public void InsertText(string appId, string text)
+            {
+            }
+
+            public void DeleteBackward(string appId)
+            {
+            }
+        }
+    }
+
     // ── The rig ──────────────────────────────────────────────────────────────
 
     private static void SkipWithoutDesktop()
@@ -563,6 +755,9 @@ public class ForegroundTextSinkNotepadTests
             _queue.Start();
             _sink = new ForegroundTextSink(_queue, Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey, log);
         }
+
+        /// <summary>The real sink, for a rig that needs it as the <see cref="IForegroundTextSink"/> of another component.</summary>
+        public IForegroundTextSink Sink => _sink;
 
         public void TypeText(long hwnd, string text) => _sink.TypeText(hwnd, text);
 

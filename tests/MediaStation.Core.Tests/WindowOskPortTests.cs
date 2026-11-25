@@ -159,7 +159,7 @@ public class WindowOskPortTests
 
     private sealed class Rig
     {
-        public Rig(Func<long, long>? windowOwner = null)
+        public Rig(Func<long, long>? windowOwner = null, Func<long, bool>? isForeground = null)
         {
             Visibility = new FakeVisibility(Order);
             Sink = new FakeSink(Order);
@@ -174,7 +174,8 @@ public class WindowOskPortTests
                 work => Scheduled.Enqueue(work),
                 Log,
                 new OskHoldSettings(LongPressMs, RepeatIntervalMs, Timer),
-                windowOwner);
+                windowOwner,
+                isForeground);
         }
 
         public FakeHoldTimer Timer { get; } = new();
@@ -1625,6 +1626,9 @@ public class WindowOskPortTests
             Assert.Equal(7L, entry.Data["showId"]);
             Assert.Equal("targetChanged", entry.Data["reason"]);
         });
+
+        // The first refusal closes the keyboard (ticket 11.7); the second one of the same show asks for nothing more.
+        Assert.Equal([new OskCloseRequested(7, OskCloseKey.TargetLost)], rig.Posted);
     }
 
     [Fact]
@@ -1658,6 +1662,7 @@ public class WindowOskPortTests
         Assert.Empty(rig.ForegroundSink.Typed);
         Assert.Empty(rig.ForegroundSink.Erased);
         Assert.Equal(2, rig.Log.Entries.Count(entry => entry.Msg == "oskTextDropped" && (string?)entry.Data!["reason"] == "targetChanged"));
+        Assert.Equal([new OskCloseRequested(1, OskCloseKey.TargetLost)], rig.Posted);
     }
 
     [Fact]
@@ -1681,6 +1686,7 @@ public class WindowOskPortTests
 
         Assert.Empty(throwing.ForegroundSink.Typed);
         Assert.Equal("targetChanged", Assert.Single(throwing.Log.Entries, entry => entry.Msg == "oskTextDropped").Data!["reason"]);
+        Assert.Equal([new OskCloseRequested(1, OskCloseKey.TargetLost)], throwing.Posted);
     }
 
     [Fact]
@@ -1698,6 +1704,185 @@ public class WindowOskPortTests
 
         Assert.Equal([(0x1234L, "q")], rig.ForegroundSink.Typed);
         Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
+        Assert.Empty(rig.Posted);
+    }
+
+    // ── The window of a foreground target is the one in front, and the first refusal closes the keyboard (DW-250, ticket 11.7) ─────────
+
+    private const long OwnerA = 0x1000_0000_0042L;
+
+    private static Rig ForegroundRig(Func<long, bool> isForeground, long showId = 1, Func<long, long>? owner = null)
+    {
+        var rig = new Rig(owner ?? (_ => OwnerA), isForeground);
+        rig.Port.Show(new ShowOsk(100 + showId, OskTarget.Foreground(0x1234), showId));
+        rig.RunWindowThread();
+        return rig;
+    }
+
+    private static void AssertDropped(Rig rig, long showId, string reason, int count)
+    {
+        var dropped = rig.Log.Entries.Where(entry => entry.Msg == "oskTextDropped").ToArray();
+        Assert.Equal(count, dropped.Length);
+        Assert.All(dropped, entry =>
+        {
+            Assert.Equal(LogLevel.Warn, entry.Level);
+            Assert.Equal(["showId", "reason"], entry.Data!.Keys);
+            Assert.Equal(showId, entry.Data["showId"]);
+            Assert.Equal(reason, entry.Data["reason"]);
+        });
+    }
+
+    [Fact]
+    public void A_target_in_front_gets_the_character_and_the_deletion_with_no_warn_and_no_close_request()
+    {
+        var rig = ForegroundRig(hwnd => hwnd == 0x1234);
+        Deliver(rig, 1, [ActionKind.Ok, .. DeleteWalk, ActionKind.Ok]);
+        rig.RunWindowThread();
+
+        Assert.Equal(["ftype:1234", "ferase:1234"], rig.Order.Where(entry => entry.StartsWith('f')));
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
+        Assert.Empty(rig.Posted);
+    }
+
+    [Fact]
+    public void Another_window_in_front_gets_nothing_calls_no_sink_warns_without_text_and_asks_to_close_once_per_show()
+    {
+        var rig = ForegroundRig(_ => false, showId: 5);
+        Deliver(rig, 5, [ActionKind.Ok, ActionKind.Ok, .. DeleteWalk, ActionKind.Ok]);
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.ForegroundSink.Typed);
+        Assert.Empty(rig.ForegroundSink.Erased);
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Empty(rig.Sink.Deleted);
+        Assert.DoesNotContain(rig.Order, entry => entry.StartsWith('f'));
+        AssertDropped(rig, 5, "targetNotForeground", count: 3);
+        Assert.Equal([new OskCloseRequested(5, OskCloseKey.TargetLost)], rig.Posted);
+    }
+
+    [Fact]
+    public void A_changed_owner_is_judged_before_the_front_window_and_never_asks_for_it()
+    {
+        var owner = OwnerA;
+        var asked = 0;
+        var rig = ForegroundRig(
+            _ =>
+            {
+                asked++;
+                return false;
+            },
+            owner: _ => owner);
+        owner = 0x2000_0000_0043L;
+        Deliver(rig, 1, ActionKind.Ok);
+        rig.RunWindowThread();
+
+        Assert.Equal(0, asked);
+        AssertDropped(rig, 1, "targetChanged", count: 1);
+        Assert.Equal([new OskCloseRequested(1, OskCloseKey.TargetLost)], rig.Posted);
+    }
+
+    [Fact]
+    public void A_check_of_the_front_window_that_throws_counts_as_another_window_and_does_not_leave_the_port()
+    {
+        var rig = ForegroundRig(_ => throw new InvalidOperationException("lookup failed"));
+        Deliver(rig, 1, ActionKind.Ok);
+        rig.RunWindowThread();
+
+        Assert.Empty(rig.ForegroundSink.Typed);
+        AssertDropped(rig, 1, "targetNotForeground", count: 1);
+        Assert.Equal([new OskCloseRequested(1, OskCloseKey.TargetLost)], rig.Posted);
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskCommandFailed");
+    }
+
+    [Fact]
+    public void A_new_show_after_a_refusal_may_ask_to_close_again_and_a_foreground_that_came_back_types_again()
+    {
+        var front = false;
+        var rig = ForegroundRig(_ => front, showId: 1);
+        Deliver(rig, 1, ActionKind.Ok);
+        rig.RunWindowThread();
+        Assert.Equal([new OskCloseRequested(1, OskCloseKey.TargetLost)], rig.Posted);
+
+        rig.Port.Hide(new HideOsk(300, 1));
+        rig.Port.Show(new ShowOsk(102, OskTarget.Foreground(0x1234), 2));
+        Deliver(rig, 2, ActionKind.Ok);
+        rig.RunWindowThread();
+        Assert.Equal([new OskCloseRequested(1, OskCloseKey.TargetLost), new OskCloseRequested(2, OskCloseKey.TargetLost)], rig.Posted);
+
+        front = true;
+        Deliver(rig, 2, ActionKind.Ok);
+        rig.RunWindowThread();
+        Assert.Equal([(0x1234L, "q")], rig.ForegroundSink.Typed);
+        Assert.Equal(2, rig.Posted.Count);
+    }
+
+    [Fact]
+    public void A_character_after_the_hide_is_dropped_as_closed_and_asks_for_nothing()
+    {
+        var rig = ForegroundRig(_ => false);
+        rig.Port.Hide(new HideOsk(300, 1));
+        Deliver(rig, 1, ActionKind.Ok);
+        rig.RunWindowThread();
+
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "oskTextDropped");
+        Assert.Empty(rig.Posted);
+    }
+
+    [Fact]
+    public void Web_none_and_a_foreground_without_a_handle_never_ask_whether_a_window_is_in_front()
+    {
+        var asked = 0;
+        Func<long, bool> front = _ =>
+        {
+            asked++;
+            return false;
+        };
+
+        var web = new Rig(_ => OwnerA, front);
+        web.Port.Show(ShowWeb(1, "netflix"));
+        Deliver(web, 1, ActionKind.Ok);
+        web.RunWindowThread();
+        Assert.Equal(["q"], web.Sink.Typed.Select(typed => typed.Text));
+
+        var none = new Rig(_ => OwnerA, front);
+        none.Port.Show(new ShowOsk(101, OskTarget.None, 1));
+        Deliver(none, 1, ActionKind.Ok);
+        none.RunWindowThread();
+
+        var noSink = new Rig(_ => OwnerA, front);
+        noSink.Port.Show(new ShowOsk(101, new OskTarget(OskTargetKind.Foreground, null, null), 1));
+        Deliver(noSink, 1, ActionKind.Ok);
+        noSink.RunWindowThread();
+
+        Assert.Equal(0, asked);
+        Assert.Empty(web.Posted);
+        Assert.Empty(none.Posted);
+        Assert.Empty(noSink.Posted);
+        AssertDropped(noSink, 1, "noSink", count: 1);
+        Assert.DoesNotContain(web.Log.Entries, entry => entry.Msg == "oskTextDropped");
+        Assert.DoesNotContain(none.Log.Entries, entry => entry.Msg == "oskTextDropped");
+        Assert.Empty(none.ForegroundSink.Typed);
+        Assert.Empty(none.Sink.Typed);
+    }
+
+    [Fact]
+    public void A_click_and_a_held_delete_go_through_the_same_gate_as_an_action()
+    {
+        var rig = ForegroundRig(_ => false, showId: 3);
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, Letter("k")));
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, Letter("k")));
+        var delete = Special(OskKeyKind.Delete);
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, delete));
+        rig.Now += LongPressMs;
+        rig.Timer.Fire();
+        rig.Now += RepeatIntervalMs;
+        rig.Timer.Fire();
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, delete));
+
+        Assert.Empty(rig.ForegroundSink.Typed);
+        Assert.Empty(rig.ForegroundSink.Erased);
+        AssertDropped(rig, 3, "targetNotForeground", count: 3);
+        Assert.Equal([new OskCloseRequested(3, OskCloseKey.TargetLost)], rig.Posted);
     }
 
     [Fact]

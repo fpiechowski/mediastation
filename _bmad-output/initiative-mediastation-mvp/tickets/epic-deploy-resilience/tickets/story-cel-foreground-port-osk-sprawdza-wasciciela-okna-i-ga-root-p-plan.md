@@ -3,14 +3,14 @@ title: 'Cel foreground: port OSK sprawdza właściciela okna i GA_ROOT przed ka�
 type: 'feature'
 ticket: 7
 created: '2026-11-25'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: '7f78cda42fd9b753884f86d9dcd4cd29c5ecd08b'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -78,18 +78,18 @@ Maszyna planu: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`),
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Contracts/OskCommands.cs` -- dopisać `TargetLost` na końcu `OskCloseKey` z komentarzem (port OSK: cel `foreground` stracił okno, AD-9) -- nowa wartość kontraktu.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Osk.cs` -- `OskReasons.TargetLost`; `OnOskCloseRequested` mapuje `TargetLost` → `CloseOsk(OskReasons.TargetLost, restoreRouting: true)` bez `action`; komentarze `OskCloseAction`/`OskTrace.Action` wymieniają `targetLost` obok `textFocusLost` -- AD-9 „Zamknięcie”.
-- [ ] `src/MediaStation.App/Platform/Window/WindowOskPort.cs` -- delegat `isForeground`; w gałęzi `Foreground` `Type` i `Delete`: po `TargetChanged` sprawdzić `GA_ROOT` (wyjątek = obce), przy odrzuceniu log `oskTextDropped` z odpowiednim powodem i jedno `OskCloseRequested(showId, TargetLost)` na pokazanie (pole np. `_targetLostShowId` na wątku okna); stałe powodów `targetChanged`/`targetNotForeground` w jednym miejscu; doc komentarze klasy i parametru -- AD-9 „Sprawdzenie w porcie”.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- `isForeground: Win32ForegroundTarget.IsForeground` -- produkt używa sprawdzenia.
-- [ ] `tests/MediaStation.Core.Tests/WindowOskPortTests.cs` -- `Rig` z opcjonalnym `isForeground`; testy wierszy macierzy portu (obce okno: brak wołań sinka, `warn` z kluczami `showId`,`reason`, dokładnie jeden post na pokazanie przy dwóch znakach i „Usuń”; zmiana właściciela też postuje raz i nie pyta `isForeground`; rzucający `isForeground`; nowe pokazanie postuje znów; cel na wierzchu bez posta; `web`, `none`, `noSink` bez posta i bez pytania delegata; klik myszy i przytrzymanie „Usuń” idą tą samą bramką); istniejące testy 10.9 dostają asercję posta.
-- [ ] `tests/MediaStation.Core.Tests/CoreMessageContractTests.cs` -- `InlineData(OskCloseKey.TargetLost, "targetLost")`, schemat `osk-close-requested` z `["back","done","targetLost"]`.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorOskTests.cs` -- `TargetLost` nad `native` i `moonlight` w `Foreground`: komendy dokładnie `[HideOsk(showId), SetInputRouting(App, typ, pointer)]`, bez `SendPageOsk`, trace `Closed`/`targetLost`/`Action` null; aplikacja już nie `Foreground` → routing `shell`; nieaktualny `showId` i zamknięta OSK → `Ignored staleShowId`; pin `"targetLost"`.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorLoopTests.cs` -- wpis `oskClosed` z `reason: targetLost` bez klucza `action`.
-- [ ] `tests/MediaStation.App.Tests/ForegroundTextSinkNotepadTests.cs` (w tej klasie, bo `KeyHookProbe`, `SinkOnQueue` i `ForegroundHelper` są w niej prywatne) -- test z prawdziwym Notatnikiem: prawdziwy `WindowOskPort` (fałszywa powierzchnia i widoczność, prawdziwe `Win32ForegroundTarget.OwnerOf`/`IsForeground`, prawdziwy `ForegroundTextSink` na `SinkOnQueue`), `ShowOsk(foreground(notepad.Hwnd))`, potem obce okno WPF przejmuje pierwszy plan, OK na `q`: pole obcego okna puste, tekst Notatnika = baseline, hook bez zdarzeń z markerem, log ma `warn oskTextDropped targetNotForeground`, brak `foregroundTextSent`, `Posted` = `[OskCloseRequested(showId, TargetLost)]`; drugi OK nie dodaje posta. Kontrola pozytywna w tym samym teście albo osobnym: Notatnik na wierzchu, OK typuje `q`, brak posta (sprzątanie jak w istniejących testach).
-- [ ] `tools/check-osk-netflix/foreground.ps1` i opis w `tools/check-osk-netflix.ps1` -- F4: zamiast `foregroundMismatch` wymagać w 4 s jednego `oskTextDropped` `targetNotForeground` i `oskClosed` `reason=targetLost` bez `action`, OSK zamknięta, obce okno 0 znaków, `foregroundTextSent` 0, dokument bez zmian; F5 (gdy mierzalny): to samo, a „klawiatura zostaje otwarta” zamienić na „zamknięta z `targetLost`”, zamknięcie przez `Close-FgOsk` tylko gdy dalej otwarta; `end`: `oskTextDropped` dozwolone tylko jako `targetNotForeground` w liczbie zmierzonej w F4+F5, `targetChanged` 0, lista dozwolonych `warn` dostaje `oskTextDropped targetNotForeground` (`foregroundMismatch` zostaje tolerowany, wyścig sinka); tytuły kroków; żaden krok ani przypadek N/A nie znika.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-250: `status: done 2026-11-25` z `resolution` (część 2 zbudowana w 11.7, część 1 przyjęta przez Winstona; otwarte dla odbioru: Plex/okno strumienia Moonlighta) i linia `Update ... Dev 11.7, ran on <maszyna>`.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- w AD-8 „Ślad w logu”, AD-9 „Cel `foreground` po zmianie okna” i AD-16 zamienić „do zbudowania” na „zbudowane [ticket 11.7, data]”, bez zmiany treści decyzji.
+- [x] `src/MediaStation.Core/Contracts/OskCommands.cs` -- dopisać `TargetLost` na końcu `OskCloseKey` z komentarzem (port OSK: cel `foreground` stracił okno, AD-9) -- nowa wartość kontraktu.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Osk.cs` -- `OskReasons.TargetLost`; `OnOskCloseRequested` mapuje `TargetLost` → `CloseOsk(OskReasons.TargetLost, restoreRouting: true)` bez `action`; komentarze `OskCloseAction`/`OskTrace.Action` wymieniają `targetLost` obok `textFocusLost` -- AD-9 „Zamknięcie”.
+- [x] `src/MediaStation.App/Platform/Window/WindowOskPort.cs` -- delegat `isForeground`; w gałęzi `Foreground` `Type` i `Delete`: po `TargetChanged` sprawdzić `GA_ROOT` (wyjątek = obce), przy odrzuceniu log `oskTextDropped` z odpowiednim powodem i jedno `OskCloseRequested(showId, TargetLost)` na pokazanie (pole np. `_targetLostShowId` na wątku okna); stałe powodów `targetChanged`/`targetNotForeground` w jednym miejscu; doc komentarze klasy i parametru -- AD-9 „Sprawdzenie w porcie”.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- `isForeground: Win32ForegroundTarget.IsForeground` -- produkt używa sprawdzenia.
+- [x] `tests/MediaStation.Core.Tests/WindowOskPortTests.cs` -- `Rig` z opcjonalnym `isForeground`; testy wierszy macierzy portu (obce okno: brak wołań sinka, `warn` z kluczami `showId`,`reason`, dokładnie jeden post na pokazanie przy dwóch znakach i „Usuń”; zmiana właściciela też postuje raz i nie pyta `isForeground`; rzucający `isForeground`; nowe pokazanie postuje znów; cel na wierzchu bez posta; `web`, `none`, `noSink` bez posta i bez pytania delegata; klik myszy i przytrzymanie „Usuń” idą tą samą bramką); istniejące testy 10.9 dostają asercję posta.
+- [x] `tests/MediaStation.Core.Tests/CoreMessageContractTests.cs` -- `InlineData(OskCloseKey.TargetLost, "targetLost")`, schemat `osk-close-requested` z `["back","done","targetLost"]`.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorOskTests.cs` -- `TargetLost` nad `native` i `moonlight` w `Foreground`: komendy dokładnie `[HideOsk(showId), SetInputRouting(App, typ, pointer)]`, bez `SendPageOsk`, trace `Closed`/`targetLost`/`Action` null; aplikacja już nie `Foreground` → routing `shell`; nieaktualny `showId` i zamknięta OSK → `Ignored staleShowId`; pin `"targetLost"`.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorLoopTests.cs` -- wpis `oskClosed` z `reason: targetLost` bez klucza `action`.
+- [x] `tests/MediaStation.App.Tests/ForegroundTextSinkNotepadTests.cs` (w tej klasie, bo `KeyHookProbe`, `SinkOnQueue` i `ForegroundHelper` są w niej prywatne) -- test z prawdziwym Notatnikiem: prawdziwy `WindowOskPort` (fałszywa powierzchnia i widoczność, prawdziwe `Win32ForegroundTarget.OwnerOf`/`IsForeground`, prawdziwy `ForegroundTextSink` na `SinkOnQueue`), `ShowOsk(foreground(notepad.Hwnd))`, potem obce okno WPF przejmuje pierwszy plan, OK na `q`: pole obcego okna puste, tekst Notatnika = baseline, hook bez zdarzeń z markerem, log ma `warn oskTextDropped targetNotForeground`, brak `foregroundTextSent`, `Posted` = `[OskCloseRequested(showId, TargetLost)]`; drugi OK nie dodaje posta. Kontrola pozytywna w tym samym teście albo osobnym: Notatnik na wierzchu, OK typuje `q`, brak posta (sprzątanie jak w istniejących testach).
+- [x] `tools/check-osk-netflix/foreground.ps1` i opis w `tools/check-osk-netflix.ps1` -- F4: zamiast `foregroundMismatch` wymagać w 4 s jednego `oskTextDropped` `targetNotForeground` i `oskClosed` `reason=targetLost` bez `action`, OSK zamknięta, obce okno 0 znaków, `foregroundTextSent` 0, dokument bez zmian; F5 (gdy mierzalny): to samo, a „klawiatura zostaje otwarta” zamienić na „zamknięta z `targetLost`”, zamknięcie przez `Close-FgOsk` tylko gdy dalej otwarta; `end`: `oskTextDropped` dozwolone tylko jako `targetNotForeground` w liczbie zmierzonej w F4+F5, `targetChanged` 0, lista dozwolonych `warn` dostaje `oskTextDropped targetNotForeground` (`foregroundMismatch` zostaje tolerowany, wyścig sinka); tytuły kroków; żaden krok ani przypadek N/A nie znika.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-250: `status: done 2026-11-25` z `resolution` (część 2 zbudowana w 11.7, część 1 przyjęta przez Winstona; otwarte dla odbioru: Plex/okno strumienia Moonlighta) i linia `Update ... Dev 11.7, ran on <maszyna>`.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- w AD-8 „Ślad w logu”, AD-9 „Cel `foreground` po zmianie okna” i AD-16 zamienić „do zbudowania” na „zbudowane [ticket 11.7, data]”, bez zmiany treści decyzji.
 
 **Acceptance Criteria:**
 - Given cel `foreground` nad Notatnikiem i obce okno na wierzchu po pokazaniu OSK, when pierwszy znak z D-pada albo kliku, then OSK znika, log aplikacji ma `warn oskTextDropped {reason: targetNotForeground}` i `info oskClosed {reason: targetLost}` bez `action`, obce okno ma 0 znaków, a dokument Notatnika się nie zmienia.
@@ -99,9 +99,56 @@ Maszyna planu: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`),
 
 ## Implementation Notes
 
+Dev 11.7, 2026-11-25, maszyna UM760 (MEDIASTATION, F7BSI, EliteMini Series; `baseline_revision` zostaje z planu, `7f78cda`, więc diff obejmuje też commit planu `978a4d3`).
+
+- `OskCommands.cs`: `OskCloseKey.TargetLost` na końcu enumu (JSON `targetLost`), komentarze.
+- `Orchestrator.Osk.cs`: `OskReasons.TargetLost`; `OnOskCloseRequested` jako `switch` (`Back`, `TargetLost` bez `action`, reszta `Done`); komentarz `OskTrace.Action` wymienia `targetLost`. `CloseOsk(..., restoreRouting: true)` bez zmian, więc `[HideOsk, SetInputRouting]`; `PageOsk` daje `SendPageOsk` tylko dla celu `web`.
+- `WindowOskPort.cs`: parametr `isForeground` (po `windowOwner`), bramka `TargetAccepts(showId, hwnd)` w `Type` i `Delete` zamiast `TargetChanged`+`DropTargetChanged`: kolejność `IsUnusable` (jak dotąd, przed bramką), właściciel (`targetChanged`, `IsForeground` nie jest pytane), `GA_ROOT` (`targetNotForeground`, wyjątek delegata = odrzucenie); jedno `DropText` (klucze `showId`, `reason`) i `_targetLostShowId` (jedno `OskCloseRequested{TargetLost}` na `showId`; następne pokazanie ma inny `showId`, więc stan sam się zeruje, bez resetu w `OnShow`/`OnSetTarget`). Klik myszy i przytrzymanie „Usuń” idą przez `Perform`, więc tą samą bramką. Bez delegata port nie pyta (istniejące testy bez zmiany).
+- `CompositionRoot.cs`: `isForeground: Win32ForegroundTarget.IsForeground` obok `windowOwner:`.
+- Testy: `WindowOskPortTests` (8 nowych testów wierszy macierzy, `Rig` z `isForeground`, asercje posta w istniejących testach 10.9), `OrchestratorOskTests` (`targetLost` nad `native` i `moonlight`, nieaktualny `showId`, zamknięta OSK, pin stringu), `CoreMessageContractTests` (round-trip i schemat), `OrchestratorLoopTests` (wpis `oskClosed` `targetLost` bez klucza `action`), `ForegroundTextSinkNotepadTests` (prawdziwy `WindowOskPort` z prawdziwym `Win32ForegroundTarget` i `ForegroundTextSink` nad prawdziwym Notatnikiem: obce okno WPF na wierzchu, dwa OK: pole obce puste, Notatnik bez zmian, hook bez zdarzeń, brak `foregroundTextSent`, dwa `oskTextDropped targetNotForeground`, dokładnie jeden `OskCloseRequested{TargetLost}`; kontrola pozytywna w osobnym teście: Notatnik na wierzchu, `q` wpisane, brak posta).
+- `tools/check-osk-netflix/foreground.ps1` i opis w `tools/check-osk-netflix.ps1`: F4 i F5 oczekują jednego `oskTextDropped targetNotForeground`, jednego `oskClosed reason=targetLost` bez pola `action` i zamkniętej OSK (zamiast `foregroundMismatch` i otwartej); F5 zamyka OSK przez `Close-FgOsk` tylko gdy dalej otwarta; `end` dopuszcza `oskTextDropped` wyłącznie jako `targetNotForeground` w liczbie zmierzonej w F4+F5 (`$script:FgMeasuredDrops`), `targetChanged` zostaje 0, lista dozwolonych `warn` dostaje `oskTextDropped targetNotForeground`; żaden krok ani przypadek N/A nie zniknął. Nowe pomocniki: `Get-FgDropCount`, `Get-FgTargetLostClosed`, `Get-FgActionCount`.
+- Dokumenty: DW-250 `done` z `resolution` i `Update`; architektura AD-8, AD-9, AD-16: „do zbudowania” zamienione na „zbudowane [ticket 11.7]”, wpis `event` w `.memlog.md` architektury.
+- Odchylenie od planu: test Orchestratora „aplikacja już nie `Foreground` → routing `shell`” pominięty: `CloseOskAfterExit` zamyka OSK w tym samym kroku, w którym aplikacja opuszcza `Foreground`, więc `targetLost` przy otwartej OSK nad aplikacją poza `Foreground` nie jest osiągalny (`RouteBeforeOsk` zostaje pokryty istniejącymi testami zamknięcia).
+- Pliki `src/` zapisane w CRLF jak reszta kopii roboczej (test `OskWindowSourceTests` porównuje `\r\n`).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-25 — Review pass
+- verdicts: 27 findings — high 0, medium 3, low 17, false 7, maybe-false 0 (routes: 9 rows patch in 7 entries, 18 rows reject; the three `medium` rows share one root cause)
+- findings:
+  - Blind Hunter (10):
+    - `[medium]` `[patch]` `isForeground` jest opcjonalny, a żaden test nie sprawdza, że `CompositionRoot` go przekazuje (też verification-gap) — realne: pominięcie argumentu wyłącza DW-250 w produkcie przy zielonych testach; poprawka: `Assert.Contains("isForeground: Win32ForegroundTarget.IsForeground", ...)` obok asercji `windowOwner:` w `CompositionRootStartupOrderTests`.
+    - `[false]` `[reject]` `_targetLostShowId` nie jest zerowany przy zmianie celu w tym samym pokazaniu — `SetOskTarget` zmienia cel tylko z `none` na `web(appId)` (AD-8, 8.25), więc cel `foreground` nie dostaje nowego celu w tym samym `showId`; stan klucza `showId` zeruje się z następnym pokazaniem.
+    - `[low]` `[reject]` wyjątek `isForeground` loguje się jako zwykłe `targetNotForeground` — wiersz macierzy z intencji wprost mówi „traktowane jak `targetNotForeground` (bezpieczny kierunek)”, a osobny powód to nowa wartość listy zamkniętej AD-9 poza zakresem ticketu; skutek mało prawdopodobny (delegat to `GetAncestor` bez wyjątków).
+    - `[false]` `[reject]` `PortOnNotepad` na puli wątków może wykonać dwa `Ok` równolegle — `Enqueue`/`Drain` portu serializuje pracę przez `_scheduled`, więc `_targetLostShowId` nie jest ścigany (potwierdza lens verification-gap).
+    - `[low]` `[reject]` `switch` w `OnOskCloseRequested` mapuje nieznany klucz na `Done` — to zachowanie sprzed zmiany (trójnik: wszystko poza `Back` było `Done`), a enum ma teraz trzy wartości, wszystkie obsłużone; nieznana wartość jest nieosiągalna.
+    - `[low]` `[reject]` plan nieaktualny, brak dowodów weryfikacji — poprawka to edycja planu tej budowy, a `## Auto Run Result` jest zapisywany w Finalize.
+    - `[low]` `[patch]` wpis `.memlog.md` mówi „bez zmiany treści decyzji”, a dopisał powód do listy porażek TextSink — poprawione brzmienie wpisu.
+    - `[low]` `[reject]` DW-250 `done` z otwartymi punktami odbioru — format wpisu i `resolution` z planu (zadanie prescribuje `done` z listą otwartych dla odbioru); odbiór zbiorczy ma własne wpisy (DW-248).
+    - `[low]` `[patch]` test `Web_none_and_a_foreground_without_a_handle…` ma słabe asercje dla `none` i `web` — dopisane: brak `oskTextDropped` w obu i brak wywołań sinków dla `none`.
+    - `[low]` `[reject]` stałe powodów w połowie scentralizowane, dublowane atrapy — kosmetyka bez nazwanej szkody; atrapy w `App.Tests` istnieją, bo test linkuje `WindowOskPort` a nie `Core.Tests`.
+  - Edge Case Hunter (8):
+    - `[low]` `[reject]` chwilowa zmiana foreground zamyka OSK na stałe — to decyzja Winstona (AD-9: „zamyka już pierwsze odrzucenie, a nie powtórne”), intencja wyklucza łagodniejszą regułę.
+    - `[false]` `[reject]` jedyne żądanie `TargetLost` może zginąć i `_targetLostShowId` zostaje — żądanie idzie `loop.Post` w procesie, Orchestrator zamyka bieżące pokazanie albo ignoruje nieaktualne, a każdy kolejny `showId` jest nowym kluczem.
+    - `[low]` `[reject]` wyjątek `isForeground` jako `targetNotForeground` bez osobnego wpisu — jak w Blind Hunter 3.
+    - `[low]` `[reject]` nieznany klucz jako `Done` — jak w Blind Hunter 5.
+    - `[low]` `[patch]` komentarz `OskTrace.Action` nie mówi, że `targetLost` (prośba portu) nie ma `action` — dopisane.
+    - `[low]` `[patch]` komentarz `OskCloseAction` bez zdania o `targetLost` i `textFocusLost` (zadanie planu) — dopisane.
+    - `[false]` `[reject]` brak testu „aplikacja poza `Foreground` → routing `shell`” — nieosiągalne: `CloseOskAfterExit` zamyka OSK w tym samym kroku, w którym aplikacja opuszcza `Foreground`; odchylenie zapisane w Implementation Notes.
+    - `[low]` `[patch]` AD-8 w „Ślad w logu” wymienia przypadki bez `action`, a nie `targetLost` — dopisane.
+  - Verification Gap (2):
+    - `[medium]` `[patch]` wiązanie `isForeground` w `CompositionRoot` bez testu — ten sam korzeń co pierwszy wiersz Blind Huntera, jedna poprawka.
+    - `[low]` `[patch]` tekst `VERDICT PASS` w `foreground.ps1` nadal mówi `foregroundMismatch` — zmieniony na `targetLost`.
+  - Intent Alignment (7, opisowe):
+    - `[low]` `[reject]` test z Notatnikiem wysyła OK, nie klik myszy, a „OSK zamknięta” to tylko `Posted()` — klik i `Perform` pokrywa test jednostkowy z atrapami, a pełną ścieżkę od kliku do `oskClosed` ma F4 (E2E, `fp-e2e`), zgodnie z planem.
+    - `[low]` `[reject]` brak testu łączącego port z Orchestratorem — połączenie to `loop.Post`, oba końce mają testy, a całość F4/F5 na żywo.
+    - `[medium→patch]` wiązanie w `CompositionRoot` bez testu — ten sam korzeń co wyżej (Blind Hunter 1).
+    - `[false]` `[reject]` typy TS poza diffem — generowane poza gitem, zweryfikowane `npm run contracts`, `typecheck`, `npm test` (0).
+    - `[false]` `[reject]` routing poza `Foreground` — jak Edge Case 7.
+    - `[low]` `[reject]` `targetChanged` tylko w testach jednostkowych — zapisane w planie i AD-9 („Nie wiadomo”).
+    - `[false]` `[reject]` Plex i Moonlight bez dowodu, plik planu nieaktualny — best-effort i odbiór zbiorczy z intencji; plan zapisuje Finalize.
 
 ## Design Notes
 
@@ -125,4 +172,32 @@ Port nie zna odpowiedzi Orchestratora, więc „pierwsze odrzucenie” to stan p
 ## Auto Run Result
 
 Status: ready-for-dev (plan, `Halt after planning.`), 2026-11-25, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Route `full` (pinned), risk `medium` (z wpisu; badanie go nie podniosło). Ticket z drzewa: `tickets.py find initiative-mediastation-mvp 11.7` (w worktree brak `core.active_initiative`, więc folder podany jawnie). Najważniejsze ustalenie badania: kroki F4 i F5 `tools/check-osk-netflix.ps1 -Target foreground` dziś wymagają `foregroundMismatch` i otwartej OSK, a `end` zera `oskTextDropped`; po zmianie port łapie obce okno pierwszy i zamyka OSK, więc kontrola zmienia oczekiwania bez utraty kroków (zadanie w planie). Plan przekracza 1600 tokenów (`oversized`).
+
+### Dev 11.7 (2026-11-25, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built. Trasa `full`, przegląd `thorough` (pinned): cztery soczewki (`blind-hunter`, `edge-case-hunter`, `verification-gap`, `intent-alignment`), jedna runda, bez pętli.
+
+**Zbudowane.** Port OSK (`WindowOskPort`) przed każdym znakiem i „Usuń” celu `foreground(hwnd)` sprawdza właściciela uchwytu (`targetChanged`) i `GA_ROOT` okna na pierwszym planie (`targetNotForeground`, `Win32ForegroundTarget.IsForeground` wstrzyknięte jako `isForeground`). Odrzucenie to jeden `warn oskTextDropped {showId, reason}` i, pierwsze w pokazaniu, `OskCloseRequested{showId, TargetLost}`; Orchestrator zamyka OSK jak „Gotowe” (`[HideOsk, SetInputRouting]`, bez `SendPageOsk`, `oskClosed {reason: targetLost}` bez `action`). Klik myszy i przytrzymanie „Usuń” idą tą samą bramką (`Perform`). Sink bez zmian.
+
+**Pliki.**
+- `src/MediaStation.Core/Contracts/OskCommands.cs` — `OskCloseKey.TargetLost` na końcu.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Osk.cs` — `OskReasons.TargetLost`, `switch` w `OnOskCloseRequested`, komentarze.
+- `src/MediaStation.App/Platform/Window/WindowOskPort.cs` — `isForeground`, `TargetAccepts`, `_targetLostShowId`.
+- `src/MediaStation.App/CompositionRoot.cs` — `isForeground: Win32ForegroundTarget.IsForeground`.
+- `tests/MediaStation.Core.Tests/` — `WindowOskPortTests` (8 nowych, asercje posta w istniejących 10.9), `OrchestratorOskTests`, `OrchestratorLoopTests`, `CoreMessageContractTests`, `CompositionRootStartupOrderTests` (wiązanie `isForeground`).
+- `tests/MediaStation.App.Tests/ForegroundTextSinkNotepadTests.cs` — dwa testy z prawdziwym Notatnikiem i prawdziwym portem (obce okno na wierzchu; kontrola pozytywna).
+- `tools/check-osk-netflix/foreground.ps1`, `tools/check-osk-netflix.ps1` — F4, F5 i `end` oczekują `targetNotForeground` ×1 i `oskClosed targetLost` bez `action`, żaden krok nie zniknął.
+- `_bmad-output/.../deferred-work.md` (DW-250 `done`), `architecture-mediastation.md` i `.memlog.md` (AD-8, AD-9, AD-16: „zbudowane [ticket 11.7]”).
+
+**Przegląd.** 27 wierszy: patch 9 wierszy w 7 wpisach (wiązanie `isForeground` w `CompositionRoot` pod testem źródła; asercje testu `web`/`none`/`noSink`; komentarze `OskTrace.Action` i `OskCloseAction`; zdanie o `targetLost` w AD-8; brzmienie wpisu `.memlog.md`; tekst `VERDICT PASS` kontroli), deferred 0, odrzucone 18 z uzasadnieniem w `## Review Triage Log` (m.in. łagodniejsza reguła zamykania: decyzja Winstona; osobny powód dla wyjątku `isForeground`: wiersz macierzy z intencji; nieosiągalny routing `shell`). Patch `high` 0, `medium` 1 (jedna przyczyna, trzy wiersze).
+
+**Follow-up review recommended:** `false` (patched: high 0, medium 1).
+
+**Weryfikacja (UM760, po poprawkach przeglądu).**
+- `dotnet test MediaStation.slnx`: 4544 testów, 0 błędów, 1 pominięty (opt-in DW-301); nowe testy portu, Orchestratora, pętli, kontraktu i dwa z prawdziwym Notatnikiem przechodzą (nie pominięte).
+- `web/`: `npm run contracts` 0, `npm run typecheck` 0, `npm test` 0 (52 pliki, 2015 testów); schemat `osk-close-requested` ma `targetLost`; `package-lock.json` bez zmian, więc bez `npm ci`; `git diff --stat 7f78cda… -- web/` puste.
+- `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1`: exit 0 na Windows PowerShell 5.1 i pwsh 7; parser 5.1 i 7 na `check-osk-netflix.ps1` i `foreground.ps1`: 0 błędów.
+- Nie uruchomiono: żywych kontroli (`check-osk-netflix.ps1 -Target foreground`, `-Target web`, `-ForegroundApp moonlight`): należą do etapu E2E (`fp-e2e`).
+
+**Ryzyka resztkowe.** `targetChanged` na żywo nie wystąpi (tylko testy jednostkowe); F5 może zostać N/A (`managed=false`, jak w 10.10); Plex i okno strumienia Moonlighta do zbiorczego odbioru na UM760 (DW-248). Odchylenie od planu: brak testu Orchestratora „aplikacja poza `Foreground` → routing `shell`” (nieosiągalny przez `CloseOskAfterExit`).
 
