@@ -322,3 +322,28 @@ Wyniki M1-M7: `fullScreen` True (okno 0,0-3840,2160 = monitor, bez `WS_CAPTION`,
 Nie wystąpiło na żywo (jawnie): Plex (niezainstalowany; Done when 5), kafelek `moonlight` ze strumieniem i OSK w sesji (Non-goals), gałąź `none` bez `hwnd` (testy jednostkowe), F5 (patrz wyżej). Hosty wykrywane przez mDNS nie wystąpiły (lista 1 → 1, `alder` wyłączony).
 
 E2E verdict: fail
+
+### Attempt 3
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: 7537ffc5c8d8769af55032206e31b492c7a24557. Data: 2026-11-25, 02:50-02:55 (czas lokalny; logi kontroli w UTC 01:50-01:53). Drzewo czyste, żaden proces MediaStation/Moonlight/Notepad nie działał na starcie ani po końcu. `git diff c8992a5 --stat -- web/` puste (od Dev #3 w `src/` tylko `OskWindow.xaml.cs` i `PointerInput.cs`).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Publikacja z HEAD | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass (exit 0, 11 s) | `src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\` |
+| F1 Notatnik na własnym pliku na wierzchu | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground` | pass | folder dowodów `%LOCALAPPDATA%\MediaStation\logs\osk-foreground-evidence-20261125-015043` |
+| F2 Klawiatura: `oskOpened`, bez aktywacji | ta sama kontrola | pass | `f2-osk-open.png` |
+| F3 litery, wariant, Usuń | ta sama kontrola | pass: dokument zgodny po każdym kroku, `foregroundTextSent` 6/6, `textInsertDropped` 0 | `f3-typed.png` |
+| F3v OK na wariancie wraca na klawisz bazowy (a c e l n o s z, mysz nad `q`) | ta sama kontrola | pass: dla każdej z 8 liter dokument zgodny po wariancie i po literze bazowej, `oskPointerApplied` x0, `foregroundTextSent` 16/16, `textInsertDropped` 0 | `measurements.jsonl` |
+| F3p fraza „pamiętniki wampirów” (ścieżka `fg-phrase-walk`) | ta sama kontrola | pass: dokument zgodny (40 znaków z markerem F3v), `foregroundTextSent` 20/20, `textInsertDropped` 0 | `f3p-typed.png` (obejrzany: koniec „wampirów”, fokus panelu na `w`) |
+| F4 obce okno, klik w klawisz | ta sama kontrola | pass: obcy tekst 0 znaków, `foregroundMismatch` x1, `foregroundTextSent` 0 | `f4-foreign.png` |
+| F5 drugie okno Notatnika | ta sama kontrola | not-applicable, przyczyna z kontroli (nie zgadnięta): brak `oskOpened` w 5 s, bo brama foreground trzyma to okno jako `managed=false` (okno aplikacji inne niż podpięte jest obce, klawisz Klawiatura przechodzi do niego, AD-8); nie mierzone. Przyczyna zgodna z Dev #3; bez DW (DW-250 pokrywa zachowanie po zmianie celu) | wyjście kontroli |
+| F6 Ctrl+S, Zamknij | ta sama kontrola | pass: plik = dokument, `notRunning`, okno i Notatnik zniknęły | `measurements.jsonl` |
+| Sprawdzenia końcowe F | ta sama kontrola | pass: `oskWindowActivated` 0, `inputInjectionShutdownTimedOut` 0, `oskTextDropped` 0 (`targetChanged` 0); log i dowody bez frazy i znacznika. Exit 0, `VERDICT PASS` (100 s) | `end-counts` w `measurements.jsonl` |
+| M1-M7 UI Moonlighta | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight` | pass (exit 0, `VERDICT PASS`, 36 s) | `%LOCALAPPDATA%\MediaStation\logs\osk-foreground-evidence-20261125-015230` (`m1-moonlight.png`, `m3-osk-over-moonlight.png`, `m5-typed.png`; M1 i M3 obejrzane) |
+| `ForegroundTextSinkNotepadTests` x3 | `dotnet test tests/MediaStation.App.Tests --filter "FullyQualifiedName~ForegroundTextSinkNotepadTests"` | pass 3/3 (exit 0 w każdym) | wyjście poleceń |
+
+Wyniki M1-M7: M1 `fullScreen` True (okno 0,0-3840,2160 = monitor, bez `WS_CAPTION`, `uidisplaymode` '2'); M2a po jednej strzałce w górę fokus NIE jest na przycisku paska (klasa `NavigableItemDelegate_QMLTYPE_64_QML_66`, element listy hostów), informacja dla odbioru, nie porażka; M2 dialog „Dodaj komputer” z pustym polem; M3 5 z 5 punktów = okno OSK, punkt 20 px nad nią = klient, widoczne, foreground bez zmian, zrzut pokazuje nakładkę nad dialogiem w pełnoekranowym UI; M4 pole 10 znaków zgodne, `foregroundTextSent` 10/10; M5 litera z wariantu (`ł`) 11 znaków, `foregroundTextSent` 1, po Usuń 10 znaków i 1; M6 OSK zamknięta, pole zachowało fokus i tekst; M7 `dialogCancelled` True, `notRunning` True, okno i proces klienta zniknęły, `graceful` True, lista hostów przed 1, po 1 (bez zmian; `Restore-MlHosts` i `reg import` niepotrzebne); końcowe zera jak w F. Nic nie sparowano, host nie dodany. Wynik pomiaru nakładki nad pełnym ekranem zapisany w Notes epiki i Open Questions spec (potwierdzenie E2E 10.10 #3); fallback AD-9 nie jest budowany.
+
+Nie wystąpiło na żywo (jawnie): Plex (niezainstalowany; Done when 5), kafelek `moonlight` ze strumieniem i OSK w sesji (Non-goals), gałąź `none` bez `hwnd` (testy jednostkowe), F5 (not-applicable wyżej), cel `web` (konto Netflixa; to samo okno `OskWindow`), hosty z mDNS (lista 1 → 1).
+
+E2E verdict: pass
