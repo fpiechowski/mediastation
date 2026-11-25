@@ -3364,3 +3364,12 @@ severity: low
 reason: Ticket 11.5 przeniósł tylko `check-browserhost-adopt.ps1` do izolowanego data roota (kopia aplikacji, `install.json`, AD-17). Pozostałe kontrole `check-browserhost-*` i zestaw `check-browserhost-e2e.ps1` nadal podmieniają `%LOCALAPPDATA%\MediaStation\config\apps.json` użytkownika (kopia i przywrócenie w `finally`) i piszą profil oraz log w jego danych, więc przerwany bieg zostawia `apps.json.restore-bak`, a E2E tych kontroli nie wolno uruchamiać na maszynie z danymi użytkownika bez uwagi. Naprawa to ten sam wzór co w adopt: kopia aplikacji, `install.json`, `Write-CheckConfig`, profil i log pod katalogiem kontroli, asercje izolacji (hash `config\`, `Get-UserLogStartProblems`).
 owner: epic-deploy-resilience
 status: open
+
+### DW-323: Bieg L w `check-supervise.ps1` (krok 9) może zakończyć oczekiwanie na `snapshotPublished` dziecka, którego shell zaraz padnie.
+origin: Build 11.5 #2 (E2E attempt 2, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-supervise.ps1`, warunek oczekiwania w okolicy linii 1576 (run L, od 11.4, `24c1d56`)
+source_spec: epic-deploy-resilience, ticket 11.5 (plan, `## E2E checks`, attempt 2)
+severity: low
+reason: W pierwszym biegu `check-supervise.ps1 -Netflix` krok 9 (run L) padł: dziecko 1 zapisało `snapshotPublished` tuż przed awarią shella, warunek oczekiwania był spełniony od razu i kontrola nie przywróciła `index.html`. Powtórzenie przeszło (`VERDICT PASS`). Ticket 11.5 nie dotyka tego kodu ani `snapshotPublished` w `src`; przyczyna to wniosek z logów, nie odtworzony błąd. Dowód: `supervise-evidence-20261125183012`. Naprawa: warunek ma czekać na stan, który przeżywa awarię shella (nowe dziecko po restarcie), nie na sam wpis `snapshotPublished`.
+owner: epic-deploy-resilience
+status: open

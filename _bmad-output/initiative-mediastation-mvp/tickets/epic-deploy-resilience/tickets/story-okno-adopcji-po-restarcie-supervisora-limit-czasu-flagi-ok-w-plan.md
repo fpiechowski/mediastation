@@ -3,7 +3,7 @@ title: 'Okno adopcji po restarcie supervisora: limit czasu flagi, OK w trakcie P
 type: 'feature'
 ticket: 5
 created: '2026-11-25'
-status: built
+status: done
 baseline_revision: '3c3b73d0c2df25d53b8e0c51069c2ec85c3f1480'
 route: 'full'
 route_source: 'pinned'
