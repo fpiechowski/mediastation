@@ -250,7 +250,7 @@ function Escape-Text([string]$Text) { -join ($Text.ToCharArray() | ForEach-Objec
 # then a with long OK and its variant.
 $replayFixture = Join-Path $PSScriptRoot 'fixtures\osk-replay-walks.json'
 $replayCases = @((Get-Content -LiteralPath $replayFixture -Raw -Encoding UTF8 | ConvertFrom-Json))
-Report -Variant 'osk' -Name 'replay-fixture-cases' -Got ([string]$replayCases.Count) -Expect '13'
+Report -Variant 'osk' -Name 'replay-fixture-cases' -Got ([string]$replayCases.Count) -Expect '17'
 foreach ($c in $replayCases) {
     $expect = Escape-Text ([string]$c.expect)
     try { $got = Escape-Text (Get-OskReplayText -Steps @(Steps ([string]$c.walk))) }
@@ -258,6 +258,18 @@ foreach ($c in $replayCases) {
     # Report compares with -eq, which ignores case; the replay must match exactly.
     if ($got -cne $expect -and $got -eq $expect) { $got = 'CASE: ' + $got }
     Report -Variant 'osk' -Name $c.name -Got $got -Expect $expect
+}
+# Ticket 10.10: the `ml-` walks are one session of the Moonlight address field (tools/check-osk-netflix.ps1 -ForegroundApp moonlight): each starts with the words of
+# the one before it, so the check types only the rest of each walk into the same open keyboard.
+# The phrase of step F3p of tools/check-osk-netflix.ps1 is the ticket's "pamietniki wampirow" with its Polish letters, built from code points here (20 characters).
+$fgPhrase = ' pami' + [string][char]0x0119 + 'tniki wampir' + [string][char]0x00F3 + 'w'
+Report -Variant 'osk' -Name 'fg-phrase-text' -Got (Escape-Text ([string]@($replayCases | Where-Object { $_.name -eq 'fg-phrase-walk' })[0].expect)) -Expect (Escape-Text $fgPhrase)
+Report -Variant 'osk' -Name 'fg-phrase-length' -Got ([string]@($replayCases | Where-Object { $_.name -eq 'fg-phrase-walk' })[0].expect.Length) -Expect '20'
+$mlCases = @($replayCases | Where-Object { $_.name -like 'ml-*' })
+Report -Variant 'osk' -Name 'ml-walks-count' -Got ([string]$mlCases.Count) -Expect '3'
+for ($i = 1; $i -lt $mlCases.Count; $i++) {
+    $before = ([string]$mlCases[$i - 1].walk) + ' '
+    Report -Variant 'osk' -Name ('ml-walk-extends-' + $mlCases[$i - 1].name) -Got ([string](([string]$mlCases[$i].walk).StartsWith($before, [System.StringComparison]::Ordinal))) -Expect 'True'
 }
 
 # Get-OskShowLeaks of the module (ticket 8.13, independent review): the scan of step 8 of tools/check-osk-netflix.ps1 over synthetic log entries, parsed
@@ -474,6 +486,50 @@ foreach ($c in $cardCases) {
     Report -Variant 'cursor' -Name $c.name -Got $got -Expect $c.expect
 }
 
+# Ticket 10.10 (E2E attempt 1): the entry of tools/check-osk-netflix.ps1 has to run, not only parse. A parameter named like a variable of the script ($App against
+# $app, PowerShell names ignore case) passes the AST parse and every case above, and stops the real run at its first assignment. With a MediaStation.exe path that does
+# not exist, each entry runs its setup and leaves at its first preflight check, "MediaStation.exe not found" (exit 2), before it waits for a lock, looks at a process,
+# starts anything or writes anything (web: before the Edge preflight; foreground.ps1 and moonlight-ui.ps1: the first line of their preflight). Any other exit or text
+# (a ValidateSetFailure, a parse error, a thrown assignment) is the class of error this guards against. The `-Target web -ForegroundApp moonlight` case ends at the
+# gate of the script itself, which has to come before every other action. A child that outlives 120 s is killed and reported, so a gate moved behind Wait-ForegroundLock
+# (it waits up to 240 minutes) fails this merge check instead of hanging it. Run in Windows PowerShell 5.1 and in pwsh.
+function Invoke-EntryWithMissingExe([string]$Shell, [string[]]$EntryArgs) {
+    $missing = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-no-such-app-' + [guid]::NewGuid().ToString('N') + '\MediaStation.exe')
+    $outFile = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-entry-' + [guid]::NewGuid().ToString('N') + '.out')
+    $errFile = $outFile + '.err'
+    $argLine = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $PSScriptRoot 'check-osk-netflix.ps1') + '"')) + $EntryArgs + @('-MediaStation', ('"' + $missing + '"'))
+    try {
+        $child = Start-Process -FilePath $Shell -ArgumentList $argLine -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+        $null = $child.Handle
+        if (-not $child.WaitForExit(120000)) {
+            Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
+            return 'exit=timeout after 120 s'
+        }
+        $exit = $child.ExitCode
+        $out = ((Get-Content -LiteralPath $outFile -Raw -ErrorAction SilentlyContinue), (Get-Content -LiteralPath $errFile -Raw -ErrorAction SilentlyContinue)) -join "`n"
+    }
+    finally { Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue }
+    $first = @($out -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 })[0]
+    return ('exit={0} first-line=[{1}]' -f $exit, $first)
+}
+
+$entryShells = @('powershell')
+if (Get-Command pwsh -ErrorAction SilentlyContinue) { $entryShells += 'pwsh' } else { Write-Host 'SKIP entry  pwsh is not installed: the entry of check-osk-netflix.ps1 is run in Windows PowerShell 5.1 only' }
+$exeGate = 'exit=2 first-line=[VERDICT not applicable: MediaStation.exe not found: '
+$entryCases = @(
+    @{ n = 'web'; a = @('-Target', 'web'); expect = $exeGate },
+    @{ n = 'foreground'; a = @('-Target', 'foreground'); expect = $exeGate },
+    @{ n = 'foreground-moonlight'; a = @('-Target', 'foreground', '-ForegroundApp', 'moonlight'); expect = $exeGate },
+    @{ n = 'web-foregroundapp-gate'; a = @('-Target', 'web', '-ForegroundApp', 'moonlight'); expect = 'exit=2 first-line=[VERDICT not applicable: -ForegroundApp applies to -Target foreground only]' }
+)
+foreach ($shell in $entryShells) {
+    foreach ($entry in $entryCases) {
+        $got = Invoke-EntryWithMissingExe -Shell $shell -EntryArgs $entry.a
+        # The path in the message is a temp path of this run; the case compares the text before it.
+        if ($entry.expect -eq $exeGate -and $got.StartsWith($exeGate, [System.StringComparison]::Ordinal)) { $got = $exeGate }
+        Report -Variant 'entry' -Name ('osk-entry-' + $shell + '-' + $entry.n) -Got $got -Expect $entry.expect
+    }
+}
 if ($Baseline.Length -gt 0) {
     foreach ($s in $baselineScripts) {
         $source = (git -C $repoRoot show "${Baseline}:tools/$s.ps1") -join "`n"

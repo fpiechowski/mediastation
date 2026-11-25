@@ -11,6 +11,11 @@
 $FgMarker = 'zqzq'
 # The Polish letter is built from its code point so this file holds no non-ASCII text.
 $FgPolish = [string][char]0x0105
+# Ticket 10.10: the phrase of F3p ("pamietniki wampirow" with its Polish letters) is read from tools/fixtures/osk-replay-walks.json; its pieces that must never
+# reach the log or the evidence are built here from code points, so this file holds no non-ASCII text.
+$FgPhraseWord = 'pami' + [string][char]0x0119 + 'tniki'
+$FgPhraseLeaks = @($FgPhraseWord, 'wampir', [string][char]0x0119, [string][char]0x00F3)
+$FgPhraseEscapes = @('\\u0119', '\\u00f3')
 $FgAppId = ''
 $FgTypeSeconds = 3
 
@@ -130,6 +135,17 @@ function Get-FgKeyCode {
 function Get-FgCount {
     param([string]$Msg)
     return @(Get-RunEntries -ProcessId $fgApp.Id -Msg $Msg).Count
+}
+
+function Get-FgFixtureWalk {
+    # A walk of tools/fixtures/osk-replay-walks.json by name: its keys (`long-ok` stays one item) and the text it must give. The fixture is the one that
+    # `The_walks_of_the_powershell_replay_port_give_the_same_text_in_the_panel_model` runs through the panel model of the app and check-run-entries.ps1 through
+    # Get-OskReplayText, so a walk of this check is proved on both sides before it is ever typed. Returns an object with `walk` and `expect`.
+    param([string]$Name)
+    $path = Join-Path (Split-Path -Parent $PSScriptRoot) 'fixtures\osk-replay-walks.json'
+    $case = @((Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json) | Where-Object { $_.name -ceq $Name })
+    if ($case.Count -ne 1) { throw "the walk '$Name' is not in $path exactly once" }
+    return [pscustomobject]@{ walk = @(([string]$case[0].walk) -split '\s+' | Where-Object { $_.Length -gt 0 }); expect = [string]$case[0].expect }
 }
 
 function Get-FgOskOpen { return (Get-FgCount -Msg 'oskOpened') -gt (Get-FgCount -Msg 'oskClosed') }
@@ -415,6 +431,30 @@ function Invoke-ForegroundScenario {
         if (-not (Get-FgOskOpen)) { Problem 'F3: the keyboard closed while the word was typed' }
         Save-Evidence -Stage 'f3-typed' -Window $fgWindow
 
+        # --- F3p. Ticket 10.10 (DW-248): a Polish phrase by D-pad on a fresh keyboard, small letters only (the panel has no Shift). ---
+        Enter-Step -Id 'F3p' -Title 'D-pad typing of a phrase with Polish letters (fixture walk fg-phrase-walk): the document holds it, one sink call per character'
+        if (-not (Close-FgOsk -Step 'F3p-close')) { throw 'F3p: the keyboard did not close' }
+        Start-Sleep -Milliseconds 400
+        if ((Get-FgDocument) -cne $FgMarker) { Problem 'F3p: the document changed while the keyboard closed' }
+        if (-not (Open-FgOsk -Step 'F3p')) { throw 'F3p: no oskOpened and oskPanelShown within 5 s of the keyboard key' }
+        $phrase = Get-FgFixtureWalk -Name 'fg-phrase-walk'
+        $sentBefore = Get-FgCount -Msg 'foregroundTextSent'
+        $droppedBefore = Get-FgCount -Msg 'textInsertDropped'
+        Assert-FgOwnDocument
+        [void](Invoke-FgWalk -Keys $phrase.walk -Step 'F3p-phrase')
+        $script:FgDocAfterF3p = $FgMarker + $phrase.expect
+        [void](Assert-FgDocument -Expected $script:FgDocAfterF3p -Step 'F3p')
+        Start-Sleep -Milliseconds 500
+        $sentCalls = (Get-FgCount -Msg 'foregroundTextSent') - $sentBefore
+        $droppedCalls = (Get-FgCount -Msg 'textInsertDropped') - $droppedBefore
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f3p-sink'; foregroundTextSent = $sentCalls; textInsertDropped = $droppedCalls; expected = $phrase.expect.Length })
+        Note "F3p: foregroundTextSent x$sentCalls (expected $($phrase.expect.Length)), textInsertDropped x$droppedCalls (expected 0)"
+        if ($sentCalls -ne $phrase.expect.Length) { Problem "F3p: foregroundTextSent x$sentCalls, expected $($phrase.expect.Length) (one per character)" }
+        if ($droppedCalls -ne 0) { Problem "F3p: textInsertDropped x$droppedCalls over the window itself, expected 0" }
+        if (-not (Wait-FgForeground -Handle $fgWindow -Seconds 3)) { Problem 'F3p: Notepad lost the foreground while the phrase was typed' }
+        if (-not (Get-FgOskOpen)) { Problem 'F3p: the keyboard closed while the phrase was typed' }
+        Save-Evidence -Stage 'f3p-typed' -Window $fgWindow
+
         # --- F4. A foreign window on top, a click on a key of the panel: nothing is typed anywhere. ---
         Enter-Step -Id 'F4' -Title 'A foreign window on top, a mouse click on a key: foregroundMismatch, zero characters'
         [System.IO.File]::WriteAllText($foreignScript, $FgForeignScript, (New-Object System.Text.UTF8Encoding $true))
@@ -460,12 +500,12 @@ function Invoke-ForegroundScenario {
             $foreignLength = Get-FgForeignLength -Path $foreignOut
             $mismatchCount = @(Get-RunEntries -ProcessId $fgApp.Id -Msg 'textInsertDropped' | Where-Object { $_.data.reason -ceq 'foregroundMismatch' }).Count - $mismatchBefore
             $sentCount = (Get-FgCount -Msg 'foregroundTextSent') - $sentBefore
-            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f4-foreign'; foreignTextLength = $foreignLength; foregroundMismatch = $mismatchCount; foregroundTextSent = $sentCount; documentUnchanged = ((Get-FgDocument) -ceq $FgMarker); oskOpen = (Get-FgOskOpen) })
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f4-foreign'; foreignTextLength = $foreignLength; foregroundMismatch = $mismatchCount; foregroundTextSent = $sentCount; documentUnchanged = ((Get-FgDocument) -ceq $script:FgDocAfterF3p); oskOpen = (Get-FgOskOpen) })
             Note "F4: foreign text length $foreignLength, foregroundMismatch x$mismatchCount, foregroundTextSent x$sentCount"
             if (-not $mismatched) { Problem 'F4: no textInsertDropped foregroundMismatch within 4 s of the click on a key over the foreign window' }
             if ($foreignLength -ne 0) { Problem "F4: the foreign window holds $foreignLength characters (or its length was not read: -1), expected 0" }
             if ($sentCount -ne 0) { Problem "F4: foregroundTextSent x$sentCount while the foreign window was on top, expected 0" }
-            if ((Get-FgDocument) -cne $FgMarker) { Problem 'F4: the document of Notepad changed while the foreign window was on top' }
+            if ((Get-FgDocument) -cne $script:FgDocAfterF3p) { Problem 'F4: the document of Notepad changed while the foreign window was on top' }
             if (-not (Get-FgOskOpen)) { Problem 'F4: the keyboard closed over the foreign window' }
             Save-Evidence -Stage 'f4-foreign' -Window $foreignHandle -Extra @{ foreignTextLength = $foreignLength; foregroundMismatch = $mismatchCount }
         }
@@ -582,6 +622,14 @@ function Invoke-ForegroundScenario {
         if ($logText.Contains($FgMarker)) { Problem 'the typed marker is in the app log' }
         if ($logText.Contains($FgPolish) -or $logText -match '\\u0105' -or $logText -match '\\u0104') { Problem 'the Polish letter of the word is in the app log' }
         if ($evidenceText.Contains($FgMarker)) { Problem 'the typed marker is in the evidence' }
+        foreach ($leak in $FgPhraseLeaks) {
+            if ($logText.Contains($leak)) { Problem 'a piece of the typed phrase is in the app log' }
+            if ($evidenceText.Contains($leak)) { Problem 'a piece of the typed phrase is in the evidence' }
+        }
+        foreach ($escape in $FgPhraseEscapes) {
+            if ($logText -match $escape) { Problem 'an escaped Polish letter of the typed phrase is in the app log' }
+            if ($evidenceText -match $escape) { Problem 'an escaped Polish letter of the typed phrase is in the evidence' }
+        }
         if ($evidenceText.Contains($FgPolish) -or $evidenceText -match '\\u0105' -or $evidenceText -match '\\u0104') { Problem 'the Polish letter of the word is in the evidence' }
         $activated = Get-FgCount -Msg 'oskWindowActivated'
         $queueTimeouts = Get-FgCount -Msg 'inputInjectionShutdownTimedOut'
