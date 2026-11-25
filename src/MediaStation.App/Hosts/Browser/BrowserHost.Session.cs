@@ -127,7 +127,7 @@ internal sealed partial class BrowserHost
             }
         }
 
-        public volatile IBrowserProcess? Process;
+        public volatile IHostProcess? Process;
 
         /// <summary>Adres WebSocket celu strony z pierwszego połączenia; reconnect wraca tylko do niego.</summary>
         public volatile Uri? Endpoint;

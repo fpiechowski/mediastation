@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using MediaStation.App.Hosts.Browser;
 using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Config;
@@ -15,14 +14,15 @@ using MediaStation.Core.Ports;
 namespace MediaStation.App.Hosts.Moonlight;
 
 /// <summary>
-/// Production host of <c>moonlight</c> apps (AD-4, AD-5, AD-11, ticket 10.3; it replaces the dev harness): starts
+/// Production host of <c>moonlight</c> apps (AD-4, AD-5, AD-11, ticket 10.3): starts
 /// <c>Moonlight.exe stream &lt;host&gt; &lt;app&gt; --display-mode borderless --mute-on-focus-loss</c> from the entry, finds the stream window
 /// (class <see cref="MoonlightCli.StreamWindowClass"/>) in the process tree and reports <see cref="AppWindowAttached"/>, and on
-/// <see cref="StopApp"/> of a live session with a window runs <c>Moonlight.exe quit &lt;host&gt;</c> (AD-10), waits up to <see cref="QuitTimeout"/> for the
-/// client to end and, only after that limit, posts <c>WM_CLOSE</c> to the window and kills the tree after a grace period, then reports
-/// <see cref="ProcessExited"/> right after the client's exit (ticket 10.6; the "Closing" badge goes away with it, DW-266). A failed <c>quit</c>
-/// gives one <c>moonlightQuitFailed</c> warning and does not shorten the wait. A stop without a window, a restart and a stop without a session keep
-/// the <c>WM_CLOSE</c> and kill path.
+/// <see cref="StopApp"/> of a live session with a window runs <c>Moonlight.exe quit &lt;host&gt;</c> (AD-10). The wait that follows ends on the first of
+/// three signals (ticket 10.13, DW-309): the client exits, the host answers <c>quit</c>, or the stream window is gone (a root still alive after
+/// <see cref="QuitSettleTimeout"/> is killed). Only when none comes within <see cref="QuitTimeout"/> the host posts <c>WM_CLOSE</c> to the window and kills
+/// the tree after a grace period. It then reports <see cref="ProcessExited"/> right after the client's exit (ticket 10.6; the "Closing" badge goes away
+/// with it, DW-266). A failed <c>quit</c> gives one <c>moonlightQuitFailed</c> warning and does not shorten the wait. A stop without a window, a restart
+/// and a stop without a session go straight to the <c>WM_CLOSE</c> and kill path.
 /// The Qt connection window that shows first is not the app window (DW-47, bug 5.8), so the class is explicit. It never switches the monitor mode (S11).
 /// <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (the stream has no page). <see cref="ProbeExisting"/> re-reports the
 /// own live window and, without a session, adopts a live client left by a previous MediaStation instance (ticket 10.7, AD-10): the process whose image
@@ -70,9 +70,9 @@ internal sealed class MoonlightHost : IAppHostPort
     private readonly string _programFiles;
     private readonly Func<string, bool> _fileExists;
     private readonly Func<IEnumerable<string>> _environmentNames;
-    private readonly Func<ProcessStartInfo, IBrowserProcess?> _startProcess;
+    private readonly Func<ProcessStartInfo, IHostProcess?> _startProcess;
     private readonly Func<IReadOnlyList<ProcessCommandLine>> _processes;
-    private readonly Func<int, IBrowserProcess?> _openProcess;
+    private readonly Func<int, IHostProcess?> _openProcess;
     private readonly Func<long, bool> _postClose;
     private readonly Func<IReadOnlyList<string>> _clientLogLines;
     private readonly Func<DateTimeOffset, IReadOnlyList<string>> _quitLogLines;
@@ -94,9 +94,9 @@ internal sealed class MoonlightHost : IAppHostPort
         string programFiles,
         Func<string, bool> fileExists,
         Func<IEnumerable<string>> environmentNames,
-        Func<ProcessStartInfo, IBrowserProcess?> startProcess,
+        Func<ProcessStartInfo, IHostProcess?> startProcess,
         Func<IReadOnlyList<ProcessCommandLine>> processes,
-        Func<int, IBrowserProcess?> openProcess,
+        Func<int, IHostProcess?> openProcess,
         Func<long, bool> postClose,
         Func<IReadOnlyList<string>> clientLogLines,
         Func<DateTimeOffset, IReadOnlyList<string>> quitLogLines,
@@ -389,7 +389,7 @@ internal sealed class MoonlightHost : IAppHostPort
 
             MoonlightCli.Apply(info, launch);
 
-            IBrowserProcess? started = null;
+            IHostProcess? started = null;
             string? startError = null;
             try
             {
@@ -521,7 +521,7 @@ internal sealed class MoonlightHost : IAppHostPort
     }
 
     /// <summary>The process of <paramref name="pid"/> when it can be opened and is still alive; <c>null</c> otherwise (also when reading its state throws).</summary>
-    private IBrowserProcess? OpenCandidate(int pid)
+    private IHostProcess? OpenCandidate(int pid)
     {
         try
         {
@@ -624,7 +624,7 @@ internal sealed class MoonlightHost : IAppHostPort
     /// Why no stream window came up: the stage (<c>handshake</c> or <c>windowAttach</c>), the last warning lines of the client's log and the
     /// tree's windows (<c>hwnd/pid/class/visible/owner</c>, no titles). A failure to read them must not hide the start failure itself.
     /// </summary>
-    private IReadOnlyDictionary<string, object?>? TimeoutDiagnostics(IBrowserProcess process)
+    private IReadOnlyDictionary<string, object?>? TimeoutDiagnostics(IHostProcess process)
     {
         try
         {
@@ -658,7 +658,7 @@ internal sealed class MoonlightHost : IAppHostPort
         });
     }
 
-    private void WatchExit(string appId, Session session, IBrowserProcess process)
+    private void WatchExit(string appId, Session session, IHostProcess process)
     {
         _ = Task.Run(async () =>
         {
@@ -701,7 +701,7 @@ internal sealed class MoonlightHost : IAppHostPort
     /// Waits for the stream window in the process tree until <c>_windowTimeout</c> after <paramref name="received"/> (the arrival of the
     /// <see cref="StartApp"/>); the process exiting or the session being stopped ends the wait at once.
     /// </summary>
-    private WindowInfo? WaitForWindow(Session session, IBrowserProcess process, long received)
+    private WindowInfo? WaitForWindow(Session session, IHostProcess process, long received)
     {
         return WindowWait.FindWindow(
             () => FindWindow(process.Id),
@@ -869,7 +869,7 @@ internal sealed class MoonlightHost : IAppHostPort
     }
 
     /// <summary>Waits up to <paramref name="span"/> for the root to exit; <c>true</c> when it did. A root that cannot be observed throws, as the exit wait does.</summary>
-    private async Task<bool> WaitForRootExitAsync(IBrowserProcess process, TimeSpan span)
+    private async Task<bool> WaitForRootExitAsync(IHostProcess process, TimeSpan span)
     {
         using var poll = new CancellationTokenSource(span, _time);
         try
@@ -884,7 +884,7 @@ internal sealed class MoonlightHost : IAppHostPort
     }
 
     /// <summary><c>true</c> while the <c>quit</c> process runs; one that cannot be observed counts as gone (nothing to kill, nothing to read).</summary>
-    private static bool IsAlive(IBrowserProcess? process)
+    private static bool IsAlive(IHostProcess? process)
     {
         try
         {
@@ -931,7 +931,7 @@ internal sealed class MoonlightHost : IAppHostPort
         });
 
     /// <summary>Starts <c>quit &lt;host&gt;</c> with the client file of the session; <c>null</c> when it did not start (<see cref="ReportQuitFailure"/> reports it).</summary>
-    private IBrowserProcess? StartQuit(Session session, StopApp command)
+    private IHostProcess? StartQuit(Session session, StopApp command)
     {
         try
         {
@@ -968,7 +968,7 @@ internal sealed class MoonlightHost : IAppHostPort
     }
 
     /// <summary>One warning without text when <c>quit</c> did not start or ended with a non-zero code; a <c>quit</c> that is still alive is not a failure.</summary>
-    private void ReportQuitFailure(StopApp command, IBrowserProcess? quit)
+    private void ReportQuitFailure(StopApp command, IHostProcess? quit)
     {
         var data = new Dictionary<string, object?> { ["appId"] = command.AppId, ["cmdId"] = command.CmdId };
         if (quit is null)
@@ -989,7 +989,7 @@ internal sealed class MoonlightHost : IAppHostPort
     }
 
     /// <summary>The exit code of a <c>quit</c> that ended with a non-zero code; <c>null</c> when it is alive, ended with 0 or cannot be observed.</summary>
-    private static int? TryGetFailureExitCode(IBrowserProcess quit)
+    private static int? TryGetFailureExitCode(IHostProcess quit)
     {
         try
         {
@@ -1001,7 +1001,7 @@ internal sealed class MoonlightHost : IAppHostPort
         }
     }
 
-    private static void KillQuit(IBrowserProcess? quit)
+    private static void KillQuit(IHostProcess? quit)
     {
         if (quit is null)
         {
@@ -1032,57 +1032,14 @@ internal sealed class MoonlightHost : IAppHostPort
             return new StopOutcome(false, "none");
         }
 
-        var hwnd = session.Hwnd;
-        if (hwnd == 0 || !_postClose(hwnd))
-        {
-            process.CloseMainWindow();
-        }
-
-        var graceful = false;
-        using (var grace = new CancellationTokenSource(GracefulCloseTimeout, _time))
-        {
-            try
-            {
-                await process.WaitForExitAsync(grace.Token).ConfigureAwait(false);
-                graceful = true;
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // The window did not close in 5 s or the process cannot be observed: the tree is killed, because the session is already
-                // removed and the watcher silenced.
-            }
-        }
-
-        if (graceful)
-        {
-            return new StopOutcome(true, "close");
-        }
-
-        await KillTreeAndWaitAsync(process).ConfigureAwait(false);
-        return new StopOutcome(false, "kill");
+        var graceful = await ProcessTreeStop.CloseThenKillAsync(
+            process, session.Hwnd, _postClose, _time, _log, Src, GracefulCloseTimeout, KillExitTimeout).ConfigureAwait(false);
+        return graceful ? new StopOutcome(true, "close") : new StopOutcome(false, "kill");
     }
 
     /// <summary>Kills the whole tree of the root and waits up to 5 s for the root; the wait that runs out logs <c>processKillTimedOut</c> (warn).</summary>
-    private async Task KillTreeAndWaitAsync(IBrowserProcess process)
-    {
-        process.KillTree();
-        using var killed = new CancellationTokenSource(KillExitTimeout, _time);
-        try
-        {
-            await process.WaitForExitAsync(killed.Token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            if (ex is OperationCanceledException)
-            {
-                _log.Warn(Src, "processKillTimedOut", new Dictionary<string, object?>
-                {
-                    ["pid"] = process.Id,
-                    ["timeoutSeconds"] = KillExitTimeout.TotalSeconds,
-                });
-            }
-        }
-    }
+    private Task KillTreeAndWaitAsync(IHostProcess process) =>
+        ProcessTreeStop.KillTreeAndWaitAsync(process, _time, _log, Src, KillExitTimeout);
 
     private void FailWith(StartApp command, string reason, IReadOnlyDictionary<string, object?>? extra = null)
     {
@@ -1120,7 +1077,7 @@ internal sealed class MoonlightHost : IAppHostPort
 
     private sealed class Session
     {
-        public volatile IBrowserProcess? Process;
+        public volatile IHostProcess? Process;
 
         /// <summary>The client was found running (ticket 10.7), not started by this instance.</summary>
         public bool Adopted;

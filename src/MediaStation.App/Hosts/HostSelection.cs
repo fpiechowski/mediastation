@@ -26,7 +26,7 @@ internal enum HostChoice
 /// <summary>
 /// The pure decision of which host gets a given <see cref="AppType"/>. A <c>web</c> app always goes through the BrowserHost, because only it has
 /// a PageRuntime; a <c>moonlight</c> app always through MoonlightHost (ticket 10.3) and a <c>native</c> one through NativeAppHost (ticket 10.1), so
-/// their tiles are not <c>Unavailable</c> (AD-10). Nothing in the environment changes that (the dev harness and its variable are gone). The set of
+/// their tiles are not <c>Unavailable</c> (AD-10). Nothing in the environment changes that. The set of
 /// types the Orchestrator treats as hosted and the host map come from the one <see cref="For"/>, and the Orchestrator comes from the one
 /// <see cref="CreateOrchestrator"/> (DW-282).
 /// </summary>

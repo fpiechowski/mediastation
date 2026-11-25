@@ -81,7 +81,7 @@ internal sealed partial class BrowserHost
             }
 
             var profileDir = Path.Combine(_profilesDir, app.Id);
-            IBrowserProcess? process = null;
+            IHostProcess? process = null;
             WindowInfo? window = null;
             string? rootLine = null;
             foreach (var (pid, line) in _commandLines())

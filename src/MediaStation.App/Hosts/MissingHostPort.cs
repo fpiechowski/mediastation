@@ -7,13 +7,14 @@ using MediaStation.Core.Ports;
 namespace MediaStation.App.Hosts;
 
 /// <summary>
-/// Adapter „brak hosta” do czasu epik hostów: <see cref="StartApp"/> i <see cref="StopApp"/> nie robią niczego,
-/// tylko logują <c>startWithoutHost</c>/<c>stopWithoutHost</c> i odpowiadają <see cref="CommandFailed"/> z tym samym
-/// <c>cmdId</c> (AD-4). <see cref="ProbeExisting"/> jest trzecim no-opem: brak hosta to brak czegokolwiek do
-/// adopcji, więc sonda milczy bez Eventu i bez wpisu logu (cisza jest poprawną odpowiedzią). Czwartym jest
-/// <see cref="RenewSession"/>: bez CDP nie ma sesji do odświeżenia, więc komenda też milczy. Tak samo
-/// <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/> i <see cref="SendPagePrepareClose"/>: Orchestrator wysyła je tylko do hosta <c>web</c>, a tu nie ma strony.
-/// Composition root stawia po jednym adapterze na <see cref="AppType"/>, żeby epiki hostów podmieniały osobno.
+/// The "no host" adapter: <see cref="StartApp"/> and <see cref="StopApp"/> do nothing but log <c>startWithoutHost</c>/<c>stopWithoutHost</c>
+/// and answer <see cref="CommandFailed"/> with the same <c>cmdId</c> (AD-4). <see cref="ProbeExisting"/> is the third no-op: no host means nothing
+/// to adopt, so the probe stays silent without an event or a log entry (silence is the right answer). The fourth is
+/// <see cref="RenewSession"/>: without CDP there is no session to renew, so the command stays silent too. So do
+/// <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/> and <see cref="SendPagePrepareClose"/>: the Orchestrator
+/// sends them only to the <c>web</c> host, and there is no page here.
+/// Every <see cref="AppType"/> has a host now, so the composition root builds this adapter only for a future type without one
+/// (see <see cref="HostChoice.Missing"/>); tests use it too.
 /// </summary>
 public sealed class MissingHostPort : IAppHostPort
 {

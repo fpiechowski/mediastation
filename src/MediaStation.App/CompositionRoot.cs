@@ -466,16 +466,16 @@ public static class CompositionRoot
             BrowserPreflight.IsProfileInUse,
             BrowserPreflight.IsPortInUse,
             // Adopcja po restarcie (story 6.5): WMI jest wolne, BrowserHost woła je tylko w tle.
-            ProcessCommandLines.HarnessApps,
-            BrowserPlatform.OpenProcess,
+            ProcessCommandLines.Browsers,
+            SystemHostProcess.Open,
             time);
     }
 
     /// <summary>
     /// Host of <c>moonlight</c> apps (ticket 10.3): <c>Moonlight.exe stream</c> from <c>settings.json</c> <c>moonlightExe</c> or the default installation,
-    /// the SDL stream window from the process tree, <c>WM_CLOSE</c> on stop. The info entry says which client the run would start.
+    /// the SDL stream window from the process tree, <c>Moonlight.exe quit</c> on stop (then <c>WM_CLOSE</c> and a kill after the limit, AD-10). The info entry says which client the run would start.
     /// A client that still streams after a MediaStation restart is adopted by path and command line (ticket 10.7): the WMI list and
-    /// <see cref="BrowserPlatform.OpenProcess"/> are the seams of that search.
+    /// <see cref="SystemHostProcess.Open"/> are the seams of that search.
     /// </summary>
     private static IAppHostPort CreateMoonlightHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
     {
@@ -496,9 +496,9 @@ public static class CompositionRoot
             programFiles,
             File.Exists,
             () => Environment.GetEnvironmentVariables().Keys.Cast<string>().ToList(),
-            info => System.Diagnostics.Process.Start(info) is { } process ? new ProcessBrowserProcess(process) : null,
+            SystemHostProcess.Start,
             ProcessCommandLines.All,
-            BrowserPlatform.OpenProcess,
+            SystemHostProcess.Open,
             WindowClose.Post,
             MoonlightCli.ReadClientLogLines,
             MoonlightCli.ReadClientLogLinesSince,
@@ -517,8 +517,8 @@ public static class CompositionRoot
             new Win32WindowApi(),
             Win32ProcessSnapshot.ParentMap,
             ProcessImagePaths.All,
-            info => System.Diagnostics.Process.Start(info) is { } process ? new ProcessBrowserProcess(process) : null,
-            BrowserPlatform.OpenProcess,
+            SystemHostProcess.Start,
+            SystemHostProcess.Open,
             WindowClose.Post,
             time);
     }

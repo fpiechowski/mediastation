@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace MediaStation.App.Platform.Window;
 
 /// <summary>
-/// Wybór głównego okna przeglądarki z drzewa procesów aplikacji: tylko okno widoczne, bez właściciela, klasy
-/// <c>Chrome_WidgetWin_1</c> i z procesu drzewa. Okna pomocnicze (z właścicielem, ukryte) nie są oknem aplikacji.
+/// Picks the main window of an app from its process tree: only a visible window without an owner, of the given class (the browser's
+/// <c>Chrome_WidgetWin_1</c> by default) and of a process in the tree. Helper windows (owned, hidden) are not the app window.
 /// </summary>
 internal static class WindowTreePicker
 {
@@ -13,8 +13,8 @@ internal static class WindowTreePicker
     public const string BrowserWindowClass = "Chrome_WidgetWin_1";
 
     /// <summary>
-    /// Zwraca pierwsze pasujące okno albo <c>null</c>, gdy drzewo nie ma jeszcze okna głównego.
-    /// <paramref name="windowClass"/> równe <c>null</c> przyjmuje dowolną klasę (Moonlight: SDL/Qt).
+    /// Returns the first matching window, or <c>null</c> while the tree has no main window yet. The class is a parameter:
+    /// <c>null</c> accepts any class (the native host), and the Moonlight host passes its <c>SDL_app</c> stream window class.
     /// </summary>
     public static WindowInfo? Pick(
         IEnumerable<WindowInfo> candidates,

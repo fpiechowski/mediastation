@@ -10,30 +10,11 @@ using MediaStation.Core.Ports;
 
 namespace MediaStation.App.Hosts.Browser;
 
-/// <summary>Uruchomiony proces przeglądarki widziany przez <see cref="BrowserHost"/> (seam dla testów bez procesów).</summary>
-internal interface IBrowserProcess
-{
-    int Id { get; }
-
-    bool HasExited { get; }
-
-    /// <summary>Kod wyjścia albo <c>null</c>, gdy proces żyje lub kodu nie da się odczytać.</summary>
-    int? ExitCode { get; }
-
-    Task WaitForExitAsync(CancellationToken cancellationToken);
-
-    /// <summary>Łagodne zamknięcie okna głównego; nie rzuca.</summary>
-    void CloseMainWindow();
-
-    /// <summary>Zabija całe drzewo procesów; nie rzuca, gdy proces już nie żyje.</summary>
-    void KillTree();
-}
-
 /// <summary>Start procesu przeglądarki z plikiem wykonywalnym i argumentami (seam dla testów).</summary>
 internal interface IBrowserProcessLauncher
 {
     /// <summary>Zwraca proces albo <c>null</c>, gdy system go nie uruchomił.</summary>
-    IBrowserProcess? Start(string executable, IReadOnlyList<string> arguments);
+    IHostProcess? Start(string executable, IReadOnlyList<string> arguments);
 }
 
 /// <summary>
@@ -116,7 +97,7 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
     private readonly Func<string, bool> _isProfileInUse;
     private readonly Func<int, bool> _isPortInUse;
     private readonly Func<IReadOnlyList<KeyValuePair<int, string>>> _commandLines;
-    private readonly Func<int, IBrowserProcess?> _openProcess;
+    private readonly Func<int, IHostProcess?> _openProcess;
     private readonly TimeProvider _time;
 
     /// <summary>
@@ -155,7 +136,7 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
         Func<string, bool> isProfileInUse,
         Func<int, bool> isPortInUse,
         Func<IReadOnlyList<KeyValuePair<int, string>>> commandLines,
-        Func<int, IBrowserProcess?> openProcess,
+        Func<int, IHostProcess?> openProcess,
         TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(log);

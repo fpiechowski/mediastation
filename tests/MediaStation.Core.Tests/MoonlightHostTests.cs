@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Browser;
 using MediaStation.App.Hosts.Moonlight;
 using MediaStation.App.Platform.System;
@@ -534,7 +535,9 @@ public class MoonlightHostTests
         Assert.True(rig.Time.GetUtcNow() - stoppedAt >= MoonlightHost.StopBudget);
         var warning = Assert.Single(rig.Log.Entries, e => e.Msg == "processKillTimedOut");
         Assert.Equal(LogLevel.Warn, warning.Level);
+        Assert.Equal(MoonlightHost.Src, warning.Src);
         Assert.Equal(process.Id, warning.Data!["pid"]);
+        Assert.Equal(5.0, warning.Data["timeoutSeconds"]);
         Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
     }
 
@@ -1972,7 +1975,7 @@ public class MoonlightHostTests
             return Processes.ToArray();
         }
 
-        private IBrowserProcess? OpenProcess(int pid)
+        private IHostProcess? OpenProcess(int pid)
         {
             Interlocked.Increment(ref _opens);
             lock (_gate)
@@ -2011,7 +2014,7 @@ public class MoonlightHostTests
             Forward?.Invoke(message);
         }
 
-        private IBrowserProcess? StartQuit(ProcessStartInfo info)
+        private IHostProcess? StartQuit(ProcessStartInfo info)
         {
             if (QuitThrows)
             {
@@ -2115,7 +2118,7 @@ public class MoonlightHostTests
                 : [];
         }
 
-        private IBrowserProcess? StartProcess(ProcessStartInfo info)
+        private IHostProcess? StartProcess(ProcessStartInfo info)
         {
             if (info.ArgumentList.FirstOrDefault() == "quit")
             {
@@ -2168,7 +2171,7 @@ public class MoonlightHostTests
         }
     }
 
-    internal sealed class FakeProcess(int id) : IBrowserProcess
+    internal sealed class FakeProcess(int id) : IHostProcess
     {
         private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _closeCalls;

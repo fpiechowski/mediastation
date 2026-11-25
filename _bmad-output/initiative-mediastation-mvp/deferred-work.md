@@ -359,6 +359,7 @@ severity: low
 reason: Brak hosta jest stanem przewidzianym (decyzja tracer bulleta), a `unexpected` znaczy awarię, więc plany odbioru muszą dopuszczać `commandFailed` i tracą czułość na prawdziwe błędy. Rozwiązanie: dedykowany `ErrorCode` (np. `HostMissing`) w AD-4 albo zniknięcie `MissingHostPort` dla typów z prawdziwym hostem; rozstrzyga epic-browserhost przy pierwszym prawdziwym hoście.
 owner: epic-moonlight-native (`MissingHostPort` zostaje dla `native` i dla `moonlight` bez harnessu; decyzja PO 2026-10-30, epic-browserhost zamknięty bez zmiany tego adaptera)
 status: open
+Update 2026-11-25 (auto), Dev 10.12, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): po 10.1 i 10.3 każdy typ (`web`, `moonlight`, `native`) ma host, więc `HostSelection.For` nie zwraca `Missing` i `MissingHostPort` jest nieosiągalny dla trzech typów; zostaje jako awaryjne wyjście dla przyszłego typu i dla testów (komentarz klasy to mówi). Do zamknięcia przez Sofię jako nieaktualny dla obecnych typów.
 
 ### DW-37: Sessions muted by a MediaStation instance that crashed or was killed stay muted after restart, because the engine ledger is empty and Unmute only restores what it muted.
 origin: spec-deferred 0b621765860a
@@ -474,6 +475,7 @@ severity: medium
 reason: Moonlight-qt shows a Qt connecting window (`Qt6120QWindowIcon`) for ~4-6 s before the `SDL_app` stream window; the dev harness fix is in `Hosts/DevHarness` only. Blind hunter finding; the future host does not exist yet.
 status: open
 ticket: `_bmad-output/backlog/story-moonlight-production-picks-sdl-window.md`
+Update 2026-11-25 (auto), Dev 10.12, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): od ticketu 10.3 host produkcyjny (`MoonlightHost`) wybiera okno strumienia klasy `SDL_app` (`MoonlightCli.StreamWindowClass`), a `Hosts/DevHarness` zniknął; w `src` nie zostało nic z harnessu Moonlighta (10.12 usunęło martwy `OR Name = 'Moonlight.exe'` z zapytania WMI adopcji przeglądarek). Do zamknięcia przez Sofię.
 
 ### DW-48: With only a `game` category tile in apps.json the injected OK did not start the tile (restore pass 0/4, no StartApp); cause not diagnosed.
 origin: spec-deferred dd29815a18e8
@@ -2942,6 +2944,7 @@ reason: Zgubienie argumentu (domyślne `null` = każdy typ ma host) przy refakto
 owner: epic-moonlight-native
 status: open
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-moonlight-native` (był: bmad-build (fabryka i test) albo Winston (czy luka zostaje przyjęta)); foreground `TextSink`, OSK w Plexie i UI Moonlighta, test Notatnika (DW-301: jeden właściciel, R5-A4) i kafelek bez hosta.
+Update 2026-11-25 (auto), Dev 10.12, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): `harnessValue` nie istnieje od 10.3, a `HostSelectionTests.The_production_orchestrator_starts_a_tile_of_every_hosted_type` sprawdza zachowanie (kafelek każdego typu startuje), nie tekst źródła. Do zamknięcia przez Sofię.
 
 ### DW-283: EXPERIENCE (State Patterns → Unavailable) mówi, że `RestartApp` w `Unavailable` to „nowa próba → Unavailable”, a AD-10, że „nic się nie zmienia”; budowa 8.17 idzie za AD-10.
 origin: niezależny przegląd ticketu 8.17 (sesja Review 8.17, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3305,5 +3308,23 @@ location: `tools/check-audio-tiles.ps1`, `finally` przebiegu (`Get-CloseProblems
 source_spec: epic-moonlight-native, ticket 10.11 (soczewka adversarial 11, edge-case-hunter 9)
 severity: low
 reason: Windows pamięta wyciszenie per ścieżka exe (zmierzone w przeglądzie: ton zabity wyciszony → następny ton tego samego exe startuje wyciszony; kopia pod inną nazwą startuje czysta). Drzewo bez sesji przy zamknięciu (zapauzowany Netflix, klient bez dźwięku) nie jest oceniane, więc zapamiętane wyciszenie prawdziwej aplikacji przeszłoby niezauważone. W E2E próba 2 po zamknięciu były 2 sesje, 0 wyciszonych. Przegląd dodał odciszenie pozostawionych wyciszonych sesji przed zamknięciem klientów (ścieżka zabitego MediaStation), ale nie sprawdzenie aplikacji bez sesji. Do zrobienia: przed `CloseMainWindow` zapewnić sesję każdego drzewa albo wiersz `info: close not applicable for <tree>: no session`.
+owner: epic-moonlight-native
+status: open
+
+### DW-319: `NativeAppHost` i `MoonlightHost` mają kopię sesji hosta: `StopCoreAsync`, `WatchExit`, `LogAttached`, `Unregister`, klasę `Session` i rejestrację w `StartCoreAsync`.
+origin: Dev 10.12 (2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs`, `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs`
+source_spec: epic-moonlight-native, ticket 10.12 (Boundaries & Constraints, Never)
+severity: low
+reason: Sweep 10.12 wydzielił tylko to, co nie dotyka stanu sesji: zamknięcie drzewa procesu (`ProcessTreeStop`), wybór korzeni (`ProcessRoots`) i start/otwarcie procesu (`SystemHostProcess`). Wspólna baza sesji to kod pod `_gate` z regułą DW-58 (`ProcessExited` najwyżej raz na proces) i z różnymi wpisami porażek startu (`nativeStartFailed` i `moonlightStartFailed`), więc zmiana jest zmianą zachowania pod współbieżnością, nie sprzątaniem. `BrowserHost.StopSessionAsync` ma ten sam wzorzec zamknięcia, ale świadomie nie używa `ProcessTreeStop` (grace 3 s, zawsze `CloseMainWindow`, zawsze zabija drzewo i dodaje `appId` do wpisu), więc włączenie go do wspólnej podstawy też zmienia zachowanie. Do zrobienia: osobny ticket z testami wyścigu stop / wyjście / start dla obu hostów.
+owner: epic-moonlight-native
+status: open
+
+### DW-320: `Hwnd` sesji i post `AppWindowAttached` nie są pod `_gate` w `NativeAppHost` i `MoonlightHost`.
+origin: `deferred` planu ticketu 10.3 (przeniesione przez Dev 10.12, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`session.Hwnd = window.Hwnd`, `_post(new AppWindowAttached(...))` po `LogAttached`), `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (to samo po starcie i po adopcji)
+source_spec: epic-moonlight-native, plan ticketu 10.3 (`deferred`)
+severity: low
+reason: Okno ma szerokość milisekund, a Orchestrator ignoruje `AppWindowAttached` poza `Starting`, ale stop wywołany dokładnie między ustawieniem `Hwnd` a postem mógłby zobaczyć sesję z oknem, o którym Orchestrator jeszcze nie wie. Poprawka dotyka obu hostów i wymaga decyzji, czy ustawienie pola i post mają być jedną sekcją pod `_gate` (post pod lockiem to ryzyko zakleszczenia z pętlą Orchestratora). Zakres tego sweepu (bez zmiany zachowania) tego nie obejmuje.
 owner: epic-moonlight-native
 status: open
