@@ -3,7 +3,7 @@ title: '--supervise restartuje dziecko po awarii z backoffem, a restart wraca na
 type: 'feature'
 ticket: 2
 created: '2026-11-25'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '14218eb66472de4ad76b3d1f45ce5c0d8fd46135'
 route: 'full'
 route_source: 'pinned'
@@ -238,3 +238,32 @@ Status: built (route `full`, review `thorough`, jedno przejście).
 - Nie uruchomiono: kontroli na żywo (`check-install.ps1`, `check-supervise.ps1 -Netflix`) i budowy stand-inu: to etap E2E (`fp-e2e`). Prawdziwy Moonlight po restarcie i restart Windows: not applicable w budowie, do zbiorczego odbioru użytkownika na UM760.
 
 **Ryzyka resztkowe.** (1) Skrypt `check-supervise.ps1` nie biegł na żywo: sposób wskazania kafelka (`Send-ShellTileKey` Enter na jedynym kafelku), pomiar procesu rodzica stand-inu po `Stop-Process` bez drzewa i rzeczywiste logi `appWindowAttached` po restarcie potwierdzi dopiero E2E. (2) Trwała awaria (np. brak WebView2) restartuje się co 30 s bez końca do wpisu 12 (rollback); pod supervisorem nie ma wtedy okna z powodem, tylko `webView2StartFailed` w logu. (3) `mutexAbandoned` po zabiciu dziecka może nie wystąpić; kontrola go nie wymaga.
+
+## E2E checks
+
+Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), 2026-11-25. HEAD: `4d645f3d18a0221408b0785238c976024625c630`. Etap E2E (`fp-e2e`), podejście 1. Przed biegiem: brak procesu `MediaStation`, brak zadań `*MediaStation*`, brak `%LOCALAPPDATA%\Programs\MediaStation`.
+
+Hash `config\` użytkownika (7 plików, `Get-FileHash` SHA-256) przed i po obu kontrolach identyczny; m.in. `apps.json` `AB69FD61…56A69D`, `input.json` `11B305B3…5E5EBA`, `settings.json` `AA2BF71F…B2531256`. `profiles\` użytkownika bez zmian (`chrome-test`, `netflix`, `restore-*`); `Programs\MediaStation` nie powstał; po biegach brak zadań `*MediaStation*`, procesów `MediaStation`/`sdl-app-standin`, katalogów `ms-check-*` w Temp.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Instalacja w izolowanym data root, biegi A-C, brak zapisu w danych użytkownika | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1` | pass, exit 0, `VERDICT PASS`, kroki 1-7 pass (~44 s) | `%LOCALAPPDATA%\MediaStation\logs\install-evidence-20261125090318`; wyjście `%TEMP%\e2e-11.2-install.txt` |
+| Bieg K: 3 × zabicie dziecka, restart z backoffem, adopcja stand-inu (`attempt` 1-3, ten sam `hwnd`/`rootPid`), zamknięcie → 0 bez restartu | `tools/check-supervise.ps1 -Netflix`, krok 3 | pass (38 próbek co 250 ms: nigdy dwa dzieci naraz); okno na wierzchu po restartach 1-3 należy do dziecka (pomiar) | `supervise-evidence-20261125090405\steps.jsonl`, `samples-K.jsonl` |
+| Bieg W: błąd shella pod supervisorem, bez okna dialogowego, restart z backoffem | krok 4 | pass | `steps.jsonl` |
+| Bieg U: zajęty mutex (event o tej nazwie) → `mutexUnavailable`, `instanceRejected`, exit 3 bez restartu | krok 5 | pass; w logu: `superviseChildExited {exitCode:3}` | `check-data-logs\mediastation-2026-11-25.jsonl` |
+| Bieg I: `install.json` `{"schemaVersion":2}` → kod 10, bez logu i procesu; naprawa `install.ps1` | krok 6 | pass | `steps.jsonl` |
+| Ostrzeżenia tylko z listy | krok 7 | pass | `steps.jsonl` |
+| Netflix (kopia profilu, kafelek `supervise-check-netflix`, `cdpPort` 9239, bez odtwarzania) | krok 8 | **fail**: `no appWindowAttached of the Netflix tile in the new child` | patrz niżej |
+| Sprzątanie i izolacja (zadanie, procesy, `$tmp`, log i `config\` użytkownika) | krok 9 | pass | `steps.jsonl` |
+| Prawdziwy Moonlight po restarcie, restart Windows | — | not-applicable: zbiorczy odbiór użytkownika na UM760 | brief |
+
+Gałęzie, które na żywo nie zaszły (tylko testy, zgodnie z Design Notes): kody 2 i 6, `0xE0434352`, wyjątek startu dziecka, sufit 30 s i zerowanie po 60 s, `install.json` nieczytelny, `mutexAbandoned` (nie wystąpił; kontrola go nie wymaga).
+
+### Fail: krok 8 (Netflix)
+
+- Oczekiwane (Design Notes, krok 8): po zabiciu C1 nowe dziecko C2 loguje `appWindowAttached {adopted: true, hwnd: H, rootPid: P}` kafelka Netflixa.
+- Zaobserwowane (`check-data-logs\mediastation-2026-11-25.jsonl`): produkt zachował się poprawnie, ale dla hosta przeglądarkowego loguje inny wpis. C1: `appWindowAttached {appId: supervise-check-netflix, hwnd: 16450018, rootPid: 16708}` oraz `pageHello {service: netflix}`, `pageScreen {name: profiles}` (bez akcji na stronie). Zabicie C1 → `supervisorChildExited {pid: 2080, exitCode: -1, restartInMs: 1000, attempt: 1}`. C2: `snapshotPublished`, `appAdopted {rootPid: 16708, hwnd: 16450018}`, `appStateChanged notRunning→background cause AppWindowAttached`, `probeExisting outcome adopted`, `adoptionProbed {result: unhandled, action: ready}`, `pageSessionReady`; brak `appLaunch`; potem zamknięcie → `superviseChildExited {exitCode: 0}`. Ten sam `hwnd` i `rootPid` co C1, czyli adopcja żywej przeglądarki zadziałała; kontrola nie znalazła wpisu `appWindowAttached` z `adopted: true`.
+- Prawdopodobna przyczyna (domysł): asercja kroku 8 w `tools/check-supervise.ps1` szuka `appWindowAttached {adopted: true}` (wpis hosta natywnego, który działa w kroku 3), a `BrowserAppHost` loguje adopcję jako `appAdopted`. To błąd kontroli (albo niezgodność planu z kodem), nie produktu. Naprawa: asercja kroku 8 ma akceptować `appAdopted` z `hwnd`/`rootPid` kroku C1 i dołożyć fixture/selftest dla ścieżki przeglądarkowej.
+- Wyjście: `%TEMP%\e2e-11.2-supervise.txt`, `VERDICT FAIL (1 problems)`, exit 1.
+
+E2E verdict: fail
