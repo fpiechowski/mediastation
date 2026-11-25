@@ -1,0 +1,156 @@
+---
+title: 'Audio przez kafelki: po przełączeniu Netflix ↔ Moonlight słychać tylko pierwszy plan'
+type: 'feature'
+ticket: '11'
+created: '2026-11-25'
+status: 'ready-for-dev'
+baseline_revision: 'e19989f25b67ab8cdcdd4d04f706bfd20bcef580'
+route: 'full'
+route_source: 'pinned'
+risk: 'medium'
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context: []
+warnings: [oversized]
+deferred: []
+---
+
+Maszyna planu: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), sprawdzone poleceniem z AGENTS.md 2026-11-25; kod czytany na `e19989f25b67ab8cdcdd4d04f706bfd20bcef580`. Stan maszyny przy planowaniu (informacja, nie dowód): `GetDefaultAudioEndpoint(eRender, eMultimedia)` = `S_OK` (domyślne urządzenie odtwarzania jest, w 10.3 go nie było), `alder:47989` odpowiadał o 03:03:19 (TCP, 2 s).
+
+<intent-contract>
+
+## Intent
+
+**Problem:** Reguła audio AD-5 (słychać tylko pierwszy plan, nowe sesje w tle wyciszone w ok. 1 s) jest sprawdzona tylko na dev harness epic-windows-audio (program poza repo) i wpisami `audioRuleApplied` w kontrolach Moonlighta. Żadna kontrola nie przełącza Netflixa i Moonlighta kafelkami w jednym przebiegu i żadna nie czyta miksera Windows (czytnik jest tylko w `spike/win/AudioMute.cs`).
+
+**Approach:** Nowa kontrola `tools/check-audio-tiles.ps1` w jednym przebiegu MediaStation przełącza kafelki Netflix i Moonlight przez Home (co najmniej 8 przełączeń) i po każdym porównuje log AudioRoutera z odczytem miksera z nowego narzędzia `tools/audio-probe` (sesje z drzewem, ton, ton pod wskazanym rodzicem). Nowa sesja w tle to proces tonu uruchomiony z rodzicem = `rootPid` aplikacji w tle. Gdy prawdziwej strony nie ma (host strumienia nieosiągalny, brak grającej sesji Netflixa), zastępuje ją stand-in z tonem, a werdykt to „nie dotyczy” z powodem. Kod produktu zmienia się tylko wtedy, gdy E2E znajdzie wadę.
+
+## Boundaries & Constraints
+
+**Always:**
+- Netflix tylko tak, jak robią to istniejące kontrole: kopia `profiles\netflix` robocopy do `profiles\netflix-audio-check` (`Copy-Profile`), własny kafelek `netflix-audio-check` (service `netflix`, `edge`, `cdpPort` 9230), bramka profilu przez `Wait-Browse`, odcinek z pierwszego `progress-card` przez `Open-Address -Path "/watch/<jbv>"` (nie `play-button`), pozycja przywrócona na końcu. Bez nowych akcji konta, zmian profilu, nowych tytułów i wyszukiwania. Prawdziwy kafelek `netflix` (`cdpPort` 9224) i prawdziwy `profiles\netflix` (poza odczytem do kopii) są nietknięte. Tytuł, `jbv` i nazwa profilu nie trafiają na konsolę ani do dowodów.
+- Wznowienie Netflixa po powrocie robi produkt: OK pilota na zapauzowanym `/watch` (`action ok` → `video.play()`), nie CDP. Ścieżka pauzy (`SendPagePause` → `pauseResolved` → `MuteProcessTree` → `MinimizeWindow`) biegnie, jak ją daje produkt.
+- Asercja miksera dotyczy każdej sesji nie-`Expired`, której proces należy do drzewa `rootPid` aplikacji (najbliższy korzeń w łańcuchu rodziców, jak w AD-5). „Wyciszona” = flaga mute albo wszystkie kanały 0 (fallback `IChannelAudioVolume`, build 26300). Sesje spoza drzew z regułą (shell, system, obce) nie są oceniane.
+- Kafelek na pierwszym planie: każda jego sesja niewyciszona. Każda aplikacja w tle: każda sesja wyciszona. Na Home żadne drzewo z regułą nie ma niewyciszonej sesji. Ostatnie `audioRuleApplied.muted` drzewa równa się stanowi jego sesji w mikserze.
+- Kolejność sprzątania: najpierw MediaStation zamykane przez `CloseMainWindow` (zamknięcie odcisza każde drzewo z regułą, AD-5), odczyt miksera, potem klienci i Edge kopii. Windows pamięta wyciszenie aplikacji, więc prawdziwy `Moonlight.exe` nie może zostać zabity wyciszony.
+- Kontrola przywraca w `finally` `apps.json` zawsze i `settings.json`, gdy go zmieniła (stand-in Moonlighta), bajt w bajt; plik, którego nie było, nie zostaje. Zamyka tylko procesy, które sama uruchomiła albo których `pid` dał `appLaunch`, bez `taskkill` cudzych procesów.
+- Asercja, której maszyna nie może dać, kończy się wierszem `info: <co> not applicable: <powód>`, a nie porażką ani ciszą.
+- Kod, komentarze, wyjście skryptów i narzędzi po angielsku. Wszystkie wpisy `hitl = false`.
+
+**Never:**
+- Nie zmieniać `src/`, `web/` ani kontraktów Core, chyba że `## E2E checks` wskaże wadę produktu; wtedy poprawka z testem regresji wraca do dev.
+- Nie zmieniać `tools/check-netflix-dpad/`, `check-netflix-playback.ps1`, `check-netflix-pause.ps1`, `check-moonlight-return.ps1`, `check-moonlight-host.ps1` ani `MediaStation.Checks.psm1` (helpery dot-source albo kopia funkcji skryptu z komentarzem źródła; nazw modułu nie definiować w skrypcie).
+- Nie robić rzeczy innych wpisów: Zamknij przez `quit` (6, 13; DW-309), adopcja (7), słyszalność na UM760 (odbiór, Done when 4). Kontrola nie używa „Zamknij”.
+- `tools/audio-probe` i stand-in nie trafiają do `MediaStation.slnx` ani do `dotnet build`/`dotnet test` repozytorium.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Przełączenie na aplikację | OK na kafelku X, Y w tle albo bez Y | nowe `audioRuleApplied {rootPid X, muted:false}`, Y `muted:true`; w mikserze sesje X niewyciszone, sesje Y wyciszone, w ≤ 3 s po wpisie | porażka z listą `pid`/stanów |
+| Home | Home nad X | nowe `audioRuleApplied {X, muted:true}` (przy Netflixie po `pauseResolved`); wszystkie sesje obu drzew wyciszone | j.w. |
+| Nowa sesja w tle | `audio-probe spawn-tone --parent <rootPid Y>` po każdym przełączeniu, Y w tle | sesja procesu tonu pojawia się w ≤ 3 s i jest wyciszona w ≤ 2 s od pojawienia się; w logu `audioSessionMuted {rootPid Y, pid}` | brak sesji w 3 s albo brak wyciszenia w 2 s: porażka z czasem |
+| Nowa sesja na pierwszym planie | j.w. pod `rootPid` X na pierwszym planie | sesja niewyciszona w ≤ 2 s od pojawienia się, bez `audioSessionMuted` dla tego `pid` | porażka |
+| Start procesu tonu odmówiony | `OpenProcess`/`CreateProcess` z `PROC_THREAD_ATTRIBUTE_PARENT_PROCESS` zwraca błąd | porażka `new session: could not start a tone under <rootPid>: <win32 error>` | exit 1 |
+| Host strumienia nieosiągalny | `Test-TcpPort <host> 47989` zawodzi albo `-MoonlightStandIn` | stand-in `sdl-app-standin` z tonem (`SDL_APP_STANDIN_TONE`), `info: real Moonlight not applicable: <powód>` | werdykt n/a, exit 2 po zielonych asercjach |
+| Brak grającej sesji Netflixa | brak `profiles\netflix`, ekran logowania, ekran `limit`, brak `progress-card`, wideo nie gra w 30 s, albo `-NetflixStandIn` | ten przebieg kończy się (pozycja przywrócona, sprzątanie), drugi przebieg z kafelkiem `audio-tone-check` (ton z `tools/fixtures/harness-audio.html`), `info: real Netflix not applicable: <powód>` | j.w. |
+| Netflix nie wznawia się po OK | `/watch` zapauzowany, OK pilota, 10 s bez postępu | porażka (ścieżka produktu), chyba że strona pokazuje `limit`/logowanie (wtedy n/a jak wyżej) | exit 1 |
+| Brak urządzenia audio | `audio-probe sessions` daje `defaultRenderDevice:false` | `VERDICT could not run: no default audio render device` przed startem MediaStation | exit 2 |
+| Zamknięcie MediaStation | `CloseMainWindow` na końcu | w ≤ 3 s każda sesja obu drzew niewyciszona | porażka |
+| Blokada, MediaStation albo Moonlight już działa | `Wait-ForegroundLock` daje powód, procesy działają | `VERDICT could not run: <powód>` | exit 2 |
+
+</intent-contract>
+
+## Code Map
+
+- `tools/check-moonlight-return.ps1` (948 linii) -- wzór całej kontroli Moonlighta: `param` (`:67-78`), `$allowedWarnings` (`:87`), funkcje czyste werdyktu (`:91-308`: `Get-LastRule` `:99`, `Get-UnexpectedLogProblems` `:223`, `Get-FileState` `:297`, `Get-RestoreProblems` `:304`), `-SelfTest` z `Expect` i `E` (`:310-453`), `Test-TcpPort` (`:620`), kopie `.restore-bak` `apps.json`/`settings.json` (`:645-687`), wpis `moonlight` w `apps.json` (`:713-716`), `settings.json` `moonlightExe` dla stand-ina (`:734-744`), budowa stand-ina (`:698-742`), start i `managedShell` (`:748-756`), SendInput OK `0x0D`/Home `0x24` extended (`:491-516`), `Set-FrontWindowIfNeeded` (`:533`, bez Alt, gdy shell na wierzchu), `Get-Mark`/`Get-Since` (`:555-565`), `appWindowAttached` → `hwnd`/`rootPid` (`:764-775`), sprzątanie WM_CLOSE + `Stop-Process` pid z `appLaunch` (`:878-905`). Kopiować funkcje (komentarz źródła), pliku nie zmieniać.
+- `tools/check-netflix-dpad/helpers.ps1` i `page-expressions.ps1` -- dot-source jak `tools/check-osk-netflix.ps1:319-324` (czytają zmienne wywołującego: `$native`, `$CdpPort`, `$profileDir`, `$sourceProfile`, `$ExcludedProfileDirs`, `$CardsSeconds`, `$GateClicks`, `$TileSelector`, `$inputConfig`, `Stop-NotApplicable`, `Problem`; listę wziąć z `check-osk-netflix.ps1` przed `:319`). Do użycia: `Copy-Profile` (`:44`), `Remove-TestProfile` (`:36`), `Get-ProfileProcesses` (`:32`), `Start-Run` (`:52`), `Wait-Browse` (`:193`), `Stop-IfBlocked` (`:223`, ekran `limit` i logowania → `Stop-NotApplicable`), `Open-Address` (`:472`), `Wait-PageScreen` (`:487`), `Get-WatchProbe` (`:557`, `readyState`, `paused`), `Test-TimeGrows` (`:564`), `Get-KeyCode` (`:530`), `Invoke-PageEvaluate` (`:109`), `$PlayerSeekTemplate` (`page-expressions.ps1:481`). `Stop-NotApplicable` w tej kontroli rzuca wyjątek, który przełącza na stand-in, a nie kończy skryptu.
+- `tools/check-netflix-dpad/steps-14-watch-keys.ps1:262-285` -- wzór dojścia do grającego `/watch`: `progress-card` → `jbv` → `Open-Address`, `Wait-PageScreen 'watch'`, czekanie `readyState ≥ 3 && !paused` 30 s. `Restore-WatchPosition` (`:125`) i `tools/check-netflix-playback.ps1:514` (`Restore-Position`: pauza, seek do pozycji startowej, tolerancja 5 s, porażka „position on the account needs checking”) -- wzór przywrócenia pozycji; skopiować z komentarzem źródła (oba skrypty mają kod na górnym poziomie, więc nie dot-source).
+- `tools/check-browserhost-action.ps1:61,103,330-345` -- wzór kopii instalacji (`publish` → `%TEMP%`) z dołożonym sterownikiem próbnym `page\drivers\<service>\manifest.json` i kafelka web; `tools/samples/page/drivers/browserhost-sample/manifest.json` -- wzór manifestu (`startUrl` musi być bezwzględnym `https`, `src/MediaStation.Core/Config/DriverManifest.cs:101`).
+- `tools/fixtures/harness-audio.html` (65 linii) -- ton 440 Hz WebAudio, gain 0.05, start po 1,5 s także w ukrytym oknie, restart `AudioContext` co 2 s. Kontrola wyciąga jego `<script>` i wykonuje go przez CDP (`Runtime.evaluate`) na stronie stand-ina.
+- `tools/sdl-app-standin/Program.cs` (303 linie) -- tryb `stream` (okno `SDL_app`), `quit`, tryby ze zmiennej `SDL_APP_STANDIN_MODE` (`:31`), dziennik `standin-events.jsonl`. Dochodzi zmienna `SDL_APP_STANDIN_TONE`. MoonlightHost przekazuje dziecku środowisko bez `MEDIASTATION_*`, więc `SDL_APP_STANDIN_*` dochodzi (tak działa `SDL_APP_STANDIN_MODE` w `check-moonlight-host.ps1`).
+- `spike/win/AudioMute.cs` (216 linii, C# 5) -- wzór czytnika: interfejsy COM `IMMDeviceEnumerator`, `IAudioSessionManager2`, `IAudioSessionEnumerator`, `IAudioSessionControl2.GetProcessId`, `ISimpleAudioVolume.GetMute`, `IChannelAudioVolume` (`Muted = max level == 0`, `:181-194`), wątek MTA (`:103-121`). Przenieść do `tools/audio-probe`, bez kodu `SetMute`.
+- `tools/hook-probe/hook-probe.csproj`, `tools/sdl-app-standin/sdl-app-standin.csproj` -- wzór samodzielnego projektu `net10.0-windows` poza `slnx`, `TreatWarningsAsErrors`.
+- AudioRouter (tylko do czytania): wpisy `audioRuleApplied {rootPid, muted, sessions}` (`src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs:108`, tylko przy komendzie), `audioSessionMuted {rootPid, pid}` (`:376`, nowa sesja w wyciszonym drzewie), `audioChannelFallback` (`:345`), `audioSessionOverridden` (`:366`); skan co 1 s i przy `OnSessionCreated`, ponowienie 400 ms × 5 dla `pid` spoza migawki (`AudioSweepSchedule.cs:14-20`); drzewo = najbliższy korzeń w łańcuchu `ppid` do 64 poziomów (`ProcessTreeMatcher.cs:33-86`). `rootPid` Netflixa = proces `msedge.exe` bez `--type=` (`appWindowAttached`), sesja żyje w potomku `--type=utility`; `rootPid` Moonlighta = proces klienta.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Leave.cs:22-50`, `Orchestrator.Home.cs:224-231` -- web: `SendPagePause` + termin, `mute`/`minimize` po wyniku; moonlight: `Mute` → `Minimize` → `ShowShell` od razu. Fokus shella: start → pierwszy kafelek Video (`web/shell/src/focus.ts:70-85`), po Home zostaje na kafelku, z którego wyszło (brak `focusRequest`), więc strzałka w prawo/lewo zmienia kafelek.
+- `tools/check-checks-module.ps1:279-285` (`$foregroundChecks`), `:392` (`$psModulePathScripts`), `:410` (`$preconditionScripts`) -- dopisać nową kontrolę; `Wait-ForegroundLock` w formie `$r = Wait-ForegroundLock; if ($r) { exit 2 }` (`:163-226`). Nazwy modułu (`Note`, `Wait-For`, `Send-Key`, `Get-RunEntries`, ...) tylko z modułu.
+- `%LOCALAPPDATA%\MediaStation\config\apps.json` (prawdziwy: `netflix` 9224, `chrome-test` 9223, `moonlight-pc` host `alder` app `Desktop`), `cdpPort` w zakresie 9220-9239 i unikalny (`ConfigValidation.cs:40-41,281-300`); zajęte przez kontrole 9235-9239 i 9224, więc 9230 i 9231 są wolne. `settings.json` nie ma `moonlightExe` ani `pauseConfirmMs` (domyślne 500 ms).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- ostatni wpis DW-315 (`:3271`), wolne od DW-316. Otwarte wpisy audio z właścicielem tej epiki: DW-193, DW-194, DW-195, DW-215 (poza zakresem; E2E zapisuje, jeśli `audioSessionFailed`/`audioSweepFailed` wystąpi).
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/audio-probe/audio-probe.csproj`, `Program.cs` (nowe) -- konsolowy `Exe` `net10.0-windows`, `TreatWarningsAsErrors`, poza `slnx`. Polecenia, wynik JSON na stdout, kod 0/1:
+  - `sessions [--roots <pid,pid,...>]` -- `{ "defaultRenderDevice": bool, "sessions": [ { pid, root, state, muteFlag, channels: [..], muted, method } ] }` z każdego aktywnego urządzenia odtwarzania; `root` = najbliższy z podanych korzeni w łańcuchu rodziców (migawka Toolhelp32, do 64 poziomów) albo `null`; `muted` = `muteFlag` albo wszystkie kanały 0; `method` `simple`/`channel`. Odczyt na wątku MTA, bez zapisu stanu sesji.
+  - `tone [--seconds N]` -- sinus 440 Hz (jak `harness-audio.html`), 16-bit PCM w pamięci, w pętli przez `waveOut` albo `PlaySound(SND_MEMORY|SND_ASYNC|SND_LOOP)`, bez okna; koniec po N s (domyślnie 10) albo przy zabiciu.
+  - `spawn-tone --parent <pid> [--seconds N]` -- `CreateProcessW` samego siebie z `tone` i `PROC_THREAD_ATTRIBUTE_PARENT_PROCESS` = proces `<pid>` (`CREATE_NO_WINDOW`), wynik `{ "pid": <dziecko> }`; błąd `OpenProcess`/`CreateProcess` daje `{ "error": "<win32 code and message>" }` i kod 1.
+- [ ] `tools/sdl-app-standin/Program.cs` -- w trybie `stream`, gdy `SDL_APP_STANDIN_TONE` wskazuje istniejący `audio-probe.exe`, start `audio-probe tone --seconds 3600` jako dziecka (zwykły rodzic = stand-in) w obiekcie zadania z `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; zdarzenie `tone {pid}` w `standin-events.jsonl`; przy `WM_CLOSE` dziecko kończy się z zadaniem. Bez zmiennej zachowanie bez zmian (10.5, 10.7 korzystają z niego dalej).
+- [ ] `tools/samples/page/drivers/audio-tone-sample/manifest.json` (nowy) -- jak `browserhost-sample`, `service` `audio-tone-sample`, `startUrl` `https://example.com/`, `matches` `https://example.com/*`.
+- [ ] `tools/check-audio-tiles.ps1` (nowy) -- kontrola:
+  - `param`: `-Cycles` (domyślnie 3, 2-20; cykl = Home nad Netflixem, OK na kafelku Moonlighta, Home nad Moonlightem, OK na kafelku Netflixa, więc 4 przełączenia na cykl, plus 2 starty), `-MoonlightHost` (domyślnie z pierwszego wpisu `moonlight` prawdziwego `apps.json`), `-MoonlightApp`, `-SunshinePort 47989`, `-MoonlightStandIn`, `-NetflixStandIn`, `-MediaStation` (publish Release), `-LogsDir`, `-ShotsDir`, `-LockWaitMinutes 240`, `-SelfTest`; `$ExcludedSteps = @()` (znany czerwony krok z nazwą i DW, reguła AGENTS.md; dziś pusta).
+  - Warunki wstępne (exit 2 z `VERDICT could not run: <powód>`): `Wait-ForegroundLock`, MediaStation albo Moonlight już działa, brak publish, budowa `audio-probe` i stand-ina do `<ShotsDir>` nieudana, `defaultRenderDevice:false`.
+  - Strona Moonlighta: prawdziwy klient, gdy `Test-TcpPort` hosta odpowiada i nie ma `-MoonlightStandIn` (klient z `Get-MoonlightClientPath`); inaczej stand-in z `SDL_APP_STANDIN_TONE` i czasowym `moonlightExe` w `settings.json`. Strona Netflixa: kafelek `netflix-audio-check` z przygotowaniem z Always; każdy powód z macierzy kończy ten przebieg (pozycja przywrócona, sprzątanie z Always) i zaczyna przebieg z kafelkiem `audio-tone-check` (service `audio-tone-sample`, `edge`, `cdpPort` 9231, własny pusty profil, ton z `harness-audio.html` przez CDP po `appWindowAttached`), w kopii instalacji z dołożonym sterownikiem próbnym.
+  - `apps.json` kontroli: dwa kafelki w kategorii `video`, web pierwszy, `moonlight-audio-check` drugi. Start: OK na pierwszym kafelku (fokus startowy), przygotowanie Netflixa albo tonu, potem cykle; zmiana kafelka strzałką w prawo/lewo przy shellu na wierzchu (`Send-ShellTileKey`), a każdy `appLaunch`/`appStateChanged` innej aplikacji niż oczekiwana to porażka. Po powrocie na Netflixa OK pilota i czekanie na grające wideo (≤ 10 s, `Test-TimeGrows`).
+  - Po każdym przełączeniu (starty też) asercje z macierzy: nowe wpisy `audioRuleApplied` od znacznika, odczyt `audio-probe sessions --roots <netflixRoot>,<moonlightRoot>` co 200 ms do zgodności albo terminu 3 s, zgodność z ostatnim `audioRuleApplied` każdego drzewa, potem nowa sesja w tle (każda aplikacja w tle) i na pierwszym planie (jeśli jest aplikacja) przez `spawn-tone`, czasy pojawienia się i wyciszenia, sprawdzenie `audioSessionMuted` w logu, zabicie procesów tonu po `pid`. Wiersz na przełączenie: `switch N <from>-><to>: rule=ok mixer fg=<k unmuted>/<k> bg=<k muted>/<k> newBg=<ms> newFg=<ms>`.
+  - Koniec przebiegu: liczba przełączeń ≥ 8 (inaczej porażka); każda prawdziwa strona miała ≥ 1 własną sesję (nie procesu tonu) w co najmniej jednym przełączeniu, inaczej `info: <strona> own audio sessions not applicable: <powód>` (np. log klienta `Failed to open audio device`); `Get-UnexpectedLogProblems` z dozwolonymi `appIconMissing` i ostrzeżeniami dozwolonymi w `check-netflix-playback.ps1` dla kafelka Netflixa; pozycja Netflixa przywrócona; `CloseMainWindow`, odczyt miksera po zamknięciu (wiersz macierzy), sprzątanie.
+  - Werdykt: `VERDICT PASS` exit 0 (obie strony prawdziwe, zero problemów); `VERDICT FAIL (n problems)` exit 1 (każdy problem, także w przebiegu przerwanym na stand-in); `VERDICT not applicable: <powody>; stand-in assertions passed` exit 2 (strona na stand-inie, zero problemów); `VERDICT could not run: <powód>` exit 2. Liczby (przełączenia, sesje, czasy nowych sesji: min/max) w `<ShotsDir>\audio-tiles.jsonl`.
+  - `-SelfTest` (bez aplikacji, exit 0/1): funkcje czyste werdyktu przełączenia (reguła, mikser, zgodność, nowa sesja w tle i na pierwszym planie, liczba przełączeń, odczyt po zamknięciu, powód n/a strony, `Get-UnexpectedLogProblems`) na spreparowanych wpisach i odczytach, z przypadkiem pass i fail dla każdej, w tym: sesja `Expired` pominięta, wyciszenie tylko kanałami, sesja spoza drzew pominięta, wyciszenie nowej sesji po 2,5 s (fail), brak `audioSessionMuted` (fail), sesja tła niewyciszona na Home (fail), 7 przełączeń (fail).
+  - `.DESCRIPTION`: kroki, tryby stand-in, gałęzie n/a, kody wyjścia, zasada konta Netflix.
+- [ ] `tools/check-checks-module.ps1` -- `check-audio-tiles.ps1` na listach `$foregroundChecks`, `$preconditionScripts` i (gdy woła `Set-ChecksPSModulePath`) `$psModulePathScripts`.
+
+**Acceptance Criteria:**
+- Given gałąź na UM760, when `dotnet build tools/audio-probe/audio-probe.csproj -c Release` i `dotnet build tools/sdl-app-standin/sdl-app-standin.csproj -c Release`, then oba 0 ostrzeżeń i 0 błędów.
+- Given zbudowany `audio-probe.exe` i działające urządzenie odtwarzania, when `audio-probe spawn-tone --parent <pid powłoki PowerShell> --seconds 5`, potem `audio-probe sessions --roots <ten pid>`, then wynik ma `defaultRenderDevice:true` i sesję procesu tonu z `root` = ten pid i `muted:false`, a `Get-CimInstance Win32_Process` pokazuje `ParentProcessId` dziecka = ten pid.
+- Given UM760, `profiles\netflix` z grającą sesją i host strumienia odpowiada, when `tools/check-audio-tiles.ps1` (domyślnie 3 cykle), then exit 0 i `VERDICT PASS`: ≥ 8 przełączeń, po każdym dokładnie drzewo pierwszego planu ma niewyciszone sesje (na Home żadne), `audioRuleApplied` zgadza się z mikserem, każda nowa sesja w tle wyciszona w ≤ 2 s z `audioSessionMuted` w logu, każda nowa sesja na pierwszym planie niewyciszona, a po zamknięciu MediaStation żadna sesja obu drzew nie jest wyciszona; pozycja Netflixa przywrócona w 5 s, `apps.json` bajt w bajt jak przed przebiegiem.
+- Given host strumienia nieosiągalny albo brak grającej sesji Netflixa (albo `-MoonlightStandIn -NetflixStandIn`), when ta sama kontrola, then exit 2 z `VERDICT not applicable: <powód>; stand-in assertions passed` i tymi samymi asercjami na stand-inie z tonem; `settings.json` i `apps.json` bajt w bajt jak przed przebiegiem. Wada reguły na stand-inie daje exit 1.
+- Given brak domyślnego urządzenia odtwarzania albo zajęta blokada, when kontrola startuje, then exit 2 z `VERDICT could not run: <powód>`, bez startu MediaStation.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+- **Kopia profilu zamiast prawdziwego kafelka (2026-11-25 (auto), Plan 10.11).** Brief mówi o „`cdpPort` kafelka `netflix` z `apps.json`” i „tak, jak robią to istniejące kontrole”; żadna istniejąca kontrola nie uruchamia prawdziwego kafelka ani `profiles\netflix` (poza odczytem preflightu): każda kopiuje profil i ma własny kafelek z własnym portem. Wybrana jest ta zasada, bo jest bezpieczniejsza dla konta (prawdziwy profil nietknięty), a akcje konta są te same co w `check-netflix-dpad` krok 14 i `check-netflix-playback` (odcinek z `progress-card`, przywrócenie pozycji). Ticket lead może to cofnąć.
+- **Nowa sesja w tle przez proces tonu z wybranym rodzicem (2026-11-25 (auto)).** Zmiana odcinka na prawdziwym koncie to nowa akcja konta, a zapauzowany Netflix w tle nie tworzy sesji. Proces tonu z `PROC_THREAD_ATTRIBUTE_PARENT_PROCESS` = `rootPid` jest dla AudioRoutera i miksera zwykłym potomkiem drzewa (ta sama reguła `ppid` co w `ProcessTreeMatcher`), więc sprawdza ścieżkę `OnSessionCreated` → skan → wyciszenie w każdym trybie (prawdziwe aplikacje i stand-iny). Prawdziwa nowa sesja po zmianie odcinka zostaje w odbiorze; E2E zapisuje ją jako gałąź bez przebiegu.
+- **Próg 2 s dla „ok. 1 s” (2026-11-25 (auto)).** Skan przy `OnSessionCreated`, ponowienie 400 ms dla `pid` spoza migawki i okres 1 s dają typowo < 1,5 s (epic-windows-audio, story 2: 1,4 s z restartem usługi audio Edge). Próg liczony od pojawienia się sesji w mikserze; zmierzone min/max idą do dowodów, więc E2E podaje rzeczywistą wartość.
+- **Nowa sesja na pierwszym planie „niewyciszona w ≤ 2 s”, nie „od razu” (2026-11-25 (auto)).** Windows pamięta wyciszenie aplikacji (AD-5), a procesy tonu to ten sam `audio-probe.exe`, więc nowy może wystartować wyciszony po poprzednim w tle; reguła stanu docelowego odcisza go w następnym skanie (`audioSessionOverridden`). Wymóg „bez `audioSessionMuted` dla tego `pid`” pilnuje, że produkt go nie wyciszył.
+- **Ton stand-inów z `tools/fixtures/` (2026-11-25 (auto)).** Stand-in Netflixa wykonuje skrypt `harness-audio.html` przez CDP na stronie `https://example.com/` (sterownik próbny, bo `startUrl` musi być `https`; ten sam wzór i ta sama zależność od sieci co `check-browserhost-action.ps1`). Stand-in Moonlighta gra ten sam ton 440 Hz z `audio-probe tone`, bez pliku binarnego w repozytorium. W tle stand-in Netflixa gra dalej (WebAudio nie zna `pause`), więc wyciszenie w tle jest tu sprawdzone na grającym dźwięku.
+- **Exit 2 dla zielonego przebiegu na stand-inie (2026-11-25 (auto)).** `verify` mówi „kończy się »nie dotyczy«”, a porażka asercji na stand-inie to wada reguły, więc exit 1; kod wyjścia dalej bramkuje regresje.
+- **`--mute-on-focus-loss`.** Klient Moonlight sam ścisza się bez fokusu, wewnątrz aplikacji; to nie zmienia odczytu flagi ani kanałów sesji w mikserze, a asercja miksera dotyczy reguły MediaStation. Gdyby klient zmieniał głośność sesji sam, E2E zobaczy różnicę między `audioRuleApplied` a mikserem i zapisze ją.
+
+## Verification
+
+**Commands:**
+- `dotnet build` -- expected: 0 błędów, 0 ostrzeżeń.
+- `dotnet test` -- expected: wszystkie przechodzą. Gdy pada tylko `ForegroundTextSinkNotepadTests.A_burst_of_keys_queued_without_waiting_reaches_a_real_notepad_in_order`, powtórzyć go 3 razy i zapisać „intermittent, DW-301”; nie blokuje. Każdy inny padający test blokuje (nazwa i 3 powtórki w planie).
+- `dotnet build tools/audio-probe/audio-probe.csproj -c Release` i `dotnet build tools/sdl-app-standin/sdl-app-standin.csproj -c Release` -- expected: każdy 0 ostrzeżeń, 0 błędów.
+- Narzędzie (bez aplikacji): `audio-probe sessions` (exit 0, JSON z `defaultRenderDevice`), `audio-probe spawn-tone --parent $PID --seconds 5`, potem `audio-probe sessions --roots $PID` -- expected: jak w AC 2.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1 -SelfTest` i `pwsh -NoProfile -File tools/check-audio-tiles.ps1 -SelfTest` -- expected: exit 0.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1` i `tools/check-run-entries.ps1`, potem `pwsh -NoProfile -File` z tymi samymi dwoma -- expected: każdy exit 0 (kontrola scalenia z `_bmad/custom/fp-orchestrator.toml`, bo gałąź zmienia `tools/*.ps1`).
+
+**E2E (fp-e2e stage):**
+- Identyfikacja maszyny poleceniem z AGENTS.md, zapis w `## E2E checks`.
+- `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, exit 0.
+- Sonda hosta: `Test-NetConnection alder -Port 47989` (albo `TcpClient` 2 s) na początku etapu i drugi raz ok. 10 minut później, obie z godziną. Gdy którakolwiek odpowie, przebieg 1 idzie z prawdziwym klientem; gdy obie zawiodą, przebieg 1 dostaje `-MoonlightStandIn`, z obiema sondami w planie.
+- Przebieg 1: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1` (z `-MoonlightStandIn` tylko według sondy) -- expected: exit 0 `VERDICT PASS` (AC 3), albo exit 2 `VERDICT not applicable: <powód>; stand-in assertions passed` (AC 4), gdy strona Netflixa albo Moonlighta poszła na stand-in z powodem z macierzy. Zapisać wiersze `switch N`, liczbę przełączeń, min/max czasu wyciszenia nowej sesji w tle, wiersze `info: ... not applicable` i skróty `apps.json`/`settings.json` przed i po. Ekran `limit` Netflixa to n/a, nie porażka (AGENTS.md).
+- Przebieg 2: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn` -- expected: exit 2 `VERDICT not applicable: stand-ins requested; stand-in assertions passed` (AC 4; oba drzewa grają ton, więc wyciszenie w tle jest sprawdzone na grającym dźwięku), te same liczby.
+- AC 5: kontrola przy zajętej blokadzie albo z działającym MediaStation -- expected: exit 2 `VERDICT could not run`, bez nowego procesu MediaStation.
+- Gałęzie bez przebiegu na żywo, zapisane jawnie w `## E2E checks`: słyszalność przy prawdziwych aplikacjach (odbiór na UM760, Done when 4); prawdziwa nowa sesja po zmianie odcinka Netflixa (zastąpiona procesem tonu, Design Notes); strona, która poszła na stand-in, z powodem; brak urządzenia audio (gdy urządzenie jest). Zamknij prawdziwego klienta nie jest używane (DW-309 poza zakresem; gdyby sprzątanie trwało ok. 30 s, to nie porażka audio).
+
+## Auto Run Result
+
+### Plan 10.11, 2026-11-25, UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: ready-for-dev (HALT po planowaniu, zgodnie z wywołaniem `10.11 full. Halt after planning.`).
+
+**Plan.** Nowe narzędzie `tools/audio-probe` (odczyt sesji miksera z drzewem, ton 440 Hz, ton pod wybranym rodzicem), ton w `sdl-app-standin` (`SDL_APP_STANDIN_TONE`), sterownik próbny `audio-tone-sample`, nowa kontrola `tools/check-audio-tiles.ps1` (≥ 8 przełączeń Netflix ↔ Moonlight i Home, log `audioRuleApplied` porównany z mikserem, nowa sesja w tle wyciszona w ≤ 2 s, odciszenie po zamknięciu MediaStation, stand-iny z tonem i werdykt n/a) i wpis na listach `check-checks-module.ps1`. Kod produktu bez zmian w planie.
+
+**Decyzje (auto), 2026-11-25.** Kopia `profiles\netflix` i własny kafelek (9230) zamiast prawdziwego kafelka `netflix` (9224), jak każda istniejąca kontrola Netflixa; nowa sesja w tle = proces tonu z `PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`, nie zmiana odcinka; próg 2 s dla „ok. 1 s”; nowa sesja na pierwszym planie odciszona w ≤ 2 s (pamięć wyciszenia Windows); ton stand-inów z `harness-audio.html` (Netflix, przez CDP na `https://example.com/`) i ten sam 440 Hz z `audio-probe` (Moonlight); zielony przebieg na stand-inie to exit 2. Szczegóły w Design Notes. `risk` zostaje `medium` (z wpisu; zmiana tylko w `tools/`).
+
+**Weryfikacja.** Brak poleceń budowy w tym etapie (tylko plan). Fakty maszyny przy planowaniu: domyślne urządzenie odtwarzania jest (`S_OK`), `alder:47989` odpowiadał o 03:03:19; E2E sonduje host sam.
