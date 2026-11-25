@@ -203,3 +203,21 @@ Nie wykonano w dev (etap `fp-e2e`): `tools/check-install.ps1` na żywo (kroki 0�
 Ryzyka resztkowe: `Local\` mutex jest per sesja, więc kontrola uruchomiona z innej sesji niż interaktywna (np. SSH) może dać fałszywe FAIL w biegu B (E2E biegnie w sesji interaktywnej); zadanie at logon sprawdzane ręcznym `Start-ScheduledTask`, nie prawdziwym logowaniem; ręczna próba `install.ps1` w dev utworzyła na UM760 brakujący, pusty `%LOCALAPPDATA%\MediaStation\data` (zachowanie AD-17).
 
 Follow-up review recommended: false. Poprawki: 3 medium (względny `-InstallRoot`, pusty `config\` w haszu, test dziecka bez argumentów), żadna nie ma niezweryfikowanego ryzyka: pierwsze dwie sprawdzone ręcznym biegiem, trzecia testem; zmieniony kod `src/` to tylko wydzielona `CreateStartInfo`.
+
+## E2E checks
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: `22f0eedef2bf5760f1b416f8f7ed9296a2c6b6e8`. Czas: 2026-11-25, 09:09 (czas lokalny), etap `fp-e2e`, próba 1. Stan przed biegiem: brak procesu MediaStation, brak zadań z `MediaStation` w nazwie, brak `%LOCALAPPDATA%\Programs\MediaStation`.
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Cała kontrola na żywo, kroki 0-7 (preflight, pakowanie, instalacja, ponowna instalacja, bieg A, bieg B z mutexem trzymanym przez kontrolę, bieg C z zabitym supervisorem, sprzątanie) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1`, exit 0, `VERDICT PASS` | pass | `%LOCALAPPDATA%\MediaStation\logs\install-evidence-20261125080903\` (`steps.jsonl`: 7 kroków pass; `run-A-supervisor.jsonl`, `run-A-child.jsonl`, `run-B-*.jsonl`, `install-output.txt`, `package-output.txt`) |
+| Bieg A: zadanie startuje supervisora (`--supervise`), jedno dziecko bez argumentów, `snapshotPublished`, brak mutexu u supervisora, zamknięcie dziecka daje `stop` 0 i `LastTaskResult` 0 | krok 4 kontroli (supervisor pid 8452, dziecko pid 15024) | pass | `run-A-*.jsonl` |
+| Bieg B: mutex trzymany, dziecko `instanceRejected` + `stop{exitCode:3}`, supervisor przekazuje 3, `LastTaskResult` 3 | krok 5 | pass | `run-B-*.jsonl` |
+| Bieg C: zabity supervisor, dziecko zostaje jedno przez 10 s, brak nowego `start` | krok 6 | pass | `steps.jsonl` |
+| Instalacja i ponowna instalacja („already installed”, exe nietknięty) | kroki 2-3 | pass | `install-output.txt` |
+| Stan po biegu: brak zadania `MediaStation-*`, brak procesu MediaStation, brak katalogu w `ms-check-install-*` pod Temp, `Programs\MediaStation` nie istnieje, hash 7 plików `config\` bez zmian (przed i po te same) | `Get-ScheduledTask`, `Get-Process`, `Test-Path`, `Get-FileHash` | pass | wyjście poleceń po biegu |
+| Restart Windows (Done when 1) | nie wykonano | not-applicable | prawdziwy restart idzie do zbiorczego odbioru użytkownika na UM760 |
+
+Gałęzie, które nie zaszły na żywo: preflight z powodem could-not-run (inna MediaStation, mutex zajęty z zewnątrz) i ścieżki błędów instalatora (zła paczka) nie wystąpiły w biegu na żywo; pierwsze pokrywa self-test (dev), drugie self-test i testy. Zadanie uruchamiane `Start-ScheduledTask`, nie prawdziwym logowaniem.
+
+E2E verdict: pass
