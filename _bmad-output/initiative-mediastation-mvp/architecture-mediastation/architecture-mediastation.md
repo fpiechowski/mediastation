@@ -7,7 +7,7 @@ paradigm: 'hexagonal (ports & adapters) z jednowątkowym actor core (Orchestrato
 scope: 'MediaStation MVP: pełnoekranowy shell TV na Windows 11 (UM760), sterowanie Netflixem w Edge przez CDP, wejście z pilota/klawiatury/gamepada, audio focus, Moonlight, aplikacje natywne, „Do oceny”'
 status: final
 created: '2026-10-16'
-updated: '2026-11-15'
+updated: '2026-11-25'
 binds: [brief-mediastation, forge-filmweb-rating-prompt, ux-mediastation]
 sources:
   - ../brief-mediastation/brief-mediastation.md
@@ -123,7 +123,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - **Input**: hook `WH_KEYBOARD_LL` + Raw Input + XInput, z własną pętlą komunikatów, nigdy w wątku UI;
     - **Orchestrator**: jedna kolejka, przetwarzanie sekwencyjne;
     - I/O: async (CDP, procesy, pliki).
-  - Named mutex wymusza jedną instancję, także dla `--smoke` (AD-13).
+  - Named mutex wymusza jedną instancję, także dla `--smoke` (AD-13). Mutex obejmuje całą sesję Windows, także instancję z innym data rootem (AD-17, „Data root i katalog instalacji”) [2026-11-25 (auto)].
   - App jest `SYSTEM_AWARE`, bez manifestu DPI; zmiana DPI awareness procesu to poprawka tego AD, bo skaluje shell, okno OSK i `fitStage`, a rozjazd przestrzeni wskaźnika rozwiązuje kontekst wątku w `Platform/Input` (AD-8, „Przestrzeń współrzędnych”) [decyzja 2026-11-14 (auto), DW-11].
   - Zawieszony UI nie może blokować Home.
 
@@ -629,6 +629,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - **Deploy:**
     - `tools/install.ps1` (pierwsza instalacja) rozpakowuje paczkę release'u do `%LOCALAPPDATA%\Programs\MediaStation\<wersja>\`;
     - rejestruje zadanie Task Scheduler „at logon” (tylko zalogowany użytkownik), które uruchamia `<wersja>\MediaStation.exe --supervise`;
+    - zapewnia katalogi danych w data root i pisze `install.json` w katalogu instalacji (AD-17, „Data root i katalog instalacji”) [2026-11-25 (auto)];
     - kolejne aktualizacje idą z ekranu głównego (AD-17). Skrypt zostaje do pierwszej instalacji i naprawy.
   - **Podział z autorem:** autologowanie, ukrycie pulpitu i polityka Windows Update są poza produktem.
   - **Środowiska:** Debug ładuje shell z Vite dev servera w WebView2, a Release z plików lokalnych. Jedna maszyna docelowa (UM760). Maszyna deweloperska służy do buildu i testów bez Netflixa.
@@ -638,7 +639,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - web: Vitest to jedyny runner testów web, jedno `npm test` w `web/` dla `web/shell` i page bundle (drivery na zapisanych fixture'ach DOM Netflixa, CAP-8). Testy `web/shell` sprawdzają czystą logikę bez DOM (model fokusu, zakładki, wyzwalacze AppMenu, mapowanie stanu na chip i linię kafelka) na snapshotach testowych, więc Shell trzyma tę logikę poza komponentami React. Testy page bundle na fixture'ach biegną w jsdom, wybieranym komentarzem `// @vitest-environment jsdom` w pliku testu, a środowiskiem domyślnym zostaje node. Shell dalej nie ma DOM ani Testing Library. Każdy plik `web/page/drivers/<service>/fixtures/*.html` przechodzi test strażnika z listą dozwolonej treści i zamkniętymi zbiorami wartości atrybutów budowy, także `data-uia`. Fixture'y powstają z realnych zrzutów: `tools/netflix-dump-screens.mjs` zapisuje surowy zrzut poza repo, w `%LOCALAPPDATA%\MediaStation\logs\fixture-dump-<ts>`, a do repo trafia tylko wynik `web/scripts/sanitize-fixture.mjs`, który buduje nowy dokument z listy dozwolonej. `limit.html` i `error.html` są odtworzone ręcznie i oznaczone w pliku: `limit` nie da się wywołać bez nadzoru, a prawdziwe strony `error` da się, ale oczyszczanie usuwa klasy, po których driver rozpoznaje widok błędu;
     - zgodność kontraktów zapewniają typy generowane (AD-16).
   - **Logi:**
-    - JSON Lines, UTC, rotacja dzienna, w `%LOCALAPPDATA%\MediaStation\logs`;
+    - JSON Lines, UTC, rotacja dzienna, w `logs\` data rootu (domyślnie `%LOCALAPPDATA%\MediaStation\logs`, AD-17);
     - zdarzenia strony trafiają do tego samego logu z polem `src`;
     - InputHub loguje tylko Actions;
     - w trybie `osk` (wiersz routingu `InputRoutingState.Current.Mode`, odczytany przez `LogActionSink` w chwili dostarczenia Action przez pompę) Actions klawiszy panelu (`up`, `down`, `left`, `right`, `ok`, `back`, każda faza i źródło) nie zostawiają wpisu `action`, bo ciąg ich `kind` od fokusu startowego `q` odtwarza wpisany tekst; Home i `Keyboard` zostawiają go jak w każdym trybie, a poza `osk` wpis jest bez zmian i w tym samym miejscu (wątek pompy, przed `post`). Panel sam loguje, co zrobił (`oskActionApplied {showId, focusChanged, typed, deleted, close}`, bez `kind` i `phase`). Diagnostyka `TracingInputTarget` (`MS_INPUT_TRACE=1`) milczy w tym trybie (`keyEnter`, `keyTrace`, `hidTrace`). **[ticket 8.13, 2026-11-14 (auto)]** Przyjęte ryzyko (DW-259): Action przeczytana przez pompę, zanim `SetInputRouting(osk)` dojdzie do huba, ma wpis `action`, a `focusChanged` daje liczbę ruchów. Niezależny przegląd 8.13 (2026-11-14 (auto)) doprecyzował oba ryzyka do decyzji Winstona: DW-260 (`focusChanged`, wpisy bez skutku i zamknięcie rzędu wariantów zdradzają więcej niż liczbę ruchów, np. cyfry PIN-u) i DW-261 (okno wyścigu obejmuje kolejkę Orchestratora, a jego wpisy leżą przed `oskOpened`). Wyciszenie idzie za kopią routingu huba, a to, czy Action trafia do panelu, rozstrzyga `_osk` Orchestratora: dwa źródła bez gwarancji kolejności, więc bramka nie jest dokładna na granicach trybu. Przyjęta utrata diagnostyki: w `osk` log nie ma zapisu każdego klawisza (ani Back i OK, które zamknęły panel), więc zachowanie `long` i powtórzeń w panelu (DW-6, DW-223) sprawdza się testami, nie logiem; **[ticket 8.21, 2026-11-15 (auto)]** Pole `action` w `oskClosed` (AD-8) to rodzaj zamknięcia z zamkniętej listy (`back`, `home`, `keyboard`, `done`), jeden na pokaz i bez znaku; nie jest wpisem `action` panelu, nie nazywa się `kind` i nie niesie klawisza, więc `Get-OskShowLeaks` go nie liczy.
@@ -762,17 +763,38 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
 
 ### AD-17: Aktualizacja z GitHub Releases
 
-- **Binds:** Updater, Orchestrator, Shell UI, `--supervise`, `tools/install.ps1`, `.github/workflows/release.yml`
-- **Prevents:** nadpisywanie działającego exe; aktualizacja, która zostawia Elizę przed pulpitem; przycisk, który nic nie robi; ręczne kopiowanie buildów na UM760
+- **Binds:** Updater, Orchestrator, Shell UI, `--supervise`, `tools/install.ps1`, `.github/workflows/release.yml`, kontrole, które instalują produkt (`tools/check-install.ps1` i następne)
+- **Prevents:** nadpisywanie działającego exe; aktualizacja, która zostawia Elizę przed pulpitem; przycisk, który nic nie robi; ręczne kopiowanie buildów na UM760; przenoszenie configu i profili użytkownika przy pierwszej instalacji; kontrola instalacji, która pisze do danych użytkownika albo rusza jego instalację, zadanie lub instancję [2026-11-25 (auto)]
 - **Rule:**
   - Updater to wykonawca (AD-4). `CheckForUpdate` wysyła Orchestrator przy starcie i raz na dobę (`TimerElapsed`, AD-14). Updater pyta publiczne API `releases/latest` repo z `settings.json` (`update.repo`), bez tokenu, i porównuje semver z własną wersją. Wynik: Event `UpdateAvailable{ version }` albo nic. Błąd sieci trafia tylko do logu.
   - Snapshot niesie `update{ available: bool, version, phase: idle|downloading|applying|failed }`. Shell pokazuje przycisk aktualizacji wyłącznie przy `available:true` (EXPERIENCE.md).
-  - Intent `InstallUpdate` → Command `DownloadUpdate` → Updater pobiera zip i `.sha256` do `%LOCALAPPDATA%\MediaStation\staging\`, weryfikuje sumę i rozpakowuje do `Programs\MediaStation\<wersja>\`. Wynik: `UpdateStaged{ version, path }` albo `CommandFailed{ UpdateDownloadFailed | UpdateChecksumMismatch }`.
+  - Intent `InstallUpdate` → Command `DownloadUpdate` → Updater pobiera zip i `.sha256` do `staging\` w data root, weryfikuje sumę i rozpakowuje do `<wersja>\` w katalogu instalacji działającego exe (punkt „Data root i katalog instalacji”). Wynik: `UpdateStaged{ version, path }` albo `CommandFailed{ UpdateDownloadFailed | UpdateChecksumMismatch }`.
   - Po `UpdateStaged` Orchestrator wysyła `ApplyUpdate`. Dziecko kończy się kodem wyjścia „zastosuj wersję <path>”, a przeglądarki i Moonlight żyją dalej (adopcja, AD-10).
   - `--supervise` robi **handoff**: przepina akcję zadania Task Scheduler na `<wersja>\MediaStation.exe --supervise`, uruchamia nowego supervisora z flagą `--rollback-to <poprzednia>` i sam się kończy. Działający exe nigdy nie jest nadpisywany, bo każda wersja ma własny katalog.
   - **Gotowość:** dziecko sygnalizuje supervisorowi gotowość (named event) po pierwszym wyrenderowanym snapshotcie ekranu głównego. Jeśli nowa wersja 3 razy z rzędu nie zgłosi gotowości, supervisor robi rollback tym samym handoffem do poprzedniej wersji. Zła wersja nie jest ponownie proponowana.
-  - Na dysku zostają bieżąca i poprzednia wersja. Starsze katalogi usuwa supervisor po zgłoszeniu gotowości. `config/`, `data/`, `profiles/` i `logs/` leżą poza katalogami wersji i aktualizacja ich nie rusza.
+  - Na dysku zostają bieżąca i poprzednia wersja. Starsze katalogi usuwa supervisor po zgłoszeniu gotowości. `config/`, `data/`, `profiles/` i `logs/` leżą poza katalogami wersji, w data root, i aktualizacja ich nie rusza.
   - Debug (Vite dev server) nie sprawdza aktualizacji.
+  - **Data root i katalog instalacji [decyzja 2026-11-25 (auto), Winston, wpis 11.1; ran on UM760]:**
+    - **Data root** to jedyny katalog, z którego produkt bierze ścieżki stanu użytkownika: `config/` (z `icons/`), `data/`, `profiles\<appId>`, `logs/`, `webview2/`, `staging/` i pliki innych AD (`audio-muted.json`, AD-5; lista odrzuconych wersji, wpis 11.12). Domyślnie to `%LOCALAPPDATA%\MediaStation`, także dla zainstalowanej wersji, więc pierwsza instalacja nie przenosi configu ani profili (z zalogowanym Netfliksem). Ścieżkę rozstrzyga jedna czysta funkcja w Core i tylko ona zna `%LOCALAPPDATA%\MediaStation`. Teksty AD i ticketów, które piszą `%LOCALAPPDATA%\MediaStation\…`, znaczą data root.
+    - **Katalog instalacji** to katalog nad katalogiem wersji exe (`<root>\<wersja>\MediaStation.exe`). Domyślnie jest to `%LOCALAPPDATA%\Programs\MediaStation`, czyli domyślne `-InstallRoot` w `install.ps1`. Updater rozpakowuje, handoff wskazuje nową wersję, a sprzątanie usuwa katalogi zawsze w katalogu instalacji działającego exe, nigdy pod stałą ścieżką.
+    - **`install.json`** w katalogu instalacji opisuje instalację: `{ schemaVersion: 1, dataRoot?, taskName }`. Pisze go `install.ps1` przy każdej instalacji i naprawie. `dataRoot` (ścieżka bezwzględna) pojawia się tylko przy `-DataRoot`, a bez niego obowiązuje domyślny data root. Supervisor i dziecko czytają `..\install.json` względem katalogu exe przed pierwszym wpisem logu.
+      - Brak pliku (build z `bin/`, kontrole z repo) daje domyślny data root. Taki exe nie jest instalacją: nie sprawdza aktualizacji (jak Debug) i nie robi handoffu.
+      - Plik, który jest, ale nie daje się przeczytać albo jest niepoprawny (JSON, `schemaVersion` inne niż 1, `dataRoot` pusty albo względny), kończy proces nowym kodem `InstallInvalid`, bez logu i bez powrotu do domyślnego data rootu. Supervisor go nie restartuje. Naprawa to ponowne `install.ps1`.
+      - Plik czytają wszystkie wersje jednej instalacji, także cel rollbacku. Dlatego zmiany są tylko addytywne przy `schemaVersion: 1`, a pole nieznane starszemu exe jest pomijane, inaczej niż w configu (AD-11).
+      - `taskName` czyta handoff (wpis 11.11). Akcja zadania zostaje `<wersja>\MediaStation.exe --supervise` bez flag, a supervisor nie przekazuje dziecku ani nowemu supervisorowi żadnej ścieżki.
+    - **Mutex bez zmian:** `Local\MediaStation.SingleInstance` jest jeden na sesję Windows, a nie na data root (AD-2). Dwie instancje to dwa hooki LL, dwa shelle i walka o foreground (AD-15), także przy osobnych danych. Inne obiekty jądra pary supervisor–dziecko (named event gotowości, wpis 11.11) mają nazwę z `pid` supervisora przekazaną dziecku, a nie nazwę globalną.
+    - **Kontrola, która instaluje produkt do katalogu tymczasowego** (`check-install`, `check-supervise`, `check-hotfix-driver`, `check-update`, kontrola Updatera):
+      - Przed startem sprawdza, czy mutex jest wolny i czy nie działa `MediaStation.exe` spoza jej katalogu. Jeśli nie, kończy się jako could-not-run z tym powodem i niczego nie zatrzymuje.
+      - Zadanie testowe nazywa się `MediaStation-Check-<unikat>` i znika w `finally`. Innych zadań, zwłaszcza `MediaStation`, kontrola nie czyta ani nie zmienia.
+      - Zamyka i zabija tylko procesy, których exe leży w jej katalogu, oraz ich potomków.
+      - Od wpisu 11.2 instaluje z `-DataRoot <tmp>\data` i pisze tam własny `config/`. Żaden `appId`, `cdpPort` ani profil z tego configu nie pokrywa się z `apps.json` użytkownika, bo inaczej `ProbeExisting` adoptowałby jego żywą przeglądarkę.
+      - Izolację sprawdzają asercje: wpis `start` dziecka jest w `<tmp>\data\logs`, w logu użytkownika nie ma wpisu `start` z tym `pid`, a `config/` użytkownika ma ten sam hash przed i po.
+    - **Odrzucone:**
+      - Dane obok katalogów wersji, w katalogu instalacji: przenosi config i profile użytkownika, zmienia wiersz „Pliki”, AD-13 i ok. 35 skryptów `tools/`, a `Programs` to miejsce na programy, nie na dane.
+      - Flaga `--data-root`: musiałaby przejść przez każde uruchomienie (akcja zadania, dziecko, handoff, `--rollback-to`), a jedno zgubione przekazanie po cichu pisze dane testu do danych użytkownika.
+      - Zmienna środowiskowa: Task Scheduler jej nie ustawia, więc nie dociera do procesu z `Start-ScheduledTask`.
+      - Mutex per data root: dopuszcza dwie instancje naraz.
+    - **Budowa:** wpis 11.1 zostaje cienki, z domyślnym data rootem i bez `install.json`. Jego kontrola czyta log użytkownika od znacznika czasu, jak inne kontrole, a pochodzenie dziecka bierze z `Win32_Process.ParentProcessId`, bez `parentPid` w logu. `install.json`, `-DataRoot`, `InstallInvalid` i izolację kontroli buduje wpis 11.2, bo to pierwsza kontrola, która potrzebuje własnego configu (kafelek stand-inu `native`) i zabija procesy pod supervisorem.
 
 ## Consistency Conventions
 
@@ -783,7 +805,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
 | Koperta JSON | `{ v, type, id?, payload }`, `type` w camelCase; ten sam kształt w moście WebView2 i w protokole strony |
 | Identyfikatory | `appId` z `apps.json` (kebab-case, np. `netflix`); klucze „Do oceny” `<service>:<kind>:<id>`; `cmdId`, `transitionId` generuje Orchestrator |
 | Czas | UTC ISO-8601 w logach i `data/`; `tsMono` (monotoniczny) w Actions; jednostki protokołu strony w sekundach |
-| Pliki | `%LOCALAPPDATA%\MediaStation\{config,data,profiles\<appId>,logs}`; każdy plik w `data/` ma `schemaVersion` i zapis atomowy |
+| Pliki | `<data root>\{config,data,profiles\<appId>,logs}`, a data root to domyślnie `%LOCALAPPDATA%\MediaStation`, z nadpisaniem tylko przez `install.json` instalacji (AD-17); każdy plik w `data/` ma `schemaVersion` i zapis atomowy |
 | Błędy | `CommandFailed{cmdId, errorCode}` z enumem `ErrorCode` w Core; o stanie `Failed` decyduje Orchestrator |
 | Interop Win32 | tylko w `Platform/*`, przez CsWin32; C# i JS ze spike'u to referencja zachowania, nie kod do skopiowania bez przeglądu |
 | Testy kodu App | Nie ma osobnego projektu testów App. Źródła `MediaStation.App` bez WPF, WebView2 i Win32 są linkowane (`<Compile Include="…" Link="App\…" />`) do `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` (23 pliki na 2026-10-26). Logikę, którą chcemy testować, wydziela się z typów WPF/WebView2/Win32 do osobnego pliku (np. walidacja wiadomości `ShellBridge` od `CoreWebView2`) |
