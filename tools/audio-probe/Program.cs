@@ -12,8 +12,10 @@ namespace AudioProbe;
 /// <item><c>tone [--seconds N]</c>: a 440 Hz sine (as tools/fixtures/harness-audio.html), looped, no window; ends after N seconds (default 10) or when it is killed.</item>
 /// <item><c>selftest</c>: starts a tone child, mutes its session through the mixer, checks that the reading follows the write (muted, then unmuted) and prints <c>{ok, steps}</c>; exit 1 when it does not (a wrong COM interface id once made every session read as unmuted, ticket 10.11).</item>
 /// <item><c>spawn-tone --parent pid [--seconds N]</c>: starts this exe as <c>tone</c> with the given process as its parent (PROC_THREAD_ATTRIBUTE_PARENT_PROCESS) and prints <c>{pid}</c>.</item>
+/// <item><c>set-mute --pid N --mute true|false</c>: sets the mute flag of the sessions of process N and prints <c>{pid, mute, sessions}</c>; exit 1 when no session of N answers
+/// ISimpleAudioVolume. The check uses it only on its own tone processes, to unmute one before it is killed: Windows keeps the mute of a session that ends muted.</item>
 /// </list>
-/// Output is JSON on stdout. Exit code 0, or 1 with <c>{error}</c>. Only <c>selftest</c> writes a session's state, and only that of its own tone child.
+/// Output is JSON on stdout. Exit code 0, or 1 with <c>{error}</c>. Only <c>selftest</c> and <c>set-mute</c> write a session's state.
 /// </summary>
 internal static class Program
 {
@@ -27,7 +29,7 @@ internal static class Program
         {
             if (args.Length == 0)
             {
-                return Fail("usage: audio-probe sessions [--roots pid,pid] | tone [--seconds N] | spawn-tone --parent pid [--seconds N] | selftest");
+                return Fail("usage: audio-probe sessions [--roots pid,pid] | tone [--seconds N] | spawn-tone --parent pid [--seconds N] | set-mute --pid N --mute true|false | selftest");
             }
 
             var options = ParseOptions(args.Skip(1).ToArray());
@@ -41,6 +43,8 @@ internal static class Program
                     return SpawnTone(options);
                 case "selftest":
                     return SelfTest();
+                case "set-mute":
+                    return SetMuteCommand(options);
                 default:
                     return Fail($"unknown command '{args[0]}'");
             }
@@ -339,6 +343,38 @@ internal static class Program
                 _ = ex;
             }
         }
+    }
+
+    private static int SetMuteCommand(Dictionary<string, string> options)
+    {
+        if (!options.TryGetValue("pid", out var pidText) || !int.TryParse(pidText, out var pid) || pid <= 0)
+        {
+            return Fail("set-mute: --pid <process id> is required");
+        }
+
+        if (!options.TryGetValue("mute", out var muteText) || !bool.TryParse(muteText, out var mute))
+        {
+            return Fail("set-mute: --mute true|false is required");
+        }
+
+        var sessions = 0;
+        OnMta(control =>
+        {
+            control.GetProcessId(out var sessionPid);
+            if (sessionPid == (uint)pid && control is ISimpleAudioVolume simple)
+            {
+                var context = SelfTestContext;
+                simple.SetMute(mute, ref context);
+                sessions++;
+            }
+        });
+        if (sessions == 0)
+        {
+            return Fail($"set-mute: no session of {pid} answers ISimpleAudioVolume");
+        }
+
+        Console.WriteLine(JsonSerializer.Serialize(new { pid, mute, sessions }, Json));
+        return 0;
     }
 
     private static bool WaitFor(Func<bool> condition, TimeSpan timeout)

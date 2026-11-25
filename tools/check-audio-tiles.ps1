@@ -12,9 +12,11 @@
       mixer   `tools/audio-probe sessions --roots <web>,<moonlight>` (polled every ~200 ms for up to 3 s) shows every session (not Expired) of the foreground
               tree unmuted and every session of the other tree muted; "muted" is the mute flag or all channels at 0 (the product's fallback). Sessions outside the
               two trees are not judged. The mixer agrees with the last `audioRuleApplied` of each tree;
-      new     a tone process started with `audio-probe spawn-tone --parent <rootPid>` is a new audio session of that tree. Under the app in the background it
-              appears in at most 3 s, is muted within 2 s of appearing, and the log has `audioSessionMuted {rootPid, pid}` (unless it was first seen muted);
-              under the app in the foreground it is unmuted within 2 s and the log has no `audioSessionMuted` for it. On Home both trees get a tone.
+      new     a tone process started with `audio-probe spawn-tone --parent <rootPid>` is a new audio session of that tree; each tone runs from its own copy of the
+              exe (`tone-<n>.exe`), because Windows remembers a mute per exe path and would start it muted. Under the app in the background it appears in at most
+              3 s in that tree, is muted within 2 s of appearing and still one sweep later, and the log has `audioSessionMuted {rootPid, pid}`; under the app in
+              the foreground it is unmuted within 2 s and still one sweep later, and the log has no `audioSessionMuted` for it. On Home both trees get a tone.
+              Each tone is unmuted before it is killed; one `newSession` record per tone goes to `audio-tiles.jsonl`.
     Every `appLaunch` of another app than the one switched to, and every `appStateChanged` of a third app, is a problem. At the end the run has at least 8
     switches, no unexpected `warn`/`error` (except `appIconMissing`), the Netflix position is back within 5 s, and after `CloseMainWindow` of MediaStation (which
     unmutes every tree, AD-5) no session of the two trees is muted. The clients are closed only after that: Windows remembers the mute of an application.
@@ -27,7 +29,7 @@
 
     Stand-ins (best-effort, each ends the run as "not applicable" with its reason, after the assertions passed):
       Moonlight   the host does not answer on -SunshinePort, there is no client or no `moonlight` entry, or -MoonlightStandIn: `tools/sdl-app-standin` (an SDL_app window)
-                  with `SDL_APP_STANDIN_TONE` = the built `audio-probe.exe`, which it starts as its child with a 440 Hz tone.
+                  with `SDL_APP_STANDIN_TONE` = a copy of the built `audio-probe.exe` (`standin-tone.exe`), which it starts as its child with a 440 Hz tone.
       Netflix     no `profiles\netflix`, the login or `limit` screen, no `progress-card`, the video does not play within 30 s, or -NetflixStandIn: a second pass with the tile
                   `audio-tone-check` (service `audio-tone-sample`, cdpPort 9231, an empty profile of its own) on https://example.com/, where the script of
                   `tools/fixtures/harness-audio.html` plays the tone (needs the network, as check-browserhost-action.ps1). A Netflix that does not resume after OK is a problem.
@@ -183,17 +185,21 @@ function Get-AgreementProblems {
 }
 
 # A tone process started under a root is a new session of that tree. -AppearMs and -SettledMs are measured from the start of the process (null: never within the limit).
-# Under a tree that must be muted: seen in 3 s, muted within 2 s of appearing, `audioSessionMuted` logged unless the session was first seen muted. Under the foreground tree: unmuted within 2 s,
-# no `audioSessionMuted` for it.
+# Under a tree that must be muted: seen in 3 s, muted within 2 s of appearing, still muted one sweep later, `audioSessionMuted {rootPid, pid}` logged. Each tone runs from its own copy of the
+# exe, so Windows has no remembered mute for it and a session first seen muted was muted by the product, which logs it (independent review of 10.11: with one shared exe 11 of 17 tones
+# started muted by the mute Windows kept from the previous tone, and an exemption for them hid the product's path). Under the foreground tree: unmuted within 2 s, still unmuted one sweep
+# later, no `audioSessionMuted` for it. -InTree $false: the tone's session was seen under another root than the one it was started under.
 function Get-NewSessionProblems {
-    param($AppearMs, $SettledMs, [bool]$ExpectMuted, [bool]$LoggedMuted, [bool]$FirstSeenMuted, [string]$Label)
+    param($AppearMs, $SettledMs, [bool]$ExpectMuted, [bool]$LoggedMuted, [bool]$FirstSeenMuted, [string]$Label, [bool]$InTree = $true, [bool]$Relapsed = $false)
     $kind = if ($ExpectMuted) { 'background' } else { 'foreground' }
     $state = if ($ExpectMuted) { 'muted' } else { 'unmuted' }
     if ($null -eq $AppearMs -or [int]$AppearMs -gt $AppearLimitMs) { return @("${Label}: new session ($kind): no session of the tone within $AppearLimitMs ms") }
     $problems = @()
+    if (-not $InTree) { $problems += "${Label}: new session ($kind): the tone's session is not in the tree it was started under" }
     if ($null -eq $SettledMs) { $problems += "${Label}: new session ($kind): not $state within $SettleLimitMs ms of appearing (appeared after $AppearMs ms)" }
     elseif ([int]$SettledMs - [int]$AppearMs -gt $SettleLimitMs) { $problems += "${Label}: new session ($kind): $state after $([int]$SettledMs - [int]$AppearMs) ms, expected within $SettleLimitMs ms of appearing" }
-    if ($ExpectMuted -and -not $LoggedMuted -and -not $FirstSeenMuted) { $problems += "${Label}: new session ($kind): no audioSessionMuted for it in the log" }
+    if ($Relapsed) { $problems += "${Label}: new session ($kind): no longer $state one sweep after it was" }
+    if ($ExpectMuted -and -not $LoggedMuted) { $problems += "${Label}: new session ($kind): no audioSessionMuted for it under its root in the log" }
     if (-not $ExpectMuted -and $LoggedMuted) { $problems += "${Label}: new session ($kind): audioSessionMuted logged for a session of the foreground tree" }
     return $problems
 }
@@ -340,7 +346,10 @@ if ($SelfTest) {
     Expect 'new background fail: muted 2.5 s after appearing' (Get-NewSessionProblems -AppearMs 400 -SettledMs 2900 -ExpectMuted $true -LoggedMuted $true -FirstSeenMuted $false -Label 's') -Contains 'muted after 2500 ms'
     Expect 'new background fail: never muted' (Get-NewSessionProblems -AppearMs 400 -SettledMs $null -ExpectMuted $true -LoggedMuted $false -FirstSeenMuted $false -Label 's') -Contains 'not muted within 2000 ms'
     Expect 'new background fail: no audioSessionMuted' (Get-NewSessionProblems -AppearMs 400 -SettledMs 900 -ExpectMuted $true -LoggedMuted $false -FirstSeenMuted $false -Label 's') -Contains 'no audioSessionMuted'
-    Expect 'new background pass: first seen muted needs no audioSessionMuted' (Get-NewSessionProblems -AppearMs 400 -SettledMs 400 -ExpectMuted $true -LoggedMuted $false -FirstSeenMuted $true -Label 's')
+    Expect 'new background fail: first seen muted without audioSessionMuted' (Get-NewSessionProblems -AppearMs 400 -SettledMs 400 -ExpectMuted $true -LoggedMuted $false -FirstSeenMuted $true -Label 's') -Contains 'no audioSessionMuted'
+    Expect 'new background pass: first seen muted with audioSessionMuted' (Get-NewSessionProblems -AppearMs 400 -SettledMs 400 -ExpectMuted $true -LoggedMuted $true -FirstSeenMuted $true -Label 's')
+    Expect 'new background fail: unmuted again one sweep later' (Get-NewSessionProblems -AppearMs 400 -SettledMs 900 -ExpectMuted $true -LoggedMuted $true -FirstSeenMuted $false -Relapsed $true -Label 's') -Contains 'no longer muted one sweep after'
+    Expect 'new fail: the tone is under another root' (Get-NewSessionProblems -AppearMs 400 -SettledMs 900 -ExpectMuted $true -LoggedMuted $true -FirstSeenMuted $false -InTree $false -Label 's') -Contains 'not in the tree it was started under'
     Expect 'new fail: the session never appeared' (Get-NewSessionProblems -AppearMs $null -SettledMs $null -ExpectMuted $true -LoggedMuted $false -FirstSeenMuted $false -Label 's') -Contains 'no session of the tone within 3000 ms'
     Expect 'new fail: the session appeared after 3.4 s' (Get-NewSessionProblems -AppearMs 3400 -SettledMs 3500 -ExpectMuted $true -LoggedMuted $true -FirstSeenMuted $false -Label 's') -Contains 'no session of the tone'
     Expect 'new foreground pass' (Get-NewSessionProblems -AppearMs 500 -SettledMs 900 -ExpectMuted $false -LoggedMuted $false -FirstSeenMuted $false -Label 's')
@@ -577,6 +586,7 @@ $logsBefore = @(Get-ChildItem -Path $env:TEMP -Filter 'Moonlight-*.log' | ForEac
 $clientNames = @('Moonlight', 'sdl-app-standin')
 $switchTotal = 0
 $newBgTimes = New-Object System.Collections.Generic.List[int]
+$toneIndex = 0
 $newFgTimes = New-Object System.Collections.Generic.List[int]
 $ownSeen = @{ web = 0; moonlight = 0 }
 $allPassRoots = New-Object System.Collections.Generic.List[int]
@@ -638,34 +648,45 @@ function Wait-Mixer {
 function Test-NewSession {
     param([int]$RootPid, [bool]$ExpectMuted, [int[]]$Roots, [string]$Label)
     $mark = Get-RunMark
+    # Windows remembers the mute of an application by its exe path, so a tone of a shared exe starts muted after one that ended muted (measured on UM760, independent review
+    # of 10.11). Each tone runs from its own copy; the copy loads audio-probe.dll from the same folder.
+    $script:toneIndex++
+    $toneExe = Join-Path $probeDir ('tone-{0}.exe' -f $script:toneIndex)
+    Copy-Item -LiteralPath $probeExe -Destination $toneExe -Force
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $spawned = (& $probeExe spawn-tone --parent $RootPid --seconds 40 | Out-String) | ConvertFrom-Json
-    if ($null -ne $spawned.error) { Problem "${Label}: new session: could not start a tone under ${RootPid}: $($spawned.error)"; return $null }
+    $spawned = (& $toneExe spawn-tone --parent $RootPid --seconds 40 | Out-String) | ConvertFrom-Json
+    if ($null -eq $spawned -or $null -ne $spawned.error -or [int]$spawned.pid -le 0) { Problem "${Label}: new session: could not start a tone under ${RootPid}: $(if ($null -ne $spawned.error) { $spawned.error } else { 'no pid in the output of spawn-tone' })"; return $null }
     $tonePid = [int]$spawned.pid
-    $appear = $null; $settled = $null; $firstMuted = $false
+    $appear = $null; $settled = $null; $firstMuted = $false; $inTree = $true; $relapsed = $false; $logged = $false
+    $readTone = { @((Get-Mixer -Roots $Roots).sessions | Where-Object { [int]$_.pid -eq $tonePid -and [string]$_.state -ne 'expired' }) | Select-Object -First 1 }
     try {
         while ($clock.ElapsedMilliseconds -lt ($AppearLimitMs + $SettleLimitMs + 500) -and $null -eq $settled) {
-            $mine = @((Get-Mixer -Roots $Roots).sessions | Where-Object { [int]$_.pid -eq $tonePid -and [string]$_.state -ne 'expired' }) | Select-Object -First 1
+            $mine = & $readTone
             if ($null -ne $mine) {
-                if ($null -eq $appear) { $appear = [int]$clock.ElapsedMilliseconds; $firstMuted = [bool]$mine.muted }
+                if ($null -eq $appear) { $appear = [int]$clock.ElapsedMilliseconds; $firstMuted = [bool]$mine.muted; $inTree = ($null -ne $mine.root -and [int]$mine.root -eq $RootPid) }
                 if ([bool]$mine.muted -eq $ExpectMuted) { $settled = [int]$clock.ElapsedMilliseconds }
             }
             elseif ($null -eq $appear -and $clock.ElapsedMilliseconds -gt $AppearLimitMs) { break }
             Start-Sleep -Milliseconds 100
         }
-        if (-not $ExpectMuted -and $null -ne $settled) {
-            # The router sweeps every second: a foreground session that is unmuted now must still be unmuted after a sweep.
+        if ($null -ne $settled) {
+            # The router sweeps every second: a session in its state now must still be in it after a sweep (a wrong tree would flip it back).
             Start-Sleep -Milliseconds 1500
-            $again = @((Get-Mixer -Roots $Roots).sessions | Where-Object { [int]$_.pid -eq $tonePid -and [string]$_.state -ne 'expired' }) | Select-Object -First 1
-            if ($null -ne $again -and [bool]$again.muted) { $settled = $null }
+            $again = & $readTone
+            if ($null -ne $again -and [bool]$again.muted -ne $ExpectMuted) { $relapsed = $true }
         }
-        $hasLog = { @(Get-RunEntriesSince -ProcessId $app.Id -Mark $mark -Msg 'audioSessionMuted' | Where-Object { [int]$_.data.pid -eq $tonePid }).Count -gt 0 }
+        $hasLog = { @(Get-RunEntriesSince -ProcessId $app.Id -Mark $mark -Msg 'audioSessionMuted' | Where-Object { [int]$_.data.pid -eq $tonePid -and [int]$_.data.rootPid -eq $RootPid }).Count -gt 0 }
         # The router logs after it set the mute, so the line can come a moment after the mixer showed it.
-        if ($ExpectMuted -and -not $firstMuted -and $null -ne $settled) { [void](Wait-For -Seconds 1.5 -Condition $hasLog) }
+        if ($ExpectMuted -and $null -ne $settled) { [void](Wait-For -Seconds 1.5 -Condition $hasLog) }
         $logged = & $hasLog
-        Add-Problems (Get-NewSessionProblems -AppearMs $appear -SettledMs $settled -ExpectMuted $ExpectMuted -LoggedMuted $logged -FirstSeenMuted $firstMuted -Label $Label)
+        Add-Problems (Get-NewSessionProblems -AppearMs $appear -SettledMs $settled -ExpectMuted $ExpectMuted -LoggedMuted $logged -FirstSeenMuted $firstMuted -InTree $inTree -Relapsed $relapsed -Label $Label)
     }
-    finally { Stop-Process -Id $tonePid -Force -ErrorAction SilentlyContinue }
+    finally {
+        # Unmuted before it is killed, so no muted entry of this exe is left in the mixer's memory.
+        [void](& $toneExe set-mute --pid $tonePid --mute false | Out-String)
+        Stop-Process -Id $tonePid -Force -ErrorAction SilentlyContinue
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'newSession'; label = $Label; rootPid = $RootPid; pid = $tonePid; expectMuted = $ExpectMuted; appearMs = $appear; settledMs = $settled; firstSeenMuted = $firstMuted; logged = $logged; inTree = $inTree; relapsed = $relapsed })
+    }
     if ($null -eq $appear -or $null -eq $settled) { return $null }
     return [int]($settled - $appear)
 }
@@ -812,7 +833,10 @@ while ($passIndex -lt $passes.Count) {
             $settings['moonlightExe'] = $standInExe
             Set-Content -LiteralPath $settingsPath -Value ($settings | ConvertTo-Json -Depth 10) -Encoding UTF8
             if (Test-Path -LiteralPath $standInEvents) { Remove-Item -LiteralPath $standInEvents -Force }
-            $env:SDL_APP_STANDIN_TONE = $probeExe
+            # Its own exe name, so the mute Windows remembers for the stand-in's tone is not that of the probe or of the spawned tones.
+            $standInToneExe = Join-Path $probeDir 'standin-tone.exe'
+            Copy-Item -LiteralPath $probeExe -Destination $standInToneExe -Force
+            $env:SDL_APP_STANDIN_TONE = $standInToneExe
         }
         Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
         Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue
@@ -918,7 +942,8 @@ while ($passIndex -lt $passes.Count) {
             if ($passKind -eq 'netflix' -and $null -ne $watchStart -and $webWindow -ne [IntPtr]::Zero -and $native::IsWindow($webWindow)) { Restore-NetflixPosition -Start $watchStart }
             $roots = [int[]]@(@($script:treeRoots['web'], $script:treeRoots['moonlight']) | Where-Object { $_ -gt 0 })
             # MediaStation first: closing it unmutes every tree with a rule (AD-5), and Windows remembers the mute of an application, so no client is closed while muted.
-            [void]$app.CloseMainWindow()
+            if ($app.HasExited) { Problem "close: MediaStation had already exited (code $($app.ExitCode)), so it did not unmute the trees" }
+            else { [void]$app.CloseMainWindow() }
             if (-not $app.WaitForExit(8000)) {
                 Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
                 Problem 'close: MediaStation did not close within 8 s and was stopped, so it did not unmute the trees; Windows remembers the mute of an application, so check the volume mixer entries of Moonlight and Edge'
@@ -930,6 +955,11 @@ while ($passIndex -lt $passes.Count) {
                     $closed = Get-Mixer -Roots $roots
                     Add-Problems (Get-CloseProblems -Sessions @($closed.sessions) -Roots $roots)
                     Note ('close: sessions of the trees after MediaStation closed: {0}, muted {1}' -f @($closed.sessions | Where-Object { $null -ne $_.root }).Count, @($closed.sessions | Where-Object { $null -ne $_.root -and $_.muted }).Count)
+                    # A tree MediaStation left muted (stopped or crashed) is unmuted here before its client is closed, because Windows would keep that mute for the next start of the app.
+                    foreach ($left in @($closed.sessions | Where-Object { $null -ne $_.root -and [string]$_.state -ne 'expired' -and $_.muted })) {
+                        $unmuted = (& $probeExe set-mute --pid ([int]$left.pid) --mute false | Out-String)
+                        Note "close: unmuted session pid $($left.pid) of rootPid $($left.root) before closing its client: $($unmuted.Trim())"
+                    }
                 }
                 catch { Problem "close: the mixer could not be read: $($_.Exception.Message)" }
             }
@@ -942,11 +972,11 @@ while ($passIndex -lt $passes.Count) {
                 if ($null -ne $left) { Stop-Process -Id $left.Id -Force -ErrorAction SilentlyContinue }
             }
         }
-        Remove-TestProfile
-        # The files of the product's configuration: the copy is put back, a file that did not exist is removed again.
+        # The files of the product's configuration first: the copy is put back, a file that did not exist is removed again. Then the test profile, whose removal can throw.
         if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
         if (Test-Path -LiteralPath $settingsBackupPath) { Move-Item -LiteralPath $settingsBackupPath -Destination $settingsPath -Force }
         elseif ($useMoonlightStandIn -and -not $hadSettings -and (Test-Path -LiteralPath $settingsPath)) { Remove-Item -LiteralPath $settingsPath -Force }
+        try { Remove-TestProfile } catch { Problem "cleanup: the test profile could not be removed: $($_.Exception.Message)" }
         if (-not $useMoonlightStandIn) {
             Start-Sleep -Seconds 1
             $clientLog = Get-ChildItem -Path $env:TEMP -Filter 'Moonlight-*.log' | Where-Object { $logsBefore -notcontains $_.Name } | Sort-Object LastWriteTime | Select-Object -Last 1

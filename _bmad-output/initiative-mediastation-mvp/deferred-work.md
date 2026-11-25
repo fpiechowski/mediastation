@@ -3285,3 +3285,21 @@ severity: low
 reason: Sonda `tools/audio-probe` skopiowała IID ze spike'a; sesja nie odpowiadała na `QueryInterface`, więc odczyt dawał `muteFlag` null, kanały `[1,1]` i `muted:false` dla każdej sesji, także tej, którą produkt wyciszył (`SetMute`, `audioSessionMuted`). Produkt nie ma wady: `CoreAudioSessionBackend.TryGetMute`/`TrySetMute` używają IID z CsWin32 i na buildzie 26300 działają (zmierzone: `TrySetMute(true)` → `TryGetMute` true → poprawiona sonda czyta `muteFlag:true`). Ścieżka zapasowa `IChannelAudioVolume` w produkcie pozostaje (zapas przy sesji bez flagi), ale na tej maszynie nie jest używana (`audioChannelFallback` 0 w logach). Do zrobienia: poprawić IID w spike'u i sprostować zdanie o buildzie 26300 tam, gdzie je powtórzono.
 owner: epic-moonlight-native
 status: open
+
+### DW-317: `check-audio-tiles.ps1` czeka na `audioRuleApplied` do 15 s bez progu czasu, więc przełączenie, po którym aplikacja w tle gra jeszcze kilka sekund, przechodzi jako `rule=ok`.
+origin: Review 10.11 (niezależny przegląd, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-audio-tiles.ps1`, `Invoke-Switch` (`Wait-For -Seconds 15` na `Get-RuleProblems`; termin miksera 3 s liczy się dopiero po regule)
+source_spec: epic-moonlight-native, ticket 10.11 (soczewka adversarial, ustalenie 9)
+severity: low
+reason: Kontrola sprawdza, że reguła przyszła i zgadza się z mikserem, a nie jak szybko po klawiszu. Wiersz pokazuje `late` tylko po 15 s. Próg (np. 2 s dla Moonlighta i Home, `pauseConfirmMs` + 2 s dla Netflixa) i zapis czasu klawisz → `audioRuleApplied` w `audio-tiles.jsonl` to nowa asercja poza zakresem planu 10.11 (macierz mówi tylko o ≤ 3 s miksera po wpisie). Do zrobienia: zapisać czas i dodać próg z przypadkami `-SelfTest`.
+owner: epic-moonlight-native
+status: open
+
+### DW-318: Odczyt po zamknięciu MediaStation w `check-audio-tiles.ps1` ocenia tylko sesje istniejące w tej chwili, więc nie dowodzi, że Windows nie zapamiętał wyciszenia `msedge.exe` ani `Moonlight.exe`.
+origin: Review 10.11 (niezależny przegląd, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-audio-tiles.ps1`, `finally` przebiegu (`Get-CloseProblems` po `CloseMainWindow`)
+source_spec: epic-moonlight-native, ticket 10.11 (soczewka adversarial 11, edge-case-hunter 9)
+severity: low
+reason: Windows pamięta wyciszenie per ścieżka exe (zmierzone w przeglądzie: ton zabity wyciszony → następny ton tego samego exe startuje wyciszony; kopia pod inną nazwą startuje czysta). Drzewo bez sesji przy zamknięciu (zapauzowany Netflix, klient bez dźwięku) nie jest oceniane, więc zapamiętane wyciszenie prawdziwej aplikacji przeszłoby niezauważone. W E2E próba 2 po zamknięciu były 2 sesje, 0 wyciszonych. Przegląd dodał odciszenie pozostawionych wyciszonych sesji przed zamknięciem klientów (ścieżka zabitego MediaStation), ale nie sprawdzenie aplikacji bez sesji. Do zrobienia: przed `CloseMainWindow` zapewnić sesję każdego drzewa albo wiersz `info: close not applicable for <tree>: no session`.
+owner: epic-moonlight-native
+status: open
