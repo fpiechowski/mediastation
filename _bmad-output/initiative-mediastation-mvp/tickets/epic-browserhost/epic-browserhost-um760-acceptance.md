@@ -71,6 +71,8 @@ Log: `%LOCALAPPDATA%\MediaStation\logs\mediastation-<data>.jsonl`. Legenda: `A` 
 | P0.5 | `A say "test głosu" --voice "pl-PL"`; ustalić, czy użytkownik widzi tę rozmowę podczas pokazu (kiosk zakrywa ekran) | system mówi po polsku; kanał ustalony, w razie potrzeby `A overlay start` |
 | P0.6 | Żaden proces `MediaStation` nie działa; porty 9222, 9223 i 9237 wolne; brak `apps.json.restore-bak`; `apps.json` użytkownika bez zmian (kafelki `netflix`, `chrome-test`, `moonlight-pc`; Moonlight bez harnessu nie startuje i nie jest używany); fragmenty F1–F4 zapisane w `%TEMP%\fp-f\` | czyste środowisko |
 
+> Uwaga 2026-11-25 (auto), ticket 11.4 (DW-175): przy ponownym przebiegu dozwolony jest też wpis `appStateChanged` z `data.to` = `failed` na poziomie `warn` (AD-14, „Wejście w `Failed`”: wejście w `Failed` jest `warn` przy każdej przyczynie), w wierszach S35, S41 i S46; dopuszczamy go po polu `data.to`, nigdy po samej nazwie. Wyniki i werdykty wykonanych przebiegów bez zmian.
+
 ## Scenariusze
 
 Wspólne: okno logu każdego wiersza zaczyna się od `A mark` tuż przed czynnością (`<mark>`), chyba że wiersz wskazuje inaczej. Wiersze `user-hardware` używają `A wait --since <mark> --for ... --say "<zaproszenie>" --voice "pl-PL" --beep --countdown 3 --timeout 60 LOGS` (S19 ma `--timeout 300`, S34 ma `--timeout 25`) i potem `A check --since <mark> --until <until> ... LOGS`. Skróty `--expect` zapisano jako `E "..."`. Każda asercja `check` ma `LOGS`, a `FORBID` albo `FLOST` według wiersza. `HOME` oznacza: `E "msg=action,data.kind=home:1" E "msg=windowCommand,data.type=ShowShell,data.result=completed:1" E "msg=foregroundChanged,data.owner=shell:>=1"` oraz `A foreground --pid <pid>` zgodny.

@@ -15,6 +15,7 @@ namespace MediaStation.App.Orchestrator;
 /// a App dostarcza kolejkę, wątek i publikację snapshotów (AD-14). Pętla pamięta ostatni znany stan każdej aplikacji
 /// i loguje każdą jego zmianę jako <c>appStateChanged</c> z przyczyną (typem komunikatu), żeby kolejność stanów
 /// (np. J4: <c>failed → stopping → starting → foreground</c>) była widoczna w logu bez zgadywania ze skutków ubocznych.
+/// Wejście w <c>Failed</c> jest na <c>warn</c> przy każdej przyczynie, a każde inne przejście na <c>info</c> (AD-14, „Wejście w <c>Failed</c>”).
 /// </summary>
 public sealed class OrchestratorLoop : IDisposable
 {
@@ -147,7 +148,8 @@ public sealed class OrchestratorLoop : IDisposable
 
     /// <summary>
     /// Jeden wpis <c>appStateChanged</c> na każdą aplikację, której stan w snapshocie kroku różni się od ostatnio znanego.
-    /// Pierwsze pojawienie się <c>appId</c> tylko zapamiętuje stan (zimny start nie daje wpisu na kafelek).
+    /// Pierwsze pojawienie się <c>appId</c> tylko zapamiętuje stan (zimny start nie daje wpisu na kafelek). Wejście w <c>Failed</c>
+    /// to <c>warn</c> (DW-175, AD-14), także gdy przyczyną jest nagła śmierć procesu aplikacji (<c>ProcessExited</c>); reszta to <c>info</c>.
     /// </summary>
     private void LogStateChanges(IOrchestratorMessage message, ShellSnapshot snapshot)
     {
@@ -165,13 +167,21 @@ public sealed class OrchestratorLoop : IDisposable
             }
 
             _lastStates[app.AppId] = app.State;
-            _log.Info(Src, "appStateChanged", new Dictionary<string, object?>
+            var data = new Dictionary<string, object?>
             {
                 ["appId"] = app.AppId,
                 ["from"] = from,
                 ["to"] = app.State,
                 ["cause"] = message.GetType().Name,
-            });
+            };
+            if (app.State == AppLifecycleState.Failed)
+            {
+                _log.Warn(Src, "appStateChanged", data);
+            }
+            else
+            {
+                _log.Info(Src, "appStateChanged", data);
+            }
         }
     }
 
@@ -208,7 +218,7 @@ public sealed class OrchestratorLoop : IDisposable
     /// The <c>closeResolved</c> entry: a page that does not answer in time is always a warning, and an unreachable page is a warning
     /// unless the close started in <c>Failed</c> (<see cref="CloseResolved.AppFailed"/>), where no live page session is expected and
     /// the failure already has its own entry when the page was lost (<c>cdpLost</c> or <c>pageMessageRejected</c>, both warn; <c>processExited</c>
-    /// is an info entry of the host and <c>appStateChanged</c> to <c>failed</c> is info until DW-175 makes it warn) (AD-14), or the host reported <c>reason: adoptionPending</c>, which it gives only while
+    /// is an info entry of the host and <c>appStateChanged</c> to <c>failed</c> is a warn entry, DW-175) (AD-14), or the host reported <c>reason: adoptionPending</c>, which it gives only while
     /// the adoption waits for the page (ticket 12.12). Only an undelivered prepare carries <c>reason</c>.
     /// </summary>
     private void LogCloseResolved(CloseResolved close)

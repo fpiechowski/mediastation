@@ -1,18 +1,21 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Windows.Threading;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
-using Microsoft.Web.WebView2.Core;
 
 namespace MediaStation.App.Shell;
 
 /// <summary>
-/// Most WebView2 postMessage z kopertą <c>{ v, type, payload }</c> (AD-16): jedyna klasa z <see cref="CoreWebView2"/>.
+/// Most WebView2 postMessage z kopertą <c>{ v, type, payload }</c> (AD-16), bez typów WebView2 i WPF: widok to port
+/// <see cref="IShellView"/> (adapter <see cref="CoreWebView2ShellView"/>), a wątek UI to delegat <c>scheduleOnUi</c>, więc most
+/// da się testować z fake widokiem (11.4). Most sam rozstrzyga nawigację (<see cref="OnNavigationStarting"/>): tylko przepuszczona
+/// nawigacja głównej ramki zrywa <c>ready</c> (DW-114). Wyjątek wysyłki (<c>COMException</c>, <c>InvalidOperationException</c>)
+/// to wpis <c>shellSendFailed</c>, a reszta kolejki idzie dalej (DW-116).
 /// Logika leży poza WebView2: <see cref="ShellOutbox"/> (kolejka host → UI) i <see cref="ShellMessageGate"/>
 /// (walidacja UI → host). <see cref="Publish"/> i <see cref="PublishAction"/> tylko zapisują do outboxa i planują
-/// jeden <see cref="Flush"/> na wątku UI (AD-14); <c>ready</c> z UI odsyła najnowszy snapshot bez logu, więc handshake
+/// jeden <see cref="Flush"/> na wątku UI (AD-14); <c>ready</c> z UI odsyła najnowszy snapshot (wpis <c>shellReady</c>), więc handshake
 /// usuwa wyścig nawigacji z pierwszą publikacją. Odrzucone wiadomości trafiają do logu jako <c>bridgeMessageRejected</c>,
 /// a odrzucone Actions jako <c>shellActionDropped</c>.
 /// </summary>
@@ -21,34 +24,62 @@ public sealed class ShellBridge
     private const string Src = "shell";
 
     private readonly ILog _log;
-    private readonly Dispatcher _dispatcher;
+    private readonly Action<global::System.Action> _scheduleOnUi;
     private readonly ShellOutbox _outbox;
     private readonly ShellMessageGate _gate;
+    private readonly ShellNavigationPolicy _policy;
     private readonly Action<Intent> _postIntent;
-    private CoreWebView2? _webView;
+    private IShellView? _view;
 
+    /// <param name="scheduleOnUi">Planuje pracę na wątku UI bez czekania (w aplikacji <c>Dispatcher.BeginInvoke</c>).</param>
     /// <param name="nowMs">Zegar o skali <c>Action.TsMono</c> (patrz <see cref="ShellOutbox"/>).</param>
     /// <param name="postIntent">Kolejka Orchestratora; wołana tylko dla Intentów z origin shella.</param>
-    public ShellBridge(ShellSnapshot snapshot, ILog log, Dispatcher dispatcher, Func<long> nowMs, Action<Intent> postIntent)
+    public ShellBridge(ShellSnapshot snapshot, ILog log, Action<global::System.Action> scheduleOnUi, Func<long> nowMs, Action<Intent> postIntent)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(log);
-        ArgumentNullException.ThrowIfNull(dispatcher);
+        ArgumentNullException.ThrowIfNull(scheduleOnUi);
         ArgumentNullException.ThrowIfNull(nowMs);
         ArgumentNullException.ThrowIfNull(postIntent);
 
         _outbox = new ShellOutbox(snapshot, nowMs);
         _gate = new ShellMessageGate(ShellOrigin.Uri);
+        _policy = new ShellNavigationPolicy(ShellOrigin.Uri);
         _log = log;
-        _dispatcher = dispatcher;
+        _scheduleOnUi = scheduleOnUi;
         _postIntent = postIntent;
     }
 
-    public void Attach(CoreWebView2 webView)
+    /// <summary>Podłącza widok; do tego czasu nic nie jest wysyłane (snapshot czeka na <c>ready</c>).</summary>
+    public void Attach(IShellView view)
     {
-        _webView = webView;
-        webView.WebMessageReceived += OnWebMessageReceived;
-        webView.NavigationStarting += (_, _) => _outbox.MarkNavigated();
+        ArgumentNullException.ThrowIfNull(view);
+        _view = view;
+    }
+
+    /// <summary>
+    /// Decyzja dla <c>NavigationStarting</c> i <c>FrameNavigationStarting</c>: zwraca <c>Cancel</c>. Obcy URI jest anulowany
+    /// z wpisem <c>navigationBlocked</c> i nie rusza stanu <c>ready</c> (anulowana nawigacja nie zostawia shella bez <c>ready</c>,
+    /// DW-114); przepuszczona nawigacja głównej ramki zrywa <c>ready</c> do następnej wiadomości <c>ready</c>; ramka go nie zmienia.
+    /// </summary>
+    public bool OnNavigationStarting(string? uri, bool isMainFrame)
+    {
+        if (!_policy.IsAllowed(uri))
+        {
+            _log.Warn(Src, "navigationBlocked", new Dictionary<string, object?>
+            {
+                ["uri"] = uri,
+                ["isMainFrame"] = isMainFrame,
+            });
+            return true;
+        }
+
+        if (isMainFrame)
+        {
+            _outbox.MarkNavigated();
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -72,14 +103,20 @@ public sealed class ShellBridge
         }
     }
 
-    private void ScheduleFlush() => _dispatcher.BeginInvoke(new global::System.Action(Flush));
+    private void ScheduleFlush() => _scheduleOnUi(Flush);
 
-    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    /// <summary>
+    /// Wiadomość UI → host. <paramref name="readJson"/> czyta JSON leniwie, bo <c>WebMessageAsJson</c> rzuca <c>ArgumentException</c>
+    /// dla nieczytelnej wiadomości; <paramref name="source"/> to <c>e.Source</c>.
+    /// </summary>
+    public void OnWebMessage(Func<string> readJson, string? source)
     {
+        ArgumentNullException.ThrowIfNull(readJson);
+
         string json;
         try
         {
-            json = e.WebMessageAsJson;
+            json = readJson();
         }
         catch (ArgumentException ex)
         {
@@ -87,11 +124,17 @@ public sealed class ShellBridge
             return;
         }
 
-        switch (_gate.Evaluate(json, e.Source))
+        switch (_gate.Evaluate(json, source))
         {
             case ShellMessage.Ready:
                 _outbox.MarkReady();
-                Send(_outbox.Latest);
+                var latest = _outbox.Latest;
+                // shellReady is the proof that the page got its snapshot: a failed send leaves shellSendFailed only.
+                if (TrySend(ContractJson.Serialize(Envelope.Snapshot(latest)), "ready", latest.Rev, null))
+                {
+                    _log.Info(Src, "shellReady", new Dictionary<string, object?> { ["rev"] = latest.Rev });
+                }
+
                 break;
             case ShellMessage.IntentAccepted accepted:
                 _postIntent(accepted.Intent);
@@ -102,7 +145,7 @@ public sealed class ShellBridge
         }
     }
 
-    /// <summary>Wysyła na wątku UI to, co czeka w outboxie: snapshot (z logiem) przed Actions.</summary>
+    /// <summary>Wysyła na wątku UI to, co czeka w outboxie: snapshot (z logiem) przed Actions; wyjątek wysyłki nie przerywa reszty.</summary>
     private void Flush()
     {
         foreach (var delivery in _outbox.Drain())
@@ -110,22 +153,25 @@ public sealed class ShellBridge
             switch (delivery)
             {
                 case ShellDelivery.SnapshotDelivery { Snapshot: var pending }:
-                    Send(pending);
-                    _log.Info(Src, "snapshotPublished", new Dictionary<string, object?>
+                    if (TrySend(ContractJson.Serialize(Envelope.Snapshot(pending)), "snapshot", pending.Rev, null))
                     {
-                        ["rev"] = pending.Rev,
-                        ["shellOsk"] = pending.ShellOsk,
-                        ["focusRequest"] = pending.FocusRequest is { } focus
-                            ? new Dictionary<string, object?>
-                            {
-                                ["target"] = focus.Target,
-                                ["seq"] = focus.Seq,
-                            }
-                            : null,
-                    });
+                        _log.Info(Src, "snapshotPublished", new Dictionary<string, object?>
+                        {
+                            ["rev"] = pending.Rev,
+                            ["shellOsk"] = pending.ShellOsk,
+                            ["focusRequest"] = pending.FocusRequest is { } focus
+                                ? new Dictionary<string, object?>
+                                {
+                                    ["target"] = focus.Target,
+                                    ["seq"] = focus.Seq,
+                                }
+                                : null,
+                        });
+                    }
+
                     break;
                 case ShellDelivery.ActionDelivery { Action: var action }:
-                    _webView?.PostWebMessageAsJson(ContractJson.SerializeEnvelope(action));
+                    TrySend(ContractJson.SerializeEnvelope(action), "action", null, action.Kind);
                     break;
                 case ShellDelivery.DroppedAction { Action: var dropped, Reason: var reason }:
                     _log.Warn(Src, "shellActionDropped", new Dictionary<string, object?>
@@ -147,6 +193,33 @@ public sealed class ShellBridge
             ["reason"] = reason,
         });
 
-    private void Send(ShellSnapshot snapshot) =>
-        _webView?.PostWebMessageAsJson(ContractJson.Serialize(Envelope.Snapshot(snapshot)));
+    /// <summary>
+    /// Wysyła do widoku; <c>false</c>, gdy nie ma widoku (przed <see cref="Attach"/>) albo wysyłka rzuciła (wpis <c>shellSendFailed</c>
+    /// na <c>warn</c>, wyjątek nie wychodzi). Snapshot, który nie poszedł, nie jest logowany jako opublikowany; po <c>ready</c> UI
+    /// dostaje najnowszy snapshot z outboxa.
+    /// </summary>
+    private bool TrySend(string json, string type, long? rev, object? kind)
+    {
+        if (_view is not { } view)
+        {
+            return false;
+        }
+
+        try
+        {
+            view.PostWebMessageAsJson(json);
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        {
+            _log.Warn(Src, "shellSendFailed", new Dictionary<string, object?>
+            {
+                ["type"] = type,
+                ["rev"] = rev,
+                ["kind"] = kind,
+                ["error"] = $"{ex.GetType().Name}: {ex.Message}",
+            });
+            return false;
+        }
+    }
 }

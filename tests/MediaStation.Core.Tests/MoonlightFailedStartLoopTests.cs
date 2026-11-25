@@ -33,7 +33,7 @@ public class MoonlightFailedStartLoopTests
         fixture.Loop.Post(new LaunchApp(AppId));
         fixture.WaitForState(AppLifecycleState.Failed);
 
-        var warning = fixture.SingleWarning();
+        var warning = fixture.CommandFailedWarning();
         Assert.Equal("commandFailed", warning.Msg);
         Assert.Equal(ErrorCode.ClientNotFound, warning.Data!["errorCode"]);
         Assert.Equal(nameof(CommandFailed), fixture.Transition("starting", "failed")!.Data!["cause"]);
@@ -48,7 +48,7 @@ public class MoonlightFailedStartLoopTests
         fixture.WaitForState(AppLifecycleState.NotRunning);
 
         Assert.Equal(TimeSpan.Zero, fixture.Elapsed);
-        Assert.Single(fixture.WarningsAndErrors());
+        Assert.Equal(2, fixture.WarningsAndErrors().Count);
         Assert.Equal(["starting", "failed", "stopping", "notRunning"], fixture.StateTrail());
     }
 
@@ -75,7 +75,7 @@ public class MoonlightFailedStartLoopTests
         var elapsed = fixture.Elapsed;
         Assert.True(elapsed >= TimeSpan.FromSeconds(windowSeconds), $"failed after {elapsed}");
         Assert.True(elapsed < TimeSpan.FromSeconds(startingTimeout), $"failed after {elapsed}, the Starting deadline is {startingTimeout} s");
-        var warning = fixture.SingleWarning();
+        var warning = fixture.CommandFailedWarning();
         Assert.Equal("commandFailed", warning.Msg);
         Assert.Equal(ErrorCode.WindowNotFound, warning.Data!["errorCode"]);
         Assert.Equal(nameof(CommandFailed), fixture.Transition("starting", "failed")!.Data!["cause"]);
@@ -86,7 +86,7 @@ public class MoonlightFailedStartLoopTests
         fixture.WaitForState(AppLifecycleState.NotRunning);
 
         Assert.Equal(elapsed, fixture.Elapsed);
-        Assert.Single(fixture.WarningsAndErrors());
+        Assert.Equal(2, fixture.WarningsAndErrors().Count);
         Assert.Equal(["starting", "failed", "stopping", "notRunning"], fixture.StateTrail());
     }
 
@@ -101,13 +101,13 @@ public class MoonlightFailedStartLoopTests
         fixture.Loop.Post(new RestartApp(AppId));
         fixture.WaitFor(() => fixture.StateTrail().Count(state => state == "failed") >= 2, "the second Failed");
 
+        // Each failure is two warnings since DW-175: the commandFailed of the host and the appStateChanged to failed of the loop.
         var warnings = fixture.WarningsAndErrors();
-        Assert.Equal(2, warnings.Count);
-        Assert.All(warnings, w =>
-        {
-            Assert.Equal("commandFailed", w.Msg);
-            Assert.Equal(ErrorCode.ClientNotFound, w.Data!["errorCode"]);
-        });
+        Assert.Equal(4, warnings.Count);
+        var commandFailures = warnings.Where(w => w.Msg == "commandFailed").ToArray();
+        Assert.Equal(2, commandFailures.Length);
+        Assert.All(commandFailures, w => Assert.Equal(ErrorCode.ClientNotFound, w.Data!["errorCode"]));
+        Assert.Equal(2, warnings.Count(w => w.Msg == "appStateChanged" && Equals(w.Data!["to"], AppLifecycleState.Failed)));
         Assert.Equal(["starting", "failed", "stopping", "starting", "failed"], fixture.StateTrail());
         Assert.Equal(TimeSpan.Zero, fixture.Elapsed);
     }
@@ -196,7 +196,19 @@ public class MoonlightFailedStartLoopTests
 
         public IReadOnlyList<LogEntry> WarningsAndErrors() => Rig.Log.Entries.Where(e => e.Level >= LogLevel.Warn).ToArray();
 
-        public LogEntry SingleWarning() => Assert.Single(WarningsAndErrors());
+        /// <summary>
+        /// A failed start leaves two warnings (AD-14, "Wejście w Failed"): the <c>commandFailed</c> of the host and the <c>appStateChanged</c> to
+        /// <c>failed</c> of the loop (DW-175). Returns the <c>commandFailed</c> one after checking the other.
+        /// </summary>
+        public LogEntry CommandFailedWarning()
+        {
+            var entries = WarningsAndErrors();
+            Assert.Equal(2, entries.Count);
+            var stateChange = Assert.Single(entries, e => e.Msg == "appStateChanged");
+            Assert.Equal(LogLevel.Warn, stateChange.Level);
+            Assert.Equal(AppLifecycleState.Failed, stateChange.Data!["to"]);
+            return Assert.Single(entries, e => e.Msg == "commandFailed");
+        }
 
         /// <summary>The <c>appStateChanged</c> entry from <paramref name="from"/> to <paramref name="to"/>, or <c>null</c>.</summary>
         public LogEntry? Transition(string from, string to) => Rig.Log.Entries.FirstOrDefault(e =>

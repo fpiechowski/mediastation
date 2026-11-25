@@ -468,11 +468,12 @@ public class OrchestratorLoopTests
         WaitFor(() => log.Entries.Count(entry => entry.Msg == "appStateChanged") == 6);
 
         var entries = log.Entries.Where(entry => entry.Msg == "appStateChanged").ToArray();
+        // Entering Failed is a warning whatever the cause, every other transition is info (AD-14, "Wejście w Failed", DW-175).
         Assert.All(entries, entry =>
         {
-            Assert.Equal(LogLevel.Info, entry.Level);
+            Assert.Equal((AppLifecycleState)entry.Data!["to"]! == AppLifecycleState.Failed ? LogLevel.Warn : LogLevel.Info, entry.Level);
             Assert.Equal("orchestrator", entry.Src);
-            Assert.Equal("netflix", entry.Data!["appId"]);
+            Assert.Equal("netflix", entry.Data["appId"]);
         });
         Assert.Equal(
             [
@@ -490,6 +491,72 @@ public class OrchestratorLoopTests
 
         // Kafelek bez zmian (plex) nie daje żadnego wpisu, choć jest w każdym snapshocie.
         Assert.DoesNotContain(log.Entries, entry => entry.Msg == "appStateChanged" && Equals(entry.Data!["appId"], "plex"));
+    }
+
+    /// <summary>
+    /// DW-175 (AD-14, "Wejście w <c>Failed</c>"): a sudden death of the app process in a live state is one warning, <c>appStateChanged</c> to
+    /// <c>failed</c> with <c>cause: ProcessExited</c>, whether the app was starting, in the foreground or adopted into the background.
+    /// </summary>
+    [Theory]
+    [InlineData(AppLifecycleState.Starting)]
+    [InlineData(AppLifecycleState.Foreground)]
+    [InlineData(AppLifecycleState.Background)]
+    public void A_process_that_dies_in_a_live_state_logs_exactly_one_warning_entering_failed(AppLifecycleState before)
+    {
+        var log = new RecordingLog();
+        using var loop = CreateLoop(out var published, out _, log);
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+
+        if (before == AppLifecycleState.Background)
+        {
+            loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        }
+        else
+        {
+            loop.Post(new LaunchApp("netflix"));
+            if (before == AppLifecycleState.Foreground)
+            {
+                loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+            }
+        }
+
+        WaitFor(() => published.LastOrDefault()?.Apps.Single(app => app.AppId == "netflix").State == before);
+
+        loop.Post(new ProcessExited("netflix"));
+        WaitFor(() => published.LastOrDefault()?.Apps.Single(app => app.AppId == "netflix").State == AppLifecycleState.Failed);
+
+        var warnings = log.Entries.Where(entry => entry.Level >= LogLevel.Warn).ToArray();
+        var warning = Assert.Single(warnings);
+        Assert.Equal("appStateChanged", warning.Msg);
+        Assert.Equal(LogLevel.Warn, warning.Level);
+        Assert.Equal("netflix", warning.Data!["appId"]);
+        Assert.Equal(before, warning.Data["from"]);
+        Assert.Equal(AppLifecycleState.Failed, warning.Data["to"]);
+        Assert.Equal("ProcessExited", warning.Data["cause"]);
+    }
+
+    /// <summary>The other side of DW-175: a transition that does not enter <c>Failed</c> stays an info entry, including the one that leaves it.</summary>
+    [Fact]
+    public void Transitions_that_do_not_enter_failed_stay_info()
+    {
+        var log = new RecordingLog();
+        using var loop = CreateLoop(out var published, out var dispatched, log);
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+
+        loop.Post(new LaunchApp("netflix"));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new ProcessExited("netflix"));
+        WaitFor(() => published.LastOrDefault()?.Apps.Single(app => app.AppId == "netflix").State == AppLifecycleState.Failed);
+        loop.Post(new CloseApp("netflix"));
+        WaitFor(() => log.Entries.Count(entry => entry.Msg == "appStateChanged") == 4);
+
+        var entries = log.Entries.Where(entry => entry.Msg == "appStateChanged").ToArray();
+        Assert.Equal(
+            [LogLevel.Info, LogLevel.Info, LogLevel.Warn, LogLevel.Info],
+            entries.Select(entry => entry.Level));
+        Assert.Equal(AppLifecycleState.Failed, entries[3].Data!["from"]);
     }
 
     [Fact]

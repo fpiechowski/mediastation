@@ -16,7 +16,8 @@
          `cdpReconnected`, no `processExited`, the browser root still alive; injects Home again: shell foreground
          within 2 s.
     Screenshots before and after the limit plus `measurements.jsonl` go to `logs\browserhost-reconnect-evidence-<ts>`.
-    The verdict also requires no `warn`/`error` in the run except `appIconMissing`, `cdpLost` and one `pagePauseDropped` with its
+    The verdict also requires no `warn`/`error` in the run except `appIconMissing`, `cdpLost`, the warn `appStateChanged` to `failed` (ticket 11.4,
+    DW-175; found by `data.to`) and one `pagePauseDropped` with its
     `pauseResolved {outcome: dropped, reason: noChannel}`, because Home before the limit sends `pause` with no channel (AD-14). MediaStation and
     the Edge tree are closed at the end. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation already running, a browser already on the profile, or the CDP port already listening; DW-185).
 
@@ -259,7 +260,7 @@ try {
     if (-not $shellAfter) { $problems.Add('shell is not foreground within 2 s of Home after the limit') }
 
     $entries = @(Get-RunEntries -ProcessId $app.Id)
-    $badLevel = @($entries | Where-Object { $_.level -in @('warn', 'error') -and $allowedWarnings -notcontains $_.msg })
+    $badLevel = @($entries | Where-Object { $_.level -in @('warn', 'error') -and $allowedWarnings -notcontains $_.msg -and -not (Test-FailedStateEntry -Entry $_) })
     foreach ($entry in $badLevel) { $problems.Add("log $($entry.level): $($entry.msg) $($entry.data | ConvertTo-Json -Compress -Depth 4)") }
     # Home before the limit, in the outage: the only `pause` of the run, and it has no channel. After the limit the tile is `failed`, so no second one goes.
     $pauseDrops = @($entries | Where-Object { $_.msg -ceq 'pagePauseDropped' })

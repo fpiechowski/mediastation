@@ -46,4 +46,18 @@ public class ShellNavigationPolicyTests
     [InlineData(false, false, true)]
     public void Only_non_cancelled_failures_are_logged(bool isSuccess, bool canceled, bool expected) =>
         Assert.Equal(expected, ShellNavigationPolicy.ShouldLogFailure(isSuccess, canceled));
+
+    /// <summary>Ticket 11.4 (DW-116): a "successful" navigation that the server answered with an HTTP error (a missing shell file under the virtual host) is no loaded shell.</summary>
+    [Theory]
+    [InlineData(true, 200, true)]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 399, true)]
+    [InlineData(true, 400, false)]
+    [InlineData(true, 403, false)]
+    [InlineData(true, 404, false)]
+    [InlineData(true, 500, false)]
+    [InlineData(false, 200, false)]
+    [InlineData(false, 0, false)]
+    public void The_shell_is_loaded_only_when_the_navigation_succeeded_without_an_http_error(bool isSuccess, int httpStatus, bool expected) =>
+        Assert.Equal(expected, ShellNavigationPolicy.IsLoaded(isSuccess, httpStatus));
 }

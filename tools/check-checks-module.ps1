@@ -53,6 +53,8 @@
         installation under -ProgramFiles for no settings.json, an unreadable one, no field, `null` and a blank value.
       - Get-RunEntriesSince, Get-WindowTitleText and Get-NotepadProcessCount (ticket 10.9, moved from check-native-tracer.ps1): the entries after a mark and of one message, ''
         for the title of no window, and a Notepad count that is a number.
+      - Test-FailedStateEntry (ticket 11.4, DW-175): true only for appStateChanged on warn with data.to 'failed' (case-sensitive);
+        false for info, for to 'background', for another message name, for an entry without data and for $null.
       - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
         first returns the bare 'Notepad'), the last title when it never does, and '' for no window.
       - Stop-Profile: a dead root pid does not throw, a live root is gone when it returns, no callback throws.
@@ -69,7 +71,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids')
 $failures = 0
 
 function Report {
@@ -726,6 +728,13 @@ try {
     $sinceAll = @(Get-RunEntriesSince -ProcessId 4242 -Mark 2)
     $sinceOne = @(Get-RunEntriesSince -ProcessId 4242 -Mark 1 -Msg 'a')
     Report -Name 'run-entries-since' -Ok ($sinceAll.Count -eq 2 -and $sinceAll[0].n -eq 2 -and $sinceOne.Count -eq 2 -and $sinceOne[1].n -eq 3 -and @(Get-RunEntriesSince -ProcessId 4242 -Mark 9).Count -eq 0) -Detail "all $($sinceAll.Count), one $($sinceOne.Count)"
+    $failedWarn = '{"msg":"appStateChanged","level":"warn","data":{"from":"foreground","to":"failed"}}' | ConvertFrom-Json
+    $failedInfo = '{"msg":"appStateChanged","level":"info","data":{"to":"failed"}}' | ConvertFrom-Json
+    $toBackground = '{"msg":"appStateChanged","level":"warn","data":{"to":"background"}}' | ConvertFrom-Json
+    $otherName = '{"msg":"commandFailed","level":"warn","data":{"to":"failed"}}' | ConvertFrom-Json
+    $noData = '{"msg":"appStateChanged","level":"warn"}' | ConvertFrom-Json
+    $upperTo = '{"msg":"appStateChanged","level":"warn","data":{"to":"Failed"}}' | ConvertFrom-Json
+    Report -Name 'failed-state-entry' -Ok ((Test-FailedStateEntry -Entry $failedWarn) -and -not (Test-FailedStateEntry -Entry $failedInfo) -and -not (Test-FailedStateEntry -Entry $toBackground) -and -not (Test-FailedStateEntry -Entry $otherName) -and -not (Test-FailedStateEntry -Entry $noData) -and -not (Test-FailedStateEntry -Entry $upperTo) -and -not (Test-FailedStateEntry -Entry $null)) -Detail 'the rule let a wrong entry through or refused the right one'
     Report -Name 'window-title-text-no-window' -Ok ((Get-WindowTitleText -Handle ([IntPtr]::Zero)) -ceq '') -Detail 'a zero handle has a title'
     $shellLines = @('{"msg":"start","pid":4243}', '{"msg":"managedShell","data":{"hwnd":1234}}')
     [System.IO.File]::WriteAllText((Join-Path $sinceLog 'mediastation-20260102.jsonl'), ($shellLines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding $false))

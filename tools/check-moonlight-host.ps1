@@ -21,14 +21,15 @@
           is left, and the monitor mode is again the one from before. Screenshot `m1-closed.png`.
       M2  A tile whose host is `mediastation-no-such-host.invalid`: OK, and within 60 s an info `moonlightStartFailed` with `reason`
           `windowTimeout` or `exitedBeforeWindow` and `appStateChanged` `starting>failed` with `cause: CommandFailed`, less than
-          `startingTimeout` (of the real `settings.json`, 30 by default) after `starting`. The one warn of the attempt is the loop's
-          `commandFailed {errorCode: windowNotFound}`. No `appWindowAttached`, no Moonlight process, and MediaStation is alive and still
+          `startingTimeout` (of the real `settings.json`, 30 by default) after `starting`. The two warns of the attempt (ticket 11.4, DW-175, AD-14
+          "Wejscie w Failed": entering `Failed` is a warn on its own) are the loop's `commandFailed {errorCode: windowNotFound}` and its
+          `appStateChanged {to: failed, cause: CommandFailed}`, and nothing else. No `appWindowAttached`, no Moonlight process, and MediaStation is alive and still
           publishes snapshots. Screenshot `m2-failed.png`. Then OK on the Failed tile opens the AppMenu, Down, OK ("Zamknij"):
           `failed>stopping>notRunning` within 10 s and no new warn.
       M3  (ticket 10.4; runs whenever the check runs, needs no reachable stream host: the tile points at the missing host; the check still needs an installed client and a moonlight entry or -MoonlightHost, else exit 2 before M1) `settings.json` with `moonlightExe` = `<evidence>\no-such-client\Moonlight.exe`,
           the tile of M1: OK, and within 5 s `starting>failed` with `cause: CommandFailed`, one info `moonlightStartFailed {reason:
-          clientNotFound, path}`, `moonlightHostEnabled.clientExe` null, no `appLaunch`, no Moonlight process, and one warn
-          `commandFailed {errorCode: clientNotFound}`. Screenshot `m3-failed.png`. Zamknij as in M2.
+          clientNotFound, path}`, `moonlightHostEnabled.clientExe` null, no `appLaunch`, no Moonlight process, and two warns
+          `commandFailed {errorCode: clientNotFound}` and `appStateChanged {to: failed}` (ticket 11.4, as in M2). Screenshot `m3-failed.png`. Zamknij as in M2.
       M1 (ticket 10.6): the close is `quit`. In the log of the stop: one `moonlightQuit {args: quit <host>}` and one `processExited {cause: stop}` less than 30 s later,
           `appStopped {stage: quit}`, `audioRuleApplied {rootPid, muted: false}` before `processExited`, `stopping>notRunning` with the cause `ProcessExited`; the shell is the
           foreground 2 s after Zamknij, no Moonlight process is left and the monitor mode is unchanged.
@@ -192,14 +193,20 @@ function Get-FailureProblems {
     return $problems
 }
 
-# Ticket 10.4: exactly one warn or error in the entries (`appIconMissing` aside), and it is the loop's `commandFailed` with the expected error code.
-function Get-SingleWarnProblems {
+# Ticket 10.4, changed by ticket 11.4 (DW-175, AD-14 "Wejscie w Failed"): exactly two warn or error entries (`appIconMissing` aside): the loop's
+# `commandFailed` with the expected error code, and its `appStateChanged` to `failed` (a warn, `cause: CommandFailed`). The state entry is
+# found by Test-FailedStateEntry (msg, level and `data.to`), never by the message name alone.
+function Get-FailedStartWarnProblems {
     param([object[]]$Entries, [string]$ErrorCode)
     $bad = @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $_.msg -ne 'appIconMissing' })
-    if ($bad.Count -ne 1) { return @("warn/error entries x$($bad.Count) [$((@($bad | ForEach-Object { $_.msg }) -join ', '))], expected exactly 1 commandFailed") }
-    if ($bad[0].msg -ne 'commandFailed') { return @("the one warn/error is '$($bad[0].msg)', expected commandFailed") }
-    if ([string]$bad[0].data.errorCode -ne $ErrorCode) { return @("commandFailed errorCode is '$($bad[0].data.errorCode)', expected $ErrorCode") }
-    if ($bad[0].level -ne 'warn') { return @("commandFailed level is '$($bad[0].level)', expected warn") }
+    if ($bad.Count -ne 2) { return @("warn/error entries x$($bad.Count) [$((@($bad | ForEach-Object { $_.msg }) -join ', '))], expected exactly 2 (commandFailed and appStateChanged to failed)") }
+    $state = @($bad | Where-Object { Test-FailedStateEntry -Entry $_ })
+    $others = @($bad | Where-Object { -not (Test-FailedStateEntry -Entry $_) })
+    if ($state.Count -ne 1) { return @("warn/error entries [$((@($bad | ForEach-Object { $_.msg }) -join ', '))] hold $($state.Count) appStateChanged to failed on warn, expected 1") }
+    if ($others[0].msg -ne 'commandFailed') { return @("the other warn/error is '$($others[0].msg)', expected commandFailed") }
+    if ([string]$others[0].data.errorCode -ne $ErrorCode) { return @("commandFailed errorCode is '$($others[0].data.errorCode)', expected $ErrorCode") }
+    if ($others[0].level -ne 'warn') { return @("commandFailed level is '$($others[0].level)', expected warn") }
+    if ([string]$state[0].data.cause -ne 'CommandFailed') { return @("appStateChanged to failed cause is '$($state[0].data.cause)', expected CommandFailed") }
     return @()
 }
 
@@ -255,10 +262,11 @@ function Get-NoClientProblems {
 }
 
 # A warn or error is expected when its message is in -Allowed, or when it is a `commandFailed` whose `errorCode` is in
-# -AllowedCommandErrors (M2: the Orchestrator logs the host's CommandFailed(WindowNotFound) as warn `commandFailed`).
+# -AllowedCommandErrors (M2: the Orchestrator logs the host's CommandFailed(WindowNotFound) as warn `commandFailed`), or, with
+# -AllowFailedState (M2 and M3, ticket 11.4), when it is the warn `appStateChanged` to `failed` (Test-FailedStateEntry, by `data.to`, not by name).
 function Get-UnexpectedLogProblems {
-    param([object[]]$Entries, [string[]]$Allowed, [string[]]$AllowedCommandErrors = @())
-    return @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $Allowed -notcontains $_.msg -and -not ($_.msg -eq 'commandFailed' -and $AllowedCommandErrors -contains [string]$_.data.errorCode) } | ForEach-Object { 'unexpected log {0}: {1} {2}' -f $_.level, $_.msg, ($_.data | ConvertTo-Json -Compress -Depth 4) })
+    param([object[]]$Entries, [string[]]$Allowed, [string[]]$AllowedCommandErrors = @(), [switch]$AllowFailedState)
+    return @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $Allowed -notcontains $_.msg -and -not ($_.msg -eq 'commandFailed' -and $AllowedCommandErrors -contains [string]$_.data.errorCode) -and -not ($AllowFailedState -and (Test-FailedStateEntry -Entry $_)) } | ForEach-Object { 'unexpected log {0}: {1} {2}' -f $_.level, $_.msg, ($_.data | ConvertTo-Json -Compress -Depth 4) })
 }
 
 function Get-EntryIndex {
@@ -568,7 +576,7 @@ if ($SelfTest) {
     Expect 'close: exit by itself' (@(Get-CloseProblems -Entries (@((E 'appStopped' @{ appId = 'x' }), (E 'processExited' @{ appId = 'x'; cause = 'exit' })) + $transitions) -AppId 'x')) 'processExited'
     Expect 'close: no stopping' (@(Get-CloseProblems -Entries @((E 'appStopped' @{ appId = 'x' }), (E 'processExited' @{ appId = 'x'; cause = 'stop' }), (E 'appStateChanged' @{ appId = 'x'; from = 'foreground'; to = 'notRunning' })) -AppId 'x')) 'stopping and then notRunning'
     $failedEntry = E 'moonlightStartFailed' @{ reason = 'windowTimeout' } 'info'
-    $toFailed = E 'appStateChanged' @{ appId = 'x'; from = 'starting'; to = 'failed' }
+    $toFailed = E 'appStateChanged' @{ appId = 'x'; from = 'starting'; to = 'failed' } 'warn'
     Expect 'failure: window timeout' (@(Get-FailureProblems -Entries @($failedEntry, $toFailed) -AppId 'x'))
     Expect 'failure: exited before the window' (@(Get-FailureProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'exitedBeforeWindow' } 'info'), $toFailed) -AppId 'x'))
     Expect 'failure: another reason' (@(Get-FailureProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'clientNotFound' } 'info'), $toFailed) -AppId 'x')) 'clientNotFound'
@@ -583,16 +591,27 @@ if ($SelfTest) {
     Expect 'log: a host warn moonlightStartFailed is not allowed in M2' (@(Get-UnexpectedLogProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'windowTimeout' } 'warn')) -Allowed @('appIconMissing') -AllowedCommandErrors @('windowNotFound'))) 'unexpected log warn: moonlightStartFailed'
     Expect 'log: windowNotFound command failure not allowed in M3' (@(Get-UnexpectedLogProblems -Entries @($windowNotFound) -Allowed @('appIconMissing') -AllowedCommandErrors @('clientNotFound'))) 'unexpected log warn: commandFailed'
     Expect 'log: windowNotFound command failure not allowed elsewhere' (@(Get-UnexpectedLogProblems -Entries @($windowNotFound) -Allowed @('appIconMissing'))) 'unexpected log warn: commandFailed'
+    $failedState = E 'appStateChanged' @{ appId = 'x'; from = 'starting'; to = 'failed'; cause = 'CommandFailed' } 'warn'
+    Expect 'log: appStateChanged to failed allowed in M2 and M3' (@(Get-UnexpectedLogProblems -Entries @($windowNotFound, $failedState) -Allowed @('appIconMissing') -AllowedCommandErrors @('windowNotFound') -AllowFailedState))
+    Expect 'log: appStateChanged to failed not allowed elsewhere' (@(Get-UnexpectedLogProblems -Entries @($failedState) -Allowed @('appIconMissing'))) 'unexpected log warn: appStateChanged'
+    Expect 'log: appStateChanged to background on warn is not allowed in M2' (@(Get-UnexpectedLogProblems -Entries @((E 'appStateChanged' @{ appId = 'x'; to = 'background' } 'warn')) -Allowed @('appIconMissing') -AllowedCommandErrors @('windowNotFound') -AllowFailedState)) 'unexpected log warn: appStateChanged'
     Expect 'log: another command failure in M2' (@(Get-UnexpectedLogProblems -Entries @((E 'commandFailed' @{ cmdId = 4; errorCode = 'unexpected' } 'warn')) -Allowed @('appIconMissing') -AllowedCommandErrors @('windowNotFound'))) 'unexpected log warn: commandFailed'
     $winFail = E 'commandFailed' @{ cmdId = 4; errorCode = 'windowNotFound' } 'warn'
     $noClientFail = E 'commandFailed' @{ cmdId = 4; errorCode = 'clientNotFound' } 'warn'
-    Expect 'single warn: the one commandFailed' (@(Get-SingleWarnProblems -Entries @($winFail, (E 'appIconMissing' @{} 'warn'), $failedEntry) -ErrorCode 'windowNotFound'))
-    Expect 'single warn: two warns' (@(Get-SingleWarnProblems -Entries @($winFail, (E 'moonlightStartFailed' @{ reason = 'windowTimeout' } 'warn')) -ErrorCode 'windowNotFound')) 'x2'
-    Expect 'single warn: none' (@(Get-SingleWarnProblems -Entries @($failedEntry) -ErrorCode 'windowNotFound')) 'x0'
-    Expect 'single warn: wrong code' (@(Get-SingleWarnProblems -Entries @($noClientFail) -ErrorCode 'windowNotFound')) "errorCode is 'clientNotFound'"
-    Expect 'single warn: unexpected code' (@(Get-SingleWarnProblems -Entries @((E 'commandFailed' @{ errorCode = 'unexpected' } 'warn')) -ErrorCode 'clientNotFound')) "errorCode is 'unexpected'"
-    Expect 'single warn: another message' (@(Get-SingleWarnProblems -Entries @((E 'boom' @{} 'warn')) -ErrorCode 'clientNotFound')) "'boom'"
-    function T { param([string]$Msg, [string]$From, [string]$To, [double]$At, [string]$Cause = 'CommandFailed') $e = E $Msg @{ appId = 'x'; from = $From; to = $To; cause = $Cause }; $e | Add-Member -NotePropertyName ts -NotePropertyValue ([DateTimeOffset]::Parse('2026-11-24T12:00:00Z').AddSeconds($At).ToString('o')) -PassThru }
+    $failedCmd = E 'appStateChanged' @{ appId = 'x'; from = 'starting'; to = 'failed'; cause = 'CommandFailed' } 'warn'
+    Expect 'failed start warns: commandFailed and the state entry' (@(Get-FailedStartWarnProblems -Entries @($winFail, (E 'appIconMissing' @{} 'warn'), $failedEntry, $failedCmd) -ErrorCode 'windowNotFound'))
+    Expect 'failed start warns: the state entry in front' (@(Get-FailedStartWarnProblems -Entries @($failedCmd, $noClientFail) -ErrorCode 'clientNotFound'))
+    Expect 'failed start warns: commandFailed alone' (@(Get-FailedStartWarnProblems -Entries @($winFail, $failedEntry) -ErrorCode 'windowNotFound')) 'x1'
+    Expect 'failed start warns: three warns' (@(Get-FailedStartWarnProblems -Entries @($winFail, $failedCmd, (E 'moonlightStartFailed' @{ reason = 'windowTimeout' } 'warn')) -ErrorCode 'windowNotFound')) 'x3'
+    Expect 'failed start warns: the state entry to background on warn' (@(Get-FailedStartWarnProblems -Entries @($winFail, (E 'appStateChanged' @{ appId = 'x'; from = 'starting'; to = 'background'; cause = 'CommandFailed' } 'warn')) -ErrorCode 'windowNotFound')) 'hold 0 appStateChanged to failed'
+    Expect 'failed start warns: two state entries to failed' (@(Get-FailedStartWarnProblems -Entries @($failedCmd, $failedCmd) -ErrorCode 'windowNotFound')) 'hold 2 appStateChanged to failed'
+    Expect 'failed start warns: the state entry on info' (@(Get-FailedStartWarnProblems -Entries @($winFail, (E 'appStateChanged' @{ appId = 'x'; to = 'failed'; cause = 'CommandFailed' } 'info')) -ErrorCode 'windowNotFound')) 'x1'
+    Expect 'failed start warns: none' (@(Get-FailedStartWarnProblems -Entries @($failedEntry) -ErrorCode 'windowNotFound')) 'x0'
+    Expect 'failed start warns: wrong code' (@(Get-FailedStartWarnProblems -Entries @($noClientFail, $failedCmd) -ErrorCode 'windowNotFound')) "errorCode is 'clientNotFound'"
+    Expect 'failed start warns: unexpected code' (@(Get-FailedStartWarnProblems -Entries @((E 'commandFailed' @{ errorCode = 'unexpected' } 'warn'), $failedCmd) -ErrorCode 'clientNotFound')) "errorCode is 'unexpected'"
+    Expect 'failed start warns: another message' (@(Get-FailedStartWarnProblems -Entries @((E 'boom' @{} 'warn'), $failedCmd) -ErrorCode 'clientNotFound')) "'boom'"
+    Expect 'failed start warns: the cause is not CommandFailed' (@(Get-FailedStartWarnProblems -Entries @($winFail, (E 'appStateChanged' @{ appId = 'x'; to = 'failed'; cause = 'ProcessExited' } 'warn')) -ErrorCode 'windowNotFound')) "cause is 'ProcessExited'"
+    function T { param([string]$Msg, [string]$From, [string]$To, [double]$At, [string]$Cause = 'CommandFailed') $level = if ($To -ceq 'failed') { 'warn' } else { 'info' }; $e = E $Msg @{ appId = 'x'; from = $From; to = $To; cause = $Cause } $level; $e | Add-Member -NotePropertyName ts -NotePropertyValue ([DateTimeOffset]::Parse('2026-11-24T12:00:00Z').AddSeconds($At).ToString('o')) -PassThru }
     $startingAt = T 'appStateChanged' 'notRunning' 'starting' 0 'LaunchApp'
     Expect 'timing: failed in 21 s' (@(Get-FailTimingProblems -Entries @($startingAt, (T 'appStateChanged' 'starting' 'failed' 21)) -AppId 'x' -LimitSeconds 30))
     Expect 'timing: failed at the deadline by TimerElapsed' (@(Get-FailTimingProblems -Entries @($startingAt, (T 'appStateChanged' 'starting' 'failed' 30 'TimerElapsed')) -AppId 'x' -LimitSeconds 30)) 'cause is ''TimerElapsed'''
@@ -1515,7 +1534,7 @@ try {
     Note ('M2: moonlightStartFailed reason [{0}], Moonlight gone {1}, MediaStation alive {2}, snapshots since OK {3}' -f $reason, $gone, $alive, $snapshotsSince)
     Add-Problems (Get-FailureProblems -Entries $entries -AppId $AppId)
     Add-Problems (Get-FailTimingProblems -Entries $entries -AppId $AppId -LimitSeconds $startingTimeout)
-    Add-Problems (Get-SingleWarnProblems -Entries $entries -ErrorCode 'windowNotFound')
+    Add-Problems (Get-FailedStartWarnProblems -Entries $entries -ErrorCode 'windowNotFound')
     if (-not $gone) { Problem 'M2: a Moonlight process is left after the failed start' }
     if (-not $alive) { Problem 'M2: MediaStation is not running after the failed start' }
     if ($snapshotsSince -lt 1) { Problem 'M2: MediaStation published no snapshot after OK' }
@@ -1524,7 +1543,7 @@ try {
     Add-Problems (Get-CloseFromFailedProblems -Entries (Close-FailedTile -App $app -AppId $AppId -Phase 'M2') -AppId $AppId)
     $all = @(Get-RunEntries -ProcessId $app.Id)
     Add-Problems (Get-HostLogProblems -Entries $all)
-    Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing') -AllowedCommandErrors @('windowNotFound'))
+    Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing') -AllowedCommandErrors @('windowNotFound') -AllowFailedState)
     Stop-MediaStation -App $app
     $app = $null
 
@@ -1546,7 +1565,7 @@ try {
     $entries = @(Get-Since -App $app -Mark $mark)
     Add-Problems (Get-FailureProblems -Entries $entries -AppId $AppId -Reasons @('clientNotFound'))
     Add-Problems (Get-FailTimingProblems -Entries $entries -AppId $AppId -LimitSeconds 5)
-    Add-Problems (Get-SingleWarnProblems -Entries $entries -ErrorCode 'clientNotFound')
+    Add-Problems (Get-FailedStartWarnProblems -Entries $entries -ErrorCode 'clientNotFound')
     Add-Problems (Get-NoClientProblems -Entries @(Get-RunEntries -ProcessId $app.Id) -ExpectedPath $missingClient)
     if (-not $gone) { Problem 'M3: a Moonlight process runs although the client does not exist' }
     [void](Save-Evidence -Stage 'm3-failed' -Extra @{ moonlightExe = $missingClient; moonlightGone = $gone })
@@ -1554,7 +1573,7 @@ try {
     Add-Problems (Get-CloseFromFailedProblems -Entries (Close-FailedTile -App $app -AppId $AppId -Phase 'M3') -AppId $AppId)
     $all = @(Get-RunEntries -ProcessId $app.Id)
     Add-Problems (Get-HostLogProblems -Entries $all)
-    Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing') -AllowedCommandErrors @('clientNotFound'))
+    Add-Problems (Get-UnexpectedLogProblems -Entries $all -Allowed @('appIconMissing') -AllowedCommandErrors @('clientNotFound') -AllowFailedState)
     # MediaStation is a single instance: the M3 one must be gone before M4 starts its own (a second one is rejected with instanceRejected, exit 3).
     Stop-MediaStation -App $app
     $app = $null
