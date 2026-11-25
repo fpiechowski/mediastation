@@ -119,6 +119,14 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     private readonly Func<long, long>? _windowOwner;
     private long _targetOwner;
 
+    // Whether the handle of a `foreground(hwnd)` target is the GA_ROOT of the window in front (`Win32ForegroundTarget.IsForeground`, the function of the sink; DW-250,
+    // ticket 11.7). Window thread only.
+    private readonly Func<long, bool>? _isForeground;
+
+    // The show that already sent `OskCloseRequested{TargetLost}`, so a second refused character or deletion of it sends no second request; keyed by showId, so the next
+    // show starts clean. Window thread only.
+    private long? _targetLostShowId;
+
     // Thresholds of a port without the hold: far beyond any press, so the controller never reaches them (the port arms no timer either).
     private const int NoHoldMs = int.MaxValue / 4;
 
@@ -133,6 +141,11 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     /// The port reads it when a <c>foreground(hwnd)</c> target is shown and again before every character and deletion; a handle that names another owner
     /// now (or none, or whose lookup threw) gets nothing, with <c>warn oskTextDropped {showId, reason: targetChanged}</c>. Without it the port does not check.
     /// </param>
+    /// <param name="isForeground">
+    /// Whether the <c>GA_ROOT</c> of the foreground window is the window of the handle (<c>Win32ForegroundTarget.IsForeground</c>, the very function the foreground
+    /// text sink uses), ticket 11.7, DW-250. Asked before every character and deletion of a <c>foreground(hwnd)</c> target, after the owner check and only when the
+    /// owner is the same; <c>false</c>, or a delegate that threw, gives <c>warn oskTextDropped {showId, reason: targetNotForeground}</c>. Without it the port does not ask.
+    /// </param>
     public WindowOskPort(
         IOskSurface surface,
         IOskWindowVisibility visibility,
@@ -143,7 +156,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         Action<global::System.Action> runOnWindowThread,
         ILog log,
         OskHoldSettings? hold = null,
-        Func<long, long>? windowOwner = null)
+        Func<long, long>? windowOwner = null,
+        Func<long, bool>? isForeground = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(visibility);
@@ -159,6 +173,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         _textSink = textSink;
         _foregroundSink = foregroundSink;
         _windowOwner = windowOwner;
+        _isForeground = isForeground;
         _post = post;
         _nowMs = nowMs;
         _runOnWindowThread = runOnWindowThread;
@@ -701,7 +716,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     /// <summary>
     /// One character (a letter, a symbol, a space or a variant) to the target. A <c>web</c> target goes through the web text sink (CDP <c>Input.insertText</c>);
     /// a <c>foreground</c> target goes through the foreground text sink with the handle of its window (<c>SendInput</c> Unicode, ticket 8.7). A
-    /// <c>foreground</c> target without a handle has no sink, so the character is dropped with a <c>warn</c> without it (AD-9).
+    /// <c>foreground</c> target without a handle has no sink, so the character is dropped with a <c>warn</c> without it (AD-9). A <c>foreground</c> target whose window
+    /// changed owner or is not in front is not typed into either: see <see cref="TargetAccepts"/>.
     /// </summary>
     private void Type(long showId, string text)
     {
@@ -719,9 +735,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         if (_target is { Kind: OskTargetKind.Foreground, Hwnd: { } hwnd })
         {
-            if (TargetChanged(hwnd))
+            if (!TargetAccepts(showId, hwnd))
             {
-                DropTargetChanged(showId);
                 return;
             }
 
@@ -759,9 +774,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         if (_target is { Kind: OskTargetKind.Foreground, Hwnd: { } hwnd })
         {
-            if (TargetChanged(hwnd))
+            if (!TargetAccepts(showId, hwnd))
             {
-                DropTargetChanged(showId);
                 return;
             }
 
@@ -832,19 +846,69 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         }
     }
 
-    private void DropTargetChanged(long showId) =>
+    /// <summary>
+    /// Whether the window of a <c>foreground(hwnd)</c> target still takes the character or deletion (AD-9, "Cel <c>foreground</c> po zmianie okna"): the owner of the
+    /// handle is the one remembered at the show, and the <c>GA_ROOT</c> of the foreground window is the target's window, in this order, so a changed owner never asks
+    /// <see cref="_isForeground"/>. A refusal is one <c>warn oskTextDropped</c> and, the first one of the show, a request to close the keyboard with
+    /// <see cref="OskCloseKey.TargetLost"/>: the keyboard would otherwise stay open over a window that loses every character.
+    /// </summary>
+    private bool TargetAccepts(long showId, long hwnd)
+    {
+        string reason;
+        if (TargetChanged(hwnd))
+        {
+            reason = DropReasonTargetChanged;
+        }
+        else if (!IsTargetForeground(hwnd))
+        {
+            reason = DropReasonTargetNotForeground;
+        }
+        else
+        {
+            return true;
+        }
+
+        DropText(showId, reason);
+        if (_targetLostShowId != showId)
+        {
+            _targetLostShowId = showId;
+            _post(new OskCloseRequested(showId, OskCloseKey.TargetLost));
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the window of the handle is the <c>GA_ROOT</c> of the foreground window; a delegate that threw counts as no (the safe direction). Without the delegate the port does not ask.</summary>
+    private bool IsTargetForeground(long hwnd)
+    {
+        if (_isForeground is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            return _isForeground(hwnd);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
+    private void DropNoSink(long showId) => DropText(showId, "noSink");
+
+    /// <summary>The one <c>warn oskTextDropped</c> of a character or deletion that reached no sink: <c>showId</c> and <c>reason</c> only, never the text (AD-9, AD-13).</summary>
+    private void DropText(long showId, string reason) =>
         _log.Warn(Src, "oskTextDropped", new Dictionary<string, object?>
         {
             ["showId"] = showId,
-            ["reason"] = "targetChanged",
+            ["reason"] = reason,
         });
 
-    private void DropNoSink(long showId) =>
-        _log.Warn(Src, "oskTextDropped", new Dictionary<string, object?>
-        {
-            ["showId"] = showId,
-            ["reason"] = "noSink",
-        });
+    // `reason` values of `oskTextDropped` that name the window of a `foreground` target (the third one, `noSink`, is a target without a handle).
+    private const string DropReasonTargetChanged = "targetChanged";
+    private const string DropReasonTargetNotForeground = "targetNotForeground";
 
     private abstract record Item
     {

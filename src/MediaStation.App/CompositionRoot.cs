@@ -388,7 +388,10 @@ public static class CompositionRoot
                 Timer: oskWindow),
 
             // The owner of the target window as it was at the show (DW-250, ticket 10.9): a handle that names another window later gets no character.
-            windowOwner: Win32ForegroundTarget.OwnerOf);
+            windowOwner: Win32ForegroundTarget.OwnerOf,
+
+            // The same GA_ROOT check the sink makes, asked before every character (ticket 11.7, DW-250): a foreign window in front closes the keyboard with targetLost.
+            isForeground: Win32ForegroundTarget.IsForeground);
 
         // AudioRouter na własnym wątku MTA (AD-14, AD-15): wycisza drzewo procesów od `rootPid` z komendy.
         var audioRouter = new Win32AudioRouterPort(log, loop.Post, Paths.AudioMuteJournal);

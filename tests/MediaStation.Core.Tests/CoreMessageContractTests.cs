@@ -148,6 +148,7 @@ public class CoreMessageContractTests
     [Theory]
     [InlineData(OskCloseKey.Back, "back")]
     [InlineData(OskCloseKey.Done, "done")]
+    [InlineData(OskCloseKey.TargetLost, "targetLost")]
     public void Osk_close_requested_event_envelope_round_trips_with_key_in_camel_case(OskCloseKey key, string name)
     {
         var requested = new OskCloseRequested(5, key);
@@ -202,7 +203,7 @@ public class CoreMessageContractTests
         var closed = Schema("osk-close-requested.schema.json");
         Assert.Equal("OskCloseRequested", closed["title"]!.GetValue<string>());
         Assert.Equal(["showId", "key"], Strings(closed["required"]));
-        AssertNamedEnum(closed["properties"]!["key"], "OskCloseKey", ["back", "done"]);
+        AssertNamedEnum(closed["properties"]!["key"], "OskCloseKey", ["back", "done", "targetLost"]);
     }
 
     [Fact]

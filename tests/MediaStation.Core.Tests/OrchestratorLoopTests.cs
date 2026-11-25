@@ -1517,6 +1517,12 @@ public class OrchestratorLoopTests
         Assert.Equal(OskReasons.TextFocusLost, lost["reason"]);
         Assert.False(lost.ContainsKey("action"));
 
+        // Ticket 11.7 (DW-250): the port gave up on the window of a foreground target; a reason, no Action behind it.
+        var targetLost = CloseWith(show => new OskCloseRequested(show, OskCloseKey.TargetLost), InputMode.App);
+        Assert.Equal("targetLost", targetLost["reason"]);
+        Assert.Equal(OskReasons.TargetLost, targetLost["reason"]);
+        Assert.False(targetLost.ContainsKey("action"));
+
         var home = CloseWith(_ => new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 2), InputMode.Shell);
         Assert.Equal(OskReasons.Exit, home["reason"]);
         Assert.Equal("home", home["action"]);

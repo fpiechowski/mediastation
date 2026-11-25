@@ -60,11 +60,21 @@ public sealed record HideOsk(long CmdId, long ShowId) : Command(CmdId);
 /// </summary>
 public sealed record SendOskAction(long CmdId, long ShowId, Action Action) : Command(CmdId);
 
-/// <summary>How the panel asked to close (AD-9): Back without a variants row, or the "done" key.</summary>
+/// <summary>
+/// How the keyboard asked to close (AD-9): Back without a variants row, the "done" key, or the port's own request when a <c>foreground</c> target lost its
+/// window (<see cref="TargetLost"/>, DW-250). Appended at the end: the JSON names are part of the contract.
+/// </summary>
 public enum OskCloseKey
 {
     Back,
     Done,
+
+    /// <summary>
+    /// The port refused a character or a deletion because the window of a <c>foreground(hwnd)</c> target changed its owner or is no longer the
+    /// <c>GA_ROOT</c> of the foreground window (AD-9, "Cel <c>foreground</c> po zmianie okna"). Never sent by the panel: only by <c>WindowOskPort</c>,
+    /// once per show.
+    /// </summary>
+    TargetLost,
 }
 
 /// <summary>

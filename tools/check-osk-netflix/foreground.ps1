@@ -150,6 +150,23 @@ function Get-FgFixtureWalk {
 
 function Get-FgOskOpen { return (Get-FgCount -Msg 'oskOpened') -gt (Get-FgCount -Msg 'oskClosed') }
 
+function Get-FgDropCount {
+    # `oskTextDropped` entries of the run with one reason (ticket 11.7, DW-250: the port refuses a character over a foreign window as `targetNotForeground`).
+    param([string]$Reason)
+    return @(Get-RunEntries -ProcessId $fgApp.Id -Msg 'oskTextDropped' | Where-Object { $_.data.reason -ceq $Reason }).Count
+}
+
+function Get-FgTargetLostClosed {
+    # `oskClosed` entries with `reason=targetLost`: the keyboard the port closed because the window of its target is no longer in front (ticket 11.7).
+    return @(Get-RunEntries -ProcessId $fgApp.Id -Msg 'oskClosed' | Where-Object { $_.data.reason -ceq 'targetLost' })
+}
+
+function Get-FgActionCount {
+    # How many of the given `oskClosed` entries carry an `action` field: a close that no Action caused has none.
+    param($Entries)
+    return @(@($Entries) | Where-Object { $null -ne $_.data.PSObject.Properties['action'] }).Count
+}
+
 function Get-FgDocument {
     # The document of the check, read with WM_GETTEXT; '' when another tab is active, so a document of a person is never read.
     if (-not $native::IsWindow($fgWindow)) { return '' }
@@ -256,6 +273,11 @@ function Close-FgOsk {
     Send-Key -Vk $fgVks['keyboard']
     if (-not (Wait-For -Seconds 5 -Condition { (Get-FgCount -Msg 'oskClosed') -gt $closedBefore })) { Problem "${Step}: no oskClosed within 5 s of the keyboard key"; return $false }
     return $true
+}
+
+function Get-FgExtraWindows {
+    # The top-level windows of Notepad besides the document window and the popup hosts of the packaged app: a dialog (Save as) that is still open.
+    return @(@($fgWin::TopLevelOf([uint32]$notepadPid)) | Where-Object { $_ -ne $fgWindow.ToInt64() -and -not (Test-PopupHostClass -ClassName $fgWin::ClassOf([IntPtr]$_)) })
 }
 
 function Get-FgForeignLength {
@@ -513,8 +535,9 @@ function Invoke-ForegroundScenario {
         if (-not (Get-FgOskOpen)) { Problem 'F3p: the keyboard closed while the phrase was typed' }
         Save-Evidence -Stage 'f3p-typed' -Window $fgWindow
 
-        # --- F4. A foreign window on top, a click on a key of the panel: nothing is typed anywhere. ---
-        Enter-Step -Id 'F4' -Title 'A foreign window on top, a mouse click on a key: foregroundMismatch, zero characters'
+        # --- F4. A foreign window on top, a click on a key of the panel: nothing is typed anywhere, the keyboard closes with targetLost (ticket 11.7). ---
+        Enter-Step -Id 'F4' -Title 'A foreign window on top, a mouse click on a key: oskTextDropped targetNotForeground, oskClosed targetLost, zero characters'
+        $script:FgMeasuredDrops = 0
         [System.IO.File]::WriteAllText($foreignScript, $FgForeignScript, (New-Object System.Text.UTF8Encoding $true))
         $shellExe = (Get-Process -Id $PID).Path
         # The console of the helper process is hidden; its window is found by its own title among the windows of that process (MainWindowHandle may be the console).
@@ -537,7 +560,8 @@ function Invoke-ForegroundScenario {
         }
         else {
             Start-Sleep -Milliseconds 500
-            $mismatchBefore = @(Get-RunEntries -ProcessId $fgApp.Id -Msg 'textInsertDropped' | Where-Object { $_.data.reason -ceq 'foregroundMismatch' }).Count
+            $droppedBefore = Get-FgDropCount -Reason 'targetNotForeground'
+            $lostBefore = @(Get-FgTargetLostClosed).Count
             $sentBefore = Get-FgCount -Msg 'foregroundTextSent'
             # The cursor goes into the window of the keyboard first, then over `q` (row 1, 630 stage units left of the center; the layout is fixed in stage units).
             $rect = Get-FgOskRect
@@ -553,37 +577,47 @@ function Invoke-ForegroundScenario {
             $native::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
             Start-Sleep -Milliseconds 150
             $native::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
-            $mismatched = Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $fgApp.Id -Msg 'textInsertDropped' | Where-Object { $_.data.reason -ceq 'foregroundMismatch' }).Count -gt $mismatchBefore }
+            $dropped = Wait-For -Seconds 4 -Condition { (Get-FgDropCount -Reason 'targetNotForeground') -gt $droppedBefore }
+            $closedLost = Wait-For -Seconds 4 -Condition { @(Get-FgTargetLostClosed).Count -gt $lostBefore }
             Start-Sleep -Milliseconds 800
             $foreignLength = Get-FgForeignLength -Path $foreignOut
-            $mismatchCount = @(Get-RunEntries -ProcessId $fgApp.Id -Msg 'textInsertDropped' | Where-Object { $_.data.reason -ceq 'foregroundMismatch' }).Count - $mismatchBefore
+            $dropCount = (Get-FgDropCount -Reason 'targetNotForeground') - $droppedBefore
+            $script:FgMeasuredDrops += $dropCount
+            $lostEntries = @(Get-FgTargetLostClosed | Select-Object -Skip $lostBefore)
+            $lostWithAction = Get-FgActionCount -Entries $lostEntries
             $sentCount = (Get-FgCount -Msg 'foregroundTextSent') - $sentBefore
-            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f4-foreign'; foreignTextLength = $foreignLength; foregroundMismatch = $mismatchCount; foregroundTextSent = $sentCount; documentUnchanged = ((Get-FgDocument) -ceq $script:FgDocAfterF3p); oskOpen = (Get-FgOskOpen) })
-            Note "F4: foreign text length $foreignLength, foregroundMismatch x$mismatchCount, foregroundTextSent x$sentCount"
-            if (-not $mismatched) { Problem 'F4: no textInsertDropped foregroundMismatch within 4 s of the click on a key over the foreign window' }
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f4-foreign'; foreignTextLength = $foreignLength; oskTextDroppedTargetNotForeground = $dropCount; oskClosedTargetLost = $lostEntries.Count; oskClosedTargetLostWithAction = $lostWithAction; foregroundTextSent = $sentCount; documentUnchanged = ((Get-FgDocument) -ceq $script:FgDocAfterF3p); oskOpen = (Get-FgOskOpen) })
+            Note "F4: foreign text length $foreignLength, oskTextDropped targetNotForeground x$dropCount, oskClosed targetLost x$($lostEntries.Count) (with action: $lostWithAction), foregroundTextSent x$sentCount"
+            if (-not $dropped) { Problem 'F4: no oskTextDropped targetNotForeground within 4 s of the click on a key over the foreign window' }
+            if ($dropCount -ne 1) { Problem "F4: oskTextDropped targetNotForeground x$dropCount for one click, expected 1" }
+            if (-not $closedLost) { Problem 'F4: no oskClosed reason=targetLost within 4 s of the first refused character' }
+            if ($lostEntries.Count -ne 1) { Problem "F4: oskClosed reason=targetLost x$($lostEntries.Count), expected exactly 1" }
+            if ($lostWithAction -ne 0) { Problem "F4: oskClosed reason=targetLost carries an action field (x$lostWithAction), expected none" }
             if ($foreignLength -ne 0) { Problem "F4: the foreign window holds $foreignLength characters (or its length was not read: -1), expected 0" }
             if ($sentCount -ne 0) { Problem "F4: foregroundTextSent x$sentCount while the foreign window was on top, expected 0" }
             if ((Get-FgDocument) -cne $script:FgDocAfterF3p) { Problem 'F4: the document of Notepad changed while the foreign window was on top' }
-            if (-not (Get-FgOskOpen)) { Problem 'F4: the keyboard closed over the foreign window' }
-            Save-Evidence -Stage 'f4-foreign' -Window $foreignHandle -Extra @{ foreignTextLength = $foreignLength; foregroundMismatch = $mismatchCount }
+            if (Get-FgOskOpen) { Problem 'F4: the keyboard is still open after the first refused character, expected it closed with targetLost' }
+            Save-Evidence -Stage 'f4-foreign' -Window $foreignHandle -Extra @{ foreignTextLength = $foreignLength; oskTextDropped = $dropCount; oskClosedTargetLost = $lostEntries.Count }
         }
         if ($null -ne $foreign -and -not $foreign.HasExited) { Stop-Process -Id $foreign.Id -Force -ErrorAction SilentlyContinue }
         $foreign = $null
         Set-Front -Handle $fgWindow
         if (-not (Wait-FgForeground -Handle $fgWindow -Seconds 8)) { Stop-NotApplicable 'F4: Notepad did not come back to the foreground after the foreign window closed (foreground lock)' }
 
-        # --- F5. Another window of the same app on top (Save As), the same handle of the target: nothing typed, the keyboard stays. ---
-        Enter-Step -Id 'F5' -Title 'Another window of Notepad on top (Save As): foregroundMismatch, nothing typed'
+        # --- F5. Another window of the same app on top (Save As), the same handle of the target: nothing typed, the keyboard closes with targetLost (ticket 11.7). ---
+        Enter-Step -Id 'F5' -Title 'Another window of Notepad on top (Save As): oskTextDropped targetNotForeground, oskClosed targetLost, nothing typed'
         if (Get-FgOskOpen) { [void](Close-FgOsk -Step 'F5-close') ; Start-Sleep -Milliseconds 500 }
         $documentBefore = Get-FgDocument
         $before = @($fgWin::TopLevelOf([uint32]$notepadPid))
         Assert-FgOwnDocument
         Send-FgChord -Modifiers @([byte]0x11, [byte]0x10) -Vk ([byte]0x53)
         $dialog = [IntPtr]::Zero
+        # The popup hosts of the packaged Notepad (Microsoft.UI.Content.PopupWindowSiteBridge) are no second window: one of them can be the foreground window for a
+        # moment before the "Save as" dialog opens, and taking it for the dialog left the real dialog open for F6 (11.7, E2E attempt 1).
         $found = Wait-For -Seconds 8 -Condition {
             $fg = (Get-Foreground)
-            if ($fg.hwnd -ne $fgWindow.ToInt64() -and $fg.pid -eq $notepadPid) { $script:fgDialogHandle = [IntPtr]$fg.hwnd; return $true }
-            foreach ($candidate in @($fgWin::TopLevelOf([uint32]$notepadPid))) { if ($before -notcontains $candidate -and $candidate -ne $fgWindow.ToInt64()) { $script:fgDialogHandle = [IntPtr]$candidate; return $true } }
+            if ($fg.hwnd -ne $fgWindow.ToInt64() -and $fg.pid -eq $notepadPid -and -not (Test-PopupHostClass -ClassName $fgWin::ClassOf([IntPtr]$fg.hwnd))) { $script:fgDialogHandle = [IntPtr]$fg.hwnd; return $true }
+            foreach ($candidate in @($fgWin::TopLevelOf([uint32]$notepadPid))) { if ($before -notcontains $candidate -and $candidate -ne $fgWindow.ToInt64() -and -not (Test-PopupHostClass -ClassName $fgWin::ClassOf([IntPtr]$candidate))) { $script:fgDialogHandle = [IntPtr]$candidate; return $true } }
             return $false
         }
         if (-not $found) {
@@ -621,31 +655,47 @@ function Invoke-ForegroundScenario {
             }
             else {
                 $dialogEditsBefore = $fgWin::ReadAllEdits($dialog)
-                $mismatchBefore = @(Get-RunEntries -ProcessId $fgApp.Id -Msg 'textInsertDropped' | Where-Object { $_.data.reason -ceq 'foregroundMismatch' }).Count
+                $droppedBefore = Get-FgDropCount -Reason 'targetNotForeground'
+                $lostBefore = @(Get-FgTargetLostClosed).Count
                 $sentBefore = Get-FgCount -Msg 'foregroundTextSent'
                 # OK on `q`, where the focus of a fresh show stands, from the D-pad.
                 [void](Press-FgKey -Key 'ok' -Step 'F5-ok')
-                $mismatched = Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $fgApp.Id -Msg 'textInsertDropped' | Where-Object { $_.data.reason -ceq 'foregroundMismatch' }).Count -gt $mismatchBefore }
+                $dropped = Wait-For -Seconds 4 -Condition { (Get-FgDropCount -Reason 'targetNotForeground') -gt $droppedBefore }
+                $closedLost = Wait-For -Seconds 4 -Condition { @(Get-FgTargetLostClosed).Count -gt $lostBefore }
                 Start-Sleep -Milliseconds 800
                 $dialogEditsAfter = $fgWin::ReadAllEdits($dialog)
-                $mismatchCount = @(Get-RunEntries -ProcessId $fgApp.Id -Msg 'textInsertDropped' | Where-Object { $_.data.reason -ceq 'foregroundMismatch' }).Count - $mismatchBefore
+                $dropCount = (Get-FgDropCount -Reason 'targetNotForeground') - $droppedBefore
+                $script:FgMeasuredDrops += $dropCount
+                $lostEntries = @(Get-FgTargetLostClosed | Select-Object -Skip $lostBefore)
+                $lostWithAction = Get-FgActionCount -Entries $lostEntries
                 $sentCount = (Get-FgCount -Msg 'foregroundTextSent') - $sentBefore
                 $dialogUnchanged = ($dialogEditsAfter -ceq $dialogEditsBefore)
                 $documentUnchanged = ((Get-FgDocument) -ceq $documentBefore)
-                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f5-dialog'; foregroundMismatch = $mismatchCount; foregroundTextSent = $sentCount; dialogFieldsUnchanged = $dialogUnchanged; documentUnchanged = $documentUnchanged; oskOpen = (Get-FgOskOpen); dialogClass = $fgWin::ClassOf($dialog) })
-                Note "F5: foregroundMismatch x$mismatchCount, foregroundTextSent x$sentCount, dialog fields unchanged $dialogUnchanged, document unchanged $documentUnchanged"
-                if (-not $mismatched) { Problem 'F5: no textInsertDropped foregroundMismatch within 4 s of OK over the second window of Notepad' }
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f5-dialog'; oskTextDroppedTargetNotForeground = $dropCount; oskClosedTargetLost = $lostEntries.Count; oskClosedTargetLostWithAction = $lostWithAction; foregroundTextSent = $sentCount; dialogFieldsUnchanged = $dialogUnchanged; documentUnchanged = $documentUnchanged; oskOpen = (Get-FgOskOpen); dialogClass = $fgWin::ClassOf($dialog) })
+                Note "F5: oskTextDropped targetNotForeground x$dropCount, oskClosed targetLost x$($lostEntries.Count) (with action: $lostWithAction), foregroundTextSent x$sentCount, dialog fields unchanged $dialogUnchanged, document unchanged $documentUnchanged"
+                if (-not $dropped) { Problem 'F5: no oskTextDropped targetNotForeground within 4 s of OK over the second window of Notepad' }
+                if ($dropCount -ne 1) { Problem "F5: oskTextDropped targetNotForeground x$dropCount for one OK, expected 1" }
+                if (-not $closedLost) { Problem 'F5: no oskClosed reason=targetLost within 4 s of the first refused character' }
+                if ($lostEntries.Count -ne 1) { Problem "F5: oskClosed reason=targetLost x$($lostEntries.Count), expected exactly 1" }
+                if ($lostWithAction -ne 0) { Problem "F5: oskClosed reason=targetLost carries an action field (x$lostWithAction), expected none" }
                 if ($sentCount -ne 0) { Problem "F5: foregroundTextSent x$sentCount while the second window was on top, expected 0" }
                 if (-not $dialogUnchanged) { Problem 'F5: the text fields of the second window changed' }
                 if (-not $documentUnchanged) { Problem 'F5: the document of Notepad changed' }
-                if (-not (Get-FgOskOpen)) { Problem 'F5: the keyboard closed on the dropped character' }
-                Save-Evidence -Stage 'f5-dialog' -Window $dialog -Extra @{ foregroundMismatch = $mismatchCount }
-                [void](Close-FgOsk -Step 'F5-close')
+                if (Get-FgOskOpen) { Problem 'F5: the keyboard is still open after the refused character, expected it closed with targetLost' }
+                Save-Evidence -Stage 'f5-dialog' -Window $dialog -Extra @{ oskTextDropped = $dropCount; oskClosedTargetLost = $lostEntries.Count }
+                # Closed by the port already; the key of the keyboard closes it only when it is still open (that run has a problem already).
+                if (Get-FgOskOpen) { [void](Close-FgOsk -Step 'F5-close') }
                 Start-Sleep -Milliseconds 400
             }
             if ($native::IsWindow($dialog)) {
                 [void]$fgWin::PostMessageW($dialog, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
                 [void](Wait-For -Seconds 5 -Condition { -not $native::IsWindow($dialog) })
+            }
+            # No window of Notepad but the document may stay: a dialog left open takes the Ctrl+S of F6 (the file is then not saved).
+            $extraLeft = Wait-For -Seconds 5 -Condition { @(Get-FgExtraWindows).Count -eq 0 }
+            if (-not $extraLeft) {
+                foreach ($extra in @(Get-FgExtraWindows)) { [void]$fgWin::PostMessageW([IntPtr]$extra, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+                if (-not (Wait-For -Seconds 5 -Condition { @(Get-FgExtraWindows).Count -eq 0 })) { Problem 'F5: a window of Notepad other than the document is still open after the second window was closed, so Ctrl+S of F6 would reach it' }
             }
             Set-Front -Handle $fgWindow
             if (-not (Wait-FgForeground -Handle $fgWindow -Seconds 8)) { Stop-NotApplicable 'F5: Notepad did not come back to the foreground after the second window closed (foreground lock)' }
@@ -681,7 +731,7 @@ function Invoke-ForegroundScenario {
         if (-not $notepadGone) { Problem 'F6: a Notepad process is left after Zamknij' }
 
         # --- The whole run: no leaks, no activation, no timeout of the queue, no target change on a live window. ---
-        Enter-Step -Id 'end' -Title 'the log and the evidence hold no text; no activation, no queue timeout, no targetChanged'
+        Enter-Step -Id 'end' -Title 'the log and the evidence hold no text; no activation, no queue timeout, no targetChanged, oskTextDropped only as measured in F4 and F5'
         $logText = (@(Get-RunEntries -ProcessId $fgApp.Id -Raw) -join "`n")
         $evidenceText = ''
         foreach ($file in @(Get-ChildItem -LiteralPath $evidenceDir -File -Filter '*.jsonl' -ErrorAction SilentlyContinue)) { $evidenceText += [System.IO.File]::ReadAllText($file.FullName) }
@@ -701,12 +751,14 @@ function Invoke-ForegroundScenario {
         $queueTimeouts = Get-FgCount -Msg 'inputInjectionShutdownTimedOut'
         $textDropped = @(Get-RunEntries -ProcessId $fgApp.Id -Msg 'oskTextDropped')
         $changed = @($textDropped | Where-Object { $_.data.reason -ceq 'targetChanged' }).Count
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'end-counts'; oskWindowActivated = $activated; inputInjectionShutdownTimedOut = $queueTimeouts; oskTextDropped = $textDropped.Count; targetChanged = $changed })
-        Note "end: oskWindowActivated x$activated, inputInjectionShutdownTimedOut x$queueTimeouts, oskTextDropped x$($textDropped.Count) (targetChanged x$changed)"
+        $notForeground = @($textDropped | Where-Object { $_.data.reason -ceq 'targetNotForeground' }).Count
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'end-counts'; oskWindowActivated = $activated; inputInjectionShutdownTimedOut = $queueTimeouts; oskTextDropped = $textDropped.Count; targetNotForeground = $notForeground; measuredInF4F5 = $script:FgMeasuredDrops; targetChanged = $changed })
+        Note "end: oskWindowActivated x$activated, inputInjectionShutdownTimedOut x$queueTimeouts, oskTextDropped x$($textDropped.Count) (targetNotForeground x$notForeground, measured in F4 and F5: $script:FgMeasuredDrops; targetChanged x$changed)"
         if ($activated -ne 0) { Problem "oskWindowActivated x$activated over the run, expected 0" }
         if ($queueTimeouts -ne 0) { Problem "inputInjectionShutdownTimedOut x$queueTimeouts over the run, expected 0" }
-        if ($textDropped.Count -ne 0) { Problem "oskTextDropped x$($textDropped.Count) over the run, expected 0 (targetChanged x${changed}: a live window keeps its owner, that branch is covered by unit tests)" }
-        foreach ($entry in @(Get-RunEntries -ProcessId $fgApp.Id | Where-Object { $_.level -in @('warn', 'error') -and $_.msg -ne 'appIconMissing' -and -not ($_.msg -ceq 'textInsertDropped' -and $_.data.reason -ceq 'foregroundMismatch') })) {
+        if ($textDropped.Count -ne $notForeground) { Problem "oskTextDropped x$($textDropped.Count) over the run, of which only targetNotForeground (x$notForeground) is expected (targetChanged x${changed}: a live window keeps its owner, that branch is covered by unit tests)" }
+        if ($notForeground -ne $script:FgMeasuredDrops) { Problem "oskTextDropped targetNotForeground x$notForeground over the run, expected x$($script:FgMeasuredDrops) (the refusals measured in F4 and F5; F3, F3v and F3p type over the window itself)" }
+        foreach ($entry in @(Get-RunEntries -ProcessId $fgApp.Id | Where-Object { $_.level -in @('warn', 'error') -and $_.msg -ne 'appIconMissing' -and -not ($_.msg -ceq 'textInsertDropped' -and $_.data.reason -ceq 'foregroundMismatch') -and -not ($_.msg -ceq 'oskTextDropped' -and $_.data.reason -ceq 'targetNotForeground') })) {
             Problem ("unexpected log {0}: {1} {2}" -f $entry.level, $entry.msg, ($entry.data | ConvertTo-Json -Compress -Depth 4))
         }
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = @($stepsNotApplicable); problems = @($problems) })
@@ -755,7 +807,7 @@ function Invoke-ForegroundScenario {
         Write-Host 'VERDICT PASS: the keyboard typed a marker, a Polish variant and a deletion into the own document of Notepad through one SendInput queue, and Zamknij closed Notepad; the steps listed above as not applicable were not measured.' -ForegroundColor Green
     }
     else {
-        Write-Host 'VERDICT PASS: the keyboard typed a marker, a Polish variant and a deletion into the own document of Notepad through one SendInput queue, a click over a foreign window and OK over another window of Notepad typed nothing (foregroundMismatch), and Zamknij closed Notepad.' -ForegroundColor Green
+        Write-Host 'VERDICT PASS: the keyboard typed a marker, a Polish variant and a deletion into the own document of Notepad through one SendInput queue, a click over a foreign window and OK over another window of Notepad typed nothing and closed the keyboard with targetLost, and Zamknij closed Notepad.' -ForegroundColor Green
     }
 
     return 0
