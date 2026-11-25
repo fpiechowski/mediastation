@@ -3,7 +3,7 @@ title: 'Zamknij kończy prawdziwego klienta Moonlight przez quit bez czekania na
 type: 'bugfix'
 ticket: '13'
 created: '2026-11-25'
-status: 'built'
+status: done
 baseline_revision: '6417eb53bb948134e42211409e03363706eb5663'
 route: 'full'
 route_source: 'pinned'
