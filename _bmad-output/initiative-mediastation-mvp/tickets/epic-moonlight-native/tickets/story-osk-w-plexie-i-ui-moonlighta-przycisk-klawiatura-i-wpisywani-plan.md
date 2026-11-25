@@ -173,3 +173,26 @@ Status: built. Route `full` (pinned), review `thorough` (pinned), cztery soczewk
 - Weryfikacja na UM760: `dotnet build MediaStation.slnx` 0 błędów, 0 ostrzeżeń; `dotnet test` całe rozwiązanie 4193 zielone, 1 pominięty (`Dw301_burst_measurement_opt_in`), 0 porażek; filtr `OrchestratorOskTests|WindowOskPortTests` 179 zielonych (w tym nowa teoria i 17 przypadków parytetu); `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1` exit 0 w Windows PowerShell 5.1 i `pwsh`; parse (`Parser.ParseFile`) `moonlight-ui.ps1`, `check-osk-netflix.ps1`, `foreground.ps1` = 0 błędów w obu powłokach; `check-osk-netflix.ps1 -Target web -App moonlight` exit 2 z komunikatem o `-App`; `git diff c8992a5 --stat -- src/ web/` puste. Aplikacja i kontrole na żywo nie biegły (etap E2E).
 - Follow-up review recommended: `false` (żadna łatka nie była high; medium z jednej przyczyny, objęte testami i ponownie zweryfikowane).
 - Ryzyka resztkowe dla E2E: (1) M2 zakłada, że Ctrl+N otwiera dialog z pustym polem po jednej strzałce w górę z M2a; (2) odcisk listy hostów może zareagować na hosty wykryte przez mDNS (maybe-false); (3) F5 not applicable tylko z powodem systemowym, jak w 10.9; (4) skan wycieku `ę`/`ó` zakłada brak polskich liter w logu aplikacji (jak skan `ą` z 10.9); (5) Plex nie jest zainstalowany: jego część zostaje w odbiorze epiki (Done when 5).
+
+## E2E checks
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: 95397c4bb8052c633465162957e1c481edce4279. Data: 2026-11-25. Drzewo czyste, żaden proces MediaStation/Moonlight/Notepad nie działał. `git diff c8992a5 --stat -- src/ web/` puste.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Publikacja aplikacji z HEAD | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass (exit 0) | `src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\` |
+| F1-F6 z F3p (Notatnik) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground` | fail (exit 1 po 0,7 s, nic nie uruchomiono) | wyjście niżej |
+| M1-M7 (UI Moonlighta) | `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground -App moonlight` | fail (ten sam błąd przed startem) | wyjście niżej |
+| `ForegroundTextSinkNotepadTests` x3 | nie uruchomiono (E2E zatrzymane na porażce kontroli) | could-not-run | - |
+
+### Fail: `check-osk-netflix.ps1` nie startuje w żadnym trybie
+- Oczekiwane: F1-F6/F3p oraz M1-M7 biegną, `VERDICT PASS`, exit 0.
+- Zaobserwowane (Windows PowerShell 5.1 i pwsh), linia 266:
+  `The variable cannot be validated because the value  is not a valid value for the App variable.`
+  `At ...\tools\check-osk-netflix.ps1:266 char:1 / $script:app = $null / ValidateSetFailure`
+- Przyczyna (domysł, bardzo prawdopodobny): nowy parametr `[ValidateSet('notepad','moonlight')][string]$App` (linia 177) zderza się z istniejącymi zmiennymi `$script:app = $null` i `$app = $null` (linie 266-267; obiekt procesu aplikacji, używany dalej jako `$app.Id`, `-App $app`): nazwy zmiennych w PowerShellu nie rozróżniają wielkości liter, więc przypisanie `$null` do zmiennej z ValidateSet pada. Poprawka dla Dev #2: inna nazwa parametru (np. `-Scenario`) albo zmiana nazwy zmiennej procesu w pliku i w `foreground.ps1`/`moonlight-ui.ps1`; potem powtórzyć obie kontrole. `check-run-entries.ps1` tego nie wykrywa (nie wykonuje skryptu), a parse AST też nie.
+- Nie wykonano żadnej akcji na żywo: Notatnik, klient Moonlight i `apps.json` nietknięte, lista hostów bez zmian.
+
+Nie wystąpiło na żywo (jawnie): F1-F6, F3p, M1-M7, pomiar nakładki nad pełnym ekranem, liczniki `foregroundTextSent`, adres w polu, asercje logu (kontrola nie wystartowała); Plex (niezainstalowany; Done when 5); gałąź `none` (testy jednostkowe).
+
+E2E verdict: fail
