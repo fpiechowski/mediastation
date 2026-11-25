@@ -167,6 +167,38 @@ public class OrchestratorOskTests
         AssertRouting(result.Commands[1], InputMode.Osk, AppType.Moonlight, PointerPolicy.Allowed);
     }
 
+    /// <summary>Ticket 10.10: the whole round trip of the Keyboard button over an app started from a tile, as the `verify` of the ticket reads it.</summary>
+    [Theory]
+    [InlineData(Plex, AppType.Native, 0x3C4D)]
+    [InlineData(Moonlight, AppType.Moonlight, 0x4D5E)]
+    public void Keyboard_opens_and_closes_the_keyboard_over_a_native_or_moonlight_window_and_nothing_follows_the_hide(string appId, AppType appType, long hwnd)
+    {
+        var (orchestrator, _) = appType == AppType.Moonlight ? StartedWith(WebAndMoonlight()) : Started();
+        Foreground(orchestrator, appId, hwnd);
+
+        var opened = orchestrator.Handle(Act(ActionKind.Keyboard));
+
+        var show = Assert.IsType<ShowOsk>(opened.Commands[0]);
+        Assert.Equal(OskTarget.Foreground(hwnd), show.Target);
+        AssertRouting(opened.Commands[1], InputMode.Osk, appType, PointerPolicy.Allowed);
+        Assert.Equal(new OskTrace(OskTraceKind.Opened, show.ShowId, appId, OskReasons.Keyboard) { Field = true }, opened.Osk);
+
+        var closed = orchestrator.Handle(Act(ActionKind.Keyboard));
+
+        var hide = Assert.IsType<HideOsk>(closed.Commands[0]);
+        Assert.Equal(show.ShowId, hide.ShowId);
+        AssertRouting(closed.Commands[1], InputMode.App, appType, PointerPolicy.Allowed);
+        Assert.Equal(2, closed.Commands.Count);
+        Assert.Equal(OskTraceKind.Closed, closed.Osk!.Kind);
+
+        foreach (var kind in new[] { ActionKind.Ok, ActionKind.Down })
+        {
+            var after = orchestrator.Handle(Act(kind));
+            Assert.DoesNotContain(after.Commands, command => command is SendOskAction);
+            Assert.Null(after.Osk);
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     public void Keyboard_over_native_app_without_a_known_window_shows_the_keyboard_without_a_target(long hwnd)

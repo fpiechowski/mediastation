@@ -409,7 +409,7 @@ internal sealed class PointerInput
     }
 
     /// <summary>The <c>GetCursorPos</c> seam in physical pixels (per-monitor v2 context); <c>null</c> when it fails. It never throws.</summary>
-    private static ScreenPoint? ReadCursor()
+    internal static ScreenPoint? ReadCursor()
     {
         try
         {

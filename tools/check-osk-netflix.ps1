@@ -7,6 +7,7 @@
     outside the window (the clip lifted by the check) is swallowed, and none of it activates the window; step 4b a word with a digit, a space and a Polish
     letter through the "123" layer, "Usun", "Spacja" and long OK, M6 Home at least 3 times closes it and OK on the field opens it again. Live, on this
     machine, on a copy of the Netflix profile.
+    -Target foreground (tickets 10.9, 10.10) types over a `native` tile instead: Notepad by default, the UI of the Moonlight client with -ForegroundApp moonlight.
 
 .DESCRIPTION
     Windows PowerShell, no elevation. Same set-up as tools/check-netflix-dpad.ps1: the published app is copied to %TEMP% and runs a throwaway web tile
@@ -125,6 +126,12 @@
 
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\osk-netflix-evidence-<ts>`; the screenshots show the field, so they stay outside the repo.
 
+    -Target foreground -ForegroundApp moonlight (ticket 10.10, AD-9, DW-248, DW-250) runs the same keyboard over the UI of the real Moonlight client (no stream, no pairing,
+    the host list unchanged) from a `native` tile: tools/check-osk-netflix/moonlight-ui.ps1, steps M1 to M7. The address of an unreachable host (192.0.2.10, RFC 5737)
+    goes into the "Add computer" dialog (Ctrl+N) by the D-pad, then a Polish letter and "Usun"; the overlay is measured over the full-screen client window.
+    The dialog is cancelled and the host list is compared before and after (a changed list is restored from a copy and fails the run). The address and the
+    letter are never printed or written to the evidence, only lengths and booleans.
+
     -Target foreground (ticket 10.9, AD-9, DW-247, DW-250, DW-251, DW-221) is another scenario of the same script: the keyboard over a `native` tile whose exe is
     Notepad, on its own empty temporary file (tools/check-osk-netflix/foreground.ps1, dot-sourced before the web preflight, so no Edge, profile or Netflix account is
     touched). The check stops with exit 2 when Notepad already runs (its tabs are a person's) or `foreground.lock` is held.
@@ -132,6 +139,9 @@
       F2. The Keyboard key: `oskOpened` with `field` true and `oskPanelShown` `targetKind` foreground; the foreground stays.
       F3. The D-pad types a marker of 4 letters, a Polish variant (long OK) and "Usun": the document of Notepad (read with WM_GETTEXT) holds exactly the marker, one
           `foregroundTextSent` per call, no `textInsertDropped`.
+      F3p. (ticket 10.10, DW-248) F2 closes the keyboard and opens it again (a fresh panel), the D-pad types the phrase of the fixture walk `fg-phrase-walk` (a
+          space, "pamietniki", a space, "wampirow", with the Polish letters, small letters only): the document holds the marker and the phrase, `foregroundTextSent`
+          grows by the number of characters (20), no `textInsertDropped`; the phrase is nowhere in the log or the evidence.
       F4. A foreign window of the check (a WinForms window with a text box that writes only the length of its text to a file) on top, a mouse click on a key of the
           panel: at least one `textInsertDropped` `foregroundMismatch`, the foreign window holds 0 characters, the document is unchanged.
       F5. "Save as" of Notepad on top (another window of the same process, the same handle of the target), the keyboard opened over it, OK: `foregroundMismatch`,
@@ -151,6 +161,9 @@
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight
 #>
 param(
     [string]$MediaStation = '',
@@ -160,10 +173,17 @@ param(
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
     [ValidateRange(3, 10)][int]$HomeRounds = 3,
     [string]$EvidenceDir = '',
-    [ValidateSet('web', 'foreground')][string]$Target = 'web'
+    [ValidateSet('web', 'foreground')][string]$Target = 'web',
+    [ValidateSet('notepad', 'moonlight')][string]$ForegroundApp = 'notepad'
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Ticket 10.10: -ForegroundApp picks the window of the foreground scenario; the web scenario has no such choice, so nothing is started for it.
+if ($ForegroundApp -ne 'notepad' -and $Target -ne 'foreground') {
+    Write-Host 'VERDICT not applicable: -ForegroundApp applies to -Target foreground only'
+    exit 2
+}
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
@@ -289,6 +309,10 @@ Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evi
 # -Target foreground (ticket 10.9): the keyboard over a `native` tile with Notepad, before any web preflight, so no Edge, profile or Netflix account is touched.
 if ($Target -eq 'foreground') {
     . (Join-Path $PSScriptRoot 'check-osk-netflix\foreground.ps1')
+    if ($ForegroundApp -eq 'moonlight') {
+        . (Join-Path $PSScriptRoot 'check-osk-netflix\moonlight-ui.ps1')
+        exit (Invoke-MoonlightUiScenario)
+    }
     exit (Invoke-ForegroundScenario)
 }
 

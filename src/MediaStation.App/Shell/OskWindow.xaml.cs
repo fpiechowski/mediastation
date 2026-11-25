@@ -9,7 +9,9 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using MediaStation.App.Platform.Input;
 using MediaStation.App.Platform.Window;
+using MediaStation.Core.Input;
 using MediaStation.Core.Logging;
 
 namespace MediaStation.App.Shell;
@@ -167,8 +169,20 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     }
 
     /// <summary>
+    /// The position of the mouse on the screen in physical pixels, as the system holds it (<c>GetCursorPos</c>); <c>null</c> when it cannot be read. A seam of the
+    /// harness tests, which cannot move the real mouse.
+    /// </summary>
+    internal Func<ScreenPoint?> ReadMouse { get; set; } = PointerInput.ReadCursor;
+
+    /// <summary>
     /// Hands a mouse message to the panel: the position on the screen in pixels (only compared with the previous one) and the key under the cursor. The hit test
     /// goes through the visual tree, where the hidden layer and a closed variants row are not, so it only ever finds a key that is drawn.
+    /// <para>
+    /// The position is the one the system holds for the mouse, not the one derived from the message (ticket 10.10). When the window changes its height under a
+    /// still mouse (the variants row opens or closes), WPF raises a move whose derived position differs from the previous one, and the panel took it for a move of
+    /// the mouse and put the focus on the key under it. Measured on UM760 (2026-11-25): with the mouse left over <c>q</c>, OK on a variant of c l o s z left the focus
+    /// on <c>q</c> instead of on the key the row came from; with the position read from the system it came back to the base key for all eight letters.
+    /// </para>
     /// </summary>
     private void RaisePointer(OskPointerKind kind, MouseEventArgs e)
     {
@@ -180,7 +194,8 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
 
         var inWindow = e.GetPosition(this);
         var onScreen = PointToScreen(inWindow);
-        handler(new OskPointerEvent(kind, (int)Math.Round(onScreen.X), (int)Math.Round(onScreen.Y), KeyAt(inWindow)));
+        var at = ReadMouse() ?? new ScreenPoint((int)Math.Round(onScreen.X), (int)Math.Round(onScreen.Y));
+        handler(new OskPointerEvent(kind, at.X, at.Y, KeyAt(inWindow)));
     }
 
     /// <summary>The key drawn under <paramref name="inWindow"/> (window coordinates), or <c>null</c> over a gap, the padding or the separator; internal for the harness tests.</summary>
