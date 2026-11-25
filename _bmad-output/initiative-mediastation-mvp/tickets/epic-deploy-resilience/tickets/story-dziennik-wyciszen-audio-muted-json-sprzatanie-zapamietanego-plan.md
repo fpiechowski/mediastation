@@ -3,7 +3,7 @@ title: 'Dziennik wyciszeń audio-muted.json: sprzątanie zapamiętanego wyciszen
 type: 'feature'
 ticket: 3
 created: '2026-11-25'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '1e6dc17a9b35605811c49cde13ed280d7a29281d'
 route: 'full'
 route_source: 'pinned'
@@ -12,7 +12,7 @@ review: 'thorough'
 review_source: 'pinned'
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: [oversized]
@@ -114,7 +114,7 @@ deferred:
 - Given czyste drzewo na bieżącej maszynie, when `dotnet test MediaStation.slnx`, then 0 błędów, a wśród zielonych są testy z Tasks: dziennik atomowy, trzy pola, zapis przy zmianie i nie przy skanie, gałęzie sprzątania a, b i c, sesja obca, okno adopcji, ostatnia szansa w budżecie przy wiszącym odciszeniu, `DebugCrash.Parse`.
 - Given `check-audio-tiles.ps1 -SelfTest` w Windows PowerShell 5.1 i pwsh 7, when biegnie bez aplikacji, then każdy przypadek PASS i exit 0, w tym: drzewo bez sesji daje wiersz `info: close not applicable for <tree>: no session`, wyciszona sesja po zamknięciu daje problem, a mutacje oceny przebiegów K, D i T z Design Notes (po jednej) dają problem. `check-checks-module.ps1` i `check-run-entries.ps1` kończą się 0 w obu edycjach.
 - Given brak działającej MediaStation i wolny mutex, when `check-audio-tiles.ps1 -CrashRecovery` biegnie na żywo, then `VERDICT PASS` (exit 0) z asercjami przebiegów K, D i T z Design Notes, a po biegu hash `config\` użytkownika jest ten sam, w logu użytkownika nie ma wpisu `start` pidów kontroli, nie ma zadania `MediaStation-Check-*`, procesu pod katalogiem kontroli ani `Programs\MediaStation`.
-- Given to samo, when `check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn` biegnie na żywo, then `VERDICT PASS` jak przed zmianą, a w `run.log` przed `CloseMainWindow` jest dla każdego drzewa sesja albo wiersz `info: close not applicable for <tree>: no session`. Config i log biegu leżą w izolowanym data roocie, a `config\` użytkownika ma ten sam hash.
+- Given to samo, when `check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn` biegnie na żywo, then werdykt jak przed zmianą: exit 2 z `VERDICT not applicable: stand-ins requested; stand-in assertions passed` (skrypt tak kończy każdy bieg ze stand-inami z założenia, zob. Plan Change Log 2026-11-25 (auto)), bez żadnego `problem`, a w `run.log` przed `CloseMainWindow` jest dla każdego drzewa sesja albo wiersz `info: close not applicable for <tree>: no session`. Config i log biegu leżą w izolowanym data roocie, a `config\` użytkownika ma ten sam hash.
 - Given działająca MediaStation spoza katalogu kontroli albo zajęty mutex, when kontrola startuje w którymkolwiek trybie, then `VERDICT could not run: <powód>` (exit 2), zanim cokolwiek zostanie zbudowane albo zatrzymane.
 
 ## Implementation Notes
@@ -134,6 +134,10 @@ Decyzje etapu dev (2026-11-25 (auto)):
 Pliki (Code Map → zmiana): `AudioMuteJournal.cs`, `AudioMuteJournalFile.cs`, `ProcessIdentity.cs`, `LastChanceUnmute.cs`, `UnmuteAllHandoff.cs` (Platform/Audio); `Win32ProcessIdentity.cs` + `NativeMethods.txt` (Platform/System); `DebugCrashSchedule.cs` (Diagnostics); `DebugCrash.cs` (Core/Diagnostics); `StaleMuteCleanupPolicy.cs`, `Orchestrator.Startup.cs`, `Orchestrator.Timers.cs`, `Orchestrator.cs` (Core/Orchestrator); `AppCommands.cs`, `MessageTypes.cs` (komenda); `AudioRouterEngine.cs`, `Win32AudioRouterPort.cs`, `DataPaths.cs`, `CompositionRoot.cs`; `tools/check-audio-tiles.ps1`; testy w `tests/MediaStation.Core.Tests` (dziennik, silnik, polityka, okno adopcji, `DebugCrash`, ostatnia szansa, uchwyt, kontrakty, źródło `CompositionRoot`) i `tests/MediaStation.App.Tests`.
 
 ## Plan Change Log
+
+### 2026-11-25 (auto), dev #2 po E2E z werdyktem fail (ran on UM760: MEDIASTATION, F7BSI, EliteMini Series)
+- Czwarte AC i punkt E2E o stand-inach nie mówią już „VERDICT PASS”: `check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn` kończy się z założenia exit 2 i `VERDICT not applicable: stand-ins requested; stand-in assertions passed` (to samo, co przed zmianą ticketu: stand-in nie dowodzi prawdziwego Netfliksa i Moonlighta). „Pass” tego biegu to ten tekst z exit 2 i zero `problem`. Zmiana dotyczy tylko wording; kontrakt intencji bez zmian.
+- Przyczyna werdyktu fail E2E #1: tony przebiegów K, D i T były kopią samego `audio-probe.exe` (apphost) w `tones\`, bez `audio-probe.dll`, `.runtimeconfig.json` i `.deps.json`, więc `spawn-tone` nie startował. Poprawka: `Copy-ProbeCompanions` kopiuje do `tones\` resztę plików buildu sondy (bez własnego exe i `.pdb`), a self-test ma trzy przypadki tego kopiowania.
 
 ## Review Triage Log
 
@@ -171,6 +175,19 @@ Pliki (Code Map → zmiana): `AudioMuteJournal.cs`, `AudioMuteJournalFile.cs`, `
   - `[false]` `[reject]` w diffie brak wiersza self-testu „wyciszona sesja po zamknięciu → problem” — wiersz istnieje bez zmian w pliku (`close fail: a muted session`), więc nie leży w diffie.
   - `[low]` `[reject]` testy jednostkowe ćwiczą szwy czyste, a powierzchnia z intencji (handlery, wątek, mikser) tylko przebiegi na żywo — przebiegi K, D i T to etap E2E planu; wiersze o porcie i handlerach wyżej.
   - `[false]` `[reject]` powierzchnia ponad intencję (komenda, timer `-1`, przepisanie skryptu, `-MediaStation`) — każdy element jest w planie (Always, Design Notes „Izolacja”) i w wpisie ticketu.
+
+### 2026-11-25 — Review pass (follow-up, dev #2)
+Zakres: delta etapu dev #2 (`git diff` pliku `tools/check-audio-tiles.ps1`, 4,5 kB, trzy soczewki kodu: blind-hunter, edge-case-hunter, verification-gap; intent-alignment pominięta, bo delta nie zmienia intencji, a pierwszy przegląd objął cały diff od `baseline_revision`). Decyzja 2026-11-25 (auto): pełny diff 4477 testów i wielu plików był już przeglądany w tym planie, a ten etap zmienia tylko skrypt kontroli.
+- verdicts: 13 findings (blind 6, edge-case 7, luk 0) — high 0, medium 0, low 13, false 0, maybe-false 0; zgrupowane w 8 wierszy wg wspólnej przyczyny, w nawiasie który raport wchodzi do wiersza
+- findings:
+  - `[low]` `[patch]` filtr `Copy-ProbeCompanions` kopiuje inne `.exe` z katalogu sondy (np. `tone-N.exe`, `standin-tone.exe` z biegów bez `-CrashRecovery`), choć komentarz mówi „bez własnego exe” — filtr to teraz `Extension -notin .exe, .pdb`, a self-test ma przypadek z `tone-9.exe` (łączy blind „brittle filter”, edge „stray exe copies” i edge „claim”).
+  - `[low]` `[reject]` pliki docelowe nie są odświeżane, stary `audio-probe.dll` zostaje obok nowego apphosta — `tones\` leży w `$tmp` tego biegu (unikatowy, kasowany w `finally`), więc żaden plik nie pochodzi z wcześniejszego buildu (blind „stale companions”, „cleanup”).
+  - `[low]` `[reject]` self-test nie startuje apphosta ani nie testuje reguły „istniejące zostają” — start apphosta jest powtórzony ręcznie w tym etapie (kopia bez plików daje błąd z E2E, z plikami `sessions` zwraca JSON), a reguła „istniejące zostają” to dokumentacja kolejnych wywołań w tym samym biegu (blind „self-test”, edge „self-test never pre-seeds”).
+  - `[low]` `[reject]` podkatalogi (`runtimes\`, zasoby satelitarne) są pomijane — `audio-probe.csproj` nie ma pakietów i nie jest self-contained, więc wyjście buildu jest płaskie (potwierdzone przez soczewkę luk i listing `audio-probe.deps.json`, `.dll`, `.exe`, `.pdb`, `.runtimeconfig.json`).
+  - `[low]` `[reject]` brak sprawdzenia, czy źródło istnieje albo zawiera `audio-probe.dll` — brak dll daje dokładnie ten sam nazwany błąd `could not start the tone ... no pid in the output of spawn-tone` z `Start-Tone`, a katalog sondy powstaje w tym samym biegu przed użyciem (blind „source checks”, edge „source missing”, edge „no check in Start-Tone”).
+  - `[low]` `[reject]` wyścig `Test-Path` + `Copy-Item` przy równoległych tonach — tony startują po kolei w jednym wątku skryptu (blind „race”).
+  - `[low]` `[reject]` częściowy plik po nieudanym `Copy-Item` nie jest naprawiany (porównanie długości) — wymaga przerwanej kopii na dysku lokalnym; skrypt i tak kończy się błędem nazwanym przy starcie tonu (edge „truncated”).
+  - `[low]` `[reject]` helper nie sprawdza istnienia `$Destination` — jedyny wywołujący tworzy go linię wyżej (blind „destination checks”).
 
 ## Design Notes
 
@@ -224,7 +241,7 @@ Gałęzie, które na żywo nie zachodzą (tylko testy): pid ponownie użyty z in
 
 **E2E (fp-e2e stage):**
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1 -CrashRecovery`: `VERDICT PASS` z asercjami K, D i T (trzecie AC). Dowody to `audio-tiles.jsonl`, `run.log`, kopia logów `$tmp\data\logs` i odczyty dziennika.
-- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn`: `VERDICT PASS` i wiersze pokrycia zamknięcia (czwarte AC).
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn`: exit 2 z `VERDICT not applicable: stand-ins requested; stand-in assertions passed` (to jest „pass” tego biegu, zob. Plan Change Log) i wiersze pokrycia zamknięcia (czwarte AC).
 - Best-effort, poza werdyktem ticketu: `tools/check-audio-tiles.ps1` z prawdziwym Netflixem (kopia profilu, kafelek 9230, bez kroków poza dzisiejszymi) i po nim sprawdzenie, że w mikserze żaden `msedge.exe` nie jest wyciszony. Prawdziwy Moonlight po awarii: not applicable (brak hosta w sondach E2E 10.5), do zbiorczego odbioru na UM760.
 - `tools/check-supervise.ps1` (bez `-Netflix`): `VERDICT PASS` jako regresja ścieżki restartu z nowym AudioRouterem.
 
@@ -232,6 +249,11 @@ Gałęzie, które na żywo nie zachodzą (tylko testy): pid ponownie użyty z in
 - Po E2E w mikserze Windows nie ma wyciszonej sesji `msedge.exe` ani `Moonlight.exe`, a w `%LOCALAPPDATA%\MediaStation` nie ma `audio-muted.json` z wpisami procesów kontroli.
 
 ## Auto Run Result
+
+Etap dev #2 (`bmad-build-auto`, route `full`, przegląd `thorough` na delcie), 2026-11-25, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; komenda z AGENTS.md powtórzona na starcie etapu). Status: `built`. Po E2E #1 z werdyktem fail (HEAD 3b5b710): przyczyna to kopia samego apphosta `audio-probe.exe` w `tones\` bez `audio-probe.dll`, `.runtimeconfig.json` i `.deps.json`. Odtworzone ręcznie (kopia bez plików: `The application to execute does not exist: '...udio-probe.dll'`; z plikami: `sessions` zwraca JSON). Poprawka w `tools/check-audio-tiles.ps1`: `Copy-ProbeCompanions -Source -Destination` (czysta funkcja przed self-testem) kopiuje pliki buildu sondy poza `.exe` i `.pdb` do `tones\`, a `Start-Tone` ją woła; self-test ma cztery przypadki tej funkcji (razem 119). Ponowny odczyt logiki K, D i T względem planu (Design Notes „Przebieg -CrashRecovery”) i statyczna kontrola AST (każda wołana funkcja istnieje w skrypcie, module albo helperach dpad) nie ujawniły innych defektów; reszty nie da się sprawdzić bez przebiegu na żywo (rola E2E).
+- Decyzja (auto) 2026-11-25: słowo „VERDICT PASS” w czwartym AC i w punkcie E2E o stand-inach zastąpiono tym, co skrypt zwraca z założenia (exit 2, `VERDICT not applicable: stand-ins requested; stand-in assertions passed`, zero `problem`); zob. Plan Change Log.
+- Przegląd delty: 13 ustaleń (wszystkie low; 8 wierszy po zgrupowaniu: 1 patch obejmujący 3 zgłoszenia, 7 wierszy odrzuconych z powodem obejmujących 10 zgłoszeń). Patch: filtr bez innych `.exe` plus przypadek self-testu. `followup_review_recommended: false` (follow-up pass bez załatanego `high`). Ryzyko pozostałe jak w pierwszym przebiegu: ścieżka ostatniej szansy przez `UnmuteAllHandoff` i sprzątanie wpisu rzucającego nie miały przebiegu na żywo; powtórzy je E2E na końcowym HEAD (K, D, T), dodatkowo gałęzie nie zachodzące na żywo jak w sekcji Design Notes.
+- Weryfikacja (ran on UM760): `tools/check-audio-tiles.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1` exit 0 w Windows PowerShell 5.1 i pwsh 7; `check-supervise.ps1 -SelfTest` i `check-install.ps1 -SelfTest` exit 0 w obu edycjach (przed łatką filtra, moduł niezmieniony). `src/` i testy .NET bez zmian od dev #1 (HEAD 3b5b710: 4477 testów, 0 błędów), więc `dotnet test` i `web/` nie były powtarzane. Przebiegi na żywo nie były uruchamiane (rola E2E).
 
 Etap dev (`bmad-build-auto`, route `full`, przegląd `thorough`), 2026-11-25, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Status: `built`.
 

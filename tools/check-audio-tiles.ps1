@@ -433,6 +433,17 @@ function Get-LastChanceProblems {
     return $problems
 }
 
+# Every file of the probe build except exes (its own and the copies that earlier passes left beside it) and symbols: the dll the apphost starts, the runtime config, the dependency file and the libraries. A tone is a copy of
+# audio-probe.exe under its own name (Windows remembers a mute by exe path), and an apphost copy alone fails with "The application to execute does not exist:
+# '...\audio-probe.dll'" (E2E of 11.3, attempt 1). Files already in the destination stay.
+function Copy-ProbeCompanions {
+    param([string]$Source, [string]$Destination)
+    foreach ($file in @(Get-ChildItem -LiteralPath $Source -File | Where-Object { $_.Extension -notin @('.exe', '.pdb') })) {
+        $target = Join-Path $Destination $file.Name
+        if (-not (Test-Path -LiteralPath $target)) { Copy-Item -LiteralPath $file.FullName -Destination $target -Force }
+    }
+}
+
 if ($SelfTest) {
     $failures = 0
     function Expect {
@@ -622,6 +633,24 @@ if ($SelfTest) {
     Expect 'crash runs: the unmuting that timed out is a problem of the log too' (Get-UnexpectedLogProblems -Entries @((E 'lastChanceUnmute' @{ outcome = 'timedOut'; elapsedMs = 500 } 'warn')) -Allowed ($allowedWarnings + @('debugCrashScheduled', 'dispatcherUnhandledException', 'unhandledException'))) -Contains 'lastChanceUnmute'
     Expect 'crash run K: the unrecoverable warning is named' (Get-UnexpectedLogProblems -Entries @($kUnrecoverable) -Allowed ($allowedWarnings + @('audioStaleMuteUnrecoverable', 'mutexAbandoned')))
     Expect 'crash run K: any other warning is a problem' (Get-UnexpectedLogProblems -Entries @((E 'audioSweepFailed' @{} 'warn')) -Allowed ($allowedWarnings + @('audioStaleMuteUnrecoverable', 'mutexAbandoned'))) -Contains 'audioSweepFailed'
+
+    # The tones: a copy of the probe exe starts only with the files the apphost loads beside it.
+    $companionRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('audio-tiles-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $companionSource = Join-Path $companionRoot 'probe'
+        $companionTarget = Join-Path $companionRoot 'tones'
+        [void](New-Item -ItemType Directory -Path $companionSource, $companionTarget -Force)
+        foreach ($name in @('audio-probe.exe', 'audio-probe.dll', 'audio-probe.deps.json', 'audio-probe.runtimeconfig.json', 'audio-probe.pdb', 'Other.Library.dll', 'tone-9.exe')) { [System.IO.File]::WriteAllText((Join-Path $companionSource $name), $name) }
+        [System.IO.File]::WriteAllText((Join-Path $companionTarget 'tone-a.exe'), 'tone')
+        Copy-ProbeCompanions -Source $companionSource -Destination $companionTarget
+        Copy-ProbeCompanions -Source $companionSource -Destination $companionTarget
+        $copied = @(Get-ChildItem -LiteralPath $companionTarget -File | ForEach-Object Name | Sort-Object)
+        Expect 'tone companions pass: dll, runtime config, deps and libraries beside the copy' @(foreach ($need in @('audio-probe.dll', 'audio-probe.deps.json', 'audio-probe.runtimeconfig.json', 'Other.Library.dll', 'tone-a.exe')) { if ($copied -notcontains $need) { "missing $need" } })
+        Expect 'tone companions fail: the exe of the probe is not copied under its own name' @(if ($copied -contains 'audio-probe.exe') { 'audio-probe.exe copied' })
+        Expect 'tone companions fail: another exe of the probe folder is not copied' @(if ($copied -contains 'tone-9.exe') { 'tone-9.exe copied' })
+        Expect 'tone companions fail: the symbols are not copied' @(if ($copied -contains 'audio-probe.pdb') { 'audio-probe.pdb copied' })
+    }
+    finally { Remove-Item -LiteralPath $companionRoot -Recurse -Force -ErrorAction SilentlyContinue }
 
     if ($failures -gt 0) { Write-Host "$failures self-test case(s) failed"; exit 1 }
     Write-Host 'self-test OK'
@@ -1012,6 +1041,8 @@ function Start-Tone {
     [void](New-Item -ItemType Directory -Path $tonesDir -Force)
     $toneExe = Join-Path $tonesDir ($Name + '.exe')
     Copy-Item -LiteralPath $probeExe -Destination $toneExe -Force
+    # The copy is an apphost: it starts audio-probe.dll (named in the exe) from its own folder, together with the runtime config and the dependency files.
+    Copy-ProbeCompanions -Source $probeDir -Destination $tonesDir
     $spawned = (& $toneExe spawn-tone --parent $RootPid --seconds 900 | Out-String) | ConvertFrom-Json
     if ($null -eq $spawned -or $null -ne $spawned.error -or [int]$spawned.pid -le 0) { throw "could not start the tone $Name under ${RootPid}: $(if ($null -ne $spawned.error) { $spawned.error } else { 'no pid in the output of spawn-tone' })" }
     $tone = [pscustomobject]@{ Name = $Name; Exe = $toneExe; Pid = [int]$spawned.pid; StartUtc = (Get-Process -Id ([int]$spawned.pid)).StartTime.ToUniversalTime(); Root = $RootPid }
