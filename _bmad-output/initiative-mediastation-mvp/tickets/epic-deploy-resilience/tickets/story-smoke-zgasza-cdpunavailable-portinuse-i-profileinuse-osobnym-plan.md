@@ -310,3 +310,26 @@ Polecenie: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smok
 Nie sprawdzone w tym przebiegu (przez przyczynę powyżej): trzy żywe kody 12/13/14 na prawdziwym `MediaStation.exe`, pełny przebieg grający, `maxHeight`/`maxWidth` i wersje przeglądarki w `steps.jsonl`.
 
 E2E verdict: fail
+
+### Attempt 2
+
+Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; polecenie z AGENTS.md, `COMPUTERNAME` `MEDIASTATION`). HEAD: `af5e2d6cb124d34964a79a9a0a9b3e4a6da68977`. Czas: 2026-11-25 23:29-23:30 UTC-1 (czas lokalny skryptu; wyjście skryptu ma czasy 23:29:06-23:30:30). Sesja E2E 11.8 #2.
+
+Polecenie: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish` (exit 0, `VERDICT PASS`). Dowody: `%LOCALAPPDATA%\MediaStation\logs\smoke-evidence-20261125-232906` (`steps.jsonl`, `run-*.jsonl`, `watching-1.png`, `watching-2.png`); wyjście skryptu w `%TEMP%\e2e118b\out.txt`. Data root kontroli: `<tmp>\data`, `-CdpPort` 9233. Po przebiegu `<tmp>` nie istnieje, żaden proces `MediaStation` nie został, `git status` czysty (przed zapisem tej sekcji).
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Publikacja Release z HEAD, `contracts`, build web | krok `-Publish` | pass | wyjście skryptu (w `contracts` są `browser-version-confirmed` i `page-action-answered`) |
+| Krok 1: `--smoke " "` i `"a b"` | kod 2 | pass | `run-bad-space.jsonl`, `run-bad-inner-space.jsonl` |
+| Krok 2: nieznana aplikacja, `moonlight-pc` | kod 8, `unknownApp` / `notWebApp` | pass | `steps.jsonl` (próba 1 miała tu kod 6) |
+| Krok 3, kod 13 `portInUse` | listener na `cdpPort`, `--smoke netflix` | pass | kod 13, `errorCode portInUse`, jeden `smokeReport` (`run-code-13.jsonl`) |
+| Krok 3, kod 14 `profileInUse` | Edge kontroli na profilu, `--smoke netflix` | pass | kod 14, `errorCode profileInUse`; sprawdzenie pid głównego Edge zaliczone (poprawka z dev #2 działa) |
+| Krok 3, kod 12 `cdpUnavailable` | `Local State` z wyłączonym CDP | pass | kod 12, `errorCode cdpUnavailable`, `steps [window, stop]` (`run-code-12.jsonl`) |
+| Krok 4: druga instancja (kod 3) i `"a b"` (kod 2) | przy żywej instancji kontroli | pass | `run-instance-held.jsonl`, `run-bad-with-instance.jsonl` |
+| Przebiegi grające 1 i 2 na kopii profilu | `--smoke netflix` x2 | pass | kod 0; `maxHeight` 1080, `maxWidth` 1920, `keySystem` PlayReady 3000, `browserVersionExpected` = `browserVersionActual` = `158.0.4370.33`; kroki `play, quality, pause, back, stop`; bramka profilu: `shown` w 1, `skipped` w 2 |
+| Higiena: hash `config\` użytkownika, log użytkownika, `<tmp>` usunięty | koniec skryptu | pass | żaden z tych punktów nie jest na liście problemów; `<tmp>` nie istnieje |
+| Zrzut `watching-1.png` | obejrzany | uwaga | pokazuje czarny ekran z kołem ładowania (buforowanie), nie klatkę wideo; jakość dowodzi log (`maxHeight`/`maxWidth` z `pageMedia`), nie zrzut |
+| Gałąź `browserVersionMismatch` i tytuł panoramiczny na żywo | - | not-applicable | nie występują na żywo (plan, `Verification`); pokrycie testami jednostkowymi `SmokeFlowTests.Resilience`; przebieg na żywo dał 1920x1080 |
+| `Get-ErrorCodeRunProblems`, pozostałe (DW-162 `CardOpenWait`, DW-208 budżet) na żywo | - | not-applicable | żaden przebieg nie wszedł w wolny modal; pokrycie testami jednostkowymi; do zbiorczego odbioru na UM760 |
+
+E2E verdict: pass
