@@ -1,0 +1,209 @@
+{
+  "edge": "Edg/158.0.4370.33",
+  "cases": [
+    {
+      "case": "A: intercepted unresolvable https name, fulfil after 8 s",
+      "startUrl": "https://slow-check.mediastation.invalid/",
+      "intercept": true,
+      "fulfilledAt": 8052,
+      "navigateAnsweredAt": 8053,
+      "navigateResult": {
+        "frameId": "EC053269B0941C7F58A23DD0E9D3AA9C",
+        "loaderId": "DF127E1386CD1CAB3654543BC657DE48",
+        "isDownload": false
+      },
+      "navigateSentAt": 33,
+      "paused": [
+        {
+          "at": 47,
+          "url": "https://slow-check.mediastation.invalid/",
+          "resourceType": "Document"
+        }
+      ],
+      "hellos": [
+        {
+          "at": 8071,
+          "payload": {
+            "type": "hello",
+            "origin": "https://slow-check.mediastation.invalid",
+            "href": "https://slow-check.mediastation.invalid/",
+            "secure": true,
+            "waitedTicks": 1
+          }
+        }
+      ],
+      "frameUrl": "https://slow-check.mediastation.invalid/",
+      "unreachableUrl": null
+    },
+    {
+      "case": "B: intercepted https loopback on a closed safe port, fulfil after 8 s",
+      "startUrl": "https://127.0.0.1:2/",
+      "intercept": true,
+      "fulfilledAt": 8020,
+      "navigateAnsweredAt": 8021,
+      "navigateResult": {
+        "frameId": "B8341A3C75CABF4A12F752BF095B5ABF",
+        "loaderId": "4AC4D5253A96B1FF61F2A46574493159",
+        "isDownload": false
+      },
+      "navigateSentAt": 3,
+      "paused": [
+        {
+          "at": 10,
+          "url": "https://127.0.0.1:2/",
+          "resourceType": "Document"
+        }
+      ],
+      "hellos": [
+        {
+          "at": 8037,
+          "payload": {
+            "type": "hello",
+            "origin": "https://127.0.0.1:2",
+            "href": "https://127.0.0.1:2/",
+            "secure": true,
+            "waitedTicks": 1
+          }
+        }
+      ],
+      "frameUrl": "https://127.0.0.1:2/",
+      "unreachableUrl": null
+    },
+    {
+      "case": "C: intercepted https loopback on unsafe port 1",
+      "startUrl": "https://127.0.0.1:1/",
+      "intercept": true,
+      "fulfilledAt": 8023,
+      "navigateAnsweredAt": 8024,
+      "navigateResult": {
+        "frameId": "64562C0B4433838A69690164FD90BD09",
+        "loaderId": "06E215A64A4C56CCE933E1C7349983BE",
+        "isDownload": false
+      },
+      "navigateSentAt": 3,
+      "paused": [
+        {
+          "at": 11,
+          "url": "https://127.0.0.1:1/",
+          "resourceType": "Document"
+        }
+      ],
+      "hellos": [
+        {
+          "at": 8039,
+          "payload": {
+            "type": "hello",
+            "origin": "https://127.0.0.1:1",
+            "href": "https://127.0.0.1:1/",
+            "secure": true,
+            "waitedTicks": 1
+          }
+        }
+      ],
+      "frameUrl": "https://127.0.0.1:1/",
+      "unreachableUrl": null
+    },
+    {
+      "case": "D: not intercepted unresolvable name (first start without the check)",
+      "startUrl": "https://slow-check.mediastation.invalid/",
+      "intercept": false,
+      "navigateAnsweredAt": 17,
+      "navigateResult": {
+        "frameId": "8BEAC8AB6C18259860787D6200559624",
+        "loaderId": "0450F3769F31D402CA06F530E0FFCDC4",
+        "errorText": "net::ERR_NAME_NOT_RESOLVED",
+        "isDownload": false
+      },
+      "navigateSentAt": 1,
+      "paused": [],
+      "hellos": [
+        {
+          "at": 51,
+          "payload": {
+            "type": "hello",
+            "origin": "null",
+            "href": "chrome-error://chromewebdata/",
+            "secure": false,
+            "waitedTicks": 1
+          }
+        }
+      ],
+      "frameUrl": "chrome-error://chromewebdata/",
+      "unreachableUrl": "https://slow-check.mediastation.invalid/"
+    },
+    {
+      "case": "E: evaluate on the host channel while the navigation is held",
+      "startUrl": "https://slow-check.mediastation.invalid/",
+      "intercept": true,
+      "fulfilledAt": 8012,
+      "navigateAnsweredAt": 8012,
+      "navigateResult": {
+        "frameId": "4B01415781336BC989A30408D4A6EA3A",
+        "loaderId": "C96FCAF4551831842F9A60CDD26C4F58",
+        "isDownload": false
+      },
+      "evaluateWhilePaused": {
+        "sentAt": 2014,
+        "answeredAt": 8025,
+        "value": "https://slow-check.mediastation.invalid/"
+      },
+      "navigateSentAt": 2,
+      "paused": [
+        {
+          "at": 7,
+          "url": "https://slow-check.mediastation.invalid/",
+          "resourceType": "Document"
+        }
+      ],
+      "hellos": [
+        {
+          "at": 8030,
+          "payload": {
+            "type": "hello",
+            "origin": "https://slow-check.mediastation.invalid",
+            "href": "https://slow-check.mediastation.invalid/",
+            "secure": true,
+            "waitedTicks": 1
+          }
+        }
+      ],
+      "frameUrl": "https://slow-check.mediastation.invalid/",
+      "unreachableUrl": null
+    },
+    {
+      "case": "F: interceptor closes while the request is held",
+      "startUrl": "https://slow-check.mediastation.invalid/",
+      "intercept": true,
+      "interceptorClosedAt": 1526,
+      "navigateAnsweredAt": 1534,
+      "navigateResult": {
+        "frameId": "E71552EAF4EFA468C5644489919E953E",
+        "loaderId": "96E26FC6F3ADA0F4BE35983096A01861",
+        "errorText": "net::ERR_NAME_NOT_RESOLVED",
+        "isDownload": false
+      },
+      "navigateSentAt": 3,
+      "paused": [
+        {
+          "at": 13,
+          "url": "https://slow-check.mediastation.invalid/",
+          "resourceType": "Document"
+        }
+      ],
+      "hellos": [
+        {
+          "at": 1566,
+          "payload": {
+            "type": "hello",
+            "origin": "null",
+            "href": "chrome-error://chromewebdata/",
+            "secure": false,
+            "waitedTicks": 1
+          }
+        }
+      ],
+      "frameUrl": "chrome-error://chromewebdata/",
+      "unreachableUrl": "https://slow-check.mediastation.invalid/"
+    }
+  ]
+}
