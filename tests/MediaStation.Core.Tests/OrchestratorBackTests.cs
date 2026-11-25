@@ -491,7 +491,7 @@ public class OrchestratorBackTests
         var orchestrator = new CoreOrchestrator(TwoApps(), time, new FakeLookup());
         orchestrator.Handle(new OrchestratorStarted());
         orchestrator.Handle(new LaunchApp("netflix"));
-        foreach (var window in orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid)).Commands.OfType<WindowCommand>())
+        foreach (var window in orchestrator.Handle(new AppWindowAttached("netflix", NetflixHwnd, NetflixPid, Adopted: false)).Commands.OfType<WindowCommand>())
         {
             orchestrator.Handle(new CommandCompleted(window.CmdId));
         }

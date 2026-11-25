@@ -701,8 +701,9 @@ function Get-ManagedShellHandle {
 
 function Send-ShellTileKey {
     # A key on the shell: brings the shell window to the front first, then presses it (-HoldMs > 60 for a long press).
-    param($App, [byte]$Vk, [string]$Name, [int]$HoldMs = 60)
-    Start-Sleep -Seconds 2
+    param($App, [byte]$Vk, [string]$Name, [int]$HoldMs = 60, [switch]$NoLeadIn)
+    # -NoLeadIn: no 2 s pause first (a check that must land the key in a window of a fraction of a second after the shell is up).
+    if (-not $NoLeadIn) { Start-Sleep -Seconds 2 }
     Set-Front -Handle (Get-ManagedShellHandle -App $App)
     Start-Sleep -Milliseconds 800
     Note "injected $Name"
@@ -1000,4 +1001,127 @@ function Get-StartPids {
     return $found.ToArray()
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry
+# --- Adoption window checks (ticket 11.5): shared by tools/check-browserhost-adopt.ps1 and tools/check-supervise.ps1 ---
+
+function Start-SlowPageServer {
+    # A page server of the check's own: one PowerShell process with a TcpListener on 127.0.0.1 and a free port (port 0). Every request gets a small
+    # HTML page after -DelayMs, each on its own runspace, so a favicon request does not queue behind the page. Returns @{ port; pid } (the pid is the
+    # only process Stop-SlowPageServer will ever stop). The script lives in -ScriptDir (the check's own temp folder), never in a folder that is read.
+    param([int]$DelayMs = 8000, [string]$ScriptDir)
+    [void](New-Item -ItemType Directory -Path $ScriptDir -Force)
+    $scriptPath = Join-Path $ScriptDir 'slow-page-server.ps1'
+    $portFile = Join-Path $ScriptDir 'slow-page-server.port'
+    Remove-Item -LiteralPath $portFile -Force -ErrorAction SilentlyContinue
+    $server = @'
+param([int]$DelayMs, [string]$PortFile)
+$listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+$listener.Start()
+[System.IO.File]::WriteAllText($PortFile, [string]([System.Net.IPEndPoint]$listener.LocalEndpoint).Port)
+$handler = {
+    param($client, $delay)
+    try {
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = 2000
+        $buffer = New-Object byte[] 8192
+        try { [void]$stream.Read($buffer, 0, $buffer.Length) } catch { }
+        Start-Sleep -Milliseconds $delay
+        $body = [System.Text.Encoding]::UTF8.GetBytes('<!doctype html><html><head><title>slow page</title></head><body>slow page</body></html>')
+        $head = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/html; charset=utf-8`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
+        $stream.Write($head, 0, $head.Length)
+        $stream.Write($body, 0, $body.Length)
+        $stream.Flush()
+    }
+    catch { }
+    finally { $client.Close() }
+}
+while ($true) {
+    $client = $listener.AcceptTcpClient()
+    $shell = [powershell]::Create()
+    [void]$shell.AddScript($handler).AddArgument($client).AddArgument($DelayMs)
+    [void]$shell.BeginInvoke()
+}
+'@
+    [System.IO.File]::WriteAllText($scriptPath, $server, $script:Utf8)
+    $exe = if ($PSVersionTable.PSEdition -eq 'Core') { (Get-Process -Id $PID).Path } else { 'powershell.exe' }
+    $process = Start-Process -FilePath $exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $scriptPath), '-DelayMs', [string]$DelayMs, '-PortFile', ('"{0}"' -f $portFile)) -WindowStyle Hidden -PassThru
+    $port = 0
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    while ($port -eq 0 -and [DateTime]::UtcNow -lt $deadline) {
+        if (Test-Path -LiteralPath $portFile) { [void][int]::TryParse(([System.IO.File]::ReadAllText($portFile)).Trim(), [ref]$port) }
+        if ($port -eq 0) { Start-Sleep -Milliseconds 100 }
+    }
+    if ($port -eq 0) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue; throw 'the slow page server did not publish its port within 15 s' }
+    return [ordered]@{ port = $port; pid = $process.Id }
+}
+
+function Stop-SlowPageServer {
+    # Stops the one process Start-SlowPageServer started (its pid), nothing else.
+    param([int]$ServerPid)
+    if ($ServerPid -gt 0) { Stop-Process -Id $ServerPid -Force -ErrorAction SilentlyContinue }
+}
+
+function Write-SlowPageDriver {
+    # The driver manifest of a check's page: matches the loopback origin whatever the port (AD-10: the port does not count) and starts on the slow server.
+    param([string]$AppDir, [string]$Service, [int]$Port)
+    $folder = Join-Path $AppDir ('page\drivers\' + $Service)
+    [void](New-Item -ItemType Directory -Path $folder -Force)
+    $manifest = [ordered]@{ service = $Service; matches = @('http://127.0.0.1/*'); startUrl = "http://127.0.0.1:$Port/"; driverVersion = '0.0.0' }
+    [System.IO.File]::WriteAllText((Join-Path $folder 'manifest.json'), ($manifest | ConvertTo-Json -Depth 4), $script:Utf8)
+    return (Join-Path $folder 'manifest.json')
+}
+
+$script:DroppedMessages = @('pageActionDropped', 'pageBackDropped', 'pagePauseDropped', 'pagePrepareCloseDropped', 'pageOskDropped')
+$script:PageNotReached = @('noSession', 'noChannel', 'noRuntime', 'sendFailed')
+
+function Get-DropEntryProblems {
+    # The rule of the five `page*Dropped` entries (ticket 11.5, DW-216, AD-14): each has `result`, the real result of the delivery; `reason: adoptionPending`
+    # stands only for a result of "page not reached" and is `info`; any other reason is the result itself.
+    param([object[]]$Entries)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in @($Entries | Where-Object { $null -ne $_ -and $script:DroppedMessages -ccontains [string]$_.msg })) {
+        $data = $entry.data
+        $label = '{0} {1}' -f $entry.msg, ($data | ConvertTo-Json -Compress -Depth 3)
+        $result = if ($null -ne $data -and $null -ne $data.result) { [string]$data.result } else { '' }
+        $reason = if ($null -ne $data -and $null -ne $data.reason) { [string]$data.reason } else { '' }
+        if ($result.Length -eq 0) { $problems.Add("$label has no result"); continue }
+        if ($reason -ceq 'adoptionPending') {
+            if ([string]$entry.level -cne 'info') { $problems.Add("$label is $($entry.level), expected info") }
+            if ($script:PageNotReached -cnotcontains $result) { $problems.Add("$label`: reason adoptionPending for a result of a live page") }
+        }
+        elseif ($reason -cne $result) { $problems.Add("$label`: reason is not the result") }
+    }
+    return $problems.ToArray()
+}
+
+function Get-AdoptionWindowProblems {
+    # What an adoption window must leave in a log (ticket 11.5, DW-190, DW-191, DW-192): no warn from the entries a command sent in the window can
+    # end with, and every `backTimeout` of the app on info with `reason: adoptionPending`. Returns the problems and the facts the check keeps in its
+    # evidence: the branch of OK (`starting`: the tile left Starting for a window, `resumed`: Background to Foreground, `none`: the tile never took OK)
+    # and how many `backTimeout` and `*Dropped` entries carried the adoption reason.
+    param([object[]]$Entries, [string]$AppId)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $watched = @('backTimeout', 'pauseResolved', 'closeResolved', 'adoptionWindowExpired') + $script:DroppedMessages
+    $backTimeouts = 0
+    $dropped = 0
+    $branch = 'none'
+    foreach ($entry in @($Entries | Where-Object { $null -ne $_ -and $null -ne $_.data -and [string]$_.data.appId -ceq $AppId })) {
+        $msg = [string]$entry.msg
+        if ($msg -ceq 'appStateChanged') {
+            if ($branch -ceq 'none' -and [string]$entry.data.from -ceq 'starting' -and @('foreground', 'background') -ccontains [string]$entry.data.to) { $branch = 'starting' }
+            elseif ($branch -ceq 'none' -and [string]$entry.data.from -ceq 'background' -and [string]$entry.data.to -ceq 'foreground') { $branch = 'resumed' }
+            continue
+        }
+        if ($watched -cnotcontains $msg) { continue }
+        $level = [string]$entry.level
+        $label = '{0} {1}' -f $msg, ($entry.data | ConvertTo-Json -Compress -Depth 3)
+        if (@('warn', 'error') -ccontains $level) { $problems.Add("$label is $level in the adoption window") }
+        if ($msg -ceq 'backTimeout') {
+            $backTimeouts++
+            if ($level -cne 'info' -or [string]$entry.data.reason -cne 'adoptionPending') { $problems.Add("$label is not info with reason adoptionPending") }
+        }
+        elseif ($script:DroppedMessages -ccontains $msg -and [string]$entry.data.reason -ceq 'adoptionPending') { $dropped++ }
+    }
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Branch = $branch; BackTimeouts = $backTimeouts; Dropped = $dropped }
+}
+
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Start-SlowPageServer, Stop-SlowPageServer, Write-SlowPageDriver, Get-DropEntryProblems, Get-AdoptionWindowProblems

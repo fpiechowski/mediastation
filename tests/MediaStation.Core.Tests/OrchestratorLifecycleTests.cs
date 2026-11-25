@@ -22,7 +22,7 @@ public class OrchestratorLifecycleTests
 
         var attached = orchestrator.Handle(new LaunchApp("netflix"));
         Assert.DoesNotContain(attached.Commands, command => command is SetManagedWindows);
-        attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         var first = Assert.IsType<SetManagedWindows>(attached.Commands[^1]);
         Assert.Equal([new ManagedWindow(0x1A2B, 4321)], first.Apps);
         Assert.Null(first.OskHwnd);
@@ -32,7 +32,7 @@ public class OrchestratorLifecycleTests
         var resumed = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
         Assert.DoesNotContain(home.Commands.Concat(back.Commands).Concat(resumed.Commands), command => command is SetManagedWindows);
 
-        var adopted = orchestrator.Handle(new AppWindowAttached("plex", 0x2B3C, 24));
+        var adopted = orchestrator.Handle(new AppWindowAttached("plex", 0x2B3C, 24, Adopted: false));
         Assert.Single(adopted.Commands.OfType<SetManagedWindows>());
 
         orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 3));
@@ -125,7 +125,7 @@ public class OrchestratorLifecycleTests
             command => Assert.Equal(new CancelTimer(27, 4), command),
             command => AssertManaged(command, 28, 2));
 
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x99, 7));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x99, 7, Adopted: false));
 
         Assert.Equal(AppLifecycleState.Foreground, StateOf(Assert.IsType<ShellSnapshot>(attached.Snapshot), "netflix"));
         Assert.Collection(

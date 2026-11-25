@@ -8,10 +8,16 @@ namespace MediaStation.App.Hosts.Browser;
 
 internal sealed partial class BrowserHost
 {
-    /// <summary>Wynik <see cref="Session.DecideAdoptionNull"/> dla odpowiedzi <c>null</c> na pytanie adopcji.</summary>
+    /// <summary>
+    /// Result of <see cref="Session.DecideAdoptionNull"/> for a <c>null</c> answer to the adoption question and of <see cref="Session.SettleAdoptionAnswer"/> for
+    /// any other answer. <see cref="Stopped"/>: the session is closing, nothing follows. <see cref="Carried"/>: another channel is current (a Renew or a drop
+    /// replaced it), the question is still open and goes to the next channel (DW-137).
+    /// </summary>
     private enum AdoptionNullDecision
     {
-        NotCurrent,
+        Stopped,
+        Carried,
+        Answered,
         LateNull,
         Reload,
     }
@@ -57,6 +63,13 @@ internal sealed partial class BrowserHost
 
         /// <summary>Pytanie adopcji już przeładowało stronę; pod <see cref="_gate"/>. Najwyżej jeden reload na adopcję.</summary>
         private bool _adoptionReloaded;
+
+        /// <summary>
+        /// The adoption question is open (DW-137): it was sent and the current channel has not answered it, no <c>hello</c> was accepted and the session
+        /// is not stopped. It survives <see cref="TryAttach"/>, so a reconnect or Renew that finds the same document asks it again on the new channel
+        /// instead of reporting a session that never got its answer; under <see cref="_gate"/>.
+        /// </summary>
+        private bool _adoptionQuestionOpen;
 
         /// <summary>Trwające czekanie na odpowiedź strony po reloadzie; pod <see cref="_gate"/>.</summary>
         private TaskCompletionSource? _pageAnswer;
@@ -254,7 +267,63 @@ internal sealed partial class BrowserHost
                 {
                     _scriptDocumentSeen = true;
                     _foreignManifest = null;
+                    _adoptionQuestionOpen = false;
                 }
+            }
+        }
+
+        /// <summary>The adoption question goes out on the current channel (<see cref="AdoptCdpAsync"/>).</summary>
+        public void OpenAdoptionQuestion()
+        {
+            lock (_gate)
+            {
+                _adoptionQuestionOpen = !_stopping;
+            }
+        }
+
+        /// <summary>Whether the adoption question is open (<see cref="_adoptionQuestionOpen"/>).</summary>
+        public bool AdoptionQuestionOpen
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _adoptionQuestionOpen && !_stopping;
+                }
+            }
+        }
+
+        /// <summary>The reload or navigation of a reconnect takes the document over, so the question has nothing left to settle.</summary>
+        public void CloseAdoptionQuestion()
+        {
+            lock (_gate)
+            {
+                _adoptionQuestionOpen = false;
+            }
+        }
+
+        /// <summary>
+        /// An answer other than <c>null</c> to the adoption question (a live page answered or the delivery failed): on the current channel it settles the
+        /// question (<see cref="AdoptionNullDecision.Answered"/>), on another channel it is carried and the question stays open, after a Stop nothing follows.
+        /// </summary>
+        public AdoptionNullDecision SettleAdoptionAnswer(CdpSession cdp, bool channelGone = false)
+        {
+            lock (_gate)
+            {
+                if (_stopping)
+                {
+                    return AdoptionNullDecision.Stopped;
+                }
+
+                // A delivery that failed because the channel itself closed is not an answer of the page: the reconnect that follows asks again,
+                // even when the watcher has not detached the channel yet (DW-137).
+                if (channelGone || !ReferenceEquals(_cdp, cdp))
+                {
+                    return AdoptionNullDecision.Carried;
+                }
+
+                _adoptionQuestionOpen = false;
+                return AdoptionNullDecision.Answered;
             }
         }
 
@@ -281,19 +350,26 @@ internal sealed partial class BrowserHost
 
         /// <summary>
         /// Rozstrzyga <c>null</c> z pytania adopcji pod jednym <see cref="_gate"/>, więc nawigacja, <c>hello</c>, Stop ani
-        /// Renew nie wejdą między sprawdzenia: inny kanał albo zamykana sesja to <see cref="AdoptionNullDecision.NotCurrent"/>,
+        /// Renew nie wejdą między sprawdzenia: zamykana sesja to <see cref="AdoptionNullDecision.Stopped"/>, inny kanał to
+        /// <see cref="AdoptionNullDecision.Carried"/> (pytanie zostaje otwarte i idzie na następny kanał, DW-137),
         /// dokument ze skryptem od <see cref="MarkInstalled"/> (albo reload już był) to <see cref="AdoptionNullDecision.LateNull"/>,
-        /// a w przeciwnym razie zajmuje jedyny reload adopcji (<see cref="AdoptionNullDecision.Reload"/>).
+        /// a w przeciwnym razie zajmuje jedyny reload adopcji (<see cref="AdoptionNullDecision.Reload"/>). The last two settle the question.
         /// </summary>
         public AdoptionNullDecision DecideAdoptionNull(CdpSession cdp)
         {
             lock (_gate)
             {
-                if (_stopping || !ReferenceEquals(_cdp, cdp))
+                if (_stopping)
                 {
-                    return AdoptionNullDecision.NotCurrent;
+                    return AdoptionNullDecision.Stopped;
                 }
 
+                if (!ReferenceEquals(_cdp, cdp))
+                {
+                    return AdoptionNullDecision.Carried;
+                }
+
+                _adoptionQuestionOpen = false;
                 if (_scriptDocumentSeen || _adoptionReloaded)
                 {
                     return AdoptionNullDecision.LateNull;

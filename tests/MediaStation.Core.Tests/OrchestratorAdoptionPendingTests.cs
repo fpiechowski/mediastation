@@ -21,7 +21,7 @@ public class OrchestratorAdoptionPendingTests
     private static CoreOrchestrator Adopted(string appId = "netflix")
     {
         var (orchestrator, _) = Started();
-        Assert.Equal(AppLifecycleState.Background, StateAfter(orchestrator.Handle(new AppWindowAttached(appId, 0x1A2B, 4321)), appId));
+        Assert.Equal(AppLifecycleState.Background, StateAfter(orchestrator.Handle(new AppWindowAttached(appId, 0x1A2B, 4321, Adopted: true)), appId));
         return orchestrator;
     }
 
@@ -62,7 +62,7 @@ public class OrchestratorAdoptionPendingTests
         Assert.True(KeyOf(orchestrator, ActionKind.Down).AdoptionPending);
 
         // A ready session in Foreground clears the flag too: it does not wait for Background.
-        Assert.Empty(orchestrator.Handle(new PageSessionReady("netflix")).Commands);
+        Assert.IsType<CancelTimer>(Assert.Single(orchestrator.Handle(new PageSessionReady("netflix")).Commands));
         Assert.False(KeyOf(orchestrator).AdoptionPending);
 
         // Back in Background a close is a failure again.
@@ -103,7 +103,7 @@ public class OrchestratorAdoptionPendingTests
 
         // OK on the tile again, then the ready session in Foreground: both page commands are failures again.
         Assert.Equal(AppLifecycleState.Foreground, StateAfter(orchestrator.Handle(new LaunchApp("netflix"))));
-        Assert.Empty(orchestrator.Handle(new PageSessionReady("netflix")).Commands);
+        Assert.IsType<CancelTimer>(Assert.Single(orchestrator.Handle(new PageSessionReady("netflix")).Commands));
         var backAfter = Assert.Single(orchestrator.Handle(Act(ActionKind.Back)).Commands.OfType<SendPageBack>());
         Assert.False(backAfter.AdoptionPending);
         orchestrator.Handle(new PageBackAnswered("netflix", backAfter.CmdId, Handled: true));
@@ -127,7 +127,7 @@ public class OrchestratorAdoptionPendingTests
     {
         var orchestrator = Adopted();
         var ready = orchestrator.Handle(new PageSessionReady("netflix"));
-        Assert.False(Assert.IsType<SendPagePause>(Assert.Single(ready.Commands)).AdoptionPending);
+        Assert.False(Assert.IsType<SendPagePause>(Assert.Single(ready.Commands.OfType<SendPagePause>())).AdoptionPending);
         ConfirmPause(orchestrator, ready);
 
         var prepare = PrepareOf(orchestrator.Handle(new CloseApp("netflix")));
@@ -184,7 +184,7 @@ public class OrchestratorAdoptionPendingTests
         if (restart)
         {
             Assert.Equal(AppLifecycleState.Starting, StateAfter(stopped));
-            Assert.Equal(AppLifecycleState.Foreground, StateAfter(orchestrator.Handle(new AppWindowAttached("netflix", 0x2B3C, 5555))));
+            Assert.Equal(AppLifecycleState.Foreground, StateAfter(orchestrator.Handle(new AppWindowAttached("netflix", 0x2B3C, 5555, Adopted: false))));
         }
         else
         {
@@ -209,7 +209,7 @@ public class OrchestratorAdoptionPendingTests
         Assert.Single(close.Commands.OfType<StopApp>());
 
         var (moonlight, _) = StartedWith(WebAndMoonlight());
-        moonlight.Handle(new AppWindowAttached("moonlight-pc", 0x3C4D, 77));
+        moonlight.Handle(new AppWindowAttached("moonlight-pc", 0x3C4D, 77, Adopted: false));
         var moonlightClose = moonlight.Handle(new CloseApp("moonlight-pc"));
         Assert.DoesNotContain(moonlightClose.Commands, command => command is SendPagePrepareClose);
         Assert.Single(moonlightClose.Commands.OfType<StopApp>());

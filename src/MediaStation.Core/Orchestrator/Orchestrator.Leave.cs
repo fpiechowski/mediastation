@@ -33,7 +33,7 @@ public sealed partial class Orchestrator
 
         var timerId = ++_timerId;
         commands.Add(new ScheduleTimer(NextCmdId(), timerId, PauseTimerOwner, _time.GetUtcNow() + _pauseConfirm));
-        _leaves[app.AppId] = new PendingLeave(app.AppId, pauseCmdId, timerId, HideCommands(app));
+        _leaves[app.AppId] = new PendingLeave(app.AppId, pauseCmdId, timerId, HideCommands(app), app.AdoptionPending);
         return commands;
     }
 
@@ -133,7 +133,9 @@ public sealed partial class Orchestrator
 
             _leaves.Remove(leave.AppId);
             var outcome = leave.PauseCmdId is null ? PauseOutcome.SessionPending : PauseOutcome.Timeout;
-            return new OrchestratorResult(leave.Tail, null) { PauseResolved = new PauseResolved(leave.AppId, leave.PauseCmdId, outcome, null) };
+            // A deadline that ran out for a pause sent while the adoption waited for the page was expected (AD-14); PageSessionReady takes the correlation over with `false`.
+            var reason = outcome == PauseOutcome.Timeout && leave.AdoptionPending ? PageDropReasons.AdoptionPending : null;
+            return new OrchestratorResult(leave.Tail, null) { PauseResolved = new PauseResolved(leave.AppId, leave.PauseCmdId, outcome, reason) };
         }
 
         return null;
@@ -148,14 +150,20 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnPageSessionReady(PageSessionReady ready)
     {
+        // The window ends with the flag, so its deadline goes in the same result (DW-190).
+        var cancelWindow = _appsById.TryGetValue(ready.AppId, out var readyApp) ? LowerAdoptionWindow(readyApp) : null;
+        var result = OnPageSessionReadyCore(ready);
+        return cancelWindow is null ? result : result with { Commands = [.. result.Commands, cancelWindow] };
+    }
+
+    private OrchestratorResult OnPageSessionReadyCore(PageSessionReady ready)
+    {
         ForgetTextFocusOfSession(ready.AppId);
         var titleForgotten = ForgetContentTitle(ready.AppId);
-        if (_appsById.TryGetValue(ready.AppId, out var app))
-        {
-            // The host reported a ready page session (an accepted hello, an answer to the adoption question or a reconnect to the
-            // same document): from now on an unreachable page is a failure again, in any state (ticket 12.12).
-            app.AdoptionPending = false;
-        }
+        // The host reported a ready page session (an accepted hello, an answer to the adoption question or a reconnect to the same
+        // document): from now on an unreachable page is a failure again, in any state (ticket 12.12). The flag is already down
+        // (`OnPageSessionReady`), together with its deadline.
+        _appsById.TryGetValue(ready.AppId, out var app);
 
         if (app is { State: AppLifecycleState.Foreground, Type: AppType.Web } && _osk is { } osk && _mode == InputMode.Osk
             && string.Equals(osk.AppId, app.AppId, StringComparison.Ordinal))
@@ -173,7 +181,8 @@ public sealed partial class Orchestrator
         var pause = new SendPagePause(NextCmdId(), app.AppId, AdoptionPending: false);
         if (_leaves.TryGetValue(app.AppId, out var leave))
         {
-            _leaves[app.AppId] = leave with { PauseCmdId = pause.CmdId };
+            // The new pause carries `false`, so a deadline of the taken-over wait is a `warn` again (DW-192).
+            _leaves[app.AppId] = leave with { PauseCmdId = pause.CmdId, AdoptionPending = false };
         }
 
         return new OrchestratorResult([pause], titleForgotten ? Snapshot() : null);
@@ -181,7 +190,8 @@ public sealed partial class Orchestrator
 
     /// <summary>
     /// Opuszczenie <c>web</c> czekające na stronę: <see cref="PauseCmdId"/> koreluje wynik (<c>null</c>, dopóki <c>pause</c> nie poszło), <see cref="TimerId"/> to termin,
-    /// a <see cref="Tail"/> to komendy gotowe w chwili decyzji, które wychodzą po wyniku.
+    /// a <see cref="Tail"/> to komendy gotowe w chwili decyzji, które wychodzą po wyniku. <see cref="AdoptionPending"/> is the flag of the pause that waits
+    /// (<c>false</c> once <see cref="PageSessionReady"/> sent a new one): a deadline then ends with <c>reason: adoptionPending</c> (AD-14).
     /// </summary>
-    private sealed record PendingLeave(string AppId, long? PauseCmdId, long TimerId, IReadOnlyList<Command> Tail);
+    private sealed record PendingLeave(string AppId, long? PauseCmdId, long TimerId, IReadOnlyList<Command> Tail, bool AdoptionPending);
 }

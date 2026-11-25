@@ -39,7 +39,7 @@ public class NativeAppHostTests
         Assert.Equal(["--fullscreen", "--tv"], info.ArgumentList);
         Assert.Equal(@"C:\Apps\Plex", info.WorkingDirectory);
         Assert.False(info.UseShellExecute);
-        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id), new CommandCompleted(1)], rig.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), new CommandCompleted(1)], rig.Posted);
         var launch = Assert.Single(rig.Log.Entries, e => e.Msg == "appLaunch");
         Assert.Equal(NativeAppHost.Src, launch.Src);
         Assert.Equal(process.Id, launch.Data!["pid"]);
@@ -77,7 +77,7 @@ public class NativeAppHostTests
         rig.Port.Start(new StartApp(1, AppId));
         await rig.Settled(2);
 
-        Assert.Equal([new AppWindowAttached(AppId, 904, process.Id), new CommandCompleted(1)], rig.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 904, process.Id, Adopted: false), new CommandCompleted(1)], rig.Posted);
     }
 
     [Fact]
@@ -375,7 +375,7 @@ public class NativeAppHostTests
         Assert.True(first.HasExited);
         Assert.Equal(2, rig.Starts.Count);
         Assert.DoesNotContain(rig.Posted, m => m is ProcessExited);
-        Assert.Equal(new AppWindowAttached(AppId, second.Id + 1, second.Id), rig.Posted[2]);
+        Assert.Equal(new AppWindowAttached(AppId, second.Id + 1, second.Id, Adopted: false), rig.Posted[2]);
     }
 
     [Fact]
@@ -390,7 +390,7 @@ public class NativeAppHostTests
         rig.Port.Probe(new ProbeExisting(5, AppId));
         await rig.Settled(1);
 
-        Assert.Equal(new AppWindowAttached(AppId, 7010, 700), rig.Posted[0]);
+        Assert.Equal(new AppWindowAttached(AppId, 7010, 700, Adopted: true), rig.Posted[0]);
         var attached = Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
         Assert.Equal(true, attached.Data!["adopted"]);
         Assert.Equal(700, attached.Data["rootPid"]);
@@ -479,7 +479,7 @@ public class NativeAppHostTests
         rig.Port.Probe(new ProbeExisting(5, AppId));
         await rig.Settled(3);
 
-        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id), rig.Posted[2]);
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), rig.Posted[2]);
         Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
     }
 

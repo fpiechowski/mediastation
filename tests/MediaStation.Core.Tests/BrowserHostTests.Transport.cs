@@ -693,7 +693,8 @@ public partial class BrowserHostTests
         var dropped = await WaitPrepareCloseDropped(h, 21);
         Assert.Equal("noSession", DropReason(dropped));
         Assert.Equal(DropLevel(appFailed), dropped.Level);
-        Assert.Equal(3, dropped.Data!.Count);
+        Assert.Equal(4, dropped.Data!.Count);
+        Assert.Equal("noSession", dropped.Data["result"]);
         await h.WaitPosted(1);
         Assert.Equal(new PagePrepareCloseDropped(AppId, 21, "noSession"), Assert.Single(h.Posted));
     }
@@ -729,7 +730,8 @@ public partial class BrowserHostTests
         var dropped = await WaitPrepareCloseDropped(h, 21);
         Assert.Equal("sendFailed", DropReason(dropped));
         Assert.Equal(LogLevel.Warn, dropped.Level);
-        Assert.Equal(3, dropped.Data!.Count);
+        Assert.Equal(4, dropped.Data!.Count);
+        Assert.Equal("sendFailed", dropped.Data["result"]);
         await h.WaitPosted(3);
         Assert.Equal(new PagePrepareCloseDropped(AppId, 21, "sendFailed"), h.Posted[2]);
     }
@@ -968,7 +970,8 @@ public partial class BrowserHostTests
         Assert.Equal(reason, DropReason(dropped));
         Assert.Equal(AppId, dropped.Data!["appId"]);
         Assert.Equal(PageActionKey.Up, (PageActionKey)dropped.Data["key"]!);
-        Assert.Equal(4, dropped.Data.Count);
+        Assert.Equal(5, dropped.Data.Count);
+        Assert.Equal(result, dropped.Data["result"]);
         Assert.DoesNotContain(dropped.Data.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
         await Task.Delay(50, Ct);
         Assert.Equal(posted, h.Posted.Count);
@@ -1003,7 +1006,8 @@ public partial class BrowserHostTests
 
         Assert.Equal(level, dropped.Level.ToString());
         Assert.Equal(reason, DropReason(dropped));
-        Assert.Equal(3, dropped.Data!.Count);
+        Assert.Equal(4, dropped.Data!.Count);
+        Assert.Equal(result, dropped.Data["result"]);
         Assert.DoesNotContain(dropped.Data.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
         Assert.Equal(new PagePauseDropped(AppId, 21, reason), Assert.Single(h.Posted.OfType<PagePauseDropped>()));
     }
@@ -1036,7 +1040,8 @@ public partial class BrowserHostTests
 
         Assert.Equal(level, dropped.Level.ToString());
         Assert.Equal(reason, DropReason(dropped));
-        Assert.Equal(3, dropped.Data!.Count);
+        Assert.Equal(4, dropped.Data!.Count);
+        Assert.Equal(result, dropped.Data["result"]);
         Assert.DoesNotContain(dropped.Data.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
         await Task.Delay(50, Ct);
         Assert.Equal(posted, h.Posted.Count);
@@ -1077,7 +1082,8 @@ public partial class BrowserHostTests
 
         Assert.Equal(level, dropped.Level.ToString());
         Assert.Equal(reason, DropReason(dropped));
-        Assert.Equal(3, dropped.Data!.Count);
+        Assert.Equal(4, dropped.Data!.Count);
+        Assert.Equal(result, dropped.Data["result"]);
         Assert.DoesNotContain(dropped.Data.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
         Assert.Equal(new PagePrepareCloseDropped(AppId, 21, reason), Assert.Single(h.Posted.OfType<PagePrepareCloseDropped>()));
     }

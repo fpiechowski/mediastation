@@ -23,7 +23,7 @@ public partial class SmokeFlowTests
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan Ms = TimeSpan.FromMilliseconds(1);
 
-    private static readonly AppWindowAttached Attached = new(AppId, Hwnd, 4242);
+    private static readonly AppWindowAttached Attached = new(AppId, Hwnd, 4242, Adopted: false);
     private static readonly PageHelloAccepted Hello = new(AppId, new PageHello(Service, "0.0.0", false));
     private static readonly CommandCompleted StartDone = new(StartCmd);
     private static readonly CommandCompleted StopDone = new(StopCmd);
@@ -259,7 +259,7 @@ public partial class SmokeFlowTests
         var run = new Run();
         run.Take();
 
-        run.Handle(new AppWindowAttached(AppId, 0x9999, 4242));
+        run.Handle(new AppWindowAttached(AppId, 0x9999, 4242, Adopted: false));
         run.Handle(Attached);
 
         AssertSent(run, new ActivateWindow(ActivateCmd, 0x9999));
@@ -653,7 +653,7 @@ public partial class SmokeFlowTests
         new CommandCompleted(StopCmd),
         new CommandFailed(StopCmd, ErrorCode.Unexpected),
         new CommandCompleted(ActivateCmd),
-        new AppWindowAttached("plex", 1, 2),
+        new AppWindowAttached("plex", 1, 2, Adopted: false),
         new PageHelloAccepted("plex", new PageHello(Service, "0.0.0", false)),
         new PageHelloAccepted("plex", new PageHello(Service, "0.0.0", true)),
         new PageSessionReady("plex"),
@@ -694,7 +694,7 @@ public partial class SmokeFlowTests
         new CommandCompleted(StartCmd),
         new CommandFailed(StartCmd, ErrorCode.Unexpected),
         new CommandFailed(ActivateCmd, ErrorCode.Unexpected),
-        new AppWindowAttached(AppId, 1, 2),
+        new AppWindowAttached(AppId, 1, 2, Adopted: false),
         new PageSessionReady(AppId),
         new PageCloseReady(AppId, 8),
         new ProcessExited("plex"),
@@ -721,7 +721,7 @@ public partial class SmokeFlowTests
         new CommandFailed(99, ErrorCode.Unexpected),
         new CommandCompleted(StartCmd),
         new CommandFailed(StartCmd, ErrorCode.Unexpected),
-        new AppWindowAttached(AppId, 1, 2),
+        new AppWindowAttached(AppId, 1, 2, Adopted: false),
         new PageHelloAccepted(AppId, new PageHello(Service, "0.0.0", true)),
         new PageSessionReady(AppId),
         new ProcessExited(AppId),

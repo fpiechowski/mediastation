@@ -106,7 +106,7 @@ public class OrchestratorLoopTests
         loop.Start();
         WaitFor(() => published.Count >= 1);
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => published.Any(snapshot => snapshot.Apps.Single(app => app.AppId == "netflix").State == AppLifecycleState.Foreground));
 
         loop.Post(new Action(ActionKind.Back, ActionPhase.Press, ActionSource.Remote, 1));
@@ -157,7 +157,7 @@ public class OrchestratorLoopTests
         loop.Start();
         WaitFor(() => published.Count >= 1);
         loop.Post(new LaunchApp(appId));
-        loop.Post(new AppWindowAttached(appId, 0x3C4D, 4321));
+        loop.Post(new AppWindowAttached(appId, 0x3C4D, 4321, Adopted: false));
         WaitFor(() => published.Any(snapshot => snapshot.Apps.Single(app => app.AppId == appId).State == AppLifecycleState.Foreground));
         loop.Post(new Action(ActionKind.Back, ActionPhase.Press, ActionSource.Remote, 1));
         return (loop, log, dispatched);
@@ -241,7 +241,7 @@ public class OrchestratorLoopTests
             new NullLog());
         loop.Start();
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         loop.Post(new Action(ActionKind.Back, ActionPhase.Press, ActionSource.Remote, 1));
         WaitFor(() => dispatched.Any(command => command is SendPageBack));
 
@@ -279,7 +279,7 @@ public class OrchestratorLoopTests
         WaitFor(() => published.Count >= 1);
 
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => published.Count >= 3);
         loop.Post(new CdpLost("netflix"));
         WaitFor(() => log.Entries.Any(entry => entry.Msg == "cdpLostHandled"));
@@ -321,7 +321,7 @@ public class OrchestratorLoopTests
         WaitFor(() => published.Count >= 1);
 
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => published.Count >= 3);
         loop.Post(new PageVersionRejected("netflix", 2));
         WaitFor(() => log.Entries.Any(entry => entry.Msg == "pageVersionRejectedHandled"));
@@ -390,7 +390,7 @@ public class OrchestratorLoopTests
         loop.Start();
         WaitFor(() => published.Count >= 1);
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => published.Count >= 3);
         var changes = log.Entries.Count(entry => entry.Msg == "appStateChanged");
         var publishedBefore = published.Count;
@@ -427,7 +427,7 @@ public class OrchestratorLoopTests
         if (foreground)
         {
             loop.Post(new LaunchApp("netflix"));
-            loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+            loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
             WaitFor(() => published.Count >= 3);
         }
 
@@ -456,7 +456,7 @@ public class OrchestratorLoopTests
         WaitFor(() => published.Count >= 1);
 
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         loop.Post(new PageVersionRejected("netflix", 2));
         loop.Post(new RestartApp("netflix"));
         WaitFor(() => dispatched.OfType<SendPagePrepareClose>().Any());
@@ -464,7 +464,7 @@ public class OrchestratorLoopTests
         WaitFor(() => dispatched.OfType<StopApp>().Any());
         loop.Post(new CommandCompleted(dispatched.OfType<StopApp>().Single().CmdId));
         WaitFor(() => dispatched.OfType<StartApp>().Count() == 2);
-        loop.Post(new AppWindowAttached("netflix", 0x1A2C, 4322));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2C, 4322, Adopted: false));
         WaitFor(() => log.Entries.Count(entry => entry.Msg == "appStateChanged") == 6);
 
         var entries = log.Entries.Where(entry => entry.Msg == "appStateChanged").ToArray();
@@ -510,14 +510,14 @@ public class OrchestratorLoopTests
 
         if (before == AppLifecycleState.Background)
         {
-            loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+            loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         }
         else
         {
             loop.Post(new LaunchApp("netflix"));
             if (before == AppLifecycleState.Foreground)
             {
-                loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+                loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
             }
         }
 
@@ -546,7 +546,7 @@ public class OrchestratorLoopTests
         WaitFor(() => published.Count >= 1);
 
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         loop.Post(new ProcessExited("netflix"));
         WaitFor(() => published.LastOrDefault()?.Apps.Single(app => app.AppId == "netflix").State == AppLifecycleState.Failed);
         loop.Post(new CloseApp("netflix"));
@@ -684,7 +684,7 @@ public class OrchestratorLoopTests
             log);
         loop.Start();
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         loop.Post(new ForegroundChanged(0x500, 10));
         loop.Post(new ForegroundChanged(0x1A2B, 4321));
@@ -716,7 +716,7 @@ public class OrchestratorLoopTests
             log);
         loop.Start();
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => dispatched.OfType<ActivateWindow>().Any());
         loop.Post(new CommandCompleted(dispatched.OfType<ActivateWindow>().Single().CmdId));
 
@@ -781,7 +781,7 @@ public class OrchestratorLoopTests
             log);
         loop.Start();
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         loop.Post(outcome == "sessionPending" ? new SystemResumed("PBT_APMRESUMEAUTOMATIC") : new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
         WaitFor(() => dispatched.OfType<ScheduleTimer>().Any(timer => timer.Owner == "pause"));
         var deadline = dispatched.OfType<ScheduleTimer>().Single(timer => timer.Owner == "pause").TimerId;
@@ -881,7 +881,7 @@ public class OrchestratorLoopTests
             log);
         loop.Start();
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         loop.Post(fromFailed ? new CdpLost("netflix") : new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
         loop.Post(new CloseApp("netflix"));
         WaitFor(() => dispatched.OfType<ScheduleTimer>().Any(timer => timer.Owner == "close"));
@@ -991,7 +991,7 @@ public class OrchestratorLoopTests
         postsTo = loop;
         loop.Start();
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         loop.Post(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
         WaitFor(() => dispatched.OfType<ShowShell>().Any());
         var showShell = dispatched.OfType<ShowShell>().Single();
@@ -1040,7 +1040,7 @@ public class OrchestratorLoopTests
         postsTo = loop;
         loop.Start();
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         loop.Post(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
         WaitFor(() => dispatched.OfType<ShowShell>().Any());
         AnswerPause(loop, dispatched);
@@ -1275,7 +1275,7 @@ public class OrchestratorLoopTests
 
         loop.Post(new LaunchApp("netflix"));
         WaitFor(() => published.Count >= 2);
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => published.Count >= 3);
         loop.Post(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
         WaitFor(() => published.Count >= 4);
@@ -1347,7 +1347,7 @@ public class OrchestratorLoopTests
         WaitFor(() => published.Count >= 2);
         loop.Post(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
         WaitFor(() => published.Count >= 3);
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => published.Count >= 4);
 
         var snapshots = published.ToArray();
@@ -1400,7 +1400,7 @@ public class OrchestratorLoopTests
         loop.Start();
         WaitFor(() => published.Count >= 1);
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => published.Count >= 3);
 
         loop.Post(new Action(ActionKind.Keyboard, ActionPhase.Press, ActionSource.Remote, 1));
@@ -1493,7 +1493,7 @@ public class OrchestratorLoopTests
         void LaunchNetflix()
         {
             loop.Post(new LaunchApp("netflix"));
-            loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+            loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
             WaitFor(() => published.LastOrDefault()?.Apps.Single(app => app.AppId == "netflix").State == AppLifecycleState.Foreground);
         }
 
@@ -1577,7 +1577,7 @@ public class OrchestratorLoopTests
         loop.Start();
         WaitFor(() => published.Count >= 1);
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => published.Count >= 3);
 
         loop.Post(new PageTextFocusReported("netflix", true));
@@ -1747,7 +1747,7 @@ public class OrchestratorLoopTests
 
         loop.Post(new LaunchApp("netflix"));
         WaitFor(() => published.Count >= 2);
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => published.Count >= 3);
         loop.Post(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
         WaitFor(() => published.Count >= 4);
@@ -1820,7 +1820,7 @@ public class OrchestratorLoopTests
 
         loop.Post(new LaunchApp("netflix"));
         WaitFor(() => published.Count >= 2);
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => published.Count >= 3);
 
         Assert.Equal(
@@ -1952,7 +1952,7 @@ public class OrchestratorLoopTests
         loop.Start();
         WaitFor(() => order.Count >= 1);
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => order.Count >= 3);
 
         loop.Post(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
@@ -1979,7 +1979,7 @@ public class OrchestratorLoopTests
         loop.Post(right);
         WaitFor(() => actions.Count >= 1);
         loop.Post(new LaunchApp("netflix"));
-        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
         WaitFor(() => snapshots.Count >= 3);
         loop.Post(new Action(ActionKind.Left, ActionPhase.Press, ActionSource.Keyboard, 2));
         var marker = new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Keyboard, 3);
@@ -2179,7 +2179,7 @@ public class OrchestratorLoopTests
         {
         }
 
-        public void Probe(ProbeExisting command) => _post(new AppWindowAttached(command.AppId, _hwnd, 4321));
+        public void Probe(ProbeExisting command) => _post(new AppWindowAttached(command.AppId, _hwnd, 4321, Adopted: false));
 
         public void Renew(RenewSession command)
         {

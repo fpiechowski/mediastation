@@ -55,6 +55,11 @@
         for the title of no window, and a Notepad count that is a number.
       - Test-FailedStateEntry (ticket 11.4, DW-175): true only for appStateChanged on warn with data.to 'failed' (case-sensitive);
         false for info, for to 'background', for another message name, for an entry without data and for $null.
+      - Get-DropEntryProblems and Get-AdoptionWindowProblems (ticket 11.5): the rule of the five `page*Dropped` entries (`result`, `reason: adoptionPending` only for a
+        result of "page not reached" and only on info, any other reason is the result) and what an adoption window leaves in a log (no warn from `backTimeout`, `pauseResolved`,
+        `closeResolved`, `*Dropped` or `adoptionWindowExpired`, `backTimeout` on info with the reason); the branch of OK (`starting`, `resumed`, `none`) and the counts.
+      - Start-SlowPageServer, Stop-SlowPageServer and Write-SlowPageDriver (ticket 11.5): a page that answers after the delay on a free loopback port, a stop that removes that
+        process, and a manifest that matches the loopback origin whatever the port and starts on the server.
       - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
         first returns the bare 'Notepad'), the last title when it never does, and '' for no window.
       - Test-PopupHostClass (ticket 11.7, E2E attempt 1, F6): true for the popup host class of a packaged Notepad (`Microsoft.UI.Content.PopupWindowSiteBridge`, with or
@@ -73,7 +78,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Start-SlowPageServer', 'Stop-SlowPageServer', 'Write-SlowPageDriver', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids')
 $failures = 0
 
 function Report {
@@ -737,6 +742,69 @@ try {
     $noData = '{"msg":"appStateChanged","level":"warn"}' | ConvertFrom-Json
     $upperTo = '{"msg":"appStateChanged","level":"warn","data":{"to":"Failed"}}' | ConvertFrom-Json
     Report -Name 'failed-state-entry' -Ok ((Test-FailedStateEntry -Entry $failedWarn) -and -not (Test-FailedStateEntry -Entry $failedInfo) -and -not (Test-FailedStateEntry -Entry $toBackground) -and -not (Test-FailedStateEntry -Entry $otherName) -and -not (Test-FailedStateEntry -Entry $noData) -and -not (Test-FailedStateEntry -Entry $upperTo) -and -not (Test-FailedStateEntry -Entry $null)) -Detail 'the rule let a wrong entry through or refused the right one'
+    # Ticket 11.5: the rule of the five *Dropped entries and what an adoption window leaves in a log.
+    function New-Entry { param([string]$Msg, [string]$Level, [hashtable]$Data) return ([ordered]@{ msg = $Msg; level = $Level; data = $Data } | ConvertTo-Json -Depth 4 | ConvertFrom-Json) }
+    $dropOk = @(
+        (New-Entry 'pageActionDropped' 'info' @{ appId = 'a'; result = 'noRuntime'; reason = 'adoptionPending' }),
+        (New-Entry 'pageBackDropped' 'warn' @{ appId = 'a'; result = 'version'; reason = 'version' }),
+        (New-Entry 'pagePrepareCloseDropped' 'info' @{ appId = 'a'; result = 'noChannel'; reason = 'noChannel' }),
+        (New-Entry 'pagePauseDropped' 'warn' @{ appId = 'a'; result = 'sendFailed'; reason = 'sendFailed' }),
+        (New-Entry 'appStateChanged' 'info' @{ appId = 'a'; to = 'foreground' })
+    )
+    Report -Name 'drop-entry-rule-accepts' -Ok (@(Get-DropEntryProblems -Entries $dropOk).Count -eq 0) -Detail ((Get-DropEntryProblems -Entries $dropOk) -join '; ')
+    $dropBad = @{
+        'no-result' = (New-Entry 'pageOskDropped' 'info' @{ appId = 'a'; reason = 'adoptionPending' })
+        'warn-with-adoption' = (New-Entry 'pageActionDropped' 'warn' @{ appId = 'a'; result = 'noSession'; reason = 'adoptionPending' })
+        'adoption-for-a-live-page' = (New-Entry 'pageBackDropped' 'info' @{ appId = 'a'; result = 'version'; reason = 'adoptionPending' })
+        'reason-is-not-the-result' = (New-Entry 'pagePauseDropped' 'warn' @{ appId = 'a'; result = 'noChannel'; reason = 'sendFailed' })
+        'empty-result' = (New-Entry 'pagePrepareCloseDropped' 'warn' @{ appId = 'a'; result = ''; reason = 'noSession' })
+    }
+    foreach ($name in $dropBad.Keys) {
+        Report -Name "drop-entry-rule-refuses-$name" -Ok (@(Get-DropEntryProblems -Entries @($dropBad[$name])).Count -eq 1) -Detail "problems: $(@(Get-DropEntryProblems -Entries @($dropBad[$name])) -join '; ')"
+    }
+    $windowClean = @(
+        (New-Entry 'appStateChanged' 'info' @{ appId = 'a'; from = 'starting'; to = 'foreground' }),
+        (New-Entry 'backTimeout' 'info' @{ appId = 'a'; cmdId = 4; reason = 'adoptionPending' }),
+        (New-Entry 'pageActionDropped' 'info' @{ appId = 'a'; result = 'noRuntime'; reason = 'adoptionPending' }),
+        (New-Entry 'pauseResolved' 'info' @{ appId = 'a'; outcome = 'dropped'; reason = 'adoptionPending' }),
+        (New-Entry 'backTimeout' 'warn' @{ appId = 'other'; cmdId = 5 })
+    )
+    $clean = Get-AdoptionWindowProblems -Entries $windowClean -AppId 'a'
+    Report -Name 'adoption-window-clean' -Ok (@($clean.Problems).Count -eq 0 -and $clean.Branch -ceq 'starting' -and $clean.BackTimeouts -eq 1 -and $clean.Dropped -eq 1) -Detail ("problems [{0}] branch {1} back {2} dropped {3}" -f (@($clean.Problems) -join '; '), $clean.Branch, $clean.BackTimeouts, $clean.Dropped)
+    $resumed = Get-AdoptionWindowProblems -Entries @((New-Entry 'appStateChanged' 'info' @{ appId = 'a'; from = 'background'; to = 'foreground' })) -AppId 'a'
+    $none = Get-AdoptionWindowProblems -Entries @((New-Entry 'appStateChanged' 'info' @{ appId = 'a'; from = 'notRunning'; to = 'background' })) -AppId 'a'
+    Report -Name 'adoption-window-branches' -Ok ($resumed.Branch -ceq 'resumed' -and $none.Branch -ceq 'none') -Detail "resumed $($resumed.Branch), none $($none.Branch)"
+    $windowBad = @{
+        'warn-back-timeout' = @((New-Entry 'backTimeout' 'warn' @{ appId = 'a'; cmdId = 4 }))
+        'info-back-timeout-without-reason' = @((New-Entry 'backTimeout' 'info' @{ appId = 'a'; cmdId = 4 }))
+        'warn-pause-resolved' = @((New-Entry 'pauseResolved' 'warn' @{ appId = 'a'; outcome = 'timeout' }))
+        'warn-close-resolved' = @((New-Entry 'closeResolved' 'warn' @{ appId = 'a'; outcome = 'timeout' }))
+        'warn-dropped' = @((New-Entry 'pageBackDropped' 'warn' @{ appId = 'a'; result = 'noRuntime'; reason = 'noRuntime' }))
+        'window-expired' = @((New-Entry 'adoptionWindowExpired' 'warn' @{ appId = 'a' }))
+    }
+    foreach ($name in $windowBad.Keys) {
+        $found = Get-AdoptionWindowProblems -Entries $windowBad[$name] -AppId 'a'
+        Report -Name "adoption-window-refuses-$name" -Ok (@($found.Problems).Count -ge 1) -Detail 'the rule let the entry through'
+    }
+    $slowDir = Join-Path $temp 'slow'
+    $slow = $null
+    try {
+        $slow = Start-SlowPageServer -DelayMs 700 -ScriptDir $slowDir
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $client = New-Object System.Net.WebClient
+        $client.Proxy = $null
+        try { $page = $client.DownloadString("http://127.0.0.1:$($slow.port)/") } finally { $client.Dispose() }
+        Report -Name 'slow-page-server' -Ok ($slow.port -gt 0 -and $page -like '*slow page*' -and $clock.ElapsedMilliseconds -ge 600) -Detail "port $($slow.port), $($clock.ElapsedMilliseconds) ms, page '$page'"
+    }
+    finally {
+        if ($null -ne $slow) { Stop-SlowPageServer -ServerPid $slow.pid }
+    }
+    $slowStopped = $null -ne $slow -and (Wait-For -Seconds 5 -Condition { $null -eq (Get-Process -Id $slow.pid -ErrorAction SilentlyContinue) })
+    Report -Name 'slow-page-server-stopped' -Ok $slowStopped -Detail 'the server process is still alive'
+    $driverApp = Join-Path $temp 'slow-app'
+    $manifestPath = Write-SlowPageDriver -AppDir $driverApp -Service 'slow-check' -Port 4321
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Report -Name 'slow-page-driver' -Ok ($manifestPath -like '*page\drivers\slow-check\manifest.json' -and $manifest.service -ceq 'slow-check' -and @($manifest.matches) -ceq 'http://127.0.0.1/*' -and $manifest.startUrl -ceq 'http://127.0.0.1:4321/') -Detail ($manifest | ConvertTo-Json -Compress)
     Report -Name 'window-title-text-no-window' -Ok ((Get-WindowTitleText -Handle ([IntPtr]::Zero)) -ceq '') -Detail 'a zero handle has a title'
     $shellLines = @('{"msg":"start","pid":4243}', '{"msg":"managedShell","data":{"hwnd":1234}}')
     [System.IO.File]::WriteAllText((Join-Path $sinceLog 'mediastation-20260102.jsonl'), ($shellLines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding $false))

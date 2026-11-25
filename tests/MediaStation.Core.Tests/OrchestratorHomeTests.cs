@@ -94,7 +94,7 @@ public class OrchestratorHomeTests
         orchestrator.Handle(new LaunchApp("netflix"));
         orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 2));
 
-        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         Assert.Collection(
             result.Commands,
@@ -146,7 +146,7 @@ public class OrchestratorHomeTests
         time.Advance(TimeSpan.FromSeconds(30));
         orchestrator.Handle(new TimerElapsed(1));
 
-        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321));
+        var result = orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
 
         Assert.DoesNotContain(result.Commands, command => command is ActivateWindow or UnmuteProcessTree or SetInputRouting);
         Assert.Equal([typeof(MuteProcessTree), typeof(MinimizeWindow), typeof(ShowShell)], result.Commands.Select(command => command.GetType()));
@@ -163,7 +163,7 @@ public class OrchestratorHomeTests
         orchestrator.Handle(new LaunchApp("netflix"));
         orchestrator.Handle(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 2));
         var background = Assert.IsType<ShellSnapshot>(
-            orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321)).Snapshot);
+            orchestrator.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false)).Snapshot);
 
         var result = orchestrator.Handle(new LaunchApp("netflix"));
 

@@ -37,7 +37,7 @@ public class OrchestratorFailureTests
             "close" => new CloseApp("nope"),
             "restart" => new RestartApp("nope"),
             "processExited" => new ProcessExited("nope"),
-            "attached" => new AppWindowAttached("nope", 10, 20),
+            "attached" => new AppWindowAttached("nope", 10, 20, Adopted: false),
             "pageVersionRejected" => new PageVersionRejected("nope", 2),
             _ => new CdpLost("nope"),
         };
@@ -328,7 +328,7 @@ public class OrchestratorFailureTests
             "processExited" => new ProcessExited("netflix"),
             "cdpLost" => new CdpLost("netflix"),
             "pageVersionRejected" => new PageVersionRejected("netflix", 2),
-            _ => new AppWindowAttached("netflix", 0x77, 7),
+            _ => new AppWindowAttached("netflix", 0x77, 7, Adopted: false),
         };
 
         var result = orchestrator.Handle(ignored);
@@ -375,7 +375,7 @@ public class OrchestratorFailureTests
         Assert.Equal(stopping.Rev + 1, starting.Rev);
         Assert.Equal(AppLifecycleState.Starting, StateOf(starting, "netflix"));
 
-        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x99, 7));
+        var attached = orchestrator.Handle(new AppWindowAttached("netflix", 0x99, 7, Adopted: false));
 
         Assert.Collection(
             attached.Commands,

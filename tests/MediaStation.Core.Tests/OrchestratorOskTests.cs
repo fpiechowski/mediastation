@@ -773,7 +773,7 @@ public class OrchestratorOskTests
     {
         var orchestrator = StartedLooking(lookup);
         orchestrator.Handle(new LaunchApp(Netflix));
-        var attached = orchestrator.Handle(new AppWindowAttached(Netflix, 0x1A2B, 4321));
+        var attached = orchestrator.Handle(new AppWindowAttached(Netflix, 0x1A2B, 4321, Adopted: false));
         foreach (var window in attached.Commands.OfType<WindowCommand>())
         {
             orchestrator.Handle(new CommandCompleted(window.CmdId));

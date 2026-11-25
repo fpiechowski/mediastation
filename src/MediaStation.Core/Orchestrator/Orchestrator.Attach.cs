@@ -31,7 +31,7 @@ public sealed partial class Orchestrator
         // więc `NotRunning` znaczy brak startu w locie i brak terminu `Starting` do skorelowania.
         if (app.State == AppLifecycleState.NotRunning)
         {
-            return OnAdopt(app, attached.Hwnd, attached.RootPid);
+            return OnAdopt(app, attached.Hwnd, attached.RootPid, attached.Adopted);
         }
 
         if (app.State == AppLifecycleState.Failed)
@@ -59,6 +59,11 @@ public sealed partial class Orchestrator
                 compensating.Add(staleTimer);
             }
 
+            if (attached.Adopted && RaiseAdoptionWindow(app) is { } compensatingWindow)
+            {
+                compensating.Add(compensatingWindow);
+            }
+
             return new OrchestratorResult(compensating, Snapshot());
         }
 
@@ -72,6 +77,12 @@ public sealed partial class Orchestrator
         if (CancelStartTimeout(app.AppId) is { } cancel)
         {
             commands.Add(cancel);
+        }
+
+        // An OK that came before the probe's fact: the process found alive is adopted while the app is already starting (DW-191).
+        if (attached.Adopted && RaiseAdoptionWindow(app) is { } window)
+        {
+            commands.Add(window);
         }
 
         return new OrchestratorResult(commands, Snapshot());
@@ -110,18 +121,24 @@ public sealed partial class Orchestrator
     /// wyborze kafelka. Aplikacja <c>web</c> dostaje od razu termin i <see cref="ShowShell"/>, a wyciszenie i minimalizacja czekają na wynik <c>pause</c>, które pójdzie po
     /// <see cref="PageSessionReady"/>, bo adoptowany odcinek może grać, a strona nie jest jeszcze pod CDP.
     /// </summary>
-    private OrchestratorResult OnAdopt(AppState app, long hwnd, int rootPid)
+    private OrchestratorResult OnAdopt(AppState app, long hwnd, int rootPid, bool adopted)
     {
         app.Hwnd = hwnd;
         app.RootPid = rootPid;
         app.State = AppLifecycleState.Background;
 
         // The adopted page has not answered yet: until PageSessionReady its unreachable page is expected (ticket 12.12, AD-14).
-        app.AdoptionPending = app.Type == AppType.Web;
+        // The window has a fixed deadline (DW-190); the flag and its timer come from one place.
+        var window = adopted ? RaiseAdoptionWindow(app) : null;
         var commands = app.Type == AppType.Web ? BeginLeave(app, sendPause: false) : HideCommands(app);
         if (!AnotherAppIsActive(app))
         {
             commands.Add(new ShowShell(NextCmdId()));
+        }
+
+        if (window is not null)
+        {
+            commands.Add(window);
         }
 
         return new OrchestratorResult(commands, Snapshot());

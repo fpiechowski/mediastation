@@ -73,9 +73,9 @@ public partial class BrowserHostTests
 
         Assert.Equal(
             [
-                new AppWindowAttached(AppId, 0x1234, 4242),
+                new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false),
                 new CommandCompleted(7),
-                new AppWindowAttached(AppId, 0x1235, 4243),
+                new AppWindowAttached(AppId, 0x1235, 4243, Adopted: false),
                 new CommandCompleted(8),
             ],
             h.Posted);
@@ -165,7 +165,7 @@ public partial class BrowserHostTests
 
         h.Host.Start(new StartApp(9, AppId));
         await h.WaitPosted(5);
-        Assert.Equal([new AppWindowAttached(AppId, 0x1235, 4243), new CommandCompleted(9)], h.Posted.Skip(3));
+        Assert.Equal([new AppWindowAttached(AppId, 0x1235, 4243, Adopted: false), new CommandCompleted(9)], h.Posted.Skip(3));
 
         h.Host.Stop(new StopApp(10, AppId));
         await h.WaitPosted(7);

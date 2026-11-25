@@ -592,8 +592,13 @@ function Invoke-Phase {
     if ($restoreBakLeft) { $failLines += 'apps.json.restore-bak was left behind (put back by the suite)' }
 
     # Log slice of the phase window.
-    $slice = Select-LogWindow -Lines (Read-LogLines -Since $start) -From $start -To $end
-    [System.IO.File]::WriteAllText((Join-Path $dir 'mediastation.jsonl'), $(if ($slice.Count -gt 0) { ($slice -join "`n") + "`n" } else { '' }), $utf8)
+    # A phase that runs in a data root of its own (adopt, ticket 11.5) writes its log into the folder itself; the slice of the user's log would overwrite it.
+    $phaseLog = Join-Path $dir 'mediastation.jsonl'
+    if (-not (Test-Path -LiteralPath $phaseLog) -or (Get-Item -LiteralPath $phaseLog).Length -eq 0) {
+        $slice = Select-LogWindow -Lines (Read-LogLines -Since $start) -From $start -To $end
+        [System.IO.File]::WriteAllText($phaseLog, $(if ($slice.Count -gt 0) { ($slice -join "`n") + "`n" } else { '' }), $utf8)
+    }
+    else { $slice = @([System.IO.File]::ReadAllLines($phaseLog, $utf8) | Where-Object { $_.Trim().Length -gt 0 }) }
     $measurementsPath = Join-Path $dir 'measurements.jsonl'
     $measurements = if (Test-Path -LiteralPath $measurementsPath) { ConvertFrom-JsonLines -Lines ([System.IO.File]::ReadAllLines($measurementsPath, $utf8)) } else { @() }
     $screenshots = @(Get-ChildItem -LiteralPath $dir -Filter '*.png' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })

@@ -93,7 +93,7 @@ public partial class BrowserHostTests
         await h.WaitPosted(2);
 
         Assert.Equal(
-            [new AppWindowAttached(AppId, 0x1234, 4242), new CommandCompleted(7)],
+            [new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandCompleted(7)],
             h.Posted);
         var (exe, args) = Assert.Single(h.Launcher.Starts);
         Assert.Equal(Exe, exe);
@@ -285,7 +285,7 @@ public partial class BrowserHostTests
         h.Host.Start(new StartApp(7, AppId));
         await h.WaitPosted(2);
 
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242), new CommandCompleted(7)], h.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandCompleted(7)], h.Posted);
         Assert.Equal([Exe], h.VersionReads);
         var messages = h.Log.Messages();
         Assert.True(Array.IndexOf(messages, "browserVersion") < Array.IndexOf(messages, "browserVersionChanged"));
@@ -352,7 +352,7 @@ public partial class BrowserHostTests
         h.Host.Start(new StartApp(7, AppId));
         await h.WaitPosted(2);
 
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242), new CommandCompleted(7)], h.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandCompleted(7)], h.Posted);
         var version = h.Log.Entries.Single(e => e.Msg == "browserVersion");
         Assert.Equal(expectedVersion, version.Data!["version"]);
         Assert.Equal(expectedPrevious, version.Data["previous"]);
@@ -396,7 +396,7 @@ public partial class BrowserHostTests
         h.Time.Advance(TimeSpan.FromSeconds(15));
         await h.WaitPosted(2);
 
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242), new CommandFailed(7, ErrorCode.CdpUnavailable)], h.Posted);
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandFailed(7, ErrorCode.CdpUnavailable)], h.Posted);
         var messages = h.Log.Messages();
         Assert.True(Array.IndexOf(messages, "browserVersionChanged") < Array.IndexOf(messages, "appLaunch"));
         var changed = h.Log.Entries.Single(e => e.Msg == "browserVersionChanged");
@@ -446,7 +446,7 @@ public partial class BrowserHostTests
         h.Host.Start(new StartApp(8, AppId));
         await h.WaitPosted(3);
 
-        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242), new CommandCompleted(8)], h.Posted.Skip(1));
+        Assert.Equal([new AppWindowAttached(AppId, 0x1234, 4242, Adopted: false), new CommandCompleted(8)], h.Posted.Skip(1));
         Assert.Single(h.Launcher.Starts);
         Assert.Equal(0, h.Process.CloseCalls);
     }
@@ -472,7 +472,7 @@ public partial class BrowserHostTests
         h.Process.Exit(1);
         await h.WaitPosted(4);
 
-        Assert.Equal([new AppWindowAttached(AppId, 0x1235, 4243), new CommandCompleted(8)], h.Posted.Skip(2));
+        Assert.Equal([new AppWindowAttached(AppId, 0x1235, 4243, Adopted: false), new CommandCompleted(8)], h.Posted.Skip(2));
         Assert.Equal(2, h.ProfileChecks.Count);
         Assert.False(h.ProfileChecks[0].FirstExited);
         Assert.True(h.ProfileChecks[1].FirstExited);

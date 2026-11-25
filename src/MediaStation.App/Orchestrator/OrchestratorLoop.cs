@@ -188,7 +188,8 @@ public sealed class OrchestratorLoop : IDisposable
     /// <summary>
     /// Wpis <c>pauseResolved</c>: strona nie zatrzymała się albo nie odpowiedziała to ostrzeżenie, a <c>reason</c> ma tylko pauza niedostarczona.
     /// An undelivered pause with <c>reason: adoptionPending</c>, which the host gives only while the adoption waits for the page, is
-    /// <c>info</c> (DW-189); <c>notPaused</c> and <c>timeout</c> stay warnings.
+    /// <c>info</c> (DW-189), and so is a <c>timeout</c> of a pause that was sent in that window (the Orchestrator gives it the same reason, DW-192); the level follows
+    /// the reason, never the flag. <c>notPaused</c> and any other <c>timeout</c> stay warnings.
     /// </summary>
     private void LogPauseResolved(PauseResolved pause)
     {
@@ -203,8 +204,8 @@ public sealed class OrchestratorLoop : IDisposable
             data["reason"] = pause.Reason;
         }
 
-        var expectedDrop = pause.Outcome == PauseOutcome.Dropped && pause.Reason == PageDropReasons.AdoptionPending;
-        if (pause.Outcome is PauseOutcome.NotPaused or PauseOutcome.Timeout || (pause.Outcome == PauseOutcome.Dropped && !expectedDrop))
+        var expected = pause.Outcome is PauseOutcome.Dropped or PauseOutcome.Timeout && pause.Reason == PageDropReasons.AdoptionPending;
+        if (pause.Outcome == PauseOutcome.NotPaused || (pause.Outcome is PauseOutcome.Timeout or PauseOutcome.Dropped && !expected))
         {
             _log.Warn(Src, "pauseResolved", data);
         }
@@ -215,7 +216,8 @@ public sealed class OrchestratorLoop : IDisposable
     }
 
     /// <summary>
-    /// The <c>closeResolved</c> entry: a page that does not answer in time is always a warning, and an unreachable page is a warning
+    /// The <c>closeResolved</c> entry: a page that does not answer in time is a warning unless the close started while the adoption waited for the page
+    /// (<c>reason: adoptionPending</c>, DW-192), and an unreachable page is a warning
     /// unless the close started in <c>Failed</c> (<see cref="CloseResolved.AppFailed"/>), where no live page session is expected and
     /// the failure already has its own entry when the page was lost (<c>cdpLost</c> or <c>pageMessageRejected</c>, both warn; <c>processExited</c>
     /// is an info entry of the host and <c>appStateChanged</c> to <c>failed</c> is a warn entry, DW-175) (AD-14), or the host reported <c>reason: adoptionPending</c>, which it gives only while
@@ -235,7 +237,8 @@ public sealed class OrchestratorLoop : IDisposable
         }
 
         var expectedDrop = close.AppFailed || close.Reason == PageDropReasons.AdoptionPending;
-        if (close.Outcome == CloseOutcome.Timeout || (close.Outcome == CloseOutcome.Dropped && !expectedDrop))
+        var timedOutInWindow = close.Outcome == CloseOutcome.Timeout && close.Reason == PageDropReasons.AdoptionPending;
+        if ((close.Outcome == CloseOutcome.Timeout && !timedOutInWindow) || (close.Outcome == CloseOutcome.Dropped && !expectedDrop))
         {
             _log.Warn(Src, "closeResolved", data);
         }
@@ -393,16 +396,32 @@ public sealed class OrchestratorLoop : IDisposable
                     });
                 }
 
-                // Rozstrzygnięcie Back (AD-7): termin to ostrzeżenie, bo strona nie odpowiedziała na czas.
+                // The adoption window ran out with the flag up (AD-14, DW-190): a program error, because the host always ends the wait with a verdict.
+                if (result.AdoptionWindowExpired is { } expired)
+                {
+                    _log.Warn(Src, "adoptionWindowExpired", new Dictionary<string, object?> { ["appId"] = expired.AppId });
+                }
+
+                // Rozstrzygnięcie Back (AD-7): termin to ostrzeżenie, bo strona nie odpowiedziała na czas. A Back sent while the adoption waited for the page
+                // (`reason: adoptionPending`) is `info` (DW-192); the level follows the reason, and a Back without it keeps the old shape `{appId, cmdId}`.
                 if (result.BackResolved is { } back)
                 {
                     if (back.Outcome == BackOutcome.Timeout)
                     {
-                        _log.Warn(Src, "backTimeout", new Dictionary<string, object?>
+                        var timeoutData = new Dictionary<string, object?>
                         {
                             ["appId"] = back.AppId,
                             ["cmdId"] = back.CmdId,
-                        });
+                        };
+                        if (back.Reason == PageDropReasons.AdoptionPending)
+                        {
+                            timeoutData["reason"] = back.Reason;
+                            _log.Info(Src, "backTimeout", timeoutData);
+                        }
+                        else
+                        {
+                            _log.Warn(Src, "backTimeout", timeoutData);
+                        }
                     }
                     else
                     {
