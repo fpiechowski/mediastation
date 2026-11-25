@@ -223,3 +223,26 @@ Status: built.
 - **Follow-up review recommended:** `false`: żaden patch `high`, trzy `medium` (dwa to testy, jeden to pokrycie adaptera), poza łapaniem wyjątków obserwacji `quit` kod produktu się nie zmienił.
 - **Weryfikacja (Dev):** `dotnet build` 0/0; `dotnet build tools/sdl-app-standin -c Release` 0 błędów; `dotnet test` 4228 (4227 przeszło, 1 pominięty, 0 niepowodzeń; nowe testy czasowe powtórzone 3 razy bez błędu); `-SelfTest` sondy i `check-moonlight-host.ps1` exit 0 w `powershell` i `pwsh`; `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 w obu powłokach; stand-in `linger` i `wait-quit` sprawdzone ręcznie. Sonda na żywo: exit 0, klasa `windowGone`. Aplikacji ani kontroli na żywo (M1, M10, M11, M12, `check-moonlight-return`, `check-audio-tiles`) ten etap nie uruchamiał: to E2E.
 - **Ryzyka resztkowe:** prawdziwy przebieg M1/M10 na końcowym kodzie (E2E); zabicie `quit` 3 s po zniknięciu okna bez odpowiedzi hosta (rzadki przypadek, patrz triage); AD-10 bez opisu trzech sygnałów.
+
+## E2E checks
+
+Maszyna: **UM760** (MEDIASTATION, płyta F7BSI, model EliteMini Series), sprawdzone poleceniem z AGENTS.md 2026-11-25. HEAD: `ec0eea2aa1471af8806f39f35960f4cb8306663f`. Przebieg 05:27–05:36 czasu lokalnego (04:27–04:36 UTC w logach). Sonda hosta `alder:47989` (`TcpClient`, limit 2 s) o 05:27:28: **odpowiada**, druga sonda niepotrzebna.
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Publikacja z HEAD | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass (exit 0) | `src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\`; wersja HEAD w logu `start` sprawdzana przez kontrolę |
+| M1 na prawdziwym kliencie (`alder`, próba 1) | `tools/check-moonlight-host.ps1` | pass | log MediaStation 04:28:12.261 `moonlightQuit {args: [quit, alder]}`, 04:28:13.057 `moonlightStreamWindowGone {afterMs: 802}`, 04:28:13.718 `moonlightQuitAnswered {afterMs: 1452}`, 04:28:16.094 `appStopped {graceful: false, stage: quit}` i `processExited {cause: stop}` (3,83 s po `moonlightQuit`, mniej niż 29,9 s), zero `moonlightQuitTimedOut`, `stopping>notRunning` z `ProcessExited`; nota: `stop signal [answered@1452, windowGone@802]`; Moonlight i okno zniknęły, shell na wierzchu (zrzut `m1-closed.png` obejrzany: ekran główny MediaStation, kafelek Game); log `quit` klienta: `Quit response ... status_code="200" ... <cancel>1</cancel>` |
+| M10 (sesja adoptowana, prawdziwy klient) | to samo uruchomienie | pass | 04:28:44.105 `moonlightQuit`, `windowGone` 788 ms, `answered` 1446 ms, `appStopped {graceful: false, stage: quit}` 04:28:47.955, `processExited` 3,85 s po `moonlightQuit`, shell na wierzchu, brak procesu Moonlight; `measurements.jsonl` `m10-stop` z sygnałami |
+| M11 stand-in `linger` | to samo uruchomienie | pass | `processExited` 3,3 s po `quit`, stage `quit`, zero pozostałych procesów; `m11-closed.png` |
+| M12 stand-in `wait-quit` | to samo uruchomienie | pass | `processExited` 1,2 s po `quit`, stage `quit`; `m12-closed.png` |
+| M2–M6, M8, M9, M7 | to samo uruchomienie | pass (exit 0, `problems: []`) | M4 0,1 s `quit`; M5 35,1 s `kill`; M6 30,1 s `close`; M8 adopcja dwa razy; M9 bez adopcji; M7 `quit` żywy po 40 s wobec nieistniejącego hosta (obserwacja, bez werdyktu) |
+| Regresja 10.5 | `tools/check-moonlight-return.ps1 -StandIn -Cycles 2` | pass (exit 0) | `OK: 2/2 cycles`; `moonlight-return-20261125-043330` |
+| Regresja 10.11 | `tools/check-audio-tiles.ps1` | pass (exit 0) | `VERDICT PASS`; `audio-tiles-20261125-043404` (przebieg na stand-inie; prawdziwego klienta ta kontrola tym razem nie zamykała) |
+
+Dowody M1–M12: `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\moonlight-host-evidence-20261125-042747` (`measurements.jsonl`, zrzuty `m*.png`, logi klienta `m1-client-*`, `m10-client-*`). `settings.json` i `apps.json` bajt w bajt jak przed przebiegiem sprawdza sama kontrola (exit 0, brak problemów).
+
+**Gałęzie na żywo.** Wystąpiły obie ścieżki sygnału u prawdziwego klienta: `windowGone` (ok. 0,8 s) i `answered` (ok. 1,45 s); okno znika przed odpowiedzią hosta, więc kończy stop sygnał `windowGone` po `QuitSettleTimeout` (3 s), a `answered` zabija `quit` w trakcie osiadania. Bez przebiegu na żywo, tylko testy jednostkowe: `processKillTimedOut` po zniknięciu okna, jednoodczytowe zniknięcie okna, `quit` z `startFailed` przy żywym hoście.
+
+**Rejestr.** DW-309: `resolution` z folderem dowodów i `status: done`. DW-307: linia Update z dowodem (shell na wierzchu w M1 i M10), zostaje `open`.
+
+E2E verdict: pass
