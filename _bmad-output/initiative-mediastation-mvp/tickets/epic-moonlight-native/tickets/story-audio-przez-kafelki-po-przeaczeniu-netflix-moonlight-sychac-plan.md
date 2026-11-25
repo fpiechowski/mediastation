@@ -315,3 +315,25 @@ Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`). H
 Gałęzie bez przebiegu na żywo (jawnie): słyszalność przy prawdziwych aplikacjach (odbiór na UM760, Done when 4); prawdziwa nowa sesja po zmianie odcinka Netflixa (zastąpiona procesem tonu, Design Notes); brak urządzenia audio (urządzenie jest, `defaultRenderDevice:true`); gałąź „Netflix/Moonlight na stand-inie z powodu n/a” nie wystąpiła w przebiegu 1 (obie strony prawdziwe); zamknięcie prawdziwego klienta przez „Zamknij” (DW-309) nieużywane.
 
 E2E verdict: fail
+
+### Attempt 2
+
+Maszyna: **UM760** (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`). HEAD `50bf9d5aad0c767f0bd08386c729d0ee5e42252e`. Czas 2026-11-25 04:15-04:20 (czas lokalny; dziennik kontroli w UTC, 03:15-03:19).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| publish | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | pass | exit 0 |
+| Sonda hosta | TcpClient `alder:47989`, 2 s, 04:15:25 | odpowiada | druga sonda (~10 min później) pominięta: przebieg 1 poszedł z prawdziwym klientem |
+| Bramka czytnika | `audio-probe selftest` (pierwszy krok kontroli) | pass | `set mute=True by flag: read muteFlag=True ... muted=True`, potem `False` |
+| Przebieg 1 (prawdziwy Netflix na kopii profilu, 9230, + prawdziwy Moonlight) | `check-audio-tiles.ps1` | **pass**, exit 0, `VERDICT PASS` | `%LOCALAPPDATA%\MediaStation\logsudio-tiles-20261125-031544\` (`run.log`, `audio-tiles.jsonl`); 13 przełączeń, wszystkie `rule=ok`, tło `bg=k/k` wyciszone, pierwszy plan `fg=k/k` niewyciszony; nowe sesje w tle (17 pomiarów) i na pierwszym planie (7) w 0-1 ms od pojawienia się (min 0, max 0 / max 1), bez wiersza `info: ... not applicable` (`netflixReason`, `moonlightReason` puste); pozycja Netflixa przywrócona (-0,25 s, w 5 s); po zamknięciu MediaStation 2 sesje, 0 wyciszonych; `apps.json` AB69FD619521 i `settings.json` AA2BF71F1FB1 przed i po |
+| Przebieg 2 (stand-iny) | `check-audio-tiles.ps1 -NetflixStandIn -MoonlightStandIn` | pass, exit 2, `VERDICT not applicable: stand-ins requested; stand-in assertions passed` | `...udio-tiles-20261125-031739\`; 13 przełączeń, newBg min 0 max 0, po zamknięciu 2 sesje 0 wyciszonych; skróty plików jak wyżej |
+| `dotnet test` | wszystkie | pass | 4197 testów, 0 niepowodzeń, 4196 powodzeń, 1 pominięty (opt-in) |
+| `check-checks-module`, `check-run-entries` | Windows PowerShell 5.1 i pwsh | pass | 4 x exit 0 |
+| `check-audio-tiles.ps1 -SelfTest` | 5.1 i pwsh | pass | 2 x exit 0 |
+| AC 5 (zajęta blokada / działający MediaStation) | nie powtórzone w próbie 2 | pass (z próby 1) | próba 1: exit 2 `VERDICT could not run: MediaStation or Moonlight is already running; close it and retry.`; zmiana w próbie 2 dotyczy tylko bramki czytnika i IID, nie tej ścieżki |
+
+Uwaga: czasy wyciszenia nowej sesji to 0 ms, bo sesja jest przy pierwszym odczycie już w stanie docelowym (wyciszenie Windows per aplikacja albo reguła zdążyła przed odczytem); wymagany próg 2 s dotrzymany. Poprawka IID z dev #2 usunęła przyczynę porażki z próby 1 (odczyt `muteFlag`).
+
+Gałęzie bez przebiegu na żywo (jawnie): słyszalność przy prawdziwych aplikacjach (odbiór na UM760, Done when 4); prawdziwa nowa sesja po zmianie odcinka Netflixa (zastąpiona procesem tonu, Design Notes); brak urządzenia audio (urządzenie jest); gałąź stand-inu z powodu n/a (host odpowiadał, Netflix grał) nie wystąpiła w przebiegu 1; drugie sondowanie hosta pominięte, bo pierwsze odpowiedziało; zamknięcie prawdziwego klienta przez „Zamknij” (DW-309) nieużywane.
+
+E2E verdict: pass
