@@ -43,6 +43,14 @@ public class TracingInputTargetTests
         }
 
         public InputDecision OnTimer(DateTimeOffset now) => Pass;
+
+        public bool Silent { get; init; }
+
+        public int Resets { get; private set; }
+
+        public bool IsKeyboardHoldSilent(DateTimeOffset now) => Silent;
+
+        public void ResetHookState() => Resets++;
     }
 
     private static InputRoutingState RoutingIn(InputMode mode)
@@ -71,6 +79,24 @@ public class TracingInputTargetTests
         Assert.Single(key.Actions);
         Assert.False(hid.Swallow);
         Assert.Equal(2, inner.Calls);
+    }
+
+    [Theory]
+    [InlineData(InputMode.Shell)]
+    [InlineData(InputMode.Osk)]
+    public void The_hook_watchdog_members_are_forwarded_to_the_inner_target_in_every_mode_and_leave_no_entry(InputMode mode)
+    {
+        // DW-6: under MS_INPUT_TRACE=1 the hub gets this wrapper, so the watchdog must see the same answers and resets as without it.
+        var log = new RecordingLog();
+        var inner = new StubTarget { Silent = true };
+        var target = new TracingInputTarget(inner, log, RoutingIn(mode));
+
+        Assert.True(target.IsKeyboardHoldSilent(DateTimeOffset.UnixEpoch));
+        target.ResetHookState();
+
+        Assert.Equal(1, inner.Resets);
+        Assert.Empty(log.Entries);
+        Assert.False(new TracingInputTarget(new StubTarget(), log, RoutingIn(mode)).IsKeyboardHoldSilent(DateTimeOffset.UnixEpoch));
     }
 
     [Theory]

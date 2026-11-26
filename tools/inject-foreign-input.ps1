@@ -2,6 +2,7 @@
 .SYNOPSIS
     Diagnostic tool (ticket 8.19, DW-267): injects input "from a hand" while a check runs, from a second process, so that a check can be seen
     to name input it did not send. Run beside tools/check-osk-netflix.ps1 or tools/check-netflix-dpad.ps1, never instead of them.
+    Mode `lost-keyup` (ticket 11.15, DW-6) is the exception: it needs no check, only the MediaStation app on its Home screen with the window on top.
 
 .DESCRIPTION
     Waits until the newest evidence folder of a check (named by -EvidencePrefix, created after this tool started) has a `measurements.jsonl`
@@ -19,17 +20,31 @@
                            so read it before and after a run. It changes the volume nowhere else. Step 11 of tools/check-netflix-dpad.ps1 must then name `AudioVolumeUp` and
                            `AudioVolumeDown`, `in step 9` and `device` (stage `raw-keys-browse`, with -DelayMs 1500 so the keys land in step 9).
 
+      -Mode lost-keyup     A key-down of -VirtualKey (default 0x28, Down), then -SilentMs of nothing (default 4500: no autorepeat and no key-up, as a held
+                           key whose key-up the system lost, for example at a session lock), a second key-down, 100 ms, and the key-up. The key-up is
+                           sent in a `finally`, so the key never stays down. With the hook watchdog (InputHub, `HookSilenceMs` 3000) the app logs one
+                           `inputHookReregistered {reason: silentHold}` 3.0-4.0 s after the first key-down, gives no `repeat` after it, and the second
+                           key-down gives a `press` (a hook without the watchdog swallows it as autorepeat). Needs no -EvidencePrefix and no -Stage:
+                           without -Stage it injects after -DelayMs. Run `tools/hook-probe` beside it to see the three events the system got.
+
     Start it in its own process before the check (the check clears and creates its evidence folder later) and give it a -TimeoutSeconds
     that covers the check's start. Exit code 0 when it injected, 1 when the stage never appeared.
 
 .PARAMETER EvidencePrefix
-    Folder name prefix under %LOCALAPPDATA%\MediaStation\logs, e.g. `osk-netflix-evidence-` or `netflix-dpad-evidence-`.
+    Folder name prefix under %LOCALAPPDATA%\MediaStation\logs, e.g. `osk-netflix-evidence-` or `netflix-dpad-evidence-`. Required with -Stage.
 
 .PARAMETER Stage
-    The `stage` of the `measurements.jsonl` record to wait for.
+    The `stage` of the `measurements.jsonl` record to wait for. Required for `cursor-drift` and `volume-keys`; optional for `lost-keyup`, where an empty
+    value means "inject after -DelayMs, with no check running".
 
 .PARAMETER Mode
-    `cursor-drift` or `volume-keys`.
+    `cursor-drift`, `volume-keys` or `lost-keyup`.
+
+.PARAMETER VirtualKey
+    `lost-keyup` only: the virtual-key code of the key that is held and let go (default 0x28, Down).
+
+.PARAMETER SilentMs
+    `lost-keyup` only: how long the key stays down with no event between the two key-downs (default 4500, longer than the 3000 ms silence limit of the watchdog).
 
 .PARAMETER Out
     Where the JSON of what was done is written. Default: a file in the temp directory named by the mode and the start time.
@@ -48,15 +63,21 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/inject-foreign-input.ps1 -EvidencePrefix netflix-dpad-evidence- -Stage raw-keys-browse -Mode volume-keys -DelayMs 1500
 #>
 param(
-    [Parameter(Mandatory)][string]$EvidencePrefix,
-    [Parameter(Mandatory)][string]$Stage,
-    [Parameter(Mandatory)][ValidateSet('cursor-drift', 'volume-keys')][string]$Mode,
+    [string]$EvidencePrefix = '',
+    [string]$Stage = '',
+    [Parameter(Mandatory)][ValidateSet('cursor-drift', 'volume-keys', 'lost-keyup')][string]$Mode,
     [string]$Out = '',
     [int]$DelayMs = 0,
-    [int]$TimeoutSeconds = 900
+    [int]$TimeoutSeconds = 900,
+    [int]$VirtualKey = 0x28,
+    [int]$SilentMs = 4500
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Mode -ne 'lost-keyup' -and ($Stage.Length -eq 0 -or $EvidencePrefix.Length -eq 0)) { throw "Mode $Mode needs -EvidencePrefix and -Stage." }
+if ($Stage.Length -gt 0 -and $EvidencePrefix.Length -eq 0) { throw '-Stage needs -EvidencePrefix.' }
+if ($VirtualKey -lt 1 -or $VirtualKey -gt 254) { throw "-VirtualKey $VirtualKey is not a virtual-key code (1-254)." }
+if ($SilentMs -lt 0) { throw '-SilentMs must not be negative.' }
 if ($Out.Length -eq 0) { $Out = Join-Path ([System.IO.Path]::GetTempPath()) ('inject-foreign-input-' + $Mode + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json') }
 
 Add-Type -Namespace ForeignInput -Name Native -MemberDefinition @'
@@ -68,7 +89,8 @@ $logs = Join-Path $env:LOCALAPPDATA 'MediaStation\logs'
 $since = Get-Date
 $deadline = $since.AddSeconds($TimeoutSeconds)
 $needle = '"stage":"' + $Stage + '"'
-$seen = $false
+# No stage: nothing to wait for, the injection follows -DelayMs.
+$seen = ($Stage.Length -eq 0)
 $evidence = $null
 while ((Get-Date) -lt $deadline -and -not $seen) {
     $evidence = Get-ChildItem -LiteralPath $logs -Directory -Filter "$EvidencePrefix*" -ErrorAction SilentlyContinue |
@@ -90,8 +112,29 @@ if (-not $seen) {
 
 if ($DelayMs -gt 0) { Start-Sleep -Milliseconds $DelayMs }
 $start = [DateTimeOffset]::UtcNow.ToString('o')
+$events = $null
 if ($Mode -eq 'cursor-drift') {
     for ($i = 0; $i -lt 100; $i++) { [ForeignInput.Native]::mouse_event(1, 2, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 10 }
+}
+elseif ($Mode -eq 'lost-keyup') {
+    # KEYEVENTF_EXTENDEDKEY 1 (the arrows are extended keys), KEYUP 2. The key-up is sent in the `finally`, so an error or a stop never leaves the key down.
+    $events = [ordered]@{ firstDown = $null; secondDown = $null; up = $null }
+    $isDown = $false
+    try {
+        [ForeignInput.Native]::keybd_event([byte]$VirtualKey, 0, 1, [UIntPtr]::Zero)
+        $isDown = $true
+        $events.firstDown = [DateTimeOffset]::UtcNow.ToString('o')
+        Start-Sleep -Milliseconds $SilentMs
+        [ForeignInput.Native]::keybd_event([byte]$VirtualKey, 0, 1, [UIntPtr]::Zero)
+        $events.secondDown = [DateTimeOffset]::UtcNow.ToString('o')
+        Start-Sleep -Milliseconds 100
+    }
+    finally {
+        if ($isDown) {
+            [ForeignInput.Native]::keybd_event([byte]$VirtualKey, 0, 3, [UIntPtr]::Zero)
+            $events.up = [DateTimeOffset]::UtcNow.ToString('o')
+        }
+    }
 }
 else {
     # KEYEVENTF_EXTENDEDKEY 1, KEYUP 2: VK_VOLUME_UP (0xAF) then VK_VOLUME_DOWN (0xAE), so the level ends where it was.
@@ -103,6 +146,9 @@ else {
     }
 }
 $end = [DateTimeOffset]::UtcNow.ToString('o')
-Set-Content -LiteralPath $Out -Value (@{ mode = $Mode; stage = $Stage; start = $start; end = $end; evidence = $evidence.Name } | ConvertTo-Json -Compress)
-Write-Host "injected $Mode from $start to $end into the run of $($evidence.Name); summary in $Out"
+$evidenceName = if ($null -ne $evidence) { $evidence.Name } else { '' }
+$summary = [ordered]@{ mode = $Mode; stage = $Stage; start = $start; end = $end; evidence = $evidenceName }
+if ($null -ne $events) { $summary.virtualKey = $VirtualKey; $summary.silentMs = $SilentMs; $summary.events = $events }
+Set-Content -LiteralPath $Out -Value ($summary | ConvertTo-Json -Compress -Depth 4)
+Write-Host "injected $Mode from $start to $end into the run of $evidenceName; summary in $Out"
 exit 0

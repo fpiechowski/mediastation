@@ -100,6 +100,13 @@ public sealed class InputPolicy : IInputTarget
     /// </summary>
     public const int MaxRepeatHoldMs = 60_000;
 
+    /// <summary>
+    /// How long a held keyboard entry may see no hook event before the hook watchdog counts it as lost (DW-6). A really held key
+    /// gives system autorepeat every 400 ms at the slowest (the longest repeat delay is 1000 ms), so 3 s without an event means
+    /// a lost key-up or a lost hook. Held keys of the checks (about 1.3 s, injected, no autorepeat) stay below it.
+    /// </summary>
+    public const int HookSilenceMs = 3000;
+
     private static readonly IReadOnlyList<ActionMessage> NoActions = Array.Empty<ActionMessage>();
     internal static readonly InputDecision PassDecision = new(false, NoActions);
 
@@ -225,6 +232,8 @@ public sealed class InputPolicy : IInputTarget
                 // frees the long that waited for the old one. A really held key gives one Action per MaxRepeatHoldMs.
                 if (!InputHolds.IsStale(autorepeat, key.TimeMs))
                 {
+                    // The autorepeat is a hook event: it shows the hook still delivers for this held key (DW-6).
+                    _holds.Touch(id);
                     return new InputDecision(autorepeat.Swallow, NoActions);
                 }
 
@@ -274,6 +283,24 @@ public sealed class InputPolicy : IInputTarget
 
         // Key-up bez key-down (np. hook startował w trakcie trzymania) rozstrzyga bieżący wiersz kopii i bramka foreground.
         return new InputDecision(!IsForeign() && ShouldSwallow(kind, routing), NoActions);
+    }
+
+    /// <summary>
+    /// Whether a keyboard entry has seen no hook event for longer than <see cref="HookSilenceMs"/>: the hook watchdog's
+    /// signal of a lost key-up or a lost hook (DW-6). Gamepad entries do not count.
+    /// </summary>
+    public bool IsKeyboardHoldSilent(DateTimeOffset now) => _holds.HasSilentKeyboard(now, HookSilenceMs);
+
+    /// <summary>
+    /// Forgets what the hook told the policy: the keyboard entries, the <c>long</c> that waits for one of them and the
+    /// swallowed pointer buttons end without any Action (DW-6). The caller registers the hooks again, and the key-ups of
+    /// the old registration may be lost, so a held VK must not stay trapped. Gamepad entries and the HID state stay: they do not
+    /// come from the hook.
+    /// </summary>
+    public void ResetHookState()
+    {
+        _holds.DropKeyboard();
+        _swallowedButtons.Clear();
     }
 
     /// <summary>

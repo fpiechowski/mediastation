@@ -907,6 +907,29 @@ public class OskPanelTests
     }
 
     [Fact]
+    public void The_strip_of_the_hint_stays_reserved_after_the_hint_is_cleared_until_the_show_ends()
+    {
+        // DW-300: a late target removes the hint line, not the strip it stood in, so the window keeps its height and the cursor clip does not shrink under the cursor.
+        var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
+        panel.Show(3, hint: true);
+        Assert.True(panel.View.HintSlot);
+
+        Assert.True(panel.ClearHint(3));
+
+        Assert.False(panel.View.Hint);
+        Assert.True(panel.View.HintSlot);
+        Assert.True(panel.HintSlot);
+
+        // A show that opens with a target has no strip, and the next show or the end of this one gives it back.
+        panel.Show(4);
+        Assert.False(panel.View.HintSlot);
+        panel.Show(5, hint: true);
+        panel.ClearHint(5);
+        panel.Hide(5);
+        Assert.False(panel.View.HintSlot);
+    }
+
+    [Fact]
     public void Clearing_the_hint_of_another_or_a_closed_show_does_nothing()
     {
         var panel = new OskPanelController(LongPressMs, RepeatIntervalMs);
@@ -933,6 +956,6 @@ public class OskPanelTests
             Assert.Equal(without.Deliver(1, Act(kind), 1000), withHint.Deliver(1, Act(kind), 1000));
         }
 
-        Assert.Equal(without.View, withHint.View with { Hint = false });
+        Assert.Equal(without.View, withHint.View with { Hint = false, HintSlot = false });
     }
 }

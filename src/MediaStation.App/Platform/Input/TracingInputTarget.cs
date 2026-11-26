@@ -90,4 +90,8 @@ internal sealed class TracingInputTarget : IInputTarget
     public void OnRawKeyboard(RawKeyboardInput input) => _inner.OnRawKeyboard(input);
 
     public InputDecision OnTimer(DateTimeOffset now) => _inner.OnTimer(now);
+
+    public bool IsKeyboardHoldSilent(DateTimeOffset now) => _inner.IsKeyboardHoldSilent(now);
+
+    public void ResetHookState() => _inner.ResetHookState();
 }

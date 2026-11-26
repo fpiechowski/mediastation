@@ -31,8 +31,8 @@ public class OskWindowCornerClickTests
             Pointer = new PointerInput(
                 new InputClock(),
                 Routing,
-                (operation, code) => throw new InvalidOperationException($"Unexpected report {operation} {code}"),
-                foreground: null,
+                error => throw new InvalidOperationException($"Unexpected report {error.Operation} {error.ErrorCode}"),
+                foreground: AlwaysManagedForeground.Instance,
                 measure: _ => new ClipWindowState(Rectangle(window), Visible: true, Minimized: false, OnMonitor: true),
                 readSystemClip: () => Rectangle(window),
                 apply: _ => true);
@@ -76,8 +76,8 @@ public class OskWindowCornerClickTests
             Pointer = new PointerInput(
                 new InputClock(),
                 Routing,
-                (operation, code) => throw new InvalidOperationException($"Unexpected report {operation} {code}"),
-                foreground: null,
+                error => throw new InvalidOperationException($"Unexpected report {error.Operation} {error.ErrorCode}"),
+                foreground: AlwaysManagedForeground.Instance,
                 measure: _ => new ClipWindowState(Rectangle(window), Visible: true, Minimized: false, OnMonitor: true),
                 readSystemClip: () => SystemClip,
                 apply: clip =>

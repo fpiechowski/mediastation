@@ -67,8 +67,10 @@ public readonly record struct OskStep(bool FocusChanged, string? Text, OskCloseK
 /// <summary>
 /// What the window draws: the layer, the key with the focus (the <c>focus-pill</c>), with a variants row open its keys and the key they came from, and
 /// <see cref="Hint"/>, the line of the keyboard without a field. No text of the field is in it, only the layout (AD-9, AD-13).
+/// <see cref="HintSlot"/> says the strip of the hint stays reserved for the whole show, also after the hint went (a late <c>SetOskTarget</c>, DW-300): the window
+/// keeps its height, so the cursor clip, which lies in the window, does not shrink under the cursor.
 /// </summary>
-public sealed record OskView(OskLayer Layer, OskKey Focus, IReadOnlyList<OskKey> Variants, OskKey? Source, bool Hint = false)
+public sealed record OskView(OskLayer Layer, OskKey Focus, IReadOnlyList<OskKey> Variants, OskKey? Source, bool Hint = false, bool HintSlot = false)
 {
     /// <summary>Whether the variants row is open.</summary>
     public bool VariantsOpen => Variants.Count > 0;

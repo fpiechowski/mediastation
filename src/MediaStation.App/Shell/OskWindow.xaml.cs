@@ -322,9 +322,10 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         VariantsHost.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
 
         // The hint (AD-9, "Wskazówka bez pola") sits in the slot of the variants row and gives way to it; both are the same height, so opening a row over the hint
-        // or closing it back does not move the window.
+        // or closing it back does not move the window. The slot stays open after the hint went (a late target, DW-300): the window keeps its height and the cursor
+        // clip, a rectangle inside it, does not shrink under the cursor; the strip is empty then, and the variants row opens in it as it does over the hint.
         HintText.Visibility = view.Hint && !open ? Visibility.Visible : Visibility.Collapsed;
-        var slotOpen = open || view.Hint;
+        var slotOpen = open || view.Hint || view.HintSlot;
         if (slotOpen != _topSlotOpen)
         {
             _topSlotOpen = slotOpen;

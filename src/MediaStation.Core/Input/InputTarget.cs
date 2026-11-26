@@ -44,6 +44,18 @@ public interface IInputTarget
 
     /// <summary>Callback terminu; zwrócona decyzja nigdy nie połyka, bo timer nie jest zdarzeniem wejścia.</summary>
     InputDecision OnTimer(DateTimeOffset now);
+
+    /// <summary>
+    /// Whether a held keyboard key has seen no hook event for longer than <c>InputPolicy.HookSilenceMs</c> at
+    /// <paramref name="now"/>: the hook watchdog's signal of a lost key-up or a lost hook (DW-6).
+    /// </summary>
+    bool IsKeyboardHoldSilent(DateTimeOffset now);
+
+    /// <summary>
+    /// Forgets the keyboard holds and the swallowed pointer buttons without any Action, after the hooks were registered
+    /// again (DW-6). The gamepad state stays.
+    /// </summary>
+    void ResetHookState();
 }
 
 /// <summary>

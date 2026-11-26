@@ -129,6 +129,20 @@ public class LogRawInputSinkTests
     }
 
     [Fact]
+    public void A_clip_failure_with_the_result_of_its_release_adds_the_released_field()
+    {
+        var log = new RecordingLog();
+        var sink = new LogRawInputSink(log);
+
+        sink.Report(new InputHubError(InputHubOperations.ClipCursor, 5, Released: false));
+        sink.Report(new InputHubError(InputHubOperations.ClipCursor, 5));
+
+        Assert.Equal(["operation", "errorCode", "released"], log.Entries[0].Data!.Keys.ToArray());
+        Assert.Equal(false, log.Entries[0].Data!["released"]);
+        Assert.False(log.Entries[1].Data!.ContainsKey("released"));
+    }
+
+    [Fact]
     public void Error_report_without_code_omits_the_error_code_key()
     {
         var log = new RecordingLog();

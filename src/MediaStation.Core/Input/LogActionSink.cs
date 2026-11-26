@@ -69,6 +69,12 @@ public sealed class LogActionSink : IActionSink, IInputHubErrorSink
             data["errorCode"] = errorCode;
         }
 
+        // The result of the release that came with a failed clip (DW-294); omitted when the operation has none.
+        if (error.Released is { } released)
+        {
+            data["released"] = released;
+        }
+
         _log.Error(Src, "inputHubError", data: data);
     }
 }

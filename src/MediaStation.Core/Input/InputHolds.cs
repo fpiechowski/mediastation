@@ -181,6 +181,62 @@ internal sealed class InputHolds
     }
 
     /// <summary>
+    /// Marks the keyboard entry of <paramref name="id"/> as seen now: the system autorepeat of a held key is a hook event, so
+    /// it proves the hook still delivers (DW-6). Does nothing when the entry is gone.
+    /// </summary>
+    internal void Touch(HeldId id)
+    {
+        if (_held.TryGetValue(id, out var held))
+        {
+            _held[id] = held with { LastSeenAt = _time.GetUtcNow() };
+        }
+    }
+
+    /// <summary>
+    /// Whether a keyboard entry has seen no hook event for longer than <paramref name="silenceMs"/> at <paramref name="now"/>:
+    /// a held key gives system autorepeat all the time, so a silent entry means a lost key-up or a lost hook (DW-6).
+    /// Gamepad entries do not count: XInput is polled, not hooked.
+    /// </summary>
+    internal bool HasSilentKeyboard(DateTimeOffset now, int silenceMs)
+    {
+        foreach (var (id, held) in _held)
+        {
+            if (!id.IsGamepad && (now - held.LastSeenAt).TotalMilliseconds > silenceMs)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Drops every keyboard entry and the <c>long</c> that waits for one of them, without any Action (a hook that was
+    /// registered again has lost the key-ups of the old one, DW-6); gamepad entries stay, because XInput does not lose a release.
+    /// </summary>
+    internal void DropKeyboard()
+    {
+        List<HeldId>? keyboard = null;
+        foreach (var id in _held.Keys)
+        {
+            if (!id.IsGamepad)
+            {
+                (keyboard ??= []).Add(id);
+            }
+        }
+
+        if (keyboard is null)
+        {
+            return;
+        }
+
+        foreach (var id in keyboard)
+        {
+            Release(id, out _, out _);
+        }
+    }
+
+    /// <summary>
     /// Brings the grid in line with the routing <paramref name="mode"/> before anything is armed (AD-8, DW-6): when the
     /// mode differs from the last one seen, the <c>repeat</c> grids and the waiting <c>long</c> of keys pressed in the
     /// previous mode end without emission. The entries stay, so a key-up and system autorepeat follow the decision
@@ -256,12 +312,12 @@ internal sealed class InputHolds
     /// </summary>
     internal HeldKey NewHeldKey(ActionKind kind, ActionSource source, long downTimeMs, bool swallow)
     {
+        var now = _time.GetUtcNow();
         if (!swallow || !IsRepeatable(kind) || _repeatDelayMs <= 0 || _repeatIntervalMs <= 0)
         {
-            return new HeldKey(kind, source, downTimeMs, null, 0, null, swallow);
+            return new HeldKey(kind, source, downTimeMs, null, 0, null, swallow, LastSeenAt: now);
         }
 
-        var now = _time.GetUtcNow();
         return new HeldKey(
             kind,
             source,
@@ -269,7 +325,8 @@ internal sealed class InputHolds
             now.AddMilliseconds(_repeatDelayMs),
             0,
             now.AddMilliseconds(InputPolicy.MaxRepeatHoldMs),
-            swallow);
+            swallow,
+            LastSeenAt: now);
     }
 
     /// <summary>
@@ -382,6 +439,8 @@ internal sealed record PendingLong(
 /// tylko do prowadzenia zwolnienia za decyzją naciśnięcia (dla klawiatury także do połykania autorepeatu systemu).
 /// <paramref name="FirstRepeatOffsetMs"/> is the offset of the first <c>repeat</c> from the key-down; <c>null</c> means <c>timing.repeatDelayMs</c> (an arrow),
 /// and an OK whose grid was armed after its <c>long</c> has <c>longPressMs</c> + <c>repeatIntervalMs</c>.
+/// <paramref name="LastSeenAt"/> is the provider time of the last hook event of the key (its key-down or an autorepeat): the hook watchdog
+/// reads it to tell a held key from a lost key-up (DW-6).
 /// </summary>
 internal sealed record HeldKey(
     ActionKind Kind,
@@ -391,4 +450,5 @@ internal sealed record HeldKey(
     int RepeatIndex,
     DateTimeOffset? RepeatEndsAt,
     bool Swallow,
-    long? FirstRepeatOffsetMs = null);
+    long? FirstRepeatOffsetMs = null,
+    DateTimeOffset LastSeenAt = default);

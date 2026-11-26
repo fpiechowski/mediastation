@@ -72,8 +72,9 @@
       5. Back closes it (`oskClosed back` with `action back`, `osk{false}` delivered, window hidden, field blurred; ticket 8.21: and no `ShowShell` or
          foreground>background of the app within 1.5 s of it, here and after every other Back of the check). Ticket 8.23: the cursor stays where it was (`cursor-still-back`).
       5b. (ticket 8.25) a field that shows up after the keyboard opened without one: on the results after step 5, F2 opens the keyboard (`field` false), the check
-         focuses the search field itself, `oskFieldGained` names the same show and `oskClosed` does not come between, the window shrinks by the hint row (86 stage
-         pixels, +- 2 px), a letter of the panel reaches `?q=`, Back closes it like a keyboard with a field.
+         focuses the search field itself, `oskFieldGained` names the same show and `oskClosed` does not come between, the window keeps its height (+- 2 physical
+         px; ticket 11.15, DW-300: the strip of the hint stays reserved, so the cursor clip, a rectangle inside the window, does not shrink under the cursor; stage
+         `late-field-window`, field `unchanged`), a letter of the panel reaches `?q=`, Back closes it like a keyboard with a field.
       6 (round 1, ticket 8.25) Over the home screen, after the first Home: F2, F2, F2 and Home: `oskOpened` without `appId` (`field` false) with `snapshotPublished` `shellOsk` true,
          `oskClosed` reason `keyboard`, `shellOsk` false, a second `oskOpened`, then Home closes it (`oskClosed` reason `exit`, action `home`, `shellOsk` false); the
          shell stays on top and OK on the tile brings the same app back.
@@ -1621,11 +1622,13 @@ try {
             if ([string]$gained.data.appId -cne $AppId) { Problem "late-field: oskFieldGained appId $($gained.data.appId), expected $AppId" }
         }
         if ((Get-Count -App $app -Msg 'oskClosed') -ne $lateClosedBefore) { Problem 'late-field: the keyboard closed when the field appeared' }
-        $lateExpected = 86 * ($latePanelBare.width / 1696)
-        $shrunk = Wait-For -Seconds 3 -Condition { $now = Invoke-PerMonitor { Get-PanelPoints }; [math]::Abs(($latePanelBare.height - $now.height) - $lateExpected) -le 2 }
+        # DW-300 (ticket 11.15): the hint line goes, the strip it stood in stays, so the window does not change its height. A shrink would come within a moment of
+        # the target (the panel presents at once), so the height is read after a pause, not at the first sample, which would pass before a late shrink.
+        Start-Sleep -Milliseconds 800
         $lateNow = Invoke-PerMonitor { Get-PanelPoints }
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'late-field-window'; heightBefore = $latePanelBare.height; heightAfter = $lateNow.height; expected = [math]::Round($lateExpected, 1); shrunk = $shrunk })
-        if (-not $shrunk) { Problem "late-field: the window did not shrink by the hint row ($($latePanelBare.height) -> $($lateNow.height) px, expected $([math]::Round($lateExpected, 1)) +- 2)" }
+        $unchanged = [math]::Abs($latePanelBare.height - $lateNow.height) -le 2
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'late-field-window'; heightBefore = $latePanelBare.height; heightAfter = $lateNow.height; tolerance = 2; unchanged = $unchanged })
+        if (-not $unchanged) { Problem "late-field: the window changed its height when the field appeared ($($latePanelBare.height) -> $($lateNow.height) px, expected the same +- 2: the strip of the hint stays)" }
         # The letter goes to the field now: OK on the first key of the panel (the focus is where Open left it).
         $lateEntryKey = Press-OskKey -Key 'ok' -Step 'late-field-letter'
         if ($null -ne $lateEntryKey -and $lateEntryKey.data.typed -ne $true) { Problem 'late-field: OK on the key typed nothing' }
