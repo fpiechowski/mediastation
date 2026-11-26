@@ -71,6 +71,13 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputTimerDelay.cs" Link="App\InputTimerDelay.cs" />
     <!-- The child start info of the supervise mode (ticket 11.1): the child never gets arguments, so it can never become a supervisor. -->
     <Compile Include="..\..\src\MediaStation.App\Supervise\SuperviseMode.cs" Link="App\SuperviseMode.cs" />
+    <!-- Ticket 11.11: handoff, readiness and the version switch (AD-17). SuperviseMode builds the platform ports; the rest has its own tests. -->
+    <Compile Include="..\..\src\MediaStation.App\Supervise\SupervisorHandoffPlatform.cs" Link="App\SupervisorHandoffPlatform.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\ScheduledTaskAction.cs" Link="App\ScheduledTaskAction.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Supervise\ReadinessSignal.cs" Link="App\ReadinessSignal.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Supervise\ApplyUpdateExecutor.cs" Link="App\ApplyUpdateExecutor.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Supervise\ApplyVersionRequestWatcher.cs" Link="App\ApplyVersionRequestWatcher.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Supervise\ApplyVersionMode.cs" Link="App\ApplyVersionMode.cs" />
     <!-- Ticket 11.2: the instance mutex (R4/N3), the shell start failure without a dialog under a supervisor (R7/N8) and the install.json reader (AD-17). -->
     <Compile Include="..\..\src\MediaStation.App\SingleInstance.cs" Link="App\SingleInstance.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellStartFailure.cs" Link="App\ShellStartFailure.cs" />

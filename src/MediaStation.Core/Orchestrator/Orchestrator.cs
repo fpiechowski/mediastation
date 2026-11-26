@@ -228,6 +228,7 @@ public sealed partial class Orchestrator
         {
             OrchestratorStarted => OnOrchestratorStarted(),
             SystemResumed => OnSystemResumed(),
+            ApplyVersionRequested requested => OnApplyVersionRequested(requested),
             ActionMessage action => OnAction(action),
             LaunchApp launch => OnLaunchApp(launch),
             CloseApp close => OnStop(close.AppId, restart: false),

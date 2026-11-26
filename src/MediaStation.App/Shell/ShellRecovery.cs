@@ -57,7 +57,7 @@ public sealed record ShellRecoveryAction(ShellRecoveryKind Kind, string? Reason 
 /// </summary>
 public sealed class ShellRecovery
 {
-    /// <summary>Two renderer failures closer than this are one persistent fault (same value as <c>SupervisorBackoff.StableAfter</c>).</summary>
+    /// <summary>Two renderer failures closer than this are one persistent fault (60 s).</summary>
     public static readonly TimeSpan RepeatWindow = TimeSpan.FromSeconds(60);
 
     public const string BrowserProcessExited = "browserProcessExited";

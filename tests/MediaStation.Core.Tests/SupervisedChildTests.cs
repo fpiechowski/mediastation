@@ -28,4 +28,23 @@ public class SupervisedChildTests
     {
         Assert.Equal("MEDIASTATION_SUPERVISOR_PID", SupervisedChild.EnvironmentVariable);
     }
+
+    [Fact]
+    public void The_ready_event_is_named_by_the_pid_of_the_supervisor_in_the_session_namespace()
+    {
+        Assert.Equal(@"Local\MediaStation.Ready.4242", SupervisedChild.ReadyEventName(4242));
+    }
+
+    [Theory]
+    [InlineData("4242", 4242)]
+    [InlineData("1", 1)]
+    [InlineData(null, null)]
+    [InlineData("0", null)]
+    [InlineData("-5", null)]
+    [InlineData("abc", null)]
+    public void The_supervisor_pid_is_read_with_the_same_rule_as_the_supervised_mark(string? value, int? expected)
+    {
+        Assert.Equal(expected, SupervisedChild.SupervisorPid(value));
+        Assert.Equal(expected is not null, SupervisedChild.IsSupervised(value));
+    }
 }

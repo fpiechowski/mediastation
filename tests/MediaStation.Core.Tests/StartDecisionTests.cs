@@ -169,6 +169,39 @@ public class StartDecisionTests
     }
 
     [Fact]
+    public void Supervise_decision_carries_the_rollback_version()
+    {
+        var decision = StartDecision.Decide(["--supervise", "--rollback-to", "1.0.0"], () => false);
+
+        Assert.Equal(new StartDecision.Supervise("1.0.0"), decision);
+    }
+
+    [Fact]
+    public void Apply_version_decision_never_touches_the_instance_mutex_and_carries_the_path()
+    {
+        var acquireCalls = 0;
+
+        // A delegate that would report a busy instance: the running child holds the mutex, and `--apply-version` is exactly for that case.
+        var decision = StartDecision.Decide(["--apply-version", @"C:\i\1.0.1"], () =>
+        {
+            acquireCalls++;
+            return false;
+        });
+
+        Assert.Equal(new StartDecision.ApplyVersion(@"C:\i\1.0.1"), decision);
+        Assert.Equal(0, acquireCalls);
+    }
+
+    [Fact]
+    public void Apply_version_without_a_path_exits_invalid_arguments()
+    {
+        var decision = StartDecision.Decide(["--apply-version"], () => true);
+
+        var exit = Assert.IsType<StartDecision.Exit>(decision);
+        Assert.Equal(ExitCode.InvalidArguments, exit.Code);
+        Assert.Equal("missing path after --apply-version", exit.Data["reason"]);
+    }
+    [Fact]
     public void Version_decision_never_touches_the_instance_mutex()
     {
         var acquireCalls = 0;
@@ -266,3 +299,4 @@ public class StartDecisionTests
         Assert.Throws<ArgumentNullException>(() => StartDecision.Decide([], null!));
     }
 }
+

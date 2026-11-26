@@ -41,7 +41,7 @@ public class SuperviseModeSourceTests
 
         var branch = source.IndexOf("decision is StartDecision.Supervise", StringComparison.Ordinal);
         var stop = source.IndexOf("AttachStopLogging(app, log);", branch, StringComparison.Ordinal);
-        var start = source.IndexOf("SuperviseMode.Start(app, log);", branch, StringComparison.Ordinal);
+        var start = source.IndexOf("SuperviseMode.Start(app, log,", branch, StringComparison.Ordinal);
 
         Assert.True(branch >= 0 && stop > branch, "no AttachStopLogging in the supervise branch");
         Assert.True(start > stop, "AttachStopLogging must precede SuperviseMode.Start in the supervise branch");

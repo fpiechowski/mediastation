@@ -40,11 +40,11 @@ public class ShellBridgeTests
 
     private sealed class Rig
     {
-        public Rig(bool attach = true)
+        public Rig(bool attach = true, ShellSnapshot? first = null)
         {
             Log = new RecordingLog();
             View = new FakeView();
-            Bridge = new ShellBridge(Snap(0), Log, work => work(), static () => 100, intent => Intents.Add(intent));
+            Bridge = new ShellBridge(first ?? Snap(0), Log, work => work(), static () => 100, intent => Intents.Add(intent), () => HomeScreenCalls++);
             if (attach)
             {
                 Bridge.Attach(View);
@@ -59,6 +59,9 @@ public class ShellBridgeTests
 
         public List<Intent> Intents { get; } = [];
 
+        /// <summary>How many times the home-screen callback (the readiness signal) ran.</summary>
+        public int HomeScreenCalls { get; private set; }
+
         public void SendReady() => Bridge.OnWebMessage(() => ReadyJson, ShellUri);
 
         public int Sent(string type) => View.Sent.Count(json => json.Contains($"\"type\":\"{type}\"", StringComparison.Ordinal));
@@ -66,6 +69,84 @@ public class ShellBridgeTests
         public LogEntry[] Entries(string msg) => Log.Entries.Where(entry => entry.Msg == msg).ToArray();
     }
 
+    [Fact]
+    public void The_home_screen_callback_runs_once_after_the_first_snapshot_reached_the_page()
+    {
+        var rig = new Rig();
+        Assert.Equal(0, rig.HomeScreenCalls);
+
+        rig.SendReady();
+        Assert.Equal(1, rig.HomeScreenCalls);
+        Assert.Single(rig.Entries("snapshotPublished"));
+
+        rig.Bridge.Publish(Snap(1));
+        rig.Bridge.Publish(Snap(2));
+        rig.SendReady();
+
+        Assert.Equal(1, rig.HomeScreenCalls);
+    }
+
+    [Fact]
+    public void The_home_screen_callback_does_not_run_before_the_page_is_ready()
+    {
+        var rig = new Rig();
+
+        rig.Bridge.Publish(Snap(1));
+
+        // The snapshot may reach a page that is not loaded yet; only the ready message of the page makes it the home screen.
+        Assert.Equal(0, rig.HomeScreenCalls);
+    }
+
+    [Fact]
+    public void The_home_screen_callback_does_not_run_without_a_view()
+    {
+        var rig = new Rig(attach: false);
+
+        rig.Bridge.Publish(Snap(1));
+        rig.SendReady();
+
+        Assert.Equal(0, rig.HomeScreenCalls);
+    }
+
+    [Fact]
+    public void The_home_screen_callback_does_not_run_when_the_send_failed()
+    {
+        var rig = new Rig();
+        rig.View.ThrowNext = new InvalidOperationException("webview gone");
+
+        rig.SendReady();
+
+        Assert.Equal(0, rig.HomeScreenCalls);
+        Assert.Empty(rig.Entries("snapshotPublished"));
+    }
+
+    [Fact]
+    public void A_snapshot_with_config_errors_is_not_the_home_screen_and_the_next_clean_one_is()
+    {
+        var withError = new ShellSnapshot(0, ShellScreen.Placeholder, [new ConfigError("apps.json", "$.apps[0]", "bad")], [], null, false);
+        var rig = new Rig(first: withError);
+
+        rig.SendReady();
+        Assert.Equal(0, rig.HomeScreenCalls);
+        Assert.Single(rig.Entries("snapshotPublished"));
+
+        rig.Bridge.Publish(Snap(1));
+
+        Assert.Equal(1, rig.HomeScreenCalls);
+    }
+
+    [Fact]
+    public void The_home_screen_callback_runs_after_the_snapshot_entry_is_logged()
+    {
+        var log = new RecordingLog();
+        var seen = new List<string>();
+        var bridge = new ShellBridge(Snap(0), log, work => work(), static () => 100, _ => { }, () => seen.AddRange(log.Entries.Select(entry => entry.Msg)));
+        bridge.Attach(new FakeView());
+
+        bridge.OnWebMessage(() => ReadyJson, ShellUri);
+
+        Assert.Contains("snapshotPublished", seen);
+    }
     [Fact]
     public void A_blocked_main_frame_navigation_leaves_the_bridge_ready_so_the_next_action_is_delivered()
     {
@@ -224,3 +305,4 @@ public class ShellBridgeTests
         Assert.IsType<LaunchApp>(Assert.Single(rig.Intents));
     }
 }
+

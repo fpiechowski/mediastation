@@ -24,7 +24,7 @@ public class SupervisorRunTests
         var launcher = new FakeLauncher(Step.Exit(childCode));
         var log = new RecordingLog();
 
-        var code = await SupervisorRun.RunAsync(launcher, log, new FakeTimeProvider(), Exe, Folder, CancellationToken.None);
+        var code = await Run(launcher, log, new FakeTimeProvider(), CancellationToken.None);
 
         Assert.Equal(childCode, code);
         Assert.Single(launcher.Starts);
@@ -47,7 +47,7 @@ public class SupervisorRunTests
         var launcher = new FakeLauncher(Step.Exit(failureCode), Step.Exit(0));
         var log = new RecordingLog();
 
-        var run = SupervisorRun.RunAsync(launcher, log, time, Exe, Folder, CancellationToken.None);
+        var run = Run(launcher, log, time, CancellationToken.None);
         await WaitUntil(() => log.Messages().Contains("supervisorChildExited"));
         await SettleTimer(time, log);
 
@@ -71,7 +71,7 @@ public class SupervisorRunTests
         var launcher = new FakeLauncher(Step.Exit(-1), Step.Exit(-1), Step.Exit(-1), Step.Exit(0));
         var log = new RecordingLog();
 
-        var run = SupervisorRun.RunAsync(launcher, log, time, Exe, Folder, CancellationToken.None);
+        var run = Run(launcher, log, time, CancellationToken.None);
 
         foreach (var (index, waitMs) in new[] { (1, 1000), (2, 2000), (3, 4000) })
         {
@@ -95,28 +95,217 @@ public class SupervisorRunTests
     }
 
     [Fact]
-    public async Task A_child_that_lived_for_the_stable_period_resets_the_sequence()
+    public async Task A_child_that_reported_readiness_resets_the_sequence_and_one_that_did_not_extends_it()
     {
         var time = new CountingTimeProvider();
-        var longLived = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var launcher = new FakeLauncher(Step.Exit(-1), Step.Exit(-1), Step.Wait(longLived), Step.Exit(0));
+        var launcher = new FakeLauncher(Step.ReadyExit(-1), Step.ReadyExit(-1), Step.Exit(-1), Step.Exit(-1), Step.Exit(0));
         var log = new RecordingLog();
 
-        var run = SupervisorRun.RunAsync(launcher, log, time, Exe, Folder, CancellationToken.None);
-        await AdvanceThroughFailure(time, log, launcher, failures: 1, expectedStarts: 2);
-        await AdvanceThroughFailure(time, log, launcher, failures: 2, expectedStarts: 3);
-
-        // The third child lives for 60 s (the threshold), then fails: the next failure is attempt 1 again.
-        time.Advance(SupervisorBackoff.StableAfter);
-        longLived.SetResult(-1);
-        await AdvanceThroughFailure(time, log, launcher, failures: 3, expectedStarts: 4);
+        var run = Run(launcher, log, time, CancellationToken.None);
+        for (var failures = 1; failures <= 4; failures++)
+        {
+            await AdvanceThroughFailure(time, log, launcher, failures, expectedStarts: failures + 1);
+        }
 
         Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
-        var failures = log.Entries.Where(entry => entry.Msg == "supervisorChildExited").ToArray();
-        Assert.Equal([1, 2, 1], failures.Select(entry => entry.Data!["attempt"]));
-        Assert.Equal([1000, 2000, 1000], failures.Select(entry => entry.Data!["restartInMs"]));
+        var exits = log.Entries.Where(entry => entry.Msg == "supervisorChildExited").ToArray();
+        Assert.Equal([1, 1, 2, 3], exits.Select(entry => entry.Data!["attempt"]));
+        Assert.Equal([1000, 1000, 2000, 4000], exits.Select(entry => entry.Data!["restartInMs"]));
     }
 
+    [Fact]
+    public async Task Readiness_is_logged_once_per_child_and_before_its_exit_entry()
+    {
+        var gate = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var launcher = new FakeLauncher(Step.WaitReady(gate));
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, new FakeTimeProvider(), CancellationToken.None);
+        await WaitUntil(() => log.Messages().Contains("superviseChildReady"));
+        Assert.False(run.IsCompleted);
+        gate.SetResult(0);
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        Assert.Equal(["superviseChildStarted", "superviseChildReady", "superviseChildExited"], log.Messages());
+        Assert.Equal(LogLevel.Info, log.Entries[1].Level);
+        Assert.Equal(100, log.Entries[1].Data!["pid"]);
+    }
+
+    [Fact]
+    public async Task A_child_that_never_reported_readiness_has_no_ready_entry()
+    {
+        var log = new RecordingLog();
+
+        await Run(new FakeLauncher(Step.Exit(0)), log, new FakeTimeProvider(), CancellationToken.None);
+
+        Assert.DoesNotContain("superviseChildReady", log.Messages());
+    }
+
+    [Fact]
+    public async Task A_start_that_throws_never_counts_as_ready_even_after_a_ready_child()
+    {
+        var time = new CountingTimeProvider();
+        var launcher = new FakeLauncher(Step.ReadyExit(-1), Step.Throw(new Win32Exception("no file")), Step.Exit(0));
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None);
+        await AdvanceThroughFailure(time, log, launcher, failures: 1, expectedStarts: 2);
+        await WaitUntil(() => log.Messages().Contains("superviseChildStartFailed"));
+        await SettleTimer(time, log);
+        time.Advance(TimeSpan.FromSeconds(30));
+        await WaitUntil(() => launcher.Starts.Count == 3);
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        var delays = log.Entries.Where(entry => entry.Msg is "supervisorChildExited" or "superviseChildStartFailed").ToArray();
+        Assert.Equal([1, 2], delays.Select(entry => entry.Data!["attempt"]));
+    }
+
+    [Fact]
+    public async Task A_handoff_points_the_task_at_the_new_version_and_starts_its_supervisor_with_rollback_to_and_ends_with_zero()
+    {
+        var handoff = new FakeHandoff { Request = HandoffRequest.Serialize("1.2.4") };
+        var launcher = new FakeLauncher(Step.ReadyExit((int)ExitCode.ApplyVersion));
+        var log = new RecordingLog();
+
+        var code = await Run(launcher, log, new FakeTimeProvider(), CancellationToken.None, handoff: handoff);
+
+        Assert.Equal(0, code);
+        Assert.Single(launcher.Starts);
+        Assert.Equal(
+            [
+                "read 5000",
+                @"repoint MediaStation-Test|C:\install\1.2.4\MediaStation.exe|--supervise|C:\install\1.2.4",
+                @"start C:\install\1.2.4\MediaStation.exe|C:\install\1.2.4|--supervise --rollback-to 1.2.3",
+            ],
+            handoff.Calls);
+        Assert.Equal(
+            ["superviseChildStarted", "superviseChildReady", "superviseHandoffRequested", "superviseTaskRepointed", "superviseHandoff"],
+            log.Messages());
+        Assert.DoesNotContain("supervisorChildExited", log.Messages());
+        Assert.DoesNotContain("superviseChildExited", log.Messages());
+        var done = log.Entries[^1];
+        Assert.Equal("1.2.3", done.Data!["fromVersion"]);
+        Assert.Equal("1.2.4", done.Data["toVersion"]);
+        Assert.Equal(777, done.Data["supervisorPid"]);
+        Assert.Equal("1.2.3", done.Data["rollbackTo"]);
+        Assert.Equal(@"C:\install\1.2.4\MediaStation.exe", log.Entries.Single(entry => entry.Msg == "superviseTaskRepointed").Data!["exe"]);
+    }
+
+    [Theory]
+    [InlineData("noRequest")]
+    [InlineData("badText")]
+    [InlineData("notInstalled")]
+    [InlineData("noTaskName")]
+    [InlineData("noExe")]
+    [InlineData("sameVersion")]
+    [InlineData("invalidVersionName")]
+    public async Task A_handoff_that_cannot_be_planned_starts_nothing_and_restarts_the_same_version_with_the_backoff(string reason)
+    {
+        var handoff = new FakeHandoff { Request = HandoffRequest.Serialize("1.2.4") };
+        InstallContext? install = DefaultInstall;
+        var withoutInstall = false;
+        switch (reason)
+        {
+            case "noRequest":
+                handoff.Request = null;
+                break;
+            case "badText":
+                // A text that is not a request is "noRequest" to the supervisor: it never reads the reason of the parser.
+                handoff.Request = "{ not json";
+                reason = "noRequest";
+                break;
+            case "notInstalled":
+                withoutInstall = true;
+                break;
+            case "noTaskName":
+                install = DefaultInstall with { TaskName = null };
+                break;
+            case "noExe":
+                handoff.Exists = _ => false;
+                break;
+            case "sameVersion":
+                handoff.Request = HandoffRequest.Serialize("1.2.3");
+                break;
+            case "invalidVersionName":
+                // A request file that parses but names a folder the rule refuses is turned away by the parser, which is "noRequest" to the supervisor.
+                handoff.Request = "{\"schemaVersion\":1,\"version\":\"..\"}";
+                reason = "noRequest";
+                break;
+        }
+
+        var time = new CountingTimeProvider();
+        var launcher = new FakeLauncher(Step.Exit((int)ExitCode.ApplyVersion), Step.Exit(0));
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None, handoff: handoff, install: install, withoutInstall: withoutInstall);
+        await AdvanceThroughFailure(time, log, launcher, failures: 1, expectedStarts: 2);
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        Assert.DoesNotContain(handoff.Calls, call => call.StartsWith("start", StringComparison.Ordinal));
+        Assert.DoesNotContain(handoff.Calls, call => call.StartsWith("repoint", StringComparison.Ordinal));
+        var failed = log.Entries.Single(entry => entry.Msg == "superviseHandoffFailed");
+        Assert.Equal(LogLevel.Error, failed.Level);
+        Assert.Equal(reason, failed.Data!["reason"]);
+        var exited = log.Entries.Single(entry => entry.Msg == "supervisorChildExited");
+        Assert.Equal((int)ExitCode.ApplyVersion, exited.Data!["exitCode"]);
+        Assert.Equal(1, exited.Data["attempt"]);
+    }
+
+    [Fact]
+    public async Task A_task_that_cannot_be_repointed_abandons_the_handoff_and_starts_no_supervisor()
+    {
+        var handoff = new FakeHandoff { Request = HandoffRequest.Serialize("1.2.4") };
+        handoff.RepointErrors.Enqueue(new InvalidOperationException("task is gone"));
+        var time = new CountingTimeProvider();
+        var launcher = new FakeLauncher(Step.Exit((int)ExitCode.ApplyVersion), Step.Exit(0));
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None, handoff: handoff);
+        await AdvanceThroughFailure(time, log, launcher, failures: 1, expectedStarts: 2);
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        Assert.DoesNotContain(handoff.Calls, call => call.StartsWith("start", StringComparison.Ordinal));
+        Assert.Equal("taskRepointFailed", log.Entries.Single(entry => entry.Msg == "superviseHandoffFailed").Data!["reason"]);
+        Assert.Equal("1.2.4", log.Entries.Single(entry => entry.Msg == "superviseHandoffFailed").Data!["version"]);
+    }
+
+    [Fact]
+    public async Task A_new_supervisor_that_does_not_start_puts_the_task_back_on_the_current_version()
+    {
+        var handoff = new FakeHandoff { Request = HandoffRequest.Serialize("1.2.4"), StartError = new Win32Exception("no exe") };
+        var time = new CountingTimeProvider();
+        var launcher = new FakeLauncher(Step.Exit((int)ExitCode.ApplyVersion), Step.Exit(0));
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None, handoff: handoff);
+        await AdvanceThroughFailure(time, log, launcher, failures: 1, expectedStarts: 2);
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        Assert.Equal(
+            [
+                "read 5000",
+                @"repoint MediaStation-Test|C:\install\1.2.4\MediaStation.exe|--supervise|C:\install\1.2.4",
+                @"start C:\install\1.2.4\MediaStation.exe|C:\install\1.2.4|--supervise --rollback-to 1.2.3",
+                @"repoint MediaStation-Test|C:\install\1.2.3\MediaStation.exe|--supervise|C:\install\1.2.3",
+            ],
+            handoff.Calls);
+        Assert.Equal("startFailed", log.Entries.Single(entry => entry.Msg == "superviseHandoffFailed").Data!["reason"]);
+        Assert.Equal(2, log.Entries.Count(entry => entry.Msg == "superviseTaskRepointed"));
+    }
+
+    [Fact]
+    public async Task The_code_of_apply_version_failed_is_a_plain_failure_for_the_supervisor()
+    {
+        var time = new CountingTimeProvider();
+        var launcher = new FakeLauncher(Step.Exit((int)ExitCode.ApplyVersionFailed), Step.Exit(0));
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None);
+        await AdvanceThroughFailure(time, log, launcher, failures: 1, expectedStarts: 2);
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        Assert.DoesNotContain("superviseHandoffFailed", log.Messages());
+    }
     [Fact]
     public async Task A_start_that_throws_is_logged_with_the_backoff_and_tried_again()
     {
@@ -124,7 +313,7 @@ public class SupervisorRunTests
         var launcher = new FakeLauncher(Step.Throw(new Win32Exception("no file")), Step.Throw(new FileNotFoundException("gone")), Step.Exit(0));
         var log = new RecordingLog();
 
-        var run = SupervisorRun.RunAsync(launcher, log, time, Exe, Folder, CancellationToken.None);
+        var run = Run(launcher, log, time, CancellationToken.None);
         await WaitUntil(() => log.Messages().Contains("superviseChildStartFailed"));
         await SettleTimer(time, log);
         time.Advance(TimeSpan.FromSeconds(1));
@@ -147,7 +336,7 @@ public class SupervisorRunTests
     {
         var launcher = new FakeLauncher(Step.Exit(0));
 
-        await SupervisorRun.RunAsync(launcher, new RecordingLog(), new FakeTimeProvider(), Exe, Folder, CancellationToken.None);
+        await Run(launcher, new RecordingLog(), new FakeTimeProvider(), CancellationToken.None);
 
         Assert.Equal((Exe, Folder), Assert.Single(launcher.Starts));
     }
@@ -157,7 +346,7 @@ public class SupervisorRunTests
     {
         var log = new RecordingLog();
 
-        await SupervisorRun.RunAsync(new FakeLauncher(Step.Exit(6)) { FirstPid = 4242 }, log, new FakeTimeProvider(), Exe, Folder, CancellationToken.None);
+        await Run(new FakeLauncher(Step.Exit(6)) { FirstPid = 4242 }, log, new FakeTimeProvider(), CancellationToken.None);
 
         Assert.Equal(["superviseChildStarted", "superviseChildExited"], log.Messages());
         Assert.All(log.Entries, entry => Assert.Equal("supervise", entry.Src));
@@ -173,7 +362,7 @@ public class SupervisorRunTests
         var launcher = new FakeLauncher(Step.Exit(-1), Step.Exit(1), Step.Exit(0));
         var log = new RecordingLog();
 
-        var run = SupervisorRun.RunAsync(launcher, log, time, Exe, Folder, CancellationToken.None);
+        var run = Run(launcher, log, time, CancellationToken.None);
         await AdvanceThroughFailure(time, log, launcher, failures: 1, expectedStarts: 2);
         await AdvanceThroughFailure(time, log, launcher, failures: 2, expectedStarts: 3);
 
@@ -190,7 +379,7 @@ public class SupervisorRunTests
         var log = new RecordingLog();
         using var cts = new CancellationTokenSource();
 
-        var run = SupervisorRun.RunAsync(launcher, log, time, Exe, Folder, cts.Token);
+        var run = Run(launcher, log, time, cts.Token);
         await WaitUntil(() => log.Messages().Contains("supervisorChildExited"));
         await SettleTimer(time, log);
         cts.Cancel();
@@ -198,6 +387,23 @@ public class SupervisorRunTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
         Assert.Single(launcher.Starts);
     }
+
+    private static readonly InstallContext DefaultInstall = new(@"C:\install", "1.2.3", "MediaStation-Test");
+
+    private static Task<int> Run(
+        FakeLauncher launcher,
+        RecordingLog log,
+        TimeProvider time,
+        CancellationToken cancellationToken,
+        FakeHandoff? handoff = null,
+        InstallContext? install = null,
+        bool withoutInstall = false) =>
+        SupervisorRun.RunAsync(
+            new SupervisorPorts(launcher, launcher.Readiness, handoff ?? new FakeHandoff()),
+            log,
+            time,
+            new SupervisorContext(Exe, Folder, 5000, withoutInstall ? null : install ?? DefaultInstall),
+            cancellationToken);
 
     private static async Task AdvanceThroughFailure(CountingTimeProvider time, RecordingLog log, FakeLauncher launcher, int failures, int expectedStarts)
     {
@@ -244,14 +450,20 @@ public class SupervisorRunTests
 
         public static Step Throw(Exception error) => new ThrowStep(error);
 
-        public static Step Wait(TaskCompletionSource<int> gate) => new WaitStep(gate);
+        public static Step Wait(TaskCompletionSource<int> gate) => new WaitStep(gate, Ready: false);
+
+        /// <summary>A child that reports readiness at once and ends with <paramref name="code"/>.</summary>
+        public static Step ReadyExit(int code) => new ExitStep(code, Ready: true);
+
+        /// <summary>A child that reports readiness at once and ends when the gate is set.</summary>
+        public static Step WaitReady(TaskCompletionSource<int> gate) => new WaitStep(gate, Ready: true);
     }
 
-    private sealed record ExitStep(int Code) : Step;
+    private sealed record ExitStep(int Code, bool Ready = false) : Step;
 
     private sealed record ThrowStep(Exception Error) : Step;
 
-    private sealed record WaitStep(TaskCompletionSource<int> Gate) : Step;
+    private sealed record WaitStep(TaskCompletionSource<int> Gate, bool Ready) : Step;
 
     private sealed class FakeLauncher(params Step[] steps) : IChildLauncher
     {
@@ -265,6 +477,8 @@ public class SupervisorRunTests
         public int FirstPid { get; init; } = 100;
 
         public int StartedWhileAnotherWasAlive { get; private set; }
+
+        public FakeReadiness Readiness { get; } = new();
 
         public IChildProcess Start(string exePath, string workingDirectory)
         {
@@ -290,6 +504,12 @@ public class SupervisorRunTests
                 };
                 var child = new FakeChild(FirstPid + Children.Count, task);
                 Children.Add(child);
+                if (step is ExitStep { Ready: true } or WaitStep { Ready: true })
+                {
+                    // The supervisor clears the event before it starts the child, so the child sets it after the start.
+                    Readiness.Set();
+                }
+
                 return child;
             }
         }
@@ -304,5 +524,95 @@ public class SupervisorRunTests
         public Task<int> WaitForExitAsync(CancellationToken cancellationToken) => exit;
 
         public void Dispose() => Disposed = true;
+    }
+
+    private sealed class FakeReadiness : IReadinessEvent
+    {
+        private readonly object _gate = new();
+        private TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _set;
+
+        public bool IsSet
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _set;
+                }
+            }
+        }
+
+        public void Reset()
+        {
+            lock (_gate)
+            {
+                _set = false;
+                _signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+
+        public void Set()
+        {
+            lock (_gate)
+            {
+                _set = true;
+                _signal.TrySetResult();
+            }
+        }
+
+        public Task WaitAsync(CancellationToken cancellationToken)
+        {
+            Task signal;
+            lock (_gate)
+            {
+                signal = _signal.Task;
+            }
+
+            return signal.WaitAsync(cancellationToken);
+        }
+    }
+
+    private sealed class FakeHandoff : IHandoffPort
+    {
+        public string? Request { get; set; }
+
+        public Func<string, bool> Exists { get; set; } = _ => true;
+
+        public Queue<Exception?> RepointErrors { get; } = new();
+
+        public Exception? StartError { get; init; }
+
+        public List<string> Calls { get; } = [];
+
+        public string? ReadRequest(int supervisorPid)
+        {
+            Calls.Add($"read {supervisorPid}");
+            var request = Request;
+            Request = null;
+            return request;
+        }
+
+        public bool FileExists(string path) => Exists(path);
+
+        public void RepointTask(string taskName, string exePath, string arguments, string workingDirectory)
+        {
+            Calls.Add($"repoint {taskName}|{exePath}|{arguments}|{workingDirectory}");
+            if (RepointErrors.Count > 0 && RepointErrors.Dequeue() is { } error)
+            {
+                throw error;
+            }
+        }
+
+        public int StartSupervisor(string exePath, string workingDirectory, IReadOnlyList<string> arguments)
+        {
+            Calls.Add($"start {exePath}|{workingDirectory}|{string.Join(' ', arguments)}");
+            if (StartError is { } error)
+            {
+                throw error;
+            }
+
+            return 777;
+        }
     }
 }

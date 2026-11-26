@@ -62,6 +62,13 @@ public sealed record RestartApp(string AppId) : Intent;
 public sealed record SystemResumed(string Source) : Event;
 
 /// <summary>
+/// Someone asked the running app to switch to another installed version (<c>MediaStation.exe --apply-version &lt;path&gt;</c>, ticket 11.11;
+/// the Updater sends the same kind of request later). The Orchestrator answers with one <see cref="ApplyUpdate"/>
+/// in every state; it changes neither the state nor the snapshot.
+/// </summary>
+public sealed record ApplyVersionRequested(string Path) : Event;
+
+/// <summary>
 /// Host podpiął okno aplikacji. Przy starcie (<c>Starting</c>) Orchestrator przechodzi w <c>Foreground</c>
 /// i wysyła <c>ActivateWindow</c> oraz routing wejścia dla typu aplikacji. Bez wcześniejszego <c>StartApp</c>
 /// (<c>NotRunning</c>) okno jest adoptowane: Orchestrator zapamiętuje <see cref="Hwnd"/>, przechodzi w
@@ -252,4 +259,7 @@ public enum ErrorCode
 
     /// <summary>The client executable the host would start (today only <c>Moonlight.exe</c>, from MoonlightHost) does not exist: a configuration problem the host reports, distinct from <see cref="Unexpected"/>; the tile still enters <c>Failed</c> with the loop's warn (AD-4, AD-10, DW-36).</summary>
     ClientNotFound,
+
+    /// <summary>The target of an <see cref="ApplyUpdate"/> was rejected (not an installed version folder, no <c>install.json</c>, not supervised or the request could not be written); the process keeps running (AD-17).</summary>
+    UpdateApplyRejected,
 }

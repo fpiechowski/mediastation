@@ -496,6 +496,39 @@ public class CoreMessageContractTests
     }
 
     [Fact]
+    public void Apply_update_command_envelope_serializes_exactly_and_round_trips()
+    {
+        Command apply = new ApplyUpdate(9, @"C:\i\1.0.1");
+
+        var json = ContractJson.SerializeEnvelope(apply);
+
+        Assert.Equal("""{"v":1,"type":"applyUpdate","payload":{"cmdId":9,"path":"C:\\i\\1.0.1"}}""", json);
+        var back = ContractJson.DeserializeEnvelope<Command>(json);
+        Assert.IsType<ApplyUpdate>(back);
+        Assert.Equal(apply, back);
+    }
+
+    [Fact]
+    public void Apply_version_requested_event_envelope_serializes_exactly_and_round_trips()
+    {
+        Event requested = new ApplyVersionRequested(@"C:\i\1.0.1");
+
+        var json = ContractJson.SerializeEnvelope(requested);
+
+        Assert.Equal("""{"v":1,"type":"applyVersionRequested","payload":{"path":"C:\\i\\1.0.1"}}""", json);
+        var back = ContractJson.DeserializeEnvelope<Event>(json);
+        Assert.IsType<ApplyVersionRequested>(back);
+        Assert.Equal(requested, back);
+    }
+
+    [Fact]
+    public void Command_failed_carries_the_update_apply_rejected_code()
+    {
+        var json = ContractJson.SerializeEnvelope(new CommandFailed(9, ErrorCode.UpdateApplyRejected));
+
+        Assert.Equal("""{"v":1,"type":"commandFailed","payload":{"cmdId":9,"errorCode":"updateApplyRejected"}}""", json);
+    }
+    [Fact]
     public void Clear_stale_audio_mutes_command_envelope_serializes_exactly_and_round_trips()
     {
         Command clear = new ClearStaleAudioMutes(9);
@@ -728,7 +761,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1130,6 +1163,8 @@ public class CoreMessageContractTests
                 "action.schema.json",
                 "activate-window.schema.json",
                 "app-window-attached.schema.json",
+                "apply-update.schema.json",
+                "apply-version-requested.schema.json",
                 "apps-config.schema.json",
                 "browser-version-confirmed.schema.json",
                 "cancel-timer.schema.json",
@@ -1294,7 +1329,7 @@ public class CoreMessageContractTests
         AssertNamedEnum(
             schema["properties"]!["errorCode"],
             "ErrorCode",
-            ["unexpected", "portInUse", "profileInUse", "cdpUnavailable", "updateDownloadFailed", "updateChecksumMismatch", "windowNotFound", "foregroundDenied", "audioUnavailable", "clientNotFound"]);
+            ["unexpected", "portInUse", "profileInUse", "cdpUnavailable", "updateDownloadFailed", "updateChecksumMismatch", "windowNotFound", "foregroundDenied", "audioUnavailable", "clientNotFound", "updateApplyRejected"]);
     }
 
     [Fact]
@@ -1370,6 +1405,8 @@ public class CoreMessageContractTests
     [InlineData("unmute-process-tree.schema.json", "UnmuteProcessTree", "cmdId,rootPid")]
     [InlineData("forget-process-tree.schema.json", "ForgetProcessTree", "cmdId,rootPid")]
     [InlineData("clear-stale-audio-mutes.schema.json", "ClearStaleAudioMutes", "cmdId")]
+    [InlineData("apply-update.schema.json", "ApplyUpdate", "cmdId,path")]
+    [InlineData("apply-version-requested.schema.json", "ApplyVersionRequested", "path")]
     public void Launch_path_schemas_have_title_required_fields_and_no_additional_properties(
         string file,
         string title,
