@@ -169,6 +169,72 @@ public class StartDecisionTests
     }
 
     [Fact]
+    public void Version_decision_never_touches_the_instance_mutex()
+    {
+        var acquireCalls = 0;
+
+        // A delegate that would report a busy instance: the version query must not even ask (a running MediaStation is no obstacle).
+        var decision = StartDecision.Decide(["--version"], () =>
+        {
+            acquireCalls++;
+            return false;
+        });
+
+        Assert.IsType<StartDecision.ReportVersion>(decision);
+        Assert.Equal(0, acquireCalls);
+    }
+
+    [Theory]
+    [InlineData("--version", "x")]
+    [InlineData("--smoke", "--version")]
+    [InlineData("--version", "--supervise")]
+    public void Version_with_another_argument_exits_invalid_arguments_without_the_mutex(params string[] args)
+    {
+        var acquireCalls = 0;
+
+        var decision = StartDecision.Decide(args, () =>
+        {
+            acquireCalls++;
+            return true;
+        });
+
+        var exit = Assert.IsType<StartDecision.Exit>(decision);
+        Assert.Equal(ExitCode.InvalidArguments, exit.Code);
+        Assert.Equal("invalidArguments", exit.Msg);
+        Assert.Equal(0, acquireCalls);
+    }
+
+    [Fact]
+    public void Version_with_extra_argument_gives_the_extra_argument_reason()
+    {
+        var exit = Assert.IsType<StartDecision.Exit>(StartDecision.Decide(["--version", "x"], () => true));
+
+        Assert.Equal("nadmiarowy argument: x", exit.Data["reason"]);
+    }
+
+    [Theory]
+    [InlineData("--smoke", "--version")]
+    [InlineData("--version", "--supervise")]
+    public void Repeated_mode_with_version_gives_the_repeated_mode_reason(params string[] args)
+    {
+        var exit = Assert.IsType<StartDecision.Exit>(StartDecision.Decide(args, () => true));
+
+        Assert.Equal("tryb podano więcej niż raz", exit.Data["reason"]);
+    }
+
+    [Fact]
+    public void Version_request_is_true_only_for_the_exact_version_argument()
+    {
+        Assert.True(StartDecision.IsVersionRequest(["--version"]));
+        Assert.False(StartDecision.IsVersionRequest(["--Version"]));
+        Assert.False(StartDecision.IsVersionRequest([]));
+        Assert.False(StartDecision.IsVersionRequest(["--supervise"]));
+        Assert.False(StartDecision.IsVersionRequest(["--version", "x"]));
+        Assert.False(StartDecision.IsVersionRequest(["--smoke", "--version"]));
+        Assert.False(StartDecision.IsVersionRequest(["--version", "--supervise"]));
+    }
+
+    [Fact]
     public void Calibration_exit_code_is_config_invalid_when_config_has_errors()
     {
         Assert.Equal(ExitCode.ConfigInvalid, StartDecision.CalibrationExit(new ConfigResult(null, [])));

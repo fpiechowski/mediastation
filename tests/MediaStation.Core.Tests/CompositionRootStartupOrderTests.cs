@@ -299,6 +299,34 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("Closing += (_, _) => _exiting = true;", source, StringComparison.Ordinal);
     }
 
+    /// <summary>Ticket 11.10: `--version` has no side effect, so its check runs in <c>Start</c> before install.json is read (and so before the log and the mutex).</summary>
+    [Fact]
+    public void The_version_request_is_answered_before_install_json_is_read()
+    {
+        var source = ReadCompositionRoot();
+
+        var start = source.IndexOf("public static void Start(", StringComparison.Ordinal);
+        Assert.True(start >= 0, "no Start method");
+        var versionRequest = source.IndexOf("if (StartDecision.IsVersionRequest(", start, StringComparison.Ordinal);
+        var installRead = source.IndexOf("InstallFileReader.Read(", start, StringComparison.Ordinal);
+
+        Assert.True(versionRequest >= 0, "no `if (StartDecision.IsVersionRequest(` in Start");
+        Assert.True(installRead >= 0, "no InstallFileReader.Read( in Start");
+        Assert.True(versionRequest < installRead, "the version request must be answered before install.json is read");
+
+        // The block must print, shut down and return, with no log, mutex or install.json inside it.
+        var report = source.IndexOf("ReportVersion(app);", versionRequest, StringComparison.Ordinal);
+        var returns = source.IndexOf("return;", versionRequest, StringComparison.Ordinal);
+        Assert.True(report > versionRequest, "the version block does not call ReportVersion(app);");
+        Assert.True(returns > report, "return; must follow ReportVersion(app); in the version block");
+        Assert.True(string.IsNullOrWhiteSpace(source.Substring(report + "ReportVersion(app);".Length, returns - report - "ReportVersion(app);".Length)), "nothing may run between the report and return;");
+        var block = source.Substring(versionRequest, returns - versionRequest);
+        foreach (var forbidden in new[] { "InstallFileReader", "JsonLinesLog", "SingleInstance", "log." })
+        {
+            Assert.DoesNotContain(forbidden, block, StringComparison.Ordinal);
+        }
+    }
+
     private static int CountOf(string text, string needle)
     {
         var count = 0;

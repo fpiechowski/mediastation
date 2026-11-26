@@ -74,6 +74,14 @@ public static class CompositionRoot
 
     public static void Start(Application app, string[] args)
     {
+        // Ticket 11.10: `--version` prints the version and exits with Ok before anything else: no install.json, no log entry,
+        // no mutex, no WebView2, no window. It is the first statement so a running MediaStation does not matter.
+        if (StartDecision.IsVersionRequest(args))
+        {
+            ReportVersion(app);
+            return;
+        }
+
         // AD-17: install.json beside the version folder is the only source of a data root other than the default. An invalid
         // file ends the process before any log entry or mutex (there is no data root to write to), and the supervisor does
         // not restart it. Supervisor and child both go through this path.
@@ -104,6 +112,13 @@ public static class CompositionRoot
             log.Write(exit.Level, Src, exit.Msg, exit.Data);
             AttachStopLogging(app, log);
             app.Shutdown((int)exit.Code);
+            return;
+        }
+
+        if (decision is StartDecision.ReportVersion)
+        {
+            // Not reached in practice: IsVersionRequest ends `--version` at the top of Start. The arm keeps the mode out of StartRun.
+            ReportVersion(app);
             return;
         }
 
@@ -619,6 +634,13 @@ public static class CompositionRoot
     private static void AttachStopLogging(Application app, ILog log)
     {
         app.Exit += (_, e) => log.Info(Src, "stop", new Dictionary<string, object?> { ["exitCode"] = e.ApplicationExitCode });
+    }
+
+    private static void ReportVersion(Application app)
+    {
+        Console.Out.WriteLine(AppVersion() ?? "unknown");
+        Console.Out.Flush();
+        app.Shutdown((int)ExitCode.Ok);
     }
 
     private static string? AppVersion()

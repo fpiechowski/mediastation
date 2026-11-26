@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds the install package MediaStation-<version>-win-x64.zip (AD-13): the one command that ticket 11.1 and the release workflow share.
+    Builds the install package MediaStation-<version>-win-x64.zip (AD-13): the one command that ticket 11.1, the checks and the release workflow (`.github/workflows/release.yml`) share.
 
 .DESCRIPTION
     Runs `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained -p:Version=<version>
@@ -9,7 +9,13 @@
     revision suffix is switched off so that the `version` of the `start` log entry is exactly <version>, which is also the
     name of the version folder `tools/install.ps1` creates.
 
-    The last line printed is the full path of the zip. Exit code 0 = zip built, 1 = bad argument or `dotnet publish` failed.
+    After the publish it asserts that MediaStation.exe reports <version> as its ProductVersion and that the page bundle
+    (`page\runtime.js`) is in the publish folder. After the zip it writes `<zip>.sha256`: one line `<64 lower-case hex>  <zip name>`
+    and LF, ASCII without BOM (the `sha256sum` format that the Updater of ticket 11.13 reads). Zip and `.sha256` are written
+    under a `.partial` name and renamed at the end; an old zip and `.sha256` of the same version are removed first.
+
+    The last line printed is the full path of the zip. Exit code 0 = zip and `.sha256` built, 1 = bad argument, `dotnet publish`
+    failed or an assertion on the publish failed.
     Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER Version
@@ -43,15 +49,21 @@ $OutDir = (Resolve-Path -LiteralPath $OutDir).ProviderPath
 
 $publishDir = Join-Path $OutDir "publish-$Version"
 $zipPath = Join-Path $OutDir "MediaStation-$Version-win-x64.zip"
+$shaPath = "$zipPath.sha256"
 if (Test-Path -LiteralPath $publishDir) { Remove-Item -LiteralPath $publishDir -Recurse -Force }
 
 & dotnet publish (Join-Path $repoRoot 'src\MediaStation.App') -c Release -r win-x64 --self-contained `
     "-p:Version=$Version" '-p:IncludeSourceRevisionInInformationalVersion=false' -o $publishDir
 if ($LASTEXITCODE -ne 0) { Stop-Package "dotnet publish failed (exit $LASTEXITCODE)" }
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'MediaStation.exe'))) { Stop-Package "the publish has no MediaStation.exe in $publishDir" }
+$productVersion = (Get-Item -LiteralPath (Join-Path $publishDir 'MediaStation.exe')).VersionInfo.ProductVersion
+if ($productVersion -cne $Version) { Stop-Package "MediaStation.exe has ProductVersion '$productVersion', expected '$Version'" }
+if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js') -PathType Leaf)) { Stop-Package "the publish has no page\runtime.js (the page bundle) in $publishDir" }
 
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+foreach ($old in @($zipPath, $shaPath, "$shaPath.partial")) {
+    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force }
+}
 # Written under a temporary name and renamed at the end: a failure midway leaves no truncated zip under the final name.
 $partialZip = "$zipPath.partial"
 if (Test-Path -LiteralPath $partialZip) { Remove-Item -LiteralPath $partialZip -Force }
@@ -60,9 +72,11 @@ if (Test-Path -LiteralPath $partialZip) { Remove-Item -LiteralPath $partialZip -
 $archive = [System.IO.Compression.ZipFile]::Open($partialZip, [System.IO.Compression.ZipArchiveMode]::Create)
 try {
     $prefix = $publishDir.TrimEnd('\') + '\'
-    foreach ($file in Get-ChildItem -LiteralPath $publishDir -Recurse -File) {
-        $entryName = $file.FullName.Substring($prefix.Length).Replace('\', '/')
-        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+    # The paths come from the same string as $prefix. Get-ChildItem would return FullName with long names even when $publishDir holds an
+    # 8.3 short name (a TEMP of a user with a non-ASCII name), and Substring would then cut the entry names at the wrong place.
+    foreach ($path in [System.IO.Directory]::EnumerateFiles($publishDir, '*', [System.IO.SearchOption]::AllDirectories)) {
+        $entryName = $path.Substring($prefix.Length).Replace('\', '/')
+        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $path, $entryName, [System.IO.Compression.CompressionLevel]::Optimal)
     }
 }
 catch {
@@ -71,6 +85,12 @@ catch {
     throw
 }
 $archive.Dispose()
+
+# The sum is of the partial zip, which Move-Item does not change, so it is also the sum of the final zip.
+$hash = (Get-FileHash -LiteralPath $partialZip -Algorithm SHA256).Hash.ToLowerInvariant()
+$partialSha = "$shaPath.partial"
+[System.IO.File]::WriteAllText($partialSha, "$hash  $(Split-Path -Leaf $zipPath)`n", (New-Object System.Text.UTF8Encoding($false)))
 Move-Item -LiteralPath $partialZip -Destination $zipPath
+Move-Item -LiteralPath $partialSha -Destination $shaPath
 
 Write-Output $zipPath

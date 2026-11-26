@@ -93,6 +93,51 @@ public class CliArgsTests
     }
 
     [Fact]
+    public void Version_is_version_mode()
+    {
+        var mode = ParsedMode("--version");
+
+        Assert.IsType<CliMode.Version>(mode);
+        Assert.Equal("version", mode.LogName);
+    }
+
+    [Fact]
+    public void Version_with_extra_argument_is_invalid()
+    {
+        Assert.Equal("nadmiarowy argument: x", InvalidReason("--version", "x"));
+    }
+
+    [Fact]
+    public void Version_then_supervise_is_a_repeated_mode()
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--version", "--supervise"));
+    }
+
+    [Fact]
+    public void Smoke_then_version_is_a_repeated_mode()
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--smoke", "--version"));
+    }
+
+    [Fact]
+    public void Smoke_with_app_id_then_version_is_a_repeated_mode()
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--smoke", "netflix", "--version"));
+    }
+
+    [Fact]
+    public void Repeated_version_mode_is_invalid()
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--version", "--version"));
+    }
+
+    [Fact]
+    public void Version_flag_is_case_sensitive()
+    {
+        Assert.Equal("nieznany argument: --Version", InvalidReason("--Version"));
+    }
+
+    [Fact]
     public void Smoke_without_app_id_is_invalid()
     {
         Assert.Equal("brak appId po --smoke", InvalidReason("--smoke"));

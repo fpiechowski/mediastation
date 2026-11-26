@@ -11,7 +11,7 @@ public abstract record CliMode
     {
     }
 
-    /// <summary>Nazwa trybu w logu: <c>run</c>, <c>smoke</c>, <c>calibrateInput</c> albo <c>supervise</c>.</summary>
+    /// <summary>Nazwa trybu w logu: <c>run</c>, <c>smoke</c>, <c>calibrateInput</c>, <c>supervise</c> albo <c>version</c>.</summary>
     public abstract string LogName { get; }
 
     /// <summary>Zwykły start: config, snapshot i okno shella.</summary>
@@ -40,6 +40,15 @@ public abstract record CliMode
     {
         public override string LogName => "supervise";
     }
+
+    /// <summary>
+    /// Print the version of the exe on stdout and exit with <see cref="ExitCode.Ok"/> (ticket 11.10): the Updater and the
+    /// release check read it. It holds no instance mutex, reads no <c>install.json</c>, writes no log entry and opens no window.
+    /// </summary>
+    public sealed record Version : CliMode
+    {
+        public override string LogName => "version";
+    }
 }
 
 /// <summary>Wynik <see cref="CliArgs.Parse"/>: rozpoznany tryb albo polski powód odrzucenia.</summary>
@@ -55,9 +64,9 @@ public abstract record CliParseResult
 }
 
 /// <summary>
-/// Czysty parser argumentów CLI (AD-3: bez I/O). Rozpoznaje dokładnie cztery kształty, z rozróżnianiem wielkości liter:
+/// Czysty parser argumentów CLI (AD-3: bez I/O). Rozpoznaje dokładnie pięć kształtów, z rozróżnianiem wielkości liter:
 /// brak argumentów → <see cref="CliMode.Run"/>; <c>--calibrate-input</c> → <see cref="CliMode.CalibrateInput"/>;
-/// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>; <c>--supervise</c> → <see cref="CliMode.Supervise"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
+/// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>; <c>--supervise</c> → <see cref="CliMode.Supervise"/>; <c>--version</c> → <see cref="CliMode.Version"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
 /// z polskim powodem. <c>appId</c> musi spełniać <see cref="AppIdRule"/>, tak jak <c>id</c> w <c>apps.json</c>, więc
 /// <c>--smoke " "</c> nie jest trybem; to, czy taka aplikacja jest w <c>apps.json</c>, sprawdza dopiero tryb Smoke.
 /// </summary>
@@ -68,6 +77,8 @@ public static class CliArgs
     public const string CalibrateInputFlag = "--calibrate-input";
 
     public const string SuperviseFlag = "--supervise";
+
+    public const string VersionFlag = "--version";
 
     private const string MissingAppIdReason = "brak appId po --smoke";
     private const string EmptyAppIdReason = "appId nie może być pusty";
@@ -97,6 +108,13 @@ public static class CliArgs
                 : new CliParseResult.Invalid(ExtraArgumentReason(args, 1));
         }
 
+        if (args[0] == VersionFlag)
+        {
+            return args.Count == 1
+                ? new CliParseResult.Parsed(new CliMode.Version())
+                : new CliParseResult.Invalid(ExtraArgumentReason(args, 1));
+        }
+
         if (args[0] == SmokeFlag)
         {
             if (args.Count == 1)
@@ -105,7 +123,7 @@ public static class CliArgs
             }
 
             var appId = args[1];
-            if (appId is SmokeFlag or CalibrateInputFlag or SuperviseFlag)
+            if (appId is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag)
             {
                 return new CliParseResult.Invalid(DuplicateModeReason);
             }
@@ -134,7 +152,7 @@ public static class CliArgs
     }
 
     private static string ExtraArgumentReason(IReadOnlyList<string> args, int index) =>
-        args[index] is SmokeFlag or CalibrateInputFlag or SuperviseFlag
+        args[index] is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag
             ? DuplicateModeReason
             : $"nadmiarowy argument: {args[index]}";
 

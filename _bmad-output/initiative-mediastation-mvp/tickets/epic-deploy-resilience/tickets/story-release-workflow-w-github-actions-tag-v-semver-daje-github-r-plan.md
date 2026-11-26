@@ -3,14 +3,14 @@ title: 'Release workflow w GitHub Actions: tag v<semver> daje GitHub Release z z
 type: 'feature'
 ticket: '10'
 created: '2026-11-26'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: '0758d5404ca4390085942fd4180f0293c83f96e6'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -78,15 +78,15 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Cli/CliArgs.cs`, `src/MediaStation.Core/Cli/StartDecision.cs` -- `--version` jak w Code Map -- tryb w czystym Core (AD-3).
-- [ ] `tests/MediaStation.Core.Tests/CliArgsTests.cs`, `tests/MediaStation.Core.Tests/StartDecisionTests.cs` -- przypadki z wierszy „Wersja” i „Nadmiarowy argument”; `Decide(["--version"], () => throw …)` daje `ReportVersion` bez wołania mutexu; `IsVersionRequest` prawda tylko dla `["--version"]` (nie `["--Version"]`, nie `[]`).
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- wczesne wyjście i jawne ramię -- `--version` bez skutków ubocznych.
-- [ ] `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` -- test: `IsVersionRequest(` stoi w `Start` przed `InstallFileReader.Read(` -- strażnik kolejności.
-- [ ] `tools/package.ps1` -- `.sha256` i dwie asercje jak w Code Map.
-- [ ] `tools/check-release-package.ps1` (nowy) -- parametry `-Version`, `-Zip` (opcjonalny; bez niego skrypt sam woła `package.ps1 -Version -OutDir <tmp>` przez `Invoke-ToolScript`), `-SelfTest`. Sprawdza: zip i `<zip>.sha256` są; `.sha256` w formacie z matrycy i zgodny z `Get-FileHash`; wpisy zipu z `/`, bez `\`, z `MediaStation.exe`, `page/runtime.js`, `page/drivers/netflix/manifest.json`, `shell/index.html`; po rozpakowaniu do `<tmp>`: `ProductVersion` = wersja, `FileVersion` parsowane jako `System.Version` ma `Major.Minor.Build` = liczby wersji, `--version` przez `System.Diagnostics.Process` (`RedirectStandardOutput`, limit 30 s, proces zabity po limicie) daje kod 0 i stdout = wersja po `Trim()`; `Get-UserLogStartProblems` na `%LOCALAPPDATA%\MediaStation\logs` z jego `pid` bez problemów. Kody: 0 PASS, 1 FAIL, 2 could not run (brak `dotnet` albo zipu przy `-Zip`). `<tmp>` = `$env:TEMP\ms-check-release-<ts>-<pid>`, usuwany w `finally`. `-SelfTest` bez aplikacji: helpery `.sha256` (dobry, wielkie hex, zła nazwa, dwie linie, BOM, CRLF, pusty) i listy wpisów (komplet, brak `page/runtime.js`, `\` w nazwie) na danych syntetycznych. Wyjście `PASS`/`FAIL` per przypadek i `VERDICT`. Bez preflightu foreground: `--version` nie bierze mutexu ani foreground.
-- [ ] `.github/workflows/release.yml` (nowy) -- kroki w tej kolejności: checkout; wersja z tagu (`id: version`, wynik do `$env:GITHUB_OUTPUT`); setup-dotnet; setup-node; testy Core; testy web; `./tools/package.ps1 -Version $env:VERSION -OutDir artifacts`; `./tools/check-release-package.ps1 -Version $env:VERSION -Zip "artifacts/MediaStation-$env:VERSION-win-x64.zip"`; publikacja `gh release create $env:GITHUB_REF_NAME "artifacts/MediaStation-$env:VERSION-win-x64.zip" "artifacts/MediaStation-$env:VERSION-win-x64.zip.sha256" --verify-tag --title "MediaStation $env:VERSION" --generate-notes` plus `--prerelease` przy `-` w wersji. `on: push: tags: ['v*']` i nic więcej; `runs-on: windows-latest`; `defaults.run.shell: pwsh`; `timeout-minutes: 60`.
-- [ ] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` (nowy) + `YamlDotNet` (najnowsza stabilna, `dotnet add … package YamlDotNet`) w `MediaStation.Core.Tests.csproj` -- parsuje workflow przez `YamlStream` (klucz `on` zostaje tekstem) i sprawdza: wyzwalacz to tylko `push.tags == ["v*"]`; jeden job na `windows-*`; `permissions.contents == write`; akcje `uses` tylko z trzech dozwolonych; indeksy kroków: wersja < `dotnet test` < `npm test` < `tools/package.ps1` < `tools/check-release-package.ps1` < jedyny krok z `gh release`, który jest ostatni i ma obie ścieżki assetów (`.zip"` i `.zip.sha256"`); żaden `run` nie zawiera `${{`; brak `secrets.`. Drugi test: w `tools/` nie ma `package-release.ps1`, a workflow woła `tools/package.ps1` -- jeden skrypt pakowania.
-- [ ] `docs/release.md` (nowy, po angielsku) -- jak wydać (tag `v<semver>`, push, prerelease przy sufiksie), co robi workflow, `.sha256` (format), lokalne odtworzenie (`tools/package.ps1`, `tools/check-release-package.ps1`), odczyt wersji (`(& MediaStation.exe --version | Out-String).Trim()` albo `ProductVersion`; w konsoli bez przekierowania nic się nie pokaże, bo to `WinExe`), usunięcie testowego release (`gh release delete v0.0.0-test.1 --cleanup-tag`).
+- [x] `src/MediaStation.Core/Cli/CliArgs.cs`, `src/MediaStation.Core/Cli/StartDecision.cs` -- `--version` jak w Code Map -- tryb w czystym Core (AD-3).
+- [x] `tests/MediaStation.Core.Tests/CliArgsTests.cs`, `tests/MediaStation.Core.Tests/StartDecisionTests.cs` -- przypadki z wierszy „Wersja” i „Nadmiarowy argument”; `Decide(["--version"], () => throw …)` daje `ReportVersion` bez wołania mutexu; `IsVersionRequest` prawda tylko dla `["--version"]` (nie `["--Version"]`, nie `[]`).
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- wczesne wyjście i jawne ramię -- `--version` bez skutków ubocznych.
+- [x] `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` -- test: `IsVersionRequest(` stoi w `Start` przed `InstallFileReader.Read(` -- strażnik kolejności.
+- [x] `tools/package.ps1` -- `.sha256` i dwie asercje jak w Code Map.
+- [x] `tools/check-release-package.ps1` (nowy) -- parametry `-Version`, `-Zip` (opcjonalny; bez niego skrypt sam woła `package.ps1 -Version -OutDir <tmp>` przez `Invoke-ToolScript`), `-SelfTest`. Sprawdza: zip i `<zip>.sha256` są; `.sha256` w formacie z matrycy i zgodny z `Get-FileHash`; wpisy zipu z `/`, bez `\`, z `MediaStation.exe`, `page/runtime.js`, `page/drivers/netflix/manifest.json`, `shell/index.html`; po rozpakowaniu do `<tmp>`: `ProductVersion` = wersja, `FileVersion` parsowane jako `System.Version` ma `Major.Minor.Build` = liczby wersji, `--version` przez `System.Diagnostics.Process` (`RedirectStandardOutput`, limit 30 s, proces zabity po limicie) daje kod 0 i stdout = wersja po `Trim()`; `Get-UserLogStartProblems` na `%LOCALAPPDATA%\MediaStation\logs` z jego `pid` bez problemów. Kody: 0 PASS, 1 FAIL, 2 could not run (brak `dotnet` albo zipu przy `-Zip`). `<tmp>` = `$env:TEMP\ms-check-release-<ts>-<pid>`, usuwany w `finally`. `-SelfTest` bez aplikacji: helpery `.sha256` (dobry, wielkie hex, zła nazwa, dwie linie, BOM, CRLF, pusty) i listy wpisów (komplet, brak `page/runtime.js`, `\` w nazwie) na danych syntetycznych. Wyjście `PASS`/`FAIL` per przypadek i `VERDICT`. Bez preflightu foreground: `--version` nie bierze mutexu ani foreground.
+- [x] `.github/workflows/release.yml` (nowy) -- kroki w tej kolejności: checkout; wersja z tagu (`id: version`, wynik do `$env:GITHUB_OUTPUT`); setup-dotnet; setup-node; testy Core; testy web; `./tools/package.ps1 -Version $env:VERSION -OutDir artifacts`; `./tools/check-release-package.ps1 -Version $env:VERSION -Zip "artifacts/MediaStation-$env:VERSION-win-x64.zip"`; publikacja `gh release create $env:GITHUB_REF_NAME "artifacts/MediaStation-$env:VERSION-win-x64.zip" "artifacts/MediaStation-$env:VERSION-win-x64.zip.sha256" --verify-tag --title "MediaStation $env:VERSION" --generate-notes` plus `--prerelease` przy `-` w wersji. `on: push: tags: ['v*']` i nic więcej; `runs-on: windows-latest`; `defaults.run.shell: pwsh`; `timeout-minutes: 60`.
+- [x] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` (nowy) + `YamlDotNet` (najnowsza stabilna, `dotnet add … package YamlDotNet`) w `MediaStation.Core.Tests.csproj` -- parsuje workflow przez `YamlStream` (klucz `on` zostaje tekstem) i sprawdza: wyzwalacz to tylko `push.tags == ["v*"]`; jeden job na `windows-*`; `permissions.contents == write`; akcje `uses` tylko z trzech dozwolonych; indeksy kroków: wersja < `dotnet test` < `npm test` < `tools/package.ps1` < `tools/check-release-package.ps1` < jedyny krok z `gh release`, który jest ostatni i ma obie ścieżki assetów (`.zip"` i `.zip.sha256"`); żaden `run` nie zawiera `${{`; brak `secrets.`. Drugi test: w `tools/` nie ma `package-release.ps1`, a workflow woła `tools/package.ps1` -- jeden skrypt pakowania.
+- [x] `docs/release.md` (nowy, po angielsku) -- jak wydać (tag `v<semver>`, push, prerelease przy sufiksie), co robi workflow, `.sha256` (format), lokalne odtworzenie (`tools/package.ps1`, `tools/check-release-package.ps1`), odczyt wersji (`(& MediaStation.exe --version | Out-String).Trim()` albo `ProductVersion`; w konsoli bez przekierowania nic się nie pokaże, bo to `WinExe`), usunięcie testowego release (`gh release delete v0.0.0-test.1 --cleanup-tag`).
 
 **Acceptance Criteria:**
 - Given paczka zbudowana przez `tools/package.ps1 -Version 0.0.0-test.1`, when uruchamiam `tools/check-release-package.ps1 -Version 0.0.0-test.1`, then `VERDICT PASS` i exit 0 (zip, `.sha256` = `Get-FileHash`, `page/` z bundle, `--version` = `0.0.0-test.1`).
@@ -95,9 +95,52 @@ deferred: []
 
 ## Implementation Notes
 
+- 2026-11-26, Dev 11.10 na UM760 (MEDIASTATION, F7BSI, EliteMini Series). Wszystkie zadania z `Tasks & Acceptance` wykonane.
+- `--version`: `CliMode.Version`, `StartDecision.ReportVersion`, `StartDecision.IsVersionRequest`. W `CompositionRoot.Start` pierwsza instrukcja kończy `--version` przed `InstallFileReader.Read`; jawne ramię `ReportVersion` w łańcuchu decyzji zostaje. Pomocnik `ReportVersion(app)` pisze `AppVersion()` na stdout i woła `app.Shutdown(Ok)`.
+- `tools/package.ps1`: asercje `ProductVersion` i `page` + `runtime.js` po publish, `<zip>.sha256` (format `sha256sum`, ASCII bez BOM, LF) pisany pod `.partial` i zmieniany na końcu. Stary zip i `.sha256` usuwane przed zapisem.
+- Znalezisko kontroli (naprawione): `package.ps1` liczył nazwy wpisów zipu przez `Get-ChildItem ... FullName.Substring($prefix.Length)`. Przy `-OutDir` w skróconej ścieżce 8.3 (`$env:TEMP` = `C:/Users/UYTKOW~1/...` dla użytkownika z literą spoza ASCII) `FullName` ma długie nazwy, a `$prefix` krótkie, więc wpisy zaczynały się od `1/`, a `MediaStation.exe` nie był na szczycie zipu. Krok 3 `check-release-package.ps1` to wykrył. Poprawka: `[System.IO.Directory]::EnumerateFiles($publishDir, ...)` daje ścieżki z tego samego ciągu co `$prefix`. Strażnik w `ReleaseWorkflowTests`.
+- `tools/check-release-package.ps1` (nowy): 6 kroków, `-SelfTest` (17 przypadków), kody 0/1/2. Przebieg na żywo z `-Zip`: `VERDICT PASS` w Windows PowerShell 5.1 i pwsh 7. Bez `-Zip` skrypt buduje paczkę sam (to idzie do etapu E2E).
+- `.github/workflows/release.yml` (nowy): akcje `actions/checkout@v7`, `actions/setup-dotnet@v6`, `actions/setup-node@v7` (tagi major z `gh api repos/actions/<name>/releases/latest`, 2026-11-26). Kroki testów webu sprawdzają `$LASTEXITCODE` po każdym poleceniu, bo powłoka `pwsh` runnera sprawdza tylko ostatnie.
+- Testy: `ReleaseWorkflowTests` (12; `YamlDotNet` 18.1.0), przypadki `--version` w `CliArgsTests`, `StartDecisionTests` i `CompositionRootStartupOrderTests`.
+- `docs/release.md` (nowy, po angielsku).
+- Wiersze macierzy bez testu uruchamianego w tym etapie: „Zła wersja exe”, „Brak bundle” (kod w `package.ps1`, strażnik źródła w `ReleaseWorkflowTests`, a `check-release-package.ps1` na E2E uruchamia całość), „Release już jest” (zachowanie `gh release create`; strażnik: brak `--clobber`, `upload`, `edit`). „Zły tag” pokrywa test regexu bramki w `ReleaseWorkflowTests` oraz lokalna symulacja kroku wersji w pwsh (`v1.2.3`, `v0.0.0-test.1` przechodzą; `vfoo`, `v1.2` exit 1).
+- Nie dotyczy (decyzja Build leada): push tagu `v0.0.0-test.1` i `gh release view`. Do Open dla zbiorczego odbioru: rzeczywisty tag testowy `v0.0.0-test.1` po decyzji użytkownika.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-26 — Review pass
+- verdicts: 28 findings — high 0, medium 2, low 18, false 7, maybe-false 1
+- findings:
+  - `[low]` `[reject]` Blind: `--version` drukuje `unknown` z kodem 0, gdy `AppVersion()` jest `null` — atrybut `AssemblyInformationalVersion` jest zawsze w publish; poprawka wymagałaby nowego kodu wyjścia (zakaz z `Never`); nie do spotkania w użyciu.
+  - `[low]` `[reject]` Blind: ramię `StartDecision.ReportVersion` jest martwym kodem — to decyzja planu (Design Notes: jawne ramię, żeby tryb nie spadł do `StartRun`); poprawka to edycja planu.
+  - `[medium]` `[patch]` Blind: test kolejności czyta tekst źródła i nie pilnuje, że blok `--version` kończy `Start` — wzmocniony: blok musi wołać `ReportVersion(app);` i zaraz `return;`, bez `InstallFileReader`, `JsonLinesLog`, `SingleInstance`, `log.` w środku (grupa G1 z weryfikacją luk i Edge).
+  - `[low]` `[reject]` Blind: akcje na tagach major, a test wymusza `@v<N>` — plan wiąże: „każda na bieżącym tagu major”; akcje pierwszej strony (`actions/*`), bez zewnętrznych; przypięcie SHA to inna polityka niż w planie.
+  - `[low]` `[reject]` Blind: tag z dowolnej gałęzi publikuje release, brak `concurrency` — intencja: tag `v*` publikuje; autor jest jedynym wydawcą; poprawka dodaje gałęzie i zależność od nazwy gałęzi.
+  - `[low]` `[reject]` Blind: bramka wersji wpuszcza `v01.02.03`, `v1.2.3-` — regex jest wiążący w `Boundaries`; skutek to późny błąd `dotnet publish` albo asercji `ProductVersion` przed zipem i przed publikacją, nic nie jest wydane.
+  - `[low]` `[reject]` Blind: zip bez `.sha256` po błędzie drugiego `Move-Item` — rename w tym samym folderze; krok `Check the package` kończy się wtedy błędem (brak pliku) i nic nie jest publikowane.
+  - `[false]` `[reject]` Blind: kolejność wpisów zipu niedeterministyczna po `EnumerateFiles` — kolejność wpisów nie ma znaczenia dla Updatera ani sumy; udowodniony powód zmiany to błąd prefiksu 8.3 (odtworzony i naprawiony w tym przebiegu).
+  - `[false]` `[reject]` Blind: docs i testy nie pokrywają ścieżek błędu i zaufania — brak konkretnego skutku; splat `@assets @flags` przeszedł `actionlint` (exit 0), a suma obok zipu chroni przed uszkodzeniem, czego wymaga wpis.
+  - `[low]` `[patch]` Blind: `-SelfTest` kontroli nie biegnie nigdzie w CI — krok `Check the package` woła teraz `check-release-package.ps1 -SelfTest` przed kontrolą właściwą, test `ReleaseWorkflowTests` pilnuje tego (grupa G2 z weryfikacją luk).
+  - `[false]` `[reject]` Blind: kodowanie i `WinExe` bez testu — wyjście na stdout i kod 0 przy przekierowaniu weryfikuje krok 5 kontroli na prawdziwym exe (PASS w 5.1 i pwsh 7); przypadek bez przekierowania opisuje `docs/release.md`.
+  - `[maybe-false]` `[reject]` Edge: częściowo opublikowany release po błędzie `gh release create` — trzeba by sprawdzić, czy `gh` tworzy szkic przed wgraniem assetów (wg dokumentacji `gh` tak robi); gdyby tak nie było, skutek byłby `low` (naprawa wg planu: usunąć release i tag), więc odrzucone.
+  - `[low]` `[reject]` Edge: wydanie z niższą wersją (backport) staje się `releases/latest` — Updater porównuje semver z własną wersją i nie proponuje starszej; polityka backportów poza intencją.
+  - `[low]` `[reject]` Edge: regex bramki wersji luźniejszy niż semver — duplikat wiersza „bramka wersji” Blind; patrz tam.
+  - `[low]` `[reject]` Edge: regex wersji w `package.ps1` luźny — istniejący kod z wpisu 11.1, nie ta zmiana; skutek tylko dla niepoprawnych wersji, które `dotnet publish` odrzuca.
+  - `[low]` `[reject]` Edge: `unknown` przy braku wersji — duplikat pierwszego wiersza Blind.
+  - `[low]` `[patch]` Edge: walidator `.sha256` przepuszcza pustą linię po linii (`hash  nazwa LF LF`) — liczenie linii przez podział po LF bez filtrowania pustych, nowy przypadek self-testu `a blank line after the line` (grupa G3).
+  - `[low]` `[patch]` Edge: `IndexOf(..., start)` rzuca przy `start = -1` przed czytelnym komunikatem testu — asercja `start >= 0` przeniesiona przed użycie (grupa G1).
+  - `[low]` `[reject]` Edge: osierocony `.partial` po błędzie sumy albo zapisu — następny przebieg usuwa `$partialZip` i `$shaPath.partial` na początku; runner jest jednorazowy.
+  - `[medium]` `[patch]` Luki: test kolejności nie złapie usunięcia `return;` po `ReportVersion(app);` — wzmocniony jak wyżej (G1).
+  - `[low]` `[patch]` Luki: nic nie uruchamia `-SelfTest` kontroli, więc walidatory formatu są niepilnowane — jak wyżej (G2).
+  - `[low]` `[patch]` Luki: przełącznik `--prerelease` pilnowany tylko podciągiem — test sprawdza teraz warunek `if ($env:VERSION.Contains('-')) { $flags += '--prerelease' }` (grupa G4).
+  - `[low]` `[reject]` Luki (inne): ramię `ReportVersion` bez testu — duplikat wiersza o martwym ramieniu; ramię jest jawną decyzją planu.
+  - `[low]` `[reject]` Luki (inne): brak testu dla `?? "unknown"` — duplikat pierwszego wiersza Blind.
+  - `[false]` `[reject]` Intent: zakończenie procesu zależy od kodu poza diffem (`app.Shutdown` zamiast wyjścia) — kontrola na żywo (krok 5, exe z paczki) potwierdza kod 0, jedną linię i brak okna; `--version` bez wpisu `start` (krok 6).
+  - `[false]` `[reject]` Intent: krok 6 widzi tylko domyślny katalog logów — paczka nie ma `install.json`, więc `--version` mógłby pisać tylko do domyślnego katalogu użytkownika, a tam wpisu nie ma.
+  - `[false]` `[reject]` Intent: zachowanie workflow sprawdzane strukturalnie, nie przebiegiem — to ograniczenie z `Never` (zakaz push tagu); bramkę wersji sprawdzają test regexu i lokalna symulacja kroku w pwsh.
+  - `[false]` `[reject]` Intent: `actionlint` i `github.ref_name` zamiast `GITHUB_REF_NAME` — `actionlint` uruchomiony w weryfikacji (exit 0, bez uwag); oba źródła dają tę samą wartość.
 
 ## Design Notes
 
@@ -125,3 +168,36 @@ deferred: []
 - 2026-11-26, Plan 11.10, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): `bmad-build-auto` z `Halt after planning.`; plan przeszedł bramkę READY FOR DEVELOPMENT, status `ready-for-dev`.
 - Decyzje (auto) 2026-11-26: jeden skrypt pakowania to dalej `tools/package.ps1` (bez zmiany nazwy); prerelease przy tagu z sufiksem; w workflow tylko `MediaStation.Core.Tests`; test kształtu workflow w xunit z YamlDotNet; publikacja przez `gh` bez akcji zewnętrznych.
 - Nie dotyczy: push tagu `v0.0.0-test.1` i `gh release view` (decyzja użytkownika, zbiorczy odbiór na UM760).
+
+### Dev 11.10 (2026-11-26, UM760: MEDIASTATION, F7BSI, EliteMini Series)
+
+**Co zrobiono.** `MediaStation.exe --version` (jedyny argument) pisze wersję i kończy kodem `Ok` przed `install.json`, logiem i mutexem. `tools/package.ps1` pisze `<zip>.sha256` w formacie `sha256sum` i sprawdza `ProductVersion` oraz `page/runtime.js`. Nowa kontrola `tools/check-release-package.ps1` (6 kroków i `-SelfTest`). Nowy `.github/workflows/release.yml`. Nowy `ReleaseWorkflowTests` (YamlDotNet 18.1.0) i testy `--version` w Core. Nowy `docs/release.md`.
+
+**Pliki.**
+- `src/MediaStation.Core/Cli/CliArgs.cs`, `StartDecision.cs` — tryb `Version`, `ReportVersion`, `IsVersionRequest`.
+- `src/MediaStation.App/CompositionRoot.cs` — wczesne wyjście `--version` jako pierwsza instrukcja `Start`, jawne ramię `ReportVersion`.
+- `tools/package.ps1` — `.sha256`, dwie asercje, nazwy wpisów zipu z `EnumerateFiles` (naprawa błędu prefiksu przy ścieżce 8.3).
+- `tools/check-release-package.ps1` (nowy), `.github/workflows/release.yml` (nowy), `docs/release.md` (nowy).
+- `tests/MediaStation.Core.Tests/`: `CliArgsTests.cs`, `StartDecisionTests.cs`, `CompositionRootStartupOrderTests.cs`, `ReleaseWorkflowTests.cs` (nowy), `MediaStation.Core.Tests.csproj` (YamlDotNet).
+
+**Przegląd (thorough, 4 soczewki, 28 uwag).** high 0, medium 2, low 18, false 7, maybe-false 1. Patche (4 grupy): G1 wzmocniony test kolejności `--version` (medium), G2 `-SelfTest` w kroku kontroli workflow i test, G3 walidator `.sha256` z pustą linią i przypadek self-testu, G4 test warunku `--prerelease`. Odroczone: 0. Odrzucone: 24, każda z powodem w `## Review Triage Log` (m.in. bramka wersji luźniejsza niż semver, bo regex jest wiążący w planie i skutek to błąd przed publikacją; przypięcie akcji do SHA wbrew planowi; polityka gałęzi i backportów poza intencją).
+
+**Weryfikacja (na UM760).**
+- `dotnet test -c Release`: 4744 testy, 0 porażek, 1 pominięty (`Dw301_burst_measurement_opt_in`, opt-in). Wiersze macierzy mają test albo strażnik źródła (patrz Implementation Notes).
+- `check-release-package.ps1 -SelfTest`: 18 przypadków PASS w Windows PowerShell 5.1 i pwsh 7.
+- `package.ps1 -Version 0.0.0-test.1`: exit 0, zip i `.sha256`, hash zgodny z `Get-FileHash`; `check-release-package.ps1 -Version 0.0.0-test.1` (z własną paczką i z `-Zip`): `VERDICT PASS` w 5.1 i pwsh 7, w tym `--version` = `0.0.0-test.1` i brak wpisu `start` w logu użytkownika.
+- `actionlint` 1.7.12 (suma SHA256 sprawdzona z `checksums.txt`, w katalogu tymczasowym, usunięty): exit 0, bez uwag.
+- Symulacja kroku wersji w pwsh: `v1.2.3`, `v0.0.0-test.1` przechodzą; `vfoo`, `v1.2` kończą exit 1.
+- Merge checks: `check-checks-module.ps1` i `check-run-entries.ps1` w 5.1 i pwsh 7: exit 0.
+- `git status`: bez `artifacts/` i plików tymczasowych; katalogi tymczasowe usunięte.
+
+**Znalezisko w trakcie.** Kontrola `check-release-package.ps1` (krok 3) wykryła błąd w `package.ps1` sprzed tego wpisu: przy `-OutDir` w skróconej ścieżce 8.3 wpisy zipu zaczynały się od `1/`. Naprawione, strażnik w testach.
+
+**Zalecenie przeglądu niezależnego:** `followup_review_recommended: false` (patche tego przebiegu: 1 medium, 3 low; zero high, mniej niż dwa medium).
+
+**Ryzyka resztkowe.**
+- Workflow nie był uruchomiony na GitHub (zakaz push tagu): akcje na tagach major (`checkout@v7`, `setup-dotnet@v6`, `setup-node@v7`, sprawdzone 2026-11-26), `npm ci` i `dotnet test` na runnerze Windows oraz zachowanie `gh release create` są sprawdzone tylko lokalnie i przez `actionlint`.
+- Bramka wersji wpuszcza `v01.02.03` i `v1.2.3-`; kończy się to błędem przed publikacją (asercja `ProductVersion` albo `dotnet publish`).
+- `ReleaseWorkflowTests` to test kształtu YAML, nie przebiegu.
+
+**Open dla Ticket leada / zbiorczego odbioru:** rzeczywisty tag testowy `v0.0.0-test.1` (push, `gh release view` z dwoma assetami, potem `gh release delete v0.0.0-test.1 --cleanup-tag --yes`) wymaga decyzji użytkownika, bo `v<semver>` publikuje GitHub Release. Etap E2E ma uruchomić `check-release-package.ps1 -Version 0.0.0-test.1` w obu edycjach PowerShell i `--version` przez `Start-Process` z przekierowaniem (patrz `## Verification`).

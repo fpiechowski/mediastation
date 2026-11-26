@@ -36,6 +36,13 @@ public abstract record StartDecision
     /// </summary>
     public sealed record Supervise : StartDecision;
 
+    /// <summary>
+    /// <c>--version</c> (ticket 11.10): print the version and exit with <see cref="ExitCode.Ok"/>. App runs it before
+    /// <c>install.json</c>, the log and the mutex (see <see cref="IsVersionRequest"/>); this arm keeps the mode from
+    /// falling through to <see cref="Run"/>.
+    /// </summary>
+    public sealed record ReportVersion : StartDecision;
+
     /// <summary>Zakończenie procesu z wpisem logu <paramref name="Msg"/> i kodem <paramref name="Code"/>.</summary>
     public sealed record Exit(
         ExitCode Code,
@@ -69,6 +76,11 @@ public abstract record StartDecision
             return new Supervise();
         }
 
+        if (mode is CliMode.Version)
+        {
+            return new ReportVersion();
+        }
+
         if (!tryAcquireInstance())
         {
             return new Exit(
@@ -86,6 +98,17 @@ public abstract record StartDecision
             CliMode.Smoke smoke => new Smoke(smoke.AppId),
             _ => throw new InvalidOperationException($"Tryb {mode.LogName} nie ma decyzji startu."),
         };
+    }
+
+    /// <summary>
+    /// True only for the exact argument list <c>["--version"]</c>. App checks it first in <c>Start</c>, before it reads
+    /// <c>install.json</c>, so the version query has no side effect (no log entry, no mutex, no window).
+    /// </summary>
+    public static bool IsVersionRequest(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        return CliArgs.Parse(args) is CliParseResult.Parsed { Mode: CliMode.Version };
     }
 
     /// <summary>
