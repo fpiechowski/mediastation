@@ -259,3 +259,36 @@ Kroki dotyczące okna OSK tego ticketu (start z `oskWindowCreated`, `open-m1-rec
 E2E verdict: pass
 
 Wyłączenie kroku 7 (2026-11-26 (auto), Ticket lead): krok 7 `preview-control` skryptu `tools/check-osk-netflix.ps1` jest znanym czerwonym krokiem (DW-276, otwarte, owner epic-deploy-resilience). Ten sam wynik w trzech biegach, w tym na bazie `eab8af6` bez zmian tego ticketu. Wszystkie pozostałe kroki są zielone, więc exit 1 skryptu przy tym jedynym problemie nie jest regresją 11.16. Dowód: tabela wyżej.
+
+## Independent review
+
+Review 11.16, 2026-11-26 (auto), ran on UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; polecenie z AGENTS.md). Skill `bmad-review`, pełny przegląd diffu `master...ticket/11.16-okno-osk-oslona-utworzenia-okna-rozmieszczenie` (HEAD `359b892`, kod bez `_bmad-output`). Soczewki: `adversarial`, `edge-case-hunter` (z planem i commitami jako `claims`), `verification-gap`; soczewki redakcyjne nie dotyczą kodu. `also_consider`: ryzyka resztkowe z `## Auto Run Result` (stan `e.LeftButton` w prawdziwym kliku, `Win32MonitorLookup` na drugim monitorze, gałąź porażki tylko w testach, kolejność `Show()` przed `SetOskHwnd`). Sekcja `## Review Triage Log` nie była podstawą oceny.
+
+Uwagi: 25 (adversarial 13, edge-case 11, verification-gap 1; część ma wspólny korzeń, nakładanie się soczewek zaznaczone niżej). Wynik: 4 poprawki (`patch`), 4 pozycje odłożone (`defer`: DW-336, DW-337, DW-338 i jedna już zapisana), reszta odrzucona z powodem.
+
+**Poprawki (`patch`):**
+- **Ruch w zwolnieniu gubił klik** (adversarial 1, edge-case 1 i 9: ten sam korzeń). Gdy pozycja zwolnienia różni się od ostatniego ruchu, WPF podnosi w tej samej wiadomości `WM_LBUTTONUP` najpierw `Move`, potem `Up`, a `e.LeftButton` (`GetKeyState`) czyta wtedy przycisk już puszczony. Kontroler kasował więc `_pressed` i zwykły klik z drganiem pilota-myszy nie dawał znaku. Założenie Design Notes („ruch między Down a Up ma przycisk wciśnięty”) nie obejmuje tego ruchu. Poprawka w `OskWindow.RaisePointer`: ruch z puszczonym przyciskiem czeka na koniec przebiegu wejścia (`Dispatcher.BeginInvoke` z `DispatcherPriority.Input`); `Up` w tym samym przebiegu robi z niego ruch wciśnięcia (`LeftButtonDown = true`), a każde inne zdarzenie, upływ przytrzymania (`Tick`) i koniec przebiegu przekazują go bez zmiany. Kontroler i macierz DW-246 bez zmian. Testy: `OskWindowHitTestTests.A_move_raised_in_the_same_input_pass_as_the_release_is_a_move_of_the_press`, `A_move_with_the_button_up_goes_on_before_the_next_message_when_no_release_follows_it`; trzy istniejące testy ruchu kończą przebieg wejścia przed asercją.
+- **Nieudane `Close()` po porażce bez śladu** (edge-case 5). `OskWindowStartup` loguje teraz `warn oskWindowDiscardFailed {stage}` z wyjątkiem; wyjątek dalej nie zatrzymuje startu. Test `An_exception_of_the_discard_is_swallowed_and_the_start_goes_on` sprawdza oba wpisy. Nazwa wpisu dopisana do DW-335.
+- **Komentarz `CompositionRoot` o życiu okna** (edge-case 11): dopisane, że po porażce okno jest zamykane best-effort, a nieudane zamknięcie ma wpis.
+- **Komentarz `RoundCorners` o skali monitora** (adversarial 5, edge-case 10): przy `SYSTEM_AWARE` `GetDpiForWindow(shell)` to DPI systemu na każdym monitorze, czyli ta sama wartość co DPI okna OSK; komentarz mówi to teraz wprost. Część regionowa DW-236 to dziś sprawdzenie wyników i zwolnienie uchwytu, nie inna skala; skala monitora zadziała dopiero po zmianie świadomości DPI.
+
+**Odłożone (`defer`):**
+- DW-336 (adversarial 2, edge-case 3): wciśnięcie poza oknem i przeciągnięcie nad klawisz ze starym `_pressed` daje klik, gdy do okna nie doszedł ruch z puszczonym przyciskiem ani `Leave`. Mało prawdopodobne; poprawka (przechwycenie myszy albo wiązanie `Up` z widzianym `Down`) dotyka AD-9 i clipu.
+- DW-337 (verification-gap 1, adversarial 3, adversarial 13, edge-case 2): `LeftButtonDown = true` prawdziwego okna nie ma testu ani kontroli na żywo; kroki 4, 4.6 i 4.7 `check-osk-netflix.ps1` klikają bez ruchu między `LEFTDOWN` a `LEFTUP`, więc nie są dowodem dla ryzyka resztkowego (3). Naprawa wymaga zmiany `tools/check-osk-netflix.ps1` (poza tym etapem). Dotyk i pióro nie dotyczą UM760.
+- DW-338 (adversarial 10, edge-case 6): w trybie bez okna każdy fakt `textFocus` otwiera i zamyka tryb `osk`, z `oskShowFailed` za każdym razem i z połkniętymi klawiszami przed obsługą posta. Tylko po rzadkiej porażce startu; nie zostawia `osk` otwartego.
+- Drugi monitor i mieszane DPI (adversarial 4, edge-case 7): już zapisane w `deferred` planu i w resolution DW-236 (zbiorczy odbiór UM760); bez nowego wpisu.
+
+**Odrzucone (`reject`):**
+- Adversarial 6 (panel na `rcMonitor`, nie na prostokącie shella): shell jest pełnoekranowy z założenia, a reguła bazy pozycji jest w Never planu.
+- Adversarial 7 (`Show()` przed `SetOskHwnd`): decyzja planu z uzasadnieniem; nic nie czyta uchwytu przed startem pętli, a test kolejności pilnuje `SetOskHwnd` przed pętlą.
+- Adversarial 8, edge-case 8 (gałąź bez okna w `StartRun` tylko w testach tekstu źródła): plan zakazuje wstrzykiwania błędu; osłona, port bez okna i Orchestrator z `OskHwnd` 0 mają testy wykonania, a wyniesienie okablowania to refaktor `CompositionRoot` poza macierzą ticketu.
+- Adversarial 9, edge-case 4 (pół-zbudowane okno w `Application.Windows`, gdy konstruktor rzuci): `ShutdownMode="OnMainWindowClose"` (`App.xaml`), okno nie ma uchwytu ani `Show()`, więc nie blokuje wyjścia i nic nie rysuje.
+- Adversarial 11 (`oskPort as IDisposable`): oba porty są `sealed` i implementują `IDisposable`; twarde rzutowanie rzucałoby przy teardownie, a osobny interfejs to zmiana bez zysku dziś.
+- Adversarial 12 (jedna skala `DpiScaleX` dla obu osi): DPI WPF na Windows ma `X == Y`; test `OskWindowPlacementTests` porównuje `GetWindowRgnBox` z rozmiarem okna (±1 px).
+
+**Weryfikacja** (UM760, jeden ekran 3840×2160 przy 200%):
+- `dotnet build`: kompilacja powiodła się, 0 błędów.
+- `dotnet test tests/MediaStation.Core.Tests --filter …` (filtr z Verification): 307 testów, 0 porażek.
+- `dotnet test tests/MediaStation.App.Tests --filter "FullyQualifiedName~OskWindow|FullyQualifiedName~OskKeyShapeTests"`: 62 testy, 0 porażek, 0 pominiętych (oba nowe testy okna uruchomiły się).
+- `dotnet test` (całość, `workflow.merge_checks`): 5381 testów, 0 porażek, 1 pominięty (`Dw301_burst_measurement_opt_in`, opt-in). Pozostałe merge checks nie dotyczą: gałąź nie zmienia `web/` ani `tools/`.
+- Kontroli na żywo nie uruchamiano (brief). Poprawka zmienia `src/` (`OskWindow.xaml.cs`, `OskWindowStartup.cs`, `CompositionRoot.cs`), więc etap E2E trzeba powtórzyć (kroki 4, 4.6, 4.7 i `open-m1-rect` `check-osk-netflix.ps1`).

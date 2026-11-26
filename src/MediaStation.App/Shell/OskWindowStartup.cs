@@ -66,7 +66,9 @@ internal static class OskWindowStartup
                 }
                 catch (Exception closeError) when (closeError is not OutOfMemoryException)
                 {
-                    // Best effort: the window is already lost, and its Close must not hide the entry above.
+                    // Best effort: the window is already lost, and its Close must not hide the entry above or stop the start. The entry says a window may still
+                    // exist (Review 11.16).
+                    log.Warn(Src, "oskWindowDiscardFailed", new Dictionary<string, object?> { ["stage"] = stage }, closeError);
                 }
             }
 

@@ -41,6 +41,8 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     private OskKey? _focused;
     private OskKey? _source;
     private bool _monitorUnavailable;
+    private OskPointerEvent? _releasedMove;
+    private bool _releasedMoveFlushQueued;
 
     public OskWindow(ILog log)
     {
@@ -54,8 +56,10 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         MouseLeave += (_, e) => RaisePointer(OskPointerKind.Leave, e);
         _holdTimer.Tick += (_, _) =>
         {
-            // One-shot: the port arms the next term itself after it has handled this one.
+            // One-shot: the port arms the next term itself after it has handled this one. A move with the button up that still waits goes first: the panel must
+            // know the press is over before it measures the hold (Review 11.16).
             _holdTimer.Stop();
+            FlushReleasedMove();
             Elapsed?.Invoke();
         };
     }
@@ -245,7 +249,51 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         var inWindow = e.GetPosition(this);
         var onScreen = PointToScreen(inWindow);
         var at = ReadMouse() ?? new ScreenPoint((int)Math.Round(onScreen.X), (int)Math.Round(onScreen.Y));
-        handler(new OskPointerEvent(kind, at.X, at.Y, KeyAt(inWindow), e.LeftButton == MouseButtonState.Pressed));
+        var pointer = new OskPointerEvent(kind, at.X, at.Y, KeyAt(inWindow), e.LeftButton == MouseButtonState.Pressed);
+
+        // Review 11.16: WPF raises the move of a release whose position changed (an air mouse that drifts while the button goes up) before the release itself, and
+        // inside that release message the button already reads up. Handed on at once, that move would end the press (DW-246) and the release right after it would
+        // be no click. So a move with the button up waits until the current input pass ends: a release in the same pass makes it a move of the press, and anything
+        // else hands it on as it was.
+        if (kind == OskPointerKind.Move && !pointer.LeftButtonDown)
+        {
+            FlushReleasedMove();
+            _releasedMove = pointer;
+            if (!_releasedMoveFlushQueued)
+            {
+                _releasedMoveFlushQueued = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+                {
+                    _releasedMoveFlushQueued = false;
+                    FlushReleasedMove();
+                });
+            }
+
+            return;
+        }
+
+        if (_releasedMove is { } waiting)
+        {
+            _releasedMove = null;
+            handler(kind == OskPointerKind.Up ? waiting with { LeftButtonDown = true } : waiting);
+        }
+
+        handler(pointer);
+    }
+
+    /// <summary>Hands on the move with the button up that waits for the end of its input pass (<see cref="RaisePointer"/>), if there is one, as it was raised.</summary>
+    private void FlushReleasedMove()
+    {
+        if (_releasedMove is not { } waiting)
+        {
+            return;
+        }
+
+        _releasedMove = null;
+        if (Pointer is { } handler && PresentationSource.FromVisual(this) is not null)
+        {
+            handler(waiting);
+        }
     }
 
     /// <summary>The key drawn under <paramref name="inWindow"/> (window coordinates), or <c>null</c> over a gap, the padding or the separator; internal for the harness tests.</summary>
@@ -281,8 +329,9 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     private void ParkOffscreen() => Left = SystemParameters.VirtualScreenLeft - Width - Width;
 
     /// <summary>
-    /// The rounded region in the pixels of <paramref name="dpiScale"/>, the scale of the monitor the window will stand on (<see cref="Reposition"/>): the window is
-    /// parked off every screen when it is placed, so its own DPI says nothing about it (DW-236). The arithmetic is <see cref="OskPlacement.RegionPx"/>.
+    /// The rounded region in the pixels of <paramref name="dpiScale"/>, the scale of the shell window (<see cref="Reposition"/>), not of the place the keyboard window is
+    /// parked at (DW-236). App is <c>SYSTEM_AWARE</c> (AD-2), so today that scale is the system DPI on every monitor, the same value the window's own DPI gives; it
+    /// only differs from it if the process becomes per-monitor aware (Review 11.16). The arithmetic is <see cref="OskPlacement.RegionPx"/>.
     /// </summary>
     private void RoundCorners(OskPlacement placement, double dpiScale)
     {

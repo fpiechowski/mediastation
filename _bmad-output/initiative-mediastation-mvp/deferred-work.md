@@ -3506,6 +3506,33 @@ origin: Plan 11.16 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, Elite
 location: `_bmad-output/architecture-mediastation/architecture-mediastation.md` (AD-9, „Okno produktu”; AD-2, wyjątek OSK w WPF)
 source_spec: epic-deploy-resilience, ticket 11.16 (plan, Design Notes), DW-235, DW-236
 severity: low
-reason: Od 11.16 start App przeżywa porażkę utworzenia okna OSK: `OskWindowStartup.Create` daje wpis `oskWindowCreateFailed {stage}` i `OskHwnd` 0, a `WindowlessOskPort` zamyka każde pokazanie (`oskShowFailed`, `OskCloseRequested(showId, Back)`), więc tryb `osk` nie zostaje otwarty. Okno bierze też monitor i skalę z okna shella (`rcMonitor` dzielony przez `GetDpiForWindow / 96`, szew `ShellMonitor`), a region liczy w skali tego monitora; przy nieznanym monitorze wraca do ekranu głównego (`oskMonitorUnavailable`). AD-9 mówi o położeniu względem ekranu głównego i nie opisuje portu bez okna. Ticket 11.16 nie zmienia architektury (poza jego zakresem). Naprawa: dopisać do AD-9 oba zdania (port bez okna i monitor shella jako podstawa położenia, z regułą nieznanego monitora) oraz nowe wpisy logu do listy wpisów OSK: `oskWindowCreateFailed`, `oskWindowRegionFailed`, `oskMonitorUnavailable` i `oskWindowlessCloseFailed` (`error` portu bez okna, gdy pętla nie przyjmie `OskCloseRequested`).
+reason: Od 11.16 start App przeżywa porażkę utworzenia okna OSK: `OskWindowStartup.Create` daje wpis `oskWindowCreateFailed {stage}` i `OskHwnd` 0, a `WindowlessOskPort` zamyka każde pokazanie (`oskShowFailed`, `OskCloseRequested(showId, Back)`), więc tryb `osk` nie zostaje otwarty. Okno bierze też monitor i skalę z okna shella (`rcMonitor` dzielony przez `GetDpiForWindow / 96`, szew `ShellMonitor`), a region liczy w skali tego monitora; przy nieznanym monitorze wraca do ekranu głównego (`oskMonitorUnavailable`). AD-9 mówi o położeniu względem ekranu głównego i nie opisuje portu bez okna. Ticket 11.16 nie zmienia architektury (poza jego zakresem). Naprawa: dopisać do AD-9 oba zdania (port bez okna i monitor shella jako podstawa położenia, z regułą nieznanego monitora) oraz nowe wpisy logu do listy wpisów OSK: `oskWindowCreateFailed`, `oskWindowRegionFailed`, `oskMonitorUnavailable` i `oskWindowlessCloseFailed` (`error` portu bez okna, gdy pętla nie przyjmie `OskCloseRequested`), a od Review 11.16 także `oskWindowDiscardFailed` (`warn` ze `stage`, gdy `Close()` okna po porażce rzuci, więc okno może jeszcze istnieć). Do AD-9 („Wskaźnik”) dopisać też regułę Review 11.16: ruch z puszczonym przyciskiem czeka na koniec przebiegu wejścia, a zwolnienie w tym samym przebiegu robi z niego ruch wciśnięcia.
 owner: architecture (Winston)
+status: open
+
+### DW-336: Wciśnięcie poza oknem OSK i przeciągnięcie nad klawisz ze starym `_pressed` daje klik, gdy żaden ruch z puszczonym przyciskiem nie doszedł do okna.
+origin: Review 11.16 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Shell/OskPanelController.cs` (`Pointer`, gałąź `Move`, `Release`)
+source_spec: epic-deploy-resilience, ticket 11.16 (plan, macierz DW-246; Review Triage Log), DW-246
+severity: low
+reason: Poprawka DW-246 działa tylko wtedy, gdy między utraconym zwolnieniem a następnym `Up` do okna dojdzie `Move` z puszczonym przyciskiem albo `Leave`. Ciąg: wciśnięcie na klawiszu k, wyjście bez `MouseLeave`, zwolnienie poza oknem, wciśnięcie poza oknem, przeciągnięcie nad k z wciśniętym przyciskiem, zwolnienie nad k. Każdy ruch, który okno widzi, ma przycisk wciśnięty, więc stare `_pressed = k` zostaje i `Up` nad k jest klikiem bez wciśnięcia w oknie (znak albo zamknięcie „Gotowe”). Przegląd planu i Review 11.16 oceniły ścieżkę jako mało prawdopodobną (wymaga wyjścia kursora bez `MouseLeave`). Opcje: wiązać `Up` z `Down`, które okno naprawdę widziało (czas wiadomości `Down` i `MouseEnter` po nim), albo przechwycenie myszy (`CaptureMouse` przy `Down`, `LostMouseCapture` jak `Leave`), co dotyka AD-9 („Wskaźnik”) i clipu.
+owner: epic-deploy-resilience
+status: open
+
+### DW-337: Stan lewego przycisku w prawdziwym kliku i przytrzymaniu z ruchem nie jest sprawdzony ani testem, ani kontrolą na żywo.
+origin: Review 11.16 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Shell/OskWindow.xaml.cs` (`RaisePointer`), `tools/check-osk-netflix.ps1` (`Invoke-MouseClick`, `Invoke-MouseHold`, kroki 4 i 4.7)
+source_spec: epic-deploy-resilience, ticket 11.16 (plan, Auto Run Result, ryzyko resztkowe 3; Review Triage Log), DW-246, DW-245
+severity: medium
+reason: `OskPointerEvent.LeftButtonDown` pochodzi z `e.LeftButton` WPF (`GetKeyState`). Test okna w harnessie widzi tylko przycisk puszczony, a testy kontrolera i portu podają stan ręcznie. Kliki i przytrzymania `check-osk-netflix.ps1` wysyłają `LEFTDOWN` i `LEFTUP` bez ruchu między nimi, więc kroki 4, 4.6 i 4.7 nie przechodzą przez ruch z wciśniętym przyciskiem ani przez ruch w zwolnieniu (poprawka Review 11.16 w `RaisePointer`). Błędne „puszczony” w trakcie wciśnięcia gubiłoby klik z drganiem pilota-myszy i przytrzymanie z drganiem w klawiszu (DW-245), a żaden test by nie padł. Naprawa: w kroku 4 klik z ruchem 1 px między `LEFTDOWN` a `LEFTUP` oraz `LEFTUP` z ruchem w tym samym `SendInput` (asercja: znak w polu, jeden `oskPointerApplied`), a w kroku 4.7 `-WhileHeld` z ruchem 1 px przy przytrzymaniu „Usuń” (asercja: usunięte znaki jak dziś). Dotyk i pióro (promocja do myszy) na UM760 nie dotyczą: brak takiego wejścia.
+owner: epic-deploy-resilience
+status: open
+
+### DW-338: Port bez okna OSK otwiera i zamyka tryb `osk` przy każdym fakcie `textFocus`, z `warn` za każdym razem i połykaniem klawiszy pilota w tej chwili.
+origin: Review 11.16 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Platform/Window/WindowlessOskPort.cs`, `src/MediaStation.Core/Orchestrator/Orchestrator.Osk.cs`, `src/MediaStation.Core/Orchestrator/Orchestrator.TextFocus.cs`
+source_spec: epic-deploy-resilience, ticket 11.16 (plan, Design Notes „Port bez okna zamyka każde pokazanie”; Review Triage Log), DW-235
+severity: low
+reason: Po `oskWindowCreateFailed` Orchestrator nadal wysyła `ShowOsk` i `SetInputRouting(Osk)` na każde pole z fokusem; port bez okna zamyka pokazanie przez posta `OskCloseRequested(showId, Back)`. Klawisze, które przyjdą przed obsługą posta, idą do `Deliver` i giną bez śladu, routing przełącza się przy każdym polu, a log dostaje `oskShowFailed` na każdy fokus (wpis wskazuje porażkę pokazania, nie przyczynę ze startu). Stan występuje tylko po rzadkiej porażce startu i nie zostawia trybu `osk` otwartego, więc nie blokuje. Opcja: flaga Orchestratora „OSK niedostępna” ze startu (`OskHwnd` 0 i port bez okna), przy której `textFocus` nie otwiera OSK; zmienia AD-9 i AD-8.
+owner: epic-deploy-resilience
 status: open

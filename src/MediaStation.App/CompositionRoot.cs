@@ -335,7 +335,7 @@ public static class CompositionRoot
         managedWindows.SetShell(shellHwnd);
         log.Info("input", "managedShell", new Dictionary<string, object?> { ["hwnd"] = shellHwnd });
 
-        // The on-screen keyboard window (AD-9, ticket 8.4): created once, here, and alive to the end of App (unless the guard below fails), so its handle is known to the
+        // The on-screen keyboard window (AD-9, ticket 8.4): created once, here, and alive to the end of App (unless the guard below fails: then it is closed best-effort, and a close that fails is logged), so its handle is known to the
         // Orchestrator from the first step (AD-8, DW-226) and never learned late. The window is parked off every screen until the WindowManager hides it after its own start below.
         var foregroundLookup = new Win32ForegroundLookup(managedWindows);
         // A window that cannot be built, get its handle or be shown does not stop the start (DW-235): the shell is already on the screen, and without the loop it would

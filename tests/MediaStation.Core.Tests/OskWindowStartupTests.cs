@@ -107,8 +107,14 @@ public class OskWindowStartupTests
 
         Assert.Null(window);
         Assert.Equal(0, hwnd);
-        Assert.Equal("oskWindowCreateFailed", rig.OnlyEntry().Msg);
+        Assert.Equal(["oskWindowCreateFailed", "oskWindowDiscardFailed"], rig.Log.Entries.Select(entry => entry.Msg));
         Assert.Equal(1, rig.Window.Discards);
+
+        // Review 11.16: the failed close is a warn with the stage, because a window may still exist.
+        var discard = rig.Log.Entries[1];
+        Assert.Equal(LogLevel.Warn, discard.Level);
+        Assert.Equal("osk", discard.Src);
+        Assert.Equal("show", discard.Data!["stage"]);
     }
 
     [Fact]
