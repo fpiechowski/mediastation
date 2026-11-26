@@ -3,7 +3,7 @@ title: 'Przycisk aktualizacji na ekranie głównym: jedno OK pobiera, stosuje we
 type: 'feature'
 ticket: '14'
 created: '2026-11-26'
-status: 'built'
+status: 'done'
 baseline_revision: '4e2e26c5378d9ad037651dd15588656e04b37bc0'
 route: 'full'
 route_source: 'pinned'
