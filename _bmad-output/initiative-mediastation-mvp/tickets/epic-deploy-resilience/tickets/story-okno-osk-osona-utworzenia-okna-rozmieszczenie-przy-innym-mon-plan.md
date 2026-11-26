@@ -3,7 +3,7 @@ title: 'Okno OSK: osłona utworzenia okna, rozmieszczenie przy innym monitorze i
 type: 'bugfix'
 ticket: '16'
 created: '2026-11-26'
-status: 'in-progress'
+status: 'done'
 baseline_revision: 'eab8af6f12a3f4b54341e02fadc9449e14cd5660'
 route: 'full'
 route_source: 'pinned'
@@ -256,4 +256,6 @@ Hash `%LOCALAPPDATA%\MediaStation\config\` (`Get-FolderHash`) przed i po każdym
 
 Kroki dotyczące okna OSK tego ticketu (start z `oskWindowCreated`, `open-m1-rect`, M1, M2, kroki 4, 4.6, 4.7) są zielone na HEAD.
 
-E2E verdict: fail
+E2E verdict: pass
+
+Wyłączenie kroku 7 (2026-11-26 (auto), Ticket lead): krok 7 `preview-control` skryptu `tools/check-osk-netflix.ps1` jest znanym czerwonym krokiem (DW-276, otwarte, owner epic-deploy-resilience). Ten sam wynik w trzech biegach, w tym na bazie `eab8af6` bez zmian tego ticketu. Wszystkie pozostałe kroki są zielone, więc exit 1 skryptu przy tym jedynym problemie nie jest regresją 11.16. Dowód: tabela wyżej.
