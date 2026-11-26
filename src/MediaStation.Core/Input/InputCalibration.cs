@@ -265,6 +265,16 @@ public sealed partial class InputCalibration : IInputTarget
     }
 
     /// <summary>
+    /// Calibration has no hook watchdog: its window is 60 s with its own state, and a lost key-up only ends one press early (DW-6).
+    /// </summary>
+    public bool IsKeyboardHoldSilent(DateTimeOffset now) => false;
+
+    /// <summary>No-op: see <see cref="IsKeyboardHoldSilent"/>; calibration keeps its own state.</summary>
+    public void ResetHookState()
+    {
+    }
+
+    /// <summary>
     /// Callback terminu: domyka otwarty wpis po <c>flushAt</c>, a po <see cref="DurationSeconds"/> kończy tryb
     /// (domykając wpis przed końcem, bo timer nie jest callbackiem hooka). Nie połyka i nie zwraca Actions.
     /// </summary>

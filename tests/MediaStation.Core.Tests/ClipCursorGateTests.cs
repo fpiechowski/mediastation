@@ -1088,4 +1088,153 @@ public class ClipCursorGateTests
         Assert.Null(rig.Gate.ClickGate);
         Assert.Null(rig.Gate.Current);
     }
+
+    // ── The two failures are counted apart (ticket 11.15, DW-294) ──────────────
+
+    [Fact]
+    public void A_measurement_that_succeeds_without_an_engagement_ends_the_measure_failure_so_the_next_one_is_reported()
+    {
+        // The window is valid but the cursor stands outside it, so nothing is applied: the old single flag stayed true here and swallowed the next report.
+        var rig = new Rig { State = null };
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+
+        rig.State = Valid(Rect);
+        rig.Cursor = new ScreenPoint(500, 500);
+        Assert.Equal(ClipOutcome.Unchanged, rig.Gate.Apply(Osk()));
+        Assert.Null(rig.Gate.Current);
+
+        rig.State = null;
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+        Assert.Empty(rig.Applied);
+    }
+
+    [Fact]
+    public void A_ClipCursor_that_keeps_failing_while_the_cursor_leaves_and_enters_is_one_report()
+    {
+        var rig = new Rig { ApplySucceeds = false };
+        var failed = 0;
+
+        void Step(ScreenPoint cursor)
+        {
+            rig.Cursor = cursor;
+            if (rig.Gate.Apply(Osk()) == ClipOutcome.Failed)
+            {
+                failed++;
+            }
+        }
+
+        Step(new ScreenPoint(60, 120));
+        Step(new ScreenPoint(500, 500));
+        Step(new ScreenPoint(60, 120));
+        Step(new ScreenPoint(500, 500));
+        Step(new ScreenPoint(60, 120));
+
+        Assert.Equal(1, failed);
+    }
+
+    [Theory]
+    [InlineData("shell")]
+    [InlineData("foreign")]
+    [InlineData("invalid")]
+    public void A_ClipCursor_failure_is_reported_again_after_the_stretch_ends(string ending)
+    {
+        var rig = new Rig { ApplySucceeds = false };
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+
+        switch (ending)
+        {
+            case "shell":
+                rig.Gate.Apply(Shell());
+                break;
+            case "foreign":
+                rig.Managed = false;
+                rig.Gate.Apply(Osk());
+                rig.Managed = true;
+                break;
+            default:
+                rig.State = new ClipWindowState(Rect, Visible: false, Minimized: false, OnMonitor: true);
+                rig.Gate.Apply(Osk());
+                rig.State = Valid(Rect);
+                break;
+        }
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+    }
+
+    [Fact]
+    public void A_ClipCursor_failure_keeps_the_result_of_the_release_that_came_with_it()
+    {
+        var rig = new Rig { ApplySucceeds = false };
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+
+        Assert.Equal(true, rig.Gate.LastFailureReleased);
+        Assert.Equal([Rect, null], rig.Applied);
+    }
+
+    [Fact]
+    public void When_the_release_of_a_failed_clip_fails_too_it_is_recorded_and_the_next_release_tries_again()
+    {
+        var rig = new Rig { ApplySucceeds = false, ReleaseSucceeds = false };
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+        Assert.Equal(false, rig.Gate.LastFailureReleased);
+
+        // The cursor may still be confined: the next call that releases calls ClipCursor(NULL) again, and this time it works.
+        rig.ReleaseSucceeds = true;
+        Assert.Equal(ClipOutcome.Changed, rig.Gate.Apply(Shell()));
+
+        Assert.Equal([Rect, null, null], rig.Applied);
+        Assert.Equal(Screen, rig.SystemClip);
+    }
+
+    [Fact]
+    public void A_measure_failure_has_no_release_result()
+    {
+        var rig = new Rig { State = null };
+
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+
+        Assert.Null(rig.Gate.LastFailureReleased);
+    }
+
+    [Fact]
+    public void A_failed_force_release_is_recorded_as_not_released()
+    {
+        var rig = new Rig { ReleaseSucceeds = false };
+
+        Assert.False(rig.Gate.ForceRelease());
+
+        Assert.Equal(false, rig.Gate.LastFailureReleased);
+    }
+
+    [Fact]
+    public void A_ClipCursor_failure_is_reported_again_after_a_clip_applied_in_between()
+    {
+        // The failure ends with a ClipCursor that works, not only with the end of the stretch: a later failure is a new one (DW-294).
+        var rig = new Rig { ApplySucceeds = false };
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+
+        rig.ApplySucceeds = true;
+        Assert.Equal(ClipOutcome.Changed, rig.Gate.Apply(Osk()));
+        Assert.Equal(Rect, rig.Gate.Current);
+
+        rig.ApplySucceeds = false;
+        rig.State = Valid(TallRect);
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+    }
+
+    [Fact]
+    public void A_measure_failure_that_has_to_release_an_applied_clip_reports_that_release()
+    {
+        var rig = new Rig();
+        rig.Gate.Apply(Osk());
+
+        rig.State = null;
+        rig.ReleaseSucceeds = false;
+        Assert.Equal(ClipOutcome.Failed, rig.Gate.Apply(Osk()));
+
+        // The cursor may still be confined, and the report says so.
+        Assert.Equal(false, rig.Gate.LastFailureReleased);
+    }
 }

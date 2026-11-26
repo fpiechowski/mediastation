@@ -24,6 +24,8 @@ namespace MediaStation.App.Platform.Input;
 /// <c>--calibrate-input</c> — <see cref="InputCalibration"/>), a callback hooka tylko wkłada Actions do
 /// <see cref="ActionQueue"/> i uzbraja timer — nie czeka, nie loguje i nie gubi Action (także Home przy
 /// zawieszonym UI).
+/// Hook watchdog (DW-6): a <c>WM_TIMER</c> every <see cref="HookWatchdogPeriodMs"/> asks the target whether a held key went silent (a lost key-up); then
+/// <see cref="HookWatchdog"/> registers the hooks again and resets the hook state of the target. All of it runs on the Input thread, outside any callback.
 /// Porażki rejestracji degradują: brak okna kończy wątek, brak Raw Input zostawia hooki (tylko <c>source</c>
 /// spada do <c>keyboard</c>), brak hooka myszy wyłącza połknięcia wskaźnika, a brak hooka klawiatury kończy wątek
 /// po wpisie <c>inputHubError</c>.
@@ -38,11 +40,17 @@ internal sealed unsafe class InputHub : IDisposable
     /// <summary>Identyfikator timera pollingu pada XInput w oknie Input.</summary>
     private static readonly nuint GamepadTimerId = 2;
 
+    /// <summary>Id of the hook watchdog timer (DW-6) in the Input window.</summary>
+    private static readonly nuint WatchdogTimerId = 3;
+
     /// <summary><c>WM_APP + 1</c>: powiadomienie z wątku Orchestratora, że wiersz routingu się zmienił.</summary>
     private const uint RoutingChangedMessage = 0x8000 + 1;
 
     /// <summary>Okres pollingu XInput; bez <c>timeBeginPeriod</c> ziarno zegara systemowego jest większe.</summary>
     private const uint GamepadPollMs = 10;
+
+    /// <summary>Period of the hook watchdog; a hold silent for longer than <see cref="InputPolicy.HookSilenceMs"/> is found with this delay at most (DW-6).</summary>
+    private const uint HookWatchdogPeriodMs = 500;
 
     /// <summary>Górna granica czekania na zakończenie wątku w <see cref="Dispose"/>; zawieszony wątek nie może zamrozić wyjścia.</summary>
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(10);
@@ -56,6 +64,7 @@ internal sealed unsafe class InputHub : IDisposable
     private readonly GamepadPoller _gamepad;
     private readonly PointerInput _pointer;
     private readonly RawInputReader _rawInput;
+    private readonly HookWatchdog _watchdog;
     private readonly ManualResetEventSlim _threadReady = new(initialState: false);
     private readonly Thread _thread;
     // Delegate w polach: GC nie może zebrać callbacków, dopóki hook i okno ich używają.
@@ -77,7 +86,8 @@ internal sealed unsafe class InputHub : IDisposable
         TimeProvider time,
         InputRoutingState routing,
         ILog? registrationTraceLog,
-        IForegroundProbe? foreground)
+        IForegroundProbe? foreground,
+        ILog? log = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(queue);
@@ -91,8 +101,9 @@ internal sealed unsafe class InputHub : IDisposable
         _time = time;
         _routing = routing;
         _gamepad = new GamepadPoller(Report, DeliverGamepad, XInputGamepadReader.Read);
-        _pointer = new PointerInput(_clock, routing, Report, foreground);
+        _pointer = new PointerInput(_clock, routing, ReportError, foreground ?? AlwaysManagedForeground.Instance);
         _rawInput = new RawInputReader(target, _clock, registrationTraceLog, Report, Enqueue, ArmTimer);
+        _watchdog = new HookWatchdog(target, time, ReinstallHooks, log, Report);
         _thread = new Thread(Run)
         {
             IsBackground = true,
@@ -181,6 +192,7 @@ internal sealed unsafe class InputHub : IDisposable
             // każdy WM_TIMER ma już prawo przyjść, a kalibracja kończy się także bez żadnego wejścia.
             ArmTimer();
             ArmGamepadPoll();
+            ArmWatchdog();
 
             PumpMessages();
         }
@@ -240,6 +252,52 @@ internal sealed unsafe class InputHub : IDisposable
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Registers both hooks again (DW-6), for the watchdog, on the Input thread outside any callback: the new hook comes first and the old one is removed only
+    /// after it, in this one handler, so no callback comes between them. A new hook that fails leaves the old one in place and is reported like at the start;
+    /// a mouse hook that failed at the start gets its second try here.
+    /// </summary>
+    private HookReregistration ReinstallHooks()
+    {
+        var module = PInvoke.GetModuleHandle(default(PCWSTR));
+
+        var keyboard = false;
+        var freshKeyboard = PInvoke.SetWindowsHookEx(WINDOWS_HOOK_ID.WH_KEYBOARD_LL, _hookProc, module, dwThreadId: 0);
+        if (freshKeyboard.IsNull)
+        {
+            Report(InputHubOperations.KeyboardHook, Marshal.GetLastWin32Error());
+        }
+        else
+        {
+            if (!_hook.IsNull)
+            {
+                PInvoke.UnhookWindowsHookEx(_hook);
+            }
+
+            _hook = freshKeyboard;
+            keyboard = true;
+        }
+
+        var mouse = false;
+        var freshMouse = PInvoke.SetWindowsHookEx(WINDOWS_HOOK_ID.WH_MOUSE_LL, _mouseHookProc, module, dwThreadId: 0);
+        if (freshMouse.IsNull)
+        {
+            Report(InputHubOperations.MouseHook, Marshal.GetLastWin32Error());
+        }
+        else
+        {
+            if (!_mouseHook.IsNull)
+            {
+                PInvoke.UnhookWindowsHookEx(_mouseHook);
+            }
+
+            _mouseHook = freshMouse;
+            mouse = true;
+        }
+
+        return new HookReregistration(keyboard, mouse);
     }
 
     private bool InstallHook()
@@ -303,6 +361,12 @@ internal sealed unsafe class InputHub : IDisposable
         else if (message == PInvoke.WM_TIMER && (nuint)wParam == GamepadTimerId)
         {
             _gamepad.PollGamepad();
+        }
+        else if (message == PInvoke.WM_TIMER && (nuint)wParam == WatchdogTimerId)
+        {
+            // The watchdog runs here, on the Input thread, never in a hook callback (AD-8): the reset drops a waiting long, so the deadline timer is armed again.
+            _watchdog.Tick();
+            ArmTimer();
         }
         else if (message == RoutingChangedMessage)
         {
@@ -378,14 +442,9 @@ internal sealed unsafe class InputHub : IDisposable
             try
             {
                 var data = *(MSLLHOOKSTRUCT*)(nint)lParam;
-                if (_pointer.Process((uint)wParam, in data) is { } pointer)
+                if (DeliverMouseHook((uint)wParam, in data))
                 {
-                    // ClickClip, not Clip: the clip engages only with the cursor inside the window, and a press outside an unengaged window must not
-                    // reach the page (ticket 8.23, AD-8).
-                    var decision = _target.OnPointer(pointer, _pointer.ClickClip);
-                    Enqueue(decision.Actions);
-
-                    return decision.Swallow ? (LRESULT)1 : PInvoke.CallNextHookEx(_mouseHook, code, wParam, lParam);
+                    return (LRESULT)1;
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -396,6 +455,25 @@ internal sealed unsafe class InputHub : IDisposable
         }
 
         return PInvoke.CallNextHookEx(_mouseHook, code, wParam, lParam);
+    }
+
+    /// <summary>
+    /// The decision half of the mouse hook (DW-244) as a seam a test can feed without hardware: what <see cref="MouseHookCallback"/> does after it read the
+    /// structure. The event goes through <see cref="PointerInput"/> (which recomputes the clip with the foreground probe of the hub), the target decides, the
+    /// Actions are queued; the result is the target's <c>Swallow</c>, and <c>false</c> for a message outside the hook's set.
+    /// </summary>
+    internal bool DeliverMouseHook(uint message, in MSLLHOOKSTRUCT data)
+    {
+        if (_pointer.Process(message, in data) is not { } pointer)
+        {
+            return false;
+        }
+
+        // ClickClip, not Clip: the clip engages only with the cursor inside the window, and a press outside an unengaged window must not
+        // reach the page (ticket 8.23, AD-8).
+        var decision = _target.OnPointer(pointer, _pointer.ClickClip);
+        Enqueue(decision.Actions);
+        return decision.Swallow;
     }
 
     /// <summary>
@@ -495,6 +573,18 @@ internal sealed unsafe class InputHub : IDisposable
         }
     }
 
+    /// <summary>
+    /// Arms the hook watchdog after the hook is in place (DW-6). A failure of the timer is <c>messageWindow</c>: only the watchdog is lost, the hook and
+    /// the rest keep working.
+    /// </summary>
+    private void ArmWatchdog()
+    {
+        if (PInvoke.SetTimer(_window, WatchdogTimerId, HookWatchdogPeriodMs, default) == 0)
+        {
+            Report(InputHubOperations.MessageWindow, Marshal.GetLastWin32Error());
+        }
+    }
+
     /// <summary>Zwalnia hooki, clip kursora, timer i okno na wątku, który je utworzył.</summary>
     private void ReleaseNativeResources()
     {
@@ -519,6 +609,7 @@ internal sealed unsafe class InputHub : IDisposable
 
         PInvoke.KillTimer(_window, DeadlineTimerId);
         PInvoke.KillTimer(_window, GamepadTimerId);
+        PInvoke.KillTimer(_window, WatchdogTimerId);
         PInvoke.DestroyWindow(_window);
         _window = default;
     }
@@ -527,11 +618,13 @@ internal sealed unsafe class InputHub : IDisposable
     /// Raport porażki; wołany także z callbacków Win32 (hook, <c>WndProc</c>), więc wyjątek kanału błędów
     /// nie może wrócić do systemu ani wywrócić wątku Input.
     /// </summary>
-    private void Report(string operation, int? errorCode)
+    private void Report(string operation, int? errorCode) => ReportError(new InputHubError(operation, errorCode));
+
+    private void ReportError(InputHubError error)
     {
         try
         {
-            _errors.Report(new InputHubError(operation, errorCode));
+            _errors.Report(error);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

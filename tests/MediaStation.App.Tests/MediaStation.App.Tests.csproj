@@ -68,6 +68,9 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\DevicePathCache.cs" Link="App\DevicePathCache.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\RawInputBody.cs" Link="App\RawInputBody.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\RawInputReport.cs" Link="App\RawInputReport.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\RawInputPacket.cs" Link="App\RawInputPacket.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\HookWatchdog.cs" Link="App\HookWatchdog.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\AlwaysManagedForeground.cs" Link="App\AlwaysManagedForeground.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\XInputGamepadReader.cs" Link="App\XInputGamepadReader.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputTimerDelay.cs" Link="App\InputTimerDelay.cs" />
     <!-- The child start info of the supervise mode (ticket 11.1): the child never gets arguments, so it can never become a supervisor. -->

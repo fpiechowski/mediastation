@@ -54,10 +54,12 @@ severity: low
 reason: Story 1 odroczyła reset `_held`/`_pendingLong` do story, która rejestruje hook; InputHub nie ma ścieżki re-rejestracji ani watchdoga, więc reset nie ma wołającego. Skutek: utracony key-up (np. blokada sesji w trakcie trzymania klawisza) zamraża VK do końca procesu. Domknięcie wymaga watchdoga hooka.
 evidence: Retro A1 (2026-10-23, 19c5038): key-down Home, Back, OK i Keyboard (klawisze bez siatki `repeat`) starszy niż `MaxRepeatHoldMs` zaczyna nowe naciśnięcie, więc Home nie zamarza po utraconym key-up; test `Swallowed_home_with_missing_key_up_is_stale_after_max_hold_and_acts_again`. Zostaje otwarte tylko dla połkniętej strzałki (siatka `repeat`) i dla resetu `_pendingLong` przy re-rejestracji hooka.
 owner: epic-deploy-resilience
-status: open
+status: done 2026-11-26
 ticket: `_bmad-output/backlog/spike-epic-osk-deferred-risks.md`
 Update 2026-11-14 (auto), budowa 8.10 [ticket 8.10], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zakres zamknięty: siatka `MaxRepeatHoldMs` obejmuje każdy wpis `Held` (połkniętą strzałkę i OK z oczekującym `long`), więc key-down starszy niż próg zaczyna nowe naciśnięcie i zwalnia czekający `long` (klawiatura `shell`, `app`+`web`, `osk`; pad po zwolnieniu); zmiana `InputMode` kończy bez emisji `repeat` i `long` klawiatury i pada (AD-8, „Siatka a zgubiony key-up i zmiana `mode`”). Testy: `InputPolicyTests.StaleHold.cs`, `GamepadPolicyTests`. Zakres otwarty: reset stanu polityki przy ponownej rejestracji hooka i watchdog hooka (InputHub rejestruje hook raz); status zostaje `open`.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-deploy-resilience` (był: epic-osk, decyzja refinementu epiki 4, 2026-10-26); odporność, kontrole `tools/check-*` i testy bez Win32 przy okazji kolejnej zmiany; przegląd kontroli OSK i Netflixa.
+resolution: budowa 11.15 [ticket 11.15, 2026-11-26 (auto)]: watchdog hooka na wątku Input (`HookWatchdog`, timer 500 ms) wykrywa ciche trzymanie klawisza (wpis klawiatury bez zdarzenia hooka dłużej niż `HookSilenceMs` = 3000 ms), rejestruje hooki ponownie (nowy hook przed zdjęciem starego) i woła `InputPolicy.ResetHookState` (wpisy klawiatury, czekający `long` i połknięte przyciski myszy, bez Actions; pad zostaje); jeden `warn` `inputHookReregistered {reason, keyboardHook, mouseHook}`. Testy: `InputPolicyTests.HookReset.cs`, `HookWatchdogTests`, `PointerPolicyTests`. Żywa kontrola utraconego key-up: `tools/inject-foreign-input.ps1 -Mode lost-keyup` (etap E2E).
+Update 2026-11-26 (auto), budowa 11.15 [ticket 11.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte. Granica: hook zdjęty przez system bez trzymanego klawisza nie jest wykrywany (DW-333).
 
 ### DW-7: AD-8 („Jedno naciśnięcie daje jedną Action”, „InputHub jest właścicielem timingu”) i checklista odbioru epiku („dokładnie jeden wpis `action`” dla strzałek) nie opisują, że trzymana strzałka daje `press` + N×`repeat`
 
@@ -2549,6 +2551,7 @@ Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION,
 Update 2026-11-14 (auto), przegląd 8.11 (Build 8.11) [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): wpis zostaje otwarty z zawężonym zakresem, bo z naprawy nie zrobiono trzech części: (1) test kontekstu DPI szwu przy skali ≠ 96 (nie do wstrzyknięcia z testu; odbiór epiki na UM760), (2) prawdziwa sonda foreground dla `PointerInput` (parametr nadal `IForegroundProbe?`, kalibracja podaje `null` jawnie), (3) krok `tools/check-osk-netflix.ps1` z ruchem absolutnym poza clip i `LEFTDOWN` w jednym wstrzyknięciu. Zamknięta jest sekwencja zdarzenia (`PointerInput.Process`, jeden odczyt routingu, testy kolejności, zdjętego clipu i obcego foreground). Właściciel: odbiór epiki na UM760 albo następna zmiana `Platform/Input`.
 Update 2026-11-14 (auto), niezależny przegląd 8.11 (Review 8.11) [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): mapowanie pól `MSLLHOOKSTRUCT` na zdarzenie przeszło z `InputHub` (nietestowany) do przeciążenia `PointerInput.Process(uint, in MSLLHOOKSTRUCT)`; `InputHub.MouseHookCallback` woła je ze strukturą. Test `Every_field_of_the_hook_struct_maps_to_its_own_place_in_the_stroke` (`PointerInputTests`) buduje strukturę z inną wartością w każdym polu (`pt`, `mouseData` dla kółka i obu XButton, `flags` z `LLMHF_INJECTED`, `time`, `dwExtraInfo`), więc zamiana dwóch pól nie przejdzie. Zakres otwarty bez zmian (punkty 1-3 wyżej).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-deploy-resilience` (był: epic-osk, wpis 8.11 (sweep) albo następna zmiana `Platform/Input`); odporność, kontrole `tools/check-*` i testy bez Win32 przy okazji kolejnej zmiany; przegląd kontroli OSK i Netflixa.
+Update 2026-11-26 (auto), budowa 11.15 [ticket 11.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte punkty (1) i (2): każdy szew `PointerInput` (wstrzyknięty albo domyślny) idzie w `PerMonitorDpiScope` (opakowanie w konstruktorze; test sprawdza kontekst per-monitor v2 i powrót wątku do poprzedniego), a parametr `foreground` jest niepusty (kalibracja podaje `AlwaysManagedForeground.Instance`); `InputHub.DeliverMouseHook` jest szwem, a test wiąże sondę huba z sondą wskaźnika (`InputHubPointerProbeTests`). Kolejność odczytu clipu i jeden odczyt routingu miały testy od 8.11. Zostaje otwarty punkt (3): krok kontroli z ruchem absolutnym poza clip i `LEFTDOWN` w jednym wstrzyknięciu (`tools/check-osk-netflix.ps1`). Test przy skali ≠ 96 zostaje przy odbiorze UM760: kontekst DPI jest stanem wątku i sprawdza go test, ale skala monitora nie da się wstrzyknąć.
 
 ### DW-245: Fokus OSK idzie za każdym ruchem kursora o 1 px nad klawiszem, więc drżenie żyroskopu przy nawigacji D-padem może cofać fokus na klawisz pod uwięzionym kursorem.
 origin: niezależny przegląd 8.6 (Review 8.6, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2695,8 +2698,10 @@ source_spec: `epic-osk/tickets/story-refactor-sweep-plan.md` (Design Notes, DW-2
 severity: low
 reason: Sweep dał szew i test cache'owi ścieżek urządzeń (`DevicePathCache`), ale `OnRawInput` zostało poza zakresem: wymaga typów CsWin32 i bajtów `RAWINPUTHEADER`, więc test potrzebuje szwu odczytu bufora `GetRawInputData` i własnego układu nagłówka. Pad, Home/Back pilota przez HID Consumer sprawdza odbiór epiki na UM760.
 owner: epic-deploy-resilience
-status: open
+status: done 2026-11-26
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-deploy-resilience` (był: następna zmiana `Platform/Input` albo odbiór epiki na UM760); odporność, kontrole `tools/check-*` i testy bez Win32 przy okazji kolejnej zmiany; przegląd kontroli OSK i Netflixa.
+resolution: budowa 11.15 [ticket 11.15, 2026-11-26 (auto)]: rozbiór bufora w `RawInputPacket` (bez Win32, linkowany do `MediaStation.Core.Tests`), `RawInputReader.Read` jako szew z delegatem `GetRawInputData` i szwem ścieżki urządzenia. Testy `RawInputPacketTests` (bajty fixture'a) i `RawInputReaderTests` (dwa wywołania, `uint.MaxValue`, rozmiar 0, krótki odczyt, bufor > 256 B, klawiatura, HID, ścieżka `null`, typ spoza 1/2 bez raportu).
+Update 2026-11-26 (auto), budowa 11.15 [ticket 11.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte.
 
 ### DW-257: Od 8.11 `OskWindowExecutor.Show` uznaje okno OSK za niewidoczne po 200 ms zegara (wcześniej faktycznie do ok. 625 ms), a `notVisible` zamyka klawiaturę przez `OskShowFailed`.
 origin: niezależny przegląd 8.11 (Review 8.11, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); adversarial, edge-case-hunter
@@ -3097,8 +3102,10 @@ source_spec: epic-osk, ticket 8.23 (DW-287), AD-8 („raz na przejście w poraż
 severity: low
 reason: Soczewki edge-case i adversarial. (1) `GetWindowRect` zawodzi (raport, `_failing = true`), potem przychodzi ważny pomiar z kursorem poza oknem: gałąź bez zaczepu wraca bez zerowania `_failing`, więc następna porażka pomiaru albo `ClipCursor` nie da wpisu. Przed 8.23 ważny pomiar zawsze zakładał clip i zerował flagę. Samo zerowanie w tej gałęzi nie wystarczy: po porażce `ClipCursor` kursor wchodzący i wychodzący z okna dawałby wpis przy każdym wejściu, więc poprawka to osobne flagi porażki pomiaru i porażki `ClipCursor`. (2) `FailApply` woła `_apply(null)` i pomija wynik (bez `_releasePending`), a przy trwałej porażce każde zdarzenie myszy w oknie ponawia `ClipCursor` w callbacku hooka; to zachowanie sprzed 8.23 (kod `FailApply` bez zmian). Skutek tylko w logu i w kosztach callbacku, bez ruchu kursora. Nie poprawione w przeglądzie, bo zmiana `src/` wymaga powtórki E2E dla gałęzi, której żywa kontrola nie wywołuje.
 owner: epic-deploy-resilience
-status: open
+status: done 2026-11-26
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-deploy-resilience` (był: bmad-build); odporność, kontrole `tools/check-*` i testy bez Win32 przy okazji kolejnej zmiany; przegląd kontroli OSK i Netflixa.
+resolution: budowa 11.15 [ticket 11.15, 2026-11-26 (auto)]: `_failing` rozdzielone na `_measureFailing` (zerowane przy każdym udanym pomiarze) i `_applyFailing` (zerowane przy udanym `ClipCursor(rect)` i końcu odcinka); `FailApply` zapisuje wynik `ClipCursor(NULL)` (porażka → `_releasePending`), a raport `clipCursor` niesie `released` i kod pierwszej porażki wywołania. Testy: `ClipCursorGateTests`, `PointerInputTests`, `LogActionSinkTests`.
+Update 2026-11-26 (auto), budowa 11.15 [ticket 11.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte.
 
 ### DW-295: W `osk` z kursorem poza oknem klawiatury (teraz zwykły stan po otwarciu) kółko myszy idzie do strony i przewija wyniki pod klawiaturą.
 origin: niezależny przegląd ticketu 8.23 (Review 8.23), 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3157,8 +3164,10 @@ source_spec: epic-osk, ticket 8.25 (DW-286), AD-9 „Wskazówka bez pola” („
 severity: low
 reason: Gdy późne pole zdejmuje wskazówkę, okno OSK maleje o 86 px sceny od góry. Clip, który był zaczepiony na większym oknie, idzie za zmianą prostokąta przy następnym zdarzeniu myszy, a kursor stojący w pasie wskazówki (nad kluczami, w górnej części okna) zostaje ściągnięty do mniejszego okna. To samo dzieje się przy zamknięciu rzędu wariantów i AD-9 to przyjmuje, ale nie ma na to pomiaru ani kontroli: nic nie sprawdza, że kursor nie wskakuje na klawisz (zmiana fokusu klawisza bez ruchu ręką). Obserwacja dla odbioru: czy po późnym polu kursor stojący w pasie wskazówki nie przeskakuje na klawisz.
 owner: epic-deploy-resilience
-status: open
+status: done 2026-11-26
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-deploy-resilience` (był: bmad-build (kontrole) albo odbiór UM760); odporność, kontrole `tools/check-*` i testy bez Win32 przy okazji kolejnej zmiany; przegląd kontroli OSK i Netflixa.
+resolution: budowa 11.15 [ticket 11.15, 2026-11-26 (auto)]: odczyt (A): clip musi leżeć w oknie (AD-8), więc okno zachowuje pas wskazówki (pusty) do końca pokazu: `OskView.HintSlot`, `OskPanelController.ClearHint` zdejmuje `Hint`, ale zostawia `HintSlot`; okno liczy `slotOpen = open || Hint || HintSlot`. Wysokość i prostokąt okna po `SetOskTarget` bez zmian, clip bez zmian. Testy `OskPanelTests`, `OskWindowHintTests`; `tools/check-osk-netflix.ps1` krok 5b (`late-field-window`, `unchanged`). Zmienia zdanie AD-9 i notkę DESIGN `osk-hint` (DW-334).
+Update 2026-11-26 (auto), budowa 11.15 [ticket 11.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte.
 
 ### DW-301: `ForegroundTextSinkNotepadTests.A_burst_of_keys_queued_without_waiting_reaches_a_real_notepad_in_order` pada na UM760 także na `master`, bez zmiany `ForegroundTextSink`.
 origin: Build lead, kontrola scalenia wpisu 8.25, 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3373,6 +3382,7 @@ severity: low
 reason: Ticket 11.5 przeniósł tylko `check-browserhost-adopt.ps1` do izolowanego data roota (kopia aplikacji, `install.json`, AD-17). Pozostałe kontrole `check-browserhost-*` i zestaw `check-browserhost-e2e.ps1` nadal podmieniają `%LOCALAPPDATA%\MediaStation\config\apps.json` użytkownika (kopia i przywrócenie w `finally`) i piszą profil oraz log w jego danych, więc przerwany bieg zostawia `apps.json.restore-bak`, a E2E tych kontroli nie wolno uruchamiać na maszynie z danymi użytkownika bez uwagi. Naprawa to ten sam wzór co w adopt: kopia aplikacji, `install.json`, `Write-CheckConfig`, profil i log pod katalogiem kontroli, asercje izolacji (hash `config\`, `Get-UserLogStartProblems`).
 owner: epic-deploy-resilience
 status: open
+Update 2026-11-26 (auto), Dev 11.15 [ticket 11.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): na polecenie Build lead etap E2E 11.15 nie uruchamia `check-browserhost-action.ps1` na żywo (nie dotyczy, DW-322); krótkie trzymanie (ok. 1,3 s, bez autorepeatu) pokrywa test jednostkowy `HookWatchdogTests`. Wpis zostaje otwarty.
 
 ### DW-323: Bieg L w `check-supervise.ps1` (krok 9) może zakończyć oczekiwanie na `snapshotPublished` dziecka, którego shell zaraz padnie.
 origin: Build 11.5 #2 (E2E attempt 2, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3463,4 +3473,22 @@ source_spec: epic-deploy-resilience, ticket 11.14 (plan, Design Notes: porażka 
 severity: low
 reason: EXPERIENCE.md ma jeden stan błędu z linią „Nie udało się pobrać aktualizacji. Wciśnij OK, żeby spróbować jeszcze raz.”. Gdy `ApplyUpdate` jest odrzucone (np. `notSupervised`, brak `install.json`, błąd zapisu pliku handoffu), pobranie się udało, a Home i tak mówi o pobieraniu, a kolejne OK pobiera paczkę od nowa i dochodzi do tego samego odrzucenia. Rozróżnienie wymaga nowego tekstu w EXPERIENCE.md i pola w snapshocie (np. `update.failure`), czyli zmiany AD-17 i kontraktów, a ticket 11.14 ich wyklucza. W produkcji supervisor zawsze jest (zadanie `--supervise`), więc odrzucenie wymaga zepsutej instalacji.
 owner: architecture
+status: open
+
+### DW-333: Hook klawiatury zdjęty przez system, gdy żaden klawisz nie jest trzymany, nie jest wykrywany przez watchdog.
+origin: Dev 11.15 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Platform/Input/HookWatchdog.cs`, `src/MediaStation.App/Platform/Input/InputHub.cs` (`ReinstallHooks`)
+source_spec: epic-deploy-resilience, ticket 11.15 (plan, Design Notes, „Sygnał watchdoga: ciche trzymanie”), DW-6
+severity: low
+reason: Watchdog z 11.15 widzi tylko ciche trzymanie: wpis klawiatury bez zdarzenia hooka dłużej niż `HookSilenceMs` (3 s). System zdejmuje hook LL, gdy callback przekroczy `LowLevelHooksTimeout`; gdy w tym czasie żaden klawisz nie jest trzymany, nic nie ciszeje i hook zostaje martwy do końca procesu (pilot bez Actions). `GetLastInputInfo` odrzucone w planie: nie wiadomo, czy system liczy wejście połknięte przez hook, a pad, HID i dotyk dawałyby fałszywe `warn` w kontrolach na żywo. Opcje: okresowy test żywotności (własne wstrzyknięcie z `InjectionMarker` i sprawdzenie, że hook je widzi, co dotyka klawiatury w trakcie pracy użytkownika) albo rejestracja ponowna co jakiś czas bez warunku. Obie zmieniają AD-8.
+owner: epic-deploy-resilience
+status: open
+
+### DW-334: AD-9 („okno maleje, a zaczepiony clip maleje z nim”) i notka DESIGN `osk-hint` są nieaktualne po 11.15.
+origin: Dev 11.15 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `_bmad-output/architecture-mediastation/architecture-mediastation.md` (AD-9, „Wskazówka bez pola”), `_bmad-output/ux-mediastation/DESIGN.md` (`osk-hint`), `_bmad-output/ux-mediastation/EXPERIENCE.md`
+source_spec: epic-deploy-resilience, ticket 11.15 (plan, Design Notes, „DW-300, odczyt (A)”), DW-300
+severity: low
+reason: Od 11.15 pas wskazówki zostaje w oknie OSK do końca pokazu, także po `SetOskTarget` (`OskView.HintSlot`), bo zaczepiony clip leży w oknie i nie może maleć pod kursorem. AD-9 mówi nadal, że okno maleje o rząd wskazówki i zaczepiony clip maleje z nim, a DESIGN `osk-hint` opisuje okno bez pasa po późnym polu. Ticket 11.15 nie zmienia architektury ani UX (poza jego zakresem). Naprawa: poprawić zdanie AD-9 (okno zachowuje pas, rząd wariantów otwiera się w nim bez zmiany wysokości) i notkę DESIGN; ewentualnie zdecydować, czy pusty pas ma inny wygląd.
+owner: architecture (Winston), Sally
 status: open

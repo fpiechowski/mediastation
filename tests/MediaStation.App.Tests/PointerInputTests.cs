@@ -4,6 +4,7 @@ using MediaStation.Core.Contracts;
 using MediaStation.Core.Input;
 using Microsoft.Extensions.Time.Testing;
 using Windows.Win32;
+using Windows.Win32.UI.HiDpi;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace MediaStation.App.Tests;
@@ -28,8 +29,12 @@ public class PointerInputTests
             Pointer = new PointerInput(
                 new InputClock(),
                 Routing,
-                (operation, code) => Reports.Add((operation, code)),
-                foreground: null,
+                error =>
+                {
+                    Reports.Add((error.Operation, error.ErrorCode));
+                    Errors.Add(error);
+                },
+                foreground: AlwaysManagedForeground.Instance,
                 measure: handle =>
                 {
                     Order.Add($"measure:{handle:X}");
@@ -65,6 +70,8 @@ public class PointerInputTests
         public List<string> Order { get; } = [];
 
         public List<(string Operation, int? Code)> Reports { get; } = [];
+
+        public List<InputHubError> Errors { get; } = [];
 
         public ScreenRectangle? SystemClip { get; set; } = Screen;
 
@@ -448,8 +455,8 @@ public class PointerInputTests
         var pointer = new PointerInput(
             new InputClock(),
             routing,
-            (operation, code) => throw new InvalidOperationException($"Unexpected report {operation} {code}"),
-            foreground: null,
+            error => throw new InvalidOperationException($"Unexpected report {error.Operation} {error.ErrorCode}"),
+            foreground: AlwaysManagedForeground.Instance,
             measure: _ => new ClipWindowState(new ScreenRectangle(-30000, -30000, -29900, -29900), Visible: true, Minimized: false, OnMonitor: true),
             readSystemClip: () => Screen,
             apply: _ => true);
@@ -485,5 +492,197 @@ public class PointerInputTests
         Assert.NotEmpty(code);
         Assert.DoesNotContain(lists, path => global::System.IO.File.ReadAllLines(path).Any(line => line.Trim() == "SetCursorPos"));
         Assert.DoesNotContain(code, path => global::System.IO.File.ReadAllText(path).Contains("SetCursorPos(", StringComparison.Ordinal));
+    }
+
+    // ── The DPI context of every seam (ticket 11.15, DW-244) ───────────────────
+
+    private const nint SystemAwareContext = -2;
+
+    private const nint PerMonitorAwareV2Context = -4;
+
+    private static bool InContext(nint expected) =>
+        PInvoke.AreDpiAwarenessContextsEqual(PInvoke.GetThreadDpiAwarenessContext(), new DPI_AWARENESS_CONTEXT(expected));
+
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.15063.0")]
+    public void Every_injected_seam_runs_in_the_per_monitor_v2_context_and_the_thread_gets_its_context_back()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063))
+        {
+            return;
+        }
+
+        StaThread.Run(() =>
+        {
+            var original = PInvoke.SetThreadDpiAwarenessContext(new DPI_AWARENESS_CONTEXT(SystemAwareContext));
+            try
+            {
+                var seen = new Dictionary<string, bool>();
+                var routing = new InputRoutingState();
+                routing.Apply(new SetInputRouting(1, InputMode.Osk, null, PointerPolicy.Allowed, 1, 0x1234));
+                var pointer = new PointerInput(
+                    new InputClock(),
+                    routing,
+                    error => throw new InvalidOperationException($"Unexpected report {error.Operation}"),
+                    AlwaysManagedForeground.Instance,
+                    measure: _ =>
+                    {
+                        seen["measure"] = InContext(PerMonitorAwareV2Context);
+                        return new ClipWindowState(Window, Visible: true, Minimized: false, OnMonitor: true);
+                    },
+                    readSystemClip: () =>
+                    {
+                        seen["readSystemClip"] = InContext(PerMonitorAwareV2Context);
+                        return Screen;
+                    },
+                    apply: _ =>
+                    {
+                        seen["apply"] = InContext(PerMonitorAwareV2Context);
+                        return true;
+                    },
+                    hitWindow: (_, _, _) =>
+                    {
+                        seen["hitWindow"] = InContext(PerMonitorAwareV2Context);
+                        return true;
+                    },
+                    readCursor: () =>
+                    {
+                        seen["readCursor"] = InContext(PerMonitorAwareV2Context);
+                        return new ScreenPoint(50, 50);
+                    });
+
+                // SyncClip outside the hook reads the cursor and engages the clip; the press of a click then reads the system clip and asks the region.
+                pointer.SyncClip();
+                Assert.NotNull(pointer.Process(PInvoke.WM_LBUTTONDOWN, 50, 50, mouseData: 0, flags: 0, time: 1000, extraInfo: 0));
+
+                Assert.Equal(["apply", "hitWindow", "measure", "readCursor", "readSystemClip"], seen.Keys.Order(StringComparer.Ordinal));
+                Assert.All(seen, pair => Assert.True(pair.Value, $"{pair.Key} ran outside the per-monitor v2 context"));
+
+                // Outside the seams the thread is where it was.
+                Assert.True(InContext(SystemAwareContext));
+            }
+            finally
+            {
+                PInvoke.SetThreadDpiAwarenessContext(original);
+            }
+        });
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.15063.0")]
+    public void A_seam_that_throws_still_gives_the_thread_its_context_back()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063))
+        {
+            return;
+        }
+
+        StaThread.Run(() =>
+        {
+            var original = PInvoke.SetThreadDpiAwarenessContext(new DPI_AWARENESS_CONTEXT(SystemAwareContext));
+            try
+            {
+                var routing = new InputRoutingState();
+                routing.Apply(new SetInputRouting(1, InputMode.Osk, null, PointerPolicy.Allowed, 1, 0x1234));
+                var reports = new List<InputHubError>();
+                var pointer = new PointerInput(
+                    new InputClock(),
+                    routing,
+                    reports.Add,
+                    AlwaysManagedForeground.Instance,
+                    measure: _ => throw new InvalidOperationException("boom"),
+                    readSystemClip: () => Screen,
+                    apply: _ => true);
+
+                pointer.SyncClip();
+
+                Assert.Equal([InputHubOperations.ClipCursor], reports.Select(report => report.Operation));
+                Assert.True(InContext(SystemAwareContext));
+            }
+            finally
+            {
+                PInvoke.SetThreadDpiAwarenessContext(original);
+            }
+        });
+    }
+
+    [Fact]
+    public void A_pointer_input_without_a_foreground_probe_is_refused()
+    {
+        Assert.Throws<ArgumentNullException>(() => new PointerInput(new InputClock(), new InputRoutingState(), _ => { }, foreground: null!));
+    }
+
+    // ── The release that comes with a failed clip is in the report (ticket 11.15, DW-294) ──
+
+    private static (PointerInput Pointer, InputRoutingState Routing, List<InputHubError> Reports, List<string> Calls) FailingApply(bool releaseWorks)
+    {
+        var routing = new InputRoutingState();
+        routing.Apply(new SetInputRouting(1, InputMode.Osk, null, PointerPolicy.Allowed, 1, 0x1234));
+        var reports = new List<InputHubError>();
+        var calls = new List<string>();
+        var pointer = new PointerInput(
+            new InputClock(),
+            routing,
+            reports.Add,
+            AlwaysManagedForeground.Instance,
+            measure: _ => new ClipWindowState(Window, Visible: true, Minimized: false, OnMonitor: true),
+            readSystemClip: () => Screen,
+            apply: rectangle =>
+            {
+                calls.Add(rectangle is null ? "release" : "clip");
+                return rectangle is null && releaseWorks;
+            },
+            readCursor: () => new ScreenPoint(50, 50));
+        return (pointer, routing, reports, calls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_failed_clip_reports_the_result_of_the_release_that_came_with_it(bool releaseWorks)
+    {
+        var (pointer, _, reports, calls) = FailingApply(releaseWorks);
+
+        pointer.SyncClip();
+
+        var report = Assert.Single(reports);
+        Assert.Equal(InputHubOperations.ClipCursor, report.Operation);
+        Assert.Equal(releaseWorks, report.Released);
+        Assert.Equal(["clip", "release"], calls);
+    }
+
+    [Fact]
+    public void A_release_that_failed_with_the_clip_is_tried_again_by_the_next_release_and_reported_once()
+    {
+        var (pointer, routing, reports, calls) = FailingApply(releaseWorks: false);
+        pointer.SyncClip();
+
+        routing.Apply(new SetInputRouting(2, InputMode.Shell, null, PointerPolicy.Blocked, 2));
+        pointer.SyncClip();
+        pointer.SyncClip();
+
+        // The first report is the clip with its release; the retry of the release is the same failure and adds none.
+        Assert.Single(reports);
+        Assert.Equal(["clip", "release", "release", "release"], calls);
+    }
+
+    [Fact]
+    public void A_measure_failure_report_has_no_release_result()
+    {
+        var routing = new InputRoutingState();
+        routing.Apply(new SetInputRouting(1, InputMode.Osk, null, PointerPolicy.Allowed, 1, 0x1234));
+        var reports = new List<InputHubError>();
+        var pointer = new PointerInput(
+            new InputClock(),
+            routing,
+            reports.Add,
+            AlwaysManagedForeground.Instance,
+            measure: _ => null,
+            readSystemClip: () => Screen,
+            apply: _ => true);
+
+        pointer.SyncClip();
+
+        Assert.Null(Assert.Single(reports).Released);
     }
 }

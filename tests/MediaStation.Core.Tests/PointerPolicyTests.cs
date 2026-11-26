@@ -330,6 +330,18 @@ public class PointerPolicyTests
     }
 
     [Fact]
+    public void The_reset_of_the_hook_state_forgets_a_swallowed_press_so_its_release_passes()
+    {
+        // The hooks were registered again (DW-6, ticket 11.15): the release that the old hook would have seen is lost, and a stale entry must not swallow a later one.
+        var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);
+        AssertSwallowed(policy.OnPointer(Stroke(PointerMessage.ButtonDown, x: 5000, y: 5000, button: PointerButton.Left), Clip));
+
+        policy.ResetHookState();
+
+        AssertPassed(policy.OnPointer(Stroke(PointerMessage.ButtonUp, x: 50, y: 50, button: PointerButton.Left), Clip));
+    }
+
+    [Fact]
     public void The_release_of_a_press_that_passed_passes_even_outside_the_clip()
     {
         var (policy, _) = Create(InputMode.Osk, null, PointerPolicy.Allowed, clipHwnd: 0x1234);

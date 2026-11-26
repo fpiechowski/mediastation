@@ -17,9 +17,9 @@ internal sealed class PointerInput
 {
     private readonly InputClock _clock;
     private readonly InputRoutingState _routing;
-    private readonly global::System.Action<string, int?> _report;
+    private readonly global::System.Action<InputHubError> _report;
     private readonly ClipCursorGate _clipGate;
-    private readonly IForegroundProbe? _foreground;
+    private readonly IForegroundProbe _foreground;
     private readonly global::System.Func<ScreenRectangle?> _readSystemClip;
     private readonly global::System.Func<long, int, int, bool?> _hitWindow;
     private int? _clipErrorCode;
@@ -30,12 +30,15 @@ internal sealed class PointerInput
 
     /// <param name="clock">The hub's clock, shared with the keyboard hook and Raw Input.</param>
     /// <param name="routing">The local routing copy the clip follows.</param>
-    /// <param name="report">The hub's failure report (operation, Win32 error code).</param>
+    /// <param name="report">The hub's failure report (operation, Win32 error code and, for a failed clip, the result of the release that came with it).</param>
     /// <param name="foreground">
-    /// The foreground gate (AD-8): over a foreign window the clip is released. Required, so a caller cannot drop it by accident; <c>null</c> means
-    /// the caller has no probe and the clip is never released for a foreign window.
+    /// The foreground gate (AD-8): over a foreign window the clip is released. Never <c>null</c>, so a caller cannot drop it by accident; a caller with no
+    /// probe (the calibration) passes <see cref="AlwaysManagedForeground.Instance"/>, which says the window is always ours.
     /// </param>
-    /// <param name="measure">Seam: <c>GetWindowRect</c> and friends (default: the Win32 measurement of this class).</param>
+    /// <param name="measure">
+    /// Seam: <c>GetWindowRect</c> and friends (default: the Win32 measurement of this class). Every seam below except <paramref name="isManaged"/>, the injected one or the
+    /// default, runs in the per-monitor DPI context (<see cref="PerMonitorDpiScope"/>, AD-8) and the thread returns to its context after the call (DW-244).
+    /// </param>
     /// <param name="readSystemClip">Seam: <c>GetClipCursor</c> (default: the Win32 read of this class).</param>
     /// <param name="apply">Seam: <c>ClipCursor</c> (default: the Win32 call of this class).</param>
     /// <param name="hitWindow">
@@ -47,8 +50,8 @@ internal sealed class PointerInput
     internal PointerInput(
         InputClock clock,
         InputRoutingState routing,
-        global::System.Action<string, int?> report,
-        IForegroundProbe? foreground,
+        global::System.Action<InputHubError> report,
+        IForegroundProbe foreground,
         global::System.Func<long, ClipWindowState?>? measure = null,
         global::System.Func<ScreenRectangle?>? readSystemClip = null,
         global::System.Func<ScreenRectangle?, bool>? apply = null,
@@ -56,19 +59,41 @@ internal sealed class PointerInput
         global::System.Func<long, int, int, bool?>? hitWindow = null,
         global::System.Func<ScreenPoint?>? readCursor = null)
     {
+        ArgumentNullException.ThrowIfNull(foreground);
+
         _clock = clock;
         _routing = routing;
         _report = report;
         _foreground = foreground;
-        _readSystemClip = readSystemClip ?? ReadSystemClip;
-        _hitWindow = hitWindow ?? HitClipWindow;
+        _readSystemClip = InDpiContext(readSystemClip ?? ReadSystemClip);
+        _hitWindow = InDpiContext(hitWindow ?? HitClipWindow);
         _clipGate = new ClipCursorGate(
-            measure ?? MeasureClipWindow,
+            InDpiContext(measure ?? MeasureClipWindow),
             _readSystemClip,
-            apply ?? ApplyClipCursor,
+            InDpiContext(apply ?? ApplyClipCursor),
             isManaged ?? IsForegroundManaged,
-            readCursor ?? ReadCursor);
+            InDpiContext(readCursor ?? ReadCursor));
     }
+
+    // The wrappers of the seams (DW-244): the seam runs in the per-monitor v2 context whoever supplied it, and the scope puts the thread back after it, also when it throws.
+    private static global::System.Func<TResult> InDpiContext<TResult>(global::System.Func<TResult> seam) => () =>
+    {
+        using var dpi = PerMonitorDpiScope.Enter();
+        return seam();
+    };
+
+    private static global::System.Func<TArg, TResult> InDpiContext<TArg, TResult>(global::System.Func<TArg, TResult> seam) => argument =>
+    {
+        using var dpi = PerMonitorDpiScope.Enter();
+        return seam(argument);
+    };
+
+    private static global::System.Func<TFirst, TSecond, TThird, TResult> InDpiContext<TFirst, TSecond, TThird, TResult>(
+        global::System.Func<TFirst, TSecond, TThird, TResult> seam) => (first, second, third) =>
+    {
+        using var dpi = PerMonitorDpiScope.Enter();
+        return seam(first, second, third);
+    };
 
     /// <summary>The current clip rectangle, or <c>null</c> when the cursor is not confined.</summary>
     internal ScreenRectangle? Clip => _clipGate.Current;
@@ -199,7 +224,7 @@ internal sealed class PointerInput
         {
             if (_clipGate.Apply(routing, inPointerHook, eventPoint) == ClipOutcome.Failed)
             {
-                _report(InputHubOperations.ClipCursor, _clipErrorCode);
+                _report(new InputHubError(InputHubOperations.ClipCursor, _clipErrorCode, _clipGate.LastFailureReleased));
             }
 
             _clipThrew = false;
@@ -212,7 +237,7 @@ internal sealed class PointerInput
             if (!_clipThrew)
             {
                 _clipThrew = true;
-                _report(InputHubOperations.ClipCursor, null);
+                _report(new InputHubError(InputHubOperations.ClipCursor, null));
             }
         }
     }
@@ -239,7 +264,7 @@ internal sealed class PointerInput
         _clipErrorCode = null;
         if (!_clipGate.ForceRelease())
         {
-            _report(InputHubOperations.ClipCursor, _clipErrorCode);
+            _report(new InputHubError(InputHubOperations.ClipCursor, _clipErrorCode, Released: false));
         }
     }
 
@@ -260,8 +285,8 @@ internal sealed class PointerInput
         }
     }
 
-    /// <summary>The foreground gate for the clip: no probe means the window is always ours (as in <see cref="InputPolicy"/>).</summary>
-    private bool IsForegroundManaged() => _foreground is null || _foreground.IsManaged();
+    /// <summary>The foreground gate for the clip: the injected probe says whether the foreground window is ours.</summary>
+    private bool IsForegroundManaged() => _foreground.IsManaged();
 
     /// <summary>
     /// The seam that measures the keyboard window: <c>GetWindowRect</c> in physical pixels (per-monitor v2 context), visibility,
@@ -274,7 +299,7 @@ internal sealed class PointerInput
         var window = (HWND)(nint)handle;
         if (!PInvoke.GetWindowRect(window, out var rect))
         {
-            _clipErrorCode = Marshal.GetLastWin32Error();
+            _clipErrorCode ??= Marshal.GetLastWin32Error();
             return null;
         }
 
@@ -450,7 +475,8 @@ internal sealed class PointerInput
             return true;
         }
 
-        _clipErrorCode = Marshal.GetLastWin32Error();
+        // The first failure of the call keeps its code: the code of ClipCursor(rect) must not be lost under the one of the release that follows it (DW-294).
+        _clipErrorCode ??= Marshal.GetLastWin32Error();
         return false;
     }
 }

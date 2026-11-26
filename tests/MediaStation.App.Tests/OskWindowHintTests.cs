@@ -20,7 +20,7 @@ public class OskWindowHintTests
     private const double VariantsRowHeight = 86;
     private const double StageWidth = 1696;
 
-    private static OskView View(bool hint, bool variants = false)
+    private static OskView View(bool hint, bool variants = false, bool hintSlot = false)
     {
         var model = new OskPanelModel();
         if (variants)
@@ -31,7 +31,7 @@ public class OskWindowHintTests
             Assert.True(model.View.VariantsOpen);
         }
 
-        return model.View with { Hint = hint };
+        return model.View with { Hint = hint, HintSlot = hintSlot };
     }
 
     private static void WithWindow(Action<OskWindow> body)
@@ -75,6 +75,64 @@ public class OskWindowHintTests
             window.Present(View(hint: false));
             Assert.Equal(closed, StageHeight(window), 2);
             Assert.Equal(Visibility.Collapsed, window.HintText.Visibility);
+        });
+    }
+
+    [Fact]
+    public void A_late_target_removes_the_hint_line_but_the_strip_stays_so_the_window_keeps_its_height_and_place()
+    {
+        // DW-300: the cursor clip is a rectangle inside the window, so a window that shrinks under a cursor at the hint row would pull the cursor onto a key.
+        WithWindow(window =>
+        {
+            window.Present(View(hint: true, hintSlot: true));
+            var hinted = window.Height;
+            var top = window.Top;
+            var hintedRectangle = (window.Left, window.Top, window.Width, window.Height);
+            Assert.Equal(Visibility.Visible, window.HintText.Visibility);
+
+            window.Present(View(hint: false, hintSlot: true));
+            window.UpdateLayout();
+
+            Assert.Equal(Visibility.Collapsed, window.HintText.Visibility);
+            Assert.Equal(hinted, window.Height, 2);
+            Assert.Equal(top, window.Top, 2);
+            Assert.Equal(hintedRectangle, (window.Left, window.Top, window.Width, window.Height));
+        });
+    }
+
+    [Fact]
+    public void The_variants_row_opens_in_the_reserved_strip_after_the_hint_went_without_changing_the_window()
+    {
+        WithWindow(window =>
+        {
+            window.Present(View(hint: true, hintSlot: true));
+            var height = window.Height;
+            var top = window.Top;
+
+            window.Present(View(hint: false, variants: true, hintSlot: true));
+            Assert.Equal(Visibility.Visible, window.VariantsHost.Visibility);
+            Assert.Equal(height, window.Height, 2);
+            Assert.Equal(top, window.Top, 2);
+
+            window.Present(View(hint: false, hintSlot: true));
+            Assert.Equal(Visibility.Collapsed, window.VariantsHost.Visibility);
+            Assert.Equal(height, window.Height, 2);
+        });
+    }
+
+    [Fact]
+    public void The_strip_goes_with_the_show_and_the_window_gets_its_height_back()
+    {
+        WithWindow(window =>
+        {
+            window.Present(View(hint: false));
+            var closed = window.Height;
+            window.Present(View(hint: true, hintSlot: true));
+            window.Present(View(hint: false, hintSlot: true));
+
+            window.Present(View(hint: false));
+
+            Assert.Equal(closed, window.Height, 2);
         });
     }
 

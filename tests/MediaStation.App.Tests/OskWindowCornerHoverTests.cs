@@ -30,8 +30,8 @@ public class OskWindowCornerHoverTests
             Pointer = new PointerInput(
                 new InputClock(),
                 Routing,
-                (operation, code) => throw new InvalidOperationException($"Unexpected report {operation} {code}"),
-                foreground: null,
+                error => throw new InvalidOperationException($"Unexpected report {error.Operation} {error.ErrorCode}"),
+                foreground: AlwaysManagedForeground.Instance,
                 readSystemClip: () => Applied,
                 apply: clip =>
                 {

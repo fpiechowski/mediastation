@@ -104,8 +104,14 @@ public sealed class OskPanelController
     /// </summary>
     public bool Hint { get; private set; }
 
-    /// <summary>What the window draws now: the layer, the focus, the variants row when one is open and the hint of a keyboard without a field.</summary>
-    public OskView View => _model.View with { Hint = Hint };
+    /// <summary>
+    /// Whether the strip of the hint stays reserved: <c>true</c> for the whole show that opened without a target, also after <see cref="ClearHint"/> (DW-300). The window
+    /// keeps its height then, so the cursor clip, a rectangle inside the window (AD-8, "Ważny prostokąt"), does not shrink with it and the cursor stays where it was.
+    /// </summary>
+    public bool HintSlot { get; private set; }
+
+    /// <summary>What the window draws now: the layer, the focus, the variants row when one is open, the hint of a keyboard without a field and the strip reserved for it.</summary>
+    public OskView View => _model.View with { Hint = Hint, HintSlot = HintSlot };
 
     /// <summary>
     /// Opens a show: the letters layer with the focus on the first letter and no variants row, and the new <paramref name="showId"/> replaces any previous one.
@@ -115,13 +121,14 @@ public sealed class OskPanelController
     {
         ShowId = showId;
         Hint = hint;
+        HintSlot = hint;
         _model.Reset();
         ResetPointer();
     }
 
     /// <summary>
     /// The show of <paramref name="showId"/> got a target (<see cref="SetOskTarget"/>): the hint goes, and nothing else changes, so the focus stays on the same
-    /// key and no click or hold in progress is lost. <c>false</c> for another or no open show, and when there was no hint.
+    /// key and no click or hold in progress is lost; the strip of the hint stays (<see cref="HintSlot"/>) until the show ends. <c>false</c> for another or no open show, and when there was no hint.
     /// </summary>
     public bool ClearHint(long showId)
     {
@@ -144,6 +151,7 @@ public sealed class OskPanelController
 
         ShowId = null;
         Hint = false;
+        HintSlot = false;
         ResetPointer();
         return true;
     }

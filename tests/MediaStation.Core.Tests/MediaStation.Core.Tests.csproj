@@ -47,6 +47,8 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputInjectionQueue.cs" Link="App\InputInjectionQueue.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\RawInputBody.cs" Link="App\RawInputBody.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\RawInputReport.cs" Link="App\RawInputReport.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\RawInputPacket.cs" Link="App\RawInputPacket.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Input\HookWatchdog.cs" Link="App\HookWatchdog.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\DisplayStateNotification.cs" Link="App\DisplayStateNotification.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\PowerSignalReporter.cs" Link="App\PowerSignalReporter.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\PowerSignalRouter.cs" Link="App\PowerSignalRouter.cs" />

@@ -106,6 +106,7 @@ GetWindowRgn
 PtInRegion
 CreateRectRgn
 DeleteObject
+GetDesktopWindow
 
 GetGuiResources
 GET_GUI_RESOURCES_FLAGS

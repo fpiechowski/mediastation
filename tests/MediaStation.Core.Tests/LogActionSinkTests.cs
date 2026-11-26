@@ -200,6 +200,23 @@ public class LogActionSinkTests
         Assert.False(data.TryGetProperty("errorCode", out _));
     }
 
+    [Fact]
+    public void A_clip_failure_with_the_result_of_its_release_adds_the_released_field_after_the_code()
+    {
+        // DW-294: the result of the ClipCursor(NULL) that came with the failed clip is in the entry; a failure without a release result has no such key.
+        var log = new RecordingLog();
+        var sink = new LogActionSink(log);
+
+        sink.Report(new InputHubError(InputHubOperations.ClipCursor, 5, Released: false));
+        sink.Report(new InputHubError(InputHubOperations.ClipCursor, 5, Released: true));
+        sink.Report(new InputHubError(InputHubOperations.ClipCursor, 5));
+
+        Assert.Equal(["operation", "errorCode", "released"], log.Entries[0].Data!.Keys.ToArray());
+        Assert.Equal(false, log.Entries[0].Data!["released"]);
+        Assert.Equal(true, log.Entries[1].Data!["released"]);
+        Assert.False(log.Entries[2].Data!.ContainsKey("released"));
+    }
+
     [Theory]
     [InlineData(InputHubOperations.MouseHook)]
     [InlineData(InputHubOperations.ClipCursor)]

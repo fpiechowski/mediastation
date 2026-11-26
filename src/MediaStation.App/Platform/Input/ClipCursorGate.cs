@@ -88,7 +88,11 @@ internal sealed class ClipCursorGate
 
     // The rectangle really handed to ClipCursor (the window rectangle narrowed by the corner inset), so a change of the inset alone applies the clip again.
     private ScreenRectangle? _appliedClip;
-    private bool _failing;
+
+    // Two failures, two flags (DW-294). A failed measurement is over with any successful one, valid or not, and a failed ClipCursor is over when a clip applies or
+    // the stretch ends (no clipHwnd, a foreign window, an invalid window); a cursor that leaves and enters the window between two failed applies is one failure.
+    private bool _measureFailing;
+    private bool _applyFailing;
     private bool _releasePending;
 
     // The measured keyboard window of the last call in an osk row with a valid measurement and a managed foreground, whatever became of the clip.
@@ -124,6 +128,14 @@ internal sealed class ClipCursorGate
     internal ScreenRectangle? ClickGate => _clickGate;
 
     /// <summary>
+    /// What the release that came with the last failure returned (DW-294): <c>true</c> when <c>ClipCursor(NULL)</c> freed the cursor, <c>false</c> when it failed too,
+    /// <c>null</c> when no release was part of the failure (a measurement failure with no clip to release). A measurement failure that has to release an applied clip
+    /// reports that release like any other, so <c>false</c> says the cursor may still be confined. Read by the caller right after <see cref="Apply"/> returned
+    /// <see cref="ClipOutcome.Failed"/>, to put it in the report.
+    /// </summary>
+    internal bool? LastFailureReleased { get; private set; }
+
+    /// <summary>
     /// Recomputes the clip for a routing row (AD-8). A row without <c>clipHwnd</c> and a foreign window on top release the clip without a measurement;
     /// a <c>GetWindowRect</c> failure releases it and reports; an invalid window (hidden, minimized, empty, off every monitor) releases it without a
     /// report, and when it becomes valid a later call may engage the clip. A change of the window rectangle applies an engaged clip again; a system clip
@@ -138,16 +150,14 @@ internal sealed class ClipCursorGate
 
         if (PointerClip.WindowOf(routing) is not { } handle)
         {
-            _failing = false;
-            _clickGate = null;
+            EndStretch();
             return Release();
         }
 
         // A foreign window (Alt+Tab, UAC): a physical mouse over it must not be locked in the keyboard rectangle. This is not a failure.
         if (!_isManaged())
         {
-            _failing = false;
-            _clickGate = null;
+            EndStretch();
             return Release();
         }
 
@@ -157,9 +167,11 @@ internal sealed class ClipCursorGate
             return FailMeasure();
         }
 
+        // Any measurement that succeeds ends a failed one, whether the window is valid or the clip engages (DW-294).
+        _measureFailing = false;
         if (!state.IsValid)
         {
-            _failing = false;
+            _applyFailing = false;
             _clickGate = null;
             return Release();
         }
@@ -205,7 +217,7 @@ internal sealed class ClipCursorGate
             return FailApply();
         }
 
-        _failing = false;
+        _applyFailing = false;
         _releasePending = false;
         Current = rectangle;
         _appliedClip = clip;
@@ -244,6 +256,7 @@ internal sealed class ClipCursorGate
             return ClipOutcome.Changed;
         }
 
+        LastFailureReleased = false;
         var already = _releasePending;
         _releasePending = true;
         return already ? ClipOutcome.Unchanged : ClipOutcome.Failed;
@@ -261,6 +274,11 @@ internal sealed class ClipCursorGate
         _expectedSystemClip = null;
         var released = _apply(null);
         _releasePending = !released;
+        if (!released)
+        {
+            LastFailureReleased = false;
+        }
+
         return released;
     }
 
@@ -303,15 +321,27 @@ internal sealed class ClipCursorGate
     /// <summary>Whether the system holds the clip we applied; an unreadable system clip is not a reason to apply it again.</summary>
     private bool SystemClipUnchanged() => _readSystemClip() is not { } system || system == _expectedSystemClip;
 
+    /// <summary>The stretch of the keyboard window is over (no <c>clipHwnd</c>, or a foreign window on top): neither failure carries over to the next one.</summary>
+    private void EndStretch()
+    {
+        _measureFailing = false;
+        _applyFailing = false;
+        _clickGate = null;
+    }
+
     private ClipOutcome FailMeasure()
     {
+        LastFailureReleased = null;
+
         // The failure itself is the report; a release that fails here is retried like any other (see Release).
         if (Current is not null || _releasePending)
         {
             Release();
         }
 
-        return ReportOnce();
+        var already = _measureFailing;
+        _measureFailing = true;
+        return already ? ClipOutcome.Unchanged : ClipOutcome.Failed;
     }
 
     private ClipOutcome FailApply()
@@ -320,16 +350,14 @@ internal sealed class ClipCursorGate
         _appliedClip = null;
         _expectedSystemClip = null;
 
-        // The release is part of the failure: a clip that failed to apply must not hold the cursor anyway.
-        _apply(null);
-        return ReportOnce();
-    }
+        // The release is part of the failure: a clip that failed to apply must not hold the cursor anyway. Its result is kept: a release that fails too
+        // leaves the cursor confined, so the next call that releases tries again (DW-294).
+        var released = _apply(null);
+        _releasePending = !released;
+        LastFailureReleased = released;
 
-    /// <summary>Reports only on the transition into failure: later mouse events with the same failure do not flood the log.</summary>
-    private ClipOutcome ReportOnce()
-    {
-        var already = _failing;
-        _failing = true;
+        var already = _applyFailing;
+        _applyFailing = true;
         return already ? ClipOutcome.Unchanged : ClipOutcome.Failed;
     }
 }
