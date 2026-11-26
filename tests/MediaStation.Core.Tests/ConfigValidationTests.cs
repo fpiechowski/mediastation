@@ -1339,6 +1339,17 @@ public class ConfigValidationTests
     }
 
     [Theory]
+    [InlineData("owner/my.repo")]
+    [InlineData("owner/.github")]
+    [InlineData("o-w/a.b-c_d")]
+    public void Update_repo_accepts_a_name_with_a_dot_inside(string repo)
+    {
+        var config = Loaded(settings: $$"""{ "update": { "repo": "{{repo}}" } }""");
+
+        Assert.Equal(repo, config.Settings.Update.Repo);
+    }
+
+    [Theory]
     [InlineData("mediastation")]
     [InlineData("a/b/c")]
     [InlineData("/name")]

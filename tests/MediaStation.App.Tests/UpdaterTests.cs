@@ -457,6 +457,51 @@ public sealed class UpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task Dispose_during_a_check_posts_nothing_and_logs_no_failure()
+    {
+        Serve();
+        _transport.TextHangs = true;
+        var updater = Create();
+        updater.Check(new CheckForUpdate(0));
+        await _transport.TextRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        updater.Dispose();
+
+        Assert.Empty(_posted);
+        Assert.DoesNotContain("updateCheckFailed", _log.Messages());
+    }
+
+    [Fact]
+    public void A_check_and_a_download_after_dispose_never_reach_the_transport()
+    {
+        Serve();
+        var updater = Create();
+        updater.Dispose();
+
+        updater.Check(new CheckForUpdate(0));
+        updater.Download(new DownloadUpdate(7, Next));
+
+        Assert.False(_transport.TextRequested.Task.IsCompleted);
+        Assert.Empty(_transport.Downloads);
+        Assert.DoesNotContain("updateCheck", _log.Messages());
+    }
+
+    [Fact]
+    public async Task A_staging_folder_that_cannot_be_made_fails_with_a_file_error_and_leaves_nothing()
+    {
+        Serve();
+        Directory.CreateDirectory(Path.GetDirectoryName(Staging)!);
+        File.WriteAllText(Staging, "a file where the staging folder should be");
+
+        Create().Download(new DownloadUpdate(7, Next));
+
+        Assert.Equal(new CommandFailed(7, ErrorCode.UpdateDownloadFailed), await PostedAsync<CommandFailed>());
+        Assert.Equal("fileError", (await LoggedAsync("updateDownloadFailed")).Data!["reason"]);
+        Assert.False(Directory.Exists(Path.Combine(InstallRoot, Next)));
+        Assert.Empty(Directory.GetDirectories(InstallRoot, ".*"));
+    }
+
+    [Fact]
     public async Task A_wrong_sum_fails_with_a_checksum_mismatch_and_leaves_no_folder_and_no_file()
     {
         var bytes = ZipBytes(Next);
