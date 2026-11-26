@@ -3,7 +3,7 @@ title: 'Wersjonowana instalacja: handoff supervisora przepina zadanie na nowy ka
 type: 'feature'
 ticket: 11
 created: '2026-11-26'
-status: 'built'
+status: 'in-progress'
 baseline_revision: 'f0b4f0899c10a55bb178c0b17e32b1da8bc34435'
 route: 'full'
 route_source: 'pinned'
@@ -259,3 +259,28 @@ Weryfikacja na UM760: `dotnet test MediaStation.slnx` 4933 testy, 4932 zielone, 
 Ryzyka dla E2E: (1) `Schedule.Service` przez `dynamic` nie był jeszcze uruchomiony na zadaniu; (2) przeżycie nowego supervisora po końcu instancji zadania (job); (3) kolejność wpisów starego `stop` i nowego `start` w logu (założenie `Split-SupervisorRuns`); (4) kontrola buduje drugą paczkę, więc krok 1 jest dłuższy.
 
 Poprzedni stan planu: ready-for-dev (etap plan, `bmad-build-auto`, route `full`, pinned; halt po planowaniu). Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26, baseline `f0b4f0899c10a55bb178c0b17e32b1da8bc34435`, gałąź `ticket/11.11-wersjonowana-instalacja-handoff-supervisora`. Kodu nie zmieniono. Decyzje planu (auto) są w Design Notes; nowe wpisy rejestru do dopisania w etapie dev: DW-325, DW-326 (oba `owner: architecture`).
+
+## E2E checks
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: `badd579889bb9f3d08d9e55748d1f43c77f40aed`. Czas: 2026-11-26, 04:40–04:46 (czas lokalny; wpisy kontroli w UTC 03:40–03:45).
+
+Stan przed biegiem: brak procesu MediaStation, brak zadań `MediaStation*`, brak `%LOCALAPPDATA%\Programs\MediaStation`, 7 plików `config\` z hashami SHA256 zapisanymi. Stan po obu biegach: bez zmian (te same hashe, brak zadania, brak procesu, brak `Programs\MediaStation`).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Kroki 1–12 kontroli (pakiet i drugi pakiet, instalacja, K, W, U, I, R, A, F, ostrzeżenia, Netflix) z gotowością i nową regułą sekwencji | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -Netflix` (exit 1) | pass | `steps.jsonl` w `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-20261126034055`; kroki 1–12 `pass`; K: 3 restarty, okno na wierzchu należy do dziecka |
+| Krok 13, bieg H: handoff na żywo | to samo | **fail** | niżej |
+| Krok 14, bieg H2 (Netflix po handoffie, kopia profilu, własny kafelek) | to samo | pass | `run H2: --apply-version ... exited 0`, `14 ... pass` |
+| Krok 15, cleanup | to samo | pass | zadanie testowe usunięte |
+| Regresja startu pod supervisorem z gotowością | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1` (exit 0) | pass | `VERDICT PASS`, kroki 1–7 `pass`; `install-evidence-20261126034449` |
+
+Krok 13 (H), co zaszło na żywo: stary supervisor 11856 z dzieckiem 20244; negatywne `--apply-version` z brakującym folderem → exit 16 (zgodnie z AC); `--apply-version` z folderem N+1 → exit 0; stary supervisor zakończony o 03:43:47; próbki co 250 ms (`samples-H.jsonl`) pokazują cały czas `PAlive: true`, `Children: 1`, `NewSupervisors: 1`, a nowy supervisor 18116 z dzieckiem 14948 żył do końca biegu. Czyli ścieżka żywa działa: przepięcie zadania przez COM (`Schedule.Service` przez `dynamic`), start nowego supervisora, przeżycie po końcu instancji zadania (ryzyko 2 planu nie wystąpiło), adopcja stand-ina i kolejność wpisów stop/start (ryzyko 3) nie dały żadnego problemu w ocenie.
+
+Jedyny problem biegu: `the new supervisor is a child of the old one` (`steps.jsonl`, krok 13 `fail`; werdykt `VERDICT FAIL (1 problems)`).
+- Oczekiwane: werdykt `VERDICT PASS` i krok 13 `pass`.
+- Zaobserwowane: reguła `tools/check-supervise.ps1` l. 2092 (`ParentProcessId` nowego supervisora = pid starego supervisora) zadziałała.
+- Prawdopodobna przyczyna (przypuszczenie): nowy supervisor jest startowany zwykłym `Process.Start` przez stary (`SupervisorHandoffPlatform.StartSupervisor`), więc jego `ParentProcessId` w WMI to pid starego, który już nie żyje, a to, że przeżył, dowodzą próbki. Reguła kontroli sprawdza więc relację rodzica, a nie to, co ma dowodzić (niezależność od instancji zadania). Do rozstrzygnięcia przez etap dev: usunąć regułę albo zastąpić ją sprawdzeniem, że stary proces nie żyje, albo zmienić start (np. `CREATE_BREAKAWAY_FROM_JOB`, jeśli intencją jest brak powiązania rodzica). Nie rozstrzygałem tego w E2E.
+
+Gałęzie, które nie zaszły na żywo (tylko testy, jak w planie): `--apply-version` z exe bez `install.json`, brak odbiorcy żądania, `applyVersionRequestInvalid`, brakujący lub zły plik handoffu, brak `taskName`, `taskRepointFailed`, `startFailed` z cofnięciem przepięcia, `readySignalFailed`, `ApplyUpdate` z `UpdateStaged` (14). Do zbiorczego odbioru na UM760: handoff na prawdziwej instalacji `%LOCALAPPDATA%\Programs\MediaStation`, adopcja zalogowanego Netflixa użytkownika i prawdziwego Moonlighta po handoffie, start N+1 po restarcie Windows.
+
+E2E verdict: fail
