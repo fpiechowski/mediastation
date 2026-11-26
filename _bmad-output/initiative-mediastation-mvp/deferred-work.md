@@ -3382,6 +3382,7 @@ severity: low
 reason: Ticket 11.5 przeniósł tylko `check-browserhost-adopt.ps1` do izolowanego data roota (kopia aplikacji, `install.json`, AD-17). Pozostałe kontrole `check-browserhost-*` i zestaw `check-browserhost-e2e.ps1` nadal podmieniają `%LOCALAPPDATA%\MediaStation\config\apps.json` użytkownika (kopia i przywrócenie w `finally`) i piszą profil oraz log w jego danych, więc przerwany bieg zostawia `apps.json.restore-bak`, a E2E tych kontroli nie wolno uruchamiać na maszynie z danymi użytkownika bez uwagi. Naprawa to ten sam wzór co w adopt: kopia aplikacji, `install.json`, `Write-CheckConfig`, profil i log pod katalogiem kontroli, asercje izolacji (hash `config\`, `Get-UserLogStartProblems`).
 owner: epic-deploy-resilience
 status: open
+Update 2026-11-26 (auto), Dev 11.15 [ticket 11.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): na polecenie Build lead etap E2E 11.15 nie uruchamia `check-browserhost-action.ps1` na żywo (nie dotyczy, DW-322); krótkie trzymanie (ok. 1,3 s, bez autorepeatu) pokrywa test jednostkowy `HookWatchdogTests`. Wpis zostaje otwarty.
 
 ### DW-323: Bieg L w `check-supervise.ps1` (krok 9) może zakończyć oczekiwanie na `snapshotPublished` dziecka, którego shell zaraz padnie.
 origin: Build 11.5 #2 (E2E attempt 2, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)

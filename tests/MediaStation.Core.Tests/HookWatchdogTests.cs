@@ -115,6 +115,30 @@ public class HookWatchdogTests
         Assert.Empty(rig.Log.Entries);
     }
 
+    [Theory]
+    [InlineData(0x28, 1300)]
+    [InlineData(0x0D, 900)]
+    public void A_short_injected_hold_of_a_check_without_autorepeat_never_triggers_the_watchdog(int virtualKey, int holdMs)
+    {
+        // The holds of tools/check-browserhost-action.ps1: an arrow for repeatDelayMs + 4 * repeatIntervalMs + 150 (about 1.3 s), OK for longPressMs + 300. They are injected, so the
+        // system gives them no autorepeat; the 3 s silence limit must stay above them, and the live check is replaced by this test while DW-322 keeps that script off an isolated data root.
+        var rig = new Rig();
+        rig.Policy.OnKey(new KeyStroke(virtualKey, KeyTransition.Down, true, 1000));
+
+        for (var elapsed = 0; elapsed < holdMs; elapsed += 100)
+        {
+            rig.Time.Advance(TimeSpan.FromMilliseconds(100));
+            rig.Policy.OnTimer(rig.Time.GetUtcNow());
+            rig.Watchdog.Tick();
+        }
+
+        rig.Policy.OnKey(new KeyStroke(virtualKey, KeyTransition.Up, true, 1000 + holdMs));
+        rig.Watchdog.Tick();
+
+        Assert.Equal(0, rig.Calls);
+        Assert.Empty(rig.Log.Entries);
+    }
+
     [Fact]
     public void A_failing_new_hook_is_still_a_logged_registration_with_the_failure_in_the_entry_and_the_reset_happens()
     {
