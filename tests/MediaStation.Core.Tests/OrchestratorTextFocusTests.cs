@@ -74,6 +74,36 @@ public class OrchestratorTextFocusTests
         Assert.Null(result.BackResolved);
     }
 
+    /// <summary>Ticket 11.16 (DW-281): a <c>web</c> app of a type with no host sits in <c>Unavailable</c> and takes no fact: the list of the allowed states refuses it.</summary>
+    [Fact]
+    public void A_web_app_in_unavailable_ignores_the_fact_and_opens_no_keyboard()
+    {
+        var withoutWeb = new HashSet<AppType> { AppType.Moonlight, AppType.Native };
+        var (orchestrator, _) = StartedWithHosts(WebMoonlightAndNative(), withoutWeb);
+        var launched = orchestrator.Handle(new LaunchApp(Netflix));
+        Assert.Equal(AppLifecycleState.Unavailable, StateOf(Assert.IsType<ShellSnapshot>(launched.Snapshot), Netflix));
+
+        var result = orchestrator.Handle(Reported());
+
+        Assert.False(orchestrator.HasTextFocus(Netflix));
+        AssertNothingButTheEntry(result);
+        Assert.Empty(result.Commands.OfType<ShowOsk>());
+        Assert.Null(result.Osk);
+        Assert.Equal(new TextFocusHandled(Netflix, true, Ignored: true), result.TextFocus);
+    }
+
+    /// <summary>
+    /// Ticket 11.16 (DW-281): one list of the allowed states for the fact and for its memory. A state added to <see cref="AppLifecycleState"/> is refused until
+    /// somebody lists it here and in the Orchestrator, so this pins the list as it is.
+    /// </summary>
+    [Fact]
+    public void Only_starting_foreground_and_background_remember_the_fact()
+    {
+        var remembering = Enum.GetValues<AppLifecycleState>().Where(CoreOrchestrator.RemembersTextFocus).ToArray();
+
+        Assert.Equal([AppLifecycleState.Starting, AppLifecycleState.Foreground, AppLifecycleState.Background], remembering);
+    }
+
     [Fact]
     public void Active_app_remembers_the_end_of_the_fact_without_commands_or_a_snapshot()
     {

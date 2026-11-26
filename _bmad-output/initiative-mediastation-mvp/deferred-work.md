@@ -2453,8 +2453,10 @@ source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuj
 severity: low
 reason: `LogOskPort` przeniesiono do testów, więc w `src` nie ma portu bez okna. Błąd samej klawiatury (np. pakowanie fontu) daje shell bez pętli Orchestratora, bez uruchamiania aplikacji i bez wejścia. Naprawa: `try/catch` wokół utworzenia okna, wpis `oskWindowCreateFailed`, port tylko z logiem i `OskHwnd = 0`. Dziś ryzyko pokrywają testy kompozycji i każdy żywy start (font i XAML są w paczce).
 owner: epic-deploy-resilience
-status: open
+status: done 2026-11-26
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-deploy-resilience` (był: epic-osk (odporność startu)); odporność, kontrole `tools/check-*` i testy bez Win32 przy okazji kolejnej zmiany; przegląd kontroli OSK i Netflixa.
+resolution: budowa 11.16 [ticket 11.16, 2026-11-26 (auto)]: `OskWindowStartup.Create` w `StartRun` obejmuje utworzenie okna, uchwyt i jedyny `Show()` (etapy `create`, `handle`, `show`); porażka to jeden `error` `oskWindowCreateFailed {stage}`, okno zamknięte best-effort, `OskHwnd` zostaje 0, bez `HideOsk`, a start idzie dalej (pętla, hosty, router, InputHub). Port bez okna (`WindowlessOskPort`) zamyka każde pokazanie: `warn oskShowFailed {showId, closed: false}` i jedno `OskCloseRequested(showId, Back)`, więc tryb `osk` nie zostaje otwarty nad brakiem panelu. Bez wstrzykiwania błędu do produktu: gałąź sprawdzają testy (`OskWindowStartupTests`, `WindowlessOskPortTests` z prawdziwym Orchestratorem, `CompositionRootStartupOrderTests`, `OskWindowSourceTests`). AD-9 nie mówi o porcie bez okna (DW-335).
+Update 2026-11-26 (auto), budowa 11.16 [ticket 11.16], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte.
 
 ### DW-236: Rozmieszczenie i zaokrąglenie okna OSK liczy się z ekranu głównego przy DPI okna w chwili `Reposition`, a nie z monitora shella; wynik `SetWindowRgn` nie jest sprawdzany.
 origin: przegląd 8.4 (Review 8.4, 2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2463,8 +2465,10 @@ source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuj
 severity: low
 reason: Przy telewizorze, który nie jest ekranem głównym, albo przy mieszanym DPI panel może otworzyć się na złym ekranie albo w złej skali, a region rogów może mieć zły rozmiar przy pierwszym pokazaniu po zmianie monitora (DPI czytane na oknie zaparkowanym poza ekranem). Gdy `SetWindowRgn` zwróci 0, system nie przejmuje regionu i uchwyt GDI przecieka (raz na pokazanie). Na UM760 z jednym ekranem nie dotyczy; odbiór epiki pokaże panel na telewizorze.
 owner: epic-deploy-resilience
-status: open
+status: done 2026-11-26
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-deploy-resilience` (był: epic-osk (konfiguracja wielu ekranów, jeśli wejdzie do zakresu)); odporność, kontrole `tools/check-*` i testy bez Win32 przy okazji kolejnej zmiany; przegląd kontroli OSK i Netflixa.
+resolution: budowa 11.16 [ticket 11.16, 2026-11-26 (auto)]: okno liczy położenie z monitora okna shella (`Win32MonitorLookup.MonitorOf`: `rcMonitor` dzielony przez `GetDpiForWindow / 96`, na wątku UI, bez zmiany kontekstu DPI) przez szew `OskWindow.ShellMonitor` i `OskPlacement.OnMonitor`; region liczy `OskPlacement.RegionPx` w skali tego monitora, nie okna zaparkowanego poza ekranem. `OskWindowRegion.Apply` sprawdza wynik: `CreateRoundRectRgn` = 0 daje `warn oskWindowRegionFailed {step: create}`, `SetWindowRgn` = 0 zwalnia uchwyt (`DeleteObject`) i daje `{step: set, released}`. Monitor nieznany: ekran główny i jeden `warn oskMonitorUnavailable` na przejście. Testy: `OskPlacementTests`, `OskWindowRegionTests`, `OskWindowPlacementTests` (prawdziwe okno WPF z fake'owym monitorem). Drugi ekran (telewizor) i mieszane DPI tylko na fake'ach: jeden ekran na bieżącej maszynie, reszta w zbiorczym odbiorze UM760.
+Update 2026-11-26 (auto), budowa 11.16 [ticket 11.16], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte.
 
 ### DW-237: `Input.insertText` nie ma terminu, a litera z kolejki OSK może dojść do strony po `osk{active:false}`.
 origin: przegląd 8.4 (Review 8.4, 2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2570,9 +2574,11 @@ source_spec: `epic-osk/tickets/story-kursor-w-osk-ograniczenie-do-okna-fokus-pod
 severity: low
 reason: `_pressed` czyści tylko zwolnienie w oknie, `Show` i `Hide`. Gdy przycisk wciśnięty na klawiszu A zostaje zwolniony poza oknem (clip zwolniony przez obcy foreground w trakcie kliku), a potem inny gest kończy się zwolnieniem nad A bez nowego wciśnięcia w oknie, kontroler zatwierdza A. Ścieżka wymaga zmiany foreground w środku kliku i przeciągnięcia z powrotem nad ten sam klawisz, więc jest mało prawdopodobna; naprawa: `Move` z `e.LeftButton == Released` czyści `_pressed` albo `MouseLeave` daje rodzaj `Cancel`, z testem kontrolera.
 owner: epic-deploy-resilience
-status: open
+status: done 2026-11-26
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): odrzucone w sweepie: poprawka `_pressed` zmienia semantykę kliku (bug, nie porządek). Zostaje `open`, nowy właściciel: następna epika (`Shell/Osk`).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-deploy-resilience` (był: następna epika (`Shell/Osk`)); odporność, kontrole `tools/check-*` i testy bez Win32 przy okazji kolejnej zmiany; przegląd kontroli OSK i Netflixa.
+resolution: budowa 11.16 [ticket 11.16, 2026-11-26 (auto)]: `OskPointerEvent` niesie `LeftButtonDown` (WPF `e.LeftButton == Pressed`), a `OskPanelController.Pointer` przy `Move` z puszczonym przyciskiem czyści `_pressed`, `_hold` i `_clickSpent`, więc samo zwolnienie nad klawiszem po wyjściu kursora poza okno nie jest klikiem. Klik z ruchem przy wciśniętym przycisku i długi klik jak dotąd. Testy: `OskPointerTests` (trzy wiersze macierzy). Kroki 4, 4.6 i 4.7 `tools/check-osk-netflix.ps1` łapią regresję kliku (etap E2E).
+Update 2026-11-26 (auto), budowa 11.16 [ticket 11.16], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte.
 
 ### DW-247: Kilka osobnych `SendInput` Unicode wysłanych bez przerwy gubi albo podmienia znaki w Notatniku Windows 11, a `ForegroundTextSink` wysyła pozycje kolejki jedna po drugiej bez odstępu.
 origin: budowa 8.7 (2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2960,8 +2966,10 @@ source_spec: epic-osk, ticket 8.17 (AD-10 „Typ bez hosta”, macierz planu: fa
 severity: low (nieosiągalne dziś)
 reason: Plan 8.17 twierdzi, że handlery same ignorują `Unavailable`, bo działają na jawnie wymienionych stanach; tekstowy handler działa odwrotnie (lista zakazanych). Dziś nieosiągalne: `HostSelection.For(Web)` zawsze daje `Browser`, więc `web` nigdy nie wchodzi w `Unavailable`. Gdy typ `web` dostanie wariant bez hosta albo zbiór przestanie pochodzić z `For`, dopisać `Unavailable` do obu warunków (albo zamienić je na listę dozwolonych `Starting`/`Foreground`/`Background`) z testem.
 owner: epic-deploy-resilience
-status: open
+status: done 2026-11-26
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-deploy-resilience` (był: bmad-build); odporność, kontrole `tools/check-*` i testy bez Win32 przy okazji kolejnej zmiany; przegląd kontroli OSK i Netflixa.
+resolution: budowa 11.16 [ticket 11.16, 2026-11-26 (auto)]: oba warunki (`OnPageTextFocus`, `ForgetTextFocusOfEndedApps`) używają jednej listy dozwolonych `Orchestrator.RemembersTextFocus` (`Starting`, `Foreground`, `Background`), więc `Unavailable` i każdy stan dodany później jest domyślnie odrzucany. Testy: `OrchestratorTextFocusTests` (`web` w `Unavailable` przez `StartedWithHosts` bez hosta `Web`; lista po `Enum.GetValues<AppLifecycleState>()`). Dziś nieosiągalne w produkcie, więc dowodem jest test.
+Update 2026-11-26 (auto), budowa 11.16 [ticket 11.16], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte.
 
 ### DW-282: Wiązanie zbioru typów z hostem w `CompositionRoot` (ten sam `MEDIASTATION_DEV_HARNESS` dla Orchestratora i `BuildHosts`) pilnuje tylko test tekstu źródła.
 origin: niezależny przegląd ticketu 8.17 (sesja Review 8.17, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3491,4 +3499,13 @@ source_spec: epic-deploy-resilience, ticket 11.15 (plan, Design Notes, „DW-300
 severity: low
 reason: Od 11.15 pas wskazówki zostaje w oknie OSK do końca pokazu, także po `SetOskTarget` (`OskView.HintSlot`), bo zaczepiony clip leży w oknie i nie może maleć pod kursorem. AD-9 mówi nadal, że okno maleje o rząd wskazówki i zaczepiony clip maleje z nim, a DESIGN `osk-hint` opisuje okno bez pasa po późnym polu. Ticket 11.15 nie zmienia architektury ani UX (poza jego zakresem). Naprawa: poprawić zdanie AD-9 (okno zachowuje pas, rząd wariantów otwiera się w nim bez zmiany wysokości) i notkę DESIGN; ewentualnie zdecydować, czy pusty pas ma inny wygląd.
 owner: architecture (Winston), Sally
+status: open
+
+### DW-335: AD-9 („Okno produktu”) nie mówi o porcie bez okna po `oskWindowCreateFailed` ani o monitorze shella jako podstawie rozmieszczenia okna OSK.
+origin: Plan 11.16 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `_bmad-output/architecture-mediastation/architecture-mediastation.md` (AD-9, „Okno produktu”; AD-2, wyjątek OSK w WPF)
+source_spec: epic-deploy-resilience, ticket 11.16 (plan, Design Notes), DW-235, DW-236
+severity: low
+reason: Od 11.16 start App przeżywa porażkę utworzenia okna OSK: `OskWindowStartup.Create` daje wpis `oskWindowCreateFailed {stage}` i `OskHwnd` 0, a `WindowlessOskPort` zamyka każde pokazanie (`oskShowFailed`, `OskCloseRequested(showId, Back)`), więc tryb `osk` nie zostaje otwarty. Okno bierze też monitor i skalę z okna shella (`rcMonitor` dzielony przez `GetDpiForWindow / 96`, szew `ShellMonitor`), a region liczy w skali tego monitora; przy nieznanym monitorze wraca do ekranu głównego (`oskMonitorUnavailable`). AD-9 mówi o położeniu względem ekranu głównego i nie opisuje portu bez okna. Ticket 11.16 nie zmienia architektury (poza jego zakresem). Naprawa: dopisać do AD-9 oba zdania (port bez okna i monitor shella jako podstawa położenia, z regułą nieznanego monitora) oraz nowe wpisy logu do listy wpisów OSK: `oskWindowCreateFailed`, `oskWindowRegionFailed`, `oskMonitorUnavailable` i `oskWindowlessCloseFailed` (`error` portu bez okna, gdy pętla nie przyjmie `OskCloseRequested`).
+owner: architecture (Winston)
 status: open

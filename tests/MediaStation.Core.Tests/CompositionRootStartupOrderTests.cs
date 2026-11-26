@@ -77,22 +77,33 @@ public class CompositionRootStartupOrderTests
         Assert.True(router < start, "router musi być przypisany przed loop.Start()");
     }
 
-    /// <summary>Ticket 8.4 (DW-226): the keyboard window exists, and its handle is in the lookup, before the Orchestrator can take its first step.</summary>
+    /// <summary>
+    /// Ticket 8.4 (DW-226), reshaped by 11.16 (DW-235): the keyboard window is built, gets its handle and its one <c>Show()</c> inside the guard
+    /// (<c>OskWindowStartup.Create</c>), and the handle is in the lookup, only when the window exists, before the Orchestrator can take its first step.
+    /// </summary>
     [Fact]
     public void The_osk_window_handle_is_known_before_the_loop_exists()
     {
         var source = ReadCompositionRoot();
 
+        var guard = source.IndexOf("OskWindowStartup.Create(", StringComparison.Ordinal);
         var window = source.IndexOf("new OskWindow(", StringComparison.Ordinal);
-        var handle = source.IndexOf("oskWindow.CreateHandle()", StringComparison.Ordinal);
+        var handle = source.IndexOf("created.CreateHandle()", StringComparison.Ordinal);
+        var show = source.IndexOf("created.Show();", StringComparison.Ordinal);
         var known = source.IndexOf("foregroundLookup.SetOskHwnd(", StringComparison.Ordinal);
-        var show = source.IndexOf("oskWindow.Show();", StringComparison.Ordinal);
         var orchestrator = source.IndexOf("HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null)", StringComparison.Ordinal);
 
-        Assert.True(window >= 0 && handle > window, "okno OSK powstaje, potem dostaje uchwyt");
-        Assert.True(known > handle, "uchwyt trafia do lookupu zaraz po utworzeniu");
-        Assert.True(show > known, "jedyny Show() po wpisaniu uchwytu");
-        Assert.True(orchestrator > show, "Orchestrator dostaje lookup z uchwytem okna");
+        Assert.True(guard >= 0 && window > guard, "okno OSK powstaje w osłonie");
+        Assert.True(handle > window, "okno OSK powstaje, potem dostaje uchwyt");
+        Assert.True(show > handle, "jedyny Show() po uchwycie, w osłonie");
+        Assert.True(known > show, "uchwyt trafia do lookupu po osłonie, gdy okno istnieje");
+        Assert.True(orchestrator > known, "Orchestrator dostaje lookup z uchwytem okna");
+        Assert.Matches(@"if \(oskWindow is not null\)\s+\{\s+foregroundLookup\.SetOskHwnd\(oskHwnd\);", source);
+        Assert.Matches(@"if \(oskWindow is not null\)\s+\{\s+windowManager\.HideOsk\(oskHwnd, 0\);", source);
+        Assert.Contains("created => created.Close(),", source, StringComparison.Ordinal);
+
+        // The window finds the monitor of the shell window, not of itself or of handle 0 (DW-236): without the seam it falls back to the primary screen with no entry.
+        Assert.Contains("ShellMonitor = () => Win32MonitorLookup.MonitorOf(shellHwnd)", source, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -125,15 +136,17 @@ public class CompositionRootStartupOrderTests
         var manager = source.IndexOf("windowManager.Start();", StringComparison.Ordinal);
         var hide = source.IndexOf("windowManager.HideOsk(oskHwnd, 0);", StringComparison.Ordinal);
         var port = source.IndexOf("new WindowOskPort(", StringComparison.Ordinal);
+        var windowless = source.IndexOf("new WindowlessOskPort(loop.Post, log)", StringComparison.Ordinal);
         var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
 
+        Assert.True(windowless > hide && windowless < router, "port bez okna (DW-235) tak samo po schowaniu okna i przed routerem");
         Assert.True(loop >= 0 && manager > loop, "WindowManager po pętli");
         Assert.True(hide > manager, "okno OSK jest chowane przez WindowManagera po jego starcie");
         Assert.True(port > hide && port < router, "port OSK po schowaniu okna, przed routerem");
         Assert.Contains("loop.Post,", source[port..router], StringComparison.Ordinal);
         Assert.Contains("            oskPort,", source[router..], StringComparison.Ordinal);
         Assert.DoesNotContain("LogOskPort", source, StringComparison.Ordinal);
-        Assert.Matches(@"oskPort,\s+foregroundText,\s+inputQueue\)\.Dispose\(\);", source);
+        Assert.Matches(@"oskPort as IDisposable,\s+foregroundText,\s+inputQueue\)\.Dispose\(\);", source);
     }
 
     /// <summary>

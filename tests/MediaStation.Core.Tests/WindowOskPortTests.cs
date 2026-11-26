@@ -999,7 +999,7 @@ public class WindowOskPortTests
     private static OskKey Letter(string letter) =>
         OskPanelModel.Rows.SelectMany(row => row).Single(key => key.Kind == OskKeyKind.Letter && key.Text == letter);
 
-    private static OskPointerEvent Mouse(OskPointerKind kind, int x, OskKey? key) => new(kind, x, 10, key);
+    private static OskPointerEvent Mouse(OskPointerKind kind, int x, OskKey? key) => new(kind, x, 10, key, kind is OskPointerKind.Move or OskPointerKind.Down);
 
     private static Rig ShownRig(long showId = 1)
     {
@@ -2098,10 +2098,10 @@ public class WindowOskPortTests
         rig.RunWindowThread();
         var q = OskPanelModel.Rows[0][0];
 
-        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Move, 10, 10, q));
-        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Move, 12, 10, q));
-        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Down, 12, 10, q));
-        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Up, 12, 10, q));
+        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Move, 10, 10, q, true));
+        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Move, 12, 10, q, true));
+        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Down, 12, 10, q, true));
+        rig.Surface.Raise(new OskPointerEvent(OskPointerKind.Up, 12, 10, q, false));
 
         Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskPointerApplied");
         Assert.Empty(rig.Sink.Typed);

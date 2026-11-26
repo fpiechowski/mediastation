@@ -40,6 +40,7 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     private bool _topSlotOpen;
     private OskKey? _focused;
     private OskKey? _source;
+    private bool _monitorUnavailable;
 
     public OskWindow(ILog log)
     {
@@ -104,21 +105,70 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         // upward from the same bottom edge.
         var panelHeight = Number("OskPanelHeight") + (_topSlotOpen ? Number("OskVariantsRowHeight") : 0);
         Panel.Height = panelHeight;
-        var placement = OskPlacement.Compute(
-            SystemParameters.PrimaryScreenWidth,
-            SystemParameters.PrimaryScreenHeight,
-            Number("OskStageWidth"),
-            Number("OskStageHeight"),
-            Number("OskGutter"),
-            Number("OskSafeY"),
-            Number("OskPanelWidth"),
-            panelHeight);
+
+        // The monitor of the shell and its scale (DW-236), read at every placement because the shell may have moved between two shows; without one the primary screen
+        // and the scale of this window, as before.
+        var monitor = ReadShellMonitor();
+        var placement = monitor is { } onMonitor
+            ? OskPlacement.OnMonitor(
+                onMonitor,
+                Number("OskStageWidth"),
+                Number("OskStageHeight"),
+                Number("OskGutter"),
+                Number("OskSafeY"),
+                Number("OskPanelWidth"),
+                panelHeight)
+            : OskPlacement.Compute(
+                SystemParameters.PrimaryScreenWidth,
+                SystemParameters.PrimaryScreenHeight,
+                Number("OskStageWidth"),
+                Number("OskStageHeight"),
+                Number("OskGutter"),
+                Number("OskSafeY"),
+                Number("OskPanelWidth"),
+                panelHeight);
 
         Left = placement.Left;
         Top = placement.Top;
         Width = placement.Width;
         Height = placement.Height;
-        RoundCorners(placement.Scale);
+        RoundCorners(placement, monitor?.DpiScale ?? VisualTreeHelper.GetDpi(this).DpiScaleX);
+    }
+
+    /// <summary>
+    /// The monitor the panel is placed on and the scale of its pixels, or <c>null</c> for "unknown" (ticket 11.16, DW-236): the seam of the composition root, which asks
+    /// the window of the shell, and of the harness tests, which cannot move a real window to another monitor. A window with no seam takes the primary screen without
+    /// a log entry; a seam that answers <c>null</c> does the same and logs <c>oskMonitorUnavailable</c> once for each change into that state.
+    /// </summary>
+    internal Func<OskMonitor?>? ShellMonitor { get; set; }
+
+    private OskMonitor? ReadShellMonitor()
+    {
+        if (ShellMonitor is not { } read)
+        {
+            return null;
+        }
+
+        OskMonitor? monitor;
+        Exception? failure = null;
+        try
+        {
+            monitor = read();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // AD-4: the seam is the caller's; an exception must not stop a show. The entry below carries it.
+            monitor = null;
+            failure = ex;
+        }
+
+        if (monitor is null && !_monitorUnavailable)
+        {
+            _log.Warn(OskWindowChrome.Src, "oskMonitorUnavailable", error: failure);
+        }
+
+        _monitorUnavailable = monitor is null;
+        return monitor;
     }
 
     /// <inheritdoc />
@@ -195,7 +245,7 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         var inWindow = e.GetPosition(this);
         var onScreen = PointToScreen(inWindow);
         var at = ReadMouse() ?? new ScreenPoint((int)Math.Round(onScreen.X), (int)Math.Round(onScreen.Y));
-        handler(new OskPointerEvent(kind, at.X, at.Y, KeyAt(inWindow)));
+        handler(new OskPointerEvent(kind, at.X, at.Y, KeyAt(inWindow), e.LeftButton == MouseButtonState.Pressed));
     }
 
     /// <summary>The key drawn under <paramref name="inWindow"/> (window coordinates), or <c>null</c> over a gap, the padding or the separator; internal for the harness tests.</summary>
@@ -230,19 +280,19 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     /// <summary>The window is parked beyond the left edge of every screen until the WindowManager hides it, so the one <c>Show()</c> never flashes it.</summary>
     private void ParkOffscreen() => Left = SystemParameters.VirtualScreenLeft - Width - Width;
 
-    private void RoundCorners(double stageScale)
+    /// <summary>
+    /// The rounded region in the pixels of <paramref name="dpiScale"/>, the scale of the monitor the window will stand on (<see cref="Reposition"/>): the window is
+    /// parked off every screen when it is placed, so its own DPI says nothing about it (DW-236). The arithmetic is <see cref="OskPlacement.RegionPx"/>.
+    /// </summary>
+    private void RoundCorners(OskPlacement placement, double dpiScale)
     {
         if (_chrome is null)
         {
             return;
         }
 
-        var dpi = VisualTreeHelper.GetDpi(this);
-        var radius = ((CornerRadius)FindResource("OskPanelRadius")).TopLeft * stageScale * dpi.DpiScaleX;
-        _chrome.RoundCorners(
-            (int)Math.Round(Width * dpi.DpiScaleX),
-            (int)Math.Round(Height * dpi.DpiScaleY),
-            (int)Math.Round(radius));
+        var region = OskPlacement.RegionPx(placement, ((CornerRadius)FindResource("OskPanelRadius")).TopLeft, dpiScale);
+        _chrome.RoundCorners(region.Width, region.Height, region.Radius);
     }
 
     private double Number(string key) => (double)FindResource(key);

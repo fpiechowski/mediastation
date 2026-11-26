@@ -335,19 +335,31 @@ public static class CompositionRoot
         managedWindows.SetShell(shellHwnd);
         log.Info("input", "managedShell", new Dictionary<string, object?> { ["hwnd"] = shellHwnd });
 
-        // The on-screen keyboard window (AD-9, ticket 8.4): created once, here, and alive to the end of App, so its handle is known to the Orchestrator from the
-        // first step (AD-8, DW-226) and never learned late. The window is parked off every screen until the WindowManager hides it after its own start below.
+        // The on-screen keyboard window (AD-9, ticket 8.4): created once, here, and alive to the end of App (unless the guard below fails), so its handle is known to the
+        // Orchestrator from the first step (AD-8, DW-226) and never learned late. The window is parked off every screen until the WindowManager hides it after its own start below.
         var foregroundLookup = new Win32ForegroundLookup(managedWindows);
-        var oskWindow = new OskWindow(log);
-        var oskHwnd = oskWindow.CreateHandle();
-        foregroundLookup.SetOskHwnd(oskHwnd);
-        log.Info(WindowOskPort.Src, "oskWindowCreated", new Dictionary<string, object?> { ["hwnd"] = oskHwnd });
-
+        // A window that cannot be built, get its handle or be shown does not stop the start (DW-235): the shell is already on the screen, and without the loop it would
+        // have no apps and no input. The failure is the `oskWindowCreateFailed` entry, `oskWindow` is `null` and the keyboard port below has no window (AD-9). The window
+        // places itself on the monitor of the shell, which the seam reads from the shell window at every show (DW-236).
+        //
         // The second and last exception from R4 (AD-14, AD-15): WPF draws a window only after its first Show(), so the keyboard gets one at creation, with no
         // activation (ShowActivated=false, WS_EX_NOACTIVATE) and off every screen; from then on only the WindowManager shows and hides it.
+        var (oskWindow, oskHwnd) = OskWindowStartup.Create(
+            () => new OskWindow(log) { ShellMonitor = () => Win32MonitorLookup.MonitorOf(shellHwnd) },
+            created => created.CreateHandle(),
+            created =>
+            {
 #pragma warning disable RS0030
-        oskWindow.Show();
+                created.Show();
 #pragma warning restore RS0030
+            },
+            created => created.Close(),
+            log);
+        if (oskWindow is not null)
+        {
+            foregroundLookup.SetOskHwnd(oskHwnd);
+            log.Info(WindowOskPort.Src, "oskWindowCreated", new Dictionary<string, object?> { ["hwnd"] = oskHwnd });
+        }
 
         // Pętla przed adapterami (DW-60): każdy dostaje `loop.Post`, a kolejka przyjmuje komunikaty od konstruktora,
         // więc adapter nie ma jak zgubić raportu ani wyprzedzić `OrchestratorStarted`. Pętla potrzebuje routera, a router
@@ -404,36 +416,49 @@ public static class CompositionRoot
         windowManager.SetShellHandle(shellHwnd);
         windowManager.Start();
 
-        // The keyboard window starts hidden: the one Show() above left it off-screen, and from here visibility is the WindowManager's.
-        windowManager.HideOsk(oskHwnd, 0);
+        // The keyboard window starts hidden: the one Show() above left it off-screen, and from here visibility is the WindowManager's. Without a window there is
+        // nothing to hide (DW-235).
+        if (oskWindow is not null)
+        {
+            windowManager.HideOsk(oskHwnd, 0);
+        }
 
         // The foreground text route of the keyboard (AD-9, ticket 8.7): it queues on the shared input queue, whose thread makes the foreground check right
         // before every SendInput.
         var foregroundText = new ForegroundTextSink(inputQueue, Win32ForegroundTarget.IsForeground, KeyInjector.TrySendUnicode, KeyInjector.TrySendKey, log);
 
         // The keyboard port: the window, its visibility through the WindowManager, the text sinks (web host and foreground) and the loop for OskCloseRequested.
-        var oskPort = new WindowOskPort(
-            oskWindow,
-            windowManager,
-            hosts.TryGetValue(AppType.Web, out var webHost) && webHost is IWebTextSink webSink ? webSink : new MissingWebTextSink(log),
-            foregroundText,
-            loop.Post,
-            static () => Environment.TickCount64,
-            work => app.Dispatcher.BeginInvoke(work, DispatcherPriority.Normal),
-            log,
+        // Without a window (DW-235) the port closes every show at once, so the `osk` mode is never left open over no panel.
+        IOskPort oskPort;
+        if (oskWindow is null)
+        {
+            oskPort = new WindowlessOskPort(loop.Post, log);
+        }
+        else
+        {
+            oskPort = new WindowOskPort(
+                oskWindow,
+                windowManager,
+                hosts.TryGetValue(AppType.Web, out var webHost) && webHost is IWebTextSink webSink ? webSink : new MissingWebTextSink(log),
+                foregroundText,
+                loop.Post,
+                static () => Environment.TickCount64,
+                work => app.Dispatcher.BeginInvoke(work, DispatcherPriority.Normal),
+                log,
 
-            // The same thresholds InputHub gets from the loaded input.json: the panel measures the hold of the left button with them (AD-8, ticket 8.16).
-            // Named, because both are int: a reordered record must not swap the threshold and the step of the series.
-            new OskHoldSettings(
-                LongPressMs: config.Input.Timing.LongPressMs,
-                RepeatIntervalMs: config.Input.Timing.RepeatIntervalMs,
-                Timer: oskWindow),
+                // The same thresholds InputHub gets from the loaded input.json: the panel measures the hold of the left button with them (AD-8, ticket 8.16).
+                // Named, because both are int: a reordered record must not swap the threshold and the step of the series.
+                new OskHoldSettings(
+                    LongPressMs: config.Input.Timing.LongPressMs,
+                    RepeatIntervalMs: config.Input.Timing.RepeatIntervalMs,
+                    Timer: oskWindow),
 
-            // The owner of the target window as it was at the show (DW-250, ticket 10.9): a handle that names another window later gets no character.
-            windowOwner: Win32ForegroundTarget.OwnerOf,
+                // The owner of the target window as it was at the show (DW-250, ticket 10.9): a handle that names another window later gets no character.
+                windowOwner: Win32ForegroundTarget.OwnerOf,
 
-            // The same GA_ROOT check the sink makes, asked before every character (ticket 11.7, DW-250): a foreign window in front closes the keyboard with targetLost.
-            isForeground: Win32ForegroundTarget.IsForeground);
+                // The same GA_ROOT check the sink makes, asked before every character (ticket 11.7, DW-250): a foreign window in front closes the keyboard with targetLost.
+                isForeground: Win32ForegroundTarget.IsForeground);
+        }
 
         // AudioRouter na własnym wątku MTA (AD-14, AD-15): wycisza drzewo procesów od `rootPid` z komendy.
         var audioRouter = new Win32AudioRouterPort(log, loop.Post, Paths.AudioMuteJournal);
@@ -520,7 +545,7 @@ public static class CompositionRoot
             loop,
             windowManager,
             audioRouter,
-            oskPort,
+            oskPort as IDisposable,
             foregroundText,
             inputQueue).Dispose();
 

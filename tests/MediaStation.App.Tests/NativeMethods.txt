@@ -140,3 +140,6 @@ GetProcessTimes
 QueryFullProcessImageName
 PROCESS_ACCESS_RIGHTS
 PROCESS_NAME_FORMAT
+MonitorFromWindow
+GetMonitorInfo
+GetDpiForWindow

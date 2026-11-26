@@ -33,14 +33,15 @@ public class OskPointerTests
         return controller;
     }
 
-    private static OskStep Move(OskPanelController controller, int x, int y, OskKey? key, long nowMs = 0) =>
-        controller.Pointer(new OskPointerEvent(OskPointerKind.Move, x, y, key), nowMs).Step;
+    /// <summary>A move of the cursor; <paramref name="leftDown"/> is the state of the left button (<see cref="OskPointerEvent.LeftButtonDown"/>), down unless a test says otherwise.</summary>
+    private static OskStep Move(OskPanelController controller, int x, int y, OskKey? key, long nowMs = 0, bool leftDown = true) =>
+        controller.Pointer(new OskPointerEvent(OskPointerKind.Move, x, y, key, leftDown), nowMs).Step;
 
     private static OskStep Down(OskPanelController controller, int x, int y, OskKey? key, long nowMs = 0) =>
-        controller.Pointer(new OskPointerEvent(OskPointerKind.Down, x, y, key), nowMs).Step;
+        controller.Pointer(new OskPointerEvent(OskPointerKind.Down, x, y, key, true), nowMs).Step;
 
     private static OskStep Up(OskPanelController controller, int x, int y, OskKey? key, long nowMs = 0) =>
-        controller.Pointer(new OskPointerEvent(OskPointerKind.Up, x, y, key), nowMs).Step;
+        controller.Pointer(new OskPointerEvent(OskPointerKind.Up, x, y, key, false), nowMs).Step;
 
     /// <summary>A click at <paramref name="x"/>: a press and a release on <paramref name="key"/>; returns what the release did.</summary>
     private static OskStep Click(OskPanelController controller, int x, OskKey? key)
@@ -278,7 +279,7 @@ public class OskPointerTests
     {
         var controller = new OskPanelController(LongPressMs, RepeatIntervalMs);
 
-        var delivery = controller.Pointer(new OskPointerEvent(OskPointerKind.Move, 1, 1, Letter("k")), 0);
+        var delivery = controller.Pointer(new OskPointerEvent(OskPointerKind.Move, 1, 1, Letter("k"), true), 0);
 
         Assert.False(delivery.Applied);
         Assert.Equal(OskDropReasons.Closed, delivery.DropReason);
@@ -286,7 +287,7 @@ public class OskPointerTests
 
         controller.Show(1);
         controller.Hide(1);
-        Assert.False(controller.Pointer(new OskPointerEvent(OskPointerKind.Up, 1, 1, Letter("k")), 0).Applied);
+        Assert.False(controller.Pointer(new OskPointerEvent(OskPointerKind.Up, 1, 1, Letter("k"), false), 0).Applied);
     }
 
     [Fact]
@@ -431,7 +432,7 @@ public class OskPointerTests
 
     private static OskDelivery Tick(OskPanelController controller, long nowMs) => controller.Tick(nowMs);
 
-    private static OskPointerEvent Leave() => new(OskPointerKind.Leave, 0, 0, null);
+    private static OskPointerEvent Leave() => new(OskPointerKind.Leave, 0, 0, null, false);
 
     [Theory]
     [InlineData("a", "ą")]
@@ -475,7 +476,7 @@ public class OskPointerTests
         var key = Letter("a");
 
         Down(controller, 100, 10, key, nowMs: 0);
-        var delivery = controller.Pointer(new OskPointerEvent(OskPointerKind.Up, 100, 10, key), LongPressMs + 30);
+        var delivery = controller.Pointer(new OskPointerEvent(OskPointerKind.Up, 100, 10, key, false), LongPressMs + 30);
 
         Assert.True(delivery.FromHold);
         Assert.True(delivery.Step.FocusChanged);
@@ -644,7 +645,7 @@ public class OskPointerTests
         // Back on "Gotowe" past the threshold: the hold is armed again for a term that already passed, and the release that beats the timer is the long click.
         Move(controller, 100, 10, done, nowMs: LongPressMs + 400);
         Assert.Equal(LongPressMs, controller.HoldDeadlineMs);
-        var up = controller.Pointer(new OskPointerEvent(OskPointerKind.Up, 100, 10, done), LongPressMs + 450);
+        var up = controller.Pointer(new OskPointerEvent(OskPointerKind.Up, 100, 10, done, false), LongPressMs + 450);
 
         Assert.True(up.FromHold);
         Assert.Null(up.Step.Close);
@@ -674,7 +675,7 @@ public class OskPointerTests
         var delete = Special(OskKeyKind.Delete);
 
         Down(controller, 100, 10, delete, nowMs: 0);
-        var up = controller.Pointer(new OskPointerEvent(OskPointerKind.Up, 100, 10, delete), LongPressMs + 30);
+        var up = controller.Pointer(new OskPointerEvent(OskPointerKind.Up, 100, 10, delete, false), LongPressMs + 30);
 
         Assert.True(up.FromHold);
         Assert.True(up.Step.Delete);
@@ -720,6 +721,65 @@ public class OskPointerTests
         Assert.Null(controller.HoldDeadlineMs);
         Assert.Equal(OskStep.Nothing, Tick(controller, LongPressMs + 50).Step);
         Assert.Equal(OskStep.Nothing, Up(controller, 100, 10, delete, nowMs: LongPressMs + 60));
+    }
+
+    // ── Ticket 11.16 (DW-246): a move with the button up ends the press ──────────────────────────────────────────────
+
+    [Fact]
+    public void A_release_over_the_key_after_the_cursor_left_with_the_button_released_is_no_click()
+    {
+        var controller = Shown();
+        var key = Letter("k");
+
+        Down(controller, 100, 10, key, nowMs: 0);
+
+        // The button went up outside the window (no Up and no MouseLeave reached it); the next move over the window says it is up.
+        Assert.Equal(OskStep.Nothing, Move(controller, 100, 10, key, nowMs: 50, leftDown: false));
+        Assert.Null(controller.HoldDeadlineMs);
+        Assert.Equal(OskStep.Nothing, Up(controller, 100, 10, key, nowMs: 60));
+    }
+
+    [Fact]
+    public void A_click_with_a_move_over_the_key_while_the_button_is_down_still_clicks()
+    {
+        var controller = Shown();
+        var key = Letter("k");
+
+        Down(controller, 100, 10, key, nowMs: 0);
+        Move(controller, 102, 10, key, nowMs: 20, leftDown: true);
+        var up = Up(controller, 102, 10, key, nowMs: 40);
+
+        Assert.Equal("k", up.Text);
+    }
+
+    [Fact]
+    public void After_a_long_click_a_move_with_the_button_released_clears_the_state_and_the_next_click_on_another_key_clicks()
+    {
+        var controller = Shown();
+        var first = Special(OskKeyKind.Space);
+        var second = Letter("k");
+
+        Down(controller, 50, 10, first, nowMs: 0);
+        Tick(controller, LongPressMs);
+        Move(controller, 80, 10, second, nowMs: LongPressMs + 20, leftDown: false);
+        Down(controller, 80, 10, second, nowMs: LongPressMs + 40);
+        var up = Up(controller, 80, 10, second, nowMs: LongPressMs + 60);
+
+        Assert.Equal("k", up.Text);
+    }
+
+    [Fact]
+    public void A_move_with_the_button_released_and_nothing_pressed_changes_nothing_else()
+    {
+        var controller = Shown();
+        var key = Letter("w");
+
+        Move(controller, 10, 10, key);
+        var step = Move(controller, 30, 10, key, leftDown: false);
+
+        // The focus still follows the cursor on a plain move, as before.
+        Assert.True(step.FocusChanged);
+        Assert.Equal(key, controller.Focus);
     }
 
     [Fact]

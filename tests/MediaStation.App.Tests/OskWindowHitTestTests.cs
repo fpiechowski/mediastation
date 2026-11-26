@@ -177,6 +177,29 @@ public class OskWindowHitTestTests
             Assert.Equal((int)Math.Round(derived.Y), moved.Y);
         });
     }
+    /// <summary>
+    /// Ticket 11.16 (DW-246): the window hands the panel the state of the left button of the mouse device with every move. The harness cannot press the button, so
+    /// this pins the half it can: with the button up the move says so, and a constant <c>true</c> in the window would show here.
+    /// </summary>
+    [Fact]
+    public void A_move_of_the_real_window_reports_the_left_button_as_up_when_it_is_up()
+    {
+        WithWindow(window =>
+        {
+            var seen = new List<OskPointerEvent>();
+            window.Pointer += seen.Add;
+
+            window.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+            {
+                RoutedEvent = UIElement.PreviewMouseMoveEvent,
+            });
+
+            var moved = Assert.Single(seen);
+            Assert.Equal(OskPointerKind.Move, moved.Kind);
+            Assert.Equal(System.Windows.Input.Mouse.PrimaryDevice.LeftButton == System.Windows.Input.MouseButtonState.Pressed, moved.LeftButtonDown);
+        });
+    }
+
     [Fact]
     public void A_key_of_the_hidden_layer_is_not_drawn_and_the_symbols_layer_is_hit_after_it_is_presented()
     {

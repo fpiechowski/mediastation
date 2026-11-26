@@ -583,8 +583,10 @@ public partial class OskWindowSourceTests
         var executor = File.ReadAllText(AppFile("Platform", "Window", "OskWindowExecutor.cs"));
         var api = File.ReadAllText(AppFile("Platform", "Window", "Win32WindowApi.cs"));
 
-        Assert.Single(Regex.Matches(root, @"oskWindow\.Show\(\)"));
-        Assert.Contains("#pragma warning disable RS0030\n        oskWindow.Show();".Replace("\n", Environment.NewLine), root, StringComparison.Ordinal);
+        // The one Show() of the keyboard window is inside the guard of the start (ticket 11.16, DW-235), in the lambda of the `show` stage, between the pragmas.
+        Assert.Single(Regex.Matches(root, @"created\.Show\(\)"));
+        Assert.DoesNotContain("oskWindow.Show", root, StringComparison.Ordinal);
+        Assert.Contains("#pragma warning disable RS0030\n                created.Show();\n#pragma warning restore RS0030".Replace("\n", Environment.NewLine), root, StringComparison.Ordinal);
         Assert.Contains("windowManager.HideOsk(oskHwnd, 0);", root, StringComparison.Ordinal);
         Assert.Contains("_api.ShowOskWindow(hwnd)", executor, StringComparison.Ordinal);
         Assert.Contains("WindowShow.HideOsk", executor, StringComparison.Ordinal);
