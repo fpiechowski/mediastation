@@ -222,6 +222,8 @@ Status: built. Dev 11.16, 2026-11-26 (auto), ran on UM760 (MEDIASTATION, F7BSI, 
 
 ## E2E checks
 
+### Attempt 1
+
 Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), jeden ekran 3840×2160 przy 200%. HEAD `c157eeb6a8fca5ba733a34a9a78986ab5a090f4e`. Czas: 2026-11-26, około 20:00–20:16 (czas lokalny skryptu). Publish: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, exit 0.
 
 Hash `%LOCALAPPDATA%\MediaStation\config\` (`Get-FolderHash`) przed i po każdym biegu na żywo: `AD105C3C400168A24B3DBA634A2F0F8B352280087C06943C49DA235B7B7C7EF0`, bez zmiany (3 biegi).
@@ -259,6 +261,32 @@ Kroki dotyczące okna OSK tego ticketu (start z `oskWindowCreated`, `open-m1-rec
 E2E verdict: pass
 
 Wyłączenie kroku 7 (2026-11-26 (auto), Ticket lead): krok 7 `preview-control` skryptu `tools/check-osk-netflix.ps1` jest znanym czerwonym krokiem (DW-276, otwarte, owner epic-deploy-resilience). Ten sam wynik w trzech biegach, w tym na bazie `eab8af6` bez zmian tego ticketu. Wszystkie pozostałe kroki są zielone, więc exit 1 skryptu przy tym jedynym problemie nie jest regresją 11.16. Dowód: tabela wyżej.
+
+### Attempt 2
+
+Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), jeden ekran 3840×2160 przy 200%. HEAD `69553b3b8dffa01273c0e63dc112429a93200b99` (po przeglądzie niezależnym: `OskWindow.RaisePointer`, `oskWindowDiscardFailed`). Czas: 2026-11-26, 20:28–20:33 (czas lokalny skryptu). Publish: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, exit 0; wpis `start` ma `data.version` `1.0.0+69553b3...`.
+
+Hash `%LOCALAPPDATA%\MediaStation\config\` (`Get-FolderHash`) przed i po biegu: `AD105C3C400168A24B3DBA634A2F0F8B352280087C06943C49DA235B7B7C7EF0`, bez zmiany.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Przebieg `check-osk-netflix.ps1` na HEAD | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | exit 1, jeden problem: krok 7 `preview-control` (wyłączony, DW-276, niżej) | `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261126-202856` |
+| `open-m1-rect` równy 224, 1388, 3392×664 (±1 px) | `measurements.jsonl` | pass | `left 224, top 1388, width 3392, height 664` |
+| Kroki 2 (M1, M2), 4 (klik `p`, usuń, klik poza oknem), 4.6 (rogi), 4.7 (przytrzymanie), kroki wyników (`results-done`, `results-back`: cztery rogi `reached True, on the keyboard True, page moves 0`) | w biegu | pass | jedyny `PROBLEM` skryptu to krok 7 |
+| Wpisy logu aplikacji tego biegu | `mediastation-2026-11-26.jsonl` od wpisu `start` z `69553b3` (20:29:00Z) | pass | `oskWindowCreated` ×1 (hwnd 8193470); `oskWindowCreateFailed`, `oskWindowRegionFailed`, `oskMonitorUnavailable`, `oskShowFailed`, `oskWindowActivated`, `oskWindowDiscardFailed` ×0; skrypt: `warn and error entries of the run: appIconMissing x1` |
+| Krok 7: `preview-control` | w biegu | **fail, wyłączony (DW-276)** | `preview-control-wake` `cardHovered false`; krok 0,83 s `cardHovered true`; od 1,65 s `previewOpen true`, `cardHovered false`; `PROBLEM: preview-control: the card under the cursor has no hover after the trusted moves`. Ta sama porażka na bazie `eab8af6` (próba 1) |
+| Po biegu: brak `MediaStation.exe` z biegu, `GetClipCursor` | `Get-Process MediaStation`, `GetClipCursor` | pass | brak procesów `MediaStation`; clip 0,0,1920,1080 (cały ekran w widoku procesu) |
+| Po biegu: żaden klawisz nie wisi | — | not-applicable | osobnej sondy nie ma; zwolnienie po długim kliku sprawdza krok 4.7 (zielony) |
+| Poprawka przeglądu (klik z drganiem w chwili zwolnienia) widoczna na żywo | — | not-applicable | **Nie da się zobaczyć na żywo.** Kroki 4, 4.6 i 4.7 klikają bez ruchu między `LEFTDOWN` a `LEFTUP` (DW-337), więc nie wchodzą w gałąź `RaisePointer` z odroczonym ruchem. Zielone kroki dowodzą tylko braku regresji zwykłego kliku po poprawce. Gałąź sprawdzają testy `OskWindowHitTestTests`. Zmiana skryptu jest poza etapem |
+| Porażka utworzenia okna OSK (też `oskWindowDiscardFailed`) | — | not-applicable | brak wstrzykiwania błędu do produktu (decyzja planu); testy `OskWindowStartupTests`, `WindowlessOskPortTests` |
+| `CreateRoundRectRgn`/`SetWindowRgn` = 0 | — | not-applicable | testy `OskWindowRegionTests` |
+| Drugi ekran i mieszane DPI | — | not-applicable | jeden ekran na UM760; testy na fake'ach i `OskWindowPlacementTests`; zbiorczy odbiór UM760 z telewizorem |
+| Zwolnienie po wyjściu bez `MouseLeave` | — | not-applicable | testy kontrolera `OskPointerTests` |
+| `web` w `Unavailable` | — | not-applicable | nieosiągalne w produkcie; test `OrchestratorTextFocusTests` |
+
+Wyłączenie kroku 7 zachowane (DW-276, czerwony na bazie `eab8af6`, przyjęte przez Ticket lead 2026-11-26 (auto)). Inny czerwony krok: brak.
+
+E2E verdict: pass
 
 ## Independent review
 
