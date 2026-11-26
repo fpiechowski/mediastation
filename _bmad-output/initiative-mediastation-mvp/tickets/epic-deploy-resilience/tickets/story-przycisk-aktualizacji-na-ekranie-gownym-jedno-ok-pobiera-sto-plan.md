@@ -213,3 +213,28 @@ Kontrola `tools/check-update.ps1` (zmiany; kroki 0–3, R, S, D, G i Z bez zmian
 - **Ryzyka resztkowe:** przebieg A kontroli nie był jeszcze uruchomiony na żywo (self-test sprawdza ocenę, nie aplikację): klawisze przez `keybd_event` i okno shella na pierwszym planie, ścieżka handoffu z `Start-Process --supervise` i wymóg żądania User-Agent N+1 wyjdą dopiero w E2E. Przy odrzuconym `ApplyUpdate` zostaje rozpakowany katalog wersji, a Home mówi o pobieraniu (DW-332).
 - **Do zbiorczego odbioru UM760 (Open):** pilot fizyczny (dongle) z przyciskiem: Góra z zakładek, OK, wygląd fokusu z kanapy; prawdziwy GitHub Release `v<semver>` (Done when 7), czyli pełna droga na prawdziwym wydaniu; wygląd przycisku i linii statusu na ekranie TV (jedna linia, 48 px, bez nachodzenia na zakładki).
 - **Decyzje (auto), 2026-11-26:** element przycisku to `<span>`; linia statusu jest dzieckiem `<header>` z `position: absolute`; `sendFocusIntent` w `bridge.ts` zamiast rozgałęzienia w `App.tsx`; polski tekst błędu w skrypcie kontroli składany z `[regex]::Unescape` (5.1 czyta plik ASCII); DW-332 dla komunikatu po odrzuconym apply.
+
+## E2E checks
+
+- Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: `dff8f8d38b757e19b9a540ccbb79dfad4183baf8`. Czas: 2026-11-26, 15:40–15:45. Przed startem: brak procesów `MediaStation*`, brak zadań `MediaStation-*`, brak `%LOCALAPPDATA%\Programs\MediaStation`.
+- Dowody: `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\update-evidence-20261126154014` (przebieg pełny) i `...\update-evidence-20261126154230` (przebieg `-GitHub`). Folder zawiera `A-offer.png`, `A-focused.png`, `A-after.png`, `B-failed.png`, `C-no-button.png`, `run-{A,B,C,R,D}.jsonl`, `steps.jsonl`, `requests.jsonl`. Dowody są poza repozytorium (nieśledzone).
+
+| Scenariusz | Polecenie / akcja | Wynik | Dowód |
+|---|---|---|---|
+| Kroki 0–3: paczki, instalacja z `-DataRoot`, serwer kontroli | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-update.ps1` | pass (exit 0) | `steps.jsonl`; wersje `0.0.0-check.20261126154014` → `0.0.1-check.20261126154014` |
+| A: jedno OK pod supervisorem (Góra, Góra, Enter przez `keybd_event` do shella na pierwszym planie) | ten sam przebieg | pass | supervisor 11000 → S' 19740, dziecko N+1 17916; `run-A.jsonl`; `A-offer.png`, `A-focused.png`, `A-after.png` |
+| A: oferta bez fokusu na przycisku | sonda widoku, `A-offer.png` obejrzany | pass | Przycisk „Zaktualizuj” z ikoną pobierania w nagłówku, linia „Nowa wersja 0.0.1-check.20261126154014”, fokus (biała ramka) na kafelku „Update check”, przycisk bez fokusu |
+| A: handoff | log dziecka N i supervisora | pass | `updateState` (InstallUpdate), `UpdateStaged`, `applyUpdate`, `stop exitCode 15`, `superviseHandoff`; dziecko N+1 ma `start` z `version` `0.0.1-check.20261126154014`; zadanie kontroli wskazuje `...\install\0.0.1-check.20261126154014\MediaStation.exe` po handoffie |
+| A: ekran po aktualizacji | `A-after.png` obejrzany | pass | Home bez przycisku i bez linii statusu, fokus na kafelku |
+| B: zła suma, ponowienie | OK, OK | pass | `updateChecksumMismatch`, `phase: failed`, brak `<root>\<N+1>\` i `.partial-*`, drugi OK daje ponowne `downloading` i `failed`, N żyje; `B-failed.png`: ikona `error` (biały przycisk), tekst „Nie udało się pobrać aktualizacji. Wciśnij OK, żeby spróbować jeszcze raz.” |
+| C: ta sama wersja | sonda widoku | pass | `available: false`, brak przycisku i linii; `C-no-button.png` |
+| R: wersja odrzucona; D: brak sieci | przebiegi R i D | pass | brak oferty i przycisku; `run-R.jsonl`, `run-D.jsonl` |
+| S: żądania serwera | asercja `requests.jsonl` | pass | własny User-Agent, brak `Authorization`, żądanie User-Agent N+1 obecne, bramka żądań ≥ 8 spełniona |
+| Z: sprzątanie | asercje kroku Z | pass | brak zadań `MediaStation-Check-*`, brak procesów `MediaStation.exe`, brak `%LOCALAPPDATA%\Programs\MediaStation`, hash `config/` bez zmian; potwierdzone ręcznie po przebiegu |
+| G: publiczne API | `pwsh -NoProfile -File tools/check-update.ps1 -GitHub` (tylko `GET` `releases/latest`) | pass (exit 0) | `REMARK: run G (the public API of fpiechowski/mediastation): updateCheckNoRelease null`, czyli repozytorium nie ma jeszcze wydania |
+
+- Ryzyka z dev: klawisze przez `keybd_event`, handoff z `--supervise`, żądanie User-Agent N+1 i bramka żądań ≥ 8 wyszły na żywo i przeszły.
+- Nie wystąpiło na żywo: exe bez `install.json` (uruchomiłoby się na danych użytkownika, AD-17); prawdziwy GitHub Release `v<semver>` (zbiorczy odbiór UM760); odrzucone `ApplyUpdate` przy działającym supervisorze (DW-332); rollback po nieudanym starcie N+1 (DW-331); pilot fizyczny.
+- Nic nie zmieniono w kodzie produktu, testach ani skryptach.
+
+E2E verdict: pass
