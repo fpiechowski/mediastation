@@ -3,7 +3,7 @@ title: 'Release workflow w GitHub Actions: tag v<semver> daje GitHub Release z z
 type: 'feature'
 ticket: '10'
 created: '2026-11-26'
-status: 'built'
+status: done
 baseline_revision: '0758d5404ca4390085942fd4180f0293c83f96e6'
 route: 'full'
 route_source: 'pinned'
