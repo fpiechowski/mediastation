@@ -232,3 +232,23 @@ Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: 617ecdfe9e62972865
 - Gałąź „hotfix na żywo” (Code Map, „Przebieg”) nie zaszła: nie ma dowodu `pageHello` po Restart.
 
 E2E verdict: fail
+
+### Attempt 2
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: 1f0da6892d67670f48141f68e3f3ed1f35829d29. Data: 2026-11-26, bieg 01:10:51–01:11:31 UTC. Próba 2 (po dev #2).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Żywy bieg: pakiet, instalacja do `<tmp>`, hotfix `runtime.js` i manifestu w `page\`, Restart z AppMenu (długie OK na kafelku, OK na „Uruchom ponownie”), `pageHello` ze znacznikiem | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-hotfix-driver.ps1` | pass (exit 0, `VERDICT PASS`) | `%LOCALAPPDATA%\MediaStation\logs\hotfix-driver-evidence-20261126011050\` (`steps.jsonl` kroki 0–8 pass, `check-data-logs\mediastation-2026-11-26.jsonl`, `fetch-holds.jsonl`, `page-before-hotfix\`) |
+| Log: nowy `pageHello` ze znacznikiem | wpis w `check-data-logs` | pass | `pageHello driverVersion 0.0.0` (01:11:19.100) przed hotfixem; `pageHello driverVersion 0.0.0-hotfix.20261126011119+runtime.20261126011119` (01:11:24.601) po Restarcie; `cdpConnected driverVersion 0.0.0-hotfix.20261126011119` |
+| Restart bez reinstalacji i bez restartu supervisora | log i fakty kroku 7 | pass | `appStateChanged background>stopping cause RestartApp` (01:11:23.894), `stopping>starting`, jeden `appLaunch`; katalog wersji `0.0.0-check.20261126011050` ten sam; hash exe `C3CC9DE3…AE08` ten sam; supervisor pid 19348 i dziecko pid 19712 żywe; dokładnie dwa wpisy `start` (supervisor, dziecko), zero nowych po Restarcie |
+| Ryzyko (1): `pageHello` ze strony błędu po Restarcie (init script działa na `chrome-error://`) | wpis po Restarcie | pass, zaszło na żywo | po Restarcie jedyny `pageNavigateFailed` `net::ERR_NAME_NOT_RESOLVED` (stand-in nieosiągalny, AD-13 „Bez wyścigu”), a mimo to `pageHello` ze znacznikiem 77 ms po `cdpConnected` |
+| Izolacja: hash `config\` użytkownika bez zmian, brak `Programs\MediaStation` stworzonego przez kontrolę, `Get-TrustSnapshot` | kroki 0 i 8 | pass | `configHash AD105C3C…7EF0`, `programsFolderExisted false`; `8 trust` bez problemów |
+| Sprzątanie: brak zadań `MediaStation-Check-*`, procesów `MediaStation.exe` i katalogów `ms-check-hotfix*` po biegu | krok 8 + ręczne sprawdzenie po biegu (`schtasks`, `tasklist`, `Temp`) | pass | 0 zadań, 0 procesów, 0 katalogów |
+| Pole logu z kodu a żywy log (ryzyko 2): `appStateChanged` z `cause RestartApp`, `appLaunch.pid` | `check-data-logs` | pass | pola zgodne z oceną; kontrola nie wymagała korekty |
+| Gałąź: ponowna próba Restartu po `intentIgnored` | — | not-applicable | nie zaszła na żywo: pierwszy Restart przyjęty (jedno `stopping RestartApp`) |
+| Fizyczny pilot (keybd_event z InputHub) i prawdziwy Netflix po hotfixie | — | not-applicable | best-effort, do zbiorczego odbioru na UM760 |
+
+Uwaga: pierwszy start kontroli adoptował przeglądarkę kontroli (`cdpConnected adopted: true`, stary driver `0.0.0`); gałąź pełnego startu po Restarcie biegła bez adopcji, jak w planie.
+
+E2E verdict: pass
