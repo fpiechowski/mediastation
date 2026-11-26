@@ -144,8 +144,10 @@ function Get-UpdateRunProblems {
         elseif ([string]$available[0].data.version -cne $Next) { $problems.Add("updateAvailable version '$($available[0].data.version)', expected '$Next'") }
         elseif ([string]$available[0].data.current -cne $Current) { $problems.Add("updateAvailable current '$($available[0].data.current)', expected '$Current'") }
         $last = if ($Kind -ceq 'A') { "true|$Next|applying" } else { "true|$Next|failed" }
-        $expected = @($none, $offer, $downloading, $last)
-        if (($phases -join ' > ') -cne ($expected -join ' > ')) { $problems.Add("snapshot phases [$($phases -join ' > ')], expected [$($expected -join ' > ')]") }
+        # The snapshot before the offer is optional: a fast stand-in answers before the first snapshot is published (E2E 2), and the Updater is correct then.
+        $expected = @($offer, $downloading, $last)
+        $seen = if ($phases.Count -gt 0 -and $phases[0] -ceq $none) { @($phases | Select-Object -Skip 1) } else { $phases }
+        if (($seen -join ' > ') -cne ($expected -join ' > ')) { $problems.Add("snapshot phases [$($phases -join ' > ')], expected [$none >] $($expected -join ' > ')") }
         $causes = @($states | ForEach-Object { [string]$_.data.cause })
         $expectedCauses = if ($Kind -ceq 'A') { @('UpdateAvailable', 'InstallUpdate', 'UpdateStaged') } else { @('UpdateAvailable', 'InstallUpdate', 'CommandFailed') }
         if (($causes -join ',') -cne ($expectedCauses -join ',')) { $problems.Add("updateState causes [$($causes -join ',')], expected [$($expectedCauses -join ',')]") }
@@ -270,6 +272,17 @@ function Get-UpdateJson {
     return ([ordered]@{ tag_name = "v$Version"; draft = $false; prerelease = $false; assets = $assets } | ConvertTo-Json -Compress -Depth 5)
 }
 
+function Get-RunEntriesIfLogged {
+    # For the waits of a live run. The data root of the check is new, so its log folder is empty or absent for the first
+    # moments of a run, and Get-RunEntries throws then (no mediastation-*.jsonl). No log yet, or a log file that the app
+    # still holds open for writing, means no entries yet: the wait goes on until its own deadline.
+    param([string]$LogsDir, [int]$ProcessId, [string]$Msg = '')
+    if (-not (Test-Path -LiteralPath $LogsDir -PathType Container)) { return @() }
+    if (@(Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl').Count -eq 0) { return @() }
+    try { return @(Get-RunEntries -LogsDir $LogsDir -ProcessId $ProcessId -ThroughOtherStarts -Msg $Msg) }
+    catch [System.IO.IOException] { return @() }
+}
+
 # --- Self-test ---
 
 function Invoke-SelfTest {
@@ -306,6 +319,10 @@ function Invoke-SelfTest {
 
     Assert-One 'A without updateAvailable' (Score (Without $lines.A 'updateAvailable') 'A' | Where-Object { $_ -clike '*updateAvailable*' }) 'no updateAvailable'
     Assert-One 'A with a wrong offered version' (Score (Mutate $lines.A '"msg":"updateAvailable","data":{"version":"0.0.1-selftest"' '"msg":"updateAvailable","data":{"version":"0.0.2-selftest"') 'A') "updateAvailable version '0.0.2-selftest'"
+    foreach ($kind in @('A', 'B')) {
+        $noLead = Score (Without $lines[$kind] '"update":{"available":false') $kind
+        Assert-Case "$kind without the snapshot before the offer" ($noLead.Count -eq 0) ($noLead -join ' | ')
+    }
     Assert-One 'A without the downloading snapshot' (Score (Without $lines.A '"phase":"downloading"') 'A' | Where-Object { $_ -clike 'snapshot phases*' }) 'snapshot phases'
     Assert-One 'A without updateStaged' (Score (Without $lines.A 'updateStaged') 'A') 'updateStaged entries, expected 1'
     Assert-One 'A with the override missing' (Score (Without $lines.A 'updateApiOverride') 'A') 'updateApiOverride entries'
@@ -373,6 +390,19 @@ function Invoke-SelfTest {
     # The JSON of the stand-in.
     $json = Get-UpdateJson -Version $next -Origin 'http://localhost:5001' | ConvertFrom-Json
     Assert-Case 'stand-in json: tag, flags and two assets' ($json.tag_name -ceq "v$next" -and $json.draft -eq $false -and $json.prerelease -eq $false -and $json.assets.Count -eq 2 -and $json.assets[1].browser_download_url -ceq "http://localhost:5001/download/MediaStation-$next-win-x64.zip.sha256")
+
+    # The waits of a live run: no log yet is no entries, not an abort (E2E 1: the log folder of the check is new and empty).
+    $logWork = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Temp\ms-check-update-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $noFolder = Join-Path $logWork 'logs'
+        Assert-Case 'wait: a log folder that is absent' (@(Get-RunEntriesIfLogged -LogsDir $noFolder -ProcessId 7000).Count -eq 0)
+        [void](New-Item -ItemType Directory -Path $noFolder -Force)
+        Assert-Case 'wait: a log folder with no log file' (@(Get-RunEntriesIfLogged -LogsDir $noFolder -ProcessId 7000).Count -eq 0)
+        Copy-Item -LiteralPath $fixture -Destination (Join-Path $noFolder 'mediastation-2026-11-26.jsonl')
+        Assert-Case 'wait: a log file of another pid' (@(Get-RunEntriesIfLogged -LogsDir $noFolder -ProcessId 1).Count -eq 0)
+        Assert-Case 'wait: a log file with the run' (@(Get-RunEntriesIfLogged -LogsDir $noFolder -ProcessId 7000 -Msg 'updateAvailable').Count -eq 1)
+    }
+    finally { if (Test-Path -LiteralPath $logWork) { Remove-Item -LiteralPath $logWork -Recurse -Force -ErrorAction SilentlyContinue } }
 
     # The user's log must hold no start entry of the check's processes.
     $userLines = @('{"ts":"2026-11-26T12:00:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"1.0.0","pid":100,"args":[]}}')
@@ -586,7 +616,7 @@ function Invoke-Run {
     Note "run ${Name}: pid $($process.Id), CDP port $cdpPort"
     $result = [ordered]@{ Pid = $process.Id; Closed = $false; Mark = $mark; CdpPort = $cdpPort }
     try {
-        if (-not (Wait-For -Seconds 60 -What "snapshotPublished of run $Name" -Condition { @(Get-RunEntries -ProcessId $process.Id -ThroughOtherStarts -Msg 'snapshotPublished').Count -ge 1 })) { throw "no snapshotPublished within 60 s (run $Name)" }
+        if (-not (Wait-For -Seconds 60 -What "snapshotPublished of run $Name" -Condition { @(Get-RunEntriesIfLogged -LogsDir $checkLogsDir -ProcessId $process.Id -Msg 'snapshotPublished').Count -ge 1 })) { throw "no snapshotPublished within 60 s (run $Name)" }
         & $Drive $process $cdpPort
     }
     finally {
@@ -599,7 +629,7 @@ function Invoke-Run {
 
 function Wait-Entry {
     param([int]$ProcessId, [string]$Msg, [double]$Seconds = 30, [scriptblock]$Where = { $true })
-    return (Wait-For -Seconds $Seconds -What "$Msg of pid $ProcessId" -Condition { @(Get-RunEntries -ProcessId $ProcessId -ThroughOtherStarts -Msg $Msg | Where-Object -FilterScript $Where).Count -ge 1 })
+    return (Wait-For -Seconds $Seconds -What "$Msg of pid $ProcessId" -Condition { @(Get-RunEntriesIfLogged -LogsDir $checkLogsDir -ProcessId $ProcessId -Msg $Msg | Where-Object -FilterScript $Where).Count -ge 1 })
 }
 
 # --- Preflight (before anything is built) ---
@@ -686,7 +716,7 @@ try {
         if (-not (Wait-For -Seconds 20 -What 'the shell page as a CDP target' -Condition { $null -ne (Get-ShellPage -CdpPort $cdpPort) })) { throw 'the shell page is not a CDP target within 20 s' }
         Send-InstallUpdate -CdpPort $cdpPort
         if (-not (Wait-Entry -ProcessId $process.Id -Msg 'updateStaged' -Seconds 120)) { throw 'no updateStaged within 120 s' }
-        [void](Wait-For -Seconds 15 -Condition { @(Get-UpdatePhaseSequence (Get-RunEntries -ProcessId $process.Id -ThroughOtherStarts)) -contains "true|$next|applying" })
+        [void](Wait-For -Seconds 15 -Condition { @(Get-UpdatePhaseSequence (Get-RunEntriesIfLogged -LogsDir $checkLogsDir -ProcessId $process.Id)) -contains "true|$next|applying" })
     }
     $entries = @(Get-RunEntries -ProcessId $run.Pid -ThroughOtherStarts)
     foreach ($problem in (Get-UpdateRunProblems -Entries $entries -Kind 'A' -Current $current -Next $next -Api $api -NotBefore $notBefore)) { $found.Add($problem) }
@@ -705,7 +735,7 @@ try {
         if (-not (Wait-For -Seconds 20 -What 'the shell page as a CDP target' -Condition { $null -ne (Get-ShellPage -CdpPort $cdpPort) })) { throw 'the shell page is not a CDP target within 20 s' }
         Send-InstallUpdate -CdpPort $cdpPort
         if (-not (Wait-Entry -ProcessId $process.Id -Msg 'updateChecksumMismatch' -Seconds 120)) { throw 'no updateChecksumMismatch within 120 s' }
-        [void](Wait-For -Seconds 15 -Condition { @(Get-UpdatePhaseSequence (Get-RunEntries -ProcessId $process.Id -ThroughOtherStarts)) -contains "true|$next|failed" })
+        [void](Wait-For -Seconds 15 -Condition { @(Get-UpdatePhaseSequence (Get-RunEntriesIfLogged -LogsDir $checkLogsDir -ProcessId $process.Id)) -contains "true|$next|failed" })
     }
     [System.IO.File]::WriteAllText((Join-Path $filesDir $shaName), $shaGood, $utf8)
     $entries = @(Get-RunEntries -ProcessId $run.Pid -ThroughOtherStarts)
@@ -781,7 +811,7 @@ try {
         $run = Invoke-Run -Name 'G' -Api '' -Drive {
             param($process, $cdpPort)
             [void](Wait-For -Seconds 60 -What 'an outcome of the check of the public API' -Condition {
-                    @(Get-RunEntries -ProcessId $process.Id -ThroughOtherStarts | Where-Object { @('updateCheckNoRelease', 'updateCheckNoUpdate', 'updateAvailable', 'updateCheckFailed') -ccontains [string]$_.msg }).Count -ge 1
+                    @(Get-RunEntriesIfLogged -LogsDir $checkLogsDir -ProcessId $process.Id | Where-Object { @('updateCheckNoRelease', 'updateCheckNoUpdate', 'updateAvailable', 'updateCheckFailed') -ccontains [string]$_.msg }).Count -ge 1
                 })
             Start-Sleep -Seconds 2
         }

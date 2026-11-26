@@ -283,6 +283,15 @@ Dev 11.13, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26. Zro
 - **Ryzyka resztkowe:** kontrola na żywo nie była uruchomiona, więc kształt wpisów logu w prawdziwym exe sprawdzą dopiero E2E (test pętli i fixture opisują go tak samo); `applying` nie ma wyjścia do wpisu 11.14; paczka nie ma podpisu (DW-329); oferta wisi do restartu po wycofaniu release'u (DW-330).
 - **Decyzje (auto) 2026-11-26:** pobranie assetu z `Accept: application/octet-stream` (adres `browser_download_url` to zwykłe pobranie, nie API); `cause` w `updateDownloadFailed` dla `releaseChanged`; sprzątanie `.partial-*` i `.stale-*` na początku pobrania; `UpdateEndpoint` zapisuje origin tak, jak `Uri` (`:80` znika), a port > 65535 wyłącza Updater.
 
+### Dev 11.13 #2 (2026-11-26, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series)
+
+- **Przyczyna porażki E2E 1:** `Get-RunEntries` rzuca `no mediastation-*.jsonl`, gdy katalog logów kontroli jest jeszcze pusty (data root kontroli jest nowy), a `Wait-For` nie łapie wyjątku z warunku. Przypuszczenie z E2E 1 się potwierdziło. Kod produktu bez zmian.
+- **Poprawka (tylko `tools/check-update.ps1`):** nowa funkcja `Get-RunEntriesIfLogged` (brak katalogu, brak pliku `mediastation-*.jsonl` albo plik zajęty do zapisu = brak wpisów, czekanie trwa do własnego terminu) w każdym warunku `Wait-For` na wpisy logu: `Invoke-Run`, `Wait-Entry`, oba czekania na fazę `applying`/`failed` i czekanie przebiegu G.
+- **Drugi błąd kontroli, ujawniony dopiero przez pierwszy przebieg na żywo:** ocena oczekiwała pierwszego snapshotu `false||idle` przed ofertą. Szybki stand-in odpowiada przed pierwszą publikacją snapshotu (`rev 2` już z `available: true`; log `run-A.jsonl`), więc to wyścig kontroli, nie błąd Updatera. Snapshot przed ofertą jest teraz opcjonalny w przebiegach A i B; kolejność `idle → downloading → applying|failed` i przyczyny `updateState` nadal są sprawdzane.
+- **Regresja:** `-SelfTest` ma 6 nowych przypadków (4 dla `Get-RunEntriesIfLogged`: brak katalogu, pusty katalog, plik innego pid, plik z przebiegiem; 2 dla A i B bez wiodącego snapshotu); razem 51 przypadków w PS 5.1 i pwsh 7. Sam kod `Get-RunEntries` bez zmian.
+- **Przebiegi na żywo (UM760, po poprawce):** `powershell ... tools/check-update.ps1` — `VERDICT PASS` (kroki 1–3, A, B, C, R, S, D, Z); `pwsh ... tools/check-update.ps1 -GitHub` — `VERDICT PASS` z przebiegiem G (`REMARK`: `updateCheckNoRelease`). Dowody: `%LOCALAPPDATA%\MediaStation\logs\update-evidence-20261126061952` i `...062118`. To nie jest werdykt E2E: robi go osobna sesja E2E #2.
+- **Merge checks:** `check-checks-module.ps1` i `check-run-entries.ps1` w PS 5.1 i pwsh 7: exit 0. `src/` bez zmian, więc bez `dotnet test` i `web/`. `git status`: tylko `tools/check-update.ps1` i ten plan.
+
 ## E2E checks
 
 - Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26, ok. 07:14-07:17 (czas lokalny).
