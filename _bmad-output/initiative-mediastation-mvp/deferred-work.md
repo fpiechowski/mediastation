@@ -2138,8 +2138,9 @@ source_spec: `epic-netflix-stabilization/epic-netflix-stabilization-retrospectiv
 severity: low
 reason: 12.1 dodało `actionResult`, a 12.9 cel `panel`; każdy nowy cel wymaga wydania Core, więc hotfix drivera bez reinstalacji (Done when 3 epic-deploy-resilience) nie może dodać celu.
 Update 2026-11-11 (auto), Architecture: zasada listy celów w AD-13 („Hotfix drivera”) i AD-6: zamknięta lista zostaje w Core, a hotfix nie zmienia kontraktów (AD-16); nowy rodzaj celu idzie w hotfixie jako `other`, a własną wartość `PageActionTarget` dostaje z wydaniem. Odrzucone: host, który przyjmuje nieznaną wartość. Kod nie potrzebuje zmiany; wpis może zamknąć jego właściciel.
+Update 2026-11-26 (auto), budowa 11.9, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zbudowane [ticket 11.9]. Strażnik `Page_bundle_action_targets_match_the_core_list` (`BrowserHostTests.ActionResult.cs`) porównuje listę `ACTION_TARGETS` z `web/page/runtime/action-targets.ts` (typecheck pilnuje zgodności z typem generowanym) z enumem `PageActionTarget` w Core, w kolejności enumu. Cel spoza listy: `ReadActionResult` daje `reason: unknownTarget` tylko dla obiektu z jednym polem `target` typu string (zły kształt zostaje `payload`), a `RejectPageMessage` dopisuje do tego jednego wpisu `warn` pole `hint` ze wskazaniem `docs/driver-hotfix.md`, bez wartości celu. Runtime strony pisze jedną linię `console.warn`, gdy driver zwraca cel spoza listy; odpowiedź idzie bez zmian. Kontrakty, schematy i typy generowane bez zmian (AD-13, AD-16). Procedura hotfixu: `docs/driver-hotfix.md`; dowód na żywo: `tools/check-hotfix-driver.ps1` (etap E2E biegu).
 owner: epic-deploy-resilience (hotfix drivera, AD-13; zasada listy celów przez DW-176)
-status: open
+status: done 2026-11-26
 
 ### DW-208: OK z wynikiem `none` na `/browse` liczą się do budżetu `MaxOksPerScreen = 6` smoke.
 origin: retro epic-netflix-stabilization, runda 1 (2026-11-10, `09d06fc`), F2.14

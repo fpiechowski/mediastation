@@ -9,14 +9,16 @@ const config: PageConfig = { binding: '__msBridge', deliverEvent: '__msDeliver',
 interface FakeWindow extends PageWindow {
   [key: string]: unknown;
   info: string[];
+  warn: string[];
 }
 
 function fakeWindow(): FakeWindow {
   const info: string[] = [];
+  const warn: string[] = [];
   const win: FakeWindow = {
     top: null,
     navigator: {},
-    console: { info: (message: string) => info.push(message) },
+    console: { info: (message: string) => info.push(message), warn: (message: string) => warn.push(message) },
     document: {} as Document,
     location: { pathname: '/browse', assign: () => {}, replace: () => {} },
     history: { length: 1, back: () => {} },
@@ -27,6 +29,7 @@ function fakeWindow(): FakeWindow {
     performance: { now: () => 0 },
     getComputedStyle: () => ({}) as CSSStyleDeclaration,
     info,
+    warn,
     addEventListener() {},
   };
   (win as { top: unknown }).top = win;
@@ -127,5 +130,37 @@ describe('PageRuntime: `actionResult`', () => {
 
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(replies(sent).map((message) => message.id)).toEqual(['x-a6']);
+  });
+
+  // AD-13, DW-207: the reply carries the value as it is, and the page writes one line that names the cause for the author of a hotfix.
+  it('a target outside the Core list goes back as it is, with one console warning', () => {
+    const win = fakeWindow();
+    const sent = attach(win);
+    const runtime = start(config, win, { netflix: driverWith(() => 'newTarget' as never) })!;
+
+    expect(runtime.deliver(action('x-a9', 'ok'))).toBe('handled');
+
+    expect(replies(sent)).toEqual([{ v: 1, type: 'actionResult', id: 'x-a9', payload: { target: 'newTarget' } }]);
+    expect(win.warn).toEqual(["[MediaStation] actionResult: target outside the Core list; a driver hotfix returns 'other'"]);
+  });
+
+  it('a name of the prototype is not a target', () => {
+    const win = fakeWindow();
+    attach(win);
+    const runtime = start(config, win, { netflix: driverWith(() => 'constructor' as never) })!;
+
+    runtime.deliver(action('x-a10', 'ok'));
+
+    expect(win.warn).toHaveLength(1);
+  });
+
+  it.each(['none', 'panel', 'other'] as const)('the known target %s gives no warning', (target) => {
+    const win = fakeWindow();
+    attach(win);
+    const runtime = start(config, win, { netflix: driverWith(() => target) })!;
+
+    runtime.deliver(action('x-a11', 'ok'));
+
+    expect(win.warn).toEqual([]);
   });
 });

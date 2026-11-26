@@ -314,12 +314,24 @@ internal sealed partial class BrowserHost
         _post(new PageCloseReady(session.AppId, cmdId));
     }
 
-    private void RejectPageMessage(Session session, string reason) =>
-        _log.Warn(Src, "pageMessageRejected", new Dictionary<string, object?>
+    /// <summary>Hint for <c>reason: unknownTarget</c> (DW-207, AD-13): one log entry that points to the hotfix procedure.</summary>
+    private const string UnknownTargetHint =
+        "a driver hotfix cannot add a target: return 'other' until a Core release adds it (docs/driver-hotfix.md)";
+
+    private void RejectPageMessage(Session session, string reason)
+    {
+        var fields = new Dictionary<string, object?>
         {
             ["appId"] = session.AppId,
             ["reason"] = reason,
-        });
+        };
+        if (reason == "unknownTarget")
+        {
+            fields["hint"] = UnknownTargetHint;
+        }
+
+        _log.Warn(Src, "pageMessageRejected", fields);
+    }
 
     /// <summary>
     /// Koperta z innym major <c>v</c> (AD-7, DW-54): każda daje wpis w logu, a <see cref="PageVersionRejected"/> idzie

@@ -1,0 +1,23 @@
+{"ts":"2026-11-26T12:00:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-check.20261126115900","pid":5000,"args":["--supervise"]}}
+{"ts":"2026-11-26T12:00:00.200Z","level":"info","src":"supervise","msg":"superviseChildStarted","data":{"pid":5100}}
+{"ts":"2026-11-26T12:00:00.500Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-check.20261126115900","pid":5100,"args":[]}}
+{"ts":"2026-11-26T12:00:10.000Z","level":"info","src":"app","msg":"snapshotPublished","data":{"apps":1}}
+{"ts":"2026-11-26T12:00:11.000Z","level":"warn","src":"app","msg":"appIconMissing","data":{"appId":"hotfix-check-web","icon":"hotfix-check-web.png"}}
+{"ts":"2026-11-26T12:00:12.000Z","level":"info","src":"browser","msg":"appAdopted","data":{"appId":"hotfix-check-web","rootPid":6000,"hwnd":16450018,"class":"Chrome_WidgetWin_1"}}
+{"ts":"2026-11-26T12:00:12.050Z","level":"info","src":"orchestrator","msg":"appStateChanged","data":{"appId":"hotfix-check-web","from":"notRunning","to":"background","cause":"AppWindowAttached"}}
+{"ts":"2026-11-26T12:00:12.100Z","level":"info","src":"browser","msg":"probeExisting","data":{"appId":"hotfix-check-web","outcome":"adopted"}}
+{"ts":"2026-11-26T12:00:12.300Z","level":"info","src":"browser","msg":"adoptionProbed","data":{"appId":"hotfix-check-web","result":"foreign","action":"navigate","origin":"about:"}}
+{"ts":"2026-11-26T12:00:13.000Z","level":"info","src":"browser","msg":"cdpConnected","data":{"appId":"hotfix-check-web","cdpPort":9232,"url":"https://hotfix-check.mediastation.invalid/","driverVersion":"0.0.0","browserVersion":"142.0.3595.65"}}
+{"ts":"2026-11-26T12:00:14.000Z","level":"info","src":"browser","msg":"pageHello","data":{"appId":"hotfix-check-web","service":"hotfix-check","driverVersion":"0.0.0","webdriver":false}}
+{"ts":"2026-11-26T12:00:14.500Z","level":"info","src":"browser","msg":"pageSessionReady","data":{"appId":"hotfix-check-web"}}
+{"ts":"2026-11-26T12:00:40.000Z","level":"info","src":"shell","msg":"action","data":{"kind":"ok","phase":"long"}}
+{"ts":"2026-11-26T12:01:01.000Z","level":"info","src":"shell","msg":"action","data":{"kind":"ok","phase":"long"}}
+{"ts":"2026-11-26T12:01:02.000Z","level":"info","src":"orchestrator","msg":"appStateChanged","data":{"appId":"hotfix-check-web","from":"background","to":"stopping","cause":"RestartApp"}}
+{"ts":"2026-11-26T12:01:08.000Z","level":"info","src":"orchestrator","msg":"appStateChanged","data":{"appId":"hotfix-check-web","from":"stopping","to":"starting","cause":"CommandCompleted"}}
+{"ts":"2026-11-26T12:01:09.000Z","level":"info","src":"browser","msg":"appLaunch","data":{"appId":"hotfix-check-web","commandLine":"\"msedge.exe\" --kiosk","args":["--kiosk"],"cdpPort":9232,"pid":6100}}
+{"ts":"2026-11-26T12:01:10.000Z","level":"info","src":"browser","msg":"appWindowAttached","data":{"appId":"hotfix-check-web","hwnd":16450100,"rootPid":6100,"adopted":false}}
+{"ts":"2026-11-26T12:01:12.000Z","level":"warn","src":"browser","msg":"pageNavigateFailed","data":{"appId":"hotfix-check-web","url":"https://hotfix-check.mediastation.invalid/","errorText":"net::ERR_NAME_NOT_RESOLVED"}}
+{"ts":"2026-11-26T12:01:12.800Z","level":"info","src":"browser","msg":"cdpConnected","data":{"appId":"hotfix-check-web","cdpPort":9232,"url":"https://hotfix-check.mediastation.invalid/","driverVersion":"0.0.0-hotfix.20261126120000","browserVersion":"142.0.3595.65"}}
+{"ts":"2026-11-26T12:01:13.000Z","level":"info","src":"browser","msg":"pageHello","data":{"appId":"hotfix-check-web","service":"hotfix-check","driverVersion":"0.0.0-hotfix.20261126120000+runtime.20261126120000","webdriver":false}}
+{"ts":"2026-11-26T12:01:13.500Z","level":"info","src":"browser","msg":"pageSessionReady","data":{"appId":"hotfix-check-web"}}
+{"ts":"2026-11-26T12:01:14.000Z","level":"info","src":"orchestrator","msg":"appStateChanged","data":{"appId":"hotfix-check-web","from":"starting","to":"foreground","cause":"CommandCompleted"}}

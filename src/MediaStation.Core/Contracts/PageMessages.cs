@@ -237,7 +237,9 @@ public static class PageProtocol
 
     /// <summary>
     /// Payload <c>actionResult</c> through the strict <see cref="ContractJson.ReadOptions"/>, for the same reasons as <see cref="ReadScreen"/>.
-    /// A <c>target</c> outside <see cref="PageActionTarget"/> fails the strict enum read, so it is <c>payload</c>.
+    /// A <c>target</c> outside <see cref="PageActionTarget"/> fails the strict enum read. When it is the only field and a string,
+    /// the reason is <c>unknownTarget</c> (DW-207): the host adds a hint that a driver hotfix cannot add a target (AD-13).
+    /// Any other bad shape is <c>payload</c>. The contract itself stays closed.
     /// </summary>
     private static PageMessageResult ReadActionResult(JsonElement payload, string id)
     {
@@ -249,8 +251,26 @@ public static class PageProtocol
         }
         catch (JsonException)
         {
-            return PageMessageResult.Rejected("payload");
+            return PageMessageResult.Rejected(IsOnlyStringTarget(payload) ? "unknownTarget" : "payload");
         }
+    }
+
+    private static bool IsOnlyStringTarget(JsonElement payload)
+    {
+        if (payload.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var count = 0;
+        var isString = false;
+        foreach (var property in payload.EnumerateObject())
+        {
+            count++;
+            isString = property.NameEquals("target") && property.Value.ValueKind == JsonValueKind.String;
+        }
+
+        return count == 1 && isString;
     }
 
     /// <summary>Payload <c>backResult</c> przez ścisłe <see cref="ContractJson.ReadOptions"/>, z tych samych powodów co <see cref="ReadScreen"/>.</summary>

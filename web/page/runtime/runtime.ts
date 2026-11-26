@@ -20,6 +20,7 @@ import type { PageHello } from '../../contracts/generated/page-hello';
 import type { PageOsk } from '../../contracts/generated/page-osk';
 import type { PageTextFocus } from '../../contracts/generated/page-text-focus';
 import type { PageTrustedKey } from '../../contracts/generated/page-trusted-key';
+import { ACTION_TARGETS } from './action-targets';
 import { createBridge, type PageBridge } from './bridge';
 import { markClose, takeClose } from './close';
 import type { DriverApi, ServiceDriver } from './driver';
@@ -52,7 +53,7 @@ export interface PageWindow extends ScreenWindow, FocusWindow, IdleCursorWindow,
   readonly sessionStorage?: Pick<Storage, 'getItem' | 'setItem'>;
   readonly top: unknown;
   readonly navigator: { readonly webdriver?: boolean };
-  readonly console: { info(message: string): void };
+  readonly console: { info(message: string): void; warn?(message: string): void };
   addEventListener(type: 'pageshow', listener: (event: { readonly persisted: boolean }) => void): void;
   addEventListener(type: string, listener: (event: object) => void, options?: boolean | AddEventListenerOptions): void;
 }
@@ -154,6 +155,10 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     // Przed driverem: OK ma wznowić, a trzymanie zatrzymałoby wideo zaraz po `play()`.
     if (key === 'ok') pause.release();
     const target = driver.onAction(key as PageAction['key'], api);
+    // AD-13, DW-207: a hotfixed driver cannot add a target. The reply stays as it is, so the host logs one diagnosis, and the author of the hotfix sees the cause here.
+    if (!Object.hasOwn(ACTION_TARGETS, target)) {
+      win.console.warn?.("[MediaStation] actionResult: target outside the Core list; a driver hotfix returns 'other'");
+    }
     reply('actionResult', { target } satisfies PageActionResult);
   });
 

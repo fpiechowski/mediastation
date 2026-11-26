@@ -32,6 +32,9 @@
         a browser holds the profile or the CDP port listens (DW-185; rule `preconditions-could-not-run`, run on six short
         sources).
       - The module imports and exports exactly Set-CheckContext and the moved helpers.
+      - `module-calls-exported` (ticket 11.9): no tools/*.ps1 calls a function that the module defines but does not export
+        (AST; a call fails at run time as "not recognized", and a -SelfTest that stops before the preflight never reaches it).
+        The rule is also run on five short sources (`module-calls-exported-rule`).
       - Get-ForegroundLockState: free, own, dead pid, pid reused after the lock was written, live foreign owner, an empty
         new file (a writer at work) and an empty file older than 5 s. pid 4, whose StartTime this user cannot read
         (DW-138): held with startedAt now, dead (reused) with startedAt before the boot.
@@ -64,7 +67,7 @@
         BrowserLaunch.BuildArguments in src/), `start-check-browser-refuses-*` (a profile outside the check's folder, a port of the user's apps.json, a listening port: it throws and
         starts nothing; a profile with a `..` segment out of the folder too), `fetch-paused-action-*` (what the interceptor holds and what it continues), `fetch-hold-problems-*`,
         `trust-problems-*`, `trust-snapshot-shape` (a real snapshot has the roots of LocalMachine\Root, each with a thumbprint and a subject) and `fetch-interceptor-live-*`
-        (`holds-its-origin`, `lets-another-origin-through`, `holds-file`, `stopped`, `cleanup`): Edge `--headless=new` on port 9228 and a profile under a temp folder of its own, the
+        (`holds-its-origin`, `lets-another-origin-through`, `holds-file`, `stopped`, `body-file-answers` (ticket 11.9: `-BodyFile` answers the held page with tools/fixtures/hotfix-standin.html), `cleanup`): Edge `--headless=new` on port 9228 and a profile under a temp folder of its own, the
         interceptor holding the document of one origin for 1.5 s and letting any other through, then stopped by its pid. Without Edge or with port 9228 busy these cases print
         one `SKIP fetch-interceptor-live: <reason>` line instead of failing.
       - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
@@ -85,7 +88,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids')
 $failures = 0
 
 function Report {
@@ -499,6 +502,39 @@ catch {
     Write-Host "FAILED: $failures problem(s)"
     exit 1
 }
+
+# A module function that a script calls but the module does not export fails only at run time, as "not recognized",
+# and a -SelfTest that stops before the preflight never reaches the call (ticket 11.9, E2E attempt 1:
+# Test-TcpPortListening). A call of a function the module defines, outside the exports, in a script that does not
+# define it itself, is a defect (AST).
+function Get-UnexportedModuleCalls {
+    # "name:line" of every call in $Ast of a name in $ModuleDefined that is not in $Exported and not defined in $Ast.
+    param([System.Management.Automation.Language.Ast]$Ast, [string[]]$ModuleDefined, [string[]]$Exported)
+    $own = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+    $calls = New-Object System.Collections.Generic.List[string]
+    foreach ($call in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+        $name = $call.GetCommandName()
+        if ($name -and ($ModuleDefined -contains $name) -and -not ($Exported -contains $name) -and -not ($own -contains $name)) { $calls.Add(('{0}:{1}' -f $name, $call.Extent.StartLineNumber)) }
+    }
+    return $calls.ToArray()
+}
+$moduleAst = [System.Management.Automation.Language.Parser]::ParseFile($modulePath, [ref]$null, [ref]$null)
+$moduleDefined = @($moduleAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+$unexported = New-Object System.Collections.Generic.List[string]
+foreach ($file in $toolScripts) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+    foreach ($entry in @(Get-UnexportedModuleCalls -Ast $ast -ModuleDefined $moduleDefined -Exported $exported)) { $unexported.Add(('{0}: {1}' -f $file.Name, $entry)) }
+}
+Report -Name 'module-calls-exported' -Ok ($unexported.Count -eq 0) -Detail ('called but not exported by the module: ' + ($unexported -join ', '))
+$exportProbes = @(
+    @{ source = "Test-Port -Port 1"; expect = 1 },
+    @{ source = "Test-Port -Port 1`nTest-Port -Port 2"; expect = 2 },
+    @{ source = "Note 'x'"; expect = 0 },
+    @{ source = "function Test-Port { }`nTest-Port -Port 1"; expect = 0 },
+    @{ source = "Get-Process -Name x"; expect = 0 }
+)
+$wrong = @($exportProbes | Where-Object { @(Get-UnexportedModuleCalls -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_.source, [ref]$null, [ref]$null)) -ModuleDefined @('Test-Port', 'Note') -Exported @('Note')).Count -ne $_.expect } | ForEach-Object { $_.source -replace "`n", ' / ' })
+Report -Name 'module-calls-exported-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 
 $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-' + [char]0x0105 + [char]0x017C + '-' + [Guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $temp)
@@ -915,6 +951,12 @@ try {
     $unnamedRoots = @($snapshot.Certificates | Where-Object { [string]::IsNullOrEmpty([string]$_.Thumbprint) -or [string]::IsNullOrEmpty([string]$_.Subject) })
     Report -Name 'trust-snapshot-shape' -Ok ($machineRoots.Count -gt 0 -and $unnamedRoots.Count -eq 0 -and $snapshot.Policies -is [hashtable] -and @((Get-TrustProblems -Before $snapshot -After $snapshot).Problems).Count -eq 0) -Detail "LocalMachine\Root $($machineRoots.Count), certificates without a thumbprint or subject $($unnamedRoots.Count), policies $($snapshot.Policies.GetType().Name)"
 
+    # -BodyFile with no file throws in the caller's process, before a script or a process of the interceptor exists (ticket 11.9, review).
+    $missingBodyDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-bodyfile-' + [Guid]::NewGuid().ToString('N'))
+    $missingBodyMessage = ''
+    try { [void](Start-FetchInterceptor -Port 9 -Origin 'https://x.mediastation.invalid' -ScriptDir $missingBodyDir -HoldsFile (Join-Path $missingBodyDir 'holds.jsonl') -BodyFile (Join-Path $missingBodyDir 'no-such-file.html')) } catch { $missingBodyMessage = $_.Exception.Message }
+    Report -Name 'fetch-interceptor-missing-body-file-throws-at-once' -Ok ($missingBodyMessage -like '*does not exist*' -and -not (Test-Path -LiteralPath (Join-Path $missingBodyDir 'fetch-interceptor.ps1'))) -Detail "message '$missingBodyMessage'"
+
     # The interceptor against a real browser: Edge without a window on its own port and profile, the page held for 1.5 s, any other origin let through.
     $liveEdge = @(
         (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
@@ -982,6 +1024,15 @@ try {
             Stop-FetchInterceptor -InterceptorPid $liveInterceptor.pid
             $interceptorGone = Wait-For -Seconds 5 -Condition { $null -eq (Get-Process -Id $liveInterceptor.pid -ErrorAction SilentlyContinue) }
             Report -Name 'fetch-interceptor-live-stopped' -Ok $interceptorGone -Detail 'the interceptor process is still alive 5 s after Stop-FetchInterceptor'
+            # -BodyFile (ticket 11.9): a second interceptor on the same page answers with the file instead of the default `slow page`; the process of the first one is gone, so its Fetch patterns are gone too.
+            $standInFile = Join-Path $PSScriptRoot 'fixtures\hotfix-standin.html'
+            $bodyHoldsFile = Join-Path $liveDir 'holds-body.jsonl'
+            $liveInterceptor = Start-FetchInterceptor -Port $livePort -Origin $slowOrigin -DelayMs 300 -ScriptDir (Join-Path $liveDir 'fetch-body') -HoldsFile $bodyHoldsFile -ModulePath $modulePath -BodyFile $standInFile
+            $bodyReply = Invoke-LiveCdp -Method 'Page.navigate' -Params @{ url = ($slowOrigin + '/y') }
+            $bodyTitle = (Invoke-LiveCdp -Method 'Runtime.evaluate' -Params @{ expression = 'document.title'; returnByValue = $true }).result.result.value
+            Report -Name 'fetch-interceptor-live-body-file-answers' -Ok ($null -eq $bodyReply.result.errorText -and $bodyTitle -ceq 'hotfix stand-in') -Detail "errorText '$($bodyReply.result.errorText)', title '$bodyTitle'"
+            $bodyScript = [System.IO.File]::ReadAllText((Join-Path $liveDir 'fetch-body\fetch-interceptor.ps1'))
+            Report -Name 'fetch-interceptor-body-file-is-an-optional-parameter' -Ok ($bodyScript -match '\[string\]\$BodyFile = ''''') -Detail 'the interceptor script has no optional $BodyFile parameter'
         }
         catch { Report -Name 'fetch-interceptor-live' -Ok $false -Detail $_.Exception.Message }
         finally {
