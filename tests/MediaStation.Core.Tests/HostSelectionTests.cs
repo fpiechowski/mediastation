@@ -77,6 +77,28 @@ public class HostSelectionTests
         Assert.Equal(AppLifecycleState.Starting, StateOf(Assert.IsType<ShellSnapshot>(result.Snapshot), appId));
     }
 
+    /// <summary>Ticket 11.13 review: the production factory hands <c>updateChecks</c> to the Orchestrator, so the start check and the daily timer exist only when it is on.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_production_orchestrator_passes_the_update_checks_flag_on(bool updateChecks)
+    {
+        var orchestrator = HostSelection.CreateOrchestrator(WebMoonlightAndNative(), new FakeTimeProvider(T0), foregroundLookup: null, updateChecks);
+
+        var started = orchestrator.Handle(new OrchestratorStarted());
+
+        Assert.Equal(updateChecks, started.Commands.Contains(new CheckForUpdate(0)));
+        Assert.Equal(updateChecks, started.Commands.OfType<ScheduleTimer>().Any(timer => timer.TimerId == UpdateCheckPolicy.TimerId));
+    }
+
+    /// <summary>Ticket 11.13 review: the release build is not a dev-server build, so the gate of the Updater can open (a swapped <c>#if</c> would switch it off for good).</summary>
+    [Fact]
+    public void The_test_build_is_not_a_dev_server_build()
+    {
+        Assert.False(MediaStation.App.Shell.ShellOrigin.IsDevServer);
+        Assert.Equal("https", MediaStation.App.Shell.ShellOrigin.Uri.Scheme);
+    }
+
     /// <summary>The dev harness variable is no longer read by the product, so the host choice is the same with it set and without it.</summary>
     [Fact]
     public void No_source_file_of_the_app_reads_the_dev_harness_variable()

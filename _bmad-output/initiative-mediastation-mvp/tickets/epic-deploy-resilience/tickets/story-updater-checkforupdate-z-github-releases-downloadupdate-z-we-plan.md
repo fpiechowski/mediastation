@@ -3,7 +3,7 @@ title: 'Updater: CheckForUpdate z GitHub Releases, DownloadUpdate z weryfikacją
 type: 'feature'
 ticket: '13'
 created: '2026-11-26'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '237364bb663b69f9a519edcf22a8ccca86ac7ff7'
 route: 'full'
 route_source: 'pinned'
@@ -228,6 +228,41 @@ Dev 11.13, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26. Zro
     - `[false]` `[reject]` I2.7 prawdziwe GitHub API tylko jako opcjonalny przebieg G — `verify` mówi „best-effort"
     - `[false]` `[reject]` I2.8 wygenerowane typy TS i schematy nie są w diffie — pliki są poza repo (`web/contracts/generated`), a `npm run contracts` i `typecheck` przeszły
 
+### 2026-11-26 — Review pass (Dev 11.13 #2, przebieg uzupełniający po poprawce kontroli)
+- verdicts: 30 findings — high 0, medium 0, low 23, false 7, maybe-false 0
+- lenses: blind-hunter, edge-case-hunter, verification-gap, intent-alignment, na diffie od `baseline_revision` (cały wpis, nie tylko przebieg #2). Zmiana przebiegu #2 to wyłącznie `tools/check-update.ps1`; kod produktu bez zmian od pierwszego przeglądu, więc wiersze o tym samym miejscu i twierdzeniu są `carried` z pierwszego przeglądu. Wiersze BH, E, V i IA to kolejno Blind Hunter, Edge Case Hunter, Verification Gap i Intent Alignment.
+- findings:
+    - `[low]` `[reject]` BH1 `ExtractToDirectory` bez limitu rozmiaru, czasu i anulowania — carried B1.4 (odrzucone: paczkę buduje i publikuje właściciel repo)
+    - `[low]` `[reject]` BH2 `Dispose` blokuje do 5 s, potem zwalnia token, `_running` bez bariery — carried E4 i E5 (wyścig tylko przy zamykaniu aplikacji)
+    - `[low]` `[reject]` BH3 nieudane sprawdzenie na starcie (sieć jeszcze nie działa) czeka 24 h na następne — kontrola na starcie i raz na dobę to wymóg wpisu (`CheckForUpdate` przy starcie i raz na dobę); krótszy ponowny strzał to nowa reguła z planowaniem ponowień, więcej niż prosta poprawka, a oferta nie jest krytyczna dla działania aplikacji
+    - `[low]` `[reject]` BH4 `Download` w trakcie sprawdzenia daje `busy` i fazę `failed` — carried E3 (okno to setki ms, ponowny `InstallUpdate` działa)
+    - `[low]` `[reject]` BH5 snapshot `update` bez powodu błędu i postępu — pola `{available, version, phase}` to treść wpisu (AD-16); powód i postęp to rozszerzenie dla wpisu 11.14, które i tak zmienia kontrakt
+    - `[low]` `[reject]` BH6 `applying` bez wyjścia w tym wpisie — carried B2.11 (wyjście to `ApplyUpdate` z wpisu 11.14, jest w `Open`)
+    - `[low]` `[reject]` BH7 redirect na dowolny host, dokument mówi „własny magazyn" — carried B1.6 (dokument `docs/release.md` mówi, że GitHub przekierowuje na swój magazyn i że `https`→`http` jest odrzucane; nie obiecuje listy hostów; w trybie nadpisania cel to loopback ustawiony przez właściciela procesu)
+    - `[low]` `[reject]` BH8 `SweepLeftovers` nie czyści `staging\` po zabitym procesie dla innej wersji — sprawdzone w kodzie: czyści tylko katalog instalacji, a plik `.partial` innej wersji zostaje; zdarza się tylko po zabiciu procesu w trakcie pobrania, a następne pobranie tej samej wersji nadpisuje plik; poprawka to nowa gałąź sprzątania
+    - `[false]` `[reject]` BH9 brak sposobu na wyłączenie Updatera — wpis tego nie wymaga (jedyne ustawienie to `update.repo`, bramka AD-17 wyłącza kontrolę bez `install.json`), a brak opcji to nie wada: zły wynik nie występuje
+    - `[low]` `[reject]` BH10 trzy kopie konwersji nazwy enuma na camelCase i `static _ => "-"` w bramce — carried B2.9 (kosmetyka bez nazwanej szkody)
+    - `[low]` `[reject]` BH11 `https`→`http` bez testu, stałe 15 s i 10 s w negatywnych przebiegach C, R i D, test tekstu źródła `CompositionRoot` — `https`→`http` wymaga nasłuchu TLS, a to zachowanie `SocketsHttpHandler` (jak B1.6); negatywne przebiegi mają też dodatnie asercje (wpis `updateCheckNoUpdate` z powodem, zaraz po nim), więc nie przechodzą bez uruchomienia kodu; test tekstu źródła carried G5
+    - `[low]` `[reject]` BH12 tańsza poprawka DW-330 (czyszczenie oferty przy wyniku „nic") — carried: DW-330 zapisuje tę lukę i jej koszt (nowy Event, zmiana AD-17); to nie nowy błąd
+    - `[low]` `[reject]` E1 wersje różniące się tylko wielkością liter — carried E9 i E15
+    - `[low]` `[reject]` E2 `busy` w trakcie sprawdzenia — carried E3
+    - `[low]` `[reject]` E3 po `releaseChanged` oferta zostaje, a ponowne `InstallUpdate` znów kończy błędem — sprawdzone w kodzie: faza `failed` z tą samą ofertą; samo się leczy przy następnym sprawdzeniu (start albo timer 24 h), bo nowsza wersja zmienia ofertę w `failed`; zdarza się tylko gdy nowe wydanie pojawi się między sprawdzeniem a kliknięciem; poprawka dokłada komendę `CheckForUpdate` w Orchestratorze
+    - `[low]` `[reject]` E4 brak Eventu „nic nie znaleziono", więc oferta wycofanego release'u wisi — carried: DW-330
+    - `[low]` `[reject]` E5 `Dispose` po 5 s zwalnia token przy trwającym rozpakowaniu — carried E5
+    - `[low]` `[reject]` E6 `Task.Run` rzucający w `Start` przy `Download` nie wysyła `CommandFailed` — carried E2
+    - `[low]` `[reject]` E7 zły hash przy istniejącym katalogu tej wersji z wcześniejszego pobrania zostawia go — sprawdzone w kodzie: ścieżka błędu nie dotyka `<v>`; ten katalog przeszedł wcześniej weryfikację sumy, a macierz mówi „brak `<v>\`" dla stanu bez wcześniejszego pobrania; usuwanie go zniszczyłoby dobry staging
+    - `[low]` `[patch]` V1 `HostSelection.CreateOrchestrator` przekazuje `updateChecks` bez testu zachowania — sprawdzone: jedyny test fabryki biegnie z domyślnym `false`; dodane `The_production_orchestrator_passes_the_update_checks_flag_on` (`true` i `false`: `CheckForUpdate(0)` i timer `-2` tylko przy `true`)
+    - `[low]` `[patch]` V2 `ShellOrigin.IsDevServer` bez testu wartości — sprawdzone: bramka dostaje stałą z kodu, a testy bramki wstrzykują wartość; dodane `The_test_build_is_not_a_dev_server_build` (`IsDevServer` fałsz, schemat `https`)
+    - `[low]` `[reject]` V3 gałąź przywracania w `Place` (drugi `Directory.Move` zawodzi po przeniesieniu starego katalogu) bez testu — wymaga wstrzykiwanego przeniesienia (nowa powierzchnia) albo wyścigu z antywirusem; zdarza się rzadko, a skutek to katalog `.stale-*` sprzątany przy następnym pobraniu
+    - `[low]` `[reject]` V4 `End()` po `_post` w `finally` — carried B1.2
+    - `[low]` `[reject]` V5 reguła `https`→`http` bez testu — jak BH11 (wymaga nasłuchu TLS; zachowanie handlera)
+    - `[false]` `[reject]` IA1 przebieg #2 zmienia tylko skrypt kontroli i osłabia oczekiwaną sekwencję faz — opis nie wskazuje złego wyniku: kod produktu bez zmian, a kolejność `idle → downloading → applying|failed` i przyczyny `updateState` są nadal sprawdzane; pierwszy snapshot `false||idle` jest wyścigiem kontroli (szybki stand-in), udowodnionym w `run-A.jsonl`
+    - `[false]` `[reject]` IA2 w diffie jest zapisany `E2E verdict: fail` z przebiegu 1 i brak przebiegu E2E z wynikiem pass — to stan procesu: przebieg #2 robi osobna sesja E2E #2 (brief), plan nie wolno edytować werdyktu
+    - `[false]` `[reject]` IA3 ścieżka bez nadpisania (prawdziwy GitHub, pobranie przez redirect) tylko jako logika jednostkowa — carried I2.7 (`verify` mówi „best-effort"; przebieg G czyta `releases/latest`, a prawdziwy release `v<semver>` to zbiorczy odbiór UM760)
+    - `[false]` `[reject]` IA4 bramki (bez `install.json`, serwer dev) bez przebiegu na żywo — plan (Design Notes) uznaje to za nie dotyczy: exe poszedłby na dane użytkownika (AD-17)
+    - `[false]` `[reject]` IA5 `Accept: application/octet-stream` przy pobraniu assetu zamiast `vnd.github+json` — carried E13 (decyzja `(auto)` planu)
+    - `[false]` `[reject]` IA6 Shell nie wysyła `installUpdate`, kontrola robi to przez CDP — carried I2.2 (przycisk to wpis 11.14, „Never" w planie)
+
 ## Design Notes
 
 - Podział z wpisem 14 (decyzja 2026-11-26 (auto)): `verify` wpisu 13 wymaga przejść `idle → downloading → …` w snapshocie i katalogu wersji „po `DownloadUpdate`”, więc ten wpis buduje Intent `InstallUpdate` w Core, jego wpis na liście mostu i ramiona Orchestratora (`InstallUpdate` → `DownloadUpdate`, `UpdateStaged` → `applying`, `CommandFailed` → `failed`). Wpis 14 dokłada przycisk w Shell, wysłanie Intentu z OK i `ApplyUpdate` w ramieniu `UpdateStaged` (komentarz w `Orchestrator.Update.cs`). `applying` po `UpdateStaged` znaczy „nowa wersja rozpakowana, przełączenie w toku”.
@@ -290,7 +325,11 @@ Dev 11.13, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26. Zro
 - **Drugi błąd kontroli, ujawniony dopiero przez pierwszy przebieg na żywo:** ocena oczekiwała pierwszego snapshotu `false||idle` przed ofertą. Szybki stand-in odpowiada przed pierwszą publikacją snapshotu (`rev 2` już z `available: true`; log `run-A.jsonl`), więc to wyścig kontroli, nie błąd Updatera. Snapshot przed ofertą jest teraz opcjonalny w przebiegach A i B; kolejność `idle → downloading → applying|failed` i przyczyny `updateState` nadal są sprawdzane.
 - **Regresja:** `-SelfTest` ma 6 nowych przypadków (4 dla `Get-RunEntriesIfLogged`: brak katalogu, pusty katalog, plik innego pid, plik z przebiegiem; 2 dla A i B bez wiodącego snapshotu); razem 51 przypadków w PS 5.1 i pwsh 7. Sam kod `Get-RunEntries` bez zmian.
 - **Przebiegi na żywo (UM760, po poprawce):** `powershell ... tools/check-update.ps1` — `VERDICT PASS` (kroki 1–3, A, B, C, R, S, D, Z); `pwsh ... tools/check-update.ps1 -GitHub` — `VERDICT PASS` z przebiegiem G (`REMARK`: `updateCheckNoRelease`). Dowody: `%LOCALAPPDATA%\MediaStation\logs\update-evidence-20261126061952` i `...062118`. To nie jest werdykt E2E: robi go osobna sesja E2E #2.
-- **Merge checks:** `check-checks-module.ps1` i `check-run-entries.ps1` w PS 5.1 i pwsh 7: exit 0. `src/` bez zmian, więc bez `dotnet test` i `web/`. `git status`: tylko `tools/check-update.ps1` i ten plan.
+- **Merge checks:** `check-checks-module.ps1` i `check-run-entries.ps1` w PS 5.1 i pwsh 7: exit 0. `git status`: tylko `tools/check-update.ps1` i ten plan (przed przeglądem).
+- **Przegląd uzupełniający (thorough, 4 soczewki, diff od `baseline_revision`):** 30 wyników — high 0, medium 0, low 23, false 7, maybe-false 0 (wiersze w `## Review Triage Log`, drugi przebieg). Patche: 2 (oba low): test `HostSelectionTests.The_production_orchestrator_passes_the_update_checks_flag_on` (flaga `updateChecks` fabryki produkcyjnej) i `The_test_build_is_not_a_dev_server_build` (`ShellOrigin.IsDevServer`); zmieniono tylko `tests/MediaStation.Core.Tests/HostSelectionTests.cs`. Odroczone: 0 nowych. Odrzucone z powodem: pozostałe wiersze w logu; większość `carried` z pierwszego przeglądu (kod produktu nie zmienił się).
+- **Zalecenie przeglądu uzupełniającego:** `false` (zapatchowane: 0 `high`, 0 `medium`, 2 `low`).
+- **Weryfikacja po patchach:** `dotnet test` (cała solucja): 5247 zielonych, 0 błędów, 1 pominięty (`Dw301_burst_measurement_opt_in`) w trzech kolejnych przebiegach; w jednym wcześniejszym przebiegu po patchu były 2 błędy, których nazw nie zapisano (wyjście przycięte), a trzy następne przebiegi były zielone — przypuszczalnie testy pulpitu (`ForegroundTextSinkNotepadTests` / `OskWindowCornerHoverTests`, plan zezwala na ich niestabilność), niepotwierdzone; Build lead i tak puszcza `dotnet test` trzy razy przed merge. W `web/`: `npm run contracts`, `typecheck`, `npm test` (52 pliki, 2026 testów) exit 0. `check-update.ps1 -SelfTest` w PS 5.1 i pwsh 7: 51 przypadków. Audyt macierzy I/O: bez zmian względem Dev #1 (kod produktu bez zmian; wiersze pokrywają `UpdaterTests`, `OrchestratorUpdateTests`, `ConfigValidationTests`, `UpdateLogicTests`, `UpdaterSetupTests`, wszystkie wykonane).
+- **Ryzyka resztkowe:** jak w Dev #1; werdykt E2E robi osobna sesja E2E #2 na końcowym HEAD (zmieniły się `tools/check-*` i testy).
 
 ## E2E checks
 
