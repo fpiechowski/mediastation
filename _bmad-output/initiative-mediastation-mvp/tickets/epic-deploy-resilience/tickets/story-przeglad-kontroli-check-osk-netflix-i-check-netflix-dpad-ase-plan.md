@@ -3,7 +3,7 @@ title: 'Przegląd kontroli check-osk-netflix i check-netflix-dpad: asercje kurso
 type: 'chore'
 ticket: 17
 created: '2026-11-26'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '8af0c8ddc5124a47f4233cd7f8d24ae67345168f'
 route: 'full'
 route_source: 'pinned'
@@ -236,3 +236,36 @@ Zalecenie przeglądu niezależnego: `followup_review_recommended: true` — wyli
 Weryfikacja: patrz `## Implementation Notes` (wszystkie komendy z `## Verification` poza listą E2E zielone na UM760).
 
 Pozostałe ryzyka: (1) krok 4.7e zakłada, że `Leave` kończy serię także przy puszczeniu przycisku poza oknem (kontrola od 11.16), a 4.7d zakłada drogę `up x3, left x10, down x3, right x2` do „Gotowe”; czerwień na żywo przy zielonych testach okna to wpis produktu od DW-339, nie zmiana kontroli. (2) Próbkowanie co 100 ms wydłuża krok 7 o około 2 s na rundę.
+## E2E checks
+
+### Attempt 1
+
+Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`). HEAD: `87cfe039b6db44c15a6ac254f2afa2397e7fe353`. Czas: 2026-11-26, 21:31-22:05 (czas lokalny logów kontroli). Publish Release z HEAD: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, kod 0. Skrót SHA-256 plików `%LOCALAPPDATA%\MediaStation\config\` przed i po każdym przebiegu: bez zmian (oba przebiegi). Po przebiegach nie został żaden proces `MediaStation`. Nie uruchomiono innych `check-browserhost-*`.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| `check-osk-netflix.ps1` (`-Target web`), przebieg 1 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | **fail**, kod 1, `VERDICT FAIL (15 problems)` | `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261126-213116` |
+| Krok 7 `preview-control` i rekordy `cursor-after-*-sample` (DW-276) | ten sam przebieg | **pass**: krok 7 (`=== 7. ... ===` 21:34:57) bez problemu; wszystkie 15 problemów są w krokach 4, 4b i 4c | j.w. |
+| `check-netflix-dpad.ps1`, przebieg 1 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | **fail**, kod 1, `VERDICT FAIL (4 problems)`, kroki 1-13 doszły, 14-17 nie | `%LOCALAPPDATA%\MediaStation\logs\netflix-dpad-evidence-20261126-220101` |
+| `check-osk-netflix.ps1`, przebieg 2 (powtórzenie) | - | **could-not-run**: nie uruchomiono, bo przebieg 1 jest czerwony, a naprawa należy do etapu dev | - |
+| `check-osk-netflix.ps1 -Target foreground` i `-ForegroundApp moonlight` | - | **could-not-run**: nie uruchomiono z tego samego powodu (regresja `Enter-Step` do sprawdzenia po poprawce) | - |
+
+#### Porażki
+
+1. **OSK, krok 4, podkrok 4.7e `cursor-series-exit` (nowy, DW-280).**
+   - Oczekiwane: po wyjściu kursora z okna co najwyżej jedno usunięcie w ciągu `RepeatIntervalMs`, potem żadnego; po puszczeniu poza oknem żadnego.
+   - Zaobserwowane: `series on Usun with the cursor leaving the window: 2 deletions at the exit, 7 after it, 14 after the release`; problemy: `the series went on after the cursor left the window (5 deletions after the exit, at most 1 ...)`, `the series went on after the release outside the window (7, then 14 deletions)`, `the field lost 8 characters but 14 deletions were logged`.
+   - Przypuszczenie (guess): seria usuwania w produkcie nie kończy się przy wyjściu kursora albo puszczeniu poza oknem (wpis produktu od DW-339, jak zakłada plan, Design Notes DW-280), albo `Invoke-MouseHold -WhileHeld` w kontroli nie zdejmuje zaczepu i nie wyprowadza kursora tak, jak wzorzec 4.5. Rozstrzygnięcie wymaga logu produktu z tego przebiegu; E2E nie naprawia.
+2. **OSK, następstwa 4.7e (to samo źródło, przypuszczenie):** `cursor-hold-short-restore`, `M4: the typed letters changed under the pointer`, `ok-hold-done: the field changed`, `word-123`, `word-digit`, `word-z`, `word-delete`, `word-space`, `word-variant` (`/search?q= does not hold the expected text within 3 s`), `word-long` (`the field changed after the long OK ...`), `hold-pad` (`... does not hold the expected text within 3 s`), `ok-hold-delete` (`the field is not a prefix of what was typed`). Pole zostało z innym tekstem po 4.7e, a kolejne podkroki zakładają tekst z początku. Przed 4.7e (`cursor-hold-delete-restore`, `cursor-series-exit-pad`) pole miało oczekiwaną treść.
+3. **D-pad, krok 11 `before-search` i `before-fresh-search`.**
+   - Oczekiwane: brak `keydown` na stronie po kroku 7.
+   - Zaobserwowane: `the page saw keydown x1 [AudioVolumeMute x1; isTrusted 1; field 0; repeat 0; modifiers none] in step 7 x1 [foreground app netflix-dpad-check; device x1]; keys outside the product's key map come from a device, not the product` (oba kroki).
+   - Przypuszczenie: `AudioVolumeMute` pochodzi z urządzenia (klawisz spoza mapy produktu), nie z produktu i nie z kontroli; to nowa diagnoza DW-272 działa, ale przebieg nie rozstrzyga, czy klawisz jest źródłem zewnętrznym (sprzęt/pulpit UM760) czy skutkiem kroku 7. Zapisane jako dane dla builda i recenzji; nie ma tu dowodu na zmianę produktu.
+4. **D-pad, krok 13 `back-watch`.**
+   - Oczekiwane: po Back na stronie oglądania `pageScreen` inny niż `watch` w 8 s.
+   - Zaobserwowane: `back-watch: no pageScreen other than watch within 8 s` (22:04:34), potem `run aborted: Exception calling "GetResult" with "0" argument(s): "Operacja została anulowana."` i kroki 14-17 nie biegły.
+   - Przypuszczenie: odrzucona operacja asynchroniczna (CDP) przy zerwanym połączeniu albo przerwanie przebiegu przez środowisko sesji (sesja agenta E2E była w tym czasie wznawiana); nie wiadomo, czy to regresja zmiany. Krok 13 `back-watch` jest w linii bazowej C2 (2026-11-23) zielony.
+
+Nowe pola z 8.19 i `$ExcludedSteps`: nie sprawdzono, bo przebieg D-pad przerwał się w kroku 13. Każdy z 11 wpisów rejestru ma przypadek `-SelfTest` (zielony w buildzie); żywo potwierdzono tylko DW-276 (krok 7 czysty w przebiegu 1). DW-280 na żywo: 4.7e czerwony (punkt 1), 4.7d i 4.7f bez osobnego rekordu problemu (4.7f nie odróżnialny od następstw punktu 2).
+
+E2E verdict: fail
