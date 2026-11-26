@@ -17,9 +17,9 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnCommandFailed(CommandFailed failed)
     {
-        if (OnDownloadFailed(failed) is { } download)
+        if (OnUpdateCommandFailed(failed) is { } update)
         {
-            return download;
+            return update;
         }
 
         if (_pendingStarts.Remove(failed.CmdId, out var appId)

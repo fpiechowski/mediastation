@@ -186,10 +186,11 @@ public sealed partial class Orchestrator
     // The cleanup of the mutes left by an earlier instance (AD-5): the start of the first loop and whether the command went.
     private DateTimeOffset? _staleMuteStartedAt;
     private bool _staleMuteCleared;
-    // The update (AD-17, ticket 11.13): the offer and phase for the snapshot, the `cmdId` of the running `DownloadUpdate`, and whether this process checks at all.
+    // The update (AD-17, ticket 11.13): the offer and phase for the snapshot, the `cmdId` of the running `DownloadUpdate` and of the `ApplyUpdate` after it (ticket 11.14), and whether this process checks at all.
     private readonly bool _updateChecks;
     private UpdateSnapshot _update = UpdateSnapshot.None;
     private long _downloadCmdId;
+    private long _applyCmdId;
     private bool _updateCheckPlanned;
     private readonly Dictionary<long, long> _pendingWindow = [];
     private readonly HashSet<long> _reportCmds = [];
