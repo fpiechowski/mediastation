@@ -3,7 +3,7 @@ title: 'Hotfix drivera: podmiana pliku w page/ bieżącej wersji i „Uruchom po
 type: 'feature'
 ticket: '9'
 created: '2026-11-26'
-status: 'built'
+status: done
 baseline_revision: '036b8043c88cecf92320a04b0d17312468b0622f'
 route: 'full'
 route_source: 'pinned'
