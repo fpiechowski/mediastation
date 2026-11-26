@@ -3,20 +3,27 @@ title: 'Przycisk aktualizacji na ekranie głównym: jedno OK pobiera, stosuje we
 type: 'feature'
 ticket: '14'
 created: '2026-11-26'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: '4e2e26c5378d9ad037651dd15588656e04b37bc0'
 route: 'full'
 route_source: 'pinned'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/_bmad/custom/languages.toml'
 warnings: ['oversized']
-deferred: []
+deferred:
+  - summary: >-
+      Odrzucone `ApplyUpdate` pokazuje na Home ten sam komunikat co nieudane pobranie, a kolejne OK pobiera paczkę od nowa.
+    evidence: |-
+      `OnUpdateCommandFailed` daje `failed` dla porażki pobrania i apply, a EXPERIENCE.md ma jeden tekst błędu („Nie udało się pobrać aktualizacji…”). Rozróżnienie wymaga nowego tekstu i pola snapshotu, czego intent-contract (Never) zabrania. W produkcji supervisor jest zawsze, więc odrzucenie wymaga zepsutej instalacji. Wpis DW-332.
+    location: >-
+      web/shell/src/updateButton.ts, src/MediaStation.Core/Orchestrator/Orchestrator.Update.cs
+    severity: low
 ---
 
 <intent-contract>
@@ -92,18 +99,18 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Update.cs`, `Orchestrator.cs`, `Orchestrator.Failures.cs` -- `ApplyUpdate` w ramieniu `UpdateStaged`, `_applyCmdId`, porażka apply → `failed` (wiersze „Staged”, „Apply pada”, „Ponowienie” matrycy) -- AD-17: po `UpdateStaged` Orchestrator wysyła `ApplyUpdate`.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorUpdateTests.cs` -- `InstallUpdate` → `DownloadUpdate` → `UpdateStaged` → dokładnie jedna `ApplyUpdate` ze ścieżką ze `UpdateStaged`; `CommandFailed{UpdateApplyRejected}` tego `cmdId` → `failed` bez drugiej `ApplyUpdate`; `CommandFailed` pobrania → `failed` bez `ApplyUpdate`; obcy `cmdId` i `CommandCompleted` → bez zmian; ponowienie z `failed` po porażce apply; `UpdateTrace` każdego przejścia -- macierz w testach.
-- [ ] `web/shell/src/updateButton.ts` (nowy) + `updateButton.test.ts` -- czysta funkcja `updateButtonView(update)` → `null` albo `{ icon, label, status }` wg tabeli DESIGN.md; test każdej fazy i `available: false` -- teksty w jednym miejscu.
-- [ ] `web/shell/src/focus.ts`, `focus.test.ts` -- strefa `update` i reguły z Always i matrycy; testy: oferta nie przenosi fokusu (żaden snapshot, także z `focusRequest` bez nowego `seq`), Góra z `tabs` z ofertą i bez, Dół, Lewo/Prawo/Back/Home, OK w każdej fazie i `long`, zniknięcie oferty przy fokusie na przycisku, nowy `focusRequest` przy fokusie na przycisku -- model fokusu epic-home-screen z jednym nowym celem.
-- [ ] `web/shell/src/bridge.ts`, `App.tsx`, `bridge.test.ts` -- `installUpdate` w `IntentPayloads`, wysyłka `{}`; test: `sendIntent('installUpdate', {})` daje kopertę `{v: 1, type: 'installUpdate', payload: {}}` -- Intent do Core.
-- [ ] `web/shell/src/Header.tsx`, `Placeholder.tsx`, `Header.test.tsx`, `Placeholder.test.tsx` -- przycisk (`update-button`, `update-button--<faza>`, `update-button--focused`, ikona `material-symbols`) i linia `update-status` tylko przy ofercie; testy markupu: brak oferty → markup nagłówka bez przycisku i linii (dotychczasowe asercje zostają), oferta → przycisk bez `--focused` i z jednym `tile--focused`, strefa `update` → `--focused`, `failed` → ikona `error` i tekst błędu, `shellOsk` → bez `--focused` -- widok z `verify`.
-- [ ] `web/shell/src/tokens.css`, `tokens.test.ts` -- style `update-button` (48 px, padding 0 24px 0 20px, `rounded.full`, `surface-2`, `text`, `typography.button`, ikona 24 px, odstęp 10 px, `spacing.5` do zegara), `focus-pill` dla `--focused`, `update-status` (`typography.body`, `text-2`, top 116 px, do prawej na `spacing.gutter`, jedna linia); pary tokenów dla nowych zmiennych -- DESIGN.md.
-- [ ] `tools/check-update.ps1` -- przebiegi A, B, C wg Design Notes „Kontrola”, nowe czyste funkcje oceny, help (lista przebiegów, gałęzie bez żywego przebiegu), `-SelfTest` z nowymi przypadkami; usuń `Send-InstallUpdate`, gdy nic go nie woła -- kontrola z `verify`, bez nowej kontroli.
-- [ ] `tools/fixtures/check-update.fixture.jsonl` -- przebieg A pod supervisorem (pidy S 7000, dziecko N 7001, S' 7002, dziecko N+1 7003), B z ponowieniem, wyniki sondy widoku (Design Notes) -- dane self-testu.
-- [ ] `docs/release.md` -- sekcja „The Updater”: przycisk tylko przy ofercie, Góra z zakładek i OK, `ApplyUpdate` po `UpdateStaged`, porażka apply = `failed`, przebiegi A–C kontroli -- dokumentacja po angielsku.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` -- AD-17 l.791: zdanie „`UpdateStaged` dołoży to samo ramię ticket 14” zastąpione znacznikiem `[zbudowane, ticket 11.14, 2026-MM-DD (auto)]` (data dnia etapu dev) z opisem ramienia (`ApplyUpdate{cmdId, path}` po `UpdateStaged`, porażka → `failed`); wpis `event` w `.memlog.md`; osobny commit `docs` z `[ticket 11.14]` -- reguła „Zmiana AD w budowie”.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-331 (`owner: architecture`, severity low): snapshot nie niesie informacji o rollbacku (`update.rolledBack{version}`), więc komunikatu „Nowa wersja <wersja> nie wystartowała, działa poprzednia.” z EXPERIENCE.md nie ma na Home (EXPERIENCE.md, Handoff: „Do dopisania w AD-17”).
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Update.cs`, `Orchestrator.cs`, `Orchestrator.Failures.cs` -- `ApplyUpdate` w ramieniu `UpdateStaged`, `_applyCmdId`, porażka apply → `failed` (wiersze „Staged”, „Apply pada”, „Ponowienie” matrycy) -- AD-17: po `UpdateStaged` Orchestrator wysyła `ApplyUpdate`.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorUpdateTests.cs` -- `InstallUpdate` → `DownloadUpdate` → `UpdateStaged` → dokładnie jedna `ApplyUpdate` ze ścieżką ze `UpdateStaged`; `CommandFailed{UpdateApplyRejected}` tego `cmdId` → `failed` bez drugiej `ApplyUpdate`; `CommandFailed` pobrania → `failed` bez `ApplyUpdate`; obcy `cmdId` i `CommandCompleted` → bez zmian; ponowienie z `failed` po porażce apply; `UpdateTrace` każdego przejścia -- macierz w testach.
+- [x] `web/shell/src/updateButton.ts` (nowy) + `updateButton.test.ts` -- czysta funkcja `updateButtonView(update)` → `null` albo `{ icon, label, status }` wg tabeli DESIGN.md; test każdej fazy i `available: false` -- teksty w jednym miejscu.
+- [x] `web/shell/src/focus.ts`, `focus.test.ts` -- strefa `update` i reguły z Always i matrycy; testy: oferta nie przenosi fokusu (żaden snapshot, także z `focusRequest` bez nowego `seq`), Góra z `tabs` z ofertą i bez, Dół, Lewo/Prawo/Back/Home, OK w każdej fazie i `long`, zniknięcie oferty przy fokusie na przycisku, nowy `focusRequest` przy fokusie na przycisku -- model fokusu epic-home-screen z jednym nowym celem.
+- [x] `web/shell/src/bridge.ts`, `App.tsx`, `bridge.test.ts` -- `installUpdate` w `IntentPayloads`, wysyłka `{}`; test: `sendIntent('installUpdate', {})` daje kopertę `{v: 1, type: 'installUpdate', payload: {}}` -- Intent do Core.
+- [x] `web/shell/src/Header.tsx`, `Placeholder.tsx`, `Header.test.tsx`, `Placeholder.test.tsx` -- przycisk (`update-button`, `update-button--<faza>`, `update-button--focused`, ikona `material-symbols`) i linia `update-status` tylko przy ofercie; testy markupu: brak oferty → markup nagłówka bez przycisku i linii (dotychczasowe asercje zostają), oferta → przycisk bez `--focused` i z jednym `tile--focused`, strefa `update` → `--focused`, `failed` → ikona `error` i tekst błędu, `shellOsk` → bez `--focused` -- widok z `verify`.
+- [x] `web/shell/src/tokens.css`, `tokens.test.ts` -- style `update-button` (48 px, padding 0 24px 0 20px, `rounded.full`, `surface-2`, `text`, `typography.button`, ikona 24 px, odstęp 10 px, `spacing.5` do zegara), `focus-pill` dla `--focused`, `update-status` (`typography.body`, `text-2`, top 116 px, do prawej na `spacing.gutter`, jedna linia); pary tokenów dla nowych zmiennych -- DESIGN.md.
+- [x] `tools/check-update.ps1` -- przebiegi A, B, C wg Design Notes „Kontrola”, nowe czyste funkcje oceny, help (lista przebiegów, gałęzie bez żywego przebiegu), `-SelfTest` z nowymi przypadkami; usuń `Send-InstallUpdate`, gdy nic go nie woła -- kontrola z `verify`, bez nowej kontroli.
+- [x] `tools/fixtures/check-update.fixture.jsonl` -- przebieg A pod supervisorem (pidy S 7000, dziecko N 7001, S' 7002, dziecko N+1 7003), B z ponowieniem, wyniki sondy widoku (Design Notes) -- dane self-testu.
+- [x] `docs/release.md` -- sekcja „The Updater”: przycisk tylko przy ofercie, Góra z zakładek i OK, `ApplyUpdate` po `UpdateStaged`, porażka apply = `failed`, przebiegi A–C kontroli -- dokumentacja po angielsku.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` -- AD-17 l.791: zdanie „`UpdateStaged` dołoży to samo ramię ticket 14” zastąpione znacznikiem `[zbudowane, ticket 11.14, 2026-MM-DD (auto)]` (data dnia etapu dev) z opisem ramienia (`ApplyUpdate{cmdId, path}` po `UpdateStaged`, porażka → `failed`); wpis `event` w `.memlog.md`; osobny commit `docs` z `[ticket 11.14]` -- reguła „Zmiana AD w budowie”.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-331 (`owner: architecture`, severity low): snapshot nie niesie informacji o rollbacku (`update.rolledBack{version}`), więc komunikatu „Nowa wersja <wersja> nie wystartowała, działa poprzednia.” z EXPERIENCE.md nie ma na Home (EXPERIENCE.md, Handoff: „Do dopisania w AD-17”).
 
 **Acceptance Criteria:**
 - Given wersja N zainstalowana z `-DataRoot <tmp>\data` i zadaniem kontroli, serwer kontroli z N+1 i para supervisor–dziecko N startowana `Start-Process … --supervise`, when na Home pojawia się przycisk, then sonda widoku pokazuje przycisk „Zaktualizuj” z linią „Nowa wersja <N+1>” bez `update-button--focused` i z jednym `tile--focused`, a zrzut ekranu shella z przyciskiem jest w dowodach i w planie.
@@ -113,9 +120,46 @@ deferred: []
 
 ## Implementation Notes
 
+- 2026-11-26, Dev 11.14, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; polecenie z AGENTS.md). `baseline_revision` z etapu plan zostaje (`4e2e26c`, master z 11.1–11.13).
+- **Orchestrator** (`Orchestrator.Update.cs`, `Orchestrator.cs`, `Orchestrator.Failures.cs`): `OnUpdateStaged` wysyła `ApplyUpdate(NextCmdId(), staged.Path)` i zapisuje `_applyCmdId`; `OnDownloadFailed` stało się `OnUpdateCommandFailed` (w `downloading` liczy `_downloadCmdId`, w `applying` `_applyCmdId`, oba zerowane przy porażce); `OnInstallUpdate` zeruje `_applyCmdId`. `CommandCompleted` apply nie ma ramienia (bez zmian). Doc-komentarze o „ticket 11.14” poprawione. Zmiany w `Updater.cs`, `ApplyUpdateExecutor.cs` i supervisorze: brak.
+- **Testy Core** (`OrchestratorUpdateTests.cs`): poprawiony test `Staged_in_downloading…` (jedna `ApplyUpdate` ze ścieżką z `UpdateStaged`, obca wersja i faza bez komendy), cztery nowe (drugi `UpdateStaged` bez drugiej komendy; `CommandFailed{UpdateApplyRejected}` → `failed` z `detail: updateApplyRejected`, obcy i spóźniony `cmdId` bez zmian, ponowienie daje nowy `DownloadUpdate`; `CommandCompleted` apply bez zmian i porażka pobrania bez `ApplyUpdate`; spóźniona porażka po `failed`).
+- **Shell, model fokusu** (`focus.ts`): strefa `update`; `applyAction` ma czwarty parametr `update` (domyślnie `NO_UPDATE` z `updateButton.ts`); Góra z `tabs` przy ofercie → `update`, bez oferty bez zmian; w `update` Dół → `tabs`, OK `press` w `idle`/`failed` → `{type: 'installUpdate'}`, reszta bez zmian; `reconcileUpdate` w `applySnapshot` przenosi `update` → `tabs` przy `available: false`. Oferta, faza i snapshot nie ruszają strefy (testy). `FocusIntent` jest unią.
+- **Shell, widok**: `updateButton.ts` (czysta funkcja `updateButtonView` i teksty z DESIGN.md), `Header.tsx` (przycisk jako `<span class="update-button …">` w `header__update-slot`, nie `<button>`; linia `<p class="update-status">` pod nim), `Placeholder.tsx` (`update`, `focused = !shellOsk && zone === 'update'`), `App.tsx` (`updateRef`, wysyłka `installUpdate` z `{}`), `bridge.ts` (`installUpdate: InstallUpdate`), `tokens.css` i `tokens.test.ts` (zmienne `--button-*`, `--update-button-*`, `--update-status-top` z parą w teście tokenów).
+- **Kontrola** `tools/check-update.ps1`: przebieg A pod supervisorem (`Start-Process … --supervise`, zadanie kontroli zarejestrowane i nieuruchamiane), klawisze Góra, Góra, Enter przez `Send-ShellTileKey` (InputHub), sonda widoku przez CDP (`Get-ShellView`, tylko odczyt DOM), zrzuty `A-offer`, `A-focused`, `A-after`, `B-failed`, `C-no-button`; B z klawiszami i ponowieniem (dwa cykle); C z sondą `hidden`. Nowe czyste funkcje: `Split-UpdateSupervisorRuns`, `Get-OneOkRunProblems`, `Get-ShellViewProblems`, `Get-FailedUpdateStatus`; `Get-UpdateRunProblems` dla B ma dwa cykle, `Get-UpdateRequestProblems` dostaje `-Next` (User-Agent dziecka N+1). Usunięte: `Send-InstallUpdate`. Fixture przepisany (A: pidy 7000/7001/7002/7003, B z ponowieniem). `-SelfTest`: 83 przypadki w 5.1 i pwsh 7.
+- **Dokumentacja**: `docs/release.md` (sekcja „The Updater”), AD-17 w architekturze (znacznik „zbudowane, ticket 11.14”) i wpis w `.memlog.md`, DW-331 w `deferred-work.md`.
+- **Decyzje (auto), 2026-11-26:** (1) element przycisku to `<span>`, nie `<div>` ani `<button>` (poprawny zagnieżdżony HTML w `header__update-slot`, fokus tylko w reduktorze). (2) Linia statusu jest dzieckiem `<header>` z `position: absolute` (`top: calc(116px − bar-top)`), więc pas nagłówka i inne pasma się nie przesuwają. (3) `Get-FailedUpdateStatus` składa polski tekst z `[regex]::Unescape`, żeby Windows PowerShell 5.1 czytał plik tak samo jak pwsh (plik jest ASCII).
+- **Weryfikacja (UM760, 2026-11-26):** `dotnet test` (całość): 5260 testów, 1 porażka `SingleInstanceTests.An_abandoned_mutex_is_taken_with_a_warning` (`SingleInstanceTests.cs:77`, `Assert.True(taken)`), poza listą testów pulpitowych; gałąź nie dotyka `SingleInstance` ani `MediaStation.App`. Ten test przeszedł 3 razy osobno i cały `MediaStation.App.Tests` (301 testów) 2 razy bez porażki, więc to rozbieg przy równoległym obciążeniu, nie skutek zmiany; zapisane do dalszych powtórzeń przez Ticket leada (3 pełne przebiegi przed scaleniem). `ForegroundTextSinkNotepadTests` i `OskWindowCornerHoverTests` nie padły. W `web/`: `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` (53 pliki, 2061 testów) exit 0; `install-update.ts` powstał w `web/contracts/generated`. `check-update.ps1 -SelfTest` w 5.1 i pwsh 7: SELFTEST PASS, 83 przypadki. `check-checks-module.ps1` i `check-run-entries.ps1` w 5.1 i pwsh 7: exit 0. Żywa kontrola `check-update.ps1` należy do etapu E2E.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-26 — Review pass
+- verdicts: 23 findings — high 0, medium 2, low 18, false 3, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind 1: splitter `Split-UpdateSupervisorRuns` zakłada, że `superviseHandoff` i `stop` starego supervisora są w logu przed `start` nowego — to samo założenie ma `Split-SupervisorRuns` z `check-supervise.ps1` (komentarz z 11.11: stary supervisor loguje oba wpisy w milisekundach po starcie procesu, a nowy potrzebuje znacznie dłużej do własnego `start`); E2E 11.11 go potwierdził. Naprawa (odporny splitter) to nowa gałąź logiki bez zaobserwowanego błędu.
+  - `[low]` `[patch]` Blind 2: `docs/release.md` pisze, że odrzucone `ApplyUpdate` nie zostawia katalogu wersji, a `UpdateStaged` już go rozpakował — poprawiono zdanie (katalog zostaje do następnego pobrania, tekst linii jak przy porażce pobrania, DW-332).
+  - `[low]` `[defer]` Blind 3: odrzucone `ApplyUpdate` daje linię „Nie udało się pobrać aktualizacji…” — prawda, ale rozróżnienie wymaga nowego tekstu i pola snapshotu, które intent-contract (Never) wyklucza; DW-332 (owner: architecture) i wpis `deferred`.
+  - `[low]` `[reject]` Blind 4: brak wyjścia z `applying`, gdy proces nie kończy się po `ApplyUpdate` — projekt z 11.11/11.13 (wykonawca kończy proces kodem 15, plan 11.14 każe nie zmieniać `CommandCompleted`); niepowodzenie wymaga zablokowanego zamknięcia procesu, a watchdog to nowy timer i stan, więcej niż bezpośrednia poprawka.
+  - `[low]` `[patch]` Blind 5: komunikat kontroli mówił „co najmniej 6 (A 3, B 3, C 1, R 1)”, a suma to 8 — bramka jest teraz `-lt 8` z tym samym tekstem.
+  - `[low]` `[patch]` Blind 6: `-Next` dopuszcza `MediaStation/N+1` w każdym żądaniu, ale nic nie wymaga takiego żądania — dodano wymóg co najmniej jednego żądania z User-Agent N+1 (dowód, że nowe dziecko chodziło).
+  - `[false]` `[reject]` Blind 7: „martwa nazwa `supervisorChildExited`” — obie nazwy istnieją w logu supervisora: `supervisorChildExited` to awaria (warn, z `attempt`), `superviseChildExited` to zamierzony koniec; pętla nowego supervisora wyklucza awarię, a normalny koniec jest dozwolony.
+  - `[false]` `[reject]` Blind 8: „`mutexAbandoned` u dziecka N+1 ukrywa błąd” — dozwolone zgodnie z Design Notes planu („`mutexAbandoned` tylko u dziecka N+1”) i z `$AllowedX` w `check-supervise.ps1`: N kończy się kodem 15 bez zwolnienia mutexu, więc ostrzeżenie jest oczekiwane.
+  - `[low]` `[patch]` Blind 9: wstęp sekcji „The Updater” mówił, że przycisk i przełączenie to dopiero ticket 11.14 — przepisany na stan zbudowany.
+  - `[low]` `[patch]` Blind 10: nowe komentarze i nazwy testów po polsku — AGENTS.md (od 2026-11-07) każe pisać komentarze i nazwy testów po angielsku; przetłumaczone w nowych plikach i w nowych blokach (zostały teksty UI po polsku i istniejące komentarze).
+  - `[low]` `[reject]` Blind 11: brak komunikatu po rollbacku (DW-331) — wyłączony przez intent-contract (Never), zapisany w DW-331 już w tym tickecie.
+  - `[false]` `[reject]` Blind 12: „`.update-status` zależy od kodu spoza diffu” — `.header` ma `position: absolute` (tokens.css l.172-180), a `--bar-top` jest w `:root`; test tokenów pilnuje obu wartości.
+  - `[low]` `[patch]` Edge 1 (bramka żądań `releases/latest`): ten sam wiersz co Blind 5, ta sama poprawka.
+  - `[low]` `[patch]` Edge 2: sonda `hidden` przechodzi na pustej stronie — sonda liczy teraz `.tile`, a `hidden` wymaga co najmniej jednego kafelka; dwa przypadki self-testu (widok i strona bez kafelków).
+  - `[low]` `[patch]` Edge 3 (zdanie o braku katalogu po odrzuconym `ApplyUpdate` w docs): ten sam wiersz co Blind 2, ta sama poprawka.
+  - `[low]` `[defer]` Edge 4 (jeden komunikat dla porażki pobrania i apply): ten sam wiersz co Blind 3, DW-332.
+  - `[low]` `[reject]` Edge 5 (`applying` bez wyjścia, gdy proces nie kończy się): ten sam wiersz co Blind 4, to samo uzasadnienie.
+  - `[low]` `[reject]` Edge 6 (kolejność wpisów splittera): ten sam wiersz co Blind 1, to samo uzasadnienie.
+  - `[medium]` `[patch]` Gap 1: wiązanie `updateRef` → `applyAction` i wysyłka `installUpdate` w `App.tsx` bez testu (wszystkie testy podają `update` same) — wysyłka wyjęta do `sendFocusIntent` w `bridge.ts` z testem (`installUpdate` → `{}`, reszta → `{appId}`); `updateRef` przechodzi na żywo w przebiegu A (Góra, Góra, Enter) i w B.
+  - `[low]` `[reject]` Gap, inne: zerowanie `_applyCmdId` w `OnInstallUpdate` jest nieosiągalne z wartością różną od 0 — zabezpieczenie na kolejne ścieżki wejścia do `Downloading`, usunięcie nic nie poprawia.
+  - `[medium]` `[patch]` Intent 1 (`App.tsx` poza zasięgiem testów): ten sam wiersz co Gap 1, ta sama poprawka.
+  - `[low]` `[reject]` Intent 2: zdarzenia `UpdateStaged` i `CommandFailed` w testach Orchestratora są wstrzykiwane ręcznie — tak działają wszystkie testy `OrchestratorUpdateTests` i wpis `verify` („na fake'ach”); łańcuch Updater → Orchestrator pokrywa przebieg A kontroli na żywo.
+  - `[low]` `[defer]` Intent 3 (komunikat błędu dla apply): ten sam wiersz co Blind 3, DW-332.
 
 ## Design Notes
 
@@ -157,3 +201,15 @@ Kontrola `tools/check-update.ps1` (zmiany; kroki 0–3, R, S, D, G i Z bez zmian
 - Decyzje (auto) 2026-11-26: porażka `ApplyUpdate` daje `failed` z istniejącym tekstem błędu, a OK ponawia pobranie; element przycisku bez `<button>` i `tabindex` (fokus tylko w reduktorze); `applyAction` z czwartym parametrem `update` i wartością domyślną; przebieg A kontroli startuje parę `--supervise` przez `Start-Process` (zadanie kontroli zarejestrowane, nie uruchamiane, przepina je handoff), bo wykonawca odrzuca proces bez supervisora; B i C zostają bez supervisora, z klawiszami i sondą widoku; `installUpdate` przez CDP znika z kontroli.
 - Nowy wpis rejestru do dopisania w etapie dev: DW-331 (`owner: architecture`, komunikat po rollbacku bez pola w snapshocie).
 - Nie dotyczy na żywo: pilot fizyczny, prawdziwy GitHub Release `v<semver>` (zbiorczy odbiór UM760), gałęzie z Design Notes „bez żywego przebiegu”.
+
+### Etap dev i przegląd (2026-11-26)
+
+- 2026-11-26, Dev 11.14, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): `bmad-build-auto` z `11.14 full`; plan `ready-for-dev` → `in-progress` → `in-review` → `built`.
+- **Zmiana:** Orchestrator wysyła `ApplyUpdate(path)` po `UpdateStaged`, a porażka tej komendy w `applying` daje `failed` (`_applyCmdId`, `OnUpdateCommandFailed`). Shell rysuje przycisk aktualizacji i linię statusu w nagłówku Home tylko przy `update.available`; model fokusu ma strefę `update` (Góra z zakładek przy ofercie, Dół wraca, OK w `idle` i `failed` wysyła `installUpdate`, oferta ani faza nie przenoszą fokusu, zniknięcie oferty zwraca fokus na zakładki). `tools/check-update.ps1` przechodzi drogę na żywo: A pod supervisorem z klawiszami Góra, Góra, Enter przez InputHub, sonda widoku przez CDP, zrzuty, ocena całego handoffu; B z ponowieniem po błędzie; C z sondą braku przycisku.
+- **Pliki:** `src/MediaStation.Core/Orchestrator/Orchestrator.Update.cs`, `Orchestrator.cs`, `Orchestrator.Failures.cs` (ramię apply); `tests/MediaStation.Core.Tests/OrchestratorUpdateTests.cs` (testy przejść); `web/shell/src/updateButton.ts` (+ test), `focus.ts` (+ test), `Header.tsx`, `Placeholder.tsx`, `App.tsx`, `bridge.ts` (`installUpdate`, `sendFocusIntent`), `tokens.css`, `tokens.test.ts` i testy `Header`, `Placeholder`, `bridge`; `tools/check-update.ps1` i `tools/fixtures/check-update.fixture.jsonl` (kontrola i self-test, 84 przypadki); `docs/release.md`; AD-17 w architekturze i `.memlog.md` (znacznik „zbudowane”); `deferred-work.md` (DW-331, DW-332).
+- **Przegląd (thorough, 4 soczewki):** 23 ustalenia — high 0, medium 2, low 18, false 3. Poprawki (patch): wysyłka Intentu wyjęta do `sendFocusIntent` z testem (2 wiersze medium, jeden korzeń), bramka żądań 8 i wymóg żądania User-Agent N+1, sonda `hidden` wymaga kafelka, dwa zdania w docs, komentarze i nazwy testów po angielsku. Odroczone: komunikat błędu po odrzuconym `ApplyUpdate` (DW-332). Odrzucone z powodem w dzienniku: kolejność wpisów splittera (to samo założenie co w 11.11), brak wyjścia z `applying` bez końca procesu (projekt 11.11/11.13), brak komunikatu po rollbacku (DW-331, wyłączony przez Never), zerowanie `_applyCmdId` (zabezpieczenie), ręcznie wstrzykiwane zdarzenia w testach Orchestratora (wzorzec testów); trzy `false`: nazwa `supervisorChildExited`, `mutexAbandoned` u dziecka N+1 (decyzja planu), pozycjonowanie `.update-status`.
+- **Zalecenie przeglądu niezależnego:** `followup_review_recommended: false` (patch: medium 1 wpis, high 0; dwa wiersze medium to jeden korzeń).
+- **Weryfikacja (UM760):** po poprawkach `npm run typecheck` i `npm test` w `web/`: 53 pliki, 2062 testy, exit 0; `check-update.ps1 -SelfTest` w 5.1 i pwsh 7: 84 przypadki PASS; `check-checks-module.ps1` i `check-run-entries.ps1` w 5.1 i pwsh 7: exit 0. Wcześniej `dotnet test` (po zmianach C#, które nie zmieniły się po przeglądzie): 5260 testów, 1 porażka w `SingleInstanceTests.An_abandoned_mutex_is_taken_with_a_warning` (poza listą testów pulpitowych, kod `SingleInstance` nietknięty; 3 przebiegi osobno i 2 przebiegi całego `MediaStation.App.Tests` bez porażki — rozbieg przy równoległym obciążeniu); testy Core 22/22 w `OrchestratorUpdateTests`. Żywa kontrola `check-update.ps1` (A, B, C, R, S, D, Z) i zrzuty to etap E2E (osobna sesja).
+- **Ryzyka resztkowe:** przebieg A kontroli nie był jeszcze uruchomiony na żywo (self-test sprawdza ocenę, nie aplikację): klawisze przez `keybd_event` i okno shella na pierwszym planie, ścieżka handoffu z `Start-Process --supervise` i wymóg żądania User-Agent N+1 wyjdą dopiero w E2E. Przy odrzuconym `ApplyUpdate` zostaje rozpakowany katalog wersji, a Home mówi o pobieraniu (DW-332).
+- **Do zbiorczego odbioru UM760 (Open):** pilot fizyczny (dongle) z przyciskiem: Góra z zakładek, OK, wygląd fokusu z kanapy; prawdziwy GitHub Release `v<semver>` (Done when 7), czyli pełna droga na prawdziwym wydaniu; wygląd przycisku i linii statusu na ekranie TV (jedna linia, 48 px, bez nachodzenia na zakładki).
+- **Decyzje (auto), 2026-11-26:** element przycisku to `<span>`; linia statusu jest dzieckiem `<header>` z `position: absolute`; `sendFocusIntent` w `bridge.ts` zamiast rozgałęzienia w `App.tsx`; polski tekst błędu w skrypcie kontroli składany z `[regex]::Unescape` (5.1 czyta plik ASCII); DW-332 dla komunikatu po odrzuconym apply.
