@@ -3,7 +3,7 @@ title: 'Updater: CheckForUpdate z GitHub Releases, DownloadUpdate z weryfikacją
 type: 'feature'
 ticket: '13'
 created: '2026-11-26'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '237364bb663b69f9a519edcf22a8ccca86ac7ff7'
 route: 'full'
 route_source: 'pinned'
@@ -282,3 +282,29 @@ Dev 11.13, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26. Zro
 - **Nie robiono (etap E2E):** przebieg `tools/check-update.ps1` na żywo (paczki, instalacja, exe, serwer), przebieg G i odczyt `releases/latest` prawdziwego GitHub.
 - **Ryzyka resztkowe:** kontrola na żywo nie była uruchomiona, więc kształt wpisów logu w prawdziwym exe sprawdzą dopiero E2E (test pętli i fixture opisują go tak samo); `applying` nie ma wyjścia do wpisu 11.14; paczka nie ma podpisu (DW-329); oferta wisi do restartu po wycofaniu release'u (DW-330).
 - **Decyzje (auto) 2026-11-26:** pobranie assetu z `Accept: application/octet-stream` (adres `browser_download_url` to zwykłe pobranie, nie API); `cause` w `updateDownloadFailed` dla `releaseChanged`; sprzątanie `.partial-*` i `.stale-*` na początku pobrania; `UpdateEndpoint` zapisuje origin tak, jak `Uri` (`:80` znika), a port > 65535 wyłącza Updater.
+
+## E2E checks
+
+- Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26, ok. 07:14-07:17 (czas lokalny).
+- HEAD: `6f7d3a7d0f6c2a9bafa6a7c282cd2d803094c4a3`. Stan wyjściowy: brak procesów `MediaStation.exe`, brak `%LOCALAPPDATA%\Programs\MediaStation`, brak zadań `MediaStation-Check-*`.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Przebieg na żywo A-D, R (pełna kontrola) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-update.ps1` | **fail** (exit 1) | `VERDICT FAIL (1 problems)`: `run aborted: no mediastation-*.jsonl in ...\data\logs`. Kroki 1 packages, 2 install, 3 server: pass. Przebieg A przerwany, B, C, R, D nie ruszyły. Dowody: `%LOCALAPPDATA%\MediaStation\logs\update-evidence-20261126061423` |
+| Przebieg G i pełna kontrola w pwsh 7 | `pwsh -NoProfile -File tools/check-update.ps1 -GitHub` | **fail** (exit 1) | Ten sam błąd, ten sam krok (run A). Dowody: `...\update-evidence-20261126061541` |
+| Odczyt best-effort GitHub | `Invoke-WebRequest ... https://api.github.com/repos/fpiechowski/mediastation/releases/latest -SkipHttpErrorCheck` (pwsh 7) | **pass** | HTTP 404 `{"message":"Not Found",...}`: repo nie ma release'u (wynik poprawny wg planu) |
+| Gałąź bez `install.json` | nie dotyczy na żywo | not-applicable | powód w Design Notes (exe poszedłby na dane użytkownika) |
+| Izolacja (AC 3), obie próby | asercje w `finally` | pass (wycinkowo) | `Programs\MediaStation` nie powstał, brak zadań `MediaStation-Check-*` po przebiegu, brak wpisu `start` z pidami kontroli w logu użytkownika (nie ma nawet pliku `mediastation-2026-11-26.jsonl` tam), `Z cleanup: pass` |
+
+Nie wykonano na żywo (przez błąd kontroli): przebiegi A (dobra paczka), B (zła suma), C (ten sam), R (odrzucona), D (sieć), G (GitHub z domyślnym repo), czyli drugie i pierwsze kryterium akceptacji. Gałęzie `updateAvailable`, `downloading`, `applying`, `failed`, `updateChecksumMismatch` i `.sha256` z prawdziwego pakietu nie wystąpiły na żywo.
+
+Co pokazał przebieg A przed przerwaniem (z `run-A.jsonl`): exe z katalogu wersji `0.0.0-check...` wystartował z `install.json` i data rootem kontroli, bramka przepuściła Updater: `info updateApiOverride {api: http://localhost:<port>/repos/check-owner/mediastation-check/releases/latest}` i `info updateCheck {api, current: 0.0.0-check...}`. Logi poszły do `<data root>\logs`, a nie do logu użytkownika. Do pierwszego żądania HTTP i do `snapshotPublished` nie doszło, bo kontrola zamknęła aplikację po 0,7 s.
+
+### Porażka: kontrola przerywa przebieg A przed powstaniem logu
+
+- Oczekiwane: `Invoke-Run` czeka do 60 s na `snapshotPublished` (`tools/check-update.ps1:589`).
+- Zaobserwowane: w obu uruchomieniach (PS 5.1 i pwsh 7) `run aborted: no mediastation-*.jsonl in <tmp>\data\logs` ok. 0,2 s po `Start-Process`. Log aplikacji miał `start` o 06:15:08.002Z, a kontrola odczytała katalog wcześniej; potem `finally` zamknęło aplikację (`stop {exitCode: 0}` o 06:15:08.728Z).
+- Prawdopodobna przyczyna (przypuszczenie): `Get-RunEntries` (`tools/MediaStation.Checks.psm1:123-124`) rzuca `no mediastation-*.jsonl`, gdy katalog logów jest jeszcze pusty, a `Wait-For` (l.83-94) nie łapie wyjątku z warunku, więc pierwsza ocena warunku przerywa cały przebieg zamiast czekać. Inne kontrole mają tu logi wcześniej, bo ich katalog logów już ma plik z poprzednich przebiegów; data root kontroli jest nowy i pusty. Poprawka leży w `tools/check-update.ps1` (np. warunek w `Wait-For` owinięty w `try/catch` albo sprawdzenie `Test-Path` na plik przed `Get-RunEntries`); kod produktu na tym etapie nie wykazał błędu.
+- `-SelfTest` tego nie wykrył, bo nie uruchamia aplikacji.
+
+E2E verdict: fail
