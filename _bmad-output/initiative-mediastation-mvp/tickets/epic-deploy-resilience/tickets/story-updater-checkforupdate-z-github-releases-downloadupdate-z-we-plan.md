@@ -428,3 +428,21 @@ E2E verdict: fail
 Gałęzie, które wystąpiły na żywo: `updateAvailable`, `downloading`, `applying`, `failed`, `updateChecksumMismatch`, `updateCheckNoUpdate` (`notNewer`, `rejected`), `updateCheckFailed` (brak sieci), `updateCheckNoRelease` (G, publiczne API). Gałęzie, które nie wystąpiły na żywo: bramka `notInstalled`, `devServer`, `currentVersionInvalid`, `apiOverrideInvalid`; `releaseChanged`, `badPackage`, `checksumFileInvalid`, `versionDirBusy` (tylko testy jednostkowe `UpdaterTests`, `UpdateLogicTests`, `UpdaterSetupTests`).
 
 E2E verdict: pass
+
+### Attempt 3
+
+- Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26, 08:26-08:30 (czas lokalny).
+- HEAD: `801c850dc8ee7c4fbe52855078baea2dfc9cc833` (po poprawce Dev #3: wynik pobrania idzie do kolejki po sprzątaniu). Stan wyjściowy: drzewo czyste, brak procesów `MediaStation.exe`, brak `%LOCALAPPDATA%\Programs\MediaStation`, brak zadań `MediaStation-Check-*`. Uwaga: `status` planu to `done`, nie `built` (ustawił go Ticket lead); brief nakazuje przebieg, więc go wykonano.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Przebiegi na żywo A, B, C, R, D, kroki 1-3, S, Z (Windows PowerShell 5.1) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-update.ps1` | **pass** (exit 0) | `VERDICT PASS`; A (dobra paczka), B (zła suma), C (ten sam), R (odrzucona), D (sieć), S (żądania serwera), Z (izolacja) pass. Dowody: `%LOCALAPPDATA%\MediaStation\logs\update-evidence-20261126072615` |
+| To samo w pwsh 7 plus przebieg G | `pwsh -NoProfile -File tools/check-update.ps1 -GitHub` | **pass** (exit 0) | `VERDICT PASS`, wszystkie przebiegi plus G (publiczne API). `REMARK` G: `updateCheckNoRelease`. Dowody: `...\update-evidence-20261126072745` |
+| Odczyt best-effort GitHub | `Invoke-WebRequest ... releases/latest -SkipHttpErrorCheck` (pwsh 7) | **pass** | HTTP 404 `{"message":"Not Found"...}`: repo nie ma release'u (wynik poprawny wg planu) |
+| Izolacja (AC 3) | krok Z obu przebiegów, plus kontrola po przebiegach | **pass** | `Z cleanup: pass`; `Programs\MediaStation` nie istnieje; brak procesów `MediaStation.exe` i zadań `MediaStation-Check-*`; `git status` czysty; asercje kontroli: `config/` bez zmian, brak wpisu `start` z pidami kontroli, brak `Authorization` (krok S) |
+| Gałąź bez `install.json` | nie dotyczy na żywo | not-applicable | powód w Design Notes (exe poszedłby na dane użytkownika, AD-17); pokrywają ją testy `UpdateGate` i wpięcia |
+| Prawdziwy release `v<semver>` z paczką, pobranie z GitHub przez redirect | nie dotyczy | not-applicable | repo nie ma release'u (404); decyzja użytkownika, zbiorczy odbiór UM760 |
+
+Gałęzie, które wystąpiły na żywo: `updateAvailable`, `downloading`, `applying`, `failed`, `updateChecksumMismatch`, `updateCheckNoUpdate` (`notNewer`, `rejected`), `updateCheckFailed` (brak sieci), `updateCheckNoRelease` (G). Gałęzie, które nie wystąpiły na żywo: bramka `notInstalled`, `devServer`, `currentVersionInvalid`, `apiOverrideInvalid`; `releaseChanged`, `badPackage`, `checksumFileInvalid`, `versionDirBusy` (tylko testy jednostkowe).
+
+E2E verdict: pass
