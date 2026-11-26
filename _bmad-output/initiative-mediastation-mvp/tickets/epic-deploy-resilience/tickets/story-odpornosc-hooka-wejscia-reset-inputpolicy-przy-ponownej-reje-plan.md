@@ -3,7 +3,7 @@ title: 'Odporność hooka wejścia: reset InputPolicy przy ponownej rejestracji 
 type: 'bugfix'
 ticket: '15'
 created: '2026-11-26'
-status: 'built'
+status: done
 baseline_revision: '71a18537dbeec0dbeb6549c0c2c082fe7fcded28'
 route: 'full'
 route_source: 'pinned'
