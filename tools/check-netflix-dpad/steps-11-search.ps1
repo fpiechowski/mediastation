@@ -70,8 +70,8 @@ function Close-OskByBack {
     # Ticket 8.21 (DW-285): the entry names what closed the keyboard.
     if ([string]$last.data.action -cne 'back') { Problem "${Step}: oskClosed action $($last.data.action), expected back" }
     if (-not (Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $App.Id -Msg 'pageOskDelivered' | Select-Object -Skip $deliveredBefore | Where-Object { $_.data.active -eq $false }).Count -ge 1 })) { Problem "${Step}: no pageOskDelivered {active: false} within 4 s" }
-    # Ticket 11.17 (DW-293): the wait is the longest road to `ShowShell` (Get-ShellAfterBackBudgetMs of the module: the page's 500 ms deadline, the executor's
-    # retry with the foreground settle of this config, one reconcile pass), no longer a fixed 1 s, so the scan below cannot run before a late ShowShell.
+    # Ticket 11.17 (DW-293): the wait is the longest road to `ShowShell` on an idle window manager (Get-ShellAfterBackBudgetMs of the module: the page's 500 ms
+    # deadline, the executor's retry with the foreground settle of this config, one reconcile pass), no longer a fixed 1 s; not a hard bound (DW-341).
     $budgetMs = Get-ShellAfterBackBudgetMs -ForegroundSettleMs (Read-ForegroundSettleMs -ConfigDir $configDir)
     Start-Sleep -Milliseconds $budgetMs
     # Ticket 8.21 (DW-285): a Back that closes the keyboard leaves the app in the foreground: neither with the close nor after it does the show of this
@@ -466,6 +466,8 @@ if ($state.galleryCards -lt 1) { Stop-NotApplicable 'no results on the new /sear
 # Ticket 11.17 (DW-238): the keyboard may open late, so the counters settle before they are read; Wait-OskSettled does not close it here, the branch below does.
 if (Wait-OskSettled -Step 'fresh-search' -NoClose) {
     # Ticket 8.4 (R1): the late autofocus opened the keyboard by itself, so the first key goes to it; Back closes it and the ring is on the first result.
+    # Independent review of 11.17: the settle above can wait up to 6 s, so an autofocus that came during it is read again here, not only from before the wait.
+    $lateAutofocus = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageTextFocus' | Select-Object -Skip $freshFactsBefore | Where-Object { $_.data.active -eq $true }).Count -gt 0
     if (-not $lateAutofocus) { Problem 'fresh-search: the keyboard is open without a late autofocus' }
     Close-OskByBack -App $app -Step 'fresh-search-back'
     $state = Get-State

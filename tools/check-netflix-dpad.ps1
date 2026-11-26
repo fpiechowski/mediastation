@@ -134,7 +134,10 @@ param(
 # the log entries) in child processes and exits with their result. It starts no app, no Edge and no Netflix and imports nothing here, so it stands before
 # everything else.
 if ($SelfTest) {
+    $global:LASTEXITCODE = $null
     & (Join-Path $PSScriptRoot 'run-check-selftests.ps1') -Check 'check-netflix-dpad' -Scripts @('check-dpad-verdict.ps1', 'check-watch-keys-prompt.ps1', 'check-dpad-title-steps.ps1', 'check-dpad-login-step.ps1', 'check-run-entries.ps1')
+    # A runner that did not run (missing, or a throw before its exit) leaves no exit code, and `exit $null` would be 0.
+    if ($null -eq $LASTEXITCODE) { Write-Host 'SELFTEST FAIL: check-netflix-dpad: tools/run-check-selftests.ps1 did not run to its end'; exit 1 }
     exit $LASTEXITCODE
 }
 

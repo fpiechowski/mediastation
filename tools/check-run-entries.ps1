@@ -564,7 +564,11 @@ $samples = @(Quiet-Samples | ForEach-Object { Sample $_.t $false $false $false }
 Report-Problems 'dw276-after-close-outside-the-view' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples $samples) 'outside the view of the page.*not measured' 1
 Report-Problems 'dw276-after-close-samples-stop-early' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples @(Quiet-Samples | Where-Object { $_.t -le 2000 })) 'stop at 2000 ms, expected at least 3000 ms' 1
 Report-Problems 'dw276-after-close-no-samples' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples @()) 'no sample of the cursor point' 1
-Report-Problems 'dw276-after-close-sheet-off-at-the-end' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples @(Quiet-Samples | ForEach-Object { if ($_.t -eq 3000) { Sample 3000 $false $false $true $false } else { $_ } })) 'does not hold the sheet' 1
+# Independent review of 11.17: one late sample is not a span from the start (the first gap counts from t = 0), and a sample with no facts measured nothing.
+Report-Problems 'review-after-close-one-late-sample-is-not-measured' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples @((Sample 3000))) 'gap of 3000 ms' 1
+$samples = @(Quiet-Samples | ForEach-Object { if ($_.t -eq 1500) { [pscustomobject]@{ t = 1500; inView = $null; inCard = $null; cardHovered = $null; previewOpen = $null; pointerSheetOn = $true } } else { $_ } })
+Report-Problems 'review-after-close-a-sample-with-no-facts-is-not-measured' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples $samples) '1 samples after the close have no inView.*first at 1500 ms' 1
+Report-Problems 'dw276-after-close-sheet-off-at-the-end'@(Get-AfterCloseSampleProblems -Label 'results-back' -Samples @(Quiet-Samples | ForEach-Object { if ($_.t -eq 3000) { Sample 3000 $false $false $true $false } else { $_ } })) 'does not hold the sheet' 1
 function Control([double]$Seconds, [bool]$Hover, [bool]$Preview, [bool]$Sheet = $false, [bool]$Hidden = $false) { [pscustomobject]@{ seconds = $Seconds; pointerSheetOn = $Sheet; cardHovered = $Hover; previewOpen = $Preview; cursorHandleZero = $Hidden } }
 $wake = [pscustomobject]@{ wakeSeen = $true }
 # The run of ticket 11.16: hover from 0.83 s, the preview from 1.65 s, and in the last sample the card under the modal has no hover.
@@ -614,6 +618,13 @@ $gapFindings = Get-SeriesExitFindings -AtExit 0 -AfterExit 0 -Later 0 -Dropped 0
 Report-Problems 'dw339-series-an-empty-field-before-is-not-emptied-by-the-series' @($gapFindings.problems) 'series was not running' 1
 $gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 9 -Dropped 9 -PageClicks 1 -LengthBefore 20
 Report-Problems 'dw339-series-a-page-click-stays-a-check-problem-beside-the-gap' @($gapFindings.problems) 'reached the page as a click' 1
+# Independent review of 11.17: a cursor that did not leave the window (a clamped or reverted move) makes the series a plain hold: a problem of the check, never the
+# known red of DW-339.
+$gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 14 -Dropped 8 -PageClicks 0 -LengthBefore 8 -CursorLeft $false
+Report-Problems 'review-series-cursor-that-stayed-in-is-a-check-problem' @($gapFindings.problems) 'the cursor did not leave the window' 1
+Report-Problems 'review-series-cursor-that-stayed-in-files-no-product-gap' @($gapFindings.productGap) '' 0
+$gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 14 -Dropped 8 -PageClicks 0 -LengthBefore 8 -CursorLeft $true
+Report-Problems 'review-series-cursor-that-left-keeps-the-product-gap' @($gapFindings.productGap) 'went on after' 2
 # Add-KnownRed and Add-SeriesExitFindings run in a child scope: they read `$knownRed`, `$StrictKnownRed` and `Problem` of the caller, and nothing here may leak into the
 # cases after it. Note and Add-Jsonl are the module's own (a script may not define them); the records go to a file of the temp directory.
 & {
@@ -623,6 +634,7 @@ Report-Problems 'dw339-series-a-page-click-stays-a-check-problem-beside-the-gap'
     $knownRedJsonl = Join-Path ([System.IO.Path]::GetTempPath()) ('check-run-entries-known-red-' + [guid]::NewGuid().ToString('N') + '.jsonl')
     Set-CheckContext -EvidenceJsonl $knownRedJsonl
     function Problem { param([string]$Message) $problems.Add(('[{0}] {1}' -f $script:currentStep, $Message)) }
+    try {
     $StrictKnownRed = $false
     Add-KnownRed -Dw 'DW-339' -Message 'cursor-series-exit: the series went on'
     Report-Problems 'dw339-known-red-is-listed-not-a-problem' @($problems) '' 0
@@ -639,9 +651,18 @@ Report-Problems 'dw339-series-a-page-click-stays-a-check-problem-beside-the-gap'
     $problems.Clear(); $knownRed.Clear()
     Add-SeriesExitFindings -Findings (Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 3 -Dropped 3 -PageClicks 0 -LengthBefore 20)
     Report -Variant 'steps' -Name 'dw339-routing-a-series-that-stops-files-nothing' -Got ('problems={0} knownRed={1}' -f $problems.Count, $knownRed.Count) -Expect 'problems=0 knownRed=0'
-    Set-CheckContext -EvidenceJsonl ''
-    Remove-Item -LiteralPath $knownRedJsonl -Force -ErrorAction SilentlyContinue
+    }
+    finally {
+        # Independent review of 11.17: the context and the temp file are reset also when a case throws.
+        Set-CheckContext -EvidenceJsonl ''
+        Remove-Item -LiteralPath $knownRedJsonl -Force -ErrorAction SilentlyContinue
+    }
 }
+# Independent review of 11.17: the switch that Add-KnownRed reads is the parameter of the check, by name, so -StrictKnownRed on the command line reaches it.
+$strictParam = @($oskAst.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -ceq 'StrictKnownRed' -and $_.StaticType -eq [switch] })
+$knownRedFn = $oskAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Add-KnownRed' }, $true)
+$readsStrict = ($null -ne $knownRedFn) -and @($knownRedFn.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ceq 'StrictKnownRed' }, $true)).Count -gt 0
+Report -Variant 'steps' -Name 'review-strict-known-red-is-the-switch-of-the-check' -Got ('param={0} read={1}' -f $strictParam.Count, $readsStrict) -Expect 'param=1 read=True'
 Report-Problems 'dw280-short-hold-is-a-click' @(Get-ShortHoldProblems -Deletes 1 -Holds 0 -Dropped 1) '' 0
 Report-Problems 'dw280-short-hold-took-the-long-step' @(Get-ShortHoldProblems -Deletes 2 -Holds 1 -Dropped 2) 'logged 1 hold entries' 3
 Report-Problems 'dw280-short-hold-deleted-nothing' @(Get-ShortHoldProblems -Deletes 0 -Holds 0 -Dropped 0) 'logged 0 deletions, expected exactly 1' 2

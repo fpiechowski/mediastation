@@ -216,7 +216,10 @@ param(
 # Ticket 11.17: -SelfTest runs the test scripts of this check (the log entries and the pure decisions of its steps, the key breakdown) in child processes and
 # exits with their result. It starts no app, no Edge and no Netflix, touches no `config\` and imports nothing here, so it stands before everything else.
 if ($SelfTest) {
+    $global:LASTEXITCODE = $null
     & (Join-Path $PSScriptRoot 'run-check-selftests.ps1') -Check 'check-osk-netflix' -Scripts @('check-run-entries.ps1', 'check-dpad-title-steps.ps1')
+    # A runner that did not run (missing, or a throw before its exit) leaves no exit code, and `exit $null` would be 0.
+    if ($null -eq $LASTEXITCODE) { Write-Host 'SELFTEST FAIL: check-osk-netflix: tools/run-check-selftests.ps1 did not run to its end'; exit 1 }
     exit $LASTEXITCODE
 }
 
@@ -1015,7 +1018,7 @@ function Get-DoneHoldProblems {
     param([string]$Label, [int]$Closed, [bool]$Open, [object[]]$Entries = @(), [bool]$FieldIsMarker)
     $problems = New-Object System.Collections.Generic.List[string]
     if ($Closed -gt 0 -or -not $Open) { $problems.Add("${Label}: ""Gotowe"" held past the threshold closed the keyboard") }
-    if (@($Entries | Where-Object { $_.data.close -eq $true -or $_.data.typed -eq $true -or $_.data.deleted -eq $true -or ($null -ne $_.data.close -and $_.data.close -ne $false) }).Count -gt 0) { $problems.Add("${Label}: the hold on ""Gotowe"" closed, typed or deleted") }
+    if (@($Entries | Where-Object { $_.data.typed -eq $true -or $_.data.deleted -eq $true -or ($null -ne $_.data.close -and $_.data.close -ne $false) }).Count -gt 0) { $problems.Add("${Label}: the hold on ""Gotowe"" closed, typed or deleted") }
     if (-not $FieldIsMarker) { $problems.Add("${Label}: the field changed") }
     return $problems.ToArray()
 }
@@ -1031,9 +1034,15 @@ function Get-SeriesExitFindings {
     # judge whatever the product does: the series was not running, a deletion went unlogged, the release reached the page as a click. While the series runs on, the
     # deletions of the log and the length of the field are read a moment apart, so their difference is not judged then (`productGap` not empty), nor when the series
     # emptied a field (`Dropped` equals `LengthBefore`).
-    param([int]$AtExit, [int]$AfterExit, [int]$Later, [int]$Dropped, [int]$PageClicks, [int]$LengthBefore = -1)
+    # Independent review of 11.17: `CursorLeft` is whether the cursor, read back after the move, stood outside the window. When it did not, the series that goes on is
+    # what a held button does, not the gap of DW-339: that is a problem of the check (the exit was not measured), and nothing goes to `productGap`.
+    param([int]$AtExit, [int]$AfterExit, [int]$Later, [int]$Dropped, [int]$PageClicks, [int]$LengthBefore = -1, [bool]$CursorLeft = $true)
     $problems = New-Object System.Collections.Generic.List[string]
     $productGap = New-Object System.Collections.Generic.List[string]
+    if (-not $CursorLeft) {
+        $problems.Add('cursor-series-exit: the cursor did not leave the window, so the exit of the series was not measured')
+        return [pscustomobject]@{ problems = $problems.ToArray(); productGap = $productGap.ToArray() }
+    }
     if ($AtExit -lt 1) { $problems.Add('cursor-series-exit: no deletion came before the cursor left the window, so the series was not running') }
     if ($AfterExit - $AtExit -gt 1) { $productGap.Add("cursor-series-exit: the series went on after the cursor left the window ($($AfterExit - $AtExit) deletions after the exit, at most 1 allowed)") }
     if ($Later -ne $AfterExit) { $productGap.Add("cursor-series-exit: the series went on after the release outside the window ($AfterExit, then $Later deletions)") }
@@ -1073,10 +1082,14 @@ function Get-AfterCloseSampleProblems {
     $problems = New-Object System.Collections.Generic.List[string]
     $samples = @($Samples)
     if ($samples.Count -eq 0) { $problems.Add("${Label}: no sample of the cursor point after the close (not measured)"); return $problems.ToArray() }
-    $widest = 0
+    # Independent review of 11.17: the first gap is from t = 0 (the start of the watch) to the first sample, so one late sample alone is not a full span.
+    $widest = [int]$samples[0].t
     for ($i = 1; $i -lt $samples.Count; $i++) { $widest = [math]::Max($widest, [int]$samples[$i].t - [int]$samples[$i - 1].t) }
     if ($widest -gt $MaxGapMs) { $problems.Add("${Label}: the samples after the close have a gap of $widest ms, more than $MaxGapMs ms, so a short hover could have gone unseen (not measured)") }
     if (@($samples | Where-Object { $_.inView -eq $false }).Count -gt 0) { $problems.Add("${Label}: the cursor point is outside the view of the page, so the hover under it was not measured (not measured)") }
+    # A sample with no facts (the page expression gave no inView, cardHovered or previewOpen) measured nothing; it is never a quiet pass.
+    $blank = @($samples | Where-Object { $_.inView -isnot [bool] -or $_.cardHovered -isnot [bool] -or $_.previewOpen -isnot [bool] })
+    if ($blank.Count -gt 0) { $problems.Add("${Label}: $($blank.Count) samples after the close have no inView, cardHovered or previewOpen fact, first at $([int]$blank[0].t) ms (not measured)") }
     $firstPreview = @($samples | Where-Object { $_.previewOpen -eq $true })
     if ($firstPreview.Count -gt 0) { $problems.Add("${Label}: a hover preview opened under the closed keyboard (first sample at $([int]$firstPreview[0].t) ms after the close)") }
     $firstHover = @($samples | Where-Object { $_.cardHovered -eq $true })
@@ -1087,7 +1100,7 @@ function Get-AfterCloseSampleProblems {
 }
 
 function Measure-AfterCloseSamples {
-    # Ticket 11.17 (DW-276): samples the facts of the CSS point under the cursor (Get-CssPointFacts) every 100 ms until `Watch` (a stopwatch that started at the close)
+    # Ticket 11.17 (DW-276): samples the facts of the CSS point under the cursor (Get-CssPointFacts) every 100 ms until `Watch` (a stopwatch that started when Wait-OskClosed returned)
     # reads -UntilMs, each with a `cursor-after-<round>-sample` record (numbers and booleans only). The cursor is read each time, so a cursor that moved is measured
     # where it stands (its drift is a problem of its own).
     param([string]$Label, $Calibration, $Watch, $Samples, [int]$UntilMs)
@@ -1605,7 +1618,7 @@ try {
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-corner-$($corner.name)"; at = @($cursorCorner.at.X, $cursorCorner.at.Y); reached = $cursorCorner.reached; onKeyboard = $onKeyboard; pageMoves = $pageMoves; pageClicks = $pageClicks; focusLost = $focusLost; closed = $closed; open = $cornerState.open; fieldStillFocused = $pageState.activeIsField; pointerEntries = ((Get-Count -App $app -Msg 'oskPointerApplied') - $pointerBefore) })
         Note ("click in the {0} corner at {1},{2}: on the keyboard {3}, page moves {4}, page events {5}, field ended {6}, keyboard closed {7}, open {8}" -f $corner.name, $cursorCorner.at.X, $cursorCorner.at.Y, $onKeyboard, $pageMoves, $pageClicks, $focusLost, $closed, $cornerState.open)
         # A swallowed click reaches no window, so the keyboard applies nothing for it either (a corner inside the region again would hit the panel).
-        $cornerApplied = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore | Where-Object { $_.data.typed -eq $true -or $_.data.deleted -eq $true -or $_.data.close -eq $true })
+        $cornerApplied = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore | Where-Object { $_.data.typed -eq $true -or $_.data.deleted -eq $true -or $null -ne $_.data.close })
         # Ticket 11.17 (DW-275): the decision is Get-CornerClickProblems, a pure function with a red fixture of its own (a click that reached the page).
         $cornerVerdict = Get-CornerClickProblems -Record ([pscustomobject]@{ name = $corner.name; atX = $cursorCorner.at.X; atY = $cursorCorner.at.Y; onKeyboard = $onKeyboard; movesBase = $cornerMovesBase; pageMoves = $pageMoves; clicksBefore = $clicksBefore; pageClicks = $pageClicks; closed = $closed; open = $cornerState.open; focusLost = $focusLost; fieldFocused = $pageState.activeIsField; fieldIsMarker = (Test-QueryIs -Expected $Marker); applied = $cornerApplied.Count })
         foreach ($cornerProblem in $cornerVerdict.problems) { Problem $cornerProblem }
@@ -1659,7 +1672,7 @@ try {
     $doneEntries = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore)
     $doneClosed = (Get-Count -App $app -Msg 'oskClosed') - $closedBefore
     $doneOpen = (Get-OskState).open
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-hold-done'; oskClosed = $doneClosed; open = $doneOpen; entries = $doneEntries.Count; closeRequested = @($doneEntries | Where-Object { $_.data.close -eq $true }).Count; fieldLength = (Get-QueryLength) })
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-hold-done'; oskClosed = $doneClosed; open = $doneOpen; entries = $doneEntries.Count; closeRequested = @($doneEntries | Where-Object { $null -ne $_.data.close }).Count; fieldLength = (Get-QueryLength) })
     Note "Gotowe held: oskClosed $doneClosed, open $doneOpen"
     foreach ($doneProblem in (Get-DoneHoldProblems -Label 'cursor-hold-done' -Closed $doneClosed -Open $doneOpen -Entries $doneEntries -FieldIsMarker (Test-QueryIs -Expected $Marker))) { Problem $doneProblem }
 
@@ -1708,12 +1721,14 @@ try {
     $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
     $lengthBefore = Get-QueryLength -EmptyAsZero
     $seriesClicksBefore = Get-ClickCount
-    $seriesMark = @{ atExit = 0; afterExit = 0 }
+    $seriesMark = @{ atExit = 0; afterExit = 0; left = $false }
     $countDeletes = { @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore | Where-Object { $_.data.deleted -eq $true }).Count }
     Invoke-MouseHold -HoldMs ($LongPressMs + [int](1.5 * $RepeatIntervalMs)) -WhileHeld {
         $seriesMark.atExit = & $countDeletes
         Invoke-PerMonitor { [void]$native::ClipCursor([IntPtr]::Zero); [void]$native::SetCursorPos($aboveAt.x, $aboveAt.y) }
         Start-Sleep -Milliseconds (4 * $RepeatIntervalMs + 100)
+        # The cursor read back at the end of the wait outside: a move that was clamped or taken back leaves it on "Usun", and then the series is a plain hold.
+        $seriesMark.left = -not (Test-InRect -Point (Get-CursorPhysical) -Rect $rect)
         $seriesMark.afterExit = & $countDeletes
     }
     # Two intervals and a margin are enough to see a deletion that is due after the release; the cursor goes back into the window below, and a move with the button up
@@ -1725,7 +1740,7 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-series-exit'; deletesAtExit = $seriesMark.atExit; deletesAfterExit = $seriesMark.afterExit; deletesLater = $seriesLater; dropped = $seriesDropped; pageClicks = $seriesClicks; lengthBefore = $lengthBefore })
     Note "series on Usun with the cursor leaving the window: $($seriesMark.atExit) deletions at the exit, $($seriesMark.afterExit) after it, $seriesLater after the release, the field lost $seriesDropped characters, page clicks $seriesClicks"
     if ($seriesClicksBefore -lt 0 -or $seriesClicks -lt 0) { Problem 'cursor-series-exit: the click recorder was not in the page, so the release outside the window was not judged' }
-    $seriesFindings = Get-SeriesExitFindings -AtExit $seriesMark.atExit -AfterExit $seriesMark.afterExit -Later $seriesLater -Dropped $seriesDropped -PageClicks $seriesClicks -LengthBefore $lengthBefore
+    $seriesFindings = Get-SeriesExitFindings -AtExit $seriesMark.atExit -AfterExit $seriesMark.afterExit -Later $seriesLater -Dropped $seriesDropped -PageClicks $seriesClicks -LengthBefore $lengthBefore -CursorLeft $seriesMark.left
     # DW-339: the product does not end the series when the cursor leaves or the button is released outside (attempt 1 of the E2E stage); the run names it and goes on.
     Add-SeriesExitFindings -Findings $seriesFindings
     # The padding is 16 characters; a series that took more than that has taken the marker too, and the steps after this one start from a wrong text.
@@ -2416,10 +2431,12 @@ try {
         else { foreach ($key in $closing.keys) { [void](Press-OskKey -Key $key -Step $label) } }
         # The shell check after a Back waits until the cursor is measured, so the 2.5 s below still count from the close.
         Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason $closing.reason -Step $label -DeferShellCheck
-        # Ticket 11.17 (DW-276): from the close to 3 s after it the point under the cursor is sampled every 100 ms (Measure-AfterCloseSamples), not read once at 2.5 s.
+        # Ticket 11.17 (DW-276): for 3 s the point under the cursor is sampled every 100 ms (Measure-AfterCloseSamples), not read once at 2.5 s. The watch starts
+        # when Wait-OskClosed returns (oskClosed, pageOskDelivered {active: false} and the hidden window seen), not at the oskClosed entry itself: the time of that
+        # wait is not sampled (DW-340).
         $afterWatch = [System.Diagnostics.Stopwatch]::StartNew()
         $afterSamples = New-Object System.Collections.Generic.List[object]
-        # One continuous window to 3 s: the checks and the screenshot below come after it, so nothing between the close and the last sample goes unsampled.
+        # One continuous window to 3 s: the checks and the screenshot below come after it, so nothing from the start of the watch to the last sample goes unsampled.
         if ($null -ne $calibration) { Measure-AfterCloseSamples -Label "cursor-after-$($closing.name)" -Calibration $calibration -Watch $afterWatch -Samples $afterSamples -UntilMs 3000 }
         else { Start-Sleep -Milliseconds 3000 }
         $state = Get-State
@@ -2493,7 +2510,7 @@ try {
             $reopenPageClicks = (Get-ClickCount) - $reopenClicksBefore
             $reopenFocusLost = (Get-FocusLostCount) - $reopenFocusLostBefore
             $reopenClosed = (Get-Count -App $app -Msg 'oskClosed') - $reopenClosedBefore
-            $reopenApplied = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $reopenPointerBefore | Where-Object { $_.data.typed -eq $true -or $_.data.deleted -eq $true -or $_.data.close -eq $true })
+            $reopenApplied = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $reopenPointerBefore | Where-Object { $_.data.typed -eq $true -or $_.data.deleted -eq $true -or $null -ne $_.data.close })
             $reopenCursorAfter = Get-CursorPhysical
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "reopen-click-$($closing.name)"; at = @($reopenAt.X, $reopenAt.Y); engaged = $reopenEngagement.engaged; pageClicks = $reopenPageClicks; focusLost = $reopenFocusLost; closed = $reopenClosed; open = $reopenState.open; pointerEntries = ((Get-Count -App $app -Msg 'oskPointerApplied') - $reopenPointerBefore); cursorAfter = @($reopenCursorAfter.X, $reopenCursorAfter.Y) })
             Note ("{0}: click at the control point {1},{2} after the reopen: page events {3}, field ended {4}, keyboard closed {5}, open {6}" -f $label, $reopenAt.X, $reopenAt.Y, $reopenPageClicks, $reopenFocusLost, $reopenClosed, $reopenState.open)

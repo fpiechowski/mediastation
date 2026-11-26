@@ -3569,3 +3569,39 @@ reason: Dowód z logu przebiegu (`mediastation-2026-11-26.jsonl`, 21:32:17-21:32
 owner: epic-deploy-resilience
 status: open
 Update 2026-11-26 (auto), Dev 11.17 (próba 2), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): kontrola `tools/check-osk-netflix.ps1` nazywa ten wpis: część 4.7e o serii po wyjściu i po puszczeniu to linia `KNOWN RED (DW-339)`, rekord `known-red` i lista `knownRed` w podsumowaniu, nie porażka; `-StrictKnownRed` robi z niej problem. Pole ma 16 znaków dopełnienia, więc seria go nie opróżnia i kolejne podkroki mają oczekiwany tekst. Przypadki `-SelfTest`: `dw339-*` w `tools/check-run-entries.ps1`. Gdy produkt zostanie poprawiony, linia znika sama (zielony przebieg bez `knownRed`), a ten wpis się zamyka [ticket 11.17].
+
+### DW-340: Krok 7 kontroli OSK nie próbkuje czasu od wpisu `oskClosed` do powrotu `Wait-OskClosed`; stoper próbek po zamknięciu startuje dopiero po nim.
+origin: Review 11.17 (2026-11-27 (auto), przegląd niezależny bmad-review, soczewki adversarial, edge-case-hunter, verification-gap), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-osk-netflix.ps1` (krok 7: `Wait-OskClosed -DeferShellCheck`, `$afterWatch`, `Measure-AfterCloseSamples`)
+source_spec: epic-deploy-resilience, ticket 11.17 (DW-276)
+severity: low (E2E 11.17 próba 2: w 104 próbkach bez hover i podglądu; luka dotyczy tylko okna czekania na `pageOskDelivered {active: false}` i ukrycie okna, zwykle krótkiego, najwyżej 7 s)
+reason: `Wait-OskClosed` czeka na `oskClosed`, `pageOskDelivered {active: false}` i ukryte okno; dopiero potem startuje stoper i pierwsza próbka. Hover albo podgląd, który pojawi się i zniknie w tym czasie, nie jest widoczny. Przegląd 11.17 poprawił tylko część bez żywego przebiegu: pierwsza przerwa liczy się od startu stopera (`review-after-close-one-late-sample-is-not-measured`), a komentarze mówią, skąd liczy się czas. Poprawka pełna: liczyć `t` od chwili wpisu `oskClosed` (albo próbkować już w czasie czekania) i sprawdzić na żywo, że krok 7 nie dostaje fałszywej czerwieni z przerwy na początku.
+owner: epic-deploy-resilience
+status: open
+
+### DW-341: Budżet czekania po Back (`Get-ShellAfterBackBudgetMs`) to najdłuższa droga przy bezczynnym wątku menedżera okien, nie twarda granica; miejsca wywołania nie mają testu.
+origin: Review 11.17 (2026-11-27 (auto), przegląd niezależny bmad-review, soczewki edge-case-hunter, verification-gap), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/MediaStation.Checks.psm1` (`Get-ShellAfterBackBudgetMs`), `tools/check-netflix-dpad/steps-11-search.ps1` (`Close-OskByBack`), `tools/check-osk-netflix.ps1` (`Assert-NoShellAfterBack`)
+source_spec: epic-deploy-resilience, ticket 11.17 (DW-291, DW-293)
+severity: low (E2E 11.17 próba 2: brak `shellForeground` i `ShowShell` po Back w krokach 11 i 13c; w liniach bazowych też 0)
+reason: `Win32WindowManagerPort.cs` (komentarz `ReconcileIntervalMs`) mówi, że okres sondy plus `foregroundSettleMs` to nie jest granica ogólna: `WM_TIMER` czeka na kolejkę wątku i `Drain`, a ocena jest odroczona, gdy komenda okienna nie ma wyniku. `ShowShell` albo `foregroundChanged owner=shell` po budżecie nie jest liczony. Do tego żaden przypadek `-SelfTest` nie sprawdza, że oba miejsca wywołania podają ten sam budżet jako sen i jako `-WindowMs` (przypadki `dw293-*` wołają funkcje modułu osobno). Przegląd 11.17 poprawił tylko komentarze. Poprawka: przypadki na wyciągniętych `Close-OskByBack` i `Assert-NoShellAfterBack` z atrapami (`foregroundSettleMs` 2000, `owner=shell` 2,9 s po zamknięciu) i, jeśli trzeba, skan logu dłuższy od snu.
+owner: epic-deploy-resilience
+status: open
+
+### DW-342: `Wait-OskSettled` zamyka każdą otwartą OSK jako „late autofocus” bez sprawdzenia, czy przed `oskOpened` był `pageTextFocus {active: true}`.
+origin: Review 11.17 (2026-11-27 (auto), przegląd niezależny bmad-review, soczewki adversarial, edge-case-hunter), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-netflix-dpad/steps-11-search.ps1` (`Wait-OskSettled`, wołane w `Walk-RingToField` i w 13c)
+source_spec: epic-deploy-resilience, ticket 11.17 (DW-238); AD-9 (OSK otwiera się na fokus pola strony)
+severity: medium (fałszywa zieleń: regresja produktu, która otwiera OSK bez pola, przed 11.17 dawała czerwień strzałek w kroku 11, teraz jest notą i rekordem `late-autofocus`)
+reason: Kontrola nie odróżnia późnego autofokusu Netflixa od OSK otwartej bez fokusu pola. Reguła „każde `oskOpened` ma przed sobą `pageTextFocus {active: true}` od ostatniego `oskClosed`” wymaga najpierw dowodu z logów zielonych przebiegów, że ta para zawsze występuje w krokach 1-17; przegląd 11.17 nie czytał logów aplikacji i nie zmienił tej decyzji bez żywego przebiegu. Poprawka: czysta funkcja nad wpisami logu (para `pageTextFocus`/`oskOpened`), problem przy otwarciu bez fokusu, przypadki `-SelfTest` zielony i czerwony, potem przebieg D-pad.
+owner: epic-deploy-resilience
+status: open
+
+### DW-343: Podkrok 4.7d i seria 4.7e kontroli OSK mają dwie niesprawdzone przesłanki: dojście do „Gotowe” i zgodność liczby kasowań z długością pola w czasie biegnącej serii.
+origin: Review 11.17 (2026-11-27 (auto), przegląd niezależny bmad-review, soczewki adversarial, edge-case-hunter), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-osk-netflix.ps1` (4.7d `ok-hold-done-walk`; `Get-SeriesExitFindings`, warunek `$productGap.Count -eq 0`)
+source_spec: epic-deploy-resilience, ticket 11.17 (DW-280, DW-339); ticket 8.16 AC 3
+severity: low (E2E 11.17 próba 2: 4.7d zielony dwa razy, pole po 4.7e zgodne z oczekiwaniem; obie luki dają fałszywą zieleń tylko przy zmianie układu klawiatury albo przy kasowaniu bez wpisu)
+reason: (1) Droga `up x3, left x10, down x3, right x2` ma kończyć się na „Gotowe”, ale nic tego nie sprawdza; log `oskActionApplied` nie podaje klawisza. Długie OK na innym klawiszu, który nie pisze (warstwa, shift), też przechodzi. (2) Gdy seria biegnie dalej (DW-339, `productGap` niepusty), warunek „znaków utraconych tyle, ile wpisów kasowania” nie jest sądzony, więc kasowanie bez wpisu jest wtedy niewidoczne. Poprawka wymaga żywego przebiegu: (1) fakt fokusu panelu albo krótkie OK w tym miejscu jako kontrola; (2) ponowny odczyt licznika i długości po zakończeniu serii (po powrocie kursora i jednym interwale) i porównanie wtedy.
+owner: epic-deploy-resilience
+status: open

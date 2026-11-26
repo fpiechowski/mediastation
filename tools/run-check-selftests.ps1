@@ -34,12 +34,15 @@ foreach ($name in $Scripts) {
     $lines = @(& $hostPath -NoProfile -ExecutionPolicy Bypass -File $path 2>&1 | ForEach-Object { [string]$_ })
     $code = $LASTEXITCODE
     $passes = 0
+    $fails = 0
     foreach ($line in $lines) {
         if ($line -match '^PASS (.*)$') { $cases++; $passes++; Write-Host ('ok   {0}: {1}' -f $name, $Matches[1]) }
-        elseif ($line -match '^FAIL ') { $cases++; Write-Host ('FAIL {0}: {1}' -f $name, $line.Substring(5)) -ForegroundColor Red }
+        elseif ($line -match '^FAIL ') { $cases++; $fails++; Write-Host ('FAIL {0}: {1}' -f $name, $line.Substring(5)) -ForegroundColor Red }
         elseif ($code -ne 0 -and $line.Trim().Length -gt 0) { Write-Host ('     {0}: {1}' -f $name, $line) }
     }
-    if ($code -ne 0) { $failed++; Write-Host ('FAIL {0}: exit code {1}' -f $name, $code) -ForegroundColor Red }
+    # Independent review of 11.17: a FAIL case fails the script even when the script exits 0, and an exit code that is not set (a script that was not run) is a failure.
+    if ($null -eq $code -or $code -ne 0) { $failed++; Write-Host ('FAIL {0}: exit code {1}' -f $name, $code) -ForegroundColor Red }
+    elseif ($fails -gt 0) { $failed++; Write-Host ('FAIL {0}: exit 0 but {1} FAIL cases' -f $name, $fails) -ForegroundColor Red }
     elseif ($passes -eq 0) { $failed++; Write-Host ('FAIL {0}: exit 0 but no PASS case, so nothing was tested' -f $name) -ForegroundColor Red }
     else { Write-Host ('ok   {0}: exit 0' -f $name) }
 }

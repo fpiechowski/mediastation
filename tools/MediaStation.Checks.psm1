@@ -588,7 +588,8 @@ function Get-ShellAfterBackBudgetMs {
     # longest road to `ShowShell` is a page that answers at the deadline (BackPolicy.PageAnswerTimeout, 500 ms), then the executor's retry with its
     # foreground settle (`foregroundSettleMs` of settings.json, 100-2000, default 300), then one pass of the reconcile loop (Win32WindowManagerPort
     # ReconcileIntervalMs, 500 ms), and 200 ms of slack. With the default settle that is 1500 ms, the window the checks used before. A value outside
-    # 100-2000, or none (-1), counts as the default, as ConfigValidation does not accept it either.
+    # 100-2000, or none (-1), counts as the default, as ConfigValidation does not accept it either. This is the longest road on an idle window manager thread,
+    # not a hard bound: Win32WindowManagerPort says the reconcile can wait on its thread queue, or be deferred while a window command has no result (DW-341).
     param([int]$ForegroundSettleMs = -1)
     $settle = if ($ForegroundSettleMs -ge 100 -and $ForegroundSettleMs -le 2000) { $ForegroundSettleMs } else { 300 }
     return 500 + $settle + 500 + 200
