@@ -3,7 +3,7 @@ title: 'Okno OSK: osłona utworzenia okna, rozmieszczenie przy innym monitorze i
 type: 'bugfix'
 ticket: '16'
 created: '2026-11-26'
-status: 'built'
+status: 'in-progress'
 baseline_revision: 'eab8af6f12a3f4b54341e02fadc9449e14cd5660'
 route: 'full'
 route_source: 'pinned'
@@ -219,3 +219,41 @@ Status: built. Dev 11.16, 2026-11-26 (auto), ran on UM760 (MEDIASTATION, F7BSI, 
 **Weryfikacja** (ta maszyna, jeden ekran 3840×2160 przy 200%): `dotnet build` 0 błędów; `dotnet test` całość po poprawkach: 5379 testów, 0 porażek, 1 pominięty (`Dw301_burst_measurement_opt_in`, opt-in). Wszystkie wiersze macierzy mają test, który się uruchomił. `OskWindowCornerHoverTests`, `OskWindowHintTests` i `ForegroundTextSinkNotepadTests` przeszły (porównanie z `master` niepotrzebne). `tools/check-osk-netflix.ps1` nie uruchamiano (etap E2E). Zmienione `tools/` i `web/`: brak.
 
 **Ryzyka resztkowe.** (1) Drugi ekran i mieszane DPI tylko na fake'ach (zbiorczy odbiór UM760). (2) Gałąź porażki utworzenia okna sprawdzają tylko testy (bez wstrzykiwania błędu do produktu). (3) `LeftButtonDown` w prawdziwym kliku sprawdzi dopiero E2E. (4) Kolejność w `StartRun`: `Show()` okna OSK stoi przed `SetOskHwnd` (nic nie czyta uchwytu między nimi).
+
+## E2E checks
+
+Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), jeden ekran 3840×2160 przy 200%. HEAD `c157eeb6a8fca5ba733a34a9a78986ab5a090f4e`. Czas: 2026-11-26, około 20:00–20:16 (czas lokalny skryptu). Publish: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, exit 0.
+
+Hash `%LOCALAPPDATA%\MediaStation\config\` (`Get-FolderHash`) przed i po każdym biegu na żywo: `AD105C3C400168A24B3DBA634A2F0F8B352280087C06943C49DA235B7B7C7EF0`, bez zmiany (3 biegi).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Przebieg `check-osk-netflix.ps1` na HEAD, bieg 1 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | **fail** (exit 1, jeden problem) | `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261126-200154` |
+| To samo, bieg 2 (powtórzenie) | jw. | **fail** (exit 1, ten sam jeden problem) | `…\osk-netflix-evidence-20261126-200620` |
+| To samo na bazie `eab8af6` (tymczasowy `git worktree`, usunięty po biegu) | jw., publish bazy | **fail** (exit 1, ten sam problem) | `…\osk-netflix-evidence-20261126-201106` |
+| `open-m1-rect` równy 224, 1388, 3392×664 (±1 px) | `measurements.jsonl` | pass | `left 224, top 1388, width 3392, height 664` we wszystkich trzech biegach (HEAD ×2, baza) |
+| Krok 2: M1 (5 punktów, okno panelu), M2 (pierwszy plan, fokus pola bez zmian) | w biegu | pass | log biegu 1: `M1 … root the keyboard window` ×5, `M2 foreground unchanged, hasFocus True, field focus True` |
+| Krok 4: klik `p` (sam press bez znaku), „Usun”, klik poza oknem połknięty (DW-246: zwykły klik nadal działa) | w biegu | pass | `cursor-click: the field holds the expected 5 characters: True`, `cursor-delete … 4 characters: True`, `cursor-still-click-outside: drift 0` |
+| Krok 4.6: rogi (osk-cursor-corners) | w biegu | pass | cztery wiersze `click in the … corner … on the keyboard True, page moves 0, … open True` |
+| Krok 4.7: przytrzymanie | w biegu | pass | `long click on a: 1 entries, 1 hold`, `cursor-hold-delete-pad … 8 characters: True`, `cursor-hold-delete-restore … 4 characters: True` |
+| Wpisy logu biegu: `warn`/`error` poza `appIconMissing` | w biegu | pass | wiersz skryptu „warn and error entries of the run: appIconMissing x1” (czyli brak `oskWindowCreateFailed`, `oskWindowRegionFailed`, `oskMonitorUnavailable`, `oskShowFailed`); `oskWindowCreated` w logu dnia: wpisy są, osobnego zliczenia ×1 na bieg nie wykonano (skrypt tego nie wypisuje) |
+| Krok 7: `preview-control` (karta pod kursorem ma hover po ruchach) | w biegu | **fail** | patrz niżej |
+| Po biegu: brak `MediaStation.exe`, `GetClipCursor` | `Get-Process MediaStation`, `GetClipCursor` | pass | brak procesów; clip 0,0,1920,1080 (cały ekran w widoku tego procesu) |
+| Po biegu: żaden klawisz nie wisi | — | not-applicable | osobnej sondy nie uruchomiono; skrypt kończy się bez wiszącego klawisza w kroku 4.7 (zwolnienie po długim kliku sprawdzone) |
+| Porażka utworzenia okna OSK | — | not-applicable | brak wstrzykiwania błędu do produktu (decyzja planu); testy `OskWindowStartupTests`, `WindowlessOskPortTests`, testy tekstu źródła |
+| `CreateRoundRectRgn`/`SetWindowRgn` = 0 | — | not-applicable | testy `OskWindowRegionTests` |
+| Drugi ekran i mieszane DPI | — | not-applicable | jeden ekran na UM760; testy na fake'ach i `OskWindowPlacementTests`; zbiorczy odbiór UM760 z telewizorem (pozycja `deferred` planu) |
+| Zwolnienie po wyjściu bez `MouseLeave` | — | not-applicable | testy kontrolera `OskPointerTests` |
+| `web` w `Unavailable` | — | not-applicable | nieosiągalne w produkcie; test `OrchestratorTextFocusTests` |
+
+### Porażka: krok 7 `preview-control`
+
+- Oczekiwane: po ruchach kursora w rundzie `back` karta pod kursorem ma hover (`cardHovered` true) w chwili pomiaru.
+- Zaobserwowane (bieg 1, `measurements.jsonl`): `preview-control-wake`: `wakeSeen true`, `pointerSheetOn false`, `cardHovered false`; `preview-control-step` po 0,83 s: `cardHovered true`; po 1,65 s: `cardHovered false`, `previewOpen true`; `preview-control`: `hovered false`, `previewOpen true`, `pointerSheetOn false`, `cursorHandleZero false`, `seconds 4.1`. Wiersz skryptu: `PROBLEM: preview-control: the card under the cursor has no hover after the trusted moves`; `VERDICT FAIL (1 problems)`.
+- Ta sama porażka, ten sam wiersz, w biegu 2 na HEAD i w biegu na bazie `eab8af6` (bez zmian tego ticketu). Hover był (krok po 0,83 s), a potem Netflix otworzył podgląd karty i hover z karty zniknął; kontrola próbkuje po otwarciu podglądu.
+- Przyczyna (domysł): niezależna od 11.16, zależna od zachowania strony Netflixa (podgląd karty zastępuje hover) i od momentu próbki kontroli; pokrewna pozycji DW-276 (krok 7, `preview-control`, długość próbki). Nie ma na to wpisu w AGENTS.md jako znanego czerwonego kroku, więc skrypt nie jest wyłączony z werdyktu.
+- Zmiana `src/` i `tools/check-*` jest poza tym etapem.
+
+Kroki dotyczące okna OSK tego ticketu (start z `oskWindowCreated`, `open-m1-rect`, M1, M2, kroki 4, 4.6, 4.7) są zielone na HEAD.
+
+E2E verdict: fail
