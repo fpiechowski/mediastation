@@ -201,3 +201,22 @@ deferred: []
 - `ReleaseWorkflowTests` to test kształtu YAML, nie przebiegu.
 
 **Open dla Ticket leada / zbiorczego odbioru:** rzeczywisty tag testowy `v0.0.0-test.1` (push, `gh release view` z dwoma assetami, potem `gh release delete v0.0.0-test.1 --cleanup-tag --yes`) wymaga decyzji użytkownika, bo `v<semver>` publikuje GitHub Release. Etap E2E ma uruchomić `check-release-package.ps1 -Version 0.0.0-test.1` w obu edycjach PowerShell i `--version` przez `Start-Process` z przekierowaniem (patrz `## Verification`).
+
+## E2E checks
+
+- Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: `82cfbdcf3ae474912cf1b844047eaaabdca16eba`. Czas: 2026-11-26, ok. 02:45-02:55 (+01:00).
+- Limit z briefu: bez push tagu i gałęzi, bez `gh release` i `gh workflow run` na `fpiechowski/mediastation`; bez instalacji w `%LOCALAPPDATA%\Programs\MediaStation`.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Paczka i kontrola w Windows PowerShell 5.1 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-release-package.ps1 -Version 0.0.0-test.1` | pass | exit 0; PASS 1-6 (package, sha256, entries, versions of the exe, --version, no start entry in the log of the user); `VERDICT PASS` |
+| Paczka i kontrola w pwsh 7 | `pwsh -NoProfile -File tools/check-release-package.ps1 -Version 0.0.0-test.1` | pass | exit 0; PASS 1-6; `VERDICT PASS` |
+| `--version` przez `Start-Process` z przekierowaniem | `Start-Process <rozpakowany>\MediaStation.exe -ArgumentList '--version' -RedirectStandardOutput <plik> -Wait -PassThru` | pass | `ExitCode` 0; plik ma 1 linię: `0.0.0-test.1` |
+| `.sha256` z `package.ps1` | `package.ps1 -Version 0.0.0-test.1 -OutDir <tmp>` | pass | exit 0; zip i `.sha256` są; pierwsze 64 znaki `.sha256` = `Get-FileHash` (`437bd7e0...e3432`); format `<hash>  <nazwa zipu>` |
+| actionlint 1.7.12 na `.github/workflows/release.yml` | pobranie z `rhysd/actionlint` (odczyt) do katalogu tymczasowego, suma SHA256 z `checksums.txt` zgodna | pass | exit 0, bez wyjścia |
+| Push tagu `v0.0.0-test.1` i `gh release view` | - | not-applicable | `v<semver>` publikuje GitHub Release: decyzja użytkownika (AGENTS.md). Na listę zbiorczego odbioru. |
+
+- Foreground i mutex: `--version` nie ma okna, więc nie brał foreground. Krok 6 kontroli potwierdził brak wpisu `start` z `pid` procesu w logu użytkownika.
+- Katalogi tymczasowe usunięte; `git status --short` czysty przed zapisem tej sekcji. Plan jest jedyną zmianą.
+
+E2E verdict: pass
