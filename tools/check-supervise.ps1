@@ -812,6 +812,17 @@ function Get-HandoffRunProblems {
     return $problems.ToArray()
 }
 
+function Get-NewSupervisorProblems {
+    # Run H, the new supervisor against the old one: another process, and the old one is gone. The parent link is not judged: the new supervisor is
+    # started by the old one with a plain Process.Start, and WMI keeps the pid of the creator as ParentProcessId after the creator ended (ticket 11.11, E2E).
+    # Survival after the end of the old supervisor is judged by Get-HandoffSamplingProblems.
+    param([int]$OldPid, [int]$NewPid, [bool]$OldAlive, [int]$NewParentPid)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($NewPid -eq $OldPid) { $problems.Add('the new supervisor has the pid of the old one') }
+    if ($OldAlive) { $problems.Add('the old supervisor is still alive when the new one is found') }
+    return $problems.ToArray()
+}
+
 function Get-HandoffSamplingProblems {
     # Run H, a sample of the process list every 250 ms from the `--apply-version` to 30 s after the old supervisor ended: the stand-in stays alive, at most one
     # child (a MediaStation.exe that is neither a supervisor nor the CLI) lives at a time, and after the old supervisor ended the new one lives in every sample.
@@ -1133,6 +1144,10 @@ function Invoke-SelfTest {
     Assert-Has 'H: the old run is older than the check' @(Get-HandoffRunProblems -OldRun $runs[8] -NewRun $runs[9] -VersionFrom '0.0.0-selftest' -VersionTo '0.0.1-selftest' -AppId $NativeAppId -NotBefore ([DateTimeOffset]::Parse('2026-11-25T14:00:00Z')) -MaxDelayMs $MaxDelayMs) 'older than this check'
     Assert-Case 'H: the list of warnings passes both runs' (@(Get-LevelProblems -Run $runs[8] -Allowed @('mutexAbandoned', 'appIconMissing', 'applyVersionRejected')).Count -eq 0 -and @(Get-LevelProblems -Run $runs[9] -Allowed @('mutexAbandoned', 'appIconMissing', 'applyVersionRejected')).Count -eq 0) ((Get-LevelProblems -Run $runs[8] -Allowed @('mutexAbandoned', 'appIconMissing', 'applyVersionRejected')) -join ' | ')
     Assert-Has 'H: applyVersionRejected is not on the list of run K' @(Get-LevelProblems -Run $runs[8] -Allowed @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')) 'applyVersionRejected'
+    # Regression of the E2E failure of ticket 11.11: WMI shows the ended old supervisor as the parent of the new one; that is not a problem.
+    Assert-Case 'H new supervisor: the creator pid as ParentProcessId passes (the old one ended)' (@(Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $false -NewParentPid 100).Count -eq 0) ((Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $false -NewParentPid 100) -join ' | ')
+    Assert-One 'H new supervisor: the same pid as the old one' @(Get-NewSupervisorProblems -OldPid 100 -NewPid 100 -OldAlive $false -NewParentPid 4) 'pid of the old one'
+    Assert-One 'H new supervisor: the old one is still alive' @(Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $true -NewParentPid 100) 'still alive'
     $goodHandoff = @(1..8 | ForEach-Object { [pscustomobject]@{ PAlive = $true; Children = ($_ % 2); OldAlive = ($_ -lt 4); NewSupervisors = 1 } })
     Assert-Case 'H sampling: the stand-in lives, one child at most, the new supervisor outlives the old one' (@(Get-HandoffSamplingProblems -Samples $goodHandoff).Count -eq 0) ((Get-HandoffSamplingProblems -Samples $goodHandoff) -join ' | ')
     Assert-One 'H sampling: the stand-in died' @(Get-HandoffSamplingProblems -Samples ($goodHandoff + @([pscustomobject]@{ PAlive = $false; Children = 1; OldAlive = $false; NewSupervisors = 1 }))) 'not alive'
@@ -2089,7 +2104,9 @@ try {
                     $c2H = [int]$pairNewH.Child.ProcessId
                     Note "run H: new supervisor pid $sNewH, child pid $c2H"
                     if (([string]$pairNewH.Supervisor.CommandLine) -notmatch ('--supervise\s+--rollback-to\s+' + [regex]::Escape($version) + '\s*$')) { $found.Add("the new supervisor has the command line '$($pairNewH.Supervisor.CommandLine)', expected one that ends with --supervise --rollback-to $version") }
-                    if ([int]$pairNewH.Supervisor.ParentProcessId -eq $sPidH) { $found.Add('the new supervisor is a child of the old one') }
+                    # What must hold is survival, not a parent link: WMI keeps the pid of the creator as ParentProcessId after it ended, so a new supervisor
+                    # started by the old one always shows it. The sampling above proves that the new supervisor lived on after the old one ended.
+                    foreach ($problem in (Get-NewSupervisorProblems -OldPid $sPidH -NewPid $sNewH -OldAlive ($null -ne (Get-Process -Id $sPidH -ErrorAction SilentlyContinue)) -NewParentPid ([int]$pairNewH.Supervisor.ParentProcessId))) { $found.Add($problem) }
                     if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the new child (run H)' -Condition { @(Get-ChildEntries -ChildPid $c2H -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the child of N+1 within 60 s') }
                     if (-not (Wait-For -Seconds 30 -What 'appWindowAttached of the new child (run H)' -Condition { @(Get-ChildEntries -ChildPid $c2H -Msg 'appWindowAttached').Count -ge 1 })) { $found.Add('no appWindowAttached (adoption) of the child of N+1 within 30 s') }
                     if (-not (Wait-For -Seconds 15 -What 'readySignaled of the new child (run H)' -Condition { @(Get-ChildEntries -ChildPid $c2H -Msg 'readySignaled').Count -ge 1 })) { $found.Add('no readySignaled of the child of N+1 within 15 s of its home screen') }

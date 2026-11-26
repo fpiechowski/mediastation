@@ -3,7 +3,7 @@ title: 'Wersjonowana instalacja: handoff supervisora przepina zadanie na nowy ka
 type: 'feature'
 ticket: 11
 created: '2026-11-26'
-status: 'in-progress'
+status: 'built'
 baseline_revision: 'f0b4f0899c10a55bb178c0b17e32b1da8bc34435'
 route: 'full'
 route_source: 'pinned'
@@ -160,6 +160,16 @@ Decyzje i odstępstwa (wszystkie `(auto)`):
 - `ApplyVersionRequestWatcher` zabiera plik na `Created`/`Renamed`/`Changed` pod blokadą; zatrzymany plik zastany przy starcie jest usuwany i nigdy nie stosowany.
 
 Pliki: Core: `Supervise/{VersionFolder,InstallContext,ApplyVersionTarget,HandoffRequest,ApplyVersionRequest,SupervisorHandoff,SupervisorBackoff,SupervisorRun,SupervisedChild}.cs`, `Cli/{CliArgs,StartDecision,ExitCode}.cs`, `Install/DataRootResolution.cs`, `Contracts/{AppCommands,Messages,MessageTypes}.cs`, `Ports/Ports.cs`, `Orchestrator/{Orchestrator,Orchestrator.Update}.cs`. App: `Supervise/{ReadinessSignal,ApplyUpdateExecutor,ApplyVersionRequestWatcher,ApplyVersionMode,SupervisorHandoffPlatform,SuperviseMode}.cs`, `Platform/System/ScheduledTaskAction.cs`, `Shell/{ShellBridge,ShellRecovery}.cs`, `Orchestrator/CommandRouter.cs`, `DataPaths.cs`, `CompositionRoot.cs`. Narzędzia: `tools/check-supervise.ps1`, `tools/fixtures/check-supervise.fixture.jsonl`. Dokumenty: `deferred-work.md` (DW-325, DW-326), AD-17 i `.memlog.md`.
+## Dev #2 (poprawka po E2E fail)
+
+Etap dev #2 (`bmad-build-auto`, `11.11 full`), 2026-11-26, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
+
+Decyzja 2026-11-26 (auto): **reguła kontroli była błędna, start zostaje bez zmian.** Reguła „nowy supervisor jest dzieckiem starego” (`ParentProcessId` = pid starego) sprawdzała relację rodzica, a AD-17 wymaga niezależności nowego supervisora od starego i od instancji zadania. WMI zachowuje pid twórcy jako `ParentProcessId` także po jego końcu, więc nowy supervisor startowany przez `Process.Start` zawsze go pokazuje. Przeżycie nowego supervisora po końcu starego dowodzą próbki co 250 ms przez 30 s (`Get-HandoffSamplingProblems`; E2E: `PAlive`, `NewSupervisors: 1` w każdej próbce), a ryzyko jobu zadania nie wystąpiło. `CREATE_BREAKAWAY_FROM_JOB` nie jest więc potrzebne i nie dodano go (dodałoby kod bez dowodu szkody). Wpis `deferred` o jobie zadania jest rozstrzygnięty przez ten bieg E2E.
+
+Zmiana: `tools/check-supervise.ps1` -- reguła z l. 2092 zastąpiona czystą funkcją `Get-NewSupervisorProblems -OldPid -NewPid -OldAlive -NewParentPid`: nowy supervisor ma inny pid niż stary, a stary już nie żyje. Relacja rodzica nie jest oceniana. Regresja: `-SelfTest` ma 3 nowe przypadki (pid twórcy jako `ParentProcessId` przechodzi; ten sam pid; stary jeszcze żywy), razem 199 przypadków.
+
+Weryfikacja na UM760: `check-supervise.ps1 -SelfTest` 199 PASS (Windows PowerShell 5.1 i pwsh 7); `check-install.ps1 -SelfTest` 44 PASS (oba); `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 (oba); `dotnet test MediaStation.slnx` 4933 testy, 4932 zielone, 1 pominięty, 0 niepowodzeń. Kodu `src/` nie zmieniono. Kontroli na żywo nie uruchamiano (etap E2E). Bez nowych wpisów DW.
+
 ## Plan Change Log
 
 ## Review Triage Log
