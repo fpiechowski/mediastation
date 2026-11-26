@@ -4,6 +4,7 @@ using System.Windows.Interop;
 using MediaStation.Core.Logging;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace MediaStation.App.Platform.Window;
@@ -67,21 +68,25 @@ internal sealed class OskWindowChrome : IDisposable
 
     /// <summary>
     /// Clips the window to a rounded rectangle of <paramref name="widthPx"/> × <paramref name="heightPx"/> device pixels with corners of
-    /// <paramref name="radiusPx"/> (the window is opaque, so the corners are a region, not transparency; AD-9). The system owns the region after the call.
+    /// <paramref name="radiusPx"/> (the window is opaque, so the corners are a region, not transparency; AD-9). The system owns the region after a successful call;
+    /// a call it refused is logged and the region released (<see cref="OskWindowRegion"/>, DW-236).
     /// </summary>
     public void RoundCorners(int widthPx, int heightPx, int radiusPx)
     {
-        if (widthPx <= 0 || heightPx <= 0)
-        {
-            return;
-        }
-
         var hwnd = new HWND(_source.Handle);
-
-        // CreateRoundRectRgn takes the ellipse diameter and an inclusive-exclusive rectangle, hence +1 on the far edges.
-        var region = PInvoke.CreateRoundRectRgn(0, 0, widthPx + 1, heightPx + 1, radiusPx * 2, radiusPx * 2);
-        PInvoke.SetWindowRgn(hwnd, region, true);
+        OskWindowRegion.Apply(
+            widthPx,
+            heightPx,
+            radiusPx,
+            CreateRoundRegion,
+            region => PInvoke.SetWindowRgn(hwnd, new HRGN(region), true) != 0,
+            region => PInvoke.DeleteObject(new HGDIOBJ(region)),
+            _log);
     }
+
+    /// <summary>The handle of <c>CreateRoundRectRgn</c> as a plain integer (0 when the system could not create the region), for <see cref="OskWindowRegion"/>.</summary>
+    private static unsafe nint CreateRoundRegion(int left, int top, int right, int bottom, int ellipseWidth, int ellipseHeight) =>
+        (nint)PInvoke.CreateRoundRectRgn(left, top, right, bottom, ellipseWidth, ellipseHeight).Value;
 
     public void Dispose() => _source.RemoveHook(_hook);
 

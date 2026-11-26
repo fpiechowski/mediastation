@@ -52,9 +52,10 @@ public enum OskPointerKind
 /// <summary>
 /// One mouse message of the keyboard window (AD-9, "Wskaźnik"): <paramref name="X"/>, <paramref name="Y"/> is the cursor position on the screen in pixels (only
 /// compared with the previous one, so any consistent unit does) and <paramref name="Key"/> the key under the cursor from the window's hit test, or <c>null</c>
-/// over the gap between keys and the panel's padding.
+/// over the gap between keys and the panel's padding. <paramref name="LeftButtonDown"/> is the state of the left button when the message was raised (WPF
+/// <c>e.LeftButton == Pressed</c>): a <see cref="OskPointerKind.Move"/> with the button up means the release happened where the window did not see it (DW-246).
 /// </summary>
-public readonly record struct OskPointerEvent(OskPointerKind Kind, int X, int Y, OskKey? Key);
+public readonly record struct OskPointerEvent(OskPointerKind Kind, int X, int Y, OskKey? Key, bool LeftButtonDown);
 
 /// <summary>
 /// State of the on-screen keyboard that does not need a window (AD-9, AD-16): whether a show is open, which <c>showId</c> it has and the panel model.
@@ -168,7 +169,8 @@ public sealed class OskPanelController
     /// threshold counts again from the press. Past the threshold the held button is the long click: <see cref="Tick"/> takes it at the threshold, or the release
     /// on the pressed key does when it comes first (the timer is late, or the cursor came back); from then on the release is no click, so "Gotowe" held past the
     /// threshold never closes the keyboard. A key the cursor can no longer act on (the remote opened the variants row or switched the layer) ends the hold.
-    /// <see cref="OskPointerKind.Leave"/> ends the hold and cancels the click in progress.
+    /// <see cref="OskPointerKind.Leave"/> ends the hold and cancels the click in progress, and so does a <see cref="OskPointerKind.Move"/> with the button up
+    /// (<see cref="OskPointerEvent.LeftButtonDown"/>, DW-246).
     /// </para>
     /// </summary>
     public OskDelivery Pointer(OskPointerEvent pointer, long nowMs)
@@ -191,6 +193,16 @@ public sealed class OskPanelController
         switch (pointer.Kind)
         {
             case OskPointerKind.Move:
+                // A move with the button up says the press is over although no release came to the window (the button went up outside it, over a window that took the
+                // mouse, or the cursor left without MouseLeave, DW-246): the release over a key afterwards is not a click on it. The hold and a long click that
+                // already happened end with it; the next press starts clean.
+                if (!pointer.LeftButtonDown)
+                {
+                    _pressed = null;
+                    _hold = null;
+                    _clickSpent = false;
+                }
+
                 // The hold belongs to the key it started on: the cursor over another key or a gap ends it (the shaking inside the key does not, DW-245).
                 if (_hold is { } held && pointer.Key != held.Key)
                 {

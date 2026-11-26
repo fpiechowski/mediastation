@@ -18,8 +18,8 @@ public sealed partial class Orchestrator
     internal bool HasTextFocus(string appId) => _textFocusApps.Contains(appId);
 
     /// <summary>
-    /// A <c>web</c> app remembers its last fact in <c>Starting</c>, <c>Foreground</c> and <c>Background</c> (AD-7, "Kierunek DW-110"); a fact of an unknown app,
-    /// of another type or in <c>NotRunning</c>, <c>Stopping</c> and <c>Failed</c> is ignored. The fact gives no snapshot. Only in <c>Foreground</c> does it
+    /// A <c>web</c> app remembers its last fact in <c>Starting</c>, <c>Foreground</c> and <c>Background</c> (AD-7, "Kierunek DW-110"; <see cref="RemembersTextFocus"/>); a fact
+    /// of an unknown app, of another type or in any other state (<c>NotRunning</c>, <c>Stopping</c>, <c>Failed</c>, <c>Unavailable</c>) is ignored. The fact gives no snapshot. Only in <c>Foreground</c> does it
     /// also act: <c>active:true</c> in the <c>app</c> mode opens the keyboard (AD-9, DW-109) unless it is already open, and the result then carries
     /// <see cref="OrchestratorResult.TextFocus"/> too. <c>active:false</c> of the app the open keyboard is over closes it like "Done" (AD-8, "Utrata pola";
     /// ticket 8.8, DW-227): the keyboard over a page without a field would hold a second focus and have no target for characters. A fact of another
@@ -28,8 +28,7 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnPageTextFocus(PageTextFocusReported reported)
     {
-        if (!_appsById.TryGetValue(reported.AppId, out var app) || app.Type != AppType.Web
-            || app.State is AppLifecycleState.NotRunning or AppLifecycleState.Stopping or AppLifecycleState.Failed)
+        if (!_appsById.TryGetValue(reported.AppId, out var app) || app.Type != AppType.Web || !RemembersTextFocus(app.State))
         {
             return OrchestratorResult.None with { TextFocus = new TextFocusHandled(reported.AppId, reported.Active, Ignored: true) };
         }
@@ -71,7 +70,8 @@ public sealed partial class Orchestrator
     }
 
     /// <summary>
-    /// One place for every state that ignores the fact (AD-7): the end of the app (<c>NotRunning</c>, <c>Stopping</c>, <c>Failed</c>) forgets its field.
+    /// One place for every state that ignores the fact (AD-7): every state outside <see cref="RemembersTextFocus"/> (the end of the app: <c>NotRunning</c>, <c>Stopping</c>,
+    /// <c>Failed</c>; an app without a host: <c>Unavailable</c>) forgets its field.
     /// Leaving <c>Foreground</c> for <c>Background</c> does not, because the page repeats nothing when the window comes back. <c>Starting</c> is entered
     /// from <c>NotRunning</c>, <c>Failed</c> and (restart, inside one <c>Handle</c>, see <c>OnStopped</c>) <c>Stopping</c>; each entry forgets explicitly
     /// through <see cref="ForgetTextFocusOfSession"/>, so no fact of the old session survives, while a fact reported later in <c>Starting</c> does.
@@ -83,8 +83,15 @@ public sealed partial class Orchestrator
             return;
         }
 
-        _textFocusApps.RemoveWhere(appId => _appsById[appId].State is AppLifecycleState.NotRunning or AppLifecycleState.Stopping or AppLifecycleState.Failed);
+        _textFocusApps.RemoveWhere(appId => !RemembersTextFocus(_appsById[appId].State));
     }
+
+    /// <summary>
+    /// The states in which an app keeps the last <c>textFocus</c> fact (DW-281): a list of the allowed states, so a state added later is refused by default and
+    /// needs a decision here. One function for <see cref="OnPageTextFocus"/> and <see cref="ForgetTextFocusOfEndedApps"/>, so the two cannot drift apart.
+    /// </summary>
+    internal static bool RemembersTextFocus(AppLifecycleState state) =>
+        state is AppLifecycleState.Starting or AppLifecycleState.Foreground or AppLifecycleState.Background;
 
     /// <summary>A new session: a navigation gives no <c>focusout</c> and after a reconnect the fact may be lost. Without focus the keyboard does not open, so this is the safe direction.</summary>
     private void ForgetTextFocusOfSession(string appId) => _textFocusApps.Remove(appId);

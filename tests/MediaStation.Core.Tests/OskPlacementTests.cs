@@ -65,4 +65,104 @@ public class OskPlacementTests
         Assert.Equal(0x7777, lookup.OskHwnd);
         Assert.Equal(0x500, lookup.ShellHwnd);
     }
+
+    // ── Ticket 11.16 (DW-236): the panel is placed on the monitor of the shell, in the scale of that monitor ─────────────────────────────────────────────
+
+    private const double RadiusStage = 22;
+
+    /// <summary>Two fake monitors: A at the origin (1920x1080 DIP, scale 2), B to the right of it (1280x720 DIP, scale 1.5).</summary>
+    private static readonly OskMonitor MonitorA = new(0, 0, 1920, 1080, 2);
+
+    private static readonly OskMonitor MonitorB = new(1920, 0, 1280, 720, 1.5);
+
+    private static OskPlacement PlaceOn(OskMonitor monitor, double panelHeight = PanelHeight) =>
+        OskPlacement.OnMonitor(monitor, StageWidth, StageHeight, Gutter, SafeY, PanelWidth, panelHeight);
+
+    [Fact]
+    public void A_shell_on_the_second_monitor_puts_the_panel_on_it_in_its_scale()
+    {
+        var placement = PlaceOn(MonitorB);
+        var scale = 2.0 / 3;
+
+        Assert.Equal(scale, placement.Scale, 9);
+        Assert.Equal(1920 + (Gutter * scale), placement.Left, 9);
+        Assert.Equal((StageHeight - SafeY - PanelHeight) * scale, placement.Top, 9);
+        Assert.Equal(PanelWidth * scale, placement.Width, 9);
+        Assert.Equal(PanelHeight * scale, placement.Height, 9);
+
+        // The rectangle lies inside monitor B, centered on it like the stage.
+        Assert.InRange(placement.Left, MonitorB.Left, MonitorB.Left + MonitorB.Width);
+        Assert.InRange(placement.Left + placement.Width, MonitorB.Left, MonitorB.Left + MonitorB.Width);
+        Assert.Equal(MonitorB.Left + (MonitorB.Width / 2), placement.Left + (placement.Width / 2), 9);
+
+        // The region is the window at the scale of B (1.5), with the corner radius scaled by the stage and by that scale: 22 * 2/3 * 1.5 = 22.
+        var region = OskPlacement.RegionPx(placement, RadiusStage, MonitorB.DpiScale);
+        Assert.Equal(new OskRegionPx(1696, 332, 22), region);
+    }
+
+    [Fact]
+    public void A_shell_on_the_first_monitor_is_placed_and_rounded_with_its_own_scale()
+    {
+        var placement = PlaceOn(MonitorA);
+
+        Assert.Equal(1.0, placement.Scale, 9);
+        Assert.Equal(Gutter, placement.Left, 9);
+        Assert.Equal(new OskRegionPx(3392, 664, 44), OskPlacement.RegionPx(placement, RadiusStage, MonitorA.DpiScale));
+    }
+
+    [Fact]
+    public void A_shell_that_moved_between_two_shows_moves_the_next_placement_to_the_new_monitor()
+    {
+        var onA = PlaceOn(MonitorA);
+        var onB = PlaceOn(MonitorB);
+
+        Assert.True(onA.Left + onA.Width <= MonitorB.Left);
+        Assert.True(onB.Left >= MonitorB.Left);
+        Assert.NotEqual(onA.Scale, onB.Scale);
+        Assert.NotEqual(
+            OskPlacement.RegionPx(onA, RadiusStage, MonitorA.DpiScale),
+            OskPlacement.RegionPx(onB, RadiusStage, MonitorB.DpiScale));
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, 1.0)]
+    [InlineData(1920, 1080, 2.0)]
+    [InlineData(1280, 800, 1.5)]
+    [InlineData(2560, 1080, 1.25)]
+    public void On_one_screen_the_monitor_of_the_shell_gives_the_placement_the_primary_screen_gave_before(double width, double height, double dpiScale)
+    {
+        var onMonitor = PlaceOn(new OskMonitor(0, 0, width, height, dpiScale), panelHeight: PanelHeight + 60);
+        var onScreen = OskPlacement.Compute(width, height, StageWidth, StageHeight, Gutter, SafeY, PanelWidth, PanelHeight + 60);
+
+        Assert.Equal(onScreen, onMonitor);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 3840, 2160, 2.0, 0, 0, 1920, 1080)]
+    [InlineData(3840, 0, 5120, 720, 1.5, 2560, 0, 853.3333333333334, 480)]
+    [InlineData(-1920, -100, 0, 980, 1.5, -1280, -66.66666666666667, 1280, 720)]
+    [InlineData(100, 50, 1380, 770, 1.0, 100, 50, 1280, 720)]
+    public void A_monitor_in_pixels_is_divided_by_the_scale_in_its_origin_and_its_size(
+        int left, int top, int right, int bottom, double scale, double expectedLeft, double expectedTop, double expectedWidth, double expectedHeight)
+    {
+        var monitor = OskMonitor.FromPixels(left, top, right, bottom, scale);
+
+        Assert.Equal(expectedLeft, monitor.Left, 6);
+        Assert.Equal(expectedTop, monitor.Top, 6);
+        Assert.Equal(expectedWidth, monitor.Width, 6);
+        Assert.Equal(expectedHeight, monitor.Height, 6);
+        Assert.Equal(scale, monitor.DpiScale);
+    }
+
+    [Fact]
+    public void The_region_is_the_window_in_pixels_and_the_radius_rounded_like_before()
+    {
+        // The window of 1696 x 332 DIP on a 1920 x 1080 DIP monitor at 200% (3840x2160): the pixels of the E2E of ticket 11.15 (width 3392).
+        var placement = OskPlacement.Compute(1920, 1080, StageWidth, StageHeight, Gutter, SafeY, PanelWidth, PanelHeight);
+        Assert.Equal(new OskRegionPx(3392, 664, 44), OskPlacement.RegionPx(placement, RadiusStage, 2));
+
+        // Fractions round with Math.Round, as RoundCorners did before: 150.6 -> 151, 75.9 -> 76, 16.5 -> 16 (to even).
+        var odd = new OskPlacement(0, 0, 100.4, 50.6, 0.5);
+        Assert.Equal(new OskRegionPx(151, 76, 16), OskPlacement.RegionPx(odd, 22, 1.5));
+    }
 }

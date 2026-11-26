@@ -40,6 +40,25 @@ public class OskWindowHitTestTests
     private static Point Center(OskWindow window, OskKey key) =>
         window.CenterOf(key) ?? throw new InvalidOperationException("The key is not drawn.");
 
+    /// <summary>
+    /// Ends the current input pass: a move with the button up waits for it (Review 11.16), so a test that checks what such a move handed on pumps the dispatcher below
+    /// the priority of input first.
+    /// </summary>
+    private static void EndInputPass(OskWindow window) =>
+        window.Dispatcher.Invoke(static () => { }, System.Windows.Threading.DispatcherPriority.Background);
+
+    private static void RaiseMove(OskWindow window) =>
+        window.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+        {
+            RoutedEvent = UIElement.PreviewMouseMoveEvent,
+        });
+
+    private static void RaiseButton(OskWindow window, RoutedEvent routedEvent) =>
+        window.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+        {
+            RoutedEvent = routedEvent,
+        });
+
     [Fact]
     public void The_center_of_a_key_is_that_key()
     {
@@ -145,6 +164,7 @@ public class OskWindowHitTestTests
             Move();
             mouse = new ScreenPoint(1300, 600);
             Move();
+            EndInputPass(window);
 
             Assert.Equal([(1234, 567), (1234, 567), (1300, 600)], seen);
         });
@@ -170,6 +190,8 @@ public class OskWindowHitTestTests
                 RoutedEvent = UIElement.PreviewMouseMoveEvent,
             });
 
+            EndInputPass(window);
+
             var derived = window.PointToScreen(System.Windows.Input.Mouse.PrimaryDevice.GetPosition(window));
             var moved = Assert.Single(seen);
             Assert.Equal(OskPointerKind.Move, moved.Kind);
@@ -177,6 +199,79 @@ public class OskWindowHitTestTests
             Assert.Equal((int)Math.Round(derived.Y), moved.Y);
         });
     }
+    /// <summary>
+    /// Ticket 11.16 (DW-246): the window hands the panel the state of the left button of the mouse device with every move. The harness cannot press the button, so
+    /// this pins the half it can: with the button up the move says so, and a constant <c>true</c> in the window would show here.
+    /// </summary>
+    [Fact]
+    public void A_move_of_the_real_window_reports_the_left_button_as_up_when_it_is_up()
+    {
+        WithWindow(window =>
+        {
+            var seen = new List<OskPointerEvent>();
+            window.Pointer += seen.Add;
+
+            RaiseMove(window);
+            EndInputPass(window);
+
+            var moved = Assert.Single(seen);
+            Assert.Equal(OskPointerKind.Move, moved.Kind);
+            Assert.Equal(System.Windows.Input.Mouse.PrimaryDevice.LeftButton == System.Windows.Input.MouseButtonState.Pressed, moved.LeftButtonDown);
+        });
+    }
+
+    /// <summary>
+    /// Review 11.16: WPF raises the move of a release whose position changed before the release, in the same input pass, and the button already reads up in it. The
+    /// window hands that move on as a move of the press, so the release after it is still a click (an air mouse that drifts on the release). The result is the same
+    /// whatever state the harness gives the button: a move with the button down is handed on as it is.
+    /// </summary>
+    [Fact]
+    public void A_move_raised_in_the_same_input_pass_as_the_release_is_a_move_of_the_press()
+    {
+        WithWindow(window =>
+        {
+            var seen = new List<OskPointerEvent>();
+            window.Pointer += seen.Add;
+
+            RaiseMove(window);
+            RaiseButton(window, UIElement.PreviewMouseLeftButtonUpEvent);
+            EndInputPass(window);
+
+            Assert.Equal([OskPointerKind.Move, OskPointerKind.Up], seen.Select(pointer => pointer.Kind));
+            Assert.True(seen[0].LeftButtonDown);
+        });
+    }
+
+    /// <summary>
+    /// Review 11.16: a move with the button up and no release in its input pass is handed on as it was before anything that comes after it (a press, the leave, the
+    /// next move, the elapsed hold), so the panel still ends the press on it (DW-246).
+    /// </summary>
+    [Fact]
+    public void A_move_with_the_button_up_goes_on_before_the_next_message_when_no_release_follows_it()
+    {
+        WithWindow(window =>
+        {
+            Assert.SkipWhen(
+                System.Windows.Input.Mouse.PrimaryDevice.LeftButton == System.Windows.Input.MouseButtonState.Pressed,
+                "The left button of the mouse is down: a move with the button up cannot be raised.");
+            var seen = new List<OskPointerEvent>();
+            window.Pointer += seen.Add;
+
+            RaiseMove(window);
+            RaiseButton(window, UIElement.PreviewMouseLeftButtonDownEvent);
+            RaiseMove(window);
+            window.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+            {
+                RoutedEvent = System.Windows.Input.Mouse.MouseLeaveEvent,
+            });
+            EndInputPass(window);
+
+            Assert.Equal([OskPointerKind.Move, OskPointerKind.Down, OskPointerKind.Move, OskPointerKind.Leave], seen.Select(pointer => pointer.Kind));
+            Assert.False(seen[0].LeftButtonDown);
+            Assert.False(seen[2].LeftButtonDown);
+        });
+    }
+
     [Fact]
     public void A_key_of_the_hidden_layer_is_not_drawn_and_the_symbols_layer_is_hit_after_it_is_presented()
     {

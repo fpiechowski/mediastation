@@ -56,6 +56,8 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowManagerQueue.cs" Link="App\WindowManagerQueue.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\OskWindowExecutor.cs" Link="App\OskWindowExecutor.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\OskWindowChrome.cs" Link="App\OskWindowChrome.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\OskWindowRegion.cs" Link="App\OskWindowRegion.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\Win32MonitorLookup.cs" Link="App\Win32MonitorLookup.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\PerMonitorDpiScope.cs" Link="App\PerMonitorDpiScope.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\PointerInput.cs" Link="App\PointerInput.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\ClipCursorGate.cs" Link="App\ClipCursorGate.cs" />
