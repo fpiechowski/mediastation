@@ -32,6 +32,9 @@
         a browser holds the profile or the CDP port listens (DW-185; rule `preconditions-could-not-run`, run on six short
         sources).
       - The module imports and exports exactly Set-CheckContext and the moved helpers.
+      - `module-calls-exported` (ticket 11.9): no tools/*.ps1 calls a function that the module defines but does not export
+        (AST; a call fails at run time as "not recognized", and a -SelfTest that stops before the preflight never reaches it).
+        The rule is also run on five short sources (`module-calls-exported-rule`).
       - Get-ForegroundLockState: free, own, dead pid, pid reused after the lock was written, live foreign owner, an empty
         new file (a writer at work) and an empty file older than 5 s. pid 4, whose StartTime this user cannot read
         (DW-138): held with startedAt now, dead (reused) with startedAt before the boot.
@@ -85,7 +88,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids')
 $failures = 0
 
 function Report {
@@ -499,6 +502,39 @@ catch {
     Write-Host "FAILED: $failures problem(s)"
     exit 1
 }
+
+# A module function that a script calls but the module does not export fails only at run time, as "not recognized",
+# and a -SelfTest that stops before the preflight never reaches the call (ticket 11.9, E2E attempt 1:
+# Test-TcpPortListening). A call of a function the module defines, outside the exports, in a script that does not
+# define it itself, is a defect (AST).
+function Get-UnexportedModuleCalls {
+    # "name:line" of every call in $Ast of a name in $ModuleDefined that is not in $Exported and not defined in $Ast.
+    param([System.Management.Automation.Language.Ast]$Ast, [string[]]$ModuleDefined, [string[]]$Exported)
+    $own = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+    $calls = New-Object System.Collections.Generic.List[string]
+    foreach ($call in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+        $name = $call.GetCommandName()
+        if ($name -and ($ModuleDefined -contains $name) -and -not ($Exported -contains $name) -and -not ($own -contains $name)) { $calls.Add(('{0}:{1}' -f $name, $call.Extent.StartLineNumber)) }
+    }
+    return $calls.ToArray()
+}
+$moduleAst = [System.Management.Automation.Language.Parser]::ParseFile($modulePath, [ref]$null, [ref]$null)
+$moduleDefined = @($moduleAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+$unexported = New-Object System.Collections.Generic.List[string]
+foreach ($file in $toolScripts) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+    foreach ($entry in @(Get-UnexportedModuleCalls -Ast $ast -ModuleDefined $moduleDefined -Exported $exported)) { $unexported.Add(('{0}: {1}' -f $file.Name, $entry)) }
+}
+Report -Name 'module-calls-exported' -Ok ($unexported.Count -eq 0) -Detail ('called but not exported by the module: ' + ($unexported -join ', '))
+$exportProbes = @(
+    @{ source = "Test-Port -Port 1"; expect = 1 },
+    @{ source = "Test-Port -Port 1`nTest-Port -Port 2"; expect = 2 },
+    @{ source = "Note 'x'"; expect = 0 },
+    @{ source = "function Test-Port { }`nTest-Port -Port 1"; expect = 0 },
+    @{ source = "Get-Process -Name x"; expect = 0 }
+)
+$wrong = @($exportProbes | Where-Object { @(Get-UnexportedModuleCalls -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_.source, [ref]$null, [ref]$null)) -ModuleDefined @('Test-Port', 'Note') -Exported @('Note')).Count -ne $_.expect } | ForEach-Object { $_.source -replace "`n", ' / ' })
+Report -Name 'module-calls-exported-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 
 $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-' + [char]0x0105 + [char]0x017C + '-' + [Guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $temp)

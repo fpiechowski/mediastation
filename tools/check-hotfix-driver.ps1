@@ -90,6 +90,10 @@ function Get-HotfixedRuntime {
     return $line + "`n" + $Content
 }
 
+# The start page of the stand-in is on a `.invalid` host and the restarted browser is not intercepted, so its navigation fails. The text depends on the network of the
+# machine: no DNS answer, no network at all or a proxy that refuses the host. Any of the three is the expected failure; a refused connection or a timeout is not.
+$NavigateErrors = @('net::ERR_NAME_NOT_RESOLVED', 'net::ERR_INTERNET_DISCONNECTED', 'net::ERR_PROXY_CONNECTION_FAILED')
+
 function Get-StateStep {
     # `from>to` of an appStateChanged entry in lower case (the log has camelCase names, an older writer had PascalCase).
     param([object]$Entry)
@@ -158,7 +162,7 @@ function Get-HotfixRunProblems {
         $isAfter = (ConvertTo-UtcOffset $entry.ts) -ge $mark
         $msg = [string]$entry.msg
         if ($msg -ceq 'appIconMissing') { continue }
-        if ($msg -ceq 'pageNavigateFailed' -and $isAfter -and [string]$entry.data.errorText -ceq 'net::ERR_NAME_NOT_RESOLVED') { $navigateAfter++; continue }
+        if ($msg -ceq 'pageNavigateFailed' -and $isAfter -and $NavigateErrors -ccontains [string]$entry.data.errorText) { $navigateAfter++; continue }
         if ($msg -ceq 'intentIgnored' -and $isAfter -and [string]$entry.data.intent -ceq 'RestartApp') { $ignored++; continue }
         $problems.Add("$($entry.level) entry '$msg' is not on the list of the run")
     }
@@ -238,11 +242,13 @@ function Invoke-SelfTest {
     Assert-One 'mutation: stopping with another cause' @(Score (MutateLine $lines '"to":"stopping"' 'RestartApp' 'CloseApp')) 'RestartApp'
     Assert-One 'mutation: no starting>foreground' @(Score (Drop $lines '"to":"foreground","cause":"CommandCompleted"')) 'starting>foreground'
     Assert-One 'mutation: no new appLaunch' @(Score (Drop $lines '"msg":"appLaunch"')) 'appLaunch'
+    Assert-One 'mutation: no cdpConnected after the restart' @(Score (Drop $lines '"driverVersion":"0.0.0-hotfix.20261126120000","browserVersion"')) 'cdpConnected entries'
     Assert-One 'mutation: cdpConnected with the old manifest version' @(Score (MutateLine $lines '"url":"https://hotfix-check.mediastation.invalid/","driverVersion":"0.0.0-hotfix' '0.0.0-hotfix.20261126120000' '0.0.0')) 'cdpConnected driverVersion'
     Assert-One 'mutation: an unexpected warn' @(Score ($lines + '{"ts":"2026-11-26T12:01:30.000Z","level":"warn","src":"browser","msg":"cdpLost","data":{"appId":"hotfix-check-web"}}')) "'cdpLost'"
     $navigate = '{"ts":"2026-11-26T12:01:12.500Z","level":"warn","src":"browser","msg":"pageNavigateFailed","data":{"appId":"hotfix-check-web","url":"https://hotfix-check.mediastation.invalid/","errorText":"net::ERR_NAME_NOT_RESOLVED"}}'
     Assert-One 'mutation: two pageNavigateFailed' @(Score ($lines + $navigate)) 'pageNavigateFailed'
     Assert-One 'mutation: another errorText of pageNavigateFailed' @(Score (MutateLine $lines '"msg":"pageNavigateFailed"' 'net::ERR_NAME_NOT_RESOLVED' 'net::ERR_CONNECTION_REFUSED')) 'not on the list'
+    Assert-Case 'an offline machine: pageNavigateFailed with ERR_INTERNET_DISCONNECTED is on the list' (@(Score (MutateLine $lines '"msg":"pageNavigateFailed"' 'net::ERR_NAME_NOT_RESOLVED' 'net::ERR_INTERNET_DISCONNECTED')).Count -eq 0)
     Assert-One 'mutation: appLaunch with the pid of the old browser root' @(Score (MutateLine $lines '"msg":"appLaunch"' '"pid":6100' '"pid":6000')) 'old browser root'
     Assert-One 'mutation: a second install folder before the hotfix' @(Score $lines (WithFacts { param($f) $f.Before.VersionDirs = @('0.0.0-check.20261126115900', '0.0.1'); $f.After.VersionDirs = @('0.0.0-check.20261126115900', '0.0.1') })) 'install folders before the hotfix'
     Assert-One 'mutation: pageNavigateFailed before the restart' @(Score ($lines + $navigate.Replace('2026-11-26T12:01:12.500Z', '2026-11-26T12:00:30.000Z'))) 'not on the list'
@@ -272,6 +278,14 @@ function Invoke-SelfTest {
     Assert-Case 'preflight: nothing runs' ((Get-PreflightReason -MutexExists $false -Processes @() -TempRoot 'C:\t') -eq '')
     Assert-Case 'isolation: the check shares no appId or port with the apps of the user' (@('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $AppId -and @(9222, 9223, 9224, 9228, 9230, 9231, 9233, 9234, 9235, 9236, 9237, 9238, 9239) -notcontains $Port -and $Port -ge 9220 -and $Port -le 9239)
     Assert-Case 'the stand-in page of the fixtures exists and has its title' ((Test-Path -LiteralPath (Join-Path $PSScriptRoot 'fixtures\hotfix-standin.html')) -and (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\hotfix-standin.html') -Raw).Contains('<title>hotfix stand-in</title>'))
+
+    # Every command this script calls resolves: a function of its own, or one that the imported module exports, or a cmdlet. The live preflight is the
+    # first code that calls some of them, and -SelfTest never reaches it (E2E attempt 1: Test-TcpPortListening was defined in the module but not exported).
+    $selfAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
+    $ownNames = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+    $called = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ } | Sort-Object -Unique)
+    $unresolved = @($called | Where-Object { $ownNames -cnotcontains $_ -and $null -eq (Get-Command -Name $_ -ErrorAction SilentlyContinue) })
+    Assert-Case 'every command the script calls resolves (own function, module export or cmdlet)' ($unresolved.Count -eq 0) ('not found: ' + ($unresolved -join ', '))
 
     Write-Host ''
     if ($failed.Count -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1} cases" -f $failed.Count, $script:caseNo) -ForegroundColor Red; return 1 }
@@ -535,8 +549,12 @@ finally {
         try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
     }
     # The interceptor is stopped by its own pid, nothing else.
-    if ($null -ne $interceptor) { Stop-FetchInterceptor -InterceptorPid $interceptor.pid }
-    if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
+    # A throw here would skip the rest of the cleanup, and a MediaStation.exe of the check would stay on the machine: so it is caught and reported.
+    try {
+        if ($null -ne $interceptor) { Stop-FetchInterceptor -InterceptorPid $interceptor.pid }
+        if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
+    }
+    catch { $stepFound.Add("the processes of the check could not be stopped: $($_.Exception.Message)") }
     try {
         $trust = Get-TrustProblems -Before $trustBefore -After (Get-TrustSnapshot)
         foreach ($problem in @($trust.Problems)) { $stepFound.Add($problem) }

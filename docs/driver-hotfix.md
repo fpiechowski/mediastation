@@ -53,7 +53,7 @@ The test `Page_bundle_action_targets_match_the_core_list` keeps the list in `web
    - `web\page\dist\runtime.js` to `<versionDir>\page\runtime.js`
    - `web\page\drivers\<service>\manifest.json` to `<versionDir>\page\drivers\<service>\manifest.json`
 
-   Write each file next to the old one and then move it over the old one. A start that reads a half-written file fails with `pageAssetInvalid`.
+   Write each file next to the old one and then move it over the old one. A start that reads an empty `runtime.js` or a half-written manifest fails with `pageAssetInvalid`. A half-written `runtime.js` is not empty, so the start accepts it and the page breaks.
 8. Restart the app: open the AppMenu of the tile (long OK) and choose "Restart". "Restart" works when the app is in the background or has failed. When the app is in the foreground, send Home first. Do not stop the supervisor. All tiles of one service share one manifest and one `runtime.js`, so restart each of them.
 9. Check the log. A `pageHello` entry of the tile must have the new `driverVersion`. A `cdpConnected` entry must have the `driverVersion` of the manifest.
 10. Do not run `--smoke` while MediaStation runs. `--smoke` needs the instance mutex, so stop MediaStation first.

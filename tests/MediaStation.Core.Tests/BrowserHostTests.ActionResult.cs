@@ -256,4 +256,18 @@ public partial class BrowserHostTests
 
         Assert.Equal(core, bundle);
     }
+
+    // DW-207: the hint of the host and the line of the page runtime name the procedure and quote its answer; a moved document or changed text must fail here.
+    [Fact]
+    public void Hotfix_document_exists_and_quotes_the_hint_and_the_console_line()
+    {
+        var document = File.ReadAllText(Path.Combine(RepoRoot(), "docs", "driver-hotfix.md"));
+        var runtime = File.ReadAllText(Path.Combine(RepoRoot(), "web", "page", "runtime", "runtime.ts"));
+        var consoleLine = System.Text.RegularExpressions.Regex.Match(runtime, @"warn\?\.\(""(?<line>[^""]+)""\)").Groups["line"].Value;
+
+        Assert.Contains("[MediaStation] actionResult:", consoleLine);
+        Assert.Contains(consoleLine, document);
+        Assert.Contains("'other'", document);
+        Assert.Contains("unknownTarget", document);
+    }
 }

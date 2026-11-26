@@ -3,7 +3,7 @@ title: 'Hotfix drivera: podmiana pliku w page/ bieżącej wersji i „Uruchom po
 type: 'feature'
 ticket: '9'
 created: '2026-11-26'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '036b8043c88cecf92320a04b0d17312468b0622f'
 route: 'full'
 route_source: 'pinned'
@@ -16,7 +16,14 @@ followup_review_recommended: false
 context:
   - '{project-root}/_bmad/custom/languages.toml'
 warnings: ['oversized']
-deferred: []
+deferred:
+  - summary: >-
+      After Restart the marked pageHello must come from the chrome-error page of the unreachable stand-in; nothing shows that the init script runs there.
+    evidence: |-
+      Risk (1) of the plan. The restarted browser is not intercepted (AD-13 Bez wyscigu), so its start navigation fails and the runtime runs on the error document. Settled by the E2E run on the final HEAD: a marked pageHello in the log, or a fail with evidence.
+    location: >-
+      tools/check-hotfix-driver.ps1 step 7
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -125,6 +132,13 @@ Dev 11.9, 2026-11-26 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series
 
 **Dowody (UM760):** `dotnet test MediaStation.slnx`, `npm run contracts` + `typecheck` + `npm test` (2025 testów web), `check-checks-module.ps1` i `check-run-entries.ps1` w 5.1 i `pwsh`, `check-hotfix-driver.ps1 -SelfTest` w 5.1 i `pwsh` (35 przypadków), eksport schematów na `036b8043c88cecf92320a04b0d17312468b0622f` (osobny `git worktree`) i na HEAD: 69 plików, hashe identyczne. Żywy bieg kontroli to etap E2E.
 
+**Dev 11.9 #2, 2026-11-26 (auto), UM760 (MEDIASTATION, F7BSI, EliteMini Series).** Powód: E2E próba 1 `fail` (`Test-TcpPortListening` nie jest wyeksportowana z modułu, preflight żywego biegu rzucił wyjątek). Żywej kontroli nie uruchamiano (powtórzy ją etap E2E na końcowym HEAD).
+- Przyczyna ogólna: dwie funkcje modułu, `Test-TcpPortListening` i `Get-UserCdpPorts`, używane przez `Start-CheckBrowser` w module i przez preflight `check-hotfix-driver.ps1`, były poza `Export-ModuleMember`. Skan AST wszystkich `tools/*.ps1` (funkcje zdefiniowane w module, niewyeksportowane, wywołane w skrypcie bez własnej definicji) znalazł dokładnie te dwie i tylko ten skrypt. Obie wyeksportowane i dopisane do listy `$moved` w `tools/check-checks-module.ps1` (reguła pojedynczego źródła i test `import`).
+- Strażnik 1 (regresja, `tools/check-checks-module.ps1`): reguła `module-calls-exported` (AST: żaden `tools/*.ps1` ani plik `check-netflix-dpad/` nie wywołuje funkcji zdefiniowanej w module, a niewyeksportowanej, o ile sam jej nie definiuje) i `module-calls-exported-rule` (5 krótkich źródeł). Próba lokalna: cofnięcie eksportu i wpisu `$moved` daje `FAIL module-calls-exported` z trzema wywołaniami (`check-hotfix-driver.ps1:378, 380, 563`); cofnięte.
+- Strażnik 2 (regresja, `tools/check-hotfix-driver.ps1 -SelfTest`): przypadek `every command the script calls resolves`: każde polecenie wywołane w skrypcie to własna funkcja, eksport modułu albo cmdlet (`Get-Command`); łapie też literówkę w nazwie, której nie dosięga strażnik 1. 39 przypadków.
+- Przegląd całego skryptu pod kątem błędów widocznych dopiero na żywo: parametry każdego wywołania funkcji modułu (nazwy, typy, wartości zwracane: `Start-CheckBrowser`, `Start-FetchInterceptor`, `Find-SupervisorPair`, `Send-ShellTileKey`, `Send-AppMenuKey`, `Get-ManagedShellHandle`, `Invoke-ToolScript`, `Write-CheckConfig`, `Write-SlowPageDriver`, `Get-Trust*`, `Get-UserLogStartProblems` i inne) zgodne z definicjami; kształt wywołań `package.ps1`/`install.ps1` i układ `<tmp>` taki jak w `check-supervise.ps1` (bieg F); pola logu `action {kind, phase}` jak w `check-netflix-pause.ps1`; `pageNavigateFailed {errorText}` na ścieżce pełnego startu (`BrowserHost.Cdp.cs`), a `{trigger, reason}` dotyczy adopcji (`Document.cs`), więc rozróżnienie w ocenie jest poprawne dla Restartu; AST: brak odczytu niezdefiniowanej zmiennej; `Get-Command` rozwiązuje wszystkie polecenia po eksporcie. Więcej defektów nie znaleziono; zostają ryzyka z etapu 1 (hello ze strony błędu, pola logu z kodu, nie z żywego logu), do rozstrzygnięcia na żywo.
+- Pliki: `tools/MediaStation.Checks.psm1` (eksport), `tools/check-checks-module.ps1` (`$moved`, reguła, opis), `tools/check-hotfix-driver.ps1` (przypadek self-testu).
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -141,21 +155,62 @@ Dev 11.9, 2026-11-26 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series
   - `[low]` `[reject]` Blind: the guard test reads TypeScript with a regex — a changed shape makes `Assert.Equal` fail loudly; only a rewrite of the object breaks it.
   - `[low]` `[reject]` Blind: magic index `Sent[2]` and `Posted.Count` in the new C# tests — the tests beside them use the same indexes (`Happy_path_launches_...`).
   - `[false]` `[reject]` Blind: `IsOnlyStringTarget` overwrites `isString` on each property — `count == 1` gates the result, so the value of the one property is the one used.
-  - `[low]` `[reject]` Blind: DW-207 is `done` before the live proof, and the plan header is stale — the plan task orders `status: done`; the E2E stage proves the live part, and Finalize rewrites `## Auto Run Result
+  - `[low]` `[reject]` Blind: DW-207 is `done` before the live proof, and the plan header is stale — the plan task orders `status: done`; the E2E stage proves the live part, and Finalize rewrites the `## Auto Run Result` section. (The rows of the other 24 findings of this first pass were lost when the dev #1 session wrote this log; their outcome is in the Auto Run Result below.)
 
-Status: built (Dev 11.9, 2026-11-26, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)). Etap E2E (`tools/check-hotfix-driver.ps1` na żywo) jeszcze nie biegł.
+### 2026-11-26 — Review pass (dev #2)
+- verdicts: 34 findings — high 0, medium 0, low 29, false 3, maybe-false 2
+- patched: 5 rows (low 5); deferred: 1 entry of 2 rows (maybe-false); the rest rejected
+- findings:
+  - `[low]` `[reject]` Blind: the Review Triage Log of the plan is cut in the middle of a row and the `## Auto Run Result` heading is gone — the fix edits the plan; the structure was restored by Finalize below (the 24 lost rows cannot be recovered).
+  - `[low]` `[reject]` Blind: the plan contradicts itself about the E2E state (`## E2E checks` fail, Auto Run Result "not run", counts) — a record of attempt 1 beside a new build; Finalize rewrites the Auto Run Result.
+  - `[low]` `[carried]` Blind: DW-207 is `done` before the live proof — the plan task orders `status: done`; the E2E stage proves the live part.
+  - `[low]` `[reject]` Blind: the self-test fixture is written from the code, not from a real log — known risk (2) of the plan; the E2E run shows the real fields and any mismatch is a `fail` with evidence.
+  - `[low]` `[reject]` Blind: the hint names `docs/driver-hotfix.md`, which is in the repository and not in the package — the text is fixed by the I/O matrix; the person who builds a hotfix works in the repository (the procedure says so).
+  - `[low]` `[carried]` Blind: the hint is also shown for a typo such as `"Card"` — fixed by the matrix; the document explains the replacement.
+  - `[low]` `[reject]` Blind: the document does not say what happens to the rejected action — it says the host writes one `pageMessageRejected` entry and no value; the unanswered action is an internal fact of `--smoke`.
+  - `[low]` `[reject]` Blind: small gaps of the document (a dev build with no tag, how to send Home, ticket number, no index link) — cosmetic; the procedure is for tagged installs, which AD-13 states.
+  - `[maybe-false]` `[defer]` Blind and Edge: after Restart the hello must come from the error page (`chrome-error://`) of the stand-in, and nothing proves that the init script runs there — risk (1) of the plan; the E2E attempt on the final HEAD settles it (a missing marked `pageHello` is a `fail` with evidence).
+  - `[low]` `[reject]` Blind and Edge: the retry sends a long OK into a menu that may be open — the menu closes on OK of an item, and a lost OK on Restart is the rare case; a guard adds branches to a developer check.
+  - `[low]` `[reject]` Blind: cleanup does `Unregister-ScheduledTask` of a running task with no `Stop-ScheduledTask` — `Stop-ProcessesUnder` kills the supervisor with its tree; `check-supervise.ps1` does the same.
+  - `[low]` `[carried]` Blind: tests read TypeScript with a regex and use magic indexes (`Sent[2]`) — as in the neighbouring tests; a changed shape fails loudly.
+  - `[low]` `[carried]` Blind: `console.warn` is optional in `PageWindow` and not rate limited — kept for the fake windows of other tests; a developer-only message.
+  - `[low]` `[reject]` Blind: the `isolation` self-test case holds a static list of appIds and ports — a sanity check of constants beside the runtime preflight; a stale list fails visibly.
+  - `[false]` `[reject]` Blind: the new rule `module-calls-exported` may skip `check-netflix-dpad/` — `Get-ToolScripts` returns those files and the rule loops over `$toolScripts`.
+  - `[low]` `[patch]` Edge: `pageNavigateFailed` with another `errorText` (no network, a proxy) is scored as a problem — the failure of the `.invalid` host has three plausible texts; the list `$NavigateErrors` now holds `ERR_NAME_NOT_RESOLVED`, `ERR_INTERNET_DISCONNECTED` and `ERR_PROXY_CONNECTION_FAILED`, with a self-test case for the offline text; `ERR_CONNECTION_REFUSED` stays a problem.
+  - `[low]` `[patch]` Edge: a throw in `Stop-FetchInterceptor` or `Stop-ProcessesUnder` inside `finally` skips the rest of the cleanup — both calls are in one `try` that adds the message to the problems of step 8.
+  - `[low]` `[reject]` Edge: `Get-HotfixedRuntime` and a block comment or code after `"use strict";` — the bundle of `build:page` starts with a `//` line and a directive on its own line (checked in node); other shapes are not produced.
+  - `[low]` `[reject]` Edge: a driver that returns a non-string target gets the console line but the host logs `payload` without a hint — the types forbid it; a developer-only message.
+  - `[low]` `[reject]` Edge: step 4 gives no named reason when the stand-in page is not served — the step already names the missing `pageHello`, and `fetch-holds.jsonl` is in the evidence.
+  - `[low]` `[patch]` Edge: the document says that a half-written file fails with `pageAssetInvalid` — `LoadPageAssets` fails only for an empty `runtime.js` or a bad manifest; the sentence now says so and warns that a half-written `runtime.js` breaks the page.
+  - `[low]` `[patch]` Verification gap: nothing tests that `docs/driver-hotfix.md` exists and quotes the hint and the console line — new test `Hotfix_document_exists_and_quotes_the_hint_and_the_console_line` reads the console line from `runtime.ts` and finds it in the document.
+  - `[low]` `[patch]` Verification gap: no self-test case drops `cdpConnected` after the restart — mutation `no cdpConnected after the restart` added (exactly one problem).
+  - `[false]` `[reject]` Verification gap: `$script:pair` assigned in a `Wait-For` condition is not covered — the same pattern is in `check-supervise.ps1` (runs A, F, R, N); a script block keeps its origin session state.
+  - `[low]` `[reject]` Verification gap: `Get-StateStep` and the inline `'{0}>{1}'` repeat a format — duplication of one line, no named harm.
+  - `[low]` `[reject]` Intent: the live check has no PASS in the diff — attempt 1 stopped in the preflight; the E2E stage repeats the run on the final HEAD.
+  - `[low]` `[reject]` Intent: the evidence of the diff is synthetic (fixture, fake transport) — the unit side is meant to be; the live side is the E2E stage.
+  - `[low]` `[reject]` Intent: the live "hotfix" is a marker added to `runtime.js` and the manifest, not the procedure of the document — the matrix defines the marker (`driverVersion`), and the procedure steps are manual by design.
+  - `[low]` `[reject]` Intent: the hint exists only in a Core build that has this change — the document states it; a hotfix cannot deliver a Core diagnosis (AD-13).
+  - `[low]` `[carried]` Intent: the guard test reads `action-targets.ts` and not the bundle — the regex row above; `typecheck` ties the list to the generated type.
+  - `[false]` `[reject]` Intent: `Wait-ForegroundLock` has no `-LockWaitMinutes 30` — the value comes from `Set-CheckContext` and the parameter default of 30.
+  - `[low]` `[carried]` Intent: the plan log row is cut — see the first row of this pass.
 
-**Zmiana:** nieznany cel `actionResult` daje jeden wpis `warn pageMessageRejected {appId, reason: unknownTarget, hint}` ze wskazaniem `docs/driver-hotfix.md` (bez wartości celu, bez `pageActionResult` i bez `PageActionAnswered`); zły kształt zostaje `payload`. Lista celów w page bundle (`web/page/runtime/action-targets.ts`) ma strażnika Core ↔ bundle, a runtime strony pisze jedną linię `console.warn`, gdy driver zwraca cel spoza listy. Test jednostkowy dowodzi, że zmiana `runtime.js` i manifestu na dysku dociera do następnego startu. Nowa kontrola `tools/check-hotfix-driver.ps1` (z `-SelfTest`, fixture i funkcjami `Get-HotfixedRuntime`, `Get-HotfixRunProblems`), `Start-FetchInterceptor -BodyFile`, procedura w `docs/driver-hotfix.md`, DW-207 `done`. Kontrakty, schematy i typy generowane bez zmian.
+## Auto Run Result
+
+Status: built (Dev 11.9 #2, 2026-11-26, UM760 (MEDIASTATION, F7BSI, EliteMini Series)). Etap E2E na końcowym HEAD jeszcze nie biegł; próba 1 (`fail`) jest zapisana w `## E2E checks`.
+
+**Zmiana (dev #1):** nieznany cel `actionResult` daje jeden wpis `warn pageMessageRejected {appId, reason: unknownTarget, hint}` ze wskazaniem `docs/driver-hotfix.md` (bez wartości celu, bez `pageActionResult` i bez `PageActionAnswered`); zły kształt zostaje `payload`. Lista celów w page bundle (`web/page/runtime/action-targets.ts`) ma strażnika Core ↔ bundle, a runtime strony pisze jedną linię `console.warn`, gdy driver zwraca cel spoza listy. Test jednostkowy dowodzi, że zmiana `runtime.js` i manifestu na dysku dociera do następnego startu. Nowa kontrola `tools/check-hotfix-driver.ps1` (z `-SelfTest`, fixture i funkcjami `Get-HotfixedRuntime`, `Get-HotfixRunProblems`), `Start-FetchInterceptor -BodyFile`, procedura w `docs/driver-hotfix.md`, DW-207 `done`. Kontrakty, schematy i typy generowane bez zmian.
+
+**Zmiana (dev #2, po E2E próba 1 `fail`):** `Test-TcpPortListening` i `Get-UserCdpPorts` były w module, ale poza `Export-ModuleMember`, więc preflight żywej kontroli rzucił wyjątek (`-SelfTest` do niego nie dochodzi). Obie wyeksportowane i dopisane do `$moved`. Strażniki: reguła `module-calls-exported` w `tools/check-checks-module.ps1` (AST: żaden `tools/*.ps1` nie wywołuje funkcji modułu spoza eksportu; próba z cofniętym eksportem jest czerwona, z trzema wywołaniami) oraz przypadek `-SelfTest` „every command the script calls resolves”. Odczyt całego skryptu: parametry i wartości zwracane wszystkich wywołań modułu zgodne z definicjami, brak odczytu niezdefiniowanej zmiennej; poza eksportem nie znaleziono więcej defektów widocznych tylko na żywo.
 
 **Pliki:** `src/MediaStation.Core/Contracts/PageMessages.cs`, `src/MediaStation.App/Hosts/Browser/BrowserHost.PageMessages.cs`, `web/page/runtime/{action-targets,runtime,action-result.test}.ts`, `tests/MediaStation.Core.Tests/BrowserHostTests.{ActionResult,Launch}.cs`, `tools/MediaStation.Checks.psm1`, `tools/check-checks-module.ps1`, `tools/check-hotfix-driver.ps1`, `tools/fixtures/{check-hotfix-driver.fixture.jsonl,hotfix-standin.html}`, `docs/driver-hotfix.md`, `deferred-work.md`, ten plan.
 
-**Przegląd (4 soczewki, 33 uwagi):** poprawki 7 wierszy w 6 łatach (1 medium: budżet 60 s liczony od `background>stopping`; 6 low: test pustego `runtime.js` przed zapisem, `errorText` jedynego dozwolonego `pageNavigateFailed`, dwie nowe mutacje self-testu, walidacja `-BodyFile`, luki w dokumencie); odroczone 0; odrzucone 26 z powodami w `## Review Triage Log` (6 `false`, 20 `low`).
+**Przegląd.** Przebieg 1 (dev #1, 33 uwagi): poprawki 7 wierszy w 6 łatach (1 medium: budżet 60 s liczony od `background>stopping`; 6 low: test pustego `runtime.js` przed zapisem, `errorText` jedynego dozwolonego `pageNavigateFailed`, dwie nowe mutacje self-testu, walidacja `-BodyFile`, luki w dokumencie); odroczone 0; odrzucone 26 (6 `false`, 20 `low`). Wiersze 24 z tych uwag zginęły z `## Review Triage Log` w sesji dev #1 (zob. pierwszy wiersz przebiegu dev #2). Przebieg dev #2 (34 uwagi, 4 soczewki): high 0, medium 0, low 29, false 3, maybe-false 2; poprawki 5 (low): lista dozwolonych `errorText` nawigacji po Restarcie (offline, proxy) z przypadkiem self-testu, `try` wokół zatrzymania przechwytującego i procesów w sprzątaniu, zdanie w dokumencie o połowicznie zapisanym pliku, test istnienia i cytatów dokumentu, mutacja „brak `cdpConnected` po Restarcie”; odroczone 1 wpis (2 wiersze `maybe-false`: hello ze strony błędu, do rozstrzygnięcia przez E2E); odrzucone 21 z powodami w `## Review Triage Log`; 6 wierszy `carried`.
 
-**Follow-up review recommended:** `false`. Poprawiono 1 wpis `medium` i 6 `low`, żaden `high`, więc próg (jeden `high` albo dwa `medium`) nie jest osiągnięty.
+**Follow-up review recommended:** `false`. Ten przebieg poprawił 5 wpisów `low`, żaden `high` ani `medium`.
 
-**Weryfikacja (UM760):** `dotnet test MediaStation.slnx`: 4715 testów, 4708 zaliczonych, 7 pominiętych, 0 błędów (przed łatami przeglądu; łaty dotykają tylko `tools/`, dokumentu i planu). `npm run contracts`, `typecheck`, `npm test`: 0 błędów, 2025 testów. Strażnik `Page_bundle_action_targets_match_the_core_list` czerwony po usunięciu `panel` z `ACTION_TARGETS` (próba lokalna, cofnięta). Eksport schematów na `036b8043c88cecf92320a04b0d17312468b0622f` (osobny `git worktree`) i na HEAD: 69 plików, hashe identyczne. `check-checks-module.ps1`, `check-run-entries.ps1`: exit 0 w 5.1 i `pwsh`, po łatach przeglądu też. `check-hotfix-driver.ps1 -SelfTest`: 38 przypadków, exit 0 w 5.1 i `pwsh`. `npm run build:page` i przepuszczenie `dist/runtime.js` przez `Get-HotfixedRuntime` w node: `driverVersion` dostaje `+runtime.<ts>`.
+**Weryfikacja (UM760):** `dotnet test MediaStation.slnx`: 4715 testów, 0 błędów (przed łatami przeglądu); po łatach `dotnet test tests/MediaStation.Core.Tests --filter BrowserHostTests`: 950 testów, 0 błędów, z nowym testem dokumentu. `npm run contracts`, `typecheck`, `npm test` w `web/`: 0 błędów, 2025 testów. `check-checks-module.ps1` i `check-run-entries.ps1`: exit 0 w Windows PowerShell 5.1 i `pwsh`, także po łatach. `check-hotfix-driver.ps1 -SelfTest`: 41 przypadków, exit 0 w 5.1 i `pwsh`. Żywej kontroli nie uruchamiano (etap E2E).
 
-**Ryzyka:** (1) Po Restart `hello` musi przyjść ze strony błędu sieci (`chrome-error://`); gdy żywy bieg tego nie da, E2E zapisuje `fail` z dowodem, a decyzję podejmuje Ticket lead. (2) Pola logu (`appStateChanged` `starting>foreground`, `cause` `RestartApp`, `appLaunch.pid`) wzięte z kodu, nie z żywego logu; pierwszy żywy bieg może je skorygować. (3) Fizyczny pilot i prawdziwy Netflix po hotfixie: not applicable na bieżącej maszynie, do zbiorczego odbioru na UM760.
+**Ryzyka:** (1) Po Restarcie `hello` musi przyjść ze strony błędu sieci (`chrome-error://`); gdy tak nie jest, E2E zapisze `fail` z dowodem, a decyzję podejmuje Ticket lead (wpis w `deferred`). (2) Pola logu (`appStateChanged` `starting>foreground`, `cause` `RestartApp`, `appLaunch.pid`) wzięte z kodu, nie z żywego logu; pierwszy żywy bieg może je skorygować. (3) Fizyczny pilot i prawdziwy Netflix po hotfixie: not applicable na bieżącej maszynie, do zbiorczego odbioru na UM760.
 
 ## E2E checks
 
