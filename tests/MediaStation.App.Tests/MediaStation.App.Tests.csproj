@@ -15,6 +15,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.0" />
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.363" PrivateAssets="all" />
+    <PackageReference Include="System.Management" Version="10.0.14" />
     <PackageReference Include="xunit.v3" Version="4.0.2" />
   </ItemGroup>
 
@@ -73,6 +74,9 @@
     <Compile Include="..\..\src\MediaStation.App\Supervise\SuperviseMode.cs" Link="App\SuperviseMode.cs" />
     <!-- Ticket 11.11: handoff, readiness and the version switch (AD-17). SuperviseMode builds the platform ports; the rest has its own tests. -->
     <Compile Include="..\..\src\MediaStation.App\Supervise\SupervisorHandoffPlatform.cs" Link="App\SupervisorHandoffPlatform.cs" />
+    <!-- Ticket 11.12: the cleanup guard on a real folder and a real process, and the list of rejected versions. -->
+    <Compile Include="..\..\src\MediaStation.App\Supervise\VersionFolderStore.cs" Link="App\VersionFolderStore.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessImagePaths.cs" Link="App\ProcessImagePaths.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\ScheduledTaskAction.cs" Link="App\ScheduledTaskAction.cs" />
     <Compile Include="..\..\src\MediaStation.App\Supervise\ReadinessSignal.cs" Link="App\ReadinessSignal.cs" />
     <Compile Include="..\..\src\MediaStation.App\Supervise\ApplyUpdateExecutor.cs" Link="App\ApplyUpdateExecutor.cs" />

@@ -13,13 +13,17 @@ public enum DebugCrashMode
     Thread,
 }
 
-/// <summary>The result of <see cref="DebugCrash.Parse"/>: the mode and the time until the crash.</summary>
-public sealed record DebugCrashRequest(DebugCrashMode Mode, TimeSpan Delay);
+/// <summary>
+/// The result of <see cref="DebugCrash.Parse"/>: the mode, the time until the crash and, when the value has a <c>@&lt;version&gt;</c> suffix, the name of the only
+/// version folder that crashes (<c>null</c>: any exe).
+/// </summary>
+public sealed record DebugCrashRequest(DebugCrashMode Mode, TimeSpan Delay, string? Version = null);
 
 /// <summary>
 /// Parse of the <c>MEDIASTATION_DEBUG_CRASH</c> variable (AD-5, AD-14): a test switch that raises an unhandled exception after a delay, so that a live check can
 /// verify the last-chance unmuting. A pure decision with no I/O and no exceptions. The value is <c>dispatcher:&lt;s&gt;</c> or <c>thread:&lt;s&gt;</c>, where <c>&lt;s&gt;</c>
-/// is a positive number of seconds (invariant culture); anything else is ignored, so a typo in the environment breaks nothing, and without the variable nothing is
+/// is a positive number of seconds (invariant culture), optionally followed by <c>@&lt;version&gt;</c> (ticket 11.12): the crash is then planned only in an installed exe whose version
+/// folder has this name (<see cref="AppliesTo"/>), so a check can break one version of a pair and leave the other one alone; anything else is ignored, so a typo in the environment breaks nothing, and without the variable nothing is
 /// planned. Only a check sets the variable; neither the Task Scheduler nor the supervisor does.
 /// </summary>
 public static class DebugCrash
@@ -41,6 +45,19 @@ public static class DebugCrash
             return null;
         }
 
+        string? version = null;
+        var at = value.IndexOf('@', StringComparison.Ordinal);
+        if (at >= 0)
+        {
+            version = value[(at + 1)..].Trim();
+            if (at < separator || !Supervise.VersionFolder.IsValidName(version))
+            {
+                return null;
+            }
+
+            value = value[..at];
+        }
+
         var name = value[..separator].Trim();
         DebugCrashMode? mode =
             name.Equals("dispatcher", StringComparison.OrdinalIgnoreCase) ? DebugCrashMode.Dispatcher
@@ -57,6 +74,14 @@ public static class DebugCrash
 
         // A positive number of seconds that rounds to no time (1e-9) would crash at once, which the switch never means.
         var delay = TimeSpan.FromSeconds(seconds);
-        return delay > TimeSpan.Zero ? new DebugCrashRequest(mode.Value, delay) : null;
+        return delay > TimeSpan.Zero ? new DebugCrashRequest(mode.Value, delay, version) : null;
+    }
+
+    /// <summary>True when the request without a version suffix, or with the suffix equal (any case) to the name of the version folder of the running exe.</summary>
+    public static bool AppliesTo(DebugCrashRequest request, string? currentVersion)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return request.Version is null || string.Equals(request.Version, currentVersion, StringComparison.OrdinalIgnoreCase);
     }
 }

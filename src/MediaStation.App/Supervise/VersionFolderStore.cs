@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using MediaStation.App.Platform.System;
+using MediaStation.Core.Supervise;
+
+namespace MediaStation.App.Supervise;
+
+/// <summary>
+/// The version folders of the install root on the disk (AD-17, ticket 11.12): the adapter of <see cref="IVersionFolders"/>. The guard of the cleanup lives here and
+/// in <see cref="VersionCleanup"/>: a folder is listed only when it is a plain directory (no junction or symbolic link), a folder counts as busy when the image of any live
+/// process lies under it (WMI through <see cref="ProcessImagePaths"/>; a name proves nothing), a MediaStation process without a readable path makes the whole answer
+/// "unknown", and <see cref="Delete"/> accepts only a folder with a version name that lies directly in the install root of this store.
+/// </summary>
+public sealed class VersionFolderStore : IVersionFolders
+{
+    private readonly string? _installRoot;
+    private readonly Func<IReadOnlyList<KeyValuePair<int, string>>> _imagePaths;
+    private readonly Func<IReadOnlyCollection<int>> _mediaStationPids;
+
+    /// <param name="installRoot">The install root of the running exe; <c>null</c> without <c>install.json</c>, and then nothing can be deleted.</param>
+    /// <param name="imagePaths">Pairs <c>(pid, image path)</c> of the live processes; WMI by default.</param>
+    /// <param name="mediaStationPids">The pids of the processes named <c>MediaStation</c>; <see cref="Process.GetProcessesByName(string)"/> by default.</param>
+    public VersionFolderStore(
+        string? installRoot,
+        Func<IReadOnlyList<KeyValuePair<int, string>>>? imagePaths = null,
+        Func<IReadOnlyCollection<int>>? mediaStationPids = null)
+    {
+        _installRoot = installRoot is null ? null : Normalize(installRoot);
+        _imagePaths = imagePaths ?? ProcessImagePaths.All;
+        _mediaStationPids = mediaStationPids ?? MediaStationPids;
+    }
+
+    public IReadOnlyList<string> List(string installRoot)
+    {
+        var root = new DirectoryInfo(Normalize(installRoot));
+        if (!root.Exists)
+        {
+            return [];
+        }
+
+        return root.EnumerateDirectories()
+            .Where(directory => (directory.Attributes & FileAttributes.ReparsePoint) == 0)
+            .Select(directory => directory.Name)
+            .ToList();
+    }
+
+    public BusyVersions Busy(string installRoot)
+    {
+        var prefix = Normalize(installRoot) + "\\";
+        var paths = _imagePaths();
+        var busy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var known = new HashSet<int>();
+        foreach (var (pid, path) in paths)
+        {
+            known.Add(pid);
+            var normalized = path.Replace('/', '\\');
+            if (!normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var rest = normalized[prefix.Length..];
+            var cut = rest.IndexOf('\\', StringComparison.Ordinal);
+            var name = cut < 0 ? rest : rest[..cut];
+            if (VersionFolder.IsValidName(name))
+            {
+                busy.Add(name);
+            }
+        }
+
+        // A MediaStation process that WMI gave no path for may run from any folder: nothing can be proved, so nothing is deleted.
+        var unknown = _mediaStationPids().Any(pid => !known.Contains(pid));
+        return new BusyVersions(busy, unknown);
+    }
+
+    public void Delete(string versionDir)
+    {
+        var directory = Normalize(versionDir);
+        var name = Path.GetFileName(directory);
+        var parent = Path.GetDirectoryName(directory);
+        if (_installRoot is null
+            || parent is null
+            || !string.Equals(Normalize(parent), _installRoot, StringComparison.OrdinalIgnoreCase)
+            || !VersionFolder.IsValidName(name))
+        {
+            throw new InvalidOperationException("The folder is not a version folder directly in the install root.");
+        }
+
+        var info = new DirectoryInfo(directory);
+        if (!info.Exists)
+        {
+            return;
+        }
+
+        if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidOperationException("The version folder is a reparse point.");
+        }
+
+        Directory.Delete(directory, recursive: true);
+    }
+
+    private static string Normalize(string path) => path.Replace('/', '\\').TrimEnd('\\');
+
+    private static IReadOnlyCollection<int> MediaStationPids()
+    {
+        var processes = Process.GetProcessesByName("MediaStation");
+        try
+        {
+            return processes.Select(process => process.Id).ToList();
+        }
+        finally
+        {
+            foreach (var process in processes)
+            {
+                process.Dispose();
+            }
+        }
+    }
+}
+
+/// <summary>The list of rejected versions as a file in the data root (AD-17, ticket 11.12). The write is atomic: a temporary file, then a move over the old one.</summary>
+public sealed class RejectedVersionsFile(string path) : IRejectedVersionsFile
+{
+    public string? Read() => File.Exists(path) ? File.ReadAllText(path) : null;
+
+    public void Write(string text)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var temporary = path + ".tmp";
+        File.WriteAllText(temporary, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.Move(temporary, path, overwrite: true);
+    }
+}

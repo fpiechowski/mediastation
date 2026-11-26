@@ -126,11 +126,11 @@ public static class CompositionRoot
             return;
         }
 
-        if (decision is StartDecision.Supervise)
+        if (decision is StartDecision.Supervise supervise)
         {
             // Supervisor (AD-2): no mutex, no config, no window; the stop entry is registered before the child starts.
             AttachStopLogging(app, log);
-            SuperviseMode.Start(app, log, _install, Paths.Staging);
+            SuperviseMode.Start(app, log, _install, Paths.Staging, supervise.RollbackTo, Paths.RejectedVersions);
             return;
         }
 
@@ -168,7 +168,8 @@ public static class CompositionRoot
         }
 
         // The unhandled exception on demand for the live check of the last chance (AD-5); only a set environment variable plans it.
-        if (DebugCrash.Parse(Environment.GetEnvironmentVariable(DebugCrash.EnvVarName)) is { } crash)
+        // With a `@<version>` suffix only the exe of that version folder crashes (ticket 11.12), so a check can break one version of a pair.
+        if (DebugCrash.Parse(Environment.GetEnvironmentVariable(DebugCrash.EnvVarName)) is { } crash && DebugCrash.AppliesTo(crash, _install?.CurrentVersion))
         {
             DebugCrashSchedule.Schedule(crash, log, action => app.Dispatcher.BeginInvoke(DispatcherPriority.Normal, action));
         }

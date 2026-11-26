@@ -1,0 +1,274 @@
+using System.Diagnostics;
+using System.IO;
+using MediaStation.App.Supervise;
+using MediaStation.Core.Supervise;
+
+namespace MediaStation.App.Tests;
+
+/// <summary>
+/// The guard of the cleanup on a real disk and a real process (AD-17, ticket 11.12): the adapter lists plain folders, names the folders a live process runs from,
+/// deletes only a version folder directly in its install root, and writes the list of rejected versions atomically. Every test works in its own temporary folder.
+/// </summary>
+public sealed class VersionFolderStoreTests : IDisposable
+{
+    private readonly string _tmp = Path.Combine(Path.GetTempPath(), "ms-version-store-" + Guid.NewGuid().ToString("N"));
+
+    public VersionFolderStoreTests() => Directory.CreateDirectory(_tmp);
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_tmp, recursive: true);
+        }
+        catch (IOException)
+        {
+            // A process that has just ended may hold the folder for a moment; the temporary folder is not a test result.
+        }
+    }
+
+    private string Root => Path.Combine(_tmp, "install");
+
+    private string Make(string name)
+    {
+        var dir = Path.Combine(Root, name);
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "marker.txt"), "x");
+        return dir;
+    }
+
+    private static VersionFolderStore StoreWith(string? root, params KeyValuePair<int, string>[] processes) =>
+        new(root, () => processes, () => []);
+
+    [Fact]
+    public void Delete_removes_only_the_named_folder_with_its_content()
+    {
+        var old = Make("0.9.0");
+        Directory.CreateDirectory(Path.Combine(old, "sub"));
+        File.WriteAllText(Path.Combine(old, "sub", "deep.txt"), "y");
+        var current = Make("1.0.0");
+        File.WriteAllText(Path.Combine(Root, "install.json"), "{}");
+
+        StoreWith(Root).Delete(old);
+
+        Assert.False(Directory.Exists(old));
+        Assert.True(Directory.Exists(current));
+        Assert.True(File.Exists(Path.Combine(current, "marker.txt")));
+        Assert.True(File.Exists(Path.Combine(Root, "install.json")));
+    }
+
+    [Fact]
+    public void Delete_of_a_folder_that_is_already_gone_does_nothing()
+    {
+        Directory.CreateDirectory(Root);
+
+        StoreWith(Root).Delete(Path.Combine(Root, "0.9.0"));
+    }
+
+    [Theory]
+    [InlineData(@"..\outside")]
+    [InlineData(@"0.9.0\nested")]
+    [InlineData("backup")]
+    [InlineData(".0.9.0.partial-1")]
+    public void Delete_refuses_a_folder_that_is_not_a_version_name_directly_in_the_install_root(string relative)
+    {
+        Make("0.9.0");
+        var outside = Path.Combine(_tmp, "outside");
+        Directory.CreateDirectory(outside);
+        Directory.CreateDirectory(Path.Combine(Root, "backup"));
+        Directory.CreateDirectory(Path.Combine(Root, ".0.9.0.partial-1"));
+        Directory.CreateDirectory(Path.Combine(Root, "0.9.0", "nested"));
+
+        Assert.Throws<InvalidOperationException>(() => StoreWith(Root).Delete(Path.Combine(Root, relative)));
+
+        Assert.True(Directory.Exists(outside));
+        Assert.True(Directory.Exists(Path.Combine(Root, "backup")));
+        Assert.True(Directory.Exists(Path.Combine(Root, "0.9.0", "nested")));
+    }
+
+    [Fact]
+    public void Delete_refuses_the_install_root_itself_a_folder_of_another_root_and_any_folder_without_an_install_root()
+    {
+        var other = Path.Combine(_tmp, "other", "0.9.0");
+        Directory.CreateDirectory(other);
+        Make("0.9.0");
+
+        Assert.Throws<InvalidOperationException>(() => StoreWith(Root).Delete(Root));
+        Assert.Throws<InvalidOperationException>(() => StoreWith(Root).Delete(other));
+        Assert.Throws<InvalidOperationException>(() => StoreWith(null).Delete(Path.Combine(Root, "0.9.0")));
+
+        Assert.True(Directory.Exists(Root));
+        Assert.True(Directory.Exists(other));
+        Assert.True(Directory.Exists(Path.Combine(Root, "0.9.0")));
+    }
+
+    [Fact]
+    public void A_root_with_a_trailing_separator_and_slashes_still_matches_the_folder()
+    {
+        var old = Make("0.9.0");
+
+        StoreWith(Root + "/").Delete(old.Replace('\\', '/'));
+
+        Assert.False(Directory.Exists(old));
+    }
+
+    [Fact]
+    public void A_junction_is_neither_listed_nor_deleted_and_its_target_stays()
+    {
+        var target = Path.Combine(_tmp, "target");
+        Directory.CreateDirectory(target);
+        File.WriteAllText(Path.Combine(target, "keep.txt"), "z");
+        Make("1.0.0");
+        var link = Path.Combine(Root, "0.9.0");
+        CreateJunction(link, target);
+
+        var store = StoreWith(Root);
+
+        Assert.Equal(["1.0.0"], store.List(Root));
+        Assert.Throws<InvalidOperationException>(() => store.Delete(link));
+        Assert.True(File.Exists(Path.Combine(target, "keep.txt")));
+        Assert.True(Directory.Exists(link));
+
+        // A recursive delete of the temporary folder would trip over the junction: remove the link itself first (the target stays).
+        Directory.Delete(link, recursive: false);
+        Assert.True(File.Exists(Path.Combine(target, "keep.txt")));
+    }
+
+    [Fact]
+    public void List_gives_the_names_of_the_folders_only_and_an_absent_root_gives_none()
+    {
+        Make("0.9.0");
+        Make("1.0.0");
+        Directory.CreateDirectory(Path.Combine(Root, ".1.0.1.partial-ab"));
+        File.WriteAllText(Path.Combine(Root, "install.json"), "{}");
+
+        var names = StoreWith(Root).List(Root);
+
+        Assert.Equal([".1.0.1.partial-ab", "0.9.0", "1.0.0"], names.OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Empty(StoreWith(Root).List(Path.Combine(_tmp, "absent")));
+    }
+
+    [Fact]
+    public void Busy_names_the_version_folders_that_hold_the_image_of_a_live_process_and_nothing_else()
+    {
+        Make("0.9.0");
+        var store = StoreWith(
+            Root,
+            new KeyValuePair<int, string>(10, Path.Combine(Root, "0.9.0", "MediaStation.exe")),
+            new KeyValuePair<int, string>(11, Path.Combine(Root, "0.9.0", "tools", "helper.exe").ToUpperInvariant()),
+            new KeyValuePair<int, string>(12, Path.Combine(Root, "1.0.0-rc.1", "MediaStation.exe")),
+            new KeyValuePair<int, string>(13, Path.Combine(Root, "backup", "MediaStation.exe")),
+            new KeyValuePair<int, string>(14, Path.Combine(_tmp, "install2", "0.8.0", "MediaStation.exe")),
+            new KeyValuePair<int, string>(15, Path.Combine(Root, "MediaStation.exe")));
+
+        var busy = store.Busy(Root);
+
+        Assert.Equal(["0.9.0", "1.0.0-rc.1"], busy.Versions.OrderBy(name => name, StringComparer.OrdinalIgnoreCase));
+        Assert.False(busy.PathsUnknown);
+    }
+
+    [Fact]
+    public void A_media_station_process_without_a_path_makes_the_answer_unknown()
+    {
+        var store = new VersionFolderStore(
+            Root,
+            () => [new KeyValuePair<int, string>(10, Path.Combine(Root, "0.9.0", "MediaStation.exe"))],
+            () => [10, 99]);
+
+        Assert.True(store.Busy(Root).PathsUnknown);
+    }
+
+    [Fact]
+    public void A_media_station_process_with_a_path_does_not_make_the_answer_unknown()
+    {
+        var store = new VersionFolderStore(
+            Root,
+            () => [new KeyValuePair<int, string>(10, Path.Combine(Root, "0.9.0", "MediaStation.exe"))],
+            () => [10]);
+
+        Assert.False(store.Busy(Root).PathsUnknown);
+    }
+
+    [Fact]
+    public void A_real_process_that_runs_from_a_version_folder_makes_that_folder_busy_and_the_others_not()
+    {
+        var busyDir = Make("1.0.0");
+        var freeDir = Make("0.9.0");
+        var exe = Path.Combine(busyDir, "ping.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), exe);
+        using var process = Process.Start(new ProcessStartInfo(exe, "-n 30 127.0.0.1")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        })!;
+        try
+        {
+            var store = new VersionFolderStore(Root);
+
+            var busy = store.Busy(Root);
+
+            Assert.Equal(["1.0.0"], busy.Versions);
+            Assert.DoesNotContain("0.9.0", busy.Versions);
+            Assert.True(Directory.Exists(freeDir));
+        }
+        finally
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+        }
+    }
+
+    [Fact]
+    public void The_list_of_rejected_versions_is_absent_then_written_then_replaced_without_a_leftover_temporary_file()
+    {
+        var path = Path.Combine(_tmp, "data", "rejected-versions.json");
+        var file = new RejectedVersionsFile(path);
+
+        Assert.Null(file.Read());
+
+        file.Write("{\"first\":1}");
+        Assert.Equal("{\"first\":1}", file.Read());
+
+        file.Write("{\"second\":2}");
+        Assert.Equal("{\"second\":2}", file.Read());
+        Assert.False(File.Exists(path + ".tmp"));
+        Assert.Equal([path], Directory.GetFiles(Path.GetDirectoryName(path)!));
+    }
+
+    [Fact]
+    public void The_list_file_has_no_byte_order_mark()
+    {
+        var path = Path.Combine(_tmp, "rejected-versions.json");
+
+        new RejectedVersionsFile(path).Write("{}");
+
+        Assert.Equal((byte)'{', File.ReadAllBytes(path)[0]);
+    }
+
+    [Fact]
+    public void A_list_file_that_cannot_be_replaced_leaves_the_old_content()
+    {
+        var path = Path.Combine(_tmp, "rejected-versions.json");
+        var file = new RejectedVersionsFile(path);
+        file.Write("{\"old\":1}");
+        using var lockHandle = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        Assert.ThrowsAny<Exception>(() => file.Write("{\"new\":2}"));
+
+        lockHandle.Dispose();
+        Assert.Equal("{\"old\":1}", file.Read());
+    }
+
+    private static void CreateJunction(string link, string target)
+    {
+        using var process = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        })!;
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+    }
+}
