@@ -198,28 +198,35 @@ if ($targetsFn.Count -ne 1) { Write-Host "FAIL last-screen-targets: check-smoke.
 else {
     . ([scriptblock]::Create($targetsFn[0].Extent.Text))
     function S([string]$name, [bool]$root = $true) { [pscustomobject]@{ msg = 'pageScreen'; data = [pscustomobject]@{ appId = 'netflix'; name = $name; root = $root } } }
-    function T([string]$target) { [pscustomobject]@{ msg = 'pageActionResult'; data = [pscustomobject]@{ appId = 'netflix'; cmdId = 4; target = $target } } }
-    function D { [pscustomobject]@{ msg = 'pageActionDelivered'; data = [pscustomobject]@{ appId = 'netflix'; cmdId = 4; key = 'ok' } } }
+    # Ticket 11.8 (DW-209): an OK is its `pageActionDelivered {cmdId}`, and its target is the `pageActionResult` with the same cmdId anywhere in the log.
+    function T([string]$target, [long]$cmd = 4) { [pscustomobject]@{ msg = 'pageActionResult'; data = [pscustomobject]@{ appId = 'netflix'; cmdId = $cmd; target = $target } } }
+    function D([long]$cmd = 4) { [pscustomobject]@{ msg = 'pageActionDelivered'; data = [pscustomobject]@{ appId = 'netflix'; cmdId = $cmd; key = 'ok' } } }
     # got = <count>:<targets>:<is an array>
     $targetCases = @(
-        @{ name = 'targets-after-visit-start'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'none'), (T 'ring')); expect = '2:none,ring:True' },
-        @{ name = 'targets-no-screen'; entries = @((T 'ring'), (T 'card')); expect = '2:ring,card:True' },
-        @{ name = 'targets-screen-last'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false)); expect = '0::True' },
-        @{ name = 'targets-delivered-not-counted'; entries = @((S 'browse'), (D), (T 'ring'), (D)); expect = '1:ring:True' },
-        @{ name = 'targets-single-is-array'; entries = @((S 'browse'), (T 'none')); expect = '1:none:True' },
-        @{ name = 'targets-repeated-screen-keeps-visit'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'header'), (S 'browse'), (T 'none'), (T 'ring')); expect = '3:header,none,ring:True' },
-        @{ name = 'targets-other-root-cuts-visit'; entries = @((S 'browse'), (T 'header'), (S 'browse' $false), (T 'ring')); expect = '1:ring:True' },
-        @{ name = 'targets-screen-after-failure-skipped'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'ring'), (T 'card'), (S 'modal' $false)); last = 'browse'; expect = '2:ring,card:True' },
-        @{ name = 'targets-last-screen-final'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false)); last = 'modal'; expect = '0::True' },
+        @{ name = 'targets-after-visit-start'; entries = @((S 'profiles'), (D 1), (T 'tile' 1), (S 'browse'), (D 2), (T 'none' 2), (D 3), (T 'ring' 3)); expect = '2:none,ring:True' },
+        @{ name = 'targets-no-screen'; entries = @((D 1), (T 'ring' 1), (D 2), (T 'card' 2)); expect = '2:ring,card:True' },
+        @{ name = 'targets-screen-last'; entries = @((S 'browse'), (D 1), (T 'card' 1), (S 'modal' $false)); expect = '0::True' },
+        @{ name = 'targets-delivered-without-result-not-counted'; entries = @((S 'browse'), (D 1), (T 'ring' 1), (D 2)); expect = '1:ring:True' },
+        @{ name = 'targets-single-is-array'; entries = @((S 'browse'), (D 1), (T 'none' 1)); expect = '1:none:True' },
+        @{ name = 'targets-repeated-screen-keeps-visit'; entries = @((S 'profiles'), (D 1), (T 'tile' 1), (S 'browse'), (D 2), (T 'header' 2), (S 'browse'), (D 3), (T 'none' 3), (D 4), (T 'ring' 4)); expect = '3:header,none,ring:True' },
+        @{ name = 'targets-other-root-cuts-visit'; entries = @((S 'browse'), (D 1), (T 'header' 1), (S 'browse' $false), (D 2), (T 'ring' 2)); expect = '1:ring:True' },
+        @{ name = 'targets-screen-after-failure-skipped'; entries = @((S 'profiles'), (D 1), (T 'tile' 1), (S 'browse'), (D 2), (T 'ring' 2), (D 3), (T 'card' 3), (S 'modal' $false)); last = 'browse'; expect = '2:ring,card:True' },
+        @{ name = 'targets-last-screen-final'; entries = @((S 'browse'), (D 1), (T 'card' 1), (S 'modal' $false)); last = 'modal'; expect = '0::True' },
         # A lastScreen the log does not carry gives $null, not the last screen of another name (DW-210).
-        @{ name = 'targets-last-screen-without-any-screen-is-null'; entries = @((T 'card')); last = 'browse'; expect = 'null' },
-        @{ name = 'targets-last-screen-unknown-is-null'; entries = @((S 'browse'), (T 'card'), (S 'modal' $false), (T 'modalAction')); last = 'title'; expect = 'null' },
+        @{ name = 'targets-last-screen-without-any-screen-is-null'; entries = @((D 1), (T 'card' 1)); last = 'browse'; expect = 'null' },
+        @{ name = 'targets-last-screen-unknown-is-null'; entries = @((S 'browse'), (D 1), (T 'card' 1), (S 'modal' $false), (D 2), (T 'modalAction' 2)); last = 'title'; expect = 'null' },
         # -PreviousVisit (DW-163): the targets of the visit before the failure screen, its repeats folded, none without one.
-        @{ name = 'previous-visit-targets'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'none'), (T 'header'), (S 'search' $false)); last = 'search'; previous = $true; expect = '2:none,header:True' },
-        @{ name = 'previous-visit-repeats-folded'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'ring'), (S 'browse'), (T 'header'), (S 'error'), (S 'error')); last = 'error'; previous = $true; expect = '2:ring,header:True' },
-        @{ name = 'previous-visit-none'; entries = @((S 'error'), (T 'x')); last = 'error'; previous = $true; expect = 'null' },
-        @{ name = 'previous-visit-no-screen'; entries = @((T 'ring')); last = 'error'; previous = $true; expect = 'null' },
-        @{ name = 'previous-visit-last-screen-not-logged'; entries = @((S 'profiles'), (T 'tile'), (S 'browse'), (T 'header')); last = 'error'; previous = $true; expect = 'null' }
+        @{ name = 'previous-visit-targets'; entries = @((S 'profiles'), (D 1), (T 'tile' 1), (S 'browse'), (D 2), (T 'none' 2), (D 3), (T 'header' 3), (S 'search' $false)); last = 'search'; previous = $true; expect = '2:none,header:True' },
+        @{ name = 'previous-visit-repeats-folded'; entries = @((S 'profiles'), (D 1), (T 'tile' 1), (S 'browse'), (D 2), (T 'ring' 2), (S 'browse'), (D 3), (T 'header' 3), (S 'error'), (S 'error')); last = 'error'; previous = $true; expect = '2:ring,header:True' },
+        @{ name = 'previous-visit-none'; entries = @((S 'error'), (D 1), (T 'x' 1)); last = 'error'; previous = $true; expect = 'null' },
+        @{ name = 'previous-visit-no-screen'; entries = @((D 1), (T 'ring' 1)); last = 'error'; previous = $true; expect = 'null' },
+        @{ name = 'previous-visit-last-screen-not-logged'; entries = @((S 'profiles'), (D 1), (T 'tile' 1), (S 'browse'), (D 2), (T 'header' 2)); last = 'error'; previous = $true; expect = 'null' },
+        # DW-209: a result that comes after the next screen answers an OK of the visit before it.
+        @{ name = 'targets-late-result-is-not-counted-on-the-next-visit'; entries = @((S 'browse'), (D 1), (S 'modal' $false), (T 'card' 1)); last = 'modal'; expect = '0::True' },
+        @{ name = 'targets-late-result-is-counted-on-the-visit-of-its-ok'; entries = @((S 'browse'), (D 1), (S 'modal' $false), (T 'card' 1)); last = 'modal'; previous = $true; expect = '1:card:True' },
+        @{ name = 'targets-late-result-and-own-result-of-the-next-visit'; entries = @((S 'browse'), (D 1), (S 'modal' $false), (T 'card' 1), (D 2), (T 'modalAction' 2)); last = 'modal'; expect = '1:modalAction:True' },
+        @{ name = 'targets-result-without-a-delivery-is-not-counted'; entries = @((S 'browse'), (T 'ring' 1)); expect = '0::True' },
+        @{ name = 'targets-the-first-result-of-a-cmdid-counts'; entries = @((S 'browse'), (D 1), (T 'ring' 1), (T 'card' 1)); expect = '1:ring:True' }
     )
     foreach ($c in $targetCases) {
         try {

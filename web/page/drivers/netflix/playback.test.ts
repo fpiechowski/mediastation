@@ -452,13 +452,14 @@ describe('the `watch…` player session picks the entry, not the address', () =>
       load(watchFixture, `/watch/${SERIES_ID}`);
       const video = videoElement();
       Object.defineProperty(video, 'videoHeight', { configurable: true, value: 1080 });
+      Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1920 });
       setModel(EPISODE_ID, show);
       await startRuntime();
       Object.defineProperty(video, 'mediaKeys', { configurable: true, value: await new FakeAccess().createMediaKeys() });
 
       await check();
 
-      expect(sent.filter((message) => message.type === 'media').map((message) => message.payload)).toStrictEqual([{ height: 1080, keySystem: 'com.microsoft.playready.recommendation' }]);
+      expect(sent.filter((message) => message.type === 'media').map((message) => message.payload)).toStrictEqual([{ height: 1080, width: 1920, keySystem: 'com.microsoft.playready.recommendation' }]);
       expect(facts()[0]!.payload).toStrictEqual(episodeFact);
     } finally {
       delete (window as unknown as Globals).MediaKeySystemAccess;

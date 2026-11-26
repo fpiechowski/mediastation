@@ -78,7 +78,7 @@ public class OrchestratorPlaybackTests
         Assert.Equal(expected, StateOf(orchestrator.Handle(new OrchestratorStarted()).Snapshot!, "netflix"));
     }
 
-    // Fakty `PageScreenReported` i `PageMediaReported` czyta tryb --smoke (story 7.23); tryb główny nie może się od nich zmienić.
+    // Fakty `PageScreenReported`, `PageMediaReported`, `BrowserVersionConfirmed` i `PageActionAnswered` czyta tryb --smoke (story 7.23, ticket 11.8); tryb główny nie może się od nich zmienić.
     [Theory]
     [InlineData("notRunning", AppLifecycleState.NotRunning)]
     [InlineData("starting", AppLifecycleState.Starting)]
@@ -96,6 +96,11 @@ public class OrchestratorPlaybackTests
         AssertNone(withFacts.Handle(new PageScreenReported("plex", new PageScreen(PageScreenName.Browse, true))));
         AssertNone(withFacts.Handle(new PageMediaReported("netflix", new PageMedia(1080, "com.microsoft.playready.recommendation"))));
         AssertNone(withFacts.Handle(new PageMediaReported("netflix", new PageMedia(0, null))));
+        AssertNone(withFacts.Handle(new PageMediaReported("netflix", new PageMedia(800, "com.microsoft.playready.recommendation", 1920))));
+        AssertNone(withFacts.Handle(new BrowserVersionConfirmed("netflix", "156.0.4314.42", "157.0.1.2", Mismatch: true)));
+        AssertNone(withFacts.Handle(new BrowserVersionConfirmed("netflix", null, null, Mismatch: false)));
+        AssertNone(withFacts.Handle(new PageActionAnswered("netflix", 7, PageActionTarget.None)));
+        AssertNone(withFacts.Handle(new PageActionAnswered("netflix", 8, PageActionTarget.Card)));
 
         // Następny krok ma te same komendy z tymi samymi `cmdId` i ten sam snapshot co bez faktów, więc fakty niczego nie dołożyły.
         var a = without.Handle(new OrchestratorStarted());

@@ -422,6 +422,83 @@ public partial class BrowserHostTests
         Assert.Equal("unknown", h.Log.Entries.Single(e => e.Msg == "cdpConnected").Data!["browserVersion"]);
     }
 
+    // Ticket 11.8: `--smoke` fails on a mismatch, so the host posts the result of the one comparison before the start command completes.
+    [Fact]
+    public async Task Version_mismatch_is_posted_as_a_fact_before_the_start_completes()
+    {
+        using var h = new Harness();
+        h.Transport.VersionResult = """{"product":"Edg/157.0.4400.10"}""";
+
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        var confirmed = Assert.Single(h.PostedAll.OfType<BrowserVersionConfirmed>());
+        Assert.Equal(new BrowserVersionConfirmed(AppId, CurrentVersion, "157.0.4400.10", Mismatch: true), confirmed);
+        Assert.True(h.PostedAll.ToList().IndexOf(confirmed) < h.PostedAll.ToList().IndexOf(new CommandCompleted(7)));
+    }
+
+    [Fact]
+    public async Task Equal_version_is_posted_as_a_fact_without_a_mismatch()
+    {
+        using var h = new Harness();
+
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        Assert.Equal(new BrowserVersionConfirmed(AppId, CurrentVersion, CurrentVersion, Mismatch: false), Assert.Single(h.PostedAll.OfType<BrowserVersionConfirmed>()));
+    }
+
+    [Fact]
+    public async Task Unconfirmed_version_is_posted_with_a_null_actual_and_no_mismatch()
+    {
+        using var h = new Harness();
+        h.Transport.FailMethod = "Browser.getVersion";
+
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        Assert.Equal(new BrowserVersionConfirmed(AppId, CurrentVersion, null, Mismatch: false), Assert.Single(h.PostedAll.OfType<BrowserVersionConfirmed>()));
+    }
+
+    [Fact]
+    public async Task Unknown_expected_version_is_posted_with_the_actual_one_and_no_mismatch()
+    {
+        // AD-13: a version that could not be read before the start proves no difference, so the flag stays down and smoke goes on.
+        using var h = new Harness();
+        h.ExeVersion = null;
+
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        Assert.Equal(new BrowserVersionConfirmed(AppId, null, CurrentVersion, Mismatch: false), Assert.Single(h.PostedAll.OfType<BrowserVersionConfirmed>()));
+    }
+
+    [Fact]
+    public async Task Unparsable_product_is_posted_with_a_null_actual_and_no_mismatch()
+    {
+        using var h = new Harness();
+        h.Transport.VersionResult = """{"product":"Edg/garbage"}""";
+
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        Assert.Equal(new BrowserVersionConfirmed(AppId, CurrentVersion, null, Mismatch: false), Assert.Single(h.PostedAll.OfType<BrowserVersionConfirmed>()));
+    }
+
+    [Fact]
+    public async Task Get_version_reply_missing_at_the_deadline_posts_no_version_fact()
+    {
+        using var h = new Harness();
+        h.Transport.HoldMethod = "Browser.getVersion";
+
+        h.Host.Start(new StartApp(7, AppId));
+        await Eventually(() => h.Transport.Methods().Contains("Browser.getVersion"));
+        h.Time.Advance(TimeSpan.FromSeconds(15));
+        await h.WaitPosted(2);
+
+        Assert.DoesNotContain(h.PostedAll, message => message is BrowserVersionConfirmed);
+    }
+
     [Fact]
     public async Task Get_version_reply_missing_at_the_deadline_is_cdp_unavailable_with_setup_failed()
     {

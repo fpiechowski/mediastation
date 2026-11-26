@@ -418,7 +418,7 @@ public partial class BrowserHostTests
 
         var report = await StartSmoke(h).WaitAsync(Wait, Ct);
 
-        Assert.Equal(ExitCode.SmokeFailed, report.ExitCode);
+        Assert.Equal(ExitCode.ProfileInUse, report.ExitCode);
         Assert.Equal("commandFailed", report.Failure);
         Assert.Equal(ErrorCode.ProfileInUse, report.ErrorCode);
         Assert.Null(report.StopFailure);

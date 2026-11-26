@@ -728,7 +728,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1008,25 +1008,53 @@ public class CoreMessageContractTests
     public void Page_screen_and_media_reported_event_envelopes_round_trip_with_every_field_present()
     {
         var screen = new PageScreenReported("netflix", new PageScreen(PageScreenName.Watch, false));
-        var media = new PageMediaReported("netflix", new PageMedia(1080, null));
+        var media = new PageMediaReported("netflix", new PageMedia(1080, null, 1920));
 
         var screenJson = ContractJson.SerializeEnvelope<Event>(screen);
         var mediaJson = ContractJson.SerializeEnvelope<Event>(media);
 
         Assert.Equal("""{"v":1,"type":"pageScreenReported","payload":{"appId":"netflix","screen":{"name":"watch","root":false}}}""", screenJson);
-        Assert.Equal("""{"v":1,"type":"pageMediaReported","payload":{"appId":"netflix","media":{"height":1080,"keySystem":null}}}""", mediaJson);
+        Assert.Equal("""{"v":1,"type":"pageMediaReported","payload":{"appId":"netflix","media":{"height":1080,"keySystem":null,"width":1920}}}""", mediaJson);
         Assert.Equal(screen, ContractJson.DeserializeEnvelope<Event>(screenJson));
         Assert.Equal(media, ContractJson.DeserializeEnvelope<Event>(mediaJson));
     }
 
     [Fact]
-    public void Page_media_schema_has_an_integer_height_and_a_nullable_key_system()
+    public void Browser_version_confirmed_and_page_action_answered_event_envelopes_round_trip()
+    {
+        var version = new BrowserVersionConfirmed("netflix", "156.0.4314.42", null, Mismatch: false);
+        var answered = new PageActionAnswered("netflix", 21, PageActionTarget.Card);
+
+        var versionJson = ContractJson.SerializeEnvelope<Event>(version);
+        var answeredJson = ContractJson.SerializeEnvelope<Event>(answered);
+
+        Assert.Equal("""{"v":1,"type":"browserVersionConfirmed","payload":{"appId":"netflix","expected":"156.0.4314.42","actual":null,"mismatch":false}}""", versionJson);
+        Assert.Equal("""{"v":1,"type":"pageActionAnswered","payload":{"appId":"netflix","cmdId":21,"target":"card"}}""", answeredJson);
+        Assert.Equal(version, ContractJson.DeserializeEnvelope<Event>(versionJson));
+        Assert.Equal(answered, ContractJson.DeserializeEnvelope<Event>(answeredJson));
+    }
+
+    [Fact]
+    public void Page_media_without_width_reads_as_null_and_a_wrong_width_type_is_rejected()
+    {
+        var old = ContractJson.Deserialize<PageMedia>("""{"height":800,"keySystem":null}""");
+
+        Assert.Equal(new PageMedia(800, null), old);
+        Assert.Null(old!.Width);
+        Assert.Equal(1920, ContractJson.Deserialize<PageMedia>("""{"height":800,"width":1920,"keySystem":null}""")!.Width);
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => ContractJson.Deserialize<PageMedia>("""{"height":800,"width":"1920","keySystem":null}"""));
+    }
+
+    [Fact]
+    public void Page_media_schema_has_an_integer_height_a_nullable_key_system_and_an_optional_width()
     {
         var properties = Schema("page-media.schema.json")["properties"]!.AsObject();
 
-        Assert.Equal(["height", "keySystem"], properties.Select(property => property.Key));
+        Assert.Equal(["height", "keySystem", "width"], properties.Select(property => property.Key));
+        Assert.Equal(["height", "keySystem"], Strings(Schema("page-media.schema.json")["required"]));
         Assert.Equal("integer", properties["height"]!["type"]!.GetValue<string>());
         Assert.Equal(["string", "null"], Strings(properties["keySystem"]!["type"]));
+        Assert.Equal(["integer", "null"], Strings(properties["width"]!["type"]));
     }
 
     [Theory]
@@ -1103,6 +1131,7 @@ public class CoreMessageContractTests
                 "activate-window.schema.json",
                 "app-window-attached.schema.json",
                 "apps-config.schema.json",
+                "browser-version-confirmed.schema.json",
                 "cancel-timer.schema.json",
                 "cdp-lost.schema.json",
                 "clear-stale-audio-mutes.schema.json",
@@ -1118,6 +1147,7 @@ public class CoreMessageContractTests
                 "mute-process-tree.schema.json",
                 "orchestrator-started.schema.json",
                 "osk-close-requested.schema.json",
+                "page-action-answered.schema.json",
                 "page-action-result.schema.json",
                 "page-action.schema.json",
                 "page-back-answered.schema.json",
@@ -1319,6 +1349,8 @@ public class CoreMessageContractTests
     [InlineData("page-text-focus-reported.schema.json", "PageTextFocusReported", "appId,active")]
     [InlineData("page-media.schema.json", "PageMedia", "height,keySystem")]
     [InlineData("page-media-reported.schema.json", "PageMediaReported", "appId,media")]
+    [InlineData("browser-version-confirmed.schema.json", "BrowserVersionConfirmed", "appId,expected,actual,mismatch")]
+    [InlineData("page-action-answered.schema.json", "PageActionAnswered", "appId,cmdId,target")]
     [InlineData("page-screen-reported.schema.json", "PageScreenReported", "appId,screen")]
     [InlineData("schedule-timer.schema.json", "ScheduleTimer", "cmdId,timerId,owner,due")]
     [InlineData("cancel-timer.schema.json", "CancelTimer", "cmdId,timerId")]

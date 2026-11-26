@@ -6,7 +6,7 @@ namespace MediaStation.Core.Tests;
 
 /// <summary>
 /// Ticket 12.1 (AD-7, AD-16): the page replies to <c>action</c> with <c>actionResult {target}</c> under the action's <c>id</c>
-/// (<c>{prefix}-a{cmdId}</c>), and the host only logs it as <c>pageActionResult</c>, so a failed smoke navigation names what each OK hit.
+/// (<c>{prefix}-a{cmdId}</c>), and the host logs it as <c>pageActionResult</c>, so a failed smoke navigation names what each OK hit, and posts <c>PageActionAnswered</c> (ticket 11.8), which only <c>--smoke</c> reads.
 /// </summary>
 public partial class BrowserHostTests
 {
@@ -101,7 +101,7 @@ public partial class BrowserHostTests
     [InlineData("none")]
     [InlineData("card")]
     [InlineData("modalAction")]
-    public async Task Action_result_with_the_own_id_logs_the_target_and_posts_nothing(string target)
+    public async Task Action_result_with_the_own_id_logs_the_target_and_posts_the_smoke_only_fact(string target)
     {
         using var h = new Harness();
         await Started(h);
@@ -118,7 +118,8 @@ public partial class BrowserHostTests
         Assert.Equal(21L, result.Data["cmdId"]);
         Assert.Equal(target, result.Data["target"]);
         Assert.Equal(3, result.Data.Count);
-        await Task.Delay(50, Ct);
+        await Eventually(() => h.PostedAll.Any(message => message is PageActionAnswered));
+        Assert.Equal(new PageActionAnswered(AppId, 21, Enum.Parse<PageActionTarget>(target, ignoreCase: true)), h.PostedAll[^1]);
         Assert.Equal(2, h.Posted.Count);
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageMessageRejected");
     }
@@ -152,6 +153,7 @@ public partial class BrowserHostTests
         Assert.Equal(AppId, rejected.Data!["appId"]);
         Assert.Equal("id", rejected.Data["reason"]);
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageActionResult");
+        Assert.DoesNotContain(h.PostedAll, message => message is PageActionAnswered);
         Assert.Equal(2, h.Posted.Count);
     }
 
@@ -169,6 +171,7 @@ public partial class BrowserHostTests
 
         Assert.Equal(reason, rejected.Data!["reason"]);
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageActionResult");
+        Assert.DoesNotContain(h.PostedAll, message => message is PageActionAnswered);
         Assert.Equal(2, h.Posted.Count);
     }
 
@@ -187,6 +190,7 @@ public partial class BrowserHostTests
 
         Assert.Equal(["appId", "cmdId", "target"], result.Data!.Keys.Order(StringComparer.Ordinal));
         Assert.DoesNotContain(result.Data.Values, value => value is string text && text.Contains("tajny", StringComparison.Ordinal));
+        Assert.Equal(new PageActionAnswered(AppId, 22, PageActionTarget.Card), h.PostedAll[^1]);
         Assert.Equal(22L, result.Data["cmdId"]);
     }
 }

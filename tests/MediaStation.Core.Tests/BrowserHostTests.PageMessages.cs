@@ -566,25 +566,47 @@ public partial class BrowserHostTests
         using var h = new Harness();
         await Started(h);
 
-        h.Transport.PushBinding("__msBridge", MediaEnvelope("""{"height":1080,"keySystem":"com.microsoft.playready.recommendation","x":"tajne"}"""));
+        h.Transport.PushBinding("__msBridge", MediaEnvelope("""{"height":1080,"width":1920,"keySystem":"com.microsoft.playready.recommendation","x":"tajne"}"""));
         var entry = await h.WaitLog("pageMedia");
         await Eventually(() => h.PostedAll.Any(message => message is PageMediaReported));
 
         Assert.Equal(LogLevel.Info, entry.Level);
         Assert.Equal("browser", entry.Src);
-        Assert.Equal(["appId", "height", "keySystem"], entry.Data!.Keys);
+        Assert.Equal(["appId", "height", "width", "keySystem"], entry.Data!.Keys);
         Assert.Equal(AppId, entry.Data["appId"]);
         Assert.Equal(1080, entry.Data["height"]);
+        Assert.Equal(1920, entry.Data["width"]);
         Assert.Equal("com.microsoft.playready.recommendation", entry.Data["keySystem"]);
-        Assert.Equal(new PageMediaReported(AppId, new PageMedia(1080, "com.microsoft.playready.recommendation")), h.PostedAll[^1]);
+        Assert.Equal(new PageMediaReported(AppId, new PageMedia(1080, "com.microsoft.playready.recommendation", 1920)), h.PostedAll[^1]);
         Assert.Equal(2, h.Posted.Count);
         Assert.Equal(0, h.SessionReadyCount);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageMessageRejected");
+    }
+
+    // Ticket 11.8: `width` is optional and backward compatible, so an old PageRuntime (no field) and an explicit `null` are accepted with a null width.
+    [Theory]
+    [InlineData("""{"height":800,"keySystem":null}""")]
+    [InlineData("""{"height":800,"width":null,"keySystem":null}""")]
+    public async Task Media_without_a_width_is_accepted_with_a_null_width(string payload)
+    {
+        using var h = new Harness();
+        await Started(h);
+
+        h.Transport.PushBinding("__msBridge", MediaEnvelope(payload));
+        var entry = await h.WaitLog("pageMedia");
+        await Eventually(() => h.PostedAll.Any(message => message is PageMediaReported));
+
+        Assert.Null(entry.Data!["width"]);
+        Assert.Equal(new PageMediaReported(AppId, new PageMedia(800, null)), h.PostedAll[^1]);
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageMessageRejected");
     }
 
     [Theory]
     [InlineData("""{"height":-1,"keySystem":null}""", "null", "payload")]
     [InlineData("""{"height":1080,"keySystem":""}""", "null", "payload")]
+    [InlineData("""{"height":1080,"width":-1,"keySystem":null}""", "null", "payload")]
+    [InlineData("""{"height":1080,"width":1920.5,"keySystem":null}""", "null", "payload")]
+    [InlineData("""{"height":1080,"width":"1920","keySystem":null}""", "null", "payload")]
     [InlineData("""{"height":1080,"keySystem":null}""", "\"7\"", "id")]
     public async Task Bad_media_is_rejected_without_an_event(string payload, string id, string reason)
     {

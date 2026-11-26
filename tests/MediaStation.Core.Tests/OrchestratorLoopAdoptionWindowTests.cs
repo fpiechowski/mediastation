@@ -52,6 +52,25 @@ public class OrchestratorLoopAdoptionWindowTests
         return dispatched.OfType<ScheduleTimer>().Last(timer => timer.Owner == owner).TimerId;
     }
 
+    /// <summary>
+    /// The timer of <paramref name="owner"/> that the loop scheduled after the last <typeparamref name="TTrigger"/> command. The adoption of a window
+    /// already opens a leave with its own <c>pause</c> timer (DW-189), so the plain <see cref="TimerId"/> may pick that earlier one while the
+    /// loop still handles the action that the test posted. Elapsing a timer of a leave that has ended does nothing, and the wait for the log entry then runs out (DW-324).
+    /// </summary>
+    private static long TimerIdAfter<TTrigger>(ConcurrentQueue<Command> dispatched, string owner)
+        where TTrigger : Command
+    {
+        ScheduleTimer? Find()
+        {
+            var seen = dispatched.ToArray();
+            var trigger = Array.FindLastIndex(seen, command => command is TTrigger);
+            return trigger < 0 ? null : seen[(trigger + 1)..].OfType<ScheduleTimer>().LastOrDefault(timer => timer.Owner == owner);
+        }
+
+        WaitFor(() => Find() is not null);
+        return Find()!.TimerId;
+    }
+
     [Fact]
     public void Back_deadline_in_the_window_is_info_with_the_adoption_reason_and_one_without_it_keeps_the_old_warning_shape()
     {
@@ -95,7 +114,7 @@ public class OrchestratorLoopAdoptionWindowTests
         loop.Post(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: true));
         loop.Post(new LaunchApp("netflix"));
         loop.Post(Act(ActionKind.Home));
-        loop.Post(new TimerElapsed(TimerId(dispatched, "pause")));
+        loop.Post(new TimerElapsed(TimerIdAfter<SendPagePause>(dispatched, "pause")));
         WaitFor(() => log.Entries.Any(entry => entry.Msg == "pauseResolved"));
 
         var pause = Assert.Single(log.Entries, entry => entry.Msg == "pauseResolved");

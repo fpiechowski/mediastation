@@ -1197,7 +1197,8 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-smoke-netflix-przechodzi-p
 reason: Niesprawdzone. Rozstrzyga pomiar videoWidth/videoHeight tytułu 2.39:1 na Netflixie w Edge na UM760 (czy Netflix koduje pasy w obrazie, czy tnie kadr). PageMedia nie ma width.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S13 odbioru epiki 7 miał 1080 na tytule 16:9; bramka jakości panoramy idzie z kodami wyjścia smoke (Deferred w Notes epic-deploy-resilience).
 owner: epic-deploy-resilience (Smoke, osobne kody wyjścia)
-status: open
+Update 2026-11-25 (auto), ticket 11.8: bramka `quality` przechodzi przy `height >= 1080` albo `width >= 1920`; `PageMedia` ma opcjonalne `width` (`videoWidth`), a stary PageRuntime zostaje przy samej wysokości. Panorama 1920x800 przechodzi, 1280x720 i 1280x534 nie (`SmokeFlowTests.Resilience`). Czy Netflix koduje pasy w obrazie, nadal nie jest zmierzone: żywy tytuł 2.39:1 to best-effort i zbiorczy odbiór na UM760.
+status: closed
 
 ### DW-122: The AGENTS.md foreground.lock line still describes the pause-measure task, which entry 24 removed.
 origin: spec-deferred 5879cb037afd
@@ -1656,7 +1657,8 @@ severity: low
 reason: Zachowanie sprzed 12.1, ale budżet 6 OK daje do 3 klików tej samej karty, zanim przyjdzie odpowiedź `/graphql`. Sonda 8 s przeszła (modal po 4. OK), więc drugi klik nie zepsuł modalu w tym pomiarze; nie zmierzono, czy wielokrotny klik przy dłuższym opóźnieniu nie otwiera innego stanu modalu. Do zmierzenia albo do decyzji: OK na `browse` w oknie czekania na modal po kliku karty daje `none` bez przywracania ringu.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S1 odbioru: kod 0 w obu przebiegach, objaw nie wystąpił.
 owner: epic-deploy-resilience (`Smoke/`; obserwacja przy kolejnym `navigationStuck` smoke)
-status: open
+Update 2026-11-25 (auto), ticket 11.8: rozwiązane w `SmokeFlow`, nie w driverze: po odpowiedzi `card` na `browse` następne OK tej wizyty idzie najwcześniej po `CardOpenWait` (10 s). Dowód: `SmokeFlowTests.Resilience` (odstęp od odpowiedzi, po terminie OK idą co 3 s, odpowiedź wcześniejszej wizyty nic nie zmienia). Zachowanie drivera bez zmian.
+status: closed
 
 ### DW-163: `check-smoke.ps1` wypisuje cele OK tylko przy `navigationStuck` i `navigationTimeout`, a nie przy `unexpectedScreen` i `errorScreen`.
 origin: niezależny przegląd 12.1 (Review 12.1, 2026-11-09), soczewka adversarial
@@ -2146,7 +2148,8 @@ source_spec: `epic-netflix-stabilization/epic-netflix-stabilization-retrospectiv
 severity: low
 reason: Raport soczewki (12.1). Wolna strona startowa może zużyć budżet na OK bez celu i skończyć smoke `navigationStuck`.
 owner: epic-deploy-resilience (`Smoke/`, razem z DW-162)
-status: open
+Update 2026-11-25 (auto), ticket 11.8: OK na `browse` z odpowiedzią `none` (Event `PageActionAnswered`) oddaje budżet `MaxOksPerScreen`; OK bez odpowiedzi i z odpowiedzią `ring` liczą się jak dotąd, a `none` na innym ekranie niż `browse` nie oddaje budżetu. Dowód: `SmokeFlowTests.Resilience`.
+status: closed
 
 ### DW-209: `pageActionResult` nie jest wiązany z `cmdId` dostarczonej akcji, więc smoke może przypisać wynik poprzedniego OK do następnego.
 origin: retro epic-netflix-stabilization, runda 1 (2026-11-10, `09d06fc`), F2.15
@@ -2155,7 +2158,8 @@ source_spec: `epic-netflix-stabilization/epic-netflix-stabilization-retrospectiv
 severity: low
 reason: Raport soczewki (12.1).
 owner: epic-deploy-resilience (`Smoke/`, AD-7)
-status: open
+Update 2026-11-25 (auto), ticket 11.8: host wysyła Event `PageActionAnswered(appId, cmdId, target)` po wpisie `pageActionResult`, a `SmokeFlow` wiąże odpowiedź z `cmdId` OK i z jego wizytą ekranu; odpowiedź na OK wcześniejszej wizyty, nieznany `cmdId` i druga odpowiedź na to samo OK nic nie zmieniają. `tools/check-smoke.ps1` wiąże cele OK z `cmdId` (`Get-LastScreenTargets`, przypadki w `check-run-entries.ps1`).
+status: closed
 
 ### DW-210: Szukanie celów OK w `check-smoke.ps1` spada na ostatni `pageScreen`, gdy `-LastScreen` nie ma w logu (tylko linia diagnostyczna).
 origin: retro epic-netflix-stabilization, runda 1 (2026-11-10, `09d06fc`), F2.16
@@ -3377,3 +3381,13 @@ severity: low
 reason: W pierwszym biegu `check-supervise.ps1 -Netflix` krok 9 (run L) padł: dziecko 1 zapisało `snapshotPublished` tuż przed awarią shella, warunek oczekiwania był spełniony od razu i kontrola nie przywróciła `index.html`. Powtórzenie przeszło (`VERDICT PASS`). Ticket 11.5 nie dotyka tego kodu ani `snapshotPublished` w `src`; przyczyna to wniosek z logów, nie odtworzony błąd. Dowód: `supervise-evidence-20261125183012`. Naprawa: warunek ma czekać na stan, który przeżywa awarię shella (nowe dziecko po restarcie), nie na sam wpis `snapshotPublished`.
 owner: epic-deploy-resilience
 status: open
+
+### DW-324: `OrchestratorLoopAdoptionWindowTests.Pause_and_close_deadlines_in_the_window_are_info_and_the_others_stay_warnings` pada sporadycznie (czeka 10 s na `pauseResolved`).
+origin: Dev 11.8 (2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tests/MediaStation.Core.Tests/OrchestratorLoopAdoptionWindowTests.cs` (test z ticketu 11.5, `WaitFor` po `TimerElapsed` timera `pause`, l. ok. 99)
+source_spec: epic-deploy-resilience, ticket 11.8 (plan, `Verification`: `dotnet test`)
+severity: low
+reason: Test pada w ok. 1 z 3 uruchomień samej klasy (`dotnet test --filter-class`), także na gałęzi bazowej `93221f0` bez zmian ticketu 11.8 (1 z 6 uruchomień w osobnym worktree), a w pełnym `dotnet test` raz na kilka. Pozostałe dwa testy klasy przechodzą. Nie dotyka go żaden plik ticketu 11.8. Przyczyna nie jest zbadana; podejrzenie: `TimerId` czyta komendę `ScheduleTimer` zaraz po `Post`, a `TimerElapsed` dla `pause` może przyjść przed ustawieniem stanu w pętli (wyścig testu, nie produktu). Do naprawy testem (czekanie na stan, nie na pierwszą komendę) albo do zbadania.
+owner: epic-deploy-resilience
+resolution: 2026-11-26 (auto), Dev 11.8 #3, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): przyczyna to wyścig testu, produkt jest poprawny. Adopcja okna (`AppWindowAttached` z `Adopted: true`) sama otwiera opuszczenie z własnym timerem `pause` (DW-189, tu `pause:2`), a `LaunchApp` je kończy (`CancelTimer`). Helper `TimerId(dispatched, "pause")` brał ostatni timer `pause` zaraz po `Post(Home)`: gdy pętla nie zdążyła jeszcze obsłużyć `Home`, był to timer 2 z już zakończonego opuszczenia, `TimerElapsed(2)` nie robił nic, a prawdziwy `pause:3` nie dostawał nigdy terminu, więc test czekał 10 s na `pauseResolved`. Pod obciążeniem pełnego przebiegu (równoległe testy) wyścig przegrywał za każdym razem na tej gałęzi; kolejność komend z diagnostyki: `ScheduleTimer:pause:2 ... SendPagePause, ScheduleTimer:pause:3`. Poprawka: `TimerIdAfter<SendPagePause>` czeka na timer `pause` zaplanowany po ostatnim `SendPagePause` (komendzie z `Home`). Dowód: sama klasa 15 z 15 przebiegów zielona (przed poprawką ok. 3 z 8 czerwonych), pełny `dotnet test` 3 z 3 zielone (4536 testów w `MediaStation.Core.Tests`). Bez zmian w `src/`.
+status: closed

@@ -141,12 +141,13 @@ describe('trackKeySystems: łatka `createMediaKeys`', () => {
 
 interface FakeVideo {
   videoHeight: number;
+  videoWidth: number;
   mediaKeys: MediaKeys | null;
 }
 
 function setUp(options: { info?: PlaybackInfo | null | Error; video?: Partial<FakeVideo> | null; keySystemOf?: KeySystemOf } = {}) {
   let info: PlaybackInfo | null | Error = options.info === undefined ? FILM : options.info;
-  let element: FakeVideo | null = options.video === null ? null : { videoHeight: 1080, mediaKeys: null, ...options.video };
+  let element: FakeVideo | null = options.video === null ? null : { videoHeight: 1080, videoWidth: 1920, mediaKeys: null, ...options.video };
   const listeners = new Map<string, Array<() => void>>();
   const videoListeners = new Map<string, Array<() => void>>();
   const sent: PageMedia[] = [];
@@ -185,7 +186,7 @@ function setUp(options: { info?: PlaybackInfo | null | Error; video?: Partial<Fa
     keys,
     video: () => element!,
     setVideo(next: Partial<FakeVideo> | null) {
-      element = next === null ? null : { videoHeight: 1080, mediaKeys: null, ...next };
+      element = next === null ? null : { videoHeight: 1080, videoWidth: 1920, mediaKeys: null, ...next };
     },
     setInfo(next: PlaybackInfo | null | Error) {
       info = next;
@@ -213,7 +214,7 @@ describe('watchMedia: fakty `media`', () => {
 
     tick();
 
-    expect(page.sent).toStrictEqual([{ height: 1080, keySystem: PLAYREADY }]);
+    expect(page.sent).toStrictEqual([{ height: 1080, width: 1920, keySystem: PLAYREADY }]);
   });
 
   it('bez `MediaKeys` albo z nieznanymi idzie `keySystem: null`', () => {
@@ -223,7 +224,7 @@ describe('watchMedia: fakty `media`', () => {
     page.video().mediaKeys = {} as MediaKeys;
     tick();
 
-    expect(page.sent).toStrictEqual([{ height: 1080, keySystem: null }]);
+    expect(page.sent).toStrictEqual([{ height: 1080, width: 1920, keySystem: null }]);
   });
 
   it('nowy fakt tylko przy zmianie pary', () => {
@@ -240,10 +241,10 @@ describe('watchMedia: fakty `media`', () => {
     tick();
 
     expect(page.sent).toStrictEqual([
-      { height: 720, keySystem: null },
-      { height: 1080, keySystem: null },
-      { height: 1080, keySystem: WIDEVINE },
-      { height: 720, keySystem: WIDEVINE },
+      { height: 720, width: 1920, keySystem: null },
+      { height: 1080, width: 1920, keySystem: null },
+      { height: 1080, width: 1920, keySystem: WIDEVINE },
+      { height: 720, width: 1920, keySystem: WIDEVINE },
     ]);
   });
 
@@ -273,8 +274,8 @@ describe('watchMedia: fakty `media`', () => {
     tick();
 
     expect(page.sent).toStrictEqual([
-      { height: 0, keySystem: PLAYREADY },
-      { height: 1080, keySystem: PLAYREADY },
+      { height: 0, width: 1920, keySystem: PLAYREADY },
+      { height: 1080, width: 1920, keySystem: PLAYREADY },
     ]);
   });
 
@@ -307,7 +308,7 @@ describe('watchMedia: fakty `media`', () => {
 
     page.videoEvent(type);
 
-    expect(page.sent).toStrictEqual([{ height: 0, keySystem: PLAYREADY }]);
+    expect(page.sent).toStrictEqual([{ height: 0, width: 1920, keySystem: PLAYREADY }]);
     tick();
     expect(page.sent).toHaveLength(1);
   });
@@ -329,8 +330,8 @@ describe('watchMedia: fakty `media`', () => {
     tick();
 
     expect(page.sent).toStrictEqual([
-      { height: 1080, keySystem: null },
-      { height: 1080, keySystem: null },
+      { height: 1080, width: 1920, keySystem: null },
+      { height: 1080, width: 1920, keySystem: null },
     ]);
   });
 
@@ -342,7 +343,7 @@ describe('watchMedia: fakty `media`', () => {
 
     page.setInfo(FILM);
     tick();
-    expect(page.sent).toStrictEqual([{ height: 1080, keySystem: null }]);
+    expect(page.sent).toStrictEqual([{ height: 1080, width: 1920, keySystem: null }]);
   });
 
   it('nieudana wysyłka idzie jeszcze raz przy następnym sprawdzeniu', () => {
@@ -353,7 +354,7 @@ describe('watchMedia: fakty `media`', () => {
     page.failSend(null);
     tick();
 
-    expect(page.sent).toStrictEqual([{ height: 1080, keySystem: null }]);
+    expect(page.sent).toStrictEqual([{ height: 1080, width: 1920, keySystem: null }]);
   });
 
   it('`pagehide` zapomina ostatnią parę, więc ta sama para idzie jeszcze raz', () => {
@@ -364,8 +365,8 @@ describe('watchMedia: fakty `media`', () => {
     tick();
 
     expect(page.sent).toStrictEqual([
-      { height: 1080, keySystem: null },
-      { height: 1080, keySystem: null },
+      { height: 1080, width: 1920, keySystem: null },
+      { height: 1080, width: 1920, keySystem: null },
     ]);
   });
 
@@ -379,6 +380,41 @@ describe('watchMedia: fakty `media`', () => {
     tick();
 
     expect(page.sent).toHaveLength(1);
+  });
+
+  it('panorama: fakt niesie szerokość obok wysokości (1920x800)', () => {
+    const page = setUp({ video: { videoHeight: 800, videoWidth: 1920 } });
+
+    tick();
+
+    expect(page.sent).toStrictEqual([{ height: 800, width: 1920, keySystem: null }]);
+  });
+
+  it('zmiana samej szerokości daje nowy fakt', () => {
+    const page = setUp({ video: { videoHeight: 800, videoWidth: 1280 } });
+
+    tick(2 * PLAYBACK_CHECK_MS);
+    page.video().videoWidth = 1920;
+    tick();
+
+    expect(page.sent).toStrictEqual([
+      { height: 800, width: 1280, keySystem: null },
+      { height: 800, width: 1920, keySystem: null },
+    ]);
+  });
+
+  it.each([
+    ['ujemna', -1],
+    ['niecałkowita', 1920.5],
+    ['nie liczba', Number.NaN],
+  ])('`videoWidth` %s nie daje faktu, tak samo jak zła wysokość', (_name, videoWidth) => {
+    const mediaKeys = {} as MediaKeys;
+    const page = setUp({ video: { videoWidth, mediaKeys } });
+    page.keys.set(mediaKeys, PLAYREADY);
+
+    tick(3 * PLAYBACK_CHECK_MS);
+
+    expect(page.sent).toEqual([]);
   });
 });
 
@@ -422,7 +458,7 @@ describe('start: łatka i obserwator `media`', () => {
 
   it('driver z `playbackInfo`: `media` z systemem kluczy z łatki zainstalowanej przed stroną', async () => {
     const eme = fakeEme();
-    const video: FakeVideo = { videoHeight: 2160, mediaKeys: null };
+    const video: FakeVideo = { videoHeight: 2160, videoWidth: 3840, mediaKeys: null };
     const { win, sent } = pageWindow(eme.win, video);
 
     start(config, win, { netflix: driver(() => FILM) });
@@ -436,12 +472,12 @@ describe('start: łatka i obserwator `media`', () => {
     video.mediaKeys = mediaKeys;
     vi.advanceTimersByTime(PLAYBACK_CHECK_MS + 100);
 
-    expect(sent.filter((message) => message.type === 'media').map((message) => message.payload)).toStrictEqual([{ height: 2160, keySystem: PLAYREADY }]);
+    expect(sent.filter((message) => message.type === 'media').map((message) => message.payload)).toStrictEqual([{ height: 2160, width: 3840, keySystem: PLAYREADY }]);
   });
 
   it('driver bez `playbackInfo` ma łatkę, ale nie ma faktu `media`', () => {
     const eme = fakeEme();
-    const { win, sent } = pageWindow(eme.win, { videoHeight: 1080, mediaKeys: null });
+    const { win, sent } = pageWindow(eme.win, { videoHeight: 1080, videoWidth: 1920, mediaKeys: null });
 
     start(config, win, { netflix: driver() });
     vi.advanceTimersByTime(5 * PLAYBACK_CHECK_MS);
@@ -452,7 +488,7 @@ describe('start: łatka i obserwator `media`', () => {
 
   it('usługa bez drivera ma łatkę, ale nie ma obserwatora', () => {
     const eme = fakeEme();
-    const { win, sent } = pageWindow(eme.win, { videoHeight: 1080, mediaKeys: null });
+    const { win, sent } = pageWindow(eme.win, { videoHeight: 1080, videoWidth: 1920, mediaKeys: null });
 
     start({ ...config, service: 'plex' }, win, { netflix: driver(() => FILM) });
     vi.advanceTimersByTime(5 * PLAYBACK_CHECK_MS);

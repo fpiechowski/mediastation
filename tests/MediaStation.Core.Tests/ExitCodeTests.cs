@@ -19,6 +19,9 @@ public class ExitCodeTests
             ("SuperviseChildStartFailed", 9),
             ("InstallInvalid", 10),
             ("ShellProcessFailed", 11),
+            ("CdpUnavailable", 12),
+            ("PortInUse", 13),
+            ("ProfileInUse", 14),
         ];
 
         var actual = Enum.GetValues<ExitCode>()

@@ -353,7 +353,7 @@ public partial class SmokeFlowTests
         var startFailed = new Run();
         startFailed.Take();
         startFailed.Handle(new CommandFailed(StartCmd, ErrorCode.ProfileInUse));
-        AssertGate(FailedAndStopped(startFailed, "commandFailed"), null);
+        AssertGate(FailedAndStopped(startFailed, "commandFailed", ExitCode.ProfileInUse), null);
 
         var webdriver = new Run();
         webdriver.Take();
