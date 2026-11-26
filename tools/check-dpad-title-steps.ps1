@@ -6,7 +6,8 @@
 
 .DESCRIPTION
     Takes `Wait-RingBack`, `Get-KeysBreakdown` and `Assert-PageSilent` from the AST of tools/check-netflix-dpad/helpers.ps1,
-    `Assert-TitleStep` and `Assert-TitleWalk` from the AST of tools/check-netflix-dpad/steps-03-07-browse.ps1, and the value
+    `Assert-TitleStep` and `Assert-TitleWalk` from the AST of tools/check-netflix-dpad/steps-03-07-browse.ps1, `Get-OskSettleDecision` from
+    steps-11-search.ps1, `Get-PageKeysProblem` from helpers.ps1 too, and the value
     of `$RingGapMs` from tools/check-netflix-dpad.ps1, and runs them over stubs of Note, Problem, Add-Jsonl, Get-State and
     Get-PageFacts. The page side of the title walk ($MarkTemplate, $StateTemplate) is covered by
     web/page/drivers/netflix/check-title-walk.test.ts. One case per row of the plan's I/O matrix that these functions decide:
@@ -51,6 +52,12 @@
       keys-modifiers-in-order   key names and modifier sets in the order they came, not sorted.
       keys-nav-lists-agree   the navigation names of Get-PageKeyOrigins are the recorder's `nav` list, the space as `Space`.
       page-silent       no keydown and no entry: no problem and no record.
+      dw272-*, dw302-*  (ticket 11.17) Get-PageKeysProblem, the text of a stray keydown of steps 8, 14 and 16 and of steps 1b and 3 of
+                        tools/check-osk-netflix.ps1: the last keys of the facts for a delta, a suffix, `no key list` without keys (also without
+                        facts), a typed key as `text`.
+      dw238-*           (ticket 11.17) Get-OskSettleDecision from tools/check-netflix-dpad/steps-11-search.ps1: a keyboard that opens late
+                        keeps the decision `waiting` until its counters have stood still for the quiet time, then `settled` and open or
+                        closed; a close restarts the quiet time.
 
     Exit code 0 only when every case passes, else 1.
 
@@ -86,7 +93,8 @@ function Get-FunctionText {
 
 $helpers = Join-Path $PSScriptRoot 'check-netflix-dpad\helpers.ps1'
 $browse = Join-Path $PSScriptRoot 'check-netflix-dpad\steps-03-07-browse.ps1'
-foreach ($pair in @(@($helpers, 'Wait-RingBack'), @($helpers, 'Get-KeysBreakdown'), @($helpers, 'Get-PageKeyOrigins'), @($helpers, 'Add-PageKeyTimes'), @($helpers, 'ConvertTo-UnixMs'), @($helpers, 'Get-MappedKeyCodes'), @($helpers, 'Assert-PageSilent'), @($browse, 'Assert-TitleStep'), @($browse, 'Assert-TitleWalk'))) {
+$search = Join-Path $PSScriptRoot 'check-netflix-dpad\steps-11-search.ps1'
+foreach ($pair in @(@($helpers, 'Wait-RingBack'), @($helpers, 'Get-PageKeysProblem'), @($search, 'Get-OskSettleDecision'), @($search, 'Wait-OskSettled'), @($helpers, 'Get-KeysBreakdown'), @($helpers, 'Get-PageKeyOrigins'), @($helpers, 'Add-PageKeyTimes'), @($helpers, 'ConvertTo-UnixMs'), @($helpers, 'Get-MappedKeyCodes'), @($helpers, 'Assert-PageSilent'), @($browse, 'Assert-TitleStep'), @($browse, 'Assert-TitleWalk'))) {
     . ([ScriptBlock]::Create((Get-FunctionText -Path $pair[0] -Name $pair[1])))
 }
 $gapMatch = [regex]::Match((Get-Content -Raw (Join-Path $PSScriptRoot 'check-netflix-dpad.ps1')), '(?m)^\$RingGapMs = (\d+)\s*$')
@@ -341,6 +349,85 @@ $recorderNames = @([regex]::Matches($recorderNav, "'([^']*)'") | ForEach-Object 
 $originsNav = [regex]::Match((Get-FunctionText -Path $helpers -Name 'Get-PageKeyOrigins'), '\$nav = @\(([^)]*)\)').Groups[1].Value
 $originsNames = @([regex]::Matches($originsNav, "'([^']*)'") | ForEach-Object { $_.Groups[1].Value })
 Report -Name 'keys-nav-lists-agree' -Ok ($recorderNames.Count -gt 0 -and ($recorderNames -join ',') -ceq ($originsNames -join ',')) -Detail ("recorder $($recorderNames -join ','); origins $($originsNames -join ',')")
+
+# DW-272, DW-302 (ticket 11.17): Get-PageKeysProblem is the one text of a stray keydown for steps 8, 14 and 16 of this check and steps 1b and 3 of
+# tools/check-osk-netflix.ps1. It takes the last keys of the facts when a step measures a delta, adds a suffix, and says so when the facts hold no key list.
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground $ownerApp
+$facts = New-Facts -Keys @((New-Key -K 'ArrowRight' -A 1500 -C 39), (New-Key -K 'AudioVolumeUp' -A 2100 -C 175), (New-Key -K 'ArrowDown' -A 2200 -C 40))
+$text = Get-PageKeysProblem -Step 'raw keys' -Keydown 2 -Facts $facts -Last 2
+$keysRecord = @($records | Where-Object { $_.stage -ceq 'page-keys' })
+$want = "raw keys: the page saw keydown x2 [AudioVolumeUp x1, ArrowDown x1; isTrusted 2; field 0; repeat 0; modifiers none] in step 9 x2 [foreground app netflix-dpad-check; device x1, product x1]; $device"
+Report -Name 'dw272-delta-takes-the-last-keys' -Ok ($text -ceq $want -and $keysRecord.Count -eq 1 -and $keysRecord[0].step -ceq 'raw keys' -and @($keysRecord[0].keys).Count -eq 2 -and @($keysRecord[0].keys)[0].k -ceq 'AudioVolumeUp') -Detail "$text / $($keysRecord | ConvertTo-Json -Compress -Depth 4)"
+
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground $ownerApp
+$facts = New-Facts -Keys @((New-Key -K 'ArrowDown' -A 2100 -C 40))
+$text = Get-PageKeysProblem -Step 'watch-keys' -Keydown 1 -Facts $facts -Suffix ' for 0 trustedKeyDispatched'
+Report -Name 'dw272-suffix-of-the-watch-step' -Ok ($text -ceq 'watch-keys: the page saw keydown x1 [ArrowDown x1; isTrusted 1; field 0; repeat 0; modifiers none] in step 9 x1 [foreground app netflix-dpad-check; product x1] for 0 trustedKeyDispatched') -Detail $text
+
+Reset-Case
+$facts = [pscustomobject]@{ entries = 0; keydown = 3; keys = @(); keyTimes = @(); keyCodes = @() }
+$text = Get-PageKeysProblem -Step '1b' -Keydown 3 -Facts $facts
+$keysRecord = @($records | Where-Object { $_.stage -ceq 'page-keys' })
+Report -Name 'dw302-no-key-list-says-so' -Ok ($text -ceq '1b: the page saw keydown x3 (no key list)' -and $keysRecord.Count -eq 1 -and $keysRecord[0].breakdown -ceq 'no key list' -and $keysRecord[0].keydown -eq 3) -Detail "$text / $($keysRecord | ConvertTo-Json -Compress -Depth 4)"
+Reset-Case
+$text = Get-PageKeysProblem -Step '3' -Keydown 1
+Report -Name 'dw302-no-facts-says-so' -Ok ($text -ceq '3: the page saw keydown x1 (no key list)' -and $problems.Count -eq 0) -Detail $text
+
+Reset-Case
+Set-Origins -Steps $stepTimes -Foreground $ownerApp
+$facts = New-Facts -Keys @((New-Key -K 'other' -T $false -F $true -A 2100))
+$text = Get-PageKeysProblem -Step '3' -Keydown 1 -Facts $facts
+Report -Name 'dw302-text-key-is-named-text' -Ok ($text -ceq '3: the page saw keydown x1 [other x1; isTrusted 0; field 1; repeat 0; modifiers none] in step 9 x1 [foreground app netflix-dpad-check; text x1]') -Detail $text
+
+# DW-238 (ticket 11.17): when has the keyboard of the product stopped changing, so that a late autofocus can no longer take the next key?
+function New-OskSamples { param([int[][]]$Rows) return @($Rows | ForEach-Object { [pscustomobject]@{ atMs = $_[0]; opened = $_[1]; closed = $_[2] } }) }
+$decision = Get-OskSettleDecision -Samples (New-OskSamples @(@(0, 2, 2), @(500, 2, 2), @(700, 3, 2))) -QuietMs 1000
+Report -Name 'dw238-late-open-waits' -Ok ($decision.state -ceq 'waiting' -and $decision.open -eq $true) -Detail ($decision | ConvertTo-Json -Compress)
+$decision = Get-OskSettleDecision -Samples (New-OskSamples @(@(0, 2, 2), @(500, 2, 2), @(700, 3, 2), @(1300, 3, 2), @(1700, 3, 2))) -QuietMs 1000
+Report -Name 'dw238-late-open-settles-open' -Ok ($decision.state -ceq 'settled' -and $decision.open -eq $true -and $decision.quietMs -eq 1000) -Detail ($decision | ConvertTo-Json -Compress)
+$decision = Get-OskSettleDecision -Samples (New-OskSamples @(@(0, 2, 2), @(600, 2, 2), @(1000, 2, 2))) -QuietMs 1000
+Report -Name 'dw238-quiet-and-closed-settles' -Ok ($decision.state -ceq 'settled' -and $decision.open -eq $false) -Detail ($decision | ConvertTo-Json -Compress)
+$decision = Get-OskSettleDecision -Samples (New-OskSamples @(@(0, 2, 2), @(600, 2, 2), @(900, 2, 2))) -QuietMs 1000
+Report -Name 'dw238-too-short-waits' -Ok ($decision.state -ceq 'waiting') -Detail ($decision | ConvertTo-Json -Compress)
+$decision = Get-OskSettleDecision -Samples (New-OskSamples @(@(0, 3, 2), @(800, 3, 3), @(1200, 3, 3))) -QuietMs 1000
+Report -Name 'dw238-a-close-restarts-the-quiet' -Ok ($decision.state -ceq 'waiting' -and $decision.open -eq $false -and $decision.quietMs -eq 400) -Detail ($decision | ConvertTo-Json -Compress)
+$decision = Get-OskSettleDecision -Samples @() -QuietMs 1000
+Report -Name 'dw238-no-samples-waits' -Ok ($decision.state -ceq 'waiting') -Detail ($decision | ConvertTo-Json -Compress)
+
+# Wait-OskSettled over a scripted keyboard (Get-Count of the log counters and Close-OskByBack stubbed): the counters of `oskOpened` and `oskClosed` are read from
+# $oskCounters, every call of Close-OskByBack closes the keyboard, and `reopens` says how many of those closes the keyboard opens again at once (a late autofocus
+# that comes back); `churn` makes the counters change at every read (a keyboard that never settles).
+$oskCounters = @{ opened = 0; closed = 0; reopens = 0; churn = $false; closes = 0 }
+function Get-Count {
+    param($App, [string]$Msg)
+    if ($script:oskCounters.churn) { $script:oskCounters.opened++ }
+    if ($Msg -ceq 'oskOpened') { return $script:oskCounters.opened }
+    return $script:oskCounters.closed
+}
+function Close-OskByBack {
+    param($App, [string]$Step)
+    $script:oskCounters.closes++
+    $script:oskCounters.closed++
+    if ($script:oskCounters.reopens -gt 0) { $script:oskCounters.reopens--; $script:oskCounters.opened++ }
+}
+function Reset-Osk { param([int]$Opened = 0, [int]$Closed = 0, [int]$Reopens = 0, [bool]$Churn = $false) $script:oskCounters = @{ opened = $Opened; closed = $Closed; reopens = $Reopens; churn = $Churn; closes = 0 } }
+Reset-Case; Reset-Osk -Opened 3 -Closed 3
+$open = Wait-OskSettled -Step 'w' -QuietMs 150 -Seconds 2
+Report -Name 'dw238-wait-closed-keyboard-is-left-alone' -Ok ($open -eq $false -and $oskCounters.closes -eq 0 -and $problems.Count -eq 0) -Detail "open $open, closes $($oskCounters.closes), problems $($problems -join ' | ')"
+Reset-Case; Reset-Osk -Opened 4 -Closed 3
+$open = Wait-OskSettled -Step 'w' -QuietMs 150 -Seconds 2
+Report -Name 'dw238-wait-late-autofocus-is-closed-once' -Ok ($open -eq $false -and $oskCounters.closes -eq 1 -and $problems.Count -eq 0 -and @($notes | Where-Object { $_ -like 'w: late autofocus*' }).Count -eq 1 -and @($records | Where-Object { $_.stage -ceq 'late-autofocus' }).Count -eq 1) -Detail "open $open, closes $($oskCounters.closes), problems $($problems -join ' | '), notes $($notes -join ' | ')"
+Reset-Case; Reset-Osk -Opened 4 -Closed 3
+$open = Wait-OskSettled -Step 'w' -QuietMs 150 -Seconds 2 -NoClose
+Report -Name 'dw238-wait-no-close-returns-open' -Ok ($open -eq $true -and $oskCounters.closes -eq 0 -and $problems.Count -eq 0) -Detail "open $open, closes $($oskCounters.closes), problems $($problems -join ' | ')"
+Reset-Case; Reset-Osk -Opened 4 -Closed 3 -Reopens 9
+$open = Wait-OskSettled -Step 'w' -QuietMs 150 -Seconds 2
+Report -Name 'dw238-wait-reopens-after-3-closes-is-a-problem' -Ok ($oskCounters.closes -eq 3 -and $problems.Count -eq 1 -and $problems[0] -like 'w: the keyboard is open again after 3 closes by Back*') -Detail "closes $($oskCounters.closes), problems $($problems -join ' | ')"
+Reset-Case; Reset-Osk -Churn $true
+$open = Wait-OskSettled -Step 'w' -QuietMs 150 -Seconds 1
+Report -Name 'dw238-wait-never-settling-is-a-problem' -Ok ($problems.Count -eq 1 -and $problems[0] -like 'w: the keyboard did not settle within 1 s*' -and $oskCounters.closes -eq 0) -Detail "closes $($oskCounters.closes), problems $($problems -join ' | ')"
 
 Reset-Case
 $facts = New-Facts -Keys @()

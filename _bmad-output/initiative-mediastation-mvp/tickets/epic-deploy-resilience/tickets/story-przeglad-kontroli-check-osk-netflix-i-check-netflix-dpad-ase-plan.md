@@ -3,19 +3,26 @@ title: 'Przegląd kontroli check-osk-netflix i check-netflix-dpad: asercje kurso
 type: 'chore'
 ticket: 17
 created: '2026-11-26'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: '8af0c8ddc5124a47f4233cd7f8d24ae67345168f'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      Próbkowanie punktu pod kursorem co 100 ms (`elementFromPoint` z wyłączonymi arkuszami) mogłoby samo wywołać hover i dać fałszywą czerwień.
+    evidence: |-
+      Rozstrzygnie E2E: przebiegi kroku 7 bez próbkowania (11.16) i z nim; hover w próbce po zamknięciu bez `cardHovered` w kontrolce pozytywnej wskazałby sondę.
+    location: >-
+      tools/check-osk-netflix.ps1 (Measure-AfterCloseSamples)
+    severity: medium (unverified)
 ---
 
 Maszyna planu: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), sprawdzone poleceniem z AGENTS.md 2026-11-26. Ticket z drzewa: `tickets.py find _bmad-output/initiative-mediastation-mvp 11.17` (worktree nie ma `core.active_initiative`, więc folder jest podany jawnie).
@@ -99,14 +106,74 @@ Ryzyko `medium` (wpis: `low`): zmiana dotyka dwóch bramek regresji OSK i Netfli
 **Acceptance Criteria:**
 - Given gałąź po zmianie, when `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -SelfTest` i `tools/check-netflix-dpad.ps1 -SelfTest` oraz to samo pod `pwsh -NoProfile -File`, then każde kończy się kodem 0, wypis wymienia dla każdego poprawionego wpisu (DW-238, DW-271, DW-272, DW-275, DW-276, DW-280, DW-291, DW-293, DW-298, DW-302) co najmniej jeden przypadek zielony i jeden czerwony jako `ok`, a w czasie przebiegu nie startuje żaden proces `MediaStation` ani `msedge` i skrót `config\` użytkownika się nie zmienia.
 - Given tymczasowo odwrócona decyzja jednej poprawionej funkcji (np. `Resolve-CursorLanding` bez warunku rozrzutu), when `-SelfTest`, then kod 1 i `FAIL` przypadku tego wpisu (zmiana cofnięta przed commitem).
-- Given plan po budowie, when czyta się `## Implementation Notes`, then każdy z 11 wpisów rejestru ma jedno zdanie: poprawiony z nazwą przypadku `-SelfTest` albo odrzucony z powodem, zgodnie z rejestrem.
-- Given kontrole na żywo na HEAD gałęzi (etap E2E), when przebiegi z listy E2E, then brak porażek spoza linii bazowej: `check-osk-netflix.ps1` exit 0 (albo 2 tylko z zapisanym powodem N/A podkroku `reopen-open-back`), bez wyłączeń poza jawnie nazwanym niestałym `keydown` w 1b albo 3 (DW-302), z krokiem 7 `preview-control` bez problemu; `check-netflix-dpad.ps1` exit 0, kroki 1–17, `$ExcludedSteps` pusta.
+- Given plan po budowie, when czyta się `## Implementation Notes
 
-## Implementation Notes
+Maszyna budowy: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), 2026-11-26. Etap dev, bez przebiegów na żywo (należą do E2E).
+
+Rozstrzygnięcie każdego wpisu rejestru (jedno zdanie; wpisy w `deferred-work.md` mają `resolution` z tym samym tekstem):
+- **DW-225** odrzucony: runner `tools/osk-overlay-probe/run.mjs` nie ma użytkownika od 8.4, a zmiany wymagają żywej sondy; wpis zamknięty (`status: closed`).
+- **DW-238** poprawiony: `Wait-OskSettled` z czystą `Get-OskSettleDecision`; `-SelfTest`: `dw238-*` (6 przypadków decyzji i 5 przebiegów `Wait-OskSettled` na atrapach: cisza, późne otwarcie zamykane raz, `-NoClose`, trzy zamknięcia i problem, licznik bez ciszy).
+- **DW-271** poprawiony: `Resolve-CursorLanding` daje `mismatch` tylko dla zgodnych prób w spoczynku; `-SelfTest`: `dw271-*` (6).
+- **DW-272** poprawiony: kroki 8, 14 i 16 przez `Get-PageKeysProblem`; `-SelfTest`: `dw272-*` (2).
+- **DW-275** poprawiony fixture'em (przebieg na kodzie bez poprawki odrzucony, bo od 8.22 klik w rogu nie dociera do strony także na starym kodzie): `Get-CornerClickProblems`; `-SelfTest`: `dw275-*` (7, w tym czerwony `pageClicks 1`).
+- **DW-276** poprawiony w części pomiaru, krok 7 nie jest wyłączony: zatrzask `Get-PreviewControlProblems` i seria próbek po zamknięciu `Get-AfterCloseSampleProblems` (z `inView`); odrzucone z powodem: zamknięcie z poruszanym kursorem, przywrócenie kursora, punkty 3, 5 i 6 rejestru (Design Notes); `-SelfTest`: `dw276-*` (15, w tym przebieg z 11.16).
+- **DW-280** poprawiony: podkroki 4.7d, 4.7e, 4.7f z czystymi `Get-DoneHoldProblems`, `Get-SeriesExitProblems`, `Get-ShortHoldProblems`; `-SelfTest`: `dw280-*` (13).
+- **DW-291** poprawiony: `shellForeground` w `Get-ShellAfterOskClose`; dowód z logów linii bazowej: 0 w 14 przebiegach (D-pad 2026-11-23, kontrole OSK 2026-11-23 i 2026-11-26), więc bez fałszywej czerwieni; `-SelfTest`: `dw291-*` (5).
+- **DW-293** poprawiony: `Get-ShellAfterBackBudgetMs` i `Read-ForegroundSettleMs`; `-SelfTest`: `dw293-*` (10, w tym odczyt stałych 500 ms ze źródeł produktu).
+- **DW-298** poprawiony: `Test-InInsetBand` w 4.0 i `Get-ReopenClipVerdict` w `reopen-open-back` (N/A z powodem, kod 2); `-SelfTest`: `dw298-*` (9).
+- **DW-302** poprawiony diagnozą: `Get-PageKeysProblem` w krokach 1b i 3, `Enter-Step` kontroli OSK zapisuje `$stepStarts`; `-SelfTest`: `dw302-*` (3); przyczyny niestałego `keydown` nie zgaduje się, powtórzenia biegną w E2E.
+
+Odstępstwa od planu (bez zmiany sensu):
+- `Get-OskOpen`, `Wait-OskOpen`, `Close-OskByBack` oraz nowe `Get-OskSettleDecision` i `Wait-OskSettled` zostają w `steps-11-search.ps1`, nie trafiają do `helpers.ps1`: `check-dpad-verdict.ps1` (`split-files`) dopuszcza 600 linii na plik, a `helpers.ps1` ma 598 z `Get-PageKeysProblem`. `Get-OskOpen` usunięte (po zmianie nikt go nie woła). Funkcje biorą się z `steps-11-search.ps1` w `check-dpad-title-steps.ps1`.
+- `-SelfTest` obu kontroli woła jeden nowy skrypt `tools/run-check-selftests.ps1` (procesy potomne tego samego hosta, wypis `ok`/`FAIL`, kod 0 tylko gdy wszystkie dały 0 i każdy pokazał przypadki), zamiast dwóch kopii pętli.
+- Nowy podkrok 4.7d (klawiaturą) stoi po asercjach M4, bo jego klawisze to Actions klawiatury, które M4 liczy (`oskActionApplied`); 4.7e i 4.7f stoją po 4.7c.
+- `Get-ShellAfterBackBudgetMs` = 500 + `foregroundSettleMs` (100–2000, inaczej 300) + 500 + 200; `Read-ForegroundSettleMs` czyta `settings.json` z `config\` użytkownika tylko do odczytu.
+- Pliki `tools/*.ps1` zachowują CRLF; Edit narzędzia agenta zamienia CRLF na LF, więc końce linii przywrócono po zmianach (`git diff` pokazuje tylko zmienione linie).
+
+Weryfikacja (UM760, 2026-11-26):
+- `check-osk-netflix.ps1 -SelfTest`: 5.1 i pwsh 7, kod 0 (246 przypadków w 2 skryptach); `check-netflix-dpad.ps1 -SelfTest`: 5.1 i pwsh 7, kod 0 (334 przypadki w 5 skryptach). Nie startuje `MediaStation` ani `msedge`, nie dotyka `config\`.
+- Dowód czerwieni: bez warunku rozrzutu w `Resolve-CursorLanding` `check-osk-netflix.ps1 -SelfTest` daje kod 1 i `FAIL` dla `dw271-offsets-at-rest-that-differ-are-moving`, `dw271-spread-over-the-threshold-is-moving`, `dw271-edge-gaps-that-differ-over-one-px-are-moving`; zmiana cofnięta (zielony po cofnięciu).
+- Merge checks: `check-dpad-verdict`, `check-watch-keys-prompt`, `check-dpad-title-steps`, `check-dpad-login-step`, `check-checks-module` (5.1 i pwsh), `check-run-entries` (5.1 i pwsh): kod 0. `web/`: `npm ci`, `npm run contracts`, `npm test`: 53 pliki, 2062 testy, kod 0. `dotnet test MediaStation.slnx`: 5381 testów, 0 niepowodzeń, 1 pominięty.
+- Parser 5.1 i 7 na zmienionych `tools/**/*.ps1` i `*.psm1`: 0 błędów; pliki ASCII. `git diff --stat 8af0c8d -- src/ web/ tools/osk-overlay-probe/`: puste.
+- Audyt macierzy: każdy wiersz macierzy ma przypadek `-SelfTest` (DW-271 `dw271-*`, DW-276 `dw276-control-the-run-of-11-16-passes` i `dw276-after-close-*`, DW-291 `dw291-*`, DW-293 `dw293-budget-*`, DW-298 `dw298-*`, DW-238 `dw238-*`, DW-272/302 `dw272-*` i `dw302-*`, DW-280 `dw280-*`); wiersz „DW-275 kontrola pozytywna” to `dw275-*`.
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-26 — Review pass
+- verdicts: 29 findings — high 0, medium 4, low 20, false 4, maybe-false 1
+- findings:
+  - `[false]` `[reject]` Blind: `Get-PageKeysProblem` może nie istnieć w kontroli OSK — kontrola OSK dot-sourcuje `check-netflix-dpad/helpers.ps1` (jej `Get-PageFacts` zwraca `keys`, `keyTimes`, `keyCodes`), więc funkcja i jej zależności są w zakresie.
+  - `[low]` `[patch]` Blind: krok 14 czyta fakty drugi raz bez `-Last` — jeden odczyt `$watchFacts`, `Keydown` z tych samych faktów.
+  - `[low]` `[patch]` Blind: `Get-PageKeysProblem` filtruje `null` z trzech list osobno — listy bez filtra, tylko `null` na całej liście znaczy pustą.
+  - `[low]` `[patch]` Blind: `run-check-selftests.ps1` pada na stderr dziecka pod 5.1 i przepuszcza 0 przypadków — `$ErrorActionPreference = 'Continue'` i `FAIL` dla skryptu bez przypadku `PASS`.
+  - `[medium]` `[patch]` Blind: dziura w próbkach po zamknięciu między dwoma wołaniami `Measure-AfterCloseSamples` — jedno ciągłe okno do 3 s, sprawdzenia i zrzut po nim; `Get-AfterCloseSampleProblems` zgłasza przerwę większą od 500 ms (`dw276-after-close-a-gap-in-the-samples`). Stoper startuje po `Wait-OskClosed`, co opisuje komentarz kroku.
+  - `[maybe-false]` `[defer]` Blind: sonda `elementFromPoint` co 100 ms mogłaby sama wywołać hover — rozstrzygnie E2E (brak `cardHovered` w przebiegach bez zamknięcia); wpis w `deferred`.
+  - `[false]` `[reject]` Blind: `Get-DoneHoldProblems` rozszerza warunek zamknięcia — `close` jest wpisem enum; w PowerShell `'done' -eq $true` i `$null -ne 'done' -and 'done' -ne $false` dają to samo co stary warunek, więc 4.7b nie zmienia wyniku.
+  - `[low]` `[patch]` Blind: `Wait-OskSettled` bez testów — pięć przypadków `dw238-wait-*` na atrapach `Get-Count` i `Close-OskByBack`.
+  - `[low]` `[patch]` Blind: stałe 500 ms budżetu bez przypięcia do produktu — przypadek `dw293-budget-constants-match-the-product` czyta `BackPolicy.cs` i `Win32WindowManagerPort.cs`. Różnica w czasie snu (cały budżet w D-padzie) odrzucona: koszt około 0,5 s na Back.
+  - `[low]` `[reject]` Blind: próg 1 px krawędzi i rozrzut `moving` — decyzja planu (rozrzut prób w spoczynku względem progu), przypadek `dw271-edge-gaps-that-differ-over-one-px-are-moving` ją zapisuje; E2E pokaże, czy próg trzeba zmienić.
+  - `[low]` `[reject]` Blind: punkt poza widokiem to problem (kod 1), nie N/A — plan i rejestr (DW-276 punkt 4) żądają problemu „not measured”; `MinSpanMs` działa po poprawce warunku końca próbnika.
+  - `[false]` `[reject]` Blind: wpisy `done` bez dowodu na żywo — konwencja rejestru (11.16): `done` po budowie, E2E dopisuje; własność nie ginie.
+  - `[low]` `[reject]` Blind: DW-225 zamknięty jako odrzucony zostawia luki w runnerze — lista jest w `resolution` wpisu i w Design Notes, runner nie ma użytkownika; ostrzeżenie w nagłówku `run.mjs` to zmiana `tools/osk-overlay-probe/`, którą plan wyklucza.
+  - `[low]` `[patch]` Edge: licznik kliknięć 4.7e bez sprawdzenia rejestratora — problem przy `-1`; `mouseup` bez `mousedown` nie daje kliknięcia, więc rejestrator tego nie liczy (odrzucone).
+  - `[medium]` `[patch]` Edge: ostatnia próbka `t` poniżej 3000 ms daje fałszywe „samples stop” — pętla kończy się na `t` własnej próbki.
+  - `[medium]` `[patch]` Edge: dziura między dwoma wołaniami próbnika — ten sam korzeń co wiersz 5 Blinda, patrz tam.
+  - `[low]` `[reject]` Edge: stoper po `Wait-OskClosed`, nie po `oskClosed` — różnica to czas czekania na ukrycie okna; napisano w komentarzu, nie zmienia wyniku.
+  - `[low]` `[patch]` Edge: `Invoke-MouseHold -WhileHeld` zostawia przycisk wciśnięty przy wyjątku — `try`/`finally` ze zwolnieniem przycisku.
+  - `[low]` `[patch]` Edge: 4.7e mogło usunąć wszystkie dopisane znaki, 4.7f usuwa wtedy znak markera — dwa `p` przed 4.7f.
+  - `[low]` `[reject]` Edge: `Resolve-CursorLanding` przy dwóch zgodnych i jednej odstającej próbie daje `moving` — zgodnie z planem (rozrzut wszystkich prób w spoczynku).
+  - `[false]` `[reject]` Edge: filtr `$cornerApplied` z `close -eq $true` nie liczy enum — `'done' -eq $true` jest prawdą w PowerShell, filtr działa jak przed zmianą.
+  - `[low]` `[patch]` Edge: krok 14, dwa odczyty — patrz wiersz 2 Blinda.
+  - `[low]` `[patch]` Edge: problem „did not settle” bez liczników — dopisane `oskOpened` i `oskClosed` na końcu.
+  - `[low]` `[patch]` Edge: runner `-SelfTest` pod 5.1 — patrz wiersz 4 Blinda.
+  - `[low]` `[patch]` Gap: `Wait-OskSettled` bez testu — patrz wiersz 8 Blinda.
+  - `[low]` `[patch]` Gap (inne): `Get-OskOpen` nieużywane — usunięte.
+  - `[medium]` `[patch]` Gap (inne): dziura w próbkach między wołaniami — patrz wiersz 5 Blinda.
+  - `[low]` `[reject]` Gap (inne): powtórzony powód N/A — jeden podkrok na rundę `back`, powód pojawia się raz na przebieg.
+  - `[low]` `[patch]` Gap (inne): krok 14, dwa odczyty — patrz wiersz 2 Blinda.
+- Intent Alignment Auditor: raport opisowy bez ustaleń; rozbieżności powierzchni (żywe przebiegi i okablowanie nietestowane przez `-SelfTest`) są zadaniem etapu E2E planu.
 
 ## Design Notes
 
@@ -149,11 +216,23 @@ Rozstrzygnięcia wpisów rejestru (2026-11-26 (auto), Plan 11.17):
 
 ## Auto Run Result
 
-Status: ready-for-dev (plan, `Halt after planning.`), 2026-11-26, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Route `full` (pinned), risk `medium` (wpis: `low`; podniesione, bo zmiana dotyka dwóch bramek regresji i wspólnego modułu kontroli). Ticket z drzewa: `tickets.py find _bmad-output/initiative-mediastation-mvp 11.17`. Plan przekracza 1600 tokenów (`oversized`).
+Status: built, 2026-11-26, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Route `full`, review `thorough` (pinned), 4 soczewki (Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment).
 
-Najważniejsze ustalenia badania:
-- Żadna z dwóch kontroli nie ma dziś `-SelfTest`; plan dodaje przełącznik, który uruchamia istniejące skrypty samotestu jako procesy potomne (wzorzec wypisu z `check-netflix-pause.ps1`).
-- Krok 7 `preview-control` jest czerwony przez pomiar, nie produkt: hover i podgląd występują, ale pętla sądzi tylko ostatnią próbkę, a modal podglądu zasłania kartę. Plan naprawia pomiar zatrzaskiem (DW-276), krok nie jest wyłączany.
-- `$ExcludedSteps` w `check-netflix-dpad.ps1` jest pusta od 7.27 (DW-94 i DW-96 `done`), więc „krok 5 wyłączony przez DW-96” z `verify` wpisu jest nieaktualne; przebieg liczy kroki 1–17.
-- 10.12 nie ma przebiegu żadnej z tych kontroli; linia bazowa to ostatnia zielona na master (D-pad: 2026-11-23, C2; OSK: 11.15, a 11.16 czerwony tylko w kroku 7).
-- Rozstrzygnięcia: poprawione DW-238, DW-271, DW-272, DW-275 (fixture), DW-276 (pomiar), DW-280, DW-291, DW-293, DW-298, DW-302 (diagnoza); odrzucony DW-225 (runner bez użytkownika od 8.4, zmiany wymagają żywej sondy) oraz części DW-275 i DW-276 z powodami w Design Notes.
+Zmiana: oba skrypty kontroli dostają `-SelfTest` (przez `tools/run-check-selftests.ps1`), a decyzje kroków, dla których rejestr miał luki, to czyste funkcje z przypadkami zielonym i czerwonym (`dw238`, `dw271`, `dw272`, `dw275`, `dw276`, `dw280`, `dw291`, `dw293`, `dw298`, `dw302`). Rozstrzygnięcia wpisów są w `## Implementation Notes` i w `deferred-work.md` (DW-225 odrzucony, reszta poprawiona).
+
+Pliki:
+- `tools/MediaStation.Checks.psm1` — DW-271 (`Resolve-CursorLanding`), DW-291 (`shellForeground`), DW-293 (`Get-ShellAfterBackBudgetMs`, `Read-ForegroundSettleMs`).
+- `tools/check-checks-module.ps1` — lista eksportów modułu.
+- `tools/run-check-selftests.ps1` (nowy) — wspólny `-SelfTest`.
+- `tools/check-osk-netflix.ps1` — `-SelfTest`, `$stepStarts`, DW-302/298/275/276/280/291/293 (nowe czyste funkcje, podkroki 4.7d–f, próbki po zamknięciu, zatrzask kontroli pozytywnej), opis kroków.
+- `tools/check-netflix-dpad.ps1` i `tools/check-netflix-dpad/*` — `-SelfTest`, `Get-PageKeysProblem` (DW-272, DW-302), `Wait-OskSettled` (DW-238), budżet i `shellForeground` w `Close-OskByBack`.
+- `tools/check-run-entries.ps1`, `tools/check-dpad-title-steps.ps1` — przypadki `dw*`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — 11 wpisów (DW-225 `closed`, reszta `done 2026-11-26` z `resolution`).
+
+Przegląd: 29 ustaleń (medium 4, low 20, false 4, maybe-false 1). Poprawki (patch): 2 wpisy medium (korzeń: próbnik po zamknięciu — warunek końca na czasie własnej próbki i dziura między dwoma oknami próbkowania) i 9 low (jeden odczyt faktów w kroku 14, listy faktów bez filtra, runner `-SelfTest` pod 5.1, `try`/`finally` w `Invoke-MouseHold`, dopełnienie przed 4.7f, rejestrator kliknięć w 4.7e, testy `Wait-OskSettled`, przypięcie stałych budżetu, usunięte `Get-OskOpen`, liczniki w problemie). Odroczone: 1 (sonda `elementFromPoint` a hover, medium niezweryfikowane). Odrzucone z powodem: 14 (w wierszach triage).
+
+Zalecenie przeglądu niezależnego: `followup_review_recommended: true` — wyliczone z reguły (dwa poprawione wpisy medium). Niezweryfikowane ryzyko: nowe okablowanie na żywo (ciągłe próbki po zamknięciu w kroku 7, podkroki 4.7d–f, `Wait-OskSettled` w krokach 11 i 13c) nie biegło w dev i zmienia czas i kod wyjścia kontroli; sprawdzi to etap E2E.
+
+Weryfikacja: patrz `## Implementation Notes` (wszystkie komendy z `## Verification` poza listą E2E zielone na UM760).
+
+Pozostałe ryzyka: (1) krok 4.7e zakłada, że `Leave` kończy serię także przy puszczeniu przycisku poza oknem (kontrola od 11.16), a 4.7d zakłada drogę `up x3, left x10, down x3, right x2` do „Gotowe”; czerwień na żywo przy zielonych testach okna to wpis produktu od DW-339, nie zmiana kontroli. (2) Próbkowanie co 100 ms wydłuża krok 7 o około 2 s na rundę.

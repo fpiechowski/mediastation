@@ -426,18 +426,33 @@ function Assert-PageSilent {
     param([string]$Step)
     $facts = Get-PageFacts
     if ($facts.entries -ne 0) { Problem "${Step}: console.info got [MediaStation] x$($facts.entries)" }
-    if ($facts.keydown -ne 0) {
-        $keys = @(Add-PageKeyTimes -Keys @($facts.keys) -Times @($facts.keyTimes) -Codes @($facts.keyCodes))
-        $breakdown = Get-KeysBreakdown -Keys $keys
-        # The origins are a diagnosis: an unreadable log or input.json loses only its part (the owner, the map), never the step or the problem.
-        $foreground = @(); try { $foreground = @(Get-ForegroundTimeline) } catch { Note "page key origins: no foreground timeline: $($_.Exception.Message)" }
-        $mapped = @(); try { $mapped = @(Get-MappedKeyCodes) } catch { Note "page key origins: no key map of input.json: $($_.Exception.Message)" }
-        $origins = try { Get-PageKeyOrigins -Keys $keys -Steps @($stepStarts.ToArray()) -Foreground $foreground -MappedCodes $mapped }
-        catch { Note "page key origins unavailable: $($_.Exception.Message)"; [pscustomobject]@{ text = 'origins unavailable'; hasDevice = $false; groups = @() } }
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-keys'; step = $Step; keydown = $facts.keydown; keys = $keys; breakdown = $breakdown; origins = $origins.groups })
-        $note = if ($origins.hasDevice) { "; keys outside the product's key map come from a device, not the product" } else { '' }
-        Problem "${Step}: the page saw keydown x$($facts.keydown) $breakdown $($origins.text)$note"
+    if ($facts.keydown -ne 0) { Problem (Get-PageKeysProblem -Step $Step -Keydown $facts.keydown -Facts $facts) }
+}
+
+function Get-PageKeysProblem {
+    # Ticket 11.17 (DW-272, DW-302): the text and `page-keys` record of a stray keydown, one format for every step and both checks:
+    # `<step>: the page saw keydown x<n> <breakdown> <origins>[; <note>]<Suffix>`. `Facts` are those of Get-PageFacts, whose `keys` are the entries behind the
+    # counter; `Last` keeps only that many keys from the end (a step that measures a delta). Without a key list the text is the count and `no key list`. The
+    # origins are a diagnosis: an unreadable log or input.json loses only its part, never the step or the problem. The caller raises the text with Problem.
+    param([string]$Step, [int]$Keydown, [object]$Facts = $null, [int]$Last = 0, [string]$Suffix = '')
+    $allKeys = @(); $allTimes = @(); $allCodes = @()
+    # Each list as it is, never filtered one by one: Add-PageKeyTimes pairs them by index.
+    if ($null -ne $Facts) { if ($null -ne $Facts.keys) { $allKeys = @($Facts.keys) }; if ($null -ne $Facts.keyTimes) { $allTimes = @($Facts.keyTimes) }; if ($null -ne $Facts.keyCodes) { $allCodes = @($Facts.keyCodes) } }
+    $skip = if ($Last -gt 0 -and $allKeys.Count -gt $Last) { $allKeys.Count - $Last } else { 0 }
+    if ($skip -gt 0) { $allKeys = @($allKeys | Select-Object -Skip $skip); $allTimes = @($allTimes | Select-Object -Skip $skip); $allCodes = @($allCodes | Select-Object -Skip $skip) }
+    $keys = @(Add-PageKeyTimes -Keys $allKeys -Times $allTimes -Codes $allCodes)
+    if ($keys.Count -eq 0) {
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-keys'; step = $Step; keydown = $Keydown; keys = @(); breakdown = 'no key list'; origins = @() })
+        return "${Step}: the page saw keydown x$Keydown (no key list)$Suffix"
     }
+    $breakdown = Get-KeysBreakdown -Keys $keys
+    $foreground = @(); try { $foreground = @(Get-ForegroundTimeline) } catch { Note "page key origins: no foreground timeline: $($_.Exception.Message)" }
+    $mapped = @(); try { $mapped = @(Get-MappedKeyCodes) } catch { Note "page key origins: no key map of input.json: $($_.Exception.Message)" }
+    $origins = try { Get-PageKeyOrigins -Keys $keys -Steps @($stepStarts.ToArray()) -Foreground $foreground -MappedCodes $mapped }
+    catch { Note "page key origins unavailable: $($_.Exception.Message)"; [pscustomobject]@{ text = 'origins unavailable'; hasDevice = $false; groups = @() } }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'page-keys'; step = $Step; keydown = $Keydown; keys = $keys; breakdown = $breakdown; origins = $origins.groups })
+    $note = if ($origins.hasDevice) { "; keys outside the product's key map come from a device, not the product" } else { '' }
+    return "${Step}: the page saw keydown x$Keydown $breakdown $($origins.text)$note$Suffix"
 }
 
 function Wait-RingBack {

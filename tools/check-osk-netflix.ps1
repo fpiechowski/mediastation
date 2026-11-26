@@ -26,21 +26,25 @@
          focus, F2 opens the keyboard (`oskOpened` with `appId`, reason `keyboard`, `field` false, no `oskIgnored`), the window is shown, 86 stage pixels higher than
          the show over the field of step 2 (+- 2 physical pixels after the scale, the hint line in its place, screenshot `osk-hint.png`); the D-pad types the marker,
          "Usun" and "Spacja" (the panel answers: `oskActionApplied` grows), and nothing reaches the page: no `textInsertDropped`, no `oskTextDropped`, no keydown, the
-         address stays; F2 again closes it (`oskClosed` reason `keyboard`, action `keyboard`).
+         address stays; F2 again closes it (`oskClosed` reason `keyboard`, action `keyboard`). A keydown the page does see is the problem `bare: the page saw
+         keydown x<n> <breakdown> <origins>` with a `page-keys` record (ticket 11.17, DW-302, Get-PageKeysProblem of tools/check-netflix-dpad/helpers.ps1: the keys, the
+         step and the foreground owner of each, and its class `product`, `device` or `text`; the same text and record in step 3 as `type`), so the next unstable one shows its source.
       2. open: up to the header, right to the search icon, OK. `oskOpened` (textFocus), the window is shown by the WindowManager (`oskWindowShown`, timings in
          the evidence). M1, M2 (foreground and `document.hasFocus()` and the field's focus unchanged, `input-active` and no ring), screenshot `osk-open.png`.
          Ticket 8.23 (AD-8, "Kursor stoi tam, gdzie go zostawiono", DW-287): the cursor stood at the corner of the browser window, outside the keyboard window, and it
          does not move at the open (`cursor-open`: `drift` 0), nor is it clipped (`GetClipCursor` is not the keyboard window).
       3. M3: a marker of 4 letters with the D-pad (arrows and OK): after each OK `/search?q=` holds the letters so far within 3 s, no key of the page.
       4. M4 and the cursor (ticket 8.6): 4.0 (ticket 8.23) the cursor on the left edge of the window rectangle at mid height, in the strip the inset leaves out,
-         does not engage the clip and is not moved (`cursor-band`), and an injected move to the middle engages it, again without a move (`cursor-engage`);
+         does not engage the clip and is not moved (`cursor-band`; ticket 11.17, DW-298: `cursor-band-position` says the cursor really stood in that strip,
+         Test-InInsetBand), and an injected move to the middle engages it, again without a move (`cursor-engage`);
          `GetProcessDpiAwareness` of the product (evidence for DW-11); `GetClipCursor` is the rectangle of the window drawn in
          by one inset on all four sides, `1 <= inset <= ceil(22 x panel width / 1696)` (the radius in px; ticket 8.22, DW-288), and the four corner pixels of the clip
          have the keyboard window under them (`WindowFromPoint`; record `cursor-clip`: `inset`, `cornersOnKeyboard`);
          injected relative moves in four directions leave the cursor on the edge of the clip (`GetCursorPos` in the per-monitor context, within 1 px of
          the edge); the absolute move to the center (within 3 px) and each push to an edge (within 1 px) read the cursor twice 80 ms apart with the check
          idle and repeat up to 3 times (ticket 8.19, DW-267): a fixed offset at rest keeps the old problem ("the injected coordinates and GetCursorPos
-         disagree"), no landing and fewer than two attempts at rest is the problem "another input source moved the cursor" (a remote or a mouse in a hand), a push
+         disagree"; ticket 11.17, DW-271: two attempts at rest whose offsets differ by more than the threshold are not a steady offset), no landing and fewer than two
+         agreeing attempts at rest is the problem "another input source moved the cursor" (a remote or a mouse in a hand), a push
          that leaves the window is `outside` (its own problem, no retry), and each attempt is
          in `measurements.jsonl` (`cursor-center`, `cursor-edge-*`: `attempts`, `verdict`); an absolute move over `p` moves the focus (`oskPointerApplied`, no typing), a press alone types nothing and the release types `p`, a click
          on "Usun" deletes it; with the clip lifted by the check, a click above the panel is swallowed by the click gate, the window rectangle, whether or not the clip
@@ -50,7 +54,8 @@
          rounded window region: `onKeyboard`, and the page sees no `mousemove` from the first push to the last corner: `pageMoves 0`) and a click there
          (the click rule of 8.18 stays the net for a cursor that gets out of the clip anyway): the keyboard stays open, the field keeps its focus and its text, the page sees no pointerdown, mousedown or click
          and no `pageTextFocusHandled` that ends the field arrives, the keyboard applies nothing for it (no `oskPointerApplied` that types, deletes or
-         closes) and it is still open 1 s after the last corner (`cursor-corner-*` records).
+         closes) and it is still open 1 s after the last corner (`cursor-corner-*` records). The decision per corner is Get-CornerClickProblems (ticket 11.17,
+         DW-275), with a red fixture of its own: a click that the page counted.
          The foreground, the field, the address and the `oskWindowActivated` count stay. Moving the foreground to a foreign window is step 6c (ticket 8.8: the
          page no longer reports the loss of the window's activation as `textFocus false`); the clip is released over the foreign window and comes back with
          the app (DW-243; also a unit test, ClipCursorGateTests); "on the window" means the window rectangle drawn in by one equal inset up to the radius
@@ -61,6 +66,11 @@
          (`cursor-hold-done`); with 4 characters typed after the marker, held over "Usun" for `longPressMs` + 2.5 x `timing.repeatIntervalMs` it deletes one
          character on the threshold and one every interval, so the field loses at least 2 characters, as many as the `deleted` entries, it is a prefix of what
          was typed and nothing more is lost 1 s after the release (`cursor-hold-delete`); the field is then restored to the marker.
+         Ticket 11.17 (DW-280): 4.7e the button held on "Usun" and, while it is held, the clip lifted and the cursor taken just above the window: the series stops (at most
+         one more deletion, none after the release outside the window, every character lost is a logged deletion, the page sees no click: `cursor-series-exit`) and
+         the clip engages again when the cursor comes back (`cursor-series-exit-reengage`); 4.7f the button held on "Usun" for `(repeatIntervalMs + longPressMs) / 2` ms
+         is a click, exactly one deletion and no `hold` entry (`cursor-hold-short`); 4.7d OK held for `longPressMs` + 300 ms on "Gotowe" (reached from the first letter:
+         down x3 and right x2) does not close the keyboard (`ok-hold-done`), as the mouse in 4.7b; 4.7d comes after the M4 checks, because its keys are keyboard Actions.
       4b. the word (ticket 8.5): from the first letter `1` through "123" (the symbols layer, back with "abc"), a `z` that "Usun" deletes, "Spacja" and the
          variant of `a` with a long OK; `/search?q=` is compared on the page after each part (the text is never printed, logged or put in the evidence),
          the long OK types nothing until OK picks the variant, and the Polish letter is nowhere in the app log.
@@ -70,7 +80,9 @@
       3-4c also count the `pageTextFocusHandled` entries that end a field (ticket 8.8, DW-227: with the keyboard open each one closes it): none may arrive while
          the keyboard types or deletes, or the run is blocked with that measurement.
       5. Back closes it (`oskClosed back` with `action back`, `osk{false}` delivered, window hidden, field blurred; ticket 8.21: and no `ShowShell` or
-         foreground>background of the app within 1.5 s of it, here and after every other Back of the check). Ticket 8.23: the cursor stays where it was (`cursor-still-back`).
+         foreground>background of the app within 1.5 s of it, here and after every other Back of the check; ticket 11.17: within Get-ShellAfterBackBudgetMs of the
+         module, 1.5 s with the default `foregroundSettleMs` of 300 ms and longer with a larger one (DW-293), and no `foregroundChanged owner=shell` either, DW-291).
+         Ticket 8.23: the cursor stays where it was (`cursor-still-back`).
       5b. (ticket 8.25) a field that shows up after the keyboard opened without one: on the results after step 5, F2 opens the keyboard (`field` false), the check
          focuses the search field itself, `oskFieldGained` names the same show and `oskClosed` does not come between, the window keeps its height (+- 2 physical
          px; ticket 11.15, DW-300: the strip of the hint stays reserved, so the cursor clip, a rectangle inside the window, does not shrink under the cursor; stage
@@ -104,18 +116,22 @@
          keyboard window, at least 60 px from the edges of the window; in the round of Back, before that, the cursor is pushed into each of the four corners of the clip
          for 3 s (ticket 8.22, DW-288): the page sees no `mousemove`, the keyboard window is under the cursor and no preview opens (`results-corner-<name>`:
          `onKeyboard`, `pageMoves`, `previewOpen`, `cardUnderCorner` = a card lies under the corner pixel of the window rectangle; when under no corner there is one,
-         `previewBranchLive false` says the preview branch was not live and the move counter decides). 2.5 s after the close it stands at the same point
+         `previewBranchLive false` says the preview branch was not live and the move counter decides). 3 s after the close it stands at the same point
          (`cursor-after-<name>`: `drift` 0), hidden (`cursorHandleZero`), the page holds the hover off (`pointerSheetOn`), the card under it, if any, has no `:hover`
-         (`cardHovered` false) and no preview is open (`previewOpen` false); `inKeyboard` and `inCard` are only recorded. The second sheet of the page
+         (`cardHovered` false) and no preview is open (`previewOpen` false), in none of the samples taken every 100 ms from the close on (ticket 11.17, DW-276:
+         `cursor-after-<name>-sample`, Get-AfterCloseSampleProblems; a point outside the view of the page is "not measured", never a pass); `inKeyboard` and `inCard` are only recorded. The second sheet of the page
          (`pointer-events: none` on everything but the root) makes `elementFromPoint` land on `html`, so the page facts of this check are read with the sheets that
          hold `pointer-events` switched off for the one synchronous expression (Get-CssPointFacts). The keyboard then opens again by the keys only. Round "done": the
          cursor goes to the control point for 3.5 s, the keyboard opens there without a move (`cursor-still-reopen-done`) and the first click, without a move, is
          outside the window: it is swallowed by the click gate (ticket 8.20, AD-8, R5, R6: `reopen-click-done`: `pageClicks 0`, `focusLost 0`, `closed 0`, `open true`,
          no `oskPointerApplied` that types, deletes or closes). Round "back": the cursor stays over the card, the keyboard opens without a move, the clip engages
-         after one arrow key and for 3 s no preview opens and the card has no hover (`reopen-open-back`), then Back leaves the cursor in place. Once, with the
+         after one arrow key and for 3 s no preview opens and the card has no hover (`reopen-open-back`), then Back leaves the cursor in place. When the cursor stands
+         outside the reopened window (the window follows the shell monitor since ticket 11.16) the clip is not asked about: the sub-step is not applicable, with its reason
+         (exit code 2; ticket 11.17, DW-298, Get-ReopenClipVerdict). Once, with the
          keyboard closed, two trusted relative moves on the card (+4, -4 px) wake the page and then a 4 px move every 700 ms (a move below 2 CSS px at a device ratio of 2 reaches the page as no `mousemove`, and the page recomputes `:hover` only on a real move) for at most 4 s must open the preview
-         (`preview-control`: `wakeSeen`, `hovered`, `previewOpen`), or the detector is blind; `wakeSeen false` means the sheet swallows the trusted mouse, and the
-         run is `blocked` for the ticket (it does not soften the rule). Where the cursor is on the page comes from a calibration with the page's `mousemove` at the
+         (`preview-control`: `wakeSeen`, `hoverSeen`, `previewSeen`), or the detector is blind; the hover and the preview are latched over all the samples of the loop,
+         because the modal of the preview covers the card and the last sample alone has no hover (ticket 11.17, DW-276, Get-PreviewControlProblems); `wakeSeen false`
+         means the sheet swallows the trusted mouse, and the run is `blocked` for the ticket (it does not soften the rule). Where the cursor is on the page comes from a calibration with the page's `mousemove` at the
          control point, since the check does not know the CSS origin.
       8. end: no `oskWindowActivated` in the run, `oskFont` is Roboto Flex (`loaded` and, ticket 8.25, `loadedBody`), the marker is nowhere in the app log or the evidence, and the typed text cannot be
          replayed from the app log (ticket 8.13, retro F25; Get-OskShowLeaks of the module): inside every show (`oskOpened` to `oskClosed` of its showId) there
@@ -159,6 +175,14 @@
     `foreground.lock`, no page state, a missing build, or a step 6b/6c not measured while the rest ran without a problem); then the measurements of the
     Netflix field go to the epic's acceptance (DW-222).
 
+.PARAMETER SelfTest
+    Ticket 11.17: runs the test scripts of this check (tools/check-run-entries.ps1 and tools/check-dpad-title-steps.ps1) in child processes of the same host
+    through tools/run-check-selftests.ps1 and exits 0 only when both do. It starts no app, no Edge and no Netflix and writes no `config\`. The pure decisions of
+    the steps, taken out of them in this ticket, have a green and a red case in check-run-entries.ps1: the cursor landing of 4 (DW-271), the inset band and
+    the reopened window of 4.0 and `reopen-open-back` (DW-298), the corner click of 4.6 (DW-275), the keyboard keys of 4.7d, 4.7e and 4.7f (DW-280), the
+    samples after the close and the preview control of 7 (DW-276), and the shell after a Back (DW-291, DW-293); the key breakdown of a stray keydown in
+    steps 1b and 3 (DW-302) has its cases in check-dpad-title-steps.ps1.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1
 
@@ -177,8 +201,16 @@ param(
     [ValidateRange(3, 10)][int]$HomeRounds = 3,
     [string]$EvidenceDir = '',
     [ValidateSet('web', 'foreground')][string]$Target = 'web',
-    [ValidateSet('notepad', 'moonlight')][string]$ForegroundApp = 'notepad'
+    [ValidateSet('notepad', 'moonlight')][string]$ForegroundApp = 'notepad',
+    [switch]$SelfTest
 )
+
+# Ticket 11.17: -SelfTest runs the test scripts of this check (the log entries and the pure decisions of its steps, the key breakdown) in child processes and
+# exits with their result. It starts no app, no Edge and no Netflix, touches no `config\` and imports nothing here, so it stands before everything else.
+if ($SelfTest) {
+    & (Join-Path $PSScriptRoot 'run-check-selftests.ps1') -Check 'check-osk-netflix' -Scripts @('check-run-entries.ps1', 'check-dpad-title-steps.ps1')
+    exit $LASTEXITCODE
+}
 
 $ErrorActionPreference = 'Stop'
 
@@ -262,6 +294,8 @@ $MOUSEEVENTF_LEFTDOWN = 2
 $MOUSEEVENTF_LEFTUP = 4
 
 $problems = New-Object System.Collections.Generic.List[string]
+# { id, at } per Enter-Step (`at` ms since the epoch UTC, the clock of the page's `Date.now()`): which step a stray key of the page came in (ticket 11.17, DW-302).
+$stepStarts = New-Object System.Collections.Generic.List[object]
 $script:currentStep = 'setup'
 $script:notApplicable = ''
 # Steps that could not be measured while the run went on (6b, 6c): the verdict is then 2, unless a problem makes it 1.
@@ -303,6 +337,7 @@ function Problem {
 function Enter-Step {
     param([string]$Id, [string]$Title)
     $script:currentStep = $Id
+    $stepStarts.Add([pscustomobject]@{ id = $Id; at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() })
     Note "=== $Id. $Title ==="
 }
 
@@ -519,9 +554,12 @@ function Invoke-MouseHold {
     # The left button held for HoldMs and released; the cursor stays where it is.
     param([int]$HoldMs, [scriptblock]$WhileHeld)
     $native::mouse_event($MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds $HoldMs
-    if ($null -ne $WhileHeld) { & $WhileHeld }
-    $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+    # The release is in `finally`: a block that throws must not leave the button down for the steps after it (and the desktop).
+    try {
+        Start-Sleep -Milliseconds $HoldMs
+        if ($null -ne $WhileHeld) { & $WhileHeld }
+    }
+    finally { $native::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero) }
 }
 
 function Press-OskKey {
@@ -662,7 +700,7 @@ function Wait-OskClosed {
     # `oskClosed` with this reason and this `action` (ticket 8.21, DW-285), `osk{false}` delivered by the host, the window hidden. The action is what closed the
     # keyboard: it follows the reason for back, done and keyboard; a Home (reason exit) is named by the caller as 'home'; an empty action with reason exit means
     # no Action closed it, so the entry has no `action` field. After a Back no `ShowShell` and no foreground>background of the app may come with the close or
-    # within 1.5 s of it (Assert-NoShellAfterBack), checked after the waits above so their budgets still count from the close. -DeferShellCheck leaves that
+    # within the budget of Get-ShellAfterBackBudgetMs after it, 1.5 s by default (Assert-NoShellAfterBack), checked after the waits above so their budgets still count from the close. -DeferShellCheck leaves that
     # check to the caller (Complete-BackShellCheck), for a step that measures something at a fixed time after the close and must not be delayed by it.
     param([int]$ClosedBefore, [int]$DeliveredBefore, [string]$Reason, [string]$Step, [string]$Action = '', [switch]$DeferShellCheck)
     $script:pendingBackClose = $null
@@ -744,16 +782,20 @@ function Complete-BackShellCheck {
 }
 
 function Assert-NoShellAfterBack {
-    # Ticket 8.21 (DW-285): a Back that closes the keyboard leaves the app in the foreground. Waits until 1.5 s have passed since the close was seen, then reads
-    # the show of that showId with Get-ShellAfterOskClose of the module: no `windowCommand ShowShell` and no `appStateChanged` foreground>background of the app
-    # under test, from the show's opening on (the loop logs a step's state change before its oskClosed) up to now.
+    # Ticket 8.21 (DW-285): a Back that closes the keyboard leaves the app in the foreground. Waits until the budget has passed since the close was seen, then
+    # reads the show of that showId with Get-ShellAfterOskClose of the module: no `windowCommand ShowShell`, no `foregroundChanged owner=shell` (ticket 11.17,
+    # DW-291) and no `appStateChanged` foreground>background of the app under test, from the show's opening on (the loop logs a step's state change before its
+    # oskClosed) up to now. The budget is the longest road to `ShowShell` (ticket 11.17, DW-293): Get-ShellAfterBackBudgetMs of the module with the
+    # `foregroundSettleMs` of this config, 1500 ms with the default 300.
     param([string]$ShowId, [DateTime]$SeenAt, [string]$Step)
-    $left = 1500 - ([DateTime]::UtcNow - $SeenAt).TotalMilliseconds
+    $budgetMs = Get-ShellAfterBackBudgetMs -ForegroundSettleMs (Read-ForegroundSettleMs -ConfigDir $configDir)
+    $left = $budgetMs - ([DateTime]::UtcNow - $SeenAt).TotalMilliseconds
     if ($left -gt 0) { Start-Sleep -Milliseconds ([int][Math]::Ceiling($left)) }
-    $shell = Get-ShellAfterOskClose -Entries @(Get-RunEntries -ProcessId $app.Id) -ShowId $ShowId -AppId $AppId
+    $shell = Get-ShellAfterOskClose -Entries @(Get-RunEntries -ProcessId $app.Id) -ShowId $ShowId -AppId $AppId -WindowMs $budgetMs
     if (-not $shell.found) { Problem "${Step}: the oskClosed of show $ShowId was not found in the log"; return }
     if ($shell.showShell -gt 0) { Problem "${Step}: ShowShell with or after Back ($($shell.showShell) windowCommand entries): Back took the app to the shell" }
     if ($shell.leftForeground -gt 0) { Problem "${Step}: $AppId went foreground>background with or after Back" }
+    if ($shell.shellForeground -gt 0) { Problem "${Step}: the shell took the foreground (foregroundChanged owner=shell x$($shell.shellForeground)) with or after Back" }
 }
 
 function Invoke-PerMonitor {
@@ -836,7 +878,8 @@ function Get-CssPointFacts {
     # What the page has at a CSS point: whether it is inside a result card (the gallery of /search), whether that card has the hover (`:hover`) and whether Netflix's
     # hover preview is open, plus `pointerSheetOn`: whether a constructed sheet with `pointer-events` is adopted by the document and enabled (ticket 8.23, AD-8: the
     # page holds `pointer-events: none` on everything but the root while the cursor is hidden and while the keyboard is open). Only data-uia names and booleans, no
-    # title or text.
+    # title or text. Since ticket 11.17 (DW-276) also `inView`: whether the point is inside the view of the page, because a point outside it has no element and so no hover
+    # to see, and the measurement says "not measured" for it instead of a quiet pass.
     # That sheet makes a hit test land on `html`, so `elementFromPoint` would never find a card: ONE synchronous expression turns the sheets that hold `pointer-events`
     # off for the hit test and back on in `finally` (nothing renders in between, so the hover state and the page are as they were). The sheets are told by the
     # content of their rules, which ties this check to the runtime (web/page/runtime/idle-cursor.ts); the script of the page runs in the main world
@@ -844,7 +887,7 @@ function Get-CssPointFacts {
     param([double]$X, [double]$Y)
     $cx = $X.ToString([cultureinfo]::InvariantCulture)
     $cy = $Y.ToString([cultureinfo]::InvariantCulture)
-    $expression = "(()=>{const held=[...document.adoptedStyleSheets].filter((s)=>{try{return !s.disabled&&[...s.cssRules].some((r)=>r.cssText.includes('pointer-events'));}catch(x){return false;}});let e=null;try{held.forEach((s)=>{s.disabled=true;});e=document.elementFromPoint($cx,$cy);}finally{held.forEach((s)=>{s.disabled=false;});}const card=e?e.closest('a[data-uia`$=`"-card`"]'):null;const root=card?card.closest('[data-uia=`"gallery`"]'):null;const preview=!!document.querySelector('.previewModal--wrapper, [data-uia^=`"preview-modal-container`"]');return JSON.stringify({inCard:!!card,inGallery:!!root,cardHovered:card?card.matches(':hover'):false,pointerSheetOn:held.length>0,previewOpen:preview,hit:e?(e.getAttribute('data-uia')||e.localName):null});})()"
+    $expression = "(()=>{const held=[...document.adoptedStyleSheets].filter((s)=>{try{return !s.disabled&&[...s.cssRules].some((r)=>r.cssText.includes('pointer-events'));}catch(x){return false;}});let e=null;try{held.forEach((s)=>{s.disabled=true;});e=document.elementFromPoint($cx,$cy);}finally{held.forEach((s)=>{s.disabled=false;});}const card=e?e.closest('a[data-uia`$=`"-card`"]'):null;const root=card?card.closest('[data-uia=`"gallery`"]'):null;const preview=!!document.querySelector('.previewModal--wrapper, [data-uia^=`"preview-modal-container`"]');const inView=$cx>=0&&$cy>=0&&$cx<window.innerWidth&&$cy<window.innerHeight;return JSON.stringify({inView:inView,inCard:!!card,inGallery:!!root,cardHovered:card?card.matches(':hover'):false,pointerSheetOn:held.length>0,previewOpen:preview,hit:e?(e.getAttribute('data-uia')||e.localName):null});})()"
     return (Invoke-PageEvaluate -Expression $expression) | ConvertFrom-Json
 }
 
@@ -916,6 +959,149 @@ function Test-InRect {
     # The rectangle of a window: the right and bottom edges are outside, like the clip.
     param($Point, $Rect)
     return ($Point.X -ge $Rect.Left -and $Point.X -lt $Rect.Right -and $Point.Y -ge $Rect.Top -and $Point.Y -lt $Rect.Bottom)
+}
+
+function Get-CornerClickProblems {
+    # Ticket 11.17 (DW-275), pure: the problems of one corner click of step 4.6 from what was measured around it. `Record`: name, atX, atY, onKeyboard (the keyboard
+    # window is under the cursor), movesBase and pageMoves (the mousemove recorder of the page and what it counted, a negative number means the recorder was not in the
+    # page), clicksBefore and pageClicks (the same for clicks), closed (`oskClosed` entries since the click), open, focusLost, fieldFocused, fieldIsMarker, applied
+    # (`oskPointerApplied` entries that typed, deleted or closed). Returns { problems; keyboardClosed }: after a close the corner checks that need the open keyboard
+    # (the field, the applied entries) are not made, and the caller skips the corners after it. Today the live click never reaches the page, because the clip corner is
+    # in the rounded region; this is the check that would see it do so, and its red fixture (a click counted by the page) is in tools/check-run-entries.ps1.
+    param($Record)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $name = [string]$Record.name
+    if (-not $Record.onKeyboard) { $problems.Add("cursor: pushed $name the cursor at $($Record.atX),$($Record.atY) is not over the keyboard window (the page underneath would get the move)") }
+    if ([int]$Record.movesBase -lt 0 -or [int]$Record.pageMoves -lt 0) { $problems.Add("cursor: the mousemove recorder was not in the page for the $name corner") }
+    elseif ([int]$Record.pageMoves -gt 0) { $problems.Add("cursor: the page saw $($Record.pageMoves) mousemove while the cursor was pushed into the corners of the clip (the $name corner)") }
+    if ([int]$Record.clicksBefore -lt 0 -or [int]$Record.pageClicks -lt 0) { $problems.Add("cursor: the click recorder was not in the page for the $name corner") }
+    elseif ([int]$Record.pageClicks -gt 0) { $problems.Add("cursor: a click in the $name corner reached the page") }
+    if ([int]$Record.closed -gt 0 -or -not $Record.open) {
+        $problems.Add("cursor: a click in the $name corner closed the keyboard")
+        return [pscustomobject]@{ problems = $problems.ToArray(); keyboardClosed = $true }
+    }
+    if ([int]$Record.focusLost -gt 0) { $problems.Add("cursor: a click in the $name corner ended the field") }
+    if ($Record.fieldFocused -ne $true) { $problems.Add("cursor: a click in the $name corner blurred the field") }
+    if (-not $Record.fieldIsMarker) { $problems.Add("cursor: a click in the $name corner changed the field") }
+    if ([int]$Record.applied -gt 0) { $problems.Add("cursor: a click in the $name corner was applied by the keyboard") }
+    return [pscustomobject]@{ problems = $problems.ToArray(); keyboardClosed = $false }
+}
+
+function Get-DoneHoldProblems {
+    # Ticket 11.17 (DW-280), pure: "Gotowe" held past the long-press threshold, by the mouse (4.7b, -Label cursor-hold-done) or by OK (4.7d, -Label ok-hold-done),
+    # does nothing: the keyboard stays open and nothing closes, types or deletes. `Entries` are the `oskPointerApplied` (mouse) or `oskActionApplied` (OK) entries
+    # since the hold (fields `close`, `typed`, `deleted`); `Closed` the `oskClosed` entries since it, `Open` whether the keyboard is open, `FieldIsMarker` whether
+    # the field is as before.
+    param([string]$Label, [int]$Closed, [bool]$Open, [object[]]$Entries = @(), [bool]$FieldIsMarker)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($Closed -gt 0 -or -not $Open) { $problems.Add("${Label}: ""Gotowe"" held past the threshold closed the keyboard") }
+    if (@($Entries | Where-Object { $_.data.close -eq $true -or $_.data.typed -eq $true -or $_.data.deleted -eq $true -or ($null -ne $_.data.close -and $_.data.close -ne $false) }).Count -gt 0) { $problems.Add("${Label}: the hold on ""Gotowe"" closed, typed or deleted") }
+    if (-not $FieldIsMarker) { $problems.Add("${Label}: the field changed") }
+    return $problems.ToArray()
+}
+
+function Get-SeriesExitProblems {
+    # Ticket 11.17 (DW-280), pure: the button held on "Usun" runs the series of deletions, and the cursor that leaves the window in the middle of it ends the series
+    # (`Leave` ends the hold). `AtExit`, `AfterExit` and `Later` are the deletions logged when the cursor left, after waiting several intervals outside, and after the
+    # release (also outside); `Dropped` the characters the field lost in all; `PageClicks` the clicks the page saw. At most one deletion may come after the exit (a
+    # term already due), none after that; every character lost is one logged deletion; the release outside the window is no click on the page.
+    param([int]$AtExit, [int]$AfterExit, [int]$Later, [int]$Dropped, [int]$PageClicks)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($AtExit -lt 1) { $problems.Add('cursor-series-exit: no deletion came before the cursor left the window, so the series was not running') }
+    if ($AfterExit - $AtExit -gt 1) { $problems.Add("cursor-series-exit: the series went on after the cursor left the window ($($AfterExit - $AtExit) deletions after the exit, at most 1 allowed)") }
+    if ($Later -ne $AfterExit) { $problems.Add("cursor-series-exit: the series went on after the release outside the window ($AfterExit, then $Later deletions)") }
+    if ($Dropped -ne $Later) { $problems.Add("cursor-series-exit: the field lost $Dropped characters but $Later deletions were logged") }
+    if ($PageClicks -gt 0) { $problems.Add('cursor-series-exit: the release outside the window reached the page as a click') }
+    return $problems.ToArray()
+}
+
+function Get-ShortHoldProblems {
+    # Ticket 11.17 (DW-280), pure: the button held on "Usun" for less than the long-press threshold but longer than one repeat interval is a click: exactly one
+    # deletion, and no `hold` entry. Thresholds swapped in the code would make it a hold, which this tells (`Deletes` and `Holds` are counts of `oskPointerApplied`
+    # entries since the press, `Dropped` the characters the field lost).
+    param([int]$Deletes, [int]$Holds, [int]$Dropped)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($Holds -gt 0) { $problems.Add("cursor-hold-short: a hold shorter than the threshold logged $Holds hold entries; it must be a click") }
+    if ($Deletes -ne 1) { $problems.Add("cursor-hold-short: a hold shorter than the threshold logged $Deletes deletions, expected exactly 1") }
+    if ($Dropped -ne 1) { $problems.Add("cursor-hold-short: the field lost $Dropped characters, expected exactly 1") }
+    return $problems.ToArray()
+}
+
+function Get-AfterCloseSampleProblems {
+    # Ticket 11.17 (DW-276), pure: the cursor stays where it was when the keyboard closes (ticket 8.23), and the page holds the hover off. `Samples` are the facts of the
+    # CSS point of the cursor, taken every 100 ms or so from the close on (`t` ms since it, `inView`, `inCard`, `cardHovered`, `previewOpen`, `pointerSheetOn`).
+    # A preview or a hover in ANY sample is a problem, with the time of the first one: a hover that starts and is gone before the one sample of 2.5 s, as the check
+    # took it before, was never seen. A point outside the view of the page, no sample, or samples that stop before -MinSpanMs, are "not measured" problems, never a
+    # pass. The last sample must still show the sheet with `pointer-events: none`.
+    param([string]$Label, [object[]]$Samples = @(), [int]$MinSpanMs = 3000, [int]$MaxGapMs = 500)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $samples = @($Samples)
+    if ($samples.Count -eq 0) { $problems.Add("${Label}: no sample of the cursor point after the close (not measured)"); return $problems.ToArray() }
+    $widest = 0
+    for ($i = 1; $i -lt $samples.Count; $i++) { $widest = [math]::Max($widest, [int]$samples[$i].t - [int]$samples[$i - 1].t) }
+    if ($widest -gt $MaxGapMs) { $problems.Add("${Label}: the samples after the close have a gap of $widest ms, more than $MaxGapMs ms, so a short hover could have gone unseen (not measured)") }
+    if (@($samples | Where-Object { $_.inView -eq $false }).Count -gt 0) { $problems.Add("${Label}: the cursor point is outside the view of the page, so the hover under it was not measured (not measured)") }
+    $firstPreview = @($samples | Where-Object { $_.previewOpen -eq $true })
+    if ($firstPreview.Count -gt 0) { $problems.Add("${Label}: a hover preview opened under the closed keyboard (first sample at $([int]$firstPreview[0].t) ms after the close)") }
+    $firstHover = @($samples | Where-Object { $_.cardHovered -eq $true })
+    if ($firstHover.Count -gt 0) { $problems.Add("${Label}: the card under the cursor has the hover after the close (first sample at $([int]$firstHover[0].t) ms after the close)") }
+    if ($samples[-1].pointerSheetOn -ne $true) { $problems.Add("${Label}: the page does not hold the sheet with pointer-events none after the close") }
+    if ([int]$samples[-1].t -lt $MinSpanMs) { $problems.Add("${Label}: the samples after the close stop at $([int]$samples[-1].t) ms, expected at least $MinSpanMs ms (not measured)") }
+    return $problems.ToArray()
+}
+
+function Measure-AfterCloseSamples {
+    # Ticket 11.17 (DW-276): samples the facts of the CSS point under the cursor (Get-CssPointFacts) every 100 ms until `Watch` (a stopwatch that started at the close)
+    # reads -UntilMs, each with a `cursor-after-<round>-sample` record (numbers and booleans only). The cursor is read each time, so a cursor that moved is measured
+    # where it stands (its drift is a problem of its own).
+    param([string]$Label, $Calibration, $Watch, $Samples, [int]$UntilMs)
+    do {
+        $at = Get-CursorPhysical
+        $css = ConvertTo-CssPoint -Calibration $Calibration -X $at.X -Y $at.Y
+        $facts = Get-CssPointFacts -X $css.x -Y $css.y
+        $sample = [pscustomobject]@{ t = [int]$Watch.ElapsedMilliseconds; inView = $facts.inView; inCard = $facts.inCard; cardHovered = $facts.cardHovered; previewOpen = $facts.previewOpen; pointerSheetOn = $facts.pointerSheetOn }
+        $Samples.Add($sample)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Label-sample"; t = $sample.t; x = $at.X; y = $at.Y; inView = $sample.inView; inCard = $sample.inCard; cardHovered = $sample.cardHovered; previewOpen = $sample.previewOpen; pointerSheetOn = $sample.pointerSheetOn })
+        if ($sample.t -ge $UntilMs) { break }
+        Start-Sleep -Milliseconds 100
+    } while ($true)
+}
+
+function Get-PreviewControlProblems {
+    # Ticket 11.17 (DW-276), pure: the positive control of the preview detector (step 7, round back). `Wake`: wakeSeen (the two trusted relative moves reached the
+    # window). `Samples`: one per step of the control loop, with pointerSheetOn, cardHovered, previewOpen and cursorHandleZero. The hover and the preview are judged
+    # over ALL samples (a latch): once the preview opens it covers the card with its modal, so the point is over the modal, `elementFromPoint` no longer finds the card,
+    # and the last sample alone has no hover (the red of ticket 11.16 and DW-276). "No hover" is a problem only when no sample had one, "no preview" only when no sample
+    # had one. The sheet and the hidden cursor are judged on the last sample, as before.
+    param($Wake, [object[]]$Samples = @())
+    $problems = New-Object System.Collections.Generic.List[string]
+    $samples = @($Samples)
+    if (-not $Wake.wakeSeen) { $problems.Add('preview-control: BLOCKED (ticket 8.23): the trusted relative moves did not reach window with the sheet on, so the sheet swallows the mouse; the rule is not softened by the build') }
+    if ($samples.Count -eq 0) { $problems.Add('preview-control: no sample of the control loop (not measured)'); return $problems.ToArray() }
+    $last = $samples[-1]
+    if ($last.pointerSheetOn -eq $true) { $problems.Add('preview-control: the sheet with pointer-events none is still on after the trusted moves') }
+    if ($last.cursorHandleZero -eq $true) { $problems.Add('preview-control: the cursor is still hidden after the trusted moves') }
+    if (@($samples | Where-Object { $_.cardHovered -eq $true }).Count -eq 0) { $problems.Add('preview-control: the card under the cursor has no hover after the trusted moves') }
+    if (@($samples | Where-Object { $_.previewOpen -eq $true }).Count -eq 0) { $problems.Add('preview-control: the preview detector saw no preview over a card') }
+    return $problems.ToArray()
+}
+
+function Get-ReopenClipVerdict {
+    # Ticket 11.17 (DW-298), pure: `reopen-open-back` asks that the clip engages after the reopen "with the cursor inside the keyboard window". The window can stand
+    # elsewhere after the reopen (it follows the shell monitor, ticket 11.16), so the question is asked only when the cursor is inside the reopened rectangle; a cursor
+    # outside it is not a failure of the clip but a sub-step that was not measured: `notApplicable` names why (the check ends with code 2), `problem` is empty.
+    param([string]$Label, [bool]$CursorInside, [bool]$Engaged, [string]$ClipText = '')
+    if (-not $CursorInside) { return [pscustomobject]@{ problem = ''; notApplicable = "${Label}: reopen-open-back: the cursor stands outside the reopened keyboard window, so the clip is not expected to engage and the sub-step was not measured" } }
+    if (-not $Engaged) { return [pscustomobject]@{ problem = "${Label}: the clip did not engage after the reopen with the cursor inside the keyboard window (GetClipCursor is $ClipText)"; notApplicable = '' } }
+    return [pscustomobject]@{ problem = ''; notApplicable = '' }
+}
+
+function Test-InInsetBand {
+    # Ticket 11.17 (DW-298), pure: is the point in the strip that the corner inset leaves between the left edge of the window rectangle and the engaged clip,
+    # x in [Rect.Left, Clip.Left) over the height of the rectangle? A window with no measurable region has no strip (Clip.Left = Rect.Left): no point is in it.
+    # Step 4.0 measures "the clip does not engage in the band" only when the cursor really stood there.
+    param($Point, $Rect, $Clip)
+    return ($Point.X -ge $Rect.Left -and $Point.X -lt $Clip.Left -and $Point.Y -ge $Rect.Top -and $Point.Y -lt $Rect.Bottom)
 }
 
 $script:LandingAttempts = 3
@@ -1103,7 +1289,9 @@ try {
     if ($bareApplied -lt 8) { Problem "bare: the panel applied only $bareApplied actions of the walk" }
     Start-Sleep -Milliseconds 500
     if (((Get-Count -App $app -Msg 'textInsertDropped') + (Get-Count -App $app -Msg 'oskTextDropped')) -ne $bareDroppedBefore) { Problem 'bare: the keyboard without a field logged textInsertDropped or oskTextDropped' }
-    if ((Get-PageKeydown) -ne $bareKeydownBefore) { Problem 'bare: the page saw a keydown while the keyboard without a field took the keys' }
+    # Ticket 11.17 (DW-302): a keydown the page saw gets its breakdown, the step and the owner of each key and a `page-keys` record, so the next unstable one shows its cause.
+    $bareFacts = Get-PageFacts
+    if ([int]$bareFacts.keydown -ne $bareKeydownBefore) { Problem (Get-PageKeysProblem -Step 'bare' -Keydown ([int]$bareFacts.keydown - $bareKeydownBefore) -Facts $bareFacts -Last ([int]$bareFacts.keydown - $bareKeydownBefore) -Suffix ' while the keyboard without a field took the keys') }
     if ([string](Invoke-PageEvaluate -Expression 'location.pathname + location.search') -cne $bareAddress) { Problem 'bare: the address of the page changed while the keyboard without a field took the keys' }
     if ((Get-Foreground).hwnd -ne $bareFront.hwnd) { Problem "bare: the foreground changed to $((Get-Foreground).hwnd)" }
     if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $bareActivatedBefore) { Problem 'bare: the keyboard window reported an activation' }
@@ -1169,7 +1357,8 @@ try {
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "type-$i"; letters = $typedSoFar.Length; seen = $seen; ms = [math]::Round($at.Elapsed.TotalMilliseconds) })
         if (-not $seen) { Problem ("type-{0}: /search?q= does not hold the {1} letters within {2} s" -f $i, $typedSoFar.Length, $TypeSeconds) }
     }
-    if ((Get-PageKeydown) -ne $keydownBefore) { Problem 'type: the page saw a keydown while the keyboard took the keys' }
+    $typeFacts = Get-PageFacts
+    if ([int]$typeFacts.keydown -ne $keydownBefore) { Problem (Get-PageKeysProblem -Step 'type' -Keydown ([int]$typeFacts.keydown - $keydownBefore) -Facts $typeFacts -Last ([int]$typeFacts.keydown - $keydownBefore) -Suffix ' while the keyboard took the keys') }
     Assert-M2 -Step 'typed' -FrontBefore $frontBefore -PageBefore $pageBefore
     Save-Evidence -Stage 'osk-typed' -Window $window
 
@@ -1211,6 +1400,12 @@ try {
     [void](Assert-CursorStill -Stage 'cursor-engage' -Before $engageFirst -Extra @{ engaged = $engagement.engaged; insetOneToMax = $engagement.inset1 })
     if (-not $engagement.inset1) { Problem "cursor-engage: with the cursor in the middle of the window GetClipCursor is $($engagement.clip.Left),$($engagement.clip.Top),$($engagement.clip.Right),$($engagement.clip.Bottom), not the window drawn in by 1..$bandMaxInset px: the clip did not engage" }
     if ($engagement.inset1 -and $bandEngagement.engaged) { Problem 'cursor-band: the clip engaged with the cursor on the left edge of the window rectangle, in the strip the corner inset leaves out of the clip' }
+    # Ticket 11.17 (DW-298): the band was measured where the cursor really stood, not where the move was meant to put it (a clamped or taken move would be a false green).
+    if ($engagement.inset1) {
+        $bandInBand = Test-InInsetBand -Point $bandFirst -Rect $rect -Clip $engagement.clip
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-band-position'; at = @($bandFirst.X, $bandFirst.Y); inBand = $bandInBand; window = @($rect.Left, $rect.Top, $rect.Right, $rect.Bottom); clip = @($engagement.clip.Left, $engagement.clip.Top, $engagement.clip.Right, $engagement.clip.Bottom) })
+        if (-not $bandInBand) { Problem "cursor-band: the cursor stood at $($bandFirst.X),$($bandFirst.Y), not in the inset band of the window ($($rect.Left) to $($engagement.clip.Left) px across, $($rect.Top) to $($rect.Bottom) down), so the band was not measured" }
+    }
 
     # 4.1 The clip is the rectangle of the window drawn in by one corner inset on all four sides (the cursor entered the window in 4.0, so the clip engaged). Ticket 8.22
     # (AD-8, "Narozniki", DW-288): the rectangle reaches the corners that the rounded region leaves out, where the cursor is
@@ -1373,22 +1568,12 @@ try {
         $closed = (Get-Count -App $app -Msg 'oskClosed') - $closedBefore
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-corner-$($corner.name)"; at = @($cursorCorner.at.X, $cursorCorner.at.Y); reached = $cursorCorner.reached; onKeyboard = $onKeyboard; pageMoves = $pageMoves; pageClicks = $pageClicks; focusLost = $focusLost; closed = $closed; open = $cornerState.open; fieldStillFocused = $pageState.activeIsField; pointerEntries = ((Get-Count -App $app -Msg 'oskPointerApplied') - $pointerBefore) })
         Note ("click in the {0} corner at {1},{2}: on the keyboard {3}, page moves {4}, page events {5}, field ended {6}, keyboard closed {7}, open {8}" -f $corner.name, $cursorCorner.at.X, $cursorCorner.at.Y, $onKeyboard, $pageMoves, $pageClicks, $focusLost, $closed, $cornerState.open)
-        if (-not $onKeyboard) { Problem "cursor: pushed $($corner.name) the cursor at $($cursorCorner.at.X),$($cursorCorner.at.Y) is not over the keyboard window (the page underneath would get the move)" }
-        if ($cornerMovesBase -lt 0 -or $pageMoves -lt 0) { Problem "cursor: the mousemove recorder was not in the page for the $($corner.name) corner" }
-        elseif ($pageMoves -gt 0) { Problem "cursor: the page saw $pageMoves mousemove while the cursor was pushed into the corners of the clip (the $($corner.name) corner)" }
-        if ($clicksBefore -lt 0 -or $pageClicks -lt 0) { Problem "cursor: the click recorder was not in the page for the $($corner.name) corner" }
-        elseif ($pageClicks -gt 0) { Problem "cursor: a click in the $($corner.name) corner reached the page" }
-        if ($closed -gt 0 -or -not $cornerState.open) {
-            Problem "cursor: a click in the $($corner.name) corner closed the keyboard"
-            $cornersSkipped = $true
-            continue
-        }
-        if ($focusLost -gt 0) { Problem "cursor: a click in the $($corner.name) corner ended the field" }
-        if ($pageState.activeIsField -ne $true) { Problem "cursor: a click in the $($corner.name) corner blurred the field" }
-        if (-not (Test-QueryIs -Expected $Marker)) { Problem "cursor: a click in the $($corner.name) corner changed the field" }
         # A swallowed click reaches no window, so the keyboard applies nothing for it either (a corner inside the region again would hit the panel).
         $cornerApplied = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore | Where-Object { $_.data.typed -eq $true -or $_.data.deleted -eq $true -or $_.data.close -eq $true })
-        if ($cornerApplied.Count -gt 0) { Problem "cursor: a click in the $($corner.name) corner was applied by the keyboard" }
+        # Ticket 11.17 (DW-275): the decision is Get-CornerClickProblems, a pure function with a red fixture of its own (a click that reached the page).
+        $cornerVerdict = Get-CornerClickProblems -Record ([pscustomobject]@{ name = $corner.name; atX = $cursorCorner.at.X; atY = $cursorCorner.at.Y; onKeyboard = $onKeyboard; movesBase = $cornerMovesBase; pageMoves = $pageMoves; clicksBefore = $clicksBefore; pageClicks = $pageClicks; closed = $closed; open = $cornerState.open; focusLost = $focusLost; fieldFocused = $pageState.activeIsField; fieldIsMarker = (Test-QueryIs -Expected $Marker); applied = $cornerApplied.Count })
+        foreach ($cornerProblem in $cornerVerdict.problems) { Problem $cornerProblem }
+        if ($cornerVerdict.keyboardClosed) { $cornersSkipped = $true }
     }
     if (-not $cornersSkipped) {
         # A close that comes later than the 600 ms of the last corner is still a corner's doing.
@@ -1440,9 +1625,7 @@ try {
     $doneOpen = (Get-OskState).open
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-hold-done'; oskClosed = $doneClosed; open = $doneOpen; entries = $doneEntries.Count; closeRequested = @($doneEntries | Where-Object { $_.data.close -eq $true }).Count; fieldLength = (Get-QueryLength) })
     Note "Gotowe held: oskClosed $doneClosed, open $doneOpen"
-    if ($doneClosed -gt 0 -or -not $doneOpen) { Problem 'cursor-hold-done: "Gotowe" held past the threshold closed the keyboard' }
-    if (@($doneEntries | Where-Object { $_.data.close -eq $true -or $_.data.typed -eq $true -or $_.data.deleted -eq $true }).Count -gt 0) { Problem 'cursor-hold-done: the hold on "Gotowe" closed, typed or deleted' }
-    if (-not (Test-QueryIs -Expected $Marker)) { Problem 'cursor-hold-done: the field changed' }
+    foreach ($doneProblem in (Get-DoneHoldProblems -Label 'cursor-hold-done' -Closed $doneClosed -Open $doneOpen -Entries $doneEntries -FieldIsMarker (Test-QueryIs -Expected $Marker))) { Problem $doneProblem }
 
     # 4.7c The button held on "Usun": the click of `p` adds 4 characters, then the hold deletes one on the threshold and one every interval until the release.
     Move-CursorTo -X $pAt.x -Y $pAt.y
@@ -1473,6 +1656,69 @@ try {
     for ($i = 0; $i -lt 8 -and (Get-QueryLength) -gt $Marker.Length; $i++) { Invoke-MouseClick; Start-Sleep -Milliseconds 300 }
     Assert-Field -Expected $Marker -Step 'cursor-hold-delete-restore'
 
+    # 4.7e The cursor leaves the window in the middle of the series on "Usun" (ticket 11.17, DW-280; ticket 8.16 ends the series at `Leave`): the button is held on
+    # "Usun", and while it is held the clip is lifted and the cursor goes just above the window (the pattern of 4.5; with the clip the way out is only through the
+    # rounded corners). The series stops there: at most one more deletion (a term already due), none after the release outside the window, and the page sees no
+    # click. The cursor then comes back, which engages the clip again. The field is padded first, so the series has characters to delete.
+    Move-CursorTo -X $pAt.x -Y $pAt.y
+    Start-Sleep -Milliseconds 250
+    for ($i = 0; $i -lt 4; $i++) { Invoke-MouseClick; Start-Sleep -Milliseconds 200 }
+    $padded = $Marker + 'pppp'
+    Assert-Field -Expected $padded -Step 'cursor-series-exit-pad'
+    Move-CursorTo -X $usunAt.x -Y $usunAt.y
+    Start-Sleep -Milliseconds 250
+    $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
+    $lengthBefore = Get-QueryLength -EmptyAsZero
+    $seriesClicksBefore = Get-ClickCount
+    $seriesMark = @{ atExit = 0; afterExit = 0 }
+    $countDeletes = { @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore | Where-Object { $_.data.deleted -eq $true }).Count }
+    Invoke-MouseHold -HoldMs ($LongPressMs + [int](1.5 * $RepeatIntervalMs)) -WhileHeld {
+        $seriesMark.atExit = & $countDeletes
+        Invoke-PerMonitor { [void]$native::ClipCursor([IntPtr]::Zero); [void]$native::SetCursorPos($aboveAt.x, $aboveAt.y) }
+        Start-Sleep -Milliseconds (4 * $RepeatIntervalMs + 100)
+        $seriesMark.afterExit = & $countDeletes
+    }
+    Start-Sleep -Milliseconds 800
+    $seriesLater = & $countDeletes
+    $seriesDropped = $lengthBefore - (Get-QueryLength -EmptyAsZero)
+    $seriesClicks = (Get-ClickCount) - $seriesClicksBefore
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-series-exit'; deletesAtExit = $seriesMark.atExit; deletesAfterExit = $seriesMark.afterExit; deletesLater = $seriesLater; dropped = $seriesDropped; pageClicks = $seriesClicks; lengthBefore = $lengthBefore })
+    Note "series on Usun with the cursor leaving the window: $($seriesMark.atExit) deletions at the exit, $($seriesMark.afterExit) after it, $seriesLater after the release, the field lost $seriesDropped characters, page clicks $seriesClicks"
+    if ($seriesClicksBefore -lt 0 -or $seriesClicks -lt 0) { Problem 'cursor-series-exit: the click recorder was not in the page, so the release outside the window was not judged' }
+    foreach ($seriesProblem in (Get-SeriesExitProblems -AtExit $seriesMark.atExit -AfterExit $seriesMark.afterExit -Later $seriesLater -Dropped $seriesDropped -PageClicks $seriesClicks)) { Problem $seriesProblem }
+    if (-not (Get-OskState).open) { Problem 'cursor-series-exit: the keyboard closed' }
+    Move-CursorTo -X ($rect.Left + [int]($panel.width * 0.5)) -Y ($rect.Top + [int]($panel.height * 0.5))
+    Start-Sleep -Milliseconds 500
+    $seriesClip = Get-SystemClip
+    $seriesClipBack = ($seriesClip.Left -eq $clipRect.Left -and $seriesClip.Top -eq $clipRect.Top -and $seriesClip.Right -eq $clipRect.Right -and $seriesClip.Bottom -eq $clipRect.Bottom)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-series-exit-reengage'; clipRestored = $seriesClipBack })
+    if (-not $seriesClipBack) { Problem 'cursor-series-exit: the clip did not engage again when the cursor came back into the window' }
+
+    # 4.7f The button held on "Usun" for less than the threshold and longer than one repeat interval is a click: one deletion and no `hold` entry (ticket 11.17,
+    # DW-280): swapped thresholds would make it a hold. Two more `p` first: the series of 4.7e may have deleted every padded character down to the marker, and
+    # the click must find a character that is not the marker (what is left of the text is the marker and `p` only, so the restore below ends on the marker).
+    Move-CursorTo -X $pAt.x -Y $pAt.y
+    Start-Sleep -Milliseconds 250
+    for ($i = 0; $i -lt 2; $i++) { Invoke-MouseClick; Start-Sleep -Milliseconds 200 }
+    Move-CursorTo -X $usunAt.x -Y $usunAt.y
+    Start-Sleep -Milliseconds 250
+    $pointerBefore = Get-Count -App $app -Msg 'oskPointerApplied'
+    $lengthBefore = Get-QueryLength -EmptyAsZero
+    $shortHoldMs = [int](($RepeatIntervalMs + $LongPressMs) / 2)
+    Note "mouse held on Usun for $shortHoldMs ms, below the threshold of $LongPressMs ms"
+    Invoke-MouseHold -HoldMs $shortHoldMs
+    Start-Sleep -Milliseconds 800
+    $shortEntries = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskPointerApplied' | Select-Object -Skip $pointerBefore)
+    $shortDeletes = @($shortEntries | Where-Object { $_.data.deleted -eq $true }).Count
+    $shortHolds = @($shortEntries | Where-Object { [string]$_.data.event -ceq 'hold' }).Count
+    $shortDropped = $lengthBefore - (Get-QueryLength -EmptyAsZero)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cursor-hold-short'; holdMs = $shortHoldMs; entries = $shortEntries.Count; deletes = $shortDeletes; holds = $shortHolds; dropped = $shortDropped })
+    Note "mouse held on Usun below the threshold: $shortDeletes deletions, $shortHolds hold entries, the field lost $shortDropped characters"
+    foreach ($shortProblem in (Get-ShortHoldProblems -Deletes $shortDeletes -Holds $shortHolds -Dropped $shortDropped)) { Problem $shortProblem }
+    # Back to the marker with clicks on "Usun".
+    for ($i = 0; $i -lt 8 -and (Get-QueryLength) -gt $Marker.Length; $i++) { Invoke-MouseClick; Start-Sleep -Milliseconds 300 }
+    Assert-Field -Expected $Marker -Step 'cursor-hold-short-restore'
+
     [void]$native::SetCursorPos($windowRect.Left + 2, $windowRect.Top + 2)
     Start-Sleep -Milliseconds 500
     if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBefore) { Problem 'M4: the keyboard window reported an activation after the pointer moves and clicks' }
@@ -1482,6 +1728,24 @@ try {
     Assert-M2 -Step 'pointer' -FrontBefore $frontBefore -PageBefore $pageBefore
     if (-not (Get-OskState).open) { Problem 'M4: the keyboard closed under the pointer' }
     Save-Evidence -Stage 'osk-cursor' -Window $window
+
+    # 4.7d OK held past the threshold on "Gotowe" (ticket 11.17, DW-280; AC 3 of ticket 8.16 says the mouse or OK): the same as the mouse in 4.7b, with the keys of the
+    # D-pad. It comes after the M4 checks above because its keys are keyboard Actions, which those checks count. From a known place (up to the first row, left to q)
+    # the layout leads to "Gotowe": down x3 is "123" (as in 4b), right x2 is "Spacja" and "Gotowe". The long OK does nothing on it (the release gives no OK press),
+    # leaves its one `oskActionApplied` entry with no text, no deletion and no close, and the keyboard stays open.
+    [void](Invoke-OskWalk -Keys (@('up') * 3 + @('left') * 10 + @('down') * 3 + @('right') * 2) -Step 'ok-hold-done-walk')
+    $okDoneClosedBefore = Get-Count -App $app -Msg 'oskClosed'
+    $okDoneActionsBefore = Get-Count -App $app -Msg 'oskActionApplied'
+    Note "injected ok held on Gotowe for $($LongPressMs + 300) ms"
+    Send-Key -Vk $vks['ok'] -HoldMs ($LongPressMs + 300)
+    Start-Sleep -Milliseconds 800
+    $okDoneEntries = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskActionApplied' | Select-Object -Skip $okDoneActionsBefore)
+    $okDoneClosed = (Get-Count -App $app -Msg 'oskClosed') - $okDoneClosedBefore
+    $okDoneOpen = (Get-OskState).open
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'ok-hold-done'; oskClosed = $okDoneClosed; open = $okDoneOpen; entries = $okDoneEntries.Count; closeRequested = @($okDoneEntries | Where-Object { $null -ne $_.data.close }).Count; fieldLength = (Get-QueryLength) })
+    Note "OK held on Gotowe: oskClosed $okDoneClosed, open $okDoneOpen, $($okDoneEntries.Count) entries"
+    foreach ($okDoneProblem in (Get-DoneHoldProblems -Label 'ok-hold-done' -Closed $okDoneClosed -Open $okDoneOpen -Entries $okDoneEntries -FieldIsMarker (Test-QueryIs -Expected $Marker))) { Problem $okDoneProblem }
+    if ($okDoneEntries.Count -lt 1) { Problem 'ok-hold-done: the long OK left no oskActionApplied entry, so it was not measured on a key of the panel' }
 
     # 4b. The word: a digit through "123", "Usun", "Spacja", a Polish letter with long OK.
     Enter-Step -Id '4b' -Title 'a digit, a space and a Polish letter (123, Usun, Spacja, long OK)'
@@ -2108,7 +2372,12 @@ try {
         else { foreach ($key in $closing.keys) { [void](Press-OskKey -Key $key -Step $label) } }
         # The shell check after a Back waits until the cursor is measured, so the 2.5 s below still count from the close.
         Wait-OskClosed -ClosedBefore $closedBefore -DeliveredBefore $deliveredBefore -Reason $closing.reason -Step $label -DeferShellCheck
-        Start-Sleep -Milliseconds 1000
+        # Ticket 11.17 (DW-276): from the close to 3 s after it the point under the cursor is sampled every 100 ms (Measure-AfterCloseSamples), not read once at 2.5 s.
+        $afterWatch = [System.Diagnostics.Stopwatch]::StartNew()
+        $afterSamples = New-Object System.Collections.Generic.List[object]
+        # One continuous window to 3 s: the checks and the screenshot below come after it, so nothing between the close and the last sample goes unsampled.
+        if ($null -ne $calibration) { Measure-AfterCloseSamples -Label "cursor-after-$($closing.name)" -Calibration $calibration -Watch $afterWatch -Samples $afterSamples -UntilMs 3000 }
+        else { Start-Sleep -Milliseconds 3000 }
         $state = Get-State
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$label-closed"; state = $state })
         Assert-Ring -State $state -Step "$label-ring"
@@ -2116,9 +2385,9 @@ try {
         if ($state.activeIsField -eq $true) { Problem "${label}: the field still has focus" }
         Save-Evidence -Stage "$label-ring-results" -Window $window
 
-        # The cursor, 2.5 s after the close, stands where it was (drift 0 against `cursor-before-<name>`), hidden (`cursorHandleZero`), and the page holds the hover
-        # off (`pointerSheetOn`): a card under it has no `:hover` (`cardHovered` false) and no preview is open. Where it stands (`inKeyboard`, `inCard`) is only recorded.
-        Start-Sleep -Milliseconds 1500
+        # The cursor, 3 s after the close, stands where it was (drift 0 against `cursor-before-<name>`), hidden (`cursorHandleZero`), and the page holds the hover
+        # off (`pointerSheetOn`): a card under it has no `:hover` (`cardHovered` false) and no preview is open, in none of the samples since the close (Get-AfterCloseSampleProblems).
+        # Where it stands (`inKeyboard`, `inCard`) is only recorded.
         $afterAt = Get-CursorPhysical
         $flags = Get-CursorFlags
         $inKeyboard = Test-InRect -Point $afterAt -Rect $oskRect
@@ -2126,13 +2395,12 @@ try {
         $previewOpen = $null
         $cardHovered = $null
         $pointerSheetOn = $null
-        if ($null -ne $calibration) {
-            $afterCss = ConvertTo-CssPoint -Calibration $calibration -X $afterAt.X -Y $afterAt.Y
-            $facts = Get-CssPointFacts -X $afterCss.x -Y $afterCss.y
-            $inCard = $facts.inCard
-            $previewOpen = $facts.previewOpen
-            $cardHovered = $facts.cardHovered
-            $pointerSheetOn = $facts.pointerSheetOn
+        if ($null -ne $calibration -and $afterSamples.Count -gt 0) {
+            $lastAfter = $afterSamples[$afterSamples.Count - 1]
+            $inCard = $lastAfter.inCard
+            $previewOpen = $lastAfter.previewOpen
+            $cardHovered = $lastAfter.cardHovered
+            $pointerSheetOn = $lastAfter.pointerSheetOn
         }
         $afterDrift = Get-CursorDrift -From $beforeAt -To $afterAt
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "cursor-after-$($closing.name)"; x = $afterAt.X; y = $afterAt.Y; drift = $afterDrift; inKeyboard = $inKeyboard; inCard = $inCard; cardHovered = $cardHovered; pointerSheetOn = $pointerSheetOn; previewOpen = $previewOpen; cursorFlags = $flags.flags; cursorHandleZero = $flags.handleZero; cursorInfoOk = $flags.ok })
@@ -2141,9 +2409,7 @@ try {
         if ($afterDrift -gt 0) { Problem "${label}: the cursor moved $afterDrift px from the close of the keyboard ($($beforeAt.X),$($beforeAt.Y) to $($afterAt.X),$($afterAt.Y)); the product must leave it where it is" }
         if ($null -eq $calibration) { Problem "${label}: the cursor could not be placed on the page (no calibration), so inCard, cardHovered and previewOpen were not measured" }
         else {
-            if ($previewOpen -eq $true) { Problem "${label}: a hover preview opened under the closed keyboard" }
-            if ($cardHovered -eq $true) { Problem "${label}: the card under the cursor has the hover after the close" }
-            if ($pointerSheetOn -ne $true) { Problem "${label}: the page does not hold the sheet with pointer-events none after the close" }
+            foreach ($afterProblem in (Get-AfterCloseSampleProblems -Label $label -Samples $afterSamples.ToArray())) { Problem $afterProblem }
         }
         if (-not $flags.ok) { Problem "${label}: GetCursorInfo failed, so the hidden cursor was not measured" }
         elseif (-not $flags.handleZero) { Problem "${label}: the cursor is shown after the close (GetCursorInfo hCursor is not 0)" }
@@ -2211,8 +2477,12 @@ try {
                 $reopenHovered = $reopenFacts.cardHovered
                 $reopenSheetOn = $reopenFacts.pointerSheetOn
             }
-            [void](Assert-CursorStill -Stage 'reopen-open-back' -Before $reopenFrom -After $reopenAfterAt -Extra @{ engaged = $reopenEngagement.engaged; insetOneToMax = $reopenEngagement.inset1; previewOpen = $reopenPreview; cardHovered = $reopenHovered; pointerSheetOn = $reopenSheetOn })
-            if (-not $reopenEngagement.engaged) { Problem "${label}: the clip did not engage after the reopen with the cursor inside the keyboard window (GetClipCursor is $($reopenEngagement.clip.Left),$($reopenEngagement.clip.Top),$($reopenEngagement.clip.Right),$($reopenEngagement.clip.Bottom))" }
+            # Ticket 11.17 (DW-298): the clip is asked about only when the cursor really stands inside the reopened window; the window can stand elsewhere than at the first open.
+            $reopenInsideWindow = Test-InRect -Point $reopenFrom -Rect $reopenPanel.rect
+            [void](Assert-CursorStill -Stage 'reopen-open-back' -Before $reopenFrom -After $reopenAfterAt -Extra @{ engaged = $reopenEngagement.engaged; insetOneToMax = $reopenEngagement.inset1; previewOpen = $reopenPreview; cardHovered = $reopenHovered; pointerSheetOn = $reopenSheetOn; cursorInsideWindow = $reopenInsideWindow; window = @($reopenPanel.rect.Left, $reopenPanel.rect.Top, $reopenPanel.rect.Right, $reopenPanel.rect.Bottom) })
+            $reopenVerdict = Get-ReopenClipVerdict -Label $label -CursorInside $reopenInsideWindow -Engaged $reopenEngagement.engaged -ClipText "$($reopenEngagement.clip.Left),$($reopenEngagement.clip.Top),$($reopenEngagement.clip.Right),$($reopenEngagement.clip.Bottom)"
+            if ($reopenVerdict.problem.Length -gt 0) { Problem $reopenVerdict.problem }
+            if ($reopenVerdict.notApplicable.Length -gt 0) { $stepsNotApplicable.Add($reopenVerdict.notApplicable) }
             if ($reopenPreview -eq $true) { Problem "${label}: a hover preview opened with the keyboard open over a card" }
             if ($reopenHovered -eq $true) { Problem "${label}: the card under the cursor has the hover with the keyboard open" }
             if ($null -ne $calibration -and $null -ne $cursorTarget -and $reopenSheetOn -ne $true) { Problem "${label}: the page does not hold the sheet with pointer-events none with the keyboard open" }
@@ -2245,6 +2515,9 @@ try {
             $controlSign = 1
             $control = $null
             $controlFlags = $null
+            # Ticket 11.17 (DW-276): every step is a sample, and the hover and the preview are latched over all of them (Get-PreviewControlProblems); the loop ends when both
+            # were seen or after 4 s. The preview's modal covers the card, so the last sample alone has no hover.
+            $controlSamples = New-Object System.Collections.Generic.List[object]
             do {
                 Start-Sleep -Milliseconds 700
                 # A step of 4 px (2 CSS px at a device ratio of 2): a 1 px step is below the resolution of the page's mouse events (evidence of E2E attempt 1, dev #2), so the
@@ -2256,15 +2529,14 @@ try {
                 $controlCss = ConvertTo-CssPoint -Calibration $calibration -X $controlAt.X -Y $controlAt.Y
                 $control = Get-CssPointFacts -X $controlCss.x -Y $controlCss.y
                 $controlFlags = Get-CursorFlags
+                $controlSamples.Add([pscustomobject]@{ seconds = [math]::Round($controlWatch.Elapsed.TotalSeconds, 2); pointerSheetOn = $control.pointerSheetOn; cardHovered = $control.cardHovered; previewOpen = $control.previewOpen; cursorHandleZero = $controlFlags.handleZero })
                 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'preview-control-step'; seconds = [math]::Round($controlWatch.Elapsed.TotalSeconds, 2); x = $controlAt.X; y = $controlAt.Y; pointerSheetOn = $control.pointerSheetOn; cardHovered = $control.cardHovered; previewOpen = $control.previewOpen; cursorHandleZero = $controlFlags.handleZero; hit = $control.hit })
-            } until (($control.previewOpen -eq $true -and $control.cardHovered -eq $true) -or $controlWatch.Elapsed.TotalSeconds -ge 4)
-            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'preview-control'; x = $controlAt.X; y = $controlAt.Y; wakeSeen = $wakeSeen; inCard = $control.inCard; hovered = $control.cardHovered; pointerSheetOn = $control.pointerSheetOn; cursorHandleZero = $controlFlags.handleZero; previewOpen = $control.previewOpen; seconds = [math]::Round($controlWatch.Elapsed.TotalSeconds, 1); trace = (Invoke-PageEvaluate -Expression 'JSON.stringify(console.info.msTrace||[])') })
+            } until ((@($controlSamples | Where-Object { $_.cardHovered -eq $true }).Count -gt 0 -and @($controlSamples | Where-Object { $_.previewOpen -eq $true }).Count -gt 0) -or $controlWatch.Elapsed.TotalSeconds -ge 4)
+            $hoverSeen = @($controlSamples | Where-Object { $_.cardHovered -eq $true }).Count -gt 0
+            $previewSeen = @($controlSamples | Where-Object { $_.previewOpen -eq $true }).Count -gt 0
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'preview-control'; x = $controlAt.X; y = $controlAt.Y; wakeSeen = $wakeSeen; inCard = $control.inCard; hovered = $control.cardHovered; hoverSeen = $hoverSeen; previewSeen = $previewSeen; samples = $controlSamples.Count; pointerSheetOn = $control.pointerSheetOn; cursorHandleZero = $controlFlags.handleZero; previewOpen = $control.previewOpen; seconds = [math]::Round($controlWatch.Elapsed.TotalSeconds, 1); trace = (Invoke-PageEvaluate -Expression 'JSON.stringify(console.info.msTrace||[])') })
             Save-Evidence -Stage 'results-preview-control' -Window $window
-            if (-not $wakeSeen) { Problem 'preview-control: BLOCKED (ticket 8.23): the trusted relative moves did not reach window with the sheet on, so the sheet swallows the mouse; the rule is not softened by the build' }
-            if ($control.pointerSheetOn -eq $true) { Problem 'preview-control: the sheet with pointer-events none is still on after the trusted moves' }
-            if ($controlFlags.handleZero -eq $true) { Problem 'preview-control: the cursor is still hidden after the trusted moves' }
-            if ($control.cardHovered -ne $true) { Problem 'preview-control: the card under the cursor has no hover after the trusted moves' }
-            if ($control.previewOpen -ne $true) { Problem 'preview-control: the preview detector saw no preview over a card' }
+            foreach ($controlProblem in (Get-PreviewControlProblems -Wake ([pscustomobject]@{ wakeSeen = $wakeSeen }) -Samples $controlSamples.ToArray())) { Problem $controlProblem }
             Move-CursorTo -X $parkX -Y $parkY
             Start-Sleep -Milliseconds 500
         }

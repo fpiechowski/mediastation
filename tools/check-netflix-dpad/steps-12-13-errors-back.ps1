@@ -192,7 +192,8 @@ Wait-PageScreen -App $app -Before $screensBefore -Name 'search' -Step 'back-sear
 Confirm-Recorder
 Start-Sleep -Milliseconds 1500
 # Ticket 8.4 (R1): a late autofocus of Netflix opens the keyboard by itself, and then Back would close the keyboard, not leave /search. The check closes it first.
-if (Get-OskOpen -App $app) { Close-OskByBack -App $app -Step 'back-search-keyboard' }
+# Ticket 11.17 (DW-238): Wait-OskSettled waits until the counters of the keyboard stand still, then closes a keyboard that is open (it also notes the late autofocus).
+[void](Wait-OskSettled -Step 'back-search-keyboard')
 $changesMark = Get-Count -App $app -Msg 'appStateChanged'
 $screensBefore = Get-Count -App $app -Msg 'pageScreen'
 $hellosBefore = Get-Count -App $app -Msg 'pageHello'
@@ -207,6 +208,8 @@ Open-Address -Path "/search?q=$ProbeLetter" -Step 'back-search-field'
 Wait-PageScreen -App $app -Before $screensBefore -Name 'search' -Step 'back-search-field'
 Confirm-Recorder
 Start-Sleep -Milliseconds 1500
+# Ticket 11.17 (DW-238): a late autofocus of this new document would take the arrows below, so the keyboard settles first.
+[void](Wait-OskSettled -Step 'back-search-field-arrows')
 $state = Press-Arrow -App $app -Key 'up'
 $guard = 0
 while ($state.inNav -ne $true -and $guard -lt 8) {
@@ -229,6 +232,8 @@ Assert-OneDelivered -App $app -Key 'ok' -Before $deliveredBefore -Step 'back-sea
 # Ticket 8.4: OK on the field opens the keyboard (a remote with the field focused is where the keyboard belongs), and its Back closes it before the page sees one.
 Wait-OskOpen -App $app -OpenedBefore $oskOpenedBefore -DeliveredBefore $oskDeliveredBefore -Step 'back-search-field-ok'
 Close-OskByBack -App $app -Step 'back-search-field-keyboard'
+# Ticket 11.17 (DW-238): a keyboard that opens again after the close would take the Back below.
+[void](Wait-OskSettled -Step 'back-search-field-back')
 $changesMark = Get-Count -App $app -Msg 'appStateChanged'
 $screensBefore = Get-Count -App $app -Msg 'pageScreen'
 $hellosBefore = Get-Count -App $app -Msg 'pageHello'
