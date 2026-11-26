@@ -259,3 +259,24 @@ Status: built (etap dev, `bmad-build-auto`, route `full`, review `thorough`). Ra
 - Nie uruchomiono (etap E2E, osobna sesja): `check-supervise.ps1 -Netflix` na żywo i `check-install.ps1`.
 
 **Ryzyka resztkowe.** (1) Bieg X nie był uruchomiony na żywo: jego fixture i oczekiwania pochodzą z kodu (kod wyjścia crashu -532462766, kolejność wpisów, brak własnego `stop` padniętego dziecka). Pierwszy E2E może pokazać różnice w ostrzeżeniach crashu (`$AllowedX2`) albo w hashach `config\`, `data\`, `profiles\` (jeśli aplikacja coś tam zapisuje w trakcie biegu). (2) Okno na wierzchu po rollbacku to pomiar, nie bramka. (3) DW-328 i DW-325 zostają otwarte (`owner: architecture`). (4) Czytanie listy odrzuconych przy propozycji to wpis 13.
+
+## E2E checks
+
+Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). HEAD `30c3fcb82e03cc1a00f76f3b6847f20eba317b46`. Czas: 2026-11-26, 04:58-05:04 (czas lokalny maszyny). Sesja E2E była jedyną na żywej maszynie.
+
+Stan przed biegiem: brak procesu `MediaStation`, brak zadań `MediaStation*`, brak `%LOCALAPPDATA%\Programs\MediaStation`, brak `rejected-versions.json` w `%LOCALAPPDATA%\MediaStation`.
+
+| # | Scenariusz | Komenda / działanie | Wynik | Dowód |
+|---|-----------|---------------------|-------|-------|
+| 1 | `check-supervise.ps1 -Netflix` na żywo: kroki 0-16, w tym krok 15 (bieg X) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -Netflix` | pass (exit 0, `VERDICT PASS`) | Log: `%TEMP%\e2e-1112-supervise.log`; dowody: `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-20261126045839\steps.jsonl` |
+| 2 | Krok 15 bieg X: N+2 zepsuta przez `MEDIASTATION_DEBUG_CRASH=dispatcher:0.05@0.0.2-check.20261126045839`, 3 porażki, rollback, sprzątanie | w ramach 1: `--apply-version` N+2 exit 0; S2 pid 12964, S3 pid 13176 | pass | `steps.jsonl`: `15 run X ... "status":"pass","problems":[]`; S3 pokazał ekran główny (log kontroli 05:02:35-05:02:39) |
+| 3 | `rejected-versions.json` w `<tmp>\data` zawiera N+2 | odczyt pliku z folderu dowodów | pass | `{"schemaVersion":1,"versions":[{"version":"0.0.2-check.20261126045839","rejectedAt":"2026-11-26T05:02:35.005Z","reason":"notReady","failedStarts":3}]}` |
+| 4 | Kroki 13 (H) i 14 (H2) dalej pass; `superviseCleanup` w H bez usunięć | w ramach 1 | pass | `13 run H ... pass`, `14 run H2 (netflix after a handoff): pass`; krok 16 cleanup: pass |
+| 5 | Okno na wierzchu po rollbacku (pomiar, nie bramka) | w ramach 1 | pass (pomiar) | `MEASURED rollback: the window on top belongs to the child` |
+| 6 | Po biegu: brak zadań `MediaStation-Check-*`, brak procesów MediaStation, brak `rejected-versions.json` w data root użytkownika, brak `Programs\MediaStation`, pliki użytkownika poza `logs\` bez zmian (hash przed/po) | `Get-ScheduledTask`, `Get-Process`, `Test-Path`, `Get-FileHash` | pass | 0 zadań, 0 procesów, oba `Test-Path` False, 0 różnic w hashach |
+| 7 | `check-install.ps1` na żywo (regresja startu pod supervisorem) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1` | pass (exit 0, `VERDICT PASS`) | Log: `%TEMP%\e2e-1112-install.log`; dowody: `%LOCALAPPDATA%\MediaStation\logs\install-evidence-20261126050306` |
+| 8 | Gałęzie bez żywego przebiegu (limit czasu gotowości z killem, powody `superviseRollbackFailed`, `superviseRejectWriteFailed`, `rejectedVersionsUnreadable`, `skipped`, junction, `superviseCleanupFailed`, rollback po restarcie Windows, kody zamierzonego końca w próbie) | nie uruchamiane na żywo | not-applicable | Plan (`## Verification`, E2E): pokrywają je testy jednostkowe; rollback na prawdziwej instalacji i prawdziwy Moonlight idą do zbiorczego odbioru na UM760 |
+
+Netflix: kroki 12 i 14 przeszły na koncie bez ekranu `limit`. Nie zrobiono nic ponad to, co robią istniejące kroki.
+
+E2E verdict: pass
