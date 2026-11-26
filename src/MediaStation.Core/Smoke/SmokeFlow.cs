@@ -641,13 +641,13 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
             return "playbackTimeout";
         }
 
-        // Te same dane co bramka `quality`: wysokość i szerokość z ostatniego `media`, system kluczy ostatni niepusty.
+        // The same data as the `quality` gate: the height and width of the last `media` fact, the last non-empty key system.
         return ResolutionEnough() ? "keySystemUnknown" : "resolutionTooLow";
     }
 
     /// <summary>
-    /// Bramka obrazu kroku <c>quality</c> (DW-121): ostatni <c>media</c> ma wysokość ≥ <see cref="MinHeight"/> albo szerokość ≥ <see cref="MinWidth"/>.
-    /// Brak szerokości (stary PageRuntime) zostawia samą wysokość.
+    /// The picture gate of the <c>quality</c> step (DW-121): the last <c>media</c> fact has a height ≥ <see cref="MinHeight"/> or a width ≥ <see cref="MinWidth"/>.
+    /// Without a width (an old PageRuntime) only the height rule applies.
     /// </summary>
     private bool ResolutionEnough() => _media is { } media && (media.Height >= MinHeight || media.Width >= MinWidth);
 

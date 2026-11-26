@@ -461,6 +461,19 @@ public partial class BrowserHostTests
     }
 
     [Fact]
+    public async Task Unknown_expected_version_is_posted_with_the_actual_one_and_no_mismatch()
+    {
+        // AD-13: a version that could not be read before the start proves no difference, so the flag stays down and smoke goes on.
+        using var h = new Harness();
+        h.ExeVersion = null;
+
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+
+        Assert.Equal(new BrowserVersionConfirmed(AppId, null, CurrentVersion, Mismatch: false), Assert.Single(h.PostedAll.OfType<BrowserVersionConfirmed>()));
+    }
+
+    [Fact]
     public async Task Unparsable_product_is_posted_with_a_null_actual_and_no_mismatch()
     {
         using var h = new Harness();

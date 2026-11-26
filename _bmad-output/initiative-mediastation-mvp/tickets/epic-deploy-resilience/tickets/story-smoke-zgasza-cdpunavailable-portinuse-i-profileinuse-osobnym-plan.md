@@ -194,6 +194,29 @@ Zbudowane 2026-11-25 (Dev 11.8, ran on UM760: `MEDIASTATION`, `F7BSI`, `EliteMin
 etflix` użytkownika, mapowanie w `SmokeFlow`, wersja przez Event hosta, brak testu pełnego mismatchu przez prawdziwego hosta (pokrycie testami hosta i `SmokeMode`).
   - Verification gap: soczewka zgłosiła "No verification gaps found" — brak wiersza.
 
+### 2026-11-26 — Review pass (próba 3 etapu dev, przebieg follow-up, diff od `93221f0`: cały branch, 275 kB)
+- verdicts: 19 findings — high 0, medium 0, low 15, false 4, maybe-false 0 (12 wierszy `carried`)
+- findings:
+  - `[low]` `[reject]` `carried` Blind 1: zła `videoWidth` gubi fakt `media` — wiersz Blind 3 z pierwszego przeglądu, ta sama odmowa.
+  - `[low]` `[patch]` Blind 2: nowe komentarze po polsku wbrew polityce języka, a wpis triage mówi, że nowe składowe są przetłumaczone — prawda dla `ResolutionEnough` (doc) i komentarza przy bramce `quality` w `SmokeFlow.cs`; przetłumaczone na angielski. Pozostałe wskazane linie to zdania dopisane do istniejących polskich akapitów albo komentarzy (`ExitCode.cs`, klasa `SmokeFlow`, `PageMessages.cs`, `media.ts`, `BrowserHostTests.Support.cs`, `OrchestratorPlaybackTests`), które AGENTS.md zostawia w spokoju, gdy zmiana jest mała.
+  - `[low]` `[reject]` Blind 3: DW-121, DW-162 i DW-208 zamknięte bez dowodu na żywo — "Done when" i `Verify` ticketu żądają testów jednostkowych i samotestu; wpisy DW zapisują otwarcie, co zmierzy zbiorczy odbiór na UM760 (tytuł 2.39:1, wolny modal), więc nic nie jest ukryte; ponowne otwarcie wpisów to decyzja o zakresie, nie poprawka.
+  - `[low]` `[reject]` `carried` Blind 4: `errorCode` raportu może nie zgadzać się z kodem wyjścia — wiersz Blind 2 z przeglądu próby 2.
+  - `[low]` `[reject]` `carried` Blind 5: `none` zdejmuje limit OK, a `card` wydłuża czas do `navigationTimeout` — wiersze Blind 5 (pierwszy przegląd) i Edge 2 (próba 2).
+  - `[false]` `[reject]` `carried` Blind 6: bramka `quality` bez progu wysokości przy `Width >= 1920` — wiersz Blind 4 z próby 2; część o mieszaniu klatek: `MaxHeight` i `MaxWidth` w raporcie to informacja dla czytelnika (maksima), a bramka ma regułę ostatniej klatki, tak jak przed ticketem.
+  - `[low]` `[reject]` Blind 7: `_okVisits` nie jest czyszczony, a wpis triage twierdzi, że odpowiedzi na innych ekranach go usuwają — twierdzenie jest nieprecyzyjne (`OnActionAnswered` wraca przed `Remove`, gdy ekran to nie `browse`), ale skutek jest zerowy: wpis powstaje tylko przy wysłanym OK (`SmokeFlow.cs:588`), liczba OK jest ograniczona budżetem ekranu i czasem przebiegu (do 6 min), a słownik żyje jeden przebieg `--smoke`; nie ma wskazanej szkody.
+  - `[false]` `[reject]` `carried` Blind 8: nieznana wersja przechodzi smoke bez sygnału — wiersz Intent 3 z pierwszego przeglądu (AD-13: nieznana wersja nie dowodzi różnicy; kontrola żywa wymaga obu wersji).
+  - `[low]` `[reject]` `carried` Blind 9: kopia ciasteczek zostaje w `%TEMP%` po twardym zabiciu — wiersz Blind 8 z pierwszego przeglądu.
+  - `[low]` `[defer]` `carried` Blind 10: `-SelfTest` poza `merge_checks` i słabe przypięcie reguł configu — pierwsza część to wiersz Blind 9 z pierwszego przeglądu (już w `deferred`), druga to wiersze Blind 8 i 9 z próby 2 (zakres portu ma test, reszta reguł ma kopię w `-SelfTest`).
+  - `[false]` `[reject]` Blind 11: poprawka DW-324 (`TimerIdAfter<SendPagePause>`) może zostawić wyścig, gdy opuszczenie przy adopcji też wyśle `SendPagePause` — `BeginLeave` przy adopcji dostaje `sendPause: false` (`Orchestrator.Leave.cs`, komentarz DW-189), a zrzut komend z diagnostyki we wszystkich porażkach miał jedno `SendPagePause`, po `LaunchApp` i przed `pause:3`; `SendPagePause` pojawia się tylko od `Home` w tym teście. Zmiana testu jest w zakresie briefu próby 3 (merge check).
+  - `[low]` `[reject]` Blind 12: wpis metryk budowy 11.8 kończy się na E2E próby 2, a `deferred-work.md` nie ma końcowego znaku nowej linii — metryki zapisuje Ticket lead (`scripts/build_metrics.py`) po etapach, nie dev; brak końcowego newline w `deferred-work.md` jest stanem sprzed zmiany (plik tak się kończył).
+  - `[low]` `[reject]` `carried` Edge 1: blokada pierwszeństwa nie jest sprawdzana przed każdym przypadkiem kroku 3 — wiersze Blind 6, Edge 3 i Edge 4 z próby 2 (opis poprawiony, pomiar pauzy niezaplanowany od 2026-11-05).
+  - `[low]` `[reject]` Edge 2: `_okVisits` — jak Blind 7.
+  - `[low]` `[reject]` `carried` Edge 3: `none` bez limitu zwrotów przenosi porażkę na `navigationTimeout` — wiersze Blind 5 i Edge 2.
+  - `[low]` `[reject]` `carried` Edge 4: seria odpowiedzi `card` z `CardOpenWait` przekracza 60 s — wiersz Edge 2 z próby 2.
+  - `[low]` `[reject]` `carried` Edge 5: zła `videoWidth` gubi fakt `media` — jak Blind 1.
+  - `[low]` `[patch]` Gap 1: żaden test hosta nie sprawdza faktu `BrowserVersionConfirmed` przy nieznanej wersji oczekiwanej (`ExeVersion = null`) i znanej rzeczywistej, więc regresja flagi `Mismatch` (nieznana wersja jako różnica) przeszłaby testy — dodany test `Unknown_expected_version_is_posted_with_the_actual_one_and_no_mismatch` w `BrowserHostTests.Cdp.cs` (przechodzi). Inne zdania soczewki (skrypty PowerShell objęte tylko `-SelfTest`) zgodne z repo, bez wiersza.
+  - `[false]` `[reject]` `carried` Intent (odczyty A-F, rozbieżność powierzchni, w tym mapowanie w `SmokeFlow`, kontrola we własnym data root, wersja przez Event hosta, `width` jako nowe pole, zmiana testu DW-324 poza treścią ticketu): zamierzone i zapisane w wierszach `Intent 1-7` pierwszego przeglądu; test DW-324 to zakres briefu próby 3.
+
 ## Design Notes
 
 Decyzje (2026-11-25 (auto), Plan 11.8):
@@ -289,10 +312,11 @@ Status: built. Wywołanie `11.8 full`, próba 3 etapu dev, po tym jak Build lead
 
 **Weryfikacja (na UM760).**
 - Sama klasa: 15 z 15 przebiegów zielonych.
-- Pełny `dotnet test tests/MediaStation.Core.Tests`: 3 z 3 przebiegi zielone (4536 testów, 0 niepowodzeń).
-- Kontrole web i `tools/*.ps1` pominięte: ta próba zmienia tylko test i dokumenty.
+- Pełny `dotnet test tests/MediaStation.Core.Tests` po poprawce DW-324: 3 z 3 przebiegi zielone (4536 testów, 0 niepowodzeń).
 - DW-324 zamknięty z przyczyną w `deferred-work.md`.
-- E2E: nie trzeba powtarzać, bo nic w `src/` ani `tools/check-*` się nie zmieniło; wynik E2E próby 2 (`pass` na `af5e2d6`) zostaje ważny dla produktu.
+- Przegląd (thorough, cztery soczewki, przebieg follow-up, diff od `93221f0`): 19 wpisów w `## Review Triage Log`, high 0, medium 0, low 15, false 4 (12 wierszy `carried`). Patche (2 wpisy `low`): przetłumaczone na angielski dwa nowe komentarze w `SmokeFlow.cs` (`ResolutionEnough`, komentarz przy bramce `quality`) i dodany test hosta `Unknown_expected_version_is_posted_with_the_actual_one_and_no_mismatch`. Defer: wpis `-SelfTest` w `merge_checks` już jest w `deferred` (`carried`). `followup_review_recommended: false` (żaden patch `high`).
+- Po patchach: pełny `dotnet test tests/MediaStation.Core.Tests`: 4537 testów, 0 niepowodzeń; `BrowserHostTests` 941 z 941. Kontrole web (`contracts`, `typecheck`, `test`: 2020 testów) i `tools/check-smoke.ps1 -SelfTest`, `check-checks-module.ps1`, `check-run-entries.ps1` w 5.1 i pwsh 7: exit 0 (przed patchami; patche nie dotykają `web/` ani `tools/`).
+- E2E: nie trzeba powtarzać dla zachowania. Zmiana w `src/` to dwa komentarze w `SmokeFlow.cs` (żaden kod ani tekst logu), a `tools/check-*` bez zmian. Wynik E2E próby 2 (`pass` na `af5e2d6`) zostaje ważny; decyzja o powtórzeniu należy do Ticket leada.
 
 ## E2E checks
 
