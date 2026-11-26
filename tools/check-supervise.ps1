@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Tickets 11.2, 11.4 and 11.11 check (AD-2, AD-10, AD-14, AD-17): `--supervise` restarts its child after a crash with a backoff that a readiness signal resets, and the restarted child returns to the home screen and adopts the apps that are still running; the WebView2 of the shell is reloaded or restarted, a missing shell document and a dead app process leave the right entries; `--apply-version` over the running version makes the supervisor hand off to the new version folder (task re-pointed, new supervisor with `--rollback-to`, the running apps adopted).
+    Tickets 11.2, 11.4, 11.11 and 11.12 check (AD-2, AD-10, AD-14, AD-17): `--supervise` restarts its child after a crash with a backoff that a readiness signal resets, and the restarted child returns to the home screen and adopts the apps that are still running; the WebView2 of the shell is reloaded or restarted, a missing shell document and a dead app process leave the right entries; `--apply-version` over the running version makes the supervisor hand off to the new version folder (task re-pointed, new supervisor with `--rollback-to`, the running apps adopted); a new version whose child never reports readiness is rolled back to the previous one after three failed starts and is never proposed again, and after a good start only the current and the previous version folder stay (ticket 11.12).
 
 .DESCRIPTION
     Windows PowerShell 5.1 or PowerShell 7, no elevation. The live run installs a package of its own into a temporary folder with a test task and a
@@ -87,7 +87,23 @@
          Netflix tile opens the page of the copy; with `pageHello`, `--apply-version <root>\N` from the exe of N+1 hands off back to N: the new S has `--supervise
          --rollback-to N+1`, and its child adopts the browser (`appAdopted`, `probeExisting` adopted, `adoptionProbed`, `pageSessionReady`, no `appLaunch`, one browser root).
          Nothing is done on the page. No `pageHello`, a `limit` screen or a login: `notApplicable`, never a failure.
-     15. `finally`: the event and the mutex are released, the test task is unregistered, the processes of `<tmp>` (exe under it, or a browser with a
+     15. Run X (ticket 11.12, AD-17, the rollback and the cleanup of older versions): the check starts the supervisor S1 of N+1 itself (`MediaStation.exe --supervise`
+         from the folder of N+1) with `MEDIASTATION_DEBUG_CRASH=dispatcher:0.05@<N+2>` in the environment of that one start; S1 and everything it starts inherit it (Task Scheduler
+         and the supervisor never set it), and the `@<version>` suffix makes only the exe of the folder named N+2 crash, 50 ms after its start and so before readiness. N+2 is
+         the package of N+1 unpacked under the name `0.0.2-check.<ts>` (a `.partial-<guid>` folder and `Directory.Move`, as H does); an older folder `0.0.0-check.1` with a marker file lies
+         beside N and N+1. S1 shows the home screen, reports readiness and logs `superviseCleanup {removed: [0.0.0-check.1]}` (N+1 is current, N the previous version, N+2 is higher
+         and not rejected, so it stays). The check records the hashes of `config\`, `data\` and `profiles\` of its data root and the length and hash of every log file, then
+         `--apply-version <root>\N+2` (exit 0): S1 hands off to S2 (`--supervise --rollback-to N+1`). The three children of N+2 crash before readiness
+         (`debugCrashScheduled`, exit code -532462766, no `readySignaled`; the backoff of ticket 11.11 between them, 1000 and 2000 ms); the third failed start does not restart: S2 logs
+         `superviseRollback {failedStarts: 3, fromVersion: N+2, toVersion: N+1}`, writes N+2 to `<tmp>\data\rejected-versions.json` (`superviseVersionRejected`, before the task
+         is repointed), points the task at `<root>\N+1\MediaStation.exe` with exactly `--supervise` and the folder of N+1 as directory (`superviseTaskRepointed`), starts S3 with the
+         command line `--supervise` (no `--rollback-to`) and ends with 0 (`superviseRolledBack {supervisorPid: S3}`). The child of S3 shows the home screen (`snapshotPublished`),
+         reports readiness (`readySignaled`; the window on top is recorded as a measurement, as in run K) and S3 logs `superviseCleanup {removed: [N+2]}`: the install root keeps
+         only the folders of N and N+1. `config\`, `data\` and `profiles\` of the check's data root keep their hash, the log files only get lines appended (every earlier file starts
+         with the same bytes), the user's data root has no `rejected-versions.json` (when it had none before), and closing the child ends S3 with 0. The scoring is the pure
+         Get-RollbackRunProblems with Get-VersionFolderProblems, Get-RejectedFileProblems and Get-LogAppendProblems. Warnings: S1 and S3 `mutexAbandoned` and `appIconMissing`; S2 adds
+         `supervisorChildExited`, `superviseRollback`, `debugCrashScheduled`, the error `dispatcherUnhandledException` and `lastChanceUnmute`.
+     16. `finally`: the event and the mutex are released, the test task is unregistered, the processes of `<tmp>` (exe under it, or a browser with a
          --user-data-dir under it, and their children) are killed and nothing else, `<tmp>` is removed (best effort; it holds the copy of the profile),
          the user's log has no `start` entry of a pid the check's data root saw, the folders the user lacked are still missing, the hash of `config\`
          is the one of step 0 and `Programs\MediaStation` was not created. The interceptor of run F is stopped by its own pid, and the certificate stores
@@ -103,6 +119,10 @@
     running child to take the request (exit 16 after 10 s), `applyVersionRequestInvalid` and a file left from before the start, a handoff request that is missing or
     wrong, an `install.json` with no `taskName`, `taskRepointFailed`, `startFailed` with the task pointed back at the current version, `readySignalFailed`, and
     `ApplyUpdate` for a target the executor rejects (`CommandFailed`).
+    From ticket 11.12 (unit tests only): the limit of 120 s without readiness (`superviseChildNotReady`, the child killed alone), a start that throws or an exit code of an intended end
+    (0, 2, 3, 6, 10) in the probation counting as a failed start, every reason of `superviseRollbackFailed` and the task pointed back at the current version, a list of rejected versions that
+    cannot be read or written (`rejectedVersionsUnreadable`, `superviseRejectWriteFailed`), a cleanup that skips a folder with a live process or finds no path of a MediaStation process
+    (`superviseCleanup` `skipped`, `processRunning`, `processPathUnknown`), a junction in the install root, `superviseCleanupFailed`, and a restart of Windows during the probation (DW-328).
 
     Evidence goes to `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-<ts>` (`steps.jsonl`, the log of `<tmp>\data\logs` and the samples).
 
@@ -152,6 +172,10 @@ $SlowAppId = 'supervise-check-web'
 $SlowService = 'supervise-slow'
 $SlowPort = 9233
 $MaxDelayMs = 30000
+# Ticket 11.12 (run X): the exit code of a .NET process that ended with an unhandled exception (0xE0434352), the one the test switch of 11.3 produces, and the warnings of the run.
+$CrashExitCode = -532462766
+$AllowedX = @('mutexAbandoned', 'appIconMissing')
+$AllowedX2 = $AllowedX + @('supervisorChildExited', 'superviseRollback', 'debugCrashScheduled', 'dispatcherUnhandledException', 'lastChanceUnmute')
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
 if (-not ('SuperviseCheck.Native' -as [type])) {
@@ -808,6 +832,9 @@ function Get-HandoffRunProblems {
         }
         if (@($newChildren[0].Entries | Where-Object { $_.msg -ceq 'appLaunch' }).Count -ne 0) { $problems.Add('new child: appLaunch (the app runs already)') }
     }
+    # Ticket 11.12: each supervisor cleans up once after its first ready child and in run H there is nothing to delete (N+1 is higher than N and stays; N is the previous one).
+    foreach ($problem in (Get-CleanupEntryProblems -Run $OldRun -Label 'old supervisor' -Current $VersionFrom -Previous '' -Removed @())) { $problems.Add($problem) }
+    foreach ($problem in (Get-CleanupEntryProblems -Run $NewRun -Label 'new supervisor' -Current $VersionTo -Previous $VersionFrom -Removed @())) { $problems.Add($problem) }
     foreach ($problem in (Get-ClosingProblems -Run $NewRun -ExitCode 0)) { $problems.Add("new supervisor: $problem") }
     return $problems.ToArray()
 }
@@ -835,6 +862,164 @@ function Get-HandoffSamplingProblems {
     $lost = @($Samples | Where-Object { -not $_.OldAlive -and [int]$_.NewSupervisors -ne 1 })
     if ($lost.Count -gt 0) { $problems.Add("$($lost.Count) samples after the old supervisor ended in which the new supervisor was not the only supervisor (the task instance took it along?)") }
     if (@($Samples | Where-Object { -not $_.OldAlive }).Count -lt 1) { $problems.Add('no sample after the old supervisor ended') }
+    return $problems.ToArray()
+}
+
+function Get-CleanupEntryProblems {
+    # Ticket 11.12 (AD-17): a supervisor with an installation logs one `superviseCleanup` after its first ready child (info): the current and the previous version, the
+    # version folders it deleted (-Removed, the same names in any order) and none skipped. `superviseCleanupFailed` is never expected on a live run.
+    param([object]$Run, [string]$Label, [string]$Current, [string]$Previous, [string[]]$Removed = @())
+    $problems = New-Object System.Collections.Generic.List[string]
+    $entries = @($Run.SEntries | Where-Object { $_.msg -ceq 'superviseCleanup' })
+    if ($entries.Count -ne 1) { $problems.Add("${Label}: $($entries.Count) superviseCleanup entries, expected 1"); return $problems.ToArray() }
+    $data = $entries[0].data
+    if ([string]$entries[0].level -cne 'info') { $problems.Add("${Label}: superviseCleanup is level '$($entries[0].level)', expected info") }
+    if ([string]$data.current -cne $Current) { $problems.Add("${Label}: superviseCleanup current '$($data.current)', expected $Current") }
+    if ([string]$data.previous -cne $Previous) { $problems.Add("${Label}: superviseCleanup previous '$($data.previous)', expected $Previous") }
+    $actualRemoved = @(@($data.removed) | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ } | Sort-Object)
+    $expected = @(@($Removed) | ForEach-Object { [string]$_ } | Sort-Object)
+    if (($actualRemoved -join '|') -cne ($expected -join '|')) { $problems.Add("${Label}: superviseCleanup removed [$($actualRemoved -join ', ')], expected [$($expected -join ', ')]") }
+    if (@(@($data.skipped) | Where-Object { $null -ne $_ }).Count -ne 0) { $problems.Add("${Label}: superviseCleanup skipped a folder (a process of this check runs from an older version?)") }
+    if (@($Run.SEntries | Where-Object { $_.msg -ceq 'superviseCleanupFailed' }).Count -ne 0) { $problems.Add("${Label}: a superviseCleanupFailed entry") }
+    return $problems.ToArray()
+}
+
+function Get-RollbackRunProblems {
+    # Run X (ticket 11.12, AD-17), three supervisors in a row. S1 = the supervisor of N+1 (`--supervise`): one ready child, `superviseCleanup` that deletes the old
+    # folder, then the handoff to N+2 (the scoring of Get-HandoffOldRunProblems). S2 = the supervisor of N+2 (`--supervise --rollback-to N+1`): three children that crash
+    # before readiness (`debugCrashScheduled`, no `readySignaled`), two `supervisorChildExited` with the backoff of 11.11, then `superviseRollback` {failedStarts 3},
+    # the rejected version written (`superviseVersionRejected`) before the task is repointed at N+1, and `superviseRolledBack` with the pid of S3; no readiness, no cleanup
+    # and no failure of the rollback. S3 = the supervisor N+1 started by the rollback (`--supervise` and nothing else): one ready child, `superviseCleanup` that deletes N+2,
+    # no rollback and no probation, an intended end with 0. The `start` entries of S2 and its children carry the product version of the exe (N+1: the package of N+1 under the name of N+2);
+    # the folder names are in `fromVersion` and `toVersion`.
+    param([object]$S1, [object]$S2, [object]$S3, [string]$VersionOld, [string]$VersionPrevious, [string]$VersionCurrent, [string]$VersionBroken, [int]$CrashExitCode, [DateTimeOffset]$NotBefore, [int]$MaxDelayMs)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($null -eq $S1 -or $null -eq $S2 -or $null -eq $S3) { return @('run X: one of the three supervisors has no run in the log') }
+
+    foreach ($problem in (Get-HandoffOldRunProblems -Run $S1 -VersionFrom $VersionCurrent -VersionTo $VersionBroken -NewSupervisorPid ([int]$S2.Pid) -NotBefore $NotBefore -ExpectedRejected 0)) { $problems.Add("S1: $problem") }
+    foreach ($problem in (Get-CleanupEntryProblems -Run $S1 -Label 'S1' -Current $VersionCurrent -Previous $VersionPrevious -Removed @($VersionOld))) { $problems.Add($problem) }
+
+    foreach ($problem in (Get-RunStartProblems -Run $S2 -Version $VersionCurrent -NotBefore $NotBefore -ExpectedArgs @('--supervise', '--rollback-to', $VersionCurrent))) { $problems.Add("S2: $problem") }
+    $children = @($S2.Children)
+    if ($children.Count -ne 3) { $problems.Add("S2: $($children.Count) children, expected 3 (the third failed start rolls back, it does not restart)") }
+    foreach ($problem in (Get-FailureSequenceProblems -Run $S2 -ExitCode $CrashExitCode -MaxDelayMs $MaxDelayMs)) { $problems.Add("S2: $problem") }
+    foreach ($child in $children) {
+        $scheduled = @($child.Entries | Where-Object { $_.msg -ceq 'debugCrashScheduled' })
+        if ($scheduled.Count -ne 1) { $problems.Add("S2: child $($child.Pid): $($scheduled.Count) debugCrashScheduled entries, expected 1 (the switch of N+2 did not reach it)") }
+        if (@($child.Entries | Where-Object { $_.msg -ceq 'readySignaled' }).Count -ne 0) { $problems.Add("S2: child $($child.Pid): readySignaled (the crash must come before readiness)") }
+    }
+    $s2Entries = @($S2.SEntries)
+    foreach ($name in @('superviseChildReady', 'superviseProbationEnded', 'superviseCleanup', 'superviseCleanupFailed', 'superviseRollbackFailed', 'superviseRejectWriteFailed', 'rejectedVersionsUnreadable', 'superviseChildNotReady', 'superviseChildExited', 'superviseHandoff', 'superviseHandoffFailed')) {
+        if (@($s2Entries | Where-Object { $_.msg -ceq $name }).Count -ne 0) { $problems.Add("S2: a $name entry, expected none") }
+    }
+    $rollback = @($s2Entries | Where-Object { $_.msg -ceq 'superviseRollback' })
+    $rejected = @($s2Entries | Where-Object { $_.msg -ceq 'superviseVersionRejected' })
+    $repointed = @($s2Entries | Where-Object { $_.msg -ceq 'superviseTaskRepointed' })
+    $rolledBack = @($s2Entries | Where-Object { $_.msg -ceq 'superviseRolledBack' })
+    if ($rollback.Count -ne 1) { $problems.Add("S2: $($rollback.Count) superviseRollback entries, expected 1") }
+    else {
+        $d = $rollback[0].data
+        if ([string]$rollback[0].level -cne 'warn') { $problems.Add("S2: superviseRollback is level '$($rollback[0].level)', expected warn") }
+        if ([int]$d.failedStarts -ne 3) { $problems.Add("S2: superviseRollback failedStarts $($d.failedStarts), expected 3") }
+        if ([string]$d.fromVersion -cne $VersionBroken) { $problems.Add("S2: superviseRollback fromVersion '$($d.fromVersion)', expected $VersionBroken") }
+        if ([string]$d.toVersion -cne $VersionCurrent) { $problems.Add("S2: superviseRollback toVersion '$($d.toVersion)', expected $VersionCurrent") }
+        if ($children.Count -ge 1 -and [int]$d.pid -ne [int]$children[-1].Pid) { $problems.Add("S2: superviseRollback pid $($d.pid), expected the third child $($children[-1].Pid)") }
+        if ([int]$d.exitCode -ne $CrashExitCode) { $problems.Add("S2: superviseRollback exitCode $($d.exitCode), expected $CrashExitCode") }
+    }
+    if ($rejected.Count -ne 1) { $problems.Add("S2: $($rejected.Count) superviseVersionRejected entries, expected 1") }
+    elseif ([string]$rejected[0].data.version -cne $VersionBroken) { $problems.Add("S2: superviseVersionRejected version '$($rejected[0].data.version)', expected $VersionBroken") }
+    if ($repointed.Count -ne 1) { $problems.Add("S2: $($repointed.Count) superviseTaskRepointed entries, expected 1") }
+    elseif (-not ([string]$repointed[0].data.exe).EndsWith("\$VersionCurrent\MediaStation.exe", [StringComparison]::OrdinalIgnoreCase)) { $problems.Add("S2: superviseTaskRepointed exe '$($repointed[0].data.exe)' is not the exe of $VersionCurrent") }
+    if ($rolledBack.Count -ne 1) { $problems.Add("S2: $($rolledBack.Count) superviseRolledBack entries, expected 1") }
+    else {
+        $d = $rolledBack[0].data
+        if ([string]$d.fromVersion -cne $VersionBroken) { $problems.Add("S2: superviseRolledBack fromVersion '$($d.fromVersion)', expected $VersionBroken") }
+        if ([string]$d.toVersion -cne $VersionCurrent) { $problems.Add("S2: superviseRolledBack toVersion '$($d.toVersion)', expected $VersionCurrent") }
+        if ([int]$d.supervisorPid -ne [int]$S3.Pid) { $problems.Add("S2: superviseRolledBack supervisorPid $($d.supervisorPid), expected the new supervisor $($S3.Pid)") }
+    }
+    if ($rollback.Count -eq 1 -and $rejected.Count -eq 1 -and $repointed.Count -eq 1 -and $rolledBack.Count -eq 1) {
+        $order = @('superviseRollback', 'superviseVersionRejected', 'superviseTaskRepointed', 'superviseRolledBack')
+        $positions = @($order | ForEach-Object { $name = $_; for ($k = 0; $k -lt $s2Entries.Count; $k++) { if ($s2Entries[$k].msg -ceq $name) { $k; break } } })
+        if ($positions.Count -ne 4 -or $positions[0] -gt $positions[1] -or $positions[1] -gt $positions[2] -or $positions[2] -gt $positions[3]) { $problems.Add('S2: the rollback entries are not in the order rollback, rejected (written before the task is repointed), repointed, rolled back') }
+    }
+    # The supervisor's own stop: a child that crashed logs none, so the stop of S2 may be the one the splitter gave to its last child.
+    $stop = $S2.Stop
+    if ($null -eq $stop -and $children.Count -ge 1) { $stop = $children[-1].Stop }
+    if ($null -eq $stop) { $problems.Add('S2: no stop entry') }
+    elseif ([int]$stop.data.exitCode -ne 0) { $problems.Add("S2: stop exitCode $($stop.data.exitCode), expected 0") }
+
+    foreach ($problem in (Get-RunStartProblems -Run $S3 -Version $VersionCurrent -NotBefore $NotBefore -ExpectedArgs @('--supervise'))) { $problems.Add("S3: $problem") }
+    foreach ($problem in (Get-FailureSequenceProblems -Run $S3 -ExitCode -1 -MaxDelayMs $MaxDelayMs)) { $problems.Add("S3: $problem") }
+    foreach ($problem in (Get-ReadinessProblems -Run $S3)) { $problems.Add("S3: $problem") }
+    $c3 = @($S3.Children)
+    if ($c3.Count -ne 1) { $problems.Add("S3: $($c3.Count) children, expected 1") }
+    elseif (@($c3[0].Entries | Where-Object { $_.msg -ceq 'snapshotPublished' }).Count -lt 1) { $problems.Add('S3: the child never showed the home screen (no snapshotPublished)') }
+    foreach ($name in @('superviseRollback', 'superviseVersionRejected', 'superviseRolledBack', 'superviseRollbackFailed')) {
+        if (@($S3.SEntries | Where-Object { $_.msg -ceq $name }).Count -ne 0) { $problems.Add("S3: a $name entry (the good version must not roll back)") }
+    }
+    if (@($S3.SEntries | Where-Object { $_.msg -ceq 'superviseProbationEnded' }).Count -ne 0) { $problems.Add('S3: a superviseProbationEnded entry (no --rollback-to, so no probation)') }
+    foreach ($problem in (Get-CleanupEntryProblems -Run $S3 -Label 'S3' -Current $VersionCurrent -Previous $VersionPrevious -Removed @($VersionBroken))) { $problems.Add($problem) }
+    foreach ($problem in (Get-ClosingProblems -Run $S3 -ExitCode 0)) { $problems.Add("S3: $problem") }
+    return $problems.ToArray()
+}
+
+function Get-VersionFolderProblems {
+    # The names of the version folders in the install root (-Present: every folder name that is a version name) against the ones that must be left.
+    param([string[]]$Present, [string[]]$Expected)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $names = @(@($Present) | Where-Object { $_ -cmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' } | Sort-Object)
+    foreach ($name in $names) { if (@($Expected) -cnotcontains $name) { $problems.Add("the version folder $name is still in the install root (it should have been deleted)") } }
+    foreach ($name in @($Expected)) { if ($names -cnotcontains $name) { $problems.Add("the version folder $name is missing from the install root (it must stay)") } }
+    return $problems.ToArray()
+}
+
+function Get-LogSnapshot {
+    # The log files of a folder as name -> {Length, Sha256}: the size and the SHA-256 of the first bytes. -Prefix is an earlier snapshot: the hash is then over the first
+    # Length bytes of the earlier one, so a file that only grew keeps its hash (Get-LogAppendProblems). The files are opened shared: the app keeps its log open.
+    param([string]$Dir, [hashtable]$Prefix = @{})
+    $snapshot = @{}
+    if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return $snapshot }
+    foreach ($file in @(Get-ChildItem -LiteralPath $Dir -File)) {
+        $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite')
+        try {
+            $length = [int64]$stream.Length
+            $take = if ($Prefix.ContainsKey($file.Name)) { [Math]::Min([int64]$Prefix[$file.Name].Length, $length) } else { $length }
+            $buffer = New-Object byte[] ([int]$take)
+            $read = 0
+            while ($read -lt $take) { $got = $stream.Read($buffer, $read, [int]($take - $read)); if ($got -le 0) { break }; $read += $got }
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try { $hash = [System.BitConverter]::ToString($sha.ComputeHash($buffer, 0, $read)).Replace('-', '') } finally { $sha.Dispose() }
+            $snapshot[$file.Name] = [pscustomobject]@{ Length = $length; Sha256 = $hash }
+        }
+        finally { $stream.Dispose() }
+    }
+    return $snapshot
+}
+
+function Get-LogAppendProblems {
+    # Ticket 11.12: in the logs of the check's data root only lines are appended. Every file of the earlier snapshot is still there, has not got shorter and starts with the
+    # same bytes (the hash of -After is over the length of -Before, see Get-LogSnapshot -Prefix); new files are allowed.
+    param([hashtable]$Before, [hashtable]$After)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($name in $Before.Keys) {
+        if (-not $After.ContainsKey($name)) { $problems.Add("the log file $name was removed"); continue }
+        if ([int64]$After[$name].Length -lt [int64]$Before[$name].Length) { $problems.Add("the log file $name got shorter ($($Before[$name].Length) to $($After[$name].Length) bytes)"); continue }
+        if ([string]$After[$name].Sha256 -cne [string]$Before[$name].Sha256) { $problems.Add("the first $($Before[$name].Length) bytes of the log file $name changed (rewritten, not appended)") }
+    }
+    return $problems.ToArray()
+}
+
+function Get-RejectedFileProblems {
+    # The list of rejected versions of the check's data root: schema 1 and exactly one entry, the broken version, reason notReady, three failed starts (AD-17, ticket 11.12).
+    param([string]$Text, [string]$Version)
+    try { $doc = $Text | ConvertFrom-Json } catch { return @("rejected-versions.json is not JSON: $($_.Exception.Message)") }
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ([int]$doc.schemaVersion -ne 1) { $problems.Add("rejected-versions.json: schemaVersion $($doc.schemaVersion), expected 1") }
+    $versions = @($doc.versions)
+    if ($versions.Count -ne 1) { $problems.Add("rejected-versions.json: $($versions.Count) entries, expected 1"); return $problems.ToArray() }
+    if ([string]$versions[0].version -cne $Version) { $problems.Add("rejected-versions.json: version '$($versions[0].version)', expected $Version") }
+    if ([string]$versions[0].reason -cne 'notReady') { $problems.Add("rejected-versions.json: reason '$($versions[0].reason)', expected notReady") }
+    if ([int]$versions[0].failedStarts -ne 3) { $problems.Add("rejected-versions.json: failedStarts $($versions[0].failedStarts), expected 3") }
     return $problems.ToArray()
 }
 
@@ -943,6 +1128,7 @@ function Invoke-SelfTest {
     function Score-L { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-ShellFailureRunProblems -Run $runs[6] -Version $version -NotBefore $before -MaxDelayMs $MaxDelayMs -DocumentMissing) }
     function Score-F { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-AdoptionWindowRunProblems -Run $runs[7] -AppId $SlowAppId -EdgeRootPid 17100) }
     function Score-H { param([string[]]$Lines) $r = Get-Runs $Lines; return @(Get-HandoffRunProblems -OldRun $r[8] -NewRun $r[9] -VersionFrom '0.0.0-selftest' -VersionTo '0.0.1-selftest' -AppId $NativeAppId -NotBefore $before -MaxDelayMs $MaxDelayMs) }
+    function Score-X { param([string[]]$Lines) $r = Get-Runs $Lines; return @(Get-RollbackRunProblems -S1 $r[10] -S2 $r[11] -S3 $r[12] -VersionOld '0.0.0-check.1' -VersionPrevious '0.0.0-selftest' -VersionCurrent '0.0.1-selftest' -VersionBroken '0.0.2-selftest' -CrashExitCode $CrashExitCode -NotBefore $before -MaxDelayMs $MaxDelayMs) }
     function Score-N {
         param([string[]]$Lines)
         $run = (Get-Runs $Lines)[3]
@@ -971,8 +1157,8 @@ function Invoke-SelfTest {
     }
 
     $runs = Get-Runs $lines
-    Assert-Case 'fixture: ten runs, 4 + 3 + 1 + 2 + 3 + 2 + 3 + 2 + 1 + 1 children' ($runs.Count -eq 10 -and $runs[8].Children.Count -eq 1 -and $runs[9].Children.Count -eq 1 -and $runs[7].Children.Count -eq 2 -and $runs[0].Children.Count -eq 4 -and $runs[1].Children.Count -eq 3 -and $runs[2].Children.Count -eq 1 -and $runs[3].Children.Count -eq 2 -and $runs[4].Children.Count -eq 3 -and $runs[5].Children.Count -eq 2 -and $runs[6].Children.Count -eq 3) "runs $($runs.Count)"
-    Assert-Case 'fixture: the supervisor stops are its own' ($null -ne $runs[0].Stop -and $null -ne $runs[1].Stop -and $null -ne $runs[2].Stop -and $null -ne $runs[3].Stop -and $null -ne $runs[4].Stop -and $null -ne $runs[5].Stop -and $null -ne $runs[6].Stop -and $null -ne $runs[7].Stop -and $null -ne $runs[8].Stop -and $null -ne $runs[9].Stop -and $null -eq $runs[0].Children[0].Stop -and $null -ne $runs[0].Children[3].Stop)
+    Assert-Case 'fixture: thirteen runs, 4 + 3 + 1 + 2 + 3 + 2 + 3 + 2 + 1 + 1 + 1 + 3 + 1 children' ($runs.Count -eq 13 -and $runs[10].Children.Count -eq 1 -and $runs[11].Children.Count -eq 3 -and $runs[12].Children.Count -eq 1 -and $runs[8].Children.Count -eq 1 -and $runs[9].Children.Count -eq 1 -and $runs[7].Children.Count -eq 2 -and $runs[0].Children.Count -eq 4 -and $runs[1].Children.Count -eq 3 -and $runs[2].Children.Count -eq 1 -and $runs[3].Children.Count -eq 2 -and $runs[4].Children.Count -eq 3 -and $runs[5].Children.Count -eq 2 -and $runs[6].Children.Count -eq 3) "runs $($runs.Count)"
+    Assert-Case 'fixture: the supervisor stops are its own' ($null -ne $runs[0].Stop -and $null -ne $runs[1].Stop -and $null -ne $runs[2].Stop -and $null -ne $runs[3].Stop -and $null -ne $runs[4].Stop -and $null -ne $runs[5].Stop -and $null -ne $runs[6].Stop -and $null -ne $runs[7].Stop -and $null -ne $runs[8].Stop -and $null -ne $runs[9].Stop -and $null -ne $runs[10].Stop -and $null -ne $runs[12].Stop -and $null -eq $runs[0].Children[0].Stop -and $null -ne $runs[0].Children[3].Stop)
     Assert-Case 'run K fixture has no problems' ((Score-K $lines).Count -eq 0) ((Score-K $lines) -join ' | ')
     Assert-Case 'run W fixture has no problems' ((Score-W $lines).Count -eq 0) ((Score-W $lines) -join ' | ')
     Assert-Case 'run U fixture has no problems' ((Score-U $lines).Count -eq 0) ((Score-U $lines) -join ' | ')
@@ -981,6 +1167,7 @@ function Invoke-SelfTest {
     Assert-Case 'run L fixture has no problems' ((Score-L $lines).Count -eq 0) ((Score-L $lines) -join ' | ')
     Assert-Case 'run F fixture has no problems' ((Score-F $lines).Count -eq 0) ((Score-F $lines) -join ' | ')
     Assert-Case 'run H fixture (the handoff of 11.11) has no problems' ((Score-H $lines).Count -eq 0) ((Score-H $lines) -join ' | ')
+    Assert-Case 'run X fixture (the rollback of 11.12) has no problems' ((Score-X $lines).Count -eq 0) ((Score-X $lines) -join ' | ')
 
     # Run K, one problem each.
     Assert-One 'K: a ready child that failed waits longer than 1000 ms' (Score-K (MutateLine $lines '12:00:30.000Z' '"restartInMs":1000' '"restartInMs":2000')) 'restartInMs 2000, expected 1000'
@@ -1158,6 +1345,84 @@ function Invoke-SelfTest {
     Assert-Case 'H task: the action points at the new version, trigger and settings as after install.ps1' (@(Get-TaskProblems -Facts $taskFacts -ExePath 'C:\t\install\0.0.1-selftest\MediaStation.exe' -VersionDir 'C:\t\install\0.0.1-selftest' -User 'DOM\u').Count -eq 0)
     Assert-One 'H task: the action still points at the old exe' @(Get-TaskProblems -Facts $taskFacts -ExePath 'C:\t\install\0.0.0-selftest\MediaStation.exe' -VersionDir 'C:\t\install\0.0.1-selftest' -User 'DOM\u') 'action runs'
     Assert-One 'H task: a rollback flag in the task action' @(Get-TaskProblems -Facts ([pscustomobject]@{ TriggerClasses = @('MSFT_TaskLogonTrigger'); TriggerUser = 'DOM\u'; ActionCount = 1; Execute = 'C:\t\install\0.0.1-selftest\MediaStation.exe'; Arguments = '--supervise --rollback-to 0.0.0-selftest'; WorkingDirectory = 'C:\t\install\0.0.1-selftest'; LogonType = 'Interactive'; RunLevel = 'Limited'; TimeLimit = 'PT0S'; Priority = 4; MultipleInstances = 'IgnoreNew' }) -ExePath 'C:\t\install\0.0.1-selftest\MediaStation.exe' -VersionDir 'C:\t\install\0.0.1-selftest' -User 'DOM\u') 'arguments'
+    # Ticket 11.12: the cleanup of run H deletes nothing, and run X (S1 = N+1 with the cleanup of the old folder and the handoff to N+2, S2 = N+2 with three crashes and the rollback, S3 = N+1 again).
+    Assert-One 'H: the old supervisor has no superviseCleanup' (Score-H (Drop $lines '13:00:03.500Z')) 'old supervisor: 0 superviseCleanup entries, expected 1'
+    Assert-One 'H: the new supervisor has no superviseCleanup' (Score-H (Drop $lines '13:00:19.100Z')) 'new supervisor: 0 superviseCleanup entries, expected 1'
+    Assert-One 'H: the old supervisor deleted a folder' (Score-H (MutateLine $lines '13:00:03.500Z' '"removed":[]' '"removed":["0.0.0-old"]')) 'old supervisor: superviseCleanup removed'
+    Assert-One 'H: the new supervisor skipped a folder' (Score-H (MutateLine $lines '13:00:19.100Z' '"skipped":[]' '"skipped":[{"version":"0.0.0-selftest","reason":"processRunning"}]')) 'skipped a folder'
+    Assert-One 'H: the cleanup names another current version' (Score-H (MutateLine $lines '13:00:19.100Z' '"current":"0.0.1-selftest"' '"current":"0.0.2-selftest"')) "current '0.0.2-selftest'"
+    Assert-One 'X: the cleanup entry failed to delete a folder' (Score-X (InsertAfter $lines '13:10:03.500Z' '{"ts":"2026-11-25T13:10:03.600Z","level":"warn","src":"supervise","msg":"superviseCleanupFailed","data":{"version":"0.0.0-check.1"}}')) 'superviseCleanupFailed'
+    Assert-One 'X: the rollback came after two failed starts' (Score-X (MutateLine $lines '13:10:15.900Z' '"failedStarts":3' '"failedStarts":2')) 'failedStarts 2, expected 3'
+    Assert-One 'X: no superviseRollback' (Score-X (Drop $lines '13:10:15.900Z')) '0 superviseRollback entries, expected 1'
+    Assert-One 'X: the rollback goes to another version' (Score-X (MutateLine $lines '13:10:15.900Z' '"toVersion":"0.0.1-selftest"' '"toVersion":"0.0.0-selftest"')) 'superviseRollback toVersion'
+    Assert-One 'X: the rollback leaves another version' (Score-X (MutateLine $lines '13:10:15.900Z' '"fromVersion":"0.0.2-selftest"' '"fromVersion":"0.0.1-selftest"')) 'superviseRollback fromVersion'
+    Assert-One 'X: the rollback is not on warn' (Score-X (MutateLine $lines '13:10:15.900Z' '"level":"warn"' '"level":"info"')) 'superviseRollback is level'
+    Assert-One 'X: the third failed child is not the one of the rollback' (Score-X (MutateLine $lines '13:10:15.900Z' '"pid":16103' '"pid":16102')) 'superviseRollback pid 16102'
+    Assert-One 'X: a child of N+2 signaled readiness' (Score-X (InsertAfter $lines '13:10:15.760Z' '{"ts":"2026-11-25T13:10:15.770Z","level":"info","src":"app","msg":"readySignaled","data":{"supervisorPid":16100}}')) 'readySignaled (the crash must come before readiness)'
+    Assert-One 'X: S2 logged a ready child' (Score-X (InsertAfter $lines '13:10:15.760Z' '{"ts":"2026-11-25T13:10:15.770Z","level":"info","src":"supervise","msg":"superviseChildReady","data":{"pid":16103}}')) 'superviseChildReady entry'
+    Assert-One 'X: the switch of N+2 did not reach the third child' (Score-X (Drop $lines '13:10:15.700Z')) 'child 16103: 0 debugCrashScheduled'
+    Assert-One 'X: a failed child of N+2 did not end with the crash code' (Score-X (MutateLine $lines '13:10:11.900Z' '"exitCode":-532462766' '"exitCode":-1')) 'exitCode -1, expected -532462766'
+    Assert-One 'X: the second backoff is not doubled' (Score-X (MutateLine $lines '13:10:13.400Z' '"restartInMs":2000' '"restartInMs":1000')) 'restartInMs 1000, expected 2000'
+    Assert-One 'X: the rejected version is written after the task is repointed' (Score-X (InsertAfter (Drop $lines '13:10:15.920Z') '13:10:15.950Z' '{"ts":"2026-11-25T13:10:15.960Z","level":"info","src":"supervise","msg":"superviseVersionRejected","data":{"version":"0.0.2-selftest"}}')) 'rollback entries are not in the order'
+    Assert-One 'X: no rejected version' (Score-X (Drop $lines '13:10:15.920Z')) '0 superviseVersionRejected entries, expected 1'
+    Assert-One 'X: another version was rejected' (Score-X (MutateLine $lines '13:10:15.920Z' '"version":"0.0.2-selftest"' '"version":"0.0.1-selftest"')) 'superviseVersionRejected version'
+    Assert-One 'X: the task is repointed at another exe' (Score-X (MutateLine $lines '13:10:15.950Z' '0.0.1-selftest' '0.0.2-selftest')) 'not the exe of 0.0.1-selftest'
+    Assert-One 'X: the rollback names another new supervisor' (Score-X (MutateLine $lines '13:10:16.000Z' '"supervisorPid":16200' '"supervisorPid":16999')) 'expected the new supervisor 16200'
+    Assert-One 'X: the rollback failed' (Score-X (InsertAfter $lines '13:10:15.900Z' '{"ts":"2026-11-25T13:10:15.910Z","level":"error","src":"supervise","msg":"superviseRollbackFailed","data":{"reason":"startFailed","version":"0.0.1-selftest"}}')) 'superviseRollbackFailed entry'
+    Assert-One 'X: S2 cleaned up' (Score-X (InsertAfter $lines '13:10:15.900Z' '{"ts":"2026-11-25T13:10:15.910Z","level":"info","src":"supervise","msg":"superviseCleanup","data":{"current":"0.0.2-selftest","previous":"0.0.1-selftest","removed":[],"skipped":[]}}')) 'a superviseCleanup entry, expected none'
+    Assert-One 'X: S2 ended with another code' (Score-X (MutateLine $lines '13:10:16.050Z' '"exitCode":0' '"exitCode":1')) 'S2: stop exitCode 1'
+    Assert-One 'X: the new supervisor of the rollback has --rollback-to' (Score-X (MutateLine $lines '13:10:16.500Z' '"args":["--supervise"]' '"args":["--supervise","--rollback-to","0.0.1-selftest"]')) 'S3: supervisor: start args'
+    Assert-One 'X: the supervisor N+1 started by the rollback has the wrong version' (Score-X (MutateLine $lines '13:10:16.500Z' '"version":"0.0.1-selftest"' '"version":"0.0.2-selftest"')) "S3: supervisor: start version '0.0.2-selftest'"
+    Assert-One 'X: S3 deleted nothing of N+2 (no cleanup)' (Score-X (Drop $lines '13:10:19.500Z')) 'S3: 0 superviseCleanup entries, expected 1'
+    Assert-One 'X: S3 did not delete N+2' (Score-X (MutateLine $lines '13:10:19.500Z' '"removed":["0.0.2-selftest"]' '"removed":[]')) 'S3: superviseCleanup removed'
+    Assert-One 'X: S3 deleted the previous version too' (Score-X (MutateLine $lines '13:10:19.500Z' '"removed":["0.0.2-selftest"]' '"removed":["0.0.2-selftest","0.0.0-selftest"]')) '0.0.0-selftest, 0.0.2-selftest]'
+    Assert-One 'X: S3 names another previous version' (Score-X (MutateLine $lines '13:10:19.500Z' '"previous":"0.0.0-selftest"' '"previous":"0.0.0-check.1"')) 'superviseCleanup previous'
+    Assert-One 'X: S3 rolled back again' (Score-X (InsertAfter $lines '13:10:19.011Z' '{"ts":"2026-11-25T13:10:19.020Z","level":"warn","src":"supervise","msg":"superviseRollback","data":{"fromVersion":"0.0.1-selftest","toVersion":"0.0.0-selftest","failedStarts":3}}')) 'a superviseRollback entry'
+    Assert-One 'X: S3 was on probation' (Score-X (InsertAfter $lines '13:10:19.011Z' '{"ts":"2026-11-25T13:10:19.020Z","level":"info","src":"supervise","msg":"superviseProbationEnded","data":{"version":"0.0.1-selftest","failedStarts":0}}')) 'superviseProbationEnded entry'
+    Assert-Has 'X: the child of S3 never showed the home screen' (Score-X (Drop $lines '13:10:19.000Z')) 'never showed the home screen'
+    Assert-One 'X: S3 did not end with 0' (Score-X (MutateLine $lines '13:10:40.100Z' '"exitCode":0' '"exitCode":4')) 'S3: supervisor: stop exitCode 4'
+    Assert-One 'X: S1 has no handoff to N+2' (Score-X (Drop $lines '13:10:10.900Z')) 'S1: old supervisor: 0 superviseHandoff entries, expected 1'
+    Assert-One 'X: S1 deleted nothing of the old version' (Score-X (MutateLine $lines '13:10:03.500Z' '"removed":["0.0.0-check.1"]' '"removed":[]')) 'S1: superviseCleanup removed'
+    Assert-Case 'X: S2 has the warnings of the run' (@(Get-LevelProblems -Run $runs[11] -Allowed $AllowedX2).Count -eq 0) ((Get-LevelProblems -Run $runs[11] -Allowed $AllowedX2) -join ' | ')
+    Assert-Case 'X: S1 and S3 have the warnings of the run' (@(Get-LevelProblems -Run $runs[10] -Allowed $AllowedX).Count -eq 0 -and @(Get-LevelProblems -Run $runs[12] -Allowed $AllowedX).Count -eq 0) ((Get-LevelProblems -Run $runs[12] -Allowed $AllowedX) -join ' | ')
+    Assert-Has 'X: the warnings of S2 are not allowed in S3' @(Get-LevelProblems -Run $runs[11] -Allowed $AllowedX) 'superviseRollback'
+    Assert-Case 'X: the crash code is the code of an unhandled .NET exception' ($CrashExitCode -eq [int][BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]3762504530), 0))
+    # The folders of the install root after run X: only N and N+1.
+    Assert-Case 'X folders: only N and N+1 are left' (@(Get-VersionFolderProblems -Present @('0.0.0-selftest', '0.0.1-selftest', 'install.json', '.0.0.3-x.partial-1') -Expected @('0.0.0-selftest', '0.0.1-selftest')).Count -eq 0)
+    Assert-One 'X folders: N+2 is still there' @(Get-VersionFolderProblems -Present @('0.0.0-selftest', '0.0.1-selftest', '0.0.2-selftest') -Expected @('0.0.0-selftest', '0.0.1-selftest')) '0.0.2-selftest is still in the install root'
+    Assert-One 'X folders: the old folder is still there' @(Get-VersionFolderProblems -Present @('0.0.0-check.1', '0.0.0-selftest', '0.0.1-selftest') -Expected @('0.0.0-selftest', '0.0.1-selftest')) '0.0.0-check.1 is still in the install root'
+    Assert-One 'X folders: N is missing' @(Get-VersionFolderProblems -Present @('0.0.1-selftest') -Expected @('0.0.0-selftest', '0.0.1-selftest')) '0.0.0-selftest is missing'
+    # The list of rejected versions and the growth of the logs.
+    $rejectedGood = '{"schemaVersion":1,"versions":[{"version":"0.0.2-selftest","rejectedAt":"2026-11-25T13:10:15.920Z","reason":"notReady","failedStarts":3}]}'
+    Assert-Case 'rejected list: the broken version with three failed starts' (@(Get-RejectedFileProblems -Text $rejectedGood -Version '0.0.2-selftest').Count -eq 0)
+    Assert-One 'rejected list: another version' @(Get-RejectedFileProblems -Text $rejectedGood -Version '0.0.1-selftest') "version '0.0.2-selftest', expected 0.0.1-selftest"
+    Assert-One 'rejected list: not JSON' @(Get-RejectedFileProblems -Text '{ nope' -Version '0.0.2-selftest') 'not JSON'
+    Assert-One 'rejected list: another schema' @(Get-RejectedFileProblems -Text $rejectedGood.Replace('"schemaVersion":1', '"schemaVersion":2') -Version '0.0.2-selftest') 'schemaVersion 2'
+    Assert-One 'rejected list: two entries' @(Get-RejectedFileProblems -Text ($rejectedGood.Replace(']}', ',{"version":"0.0.3","rejectedAt":"2026-11-25T13:10:15.920Z","reason":"notReady","failedStarts":3}]}')) -Version '0.0.2-selftest') '2 entries, expected 1'
+    Assert-One 'rejected list: two failed starts' @(Get-RejectedFileProblems -Text $rejectedGood.Replace('"failedStarts":3', '"failedStarts":2') -Version '0.0.2-selftest') 'failedStarts 2'
+    Assert-One 'rejected list: another reason' @(Get-RejectedFileProblems -Text $rejectedGood.Replace('notReady', 'other') -Version '0.0.2-selftest') "reason 'other'"
+    $snapA = @{ 'a.jsonl' = [pscustomobject]@{ Length = 100; Sha256 = 'AA' }; 'b.jsonl' = [pscustomobject]@{ Length = 50; Sha256 = 'BB' } }
+    Assert-Case 'log append: nothing changed' (@(Get-LogAppendProblems -Before $snapA -After $snapA).Count -eq 0)
+    Assert-Case 'log append: lines were appended and a new file came' (@(Get-LogAppendProblems -Before $snapA -After @{ 'a.jsonl' = [pscustomobject]@{ Length = 180; Sha256 = 'AA' }; 'b.jsonl' = [pscustomobject]@{ Length = 50; Sha256 = 'BB' }; 'c.jsonl' = [pscustomobject]@{ Length = 5; Sha256 = 'CC' } }).Count -eq 0)
+    Assert-One 'log append: a file got shorter' @(Get-LogAppendProblems -Before $snapA -After @{ 'a.jsonl' = [pscustomobject]@{ Length = 90; Sha256 = 'AA' }; 'b.jsonl' = $snapA['b.jsonl'] }) 'got shorter'
+    Assert-One 'log append: a file was rewritten with the same length' @(Get-LogAppendProblems -Before $snapA -After @{ 'a.jsonl' = [pscustomobject]@{ Length = 100; Sha256 = 'XX' }; 'b.jsonl' = $snapA['b.jsonl'] }) 'rewritten, not appended'
+    Assert-One 'log append: a file was rewritten and grew' @(Get-LogAppendProblems -Before $snapA -After @{ 'a.jsonl' = [pscustomobject]@{ Length = 150; Sha256 = 'XX' }; 'b.jsonl' = $snapA['b.jsonl'] }) 'rewritten, not appended'
+    Assert-One 'log append: a file was removed' @(Get-LogAppendProblems -Before $snapA -After @{ 'a.jsonl' = $snapA['a.jsonl'] }) 'b.jsonl was removed'
+    $logDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Temp\ms-check-supervise-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        [void](New-Item -ItemType Directory -Path $logDir -Force)
+        [System.IO.File]::WriteAllText((Join-Path $logDir 'one.jsonl'), "line one`nline two`n", $utf8)
+        $snapBefore = Get-LogSnapshot -Dir $logDir
+        Assert-Case 'log snapshot: the length and a hash of every file' ($snapBefore['one.jsonl'].Length -eq 18 -and $snapBefore['one.jsonl'].Sha256.Length -eq 64)
+        [System.IO.File]::AppendAllText((Join-Path $logDir 'one.jsonl'), "line three`n", $utf8)
+        [System.IO.File]::WriteAllText((Join-Path $logDir 'two.jsonl'), "new file`n", $utf8)
+        $snapAppended = Get-LogSnapshot -Dir $logDir -Prefix $snapBefore
+        Assert-Case 'log snapshot: an appended file has the hash of its earlier bytes, and a new file is no problem' (@(Get-LogAppendProblems -Before $snapBefore -After $snapAppended).Count -eq 0 -and $snapAppended['one.jsonl'].Length -eq 29) ((Get-LogAppendProblems -Before $snapBefore -After $snapAppended) -join ' | ')
+        [System.IO.File]::WriteAllText((Join-Path $logDir 'one.jsonl'), "LINE one`nline two`nline three`n", $utf8)
+        Assert-One 'log snapshot: a rewritten first line is found though the file is longer' @(Get-LogAppendProblems -Before $snapBefore -After (Get-LogSnapshot -Dir $logDir -Prefix $snapBefore)) 'rewritten, not appended'
+        Assert-Case 'log snapshot: an absent folder is an empty snapshot' ((Get-LogSnapshot -Dir (Join-Path $logDir 'absent')).Count -eq 0)
+    }
+    finally { if (Test-Path -LiteralPath $logDir) { Remove-Item -LiteralPath $logDir -Recurse -Force -ErrorAction SilentlyContinue } }
     # The WebView2 processes of a child: by parentage, never by name alone.
     $t0 = [DateTime]::Parse('2026-11-25T12:00:00Z').ToUniversalTime()
     function Proc { param([int]$Id, [int]$Parent, [string]$Name, [string]$Cmd, [DateTime]$Created) return [pscustomobject]@{ ProcessId = $Id; ParentProcessId = $Parent; Name = $Name; CommandLine = $Cmd; CreationDate = $Created } }
@@ -2208,6 +2473,127 @@ try {
         else { Complete-Step -Name '14 run H2 (netflix after a handoff)' -Found $found }
         [void](Stop-AllOfCheck)
     }
+    # --- 15. Run X (ticket 11.12, AD-17): N+2 never reports readiness and the supervisor rolls back to N+1; the older version folders go after a good start ---
+    # S1 = the supervisor of N+1 (started by the check with a plain `Start-Process`, the only process that gets MEDIASTATION_DEBUG_CRASH=dispatcher:0.05@N+2, and so does everything it
+    # starts: its child and, by the handoff, S2 and the children of N+2). N+2 is the package of N+1 under another folder name, so the switch crashes only the exe of that folder (before
+    # readiness, 50 ms after the start), never N+1. S2 = the supervisor of N+2 (`--supervise --rollback-to N+1`), S3 = the supervisor of N+1 that the rollback starts (`--supervise`).
+    $found = New-Found
+    $sS1 = 0
+    $sS2 = 0
+    $sS3 = 0
+    $versionOld = '0.0.0-check.1'
+    $versionBroken = "0.0.2-check.$stamp"
+    $versionDirOld = Join-Path $installRoot $versionOld
+    $versionDirBroken = Join-Path $installRoot $versionBroken
+    $userRejectedFile = Join-Path $userDataRoot 'rejected-versions.json'
+    $userRejectedBefore = Test-Path -LiteralPath $userRejectedFile
+    try {
+        if (-not (Test-Path -LiteralPath $exePathNext -PathType Leaf)) { throw "no $exePathNext (run H did not unpack N+1)" }
+        [void](New-Item -ItemType Directory -Path $versionDirOld -Force)
+        [System.IO.File]::WriteAllText((Join-Path $versionDirOld 'marker.txt'), 'the old version folder of run X', $utf8)
+        $partialBroken = Join-Path $installRoot ".$versionBroken.partial-$([guid]::NewGuid().ToString('N'))"
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($zipNext, $partialBroken)
+        [System.IO.Directory]::Move($partialBroken, $versionDirBroken)
+        if (-not (Test-Path -LiteralPath (Join-Path $versionDirBroken 'MediaStation.exe') -PathType Leaf)) { throw "no MediaStation.exe in $versionDirBroken after the extraction" }
+        Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = $NativeAppId; category = 'video'; title = 'Supervise check'; icon = 'supervise-check.png'; exe = $standinExe; args = @() })
+
+        $crashSwitch = "dispatcher:0.05@$versionBroken"
+        $s1Process = $null
+        $env:MEDIASTATION_DEBUG_CRASH = $crashSwitch
+        try { $s1Process = Start-Process -FilePath $exePathNext -ArgumentList @('--supervise') -WorkingDirectory $versionDirNext -PassThru }
+        finally { Remove-Item Env:\MEDIASTATION_DEBUG_CRASH -ErrorAction SilentlyContinue }
+        $sS1 = [int]$s1Process.Id
+        Note "run X: S1 (supervisor of N+1) pid $sS1, MEDIASTATION_DEBUG_CRASH=$crashSwitch for this start only"
+        $pairX = $null
+        if (-not (Wait-For -Seconds 60 -What 'S1 with its child (run X)' -Condition { $script:pairX = Find-SupervisorPair -Folder $versionDirNext; $null -ne $script:pairX.Supervisor -and [int]$script:pairX.Supervisor.ProcessId -eq $sS1 -and $null -ne $script:pairX.Child })) {
+            $found.Add('no supervisor S1 with a child of the version folder N+1 within 60 s')
+        }
+        else {
+            $c1X = [int]$pairX.Child.ProcessId
+            if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the child of S1 (run X)' -Condition { @(Get-ChildEntries -ChildPid $c1X -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the child of S1 within 60 s') }
+            if (-not (Wait-For -Seconds 15 -What 'readySignaled of the child of S1 (run X)' -Condition { @(Get-ChildEntries -ChildPid $c1X -Msg 'readySignaled').Count -ge 1 })) { $found.Add('no readySignaled of the child of S1 within 15 s of its home screen') }
+            if (-not (Wait-For -Seconds 30 -What 'superviseCleanup of S1 (run X)' -Condition { @(Get-SEntries -SupervisorPid $sS1 -Msg 'superviseCleanup').Count -ge 1 })) { $found.Add('S1 logged no superviseCleanup within 30 s of the first ready child') }
+            if (Test-Path -LiteralPath $versionDirOld) { $found.Add("the old version folder $versionOld is still there after the first ready child of N+1") }
+            foreach ($required in @($versionDir, $versionDirNext, $versionDirBroken)) { if (-not (Test-Path -LiteralPath $required -PathType Container)) { $found.Add("the folder $required was deleted by the cleanup of S1 (it is the previous version or a higher one)") } }
+            # The state the rollback must leave alone: the check's own config, data and profiles by hash, and the logs by their first bytes.
+            $hashesBeforeX = @{}
+            foreach ($name in @('config', 'data', 'profiles')) { $hashesBeforeX[$name] = Get-FolderHash -Folder (Join-Path $dataRoot $name) }
+            $logSnapshotX = Get-LogSnapshot -Dir $checkLogsDir
+
+            $applyX = Start-Process -FilePath $exePathNext -ArgumentList @('--apply-version', ('"' + $versionDirBroken + '"')) -WorkingDirectory $versionDirNext -Wait -PassThru
+            $applyX.WaitForExit()
+            Note "run X: --apply-version of $versionBroken exited $($applyX.ExitCode)"
+            if ($applyX.ExitCode -ne 0) { $found.Add("--apply-version of N+2 exited $($applyX.ExitCode), expected 0") }
+            if (-not (Wait-SupervisorEnded -SupervisorPid $sS1 -Seconds 90)) { $found.Add('S1 did not end within 90 s of --apply-version') }
+            $handoffX = @(Get-SEntries -SupervisorPid $sS1 -Msg 'superviseHandoff') | Select-Object -First 1
+            if ($null -eq $handoffX) { $found.Add('S1 logged no superviseHandoff') }
+            else {
+                $sS2 = [int]$handoffX.data.supervisorPid
+                Note "run X: S2 (supervisor of N+2) pid $sS2"
+                # Three starts that crash (backoff 1 s and 2 s between them; a crash may wait for the error reporting of Windows) and the rollback.
+                if (-not (Wait-For -Seconds 120 -What 'superviseRolledBack of S2 (run X)' -Condition { @(Get-SEntries -SupervisorPid $sS2 -Msg 'superviseRolledBack').Count -ge 1 })) {
+                    $found.Add('S2 logged no superviseRolledBack within 120 s of the handoff (no rollback after three failed starts)')
+                }
+                else {
+                    $rolledX = @(Get-SEntries -SupervisorPid $sS2 -Msg 'superviseRolledBack') | Select-Object -First 1
+                    $sS3 = [int]$rolledX.data.supervisorPid
+                    Note "run X: S3 (supervisor of N+1 after the rollback) pid $sS3"
+                    $pairS3 = $null
+                    if (-not (Wait-For -Seconds 60 -What 'S3 with its child (run X)' -Condition { $script:pairS3 = Find-SupervisorPair -Folder $versionDirNext; $null -ne $script:pairS3.Supervisor -and [int]$script:pairS3.Supervisor.ProcessId -eq $sS3 -and $null -ne $script:pairS3.Child })) {
+                        $found.Add('no supervisor S3 with a child of the version folder N+1 within 60 s of the rollback')
+                    }
+                    else {
+                        $c3X = [int]$pairS3.Child.ProcessId
+                        $s3CommandLine = [string]$pairS3.Supervisor.CommandLine
+                        if ($s3CommandLine -notmatch '--supervise\s*"?\s*$' -or $s3CommandLine -match '--rollback-to') { $found.Add("S3 has the command line '$s3CommandLine', expected one that ends with --supervise and has no --rollback-to") }
+                        if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the child of S3 (run X)' -Condition { @(Get-ChildEntries -ChildPid $c3X -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the child of S3 within 60 s') }
+                        if (-not (Wait-For -Seconds 15 -What 'readySignaled of the child of S3 (run X)' -Condition { @(Get-ChildEntries -ChildPid $c3X -Msg 'readySignaled').Count -ge 1 })) { $found.Add('no readySignaled of the child of S3 within 15 s of its home screen') }
+                        if (-not (Wait-For -Seconds 30 -What 'superviseCleanup of S3 (run X)' -Condition { @(Get-SEntries -SupervisorPid $sS3 -Msg 'superviseCleanup').Count -ge 1 })) { $found.Add('S3 logged no superviseCleanup within 30 s of the first ready child') }
+                        # Measured and only reported, as in run K: whether the window on top after the rollback is the child.
+                        Start-Sleep -Milliseconds 500
+                        $front = Get-ForegroundPid
+                        $who = if ($front -eq $c3X) { 'child' } else { "other pid $front" }
+                        Note "MEASURED rollback: the window on top belongs to the $who"
+                        $remarks.Add("Window on top after the rollback (measured, not a gate): the $who")
+                        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '15 window on top'; status = 'measured'; detail = @("rollback: the window on top belongs to the $who") })
+
+                        $presentNames = @(Get-ChildItem -LiteralPath $installRoot -Directory | ForEach-Object { $_.Name })
+                        foreach ($problem in (Get-VersionFolderProblems -Present $presentNames -Expected @($version, $versionNext))) { $found.Add($problem) }
+                        $rejectedFile = Join-Path $dataRoot 'rejected-versions.json'
+                        if (-not (Test-Path -LiteralPath $rejectedFile -PathType Leaf)) { $found.Add("no $rejectedFile after the rollback") }
+                        else {
+                            Copy-Item -LiteralPath $rejectedFile -Destination (Join-Path $evidenceDir 'rejected-versions.json') -Force
+                            foreach ($problem in (Get-RejectedFileProblems -Text ([System.IO.File]::ReadAllText($rejectedFile)) -Version $versionBroken)) { $found.Add($problem) }
+                        }
+                        if (-not $userRejectedBefore -and (Test-Path -LiteralPath $userRejectedFile)) { $found.Add("rejected-versions.json was created in the data of the user ($userRejectedFile)") }
+                        foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePathNext -VersionDir $versionDirNext -User $user)) { $found.Add("after the rollback: $problem") }
+                        Close-ShellWindow -ChildPid $c3X
+                        if (-not (Wait-SupervisorEnded -SupervisorPid $sS3 -Seconds 60)) { $found.Add('S3 did not end within 60 s of the child closing') }
+                    }
+                }
+            }
+            # What the whole run must have left alone, read when everything has ended: config, data and profiles of the check unchanged, only lines appended to the logs.
+            foreach ($name in @('config', 'data', 'profiles')) {
+                $hashNow = Get-FolderHash -Folder (Join-Path $dataRoot $name)
+                if ($hashNow -cne $hashesBeforeX[$name]) { $found.Add("the files of $name\ of the check's data root changed between the first ready child of N+1 and the end of run X") }
+            }
+            foreach ($problem in (Get-LogAppendProblems -Before $logSnapshotX -After (Get-LogSnapshot -Dir $checkLogsDir -Prefix $logSnapshotX))) { $found.Add($problem) }
+        }
+        if ($sS1 -gt 0 -and $sS2 -gt 0 -and $sS3 -gt 0) {
+            $runS1 = Get-RunOf -SupervisorPid $sS1
+            $runS2 = Get-RunOf -SupervisorPid $sS2
+            $runS3 = Get-RunOf -SupervisorPid $sS3
+            foreach ($problem in (Get-RollbackRunProblems -S1 $runS1 -S2 $runS2 -S3 $runS3 -VersionOld $versionOld -VersionPrevious $version -VersionCurrent $versionNext -VersionBroken $versionBroken -CrashExitCode $CrashExitCode -NotBefore $notBefore -MaxDelayMs $MaxDelayMs)) { $found.Add($problem) }
+            if ($null -ne $runS1) { foreach ($problem in (Get-LevelProblems -Run $runS1 -Allowed $AllowedX)) { $found.Add("S1: $problem") } }
+            if ($null -ne $runS2) { foreach ($problem in (Get-LevelProblems -Run $runS2 -Allowed $AllowedX2)) { $found.Add("S2: $problem") } }
+            if ($null -ne $runS3) { foreach ($problem in (Get-LevelProblems -Run $runS3 -Allowed $AllowedX)) { $found.Add("S3: $problem") } }
+        }
+        else { $found.Add("run X did not reach all three supervisors (S1 $sS1, S2 $sS2, S3 $sS3), so its entries were not scored") }
+    }
+    catch { $found.Add("run X aborted: $($_.Exception.Message)") }
+    Complete-Step -Name '15 run X (rollback after three failed starts, cleanup of older versions)' -Found $found
+    [void](Stop-AllOfCheck)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'moonlight and windows restart'; status = 'notApplicable'; reason = "a real Moonlight after a restart and the restart of Windows go to the user's batch acceptance on UM760" })
     $remarks.Add("A real Moonlight after a restart and the restart of Windows: not applicable here; they go to the user's batch acceptance on UM760")
 }
@@ -2215,7 +2601,7 @@ catch {
     $failures.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    # --- 15. Clean up: only what this run created ---
+    # --- 16. Clean up: only what this run created ---
     $stepFound = New-Found
     if ($null -ne $instanceEvent) { $instanceEvent.Dispose() }
     if ($null -ne $mutex) { try { $mutex.ReleaseMutex() } catch { } ; $mutex.Dispose() }
@@ -2230,7 +2616,7 @@ finally {
     try {
         $trust = Get-TrustProblems -Before $trustBefore -After (Get-TrustSnapshot)
         foreach ($problem in @($trust.Problems)) { $stepFound.Add($problem) }
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '15 trust'; problems = @($trust.Problems); notes = @($trust.Notes) })
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '16 trust'; problems = @($trust.Problems); notes = @($trust.Notes) })
     }
     catch { $stepFound.Add("the certificate stores and Edge policies could not be compared: $($_.Exception.Message)") }
     # The pids the data root of the check saw and its log, before that folder is removed.
@@ -2253,7 +2639,7 @@ finally {
     }
     catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
     if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
-    Complete-Step -Name '15 cleanup' -Found $stepFound
+    Complete-Step -Name '16 cleanup' -Found $stepFound
 }
 
 Write-Host ''
