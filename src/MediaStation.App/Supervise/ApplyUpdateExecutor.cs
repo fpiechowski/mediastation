@@ -69,6 +69,13 @@ public sealed class ApplyUpdateExecutor : IUpdatePort
             return;
         }
 
+        // The supervisor could not point any task at the new version without a name: end nothing instead of restarting the child for a handoff that will fail.
+        if (string.IsNullOrWhiteSpace(_install?.TaskName))
+        {
+            Reject(command, "applyUpdateRejected", SupervisorHandoff.NoTaskName);
+            return;
+        }
+
         try
         {
             Directory.CreateDirectory(_stagingDir);

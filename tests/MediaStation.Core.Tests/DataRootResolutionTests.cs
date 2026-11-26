@@ -99,4 +99,3 @@ public class DataRootResolutionTests
 
     private static DataRootResolution Resolve(string json) => DataRootResolution.Resolve(new InstallFile.Text(json), Local);
 }
-

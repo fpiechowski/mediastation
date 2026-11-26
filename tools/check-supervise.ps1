@@ -827,7 +827,8 @@ function Get-HandoffSamplingProblems {
     return $problems.ToArray()
 }
 
-function Get-LevelProblems {    # `warn` and `error` entries of a run whose message is not in the list of the run. -AllowFailedState (run A, ticket 11.4) also lets the one warn that
+function Get-LevelProblems {
+    # `warn` and `error` entries of a run whose message is not in the list of the run. -AllowFailedState (run A, ticket 11.4) also lets the one warn that
     # entering Failed leaves through: appStateChanged whose data.to is `failed` (Test-FailedStateEntry), never an appStateChanged by its name.
     param([object]$Run, [string[]]$Allowed, [switch]$AllowFailedState)
     $problems = New-Object System.Collections.Generic.List[string]
@@ -2246,5 +2247,5 @@ if ($failures.Count -gt 0) {
     $failures | ForEach-Object { Write-Host ('  - ' + $_) }
     exit 1
 }
-Write-Host 'VERDICT PASS: after each kill the supervisor restarts the child with a rising backoff, the child shows the home screen and adopts the running app (same window, same process); a shell that cannot start never shows a dialog under the supervisor; exit 3 and an invalid install.json are not restarted; a renderer that dies is reloaded (the second death within 60 s, and a dead WebView2 browser process, end the child with 11 and the supervisor restarts it, the home screen comes back); the death of an app process in Foreground and in Background is one warn appStateChanged to failed with an info processExited and no restart; a missing shell document ends each child with 5 and no dialog; a version N+1 applied over N with `--apply-version` is taken over by a new supervisor (the task re-pointed, `--rollback-to` N, the running app adopted, a bad target refused with 16); the readiness of a child, not its life time, resets the backoff; nothing reached the log, the folders or the config of the user.' -ForegroundColor Green
+Write-Host 'VERDICT PASS: after each kill the supervisor restarts the child (after 1 s when it had reported readiness; a child that fails before readiness, runs W and L, waits twice as long each time), the child shows the home screen and adopts the running app (same window, same process); a shell that cannot start never shows a dialog under the supervisor; exit 3 and an invalid install.json are not restarted; a renderer that dies is reloaded (the second death within 60 s, and a dead WebView2 browser process, end the child with 11 and the supervisor restarts it, the home screen comes back); the death of an app process in Foreground and in Background is one warn appStateChanged to failed with an info processExited and no restart; a missing shell document ends each child with 5 and no dialog; a version N+1 applied over N with `--apply-version` is taken over by a new supervisor (the task re-pointed, `--rollback-to` N, the running app adopted, a bad target refused with 16); the readiness of a child, not its life time, resets the backoff; nothing reached the log, the folders or the config of the user.' -ForegroundColor Green
 exit 0

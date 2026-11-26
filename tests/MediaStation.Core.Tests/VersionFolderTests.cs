@@ -30,6 +30,7 @@ public class VersionFolderTests
     [InlineData("1.0.0/x")]
     [InlineData("abc")]
     [InlineData("..")]
+    [InlineData("١.٢.٣")]
     public void Anything_else_is_not(string? name)
     {
         Assert.False(VersionFolder.IsValidName(name));

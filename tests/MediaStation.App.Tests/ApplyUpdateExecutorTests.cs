@@ -99,6 +99,17 @@ public sealed class ApplyUpdateExecutorTests : IDisposable
     }
 
     [Fact]
+    public void Install_json_without_a_task_name_fails_the_command_and_the_process_keeps_running()
+    {
+        Executor(install: Install with { TaskName = null }).Apply(new ApplyUpdate(13, @"C:\i\1.0.1"));
+
+        Assert.Equal([new CommandFailed(13, ErrorCode.UpdateApplyRejected)], _posted);
+        Assert.Empty(_shutdowns);
+        Assert.Equal("noTaskName", Assert.Single(_log.Entries).Data!["reason"]);
+        Assert.False(Directory.Exists(_staging));
+    }
+
+    [Fact]
     public void A_staging_path_that_is_a_file_fails_the_write_and_keeps_the_process_running()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_staging)!);

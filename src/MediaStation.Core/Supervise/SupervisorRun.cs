@@ -56,7 +56,10 @@ public interface IHandoffPort
     /// <exception cref="Exception">Any failure; the handoff is then abandoned.</exception>
     void RepointTask(string taskName, string exePath, string arguments, string workingDirectory);
 
-    /// <summary>Starts the new supervisor outside this process tree's job and returns its pid.</summary>
+    /// <summary>
+    /// Starts the new supervisor and returns its pid. It must outlive this process: whether a plain process start survives the end of the task instance
+    /// is shown by run H of <c>tools/check-supervise.ps1</c> (the new supervisor alive 30 s after the old one ended); if it does not, the start needs a breakaway from the job of the task.
+    /// </summary>
     /// <exception cref="Exception">Any failure; the task is then pointed back at this version.</exception>
     int StartSupervisor(string exePath, string workingDirectory, IReadOnlyList<string> arguments);
 }

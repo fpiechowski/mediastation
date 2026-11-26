@@ -294,6 +294,27 @@ public class SupervisorRunTests
     }
 
     [Fact]
+    public async Task A_task_that_cannot_be_put_back_after_a_failed_start_is_logged_and_the_supervisor_keeps_the_child_running()
+    {
+        var handoff = new FakeHandoff { Request = HandoffRequest.Serialize("1.2.4"), StartError = new Win32Exception("no exe") };
+        handoff.RepointErrors.Enqueue(null);
+        handoff.RepointErrors.Enqueue(new InvalidOperationException("restore failed"));
+        var time = new CountingTimeProvider();
+        var launcher = new FakeLauncher(Step.Exit((int)ExitCode.ApplyVersion), Step.Exit(0));
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None, handoff: handoff);
+        await AdvanceThroughFailure(time, log, launcher, failures: 1, expectedStarts: 2);
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        Assert.Equal(2, handoff.Calls.Count(call => call.StartsWith("repoint", StringComparison.Ordinal)));
+        var restore = log.Entries.Single(entry => entry.Msg == "superviseTaskRestoreFailed");
+        Assert.Equal(LogLevel.Error, restore.Level);
+        Assert.Equal("startFailed", log.Entries.Single(entry => entry.Msg == "superviseHandoffFailed").Data!["reason"]);
+        Assert.Equal(1, log.Entries.Count(entry => entry.Msg == "superviseTaskRepointed"));
+    }
+
+    [Fact]
     public async Task The_code_of_apply_version_failed_is_a_plain_failure_for_the_supervisor()
     {
         var time = new CountingTimeProvider();

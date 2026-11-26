@@ -698,4 +698,3 @@ public class CommandRouterTests
         public void Execute(TimerCommand command) => Executed.Add(command);
     }
 }
-

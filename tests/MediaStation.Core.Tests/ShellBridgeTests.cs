@@ -305,4 +305,3 @@ public class ShellBridgeTests
         Assert.IsType<LaunchApp>(Assert.Single(rig.Intents));
     }
 }
-

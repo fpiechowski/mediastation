@@ -118,4 +118,3 @@ public class SupervisorBackoffTests
         Assert.Equal(TimeSpan.FromSeconds(30), SupervisorBackoff.MaxDelay);
     }
 }
-

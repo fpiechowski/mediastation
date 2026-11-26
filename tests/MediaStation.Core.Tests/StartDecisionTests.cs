@@ -299,4 +299,3 @@ public class StartDecisionTests
         Assert.Throws<ArgumentNullException>(() => StartDecision.Decide([], null!));
     }
 }
-

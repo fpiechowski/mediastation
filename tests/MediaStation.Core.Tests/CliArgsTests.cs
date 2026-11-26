@@ -327,4 +327,3 @@ public class CliArgsTests
     private static string InvalidReason(params string[] args) =>
         Assert.IsType<CliParseResult.Invalid>(CliArgs.Parse(args)).Reason;
 }
-

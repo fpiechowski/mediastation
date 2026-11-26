@@ -3,20 +3,48 @@ title: 'Wersjonowana instalacja: handoff supervisora przepina zadanie na nowy ka
 type: 'feature'
 ticket: 11
 created: '2026-11-26'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: 'f0b4f0899c10a55bb178c0b17e32b1da8bc34435'
 route: 'full'
 route_source: 'pinned'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      Nowy supervisor startowany zwykłym `Process.Start` może zginąć razem z instancją zadania, gdy stary supervisor się kończy (job obiektu Task Scheduler).
+    evidence: |-
+      Nic w kodzie nie robi breakaway z joba; przeżycie nowego supervisora rozstrzyga bieg H kontroli (próbki 250 ms do 30 s po końcu starego). Poprawka, jeśli zginie: `CREATE_BREAKAWAY_FROM_JOB` albo start przez Run zadania (plan, Design Notes: dev #2).
+    location: >-
+      src/MediaStation.App/Supervise/SupervisorHandoffPlatform.cs (StartSupervisor)
+    severity: medium (unverified)
+  - summary: >-
+      Gdy nowy supervisor wystartuje, ale od razu zginie, zadanie zostaje przepięte na nową wersję, a stary supervisor kończy się kodem 0 bez przywrócenia.
+    evidence: |-
+      Przywrócenie jest tylko przy wyjątku `StartSupervisor`; rollback po nieudanych startach to ticket 11.12. Rozstrzyga go E2E (zadanie po handoffie) i ticket 12.
+    location: >-
+      src/MediaStation.Core/Supervise/SupervisorRun.cs (TryHandoff)
+    severity: medium (unverified)
+  - summary: >-
+      `RegisterTaskDefinition` z `TASK_LOGON_INTERACTIVE_TOKEN` i pustym użytkownikiem mógłby zmienić principal zadania, które nie ma takiego logowania.
+    evidence: |-
+      Zadanie z `install.ps1` ma `Interactive` i `Limited`; `Get-TaskProblems` w biegu H sprawdza typ logowania, poziom, trigger i ustawienia po handoffie. Obiekty COM nie są zwalniane jawnie (tylko `service`), co przy jednorazowym wywołaniu nie szkodzi.
+    location: >-
+      src/MediaStation.App/Platform/System/ScheduledTaskAction.cs
+    severity: medium (unverified)
+  - summary: >-
+      `--apply-version` kończy się kodem 0 po odbiorze pliku, nawet gdy dziecko potem odrzuci cel (DW-327).
+    evidence: |-
+      Wykonawca sprawdza ostrzej niż CLI (`rejectCurrent`, `notSupervised`, `noTaskName`, zapis); rozstrzygnięcie należy do architektury.
+    location: >-
+      src/MediaStation.App/Supervise/ApplyVersionMode.cs
+    severity: low
 ---
 
 <intent-contract>
@@ -121,10 +149,46 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev (`bmad-build-auto`, ta sama sesja), 2026-11-26, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Commity: `373f940` (src i testy), `9bb84b2` (kontrola i fixture), `d81679f` (AD-17, DW-325, DW-326).
+
+Decyzje i odstępstwa (wszystkie `(auto)`):
+- **Przepięcie zadania przez COM późnym wiązaniem, nie CsWin32 i nie `schtasks`.** `ScheduledTaskAction.Repoint` używa `Schedule.Service` przez `dynamic` (`Connect`, `GetFolder`, `GetTask`, `Definition.Actions`, `RegisterTaskDefinition` z `TASK_UPDATE` i `TASK_LOGON_INTERACTIVE_TOKEN`). Powód: nie wymaga wygenerowanych typów `VARIANT` ani konwersji XML (wyjście `schtasks /Query /XML` idzie w stronie kodowej konsoli i psuje ścieżki z polskimi literami, np. `C:\Users\Użytkownik\...`). Dopuszczone przez plan jako alternatywa; wynik potwierdzi dopiero E2E (krok 13 kontroli).
+- **`CommandRouter` dostaje `IUpdatePort? update = null` jako ostatni parametr**, a nie w środku listy: 22 miejsca w testach tworzą router, a `ApplyUpdate` bez portu kończy się wpisem `commandWithoutPort` (warn). W aplikacji port jest zawsze podany.
+- **Gotowość wymaga `ready` strony.** `ShellBridge` woła `onHomeScreen` dopiero, gdy strona zgłosiła `ready` (po nawigacji flaga spada), bo widok przyjmuje snapshot także przed załadowaniem strony; sam wysłany snapshot nie dowodzi ekranu głównego (DW-326).
+- **`SupervisedChild.SupervisorPid`** (nowa funkcja obok `IsSupervised`, ta sama reguła); `CompositionRoot` dalej wylicza `supervised` z `IsSupervised` (test `CompositionRootStartupOrderTests`).
+- **Kontrola:** `Split-SupervisorRuns` zakłada, że stary supervisor zapisuje `superviseHandoff` i `stop` przed `start` nowego (nowy proces potrzebuje setek ms). Bieg H2 (Netflix) idzie za krokiem 12 i używa tej samej kopii profilu; gdy krok 12 był not applicable, H2 też. Własne testy kontroli: 196 przypadków `-SelfTest` (fixture: dziesięć biegów, w tym dwa biegi handoffu).
+- `ApplyVersionRequestWatcher` zabiera plik na `Created`/`Renamed`/`Changed` pod blokadą; zatrzymany plik zastany przy starcie jest usuwany i nigdy nie stosowany.
+
+Pliki: Core: `Supervise/{VersionFolder,InstallContext,ApplyVersionTarget,HandoffRequest,ApplyVersionRequest,SupervisorHandoff,SupervisorBackoff,SupervisorRun,SupervisedChild}.cs`, `Cli/{CliArgs,StartDecision,ExitCode}.cs`, `Install/DataRootResolution.cs`, `Contracts/{AppCommands,Messages,MessageTypes}.cs`, `Ports/Ports.cs`, `Orchestrator/{Orchestrator,Orchestrator.Update}.cs`. App: `Supervise/{ReadinessSignal,ApplyUpdateExecutor,ApplyVersionRequestWatcher,ApplyVersionMode,SupervisorHandoffPlatform,SuperviseMode}.cs`, `Platform/System/ScheduledTaskAction.cs`, `Shell/{ShellBridge,ShellRecovery}.cs`, `Orchestrator/CommandRouter.cs`, `DataPaths.cs`, `CompositionRoot.cs`. Narzędzia: `tools/check-supervise.ps1`, `tools/fixtures/check-supervise.fixture.jsonl`. Dokumenty: `deferred-work.md` (DW-325, DW-326), AD-17 i `.memlog.md`.
 ## Plan Change Log
 
 ## Review Triage Log
 
+### 2026-11-26 — Review pass
+- verdicts: 44 findings — high 0, medium 3, low 15, false 7, maybe-false 3 (plus 16 rows of the intent-alignment lens, descriptive, no verdict)
+- findings:
+  - `[low]` `[defer]` Backoff w pętli po gotowości (1 s bez końca) — DW-325 opisuje to z planu; dopisano dziecko na ekranie błędu configu.
+  - `[low]` `[defer]` `--apply-version` kod 0 po odbiorze, mimo odrzucenia przez dziecko — DW-327 (owner: architecture).
+  - `[maybe-false]` `[defer]` Nowy supervisor może zginąć z jobem zadania — rozstrzyga bieg H (próbki), poprawka dev #2 z planu; zapisane w `deferred`.
+  - `[low]` `[reject]` `--rollback-to` sparsowany, nieużyty — świadomie: rollback buduje 11.12, w 11.11 tylko trafia do `start` (plan, Design Notes).
+  - `[low]` `[reject]` `TryHandoff` zamienia powód parsera na `noRequest` — to wiersz macierzy planu („brak/zły plik: noRequest”).
+  - `[low]` `[reject]` Watcher: wyścig między usunięciem starego pliku a włączeniem, brak `Error`, pliki `.tmp` — okno mikrosekund i wymaga CLI w tej chwili; poprawka dodaje gałęzie za mało; `.tmp` zostaje w `staging\` i jest nadpisywany.
+  - `[false]` `[reject]` Osierocony `handoff-<pid>.json` i powtórzenie po ponownym użyciu pid — supervisor czyta plik tylko po kodzie 15, a dziecko zapisuje go tuż przed (`overwrite`), więc stary plik nie jest odczytany.
+  - `[maybe-false]` `[defer]` `ScheduledTaskAction`: brak testu jednostkowego, principal przy `RegisterTaskDefinition`, brak zwalniania obiektów COM — wpis w `deferred`; testuje to bieg H (`Get-TaskProblems` po handoffie).
+  - `[low]` `[patch]` `VersionFolder` używa `\d` (cyfry Unicode) — poprawione na `[0-9]`, test z cyframi arabskimi. Kropka na końcu sufiksu zostaje (ta sama reguła co nazwa paczki w `install.ps1`).
+  - `[low]` `[patch]` Tekst werdyktu mówi o „rosnącym backoffie” w biegu K — poprawiony na regułę gotowości.
+  - `[low]` `[patch]` `function Get-LevelProblems {` sklejone z komentarzem; puste linie na końcu plików — poprawione.
+  - `[low]` `[patch]` Wykonawca `ApplyUpdate` kończy dziecko przy braku `taskName`, choć handoff i tak padnie (`noTaskName`) — dodany strażnik `noTaskName` w wykonawcy i test.
+  - `[low]` `[patch]` Brak testu, gdy przywrócenie zadania po `startFailed` też rzuca — dodany test `A_task_that_cannot_be_put_back_...`.
+  - `[low]` `[patch]` Komentarz `IHandoffPort.StartSupervisor` obiecuje start poza jobem, kod tego nie robi — komentarz mówi, co rozstrzyga bieg H.
+  - `[low]` `[reject]` Różnica języka powodów w `CliArgs` — plan: nowe powody po angielsku.
+  - `[low]` `[reject]` Duplikaty parserów, nazwy, rzutowanie wzorcem, `fromVersion`/`rollbackTo` ta sama wartość, opcjonalny port routera, ten sam `ErrorCode` dla zapisu — kosmetyka bez nazwanej szkody; opcjonalny port opisany w Implementation Notes.
+  - `[low]` `[reject]` Watcher: `File.Delete` po odczycie, wyjątek spoza `IOException` w wykonawcy i przy starcie watchera, latch `ReadinessSignal` przed `Set` — niskie prawdopodobieństwo, poprawka dodaje gałęzie; awaria watchera wyłącza tylko `--apply-version`.
+  - `[false]` `[reject]` Brak plików schematów w diffie — generowane przy buildzie (`npm run contracts`), testy kontraktów zielone.
+  - `[false]` `[reject]` Brak zmian AD i ticketu w diffie — diff obejmuje `src`, `tests`, `tools`; AD-17, DW i memlog są w commicie `d81679f`.
+  - `[false]` `[reject]` `_pageReady` redundantny w `ShellBridge` — `Flush` wysyła snapshot także bez `ready` (test pokazał wywołanie bez flagi), flaga jest potrzebna.
+  - `[false]` `[reject]` Opis, co dzieje się z Moonlightem i Edge przy kodzie 15 — to adopcja AD-10; bieg H sprawdza stand-in `native`, Netflix to best-effort (H2) i zbiorczy odbiór.
+  - `[false]` `[reject]` Wiersze audytora zgodności z intencją (odczyty A–E) — opis, bez nowych wad; rozbieżności (ścieżka vs nazwa wersji, `--apply-version` przez kanał plikowy, gotowość po `ready` strony) to decyzje planu `(auto)` i DW-326.
 ## Design Notes
 
 Decyzje planu (2026-11-26 (auto), etap plan, ran on UM760; Build lead przekaże je w handoffie):
@@ -184,4 +248,14 @@ Nowe wpisy rejestru (dev dopisuje do `deferred-work.md`, format jak DW-324):
 
 ## Auto Run Result
 
-Status: ready-for-dev (etap plan, `bmad-build-auto`, route `full`, pinned; halt po planowaniu). Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26, baseline `f0b4f0899c10a55bb178c0b17e32b1da8bc34435`, gałąź `ticket/11.11-wersjonowana-instalacja-handoff-supervisora`. Kodu nie zmieniono. Decyzje planu (auto) są w Design Notes; nowe wpisy rejestru do dopisania w etapie dev: DW-325, DW-326 (oba `owner: architecture`).
+Status: built (etap dev, `bmad-build-auto`, route `full`, review `thorough`). Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26.
+
+Zmiana: dziecko zgłasza gotowość (`Local\MediaStation.Ready.<pid>`) po pierwszym snapshocie ekranu głównego, który dotarł do strony po jej `ready`, a gotowość zastąpiła próg 60 s w backoffie; Command `ApplyUpdate` (z Eventu `ApplyVersionRequested`) kończy dziecko kodem 15 z nazwą wersji w `staging\handoff-<pid>.json`; supervisor robi handoff (przepięcie zadania z `install.json` przez COM, nowy supervisor z `--rollback-to`, koniec z kodem 0); `MediaStation.exe --apply-version <katalog wersji>` daje tę samą drogę dla autora (plik `staging\apply-version.request.json`, kody 0 i 16). `tools/check-supervise.ps1` ma bieg H (13) i H2 (14, `-Netflix`), cleanup to krok 15.
+
+Review: 4 soczewki (blind-hunter, edge-case-hunter, verification-gap, intent-alignment); patche: 6 (wszystkie low), odroczone: 4 (DW-325 uzupełniony, DW-327, dwa ryzyka E2E: job zadania i przywracanie zadania, principal przy rejestracji), odrzucone: reszta z uzasadnieniem w `## Review Triage Log`. `followup_review_recommended: false` (żaden patch nie był high, medium: 0).
+
+Weryfikacja na UM760: `dotnet test MediaStation.slnx` 4933 testy, 4932 zielone, 1 pominięty, 0 niepowodzeń (w tym `ForegroundTextSinkNotepadTests` bez porażek); `web`: `npm run contracts` i `npm run typecheck` exit 0; `check-supervise.ps1 -SelfTest` 196 przypadków PASS w Windows PowerShell 5.1 i pwsh 7; `check-install.ps1 -SelfTest` 44 PASS (oba); `check-checks-module.ps1` i `check-run-entries.ps1` exit 0 (oba). Kontrola na żywo (`check-supervise.ps1 -Netflix`, `check-install.ps1`) jest etapem E2E; dev jej nie uruchamiał.
+
+Ryzyka dla E2E: (1) `Schedule.Service` przez `dynamic` nie był jeszcze uruchomiony na zadaniu; (2) przeżycie nowego supervisora po końcu instancji zadania (job); (3) kolejność wpisów starego `stop` i nowego `start` w logu (założenie `Split-SupervisorRuns`); (4) kontrola buduje drugą paczkę, więc krok 1 jest dłuższy.
+
+Poprzedni stan planu: ready-for-dev (etap plan, `bmad-build-auto`, route `full`, pinned; halt po planowaniu). Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26, baseline `f0b4f0899c10a55bb178c0b17e32b1da8bc34435`, gałąź `ticket/11.11-wersjonowana-instalacja-handoff-supervisora`. Kodu nie zmieniono. Decyzje planu (auto) są w Design Notes; nowe wpisy rejestru do dopisania w etapie dev: DW-325, DW-326 (oba `owner: architecture`).

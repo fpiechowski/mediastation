@@ -3398,7 +3398,7 @@ origin: Dev 11.11 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteM
 location: src/MediaStation.Core/Supervise/SupervisorBackoff.cs (Next(childWasReady)), src/MediaStation.Core/Supervise/SupervisorRun.cs
 source_spec: epic-deploy-resilience, ticket 11.11 (AD-17 „Gotowość”)
 severity: low
-reason: Dziecko, które zgłosiło gotowość i padło, zeruje licznik, więc kolejny start jest zawsze próbą 1 po 1000 ms. Dawniej awaria po ekranie głównym, ale przed upływem 60 s, rosła do 30 s. Dziecko, które pada tuż po ekranie głównym w pętli (np. crash w Orchestratorze po starcie), restartuje się więc co ok. 1 s bez limitu, a nie z narastającym odstępem. Decyzja, czy potrzebny jest limit restartów, dolny próg życia po gotowości albo zachowanie progu 60 s obok gotowości, należy do architektury (AD-2, AD-17). Plan 11.11 przyjął regułę z wpisu (gotowość zastępuje próg).
+reason: Dziecko, które zgłosiło gotowość i padło, zeruje licznik, więc kolejny start jest zawsze próbą 1 po 1000 ms. Dawniej awaria po ekranie głównym, ale przed upływem 60 s, rosła do 30 s. Dziecko, które pada tuż po ekranie głównym w pętli (np. crash w Orchestratorze po starcie), restartuje się więc co ok. 1 s bez limitu, a nie z narastającym odstępem. Decyzja, czy potrzebny jest limit restartów, dolny próg życia po gotowości albo zachowanie progu 60 s obok gotowości, należy do architektury (AD-2, AD-17). Plan 11.11 przyjął regułę z wpisu (gotowość zastępuje próg). Dotyczy też dziecka, które zostaje na ekranie błędu configu (nigdy nie jest gotowe) i pada po wielu godzinach: jego awaria jest dalej „poprzednia próba + 1”, bo życie dziecka już nic nie resetuje.
 owner: architecture
 status: open
 
@@ -3408,5 +3408,14 @@ location: rchitecture-mediastation.md AD-17 (punkty „Gotowość” i „--sup
 source_spec: epic-deploy-resilience, ticket 11.11 (plan, Design Notes)
 severity: low
 reason: AD-17 mówi, że dziecko sygnalizuje gotowość „po pierwszym wyrenderowanym snapshotcie ekranu głównego”, i nie podaje, jak ręczne zastosowanie wersji trafia do działającego dziecka. Budowa przyjęła: (1) gotowość to pierwsze udane wysłanie do strony shella snapshotu z pustym configErrors, po komunikacie eady strony (bez nowej wiadomości Shell → Core, bo lista AD-16 jest zamknięta); (2) MediaStation.exe --apply-version <ścieżka> zostawia plik pply-version.request.json w staging\ data rootu, watcher w dziecku zabiera go i wysyła Event ApplyVersionRequested, Orchestrator odpowiada Commandem ApplyUpdate, a wykonawca pisze handoff-<pid supervisora>.json z nazwą wersji i kończy dziecko kodem 15 (ApplyVersion); kod 16 (ApplyVersionFailed) to odrzucenie albo brak odbiorcy w trybie CLI. Plik zamiast obiektu jądra o nazwie globalnej, bo AD-17 każe nazywać obiekty pary pid supervisora. Punkty zapisano w AD-17 jako „zbudowane” z (auto) (zasada „Zmiana AD w budowie”, pierwszy punkt), ale kierunek pliku staging\ i definicja gotowości są wyborem, który architektura powinna potwierdzić albo zmienić.
+owner: architecture
+status: open
+
+### DW-327: `MediaStation.exe --apply-version` kończy się kodem 0, gdy dziecko zabrało plik żądania, nawet jeśli potem odrzuci cel.
+origin: Dev 11.11 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Supervise/ApplyVersionMode.cs` (`ApplyVersionRunner.RunAsync`), `src/MediaStation.App/Supervise/ApplyUpdateExecutor.cs`
+source_spec: epic-deploy-resilience, ticket 11.11 (plan, wiersz „`--apply-version`” macierzy I/O)
+severity: low
+reason: CLI sprawdza cel z `rejectCurrent: false` (autor może wołać exe dowolnej wersji) i uznaje usunięcie pliku `apply-version.request.json` za odbiór (`applyVersionDelivered`, kod 0). Wykonawca w dziecku sprawdza cel ostrzej (`rejectCurrent: true`, ma też `notSupervised`, `noTaskName`, błąd zapisu), więc żądanie zastosowania bieżącej wersji albo przy błędzie zapisu kończy się wpisem `applyUpdateRejected` albo `applyUpdateFailed` w logu, a autor widzi kod 0. Kod 0 znaczy „dziecko zabrało żądanie”, nie „wersja zastosowana”. Do rozstrzygnięcia przez architekturę: czy CLI ma czekać na wynik (plik wyniku albo zmianę wersji działającego supervisora) i kiedy kod 0 jest prawdziwym sukcesem.
 owner: architecture
 status: open

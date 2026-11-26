@@ -100,4 +100,3 @@ public sealed class SupervisorHandoffPlatform(string stagingDir) : IHandoffPort
         return info;
     }
 }
-
