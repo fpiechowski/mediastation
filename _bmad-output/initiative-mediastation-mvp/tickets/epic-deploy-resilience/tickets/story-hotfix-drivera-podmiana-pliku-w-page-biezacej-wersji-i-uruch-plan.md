@@ -3,7 +3,7 @@ title: 'Hotfix drivera: podmiana pliku w page/ bieżącej wersji i „Uruchom po
 type: 'feature'
 ticket: '9'
 created: '2026-11-26'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '036b8043c88cecf92320a04b0d17312468b0622f'
 route: 'full'
 route_source: 'pinned'
@@ -156,3 +156,24 @@ Status: built (Dev 11.9, 2026-11-26, ran on UM760 (MEDIASTATION, F7BSI, EliteMin
 **Weryfikacja (UM760):** `dotnet test MediaStation.slnx`: 4715 testów, 4708 zaliczonych, 7 pominiętych, 0 błędów (przed łatami przeglądu; łaty dotykają tylko `tools/`, dokumentu i planu). `npm run contracts`, `typecheck`, `npm test`: 0 błędów, 2025 testów. Strażnik `Page_bundle_action_targets_match_the_core_list` czerwony po usunięciu `panel` z `ACTION_TARGETS` (próba lokalna, cofnięta). Eksport schematów na `036b8043c88cecf92320a04b0d17312468b0622f` (osobny `git worktree`) i na HEAD: 69 plików, hashe identyczne. `check-checks-module.ps1`, `check-run-entries.ps1`: exit 0 w 5.1 i `pwsh`, po łatach przeglądu też. `check-hotfix-driver.ps1 -SelfTest`: 38 przypadków, exit 0 w 5.1 i `pwsh`. `npm run build:page` i przepuszczenie `dist/runtime.js` przez `Get-HotfixedRuntime` w node: `driverVersion` dostaje `+runtime.<ts>`.
 
 **Ryzyka:** (1) Po Restart `hello` musi przyjść ze strony błędu sieci (`chrome-error://`); gdy żywy bieg tego nie da, E2E zapisuje `fail` z dowodem, a decyzję podejmuje Ticket lead. (2) Pola logu (`appStateChanged` `starting>foreground`, `cause` `RestartApp`, `appLaunch.pid`) wzięte z kodu, nie z żywego logu; pierwszy żywy bieg może je skorygować. (3) Fizyczny pilot i prawdziwy Netflix po hotfixie: not applicable na bieżącej maszynie, do zbiorczego odbioru na UM760.
+
+## E2E checks
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: 617ecdfe9e62972865447e4b5a26a5b465f21462. Data: 2026-11-26. Próba 1.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Żywy bieg: hotfix `runtime.js` i manifestu, Restart z AppMenu, `pageHello` ze znacznikiem, ten sam katalog wersji, hash exe i pidy | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-hotfix-driver.ps1` | fail (exit 1) | wyjście poniżej; kontrola przerwała się w preflight, nic nie zbudowano ani nie zainstalowano |
+| Inne pozycje `verify` (hash `config\`, brak `Programs\MediaStation`, brak zadań i procesów) | — | could-not-run | zależą od żywego biegu, który się nie zaczął |
+| Prawdziwy Netflix po hotfixie, fizyczny pilot | — | not-applicable | best-effort, do zbiorczego odbioru na UM760 |
+
+### fail: żywy bieg kontroli
+
+- Oczekiwane: preflight przechodzi, kontrola buduje pakiet, instaluje go do `<tmp>` i robi bieg z hotfixem; `VERDICT PASS`, exit 0.
+- Zaobserwowane (exit 1, wyjątek PowerShell, nie `VERDICT`):
+  `Test-TcpPortListening : The term 'Test-TcpPortListening' is not recognized as the name of a cmdlet, function, script file, or operable program.` w `tools\check-hotfix-driver.ps1:378` (`if (Test-TcpPortListening -Port $Port) { Stop-CouldNotRun ... }`). Ta sama nazwa jest użyta w linii 563.
+- Przyczyna (domysł, potwierdzony odczytem): funkcja jest zdefiniowana w `tools/MediaStation.Checks.psm1:1042`, ale nie ma jej na liście `Export-ModuleMember` (linia 1400); `-SelfTest` nie wchodzi w preflight, więc nie wykrył braku. Poprawka: dodać `Test-TcpPortListening` do eksportu modułu (potem sprawdzić, czy `check-checks-module.ps1` nie ma reguły przeciw temu).
+- Skutki uboczne: brak. Po biegu nie ma zadań `MediaStation-Check-*`, katalogów `ms-check-hotfix*` w `Temp` ani procesu `MediaStation.exe`; `config\` użytkownika nie ruszony.
+- Gałąź „hotfix na żywo” (Code Map, „Przebieg”) nie zaszła: nie ma dowodu `pageHello` po Restart.
+
+E2E verdict: fail
