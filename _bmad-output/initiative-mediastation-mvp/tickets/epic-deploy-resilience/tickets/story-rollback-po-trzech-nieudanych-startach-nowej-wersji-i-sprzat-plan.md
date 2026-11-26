@@ -3,7 +3,7 @@ title: 'Rollback po trzech nieudanych startach nowej wersji i sprzątanie starsz
 type: 'feature'
 ticket: 12
 created: '2026-11-26'
-status: 'built'
+status: done
 baseline_revision: '12d3f7ef4e6f2d67fc8878cc0829fc3d72ae5a20'
 route: 'full'
 route_source: 'pinned'
