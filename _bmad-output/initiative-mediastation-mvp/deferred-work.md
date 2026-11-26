@@ -3446,3 +3446,21 @@ severity: low
 reason: Wynik sprawdzenia to `UpdateAvailable{ version }` albo nic. Gdy właściciel usunie release po tym, jak Updater go zaproponował (albo `releases/latest` wróci do starszej wersji), kolejne sprawdzenie nic nie wysyła, więc oferta w snapshocie (`update.available`) zostaje. Użytkownik, który wybierze „Zainstaluj”, dostaje `UpdateDownloadFailed` z powodem `releaseChanged` i stan `failed`, bez zmiany wersji na dysku. Skutek jest bezpieczny, ale oferta wisi do restartu. Naprawa wymaga nowego Eventu (np. `UpdateWithdrawn`) albo wyniku „brak” z Updatera, czyli zmiany AD-17 i kontraktów.
 owner: epic-deploy-resilience
 status: open
+
+### DW-331: Snapshot nie niesie informacji o rollbacku, więc Home nie pokazuje komunikatu „Nowa wersja <wersja> nie wystartowała, działa poprzednia.”
+origin: Dev 11.14 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `web/shell/src/updateButton.ts`, `src/MediaStation.Core/Contracts` (pole `update` snapshotu), `ux-mediastation/EXPERIENCE.md` (Handoff: „Do dopisania w AD-17”)
+source_spec: epic-deploy-resilience, ticket 11.14 (plan, Boundaries & Constraints → Never)
+severity: low
+reason: EXPERIENCE.md i DESIGN.md opisują linię po rollbacku (bez przycisku, ta sama pozycja co `update-status`), ale snapshot ma tylko `update{available, version, phase}` i nie wie, że supervisor cofnął wersję. Po rollbacku `rejected-versions.json` trzyma odrzuconą wersję, więc Updater nie oferuje jej ponownie, a Home nie mówi użytkownikowi, że aktualizacja się nie udała. Ticket 11.14 nie dodaje pola ani wiadomości (poza jego zakresem: AD-17 i kontrakty). Naprawa: pole `update.rolledBack{version}` (albo Event z logu supervisora) w AD-17, kontrakcie snapshotu i Shellu.
+owner: architecture
+status: open
+
+### DW-332: Odrzucone `ApplyUpdate` pokazuje na Home ten sam komunikat co nieudane pobranie.
+origin: Dev 11.14 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `web/shell/src/updateButton.ts` (`UPDATE_FAILED_STATUS`), `src/MediaStation.Core/Orchestrator/Orchestrator.Update.cs` (`OnUpdateCommandFailed`)
+source_spec: epic-deploy-resilience, ticket 11.14 (plan, Design Notes: porażka `ApplyUpdate` daje `failed`)
+severity: low
+reason: EXPERIENCE.md ma jeden stan błędu z linią „Nie udało się pobrać aktualizacji. Wciśnij OK, żeby spróbować jeszcze raz.”. Gdy `ApplyUpdate` jest odrzucone (np. `notSupervised`, brak `install.json`, błąd zapisu pliku handoffu), pobranie się udało, a Home i tak mówi o pobieraniu, a kolejne OK pobiera paczkę od nowa i dochodzi do tego samego odrzucenia. Rozróżnienie wymaga nowego tekstu w EXPERIENCE.md i pola w snapshocie (np. `update.failure`), czyli zmiany AD-17 i kontraktów, a ticket 11.14 ich wyklucza. W produkcji supervisor zawsze jest (zadanie `--supervise`), więc odrzucenie wymaga zepsutej instalacji.
+owner: architecture
+status: open

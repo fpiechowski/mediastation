@@ -143,21 +143,102 @@ public class OrchestratorUpdateTests
     }
 
     [Fact]
-    public void Staged_in_downloading_goes_to_applying_and_a_foreign_version_or_phase_changes_nothing()
+    public void Staged_in_downloading_goes_to_applying_with_one_apply_and_a_foreign_version_or_phase_changes_nothing()
     {
         var (orchestrator, _) = WithOffer();
 
         // Not downloading yet.
-        Assert.Null(orchestrator.Handle(new UpdateStaged("0.0.1", @"C:\i\0.0.1")).Snapshot);
+        var early = orchestrator.Handle(new UpdateStaged("0.0.1", @"C:\i\0.0.1"));
+        Assert.Null(early.Snapshot);
+        Assert.Empty(early.Commands);
 
         orchestrator.Handle(new InstallUpdate());
-        Assert.Null(orchestrator.Handle(new UpdateStaged("0.0.9", @"C:\i\0.0.9")).Snapshot);
+        var foreign = orchestrator.Handle(new UpdateStaged("0.0.9", @"C:\i\0.0.9"));
+        Assert.Null(foreign.Snapshot);
+        Assert.Empty(foreign.Commands);
 
         var staged = orchestrator.Handle(new UpdateStaged("0.0.1", @"C:\i\0.0.1"));
 
-        Assert.Empty(staged.Commands);
+        var apply = Assert.IsType<ApplyUpdate>(Assert.Single(staged.Commands));
+        Assert.Equal(@"C:\i\0.0.1", apply.Path);
+        Assert.True(apply.CmdId > 0);
         Assert.Equal(Offer("0.0.1", UpdatePhase.Applying), staged.Snapshot!.Update);
         Assert.Equal(new UpdateTrace("updateState", UpdatePhase.Downloading, Offer("0.0.1", UpdatePhase.Applying), "UpdateStaged", "0.0.1"), staged.Update);
+    }
+
+    [Fact]
+    public void A_second_staged_after_applying_sends_no_second_apply()
+    {
+        var (orchestrator, _) = WithOffer();
+        orchestrator.Handle(new InstallUpdate());
+        orchestrator.Handle(new UpdateStaged("0.0.1", @"C:\i\0.0.1"));
+
+        var again = orchestrator.Handle(new UpdateStaged("0.0.1", @"C:\i\0.0.1"));
+
+        Assert.Empty(again.Commands);
+        Assert.Null(again.Snapshot);
+        Assert.Null(again.Update);
+    }
+
+    [Fact]
+    public void A_rejected_apply_goes_to_failed_keeps_the_offer_sends_no_command_and_a_retry_downloads_again()
+    {
+        var (orchestrator, _) = WithOffer();
+        var download = Assert.IsType<DownloadUpdate>(orchestrator.Handle(new InstallUpdate()).Commands.Single());
+        var apply = Assert.IsType<ApplyUpdate>(orchestrator.Handle(new UpdateStaged("0.0.1", @"C:\i\0.0.1")).Commands.Single());
+
+        // The download is over: its command id is not the running one any more.
+        Assert.Null(orchestrator.Handle(new CommandFailed(download.CmdId, ErrorCode.UpdateDownloadFailed)).Snapshot);
+
+        // Another command id changes nothing.
+        Assert.Null(orchestrator.Handle(new CommandFailed(apply.CmdId + 100, ErrorCode.UpdateApplyRejected)).Snapshot);
+
+        var failed = orchestrator.Handle(new CommandFailed(apply.CmdId, ErrorCode.UpdateApplyRejected));
+
+        Assert.Empty(failed.Commands);
+        Assert.Equal(Offer("0.0.1", UpdatePhase.Failed), failed.Snapshot!.Update);
+        Assert.Equal(new UpdateTrace("updateState", UpdatePhase.Applying, Offer("0.0.1", UpdatePhase.Failed), "CommandFailed", "updateApplyRejected"), failed.Update);
+
+        // The late result of the same command is not the running one.
+        Assert.Null(orchestrator.Handle(new CommandFailed(apply.CmdId, ErrorCode.UpdateApplyRejected)).Snapshot);
+
+        var retry = orchestrator.Handle(new InstallUpdate());
+        var second = Assert.IsType<DownloadUpdate>(Assert.Single(retry.Commands));
+        Assert.True(second.CmdId > apply.CmdId);
+        Assert.Equal(Offer("0.0.1", UpdatePhase.Downloading), retry.Snapshot!.Update);
+    }
+
+    [Fact]
+    public void A_completed_apply_changes_nothing_and_a_failed_download_sends_no_apply()
+    {
+        var (orchestrator, _) = WithOffer();
+        orchestrator.Handle(new InstallUpdate());
+        var apply = Assert.IsType<ApplyUpdate>(orchestrator.Handle(new UpdateStaged("0.0.1", @"C:\i\0.0.1")).Commands.Single());
+
+        var completed = orchestrator.Handle(new CommandCompleted(apply.CmdId));
+
+        Assert.Null(completed.Snapshot);
+        Assert.Null(completed.Update);
+        Assert.Empty(completed.Commands);
+
+        var (other, _) = WithOffer();
+        var download = Assert.IsType<DownloadUpdate>(other.Handle(new InstallUpdate()).Commands.Single());
+        var failed = other.Handle(new CommandFailed(download.CmdId, ErrorCode.UpdateChecksumMismatch));
+        Assert.Empty(failed.Commands);
+    }
+
+    [Fact]
+    public void A_late_failure_after_a_rejected_apply_does_not_touch_the_update()
+    {
+        var (orchestrator, _) = WithOffer();
+        orchestrator.Handle(new InstallUpdate());
+        var apply = Assert.IsType<ApplyUpdate>(orchestrator.Handle(new UpdateStaged("0.0.1", @"C:\i\0.0.1")).Commands.Single());
+        orchestrator.Handle(new CommandFailed(apply.CmdId, ErrorCode.UpdateApplyRejected));
+
+        var late = orchestrator.Handle(new CommandFailed(apply.CmdId, ErrorCode.UpdateDownloadFailed));
+
+        Assert.Null(late.Snapshot);
+        Assert.Null(late.Update);
     }
 
     [Theory]

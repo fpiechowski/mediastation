@@ -91,6 +91,8 @@ const typography = [
   ['--tile-name-size', 'typography.tile-name.fontSize'],
   ['--chip-size', 'typography.chip.fontSize'],
   ['--chip-weight', 'typography.chip.fontWeight'],
+  ['--button-size', 'typography.button.fontSize'],
+  ['--button-weight', 'typography.button.fontWeight'],
   ['--tab-size', 'typography.tab.fontSize'],
   ['--tab-weight', 'typography.tab.fontWeight'],
 ] as const;
@@ -122,6 +124,11 @@ const components = [
   ['--logo-size', 'components.logo.size'],
   ['--logo-gap', 'components.logo.gap'],
   ['--avatar-size', 'components.avatar.size'],
+  ['--update-button-height', 'components.update-button.height'],
+  ['--update-button-padding', 'components.update-button.padding'],
+  ['--update-button-icon-size', 'components.update-button.iconSize'],
+  ['--update-button-icon-gap', 'components.update-button.iconGap'],
+  ['--update-status-top', 'components.update-status.top'],
 ] as const;
 
 describe('tokens.css mirrors the frontmatter of DESIGN.md', () => {

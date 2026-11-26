@@ -79,8 +79,9 @@ Or read the file property, which holds the same text:
 
 ## The Updater
 
-The running app finds new versions itself (ticket 11.13, AD-4, AD-17). This is the first half of the update path:
-it checks, downloads, verifies and unpacks. The button on the home screen and the switch to the new version are ticket 11.14.
+The running app finds, downloads and applies new versions itself (tickets 11.13 and 11.14, AD-4, AD-17). It checks for a release,
+downloads it, verifies it and unpacks it (11.13), shows the update button on the home screen and switches to the new version
+after one OK (11.14).
 
 - **Where it looks.** `settings.json` → `update.repo` (default `fpiechowski/mediastation`, only `owner/name`). The Updater asks
   `https://api.github.com/repos/<owner>/<name>/releases/latest`. The repo is public, so it sends no token and no `Authorization`
@@ -109,8 +110,22 @@ it checks, downloads, verifies and unpacks. The button on the home screen and th
 - **`MEDIASTATION_UPDATE_API`** is for the live check only. It must be a loopback origin with a port (`http://localhost:<port>`,
   `http://127.0.0.1:<port>`, `http://[::1]:<port>`). The Updater then asks that server and takes assets only from the same origin. Any
   other value turns the Updater off (`apiOverrideInvalid`), so a test never reaches GitHub by accident. `settings.json` cannot change the API.
+- **The button and the one OK** (ticket 11.14). The home screen shows the update button in the header only when the snapshot has
+  `update.available` (no newer release, no button). The button never takes the focus by itself: the user presses Up from the tab row to
+  reach it, and Down goes back to the tabs. OK on the button in the phase `idle` or `failed` sends the `installUpdate` Intent. The
+  button then shows `downloading` ("Pobieram aktualizację…"). When `UpdateStaged` arrives, the Orchestrator sends one `ApplyUpdate` with
+  the path of the new version folder and the phase is `applying` ("Uruchamiam nową wersję…"). OK is ignored in these two phases.
+  `ApplyUpdate` makes the child exit with code 15, and the supervisor hands off to the new version, which starts on its own home screen
+  with the focus as after a cold start (running apps stay in the background). A failed download (wrong sum, no network) gives the phase
+  `failed`: the offer stays, the line under the button says that the download failed, no version folder is left and the running version
+  keeps working. A rejected `ApplyUpdate` (for example `notSupervised`, when the exe was started by hand without a supervisor) also gives
+  `failed` with the same line (DW-332), and the unpacked version folder stays on disk until the next download replaces it. The next OK
+  always tries again from the download.
 - **Check.** `tools/check-update.ps1` installs two versions with `-DataRoot`, serves a fake `releases/latest` from a local server and
-  runs the real `MediaStation.exe` against it (good package, wrong sum, same version, rejected version, no server). With `-GitHub` it
+  runs the real `MediaStation.exe` against it. Run A starts the exe of N with `--supervise`, reads the home screen through CDP (the
+  button, its text, the focus), sends the keys Up, Up and Enter through the InputHub and checks the log of the whole handoff: the child of N
+  ends with exit code 15, the supervisor hands off, the task points to N+1 and the child of N+1 shows a home screen with no button. The other
+  runs are a wrong sum (the error state and a retry on the next OK), the same version, a rejected version and no server. With `-GitHub` it
   also does one real read-only request to the public API.
 
 ## Delete a test release

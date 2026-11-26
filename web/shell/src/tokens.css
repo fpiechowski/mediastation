@@ -44,6 +44,8 @@
   --tile-name-size: 30px;
   --chip-size: 24px;
   --chip-weight: 400;
+  --button-size: 26px;
+  --button-weight: 500;
 
   /* spacing */
   --space-2: 12px;
@@ -57,6 +59,11 @@
   --apps-top: 292px;
   --tile-gap: 48px;
   --tile-radius: 22px;
+  --update-button-height: 48px;
+  --update-button-padding: 0 24px 0 20px;
+  --update-button-icon-size: 24px;
+  --update-button-icon-gap: 10px;
+  --update-status-top: 116px;
   --tile-width: 544px;
   --tile-height: 306px;
   --meta-gap: 30px;
@@ -217,13 +224,49 @@ body {
   align-items: center;
 }
 
-/* Miejsce na przycisk aktualizacji (epic-deploy-resilience): [przycisk] 36px [zegar], rośnie w lewo; pusty, dopóki brak przycisku. */
+/* Slot of the update button (11.14): [button] 36px [clock], grows to the left; empty (hidden) while there is no button. */
 .header__update-slot:empty {
   display: none;
 }
 
 .header__update-slot:not(:empty) {
   margin-right: var(--space-5);
+}
+
+/* components.update-button: a 48px pill, a 24px icon + a label; focus = focus-pill (as in AppMenu). Static icons, no error colour. */
+.update-button {
+  height: var(--update-button-height);
+  padding: var(--update-button-padding);
+  display: flex;
+  align-items: center;
+  gap: var(--update-button-icon-gap);
+  border-radius: 9999px;
+  font-size: var(--button-size);
+  font-weight: var(--button-weight);
+  white-space: nowrap;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.update-button .material-symbols {
+  font-size: var(--update-button-icon-size);
+}
+
+.update-button--focused {
+  background: var(--focus);
+  color: var(--focus-ink);
+}
+
+/* components.update-status: one line under the button, at the right edge of the header (top 116px of the screen = 60px of the header). */
+.update-status {
+  position: absolute;
+  top: calc(var(--update-status-top) - var(--bar-top));
+  right: 0;
+  font-size: var(--body-size);
+  font-weight: var(--body-weight);
+  line-height: var(--body-line);
+  white-space: nowrap;
+  color: var(--text-2);
 }
 
 .clock {

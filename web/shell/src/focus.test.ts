@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../../contracts/generated/action';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
+import type { UpdateSnapshot } from './updateButton';
 import {
   CATEGORIES,
   applyAction,
@@ -8,6 +9,7 @@ import {
   applySnapshot,
   initialFocusState,
   reconcileMenu,
+  reconcileUpdate,
   tilesOf,
   type FocusState,
 } from './focus';
@@ -416,5 +418,87 @@ describe('AppMenu', () => {
     expect(same.menu).toEqual({ appId: 'a', item: 0 });
     const next = applySnapshot(state, snapshot(list, { target: 'b', seq: 2 }));
     expect(next).toMatchObject({ menu: null, focusedAppId: 'b', appliedSeq: 2 });
+  });
+});
+
+describe('update button (zone update)', () => {
+  const offer = (phase: UpdateSnapshot['phase'] = 'idle'): UpdateSnapshot => ({ available: true, version: '1.4.0', phase });
+  const none: UpdateSnapshot = { available: false, version: null, phase: 'idle' };
+  const onButton = (): FocusState => ({ ...tabsState('video', { video: 'netflix' }), zone: 'update' });
+  const act = (state: FocusState, kind: Action['kind'], update: UpdateSnapshot, phase: Action['phase'] = 'press') =>
+    applyAction(state, mixed, action(kind, phase), update);
+
+  it('an offer or a new snapshot never moves the focus to the button (tiles, tabs, with and without a focusRequest)', () => {
+    const withOffer = (extra: Partial<ShellSnapshot>, rev: number): ShellSnapshot => ({
+      ...snapshot(mixed, null, rev),
+      update: offer(),
+      ...extra,
+    });
+    for (const start of [focused('netflix'), tabsState('video', { video: 'netflix' })]) {
+      let state = start;
+      state = applySnapshot(state, withOffer({}, 2));
+      state = applySnapshot(state, withOffer({ update: offer('downloading') }, 3));
+      state = applySnapshot(state, withOffer({ update: offer('failed') }, 4));
+      state = applySnapshot(state, withOffer({ focusRequest: { target: 'default', seq: 1 } }, 5));
+      expect(state).toMatchObject({ zone: start.zone, focusedAppId: start.focusedAppId });
+    }
+  });
+
+  it('Up from tabs with an offer moves the focus to the button, and without an offer does nothing', () => {
+    const tabs = tabsState('video', { video: 'netflix' });
+    expect(act(tabs, 'up', offer())).toEqual({ state: { ...tabs, zone: 'update' } });
+    expect(act(tabs, 'up', none)).toEqual({ state: tabs });
+  });
+
+  it('Up from a tile goes to tabs, not to the button', () => {
+    expect(act(focused('netflix'), 'up', offer()).state).toMatchObject({ zone: 'tabs', focusedAppId: null });
+  });
+
+  it('Down from the button goes back to the tab row (the active tab), and from there to the remembered tile', () => {
+    const back = act(onButton(), 'down', offer()).state;
+    expect(back).toMatchObject({ zone: 'tabs', activeTab: 'video' });
+    expect(act(back, 'down', offer()).state).toMatchObject({ zone: 'tiles', focusedAppId: 'netflix' });
+  });
+
+  it('Left, Right, Back and Home on the button change nothing and send no Intent', () => {
+    for (const kind of ['left', 'right', 'back', 'home'] as const) {
+      expect(act(onButton(), kind, offer())).toEqual({ state: onButton() });
+    }
+  });
+
+  it('OK press in idle and failed gives the Intent installUpdate, and the state stays on the button', () => {
+    for (const phase of ['idle', 'failed'] as const) {
+      expect(act(onButton(), 'ok', offer(phase))).toEqual({ state: onButton(), intent: { type: 'installUpdate' } });
+    }
+  });
+
+  it('OK in downloading and applying, and long and repeat, send nothing', () => {
+    for (const phase of ['downloading', 'applying'] as const) {
+      expect(act(onButton(), 'ok', offer(phase))).toEqual({ state: onButton() });
+    }
+    expect(act(onButton(), 'ok', offer('idle'), 'long')).toEqual({ state: onButton() });
+    expect(act(onButton(), 'ok', offer('idle'), 'repeat')).toEqual({ state: onButton() });
+  });
+
+  it('Up and OK on the button without an offer (a late Action) send nothing', () => {
+    expect(act(onButton(), 'ok', none).intent).toBeUndefined();
+    expect(act(onButton(), 'up', offer())).toEqual({ state: onButton() });
+  });
+
+  it('an offer that goes away under the focus on the button returns the focus to the tab row', () => {
+    const state = applySnapshot(onButton(), snapshot(mixed, null, 2));
+    expect(state).toMatchObject({ zone: 'tabs', activeTab: 'video' });
+    expect(reconcileUpdate(onButton(), offer())).toEqual(onButton());
+    expect(reconcileUpdate(focused('netflix'), none)).toEqual(focused('netflix'));
+  });
+
+  it('a new focusRequest with the focus on the button puts the focus on a tile as at a cold start', () => {
+    const state = applySnapshot(onButton(), { ...snapshot(mixed, { target: 'default', seq: 2 }, 3), update: offer() });
+    expect(state).toMatchObject({ zone: 'tiles', focusedAppId: 'netflix', appliedSeq: 2 });
+  });
+
+  it('a snapshot with shellOsk does not touch the zone update', () => {
+    const state = applySnapshot(onButton(), { ...snapshot(mixed, null, 2), update: offer(), shellOsk: true });
+    expect(state.zone).toBe('update');
   });
 });

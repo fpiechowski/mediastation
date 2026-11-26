@@ -5,6 +5,7 @@ import { CATEGORIES, tabsWithBackground, tilesOf, type FocusState } from './focu
 import { Header } from './Header';
 import { rowOffset } from './layout';
 import { Tile } from './Tile';
+import { NO_UPDATE, type UpdateSnapshot } from './updateButton';
 
 type AppTile = ShellSnapshot['apps'][number];
 
@@ -16,13 +17,15 @@ interface PlaceholderProps {
   focus: FocusState;
   /** Klawiatura ekranowa stoi nad ekranem głównym: Shell nie rysuje żadnego fokusu, ma go tylko klawiatura (jeden fokus). */
   shellOsk: boolean;
+  /** The update offer of the snapshot (11.14): the button in the header only when `available`. */
+  update?: UpdateSnapshot;
 }
 
 /**
- * Rząd zakładek i kafelki aktywnej zakładki; jeden widoczny fokus (zakładka albo kafelek), bez handlerów myszy i klawiatury.
+ * Rząd zakładek i kafelki aktywnej zakładki; jeden widoczny fokus (zakładka, kafelek albo przycisk aktualizacji), bez handlerów myszy i klawiatury.
  * Przy `shellOsk` żaden element nie ma fokusu, ale `focus` zostaje, więc rząd stoi, gdzie stał (`--row-offset`).
  */
-export function Placeholder({ apps, focus, shellOsk }: PlaceholderProps) {
+export function Placeholder({ apps, focus, shellOsk, update = NO_UPDATE }: PlaceholderProps) {
   const tiles = tilesOf(apps, focus.activeTab);
   const running = tabsWithBackground(apps);
   // Kafelek w fokusie (także pod otwartym menu) po skali musi mieścić się w title-safe; w strefie zakładek rząd stoi w spoczynku.
@@ -35,7 +38,7 @@ export function Placeholder({ apps, focus, shellOsk }: PlaceholderProps) {
       aria-label="MediaStation"
       style={{ '--row-offset': `${offset}px` } as CSSProperties}
     >
-      <Header />
+      <Header update={update} focused={!shellOsk && focus.zone === 'update'} />
       <ul className="tabs">
         {CATEGORIES.map((category) => {
           const active = category === focus.activeTab;

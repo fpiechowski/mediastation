@@ -22,7 +22,7 @@ public sealed partial class Orchestrator
     /// <summary>
     /// A request to switch to another installed version (AD-17, ticket 11.11): one <see cref="ApplyUpdate"/> in every state, no state
     /// change and no snapshot. What may be applied is the executor's decision (it knows the install root); the Orchestrator only
-    /// keeps every Command on its own path (AD-3). Ticket 11.14 adds the same <see cref="ApplyUpdate"/> to the arm of <see cref="UpdateStaged"/>.
+    /// keeps every Command on its own path (AD-3). The arm of <see cref="UpdateStaged"/> (ticket 11.14) sends the same <see cref="ApplyUpdate"/>.
     /// </summary>
     private OrchestratorResult OnApplyVersionRequested(ApplyVersionRequested requested) =>
         new([new ApplyUpdate(NextCmdId(), requested.Path)], null);
@@ -94,13 +94,15 @@ public sealed partial class Orchestrator
             };
         }
 
+        _applyCmdId = 0;
         _downloadCmdId = NextCmdId();
         return ChangeUpdate(_update with { Phase = UpdatePhase.Downloading }, [new DownloadUpdate(_downloadCmdId, version)], nameof(InstallUpdate), version);
     }
 
     /// <summary>
-    /// The package is unpacked: <c>applying</c> means "the new version is on disk and the switch is going on". Only the version of the running download counts. Ticket 11.14 sends
-    /// <see cref="ApplyUpdate"/> from here; this ticket stops at the state.
+    /// The package is unpacked: <c>applying</c> means "the new version is on disk and the switch is going on" (ticket 11.14). Only the version of the running download counts.
+    /// The one <see cref="ApplyUpdate"/> goes out from here; its command id is kept so a rejection of exactly this command is the failure of the switch. A successful switch ends the process
+    /// (exit code 15), so no completion is awaited.
     /// </summary>
     private OrchestratorResult OnUpdateStaged(UpdateStaged staged)
     {
@@ -110,18 +112,29 @@ public sealed partial class Orchestrator
         }
 
         _downloadCmdId = 0;
-        return ChangeUpdate(_update with { Phase = UpdatePhase.Applying }, [], nameof(UpdateStaged), staged.Version);
+        _applyCmdId = NextCmdId();
+        return ChangeUpdate(_update with { Phase = UpdatePhase.Applying }, [new ApplyUpdate(_applyCmdId, staged.Path)], nameof(UpdateStaged), staged.Version);
     }
 
-    /// <summary>The running download failed: <c>failed</c>, the offer stays so the user can try again. A failure of any other command, or an old one, is not this.</summary>
-    private OrchestratorResult? OnDownloadFailed(CommandFailed failed)
+    /// <summary>
+    /// The running download failed (<c>downloading</c>), or the switch was rejected (<c>applying</c>): <c>failed</c>, the offer stays so the user can try again, and no command follows.
+    /// A failure of any other command, or an old one, is not this.
+    /// </summary>
+    private OrchestratorResult? OnUpdateCommandFailed(CommandFailed failed)
     {
-        if (_downloadCmdId == 0 || failed.CmdId != _downloadCmdId || _update.Phase != UpdatePhase.Downloading)
+        var running = _update.Phase switch
+        {
+            UpdatePhase.Downloading => _downloadCmdId,
+            UpdatePhase.Applying => _applyCmdId,
+            _ => 0,
+        };
+        if (running == 0 || failed.CmdId != running)
         {
             return null;
         }
 
         _downloadCmdId = 0;
+        _applyCmdId = 0;
         return ChangeUpdate(_update with { Phase = UpdatePhase.Failed }, [], nameof(CommandFailed), System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(failed.ErrorCode.ToString()));
     }
 
