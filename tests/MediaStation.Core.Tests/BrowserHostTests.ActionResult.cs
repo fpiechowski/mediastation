@@ -46,9 +46,12 @@ public partial class BrowserHostTests
     [Theory]
     [InlineData("""{ "v": 1, "type": "actionResult", "id": null, "payload": { "target": "card" } }""", "id")]
     [InlineData("""{ "v": 1, "type": "actionResult", "id": null, "payload": "x" }""", "id")]
-    [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "target": "Card" } }""", "payload")]
-    [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "target": "card,ring" } }""", "payload")]
-    [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "target": "Home" } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "target": "Card" } }""", "unknownTarget")]
+    [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "target": "card,ring" } }""", "unknownTarget")]
+    [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "target": "Home" } }""", "unknownTarget")]
+    [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "target": "newTarget" } }""", "unknownTarget")]
+    [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "target": "newTarget", "extra": 1 } }""", "payload")]
+    [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "extra": "newTarget" } }""", "payload")]
     [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "target": 2 } }""", "payload")]
     [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "target": null } }""", "payload")]
     [InlineData("""{ "v": 1, "type": "actionResult", "id": "a", "payload": { "Target": "card" } }""", "payload")]
@@ -159,7 +162,8 @@ public partial class BrowserHostTests
 
     [Theory]
     [InlineData("""{"v":1,"type":"actionResult","id":null,"payload":{"target":"card"}}""", "id")]
-    [InlineData("""{"v":1,"type":"actionResult","id":"x-a21","payload":{"target":"Home"}}""", "payload")]
+    [InlineData("""{"v":1,"type":"actionResult","id":"x-a21","payload":{"target":"Home"}}""", "unknownTarget")]
+    [InlineData("""{"v":1,"type":"actionResult","id":"x-a21","payload":{"target":2}}""", "payload")]
     [InlineData("""{"v":1,"type":"actionResult","id":"x-a21","payload":null}""", "payload")]
     public async Task Bad_action_result_envelope_is_rejected_with_the_reason_without_an_entry(string payload, string reason)
     {
@@ -192,5 +196,64 @@ public partial class BrowserHostTests
         Assert.DoesNotContain(result.Data.Values, value => value is string text && text.Contains("tajny", StringComparison.Ordinal));
         Assert.Equal(new PageActionAnswered(AppId, 22, PageActionTarget.Card), h.PostedAll[^1]);
         Assert.Equal(22L, result.Data["cmdId"]);
+    }
+
+    // DW-207 (AD-13): a target that only a hotfixed driver knows is one warn that points to the hotfix procedure.
+    [Fact]
+    public async Task Unknown_action_target_is_one_warn_with_the_hotfix_hint_and_without_the_value()
+    {
+        using var h = new Harness();
+        await Started(h);
+        h.Host.SendAction(SendOk(23));
+        await h.WaitLog("pageActionDelivered");
+        var id = IdOf(Assert.Single(Evaluates(h.Transport)));
+
+        h.Transport.PushBinding("__msBridge", ActionResult(id, "newTarget"));
+        var rejected = await h.WaitLog("pageMessageRejected");
+
+        Assert.Equal(LogLevel.Warn, rejected.Level);
+        Assert.Equal(["appId", "hint", "reason"], rejected.Data!.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(AppId, rejected.Data["appId"]);
+        Assert.Equal("unknownTarget", rejected.Data["reason"]);
+        Assert.Equal(
+            "a driver hotfix cannot add a target: return 'other' until a Core release adds it (docs/driver-hotfix.md)",
+            rejected.Data["hint"]);
+        Assert.Single(h.Log.Entries, e => e.Msg == "pageMessageRejected");
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageActionResult");
+        Assert.DoesNotContain(h.Log.Entries, e => e.Data?.Values.Any(value => value is string text && text.Contains("newTarget", StringComparison.Ordinal)) == true);
+        Assert.DoesNotContain(h.PostedAll, message => message is PageActionAnswered);
+        Assert.Equal(2, h.Posted.Count);
+    }
+
+    [Fact]
+    public async Task Bad_action_result_shape_is_payload_without_a_hint()
+    {
+        using var h = new Harness();
+        await Started(h);
+
+        h.Transport.PushBinding("__msBridge", """{"v":1,"type":"actionResult","id":"x-a21","payload":{"target":2}}""");
+        var rejected = await h.WaitLog("pageMessageRejected");
+
+        Assert.Equal("payload", rejected.Data!["reason"]);
+        Assert.False(rejected.Data.ContainsKey("hint"));
+        Assert.Equal(2, rejected.Data.Count);
+    }
+
+    // AD-13, DW-207: the list of targets in the page bundle is the list of Core, in the order of the enum.
+    [Fact]
+    public void Page_bundle_action_targets_match_the_core_list()
+    {
+        var path = Path.Combine(RepoRoot(), "web", "page", "runtime", "action-targets.ts");
+        var source = File.ReadAllText(path);
+        var body = System.Text.RegularExpressions.Regex.Match(source, @"ACTION_TARGETS\s*=\s*\{(?<body>[^}]*)\}").Groups["body"].Value;
+        var bundle = System.Text.RegularExpressions.Regex.Matches(body, @"(?<key>[A-Za-z]+)\s*:\s*true")
+            .Select(match => match.Groups["key"].Value)
+            .ToArray();
+
+        var core = Enum.GetValues<PageActionTarget>()
+            .Select(target => char.ToLowerInvariant(target.ToString()[0]) + target.ToString()[1..])
+            .ToArray();
+
+        Assert.Equal(core, bundle);
     }
 }

@@ -82,6 +82,36 @@ public partial class BrowserHostTests
         Assert.Contains($"start({BrowserLaunch.PageConfigParameter}, window);", main, StringComparison.Ordinal);
     }
 
+    // AD-13 (hotfix of a driver): a runtime and a manifest that change on disk between two starts reach the second start
+    // with no new build: the start script has the new text, and `cdpConnected` carries the new `driverVersion` (ticket 11.9).
+    [Fact]
+    public async Task Changed_runtime_and_manifest_on_disk_reach_the_next_start_without_a_rebuild()
+    {
+        var transports = new List<FakeTransport>();
+        using var h = new Harness(connect: (_, _) =>
+        {
+            var transport = new FakeTransport();
+            transports.Add(transport);
+            return Task.FromResult<ICdpTransport?>(transport);
+        });
+
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+        h.Files[RuntimePath] = "(config) => { /* hotfix */ }";
+        h.Files[ManifestPath] = """{ "service": "netflix", "matches": ["https://www.netflix.com/*"], "startUrl": "https://www.netflix.com/browse", "driverVersion": "0.0.0-hotfix.1" }""";
+        h.Host.Start(new StartApp(8, AppId));
+        await h.WaitPosted(4);
+
+        Assert.Equal(2, transports.Count);
+        var before = transports[0].Sent[2].GetProperty("params").GetProperty("source").GetString()!;
+        var after = transports[1].Sent[2].GetProperty("params").GetProperty("source").GetString()!;
+        Assert.Contains("(config) => {}", before, StringComparison.Ordinal);
+        Assert.Contains("\"driverVersion\":\"0.0.0\"", before, StringComparison.Ordinal);
+        Assert.Contains("(config) => { /* hotfix */ }", after, StringComparison.Ordinal);
+        Assert.Contains("\"driverVersion\":\"0.0.0-hotfix.1\"", after, StringComparison.Ordinal);
+        Assert.Equal(["0.0.0", "0.0.0-hotfix.1"], h.Log.Entries.Where(e => e.Msg == "cdpConnected").Select(e => e.Data!["driverVersion"]));
+    }
+
     // ── BrowserHost ───────────────────────────────────────────────────────────
 
     [Fact]

@@ -1129,8 +1129,14 @@ function Start-FetchInterceptor {
     # `continue` at once with Fetch.continueRequest. It never blocks the receive while it holds (a pending ReceiveAsync, a loop of at most 100 ms) and ends
     # when the socket closes. Every request it saw is a JSON line in -HoldsFile: {url, resourceType, action, pausedAt, answeredAt, heldMs, result:
     # fulfilled|continued|error, error?}. Waits up to 15 s for the ready file, else stops its own pid and throws. Returns @{ pid }.
-    param([int]$Port, [string]$Origin, [int]$DelayMs = 8000, [string]$ScriptDir, [string]$HoldsFile, [string]$ModulePath = '')
+    # -BodyFile (optional): a UTF-8 file whose text the interceptor reads once, at its start, and answers a held request with; without it the answer is the
+    # default `slow page`. The path is resolved and tested here, in the caller's process: a missing file throws before anything starts.
+    param([int]$Port, [string]$Origin, [int]$DelayMs = 8000, [string]$ScriptDir, [string]$HoldsFile, [string]$ModulePath = '', [string]$BodyFile = '')
     if ([string]::IsNullOrEmpty($ModulePath)) { $ModulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1' }
+    if (-not [string]::IsNullOrEmpty($BodyFile)) {
+        if (-not (Test-Path -LiteralPath $BodyFile -PathType Leaf)) { throw "Start-FetchInterceptor: the body file $BodyFile does not exist" }
+        $BodyFile = (Resolve-Path -LiteralPath $BodyFile).ProviderPath
+    }
     [void](New-Item -ItemType Directory -Path $ScriptDir -Force)
     [void](New-Item -ItemType Directory -Path (Split-Path -Parent $HoldsFile) -Force)
     $scriptPath = Join-Path $ScriptDir 'fetch-interceptor.ps1'
@@ -1138,7 +1144,7 @@ function Start-FetchInterceptor {
     $errorFile = Join-Path $ScriptDir 'fetch-interceptor.err.txt'
     foreach ($stale in @($readyFile, $errorFile, $HoldsFile)) { Remove-Item -LiteralPath $stale -Force -ErrorAction SilentlyContinue }
     $interceptor = @'
-param([int]$Port, [string]$Origin, [int]$DelayMs, [string]$HoldsFile, [string]$ReadyFile, [string]$ModulePath)
+param([int]$Port, [string]$Origin, [int]$DelayMs, [string]$HoldsFile, [string]$ReadyFile, [string]$ModulePath, [string]$BodyFile = '')
 $ErrorActionPreference = 'Stop'
 Import-Module -Name $ModulePath -Force -DisableNameChecking
 $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -1168,7 +1174,8 @@ function Write-Hold {
     param($Record)
     [System.IO.File]::AppendAllText($HoldsFile, ($Record | ConvertTo-Json -Compress -Depth 4) + "`n", $utf8)
 }
-$body = [Convert]::ToBase64String($utf8.GetBytes('<!doctype html><html><head><title>slow page</title></head><body>slow page</body></html>'))
+$bodyText = if ($BodyFile -ne '') { [System.IO.File]::ReadAllText($BodyFile, $utf8) } else { '<!doctype html><html><head><title>slow page</title></head><body>slow page</body></html>' }
+$body = [Convert]::ToBase64String($utf8.GetBytes($bodyText))
 $pending = New-Object System.Collections.Generic.List[object]
 $inflight = @{}
 $enableId = Send-Command -Method 'Fetch.enable' -Params @{ patterns = @(@{ urlPattern = "$Origin/*"; resourceType = 'Document'; requestStage = 'Request' }) }
@@ -1232,6 +1239,7 @@ foreach ($entry in @($inflight.Values)) { $entry.record.result = 'error'; $entry
     [System.IO.File]::WriteAllText($scriptPath, $interceptor, $script:Utf8)
     $exe = if ($PSVersionTable.PSEdition -eq 'Core') { (Get-Process -Id $PID).Path } else { 'powershell.exe' }
     $processArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath, '-Port', [string]$Port, '-Origin', $Origin, '-DelayMs', [string]$DelayMs, '-HoldsFile', $HoldsFile, '-ReadyFile', $readyFile, '-ModulePath', $ModulePath)
+    if (-not [string]::IsNullOrEmpty($BodyFile)) { $processArguments += @('-BodyFile', $BodyFile) }
     $process = Start-Process -FilePath $exe -ArgumentList (Join-CheckCommandLine -Arguments $processArguments) -WindowStyle Hidden -RedirectStandardError $errorFile -PassThru
     $isReady = Wait-For -Seconds 15 -Condition { (Test-Path -LiteralPath $readyFile) -or $process.HasExited }
     if (-not (Test-Path -LiteralPath $readyFile)) {
