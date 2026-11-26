@@ -3,21 +3,28 @@ title: 'Rollback po trzech nieudanych startach nowej wersji i sprzątanie starsz
 type: 'feature'
 ticket: 12
 created: '2026-11-26'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: '12d3f7ef4e6f2d67fc8878cc0829fc3d72ae5a20'
 route: 'full'
 route_source: 'pinned'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/tickets/epic-deploy-resilience/tickets/story-wersjonowana-instalacja-handoff-supervisora-przepina-zadanie-plan.md'
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      Restart Windows albo wylogowanie w okresie próbnym gubi `--rollback-to`, więc zła wersja startuje z zadania bez rollbacku (DW-328).
+    evidence: |-
+      Akcja zadania ma samo `--supervise` (AD-17), a okres próbny zależy od flagi procesu. Wpis DW-328 w deferred-work.md ma opcje (plik próby w data root albo flaga w akcji zadania).
+    location: >-
+      src/MediaStation.Core/Supervise/SupervisorRun.cs, RollbackPolicy.cs
+    severity: low
 ---
 
 <intent-contract>
@@ -109,9 +116,68 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev, 2026-11-26 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), dev w jednej sesji (bez subagenta implementacji, jak każe krok 3). Baseline `12d3f7ef4e6f2d67fc8878cc0829fc3d72ae5a20`.
+
+Zmiany w Core (`src/MediaStation.Core`):
+- `Supervise/VersionOrder.cs` (nowy): precedencja SemVer 2.0 dla nazw katalogów wersji, liczby porównywane bez przepełnienia (długość, potem znaki).
+- `Supervise/RejectedVersions.cs` (nowy): format `rejected-versions.json` (`Parse`, `Add`, `Contains`, `Serialize`), czas w UTC, `RequestParse<T>` jako wynik.
+- `Supervise/RollbackPolicy.cs` (nowy): okres próbny, limit 3 i 120 s, `ReadinessDeadline()` z `TimeProvider`, `OnReady`, `OnFailedStart`, `OnRollbackFailed`.
+- `Supervise/VersionCleanup.cs` (nowy): czysty plan sprzątania (C, P, `Remove`, `Skipped` z `processRunning` i `processPathUnknown`).
+- `Supervise/SupervisorHandoff.cs`: `PlanRollback`, `HandoffPlan.RollbackTo` jest `string?` (null = rollback), `SupervisorArguments` daje `["--supervise"]` albo `["--supervise", "--rollback-to", x]`. Wspólny `Build` dla obu planów.
+- `Supervise/SupervisorRun.cs`: porty `IRejectedVersionsFile`, `IVersionFolders` (z `BusyVersions`), `IChildProcess.Kill()`, `SupervisorContext.RollbackTo`; limit gotowości w `WaitForChildAsync` (`WhenAny` z trzecim zadaniem, `IsSet` sprawdzane przed kill), `NoteReady` (koniec próby i sprzątanie raz), `TryRollback`, `Reject`, `Switch` (wspólny krok handoffu i rollbacku, wpisy handoffu 11.11 bez zmian).
+- `Diagnostics/DebugCrash.cs`: sufiks `@<wersja>`, `AppliesTo`.
+
+Zmiany w App (`src/MediaStation.App`): `DataPaths.RejectedVersions`; `CompositionRoot` (`RollbackTo` i plik listy do `SuperviseMode.Start`, `DebugCrash.AppliesTo(crash, _install?.CurrentVersion)`); `Supervise/SuperviseMode.cs` (`Start` z nowymi parametrami, `ProcessChild.Kill()` = `Kill(entireProcessTree: false)`, `ProcessChild` jest `internal` dla testu); `Supervise/VersionFolderStore.cs` (nowy): `IVersionFolders` (junction pominięty, zajętość z WMI, `Delete` tylko bezpośrednio w katalogu instalacji) i `RejectedVersionsFile` (zapis atomowy).
+
+Testy: Core (`VersionOrderTests`, `RejectedVersionsTests`, `RollbackPolicyTests`, `VersionCleanupTests`, `SupervisorRunProbationTests` z każdym wierszem macierzy, `SupervisorHandoffTests`, `DebugCrashTests`) i App (`VersionFolderStoreTests` na prawdziwym katalogu, procesie i junction, `SuperviseStartInfoTests` z prawdziwym `Kill`, `DataPathsTests`). W csproj testów App doszły linki `VersionFolderStore.cs` i `ProcessImagePaths.cs` oraz pakiet `System.Management`.
+
+Kontrola `tools/check-supervise.ps1`: bieg X (krok 15), cleanup przesunięty na krok 16; funkcje `Get-CleanupEntryProblems`, `Get-RollbackRunProblems`, `Get-VersionFolderProblems`, `Get-LogSnapshot`, `Get-LogAppendProblems`, `Get-RejectedFileProblems`; bieg H sprawdza `superviseCleanup` bez usunięć; fixture ma trzy nowe biegi (S1, S2, S3) i wpisy sprzątania w biegu H; self-test 262 przypadki (było 199). Dozwolone ostrzeżenia biegu X: `$AllowedX` i `$AllowedX2` (nazwy wpisów crashu z kodu: `debugCrashScheduled`, `dispatcherUnhandledException`, `lastChanceUnmute`).
+
+Dokumenty (osobny commit `docs`): AD-17 (dwa znaczniki „zbudowane, ticket 11.12”), `.memlog.md` (wpis `event`), DW-328 (nowy) i uzupełnienie DW-325 w deferred-work.md.
+
+Decyzje dev (auto): (1) wpisy `superviseChildNotReady`, `superviseChildKillFailed` (warn) i `superviseProbationEnded` są nowe względem tabeli Design Notes: dwa pierwsze dla limitu czasu, trzeci dla końca próby. (2) Wyjątek trzeciego nieudanego startu (start, który rzuca) idzie do wpisu `superviseRollback`, a nie do osobnego `superviseChildStartFailed`: jedna porażka to jeden wpis. (3) `RejectedVersions.Parse` zwraca powód `badEntry` dla wpisu bez któregokolwiek pola. (4) Bieg X liczy wpis `stop` supervisora S2 z `children[-1].Stop`, bo dziecko, które padło, nie pisze własnego `stop` i splitter przypisuje `stop` supervisora ostatniemu dziecku. (5) Kontrola nie była uruchomiona na żywo: etap E2E robi to w osobnej sesji.
+
+Powtórzenia testów na desktopie: `ForegroundTextSinkNotepadTests` i `OskWindowCornerHoverTests` przeszły w pełnych przebiegach (0 porażek), więc nie ma nazw do zapisania.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-26 — Review pass
+- verdicts: 32 findings — high 0, medium 2, low 23, false 7, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind Hunter 1: sprzątanie biegnie w pętli oczekiwania na dziecko, zapytanie WMI bez limitu czasu wstrzymuje obsługę wyjścia dziecka — Opóźnienie o sekundy, nie błąd: wyjście dziecka jest obsłużone po sprzątaniu. WMI jest już gotowe po pierwszej gotowości dziecka. Poprawka (zadanie w tle z limitem) dodaje złożoność, a problem trudno spotkać.
+  - `[low]` `[reject]` Blind Hunter 2: nieczytelna lista odrzuconych jest nadpisywana jednym wpisem — Tak każe kontrakt (macierz, wiersz „Lista odrzuconych”: plik zły → pusty, wpis `warn`, nadpisanie). Skutek to ponowna propozycja wersji, a plik pisze tylko supervisor, atomowo.
+  - `[low]` `[reject]` Blind Hunter 3: wersja trafia na listę przed sprawdzeniem, że rollback jest możliwy — Kontrakt wymaga zapisu przed przepięciem zadania. Wersja, która 3 razy nie zgłosiła gotowości, jest zła także wtedy, gdy rollback się nie uda. Ponowna propozycja tej samej nazwy po naprawie to zmiana numeru wersji.
+  - `[low]` `[reject]` Blind Hunter 4: wyjście użytkownika (kod 0) w okresie próbnym liczy się jako nieudany start — Decyzja planu (auto, Design Notes „Kody zamierzonego końca”). Trzeba trzech zamknięć z rzędu w kilka sekund przed ekranem głównym nowej wersji.
+  - `[low]` `[reject]` Blind Hunter 5: zajętość folderu przez porównanie prefiksu bez kanonizacji ścieżek (8.3, prefiks `\\?\`) — Katalog instalacji i ścieżka z WMI mają tę samą postać, bo oba pochodzą z uruchomienia tej samej instalacji; test na prawdziwym procesie przeszedł także z krótką ścieżką `%TEMP%`. Kanonizacja przez długie nazwy dodaje złożoność bez dowodu, że luka występuje.
+  - `[medium]` `[patch]` Blind Hunter 6: kill po 120 s tylko z `FakeChild`, nic nie dowodzi, że drzewo procesów zostaje — Prawda (tak samo luka z lensa weryfikacji). Poprawka: `ProcessChild` jest `internal`, test `Kill_ends_the_process_of_the_child_and_leaves_the_processes_under_it_alive` na prawdziwym `cmd.exe` z `ping`.
+  - `[low]` `[defer]` Blind Hunter 7: restart Windows w okresie próbnym gubi `--rollback-to` — Znane i zapisane jako DW-328 (`owner: architecture`) oraz w AD-17; dodane do `deferred`.
+  - `[low]` `[reject]` Blind Hunter 8: P wybrane z nazwy bez sprawdzenia, że ma `MediaStation.exe` — Katalog bez exe powstaje tylko po przerwanym kopiowaniu spoza produktu. Sprawdzenie exe wymaga nowego wejścia do planu. `PlanRollback` i tak odrzuci cel bez exe (`noExe`).
+  - `[low]` `[reject]` Blind Hunter 9: zapis listy bez `Flush(true)`, zostaje `.tmp` po błędzie — Zerowy plik po awarii zasilania daje `notJson`, czyli pustą listę (jedna ponowna propozycja). Kolejny zapis nadpisuje `.tmp`.
+  - `[low]` `[reject]` Blind Hunter 10: higiena testów (opóźnienia 50 ms, wiszące zadanie, brak testu nieudanego handoffu w próbie) — Testy na zegarze fałszywym używają krótkich opóźnień tylko dla przypadków „nic się nie dzieje”; wynik pozytywny dowodzą inne asercje. Handoff z kodem 15 w okresie próbnym jest nierealny.
+  - `[low]` `[patch]` Blind Hunter 11: podwójny wpis `superviseChildStartFailed` przy starcie, który rzuca, i nieudanym rollbacku (pozostałe dwa punkty: etykieta `listFailed`, `fromVersion` z `plan.RollbackTo`, są poprawne) — Poprawka: wyjątek trafia do wpisu `superviseRollback`, a po nieudanym rollbacku jest jeden wpis z polami `attempt` i `restartInMs`; test `A_start_that_throws_and_a_rollback_that_fails_...`.
+  - `[low]` `[reject]` Blind Hunter 12: luźny parsing listy (ujemne `failedStarts`, duplikaty, rozmiar) — Plik pisze tylko supervisor; `Add` nie dubluje. Walidacja zakresów to dodatkowe gałęzie bez ścieżki, która je wywoła.
+  - `[low]` `[reject]` Blind Hunter 13: `VersionOrder` przyjmuje zera wiodące (`01.2.3`) — Regułę nazwy ustala `VersionFolder.IsValidName` z 11.11 (jedna reguła dla `install.ps1`). Paczki nie mają zer wiodących.
+  - `[low]` `[reject]` Blind Hunter 14: kontrola (pamięć przy logu ponad 2 GB, zmienna środowiskowa u aplikacji S1, kod crashu w stałej) i dokumenty (AD-5, AD-14, styl STE) — Log kontroli ma kilka KB. Aplikacje S1 nie czytają przełącznika. AD nie opisuje zmiennej `MEDIASTATION_DEBUG_CRASH`, więc nie ma czego uzupełnić; sufiks jest w komentarzu `DebugCrash.cs`.
+  - `[low]` `[reject]` Edge Case 1: `Kill()` rzuca, a dziecko żyje dalej, więc supervisor czeka bez końca — Jedno dziecko naraz: bez końca procesu nie ma gdzie startować następnego. Wpis `superviseChildKillFailed` zostawia ślad. Kill rzuca tylko wtedy, gdy proces już się kończy.
+  - `[low]` `[reject]` Edge Case 2: `Reject` przed `PlanRollback` zostawia bieżącą wersję na liście po nieudanym rollbacku — To samo co Blind Hunter 3.
+  - `[low]` `[reject]` Edge Case 3: jeden zły wpis listy kasuje poprzednie wpisy — To samo co Blind Hunter 2.
+  - `[low]` `[reject]` Edge Case 4: uśpienie komputera w okresie próbnym zabija zdrową wersję po 120 s zegara ściennego — Trzeba trzech takich startów z rzędu, każdy z uśpieniem przed ekranem głównym.
+  - `[low]` `[patch]` Edge Case 5: dwa wpisy `superviseChildStartFailed` dla jednej porażki — Ten sam korzeń co Blind Hunter 11; naprawione razem.
+  - `[low]` `[reject]` Edge Case 6: `Busy` i `Normalize` (8.3, dowiązania) — To samo co Blind Hunter 5.
+  - `[low]` `[reject]` Edge Case 7: `Directory.Delete` zostawia częściowo usunięty katalog z nazwą wersji — Sprawdziłem poprawkę (zmiana nazwy przed usunięciem) testem na prawdziwym procesie: zmiana nazwy folderu z działającym exe się udaje, więc nic nie daje, a zostawia wieczny katalog `.deleting-*`. Zabezpiecza to wcześniejsza kontrola `Busy`, a nieudany katalog jest ponawiany przy następnym sprzątaniu.
+  - `[medium]` `[patch]` Verification gap 1: prawdziwy `ProcessChild.Kill` bez testu — Ten sam korzeń co Blind Hunter 6; test dodany.
+  - `[low]` `[patch]` Verification gap 2: `DataPaths.RejectedVersions` bez testu — Poprawka: asercja w `DataPathsTests`.
+  - `[low]` `[patch]` Verification gap 3 (inne): brak testu „start rzuca i rollback się nie udaje” — Ten sam korzeń co Blind Hunter 11; test dodany.
+  - `[false]` `[reject]` Intent 1: „nieproponowana” nie ma testu po stronie Updatera — Intencja i Never planu wyłączają Updater (wpis 13); ticket zapisuje listę i jej format w Core, a czytanie przy propozycji należy do 13.
+  - `[false]` `[reject]` Intent 2: P z reguły SemVer, a nie z `--rollback-to`, zostają też wyższe katalogi — Decyzja planu (auto, Design Notes „Poprzednia (P) z reguły SemVer”) i znacznik w AD-17.
+  - `[false]` `[reject]` Intent 3: szerszy wyzwalacz niż „nie zgłosi gotowości” (kod 0, wyjątek przy starcie, limit 120 s) — Decyzje planu (auto), każda z testem jednostkowym i opisem w AD-17.
+  - `[low]` `[defer]` Intent 4: okres próbny tylko dla supervisora z `--rollback-to` — To DW-328 (wpis już w `deferred`).
+  - `[false]` `[reject]` Intent 5: „ekran główny wersji N+1” dowodzony wpisami logu, okno na wierzchu tylko jako pomiar — Tak mówi plan (krok 15, jak w biegu K); bramką są `snapshotPublished` i `readySignaled`.
+  - `[false]` `[reject]` Intent 6: bieg X nie był uruchomiony, fixture jest pisany ręcznie — Etap E2E (`fp-e2e`) uruchamia kontrolę w osobnej sesji; ten etap ma self-test. Fixture odwzorowuje wpisy z kodu.
+  - `[false]` `[reject]` Intent 7: hashe `config`, `data`, `profiles` zdjęte po sprzątaniu S1, nie przed — Plan każe zdjąć je po gotowości S1 (cleanup S1 dotyka tylko folderów wersji w katalogu instalacji, nie data root).
+  - `[false]` `[reject]` Intent 8: dokumenty AD-17 i memlog to opis zbudowanego, nie część `verify` — Wymaga ich reguła „Zmiana AD w budowie” z planu.
 
 ## Design Notes
 
@@ -176,4 +242,20 @@ Nowe i zmienione wpisy rejestru (dev, format jak DW-327, wolne od DW-328):
 
 ## Auto Run Result
 
-Status: ready-for-dev (etap plan, `bmad-build-auto`, route `full`, pinned; halt po planowaniu). Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26, baseline `12d3f7ef4e6f2d67fc8878cc0829fc3d72ae5a20`, gałąź `ticket/11.12-rollback-po-trzech-nieudanych-startach-nowej`. Kodu nie zmieniono. Decyzje planu (auto) są w Design Notes: okres próbny tylko z `--rollback-to`, limit gotowości 120 s, kody zamierzonego końca w próbie to porażka, poprzednia wersja z reguły SemVer, usuwanie starszych i odrzuconych katalogów, osłona na każdy żywy proces, przełącznik `MEDIASTATION_DEBUG_CRASH` z sufiksem `@<wersja>`, DW-325 nie jest zamykany (powody w Design Notes). Nowe wpisy rejestru do dopisania w etapie dev: DW-328 (`owner: architecture`) i uzupełnienie DW-325.
+Status: built (etap dev, `bmad-build-auto`, route `full`, review `thorough`). Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26, baseline `12d3f7ef4e6f2d67fc8878cc0829fc3d72ae5a20`, gałąź `ticket/11.12-rollback-po-trzech-nieudanych-startach-nowej`.
+
+**Zmiana.** Supervisor z `--rollback-to` jest w okresie próbnym (`RollbackPolicy`): trzeci start z rzędu bez gotowości (koniec dziecka z dowolnym kodem, start, który rzuca, albo brak gotowości w 120 s i kill samego procesu dziecka) zapisuje wersję w `<data root>\rejected-versions.json` i robi rollback tym samym handoffem do wersji z `--rollback-to` (nowy supervisor bez tej flagi). Po pierwszej gotowości supervisor raz usuwa starsze i odrzucone katalogi wersji w katalogu instalacji działającego exe (`VersionCleanup`, osłona na żywe procesy, junction i nieznane ścieżki). Przełącznik `MEDIASTATION_DEBUG_CRASH` ma sufiks `@<wersja>`. Kontrola `tools/check-supervise.ps1` ma bieg X (krok 15).
+
+**Pliki** (szczegóły w Implementation Notes). Core: `VersionOrder.cs`, `RejectedVersions.cs`, `RollbackPolicy.cs`, `VersionCleanup.cs` (nowe), `SupervisorRun.cs`, `SupervisorHandoff.cs`, `DebugCrash.cs`. App: `VersionFolderStore.cs` (nowy), `SuperviseMode.cs`, `CompositionRoot.cs`, `DataPaths.cs`. Testy Core i App (nowe i zmienione, linki w csproj testów App). Kontrola: `tools/check-supervise.ps1` i `tools/fixtures/check-supervise.fixture.jsonl`. Dokumenty: AD-17, `.memlog.md`, DW-328 i uzupełnienie DW-325.
+
+**Review (thorough, 4 lensy, 32 znaleziska).** high 0, medium 2, low 23, false 7. Poprawione (`patch`, 3 wpisy): medium — test prawdziwego `ProcessChild.Kill` (drzewo procesów zostaje; `ProcessChild` jest `internal`); low — jeden wpis dla porażki startu, który rzuca, przy nieudanym rollbacku (wyjątek w `superviseRollback`, test dodany); low — asercja `DataPaths.RejectedVersions`. Odroczone: DW-328 (restart Windows w okresie próbnym; w `deferred`). Odrzucone z powodem w `## Review Triage Log`: 24 znaleziska (m.in. nadpisanie nieczytelnej listy i zapis przed planem rollbacku wynikają z kontraktu planu; kanonizacja ścieżek, trwałość zapisu listy i zera wiodące w nazwach to koszt bez ścieżki, która je wywoła; zmiana nazwy przed usunięciem katalogu nic nie daje przy działającym exe, co sprawdził test).
+
+**Follow-up review recommended: false.** Pierwszy przebieg, żaden wpis `high` nie został poprawiony, jeden wpis `medium` (dwa znaleziska o tym samym korzeniu) poprawiony. Poprawione wpisy: medium 1, low 2.
+
+**Weryfikacja** (UM760 / MEDIASTATION):
+- `dotnet test MediaStation.slnx`: 5071 zielonych, 1 pominięty (`Dw301_burst_measurement_opt_in`, opt-in), 0 porażek; w tym wszystkie wiersze macierzy (`SupervisorRunProbationTests`), `VersionFolderStoreTests` na prawdziwym katalogu, procesie i junction, `Kill` na prawdziwym procesie. `ForegroundTextSinkNotepadTests` i `OskWindowCornerHoverTests` bez porażek.
+- `web`: `npm run contracts` i `npm run typecheck` exit 0, `web/` bez zmian w git.
+- `check-supervise.ps1 -SelfTest`: 262 przypadki PASS w Windows PowerShell 5.1 i pwsh 7. `check-install.ps1 -SelfTest` (44 przypadki), `check-checks-module.ps1` i `check-run-entries.ps1`: exit 0 w obu edycjach.
+- Nie uruchomiono (etap E2E, osobna sesja): `check-supervise.ps1 -Netflix` na żywo i `check-install.ps1`.
+
+**Ryzyka resztkowe.** (1) Bieg X nie był uruchomiony na żywo: jego fixture i oczekiwania pochodzą z kodu (kod wyjścia crashu -532462766, kolejność wpisów, brak własnego `stop` padniętego dziecka). Pierwszy E2E może pokazać różnice w ostrzeżeniach crashu (`$AllowedX2`) albo w hashach `config\`, `data\`, `profiles\` (jeśli aplikacja coś tam zapisuje w trakcie biegu). (2) Okno na wierzchu po rollbacku to pomiar, nie bramka. (3) DW-328 i DW-325 zostają otwarte (`owner: architecture`). (4) Czytanie listy odrzuconych przy propozycji to wpis 13.
