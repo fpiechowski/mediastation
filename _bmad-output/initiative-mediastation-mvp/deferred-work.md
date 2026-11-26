@@ -3398,7 +3398,7 @@ origin: Dev 11.11 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteM
 location: src/MediaStation.Core/Supervise/SupervisorBackoff.cs (Next(childWasReady)), src/MediaStation.Core/Supervise/SupervisorRun.cs
 source_spec: epic-deploy-resilience, ticket 11.11 (AD-17 „Gotowość”)
 severity: low
-reason: Dziecko, które zgłosiło gotowość i padło, zeruje licznik, więc kolejny start jest zawsze próbą 1 po 1000 ms. Dawniej awaria po ekranie głównym, ale przed upływem 60 s, rosła do 30 s. Dziecko, które pada tuż po ekranie głównym w pętli (np. crash w Orchestratorze po starcie), restartuje się więc co ok. 1 s bez limitu, a nie z narastającym odstępem. Decyzja, czy potrzebny jest limit restartów, dolny próg życia po gotowości albo zachowanie progu 60 s obok gotowości, należy do architektury (AD-2, AD-17). Plan 11.11 przyjął regułę z wpisu (gotowość zastępuje próg). Dotyczy też dziecka, które zostaje na ekranie błędu configu (nigdy nie jest gotowe) i pada po wielu godzinach: jego awaria jest dalej „poprzednia próba + 1”, bo życie dziecka już nic nie resetuje.
+reason: Dziecko, które zgłosiło gotowość i padło, zeruje licznik, więc kolejny start jest zawsze próbą 1 po 1000 ms. Dawniej awaria po ekranie głównym, ale przed upływem 60 s, rosła do 30 s. Dziecko, które pada tuż po ekranie głównym w pętli (np. crash w Orchestratorze po starcie), restartuje się więc co ok. 1 s bez limitu, a nie z narastającym odstępem. Decyzja, czy potrzebny jest limit restartów, dolny próg życia po gotowości albo zachowanie progu 60 s obok gotowości, należy do architektury (AD-2, AD-17). Plan 11.11 przyjął regułę z wpisu (gotowość zastępuje próg). Dotyczy też dziecka, które zostaje na ekranie błędu configu (nigdy nie jest gotowe) i pada po wielu godzinach: jego awaria jest dalej „poprzednia próba + 1”, bo życie dziecka już nic nie resetuje. Uzupełnienie (Dev 11.12, 2026-11-26 (auto)): rollback z 11.12 obejmuje tylko wersję, która nie zgłasza gotowości (AD-17 i opis wpisu definiują rollback przez brak gotowości). Wersja, która dochodzi do ekranu głównego i potem pada co sekundę, nie wraca do poprzedniej. Zmiana tej reguły zmieniłaby AD-2 i AD-17 oraz oczekiwania biegów K, W, R i A, więc DW-325 zostaje otwarty.
 owner: architecture
 status: open
 
@@ -3417,5 +3417,14 @@ location: `src/MediaStation.App/Supervise/ApplyVersionMode.cs` (`ApplyVersionRun
 source_spec: epic-deploy-resilience, ticket 11.11 (plan, wiersz „`--apply-version`” macierzy I/O)
 severity: low
 reason: CLI sprawdza cel z `rejectCurrent: false` (autor może wołać exe dowolnej wersji) i uznaje usunięcie pliku `apply-version.request.json` za odbiór (`applyVersionDelivered`, kod 0). Wykonawca w dziecku sprawdza cel ostrzej (`rejectCurrent: true`, ma też `notSupervised`, `noTaskName`, błąd zapisu), więc żądanie zastosowania bieżącej wersji albo przy błędzie zapisu kończy się wpisem `applyUpdateRejected` albo `applyUpdateFailed` w logu, a autor widzi kod 0. Kod 0 znaczy „dziecko zabrało żądanie”, nie „wersja zastosowana”. Do rozstrzygnięcia przez architekturę: czy CLI ma czekać na wynik (plik wyniku albo zmianę wersji działającego supervisora) i kiedy kod 0 jest prawdziwym sukcesem.
+owner: architecture
+status: open
+
+### DW-328: Restart Windows albo wylogowanie w okresie próbnym gubi `--rollback-to`, więc zła wersja startuje z zadania bez rollbacku.
+origin: Dev 11.12 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Supervise/SupervisorRun.cs`, `RollbackPolicy.cs`, `src/MediaStation.App/CompositionRoot.cs` (gałąź `StartDecision.Supervise`)
+source_spec: epic-deploy-resilience, ticket 11.12 (plan, Design Notes, „Okres próbny tylko po handoffie”)
+severity: low
+reason: Supervisor wie, że wersja jest nowa, tylko z flagi `--rollback-to`, którą dostaje od poprzedniego supervisora przy starcie procesu. Akcja zadania ma samo `--supervise` (AD-17), więc restart Windows albo wylogowanie w okresie próbnym (od handoffu do pierwszej gotowości, sekundy do kilku minut) uruchamia supervisora z zadania bez `--rollback-to`. Zła wersja jest wtedy restartowana z backoffem bez końca i nie wraca do poprzedniej. Opcje: plik próby w data root (wersja, do której wracać, i licznik porażek, kasowany po pierwszej gotowości) albo flaga w akcji zadania, którą rollback zmienia razem z celem. Obie zmieniają AD-17.
 owner: architecture
 status: open
