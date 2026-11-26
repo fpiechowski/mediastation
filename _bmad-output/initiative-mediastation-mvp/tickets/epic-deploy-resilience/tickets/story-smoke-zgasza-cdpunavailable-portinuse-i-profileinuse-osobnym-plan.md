@@ -372,3 +372,27 @@ Polecenie: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smok
 | DW-162 (`CardOpenWait`) i DW-208 (budżet OK) na żywo | - | not-applicable | żaden przebieg nie wszedł w wolny modal; pokrycie testami jednostkowymi; do zbiorczego odbioru na UM760 |
 
 E2E verdict: pass
+
+### Attempt 3
+
+Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; polecenie z AGENTS.md). HEAD: `798a54594d65105da4b575dbb2a713a50569a2f4` (po dev #3: test wyścigu DW-324, dwa komentarze po angielsku, jeden test hosta; bez zmiany zachowania). Czas: 2026-11-26 01:06-01:08 czasu lokalnego (wyjście skryptu podaje UTC: 00:07:02-00:08:14). Sesja E2E 11.8 #3.
+
+Polecenie: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish` (`VERDICT PASS`). Kod wyjścia samego skryptu nie jest pewny: `$LASTEXITCODE` po potoku `Tee-Object` pokazał 0, a wiersz `VERDICT PASS` jest w wyjściu. Dowody: `%LOCALAPPDATA%\MediaStation\logs\smoke-evidence-20261126-000647` (`steps.jsonl`, `run-*.jsonl`, `watching-1.png`, `watching-2.png`); wyjście skryptu w `%TEMP%\e2e118c\out.txt`. Data root kontroli: `<tmp>\data`, `-CdpPort` 9233. Po przebiegu `<tmp>` nie istnieje, żaden proces `MediaStation` nie został, `git status` czysty (przed zapisem tej sekcji).
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Publikacja Release z HEAD, `contracts`, build web | krok `-Publish` | pass | wyjście skryptu |
+| Krok 1: `--smoke " "` i `"a b"` | kod 2 | pass | `run-bad-space.jsonl`, `run-bad-inner-space.jsonl` |
+| Krok 2: nieznana aplikacja, `moonlight-pc` | kod 8 | pass | `run-unknown-app.jsonl`, `run-not-web.jsonl` |
+| Krok 3, kod 13 `portInUse` | listener na `cdpPort` | pass | kod 13, `errorCode portInUse`, `steps [stop]` (`run-code-13.jsonl`) |
+| Krok 3, kod 14 `profileInUse` | Edge kontroli na profilu | pass | kod 14, `errorCode profileInUse` (`run-code-14.jsonl`) |
+| Krok 3, kod 12 `cdpUnavailable` | `Local State` z wyłączonym CDP | pass | kod 12, `errorCode cdpUnavailable`, `steps [window, stop]` (`run-code-12.jsonl`) |
+| Krok 4: druga instancja (kod 3) i `"a b"` (kod 2) | przy żywej instancji | pass | `run-instance-held.jsonl`, `run-bad-with-instance.jsonl` |
+| Przebiegi grające 1 i 2 na kopii profilu | `--smoke netflix` x2 | pass | kod 0; `maxHeight` 1080, `maxWidth` 1920, `keySystem` PlayReady 3000, `browserVersionExpected` = `browserVersionActual` = `158.0.4370.33`; kroki `play, quality, pause, back, stop`; bramka profilu: `shown` w 1, `skipped` w 2 (`run-live-1.jsonl`, `run-live-2.jsonl`) |
+| Higiena: konfiguracja i log użytkownika, `<tmp>` | koniec skryptu | pass | brak na liście problemów; `<tmp>` nie istnieje |
+| Gałąź `browserVersionMismatch` i tytuł panoramiczny na żywo | - | not-applicable | nie występują na żywo; pokrycie testami jednostkowymi `SmokeFlowTests.Resilience`; przebieg na żywo dał 1920x1080 |
+| DW-162 (`CardOpenWait`) i DW-208 (budżet OK) na żywo | - | not-applicable | żaden przebieg nie wszedł w wolny modal; pokrycie testami jednostkowymi; do zbiorczego odbioru na UM760 |
+
+Zrzuty `watching-*.png` nie były oglądane ponownie: jakość dowodzi log (`maxHeight`/`maxWidth`), jak w próbie 2.
+
+E2E verdict: pass
