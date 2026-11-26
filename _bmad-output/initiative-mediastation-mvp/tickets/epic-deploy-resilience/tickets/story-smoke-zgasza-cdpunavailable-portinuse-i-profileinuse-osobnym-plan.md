@@ -3,7 +3,7 @@ title: '--smoke zgłasza CdpUnavailable, PortInUse i ProfileInUse osobnymi kodam
 type: 'feature'
 ticket: 8
 created: '2026-11-25'
-status: built
+status: done
 baseline_revision: '93221f018658bda52a82258bfa4c8d52c42b598d'
 route: 'full'
 route_source: 'pinned'
