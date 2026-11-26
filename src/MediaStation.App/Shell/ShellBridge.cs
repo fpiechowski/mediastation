@@ -29,12 +29,19 @@ public sealed class ShellBridge
     private readonly ShellMessageGate _gate;
     private readonly ShellNavigationPolicy _policy;
     private readonly Action<Intent> _postIntent;
+    private readonly global::System.Action? _onHomeScreen;
+    private bool _homeScreenReported;
+    private bool _pageReady;
     private IShellView? _view;
 
     /// <param name="scheduleOnUi">Planuje pracę na wątku UI bez czekania (w aplikacji <c>Dispatcher.BeginInvoke</c>).</param>
     /// <param name="nowMs">Zegar o skali <c>Action.TsMono</c> (patrz <see cref="ShellOutbox"/>).</param>
     /// <param name="postIntent">Kolejka Orchestratora; wołana tylko dla Intentów z origin shella.</param>
-    public ShellBridge(ShellSnapshot snapshot, ILog log, Action<global::System.Action> scheduleOnUi, Func<long> nowMs, Action<Intent> postIntent)
+    /// <param name="onHomeScreen">
+    /// Called once, after the first snapshot without config errors reached a page that had said `ready` (the home screen, ticket 11.11): the readiness signal of the supervised
+    /// child. Not called for a snapshot that carries config errors, and never before a send succeeded.
+    /// </param>
+    public ShellBridge(ShellSnapshot snapshot, ILog log, Action<global::System.Action> scheduleOnUi, Func<long> nowMs, Action<Intent> postIntent, global::System.Action? onHomeScreen = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(log);
@@ -48,6 +55,7 @@ public sealed class ShellBridge
         _log = log;
         _scheduleOnUi = scheduleOnUi;
         _postIntent = postIntent;
+        _onHomeScreen = onHomeScreen;
     }
 
     /// <summary>Podłącza widok; do tego czasu nic nie jest wysyłane (snapshot czeka na <c>ready</c>).</summary>
@@ -77,6 +85,7 @@ public sealed class ShellBridge
         if (isMainFrame)
         {
             _outbox.MarkNavigated();
+            _pageReady = false;
         }
 
         return false;
@@ -128,6 +137,7 @@ public sealed class ShellBridge
         {
             case ShellMessage.Ready:
                 _outbox.MarkReady();
+                _pageReady = true;
                 var latest = _outbox.Latest;
                 // shellReady is the proof that the page got its snapshot: a failed send leaves shellSendFailed only.
                 if (TrySend(ContractJson.Serialize(Envelope.Snapshot(latest)), "ready", latest.Rev, null))
@@ -178,7 +188,18 @@ public sealed class ShellBridge
         }
     }
 
-    private void LogSnapshotPublished(ShellSnapshot snapshot) =>
+    private void LogSnapshotPublished(ShellSnapshot snapshot)
+    {
+        LogSnapshotPublishedEntry(snapshot);
+        // Only after the page said `ready` (it is loaded and asked for the snapshot) and only for a snapshot without config errors.
+        if (!_homeScreenReported && _pageReady && snapshot.ConfigErrors.Count == 0)
+        {
+            _homeScreenReported = true;
+            _onHomeScreen?.Invoke();
+        }
+    }
+
+    private void LogSnapshotPublishedEntry(ShellSnapshot snapshot) =>
         _log.Info(Src, "snapshotPublished", new Dictionary<string, object?>
         {
             ["rev"] = snapshot.Rev,

@@ -218,3 +218,13 @@ public interface IRawInputSink
     /// </summary>
     void DeliverUnknownDevice(string signature);
 }
+
+/// <summary>
+/// Port of the update executor (AD-17, ticket 11.11): <see cref="Apply"/> checks the target of <see cref="ApplyUpdate"/>, leaves the request
+/// for the supervisor and ends the process; a rejected target answers <see cref="CommandFailed"/> and the process keeps running.
+/// Called from the loop thread: it does not block and does not throw across the port (AD-4).
+/// </summary>
+public interface IUpdatePort
+{
+    void Apply(ApplyUpdate command);
+}

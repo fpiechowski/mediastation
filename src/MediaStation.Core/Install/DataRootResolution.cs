@@ -34,7 +34,12 @@ public abstract record DataRootResolution
     {
     }
 
-    public sealed record Resolved(string DataRoot) : DataRootResolution;
+    /// <param name="DataRoot">The data root.</param>
+    /// <param name="Install"><c>null</c> when there is no <c>install.json</c>; otherwise what the file says besides the data root (ticket 11.11).</param>
+    public sealed record Resolved(string DataRoot, InstallInfo? Install = null) : DataRootResolution;
+
+    /// <summary>What <c>install.json</c> holds for the handoff (AD-17): the scheduled task name, or <c>null</c> when the file names none.</summary>
+    public sealed record InstallInfo(string? TaskName);
 
     public sealed record Invalid(string Reason) : DataRootResolution;
 
@@ -81,9 +86,18 @@ public abstract record DataRootResolution
                 return new Invalid($"install.json schemaVersion must be the number {SchemaVersion}");
             }
 
+            // A taskName that is not a non-empty string is no task name, not an invalid file (the data root is still trusted).
+            string? taskName = null;
+            if (root.TryGetProperty("taskName", out var task) && task.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(task.GetString()))
+            {
+                taskName = task.GetString();
+            }
+
+            var info = new InstallInfo(taskName);
             if (!root.TryGetProperty("dataRoot", out var dataRoot))
             {
-                return new Resolved(DefaultRoot(localApplicationData));
+                return new Resolved(DefaultRoot(localApplicationData), info);
             }
 
             if (dataRoot.ValueKind != JsonValueKind.String)
@@ -97,7 +111,7 @@ public abstract record DataRootResolution
                 return new Invalid("install.json dataRoot must be a fully qualified path");
             }
 
-            return new Resolved(value);
+            return new Resolved(value, info);
         }
         catch (JsonException ex)
         {

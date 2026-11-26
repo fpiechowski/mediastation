@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Time.Testing;
 using MediaStation.Core.Cli;
 using MediaStation.Core.Supervise;
 
@@ -7,16 +6,14 @@ namespace MediaStation.Core.Tests;
 public class SupervisorBackoffTests
 {
     [Fact]
-    public void Failures_of_short_lived_children_double_the_wait_up_to_the_ceiling()
+    public void Failures_of_children_that_were_not_ready_double_the_wait_up_to_the_ceiling()
     {
-        var time = new FakeTimeProvider();
-        var backoff = new SupervisorBackoff(time);
+        var backoff = new SupervisorBackoff();
 
         var steps = new List<(int Attempt, int DelayMs)>();
         for (var i = 0; i < 9; i++)
         {
-            backoff.RecordStart();
-            var (delay, attempt) = backoff.Next();
+            var (delay, attempt) = backoff.Next(childWasReady: false);
             steps.Add((attempt, (int)delay.TotalMilliseconds));
         }
 
@@ -28,13 +25,12 @@ public class SupervisorBackoffTests
     [Fact]
     public void A_hundred_failures_do_not_overflow_the_wait()
     {
-        var backoff = new SupervisorBackoff(new FakeTimeProvider());
+        var backoff = new SupervisorBackoff();
 
         (TimeSpan Delay, int Attempt) last = default;
         for (var i = 0; i < 100; i++)
         {
-            backoff.RecordStart();
-            last = backoff.Next();
+            last = backoff.Next(childWasReady: false);
         }
 
         Assert.Equal(100, last.Attempt);
@@ -42,58 +38,41 @@ public class SupervisorBackoffTests
     }
 
     [Fact]
-    public void A_child_that_lived_for_the_stable_period_makes_the_next_failure_attempt_one()
+    public void A_child_that_was_ready_makes_its_failure_attempt_one()
     {
-        var time = new FakeTimeProvider();
-        var backoff = new SupervisorBackoff(time);
+        var backoff = new SupervisorBackoff();
         for (var i = 0; i < 4; i++)
         {
-            backoff.RecordStart();
-            backoff.Next();
+            backoff.Next(childWasReady: false);
         }
 
-        backoff.RecordStart();
-        time.Advance(TimeSpan.FromSeconds(60));
-        var (delay, attempt) = backoff.Next();
+        var (delay, attempt) = backoff.Next(childWasReady: true);
 
         Assert.Equal(1, attempt);
         Assert.Equal(TimeSpan.FromSeconds(1), delay);
     }
 
     [Fact]
-    public void A_child_that_lived_just_under_the_stable_period_continues_the_sequence()
+    public void Every_failure_of_a_ready_child_is_attempt_one_without_end()
     {
-        var time = new FakeTimeProvider();
-        var backoff = new SupervisorBackoff(time);
-        for (var i = 0; i < 4; i++)
+        var backoff = new SupervisorBackoff();
+
+        for (var i = 0; i < 50; i++)
         {
-            backoff.RecordStart();
-            backoff.Next();
+            var (delay, attempt) = backoff.Next(childWasReady: true);
+            Assert.Equal((1, TimeSpan.FromSeconds(1)), (attempt, delay));
         }
-
-        backoff.RecordStart();
-        time.Advance(TimeSpan.FromMilliseconds(59_999));
-        var (delay, attempt) = backoff.Next();
-
-        Assert.Equal(5, attempt);
-        Assert.Equal(TimeSpan.FromSeconds(16), delay);
     }
 
     [Fact]
-    public void A_start_that_failed_at_once_counts_as_a_child_that_lived_no_time()
+    public void A_child_that_was_not_ready_after_a_ready_one_continues_from_attempt_one()
     {
-        var time = new FakeTimeProvider();
-        var backoff = new SupervisorBackoff(time);
+        var backoff = new SupervisorBackoff();
 
-        backoff.RecordStart();
-        var first = backoff.Next();
-        time.Advance(TimeSpan.FromSeconds(1));
-        backoff.RecordStart();
-        var second = backoff.Next();
+        var sequence = new[] { true, true, false, false }.Select(ready => backoff.Next(ready).Attempt).ToArray();
 
-        Assert.Equal((1, 2), (first.Attempt, second.Attempt));
+        Assert.Equal([1, 1, 2, 3], sequence);
     }
-
     [Theory]
     [InlineData(0, false)]
     [InlineData(2, false)]
@@ -110,6 +89,8 @@ public class SupervisorBackoffTests
     [InlineData(12, true)]
     [InlineData(13, true)]
     [InlineData(14, true)]
+    [InlineData(15, true)]
+    [InlineData(16, true)]
     [InlineData(-532462766, true)]
     public void Only_the_intended_exit_codes_end_the_run(int exitCode, bool restart)
     {
@@ -121,7 +102,7 @@ public class SupervisorBackoffTests
     public void Every_exit_code_has_a_restart_decision()
     {
         ExitCode[] intended = [ExitCode.Ok, ExitCode.InvalidArguments, ExitCode.AlreadyRunning, ExitCode.ConfigInvalid, ExitCode.InstallInvalid];
-        ExitCode[] failures = [ExitCode.ShellStartFailed, ExitCode.InputHubFailed, ExitCode.SmokeFailed, ExitCode.SuperviseChildStartFailed, ExitCode.ShellProcessFailed, ExitCode.CdpUnavailable, ExitCode.PortInUse, ExitCode.ProfileInUse];
+        ExitCode[] failures = [ExitCode.ShellStartFailed, ExitCode.InputHubFailed, ExitCode.SmokeFailed, ExitCode.SuperviseChildStartFailed, ExitCode.ShellProcessFailed, ExitCode.CdpUnavailable, ExitCode.PortInUse, ExitCode.ProfileInUse, ExitCode.ApplyVersion, ExitCode.ApplyVersionFailed];
 
         foreach (var code in Enum.GetValues<ExitCode>())
         {
@@ -135,6 +116,5 @@ public class SupervisorBackoffTests
     {
         Assert.Equal(TimeSpan.FromSeconds(1), SupervisorBackoff.InitialDelay);
         Assert.Equal(TimeSpan.FromSeconds(30), SupervisorBackoff.MaxDelay);
-        Assert.Equal(TimeSpan.FromSeconds(60), SupervisorBackoff.StableAfter);
     }
 }

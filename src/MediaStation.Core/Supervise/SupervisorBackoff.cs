@@ -5,19 +5,15 @@ namespace MediaStation.Core.Supervise;
 
 /// <summary>
 /// The restart policy of <c>--supervise</c> (AD-2): which exit codes are an intended end, and how long to wait after a
-/// failure. A child that lived at least <see cref="StableAfter"/> resets the sequence (the next failure is attempt 1).
-/// Pure: the clock is a <see cref="TimeProvider"/>. Entry 11 (readiness) replaces "lived long enough" with a real signal.
+/// failure. A child that reported readiness (the first snapshot of the home screen, ticket 11.11) resets the sequence: its
+/// failure is attempt 1. A child that failed before that, or a start that threw, is the previous attempt + 1. Pure: no clock.
 /// </summary>
-public sealed class SupervisorBackoff(TimeProvider time)
+public sealed class SupervisorBackoff
 {
     public static readonly TimeSpan InitialDelay = TimeSpan.FromSeconds(1);
 
     public static readonly TimeSpan MaxDelay = TimeSpan.FromSeconds(30);
 
-    public static readonly TimeSpan StableAfter = TimeSpan.FromSeconds(60);
-
-    private readonly TimeProvider _time = time ?? throw new ArgumentNullException(nameof(time));
-    private long _startedAt;
     private int _attempt;
 
     /// <summary>
@@ -25,18 +21,19 @@ public sealed class SupervisorBackoff(TimeProvider time)
     /// <c>ConfigInvalid</c> 6 and <c>InstallInvalid</c> 10. Every other code (including -1 after a kill and the .NET
     /// unhandled-exception code) is a failure to restart from. That includes <c>CdpUnavailable</c> 12, <c>PortInUse</c> 13 and
     /// <c>ProfileInUse</c> 14: they are codes of <c>--smoke</c> only, the supervised child never returns them, so they are not
-    /// an intended end (ticket 11.8, 2026-11-25 (auto)).
+    /// an intended end (ticket 11.8, 2026-11-25 (auto)). <c>ApplyVersion</c> 15 is handled by the handoff before this decision;
+    /// when the handoff fails the child is restarted like after any failure, and 16 is a code of <c>--apply-version</c> only.
     /// </summary>
     public static bool ShouldRestart(int exitCode) =>
         (ExitCode)exitCode is not (ExitCode.Ok or ExitCode.InvalidArguments or ExitCode.AlreadyRunning or ExitCode.ConfigInvalid or ExitCode.InstallInvalid);
 
-    /// <summary>Marks the moment a start is attempted; the child's life time is counted from it.</summary>
-    public void RecordStart() => _startedAt = _time.GetTimestamp();
-
-    /// <summary>The wait before the next start after a failure, and which attempt of the sequence it is.</summary>
-    public (TimeSpan Delay, int Attempt) Next()
+    /// <summary>
+    /// The wait before the next start after a failure, and which attempt of the sequence it is.
+    /// <paramref name="childWasReady"/> is true when the child that just failed had reported readiness.
+    /// </summary>
+    public (TimeSpan Delay, int Attempt) Next(bool childWasReady)
     {
-        if (_time.GetElapsedTime(_startedAt) >= StableAfter)
+        if (childWasReady)
         {
             _attempt = 0;
         }

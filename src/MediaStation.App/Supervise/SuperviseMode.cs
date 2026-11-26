@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Supervise;
@@ -13,8 +14,11 @@ namespace MediaStation.App.Supervise;
 /// </summary>
 public static class SuperviseMode
 {
-    /// <summary>Runs the supervisor off the UI thread and shuts the application down with the child's exit code.</summary>
-    public static void Start(Application app, ILog log)
+    /// <summary>
+    /// Runs the supervisor off the UI thread and shuts the application down with the child's exit code (0 after a handoff).
+    /// <paramref name="install"/> is <c>null</c> for an exe without <c>install.json</c>: it never does a handoff.
+    /// </summary>
+    public static void Start(Application app, ILog log, InstallContext? install, string stagingDir)
     {
         var exePath = Environment.ProcessPath ?? string.Empty;
         var workingDirectory = AppContext.BaseDirectory;
@@ -26,8 +30,11 @@ public static class SuperviseMode
             int code;
             try
             {
+                using var readiness = new NamedReadinessEvent(supervisorPid);
+                var ports = new SupervisorPorts(new ProcessChildLauncher(supervisorPid), readiness, new SupervisorHandoffPlatform(stagingDir));
+                var context = new SupervisorContext(exePath, workingDirectory, supervisorPid, install);
                 code = await SupervisorRun
-                    .RunAsync(new ProcessChildLauncher(supervisorPid), log, TimeProvider.System, exePath, workingDirectory, CancellationToken.None)
+                    .RunAsync(ports, log, TimeProvider.System, context, CancellationToken.None)
                     .ConfigureAwait(false);
             }
             catch (Exception ex)

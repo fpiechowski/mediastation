@@ -488,7 +488,7 @@ public class CommandRouterTests
         Assert.Equal(nameof(UnknownCommand), entry.Data["type"]);
     }
 
-    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null)
+    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null, IUpdatePort? update = null)
     {
         var hosts = new Dictionary<AppType, FakeHost>
         {
@@ -516,8 +516,40 @@ public class CommandRouterTests
             keyInjection,
             timers,
             osk ?? new FakeOskPort(),
-            log);
+            log,
+            update);
         return (router, hosts, window, input, keyInjection, timers, log, audio);
+    }
+
+    [Fact]
+    public void An_apply_update_goes_to_the_update_port()
+    {
+        var update = new FakeUpdatePort();
+        var (router, _, _, _, _, _, log, _) = CreateRouter(update: update);
+
+        router.Dispatch([new ApplyUpdate(7, @"C:\i\1.0.1")]);
+
+        Assert.Equal([new ApplyUpdate(7, @"C:\i\1.0.1")], update.Applied);
+        Assert.Empty(log.Entries);
+    }
+
+    [Fact]
+    public void An_apply_update_without_an_update_port_is_a_warning_not_an_exception()
+    {
+        var (router, _, _, _, _, _, log, _) = CreateRouter();
+
+        router.Dispatch([new ApplyUpdate(7, @"C:\i\1.0.1")]);
+
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal("commandWithoutPort", entry.Msg);
+        Assert.Equal("ApplyUpdate", entry.Data!["type"]);
+    }
+
+    private sealed class FakeUpdatePort : IUpdatePort
+    {
+        public List<ApplyUpdate> Applied { get; } = [];
+
+        public void Apply(ApplyUpdate command) => Applied.Add(command);
     }
 
     private sealed record UnknownCommand(long CmdId) : Command(CmdId);

@@ -27,6 +27,7 @@ public sealed class CommandRouter
     private readonly IKeyInjectionPort _keyInjection;
     private readonly ITimerPort _timers;
     private readonly IOskPort _osk;
+    private readonly IUpdatePort? _update;
     private readonly ILog _log;
 
     public CommandRouter(
@@ -38,7 +39,8 @@ public sealed class CommandRouter
         IKeyInjectionPort keyInjection,
         ITimerPort timers,
         IOskPort osk,
-        ILog log)
+        ILog log,
+        IUpdatePort? update = null)
     {
         ArgumentNullException.ThrowIfNull(appTypes);
         ArgumentNullException.ThrowIfNull(hosts);
@@ -58,6 +60,7 @@ public sealed class CommandRouter
         _keyInjection = keyInjection;
         _timers = timers;
         _osk = osk;
+        _update = update;
         _log = log;
     }
 
@@ -162,6 +165,9 @@ public sealed class CommandRouter
                     break;
                 case SendOskAction oskAction:
                     _osk.Deliver(oskAction);
+                    break;
+                case ApplyUpdate apply when _update is not null:
+                    _update.Apply(apply);
                     break;
                 default:
                     _log.Warn(Src, "commandWithoutPort", new Dictionary<string, object?>

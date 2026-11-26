@@ -132,6 +132,106 @@ public class CliArgsTests
     }
 
     [Fact]
+    public void Supervise_with_rollback_to_carries_the_version_name()
+    {
+        var supervise = Assert.IsType<CliMode.Supervise>(ParsedMode("--supervise", "--rollback-to", "1.0.0"));
+
+        Assert.Equal("1.0.0", supervise.RollbackTo);
+        Assert.Equal("supervise", supervise.LogName);
+    }
+
+    [Fact]
+    public void Supervise_without_rollback_to_has_none()
+    {
+        Assert.Null(Assert.IsType<CliMode.Supervise>(ParsedMode("--supervise")).RollbackTo);
+    }
+
+    [Theory]
+    [InlineData("1.0.0-check.20261126")]
+    [InlineData("10.20.30")]
+    public void Rollback_to_accepts_a_version_folder_name(string version)
+    {
+        Assert.Equal(version, Assert.IsType<CliMode.Supervise>(ParsedMode("--supervise", "--rollback-to", version)).RollbackTo);
+    }
+
+    [Fact]
+    public void Rollback_to_without_a_value_is_invalid()
+    {
+        Assert.Equal("missing version after --rollback-to", InvalidReason("--supervise", "--rollback-to"));
+    }
+
+    [Theory]
+    [InlineData(@"..\x")]
+    [InlineData("1.0")]
+    [InlineData("")]
+    [InlineData("--supervise")]
+    [InlineData("1.0.0\n")]
+    public void Rollback_to_with_anything_but_a_version_name_is_invalid(string value)
+    {
+        Assert.Equal($"--rollback-to needs a version name such as 1.2.3, not \"{value}\"", InvalidReason("--supervise", "--rollback-to", value));
+    }
+
+    [Fact]
+    public void Rollback_to_with_an_extra_argument_is_invalid()
+    {
+        Assert.Equal("nadmiarowy argument: x", InvalidReason("--supervise", "--rollback-to", "1.0.0", "x"));
+    }
+
+    [Fact]
+    public void Rollback_to_without_supervise_is_unknown()
+    {
+        Assert.Equal("nieznany argument: --rollback-to", InvalidReason("--rollback-to", "1.0.0"));
+    }
+
+    [Fact]
+    public void Apply_version_carries_the_path()
+    {
+        var mode = ParsedMode("--apply-version", @"C:\i\1.0.1");
+
+        var apply = Assert.IsType<CliMode.ApplyVersion>(mode);
+        Assert.Equal(@"C:\i\1.0.1", apply.Path);
+        Assert.Equal("applyVersion", mode.LogName);
+    }
+
+    [Fact]
+    public void Apply_version_without_a_path_is_invalid()
+    {
+        Assert.Equal("missing path after --apply-version", InvalidReason("--apply-version"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("-x")]
+    public void Apply_version_with_an_empty_path_or_a_dash_is_invalid(string path)
+    {
+        Assert.Equal("--apply-version needs a path to a version folder", InvalidReason("--apply-version", path));
+    }
+
+    [Theory]
+    [InlineData("--supervise")]
+    [InlineData("--smoke")]
+    [InlineData("--version")]
+    [InlineData("--apply-version")]
+    public void Apply_version_followed_by_a_mode_is_a_repeated_mode(string flag)
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--apply-version", flag));
+    }
+
+    [Fact]
+    public void Apply_version_with_an_extra_argument_is_invalid()
+    {
+        Assert.Equal("nadmiarowy argument: x", InvalidReason("--apply-version", @"C:\i\1.0.1", "x"));
+    }
+
+    [Fact]
+    public void A_mode_followed_by_apply_version_is_a_repeated_mode()
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--smoke", "--apply-version"));
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--supervise", "--apply-version"));
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--version", "--apply-version"));
+    }
+    [Fact]
     public void Version_flag_is_case_sensitive()
     {
         Assert.Equal("nieznany argument: --Version", InvalidReason("--Version"));

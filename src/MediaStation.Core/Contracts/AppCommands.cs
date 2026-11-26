@@ -157,3 +157,16 @@ public sealed record ScheduleTimer(long CmdId, long TimerId, string Owner, DateT
 
 /// <summary>Anuluje timer <see cref="TimerId"/>; nieznany identyfikator jest no-opem.</summary>
 public sealed record CancelTimer(long CmdId, long TimerId) : TimerCommand(CmdId);
+
+/// <summary>
+/// Update commands (AD-17, ticket 11.11): the executor in App (the supervised child) leaves the request for the supervisor and
+/// ends the process with <c>ExitCode.ApplyVersion</c>. The Orchestrator sends it, so every change of what runs goes through it (AD-3).
+/// </summary>
+public abstract record UpdateCommand(long CmdId) : Command(CmdId);
+
+/// <summary>
+/// Switch the installation to the version folder at <see cref="Path"/>: the executor checks it against the install root,
+/// writes the request and exits the child with <c>ExitCode.ApplyVersion</c>; the supervisor then does the handoff. A target the
+/// executor rejects answers <see cref="CommandFailed"/> with <see cref="ErrorCode.UpdateApplyRejected"/> and the child keeps running.
+/// </summary>
+public sealed record ApplyUpdate(long CmdId, string Path) : UpdateCommand(CmdId);

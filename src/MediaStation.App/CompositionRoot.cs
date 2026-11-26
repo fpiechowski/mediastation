@@ -51,6 +51,9 @@ public static class CompositionRoot
     // Resolved as the first step of Start (AD-17): before the log, which already writes under this data root.
     private static DataPaths? _paths;
 
+    // What the exe knows about its installation (AD-17): null without install.json. The handoff and the version switch need it.
+    private static InstallContext? _install;
+
     private static DataPaths Paths => _paths ?? throw new InvalidOperationException("The data root is resolved in CompositionRoot.Start.");
 
     public static string DataRoot => Paths.Root;
@@ -94,6 +97,7 @@ public static class CompositionRoot
         }
 
         _paths = new DataPaths(resolved.DataRoot);
+        _install = InstallContextFor(resolved, AppContext.BaseDirectory);
 
         var time = TimeProvider.System;
         var log = new JsonLinesLog(time, new FileLogSink(LogsDir));
@@ -126,7 +130,15 @@ public static class CompositionRoot
         {
             // Supervisor (AD-2): no mutex, no config, no window; the stop entry is registered before the child starts.
             AttachStopLogging(app, log);
-            SuperviseMode.Start(app, log);
+            SuperviseMode.Start(app, log, _install, Paths.Staging);
+            return;
+        }
+
+        if (decision is StartDecision.ApplyVersion applyVersion)
+        {
+            // `--apply-version` (ticket 11.11): leaves the request for the running child and waits for it. No mutex, no window and no `stop` entry:
+            // the `start` entry above stays, and the entries of the mode use the source `applyVersion`.
+            ApplyVersionMode.Start(app, log, _install, Paths.Staging, applyVersion.Path);
             return;
         }
 
@@ -292,7 +304,11 @@ public static class CompositionRoot
         // Most powstaje przed odczytem wyniku configu, a pętla po nim, więc tylko ten delegat czyta ją leniwie.
         // Przy błędzie configu pętli nie ma, a intenty nie mają dokąd iść. Zegar mostu ma skalę Action.TsMono (ms od startu systemu, jak `time` hooka LL), żeby próg świeżości był spójny.
         OrchestratorLoop? postsTo = null;
-        var bridge = new ShellBridge(snapshot, log, work => app.Dispatcher.BeginInvoke(work), static () => Environment.TickCount64, intent => postsTo?.Post(intent));
+
+        // Readiness (AD-17, ticket 11.11): the first snapshot of the home screen that reached the page sets the event of the supervisor.
+        var supervisorPid = SupervisedChild.SupervisorPid(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
+        var readiness = new ReadinessSignal(supervisorPid, ReadinessSignal.OpenNamedEvent, log);
+        var bridge = new ShellBridge(snapshot, log, work => app.Dispatcher.BeginInvoke(work), static () => Environment.TickCount64, intent => postsTo?.Post(intent), readiness.Signal);
         var supervised = SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
         var window = new ShellWindow(bridge, new ShellRecovery(time), WebView2UserDataDir, IconsDir, log, supervised);
         app.MainWindow = window;
@@ -424,9 +440,33 @@ public static class CompositionRoot
             keyInjection,
             timers,
             oskPort,
-            log);
+            log,
+            new ApplyUpdateExecutor(
+                _install,
+                supervisorPid,
+                Paths.Staging,
+                File.Exists,
+                loop.Post,
+                code => app.Dispatcher.BeginInvoke(() => app.Shutdown(code)),
+                log));
 
         loop.Start();
+
+        // `--apply-version` reaches the child as a file in staging\ (ticket 11.11); only an installed child under a supervisor can act on it.
+        if (_install is not null && supervisorPid is not null)
+        {
+            var versionRequests = new ApplyVersionRequestWatcher(Paths.Staging, loop.Post, log);
+            try
+            {
+                versionRequests.Start();
+                app.Exit += (_, _) => versionRequests.Dispose();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                log.Error("update", "applyVersionWatcherFailed", ex);
+                versionRequests.Dispose();
+            }
+        }
 
         PowerSignalReporter? reporter = null;
         PowerNotifications? notifications = null;
@@ -634,6 +674,22 @@ public static class CompositionRoot
     private static void AttachStopLogging(Application app, ILog log)
     {
         app.Exit += (_, e) => log.Info(Src, "stop", new Dictionary<string, object?> { ["exitCode"] = e.ApplicationExitCode });
+    }
+
+    /// <summary>
+    /// The installation of the running exe (AD-17): the folder it runs from is the version folder, its parent is the install root. <c>null</c> when
+    /// <c>install.json</c> is missing, so such an exe never switches versions.
+    /// </summary>
+    private static InstallContext? InstallContextFor(DataRootResolution.Resolved resolved, string baseDirectory)
+    {
+        if (resolved.Install is not { } info)
+        {
+            return null;
+        }
+
+        var versionDir = baseDirectory.TrimEnd('\\', '/');
+        var installRoot = Path.GetDirectoryName(versionDir);
+        return installRoot is null ? null : new InstallContext(installRoot, Path.GetFileName(versionDir), info.TaskName);
     }
 
     private static void ReportVersion(Application app)

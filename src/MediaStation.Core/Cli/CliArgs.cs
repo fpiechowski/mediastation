@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using MediaStation.Core.Config;
+using MediaStation.Core.Supervise;
 
 namespace MediaStation.Core.Cli;
 
@@ -11,7 +12,7 @@ public abstract record CliMode
     {
     }
 
-    /// <summary>Nazwa trybu w logu: <c>run</c>, <c>smoke</c>, <c>calibrateInput</c>, <c>supervise</c> albo <c>version</c>.</summary>
+    /// <summary>Nazwa trybu w logu: <c>run</c>, <c>smoke</c>, <c>calibrateInput</c>, <c>supervise</c>, <c>version</c> albo <c>applyVersion</c>.</summary>
     public abstract string LogName { get; }
 
     /// <summary>Zwykły start: config, snapshot i okno shella.</summary>
@@ -34,11 +35,21 @@ public abstract record CliMode
 
     /// <summary>
     /// The minimal parent process (AD-2): starts a child from the same exe, waits for it and passes on its exit code.
-    /// It holds no instance mutex, reads no config and loads no WebView2.
+    /// It holds no instance mutex, reads no config and loads no WebView2. <paramref name="RollbackTo"/> is the name of the version
+    /// folder a supervisor started by a handoff came from (ticket 11.11); null for the supervisor the task starts.
     /// </summary>
-    public sealed record Supervise : CliMode
+    public sealed record Supervise(string? RollbackTo = null) : CliMode
     {
         public override string LogName => "supervise";
+    }
+
+    /// <summary>
+    /// <c>--apply-version &lt;path&gt;</c> (ticket 11.11): ask the running child to switch to the version folder at <paramref name="Path"/>
+    /// and wait until it took the request. The author's way to apply a version without the Updater. It holds no instance mutex and opens no window.
+    /// </summary>
+    public sealed record ApplyVersion(string Path) : CliMode
+    {
+        public override string LogName => "applyVersion";
     }
 
     /// <summary>
@@ -64,9 +75,9 @@ public abstract record CliParseResult
 }
 
 /// <summary>
-/// Czysty parser argumentów CLI (AD-3: bez I/O). Rozpoznaje dokładnie pięć kształtów, z rozróżnianiem wielkości liter:
+/// Czysty parser argumentów CLI (AD-3: bez I/O). Rozpoznaje dokładnie te kształty, z rozróżnianiem wielkości liter:
 /// brak argumentów → <see cref="CliMode.Run"/>; <c>--calibrate-input</c> → <see cref="CliMode.CalibrateInput"/>;
-/// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>; <c>--supervise</c> → <see cref="CliMode.Supervise"/>; <c>--version</c> → <see cref="CliMode.Version"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
+/// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>; <c>--supervise</c> i <c>--supervise --rollback-to &lt;wersja&gt;</c> → <see cref="CliMode.Supervise"/>; <c>--apply-version &lt;ścieżka&gt;</c> → <see cref="CliMode.ApplyVersion"/>; <c>--version</c> → <see cref="CliMode.Version"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
 /// z polskim powodem. <c>appId</c> musi spełniać <see cref="AppIdRule"/>, tak jak <c>id</c> w <c>apps.json</c>, więc
 /// <c>--smoke " "</c> nie jest trybem; to, czy taka aplikacja jest w <c>apps.json</c>, sprawdza dopiero tryb Smoke.
 /// </summary>
@@ -79,6 +90,10 @@ public static class CliArgs
     public const string SuperviseFlag = "--supervise";
 
     public const string VersionFlag = "--version";
+
+    public const string RollbackToFlag = "--rollback-to";
+
+    public const string ApplyVersionFlag = "--apply-version";
 
     private const string MissingAppIdReason = "brak appId po --smoke";
     private const string EmptyAppIdReason = "appId nie może być pusty";
@@ -103,9 +118,52 @@ public static class CliArgs
 
         if (args[0] == SuperviseFlag)
         {
-            return args.Count == 1
-                ? new CliParseResult.Parsed(new CliMode.Supervise())
-                : new CliParseResult.Invalid(ExtraArgumentReason(args, 1));
+            if (args.Count == 1)
+            {
+                return new CliParseResult.Parsed(new CliMode.Supervise());
+            }
+
+            if (args[1] != RollbackToFlag)
+            {
+                return new CliParseResult.Invalid(ExtraArgumentReason(args, 1));
+            }
+
+            if (args.Count == 2)
+            {
+                return new CliParseResult.Invalid("missing version after --rollback-to");
+            }
+
+            if (!VersionFolder.IsValidName(args[2]))
+            {
+                return new CliParseResult.Invalid($"--rollback-to needs a version name such as 1.2.3, not \"{args[2]}\"");
+            }
+
+            return args.Count == 3
+                ? new CliParseResult.Parsed(new CliMode.Supervise(args[2]))
+                : new CliParseResult.Invalid(ExtraArgumentReason(args, 3));
+        }
+
+        if (args[0] == ApplyVersionFlag)
+        {
+            if (args.Count == 1)
+            {
+                return new CliParseResult.Invalid("missing path after --apply-version");
+            }
+
+            var path = args[1];
+            if (path is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag)
+            {
+                return new CliParseResult.Invalid(DuplicateModeReason);
+            }
+
+            if (string.IsNullOrWhiteSpace(path) || path[0] == '-')
+            {
+                return new CliParseResult.Invalid("--apply-version needs a path to a version folder");
+            }
+
+            return args.Count == 2
+                ? new CliParseResult.Parsed(new CliMode.ApplyVersion(path))
+                : new CliParseResult.Invalid(ExtraArgumentReason(args, 2));
         }
 
         if (args[0] == VersionFlag)
@@ -123,7 +181,7 @@ public static class CliArgs
             }
 
             var appId = args[1];
-            if (appId is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag)
+            if (appId is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag)
             {
                 return new CliParseResult.Invalid(DuplicateModeReason);
             }
@@ -152,7 +210,7 @@ public static class CliArgs
     }
 
     private static string ExtraArgumentReason(IReadOnlyList<string> args, int index) =>
-        args[index] is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag
+        args[index] is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag or RollbackToFlag
             ? DuplicateModeReason
             : $"nadmiarowy argument: {args[index]}";
 

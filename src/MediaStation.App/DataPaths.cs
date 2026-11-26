@@ -19,6 +19,12 @@ public sealed class DataPaths(string root)
 
     public string Profiles { get; } = Path.Combine(root, "profiles");
 
+    /// <summary>
+    /// Hand-over files between the processes of one installation (AD-17, ticket 11.11): <c>apply-version.request.json</c> (from <c>--apply-version</c>
+    /// to the child) and <c>handoff-&lt;supervisorPid&gt;.json</c> (from the child to its supervisor).
+    /// </summary>
+    public string Staging { get; } = Path.Combine(root, "staging");
+
     public string WebView2 { get; } = Path.Combine(root, "webview2");
 
     /// <summary>

@@ -79,4 +79,17 @@ public enum ExitCode
     /// <see cref="Contracts.ErrorCode.ProfileInUse"/> of the failed start command. The supervisor would restart it (see <see cref="CdpUnavailable"/>).
     /// </summary>
     ProfileInUse = 14,
+
+    /// <summary>
+    /// The supervised child ended on purpose to apply another version (ticket 11.11, AD-17): the request (the name of the version) is in
+    /// <c>staging\handoff-&lt;supervisorPid&gt;.json</c>. The supervisor does the handoff and ends with <see cref="Ok"/>; when the handoff
+    /// fails it restarts the same version like after any failure.
+    /// </summary>
+    ApplyVersion = 15,
+
+    /// <summary>
+    /// <c>--apply-version</c> only: the target was rejected or no running child took the request in time. The supervised child never
+    /// returns it.
+    /// </summary>
+    ApplyVersionFailed = 16,
 }

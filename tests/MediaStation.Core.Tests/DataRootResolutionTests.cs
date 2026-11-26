@@ -7,11 +7,12 @@ public class DataRootResolutionTests
     private const string Local = @"C:\Users\me\AppData\Local";
 
     [Fact]
-    public void A_missing_file_gives_the_default_data_root()
+    public void A_missing_file_gives_the_default_data_root_and_no_install_info()
     {
         var result = DataRootResolution.Resolve(new InstallFile.Missing(), Local);
 
         Assert.Equal(new DataRootResolution.Resolved(@"C:\Users\me\AppData\Local\MediaStation"), result);
+        Assert.Null(((DataRootResolution.Resolved)result).Install);
     }
 
     [Fact]
@@ -27,7 +28,7 @@ public class DataRootResolutionTests
     {
         var result = Resolve("""{"schemaVersion":1,"dataRoot":"C:\\x\\data","taskName":"T"}""");
 
-        Assert.Equal(new DataRootResolution.Resolved(@"C:\x\data"), result);
+        Assert.Equal(new DataRootResolution.Resolved(@"C:\x\data", new DataRootResolution.InstallInfo("T")), result);
     }
 
     [Fact]
@@ -35,19 +36,22 @@ public class DataRootResolutionTests
     {
         var result = Resolve("""{"schemaVersion":1,"dataRoot":"\\\\server\\share\\data"}""");
 
-        Assert.Equal(new DataRootResolution.Resolved(@"\\server\share\data"), result);
+        Assert.Equal(new DataRootResolution.Resolved(@"\\server\share\data", new DataRootResolution.InstallInfo(null)), result);
     }
 
     [Theory]
-    [InlineData("""{"schemaVersion":1,"future":true}""")]
-    [InlineData("""{"schemaVersion":1}""")]
-    [InlineData("""{"schemaVersion":1,"taskName":"MediaStation-Update"}""")]
-    [InlineData("""{"schemaVersion":1,"taskName":123}""")]
-    public void Without_a_data_root_field_the_default_is_used_and_other_fields_are_ignored(string json)
+    [InlineData("""{"schemaVersion":1,"future":true}""", null)]
+    [InlineData("""{"schemaVersion":1}""", null)]
+    [InlineData("""{"schemaVersion":1,"taskName":"MediaStation-Update"}""", "MediaStation-Update")]
+    [InlineData("""{"schemaVersion":1,"taskName":123}""", null)]
+    [InlineData("""{"schemaVersion":1,"taskName":""}""", null)]
+    [InlineData("""{"schemaVersion":1,"taskName":"  "}""", null)]
+    [InlineData("""{"schemaVersion":1,"taskName":null}""", null)]
+    public void Without_a_data_root_field_the_default_is_used_and_the_task_name_is_read_only_when_it_is_a_text(string json, string? taskName)
     {
         var result = Resolve(json);
 
-        Assert.Equal(new DataRootResolution.Resolved(@"C:\Users\me\AppData\Local\MediaStation"), result);
+        Assert.Equal(new DataRootResolution.Resolved(@"C:\Users\me\AppData\Local\MediaStation", new DataRootResolution.InstallInfo(taskName)), result);
     }
 
     [Theory]

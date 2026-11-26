@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Tickets 11.2 and 11.4 check (AD-2, AD-10, AD-14, AD-17): `--supervise` restarts its child after a crash with a backoff, and the restarted child returns to the home screen and adopts the apps that are still running; the WebView2 of the shell is reloaded or restarted, a missing shell document and a dead app process leave the right entries.
+    Tickets 11.2, 11.4 and 11.11 check (AD-2, AD-10, AD-14, AD-17): `--supervise` restarts its child after a crash with a backoff that a readiness signal resets, and the restarted child returns to the home screen and adopts the apps that are still running; the WebView2 of the shell is reloaded or restarted, a missing shell document and a dead app process leave the right entries; `--apply-version` over the running version makes the supervisor hand off to the new version folder (task re-pointed, new supervisor with `--rollback-to`, the running apps adopted).
 
 .DESCRIPTION
     Windows PowerShell 5.1 or PowerShell 7, no elevation. The live run installs a package of its own into a temporary folder with a test task and a
@@ -11,13 +11,15 @@
          `<tmp>`; otherwise `VERDICT could not run: <reason>` (exit 2) before anything is built, and nothing is stopped. The hash of the user's
          `config\` and the folders the user's data root lacks are recorded. With -Netflix the reasons that make step 12 not applicable are found here
          (no `profiles\netflix` of the user, no Edge, port 9239 busy); they do not stop the other steps.
-      1. `tools/package.ps1`; `dotnet build tools/sdl-app-standin -c Release -o <tmp>\standin` (the stand-in app: a window of class SDL_app).
+      1. `tools/package.ps1` twice (version N `0.0.0-check.<ts>` and N+1 `0.0.1-check.<ts>`, ticket 11.11); `dotnet build tools/sdl-app-standin -c Release -o <tmp>\standin` (the stand-in app: a window of class SDL_app).
       2. `tools/install.ps1 -DataRoot <tmp>\data`; `<tmp>\data\config` with one `native` tile `supervise-check-native` whose exe is the stand-in.
       3. Run K (kill): the task starts the supervisor S and its child C1; C1 shows the home screen; OK on the tile starts the stand-in (`appWindowAttached`
          `adopted: false`, window H, root pid P). Three times the check kills the current child (`Stop-Process -Force`): S logs `supervisorChildExited`
          (`exitCode` -1, `attempt` n, `restartInMs`), the next child starts no sooner than `restartInMs` - 100 ms later, publishes a snapshot (the home
          screen) and logs `appWindowAttached` `adopted: true` with the same H and P and no `appLaunch`. Every 250 ms: at most one MediaStation.exe
-         under S, P alive, exactly one stand-in process. `attempt` 1, 2, 3, `restartInMs` strictly rising and at most 30000. Measured and only
+         under S, P alive, exactly one stand-in process. Ticket 11.11 (AD-17, readiness): every killed child had reported readiness (`readySignaled` after its
+         first `snapshotPublished`, `superviseChildReady` of S), so each failure is `attempt` 1 with `restartInMs` 1000; a child that fails before
+         readiness (runs W and L) is the previous attempt + 1 and `restartInMs` is exactly 1000 * 2^(attempt - 1) up to 30000. Measured and only
          reported: whether the window on top after each restart is the stand-in or the child. Then the last child's window is closed: it exits 0, S logs
          `superviseChildExited` 0 and ends with 0, nothing starts for 10 s, the task result is 0.
       4. Run W (the shell cannot start): `<tmp>\data\webview2` is an empty file, so the shell of each child fails (`webView2StartFailed`, exit 5). The
@@ -70,7 +72,22 @@
          browser host logs `appAdopted` (not `appWindowAttached` `adopted: true`, which is the native host's entry) with the same window and root pid,
          `probeExisting` outcome `adopted`, `adoptionProbed`, `pageSessionReady`, no `appLaunch`, one browser root on the copy. The check does nothing on the page (no playback, no profile choice, no click). No `pageHello` within 60 s, a `limit` screen or a
          login: `notApplicable` with the reason, not a failure. Then the child is closed and the browser of the copy is stopped.
-     13. `finally`: the event and the mutex are released, the test task is unregistered, the processes of `<tmp>` (exe under it, or a browser with a
+     13. Run H (ticket 11.11, AD-17, the handoff): N+1 is unpacked beside N (no `install.ps1`: it would point the task at N+1). The task starts S and its child C1
+         of N, OK on the tile starts the stand-in (window H, root P). The negative: `MediaStation.exe --apply-version <root>\9.9.9-check-missing` exits 16 with
+         `applyVersionRejected {reason: noExe}` on error, leaves no request in `<tmp>\data\staging`, and C1, S and the task (still on N) are as they were.
+         The positive: `--apply-version <root>\N+1` exits 0 (`applyVersionDelivered`). C1 logs `applyVersionRequested`, `applyUpdate {version: N+1}` and ends with 15;
+         S logs `superviseHandoffRequested`, `superviseTaskRepointed` (exe of N+1), `superviseHandoff {fromVersion: N, toVersion: N+1, rollbackTo: N,
+         supervisorPid: the new S}`, no `supervisorChildExited` and no `superviseChildExited`, and ends with 0 (`LastTaskResult` 0). The task action is then
+         `<root>\N+1\MediaStation.exe` with exactly `--supervise` and the version folder as its directory, trigger and settings as after install.ps1. The new S has the
+         command line `--supervise --rollback-to N`, the start entry of N+1, and a child of N+1 that shows the home screen, reports readiness and logs
+         `appWindowAttached {adopted: true}` of the stand-in (the same H and P, no `appLaunch`); closing it ends the new S with 0. Every 250 ms from the
+         `--apply-version` to 30 s after the end of the old S: P alive, one child at most, the new S alive. Warnings: only `mutexAbandoned`, `appIconMissing` and
+         the one `applyVersionRejected`. The scoring is the pure Get-HandoffRunProblems.
+     14. Run H2 (only with -Netflix and when step 12 ran on the copy of the profile, otherwise `notApplicable` with the reason): the task now starts N+1; OK on the
+         Netflix tile opens the page of the copy; with `pageHello`, `--apply-version <root>\N` from the exe of N+1 hands off back to N: the new S has `--supervise
+         --rollback-to N+1`, and its child adopts the browser (`appAdopted`, `probeExisting` adopted, `adoptionProbed`, `pageSessionReady`, no `appLaunch`, one browser root).
+         Nothing is done on the page. No `pageHello`, a `limit` screen or a login: `notApplicable`, never a failure.
+     15. `finally`: the event and the mutex are released, the test task is unregistered, the processes of `<tmp>` (exe under it, or a browser with a
          --user-data-dir under it, and their children) are killed and nothing else, `<tmp>` is removed (best effort; it holds the copy of the profile),
          the user's log has no `start` entry of a pid the check's data root saw, the folders the user lacked are still missing, the hash of `config\`
          is the one of step 0 and `Programs\MediaStation` was not created. The interceptor of run F is stopped by its own pid, and the certificate stores
@@ -79,10 +96,13 @@
     A real Moonlight after a restart and the restart of Windows are not applicable here (the user's batch acceptance on UM760). The verdict says so.
     Branches that do not occur live (unit tests only): exit codes 2 and 6 (the child gets no arguments, and a bad config of the main mode shows
     the error screen instead of exiting), the .NET unhandled-exception code 0xE0434352, a child whose start throws, the 30 s ceiling and the reset
-    after 60 s (time), an unreadable install.json; from ticket 11.4: a blocked navigation of the main frame (DW-114; its trigger, a dropped file or
+    after 60 s (time; since ticket 11.11 readiness resets it), an unreadable install.json; from ticket 11.4: a blocked navigation of the main frame (DW-114; its trigger, a dropped file or
     DevTools, cannot be made without a mouse or a change of the product), `RenderProcessUnresponsive`, an exception from `Reload()`, a load failure
     after a successful load (`loadFailed`), `shellSendFailed`, the process kinds that need no action (GPU, utility, frame) and `ProcessExited`
-    while the app is `Starting`.
+    while the app is `Starting`. From ticket 11.11 (unit tests only): `--apply-version` from an exe without `install.json` (it would write to the log of the user), no
+    running child to take the request (exit 16 after 10 s), `applyVersionRequestInvalid` and a file left from before the start, a handoff request that is missing or
+    wrong, an `install.json` with no `taskName`, `taskRepointFailed`, `startFailed` with the task pointed back at the current version, `readySignalFailed`, and
+    `ApplyUpdate` for a target the executor rejects (`CommandFailed`).
 
     Evidence goes to `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-<ts>` (`steps.jsonl`, the log of `<tmp>\data\logs` and the samples).
 
@@ -151,19 +171,27 @@ function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not
 function Split-SupervisorRuns {
     # The entries of the log (parsed, in order) as one object per supervisor run: S's own entries (its `start`, everything of src `supervise`, its `stop`)
     # and one segment per child (from its `start` to the next `start`; its first `stop` is its own, a later one is the supervisor's).
+    # Ticket 11.11: a `start` whose first argument is `--apply-version` is the author's CLI, not a child, and the entries of src `applyVersion` are its own; both go to
+    # `ApplyVersionEntries` of the run that was current, so a CLI run in the middle of a child does not cut the child's segment. A handoff starts the next supervisor
+    # (a `start` with `--supervise`, so a run of its own) after the old one has written its last entries: the old supervisor logs `superviseHandoff` and its `stop` within
+    # milliseconds of starting the new process, which needs far longer to reach its own `start` entry.
     param([object[]]$Entries)
     $runs = New-Object System.Collections.Generic.List[object]
     $run = $null
     $child = $null
     foreach ($entry in @($Entries)) {
         if ($entry.msg -ceq 'start' -and (@($entry.data.args | ForEach-Object { [string]$_ }) -contains '--supervise')) {
-            $run = [pscustomobject]@{ Pid = [int]$entry.data.pid; Start = $entry; SEntries = (New-Object System.Collections.Generic.List[object]); Children = (New-Object System.Collections.Generic.List[object]); Stop = $null }
+            $run = [pscustomobject]@{ Pid = [int]$entry.data.pid; Start = $entry; SEntries = (New-Object System.Collections.Generic.List[object]); Children = (New-Object System.Collections.Generic.List[object]); Stop = $null; ApplyVersionEntries = (New-Object System.Collections.Generic.List[object]) }
             $run.SEntries.Add($entry)
             $runs.Add($run)
             $child = $null
             continue
         }
         if ($null -eq $run) { continue }
+        if (([string]$entry.src -ceq 'applyVersion') -or ($entry.msg -ceq 'start' -and (@($entry.data.args | ForEach-Object { [string]$_ }) | Select-Object -First 1) -ceq '--apply-version')) {
+            $run.ApplyVersionEntries.Add($entry)
+            continue
+        }
         if ($entry.msg -ceq 'start') {
             $child = [pscustomobject]@{ Pid = [int]$entry.data.pid; Entries = (New-Object System.Collections.Generic.List[object]); Stop = $null }
             $child.Entries.Add($entry)
@@ -183,17 +211,19 @@ function Split-SupervisorRuns {
         foreach ($c in $finished.Children) { $c.Entries = $c.Entries.ToArray() }
         $finished.SEntries = $finished.SEntries.ToArray()
         $finished.Children = $finished.Children.ToArray()
+        $finished.ApplyVersionEntries = $finished.ApplyVersionEntries.ToArray()
     }
     return $runs.ToArray()
 }
 
 function Get-RunStartProblems {
     # The supervisor's own `start` and the way its child began: args, version, not older than the check.
-    param([object]$Run, [string]$Version, [DateTimeOffset]$NotBefore)
+    # -ExpectedArgs is `--supervise` for the supervisor the task starts and `--supervise --rollback-to <version>` for the one a handoff starts (ticket 11.11).
+    param([object]$Run, [string]$Version, [DateTimeOffset]$NotBefore, [string[]]$ExpectedArgs = @('--supervise'))
     $problems = New-Object System.Collections.Generic.List[string]
     $data = $Run.Start.data
     $argList = @($data.args | ForEach-Object { [string]$_ })
-    if ($argList.Count -ne 1 -or $argList[0] -cne '--supervise') { $problems.Add("supervisor: start args [$($argList -join ' ')], expected [--supervise]") }
+    if (($argList -join ' ') -cne (@($ExpectedArgs) -join ' ') -or $argList.Count -ne @($ExpectedArgs).Count) { $problems.Add("supervisor: start args [$($argList -join ' ')], expected [$(@($ExpectedArgs) -join ' ')]") }
     if ([string]$data.version -cne $Version) { $problems.Add("supervisor: start version '$($data.version)', expected '$Version'") }
     if ((ConvertTo-UtcOffset $Run.Start.ts) -lt $NotBefore) { $problems.Add('supervisor: the start entry is older than this check') }
     foreach ($child in @($Run.Children)) {
@@ -206,8 +236,10 @@ function Get-RunStartProblems {
 }
 
 function Get-FailureSequenceProblems {
-    # The `supervisorChildExited` entries of S against its children: one per child but the last, the exit code, `attempt` 1..n, `restartInMs`
-    # strictly rising and within the ceiling, the pid of the child it belongs to, and the next child started no sooner than `restartInMs` - 100 ms.
+    # The `supervisorChildExited` entries of S against its children: one per child but the last, the exit code, the pid of the child it belongs to, and the next
+    # child started no sooner than `restartInMs` - 100 ms. Ticket 11.11 (AD-17): readiness replaced "the child lived 60 s". A child that reported readiness
+    # (S logged `superviseChildReady` with its pid) fails as attempt 1; one that did not is the previous attempt + 1 (the first is 1). `restartInMs` is then exactly
+    # 1000 ms * 2^(attempt - 1) within the ceiling. The expected attempt does not depend on the attempt S logged, so one wrong entry is one problem.
     param([object]$Run, [int]$ExitCode, [int]$MaxDelayMs)
     $problems = New-Object System.Collections.Generic.List[string]
     $children = @($Run.Children)
@@ -220,22 +252,54 @@ function Get-FailureSequenceProblems {
         }
     }
     if ($failures.Count -ne [Math]::Max(0, $children.Count - 1)) { $problems.Add("supervisor: $($failures.Count) supervisorChildExited entries for $($children.Count) children, expected $([Math]::Max(0, $children.Count - 1))") }
-    $previous = 0
+    $readyPids = @($Run.SEntries | Where-Object { $_.msg -ceq 'superviseChildReady' } | ForEach-Object { [int]$_.data.pid })
+    $previousAttempt = 0
     for ($i = 0; $i -lt $failures.Count; $i++) {
         $failure = $failures[$i]
         $n = $i + 1
         if ([string]$failure.level -cne 'warn') { $problems.Add("supervisor: supervisorChildExited #$n is level '$($failure.level)', expected warn") }
         if ([int]$failure.data.exitCode -ne $ExitCode) { $problems.Add("supervisor: supervisorChildExited #$n exitCode $($failure.data.exitCode), expected $ExitCode") }
-        if ([int]$failure.data.attempt -ne $n) { $problems.Add("supervisor: supervisorChildExited #$n attempt $($failure.data.attempt), expected $n") }
+        $wasReady = $readyPids -contains [int]$failure.data.pid
+        $expectedAttempt = if ($wasReady) { 1 } else { $previousAttempt + 1 }
+        if ([int]$failure.data.attempt -ne $expectedAttempt) { $problems.Add("supervisor: supervisorChildExited #$n attempt $($failure.data.attempt), expected $expectedAttempt ($(if ($wasReady) { 'the child had reported readiness' } else { 'the child had not reported readiness' }))") }
         $delay = [int]$failure.data.restartInMs
-        if ($delay -le $previous) { $problems.Add("supervisor: supervisorChildExited #$n restartInMs $delay does not rise above $previous") }
+        $expectedDelay = [int][Math]::Min(1000 * [Math]::Pow(2, [Math]::Min($expectedAttempt - 1, 5)), $MaxDelayMs)
+        if ($delay -ne $expectedDelay) { $problems.Add("supervisor: supervisorChildExited #$n restartInMs $delay, expected $expectedDelay for attempt $expectedAttempt") }
         if ($delay -gt $MaxDelayMs) { $problems.Add("supervisor: supervisorChildExited #$n restartInMs $delay is above the ceiling $MaxDelayMs") }
-        $previous = $delay
+        $previousAttempt = $expectedAttempt
         if ($i -lt $children.Count -and [int]$failure.data.pid -ne $children[$i].Pid) { $problems.Add("supervisor: supervisorChildExited #$n says pid $($failure.data.pid), the child is $($children[$i].Pid)") }
         if ($started.Count -gt $i + 1) {
             $gap = ((ConvertTo-UtcOffset $started[$i + 1].ts) - (ConvertTo-UtcOffset $failure.ts)).TotalMilliseconds
             if ($gap -lt $delay - 100) { $problems.Add("supervisor: child #$($n + 1) started $([int]$gap) ms after the failure, restartInMs was $delay") }
         }
+    }
+    return $problems.ToArray()
+}
+
+function Get-ReadinessProblems {
+    # Ticket 11.11 (AD-17): a child reports readiness after the first snapshot of the home screen that reached its page and not before. It logs one `readySignaled`
+    # {supervisorPid: S} after its first `snapshotPublished` and S logs one `superviseChildReady` {pid} for it; a child with no snapshot (it failed first) has neither.
+    param([object]$Run)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $readyEntries = @($Run.SEntries | Where-Object { $_.msg -ceq 'superviseChildReady' })
+    foreach ($child in @($Run.Children)) {
+        $label = "child $($child.Pid)"
+        $entries = @($child.Entries)
+        $snapshotAt = -1
+        for ($k = 0; $k -lt $entries.Count; $k++) { if ($entries[$k].msg -ceq 'snapshotPublished') { $snapshotAt = $k; break } }
+        $signals = @($entries | Where-Object { $_.msg -ceq 'readySignaled' })
+        $mine = @($readyEntries | Where-Object { [int]$_.data.pid -eq [int]$child.Pid })
+        if ($snapshotAt -lt 0) {
+            if ($signals.Count -ne 0) { $problems.Add("${label}: readySignaled without a snapshotPublished (readiness before the home screen)") }
+        }
+        elseif ($signals.Count -ne 1) { $problems.Add("${label}: $($signals.Count) readySignaled entries, expected 1") }
+        else {
+            if ([int]$signals[0].data.supervisorPid -ne [int]$Run.Pid) { $problems.Add("${label}: readySignaled supervisorPid $($signals[0].data.supervisorPid), expected $($Run.Pid)") }
+            $signalAt = [array]::IndexOf($entries, $signals[0])
+            if ($signalAt -lt $snapshotAt) { $problems.Add("${label}: readySignaled before the first snapshotPublished") }
+        }
+        if ($signals.Count -eq 1 -and $mine.Count -ne 1) { $problems.Add("${label}: the supervisor logged $($mine.Count) superviseChildReady entries for it, expected 1") }
+        if ($signals.Count -eq 0 -and $mine.Count -ne 0) { $problems.Add("${label}: the supervisor logged superviseChildReady but the child never signaled") }
     }
     return $problems.ToArray()
 }
@@ -273,6 +337,7 @@ function Get-RestartRunProblems {
     $problems = New-Object System.Collections.Generic.List[string]
     foreach ($problem in (Get-RunStartProblems -Run $Run -Version $Version -NotBefore $NotBefore)) { $problems.Add($problem) }
     foreach ($problem in (Get-FailureSequenceProblems -Run $Run -ExitCode -1 -MaxDelayMs $MaxDelayMs)) { $problems.Add($problem) }
+    foreach ($problem in (Get-ReadinessProblems -Run $Run)) { $problems.Add($problem) }
     $children = @($Run.Children)
     $hwnd = $null
     $rootPid = $null
@@ -386,6 +451,7 @@ function Get-AdoptionWindowRunProblems {
     param([object]$Run, [string]$AppId, [int]$EdgeRootPid)
     $problems = New-Object System.Collections.Generic.List[string]
     if ($null -eq $Run -or $Run.Children.Count -ne 2) { return @("run F has $(if ($null -eq $Run) { 0 } else { $Run.Children.Count }) children, expected 2") }
+    foreach ($problem in (Get-ReadinessProblems -Run $Run)) { $problems.Add($problem) }
     $firstEntries = @($Run.Children[0].Entries)
     $entries = @($Run.Children[1].Entries)
     foreach ($problem in (Get-AdoptedChildProblems -Entries $firstEntries -AppId $AppId -EdgeRootPid $EdgeRootPid -Label 'first child')) { $problems.Add($problem) }
@@ -456,6 +522,7 @@ function Get-ShellFailureRunProblems {
     $problems = New-Object System.Collections.Generic.List[string]
     foreach ($problem in (Get-RunStartProblems -Run $Run -Version $Version -NotBefore $NotBefore)) { $problems.Add($problem) }
     foreach ($problem in (Get-FailureSequenceProblems -Run $Run -ExitCode 5 -MaxDelayMs $MaxDelayMs)) { $problems.Add($problem) }
+    foreach ($problem in (Get-ReadinessProblems -Run $Run)) { $problems.Add($problem) }
     $children = @($Run.Children)
     if ($children.Count -lt 3) { $problems.Add("$($children.Count) children, expected at least 3 (two that fail and one that shows the home screen)") }
     for ($i = 0; $i -lt $children.Count; $i++) {
@@ -517,6 +584,7 @@ function Get-WebViewFailureRunProblems {
     $problems = New-Object System.Collections.Generic.List[string]
     foreach ($problem in (Get-RunStartProblems -Run $Run -Version $Version -NotBefore $NotBefore)) { $problems.Add($problem) }
     foreach ($problem in (Get-FailureSequenceProblems -Run $Run -ExitCode 11 -MaxDelayMs $MaxDelayMs)) { $problems.Add($problem) }
+    foreach ($problem in (Get-ReadinessProblems -Run $Run)) { $problems.Add($problem) }
     $children = @($Run.Children)
     if ($children.Count -ne 3) { $problems.Add("$($children.Count) children, expected 3 (two that end with 11 and one that shows the home screen)") }
     $reasons = @('repeatedFailure', 'browserProcessExited')
@@ -609,6 +677,7 @@ function Get-ProcessDeathRunProblems {
     $problems = New-Object System.Collections.Generic.List[string]
     foreach ($problem in (Get-RunStartProblems -Run $Run -Version $Version -NotBefore $NotBefore)) { $problems.Add($problem) }
     foreach ($problem in (Get-FailureSequenceProblems -Run $Run -ExitCode -1 -MaxDelayMs $MaxDelayMs)) { $problems.Add($problem) }
+    foreach ($problem in (Get-ReadinessProblems -Run $Run)) { $problems.Add($problem) }
     $children = @($Run.Children)
     if ($children.Count -ne 2) { $problems.Add("$($children.Count) children, expected 2 (the check kills the first one itself; the death of the stand-in restarts nothing)") }
     if ($children.Count -ge 1) { foreach ($problem in (Get-ProcessDeathProblems -Child $children[0] -AppId $AppId -ExpectAdopted $false -From 'foreground' -Label 'child 1')) { $problems.Add($problem) } }
@@ -651,12 +720,131 @@ function Get-RejectedRunProblems {
     return $problems.ToArray()
 }
 
+function Get-HandoffOldRunProblems {
+    # The run of the supervisor that hands off (ticket 11.11, AD-17): one child that reports readiness, takes the request of `--apply-version` and ends with 15 after
+    # `applyVersionRequested` and `applyUpdate {version}`; the supervisor logs `superviseHandoffRequested`, `superviseTaskRepointed` (the new exe), `superviseHandoff`
+    # {fromVersion, toVersion, rollbackTo = fromVersion, supervisorPid = the new supervisor} and its own `stop` 0. It restarts nothing and logs no failure and no
+    # `superviseChildExited`. The CLI left `applyVersionDelivered` once and `applyVersionRejected` -ExpectedRejected times (each with reason noExe, on error).
+    param([object]$Run, [string]$VersionFrom, [string]$VersionTo, [int]$NewSupervisorPid, [DateTimeOffset]$NotBefore, [int]$ExpectedRejected = 0)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($problem in (Get-RunStartProblems -Run $Run -Version $VersionFrom -NotBefore $NotBefore)) { $problems.Add("old supervisor: $problem") }
+    foreach ($problem in (Get-ReadinessProblems -Run $Run)) { $problems.Add($problem) }
+    $children = @($Run.Children)
+    if ($children.Count -ne 1) { $problems.Add("old supervisor: $($children.Count) children, expected 1 (nothing restarts before a handoff)"); return $problems.ToArray() }
+    $child = $children[0]
+    $entries = @($child.Entries)
+    foreach ($name in @('readySignaled', 'applyVersionRequested', 'applyUpdate')) {
+        $found = @($entries | Where-Object { $_.msg -ceq $name })
+        if ($found.Count -ne 1) { $problems.Add("child $($child.Pid): $($found.Count) $name entries, expected 1") }
+    }
+    foreach ($name in @('applyVersionRequestInvalid', 'applyUpdateRejected', 'applyUpdateFailed', 'applyVersionRequestDiscarded')) {
+        if (@($entries | Where-Object { $_.msg -ceq $name }).Count -ne 0) { $problems.Add("child $($child.Pid): an $name entry") }
+    }
+    $requested = @($entries | Where-Object { $_.msg -ceq 'applyVersionRequested' })
+    if ($requested.Count -eq 1 -and -not ([string]$requested[0].data.path).TrimEnd('\').EndsWith("\$VersionTo", [StringComparison]::OrdinalIgnoreCase)) { $problems.Add("child $($child.Pid): applyVersionRequested path '$($requested[0].data.path)' does not end with \$VersionTo") }
+    $update = @($entries | Where-Object { $_.msg -ceq 'applyUpdate' })
+    if ($update.Count -eq 1 -and [string]$update[0].data.version -cne $VersionTo) { $problems.Add("child $($child.Pid): applyUpdate version '$($update[0].data.version)', expected $VersionTo") }
+    if ($null -eq $child.Stop) { $problems.Add("child $($child.Pid): no stop entry") }
+    elseif ([int]$child.Stop.data.exitCode -ne 15) { $problems.Add("child $($child.Pid): stop exitCode $($child.Stop.data.exitCode), expected 15 (apply version)") }
+    $s = @($Run.SEntries)
+    foreach ($name in @('supervisorChildExited', 'superviseChildExited', 'superviseHandoffFailed')) {
+        if (@($s | Where-Object { $_.msg -ceq $name }).Count -ne 0) { $problems.Add("old supervisor: a $name entry, expected none (the handoff is not a failure and not an intended end of the child)") }
+    }
+    $requestedS = @($s | Where-Object { $_.msg -ceq 'superviseHandoffRequested' })
+    if ($requestedS.Count -ne 1) { $problems.Add("old supervisor: $($requestedS.Count) superviseHandoffRequested entries, expected 1") }
+    elseif ([string]$requestedS[0].data.version -cne $VersionTo) { $problems.Add("old supervisor: superviseHandoffRequested version '$($requestedS[0].data.version)', expected $VersionTo") }
+    $repointed = @($s | Where-Object { $_.msg -ceq 'superviseTaskRepointed' })
+    if ($repointed.Count -ne 1) { $problems.Add("old supervisor: $($repointed.Count) superviseTaskRepointed entries, expected 1") }
+    elseif (-not ([string]$repointed[0].data.exe).EndsWith("\$VersionTo\MediaStation.exe", [StringComparison]::OrdinalIgnoreCase)) { $problems.Add("old supervisor: superviseTaskRepointed exe '$($repointed[0].data.exe)' is not the exe of $VersionTo") }
+    $handoff = @($s | Where-Object { $_.msg -ceq 'superviseHandoff' })
+    if ($handoff.Count -ne 1) { $problems.Add("old supervisor: $($handoff.Count) superviseHandoff entries, expected 1") }
+    else {
+        $d = $handoff[0].data
+        if ([string]$d.fromVersion -cne $VersionFrom) { $problems.Add("old supervisor: superviseHandoff fromVersion '$($d.fromVersion)', expected $VersionFrom") }
+        if ([string]$d.toVersion -cne $VersionTo) { $problems.Add("old supervisor: superviseHandoff toVersion '$($d.toVersion)', expected $VersionTo") }
+        if ([string]$d.rollbackTo -cne $VersionFrom) { $problems.Add("old supervisor: superviseHandoff rollbackTo '$($d.rollbackTo)', expected $VersionFrom") }
+        if ([int]$d.supervisorPid -ne $NewSupervisorPid) { $problems.Add("old supervisor: superviseHandoff supervisorPid $($d.supervisorPid), expected the new supervisor $NewSupervisorPid") }
+    }
+    if ($null -eq $Run.Stop) { $problems.Add('old supervisor: no stop entry of its own') }
+    elseif ([int]$Run.Stop.data.exitCode -ne 0) { $problems.Add("old supervisor: stop exitCode $($Run.Stop.data.exitCode), expected 0 (an intended end)") }
+    $cli = @($Run.ApplyVersionEntries)
+    $delivered = @($cli | Where-Object { $_.msg -ceq 'applyVersionDelivered' })
+    if ($delivered.Count -ne 1) { $problems.Add("--apply-version: $($delivered.Count) applyVersionDelivered entries, expected 1") }
+    elseif ([string]$delivered[0].data.version -cne $VersionTo) { $problems.Add("--apply-version: applyVersionDelivered version '$($delivered[0].data.version)', expected $VersionTo") }
+    $rejected = @($cli | Where-Object { $_.msg -ceq 'applyVersionRejected' })
+    if ($rejected.Count -ne $ExpectedRejected) { $problems.Add("--apply-version: $($rejected.Count) applyVersionRejected entries, expected $ExpectedRejected") }
+    foreach ($entry in $rejected) {
+        if ([string]$entry.level -cne 'error') { $problems.Add("--apply-version: applyVersionRejected is level '$($entry.level)', expected error") }
+        if ([string]$entry.data.reason -cne 'noExe') { $problems.Add("--apply-version: applyVersionRejected reason '$($entry.data.reason)', expected noExe") }
+    }
+    if (@($cli | Where-Object { $_.msg -ceq 'applyVersionUndelivered' }).Count -ne 0) { $problems.Add('--apply-version: an applyVersionUndelivered entry') }
+    return $problems.ToArray()
+}
+
+function Get-HandoffRunProblems {
+    # Run H (ticket 11.11): the supervisor of version N hands off to N+1 (Get-HandoffOldRunProblems); the new supervisor starts with `--supervise --rollback-to N`
+    # and runs a child of N+1 that shows the home screen, reports readiness and adopts the stand-in the old child had started: the same window and process, no
+    # `appLaunch`. Closing that child ends the new supervisor with 0, and it logged no failure.
+    param([object]$OldRun, [object]$NewRun, [string]$VersionFrom, [string]$VersionTo, [string]$AppId, [DateTimeOffset]$NotBefore, [int]$MaxDelayMs)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($null -eq $OldRun -or $null -eq $NewRun) { return @('run H: the old or the new supervisor has no run in the log') }
+    foreach ($problem in (Get-HandoffOldRunProblems -Run $OldRun -VersionFrom $VersionFrom -VersionTo $VersionTo -NewSupervisorPid ([int]$NewRun.Pid) -NotBefore $NotBefore -ExpectedRejected 1)) { $problems.Add($problem) }
+    foreach ($problem in (Get-RunStartProblems -Run $NewRun -Version $VersionTo -NotBefore $NotBefore -ExpectedArgs @('--supervise', '--rollback-to', $VersionFrom))) { $problems.Add("new supervisor: $problem") }
+    foreach ($problem in (Get-FailureSequenceProblems -Run $NewRun -ExitCode -1 -MaxDelayMs $MaxDelayMs)) { $problems.Add("new supervisor: $problem") }
+    foreach ($problem in (Get-ReadinessProblems -Run $NewRun)) { $problems.Add($problem) }
+    $oldChild = @($OldRun.Children) | Select-Object -First 1
+    $newChildren = @($NewRun.Children)
+    if ($newChildren.Count -ne 1) { $problems.Add("new supervisor: $($newChildren.Count) children, expected 1") }
+    if ($null -ne $oldChild -and $newChildren.Count -ge 1) {
+        $first = @($oldChild.Entries | Where-Object { $_.msg -ceq 'appWindowAttached' -and [string]$_.data.appId -ceq $AppId }) | Select-Object -First 1
+        $second = @($newChildren[0].Entries | Where-Object { $_.msg -ceq 'appWindowAttached' -and [string]$_.data.appId -ceq $AppId }) | Select-Object -First 1
+        if ($null -eq $first) { $problems.Add("old child: no appWindowAttached of $AppId (the stand-in was never started)") }
+        elseif ($first.data.adopted -ne $false) { $problems.Add("old child: appWindowAttached adopted '$($first.data.adopted)', expected false") }
+        if ($null -eq $second) { $problems.Add("new child: no appWindowAttached of $AppId (the running app was not adopted after the handoff)") }
+        else {
+            if ($second.data.adopted -ne $true) { $problems.Add("new child: appWindowAttached adopted '$($second.data.adopted)', expected true") }
+            if ($null -ne $first -and [int64]$second.data.hwnd -ne [int64]$first.data.hwnd) { $problems.Add("new child: adopted window $($second.data.hwnd), expected $($first.data.hwnd)") }
+            if ($null -ne $first -and [int]$second.data.rootPid -ne [int]$first.data.rootPid) { $problems.Add("new child: adopted rootPid $($second.data.rootPid), expected $($first.data.rootPid)") }
+        }
+        if (@($newChildren[0].Entries | Where-Object { $_.msg -ceq 'appLaunch' }).Count -ne 0) { $problems.Add('new child: appLaunch (the app runs already)') }
+    }
+    foreach ($problem in (Get-ClosingProblems -Run $NewRun -ExitCode 0)) { $problems.Add("new supervisor: $problem") }
+    return $problems.ToArray()
+}
+
+function Get-NewSupervisorProblems {
+    # Run H, the new supervisor against the old one: another process, and the old one is gone. The parent link is not judged: the new supervisor is
+    # started by the old one with a plain Process.Start, and WMI keeps the pid of the creator as ParentProcessId after the creator ended (ticket 11.11, E2E).
+    # Survival after the end of the old supervisor is judged by Get-HandoffSamplingProblems.
+    param([int]$OldPid, [int]$NewPid, [bool]$OldAlive, [int]$NewParentPid)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($NewPid -eq $OldPid) { $problems.Add('the new supervisor has the pid of the old one') }
+    if ($OldAlive) { $problems.Add('the old supervisor is still alive when the new one is found') }
+    return $problems.ToArray()
+}
+
+function Get-HandoffSamplingProblems {
+    # Run H, a sample of the process list every 250 ms from the `--apply-version` to 30 s after the old supervisor ended: the stand-in stays alive, at most one
+    # child (a MediaStation.exe that is neither a supervisor nor the CLI) lives at a time, and after the old supervisor ended the new one lives in every sample.
+    param([object[]]$Samples)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $dead = @($Samples | Where-Object { -not $_.PAlive })
+    if ($dead.Count -gt 0) { $problems.Add("$($dead.Count) samples in which the stand-in process was not alive during the handoff") }
+    $two = @($Samples | Where-Object { [int]$_.Children -gt 1 })
+    if ($two.Count -gt 0) { $problems.Add("$($two.Count) samples with two children at once during the handoff") }
+    $lost = @($Samples | Where-Object { -not $_.OldAlive -and [int]$_.NewSupervisors -ne 1 })
+    if ($lost.Count -gt 0) { $problems.Add("$($lost.Count) samples after the old supervisor ended in which the new supervisor was not the only supervisor (the task instance took it along?)") }
+    if (@($Samples | Where-Object { -not $_.OldAlive }).Count -lt 1) { $problems.Add('no sample after the old supervisor ended') }
+    return $problems.ToArray()
+}
+
 function Get-LevelProblems {
     # `warn` and `error` entries of a run whose message is not in the list of the run. -AllowFailedState (run A, ticket 11.4) also lets the one warn that
     # entering Failed leaves through: appStateChanged whose data.to is `failed` (Test-FailedStateEntry), never an appStateChanged by its name.
     param([object]$Run, [string[]]$Allowed, [switch]$AllowFailedState)
     $problems = New-Object System.Collections.Generic.List[string]
     $entries = @($Run.SEntries) + @($Run.Children | ForEach-Object { $_.Entries })
+    if ($null -ne $Run.PSObject.Properties['ApplyVersionEntries']) { $entries = $entries + @($Run.ApplyVersionEntries) }
     foreach ($entry in $entries) {
         if (@('warn', 'error') -notcontains [string]$entry.level) { continue }
         if ($AllowFailedState -and (Test-FailedStateEntry -Entry $entry)) { continue }
@@ -754,6 +942,7 @@ function Invoke-SelfTest {
     function Score-A { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-ProcessDeathRunProblems -Run $runs[5] -Version $version -NotBefore $before -AppId $NativeAppId -MaxDelayMs $MaxDelayMs) }
     function Score-L { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-ShellFailureRunProblems -Run $runs[6] -Version $version -NotBefore $before -MaxDelayMs $MaxDelayMs -DocumentMissing) }
     function Score-F { param([string[]]$Lines) $runs = Get-Runs $Lines; return @(Get-AdoptionWindowRunProblems -Run $runs[7] -AppId $SlowAppId -EdgeRootPid 17100) }
+    function Score-H { param([string[]]$Lines) $r = Get-Runs $Lines; return @(Get-HandoffRunProblems -OldRun $r[8] -NewRun $r[9] -VersionFrom '0.0.0-selftest' -VersionTo '0.0.1-selftest' -AppId $NativeAppId -NotBefore $before -MaxDelayMs $MaxDelayMs) }
     function Score-N {
         param([string[]]$Lines)
         $run = (Get-Runs $Lines)[3]
@@ -782,8 +971,8 @@ function Invoke-SelfTest {
     }
 
     $runs = Get-Runs $lines
-    Assert-Case 'fixture: eight runs, 4 + 3 + 1 + 2 + 3 + 2 + 3 + 2 children' ($runs.Count -eq 8 -and $runs[7].Children.Count -eq 2 -and $runs[0].Children.Count -eq 4 -and $runs[1].Children.Count -eq 3 -and $runs[2].Children.Count -eq 1 -and $runs[3].Children.Count -eq 2 -and $runs[4].Children.Count -eq 3 -and $runs[5].Children.Count -eq 2 -and $runs[6].Children.Count -eq 3) "runs $($runs.Count)"
-    Assert-Case 'fixture: the supervisor stops are its own' ($null -ne $runs[0].Stop -and $null -ne $runs[1].Stop -and $null -ne $runs[2].Stop -and $null -ne $runs[3].Stop -and $null -ne $runs[4].Stop -and $null -ne $runs[5].Stop -and $null -ne $runs[6].Stop -and $null -ne $runs[7].Stop -and $null -eq $runs[0].Children[0].Stop -and $null -ne $runs[0].Children[3].Stop)
+    Assert-Case 'fixture: ten runs, 4 + 3 + 1 + 2 + 3 + 2 + 3 + 2 + 1 + 1 children' ($runs.Count -eq 10 -and $runs[8].Children.Count -eq 1 -and $runs[9].Children.Count -eq 1 -and $runs[7].Children.Count -eq 2 -and $runs[0].Children.Count -eq 4 -and $runs[1].Children.Count -eq 3 -and $runs[2].Children.Count -eq 1 -and $runs[3].Children.Count -eq 2 -and $runs[4].Children.Count -eq 3 -and $runs[5].Children.Count -eq 2 -and $runs[6].Children.Count -eq 3) "runs $($runs.Count)"
+    Assert-Case 'fixture: the supervisor stops are its own' ($null -ne $runs[0].Stop -and $null -ne $runs[1].Stop -and $null -ne $runs[2].Stop -and $null -ne $runs[3].Stop -and $null -ne $runs[4].Stop -and $null -ne $runs[5].Stop -and $null -ne $runs[6].Stop -and $null -ne $runs[7].Stop -and $null -ne $runs[8].Stop -and $null -ne $runs[9].Stop -and $null -eq $runs[0].Children[0].Stop -and $null -ne $runs[0].Children[3].Stop)
     Assert-Case 'run K fixture has no problems' ((Score-K $lines).Count -eq 0) ((Score-K $lines) -join ' | ')
     Assert-Case 'run W fixture has no problems' ((Score-W $lines).Count -eq 0) ((Score-W $lines) -join ' | ')
     Assert-Case 'run U fixture has no problems' ((Score-U $lines).Count -eq 0) ((Score-U $lines) -join ' | ')
@@ -791,18 +980,19 @@ function Invoke-SelfTest {
     Assert-Case 'run A fixture has no problems' ((Score-A $lines).Count -eq 0) ((Score-A $lines) -join ' | ')
     Assert-Case 'run L fixture has no problems' ((Score-L $lines).Count -eq 0) ((Score-L $lines) -join ' | ')
     Assert-Case 'run F fixture has no problems' ((Score-F $lines).Count -eq 0) ((Score-F $lines) -join ' | ')
+    Assert-Case 'run H fixture (the handoff of 11.11) has no problems' ((Score-H $lines).Count -eq 0) ((Score-H $lines) -join ' | ')
 
     # Run K, one problem each.
-    Assert-One 'K: restartInMs not rising' (Score-K (MutateLine $lines '12:00:30.000Z' '"restartInMs":2000' '"restartInMs":1000')) 'does not rise'
-    Assert-Has 'K: restartInMs above the ceiling' (Score-K (MutateLine $lines '12:00:40.000Z' '"restartInMs":4000' '"restartInMs":40000')) 'above the ceiling'
-    Assert-One 'K: a wrong attempt' (Score-K (MutateLine $lines '12:00:30.000Z' '"attempt":2' '"attempt":5')) 'attempt 5, expected 2'
+    Assert-One 'K: a ready child that failed waits longer than 1000 ms' (Score-K (MutateLine $lines '12:00:30.000Z' '"restartInMs":1000' '"restartInMs":2000')) 'restartInMs 2000, expected 1000'
+    Assert-Has 'K: restartInMs above the ceiling' (Score-K (MutateLine $lines '12:00:40.000Z' '"restartInMs":1000' '"restartInMs":40000')) 'above the ceiling'
+    Assert-One 'K: a wrong attempt' (Score-K (MutateLine $lines '12:00:30.000Z' '"attempt":1' '"attempt":5')) 'attempt 5, expected 1'
     Assert-One 'K: the child exit code is not -1' (Score-K (MutateLine $lines '12:00:20.000Z' '"exitCode":-1' '"exitCode":1')) 'exitCode 1, expected -1'
-    Assert-One 'K: no snapshotPublished after a restart' (Score-K (Drop $lines '12:00:23.000Z')) 'child 2'
+    Assert-Has 'K: no snapshotPublished after a restart' (Score-K (Drop $lines '12:00:23.000Z')) 'child 2 (pid 7002): no snapshotPublished'
     Assert-One 'K: the restarted child launched the app again' (Score-K (InsertAfter $lines '12:00:23.000Z' '{"ts":"2026-11-25T12:00:23.100Z","level":"info","src":"native","msg":"appLaunch","data":{"appId":"x","pid":1}}')) 'appLaunch'
     Assert-One 'K: not adopted after a restart' (Score-K (MutateLine $lines '12:00:23.500Z' '"adopted":true' '"adopted":false')) 'adopted'
     Assert-One 'K: another window after a restart' (Score-K (MutateLine $lines '12:00:23.500Z' '"hwnd":1311222' '"hwnd":999')) 'adopted window'
     Assert-One 'K: another process after a restart' (Score-K (MutateLine $lines '12:00:34.500Z' '"rootPid":7777' '"rootPid":7778')) 'adopted rootPid'
-    Assert-One 'K: a restart before the backoff passed' (Score-K (MutateLine $lines '12:00:32.100Z' '12:00:32.100Z' '12:00:30.500Z')) 'restartInMs was 2000'
+    Assert-One 'K: a restart before the backoff passed' (Score-K (MutateLine $lines '12:00:32.100Z' '12:00:32.100Z' '12:00:30.500Z')) 'restartInMs was 1000'
     Assert-Has 'K: a failure after the intended end' (Score-K (InsertAfter $lines '12:01:00.100Z' '{"ts":"2026-11-25T12:01:00.200Z","level":"warn","src":"supervise","msg":"supervisorChildExited","data":{"pid":7004,"exitCode":-1,"restartInMs":1000,"attempt":1}}')) 'after the intended end'
     Assert-One 'K: older than the check' (Score-K $lines -NotBefore ([DateTimeOffset]::Parse('2026-11-25T13:00:00Z'))) 'older than this check'
     Assert-One 'K: the last child did not exit 0' (Score-K (MutateLine $lines '12:01:00.000Z' '"exitCode":0' '"exitCode":9')) 'stop exitCode 9'
@@ -813,7 +1003,7 @@ function Invoke-SelfTest {
     Assert-One 'W: no webView2StartFailed in a failing child' (Score-W (Drop $lines '12:05:03.000Z')) 'webView2StartFailed'
     Assert-One 'W: the failing child was not supervised' (Score-W (MutateLine $lines '12:05:03.000Z' '"supervised":true' '"supervised":false')) 'supervised'
     Assert-One 'W: a failing child lived too long' (Score-W (MutateLine $lines '12:05:03.100Z' '12:05:03.100Z' '12:05:40.100Z')) 'within 15 s'
-    Assert-One 'W: no home screen at the end' (Score-W (Drop $lines '12:05:12.000Z')) 'no snapshotPublished'
+    Assert-Has 'W: no home screen at the end' (Score-W (Drop $lines '12:05:12.000Z')) 'no snapshotPublished'
     Assert-One 'W: the exit code of a failing child' (Score-W (MutateLine $lines '12:05:03.100Z' '"exitCode":5' '"exitCode":1')) 'stop exitCode 1, expected 5'
     Assert-Has 'U: a restart after exit 3' (Score-U (MutateLine $lines '12:10:00.650Z' '"msg":"superviseChildExited"' '"msg":"supervisorChildExited"')) 'supervisorChildExited'
     Assert-One 'U: no instanceRejected' (Score-U (Drop $lines 'instanceRejected')) 'instanceRejected'
@@ -873,7 +1063,7 @@ function Invoke-SelfTest {
     Assert-Has 'R: the supervisor restarted the child after the first failure' (Score-R (InsertAfter $lines '12:20:10.000Z' '{"ts":"2026-11-25T12:20:10.500Z","level":"warn","src":"supervise","msg":"supervisorChildExited","data":{"pid":11001,"exitCode":-1,"restartInMs":1000,"attempt":1}}')) 'supervisorChildExited'
     Assert-Has 'R: the child stops with another code than 11' (Score-R (MutateLine $lines '12:20:14.100Z' '"exitCode":11' '"exitCode":1')) 'stop exitCode 1, expected 11'
     Assert-Has 'R: no snapshotPublished after the restart' (Score-R (Drop $lines '12:20:17.500Z')) 'no snapshotPublished'
-    Assert-One 'R: the attempt does not rise' (Score-R (MutateLine $lines '12:20:25.150Z' '"attempt":2' '"attempt":1')) 'attempt 1, expected 2'
+    Assert-One 'R: a ready child that failed is attempt one, not a longer sequence' (Score-R (MutateLine $lines '12:20:25.150Z' '"attempt":1' '"attempt":2')) 'attempt 2, expected 1'
     Assert-Has 'R: a dead browser process reloads' (Score-R (MutateLine $lines '12:20:25.000Z' '"action":"exit"' '"action":"reload"')) 'expected exit'
     Assert-Has 'R: another reason of the exit' (Score-R (MutateLine $lines '12:20:14.010Z' 'repeatedFailure' 'somethingElse')) 'shellFailed reason'
     Assert-Has 'R: webViewProcessFailed on info' (Score-R (MutateLine $lines '12:20:10.000Z' '"level":"warn"' '"level":"info"')) 'expected warn'
@@ -911,6 +1101,63 @@ function Invoke-SelfTest {
     Assert-Has 'L: navigationFailed is not on the list of run W' @(Get-LevelProblems -Run $runs[6] -Allowed @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing', 'webView2StartFailed')) 'navigationFailed'
     Assert-Case 'W: the document rule is off for run W (no navigationFailed needed)' (@(Get-ShellFailureRunProblems -Run $runs[1] -Version $version -NotBefore $before -MaxDelayMs $MaxDelayMs).Count -eq 0)
 
+    # Readiness (ticket 11.11, AD-17): the first snapshot of the home screen that reached the page sets the event of the supervisor; a ready child resets the backoff.
+    Assert-Has 'readiness: a ready child that never signaled' (Score-K (Drop $lines '12:00:23.010Z')) 'readySignaled entries'
+    Assert-Has 'readiness: readySignaled before the first snapshotPublished' (Score-K (InsertAfter (Drop $lines '12:00:23.010Z') '12:00:21.900Z' (@($lines | Where-Object { $_.Contains('12:00:23.010Z') })[0]))) 'before the first snapshotPublished'
+    Assert-Has 'readiness: the supervisor did not log superviseChildReady for a ready child' (Score-K (Drop $lines '12:00:23.011Z')) 'superviseChildReady'
+    Assert-Has 'readiness: readySignaled names another supervisor' (Score-K (MutateLine $lines '12:00:23.010Z' '"supervisorPid":7000' '"supervisorPid":7001')) 'supervisorPid'
+    Assert-Has 'readiness: a supervisor that never saw readiness restarts the child as a longer sequence' (Score-K (Drop $lines '12:00:23.011Z')) 'expected 2'
+    Assert-Has 'readiness: W, a child that fails before readiness, extends the sequence' (Score-W (MutateLine $lines '12:05:07.150Z' '"attempt":2' '"attempt":1')) 'attempt 1, expected 2'
+    Assert-Has 'readiness: a failing child that never reached the home screen has no readySignaled' (Score-W (InsertAfter $lines '12:05:03.000Z' '{"ts":"2026-11-25T12:05:03.050Z","level":"info","src":"app","msg":"readySignaled","data":{"supervisorPid":8000}}')) 'readiness before the home screen'
+    Assert-Case 'readiness: the backoff table, 1 s doubling to the ceiling, is exact' ((@(1, 2, 3, 6, 7 | ForEach-Object { [int][Math]::Min(1000 * [Math]::Pow(2, [Math]::Min($_ - 1, 5)), $MaxDelayMs) }) -join ',') -ceq '1000,2000,4000,30000,30000')
+
+    # Run H (ticket 11.11, AD-17): `--apply-version` over the running version, the handoff of the supervisor, the new supervisor with `--rollback-to`.
+    Assert-Case 'H: a CLI start in the middle of the child does not cut its segment and its entries are the run''s own' ($runs[8].Children.Count -eq 1 -and $runs[8].ApplyVersionEntries.Count -eq 4 -and @($runs[8].Children[0].Entries | Where-Object { $_.msg -ceq 'applyUpdate' }).Count -eq 1) "children $($runs[8].Children.Count), cli entries $($runs[8].ApplyVersionEntries.Count)"
+    Assert-Has 'H: no superviseHandoff' (Score-H (Drop $lines '"msg":"superviseHandoff"')) '0 superviseHandoff entries'
+    Assert-One 'H: a wrong rollbackTo' (Score-H (MutateLine $lines '"msg":"superviseHandoff"' '"rollbackTo":"0.0.0-selftest"' '"rollbackTo":"0.0.1-selftest"')) 'rollbackTo'
+    Assert-One 'H: the handoff names another supervisor' (Score-H (MutateLine $lines '"msg":"superviseHandoff"' '"supervisorPid":15100' '"supervisorPid":15200')) 'supervisorPid'
+    Assert-One 'H: the old child ended with 0 instead of 15' (Score-H (MutateLine $lines '13:00:15.350Z' '"exitCode":15' '"exitCode":0')) 'expected 15'
+    Assert-Has 'H: the old supervisor restarted the child' (Score-H (InsertAfter $lines '13:00:15.350Z' '{"ts":"2026-11-25T13:00:15.360Z","level":"warn","src":"supervise","msg":"supervisorChildExited","data":{"pid":15001,"exitCode":15,"restartInMs":1000,"attempt":1}}')) 'supervisorChildExited'
+    Assert-Has 'H: the old supervisor logged a failed handoff' (Score-H (InsertAfter $lines '13:00:15.350Z' '{"ts":"2026-11-25T13:00:15.360Z","level":"error","src":"supervise","msg":"superviseHandoffFailed","data":{"pid":15001,"reason":"noExe"}}')) 'superviseHandoffFailed'
+    Assert-One 'H: the old supervisor did not end with 0' (Score-H (MutateLine $lines '13:00:15.950Z' '"exitCode":0' '"exitCode":9')) 'stop exitCode 9'
+    Assert-One 'H: the task was pointed at the old exe' (Score-H (MutateLine $lines '"msg":"superviseTaskRepointed"' 'install\\0.0.1-selftest' 'install\\0.0.0-selftest')) 'is not the exe of'
+    Assert-Has 'H: no applyUpdate in the old child' (Score-H (Drop $lines '"msg":"applyUpdate"')) '0 applyUpdate entries'
+    Assert-Has 'H: the applyUpdate names another version' (Score-H (MutateLine $lines '"msg":"applyUpdate"' '"version":"0.0.1-selftest"' '"version":"0.0.2-selftest"')) 'applyUpdate version'
+    Assert-Has 'H: the request path is not the new version' (Score-H (MutateLine $lines '"msg":"applyVersionRequested"' '0.0.1-selftest' '0.0.2-selftest')) 'applyVersionRequested path'
+    Assert-Has 'H: the negative --apply-version left no applyVersionRejected' (Score-H (Drop $lines '"msg":"applyVersionRejected"')) '0 applyVersionRejected entries'
+    Assert-Has 'H: the negative --apply-version was rejected for another reason' (Score-H (MutateLine $lines '"msg":"applyVersionRejected"' '"reason":"noExe"' '"reason":"notInInstallRoot"')) 'reason'
+    Assert-Has 'H: the negative --apply-version logged on warn' (Score-H (MutateLine $lines '"msg":"applyVersionRejected"' '"level":"error"' '"level":"warn"')) 'is level'
+    Assert-Has 'H: the positive --apply-version was not delivered' (Score-H (Drop $lines '"msg":"applyVersionDelivered"')) '0 applyVersionDelivered entries'
+    Assert-Has 'H: the positive --apply-version was undelivered' (Score-H (InsertAfter $lines '"msg":"applyVersionDelivered"' '{"ts":"2026-11-25T13:00:15.410Z","level":"error","src":"applyVersion","msg":"applyVersionUndelivered","data":{"path":"x","version":"0.0.1-selftest"}}')) 'applyVersionUndelivered'
+    Assert-Has 'H: the new supervisor did not get --rollback-to' (Score-H (MutateLine $lines '13:00:16.200Z' '"args":["--supervise","--rollback-to","0.0.0-selftest"]' '"args":["--supervise"]')) 'start args'
+    Assert-Has 'H: the new supervisor is the old version' (Score-H (MutateLine $lines '13:00:16.200Z' '"version":"0.0.1-selftest"' '"version":"0.0.0-selftest"')) 'start version'
+    Assert-Has 'H: the new supervisor rolls back to another version' (Score-H (MutateLine $lines '13:00:16.200Z' '"0.0.0-selftest"]' '"0.0.5-selftest"]')) 'start args'
+    Assert-One 'H: the stand-in was not adopted after the handoff' (Score-H (MutateLine $lines '13:00:19.500Z' '"adopted":true' '"adopted":false')) 'adopted'
+    Assert-One 'H: another window after the handoff' (Score-H (MutateLine $lines '13:00:19.500Z' '"hwnd":1511222' '"hwnd":999')) 'adopted window'
+    Assert-One 'H: another process after the handoff' (Score-H (MutateLine $lines '13:00:19.500Z' '"rootPid":15777' '"rootPid":15778')) 'adopted rootPid'
+    Assert-Has 'H: the new child launched the app again' (Score-H (InsertAfter $lines '13:00:19.000Z' '{"ts":"2026-11-25T13:00:19.050Z","level":"info","src":"native","msg":"appLaunch","data":{"appId":"supervise-check-native","pid":1}}')) 'appLaunch'
+    Assert-Has 'H: the new child never adopted' (Score-H (Drop $lines '13:00:19.500Z')) 'was not adopted after the handoff'
+    Assert-Has 'H: the new child never signaled readiness' (Score-H (Drop $lines '13:00:19.010Z')) 'readySignaled entries'
+    Assert-Has 'H: the new child ended with a failure' (Score-H (MutateLine $lines '13:00:40.000Z' '"exitCode":0' '"exitCode":3')) 'stop exitCode 3'
+    Assert-Has 'H: the new supervisor restarted its child' (Score-H (InsertAfter $lines '13:00:19.500Z' '{"ts":"2026-11-25T13:00:20.000Z","level":"warn","src":"supervise","msg":"supervisorChildExited","data":{"pid":15101,"exitCode":-1,"restartInMs":1000,"attempt":1}}')) 'supervisorChildExited'
+    Assert-Has 'H: the old run has a second child' (Score-H (InsertAfter $lines '13:00:15.350Z' '{"ts":"2026-11-25T13:00:15.360Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-selftest","pid":15002,"args":[]}}')) 'expected 1 (nothing restarts before a handoff)'
+    Assert-Has 'H: the old run is older than the check' @(Get-HandoffRunProblems -OldRun $runs[8] -NewRun $runs[9] -VersionFrom '0.0.0-selftest' -VersionTo '0.0.1-selftest' -AppId $NativeAppId -NotBefore ([DateTimeOffset]::Parse('2026-11-25T14:00:00Z')) -MaxDelayMs $MaxDelayMs) 'older than this check'
+    Assert-Case 'H: the list of warnings passes both runs' (@(Get-LevelProblems -Run $runs[8] -Allowed @('mutexAbandoned', 'appIconMissing', 'applyVersionRejected')).Count -eq 0 -and @(Get-LevelProblems -Run $runs[9] -Allowed @('mutexAbandoned', 'appIconMissing', 'applyVersionRejected')).Count -eq 0) ((Get-LevelProblems -Run $runs[8] -Allowed @('mutexAbandoned', 'appIconMissing', 'applyVersionRejected')) -join ' | ')
+    Assert-Has 'H: applyVersionRejected is not on the list of run K' @(Get-LevelProblems -Run $runs[8] -Allowed @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')) 'applyVersionRejected'
+    # Regression of the E2E failure of ticket 11.11: WMI shows the ended old supervisor as the parent of the new one; that is not a problem.
+    Assert-Case 'H new supervisor: the creator pid as ParentProcessId passes (the old one ended)' (@(Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $false -NewParentPid 100).Count -eq 0) ((Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $false -NewParentPid 100) -join ' | ')
+    Assert-One 'H new supervisor: the same pid as the old one' @(Get-NewSupervisorProblems -OldPid 100 -NewPid 100 -OldAlive $false -NewParentPid 4) 'pid of the old one'
+    Assert-One 'H new supervisor: the old one is still alive' @(Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $true -NewParentPid 100) 'still alive'
+    $goodHandoff = @(1..8 | ForEach-Object { [pscustomobject]@{ PAlive = $true; Children = ($_ % 2); OldAlive = ($_ -lt 4); NewSupervisors = 1 } })
+    Assert-Case 'H sampling: the stand-in lives, one child at most, the new supervisor outlives the old one' (@(Get-HandoffSamplingProblems -Samples $goodHandoff).Count -eq 0) ((Get-HandoffSamplingProblems -Samples $goodHandoff) -join ' | ')
+    Assert-One 'H sampling: the stand-in died' @(Get-HandoffSamplingProblems -Samples ($goodHandoff + @([pscustomobject]@{ PAlive = $false; Children = 1; OldAlive = $false; NewSupervisors = 1 }))) 'not alive'
+    Assert-One 'H sampling: two children at once' @(Get-HandoffSamplingProblems -Samples ($goodHandoff + @([pscustomobject]@{ PAlive = $true; Children = 2; OldAlive = $false; NewSupervisors = 1 }))) 'two children'
+    Assert-One 'H sampling: the new supervisor vanished after the old one ended' @(Get-HandoffSamplingProblems -Samples ($goodHandoff + @([pscustomobject]@{ PAlive = $true; Children = 1; OldAlive = $false; NewSupervisors = 0 }))) 'new supervisor was not the only'
+    Assert-One 'H sampling: the old supervisor never ended' @(Get-HandoffSamplingProblems -Samples @(1..3 | ForEach-Object { [pscustomobject]@{ PAlive = $true; Children = 1; OldAlive = $true; NewSupervisors = 0 } })) 'no sample after'
+    $taskFacts = [pscustomobject]@{ TriggerClasses = @('MSFT_TaskLogonTrigger'); TriggerUser = 'DOM\u'; ActionCount = 1; Execute = 'C:\t\install\0.0.1-selftest\MediaStation.exe'; Arguments = '--supervise'; WorkingDirectory = 'C:\t\install\0.0.1-selftest'; LogonType = 'Interactive'; RunLevel = 'Limited'; TimeLimit = 'PT0S'; Priority = 4; MultipleInstances = 'IgnoreNew' }
+    Assert-Case 'H task: the action points at the new version, trigger and settings as after install.ps1' (@(Get-TaskProblems -Facts $taskFacts -ExePath 'C:\t\install\0.0.1-selftest\MediaStation.exe' -VersionDir 'C:\t\install\0.0.1-selftest' -User 'DOM\u').Count -eq 0)
+    Assert-One 'H task: the action still points at the old exe' @(Get-TaskProblems -Facts $taskFacts -ExePath 'C:\t\install\0.0.0-selftest\MediaStation.exe' -VersionDir 'C:\t\install\0.0.1-selftest' -User 'DOM\u') 'action runs'
+    Assert-One 'H task: a rollback flag in the task action' @(Get-TaskProblems -Facts ([pscustomobject]@{ TriggerClasses = @('MSFT_TaskLogonTrigger'); TriggerUser = 'DOM\u'; ActionCount = 1; Execute = 'C:\t\install\0.0.1-selftest\MediaStation.exe'; Arguments = '--supervise --rollback-to 0.0.0-selftest'; WorkingDirectory = 'C:\t\install\0.0.1-selftest'; LogonType = 'Interactive'; RunLevel = 'Limited'; TimeLimit = 'PT0S'; Priority = 4; MultipleInstances = 'IgnoreNew' }) -ExePath 'C:\t\install\0.0.1-selftest\MediaStation.exe' -VersionDir 'C:\t\install\0.0.1-selftest' -User 'DOM\u') 'arguments'
     # The WebView2 processes of a child: by parentage, never by name alone.
     $t0 = [DateTime]::Parse('2026-11-25T12:00:00Z').ToUniversalTime()
     function Proc { param([int]$Id, [int]$Parent, [string]$Name, [string]$Cmd, [DateTime]$Created) return [pscustomobject]@{ ProcessId = $Id; ParentProcessId = $Parent; Name = $Name; CommandLine = $Cmd; CreationDate = $Created } }
@@ -1013,6 +1260,10 @@ $checkLogsDir = Join-Path $dataRoot 'logs'
 $installRoot = Join-Path $tmp 'install'
 $versionDir = Join-Path $installRoot $version
 $exePath = Join-Path $versionDir 'MediaStation.exe'
+# Ticket 11.11: the second version (N+1) of the same package for the handoff of run H; the name follows the rule of the package name of install.ps1.
+$versionNext = "0.0.1-check.$stamp"
+$versionDirNext = Join-Path $installRoot $versionNext
+$exePathNext = Join-Path $versionDirNext 'MediaStation.exe'
 $standinDir = Join-Path $tmp 'standin'
 $standinExe = Join-Path $standinDir 'sdl-app-standin.exe'
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -1219,6 +1470,10 @@ $allowedU = @('mutexUnavailable', 'instanceRejected')
 $allowedR = @('webViewProcessFailed', 'shellFailed', 'shellSendFailed', 'supervisorChildExited', 'mutexAbandoned', 'appIconMissing')
 $allowedA = @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')
 $allowedL = $allowedW + @('navigationFailed')
+# Run H (ticket 11.11): the one expected error is the negative `--apply-version`, exactly one of them is checked by Get-HandoffOldRunProblems.
+$allowedH = @('mutexAbandoned', 'appIconMissing', 'applyVersionRejected')
+$netflixSkip = ''
+$stepH2Reason = ''
 # Run F is run K's restart with a browser tile: the same warnings (the supervisor's own exit of the killed child).
 $allowedF = $allowedK
 $runsToScore = @{}
@@ -1237,6 +1492,16 @@ try {
     else {
         $productVersion = (Get-Item -LiteralPath (Join-Path $pkgDir "publish-$version\MediaStation.exe")).VersionInfo.ProductVersion
         if ($productVersion -cne $version) { $found.Add("ProductVersion '$productVersion', expected '$version'") }
+    }
+    # Ticket 11.11: the same package under a second version number (N+1), for run H.
+    $pkgNext = Invoke-ToolScript (Join-Path $PSScriptRoot 'package.ps1') @('-Version', $versionNext, '-OutDir', $pkgDir)
+    [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'package-next-output.txt'), [string[]]$pkgNext.Output, $utf8)
+    $zipNext = Join-Path $pkgDir "MediaStation-$versionNext-win-x64.zip"
+    if ($pkgNext.ExitCode -ne 0) { $found.Add("package.ps1 (version $versionNext) exit $($pkgNext.ExitCode)") }
+    elseif (-not (Test-Path -LiteralPath $zipNext)) { $found.Add("no zip at $zipNext") }
+    else {
+        $productVersionNext = (Get-Item -LiteralPath (Join-Path $pkgDir "publish-$versionNext\MediaStation.exe")).VersionInfo.ProductVersion
+        if ($productVersionNext -cne $versionNext) { $found.Add("ProductVersion of the second package '$productVersionNext', expected '$versionNext'") }
     }
     $standinProject = Join-Path $PSScriptRoot 'sdl-app-standin\sdl-app-standin.csproj'
     $build = @(& dotnet build $standinProject -c Release -o $standinDir 2>&1 | ForEach-Object { [string]$_ })
@@ -1688,11 +1953,13 @@ try {
     # --- 12. Netflix: the browser of a copied profile is adopted after a restart ---
     $found = New-Found
     if (-not $Netflix) {
+        $netflixSkip = 'not requested (-Netflix)'
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '12 netflix'; status = 'notApplicable'; reason = 'not requested (-Netflix)' })
         Note '12 netflix: notApplicable (not requested)'
     }
     elseif ($netflixReasons.Count -gt 0) {
         $reason = $netflixReasons -join '; '
+        $netflixSkip = $reason
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '12 netflix'; status = 'notApplicable'; reason = $reason })
         Note "12 netflix: notApplicable ($reason)"
         $remarks.Add("Step 12 (Netflix) not applicable: $reason")
@@ -1745,14 +2012,202 @@ try {
             }
             [void](Stop-AllOfCheck)
         }
+        if ($naReason.Length -gt 0) { $netflixSkip = $naReason }
         if ($naReason.Length -gt 0 -and $found.Count -eq 0) {
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '12 netflix'; status = 'notApplicable'; reason = $naReason })
             Note "12 netflix: notApplicable ($naReason)"
             $remarks.Add("Step 12 (Netflix) not applicable: $naReason")
         }
-        else { Complete-Step -Name '12 netflix' -Found $found }
+        else {
+            Complete-Step -Name '12 netflix' -Found $found
+            if ($found.Count -gt 0) { $netflixSkip = 'step 12 failed' }
+        }
     }
 
+    # --- 13. Run H (ticket 11.11, AD-17): `--apply-version` over the running version N, the handoff of the supervisor to N+1 ---
+    $found = New-Found
+    $handoffSamples = New-Object System.Collections.Generic.List[object]
+    $sPidH = 0
+    $sNewH = 0
+    try {
+        # N+1 arrives as a folder of its own, the way a staged update puts it. Not through install.ps1: it would point the task at N+1 itself.
+        $partialNext = Join-Path $installRoot ".$versionNext.partial-$([guid]::NewGuid().ToString('N'))"
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($zipNext, $partialNext)
+        [System.IO.Directory]::Move($partialNext, $versionDirNext)
+        if (-not (Test-Path -LiteralPath $exePathNext -PathType Leaf)) { throw "no $exePathNext after the extraction" }
+        Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = $NativeAppId; category = 'video'; title = 'Supervise check'; icon = 'supervise-check.png'; exe = $standinExe; args = @() })
+        foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePath -VersionDir $versionDir -User $user)) { $found.Add("before the handoff: $problem") }
+        $markH = [DateTimeOffset]::UtcNow.AddSeconds(-1)
+        Start-TestTask
+        $pairH = $null
+        if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child of N (run H)' -Condition { $script:pairH = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pairH.Supervisor -and $null -ne $script:pairH.Child })) {
+            $found.Add('no supervisor with a child of the version folder N within 60 s')
+        }
+        else {
+            $sPidH = [int]$pairH.Supervisor.ProcessId
+            $c1H = [int]$pairH.Child.ProcessId
+            Note "run H: supervisor pid $sPidH, child pid $c1H"
+            if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the first child (run H)' -Condition { @(Get-ChildEntries -ChildPid $c1H -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the first child within 60 s') }
+            if (-not (Wait-For -Seconds 15 -What 'readySignaled of the first child (run H)' -Condition { @(Get-ChildEntries -ChildPid $c1H -Msg 'readySignaled').Count -ge 1 })) { $found.Add('no readySignaled of the first child within 15 s of its home screen') }
+            Send-ShellTileKey -App (Get-Process -Id $c1H) -Vk 0x0D -Name 'OK (start the stand-in)'
+            if (-not (Wait-For -Seconds 30 -What 'appWindowAttached of the stand-in (run H)' -Condition { @(Get-ChildEntries -ChildPid $c1H -Msg 'appWindowAttached').Count -ge 1 })) { $found.Add('no appWindowAttached of the stand-in within 30 s of OK') }
+            else {
+                $attachedH = @(Get-ChildEntries -ChildPid $c1H -Msg 'appWindowAttached')[0]
+                $standinPidH = [int]$attachedH.data.rootPid
+                Note "run H: stand-in window $($attachedH.data.hwnd), root pid $standinPidH"
+                $stagingRequest = Join-Path $dataRoot 'staging\apply-version.request.json'
+
+                # The negative: a folder that does not exist is refused at once, nothing is left for the child and the task stays on N.
+                $missing = Join-Path $installRoot '9.9.9-check-missing'
+                $negative = Start-Process -FilePath $exePath -ArgumentList @('--apply-version', ('"' + $missing + '"')) -WorkingDirectory $versionDir -Wait -PassThru
+                $negative.WaitForExit()
+                Note "run H: --apply-version of a missing folder exited $($negative.ExitCode)"
+                if ($negative.ExitCode -ne 16) { $found.Add("--apply-version of a missing folder exited $($negative.ExitCode), expected 16") }
+                if (Test-Path -LiteralPath $stagingRequest) { $found.Add('the rejected --apply-version left a request file in staging') }
+                foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePath -VersionDir $versionDir -User $user)) { $found.Add("after the rejected --apply-version: $problem") }
+                if ($null -eq (Get-Process -Id $c1H -ErrorAction SilentlyContinue)) { $found.Add('the child of N died after the rejected --apply-version') }
+                if ($null -eq (Get-Process -Id $sPidH -ErrorAction SilentlyContinue)) { $found.Add('the supervisor of N ended after the rejected --apply-version') }
+
+                # The positive: N+1 over N. The child takes the request, ends with 15, the supervisor hands off and ends; the new supervisor adopts the stand-in.
+                $positive = Start-Process -FilePath $exePath -ArgumentList @('--apply-version', ('"' + $versionDirNext + '"')) -WorkingDirectory $versionDir -Wait -PassThru
+                $positive.WaitForExit()
+                Note "run H: --apply-version of $versionNext exited $($positive.ExitCode)"
+                if ($positive.ExitCode -ne 0) { $found.Add("--apply-version of the new version exited $($positive.ExitCode), expected 0") }
+                $oldEndedAt = $null
+                $deadlineH = [DateTimeOffset]::UtcNow.AddSeconds(120)
+                while ([DateTimeOffset]::UtcNow -lt $deadlineH) {
+                    $all = @(Get-CimInstance Win32_Process)
+                    $mediaStationH = @(Get-ProcessesUnder -Folder $tmp -Processes $all | Where-Object { [string]$_.Name -ieq 'MediaStation.exe' })
+                    $oldAlive = (@($all | Where-Object { [int]$_.ProcessId -eq $sPidH }).Count -eq 1)
+                    if (-not $oldAlive -and $null -eq $oldEndedAt) { $oldEndedAt = [DateTimeOffset]::UtcNow; Note 'run H: the old supervisor ended' }
+                    $handoffSamples.Add([pscustomobject]@{
+                        Utc = [DateTimeOffset]::UtcNow.ToString('o')
+                        PAlive = (@($all | Where-Object { [int]$_.ProcessId -eq $standinPidH }).Count -eq 1)
+                        Children = @($mediaStationH | Where-Object { ([string]$_.CommandLine) -notmatch '--supervise' -and ([string]$_.CommandLine) -notmatch '--apply-version' }).Count
+                        OldAlive = $oldAlive
+                        NewSupervisors = @($mediaStationH | Where-Object { [int]$_.ProcessId -ne $sPidH -and ([string]$_.CommandLine) -match '--supervise' }).Count
+                    })
+                    if ($null -ne $oldEndedAt -and ([DateTimeOffset]::UtcNow - $oldEndedAt).TotalSeconds -ge 30) { break }
+                    Start-Sleep -Milliseconds 250
+                }
+                if ($null -eq $oldEndedAt) { $found.Add('the old supervisor did not end within 120 s of --apply-version') }
+                [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'samples-H.jsonl'), [string[]]@($handoffSamples | ForEach-Object { $_ | ConvertTo-Json -Compress }), $utf8)
+                foreach ($problem in (Get-HandoffSamplingProblems -Samples @($handoffSamples.ToArray()))) { $found.Add($problem) }
+
+                $pairNewH = $null
+                if (-not (Wait-For -Seconds 60 -What 'the new supervisor with its child (run H)' -Condition { $script:pairNewH = Find-SupervisorPair -Folder $versionDirNext; $null -ne $script:pairNewH.Supervisor -and $null -ne $script:pairNewH.Child })) {
+                    $found.Add('no supervisor with a child of the version folder N+1 within 60 s of the end of the old supervisor')
+                }
+                else {
+                    $sNewH = [int]$pairNewH.Supervisor.ProcessId
+                    $c2H = [int]$pairNewH.Child.ProcessId
+                    Note "run H: new supervisor pid $sNewH, child pid $c2H"
+                    if (([string]$pairNewH.Supervisor.CommandLine) -notmatch ('--supervise\s+--rollback-to\s+' + [regex]::Escape($version) + '\s*$')) { $found.Add("the new supervisor has the command line '$($pairNewH.Supervisor.CommandLine)', expected one that ends with --supervise --rollback-to $version") }
+                    # What must hold is survival, not a parent link: WMI keeps the pid of the creator as ParentProcessId after it ended, so a new supervisor
+                    # started by the old one always shows it. The sampling above proves that the new supervisor lived on after the old one ended.
+                    foreach ($problem in (Get-NewSupervisorProblems -OldPid $sPidH -NewPid $sNewH -OldAlive ($null -ne (Get-Process -Id $sPidH -ErrorAction SilentlyContinue)) -NewParentPid ([int]$pairNewH.Supervisor.ParentProcessId))) { $found.Add($problem) }
+                    if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the new child (run H)' -Condition { @(Get-ChildEntries -ChildPid $c2H -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the child of N+1 within 60 s') }
+                    if (-not (Wait-For -Seconds 30 -What 'appWindowAttached of the new child (run H)' -Condition { @(Get-ChildEntries -ChildPid $c2H -Msg 'appWindowAttached').Count -ge 1 })) { $found.Add('no appWindowAttached (adoption) of the child of N+1 within 30 s') }
+                    if (-not (Wait-For -Seconds 15 -What 'readySignaled of the new child (run H)' -Condition { @(Get-ChildEntries -ChildPid $c2H -Msg 'readySignaled').Count -ge 1 })) { $found.Add('no readySignaled of the child of N+1 within 15 s of its home screen') }
+                    foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePathNext -VersionDir $versionDirNext -User $user)) { $found.Add("after the handoff: $problem") }
+                    $resultH = Wait-TaskDone -Since $markH -Seconds 30
+                    if ($null -eq $resultH -or $resultH -ne 0) { $found.Add("LastTaskResult $resultH after the handoff, expected 0 (the old supervisor ended on purpose)") }
+                    Close-ShellWindow -ChildPid $c2H
+                    if (-not (Wait-SupervisorEnded -SupervisorPid $sNewH -Seconds 60)) { $found.Add('the new supervisor did not end within 60 s of the child closing') }
+                }
+                $oldRunH = Get-RunOf -SupervisorPid $sPidH
+                $newRunH = if ($sNewH -gt 0) { Get-RunOf -SupervisorPid $sNewH } else { $null }
+                if ($null -eq $oldRunH -or $null -eq $newRunH) { $found.Add('the log of the check has no run of the old or the new supervisor') }
+                else {
+                    $runsToScore['H'] = $oldRunH
+                    $runsToScore['H-new'] = $newRunH
+                    foreach ($problem in (Get-HandoffRunProblems -OldRun $oldRunH -NewRun $newRunH -VersionFrom $version -VersionTo $versionNext -AppId $NativeAppId -NotBefore $notBefore -MaxDelayMs $MaxDelayMs)) { $found.Add($problem) }
+                    foreach ($problem in (Get-LevelProblems -Run $oldRunH -Allowed $allowedH)) { $found.Add("old supervisor: $problem") }
+                    foreach ($problem in (Get-LevelProblems -Run $newRunH -Allowed $allowedH)) { $found.Add("new supervisor: $problem") }
+                }
+            }
+        }
+    }
+    catch { $found.Add("run H aborted: $($_.Exception.Message)") }
+    Complete-Step -Name '13 run H (--apply-version, the handoff to the new version)' -Found $found
+    [void](Stop-AllOfCheck)
+
+    # --- 14. Run H2 (only with -Netflix): the handoff back to N; the browser of the copied Netflix profile is adopted after it (best effort, nothing is done on the page) ---
+    $found = New-Found
+    if (-not $Netflix -or $netflixSkip.Length -gt 0) {
+        $stepH2Reason = if (-not $Netflix) { 'not requested (-Netflix)' } else { "step 12 did not run on the copy of the Netflix profile: $netflixSkip" }
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '14 run H2 (netflix after a handoff)'; status = 'notApplicable'; reason = $stepH2Reason })
+        Note "14 run H2: notApplicable ($stepH2Reason)"
+        if ($Netflix) { $remarks.Add("Step 14 (Netflix after a handoff) not applicable: $stepH2Reason") }
+    }
+    else {
+        $naReasonH2 = ''
+        $sA = 0
+        $sB = 0
+        try {
+            Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'web'; id = $NetflixAppId; category = 'video'; title = 'Supervise check Netflix'; icon = 'supervise-check-netflix.png'; service = 'netflix'; browser = 'edge'; cdpPort = $NetflixPort })
+            $markH2 = [DateTimeOffset]::UtcNow.AddSeconds(-1)
+            Start-TestTask
+            $pairA = $null
+            if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child of N+1 (run H2)' -Condition { $script:pairA = Find-SupervisorPair -Folder $versionDirNext; $null -ne $script:pairA.Supervisor -and $null -ne $script:pairA.Child })) { $found.Add('no supervisor with a child of the version folder N+1 within 60 s (the task did not start the new version)') }
+            else {
+                $sA = [int]$pairA.Supervisor.ProcessId
+                $c1 = [int]$pairA.Child.ProcessId
+                if (-not (Wait-For -Seconds 60 -What 'snapshotPublished (run H2)' -Condition { @(Get-ChildEntries -ChildPid $c1 -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the first child within 60 s') }
+                Send-ShellTileKey -App (Get-Process -Id $c1) -Vk 0x0D -Name 'OK (open the Netflix tile)'
+                if (-not (Wait-For -Seconds 60 -What 'pageHello of the Netflix page (run H2)' -Condition { @(Get-ChildEntries -ChildPid $c1 -Msg 'pageHello').Count -ge 1 })) {
+                    $naReasonH2 = 'no pageHello within 60 s of OK (login, a limit screen or the page did not load); nothing was done on the page'
+                }
+                elseif (@(Get-ChildEntries -ChildPid $c1 -Msg 'pageScreen' | Where-Object { [string]$_.data.name -ceq 'limit' }).Count -gt 0) {
+                    $naReasonH2 = 'Netflix shows its screen limit; the check did not touch the page'
+                }
+                else {
+                    $firstH2 = @(Get-ChildEntries -ChildPid $c1 -Msg 'appWindowAttached' | Where-Object { [string]$_.data.appId -ceq $NetflixAppId }) | Select-Object -First 1
+                    if ($null -eq $firstH2) { $found.Add('no appWindowAttached of the Netflix tile in the first child') }
+                    else {
+                        $back = Start-Process -FilePath $exePathNext -ArgumentList @('--apply-version', ('"' + $versionDir + '"')) -WorkingDirectory $versionDirNext -Wait -PassThru
+                        $back.WaitForExit()
+                        Note "run H2: --apply-version of $version exited $($back.ExitCode)"
+                        if ($back.ExitCode -ne 0) { $found.Add("--apply-version back to N exited $($back.ExitCode), expected 0") }
+                        if (-not (Wait-SupervisorEnded -SupervisorPid $sA -Seconds 60)) { $found.Add('the supervisor of N+1 did not end within 60 s of --apply-version') }
+                        $pairB = $null
+                        if (-not (Wait-For -Seconds 60 -What 'the new supervisor with its child of N (run H2)' -Condition { $script:pairB = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pairB.Supervisor -and $null -ne $script:pairB.Child })) { $found.Add('no supervisor with a child of the version folder N within 60 s of the handoff') }
+                        else {
+                            $sB = [int]$pairB.Supervisor.ProcessId
+                            $c2 = [int]$pairB.Child.ProcessId
+                            if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the new child (run H2)' -Condition { @(Get-ChildEntries -ChildPid $c2 -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the new child within 60 s') }
+                            if (-not (Wait-For -Seconds 60 -What 'pageSessionReady of the new child (run H2)' -Condition { @(Get-ChildEntries -ChildPid $c2 -Msg 'pageSessionReady').Count -ge 1 })) { $found.Add('no pageSessionReady of the new child within 60 s (the adopted page did not answer)') }
+                            [void](Wait-For -Seconds 15 -What 'appAdopted, probeExisting and adoptionProbed of the new child (run H2)' -Condition { @(Get-ChildEntries -ChildPid $c2 | Where-Object { $_.msg -ceq 'appAdopted' -or $_.msg -ceq 'probeExisting' -or $_.msg -ceq 'adoptionProbed' }).Count -ge 3 })
+                            foreach ($problem in (Get-BrowserAdoptionProblems -First $firstH2 -Entries @(Get-ChildEntries -ChildPid $c2) -AppId $NetflixAppId)) { $found.Add("after the handoff: $problem") }
+                            $rootsH2 = @(Get-ProcessesUnder -Folder $dataRoot | Where-Object { [string]$_.Name -ieq 'msedge.exe' -and ([string]$_.CommandLine) -notmatch '--type=' })
+                            if ($rootsH2.Count -ne 1) { $found.Add("$($rootsH2.Count) browser roots on the copied profile after the handoff, expected 1") }
+                            foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePath -VersionDir $versionDir -User $user)) { $found.Add("after the handoff back to N: $problem") }
+                            Close-ShellWindow -ChildPid $c2
+                            if (-not (Wait-SupervisorEnded -SupervisorPid $sB -Seconds 60)) { $found.Add('the supervisor of N did not end within 60 s of the child closing') }
+                        }
+                        $runA = Get-RunOf -SupervisorPid $sA
+                        $runB = if ($sB -gt 0) { Get-RunOf -SupervisorPid $sB } else { $null }
+                        if ($null -eq $runA -or $null -eq $runB) { $found.Add('the log of the check has no run of the supervisor of N+1 or of the new supervisor of N') }
+                        else {
+                            foreach ($problem in (Get-HandoffOldRunProblems -Run $runA -VersionFrom $versionNext -VersionTo $version -NewSupervisorPid $sB -NotBefore $notBefore -ExpectedRejected 0)) { $found.Add($problem) }
+                            foreach ($problem in (Get-RunStartProblems -Run $runB -Version $version -NotBefore $notBefore -ExpectedArgs @('--supervise', '--rollback-to', $versionNext))) { $found.Add("new supervisor: $problem") }
+                            foreach ($problem in (Get-LevelProblems -Run $runA -Allowed $allowedH)) { $found.Add("supervisor of N+1: $problem") }
+                            foreach ($problem in (Get-LevelProblems -Run $runB -Allowed $allowedH)) { $found.Add("new supervisor of N: $problem") }
+                        }
+                    }
+                }
+            }
+        }
+        catch { $found.Add("run H2 aborted: $($_.Exception.Message)") }
+        if ($naReasonH2.Length -gt 0 -and $found.Count -eq 0) {
+            Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '14 run H2 (netflix after a handoff)'; status = 'notApplicable'; reason = $naReasonH2 })
+            Note "14 run H2: notApplicable ($naReasonH2)"
+            $remarks.Add("Step 14 (Netflix after a handoff) not applicable: $naReasonH2")
+        }
+        else { Complete-Step -Name '14 run H2 (netflix after a handoff)' -Found $found }
+        [void](Stop-AllOfCheck)
+    }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'moonlight and windows restart'; status = 'notApplicable'; reason = "a real Moonlight after a restart and the restart of Windows go to the user's batch acceptance on UM760" })
     $remarks.Add("A real Moonlight after a restart and the restart of Windows: not applicable here; they go to the user's batch acceptance on UM760")
 }
@@ -1760,7 +2215,7 @@ catch {
     $failures.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    # --- 13. Clean up: only what this run created ---
+    # --- 15. Clean up: only what this run created ---
     $stepFound = New-Found
     if ($null -ne $instanceEvent) { $instanceEvent.Dispose() }
     if ($null -ne $mutex) { try { $mutex.ReleaseMutex() } catch { } ; $mutex.Dispose() }
@@ -1775,7 +2230,7 @@ finally {
     try {
         $trust = Get-TrustProblems -Before $trustBefore -After (Get-TrustSnapshot)
         foreach ($problem in @($trust.Problems)) { $stepFound.Add($problem) }
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '13 trust'; problems = @($trust.Problems); notes = @($trust.Notes) })
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '15 trust'; problems = @($trust.Problems); notes = @($trust.Notes) })
     }
     catch { $stepFound.Add("the certificate stores and Edge policies could not be compared: $($_.Exception.Message)") }
     # The pids the data root of the check saw and its log, before that folder is removed.
@@ -1798,7 +2253,7 @@ finally {
     }
     catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
     if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
-    Complete-Step -Name '13 cleanup' -Found $stepFound
+    Complete-Step -Name '15 cleanup' -Found $stepFound
 }
 
 Write-Host ''
@@ -1809,5 +2264,5 @@ if ($failures.Count -gt 0) {
     $failures | ForEach-Object { Write-Host ('  - ' + $_) }
     exit 1
 }
-Write-Host 'VERDICT PASS: after each kill the supervisor restarts the child with a rising backoff, the child shows the home screen and adopts the running app (same window, same process); a shell that cannot start never shows a dialog under the supervisor; exit 3 and an invalid install.json are not restarted; a renderer that dies is reloaded (the second death within 60 s, and a dead WebView2 browser process, end the child with 11 and the supervisor restarts it, the home screen comes back); the death of an app process in Foreground and in Background is one warn appStateChanged to failed with an info processExited and no restart; a missing shell document ends each child with 5 and no dialog; nothing reached the log, the folders or the config of the user.' -ForegroundColor Green
+Write-Host 'VERDICT PASS: after each kill the supervisor restarts the child (after 1 s when it had reported readiness; a child that fails before readiness, runs W and L, waits twice as long each time), the child shows the home screen and adopts the running app (same window, same process); a shell that cannot start never shows a dialog under the supervisor; exit 3 and an invalid install.json are not restarted; a renderer that dies is reloaded (the second death within 60 s, and a dead WebView2 browser process, end the child with 11 and the supervisor restarts it, the home screen comes back); the death of an app process in Foreground and in Background is one warn appStateChanged to failed with an info processExited and no restart; a missing shell document ends each child with 5 and no dialog; a version N+1 applied over N with `--apply-version` is taken over by a new supervisor (the task re-pointed, `--rollback-to` N, the running app adopted, a bad target refused with 16); the readiness of a child, not its life time, resets the backoff; nothing reached the log, the folders or the config of the user.' -ForegroundColor Green
 exit 0

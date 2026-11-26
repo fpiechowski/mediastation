@@ -34,7 +34,12 @@ public abstract record StartDecision
     /// The supervisor (AD-2): a parent with no instance mutex, config or WebView2; starts a child from its own
     /// version folder and passes on its exit code.
     /// </summary>
-    public sealed record Supervise : StartDecision;
+    public sealed record Supervise(string? RollbackTo = null) : StartDecision;
+
+    /// <summary>
+    /// <c>--apply-version &lt;path&gt;</c> (ticket 11.11): leave the request for the running child and wait for it. No instance mutex: the child holds it.
+    /// </summary>
+    public sealed record ApplyVersion(string Path) : StartDecision;
 
     /// <summary>
     /// <c>--version</c> (ticket 11.10): print the version and exit with <see cref="ExitCode.Ok"/>. App runs it before
@@ -53,7 +58,7 @@ public abstract record StartDecision
     /// <summary>
     /// Rozstrzyga start bez I/O: <paramref name="tryAcquireInstance"/> (mutex w App) jest wołane wyłącznie po
     /// poprawnym parse, więc złe argumenty nie blokują się na działającej instancji. Never called for
-    /// <see cref="CliMode.Supervise"/> (AD-2): the supervisor holds no mutex, so that its child can take it.
+    /// <see cref="CliMode.Supervise"/> (AD-2: the supervisor holds no mutex, so that its child can take it) and <see cref="CliMode.ApplyVersion"/> (the running child holds it).
     /// </summary>
     public static StartDecision Decide(IReadOnlyList<string> args, Func<bool> tryAcquireInstance)
     {
@@ -71,9 +76,14 @@ public abstract record StartDecision
         }
 
         var mode = ((CliParseResult.Parsed)parsed).Mode;
-        if (mode is CliMode.Supervise)
+        if (mode is CliMode.Supervise supervise)
         {
-            return new Supervise();
+            return new Supervise(supervise.RollbackTo);
+        }
+
+        if (mode is CliMode.ApplyVersion applyVersion)
+        {
+            return new ApplyVersion(applyVersion.Path);
         }
 
         if (mode is CliMode.Version)

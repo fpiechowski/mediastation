@@ -22,6 +22,8 @@ public class ExitCodeTests
             ("CdpUnavailable", 12),
             ("PortInUse", 13),
             ("ProfileInUse", 14),
+            ("ApplyVersion", 15),
+            ("ApplyVersionFailed", 16),
         ];
 
         var actual = Enum.GetValues<ExitCode>()
