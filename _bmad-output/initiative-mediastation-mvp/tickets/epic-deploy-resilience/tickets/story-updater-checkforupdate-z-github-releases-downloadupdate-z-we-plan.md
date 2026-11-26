@@ -3,7 +3,7 @@ title: 'Updater: CheckForUpdate z GitHub Releases, DownloadUpdate z weryfikacją
 type: 'feature'
 ticket: '13'
 created: '2026-11-26'
-status: 'built'
+status: 'done'
 baseline_revision: '237364bb663b69f9a519edcf22a8ccca86ac7ff7'
 route: 'full'
 route_source: 'pinned'
