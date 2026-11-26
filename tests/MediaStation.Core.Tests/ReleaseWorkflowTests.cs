@@ -1,0 +1,259 @@
+using System.Text.RegularExpressions;
+using YamlDotNet.RepresentationModel;
+
+namespace MediaStation.Core.Tests;
+
+/// <summary>
+/// Ticket 11.10 (AD-13): the shape of <c>.github/workflows/release.yml</c>, the only CI of the project. The workflow cannot run
+/// in a test (a tag publishes a GitHub Release), so these tests parse it and keep the parts that the Updater and the release
+/// rely on: the trigger, the order of the steps and the two assets. <c>actionlint</c> checks the syntax; this class checks the intent.
+/// </summary>
+public class ReleaseWorkflowTests
+{
+    private static readonly string[] AllowedActions = ["actions/checkout", "actions/setup-dotnet", "actions/setup-node"];
+
+    [Fact]
+    public void The_trigger_is_a_push_of_v_tags_and_nothing_else()
+    {
+        var root = LoadWorkflow();
+
+        // YamlStream keeps `on` as text (no YAML 1.1 boolean), so the key is looked up as "on".
+        var on = Assert.IsType<YamlMappingNode>(Get(root, "on"));
+        Assert.Equal(["push"], Keys(on));
+        var push = Assert.IsType<YamlMappingNode>(Get(on, "push"));
+        Assert.Equal(["tags"], Keys(push));
+        var tags = Assert.IsType<YamlSequenceNode>(Get(push, "tags"));
+        Assert.Equal(["v*"], tags.Children.Select(Scalar).ToArray());
+    }
+
+    [Fact]
+    public void One_job_runs_on_a_windows_runner()
+    {
+        var jobs = Assert.IsType<YamlMappingNode>(Get(LoadWorkflow(), "jobs"));
+
+        var name = Assert.Single(Keys(jobs));
+        var runsOn = Scalar(Get((YamlMappingNode)Get(jobs, name), "runs-on"));
+        Assert.StartsWith("windows-", runsOn, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Only_the_contents_permission_is_granted_and_it_is_write()
+    {
+        var permissions = Assert.IsType<YamlMappingNode>(Get(LoadWorkflow(), "permissions"));
+
+        Assert.Equal(["contents"], Keys(permissions));
+        Assert.Equal("write", Scalar(Get(permissions, "contents")));
+    }
+
+    [Fact]
+    public void Only_the_three_first_party_actions_are_used()
+    {
+        var uses = Steps().Select(step => step.Children.TryGetValue(new YamlScalarNode("uses"), out var node) ? Scalar(node) : null)
+            .Where(value => value is not null)
+            .Select(value => value!)
+            .ToArray();
+
+        Assert.NotEmpty(uses);
+        foreach (var action in uses)
+        {
+            var name = action.Split('@')[0];
+            Assert.Contains(name, AllowedActions);
+            Assert.Matches(@"^[^@]+@v\d+$", action);
+        }
+    }
+
+    [Fact]
+    public void The_steps_run_in_the_order_version_tests_package_check_publish()
+    {
+        var steps = Steps();
+
+        var version = IndexOf(steps, step => Scalar(Get(step, "id", required: false)) == "version");
+        var dotnetTest = IndexOf(steps, step => Run(step).Contains("dotnet test", StringComparison.Ordinal));
+        var npmTest = IndexOf(steps, step => Run(step).Contains("npm test", StringComparison.Ordinal));
+        var package = IndexOf(steps, step => Run(step).Contains("tools/package.ps1", StringComparison.Ordinal));
+        var check = IndexOf(steps, step => Run(step).Contains("tools/check-release-package.ps1", StringComparison.Ordinal));
+        var publishSteps = Enumerable.Range(0, steps.Length).Where(i => Run(steps[i]).Contains("gh release", StringComparison.Ordinal)).ToArray();
+
+        var publish = Assert.Single(publishSteps);
+        Assert.True(version < dotnetTest, "the version step must come before the tests");
+        Assert.True(dotnetTest < npmTest, "dotnet test must come before npm test");
+        Assert.True(npmTest < package, "the tests must come before the package");
+        Assert.True(package < check, "the package must come before its check");
+        Assert.True(check < publish, "the check must come before the publish");
+        Assert.Equal(steps.Length - 1, publish);
+
+        // The self-test of the check runs first in the same step, so a loosened validator cannot pass a bad .sha256 unseen.
+        var checkRun = Run(steps[check]);
+        var selfTest = checkRun.IndexOf("check-release-package.ps1 -SelfTest", StringComparison.Ordinal);
+        Assert.True(selfTest >= 0, "the check step must run check-release-package.ps1 -SelfTest");
+        Assert.True(selfTest < checkRun.IndexOf("-Zip", StringComparison.Ordinal), "-SelfTest must run before the real check");
+    }
+
+    [Fact]
+    public void The_publish_step_has_both_assets_and_a_prerelease_switch()
+    {
+        var steps = Steps();
+        var publish = Run(steps[^1]);
+
+        Assert.Contains("gh release create", publish, StringComparison.Ordinal);
+        Assert.Contains(".zip\"", publish, StringComparison.Ordinal);
+        Assert.Contains(".zip.sha256\"", publish, StringComparison.Ordinal);
+        Assert.Contains("--prerelease", publish, StringComparison.Ordinal);
+
+        // The switch is added only for a version with a suffix, so a stable tag is never a prerelease and a test tag never reaches releases/latest.
+        Assert.Matches(@"if \(\$env:VERSION\.Contains\('-'\)\) \{ \$flags \+= '--prerelease' \}", publish);
+        Assert.Contains("--verify-tag", publish, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_core_tests_run_and_the_app_tests_do_not()
+    {
+        var runs = Steps().Select(Run).ToArray();
+
+        Assert.Contains(runs, run => run.Contains("tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj", StringComparison.Ordinal));
+        Assert.DoesNotContain(runs, run => run.Contains("MediaStation.App.Tests", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void No_script_holds_an_expression_and_no_secret_is_read()
+    {
+        foreach (var step in Steps())
+        {
+            Assert.DoesNotContain("${{", Run(step), StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("secrets.", File.ReadAllText(WorkflowPath()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_version_gate_accepts_semver_tags_and_rejects_the_rest()
+    {
+        var run = Run(Steps().Single(step => Scalar(Get(step, "id", required: false)) == "version"));
+        var pattern = Regex.Match(run, @"-cnotmatch '(?<re>[^']+)'").Groups["re"].Value;
+
+        Assert.NotEmpty(pattern);
+        var gate = new Regex(pattern, RegexOptions.CultureInvariant);
+        Assert.Matches(gate, "v1.2.3");
+        Assert.Matches(gate, "v0.0.0-test.1");
+        Assert.Equal("1.2.3-rc.1", gate.Match("v1.2.3-rc.1").Groups[1].Value);
+        Assert.DoesNotMatch(gate, "vfoo");
+        Assert.DoesNotMatch(gate, "v1.2");
+        Assert.DoesNotMatch(gate, "1.2.3");
+        Assert.DoesNotMatch(gate, "V1.2.3");
+        Assert.DoesNotMatch(gate, "v1.2.3+sha");
+    }
+
+    [Fact]
+    public void There_is_one_packaging_script_and_the_workflow_calls_it()
+    {
+        var tools = Path.Combine(FindRepoRoot(), "tools");
+
+        Assert.False(File.Exists(Path.Combine(tools, "package-release.ps1")), "a second packaging script would drift from tools/package.ps1");
+        Assert.True(File.Exists(Path.Combine(tools, "package.ps1")));
+        Assert.True(File.Exists(Path.Combine(tools, "check-release-package.ps1")));
+        Assert.Contains(Steps().Select(Run), run => run.Contains("./tools/package.ps1", StringComparison.Ordinal));
+    }
+
+    /// <summary>Matrix rows "Release already exists" and "wrong tag": a repeated tag fails instead of overwriting.</summary>
+    [Fact]
+    public void The_publish_never_overwrites_an_existing_release()
+    {
+        var publish = Run(Steps()[^1]);
+
+        Assert.DoesNotContain("--clobber", publish, StringComparison.Ordinal);
+        Assert.DoesNotContain("gh release upload", publish, StringComparison.Ordinal);
+        Assert.DoesNotContain("gh release edit", publish, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Matrix rows "wrong exe version", "no bundle" and "sha256 format": package.ps1 needs a real publish, so a test cannot run it;
+    /// the check tools/check-release-package.ps1 and the E2E stage run it. This guard keeps the assertions in the script.
+    /// </summary>
+    [Fact]
+    public void The_packaging_script_asserts_the_exe_version_the_bundle_and_writes_the_sum_last()
+    {
+        var script = File.ReadAllText(Path.Combine(FindRepoRoot(), "tools", "package.ps1"));
+
+        Assert.Contains("$productVersion -cne $Version", script, StringComparison.Ordinal);
+        Assert.Contains(@"page\runtime.js", script, StringComparison.Ordinal);
+        Assert.Contains("System.Text.UTF8Encoding($false)", script, StringComparison.Ordinal);
+        Assert.Contains("Get-FileHash", script, StringComparison.Ordinal);
+        Assert.Contains("$shaPath.partial", script, StringComparison.Ordinal);
+
+        // Entry names are cut at the length of $prefix, so the paths must come from the same string (8.3 short TEMP path, found by the check of 11.10).
+        Assert.Contains("[System.IO.Directory]::EnumerateFiles($publishDir", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("Get-ChildItem -LiteralPath $publishDir", script, StringComparison.Ordinal);
+
+        // The zip is renamed first and the sum last, and each Stop-Package comes before the zip is made.
+        var stopVersion = script.IndexOf("$productVersion -cne $Version", StringComparison.Ordinal);
+        var zip = script.IndexOf("ZipFile]::Open(", StringComparison.Ordinal);
+        var renameSha = script.IndexOf("Move-Item -LiteralPath $partialSha", StringComparison.Ordinal);
+        Assert.True(stopVersion >= 0 && stopVersion < zip, "the version assertion must come before the zip is made");
+        Assert.True(renameSha > zip, "the .sha256 must be renamed after the zip is written");
+    }
+
+    private static YamlMappingNode[] Steps()
+    {
+        var jobs = (YamlMappingNode)Get(LoadWorkflow(), "jobs");
+        var job = (YamlMappingNode)jobs.Children.Values.Single();
+        var steps = Assert.IsType<YamlSequenceNode>(Get(job, "steps"));
+        return steps.Children.Cast<YamlMappingNode>().ToArray();
+    }
+
+    private static string Run(YamlMappingNode step) => Scalar(Get(step, "run", required: false));
+
+    private static int IndexOf(YamlMappingNode[] steps, Func<YamlMappingNode, bool> match)
+    {
+        for (var i = 0; i < steps.Length; i++)
+        {
+            if (match(steps[i]))
+            {
+                return i;
+            }
+        }
+
+        throw new Xunit.Sdk.XunitException("no step matches");
+    }
+
+    private static YamlMappingNode LoadWorkflow()
+    {
+        using var reader = new StreamReader(WorkflowPath());
+        var stream = new YamlStream();
+        stream.Load(reader);
+        return Assert.IsType<YamlMappingNode>(stream.Documents.Single().RootNode);
+    }
+
+    private static string WorkflowPath()
+    {
+        var path = Path.Combine(FindRepoRoot(), ".github", "workflows", "release.yml");
+        Assert.True(File.Exists(path), $"no {path}");
+        return path;
+    }
+
+    private static YamlNode Get(YamlMappingNode map, string key, bool required = true)
+    {
+        if (map.Children.TryGetValue(new YamlScalarNode(key), out var node))
+        {
+            return node;
+        }
+
+        return required ? throw new Xunit.Sdk.XunitException($"no key '{key}'") : new YamlScalarNode(string.Empty);
+    }
+
+    private static string[] Keys(YamlMappingNode map) => map.Children.Keys.Select(Scalar).ToArray();
+
+    private static string Scalar(YamlNode node) => ((YamlScalarNode)node).Value ?? string.Empty;
+
+    private static string FindRepoRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "MediaStation.slnx")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("MediaStation.slnx not found.");
+    }
+}
