@@ -155,13 +155,10 @@ public static class SupervisorRun
             catch (Exception ex)
             {
                 // A start that throws never reported readiness, so it extends the running sequence of failures.
-                if (run.Policy.OnFailedStart() is RollbackDecision.RollBack rollBack)
+                // On the third failed start the exception goes into the `superviseRollback` entry; a failed rollback falls through to the entry below, so one failure is one entry.
+                if (run.Policy.OnFailedStart() is RollbackDecision.RollBack rollBack && TryRollback(run, rollBack, childPid: null, exitCode: null, startError: ex))
                 {
-                    log.Error(Src, "superviseChildStartFailed", ex, new Dictionary<string, object?> { ["exePath"] = context.ExePath });
-                    if (TryRollback(run, rollBack, childPid: null, exitCode: null))
-                    {
-                        return 0;
-                    }
+                    return 0;
                 }
 
                 var (delay, attempt) = backoff.Next(childWasReady: false);
@@ -435,7 +432,7 @@ public static class SupervisorRun
     /// version of <c>--rollback-to</c>, with a new supervisor that starts without <c>--rollback-to</c>. True when the new supervisor runs and this one is to end;
     /// false after <c>superviseRollbackFailed</c>: the probation ends and the caller restarts the same version.
     /// </summary>
-    private static bool TryRollback(RunState run, RollbackDecision.RollBack decision, int? childPid, int? exitCode)
+    private static bool TryRollback(RunState run, RollbackDecision.RollBack decision, int? childPid, int? exitCode, Exception? startError = null)
     {
         var install = run.Context.Install!;
         var data = new Dictionary<string, object?>();
@@ -452,7 +449,7 @@ public static class SupervisorRun
         data["fromVersion"] = install.CurrentVersion;
         data["toVersion"] = decision.ToVersion;
         data["failedStarts"] = decision.FailedStarts;
-        run.Log.Warn(Src, "superviseRollback", data);
+        run.Log.Warn(Src, "superviseRollback", data, startError);
 
         Reject(run, install.CurrentVersion, decision.FailedStarts);
 

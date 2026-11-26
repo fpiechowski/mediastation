@@ -192,11 +192,36 @@ public partial class SupervisorRunTests
 
         Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
         Assert.Contains("superviseRolledBack", log.Messages());
+        // The exception of the third start is in the rollback entry, so it has no entry of its own.
+        Assert.Equal(2, log.Messages().Count(msg => msg == "superviseChildStartFailed"));
         var rollback = log.Entries.Single(entry => entry.Msg == "superviseRollback");
         Assert.DoesNotContain("pid", rollback.Data!.Keys);
         Assert.DoesNotContain("exitCode", rollback.Data.Keys);
         Assert.Equal(3, rollback.Data["failedStarts"]);
         Assert.Equal(2, handoff.Calls.Count);
+    }
+
+    [Fact]
+    public async Task A_start_that_throws_and_a_rollback_that_fails_log_one_start_failure_entry_each_and_restart_with_the_next_backoff()
+    {
+        var time = new CountingTimeProvider();
+        var launcher = new FakeLauncher(Step.Throw(new Win32Exception("a")), Step.Throw(new Win32Exception("b")), Step.Throw(new Win32Exception("c")), Step.ReadyExit(0));
+        var handoff = new FakeHandoff { Exists = _ => false };
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None, handoff: handoff, rollbackTo: Previous);
+        for (var failures = 1; failures <= 3; failures++)
+        {
+            await WaitUntil(() => log.Messages().Count(msg => msg == "superviseChildStartFailed") == failures);
+            await SettleTimer(time, log);
+            time.Advance(TimeSpan.FromSeconds(30));
+        }
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        var failed = log.Entries.Where(entry => entry.Msg == "superviseChildStartFailed").ToArray();
+        Assert.Equal([1, 2, 3], failed.Select(entry => entry.Data!["attempt"]));
+        Assert.Equal([1000, 2000, 4000], failed.Select(entry => entry.Data!["restartInMs"]));
+        Assert.Equal("noExe", log.Entries.Single(entry => entry.Msg == "superviseRollbackFailed").Data!["reason"]);
     }
 
     [Fact]

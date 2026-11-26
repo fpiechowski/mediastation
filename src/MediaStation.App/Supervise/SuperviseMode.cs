@@ -78,7 +78,7 @@ public static class SuperviseMode
         }
     }
 
-    private sealed class ProcessChild(Process process) : IChildProcess
+    internal sealed class ProcessChild(Process process) : IChildProcess
     {
         public int Id { get; } = process.Id;
 
