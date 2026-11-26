@@ -70,7 +70,7 @@
          one more deletion, none after the release outside the window, every character lost is a logged deletion, the page sees no click: `cursor-series-exit`) and
          the clip engages again when the cursor comes back (`cursor-series-exit-reengage`). The live run of the E2E stage (attempt 1) showed that the product does not stop the
          series at the exit nor at the release outside the window (DW-339): that part is a KNOWN RED line of the run (a `known-red` record, `knownRed` in the summary), not a
-         problem, until the product is fixed; `-StrictKnownRed` makes it a problem. The padding is 16 characters, so the series cannot empty the field; 4.7f the button held on "Usun" for `(repeatIntervalMs + longPressMs) / 2` ms
+         problem, until the product is fixed; `-StrictKnownRed` makes it a problem. The padding is 16 characters, so the series should not reach the marker (a problem if it does); 4.7f the button held on "Usun" for `(repeatIntervalMs + longPressMs) / 2` ms
          is a click, exactly one deletion and no `hold` entry (`cursor-hold-short`); 4.7d OK held for `longPressMs` + 300 ms on "Gotowe" (reached from the first letter:
          down x3 and right x2) does not close the keyboard (`ok-hold-done`), as the mouse in 4.7b; 4.7d comes after the M4 checks, because its keys are keyboard Actions.
       4b. the word (ticket 8.5): from the first letter `1` through "123" (the symbols layer, back with "abc"), a `z` that "Usun" deletes, "Spacja" and the
@@ -1020,33 +1020,35 @@ function Get-DoneHoldProblems {
     return $problems.ToArray()
 }
 
-function Get-SeriesExitProblems {
-    # Ticket 11.17 (DW-280), pure: the button held on "Usun" runs the series of deletions, and the cursor that leaves the window in the middle of it ends the series
-    # (`Leave` ends the hold). `AtExit`, `AfterExit` and `Later` are the deletions logged when the cursor left, after waiting several intervals outside, and after the
-    # release (also outside); `Dropped` the characters the field lost in all; `PageClicks` the clicks the page saw. At most one deletion may come after the exit (a
-    # term already due), none after that; every character lost is one logged deletion; the release outside the window is no click on the page.
-    param([int]$AtExit, [int]$AfterExit, [int]$Later, [int]$Dropped, [int]$PageClicks, [int]$LengthBefore = -1)
-    $findings = Get-SeriesExitFindings -AtExit $AtExit -AfterExit $AfterExit -Later $Later -Dropped $Dropped -PageClicks $PageClicks -LengthBefore $LengthBefore
-    return @($findings.problems) + @($findings.productGap)
-}
-
 function Get-SeriesExitFindings {
-    # Ticket 11.17 (E2E attempt 1, DW-339), pure: the verdict of 4.7e in two lists. `productGap` is what the live run of attempt 1 showed the product does not do:
-    # the series went on after the cursor left the window and after the release outside it (the log of attempt 1: 7 and 14 deletions, the last one when the
-    # cursor came back and a move with the button up ended the hold; WPF raised neither `MouseLeave` nor the release for a cursor taken out by SetCursorPos),
-    # so DW-339 holds the product side and the check names it, instead of failing on it with the text of a check fault. `problems` is everything that is the check's
-    # to judge whatever the product does: the series was not running, a deletion went unlogged, the release reached the page as a click. A field the series
-    # emptied (`Dropped` equals `LengthBefore`) cannot lose a character for each deletion, so that count is not judged then.
+    # Ticket 11.17 (DW-280, E2E attempt 1, DW-339), pure: the verdict of 4.7e in two lists. The button held on "Usun" runs the series of deletions, and the cursor that
+    # leaves the window in the middle of it should end the series (`Leave` ends the hold, ticket 8.16). `AtExit`, `AfterExit` and `Later` are the deletions logged when
+    # the cursor left, after waiting several intervals outside, and after the release (also outside); `Dropped` the characters the field lost in all; `PageClicks` the
+    # clicks the page saw. `productGap` is what the live run of attempt 1 showed the product does not do: at most one deletion may come after the exit (a term already
+    # due), none after that, and the series went on after both (the log of attempt 1: 7 and 14 deletions, the last one when the cursor came back; the time of the release
+    # comes from the code of the check, and the input is synthetic, `mouse_event` and `SetCursorPos`, so the cause, `MouseLeave` and the release not reaching the window,
+    # is a suspicion that DW-339 holds). The check names the gap instead of failing on it with the text of a check fault. `problems` is everything that is the check's to
+    # judge whatever the product does: the series was not running, a deletion went unlogged, the release reached the page as a click. While the series runs on, the
+    # deletions of the log and the length of the field are read a moment apart, so their difference is not judged then (`productGap` not empty), nor when the series
+    # emptied a field (`Dropped` equals `LengthBefore`).
     param([int]$AtExit, [int]$AfterExit, [int]$Later, [int]$Dropped, [int]$PageClicks, [int]$LengthBefore = -1)
     $problems = New-Object System.Collections.Generic.List[string]
     $productGap = New-Object System.Collections.Generic.List[string]
     if ($AtExit -lt 1) { $problems.Add('cursor-series-exit: no deletion came before the cursor left the window, so the series was not running') }
     if ($AfterExit - $AtExit -gt 1) { $productGap.Add("cursor-series-exit: the series went on after the cursor left the window ($($AfterExit - $AtExit) deletions after the exit, at most 1 allowed)") }
     if ($Later -ne $AfterExit) { $productGap.Add("cursor-series-exit: the series went on after the release outside the window ($AfterExit, then $Later deletions)") }
-    $emptied = ($LengthBefore -ge 0 -and $Dropped -ge $LengthBefore -and $Later -gt $Dropped)
-    if ($Dropped -ne $Later -and -not $emptied) { $problems.Add("cursor-series-exit: the field lost $Dropped characters but $Later deletions were logged") }
+    $emptied = ($LengthBefore -gt 0 -and $Dropped -ge $LengthBefore -and $Later -gt $Dropped)
+    if ($Dropped -ne $Later -and -not $emptied -and $productGap.Count -eq 0) { $problems.Add("cursor-series-exit: the field lost $Dropped characters but $Later deletions were logged") }
     if ($PageClicks -gt 0) { $problems.Add('cursor-series-exit: the release outside the window reached the page as a click') }
     return [pscustomobject]@{ problems = $problems.ToArray(); productGap = $productGap.ToArray() }
+}
+
+function Add-SeriesExitFindings {
+    # Ticket 11.17: the verdict of Get-SeriesExitFindings into the run: a problem of the check is a Problem, a gap of the product is a KNOWN RED line of DW-339. One place,
+    # so a fault of the check cannot be filed as the product's by an edit of the step.
+    param([object]$Findings)
+    foreach ($seriesProblem in @($Findings.problems)) { Problem $seriesProblem }
+    foreach ($seriesGap in @($Findings.productGap)) { Add-KnownRed -Dw 'DW-339' -Message $seriesGap }
 }
 
 function Get-ShortHoldProblems {
@@ -1724,9 +1726,10 @@ try {
     Note "series on Usun with the cursor leaving the window: $($seriesMark.atExit) deletions at the exit, $($seriesMark.afterExit) after it, $seriesLater after the release, the field lost $seriesDropped characters, page clicks $seriesClicks"
     if ($seriesClicksBefore -lt 0 -or $seriesClicks -lt 0) { Problem 'cursor-series-exit: the click recorder was not in the page, so the release outside the window was not judged' }
     $seriesFindings = Get-SeriesExitFindings -AtExit $seriesMark.atExit -AfterExit $seriesMark.afterExit -Later $seriesLater -Dropped $seriesDropped -PageClicks $seriesClicks -LengthBefore $lengthBefore
-    foreach ($seriesProblem in $seriesFindings.problems) { Problem $seriesProblem }
     # DW-339: the product does not end the series when the cursor leaves or the button is released outside (attempt 1 of the E2E stage); the run names it and goes on.
-    foreach ($seriesGap in $seriesFindings.productGap) { Add-KnownRed -Dw 'DW-339' -Message $seriesGap }
+    Add-SeriesExitFindings -Findings $seriesFindings
+    # The padding is 16 characters; a series that took more than that has taken the marker too, and the steps after this one start from a wrong text.
+    if ((Get-QueryLength -EmptyAsZero) -lt $Marker.Length) { Problem 'cursor-series-exit: the series deleted the marker too, so the steps after it start from a wrong text' }
     if (-not (Get-OskState).open) { Problem 'cursor-series-exit: the keyboard closed' }
     Move-CursorTo -X ($rect.Left + [int]($panel.width * 0.5)) -Y ($rect.Top + [int]($panel.height * 0.5))
     Start-Sleep -Milliseconds 500
@@ -2680,6 +2683,6 @@ if ($stepsNotApplicable.Count -gt 0) {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 2; stepsNotApplicable = @($stepsNotApplicable); knownRed = @($knownRed) })
     exit 2
 }
-Write-Host 'VERDICT PASS: the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the cursor stopped on the edge of the window, followed the keys, clicked and deleted without activating anything and a click outside was swallowed, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, a new document with the keyboard open got osk{active:true} again and the keyboard stayed open, no end of the field was reported while it typed, a foreign window on top changed nothing, a field remembered outside Foreground opened nothing on the return and the keyboard button opened the keyboard, the keyboard button also opened and closed it without a field over the page (with the hint, 86 stage pixels higher, nothing typed) and over the home screen (shellOsk in the snapshot), Gotowe and Back closed it with the ring on the results, and the window never reported an activation.' -ForegroundColor Green
+Write-Host ('VERDICT PASS' + $(if ($knownRed.Count -gt 0) { " with $($knownRed.Count) KNOWN RED (listed above)" } else { '' }) + ': the keyboard window of the product opened over the search field of Netflix and was the window under the pointer at 5 points, the foreground, the page focus and the field stayed with Edge, the field was input-active with no ring, letters of the D-pad reached /search?q= within 3 s, the cursor stopped on the edge of the window, followed the keys, clicked and deleted without activating anything and a click outside was swallowed, a word with a digit, a space and a Polish letter went through 123, Usun, Spacja and long OK into /search?q=, Home closed it every time and OK on the field opened it again, a new document with the keyboard open got osk{active:true} again and the keyboard stayed open, no end of the field was reported while it typed, a foreign window on top changed nothing, a field remembered outside Foreground opened nothing on the return and the keyboard button opened the keyboard, the keyboard button also opened and closed it without a field over the page (with the hint, 86 stage pixels higher, nothing typed) and over the home screen (shellOsk in the snapshot), Gotowe and Back closed it with the ring on the results, and the window never reported an activation.') -ForegroundColor Green
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = 0; knownRed = @($knownRed) })
 exit 0

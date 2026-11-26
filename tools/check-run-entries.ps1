@@ -502,7 +502,7 @@ foreach ($c in $cardCases) {
 
 # Ticket 11.17: the decisions that tools/check-osk-netflix.ps1 took out of its steps, each with a green and a red case, named by the entry of the register they close
 # (DW-298, DW-275, DW-276, DW-280). The functions come out of the AST of the script, as above, and run over synthetic measurements.
-foreach ($name in 'Test-InRect', 'Test-InInsetBand', 'Get-ReopenClipVerdict', 'Get-CornerClickProblems', 'Get-AfterCloseSampleProblems', 'Get-PreviewControlProblems', 'Get-DoneHoldProblems', 'Get-SeriesExitFindings', 'Get-SeriesExitProblems', 'Get-ShortHoldProblems', 'Add-KnownRed') {
+foreach ($name in 'Test-InRect', 'Test-InInsetBand', 'Get-ReopenClipVerdict', 'Get-CornerClickProblems', 'Get-AfterCloseSampleProblems', 'Get-PreviewControlProblems', 'Get-DoneHoldProblems', 'Get-SeriesExitFindings', 'Add-SeriesExitFindings', 'Get-ShortHoldProblems', 'Add-KnownRed') {
     $found = @($oskAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))
     if ($found.Count -ne 1) { Report -Variant 'steps' -Name "step-function $name" -Got "$($found.Count) definitions" -Expect '1 definitions'; continue }
     . ([ScriptBlock]::Create($found[0].Extent.Text))
@@ -583,44 +583,65 @@ Report-Problems 'dw280-done-held-does-nothing' @(Get-DoneHoldProblems -Label 'ok
 Report-Problems 'dw280-done-held-closed-the-keyboard' @(Get-DoneHoldProblems -Label 'ok-hold-done' -Closed 1 -Open $false -Entries @() -FieldIsMarker $true) '^ok-hold-done: "Gotowe" held past the threshold closed the keyboard$' 1
 Report-Problems 'dw280-done-held-asked-to-close' @(Get-DoneHoldProblems -Label 'ok-hold-done' -Closed 0 -Open $true -Entries @((Done-Entry @{ close = 'Done' })) -FieldIsMarker $true) 'closed, typed or deleted' 1
 Report-Problems 'dw280-done-held-typed' @(Get-DoneHoldProblems -Label 'cursor-hold-done' -Closed 0 -Open $true -Entries @((Done-Entry @{ typed = $true })) -FieldIsMarker $false) 'closed, typed or deleted' 2
-Report-Problems 'dw280-series-stops-at-the-exit' @(Get-SeriesExitProblems -AtExit 2 -AfterExit 3 -Later 3 -Dropped 3 -PageClicks 0) '' 0
-Report-Problems 'dw280-series-goes-on-after-the-exit' @(Get-SeriesExitProblems -AtExit 2 -AfterExit 5 -Later 5 -Dropped 5 -PageClicks 0) 'went on after the cursor left the window \(3 deletions' 1
-Report-Problems 'dw280-series-goes-on-after-the-release' @(Get-SeriesExitProblems -AtExit 2 -AfterExit 3 -Later 4 -Dropped 4 -PageClicks 0) 'went on after the release outside the window' 1
-Report-Problems 'dw280-series-lost-more-than-logged' @(Get-SeriesExitProblems -AtExit 2 -AfterExit 2 -Later 2 -Dropped 3 -PageClicks 0) 'lost 3 characters but 2 deletions' 1
-Report-Problems 'dw280-series-release-reached-the-page' @(Get-SeriesExitProblems -AtExit 2 -AfterExit 2 -Later 2 -Dropped 2 -PageClicks 1) 'release outside the window reached the page' 1
-Report-Problems 'dw280-series-never-started' @(Get-SeriesExitProblems -AtExit 0 -AfterExit 0 -Later 0 -Dropped 0 -PageClicks 0) 'series was not running' 1
+# The series of 4.7e (DW-280): the exit and the release outside the window are the product's (DW-339, `productGap`), the rest is the check's (`problems`).
+$seriesCase = Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 3 -Dropped 3 -PageClicks 0
+Report-Problems 'dw280-series-stops-at-the-exit' (@($seriesCase.problems) + @($seriesCase.productGap)) '' 0
+$seriesCase = Get-SeriesExitFindings -AtExit 2 -AfterExit 5 -Later 5 -Dropped 5 -PageClicks 0
+Report-Problems 'dw280-series-goes-on-after-the-exit' @($seriesCase.productGap) 'went on after the cursor left the window \(3 deletions' 1
+Report-Problems 'dw280-series-goes-on-after-the-exit-is-no-check-problem' @($seriesCase.problems) '' 0
+$seriesCase = Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 4 -Dropped 4 -PageClicks 0
+Report-Problems 'dw280-series-goes-on-after-the-release' @($seriesCase.productGap) 'went on after the release outside the window' 1
+Report-Problems 'dw280-series-goes-on-after-the-release-is-no-check-problem' @($seriesCase.problems) '' 0
+$seriesCase = Get-SeriesExitFindings -AtExit 2 -AfterExit 2 -Later 2 -Dropped 3 -PageClicks 0
+Report-Problems 'dw280-series-lost-more-than-logged' @($seriesCase.problems) 'lost 3 characters but 2 deletions' 1
+$seriesCase = Get-SeriesExitFindings -AtExit 2 -AfterExit 2 -Later 2 -Dropped 2 -PageClicks 1
+Report-Problems 'dw280-series-release-reached-the-page' @($seriesCase.problems) 'release outside the window reached the page' 1
+$seriesCase = Get-SeriesExitFindings -AtExit 0 -AfterExit 0 -Later 0 -Dropped 0 -PageClicks 0
+Report-Problems 'dw280-series-never-started' @($seriesCase.problems) 'series was not running' 1
 # DW-339 (ticket 11.17, E2E attempt 1): the series that goes on after the exit and the release is the product's, named apart from the problems of the check.
 # The run of attempt 1: 2 deletions at the exit, 7 after it, 14 after the release, 8 characters lost of a field of 8.
 $gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 14 -Dropped 8 -PageClicks 0 -LengthBefore 8
 Report-Problems 'dw339-series-gap-of-attempt-1-is-the-product-gap' @($gapFindings.productGap) 'went on after the cursor left the window' 2
 Report-Problems 'dw339-series-gap-of-attempt-1-emptied-field-is-no-check-problem' @($gapFindings.problems) '' 0
-$gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 14 -Dropped 8 -PageClicks 0
-Report-Problems 'dw339-series-gap-without-the-field-length-counts-the-lost-characters' @($gapFindings.problems) 'lost 8 characters but 14 deletions' 1
+# While the series runs on the log and the field are read a moment apart: the count of the lost characters is not judged then.
+$gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 9 -Dropped 10 -PageClicks 0 -LengthBefore 20
+Report-Problems 'dw339-series-gap-with-a-deletion-between-the-reads-is-no-check-problem' @($gapFindings.problems) '' 0
 $gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 3 -Dropped 3 -PageClicks 0 -LengthBefore 20
 Report-Problems 'dw339-series-that-stops-has-no-product-gap' @($gapFindings.productGap) '' 0
 $gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 3 -Dropped 2 -PageClicks 0 -LengthBefore 20
 Report-Problems 'dw339-series-an-unlogged-deletion-stays-a-check-problem' @($gapFindings.problems) 'lost 2 characters but 3 deletions' 1
+$gapFindings = Get-SeriesExitFindings -AtExit 0 -AfterExit 0 -Later 0 -Dropped 0 -PageClicks 0 -LengthBefore 0
+Report-Problems 'dw339-series-an-empty-field-before-is-not-emptied-by-the-series' @($gapFindings.problems) 'series was not running' 1
 $gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 9 -Dropped 9 -PageClicks 1 -LengthBefore 20
 Report-Problems 'dw339-series-a-page-click-stays-a-check-problem-beside-the-gap' @($gapFindings.problems) 'reached the page as a click' 1
-$gapFindings = Get-SeriesExitFindings -AtExit 0 -AfterExit 0 -Later 0 -Dropped 0 -PageClicks 0 -LengthBefore 20
-Report-Problems 'dw339-series-never-started-stays-a-check-problem' @($gapFindings.problems) 'series was not running' 1
-# Add-KnownRed: the line is listed and recorded, no problem; with -StrictKnownRed it is a problem. The step name, the DW entry and the text are in it.
-$script:currentStep = '4'
-$problems = New-Object System.Collections.Generic.List[string]
-$knownRed = New-Object System.Collections.Generic.List[string]
-# Note and Add-Jsonl are the module's own (a script may not define them); the records go to a file of the temp directory.
-$knownRedJsonl = Join-Path ([System.IO.Path]::GetTempPath()) ('check-run-entries-known-red-' + [guid]::NewGuid().ToString('N') + '.jsonl')
-Set-CheckContext -EvidenceJsonl $knownRedJsonl
-function Problem { param([string]$Message) $problems.Add(('[{0}] {1}' -f $script:currentStep, $Message)) }
-$StrictKnownRed = $false
-Add-KnownRed -Dw 'DW-339' -Message 'cursor-series-exit: the series went on'
-Report-Problems 'dw339-known-red-is-listed-not-a-problem' @($problems) '' 0
-Report -Variant 'steps' -Name 'dw339-known-red-is-listed-with-step-and-entry' -Got (($knownRed -join '|') + ' ' + (@(Get-Content -LiteralPath $knownRedJsonl | ForEach-Object { ($_ | ConvertFrom-Json).stage }) -join ',')) -Expect '[4] cursor-series-exit: the series went on (DW-339) known-red'
-$StrictKnownRed = $true
-Add-KnownRed -Dw 'DW-339' -Message 'cursor-series-exit: the series went on'
-Report-Problems 'dw339-strict-known-red-is-a-problem' @($problems) 'cursor-series-exit: the series went on \(DW-339, -StrictKnownRed\)' 1
-Report -Variant 'steps' -Name 'dw339-strict-known-red-is-not-listed-again' -Got ([string]$knownRed.Count) -Expect '1'
-Remove-Item -LiteralPath $knownRedJsonl -Force -ErrorAction SilentlyContinue
+# Add-KnownRed and Add-SeriesExitFindings run in a child scope: they read `$knownRed`, `$StrictKnownRed` and `Problem` of the caller, and nothing here may leak into the
+# cases after it. Note and Add-Jsonl are the module's own (a script may not define them); the records go to a file of the temp directory.
+& {
+    $script:currentStep = '4'
+    $problems = New-Object System.Collections.Generic.List[string]
+    $knownRed = New-Object System.Collections.Generic.List[string]
+    $knownRedJsonl = Join-Path ([System.IO.Path]::GetTempPath()) ('check-run-entries-known-red-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+    Set-CheckContext -EvidenceJsonl $knownRedJsonl
+    function Problem { param([string]$Message) $problems.Add(('[{0}] {1}' -f $script:currentStep, $Message)) }
+    $StrictKnownRed = $false
+    Add-KnownRed -Dw 'DW-339' -Message 'cursor-series-exit: the series went on'
+    Report-Problems 'dw339-known-red-is-listed-not-a-problem' @($problems) '' 0
+    Report -Variant 'steps' -Name 'dw339-known-red-is-listed-with-step-and-entry' -Got (($knownRed -join '|') + ' ' + (@(Get-Content -LiteralPath $knownRedJsonl | ForEach-Object { ($_ | ConvertFrom-Json).stage }) -join ',')) -Expect '[4] cursor-series-exit: the series went on (DW-339) known-red'
+    $StrictKnownRed = $true
+    Add-KnownRed -Dw 'DW-339' -Message 'cursor-series-exit: the series went on'
+    Report-Problems 'dw339-strict-known-red-is-a-problem' @($problems) 'cursor-series-exit: the series went on \(DW-339, -StrictKnownRed\)' 1
+    Report -Variant 'steps' -Name 'dw339-strict-known-red-is-not-listed-again' -Got ([string]$knownRed.Count) -Expect '1'
+    # The routing: a fault of the check is a Problem, a gap of the product is a known red, never the other way round.
+    $StrictKnownRed = $false
+    $problems.Clear(); $knownRed.Clear()
+    Add-SeriesExitFindings -Findings (Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 9 -Dropped 9 -PageClicks 1 -LengthBefore 20)
+    Report -Variant 'steps' -Name 'dw339-routing-a-page-click-is-a-problem-and-the-gap-is-known-red' -Got ('problems={0} knownRed={1} click={2}' -f $problems.Count, $knownRed.Count, @($problems | Where-Object { $_ -match 'reached the page as a click' }).Count) -Expect 'problems=1 knownRed=2 click=1'
+    $problems.Clear(); $knownRed.Clear()
+    Add-SeriesExitFindings -Findings (Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 3 -Dropped 3 -PageClicks 0 -LengthBefore 20)
+    Report -Variant 'steps' -Name 'dw339-routing-a-series-that-stops-files-nothing' -Got ('problems={0} knownRed={1}' -f $problems.Count, $knownRed.Count) -Expect 'problems=0 knownRed=0'
+    Set-CheckContext -EvidenceJsonl ''
+    Remove-Item -LiteralPath $knownRedJsonl -Force -ErrorAction SilentlyContinue
+}
 Report-Problems 'dw280-short-hold-is-a-click' @(Get-ShortHoldProblems -Deletes 1 -Holds 0 -Dropped 1) '' 0
 Report-Problems 'dw280-short-hold-took-the-long-step' @(Get-ShortHoldProblems -Deletes 2 -Holds 1 -Dropped 2) 'logged 1 hold entries' 3
 Report-Problems 'dw280-short-hold-deleted-nothing' @(Get-ShortHoldProblems -Deletes 0 -Holds 0 -Dropped 0) 'logged 0 deletions, expected exactly 1' 2

@@ -3,7 +3,7 @@ title: 'Przegląd kontroli check-osk-netflix i check-netflix-dpad: asercje kurso
 type: 'chore'
 ticket: 17
 created: '2026-11-26'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '8af0c8ddc5124a47f4233cd7f8d24ae67345168f'
 route: 'full'
 route_source: 'pinned'
@@ -177,6 +177,28 @@ Weryfikacja (UM760, 2026-11-26):
   - `[low]` `[patch]` Gap (inne): krok 14, dwa odczyty — patrz wiersz 2 Blinda.
 - Intent Alignment Auditor: raport opisowy bez ustaleń; rozbieżności powierzchni (żywe przebiegi i okablowanie nietestowane przez `-SelfTest`) są zadaniem etapu E2E planu.
 
+### 2026-11-26 — Review pass (Dev próba 2, delta od 2cef60f: kontrola 4.7e, `Add-KnownRed`, DW-339; poprzedni przebieg przeglądu obejmował resztę diffu)
+- verdicts: 16 grouped findings (rows join the same claim of several lenses) — high 0, medium 2, low 14, false 0, maybe-false 0; patched 9 (medium 2), rejected 7
+- findings:
+  - `[medium]` `[patch]` Verification gap: trasowanie `problems` do `Problem` i `productGap` do `Add-KnownRed` bez testu, edycja kroku mogłaby zapisać błąd kontroli jako czerwień produktu — funkcja `Add-SeriesExitFindings` (jedno miejsce), przypadki `dw339-routing-*`.
+  - `[medium]` `[patch]` Edge: licznik z logu i długość pola czytane jedno po drugim, przy serii biegnącej dalej (stan DW-339) różnica o jedno kasowanie dawała fałszywy problem „lost N but M logged” — liczba utraconych znaków nie jest sądzona, gdy `productGap` niepusty (`dw339-series-gap-with-a-deletion-between-the-reads-is-no-check-problem`).
+  - `[low]` `[patch]` Verification gap, Blind: `Get-SeriesExitProblems` martwy w skrypcie, a przypadki `dw280-series-*` przechodziły dla obu list — funkcja usunięta, przypadki na `Get-SeriesExitFindings` (`productGap` dla wyjścia i puszczenia, `problems` dla reszty), dodany przypadek puszczenia.
+  - `[low]` `[patch]` Edge: `LengthBefore` 0 liczone jako pole opróżnione — warunek `-gt 0`, przypadek `dw339-series-an-empty-field-before-...`.
+  - `[low]` `[patch]` Edge, Blind: seria może zabrać znacznik (16 znaków dopełnienia to cienki margines) — po serii problem, gdy pole krótsze od znacznika; komentarz „cannot empty” zmieniony na „should not reach”.
+  - `[low]` `[patch]` Blind, Edge, Verification gap: zdanie `VERDICT PASS` nie mówiło o czerwieni — `VERDICT PASS with N KNOWN RED (listed above)`.
+  - `[low]` `[patch]` Blind: komentarz podawał przyczynę (`MouseLeave`, `Up`) jako fakt — zapisane jako podejrzenie, z zastrzeżeniem o syntetycznym wejściu i czasie puszczenia z kodu kontroli.
+  - `[low]` `[patch]` Blind, Verification gap: blok przypadków `Add-KnownRed` zostawiał `Problem`, `$problems`, kontekst modułu i `EvidenceJsonl` — blok w zasięgu potomnym, kontekst wyzerowany.
+  - `[low]` `[patch]` Blind: severity DW-339 `medium` bez uzasadnienia przy „rzadkim przypadku” — uzasadnienie w polu `severity`.
+  - `[low]` `[reject]` Blind, Edge: znany czerwony filtr łapie każdą serię po wyjściu, także z innej przyczyny — objaw jest definicją DW-339, rozróżnienie przyczyn wymaga logu okna; `-StrictKnownRed` jest bramką do czasu poprawki produktu, a podsumowanie i linia `KNOWN RED` zostają.
+  - `[low]` `[reject]` Blind, Edge, Intent: zmiana wzgl. „bez wyłączeń/łagodzenia” — Plan Change Log opisuje decyzję: wyłączona jest tylko część produktu, jawnie i z wpisem DW, reszta 4.7e gra; zgodnie z AGENTS.md.
+  - `[low]` `[reject]` Blind, Intent: krótsze okno po puszczeniu (2 interwały + 150 ms) — wystarcza do odróżnienia serii trwającej od zatrzymanej (około 3 kasowań), a dalszy bieg kończy powrót kursora.
+  - `[low]` `[reject]` Blind: DW-339 bez wyjaśnienia 15 wpisów `hold` wobec 14 kasowań — różnica z okna `pointerBefore`, nie zmienia wniosku.
+  - `[low]` `[reject]` Blind: DW-280 bez odsyłacza do DW-339 w `resolution` — odsyłacz jest w linii `Update` tego samego wpisu.
+  - `[low]` `[reject]` Verification gap: przebieg kroku i werdykt (kod wyjścia z `knownRed`) bez testu — wymaga aplikacji; sprawdza E2E (próba 2).
+  - `[low]` `[reject]` Intent: brak przebiegu na żywo dla „bez nowych porażek” — należy do etapu E2E.
+  - `[low]` `[reject]` Intent: produkt jako przyczyna oparty na wejściu syntetycznym — DW-339 zapisuje zakres niepewności; kontrola nie zmienia `src/`.
+- Intent Alignment Auditor: raport opisowy; czyta diff jako odczyt „podział werdyktu” (kontrola nazywa lukę produktu, reszta 4.7e dalej sądzi), rozbieżność powierzchni (przypadki na czystych funkcjach, krok na żywo bez testu) jest zadaniem E2E.
+
 ## Design Notes
 
 Rozstrzygnięcia wpisów rejestru (2026-11-26 (auto), Plan 11.17):
@@ -238,6 +260,16 @@ Zalecenie przeglądu niezależnego: `followup_review_recommended: true` — wyli
 Weryfikacja: patrz `## Implementation Notes` (wszystkie komendy z `## Verification` poza listą E2E zielone na UM760).
 
 Pozostałe ryzyka: (1) krok 4.7e zakłada, że `Leave` kończy serię także przy puszczeniu przycisku poza oknem (kontrola od 11.16), a 4.7d zakłada drogę `up x3, left x10, down x3, right x2` do „Gotowe”; czerwień na żywo przy zielonych testach okna to wpis produktu od DW-339, nie zmiana kontroli. (2) Próbkowanie co 100 ms wydłuża krok 7 o około 2 s na rundę.
+### Dev próba 2 (po E2E próba 1)
+
+Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`), 2026-11-26. Etap dev, bez przebiegów na żywo.
+
+Rozstrzygnięcie czterech porażek (szczegóły w `## E2E checks`, „Attempt 1: analiza”): (1) i (2) OSK 4.7e i następstwa: produkt, nowy wpis DW-339; kontrola nazywa lukę (`KNOWN RED (DW-339)`, `-StrictKnownRed`), dopełnia pole do 16 znaków, sprawdza znacznik po serii i kończy serię powrotem kursora; (3) D-pad krok 11, klawisz `AudioVolumeMute` urządzenia: środowisko, kontrola bez zmian; (4) D-pad krok 13 `back-watch`: środowisko (ekran błędu Netflixa po Back, 10 s zamiast 3 s), kontrola bez zmian.
+
+Zmiany: `tools/check-osk-netflix.ps1` (`Get-SeriesExitFindings`, `Add-SeriesExitFindings`, `Add-KnownRed`, `-StrictKnownRed`, dopełnienie, okno po puszczeniu, pętle przywrócenia, zdanie `VERDICT PASS with N KNOWN RED`; `Get-SeriesExitProblems` usunięta), `tools/check-run-entries.ps1` (`dw339-*` 13 przypadków, `dw280-series-*` 8 na `Get-SeriesExitFindings`), `deferred-work.md` (DW-339, dopiski DW-280). Przegląd `thorough` delty (4 soczewki): 9 poprawek (2 medium, 7 low), 7 odrzuconych (Review Triage Log).
+
+Weryfikacja (UM760, 2026-11-26): `check-osk-netflix.ps1 -SelfTest` i `check-netflix-dpad.ps1 -SelfTest` pod 5.1 i pwsh 7, merge checks (`check-dpad-verdict`, `check-watch-keys-prompt`, `check-dpad-title-steps`, `check-dpad-login-step`, `check-checks-module` 5.1 i pwsh, `check-run-entries` 5.1 i pwsh) i `web/` `npm run contracts` + `npm test` (53 plików, 2062 testy): zielone; wyniki: `-SelfTest` OSK 261 przypadków, D-pad 349 przypadków, pod 5.1 i pwsh 7 kod 0; wszystkie merge checks kod 0. Dowód czerwieni: próg „więcej niż 1 kasowanie po wyjściu” w `Get-SeriesExitFindings` podniesiony do 100 daje `check-osk-netflix.ps1 -SelfTest` kod 1 i `FAIL` dla `dw280-series-goes-on-after-the-exit`, `dw339-series-gap-of-attempt-1-is-the-product-gap` i `dw339-routing-a-page-click-is-a-problem-and-the-gap-is-known-red`; zmiana cofnięta. `dotnet test` nie powtórzony: `git diff 8af0c8d -- src/ web/ tools/osk-overlay-probe/` jest pusty, a pełny przebieg z próby 1 (5381 testów, 0 niepowodzeń) dotyczy tego samego `src/`. `followup_review_recommended: true`: dwa poprawione ustalenia medium w tej delcie; niezweryfikowane ryzyko to okablowanie 4.7e na żywo (dopełnienie 16 znaków, okno po puszczeniu, `Add-KnownRed` w werdykcie), które sprawdzi E2E próba 2.
+
 ## E2E checks
 
 ### Attempt 1
