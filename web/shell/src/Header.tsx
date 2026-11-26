@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatClock, greeting, initial, msToNextMinute } from './headerInfo';
+import { NO_UPDATE, updateButtonView, type UpdateSnapshot } from './updateButton';
 
 /** Logo placeholder (DESIGN.md → components.logo): zaokrąglony ekran + play w currentColor, wordmark obok. */
 export function Brand() {
@@ -31,13 +32,16 @@ function useNow(): Date {
 }
 
 /**
- * Nagłówek Home (DESIGN.md → Layout & Spacing, avatar, clock, greeting): logo, separator, avatar + powitanie, puste miejsce
- * na przycisk aktualizacji (epic-deploy-resilience) i zegar na gutterze. Dekoracja, bez fokusu.
+ * Nagłówek Home (DESIGN.md → Layout & Spacing, avatar, clock, greeting): logo, separator, avatar + powitanie, przycisk
+ * aktualizacji i zegar na gutterze.
+ * The update button (ticket 11.14) is in the slot only when `update.available`. It is a `<span>`, not a `<button>`: the focus is a state
+ * of the reducer (`focused` = the zone `update`), and the DOM focus never lands on it. The rest of the header is decoration with no focus.
  * `now` pozwala testom podać stały czas.
  */
-export function Header({ now }: { now?: Date }) {
+export function Header({ now, update = NO_UPDATE, focused = false }: { now?: Date; update?: UpdateSnapshot; focused?: boolean }) {
   const live = useNow();
   const time = now ?? live;
+  const view = updateButtonView(update);
   return (
     <header className="header">
       <Brand />
@@ -49,9 +53,19 @@ export function Header({ now }: { now?: Date }) {
         <span className="greeting">{greeting(time)}</span>
       </div>
       <div className="header__right">
-        <span className="header__update-slot" />
+        <span className="header__update-slot">
+          {view !== null && (
+            <span className={`update-button update-button--${view.phase}${focused ? ' update-button--focused' : ''}`}>
+              <span className="material-symbols" aria-hidden="true">
+                {view.icon}
+              </span>
+              <span className="update-button__label">{view.label}</span>
+            </span>
+          )}
+        </span>
         <time className="clock">{formatClock(time)}</time>
       </div>
+      {view !== null && <p className="update-status">{view.status}</p>}
     </header>
   );
 }

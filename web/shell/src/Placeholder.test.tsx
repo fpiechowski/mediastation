@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppSnapshot } from '../../contracts/generated/shell-snapshot';
 import { applyFocusRequest, initialFocusState, tabsWithBackground } from './focus';
 import { Placeholder } from './Placeholder';
+import type { UpdateSnapshot } from './updateButton';
 
 const app = (appId: string, category: AppSnapshot['category'], state: AppSnapshot['state']): AppSnapshot => ({
   appId,
@@ -176,5 +177,46 @@ describe('klawiatura nad ekranem głównym (shellOsk)', () => {
 
     expect(renderToStaticMarkup(<Placeholder apps={failed} focus={focus} shellOsk />)).not.toContain('appmenu__item--focus');
     expect(renderToStaticMarkup(<Placeholder apps={failed} focus={focus} shellOsk={false} />)).toContain('appmenu__item--focus');
+  });
+});
+
+describe('update button in the Home header', () => {
+  const apps = [app('netflix', 'video', 'notRunning'), app('plex', 'video', 'notRunning')];
+  const offer = (phase: UpdateSnapshot['phase'] = 'idle'): UpdateSnapshot => ({ available: true, version: '1.4.0', phase });
+  const tiles: typeof initialFocusState = { ...initialFocusState, focusedAppId: 'netflix', memory: { video: 'netflix' } };
+  const html = (focus: typeof initialFocusState, update: UpdateSnapshot, shellOsk = false) =>
+    renderToStaticMarkup(<Placeholder apps={apps} focus={focus} shellOsk={shellOsk} update={update} />);
+
+  it('without an offer the markup has no button and no status line', () => {
+    const markup = html(tiles, { available: false, version: null, phase: 'idle' });
+    expect(markup).not.toContain('update-button');
+    expect(markup).not.toContain('update-status');
+  });
+
+  it('an offer with the focus on a tile: the button without focus and one focused tile', () => {
+    const markup = html(tiles, offer());
+    expect(markup).toContain('update-button update-button--idle');
+    expect(markup).not.toContain('update-button--focused');
+    expect(markup.match(/tile--focused/g)).toHaveLength(1);
+    expect(markup).toContain('Nowa wersja 1.4.0');
+  });
+
+  it('zone update: the button has the focus, the tiles and tabs do not', () => {
+    const markup = html({ ...tiles, zone: 'update', focusedAppId: null }, offer());
+    expect(markup).toContain('update-button--focused');
+    expect(markup).not.toContain('tile--focused');
+    expect(markup).not.toContain('tab--focused');
+  });
+
+  it('failed: the error icon and the error line', () => {
+    const markup = html(tiles, offer('failed'));
+    expect(markup).toContain('>error<');
+    expect(markup).toContain('Nie udało się pobrać aktualizacji. Wciśnij OK, żeby spróbować jeszcze raz.');
+  });
+
+  it('shellOsk: the button without the focus look, although the zone is update', () => {
+    const markup = html({ ...tiles, zone: 'update', focusedAppId: null }, offer(), true);
+    expect(markup).toContain('update-button');
+    expect(markup).not.toContain('update-button--focused');
   });
 });

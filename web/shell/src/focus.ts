@@ -2,6 +2,7 @@
 // Fokus kluczujemy `appId`, nigdy indeksem; stan jest efemeryczny i nie wraca do hosta.
 import type { Action } from '../../contracts/generated/action';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
+import { NO_UPDATE, type UpdateSnapshot } from './updateButton';
 
 type AppTile = ShellSnapshot['apps'][number];
 type AppCategory = AppTile['category'];
@@ -20,8 +21,11 @@ export function tabsWithBackground(apps: readonly AppTile[]): ReadonlySet<AppCat
 }
 
 export interface FocusState {
-  /** Gdzie stoi fokus: w rzędzie zakładek albo na kafelkach aktywnej zakładki. */
-  zone: 'tabs' | 'tiles';
+  /**
+   * Where the focus stands: in the tab row, on the tiles of the active tab, or on the update button in the header (`update`).
+   * Only Up from `tabs` with an offer leads to `update`; an offer, a phase or a snapshot never moves the focus there by itself.
+   */
+  zone: 'tabs' | 'tiles' | 'update';
   /** Aktywna zakładka (aktywuje się, gdy dostaje fokus). */
   activeTab: AppCategory;
   /** `appId` kafelka w fokusie; tylko w strefie `tiles`, w `tabs` (i do pierwszego `focusRequest`) `null`. */
@@ -105,14 +109,16 @@ export function reconcileMenu(state: FocusState, apps: readonly AppTile[], shell
  * kafelek, pamięć) zostaje nietknięty: Shell tylko go nie rysuje, więc po zamknięciu klawiatury fokus stoi na tym samym elemencie.
  */
 export function applySnapshot(state: FocusState, snapshot: ShellSnapshot): FocusState {
-  return applyFocusRequest(reconcileMenu(state, snapshot.apps, snapshot.shellOsk), snapshot);
+  return applyFocusRequest(reconcileUpdate(reconcileMenu(state, snapshot.apps, snapshot.shellOsk), snapshot.update), snapshot);
+}
+
+/** The offer is gone (`available: false`) while the focus stood on the button: the focus goes back to the tab row (the active tab). */
+export function reconcileUpdate(state: FocusState, update: UpdateSnapshot): FocusState {
+  return state.zone === 'update' && !update.available ? { ...state, zone: 'tabs' } : state;
 }
 
 /** Intent do wysłania przez most. */
-export interface FocusIntent {
-  type: 'launchApp' | 'restartApp' | 'closeApp';
-  appId: string;
-}
+export type FocusIntent = { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string } | { type: 'installUpdate' };
 
 export interface ActionResult {
   state: FocusState;
@@ -125,9 +131,17 @@ export interface ActionResult {
  * długie OK na `background`/`failed` też otwiera AppMenu (fokus na pozycji 0).
  * Strefa `tabs`: Left/Right zmieniają aktywną zakładkę (na krańcu zostaje), Down → zapamiętany kafelek
  * zakładki (pierwszy, gdy brak pamięci; nic, gdy zakładka pusta). Pozostałe Actions są bez skutku.
+ * Update button (ticket 11.14): Up in `tabs` with an offer goes to the zone `update` (without an offer nothing happens); in `update`,
+ * Down goes to `tabs` and OK (`press`) in `idle` and `failed` gives the Intent `installUpdate`; everything else does nothing.
  */
-export function applyAction(state: FocusState, apps: readonly AppTile[], action: Action): ActionResult {
+export function applyAction(
+  state: FocusState,
+  apps: readonly AppTile[],
+  action: Action,
+  update: UpdateSnapshot = NO_UPDATE,
+): ActionResult {
   if (state.menu !== null) return applyMenuAction(state, state.menu, action);
+  if (state.zone === 'update') return applyUpdateAction(state, action, update);
   const tiles = tilesOf(apps, state.activeTab);
   switch (action.kind) {
     case 'left':
@@ -142,6 +156,7 @@ export function applyAction(state: FocusState, apps: readonly AppTile[], action:
       return next ? { state: focusTile(state, next) } : { state };
     }
     case 'up': {
+      if (state.zone === 'tabs') return update.available ? { state: { ...state, zone: 'update' } } : { state };
       if (state.zone !== 'tiles') return { state };
       return { state: { ...state, zone: 'tabs', focusedAppId: null } };
     }
@@ -165,6 +180,25 @@ export function applyAction(state: FocusState, apps: readonly AppTile[], action:
       }
       return { state };
     }
+    default:
+      return { state };
+  }
+}
+
+/**
+ * Focus on the update button: Down → `tabs` (the active tab), OK `press` in `idle` and `failed` → Intent `installUpdate`
+ * (in `downloading` and `applying` OK is ignored, `long` does nothing). Left, Right, Back, Home and the rest: no change and no Intent.
+ * An offer that went away is already `tabs` (`reconcileUpdate`), but without an offer OK sends nothing anyway.
+ */
+function applyUpdateAction(state: FocusState, action: Action, update: UpdateSnapshot): ActionResult {
+  switch (action.kind) {
+    case 'down':
+      return { state: { ...state, zone: 'tabs' } };
+    case 'ok':
+      if (action.phase === 'press' && update.available && (update.phase === 'idle' || update.phase === 'failed')) {
+        return { state, intent: { type: 'installUpdate' } };
+      }
+      return { state };
     default:
       return { state };
   }

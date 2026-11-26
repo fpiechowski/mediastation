@@ -4,6 +4,8 @@
 // Guard sprawdza też `apps[]` i `focusRequest`, bo UI kluczuje fokus po `appId`, nie po indeksach.
 import type { Action } from '../../contracts/generated/action';
 import type { CloseApp } from '../../contracts/generated/close-app';
+import type { InstallUpdate } from '../../contracts/generated/install-update';
+import type { FocusIntent } from './focus';
 import type { LaunchApp } from '../../contracts/generated/launch-app';
 import type { RestartApp } from '../../contracts/generated/restart-app';
 import type { AppType, ShellSnapshot, UpdatePhase } from '../../contracts/generated/shell-snapshot';
@@ -115,7 +117,7 @@ function isAction(value: unknown): value is Action {
   );
 }
 
-type IntentPayloads = { launchApp: LaunchApp; restartApp: RestartApp; closeApp: CloseApp };
+type IntentPayloads = { launchApp: LaunchApp; restartApp: RestartApp; closeApp: CloseApp; installUpdate: InstallUpdate };
 
 /** Wysyła Intent do hosta (UI → host); poza WebView2 tylko ostrzega. */
 export function sendIntent<TType extends keyof IntentPayloads>(type: TType, payload: IntentPayloads[TType]): void {
@@ -126,6 +128,12 @@ export function sendIntent<TType extends keyof IntentPayloads>(type: TType, payl
   }
   const envelope: Envelope<IntentPayloads[TType]> = { v: PROTOCOL_VERSION, type, payload };
   webview.postMessage(envelope);
+}
+
+/** Sends the Intent of the focus model: `installUpdate` has an empty payload, the others carry the `appId`. */
+export function sendFocusIntent(intent: FocusIntent): void {
+  if (intent.type === 'installUpdate') sendIntent('installUpdate', {});
+  else sendIntent(intent.type, { appId: intent.appId });
 }
 
 /**

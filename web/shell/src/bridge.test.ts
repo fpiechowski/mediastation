@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connectBridge, sendIntent } from './bridge';
+import { connectBridge, sendFocusIntent, sendIntent } from './bridge';
 
 type Listener = (event: { data: unknown }) => void;
 
@@ -130,5 +130,27 @@ describe('bridge', () => {
     sendIntent('launchApp', { appId: 'netflix' });
 
     expect(postMessage).toHaveBeenCalledWith({ v: 1, type: 'launchApp', payload: { appId: 'netflix' } });
+  });
+
+  it('sendIntent posts the installUpdate envelope with an empty payload', () => {
+    const { postMessage } = stubWebview();
+
+    sendIntent('installUpdate', {});
+
+    expect(postMessage).toHaveBeenCalledWith({ v: 1, type: 'installUpdate', payload: {} });
+  });
+
+  it('sendFocusIntent posts installUpdate with {} and the other Intents with their appId', () => {
+    const { postMessage } = stubWebview();
+
+    sendFocusIntent({ type: 'installUpdate' });
+    sendFocusIntent({ type: 'launchApp', appId: 'netflix' });
+    sendFocusIntent({ type: 'closeApp', appId: 'plex' });
+
+    expect(postMessage.mock.calls.map((call) => call[0])).toEqual([
+      { v: 1, type: 'installUpdate', payload: {} },
+      { v: 1, type: 'launchApp', payload: { appId: 'netflix' } },
+      { v: 1, type: 'closeApp', payload: { appId: 'plex' } },
+    ]);
   });
 });
