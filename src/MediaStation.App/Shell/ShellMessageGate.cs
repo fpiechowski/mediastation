@@ -18,7 +18,7 @@ public abstract record ShellMessage
 
 /// <summary>
 /// Walidacja wiadomości UI → host (AD-16), bez typów WebView2/WPF, żeby dała się testować. Przyjmuje wyłącznie
-/// <c>ready</c> oraz Intents <c>launchApp</c>/<c>restartApp</c>/<c>closeApp</c>, i to tylko z origin shella;
+/// <c>ready</c> oraz Intents <c>launchApp</c>/<c>restartApp</c>/<c>closeApp</c> i <c>installUpdate</c> (payload <c>{}</c>, ticket 11.13), i to tylko z origin shella;
 /// <c>snapshot</c>, <c>action</c> i nieznane typy od Shell są odrzucane.
 /// </summary>
 public sealed class ShellMessageGate
@@ -69,6 +69,7 @@ public sealed class ShellMessageGate
             "launchApp" => ParseIntent<LaunchApp>(envelope, static intent => intent.AppId),
             "restartApp" => ParseIntent<RestartApp>(envelope, static intent => intent.AppId),
             "closeApp" => ParseIntent<CloseApp>(envelope, static intent => intent.AppId),
+            "installUpdate" => ParseIntent<InstallUpdate>(envelope, static _ => "-"),
             _ => new ShellMessage.Rejected(envelope.V, envelope.Type, "nieobsługiwany typ komunikatu od Shell"),
         };
     }

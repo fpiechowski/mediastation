@@ -204,6 +204,12 @@ public sealed class ShellBridge
         {
             ["rev"] = snapshot.Rev,
             ["shellOsk"] = snapshot.ShellOsk,
+            ["update"] = new Dictionary<string, object?>
+            {
+                ["available"] = snapshot.Update.Available,
+                ["version"] = snapshot.Update.Version,
+                ["phase"] = System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(snapshot.Update.Phase.ToString()),
+            },
             ["focusRequest"] = snapshot.FocusRequest is { } focus
                 ? new Dictionary<string, object?>
                 {

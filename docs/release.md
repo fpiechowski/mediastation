@@ -77,6 +77,42 @@ Or read the file property, which holds the same text:
 
 `FileVersion` is a number of four parts, so for `0.0.0-test.1` it is `0.0.0.0`. The version of the tag is in `ProductVersion`.
 
+## The Updater
+
+The running app finds new versions itself (ticket 11.13, AD-4, AD-17). This is the first half of the update path:
+it checks, downloads, verifies and unpacks. The button on the home screen and the switch to the new version are ticket 11.14.
+
+- **Where it looks.** `settings.json` → `update.repo` (default `fpiechowski/mediastation`, only `owner/name`). The Updater asks
+  `https://api.github.com/repos/<owner>/<name>/releases/latest`. The repo is public, so it sends no token and no `Authorization`
+  header. A release is offered when it is not a draft or a prerelease, its tag is `v<semver>`, the version is higher than the running one,
+  the version is not in `rejected-versions.json` (written by the supervisor after a rollback, ticket 11.12), and the release has both
+  assets: `MediaStation-<version>-win-x64.zip` and `<zip>.sha256`. The address of each asset in the release must be under
+  `https://github.com/<owner>/<name>/releases/download/`. GitHub then redirects the download to its own storage host, and the
+  Updater follows up to 5 redirects (it never follows a redirect from `https` to `http`).
+  An unreadable `rejected-versions.json` means no offer (`updateCheckNoUpdate` with `rejectedUnreadable`, and a `rejectedVersionsUnreadable` warning).
+- **When.** At start and once every 24 hours. A network error, a 404 (no release) or a bad answer only writes a log entry
+  (`updateCheckFailed`, `updateCheckNoRelease`, `updateCheckNoUpdate` with a `reason`). A check never changes anything on disk.
+- **When it stays off.** Only an installed build checks. An exe without `install.json` (a build in `bin\`), a build against the Vite dev
+  server (Debug) and an install folder whose name is not a version never ask the network. The app logs `updateChecksDisabled` once with the
+  `reason` (`notInstalled`, `devServer`, `currentVersionInvalid`, `apiOverrideInvalid`, `repoInvalid`).
+- **Download.** After the `installUpdate` Intent the Updater asks `releases/latest` again (the version must still be the offer), downloads
+  the `.sha256` and the zip to `<data root>\staging\`, compares the sha256 of the zip with the file, unpacks to
+  `<install root>\.<version>.partial-<guid>` and moves the folder to `<install root>\<version>\`. A wrong sum is
+  `commandFailed` with `updateChecksumMismatch`: no unpacking, no version folder, no file left in `staging\`. Any other failure is
+  `updateDownloadFailed` with a `reason` in the `updateDownloadFailed` entry. The folder of the running version is never touched.
+- **Limits.** The release JSON may be 1 MiB, the `.sha256` file 4 KiB and the zip 1 GiB. A check has 30 seconds and a download 15 minutes. Only one operation
+  runs at a time: a check during a download is skipped (`updateCheckSkipped`), and a second download is refused (`updateDownloadFailed` with `reason: busy`).
+  A leftover `.<version>.partial-<guid>` or `.<version>.stale-<guid>` folder in the install root (after a crash) is removed at the start of the next download.
+- **The offer stays** until the app restarts, even when the release is withdrawn later (DW-330). A download then fails with `reason: releaseChanged` and a `cause`.
+- **The `.sha256` file** is one line: `<64 hex>  <zip name>` (the `sha256sum` format that `tools/package.ps1` writes). It protects against
+  a damaged download, not against a replaced release (DW-329).
+- **`MEDIASTATION_UPDATE_API`** is for the live check only. It must be a loopback origin with a port (`http://localhost:<port>`,
+  `http://127.0.0.1:<port>`, `http://[::1]:<port>`). The Updater then asks that server and takes assets only from the same origin. Any
+  other value turns the Updater off (`apiOverrideInvalid`), so a test never reaches GitHub by accident. `settings.json` cannot change the API.
+- **Check.** `tools/check-update.ps1` installs two versions with `-DataRoot`, serves a fake `releases/latest` from a local server and
+  runs the real `MediaStation.exe` against it (good package, wrong sum, same version, rejected version, no server). With `-GitHub` it
+  also does one real read-only request to the public API.
+
 ## Delete a test release
 
 ```powershell

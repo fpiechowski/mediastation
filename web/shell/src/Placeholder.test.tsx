@@ -62,6 +62,7 @@ describe('fokus po starcie (focusRequest default)', () => {
       apps,
       focusRequest: { target: 'default', seq: 1 },
       shellOsk: false,
+      update: { available: false, version: null, phase: 'idle' },
     });
     const html = renderToStaticMarkup(<Placeholder apps={apps} focus={focus} shellOsk={false} />);
 
@@ -78,6 +79,7 @@ describe('fokus po starcie (focusRequest default)', () => {
       apps,
       focusRequest: { target: 'default', seq: 1 },
       shellOsk: false,
+      update: { available: false, version: null, phase: 'idle' },
     });
     const html = renderToStaticMarkup(<Placeholder apps={apps} focus={focus} shellOsk={false} />);
 

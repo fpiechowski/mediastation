@@ -12,6 +12,14 @@ internal static class ShellOrigin
     /// </summary>
     internal const string IconsHost = "icons.mediastation.example";
 
+    /// <summary>True in a build that loads the shell from the Vite dev server: the Updater never runs there (AD-17, ticket 11.13).</summary>
+    internal const bool IsDevServer =
+#if SHELL_DEV_SERVER
+        true;
+#else
+        false;
+#endif
+
 #if SHELL_DEV_SERVER
     // Debug: shell z Vite dev servera (AD-13), z HMR.
     internal static Uri Uri { get; } = new("http://localhost:5173/");

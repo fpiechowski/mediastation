@@ -228,3 +228,14 @@ public interface IUpdatePort
 {
     void Apply(ApplyUpdate command);
 }
+
+/// <summary>
+/// Port of the Updater (AD-4, AD-17, ticket 11.13): <see cref="Check"/> asks the release API and answers <see cref="UpdateAvailable"/> or nothing; <see cref="Download"/> fetches, verifies and
+/// unpacks the package and answers <see cref="UpdateStaged"/> or <see cref="CommandFailed"/>. Both are called from the loop thread: they start the work elsewhere, do not block and do not throw across the port.
+/// </summary>
+public interface IUpdaterPort
+{
+    void Check(CheckForUpdate command);
+
+    void Download(DownloadUpdate command);
+}

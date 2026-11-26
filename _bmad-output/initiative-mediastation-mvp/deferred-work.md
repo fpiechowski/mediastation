@@ -3428,3 +3428,21 @@ severity: low
 reason: Supervisor wie, że wersja jest nowa, tylko z flagi `--rollback-to`, którą dostaje od poprzedniego supervisora przy starcie procesu. Akcja zadania ma samo `--supervise` (AD-17), więc restart Windows albo wylogowanie w okresie próbnym (od handoffu do pierwszej gotowości, sekundy do kilku minut) uruchamia supervisora z zadania bez `--rollback-to`. Zła wersja jest wtedy restartowana z backoffem bez końca i nie wraca do poprzedniej. Opcje: plik próby w data root (wersja, do której wracać, i licznik porażek, kasowany po pierwszej gotowości) albo flaga w akcji zadania, którą rollback zmienia razem z celem. Obie zmieniają AD-17.
 owner: architecture
 status: open
+
+### DW-329: Suma `.sha256` z tego samego release'u chroni przed uszkodzeniem paczki, nie przed podmienionym release'em.
+origin: Dev 11.13 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Update/Updater.cs` (`DownloadCoreAsync`), `tools/package.ps1`, `.github/workflows/release.yml`
+source_spec: epic-deploy-resilience, ticket 11.13 (plan, wiersz „Zła suma” macierzy I/O), AD-17
+severity: low
+reason: Updater pobiera zip i plik `.sha256` z tego samego release'u i porównuje sumę zipa z sumą z pliku. To wykrywa uszkodzony albo ucięty transfer. Nie wykrywa podmiany: kto potrafi zmienić zasoby release'u (konto właściciela repo), zmieni oba pliki. Paczka nie ma podpisu, a repo jest publiczne i bez tokena (decyzja 2026-10-18). Dopóki aplikacja chodzi tylko na sprzęcie właściciela, ryzyko jest małe. Przed rozdaniem aplikacji innym trzeba podpisać paczkę (np. podpis Authenticode exe albo osobny klucz sprawdzany przez Updater) i dopisać to do AD-17.
+owner: architecture
+status: open
+
+### DW-330: Updater nie cofa oferty, gdy `releases/latest` znów zwraca starszą wersję.
+origin: Dev 11.13 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.Update.cs` (`OnUpdateAvailable`), `src/MediaStation.App/Update/Updater.cs` (`CheckCoreAsync`)
+source_spec: epic-deploy-resilience, ticket 11.13 (AD-17: wynik sprawdzenia to Event `UpdateAvailable` albo nic)
+severity: low
+reason: Wynik sprawdzenia to `UpdateAvailable{ version }` albo nic. Gdy właściciel usunie release po tym, jak Updater go zaproponował (albo `releases/latest` wróci do starszej wersji), kolejne sprawdzenie nic nie wysyła, więc oferta w snapshocie (`update.available`) zostaje. Użytkownik, który wybierze „Zainstaluj”, dostaje `UpdateDownloadFailed` z powodem `releaseChanged` i stan `failed`, bez zmiany wersji na dysku. Skutek jest bezpieczny, ale oferta wisi do restartu. Naprawa wymaga nowego Eventu (np. `UpdateWithdrawn`) albo wyniku „brak” z Updatera, czyli zmiany AD-17 i kontraktów.
+owner: epic-deploy-resilience
+status: open

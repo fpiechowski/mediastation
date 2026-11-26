@@ -15,7 +15,8 @@ public abstract record Intent : IOrchestratorMessage;
 /// <summary>
 /// Baza komend z Orchestratora do wykonawców (AD-4). Każda komenda ma <see cref="CmdId"/>,
 /// a wykonawca odpowiada <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>.
-/// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/>, <see cref="SendPagePrepareClose"/>, <see cref="SendPageOsk"/>
+/// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/>, <see cref="SendPagePrepareClose"/>, <see cref="SendPageOsk"/>,
+/// <see cref="CheckForUpdate"/> (fire-and-forget: the answer is <see cref="UpdateAvailable"/> or nothing, AD-17)
 /// and the keyboard commands <see cref="ShowOsk"/>, <see cref="HideOsk"/> and <see cref="SendOskAction"/> (AD-9, fire-and-forget, no Event from the executor):
 /// wszystkie są fire-and-forget, a cisza hosta jest poprawną odpowiedzią (sonda bez żywej aplikacji, odświeżenie sesji bez wyniku,
 /// akcja strony z wynikiem tylko w logu, Back, pauza i przygotowanie zamknięcia z odpowiedzią strony jako osobnym <see cref="PageBackAnswered"/>, <see cref="PagePauseAnswered"/> i <see cref="PageCloseReady"/>).
@@ -39,6 +40,12 @@ public sealed record OrchestratorStarted : Event;
 /// pozostałe stany są ignorowane.
 /// </summary>
 public sealed record LaunchApp(string AppId) : Intent;
+
+/// <summary>
+/// The user asked to install the update that <c>update.available</c> offers (AD-17, ticket 11.13; the button on the home screen is ticket 11.14).
+/// In <c>idle</c> and <c>failed</c> with an offer, the Orchestrator sends <see cref="DownloadUpdate"/> and the snapshot goes to <c>downloading</c>; in any other state the Intent is ignored.
+/// </summary>
+public sealed record InstallUpdate : Intent;
 
 /// <summary>
 /// Zamknięcie aplikacji z kafelka (AD-16): działa w <c>Background</c> i <c>Failed</c>, gdzie Orchestrator
@@ -67,6 +74,18 @@ public sealed record SystemResumed(string Source) : Event;
 /// in every state; it changes neither the state nor the snapshot.
 /// </summary>
 public sealed record ApplyVersionRequested(string Path) : Event;
+
+/// <summary>
+/// The Updater found a release newer than the running version that is not on the list of rejected versions (AD-17, ticket 11.13). The only answer to
+/// <see cref="CheckForUpdate"/>: a check that finds nothing, or fails, sends no Event (the reason goes to the log only). <see cref="Version"/> is a version folder name.
+/// </summary>
+public sealed record UpdateAvailable(string Version) : Event;
+
+/// <summary>
+/// The Updater downloaded the package of <see cref="Version"/>, checked its sha256 and unpacked it to the version folder at <see cref="Path"/> (AD-17, ticket 11.13).
+/// The result of <see cref="DownloadUpdate"/>; a failure answers <see cref="CommandFailed"/> with <see cref="ErrorCode.UpdateDownloadFailed"/> or <see cref="ErrorCode.UpdateChecksumMismatch"/>.
+/// </summary>
+public sealed record UpdateStaged(string Version, string Path) : Event;
 
 /// <summary>
 /// Host podpiął okno aplikacji. Przy starcie (<c>Starting</c>) Orchestrator przechodzi w <c>Foreground</c>

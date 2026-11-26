@@ -17,6 +17,11 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnCommandFailed(CommandFailed failed)
     {
+        if (OnDownloadFailed(failed) is { } download)
+        {
+            return download;
+        }
+
         if (_pendingStarts.Remove(failed.CmdId, out var appId)
             && _appsById.TryGetValue(appId, out var app)
             && app.State is AppLifecycleState.Starting or AppLifecycleState.Foreground or AppLifecycleState.Background)

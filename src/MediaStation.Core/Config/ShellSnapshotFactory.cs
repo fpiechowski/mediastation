@@ -22,7 +22,8 @@ public static class ShellSnapshotFactory
             result.Errors,
             apps,
             null,
-            false);
+            false,
+            UpdateSnapshot.None);
     }
 
     private static AppSnapshot[] Apps(LoadedConfig? config)

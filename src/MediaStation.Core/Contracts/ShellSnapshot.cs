@@ -49,10 +49,29 @@ public sealed record FocusRequest(string Target, long Seq)
     public const string DefaultTarget = "default";
 }
 
+/// <summary>Where the update stands (AD-17, ticket 11.13): <c>idle</c>, <c>downloading</c> the package, <c>applying</c> (unpacked, the switch is going on) or <c>failed</c>.</summary>
+public enum UpdatePhase
+{
+    Idle,
+    Downloading,
+    Applying,
+    Failed,
+}
+
+/// <summary>
+/// The update as the Shell sees it (AD-16, AD-17, ticket 11.13): <see cref="Available"/> when the Updater offers <see cref="Version"/> (a version folder name, <c>null</c> without an offer),
+/// and the <see cref="Phase"/> of the install. The last field of <see cref="ShellSnapshot"/>.
+/// </summary>
+public sealed record UpdateSnapshot(bool Available, string? Version, UpdatePhase Phase)
+{
+    /// <summary>No offer, nothing going on.</summary>
+    public static UpdateSnapshot None { get; } = new(false, null, UpdatePhase.Idle);
+}
+
 /// <summary>
 /// Pełny snapshot widoku wysyłany z Core do Shell (AD-16). UI odrzuca snapshot ze starszym <see cref="Rev"/>.
 /// Kolejność pól jest kontraktem JSON i schematu. <see cref="ShellOsk"/> is <c>true</c> while the on-screen keyboard is open over the home screen
-/// (AD-8 "Klawiatura bez pola", ticket 8.25): the Shell then draws no focus, so only the keyboard has one.
+/// (AD-8 "Klawiatura bez pola", ticket 8.25): the Shell then draws no focus, so only the keyboard has one. <see cref="Update"/> is the offer and the phase of the update (ticket 11.13).
 /// </summary>
 public sealed record ShellSnapshot(
     long Rev,
@@ -60,4 +79,5 @@ public sealed record ShellSnapshot(
     IReadOnlyList<ConfigError> ConfigErrors,
     IReadOnlyList<AppSnapshot> Apps,
     FocusRequest? FocusRequest,
-    bool ShellOsk);
+    bool ShellOsk,
+    UpdateSnapshot Update);

@@ -56,7 +56,16 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
 
     /// <summary>What happened to the on-screen keyboard in this step (<c>oskOpened</c>, <c>oskClosed</c> or <c>oskIgnored</c> in the log), or <c>null</c>. Never carries text (AD-9).</summary>
     public OskTrace? Osk { get; init; }
+
+    /// <summary>A change of the update state, or an <see cref="InstallUpdate"/> that was ignored (<c>updateState</c> or <c>installUpdateIgnored</c> in the log, ticket 11.13), or <c>null</c>.</summary>
+    public UpdateTrace? Update { get; init; }
 }
+
+/// <summary>
+/// What happened to the update state in one step (AD-17, ticket 11.13): <see cref="Msg"/> is the log entry (<c>updateState</c> when the state changed, <c>installUpdateIgnored</c> when an Intent
+/// found no state to act on), <see cref="Cause"/> the message that caused it and <see cref="Detail"/> a version or an error code. For an ignored Intent <see cref="From"/> is the phase of <see cref="To"/>.
+/// </summary>
+public sealed record UpdateTrace(string Msg, UpdatePhase From, UpdateSnapshot To, string Cause, string? Detail);
 
 /// <summary>Przełączenie z zewnątrz (AD-5, AD-15): właściciel okna na wierzchu, <c>appId</c> (tylko dla <c>app</c>) i nowy <c>transitionId</c>.</summary>
 public sealed record ForegroundSwitch(ForegroundOwner Owner, string? AppId, long TransitionId);
@@ -177,6 +186,11 @@ public sealed partial class Orchestrator
     // The cleanup of the mutes left by an earlier instance (AD-5): the start of the first loop and whether the command went.
     private DateTimeOffset? _staleMuteStartedAt;
     private bool _staleMuteCleared;
+    // The update (AD-17, ticket 11.13): the offer and phase for the snapshot, the `cmdId` of the running `DownloadUpdate`, and whether this process checks at all.
+    private readonly bool _updateChecks;
+    private UpdateSnapshot _update = UpdateSnapshot.None;
+    private long _downloadCmdId;
+    private bool _updateCheckPlanned;
     private readonly Dictionary<long, long> _pendingWindow = [];
     private readonly HashSet<long> _reportCmds = [];
     private bool _reportNeeded;
@@ -186,7 +200,7 @@ public sealed partial class Orchestrator
 
     /// <param name="foreground">Uchwyt shella i PID okna dla <see cref="ForegroundChanged"/>; bez niego okno jest rozpoznane tylko po <c>hwnd</c> aplikacji, a shell i dopasowanie po PID nie działają.</param>
     /// <param name="hostedTypes">Types that have a host in this build (AD-10, "Skąd Orchestrator wie"); a launch of any other type ends in <see cref="AppLifecycleState.Unavailable"/> with no commands. <c>null</c> means every type has a host.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null)
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -194,6 +208,7 @@ public sealed partial class Orchestrator
         _time = time;
         _foreground = foreground;
         _hostedTypes = hostedTypes;
+        _updateChecks = updateChecks;
         _foregroundSettle = TimeSpan.FromMilliseconds(config.Settings.ForegroundSettleMs);
         _windowResultTimeout = TimeSpan.FromSeconds(config.Settings.WindowResultTimeout);
         _pauseConfirm = TimeSpan.FromMilliseconds(config.Settings.PauseConfirmMs);
@@ -229,6 +244,9 @@ public sealed partial class Orchestrator
             OrchestratorStarted => OnOrchestratorStarted(),
             SystemResumed => OnSystemResumed(),
             ApplyVersionRequested requested => OnApplyVersionRequested(requested),
+            UpdateAvailable available => OnUpdateAvailable(available),
+            UpdateStaged staged => OnUpdateStaged(staged),
+            InstallUpdate => OnInstallUpdate(),
             ActionMessage action => OnAction(action),
             LaunchApp launch => OnLaunchApp(launch),
             CloseApp close => OnStop(close.AppId, restart: false),
@@ -309,7 +327,8 @@ public sealed partial class Orchestrator
             Array.Empty<ConfigError>(),
             apps,
             _focus,
-            _osk is { AppId: null });
+            _osk is { AppId: null },
+            _update);
     }
 
     private long NextCmdId() => ++_cmdId;

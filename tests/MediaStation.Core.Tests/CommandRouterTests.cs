@@ -488,7 +488,7 @@ public class CommandRouterTests
         Assert.Equal(nameof(UnknownCommand), entry.Data["type"]);
     }
 
-    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null, IUpdatePort? update = null)
+    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null, IUpdatePort? update = null, IUpdaterPort? updater = null)
     {
         var hosts = new Dictionary<AppType, FakeHost>
         {
@@ -517,7 +517,8 @@ public class CommandRouterTests
             timers,
             osk ?? new FakeOskPort(),
             log,
-            update);
+            update,
+            updater);
         return (router, hosts, window, input, keyInjection, timers, log, audio);
     }
 
@@ -543,6 +544,41 @@ public class CommandRouterTests
         var entry = Assert.Single(log.Entries);
         Assert.Equal("commandWithoutPort", entry.Msg);
         Assert.Equal("ApplyUpdate", entry.Data!["type"]);
+    }
+
+    [Fact]
+    public void Check_and_download_go_to_the_updater_port()
+    {
+        var updater = new FakeUpdaterPort();
+        var (router, _, _, _, _, _, log, _) = CreateRouter(updater: updater);
+
+        router.Dispatch([new CheckForUpdate(0), new DownloadUpdate(8, "0.0.1")]);
+
+        Assert.Equal([new CheckForUpdate(0)], updater.Checked);
+        Assert.Equal([new DownloadUpdate(8, "0.0.1")], updater.Downloaded);
+        Assert.Empty(log.Entries);
+    }
+
+    [Fact]
+    public void Check_and_download_without_an_updater_port_are_warnings_not_exceptions()
+    {
+        var (router, _, _, _, _, _, log, _) = CreateRouter();
+
+        router.Dispatch([new CheckForUpdate(0), new DownloadUpdate(8, "0.0.1")]);
+
+        Assert.Equal(["CheckForUpdate", "DownloadUpdate"], log.Entries.Select(entry => (string)entry.Data!["type"]!).ToArray());
+        Assert.All(log.Entries, entry => Assert.Equal("commandWithoutPort", entry.Msg));
+    }
+
+    private sealed class FakeUpdaterPort : IUpdaterPort
+    {
+        public List<CheckForUpdate> Checked { get; } = [];
+
+        public List<DownloadUpdate> Downloaded { get; } = [];
+
+        public void Check(CheckForUpdate command) => Checked.Add(command);
+
+        public void Download(DownloadUpdate command) => Downloaded.Add(command);
     }
 
     private sealed class FakeUpdatePort : IUpdatePort

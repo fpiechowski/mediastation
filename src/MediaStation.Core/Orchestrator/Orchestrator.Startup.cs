@@ -34,6 +34,8 @@ public sealed partial class Orchestrator
             commands.Add(ScheduleStaleMuteCheck(StaleMuteCleanupPolicy.FirstCheck));
         }
 
+        AddUpdateStart(commands);
+
         return OnDefaultFocus(commands);
     }
 

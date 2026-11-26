@@ -217,7 +217,10 @@ public static class ConfigValidation
     private static readonly int[] HidReservedUsages = [0x0223, 0x0224];
 
     private static readonly Regex VirtualKey = new(@"^0x[0-9A-Fa-f]{2}\z", RegexOptions.CultureInvariant);
-    private static readonly Regex GitHubRepo = new(@"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant);
+    /// <summary>Whether <paramref name="repo"/> is a GitHub <c>owner/name</c> that is safe to put in a URL (the rule of <c>update.repo</c>, F18); the Updater checks it again before it builds an address.</summary>
+    public static bool IsGitHubRepo(string? repo) => repo is not null && GitHubRepo.IsMatch(repo);
+
+    private static readonly Regex GitHubRepo = new(@"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/(?!\.\z)(?!.*\.\.)[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant);
 
     // Core nie używa System.IO.Path (AD-3), więc lista znaków niedozwolonych w nazwie pliku Windows jest jawna.
     private static readonly char[] InvalidIconChars =

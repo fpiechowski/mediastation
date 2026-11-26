@@ -15,7 +15,7 @@ public class ShellBridgeTests
     private const string Foreign = "https://example.com/";
     private const string ReadyJson = "{\"v\":1,\"type\":\"ready\",\"payload\":null}";
 
-    private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false);
+    private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None);
 
     private static Action Act(ActionKind kind = ActionKind.Right) => new(kind, ActionPhase.Press, ActionSource.Keyboard, 100);
 
@@ -123,7 +123,7 @@ public class ShellBridgeTests
     [Fact]
     public void A_snapshot_with_config_errors_is_not_the_home_screen_and_the_next_clean_one_is()
     {
-        var withError = new ShellSnapshot(0, ShellScreen.Placeholder, [new ConfigError("apps.json", "$.apps[0]", "bad")], [], null, false);
+        var withError = new ShellSnapshot(0, ShellScreen.Placeholder, [new ConfigError("apps.json", "$.apps[0]", "bad")], [], null, false, UpdateSnapshot.None);
         var rig = new Rig(first: withError);
 
         rig.SendReady();
@@ -133,6 +133,43 @@ public class ShellBridgeTests
         rig.Bridge.Publish(Snap(1));
 
         Assert.Equal(1, rig.HomeScreenCalls);
+    }
+
+    [Fact]
+    public void The_snapshot_entry_carries_the_update_state_for_the_live_checks()
+    {
+        var rig = new Rig(first: Snap(1) with { Update = new UpdateSnapshot(true, "0.0.1", UpdatePhase.Downloading) });
+
+        rig.SendReady();
+
+        var entry = Assert.Single(rig.Entries("snapshotPublished"));
+        var update = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(entry.Data!["update"]);
+        Assert.Equal(true, update["available"]);
+        Assert.Equal("0.0.1", update["version"]);
+        Assert.Equal("downloading", update["phase"]);
+    }
+
+    [Fact]
+    public void The_snapshot_entry_names_no_update_when_there_is_none()
+    {
+        var rig = new Rig();
+
+        rig.SendReady();
+
+        var update = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(Assert.Single(rig.Entries("snapshotPublished")).Data!["update"]);
+        Assert.Equal(false, update["available"]);
+        Assert.Null(update["version"]);
+        Assert.Equal("idle", update["phase"]);
+    }
+
+    [Fact]
+    public void An_install_update_intent_from_the_shell_goes_to_the_orchestrator()
+    {
+        var rig = new Rig();
+
+        rig.Bridge.OnWebMessage(() => "{\"v\":1,\"type\":\"installUpdate\",\"payload\":{}}", ShellUri);
+
+        Assert.IsType<InstallUpdate>(Assert.Single(rig.Intents));
     }
 
     [Fact]

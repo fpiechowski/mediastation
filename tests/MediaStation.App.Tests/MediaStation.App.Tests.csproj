@@ -82,6 +82,11 @@
     <Compile Include="..\..\src\MediaStation.App\Supervise\ApplyUpdateExecutor.cs" Link="App\ApplyUpdateExecutor.cs" />
     <Compile Include="..\..\src\MediaStation.App\Supervise\ApplyVersionRequestWatcher.cs" Link="App\ApplyVersionRequestWatcher.cs" />
     <Compile Include="..\..\src\MediaStation.App\Supervise\ApplyVersionMode.cs" Link="App\ApplyVersionMode.cs" />
+    <!-- Ticket 11.13: the Updater, its HTTP port and the start decision, tested on a fake transport and a temporary install root. -->
+    <Compile Include="..\..\src\MediaStation.App\Update\IUpdateTransport.cs" Link="App\IUpdateTransport.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Update\HttpUpdateTransport.cs" Link="App\HttpUpdateTransport.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Update\Updater.cs" Link="App\Updater.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Update\UpdaterSetup.cs" Link="App\UpdaterSetup.cs" />
     <!-- Ticket 11.2: the instance mutex (R4/N3), the shell start failure without a dialog under a supervisor (R7/N8) and the install.json reader (AD-17). -->
     <Compile Include="..\..\src\MediaStation.App\SingleInstance.cs" Link="App\SingleInstance.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellStartFailure.cs" Link="App\ShellStartFailure.cs" />
