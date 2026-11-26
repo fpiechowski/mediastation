@@ -3,7 +3,7 @@ title: 'Wersjonowana instalacja: handoff supervisora przepina zadanie na nowy ka
 type: 'feature'
 ticket: 11
 created: '2026-11-26'
-status: 'built'
+status: done
 baseline_revision: 'f0b4f0899c10a55bb178c0b17e32b1da8bc34435'
 route: 'full'
 route_source: 'pinned'
@@ -272,6 +272,8 @@ Poprzedni stan planu: ready-for-dev (etap plan, `bmad-build-auto`, route `full`,
 
 ## E2E checks
 
+### Attempt 1
+
 Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: `badd579889bb9f3d08d9e55748d1f43c77f40aed`. Czas: 2026-11-26, 04:40–04:46 (czas lokalny; wpisy kontroli w UTC 03:40–03:45).
 
 Stan przed biegiem: brak procesu MediaStation, brak zadań `MediaStation*`, brak `%LOCALAPPDATA%\Programs\MediaStation`, 7 plików `config\` z hashami SHA256 zapisanymi. Stan po obu biegach: bez zmian (te same hashe, brak zadania, brak procesu, brak `Programs\MediaStation`).
@@ -294,3 +296,23 @@ Jedyny problem biegu: `the new supervisor is a child of the old one` (`steps.jso
 Gałęzie, które nie zaszły na żywo (tylko testy, jak w planie): `--apply-version` z exe bez `install.json`, brak odbiorcy żądania, `applyVersionRequestInvalid`, brakujący lub zły plik handoffu, brak `taskName`, `taskRepointFailed`, `startFailed` z cofnięciem przepięcia, `readySignalFailed`, `ApplyUpdate` z `UpdateStaged` (14). Do zbiorczego odbioru na UM760: handoff na prawdziwej instalacji `%LOCALAPPDATA%\Programs\MediaStation`, adopcja zalogowanego Netflixa użytkownika i prawdziwego Moonlighta po handoffie, start N+1 po restarcie Windows.
 
 E2E verdict: fail
+
+### Attempt 2
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: `af27aa7ff37e312cede2f57bbd763ace03b9c761` (po dev #2: reguła `Get-NewSupervisorProblems` zamiast reguły rodzica). Czas: 2026-11-26, 04:51–04:56 (czas lokalny; wpisy kontroli w UTC 03:51–03:56).
+
+Stan przed biegiem: brak procesu MediaStation, brak zadań `MediaStation*`, brak `%LOCALAPPDATA%\Programs\MediaStation`, 7 plików `config\` z hashami SHA256 zapisanymi, `profiles` + `staging` użytkownika: 16422 elementów. Stan po obu biegach: bez zmian (te same hashe, 0 różnic; brak zadania i procesu; brak `Programs\MediaStation`; 16422 elementów).
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Kroki 1–15 kontroli, w tym bieg H (13) i H2 (14, Netflix) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -Netflix` (exit 0) | pass | `VERDICT PASS`; `supervise-evidence-20261126035141\steps.jsonl`: kroki 1–15 `pass` (Moonlight i restart Windows: `notApplicable`, zbiorczy odbiór); 13 `pass`, 14 `pass` |
+| Krok 13 (H): handoff na żywo | to samo | pass | stary supervisor 9804 z dzieckiem 17268; `--apply-version` z brakującym folderem: exit 16; z folderem N+1: exit 0; stary supervisor zakończony; nowy supervisor 18528 z dzieckiem 15468; `samples-H.jsonl` do końca: `PAlive: true`, `Children: 1`, `OldAlive: false`, `NewSupervisors: 1` |
+| Krok 14 (H2): Netflix po handoffie (kopia profilu, własny kafelek) | to samo | pass | `run H2: --apply-version ... exited 0`, `14 ... pass` |
+| Regresja startu pod supervisorem z gotowością | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1` (exit 0) | pass | `VERDICT PASS`, kroki 1–7 `pass`; `install-evidence-20261126035525` |
+| Stan maszyny po biegach | porównanie z zapisem sprzed | pass | brak zadań `MediaStation*`, brak procesu, hashe `config\` bez zmian, brak `Programs\MediaStation`, `profiles`/`staging` użytkownika bez przyrostu |
+
+Poprawka dev #2 potwierdzona na żywo: reguła rodzica nie występuje, krok 13 `pass` z `problems: []`. Ryzyka planu 1–3 (COM `Schedule.Service` przez `dynamic`, przeżycie nowego supervisora po końcu instancji zadania, kolejność wpisów stop/start) nie dały problemu; wpis `deferred` o jobie zadania rozstrzygnięty (nowy supervisor przeżył bez `CREATE_BREAKAWAY_FROM_JOB`).
+
+Gałęzie, które nie zaszły na żywo (tylko testy, jak w planie): `--apply-version` z exe bez `install.json`, brak odbiorcy żądania, `applyVersionRequestInvalid`, brakujący lub zły plik handoffu, brak `taskName`, `taskRepointFailed`, `startFailed` z cofnięciem przepięcia, `readySignalFailed`, `ApplyUpdate` z `UpdateStaged` (14). Do zbiorczego odbioru na UM760: handoff na prawdziwej instalacji `%LOCALAPPDATA%\Programs\MediaStation` z zadaniem `MediaStation`, adopcja zalogowanego Netflixa użytkownika i prawdziwego Moonlighta po handoffie, start N+1 po restarcie Windows.
+
+E2E verdict: pass
