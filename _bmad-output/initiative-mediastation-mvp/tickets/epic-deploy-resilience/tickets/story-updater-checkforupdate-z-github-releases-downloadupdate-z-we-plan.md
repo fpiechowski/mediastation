@@ -356,3 +356,21 @@ Co pokazał przebieg A przed przerwaniem (z `run-A.jsonl`): exe z katalogu wersj
 - `-SelfTest` tego nie wykrył, bo nie uruchamia aplikacji.
 
 E2E verdict: fail
+
+### Attempt 2
+
+- Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-26, 07:38-07:41 (czas lokalny).
+- HEAD: `d613c1124612ed635591be6826e821167962cc52`. Stan wyjściowy: drzewo czyste, brak procesów `MediaStation.exe`, brak `%LOCALAPPDATA%\Programs\MediaStation`.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Przebiegi na żywo A, B, C, R, D, kroki 1-3, S, Z (Windows PowerShell 5.1) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-update.ps1` | **pass** (exit 0) | `VERDICT PASS`; A (dobra paczka: `updateAvailable`, fazy `idle`, `downloading`, `applying`, `<N+1>\MediaStation.exe` z `ProductVersion` N+1), B (zła suma: `updateChecksumMismatch`, `commandFailed`, `failed`, brak `<N+1>\` i `.partial-*`), C (ten sam), R (odrzucona), D (sieć), S (żądania serwera: `User-Agent`, brak `Authorization`), Z (izolacja) wszystkie pass. Dowody: `%LOCALAPPDATA%\MediaStation\logs\update-evidence-20261126063813` |
+| To samo w pwsh 7 plus przebieg G | `pwsh -NoProfile -File tools/check-update.ps1 -GitHub` | **pass** (exit 0) | `VERDICT PASS`, wszystkie przebiegi jak wyżej plus G (publiczne API). `REMARK` G: `updateCheckNoRelease`. Dowody: `...\update-evidence-20261126063941` |
+| Odczyt best-effort GitHub | `Invoke-WebRequest ... https://api.github.com/repos/fpiechowski/mediastation/releases/latest -SkipHttpErrorCheck` (pwsh 7) | **pass** | HTTP 404 `{"message":"Not Found"...}`: repo nie ma release'u (wynik poprawny wg planu) |
+| Izolacja (AC 3) | krok Z obu przebiegów, plus kontrola po przebiegu | **pass** | `Z cleanup: pass`; `Programs\MediaStation` nie istnieje; brak procesów `MediaStation.exe`; `config/` użytkownika bez zmian i brak wpisu `start` z pidami kontroli (asercje kontroli); serwer nie dostał `Authorization` (krok S) |
+| Gałąź bez `install.json` | nie dotyczy na żywo | not-applicable | powód w Design Notes (exe poszedłby na dane użytkownika, AD-17); pokrywają ją testy `UpdateGate` i wpięcia |
+| Prawdziwy release `v<semver>` z paczką, pobranie z GitHub przez redirect | nie dotyczy | not-applicable | repo nie ma release'u (404); decyzja użytkownika, idzie do zbiorczego odbioru UM760 |
+
+Gałęzie, które wystąpiły na żywo: `updateAvailable`, `downloading`, `applying`, `failed`, `updateChecksumMismatch`, `updateCheckNoUpdate` (`notNewer`, `rejected`), `updateCheckFailed` (brak sieci), `updateCheckNoRelease` (G, publiczne API). Gałęzie, które nie wystąpiły na żywo: bramka `notInstalled`, `devServer`, `currentVersionInvalid`, `apiOverrideInvalid`; `releaseChanged`, `badPackage`, `checksumFileInvalid`, `versionDirBusy` (tylko testy jednostkowe `UpdaterTests`, `UpdateLogicTests`, `UpdaterSetupTests`).
+
+E2E verdict: pass
