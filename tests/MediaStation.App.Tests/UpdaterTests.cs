@@ -55,7 +55,7 @@ public sealed class UpdaterTests : IDisposable
         }
     }
 
-    private Updater Create(TimeSpan? checkTimeout = null, TimeSpan? downloadTimeout = null)
+    private Updater Create(TimeSpan? checkTimeout = null, TimeSpan? downloadTimeout = null, Action<IOrchestratorMessage>? onPost = null)
     {
         var updater = new Updater(
             _endpoint,
@@ -64,7 +64,11 @@ public sealed class UpdaterTests : IDisposable
             Staging,
             () => _rejectedFails is null ? _rejectedText : throw _rejectedFails,
             _transport,
-            _posted.Enqueue,
+            message =>
+            {
+                onPost?.Invoke(message);
+                _posted.Enqueue(message);
+            },
             _log,
             checkTimeout,
             downloadTimeout);
@@ -149,6 +153,13 @@ public sealed class UpdaterTests : IDisposable
         }
 
         throw new TimeoutException($"No log entry {msg}. Log: {string.Join(", ", _log.Messages())}");
+    }
+
+    /// <summary>The hidden folders in the install root and the files in staging: what a download must not leave behind.</summary>
+    private string[] Leftovers()
+    {
+        var staged = Directory.Exists(Staging) ? Directory.GetFiles(Staging) : [];
+        return [.. Directory.GetDirectories(InstallRoot, ".*"), .. staged];
     }
 
     private void AssertNothingLeft(string version = Next)
@@ -492,6 +503,33 @@ public sealed class UpdaterTests : IDisposable
         Assert.Equal(new CommandFailed(7, ErrorCode.UpdateDownloadFailed), await PostedAsync<CommandFailed>());
         Assert.Equal("badPackage", (await LoggedAsync("updateDownloadFailed")).Data!["reason"]);
         AssertNothingLeft();
+    }
+
+    [Fact]
+    public async Task A_failed_download_posts_its_result_only_after_the_cleanup()
+    {
+        // The result is read by another thread the moment it is posted: nothing may be left on disk by then (a flaky read of the folders after the post was the defect).
+        Serve(zip: ZipBytes(Next, withExe: false));
+        string[]? leftAtPost = null;
+
+        Create(onPost: _ => leftAtPost = Leftovers()).Download(new DownloadUpdate(7, Next));
+
+        Assert.Equal(new CommandFailed(7, ErrorCode.UpdateDownloadFailed), await PostedAsync<CommandFailed>());
+        Assert.NotNull(leftAtPost);
+        Assert.Empty(leftAtPost);
+    }
+
+    [Fact]
+    public async Task A_staged_download_posts_its_result_only_after_the_cleanup()
+    {
+        Serve();
+        string[]? leftAtPost = null;
+
+        Create(onPost: _ => leftAtPost = Leftovers()).Download(new DownloadUpdate(7, Next));
+
+        await PostedAsync<UpdateStaged>();
+        Assert.NotNull(leftAtPost);
+        Assert.Empty(leftAtPost);
     }
 
     [Fact]

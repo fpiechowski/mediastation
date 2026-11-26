@@ -294,6 +294,8 @@ public sealed class Updater : IUpdaterPort, IDisposable
             return;
         }
 
+        // Nothing to clean up before this point, so the answers above go out at once.
+        var outcome = new Outcome();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_disposed.Token);
         timeout.CancelAfter(_downloadTimeout);
         var token = timeout.Token;
@@ -315,7 +317,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
                     return;
                 }
 
-                Fail(command, ErrorCode.UpdateDownloadFailed, failure.Reason == "noRelease" ? "releaseChanged" : failure.Reason, status: failure.Status);
+                Fail(command, ErrorCode.UpdateDownloadFailed, failure.Reason == "noRelease" ? "releaseChanged" : failure.Reason, status: failure.Status, outcome: outcome);
                 return;
             }
 
@@ -324,7 +326,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
             {
                 // `cause` says why the chosen version is no longer the offer (a draft, a rejected version, an unreadable list...), so the log can tell them apart.
                 var cause = decision is RequestParse<UpdateOffer>.Invalid invalid ? invalid.Reason : "otherVersion";
-                Fail(command, ErrorCode.UpdateDownloadFailed, "releaseChanged", cause: cause);
+                Fail(command, ErrorCode.UpdateDownloadFailed, "releaseChanged", cause: cause, outcome: outcome);
                 return;
             }
 
@@ -334,7 +336,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
             DeleteQuietly(shaPath);
 
             // The sum first: a bad file stops before the large download.
-            if (await DownloadAsync(command, new Uri(offer.ShaUrl), shaPath, ChecksumFileLimit, token).ConfigureAwait(false) is false)
+            if (await DownloadAsync(command, new Uri(offer.ShaUrl), shaPath, ChecksumFileLimit, outcome, token).ConfigureAwait(false) is false)
             {
                 return;
             }
@@ -342,11 +344,11 @@ public sealed class Updater : IUpdaterPort, IDisposable
             var expected = Sha256File.Parse(await File.ReadAllTextAsync(shaPath, token).ConfigureAwait(false), offer.ZipName);
             if (expected is not RequestParse<string>.Parsed { Value: var expectedSum })
             {
-                Fail(command, ErrorCode.UpdateDownloadFailed, Sha256File.ChecksumFileInvalid);
+                Fail(command, ErrorCode.UpdateDownloadFailed, Sha256File.ChecksumFileInvalid, outcome: outcome);
                 return;
             }
 
-            if (await DownloadAsync(command, new Uri(offer.ZipUrl), zipPath, PackageLimit, token).ConfigureAwait(false) is false)
+            if (await DownloadAsync(command, new Uri(offer.ZipUrl), zipPath, PackageLimit, outcome, token).ConfigureAwait(false) is false)
             {
                 return;
             }
@@ -360,7 +362,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
                     ["expected"] = expectedSum,
                     ["actual"] = actual,
                 });
-                _post(new CommandFailed(command.CmdId, ErrorCode.UpdateChecksumMismatch));
+                Report(new CommandFailed(command.CmdId, ErrorCode.UpdateChecksumMismatch), outcome);
                 return;
             }
 
@@ -368,29 +370,29 @@ public sealed class Updater : IUpdaterPort, IDisposable
             ZipFile.ExtractToDirectory(zipPath, extracting);
             if (!File.Exists(Path.Combine(extracting, VersionFolder.ExeName)))
             {
-                Fail(command, ErrorCode.UpdateDownloadFailed, "badPackage");
+                Fail(command, ErrorCode.UpdateDownloadFailed, "badPackage", outcome: outcome);
                 return;
             }
 
             var target = Path.Combine(_installRoot, command.Version);
-            if (!Place(command, extracting, target))
+            if (!Place(command, extracting, target, outcome))
             {
                 return;
             }
 
             extracting = null;
             Info("updateStaged", new Dictionary<string, object?> { ["version"] = command.Version, ["path"] = target });
-            _post(new UpdateStaged(command.Version, target));
+            Report(new UpdateStaged(command.Version, target), outcome);
         }
         catch (OperationCanceledException) when (!_disposed.IsCancellationRequested)
         {
-            Fail(command, ErrorCode.UpdateDownloadFailed, "timeout");
+            Fail(command, ErrorCode.UpdateDownloadFailed, "timeout", outcome: outcome);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException)
         {
             // A zip with an entry name that Windows refuses (a colon, a reserved name) is a bad package, not a disk problem.
             var badPackage = ex is InvalidDataException or NotSupportedException or ArgumentException;
-            Fail(command, ErrorCode.UpdateDownloadFailed, badPackage ? "badPackage" : "fileError", ex);
+            Fail(command, ErrorCode.UpdateDownloadFailed, badPackage ? "badPackage" : "fileError", ex, outcome: outcome);
         }
         finally
         {
@@ -407,11 +409,16 @@ public sealed class Updater : IUpdaterPort, IDisposable
             // Success or failure, the zip and the sum are of no use now: a retry downloads them again.
             DeleteQuietly(zipPath);
             DeleteQuietly(shaPath);
+
+            if (outcome.Message is { } message)
+            {
+                _post(message);
+            }
         }
     }
 
     /// <summary>One file to <paramref name="path"/> through a <c>.partial</c> name; <c>false</c> after it answered <see cref="CommandFailed"/>.</summary>
-    private async Task<bool> DownloadAsync(DownloadUpdate command, Uri uri, string path, long limit, CancellationToken token)
+    private async Task<bool> DownloadAsync(DownloadUpdate command, Uri uri, string path, long limit, Outcome outcome, CancellationToken token)
     {
         var partial = path + ".partial";
         int status;
@@ -421,13 +428,13 @@ public sealed class Updater : IUpdaterPort, IDisposable
         }
         catch (UpdateTransportException ex)
         {
-            Fail(command, ErrorCode.UpdateDownloadFailed, ex.Reason);
+            Fail(command, ErrorCode.UpdateDownloadFailed, ex.Reason, outcome: outcome);
             return false;
         }
 
         if (status is < 200 or > 299)
         {
-            Fail(command, ErrorCode.UpdateDownloadFailed, "httpStatus", status: status);
+            Fail(command, ErrorCode.UpdateDownloadFailed, "httpStatus", status: status, outcome: outcome);
             return false;
         }
 
@@ -439,7 +446,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
     /// Puts the unpacked folder at <paramref name="target"/>. An existing folder of that version (an earlier download that was not applied) is moved aside first and deleted after the move,
     /// so the target is never half old and half new. A failed move answers <c>versionDirBusy</c> and brings the old folder back when it can.
     /// </summary>
-    private bool Place(DownloadUpdate command, string unpacked, string target)
+    private bool Place(DownloadUpdate command, string unpacked, string target, Outcome outcome)
     {
         string? stale = null;
         try
@@ -466,7 +473,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
                 }
             }
 
-            Fail(command, ErrorCode.UpdateDownloadFailed, "versionDirBusy", ex);
+            Fail(command, ErrorCode.UpdateDownloadFailed, "versionDirBusy", ex, outcome: outcome);
             return false;
         }
 
@@ -515,7 +522,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
     }
 
-    private void Fail(DownloadUpdate command, ErrorCode code, string reason, Exception? error = null, int? status = null, string? cause = null)
+    private void Fail(DownloadUpdate command, ErrorCode code, string reason, Exception? error = null, int? status = null, string? cause = null, Outcome? outcome = null)
     {
         var data = new Dictionary<string, object?> { ["cmdId"] = command.CmdId, ["version"] = command.Version, ["reason"] = reason };
         if (status is { } value)
@@ -529,7 +536,29 @@ public sealed class Updater : IUpdaterPort, IDisposable
         }
 
         _log.Warn(Src, "updateDownloadFailed", data, error);
-        _post(new CommandFailed(command.CmdId, code));
+        Report(new CommandFailed(command.CmdId, code), outcome);
+    }
+
+    /// <summary>
+    /// A download answers only after its files are cleaned up: whoever reads the result (the Orchestrator, a test) then finds no staging file and no unpack folder.
+    /// With an <paramref name="outcome"/> the answer waits for the <c>finally</c> of the download, which posts it after the cleanup; without one it goes out at once.
+    /// </summary>
+    private void Report(IOrchestratorMessage message, Outcome? outcome)
+    {
+        if (outcome is null)
+        {
+            _post(message);
+        }
+        else
+        {
+            outcome.Message = message;
+        }
+    }
+
+    /// <summary>The one answer of a download, held until its cleanup is done.</summary>
+    private sealed class Outcome
+    {
+        public IOrchestratorMessage? Message { get; set; }
     }
 
     private void Info(string msg, IReadOnlyDictionary<string, object?>? data) => _log.Info(Src, msg, data);
