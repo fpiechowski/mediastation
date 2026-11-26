@@ -32,4 +32,10 @@ public sealed class DataPaths(string root)
     /// clears what is left. Not under <c>config\</c>: the user does not edit it.
     /// </summary>
     public string AudioMuteJournal { get; } = Path.Combine(root, "audio-muted.json");
+
+    /// <summary>
+    /// The versions the supervisor rolled back from (AD-17, ticket 11.12): the Updater does not propose them again. In the data root, so it is outside the version folders
+    /// (the cleanup deletes those) and outside <c>config\</c>, <c>data\</c>, <c>profiles\</c> and <c>logs\</c>.
+    /// </summary>
+    public string RejectedVersions { get; } = Path.Combine(root, MediaStation.Core.Supervise.RejectedVersions.FileName);
 }

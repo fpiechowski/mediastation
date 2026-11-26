@@ -24,4 +24,13 @@ public class DataPathsTests
 
         Assert.Equal(@"C:\r\audio-muted.json", paths.AudioMuteJournal);
     }
+
+    /// <summary>The list of rejected versions (AD-17, ticket 11.12) sits in the data root itself: outside the version folders (the cleanup deletes those) and outside <c>config\</c>, <c>data\</c>, <c>profiles\</c> and <c>logs\</c>. The Updater reads it by this name.</summary>
+    [Fact]
+    public void The_list_of_rejected_versions_is_rejected_versions_json_in_the_data_root()
+    {
+        var paths = new DataPaths(@"C:\r");
+
+        Assert.Equal(@"C:\r\rejected-versions.json", paths.RejectedVersions);
+    }
 }

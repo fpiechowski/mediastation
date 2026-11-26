@@ -50,6 +50,63 @@ public class DebugCrashTests
         Assert.Null(DebugCrash.Parse(value));
     }
 
+    [Theory]
+    [InlineData("dispatcher:0.05@1.0.2", DebugCrashMode.Dispatcher, 50, "1.0.2")]
+    [InlineData("thread:5@0.0.2-check.20261126120000", DebugCrashMode.Thread, 5000, "0.0.2-check.20261126120000")]
+    [InlineData("dispatcher:2@ 1.0.2 ", DebugCrashMode.Dispatcher, 2000, "1.0.2")]
+    public void A_version_suffix_names_the_only_version_folder_that_crashes(string value, DebugCrashMode mode, int milliseconds, string version)
+    {
+        var request = DebugCrash.Parse(value);
+
+        Assert.NotNull(request);
+        Assert.Equal((mode, TimeSpan.FromMilliseconds(milliseconds), version), (request.Mode, request.Delay, request.Version));
+    }
+
+    [Theory]
+    [InlineData("dispatcher:5@")]
+    [InlineData("dispatcher:5@zła")]
+    [InlineData("dispatcher:5@1.0")]
+    [InlineData("dispatcher:5@..")]
+    [InlineData("dispatcher:5@1.0.2@1.0.3")]
+    [InlineData("dispatcher@1.0.2:5")]
+    [InlineData("@1.0.2")]
+    [InlineData("dispatcher:abc@1.0.2")]
+    [InlineData("dispatcher:0@1.0.2")]
+    public void A_wrong_suffix_or_a_wrong_rest_of_a_value_with_a_suffix_is_ignored(string value)
+    {
+        Assert.Null(DebugCrash.Parse(value));
+    }
+
+    [Fact]
+    public void A_value_without_a_suffix_has_no_version_and_applies_to_every_exe()
+    {
+        var request = DebugCrash.Parse("dispatcher:5")!;
+
+        Assert.Null(request.Version);
+        Assert.True(DebugCrash.AppliesTo(request, null));
+        Assert.True(DebugCrash.AppliesTo(request, "1.0.1"));
+    }
+
+    [Theory]
+    [InlineData("1.0.2", true)]
+    [InlineData("1.0.1", false)]
+    [InlineData("1.0.20", false)]
+    [InlineData(null, false)]
+    public void A_value_with_a_suffix_applies_only_to_the_installed_exe_with_that_version_folder(string? currentVersion, bool applies)
+    {
+        var request = DebugCrash.Parse("dispatcher:0.05@1.0.2")!;
+
+        Assert.Equal(applies, DebugCrash.AppliesTo(request, currentVersion));
+    }
+
+    [Fact]
+    public void The_suffix_compares_the_version_folder_without_regard_to_case()
+    {
+        var request = DebugCrash.Parse("thread:1@1.0.2-RC.1")!;
+
+        Assert.True(DebugCrash.AppliesTo(request, "1.0.2-rc.1"));
+    }
+
     [Fact]
     public void The_comma_is_not_a_decimal_separator_whatever_the_culture()
     {

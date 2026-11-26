@@ -6,7 +6,7 @@ using MediaStation.Core.Supervise;
 
 namespace MediaStation.Core.Tests;
 
-public class SupervisorRunTests
+public partial class SupervisorRunTests
 {
     private const string Exe = @"C:\install\1.2.3\MediaStation.exe";
     private const string Folder = @"C:\install\1.2.3";
@@ -126,7 +126,7 @@ public class SupervisorRunTests
         gate.SetResult(0);
 
         Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
-        Assert.Equal(["superviseChildStarted", "superviseChildReady", "superviseChildExited"], log.Messages());
+        Assert.Equal(["superviseChildStarted", "superviseChildReady", "superviseCleanup", "superviseChildExited"], log.Messages());
         Assert.Equal(LogLevel.Info, log.Entries[1].Level);
         Assert.Equal(100, log.Entries[1].Data!["pid"]);
     }
@@ -179,7 +179,7 @@ public class SupervisorRunTests
             ],
             handoff.Calls);
         Assert.Equal(
-            ["superviseChildStarted", "superviseChildReady", "superviseHandoffRequested", "superviseTaskRepointed", "superviseHandoff"],
+            ["superviseChildStarted", "superviseChildReady", "superviseCleanup", "superviseHandoffRequested", "superviseTaskRepointed", "superviseHandoff"],
             log.Messages());
         Assert.DoesNotContain("supervisorChildExited", log.Messages());
         Assert.DoesNotContain("superviseChildExited", log.Messages());
@@ -418,12 +418,15 @@ public class SupervisorRunTests
         CancellationToken cancellationToken,
         FakeHandoff? handoff = null,
         InstallContext? install = null,
-        bool withoutInstall = false) =>
+        bool withoutInstall = false,
+        string? rollbackTo = null,
+        FakeRejected? rejected = null,
+        FakeFolders? folders = null) =>
         SupervisorRun.RunAsync(
-            new SupervisorPorts(launcher, launcher.Readiness, handoff ?? new FakeHandoff()),
+            new SupervisorPorts(launcher, launcher.Readiness, handoff ?? new FakeHandoff(), rejected ?? new FakeRejected(), folders ?? new FakeFolders()),
             log,
             time,
-            new SupervisorContext(Exe, Folder, 5000, withoutInstall ? null : install ?? DefaultInstall),
+            new SupervisorContext(Exe, Folder, 5000, withoutInstall ? null : install ?? DefaultInstall, rollbackTo),
             cancellationToken);
 
     private static async Task AdvanceThroughFailure(CountingTimeProvider time, RecordingLog log, FakeLauncher launcher, int failures, int expectedStarts)
@@ -445,12 +448,24 @@ public class SupervisorRunTests
     private sealed class CountingTimeProvider : FakeTimeProvider
     {
         private int _timersCreated;
+        private int _readinessTimersCreated;
 
+        /// <summary>The backoff waits; the limit of readiness of a probation child is counted apart, so the settle of a backoff does not mistake it for one.</summary>
         public int TimersCreated => Volatile.Read(ref _timersCreated);
+
+        public int ReadinessTimersCreated => Volatile.Read(ref _readinessTimersCreated);
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            Interlocked.Increment(ref _timersCreated);
+            if (dueTime == RollbackPolicy.ReadinessTimeout)
+            {
+                Interlocked.Increment(ref _readinessTimersCreated);
+            }
+            else
+            {
+                Interlocked.Increment(ref _timersCreated);
+            }
+
             return base.CreateTimer(callback, state, dueTime, period);
         }
     }
@@ -523,7 +538,7 @@ public class SupervisorRunTests
                     WaitStep wait => wait.Gate.Task,
                     _ => throw new InvalidOperationException(),
                 };
-                var child = new FakeChild(FirstPid + Children.Count, task);
+                var child = new FakeChild(FirstPid + Children.Count, task, step is WaitStep killable ? () => killable.Gate.TrySetResult(-1) : null);
                 Children.Add(child);
                 if (step is ExitStep { Ready: true } or WaitStep { Ready: true })
                 {
@@ -536,11 +551,26 @@ public class SupervisorRunTests
         }
     }
 
-    private sealed class FakeChild(int id, Task<int> exit) : IChildProcess
+    private sealed class FakeChild(int id, Task<int> exit, System.Action? onKill = null) : IChildProcess
     {
         public int Id { get; } = id;
 
         public bool Disposed { get; private set; }
+
+        public bool Killed { get; private set; }
+
+        public Exception? KillError { get; set; }
+
+        public void Kill()
+        {
+            Killed = true;
+            if (KillError is { } error)
+            {
+                throw error;
+            }
+
+            onKill?.Invoke();
+        }
 
         public Task<int> WaitForExitAsync(CancellationToken cancellationToken) => exit;
 
@@ -549,6 +579,15 @@ public class SupervisorRunTests
 
     private sealed class FakeReadiness : IReadinessEvent
     {
+        /// <summary>Sets the event without completing a wait that is already running: the readiness that comes in between two checks of the supervisor.</summary>
+        public void SetSilently()
+        {
+            lock (_gate)
+            {
+                _set = true;
+            }
+        }
+
         private readonly object _gate = new();
         private TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool _set;
@@ -591,6 +630,68 @@ public class SupervisorRunTests
             }
 
             return signal.WaitAsync(cancellationToken);
+        }
+    }
+
+    private sealed class FakeRejected : IRejectedVersionsFile
+    {
+        public string? Text { get; set; }
+
+        public Exception? ReadError { get; set; }
+
+        public Exception? WriteError { get; set; }
+
+        public List<string> Written { get; } = [];
+
+        public string? Read() => ReadError is { } error ? throw error : Text;
+
+        public void Write(string text)
+        {
+            if (WriteError is { } error)
+            {
+                throw error;
+            }
+
+            Written.Add(text);
+            Text = text;
+        }
+    }
+
+    private sealed class FakeFolders : IVersionFolders
+    {
+        public List<string> Names { get; set; } = [];
+
+        public BusyVersions BusyResult { get; set; } = new([], false);
+
+        public Exception? ListError { get; set; }
+
+        public Func<string, Exception?> DeleteError { get; set; } = _ => null;
+
+        public List<string> Calls { get; } = [];
+
+        public List<string> Deleted { get; } = [];
+
+        public IReadOnlyList<string> List(string installRoot)
+        {
+            Calls.Add($"list {installRoot}");
+            return ListError is { } error ? throw error : Names;
+        }
+
+        public BusyVersions Busy(string installRoot)
+        {
+            Calls.Add($"busy {installRoot}");
+            return BusyResult;
+        }
+
+        public void Delete(string versionDir)
+        {
+            Calls.Add($"delete {versionDir}");
+            if (DeleteError(versionDir) is { } error)
+            {
+                throw error;
+            }
+
+            Deleted.Add(versionDir);
         }
     }
 

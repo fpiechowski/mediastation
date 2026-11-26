@@ -18,7 +18,7 @@ public static class SuperviseMode
     /// Runs the supervisor off the UI thread and shuts the application down with the child's exit code (0 after a handoff).
     /// <paramref name="install"/> is <c>null</c> for an exe without <c>install.json</c>: it never does a handoff.
     /// </summary>
-    public static void Start(Application app, ILog log, InstallContext? install, string stagingDir)
+    public static void Start(Application app, ILog log, InstallContext? install, string stagingDir, string? rollbackTo, string rejectedVersionsFile)
     {
         var exePath = Environment.ProcessPath ?? string.Empty;
         var workingDirectory = AppContext.BaseDirectory;
@@ -31,8 +31,13 @@ public static class SuperviseMode
             try
             {
                 using var readiness = new NamedReadinessEvent(supervisorPid);
-                var ports = new SupervisorPorts(new ProcessChildLauncher(supervisorPid), readiness, new SupervisorHandoffPlatform(stagingDir));
-                var context = new SupervisorContext(exePath, workingDirectory, supervisorPid, install);
+                var ports = new SupervisorPorts(
+                    new ProcessChildLauncher(supervisorPid),
+                    readiness,
+                    new SupervisorHandoffPlatform(stagingDir),
+                    new RejectedVersionsFile(rejectedVersionsFile),
+                    new VersionFolderStore(install?.InstallRoot));
+                var context = new SupervisorContext(exePath, workingDirectory, supervisorPid, install, rollbackTo);
                 code = await SupervisorRun
                     .RunAsync(ports, log, TimeProvider.System, context, CancellationToken.None)
                     .ConfigureAwait(false);
@@ -73,7 +78,7 @@ public static class SuperviseMode
         }
     }
 
-    private sealed class ProcessChild(Process process) : IChildProcess
+    internal sealed class ProcessChild(Process process) : IChildProcess
     {
         public int Id { get; } = process.Id;
 
@@ -82,6 +87,9 @@ public static class SuperviseMode
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
             return process.ExitCode;
         }
+
+        // The process only, not its tree: the browsers and Moonlight of the child stay for the next child to adopt (ticket 11.12).
+        public void Kill() => process.Kill(entireProcessTree: false);
 
         public void Dispose() => process.Dispose();
     }

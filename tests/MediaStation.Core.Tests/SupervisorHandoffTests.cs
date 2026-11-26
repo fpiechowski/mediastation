@@ -28,6 +28,42 @@ public class SupervisorHandoffTests
     }
 
     [Fact]
+    public void The_plan_of_a_rollback_has_the_same_task_command_and_a_new_supervisor_with_only_the_supervise_flag()
+    {
+        var planned = Assert.IsType<HandoffResult.Planned>(SupervisorHandoff.PlanRollback(Install with { CurrentVersion = "1.0.1" }, "1.0.0", _ => true));
+
+        Assert.Equal(new HandoffPlan("MediaStation-Test", @"C:\i\1.0.0\MediaStation.exe", @"C:\i\1.0.0", "--supervise", null), planned.Plan);
+        Assert.Equal(["--supervise"], planned.Plan.SupervisorArguments);
+    }
+
+    [Fact]
+    public void The_new_supervisor_of_a_plain_handoff_still_returns_to_the_current_version()
+    {
+        var planned = Assert.IsType<HandoffResult.Planned>(Plan());
+
+        Assert.Equal(["--supervise", "--rollback-to", "1.0.0"], planned.Plan.SupervisorArguments);
+    }
+
+    [Theory]
+    [InlineData("1.0.1", ApplyVersionTarget.SameVersion)]
+    [InlineData("1.0.0", ApplyVersionTarget.NoExe)]
+    [InlineData("..", ApplyVersionTarget.NotInInstallRoot)]
+    public void A_rollback_to_the_current_version_a_missing_exe_or_a_path_is_refused(string rollbackTo, string reason)
+    {
+        // Only the exe of "1.0.0" is missing; the other names are refused before the disk is asked.
+        var result = SupervisorHandoff.PlanRollback(Install with { CurrentVersion = "1.0.1" }, rollbackTo, path => !path.Contains(@"\1.0.0\", StringComparison.Ordinal));
+
+        Assert.Equal(new HandoffResult.Rejected(reason), result);
+    }
+
+    [Fact]
+    public void A_rollback_without_an_installation_or_a_task_name_has_no_plan()
+    {
+        Assert.Equal(new HandoffResult.Rejected(ApplyVersionTarget.NotInstalled), SupervisorHandoff.PlanRollback(null, "1.0.0", _ => true));
+        Assert.Equal(new HandoffResult.Rejected(SupervisorHandoff.NoTaskName), SupervisorHandoff.PlanRollback(Install with { TaskName = null }, "1.0.0", _ => true));
+    }
+
+    [Fact]
     public void The_task_name_comes_only_from_the_install_context()
     {
         var planned = Assert.IsType<HandoffResult.Planned>(Plan(install: Install with { TaskName = "Other" }));
