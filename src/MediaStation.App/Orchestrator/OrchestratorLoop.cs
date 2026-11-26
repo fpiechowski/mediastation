@@ -248,6 +248,33 @@ public sealed class OrchestratorLoop : IDisposable
         }
     }
 
+    /// <summary>The update state (AD-17, ticket 11.13): <c>updateState</c> with the phase before and the offer after, the message that caused it and a detail, or <c>installUpdateIgnored</c> with the phase and whether an offer exists.</summary>
+    private void LogUpdate(UpdateTrace trace)
+    {
+        var data = new Dictionary<string, object?>();
+        if (trace.Msg == "installUpdateIgnored")
+        {
+            data["phase"] = PhaseName(trace.To.Phase);
+            data["available"] = trace.To.Available;
+        }
+        else
+        {
+            data["from"] = PhaseName(trace.From);
+            data["to"] = new Dictionary<string, object?>
+            {
+                ["available"] = trace.To.Available,
+                ["version"] = trace.To.Version,
+                ["phase"] = PhaseName(trace.To.Phase),
+            };
+            data["cause"] = trace.Cause;
+            data["detail"] = trace.Detail;
+        }
+
+        _log.Info(Src, trace.Msg, data);
+    }
+
+    private static string PhaseName(UpdatePhase phase) => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(phase.ToString());
+
     /// <summary>
     /// The <c>oskOpened</c>, <c>oskClosed</c>, <c>oskIgnored</c> and <c>oskFieldGained</c> entries (<c>info</c>): the show, the app (none over the home screen) and why;
     /// <c>oskOpened</c> also says whether it has a field; never text (AD-9).
@@ -487,6 +514,12 @@ public sealed class OrchestratorLoop : IDisposable
                 foreach (var action in result.Actions)
                 {
                     _publishAction(action);
+                }
+
+                // The update state (AD-17, ticket 11.13): the transition with its cause, or the Intent that found nothing to do. No version text of a page, no path.
+                if (result.Update is { } update)
+                {
+                    LogUpdate(update);
                 }
 
                 if (result.IgnoredIntent is { } ignored)

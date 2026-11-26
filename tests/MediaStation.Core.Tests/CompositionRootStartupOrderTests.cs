@@ -19,6 +19,31 @@ public class CompositionRootStartupOrderTests
         Assert.True(loop < windowManager, "pętla musi powstać przed WindowManagerem");
     }
 
+    /// <summary>
+    /// Ticket 11.13 (AD-17): the Updater is built only from the endpoint that <c>UpdaterSetup.Resolve</c> approved (the gate: an installed, non-dev build with a valid
+    /// override), receives the loop's <c>Post</c>, goes into the router as its last argument and is disposed at exit; the Orchestrator learns the same fact as
+    /// <c>updateChecks</c>. The root is not executable in a test, so this pins the wiring.
+    /// </summary>
+    [Fact]
+    public void The_updater_is_built_only_from_the_approved_endpoint_and_wired_to_the_loop_the_router_and_the_exit()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"UpdaterSetup\.Resolve\("));
+        Assert.Matches(@"UpdaterSetup\.Resolve\(\s+_install,\s+ShellOrigin\.IsDevServer,\s+config\.Settings\.Update\.Repo,\s+Environment\.GetEnvironmentVariable\(UpdateEndpoint\.OverrideVariable\),\s+log\)", source);
+        Assert.Contains("if (updateEndpoint is not null && _install is not null)", source, StringComparison.Ordinal);
+        Assert.Matches(@"new Updater\(\s+updateEndpoint,\s+_install\.CurrentVersion,\s+_install\.InstallRoot,\s+Paths\.Staging,\s+new RejectedVersionsFile\(Paths\.RejectedVersions\)\.Read,\s+transport,\s+loop\.Post,\s+log\)", source);
+        Assert.Matches(@"log\),\s+updater\);", source);
+        Assert.Contains("updater.Dispose();", source, StringComparison.Ordinal);
+
+        var gate = source.IndexOf("UpdaterSetup.Resolve(", StringComparison.Ordinal);
+        var loop = source.IndexOf("new OrchestratorLoop(", StringComparison.Ordinal);
+        var created = source.IndexOf("new Updater(", StringComparison.Ordinal);
+        var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
+        Assert.True(gate >= 0 && gate < loop, "the gate is decided before the Orchestrator is built");
+        Assert.True(loop < created && created < router, "the Updater comes after the loop (it posts to it) and before the router that takes it");
+    }
+
     [Fact]
     public void The_window_manager_posts_directly_to_the_loop()
     {
@@ -62,7 +87,7 @@ public class CompositionRootStartupOrderTests
         var handle = source.IndexOf("oskWindow.CreateHandle()", StringComparison.Ordinal);
         var known = source.IndexOf("foregroundLookup.SetOskHwnd(", StringComparison.Ordinal);
         var show = source.IndexOf("oskWindow.Show();", StringComparison.Ordinal);
-        var orchestrator = source.IndexOf("HostSelection.CreateOrchestrator(config, time, foregroundLookup)", StringComparison.Ordinal);
+        var orchestrator = source.IndexOf("HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null)", StringComparison.Ordinal);
 
         Assert.True(window >= 0 && handle > window, "okno OSK powstaje, potem dostaje uchwyt");
         Assert.True(known > handle, "uchwyt trafia do lookupu zaraz po utworzeniu");
@@ -79,7 +104,7 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"HostSelection\.CreateOrchestrator\(config, time, foregroundLookup\)"));
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"HostSelection\.CreateOrchestrator\(config, time, foregroundLookup, updateEndpoint is not null\)"));
         Assert.DoesNotContain("new CoreOrchestrator(", source, StringComparison.Ordinal);
         Assert.DoesNotContain("CreateHarnessHost", source, StringComparison.Ordinal);
         Assert.DoesNotContain("DEV_HARNESS", source, StringComparison.Ordinal);

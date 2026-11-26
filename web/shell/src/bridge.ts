@@ -6,7 +6,7 @@ import type { Action } from '../../contracts/generated/action';
 import type { CloseApp } from '../../contracts/generated/close-app';
 import type { LaunchApp } from '../../contracts/generated/launch-app';
 import type { RestartApp } from '../../contracts/generated/restart-app';
-import type { AppType, ShellSnapshot } from '../../contracts/generated/shell-snapshot';
+import type { AppType, ShellSnapshot, UpdatePhase } from '../../contracts/generated/shell-snapshot';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -60,6 +60,20 @@ function isFocusRequest(value: unknown): boolean {
   return typeof focus.target === 'string' && typeof focus.seq === 'number';
 }
 
+// Rekord po kluczach typu z generated, jak ACTION_KINDS: nowa faza w C# nie przejdzie typechecku, zamiast po cichu odrzucać każdy snapshot.
+const UPDATE_PHASES: Record<UpdatePhase, true> = { idle: true, downloading: true, applying: true, failed: true };
+
+function isUpdateSnapshot(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const update = value as Record<string, unknown>;
+  return (
+    typeof update.available === 'boolean' &&
+    (update.version === null || typeof update.version === 'string') &&
+    typeof update.phase === 'string' &&
+    Object.hasOwn(UPDATE_PHASES, update.phase)
+  );
+}
+
 function isSnapshot(value: unknown): value is ShellSnapshot {
   if (typeof value !== 'object' || value === null) return false;
   const s = value as Record<string, unknown>;
@@ -70,7 +84,8 @@ function isSnapshot(value: unknown): value is ShellSnapshot {
     Array.isArray(s.apps) &&
     s.apps.every(isAppSnapshot) &&
     (s.focusRequest === null || isFocusRequest(s.focusRequest)) &&
-    typeof s.shellOsk === 'boolean'
+    typeof s.shellOsk === 'boolean' &&
+    isUpdateSnapshot(s.update)
   );
 }
 

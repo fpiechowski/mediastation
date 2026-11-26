@@ -1345,6 +1345,12 @@ public class ConfigValidationTests
     [InlineData("owner/")]
     [InlineData("")]
     [InlineData("https://github.com/fpiechowski/mediastation")]
+    [InlineData("a b/c")]
+    [InlineData("a/b c")]
+    [InlineData("owner/..")]
+    [InlineData("owner/.")]
+    [InlineData("a/b..c")]
+    [InlineData("../repo")]
     public void Update_repo_must_be_owner_slash_name(string repo)
     {
         var error = SingleError(settings: $$"""{ "update": { "repo": "{{repo}}" } }""");

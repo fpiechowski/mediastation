@@ -35,6 +35,16 @@ public class ShellMessageGateTests
     }
 
     [Fact]
+    public void Install_update_intent_with_an_empty_payload_is_accepted_and_with_no_object_is_rejected()
+    {
+        var accepted = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("installUpdate", "{}"), Origin));
+        Assert.IsType<InstallUpdate>(accepted.Intent);
+
+        Assert.Equal("installUpdate", Rejected(Message("installUpdate", "null")).Type);
+        Assert.Equal("installUpdate", Rejected(Message("installUpdate", "{}"), "https://example.com/").Type);
+    }
+
+    [Fact]
     public void Launch_intent_carries_app_id()
     {
         var accepted = Assert.IsType<ShellMessage.IntentAccepted>(

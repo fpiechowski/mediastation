@@ -170,3 +170,16 @@ public abstract record UpdateCommand(long CmdId) : Command(CmdId);
 /// executor rejects answers <see cref="CommandFailed"/> with <see cref="ErrorCode.UpdateApplyRejected"/> and the child keeps running.
 /// </summary>
 public sealed record ApplyUpdate(long CmdId, string Path) : UpdateCommand(CmdId);
+
+/// <summary>
+/// The Updater asks the public <c>releases/latest</c> of the repo from <c>settings.json</c> (no token) and compares the version with its own (AD-17, ticket 11.13).
+/// Fire-and-forget: the answer is <see cref="UpdateAvailable"/> or nothing, and a network error goes to the log only. The Orchestrator sends it at start and once a day.
+/// </summary>
+public sealed record CheckForUpdate(long CmdId) : UpdateCommand(CmdId);
+
+/// <summary>
+/// The Updater downloads the zip and its <c>.sha256</c> of <see cref="Version"/> to the staging folder, checks the sum and unpacks the package to the version folder
+/// next to the running one (AD-17, ticket 11.13). The answer is <see cref="UpdateStaged"/>, or <see cref="CommandFailed"/> with <see cref="ErrorCode.UpdateDownloadFailed"/>
+/// or <see cref="ErrorCode.UpdateChecksumMismatch"/>. A wrong sum leaves no version folder.
+/// </summary>
+public sealed record DownloadUpdate(long CmdId, string Version) : UpdateCommand(CmdId);

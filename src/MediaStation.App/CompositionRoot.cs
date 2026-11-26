@@ -18,6 +18,7 @@ using MediaStation.App.Platform.Window;
 using MediaStation.App.Shell;
 using MediaStation.App.Smoke;
 using MediaStation.App.Supervise;
+using MediaStation.App.Update;
 using MediaStation.Core.Cli;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -28,6 +29,7 @@ using MediaStation.Core.Logging;
 using MediaStation.Core.Orchestrator;
 using MediaStation.Core.Ports;
 using MediaStation.Core.Supervise;
+using MediaStation.Core.Update;
 using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
 
 namespace MediaStation.App;
@@ -352,8 +354,15 @@ public static class CompositionRoot
         CommandRouter? router = null;
 
         // The Orchestrator comes from the one factory whose hosted set is the host map below (DW-282); nothing in the environment changes it.
+        // The Updater runs only in an installed, non-dev build with a valid endpoint (AD-17, ticket 11.13); the Orchestrator learns it as `updateChecks`.
+        var updateEndpoint = UpdaterSetup.Resolve(
+            _install,
+            ShellOrigin.IsDevServer,
+            config.Settings.Update.Repo,
+            Environment.GetEnvironmentVariable(UpdateEndpoint.OverrideVariable),
+            log);
         var loop = new OrchestratorLoop(
-            HostSelection.CreateOrchestrator(config, time, foregroundLookup),
+            HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null),
             commands => router!.Dispatch(commands),
             bridge.Publish,
             bridge.PublishAction,
@@ -432,6 +441,26 @@ public static class CompositionRoot
         // The last chance of an unhandled exception (AD-5): both handlers of AttachLifecycleLogging call it, so a crash does not leave a mute behind in Windows.
         _lastChanceUnmute = new LastChanceUnmute(() => audioRouter.UnmuteAllBeforeExit(LastChanceUnmute.Budget), log);
 
+        Updater? updater = null;
+        if (updateEndpoint is not null && _install is not null)
+        {
+            var transport = new HttpUpdateTransport(_install.CurrentVersion);
+            updater = new Updater(
+                updateEndpoint,
+                _install.CurrentVersion,
+                _install.InstallRoot,
+                Paths.Staging,
+                new RejectedVersionsFile(Paths.RejectedVersions).Read,
+                transport,
+                loop.Post,
+                log);
+            app.Exit += (_, _) =>
+            {
+                updater.Dispose();
+                transport.Dispose();
+            };
+        }
+
         router = new CommandRouter(
             appTypes,
             hosts,
@@ -449,7 +478,8 @@ public static class CompositionRoot
                 File.Exists,
                 loop.Post,
                 code => app.Dispatcher.BeginInvoke(() => app.Shutdown(code)),
-                log));
+                log),
+            updater);
 
         loop.Start();
 

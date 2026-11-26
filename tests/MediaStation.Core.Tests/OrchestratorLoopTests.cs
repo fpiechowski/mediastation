@@ -2077,6 +2077,48 @@ public class OrchestratorLoopTests
         loop.Post(new PagePauseAnswered(pause.AppId, pause.CmdId, true, 1));
     }
 
+    /// <summary>Ticket 11.13: the loop writes the update state to the log with the shape that <c>tools/check-update.ps1</c> reads.</summary>
+    [Fact]
+    public void The_loop_logs_the_update_transitions_and_an_ignored_install_with_the_fields_the_live_check_reads()
+    {
+        var log = new RecordingLog();
+        var published = new ConcurrentQueue<ShellSnapshot>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0), updateChecks: true),
+            _ => { },
+            published.Enqueue,
+            _ => { },
+            log);
+        loop.Start();
+        WaitFor(() => published.Count >= 1);
+
+        loop.Post(new InstallUpdate());
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "installUpdateIgnored"));
+        var ignored = log.Entries.Single(entry => entry.Msg == "installUpdateIgnored");
+        Assert.Equal(LogLevel.Info, ignored.Level);
+        Assert.Equal("orchestrator", ignored.Src);
+        Assert.Equal("idle", ignored.Data!["phase"]);
+        Assert.Equal(false, ignored.Data["available"]);
+
+        loop.Post(new UpdateAvailable("0.0.1"));
+        loop.Post(new InstallUpdate());
+        WaitFor(() => log.Entries.Count(entry => entry.Msg == "updateState") >= 2);
+
+        var states = log.Entries.Where(entry => entry.Msg == "updateState").ToArray();
+        Assert.Equal("UpdateAvailable", states[0].Data!["cause"]);
+        Assert.Equal("idle", states[0].Data["from"]);
+        Assert.Equal("0.0.1", states[0].Data["detail"]);
+        var offered = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(states[0].Data["to"]);
+        Assert.Equal(true, offered["available"]);
+        Assert.Equal("0.0.1", offered["version"]);
+        Assert.Equal("idle", offered["phase"]);
+
+        Assert.Equal("InstallUpdate", states[1].Data!["cause"]);
+        Assert.Equal("idle", states[1].Data["from"]);
+        Assert.Equal("downloading", Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(states[1].Data["to"])["phase"]);
+        Assert.Equal(published.Last().Update, new UpdateSnapshot(true, "0.0.1", UpdatePhase.Downloading));
+    }
+
     private static void WaitFor(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);

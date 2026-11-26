@@ -60,8 +60,8 @@ internal static class HostSelection
     /// The Orchestrator as production builds it: the hosted set comes from <see cref="HostedTypes"/>, the same function that decides the host map
     /// of <see cref="BuildHosts{T}"/>, so a type with a host is never <c>Unavailable</c> and a type without one always is (DW-282).
     /// </summary>
-    public static CoreOrchestrator CreateOrchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foregroundLookup) =>
-        new(config, time, foregroundLookup, HostedTypes());
+    public static CoreOrchestrator CreateOrchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foregroundLookup, bool updateChecks = false) =>
+        new(config, time, foregroundLookup, HostedTypes(), updateChecks);
 
     /// <summary>
     /// A host for every <see cref="AppType"/> by <see cref="For"/>; a factory that does not apply is not called, and

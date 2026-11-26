@@ -25,6 +25,11 @@ public sealed partial class Orchestrator
             return OnStaleMuteCheck();
         }
 
+        if (elapsed.TimerId == UpdateCheckPolicy.TimerId)
+        {
+            return OnUpdateCheckTimer();
+        }
+
         if (_settleTimerId != 0 && elapsed.TimerId == _settleTimerId)
         {
             return OnSettled();
