@@ -22,8 +22,8 @@ public abstract record ShellDelivery
 /// <see cref="Drain"/> na wątku UI. Oczekujący snapshot idzie przed Actions, więc Action jest oceniana na stanie
 /// z kroku lub nowszym. Action jest odrzucana, gdy UI nie zgłosił <c>ready</c> (od startu albo od ostatniej
 /// nawigacji) lub jest starsza niż <see cref="MaxActionAgeMs"/>; nic nie jest buforowane do późniejszego <c>ready</c>.
-/// Snapshot (DW-323) czeka w slocie na <c>ready</c> i nie jest dostarczany ani zdejmowany wcześniej: strona dostaje go
-/// w odpowiedzi na <c>ready</c> (<see cref="MarkReady"/>), więc dostarczenie snapshotu znaczy „strona powiedziała <c>ready</c>”.
+/// A snapshot (DW-323) waits in the slot for <c>ready</c>. It is not delivered and not taken off the slot before that.
+/// The page gets it in the answer to <c>ready</c> (<see cref="MarkReady"/>), so a delivered snapshot means the page said <c>ready</c>.
 /// </summary>
 public sealed class ShellOutbox
 {

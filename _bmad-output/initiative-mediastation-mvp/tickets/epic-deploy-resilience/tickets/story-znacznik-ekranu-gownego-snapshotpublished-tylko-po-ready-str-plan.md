@@ -1,0 +1,203 @@
+---
+title: 'Znacznik ekranu głównego: snapshotPublished tylko po ready strony, bieg L i lista warn kontroli check-supervise (DW-323, DW-351; RM2 z retro)'
+type: 'bugfix'
+ticket: 23
+created: '2026-11-27'
+status: 'built'
+baseline_revision: '37c4012ce94a9e757b80781a8d727843e35a18a5'
+route: 'full'
+route_source: 'pinned'
+risk: 'medium'
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - '{project-root}/_bmad-output/initiative-mediastation-mvp/tickets/epic-deploy-resilience/epic-deploy-resilience-retrospective.md'
+warnings: [oversized]
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Problem:** `ShellOutbox.Drain` oddaje snapshot także stronie, która jeszcze nie powiedziała `ready`, więc `ShellBridge.Flush` loguje `snapshotPublished` około 40 ms przed `navigationFailed` i `webView2StartFailed` padniętego shella. Kilkanaście kontroli czyta ten wpis jako znacznik ekranu głównego. Warunek oczekiwania biegu L w `tools/check-supervise.ps1` (krok 9) spełnia się więc od razu, kontrola nie przywraca `index.html` i bieg L pada 5 z 5 razy (DW-323). Do tego `warn updateCheckFailed` z HTTP 403 GitHuba czerwieni werdykt każdego biegu (DW-351).
+
+**Approach:** Droga (a): most nie wysyła i nie loguje snapshotu przed `ready`; snapshot czeka w slocie, a strona dostaje `Latest` na `ready`. Bieg L (i bieg W, ten sam wzór) czeka na stan w logu supervisora, który przeżywa padnięcie shella (przywrócony plik i `superviseChildReady` dziecka startującego po przywróceniu). `check-supervise.ps1` dopuszcza `updateCheckFailed` tylko z `reason: httpStatus` i `status` 403 albo 429, liczy sprawdzone i przepuszczone wpisy, a krok bez sprawdzonego obiektu ma status `couldNotRun`.
+
+## Boundaries & Constraints
+
+**Always:**
+- Maszyna: ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), zidentyfikowana 2026-11-27 w etapie plan komendą z AGENTS.md. Każdy etap identyfikuje ją ponownie i zapisuje w planie.
+- Produkt: `snapshotPublished` znaczy „snapshot doszedł do strony po jej `ready`”. Przed pierwszym `ready` i po przepuszczonej nawigacji głównej ramki (do następnego `ready`) `Flush` nie wysyła snapshotu i nie zdejmuje go ze slotu. Actions bez zmian (`notReady`, `stale`).
+- Na `ready`: najpierw zdjęcie oczekującego snapshotu ze slotu (`TakePending`, flaga `_flushScheduled` wraca na `false`), potem odczyt `Latest` i wysyłka. Odwrotna kolejność może zgubić publikację. Zła kolejność albo brak zdjęcia blokuje każdy następny flush (`Publish` zwraca `false` na zawsze).
+- Gotowość supervisora (`onHomeScreen`, `ReadinessSignal`, `SupervisorRun`) i okres próbny bez zmian kodu i testów (R1, R2, RW1 z retro są odroczone). Pliki `SupervisorRunTests.cs`, `SupervisorRunProbationTests.cs`, `ReadinessSignalTests.cs`, `SupervisedChildTests.cs`, `SupervisorHandoffTests.cs` bez zmian. Istniejące metody w `ShellBridgeTests.cs` i `ShellOutboxTests.cs` bez zmian treści; nowe przypadki to nowe metody.
+- Kontrakty bez zmian (AD-16): żaden rekord w Core, żaden typ w `web/`, koperta i lista wiadomości bez zmian. Bez zmian w `web/`.
+- `check-supervise.ps1` i `-Netflix` tylko w izolowanym data roocie kontroli: własne zadanie `MediaStation-Check-*`, kopia profilu Netflixa (`Copy-NetflixProfile`), żadnej akcji na stronie Netflixa (bez wyboru profilu, bez odtwarzania), bez `config\` użytkownika, bez prawdziwego zadania `MediaStation`, bez instalacji do `%LOCALAPPDATA%\Programs\MediaStation`. Hash `config\` (już jest) i nowy hash manifestu `%LOCALAPPDATA%\MediaStation\profiles` przed i po każdym biegu na żywo.
+- Kod, komentarze i wyjście skryptów po angielsku; plan po polsku. Skrypty działają w Windows PowerShell 5.1 i pwsh 7, pliki `.ps1` tylko ASCII.
+- `deferred-work.md` ma CRLF (`i/crlf w/crlf`): zapis z CRLF, `git diff --stat` tego pliku pokazuje tylko zmienione linie. Wolne numery DW od DW-363.
+
+**Never:** zmiana gotowości supervisora, backoffu albo okresu próbnego; zmiana architektury (`architecture-mediastation.md`); zmiana `web/shell`; nowa wiadomość Shell → Core; zmiana innych kontroli niż `check-supervise.ps1` (i modułu tylko, gdy dev przenosi tam nową funkcję wspólną); przepisywanie wykonanych planów odbioru; zmienna środowiskowa użytkownika albo ingerencja w inne zadania harmonogramu; zabijanie procesów spoza katalogu kontroli; certyfikaty, polityki, push, tagi.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Publikacja przed `ready` | `Attach`, `Publish(rev 1)`, flush, bez `ready` | brak wysyłki snapshotu, brak `snapshotPublished`, `onHomeScreen` nie woła | — |
+| `ready` po wstrzymanym snapshocie | jak wyżej, potem `ready` | jedna wysyłka `Latest`, `shellReady {rev}`, jeden `snapshotPublished {rev}`, `onHomeScreen` raz | — |
+| Publikacja po `ready` | po `ready` `Publish(rev 2)`, flush | wysyłka i `snapshotPublished {rev: 2}` | — |
+| Flaga flushu po wstrzymaniu | `Publish` i flush przed `ready`, `ready`, potem `Publish(rev 3)` | `Publish(rev 3)` planuje flush (`true`), rev 3 wysłany i zalogowany | — |
+| Nawigacja głównej ramki | po `ready` przepuszczona nawigacja, `Publish(rev 4)`, flush | brak wysyłki i wpisu do następnego `ready`; na `ready` `Latest` (rev 4) | — |
+| Shell pada przed `ready` | dokument nie ładuje się (`navigationFailed`) | dziecko bez `snapshotPublished`, `readySignaled` i `superviseChildReady` | — |
+| Bieg L, warunek oczekiwania | log bazy: `snapshotPublished` dziecka 1 ok. 40 ms przed `navigationFailed` | nowy warunek `false`; warunek bazy (`snapshotPublished` najnowszego dziecka) `true` | selftest na wycinku prawdziwego logu |
+| Bieg L, zakończenie | plik przywrócony, S ma `superviseChildReady` dziecka startującego po przywróceniu | warunek `true`, zamknięcie tego dziecka | brak w 120 s → problem kroku |
+| GitHub 403/429 | `warn updateCheckFailed {reason: httpStatus, status: 403}` | przepuszczony, policzony w podsumowaniu kroku 11 | inny `reason` albo `status` → problem |
+| Krok bez obiektu | krok 11 bez żadnego ocenionego biegu | status `couldNotRun`, werdykt nie jest `PASS` | — |
+
+</intent-contract>
+
+## Code Map
+
+- `src/MediaStation.App/Shell/ShellOutbox.cs:82-140` -- `MarkReady`, `MarkNavigated`, `Drain` (dziś `_slot.TakePending()` zawsze, l. 117). Tu: snapshot zdejmowany tylko przy `_ready`; na `ready` zdjęcie oczekującego snapshotu (np. `MarkReady()` zwraca `Latest` po `TakePending` pod `_gate`). Doc-komentarz klasy: snapshot też czeka na `ready`.
+- `src/MediaStation.Core/Orchestrator/LatestSnapshotSlot.cs:27-67` -- `Publish` (`true` tylko gdy `_flushScheduled` było `false`), `Latest`, `TakePending` (czyści `_pending` i `_flushScheduled`). Bez zmian; jedyny użytkownik to `ShellOutbox`.
+- `src/MediaStation.App/Shell/ShellBridge.cs:136-200` -- gałąź `Ready` (l. 138-152: `MarkReady`, `_pageReady`, `Latest`, `TrySend`, `shellReady`, `LogSnapshotPublished`), `Flush` (l. 163-189), `LogSnapshotPublished` z `onHomeScreen` (l. 191-200, bramka `_pageReady` zostaje). Komentarz l. 146-148 i doc-komentarz klasy (l. 10-21) do poprawienia na nową semantykę.
+- `src/MediaStation.App/Shell/ShellWindow.xaml.cs:71-72` -- `Attach` przed `Navigate`: przyczyna wysyłki do niezaładowanej strony; bez zmian.
+- `web/shell/src/bridge.ts:174-181` -- strona rejestruje listener przed `ready` i odrzuca tylko `rev < lastRev`; ponowna wysyłka tego samego `rev` jest bezpieczna. Bez zmian.
+- `tests/MediaStation.Core.Tests/ShellBridgeTests.cs` -- fake `IShellView`, `RecordingLog`; nowe metody obok `The_home_screen_callback_does_not_run_before_the_page_is_ready` (l. 89-98) i `An_allowed_main_frame_navigation_drops_actions_until_the_next_ready_and_then_delivers` (l. 222-243). `tests/MediaStation.Core.Tests/ShellOutboxTests.cs` -- dziś brak testu snapshotu przed `ready` (l. 69-96 tylko Actions). `LatestSnapshotSlotTests.cs:11-44` bez zmian.
+- `tools/check-supervise.ps1`:
+  - bieg W l. 1835-1846 i bieg L l. 2041-2084: blok oczekiwania przywraca blokadę/plik przy ≥ 2 `supervisorChildExited` w S i kończy na `snapshotPublished` najnowszego dziecka (l. 2066). Tu: czysta funkcja warunku na wpisach S (`Get-SEntries` l. 1541, `superviseChildStarted`, `superviseChildReady`) i fladze przywrócenia, wołana w W i L.
+  - `Get-ShellFailureRunProblems` l. 531-577 (l. 567: padnięte dziecko bez `snapshotPublished`, zostaje), `Get-ReadinessProblems` l. 303-329 (bez zmian).
+  - listy `warn` l. 1692-1703 (`$allowedK`…`$allowedH`, `$allowedF`), `AllowedX`/`AllowedX2` l. 177-178; `Get-LevelProblems` l. 1016-1029 (S, dzieci, `ApplyVersionEntries`; wołana w kroku 11 l. 2165-2176 i w H l. 2351-2352, 2420-2421, X l. 2548-2550); krok 11 pomija biegi spoza `$runsToScore` (l. 2168).
+  - hash `config\` l. 1676-1678 i 2594-2599 (`Get-FolderHash`, psm1 l. 819, czyta bajty: dla `profiles\` 2,6 GB i 12 306 plików za drogi, dlatego manifest), krok 16 sprzątanie, werdykt l. 2604-2614 (`PASS` gdy `$failures` puste; `could not run` tylko w preflight przez `Stop-CouldNotRun`, l. 191).
+  - `-SelfTest`: `Invoke-SelfTest` l. 1093-1498, `Assert-Case` l. 1096, `Score-L` l. 1118 (`$runs[6]`), przypadki L l. 1270-1279, liczba przypadków z `$script:caseNo` (ok. 262); fixture `tools/fixtures/check-supervise.fixture.jsonl`, bieg L l. 148-168, asercja 13 biegów l. 1150.
+- `tools/MediaStation.Checks.psm1` -- `Complete-Step` l. 1552-1561 (`-Status`), `Wait-For` l. 91, `Copy-NetflixProfile` l. 1021-1031, `Write-CheckConfig` l. 969-979 (kopiuje `tools/samples/config/settings.json` z `update.repo` = `fpiechowski/mediastation`, więc dziecko pyta GitHub). Nowa funkcja tylko wtedy w module, gdy dev uzna ją za wspólną; wtedy eksport i `$moved` w `tools/check-checks-module.ps1`.
+- Updater (bez zmian): 403 daje `warn updateCheckFailed {reason: httpStatus, status: 403}` (`src/MediaStation.App/Update/Updater.cs:194-201`, `:238`); 404 to `info updateCheckNoRelease`. `MEDIASTATION_UPDATE_API` nie dochodzi do procesów zadania (`Start-ScheduledTask` bierze środowisko użytkownika), a bramki `UpdateGate` (`notInstalled`, `devServer`, `currentVersionInvalid`) kontrola nie może zamknąć bez łamania biegów H i X.
+- Dowód bazy (prawdziwy log, P3 z retro): `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-20261127153441\check-data-logs\mediastation-2026-11-27.jsonl`, bieg L od l. 350 (`start` S `--supervise` 15:36:29.460, dziecko 17664: `snapshotPublished {rev: 1}` l. 363, `navigationFailed` l. 364, `webView2StartFailed`, `stop {exitCode: 5}`; kolejne dzieci l. 381, 398).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-323 l. 3425-3432, DW-351 l. 3681-3688, ostatni DW-362.
+- Stan UM760 przy planie: brak procesu `MediaStation.exe`; drzewo czyste na `37c4012`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `src/MediaStation.App/Shell/ShellOutbox.cs` -- `Drain` zdejmuje snapshot ze slotu tylko przy `_ready`; nowy sposób odpowiedzi na `ready`, który zdejmuje oczekujący snapshot przed odczytem `Latest` (kolejność z Always); doc-komentarz -- droga (a), DW-323.
+- [ ] `src/MediaStation.App/Shell/ShellBridge.cs` -- gałąź `Ready` używa nowej odpowiedzi outboxa; `Flush` bez zmian logiki poza tym, co daje `Drain`; komentarze l. 10-21 i 146-148 opisują nową semantykę `snapshotPublished` -- znacznik ekranu głównego.
+- [ ] `tests/MediaStation.Core.Tests/ShellOutboxTests.cs` i `ShellBridgeTests.cs` -- nowe metody dla każdego wiersza produktu z macierzy (publikacja przed `ready`, `ready` po wstrzymaniu, publikacja po `ready`, flaga flushu po wstrzymaniu, nawigacja głównej ramki), w tym test z `verify`: snapshot opublikowany po `Attach`, a przed `ready`, nie daje `snapshotPublished` ani wysyłki -- `verify` ticketu.
+- [ ] `tools/check-supervise.ps1` -- (1) czysta funkcja warunku końca biegów W i L: `true` tylko gdy blokada/plik jest przywrócony i S ma `superviseChildReady` dziecka z `superviseChildStarted` późniejszym niż przywrócenie; oba bloki oczekiwania jej używają, a zamykane jest to dziecko; (2) predykat `updateCheckFailed` z `level: warn`, `data.reason` = `httpStatus` i `data.status` 403 albo 429, przepuszczany przez `Get-LevelProblems` w każdym biegu (K, W, U, R, A, L, F, H, X); (3) krok 11 liczy oceniane biegi, sprawdzone wpisy `warn`/`error` i przepuszczone wyjątkiem (po nazwie); liczby w `detail` kroku i w linii `Note`; zero ocenionych biegów → `Complete-Step -Status couldNotRun`; krok 9 podaje liczbę ocenionych dzieci; (4) werdykt: jest krok `couldNotRun` i brak problemów → linia `VERDICT could not run:` z nazwami tych kroków, exit 2, nigdy `PASS`; `REMARK` z liczbą przepuszczonych `updateCheckFailed`; (5) manifest `%LOCALAPPDATA%\MediaStation\profiles` (względna nazwa, długość, `LastWriteTimeUtc` każdego pliku; `absent` bez folderu) przed biegiem i w kroku 16, różnica to problem; (6) help i `.SYNOPSIS` z ticketem 11.23 -- DW-323, DW-351, P2.
+- [ ] `tools/check-supervise.ps1` `-SelfTest` i `tools/fixtures/` -- nowy fixture z wycinka prawdziwego logu bazy (Code Map, bieg L od `start` S do końca trzeciego dziecka; bez danych użytkownika poza tym, co jest w logu kontroli): warunek bazy daje `true` po wpisach dziecka 1, nowy warunek `false`; `Get-ShellFailureRunProblems -DocumentMissing` na wycinku zgłasza „snapshotPublished although the shell failed”; nowy warunek `true` dopiero z przywróceniem i `superviseChildReady` późniejszego dziecka (mutacje: brak przywrócenia, `superviseChildReady` dziecka sprzed przywrócenia); predykat 403/429 (`true` dla 403 i 429; `false` dla 500, `reason: network`, `level: info`, innej nazwy); krok bez ocenionego biegu → `couldNotRun`; manifest profili (zmiana długości, nowy plik, brak folderu) -- dowód z `verify` i P3.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- po commicie kodu: DW-323 i DW-351 `status: done`, linia `Update 2026-11-27 (auto), Dev 11.23 [ticket 11.23], ran on ...` z nazwą maszyny, jednym zdaniem o tym, co zbudowano, i pełnym SHA commitu kodu; w DW-323 dopisek o przyczynie z retro (Weryfikacja pkt 4: semantyka logu produktu, nie rzadki wyścig); nowe wpisy tylko od DW-363; CRLF zachowany -- rejestr.
+- [ ] Plan (`## Implementation Notes`) -- wynik jednego biegu na żywo `check-supervise.ps1 -Netflix` przed `built` (P1): werdykt, kroki 9 i 11 z liczbami, hash `config\` i manifest `profiles\` przed/po; znane niestabilne testy z nazwą i liczbą powtórek -- P1.
+
+**Acceptance Criteria:**
+- Given czyste drzewo na bieżącej maszynie, when `dotnet test MediaStation.slnx`, then 0 czerwonych, a nowe testy mostu i outboxa przechodzą; testy gotowości (11.11) i okresu próbnego (11.12) przechodzą, a `git diff --stat 37c4012ce94a9e757b80781a8d727843e35a18a5 -- tests/MediaStation.Core.Tests/SupervisorRunTests.cs tests/MediaStation.Core.Tests/SupervisorRunProbationTests.cs tests/MediaStation.Core.Tests/ReadinessSignalTests.cs tests/MediaStation.Core.Tests/SupervisedChildTests.cs tests/MediaStation.Core.Tests/SupervisorHandoffTests.cs src/MediaStation.App/Supervise src/MediaStation.Core/Supervise web/ src/MediaStation.Core/Contracts` jest puste. Znany niestabilny test (DW-344, DW-348, `ForegroundTextSinkNotepadTests`, `OskWindowCornerHoverTests`) może paść raz; wtedy powtórka i zapis nazwy oraz liczby powtórek.
+- Given `-SelfTest` `check-supervise.ps1` w Windows PowerShell 5.1 i pwsh 7, when biegnie bez aplikacji, then exit 0, a wśród przypadków są te z zadania selftestu (warunek bazy `true` i nowy `false` na wycinku prawdziwego logu).
+- Given brak działającej MediaStation i wolny mutex, when `check-supervise.ps1 -Netflix` biegnie na żywo, then `VERDICT PASS` (exit 0), krok 9 `pass` z co najmniej dwoma padniętymi dziećmi bez `snapshotPublished` i jednym dzieckiem z `superviseChildReady` po przywróceniu, `index.html` przywrócony w trakcie biegu (wpis `Note`), krok 11 `pass` z liczbą ocenionych biegów większą od 0, a hash `config\` i manifest `profiles\` bez zmian.
+- Given log z GitHub 403 na sprawdzeniu aktualizacji, when kontrola ocenia ostrzeżenia, then wpis nie jest problemem i jest policzony w kroku 11 i w `REMARK`.
+
+## Implementation Notes
+
+Etap dev (`bmad-build-auto`, route `full`), 2026-11-27, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; komenda z AGENTS.md). Baseline `37c4012ce94a9e757b80781a8d727843e35a18a5`. Commit kodu: `e8fcc478abe8db657dd90254d2c91aeb8a9b0d70`.
+
+Zrobione (droga (a)):
+- `src/MediaStation.App/Shell/ShellOutbox.cs`: `Drain` zdejmuje snapshot ze slotu tylko gdy `_ready` (zdjęcie w tym samym locku co odczyt `_ready`). `MarkReady()` zwraca teraz `ShellSnapshot`: ustawia `_ready`, `TakePending()` (zdejmuje wstrzymany snapshot i flagę flushu), potem zwraca `Latest`. Kolejność zgodna z „Always”. Doc-komentarze klasy i `MarkReady`.
+- `src/MediaStation.App/Shell/ShellBridge.cs`: gałąź `Ready` używa `latest = _outbox.MarkReady()`; komentarze (klasa, `Ready`) opisują nową semantykę `snapshotPublished`. `Flush`, `LogSnapshotPublished` i bramka `_pageReady` bez zmian.
+- Testy (nowe metody): `ShellOutboxTests` (4) i `ShellBridgeTests` (5), po jednej dla każdego wiersza produktu macierzy (publikacja przed `ready`; `ready` po wstrzymaniu; publikacja po `ready`; flaga flushu po wstrzymaniu; nawigacja głównej ramki). Istniejące metody bez zmian.
+- `tools/check-supervise.ps1`: `Get-RestoredReadyChildPid` (warunek końca biegów W i L: plik przywrócony i `superviseChildReady` dziecka z `superviseChildStarted` późniejszym niż przywrócenie; czas przywrócenia mierzy kontrola po zakończeniu przywracania; zamykane jest to dziecko); `Test-UpdateCheckRateLimitEntry` (`warn updateCheckFailed`, `reason: httpStatus`, `status` 403 albo 429) w `Get-LevelProblems` (wszystkie biegi, w tym H i X) i w oknie śmierci biegu A (`Get-ProcessDeathProblems`, inaczej 403 byłby drugim `warn`); `Get-WarnErrorEntries`, `Get-LevelCounts`; krok 11 liczy biegi, wpisy i przepuszczone wyjątkiem (detail, `Note`), `Get-CheckedStepStatus` daje `couldNotRun` dla zera ocenionych biegów; werdykt `VERDICT could not run` (exit 2) przy kroku `couldNotRun` bez problemów; REMARK z liczbą przepuszczonych wpisów (liczone raz z logu kontroli, wszystkie biegi); kroki 4 i 9 podają liczbę ocenionych dzieci; `Get-FolderManifest` i `Get-ManifestProblems` (manifest `profiles\` przed biegiem i w kroku 16); help i `.SYNOPSIS`. Nowa funkcja nie trafiła do modułu (nie jest wspólna), więc `check-checks-module.ps1` bez zmian.
+- `tools/fixtures/check-supervise.run-l-baseline.fixture.jsonl`: 52 linie prawdziwego logu bazy (bieg L od `start` S do `supervisorChildExited` trzeciego dziecka; pole `err.stack` zastąpione `(trimmed)`).
+- `-SelfTest`: 296 przypadków w 5.1 i 7 (w tym nowe: wycinek bazy — warunek bazy `true` po wpisach dziecka 1, nowy warunek `false`, `Get-ShellFailureRunProblems -DocumentMissing` zgłasza „snapshotPublished although the shell failed”, nowy warunek `true` dopiero z przywróceniem i `superviseChildReady` późniejszego dziecka oraz mutacje; predykat 403/429 i negatywy; okno biegu A; `couldNotRun`; manifest: długość, czas zapisu, nowy plik, brak folderu).
+
+Decyzje (auto), 2026-11-27: bez zmian w planie; czas przywrócenia bierze `[DateTimeOffset]::UtcNow` po `Move-Item`/`Remove-Item` (konserwatywnie); REMARK z liczbą przepuszczonych wpisów tylko gdy > 0 (liczba w `detail` kroku 11 zawsze); `Get-FolderManifest` przez `Get-ChildItem -Force` (działa w 5.1 i 7, bez `EnumerationOptions`).
+
+Weryfikacja (ran on UM760):
+- `dotnet test MediaStation.slnx`: 5426 testów, 0 niepowodzeń, 1 pominięty (istniejący); żaden ze znanych niestabilnych testów nie padł (powtórki: 0). 40 testów `ShellOutbox`/`ShellBridge`/`LatestSnapshotSlot` przechodzi.
+- `git diff --stat 37c4012… -- <ścieżki z kryterium akceptacji>`: puste (testy gotowości i okresu próbnego, `Supervise`, `web/`, `Contracts` bez zmian).
+- `check-supervise.ps1 -SelfTest`: PASS 296 w `powershell` 5.1 i `pwsh` 7. Pliki `.ps1` tylko ASCII.
+- Merge checks (`workflow.merge_checks`): `check-checks-module.ps1`, `check-run-entries.ps1`, `run-all-check-selftests.ps1` w 5.1 i 7: exit 0 (6 z 6).
+- `deferred-work.md`: `git diff --stat` pokazuje tylko linie DW-323, DW-351 (`done`, commit `e8fcc47…`) i nowy DW-363; `i/crlf w/crlf`.
+- P1, bieg na żywo `check-supervise.ps1 -Netflix` na kopii profilu w izolowanym data roocie (przed `built`):
+  - Bieg 1 (`supervise-evidence-20261127172553`): `VERDICT FAIL (1 problems)`: krok 14 (H2) `warn pauseResolved {outcome: timeout}` w nowym supervisorze N. Kroki 4 (3 dzieci, 2 padły bez `snapshotPublished`, dziecko gotowe po przywróceniu pid 4068), 9 (3 dzieci, 2 padły bez `snapshotPublished`, gotowe pid 8100; `Note` „restored index.html after the second supervisorChildExited”), 11 (7 biegów, 43 wpisy `warn`/`error`, 0 przepuszczonych `updateCheckFailed`), 12, 13, 15, 16: `pass`. Przyczyna kroku 14 to wyścig czasu adopcji i terminu pauzy w produkcie (`pagePauseResult paused:true` 10 ms po timeoucie), niezwiązany ze zmianą (dotyka tylko shella): wpis DW-363.
+  - Bieg 2 (powtórka, `supervise-evidence-20261127173103`): `VERDICT PASS`, exit 0: krok 4 (pid 16044), krok 9 (3 dzieci, 2 padły bez `snapshotPublished`, gotowe pid 14300, `Note` o przywróceniu `index.html` 17:33:00), krok 11 (7 biegów, 43 wpisy, 0 przepuszczonych), 12 i 14 `pass`, 0 wpisów `warn pauseResolved`.
+  - Hash `config\` przed i po (krok 0 i 16): `AD105C3C400168A24B3DBA634A2F0F8B352280087C06943C49DA235B7B7C7EF0`, krok 16 `pass` (brak zmiany). Manifest `profiles\` przed i po: `9EBCA09071E27F6A68C893F34C32B4343D4EDFE360D97F3EE7866F7D5437BAF9`, 12306 plików przed i po. Zadań `MediaStation-Check-*` po biegu: 0. Nie instalowano do `Programs\MediaStation`, nie dotykano `config\` ani innych zadań harmonogramu.
+  - Werdyktem jest E2E (3 z 3 na `check-supervise.ps1` i `-Netflix`); ryzyko dla E2E: DW-363 może dać czerwony krok 14 w którymś biegu `-Netflix`.
+- Matrix Test Audit: wiersze produktu (1-5) pokrywają nowe testy mostu i outboxa (uruchomione, zielone); wiersz 6 (shell pada przed `ready`) pokrywa wiersz 1 + przypadek wycinka bazy; wiersze 7-10 pokrywa `-SelfTest` (wycinek bazy, mutacje, predykat 403/429, `couldNotRun`).
+
+## Plan Change Log
+
+## Review Triage Log
+
+### 2026-11-27 — Review pass
+- verdicts: 25 findings — high 0, medium 0, low 15, false 10, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind Hunter: `MarkReady` zdejmuje snapshot przed `TrySend`, a nieudana wysyłka na `ready` nie ma ponowienia (ten sam punkt zgłosił Edge Case Hunter, osobny wiersz niżej) — wcześniej snapshot wysłany przed `ready` też nie miał ponowienia, a strona dostaje `Latest` przy każdym następnym `ready` i `Publish`; fix dodałby gałąź ponowienia.
+  - `[false]` `[reject]` Blind Hunter: wyścig `MarkReady` z `Publish` z innego wątku, strona kończy na starszym snapshocie — `OnWebMessage` i `Flush` biegną na wątku UI jeden po drugim, a `Publish` z innego wątku tylko planuje `Flush` po bieżącym handlerze, więc nowszy snapshot idzie po odpowiedzi na `ready`.
+  - `[low]` `[reject]` Blind Hunter: brak testów drugiego `ready` bez nawigacji, nawigacji bez `ready`, asercji `rev` 3 w wysłanym JSON — drugie `ready` loguje wpis tak samo jak przed zmianą, wstrzymanie do `ready` jest zamierzone (Actions też są odrzucane), a asercja pokrywa liczbę i `rev` w logu; brak szkody.
+  - `[false]` `[reject]` Blind Hunter: wyjątek 403/429 zamiast odcięcia sieci ukrywa przyczynę, plan nie uzasadnia wyboru — ticket dopuszcza obie drogi, wybór i powód są w Design Notes („`updateCheckFailed` dopuszczony, nie odcięty”).
+  - `[low]` `[reject]` Blind Hunter: 403 jest dopuszczone bez dowodu, że to limit zapytań — ticket sam wskazuje „`httpStatus` 403”; kontrola nie testuje Updatera (robi to `check-update.ps1`).
+  - `[false]` `[reject]` Blind Hunter: „w każdym biegu” obejmuje więcej niż kod (H i X, inne liczniki) — H i X wołają `Get-LevelProblems` we własnych krokach (l. 2351-2352, 2420-2421, 2548-2550), REMARK liczy z logu wszystkie biegi, licznik „exactly 1” biegu A dostał wyjątek; pozostałe liczniki nie liczą `warn` po wiadomości.
+  - `[low]` `[reject]` Blind Hunter: `couldNotRun` tylko w kroku 11, `Checked` to liczba biegów, detail kroków 4 i 9 zakłada `Children.Count - 1` — tak określa to plan (krok 11 i liczba dzieci w kroku 9); przy przejściu kroku `Get-ShellFailureRunProblems` sprawdza zero `snapshotPublished` u każdego padniętego dziecka, więc liczba jest prawdziwa.
+  - `[low]` `[reject]` Blind Hunter: `Get-FolderManifest` pomija błędy odczytu i może dać fałszywą różnicę przy użyciu profilu przez inny proces — folder czytają tylko metadane, a maszyna ma jedną sesję na żywo; dwa biegi na żywo dały równe manifesty (12306 plików).
+  - `[low]` `[patch]` Blind Hunter: nieaktualny tekst `VERDICT PASS`, długi `.SYNOPSIS`, nowe komentarze po polsku w plikach C# — poprawione: dodane komentarze XML w `ShellOutbox.cs` i `ShellBridge.cs` są po angielsku (polityka języków); reszta (tekst PASS, długość SYNOPSIS) odrzucona jako kosmetyka.
+  - `[low]` `[reject]` Blind Hunter: fixture to jednorazowy zapis z pidami, czasami i wersją; przypadki „nowy warunek `true`” używają ręcznych wpisów `superviseChildReady` — tak każe plan (wycinek prawdziwego logu bazy plus mutacje); dobry bieg pokrywa bieg na żywo.
+  - `[false]` `[reject]` Edge Case Hunter: czas przywrócenia pobierany po `Move-Item`/`Remove-Item`, dziecko startujące w tej luce nie liczy się i oczekiwanie wisi 120 s — dziecko startuje po 2000 ms backoffu (próba >= 2), a kontrola przywraca w ciągu ok. 100 ms od wpisu; luka to mikrosekundy.
+  - `[low]` `[reject]` Edge Case Hunter: nieudana wysyłka na `ready` zostawia stronę bez snapshotu do następnej publikacji — ten sam punkt co pierwszy wiersz.
+  - `[low]` `[reject]` Edge Case Hunter: `TakePending` i `Latest` w osobnych lockach slotu, publikacja między nimi daje duplikat wysyłki i drugi `snapshotPublished` — duplikat jest nieszkodliwy (`bridge.ts` odrzuca tylko `rev` mniejszy), a proponowana odwrotna kolejność gubiłaby publikację, czego plan zabrania.
+  - `[low]` `[reject]` Edge Case Hunter: `Get-FolderManifest` z `-ErrorAction SilentlyContinue` pomija pliki bez śladu — jak wiersz o manifeście wyżej.
+  - `[low]` `[reject]` Edge Case Hunter: detail kroków 4 i 9 liczy `Children.Count - 1` — jak wyżej.
+  - `[low]` `[reject]` Edge Case Hunter: `couldNotRun` tylko w kroku 11 — jak wyżej, zakres planu.
+  - `[false]` `[reject]` Edge Case Hunter: scalony pierwszy snapshot może złamać `Get-UpdatePhaseSequence` w `check-update.ps1` — funkcja składa powtórzenia w jedno, wiodące `idle` jest opcjonalne (l. 163-165), a plan (Design Notes) uznał ryzyko za niskie; `check-update.ps1` jest w E2E.
+  - `[low]` `[reject]` Verification Gap: stary test `The_home_screen_callback_does_not_run_before_the_page_is_ready` ma nieaktualny komentarz i nie odróżnia starego zachowania — plan zabrania zmiany treści istniejących metod, a nowa metoda `A_snapshot_published_after_attach_and_before_ready_is_not_sent_and_not_logged` pokrywa ten wiersz.
+  - `[low]` `[reject]` Verification Gap: ścieżka `VERDICT could not run` (exit 2) pokryta tylko przez `Get-CheckedStepStatus` — pokrycie na żywo jest rzadkie, a fix (wyjęcie funkcji werdyktu i przypadki selftestu) to nowa powierzchnia ponad zakres planu; zapisane jako ryzyko resztkowe.
+  - `[low]` `[reject]` Verification Gap, inne: duplikat wysyłki przy publikacji między `TakePending` a `Latest` — jak wyżej.
+  - `[false]` `[reject]` Intent Alignment: bieg L nie zależy od poprawki produktu (czeka na stan supervisora) — to właśnie wymaga ticket („Bieg L czeka na stan, który przeżywa padnięcie shella”); poprawka produktu naprawia znacznik dla pozostałych kontroli.
+  - `[false]` `[reject]` Intent Alignment: lista kontroli czekających na `snapshotPublished` nie jest w diffie — jest w planie, `## Design Notes` („Przegląd kontroli”), jak wymaga ticket.
+  - `[false]` `[reject]` Intent Alignment: DW-351 rozwiązane przez dopuszczenie 403 i 429, nie odcięcie — ticket dopuszcza obie drogi; 429 to ten sam limit GitHuba (Design Notes).
+  - `[false]` `[reject]` Intent Alignment: `couldNotRun` i manifest ponad treść ticketu — to P2 i P3 z retro wskazane w planie (Tasks) i wymagane w briefie.
+  - `[false]` `[reject]` Intent Alignment: nie widać, czy reguła „snapshotPublished although the shell failed” jest stara — jest stara (`Get-ShellFailureRunProblems`, l. 567 bazy), a selftest używa jej na wycinku bazy.
+
+## Design Notes
+
+Decyzje planu (2026-11-27 (auto), etap plan, ran on UM760):
+- **Droga (a), nie (b)** (zalecenie retro, „Otwarte pytania” pkt 1). `readySignaled` i `superviseChildReady` istnieją tylko pod supervisorem, a kilkanaście kontroli uruchamia aplikację bez niego, więc (b) musiałaby zmienić je wszystkie. Droga (a) naprawia znacznik u źródła. Strona i tak dostaje `Latest` na `ready` (AD-16: „`ready` → najnowszy snapshot”), a listener istnieje przed `ready` (`bridge.ts:179-181`), więc nic nie ginie.
+- **Warunek biegów L i W w logu supervisora.** Wpisy `supervise` przeżywają padnięcie dziecka. `superviseChildReady` dziecka startującego po przywróceniu znaczy ekran główny po `ready`. Bieg W ma ten sam wzór (blokada zdejmowana po drugim `supervisorChildExited`, koniec na `snapshotPublished`), więc dostaje ten sam warunek. Ocena `Get-ShellFailureRunProblems` zostaje: wymaga zera `snapshotPublished` u padniętych dzieci, czego produkt bazy nie spełniał.
+- **`updateCheckFailed` dopuszczony, nie odcięty.** `MEDIASTATION_UPDATE_API` nie dochodzi do procesów `Start-ScheduledTask`, a zmiana akcji zadania łamie `Get-TaskProblems`. Dopuszczone są tylko `httpStatus` 403 i 429 (limity GitHuba), bo `check-supervise` nie sprawdza Updatera (robi to `check-update.ps1`). Każdy inny błąd Updatera dalej czerwieni werdykt.
+- **P2 w zakresie tej kontroli.** `couldNotRun` dostaje krok, który niczego nie ocenił (krok 11 bez biegów). Werdykt z takim krokiem to `could not run`, exit 2, jak w preflight. Liczby sprawdzonych i przepuszczonych wpisów są w `detail` kroków 9 i 11. Inne kontrole nie są ruszane (Never).
+- **Manifest zamiast hasha bajtów `profiles\`.** Folder ma 2,6 GB i 12 306 plików. Kontrola tylko czyta go przez `Copy-NetflixProfile` (robocopy), więc zmiana nazwy, długości albo czasu zapisu wystarcza jako dowód.
+
+Przegląd kontroli czekających na `snapshotPublished` (2026-11-27, subagent Explore, grep `tools/`):
+- Czekają na `snapshotPublished` jako ekran główny (`Count -ge 1` po starcie albo restarcie, bez kolejności względem `shellReady`): `check-audio-tiles.ps1:973`, `check-browserhost-restart:199`, `-reload:150`, `-reconnect:210`, `-tracer:206`, `-errors:193`, `-adopt:254`, `-action:163`, `check-foreground-report.ps1:514`, `check-native-tracer.ps1:372`, `check-moonlight-host.ps1:1313`, `check-moonlight-return.ps1:728`, `check-netflix-playback:181`, `-screens:179`, `-pause:1284`, `check-netflix-dpad\helpers.ps1:61`, `check-osk-netflix\foreground.ps1:387`, `check-osk-netflix\moonlight-ui.ps1:235`, `check-smoke.ps1:905`, `check-home-s10.ps1:1379,1733`, `spike-3-11.ps1:345`, `inject-power.ps1:268`, `check-install.ps1:458,513`, `check-update.ps1:934,1042,1058`, `check-supervise.ps1` (ok. 20 oczekiwań). Droga (a) wzmacnia każdą z nich: wpis przychodzi dopiero po `ready`.
+- Liczą wpisy albo czytają pola: `check-update.ps1:106-166` (`Get-UpdatePhaseSequence`: fazy przed `ready` zlewają się w jeden `Latest`; tylko `offer` może przyjść przed `ready`, a wiodące `idle` jest opcjonalne, l. 163; ryzyko niskie, `check-update.ps1` w E2E); `inject-power.ps1:156-193` i `check-osk-netflix.ps1:528-530, 769, 790` (publikacje po `ready`, bez wpływu); `check-moonlight-host.ps1:438-452` (czas od pierwszego wpisu, może się przesunąć o chwilę, bez wpływu). `check-install.ps1:118-125` i `check-supervise.ps1:546-572, 731` wymagają zera wpisów u padniętego dziecka: droga (a) je wzmacnia.
+- Żadna kontrola, test ani dokument nie wymaga `snapshotPublished` przed `ready`. Fixture'y (`check-install`, `check-hotfix-driver`, `check-update`, `check-supervise`) mają `snapshotPublished` bez `shellReady` przed nim; selftesty dalej przechodzą, bo żadna ocena nie sprawdza tej kolejności. Fixture'y zostają.
+
+## Verification
+
+**Commands:**
+- `powershell -NoProfile -Command "$env:COMPUTERNAME; (Get-CimInstance Win32_BaseBoard).Product; (Get-CimInstance Win32_ComputerSystem).Model"` -- expected: maszyna zapisana w Implementation Notes.
+- `dotnet test MediaStation.slnx` (z katalogu worktree) -- expected: 0 czerwonych; nowe testy `ShellOutboxTests` i `ShellBridgeTests` wśród przechodzących.
+- `git diff --stat` z pierwszego kryterium akceptacji (ta sama lista ścieżek) -- expected: puste.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -SelfTest` i `pwsh -NoProfile -File tools/check-supervise.ps1 -SelfTest` -- expected: exit 0 w obu.
+- Merge checks (`_bmad/custom/fp-orchestrator.toml`, `workflow.merge_checks`): `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1`, `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-run-entries.ps1`, `pwsh -NoProfile -File tools/check-checks-module.ps1`, `pwsh -NoProfile -File tools/check-run-entries.ps1`, `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-all-check-selftests.ps1`, `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` -- expected: exit 0 w każdym (`SELFTESTS PASS`). Kroki `web/` nie dotyczą (bez zmian w `web/`); kontrole `check-netflix-dpad`, `-pause`, `check-home-s10` nie dotyczą (bez zmian).
+- `git diff --stat -- _bmad-output/initiative-mediastation-mvp/deferred-work.md` i `git ls-files --eol` tego pliku -- expected: tylko linie DW-323 i DW-351 (i nowe wpisy, jeśli są), `w/crlf`.
+- Raz na żywo przed `built` (P1): `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -Netflix` -- expected: wynik zapisany w Implementation Notes; werdyktem jest E2E.
+
+**E2E (fp-e2e stage):**
+- Przed każdym biegiem i po nim: hash `%LOCALAPPDATA%\MediaStation\config\` (`Get-FolderHash`) i manifest `%LOCALAPPDATA%\MediaStation\profiles\` zapisane w planie; brak zadania `MediaStation-Check-*` i procesu pod katalogiem kontroli po biegu; `Programs\MediaStation` jak przed biegiem.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1` trzy razy -- expected: 3 z 3 `VERDICT PASS` (exit 0), krok 9 `pass` w każdym `steps.jsonl` (padnięte dzieci bez `snapshotPublished`, `index.html` przywrócony w trakcie, dziecko z `superviseChildReady` po przywróceniu), krok 11 `pass` z liczbą ocenionych biegów > 0.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -Netflix` trzy razy -- expected: jak wyżej, 3 z 3 `VERDICT PASS`, krok 12 (Netflix) `pass` albo `notApplicable` z powodem (np. ekran `limit`); tylko kopia profilu, żadnej akcji na stronie Netflixa.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-update.ps1` i `tools/check-install.ps1` na stand-inie -- expected: `VERDICT PASS`, ten sam werdykt co przed wpisem (retro: oba PASS na `b014768`).
+- Przegląd listy kontroli z Design Notes: `rg -n "snapshotPublished" tools` daje te same pliki co lista; rozbieżność zapisana w planie.
+- Werdykt kroku, który nie sprawdził żadnego obiektu, to `could-not-run`, nie `pass`; werdykt E2E podaje liczbę sprawdzonych i przepuszczonych wyjątkiem (P2).
+
+## Auto Run Result
+
+Status: ready-for-dev (etap plan, `bmad-build-auto`, route `full`, pinned; halt po planowaniu). Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-27, baseline `37c4012ce94a9e757b80781a8d727843e35a18a5`, gałąź `ticket/11.23-znacznik-ekranu-glownego-snapshotpublished-tylko`. Kodu nie zmieniono. `risk: medium` (z ticketu; badanie nie podniosło). Decyzje (auto): droga (a); warunek biegów L i W na `superviseChildReady` po przywróceniu; `updateCheckFailed` dopuszczony tylko dla `httpStatus` 403 i 429; `couldNotRun` i liczniki w krokach 9 i 11; manifest `profiles\` zamiast hasha bajtów (Design Notes). Badanie: dwa subagenty Explore (bieg L i listy `warn` `check-supervise.ps1`; przegląd kontroli z `snapshotPublished`, strona i testy). `render_skill.py` raz padł z `[WinError 5]`; powtórka przez `tools/render-skill-retry.py` przeszła (AGENTS.md).
+
+### Etap dev (`bmad-build-auto`, 2026-11-27, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built. `followup_review_recommended: false` (przegląd: 0 poprawek `patch` o werdykcie `high` lub `medium`; jedna `low`).
+
+- Zmiana: droga (a). `ShellOutbox.Drain` oddaje snapshot tylko po `ready`; `MarkReady()` zdejmuje wstrzymany snapshot ze slotu i zwraca `Latest`; `ShellBridge` używa tej odpowiedzi. Bieg L i W w `check-supervise.ps1` czekają na `superviseChildReady` dziecka startującego po przywróceniu; `updateCheckFailed` 403/429 przepuszczony i policzony (też w oknie biegu A); `couldNotRun` i exit 2; manifest `profiles\`; kroki 4, 9 i 11 z licznikami.
+- Pliki: `src/MediaStation.App/Shell/ShellOutbox.cs`, `ShellBridge.cs` (produkt); `tests/MediaStation.Core.Tests/ShellOutboxTests.cs`, `ShellBridgeTests.cs` (9 nowych metod); `tools/check-supervise.ps1` (kontrola, selftest 296 przypadków); `tools/fixtures/check-supervise.run-l-baseline.fixture.jsonl` (nowy, wycinek prawdziwego logu bazy); `_bmad-output/.../deferred-work.md` (DW-323 i DW-351 `done` z commitem `e8fcc478abe8db657dd90254d2c91aeb8a9b0d70`, nowy DW-363); plan.
+- Przegląd (thorough, 4 soczewki): 25 uwag — patch 1 (low: komentarze XML po angielsku), odroczone 0, odrzucone 24 z powodami w `## Review Triage Log` (false 10, low 14).
+- Weryfikacja: `dotnet test MediaStation.slnx` 5426 testów, 0 niepowodzeń (1 pominięty, istniejący); po poprawce komentarzy 198 testów (Shell, Supervis, Readiness) zielonych; diff chronionych ścieżek pusty; `-SelfTest` PASS 296 w 5.1 i 7; merge checks 6 z 6 exit 0; P1 na żywo: bieg 1 `VERDICT FAIL` tylko w kroku 14 (DW-363, wyścig pauzy Netflixa), powtórka `VERDICT PASS`; kroki 4, 9, 11 `pass` w obu; hash `config\` i manifest `profiles\` bez zmian. Znane niestabilne testy: żaden nie padł (powtórki: 0).
+- Ryzyka resztkowe: (1) DW-363: `warn pauseResolved {timeout}` w kroku 14 (`-Netflix`) może dać czerwony werdykt w którymś z trzech biegów E2E; (2) ścieżka `VERDICT could not run` pokryta w selftescie tylko przez `Get-CheckedStepStatus`; (3) `check-update.ps1` i `check-install.ps1` na stand-inie oraz 3 z 3 biegi `check-supervise.ps1` to zadanie etapu E2E.

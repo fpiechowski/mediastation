@@ -3429,7 +3429,8 @@ source_spec: epic-deploy-resilience, ticket 11.5 (plan, `## E2E checks`, attempt
 severity: low
 reason: W pierwszym biegu `check-supervise.ps1 -Netflix` krok 9 (run L) padł: dziecko 1 zapisało `snapshotPublished` tuż przed awarią shella, warunek oczekiwania był spełniony od razu i kontrola nie przywróciła `index.html`. Powtórzenie przeszło (`VERDICT PASS`). Ticket 11.5 nie dotyka tego kodu ani `snapshotPublished` w `src`; przyczyna to wniosek z logów, nie odtworzony błąd. Dowód: `supervise-evidence-20261125183012`. Naprawa: warunek ma czekać na stan, który przeżywa awarię shella (nowe dziecko po restarcie), nie na sam wpis `snapshotPublished`.
 owner: epic-deploy-resilience
-status: open
+status: done
+Update 2026-11-27 (auto), Dev 11.23 [ticket 11.23], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): done in commit e8fcc478abe8db657dd90254d2c91aeb8a9b0d70. Przyczyna wg retro (Weryfikacja pkt 4) to nie rzadki wyscig kontroli, lecz semantyka logu produktu: `ShellOutbox.Drain` oddawal snapshot stronie przed jej `ready`, wiec `snapshotPublished` pojawial sie ok. 40 ms przed `navigationFailed` i warunek biegu L spelnial sie od razu (5 z 5 biegow). Produkt loguje teraz `snapshotPublished` tylko dla strony po `ready`, a bieg L i bieg W czekaja na `superviseChildReady` dziecka startujacego po przywroceniu pliku.
 
 ### DW-324: `OrchestratorLoopAdoptionWindowTests.Pause_and_close_deadlines_in_the_window_are_info_and_the_others_stay_warnings` pada sporadycznie (czeka 10 s na `pauseResolved`).
 origin: Dev 11.8 (2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3685,7 +3686,8 @@ source_spec: epic-deploy-resilience, ticket 11.20 (E2E checks, attempt 2)
 severity: low
 reason: When the update check gets HTTP 403 from GitHub (rate limit), the app logs the warn entry `updateCheckFailed`. The warn list of every run does not allow it, so `check-supervise.ps1` ends `VERDICT FAIL` with 20 problems that all name this entry, and run A counts it as a second warn next to `appStateChanged`. Attempt 1 passed when the check was not rate limited. A fix is to isolate the update check in the check (no network) or to allow `updateCheckFailed` with `httpStatus` 403 on the list.
 owner: epic-deploy-resilience
-status: open
+status: done
+Update 2026-11-27 (auto), Dev 11.23 [ticket 11.23], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): done in commit e8fcc478abe8db657dd90254d2c91aeb8a9b0d70. `check-supervise.ps1` lets through `warn updateCheckFailed` with `reason: httpStatus` and `status` 403 or 429 in every run (also the run A window), counts the entries in step 11 and in a REMARK, and every other updateCheckFailed still fails the verdict.
 
 ### DW-352: Podział `check-moonlight-host.ps1` (1630 linii, 71 funkcji na bazie `1c3bfaa`, przed przeniesieniem sześciu funkcji) na pliki kroków jak `check-netflix-dpad/` jest odroczony (A4).
 origin: Dev 11.21 (2026-11-27 (auto), plan decyzja 4), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3785,5 +3787,14 @@ location: `tools/check-smoke.ps1:803` (`-Publish`), `tools/check-browserhost-e2e
 source_spec: epic-deploy-resilience, ticket 11.22 (plan, Boundaries, Never)
 severity: low
 reason: `dotnet publish src/MediaStation.App` przywraca tylko App i Core, a target `BuildWeb` buduje też `tests\MediaStation.Core.Tests`. 11.22 dodał restore tego projektu do `tools/package.ps1`, ale obie kontrole wołają `dotnet publish` same. W checkoucie bez świeżego restore testów `check-smoke.ps1` kończy się `could-not-run` (`Stop-CouldNotRun`, l. 804), a `check-browserhost-e2e.ps1` dopisuje błąd do preflightu (l. 638) i `Get-Verdict` daje `fail`, więc ta druga kontrola daje FAIL z powodu środowiska, nie błędu produktu. Do zrobienia: restore projektu testów przed publish w obu kontrolach albo wywołanie `package.ps1`; bieg na żywo `check-browserhost-*` dopiero po DW-322 (nie wolno ich uruchamiać na żywo).
+owner: epic-deploy-resilience
+status: open
+
+### DW-363: `check-supervise.ps1 -Netflix`, krok 14 (bieg H2): `warn pauseResolved {outcome: timeout}` przy adopcji przeglądarki Netflixa czerwieni werdykt.
+origin: Dev 11.23 (P1, pierwszy bieg na żywo, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-supervise.ps1` (krok 14, lista `$allowedH`), produkt: `Orchestrator` (pauza aplikacji przy adopcji strony)
+source_spec: epic-deploy-resilience, ticket 11.23 (plan, Implementation Notes, P1)
+severity: low
+reason: W pierwszym biegu `check-supervise.ps1 -Netflix` na kodzie 11.23 (`supervise-evidence-20261127172553`) kroki 4, 9, 11 i 16 przeszły, a krok 14 padł jednym problemem: nowy supervisor N miał `warn pauseResolved {appId: supervise-check-netflix, cmdId: 15, outcome: timeout}` (bez `reason`), 0,5 s po `appAdopted` i 22 ms po `pageSessionReady`; `pagePauseResult {paused: true}` przyszedł 10 ms później jako `staleAnswer`. Ten sam `warn` jest w kroku 12 (bez oceny listy). Powtórka (`supervise-evidence-20261127173103`) dała `VERDICT PASS` i 0 takich wpisów, więc to wyścig czasu adopcji strony i terminu pauzy, nie skutek zmiany 11.23 (dotyka tylko shella; strona Netflixa jej nie widzi). Wcześniejsze biegi H2 z 2026-11-26 przeszły. Naprawa to decyzja produktu (czy `timeout` pauzy przy adopcji jest `warn`, jak `adoptionPending` jest `info`) albo wpis na liście `$allowedH`; wymaga zmiany w kodzie poza zakresem 11.23.
 owner: epic-deploy-resilience
 status: open

@@ -16,9 +16,10 @@ namespace MediaStation.App.Shell;
 /// Logika leży poza WebView2: <see cref="ShellOutbox"/> (kolejka host → UI) i <see cref="ShellMessageGate"/>
 /// (walidacja UI → host). <see cref="Publish"/> i <see cref="PublishAction"/> tylko zapisują do outboxa i planują
 /// jeden <see cref="Flush"/> na wątku UI (AD-14); <c>ready</c> z UI odsyła najnowszy snapshot (wpis <c>shellReady</c>), więc handshake
-/// usuwa wyścig nawigacji z pierwszą publikacją. Snapshot opublikowany przed <c>ready</c> (albo po przepuszczonej nawigacji
-/// głównej ramki, do następnego <c>ready</c>) nie jest wysyłany ani logowany: wpis <c>snapshotPublished</c> znaczy „snapshot
-/// doszedł do strony po jej <c>ready</c>”, czyli ekran główny (11.23, DW-323). Odrzucone wiadomości trafiają do logu jako <c>bridgeMessageRejected</c>,
+/// usuwa wyścig nawigacji z pierwszą publikacją.
+/// A snapshot published before <c>ready</c> (or after an allowed main-frame navigation, until the next <c>ready</c>) is not sent
+/// and not logged. The <c>snapshotPublished</c> entry means "a snapshot reached a page after its <c>ready</c>", the home screen
+/// (11.23, DW-323). Odrzucone wiadomości trafiają do logu jako <c>bridgeMessageRejected</c>,
 /// a odrzucone Actions jako <c>shellActionDropped</c>.
 /// </summary>
 public sealed class ShellBridge
