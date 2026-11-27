@@ -3,7 +3,7 @@ title: 'tools/package.ps1 przywraca projekt testów przed dotnet publish, żeby 
 type: 'bugfix'
 ticket: 22
 created: '2026-11-27'
-status: 'built'
+status: done
 baseline_revision: 'cad7a7e94f8413480bdcb6d5e462610cae7891d8'
 route: 'full'
 route_source: 'pinned'
