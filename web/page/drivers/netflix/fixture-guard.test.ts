@@ -159,6 +159,14 @@ describe('findForbidden', () => {
     expect(findForbidden(page(`<li data-uia="${value}"></li>`))).toEqual(['wartość spoza listy: atrybut data-uia w li']);
   });
 
+  it.each(['season-pane-item-81234567', 'season-pane-item-Tajny', 'season-pane-item-123', 'season-pane-item-', 'season-pane-item-1-card'])('data-uia: a season item with an id or a name does not pass: %s', (value) => {
+    expect(findForbidden(page(`<div data-uia="${value}"></div>`))).toEqual(['wartość spoza listy: atrybut data-uia w div']);
+  });
+
+  it.each(['season-pane-item-1', 'season-pane-item-12', 'episode-pane-item', 'scrubber'])('data-uia of the bar and panels in the norm: %s', (value) => {
+    expect(findForbidden(page(`<div data-uia="${value}"></div>`))).toEqual([]);
+  });
+
   it.each(['selector-audio-subtitle', 'audio-item-1', 'audio-item-selected-12', 'subtitle-item-Off', 'subtitle-item-selected-Off', 'subtitle-item-99'])('data-uia of the panel in the norm: %s', (value) => {
     expect(findForbidden(page(`<li data-uia="${value}"></li>`))).toEqual([]);
   });

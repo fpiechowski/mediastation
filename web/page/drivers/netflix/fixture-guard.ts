@@ -90,6 +90,9 @@ const UIA_VALUES = [
   'control-back10',
   'control-forward10',
   'control-volume-medium',
+  'control-volume-high',
+  'control-volume-low',
+  'control-volume-off',
   'control-audio-subtitle',
   'control-speed',
   'control-fullscreen-enter',
@@ -101,6 +104,30 @@ const UIA_VALUES = [
   'watch-credits-seamless-button',
   'watch-video-player-view-minimized',
   'selector-audio-subtitle',
+  // Control bar and the panels of episodes, speed and volume (measurement of ticket 13.1, 2026-11-27).
+  'controls-time-remaining',
+  'selector-episode',
+  'season-pane',
+  'season-pane-title',
+  'episode-pane',
+  'episode-pane-back',
+  'selector-episode-header',
+  'episode-pane-item',
+  'episode-pane-item-number',
+  'episode-pane-item-preview-closed',
+  'episode-pane-item-preview-open',
+  'episode-pane-item-now-playing',
+  'watch-video-speed-controls',
+  'playback-speed',
+  'playback-speed-item',
+  'playback-speed-item-active',
+  'playback-speed-indicator',
+  'playback-speed-label',
+  'watch-video-volume-content',
+  'scrubber',
+  'scrubber-rail',
+  'scrubber-rail-filled',
+  'scrubber-knob',
   // Niezmierzone: z ręcznego fixture'a `watch-still-watching.html` (7.28); prawdziwy zrzut musi ją potwierdzić albo usunąć.
   'interrupt-autoplay-continue',
   'field-userLoginId',
@@ -109,13 +136,15 @@ const UIA_VALUES = [
 ];
 const UIA_ROW = /^carousel-row-section-\d{1,4}$/;
 // A panel item names its language in a real dump, so only a number or `Off` passes (the sanitizer gives these).
+// A season item of the episode panel: the sanitizer gives a number, a real dump has the id of the season.
+const UIA_SEASON_ITEM = /^season-pane-item-\d{1,2}$/;
 const UIA_PANEL_ITEM = /^(audio|subtitle)-item(-selected)?-(Off|\d{1,2})$/;
 
 const ATTRIBUTE_VALUES: Readonly<Record<string, (value: string) => boolean>> = {
-  'data-uia': (value) => UIA_VALUES.includes(value) || UIA_ROW.test(value) || UIA_PANEL_ITEM.test(value),
+  'data-uia': (value) => UIA_VALUES.includes(value) || UIA_ROW.test(value) || UIA_PANEL_ITEM.test(value) || UIA_SEASON_ITEM.test(value),
   class: (value) => value.trim().split(/\s+/).every((token) => CLASS_TOKENS.includes(token)),
   id: VALUES('appMountPoint'),
-  role: VALUES('button', 'dialog', 'link', 'menu', 'menuitem'),
+  role: VALUES('button', 'dialog', 'link', 'menu', 'menuitem', 'slider'),
   type: VALUES('button', 'text', 'password', 'submit'),
   lang: VALUES('pl', 'en'),
   tabindex: VALUES('-1', '0'),

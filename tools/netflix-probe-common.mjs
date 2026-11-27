@@ -1,0 +1,443 @@
+// Shared parts of the live Netflix probes (`netflix-watch-panel-probe.mjs` from ticket 12.9, `netflix-watch-bar-probe.mjs` from
+// ticket 13.1): the raw CDP client, the refusals, the profile copy and the Edge start and stop, the page functions that spy on events and
+// send untrusted ones, and the rule for the position to come back to (DW-180). Not product code. A probe never touches
+// `profiles\netflix`: it works on a copy without caches in a temp folder, on a port outside AD-11, over raw CDP without
+// `Runtime.enable` and without `Input.*` (the guard in `Cdp.send`, AD-1).
+import { spawn, spawnSync } from 'node:child_process';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+export const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+export const BASE = 'https://www.netflix.com';
+export const PAGE_WAIT_MS = 30_000;
+export const VIDEO_WAIT_MS = 60_000;
+export const dataRoot = join(process.env.LOCALAPPDATA, 'MediaStation');
+export const sourceProfile = join(dataRoot, 'profiles', 'netflix');
+export const lockPath = join(dataRoot, 'pause-measure', 'foreground.lock');
+export const EXCLUDED_DIRS = ['Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache'];
+export const LIMIT_PATTERN = /too many (people|devices|screens)|more (devices|screens)|in use on (too many|another)|zbyt wiel\p{L}* (os|urządz|ekran)|zbyt dużo (os|urządz|ekran)|limit (ekran|urządze)/iu;
+export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// ── Page functions, evaluated as `(${fn})(arg)`: each one is self-contained ─
+
+export function installSpy() {
+  if (window.__msProbeSpy) return true;
+  const log = [];
+  const types = ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'mousemove', 'pointermove', 'keydown', 'keyup', 'focusin', 'focusout'];
+  for (const type of types) {
+    window.addEventListener(
+      type,
+      (event) => {
+        const target = event.target;
+        const uia = target && target.closest ? (target.closest('[data-uia]')?.getAttribute('data-uia') ?? null) : null;
+        // A running number per entry: the log drops its oldest entries, so an index into it would drift.
+        log.push({ seq: ++window.__msProbeSpy.seq, type, trusted: event.isTrusted, uia, key: event.key ?? null, ms: Math.round(performance.now()) });
+        if (log.length > 600) log.shift();
+      },
+      true,
+    );
+  }
+  window.__msProbeSpy = { log, seq: 0, mark: 0 };
+  return true;
+}
+
+export function takeEvents() {
+  const probe = window.__msProbeSpy;
+  if (!probe) return null;
+  const slice = probe.log.filter((entry) => entry.seq > probe.mark);
+  probe.mark = probe.seq;
+  return slice;
+}
+
+export function uiaCounts() {
+  const counts = {};
+  for (const element of document.querySelectorAll('[data-uia]')) {
+    const uia = element.getAttribute('data-uia');
+    counts[uia] = (counts[uia] ?? 0) + 1;
+  }
+  return counts;
+}
+
+// The new `data-uia` after an action, and an outline of the smallest element holding all of them that is not the player itself.
+export function describeNew(before) {
+  const after = {};
+  for (const element of document.querySelectorAll('[data-uia]')) {
+    const uia = element.getAttribute('data-uia');
+    after[uia] = (after[uia] ?? 0) + 1;
+  }
+  const added = Object.keys(after).filter((uia) => (before[uia] ?? 0) < after[uia]);
+  const removed = Object.keys(before).filter((uia) => (after[uia] ?? 0) < before[uia]);
+  const nodes = added.flatMap((uia) => Array.from(document.querySelectorAll(`[data-uia="${CSS.escape(uia)}"]`)));
+  let root = nodes[0] ?? null;
+  while (root && !nodes.every((node) => root.contains(node))) root = root.parentElement;
+  const style = (element) => {
+    const s = getComputedStyle(element);
+    return { bg: s.backgroundColor, color: s.color, overflowX: s.overflowX, overflowY: s.overflowY, position: s.position, opacity: s.opacity, visibility: s.visibility, radius: s.borderRadius, weight: s.fontWeight, display: s.display };
+  };
+  const outline = (element, depth) => {
+    const r = element.getBoundingClientRect();
+    const attrs = {};
+    for (const { name, value } of element.attributes) if (name === 'data-uia' || name === 'role' || name === 'tabindex' || name === 'type' || name.startsWith('aria-')) attrs[name] = name === 'aria-label' ? value.slice(0, 40) : value;
+    const own = Array.from(element.childNodes).filter((node) => node.nodeType === 3).map((node) => node.nodeValue.trim()).join(' ').slice(0, 40);
+    const entry = { tag: element.localName, attrs, cls: (element.getAttribute('class') ?? '').slice(0, 80), text: own, rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], scroll: element.scrollHeight > element.clientHeight + 1 ? [element.scrollTop, element.scrollHeight, element.clientHeight] : null, style: style(element) };
+    if (depth < 14 && element.children.length > 0) entry.children = Array.from(element.children).slice(0, 40).map((child) => outline(child, depth + 1));
+    return entry;
+  };
+  return { added, removed, root: root ? outline(root, 0) : null, rootUia: root?.getAttribute('data-uia') ?? null };
+}
+
+// Handler names of React props on an element and its ancestors, and whether a handler's source reads `isTrusted`.
+export function handlers(selector) {
+  const element = document.querySelector(selector);
+  if (!element) return null;
+  const out = [];
+  for (let node = element, depth = 0; node && depth < 8; node = node.parentElement, depth++) {
+    const key = Object.keys(node).find((name) => name.startsWith('__reactProps'));
+    if (!key) continue;
+    const props = node[key] ?? {};
+    const names = Object.keys(props).filter((name) => /^on[A-Z]/.test(name) && typeof props[name] === 'function');
+    if (names.length === 0) continue;
+    out.push({ depth, uia: node.getAttribute('data-uia'), tag: node.localName, handlers: names.map((name) => ({ name, readsTrusted: String(props[name]).includes('isTrusted') })) });
+  }
+  return out;
+}
+
+// Untrusted events on one element. `at` is a point in client coordinates (default: the centre of the element). `held` says the primary
+// button is down for the moves (`buttons: 1`), as in a drag after `pointerdown`; a plain hover or wake has `buttons: 0`.
+export function dispatch({ selector, kinds, at, held = false }) {
+  const element = selector === ':active' ? document.activeElement ?? document.body : document.querySelector(selector);
+  if (!element) return false;
+  const r = element.getBoundingClientRect();
+  const point = { clientX: Math.round(at ? at.x : r.x + r.width / 2), clientY: Math.round(at ? at.y : r.y + r.height / 2), bubbles: true, cancelable: true, composed: true, view: window };
+  for (const kind of kinds) {
+    if (kind === 'click()') element.click();
+    else if (kind === 'focus()') element.focus();
+    else if (kind.startsWith('key:')) {
+      const [, type, key] = kind.split(':');
+      element.dispatchEvent(new KeyboardEvent(type, { key, code: key === ' ' ? 'Space' : key, bubbles: true, cancelable: true, composed: true }));
+    } else if (kind.startsWith('pointer')) element.dispatchEvent(new PointerEvent(kind, { ...point, bubbles: !kind.endsWith('enter') && !kind.endsWith('leave'), pointerType: 'mouse', isPrimary: true, button: kind === 'pointermove' ? -1 : 0, buttons: kind === 'pointerdown' || (held && kind === 'pointermove') ? 1 : 0 }));
+    else element.dispatchEvent(new MouseEvent(kind, { ...point, bubbles: !kind.endsWith('enter') && !kind.endsWith('leave'), button: 0, buttons: kind === 'mousedown' || (held && kind === 'mousemove') ? 1 : 0 }));
+  }
+  return true;
+}
+
+export function pauseVideo() {
+  const video = document.querySelector('video');
+  if (video && !video.paused) video.pause();
+  return video ? video.paused : null;
+}
+
+// The seek API of the player model, in milliseconds.
+export function seekTo(ms) {
+  try {
+    const player = window.netflix.appContext.state.playerApp.getAPI().videoPlayer;
+    const ids = player.getAllPlayerSessionIds();
+    player.getVideoPlayerBySessionId(ids.find((id) => id.indexOf('watch') === 0) || ids[0]).seek(ms);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const SNAPSHOT = `(()=>{const c=document.documentElement.cloneNode(true);c.querySelectorAll('script,noscript').forEach((e)=>e.remove());return c.outerHTML;})()`;
+export const call = (fn, arg) => `(${fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`;
+export const exists = (selector) => `!!document.querySelector(${JSON.stringify(selector)})`;
+
+// ── CDP ─────────────────────────────────────────────────────────────────────
+
+export class Cdp {
+  static open(url) {
+    return new Promise((done, fail) => {
+      const ws = new WebSocket(url);
+      const cdp = new Cdp(ws);
+      ws.addEventListener('open', () => done(cdp));
+      ws.addEventListener('error', () => fail(new Error('ws error')));
+    });
+  }
+
+  constructor(ws) {
+    this.ws = ws;
+    this.nextId = 0;
+    this.pending = new Map();
+    ws.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id && this.pending.has(message.id)) {
+        const { done, fail } = this.pending.get(message.id);
+        this.pending.delete(message.id);
+        if (message.error) fail(new Error(message.error.message));
+        else done(message.result);
+      }
+    });
+    ws.addEventListener('close', () => {
+      for (const { fail } of this.pending.values()) fail(new Error('cdp closed'));
+      this.pending.clear();
+    });
+  }
+
+  send(method, params = {}) {
+    if (method === 'Runtime.enable' || method.startsWith('Input.')) throw new Error('AD-1: the probe sends no input and never Runtime.enable');
+    // A send on a closed socket is dropped without an error, so its promise would never settle.
+    if (this.ws.readyState !== 1) return Promise.reject(new Error('cdp closed'));
+    const id = ++this.nextId;
+    return new Promise((done, fail) => {
+      this.pending.set(id, { done, fail });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async evaluate(expression) {
+    const reply = await this.send('Runtime.evaluate', { expression, returnByValue: true });
+    if (reply.exceptionDetails) throw new Error(`page evaluate failed: ${reply.exceptionDetails.exception?.description?.slice(0, 200) ?? ''}`);
+    return reply.result.value;
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+// The probe cannot measure here for a reason that is not an error (exit code 2).
+export class NotApplicable extends Error {}
+
+export async function read(cdp, expression) {
+  try {
+    return await cdp.evaluate(expression);
+  } catch {
+    return null;
+  }
+}
+
+export async function waitFor(cdp, expression, ms = PAGE_WAIT_MS) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (await read(cdp, expression)) return true;
+    await sleep(250);
+  }
+  return false;
+}
+
+// ── Refusals, profile copy, Edge ────────────────────────────────────────────
+
+export function powershell(script) {
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  return spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { encoding: 'utf8', windowsHide: true });
+}
+
+const psLiteral = (text) => `'${text.replaceAll("'", "''")}'`;
+
+export function profileProcessIds(dir) {
+  const result = powershell(`
+    $dir = ${psLiteral(dir)}
+    Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$dir*" } | ForEach-Object { $_.ProcessId }
+  `);
+  if (result.status !== 0) return null;
+  return result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+}
+
+export function profileHeld(dir) {
+  const lockfile = join(dir, 'lockfile');
+  if (existsSync(lockfile)) {
+    try {
+      closeSync(openSync(lockfile, 'r+'));
+    } catch (error) {
+      if (['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) return true;
+    }
+  }
+  const ids = profileProcessIds(dir);
+  return ids === null || ids.length > 0;
+}
+
+// As netflix-dump-screens.mjs: an unreadable lock or one without a pid counts as held, so the probe refuses.
+export function lockHeld() {
+  if (!existsSync(lockPath)) return false;
+  let record = null;
+  try {
+    record = JSON.parse(readFileSync(lockPath, 'utf8').replace(/^\uFEFF/, ''));
+  } catch {
+    return true;
+  }
+  if (!record?.pid) return true;
+  try {
+    process.kill(record.pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+export function refuse(reason) {
+  console.log(JSON.stringify({ refused: true, reason }, null, 2));
+  process.exit(2);
+}
+
+// Code 2 with the reason when something blocks the probe: lock, MediaStation, Edge, source profile in use, the port answering.
+export async function refuseOnBlocks(port) {
+  if (lockHeld()) refuse('foreground.lock is held');
+  if (powershell("@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count").stdout.trim() !== '0') refuse('MediaStation is running');
+  if (!existsSync(EDGE)) refuse('msedge.exe not found');
+  if (!existsSync(sourceProfile)) refuse('no profiles\\netflix to copy');
+  if (profileHeld(sourceProfile)) refuse('profiles\\netflix is in use');
+  const portAnswers = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false);
+  if (portAnswers) refuse(`port ${port} already answers CDP`);
+}
+
+export const stampNow = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+
+// A copy of the profile without caches, Edge on it (kiosk, muted, no foreground) and a CDP client on its page. `session.copy` is the
+// temp folder. On a failure the caller still calls `stopSession` with what `startSession` left in `session`.
+export async function startSession(port, prefix, session) {
+  session.copy = mkdtempSync(join(tmpdir(), prefix));
+  const robocopy = spawnSync('robocopy', [sourceProfile, session.copy, '/E', '/XJ', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', ...EXCLUDED_DIRS, '/XF', 'lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket'], { stdio: 'ignore', windowsHide: true });
+  if (robocopy.status === null || robocopy.status >= 8) throw new Error(`robocopy exit code ${robocopy.status}`);
+  const args = [`--user-data-dir=${session.copy}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--disable-features=CalculateNativeWinOcclusion', '--kiosk', '--mute-audio', 'about:blank'];
+  const env = { ...process.env };
+  delete env.__COMPAT_LAYER;
+  session.edge = spawn(EDGE, args, { env, stdio: 'ignore' });
+  let target = null;
+  for (let i = 0; i < 120 && !target; i++) {
+    await sleep(500);
+    const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((reply) => reply.json(), () => null);
+    target = list?.find((entry) => entry.type === 'page' && !entry.url.startsWith('devtools://')) ?? null;
+  }
+  if (!target) throw new Error('no page target');
+  session.product = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).Browser;
+  session.cdp = await Cdp.open(target.webSocketDebuggerUrl);
+  return session.cdp;
+}
+
+// Closes the client, ends Edge and its children, removes the copy. Returns false when the copy could not be removed.
+export async function stopSession(session) {
+  if (session.cdp) session.cdp.close();
+  if (session.edge) {
+    spawnSync('taskkill', ['/PID', String(session.edge.pid), '/T'], { stdio: 'ignore' });
+    await sleep(3000);
+  }
+  if (!session.copy) return true;
+  for (const id of profileProcessIds(session.copy) ?? []) spawnSync('taskkill', ['/PID', id, '/T', '/F'], { stdio: 'ignore' });
+  await sleep(1500);
+  try {
+    rmSync(session.copy, { recursive: true, force: true, maxRetries: 10, retryDelay: 1000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ── The page of /browse, as the probes enter it ─────────────────────────────
+
+export const GATE = '[data-uia="profile-gate-screen"], [data-uia="profile-selector"]';
+export const GATE_TILE = 1;
+export const GATE_CLICKS = 8;
+export const GATE_CLICK_MS = 8000;
+
+// Opens /browse and returns the `jbv` of the first `progress-card` and of all of them. By default it never chooses a profile (the 12.9 rule: the first tile
+// could be another member's or a kids profile, whose history the title would reach). With `passGate` it passes the gate on the profile
+// copy like `Wait-Browse` in `tools/check-netflix-pause.ps1`: tile `GATE_TILE`, at most `GATE_CLICKS` clicks `GATE_CLICK_MS` apart (the
+// first click right after the gate appears did nothing when measured); fewer tiles, or a gate after the last click, is `NotApplicable`.
+// The log gets a line per click, without account data. Anything else that stops the probe is `NotApplicable`.
+export async function openBrowse(cdp, { passGate = false, log = () => {} } = {}) {
+  await cdp.send('Page.enable');
+  await cdp.send('Page.navigate', { url: `${BASE}/browse` });
+  await sleep(500);
+  if (!(await waitFor(cdp, `${exists(GATE)}||${exists('a[data-uia="nav-home"]')}||${exists('input[data-uia="field-userLoginId"]')}`))) throw new NotApplicable('page-unreadable');
+  let clicks = 0;
+  let nextClick = Date.now();
+  let deadline = Date.now() + PAGE_WAIT_MS;
+  for (;;) {
+    if (await read(cdp, exists('input[data-uia="field-userLoginId"]'))) throw new NotApplicable('no-session');
+    if (LIMIT_PATTERN.test((await read(cdp, 'document.body?document.body.innerText:""')) ?? '')) throw new NotApplicable('limit');
+    if (await read(cdp, exists('a[data-uia="progress-card"]'))) break;
+    const tiles = await read(cdp, `document.querySelectorAll('button[data-uia^="profile-selector+tile-"]').length`);
+    if (tiles > 0 || (await read(cdp, exists(GATE)))) {
+      if (!passGate) throw new NotApplicable('profile gate');
+      // The gate container can be there before its tiles are drawn: wait for them until the deadline.
+      if ((tiles ?? 0) === 0 && Date.now() <= deadline) {
+        await sleep(500);
+        continue;
+      }
+      if (Date.now() >= nextClick) {
+        if ((tiles ?? 0) <= GATE_TILE) throw new NotApplicable(`profile gate has ${tiles ?? 0} tiles, so no tile ${GATE_TILE}`);
+        if (clicks >= GATE_CLICKS) throw new NotApplicable(`profile gate still showing after ${GATE_CLICKS} clicks`);
+        await read(cdp, `(()=>{const b=document.querySelectorAll('button[data-uia^="profile-selector+tile-"]')[${GATE_TILE}];if(b)b.click();return !!b;})()`);
+        clicks++;
+        log(`gate click ${clicks}`);
+        nextClick = Date.now() + GATE_CLICK_MS;
+        deadline = Date.now() + PAGE_WAIT_MS;
+      }
+    }
+    if (Date.now() > deadline) throw new NotApplicable('no progress-card, so no title starts');
+    await sleep(500);
+  }
+  const jbvs = await read(cdp, `Array.from(document.querySelectorAll('a[data-uia="progress-card"]')).map((a)=>new URL(a.href).searchParams.get('jbv')).filter(Boolean)`);
+  if (!jbvs || jbvs.length === 0) throw new NotApplicable('no progress-card id');
+  return { jbv: jbvs[0], jbvs, gateClicks: clicks };
+}
+
+// ── The position to come back to (DW-180) ───────────────────────────────────
+
+// Read on /browse, before the navigation: the bookmark of the title in the page model (seconds) and its length. The model keeps one
+// entry per video in `models.graphql.data`, keyed `Movie:{"videoId":<id>}`, `Episode:{"videoId":<id>}` or `Show:{"videoId":<id>}`
+// (found live, 2026-11-27). A `progress-card` of a series carries the id of the show: its `currentEpisode.__ref` points at the entry of
+// the episode that `/watch/<show id>` starts, and that entry has the bookmark.
+export function resumeFromModel(jbv) {
+  try {
+    const data = window.netflix.appContext.state.model.models.graphql.data;
+    for (const key of Object.keys(data)) {
+      if (!/^(Movie|Episode|Show):/.test(key) || !key.endsWith(`"videoId":${jbv}}`)) continue;
+      let entry = data[key];
+      const ref = entry?.currentEpisode?.__ref;
+      if (typeof ref === 'string' && data[ref]) entry = data[ref];
+      const position = entry?.bookmark?.position;
+      if (typeof position === 'number') return { source: 'model', beforeNavS: position, durationS: typeof entry.runtimeSec === 'number' ? entry.runtimeSec : null, viaShow: entry !== data[key] };
+    }
+  } catch {
+    // no model: the caller refuses
+  }
+  return null;
+}
+
+// The player starts a few seconds before the bookmark of the model (measured 2026-11-27: bookmark 294 s, start 288.29 s, and `seek(294000)`
+// lands on 288.29 s again: the player snaps to the point before the request). So the tolerance is wide enough for that and still far
+// below a title that starts somewhere else.
+export const RESUME_TOLERANCE_S = 15;
+// The seek back must land this close to the position the title had when it started.
+export const RESUME_END_TOLERANCE_S = 2;
+
+// The rule for both probes: the point is read before `Page.navigate` to `/watch`. Once the title plays, the player position is compared
+// with it. `targetS` is where the probe seeks back to at the end: the point from before the navigation; `atLoadS` is where the player put
+// the title, which is where the same seek lands. A mismatch is `NotApplicable` (the title did not start where the account was), and the
+// caller still seeks back to `targetS`.
+export function resumeRule(before, atLoadS) {
+  const rule = { source: before.source, beforeNavS: before.beforeNavS, atLoadS, targetS: before.beforeNavS, toleranceS: RESUME_TOLERANCE_S, mismatch: false };
+  rule.offsetS = typeof atLoadS === 'number' ? Math.round((atLoadS - before.beforeNavS) * 100) / 100 : null;
+  rule.mismatch = typeof atLoadS !== 'number' || Math.abs(atLoadS - before.beforeNavS) > RESUME_TOLERANCE_S;
+  return rule;
+}
+
+// At the end of a probe: pause, seek to `targetS`, wait, read the position. `endOk` is true when it is within `RESUME_END_TOLERANCE_S` of
+// `atLoadS` (or of `targetS` after a mismatch or when the title never played). Returns false when `watch` has no video to seek in.
+export async function seekBackAndVerify(cdp, resume, settleMs = 3000) {
+  if (!resume || typeof resume.targetS !== 'number') return false;
+  // Only on `watch`: on /browse the billboard has a `<video>` of its own.
+  if (!(await read(cdp, "/\\/watch\\//.test(location.pathname)&&!!document.querySelector('video')"))) return false;
+  await read(cdp, call(pauseVideo));
+  resume.seekSent = await read(cdp, call(seekTo, Math.round(resume.targetS * 1000)));
+  await sleep(settleMs);
+  const end = await read(cdp, `(()=>{const v=document.querySelector('video');return v?Math.round(v.currentTime*100)/100:null;})()`);
+  resume.endS = end;
+  // After a mismatch the title started elsewhere, so the check is against the point it was sent back to.
+  const expected = !resume.mismatch && typeof resume.atLoadS === 'number' ? resume.atLoadS : resume.targetS;
+  resume.endOk = typeof end === 'number' && Math.abs(end - expected) <= RESUME_END_TOLERANCE_S;
+  return true;
+}
+
+// Between /browse and /watch: the first `progress-card` title whose model has a bookmark. A title without one (a new one, or one with no
+// position in the model) has no position to come back to, so it is skipped; none at all refuses.
+export async function readResumeBefore(cdp, jbvs) {
+  for (const jbv of Array.isArray(jbvs) ? jbvs : [jbvs]) {
+    const before = await read(cdp, call(resumeFromModel, jbv));
+    if (before) return { jbv, ...before };
+  }
+  throw new NotApplicable('no progress-card title has a bookmark in the page model on /browse, so no position to come back to (DW-180)');
+}
