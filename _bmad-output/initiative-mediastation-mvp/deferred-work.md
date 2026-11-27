@@ -3649,3 +3649,12 @@ severity: low (przy dostępnym pulpicie E2E 11.18 dało 0 pominięć z powodu fo
 reason: Od 11.18 każde nieudane przejęcie foreground kończy test pominięciem z powodem, nie porażką. Wada pomocnika testu albo `Win32ForegroundTarget.IsForeground`, przez którą żadne przejęcie się nie udaje, pomija całą klasę, a `dotnet test` kończy się kodem 0. Do tego reguła ponowienia Build leada w polu `severity` DW-310 (ponowienie przy komunikatach o foreground) jest po 11.18 zbędna. Możliwa poprawka: kontrola scalenia z `--logger trx`, która przy dostępnym pulpicie daje porażkę, gdy więcej niż jeden test klasy jest pominięty z powodem DW-310/DW-311; regułę ponowienia usunąć z zapisów Build leada.
 owner: epic-deploy-resilience
 status: open
+
+### DW-348: `SingleInstanceTests.An_abandoned_mutex_is_taken_with_a_warning` bywa czerwony w pełnym `dotnet test`, choć osobno przechodzi.
+origin: Build lead epic-deploy-resilience, kontrole scalenia 11.14 (Dev 11.14, jedna porażka) i 11.18 (bieg 2 z 3 pełnych), 2026-11-27 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tests/MediaStation.App.Tests/SingleInstanceTests.cs` (`An_abandoned_mutex_is_taken_with_a_warning`), `src/MediaStation.App/SingleInstance.cs`
+source_spec: epic-deploy-resilience, ticket 11.2 (R4/N3, `mutexUnavailable` i `mutexAbandoned`)
+severity: low (test środowiska: raz na kilka pełnych przebiegów, porażka w 4 ms; osobno `SingleInstanceTests` 5 z 5 zielone na master `eae2eea`; ani 11.14, ani 11.18 nie dotykają `SingleInstance`)
+reason: Test porzuca mutex `Local\MediaStation.SingleInstance` (albo jego testowy odpowiednik) w jednym wątku i oczekuje, że drugi właściciel weźmie go z ostrzeżeniem. W pełnym przebiegu obu projektów naraz porażka pojawia się sporadycznie; prawdopodobna przyczyna to współdzielona nazwa mutexu z innym testem lub procesem w tej samej sesji albo zależność od kolejności wątków. Przyczyny nie ustalono. Poprawka (tylko test): unikalna nazwa mutexu na test i jawne czekanie na koniec wątku porzucającego przed asercją.
+owner: epic-deploy-resilience
+status: open
