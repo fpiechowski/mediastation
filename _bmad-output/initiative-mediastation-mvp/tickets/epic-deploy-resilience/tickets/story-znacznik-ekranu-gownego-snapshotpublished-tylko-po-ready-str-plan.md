@@ -3,7 +3,7 @@ title: 'Znacznik ekranu głównego: snapshotPublished tylko po ready strony, bie
 type: 'bugfix'
 ticket: 23
 created: '2026-11-27'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '37c4012ce94a9e757b80781a8d727843e35a18a5'
 route: 'full'
 route_source: 'pinned'
@@ -201,3 +201,41 @@ Status: built. `followup_review_recommended: false` (przegląd: 0 poprawek `patc
 - Przegląd (thorough, 4 soczewki): 25 uwag — patch 1 (low: komentarze XML po angielsku), odroczone 0, odrzucone 24 z powodami w `## Review Triage Log` (false 10, low 14).
 - Weryfikacja: `dotnet test MediaStation.slnx` 5426 testów, 0 niepowodzeń (1 pominięty, istniejący); po poprawce komentarzy 198 testów (Shell, Supervis, Readiness) zielonych; diff chronionych ścieżek pusty; `-SelfTest` PASS 296 w 5.1 i 7; merge checks 6 z 6 exit 0; P1 na żywo: bieg 1 `VERDICT FAIL` tylko w kroku 14 (DW-363, wyścig pauzy Netflixa), powtórka `VERDICT PASS`; kroki 4, 9, 11 `pass` w obu; hash `config\` i manifest `profiles\` bez zmian. Znane niestabilne testy: żaden nie padł (powtórki: 0).
 - Ryzyka resztkowe: (1) DW-363: `warn pauseResolved {timeout}` w kroku 14 (`-Netflix`) może dać czerwony werdykt w którymś z trzech biegów E2E; (2) ścieżka `VERDICT could not run` pokryta w selftescie tylko przez `Get-CheckedStepStatus`; (3) `check-update.ps1` i `check-install.ps1` na stand-inie oraz 3 z 3 biegi `check-supervise.ps1` to zadanie etapu E2E.
+
+## E2E checks
+
+### Attempt 1
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: `d3b8fa8d2460c924c36b986d1017720c9d8239f9`. Czas: 2026-11-27, 20:07-21:33 (czas lokalny). Etap E2E, sesja „E2E 11.23”.
+
+Biegi: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/<skrypt>.ps1` z katalogu worktree. Logi biegów: `%TEMP%\e2e-11.23\*.log`. Dowody: `%LOCALAPPDATA%\MediaStation\logs\*-evidence-*`.
+
+| Scenariusz | Komenda | Wynik | Dowód |
+|---|---|---|---|
+| S1: `check-supervise.ps1`, bieg 1 z 3 | brak flag | pass, exit 0 | `supervise-evidence-20261127190708`; krok 9: 3 dzieci, 2 padły bez `snapshotPublished`, gotowe po przywróceniu pid 18424; krok 11: 7 biegów, 43 wpisy `warn`/`error`, 0 przepuszczonych `updateCheckFailed` |
+| S2: bieg 2 z 3 | brak flag | pass, exit 0 | `supervise-evidence-20261127200625`; krok 9: pid 16396; krok 11: 7 biegów, 43 wpisy, 0 przepuszczonych. Pierwsza próba S2 (20:12) została przerwana przez śmierć procesu biegu i nie jest liczona; powtórzona 21:06 |
+| S3: bieg 3 z 3 | brak flag | pass, exit 0 | `supervise-evidence-20261127201014`; krok 9: pid 20444; krok 11: 7 biegów, 43 wpisy, 0 przepuszczonych |
+| N1: `check-supervise.ps1 -Netflix`, bieg 1 z 3 | `-Netflix` | **fail**, `VERDICT FAIL (25 problems)`, exit 1 | `supervise-evidence-20261127201346`; kroki 12, 13 i 15 `fail`; kroki 4, 9 (pid 18676, 2 padły bez `snapshotPublished`) i 11 (7 biegów, 43 wpisy, 0 przepuszczonych) `pass`; krok 14 `notApplicable` (krok 12 padł) |
+| N2: bieg 2 z 3 | `-Netflix` | pass, exit 0 | `supervise-evidence-20261127202044`; krok 9: pid 10336; krok 11: 7 biegów, 57 wpisów, 14 przepuszczonych `updateCheckFailed` (403/429); kroki 12 i 14 `pass` |
+| N3: bieg 3 z 3 | `-Netflix` | pass, exit 0 | `supervise-evidence-20261127202457`; krok 9: pid 14708; krok 11: 7 biegów, 57 wpisów, 14 przepuszczonych; kroki 12 i 14 `pass` |
+| `check-install.ps1` na stand-inie | brak flag | pass, exit 0, `VERDICT PASS` | `install-evidence-20261127203017` |
+| `check-update.ps1` na stand-inie | brak flag | pass, exit 0, `VERDICT PASS` | `update-evidence-20261127203105` |
+| Przegląd listy kontroli czekających na `snapshotPublished` | `rg -l "snapshotPublished" tools` | pass | lista plików zgadza się z Design Notes. Jedna różnica: `tools\check-run-entries.ps1` (linia 90) nie jest na liście; to syntetyczny wpis testu własnego, bez oczekiwania na `snapshotPublished`, bez wpływu |
+| Hash `config\` i manifest `profiles\` | krok 0 i krok 16 każdego biegu | pass | hash `config\` zaczyna się od `AD105C3C400…`, krok 16 `pass` w 6 biegach; manifest `profiles\` przed i po: `9EBCA09071E27F6A68C893F34C32B4343D4EDFE360D97F3EE7866F7D5437BAF9`, 12306 plików, w 6 biegach |
+| Sprzątanie po biegach | zadania, procesy, `Programs\MediaStation` | pass | po biegach: brak zadań `MediaStation-Check-*`, `Programs\MediaStation` nie istnieje. Po przerwanym S2 usunąłem własne zadanie `MediaStation-Check-20261127191100-1376`, procesy z jego folderu i sam folder |
+
+Liczby (P2): krok 11 sprawdził 43 wpisy w biegach bez `-Netflix` i w N1 oraz 57 w N2 i N3, w 7 biegach każdy. Przepuszczone wyjątkiem 403/429: 0 w S1-S3, 14 w N2 i N3 (N1 miał 2 według linii REMARK). Żaden krok nie miał zera sprawdzonych obiektów, więc `could-not-run` nie wystąpiło. Gałąź `VERDICT could not run` (exit 2) nie wystąpiła na żywo.
+
+#### Porażka: N1, kroki 12, 13 i 15
+
+- Uruchomiono: `check-supervise.ps1 -Netflix`, bieg 1 z 3, 20:13:46-20:20:43, exit 1, `VERDICT FAIL (25 problems)`.
+- Krok 12, oczekiwane: nowe dziecko po zabiciu pierwszego przyjmuje przeglądarkę (`appAdopted`, `probeExisting`, `adoptionProbed`, `pageSessionReady`) bez `appLaunch`. Zaobserwowane (wyjście kontroli): `no pageSessionReady of the new child within 60 s`, `no appAdopted of supervise-check-netflix in the new child`, `no probeExisting ...`, `no adoptionProbed ...`, `the new child launched the browser again (appLaunch)`.
+- Krok 13, oczekiwane: dziecko N+1 pokazuje ekran główny, adoptuje stand-in i zgłasza gotowość. Zaobserwowane: `no snapshotPublished of the child of N+1 within 60 s`, `no appWindowAttached (adoption) of the child of N+1 within 30 s`, `no readySignaled of the child of N+1 within 15 s of its home screen`.
+- Krok 15, oczekiwane: bieg X startuje N+1 i wraca do niej po wycofaniu N+2. Zaobserwowane: 14 problemów (`S3: supervisor: start version '0.0.0-check...', expected '0.0.1-check...'`, 3 dzieci zamiast 1, `warn`/`error` spoza listy biegu itd.).
+- Log produktu z tego biegu (`check-data-logs\mediastation-2026-11-27.jsonl`) ma wpisy, których kontrola nie widziała. Dziecko 19716 (start 20:16:26.945): `appAdopted` 20:16:29.584, `shellReady` i `snapshotPublished {rev: 1}` 20:16:29.605-606, `readySignaled` 20:16:29.614, `superviseChildReady`, `cdpConnected {adopted: true}`, `probeExisting {outcome: adopted}`, `adoptionProbed`, `pageSessionReady` 20:16:31.079, bez drugiego `appLaunch`. W kroku 13 dziecko N+1 miało `snapshotPublished` 20:17:53.029 i `appWindowAttached {adopted: true}` 20:17:53.004.
+- Gdzie jest przyczyna (PRZYPUSZCZENIE): po stronie kontroli. Pięć problemów kroku 12 pasuje do oceny pierwszego dziecka (14416, które miało `appLaunch` i nie miało `appAdopted`) zamiast nowego (19716); `Get-ChildEntries` i `Get-SEntries` nie są w diffie 11.23. Krok 15 to kaskada: zadanie nie wskazywało N+1 po kroku 13. Nie wiem, czemu kontrola oceniła złe dziecko; nie wykluczam regresji w kodzie kontroli z 11.23 (kroki 12 i 13 czytają log przez te same funkcje). Krok 14 (DW-363) nie padł w żadnym biegu.
+- Powtarzalność: N2 i N3 przeszły (3 z 3 nie jest spełnione: 2 z 3).
+
+Nie wykonano na żywo: gałąź `VERDICT could not run`, prawdziwy Moonlight po restarcie i restart Windows (acceptance użytkownika na UM760).
+
+E2E verdict: fail
