@@ -192,7 +192,10 @@ public class ForegroundTextSinkNotepadTests
         }
     }
 
-    /// <summary>DW-301 (review of ticket 10.8): the rule of the Alt tap of the take, with no desktop: never the first attempt, at most three taps, never at a Notepad.</summary>
+    /// <summary>
+    /// DW-301 (review of ticket 10.8): the rule of the Alt tap of the take, with no desktop: never the first attempt, at most three taps, never at a Notepad window of
+    /// someone else (DW-311; a Notepad window of the test may get it since ticket 11.18).
+    /// </summary>
     [Theory]
     [InlineData(0, 0, false, false)]
     [InlineData(1, 0, false, true)]
@@ -202,8 +205,22 @@ public class ForegroundTextSinkNotepadTests
     [InlineData(10, 0, false, true)]
     [InlineData(1, 0, true, false)]
     [InlineData(2, 1, true, false)]
-    public void The_alt_tap_of_the_take_is_bounded_and_never_goes_to_a_notepad(int attempt, int tapsSoFar, bool foregroundIsNotepad, bool expected) =>
-        Assert.Equal(expected, ForegroundHelper.ShouldTapAlt(attempt, tapsSoFar, foregroundIsNotepad));
+    public void The_alt_tap_of_the_take_is_bounded_and_never_goes_to_a_notepad_of_someone_else(int attempt, int tapsSoFar, bool foregroundIsForeignNotepad, bool expected) =>
+        Assert.Equal(expected, ForegroundHelper.ShouldTapAlt(attempt, tapsSoFar, foregroundIsForeignNotepad));
+
+    /// <summary>
+    /// DW-311 (ticket 11.18), with no desktop: a Notepad window is someone else's unless its top-level handle is one of the windows of the test; a window of another
+    /// process is never a Notepad of someone else; with no list of own windows every Notepad window is someone else's.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 100L, new long[] { 100L }, false)]
+    [InlineData(true, 200L, new long[] { 100L }, true)]
+    [InlineData(true, 100L, new long[] { 100L, 300L }, false)]
+    [InlineData(false, 200L, new long[] { 100L }, false)]
+    [InlineData(true, 100L, null, true)]
+    [InlineData(false, 100L, null, false)]
+    public void A_notepad_window_is_someone_elses_only_when_it_is_not_one_of_the_windows_of_the_test(bool isNotepadProcess, long root, long[]? ownWindows, bool expected) =>
+        Assert.Equal(expected, ForegroundHelper.IsForeignNotepad(isNotepadProcess, root, ownWindows));
 
     /// <summary>
     /// DW-310, DW-311 (ticket 11.18), with no desktop: a take that did not end in the foreground ends the test as inconclusive with the reason, never as a failure after 20 s;
@@ -867,28 +884,39 @@ public class ForegroundTextSinkNotepadTests
     /// </summary>
     private static void Step(NotepadWindow notepad, RecordingLog log, global::System.Action send, int delta, bool disturb = false)
     {
-        var disturbed = false;
+        var disturbedFrom = -1;
         for (var attempt = 1; attempt <= MaxSendAttempts; attempt++)
         {
             notepad.EnsureForeground();
             using var thief = disturb && DisturbMode && attempt == 1 ? ForegroundThief.Start(notepad.Hwnd) : null;
-            disturbed |= thief is not null;
             notepad.AssertOwnDocumentIsActive();
-            var expected = notepad.Text().Length + delta;
+            var before = notepad.Text().Length;
+            var expected = before + delta;
             var from = log.Entries.Count;
+            if (thief is not null)
+            {
+                disturbedFrom = from;
+            }
+
             send();
-            WaitFor(() => notepad.Text().Length == expected || MismatchDrops(log, from) > 0);
+            WaitFor(() => notepad.Text().Length == expected || log.Entries.Skip(from).Any(entry => entry.Msg == "textInsertDropped"));
+            // Only a lost foreground is repeated; a drop for any other reason is a failure of the sink, also when it comes with a foreground drop.
+            Assert.False(
+                log.Entries.Skip(from).Any(entry => entry.Msg == "textInsertDropped" && ReasonOf(entry) != ForegroundTextSink.ForegroundMismatch),
+                $"the sink dropped the key for another reason than the foreground: {Describe(log)}");
             if (notepad.Text().Length == expected)
             {
-                Assert.True(!disturbed || MismatchDrops(log) >= 1, "the opt-in disturbance took the foreground, but the log has no textInsertDropped foregroundMismatch");
+                Assert.True(disturbedFrom < 0 || MismatchDrops(log, disturbedFrom) >= 1, "the opt-in disturbance took the foreground, but the log has no textInsertDropped foregroundMismatch after it");
                 Thread.Sleep(KeyPause);
                 return;
             }
 
             if (MismatchDrops(log, from) == 0)
             {
-                Assert.False(log.Entries.Skip(from).Any(entry => entry.Msg == "textInsertDropped"), $"the sink dropped the key for another reason than the foreground: {Describe(log)}");
-                if (!Win32ForegroundTarget.IsForeground(notepad.Hwnd))
+                // The opt-in disturbance holds the foreground on this attempt, so the sink must have dropped the key: a send here is a failure of the gate, not of the desktop.
+                Assert.True(thief is null, $"the sink sent the key while the opt-in disturbance held the foreground: {Describe(log)}");
+                // Only a key that left no trace at all can be one that went to the window that took the foreground; any other length is a failure.
+                if (!Win32ForegroundTarget.IsForeground(notepad.Hwnd) && notepad.Text().Length == before)
                 {
                     Assert.Skip($"inconclusive: Notepad lost the foreground after the key was sent (foregroundLostAfterSend, DW-310); {ForegroundHelper.Diagnose(new HWND((nint)notepad.Hwnd))}");
                 }
@@ -907,15 +935,19 @@ public class ForegroundTextSinkNotepadTests
     /// </summary>
     private static LogEntry[] RunBurst(NotepadWindow notepad, SinkOnQueue sink, RecordingLog log, string baseline, out TimeSpan sinceForeground)
     {
-        var disturbed = false;
+        var disturbedFrom = -1;
         for (var attempt = 1; attempt <= MaxSendAttempts; attempt++)
         {
             notepad.EnsureForeground();
             using var thief = DisturbMode && attempt == 1 ? ForegroundThief.Start(notepad.Hwnd) : null;
-            disturbed |= thief is not null;
             notepad.AssertOwnDocumentIsActive();
             sinceForeground = notepad.SinceForeground;
             var from = log.Entries.Count;
+            if (thief is not null)
+            {
+                disturbedFrom = from;
+            }
+
             Burst(sink, notepad.Hwnd);
 
             var logged = WaitFor(() => log.Entries.Count >= from + 5);
@@ -924,15 +956,28 @@ public class ForegroundTextSinkNotepadTests
             var dropped = entries.Count(entry => entry.Msg == "textInsertDropped");
             if (dropped == 0)
             {
-                Assert.True(!disturbed || MismatchDrops(log) >= 1, "the opt-in disturbance took the foreground, but the log has no textInsertDropped foregroundMismatch");
+                Assert.True(disturbedFrom < 0 || MismatchDrops(log, disturbedFrom) >= 1, "the opt-in disturbance took the foreground, but the log has no textInsertDropped foregroundMismatch after it");
                 return entries;
             }
 
             // Only a lost foreground is repeated; any other drop is a failure of the sink and stays one.
             Assert.True(MismatchDrops(log, from) == dropped, $"the sink dropped {dropped} of 5 entries for another reason than the foreground: {Describe(log)}; {FailureContext(notepad, baseline, sinceForeground)}");
+            // An element the sink logged as sent is never sent again (it may have reached the window that took the foreground): the burst is repeated only when the
+            // sink sent none of it; a burst cut in the middle by a lost foreground is inconclusive.
+            if (dropped < entries.Length)
+            {
+                thief?.Dispose();
+                Assert.Skip($"inconclusive: the foreground was lost in the middle of the burst, {entries.Length - dropped} of {entries.Length} elements were sent (DW-310); {ForegroundHelper.Diagnose(new HWND((nint)notepad.Hwnd))}");
+            }
+
             thief?.Dispose();
             notepad.Retake(RetakeLimit);
             RestoreBaseline(sink, notepad, baseline);
+            if (notepad.Text() != baseline)
+            {
+                // A repeat on top of what is left would fail as an order failure (DW-301) that the burst did not cause.
+                Assert.Skip($"inconclusive: the text could not be brought back to the baseline after a dropped burst (DW-310); {ForegroundHelper.Diagnose(new HWND((nint)notepad.Hwnd))}");
+            }
         }
 
         sinceForeground = notepad.SinceForeground;
@@ -1063,14 +1108,20 @@ public class ForegroundTextSinkNotepadTests
             Assert.False(_hook.IsNull, "SetWindowsHookEx failed");
         }
 
-        /// <summary>The events that carried the marker of the application in <c>dwExtraInfo</c>.</summary>
+        /// <summary>
+        /// The events that carried the marker of the application in <c>dwExtraInfo</c>, without Alt: the take of the test taps Alt with the same marker (DW-301), and since
+        /// ticket 11.18 a take again before a send can do it while the hook runs. The sink never sends Alt, so an Alt here is the test's own and not an event of the sink.
+        /// </summary>
         public IReadOnlyList<HookEvent> Marked()
         {
             lock (_gate)
             {
-                return _events.Where(seen => InjectionMarker.IsOurs(seen.ExtraInfo)).ToArray();
+                return _events.Where(seen => InjectionMarker.IsOurs(seen.ExtraInfo) && !IsAlt(seen.VirtualKey)).ToArray();
             }
         }
+
+        private static bool IsAlt(int virtualKey) =>
+            virtualKey is (int)VIRTUAL_KEY.VK_MENU or (int)VIRTUAL_KEY.VK_LMENU or (int)VIRTUAL_KEY.VK_RMENU;
 
         public void Dispose()
         {
@@ -1547,8 +1598,9 @@ public class ForegroundTextSinkNotepadTests
     {
         private readonly Thread _thread;
         private readonly ManualResetEventSlim _ready = new();
-        private Window? _window;
-        private Dispatcher? _dispatcher;
+        private volatile Window? _window;
+        private volatile Dispatcher? _dispatcher;
+        private volatile bool _disposed;
         private TakeResult _result;
 
         private ForegroundThief(long notepadHwnd)
@@ -1563,8 +1615,9 @@ public class ForegroundTextSinkNotepadTests
             thief._thread.Start();
             try
             {
+                // The disturbance is opt-in and is the proof of the repeat path: when it does not work, the run proves nothing, so it fails and is not inconclusive.
                 Assert.True(thief._ready.Wait(Timeout), "the window of the disturbance did not appear");
-                RequireForeground(thief._result, "the window of the disturbance");
+                Assert.True(thief._result.Outcome == TakeOutcome.Taken, $"the opt-in disturbance did not take the foreground ({thief._result.Outcome}): {thief._result.Diagnosis}");
                 return thief;
             }
             catch
@@ -1576,6 +1629,8 @@ public class ForegroundTextSinkNotepadTests
 
         public void Dispose()
         {
+            // Set first: a thread that has not shown its window yet, or not started its dispatcher, sees it and closes the window itself.
+            _disposed = true;
             var dispatcher = _dispatcher;
             if (dispatcher is not null && !dispatcher.HasShutdownStarted)
             {
@@ -1590,8 +1645,11 @@ public class ForegroundTextSinkNotepadTests
                 }
             }
 
-            _thread.Join(TimeSpan.FromSeconds(5));
-            _ready.Dispose();
+            // The event is disposed only when the thread has ended: a thread still in Run sets it in its finally block.
+            if (_thread.Join(TimeSpan.FromSeconds(5)))
+            {
+                _ready.Dispose();
+            }
         }
 
         private void Run(long notepadHwnd)
@@ -1622,10 +1680,19 @@ public class ForegroundTextSinkNotepadTests
                 _ready.Set();
             }
 
-            if (_window is not null)
+            if (_window is null)
             {
-                Dispatcher.Run();
+                return;
             }
+
+            if (_disposed)
+            {
+                // Dispose ran before the dispatcher was known to it (the wait for the window timed out): nobody else closes this Topmost window.
+                _window.Close();
+                return;
+            }
+
+            Dispatcher.Run();
         }
     }
 
@@ -1663,7 +1730,7 @@ public class ForegroundTextSinkNotepadTests
                     // not one of the test's own windows (a person's, DW-311; since ticket 11.18 a Notepad window of the test in front of a foreign window of the test may
                     // get it; best effort: the foreground can still change between that read and the tap).
                     var now = PInvoke.GetForegroundWindow();
-                    var otherNotepad = IsNotepadProcess(now) && !IsOwnWindow(now, ownWindows);
+                    var otherNotepad = IsForeignNotepad(IsNotepadProcess(now), RootOf(now), ownWindows);
                     if (otherNotepad && !restored && attempt >= 1)
                     {
                         // DW-311: a Notepad of someone else holds the foreground. No key goes to it; minimizing and restoring the target is the one lever left, once per take.
@@ -1699,21 +1766,30 @@ public class ForegroundTextSinkNotepadTests
             }
 
             var holder = PInvoke.GetForegroundWindow();
-            var heldByOtherNotepad = IsNotepadProcess(holder) && !IsOwnWindow(holder, ownWindows);
-            return new TakeResult(heldByOtherNotepad ? TakeOutcome.HeldByOtherNotepad : TakeOutcome.NotTaken, Diagnose(window));
+            var heldByOtherNotepad = IsForeignNotepad(IsNotepadProcess(holder), RootOf(holder), ownWindows);
+            return new TakeResult(
+                heldByOtherNotepad ? TakeOutcome.HeldByOtherNotepad : TakeOutcome.NotTaken,
+                $"{Diagnose(window)}; altTaps={taps}, restored={(restored ? "yes" : "no")}");
         }
 
-        /// <summary>Whether <paramref name="window"/> (or its top-level window) is one of the windows of the test.</summary>
-        private static unsafe bool IsOwnWindow(HWND window, IReadOnlyCollection<long>? ownWindows)
+        /// <summary>The handle of the top-level window of <paramref name="window"/> (the window itself when it has none), 0 for no window.</summary>
+        private static unsafe long RootOf(HWND window)
         {
-            if (ownWindows is null || window.IsNull)
+            if (window.IsNull)
             {
-                return false;
+                return 0;
             }
 
             var root = PInvoke.GetAncestor(window, GET_ANCESTOR_FLAGS.GA_ROOT);
-            return ownWindows.Contains((long)(nint)(root.IsNull ? window : root).Value);
+            return (long)(nint)(root.IsNull ? window : root).Value;
         }
+
+        /// <summary>
+        /// DW-311: whether the foreground is a Notepad window of someone else, which gets no Alt: a window of a Notepad process whose top-level handle
+        /// <paramref name="root"/> is not one of <paramref name="ownWindows"/> (with no list, every Notepad window is someone else's).
+        /// </summary>
+        internal static bool IsForeignNotepad(bool isNotepadProcess, long root, IReadOnlyCollection<long>? ownWindows) =>
+            isNotepadProcess && (ownWindows is null || !ownWindows.Contains(root));
 
         /// <summary>
     /// The rule of the Alt tap (DW-301): never on the first attempt, at most three taps per take, never while a Notepad window that is not the test's own holds the

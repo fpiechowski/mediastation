@@ -61,12 +61,18 @@ function Get-SelfTestChecks {
 function Stop-OwnTree {
     # Stops a process of this runner and its descendants (children first). Only called with the pid of a child this runner started.
     param([int]$RootPid)
+    if ($RootPid -le 4) { return }
     $all = @(Get-CimInstance Win32_Process)
+    $root = @($all | Where-Object { [int]$_.ProcessId -eq $RootPid }) | Select-Object -First 1
+    if ($null -eq $root) { return }
     $ids = New-Object System.Collections.Generic.List[int]
+    $created = @{}
     $ids.Add($RootPid)
+    $created[$RootPid] = $root.CreationDate
     for ($i = 0; $i -lt $ids.Count; $i++) {
-        foreach ($child in @($all | Where-Object { [int]$_.ParentProcessId -eq $ids[$i] })) {
-            if (-not $ids.Contains([int]$child.ProcessId)) { $ids.Add([int]$child.ProcessId) }
+        # A process whose parent pid is in the tree but that started before that parent is not its child: the pid was reused after the real parent ended.
+        foreach ($child in @($all | Where-Object { [int]$_.ParentProcessId -eq $ids[$i] -and $_.CreationDate -ge $created[$ids[$i]] })) {
+            if (-not $ids.Contains([int]$child.ProcessId)) { $ids.Add([int]$child.ProcessId); $created[[int]$child.ProcessId] = $child.CreationDate }
         }
     }
     for ($i = $ids.Count - 1; $i -ge 0; $i--) { Stop-Process -Id $ids[$i] -Force -ErrorAction SilentlyContinue }
@@ -100,16 +106,30 @@ $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Ma
 try {
     foreach ($check in $checks) {
         foreach ($edition in $editions) {
-            $outPath = Join-Path $tempDir 'out.txt'
-            $errPath = Join-Path $tempDir 'err.txt'
+            # Files of their own per run: a left-over grandchild of a run that timed out can still hold the files of that run open.
+            $outPath = Join-Path $tempDir ('{0}-{1}.out.txt' -f $check.BaseName, $edition.Label)
+            $errPath = Join-Path $tempDir ('{0}-{1}.err.txt' -f $check.BaseName, $edition.Label)
             $watch = [System.Diagnostics.Stopwatch]::StartNew()
             $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -SelfTest' -f $check.FullName
-            $process = Start-Process -FilePath $edition.Path -ArgumentList $arguments -NoNewWindow -PassThru -RedirectStandardOutput $outPath -RedirectStandardError $errPath
-            # Windows PowerShell 5.1 keeps no exit code of a process whose handle was not read while it ran.
-            $handle = $process.Handle
-            $timedOut = -not $process.WaitForExit([int]($TimeoutMinutes * 60 * 1000))
-            if ($timedOut) { Stop-OwnTree -RootPid $process.Id; [void]$process.WaitForExit(10000) }
-            $code = if ($timedOut) { -1 } else { $process.ExitCode }
+            $process = $null
+            $startError = ''
+            try {
+                $process = Start-Process -FilePath $edition.Path -ArgumentList $arguments -NoNewWindow -PassThru -RedirectStandardOutput $outPath -RedirectStandardError $errPath -ErrorAction Stop
+            }
+            catch {
+                $startError = $_.Exception.Message
+            }
+            $timedOut = $false
+            if ($null -eq $process) {
+                $code = $null
+            }
+            else {
+                # Windows PowerShell 5.1 keeps no exit code of a process whose handle was not read while it ran.
+                $handle = $process.Handle
+                $timedOut = -not $process.WaitForExit([int]($TimeoutMinutes * 60 * 1000))
+                if ($timedOut) { Stop-OwnTree -RootPid $process.Id; [void]$process.WaitForExit(10000) }
+                $code = if ($timedOut) { -1 } else { $process.ExitCode }
+            }
             $watch.Stop()
             $seconds = $watch.Elapsed.TotalSeconds
             $output = @()
@@ -119,7 +139,9 @@ try {
             $verdict = if ($ok) { 'PASS' } else { 'FAIL' }
             Write-Host ('{0} {1} [{2}] {3} s' -f $verdict, $check.BaseName, $edition.Label, (Format-Seconds $seconds))
             if (-not $ok) {
-                if ($timedOut) { Write-Host ('     timed out after {0} min, the process tree was stopped' -f $TimeoutMinutes.ToString($invariant)) } else { Write-Host ('     exit code {0}' -f $code) }
+                if ($null -eq $process) { Write-Host ('     the process did not start: {0}' -f $startError) }
+                elseif ($timedOut) { Write-Host ('     timed out after {0} min, the process tree was stopped' -f $TimeoutMinutes.ToString($invariant)) }
+                else { Write-Host ('     exit code {0}' -f $code) }
                 foreach ($line in @($output | Select-Object -Last 20)) { Write-Host ('     ' + $line) }
             }
         }

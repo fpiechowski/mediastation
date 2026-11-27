@@ -473,11 +473,16 @@ if ($SelfTest) {
         $client = Join-Path $preTemp 'moonlight.exe'
         [System.IO.File]::WriteAllText($client, '')
         [System.IO.File]::WriteAllText((Join-Path $preConfig 'settings.json'), (@{ moonlightExe = $client } | ConvertTo-Json))
-        $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
-        $listener.Start()
-        $closedPort = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
-        $listener.Stop()
-        Expect 'precondition: no Sunshine' (@(Get-CouldNotRunProblems -Arguments @('-MoonlightHost', '127.0.0.1', '-SunshinePort', [string]$closedPort, '-MediaStation', $missingExe) -Reason 'Sunshine not reachable'))
+        # The port stays bound (no Listen) for the whole case: a connect to it is refused, and no other process can take it and answer in the meantime.
+        $holder = New-Object System.Net.Sockets.Socket([System.Net.Sockets.AddressFamily]::InterNetwork, [System.Net.Sockets.SocketType]::Stream, [System.Net.Sockets.ProtocolType]::Tcp)
+        try {
+            $holder.Bind((New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Loopback, 0)))
+            $closedPort = ([System.Net.IPEndPoint]$holder.LocalEndPoint).Port
+            Expect 'precondition: no Sunshine' (@(Get-CouldNotRunProblems -Arguments @('-MoonlightHost', '127.0.0.1', '-SunshinePort', [string]$closedPort, '-MediaStation', $missingExe) -Reason 'Sunshine not reachable'))
+        }
+        finally {
+            $holder.Close()
+        }
     }
     finally {
         $env:LOCALAPPDATA = $savedLocalAppData

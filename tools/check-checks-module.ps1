@@ -436,6 +436,8 @@ Report -Name 'psmodulepath-callers-rule' -Ok ($wrong.Count -eq 0) -Detail ('misj
 # scripts of this list (the five of DW-143, check-moonlight-return.ps1 and check-audio-tiles.ps1) no top-level `if` after the first Wait-ForegroundLock may throw on one of those tests.
 # DW-258: the same for the files a run needs (MediaStation.exe, the publish assets, msedge.exe, the Moonlight client, a Sunshine port): a top-level
 # `if` with such a condition (Test-Path, edgeExe, msedge, MoonlightExe, Test-TcpPort) is judged anywhere in the script, before the lock wait too.
+# The rule reads the text of the condition and the body only: a test kept in a variable first, an `if` inside a function, a try or another `if`, and a
+# terminating error with no `throw` (Get-Content of a missing file under 'Stop') are not seen. The -SelfTest cases of each check are the proof of its exit 2 (DW-345).
 $preconditionScripts = @('check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-restart.ps1', 'check-browserhost-tracer.ps1', 'check-moonlight-return.ps1', 'check-audio-tiles.ps1')
 function Get-PreconditionThrows {
     # file:line of every top-level if with a clause (if or elseif) whose condition asks for a process, a profile browser or a listening
