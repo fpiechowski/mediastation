@@ -3,7 +3,7 @@ title: 'Wspólne funkcje kontroli hostów w MediaStation.Checks.psm1: Test-TcpPo
 type: 'refactor'
 ticket: 21
 created: '2026-11-27'
-status: 'built'
+status: 'done'
 baseline_revision: '1c3bfaa9e2c3602037dfefb0aa76de669495ff20'
 route: 'full'
 route_source: 'pinned'
