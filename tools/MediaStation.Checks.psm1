@@ -1508,4 +1508,88 @@ function Get-Since {
     return Get-RunEntriesSince -ProcessId $App.Id -Mark $Mark -Msg $Msg
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since
+function Get-FileState {
+    # Hash of a file or 'absent'; the files of a run are compared by it before and after.
+    # Moved from check-moonlight-return.ps1 (ticket 11.19, DW-353); the copy of check-audio-tiles.ps1 had no caller and is gone.
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return 'absent' }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($Path))).Replace('-', '') } finally { $sha.Dispose() }
+}
+
+function Get-LastRule {
+    # The last `audioRuleApplied` of a root pid in the entries (the rule that stands at the end of the step), or $null.
+    # Moved from check-moonlight-return.ps1 and check-audio-tiles.ps1 (ticket 11.19).
+    param([object[]]$Entries, [int]$RootPid)
+    return @($Entries | Where-Object { $_.msg -eq 'audioRuleApplied' -and [int]$_.data.rootPid -eq $RootPid }) | Select-Object -Last 1
+}
+
+function New-Found {
+    # An empty list of problems for one step; the comma keeps PowerShell from unrolling the empty list to $null.
+    # Moved from check-install, check-supervise, check-smoke, check-hotfix-driver and check-update (ticket 11.19).
+    return , (New-Object System.Collections.Generic.List[string])
+}
+
+function Get-CheckEdgeExe {
+    # The first msedge.exe of the usual places; '' when Edge is not installed.
+    # Moved from check-supervise.ps1 (ticket 11.19); check-hotfix-driver.ps1 had the same code as Get-EdgeExe.
+    foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
+        if ([string]::IsNullOrEmpty($root)) { continue }
+        $path = Join-Path $root 'Microsoft\Edge\Application\msedge.exe'
+        if (Test-Path -LiteralPath $path) { return $path }
+    }
+    return ''
+}
+
+function Get-FreePort {
+    # A port that was free a moment ago: the OS gives one to a listener on loopback, which is stopped at once.
+    # Moved from check-update.ps1 and check-shell-long-title.ps1 (ticket 11.19).
+    $probe = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+    $probe.Start()
+    try { return ([System.Net.IPEndPoint]$probe.LocalEndpoint).Port } finally { $probe.Stop() }
+}
+
+function Complete-Step {
+    # One record of a step in the evidence (Add-Jsonl) and one Note line; each problem goes to -Failures as "<step>: <problem>" and to a PROBLEM line.
+    # The status is fail with a problem and pass without, unless -Status gives it. -Failures is the list of the calling script.
+    # Moved from check-install, check-supervise, check-hotfix-driver and check-update (ticket 11.19); check-smoke keeps its own as Complete-SmokeStep (-Reason, notApplicable).
+    param([string]$Name, [System.Collections.Generic.List[string]]$Found, [string]$Detail = '', [string]$Status = '', [Parameter(Mandatory)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Failures)
+    if ($Status.Length -eq 0) { $Status = if ($Found.Count -gt 0) { 'fail' } else { 'pass' } }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = $Name; status = $Status; problems = @($Found); detail = $Detail })
+    Note ("{0}: {1}" -f $Name, $Status)
+    foreach ($problem in $Found) { $Failures.Add("${Name}: $problem"); Note "  PROBLEM: $problem" }
+}
+
+function Read-CheckLog {
+    # Every entry of the check's own data root, in order (the files are shared for reading: the app keeps its log open). -Folder is its `logs` folder.
+    # Moved from check-supervise.ps1 and check-hotfix-driver.ps1 (ticket 11.19).
+    param([string]$Folder)
+    $entries = New-Object System.Collections.Generic.List[object]
+    if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { return @() }
+    foreach ($file in @(Get-ChildItem -LiteralPath $Folder -Filter 'mediastation-*.jsonl' | Sort-Object Name)) {
+        $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite')
+        try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
+        foreach ($line in ($text -split "`n")) {
+            if ($line.Trim().Length -eq 0) { continue }
+            try { $entries.Add(($line | ConvertFrom-Json)) } catch { }
+        }
+    }
+    return $entries.ToArray()
+}
+
+function Save-RunLog {
+    # The raw lines of one run (through its own `stop`, see Get-RunEntries -ThroughOtherStarts) as run-<Name>.jsonl in -EvidenceDir, UTF-8 without BOM.
+    # Moved from check-smoke.ps1 (Save-RunLog) and check-update.ps1 (Save-Slice) (ticket 11.19).
+    param([string]$Name, [int]$ProcessId, [string]$EvidenceDir)
+    [System.IO.File]::WriteAllLines((Join-Path $EvidenceDir "run-$Name.jsonl"), [string[]]@(Get-RunEntries -ProcessId $ProcessId -ThroughOtherStarts -Raw), $script:Utf8)
+}
+
+function Start-TestTask {
+    # Starts the scheduled task of the check by name.
+    # Moved from check-install.ps1 and check-supervise.ps1 (ticket 11.19).
+    param([string]$TaskName)
+    Note "Start-ScheduledTask $TaskName"
+    Start-ScheduledTask -TaskName $TaskName
+}
+
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Get-FreePort, Complete-Step, Read-CheckLog, Save-RunLog, Start-TestTask

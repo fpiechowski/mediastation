@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using MediaStation.App.Platform.System;
 using MediaStation.Core.Supervise;
 
@@ -29,14 +28,14 @@ public sealed class VersionFolderStore : IVersionFolders
         Func<IReadOnlyList<KeyValuePair<int, string>>>? imagePaths = null,
         Func<IReadOnlyCollection<int>>? mediaStationPids = null)
     {
-        _installRoot = installRoot is null ? null : Normalize(installRoot);
+        _installRoot = installRoot is null ? null : VersionFolder.NormalizeRoot(installRoot);
         _imagePaths = imagePaths ?? ProcessImagePaths.All;
         _mediaStationPids = mediaStationPids ?? MediaStationPids;
     }
 
     public IReadOnlyList<string> List(string installRoot)
     {
-        var root = new DirectoryInfo(Normalize(installRoot));
+        var root = new DirectoryInfo(VersionFolder.NormalizeRoot(installRoot));
         if (!root.Exists)
         {
             return [];
@@ -50,7 +49,7 @@ public sealed class VersionFolderStore : IVersionFolders
 
     public BusyVersions Busy(string installRoot)
     {
-        var prefix = Normalize(installRoot) + "\\";
+        var prefix = VersionFolder.NormalizeRoot(installRoot) + "\\";
         var paths = _imagePaths();
         var busy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var known = new HashSet<int>();
@@ -79,12 +78,12 @@ public sealed class VersionFolderStore : IVersionFolders
 
     public void Delete(string versionDir)
     {
-        var directory = Normalize(versionDir);
+        var directory = VersionFolder.NormalizeRoot(versionDir);
         var name = Path.GetFileName(directory);
         var parent = Path.GetDirectoryName(directory);
         if (_installRoot is null
             || parent is null
-            || !string.Equals(Normalize(parent), _installRoot, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(VersionFolder.NormalizeRoot(parent), _installRoot, StringComparison.OrdinalIgnoreCase)
             || !VersionFolder.IsValidName(name))
         {
             throw new InvalidOperationException("The folder is not a version folder directly in the install root.");
@@ -104,11 +103,9 @@ public sealed class VersionFolderStore : IVersionFolders
         Directory.Delete(directory, recursive: true);
     }
 
-    private static string Normalize(string path) => path.Replace('/', '\\').TrimEnd('\\');
-
     private static IReadOnlyCollection<int> MediaStationPids()
     {
-        var processes = Process.GetProcessesByName("MediaStation");
+        var processes = Process.GetProcessesByName(VersionFolder.ProcessName);
         try
         {
             return processes.Select(process => process.Id).ToList();
@@ -136,8 +133,6 @@ public sealed class RejectedVersionsFile(string path) : IRejectedVersionsFile
             Directory.CreateDirectory(directory);
         }
 
-        var temporary = path + ".tmp";
-        File.WriteAllText(temporary, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(temporary, path, overwrite: true);
+        AtomicFile.WriteAllText(path, text);
     }
 }

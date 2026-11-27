@@ -46,8 +46,8 @@ public abstract record ApplyVersionTarget
             return new Rejected(NotAbsolute);
         }
 
-        var normalized = Normalize(path);
-        var root = Normalize(install.InstallRoot);
+        var normalized = VersionFolder.NormalizeRoot(path);
+        var root = VersionFolder.NormalizeRoot(install.InstallRoot);
         var segments = normalized.Split('\\');
         if (segments.Any(static segment => segment is "." or ".."))
         {
@@ -74,6 +74,4 @@ public abstract record ApplyVersionTarget
         var exePath = normalized + "\\" + VersionFolder.ExeName;
         return fileExists(exePath) ? new Accepted(version, normalized, exePath) : new Rejected(NoExe);
     }
-
-    private static string Normalize(string path) => path.Replace('/', '\\').TrimEnd('\\');
 }

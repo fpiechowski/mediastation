@@ -129,20 +129,6 @@ $StreamClass = 'SDL_app'
 
 # --- Verdicts: pure functions over log entries and mixer readings, run by -SelfTest. ---
 
-# The last `audioRuleApplied` of a root pid in the entries (the rule that stands at the end of the step), or $null. Copy of Get-LastRule of tools/check-moonlight-return.ps1.
-function Get-LastRule {
-    param([object[]]$Entries, [int]$RootPid)
-    return @($Entries | Where-Object { $_.msg -eq 'audioRuleApplied' -and [int]$_.data.rootPid -eq $RootPid }) | Select-Object -Last 1
-}
-
-# Hash of a file or 'absent'; the files of the run are compared by it before and after. Copy of Get-FileState of tools/check-moonlight-return.ps1.
-function Get-FileState {
-    param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) { return 'absent' }
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { return [BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($Path))).Replace('-', '') } finally { $sha.Dispose() }
-}
-
 function Get-RestoreProblems {
     param([string]$Name, [string]$Before, [string]$After)
     if ($Before -ne $After) { return @("$Name differs after the run: before $Before, after $After") }
@@ -797,8 +783,6 @@ function Write-RunConfig {
     [System.IO.File]::WriteAllText((Join-Path $dataRoot 'config\settings.json'), ($settings | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding $false))
 }
 
-function Get-RunMark { return @(Get-RunEntries -ProcessId $app.Id).Count }
-
 function Get-VideoState { return (Invoke-PageEvaluate -Expression "(()=>{const v=document.querySelector('video');return JSON.stringify(v?{paused:v.paused,t:v.currentTime,readyState:v.readyState}:null);})()") | ConvertFrom-Json }
 
 function Wait-VideoPlaying {
@@ -828,7 +812,7 @@ function Wait-Mixer {
 # A tone process under -RootPid is a new audio session of that tree; the times are measured from its start.
 function Test-NewSession {
     param([int]$RootPid, [bool]$ExpectMuted, [int[]]$Roots, [string]$Label)
-    $mark = Get-RunMark
+    $mark = Get-Mark -App $app
     # Windows remembers the mute of an application by its exe path, so a tone of a shared exe starts muted after one that ended muted (measured on UM760, independent review
     # of 10.11). Each tone runs from its own copy; the copy loads audio-probe.dll from the same folder.
     $script:toneIndex++
@@ -877,7 +861,7 @@ function Invoke-Switch {
     param([string]$From, [string]$To, [string]$State, [scriptblock]$Action, [string[]]$AllowedApps)
     $script:switchTotal++
     $label = "switch $($script:switchTotal) $From->$To"
-    $mark = Get-RunMark
+    $mark = Get-Mark -App $app
     & $Action
     $expect = Get-ExpectedMutes -State $State -Roots $script:treeRoots
     $changed = Get-ChangedRoots -Expect $expect -Previous $script:previousExpect

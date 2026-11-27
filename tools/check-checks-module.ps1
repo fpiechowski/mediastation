@@ -88,6 +88,12 @@
         `standin-events-*` (Read-StandInEvents: valid lines with LF and CRLF and an empty line, a last line cut off, no file, a file that a stream still has open for writing),
         `unexpected-log-*` (Get-UnexpectedLogProblems: an allowed and a not allowed entry with the exact line, -AllowedCommandErrors, -AllowFailedState) and `mark-and-since`
         (Get-Mark and Get-Since on the fixture of `run-entries-since`).
+      - Check script helpers (ticket 11.19, moved from check-install, check-supervise, check-audio-tiles, check-smoke, check-hotfix-driver, check-update, check-moonlight-return and
+        check-shell-long-title): `file-state` (the SHA-256 of a file, `absent` for no file), `last-rule` (the last `audioRuleApplied` of one root pid, $null for none), `new-found` (an empty
+        list that stays a list), `check-edge-exe` (an msedge.exe under a planted place, '' for none and for blank roots), `free-port` (a port nobody listens on),
+        `complete-step` (the record, the Note lines and the entry in -Failures for a pass, a fail and a forced status), `check-log-entries` and `check-log-no-folder` (the
+        `mediastation-*.jsonl` files in order, a cut-off line and a blank line skipped, a file that a stream holds open for writing, no folder), `run-log-saved` (the lines of a run as
+        run-<name>.jsonl without a BOM, written twice) and `start-test-task-missing` (the Note line names the task and a task that does not exist fails; no real task is started).
       - Stop-Profile: a dead root pid does not throw, a live root is gone when it returns, no callback throws.
 
     Exit code 0 only when every case passes, else 1.
@@ -102,7 +108,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Get-FreePort', 'Complete-Step', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
 $failures = 0
 
 function Report {
@@ -948,6 +954,107 @@ try {
     $sinceViaApp = @(Get-Since -App $markApp -Mark 2)
     $sinceViaAppOne = @(Get-Since -App $markApp -Mark 1 -Msg 'a')
     Report -Name 'mark-and-since' -Ok ($markNow -eq @(Get-RunEntries -ProcessId 4242).Count -and $markNow -eq 4 -and $sinceViaApp.Count -eq $sinceAll.Count -and $sinceViaApp[0].n -eq 2 -and $sinceViaAppOne.Count -eq $sinceOne.Count -and $sinceViaAppOne[1].n -eq 3 -and @(Get-Since -App $markApp -Mark $markNow).Count -eq 0) -Detail "mark $markNow, since $($sinceViaApp.Count), one message $($sinceViaAppOne.Count)"
+    # --- Helpers moved from the check scripts (ticket 11.19): Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Get-FreePort, Complete-Step, Read-CheckLog, Save-RunLog and Start-TestTask. ---
+
+    $stateFile = Join-Path $temp 'state.bin'
+    [System.IO.File]::WriteAllBytes($stateFile, [byte[]](1, 2, 3))
+    $stateHash = Get-FileState -Path $stateFile
+    $stateAbsent = Get-FileState -Path (Join-Path $temp 'no-such-state.bin')
+    Report -Name 'file-state' -Ok ($stateHash -ceq (Get-FileHash -LiteralPath $stateFile -Algorithm SHA256).Hash -and $stateAbsent -ceq 'absent') -Detail "hash $stateHash, absent $stateAbsent"
+
+    $ruleEntries = @(
+        ('{"msg":"audioRuleApplied","data":{"rootPid":5,"muted":true}}' | ConvertFrom-Json),
+        ('{"msg":"audioRuleApplied","data":{"rootPid":6,"muted":true}}' | ConvertFrom-Json),
+        ('{"msg":"other","data":{"rootPid":5}}' | ConvertFrom-Json),
+        ('{"msg":"audioRuleApplied","data":{"rootPid":5,"muted":false}}' | ConvertFrom-Json)
+    )
+    $lastFive = Get-LastRule -Entries $ruleEntries -RootPid 5
+    $lastSix = Get-LastRule -Entries $ruleEntries -RootPid 6
+    $lastNone = Get-LastRule -Entries $ruleEntries -RootPid 7
+    Report -Name 'last-rule' -Ok ($lastFive.data.muted -eq $false -and $lastSix.data.muted -eq $true -and $null -eq $lastNone) -Detail "root 5 muted $($lastFive.data.muted), root 6 muted $($lastSix.data.muted), root 7 $lastNone"
+
+    $newFound = New-Found
+    $newFound.Add('one')
+    $emptyFound = New-Found
+    Report -Name 'new-found' -Ok ($newFound -is [System.Collections.Generic.List[string]] -and $newFound.Count -eq 1 -and $null -ne $emptyFound -and $emptyFound.Count -eq 0) -Detail "type $($newFound.GetType().Name), count $($newFound.Count), empty list $($null -eq $emptyFound)"
+
+    $edgePlaces = Join-Path $temp 'edge-places'
+    $edgeLocal = Join-Path $edgePlaces 'local'
+    $edgeEmpty = Join-Path $edgePlaces 'empty'
+    $edgePlanted = Join-Path $edgeLocal 'Microsoft\Edge\Application\msedge.exe'
+    [void](New-Item -ItemType Directory -Path (Split-Path -Parent $edgePlanted))
+    [void](New-Item -ItemType Directory -Path $edgeEmpty)
+    [System.IO.File]::WriteAllBytes($edgePlanted, [byte[]](0))
+    $savedProgramFiles = $env:ProgramFiles
+    $savedProgramFilesX86 = ${env:ProgramFiles(x86)}
+    $savedLocalAppDataEdge = $env:LOCALAPPDATA
+    try {
+        $env:ProgramFiles = $edgeEmpty
+        ${env:ProgramFiles(x86)} = $edgeEmpty
+        $env:LOCALAPPDATA = $edgeLocal
+        $edgeFound = Get-CheckEdgeExe
+        $env:LOCALAPPDATA = $edgeEmpty
+        $edgeNone = Get-CheckEdgeExe
+        $env:ProgramFiles = ''
+        ${env:ProgramFiles(x86)} = ''
+        $env:LOCALAPPDATA = ''
+        $edgeBlankRoots = Get-CheckEdgeExe
+    }
+    finally {
+        $env:ProgramFiles = $savedProgramFiles
+        ${env:ProgramFiles(x86)} = $savedProgramFilesX86
+        $env:LOCALAPPDATA = $savedLocalAppDataEdge
+    }
+    Report -Name 'check-edge-exe' -Ok ($edgeFound -ceq $edgePlanted -and $edgeNone -ceq '' -and $edgeBlankRoots -ceq '') -Detail "found '$edgeFound', none '$edgeNone', blank roots '$edgeBlankRoots'"
+
+    $freePort = Get-FreePort
+    Report -Name 'free-port' -Ok ($freePort -is [int] -and $freePort -ge 1 -and $freePort -le 65535 -and -not (Test-TcpPortListening -Port $freePort)) -Detail "port $freePort"
+
+    $stepJsonl = Join-Path $temp 'complete-step.jsonl'
+    Set-CheckContext -EvidenceJsonl $stepJsonl
+    $stepFailures = New-Object System.Collections.Generic.List[string]
+    $stepFound = New-Found
+    $stepFound.Add('boom')
+    $passText = Get-HostText -Output @(Complete-Step -Name 'a pass' -Found (New-Found) -Detail 'd1' -Failures $stepFailures 6>&1)
+    $failText = Get-HostText -Output @(Complete-Step -Name 'a fail' -Found $stepFound -Failures $stepFailures 6>&1)
+    $forcedText = Get-HostText -Output @(Complete-Step -Name 'forced' -Found (New-Found) -Status 'skipped' -Failures $stepFailures 6>&1)
+    Set-CheckContext -EvidenceJsonl $evidenceJsonl
+    $stepRecords = @(Get-Content -LiteralPath $stepJsonl -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
+    Report -Name 'complete-step' -Ok ($stepRecords.Count -eq 3 -and $stepRecords[0].step -ceq 'a pass' -and $stepRecords[0].status -ceq 'pass' -and $stepRecords[0].detail -ceq 'd1' -and @($stepRecords[0].problems).Count -eq 0 -and $stepRecords[1].status -ceq 'fail' -and @($stepRecords[1].problems)[0] -ceq 'boom' -and $stepRecords[2].status -ceq 'skipped' -and $stepFailures.Count -eq 1 -and $stepFailures[0] -ceq 'a fail: boom' -and $passText.Count -eq 1 -and $passText[0] -like '* a pass: pass' -and $failText.Count -eq 2 -and $failText[0] -like '* a fail: fail' -and $failText[1] -like '*  PROBLEM: boom' -and $forcedText[0] -like '* forced: skipped') -Detail "records $($stepRecords.Count), failures [$($stepFailures -join '; ')], pass [$($passText -join ' | ')], fail [$($failText -join ' | ')]"
+
+    $checkLogFolder = Join-Path $temp 'check-log'
+    [void](New-Item -ItemType Directory -Path $checkLogFolder)
+    $checkLogUtf8 = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText((Join-Path $checkLogFolder 'mediastation-20260102.jsonl'), '{"msg":"third"}' + "`n" + '{ cut off' + "`n", $checkLogUtf8)
+    [System.IO.File]::WriteAllText((Join-Path $checkLogFolder 'mediastation-20260101.jsonl'), '{"msg":"first"}' + "`n`n" + '{"msg":"second"}' + "`n", $checkLogUtf8)
+    [System.IO.File]::WriteAllText((Join-Path $checkLogFolder 'other.jsonl'), '{"msg":"not a log"}' + "`n", $checkLogUtf8)
+    $checkLogHeld = [System.IO.File]::Open((Join-Path $checkLogFolder 'mediastation-20260103.jsonl'), 'Create', 'Write', 'ReadWrite')
+    try {
+        $heldBytes = $checkLogUtf8.GetBytes('{"msg":"held"}' + "`n")
+        $checkLogHeld.Write($heldBytes, 0, $heldBytes.Length)
+        $checkLogHeld.Flush()
+        $checkLogEntries = @(Read-CheckLog -Folder $checkLogFolder)
+    }
+    finally { $checkLogHeld.Dispose() }
+    $checkLogNone = @(Read-CheckLog -Folder (Join-Path $temp 'no-such-log-folder'))
+    Report -Name 'check-log-entries' -Ok (($checkLogEntries | ForEach-Object { $_.msg }) -join ',' -ceq 'first,second,third,held') -Detail ("messages: " + (($checkLogEntries | ForEach-Object { $_.msg }) -join ','))
+    Report -Name 'check-log-no-folder' -Ok ($checkLogNone.Count -eq 0) -Detail "a folder that does not exist gave $($checkLogNone.Count) entries"
+
+    $runLogDir = Join-Path $temp 'run-log-evidence'
+    [void](New-Item -ItemType Directory -Path $runLogDir)
+    Save-RunLog -Name 'k' -ProcessId 4242 -EvidenceDir $runLogDir
+    Save-RunLog -Name 'k' -ProcessId 4242 -EvidenceDir $runLogDir
+    $runLogFile = Join-Path $runLogDir 'run-k.jsonl'
+    $runLogBytes = [System.IO.File]::ReadAllBytes($runLogFile)
+    $runLogLines = @([System.IO.File]::ReadAllLines($runLogFile))
+    Report -Name 'run-log-saved' -Ok ($runLogLines.Count -eq @(Get-RunEntries -ProcessId 4242 -ThroughOtherStarts -Raw).Count -and $runLogLines.Count -eq 4 -and $runLogLines[0] -ceq $sinceLines[0] -and -not ($runLogBytes[0] -eq 0xEF -and $runLogBytes[1] -eq 0xBB)) -Detail "lines $($runLogLines.Count), first byte $($runLogBytes[0])"
+
+    # A task that does not exist: the Note line names it and the start fails; the cases do not start a real scheduled task.
+    $missingTask = 'MediaStation-Check-NoSuchTask-' + [Guid]::NewGuid().ToString('N')
+    $startTaskThrown = $null
+    $startTaskText = Get-HostText -Output @(& { try { Start-TestTask -TaskName $missingTask } catch { $script:startTaskThrown = $_.Exception.Message } } 6>&1)
+    Report -Name 'start-test-task-missing' -Ok ($null -ne $startTaskThrown -and $startTaskText.Count -eq 1 -and $startTaskText[0] -like "* Start-ScheduledTask $missingTask") -Detail "threw '$startTaskThrown', note [$($startTaskText -join ' | ')]"
+
     # Ticket 11.5: the rule of the five *Dropped entries and what an adoption window leaves in a log.
     function New-Entry { param([string]$Msg, [string]$Level, [hashtable]$Data) return ([ordered]@{ msg = $Msg; level = $Level; data = $Data } | ConvertTo-Json -Depth 4 | ConvertFrom-Json) }
     $dropOk = @(

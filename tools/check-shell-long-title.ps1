@@ -112,12 +112,6 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-function Get-FreePort {
-    $probe = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
-    $probe.Start()
-    try { return ([System.Net.IPEndPoint]$probe.LocalEndpoint).Port } finally { $probe.Stop() }
-}
-
 $script:cdpSocket = $null
 $script:cdpId = 0
 

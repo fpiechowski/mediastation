@@ -80,9 +80,7 @@ public sealed class ApplyUpdateExecutor : IUpdatePort
         {
             Directory.CreateDirectory(_stagingDir);
             var file = Path.Combine(_stagingDir, HandoffRequest.FileName(supervisorPid));
-            var temp = file + ".tmp";
-            File.WriteAllText(temp, HandoffRequest.Serialize(accepted.Version));
-            File.Move(temp, file, overwrite: true);
+            AtomicFile.WriteAllText(file, HandoffRequest.Serialize(accepted.Version));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

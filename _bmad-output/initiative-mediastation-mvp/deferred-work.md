@@ -3702,5 +3702,79 @@ location: `tools/check-audio-tiles.ps1:139` (`Get-FileState`, komentarz „Copy 
 source_spec: epic-deploy-resilience, ticket 11.21 (review triage, Blind Hunter)
 severity: low
 reason: Wpis 11.21 przenosi sześć funkcji z listy wpisu. `Get-FileState` (skrót pliku albo `absent`) ma dwie kopie, a `Get-RunMark` w `check-audio-tiles.ps1` to `Get-Mark` pod inną nazwą, z `$app` ze zmiennej skryptu. Reguła jednej kopii ich nie widzi, bo nie ma ich w `$moved`, a wpis 19 (Refactor sweep) obejmuje tylko kontrole tej epiki, nie kontrole Moonlighta. Naprawa: `Get-FileState` do modułu z przypadkiem w `check-checks-module.ps1`, `Get-RunMark` zastąpione przez `Get-Mark -App $app`.
+Update 2026-11-27 (auto), Dev 11.19 [ticket 11.19], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): `Get-FileState` (kopia z `check-moonlight-return.ps1`; kopia z `check-audio-tiles.ps1` nie miała wywołań i została usunięta) i `Get-LastRule` (2 kopie) przeniesione do `tools/MediaStation.Checks.psm1` z przypadkami `file-state` i `last-rule` w `check-checks-module.ps1`; `Get-RunMark` zastąpione przez `Get-Mark -App $app` (2 wywołania). Reguła `single-source` pilnuje teraz jednej kopii każdej z tych funkcji.
+owner: epic-deploy-resilience
+status: done 2026-11-27 (ticket 11.19)
+resolution: przeniesienie bez zmiany zachowania; `-SelfTest` `check-audio-tiles.ps1` i `check-moonlight-return.ps1` daje te same wiersze `PASS` na bazie `f18daa6` i na HEAD, w 5.1 i w pwsh 7
+
+### DW-354: Nawigacja głównej ramki w tym samym dokumencie (hash, historia) czyści stan `ready` w `ShellOutbox`, a nic nie wysyła `ready` drugi raz.
+origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Shell/ShellBridge.cs` (`OnNavigationStarting`)
+source_spec: epic-deploy-resilience, ticket 11.4 (plan, `deferred`)
+severity: low (niesprawdzone; strona shella nie używa dziś nawigacji hash ani historii)
+reason: Stary `Attach` oznaczał każde `NavigationStarting`, a most z 11.4 oznacza każdą przepuszczoną nawigację głównej ramki. Nawigacja w tym samym dokumencie nie ładuje strony od nowa, więc `connectBridge` nie wyśle `ready` ponownie, a `ShellOutbox` zostaje bez `ready` do restartu. To zmiana zachowania mostu (nowy warunek na argumentach `NavigationStarting`), nie sprzątanie. Do zrobienia: nie oznaczać nawigacji w tym samym dokumencie, z testem `ShellBridgeTests` na fake `IShellView`.
+owner: epic-deploy-resilience
+status: open
+
+### DW-355: Krok 7 `check-hotfix-driver.ps1` zakłada, że skrypt inicjujący runtime działa na stronie błędu `chrome-error` niedostępnego stand-inu po Restart.
+origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-hotfix-driver.ps1` (krok 7)
+source_spec: epic-deploy-resilience, ticket 11.9 (plan, `deferred`, ryzyko 1)
+severity: medium (niesprawdzone na żywo poza E2E 11.9)
+reason: Po Restart przeglądarka nie jest przechwycona (AD-13, „Bez wyścigu”), więc jej nawigacja startowa kończy się błędem i runtime działa na dokumencie błędu. Nic poza znakowanym `pageHello` w logu nie dowodzi, że skrypt inicjujący tam działa. Dowód to bieg kroku 7 na żywo; zmiana kroku (np. stand-in dostępny po Restart) zmienia kontrolę, więc to nie sprzątanie.
+owner: epic-deploy-resilience
+status: open
+
+### DW-356: Nowy supervisor startowany przez `Process.Start` w handoffie nie robi breakaway z joba Task Scheduler, więc może zginąć razem z instancją zadania.
+origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Supervise/SupervisorHandoffPlatform.cs` (`StartSupervisor`)
+source_spec: epic-deploy-resilience, ticket 11.11 (plan, `deferred`)
+severity: medium (niesprawdzone; bieg H `check-supervise.ps1` mierzy przeżycie próbkami do 30 s po końcu starego)
+reason: Nic w kodzie nie ustawia `CREATE_BREAKAWAY_FROM_JOB`. Gdy bieg H pokaże śmierć nowego supervisora, poprawka to flaga albo start przez `Run` zadania. Obie zmieniają sposób startu procesu, więc to zmiana zachowania.
+owner: epic-deploy-resilience
+status: open
+
+### DW-357: Gdy nowy supervisor wystartuje i od razu zginie, zadanie zostaje przepięte na nową wersję, a stary supervisor kończy się kodem 0 bez przywrócenia.
+origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Supervise/SupervisorRun.cs` (`TryHandoff`)
+source_spec: epic-deploy-resilience, ticket 11.11 (plan, `deferred`)
+severity: medium (niesprawdzone; rollback po trzech nieudanych startach z 11.12 pokrywa część przypadków)
+reason: Przywrócenie przepiętego zadania jest tylko przy wyjątku z `StartSupervisor`. Śmierć nowego supervisora zaraz po starcie zostawia zadanie na nowej wersji bez nadzorcy. Poprawka wymaga nowej reguły w `TryHandoff` (obserwacja nowego procesu), czyli zmiany zachowania.
+owner: epic-deploy-resilience
+status: open
+
+### DW-358: `ScheduledTaskAction.Repoint` woła `RegisterTaskDefinition` z `TASK_LOGON_INTERACTIVE_TOKEN` i pustym użytkownikiem, a obiekty COM poza `service` nie są zwalniane.
+origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Platform/System/ScheduledTaskAction.cs` (`Repoint`)
+source_spec: epic-deploy-resilience, ticket 11.11 (plan, `deferred`)
+severity: low (zadanie z `install.ps1` ma `Interactive` i `Limited`; `Get-TaskProblems` w biegu H sprawdza typ logowania, poziom, trigger i ustawienia po handoffie)
+reason: Zadanie bez logowania interaktywnego mogłoby zmienić principal przy przepięciu. Zwolnienie obiektów COM (`Marshal.ReleaseComObject`) przy jednorazowym wywołaniu nie szkodzi. Obie zmiany dotykają zachowania przepięcia, więc nie są sprzątaniem.
+owner: epic-deploy-resilience
+status: open
+
+### DW-359: Założenie, że `rcMonitor` drugiego monitora leży w tej samej przestrzeni co DIP okna WPF przy `SYSTEM_AWARE`, nie jest sprawdzone na drugim monitorze.
+origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Platform/Window/Win32MonitorLookup.cs`
+source_spec: epic-deploy-resilience, ticket 11.16 (plan, `deferred`)
+severity: medium (niesprawdzone; test z prawdziwym Win32 ma jeden ekran)
+reason: `Win32MonitorLookup` dzieli `rcMonitor` przez `GetDpiForWindow(shell) / 96`. Drugi monitor i mieszane DPI są tylko na fake'ach. Rozstrzygnie zbiorczy odbiór UM760 z telewizorem (panel na monitorze shella, położenie i region); ewentualna poprawka zmienia położenie okna OSK.
+owner: epic-deploy-resilience
+status: open
+
+### DW-360: Próbkowanie punktu pod kursorem co 100 ms (`elementFromPoint` z wyłączonymi arkuszami) w kroku 7 `check-osk-netflix.ps1` mogłoby samo wywołać hover i dać fałszywą czerwień.
+origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-osk-netflix.ps1` (`Measure-AfterCloseSamples`)
+source_spec: epic-deploy-resilience, ticket 11.17 (plan, `deferred`)
+severity: medium (niesprawdzone)
+reason: Rozstrzygnie bieg kroku 7 bez próbkowania i z nim: hover w próbce po zamknięciu bez `cardHovered` w kontrolce pozytywnej wskazałby sondę. Zmiana sondy zmienia zachowanie kontroli i wymaga przebiegu na żywo.
+owner: epic-deploy-resilience
+status: open
+
+### DW-361: Kopie `Get-ShellHandle` (9), `Get-Foreground` (12) i `Get-FileDigest` (1) w kontrolach poza tą epiką zostają po 11.19.
+origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-browserhost-action.ps1`, `check-browserhost-errors.ps1`, `check-browserhost-reload.ps1`, `check-browserhost-restart.ps1`, `check-moonlight-host.ps1`, `check-netflix-pause.ps1`, `check-netflix-playback.ps1`, `check-netflix-screens.ps1`, `check-netflix-dpad/helpers.ps1` (`Get-ShellHandle`); do nich także `check-browserhost-adopt.ps1`, `check-native-tracer.ps1`, `check-osk-netflix/foreground.ps1` i `probe-moonlight-quit.ps1` (`Get-Foreground`); `check-moonlight-host.ps1:912` (`Get-FileDigest`). `Get-Foreground` (12): `check-browserhost-action`, `-adopt`, `-reload`, `-restart`, `check-moonlight-host`, `check-native-tracer`, `check-netflix-dpad/helpers`, `check-netflix-pause`, `-playback`, `-screens`, `check-osk-netflix/foreground` i `probe-moonlight-quit`
+source_spec: epic-deploy-resilience, ticket 11.19 (plan, Boundaries, Never)
+severity: low
+reason: `Get-ShellHandle` ma ten sam kod co `Get-ManagedShellHandle` w module (11.19 zastąpił nim kopię w `check-browserhost-adopt.ps1`), ale 9 pozostałych kopii leży w kontrolach, które wpis 19 pomija (kontrole poza zakresem epiki i niewymienione w opisie wpisu) i które nie wolno uruchamiać na żywo (`check-browserhost-*`, DW-322). `Get-Foreground` potrzebuje własnego typu `Add-Type` (strażnik `-as [type]`) i różni się między skryptami. `Get-FileDigest` ma jedną definicję. Do zrobienia: porównać kopie jedna po drugiej, przenieść identyczne do modułu z przypadkiem w `check-checks-module.ps1`, a bieg na żywo zrobić na stand-inie po DW-322 i DW-349. Liczby z `git grep` na HEAD ticketu 11.19; plan 11.19 podawał 8 i 9 z wcześniejszego przeglądu.
 owner: epic-deploy-resilience
 status: open

@@ -169,9 +169,7 @@ $liveGateSkipped = New-Object System.Collections.Generic.List[string]
 
 function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow; exit 2 }
 
-function New-Found { return , (New-Object System.Collections.Generic.List[string]) }
-
-function Complete-Step {
+function Complete-SmokeStep {
     # One record per step: pass, fail, notApplicable or skipped, always with what was seen.
     param([string]$Name, [System.Collections.Generic.List[string]]$Found, [string]$Status = '', [string]$Reason = '', [object]$Detail = $null)
     if ($Status.Length -eq 0) { $Status = if ($Found.Count -gt 0) { 'fail' } else { 'pass' } }
@@ -181,11 +179,6 @@ function Complete-Step {
     if ($null -ne $Found) { foreach ($problem in $Found) { $failures.Add("${Name}: $problem"); Note "  PROBLEM: $problem" } }
     if ($Status -eq 'notApplicable') { $notApplicable.Add("${Name}: $Reason") }
     if ($Status -eq 'skipped') { $notApplicable.Add("${Name} (skipped): $Reason") }
-}
-
-function Save-RunLog {
-    param([string]$Name, [int]$ProcessId)
-    [System.IO.File]::WriteAllLines((Join-Path $evidenceDir ("run-$Name.jsonl")), [string[]]@(Get-RunEntries -ProcessId $ProcessId -ThroughOtherStarts -Raw), $utf8)
 }
 
 function Get-MediaStationBrowsers {
@@ -222,7 +215,7 @@ function Invoke-App {
     if (-not $finished) { try { $process.Kill() } catch { } }
     $code = if ($finished) { $process.ExitCode } else { $null }
     Note ("{0} [{1}] -> code {2}" -f $Arguments, $process.Id, $code)
-    Save-RunLog -Name $Name -ProcessId $process.Id
+    Save-RunLog -EvidenceDir $evidenceDir -Name $Name -ProcessId $process.Id
     return [pscustomobject]@{ Id = $process.Id; Code = $code; Arguments = $Arguments }
 }
 
@@ -272,7 +265,7 @@ function Test-Rejected {
         if ($reports[0].data.passed -ne $false) { $found.Add('smokeReport passed is not false') }
         if ($reports[0].data.exitCode -ne 8) { $found.Add("smokeReport exitCode $($reports[0].data.exitCode), expected 8") }
     }
-    Complete-Step -Name $Name -Found $found -Detail ([ordered]@{ pid = $run.Id; code = $run.Code; report = @($reports | ForEach-Object { $_.data }) })
+    Complete-SmokeStep -Name $Name -Found $found -Detail ([ordered]@{ pid = $run.Id; code = $run.Code; report = @($reports | ForEach-Object { $_.data }) })
 }
 
 function Save-Screenshot {
@@ -305,12 +298,6 @@ function Find-InOrder {
     param([object[]]$Entries, [int]$After, [scriptblock]$Match)
     for ($i = $After + 1; $i -lt $Entries.Count; $i++) { if (& $Match $Entries[$i]) { return $i } }
     return -1
-}
-
-function Test-PortListening {
-    # .NET instead of Get-NetTCPConnection: no CIM module, the same in both editions.
-    param([int]$Port)
-    return (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $Port }).Count -gt 0)
 }
 
 function Get-CheckConfigProblems {
@@ -365,7 +352,7 @@ function Get-CheckBlocker {
     $lockReason = Wait-ForegroundLock
     if ($lockReason) { return $lockReason }
     foreach ($port in @($CdpPort, ($CdpPort + 1))) {
-        if (Test-PortListening -Port $port) { return "port $port is already listening" }
+        if (Test-TcpPortListening -Port $port) { return "port $port is already listening" }
     }
     return $null
 }
@@ -533,7 +520,7 @@ function Test-ErrorCode {
         Remove-CheckProfile
         # A failing -Prepare (a listener that cannot start, a browser that does not come up) makes only this case not applicable.
         try { $context = & $Prepare } catch { $context = "the setup of the case failed: $($_.Exception.Message)" }
-        if ($context -is [string]) { Complete-Step -Name $name -Found $found -Status 'notApplicable' -Reason $context; return }
+        if ($context -is [string]) { Complete-SmokeStep -Name $name -Found $found -Status 'notApplicable' -Reason $context; return }
         $before = @(Get-MediaStationBrowsers -Under $profileDir)
         $run = Invoke-App -Arguments "--smoke $LiveAppId" -Name ("code-$Code")
         $entries = @(Get-RunEntries -ThroughOtherStarts -ProcessId $run.Id)
@@ -550,7 +537,7 @@ function Test-ErrorCode {
             if ($after -notcontains $rootPid) { $found.Add("the browser of the check (pid $rootPid) on $profileDir was stopped: [$($before -join ',')] before, [$($after -join ',')] after") }
         }
         elseif ((($before | Sort-Object) -join ',') -cne (($after | Sort-Object) -join ',')) { $found.Add("the processes on $profileDir changed: [$($before -join ',')] before, [$($after -join ',')] after") }
-        Complete-Step -Name $name -Found $found -Detail ([ordered]@{ pid = $run.Id; code = $run.Code; report = @($entries | Where-Object { $_.msg -ceq 'smokeReport' } | ForEach-Object { $_.data }) })
+        Complete-SmokeStep -Name $name -Found $found -Detail ([ordered]@{ pid = $run.Id; code = $run.Code; report = @($entries | Where-Object { $_.msg -ceq 'smokeReport' } | ForEach-Object { $_.data }) })
     }
     finally {
         if ($null -ne $Cleanup) { try { & $Cleanup $context } catch { Note "cleanup of $name failed: $($_.Exception.Message)" } }
@@ -595,7 +582,7 @@ function Test-LiveRun {
     }
     $detail = [ordered]@{ pid = $live.Id; code = $live.Code; seconds = $liveSeconds; keySystem = $report.keySystem; maxHeight = $report.maxHeight; maxWidth = $report.maxWidth; browserVersionExpected = $report.browserVersionExpected; browserVersionActual = $report.browserVersionActual; profileGate = $gateValue; report = $report }
     if ($null -ne $naReason) {
-        Complete-Step -Name "live run $Index" -Found (New-Found) -Status 'notApplicable' -Reason $naReason -Detail $detail
+        Complete-SmokeStep -Name "live run $Index" -Found (New-Found) -Status 'notApplicable' -Reason $naReason -Detail $detail
         return $false
     }
 
@@ -696,7 +683,7 @@ function Test-LiveRun {
     # No titles and no ids: the report and the hello carry none, and the playback entries stay in the log slice only.
     $detail['hello'] = @($hellos | ForEach-Object { $_.data })
     $detail['screenshot'] = $script:shot
-    Complete-Step -Name "live run $Index" -Found $found -Detail $detail
+    Complete-SmokeStep -Name "live run $Index" -Found $found -Detail $detail
     return $true
 }
 
@@ -869,7 +856,7 @@ try {
     $found = New-Found
     Test-BadArgument -Arguments '--smoke " "' -Name 'bad-space' -Found $found
     Test-BadArgument -Arguments '--smoke "a b"' -Name 'bad-inner-space' -Found $found
-    Complete-Step -Name 'bad arguments' -Found $found
+    Complete-SmokeStep -Name 'bad arguments' -Found $found
 
     # --- 2. Apps the mode cannot run ---
     Test-Rejected -AppId $MissingAppId -Failure 'unknownApp' -Name 'unknown app' -RunLog 'unknown-app'
@@ -878,7 +865,7 @@ try {
     # --- 3. The three error codes, on the empty profile of the check ---
     $blocker = Get-CheckBlocker
     if ($null -ne $blocker) {
-        Complete-Step -Name 'error codes' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
+        Complete-SmokeStep -Name 'error codes' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
     } else {
         Test-ErrorCode -Code 13 -ErrorCode 'portInUse' -Launched $false -Prepare {
             $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $CdpPort)
@@ -908,8 +895,8 @@ try {
     # --- 4 and 5. The live steps ---
     $blocker = Get-LiveBlocker
     if ($null -ne $blocker) {
-        Complete-Step -Name 'live instance' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
-        Complete-Step -Name 'live run' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
+        Complete-SmokeStep -Name 'live instance' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
+        Complete-SmokeStep -Name 'live run' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
     } else {
         # A live main instance owns the mutex.
         $found = New-Found
@@ -933,10 +920,10 @@ try {
         if ($main.HasExited) { $found.Add("the main instance exited with $($main.ExitCode)") }
         elseif (-not $main.Responding) { $found.Add('the main instance does not respond') }
         if (@(Get-RunEntries -ThroughOtherStarts -ProcessId $main.Id -Msg 'appLaunch').Count -ne 0) { $found.Add('the main instance launched an app') }
-        Complete-Step -Name 'live instance' -Found $found -Detail ([ordered]@{ mainPid = $main.Id; code = $rejected.Code })
+        Complete-SmokeStep -Name 'live instance' -Found $found -Detail ([ordered]@{ mainPid = $main.Id; code = $rejected.Code })
 
         Stop-Main
-        Save-RunLog -Name 'main-instance' -ProcessId $main.Id
+        Save-RunLog -EvidenceDir $evidenceDir -Name 'main-instance' -ProcessId $main.Id
         $main = $null
 
         # The full passes on a copy of the user's profile (read only on the source), one straight after the other. The pause measurement
@@ -947,7 +934,7 @@ try {
         for ($n = 1; $n -le $LiveRuns; $n++) {
             $blocker = Get-LiveBlocker
             if ($null -ne $blocker) {
-                Complete-Step -Name "live run $n" -Found (New-Found) -Status 'notApplicable' -Reason $blocker
+                Complete-SmokeStep -Name "live run $n" -Found (New-Found) -Status 'notApplicable' -Reason $blocker
                 break
             }
             $liveStarted = $true

@@ -96,12 +96,6 @@ function Get-ExpectedArgs {
 
 function Join-Args { param([object[]]$Values) return (@($Values) | ForEach-Object { [string]$_ }) -join [string][char]31 }
 
-# The last `audioRuleApplied` of a root pid in the entries (the rule that stands at the end of the step), or $null.
-function Get-LastRule {
-    param([object[]]$Entries, [int]$RootPid)
-    return @($Entries | Where-Object { $_.msg -eq 'audioRuleApplied' -and [int]$_.data.rootPid -eq $RootPid }) | Select-Object -Last 1
-}
-
 function Get-WindowCommandsOf {
     param([object[]]$Entries, [string]$Type)
     return @($Entries | Where-Object { $_.msg -eq 'windowCommand' -and [string]$_.data.type -eq $Type })
@@ -286,14 +280,6 @@ function Get-ReturnUnlockProblems {
         if ([string]$activate.data.unlock -eq 'alt') { $problems += "$Label OK: ActivateWindow unlock=alt" }
     }
     return $problems
-}
-
-# Hash of a file or 'absent'; the files of the run are compared by it before and after.
-function Get-FileState {
-    param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) { return 'absent' }
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { return [BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($Path))).Replace('-', '') } finally { $sha.Dispose() }
 }
 
 function Get-RestoreProblems {

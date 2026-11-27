@@ -62,7 +62,7 @@ public static class SupervisorHandoff
             return new HandoffResult.Rejected(InvalidCurrentVersion);
         }
 
-        var root = install.InstallRoot.Replace('/', '\\').TrimEnd('\\');
+        var root = VersionFolder.NormalizeRoot(install.InstallRoot);
         var target = ApplyVersionTarget.Resolve(root + "\\" + version, install, fileExists);
         return target switch
         {

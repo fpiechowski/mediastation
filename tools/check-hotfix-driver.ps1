@@ -316,35 +316,10 @@ $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $Logs
 $stepsJsonl = Join-Path $evidenceDir 'steps.jsonl'
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $stepsJsonl -LockPath $LockPath -LockWaitMinutes $LockWaitMinutes
 
-function Complete-Step {
-    param([string]$Name, [System.Collections.Generic.List[string]]$Found, [string]$Detail = '', [string]$Status = '')
-    if ($Status.Length -eq 0) { $Status = if ($Found.Count -gt 0) { 'fail' } else { 'pass' } }
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = $Name; status = $Status; problems = @($Found); detail = $Detail })
-    Note ("{0}: {1}" -f $Name, $Status)
-    foreach ($problem in $Found) { $failures.Add("${Name}: $problem"); Note "  PROBLEM: $problem" }
-}
-
-function New-Found { return , (New-Object System.Collections.Generic.List[string]) }
-
-function Read-CheckLog {
-    # Every entry of the check's own data root, in order (the files are shared for reading: the app keeps its log open).
-    $entries = New-Object System.Collections.Generic.List[object]
-    if (-not (Test-Path -LiteralPath $checkLogsDir -PathType Container)) { return @() }
-    foreach ($file in @(Get-ChildItem -LiteralPath $checkLogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name)) {
-        $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite')
-        try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-        foreach ($line in ($text -split "`n")) {
-            if ($line.Trim().Length -eq 0) { continue }
-            try { $entries.Add(($line | ConvertFrom-Json)) } catch { }
-        }
-    }
-    return $entries.ToArray()
-}
-
 function Get-TileEntries {
     # The entries of the tile after -Since (a time), as a plain array; -Msg filters by message name.
     param([DateTimeOffset]$Since, [string]$Msg)
-    return @(Read-CheckLog | Where-Object { $_.msg -ceq $Msg -and [string]$_.data.appId -ceq $AppId -and (ConvertTo-UtcOffset $_.ts) -ge $Since })
+    return @(Read-CheckLog -Folder $checkLogsDir | Where-Object { $_.msg -ceq $Msg -and [string]$_.data.appId -ceq $AppId -and (ConvertTo-UtcOffset $_.ts) -ge $Since })
 }
 
 function Get-InstallFacts {
@@ -368,15 +343,6 @@ function Write-FileBeside {
     Move-Item -LiteralPath $next -Destination $Path -Force
 }
 
-function Get-EdgeExe {
-    foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
-        if ([string]::IsNullOrEmpty($root)) { continue }
-        $path = Join-Path $root 'Microsoft\Edge\Application\msedge.exe'
-        if (Test-Path -LiteralPath $path) { return $path }
-    }
-    return ''
-}
-
 # --- Preflight (before anything is built) ---
 
 $lockReason = Wait-ForegroundLock
@@ -387,7 +353,7 @@ if ($mutexExists) { $mutexProbe.Dispose() }
 $running = @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'")
 $preflight = Get-PreflightReason -MutexExists $mutexExists -Processes $running -TempRoot $tmp
 if ($preflight) { Stop-CouldNotRun $preflight }
-$edgeExe = Get-EdgeExe
+$edgeExe = Get-CheckEdgeExe
 if ($edgeExe.Length -eq 0) { Stop-CouldNotRun 'Edge is not installed' }
 if (Test-TcpPortListening -Port $Port) { Stop-CouldNotRun "port $Port is busy" }
 $configDir = Join-Path $userDataRoot 'config'
@@ -418,7 +384,7 @@ try {
     $zip = Join-Path $pkgDir "MediaStation-$version-win-x64.zip"
     if ($pkg.ExitCode -ne 0) { $found.Add("package.ps1 exit $($pkg.ExitCode)") }
     elseif (-not (Test-Path -LiteralPath $zip)) { $found.Add("no zip at $zip") }
-    Complete-Step -Name '1 package' -Found $found -Detail $zip
+    Complete-Step -Failures $failures -Name '1 package' -Found $found -Detail $zip
     if ($found.Count -gt 0) { throw 'no package, the next steps cannot run' }
 
     $found = New-Found
@@ -434,7 +400,7 @@ try {
     foreach ($problem in (Get-InstallJsonProblems -Path (Join-Path $installRoot 'install.json') -DataRoot $dataRoot -TaskName $taskName)) { $found.Add($problem) }
     if (-not $taskRegistered) { $found.Add("the task $taskName is not registered") }
     else { foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePath -VersionDir $versionDir -User $user)) { $found.Add($problem) } }
-    Complete-Step -Name '2 install' -Found $found -Detail $versionDir
+    Complete-Step -Failures $failures -Name '2 install' -Found $found -Detail $versionDir
     if ($found.Count -gt 0) { throw 'the install is not as the check needs it, the next steps cannot run' }
 
     # --- 3. The tile, its driver and the browser of the check ---
@@ -454,7 +420,7 @@ try {
     $oldRootPid = [int]$browser.rootPid
     Note ("browser pid {0}, root {1}, port {2}; interceptor pid {3}, origin {4}" -f $browser.pid, $oldRootPid, $Port, $interceptor.pid, $origin)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '3 browser'; browserPid = $browser.pid; rootPid = $oldRootPid; port = $Port; profile = $profile; interceptorPid = $interceptor.pid; origin = $origin })
-    Complete-Step -Name '3 tile and browser' -Found $found
+    Complete-Step -Failures $failures -Name '3 tile and browser' -Found $found
 
     # --- 4. The first start: the child adopts the browser and the page says hello with the old driver ---
     $found = New-Found
@@ -475,7 +441,7 @@ try {
         # The adoption entries after the session is ready can come a little later; the restart needs the tile in Background.
         if (-not (Wait-For -Seconds 15 -What 'the tile in background' -Condition { @(Get-TileEntries -Since $epoch -Msg 'appStateChanged' | Where-Object { [string]$_.data.to -ieq 'background' }).Count -ge 1 })) { $found.Add('the tile is not in background within 15 s of the page session') }
     }
-    Complete-Step -Name '4 first start (old driver)' -Found $found
+    Complete-Step -Failures $failures -Name '4 first start (old driver)' -Found $found
     if ($found.Count -gt 0) { throw 'the first start did not reach the old driver, no hotfix to make' }
 
     # --- 5. Facts before, then the hotfix of the two files ---
@@ -499,7 +465,7 @@ try {
     Write-FileBeside -Path $manifestPath -Text ($manifest | ConvertTo-Json -Depth 4)
     Note "hotfix written: manifest driverVersion $manifestVersion, runtime marker $runtimeMarker"
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '5 hotfix'; manifestVersion = $manifestVersion; runtimeMarker = $runtimeMarker; before = $factsBefore })
-    Complete-Step -Name '5 hotfix of page\' -Found $found
+    Complete-Step -Failures $failures -Name '5 hotfix of page\' -Found $found
 
     # --- 6. Restart from the AppMenu: long OK on the tile, OK on the first item ---
     $found = New-Found
@@ -508,9 +474,9 @@ try {
     $restarted = $false
     for ($attempt = 1; $attempt -le 2 -and -not $restarted; $attempt++) {
         if ($attempt -eq 2) { Note 'Restart did not start the stop; one more try after 3 s'; Start-Sleep -Seconds 3 }
-        $actionsBefore = @(Read-CheckLog | Where-Object { $_.msg -ceq 'action' }).Count
+        $actionsBefore = @(Read-CheckLog -Folder $checkLogsDir | Where-Object { $_.msg -ceq 'action' }).Count
         Send-ShellTileKey -App $childProcess -Vk 0x0D -Name 'long OK on the tile' -HoldMs ($longPressMs + 300)
-        if (-not (Wait-For -Seconds 5 -What 'action ok long' -Condition { @(Read-CheckLog | Where-Object { $_.msg -ceq 'action' } | Select-Object -Skip $actionsBefore | Where-Object { [string]$_.data.kind -ceq 'ok' -and [string]$_.data.phase -ceq 'long' }).Count -ge 1 })) {
+        if (-not (Wait-For -Seconds 5 -What 'action ok long' -Condition { @(Read-CheckLog -Folder $checkLogsDir | Where-Object { $_.msg -ceq 'action' } | Select-Object -Skip $actionsBefore | Where-Object { [string]$_.data.kind -ceq 'ok' -and [string]$_.data.phase -ceq 'long' }).Count -ge 1 })) {
             Note 'no action {ok, long} within 5 s'
             continue
         }
@@ -518,10 +484,10 @@ try {
         $restarted = Wait-For -Seconds 10 -What 'appStateChanged background>stopping' -Condition { @(Get-TileEntries -Since $mark -Msg 'appStateChanged' | Where-Object { ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() -ceq 'background>stopping' }).Count -ge 1 }
     }
     if (-not $restarted) {
-        $why = @(Read-CheckLog | Where-Object { $_.msg -ceq 'intentIgnored' -and (ConvertTo-UtcOffset $_.ts) -ge $mark } | ForEach-Object { [string]$_.data.reason })
+        $why = @(Read-CheckLog -Folder $checkLogsDir | Where-Object { $_.msg -ceq 'intentIgnored' -and (ConvertTo-UtcOffset $_.ts) -ge $mark } | ForEach-Object { [string]$_.data.reason })
         $found.Add("Restart did not reach background>stopping within 10 s of two tries (intentIgnored: [$($why -join '; ')])")
     }
-    Complete-Step -Name '6 Restart from the AppMenu' -Found $found
+    Complete-Step -Failures $failures -Name '6 Restart from the AppMenu' -Found $found
 
     # --- 7. The new document: the hello with the marker, then the score ---
     $found = New-Found
@@ -531,11 +497,11 @@ try {
     Start-Sleep -Seconds 3
     $factsAfter = Get-InstallFacts -SupervisorPid $sPid -ChildPid $cPid
     $facts = [pscustomobject]@{ AppId = $AppId; Mark = $mark; OldDriverVersion = $OldDriverVersion; ManifestVersion = $manifestVersion; ExpectedHelloVersion = $expectedHello; Version = $version; OldRootPid = $oldRootPid; Before = $factsBefore; After = $factsAfter }
-    foreach ($problem in (Get-HotfixRunProblems -Entries @(Read-CheckLog) -Facts $facts)) { $found.Add($problem) }
+    foreach ($problem in (Get-HotfixRunProblems -Entries @(Read-CheckLog -Folder $checkLogsDir) -Facts $facts)) { $found.Add($problem) }
     $holds = @(Read-FetchHolds -HoldsFile $holdsFile)
     foreach ($problem in (Get-FetchHoldProblems -Holds $holds -Origin $origin -Expected 1 -MinHeldMs 400)) { $found.Add($problem) }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '7 evidence'; helloWithMarker = $gotHello; expectedHello = $expectedHello; after = $factsAfter; holds = $holds })
-    Complete-Step -Name '7 hotfix in place (log and facts)' -Found $found
+    Complete-Step -Failures $failures -Name '7 hotfix in place (log and facts)' -Found $found
     $remarks.Add("The physical remote (Action from InputHub through keybd_event) and the real Netflix after a hotfix: not applicable on this machine; they go to the user's batch acceptance on UM760")
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'physical remote and real Netflix'; status = 'notApplicable'; reason = "the physical remote and the real Netflix after a hotfix go to the user's batch acceptance on UM760" })
 }
@@ -579,7 +545,7 @@ finally {
     catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
     if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
     if (Test-TcpPortListening -Port $Port) { $stepFound.Add("port $Port still listens after the run") }
-    Complete-Step -Name '8 cleanup' -Found $stepFound
+    Complete-Step -Failures $failures -Name '8 cleanup' -Found $stepFound
 }
 
 Write-Host ''

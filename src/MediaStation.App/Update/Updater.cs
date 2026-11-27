@@ -366,7 +366,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
                 return;
             }
 
-            extracting = Path.Combine(_installRoot, $".{command.Version}.partial-{Guid.NewGuid():N}");
+            extracting = Path.Combine(_installRoot, LeftoverFolderName(PartialKind, command.Version));
             ZipFile.ExtractToDirectory(zipPath, extracting);
             if (!File.Exists(Path.Combine(extracting, VersionFolder.ExeName)))
             {
@@ -453,7 +453,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
         {
             if (Directory.Exists(target))
             {
-                stale = Path.Combine(_installRoot, $".{command.Version}.stale-{Guid.NewGuid():N}");
+                stale = Path.Combine(_installRoot, LeftoverFolderName(StaleKind, command.Version));
                 Directory.Move(target, stale);
             }
 
@@ -495,7 +495,12 @@ public sealed class Updater : IUpdaterPort, IDisposable
     // ── Helpers ────────────────────────────────────────────────────────────────
 
     // `.<version>.partial-<guid>` and `.<version>.stale-<guid>`: what a run leaves in the install root when the process ends during an unpack or a swap (a kill, a crash, a power cut).
-    private static readonly Regex LeftoverName = new(@"^\.[0-9A-Za-z.-]+\.(partial|stale)-[0-9a-f]{32}\z", RegexOptions.CultureInvariant);
+    private const string PartialKind = "partial";
+    private const string StaleKind = "stale";
+
+    private static readonly Regex LeftoverName = new($@"^\.[0-9A-Za-z.-]+\.({PartialKind}|{StaleKind})-[0-9a-f]{{32}}\z", RegexOptions.CultureInvariant);
+
+    private static string LeftoverFolderName(string kind, string version) => $".{version}.{kind}-{Guid.NewGuid():N}";
 
     /// <summary>Removes such folders of earlier runs before this run makes its own, so a crash does not leave a package-sized folder behind for good. Best effort.</summary>
     private void SweepLeftovers()

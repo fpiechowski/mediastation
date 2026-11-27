@@ -714,22 +714,6 @@ $stepsJsonl = Join-Path $evidenceDir 'steps.jsonl'
 $requestsPath = Join-Path $serverDir 'requests.jsonl'
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $stepsJsonl -LockPath $LockPath -LockWaitMinutes $LockWaitMinutes
 
-function Complete-Step {
-    param([string]$Name, [System.Collections.Generic.List[string]]$Found, [string]$Detail = '')
-    $status = if ($Found.Count -gt 0) { 'fail' } else { 'pass' }
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = $Name; status = $status; problems = @($Found); detail = $Detail })
-    Note ("{0}: {1}" -f $Name, $status)
-    foreach ($problem in $Found) { $failures.Add("${Name}: $problem"); Note "  PROBLEM: $problem" }
-}
-
-function New-Found { return , (New-Object System.Collections.Generic.List[string]) }
-
-function Get-FreePort {
-    $probe = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
-    $probe.Start()
-    try { return ([System.Net.IPEndPoint]$probe.LocalEndpoint).Port } finally { $probe.Stop() }
-}
-
 function Read-Requests {
     # The server appends from its own runspace, so the file is opened with sharing.
     if (-not (Test-Path -LiteralPath $requestsPath)) { return @() }
@@ -930,11 +914,6 @@ function Close-CheckedApp {
     return $true
 }
 
-function Save-Slice {
-    param([string]$Name, [int]$ProcessId)
-    [System.IO.File]::WriteAllLines((Join-Path $evidenceDir "run-$Name.jsonl"), [string[]]@(Get-RunEntries -ProcessId $ProcessId -ThroughOtherStarts -Raw), $utf8)
-}
-
 function Set-Settings {
     # settings.json of the check's data root: the sample with update.repo as given.
     param([string]$Repo)
@@ -958,7 +937,7 @@ function Invoke-Run {
     finally {
         $result.Closed = Close-CheckedApp -Process $process
         if (-not $result.Closed) { Stop-ProcessesUnder -Folder $tmp | Out-Null }
-        Save-Slice -Name $Name -ProcessId $process.Id
+        Save-RunLog -EvidenceDir $evidenceDir -Name $Name -ProcessId $process.Id
     }
     return [pscustomobject]$result
 }
@@ -1006,7 +985,7 @@ try {
         if ($pkg.ExitCode -ne 0) { $found.Add("package.ps1 for $version exit $($pkg.ExitCode)") }
         elseif (-not (Test-Path -LiteralPath $zip) -or -not (Test-Path -LiteralPath "$zip.sha256")) { $found.Add("no zip or .sha256 for $version") }
     }
-    Complete-Step -Name '1 packages' -Found $found -Detail $pkgDir
+    Complete-Step -Failures $failures -Name '1 packages' -Found $found -Detail $pkgDir
     if ($found.Count -gt 0) { throw 'no packages, the runs cannot start' }
 
     # --- 2. Install N, the check's own config ---
@@ -1020,7 +999,7 @@ try {
     Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = 'update-check-native'; category = 'video'; title = 'Update check'; icon = 'update-check.png'; exe = (Join-Path $tmp 'none\none.exe'); args = @() })
     Set-Settings -Repo $CheckRepo
     Set-CheckContext -LogsDir $checkLogsDir
-    Complete-Step -Name '2 install' -Found $found -Detail $versionDir
+    Complete-Step -Failures $failures -Name '2 install' -Found $found -Detail $versionDir
     if ($found.Count -gt 0) { throw 'N is not installed, the runs cannot start' }
 
     # --- 3. The stand-in server ---
@@ -1041,7 +1020,7 @@ try {
     catch { $found.Add("the stand-in does not answer: $($_.Exception.Message)") }
     # The probe above is the check's own request: not scored.
     if (Test-Path -LiteralPath $requestsPath) { Remove-Item -LiteralPath $requestsPath -Force }
-    Complete-Step -Name '3 server' -Found $found -Detail $origin
+    Complete-Step -Failures $failures -Name '3 server' -Found $found -Detail $origin
     if ($found.Count -gt 0) { throw 'the stand-in server does not work' }
 
     # --- A. Good package, one OK, under a supervisor (ticket 11.14) ---
@@ -1104,7 +1083,7 @@ try {
         $newStart = @($newRun.Children)[0].Entries[0]
         $remarks.Add("run A: the child of N+1 logged start version $($newStart.data.version); the task of the check points to $((Get-TaskFacts -TaskName $taskName).Execute) after the handoff.")
     }
-    Complete-Step -Name 'A run A (one OK under a supervisor)' -Found $found
+    Complete-Step -Failures $failures -Name 'A run A (one OK under a supervisor)' -Found $found
     # The next runs start from N alone.
     Remove-Item -LiteralPath $versionDirNext -Recurse -Force -ErrorAction SilentlyContinue
 
@@ -1136,7 +1115,7 @@ try {
     foreach ($problem in (Get-UpdateRunProblems -Entries $entries -Kind 'B' -Current $current -Next $next -Api $api -NotBefore $notBefore)) { $found.Add($problem) }
     foreach ($problem in (Get-InstallTreeProblems -InstallRoot $installRoot -Staging $stagingDir -Next $next -Expect 'absent')) { $found.Add($problem) }
     if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
-    Complete-Step -Name 'B run B (wrong sum, retry)' -Found $found
+    Complete-Step -Failures $failures -Name 'B run B (wrong sum, retry)' -Found $found
 
     # --- C. The same version ---
     $found = New-Found
@@ -1152,7 +1131,7 @@ try {
     $entries = @(Get-RunEntries -ProcessId $run.Pid -ThroughOtherStarts)
     foreach ($problem in (Get-UpdateRunProblems -Entries $entries -Kind 'C' -Current $current -Next $next -Api $api -NotBefore $notBefore)) { $found.Add($problem) }
     if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
-    Complete-Step -Name 'C run C (same version)' -Found $found
+    Complete-Step -Failures $failures -Name 'C run C (same version)' -Found $found
 
     # --- R. A rejected version ---
     $found = New-Found
@@ -1170,7 +1149,7 @@ try {
     $entries = @(Get-RunEntries -ProcessId $run.Pid -ThroughOtherStarts)
     foreach ($problem in (Get-UpdateRunProblems -Entries $entries -Kind 'R' -Current $current -Next $next -Api $api -NotBefore $notBefore)) { $found.Add($problem) }
     if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
-    Complete-Step -Name 'R run R (rejected version)' -Found $found
+    Complete-Step -Failures $failures -Name 'R run R (rejected version)' -Found $found
 
     # --- Requests of runs A, B, C and R ---
     $found = New-Found
@@ -1186,7 +1165,7 @@ try {
     if ($shaRequests.Count -lt 2) { $found.Add("the server answered $($shaRequests.Count) requests of the .sha256, expected at least 2 (A and B)") }
     if ($zipRequests.Count -lt 2) { $found.Add("the server answered $($zipRequests.Count) requests of the zip, expected at least 2 (A and B)") }
     foreach ($problem in (Get-UpdateRequestProblems -Requests $requests -Current $current -Repo $CheckRepo -Next $next)) { $found.Add($problem) }
-    Complete-Step -Name 'S requests of the server' -Found $found -Detail "$($requests.Count) requests"
+    Complete-Step -Failures $failures -Name 'S requests of the server' -Found $found -Detail "$($requests.Count) requests"
 
     # --- D. No network: the server is stopped ---
     $found = New-Found
@@ -1201,7 +1180,7 @@ try {
     $entries = @(Get-RunEntries -ProcessId $run.Pid -ThroughOtherStarts)
     foreach ($problem in (Get-UpdateRunProblems -Entries $entries -Kind 'D' -Current $current -Next $next -Api $api -NotBefore $notBefore)) { $found.Add($problem) }
     if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
-    Complete-Step -Name 'D run D (no network)' -Found $found
+    Complete-Step -Failures $failures -Name 'D run D (no network)' -Found $found
 
     # --- G. The public API (best effort) ---
     if ($GitHub) {
@@ -1219,7 +1198,7 @@ try {
         $outcome = @($entries | Where-Object { @('updateCheckNoRelease', 'updateCheckNoUpdate', 'updateAvailable', 'updateCheckFailed') -ccontains [string]$_.msg }) | Select-Object -First 1
         if ($null -ne $outcome) { $remarks.Add("run G (the public API of fpiechowski/mediastation): $($outcome.msg) $($outcome.data | ConvertTo-Json -Compress)") }
         if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
-        Complete-Step -Name 'G run G (public API)' -Found $found
+        Complete-Step -Failures $failures -Name 'G run G (public API)' -Found $found
     }
     else { Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'G run G'; status = 'notApplicable'; reason = 'not requested (-GitHub)' }) }
 
@@ -1252,7 +1231,7 @@ finally {
     try { if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder of the user changed during the run') } }
     catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
     if (-not $programsExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
-    Complete-Step -Name 'Z cleanup' -Found $stepFound
+    Complete-Step -Failures $failures -Name 'Z cleanup' -Found $stepFound
 }
 
 Write-Host ''

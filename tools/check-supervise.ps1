@@ -417,16 +417,6 @@ function Get-BrowserAdoptionProblems {
     return $problems.ToArray()
 }
 
-function Get-CheckEdgeExe {
-    # The first msedge.exe of the usual places; '' when Edge is not installed.
-    foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
-        if ([string]::IsNullOrEmpty($root)) { continue }
-        $path = Join-Path $root 'Microsoft\Edge\Application\msedge.exe'
-        if (Test-Path -LiteralPath $path) { return $path }
-    }
-    return ''
-}
-
 function Get-AdoptedChildProblems {
     # One child of run F (ticket 11.5, AD-13 "Wlasne CDP kontroli"): the browser of the check stands on `about:blank` with an interceptor in front of the start page,
     # so the child adopts it (`appAdopted` and `probeExisting {adopted}` with the browser's root), finds a foreign document and navigates it once to the start
@@ -1536,35 +1526,10 @@ $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $Logs
 $stepsJsonl = Join-Path $evidenceDir 'steps.jsonl'
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $stepsJsonl -LockPath $LockPath -LockWaitMinutes $LockWaitMinutes
 
-function Complete-Step {
-    param([string]$Name, [System.Collections.Generic.List[string]]$Found, [string]$Detail = '', [string]$Status = '')
-    if ($Status.Length -eq 0) { $Status = if ($Found.Count -gt 0) { 'fail' } else { 'pass' } }
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = $Name; status = $Status; problems = @($Found); detail = $Detail })
-    Note ("{0}: {1}" -f $Name, $Status)
-    foreach ($problem in $Found) { $failures.Add("${Name}: $problem"); Note "  PROBLEM: $problem" }
-}
-
-function New-Found { return , (New-Object System.Collections.Generic.List[string]) }
-
-function Read-CheckLog {
-    # Every entry of the check's own data root, in order (the files are shared for reading: the app keeps its log open).
-    $entries = New-Object System.Collections.Generic.List[object]
-    if (-not (Test-Path -LiteralPath $checkLogsDir -PathType Container)) { return @() }
-    foreach ($file in @(Get-ChildItem -LiteralPath $checkLogsDir -Filter 'mediastation-*.jsonl' | Sort-Object Name)) {
-        $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite')
-        try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-        foreach ($line in ($text -split "`n")) {
-            if ($line.Trim().Length -eq 0) { continue }
-            try { $entries.Add(($line | ConvertFrom-Json)) } catch { }
-        }
-    }
-    return $entries.ToArray()
-}
-
 function Get-RunOf {
     # The run of one supervisor pid, from the log of the check.
     param([int]$SupervisorPid)
-    return @(Split-SupervisorRuns -Entries (Read-CheckLog) | Where-Object { $_.Pid -eq $SupervisorPid }) | Select-Object -First 1
+    return @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir) | Where-Object { $_.Pid -eq $SupervisorPid }) | Select-Object -First 1
 }
 
 function Get-LogSizes {
@@ -1583,15 +1548,10 @@ function Get-SEntries {
 function Get-ChildEntries {
     # All entries of the child when $Msg is empty.
     param([int]$ChildPid, [string]$Msg = '')
-    foreach ($run in @(Split-SupervisorRuns -Entries (Read-CheckLog))) {
+    foreach ($run in @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir))) {
         foreach ($child in @($run.Children)) { if ($child.Pid -eq $ChildPid) { return @($child.Entries | Where-Object { $Msg.Length -eq 0 -or $_.msg -ceq $Msg }) } }
     }
     return @()
-}
-
-function Start-TestTask {
-    Note "Start-ScheduledTask $taskName"
-    Start-ScheduledTask -TaskName $taskName
 }
 
 function Wait-TaskDone {
@@ -1773,7 +1733,7 @@ try {
     $buildExit = $LASTEXITCODE
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'standin-build-output.txt'), [string[]]$build, $utf8)
     if ($buildExit -ne 0 -or -not (Test-Path -LiteralPath $standinExe)) { $found.Add("the stand-in app did not build (exit $buildExit)") }
-    Complete-Step -Name '1 package' -Found $found -Detail $zip
+    Complete-Step -Failures $failures -Name '1 package' -Found $found -Detail $zip
     if ($found.Count -gt 0) { throw 'no package or no stand-in, the next steps cannot run' }
 
     # --- 2. Install into the data root of the check ---
@@ -1793,13 +1753,13 @@ try {
     else { foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePath -VersionDir $versionDir -User $user)) { $found.Add($problem) } }
     Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = $NativeAppId; category = 'video'; title = 'Supervise check'; icon = 'supervise-check.png'; exe = $standinExe; args = @() })
     Set-CheckContext -LogsDir $checkLogsDir
-    Complete-Step -Name '2 install' -Found $found -Detail $versionDir
+    Complete-Step -Failures $failures -Name '2 install' -Found $found -Detail $versionDir
     if ($found.Count -gt 0 -and -not $taskRegistered) { throw 'the task is not registered, the runs cannot start' }
 
     # --- 3. Run K: kill the child three times ---
     $found = New-Found
     $markK = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-    Start-TestTask
+    Start-TestTask -TaskName $taskName
     $pair = $null
     if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child' -Condition { $script:pair = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pair.Supervisor -and $null -ne $script:pair.Child })) {
         $found.Add('no supervisor with a child of the version folder within 60 s')
@@ -1854,7 +1814,7 @@ try {
             foreach ($problem in (Get-RestartRunProblems -Run $runK -Version $version -NotBefore $notBefore -AppId $NativeAppId -MaxDelayMs $MaxDelayMs)) { $found.Add($problem) }
         }
     }
-    Complete-Step -Name '3 run K (kill and restart)' -Found $found
+    Complete-Step -Failures $failures -Name '3 run K (kill and restart)' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 4. Run W: the shell cannot start ---
@@ -1868,7 +1828,7 @@ try {
     catch { $found.Add("could not make $webView2 an empty file: $($_.Exception.Message)") }
     if ($found.Count -eq 0) {
         $markW = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-        Start-TestTask
+        Start-TestTask -TaskName $taskName
         $sPidW = 0
         if (-not (Wait-For -Seconds 60 -What 'the start entry of the supervisor (run W)' -Condition { $script:sPidW = Get-SupervisorPidSince -Since $markW; $script:sPidW -gt 0 })) { $found.Add('no start entry of a supervisor within 60 s') }
         else {
@@ -1898,14 +1858,14 @@ try {
         }
     }
     if (Test-Path -LiteralPath $webView2 -PathType Leaf) { Remove-Item -LiteralPath $webView2 -Force -ErrorAction SilentlyContinue }
-    Complete-Step -Name '4 run W (shell start fails, no dialog)' -Found $found
+    Complete-Step -Failures $failures -Name '4 run W (shell start fails, no dialog)' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 5. Run U: the instance mutex is not available ---
     $found = New-Found
     $instanceEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, $MutexName)
     $markU = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-    Start-TestTask
+    Start-TestTask -TaskName $taskName
     $sPidU = 0
     if (-not (Wait-For -Seconds 60 -What 'the start entry of the supervisor (run U)' -Condition { $script:sPidU = Get-SupervisorPidSince -Since $markU; $script:sPidU -gt 0 })) { $found.Add('no start entry of a supervisor within 60 s') }
     else {
@@ -1922,7 +1882,7 @@ try {
     }
     $instanceEvent.Dispose()
     $instanceEvent = $null
-    Complete-Step -Name '5 run U (instance mutex unavailable)' -Found $found
+    Complete-Step -Failures $failures -Name '5 run U (instance mutex unavailable)' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 6. Run I: install.json invalid ---
@@ -1931,7 +1891,7 @@ try {
     [System.IO.File]::WriteAllText($installJson, '{"schemaVersion":2}', $utf8)
     $sizesBefore = Get-LogSizes
     $markI = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-    Start-TestTask
+    Start-TestTask -TaskName $taskName
     $result = Wait-TaskDone -Since $markI -Seconds 45
     if ($null -eq $result -or $result -ne 10) { $found.Add("LastTaskResult $result, expected 10 (InstallInvalid)") }
     Start-Sleep -Seconds 2
@@ -1940,13 +1900,13 @@ try {
     $repair = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
     if ($repair.ExitCode -ne 0) { $found.Add("the repairing install.ps1 exit $($repair.ExitCode)") }
     foreach ($problem in (Get-InstallJsonProblems -Path $installJson -DataRoot $dataRoot -TaskName $taskName)) { $found.Add("after the repair: $problem") }
-    Complete-Step -Name '6 run I (install.json invalid)' -Found $found
+    Complete-Step -Failures $failures -Name '6 run I (install.json invalid)' -Found $found
 
     # --- 7. Run R: the WebView2 of the shell fails (renderer twice, then the browser process) ---
     $found = New-Found
     Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = $NativeAppId; category = 'video'; title = 'Supervise check'; icon = 'supervise-check.png'; exe = $standinExe; args = @() })
     $markR = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-    Start-TestTask
+    Start-TestTask -TaskName $taskName
     $pairR = $null
     if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child (run R)' -Condition { $script:pairR = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pairR.Supervisor -and $null -ne $script:pairR.Child })) { $found.Add('no supervisor with a child of the version folder within 60 s') }
     else {
@@ -2011,13 +1971,13 @@ try {
             foreach ($problem in (Get-WebViewFailureRunProblems -Run $runR -Version $version -NotBefore $notBefore -MaxDelayMs $MaxDelayMs)) { $found.Add($problem) }
         }
     }
-    Complete-Step -Name '7 run R (WebView2 of the shell fails)' -Found $found
+    Complete-Step -Failures $failures -Name '7 run R (WebView2 of the shell fails)' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 8. Run A: the process of the app dies in Foreground and in Background ---
     $found = New-Found
     $markA = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-    Start-TestTask
+    Start-TestTask -TaskName $taskName
     $pairA = $null
     if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child (run A)' -Condition { $script:pairA = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pairA.Supervisor -and $null -ne $script:pairA.Child })) { $found.Add('no supervisor with a child of the version folder within 60 s') }
     else {
@@ -2075,7 +2035,7 @@ try {
             foreach ($problem in (Get-ProcessDeathRunProblems -Run $runA -Version $version -NotBefore $notBefore -AppId $NativeAppId -MaxDelayMs $MaxDelayMs)) { $found.Add($problem) }
         }
     }
-    Complete-Step -Name '8 run A (app process dies)' -Found $found
+    Complete-Step -Failures $failures -Name '8 run A (app process dies)' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 9. Run L: the shell document does not load ---
@@ -2090,7 +2050,7 @@ try {
     catch { $found.Add("could not move the shell document away: $($_.Exception.Message)") }
     if ($found.Count -eq 0) {
         $markL = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-        Start-TestTask
+        Start-TestTask -TaskName $taskName
         $sPidL = 0
         if (-not (Wait-For -Seconds 60 -What 'the start entry of the supervisor (run L)' -Condition { $script:sPidL = Get-SupervisorPidSince -Since $markL; $script:sPidL -gt 0 })) { $found.Add('no start entry of a supervisor within 60 s') }
         else {
@@ -2120,7 +2080,7 @@ try {
         }
     }
     if (Test-Path -LiteralPath $shellOff -PathType Leaf) { try { Move-Item -LiteralPath $shellOff -Destination $shellIndex -Force } catch { $found.Add("could not restore index.html: $($_.Exception.Message)") } }
-    Complete-Step -Name '9 run L (shell document missing, no dialog)' -Found $found
+    Complete-Step -Failures $failures -Name '9 run L (shell document missing, no dialog)' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 10. Run F: the adoption window with a slow start page (ticket 11.5, AD-14 "Okno adopcji", AD-13 "Wlasne CDP kontroli") ---
@@ -2146,7 +2106,7 @@ try {
             Note ("run F: check browser pid {0}, root {1}, port {2}, profile {3}; interceptor pid {4}, origin {5}, delay 8000 ms" -f $browserF.pid, $edgeRootF, $SlowPort, $slowProfile, $interceptorF.pid, $slowOrigin)
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '10 run F browser'; browserPid = $browserF.pid; rootPid = $edgeRootF; port = $SlowPort; profile = $slowProfile; arguments = @(Get-CheckBrowserArguments -ProfileDir $slowProfile -Port $SlowPort); interceptorPid = $interceptorF.pid; origin = $slowOrigin; delayMs = 8000 })
             $markF = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-            Start-TestTask
+            Start-TestTask -TaskName $taskName
             $pairF = $null
             if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child (run F)' -Condition { $script:pairF = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pairF.Supervisor -and $null -ne $script:pairF.Child })) { $found.Add('no supervisor with a child within 60 s') }
             else {
@@ -2198,7 +2158,7 @@ try {
         }
         catch { $found.Add("run F aborted: $($_.Exception.Message)") }
         if ($null -ne $interceptorF) { Stop-FetchInterceptor -InterceptorPid $interceptorF.pid; $interceptorF = $null }
-        Complete-Step -Name '10 run F (adoption window, slow start page)' -Found $found
+        Complete-Step -Failures $failures -Name '10 run F (adoption window, slow start page)' -Found $found
         [void](Stop-AllOfCheck)
     }
 
@@ -2213,7 +2173,7 @@ try {
         foreach ($problem in (Get-LevelProblems -Run $runsToScore['A'] -Allowed $allowedA -AllowFailedState)) { $found.Add("run A: $problem") }
         foreach ($problem in (Get-FailedStateCountProblems -Run $runsToScore['A'] -Expected 2)) { $found.Add("run A: $problem") }
     }
-    Complete-Step -Name '11 warnings' -Found $found
+    Complete-Step -Failures $failures -Name '11 warnings' -Found $found
 
     # --- 12. Netflix: the browser of a copied profile is adopted after a restart ---
     $found = New-Found
@@ -2238,7 +2198,7 @@ try {
         catch { $naReason = "the profile could not be copied: $($_.Exception.Message)" }
         if ($naReason.Length -eq 0) {
             $markN = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-            Start-TestTask
+            Start-TestTask -TaskName $taskName
             $pairN = $null
             if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child (Netflix)' -Condition { $script:pairN = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pairN.Supervisor -and $null -ne $script:pairN.Child })) { $found.Add('no supervisor with a child within 60 s') }
             else {
@@ -2284,7 +2244,7 @@ try {
             $remarks.Add("Step 12 (Netflix) not applicable: $naReason")
         }
         else {
-            Complete-Step -Name '12 netflix' -Found $found
+            Complete-Step -Failures $failures -Name '12 netflix' -Found $found
             if ($found.Count -gt 0) { $netflixSkip = 'step 12 failed' }
         }
     }
@@ -2304,7 +2264,7 @@ try {
         Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = $NativeAppId; category = 'video'; title = 'Supervise check'; icon = 'supervise-check.png'; exe = $standinExe; args = @() })
         foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePath -VersionDir $versionDir -User $user)) { $found.Add("before the handoff: $problem") }
         $markH = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-        Start-TestTask
+        Start-TestTask -TaskName $taskName
         $pairH = $null
         if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child of N (run H)' -Condition { $script:pairH = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pairH.Supervisor -and $null -ne $script:pairH.Child })) {
             $found.Add('no supervisor with a child of the version folder N within 60 s')
@@ -2395,7 +2355,7 @@ try {
         }
     }
     catch { $found.Add("run H aborted: $($_.Exception.Message)") }
-    Complete-Step -Name '13 run H (--apply-version, the handoff to the new version)' -Found $found
+    Complete-Step -Failures $failures -Name '13 run H (--apply-version, the handoff to the new version)' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 14. Run H2 (only with -Netflix): the handoff back to N; the browser of the copied Netflix profile is adopted after it (best effort, nothing is done on the page) ---
@@ -2413,7 +2373,7 @@ try {
         try {
             Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'web'; id = $NetflixAppId; category = 'video'; title = 'Supervise check Netflix'; icon = 'supervise-check-netflix.png'; service = 'netflix'; browser = 'edge'; cdpPort = $NetflixPort })
             $markH2 = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-            Start-TestTask
+            Start-TestTask -TaskName $taskName
             $pairA = $null
             if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child of N+1 (run H2)' -Condition { $script:pairA = Find-SupervisorPair -Folder $versionDirNext; $null -ne $script:pairA.Supervisor -and $null -ne $script:pairA.Child })) { $found.Add('no supervisor with a child of the version folder N+1 within 60 s (the task did not start the new version)') }
             else {
@@ -2470,7 +2430,7 @@ try {
             Note "14 run H2: notApplicable ($naReasonH2)"
             $remarks.Add("Step 14 (Netflix after a handoff) not applicable: $naReasonH2")
         }
-        else { Complete-Step -Name '14 run H2 (netflix after a handoff)' -Found $found }
+        else { Complete-Step -Failures $failures -Name '14 run H2 (netflix after a handoff)' -Found $found }
         [void](Stop-AllOfCheck)
     }
     # --- 15. Run X (ticket 11.12, AD-17): N+2 never reports readiness and the supervisor rolls back to N+1; the older version folders go after a good start ---
@@ -2592,7 +2552,7 @@ try {
         else { $found.Add("run X did not reach all three supervisors (S1 $sS1, S2 $sS2, S3 $sS3), so its entries were not scored") }
     }
     catch { $found.Add("run X aborted: $($_.Exception.Message)") }
-    Complete-Step -Name '15 run X (rollback after three failed starts, cleanup of older versions)' -Found $found
+    Complete-Step -Failures $failures -Name '15 run X (rollback after three failed starts, cleanup of older versions)' -Found $found
     [void](Stop-AllOfCheck)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'moonlight and windows restart'; status = 'notApplicable'; reason = "a real Moonlight after a restart and the restart of Windows go to the user's batch acceptance on UM760" })
     $remarks.Add("A real Moonlight after a restart and the restart of Windows: not applicable here; they go to the user's batch acceptance on UM760")
@@ -2639,7 +2599,7 @@ finally {
     }
     catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
     if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
-    Complete-Step -Name '16 cleanup' -Found $stepFound
+    Complete-Step -Failures $failures -Name '16 cleanup' -Found $stepFound
 }
 
 Write-Host ''
