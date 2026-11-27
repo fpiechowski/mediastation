@@ -25,7 +25,7 @@
           (>= cdpConnectTimeout after `appLaunch`) `cdpUnavailable` with `browserVersion` and `commandFailed
           {CdpUnavailable}`, no `processExited`; the Edge root alive, its window IsIconic and IsWindowVisible, the shell
           foreground and `audioRuleApplied {rootPid, muted: true}`; screenshot.
-    Evidence (`measurements.jsonl`, screenshots) goes to `logs\browserhost-errors-evidence-<ts>`. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation already running, or the CDP port already listening; DW-185).
+    Evidence (`measurements.jsonl`, screenshots) goes to `logs\browserhost-errors-evidence-<ts>`. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (MediaStation.exe, a publish asset or msedge.exe missing; foreground.lock still held, MediaStation already running, or the CDP port already listening; DW-185, DW-258).
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
@@ -38,8 +38,20 @@
     How long to wait for foreground.lock of the pause measurement before the first scenario (default 240); a lock
     still held then stops the run with "VERDICT could not run", exit 2 (AGENTS.md, DW-143).
 
+.PARAMETER EdgeRoots
+    The folders searched for `Microsoft\Edge\Application\msedge.exe` (default: Program Files (x86), Program Files and
+    LOCALAPPDATA). Internal: -SelfTest points it at an empty folder.
+
+.PARAMETER SelfTest
+    Runs this script as a child for each missing prerequisite (no MediaStation.exe, no page\runtime.js, no driver manifest,
+    no msedge.exe) in a temp folder and checks exit 2 and the `VERDICT could not run` line (DW-258). It starts no app and
+    no browser, and exits 0 when every case passes.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-errors.ps1
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-errors.ps1 -SelfTest
 #>
 param(
     [string]$MediaStation = '',
@@ -47,7 +59,9 @@ param(
     [ValidateRange(10, 120)][int]$HelloSeconds = 45,
     [string]$Service = 'netflix',
     [string]$EvidenceDir = '',
-    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240
+    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
+    [string[]]$EdgeRoots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA),
+    [switch]$SelfTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -329,10 +343,58 @@ function Invoke-HeldScenario {
 
 function Get-ProfilePids { return @(Get-ProfileProcesses | ForEach-Object { [int]$_.ProcessId } | Sort-Object) }
 
-if (-not (Test-Path -LiteralPath $MediaStation)) { throw "MediaStation.exe not found: $MediaStation - publish Release first." }
-foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) {
-    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { throw "Publish has no $asset next to MediaStation.exe." }
+function Invoke-SelfTest {
+    # DW-258: every missing prerequisite of this script is "could not run" (exit 2, a VERDICT line with the reason), never a throw
+    # (exit 1 reads as FAIL). Each case runs this script as a child of this edition with LOCALAPPDATA, -LogsDir and -MediaStation
+    # in a temp folder; the child stops before the lock wait, so no app, no browser and no config of the user is touched.
+    $ErrorActionPreference = 'Continue'
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-errors-selftest-' + [Guid]::NewGuid().ToString('N'))
+    $pub = Join-Path $temp 'pub'
+    $drivers = Join-Path $pub 'page\drivers\netflix'
+    $pubExe = Join-Path $pub 'MediaStation.exe'
+    $edition = (Get-Process -Id $PID).Path
+    $self = $PSCommandPath
+    $savedLocalAppData = $env:LOCALAPPDATA
+    function Invoke-Case {
+        param([string]$Case, [string]$Media, [string[]]$More, [string]$Reason)
+        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $self -MediaStation $Media -LogsDir (Join-Path $temp 'logs') @More 2>&1 | ForEach-Object { [string]$_ })
+        $code = $LASTEXITCODE
+        $lines = @($out | Where-Object { $_ -like "VERDICT could not run: $Reason*" })
+        if ($code -eq 2 -and $lines.Count -eq 1) { Write-Host "PASS $Case"; return 0 }
+        Write-Host "FAIL ${Case}: exit $code, output [$($out -join ' | ')]"
+        return 1
+    }
+    $failed = 0
+    try {
+        [void](New-Item -ItemType Directory -Path $drivers -Force)
+        $env:LOCALAPPDATA = $temp
+        $failed += Invoke-Case 'no MediaStation.exe' (Join-Path $temp 'missing.exe') @() 'MediaStation.exe not found'
+        Set-Content -LiteralPath $pubExe -Value ''
+        $failed += Invoke-Case 'no page\runtime.js' $pubExe @() 'the publish has no page\runtime.js'
+        Set-Content -LiteralPath (Join-Path $pub 'page\runtime.js') -Value '// stand-in'
+        $failed += Invoke-Case 'no driver manifest' $pubExe @() 'the publish has no page\drivers\netflix\manifest.json'
+        # A complete fake publish, no msedge.exe under -EdgeRoots: the run stops before the lock wait.
+        Set-Content -LiteralPath (Join-Path $drivers 'manifest.json') -Value '{}'
+        $failed += Invoke-Case 'no msedge.exe' $pubExe @('-EdgeRoots', (Join-Path $temp 'none')) 'msedge.exe not found'
+    }
+    finally {
+        $env:LOCALAPPDATA = $savedLocalAppData
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if ($failed -gt 0) { Write-Host "FAILED: $failed case(s)"; exit 1 }
+    Write-Host 'All self-test cases passed.'
+    exit 0
 }
+
+if ($SelfTest) { Invoke-SelfTest }
+
+# A missing prerequisite is "could not run" (exit 2), not a FAIL (DW-258); msedge.exe is looked for before the lock wait, as in check-browserhost-adopt.ps1.
+if (-not (Test-Path -LiteralPath $MediaStation)) { Write-Host "VERDICT could not run: MediaStation.exe not found: $MediaStation - publish Release first."; exit 2 }
+foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) {
+    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { Write-Host "VERDICT could not run: the publish has no $asset next to MediaStation.exe."; exit 2 }
+}
+$edgeExe = @($EdgeRoots | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'Microsoft\Edge\Application\msedge.exe' }) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if ($null -eq $edgeExe) { Write-Host 'VERDICT could not run: msedge.exe not found.'; exit 2 }
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
@@ -346,13 +408,6 @@ try {
     $settings = Get-Content -LiteralPath (Join-Path $configDir 'settings.json') -Raw | ConvertFrom-Json
     if ($null -ne $settings.cdpConnectTimeout) { $cdpConnectTimeout = [int]$settings.cdpConnectTimeout }
 } catch { }
-
-$edgeExe = @(
-    (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
-    (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'),
-    (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\Application\msedge.exe')
-) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if ($null -eq $edgeExe) { throw 'msedge.exe not found.' }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $machine = [ordered]@{ computer = $env:COMPUTERNAME; board = (Get-CimInstance Win32_BaseBoard).Product; model = (Get-CimInstance Win32_ComputerSystem).Model; edge = $edgeExe; edgeFileVersion = (Get-FileVersionText -Path $edgeExe); cdpConnectTimeout = $cdpConnectTimeout; compatLayerInherited = [Environment]::GetEnvironmentVariable('__COMPAT_LAYER') }

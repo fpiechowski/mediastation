@@ -29,8 +29,16 @@
         12.10) calls Wait-ForegroundLock, ahead of its first top-level `Get-Process -Name 'MediaStation'` where it has
         one (AST). The rule is also run on four short sources: a missing call and a late call fail.
       - The five checks of DW-143 stop with `VERDICT could not run` and exit 2, not a throw, when MediaStation already runs,
-        a browser holds the profile or the CDP port listens (DW-185; rule `preconditions-could-not-run`, run on six short
-        sources).
+        a browser holds the profile or the CDP port listens (DW-185; rule `preconditions-could-not-run`, run on short
+        sources). Since DW-258 the rule also covers the files a run needs: in the listed scripts no top-level `if` anywhere (before
+        the lock wait too, and inside a foreach) may throw, exit with another code or return on a condition with Test-Path,
+        edgeExe, msedge, MoonlightExe or Test-TcpPort (no MediaStation.exe, no publish asset, no Edge, no Moonlight, no Sunshine).
+      - `selftest-runner-*` (ticket 11.18): tools/run-all-check-selftests.ps1 on fixtures in a temp folder. It lists the check-*.ps1 files
+        whose script param block declares `[switch]$SelfTest` (not a comment, not `$SelfTestOnly`, not a `[bool]`, not another prefix,
+        not a subfolder), ends with 1 and a `FAIL <check> [5.1]` and `[7]` row when one self-test exits 1, with 0 when all pass, and
+        with 1 for a folder with no check; a self-test that hangs past -TimeoutMinutes is a FAIL, its process tree is stopped and a
+        bystander process of the test stays alive (`selftest-runner-timeout`); on the real tools/ it lists check-smoke, check-netflix-dpad and the browserhost checks
+        and not check-dpad-verdict or pause-measure.
       - The module imports and exports exactly Set-CheckContext and the moved helpers.
       - `module-calls-exported` (ticket 11.9): no tools/*.ps1 calls a function that the module defines but does not export
         (AST; a call fails at run time as "not recognized", and a -SelfTest that stops before the preflight never reaches it).
@@ -426,21 +434,28 @@ Report -Name 'psmodulepath-callers-rule' -Ok ($wrong.Count -eq 0) -Detail ('misj
 # DW-185: the preconditions after the lock wait (MediaStation already running, a browser on the profile, a listening CDP port)
 # are could-not-run (exit 2), as in the other checks of the first plan, not a throw (exit 1, which reads as FAIL). In the
 # scripts of this list (the five of DW-143, check-moonlight-return.ps1 and check-audio-tiles.ps1) no top-level `if` after the first Wait-ForegroundLock may throw on one of those tests.
+# DW-258: the same for the files a run needs (MediaStation.exe, the publish assets, msedge.exe, the Moonlight client, a Sunshine port): a top-level
+# `if` with such a condition (Test-Path, edgeExe, msedge, MoonlightExe, Test-TcpPort) is judged anywhere in the script, before the lock wait too.
+# The rule reads the text of the condition and the body only: a test kept in a variable first, an `if` inside a function, a try or another `if`, and a
+# terminating error with no `throw` (Get-Content of a missing file under 'Stop') are not seen. The -SelfTest cases of each check are the proof of its exit 2 (DW-345).
 $preconditionScripts = @('check-browserhost-errors.ps1', 'check-browserhost-reconnect.ps1', 'check-browserhost-restart.ps1', 'check-browserhost-tracer.ps1', 'check-moonlight-return.ps1', 'check-audio-tiles.ps1')
 function Get-PreconditionThrows {
-    # file:line of every top-level if after the first Wait-ForegroundLock call with a clause (if or elseif) whose condition asks
-    # for a process, a profile browser or a listening port and whose body stops another way than exit 2: a throw, an exit with
-    # another code, or a return (which ends a -File script with 0, a check that never ran read as PASS).
+    # file:line of every top-level if with a clause (if or elseif) whose condition asks for a process, a profile browser or a listening
+    # port (only after the first Wait-ForegroundLock call) or for a file or program the run needs (anywhere in the script) and whose body
+    # stops another way than exit 2: a throw, an exit with another code, or a return (which ends a -File script with 0, a check that never
+    # ran read as PASS).
     param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
     $call = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Wait-ForegroundLock' }, $true) | Sort-Object { $_.Extent.StartOffset }) | Select-Object -First 1
-    if ($null -eq $call) { return @() }
     $found = New-Object System.Collections.Generic.List[string]
-    foreach ($if in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Extent.StartOffset -gt $call.Extent.StartOffset }, $true)) {
+    foreach ($if in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] }, $true)) {
+        $afterLock = $null -ne $call -and $if.Extent.StartOffset -gt $call.Extent.StartOffset
         $inside = $false
         for ($p = $if.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $p -is [System.Management.Automation.Language.TryStatementAst] -or $p -is [System.Management.Automation.Language.IfStatementAst]) { $inside = $true; break } }
         if ($inside) { continue }
         foreach ($clause in $if.Clauses) {
-            if ($clause.Item1.Extent.Text -notmatch 'Get-Process|Get-ProfileProcesses|Get-NetTCPConnection') { continue }
+            $asksFile = $clause.Item1.Extent.Text -match 'Test-Path|edgeExe|msedge|MoonlightExe|Test-TcpPort'
+            $asksState = $afterLock -and $clause.Item1.Extent.Text -match 'Get-Process|Get-ProfileProcesses|Get-NetTCPConnection'
+            if (-not ($asksFile -or $asksState)) { continue }
             $body = $clause.Item2
             $throws = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.ThrowStatementAst] }, $true)).Count -gt 0
             $otherExit = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.ExitStatementAst] -and ($null -eq $n.Pipeline -or $n.Pipeline.Extent.Text.Trim() -ne '2') }, $true)).Count -gt 0
@@ -461,15 +476,89 @@ $precondProbes = [ordered]@{
     "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-NetTCPConnection -LocalPort 1).Count -gt 0) { throw 'port' }" = 1
     "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif ((Get-ProfileProcesses).Count -gt 0) { throw 'profile' }" = 1
     "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { Write-Host 'VERDICT could not run: running'; exit 2 }" = 0
-    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (-not (Test-Path x)) { throw 'missing' }" = 0
+    "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (-not (Test-Path x)) { throw 'missing' }" = 1
     "if (@(Get-Process -Name 'MediaStation').Count -gt 0) { throw 'running' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 0
     # The other ways a precondition stop can go wrong: exit 1 (FAIL), a bare return (exit 0, PASS), a throw in an elseif.
     "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { Write-Host 'VERDICT could not run: running'; exit 1 }" = 1
     "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (@(Get-Process -Name 'MediaStation').Count -gt 0) { Write-Host 'VERDICT could not run: running'; return }" = 1
     "`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }`nif (`$x) { Write-Host x }`nelseif ((Get-ProfileProcesses).Count -gt 0) { throw 'profile' }" = 1
+    # DW-258: the files a run needs, judged before the lock wait too and inside a foreach.
+    "if (-not (Test-Path -LiteralPath `$MediaStation)) { throw 'MediaStation.exe not found' }`n`$r = Wait-ForegroundLock`nif (`$r) { exit 2 }" = 1
+    "foreach (`$asset in @('a')) {`n    if (-not (Test-Path -LiteralPath `$asset)) { throw 'no asset' }`n}" = 1
+    "if (`$null -eq `$edgeExe) { throw 'msedge.exe not found' }" = 1
+    "if (-not (Test-TcpPort -HostName h -Port 1)) { throw 'Sunshine' }" = 1
+    "if (-not (Test-Path `$MoonlightExe)) { exit 1 }" = 1
+    "if (-not (Test-Path -LiteralPath `$MediaStation)) { Write-Host 'VERDICT could not run: x'; exit 2 }" = 0
+    "if (Test-Path `$b) { Move-Item `$b `$a }" = 0
+    "function Get-X { if (-not (Test-Path x)) { throw 'inside a function' } }" = 0
 }
 $wrong = @($precondProbes.Keys | Where-Object { @(Get-PreconditionThrows -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_, [ref]$null, [ref]$null)) -Label 'probe').Count -ne $precondProbes[$_] } | ForEach-Object { $_ -replace "`n", ' / ' })
 Report -Name 'preconditions-could-not-run-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+# The rule of tools/run-all-check-selftests.ps1 (ticket 11.18): a check has a -SelfTest when the param block of its script declares a [switch]$SelfTest
+# parameter (AST, not a hand list, so a new check joins by itself). The runner runs on fixtures in a temp folder: -List names the checks, a run ends
+# with 1 when one self-test exits 1, 0 when all pass, and 1 for a folder with no check; on the real tools/ the known checks are listed, the others not.
+function Invoke-SelfTestRunner {
+    param([string[]]$Arguments)
+    $ErrorActionPreference = 'Continue'
+    $lines = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run-all-check-selftests.ps1') @Arguments 2>&1 | ForEach-Object { [string]$_ })
+    return [pscustomobject]@{ Code = $LASTEXITCODE; Lines = $lines }
+}
+$runnerTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-runner-' + [Guid]::NewGuid().ToString('N'))
+try {
+    $fixtures = Join-Path $runnerTemp 'all'
+    $okOnly = Join-Path $runnerTemp 'ok'
+    $none = Join-Path $runnerTemp 'none'
+    foreach ($dir in @($fixtures, (Join-Path $fixtures 'sub'), $okOnly, $none)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
+    $pass = "param([switch]`$SelfTest)`nif (`$SelfTest) { Write-Host 'PASS case'; exit 0 }`nexit 0"
+    $fixtureFiles = [ordered]@{
+        'check-a.ps1' = $pass
+        'check-b.ps1' = "param([string]`$X)`n# -SelfTest is only named here: [switch]`$SelfTest`nexit 0"
+        'check-c.ps1' = "param([switch]`$SelfTestOnly)`nexit 0"
+        'check-e.ps1' = "param([string]`$X = 'y', [switch] `$SelfTest)`nif (`$SelfTest) { Write-Host 'PASS case'; exit 0 }`nexit 0"
+        'check-h.ps1' = "param([bool]`$SelfTest)`nexit 0"
+        'check-i.ps1' = "Write-Host 'no param block'`nexit 0"
+        'other-d.ps1' = $pass
+        'sub\check-f.ps1' = $pass
+        'check-g.ps1' = "param([switch]`$SelfTest)`nif (`$SelfTest) { Write-Host 'FAIL case'; exit 1 }`nexit 0"
+    }
+    foreach ($name in $fixtureFiles.Keys) { [System.IO.File]::WriteAllText((Join-Path $fixtures $name), $fixtureFiles[$name]) }
+    foreach ($name in @('check-a.ps1', 'check-e.ps1')) { [System.IO.File]::WriteAllText((Join-Path $okOnly $name), $fixtureFiles[$name]) }
+    [System.IO.File]::WriteAllText((Join-Path $none 'check-b.ps1'), $fixtureFiles['check-b.ps1'])
+    [System.IO.File]::WriteAllText((Join-Path $none 'check-c.ps1'), $fixtureFiles['check-c.ps1'])
+
+    $listed = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $fixtures, '-List')
+    Report -Name 'selftest-runner-discovery' -Ok ($listed.Code -eq 0 -and ($listed.Lines -join ',') -ceq 'check-a,check-e,check-g') -Detail "exit $($listed.Code), listed [$($listed.Lines -join ',')], expected check-a,check-e,check-g"
+    $failing = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $fixtures)
+    $failingText = $failing.Lines -join "`n"
+    Report -Name 'selftest-runner-failing-check' -Ok ($failing.Code -eq 1 -and $failingText -match '(?m)^FAIL check-g \[5\.1\]' -and $failingText -match '(?m)^FAIL check-g \[7\]' -and $failingText -match '(?m)^PASS check-a \[5\.1\]' -and $failingText -match '(?m)^PASS check-e \[7\]' -and $failingText -match 'SELFTESTS FAIL: 3 checks x 2 editions') -Detail "exit $($failing.Code), output [$($failing.Lines -join ' | ')]"
+    $passing = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $okOnly)
+    Report -Name 'selftest-runner-all-pass' -Ok ($passing.Code -eq 0 -and ($passing.Lines -join "`n") -match 'SELFTESTS PASS: 2 checks x 2 editions') -Detail "exit $($passing.Code), output [$($passing.Lines -join ' | ')]"
+    $empty = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $none)
+    Report -Name 'selftest-runner-empty-folder' -Ok ($empty.Code -eq 1 -and ($empty.Lines -join "`n") -match 'SELFTESTS FAIL: no check') -Detail "exit $($empty.Code), output [$($empty.Lines -join ' | ')]"
+    # A self-test that hangs: the run past -TimeoutMinutes is a FAIL, the tree of the hung child is stopped, and a process of the test that is not under the runner stays alive.
+    $hangDir = Join-Path $runnerTemp 'hang'
+    [void](New-Item -ItemType Directory -Path $hangDir -Force)
+    [System.IO.File]::WriteAllText((Join-Path $hangDir 'check-hang.ps1'), "param([switch]`$SelfTest)`nif (`$SelfTest) { Start-Sleep -Seconds 120 }`nexit 0")
+    $bystander = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\PING.EXE') -ArgumentList '-n', '120', '127.0.0.1' -PassThru -WindowStyle Hidden
+    try {
+        $hung = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $hangDir, '-TimeoutMinutes', '0.05')
+        $hungText = $hung.Lines -join "`n"
+        $leftover = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('check-hang.ps1') -and $_.CommandLine.Contains($hangDir) })
+        $bystander.Refresh()
+        Report -Name 'selftest-runner-timeout' -Ok ($hung.Code -eq 1 -and $hungText -match '(?m)^FAIL check-hang \[5\.1\]' -and $hungText -match '(?m)^FAIL check-hang \[7\]' -and $hungText -match 'timed out after' -and $leftover.Count -eq 0 -and -not $bystander.HasExited) -Detail "exit $($hung.Code), hung processes left $($leftover.Count), bystander exited $($bystander.HasExited), output [$($hung.Lines -join ' | ')]"
+    }
+    finally {
+        if ($null -ne $bystander -and -not $bystander.HasExited) { Stop-Process -Id $bystander.Id -Force -ErrorAction SilentlyContinue }
+    }
+    $real = Invoke-SelfTestRunner -Arguments @('-List')
+    $mustList = @('check-smoke', 'check-netflix-dpad', 'check-browserhost-errors', 'check-browserhost-tracer', 'check-moonlight-return')
+    $mustNot = @('check-dpad-verdict', 'pause-measure', 'check-checks-module', 'check-run-entries')
+    $missing = @($mustList | Where-Object { $real.Lines -cnotcontains $_ })
+    $extra = @($mustNot | Where-Object { $real.Lines -ccontains $_ })
+    Report -Name 'selftest-runner-real-tools' -Ok ($real.Code -eq 0 -and $missing.Count -eq 0 -and $extra.Count -eq 0) -Detail "exit $($real.Code), missing [$($missing -join ',')], listed but not a check with -SelfTest [$($extra -join ',')]"
+}
+finally { Remove-Item -LiteralPath $runnerTemp -Recurse -Force -ErrorAction SilentlyContinue }
 
 # The entry point of check-home-s10.ps1 (DW-75): -InjectHome over a foreign window is refused before the lock and the foreground,
 # with exit 2 and the reason on the console and in the run log. A child of this edition, with LOCALAPPDATA in a temp folder, so
