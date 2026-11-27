@@ -82,6 +82,12 @@
         first returns the bare 'Notepad'), the last title when it never does, and '' for no window.
       - Test-PopupHostClass (ticket 11.7, E2E attempt 1, F6): true for the popup host class of a packaged Notepad (`Microsoft.UI.Content.PopupWindowSiteBridge`, with or
         without a suffix), false for the "Save as" dialog class #32770, the Notepad window class, an empty name and a name that only contains the text.
+      - Host check helpers (ticket 11.21, moved from check-moonlight-host, check-moonlight-return, check-audio-tiles, probe-moonlight-quit, check-home-s10, check-browserhost-restart and
+        check-native-tracer): `tcp-port-open` and `tcp-port-closed` (Test-TcpPort on a listener of this self-test on 127.0.0.1, after it stopped, and a name that does not resolve),
+        `window-class-own-window` and `window-class-zero` (Get-WindowClass of the WinForms window of the Save-Evidence case, of no window and of a window that is gone),
+        `standin-events-*` (Read-StandInEvents: valid lines with LF and CRLF and an empty line, a last line cut off, no file, a file that a stream still has open for writing),
+        `unexpected-log-*` (Get-UnexpectedLogProblems: an allowed and a not allowed entry with the exact line, -AllowedCommandErrors, -AllowFailedState) and `mark-and-since`
+        (Get-Mark and Get-Since on the fixture of `run-entries-since`).
       - Stop-Profile: a dead root pid does not throw, a live root is gone when it returns, no callback throws.
 
     Exit code 0 only when every case passes, else 1.
@@ -96,7 +102,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since')
 $failures = 0
 
 function Report {
@@ -831,10 +837,14 @@ try {
     $form.Show()
     [System.Windows.Forms.Application]::DoEvents()
     $handle = $form.Handle
+    $ownWindowClass = Get-WindowClass -Handle $handle
     try { $shown = Save-Evidence -Stage 'window' -Window $handle -PassThru }
     finally { $form.Dispose() }
     [System.Windows.Forms.Application]::DoEvents()
     Report -Name 'save-evidence-window' -Ok ($shown.browserWindowAlive -eq $true -and $shown.iconic -eq $true -and $shown.visible -eq $true -and $shown.browserWindow -eq $handle.ToInt64() -and $shown.geometry.left -eq 7 -and $geometrySeen.Count -eq 1 -and [IntPtr]$geometrySeen[0] -eq $handle) -Detail ("alive=$($shown.browserWindowAlive) iconic=$($shown.iconic) visible=$($shown.visible) geometry=$($shown.geometry.left) callback=" + ($geometrySeen -join ','))
+    # Ticket 11.21: Get-WindowClass of the window above (read while it was alive), of no window and of the handle after the window is gone.
+    Report -Name 'window-class-own-window' -Ok ($ownWindowClass -like 'WindowsForms10.*') -Detail "class '$ownWindowClass'"
+    Report -Name 'window-class-zero' -Ok ((Get-WindowClass -Handle ([IntPtr]::Zero)) -ceq '' -and (Get-WindowClass -Handle $handle) -ceq '') -Detail "zero '$(Get-WindowClass -Handle ([IntPtr]::Zero))', gone '$(Get-WindowClass -Handle $handle)'"
     $gone = Save-Evidence -Stage 'window-gone' -Window $handle -PassThru
     Report -Name 'save-evidence-window-gone' -Ok ($gone.browserWindowAlive -eq $false -and $gone.iconic -eq $false -and $gone.visible -eq $false) -Detail "alive=$($gone.browserWindowAlive) iconic=$($gone.iconic) visible=$($gone.visible)"
 
@@ -874,6 +884,70 @@ try {
     $noData = '{"msg":"appStateChanged","level":"warn"}' | ConvertFrom-Json
     $upperTo = '{"msg":"appStateChanged","level":"warn","data":{"to":"Failed"}}' | ConvertFrom-Json
     Report -Name 'failed-state-entry' -Ok ((Test-FailedStateEntry -Entry $failedWarn) -and -not (Test-FailedStateEntry -Entry $failedInfo) -and -not (Test-FailedStateEntry -Entry $toBackground) -and -not (Test-FailedStateEntry -Entry $otherName) -and -not (Test-FailedStateEntry -Entry $noData) -and -not (Test-FailedStateEntry -Entry $upperTo) -and -not (Test-FailedStateEntry -Entry $null)) -Detail 'the rule let a wrong entry through or refused the right one'
+
+    # --- Host check helpers (ticket 11.21): Test-TcpPort, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark and Get-Since. ---
+
+    $listener = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback), 0
+    $listener.Start()
+    $listenPort = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+    try { $tcpOpen = Test-TcpPort -HostName '127.0.0.1' -Port $listenPort } finally { $listener.Stop() }
+    Report -Name 'tcp-port-open' -Ok ($tcpOpen -eq $true) -Detail "port $listenPort gave $tcpOpen"
+    $tcpClosed = Test-TcpPort -HostName '127.0.0.1' -Port $listenPort
+    $tcpNoHost = Test-TcpPort -HostName 'no-such-host.invalid' -Port 80 -TimeoutMilliseconds 3000
+    Report -Name 'tcp-port-closed' -Ok ($tcpClosed -eq $false -and $tcpNoHost -eq $false) -Detail "closed port $tcpClosed, no such host $tcpNoHost"
+
+    $standInLines = @('{"event":"start","n":1}', '{"event":"key","code":"Enter"}')
+    $standInDir = Join-Path $temp 'standin'
+    [void](New-Item -ItemType Directory -Path $standInDir)
+    $standInUtf8 = New-Object System.Text.UTF8Encoding $false
+    $standInLf = Join-Path $standInDir 'lf.jsonl'
+    [System.IO.File]::WriteAllText($standInLf, ($standInLines -join "`n") + "`n`n", $standInUtf8)
+    $standInCrlf = Join-Path $standInDir 'crlf.jsonl'
+    [System.IO.File]::WriteAllText($standInCrlf, ($standInLines -join "`r`n") + "`r`n", $standInUtf8)
+    $eventsLf = @(Read-StandInEvents -Path $standInLf)
+    $eventsCrlf = @(Read-StandInEvents -Path $standInCrlf)
+    Report -Name 'standin-events-valid' -Ok ($eventsLf.Count -eq 2 -and $eventsLf[0].event -ceq 'start' -and $eventsLf[1].code -ceq 'Enter' -and $eventsCrlf.Count -eq 2 -and $eventsCrlf[1].event -ceq 'key') -Detail "lf $($eventsLf.Count), crlf $($eventsCrlf.Count)"
+    $standInCut = Join-Path $standInDir 'cut.jsonl'
+    [System.IO.File]::WriteAllText($standInCut, ($standInLines -join "`n") + "`n" + '{"event":"key"', $standInUtf8)
+    $eventsCut = $null
+    $cutThrown = $null
+    try { $eventsCut = @(Read-StandInEvents -Path $standInCut) } catch { $cutThrown = $_.Exception.Message }
+    Report -Name 'standin-events-truncated' -Ok ($null -eq $cutThrown -and @($eventsCut).Count -eq 2) -Detail "threw '$cutThrown', events $(@($eventsCut).Count)"
+    Report -Name 'standin-events-missing' -Ok (@(Read-StandInEvents -Path (Join-Path $standInDir 'no-such-file.jsonl')).Count -eq 0) -Detail 'a path without a file gave events'
+    $standInOpen = Join-Path $standInDir 'open.jsonl'
+    $writer = [System.IO.File]::Open($standInOpen, 'Create', 'Write', 'ReadWrite')
+    try {
+        $bytes = $standInUtf8.GetBytes(($standInLines -join "`n") + "`n")
+        $writer.Write($bytes, 0, $bytes.Length)
+        $writer.Flush()
+        $eventsOpen = @(Read-StandInEvents -Path $standInOpen)
+    }
+    finally { $writer.Dispose() }
+    Report -Name 'standin-events-shared-write' -Ok ($eventsOpen.Count -eq 2) -Detail "events of a file a stream holds open for writing: $($eventsOpen.Count)"
+
+    $logWarnKnown = '{"msg":"known","level":"warn","data":{"x":1}}' | ConvertFrom-Json
+    $logInfoOther = '{"msg":"other","level":"info"}' | ConvertFrom-Json
+    $logWarnBoom = '{"msg":"boom","level":"warn","data":{"a":1}}' | ConvertFrom-Json
+    $logErrorBad = '{"msg":"bad","level":"error","data":{"b":"c"}}' | ConvertFrom-Json
+    $logAllowed = @(Get-UnexpectedLogProblems -Entries @($logWarnKnown, $logInfoOther) -Allowed @('known'))
+    Report -Name 'unexpected-log-allowed' -Ok ($logAllowed.Count -eq 0) -Detail ($logAllowed -join '; ')
+    $logNotAllowed = @(Get-UnexpectedLogProblems -Entries @($logWarnKnown, $logWarnBoom, $logInfoOther, $logErrorBad) -Allowed @('known'))
+    Report -Name 'unexpected-log-not-allowed' -Ok ($logNotAllowed.Count -eq 2 -and $logNotAllowed[0] -ceq 'unexpected log warn: boom {"a":1}' -and $logNotAllowed[1] -ceq 'unexpected log error: bad {"b":"c"}') -Detail ($logNotAllowed -join '; ')
+    $logCommandOk = '{"msg":"commandFailed","level":"warn","data":{"errorCode":"WindowNotFound"}}' | ConvertFrom-Json
+    $logCommandOther = '{"msg":"commandFailed","level":"warn","data":{"errorCode":"Other"}}' | ConvertFrom-Json
+    $commandAllowed = @(Get-UnexpectedLogProblems -Entries @($logCommandOk, $logCommandOther) -Allowed @() -AllowedCommandErrors @('WindowNotFound'))
+    $commandNone = @(Get-UnexpectedLogProblems -Entries @($logCommandOk) -Allowed @())
+    Report -Name 'unexpected-log-command-errors' -Ok ($commandAllowed.Count -eq 1 -and $commandAllowed[0] -ceq 'unexpected log warn: commandFailed {"errorCode":"Other"}' -and $commandNone.Count -eq 1) -Detail "allowed [$($commandAllowed -join '; ')], none [$($commandNone -join '; ')]"
+    $failedWith = @(Get-UnexpectedLogProblems -Entries @($failedWarn, $toBackground) -Allowed @() -AllowFailedState)
+    $failedWithout = @(Get-UnexpectedLogProblems -Entries @($failedWarn) -Allowed @())
+    Report -Name 'unexpected-log-failed-state' -Ok ($failedWith.Count -eq 1 -and $failedWith[0] -ceq 'unexpected log warn: appStateChanged {"to":"background"}' -and $failedWithout.Count -eq 1) -Detail "with [$($failedWith -join '; ')], without [$($failedWithout -join '; ')]"
+
+    # The fixture of `run-entries-since` above is still the log of the context.
+    $markApp = [pscustomobject]@{ Id = 4242 }
+    $markNow = Get-Mark -App $markApp
+    $sinceViaApp = @(Get-Since -App $markApp -Mark 2)
+    $sinceViaAppOne = @(Get-Since -App $markApp -Mark 1 -Msg 'a')
+    Report -Name 'mark-and-since' -Ok ($markNow -eq @(Get-RunEntries -ProcessId 4242).Count -and $markNow -eq 4 -and $sinceViaApp.Count -eq $sinceAll.Count -and $sinceViaApp[0].n -eq 2 -and $sinceViaAppOne.Count -eq $sinceOne.Count -and $sinceViaAppOne[1].n -eq 3 -and @(Get-Since -App $markApp -Mark $markNow).Count -eq 0) -Detail "mark $markNow, since $($sinceViaApp.Count), one message $($sinceViaAppOne.Count)"
     # Ticket 11.5: the rule of the five *Dropped entries and what an adoption window leaves in a log.
     function New-Entry { param([string]$Msg, [string]$Level, [hashtable]$Data) return ([ordered]@{ msg = $Msg; level = $Level; data = $Data } | ConvertTo-Json -Depth 4 | ConvertFrom-Json) }
     $dropOk = @(

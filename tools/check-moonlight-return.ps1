@@ -220,12 +220,6 @@ function Get-RunLogProblems {
     return $problems
 }
 
-# A warn or error is expected only when its message is in -Allowed.
-function Get-UnexpectedLogProblems {
-    param([object[]]$Entries, [string[]]$Allowed)
-    return @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $Allowed -notcontains $_.msg } | ForEach-Object { 'unexpected log {0}: {1} {2}' -f $_.level, $_.msg, ($_.data | ConvertTo-Json -Compress -Depth 4) })
-}
-
 # At the end of the run: the router found at least one audio session of the stream's process tree.
 function Get-AudioSessionProblems {
     param([object[]]$Entries, [int]$RootPid)
@@ -585,27 +579,6 @@ function Set-FrontWindowIfNeeded {
     return (Set-FrontWindow -Handle $Handle)
 }
 
-function Get-WindowClass {
-    param([IntPtr]$Handle)
-
-    $text = New-Object System.Text.StringBuilder 256
-    [void]$native::GetClassNameW($Handle, $text, 256)
-    return $text.ToString()
-}
-
-# Phase marker: the number of the run's entries so far; Get-Since returns only what the phase added.
-function Get-Mark { param($App) return @(Get-RunEntries -ProcessId $App.Id).Count }
-
-function Get-Since {
-    param($App, [int]$Mark, [string]$Msg = '')
-    $all = @(Get-RunEntries -ProcessId $App.Id)
-    $out = @()
-    for ($i = $Mark; $i -lt $all.Count; $i++) {
-        if ($Msg.Length -eq 0 -or $all[$i].msg -eq $Msg) { $out += $all[$i] }
-    }
-    return $out
-}
-
 # The screenshot of a window as a 480x270 PNG (the hash is returned), or the whole window with -Full.
 function Save-Shot {
     param([IntPtr]$Handle, [string]$Name, [switch]$Full)
@@ -657,31 +630,6 @@ function Get-WindowGeometry {
         Monitor = @{ Left = $info.rcMonitor.Left; Top = $info.rcMonitor.Top; Right = $info.rcMonitor.Right; Bottom = $info.rcMonitor.Bottom }
         MonitorHandle = $monitor.ToInt64()
     }
-}
-
-function Test-TcpPort {
-    param([string]$HostName, [int]$Port)
-
-    $client = New-Object System.Net.Sockets.TcpClient
-    try {
-        return ($client.ConnectAsync($HostName, $Port).Wait(2000) -and $client.Connected)
-    }
-    catch { return $false }
-    finally { $client.Dispose() }
-}
-
-# The events the stand-in wrote (one JSON object per line); the file is read while the window may still append to it.
-function Read-StandInEvents {
-    param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) { return @() }
-    $stream = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
-    try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-    $events = @()
-    foreach ($line in ($text -split "`n")) {
-        if ($line.Trim().Length -eq 0) { continue }
-        try { $events += ($line | ConvertFrom-Json) } catch { }
-    }
-    return $events
 }
 
 $configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'

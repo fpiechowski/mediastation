@@ -135,12 +135,6 @@ function Get-LastRule {
     return @($Entries | Where-Object { $_.msg -eq 'audioRuleApplied' -and [int]$_.data.rootPid -eq $RootPid }) | Select-Object -Last 1
 }
 
-# A warn or error is expected only when its message is in -Allowed. Copy of Get-UnexpectedLogProblems of tools/check-moonlight-return.ps1.
-function Get-UnexpectedLogProblems {
-    param([object[]]$Entries, [string[]]$Allowed)
-    return @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $Allowed -notcontains $_.msg } | ForEach-Object { 'unexpected log {0}: {1} {2}' -f $_.level, $_.msg, ($_.data | ConvertTo-Json -Compress -Depth 4) })
-}
-
 # Hash of a file or 'absent'; the files of the run are compared by it before and after. Copy of Get-FileState of tools/check-moonlight-return.ps1.
 function Get-FileState {
     param([string]$Path)
@@ -753,18 +747,6 @@ foreach ($borrowed in @('helpers.ps1', 'page-expressions.ps1')) {
     . $borrowedPath
 }
 
-# Copy of Test-TcpPort of tools/check-moonlight-return.ps1.
-function Test-TcpPort {
-    param([string]$HostName, [int]$Port)
-
-    $client = New-Object System.Net.Sockets.TcpClient
-    try {
-        return ($client.ConnectAsync($HostName, $Port).Wait(2000) -and $client.Connected)
-    }
-    catch { return $false }
-    finally { $client.Dispose() }
-}
-
 # --- Preconditions: each ends the run as could-not-run (exit 2) before anything is built, installed or started. ---
 $fixturePath = Join-Path $PSScriptRoot 'fixtures\harness-audio.html'
 $sampleManifest = Join-Path $PSScriptRoot 'samples\page\drivers\audio-tone-sample\manifest.json'
@@ -813,27 +795,6 @@ function Write-RunConfig {
     foreach ($property in (Get-Content -LiteralPath $source -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties) { $settings[$property.Name] = $property.Value }
     if ($MoonlightExeOverride.Length -gt 0) { $settings['moonlightExe'] = $MoonlightExeOverride }
     [System.IO.File]::WriteAllText((Join-Path $dataRoot 'config\settings.json'), ($settings | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding $false))
-}
-
-function Get-WindowClass {
-    param([IntPtr]$Handle)
-    $text = New-Object System.Text.StringBuilder 256
-    [void]$native::GetClassNameW($Handle, $text, 256)
-    return $text.ToString()
-}
-
-# The events the stand-in wrote (one JSON object per line); the file is read while the window may still append to it. Copy of Read-StandInEvents of tools/check-moonlight-return.ps1.
-function Read-StandInEvents {
-    param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) { return @() }
-    $stream = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
-    try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
-    $events = @()
-    foreach ($line in ($text -split "`n")) {
-        if ($line.Trim().Length -eq 0) { continue }
-        try { $events += ($line | ConvertFrom-Json) } catch { }
-    }
-    return $events
 }
 
 function Get-RunMark { return @(Get-RunEntries -ProcessId $app.Id).Count }

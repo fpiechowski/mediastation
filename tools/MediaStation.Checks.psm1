@@ -36,6 +36,14 @@ if (-not ('MediaStationChecks.Native' -as [type])) {
 '@
 }
 
+# A separate type from MediaStationChecks.Native (ticket 11.21): an older module in the same session may have defined Native without GetClassNameW,
+# and the -as [type] guard would then hide this member.
+if (-not ('MediaStationChecks.WindowClassNative' -as [type])) {
+    Add-Type -Namespace MediaStationChecks -Name WindowClassNative -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
+'@
+}
+
 $script:Native = [MediaStationChecks.Native]
 $script:Utf8 = New-Object System.Text.UTF8Encoding $false
 $script:Context = @{
@@ -1431,4 +1439,73 @@ function Get-AdoptionWindowProblems {
     return [pscustomobject]@{ Problems = $problems.ToArray(); Branch = $branch; BackTimeouts = $backTimeouts; Dropped = $dropped }
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts
+# --- Host checks (ticket 11.21): the helpers the Moonlight, audio-tile, home and tracer checks each copied ---
+
+function Test-TcpPort {
+    # True when a TCP connection to -HostName:-Port opens within -TimeoutMilliseconds (a name that does not resolve and a refused port give $false).
+    # It connects to a host that may be another machine (Sunshine); Test-TcpPortListening reads the local table of listening sockets.
+    # Moved from check-home-s10.ps1 (ticket 11.21); the copies of check-moonlight-host, check-moonlight-return, check-audio-tiles and probe-moonlight-quit had the limit 2000 fixed.
+    param(
+        [string]$HostName,
+        [int]$Port,
+        [int]$TimeoutMilliseconds = 2000
+    )
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $task = $client.ConnectAsync($HostName, $Port)
+        return ($task.Wait($TimeoutMilliseconds) -and $client.Connected)
+    }
+    catch { return $false }
+    finally { $client.Dispose() }
+}
+
+function Get-WindowClass {
+    # The window class name of a handle, '' for no window (a handle that is gone gives '' too).
+    # Moved from check-home-s10.ps1 (ticket 11.21); the copies of check-moonlight-host, check-moonlight-return and check-audio-tiles had no guard for Zero, and GetClassNameW of Zero gives '' as well.
+    param([IntPtr]$Handle)
+    if ($Handle -eq [IntPtr]::Zero) { return '' }
+    $text = New-Object System.Text.StringBuilder 256
+    [void][MediaStationChecks.WindowClassNative]::GetClassNameW($Handle, $text, 256)
+    return $text.ToString()
+}
+
+function Read-StandInEvents {
+    # The events a stand-in app wrote (one JSON object per line); the file is read while the window may still append to it, so a line that
+    # is not complete yet is skipped (the next read, from the start of the file, has it). No file gives no events.
+    # Moved from check-moonlight-return.ps1 (ticket 11.21); the copy of check-moonlight-host used Get-Content and threw on a half-written line.
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return @() }
+    $stream = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+    try { $text = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
+    $events = @()
+    foreach ($line in ($text -split "`n")) {
+        if ($line.Trim().Length -eq 0) { continue }
+        try { $events += ($line | ConvertFrom-Json) } catch { }
+    }
+    return $events
+}
+
+function Get-UnexpectedLogProblems {
+    # One problem line per warn or error entry that is not expected. A warn or error is expected when its message is in -Allowed, or when it is a
+    # `commandFailed` whose `errorCode` is in -AllowedCommandErrors (the Orchestrator logs the host's CommandFailed(WindowNotFound) as warn `commandFailed`),
+    # or, with -AllowFailedState, when it is the warn `appStateChanged` to `failed` (Test-FailedStateEntry, by `data.to`, not by name).
+    # Moved from check-moonlight-host.ps1 (ticket 11.21); the copies of check-moonlight-return and check-audio-tiles had only -Allowed, which is the default of the two other parameters.
+    param([object[]]$Entries, [string[]]$Allowed, [string[]]$AllowedCommandErrors = @(), [switch]$AllowFailedState)
+    return @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $Allowed -notcontains $_.msg -and -not ($_.msg -eq 'commandFailed' -and $AllowedCommandErrors -contains [string]$_.data.errorCode) -and -not ($AllowFailedState -and (Test-FailedStateEntry -Entry $_)) } | ForEach-Object { 'unexpected log {0}: {1} {2}' -f $_.level, $_.msg, ($_.data | ConvertTo-Json -Compress -Depth 4) })
+}
+
+function Get-Mark {
+    # Phase marker: the number of the run's entries so far; Get-Since returns only what the phase added.
+    # Moved from check-moonlight-host, check-moonlight-return, check-browserhost-restart and check-native-tracer (ticket 11.21). -App needs an Id (the process id of the app).
+    param($App)
+    return @(Get-RunEntries -ProcessId $App.Id).Count
+}
+
+function Get-Since {
+    # The entries of the run since a Get-Mark (-Msg: only that message); the same as Get-RunEntriesSince with the process id of -App.
+    # Moved from check-moonlight-host, check-moonlight-return, check-browserhost-restart and check-native-tracer (ticket 11.21).
+    param($App, [int]$Mark, [string]$Msg = '')
+    return Get-RunEntriesSince -ProcessId $App.Id -Mark $Mark -Msg $Msg
+}
+
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since

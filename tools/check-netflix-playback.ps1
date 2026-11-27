@@ -467,7 +467,7 @@ function Test-Fact {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Step; kind = $data.kind; state = $data.state; durationKnown = ([double]$data.duration -gt 0); sameSession = $sameSession; sameTitle = $sameTitle; season = (Test-WholeFromOne $data.season); episode = (Test-WholeFromOne $data.episode); lastInSeasonBool = ($data.lastInSeason -is [bool]) })
 }
 
-function Get-Since {
+function Get-PlaybackStatesSince {
     # The states after $Mark: the only field of a fact that may leave this script as it is.
     param($App, [int]$Mark)
     return @(Get-Playback -App $App | Select-Object -Skip $Mark | ForEach-Object { $_.data.state })
@@ -498,11 +498,11 @@ function Test-Playing {
     $mark = @(Get-Playback -App $App).Count
     if ((Invoke-Probe -Expression $PauseExpression -Step 'pause') -ne $true) { Problem 'pause: no video' }
     Start-Sleep -Seconds 3
-    $afterPause = @(Get-Since -App $App -Mark $mark)
+    $afterPause = @(Get-PlaybackStatesSince -App $App -Mark $mark)
     $mark = @(Get-Playback -App $App).Count
     if ((Invoke-Probe -Expression $PlayExpression -Step 'resume') -ne $true) { Problem 'resume: no video' }
     Start-Sleep -Seconds 3
-    $afterResume = @(Get-Since -App $App -Mark $mark)
+    $afterResume = @(Get-PlaybackStatesSince -App $App -Mark $mark)
     Note ("pause: [{0}], resume: [{1}]" -f ($afterPause -join ', '), ($afterResume -join ', '))
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'pause-resume'; afterPause = $afterPause; afterResume = $afterResume })
     if (($afterPause -join ',') -cne 'paused') { Problem "pause: facts [$($afterPause -join ', ')] within 3 s, expected one paused" }
@@ -534,15 +534,15 @@ function Measure-FinalFact {
     param($App)
     $mark = @(Get-Playback -App $App).Count
     [void](Invoke-Probe -Expression $PlayExpression -Step 'final-play')
-    $resumed = Wait-For -Seconds 5 -Condition { @(Get-Since -App $App -Mark $mark) -ccontains 'playing' }
+    $resumed = Wait-For -Seconds 5 -Condition { @(Get-PlaybackStatesSince -App $App -Mark $mark) -ccontains 'playing' }
     $mark = @(Get-Playback -App $App).Count
     $hellos = @(Get-RunEntries -ProcessId $App.Id -Msg 'pageHello').Count
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     [void](Invoke-Probe -Expression 'history.back()' -Step 'final-back')
-    $found = Wait-For -Seconds $FinalFactSeconds -Condition { @(Get-Since -App $App -Mark $mark) -ccontains 'paused' }
+    $found = Wait-For -Seconds $FinalFactSeconds -Condition { @(Get-PlaybackStatesSince -App $App -Mark $mark) -ccontains 'paused' }
     $elapsed = $clock.ElapsedMilliseconds
     $newDocument = @(Get-RunEntries -ProcessId $App.Id -Msg 'pageHello').Count -gt $hellos
-    $states = @(Get-Since -App $App -Mark $mark)
+    $states = @(Get-PlaybackStatesSince -App $App -Mark $mark)
     Note ("final fact: found {0} after {1} ms, facts [{2}], new document {3}" -f $found, $elapsed, ($states -join ', '), $newDocument)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'final-fact'; resumedFirst = $resumed; found = $found; waitedMs = $elapsed; states = $states; newDocument = $newDocument })
     return $found
