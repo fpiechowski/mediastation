@@ -221,3 +221,25 @@ Patchowane wpisy według wagi: medium 3 (wyjątek wątku `ForegroundThief`; `Res
 Weryfikacja: zob. `## Verification`, blok „Wyniki Dev 11.18”. Wszystkie polecenia dev przeszły; żywych kontroli poza `-SelfTest` nie uruchamiano. Pulpit bywał zablokowany w trakcie sesji (testy z Notatnikiem pomijały się z powodem); przebiegi na końcowym drzewie były z pulpitem dostępnym.
 
 Ryzyka: (1) trzy przebiegi z rzędu z zakłóceniami i bez, przy Nimbalyście na pulpicie, są dla E2E; (2) gałęzie DW-311 (minimalizacja i przywrócenie) i „foreground nie wraca po 3 próbach” nie wystąpiły na żywo; (3) `SuperviseStartInfoTests.Kill_ends_...` może paść w pełnym `dotnet test` (DW-344, nie ta zmiana); (4) pełne `dotnet test` trzy razy przed scaleniem robi Build lead; (5) Build lead ma w `severity` DW-310 regułę ponowienia po komunikatach o foreground, która po tej zmianie jest zbędna, gdy E2E potwierdzi: jej usunięcie nie jest częścią tego planu.
+
+## E2E checks
+
+Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). HEAD: `8bdfecffacd9c392e57f3409afdeafbcec28a08b`. Data: 2026-11-27. Etap E2E (fp-e2e), próba 1.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Testy Notatnika bez zakłóceń, 3 razy, przy Nimbalyście na pulpicie | `dotnet test tests/MediaStation.App.Tests --filter "FullyQualifiedName~ForegroundTextSinkNotepadTests"` | pass | 3 przebiegi exit 0; dodatkowy przebieg z podsumowaniem: 29 zaliczonych, 1 pominięty (`Dw301_burst_measurement_opt_in`, opt-in DW-301), 0 porażek, 0 pominięć z powodu foreground, 26 s |
+| Testy Notatnika z `MEDIASTATION_NOTEPAD_DISTURB=1`, 3 razy | to samo z zmienną (usunięta po serii) | pass | 3 przebiegi exit 0, każdy 29 zaliczonych, 1 pominięty (opt-in DW-301), 0 porażek; testy 56, 117, 144, 440 zaliczone (w trybie zakłóceń same wymagają `textInsertDropped foregroundMismatch` albo utraty foreground przez Notatnik, test 440 wg Implementation Notes 5) |
+| Brak nowych okien Notatnika osoby | `Get-Process notepad*` przed i po | pass | 0 procesów przed i po |
+| Pliki `mediastation-notepad-*.txt` w `%TEMP%\MediaStation.App.Tests` | liczba przed i po | pass | 3 przed i 3 po; to te same trzy pliki z 2026-11-24 (poprzednie przebiegi), nowych brak |
+| Runner self-testów, host 5.1 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-all-check-selftests.ps1` | pass | exit 0, `SELFTESTS PASS: 23 checks x 2 editions, 408.6 s`; najwolniejsze `check-netflix-dpad` 138.9 s (5.1), 136.7 s (7), `check-osk-netflix` 22.5 s |
+| Runner self-testów, host pwsh 7 | `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` | pass | exit 0, `SELFTESTS PASS: 23 checks x 2 editions, 401.0 s` |
+| Gałąź DW-311: obcy Notatnik trzyma foreground | – | not-applicable | nie wystąpiła na żywo; sprawdzona tylko przeglądem kodu i testem funkcji `InconclusiveReason` |
+| Gałąź DW-310: foreground nie wraca po 3 próbach | – | not-applicable | nie wystąpiła na żywo; jw. |
+| `check-browserhost-*`, `check-moonlight-return` na żywo | – | not-applicable | DW-322; warunki wstępne pokrywa `-SelfTest`, uruchomiony przez runner (PASS) |
+
+Zaobserwowanie `textInsertDropped foregroundMismatch` w logu nie było sprawdzane osobno poza asercjami samych testów w trybie zakłóceń (guess: wystarczające, bo test w tym trybie wymaga zakłócenia). Nic nie zainstalowano, Netflix i `config/` nietknięte.
+
+Do zbiorczego odbioru na UM760: nic nowego.
+
+E2E verdict: pass
