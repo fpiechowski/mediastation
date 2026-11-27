@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Tickets 11.2, 11.4, 11.11 and 11.12 check (AD-2, AD-10, AD-14, AD-17): `--supervise` restarts its child after a crash with a backoff that a readiness signal resets, and the restarted child returns to the home screen and adopts the apps that are still running; the WebView2 of the shell is reloaded or restarted, a missing shell document and a dead app process leave the right entries; `--apply-version` over the running version makes the supervisor hand off to the new version folder (task re-pointed, new supervisor with `--rollback-to`, the running apps adopted); a new version whose child never reports readiness is rolled back to the previous one after three failed starts and is never proposed again, and after a good start only the current and the previous version folder stay (ticket 11.12).
+    Tickets 11.2, 11.4, 11.11 and 11.12 check (AD-2, AD-10, AD-14, AD-17): `--supervise` restarts its child after a crash with a backoff that a readiness signal resets, and the restarted child returns to the home screen and adopts the apps that are still running; the WebView2 of the shell is reloaded or restarted, a missing shell document and a dead app process leave the right entries; `--apply-version` over the running version makes the supervisor hand off to the new version folder (task re-pointed, new supervisor with `--rollback-to`, the running apps adopted); a new version whose child never reports readiness is rolled back to the previous one after three failed starts and is never proposed again, and after a good start only the current and the previous version folder stay (ticket 11.12). Ticket 11.23 (DW-323, DW-351): runs W and L wait for the state of the supervisor that survives a failing shell (`superviseChildReady` of a child that started after the restore) and not for `snapshotPublished`; a `warn updateCheckFailed` that carries GitHub HTTP 403 or 429 is let through and counted; a step that checked nothing is `couldNotRun`, never `pass`; the profiles of the user are compared by a manifest.
 
 .DESCRIPTION
     Windows PowerShell 5.1 or PowerShell 7, no elevation. The live run installs a package of its own into a temporary folder with a test task and a
@@ -47,7 +47,9 @@
       9. Run L (ticket 11.4, DW-116: the shell document does not load): `<versionDir>\shell\index.html` is renamed to `index.html.check-off` (a copy of
          the check; restored in `finally`), so every child logs `navigationFailed` (error) and then `webView2StartFailed {supervised: true}`, ends with
          5 within 15 s and shows no dialog (class #32770); the file is restored right after the second `supervisorChildExited` and the next child shows
-         the home screen; closing it gives 0.
+         the home screen; closing it gives 0. Ticket 11.23 (DW-323): a failing child never logs `snapshotPublished` (the product logs it only for a page
+         that said `ready`), and the wait ends on `superviseChildReady` of S for a child whose `superviseChildStarted` is later than the restore (the
+         same wait ends run W). The detail of the step says how many children were scored.
      10. Run F (ticket 11.5, AD-14 "Okno adopcji", AD-13 "Wlasne CDP kontroli", DW-191, DW-192, DW-216): a `web` tile `supervise-check-web` (service
          `supervise-slow`, Edge, cdpPort 9233, an empty profile under `<tmp>\data\profiles`) whose driver manifest, written into `<versionDir>\page\drivers`,
          has the start page `https://supervise-slow.mediastation.invalid/` (the product's validation is unchanged). Before the task starts, the check starts
@@ -65,7 +67,11 @@
      11. Warnings: in runs K, W, U, R, A, L and F `warn`/`error` entries only from the list of the run (`supervisorChildExited`, `mutexAbandoned`,
          `appIconMissing`; W adds `webView2StartFailed`; U adds `mutexUnavailable` and `instanceRejected`; R adds `webViewProcessFailed`, `shellFailed`
          and `shellSendFailed`; L adds W's and `navigationFailed`; A adds the warn `appStateChanged` whose `data.to` is `failed` and no other
-         `appStateChanged`, exactly two of them in the run).
+         `appStateChanged`, exactly two of them in the run). Ticket 11.23 (DW-351): in every run a `warn updateCheckFailed` with `reason: httpStatus` and
+         `status` 403 or 429 (the rate limit of GitHub; the child of the check asks api.github.com and the check does not test the updater) is not a problem;
+         any other `updateCheckFailed` is. The step counts the runs it scored, the `warn`/`error` entries it checked and the entries let through by this
+         exception (in its detail, in a Note line and, when there are any, in a REMARK); a step that scored no run is `couldNotRun`, and a `couldNotRun`
+         step without a problem makes the verdict `could not run` (exit 2), never `PASS`.
      12. Netflix (only with -Netflix, otherwise `notApplicable: not requested`): the Netflix profile of the user is copied (read only, robocopy) to
          `<tmp>\data\profiles\supervise-check-netflix`; a `web` tile `supervise-check-netflix` (Edge, cdpPort 9239, nothing of apps.json of the user)
          is the only one. OK on the tile opens the page of the copy; with `pageHello` the child is killed; the next child adopts the browser: the
@@ -106,7 +112,8 @@
      16. `finally`: the event and the mutex are released, the test task is unregistered, the processes of `<tmp>` (exe under it, or a browser with a
          --user-data-dir under it, and their children) are killed and nothing else, `<tmp>` is removed (best effort; it holds the copy of the profile),
          the user's log has no `start` entry of a pid the check's data root saw, the folders the user lacked are still missing, the hash of `config\`
-         is the one of step 0 and `Programs\MediaStation` was not created. The interceptor of run F is stopped by its own pid, and the certificate stores
+         is the one of step 0, the manifest of `profiles\` of the user (the relative name, the length and the write time of every file, not the bytes: the folder
+         holds gigabytes; ticket 11.23) is the one of step 0 and `Programs\MediaStation` was not created. The interceptor of run F is stopped by its own pid, and the certificate stores
          (CurrentUser Root and My, LocalMachine Root) and the Edge policy keys are compared with their state before step 1: a changed policy, or a certificate
          added with a name of the check, fails the run (other added certificates are notes in steps.jsonl: Windows updates its root store by itself).
     A real Moonlight after a restart and the restart of Windows are not applicable here (the user's batch acceptance on UM760). The verdict says so.
@@ -238,6 +245,20 @@ function Split-SupervisorRuns {
         $finished.ApplyVersionEntries = $finished.ApplyVersionEntries.ToArray()
     }
     return $runs.ToArray()
+}
+
+function Find-RunOfPid {
+    # The run of one supervisor pid, out of the runs of a log. Windows hands a pid out again within seconds, and the log of the check keeps every run, so the
+    # same pid can be the supervisor of two runs: the newest one is the one the caller has just started (ticket 11.23, N1 of E2E attempt 1).
+    param([object[]]$Runs, [int]$SupervisorPid)
+    return @(@($Runs) | Where-Object { $_.Pid -eq $SupervisorPid }) | Select-Object -Last 1
+}
+
+function Find-ChildOfPid {
+    # The segment of one child pid, out of the runs of a log: the newest child of that pid, for the reason of Find-RunOfPid. The first match was the one of an
+    # older run in N1 of E2E attempt 1 (pid 19716 and 1944 were children twice), so steps 12 and 13 read the entries of the wrong child.
+    param([object[]]$Runs, [int]$ChildPid)
+    return @(foreach ($run in @($Runs)) { foreach ($child in @($run.Children)) { if ($child.Pid -eq $ChildPid) { $child } } }) | Select-Object -Last 1
 }
 
 function Get-RunStartProblems {
@@ -676,7 +697,8 @@ function Get-ProcessDeathProblems {
     if ([string]$death.data.cause -cne 'ProcessExited') { $problems.Add("${Label}: the failed entry has cause '$($death.data.cause)', expected ProcessExited") }
     $limit = (ConvertTo-UtcOffset $death.ts).AddSeconds(5)
     $window = @($after | Where-Object { (ConvertTo-UtcOffset $_.ts) -le $limit })
-    $bad = @($window | Where-Object { @('warn', 'error') -contains [string]$_.level })
+    # Ticket 11.23 (DW-351): the GitHub rate limit of the update check is no second warn here (Test-UpdateCheckRateLimitEntry).
+    $bad = @($window | Where-Object { @('warn', 'error') -contains [string]$_.level -and -not (Test-UpdateCheckRateLimitEntry -Entry $_) })
     if ($bad.Count -ne 1) { $problems.Add("${Label}: $($bad.Count) warn/error entries [$((@($bad | ForEach-Object { $_.msg }) -join ', '))] from the attach to 5 s after the failure, expected exactly 1") }
     $exited = @($window | Where-Object { $_.msg -ceq 'processExited' -and [string]$_.data.appId -ceq $AppId })
     if ($exited.Count -ne 1) { $problems.Add("${Label}: $($exited.Count) processExited entries of $AppId, expected 1") }
@@ -1016,16 +1038,92 @@ function Get-RejectedFileProblems {
 function Get-LevelProblems {
     # `warn` and `error` entries of a run whose message is not in the list of the run. -AllowFailedState (run A, ticket 11.4) also lets the one warn that
     # entering Failed leaves through: appStateChanged whose data.to is `failed` (Test-FailedStateEntry), never an appStateChanged by its name.
+    # Ticket 11.23 (DW-351): the warn of the update check that carries a GitHub rate limit is let through in every run (Test-UpdateCheckRateLimitEntry).
     param([object]$Run, [string[]]$Allowed, [switch]$AllowFailedState)
     $problems = New-Object System.Collections.Generic.List[string]
-    $entries = @($Run.SEntries) + @($Run.Children | ForEach-Object { $_.Entries })
-    if ($null -ne $Run.PSObject.Properties['ApplyVersionEntries']) { $entries = $entries + @($Run.ApplyVersionEntries) }
-    foreach ($entry in $entries) {
-        if (@('warn', 'error') -notcontains [string]$entry.level) { continue }
+    foreach ($entry in @(Get-WarnErrorEntries -Run $Run)) {
         if ($AllowFailedState -and (Test-FailedStateEntry -Entry $entry)) { continue }
+        if (Test-UpdateCheckRateLimitEntry -Entry $entry) { continue }
         if ($Allowed -cnotcontains [string]$entry.msg) { $problems.Add("$($entry.level) entry '$($entry.msg)' is not on the list of the run") }
     }
     return $problems.ToArray()
+}
+
+function Get-WarnErrorEntries {
+    # Every `warn` and `error` entry of a run: the supervisor's own, those of its children and those of the `--apply-version` runs.
+    param([object]$Run)
+    $entries = @($Run.SEntries) + @($Run.Children | ForEach-Object { $_.Entries })
+    if ($null -ne $Run.PSObject.Properties['ApplyVersionEntries']) { $entries = $entries + @($Run.ApplyVersionEntries) }
+    return @($entries | Where-Object { @('warn', 'error') -contains [string]$_.level })
+}
+
+function Test-UpdateCheckRateLimitEntry {
+    # Ticket 11.23 (DW-351): `warn updateCheckFailed` {reason: httpStatus, status: 403 or 429}. The child of the check keeps `update.repo` of the sample config, so it asks
+    # api.github.com without a token, and GitHub answers a busy address with 403 (rate limit) or 429. This check does not test the updater (check-update.ps1 does), so that
+    # answer is not a problem of the supervisor; every other failure of the update check (another reason, another status, no status, another level) still is.
+    param([object]$Entry)
+    if ([string]$Entry.level -cne 'warn' -or [string]$Entry.msg -cne 'updateCheckFailed') { return $false }
+    if ([string]$Entry.data.reason -cne 'httpStatus') { return $false }
+    $status = 0
+    if (-not [int]::TryParse([string]$Entry.data.status, [ref]$status)) { return $false }
+    return ($status -eq 403 -or $status -eq 429)
+}
+
+function Get-LevelCounts {
+    # What step 11 checked in one run: the `warn`/`error` entries it compared with the list, and how many of them the rate-limit exception let through.
+    param([object]$Run)
+    $entries = @(Get-WarnErrorEntries -Run $Run)
+    return [pscustomobject]@{ Checked = $entries.Count; Excepted = @($entries | Where-Object { Test-UpdateCheckRateLimitEntry -Entry $_ }).Count }
+}
+
+function Get-CheckedStepStatus {
+    # Ticket 11.23 (P2): the status of a step by what it checked. A step that found a problem is `fail`; a step that checked no object at all is `couldNotRun`, never `pass`.
+    param([int]$Checked, [int]$Problems)
+    if ($Problems -gt 0) { return 'fail' }
+    if ($Checked -eq 0) { return 'couldNotRun' }
+    return 'pass'
+}
+
+function Get-RestoredReadyChildPid {
+    # Ticket 11.23 (DW-323): the end of the wait of runs W and L. The shell of a failing child never says `ready`, so the child logs no `snapshotPublished` (the home screen
+    # marker); the state of the supervisor outlives it. The wait is over when the broken file is back (-RestoredAt, the time the check restored it; $null while it is not)
+    # and S logged `superviseChildReady` for a child whose `superviseChildStarted` is later than that time: that child found the document, said `ready` and got the
+    # snapshot. Returns the pid of that child, or 0. A ready child that started before the restore does not count.
+    param([object[]]$SEntries, [object]$RestoredAt)
+    if ($null -eq $RestoredAt) { return 0 }
+    $started = @($SEntries | Where-Object { $_.msg -ceq 'superviseChildStarted' })
+    foreach ($ready in @($SEntries | Where-Object { $_.msg -ceq 'superviseChildReady' })) {
+        $start = @($started | Where-Object { [int]$_.data.pid -eq [int]$ready.data.pid }) | Select-Object -First 1
+        if ($null -eq $start) { continue }
+        if ((ConvertTo-UtcOffset $start.ts) -gt [DateTimeOffset]$RestoredAt) { return [int]$ready.data.pid }
+    }
+    return 0
+}
+
+function Get-FolderManifest {
+    # Ticket 11.23 (P3): a manifest instead of the bytes for a folder that is too big to read (the profiles of the user: gigabytes, over twelve thousand files). One hash over
+    # the relative name, the length and the write time of every file. The check only reads the folder (robocopy of the copy of the profile), so a change of any of these is the proof.
+    # `absent` for no folder.
+    param([string]$Folder)
+    if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { return [pscustomobject]@{ Present = $false; Files = 0; Hash = 'absent' } }
+    $prefix = (Resolve-Path -LiteralPath $Folder).ProviderPath.TrimEnd('\') + '\'
+    $rows = New-Object System.Collections.Generic.List[string]
+    foreach ($file in @(Get-ChildItem -LiteralPath $Folder -Recurse -File -Force -ErrorAction SilentlyContinue)) {
+        $rows.Add(('{0}|{1}|{2}' -f $file.FullName.Substring($prefix.Length).ToLowerInvariant(), $file.Length, $file.LastWriteTimeUtc.Ticks))
+    }
+    $rows.Sort([StringComparer]::Ordinal)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $hash = ([System.BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes(($rows.ToArray() -join "`n"))))).Replace('-', '') } finally { $sha.Dispose() }
+    return [pscustomobject]@{ Present = $true; Files = $rows.Count; Hash = $hash }
+}
+
+function Get-ManifestProblems {
+    # The manifest of a folder before and after the run (Get-FolderManifest): the same files with the same lengths and write times.
+    param([object]$Before, [object]$After, [string]$Name)
+    if ($Before.Present -and -not $After.Present) { return @("$Name was there before the run and is gone after it") }
+    if (-not $Before.Present -and $After.Present) { return @("$Name was not there before the run and exists after it") }
+    if ($Before.Hash -cne $After.Hash) { return @("the manifest of $Name changed during the run ($($Before.Files) files before, $($After.Files) after)") }
+    return @()
 }
 
 function Get-SamplingProblems {
@@ -1278,6 +1376,110 @@ function Invoke-SelfTest {
     Assert-Has 'L: navigationFailed is not on the list of run W' @(Get-LevelProblems -Run $runs[6] -Allowed @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing', 'webView2StartFailed')) 'navigationFailed'
     Assert-Case 'W: the document rule is off for run W (no navigationFailed needed)' (@(Get-ShellFailureRunProblems -Run $runs[1] -Version $version -NotBefore $before -MaxDelayMs $MaxDelayMs).Count -eq 0)
 
+    # Ticket 11.23 (DW-323): the real log of run L of the baseline (UM760, 2026-11-27: the shell of each failing child logged snapshotPublished about 40 ms before its navigationFailed
+    # because the product sent a snapshot to a page that had not said ready). The old wait (the newest child logged snapshotPublished) was true at once on it.
+    $baseLines = [string[]]@(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\check-supervise.run-l-baseline.fixture.jsonl') -Encoding UTF8 | Where-Object { $_.Trim().Length -gt 0 })
+    $baseVersion = '0.0.0-check.20261127153441'
+    function Get-BaseRun { param([string[]]$Lines) return @(Split-SupervisorRuns -Entries (ConvertTo-Entries $Lines))[0] }
+    function Test-BaselineWait {
+        # The wait of the check before ticket 11.23: the newest child of S logged a snapshotPublished.
+        param([object]$Run)
+        $newest = @($Run.SEntries | Where-Object { $_.msg -ceq 'superviseChildStarted' })[-1]
+        return (@($Run.Children | Where-Object { $_.Pid -eq [int]$newest.data.pid } | ForEach-Object { $_.Entries } | Where-Object { $_.msg -ceq 'snapshotPublished' }).Count -ge 1)
+    }
+    $baseRun = Get-BaseRun $baseLines
+    $firstFailure = [Array]::FindIndex($baseLines, [Predicate[string]]{ param($line) $line.Contains('webView2StartFailed') })
+    $baseRunChild1 = Get-BaseRun ([string[]]@($baseLines[0..$firstFailure]))
+    $readyOf7108 = '{"ts":"2026-11-27T15:36:34.960Z","level":"info","src":"supervise","msg":"superviseChildReady","data":{"pid":7108}}'
+    $readyOf7620 = '{"ts":"2026-11-27T15:36:32.130Z","level":"info","src":"supervise","msg":"superviseChildReady","data":{"pid":7620}}'
+    $restoredBetween = [DateTimeOffset]::Parse('2026-11-27T15:36:33Z')
+    Assert-Case 'baseline L: the log slice holds three children of one supervisor' ($baseRun.Children.Count -eq 3 -and @($baseRun.SEntries | Where-Object { $_.msg -ceq 'supervisorChildExited' }).Count -eq 3)
+    Assert-Case 'baseline L: the old wait is true after the entries of child 1 (it ended the wait 40 ms before the failure)' (Test-BaselineWait $baseRunChild1)
+    Assert-Case 'baseline L: the new wait is false after the entries of child 1' ((Get-RestoredReadyChildPid -SEntries $baseRunChild1.SEntries -RestoredAt $null) -eq 0 -and (Get-RestoredReadyChildPid -SEntries $baseRunChild1.SEntries -RestoredAt $restoredBetween) -eq 0)
+    Assert-Case 'baseline L: the new wait is false on the whole slice, restored or not (no child reported readiness)' ((Get-RestoredReadyChildPid -SEntries $baseRun.SEntries -RestoredAt $null) -eq 0 -and (Get-RestoredReadyChildPid -SEntries $baseRun.SEntries -RestoredAt $restoredBetween) -eq 0)
+    Assert-Has 'baseline L: Get-ShellFailureRunProblems -DocumentMissing reports snapshotPublished although the shell failed' @(Get-ShellFailureRunProblems -Run $baseRun -Version $baseVersion -NotBefore $before -MaxDelayMs $MaxDelayMs -DocumentMissing) 'snapshotPublished although the shell failed'
+    $withReady = Get-BaseRun (InsertAfter $baseLines '15:36:34.950Z' $readyOf7108)
+    Assert-Case 'new L wait: true once the file is restored and a child that started after it reported readiness' ((Get-RestoredReadyChildPid -SEntries $withReady.SEntries -RestoredAt $restoredBetween) -eq 7108)
+    Assert-Case 'new L wait: false while the file is not restored' ((Get-RestoredReadyChildPid -SEntries $withReady.SEntries -RestoredAt $null) -eq 0)
+    Assert-Case 'new L wait: false when the child that reported readiness started before the restore' ((Get-RestoredReadyChildPid -SEntries $withReady.SEntries -RestoredAt ([DateTimeOffset]::Parse('2026-11-27T15:36:35Z'))) -eq 0)
+    $readyOfEarlier = Get-BaseRun (InsertAfter $baseLines '15:36:32.119Z' $readyOf7620)
+    Assert-Case 'new L wait: false for a ready child of before the restore, true only for the later one' ((Get-RestoredReadyChildPid -SEntries $readyOfEarlier.SEntries -RestoredAt $restoredBetween) -eq 0)
+    $bothReady = Get-BaseRun (InsertAfter (InsertAfter $baseLines '15:36:32.119Z' $readyOf7620) '15:36:34.950Z' $readyOf7108)
+    Assert-Case 'new L wait: the pid of the child after the restore wins over a ready child before it' ((Get-RestoredReadyChildPid -SEntries $bothReady.SEntries -RestoredAt $restoredBetween) -eq 7108)
+    Assert-Case 'new L wait: a ready entry without the start of that child counts for nothing' ((Get-RestoredReadyChildPid -SEntries (Get-BaseRun (InsertAfter $baseLines '15:36:34.950Z' $readyOf7108.Replace('7108', '9999'))).SEntries -RestoredAt $restoredBetween) -eq 0)
+
+    # Ticket 11.23 (E2E attempt 1, N1): Windows handed the same pid out twice within one check, and the log of the check keeps every run. Child 19716 was the child of
+    # the supervisor 7032 (20:15:18, run K, no browser) and again the new child of the supervisor 15632 of step 12 (20:16:26, adopted the browser); child 1944
+    # was the child of 20124 (run W, 20:14:56) and again the child of the supervisor 4480 of step 13 (the handoff to N+1). The lookup returned the first child of that pid,
+    # so steps 12 and 13 judged the entries of the wrong child. Real slices of that log (pid-reuse fixture, 4 runs).
+    $reuseLines = [string[]]@(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\check-supervise.pid-reuse.fixture.jsonl') -Encoding UTF8 | Where-Object { $_.Trim().Length -gt 0 })
+    $reuseRuns = Get-Runs $reuseLines
+    Assert-Case 'pid reuse: the log slice holds four supervisor runs' ($reuseRuns.Count -eq 4 -and @($reuseRuns | ForEach-Object { $_.Pid }) -join ',' -ceq '20124,7032,15632,4480') (@($reuseRuns | ForEach-Object { $_.Pid }) -join ',')
+    $child19716 = Find-ChildOfPid -Runs $reuseRuns -ChildPid 19716
+    Assert-Case 'pid reuse: the child 19716 is the one of the supervisor 15632 (the newest), not of 7032' ($null -ne $child19716 -and @($child19716.Entries | Where-Object { $_.msg -ceq 'pageSessionReady' }).Count -eq 1 -and @($child19716.Entries | Where-Object { $_.msg -ceq 'appAdopted' }).Count -eq 1)
+    Assert-Case 'pid reuse: the child 19716 has no appLaunch of the Netflix tile and has the entries that step 12 waits for' (@($child19716.Entries | Where-Object { $_.msg -ceq 'appLaunch' }).Count -eq 0 -and @($child19716.Entries | Where-Object { $_.msg -ceq 'probeExisting' }).Count -eq 1 -and @($child19716.Entries | Where-Object { $_.msg -ceq 'adoptionProbed' }).Count -eq 1)
+    $firstNetflix = @((Find-ChildOfPid -Runs $reuseRuns -ChildPid 14416).Entries | Where-Object { $_.msg -ceq 'appWindowAttached' -and [string]$_.data.appId -ceq $NetflixAppId })[0]
+    Assert-Case 'pid reuse: step 12 scores the newest child 19716 against the first child 14416 with no problem' ($null -ne $firstNetflix -and @(Get-BrowserAdoptionProblems -First $firstNetflix -Entries $child19716.Entries -AppId $NetflixAppId).Count -eq 0) ((Get-BrowserAdoptionProblems -First $firstNetflix -Entries $child19716.Entries -AppId $NetflixAppId) -join ' | ')
+    $oldChild19716 = @($reuseRuns[1].Children | Where-Object { $_.Pid -eq 19716 })[0]
+    Assert-Case 'pid reuse: the old child 19716 (what the first-match lookup returned) lacks pageSessionReady and appAdopted, so it gave the five problems of N1' ($null -ne $oldChild19716 -and @($oldChild19716.Entries | Where-Object { $_.msg -ceq 'pageSessionReady' -or $_.msg -ceq 'appAdopted' }).Count -eq 0 -and @(Get-BrowserAdoptionProblems -First $firstNetflix -Entries $oldChild19716.Entries -AppId $NetflixAppId).Count -gt 0)
+    $child1944 = Find-ChildOfPid -Runs $reuseRuns -ChildPid 1944
+    Assert-Case 'pid reuse: the child 1944 is the one of the supervisor 4480 (N+1, snapshotPublished and readySignaled), not of 20124 (no snapshotPublished)' ($null -ne $child1944 -and @($child1944.Entries | Where-Object { $_.msg -ceq 'snapshotPublished' }).Count -ge 1 -and @($child1944.Entries | Where-Object { $_.msg -ceq 'readySignaled' }).Count -eq 1)
+    Assert-Case 'pid reuse: the old child 1944 (first match) has no snapshotPublished' (@(@($reuseRuns[0].Children | Where-Object { $_.Pid -eq 1944 })[0].Entries | Where-Object { $_.msg -ceq 'snapshotPublished' }).Count -eq 0)
+    Assert-Case 'pid reuse: a pid that is the child of no run gives nothing' ($null -eq (Find-ChildOfPid -Runs $reuseRuns -ChildPid 4242))
+    Assert-Case 'pid reuse: a pid used by one run only is found' ((Find-ChildOfPid -Runs $reuseRuns -ChildPid 14416).Pid -eq 14416 -and (Find-RunOfPid -Runs $reuseRuns -SupervisorPid 15632).Pid -eq 15632)
+    $twinLines = [string[]]@($reuseLines + '{"ts":"2026-11-27T20:21:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-check.20261127201346","pid":15632,"args":["--supervise"]}}')
+    $twinRuns = Get-Runs $twinLines
+    Assert-Case 'pid reuse: a supervisor pid used twice gives the newest run (no children yet)' ((Find-RunOfPid -Runs $twinRuns -SupervisorPid 15632).Children.Count -eq 0 -and (ConvertTo-UtcOffset (Find-RunOfPid -Runs $twinRuns -SupervisorPid 15632).Start.ts) -eq [DateTimeOffset]::Parse('2026-11-27T20:21:00Z'))
+
+    # Ticket 11.23 (DW-351): the warn of the update check with the GitHub rate limit.
+    function Get-UpdateEntry { param([string]$Level = 'warn', [string]$Msg = 'updateCheckFailed', [string]$Data) return ('{"ts":"2026-11-25T12:00:23.050Z","level":"' + $Level + '","src":"update","msg":"' + $Msg + '","data":' + $Data + '}') }
+    $update403 = Get-UpdateEntry -Data '{"reason":"httpStatus","status":403}'
+    Assert-Case 'update check: HTTP 403 is let through' (Test-UpdateCheckRateLimitEntry -Entry (ConvertTo-Entries @($update403))[0])
+    Assert-Case 'update check: HTTP 429 is let through' (Test-UpdateCheckRateLimitEntry -Entry (ConvertTo-Entries @((Get-UpdateEntry -Data '{"reason":"httpStatus","status":429}')))[0])
+    Assert-Case 'update check: HTTP 500 is not let through' (-not (Test-UpdateCheckRateLimitEntry -Entry (ConvertTo-Entries @((Get-UpdateEntry -Data '{"reason":"httpStatus","status":500}')))[0]))
+    Assert-Case 'update check: a network failure is not let through' (-not (Test-UpdateCheckRateLimitEntry -Entry (ConvertTo-Entries @((Get-UpdateEntry -Data '{"reason":"network"}')))[0]))
+    Assert-Case 'update check: reason httpStatus without a status is not let through' (-not (Test-UpdateCheckRateLimitEntry -Entry (ConvertTo-Entries @((Get-UpdateEntry -Data '{"reason":"httpStatus"}')))[0]))
+    Assert-Case 'update check: the status 403 on another reason is not let through' (-not (Test-UpdateCheckRateLimitEntry -Entry (ConvertTo-Entries @((Get-UpdateEntry -Data '{"reason":"network","status":403}')))[0]))
+    Assert-Case 'update check: an info entry is not let through' (-not (Test-UpdateCheckRateLimitEntry -Entry (ConvertTo-Entries @((Get-UpdateEntry -Level 'info' -Data '{"reason":"httpStatus","status":403}')))[0]))
+    Assert-Case 'update check: another message with the same data is not let through' (-not (Test-UpdateCheckRateLimitEntry -Entry (ConvertTo-Entries @((Get-UpdateEntry -Msg 'updateCheckOther' -Data '{"reason":"httpStatus","status":403}')))[0]))
+    $withRateLimit = (Get-Runs (InsertAfter $lines '12:00:23.000Z' $update403))[0]
+    Assert-Case 'update check: Get-LevelProblems passes a run with the 403 and the counts say so' (@(Get-LevelProblems -Run $withRateLimit -Allowed @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')).Count -eq 0 -and (Get-LevelCounts -Run $withRateLimit).Excepted -eq 1 -and (Get-LevelCounts -Run $withRateLimit).Checked -gt 1) ((Get-LevelProblems -Run $withRateLimit -Allowed @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')) -join ' | ')
+    Assert-One 'update check: Get-LevelProblems refuses the same entry with HTTP 500' @(Get-LevelProblems -Run (Get-Runs (InsertAfter $lines '12:00:23.000Z' (Get-UpdateEntry -Data '{"reason":"httpStatus","status":500}')))[0] -Allowed @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')) 'updateCheckFailed'
+    $ts403 = Get-UpdateEntry -Data '{"reason":"httpStatus","status":403}'
+    $inWindow403 = $ts403.Replace('2026-11-25T12:00:23.050Z', '2026-11-25T12:30:21.000Z')
+    Assert-Case 'update check: run A does not count the 403 as a second warn in the window of the death' ((Score-A (InsertAfter $lines '12:30:20.050Z' $inWindow403)).Count -eq 0) ((Score-A (InsertAfter $lines '12:30:20.050Z' $inWindow403)) -join ' | ')
+    Assert-Has 'update check: run A still counts a 500 in that window' (Score-A (InsertAfter $lines '12:30:20.050Z' $inWindow403.Replace('403', '500'))) 'expected exactly 1'
+    Assert-Case 'update check: the fixture itself has no entry let through' ((Get-LevelCounts -Run $runs[0]).Excepted -eq 0 -and (Get-LevelCounts -Run $runs[0]).Checked -gt 0)
+
+    # Ticket 11.23 (P2): a step that checked no object is couldNotRun, never pass.
+    Assert-Case 'step status: nothing checked and no problem is couldNotRun' ((Get-CheckedStepStatus -Checked 0 -Problems 0) -ceq 'couldNotRun')
+    Assert-Case 'step status: a problem is fail, also when nothing was checked' ((Get-CheckedStepStatus -Checked 0 -Problems 1) -ceq 'fail' -and (Get-CheckedStepStatus -Checked 3 -Problems 2) -ceq 'fail')
+    Assert-Case 'step status: something checked and no problem is pass' ((Get-CheckedStepStatus -Checked 3 -Problems 0) -ceq 'pass')
+
+    # Ticket 11.23 (P3): the manifest of the profiles of the user (name, length, write time of every file), in a folder of its own.
+    $manifestRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('ms-selftest-manifest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        [void](New-Item -ItemType Directory -Path (Join-Path $manifestRoot 'netflix\Default') -Force)
+        [System.IO.File]::WriteAllText((Join-Path $manifestRoot 'netflix\Default\Cookies'), 'abcdef')
+        [System.IO.File]::WriteAllText((Join-Path $manifestRoot 'netflix\Local State'), '{}')
+        $manifestA = Get-FolderManifest -Folder $manifestRoot
+        $manifestSame = Get-FolderManifest -Folder $manifestRoot
+        Assert-Case 'manifest: two readings of the same folder are the same' ($manifestA.Present -and $manifestA.Files -eq 2 -and $manifestA.Hash -ceq $manifestSame.Hash -and @(Get-ManifestProblems -Before $manifestA -After $manifestSame -Name 'profiles').Count -eq 0)
+        [System.IO.File]::WriteAllText((Join-Path $manifestRoot 'netflix\Default\Cookies'), 'abcdefgh')
+        Assert-One 'manifest: a changed length is a problem' @(Get-ManifestProblems -Before $manifestA -After (Get-FolderManifest -Folder $manifestRoot) -Name 'profiles') 'manifest of profiles changed'
+        [System.IO.File]::WriteAllText((Join-Path $manifestRoot 'netflix\Default\Cookies'), 'abcdef')
+        (Get-Item -LiteralPath (Join-Path $manifestRoot 'netflix\Default\Cookies')).LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(-5)
+        Assert-One 'manifest: a changed write time is a problem' @(Get-ManifestProblems -Before $manifestA -After (Get-FolderManifest -Folder $manifestRoot) -Name 'profiles') 'manifest of profiles changed'
+        [System.IO.File]::WriteAllText((Join-Path $manifestRoot 'netflix\Default\New'), 'x')
+        $manifestNew = Get-FolderManifest -Folder $manifestRoot
+        Assert-Case 'manifest: a new file is a problem and the count says so' ($manifestNew.Files -eq 3 -and @(Get-ManifestProblems -Before $manifestA -After $manifestNew -Name 'profiles').Count -eq 1)
+        $manifestMissing = Get-FolderManifest -Folder (Join-Path $manifestRoot 'no-such-folder')
+        Assert-Case 'manifest: no folder is absent, not a failure' (-not $manifestMissing.Present -and $manifestMissing.Hash -ceq 'absent' -and @(Get-ManifestProblems -Before $manifestMissing -After (Get-FolderManifest -Folder (Join-Path $manifestRoot 'no-such-folder')) -Name 'profiles').Count -eq 0)
+        Assert-One 'manifest: a folder that was there and is gone is a problem' @(Get-ManifestProblems -Before $manifestA -After $manifestMissing -Name 'profiles') 'is gone'
+        Assert-One 'manifest: a folder that appeared is a problem' @(Get-ManifestProblems -Before $manifestMissing -After $manifestA -Name 'profiles') 'exists after it'
+    }
+    finally { if (Test-Path -LiteralPath $manifestRoot) { Remove-Item -LiteralPath $manifestRoot -Recurse -Force -ErrorAction SilentlyContinue } }
+
     # Readiness (ticket 11.11, AD-17): the first snapshot of the home screen that reached the page sets the event of the supervisor; a ready child resets the backoff.
     Assert-Has 'readiness: a ready child that never signaled' (Score-K (Drop $lines '12:00:23.010Z')) 'readySignaled entries'
     Assert-Has 'readiness: readySignaled before the first snapshotPublished' (Score-K (InsertAfter (Drop $lines '12:00:23.010Z') '12:00:21.900Z' (@($lines | Where-Object { $_.Contains('12:00:23.010Z') })[0]))) 'before the first snapshotPublished'
@@ -1529,7 +1731,7 @@ Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $ste
 function Get-RunOf {
     # The run of one supervisor pid, from the log of the check.
     param([int]$SupervisorPid)
-    return @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir) | Where-Object { $_.Pid -eq $SupervisorPid }) | Select-Object -First 1
+    return Find-RunOfPid -Runs @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir)) -SupervisorPid $SupervisorPid
 }
 
 function Get-LogSizes {
@@ -1548,10 +1750,9 @@ function Get-SEntries {
 function Get-ChildEntries {
     # All entries of the child when $Msg is empty.
     param([int]$ChildPid, [string]$Msg = '')
-    foreach ($run in @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir))) {
-        foreach ($child in @($run.Children)) { if ($child.Pid -eq $ChildPid) { return @($child.Entries | Where-Object { $Msg.Length -eq 0 -or $_.msg -ceq $Msg }) } }
-    }
-    return @()
+    $child = Find-ChildOfPid -Runs @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir)) -ChildPid $ChildPid
+    if ($null -eq $child) { return @() }
+    return @($child.Entries | Where-Object { $Msg.Length -eq 0 -or $_.msg -ceq $Msg })
 }
 
 function Wait-TaskDone {
@@ -1675,6 +1876,9 @@ $board = Get-CimInstance Win32_BaseBoard
 $system = Get-CimInstance Win32_ComputerSystem
 $configDir = Join-Path $userDataRoot 'config'
 $configHashBefore = Get-FolderHash -Folder $configDir
+# Ticket 11.23 (P3): the profiles of the user are compared by a manifest (name, length, write time), not by bytes: the folder is gigabytes.
+$profilesDir = Join-Path $userDataRoot 'profiles'
+$profilesManifestBefore = Get-FolderManifest -Folder $profilesDir
 $userFoldersAbsent = @($DataFolders | Where-Object { -not (Test-Path -LiteralPath (Join-Path $userDataRoot $_)) })
 $installRootExisted = Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation')
 $netflixReasons = @()
@@ -1683,7 +1887,7 @@ $interceptorF = $null
 # What the check must leave as it found it (AD-13): no certificate and no Edge policy changes, read again in the cleanup.
 $trustBefore = Get-TrustSnapshot
 if ($Netflix) { $netflixReasons = @(Get-NotApplicableReasons) }
-Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; programsFolderExisted = $installRootExisted; userFoldersAbsent = $userFoldersAbsent; netflixRequested = [bool]$Netflix; netflixNotApplicable = $netflixReasons })
+Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; profilesManifest = $profilesManifestBefore.Hash; profilesFiles = $profilesManifestBefore.Files; programsFolderExisted = $installRootExisted; userFoldersAbsent = $userFoldersAbsent; netflixRequested = [bool]$Netflix; netflixNotApplicable = $netflixReasons })
 Note ("machine {0} / {1} / {2}; version {3}; task {4}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $version, $taskName)
 $notBefore = [DateTimeOffset]::UtcNow.AddSeconds(-1)
 $mutex = $null
@@ -1702,6 +1906,8 @@ $stepH2Reason = ''
 # Run F is run K's restart with a browser tile: the same warnings (the supervisor's own exit of the killed child).
 $allowedF = $allowedK
 $runsToScore = @{}
+# Ticket 11.23 (P2): the steps that checked nothing; with no problem they make the verdict `could not run`, never PASS.
+$couldNotRunSteps = New-Object System.Collections.Generic.List[string]
 
 try {
     [void](New-Item -ItemType Directory -Path $tmp -Force)
@@ -1821,6 +2027,7 @@ try {
     $found = New-Found
     $webView2 = Join-Path $dataRoot 'webview2'
     $dialogOwners = New-Object System.Collections.Generic.List[int]
+    $detailW = 'no child scored'
     try {
         if (Test-Path -LiteralPath $webView2) { Remove-Item -LiteralPath $webView2 -Recurse -Force }
         [System.IO.File]::WriteAllBytes($webView2, [byte[]]@())
@@ -1832,19 +2039,22 @@ try {
         $sPidW = 0
         if (-not (Wait-For -Seconds 60 -What 'the start entry of the supervisor (run W)' -Condition { $script:sPidW = Get-SupervisorPidSince -Since $markW; $script:sPidW -gt 0 })) { $found.Add('no start entry of a supervisor within 60 s') }
         else {
-            $removed = $false
+            $removedAtW = $null
+            $readyChildW = 0
             $sampleDialogs = {
                 foreach ($owner in (Get-DialogOwnerPids)) { $dialogOwners.Add($owner) }
-                if (-not $removed -and @(Get-SEntries -SupervisorPid $sPidW -Msg 'supervisorChildExited').Count -ge 2) {
+                if ($null -eq $removedAtW -and @(Get-SEntries -SupervisorPid $sPidW -Msg 'supervisorChildExited').Count -ge 2) {
                     # Inside the 2 s backoff after the second failure: the next child can create the folder.
                     Remove-Item -LiteralPath $webView2 -Force
-                    $script:removed = $true
+                    $script:removedAtW = [DateTimeOffset]::UtcNow
                     Note 'removed the webview2 file after the second supervisorChildExited'
                 }
-                return (@(Get-ChildEntries -ChildPid ([int]@(Get-SEntries -SupervisorPid $sPidW -Msg 'superviseChildStarted')[-1].data.pid) -Msg 'snapshotPublished').Count -ge 1)
+                # Ticket 11.23 (DW-323): the wait is for the state of the supervisor (a child that started after the restore reported readiness), not for a snapshotPublished.
+                $script:readyChildW = Get-RestoredReadyChildPid -SEntries @(Get-SEntries -SupervisorPid $sPidW) -RestoredAt $removedAtW
+                return ($readyChildW -gt 0)
             }
             if (-not (Wait-For -Seconds 120 -What 'the first working child of run W' -Condition $sampleDialogs)) { $found.Add('no child showed the home screen within 120 s of the start') }
-            Close-ShellWindow -ChildPid ([int]@(Get-SEntries -SupervisorPid $sPidW -Msg 'superviseChildStarted')[-1].data.pid)
+            Close-ShellWindow -ChildPid $(if ($readyChildW -gt 0) { $readyChildW } else { [int]@(Get-SEntries -SupervisorPid $sPidW -Msg 'superviseChildStarted')[-1].data.pid })
             if (-not (Wait-SupervisorEnded -SupervisorPid $sPidW -Seconds 60)) { $found.Add('the supervisor did not end within 60 s of the child closing') }
             $result = Wait-TaskDone -Since $markW -Seconds 30
             if ($null -eq $result -or $result -ne 0) { $found.Add("LastTaskResult $result, expected 0") }
@@ -1853,12 +2063,14 @@ try {
             else {
                 $runsToScore['W'] = $runW
                 foreach ($problem in (Get-ShellFailureRunProblems -Run $runW -Version $version -NotBefore $notBefore -MaxDelayMs $MaxDelayMs)) { $found.Add($problem) }
+                $detailW = "scored $(@($runW.Children).Count) children: $([Math]::Max(0, @($runW.Children).Count - 1)) failed without snapshotPublished, ready child after the restore: pid $readyChildW"
+                Note "run W: $detailW"
                 foreach ($problem in (Get-DialogProblems -DialogOwners @($dialogOwners.ToArray()) -ChildPids @($runW.Children | ForEach-Object { $_.Pid }))) { $found.Add($problem) }
             }
         }
     }
     if (Test-Path -LiteralPath $webView2 -PathType Leaf) { Remove-Item -LiteralPath $webView2 -Force -ErrorAction SilentlyContinue }
-    Complete-Step -Failures $failures -Name '4 run W (shell start fails, no dialog)' -Found $found
+    Complete-Step -Failures $failures -Name '4 run W (shell start fails, no dialog)' -Found $found -Detail $detailW
     [void](Stop-AllOfCheck)
 
     # --- 5. Run U: the instance mutex is not available ---
@@ -2043,6 +2255,7 @@ try {
     $shellIndex = Join-Path $versionDir 'shell\index.html'
     $shellOff = $shellIndex + '.check-off'
     $dialogOwnersL = New-Object System.Collections.Generic.List[int]
+    $detailL = 'no child scored'
     try {
         if (-not (Test-Path -LiteralPath $shellIndex -PathType Leaf)) { throw "no $shellIndex (the shell files of the package)" }
         Move-Item -LiteralPath $shellIndex -Destination $shellOff -Force
@@ -2054,19 +2267,23 @@ try {
         $sPidL = 0
         if (-not (Wait-For -Seconds 60 -What 'the start entry of the supervisor (run L)' -Condition { $script:sPidL = Get-SupervisorPidSince -Since $markL; $script:sPidL -gt 0 })) { $found.Add('no start entry of a supervisor within 60 s') }
         else {
-            $restoredL = $false
+            $restoredAtL = $null
+            $readyChildL = 0
             $sampleDialogsL = {
                 foreach ($owner in (Get-DialogOwnerPids)) { $dialogOwnersL.Add($owner) }
-                if (-not $restoredL -and @(Get-SEntries -SupervisorPid $sPidL -Msg 'supervisorChildExited').Count -ge 2) {
+                if ($null -eq $restoredAtL -and @(Get-SEntries -SupervisorPid $sPidL -Msg 'supervisorChildExited').Count -ge 2) {
                     # Inside the 2 s backoff after the second failure: the next child finds the document.
                     Move-Item -LiteralPath $shellOff -Destination $shellIndex -Force
-                    $script:restoredL = $true
+                    $script:restoredAtL = [DateTimeOffset]::UtcNow
                     Note 'restored index.html after the second supervisorChildExited'
                 }
-                return (@(Get-ChildEntries -ChildPid ([int]@(Get-SEntries -SupervisorPid $sPidL -Msg 'superviseChildStarted')[-1].data.pid) -Msg 'snapshotPublished').Count -ge 1)
+                # Ticket 11.23 (DW-323): a failing child logged snapshotPublished before its navigationFailed (the product sent a snapshot to a page that was not loaded), so that entry
+                # ended the wait at once and the file was never restored. The wait is for the state of the supervisor: a child that started after the restore reported readiness.
+                $script:readyChildL = Get-RestoredReadyChildPid -SEntries @(Get-SEntries -SupervisorPid $sPidL) -RestoredAt $restoredAtL
+                return ($readyChildL -gt 0)
             }
             if (-not (Wait-For -Seconds 120 -What 'the first working child of run L' -Condition $sampleDialogsL)) { $found.Add('no child showed the home screen within 120 s of the start') }
-            Close-ShellWindow -ChildPid ([int]@(Get-SEntries -SupervisorPid $sPidL -Msg 'superviseChildStarted')[-1].data.pid)
+            Close-ShellWindow -ChildPid $(if ($readyChildL -gt 0) { $readyChildL } else { [int]@(Get-SEntries -SupervisorPid $sPidL -Msg 'superviseChildStarted')[-1].data.pid })
             if (-not (Wait-SupervisorEnded -SupervisorPid $sPidL -Seconds 60)) { $found.Add('the supervisor did not end within 60 s of the child closing') }
             $result = Wait-TaskDone -Since $markL -Seconds 30
             if ($null -eq $result -or $result -ne 0) { $found.Add("LastTaskResult $result, expected 0") }
@@ -2075,12 +2292,14 @@ try {
             else {
                 $runsToScore['L'] = $runL
                 foreach ($problem in (Get-ShellFailureRunProblems -Run $runL -Version $version -NotBefore $notBefore -MaxDelayMs $MaxDelayMs -DocumentMissing)) { $found.Add($problem) }
+                $detailL = "scored $(@($runL.Children).Count) children: $([Math]::Max(0, @($runL.Children).Count - 1)) failed without snapshotPublished, ready child after the restore: pid $readyChildL"
+                Note "run L: $detailL"
                 foreach ($problem in (Get-DialogProblems -DialogOwners @($dialogOwnersL.ToArray()) -ChildPids @($runL.Children | ForEach-Object { $_.Pid }))) { $found.Add($problem) }
             }
         }
     }
     if (Test-Path -LiteralPath $shellOff -PathType Leaf) { try { Move-Item -LiteralPath $shellOff -Destination $shellIndex -Force } catch { $found.Add("could not restore index.html: $($_.Exception.Message)") } }
-    Complete-Step -Failures $failures -Name '9 run L (shell document missing, no dialog)' -Found $found
+    Complete-Step -Failures $failures -Name '9 run L (shell document missing, no dialog)' -Found $found -Detail $detailL
     [void](Stop-AllOfCheck)
 
     # --- 10. Run F: the adoption window with a slow start page (ticket 11.5, AD-14 "Okno adopcji", AD-13 "Wlasne CDP kontroli") ---
@@ -2164,16 +2383,35 @@ try {
 
     # --- 11. Warnings of the runs ---
     $found = New-Found
+    # Ticket 11.23 (P2): the step counts what it checked: the runs it scored, the warn/error entries it compared with the lists and the updateCheckFailed entries
+    # (GitHub 403 or 429) it let through. A step that scored no run checked nothing, so it is `couldNotRun`, never `pass`.
+    $levelRuns = 0
+    $levelChecked = 0
+    $levelExcepted = 0
     foreach ($entry in @(@('K', $allowedK), @('W', $allowedW), @('U', $allowedU), @('R', $allowedR), @('L', $allowedL), @('F', $allowedF))) {
         if (-not $runsToScore.ContainsKey($entry[0])) { continue }
         foreach ($problem in (Get-LevelProblems -Run $runsToScore[$entry[0]] -Allowed $entry[1])) { $found.Add("run $($entry[0]): $problem") }
+        $counts = Get-LevelCounts -Run $runsToScore[$entry[0]]
+        $levelRuns++
+        $levelChecked += $counts.Checked
+        $levelExcepted += $counts.Excepted
     }
     # Run A also lets the warn that entering Failed leaves (data.to is failed, found by the field) and needs exactly two of them.
     if ($runsToScore.ContainsKey('A')) {
         foreach ($problem in (Get-LevelProblems -Run $runsToScore['A'] -Allowed $allowedA -AllowFailedState)) { $found.Add("run A: $problem") }
         foreach ($problem in (Get-FailedStateCountProblems -Run $runsToScore['A'] -Expected 2)) { $found.Add("run A: $problem") }
+        $counts = Get-LevelCounts -Run $runsToScore['A']
+        $levelRuns++
+        $levelChecked += $counts.Checked
+        $levelExcepted += $counts.Excepted
     }
-    Complete-Step -Failures $failures -Name '11 warnings' -Found $found
+    $detail11 = "scored $levelRuns runs, checked $levelChecked warn/error entries, let through $levelExcepted updateCheckFailed (GitHub HTTP 403 or 429)"
+    Note "11 warnings: $detail11"
+    if ((Get-CheckedStepStatus -Checked $levelRuns -Problems $found.Count) -ceq 'couldNotRun') {
+        $couldNotRunSteps.Add('11 warnings')
+        Complete-Step -Failures $failures -Name '11 warnings' -Found $found -Detail "no run was scored, so no entry was checked ($detail11)" -Status 'couldNotRun'
+    }
+    else { Complete-Step -Failures $failures -Name '11 warnings' -Found $found -Detail $detail11 }
 
     # --- 12. Netflix: the browser of a copied profile is adopted after a restart ---
     $found = New-Found
@@ -2581,6 +2819,13 @@ finally {
     catch { $stepFound.Add("the certificate stores and Edge policies could not be compared: $($_.Exception.Message)") }
     # The pids the data root of the check saw and its log, before that folder is removed.
     $checkPids = @(Get-StartPids -LogsDir $checkLogsDir)
+    # Ticket 11.23 (DW-351): how many update checks of the children of this check GitHub refused with 403 or 429 (all runs, also H and X), counted once from the log of the check.
+    try {
+        $letThrough = 0
+        foreach ($loggedRun in @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir))) { $letThrough += (Get-LevelCounts -Run $loggedRun).Excepted }
+        if ($letThrough -gt 0) { $remarks.Add("$letThrough updateCheckFailed entries (GitHub HTTP 403 or 429, the rate limit) were let through in all runs; the check does not test the updater (check-update.ps1 does)") }
+    }
+    catch { Note "the updateCheckFailed entries could not be counted: $($_.Exception.Message)" }
     try { if (Test-Path -LiteralPath $checkLogsDir) { Copy-Item -LiteralPath $checkLogsDir -Destination (Join-Path $evidenceDir 'check-data-logs') -Recurse -Force } } catch { Note "the log of the check could not be copied: $($_.Exception.Message)" }
     for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
         try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
@@ -2598,6 +2843,13 @@ finally {
         if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder changed during the run') }
     }
     catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
+    try {
+        $profilesManifestAfter = Get-FolderManifest -Folder $profilesDir
+        foreach ($problem in (Get-ManifestProblems -Before $profilesManifestBefore -After $profilesManifestAfter -Name 'profiles\ of the user')) { $stepFound.Add($problem) }
+        Note ("profiles\ manifest: {0} files before ({1}), {2} files after ({3})" -f $profilesManifestBefore.Files, $profilesManifestBefore.Hash, $profilesManifestAfter.Files, $profilesManifestAfter.Hash)
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '16 profiles manifest'; before = $profilesManifestBefore.Hash; after = $profilesManifestAfter.Hash; filesBefore = $profilesManifestBefore.Files; filesAfter = $profilesManifestAfter.Files })
+    }
+    catch { $stepFound.Add("the profiles folder could not be listed after the run: $($_.Exception.Message)") }
     if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
     Complete-Step -Failures $failures -Name '16 cleanup' -Found $stepFound
 }
@@ -2609,6 +2861,11 @@ if ($failures.Count -gt 0) {
     Write-Host ('VERDICT FAIL ({0} problems)' -f $failures.Count) -ForegroundColor Red
     $failures | ForEach-Object { Write-Host ('  - ' + $_) }
     exit 1
+}
+# Ticket 11.23 (P2): a step that checked nothing is not a pass. The verdict names it and ends as the preflight does (exit 2).
+if ($couldNotRunSteps.Count -gt 0) {
+    Write-Host ('VERDICT could not run: the step(s) {0} checked nothing (no run was scored)' -f ($couldNotRunSteps -join ', ')) -ForegroundColor Yellow
+    exit 2
 }
 Write-Host 'VERDICT PASS: after each kill the supervisor restarts the child (after 1 s when it had reported readiness; a child that fails before readiness, runs W and L, waits twice as long each time), the child shows the home screen and adopts the running app (same window, same process); a shell that cannot start never shows a dialog under the supervisor; exit 3 and an invalid install.json are not restarted; a renderer that dies is reloaded (the second death within 60 s, and a dead WebView2 browser process, end the child with 11 and the supervisor restarts it, the home screen comes back); the death of an app process in Foreground and in Background is one warn appStateChanged to failed with an info processExited and no restart; a missing shell document ends each child with 5 and no dialog; a version N+1 applied over N with `--apply-version` is taken over by a new supervisor (the task re-pointed, `--rollback-to` N, the running app adopted, a bad target refused with 16); the readiness of a child, not its life time, resets the backoff; nothing reached the log, the folders or the config of the user.' -ForegroundColor Green
 exit 0

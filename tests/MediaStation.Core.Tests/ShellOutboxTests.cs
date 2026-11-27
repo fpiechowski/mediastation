@@ -147,4 +147,56 @@ public class ShellOutboxTests
 
         Assert.Equal(3, outbox.Latest.Rev);
     }
+
+    [Fact]
+    public void A_snapshot_published_before_ready_is_not_delivered_and_stays_in_the_slot()
+    {
+        var outbox = new ShellOutbox(Snap(0), () => 0);
+
+        Assert.True(outbox.PublishSnapshot(Snap(1)));
+
+        Assert.Empty(outbox.Drain());
+        Assert.Empty(outbox.Drain());
+        Assert.Equal(1, outbox.Latest.Rev);
+    }
+
+    [Fact]
+    public void Ready_takes_the_held_snapshot_off_the_slot_and_returns_the_latest_one_once()
+    {
+        var outbox = new ShellOutbox(Snap(0), () => 0);
+        outbox.PublishSnapshot(Snap(1));
+        outbox.Drain();
+        outbox.PublishSnapshot(Snap(2));
+
+        var answer = outbox.MarkReady();
+
+        Assert.Equal(2, answer.Rev);
+        Assert.Empty(outbox.Drain());
+    }
+
+    [Fact]
+    public void A_publication_after_a_held_snapshot_and_ready_asks_for_a_flush_and_is_delivered()
+    {
+        var outbox = new ShellOutbox(Snap(0), () => 0);
+        Assert.True(outbox.PublishSnapshot(Snap(1)));
+        outbox.Drain();
+        outbox.MarkReady();
+
+        Assert.True(outbox.PublishSnapshot(Snap(3)));
+
+        var delivery = Assert.Single(outbox.Drain());
+        Assert.Equal(3, Assert.IsType<ShellDelivery.SnapshotDelivery>(delivery).Snapshot.Rev);
+    }
+
+    [Fact]
+    public void A_snapshot_published_after_a_navigation_waits_for_the_next_ready()
+    {
+        var outbox = Ready(() => 0);
+        outbox.MarkNavigated();
+        outbox.PublishSnapshot(Snap(4));
+
+        Assert.Empty(outbox.Drain());
+        Assert.Equal(4, outbox.MarkReady().Rev);
+        Assert.Empty(outbox.Drain());
+    }
 }

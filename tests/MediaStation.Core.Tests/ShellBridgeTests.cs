@@ -341,4 +341,81 @@ public class ShellBridgeTests
         Assert.Equal(2, rig.Entries("bridgeMessageRejected").Length);
         Assert.IsType<LaunchApp>(Assert.Single(rig.Intents));
     }
+
+    // Ticket 11.23 (DW-323): snapshotPublished means "a snapshot reached a page that said ready".
+
+    [Fact]
+    public void A_snapshot_published_after_attach_and_before_ready_is_not_sent_and_not_logged()
+    {
+        var rig = new Rig();
+
+        rig.Bridge.Publish(Snap(1));
+
+        Assert.Empty(rig.View.Sent);
+        Assert.Empty(rig.Entries("snapshotPublished"));
+        Assert.Empty(rig.Entries("shellSendFailed"));
+        Assert.Equal(0, rig.HomeScreenCalls);
+    }
+
+    [Fact]
+    public void Ready_after_a_held_snapshot_sends_the_latest_once_and_logs_one_published_entry()
+    {
+        var rig = new Rig();
+        rig.Bridge.Publish(Snap(1));
+
+        rig.SendReady();
+
+        Assert.Equal(1, rig.Sent("snapshot"));
+        Assert.Contains("\"rev\":1", rig.View.Sent.Single(), StringComparison.Ordinal);
+        Assert.Equal(1L, Assert.Single(rig.Entries("shellReady")).Data!["rev"]);
+        Assert.Equal(1L, Assert.Single(rig.Entries("snapshotPublished")).Data!["rev"]);
+        Assert.Equal(1, rig.HomeScreenCalls);
+    }
+
+    [Fact]
+    public void A_snapshot_published_after_ready_is_sent_and_logged()
+    {
+        var rig = new Rig();
+        rig.Bridge.Publish(Snap(1));
+        rig.SendReady();
+
+        rig.Bridge.Publish(Snap(2));
+
+        Assert.Equal(2, rig.Sent("snapshot"));
+        Assert.Equal(2L, rig.Entries("snapshotPublished").Last().Data!["rev"]);
+    }
+
+    [Fact]
+    public void A_publication_after_a_held_snapshot_and_ready_still_asks_for_a_flush()
+    {
+        var rig = new Rig();
+        rig.Bridge.Publish(Snap(1));
+        rig.SendReady();
+
+        rig.Bridge.Publish(Snap(3));
+
+        Assert.Equal(3L, rig.Entries("snapshotPublished").Last().Data!["rev"]);
+        Assert.Equal(2, rig.Sent("snapshot"));
+    }
+
+    [Fact]
+    public void A_snapshot_published_after_an_allowed_main_frame_navigation_waits_for_the_next_ready()
+    {
+        var rig = new Rig();
+        rig.SendReady();
+        var publishedBefore = rig.Entries("snapshotPublished").Length;
+        var sentBefore = rig.Sent("snapshot");
+
+        rig.Bridge.OnNavigationStarting(ShellUri, isMainFrame: true);
+        rig.Bridge.Publish(Snap(4));
+
+        Assert.Equal(sentBefore, rig.Sent("snapshot"));
+        Assert.Equal(publishedBefore, rig.Entries("snapshotPublished").Length);
+
+        rig.SendReady();
+
+        Assert.Equal(sentBefore + 1, rig.Sent("snapshot"));
+        Assert.Equal(4L, rig.Entries("snapshotPublished").Last().Data!["rev"]);
+        Assert.Equal(4L, rig.Entries("shellReady").Last().Data!["rev"]);
+    }
 }

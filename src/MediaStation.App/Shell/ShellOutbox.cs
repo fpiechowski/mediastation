@@ -22,6 +22,8 @@ public abstract record ShellDelivery
 /// <see cref="Drain"/> na wątku UI. Oczekujący snapshot idzie przed Actions, więc Action jest oceniana na stanie
 /// z kroku lub nowszym. Action jest odrzucana, gdy UI nie zgłosił <c>ready</c> (od startu albo od ostatniej
 /// nawigacji) lub jest starsza niż <see cref="MaxActionAgeMs"/>; nic nie jest buforowane do późniejszego <c>ready</c>.
+/// A snapshot (DW-323) waits in the slot for <c>ready</c>. It is not delivered and not taken off the slot before that.
+/// The page gets it in the answer to <c>ready</c> (<see cref="MarkReady"/>), so a delivered snapshot means the page said <c>ready</c>.
 /// </summary>
 public sealed class ShellOutbox
 {
@@ -79,12 +81,19 @@ public sealed class ShellOutbox
         }
     }
 
-    /// <summary>UI zgłosiło <c>ready</c>: od teraz Actions są dostarczane.</summary>
-    public void MarkReady()
+    /// <summary>
+    /// UI said <c>ready</c>: from now on snapshots and Actions are delivered. Returns the latest snapshot, the answer to
+    /// <c>ready</c> (DW-323). A snapshot that waited in the slot for the page is taken off the slot here, before
+    /// <see cref="Latest"/> is read, so the page gets it once, with the answer; the wrong order could lose a publication, and no
+    /// <c>TakePending</c> would leave the flush flag set, so no later <c>Publish</c> would ask for a flush.
+    /// </summary>
+    public ShellSnapshot MarkReady()
     {
         lock (_gate)
         {
             _ready = true;
+            _slot.TakePending();
+            return _slot.Latest;
         }
     }
 
@@ -103,18 +112,26 @@ public sealed class ShellOutbox
         // Kolejność jest istotna: Orchestrator publikuje snapshot kroku przed jego Action, więc Actions zabrane
         // jako pierwsze mają snapshot swojego kroku już w slocie (albo już dostarczony). Odwrotna kolejność
         // pozwoliłaby wyprzedzić snapshot przez Action opublikowane między tymi dwoma krokami.
+        // The snapshot is taken only while the page is ready (DW-323): before the first `ready` and after an allowed main-frame
+        // navigation it stays in the slot, and `MarkReady` hands it to the page. The take is inside the lock, so a navigation
+        // cannot slip between the read of `_ready` and the take.
         Action[] actions;
         bool ready;
+        ShellSnapshot? snapshot = null;
         lock (_gate)
         {
             actions = [.. _actions];
             _actions.Clear();
             _actionFlushScheduled = false;
             ready = _ready;
+            if (ready)
+            {
+                snapshot = _slot.TakePending();
+            }
         }
 
         var deliveries = new List<ShellDelivery>();
-        if (_slot.TakePending() is { } snapshot)
+        if (snapshot is not null)
         {
             deliveries.Add(new ShellDelivery.SnapshotDelivery(snapshot));
         }
