@@ -286,3 +286,26 @@ Etap `fp-e2e`, attempt 1, 2026-11-27 04:45-04:57 UTC (05:45-05:57 czasu lokalneg
 - Przyczyna (domysł): ta sama asercja jest w kontroli na baseline `41d4730` (`git show 41d4730:tools/check-native-tracer.ps1`, ta sama linia z `IndexOf($stem...)`), więc nie jest to skutek zmiany hostów. Notatnik z Windows 11 zwraca tytuł `Notatnik` bez nazwy pliku (zakładka niesie nazwę), a `n2-foreground.png` pokazuje okno jeszcze puste w chwili odczytu. Wersja Notatnika na UM760 mogła zmienić tytuł od czasu 10.1. Nie sprawdzono na baseline, bo baseline pisze `config\` użytkownika. Poprawka (np. czytanie tytułu po chwili albo ocena po `rootPid` i `appLaunch`) to zadanie dla etapu dev; E2E niczego nie zmienia.
 
 E2E verdict: fail
+
+### Attempt 2
+
+Etap `fp-e2e`, attempt 2, 2026-11-27 06:17-06:27 (czas lokalny), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; komenda z AGENTS.md). HEAD `2cc366d60a0e023cb738826de3c71bf52557720f` (zmiana względem próby 1: tylko `tools/check-native-tracer.ps1`, asercja okna N2). Publikacja: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` (exit 0). Przed biegami: brak procesów `MediaStation`, Notatnika i stand-inu. Hash `%LOCALAPPDATA%\MediaStation\config` (`Get-FolderHash`) przed biegami i po biegach: `AD105C3C400168A24B3DBA634A2F0F8B352280087C06943C49DA235B7B7C7EF0` (bez zmian). Po biegach brak procesów `MediaStation`, `sdl-app-standin`, Notatnika i zadań `MediaStation-Check*`; drzewo git czyste. Host Moonlight `alder` (port 47989): sonda TCP o 06:17 odpowiada (informacyjnie). Nie uruchamiano `check-moonlight-host.ps1` ani `check-moonlight-return.ps1` (DW-349).
+
+| # | Co dowodzi | Komenda | Wynik | Dowód |
+|---|-----------|---------|-------|-------|
+| 1 | N1-N4 na Notatniku, w tym N2 po poprawce (klasa `Notepad`, `rootPid`, `adopted: false`, `notRunning>starting>foreground`, okno na wierzchu) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-native-tracer.ps1` (bieg 1) | pass | exit 0, `PASS`; `N2: root 15980, window ... "mediastation-native-tracer-9854568e9c3b.txt — Notatnik", owner pid 5008, class Notepad, adopted False, ... window foreground True`; dowody `%LOCALAPPDATA%\MediaStation\logs\native-tracer-evidence-20261127-051817`; wyjście `%TEMP%\e2e-11.20-a2-tracer1.txt` |
+| 2 | to samo, powtórzenie | j.w. (bieg 2) | pass | exit 0, `PASS`; N2: tytuł z nazwą pliku, klasa `Notepad`, `adopted False`; dowody `native-tracer-evidence-20261127-051910`; `%TEMP%\e2e-11.20-a2-tracer2.txt` |
+| 3 | R1-R3 (adopcja stand-inu po restarcie MediaStation) | j.w. | pass | R1: `adopted False, appLaunch x1`, M2 zakończony, stand-in żyje; R2: 0 `appWindowAttached` przy ukrytym oknie, gałąź `start`, `notRunning>starting, starting>foreground`; R3: gałąź `probe` w obu biegach (`notRunning>background, background>foreground`); stand-in zamknięty, 0 procesów pod `<tmp>\standin`. Gałąź `start` pokrywa R2 |
+| 4 | Izolacja: hash `config\` użytkownika bez zmian, log użytkownika bez startu procesu biegu | j.w. + `Get-FolderHash` | pass | hash jak wyżej |
+| 5 | `check-supervise.ps1` (bez `-Netflix`): regresja kodu sesji `native` pod supervisorem | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1` (jeden bieg) | could-not-run | exit 1, `VERDICT FAIL (4 problems)`; kroki 3 K, 8 A, 9 L, 10 F pass; kroki 13 (run H) i 15 (run X) fail tylko na `warn entry 'updateCheckFailed' is not on the list of the run`; dowody `supervise-evidence-20261127052003` |
+| 6 | Plex HTPC (RM1, best-effort) | brak | not-applicable | Plex HTPC nie jest zainstalowany na UM760 (jak w próbie 1); do zbiorczego odbioru |
+| 7 | `MoonlightHost` na żywo | brak | not-applicable | DW-349; dowodem testy dev; prawdziwy klient z hostem `alder` w zbiorczym odbiorze |
+
+### Wiersz 5: could-not-run, `check-supervise.ps1` kroki 13 i 15
+
+- Uruchomiono: `tools/check-supervise.ps1` raz. Krok 9 (run L, znany niestabilny DW-323) przeszedł, więc powtórzenie z briefu nie dotyczy.
+- Oczekiwano: `VERDICT PASS`, exit 0.
+- Zaobserwowano: w dowodach wpis `{"level":"warn","src":"update","msg":"updateCheckFailed","data":{"reason":"httpStatus","status":403}}` (05:22:38Z). Kroki 13 (`new supervisor`) i 15 (S1, S2, S3) padły tylko z tego powodu: `warn entry 'updateCheckFailed' is not on the list of the run`. Kroki dla kodu sesji `native` (3 K, 8 A, 10 F) przeszły; krok 13 (run H) padł tylko na liście ostrzeżeń, nie na asercjach adopcji.
+- Przyczyna (domysł): odpowiedź HTTP 403 usługi, z której pobiera aktualizacje (najpewniej limit zapytań GitHub), czyli czynnik poza zmianą; gałąź nie zmienia kodu aktualizacji. W próbie 1 ten wpis się nie pojawił. Nie powtarzano biegu: brief dopuszcza powtórzenie tylko dla kroku 9. Ticket lead decyduje, czy powtórzyć (np. po zniknięciu limitu).
+
+E2E verdict: could-not-run
