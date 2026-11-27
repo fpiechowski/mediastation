@@ -244,6 +244,27 @@ Do zbiorczego odbioru na UM760: nic nowego.
 
 E2E verdict: pass
 
+### Attempt 2
+
+Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), sprawdzone poleceniem z AGENTS.md 2026-11-27. HEAD: `ed2a7fa05b72d966acbf127778d06297cf3247e2` (po przeglądzie niezależnym). Data: 2026-11-27, 03:33–04:00. Etap E2E (fp-e2e), próba 2, na końcowym HEAD.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| Testy Notatnika bez zakłóceń, 3 razy, przy Nimbalyście na pulpicie | `dotnet test tests/MediaStation.App.Tests --no-build --filter "FullyQualifiedName~ForegroundTextSinkNotepadTests"` | pass | 3 przebiegi exit 0; każdy 35 zaliczonych, 1 pominięty (`Dw301_burst_measurement_opt_in`, opt-in DW-301), 0 porażek, 0 pominięć z powodu foreground |
+| Testy Notatnika z `MEDIASTATION_NOTEPAD_DISTURB=1`, 3 razy | to samo ze zmienną (usunięta po serii, `$env:MEDIASTATION_NOTEPAD_DISTURB` puste) | pass | 3 przebiegi exit 0; każdy 35 zaliczonych, 1 pominięty (opt-in DW-301), 0 porażek; testy 56, 117, 144, 440 zaliczone (w tym trybie same wymagają zakłócenia: `textInsertDropped foregroundMismatch` albo odebranie foreground Notatnikowi) |
+| Okna Notatnika osoby i pliki testu | `Get-Process notepad*`; liczba `mediastation-notepad-*.txt` w `%TEMP%\MediaStation.App.Tests` | pass | 0 procesów `notepad` przed i po; 3 pliki przed i po (te same z 2026-11-24, nowych brak) |
+| Runner self-testów, host 5.1 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-all-check-selftests.ps1` | pass | exit 0; `SELFTESTS PASS: 23 checks x 2 editions, 403.4 s (0 failed runs)`; 46 wierszy `PASS`; najwolniejsze `check-netflix-dpad` 137.2 s (5.1), 136.5 s (7), `check-osk-netflix` 23.2 s |
+| Runner self-testów, host pwsh 7 | `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` | pass | exit 0; `SELFTESTS PASS: 23 checks x 2 editions, 407.9 s (0 failed runs)`; 46 wierszy `PASS` |
+| Gałąź DW-311: obcy Notatnik trzyma foreground | – | not-applicable | nie wystąpiła na żywo; sprawdzona przeglądem kodu i teorią `IsForeignNotepad` (6 przypadków) |
+| Gałąź DW-310: foreground nie wraca po 3 próbach; ścieżka błędu `ForegroundThief`; `Assert.Fail` w `Step` przy upuszczeniu z innego powodu | – | not-applicable | nie wystąpiły na żywo; sprawdzone kompilacją i przeglądem kodu |
+| `check-browserhost-*`, `check-moonlight-return` na żywo | – | not-applicable | DW-322; warunki wstępne pokrywa `-SelfTest`, uruchomiony przez runner (PASS) |
+
+Uwaga o przebiegu: pierwsza seria z zakłóceniami (4 przebiegi, 03:35–03:40) miała 4–8 testów pominiętych z powodem „There is no window in the foreground (a locked session)” (`GetForegroundWindow` = 0 przy 10 pomiarach co 2 s, sesja `console` aktywna, bez `LogonUI`), więc testy 56, 117, 144 i 440 nie biegły. To stan środowiska, nie porażka (exit 0, 0 porażek). Seria powtórzona po przebiegach runnera, gdy pulpit miał okno na foreground (04:00), jest tą z tabeli: 3 × 35 zaliczonych; trzy przebiegi bez zakłóceń w tym samym stanie też 35 + 1. Wcześniejszą serię bez zakłóceń (pulpit dostępny) dała 1 pominięty na przebieg. Osobne sprawdzenie `textInsertDropped foregroundMismatch` w logu nie było robione poza asercjami testów (guess: wystarczające). Nic nie zainstalowano, Netflix i `config/` nietknięte.
+
+Do zbiorczego odbioru na UM760: nic nowego.
+
+E2E verdict: pass
+
 ## Independent review
 
 Review 11.18, 2026-11-27 (auto), ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`). `bmad-review` na diffie `master...ticket/11.18-kontrole-konczace-sie-throw-na-warunkach` (HEAD `4ce6f4f`), soczewki: adversarial (A, 18 uwag), edge-case-hunter (E, 14 uwag, plan jako `claims`), verification-gap (V, 3 uwagi). `also_consider`: ścieżka błędu `ForegroundThief` i gałąź `Assert.Fail` w `Step`. Soczewki redakcyjne nie biegły (treść to diff kodu). Wynik: 23 wiersze triage'u, 18 `patch`, 3 `defer` (DW-345, DW-346, DW-347), 2 `reject`.
