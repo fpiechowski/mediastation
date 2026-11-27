@@ -850,6 +850,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: obserwacja na liście odbioru epic-osk na UM760 (Deferred w Notes `epic-osk.md` z tą datą), razem z DW-84.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: odbiór epic-osk na UM760 (obserwacja; „nie dotyczy” bez dwóch innych strumieni)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: prawdziwy `limit` wymaga dwóch innych strumieni na koncie, więc to obserwacja w zbiorczym odbiorze na UM760 (Notes epiki).
 
 ### DW-87: Zmierzony jest tylko pierwszy z 4 profili konta, więc profil lądujący na innej ścieżce, np. dziecięcy, dałby `null`, a po 10 s `error`, root, na zdrowej stronie.
 origin: spec-deferred 129a4d45ef02
@@ -862,6 +863,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: obserwacja na liście odbioru epic-osk na UM760 (Deferred w Notes `epic-osk.md` z tą datą); inny profil tylko za zgodą użytkownika.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: odbiór epic-osk na UM760 (obserwacja; wybór innego profilu zmienia ostatnio używany profil konta, więc tylko za zgodą uż); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: wybór innego profilu zmienia ostatnio używany profil konta, więc tylko za zgodą użytkownika w zbiorczym odbiorze na UM760 (Notes epiki).
 
 ### DW-88: OK na kafelku zablokowanym PIN-em może klikać pod nakładką, której pilot nie obsługuje.
 origin: spec-deferred 911c8db24d40
@@ -874,6 +876,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: obserwacja na liście odbioru epic-osk na UM760 (Deferred w Notes `epic-osk.md` z tą datą), gdy konto ma profil z PIN-em; bez wpisu, bo żaden wpis epiki nie zmienia wyboru profilu.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (profil z PIN-em: PIN to wejście tekstowe; obserwacja w odbiorze UM760, gdy konto ma taki profil)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: obserwacja w zbiorczym odbiorze na UM760, gdy konto ma profil z PIN-em (Notes epiki).
 
 ### DW-89: Start po restarcie aplikacji przestał rysować bramkę profili po dodaniu kroku 13 kontroli, a przyczyna jest nieznana.
 origin: spec-deferred dfd742a7b77d
@@ -1254,6 +1257,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-dpad.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a plan notuje, czy ten objaw wrócił, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: obserwacja; każdy wpis epiki, który uruchamia `tools/check-netflix-dpad.ps1`, sprawdza w dowodzie, czy objaw wrócił, i dopisuje tu `Update`.
 
 ### DW-127: The AGENTS.md rule on known red steps still gives "step 5 of tools/check-netflix-dpad.ps1, DW-96" as its example of a step named in the plan. The exclusion now lives in the script's `$ExcludedSteps`
 origin: spec-deferred e86528cf575d
@@ -1470,6 +1474,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-dpad.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a plan notuje, czy ten objaw wrócił, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.10 (kontrola D-pada na `watch`).
 
 ### DW-147: Gdy strażnik kroku 14 zobaczy przycisk pominięcia albo następnego odcinka, krok „nie dotyczy” bez względu na to, co produkt robi na OK, więc przebieg bez `-EpisodePrompts` nie sprawdza gałęzi przycisku R5 ani w kroku 14, ani w kroku 15.
 origin: przegląd niezależny 7.34, plan `tickets/epic-netflix-dpad/tickets/bug-na-watch-pierwsze-ok-nie-pauzuje-a-strzaki-nie-przewijaja-w-plan.md`, Independent review; 2026-11-07 (auto)
@@ -1485,6 +1490,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-dpad.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a plan notuje, czy ten objaw wrócił, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.10 (kontrola D-pada na `watch`).
 
 ### DW-148: Po kliku OK w `player-skip-intro` przy wstrzymanym wideo odtwarzacz Netflixa stał, a 8 `trustedKeyDispatched` trzymanej strzałki dało 0 przewinięć (S3, przebieg 2); nie wiadomo, czy to odtwarzacz Netflixa, czy MediaStation.
 origin: przegląd budowy 7.34 (`deferred` we frontmatter planu), przeniesione tu przez przegląd niezależny 7.34, plan `tickets/epic-netflix-dpad/tickets/bug-na-watch-pierwsze-ok-nie-pauzuje-a-strzaki-nie-przewijaja-w-plan.md`; 2026-11-07 (auto)
@@ -1518,6 +1524,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-dpad.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a plan notuje, czy ten objaw wrócił, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: obserwacja; każdy wpis epiki, który uruchamia `tools/check-netflix-dpad.ps1`, sprawdza w dowodzie, czy objaw wrócił, i dopisuje tu `Update`.
 
 ### DW-151: `FocusEngine.recover` finds the lost ring's row by its index among the rows with `identity`, so a redraw that adds or removes a carousel row above it searches another row, where the same title (Top 10, Continue watching) can take the ring.
 origin: independent review of story 7.35, plan `tickets/epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md`, Independent review; 2026-11-08 (auto)
@@ -1533,6 +1540,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-dpad.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a plan notuje, czy ten objaw wrócił, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: przerysowania z innymi wierszami nad ringiem nie da się wywołać; fakt odzyskania ringu z biletu 13.13 (DW-154) pokaże, kiedy recover działa.
 
 ### DW-152: The title walk of steps 5 and 6 (`$MarkTemplate`) dedups a row's titles by first occurrence in DOM order, so a title listed twice outside a circular row's clone cycle gives wrong steps, and a ring jump between elements of the same title counts as no move.
 origin: independent review of story 7.35, plan `tickets/epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md`, Independent review; 2026-11-08 (auto)
@@ -1548,6 +1556,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-dpad.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a plan notuje, czy ten objaw wrócił, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.10 (kontrola D-pada na `watch`).
 
 ### DW-153: The check's keydown breakdown (`msKeys`) records no modifiers and no `repeat`, and `isTrusted` is true for CDP `Input.dispatchKeyEvent` too, so DW-150 and DW-126 may stay unexplained after their next occurrence.
 origin: independent review of story 7.35, plan `tickets/epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md`, Independent review; 2026-11-08 (auto)
@@ -1572,6 +1581,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-dpad.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a plan notuje, czy ten objaw wrócił, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.13; decyzja o fakcie mostu (AD-7) w bilecie 13.3 (Winston).
 
 ### DW-155: W dwóch testach przebiegu smoke z hostem `AdvanceTo` może przesunąć zegar, zanim nowo wysłany ekran dotrze do automatu, więc OK idzie na poprzedni ekran.
 origin: przegląd niezależny 7.38, plan `tickets/epic-netflix-dpad/tickets/bug-test-smoke-without-watch-fails-at-the-navigation-deadline-an-plan.md`, Independent review; 2026-11-08 (auto)
@@ -1599,6 +1609,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-dpad.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a plan notuje, czy ten objaw wrócił, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem. E2E 8.21 #3: `watch-keys-paused-left` 10,04 s przy limicie 10 s (P8.21), #4 9,35 s; to drugi raz bez własnego wpisu DW, więc obserwacja zostaje otwarta.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.10 (rekordy `watch-keys-paused-left` i przyczyna).
 
 ### DW-157: S3 planu odbioru przyjmuje kod 2 kontroli D-pada tylko z `noGate`/`promptGaps`, a od 7.39 kod 2 daje też `loginGap` kroku 17.
 origin: przegląd buildu 7.39 (blind 1, low, defer), plan `tickets/epic-netflix-dpad/tickets/story-krok-17-kontroli-d-pada-obsuguje-bramke-profili-po-wyczyszcz-plan.md`, Review Triage Log; wpis przez Build leada 2026-11-08 (auto)
@@ -1692,6 +1703,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-pause.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a przy problemie `restore` plan notuje, czy chybienie seeka wróciło, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja przy kolejnym problemie `restore`; kontrola pauzy jest bramką regresji drivera)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.11 (kontrola pauzy).
 
 ### DW-166: Każdy przebieg kontroli pauzy może cofać pozycję tytułu na koncie o ~5–6 s, choć jej droga powrotna trafia w start co do setnych.
 origin: budowa 12.2 (2026-11-09), przebiegi na UM760; przegląd: intent-alignment (AC2 mierzy `currentTime`, nie pozycję zapisaną na koncie)
@@ -1854,6 +1866,7 @@ status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: na zamkniętej liście w `description` i `references` wpisu 8.11 (Refactor sweep) w `epic-osk/tickets/tickets.toml` i jego pliku.
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): odrzucone w sweepie: zmiana pomiaru `t0` wymaga żywego przebiegu sondy na koncie, a sweep go zakazuje. Zostaje `open`, nowy właściciel: następna epika Netflix.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: następna epika Netflix (żywy przebieg sondy na koncie)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.1 (spike: sonda czyta pozycję do powrotu przed nawigacją).
 
 ### DW-181: Wybór pozycji panelu (W4) niezaufanym `click()` na `li` nie ma żywego dowodu, a driver nie widzi, gdy Netflix taki klik pominie.
 origin: przegląd 12.9 (2026-11-10 (auto), ran on UM760), soczewka adversarial; ryzyko z `deferred` planu 12.9
@@ -1926,6 +1939,7 @@ status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: na zamkniętej liście w `description` i `references` wpisu 8.11 (Refactor sweep) w `epic-osk/tickets/tickets.toml` i jego pliku.
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): strażnik w `call` w `tools/probe-slow-netflix.mjs`: `Runtime.enable` rzuca `Error('AD-1')` (`node --check` kod 0, bez żywego przebiegu). Odrzucone: `Target.setAutoAttach` i podłączenie przez `/json/version` (żywy przebieg `check-smoke` na koncie). Zostaje `open` z węższym zakresem.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: następna epika Netflix (żywy przebieg: `Target.setAutoAttach`, podłączenie przez `/json/version`)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.12 (narzędzia Netflixa).
 
 ### DW-187: `verify` wpisu 2 epic-osk czyta kod 0 `tools/check-home-s10.ps1 -InjectHome` jak całe S10, a od 12.10 (DW-75) bez `-Targets` biegnie tylko `shell-hung`.
 origin: niezależny przegląd 12.10 (2026-11-10 (auto), ran on UM760; adversarial 8)
@@ -2049,6 +2063,7 @@ Update 2026-11-11 (auto), UX: kierunek docelowy jest w EXPERIENCE (sekcja „Kie
 owner: epic-netflix-player (epika 13, szkielet; decyzja Sofii 2026-11-11 (auto), replan epic-osk)
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: nie idzie do epic-osk. Nowa epika 13 `epic-netflix-player` („Odtwarzacz Netflixa pilotem: pasek kontrolek”) jako szkielet po `epic-deploy-resilience` w `tickets/tickets.toml` inicjatywy i `tickets/epic-netflix-player/epic-netflix-player.md`, bez cięcia na wpisy; inception ma pomiar, AD-6 i AD-7 przez architekturę i refinement UX (rekomendacja UX).
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): cała epika: bilety 13.1–13.9 (pomiar, UX, architektura, pasek kontrolek z ringiem i panele).
 
 ### DW-199: Gałąź worktree budowy 12.8 `ticket/12.8-wyniki-wyszukiwania-netflixa-nie-daja-screen-search` ma 51 znaków slugu, ponad limit 50 z AGENTS.md.
 origin: plan 12.8, frontmatter `deferred` (2026-11-10 (auto)); retro rundy 1 F4.4, A4
@@ -2187,6 +2202,7 @@ status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: na zamkniętej liście w `description` i `references` wpisu 8.11 (Refactor sweep) w `epic-osk/tickets/tickets.toml` i jego pliku.
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): odrzucone w sweepie: wymaga żywego przebiegu, wpływa tylko na czas, a naprawa osłabia ochronę DW-165. Zostaje `open`, nowy właściciel: następna epika Netflix.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: następna epika Netflix (wymaga żywego przebiegu; uwaga na DW-165)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.11 (kontrola pauzy).
 
 ### DW-212: `web/page/drivers/netflix/driver.ts` urósł z 756 do ok. 1120 linii, w tym ok. 230 linii podsystemu panelu z 12.9 w jednym module.
 origin: retro epic-netflix-stabilization, runda 1 (2026-11-10, `09d06fc`), F3.1
@@ -2211,6 +2227,7 @@ status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: na zamkniętej liście w `description` i `references` wpisu 8.11 (Refactor sweep) w `epic-osk/tickets/tickets.toml` i jego pliku.
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): w sondzie `tools/netflix-watch-panel-probe.mjs` lokalna `const PANEL` zamiast literałów (l. 459–466), strażnik z DW-186 w `probe-slow-netflix.mjs`. Odrzucone: wspólny klient CDP, jedna implementacja powrotu pozycji, jedno `Stop-CouldNotRun` (reguły `stop-functions` sprawdzają definicję w każdym skrypcie), reguła blokady w `.mjs` (ścisłsza niż AGENTS.md; konsolidacja zmieniłaby zachowanie) i selektory poza sondą (`driver.ts`, `page-expressions.ps1` uruchamia merge checks D-pada). Zostaje `open` z węższym zakresem.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: następna epika Netflix (konsolidacja narzędzi wymaga żywego przebiegu na koncie)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.12 (wspólny klient CDP sond).
 
 ### DW-214: Reguła kontroli pauzy „zachowaj pierwszą próbkę, która gra” siedzi tylko w przebiegu żywym, a żaden przypadek `-SelfTest` jej nie uruchamia; próbka po pauzie w drodze powrotu innego odcinka nie jest sprawdzana pod `onWatch`/`view`.
 origin: retro epic-netflix-stabilization, runda 2 (2026-11-11, `6c4e844`), R2-F1, R2-F11
@@ -2223,6 +2240,7 @@ status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: na zamkniętej liście w `description` i `references` wpisu 8.11 (Refactor sweep) w `epic-osk/tickets/tickets.toml` i jego pliku.
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): pierwsza połowa: `Test-PlayingProbe` i `Update-FirstPlaying -Kept -Probe` w `tools/check-netflix-pause.ps1` nad `Get-OtherTitleStart`, żywy blok `$playingNow` woła obie funkcje; case samotestu pokrywa wiersze macierzy (późniejsza grająca próbka, `t = 0`, niegrająca: paused, `onWatch` false, `view` false, `readyState` < 3, `d` null, brak próbki). `-SelfTest` kod 0 w 5.1 i pwsh 7. Odrzucone: druga połowa (`onWatch`/`view` w `Invoke-OtherTitleWayBack`), bo grozi nowym czerwonym na koncie. Zostaje `open` z węższym zakresem.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: następna epika Netflix (druga połowa: `onWatch`/`view` w drodze powrotnej; wymaga żywego przebiegu)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.11 (druga połowa: `onWatch` i `view` w drodze powrotnej).
 
 ### DW-215: Sesja audio, która rzuca `DEVICE_INVALIDATED` także na świeżym enumeratorze, przebudowuje backend co sweep (ok. 1 s) z jednym wpisem `info`.
 origin: retro epic-netflix-stabilization, runda 2 (2026-11-11, `6c4e844`), R2-F2
@@ -2275,6 +2293,7 @@ reason: Decyzja UX 2026-11-11 (auto): obowiązuje W6 (nakładka > panel > przyci
 owner: epic-netflix-player (epika 13, z DW-198); wcześniej hotfix drivera (AD-13), jeśli DW-134 pokaże nakładkę i przycisk naraz (decyzja Sofii 2026-11-11 (auto))
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: nie idzie do epic-osk; właściciel to epika 13 `epic-netflix-player` razem z DW-198, bo przepisuje tę samą gałąź `watch`. Wcześniej jako hotfix drivera (AD-13, bez zmiany kontraktów), jeśli obserwacja DW-134 w odbiorze epic-do-oceny pokaże nakładkę i przycisk naraz; wtedy z wpisu powstaje bug w backlogu (Notes `epic-netflix-player.md`).
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.5; ścieżka hotfixu nie obowiązuje, bo epic-do-oceny wyszła z MVP i obserwacja DW-134 nie przyszła. Zdanie o pierwszeństwie w AD-6 poprawia bilet 13.3 (Winston).
 
 ### DW-220: Przy aktywnym `ClipCursor` punkt `pt` z `WH_MOUSE_LL` niesie punkt docelowy wstrzykniętego ruchu spoza prostokąta clipu, choć kursor (`GetCursorPos`) zostaje w prostokącie.
 origin: budowa 8.1 (spike epic-osk), 2026-11-13 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2390,6 +2409,7 @@ reason: Ten sam wynik (4 problemy: `title-closing: nothing to click`, brak `moda
 owner: epic-netflix-player
 status: open
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: nieprzypisany (backlog; kontrola `check-netflix-screens`)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.12 (krok 4 `check-netflix-screens`).
 
 ### DW-230: `tools/check-netflix-pause.ps1` krok 9b (zamknięcie z `/watch`) z gałęzi 8.4: `prepareClose` dostarczone, strona nie odpowiada `closeReady` w 3 s (`closeResolved timeout`), kod 1.
 origin: budowa 8.4 (2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2402,6 +2422,7 @@ status: open
 Update (2026-11-14 (auto), Build lead epic-osk (2), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): przebieg bazowy z `master` `51f7c84` (sesja „Check: pauza z master (DW-230)”, publikacja Release z głównego checkoutu, dowody `netflix-pause-evidence-20261113-225317`) na tym samym tytule („Ricky Gervais: Kocie życie”, pozycja ok. 62,7 s) też kod 1, `VERDICT FAIL (6 problems)`, wszystkie w kroku 9b: `pagePrepareCloseDelivered` (cmd 138) 22:57:53.630, potem bez `pageHello`, `pageScreen` i `pageCloseReady`, `closeResolved {timeout}` 22:57:56.616 (3010 ms), drugi `closeResolved timeout` w logu to skutek. Wada nie pochodzi z 8.4: 8.4 scalony (`9de32d3`) z krokiem 9b wyłączonym jako znany czerwony krok (DW-230). Zależy od tytułu wybranego przez stan konta (zielona baza `cba9e10` stała na innym tytule).
 Update (2026-11-13 (auto), Review 8.4, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): drugi przebieg z gałęzi (build `945cf8d` z poprawkami przeglądu, dowody `netflix-pause-evidence-20261113-224243`, wyjątek od DW-166 zatwierdzony przez Build leada) też kod 1, wszystkie 6 problemów w kroku 9b: `pagePrepareCloseDelivered` (cmdId 156) bez `pageHello`, `pageScreen` i `pageCloseReady`, `closeResolved timeout` po 3000 ms; tym razem `onBrowse: true`, więc strona przeszła na `/browse`, ale nowy dokument nie przywitał się przez 3,4 s do wyjścia procesu. Przyczyny w kodzie 8.4 nie znaleziono: sekwencja wpisów hosta i Orchestratora od `CloseApp` do `closeResolved` jest w obu czerwonych przebiegach taka sama jak w zielonym przebiegu bazowym `cba9e10` (te same cmdId 156, brak jakiegokolwiek wpisu OSK w przebiegu, `CloseOskAfterExit` zwraca pustą listę bez `_osk`), `web/` i droga `prepareClose`/`closeReady` są niezmienione, a trzy soczewki przeglądu nie wskazały ścieżki 8.4 w kroku 9b. Różnica, która się zgadza: oba czerwone przebiegi stoją na tym samym tytule z konta („Ricky Gervais: Kocie życie”, pozycja 54-66 s, a w 9a ekran błędu), zielona baza na innym („Love Is Blind”, pozycja ok. 1795 s); tytuł wybiera stan konta, który zmieniły kontrole 8.4 (D-pad i OSK). Do rozstrzygnięcia przez Build leada: jeden przebieg kontroli pauzy z `master` na obecnym stanie konta (ten sam tytuł); czerwony 9b na `master` przenosi DW-230 poza 8.4.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: nieprzypisany (poza 8.4); kolejne wpisy epic-osk wyłączają krok 9b `tools/check-netflix-pause.ps1` jako znany czerwony k); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.11 (krok 9b przestaje być znanym czerwonym krokiem po naprawie).
 
 ### DW-231: Kolejka OSK WindowManagera jest opróżniana po kolejce komend okiennych, a `OskWindowExecutor.Show` czeka do 200 ms `Thread.Sleep` na wspólnym wątku `window-manager`.
 origin: przegląd budowy 8.4 (2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2700,6 +2721,7 @@ status: open
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja: obserwacja z przebiegów bramek, bez zmiany kodu. Sesja główna uruchamia `check-netflix-pause` raz po ostatniej zmianie kodu 8.11; jeśli krok 8e wróci, wynik trafia tu. Zostaje `open`.
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): jeden przebieg bramki `tools/check-netflix-pause.ps1` z gałęzi po ostatniej zmianie kodu produktu: kod 0, krok 8e zielony (`netflix-pause-evidence-20261114-090607`), bez zmiany kodu kroku od 8.9. To drugi zielony przebieg przy jednym czerwonym (8.9), więc przyczyna nadal nieznana; wpis zostaje otwarty.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk, odbiór epiki na UM760 (obserwacja z bramek 8.11)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.11 (rekordy kroku 8e).
 
 ### DW-256: `RawInputReader.OnRawInput` (rozbiór bajtów `RAWINPUTHEADER`, `GetRawInputData`) nie ma testu bez Win32.
 origin: budowa 8.11 [ticket 8.11], 2026-11-14 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), przy DW-224
@@ -3187,6 +3209,7 @@ reason: Sally zapisała dwie rzeczy, których nie da się zrobić bez `web/page`
 owner: epic-netflix-player
 status: open
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: Sofia (wpis w epic-osk albo w następnej epice, po zgodzie użytkownika na przebieg `tools/check-netflix-pause.ps1`), pote); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem. Klawiatura bez pola na `search`: wpis dopiero po zgodzie użytkownika na przebieg `tools/check-netflix-pause.ps1`, bo zmienia `web/page`.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.13; przebieg `tools/check-netflix-pause.ps1` to bramka każdego wpisu epiki, który zmienia `web/page`, więc wpis nie czeka na osobną zgodę (decyzja w Notes epiki, do uchylenia w zbiorczym odbiorze).
 
 ### DW-300: Zaczepiony clip kursora po `SetOskTarget` maleje wraz z oknem OSK (o rząd wskazówki, 86 px sceny), więc kursor stojący w pasie wskazówki jest przy następnym zdarzeniu ściągnięty do okna.
 origin: Amelia, build wpisu 8.25, 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3579,6 +3602,7 @@ owner: epic-netflix-player
 status: open
 Update 2026-11-26 (auto), Dev 11.17 (próba 2), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): kontrola `tools/check-osk-netflix.ps1` nazywa ten wpis: część 4.7e o serii po wyjściu i po puszczeniu to linia `KNOWN RED (DW-339)`, rekord `known-red` i lista `knownRed` w podsumowaniu, nie porażka; `-StrictKnownRed` robi z niej problem. Pole ma 16 znaków dopełnienia, więc seria go nie opróżnia i kolejne podkroki mają oczekiwany tekst. Przypadki `-SelfTest`: `dw339-*` w `tools/check-run-entries.ps1`. Gdy produkt zostanie poprawiony, linia znika sama (zielony przebieg bez `knownRed`), a ten wpis się zamyka [ticket 11.17].
 Update 2026-11-27 (auto), Orchestrator, wpisane przez Build leada epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu w epic-deploy-resilience; wpis zostaje otwarty z `owner: epic-netflix-player`, a Sofia tnie go na bilet przy inception tej epiki. Wejście w E2E 11.17 było syntetyczne (`mouse_event`, `SetCursorPos`), więc prawdziwy pilot-mysz musi potwierdzić defekt w zbiorczym odbiorze na UM760.
+Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.14 (bug, wyjątek od Boundaries w Notes epiki); prawdziwy pilot-mysz potwierdza defekt i naprawę w zbiorczym odbiorze na UM760.
 
 ### DW-340: Krok 7 kontroli OSK nie próbkuje czasu od wpisu `oskClosed` do powrotu `Wait-OskClosed`; stoper próbek po zamknięciu startuje dopiero po nim.
 origin: Review 11.17 (2026-11-27 (auto), przegląd niezależny bmad-review, soczewki adversarial, edge-case-hunter, verification-gap), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)

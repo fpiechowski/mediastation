@@ -1,0 +1,187 @@
+# Odtwarzacz Netflixa pilotem: pasek kontrolek — wpisy w kolejności budowy. tickets.py czyta ten plik.
+# Kolejność tabel = kolejność budowy; `id` nadano po kolei.
+# Lane decyzji: 1 (spike: pomiar paska na żywym odtwarzaczu) → 2 (Sally: UX paska) → 3 (Winston: AD-6, AD-7, AD-1) → 4 (Sofia: ostateczny Done when i przegląd wpisów 5–9).
+# Lane gałęzi `watch` drivera (ten sam kod, po kolei): 5 (pierwszeństwo nakładki, DW-219) → 6 (tracer: pasek z ringiem) → 7 (panele kontrolek z paska) → 8 (głośność i oś czasu) → 9 (pamięć kontrolki, W8, J5 na żywo).
+# Przed lane `watch`: 11 (kontrola pauzy, bo jej krok 9b jest znanym czerwonym krokiem bramki każdego wpisu lane) i 14 (bug OSK, DW-339). Po lane: 10 (kontrola D-pada, ten sam krok 14 co 6–9), 13 (PageRuntime poza odtwarzaczem, ten sam driver i `check-osk-netflix.ps1` co 14), 12 (narzędzia Netflixa). 15 Refactor sweep na końcu.
+# Kolejność tabel to kolejność budowy, więc 11 i 14 stoją przed 5, a 13 przed 12 mimo `id`.
+# Decyzje przecinające kilka wpisów (cięcie, prowizoryczny Done when, wpisy DW bez biletu, wyjątek od Boundaries) są w Notes epiki.
+# Ścieżki w `references` są względne do folderu inicjatywy. Wszystkie wpisy `hitl = false`: sprawdzenie, które wymaga UM760 albo prawdziwego pilota, jest w `verify` jako best-effort na bieżącej maszynie i w zbiorczym odbiorze.
+# Zasady konta dla każdego żywego przebiegu: tylko to, co już robią kontrole `tools/check-*` i sonda 12.9 (kopia profilu albo kafelek kontroli na cdpPort 9230, tylko tytuł z `progress-card` z adresu, bez wyboru profilu, pauza i powrót pozycji na końcu). Inne odtwarzanie na koncie to decyzja użytkownika: wpis kończy się `blocked` z pytaniem w `Open`.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "Pomiar paska kontrolek na żywym odtwarzaczu: niezaufany klik kontrolek i pozycji paneli, suwak głośności i oś czasu bez klawiatury, chowanie paska"
+description = "Warunek wstępny 1 z EXPERIENCE („Kierunek docelowy: pasek kontrolek odtwarzacza”). Sonda jak `tools/netflix-watch-panel-probe.mjs` z 12.9 (nowa `tools/netflix-watch-bar-probe.mjs` albo rozszerzenie tej sondy; wybiera plan): kopia profilu bez cache'y w katalogu tymczasowym na porcie poza AD-11, surowe CDP bez `Runtime.enable`, odmowa (kod 2) przy działającej MediaStation, zajętym profilu, zajętym porcie, `foreground.lock` i bramce profilu. Sonda mierzy i zapisuje: (1) DOM paska: każdy `control-*` (play/pauza, następny odcinek, głośność, oś czasu, odcinki, dźwięk i napisy, prędkość, pełny ekran, zgłoszenie problemu), jego `data-uia`, pozycja i to, czy jest widoczny przy schowanych i pokazanych kontrolkach; (2) DOM paneli odcinków, prędkości i głośności oraz ich pozycje; (3) czy każda kontrolka i każda pozycja tych paneli reaguje na niezaufany `click()`; (4) czy suwak głośności i oś czasu przyjmują niezaufane zdarzenia wskaźnika i myszy (`pointerdown`, `pointermove`, `pointerup`, `click` na pozycji) i jaką wartość wtedy dają; (5) czy takie zdarzenia trzymają pasek na ekranie, po jakim czasie bez zdarzeń pasek się chowa i czy zdarzenia opuszczenia go chowają; (6) czy któraś kontrolka przyjmuje tylko klawiaturę. Granice konta: tylko tytuł z `progress-card`; pozycję do powrotu sonda czyta przed nawigacją (z karty albo modelu odtwarzacza), a przy rozjeździe odmawia (DW-180); głośność i prędkość wracają na wartości odczytane przed zmianą; sonda nie klika kontrolki następnego odcinka ani pozycji panelu odcinków, która uruchamia inny odcinek (mierzy tylko DOM i to, czy element ma obsługę kliknięcia), i nie klika pozycji panelu dźwięku i napisów (zmierzone w J5). Pomiar, którego nie da się zrobić w tych granicach, ma w planie „nie zmierzone” z powodem i trafia do `Open` handoffu. Surowe dowody (HTML, zrzuty) mają dane konta, więc idą do `%LOCALAPPDATA%\\MediaStation\\logs\\watch-bar-probe-<ts>`, poza repo. Wynik spike'a to tabela w planie: kontrolka albo pozycja → `click` działa / zdarzenia wskaźnika działają / tylko klawiatura / nie zmierzone, z czasem chowania paska. Ta tabela jest wejściem wpisów 2, 3 i 4. Spike zapisuje też oczyszczone fixture'y DOM paska i paneli odcinków, prędkości i głośności (bez danych konta, jak fixture'y epiki 7) w `web/page/drivers/netflix/fixtures/` i commituje je na gałęzi wpisu; wpisy 6–8 testują na nich, więc nie zależą od maszyny, na której biegł spike. Sonda panelu 12.9 dostaje tę samą regułę pozycji do powrotu albo wspólną funkcję z nową sondą (DW-180)."
+verify = "Na bieżącej maszynie `node --check` sondy przechodzi, a sonda kończy się kodem 0 (albo 2 z powodem odmowy, wtedy ponowienie po usunięciu powodu). Plan ma tabelę z punktów (1)–(6) dla każdej kontrolki paska i każdej pozycji paneli odcinków, prędkości i głośności, czas chowania paska i listę „nie zmierzone” z powodami. Po przebiegu pozycja tytułu z `progress-card`, głośność i prędkość odtwarzacza są takie jak przed przebiegiem (odczyt w wyjściu sondy). `profiles\\netflix` nie zmienił się (sonda pracuje na kopii). Fixture'y paska i paneli są w `web/page/drivers/netflix/fixtures/`, a `npm test` w `web/` przechodzi z testem, który je ładuje; w fixture'ach nie ma tytułów, adresów `/watch/<id>`, nazw profili ani adresu e-mail konta. Dowód DW-180: wyjście sondy ma pozycję odczytaną przed nawigacją i ten sam punkt po powrocie, a DW-180 dostaje `status: done`."
+covers = ["CAP-8"]
+after = ["12.9", "12.14"]
+hitl = false
+risk = "high"
+references = ["ux-mediastation/EXPERIENCE.md, „Kierunek docelowy: pasek kontrolek odtwarzacza”, Warunki wstępne budowy, punkt 1", "architecture-mediastation/architecture-mediastation.md, AD-1 (lista zaufanych klawiszy strony), AD-6 („Panel dźwięku i napisów na `watch`”, niezaufane zdarzenia myszy i wskaźnika)", "../../tools/netflix-watch-panel-probe.mjs (sonda 12.9, wzór granic konta)", "deferred-work.md, DW-180"]
+
+[[entry]]
+id = 2
+type = "story"
+title = "Sally: UX paska kontrolek po pomiarze — nowe W1, W2, W5, W6, W7, W10, wiersz tabeli, J5, czas chowania paska i mock paska z ringiem"
+description = "Warunek wstępny 3 z EXPERIENCE („Kierunek docelowy”). Wpis bez kodu produktu: Ticket lead uruchamia jako etap dev sesję Sally (`bmad-agent-ux-designer`, `bmad-ux` w trybie aktualizacji) w worktree wpisu, a zmiana idzie do repo przez merge Build leada, nie przez główny checkout. Wejście: tabela spike'a 1. Sally zapisuje w `ux-mediastation/EXPERIENCE.md`: nowe brzmienie W1 (↓ pokazuje pasek, panel otwiera OK na przycisku), W2 (głośność odtwarzacza z paska), W5 (Back z panelu wraca na przycisk paska, Back na pasku chowa pasek), W6 (łańcuch nakładka > panel > pasek > przycisk pominięcia > oglądanie), W7 (zamknięcie przez Netflixa oddaje ring przyciskowi), W10 (zastąpiona), nowy wiersz „Pasek kontrolek widoczny” w tabeli kontekstów i w tabeli Back, J5 kroki 2 i 5, czas chowania paska bez klawisza, `repeat` na osi czasu, listę kontrolek z ringiem i bez ringu według tabeli spike'a (kontrolka tylko z klawiaturą: bez ringu albo prośba o poprawkę AD-1 do wpisu 3) oraz przeniesienie wpisu Deferred o prędkości. W `DESIGN.md` ring na kontrolce paska, jeśli potrzebny nowy wariant. Mock `ux-mediastation/mockups/key-netflix-watch-bar.html`. Sekcja „Kierunek docelowy” zostaje jako historia albo dostaje odnośnik do nowych reguł; W1–W10 obowiązują do merge'u tego wpisu."
+verify = "Diff wpisu zmienia tylko `ux-mediastation/` (EXPERIENCE.md, DESIGN.md, mock). EXPERIENCE ma nowe W1, W2, W5, W6, W7, W10, wiersz „Pasek kontrolek widoczny” w tabeli kontekstów i w tabeli Back, J5 kroki 2 i 5, czas chowania paska i `repeat` osi czasu, każde z datą i `(auto)`; każda kontrolka z tabeli spike'a 1 ma w EXPERIENCE ring albo „bez ringu” z powodem. Mock otwiera się w przeglądarce bez błędów konsoli. Sprawdzenie `bmad-review` (soczewka prose i structure) na diffie bez znalezisk do poprawy. Etap E2E: nie dotyczy (wpis bez kodu i bez żywego przebiegu), z tym powodem w planie."
+covers = ["CAP-8"]
+after = [1]
+hitl = false
+risk = "medium"
+references = ["ux-mediastation/EXPERIENCE.md, Interaction Primitives → „Odtwarzacz Netflixa (`watch`)”, W1–W10, J5, „Kierunek docelowy: pasek kontrolek odtwarzacza”, punkt 3", "ux-mediastation/DESIGN.md, `focus-ring-injected`, `focus-ring-injected-inset`"]
+
+[[entry]]
+id = 3
+type = "story"
+title = "Winston: reguła paska w AD-6 i AD-7, pierwszeństwo nakładki (DW-219) i lista zaufanych klawiszy AD-1 po pomiarze"
+description = "Warunek wstępny 2 z EXPERIENCE („Kierunek docelowy”). Wpis bez kodu produktu: Ticket lead uruchamia jako etap dev sesję Winstona (`bmad-agent-architect`, `bmad-architecture` w trybie aktualizacji) w worktree wpisu; zmiana architektury idzie do repo przez merge Build leada, a inna sesja w tym czasie jej nie czyta (to ostatnia epika inicjatywy). Wejście: tabela spike'a 1 i reguły UX wpisu 2. Winston zapisuje w `architecture-mediastation/architecture-mediastation.md`: (1) regułę paska w AD-6 obok „Panel dźwięku i napisów na `watch`”: selektory i stan paska należą do drivera, driver mówi z paskiem tylko niezaufanymi zdarzeniami myszy i wskaźnika, jak trzyma pasek na ekranie; (2) pierwszeństwo w kodzie według EXPERIENCE W6 z paskiem: nakładka > panel > pasek > przycisk pominięcia > oglądanie, w miejsce zdania „przycisk pominięcia przed nakładką, jak od story 7.14” (DW-219); (3) w AD-7 wartości `actionResult` dla paska; nowy rodzaj celu w `PageActionTarget` tylko, gdy `panel` i `ring` nie wystarczą, z uwagą o wydaniu Core i o hotfixie (AD-13, AD-16); (4) AD-1: lista zaufanych klawiszy strony (`Space`, `ArrowLeft`, `ArrowRight`) się nie zmienia, chyba że spike pokaże kontrolkę, która przyjmuje tylko klawiaturę, a UX we wpisie 2 chce jej ringu; wtedy Winston decyduje: poprawka listy AD-1 albo ta kontrolka bez ringu. Ta decyzja to jedyna zmiana EXPERIENCE w tym wpisie: Winston zmienia tylko listę kontrolek z ringiem, z odnośnikiem do AD-1, a plan to zapisuje; (5) DW-154: czy fakt odzyskania ringu po przerysowaniu wiersza to nowy fakt mostu albo pole istniejącego (AD-7), dla wpisu 13."
+verify = "Diff wpisu zmienia tylko `architecture-mediastation/` (i EXPERIENCE, gdy punkt 4 zmienia listę kontrolek z ringiem). AD-6 ma regułę paska i łańcuch pierwszeństwa zgodny z EXPERIENCE W6 po wpisie 2, bez zdania o przycisku przed nakładką. AD-7 nazywa wartości `actionResult` dla paska i, gdy trzeba, nowy rodzaj celu `PageActionTarget`. AD-1 ma albo niezmienioną listę klawiszy strony ze zdaniem, że pomiar 1 jej nie wymaga, albo poprawkę z powodem. Punkt DW-154 ma decyzję. Każda zmiana ma datę, `(auto)` i odnośnik do planu spike'a 1. Sprawdzenie `bmad-architecture` w trybie walidacji bez sprzeczności z EXPERIENCE. Etap E2E: nie dotyczy (wpis bez kodu), z tym powodem w planie."
+covers = ["CAP-8"]
+after = [2]
+hitl = false
+risk = "medium"
+references = ["architecture-mediastation/architecture-mediastation.md, AD-1, AD-6 („Reguła `watch`”, „Panel dźwięku i napisów na `watch`”), AD-7 (`actionResult`, `PageActionTarget`, `trustedKey`), AD-13 („Hotfix drivera”), AD-16", "ux-mediastation/EXPERIENCE.md, „Kierunek docelowy”, punkt 2", "deferred-work.md, DW-154, DW-219"]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Sofia: ostateczny Done when epiki i przegląd wpisów 5–9 po pomiarze, UX i architekturze"
+description = "Wpis bez kodu: Ticket lead uruchamia jako etap dev sesję Sofii (`bmad-agent-po`) w worktree wpisu. Wejście: plan spike'a 1, EXPERIENCE po wpisie 2, architektura po wpisie 3. Sofia zastępuje prowizoryczny Done when epiki (Notes, 2026-11-27 (auto)) ostatecznym i przegląda w miejscu wpisy 5–9 (te same `id`; podział, scalenie albo nowe wpisy przed sweepem, gdy pomiar tego wymaga, np. kontrolka bez ringu znika z wpisu 8). Decyzje idą do Notes epiki z datą i `(auto)`."
+verify = "Diff wpisu zmienia tylko `tickets/epic-netflix-player/` (plik epiki i `tickets.toml`). Done when epiki nie ma słowa „prowizoryczny”, a każdy jego punkt o zachowaniu na `watch` cytuje regułę EXPERIENCE albo AD po wpisach 2 i 3. `uv run .agents/skills/bmad-agent-po/scripts/tickets.py --project-root . status _bmad-output/initiative-mediastation-mvp` nie ma `problems`, `unpinned_after`, `undeclared_after` ani `order_conflict`. Etap E2E: nie dotyczy (wpis bez kodu), z tym powodem w planie."
+covers = ["CAP-8"]
+after = [3]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Kontrola pauzy: krok 9b zamknięcia z watch (DW-230), powrót pozycji (DW-165, DW-211, DW-214) i krok 8e (DW-255)"
+description = "Wpisy rejestru kontroli pauzy, która jest bramką regresji każdego wpisu tej epiki. (1) DW-230: krok 9b (zamknięcie z `/watch`) daje `prepareClose` bez `closeReady` w 3 s i jest znanym czerwonym krokiem od epic-osk. Plan rozstrzyga z dowodów i jednego przebiegu z dodatkowymi rekordami, czy to produkt (PageRuntime albo driver nie odpowiada `closeReady` na `/watch`), czy kontrola, i naprawia przyczynę; po naprawie krok przestaje być wyłączony z werdyktu. (2) DW-165 i DW-211: rekord `restore` ma każdy seek (`tries`), a powtórny seek na tę samą klatkę kluczową nie czeka pełnych 10 s, gdy lądowanie już się nie zmieni, bez osłabienia ochrony DW-165. (3) DW-214, druga połowa: próbka po pauzie w drodze powrotnej innego odcinka jest sprawdzana pod `onWatch` i `view`, z przypadkiem `-SelfTest`. (4) DW-255: krok 8e zapisuje czas od powrotu do pierwszego `video` i stan strony, a plan rozstrzyga z kolejnych przebiegów, czy to tempo kroku, czy Netflix. Wpis nie zmienia `web/page`, chyba że (1) wskaże produkt."
+verify = "Na bieżącej maszynie: `tools/check-netflix-pause.ps1 -SelfTest` w Windows PowerShell 5.1 i w pwsh 7, każdy kod 0, bez linii `info: title id not applicable` (merge_checks), z nowymi przypadkami DW-211 i DW-214, oraz `tools/run-all-check-selftests.ps1` w 5.1 i 7. Na żywo `tools/check-netflix-pause.ps1` dwa przebiegi z kodem 0 z krokiem 9b w werdykcie (bez wyłączenia jako znany czerwony krok), a gdy przyczyna DW-230 to produkt, także `npm test` w `web/` z testem `closeReady` na `/watch` i `--smoke netflix`. Gdy zmiana dotyka `tools/*.ps1`: `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1` w 5.1 i 7, każdy kod 0 (merge_checks). Drugi ważny wynik dla DW-230: przyczyna po stronie Netflixa z dowodem w planie; wtedy krok 9b zostaje znanym czerwonym krokiem z nazwą i DW-230 dostaje `Update` z dowodem. Wpisy DW-211 i DW-214 dostają `status: done`, DW-230 `status: done` albo ten `Update`; DW-165 i DW-255 rozwiązanie albo `Update` z rekordami przebiegów."
+covers = ["CAP-8"]
+after = []
+hitl = false
+risk = "medium"
+references = ["../../tools/check-netflix-pause.ps1", "deferred-work.md, DW-165, DW-211, DW-214, DW-230, DW-255"]
+
+[[entry]]
+id = 14
+type = "bug"
+title = "Seria Usuń z przytrzymanego przycisku myszy kończy się, gdy kursor wychodzi z okna OSK albo przycisk jest puszczony poza oknem (DW-339)"
+description = "DW-339 (severity medium): seria „Usuń” z przytrzymanego przycisku myszy trwa po wyjściu kursora z okna OSK i po puszczeniu przycisku poza oknem, a kończy ją dopiero powrót kursora do okna, więc może skasować całe pole. Okno nie dostaje wtedy ani `MouseLeave`, ani `Up` (log z 2026-11-26). Seria ma się kończyć przy wyjściu kursora z okna i przy puszczeniu przycisku poza oknem; sposób wybiera budowa. Kod w `src/MediaStation.App/Shell/OskWindow.xaml.cs` i `OskPanelController.cs`, poza Boundaries epiki: wyjątek w Notes (2026-11-27 (auto)), bo epic-osk jest zamknięta. Wejście w E2E 11.17 było syntetyczne (`mouse_event`, `SetCursorPos`), więc prawdziwy pilot-mysz potwierdza defekt i naprawę w zbiorczym odbiorze na UM760."
+verify = "Na bieżącej maszynie `dotnet test` przechodzi z testami `OskPanelController`: test, który pada na dzisiejszym kodzie: wyjście kursora z okna bez `MouseLeave` i bez `Up` (kolejność zdarzeń z logu 2026-11-26) kończy serię najpóźniej po jednym interwale. Na żywo `tools/check-osk-netflix.ps1` kod 0 z `-StrictKnownRed`: część 4.7e (seria po wyjściu i po puszczeniu) nie jest już linią `KNOWN RED (DW-339)`, a log ma ostatni `oskPointerApplied` `hold` `deleted` najpóźniej jeden interwał po wyjściu kursora. Prawdziwy pilot-mysz to best-effort na bieżącej maszynie i punkt zbiorczego odbioru na UM760. Drugi ważny wynik: zachowanie już działa albo raport był błędny, z dowodem w Notes biletu. Wpis DW-339 dostaje `status: done`. Pełne kryteria: plik biletu."
+covers = ["CAP-9"]
+after = []
+hitl = false
+risk = "medium"
+references = ["../../src/MediaStation.App/Shell/OskWindow.xaml.cs", "../../src/MediaStation.App/Shell/OskPanelController.cs", "../../tools/check-osk-netflix.ps1 (część 4.7e)", "deferred-work.md, DW-339"]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Na watch nakładka przerywająca ma pierwszeństwo przed przyciskiem pominięcia: OK i ring należą do nakładki (DW-219, EXPERIENCE W6)"
+description = "DW-219. W gałęzi `watch` drivera (`web/page/drivers/netflix/driver.ts`, `onAction` i `onTick`) `syncOverlay` idzie przed `syncPrompt`, więc przy nakładce i przycisku pominięcia naraz ring i OK należą do nakładki, a ←/→ chodzą po jej przyciskach (W6). R5 działa jak dotąd, gdy nakładki nie ma. Heurystyka nakładki (każdy inny pokazany przycisk w `WATCH_VIEW`) nie bierze przycisku pominięcia za nakładkę: fixture z przyciskiem pominięcia bez nakładki daje dalej R5, a fixture z przyciskiem pominięcia i obcym przyciskiem obok (fałszywa nakładka z DW-219) ma w planie opisany wynik i test. Wpis idzie pierwszy w lane gałęzi `watch`, bo jest mały, a reguła jest już zdecydowana (EXPERIENCE W6, 2026-11-11 (auto)); łańcuch z paskiem dopisuje wpis 6. Ścieżka hotfixu z Notes (2026-11-11) już nie obowiązuje: epic-do-oceny wyszła z MVP, więc obserwacja DW-134 nie przyszła."
+verify = "Na bieżącej maszynie w `web/`: `npm run contracts`, `npm run typecheck`, `npm test` przechodzą z testami Vitest na fixture'ach: nakładka i przycisk pominięcia naraz → OK klika główną akcję nakładki, ring na niej, ←/→ po przyciskach nakładki; sam przycisk pominięcia → R5 bez zmian (OK klika przycisk, ←/→ ±10 s); nakładka przy otwartym panelu zamyka panel (W6); ↓ przy nakładce chodzi po jej przyciskach i nie otwiera panelu; przycisk pominięcia z obcym przyciskiem obok według planu. Bramki regresji: `tools/check-netflix-dpad.ps1` i `tools/check-netflix-pause.ps1` kończą się kodem 0 albo mają nazwany znany czerwony krok z wpisem DW (AGENTS.md), a `--smoke netflix` przechodzi. Prawdziwa nakładka razem z przyciskiem to best-effort: nie da się jej wywołać na koncie, więc w planie „nie dotyczy” z powodem, a obserwacja idzie do zbiorczego odbioru na UM760. DW-219 dostaje `status: done`."
+covers = ["CAP-8"]
+after = [4, 11]
+hitl = false
+risk = "medium"
+references = ["ux-mediastation/EXPERIENCE.md, W6", "architecture-mediastation/architecture-mediastation.md, AD-6 (pierwszeństwo po wpisie 3)", "deferred-work.md, DW-219, DW-134"]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Tracer bullet: ↓ na watch pokazuje pasek kontrolek z ringiem, ←/→ chodzą po przyciskach, OK klika, Back chowa pasek"
+description = "Najcieńsza ścieżka przez warstwy epiki: driver Netflixa (gałąź `watch`), PageRuntime (ring), `actionResult` mostu (AD-7 po wpisie 3) i kontrola D-pada. Przy zwykłym oglądaniu i przy widocznym przycisku pominięcia ↓ pokazuje pasek kontrolek Netflixa (niezaufane zdarzenia wskaźnika według AD-6 po wpisie 3) z ringiem na play/pauzie. ←/→ przesuwają ring po rzędzie przycisków z ringiem (lista z EXPERIENCE po wpisie 2), bez zawijania. OK działa jak klik: play/pauza przełącza, następny odcinek go uruchamia. Back na pasku chowa pasek i zostaje na `watch`; `history.back` tylko przy schowanym pasku. Pasek z ringiem nie chowa się, dopóki są klawisze, a po czasie z EXPERIENCE bez klawisza chowa się razem z ringiem; ring nigdy nie stoi na niewidocznym przycisku (W7). Łańcuch pierwszeństwa z paskiem: nakładka > panel > pasek > przycisk pominięcia > oglądanie (W6 po wpisie 2). Pełny ekran i zgłoszenie problemu bez ringu. Kontrola `tools/check-netflix-dpad.ps1` krok 14 (klawisze na `/watch`) sprawdza pasek: ↓ pokazuje go z ringiem, → przesuwa ring, Back chowa pasek bez wyjścia z odtwarzacza; krok 14c zmienia się z „↓ otwiera panel” na drogę przez pasek. OK na kontrolce następnego odcinka jest tylko w Vitest (żywy klik uruchomiłby inny odcinek na koncie). Zakres może zmienić wpis 4."
+verify = "Na bieżącej maszynie w `web/`: `npm run contracts`, `npm run typecheck`, `npm test` przechodzą z testami Vitest na fixture'ach paska (DOM ze spike'a 1, oczyszczony): ↓ pokazuje pasek z ringiem na play/pauzie, ←/→ po przyciskach bez zawijania, OK na play/pauzie przełącza, OK na następnym odcinku klika jego kontrolkę, Back chowa pasek, drugi Back robi `history.back`, pasek bez klawisza chowa się po czasie z EXPERIENCE (fałszywy zegar), ring schodzi, gdy Netflix chowa pasek, nakładka zabiera ring z paska. `dotnet test` przechodzi, gdy wpis zmienia kontrakty. Na żywo (bieżąca maszyna, kafelek kontroli według zasad konta): `tools/check-netflix-dpad.ps1` kończy się kodem 0 z krokiem 14 dla paska, `tools/check-netflix-pause.ps1` kodem 0, `--smoke netflix` przechodzi; znany czerwony krok tylko z nazwą i wpisem DW. Prawdziwy pilot na UM760 w zbiorczym odbiorze."
+covers = ["CAP-8"]
+after = [5]
+hitl = false
+risk = "high"
+references = ["ux-mediastation/EXPERIENCE.md, „Kierunek docelowy” → Model; W1, W5, W6, W7 po wpisie 2", "architecture-mediastation/architecture-mediastation.md, AD-6, AD-7 po wpisie 3", "../../tools/check-netflix-dpad/steps-14-watch-keys.ps1"]
+
+[[entry]]
+id = 7
+type = "story"
+title = "Panele kontrolek z paska: OK otwiera panel odcinków, prędkości i dźwięku i napisów, Back wraca na przycisk paska"
+description = "Kontrolka z panelem (odcinki, dźwięk i napisy, prędkość, jeśli Netflix ją pokazuje) otwiera na OK swój panel z ringiem w środku. Ruch i wybór w panelu jak W3 i W4, ring jak W9 (`inset` w przewijanej liście). Back z panelu przenosi ring na jego przycisk na pasku (W5 po wpisie 2). Panel zamknięty przez Netflixa oddaje ring przyciskowi, a przy schowanym pasku ring znika (W7). Panel, którego Netflix nie zamknął (DW-201, 12.14), nie wyprowadza z odcinka. Dzisiejsze ↓ prosto do panelu dźwięku i napisów znika (W1 po wpisie 2). W panelu odcinków OK na innym odcinku uruchamia go jak klik w Netflixie: to tylko Vitest, bo żywy przebieg uruchomiłby inny odcinek na koncie. Kontrola D-pada krok 14c sprawdza na żywo panel dźwięku i napisów przez pasek (otwarcie, ruch, Back na przycisk, bez wyboru pozycji) i panel prędkości (otwarcie i Back, bez zmiany prędkości albo z powrotem do wartości sprzed kroku)."
+verify = "Na bieżącej maszynie w `web/`: `npm run contracts`, `npm run typecheck`, `npm test` przechodzą z testami Vitest na fixture'ach paneli ze spike'a 1: OK na przycisku otwiera panel z ringiem na obecnym wyborze, W3 i W4 w każdym panelu, Back wraca ring na przycisk paska, zamknięcie przez Netflixa oddaje ring przyciskowi albo ring znika przy schowanym pasku, panel zostawiony w DOM po zamknięciu nie trzyma klawiszy. Na żywo: `tools/check-netflix-dpad.ps1` kod 0 z krokiem 14c przez pasek, `tools/check-netflix-pause.ps1` kod 0, `--smoke netflix` przechodzi. Po przebiegu wybór dźwięku i napisów oraz prędkość na koncie są takie jak przed nim."
+covers = ["CAP-8"]
+after = [6]
+hitl = false
+risk = "high"
+references = ["ux-mediastation/EXPERIENCE.md, „Kierunek docelowy” → Panel kontrolki; W3, W4, W5, W7, W9", "architecture-mediastation/architecture-mediastation.md, AD-6 („Panel dźwięku i napisów na `watch`”)", "deferred-work.md, DW-201"]
+
+[[entry]]
+id = 8
+type = "story"
+title = "Głośność odtwarzacza i oś czasu z paska: ↑/↓ między osią a rzędem, ←/→ na osi przewijają, suwak głośności zmienia tylko odtwarzacz"
+description = "↑/↓ na pasku przenoszą ring między osią czasu a rzędem przycisków. Na osi czasu ←/→ przewijają jak przy oglądaniu (±10 s), z `repeat` według EXPERIENCE po wpisie 2. Kontrolka głośności otwiera suwak z ringiem; ↑/↓ albo ←/→ (według EXPERIENCE) zmieniają tylko głośność odtwarzacza Netflixa, bez zmiany głośności TV i niezależnie od wyciszenia w tle (AD-5). Poza paskiem ↑ i ↓ dalej nie zmieniają głośności (W2). Mechanizm według tabeli spike'a 1 i AD-1/AD-6 po wpisie 3: zdarzenia wskaźnika, gdy suwak i oś je przyjmują; kontrolka tylko z klawiaturą zostaje bez ringu, chyba że wpis 3 poprawił listę AD-1. Gdy wpis 4 usunie którąś kontrolkę z zakresu, ten wpis zostaje z resztą albo wypada z decyzją w Notes."
+verify = "Na bieżącej maszynie w `web/`: `npm run contracts`, `npm run typecheck`, `npm test` przechodzą z testami Vitest: ↑/↓ między osią i rzędem, ←/→ na osi przewijają o 10 s, `repeat` według EXPERIENCE, suwak głośności zmienia wartość odtwarzacza w granicach 0–1 i nie wysyła klawiszy, ↑/↓ poza paskiem nic nie robią, żaden `trustedKey` spoza listy AD-1. Na żywo: `tools/check-netflix-dpad.ps1` kod 0 z częścią osi czasu (przewinięcie z paska i powrót pozycji) i częścią głośności (zmiana i powrót do wartości sprzed kroku), `tools/check-netflix-pause.ps1` kod 0, `--smoke netflix` przechodzi."
+covers = ["CAP-8"]
+after = [7]
+hitl = false
+risk = "high"
+references = ["ux-mediastation/EXPERIENCE.md, „Kierunek docelowy” → Model, Głośność; W2", "architecture-mediastation/architecture-mediastation.md, AD-1, AD-5, AD-6 po wpisie 3"]
+
+[[entry]]
+id = 9
+type = "story"
+title = "Pamięć ostatniej kontrolki przy tytule, wyjście z aplikacji przy pasku (W8) i J5 przez pasek od początku do końca"
+description = "Ring na ↓ staje na kontrolce użytej ostatnio przy tym tytule, a bez niej na play/pauzie, więc po pierwszym użyciu napisy są dwa klawisze od oglądania. Pamięć żyje w driverze na czas dokumentu strony, kluczowana tytułem (`playback.title` albo id tytułu), bez zapisu na dysk (AD-13: log bez treści). Każde opuszczenie Netflixa przy pasku albo panelu (Home, Alt+Tab, start innej aplikacji, adopcja, wybudzenie; W8) kończy się jak bez nich: powrót zastaje odcinek na pauzie, bez paska, panelu i ringu, a OK go wznawia (`onPause` chowa pasek). `tools/check-netflix-dpad.ps1` dostaje część J5 przez pasek (↓, droga do dźwięku i napisów, otwarcie panelu, Back, Back, bez wyboru pozycji), a `tools/check-netflix-pause.ps1` część Home przy pokazanym pasku i powrót na pauzie."
+verify = "Na bieżącej maszynie w `web/`: `npm run contracts`, `npm run typecheck`, `npm test` przechodzą z testami Vitest: ↓ po użyciu kontrolki stawia ring na niej przy tym samym tytule, przy innym tytule na play/pauzie, `onPause` chowa pasek i panel. Na żywo: `tools/check-netflix-pause.ps1` kod 0 z Home przy pokazanym pasku (powrót na pauzie bez paska i ringu, OK wznawia), `tools/check-netflix-dpad.ps1` kod 0 z częścią J5 przez pasek, `--smoke netflix` przechodzi. J5 z prawdziwym pilotem i wyborem napisów w zbiorczym odbiorze na UM760. DW-198 dostaje `status: done` albo `Update` z tym, co zostaje po wpisie 4."
+covers = ["CAP-8"]
+after = [8]
+hitl = false
+risk = "medium"
+references = ["ux-mediastation/EXPERIENCE.md, „Kierunek docelowy” → Model (pamięć kontrolki); W8; J5 po wpisie 2", "architecture-mediastation/architecture-mediastation.md, AD-6 (`onPause`), AD-13"]
+
+[[entry]]
+id = 10
+type = "story"
+title = "Kontrola D-pada na watch: strażnik przycisku w długich oczekiwaniach (DW-146), gałąź R5 bez -EpisodePrompts (DW-147), ścieżka tytułów z powtórką (DW-152) i wariant paused-left (DW-156)"
+description = "Wpisy rejestru kontroli D-pada, które ta epika zmienia w kroku 14. (1) DW-146: strażnik kroku 14 czyta przycisk także w długich oczekiwaniach części e i f i w drodze powrotnej, a przycisk następnego odcinka zatrzymuje krok przed końcem odliczania. (2) DW-147: w kroku 14 OK przy przycisku pokazanym przed naciśnięciem sprawdza R5 bez kosztu dla konta (`stopped` ≥ 1, brak nowego `trustedKeyDispatched`, ring na przycisku), a przycisk, który pojawi się zaraz po naciśnięciu, daje dalej „nie dotyczy”. (3) DW-152: ścieżka tytułów (`msWalkStep`) liczy kroki dla tytułu powtórzonego poza cyklem klonów, z przypadkiem w `check-title-walk.test.ts`. (4) DW-156: rekord `watch-keys-paused-left` zapisuje pozycję przed i po strzałce, stan pauzy i `trustedKeyDispatched`, a plan rozstrzyga z tych rekordów, czy strzałka nie działa, czy odtwarzanie idzie dalej, i naprawia przyczynę albo zapisuje ją w DW-156 z dowodem (limit 10 s z 8.21 #3 tylko z powodem). Wpis idzie po wpisie 9, bo wpisy 6–9 zmieniają ten sam krok."
+verify = "Na bieżącej maszynie: reguły `merge_checks` dla `tools/check-netflix-dpad/` (`tools/check-dpad-verdict.ps1`, `tools/check-watch-keys-prompt.ps1`, `tools/check-dpad-title-steps.ps1`, `tools/check-dpad-login-step.ps1`, każdy kod 0; w `web/` `npm run contracts` i `npm test` z nowym przypadkiem DW-152 i przypadkami DW-146 i DW-147 w `check-watch-prompt.test.ts`) oraz `tools/run-all-check-selftests.ps1` w 5.1 i 7. Na żywo `tools/check-netflix-dpad.ps1` trzy przebiegi z kodem 0 (albo nazwany znany czerwony krok z wpisem DW), a dowód ma nowe rekordy DW-156. Wpisy DW-146, DW-147, DW-152 dostają `status: done` z rozwiązaniem, DW-156 rozwiązanie albo `Update` z rekordami."
+covers = ["CAP-8"]
+after = [9]
+hitl = false
+risk = "medium"
+references = ["../../tools/check-netflix-dpad/steps-14-watch-keys.ps1", "../../tools/check-netflix-dpad/page-expressions.ps1", "deferred-work.md, DW-146, DW-147, DW-152, DW-156"]
+
+[[entry]]
+id = 13
+type = "story"
+title = "PageRuntime poza odtwarzaczem: Klawiatura bez pola na search oddaje fokus polu wyszukiwania (DW-299) i fakt odzyskania ringu po przerysowaniu wiersza (DW-154)"
+description = "(1) DW-299, według EXPERIENCE „Klawiatura bez pola” i AD-8 („Kierunek strony, poza 8.25”): na ekranie `search` Netflixa Klawiatura bez pola (np. z fokusem na wynikach) oddaje fokus polu wyszukiwania z zapytaniem i karetką na końcu, a OSK przejmuje pole bez zamykania. Zamknięcie OSK bez pola zostawia ring Netflixa dokładnie tam, gdzie był (ta sama karta, także w modalu), a nie na pierwszym wyniku. Zmiana w `web/page/runtime` (`osk`, `focus.suspend`, nowy hak drivera `onOskOpened`) i w driverze Netflixa (`onOskClosed`, pole wyszukiwania). (2) DW-154: PageRuntime zgłasza odzyskanie ringu po przerysowaniu wiersza (`FocusEngine.recover`) jako fakt mostu albo pole istniejącego faktu według decyzji wpisu 3 (AD-7), a host loguje go na `info`; `console.info` odpada, bo `Assert-PageSilent` liczy wpisy `[MediaStation]`. DW-151 (tożsamość wiersza) zostaje obserwacją: nowy fakt pokaże, kiedy recover zadziałał. Wpis rozszerza `tools/check-osk-netflix.ps1` o część Klawiatury bez pola na `search` (dziś część 1b sprawdza tylko `/browse`). Wpis zmienia `web/page`, więc `tools/check-netflix-pause.ps1` biegnie jak przy każdym wpisie tej epiki (decyzja w Notes, 2026-11-27 (auto))."
+verify = "Na bieżącej maszynie w `web/`: `npm run contracts`, `npm run typecheck`, `npm test` przechodzą z testami Vitest: Klawiatura bez pola na `search` stawia fokus DOM na polu z karetką na końcu, zamknięcie OSK bez pola przywraca ring na tę samą kartę (także w modalu), recover po przerysowaniu wysyła fakt; `dotnet test` przechodzi z testem logu faktu, gdy kontrakt się zmienia. Na żywo: `tools/check-osk-netflix.ps1` kod 0 z częścią Klawiatury bez pola na `search` (albo nazwany znany czerwony krok z wpisem DW), `tools/check-netflix-dpad.ps1` i `tools/check-netflix-pause.ps1` kod 0, `--smoke netflix` przechodzi. Wpisy DW-299 i DW-154 dostają `status: done`."
+covers = ["CAP-9", "CAP-8"]
+after = [3, 9, 14]
+hitl = false
+risk = "medium"
+references = ["ux-mediastation/EXPERIENCE.md, „Klawiatura bez pola” (punkt Netflix, ekran `search`; zamknięcie OSK bez pola)", "architecture-mediastation/architecture-mediastation.md, AD-6, AD-7 (po wpisie 3, DW-154), AD-8 („Klawiatura bez pola”)", "deferred-work.md, DW-151, DW-154, DW-299"]
+
+[[entry]]
+id = 12
+type = "story"
+title = "Narzędzia Netflixa: krok 4 check-netflix-screens (DW-229), sonda wolnej sieci (DW-186) i wspólny klient CDP sond (DW-213)"
+description = "(1) DW-229: `tools/check-netflix-screens.ps1` krok 4 (`title-closing`) szuka przycisku zamknięcia na `/title/<jbv>` selektorem, którego Netflix dziś nie ma; krok bierze selektor z drivera (ten sam co reguła Back dla `title`) albo zamyka przez Back, a cała sekwencja `pageScreen` przechodzi. (2) DW-186: `tools/probe-slow-netflix.mjs` podłącza się przez `Target.setAutoAttach` (także workery) albo `/json/version` przed pierwszym żądaniem i ma sprawdzony wzorzec żądań dzisiejszego Netflixa. (3) DW-213: cztery ręczne klienty CDP w `tools/*.mjs` (sonda panelu, sonda paska z wpisu 1, sonda wolnej sieci, sonda zrzutów) dzielą jeden moduł klienta CDP ze strażnikiem `Runtime.enable` (AD-1) i obsługą `foreground.lock`. Sweep 8.11 odrzucił wspólny klient, bo zmiana sond wymaga ich żywego przebiegu na koncie, a sweep go zakazywał; ten wpis ma żywe przebiegi sond w granicach z wpisu 1. Jedna implementacja powrotu pozycji i jedno `Stop-CouldNotRun` są poza zakresem, jeśli reguły `stop-functions` tego zabraniają; plan to zapisuje w DW-213."
+verify = "Na bieżącej maszynie: `node --check` każdej zmienionej sondy, reguły `merge_checks` dla `tools/*.ps1` (`tools/check-checks-module.ps1` i `tools/check-run-entries.ps1` w 5.1 i 7) i `tools/run-all-check-selftests.ps1` w 5.1 i 7. Na żywo `tools/check-netflix-screens.ps1` kod 0 z krokiem 4 zielonym, `tools/probe-slow-netflix.mjs` z `check-smoke` wstrzymuje co najmniej jedno żądanie zimnego startu (kod 0), sonda panelu i sonda paska kończą się kodem 0 na wspólnym kliencie. Wpisy DW-229, DW-186, DW-213 dostają `status: done` albo `Update` z węższym zakresem."
+covers = ["CAP-8"]
+after = [1]
+hitl = false
+risk = "low"
+references = ["../../tools/check-netflix-screens.ps1", "../../tools/probe-slow-netflix.mjs", "../../tools/netflix-watch-panel-probe.mjs", "deferred-work.md, DW-186, DW-213, DW-229"]
+
+[[entry]]
+id = 15
+type = "story"
+title = "Refactor sweep"
+description = "Tylko sprzątanie. Zakres ustala start wpisu z planów i znalezisk przeglądów, które epika odłożyła, oraz z otwartych wpisów rejestru z `owner: epic-netflix-player`. Zakres, który inny wpis wypchnął, to nowy wpis, nie sweep. Na końcu każdy otwarty wpis rejestru tej epiki ma `status: done` albo `Update` z datą, powodem i nowym właścicielem (zbiorczy odbiór na UM760 albo backlog)."
+verify = "Na bieżącej maszynie przechodzą wszystkie reguły `merge_checks`, które dotyczą zmienionych ścieżek, `dotnet test` oraz w `web/` `npm run contracts`, `npm run typecheck`, `npm test`. Na żywo `tools/check-netflix-dpad.ps1` i `tools/check-netflix-pause.ps1` kod 0, gdy sweep zmienia `web/page` albo te kontrole, i `--smoke netflix` przechodzi. Żaden wpis rejestru z `owner: epic-netflix-player` nie ma `status: open` bez `Update` z tego sweepu."
+covers = ["CAP-8"]
+after = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+hitl = false
+risk = "low"
