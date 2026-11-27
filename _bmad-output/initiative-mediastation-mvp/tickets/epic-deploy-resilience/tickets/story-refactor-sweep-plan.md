@@ -3,14 +3,14 @@ title: 'Refactor sweep'
 type: 'refactor'
 ticket: '19'
 created: '2026-11-27'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: 'f18daa605a8428a18907f993965ac3aaf54008bd'
 route: 'full'
 route_source: 'pinned'
 risk: 'low'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -109,9 +109,79 @@ deferred: []
 
 ## Implementation Notes
 
+Dev 11.19, 2026-11-27 (auto), maszyna UM760 (MEDIASTATION, F7BSI, EliteMini Series). Baza `f18daa6`, kod w commicie `d1715bf`.
+
+**Lista przeniesień z uzasadnieniem (usunięte kopie: 26 definicji, dodane do modułu: 9).**
+
+| Co | Skąd (kopie) | Dokąd | Uzasadnienie |
+|----|--------------|-------|--------------|
+| `Get-FileState` | `check-moonlight-return.ps1`, `check-audio-tiles.ps1` (bez wywołań) | moduł | ciała identyczne; DW-353 |
+| `Get-LastRule` | `check-moonlight-return.ps1`, `check-audio-tiles.ps1` | moduł | ciała identyczne |
+| `Get-RunMark` | `check-audio-tiles.ps1` | `Get-Mark -App $app` (moduł, 11.21) | to samo wyrażenie; `$app` było zmienną skryptu, teraz parametr; 2 wywołania |
+| `Test-PortListening` | `check-smoke.ps1` | `Test-TcpPortListening` (moduł) | ciała identyczne; 1 wywołanie |
+| `Get-ShellHandle` | `check-browserhost-adopt.ps1` | `Get-ManagedShellHandle` (moduł) | ciała identyczne; 1 wywołanie |
+| `New-Found` | `check-install`, `check-supervise`, `check-smoke`, `check-hotfix-driver`, `check-update` | moduł | jedna linia, identyczna (5 kopii) |
+| `Get-EdgeExe`, `Get-CheckEdgeExe` | `check-hotfix-driver.ps1`, `check-supervise.ps1` | `Get-CheckEdgeExe` (moduł) | te same ciała, różne nazwy; 1 wywołanie w hotfix, 2 w supervise |
+| `Get-FreePort` | `check-update.ps1`, `check-shell-long-title.ps1` | moduł | ciała identyczne |
+| `Complete-Step` | `check-install`, `check-supervise`, `check-hotfix-driver`, `check-update` | moduł z `-Failures` (ostatni parametr) | wersje install i update to wersja supervise bez `-Status`; z pustym `-Status` wynik ten sam; 42 wywołania dostały `-Failures $failures` |
+| `Read-CheckLog` | `check-supervise.ps1`, `check-hotfix-driver.ps1` | moduł z `-Folder` | ciała identyczne poza `$checkLogsDir`, który wchodzi parametrem (nie `Context.LogsDir`, bo ten ustawia się później); 7 wywołań |
+| `Save-RunLog`, `Save-Slice` | `check-smoke.ps1`, `check-update.ps1` | `Save-RunLog -EvidenceDir` (moduł) | ciała identyczne poza nazwą; `$utf8` skryptu to to samo kodowanie co `$script:Utf8` modułu |
+| `Start-TestTask` | `check-install.ps1`, `check-supervise.ps1` | moduł z `-TaskName` | ciała identyczne poza `$taskName`; 14 wywołań |
+| `Normalize` / `Replace('/', '\\').TrimEnd('\\')` | `ApplyVersionTarget`, `SupervisorHandoff`, `SupervisorRun`, `VersionFolderStore` | `VersionFolder.NormalizeRoot` | wyrażenie to samo, 4 kopie |
+| `"MediaStation"` | `VersionFolderStore` | `VersionFolder.ProcessName` | jedna stała |
+| zapis `.tmp` + `File.Move(overwrite)` | `ApplyVersionMode`, `ApplyUpdateExecutor`, `RejectedVersionsFile` | `AtomicFile.WriteAllText` | `File.WriteAllText` bez kodowania pisze UTF-8 bez BOM, tak samo jak `UTF8Encoding(false)`, więc bajty są te same; `CreateDirectory` zostaje u wywołującego |
+| `.partial-` / `.stale-` | `Updater` (2 nazwy, 1 regex) | stałe `PartialKind`, `StaleKind`, `LeftoverFolderName` | regex zbudowany z tych stałych ma ten sam tekst |
+| opisy `ExitCode` | `ExitCode.cs` | angielskie `///` | diff tylko komentarze; wartości i kolejność bez zmian |
+
+**Kopie, które zostają, i powód.**
+- `check-smoke.ps1`: `Complete-Step` zmienione na `Complete-SmokeStep` (parametry `-Reason`, `-Status`, `$notApplicable`; inna funkcja, a `single-source` oznaczyłaby starą nazwę).
+- `check-install.ps1`: `Save-RunSlices` (inny kształt niż `Save-RunLog`).
+- `VersionFolderStore.Busy` (`path.Replace('/', '\\')` bez `TrimEnd`): inne wyrażenie, nie kopia. `CompositionRoot.cs:748` zostaje (nie zamienia `/`).
+- `SupervisorRun.ReadRejected` i `Updater.ReadRejected`: różna polityka błędów. Wyrażenia regularne wersji w `install.ps1`, `package.ps1`, `release.yml` zostają; `install.ps1` dostał tylko komentarz z odnośnikiem do `VersionFolder.IsValidName`.
+- Reszta z listy „Never”: `Stop-CouldNotRun`, `Problem`, `Get-RestoreProblems` (dwie różne funkcje o tej nazwie), `Assert-Case`/`Assert-One`/`Expect`/`Score`/`Drop`/`MutateLine`, `Get-Foreground`, `Read-CheckLogLines`, `Get-Transitions`, `Wait-State`, `Get-ForegroundPid`.
+- `Get-ShellHandle` (9 kopii), `Get-Foreground` (12) i `Get-FileDigest` (1) w kontrolach spoza dziewięciu: DW-361.
+
+**Wyjątki od planu.** (1) `Complete-Step` w module ma `-Failures` jako ostatni parametr, żeby kolejność pozycyjna starych parametrów została. (2) `AtomicFile.WriteAllText` nie tworzy katalogu: dwa miejsca tworzą go przed `try`, trzecie przed zapisem, więc kolejność kroków jest ta sama. (3) Opis `VersionFolder` mówi, że `-notmatch` w skryptach ignoruje wielkość liter (`release.yml` ma `-cnotmatch`), bo plan wymieniał „wielkość liter” jako różnicę.
+
+**Przegląd `ExitCode`.** Wartości 0, 2, 3, 5–16 rosną bez powtórzeń i bez zmiany kolejności; 1 (ogólna awaria) i 4 (usunięty kod) zostają wolne celowo, co mówi `<remarks>`; `ExitCodeTests` przypina nazwy i wartości i przechodzi bez zmiany. Zmieniły się tylko komentarze `///`.
+
+**Rejestr.** DW-353 `done` z `resolution`; nowe DW-354–DW-360 (7 odroczonych pozycji planów bez wpisu) i DW-361 (kopie poza listą). Sprawdzono, że DW-114 (zablokowana nawigacja) to inny przypadek niż DW-354 (nawigacja w tym samym dokumencie). Reszta wpisów z listy briefu zostaje otwarta albo poza zakresem, jak w Design Notes.
+
+**Wyniki weryfikacji (UM760).**
+- `dotnet test MediaStation.slnx`: HEAD i baza `f18daa6` po 5415 zielonych, 0 porażek, 1 pominięty (opt-in DW-301); lista testów ta sama; `git diff --stat f18daa6 HEAD -- tests/` pokazuje tylko `MediaStation.App.Tests.csproj` (+1 wiersz). Znanych wahań w tym przebiegu nie było.
+- Lista `warn` produktu (skrypt z Verification, `git show <rev>:<plik>`): baza i HEAD identyczne, 92 nazwy (242 i 243 pliki `.cs`; nowy to `AtomicFile.cs`).
+- `-SelfTest` dziewięciu kontroli (`install`, `supervise`, `audio-tiles`, `smoke`, `hotfix-driver`, `update`, `browserhost-adopt`, `moonlight-return`, `shell-long-title`) w 5.1 i pwsh 7, baza i HEAD: kod 0 i identyczne wiersze `PASS` (18 par plików identycznych).
+- `check-checks-module.ps1` w 5.1 i pwsh 7: exit 0, z 10 nowymi przypadkami (`file-state`, `last-rule`, `new-found`, `check-edge-exe`, `free-port`, `complete-step`, `check-log-entries`, `check-log-no-folder`, `run-log-saved`, `start-test-task-missing`). Dowód czerwieni `single-source`: z dopisanym `function New-Found { }` w `check-smoke.ps1` exit 1 i `FAIL single-source: ... check-smoke.ps1:991 New-Found`; po cofnięciu skrót pliku ten sam.
+- `git grep` definicji z AC: każda z dziewięciu nazw ma jedną definicję, w module; pięć starych nazw i `Get-ShellHandle` nie występują w dziewięciu plikach kontroli.
+- `npm run contracts` i `npm test` w `web/`: 2069 testów zielonych; `git diff --stat f18daa6 HEAD -- web/ _bmad/` puste.
+- Parser `ParseFile` w 5.1 i pwsh 7 na każdym zmienionym pliku `tools/`: 0 błędów.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-27 — Review pass
+- verdicts: 23 findings — high 0, medium 0, low 12, false 7, maybe-false 4
+- findings:
+  - `[low]` `[patch]` Blind 1 and Edge 1: `Complete-Step` has `-Failures` optional, so a caller without it throws on `.Add` after the record is written — real for a future caller (all 60 current calls pass it); fixed: `[Parameter(Mandatory)][AllowEmptyCollection()]` (an empty list must stay allowed).
+  - `[false]` `[reject]` Blind 2: `Complete-SmokeStep` is a near-copy — it has `-Reason`, `-Status` and `$notApplicable` handling that the module function does not; the plan decided to keep it under another name.
+  - `[false]` `[reject]` Blind 3: no test of `AtomicFile` — `VersionFolderStoreTests` (overwrite, no `.tmp` left, no BOM, old text kept on failure) and `ApplyUpdateExecutorTests` cover it through its callers (Verification Gap read them); a new product test is excluded by the plan.
+  - `[low]` `[reject]` Blind 4 and Edge 4: `<path>.tmp` stays after a failed move and the `.tmp` name is fixed — the three copies did the same; a cleanup is a behaviour change, and a stale `.tmp` is overwritten by the next write.
+  - `[low]` `[reject]` Blind 5: no flush or `File.Replace` for a power cut — the same as the copies; behaviour change.
+  - `[low]` `[reject]` Blind 6: `NormalizeRoot` edge cases (`C:\`, empty) — the expression is byte-identical to the four copies and `ApplyVersionTargetTests`, `SupervisorHandoffTests` and `VersionFolderStoreTests` pin the slash and trailing-separator cases; no new product test.
+  - `[low]` `[reject]` Blind 7: `NormalizeRoot` and `ProcessName` placement in `VersionFolder` — cosmetic; the plan names `VersionFolder` as the home.
+  - `[false]` `[reject]` Blind 8: name rule drift between `install.ps1` and `VersionFolder` — the differences are the plan's `Never` and are now written in both comments; `package.ps1` and `release.yml` keep their own regex and are named in the `VersionFolder` doc.
+  - `[low]` `[reject]` Blind 9 and Verification Gap 1: no test ties `LeftoverFolderName` to the sweep regex — `Guid.ToString("N")` gives 32 lower-case hex characters, which the regex matches (read); the constants are shared now, so only the guid format could drift, and a new product test is excluded.
+  - `[low]` `[patch]` Blind 10 and Edge 5: the `ExitCode` remark said the updater added codes 9 to 16 — the updater has no code; fixed: "the supervisor, the shell, `--smoke` and the version switch". The translation of the descriptions is the plan's task and AGENTS.md gives code comments in English.
+  - `[low]` `[patch]` Blind 11: DW-361 listed only 4 files for 12 `Get-Foreground` copies — fixed: all 12 files named. The origin `Dev 11.19` stays; each entry names its source ticket in `source_spec`.
+  - `[false]` `[reject]` Edge 2: a forced `-Status` with problems gives a `pass` record — the old `check-supervise.ps1` copy did the same and the module function is that copy.
+  - `[false]` `[reject]` Edge 3: `Read-CheckLog -Folder ''` throws — the old copies threw on the same `Test-Path` with an empty `$checkLogsDir`, and the scripts set it before any call.
+  - `[false]` `[reject]` Edge 6: DW-353 `status: done` instead of `closed` — the register uses `done <date>` for a fixed entry (all of its other fixed entries).
+  - `[maybe-false]` `[reject]` Verification Gap 2: DW-354 is not verified or tested — a new open entry for a deferred item of 11.4, its severity is marked "unverified", and it changes behaviour.
+  - `[false]` `[reject]` Intent 1: `staging` and the rejected list are not centralised in `install.ps1` — the plan found them already in one place in C# (`DataPaths`, `RejectedVersions`); `install.ps1` copies the literals as an oracle.
+  - `[maybe-false]` `[reject]` Intent 2: 9 `Get-ShellHandle`, 12 `Get-Foreground` and 1 `Get-FileDigest` copies remain in other checks — recorded as DW-361 with the reason (checks that must not run live, a script-specific `Add-Type` type).
+  - `[maybe-false]` `[patch]` Intent 3: no written result of the `ExitCode` review — values 0, 2, 3, 5–16 ascend with no repeat, 1 and 4 are free on purpose (the `<remarks>` say why); written into Implementation Notes.
+  - `[maybe-false]` `[reject]` Intent 4: the call sites of the live drivers (`-Failures`, `-Folder`, `-TaskName`, `-EvidenceDir`) are not reached by `-SelfTest` — they are the E2E stage (`check-install`, `check-update`, `check-supervise`), as the plan's Verification says; each call was read in the diff and the old names are gone.
 
 ## Design Notes
 
@@ -157,3 +227,17 @@ deferred: []
 ## Auto Run Result
 
 Status: ready-for-dev (Plan 11.19, 2026-11-27, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series). Przebieg zatrzymany po planowaniu na polecenie briefu (`Halt after planning.`). Baza `f18daa605a8428a18907f993965ac3aaf54008bd`, drzewo czyste na starcie. Zakres: z 28 wpisów rejestru z listy briefu w zakresie jest tylko DW-353; 13 odroczonych pozycji planów zmienia zachowanie (7 bez wpisu dostaje DW-354–DW-360). Ostrzeżenie `oversized`: plan ma ok. 2000 słów z powodu listy decyzji i mapy kopii.
+
+Status: built (Dev 11.19, 2026-11-27, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series). Commits `d1715bf` (zmiana) i `5ce33a9` (poprawki przeglądu); baza `f18daa605a8428a18907f993965ac3aaf54008bd`.
+
+**Zmiana.** `VersionFolder.NormalizeRoot` i `ProcessName` zastąpiły 4 kopie normalizacji katalogu instalacji i literał nazwy procesu; `AtomicFile.WriteAllText` zastąpił 3 zapisy `.tmp` + `Move`; `Updater` buduje nazwy `.partial-`/`.stale-` i regex sprzątania z dwóch stałych; opisy `ExitCode` po angielsku (wartości i kolejność bez zmian); dziewięć funkcji (`Get-FileState`, `Get-LastRule`, `New-Found`, `Get-CheckEdgeExe`, `Get-FreePort`, `Complete-Step`, `Read-CheckLog`, `Save-RunLog`, `Start-TestTask`) w `MediaStation.Checks.psm1` z 10 przypadkami w `check-checks-module.ps1`; kopie usunięte z 9 kontroli; rejestr: DW-353 `done`, nowe DW-354–DW-361.
+
+**Pliki.** `src/MediaStation.Core/Supervise/VersionFolder.cs`, `ApplyVersionTarget.cs`, `SupervisorHandoff.cs`, `SupervisorRun.cs`, `src/MediaStation.Core/Cli/ExitCode.cs`, `src/MediaStation.App/Supervise/AtomicFile.cs` (nowy), `ApplyVersionMode.cs`, `ApplyUpdateExecutor.cs`, `VersionFolderStore.cs`, `src/MediaStation.App/Update/Updater.cs`, `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj` (link nowego pliku), `tools/MediaStation.Checks.psm1`, `tools/check-checks-module.ps1`, `tools/check-{install,supervise,audio-tiles,smoke,hotfix-driver,update,browserhost-adopt,moonlight-return,shell-long-title}.ps1`, `tools/install.ps1` (komentarz), `_bmad-output/initiative-mediastation-mvp/deferred-work.md`.
+
+**Przegląd (thorough, 4 soczewki).** 23 ustalenia: 0 high, 0 medium, 12 low, 7 false, 4 maybe-false. Poprawki (3, wszystkie low): `Complete-Step -Failures` obowiązkowy z pustą listą dozwoloną; zdanie w `<remarks>` `ExitCode` o źródle kodów 9–16; lista 12 plików `Get-Foreground` w DW-361; plus zapis wyniku przeglądu `ExitCode` w Implementation Notes. Odroczone: 0. Odrzucone (z powodem w Review Triage Log): kopia `Complete-SmokeStep` (inna funkcja, decyzja planu), brak nowych testów produktu dla `AtomicFile`, `NormalizeRoot` i nazw `Updater` (plan zakazuje nowych testów produktu; istniejące testy pokrywają), `.tmp` po nieudanym `Move` i brak flush (zachowanie kopii, zmiana zachowania), różnice reguł nazwy w skryptach (zostają celowo), `status: done` w rejestrze (konwencja rejestru), pozostałe kopie `Get-ShellHandle`/`Get-Foreground`/`Get-FileDigest` (DW-361), wywołania w żywych kontrolach (etap E2E).
+
+**Zalecenie przeglądu następczego:** `followup_review_recommended: false` (0 poprawek high, 0 medium).
+
+**Weryfikacja (UM760).** `dotnet test MediaStation.slnx` na HEAD `d1715bf` i bazie: po 5415 zielonych, 0 porażek, 1 pominięty (opt-in DW-301); po poprawkach przeglądu (zmiana: komentarze `///` i atrybut parametru PowerShell) `dotnet build` czysty i `ExitCodeTests` zielone. `git diff --stat f18daa6 HEAD -- tests/`: tylko `MediaStation.App.Tests.csproj`. Lista `warn` produktu: identyczna na bazie i HEAD (92 nazwy). `-SelfTest` dziewięciu kontroli w 5.1 i pwsh 7, baza vs HEAD: kod 0, identyczne wiersze (18 par). `check-checks-module.ps1` i `check-run-entries.ps1` w 5.1 i pwsh 7: exit 0 (także po poprawkach). `run-all-check-selftests.ps1` na ostatnim HEAD `5ce33a9`: 5.1 `SELFTESTS PASS: 24 checks x 2 editions, 430.0 s`, pwsh 7 `SELFTESTS PASS ... 408.8 s`, 0 nieudanych przebiegów. `npm run contracts` i `npm test` w `web/`: 2069 zielonych. `git diff --stat f18daa6 HEAD -- web/ _bmad/` puste. Dowód czerwieni `single-source` z dopisanym `function New-Found { }` w `check-smoke.ps1`: exit 1. Parser: 0 błędów w obu edycjach. Znanych wahań testów (DW-344, DW-348, `ForegroundTextSinkNotepadTests`, `OskWindowCornerHoverTests`) w przebiegach nie było.
+
+**Ryzyka resztkowe.** Wywołania w żywych kontrolach `check-install`, `check-update`, `check-supervise` (nowe parametry `-Failures`, `-Folder`, `-TaskName`, `-EvidenceDir`) nie są objęte `-SelfTest`; pokrywa je etap E2E (`## Verification`, E2E). Kopie `Get-ShellHandle`, `Get-Foreground`, `Get-FileDigest` w innych kontrolach zostają (DW-361).
