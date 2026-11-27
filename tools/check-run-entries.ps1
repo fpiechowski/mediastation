@@ -365,7 +365,14 @@ $landingCases = @(
     @{ name = 'landing-one-attempt-at-rest-too-far'; attempts = @((A 5 0), (A 7 2), (A 9 1)); threshold = 3; expect = 'moving off=5 still=1 drift=2' },
     @{ name = 'landing-edge-one-px'; attempts = @((A 1 0)); threshold = 1; expect = 'ok off=1 still=1 drift=0' },
     @{ name = 'landing-edge-gap-over-one-px'; attempts = @((A 30 0), (A 30 0), (A 30 0)); threshold = 1; expect = 'mismatch off=30 still=3 drift=0' },
-    @{ name = 'landing-edge-moving'; attempts = @((A 3 4), (A 2 6), (A 5 2)); threshold = 1; expect = 'moving off=2 still=0 drift=6' }
+    @{ name = 'landing-edge-moving'; attempts = @((A 3 4), (A 2 6), (A 5 2)); threshold = 1; expect = 'moving off=2 still=0 drift=6' },
+    # Ticket 11.17 (DW-271): two attempts at rest that disagree with each other are a cursor moved by another source between the reads, not a steady mismatch.
+    @{ name = 'dw271-steady-offset-is-mismatch'; attempts = @((A 4 0), (A 4 0), (A 4 0)); threshold = 3; expect = 'mismatch off=4 still=3 drift=0' },
+    @{ name = 'dw271-offsets-at-rest-that-differ-are-moving'; attempts = @((A 4 0), (A 9 0)); threshold = 3; expect = 'moving off=4 still=2 drift=0' },
+    @{ name = 'dw271-spread-at-the-threshold-is-mismatch'; attempts = @((A 4 0), (A 7 0)); threshold = 3; expect = 'mismatch off=4 still=2 drift=0' },
+    @{ name = 'dw271-spread-over-the-threshold-is-moving'; attempts = @((A 4 0), (A 8 0)); threshold = 3; expect = 'moving off=4 still=2 drift=0' },
+    @{ name = 'dw271-edge-gaps-that-differ-over-one-px-are-moving'; attempts = @((A 30 0), (A 33 0), (A 30 0)); threshold = 1; expect = 'moving off=30 still=3 drift=0' },
+    @{ name = 'dw271-a-landing-still-wins-over-the-spread'; attempts = @((A 4 0), (A 9 0), (A 2 0)); threshold = 3; expect = 'ok off=2 still=3 drift=0' }
 )
 foreach ($c in $landingCases) {
     try {
@@ -492,6 +499,224 @@ foreach ($c in $cardCases) {
     catch { $got = 'THROW: ' + $_.Exception.Message }
     Report -Variant 'cursor' -Name $c.name -Got $got -Expect $c.expect
 }
+
+# Ticket 11.17: the decisions that tools/check-osk-netflix.ps1 took out of its steps, each with a green and a red case, named by the entry of the register they close
+# (DW-298, DW-275, DW-276, DW-280). The functions come out of the AST of the script, as above, and run over synthetic measurements.
+foreach ($name in 'Test-InRect', 'Test-InInsetBand', 'Get-ReopenClipVerdict', 'Get-CornerClickProblems', 'Get-AfterCloseSampleProblems', 'Get-PreviewControlProblems', 'Get-DoneHoldProblems', 'Get-SeriesExitFindings', 'Add-SeriesExitFindings', 'Get-ShortHoldProblems', 'Add-KnownRed') {
+    $found = @($oskAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))
+    if ($found.Count -ne 1) { Report -Variant 'steps' -Name "step-function $name" -Got "$($found.Count) definitions" -Expect '1 definitions'; continue }
+    . ([ScriptBlock]::Create($found[0].Extent.Text))
+}
+function Report-Problems([string]$Name, [object[]]$Problems, [string]$Pattern, [int]$Count) {
+    # `Count` problems, and, when a pattern is given, one of them matches it.
+    $list = @($Problems)
+    $matched = if ($Pattern.Length -eq 0) { 'n/a' } else { [string](@($list | Where-Object { $_ -match $Pattern }).Count -ge 1) }
+    Report -Variant 'steps' -Name $Name -Got ('problems={0} match={1}' -f $list.Count, $matched) -Expect ('problems={0} match={1}' -f $Count, $(if ($Pattern.Length -eq 0) { 'n/a' } else { 'True' }))
+}
+
+# DW-298: the band of 4.0 is [rect.Left, clip.Left) over the height of the rectangle; the reopened window of `reopen-open-back` decides N/A, not a failed clip.
+$bandRect = Rc 224 1388 3616 2052
+$bandClip = Rc 237 1401 3603 2039
+function Pt([int]$X, [int]$Y) { [pscustomobject]@{ X = $X; Y = $Y } }
+foreach ($c in @(
+        @{ name = 'dw298-band-the-left-edge-is-in-the-band'; point = (Pt 224 1720); clip = $bandClip; expect = 'True' },
+        @{ name = 'dw298-band-the-last-pixel-of-the-strip'; point = (Pt 236 1720); clip = $bandClip; expect = 'True' },
+        @{ name = 'dw298-band-inside-the-clip-is-not-in-the-band'; point = (Pt 237 1720); clip = $bandClip; expect = 'False' },
+        @{ name = 'dw298-band-left-of-the-window-is-not-in-the-band'; point = (Pt 223 1720); clip = $bandClip; expect = 'False' },
+        @{ name = 'dw298-band-above-the-window-is-not-in-the-band'; point = (Pt 224 1387); clip = $bandClip; expect = 'False' },
+        @{ name = 'dw298-band-a-window-with-no-strip-has-no-point'; point = (Pt 224 1720); clip = (Rc 224 1388 3616 2052); expect = 'False' })) {
+    Report -Variant 'steps' -Name $c.name -Got ([string](Test-InInsetBand -Point $c.point -Rect $bandRect -Clip $c.clip)) -Expect $c.expect
+}
+$reopen = Get-ReopenClipVerdict -Label 'results-back' -CursorInside $true -Engaged $true -ClipText '1,2,3,4'
+Report -Variant 'steps' -Name 'dw298-reopen-inside-and-engaged' -Got ('problem=[{0}] na=[{1}]' -f $reopen.problem, $reopen.notApplicable) -Expect 'problem=[] na=[]'
+$reopen = Get-ReopenClipVerdict -Label 'results-back' -CursorInside $true -Engaged $false -ClipText '1,2,3,4'
+Report -Variant 'steps' -Name 'dw298-reopen-inside-not-engaged-is-a-problem' -Got ('problem=[{0}] na=[{1}]' -f $reopen.problem, $reopen.notApplicable) -Expect 'problem=[results-back: the clip did not engage after the reopen with the cursor inside the keyboard window (GetClipCursor is 1,2,3,4)] na=[]'
+$reopen = Get-ReopenClipVerdict -Label 'results-back' -CursorInside $false -Engaged $false -ClipText '1,2,3,4'
+Report -Variant 'steps' -Name 'dw298-reopen-outside-is-not-applicable' -Got ('problem=[{0}] na-has-reason=[{1}]' -f $reopen.problem, ($reopen.notApplicable -like '*reopen-open-back*outside the reopened keyboard window*')) -Expect 'problem=[] na-has-reason=[True]'
+
+# DW-275: the decision of the corner click of 4.6. Today the live click never reaches the page (the clip corner is in the rounded region), so the red fixtures
+# carry the proof that the decision would see it: a click the page counted, a recorder that was not in the page, a close, a typed key.
+function Corner([hashtable]$Change = @{}) {
+    $record = [ordered]@{ name = 'up-left'; atX = 237; atY = 1401; onKeyboard = $true; movesBase = 4; pageMoves = 0; clicksBefore = 0; pageClicks = 0; closed = 0; open = $true; focusLost = 0; fieldFocused = $true; fieldIsMarker = $true; applied = 0 }
+    foreach ($key in $Change.Keys) { $record[$key] = $Change[$key] }
+    return [pscustomobject]$record
+}
+Report-Problems 'dw275-corner-click-swallowed' @((Get-CornerClickProblems -Record (Corner)).problems) '' 0
+Report-Problems 'dw275-corner-click-reached-the-page' @((Get-CornerClickProblems -Record (Corner @{ pageClicks = 1 })).problems) '^cursor: a click in the up-left corner reached the page$' 1
+Report-Problems 'dw275-corner-click-recorder-missing' @((Get-CornerClickProblems -Record (Corner @{ clicksBefore = -1; pageClicks = -1 })).problems) 'click recorder was not in the page' 1
+Report-Problems 'dw275-corner-click-page-moved' @((Get-CornerClickProblems -Record (Corner @{ pageMoves = 2 })).problems) 'the page saw 2 mousemove' 1
+Report-Problems 'dw275-corner-not-on-the-keyboard' @((Get-CornerClickProblems -Record (Corner @{ onKeyboard = $false })).problems) 'is not over the keyboard window' 1
+Report-Problems 'dw275-corner-click-applied-by-keyboard' @((Get-CornerClickProblems -Record (Corner @{ applied = 1 })).problems) 'was applied by the keyboard' 1
+$cornerClosed = Get-CornerClickProblems -Record (Corner @{ closed = 1; open = $false; fieldFocused = $false })
+Report -Variant 'steps' -Name 'dw275-corner-click-closed-the-keyboard' -Got ('problems={0} closed={1} first=[{2}]' -f @($cornerClosed.problems).Count, $cornerClosed.keyboardClosed, @($cornerClosed.problems)[0]) -Expect 'problems=1 closed=True first=[cursor: a click in the up-left corner closed the keyboard]'
+
+# DW-276: the samples after the close (a preview or a hover in any sample, not only the last; outside the view, too short or none is "not measured") and the
+# positive control (a latch over all samples: the preview's modal covers the card, so the last sample alone has no hover).
+function Sample([int]$T, [bool]$Hover = $false, [bool]$Preview = $false, [bool]$InView = $true, [bool]$Sheet = $true) { [pscustomobject]@{ t = $T; inView = $InView; inCard = $true; cardHovered = $Hover; previewOpen = $Preview; pointerSheetOn = $Sheet } }
+function Quiet-Samples { @(0, 150, 300, 600, 1000, 1500, 2000, 2500, 3000 | ForEach-Object { Sample $_ }) }
+Report-Problems 'dw276-after-close-quiet-for-3-s' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples (Quiet-Samples)) '' 0
+$samples = @(Quiet-Samples | ForEach-Object { if ($_.t -eq 1000) { Sample 1000 $false $true } else { $_ } })
+Report-Problems 'dw276-after-close-preview-at-1-s' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples $samples) 'a hover preview opened under the closed keyboard \(first sample at 1000 ms' 1
+$samples = @(Quiet-Samples | ForEach-Object { if ($_.t -eq 600) { Sample 600 $true $false } else { $_ } })
+Report-Problems 'dw276-after-close-hover-at-0-6-s' @(Get-AfterCloseSampleProblems -Label 'results-done' -Samples $samples) 'has the hover after the close \(first sample at 600 ms' 1
+Report-Problems 'dw276-after-close-a-gap-in-the-samples' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples @(Quiet-Samples | Where-Object { $_.t -ne 1000 -and $_.t -ne 1500 -and $_.t -ne 2000 })) 'gap of 1900 ms, more than 500 ms' 1
+$samples = @(Quiet-Samples | ForEach-Object { Sample $_.t $false $false $false })
+Report-Problems 'dw276-after-close-outside-the-view' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples $samples) 'outside the view of the page.*not measured' 1
+Report-Problems 'dw276-after-close-samples-stop-early' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples @(Quiet-Samples | Where-Object { $_.t -le 2000 })) 'stop at 2000 ms, expected at least 3000 ms' 1
+Report-Problems 'dw276-after-close-no-samples' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples @()) 'no sample of the cursor point' 1
+# Independent review of 11.17: one late sample is not a span from the start (the first gap counts from t = 0), and a sample with no facts measured nothing.
+Report-Problems 'review-after-close-one-late-sample-is-not-measured' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples @((Sample 3000))) 'gap of 3000 ms' 1
+$samples = @(Quiet-Samples | ForEach-Object { if ($_.t -eq 1500) { [pscustomobject]@{ t = 1500; inView = $null; inCard = $null; cardHovered = $null; previewOpen = $null; pointerSheetOn = $true } } else { $_ } })
+Report-Problems 'review-after-close-a-sample-with-no-facts-is-not-measured' @(Get-AfterCloseSampleProblems -Label 'results-back' -Samples $samples) '1 samples after the close have no inView.*first at 1500 ms' 1
+Report-Problems 'dw276-after-close-sheet-off-at-the-end'@(Get-AfterCloseSampleProblems -Label 'results-back' -Samples @(Quiet-Samples | ForEach-Object { if ($_.t -eq 3000) { Sample 3000 $false $false $true $false } else { $_ } })) 'does not hold the sheet' 1
+function Control([double]$Seconds, [bool]$Hover, [bool]$Preview, [bool]$Sheet = $false, [bool]$Hidden = $false) { [pscustomobject]@{ seconds = $Seconds; pointerSheetOn = $Sheet; cardHovered = $Hover; previewOpen = $Preview; cursorHandleZero = $Hidden } }
+$wake = [pscustomobject]@{ wakeSeen = $true }
+# The run of ticket 11.16: hover from 0.83 s, the preview from 1.65 s, and in the last sample the card under the modal has no hover.
+$control1116 = @((Control 0.0 $false $false), (Control 0.83 $true $false), (Control 1.65 $true $true), (Control 2.4 $false $true))
+Report-Problems 'dw276-control-the-run-of-11-16-passes' @(Get-PreviewControlProblems -Wake $wake -Samples $control1116) '' 0
+Report-Problems 'dw276-control-no-hover-in-any-sample' @(Get-PreviewControlProblems -Wake $wake -Samples @((Control 0.0 $false $false), (Control 0.8 $false $true))) '^preview-control: the card under the cursor has no hover after the trusted moves$' 1
+Report-Problems 'dw276-control-no-preview-in-any-sample' @(Get-PreviewControlProblems -Wake $wake -Samples @((Control 0.0 $false $false), (Control 0.8 $true $false), (Control 1.6 $true $false))) '^preview-control: the preview detector saw no preview over a card$' 1
+Report-Problems 'dw276-control-the-moves-did-not-reach-the-page' @(Get-PreviewControlProblems -Wake ([pscustomobject]@{ wakeSeen = $false }) -Samples $control1116) 'BLOCKED \(ticket 8.23\)' 1
+Report-Problems 'dw276-control-the-sheet-is-still-on' @(Get-PreviewControlProblems -Wake $wake -Samples @((Control 0.0 $true $true), (Control 0.8 $true $true $true))) 'the sheet with pointer-events none is still on' 1
+Report-Problems 'dw276-control-the-cursor-is-still-hidden' @(Get-PreviewControlProblems -Wake $wake -Samples @((Control 0.0 $true $true), (Control 0.8 $true $true $false $true))) 'the cursor is still hidden' 1
+Report-Problems 'dw276-control-no-samples' @(Get-PreviewControlProblems -Wake $wake -Samples @()) 'no sample of the control loop' 1
+
+# DW-280: "Gotowe" held (mouse and OK), the series on "Usun" that the cursor leaves, and the hold below the threshold.
+function Done-Entry([hashtable]$Data = @{}) { $d = [ordered]@{ showId = 1; focusChanged = $false; typed = $false; deleted = $false; close = $null }; foreach ($k in $Data.Keys) { $d[$k] = $Data[$k] }; [pscustomobject]@{ msg = 'oskActionApplied'; data = [pscustomobject]$d } }
+Report-Problems 'dw280-done-held-does-nothing' @(Get-DoneHoldProblems -Label 'ok-hold-done' -Closed 0 -Open $true -Entries @((Done-Entry)) -FieldIsMarker $true) '' 0
+Report-Problems 'dw280-done-held-closed-the-keyboard' @(Get-DoneHoldProblems -Label 'ok-hold-done' -Closed 1 -Open $false -Entries @() -FieldIsMarker $true) '^ok-hold-done: "Gotowe" held past the threshold closed the keyboard$' 1
+Report-Problems 'dw280-done-held-asked-to-close' @(Get-DoneHoldProblems -Label 'ok-hold-done' -Closed 0 -Open $true -Entries @((Done-Entry @{ close = 'Done' })) -FieldIsMarker $true) 'closed, typed or deleted' 1
+Report-Problems 'dw280-done-held-typed' @(Get-DoneHoldProblems -Label 'cursor-hold-done' -Closed 0 -Open $true -Entries @((Done-Entry @{ typed = $true })) -FieldIsMarker $false) 'closed, typed or deleted' 2
+# The series of 4.7e (DW-280): the exit and the release outside the window are the product's (DW-339, `productGap`), the rest is the check's (`problems`).
+$seriesCase = Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 3 -Dropped 3 -PageClicks 0
+Report-Problems 'dw280-series-stops-at-the-exit' (@($seriesCase.problems) + @($seriesCase.productGap)) '' 0
+$seriesCase = Get-SeriesExitFindings -AtExit 2 -AfterExit 5 -Later 5 -Dropped 5 -PageClicks 0
+Report-Problems 'dw280-series-goes-on-after-the-exit' @($seriesCase.productGap) 'went on after the cursor left the window \(3 deletions' 1
+Report-Problems 'dw280-series-goes-on-after-the-exit-is-no-check-problem' @($seriesCase.problems) '' 0
+$seriesCase = Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 4 -Dropped 4 -PageClicks 0
+Report-Problems 'dw280-series-goes-on-after-the-release' @($seriesCase.productGap) 'went on after the release outside the window' 1
+Report-Problems 'dw280-series-goes-on-after-the-release-is-no-check-problem' @($seriesCase.problems) '' 0
+$seriesCase = Get-SeriesExitFindings -AtExit 2 -AfterExit 2 -Later 2 -Dropped 3 -PageClicks 0
+Report-Problems 'dw280-series-lost-more-than-logged' @($seriesCase.problems) 'lost 3 characters but 2 deletions' 1
+$seriesCase = Get-SeriesExitFindings -AtExit 2 -AfterExit 2 -Later 2 -Dropped 2 -PageClicks 1
+Report-Problems 'dw280-series-release-reached-the-page' @($seriesCase.problems) 'release outside the window reached the page' 1
+$seriesCase = Get-SeriesExitFindings -AtExit 0 -AfterExit 0 -Later 0 -Dropped 0 -PageClicks 0
+Report-Problems 'dw280-series-never-started' @($seriesCase.problems) 'series was not running' 1
+# DW-339 (ticket 11.17, E2E attempt 1): the series that goes on after the exit and the release is the product's, named apart from the problems of the check.
+# The run of attempt 1: 2 deletions at the exit, 7 after it, 14 after the release, 8 characters lost of a field of 8.
+$gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 14 -Dropped 8 -PageClicks 0 -LengthBefore 8
+Report-Problems 'dw339-series-gap-of-attempt-1-is-the-product-gap' @($gapFindings.productGap) 'went on after the cursor left the window' 2
+Report-Problems 'dw339-series-gap-of-attempt-1-emptied-field-is-no-check-problem' @($gapFindings.problems) '' 0
+# While the series runs on the log and the field are read a moment apart: the count of the lost characters is not judged then.
+$gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 9 -Dropped 10 -PageClicks 0 -LengthBefore 20
+Report-Problems 'dw339-series-gap-with-a-deletion-between-the-reads-is-no-check-problem' @($gapFindings.problems) '' 0
+$gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 3 -Dropped 3 -PageClicks 0 -LengthBefore 20
+Report-Problems 'dw339-series-that-stops-has-no-product-gap' @($gapFindings.productGap) '' 0
+$gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 3 -Dropped 2 -PageClicks 0 -LengthBefore 20
+Report-Problems 'dw339-series-an-unlogged-deletion-stays-a-check-problem' @($gapFindings.problems) 'lost 2 characters but 3 deletions' 1
+$gapFindings = Get-SeriesExitFindings -AtExit 0 -AfterExit 0 -Later 0 -Dropped 0 -PageClicks 0 -LengthBefore 0
+Report-Problems 'dw339-series-an-empty-field-before-is-not-emptied-by-the-series' @($gapFindings.problems) 'series was not running' 1
+$gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 9 -Dropped 9 -PageClicks 1 -LengthBefore 20
+Report-Problems 'dw339-series-a-page-click-stays-a-check-problem-beside-the-gap' @($gapFindings.problems) 'reached the page as a click' 1
+# Independent review of 11.17: a cursor that did not leave the window (a clamped or reverted move) makes the series a plain hold: a problem of the check, never the
+# known red of DW-339.
+$gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 14 -Dropped 8 -PageClicks 0 -LengthBefore 8 -CursorLeft $false
+Report-Problems 'review-series-cursor-that-stayed-in-is-a-check-problem' @($gapFindings.problems) 'the cursor did not leave the window' 1
+Report-Problems 'review-series-cursor-that-stayed-in-files-no-product-gap' @($gapFindings.productGap) '' 0
+$gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 14 -Dropped 8 -PageClicks 0 -LengthBefore 8 -CursorLeft $true
+Report-Problems 'review-series-cursor-that-left-keeps-the-product-gap' @($gapFindings.productGap) 'went on after' 2
+# Add-KnownRed and Add-SeriesExitFindings run in a child scope: they read `$knownRed`, `$StrictKnownRed` and `Problem` of the caller, and nothing here may leak into the
+# cases after it. Note and Add-Jsonl are the module's own (a script may not define them); the records go to a file of the temp directory.
+& {
+    $script:currentStep = '4'
+    $problems = New-Object System.Collections.Generic.List[string]
+    $knownRed = New-Object System.Collections.Generic.List[string]
+    $knownRedJsonl = Join-Path ([System.IO.Path]::GetTempPath()) ('check-run-entries-known-red-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+    Set-CheckContext -EvidenceJsonl $knownRedJsonl
+    function Problem { param([string]$Message) $problems.Add(('[{0}] {1}' -f $script:currentStep, $Message)) }
+    try {
+    $StrictKnownRed = $false
+    Add-KnownRed -Dw 'DW-339' -Message 'cursor-series-exit: the series went on'
+    Report-Problems 'dw339-known-red-is-listed-not-a-problem' @($problems) '' 0
+    Report -Variant 'steps' -Name 'dw339-known-red-is-listed-with-step-and-entry' -Got (($knownRed -join '|') + ' ' + (@(Get-Content -LiteralPath $knownRedJsonl | ForEach-Object { ($_ | ConvertFrom-Json).stage }) -join ',')) -Expect '[4] cursor-series-exit: the series went on (DW-339) known-red'
+    $StrictKnownRed = $true
+    Add-KnownRed -Dw 'DW-339' -Message 'cursor-series-exit: the series went on'
+    Report-Problems 'dw339-strict-known-red-is-a-problem' @($problems) 'cursor-series-exit: the series went on \(DW-339, -StrictKnownRed\)' 1
+    Report -Variant 'steps' -Name 'dw339-strict-known-red-is-not-listed-again' -Got ([string]$knownRed.Count) -Expect '1'
+    # The routing: a fault of the check is a Problem, a gap of the product is a known red, never the other way round.
+    $StrictKnownRed = $false
+    $problems.Clear(); $knownRed.Clear()
+    Add-SeriesExitFindings -Findings (Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 9 -Dropped 9 -PageClicks 1 -LengthBefore 20)
+    Report -Variant 'steps' -Name 'dw339-routing-a-page-click-is-a-problem-and-the-gap-is-known-red' -Got ('problems={0} knownRed={1} click={2}' -f $problems.Count, $knownRed.Count, @($problems | Where-Object { $_ -match 'reached the page as a click' }).Count) -Expect 'problems=1 knownRed=2 click=1'
+    $problems.Clear(); $knownRed.Clear()
+    Add-SeriesExitFindings -Findings (Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 3 -Dropped 3 -PageClicks 0 -LengthBefore 20)
+    Report -Variant 'steps' -Name 'dw339-routing-a-series-that-stops-files-nothing' -Got ('problems={0} knownRed={1}' -f $problems.Count, $knownRed.Count) -Expect 'problems=0 knownRed=0'
+    }
+    finally {
+        # Independent review of 11.17: the context and the temp file are reset also when a case throws.
+        Set-CheckContext -EvidenceJsonl ''
+        Remove-Item -LiteralPath $knownRedJsonl -Force -ErrorAction SilentlyContinue
+    }
+}
+# Independent review of 11.17: the switch that Add-KnownRed reads is the parameter of the check, by name, so -StrictKnownRed on the command line reaches it.
+$strictParam = @($oskAst.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -ceq 'StrictKnownRed' -and $_.StaticType -eq [switch] })
+$knownRedFn = $oskAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Add-KnownRed' }, $true)
+$readsStrict = ($null -ne $knownRedFn) -and @($knownRedFn.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ceq 'StrictKnownRed' }, $true)).Count -gt 0
+Report -Variant 'steps' -Name 'review-strict-known-red-is-the-switch-of-the-check' -Got ('param={0} read={1}' -f $strictParam.Count, $readsStrict) -Expect 'param=1 read=True'
+Report-Problems 'dw280-short-hold-is-a-click' @(Get-ShortHoldProblems -Deletes 1 -Holds 0 -Dropped 1) '' 0
+Report-Problems 'dw280-short-hold-took-the-long-step' @(Get-ShortHoldProblems -Deletes 2 -Holds 1 -Dropped 2) 'logged 1 hold entries' 3
+Report-Problems 'dw280-short-hold-deleted-nothing' @(Get-ShortHoldProblems -Deletes 0 -Holds 0 -Dropped 0) 'logged 0 deletions, expected exactly 1' 2
+
+# DW-291, DW-293 (module): `foregroundChanged owner=shell` in the scan, the budget of the wait after a Back, and the `foregroundSettleMs` it takes from a config.
+$sFgShell = '{"msg":"foregroundChanged","data":{"owner":"shell","appId":null}}'
+$sFgApp = '{"msg":"foregroundChanged","data":{"owner":"app","appId":"netflix"}}'
+$sCloseTs = '{"ts":"2026-11-15T12:00:00.000Z","msg":"oskClosed","data":{"reason":"back","showId":2}}'
+$sFgShellAt = { param([string]$Time) '{"ts":"2026-11-15T' + $Time + 'Z","msg":"foregroundChanged","data":{"owner":"shell","appId":null}}' }
+foreach ($c in @(
+        @{ name = 'dw291-shell-foreground-in-the-scan-is-counted'; lines = @($sOpen2, $sFgShell, $sBack2); window = 1500; expect = 'found=True shell=0 left=0 shellForeground=1' },
+        @{ name = 'dw291-app-foreground-is-not-counted'; lines = @($sOpen2, $sFgApp, $sBack2); window = 1500; expect = 'found=True shell=0 left=0 shellForeground=0' },
+        @{ name = 'dw291-shell-foreground-of-an-earlier-show-is-not-counted'; lines = @($sOpen1, $sFgShell, $sHome1, $sOpen2, $sBack2); window = 1500; expect = 'found=True shell=0 left=0 shellForeground=0' },
+        @{ name = 'dw291-shell-foreground-after-the-close-in-the-window'; lines = @($sOpen2, $sCloseTs, (& $sFgShellAt '12:00:01.400')); window = 1500; expect = 'found=True shell=0 left=0 shellForeground=1' },
+        @{ name = 'dw291-shell-foreground-past-the-window-is-not-counted'; lines = @($sOpen2, $sCloseTs, (& $sFgShellAt '12:00:02.900')); window = 1500; expect = 'found=True shell=0 left=0 shellForeground=0' },
+        @{ name = 'dw293-a-longer-budget-sees-the-late-shell-foreground'; lines = @($sOpen2, $sCloseTs, (& $sFgShellAt '12:00:02.900')); window = 3200; expect = 'found=True shell=0 left=0 shellForeground=1' })) {
+    try {
+        $shell = Get-ShellAfterOskClose -Entries @(Leak-Entries $c.lines) -ShowId '2' -AppId 'netflix' -WindowMs $c.window
+        $got = 'found={0} shell={1} left={2} shellForeground={3}' -f $shell.found, $shell.showShell, $shell.leftForeground, $shell.shellForeground
+    }
+    catch { $got = 'THROW: ' + $_.Exception.Message }
+    Report -Variant 'osk' -Name $c.name -Got $got -Expect $c.expect
+}
+foreach ($c in @(
+        @{ name = 'dw293-budget-the-default-settle'; settle = 300; expect = '1500' },
+        @{ name = 'dw293-budget-the-largest-settle'; settle = 2000; expect = '3200' },
+        @{ name = 'dw293-budget-the-smallest-settle'; settle = 100; expect = '1300' },
+        @{ name = 'dw293-budget-no-settle-is-the-default'; settle = -1; expect = '1500' },
+        @{ name = 'dw293-budget-a-settle-below-the-range-is-the-default'; settle = 50; expect = '1500' },
+        @{ name = 'dw293-budget-a-settle-above-the-range-is-the-default'; settle = 5000; expect = '1500' })) {
+    try { $got = [string](Get-ShellAfterBackBudgetMs -ForegroundSettleMs $c.settle) }
+    catch { $got = 'THROW: ' + $_.Exception.Message }
+    Report -Variant 'osk' -Name $c.name -Got $got -Expect $c.expect
+}
+# The two product constants of the budget (the page's deadline and the reconcile pass) are read from the sources: a change there fails here.
+$backPolicy = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'src\MediaStation.Core\Orchestrator\BackPolicy.cs')
+$windowPort = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'src\MediaStation.App\Platform\Window\Win32WindowManagerPort.cs')
+$pageAnswer = [regex]::Match($backPolicy, 'PageAnswerTimeout\s*=\s*TimeSpan\.FromMilliseconds\((\d+)\)').Groups[1].Value
+$reconcile = [regex]::Match($windowPort, 'ReconcileIntervalMs\s*=\s*(\d+)').Groups[1].Value
+Report -Variant 'osk' -Name 'dw293-budget-constants-match-the-product' -Got ("pageAnswer=$pageAnswer reconcile=$reconcile") -Expect 'pageAnswer=500 reconcile=500'
+$settleDir = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-settle-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $settleDir | Out-Null
+try {
+    $noFile = Read-ForegroundSettleMs -ConfigDir $settleDir
+    [IO.File]::WriteAllText((Join-Path $settleDir 'settings.json'), '{"foregroundSettleMs": 700, "other": 1}', (New-Object Text.UTF8Encoding $false))
+    $withValue = Read-ForegroundSettleMs -ConfigDir $settleDir
+    [IO.File]::WriteAllText((Join-Path $settleDir 'settings.json'), '{"other": 1}', (New-Object Text.UTF8Encoding $false))
+    $withoutProperty = Read-ForegroundSettleMs -ConfigDir $settleDir
+    [IO.File]::WriteAllText((Join-Path $settleDir 'settings.json'), '{"foregroundSettleMs": ', (New-Object Text.UTF8Encoding $false))
+    $broken = Read-ForegroundSettleMs -ConfigDir $settleDir
+    Report -Variant 'osk' -Name 'dw293-settle-read-from-the-config' -Got ("file=$withValue budget=" + (Get-ShellAfterBackBudgetMs -ForegroundSettleMs $withValue)) -Expect 'file=700 budget=1900'
+    Report -Variant 'osk' -Name 'dw293-settle-missing-file-property-or-json' -Got ("none=$noFile property=$withoutProperty broken=$broken") -Expect 'none=-1 property=-1 broken=-1'
+}
+finally { Remove-Item -LiteralPath $settleDir -Recurse -Force -ErrorAction SilentlyContinue }
 
 # Ticket 10.10 (E2E attempt 1): the entry of tools/check-osk-netflix.ps1 has to run, not only parse. A parameter named like a variable of the script ($App against
 # $app, PowerShell names ignore case) passes the AST parse and every case above, and stops the real run at its first assignment. With a MediaStation.exe path that does

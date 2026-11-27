@@ -33,7 +33,7 @@ $rawFacts = Get-PageFacts
 $rawKeydown = $rawFacts.keydown - $keydownBefore
 Note ("raw keys: page keydown {0}, control keydown {1}, scrollY {2} -> {3}, same active element {4}, same address {5}" -f $rawKeydown, ($rawFacts.control - $controlBefore), $scrollBefore, $same.scrollY, $same.sameActive, $same.sameHref)
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'raw-keys-browse'; keydown = $rawKeydown; control = ($rawFacts.control - $controlBefore); scrollYBefore = $scrollBefore; scrollYAfter = $same.scrollY; sameActive = $same.sameActive; sameHref = $same.sameHref })
-if ($rawKeydown -ne 0) { Problem "raw keys: the page saw keydown x$rawKeydown" }
+if ($rawKeydown -ne 0) { Problem (Get-PageKeysProblem -Step 'raw keys' -Keydown $rawKeydown -Facts $rawFacts -Last $rawKeydown) }
 if (($rawFacts.control - $controlBefore) -lt 1) { Problem 'raw keys: the control Shift did not reach the page, so the probe keys prove nothing' }
 if ($same.scrollY -ne $scrollBefore) { Problem "raw keys: scrollY moved from $scrollBefore to $($same.scrollY)" }
 if ($same.sameActive -ne $true) { Problem 'raw keys: activeElement changed' }

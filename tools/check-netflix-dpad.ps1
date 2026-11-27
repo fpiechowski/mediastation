@@ -75,6 +75,14 @@
     around the guard of the player's buttons is tested without Netflix by `tools/check-watch-keys-prompt.ps1`, and the ring
     wait, the title assertions of steps 5 and 6 and the key breakdown of a stray keydown, with the step, the foreground owner and the class
     (`product`, `device`, `text`) of each key (ticket 8.19), by `tools/check-dpad-title-steps.ps1`, and the paths of the login of step 17 by `tools/check-dpad-login-step.ps1`.
+    Ticket 11.17: a stray keydown of steps 8, 14 and 16 has the same text and `page-keys` record as the one of `Assert-PageSilent`
+    (Get-PageKeysProblem of helpers.ps1: the keys, the step and the foreground owner of each, and its class `product`, `device` or `text`;
+    tools/check-osk-netflix.ps1 uses it too, DW-272, DW-302). A late autofocus of Netflix can open the keyboard of the product at any time, so before the arrows of a
+    walk to the field (step 11), the probe of 11h, the arrows and the Back of 13c, Wait-OskSettled waits until `oskOpened` and `oskClosed` have not changed for 1 s,
+    notes a keyboard that is open as `late autofocus` and closes it with Back (DW-238; the pure Get-OskSettleDecision has its cases in
+    tools/check-dpad-title-steps.ps1). Every `Close-OskByBack` waits the budget of Get-ShellAfterBackBudgetMs of the module (1.5 s with the default
+    `foregroundSettleMs` of 300 ms, DW-293) and counts a `foregroundChanged owner=shell` of the show as a problem (DW-291). `$ExcludedSteps` is empty: DW-94 and
+    DW-96 are done since 7.27, so a run counts all steps 1-17.
     `summary` in `measurements.jsonl` has `problems` (the counted ones, `[<step>] <problem>`) and `excluded` (`step`,
     `name`, `dw`, `result` excluded|excluded-passed|not-run, `problems`).
 
@@ -92,6 +100,13 @@
     enters (an abort before it, or a sub-step without its own `Enter-Step`) is a counted problem at the end, unless the run
     stopped as not applicable: then it is only a note and the run keeps its code 2. A step in
     `$ExcludedSteps` keeps its deliberate problem out of the exit code like any other of its problems.
+
+.PARAMETER SelfTest
+    Ticket 11.17: runs the test scripts of this check (tools/check-dpad-verdict.ps1, check-watch-keys-prompt.ps1, check-dpad-title-steps.ps1,
+    check-dpad-login-step.ps1, check-run-entries.ps1) in child processes of the same host through tools/run-check-selftests.ps1 and exits 0 only when
+    all of them do. It starts no app, no Edge and no Netflix. The pure decisions of the check have a green and a red case there: the wait for the
+    keyboard to settle (DW-238, `dw238-*`), the key breakdown of a stray keydown in steps 8, 14 and 16 (DW-272, `dw272-*`), the budget of the wait after
+    a Back and the `foregroundChanged owner=shell` of the scan (DW-291, DW-293, `dw291-*`, `dw293-*`).
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1
@@ -111,8 +126,20 @@ param(
     [string]$EvidenceDir = '',
     [switch]$EpisodePrompts,
     [ValidatePattern('^\d*$')][string]$IntroEpisodeId = '',
-    [ValidatePattern('(?-i)^(\d+[a-z]?\d*)?$')][string]$BreakStep = ''
+    [ValidatePattern('(?-i)^(\d+[a-z]?\d*)?$')][string]$BreakStep = '',
+    [switch]$SelfTest
 )
+
+# Ticket 11.17: -SelfTest runs the test scripts of this check (the verdict, the prompts of step 14, the title steps and key breakdown, the login of step 17,
+# the log entries) in child processes and exits with their result. It starts no app, no Edge and no Netflix and imports nothing here, so it stands before
+# everything else.
+if ($SelfTest) {
+    $global:LASTEXITCODE = $null
+    & (Join-Path $PSScriptRoot 'run-check-selftests.ps1') -Check 'check-netflix-dpad' -Scripts @('check-dpad-verdict.ps1', 'check-watch-keys-prompt.ps1', 'check-dpad-title-steps.ps1', 'check-dpad-login-step.ps1', 'check-run-entries.ps1')
+    # A runner that did not run (missing, or a throw before its exit) leaves no exit code, and `exit $null` would be 0.
+    if ($null -eq $LASTEXITCODE) { Write-Host 'SELFTEST FAIL: check-netflix-dpad: tools/run-check-selftests.ps1 did not run to its end'; exit 1 }
+    exit $LASTEXITCODE
+}
 
 $ErrorActionPreference = 'Stop'
 

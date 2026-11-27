@@ -500,7 +500,7 @@ else {
 
         # h. The player's keys are the only ones expected here. Open-Address reads this document's silence, and step 16 reads the next one's.
         $dispatchedHere = (Get-Count -App $app -Msg 'trustedKeyDispatched') - $dispatchedStart
-        if ($after.keydown -ne $dispatchedHere) { Problem "watch-keys: the page saw keydown x$($after.keydown) for $dispatchedHere trustedKeyDispatched" }
+        if ($after.keydown -ne $dispatchedHere) { $watchFacts = Get-PageFacts; Problem (Get-PageKeysProblem -Step 'watch-keys' -Keydown $watchFacts.keydown -Facts $watchFacts -Suffix " for $dispatchedHere trustedKeyDispatched") }
         [void](Invoke-PageEvaluate -Expression 'console.info.msKeydown=0;true')
         Open-BrowseWithCards -Window $window -Step 'watch-keys-end'
         $watchKeysRan = $true

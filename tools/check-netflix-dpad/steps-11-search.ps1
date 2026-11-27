@@ -39,12 +39,6 @@
 #>
 if ($MyInvocation.InvocationName -ne '.') { throw 'steps-11-search.ps1 is dot-sourced by tools/check-netflix-dpad.ps1; run that script.' }
 
-function Get-OskOpen {
-    # Ticket 8.4: the keyboard of the product is open when the log has more `oskOpened` than `oskClosed`.
-    param($App)
-    return (Get-Count -App $App -Msg 'oskOpened') -gt (Get-Count -App $App -Msg 'oskClosed')
-}
-
 function Press-OskKey {
     # One key while the keyboard is open: the product's panel takes it (one new `oskActionApplied`) and the page sees nothing. Returns the entry.
     param($App, [string]$Key, [string]$Step)
@@ -76,19 +70,68 @@ function Close-OskByBack {
     # Ticket 8.21 (DW-285): the entry names what closed the keyboard.
     if ([string]$last.data.action -cne 'back') { Problem "${Step}: oskClosed action $($last.data.action), expected back" }
     if (-not (Wait-For -Seconds 4 -Condition { @(Get-RunEntries -ProcessId $App.Id -Msg 'pageOskDelivered' | Select-Object -Skip $deliveredBefore | Where-Object { $_.data.active -eq $false }).Count -ge 1 })) { Problem "${Step}: no pageOskDelivered {active: false} within 4 s" }
-    Start-Sleep -Milliseconds 1000
+    # Ticket 11.17 (DW-293): the wait is the longest road to `ShowShell` on an idle window manager (Get-ShellAfterBackBudgetMs of the module: the page's 500 ms
+    # deadline, the executor's retry with the foreground settle of this config, one reconcile pass), no longer a fixed 1 s; not a hard bound (DW-341).
+    $budgetMs = Get-ShellAfterBackBudgetMs -ForegroundSettleMs (Read-ForegroundSettleMs -ConfigDir $configDir)
+    Start-Sleep -Milliseconds $budgetMs
     # Ticket 8.21 (DW-285): a Back that closes the keyboard leaves the app in the foreground: neither with the close nor after it does the show of this
     # showId hold a `windowCommand ShowShell` or a foreground>background of the app (Get-ShellAfterOskClose of the module; the loop logs a step's state
-    # change before its oskClosed, so the scan starts at the show's opening).
-    $shell = Get-ShellAfterOskClose -Entries @(Get-RunEntries -ProcessId $App.Id) -ShowId ([string]$last.data.showId) -AppId $AppId
+    # change before its oskClosed, so the scan starts at the show's opening). Ticket 11.17 (DW-291): nor does it hold a `foregroundChanged owner=shell`.
+    $shell = Get-ShellAfterOskClose -Entries @(Get-RunEntries -ProcessId $App.Id) -ShowId ([string]$last.data.showId) -AppId $AppId -WindowMs $budgetMs
     if (-not $shell.found) { Problem "${Step}: the oskClosed of show $($last.data.showId) was not found in the log"; return }
     if ($shell.showShell -gt 0) { Problem "${Step}: ShowShell with or after Back: Back took the app to the shell" }
     if ($shell.leftForeground -gt 0) { Problem "${Step}: $AppId went foreground>background with or after Back" }
+    if ($shell.shellForeground -gt 0) { Problem "${Step}: the shell took the foreground (foregroundChanged owner=shell x$($shell.shellForeground)) with or after Back" }
+}
+
+function Get-OskSettleDecision {
+    # Ticket 11.17 (DW-238), pure: has the keyboard of the product stopped changing? `Samples` are { atMs, opened, closed } in time order: the counts of
+    # `oskOpened` and `oskClosed` in the log, each read at `atMs`. The state is `settled` once the last sample is at least -QuietMs after the moment the
+    # counts last changed (the first sample counts as that moment), else `waiting`. `open` says the keyboard is open (more opened than closed) in the last sample.
+    param([object[]]$Samples = @(), [int]$QuietMs = 1000)
+    if (@($Samples).Count -eq 0) { return [pscustomobject]@{ state = 'waiting'; open = $false; quietMs = 0 } }
+    $last = $Samples[@($Samples).Count - 1]
+    $changedAt = [int64]$Samples[0].atMs
+    for ($i = 1; $i -lt @($Samples).Count; $i++) {
+        if ([int]$Samples[$i].opened -ne [int]$Samples[$i - 1].opened -or [int]$Samples[$i].closed -ne [int]$Samples[$i - 1].closed) { $changedAt = [int64]$Samples[$i].atMs }
+    }
+    $quiet = [int64]$last.atMs - $changedAt
+    return [pscustomobject]@{ state = $(if ($quiet -ge $QuietMs) { 'settled' } else { 'waiting' }); open = ([int]$last.opened -gt [int]$last.closed); quietMs = $quiet }
+}
+
+function Wait-OskSettled {
+    # Ticket 11.17 (DW-238): a late autofocus of Netflix opens the keyboard by itself, at any time after a page's first `pageScreen`, and then the keys meant for
+    # the page (arrows, Back) go to the keyboard. So before such a key the check waits until `oskOpened` and `oskClosed` have not changed for -QuietMs (it reads
+    # them every 100 ms, up to -Seconds). A keyboard that is open then is a late autofocus: it is noted (`late autofocus`) and closed with Back (Close-OskByBack),
+    # up to 3 times, unless -NoClose (the caller wants to know and closes it itself). Returns whether the keyboard is open at the end. A keyboard that keeps
+    # changing, or is open again after 3 closes, is a problem.
+    param([string]$Step, [int]$QuietMs = 1000, [int]$Seconds = 6, [switch]$NoClose)
+    $closes = 0
+    while ($true) {
+        $samples = New-Object System.Collections.Generic.List[object]
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $decision = $null
+        while ($true) {
+            $samples.Add([pscustomobject]@{ atMs = $clock.ElapsedMilliseconds; opened = (Get-Count -App $app -Msg 'oskOpened'); closed = (Get-Count -App $app -Msg 'oskClosed') })
+            $decision = Get-OskSettleDecision -Samples $samples.ToArray() -QuietMs $QuietMs
+            if ($decision.state -ceq 'settled' -or $clock.Elapsed.TotalSeconds -ge $Seconds) { break }
+            Start-Sleep -Milliseconds 100
+        }
+        if ($decision.state -cne 'settled') { Problem "${Step}: the keyboard did not settle within $Seconds s (oskOpened $($samples[$samples.Count - 1].opened), oskClosed $($samples[$samples.Count - 1].closed) at the end, still changing)"; return $decision.open }
+        if (-not $decision.open -or $NoClose) { return $decision.open }
+        if ($closes -ge 3) { Problem "${Step}: the keyboard is open again after $closes closes by Back (late autofocus)"; return $true }
+        $closes++
+        Note "${Step}: late autofocus: the keyboard is open without OK, closing it with Back ($closes)"
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'late-autofocus'; step = $Step; closes = $closes })
+        Close-OskByBack -App $app -Step "$Step-late-autofocus"
+    }
 }
 
 function Walk-RingToField {
     # Up to the header and right to the search field, as the remote does; the ring ends on the field with no focus in it.
     param($App, [string]$Step)
+    # Ticket 11.17 (DW-238): a late autofocus of Netflix may have opened the keyboard, and then the arrows would go to it, so it settles (and is closed) first.
+    [void](Wait-OskSettled -Step "$Step-walk")
     $state = Get-State
     $guard = 0
     while ($state.inNav -ne $true -and $guard -lt 12) {
@@ -420,8 +463,11 @@ Note ("fresh /search after 3 s: field focus {0}, late autofocus {1}, rings {2}, 
 if ($state.activeIsField -eq $true -and -not $lateAutofocus) { Problem 'fresh-search: the field has focus 3 s after the first pageScreen, without a key and without a pageTextFocus {active: true} after it' }
 if ($state.ringCount -ne 0) { Problem "fresh-search: $($state.ringCount) rings without a key" }
 if ($state.galleryCards -lt 1) { Stop-NotApplicable 'no results on the new /search document' }
-if (Get-OskOpen -App $app) {
+# Ticket 11.17 (DW-238): the keyboard may open late, so the counters settle before they are read; Wait-OskSettled does not close it here, the branch below does.
+if (Wait-OskSettled -Step 'fresh-search' -NoClose) {
     # Ticket 8.4 (R1): the late autofocus opened the keyboard by itself, so the first key goes to it; Back closes it and the ring is on the first result.
+    # Independent review of 11.17: the settle above can wait up to 6 s, so an autofocus that came during it is read again here, not only from before the wait.
+    $lateAutofocus = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageTextFocus' | Select-Object -Skip $freshFactsBefore | Where-Object { $_.data.active -eq $true }).Count -gt 0
     if (-not $lateAutofocus) { Problem 'fresh-search: the keyboard is open without a late autofocus' }
     Close-OskByBack -App $app -Step 'fresh-search-back'
     $state = Get-State

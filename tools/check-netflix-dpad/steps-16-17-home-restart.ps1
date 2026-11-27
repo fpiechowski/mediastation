@@ -89,7 +89,7 @@ $finalFacts = Get-PageFacts
 Note ("final: [MediaStation] entries {0}, keydown {1}, webdriver {2}" -f $finalFacts.entries, $finalFacts.keydown, $finalFacts.webdriver)
 if ($finalFacts.recorder -ne $true) { Problem 'the recorder is gone: the page got a new document during the run' }
 if ($finalFacts.entries -ne 0) { Problem "console.info got [MediaStation] x$($finalFacts.entries)" }
-if ($finalFacts.keydown -ne 0) { Problem "the page saw keydown x$($finalFacts.keydown)" }
+if ($finalFacts.keydown -ne 0) { Problem (Get-PageKeysProblem -Step 'final' -Keydown $finalFacts.keydown -Facts $finalFacts) }
 if ($finalFacts.webdriver -ne $false) { Problem 'navigator.webdriver is not false' }
 Assert-Levels -Entries @(Get-RunEntries -ProcessId $app.Id)
 # `$allowed` holds for the whole run, so the one rejection of step 14g is counted here too.

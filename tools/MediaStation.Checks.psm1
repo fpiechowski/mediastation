@@ -541,10 +541,11 @@ function Get-ShellAfterOskClose {
     # previous `oskClosed`) to the close, because OrchestratorLoop writes a step's `appStateChanged` before its `oskClosed`: a Back that also left the
     # app shows up before the close, not after it. After the close it runs for -WindowMs by the entries' `ts` (an entry without a readable `ts` counts),
     # and never past the next `oskOpened`. The result counts `windowCommand ShowShell` entries and `appStateChanged` foreground>background entries (of
-    # -AppId when given) in that range; `found` is false when no `oskClosed` has that showId.
+    # -AppId when given) in that range; `found` is false when no `oskClosed` has that showId. `shellForeground` (ticket 11.17, DW-291) counts the
+    # `foregroundChanged` entries with `owner=shell` in the same range: the shell took the foreground without a `ShowShell`.
     param([object[]]$Entries = @(), [Parameter(Mandatory)][string]$ShowId, [string]$AppId = '', [int]$WindowMs = 1500)
 
-    $result = [ordered]@{ found = $false; showShell = 0; leftForeground = 0 }
+    $result = [ordered]@{ found = $false; showShell = 0; leftForeground = 0; shellForeground = 0 }
     $close = -1
     for ($i = 0; $i -lt $Entries.Count; $i++) {
         if ($Entries[$i].msg -ceq 'oskClosed' -and $null -ne $Entries[$i].data -and [string]$Entries[$i].data.showId -ceq $ShowId) { $close = $i; break }
@@ -577,29 +578,62 @@ function Get-ShellAfterOskClose {
         if ($null -eq $entry.data) { continue }
         if ($entry.msg -ceq 'windowCommand' -and [string]$entry.data.type -ceq 'ShowShell') { $result.showShell++ }
         elseif ($entry.msg -ceq 'appStateChanged' -and ('{0}>{1}' -f $entry.data.from, $entry.data.to).ToLowerInvariant() -ceq 'foreground>background' -and ($AppId.Length -eq 0 -or [string]$entry.data.appId -ceq $AppId)) { $result.leftForeground++ }
+        elseif ($entry.msg -ceq 'foregroundChanged' -and [string]$entry.data.owner -ceq 'shell') { $result.shellForeground++ }
     }
     return [pscustomobject]$result
+}
+
+function Get-ShellAfterBackBudgetMs {
+    # Ticket 11.17 (DW-293): how long after a Back that closed the keyboard the checks wait before they say "the app did not go to the shell". The
+    # longest road to `ShowShell` is a page that answers at the deadline (BackPolicy.PageAnswerTimeout, 500 ms), then the executor's retry with its
+    # foreground settle (`foregroundSettleMs` of settings.json, 100-2000, default 300), then one pass of the reconcile loop (Win32WindowManagerPort
+    # ReconcileIntervalMs, 500 ms), and 200 ms of slack. With the default settle that is 1500 ms, the window the checks used before. A value outside
+    # 100-2000, or none (-1), counts as the default, as ConfigValidation does not accept it either. This is the longest road on an idle window manager thread,
+    # not a hard bound: Win32WindowManagerPort says the reconcile can wait on its thread queue, or be deferred while a window command has no result (DW-341).
+    param([int]$ForegroundSettleMs = -1)
+    $settle = if ($ForegroundSettleMs -ge 100 -and $ForegroundSettleMs -le 2000) { $ForegroundSettleMs } else { 300 }
+    return 500 + $settle + 500 + 200
+}
+
+function Read-ForegroundSettleMs {
+    # Ticket 11.17 (DW-293): `foregroundSettleMs` of the settings.json in -ConfigDir, read only; -1 (the default for Get-ShellAfterBackBudgetMs) when the
+    # file or the property is missing or unreadable, so a check never fails on its way to a wait budget.
+    param([Parameter(Mandatory)][string]$ConfigDir)
+    $path = Join-Path $ConfigDir 'settings.json'
+    if (-not (Test-Path -LiteralPath $path)) { return -1 }
+    try {
+        $settings = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -ne $settings.foregroundSettleMs) { return [int]$settings.foregroundSettleMs }
+    }
+    catch { Write-Verbose "settings.json is unreadable: $($_.Exception.Message)" }
+    return -1
 }
 
 function Resolve-CursorLanding {
     # Rules on the attempts of one cursor measurement (ticket 8.19, DW-267). An attempt is @{ off; drift }: `off` is the distance in px of the
     # first read from the target (the edge), `drift` the largest move in px between two reads taken 80 ms apart with the check itself idle.
-    # `ok`: an attempt at rest (drift 0) landed within the threshold. `mismatch`: at least two attempts at rest and none landed, so the injected
-    # coordinates and GetCursorPos really disagree (the old problem). `moving`: too few attempts at rest to tell, another input source (a gyroscope
-    # in a hand, a mouse) moved the cursor, which is a problem of its own, not a verdict on the product.
+    # `ok`: an attempt at rest (drift 0) landed within the threshold. `mismatch`: at least two attempts at rest, none landed, and their `off` agree
+    # (they differ by at most ThresholdPx), so the injected coordinates and GetCursorPos really disagree by a steady amount (the old problem). `moving`:
+    # too few attempts at rest to tell, or attempts at rest that disagree with each other (ticket 11.17, DW-271): another input source (a gyroscope
+    # in a hand, a mouse) moved the cursor between the reads, which is a problem of its own, not a verdict on the product.
     param(
         [Parameter(Mandatory)][object[]]$Attempts,
         [Parameter(Mandatory)][int]$ThresholdPx
     )
     $still = @($Attempts | Where-Object { [int]$_.drift -eq 0 })
     $landed = @($still | Where-Object { [int]$_.off -le $ThresholdPx })
+    $stillSpread = 0
+    if ($still.Count -ge 2) {
+        $stillOffs = @($still | ForEach-Object { [int]$_.off }) | Measure-Object -Minimum -Maximum
+        $stillSpread = [int]($stillOffs.Maximum - $stillOffs.Minimum)
+    }
     $maxDrift = 0
     foreach ($attempt in $Attempts) { if ([int]$attempt.drift -gt $maxDrift) { $maxDrift = [int]$attempt.drift } }
     if ($landed.Count -gt 0) {
         $verdict = 'ok'
         $off = [int](($landed | ForEach-Object { [int]$_.off } | Measure-Object -Minimum).Minimum)
     }
-    elseif ($still.Count -ge 2) {
+    elseif ($still.Count -ge 2 -and $stillSpread -le $ThresholdPx) {
         $verdict = 'mismatch'
         $off = [int](($still | ForEach-Object { [int]$_.off } | Measure-Object -Minimum).Minimum)
     }
@@ -1397,4 +1431,4 @@ function Get-AdoptionWindowProblems {
     return [pscustomobject]@{ Problems = $problems.ToArray(); Branch = $branch; BackTimeouts = $backTimeouts; Dropped = $dropped }
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts
