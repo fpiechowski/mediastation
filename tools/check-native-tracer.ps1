@@ -144,14 +144,6 @@ function Get-Foreground {
     return [ordered]@{ hwnd = $window.ToInt64(); pid = [int]$owner }
 }
 
-# Phase marker: the number of the run's entries so far; Get-Since returns only what the phase added (the module's Get-RunEntriesSince).
-function Get-Mark { param($App) return @(Get-RunEntries -ProcessId $App.Id).Count }
-
-function Get-Since {
-    param($App, [int]$Mark, [string]$Msg = '')
-    return Get-RunEntriesSince -ProcessId $App.Id -Mark $Mark -Msg $Msg
-}
-
 # The tile's `appStateChanged` entries of the phase as `from>to`.
 function Get-Transitions {
     param($App, [int]$Mark)

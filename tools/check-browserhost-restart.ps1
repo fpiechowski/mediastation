@@ -125,19 +125,6 @@ if ($AppId -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-che
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 
-# Phase marker: the number of the run's entries so far; Get-Since returns only what the phase added.
-function Get-Mark { param($App) return @(Get-RunEntries -ProcessId $App.Id).Count }
-
-function Get-Since {
-    param($App, [int]$Mark, [string]$Msg = '')
-    $all = @(Get-RunEntries -ProcessId $App.Id)
-    $out = @()
-    for ($i = $Mark; $i -lt $all.Count; $i++) {
-        if ($Msg.Length -eq 0 -or $all[$i].msg -eq $Msg) { $out += $all[$i] }
-    }
-    return $out
-}
-
 function Index-Of {
     param([object[]]$Entries, [string]$Msg)
     for ($i = 0; $i -lt $Entries.Count; $i++) { if ($Entries[$i].msg -eq $Msg) { return $i } }

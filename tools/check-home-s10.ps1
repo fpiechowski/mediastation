@@ -976,18 +976,6 @@ function Get-WindowTitle {
     return $buffer.ToString()
 }
 
-function Get-WindowClass {
-    param([IntPtr]$Handle)
-
-    if ($Handle -eq [IntPtr]::Zero) {
-        return ''
-    }
-
-    $buffer = New-Object System.Text.StringBuilder 256
-    [void][MediaStationHomeS10.Native]::GetClassNameW($Handle, $buffer, $buffer.Capacity)
-    return $buffer.ToString()
-}
-
 function Get-ProcessName {
     param([int]$ProcessId)
 
@@ -1288,26 +1276,6 @@ function Get-ParentMap {
     }
 
     return $map
-}
-
-function Test-TcpPort {
-    param(
-        [string]$HostName,
-        [int]$Port,
-        [int]$TimeoutMilliseconds = 2000
-    )
-
-    $client = New-Object System.Net.Sockets.TcpClient
-    try {
-        $task = $client.ConnectAsync($HostName, $Port)
-        return ($task.Wait($TimeoutMilliseconds) -and $client.Connected)
-    }
-    catch {
-        return $false
-    }
-    finally {
-        $client.Dispose()
-    }
 }
 
 function Restore-AppsJson {

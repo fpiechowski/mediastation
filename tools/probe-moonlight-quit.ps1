@@ -154,14 +154,6 @@ Set-CheckContext -LogsDir $logsDir -EvidenceDir $EvidenceDir -EvidenceJsonl (Joi
 
 function Stop-Probe { param([string]$Reason) Write-Host "VERDICT could not run: $Reason"; exit 2 }
 
-function Test-TcpPort {
-    param([string]$HostName, [int]$Port)
-    $client = New-Object System.Net.Sockets.TcpClient
-    try { return ($client.ConnectAsync($HostName, $Port).Wait(2000) -and $client.Connected) }
-    catch { return $false }
-    finally { $client.Dispose() }
-}
-
 # The pid and its descendants (by parent pid), from one process list.
 function Get-TreePids {
     param([int[]]$Roots)

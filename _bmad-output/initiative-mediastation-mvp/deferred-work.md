@@ -3686,3 +3686,21 @@ severity: low
 reason: When the update check gets HTTP 403 from GitHub (rate limit), the app logs the warn entry `updateCheckFailed`. The warn list of every run does not allow it, so `check-supervise.ps1` ends `VERDICT FAIL` with 20 problems that all name this entry, and run A counts it as a second warn next to `appStateChanged`. Attempt 1 passed when the check was not rate limited. A fix is to isolate the update check in the check (no network) or to allow `updateCheckFailed` with `httpStatus` 403 on the list.
 owner: epic-deploy-resilience
 status: open
+
+### DW-352: Podział `check-moonlight-host.ps1` (1630 linii, 71 funkcji na bazie `1c3bfaa`, przed przeniesieniem sześciu funkcji) na pliki kroków jak `check-netflix-dpad/` jest odroczony (A4).
+origin: Dev 11.21 (2026-11-27 (auto), plan decyzja 4), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-moonlight-host.ps1`
+source_spec: epic-deploy-resilience, ticket 11.21 (plan, decyzja 4; retro epic-moonlight-native, A4, W2)
+severity: low
+reason: Wpis 11.21 przeniósł do modułu sześć wspólnych funkcji, ale nie dzieli kontroli na pliki kroków. Podział przenosi około 1000 linii kontroli, której nie wolno uruchomić na żywo przed DW-349 (pisze `config\` użytkownika). Dowodem byłby tylko `-SelfTest`, a diff przeniesienia i diff podziału w jednym przebiegu nie dają się sprawdzić osobno. Warunek: najpierw DW-349 (izolowany data root dla `check-moonlight-host.ps1`), potem podział z przebiegiem na żywo na stand-inie przed i po. Wpis 19 (Refactor sweep) obejmuje tylko kontrole tej epiki (reguła L2), więc podział ma własny wpis rejestru.
+owner: epic-deploy-resilience
+status: open
+
+### DW-353: `Get-FileState` (×2) i `Get-RunMark` w kontrolach Moonlighta zostają kopiami po 11.21.
+origin: Dev 11.21 (przegląd, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-audio-tiles.ps1:139` (`Get-FileState`, komentarz „Copy of Get-FileState of tools/check-moonlight-return.ps1”) i `:800` (`Get-RunMark`), `tools/check-moonlight-return.ps1:292` (`Get-FileState`)
+source_spec: epic-deploy-resilience, ticket 11.21 (review triage, Blind Hunter)
+severity: low
+reason: Wpis 11.21 przenosi sześć funkcji z listy wpisu. `Get-FileState` (skrót pliku albo `absent`) ma dwie kopie, a `Get-RunMark` w `check-audio-tiles.ps1` to `Get-Mark` pod inną nazwą, z `$app` ze zmiennej skryptu. Reguła jednej kopii ich nie widzi, bo nie ma ich w `$moved`, a wpis 19 (Refactor sweep) obejmuje tylko kontrole tej epiki, nie kontrole Moonlighta. Naprawa: `Get-FileState` do modułu z przypadkiem w `check-checks-module.ps1`, `Get-RunMark` zastąpione przez `Get-Mark -App $app`.
+owner: epic-deploy-resilience
+status: open

@@ -261,14 +261,6 @@ function Get-NoClientProblems {
     return $problems
 }
 
-# A warn or error is expected when its message is in -Allowed, or when it is a `commandFailed` whose `errorCode` is in
-# -AllowedCommandErrors (M2: the Orchestrator logs the host's CommandFailed(WindowNotFound) as warn `commandFailed`), or, with
-# -AllowFailedState (M2 and M3, ticket 11.4), when it is the warn `appStateChanged` to `failed` (Test-FailedStateEntry, by `data.to`, not by name).
-function Get-UnexpectedLogProblems {
-    param([object[]]$Entries, [string[]]$Allowed, [string[]]$AllowedCommandErrors = @(), [switch]$AllowFailedState)
-    return @($Entries | Where-Object { $_.level -in @('warn', 'error') -and $Allowed -notcontains $_.msg -and -not ($_.msg -eq 'commandFailed' -and $AllowedCommandErrors -contains [string]$_.data.errorCode) -and -not ($AllowFailedState -and (Test-FailedStateEntry -Entry $_)) } | ForEach-Object { 'unexpected log {0}: {1} {2}' -f $_.level, $_.msg, ($_.data | ConvertTo-Json -Compress -Depth 4) })
-}
-
 function Get-EntryIndex {
     param([object[]]$Entries, [scriptblock]$Where)
     $all = @($Entries)
@@ -833,13 +825,6 @@ function Get-Foreground {
     return [ordered]@{ hwnd = $window.ToInt64(); pid = [int]$owner }
 }
 
-function Get-WindowClass {
-    param([IntPtr]$Handle)
-    $text = New-Object System.Text.StringBuilder 256
-    [void]$native::GetClassNameW($Handle, $text, 256)
-    return $text.ToString()
-}
-
 # The mode of every monitor that reports one, e.g. `NVIDIA GeForce 3840x2160@60`, in name order.
 function Get-MonitorMode {
     return (@(Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentHorizontalResolution } | Sort-Object Name |
@@ -855,27 +840,6 @@ function Close-LeftoverMoonlight {
 }
 
 function Get-MoonlightCount { return @(Get-Process -Name 'Moonlight' -ErrorAction SilentlyContinue).Count }
-
-function Test-TcpPort {
-    param([string]$HostName, [int]$Port)
-    $client = New-Object System.Net.Sockets.TcpClient
-    try { return ($client.ConnectAsync($HostName, $Port).Wait(2000) -and $client.Connected) }
-    catch { return $false }
-    finally { $client.Dispose() }
-}
-
-# Phase marker: the number of the run's entries so far; Get-Since returns only what the phase added.
-function Get-Mark { param($App) return @(Get-RunEntries -ProcessId $App.Id).Count }
-
-function Get-Since {
-    param($App, [int]$Mark, [string]$Msg = '')
-    $all = @(Get-RunEntries -ProcessId $App.Id)
-    $out = @()
-    for ($i = $Mark; $i -lt $all.Count; $i++) {
-        if ($Msg.Length -eq 0 -or $all[$i].msg -eq $Msg) { $out += $all[$i] }
-    }
-    return $out
-}
 
 function Wait-State {
     param($App, [int]$Mark, [string]$AppId, [string]$To, [double]$Seconds)
@@ -966,12 +930,6 @@ function Build-StandIn {
         return $null
     }
     return $exe
-}
-
-function Read-StandInEvents {
-    param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) { return @() }
-    return @(Get-Content -LiteralPath $Path -Encoding UTF8 | Where-Object { $_.Trim().Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json })
 }
 
 # The settings.json of the run, with the first copy kept as the one `finally` puts back.
