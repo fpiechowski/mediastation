@@ -3,7 +3,7 @@ title: 'Przegląd kontroli check-osk-netflix i check-netflix-dpad: asercje kurso
 type: 'chore'
 ticket: 17
 created: '2026-11-26'
-status: 'built'
+status: done
 baseline_revision: '8af0c8ddc5124a47f4233cd7f8d24ae67345168f'
 route: 'full'
 route_source: 'pinned'
