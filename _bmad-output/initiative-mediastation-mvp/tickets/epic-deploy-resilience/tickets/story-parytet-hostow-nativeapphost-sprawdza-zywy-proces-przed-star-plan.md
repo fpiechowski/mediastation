@@ -3,7 +3,7 @@ title: 'Parytet hostów: NativeAppHost sprawdza żywy proces przed startem i cze
 type: 'bugfix'
 ticket: 20
 created: '2026-11-27'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '41d4730821f2e135ac99d99d3654afde9ed3e082'
 route: 'full'
 route_source: 'pinned'
@@ -130,6 +130,8 @@ Etap dev, 2026-11-27 (auto), `bmad-build-auto` route `full`, ran on UM760 (MEDIA
 - `nativeStartFailed` (`warn`), `moonlightStartFailed` (`info`), `moonlightQuit*`, `moonlightStreamWindowGone`, `moonlightDiagnosticsFailed`: zostają w swoich hostach.
 - Zbiór wpisów `warn` hostów przed i po: `{nativeStartFailed, moonlightQuitFailed, processKillTimedOut}` (pilnuje go `HostSessionRaceTests.The_warn_entries_of_the_hosts_keep_their_names_and_the_two_start_failures_stay_apart`).
 
+**Etap dev 2 (2026-11-27 (auto)), poprawka porażki N2 z E2E 1:** zmieniono tylko kontrolę, nie hosty. `tools/check-native-tracer.ps1`: nowa czysta funkcja `Get-NotepadWindowProblems` (klasa okna musi być `Notepad`; tytuł zawiera nazwę pliku kontroli albo jest gołym tytułem Notatnika, z opcjonalną gwiazdką i przyrostkiem ` - Notatnik`/` - Notepad`; tytuł z inną nazwą dokumentu to porażka). N2 czeka do 5 s na nazwę pliku w tytule (`Wait-WindowTitle`), potem ocenia to, co jest. Tożsamość okna dowodzą dalej `rootPid` równy pidowi `appLaunch`, `adopted: false`, `appStateChanged` i okno na wierzchu (bez osłabienia), do tego pid właściciela okna trafia do `Note` i dowodów. Sprzątanie Notatnika w `finally` znajduje okno także po pidzie właściciela okna z N2, bo tytuł może nie mieć nazwy pliku. Nazwy wpisów i kroki R1–R3 bez zmian; `-SelfTest` ma 14 nowych przypadków `N2: ...`. To samo założenie jest w `tools/check-osk-netflix/foreground.ps1` (krok F1): poza zakresem, zapisane jako DW-350.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -227,6 +229,14 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort where TSession :
 - Przegląd (`thorough`, cztery soczewki): 27 wpisów, 0 `high`, 0 `medium`, 4 łatki `low` (czekanie testu wyścigu na `CommandCompleted`; build stand-inu pod `Continue` i opis; R2 czeka 10 s zamiast 5 s; komentarz i pusta linia w `NativeAppHost`), reszta odrzucona z powodem (`## Review Triage Log`).
 - Nie uruchomiono (zgodnie z briefem): E2E na żywo (`check-native-tracer.ps1` na publikacji Release, `check-supervise.ps1`, Plex HTPC): robi je osobna sesja `fp-e2e`.
 
+**Wyniki etapu dev 2 (2026-11-27 (auto), ran on UM760: MEDIASTATION, F7BSI, EliteMini Series; poprawka kontroli po porażce N2 w E2E 1):**
+- `tools/check-native-tracer.ps1 -SelfTest` w Windows PowerShell 5.1 i pwsh 7: exit 0, w tym 14 nowych przypadków `N2: ...` (pusty tytuł, goły `Notatnik`/`Notepad`, `Untitled - Notepad`, `Bez tytulu - Notatnik`, gwiazdka niezapisanych zmian, tytuł z nazwą pliku w innej wielkości liter; porażka dla: inny dokument w tytule (z gwiazdką i bez), tytuł innego programu, pusty tytuł, inna klasa okna przy gołym tytule i przy nazwie pliku w tytule, brak klasy).
+- `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1` w obu edycjach: exit 0.
+- `tools/run-all-check-selftests.ps1` w obu edycjach: `SELFTESTS PASS: 24 checks x 2 editions` (406,3 s i 403,9 s, 0 nieudanych biegów), wiersze `check-native-tracer [5.1]` i `[7]` PASS.
+- `dotnet test MediaStation.slnx -c Release`: 5415 zakończonych powodzeniem, 0 niepowodzeń, 1 pominięty (opt-in DW-301). Kod `src/` i testy bez zmian w tym etapie (zmiana tylko `tools/check-native-tracer.ps1` i `deferred-work.md`).
+- Bieg na żywo `check-native-tracer.ps1` nie był uruchamiany (zgodnie z briefem robi go osobna sesja `fp-e2e`); poprawka została sprawdzona tylko samotestem i regułami modułu.
+- Przegląd niezależnymi soczewkami: nie powtarzano dla tej poprawki (jedna funkcja o 14 liniach, tylko skrypt kontroli, bez zmiany `src/`); `followup_review_recommended` zostaje `false`, bo żadna łatka przeglądu nie powstała w tym etapie.
+
 ## Auto Run Result
 
 Status: ready-for-dev (HALT po planowaniu, zgodnie z wywołaniem `11.20 full. Halt after planning.`).
@@ -242,6 +252,15 @@ Status: built.
 - Przegląd: 27 wpisów (15 `low`, 12 `false`), 4 łatki zastosowane (wszystkie `low`), 0 odroczonych, 23 odrzucone z powodem w `## Review Triage Log`. `followup_review_recommended: false` (żadna łatka `high`, mniej niż dwie `medium`).
 - Weryfikacja: wyniki w `## Verification` (build 0 błędów, `dotnet test` 5416 testów, lista testów Moonlighta identyczna, selftesty 24 x 2 edycje, merge checks `tools/`).
 - Ryzyka resztkowe: (1) bieg na żywo `check-native-tracer.ps1` (N1–N4, R1–R3) nie był uruchamiany w tym etapie; skrypt przeszedł tylko `-SelfTest`, parsowanie w 5.1 i 7 i reguły `check-checks-module`; to zadanie etapu `fp-e2e`. (2) `MoonlightHost` po przejściu na bazę nie ma biegu na żywo (kontrole Moonlighta piszą `config\` użytkownika, DW-349); dowodem są niezmienione testy Moonlighta i nowe testy wyścigu, a prawdziwy klient z hostem `alder` idzie do zbiorczego odbioru. (3) Stop w czasie wyszukiwania adopcji (przed rejestracją sesji) kończy się bez sesji, jak w `MoonlightHost` od 10.7 (wiersz przeglądu `low`, odrzucony). (4) Prawdziwy Plex HTPC (korzeń kończący się przed oknem, RM1) to best-effort i zbiorczy odbiór na UM760.
+
+### Etap dev 2 (2026-11-27 (auto), `bmad-build-auto` route `full`, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built.
+- Co zrobiono: poprawka asercji tożsamości okna N2 w `tools/check-native-tracer.ps1` po porażce E2E 1 (Notatnik z Windows 11 daje tytuł `Notatnik` bez nazwy pliku). Reguła w czystej funkcji `Get-NotepadWindowProblems` (klasa `Notepad`; tytuł z nazwą pliku albo goły tytuł Notatnika; inny dokument w tytule to porażka), czekanie do 5 s na nazwę pliku, pid właściciela okna w dowodach i w sprzątaniu, 14 nowych przypadków `-SelfTest`. R1–R3, nazwy wpisów i kod `src/` bez zmian. Pozostałe założenie o tytule w `tools/check-osk-netflix/foreground.ps1` to DW-350 (nie ruszane).
+- Pliki: `tools/check-native-tracer.ps1`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-350), ten plan.
+- Przegląd: niezależny przegląd nie był powtarzany dla tej poprawki skryptu kontroli (zob. `## Verification`); żadnych łatek ani odroczeń; `followup_review_recommended: false`.
+- Weryfikacja: `-SelfTest` w 5.1 i 7 exit 0, `check-checks-module` i `check-run-entries` w obu edycjach exit 0, `run-all-check-selftests` `SELFTESTS PASS: 24 checks x 2 editions` w obu edycjach, `dotnet test` 5415 zielonych, 0 porażek, 1 pominięty.
+- Ryzyka resztkowe: poprawka nie była uruchomiona na żywo (to zadanie kolejnego etapu `fp-e2e`); jeśli Notatnik zwróci jeszcze inną klasę okna niż `Notepad` (wersja inna niż na UM760), N2 nadal padnie, tym razem z nazwaną przyczyną klasy.
 
 ## E2E checks
 

@@ -20,8 +20,9 @@
 
       N1  Before OK there is no `appWindowAttached` and no Notepad process.
       N2  OK on the tile: one `appLaunch` (its `pid`), one `appWindowAttached` with `rootPid` equal to that pid and
-          `adopted: false`, `appStateChanged` notRunning>starting>foreground, and the attached window (a Notepad window
-          that names the temporary file in its title) is the foreground window. Screenshot.
+          `adopted: false`, `appStateChanged` notRunning>starting>foreground, and the attached window (class `Notepad`; its title
+          names the temporary file, or is a bare 'Notatnik' / 'Notepad' because Notepad of Windows 11 keeps the file name in
+          the tab; a title that names another document fails) is the foreground window. Screenshot.
       N2b Back (Escape, the keyboard's `back`), with the attached window still on top: the `back` policy of a `native` tile
           is `home` (AD-11), so the log has `action {kind: back}`, `backPolicyApplied {appId, policy: home}` (no `vk`,
           no `cmdId`) and `appStateChanged` foreground>background, no `keyInjection`; the shell is the foreground window
@@ -69,7 +70,7 @@
     "VERDICT could not run", exit 2 (AGENTS.md, DW-143).
 
 .PARAMETER SelfTest
-    Runs the scoring of R1-R3 on artificial log entries and stand-in lists, with no application and no process; every case prints
+    Runs the scoring of R1-R3 on artificial log entries and stand-in lists, and the N2 rule for the attached window (class and title) on artificial titles, with no application and no process; every case prints
     PASS or FAIL. Exit code 0 only when every case passes.
 
 .EXAMPLE
@@ -130,6 +131,7 @@ $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) 'MediaStation.NativeTrace
 $stem = 'mediastation-native-tracer-' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
 $tempFile = Join-Path $tempDir ($stem + '.txt')
 $AppId = $NotepadAppId
+$script:notepadOwnerPid = 0
 
 function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason"; exit 2 }
 
@@ -173,6 +175,22 @@ function Test-InTree {
         $current = [int]$process.ParentProcessId
     }
     return $false
+}
+
+function Get-NotepadWindowProblems {
+    # Scores the window the host attached to the Notepad tile of N2. Pure. The window is the host's when its class is the expected one and its title either
+    # names the file of the check or is a bare Notepad title: Notepad of Windows 11 keeps the file name in the tab and shows only 'Notatnik' / 'Notepad'
+    # (ticket 11.20, E2E attempt 1), so the absence of the file name proves nothing. A title that names another document is never the check's window.
+    # Which process the window belongs to is proven by the other N2 asserts (`rootPid` equals the `appLaunch` pid, `adopted: false`, foreground).
+    param([string]$Title, [string]$WindowClass, [string]$ExpectedClass, [string]$Stem)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($WindowClass -cne $ExpectedClass) { $found.Add("the attached window has class '$WindowClass', expected '$ExpectedClass'") }
+    if ($Title.IndexOf($Stem, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        # No file name in the title: only a bare Notepad title is accepted (an unsaved-changes star and the ' - Notepad' suffix are allowed).
+        $core = ($Title.Trim() -replace '^\*\s*', '') -replace '\s+-\s+(Notatnik|Notepad)$', ''
+        if ($core -notmatch '^(Notatnik|Notepad|Untitled|Bez\s+tytu\S*)$') { $found.Add("the attached window title '$Title' names another document than the file of the check ($Stem)") }
+    }
+    return $found.ToArray()
 }
 
 function Get-AdoptTransitions {
@@ -291,6 +309,29 @@ function Invoke-SelfTest {
         $result = @(Get-AdoptStopProblems -Entries (& $entriesOf (& $stopMutations[$name] $stopLines)) -TileId $tile)
         Assert-Case "R3: Zamknij with $name is a problem" ($result.Count -ge 1) 'the scoring let it through'
     }
+    # N2: the window the host attached to the Notepad tile (11.20: Notepad of Windows 11 keeps the file name in the tab, the title is a bare 'Notatnik').
+    $stemText = 'mediastation-native-tracer-0123456789ab'
+    $windowCases = [ordered]@{
+        'a title that names the file' = @{ Title = "$stemText - Notepad"; Class = 'Notepad'; Ok = $true }
+        'a title that names the file in another case' = @{ Title = "*$($stemText.ToUpperInvariant()).txt - Notatnik"; Class = 'Notepad'; Ok = $true }
+        'a bare Polish title' = @{ Title = 'Notatnik'; Class = 'Notepad'; Ok = $true }
+        'a bare English title' = @{ Title = 'Notepad'; Class = 'Notepad'; Ok = $true }
+        'an untitled document with the suffix' = @{ Title = 'Untitled - Notepad'; Class = 'Notepad'; Ok = $true }
+        'a Polish untitled document' = @{ Title = 'Bez tytulu - Notatnik'; Class = 'Notepad'; Ok = $true }
+        'an unsaved star on a bare title' = @{ Title = '*Notatnik'; Class = 'Notepad'; Ok = $true }
+        'another document in the title' = @{ Title = 'notes.txt - Notatnik'; Class = 'Notepad'; Ok = $false }
+        'another document with the star' = @{ Title = '*todo.txt - Notepad'; Class = 'Notepad'; Ok = $false }
+        'a title of another program' = @{ Title = 'Calculator'; Class = 'Notepad'; Ok = $false }
+        'an empty title (the window is gone)' = @{ Title = ''; Class = 'Notepad'; Ok = $false }
+        'another window class (bare title)' = @{ Title = 'Notatnik'; Class = 'SDL_app'; Ok = $false }
+        'another window class (file in the title)' = @{ Title = "$stemText - Notepad"; Class = 'Chrome_WidgetWin_1'; Ok = $false }
+        'no window class' = @{ Title = 'Notatnik'; Class = ''; Ok = $false }
+    }
+    foreach ($name in $windowCases.Keys) {
+        $case = $windowCases[$name]
+        $result = @(Get-NotepadWindowProblems -Title $case.Title -WindowClass $case.Class -ExpectedClass 'Notepad' -Stem $stemText)
+        Assert-Case "N2: $name" (($result.Count -eq 0) -eq $case.Ok) ("title '{0}', class '{1}': problems [{2}], expected {3}" -f $case.Title, $case.Class, ($result -join '; '), $(if ($case.Ok) { 'none' } else { 'a problem' }))
+    }
     if ($script:failed -gt 0) { Write-Host "FAILED: $($script:failed) case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
     exit 0
@@ -396,17 +437,21 @@ try {
     $window = [IntPtr]([int64]$attached.data.hwnd)
     $rootPid = [int]$attached.data.rootPid
     $edgeFront = Wait-For -Seconds 10 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() }
-    $title = Get-WindowTitleText -Handle $window
+    # The file name reaches the title a moment after the window exists, and Notepad of Windows 11 may keep it in the tab only: wait for it, then score what is there.
+    $title = Wait-WindowTitle -Handle $window -Contains $stem -Seconds 5
+    [uint32]$ownerPid = 0
+    [void]$native::GetWindowThreadProcessId($window, [ref]$ownerPid)
+    $script:notepadOwnerPid = [int]$ownerPid
     $transitions = @(Get-Transitions -App $app -Mark $mark)
-    Note ('N2: root {0}, window 0x{1:X} "{2}", class {3}, adopted {4}, appStateChanged [{5}], window foreground {6}' -f $rootPid, $window.ToInt64(), $title, $attached.data.class, $attached.data.adopted, ($transitions -join ', '), $edgeFront)
+    Note ('N2: root {0}, window 0x{1:X} "{2}", owner pid {3}, class {4}, adopted {5}, appStateChanged [{6}], window foreground {7}' -f $rootPid, $window.ToInt64(), $title, $ownerPid, $attached.data.class, $attached.data.adopted, ($transitions -join ', '), $edgeFront)
     if ($attachedList.Count -ne 1) { Problem "N2: appWindowAttached x$($attachedList.Count), expected 1" }
     if ($launchList.Count -ne 1) { Problem "N2: appLaunch x$($launchList.Count), expected 1" }
     elseif ([int]$launchList[0].data.pid -ne $rootPid) { Problem "N2: rootPid $rootPid differs from the appLaunch pid $($launchList[0].data.pid)" }
     if ($attached.data.adopted -ne $false) { Problem "N2: appWindowAttached adopted is '$($attached.data.adopted)', expected false" }
     if (($transitions -join ' ') -ne 'notRunning>starting starting>foreground') { Problem ("N2: appStateChanged [{0}], expected [notRunning>starting, starting>foreground]" -f ($transitions -join ', ')) }
-    if ($title.IndexOf($stem, [StringComparison]::OrdinalIgnoreCase) -lt 0) { Problem "N2: the attached window title '$title' does not name the file of the check ($stem)" }
+    foreach ($problem in @(Get-NotepadWindowProblems -Title $title -WindowClass ([string]$attached.data.class) -ExpectedClass 'Notepad' -Stem $stem)) { Problem "N2: $problem" }
     if (-not $edgeFront) { Problem ("N2: the attached window is not the foreground window ({0})" -f ((Get-Foreground) | ConvertTo-Json -Compress)) }
-    [void](Save-Evidence -Stage 'n2-foreground' -Window $window -Extra @{ rootPid = $rootPid; title = $title; transitions = $transitions; windowForeground = $edgeFront })
+    [void](Save-Evidence -Stage 'n2-foreground' -Window $window -Extra @{ rootPid = $rootPid; ownerPid = $ownerPid; title = $title; transitions = $transitions; windowForeground = $edgeFront })
 
     # N2b: Back (Escape) over the attached window runs the `home` policy of a native tile. Notepad stays on top, so no Set-Front.
     Note '=== N2b. Back ==='
@@ -604,7 +649,8 @@ catch {
 finally {
     foreach ($run in @($instances.ToArray())) { Stop-Run -Run $run }
     # Notepad is the product's to close; a window that the run left behind is closed by its own window message, never by taskkill.
-    foreach ($left in @(Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle.IndexOf($stem, [StringComparison]::OrdinalIgnoreCase) -ge 0 })) {
+    # The window is found by the title that names the file, or by the process that owns the window the host attached (a Notepad title may lack the file name).
+    foreach ($left in @(Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.MainWindowTitle.IndexOf($stem, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or ($script:notepadOwnerPid -gt 0 -and $_.Id -eq $script:notepadOwnerPid)) })) {
         [void]$left.CloseMainWindow()
     }
     # Only what runs from under the check's folder (the app copies, the stand-in), never anything else.

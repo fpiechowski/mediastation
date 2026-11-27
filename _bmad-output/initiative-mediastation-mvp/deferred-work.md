@@ -3668,3 +3668,12 @@ severity: low
 reason: Ticket 11.20 przeniósł do izolowanego data roota tylko `check-native-tracer.ps1` (kopia aplikacji, `install.json`, `Write-CheckConfig`, AD-17). Obie kontrole Moonlighta nadal podmieniają `%LOCALAPPDATA%\MediaStation\config\apps.json` i `settings.json` użytkownika (kopia i przywrócenie w `finally`, `moonlightExe` wskazujący klienta albo stand-in), więc przerwany bieg zostawia `apps.json.restore-bak`, a ich E2E nie wolno uruchamiać na maszynie z danymi użytkownika bez uwagi. Dlatego E2E 11.20 nie uruchamia ich na żywo; kod `MoonlightHost` po przejściu na wspólną bazę (DW-319) pokrywają niezmienione testy Moonlighta i nowe testy wyścigu. Naprawa to ten sam wzór co w 11.5 i 11.20: kopia aplikacji, `install.json`, `Write-CheckConfig` z `moonlightExe` w `settings.json` danych kontroli, log pod katalogiem kontroli, asercje izolacji (hash `config\`, `Get-UserLogStartProblems`, brak procesów spod katalogu kontroli) jak w DW-322.
 owner: epic-deploy-resilience
 status: open
+
+### DW-350: `check-osk-netflix/foreground.ps1` (F1) zakłada, że tytuł okna Notatnika zawiera nazwę pliku kontroli.
+origin: Dev 11.20 #2 (poprawka N2 w `check-native-tracer.ps1`, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-osk-netflix/foreground.ps1` (krok F1, `Wait-WindowTitle ... -Seconds 8`, potem `throw` gdy tytuł nie zawiera `$fgStem`; sprzątanie `:778` szuka Notatnika po tytule)
+source_spec: epic-deploy-resilience, ticket 11.20 (E2E próba 1, porażka N2)
+severity: low (nie dotknięte w 11.20; nie wiadomo, czy kontrola jest dziś zielona na tym Notatniku)
+reason: Notatnik z Windows 11 na UM760 zwraca tytuł `Notatnik` bez nazwy pliku (zakładka niesie nazwę), więc to samo założenie, które w 11.20 zdjęto z N2 w `check-native-tracer.ps1`, rzuca w F1 tej kontroli i zostawia okno poza sprzątaniem po tytule. W F1 tytuł chroni przed wysłaniem klawiszy do cudzego okna Notatnika, więc nie wolno go po prostu zluzować: trzeba zastąpić dowodem tożsamości okna (pid właściciela okna z `appLaunch`/`rootPid`, klasa `Notepad`) jak w `Get-NotepadWindowProblems` z 11.20, a sprzątanie robić po pidzie właściciela okna. Przed zmianą sprawdzić, czy `check-osk-netflix` przechodzi dziś w kroku F1.
+owner: epic-deploy-resilience
+status: open
