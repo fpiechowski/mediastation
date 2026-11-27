@@ -3,7 +3,8 @@
     Builds the install package MediaStation-<version>-win-x64.zip (AD-13): the one command that ticket 11.1, the checks and the release workflow (`.github/workflows/release.yml`) share.
 
 .DESCRIPTION
-    Runs `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained -p:Version=<version>
+    First runs `dotnet restore tests/MediaStation.Core.Tests`: the publish builds that project (BuildWeb target) but restores only the
+    App and Core. Then runs `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained -p:Version=<version>
     -p:IncludeSourceRevisionInInformationalVersion=false -o <OutDir>\publish-<version>`, then zips the content of that folder
     (no parent folder in the zip) to <OutDir>\MediaStation-<version>-win-x64.zip, overwriting a zip of the same name. The
     revision suffix is switched off so that the `version` of the `start` log entry is exactly <version>, which is also the
@@ -14,8 +15,8 @@
     and LF, ASCII without BOM (the `sha256sum` format that the Updater of ticket 11.13 reads). Zip and `.sha256` are written
     under a `.partial` name and renamed at the end; an old zip and `.sha256` of the same version are removed first.
 
-    The last line printed is the full path of the zip. Exit code 0 = zip and `.sha256` built, 1 = bad argument, `dotnet publish`
-    failed or an assertion on the publish failed.
+    The last line printed is the full path of the zip. Exit code 0 = zip and `.sha256` built, 1 = bad argument, `dotnet restore`
+    or `dotnet publish` failed or an assertion on the publish failed.
     Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER Version
@@ -51,6 +52,13 @@ $publishDir = Join-Path $OutDir "publish-$Version"
 $zipPath = Join-Path $OutDir "MediaStation-$Version-win-x64.zip"
 $shaPath = "$zipPath.sha256"
 if (Test-Path -LiteralPath $publishDir) { Remove-Item -LiteralPath $publishDir -Recurse -Force }
+
+# `dotnet publish` of the App builds tests\MediaStation.Core.Tests through the MSBuild task of the BuildWeb target, but it restores only
+# the App and Core. A checkout where the tests were never restored (or not since a package was added) would fail here with NETSDK1004 or CS0246.
+# No -r: the MSBuild task of BuildWeb drops the RuntimeIdentifier, so the tests build without one. A restore that is already current is a no-op.
+$coreTestsProject = Join-Path $repoRoot 'tests\MediaStation.Core.Tests\MediaStation.Core.Tests.csproj'
+& dotnet restore $coreTestsProject
+if ($LASTEXITCODE -ne 0) { Stop-Package "dotnet restore of tests\MediaStation.Core.Tests failed (exit $LASTEXITCODE)" }
 
 & dotnet publish (Join-Path $repoRoot 'src\MediaStation.App') -c Release -r win-x64 --self-contained `
     "-p:Version=$Version" '-p:IncludeSourceRevisionInInformationalVersion=false' -o $publishDir

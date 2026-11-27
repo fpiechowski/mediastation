@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using YamlDotNet.RepresentationModel;
 
 namespace MediaStation.Core.Tests;
@@ -190,6 +191,76 @@ public class ReleaseWorkflowTests
         var renameSha = script.IndexOf("Move-Item -LiteralPath $partialSha", StringComparison.Ordinal);
         Assert.True(stopVersion >= 0 && stopVersion < zip, "the version assertion must come before the zip is made");
         Assert.True(renameSha > zip, "the .sha256 must be renamed after the zip is written");
+    }
+
+    /// <summary>
+    /// Ticket 11.22 (RM1 of the retro of epic-deploy-resilience): <c>dotnet publish src/MediaStation.App</c> restores only the App and Core,
+    /// but the BuildWeb target builds every project of its MSBuild tasks (Core.Tests). A checkout without a current restore of that project
+    /// fails the package with NETSDK1004 or CS0246. package.ps1 must restore each such project, check the exit code and only then publish.
+    /// </summary>
+    [Fact]
+    public void The_packaging_script_restores_every_project_that_the_BuildWeb_target_builds_before_it_publishes()
+    {
+        var root = FindRepoRoot();
+        var csproj = XDocument.Load(Path.Combine(root, "src", "MediaStation.App", "MediaStation.App.csproj"));
+        var script = File.ReadAllText(Path.Combine(root, "tools", "package.ps1"));
+
+        var properties = csproj.Descendants("PropertyGroup").Elements()
+            .Where(e => !e.HasElements)
+            .GroupBy(e => e.Name.LocalName)
+            .ToDictionary(g => g.Key, g => g.Last().Value.Trim(), StringComparer.Ordinal);
+        // The only property that holds a function call: the repo root, so a path built on it is relative to the repo.
+        properties["MediaStationRepoRoot"] = string.Empty;
+
+        var buildWeb = csproj.Descendants("Target").Single(t => (string?)t.Attribute("Name") == "BuildWeb");
+        var projects = buildWeb.Descendants("MSBuild")
+            .Select(m => Expand((string?)m.Attribute("Projects") ?? string.Empty, properties))
+            .ToArray();
+
+        // P2 of the retro: a guard that found nothing to check must fail, not pass.
+        Assert.NotEmpty(projects);
+
+        // Calls count only at the start of a line: a call in a comment (`# & dotnet restore ...`) is not a call.
+        var publishCall = Regex.Match(script, @"^[ \t]*& dotnet publish\b", RegexOptions.Multiline);
+        Assert.True(publishCall.Success, "package.ps1 has no `& dotnet publish`");
+
+        foreach (var project in projects)
+        {
+            Assert.False(project.Contains("$(", StringComparison.Ordinal), $"the MSBuild project '{project}' has a property that the test cannot expand");
+
+            // package.ps1 builds the path from $repoRoot and the repo-relative path with '\'.
+            var relative = project.Replace('/', '\\');
+            var restoreVariable = Regex.Match(
+                script, @"^[ \t]*\$(?<name>\w+)\s*=\s*Join-Path \$repoRoot '" + Regex.Escape(relative) + "'", RegexOptions.Multiline);
+            Assert.True(restoreVariable.Success, $"package.ps1 does not hold the project '{relative}' in a variable built from $repoRoot");
+
+            // The restore of this project (the whole variable name) and, on the very next line, the check of its exit code with Stop-Package,
+            // so that a check after another project's restore does not stand in for this one.
+            var name = Regex.Escape(restoreVariable.Groups["name"].Value);
+            var restore = Regex.Match(
+                script,
+                @"^[ \t]*& dotnet restore \$" + name + @"\b[^\r\n]*\r?\n[ \t]*if \(\$LASTEXITCODE -ne 0\) \{ Stop-Package",
+                RegexOptions.Multiline);
+            Assert.True(restore.Success, $"package.ps1 must restore '{relative}' and stop with Stop-Package, on the next line, when the restore fails");
+            Assert.True(restore.Index < publishCall.Index, $"package.ps1 must restore '{relative}' before `dotnet publish`");
+        }
+    }
+
+    private static string Expand(string value, IReadOnlyDictionary<string, string> properties)
+    {
+        // Properties refer to each other (MediaStationCoreTestsProject uses MediaStationRepoRoot), so expand until nothing changes.
+        for (var i = 0; i < 10; i++)
+        {
+            var next = Regex.Replace(value, @"\$\((\w+)\)", m => properties.TryGetValue(m.Groups[1].Value, out var v) ? v : m.Value);
+            if (next == value)
+            {
+                break;
+            }
+
+            value = next;
+        }
+
+        return value;
     }
 
     private static YamlMappingNode[] Steps()

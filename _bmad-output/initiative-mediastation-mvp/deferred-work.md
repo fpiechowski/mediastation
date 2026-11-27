@@ -3778,3 +3778,12 @@ severity: low
 reason: `Get-ShellHandle` ma ten sam kod co `Get-ManagedShellHandle` w module (11.19 zastąpił nim kopię w `check-browserhost-adopt.ps1`), ale 9 pozostałych kopii leży w kontrolach, które wpis 19 pomija (kontrole poza zakresem epiki i niewymienione w opisie wpisu) i które nie wolno uruchamiać na żywo (`check-browserhost-*`, DW-322). `Get-Foreground` potrzebuje własnego typu `Add-Type` (strażnik `-as [type]`) i różni się między skryptami. `Get-FileDigest` ma jedną definicję. Do zrobienia: porównać kopie jedna po drugiej, przenieść identyczne do modułu z przypadkiem w `check-checks-module.ps1`, a bieg na żywo zrobić na stand-inie po DW-322 i DW-349. Liczby z `git grep` na HEAD ticketu 11.19; plan 11.19 podawał 8 i 9 z wcześniejszego przeglądu.
 owner: epic-deploy-resilience
 status: open
+
+### DW-362: `check-smoke.ps1 -Publish` i `check-browserhost-e2e.ps1 -Publish` wołają `dotnet publish` bez restore projektu testów.
+origin: Dev 11.22 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-smoke.ps1:803` (`-Publish`), `tools/check-browserhost-e2e.ps1:637` (`-Publish`)
+source_spec: epic-deploy-resilience, ticket 11.22 (plan, Boundaries, Never)
+severity: low
+reason: `dotnet publish src/MediaStation.App` przywraca tylko App i Core, a target `BuildWeb` buduje też `tests\MediaStation.Core.Tests`. 11.22 dodał restore tego projektu do `tools/package.ps1`, ale obie kontrole wołają `dotnet publish` same. W checkoucie bez świeżego restore testów `check-smoke.ps1` kończy się `could-not-run` (`Stop-CouldNotRun`, l. 804), a `check-browserhost-e2e.ps1` dopisuje błąd do preflightu (l. 638) i `Get-Verdict` daje `fail`, więc ta druga kontrola daje FAIL z powodu środowiska, nie błędu produktu. Do zrobienia: restore projektu testów przed publish w obu kontrolach albo wywołanie `package.ps1`; bieg na żywo `check-browserhost-*` dopiero po DW-322 (nie wolno ich uruchamiać na żywo).
+owner: epic-deploy-resilience
+status: open

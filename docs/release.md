@@ -53,8 +53,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1 -Version 0
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-release-package.ps1 -Version 0.0.0-test.1
 ```
 
-`package.ps1` prints the path of the zip as its last line, and writes `<zip>.sha256` next to it. It stops with exit code 1 when
-`MediaStation.exe` has a `ProductVersion` other than `-Version`, or when the publish has no `page\runtime.js`.
+`package.ps1` first restores `tests/MediaStation.Core.Tests`, because `dotnet publish` builds that project (the schema export of the
+`BuildWeb` target) but restores only the App and Core itself, so a manual `dotnet restore` is not needed.
+`package.ps1` prints the path of the zip as its last line, and writes `<zip>.sha256` next to it. It stops with exit code 1 when the restore
+or the publish fails, when `MediaStation.exe` has a `ProductVersion` other than `-Version`, or when the publish has no `page\runtime.js`.
 `check-release-package.ps1` builds a package by itself when it gets no `-Zip`, and then checks the zip, the `.sha256`, the entries
 of the zip, the version of the exe and `MediaStation.exe --version`. `-SelfTest` runs it on synthetic data only.
 
