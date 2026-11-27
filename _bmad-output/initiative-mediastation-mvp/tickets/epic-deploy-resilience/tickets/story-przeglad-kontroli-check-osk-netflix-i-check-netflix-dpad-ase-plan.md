@@ -336,6 +336,29 @@ Rozstrzygnięcia rejestru na żywo (jedno zdanie): DW-276 poprawiony i potwierdz
 
 E2E verdict: pass
 
+### Attempt 3
+
+Maszyna: UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`, sprawdzone poleceniem z AGENTS.md). HEAD: `099c44a43a0f59ea1f1eb1c4fd14a69fb5cda259` (po przeglądzie niezależnym; zmienił `tools/check-*`). Czas: 2026-11-27, 00:54-01:11 (czas lokalny). Publish Release z HEAD: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, kod 0. Skrót SHA-256 każdego pliku `%LOCALAPPDATA%\MediaStation\config\` przed pierwszym przebiegiem i po każdym przebiegu: bez zmian (5 przebiegów). Po przebiegach nie został żaden proces `MediaStation`. Procesy `msedge` z 22:51 (26.11) istniały przed startem i nie były ruszane. Nie uruchomiono innych `check-browserhost-*`. Nic w kodzie ani w skryptach nie zmieniono.
+
+| Scenariusz | Polecenie | Wynik | Dowód |
+|---|---|---|---|
+| OSK `-Target web`, przebieg 1 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` | **pass**, kod 0, `VERDICT PASS with 2 KNOWN RED` (oba DW-339, krok 4 `cursor-series-exit`), bez N/A, bez problemu | `osk-netflix-evidence-20261126-235407` |
+| OSK `-Target web`, przebieg 2 | to samo | **pass**, kod 0, `VERDICT PASS with 2 KNOWN RED` (te same dwie linie DW-339) | `osk-netflix-evidence-20261126-235911` |
+| Krok 7 `preview-control` (DW-276), przebieg 1 | j.w. | **pass**: rekord `preview-control` z `hoverSeen` i `previewSeen` true (1,9 s); `cursor-after-done-sample` 25 próbek do 3005 ms i `cursor-after-back-sample` 26 próbek do 3064 ms: `cardHovered` false, `previewOpen` false, `inView` true we wszystkich | `measurements.jsonl` przebiegu 1, `results-preview-control.png` |
+| Krok 4.0 pas, 4.7d, 4.7f, `reopen-open-back`, kroki 1b i 3 | j.w. | **pass**: bez problemu, bez N/A (kod 0, nie 2), rekordów `page-keys` 0; rekordy `cursor-hold-done`, `cursor-hold-short`, `cursor-hold-short-restore-field`, `ok-hold-done` są; `reopen-open-back` drift 0 px | log przebiegów, `measurements.jsonl` |
+| OSK 4.7e (DW-280, DW-339) | j.w. | **pass z KNOWN RED** w obu przebiegach: 5 usunięć po wyjściu kursora, 7 po puszczeniu poza oknem, 11 razem; rekordy `known-red` 2, kod wyjścia 0. Reszta 4.7e i kolejne podkroki bez problemu (pole zachowało znacznik) | rekordy `known-red`, `cursor-series-exit*` |
+| D-pad | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | **pass**, kod 0, kroki 1-17 doszły (`=== 1. ... ===` do `final: keydown 0`), `VERDICT PASS`, `$ExcludedSteps` pusta; krok 11: brak `AudioVolumeMute`, `late autofocus False`, brak problemu `shellForeground`; krok 13 `back-watch` przeszedł; rekordów `page-keys` 0 | `netflix-dpad-evidence-20261127-000357` |
+| OSK `-Target foreground` | `... tools/check-osk-netflix.ps1 -Target foreground` | **pass**, kod 0, `VERDICT PASS` (Notepad); jedyne N/A to F5 z `managed=false`, jak w 11.7 | `osk-foreground-evidence-20261127-000907` |
+| OSK `-Target foreground -ForegroundApp moonlight` (best-effort) | `... -Target foreground -ForegroundApp moonlight` | **pass**, kod 0, `VERDICT PASS` (5 z 5 punktów, klient Moonlight) | `osk-foreground-evidence-20261127-001045` |
+
+Poprawki przeglądu niezależnego (commit `099c44a`) na żywo: filtry `close` (4.6, `cursor-hold-done`, `reopen-open-back`) nie dały problemu ani fałszywego N/A; strażnik wyjścia kursora w 4.7e przepuścił `productGap` do `KNOWN RED` (kursor faktycznie wyszedł); próbki po zamknięciu bez przerwy i bez „not measured”; `fresh-search` D-pad bez fałszywej czerwieni (`late autofocus False`); runner `-SelfTest` nie był częścią przebiegów na żywo (pokrywa go dev i przegląd).
+
+Porażki z prób 1 i 2: (1) OSK 4.7e i następstwa: nazwana luka DW-339, bez następstw, jak w próbie 2; (2) D-pad krok 11 `AudioVolumeMute` i krok 13 `back-watch`: nie wróciły w próbach 2 i 3 (dwa przebiegi pod rząd bez), więc to były zdarzenia jednorazowe.
+
+Rozstrzygnięcia rejestru na żywo (jedno zdanie): DW-276 potwierdzony drugi raz na żywo (krok 7 czysty, seria po zamknięciu bez hover i podglądu, 51 próbek w przebiegu 1; obawa o hover od sondy `elementFromPoint` zdjęta: `cardHovered` false w całej serii). DW-280 poprawiony: 4.7d i 4.7f zielone, 4.7e nazywa lukę DW-339. DW-298 pas 4.0 czysty, `reopen-open-back` bez N/A. DW-302: kroki 1b i 3 bez `keydown` w czterech przebiegach próby 2 i 3 (niestałości nie złapano). DW-238: D-pad bez `late autofocus` (ścieżka zamknięcia pokryta przez `-SelfTest`). DW-272: brak problemu `keydown` w krokach 8, 14, 16. DW-291 i DW-293: brak `shellForeground` w Back kroków 11 i 13c. DW-271, DW-275: bez wpływu na przebiegu (pokryte przez `-SelfTest`). DW-225: odrzucony (bez zmian).
+
+E2E verdict: pass
+
 ## Independent review
 
 Sesja „Review 11.17” (bmad-review, pełny przegląd bez wskazanych soczewek), 2026-11-27, ran on UM760 (`MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`). Treść: diff gałęzi `ticket/11.17-przeglad-kontroli-check-osk-netflix-i-check` względem `master` na HEAD `6f4e021` (bez `_bmad-output/`). Klasa: kod. Soczewki: adversarial, edge-case-hunter (z planem i commitami jako `claims`), verification-gap; structure i prose nie dotyczą kodu. `also_consider`: ryzyko z `## Auto Run Result` (okablowanie na żywo bez `-SelfTest`: próbki kroku 7, 4.7d-f, `Wait-OskSettled`, `KNOWN RED`). Sekcji przeglądu planu nie brano za pewnik. Przebiegów na żywo nie było (bez aplikacji, Edge i Netflixa); logów aplikacji z `%LOCALAPPDATA%` nie czytano.
