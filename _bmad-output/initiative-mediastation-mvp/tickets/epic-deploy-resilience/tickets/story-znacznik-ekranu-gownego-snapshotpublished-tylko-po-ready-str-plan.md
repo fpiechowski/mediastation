@@ -3,7 +3,7 @@ title: 'Znacznik ekranu głównego: snapshotPublished tylko po ready strony, bie
 type: 'bugfix'
 ticket: 23
 created: '2026-11-27'
-status: 'built'
+status: 'done'
 baseline_revision: '37c4012ce94a9e757b80781a8d727843e35a18a5'
 route: 'full'
 route_source: 'pinned'
@@ -282,3 +282,27 @@ Liczby (P2): krok 11 sprawdził 43 wpisy w biegach bez `-Netflix` i w N1 oraz 57
 Nie wykonano na żywo: gałąź `VERDICT could not run`, prawdziwy Moonlight po restarcie i restart Windows (acceptance użytkownika na UM760).
 
 E2E verdict: fail
+### Attempt 2
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: `d18d9c6f948aa20b9fa710b8f57ce5645972d840` (z poprawką `Find-ChildOfPid`/`Find-RunOfPid`). Czas: 2026-11-27, 22:06-22:32 (czas lokalny). Etap E2E, sesja „E2E 11.23 #2”.
+
+Biegi: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/<skrypt>.ps1` z katalogu worktree, jeden po drugim. Logi: `%TEMP%\e2e-11.23-2\*.log`. Dowody: `%LOCALAPPDATA%\MediaStation\logs\*-evidence-*`.
+
+| Scenariusz | Komenda | Wynik | Dowód |
+|---|---|---|---|
+| S1: `check-supervise.ps1`, bieg 1 z 3 | brak flag | pass, exit 0, `VERDICT PASS` | `supervise-evidence-20261127210601`; krok 9 `pass` (3 dzieci, 2 padły bez `snapshotPublished`, gotowe po przywróceniu pid 18676, `restored index.html`); krok 11 `pass`: 7 biegów, 54 wpisy, 11 przepuszczonych `updateCheckFailed` |
+| S2: bieg 2 z 3 | brak flag | pass, exit 0 | `supervise-evidence-20261127210941`; krok 9 `pass` (pid 4088); krok 11: 7 biegów, 43 wpisy, 0 przepuszczonych |
+| S3: bieg 3 z 3 | brak flag | pass, exit 0 | `supervise-evidence-20261127211320`; krok 9 `pass` (pid 4880); krok 11: 7 biegów, 43 wpisy, 0 przepuszczonych |
+| N1: `check-supervise.ps1 -Netflix`, bieg 1 z 3 | `-Netflix` | pass, exit 0 | `supervise-evidence-20261127211652`; krok 9 `pass` (pid 15508); krok 11: 7 biegów, 48 wpisów, 5 przepuszczonych; kroki 12, 13, 14, 15 `pass` |
+| N2: bieg 2 z 3 | `-Netflix` | pass, exit 0 | `supervise-evidence-20261127212101`; krok 9 `pass` (pid 2844); krok 11: 7 biegów, 57 wpisów, 14 przepuszczonych; kroki 12-15 `pass` |
+| N3: bieg 3 z 3 | `-Netflix` | pass, exit 0 | `supervise-evidence-20261127212509`; krok 9 `pass` (pid 7124); krok 11: 7 biegów, 57 wpisów, 14 przepuszczonych; kroki 12-15 `pass` |
+| `check-install.ps1` | brak flag | pass, exit 0, `VERDICT PASS` | `%TEMP%\e2e-11.23-2\check-install.log` (odczyt narzędziem Read) |
+| `check-update.ps1` | brak flag | pass, exit 0, `VERDICT PASS` | `%TEMP%\e2e-11.23-2\check-update.log` (odczyt narzędziem Read) |
+| Hash `config\` i manifest `profiles\` | krok 0 i krok 16 każdego biegu | pass | hash `config\` `AD105C3C400168A24B3DBA634A2F0F8B352280087C06943C49DA235B7B7C7EF0` w kroku 0, krok 16 `trust` bez problemów w 6 biegach; manifest `profiles\` przed i po: `9EBCA09071E27F6A68C893F34C32B4343D4EDFE360D97F3EE7866F7D5437BAF9`, 12306 plików, w 6 biegach |
+| Sprzątanie | zadania, procesy, `Programs\MediaStation` | pass | po biegach: 0 zadań `MediaStation-Check-*`, 0 procesów `MediaStation*`, `Programs\MediaStation` nie istnieje |
+
+Liczby (P2): w każdym z 6 biegów krok 11 ocenił 7 biegów (0 kroków z zerem sprawdzonych obiektów, więc `could-not-run` nie wystąpiło). Sprawdzone wpisy `warn`/`error`: S1 54, S2 43, S3 43, N1 48, N2 57, N3 57. Przepuszczone wyjątkiem 403/429: S1 11, S2 0, S3 0, N1 5, N2 14, N3 14. Krok 14 (DW-363) przeszedł we wszystkich 3 biegach `-Netflix`; nie był wyłączany. Krok 12 (Netflix) `pass` w 3 z 3, bez ekranu `limit`; kopia profilu w izolowanym data roocie, bez akcji na stronie Netflixa.
+
+Nie wystąpiło na żywo: gałąź `VERDICT could not run` (exit 2); powtórzony pid (poprawka N1 z attempt 1 ma dowód w fixture i `-SelfTest`, nie w biegu na żywo); prawdziwy Moonlight po restarcie i restart Windows (odbiór użytkownika na UM760). Przegląd listy kontroli z `snapshotPublished` zrobiony w attempt 1 (kod kontroli i produktu bez zmian listy od tego czasu).
+
+E2E verdict: pass
