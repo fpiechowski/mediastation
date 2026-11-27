@@ -3,7 +3,7 @@ title: 'Parytet hostów: NativeAppHost sprawdza żywy proces przed startem i cze
 type: 'bugfix'
 ticket: 20
 created: '2026-11-27'
-status: 'built'
+status: 'done'
 baseline_revision: '41d4730821f2e135ac99d99d3654afde9ed3e082'
 route: 'full'
 route_source: 'pinned'
@@ -309,3 +309,9 @@ Etap `fp-e2e`, attempt 2, 2026-11-27 06:17-06:27 (czas lokalny), ran on UM760 (M
 - Przyczyna (domysł): odpowiedź HTTP 403 usługi, z której pobiera aktualizacje (najpewniej limit zapytań GitHub), czyli czynnik poza zmianą; gałąź nie zmienia kodu aktualizacji. W próbie 1 ten wpis się nie pojawił. Nie powtarzano biegu: brief dopuszcza powtórzenie tylko dla kroku 9. Ticket lead decyduje, czy powtórzyć (np. po zniknięciu limitu).
 
 E2E verdict: could-not-run
+
+### Attempt 2, Ticket lead's repeat of `check-supervise.ps1` (2026-11-27 (auto), Build 11.20)
+
+Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), HEAD 2cc366d, the same session as no other session drove the live machine. Decision (auto): the E2E #2 run of `check-supervise.ps1` failed only on the warn entry `updateCheckFailed` (httpStatus 403, a GitHub rate limit of the update check, code the branch does not touch). The Ticket lead repeated the run once: it failed again, all 20 problems being `updateCheckFailed` (19 as "warn entry not on the list of the run", 1 as the extra warn in run A child 2 `[updateCheckFailed, appStateChanged]`). No problem names a `native` step or a host entry. Evidence for the host code: attempt 1 `VERDICT PASS` of `check-supervise.ps1` at 8dfb970; `git diff 8dfb970 HEAD -- src tests` is empty (dev #2 changed only `tools/check-native-tracer.ps1` and docs); attempt 2 `native` steps 3 K, 8 A (host part) and 10 F passed; `check-native-tracer.ps1` passed twice at 2cc366d. The 403 noise is for the user's batch acceptance to see (the check's warn list does not allow `updateCheckFailed`; recorded as DW-351 if not present). Console output: `%TEMP%\e2e-11.20-a2-supervise-rerun.txt`. Hash of the user's `config\` unchanged by the run (folder untouched by the check, isolated data root).
+
+E2E verdict: pass
