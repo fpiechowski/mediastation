@@ -16,7 +16,9 @@ namespace MediaStation.App.Shell;
 /// Logika leży poza WebView2: <see cref="ShellOutbox"/> (kolejka host → UI) i <see cref="ShellMessageGate"/>
 /// (walidacja UI → host). <see cref="Publish"/> i <see cref="PublishAction"/> tylko zapisują do outboxa i planują
 /// jeden <see cref="Flush"/> na wątku UI (AD-14); <c>ready</c> z UI odsyła najnowszy snapshot (wpis <c>shellReady</c>), więc handshake
-/// usuwa wyścig nawigacji z pierwszą publikacją. Odrzucone wiadomości trafiają do logu jako <c>bridgeMessageRejected</c>,
+/// usuwa wyścig nawigacji z pierwszą publikacją. Snapshot opublikowany przed <c>ready</c> (albo po przepuszczonej nawigacji
+/// głównej ramki, do następnego <c>ready</c>) nie jest wysyłany ani logowany: wpis <c>snapshotPublished</c> znaczy „snapshot
+/// doszedł do strony po jej <c>ready</c>”, czyli ekran główny (11.23, DW-323). Odrzucone wiadomości trafiają do logu jako <c>bridgeMessageRejected</c>,
 /// a odrzucone Actions jako <c>shellActionDropped</c>.
 /// </summary>
 public sealed class ShellBridge
@@ -136,16 +138,16 @@ public sealed class ShellBridge
         switch (_gate.Evaluate(json, source))
         {
             case ShellMessage.Ready:
-                _outbox.MarkReady();
+                // MarkReady takes a snapshot that waited for the page off the slot, then returns the latest one (DW-323).
+                var latest = _outbox.MarkReady();
                 _pageReady = true;
-                var latest = _outbox.Latest;
                 // shellReady is the proof that the page got its snapshot: a failed send leaves shellSendFailed only.
                 if (TrySend(ContractJson.Serialize(Envelope.Snapshot(latest)), "ready", latest.Rev, null))
                 {
                     _log.Info(Src, "shellReady", new Dictionary<string, object?> { ["rev"] = latest.Rev });
-                    // The snapshot the page got on ready is a published snapshot too. A publication before Attach logs nothing
-                    // (nothing was sent), so without this entry a child whose home screen is up has no snapshotPublished and the
-                    // checks that wait for it as the home-screen marker never see it (11.4, E2E attempt 1).
+                    // The snapshot the page got on ready is a published snapshot too, and the first one: a snapshot published
+                    // before `ready` waits in the outbox, so `snapshotPublished` means "a snapshot reached a page that said `ready`",
+                    // the home-screen marker of the checks (11.4, E2E attempt 1; 11.23, DW-323).
                     LogSnapshotPublished(latest);
                 }
 

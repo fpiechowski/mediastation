@@ -1,0 +1,52 @@
+{"ts":"2026-11-27T15:36:29.460Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-check.20261127153441","pid":18640,"args":["--supervise"]}}
+{"ts":"2026-11-27T15:36:29.509Z","level":"info","src":"supervise","msg":"superviseChildStarted","data":{"pid":17664}}
+{"ts":"2026-11-27T15:36:29.649Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-check.20261127153441","pid":17664,"args":[]}}
+{"ts":"2026-11-27T15:36:29.761Z","level":"warn","src":"config","msg":"appIconMissing","data":{"appId":"supervise-check-native","icon":"supervise-check.png"}}
+{"ts":"2026-11-27T15:36:30.016Z","level":"info","src":"input","msg":"managedShell","data":{"hwnd":13894958}}
+{"ts":"2026-11-27T15:36:30.124Z","level":"info","src":"osk","msg":"oskWindowCreated","data":{"hwnd":11076926}}
+{"ts":"2026-11-27T15:36:30.134Z","level":"info","src":"app","msg":"browserHostEnabled","data":{"apps":0}}
+{"ts":"2026-11-27T15:36:30.137Z","level":"info","src":"app","msg":"moonlightHostEnabled","data":{"apps":0,"clientExe":"C:\\Program Files\\Moonlight Game Streaming\\Moonlight.exe"}}
+{"ts":"2026-11-27T15:36:30.146Z","level":"info","src":"window","msg":"oskWindowHidden","data":{"showId":0,"hwnd":11076926,"result":"completed"}}
+{"ts":"2026-11-27T15:36:30.166Z","level":"info","src":"system","msg":"powerSignalsRegistered","data":{"displayState":true,"windowHook":true,"powerModeChanged":true}}
+{"ts":"2026-11-27T15:36:30.173Z","level":"info","src":"input","msg":"inputRouting","data":{"cmdId":1,"mode":"shell","pointer":"blocked","epoch":1}}
+{"ts":"2026-11-27T15:36:30.202Z","level":"info","src":"orchestrator","msg":"foregroundChanged","data":{"hwnd":131468,"pid":10600,"owner":"foreign","appId":null}}
+{"ts":"2026-11-27T15:36:30.202Z","level":"info","src":"update","msg":"updateCheck","data":{"api":"https://api.github.com/repos/fpiechowski/mediastation/releases/latest","current":"0.0.0-check.20261127153441"}}
+{"ts":"2026-11-27T15:36:30.280Z","level":"info","src":"shell","msg":"snapshotPublished","data":{"rev":1,"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"focusRequest":{"target":"default","seq":1}}}
+{"ts":"2026-11-27T15:36:30.320Z","level":"error","src":"shell","msg":"navigationFailed","data":{"uri":"https://shell.mediastation.example/index.html","webErrorStatus":"unknown","httpStatusCode":0}}
+{"ts":"2026-11-27T15:36:30.326Z","level":"error","src":"shell","msg":"webView2StartFailed","data":{"supervised":true},"err":{"type":"System.InvalidOperationException","message":"The shell document did not load (Unknown, HTTP 0).","stack":"(trimmed)"}}
+{"ts":"2026-11-27T15:36:30.362Z","level":"info","src":"app","msg":"stop","data":{"exitCode":5}}
+{"ts":"2026-11-27T15:36:30.410Z","level":"warn","src":"supervise","msg":"supervisorChildExited","data":{"pid":17664,"exitCode":5,"restartInMs":1000,"attempt":1}}
+{"ts":"2026-11-27T15:36:31.419Z","level":"info","src":"supervise","msg":"superviseChildStarted","data":{"pid":7620}}
+{"ts":"2026-11-27T15:36:31.543Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-check.20261127153441","pid":7620,"args":[]}}
+{"ts":"2026-11-27T15:36:31.643Z","level":"warn","src":"config","msg":"appIconMissing","data":{"appId":"supervise-check-native","icon":"supervise-check.png"}}
+{"ts":"2026-11-27T15:36:31.878Z","level":"info","src":"input","msg":"managedShell","data":{"hwnd":7996830}}
+{"ts":"2026-11-27T15:36:31.975Z","level":"info","src":"osk","msg":"oskWindowCreated","data":{"hwnd":7079220}}
+{"ts":"2026-11-27T15:36:31.982Z","level":"info","src":"app","msg":"browserHostEnabled","data":{"apps":0}}
+{"ts":"2026-11-27T15:36:31.985Z","level":"info","src":"app","msg":"moonlightHostEnabled","data":{"apps":0,"clientExe":"C:\\Program Files\\Moonlight Game Streaming\\Moonlight.exe"}}
+{"ts":"2026-11-27T15:36:31.993Z","level":"info","src":"window","msg":"oskWindowHidden","data":{"showId":0,"hwnd":7079220,"result":"completed"}}
+{"ts":"2026-11-27T15:36:32.010Z","level":"info","src":"system","msg":"powerSignalsRegistered","data":{"displayState":true,"windowHook":true,"powerModeChanged":true}}
+{"ts":"2026-11-27T15:36:32.017Z","level":"info","src":"input","msg":"inputRouting","data":{"cmdId":1,"mode":"shell","pointer":"blocked","epoch":1}}
+{"ts":"2026-11-27T15:36:32.034Z","level":"info","src":"update","msg":"updateCheck","data":{"api":"https://api.github.com/repos/fpiechowski/mediastation/releases/latest","current":"0.0.0-check.20261127153441"}}
+{"ts":"2026-11-27T15:36:32.036Z","level":"info","src":"orchestrator","msg":"foregroundChanged","data":{"hwnd":131468,"pid":10600,"owner":"foreign","appId":null}}
+{"ts":"2026-11-27T15:36:32.119Z","level":"info","src":"shell","msg":"snapshotPublished","data":{"rev":1,"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"focusRequest":{"target":"default","seq":1}}}
+{"ts":"2026-11-27T15:36:32.158Z","level":"error","src":"shell","msg":"navigationFailed","data":{"uri":"https://shell.mediastation.example/index.html","webErrorStatus":"unknown","httpStatusCode":0}}
+{"ts":"2026-11-27T15:36:32.163Z","level":"error","src":"shell","msg":"webView2StartFailed","data":{"supervised":true},"err":{"type":"System.InvalidOperationException","message":"The shell document did not load (Unknown, HTTP 0).","stack":"(trimmed)"}}
+{"ts":"2026-11-27T15:36:32.199Z","level":"info","src":"app","msg":"stop","data":{"exitCode":5}}
+{"ts":"2026-11-27T15:36:32.236Z","level":"warn","src":"supervise","msg":"supervisorChildExited","data":{"pid":7620,"exitCode":5,"restartInMs":2000,"attempt":2}}
+{"ts":"2026-11-27T15:36:34.255Z","level":"info","src":"supervise","msg":"superviseChildStarted","data":{"pid":7108}}
+{"ts":"2026-11-27T15:36:34.379Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-check.20261127153441","pid":7108,"args":[]}}
+{"ts":"2026-11-27T15:36:34.475Z","level":"warn","src":"config","msg":"appIconMissing","data":{"appId":"supervise-check-native","icon":"supervise-check.png"}}
+{"ts":"2026-11-27T15:36:34.709Z","level":"info","src":"input","msg":"managedShell","data":{"hwnd":8652086}}
+{"ts":"2026-11-27T15:36:34.804Z","level":"info","src":"osk","msg":"oskWindowCreated","data":{"hwnd":6358206}}
+{"ts":"2026-11-27T15:36:34.814Z","level":"info","src":"app","msg":"browserHostEnabled","data":{"apps":0}}
+{"ts":"2026-11-27T15:36:34.817Z","level":"info","src":"app","msg":"moonlightHostEnabled","data":{"apps":0,"clientExe":"C:\\Program Files\\Moonlight Game Streaming\\Moonlight.exe"}}
+{"ts":"2026-11-27T15:36:34.826Z","level":"info","src":"window","msg":"oskWindowHidden","data":{"showId":0,"hwnd":6358206,"result":"completed"}}
+{"ts":"2026-11-27T15:36:34.841Z","level":"info","src":"system","msg":"powerSignalsRegistered","data":{"displayState":true,"windowHook":true,"powerModeChanged":true}}
+{"ts":"2026-11-27T15:36:34.848Z","level":"info","src":"input","msg":"inputRouting","data":{"cmdId":1,"mode":"shell","pointer":"blocked","epoch":1}}
+{"ts":"2026-11-27T15:36:34.864Z","level":"info","src":"update","msg":"updateCheck","data":{"api":"https://api.github.com/repos/fpiechowski/mediastation/releases/latest","current":"0.0.0-check.20261127153441"}}
+{"ts":"2026-11-27T15:36:34.868Z","level":"info","src":"orchestrator","msg":"foregroundChanged","data":{"hwnd":131468,"pid":10600,"owner":"foreign","appId":null}}
+{"ts":"2026-11-27T15:36:34.950Z","level":"info","src":"shell","msg":"snapshotPublished","data":{"rev":1,"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"focusRequest":{"target":"default","seq":1}}}
+{"ts":"2026-11-27T15:36:34.993Z","level":"error","src":"shell","msg":"navigationFailed","data":{"uri":"https://shell.mediastation.example/index.html","webErrorStatus":"unknown","httpStatusCode":0}}
+{"ts":"2026-11-27T15:36:34.998Z","level":"error","src":"shell","msg":"webView2StartFailed","data":{"supervised":true},"err":{"type":"System.InvalidOperationException","message":"The shell document did not load (Unknown, HTTP 0).","stack":"(trimmed)"}}
+{"ts":"2026-11-27T15:36:35.034Z","level":"info","src":"app","msg":"stop","data":{"exitCode":5}}
+{"ts":"2026-11-27T15:36:35.071Z","level":"warn","src":"supervise","msg":"supervisorChildExited","data":{"pid":7108,"exitCode":5,"restartInMs":4000,"attempt":3}}
