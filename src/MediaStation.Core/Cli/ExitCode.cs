@@ -6,7 +6,7 @@ namespace MediaStation.Core.Cli;
 /// </summary>
 /// <remarks>
 /// Each epic adds the codes of its modes: 11.8 added <c>CdpUnavailable</c>, <c>PortInUse</c> and <c>ProfileInUse</c>
-/// to <c>--smoke</c>, and the codes 9 to 16 came with the supervisor, the updater and the version switch of the deploy epic.
+/// to <c>--smoke</c>, and the deploy epic added the codes 9 to 16 for the supervisor, the shell, <c>--smoke</c> and the version switch.
 /// <c>1</c> stays free for a general failure, so a deliberate rejection can be told from a crash: .NET returns <c>0xE0434352</c>
 /// for an unhandled exception, not 1. The value <c>4</c> belonged to a code of a mode that was never implemented and was removed;
 /// it is not used again, so that an old record does not change its meaning.

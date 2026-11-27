@@ -1553,7 +1553,7 @@ function Complete-Step {
     # One record of a step in the evidence (Add-Jsonl) and one Note line; each problem goes to -Failures as "<step>: <problem>" and to a PROBLEM line.
     # The status is fail with a problem and pass without, unless -Status gives it. -Failures is the list of the calling script.
     # Moved from check-install, check-supervise, check-hotfix-driver and check-update (ticket 11.19); check-smoke keeps its own as Complete-SmokeStep (-Reason, notApplicable).
-    param([string]$Name, [System.Collections.Generic.List[string]]$Found, [string]$Detail = '', [string]$Status = '', [System.Collections.Generic.List[string]]$Failures)
+    param([string]$Name, [System.Collections.Generic.List[string]]$Found, [string]$Detail = '', [string]$Status = '', [Parameter(Mandatory)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Failures)
     if ($Status.Length -eq 0) { $Status = if ($Found.Count -gt 0) { 'fail' } else { 'pass' } }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = $Name; status = $Status; problems = @($Found); detail = $Detail })
     Note ("{0}: {1}" -f $Name, $Status)
